@@ -13,7 +13,7 @@
 //! - C-SEL is `CenterMode::Selection` (and `SelectionAutoAxis`, the older
 //!   state for Selection Center Auto Axis).
 //! - A-AUTO and A-NONE are `AxisOrientation::World`; A-ORIGIN is
-//!   `AxisOrientation::Origin` (World always); A-PIVOT is `Item`.
+//!   `AxisOrientation::Origin` (World, or a fixed work plane's frame); A-PIVOT is `Item`.
 //! - `CenterMode::Part` and `AxisOrientation::Workplane` are outside the
 //!   sheet: no rule, their own names.
 use crate::{ActionContext, AxisOrientation, CenterMode, PickedFrame, PickedPoint};
@@ -197,7 +197,7 @@ impl AxisRule {
         }
     }
     /// The rule a word names (as [`CentreRule::named`]). "world" is
-    /// Origin's axes, World always; "item" the older word for Pivot's.
+    /// Origin's axes (World, or a fixed work plane's); "item" the older word for Pivot's.
     pub fn named(word: &str) -> Option<Self> {
         let word = normal(word);
         Self::LIST
@@ -297,7 +297,7 @@ pub const MODES: [NamedMode; 15] = [
         key: "origin",
         centre: CentreRule::Origin,
         axis: AxisRule::Origin,
-        tip: "The world origin, with the World axes",
+        tip: "The world origin with the World axes, or the fixed work plane's center and axes",
     },
     NamedMode {
         name: "Parent",

@@ -386,7 +386,7 @@ pub fn tweak_plan(
     options: TweakOptions,
     symmetry: Symmetry,
 ) -> Result<TweakPlan> {
-    tweak_plan_with(mesh, world, grab, options, symmetry, None)
+    tweak_plan_with(mesh, world, grab, options, symmetry, None, None)
 }
 
 /// Flags per point of the pieces joined to the seed points.
@@ -403,16 +403,16 @@ pub(crate) fn tweak_plan_with(
     options: TweakOptions,
     symmetry: Symmetry,
     pieces: Option<PieceFinder<'_>>,
+    selected: Option<Vec<u32>>,
 ) -> Result<TweakPlan> {
     if !(options.range.is_finite() && options.range >= 0.) {
         return Err("Tweak Range must be zero or more".into());
     }
-    let mut seeds = grab.element.points(mesh)?;
-    if options.connect == TweakConnect::EdgeLoops
-        && let TweakElement::Edge(a, b) = grab.element
-    {
-        seeds = edge_loop_points(mesh, a, b);
-    }
+    let seeds = match (selected, options.connect, grab.element) {
+        (Some(points), _, _) => points,
+        (None, TweakConnect::EdgeLoops, TweakElement::Edge(a, b)) => edge_loop_points(mesh, a, b),
+        (None, _, element) => element.points(mesh)?,
+    };
     let mirror = tweak_mirror_points(mesh, &seeds, symmetry)?;
     let mut measured = seeds.clone();
     if let Some(m) = &mirror {

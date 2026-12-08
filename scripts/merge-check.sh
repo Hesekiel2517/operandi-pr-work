@@ -262,14 +262,25 @@ fi
 if [ -z "$CI" ]; then
     echo "merge-check: cloud CI: no result found for $(git rev-parse --short "$CHECK_SHA") (not pushed yet, or no gh). Check it on GitHub before merging."
 else
-    FAILS=$(printf '%s\n' "$CI" | awk -F'\t' '$2 == "completed" && $3 != "success" && $3 != "skipped" && $3 != "neutral" { print $1 }' | sort -u | tr '\n' ' ')
-    WAITING=$(printf '%s\n' "$CI" | awk -F'\t' '$2 != "completed" { print $1 }' | sort -u | tr '\n' ' ')
+    # The Mac half covers macOS, so the cloud macOS, Linux and Windows
+    # jobs are advisory: reported, never waited for (Jason, 2026-12-08;
+    # AGENTS.md "Merge it"). The rest (USD conformance, sign-off, split
+    # when touched) still gate.
+    ADVISORY='^(macOS|Linux|Windows)$'
+    GATE=$(printf '%s\n' "$CI" | awk -F'\t' -v adv="$ADVISORY" '$1 !~ adv')
+    SIDE=$(printf '%s\n' "$CI" | awk -F'\t' -v adv="$ADVISORY" '$1 ~ adv')
+    FAILS=$(printf '%s\n' "$GATE" | awk -F'\t' 'NF && $2 == "completed" && $3 != "success" && $3 != "skipped" && $3 != "neutral" { print $1 }' | sort -u | tr '\n' ' ')
+    WAITING=$(printf '%s\n' "$GATE" | awk -F'\t' 'NF && $2 != "completed" { print $1 }' | sort -u | tr '\n' ' ')
+    SIDE_FAILS=$(printf '%s\n' "$SIDE" | awk -F'\t' 'NF && $2 == "completed" && $3 != "success" && $3 != "skipped" && $3 != "neutral" { print $1 }' | sort -u | tr '\n' ' ')
+    if [ -n "$SIDE_FAILS" ]; then
+        echo "merge-check: advisory cloud jobs failed: $SIDE_FAILS- worth a look, not a merge blocker."
+    fi
     if [ -n "$FAILS" ]; then
         echo "merge-check: cloud CI FAILED for this commit: $FAILS- don't merge until it's green."
     elif [ -n "$WAITING" ]; then
         echo "merge-check: cloud CI still running for this commit: $WAITING- merge once it's green."
     else
-        echo "merge-check: cloud CI green for this commit."
+        echo "merge-check: cloud CI gates green for this commit (macOS, Linux and Windows are advisory)."
     fi
 fi
 echo "merge-check: all passed (Mac half)."

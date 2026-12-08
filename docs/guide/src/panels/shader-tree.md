@@ -1,4 +1,4 @@
-<!-- help-ids: Shader Tree ; template: panel ; since: 0.1.0 -->
+<!-- help-ids: Shader Tree, operandi.material.rename ; template: panel ; since: 0.1.0 -->
 # Shader Tree
 
 The **Shader Tree** lists the layers that make up how the scene renders:
@@ -35,12 +35,14 @@ Color Output**, a **Base Shader** and a **Base Material**, plus the
   its label in the tree changes. A material group keeps the same material:
   its polygons keep their material name.
 - **Rename a material**: right-click its material group and choose
-  **Rename Material…**, then type the new name. The material is renamed
-  everywhere, in one undo step: on its polygons in every mesh, in
-  **Statistics** and **Set Material**, in every material group that masks
-  it, and on its `<name> Material` layer. A group's label follows only if it
+  **Rename Material…**, then type the new name. One undo step updates the
+  polygon tags across meshes, the stored material settings, matching group
+  masks and the generated `<name> Material` layer. **Statistics** and
+  **Set Material** show the new name. Mesh operations keep the names
+  entered in their settings. A group's label follows only if it
   still reads the old name; a label you chose stays. `Default` and a name
-  another material already has are refused.
+  another material already has are refused. If a locked Library item uses
+  the tag, unlock it before renaming the material.
 - **Select a light**: open **Lights** and click it. This selects the light
   itself, as clicking it in the Items list does, and its settings show in
   **Properties**. Shift-click selects a range and Ctrl-click (Cmd-click)

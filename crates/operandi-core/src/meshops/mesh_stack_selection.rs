@@ -209,6 +209,24 @@ impl Editor {
         }
     }
 
+    /// [`Self::stack_level_mesh`] with the ops' named groups kept: what
+    /// a selection row at `level` resolves on (#731, Select by Previous
+    /// Operation). The Base Mesh has none.
+    pub(crate) fn stack_level_mesh_with_groups(
+        &self,
+        item: u64,
+        level: StackLevel,
+    ) -> Option<Shared<Mesh>> {
+        let base = self.stack_scene();
+        let i = base.item(item)?;
+        i.mesh_stack.as_ref()?;
+        match level {
+            StackLevel::Op(op) => self.mesh_stack.level_with_groups(&base, i, Some(op)),
+            StackLevel::Top => self.mesh_stack.level_with_groups(&base, i, None),
+            StackLevel::Base => Some(i.mesh.shared().clone()),
+        }
+    }
+
     /// The active mesh's level and its geometry while a component mode
     /// selects on a stack (MSS-30/31).
     fn stack_view(&self) -> Option<(u64, StackLevel, Shared<Mesh>)> {

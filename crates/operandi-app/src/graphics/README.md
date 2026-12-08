@@ -10,7 +10,10 @@ watching.
 
 - `gpu_scene.rs`: meshes kept on the graphics card. Each visible item's
   polygons and wireframe are built once and patched when they change. The
-  biggest file in the app; start with its header comment.
+  biggest file in the app; start with its header comment. Its
+  `gpu_scene/diffuse.rs` assigns opaque single-tag fills a material row.
+  The fill draw selects that row through its first instance, so changing
+  the colour keeps the geometry generation and vertex layout.
 - `gpu.rs`: the viewport's offscreen resources and render passes.
 - `subd_gpu.rs`: subdivision drawn as patches
   ([SUBD_GPU_DESIGN.md](../../../../docs/SUBD_GPU_DESIGN.md)).
@@ -86,6 +89,10 @@ volume draw tests. The `gpu_chunks` tests are among the slowest.
   is patched into it when it is an edit, else it shows until the next
   build is there. Frames that must show everything (tests, picture
   captures: `Fill::waits` is false) still build in the frame.
+  A giant mesh in the light form is also made ready to edit this way
+  (`Resident::made_ready`): when the selection goes to a component mode
+  and it is the active mesh, the form edits patch is built behind the
+  frames, once, so the first click or drag is a patch.
 - **Big meshes out of view aren't drawn** (`viewport/out_of_view.rs`):
   the view's `WorldDraw` lists them as `LookGroup::Hidden`, so every pass
   skips them. A new pass that must reach beyond the view (as shadows do)

@@ -205,6 +205,7 @@ fn answers(r: &mut Commands) {
     deform_answers(r);
     toggle_answers(r);
     polygon_answers(r);
+    crate::physics_ui::physics_answers(r);
 }
 
 /// The selection commands' and Selection Sets rows' answers.
@@ -799,6 +800,10 @@ fn build() -> Commands {
     crate::commands::default_key_commands::register(&mut r);
     crate::commands::work_plane_commands::register(&mut r);
     key_commands(&mut r);
+    crate::window_layout::tool_set_cycle::register(&mut r);
+    on_words(&mut r, &["operandi.channel.applyPreset"], |a, c| {
+        a.apply_panel_preset_line(c.line)
+    });
     tables(&mut r);
     workbench(&mut r);
     form_editor(&mut r);
@@ -814,6 +819,9 @@ fn build() -> Commands {
 
 /// Keys from scripts (`operandi.key.*`, key_commands.rs, IM-38).
 fn key_commands(r: &mut Commands) {
+    on(r, &[input::UV_TEAR_OFF_ACTION], |a, _| {
+        a.run(Command::UvTearOff(!a.editor.uv_tear_off));
+    });
     on_words(
         r,
         &[
@@ -2277,12 +2285,7 @@ fn snapping_and_view_phrases(r: &mut Commands) {
             "random" => Some(Falloff::Random(Default::default())),
             _ => None,
         };
-        a.run(Command::SpatialFalloff(falloff));
-        // As the Falloff menu: drawn kinds wait for a press, Path for clicks.
-        a.falloff_draw_armed = falloff.is_some_and(|f| {
-            f.has_handles() || matches!(f, Falloff::Screen(_) | Falloff::Lasso(_))
-        });
-        a.falloff_path_editing = matches!(falloff, Some(Falloff::Path(_)));
+        a.choose_tool_falloff(falloff);
     });
     on(
         r,

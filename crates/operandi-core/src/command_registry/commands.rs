@@ -13,6 +13,7 @@ mod item_transforms;
 mod items;
 mod kits;
 mod libraries;
+mod material_rename;
 mod nodes;
 mod phrases;
 mod physics;

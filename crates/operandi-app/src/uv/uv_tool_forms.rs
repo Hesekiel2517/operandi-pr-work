@@ -12,10 +12,10 @@ use crate::form::Unit;
 use crate::live_fields::{check, pick, plain, whole};
 use crate::tool_form::{self as tf, ToolForm};
 use crate::*;
-use operandi_core::uv_project::ProjectionKind;
+use operandi_core::uv_project::{ProjectOptions, ProjectionKind};
 use operandi_core::uv_relax::{RelaxBoundary, RelaxMode, RelaxOptions};
 use operandi_core::uv_tools::{
-    Axis3, InitialProjection, SeamSource, UnwrapOptions, UnwrapSolver, UvAxis,
+    Axis3, DEFAULT_UV_MAP, InitialProjection, SeamSource, UnwrapOptions, UnwrapSolver, UvAxis,
 };
 
 type Form = ToolForm<Parameters>;
@@ -69,17 +69,74 @@ fn map_field(
 /// Project (UVT §2.3).
 pub(crate) fn project_form(app: &Operandi, p: &Parameters, f: &mut Form) {
     let o = &p.uv_project;
+    project_map_fields(app, o, f);
+    project_type_fields(o.kind, f);
+    project_frame_fields(o, f);
+    project_atlas_fields(o.kind, f);
+    // UIC-115/119: shared checkbox row with a tooltip explaining the space.
+    f.field(
+        check(
+            "world",
+            "World Space",
+            |p| p.uv_project.world_space,
+            |p, on| p.uv_project.world_space = on,
+        )
+        .tip("Include the item's scene transform when projecting"),
+    );
+    f.note("Projects the selected polygons (all visible ones with none selected) straight away; changing a field projects again. Drop the tool to keep it.");
+}
+
+fn project_map_fields(app: &Operandi, o: &ProjectOptions, f: &mut Form) {
+    // Read names from the base scene so a live preview cannot change the choices.
+    let scene = app
+        .editor
+        .session
+        .live
+        .as_ref()
+        .map_or(&app.editor.scene, |live| &live.base);
+    let mesh = scene.active().map(|item| &item.mesh);
+    let selected = o.uv_map.as_deref().unwrap_or(DEFAULT_UV_MAP);
+    let mut names = vec![DEFAULT_UV_MAP.to_owned(), selected.to_owned()];
+    if let Some(mesh) = mesh {
+        names.extend(mesh.uv_maps.keys().cloned());
+        if o.create_new_map {
+            names.push(operandi_core::uv_maps::free_name(mesh, DEFAULT_UV_MAP));
+        }
+    }
+    names.sort();
+    names.dedup();
+    let options: Vec<_> = names
+        .iter()
+        .map(|name| (name.clone(), name.as_str()))
+        .collect();
+    // UIC-113/115/119: standard dropdown and checkbox, both with tooltips.
+    f.field(
+        pick(
+            "uvmap",
+            "UV Map",
+            &options,
+            |p| p.uv_project.uv_map.clone().unwrap_or_else(|| DEFAULT_UV_MAP.into()),
+            |p, name| p.uv_project.uv_map = Some(name),
+        )
+        .tip("Choose the UV map to write"),
+    )
+    .field(
+        check(
+            "newmap",
+            "Create New Map",
+            |p| p.uv_project.create_new_map,
+            |p, on| p.uv_project.create_new_map = on,
+        )
+        .tip("Make the named map if missing. When off, a missing name uses the current map if available"),
+    );
+}
+
+fn project_type_fields(kind: ProjectionKind, f: &mut Form) {
     let kinds: Vec<(ProjectionKind, &str)> = ProjectionKind::ALL
         .iter()
         .map(|&k| (k, k.label()))
         .collect();
-    f.field(map_field(
-        app,
-        "uvmap",
-        |p| p.uv_project.uv_map.clone(),
-        |p, m| p.uv_project.uv_map = m,
-    ))
-    .field(
+    f.field(
         pick(
             "proj",
             "Projection Type",
@@ -97,7 +154,7 @@ pub(crate) fn project_form(app: &Operandi, p: &Parameters, f: &mut Form) {
             |p| p.uv_project.axis,
             |p, a| p.uv_project.axis = a,
         )
-        .enabled_if(o.kind.uses_axis(), "Barycentric has no direction"),
+        .enabled_if(kind.uses_axis(), "Barycentric has no direction"),
     )
     .field(
         pick(
@@ -107,9 +164,12 @@ pub(crate) fn project_form(app: &Operandi, p: &Parameters, f: &mut Form) {
             |p| p.uv_project.manual,
             |p, m| p.uv_project.manual = m,
         )
-        .enabled_if(o.kind.uses_frame(), "Barycentric has no shape to size")
-        .tip("Automatic fits the selection; Manual uses Size, Center and Rotation"),
+        .enabled_if(kind.uses_frame(), "Barycentric has no shape to size")
+        .tip("Automatic fits the selection. Manual uses Size, Center and Rotation"),
     );
+}
+
+fn project_frame_fields(o: &ProjectOptions, f: &mut Form) {
     let manual = o.manual && o.kind.uses_frame();
     let why = "Settings: Manual sizes the shape by hand";
     for (key, label, get, set) in [
@@ -170,18 +230,26 @@ pub(crate) fn project_form(app: &Operandi, p: &Parameters, f: &mut Form) {
             "Only Cylindrical and Spherical wrap round",
         ),
     );
-    // Atlas types (UVT §2.3).
-    let atlas = o.kind.is_atlas();
-    let atlas2 = o.kind == ProjectionKind::Atlas2;
+}
+
+fn project_atlas_fields(kind: ProjectionKind, f: &mut Form) {
+    // UIC-113/117: show the gap in percent and dim fields outside Atlas.
+    let atlas = kind.is_atlas();
+    let atlas2 = kind == ProjectionKind::Atlas2;
     let why = "Only the Atlas types make charts";
     f.field(
-        plain(
+        tf::percent(
             "gaps",
             "Relative Gap Size",
-            |p| p.uv_project.atlas.relative_gap,
-            |p, v| p.uv_project.atlas.relative_gap = if v.is_finite() { v.max(0.) } else { 0. },
+            " %",
+            |p: &Parameters| p.uv_project.atlas.relative_gap,
+            |p, v| {
+                p.uv_project.atlas.relative_gap = if v.is_finite() { v.max(0.) / 100. } else { 0. };
+                Ok(())
+            },
         )
-        .enabled_if(atlas, why),
+        .enabled_if(atlas, why)
+        .tip("Spacing between charts as a percentage of the tile"),
     )
     .field(
         check(
@@ -209,7 +277,7 @@ pub(crate) fn project_form(app: &Operandi, p: &Parameters, f: &mut Form) {
             |p, on| p.uv_project.atlas.orientation = on,
         )
         .enabled_if(
-            o.kind == ProjectionKind::Atlas,
+            kind == ProjectionKind::Atlas,
             "Always on for Atlas 2; only the Atlas types make charts",
         )
         .tip("Turn each chart so up in the model runs up V"),
@@ -234,9 +302,11 @@ pub(crate) fn project_form(app: &Operandi, p: &Parameters, f: &mut Form) {
             |p| p.uv_project.atlas.iterations as f64,
             |p, n| p.uv_project.atlas.iterations = n.max(1),
         )
-        .enabled_if(atlas2, "Atlas 2 only: more gives less stretch and more charts"),
-    )
-    .note("Projects the selected polygons (all visible ones with none selected) straight away; changing a field projects again. Drop the tool to keep it.");
+        .enabled_if(
+            atlas2,
+            "Atlas 2 only: more gives less stretch and more charts",
+        ),
+    );
 }
 
 /// Project from View (UVT-19).
@@ -490,8 +560,6 @@ fn relax_fields(
         )
         .tip("Click UV points in the UV view to pin them (Ctrl/Cmd+click removes one); drag a pin to pull the map"),
     )
-    .unbuilt("Pause", "off", "UVR-P06: the map re-solves while pins move")
-    .unbuilt("Save Constraints", "off", "UVR-P06: pins last for the tool session")
     .field(
         check(
             seal_key,
@@ -554,12 +622,6 @@ fn relax_fields(
             move |p, on| put(p).ignore_edge_selection = on,
         )
         .tip("Off: islands holding a selected edge stay still"),
-    )
-    .unbuilt("UV Symmetry", "Off", "Comes with UV Symmetry (UV stage 4)")
-    .unbuilt(
-        "Show Transform Handles",
-        "off",
-        "UV-Q13: what the handle drives is still open",
     );
 }
 
@@ -569,7 +631,12 @@ pub(crate) fn relax_form(app: &Operandi, p: &Parameters, f: &mut Form) {
         app,
         "name",
         |p| p.uv_relax.uv_map.clone(),
-        |p, m| p.uv_relax.uv_map = m,
+        |p, m| {
+            if p.uv_relax.uv_map != m {
+                p.uv_relax.pins.clear();
+                p.uv_relax.uv_map = m;
+            }
+        },
     ));
     relax_fields(
         &p.uv_relax,
@@ -579,7 +646,126 @@ pub(crate) fn relax_form(app: &Operandi, p: &Parameters, f: &mut Form) {
         "iter",
         "seal",
     );
+    relax_session_fields(p, f);
     f.note("Relaxes every visible island of the map. Drag left or right in a view for fewer or more Iterations; a falloff limits where it works.");
+}
+
+/// UVT-350. Use shared panel rows (UIC-113/115/119). Keep the pin
+/// controls visible and dimmed outside Interactive mode (UIC-117).
+fn relax_session_fields(p: &Parameters, f: &mut Form) {
+    use operandi_core::uv_edit::UvAxis;
+    let pin_tip = "Only with Interactive on";
+    f.field(
+        check(
+            "pause",
+            "Pause",
+            |p| p.relax_session.pause,
+            |p, on| p.relax_session.pause = on,
+        )
+        .enabled_if(p.uv_relax.interactive, pin_tip)
+        .tip("Hold the current result while you place or move pins"),
+    )
+    .field(
+        check(
+            "saveConstraints",
+            "Save Constraints",
+            |p| p.relax_session.save_constraints,
+            |p, on| p.relax_session.save_constraints = on,
+        )
+        .enabled_if(p.uv_relax.interactive, pin_tip)
+        .tip("Keep the pins for the next Relax session on this mesh and map"),
+    )
+    .field(
+        pick(
+            "uvSymmetry",
+            "UV Symmetry",
+            &[
+                (None, "Off"),
+                (Some(UvAxis::U), "U"),
+                (Some(UvAxis::V), "V"),
+            ],
+            |p| p.relax_session.symmetry.axis,
+            |p, axis| p.relax_session.symmetry.axis = axis,
+        )
+        // UIC-165: the field and the UV view's dropdown run the same command.
+        .command(|app, p| app.run(Command::UvSymmetry(p.relax_session.symmetry)))
+        .tip("Mirror Relax across the UV Symmetry line for U or V"),
+    )
+    .field(
+        check(
+            "showHandle",
+            "Show Transform Handles",
+            |p| p.relax_session.show_handles,
+            |p, on| p.relax_session.show_handles = on,
+        )
+        .tip("Show move, scale and rotate handles around the relaxed UVs"),
+    );
+    relax_transform_fields(p, f);
+}
+
+fn relax_transform_fields(p: &Parameters, f: &mut Form) {
+    use operandi_core::uv_relax::RELAX_PIVOT;
+    let enabled = p.relax_session.show_handles;
+    let tip = "Only with Show Transform Handles on";
+    // UIC-114: keep each pair together, with the shorter second label.
+    for (component, keys, label, description) in [
+        (
+            0,
+            ["offsetU", "offsetV"],
+            "Offset U",
+            "Move the relaxed UVs along this axis",
+        ),
+        (
+            1,
+            ["scaleU", "scaleV"],
+            "Scale U",
+            "Scale the relaxed UVs along this axis",
+        ),
+        (
+            2,
+            ["pivotU", "pivotV"],
+            "Pivot U",
+            "Set the transform pivot along this axis",
+        ),
+    ] {
+        for (axis, (key, name)) in keys.into_iter().zip([label, "V"]).enumerate() {
+            let get = move |p: &Parameters| match component {
+                0 => p.uv_box.offset[axis],
+                1 => p.uv_box.scale[axis],
+                _ => p.uv_box.pivot.unwrap_or(RELAX_PIVOT)[axis],
+            };
+            let row = if component == 1 {
+                tf::percent(key, name, " %", get, move |p, value| {
+                    p.uv_box.scale[axis] = value / 100.;
+                    p.uv_box.anchor = None;
+                    p.uv_box.validate()
+                })
+            } else {
+                plain(key, name, get, move |p, value| {
+                    if component == 0 {
+                        p.uv_box.offset[axis] = value;
+                    } else {
+                        p.uv_box.pivot.get_or_insert(RELAX_PIVOT)[axis] = value;
+                    }
+                })
+            };
+            f.field(row.tip(description).enabled_if(enabled, tip));
+        }
+    }
+    f.field(
+        tf::number(
+            "angle",
+            "Angle",
+            Unit::Angle,
+            |p: &Parameters| p.uv_box.angle,
+            |p, value| {
+                p.uv_box.angle = value;
+                Ok(())
+            },
+        )
+        .enabled_if(enabled, tip)
+        .tip("Turn the relaxed UVs around the pivot"),
+    );
 }
 
 /// Unwrap & Relax (UVS-1 §1.5): both halves' fields, each with its switch.
@@ -769,20 +955,54 @@ pub(crate) fn box_form(p: &Parameters, f: &mut Form) {
             |p| p.uv_box.show_rotation_handle,
             |p, on| p.uv_box.show_rotation_handle = on,
         ))
-        .field(check(
-            "tearOff",
-            "Tear Off",
-            |p| p.uv.as_ref().is_some_and(|s| s.tear_off),
-            |p, on| {
-                if let Some(s) = p.uv.as_mut() {
-                    s.tear_off = on;
-                    s.proxy = None;
-                }
-            },
-        ))
         .field(number("snapAngle", "Snap Angle", Unit::Angle, |p| p.uv_box.snap_angle, |p, v| p.uv_box.snap_angle = v.abs().max(0.1)))
         .unbuilt("Box U / Box V", "-", "UVB-P03: Offset moves the box")
         .unbuilt("Gaps", "0", "UVB-P03: not built yet")
         .note("Drag inside the box to move (Ctrl: one axis, Shift: corner to the grid). Drag the round handle to turn about the pivot (Ctrl: Snap Angle steps); drag the pivot cross to move it. Right-drag a side or corner to scale from the opposite one.");
     let _ = pivot;
+}
+
+#[cfg(test)]
+mod project_form_tests;
+
+#[cfg(test)]
+mod relax_tests {
+    use super::*;
+
+    #[test]
+    fn uv_relax_fields_follow_order_and_enable_with_their_controls() {
+        let app = Operandi::empty();
+        let mut p = Parameters::default();
+        let keys = [
+            "pause",
+            "saveConstraints",
+            "uvSymmetry",
+            "showHandle",
+            "offsetU",
+            "offsetV",
+            "scaleU",
+            "scaleV",
+            "pivotU",
+            "pivotV",
+            "angle",
+        ];
+        for enabled in [false, true] {
+            p.uv_relax.interactive = enabled;
+            p.relax_session.show_handles = enabled;
+            let mut form = Form::default();
+            relax_form(&app, &p, &mut form);
+            let fields = form.fields();
+            let extras = &fields[fields.len() - keys.len()..];
+            for (field, key) in extras.iter().zip(keys) {
+                assert_eq!(field.row.key, key);
+                let always_enabled = matches!(key, "uvSymmetry" | "showHandle");
+                assert_eq!(
+                    field.disabled_tip.is_none(),
+                    enabled || always_enabled,
+                    "{key}"
+                );
+            }
+            assert!(extras[2].command.is_some());
+        }
+    }
 }

@@ -91,6 +91,7 @@ These are the keys Operandi starts with. You can change any of them in the **Inp
 | Toggle Catmull-Clark | **Shift+Tab** |
 | SDS Subdivide | **D** |
 | Subdivide Options | **Shift+D** |
+| Toggle UV Tear Off | **Shift+D** |
 | Instance | **Shift+D** |
 | Frame All | **A** |
 | Parent to Group Locator | **Control+G** |
@@ -183,6 +184,8 @@ These are the keys Operandi starts with. You can change any of them in the **Inp
 | operandi.pie.open pie.windows | **Alt+Space** |
 | Next Tool Tab | **Control+Tab** |
 | Previous Tool Tab | **Control+Shift+Tab** |
+| Next Tool Set | **Alt+Tab** on a Mac, **Control+PageDown** on Windows and Linux |
+| Previous Tool Set | **Alt+Shift+Tab** on a Mac, **Control+PageUp** on Windows and Linux |
 | Toggle Palettes | **` (backtick)** |
 | Node View | **Ctrl+Shift+N** |
 | What's This? | **F1** |

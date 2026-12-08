@@ -168,3 +168,131 @@ fn relabel(e: &mut Editor, group: NodeId, label: &str) {
     }))
     .unwrap();
 }
+
+#[test]
+fn renamed_faces_export_and_accept_further_assignments() {
+    let (mut e, _) = tagged_box();
+    rename(&mut e, "Paint", "Lacquer").unwrap();
+    let bytes = lxo::export::write(&e.scene, &mut Vec::new()).unwrap();
+    let reopened = lxo::parse(&bytes, &mut lxo::Control::new(&mut |_| true)).unwrap();
+    let mesh = &reopened
+        .scene
+        .items
+        .iter()
+        .find(|i| !i.mesh.faces.is_empty())
+        .unwrap()
+        .mesh;
+    assert_eq!(mesh.faces[0].material, "Lacquer");
+
+    e.scene.selection.faces = vec![2].into();
+    e.dispatch(Command::SetMaterial(MaterialAssignment {
+        name: "Lacquer".into(),
+        expected: None,
+        material: None,
+    }))
+    .unwrap();
+    assert_eq!(face_tag(&e, 2), "Lacquer");
+}
+
+#[test]
+fn invalid_names_and_oversized_generated_layer_labels_preserve_redo() {
+    let (mut e, _) = tagged_box();
+    rename(&mut e, "Paint", "Trial").unwrap();
+    e.dispatch(Command::Undo).unwrap();
+    let before = e.scene.clone();
+    for invalid in ["a\nb", &"é".repeat(513), &"x".repeat(1024)] {
+        assert!(rename(&mut e, "Paint", invalid).is_err());
+        assert_eq!(e.scene, before);
+    }
+    e.dispatch(Command::Redo).unwrap();
+    assert_eq!(face_tag(&e, 0), "Trial");
+}
+
+#[test]
+fn mask_only_tags_can_be_renamed_and_reserve_their_names() {
+    let (mut e, _) = tagged_box();
+    e.dispatch(Command::ShaderTree(ShaderTreeEdit::AddGroup {
+        tag_type: TagType::Material,
+        tag: "Reserved".into(),
+        selected: None,
+    }))
+    .unwrap();
+    let before = e.scene.clone();
+    assert!(rename(&mut e, "Paint", "Reserved").is_err());
+    assert_eq!(e.scene, before);
+    let id = group_of(&e, "Reserved");
+    rename(&mut e, "Reserved", "Empty group").unwrap();
+    assert_eq!(group_of(&e, "Empty group"), id);
+    assert_eq!(face_tag(&e, 0), "Paint");
+}
+
+#[test]
+fn a_locked_library_mask_refuses_the_entire_rename() {
+    let (mut e, group) = tagged_box();
+    e.dispatch(Command::ShaderTree(ShaderTreeEdit::ToLibrary(vec![group])))
+        .unwrap();
+    e.dispatch(Command::ShaderTree(ShaderTreeEdit::SetLocked {
+        node: group,
+        locked: true,
+    }))
+    .unwrap();
+    let before = e.scene.clone();
+    let steps = e.history.undo.len();
+    assert!(
+        rename(&mut e, "Paint", "Lacquer")
+            .unwrap_err()
+            .contains("locked")
+    );
+    assert_eq!(e.scene, before);
+    assert_eq!(e.history.undo.len(), steps);
+}
+
+#[test]
+fn sculpt_level_changes_keep_the_renamed_material() {
+    let (mut e, _) = tagged_box();
+    command_line::run_line(&mut e, "operandi.multires.subdivide")
+        .unwrap()
+        .unwrap();
+    rename(&mut e, "Paint", "Lacquer").unwrap();
+    command_line::run_line(&mut e, "operandi.multires.level level:0")
+        .unwrap()
+        .unwrap();
+    assert_eq!(face_tag(&e, 0), "Lacquer");
+    assert_eq!(
+        e.scene.active().unwrap().mesh.faces[0]
+            .material_label
+            .as_deref(),
+        Some("Lacquer")
+    );
+}
+
+#[test]
+fn rename_updates_all_matching_meshes_and_keeps_unrelated_meshes_packed() {
+    let (mut e, _) = tagged_box();
+    let first = e.scene.active().unwrap().id;
+    let copy = e.scene.active().unwrap().mesh.clone();
+    e.dispatch(Command::NewMesh).unwrap();
+    e.scene.active_mut().unwrap().mesh = copy;
+    let second = e.scene.active().unwrap().id;
+    e.dispatch(Command::NewMesh).unwrap();
+    let plain = Mesh::box_mesh(DVec3::ZERO, DVec3::ONE, 1).unwrap();
+    let packed = MeshSlot::from_packed(packed_mesh::PackedMesh::from_mesh(&plain).unwrap());
+    e.scene.active_mut().unwrap().mesh = packed;
+    rename(&mut e, "Paint", "Lacquer").unwrap();
+    for id in [first, second] {
+        assert_eq!(e.scene.item(id).unwrap().mesh.faces[0].material, "Lacquer");
+    }
+    assert!(e.scene.active().unwrap().mesh.is_packed());
+}
+
+#[test]
+fn a_selection_gesture_refuses_a_material_rename_without_consuming_it() {
+    let (mut e, _) = tagged_box();
+    e.dispatch(Command::BeginSelection).unwrap();
+    let steps = e.history.undo.len();
+    let before = e.scene.clone();
+    assert!(rename(&mut e, "Paint", "Lacquer").is_err());
+    assert_eq!(e.scene, before);
+    assert!(e.selection_start.is_some());
+    assert_eq!(e.history.undo.len(), steps);
+}

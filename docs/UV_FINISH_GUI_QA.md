@@ -8,10 +8,17 @@ folder. Claude can't click in Operandi, so this pass is for Jason or Codex.
 Set-up: Create a Box (Segments 2), switch to the UV layout (UV tab in the
 layout bar).
 
-1. **Project.** UV tab > Project. The box gets Planar UVs at once, seen
-   from the top; the UV view shows them. Set Projection Type to Cubic: six
-   squares on top of each other. Barycentric: every face fills the tile.
-   Cylindrical, Axis Y: one band round the box, no face stretched across.
+1. **Project.** UV tab > Project. The box gets Planar UVs at once. With
+   Axis Y, U increases along +X and V along +Z. Check that UV Map starts
+   at Texture with Create New Map and World Space on. Project a 2 × 1
+   ground quad with Planar Y and Settings Automatic. Both axes fill the
+   tile. Rotate its item about Y and toggle World Space to compare the
+   world and item directions. On a one-segment cube, Cubic gives six
+   squares on top of each other. With Barycentric, a quad hits the tile
+   corners and a 3:1 right triangle keeps its proportions.
+   Cylindrical, Axis Y: one band round the box, with the seam on the −Z
+   side. Repeat on a one-segment cube and check that the −Z face extends
+   below U = 0.
    Settings Manual greys nothing but Seam Angle (not Cylindrical) and moves
    the projection with Size and Center. Space drops it; Cmd+Z undoes it.
 2. **Project from View.** Front view, select the front face, UV tab >
@@ -41,6 +48,10 @@ layout bar).
 11. **Split and Sew.** Select a shared UV edge, Shift+Split: the islands
     come apart. Select it again, Sew: they join halfway. Move and Sew on a
     far island brings it to the seam.
+    For UVT-343, click each side of a split edge in turn, then repeat on
+    one of its endpoints in Vertex mode. The clicked copy takes the
+    selection colour and its partner brightens. Join the seam and check
+    that a click shows only the selection colour.
 12. **Utilities.** Border selects every island outline; Error UVs... with
     Flipped finds a mirrored island; Delete then Unmapped selects that
     polygon; Copy, select another polygon, Paste puts the UVs there;
@@ -82,3 +93,8 @@ layout bar).
     points (blue squares), drag one: the island stretches between them.
     Ctrl-click removes a pin.
 25. **Icons.** The UV tab and the Edit tab's UV group show the new icons.
+26. **UV tab layout (UVT-300–302, UVT-A44).** At 1440 × 900 and default
+    panel width, find **Project**, **Unwrap**, and **Relax | Rectangle |
+    Peeler** without scrolling. Collapse **Create**, check that **Tools**
+    is still visible, and reopen **Create**. Open **Cut Map…** to find the
+    seam controls. Check that the one-shot unwrap dialogs are on **Edit**.

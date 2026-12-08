@@ -425,6 +425,26 @@ impl Operandi {
             }
             Rect::from_min_max(body.min, pos2(strip.left() - 2., body.bottom()))
         };
+        // Presets ⏷ / One Tab ⏷ / All Tabs ⏷ (panel_presets.rs) over the
+        // rows; what their menus asked for runs here, with the panel's rows.
+        let content = if tabs.is_empty() || self.panel_preset_kind().is_none() {
+            content
+        } else {
+            let header = Rect::from_min_size(
+                content.min,
+                vec2(content.width(), crate::panel_presets::HEADER),
+            );
+            // Its right edge lines up with the rows', which stop short of
+            // the scroll bar.
+            let room = crate::form::layout::scroll_bar_room(ui);
+            let menus =
+                Rect::from_min_max(header.min, pos2(header.right() - room, header.bottom()));
+            ui.scope_builder(UiBuilder::new().max_rect(menus), |ui| {
+                self.panel_preset_header(ui, tab, &owned);
+            });
+            self.run_panel_preset(ui, &owned);
+            Rect::from_min_max(pos2(content.left(), header.bottom()), content.max)
+        };
         ui.scope_builder(UiBuilder::new().max_rect(content), |ui| {
             ScrollArea::vertical()
                 .id_salt("item-properties")
@@ -436,16 +456,20 @@ impl Operandi {
                     ui.set_max_width((ui.available_width() - room).max(0.));
                     // One tab's rows share one label edge (UIC-111).
                     crate::form::rows::scope(ui, &format!("properties/{tab}"), |ui| {
-                        if self.shading_tab() && !self.shading_light_selected() {
-                            self.shading_properties(ui);
-                        } else if self.mesh_op_tab() {
-                            self.mesh_op_properties_panel(ui, tab);
-                        } else {
-                            self.item_properties(ui, tab);
-                        }
+                        self.properties_tab_rows(ui, tab);
                     });
                 });
         });
+    }
+    /// One Properties tab's rows.
+    pub(crate) fn properties_tab_rows(&mut self, ui: &mut Ui, tab: &str) {
+        if self.shading_tab() && !self.shading_light_selected() {
+            self.shading_properties(ui);
+        } else if self.mesh_op_tab() {
+            self.mesh_op_properties_panel(ui, tab);
+        } else {
+            self.item_properties(ui, tab);
+        }
     }
     /// The Properties panel's categories for what is selected now.
     pub(crate) fn property_tabs(&self) -> Vec<&'static str> {
@@ -526,6 +550,7 @@ impl Operandi {
             // GL-13: its own tab first, then the shared ones.
             Some(i) if i.is_group_locator() => vec![GROUP_LOCATOR_TAB],
             Some(i) if i.is_plain_locator() => vec![crate::render::locator_shape_ui::LOCATOR_TAB],
+            Some(i) if i.is_dynamics_solver() => vec![crate::physics_ui::SOLVER_TAB],
             Some(i) if i.replicator.is_some() => vec![crate::replicator_ui::REPLICATOR_TAB],
             Some(i) if i.volume.is_some() => vec![crate::volume_ui::VOLUME_TAB],
             Some(i) if i.splats.is_some() => vec![crate::splat_ui::SPLATS_TAB],
@@ -542,6 +567,13 @@ impl Operandi {
                 None => vec!["Mesh", "Surface"],
             },
         };
+        // Physics: a body's own tab, after the kind's (physics_ui.rs). Only
+        // on bodies: Animate > Dynamics makes an item one (Leo, 2026-12-06).
+        if let Some(i) = self.editor.scene.active()
+            && i.physics_body().is_some()
+        {
+            tabs.push(crate::physics_ui::PHYSICS_TAB);
+        }
         tabs.extend(shared);
         tabs
     }
@@ -1047,6 +1079,14 @@ impl Operandi {
         }
         if tab == crate::item_extras_ui::TAGS_TAB {
             self.tags_tab(ui);
+            return;
+        }
+        if tab == crate::physics_ui::PHYSICS_TAB {
+            self.physics_body_tab(ui);
+            return;
+        }
+        if tab == crate::physics_ui::SOLVER_TAB {
+            self.dynamics_solver_tab(ui);
             return;
         }
         let Some(item) = self.editor.scene.active().cloned() else {

@@ -26,6 +26,7 @@ impl Editor {
             | Command::UvTexel(_)
             | Command::UvSeam(_)
             | Command::UvSymmetry(_)
+            | Command::UvTearOff(_)
             | Command::UvSymmetryCenter
             | Command::UvSymmetrize(_)
             | Command::UvToMesh
@@ -298,12 +299,7 @@ impl Editor {
             | Command::FalloffElementPick(_)
             | Command::FalloffStamps(_)
             | Command::FalloffPath(_)) => {
-                let reweight = self.session.last_transform_step.is_some()
-                    && self.falloff_edit_changes_weights(&cmd);
-                self.dispatch_bevel(cmd)?;
-                if reweight {
-                    self.reapply_transform_falloff()?;
-                }
+                self.dispatch_falloff_edit(cmd)?;
             }
             cmd => return self.run_tool_lifecycle_command(cmd, report),
         }
@@ -311,7 +307,7 @@ impl Editor {
         Ok(())
     }
 
-    fn falloff_edit_changes_weights(&self, cmd: &Command) -> bool {
+    pub(super) fn falloff_edit_changes_weights(&self, cmd: &Command) -> bool {
         // Screen-space options take effect through their stamps. A screen
         // handle drag updates the options and then submits the new weights.
         let same_stamp_kind = |a: Falloff, b: Falloff| {
@@ -528,6 +524,7 @@ impl Editor {
             } => {
                 self.require_idle()?;
                 let before = self.selection_start.is_none().then(|| self.scene.clone());
+                let copies = self.scene.selection.take_uv_copies();
                 self.scene.select_component(item, hit, replace, remove)?;
                 // SYM-B2-10: with Symmetry on, a pick also selects the mirror
                 // counterpart (measured for polygons; points and edges, and
@@ -542,6 +539,7 @@ impl Editor {
                         self.session.gesture_partners.push((item, mirror));
                     }
                 }
+                self.scene.selection.carry_uv_copies(copies, hit);
                 if let Some(before) = before
                     && self.scene != before
                 {
@@ -664,6 +662,7 @@ impl Editor {
                     self.record_selection(operation.label().into(), before);
                 }
             }
+            Command::SelectUvCopy(click) => self.select_uv_copy(click)?,
             Command::ToggleSymmetry => self.toggle_symmetry()?,
             Command::Symmetry(symmetry) => self.set_symmetry(symmetry)?,
             Command::SelectSymmetrical => {

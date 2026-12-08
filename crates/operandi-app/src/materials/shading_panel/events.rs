@@ -368,7 +368,7 @@ impl Operandi {
 
     /// A layer renamed in place: only its label changes. A Material
     /// Group keeps masking its tag; **Rename Material…** in its menu renames
-    /// the material itself (#299, material_rename_menu.rs).
+    /// the material itself (#299).
     pub(crate) fn rename_layer(&mut self, id: NodeId, name: String) {
         if let Some(node) = self.editor.scene.shader_tree.get(id) {
             let mut edited = node.clone();
@@ -478,79 +478,14 @@ impl Operandi {
                 }
             }
             TreeEvent::DoubleClick(_) => {}
-            TreeEvent::Disclosure { key, subtree } => match key {
-                ShaderKey::Section("Render") => {
-                    self.shading.render_collapsed = !self.shading.render_collapsed;
-                }
-                ShaderKey::Section(name) => {
-                    if !self.shading.open_sections.remove(name) {
-                        self.shading.open_sections.insert(name);
-                    }
-                }
-                ShaderKey::Environment(id) => {
-                    if !self.shading.environments_closed.remove(&id) {
-                        self.shading.environments_closed.insert(id);
-                    }
-                }
-                ShaderKey::Layer(id) => {
-                    let open = !self.shading.collapsed.contains(&id);
-                    let tree = &self.editor.scene.shader_tree;
-                    // Shift: the whole branch follows (UIC-37).
-                    let ids: Vec<NodeId> = if subtree {
-                        tree.nodes
-                            .iter()
-                            .filter(|n| tree.is_within(n.id, id) && tree.has_children(n.id))
-                            .map(|n| n.id)
-                            .collect()
-                    } else {
-                        vec![id]
-                    };
-                    for id in ids {
-                        if open {
-                            self.shading.collapsed.insert(id);
-                        } else {
-                            self.shading.collapsed.remove(&id);
-                        }
-                    }
-                }
-                ShaderKey::Locator(_)
-                | ShaderKey::Light(_)
-                | ShaderKey::Graph(_)
-                | ShaderKey::Nodes(_)
-                | ShaderKey::EnvironmentMaterial(_)
-                | ShaderKey::EnvironmentLayer(..) => {}
-            },
+            TreeEvent::Disclosure { key, subtree } => self.shading_disclosure(key, subtree),
             TreeEvent::Attributes(ShaderKey::Layer(id)) => {
                 if !self.shading.locator_open.remove(&id) {
                     self.shading.locator_open.insert(id);
                 }
             }
             TreeEvent::Attributes(_) => {}
-            TreeEvent::Rename {
-                key: ShaderKey::Layer(id),
-                name,
-            } => self.rename_layer(id, name),
-            TreeEvent::Rename {
-                key: ShaderKey::Environment(id),
-                name,
-            } => {
-                // ENV §6: renamed like any item.
-                if self.run_ok(Command::SelectItem(Some(id))) {
-                    self.run(Command::Rename(name));
-                }
-            }
-            TreeEvent::Rename {
-                key: ShaderKey::EnvironmentMaterial(id),
-                name,
-            } => self.run(Command::EditEnvironment {
-                item: id,
-                edit: operandi_core::environment::EnvironmentEdit::MaterialName(name),
-            }),
-            TreeEvent::Rename {
-                key: ShaderKey::EnvironmentLayer(item, layer),
-                name,
-            } => self.rename_environment_layer(item, layer, name),
-            TreeEvent::Rename { .. } => {}
+            TreeEvent::Rename { key, name } => self.rename_shading_row(key, name),
             TreeEvent::Toggle {
                 key: ShaderKey::Layer(id),
                 solo,
@@ -604,45 +539,112 @@ impl Operandi {
                     }));
                 }
             }
-            TreeEvent::Drop { keys, at, .. } => {
-                let ids: Vec<NodeId> = keys
-                    .into_iter()
-                    .filter_map(|k| match k {
-                        ShaderKey::Layer(id) => Some(id),
-                        _ => None,
-                    })
-                    .collect();
-                let tree = &self.editor.scene.shader_tree;
-                // Onto the Library heading: the groups become Library items.
-                if matches!(at, DropAt::On(ShaderKey::Section("Library"))) {
-                    if !ids.is_empty() {
-                        self.run(Command::ShaderTree(ShaderTreeEdit::ToLibrary(ids)));
-                    }
-                    return;
-                }
-                // A Library item dragged into the tree drops a reference.
-                if let Some(&library) = ids
-                    .iter()
-                    .find(|&&id| tree.get(id).is_some_and(|n| n.extras.library))
-                {
-                    if let Some(drop) = self.shading_drop(at) {
-                        let id = self.editor.scene.shader_tree.next_id;
-                        if self.run_ok(Command::ShaderTree(ShaderTreeEdit::AddReference {
-                            library,
-                            drop,
-                        })) {
-                            self.shading.selected = vec![id];
-                            self.shading.anchor = Some(id);
-                        }
-                    }
-                    return;
-                }
-                if let Some(drop) = self.shading_drop(at)
-                    && !ids.is_empty()
-                {
-                    self.run(Command::ShaderTree(ShaderTreeEdit::Move { ids, drop }));
+            TreeEvent::Drop { keys, at, .. } => self.drop_shading_rows(keys, at),
+        }
+    }
+
+    fn rename_shading_row(&mut self, key: ShaderKey, name: String) {
+        match key {
+            ShaderKey::Layer(id) => self.rename_layer(id, name),
+            ShaderKey::Environment(id) => {
+                // ENV §6: renamed like any item.
+                if self.run_ok(Command::SelectItem(Some(id))) {
+                    self.run(Command::Rename(name));
                 }
             }
+            ShaderKey::EnvironmentMaterial(id) => self.run(Command::EditEnvironment {
+                item: id,
+                edit: operandi_core::environment::EnvironmentEdit::MaterialName(name),
+            }),
+            ShaderKey::EnvironmentLayer(item, layer) => {
+                self.rename_environment_layer(item, layer, name)
+            }
+            _ => {}
+        }
+    }
+
+    fn shading_disclosure(&mut self, key: ShaderKey, subtree: bool) {
+        match key {
+            ShaderKey::Section("Render") => {
+                self.shading.render_collapsed = !self.shading.render_collapsed;
+            }
+            ShaderKey::Section(name) => {
+                if !self.shading.open_sections.remove(name) {
+                    self.shading.open_sections.insert(name);
+                }
+            }
+            ShaderKey::Environment(id) => {
+                if !self.shading.environments_closed.remove(&id) {
+                    self.shading.environments_closed.insert(id);
+                }
+            }
+            ShaderKey::Layer(id) => {
+                let open = !self.shading.collapsed.contains(&id);
+                let tree = &self.editor.scene.shader_tree;
+                // Shift: the whole branch follows (UIC-37).
+                let ids: Vec<NodeId> = if subtree {
+                    tree.nodes
+                        .iter()
+                        .filter(|n| tree.is_within(n.id, id) && tree.has_children(n.id))
+                        .map(|n| n.id)
+                        .collect()
+                } else {
+                    vec![id]
+                };
+                for id in ids {
+                    if open {
+                        self.shading.collapsed.insert(id);
+                    } else {
+                        self.shading.collapsed.remove(&id);
+                    }
+                }
+            }
+            ShaderKey::Locator(_)
+            | ShaderKey::Light(_)
+            | ShaderKey::Graph(_)
+            | ShaderKey::Nodes(_)
+            | ShaderKey::EnvironmentMaterial(_)
+            | ShaderKey::EnvironmentLayer(..) => {}
+        }
+    }
+
+    fn drop_shading_rows(&mut self, keys: Vec<ShaderKey>, at: DropAt<ShaderKey>) {
+        let ids: Vec<NodeId> = keys
+            .into_iter()
+            .filter_map(|k| match k {
+                ShaderKey::Layer(id) => Some(id),
+                _ => None,
+            })
+            .collect();
+        let tree = &self.editor.scene.shader_tree;
+        // Onto the Library heading: the groups become Library items.
+        if matches!(at, DropAt::On(ShaderKey::Section("Library"))) {
+            if !ids.is_empty() {
+                self.run(Command::ShaderTree(ShaderTreeEdit::ToLibrary(ids)));
+            }
+            return;
+        }
+        // A Library item dragged into the tree drops a reference.
+        if let Some(&library) = ids
+            .iter()
+            .find(|&&id| tree.get(id).is_some_and(|n| n.extras.library))
+        {
+            if let Some(drop) = self.shading_drop(at) {
+                let id = self.editor.scene.shader_tree.next_id;
+                if self.run_ok(Command::ShaderTree(ShaderTreeEdit::AddReference {
+                    library,
+                    drop,
+                })) {
+                    self.shading.selected = vec![id];
+                    self.shading.anchor = Some(id);
+                }
+            }
+            return;
+        }
+        if let Some(drop) = self.shading_drop(at)
+            && !ids.is_empty()
+        {
+            self.run(Command::ShaderTree(ShaderTreeEdit::Move { ids, drop }));
         }
     }
 

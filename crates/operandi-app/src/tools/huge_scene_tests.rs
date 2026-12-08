@@ -28,11 +28,15 @@
 //! footprint on macOS); the card's memory after it; bytes sent to the
 //! card; and bytes written to disk. Draw calls aren't counted yet: the
 //! renderer has no counter (it belongs with the viewport drawing work).
+mod slider_drag;
+
 use super::huge_scene_shapes::{self, Shape};
 use crate::graphics::process_memory::{self, MB, PeakWatch};
 use crate::*;
 use std::collections::BTreeMap;
 use std::time::Instant;
+
+mod uv_drag;
 
 /// The view the frames are drawn at: a common laptop screen's viewport.
 const VIEW: Vec2 = vec2(1440., 900.);
@@ -63,6 +67,29 @@ struct Measured {
 }
 
 impl Measured {
+    fn write(&self, scene: &str, name: &str) {
+        let line = format!(
+            "HUGE {} {name} {}",
+            scene,
+            self.metrics()
+                .iter()
+                .map(|(k, v)| format!("{k}={v:.2}"))
+                .collect::<Vec<_>>()
+                .join(" ")
+        );
+        println!("{line}");
+        if let Some(file) = std::env::var_os("OPERANDI_HUGE_RESULTS") {
+            use std::io::Write;
+            if let Ok(mut f) = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(file)
+            {
+                let _ = writeln!(f, "{line}");
+            }
+        }
+    }
+
     /// The numbers by name, as the limits file names them.
     fn metrics(&self) -> BTreeMap<&'static str, f64> {
         let mut sorted = self.frames.clone();
@@ -157,26 +184,7 @@ impl Run {
     /// Prints an action's `HUGE` line (and appends it to
     /// `OPERANDI_HUGE_RESULTS`) and keeps its numbers for the limits.
     fn report(&mut self, name: &str, m: Measured) {
-        let line = format!(
-            "HUGE {} {name} {}",
-            self.scene,
-            m.metrics()
-                .iter()
-                .map(|(k, v)| format!("{k}={v:.2}"))
-                .collect::<Vec<_>>()
-                .join(" ")
-        );
-        println!("{line}");
-        if let Some(file) = std::env::var_os("OPERANDI_HUGE_RESULTS") {
-            use std::io::Write;
-            if let Ok(mut f) = std::fs::OpenOptions::new()
-                .create(true)
-                .append(true)
-                .open(file)
-            {
-                let _ = writeln!(f, "{line}");
-            }
-        }
+        m.write(self.scene, name);
         self.results.push((name.to_string(), m));
     }
 
@@ -365,6 +373,25 @@ fn drag_one_point(run: &Run, a: &mut Operandi) -> Vec<f64> {
     frames
 }
 
+/// Entering Polygon mode on the freshly loaded scene, with frames 33 ms
+/// apart until no mesh is still being made ready to edit behind them
+/// (gpu_scene.rs `building_behind`, F's #688): `seconds` is how long that
+/// takes, `stall_ms` the worst frame meanwhile (the hitch a user feels).
+/// The edit that follows (`first_edit`) then finds the mesh ready.
+fn polygon_mode(run: &mut Run, a: &mut Operandi) {
+    run.measure(a, "polygon_mode", |run, a| {
+        a.run(Command::Mode(Mode::Polygon));
+        let t = Instant::now();
+        let mut frames = vec![run.frame(a, vec![])];
+        while a.resident_cache.building_behind() && t.elapsed().as_secs_f64() < ACTION_MOST_SECS {
+            std::thread::sleep(FILL_LOOK);
+            frames.push(run.frame(a, vec![]));
+        }
+        frames.extend(run.settle(a));
+        (frames, 0)
+    });
+}
+
 /// The first point drag on the freshly loaded scene, and its drop: what a
 /// user pays the first time they edit a big mesh (it may have to turn
 /// into its editable form first). Undone afterwards, unmeasured, and
@@ -451,6 +478,7 @@ fn run_actions(run: &mut Run, a: &mut Operandi, path: &std::path::Path, scratch:
         });
         (frames, 0)
     });
+    polygon_mode(run, a);
     run.measure(a, "select_polygon", |run, a| {
         a.run(Command::Mode(Mode::Polygon));
         let mut frames = vec![run.frame(a, vec![])];
@@ -521,13 +549,17 @@ fn material_edits(run: &mut Run, a: &mut Operandi) {
                 .flat_map(|i| i.mesh.face_summary().materials.clone())
                 .filter(|tag| !operandi_core::material::is_default_name(tag))
                 .collect();
-            all.into_iter().take(huge_scene_shapes::TAGS).collect()
+            all.into_iter().collect()
         }
         None => (0..huge_scene_shapes::TAGS)
             .map(huge_scene_shapes::tag)
             .collect(),
     };
     assert!(!tags.is_empty(), "the scene has no material tags");
+    // Every tag (a model of one's own has as many as it has), for the
+    // edit that changes all of them; the first few for the others.
+    let every = tags.clone();
+    let tags: Vec<String> = tags.into_iter().take(huge_scene_shapes::TAGS).collect();
     let (lo, hi) = match &own {
         Some(_) => item_bounds(a).values().flatten().fold(
             (DVec3::splat(f64::MAX), DVec3::splat(f64::MIN)),
@@ -547,6 +579,10 @@ fn material_edits(run: &mut Run, a: &mut Operandi) {
         }
         (shown(run, a), 0)
     });
+    if std::env::var_os("OPERANDI_HUGE_SLIDER_DRAG").is_some() {
+        slider_drag::run(run, a);
+        return;
+    }
     let recolour = |a: &mut Operandi, id: u64, colour: [f64; 3]| {
         let mut node = a.editor.scene.shader_tree.get(id).unwrap().clone();
         if let NodeKind::Material(m) = &mut node.kind {
@@ -581,6 +617,24 @@ fn material_edits(run: &mut Run, a: &mut Operandi) {
         recolour(a, id, [0.1, 0.6, 0.2]);
         (shown(run, a), 0)
     });
+    // Every material at once, as one change (written into the tree
+    // directly): what an edit of a material most parts show costs, such
+    // as the Base Material of a model imported without materials. Every
+    // part is built again.
+    run.measure(a, "all_materials_edit", |run, a| {
+        for tag in &every {
+            let tree = &mut a.editor.scene.shader_tree;
+            let Some(id) = tree.material_for_tag(tag) else {
+                continue;
+            };
+            let mut node = tree.get(id).unwrap().clone();
+            if let NodeKind::Material(m) = &mut node.kind {
+                m.diffuse_color = [0.7, 0.5, 0.1];
+            }
+            tree.replace(node).unwrap();
+        }
+        (shown(run, a), 0)
+    });
     // A quarter turn once the edits are shown: the edited scene must draw
     // as fast as before them (its rebuilt parts in the same form).
     run.measure(a, "material_orbit", |run, a| {
@@ -601,8 +655,32 @@ fn shown(run: &Run, a: &mut Operandi) -> Vec<f64> {
     while (a.gpu_memory.fill.waiting > 0 || a.resident_cache.building_behind())
         && t.elapsed().as_secs_f64() < ACTION_MOST_SECS
     {
-        std::thread::sleep(FILL_LOOK);
+        // (As the app: at once while a material edit's parts wait their
+        // frame, a look later while something is built behind them.)
+        if !a.resident_cache.relooks_left() {
+            std::thread::sleep(FILL_LOOK);
+        }
         frames.push(run.frame(a, vec![]));
+    }
+    // Parts still in their old colours now would be built by whatever
+    // frames come next, and charged to the next action.
+    let left: Vec<usize> = a
+        .editor
+        .scene
+        .items
+        .iter()
+        .filter(|i| a.resident_cache.looks_changed(i))
+        .map(|i| i.mesh.polygon_count())
+        .collect();
+    if !left.is_empty() {
+        println!(
+            "HUGE-NOTE parts left in old colours: {} ({} polygons, biggest {}); building behind: {}, waiting: {}",
+            left.len(),
+            left.iter().sum::<usize>(),
+            left.iter().max().copied().unwrap_or(0),
+            a.resident_cache.building_behind(),
+            a.gpu_memory.fill.waiting,
+        );
     }
     frames
 }
@@ -753,6 +831,10 @@ fn broken(
 #[test]
 #[ignore = "opt-in huge-scene test (OPERANDI_HUGE_SCENE=a|b|c), run nightly by scripts/huge-scene-test.sh"]
 fn huge_scene_actions() {
+    if std::env::var("OPERANDI_HUGE_SCENE").as_deref() == Ok("uv") {
+        uv_drag::run();
+        return;
+    }
     let Some(shape) = std::env::var("OPERANDI_HUGE_SCENE")
         .ok()
         .and_then(|s| Shape::from_label(&s))
@@ -847,8 +929,9 @@ fn huge_scene_actions() {
 
 #[test]
 fn the_limits_file_reads_and_names_real_actions() {
-    const ACTIONS: [&str; 23] = [
+    const ACTIONS: [&str; 24] = [
         "import",
+        "polygon_mode",
         "first_edit",
         "first_picture",
         "picture_in_view",
@@ -874,8 +957,13 @@ fn the_limits_file_reads_and_names_real_actions() {
     ];
     let metrics = Measured::default().metrics();
     for l in parse_limits(LIMITS) {
-        assert!(Shape::from_label(&l.scene).is_some(), "{l:?}");
-        assert!(ACTIONS.contains(&l.action.as_str()), "{l:?}");
+        let actions: &[&str] = if l.scene == uv_drag::LABEL {
+            &["idle", "first_move", "move"]
+        } else {
+            assert!(Shape::from_label(&l.scene).is_some(), "{l:?}");
+            &ACTIONS
+        };
+        assert!(actions.contains(&l.action.as_str()), "{l:?}");
         assert!(
             metrics.contains_key(l.metric.as_str()) || l.metric == "card_mb" || l.metric == "draws",
             "{l:?}"

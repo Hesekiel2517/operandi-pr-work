@@ -117,6 +117,30 @@ fn a_mesh_with_nothing_selected_stays_put() {
 }
 
 #[test]
+fn falloff_auto_size_follows_the_component_targets_across_active_meshes() {
+    let (mut e, a, b) = two();
+    let field = RadialFalloff::default();
+    // With nothing selected the two cubes together span x = -1 to 7.
+    let fitted = field.auto_size(&e.scene).unwrap();
+    assert_eq!(fitted.center.x, 3.);
+    assert_eq!(fitted.size.x, 4.);
+
+    // Selecting only on the second mesh excludes the empty primary.
+    let face = top(&e, b);
+    pick(&mut e, b, Component::Polygon(face));
+    let fitted = field.auto_size(&e.scene).unwrap();
+    assert_eq!(fitted.center, DVec3::new(6., 1., 0.));
+    assert_eq!(fitted.size, DVec3::new(1., 0., 1.));
+
+    // Selecting on both meshes fits the two selected faces together.
+    let face = top(&e, a);
+    pick(&mut e, a, Component::Polygon(face));
+    let fitted = field.auto_size(&e.scene).unwrap();
+    assert_eq!(fitted.center, DVec3::new(3., 1., 0.));
+    assert_eq!(fitted.size, DVec3::new(4., 0., 1.));
+}
+
+#[test]
 fn nothing_selected_anywhere_moves_every_active_mesh() {
     let (mut e, a, b) = two();
     let (a0, b0) = (mesh(&e, a), mesh(&e, b));

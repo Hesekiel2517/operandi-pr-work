@@ -125,6 +125,24 @@ pub(super) const COMMANDS: &[Entry] = &[
             jreq("layer", "integer", "The Image Map layer's id."),
         ],
         ),
+    super::material_rename::ENTRY,
+    script("operandi.shader.addGroup", Shading, "Adds a Material Group masking polygon tag tag: (type: Material, Part or Selection Set; default Material), named after the tag, placed as Add Layer places a Group relative to layer: (default the top). One undo step.")
+        .operandi()
+        .args(&[
+            arg("tag", ArgType::Text, N),
+            opt("type", ArgType::Text, N, Some("Material")),
+            opt("layer", INT, N, None),
+        ])
+        .undo()
+        .headless(
+            "Add a Material Group masking a polygon tag to the Shader Tree.",
+            &[
+                jreq("tag", "string", "The polygon tag the group masks."),
+                jopt("type", "string", "Material (default), Part or Selection Set."),
+                jopt("layer", "integer", "The selected layer it is placed relative to."),
+            ],
+        )
+        .example("operandi.shader.addGroup tag:Wood"),
     script("operandi.shader.create", Shading, "Adds a material a turned-on kit declares (type: <kit>.<name>) to the Shader Tree, placed as Add Layer places a Material relative to layer: (default the top). One undo step.")
         .operandi()
         .args(&[arg("type", ArgType::Text, N), opt("layer", INT, N, None)])
@@ -137,20 +155,6 @@ pub(super) const COMMANDS: &[Entry] = &[
             ],
         )
         .example("operandi.shader.create studio.paint"),
-    // #299: Rename Material (materials/material_rename.rs). Provisional
-    // place in the UI: a Material Group's right-click menu (SPECIFICATION_QUESTIONS).
-    script("operandi.material.rename", Shading, "Rename Material: material tag old: becomes new: on every polygon that carries it in every mesh, in every Material Group mask, in its stored settings and its <tag> Material layer; a group label still reading old: follows. One undo step. Refuses an empty name, Default and a name another material has.")
-        .operandi()
-        .args(&[arg("old", ArgType::Text, N), arg("new", ArgType::Text, N)])
-        .undo()
-        .headless(
-            "Rename a material tag everywhere (polygons, masks, settings, its Material layer), one undo step.",
-            &[
-                jreq("old", "string", "The material's current name."),
-                jreq("new", "string", "The new name."),
-            ],
-        )
-        .example("operandi.material.rename old:Red new:Paint"),
     script("texture.delete", Shading, "Deletes texture layer item: (a layer id) from the Shader Tree or an environment, with the Texture Locator no other layer uses (Clear Image on an environment). One undo step.")
         .args(&[arg("item", INT, N)])
         .undo()
@@ -327,6 +331,16 @@ pub(super) const COMMANDS: &[Entry] = &[
     script("clip.addStill", Shading, "Loads a picture file as a scene image entry only (what dropping a picture outside a 3D view does, BD-60).")
         .args(&[arg("filename", ArgType::Path, N)])
         .undo(),
+    script("operandi.shader.tree", Shading, "Reads the Shader Tree's layers as JSON, top row first: id (layer), parent, depth, name, type, enable, library; a Material Group its tag_type and tag, a kit's material its kit kind.")
+        .on_editor(
+            "Read the Shader Tree as JSON: layers [{layer, parent, depth, name, type, enable, library, tag_type and tag (Material Groups), kit (a kit's material kind)}], top row first. The ids work with layer: arguments (operandi.shader.create, operandi.shader.addGroup, item.channel, mask.setPTag).",
+            &[],
+            crate::materials::shader_tree_query::run,
+        )
+        .query()
+        .quiet()
+        .operandi()
+        .example("operandi.shader.tree"),
     script("image.list", Shading, "Reports the scene's images: name, file path and pixel size.")
         .operandi().query(),
 ];

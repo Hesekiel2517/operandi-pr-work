@@ -593,3 +593,295 @@ fn the_render_items_camera_becomes_the_render_camera() {
     let id = c.scene.render_camera.expect("a render camera");
     assert_eq!(c.scene.item(id).expect("camera").name, "Hero");
 }
+
+fn two_material_scene() -> Vec<u8> {
+    let mut f = File::new(&["Ochre", "Indigo"], &["rough", "ptag"]);
+    f.layer("Panels", 10);
+    f.quad();
+    // A second triangle in the same mesh, using the other material tag.
+    let mut polygon = b"FACE".to_vec();
+    for value in [3, 0, 1, 3] {
+        u16(&mut polygon, value);
+    }
+    f.chunk(b"POLS", &polygon);
+    let mut tag = b"MATR".to_vec();
+    u16(&mut tag, 0);
+    u16(&mut tag, 1);
+    f.chunk(b"PTAG", &tag);
+    f.item("mesh", "Panels", 10, &[]);
+    f.item("polyRender", "Render", 20, &[]);
+    f.item(
+        "advancedMaterial",
+        "Base Material",
+        30,
+        &[link("parent", 20, 0), color("diffCol", [0.5; 3])],
+    );
+    for (index, (name, rgb, roughness)) in [
+        ("Ochre", [0.75, 0.5, 0.125], 0.25),
+        ("Indigo", [0.125, 0.25, 0.75], 0.75),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mask = 21 + index as u32 * 2;
+        f.item(
+            "mask",
+            name,
+            mask,
+            &[link("parent", 20, index as u32 + 1), string(1, name)],
+        );
+        f.item(
+            "advancedMaterial",
+            name,
+            mask + 1,
+            &[
+                link("parent", mask, 0),
+                color("diffCol", rgb),
+                float(0, roughness),
+            ],
+        );
+    }
+
+    f.bytes()
+}
+
+#[test]
+fn lxo_scene_materials_keep_distinct_values() {
+    use operandi_core::shader_eval::{Ch, Context, Expr};
+    use operandi_core::shader_tree::NodeKind;
+
+    let candidate = import(&two_material_scene());
+    assert_eq!(candidate.report.materials, ["Indigo", "Ochre"]);
+    let scene = &candidate.scene;
+    let tree = &scene.shader_tree;
+    assert_eq!(
+        tree.children(None)
+            .filter(|node| matches!(node.kind, NodeKind::Material(_)))
+            .count(),
+        1,
+        "the imported Base Material replaces the default"
+    );
+    assert_eq!(
+        tree.children(None)
+            .filter(|node| matches!(node.kind, NodeKind::Group(_)))
+            .map(|node| node.name.as_str())
+            .collect::<Vec<_>>(),
+        ["Indigo", "Ochre"],
+        "root groups follow link order, top first"
+    );
+    let mesh = &scene.items[0];
+    for (tag, rgb, roughness) in [
+        ("Ochre", [0.75, 0.5, 0.125], 0.25),
+        ("Indigo", [0.125, 0.25, 0.75], 0.75),
+    ] {
+        let face = mesh
+            .mesh
+            .faces
+            .iter()
+            .find(|face| face.material == tag)
+            .unwrap();
+        let id = tree.material_for_tag(tag).expect("tag has no material");
+        let node = tree.get(id).unwrap();
+        let NodeKind::Material(material) = &node.kind else {
+            panic!("expected a material for {tag}");
+        };
+        assert_eq!(material.diffuse_color, rgb);
+        assert_eq!(material.roughness, roughness);
+        let surface = tree.evaluate(&Context {
+            item: mesh.id,
+            ancestors: &[],
+            material: &face.material,
+            part: face.part.as_deref(),
+            sets: &[],
+            locators: &[],
+        });
+        assert_eq!(surface.get(Ch::DiffuseColor), &Expr::Const(rgb));
+        assert_eq!(surface.get(Ch::Roughness), &Expr::Const([roughness; 3]));
+    }
+    let saved = operandi_core::persistence::encode(scene).unwrap();
+    let reopened = operandi_core::persistence::decode(&saved).unwrap();
+    assert_eq!(reopened.shader_tree, *tree);
+}
+
+#[test]
+fn lxo_scene_material_conversion_can_be_cancelled() {
+    let mut progress = |stage: &str| stage != "scene materials";
+    let mut control = lxo::Control::new(&mut progress);
+    let error = lxo::parse(&two_material_scene(), &mut control).unwrap_err();
+    assert_eq!(error.category, "cancelled");
+}
+
+fn replicator_file() -> File {
+    let mut f = File::new(&["Default"], &["visible"]);
+    f.layer("Points", 10);
+    f.quad();
+    f.layer("Probe", 11);
+    f.quad();
+    // as Modo writes it: the replicator's particle link names the
+    // prototype, the point source's own particle link the replicator
+    f.item("mesh", "Points", 10, &[link("particle", 12, 0)]);
+    f.item("mesh", "Probe", 11, &[]);
+    f.item(
+        "replicator",
+        "Sphere replicator",
+        12,
+        &[link("particle", 11, 0)],
+    );
+    f.item("replicator", "Empty", 13, &[]);
+    f
+}
+
+#[test]
+fn a_replicator_copies_its_prototype_onto_its_point_sources_points() {
+    let c = import(&replicator_file().bytes());
+    let id = |name: &str| {
+        c.scene
+            .items
+            .iter()
+            .find(|i| i.name == name)
+            .expect(name)
+            .id
+    };
+    let rep = c
+        .scene
+        .items
+        .iter()
+        .find(|i| i.name == "Sphere replicator")
+        .and_then(|i| i.replicator.as_ref())
+        .expect("a replicator");
+    assert_eq!(rep.point_source, id("Points"));
+    assert_eq!(rep.prototype, id("Probe"));
+    let empty = c.scene.items.iter().find(|i| i.name == "Empty").unwrap();
+    let unset = empty.replicator.as_ref().expect("empty Instancer");
+    assert_eq!((unset.point_source, unset.prototype), (0, 0));
+    assert!(operandi_core::replicator::copies(&c.scene, empty.id, false).is_empty());
+    assert_eq!(
+        operandi_core::replicator::copies(&c.scene, id("Sphere replicator"), false).len(),
+        4
+    );
+}
+
+#[test]
+fn importing_lxo_remaps_replicator_links_and_preserves_scatter() {
+    use operandi_core::{Command, Editor, Scene, persistence, replicator};
+    let candidate = import(&replicator_file().bytes());
+    let mut e = Editor::default();
+    // Occupy the raw import's mesh ids (11 and 12) in the destination.
+    for _ in 0..12 {
+        e.scene.new_mesh().unwrap();
+    }
+    let before = e.scene.clone();
+    e.dispatch(Command::ImportScene {
+        scene: Box::new(candidate.scene),
+    })
+    .unwrap();
+    let check = |scene: &Scene| {
+        let lookup = |name: &str| scene.items.iter().find(|i| i.name == name).unwrap().id;
+        let id = lookup("Sphere replicator");
+        let rep = scene.item(id).unwrap().replicator.as_ref().unwrap();
+        assert_eq!(
+            (rep.point_source, rep.prototype),
+            (lookup("Points"), lookup("Probe"))
+        );
+        assert!(before.item(rep.point_source).is_none() && before.item(rep.prototype).is_none());
+        let copies = replicator::copies(scene, id, false);
+        assert_eq!(copies.len(), 4);
+        assert!(copies.iter().all(|c| c.source == rep.prototype));
+    };
+    check(&e.scene);
+    e.dispatch(Command::Undo).unwrap();
+    assert_eq!(e.scene.items, before.items);
+    e.dispatch(Command::Redo).unwrap();
+    check(&e.scene);
+    check(&persistence::decode(&persistence::encode(&e.scene).unwrap()).unwrap());
+}
+
+#[test]
+fn replicator_drops_unsupported_and_ambiguous_links_with_warnings() {
+    let mut f = replicator_file();
+    f.item(
+        "camera",
+        "Camera",
+        1,
+        &[link("particle", 12, 0), link("particle", 20, 0)],
+    );
+    f.item("replicator", "Invalid", 20, &[link("source", 1, 0)]);
+    f.item("groupLocator", "Group", 21, &[]);
+    f.layer("Child", 22);
+    f.quad();
+    f.item(
+        "mesh",
+        "Child",
+        22,
+        &[link("parent", 21, 0), link("particle", 23, 0)],
+    );
+    f.item("replicator", "Grouped", 23, &[link("source", 21, 0)]);
+    f.item("mesh", "Other", 24, &[link("particle", 12, 0)]);
+    let c = import(&f.bytes());
+    let settings = |id| c.scene.item(id).unwrap().replicator.as_ref().unwrap();
+    assert_eq!((settings(21).point_source, settings(21).prototype), (0, 0));
+    assert_eq!((settings(13).point_source, settings(13).prototype), (0, 12));
+    for warning in [
+        "unsupported Replicator point source links",
+        "unsupported Replicator prototype links",
+        "ambiguous Replicator point source",
+    ] {
+        assert!(c.report.omissions.contains_key(warning), "{warning}");
+    }
+    let grouped = operandi_core::replicator::copies(&c.scene, 24, false);
+    assert_eq!(grouped.len(), 4);
+    assert!(grouped.iter().all(|c| c.source == 23));
+}
+
+#[test]
+fn import_clears_excluded_replicator_links_even_when_destination_ids_match() {
+    use operandi_core::{Command, Editor, replicator::Variant};
+    let mut source = import(&replicator_file().bytes()).scene;
+    let rep = source.item_mut(13).unwrap().replicator.as_mut().unwrap();
+    let excluded = rep.point_source;
+    let kept = rep.prototype;
+    rep.members = vec![excluded, kept];
+    rep.variants = vec![
+        Variant {
+            item: excluded,
+            ..Default::default()
+        },
+        Variant {
+            item: kept,
+            weight: 2.,
+            ..Default::default()
+        },
+    ];
+    source.items.retain(|i| i.id != excluded);
+    source.select_item(None);
+    let mut e = Editor::default();
+    for _ in 0..12 {
+        e.scene.new_mesh().unwrap();
+    }
+    assert!(e.scene.item(excluded).is_some());
+    e.dispatch(Command::ImportScene {
+        scene: Box::new(source),
+    })
+    .unwrap();
+    let prototype = e.scene.items.iter().find(|i| i.name == "Probe").unwrap().id;
+    let rep = e
+        .scene
+        .items
+        .iter()
+        .find(|i| i.name == "Sphere replicator")
+        .unwrap()
+        .replicator
+        .as_ref()
+        .unwrap();
+    assert_eq!(rep.point_source, 0);
+    assert_eq!(rep.prototype, prototype);
+    assert_eq!(rep.members, [prototype]);
+    assert_eq!(
+        rep.variants,
+        [Variant {
+            item: prototype,
+            weight: 2.,
+            ..Default::default()
+        }]
+    );
+}

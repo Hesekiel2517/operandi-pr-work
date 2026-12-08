@@ -53,17 +53,18 @@ mod tests {
         use eframe::egui::Modifiers;
         let p = NavigationPreset::Operandi;
         let alt = Modifiers::ALT;
-        let ctrl = if cfg!(target_os = "macos") {
-            Modifiers::MAC_CMD
-        } else {
-            Modifiers::CTRL
-        };
+        let ctrl = Modifiers::CTRL;
         assert_eq!(waiting(p, alt, false), Some(NavigationKind::Orbit));
         assert_eq!(
             waiting(p, alt | Modifiers::SHIFT, false),
             Some(NavigationKind::Pan)
         );
         assert_eq!(waiting(p, alt | ctrl, false), Some(NavigationKind::Zoom));
+        // Alt+Cmd (macOS) orbits with momentum (orbit_throw.rs).
+        assert_eq!(
+            waiting(p, alt | Modifiers::MAC_CMD, false),
+            Some(NavigationKind::Orbit)
+        );
         assert_eq!(waiting(p, Modifiers::NONE, false), None, "no keys");
         assert_eq!(waiting(p, Modifiers::SHIFT, false), None, "Shift selects");
         assert_eq!(waiting(p, alt, true), None, "a button down is a drag");

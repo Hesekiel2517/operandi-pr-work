@@ -43,6 +43,11 @@ impl Editor {
         // The open tool waits in its scene for the scene's return, with its
         // own history and sessions.
         swap(&mut a.session.live, &mut b.session.live);
+        swap(&mut a.session.relax_preview, &mut b.session.relax_preview);
+        swap(
+            &mut a.session.relax_constraints,
+            &mut b.session.relax_constraints,
+        );
         swap(&mut a.session.armed, &mut b.session.armed);
         swap(
             &mut a.session.extend_from_click,
@@ -74,6 +79,7 @@ impl Editor {
             &mut b.session.gesture_partners,
         );
         swap(&mut a.symmetry_unpaired, &mut b.symmetry_unpaired);
+        swap(&mut a.history.falloff_edit, &mut b.history.falloff_edit);
         swap(&mut a.falloff_element, &mut b.falloff_element);
         swap(&mut a.falloff_stamps, &mut b.falloff_stamps);
         swap(&mut a.background_cache, &mut b.background_cache);
@@ -130,6 +136,8 @@ fn every_field_is_sorted(e: Editor) {
         spatial_falloff_mix: _,
         added_falloffs: _,
         falloff_path: _,
+        falloff_outline: _,
+        falloff_image: _,
         selected_weight_map: _,
         background_constraint: _,
         background_constraint_preset: _,
@@ -161,6 +169,7 @@ fn every_field_is_sorted(e: Editor) {
         uv_texel: _,
         uv_seam_map: _,
         uv_symmetry: _,
+        uv_tear_off: _,
         // Shared: app-wide clipboards and caches matched by content.
         clipboard: _,
         uv_map_clipboard: _,
@@ -185,6 +194,7 @@ fn every_field_is_sorted(e: Editor) {
 #[allow(dead_code)]
 fn every_history_field_is_sorted(h: crate::History) {
     let crate::History {
+        falloff_edit: _,
         // Document (swapped above).
         undo: _,
         redo: _,
@@ -210,6 +220,8 @@ fn every_session_field_is_sorted(t: crate::ToolSession) {
     let crate::ToolSession {
         // Document (swapped above).
         live: _,
+        relax_preview: _,
+        relax_constraints: _,
         armed: _,
         extend_from_click: _,
         preset: _,

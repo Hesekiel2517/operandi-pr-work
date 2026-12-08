@@ -13,39 +13,8 @@ impl Operandi {
     /// the paint tool. A focused field, a menu or a modal dialog keeps the
     /// key.
     pub(crate) fn drop_paint_keys(&mut self, ctx: &Context) {
-        if self.painting.brush.tool.is_none()
-            || ctx.memory(|m| m.focused().is_some())
-            || egui::Popup::is_any_open(ctx)
-            || self.has_modal()
-        {
-            return;
-        }
-        let drop_chord = self.bindings.get("Drop").cloned().unwrap_or_default();
-        let escape_drops = self.escape_is_factory_drop()
-            && ctx
-                .pointer_hover_pos()
-                .is_some_and(|p| self.viewport_rect.contains(p));
-        let hit = ctx.input(|i| {
-            i.events.iter().find_map(|event| match event {
-                Event::Key {
-                    key,
-                    pressed: true,
-                    repeat: false,
-                    modifiers,
-                    ..
-                } if (!drop_chord.is_empty()
-                    && input::matches_chord(&drop_chord, *key, *modifiers))
-                    || (escape_drops && *key == Key::Escape && modifiers.is_none()) =>
-                {
-                    Some((*modifiers, *key))
-                }
-                _ => None,
-            })
-        });
-        if let Some((modifiers, key)) = hit {
-            ctx.input_mut(|i| i.consume_key(modifiers, key));
+        if self.painting.brush.tool.is_some() && self.take_side_tool_drop_key(ctx) {
             self.drop_paint();
-            ctx.request_repaint();
         }
     }
 

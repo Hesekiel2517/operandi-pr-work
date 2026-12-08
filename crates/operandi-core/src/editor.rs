@@ -8,6 +8,7 @@ mod dispatch;
 mod dispatch_commands;
 mod dispatch_items;
 mod dispatch_routes;
+pub(crate) mod falloff_history;
 mod finish;
 mod history;
 mod live_tool;
@@ -52,6 +53,9 @@ pub struct Live {
 }
 #[derive(Clone, PartialEq)]
 pub struct Checkpoint {
+    /// A tool falloff edit's runtime settings, when this step changed them.
+    #[doc(hidden)]
+    pub falloff: Option<falloff_history::FalloffChange>,
     pub identity_before: Option<crate::IdentityScene>,
     pub identity_after: Option<crate::IdentityScene>,
     pub label: String,
@@ -121,7 +125,7 @@ pub struct Editor {
     /// The active falloff (FAL-M-01); `None` is Falloff None.
     pub spatial_falloff: Option<crate::Falloff>,
     /// Constrain to Background, when on (background_constraint.rs). Tool
-    /// context like the falloff: not saved, not an undo step.
+    /// context: not saved, not an undo step.
     pub background_constraint: Option<crate::background_constraint::BackgroundConstraint>,
     /// Its last options, offered when it is turned on again.
     pub background_constraint_preset: crate::background_constraint::BackgroundConstraint,
@@ -148,6 +152,9 @@ pub struct Editor {
     /// The Path falloff's control points (FO-53), in its space. Tool
     /// context.
     pub falloff_path: Vec<glam::DVec3>,
+    /// Screen-space outline and picture kept with the tool falloff's undo state.
+    pub falloff_outline: std::sync::Arc<Vec<glam::DVec2>>,
+    pub falloff_image: Option<(String, std::sync::Arc<crate::GrayImage>)>,
     /// The selected weight map's name (VM-02): the Vertex Map Tools paint
     /// it and the Vertex Map falloff reads it. Tool context, not scene
     /// data.
@@ -230,6 +237,8 @@ pub struct Editor {
     /// The Cut Map popover's UV Seam: the seam map its buttons use (""
     /// is `uv_seams::DEFAULT_SEAM_MAP`).
     pub uv_seam_map: String,
+    /// Session-wide UVT-311 switch. Kept outside the scene and undo history.
+    pub uv_tear_off: bool,
     /// The UV Symmetry layer (UVT-70): mirrors UV edits in a UV view.
     pub uv_symmetry: crate::uv_symmetry::UvSymmetry,
     /// A remesh the app worked out on a worker thread, used by the next

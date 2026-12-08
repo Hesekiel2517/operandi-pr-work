@@ -25,6 +25,24 @@ Maps**, **Normal Maps** and **Other Maps**. Add it to a panel group with
   and choose **Rename…**. One **Undo** takes it back.
 - **Delete a map**: right-click it and choose **Delete**. The mesh's
   points stay; only the map goes.
+- **Copy UVs from one map to another**: in the **UV Maps** panel,
+  right-click a map and choose **Copy**, then right-click the other map
+  and choose **Paste**. Copy always takes the whole map. Paste writes it
+  all when nothing is selected; with polygons, points or edges selected
+  it writes only theirs (a point gets every copy it has on both sides of
+  a seam). Where a selected polygon shares a UV with an unselected
+  neighbour, the neighbour's corner moves with it, so the neighbour
+  stretches. Spots the copied map has no UVs for keep what they had. One
+  **Undo** takes a Paste back.
+
+## Find the other side of a UV seam
+
+1. Open the **UV Editor** and switch to **Vertex** or **Edge** mode.
+2. Click a lavender point or edge along a seam. The copy you click takes
+   the selection color. The matching copy on the other island brightens.
+
+You can change **UV Discontinuity** and **Seam Partner** under
+**Preferences > Display > Colors > UV View**.
 
 ## Related
 

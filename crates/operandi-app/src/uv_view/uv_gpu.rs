@@ -17,6 +17,7 @@ use eframe::egui::{Color32, Rect};
 use egui_wgpu::wgpu;
 use egui_wgpu::wgpu::util::DeviceExt;
 use std::collections::HashMap;
+use std::ops::Range;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Weak};
 
@@ -28,6 +29,9 @@ const SEGMENT_STRIDE: u64 = 24;
 /// its lines by about one pixel).
 const FEATHER_PX: f32 = 1.0;
 
+#[cfg(test)]
+thread_local! { pub(crate) static UPLOAD_BYTES: std::cell::Cell<u64> = const { std::cell::Cell::new(0) }; }
+
 static NEXT_LAYER: AtomicU64 = AtomicU64::new(1);
 
 /// One layer of vertex data in UV space.
@@ -35,6 +39,9 @@ pub(crate) struct Layer {
     /// Unique per layer: the card keeps its buffer under this id.
     id: u64,
     kind: Kind,
+    life: Arc<()>,
+    revision: u64,
+    dirty_bytes: Vec<Range<usize>>,
     bytes: Vec<u8>,
     count: u32,
 }
@@ -46,6 +53,34 @@ enum Kind {
 }
 
 impl Layer {
+    /// Called only with exclusive access; older queued draws keep their
+    /// original layer. Width and colour stay in the unchanged record tail.
+    pub(super) fn patch_segments(
+        &mut self,
+        segments: &[(glam::DVec2, glam::DVec2)],
+        ranges: &[Range<usize>],
+    ) {
+        self.dirty_bytes.clear();
+        self.revision += 1;
+        for range in ranges {
+            let stride = SEGMENT_STRIDE as usize;
+            for i in range.clone() {
+                let (a, b) = segments[i];
+                let start = i * stride;
+                let endpoints = [a.x, a.y, b.x, b.y].map(|v| (v as f32).to_ne_bytes());
+                let bytes = endpoints.as_flattened();
+                self.bytes[start..start + bytes.len()].copy_from_slice(bytes);
+            }
+            let bytes = range.start * stride..range.end * stride;
+            if let Some(last) = self.dirty_bytes.last_mut()
+                && last.end == bytes.start
+            {
+                last.end = bytes.end;
+            } else {
+                self.dirty_bytes.push(bytes);
+            }
+        }
+    }
     pub fn is_empty(&self) -> bool {
         self.count == 0
     }
@@ -79,6 +114,9 @@ impl Fills {
     pub fn finish(self) -> Arc<Layer> {
         Arc::new(Layer {
             id: NEXT_LAYER.fetch_add(1, Ordering::Relaxed),
+            life: Arc::default(),
+            revision: 0,
+            dirty_bytes: Vec::new(),
             kind: Kind::Fill,
             bytes: self.bytes,
             count: self.count,
@@ -110,6 +148,9 @@ impl Segments {
     pub fn finish(self) -> Arc<Layer> {
         Arc::new(Layer {
             id: NEXT_LAYER.fetch_add(1, Ordering::Relaxed),
+            life: Arc::default(),
+            revision: 0,
+            dirty_bytes: Vec::new(),
             kind: Kind::Segments,
             bytes: self.bytes,
             count: self.count,
@@ -133,6 +174,12 @@ pub(crate) struct UvPaint {
 }
 
 /// What lives on the card between frames (egui's callback resources).
+struct LayerBuffer {
+    life: Weak<()>,
+    revision: u64,
+    buffer: wgpu::Buffer,
+}
+
 struct Resources {
     fill: wgpu::RenderPipeline,
     segments: wgpu::RenderPipeline,
@@ -141,7 +188,7 @@ struct Resources {
     views: HashMap<u32, (wgpu::Buffer, wgpu::BindGroup)>,
     /// Per layer id: its buffer, while the layer is still alive on the CPU
     /// side (the memo dropping it frees the buffer at the next prepare).
-    buffers: HashMap<u64, (Weak<Layer>, wgpu::Buffer)>,
+    buffers: HashMap<u64, LayerBuffer>,
 }
 
 const SHADER: &str = r#"
@@ -383,18 +430,40 @@ impl egui_wgpu::CallbackTrait for UvPaint {
             res.views.insert(self.view, (buffer, group));
         }
         // Free layers nothing draws any more, then upload new ones.
-        res.buffers.retain(|_, (layer, _)| layer.strong_count() > 0);
+        res.buffers
+            .retain(|_, cached| cached.life.strong_count() > 0);
         for layer in &self.layers {
-            if layer.is_empty() || res.buffers.contains_key(&layer.id) {
+            if layer.is_empty() {
                 continue;
             }
-            let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("Operandi UV view layer"),
-                contents: &layer.bytes,
-                usage: wgpu::BufferUsages::VERTEX,
+            let cached = res.buffers.entry(layer.id).or_insert_with(|| {
+                #[cfg(test)]
+                UPLOAD_BYTES.update(|n| n + layer.bytes.len() as u64);
+                LayerBuffer {
+                    life: Arc::downgrade(&layer.life),
+                    revision: layer.revision,
+                    buffer: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                        label: Some("Operandi UV view layer"),
+                        contents: &layer.bytes,
+                        usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                    }),
+                }
             });
-            res.buffers
-                .insert(layer.id, (Arc::downgrade(layer), buffer));
+            if cached.revision != layer.revision {
+                if cached.revision + 1 == layer.revision {
+                    for r in &layer.dirty_bytes {
+                        #[cfg(test)]
+                        UPLOAD_BYTES.update(|n| n + r.len() as u64);
+                        queue.write_buffer(&cached.buffer, r.start as u64, &layer.bytes[r.clone()]);
+                    }
+                } else {
+                    // This renderer skipped one or more versions of the map.
+                    #[cfg(test)]
+                    UPLOAD_BYTES.update(|n| n + layer.bytes.len() as u64);
+                    queue.write_buffer(&cached.buffer, 0, &layer.bytes);
+                }
+                cached.revision = layer.revision;
+            }
         }
         Vec::new()
     }
@@ -413,10 +482,10 @@ impl egui_wgpu::CallbackTrait for UvPaint {
         };
         pass.set_bind_group(0, group, &[]);
         for layer in &self.layers {
-            let Some((_, buffer)) = res.buffers.get(&layer.id) else {
+            let Some(cached) = res.buffers.get(&layer.id) else {
                 continue;
             };
-            pass.set_vertex_buffer(0, buffer.slice(..));
+            pass.set_vertex_buffer(0, cached.buffer.slice(..));
             match layer.kind {
                 Kind::Fill => {
                     pass.set_pipeline(&res.fill);
@@ -428,5 +497,39 @@ impl egui_wgpu::CallbackTrait for UvPaint {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use glam::DVec2;
+
+    #[test]
+    fn patching_segments_matches_a_fresh_buffer_and_uploads_only_changed_records() {
+        let mut lines: Vec<_> = (0..8).map(|i| (DVec2::splat(i as f64), DVec2::X)).collect();
+        let build = |lines: &[(DVec2, DVec2)]| {
+            let mut segments = Segments::default();
+            for &(a, b) in lines {
+                segments.line(a, b, 1.5, Color32::LIGHT_BLUE);
+            }
+            segments.finish()
+        };
+        let mut layer = build(&lines);
+        let id = layer.id;
+        for i in [1, 2, 3, 7] {
+            lines[i].0 += DVec2::Y;
+            lines[i].1 -= DVec2::X;
+        }
+        Arc::get_mut(&mut layer)
+            .unwrap()
+            .patch_segments(&lines, &[1..3, 3..4, 7..8]);
+        assert_eq!(layer.id, id);
+        assert_eq!(layer.bytes, build(&lines).bytes);
+        let stride = SEGMENT_STRIDE as usize;
+        assert_eq!(
+            layer.dirty_bytes,
+            [stride..4 * stride, 7 * stride..8 * stride]
+        );
     }
 }

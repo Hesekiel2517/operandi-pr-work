@@ -149,6 +149,8 @@ mod chamfer_basic;
 mod chamfer_edit_clean_spec;
 #[path = "channel_copy_paste.rs"]
 mod channel_copy_paste;
+#[path = "channel_presets.rs"]
+mod channel_presets;
 #[path = "character_rig.rs"]
 mod character_rig;
 #[path = "checkpoint_boundary.rs"]
@@ -1113,8 +1115,12 @@ mod unit_shapes;
 mod usd_origin;
 #[path = "uv_atlas_peel_export.rs"]
 mod uv_atlas_peel_export;
+#[path = "uv_copy_pick.rs"]
+mod uv_copy_pick;
 #[path = "uv_editing.rs"]
 mod uv_editing;
+#[path = "uv_map_paste.rs"]
+mod uv_map_paste;
 #[path = "uv_ops.rs"]
 mod uv_ops;
 #[path = "uv_project_relax.rs"]

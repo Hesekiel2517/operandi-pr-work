@@ -15,6 +15,8 @@ use operandi_core::{TweakElement, TweakGrab, TweakMode};
 /// How close (screen points) the pointer must be to pick a UV point or
 /// edge, as the UV view's selection picking.
 const POINT_PICK: f32 = 10.;
+/// UVT-310 (provisional): one full field-haul span turns Bend 90 degrees.
+const UV_BEND_TURN_PER_HAUL: f64 = 90.;
 const EDGE_PICK: f32 = 8.;
 
 /// Which element kinds a Tweak mode picks: points, edges, polygons.
@@ -250,6 +252,7 @@ impl Operandi {
             Tool::Smooth,
             Tool::EdgeSlide,
             Tool::Jitter,
+            Tool::Bend,
             Tool::Quantize,
             Tool::RadialAlign,
             Tool::LinearAlign,
@@ -274,6 +277,10 @@ impl Operandi {
         let dx = (p.x - start.x) as f64 / 200.;
         let du = (p.x - start.x) as f64 / uv.zoom.max(1e-9);
         let tool = self.editor.session.live.as_ref().map(|l| l.tool);
+        if tool == Some(Tool::Bend) {
+            self.uv_bend_haul(uv, start, base.bend.angle, dx);
+            return;
+        }
         if let Some(t) = tool
             && let Some(next) = self.uv_iterations_drag(base, t, (p.x - start.x) as f64)
         {
@@ -335,6 +342,25 @@ impl Operandi {
         }
         self.run(Command::Preview(params));
         self.clear_fields();
+    }
+
+    /// UVT-310 (provisional): start Bend at the press in the UV plane,
+    /// then haul its angle using the shared field-drag span.
+    fn uv_bend_haul(&mut self, uv: &UvView, start: Pos2, angle: f64, travel: f64) {
+        if self.editor.is_armed()
+            && !self.run_ok(Command::ToolClick {
+                point: uv.to_uv(uv.rect, start).extend(0.),
+                plane: operandi_core::uv_pipe::UV_WORK_PLANE,
+            })
+        {
+            return;
+        }
+        if let Some(live) = self.editor.session.live.as_ref() {
+            let mut params = live.params.clone();
+            params.bend.angle = angle + travel * UV_BEND_TURN_PER_HAUL;
+            self.run(Command::Preview(params));
+            self.clear_fields();
+        }
     }
 
     /// Outline the UV element a press would grab (TWK-02), and the Range
@@ -520,11 +546,15 @@ impl Operandi {
             return;
         };
         let center = glam::DVec2::new((at.x - r.min.x) as f64, (at.y - r.min.y) as f64);
+        let started = self.editor.begin_falloff_edit();
         self.replace_falloff_layer(
             layer,
             operandi_core::Falloff::Screen(operandi_core::ScreenFalloff { center, ..s }),
         );
         self.uv_restamp_screen(r, uv);
+        if started {
+            self.editor.forget_falloff_edit();
+        }
     }
 
     /// Work the Screen layer's UV stamps out again in this view: each UV
@@ -578,6 +608,7 @@ impl Operandi {
         if s.size == size {
             return;
         }
+        self.editor.begin_falloff_edit();
         self.replace_falloff_layer(
             layer,
             operandi_core::Falloff::Screen(operandi_core::ScreenFalloff { size, ..s }),
@@ -621,17 +652,27 @@ pub(crate) enum BoxGrab {
 
 /// Pixels from the box's top edge to its rotation handle.
 const BOX_TURN_GAP: f32 = 22.;
+/// Screen hit radii for the box's corner, rotation and pivot controls.
+const BOX_CORNER_HIT: f32 = 10.;
+const BOX_TURN_HIT: f32 = 8.;
+const BOX_PIVOT_HIT: f32 = 7.;
 
 impl Operandi {
     /// The live Box Transform's box now: its four corners in UV (lower
     /// left, lower right, upper right, upper left), the pivot, and the
     /// session-start bounds.
     pub(super) fn uv_box_now(&mut self) -> Option<([DVec2; 4], DVec2, (DVec2, DVec2))> {
-        if !self.uv_tool_is(Tool::UvBoxTransform) {
-            return None;
-        }
-        let (lo, hi) = self.editor.uv_box_base()?;
-        let b = self.editor.session.live.as_ref()?.params.uv_box;
+        let ((lo, hi), b) = if self.uv_tool_is(Tool::UvBoxTransform) {
+            (
+                self.editor.uv_box_base()?,
+                self.editor.session.live.as_ref()?.params.uv_box,
+            )
+        } else {
+            (
+                self.editor.relax_transform_bounds()?,
+                self.editor.relax_display_transform(),
+            )
+        };
         let corners =
             [lo, DVec2::new(hi.x, lo.y), hi, DVec2::new(lo.x, hi.y)].map(|c| b.apply(c, lo, hi));
         let pivot = b.pivot_of(lo, hi) + b.offset;
@@ -648,6 +689,9 @@ impl Operandi {
     ) -> Option<Drag> {
         let (corners, pivot, bounds) = self.uv_box_now()?;
         let base = Box::new(self.editor.session.live.as_ref()?.params.clone());
+        if base.uv_relax.interactive && base.relax_session.pause {
+            return None;
+        }
         let s = corners.map(|c| uv.to_screen(r, c));
         let near = |p: Pos2, d: f32| p.distance(at) <= d;
         let grab = if secondary {
@@ -655,7 +699,7 @@ impl Operandi {
             // the box's own (session-start) frame.
             let (lo, hi) = bounds;
             let base_corners = [lo, DVec2::new(hi.x, lo.y), hi, DVec2::new(lo.x, hi.y)];
-            if let Some(i) = (0..4).find(|&i| near(s[i], 10.)) {
+            if let Some(i) = (0..4).find(|&i| near(s[i], BOX_CORNER_HIT)) {
                 BoxGrab::Scale {
                     anchor: base_corners[(i + 2) % 4],
                     axes: (true, true),
@@ -675,9 +719,9 @@ impl Operandi {
             let top = s[2] + (s[3] - s[2]) * 0.5;
             let turn = top + vec2(0., -BOX_TURN_GAP);
             let show = base.uv_box.show_rotation_handle;
-            if show && near(turn, 8.) {
+            if show && near(turn, BOX_TURN_HIT) {
                 BoxGrab::Turn
-            } else if show && near(uv.to_screen(r, pivot), 7.) {
+            } else if show && near(uv.to_screen(r, pivot), BOX_PIVOT_HIT) {
                 BoxGrab::Pivot
             } else if super::point_in_polygon(uv.to_uv(r, at), &corners) {
                 BoxGrab::Move
@@ -818,9 +862,6 @@ impl Operandi {
 
     /// The box, its rotation handle and pivot (UVT-43).
     pub(super) fn paint_uv_box(&self, painter: &egui::Painter, r: Rect, uv: &UvView) {
-        if !self.uv_tool_is(Tool::UvBoxTransform) {
-            return;
-        }
         let Some((corners, pivot)) = uv.box_now else {
             return;
         };
@@ -841,6 +882,10 @@ impl Operandi {
         if show {
             let top = s[2] + (s[3] - s[2]) * 0.5;
             let turn = top + egui::vec2(0., -BOX_TURN_GAP);
+            if !self.uv_tool_is(Tool::UvBoxTransform) {
+                let screen_pivot = uv.to_screen(r, pivot);
+                paint_relax_handle_tip(painter, r, &s, turn, screen_pivot, uv);
+            }
             painter.line_segment([top, turn], Stroke::new(1.0_f32, ink));
             painter.circle_stroke(
                 turn,
@@ -858,6 +903,48 @@ impl Operandi {
             );
         }
     }
+}
+
+/// UIC-05: describe the handle under the pointer and its alternate gesture.
+fn paint_relax_handle_tip(
+    painter: &egui::Painter,
+    rect: Rect,
+    corners: &[Pos2],
+    turn: Pos2,
+    pivot: Pos2,
+    uv: &UvView,
+) {
+    let Some(at) = painter
+        .ctx()
+        .pointer_hover_pos()
+        .filter(|&p| rect.contains(p) && uv.drag.is_none())
+    else {
+        return;
+    };
+    let mut edges = corners.iter().zip(corners.iter().cycle().skip(1));
+    let hint = if turn.distance(at) <= BOX_TURN_HIT {
+        "Rotate · Ctrl-drag to snap"
+    } else if pivot.distance(at) <= BOX_PIVOT_HIT {
+        "Move Pivot"
+    } else if corners.iter().any(|&c| c.distance(at) <= BOX_CORNER_HIT) {
+        "Scale · Right-drag to scale both axes"
+    } else if edges.any(|(&a, &b)| super::segment_distance(at, a, b) <= super::GRAB) {
+        "Scale · Right-drag to scale one axis"
+    } else {
+        return;
+    };
+    egui::Tooltip::always_open(
+        painter.ctx().clone(),
+        painter.layer_id(),
+        egui::Id::new((
+            "relax-handle-tip",
+            rect.min.x.to_bits(),
+            rect.min.y.to_bits(),
+        )),
+        at,
+    )
+    .at_pointer()
+    .show(|ui| ui.label(hint));
 }
 
 impl Operandi {
@@ -887,6 +974,21 @@ impl Operandi {
     }
 }
 
+/// Screen distance within which the pointer can grab a Relax pin.
+const RELAX_PIN_HIT: f32 = 8.;
+
+fn relax_display_uv(transform: operandi_core::uv_box::BoxTransform, p: DVec2) -> DVec2 {
+    transform.apply(p, DVec2::ZERO, DVec2::ONE)
+}
+
+fn relax_source_uv(transform: operandi_core::uv_box::BoxTransform, p: DVec2) -> DVec2 {
+    let pivot = transform.pivot_of(DVec2::ZERO, DVec2::ONE);
+    let anchor = transform.anchor.unwrap_or(pivot);
+    let unturn = glam::DMat2::from_angle(-transform.angle.to_radians());
+    let unturned = pivot + unturn * (p - transform.offset - pivot);
+    anchor + (unturned - anchor) / transform.scale
+}
+
 impl Operandi {
     /// Relax with Interactive on (UVS-1 §3).
     fn relax_interactive(&self) -> bool {
@@ -900,7 +1002,7 @@ impl Operandi {
     /// The UV corner drawn nearest `p` (within 10 px), as (polygon, corner).
     fn uv_corner_at(&self, r: Rect, uv: &UvView, p: Pos2) -> Option<(usize, usize)> {
         let item = self.editor.scene.active()?;
-        let map = operandi_core::uv_maps::current_map(&item.mesh)?;
+        let map = self.uv_view_map(uv)?;
         let rows = item.mesh.uv_maps.get(&map)?;
         let mut best: Option<((usize, usize), f32)> = None;
         for (f, row) in rows.iter().enumerate() {
@@ -923,11 +1025,12 @@ impl Operandi {
         }
         let live = self.editor.session.live.as_ref().expect("checked");
         let mut params = live.params.clone();
-        let near_pin = params
-            .uv_relax
-            .pins
-            .iter()
-            .position(|pin| uv.to_screen(r, pin.to).distance(p) <= 8.);
+        let transform = self.editor.relax_display_transform();
+        let near_pin = params.uv_relax.pins.iter().position(|pin| {
+            uv.to_screen(r, relax_display_uv(transform, pin.to))
+                .distance(p)
+                <= RELAX_PIN_HIT
+        });
         if remove {
             if let Some(i) = near_pin {
                 params.uv_relax.pins.remove(i);
@@ -946,11 +1049,14 @@ impl Operandi {
         let Some(item) = base.active() else {
             return true;
         };
-        let Some(map) = operandi_core::uv_maps::current_map(&item.mesh) else {
+        let Some(map) = self.uv_view_map(uv) else {
             return true;
         };
-        let Some(at) = item.mesh.uv_maps[&map]
-            .get(f)
+        let Some(at) = item
+            .mesh
+            .uv_maps
+            .get(&map)
+            .and_then(|rows| rows.get(f))
             .and_then(|r| r.get(c).copied().flatten())
         else {
             return true;
@@ -964,7 +1070,7 @@ impl Operandi {
         params.uv_relax.pins.push(operandi_core::uv_relax::UvPin {
             point: item.mesh.faces[f].vertices[c],
             at,
-            to: now,
+            to: relax_source_uv(transform, now),
         });
         self.run(Command::Preview(params));
         self.clear_fields();
@@ -990,12 +1096,14 @@ impl Operandi {
         if !self.relax_interactive() || mods.command || mods.ctrl {
             return None;
         }
-        let params = self.editor.session.live.as_ref()?.params.clone();
-        let index = params
-            .uv_relax
-            .pins
-            .iter()
-            .position(|pin| uv.to_screen(r, pin.to).distance(at) <= 8.)?;
+        let mut params = self.editor.session.live.as_ref()?.params.clone();
+        let transform = self.editor.relax_display_transform();
+        let index = params.uv_relax.pins.iter().position(|pin| {
+            uv.to_screen(r, relax_display_uv(transform, pin.to))
+                .distance(at)
+                <= RELAX_PIN_HIT
+        })?;
+        params.relax_session.pin_drag = Some((index, params.uv_relax.pins[index].to, transform));
         Some(Drag::Pin {
             index,
             base: Box::new(params),
@@ -1008,6 +1116,7 @@ impl Operandi {
         if !self.relax_interactive() {
             return;
         }
+        let transform = self.editor.relax_display_transform();
         for pin in &self
             .editor
             .session
@@ -1018,7 +1127,7 @@ impl Operandi {
             .uv_relax
             .pins
         {
-            let c = uv.to_screen(r, pin.to);
+            let c = uv.to_screen(r, relax_display_uv(transform, pin.to));
             let square = Rect::from_center_size(c, egui::vec2(8., 8.));
             painter.rect_filled(square, 1., egui::Color32::from_rgb(70, 130, 230));
             painter.rect_stroke(

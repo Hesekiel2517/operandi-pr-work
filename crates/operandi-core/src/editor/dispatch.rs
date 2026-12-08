@@ -78,20 +78,13 @@ impl Editor {
         if matches!(&cmd, Command::MergeInstance) {
             return self.merge_instance();
         }
-        if matches!(&cmd, Command::FreezeReplicator) {
-            return self.freeze_replicator();
-        }
-        if matches!(&cmd, Command::ConvertToReplicator) {
-            return self.convert_to_replicator();
-        }
-        if matches!(&cmd, Command::AssignReplicaIds) {
-            return self.assign_replica_ids();
-        }
+        // Instancers and what feeds them.
+        let cmd = match self.replicator_command(cmd) {
+            Ok(done) => return done,
+            Err(cmd) => *cmd,
+        };
         if let Command::MeshOpFalloff(edit) = cmd {
             return self.meshop_falloff(*edit);
-        }
-        if let Command::SetReplicator { item, settings } = cmd {
-            return self.set_replicator(item, *settings);
         }
         if let Command::VertexNormals(c) = cmd {
             return self.vertex_normals(*c);
@@ -334,5 +327,21 @@ impl Editor {
             return Ok(());
         }
         self.run_tool_session_command(cmd, report)
+    }
+
+    /// The Instancer's commands (duplication/replicator.rs and its
+    /// neighbours); `Err` gives back any other command (boxed: `Command`
+    /// is large).
+    fn replicator_command(
+        &mut self,
+        cmd: Command,
+    ) -> std::result::Result<Result<()>, Box<Command>> {
+        Ok(match cmd {
+            Command::FreezeReplicator => self.freeze_replicator(),
+            Command::ConvertToReplicator => self.convert_to_replicator(),
+            Command::AssignReplicaIds => self.assign_replica_ids(),
+            Command::SetReplicator { item, settings } => self.set_replicator(item, *settings),
+            other => return Err(Box::new(other)),
+        })
     }
 }

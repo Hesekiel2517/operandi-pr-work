@@ -259,3 +259,44 @@ fn counts_step_whole_numbers_and_stop_at_the_limit() {
         a.editor.session.live.as_ref().map(|l| l.tool)
     );
 }
+
+#[test]
+fn falloff_field_scrub_records_one_step_and_can_be_cancelled() {
+    const END_X: &str = "falloff0_end0";
+    const FIRST_MOVE: Vec2 = vec2(32., 0.);
+    const SECOND_MOVE: Vec2 = vec2(64., 0.);
+    let ctx = Context::default();
+    let mut a = box_app();
+    a.run(Command::SpatialFalloff(Some(
+        operandi_core::LinearFalloff::default().into(),
+    )));
+    let before = a.editor.spatial_falloff;
+    let mark = a.editor.history_mark();
+    let at = start_scrub(&mut a, &ctx, END_X);
+    for offset in [FIRST_MOVE, SECOND_MOVE] {
+        move_to(&mut a, &ctx, at + offset, Modifiers::NONE);
+        assert!(!a.editor.recorded_since(mark));
+    }
+    release(&mut a, &ctx, at + SECOND_MOVE);
+    let after = a.editor.spatial_falloff;
+    assert_ne!(after, before);
+    assert_eq!(a.editor.steps_since(mark), 1);
+    a.run(Command::Undo);
+    assert_eq!(a.editor.spatial_falloff, before);
+    a.run(Command::Redo);
+    assert_eq!(a.editor.spatial_falloff, after);
+
+    let mark = a.editor.history_mark();
+    let at = start_scrub(&mut a, &ctx, END_X);
+    move_to(&mut a, &ctx, at + FIRST_MOVE, Modifiers::NONE);
+    assert_ne!(a.editor.spatial_falloff, after);
+    frame(
+        &mut a,
+        &ctx,
+        vec![crate::tests::key(Key::Escape)],
+        Modifiers::NONE,
+    );
+    release(&mut a, &ctx, at + FIRST_MOVE);
+    assert_eq!(a.editor.spatial_falloff, after);
+    assert!(!a.editor.recorded_since(mark));
+}

@@ -784,7 +784,17 @@ impl ShaderTree {
     /// A name not used by another layer: `base`, else `base (2)`… (in the
     /// user's Item Index Style)
     pub(crate) fn unique_name(&self, base: &str) -> String {
-        crate::user_defaults::free_name(base, |name| self.nodes.iter().any(|n| n.name == name))
+        self.unique_name_with_style(base, crate::user_defaults::index_style())
+    }
+
+    fn unique_name_with_style(
+        &self,
+        base: &str,
+        style: crate::user_defaults::IndexStyle,
+    ) -> String {
+        crate::user_defaults::free_name_with_style(base, style, |name| {
+            self.nodes.iter().any(|n| n.name == name)
+        })
     }
     /// Where Add Layer puts a new layer (§5.1, Q-2).
     pub(crate) fn add_target(&self, layer: NewLayer, selected: Option<NodeId>) -> Drop {
@@ -849,6 +859,16 @@ impl ShaderTree {
     }
     /// Add Layer: returns the new layer's id.
     pub fn add(&mut self, layer: NewLayer, selected: Option<NodeId>) -> crate::Result<NodeId> {
+        let name = self.unique_name(layer.label());
+        self.add_named(layer, selected, name)
+    }
+
+    fn add_named(
+        &mut self,
+        layer: NewLayer,
+        selected: Option<NodeId>,
+        name: String,
+    ) -> crate::Result<NodeId> {
         check_node_count(self.nodes.len() + 1)?;
         if self.next_id >= u64::MAX - 1 {
             return Err("Shader tree is full".into());
@@ -858,7 +878,7 @@ impl ShaderTree {
         let node = Node {
             id,
             parent: drop.parent,
-            name: self.unique_name(layer.label()),
+            name,
             layer: Layer::default(),
             kind: layer.kind(),
             extras: Default::default(),
@@ -988,6 +1008,15 @@ impl ShaderTree {
         tag: &str,
         material: &crate::Material,
     ) -> crate::Result<NodeId> {
+        self.ensure_material_with_style(tag, material, crate::user_defaults::index_style())
+    }
+
+    fn ensure_material_with_style(
+        &mut self,
+        tag: &str,
+        material: &crate::Material,
+        style: crate::user_defaults::IndexStyle,
+    ) -> crate::Result<NodeId> {
         if let Some(id) = self.material_for_tag(tag) {
             return Ok(id);
         }
@@ -1001,11 +1030,14 @@ impl ShaderTree {
                 // No Base Material left: put one back under Render.
                 (self.add(NewLayer::Material, None)?, false)
             }
-            None => (self.add(NewLayer::Group, None)?, false),
+            None => {
+                let initial = self.unique_name_with_style(NewLayer::Group.label(), style);
+                (self.add_named(NewLayer::Group, None, initial)?, false)
+            }
         };
         if crate::material::is_default_name(tag) {
             let i = self.index(group).expect("just added");
-            self.nodes[i].name = self.unique_name("Base Material");
+            self.nodes[i].name = self.unique_name_with_style("Base Material", style);
             if let NodeKind::Material(m) = &mut self.nodes[i].kind {
                 m.copy_from(material);
             }
@@ -1013,16 +1045,15 @@ impl ShaderTree {
         }
         if !existing {
             let i = self.index(group).expect("just added");
-            let name = self.unique_name(tag);
-            self.nodes[i].name = name;
+            self.nodes[i].name = self.unique_name_with_style(tag, style);
             self.nodes[i].kind = NodeKind::Group(GroupMask {
                 tag: TagMask::Name(tag.to_owned()),
                 ..Default::default()
             });
         }
-        let id = self.add(NewLayer::Material, Some(group))?;
+        let name = self.unique_name_with_style(&format!("{tag} Material"), style);
+        let id = self.add_named(NewLayer::Material, Some(group), name)?;
         let i = self.index(id).expect("just added");
-        self.nodes[i].name = self.unique_name(&format!("{tag} Material"));
         if let NodeKind::Material(m) = &mut self.nodes[i].kind {
             m.copy_from(material);
         }
@@ -1131,7 +1162,8 @@ impl crate::Scene {
                     tree.mirror_material(&name, &material)?;
                 }
             } else {
-                tree.ensure_material(&name, &material)?;
+                // Derived legacy groups must be the same on query, edit and replay.
+                tree.ensure_material_with_style(&name, &material, Default::default())?;
             }
         }
         Ok(Some(tree))

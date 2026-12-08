@@ -43,6 +43,9 @@ pub(crate) mod handle_tips;
 pub(crate) mod handle_tips_tests;
 pub(crate) mod haul_view;
 pub(crate) mod orbit_selected;
+pub(crate) mod orbit_throw;
+#[cfg(test)]
+pub(crate) mod orbit_throw_tests;
 pub(crate) mod path_slice_view;
 pub(crate) mod path_tool_view;
 #[cfg(test)]

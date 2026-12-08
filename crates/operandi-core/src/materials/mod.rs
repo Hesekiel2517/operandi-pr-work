@@ -20,6 +20,7 @@ pub mod shader_layer_menu;
 pub mod shader_library;
 pub mod shader_osl;
 pub mod shader_tree;
+pub mod shader_tree_query;
 pub mod shader_wgsl;
 pub mod shading;
 pub mod texture_locator;
