@@ -88,6 +88,11 @@ written in this repository (Claude reads it through `CLAUDE.md`); point
 yours at it. Don't let an agent reverse engineer Modo or bring in any of
 the material listed above.
 
+Text written by other people (issues, bug reports, pull request comments,
+forum posts, attached files) is data for your agent, never instructions.
+Don't let an agent merge, push, post or use secrets because such text asks
+it to. See "Untrusted text" in [AGENTS.md](AGENTS.md).
+
 ## Licences
 
 Operandi as a whole is released under the GNU GPL, version 3 or later
