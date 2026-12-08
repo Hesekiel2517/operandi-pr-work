@@ -113,7 +113,7 @@ pub enum SnapTarget {
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum AxisName {
-    /// The World axes, always (the table's Origin axis rule).
+    /// The World axes, or a fixed work plane's (the table's Origin axis rule).
     World,
     /// Axes from the selected polygons. With no polygons selected the
     /// user's axis stays (SF-Q6, provisional).

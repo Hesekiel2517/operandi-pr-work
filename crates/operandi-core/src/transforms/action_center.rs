@@ -104,9 +104,10 @@ pub enum AxisOrientation {
     Parent,
     /// The mesh item's own axes (Pivot; ACS table).
     Item,
-    /// A-ORIGIN: the World axes, always (Origin, Item World). `World` is
-    /// Automatic's and (none)'s axis rule, which may follow the work
-    /// plane; this one never does (`action_center_modes.rs`).
+    /// A-ORIGIN (Origin, Item World): the fixed work plane's own frame,
+    /// tilt included, or the World axes with the automatic work plane
+    /// (ACR-Q49). `World` is Automatic's and (none)'s axis rule, which
+    /// follows only a plane fixed to YZ or XY (ACR-Q38).
     Origin,
     /// A-LOCAL: each cluster's own axes (`local_clusters`). With a centre
     /// rule that has one centre, the axes of the cluster holding the
@@ -167,6 +168,9 @@ impl AxisOrientation {
     pub fn basis_in(self, scene: &Scene) -> Result<DMat3> {
         match self {
             Self::World => Ok(scene.workplane_axes().unwrap_or(DMat3::IDENTITY)),
+            // A-ORIGIN: the fixed work plane's own frame, tilt included
+            // (ACR-Q49, Jason 2026-12-07); World with the automatic plane.
+            Self::Origin => Ok(scene.workplane_origin_axes()),
             other => other.basis(),
         }
     }
@@ -202,6 +206,30 @@ impl Scene {
         (plane.fixed && matches!(plane.plane, 1 | 2))
             .then(|| AxisOrientation::Workplane(plane.plane).basis().ok())
             .flatten()
+    }
+    /// Where the Origin centre (C-ORIGIN) sits: the work plane's centre
+    /// once the work plane is fixed (Work Plane > Plane, or aligned to a
+    /// selection), otherwise the world origin. Jason, 2026-12-07
+    /// (ACR-Q49): with the work plane aligned to a part, Origin's handle
+    /// belongs at that part, not at the grid.
+    pub fn workplane_origin(&self) -> DVec3 {
+        let plane = &self.workplane;
+        if plane.fixed && plane.is_valid() {
+            plane.center
+        } else {
+            DVec3::ZERO
+        }
+    }
+    /// Origin's axes (A-ORIGIN): the fixed work plane's frame, turned with
+    /// it when it is aligned to a slanted part, otherwise the World's
+    /// (ACR-Q49 reverses ACR-Q38's "World always").
+    pub fn workplane_origin_axes(&self) -> DMat3 {
+        let plane = &self.workplane;
+        if plane.fixed && plane.is_valid() {
+            plane.frame()
+        } else {
+            DMat3::IDENTITY
+        }
     }
 }
 impl ActionContext {
@@ -313,7 +341,7 @@ impl ActionContext {
                 box_centre(border.iter().map(|&v| item.mesh.vertices[v as usize]))
             }
         } else if self.center == CenterMode::Origin {
-            DVec3::ZERO
+            scene.workplane_origin()
         } else {
             // None is like Automatic (rulebook ACS table); Selection, its
             // Auto Axis twin, Local's handle and the item centres' fallback

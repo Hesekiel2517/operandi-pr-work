@@ -258,10 +258,10 @@ fn the_preferences_start_and_remember_the_tables_rules() {
     );
 }
 
-/// ACR-Q38: with the work plane fixed to an upright plane, the handle's
-/// arrows under (none) and Automatic are that plane's; under Origin, and
-/// with Origin's axes from the Axis list, the world's. With the automatic
-/// work plane they are the world's whatever the view.
+/// ACR-Q38 and ACR-Q49: with the work plane fixed to an upright plane, the
+/// handle's arrows under (none), Automatic and Origin (and with Origin's
+/// axes from the Axis list) are that plane's. With the automatic work
+/// plane they are the world's whatever the view.
 #[test]
 fn the_handle_follows_a_work_plane_set_off_world() {
     use operandi_core::scene::Workplane;
@@ -294,9 +294,9 @@ fn the_handle_follows_a_work_plane_set_off_world() {
             a.choose_pick(Pick::Mode(mode("automatic")));
             same(arrows(&mut a, tool), axes, "Automatic");
             a.choose_pick(Pick::Axis(AxisRule::Origin));
-            same(arrows(&mut a, tool), world, "Automatic + Origin axis");
+            same(arrows(&mut a, tool), axes, "Automatic + Origin axis");
             a.choose_pick(Pick::Mode(mode("origin")));
-            same(arrows(&mut a, tool), world, "Origin");
+            same(arrows(&mut a, tool), axes, "Origin");
         }
         // Back on the automatic plane: the world's, even with that plane
         // still named.
