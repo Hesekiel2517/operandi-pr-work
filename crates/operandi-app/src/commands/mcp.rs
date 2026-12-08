@@ -641,6 +641,9 @@ impl Operandi {
                     scene: scene.clone(),
                     ..Default::default()
                 };
+                // A new editor starts with no simulation cache: read the
+                // file's `<scene>.opsim` again, as opening it does.
+                self.editor.physics_load_cache(&path);
                 self.saved = scene;
                 self.clear_fields();
                 self.name = self

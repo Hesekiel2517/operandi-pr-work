@@ -186,13 +186,21 @@ impl VertexChunks {
     /// Draw vertices `range` (clamped to the list), with the pipeline and
     /// bind groups already set; the list goes in vertex slot 0.
     pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>, range: Range<u32>) {
+        self.draw_instance(pass, range, 0..1);
+    }
+    pub fn draw_instance(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        range: Range<u32>,
+        instance: Range<u32>,
+    ) {
         for (buffer, r) in &self.parts {
             let (a, b) = (range.start.max(r.start), range.end.min(r.end));
             if a >= b {
                 continue;
             }
             pass.set_vertex_buffer(0, buffer.slice(..));
-            pass.draw(a - r.start..b - r.start, 0..1);
+            pass.draw(a - r.start..b - r.start, instance.clone());
             crate::graphics::draw_calls::count();
         }
     }

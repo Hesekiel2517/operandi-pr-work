@@ -59,21 +59,49 @@ pub(super) const COMMANDS: &[Entry] = &[
         .ui(),
     script("viewport.detach", View, "Tears the active view off into a window of its own (View > Tear Off View); a window's only view stays.")
         .ui(),
-    // Issue #142: the Work Plane button's click and Work Plane Settings >
-    // Align to Selection run this line (UIC-220/221). No name in the
-    // reference map, so an Operandi name. UI class: the work plane is a
-    // view aid with no undo step, as its other settings.
-    script("operandi.workPlane.alignToSelection", View, "Fixes the work plane through the middle of the selection, in the major plane (XZ, YZ or XY) that faces it most; with nothing selected, back to the automatic plane.")
+    // UIC-225: the app resolves these UI commands to a Workplane edit.
+    script("operandi.workPlane.alignToSelection", View, "Fits the work plane to the selection, or to visible polygons when nothing is selected.")
         .spelled("Align Work Plane to Selection")
-        .operandi()
-        .ui(),
-    // Setup toolset's Work Plane row (MISSING-TOOLS 2026-11-23): what Work
-    // Plane Settings > Reset / Automatic does, as a command. No name in the
-    // reference map; UI class like alignToSelection.
+        .operandi().ui(),
     script("operandi.workPlane.reset", View, "Puts the work plane back to automatic: it follows the view again, through the origin.")
         .spelled("Reset Work Plane")
-        .operandi()
-        .ui(),
+        .operandi().ui(),
+    script("operandi.workPlane.alignToGeometry", View, "Fits the work plane to the surface under the pointer.")
+        .spelled("Align Work Plane to Geometry")
+        .operandi().ui(),
+    script("operandi.workPlane.alignToView", View, "Aligns the work plane to the view through the camera target.")
+        .spelled("Align Work Plane to View")
+        .operandi().ui(),
+    script("operandi.workPlane.offsetToSurface", View, "Moves the work plane origin to the surface under the pointer and keeps its orientation.")
+        .spelled("Offset Work Plane to Surface")
+        .operandi().ui(),
+    script("operandi.workPlane.walk", View, "Moves the work plane one grid step along its normal.")
+        .args(&[arg("direction", ArgType::Choice(&["out", "in"]), N)])
+        .example("operandi.workPlane.walk out")
+        .operandi().ui(),
+    script("operandi.workPlane.rotate", View, "Turns the work plane about its local axis by the given degrees.")
+        .args(&[arg("axis", ArgType::Choice(&["x", "y", "z"]), N), arg("degrees", FLOAT, N)])
+        .example("operandi.workPlane.rotate x 90")
+        .operandi().ui(),
+    script("operandi.workPlane.offset", View, "Moves the work plane along its local axis by the given distance in metres.")
+        .args(&[arg("axis", ArgType::Choice(&["x", "y", "z"]), N), arg("distance", FLOAT, N)])
+        .example("operandi.workPlane.offset y 1")
+        .operandi().ui(),
+    script("operandi.workPlane.edit", View, "Sets the work plane’s world centre in metres and its rotation in degrees (Y, then X, then Z). Six zeros restore automatic.")
+        .args(&[
+            arg("cx", FLOAT, N), arg("cy", FLOAT, N), arg("cz", FLOAT, N),
+            arg("rx", FLOAT, N), arg("ry", FLOAT, N), arg("rz", FLOAT, N),
+        ])
+        .example("operandi.workPlane.edit 0 1 0 0 0 0")
+        .operandi().ui(),
+    action("Rotate Work Plane X", View, "Turns the work plane 90 degrees about its local X axis.")
+        .operandi().ui(),
+    action("Rotate Work Plane Z", View, "Turns the work plane 90 degrees about its local Z axis.")
+        .operandi().ui(),
+    action("Walk Work Plane Out", View, "Moves the work plane out one grid step.")
+        .operandi().ui(),
+    action("Walk Work Plane In", View, "Moves the work plane in one grid step.")
+        .operandi().ui(),
     action("Viewport Properties", ViewportOptions, "Opens the view's Properties popover.")
         .operandi().ui(),
     action("Shaded View", ViewportOptions, "Shaded drawing style.")
@@ -178,6 +206,11 @@ pub(super) const COMMANDS: &[Entry] = &[
     action("Pie: Layouts", View, "Opens the Layouts pie: each slot shows a layout (Ctrl+`).")
         .operandi().ui(),
     action("Layout Switcher", View, "The quick layout switcher while Ctrl+Shift are held: each Tab moves the outline on, releasing switches (UIC-18; no key by default since Ctrl+Shift+Tab pages the tool tabs).")
+        .operandi().ui(),
+    // Tool set cycling (Sylvain, 2026-12-03): Alt is Option on a Mac.
+    action("Next Tool Set", View, "Shows the next tool set of the tool set bar (Model, UV, Brush, ...), wrapping to the first (Alt+Tab).")
+        .operandi().ui(),
+    action("Previous Tool Set", View, "Shows the previous tool set of the tool set bar, wrapping to the last (Alt+Shift+Tab).")
         .operandi().ui(),
     // Tool tab cycling (tool-tab-cycling v1.1): the real Ctrl key on a Mac.
     action("Next Tool Tab", View, "Opens the next tool tab to the right, wrapping to the first (Ctrl+Tab).")

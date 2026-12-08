@@ -1225,6 +1225,29 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.skin.unbind`** — Remove the skin from the meshes (items, default the selected meshes), one undo step; keepMaps false deletes the joints' weight maps too. Needs Setup mode.
   - `items` (string): Mesh item ids (default the selected meshes).
   - `keepMaps` (boolean): Keep the weight maps (default true).
+- **`operandi.physics.makeDynamic`** — Make the selected (or given) mesh and locator items dynamic rigid bodies, keeping the settings of items that already are bodies; adds a Dynamics Solver when the scene has none. One undo step.
+  - `item` (integer): The item; default the selected items.
+- **`operandi.physics.makeKinematic`** — Make the selected (or given) mesh and locator items kinematic rigid bodies: moved by their animation, never by the solver, pushing dynamic bodies. One undo step.
+  - `item` (integer): The item; default the selected items.
+- **`operandi.physics.makeCollider`** — Make the selected (or given) mesh and locator items static colliders that dynamic bodies hit. One undo step.
+  - `item` (integer): The item; default the selected items.
+- **`operandi.physics.remove`** — Remove the physics body from the selected (or given) items; they are ordinary items again. One undo step.
+  - `item` (integer): The item; default the selected items.
+- **`operandi.physics.set`** — Set one setting of the selected (or given) physics bodies. One undo step.
+  - `attr` (string, required): type, shape, massMode, density, mass, friction, bounce, margin, velocity, spin, sleep, group, filter, size or solver.
+  - `value` (any, required): The new value: a word, a number, on/off, or [x, y, z] for velocity and spin. SI units (kg/m³, kg, m, m/s, rad/s); solver 0 is the scene's first solver.
+  - `item` (integer): The item; default the selected items.
+- **`operandi.physics.solver.add`** — Add a Dynamics Solver item and select it. One undo step. No arguments.
+- **`operandi.physics.solver.set`** — Set one setting of a Dynamics Solver. One undo step.
+  - `attr` (string, required): enable, start, end, substeps, iterations, gravity, seed or checkpoint.
+  - `value` (any, required): The new value; start and end take a frame or auto (the scene's time range), gravity [x, y, z] in m/s².
+  - `item` (integer): The solver; default the selected one, else the scene's first.
+- **`operandi.physics.simulate`** — Simulate every Dynamics Solver from its start to its last frame (or to frame), filling the simulation cache. The scene itself doesn't change and nothing is undone; the cache is saved beside the scene as <scene>.opsim.
+  - `frame` (integer): Simulate up to this frame; default each solver's last.
+- **`operandi.physics.clearCache`** — Forget every simulated frame of every Dynamics Solver; bodies show their setup poses until simulated again. No arguments.
+- **`operandi.physics.bake`** — Write the cached motion of every dynamic body (or item) as thinned linear position and rotation keys, and make the baked bodies kinematic. One undo step. Simulate first.
+  - `item` (integer): Only this body; default every dynamic body.
+- **`operandi.physics.query`** — Read the Dynamics Solvers (settings, frame range, cache: valid, stale and missing frames, problems) and every physics body's settings as JSON. No arguments.
 - **`operandi.acs.rigAdd`** — Add a Biped rig: a root Group Locator named name holding a Guides group with the Biped's guides (ACS3's Biped: spine, neck, head, jaw, eyes, shoulders, arms, fingers and legs with foot pivots, left and right), height tall, standing at position facing +Z. One undo step; the rig is selected.
   - `preset` (string): biped (default: the ACS3 Biped) or simpleBiped (the 15-guide biped of older scenes).
   - `name` (string): The root's name (default Biped).
@@ -1616,6 +1639,8 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `frame` (number): Time in frames.
   - `time` (number): Time in seconds (instead of frame).
   - `reset` (boolean): Follow the current time again.
+- **`operandi.channel.applyPreset`** — Apply Properties preset values to explicit item or shader layer channels.
+  - `preset` (object, required): Preset name and channels as [target, value] pairs. Targets use item:name or layer:id:name.
 - **`operandi.channel.copy`** — Copies channel values for Paste.
   - `channels` (string): item:name,... (default the selected channels).
 - **`operandi.channel.paste`** — Pastes copied channel values: by name, else in order; one undo step.

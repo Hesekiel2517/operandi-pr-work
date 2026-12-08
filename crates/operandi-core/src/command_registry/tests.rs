@@ -233,7 +233,9 @@ fn headless_entries_carry_their_arguments() {
     // operandi.shader.create (kit materials). operandi.acs.mergeRigid
     // (ACS3 leftovers batch 3). selop.group / ungroup and
     // meshop.falloffGroup / falloffUngroup (group rows from scripts).
-    assert_eq!(crate::command_exec::specs().count(), 476);
+    // operandi.physics.* (11, physics handoff stages 0 and 1), and
+    // operandi.channel.applyPreset (Properties presets).
+    assert_eq!(crate::command_exec::specs().count(), 488);
 }
 
 #[test]

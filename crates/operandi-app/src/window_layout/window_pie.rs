@@ -225,6 +225,9 @@ pub(crate) struct WindowPie {
     /// Each strip's rect as last drawn (tests).
     #[cfg(test)]
     pub(crate) strips: BTreeMap<Pane, Rect>,
+    /// The top bar's zone toggles as last drawn (tests, zone_toggles.rs).
+    #[cfg(test)]
+    pub(crate) toggles: BTreeMap<Zone, Rect>,
 }
 
 fn bound(command: &str, rest: &str, names: &[&str]) -> Result<Vec<Option<String>>> {

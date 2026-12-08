@@ -4,13 +4,36 @@
 `-D warnings` and `cargo test` on every pull request, every push to `main`,
 and by hand from the repo's Actions tab.
 
-- **Linux** runs on Jason's Linux machine through a self-hosted runner, so
-  it costs no GitHub minutes and keeps its build folder between runs. A
-  manual run with "github_linux" ticked uses GitHub's Linux machine instead.
-- **macOS** runs on Jason's Mac through a self-hosted runner, because GitHub
-  bills its Mac minutes at 10x on a private repo. While the runner is off,
-  the macOS job waits in the queue (up to 24 hours) and runs once it's on.
-  A manual run with "github_mac" ticked uses GitHub's Mac instead.
+- **What gates a merge (Jason, 2026-12-08)**: Mac and Windows are the main
+  audience. The Mac merge check (`scripts/merge-check.sh`) is the main gate
+  and covers macOS. The cloud **macOS**, **Linux** and **Windows** jobs are
+  advisory: they run on every pull request and train, and a failure is
+  worth a look, but a train lands without waiting for them. GitHub's
+  hosted macOS machines can queue for an hour. USD conformance, the
+  sign-off check and split-when-touched still gate. merge-check.sh's last
+  lines say which is which.
+- **Windows** (2026-12-08) runs on GitHub's `windows-latest` with the
+  features the Windows release builds: painting, no Python, Cycles or USD.
+  No GPU, so GPU tests skip. Some tests are known to fail on Windows at
+  `main`. The job stays advisory (`continue-on-error`) until they're fixed
+  or marked, then it becomes a gate. Jason's WinDev machine is kept for
+  test builds and GPU or speed questions.
+
+- **Where it runs (checked 2026-12-06)**: every run uses GitHub's own
+  machines (`ubuntu-latest`, `macos-latest`), Jason's included. The
+  workflow only picks a self-hosted runner when the person who started the
+  run is the repo's owner, and since the repo moved to the `operandi3d`
+  organization the owner is the organization, never a person. The repo is
+  public, so GitHub's machines cost no minutes. The Linux runner on the
+  old "gaming" box (below) was only still used by release builds, which
+  now build Linux on GitHub too (`linux-build.yml`, see RELEASING.md); the
+  box itself was retired on 2026-12-06. The notes below are kept for
+  setting up a self-hosted runner again.
+- **Linux** (as first set up) ran on Jason's Linux machine through a
+  self-hosted runner. A manual run with "github_linux" ticked uses
+  GitHub's Linux machine instead.
+- **macOS** runs on GitHub's `macos-latest` (2026-12-08; the self-hosted
+  Mac runner and the "github_mac" option are gone).
 - Only runs Jason starts himself (his pushes and pull requests) use his
   machines. A push or pull request by anyone else runs on GitHub's machines
   (Mac at 10x minutes), so contributors' code never runs on Jason's.

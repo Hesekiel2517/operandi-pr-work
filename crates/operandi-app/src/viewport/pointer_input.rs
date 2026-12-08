@@ -32,6 +32,13 @@ impl Operandi {
             self.drop_drag = None;
             return;
         }
+        if self.pointer_held
+            && self.editor.falloff_edit_pending()
+            && ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape))
+        {
+            self.end_gesture();
+            return;
+        }
         let mut events = self.view_events(ui, r);
         // G8: presses the user moved become the factory chords the press
         // handling below is written for (mouse_actions.rs).
@@ -313,6 +320,14 @@ impl Operandi {
                 self.sketch_stroke_move(stroke, pos, false);
             } else {
                 self.gesture_move(&g, pos, r);
+            }
+            // Orbit Momentum reads the pointer's speed at the release.
+            if matches!(
+                g.kind,
+                input::GestureKind::Navigate(input::NavigationKind::Orbit)
+            ) {
+                let first = g.last == g.start;
+                self.note_orbit_place(ui.ctx(), first, ui.input(|i| i.time), pos);
             }
             ui.ctx().request_repaint();
             g.last = pos;

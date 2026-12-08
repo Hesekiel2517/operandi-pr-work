@@ -349,6 +349,33 @@ fn draw_button() -> tf::Button<FalloffP> {
     .tip("The next press in the view sets the falloff's origin; drag to size it")
 }
 
+fn auto_size_layer(app: &mut Operandi, i: usize, axis: Option<usize>) {
+    let Some(mut stack) = FalloffP::of(&app.editor) else {
+        return;
+    };
+    let Some(field) = layer_mut(&mut stack, i) else {
+        return;
+    };
+    let scene = &app.editor.scene;
+    let fitted = match (*field, axis) {
+        (Falloff::Linear(l), Some(a)) => l.auto_size(scene, a).map(Falloff::Linear),
+        (Falloff::Radial(r), None) => r.auto_size(scene).map(Falloff::Radial),
+        (Falloff::Cylinder(c), None) => c.auto_size(scene).map(Falloff::Cylinder),
+        _ => return,
+    };
+    match fitted {
+        Ok(fit) => *field = fit,
+        Err(e) => {
+            app.status = e;
+            return;
+        }
+    }
+    if app.publish_form::<FalloffFields>(stack, vec![]) && i == 0 {
+        // The fit places the primary handles. The next tool drag should use them.
+        app.falloff_draw_armed = false;
+    }
+}
+
 /// FO-40.
 fn linear_rows(i: usize, l: operandi_core::LinearFalloff, rows: &mut LayerRows) {
     let world = || world_check(i);
@@ -386,15 +413,8 @@ fn linear_rows(i: usize, l: operandi_core::LinearFalloff, rows: &mut LayerRows) 
     ));
     for (axis, name) in ["X", "Y", "Z"].into_iter().enumerate() {
         buttons.push(
-            tf::Button::run(format!("Auto Size {name}"), move |app: &mut Operandi| {
-                let Some(Falloff::Linear(l)) = FalloffP::of(&app.editor).map(|p| layer(&p, i))
-                else {
-                    return;
-                };
-                match l.auto_size(&app.editor.scene, axis) {
-                    Ok(sized) => set_layer(app, i, Falloff::Linear(sized)),
-                    Err(e) => app.status = e,
-                }
+            tf::Button::run(format!("Auto Size {name}"), move |app| {
+                auto_size_layer(app, i, Some(axis));
             })
             .tip(format!(
                 "Fit Start and End to the selection's bounds along {name}"
@@ -501,16 +521,8 @@ fn radial_rows(i: usize, r: operandi_core::RadialFalloff, rows: &mut LayerRows) 
         },
     ));
     buttons.push(
-        tf::Button::run("Auto Size", move |app: &mut Operandi| {
-            let Some(Falloff::Radial(r)) = FalloffP::of(&app.editor).map(|p| layer(&p, i)) else {
-                return;
-            };
-            match r.auto_size(&app.editor.scene) {
-                Ok(sized) => set_layer(app, i, Falloff::Radial(sized)),
-                Err(e) => app.status = e,
-            }
-        })
-        .tip("Fit the falloff to the selection's bounds"),
+        tf::Button::run("Auto Size", move |app| auto_size_layer(app, i, None))
+            .tip("Fit the falloff to the selection's bounds"),
     );
     fields.push(world());
     if i == 0 {
@@ -573,16 +585,8 @@ fn cylinder_rows(i: usize, c: CylinderFalloff, rows: &mut LayerRows) {
         .tip("The direction the tube runs; Size along it is unused"),
     );
     buttons.push(
-        tf::Button::run("Auto Size", move |app: &mut Operandi| {
-            let Some(Falloff::Cylinder(c)) = FalloffP::of(&app.editor).map(|p| layer(&p, i)) else {
-                return;
-            };
-            match c.auto_size(&app.editor.scene) {
-                Ok(sized) => set_layer(app, i, Falloff::Cylinder(sized)),
-                Err(e) => app.status = e,
-            }
-        })
-        .tip("Fit the falloff to the selection's bounds"),
+        tf::Button::run("Auto Size", move |app| auto_size_layer(app, i, None))
+            .tip("Fit the falloff to the selection's bounds"),
     );
     fields.push(world());
     if i == 0 {
@@ -1059,6 +1063,7 @@ fn image_rows(app: &Operandi, i: usize, m: ImageFalloff, rows: &mut LayerRows) {
         fields, buttons, ..
     } = rows;
     let name = app
+        .editor
         .falloff_image
         .as_ref()
         .and_then(|(p, _)| std::path::Path::new(p).file_name())
@@ -1450,29 +1455,44 @@ impl ToolFields for FalloffFields {
         f
     }
     fn publish(app: &mut Operandi, p: FalloffP) -> Result<()> {
-        let Some(&(first, mix)) = p.layers.first() else {
-            return app.editor.dispatch(Command::SpatialFalloff(None));
-        };
-        for (f, _) in &p.layers {
-            f.validate()?;
+        for (field, _) in &p.layers {
+            field.validate()?;
         }
-        if app.editor.spatial_falloff != Some(first) {
-            app.editor.dispatch(Command::SpatialFalloff(Some(first)))?;
+        let screen = app.screen_layer();
+        let started = app.editor.begin_falloff_edit();
+        let result = publish_stack(app, p);
+        if result.is_ok() {
+            if screen != app.screen_layer() {
+                app.restamp_screen_falloffs();
+            }
+            if started && !app.editor.session.tweak_held {
+                app.editor.finish_falloff_edit();
+            }
+        } else if started {
+            app.editor.cancel_falloff_edit()?;
         }
-        if app.editor.spatial_falloff_mix != mix {
-            app.editor.dispatch(Command::SpatialFalloffMix(mix))?;
-        }
-        let added = p.layers[1..].to_vec();
-        if app.editor.added_falloffs != added {
-            app.editor.dispatch(Command::AddedFalloffs(added))?;
-        }
-        Ok(())
+        result
     }
     fn published(app: &mut Operandi) {
-        // FO-43/52: Screen and Lasso weights follow their options.
-        app.restamp_screen_falloffs();
         app.status = "Falloff changed".into();
     }
+}
+
+fn publish_stack(app: &mut Operandi, p: FalloffP) -> Result<()> {
+    let Some(&(first, mix)) = p.layers.first() else {
+        return app.editor.dispatch(Command::SpatialFalloff(None));
+    };
+    if app.editor.spatial_falloff != Some(first) {
+        app.editor.dispatch(Command::SpatialFalloff(Some(first)))?;
+    }
+    if app.editor.spatial_falloff_mix != mix {
+        app.editor.dispatch(Command::SpatialFalloffMix(mix))?;
+    }
+    let added = p.layers[1..].to_vec();
+    if app.editor.added_falloffs != added {
+        app.editor.dispatch(Command::AddedFalloffs(added))?;
+    }
+    Ok(())
 }
 
 /// The first Selection layer of the stack and where it is (0 = the active
@@ -1635,17 +1655,7 @@ impl Operandi {
                     }
                 }
                 if next != current {
-                    // FO-04: a geometric falloff chosen with a tool open
-                    // fits the selection; FO-05: the next press draws it.
-                    let next = next.map(|f| fitted_on_choose(&self.editor, f));
-                    self.run(Command::SpatialFalloff(next));
-                    self.falloff_draw_armed = next.is_some_and(|f| {
-                        f.has_handles() || matches!(f, Falloff::Screen(_) | Falloff::Lasso(_))
-                    });
-                    // FO-53: a Path starts in point-adding mode.
-                    self.falloff_path_editing = matches!(next, Some(Falloff::Path(_)));
-                    // FO-54: an Image falloff stamps at once.
-                    self.restamp_screen_falloffs();
+                    self.choose_tool_falloff(next);
                 }
                 ui.separator();
                 // FO-21, the built types in the spec's order.
@@ -1685,6 +1695,25 @@ impl Operandi {
             },
         );
         ui.weak("Options are in Tool Properties.");
+    }
+
+    pub(crate) fn choose_tool_falloff(&mut self, next: Option<Falloff>) {
+        let next = next.map(|f| fitted_on_choose(&self.editor, f));
+        let started = self.editor.begin_falloff_edit();
+        if self.run_ok(Command::SpatialFalloff(next)) {
+            // FO-05/53: drawn kinds wait for a press, Path for clicks.
+            self.falloff_draw_armed = next.is_some_and(|f| {
+                f.has_handles() || matches!(f, Falloff::Screen(_) | Falloff::Lasso(_))
+            });
+            self.falloff_path_editing = matches!(next, Some(Falloff::Path(_)));
+            if matches!(next, Some(Falloff::Image(_))) && self.editor.falloff_image.is_none() {
+                self.editor.falloff_image = self.falloff_image.clone();
+            }
+            self.restamp_screen_falloffs();
+        }
+        if started {
+            self.editor.finish_falloff_edit();
+        }
     }
 
     /// FO-21: what Add offers, built types only, in the spec's order.

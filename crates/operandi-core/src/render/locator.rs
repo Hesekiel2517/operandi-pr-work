@@ -31,6 +31,10 @@ pub enum LocatorKind {
     /// as an axis cross or a custom shape (locator_shape.rs). Native
     /// version 90.
     Plain,
+    /// A Dynamics Solver (physics_items.rs): runs the rigid-body
+    /// simulation of the bodies that belong to it; its settings are in
+    /// `ItemCommon::dynamics_solver`. Not drawn. Native version 96.
+    DynamicsSolver,
 }
 
 /// The new item's name, and the Add Item entry (GL-02).
@@ -74,15 +78,24 @@ impl Scene {
     /// A Group Locator or plain Locator (`kind`), named `name` as it is or
     /// its kind's free name.
     fn add_locator_item(&mut self, kind: LocatorKind, name: Option<String>) -> Result<u64> {
-        if self.next_id >= u64::MAX - 1 || self.items.len() >= crate::MAX_SCENE_ITEMS {
-            return Err("Scene item/identity budget exhausted".into());
-        }
         let base = if kind == LocatorKind::Plain {
             LOCATOR_NAME
         } else {
             GROUP_LOCATOR_NAME
         };
         let name = name.unwrap_or_else(|| self.free_name(base));
+        self.push_locator_kind(kind, name)
+    }
+    /// A locator of `kind` named after `base` (made free), at the end of
+    /// the item list with an identity transform.
+    pub(crate) fn add_locator_kind(&mut self, kind: LocatorKind, base: &str) -> Result<u64> {
+        let name = self.free_name(base);
+        self.push_locator_kind(kind, name)
+    }
+    fn push_locator_kind(&mut self, kind: LocatorKind, name: String) -> Result<u64> {
+        if self.next_id >= u64::MAX - 1 || self.items.len() >= crate::MAX_SCENE_ITEMS {
+            return Err("Scene item/identity budget exhausted".into());
+        }
         let id = self.next_id;
         self.next_id += 1;
         self.items.push(crate::Item::from(crate::ItemData {

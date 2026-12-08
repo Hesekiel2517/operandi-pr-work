@@ -123,7 +123,7 @@ pub(crate) fn falloff_layer_rows(
     fit: &serde_json::Value,
 ) -> Option<operandi_core::ShapeWeights> {
     use crate::form::{Unit, rows};
-    use operandi_core::{Falloff, FalloffShape};
+    use operandi_core::{Falloff, FalloffShape, FalloffSymmetric};
     let now = FalloffKind::of(&kept.first);
     let mut pick = now;
     let options: Vec<(Option<FalloffKind>, &str)> = FalloffKind::ALL
@@ -188,6 +188,19 @@ pub(crate) fn falloff_layer_rows(
         Falloff::Linear(f) => {
             vector(ui, "Start", &mut f.start, "Where the weight is full");
             vector(ui, "End", &mut f.end, "Where the weight is none");
+            // FAL-L-04, UIC-88/113: the same choices as the Linear Falloff tool.
+            rows::choice_d(
+                ui,
+                "Symmetric",
+                &mut f.symmetric,
+                &FalloffSymmetric::None,
+                &[
+                    (FalloffSymmetric::None, "None"),
+                    (FalloffSymmetric::Start, "Start"),
+                    (FalloffSymmetric::End, "End"),
+                ],
+                "Start mirrors the ramp beyond End. End mirrors it before Start.",
+            );
             shape_row(ui, &mut f.shape);
         }
         Falloff::Radial(f) => {
@@ -400,6 +413,39 @@ impl Operandi {
         }
     }
 
+    fn apply_falloff_layers(
+        &mut self,
+        ui: &egui::Ui,
+        falloff: u64,
+        previous: &operandi_core::ShapeWeights,
+        layers: operandi_core::ShapeWeights,
+    ) {
+        use operandi_core::Falloff;
+        // Record the Symmetric menu choice with the ramp it applies to.
+        if let (Falloff::Linear(before), Falloff::Linear(after)) = (previous.first, layers.first)
+            && before.symmetric != after.symmetric
+        {
+            let values = serde_json::json!(layers);
+            self.execute(&format!(
+                "meshop.falloffSet falloff:{falloff} layers:{{{values}}}"
+            ));
+            return;
+        }
+        // One undo step per drag (SAFE-13), as the op's own fields.
+        let dragging = ui.input(|i| i.pointer.any_down());
+        let gesture = match self.mesh_stack_gesture {
+            Some(g) if dragging => g,
+            _ => crate::colour_field::next_gesture(),
+        };
+        self.mesh_stack_gesture = dragging.then_some(gesture);
+        let previous = self.editor.history.undo_fold.replace(gesture);
+        self.run(Command::MeshOpFalloff(Box::new(FalloffEdit::Set {
+            falloff,
+            layers,
+        })));
+        self.editor.history.undo_fold = previous;
+    }
+
     /// A falloff item's rows (its own tab, or the op's tab for it):
     /// type and values, who uses it, and for an op Remove from Tool Chain.
     pub(crate) fn falloff_item_rows(&mut self, ui: &mut egui::Ui, falloff: u64, op: Option<OpRef>) {
@@ -521,20 +567,8 @@ impl Operandi {
                  selected.",
             );
         });
-        if let Some(layers) = next {
-            // One undo step per drag (SAFE-13), as the op's own fields.
-            let dragging = ui.input(|i| i.pointer.any_down());
-            let gesture = match self.mesh_stack_gesture {
-                Some(g) if dragging => g,
-                _ => crate::colour_field::next_gesture(),
-            };
-            self.mesh_stack_gesture = dragging.then_some(gesture);
-            let previous = self.editor.history.undo_fold.replace(gesture);
-            self.run(Command::MeshOpFalloff(Box::new(FalloffEdit::Set {
-                falloff,
-                layers,
-            })));
-            self.editor.history.undo_fold = previous;
+        if let Some(next) = next {
+            self.apply_falloff_layers(ui, falloff, &layers, next);
         }
         if let Some(edit) = row_edit {
             self.run(Command::MeshOpFalloff(Box::new(edit)));

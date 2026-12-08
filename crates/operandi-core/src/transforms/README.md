@@ -21,7 +21,9 @@ distance units.
   `symmetry_fix.rs`, `symmetrize_tool.rs`): Symmetry and its tools.
 - `multi_transform.rs`, `multi_tools.rs`: tools on several active meshes.
 - `absolute_scaling.rs`, `set_position.rs`, `align_tools.rs`,
-  `workplane_fit.rs`, `transform_repeat.rs`, `angle_snap.rs`.
+  `workplane_fit.rs` (Align to Selection), `workplane_frame.rs` (the
+  work plane's own axes, turned or on a major plane),
+  `transform_repeat.rs`, `angle_snap.rs`.
 - `freeze.rs`: curves and subdivision surfaces to plain geometry.
 - `units.rs`: distance units and typed numbers.
 

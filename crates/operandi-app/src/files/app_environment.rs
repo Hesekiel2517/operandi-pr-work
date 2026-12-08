@@ -313,6 +313,10 @@ impl AppPaths {
     pub fn viewport_tab_presets(&self) -> PathBuf {
         self.data_root.join("viewport-tab-presets.json")
     }
+    /// Properties' panel presets, One Tab and All Tabs (panel_presets.rs).
+    pub fn panel_presets(&self) -> PathBuf {
+        self.data_root.join("panel-presets.json")
+    }
     /// Viewport Properties: which sections the user folded.
     pub fn viewport_properties(&self) -> PathBuf {
         self.data_root.join("viewport-properties.json")

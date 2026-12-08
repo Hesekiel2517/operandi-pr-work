@@ -55,6 +55,9 @@ fn case(preset: DeformPreset, mode: Mode, select: &[u32], user_falloff: bool) ->
         };
         e.dispatch(Command::SpatialFalloff(Some(mine.into())))
             .unwrap();
+        // Setting up the user's falloff is its own undo step (#742); the
+        // golden lists only the preset session's steps.
+        e.history.undo.clear();
     }
     e.action_context = ActionContext {
         center: CenterMode::Origin,

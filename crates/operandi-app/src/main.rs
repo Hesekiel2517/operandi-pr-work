@@ -40,7 +40,7 @@ mod anim;
 #[allow(unused_imports)]
 use anim::{
     anim_keys, anim_switch, anim_ui, channel_links_ui, channel_panel_ui, channel_row, clip_picker,
-    playblast_output, timeline,
+    physics_cache_bar, playblast_output, timeline,
 };
 #[cfg(test)]
 #[allow(unused_imports)]
@@ -112,8 +112,8 @@ use items::vertex_maps_ui_tests;
 use items::{
     create_utility, duplicate_item_rows, groups_ui, item_common_ui, item_extras_ui, item_list_ui,
     item_transform_ui, items_tree, mesh_stack_falloff_ui, mesh_stack_selection_ui, mesh_stack_ui,
-    meshblend_ui, replica_rows, replicator_ui, rich_text_editor_ui, splat_ui, statistics_ui,
-    vertex_normal_ui, volume_ui,
+    meshblend_ui, physics_ui, replica_rows, replicator_ui, rich_text_editor_ui, splat_ui,
+    statistics_ui, vertex_normal_ui, volume_ui,
 };
 #[cfg(test)]
 #[allow(unused_imports)]
@@ -145,6 +145,14 @@ use painting_ui::{
     painting_prefs_tests, painting_sculpt_tests, painting_speed_tests, painting_starter_tests,
     painting_subd_tests, painting_tabs_tests, painting_tests, painting_uv_tests,
 };
+// Nothing calls the shared node canvas until the editors move onto it
+// (docs/ONE_SCHEMATIC_HANDOFF.md, steps 2-4). `expect` fails the build once
+// nothing in it is unused, so this line cannot outlive its reason.
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "used from One Schematic step 2")
+)]
+mod node_canvas;
 mod nodes;
 #[allow(unused_imports)]
 use nodes::{graph_editor, materialx_ui, node_edit_ui, node_material_ui, node_view_open};
@@ -178,8 +186,8 @@ use view::{
 #[allow(unused_imports)]
 use view::{
     action_center_click, camera, cursor_wrap, duplicate_view, handle_ids, handle_tips, haul_view,
-    orbit_selected, path_slice_view, path_tool_view, picking, selection_normals, slice_view,
-    snap_kinds, snap_service, snapping, snaps_panel, subdivision_view, trackball_offer,
+    orbit_selected, orbit_throw, path_slice_view, path_tool_view, picking, selection_normals,
+    slice_view, snap_kinds, snap_service, snapping, snaps_panel, subdivision_view, trackball_offer,
     view_display, view_display_ui, view_fov, view_nav, viewport_buttons, viewport_properties,
 };
 mod menus;
@@ -272,9 +280,9 @@ mod window_layout;
 use window_layout::{
     button_variants, dialog_place, floating, floating_level, form, form_app, form_editor,
     form_icons, layout, layout_keys, layouts_edit, option_row, palettes, panel_close, panel_dot,
-    panel_maximize, panel_popover, panel_registry, panels, part_center_menu, side_tabs, tool_form,
-    tool_split, tool_tab_cycle, toolbar_collapsed, toolbar_mode, toolbox, toolbox_form,
-    view_tab_presets, views, window_pie, window_state, workbench, workspace,
+    panel_maximize, panel_popover, panel_presets, panel_registry, panels, part_center_menu,
+    side_tabs, tool_form, tool_split, tool_tab_cycle, toolbar_collapsed, toolbar_mode, toolbox,
+    toolbox_form, view_tab_presets, views, window_pie, window_state, workbench, workspace,
 };
 #[cfg(test)]
 #[allow(unused_imports)]
@@ -282,9 +290,9 @@ use window_layout::{
     button_variants_tests, form_editor_pie_tests, form_editor_tests, form_icons_tests,
     layout_keys_tests, layout_tests, layouts_edit_tests, layouts_tests, palettes_tests,
     pane_border_press_tests, panel_dot_tests, panel_maximize_tests, panel_popover_tests,
-    reset_layout_dock_tests, tool_tab_cycle_tests, toolbar_buttons_tests, toolbar_collapsed_tests,
-    toolbar_mode_tests, toolbox_form_tests, toolbox_sets_tests, tooltip_names_tests,
-    window_pie_tests, workbench_tests,
+    panel_presets_tests, reset_layout_dock_tests, tool_tab_cycle_tests, toolbar_buttons_tests,
+    toolbar_collapsed_tests, toolbar_mode_tests, toolbox_form_tests, toolbox_sets_tests,
+    tooltip_names_tests, window_pie_tests, workbench_tests,
 };
 mod tools;
 #[allow(unused_imports)]
@@ -533,9 +541,9 @@ struct Operandi {
     /// FO-05: the next press off the handles draws the geometric falloff
     /// (armed when one is chosen, or by its Draw button).
     falloff_draw_armed: bool,
-    /// FO-52: the Lasso falloff's last outline, in view pixels.
+    /// FO-52: the in-progress Lasso falloff outline, in view pixels.
     lasso_outline: Vec<glam::DVec2>,
-    /// FO-54: the Image falloff's picture, by path, in grey.
+    /// FO-54: the last browsed Image falloff picture, used for the picker folder.
     falloff_image: Option<(String, std::sync::Arc<operandi_core::GrayImage>)>,
     /// FO-53: clicks in the view add Path falloff points.
     falloff_path_editing: bool,
@@ -1138,9 +1146,7 @@ struct Operandi {
     layer_seen: Option<u64>,
     /// The axis this press's drag locked to, once the pointer has travelled
     /// far enough to pick it; reset per press. A Ctrl haul with
-    /// Move/Transform: the work-plane axis (HM-12). Polygon Bevel's drag
-    /// off the handles (DT-01, never with Ctrl): the screen direction,
-    /// `DVec3::X` sideways or `DVec3::Y` up/down (`lock_off_handle_drag`).
+    /// Move/Transform: the work-plane axis (HM-12).
     haul_axis: Option<DVec3>,
     /// Tab chords bound in the input map, taken out of egui's input so they
     /// don't move widget focus (SDV-02); `keyboard` runs them.
@@ -1276,7 +1282,11 @@ impl Operandi {
                         format!(
                             "The crash-recovery copy of this scene couldn't be written, so \
                              unsaved changes may be lost if Operandi quits unexpectedly. \
-                             Save the scene to keep your work.\n\n{e}\n\n\
+                             Save the scene to keep your work.\n\n\
+                             Operandi keeps trying in the background. If this comes back, \
+                             another program may be holding the file: often antivirus or a \
+                             sync tool (OneDrive, Dropbox), or a second Operandi window.\n\n\
+                             {e}\n\n\
                              This won't be shown again until a copy is written."
                         ),
                     );
@@ -2222,7 +2232,25 @@ impl Operandi {
     /// when it was refused or failed. Use this instead of reading the status
     /// text to find out what happened.
     fn run_ok(&mut self, c: Command) -> bool {
+        let starting_uv_bend = match &c {
+            Command::Activate(Tool::Bend) => true,
+            Command::ActivatePreset(id) => id == operandi_core::tool_preset::BEND_ROW,
+            _ => false,
+        } && self.is_uv_view(self.active_view);
         let ok = self.run_ok_inner(c);
+        // Bend can preview its remembered angle as soon as it opens. Refit
+        // that starting preview here, before the view starts handling drags.
+        if ok
+            && starting_uv_bend
+            && self
+                .editor
+                .session
+                .live
+                .as_ref()
+                .is_some_and(|live| live.tool == Tool::Bend)
+        {
+            let _ = self.editor.dispatch(Command::UvToolSpace(Some(None)));
+        }
         // A refusal is the running line's outcome (Command History). The
         // click tools' "… off" ends aren't failures.
         if !ok && !self.status.ends_with(" off") {
@@ -2857,6 +2885,7 @@ impl Operandi {
         };
         self.saved = scene;
         self.remember_scene(&path);
+        self.editor.physics_load_cache(&path);
         self.path = Some(path);
         self.clear_fields();
         self.name = self
@@ -2906,8 +2935,9 @@ impl Operandi {
                 self.clear_fields();
                 self.saved = self.editor.scene.clone();
                 self.remember_scene(&path);
-                self.path = Some(path);
                 self.status = "Scene saved".into();
+                self.physics_after_save(&path);
+                self.path = Some(path);
                 #[cfg(feature = "painting")]
                 self.after_scene_save();
                 true
@@ -3242,6 +3272,7 @@ impl Operandi {
         self.drop_key_in_tool_field(ctx);
         #[cfg(feature = "painting")]
         self.drop_paint_keys(ctx);
+        self.drop_uv_brush_keys(ctx);
         self.frame_status = self.status.clone();
         self.frame_action = false;
         self.menu_owned_input = native_menu::tracking()
@@ -3297,6 +3328,12 @@ impl Operandi {
         });
         self.held_tab.extend(held);
     }
+    fn finish_keyboard_input(&mut self, ctx: &Context) {
+        self.keyboard(ctx);
+        // Shortcuts can activate another tool, so settle the UV brush after them.
+        self.keep_uv_brush_exclusive();
+    }
+
     fn keyboard(&mut self, ctx: &Context) {
         // MN-02: a held tool key's release, before anything can return.
         self.key_hold_frame(ctx);
@@ -3822,6 +3859,8 @@ impl Operandi {
         self.anim_frame(ctx);
         // A running script's calls and the Script Console (python_ui.rs).
         self.python_frame(ctx);
+        // Alt+Tab / Alt+Shift+Tab presses the raw-input hook kept.
+        self.tool_set_cycle_keys(ctx);
         self.toolbar(ctx);
         self.timeline_panel(ctx);
         // The workbench row along the top, when shown (LAY-82).
@@ -3996,6 +4035,8 @@ impl eframe::App for Operandi {
         numeric_tab::take_tab(ctx, input);
         // Ctrl+Tab / Ctrl+Shift+Tab page the tool tabs (tool_tab_cycle.rs).
         self.take_tool_tab_keys(ctx, input);
+        // Alt+Tab / Alt+Shift+Tab switch tool sets (tool_set_cycle.rs).
+        self.take_tool_set_keys(ctx, input);
         self.hold_bound_tab(ctx, input);
         // The drag benchmark's scripted pointer events.
         if let Some(bench) = &mut self.drag_bench {
@@ -4144,7 +4185,7 @@ impl eframe::App for Operandi {
         if let Some(note) = self.editor.skipped_meshes_note.take() {
             self.status = note;
         }
-        self.keyboard(ctx);
+        self.finish_keyboard_input(ctx);
         native_menu::sync(
             self.menu_model(ctx),
             input::preferences_key_equivalent(

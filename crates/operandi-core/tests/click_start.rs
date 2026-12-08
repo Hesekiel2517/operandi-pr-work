@@ -351,7 +351,9 @@ fn tp19_soft_move_falloff_starts_at_the_click() {
 fn tp19_the_click_is_taken_into_the_meshs_space() {
     let mut e = editor();
     let id = e.scene.active().unwrap().id;
-    e.scene.item_mut(id).unwrap().transform.translation = DVec3::new(10., 0., 0.);
+    let transform = &mut e.scene.item_mut(id).unwrap().transform;
+    transform.translation = DVec3::new(10., 0., 0.);
+    transform.scale.x = 2.;
     e.dispatch(Command::ActivatePreset("xfrm.magnet".into()))
         .unwrap();
     let at = DVec3::new(8.5, 0.8, 0.);
@@ -365,7 +367,7 @@ fn tp19_the_click_is_taken_into_the_meshs_space() {
     };
     assert!(!f.world);
     assert!(
-        (f.center - DVec3::new(-1.5, 0.8, 0.)).length() < 1e-9,
+        (f.center - DVec3::new(9.25, 0.8, 0.)).length() < 1e-9,
         "{}",
         f.center
     );

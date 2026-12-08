@@ -49,3 +49,4 @@ pub(crate) mod uv_with_tool_tests;
 pub(crate) mod view_camera;
 #[cfg(test)]
 pub(crate) mod wiring_sweep_tests;
+pub(crate) mod work_plane_commands;

@@ -101,6 +101,7 @@ impl TypedOp for CreateUvMapOp {
         }
         let mut o = ProjectOptions {
             uv_map: Some(map),
+            world_space: false,
             kind,
             axis,
             manual: self.mode == 1,
@@ -127,7 +128,13 @@ impl TypedOp for CreateUvMapOp {
             return Ok(input);
         }
         let (scene, _) = crate::meshop_scene::one_mesh_scene(ctx, &input, false)?;
-        crate::uv_project::project_mesh(&scene, &faces, &o)
+        let mut projected = crate::uv_project::project_mesh(&scene, &faces, &o)?;
+        // The live tool shows its target map. A stack op keeps the input's
+        // active map when set.
+        if let Some(current) = &input.attributes.current_uv_map {
+            projected.attributes.current_uv_map = Some(current.clone());
+        }
+        Ok(projected)
     }
 }
 

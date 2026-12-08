@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "id": "menu.uv.points",
+  "label": "UV Points Context Menu",
+  "style": "menu",
+  "controls": [
+    {
+      "command": "operandi.uv.align direction:up perRow:false",
+      "label": "Align Up"
+    },
+    {
+      "command": "operandi.uv.align direction:down perRow:false",
+      "label": "Align Down"
+    },
+    {
+      "command": "operandi.uv.align direction:left perRow:false",
+      "label": "Align Left"
+    },
+    {
+      "command": "operandi.uv.align direction:right perRow:false",
+      "label": "Align Right"
+    }
+  ]
+}

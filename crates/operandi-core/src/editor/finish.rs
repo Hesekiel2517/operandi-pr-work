@@ -265,7 +265,19 @@ impl Editor {
             ));
         }
         let session_base = self.tweak_session_base();
+        // A preset's own falloff is a temporary slot. Dropping the preset
+        // gives the user's falloff back, so only its geometry is recorded.
+        let falloff = self
+            .session
+            .preset
+            .as_ref()
+            .is_none_or(|preset| preset.previous_falloff.is_none())
+            .then(|| self.session_falloff_change())
+            .flatten();
         if let Some(l) = self.session.live.take() {
+            if l.tool == Tool::UvRelax {
+                self.remember_relax_constraints(&l);
+            }
             // RPT-08: dropping the tool forgets the amount a middle-click
             // repeats.
             self.session.last_transform_step = None;
@@ -297,7 +309,7 @@ impl Editor {
             if l.tool == Tool::VertexMerge {
                 *self.presets.get_mut::<crate::VertexMergePreset>() = Some(l.params.shift);
             }
-            if l.tool == Tool::Bend {
+            if l.tool == Tool::Bend && l.params.uv.is_none() {
                 *self.presets.get_mut::<crate::bend::BendPreset>() = Some(l.params.bend);
             }
             if l.tool.is_slice() {
@@ -355,7 +367,7 @@ impl Editor {
             };
             if matches!(l.tool, Tool::Bevel | Tool::TwistBevel | Tool::EdgeExtend) {
                 self.record_bevel_session(l.tool, base, identity_base);
-            } else if base != self.scene {
+            } else if base != self.scene || falloff.is_some() {
                 self.identities.record_before = identity_base;
                 // A tool preset's session is named after the preset.
                 let label = self
@@ -364,7 +376,7 @@ impl Editor {
                     .as_ref()
                     .filter(|p| p.tool == l.tool)
                     .map_or(l.tool.label(), crate::PresetSession::label);
-                self.record(label.to_string(), base);
+                self.record_step(label.to_string(), base, falloff);
             }
         }
         Ok(AfterCommand::BumpRevision)
@@ -389,7 +401,13 @@ impl Editor {
         self.session.shape = None;
         self.session.cone = None;
         let session_base = self.tweak_session_base();
+        if let Some(change) = self.session_falloff_change() {
+            change.before.restore(self);
+        }
         if let Some(l) = self.session.live.take() {
+            if l.tool == Tool::UvRelax {
+                self.session.relax_preview = None;
+            }
             self.session.last_transform_step = None;
             if matches!(l.tool, Tool::Bevel | Tool::TwistBevel | Tool::EdgeExtend) {
                 // Cancel restores this stage and keeps the bevels finished
