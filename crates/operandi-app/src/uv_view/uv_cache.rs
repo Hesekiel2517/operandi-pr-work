@@ -24,6 +24,7 @@ pub(super) struct UvKey {
 /// One mesh version's UV map, ready to draw and pick.
 pub(super) struct UvData {
     pub key: UvKey,
+    faces: operandi_core::shared::WeakShared<Vec<operandi_core::Face>>,
     pub geometry: UvGeometry,
     /// Each polygon's UV bounds (low, high), in `geometry.polygons` order.
     pub bounds: Vec<(DVec2, DVec2)>,
@@ -42,13 +43,11 @@ impl UvData {
         let bounds: Vec<(DVec2, DVec2)> = geometry
             .polygons
             .iter()
-            .map(|(_, _, q)| {
-                q.iter()
-                    .fold((DVec2::MAX, DVec2::MIN), |(a, b), p| (a.min(*p), b.max(*p)))
-            })
+            .map(|(_, _, q)| super::uv_patch::bounds(q))
             .collect();
         Self {
             key,
+            faces: mesh.faces.downgrade(),
             geometry,
             bounds,
             overlap: OnceCell::new(),
@@ -58,6 +57,27 @@ impl UvData {
             point_copies: OnceCell::new(),
             gpu: Default::default(),
         }
+    }
+
+    fn patch(&mut self, key: &UvKey, mesh: &operandi_core::Mesh) -> bool {
+        if self.key.item != key.item
+            || self.key.map != key.map
+            || !self.faces.is(&mesh.faces)
+            || self
+                .geometry
+                .patch_rows(mesh, &key.map, &mut self.bounds)
+                .is_none()
+        {
+            return false;
+        }
+        self.key.stamp = key.stamp;
+        self.overlap.take();
+        self.distortion.take();
+        self.flipped.take();
+        self.coverage.take();
+        self.point_copies.take();
+        self.gpu = Default::default();
+        true
     }
 
     pub fn point_copies(&self) -> &[(u32, DVec2)] {
@@ -130,6 +150,12 @@ pub(super) fn uv_data(item: &operandi_core::Item, map: &str) -> Rc<UvData> {
         let mut last = last.borrow_mut();
         if let Some(hit) = last.as_ref().filter(|d| d.key == key) {
             return hit.clone();
+        }
+        if let Some(entry) = last.as_mut()
+            && let Some(data) = Rc::get_mut(entry)
+            && data.patch(&key, &item.mesh)
+        {
+            return entry.clone();
         }
         let made = Rc::new(UvData::new(key, &item.mesh));
         *last = Some(made.clone());

@@ -23,6 +23,8 @@ use operandi_core::uv_maps::UvMapEdit;
 use operandi_core::uv_tools::target_uv_map;
 
 #[cfg(test)]
+mod drag_cache_tests;
+#[cfg(test)]
 mod seam_tests;
 #[cfg(test)]
 pub(crate) mod speed_tests;
@@ -33,6 +35,7 @@ mod uv_copy_pick;
 mod uv_gpu;
 mod uv_layers;
 mod uv_partners;
+mod uv_patch;
 
 use uv_partners::{PickSides, UvMark};
 
@@ -280,6 +283,8 @@ pub(super) struct UvGeometry {
     pub wire: Vec<(DVec2, DVec2)>,
     /// Each mesh edge's first segment in the sorted wire.
     wire_starts: Vec<((u32, u32), usize)>,
+    /// First segment of each discontinuous edge in the seam layer.
+    seam_starts: Vec<((u32, u32), usize)>,
 }
 
 fn uv_positions_match(a: DVec2, b: DVec2) -> bool {
@@ -349,6 +354,7 @@ pub(super) fn uv_geometry(mesh: &operandi_core::Mesh, map: &str) -> UvGeometry {
     sides.sort_by_key(|s| s.0);
     let (mut seams, mut wire) = (Vec::new(), Vec::with_capacity(sides.len() / 2 + 1));
     let mut wire_starts = Vec::with_capacity(wire.capacity());
+    let mut seam_starts = Vec::new();
     for uses in sides.chunk_by(|x, y| x.0 == y.0) {
         let first = uses[0];
         wire_starts.push((first.0, wire.len()));
@@ -357,6 +363,7 @@ pub(super) fn uv_geometry(mesh: &operandi_core::Mesh, map: &str) -> UvGeometry {
                 .iter()
                 .any(|u| !uv_positions_match(u.1, first.1) || !uv_positions_match(u.2, first.2));
         if seam {
+            seam_starts.push((first.0, seams.len()));
             seams.extend(uses.iter().map(|u| (u.1, u.2)));
             wire.extend(uses.iter().map(|u| (u.1, u.2)));
         } else {
@@ -368,6 +375,7 @@ pub(super) fn uv_geometry(mesh: &operandi_core::Mesh, map: &str) -> UvGeometry {
         seams,
         wire,
         wire_starts,
+        seam_starts,
     }
 }
 

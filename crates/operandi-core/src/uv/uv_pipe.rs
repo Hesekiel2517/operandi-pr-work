@@ -258,6 +258,11 @@ impl UvProxy {
         scene.items.retain(|i| i.id == item.id);
         let it = scene.items.first_mut().expect("the active item");
         it.mesh = proxy.into();
+        // The ordinary transform preview can prove that only nearby points
+        // changed if its starting mesh has passed validation. Check the UV
+        // proxy once here. An out-of-budget starting UV can still be moved
+        // back into range, so only the resulting preview must pass.
+        let _ = it.mesh.validate();
         it.transform = Default::default();
         it.parent = None;
         it.subdivision = None;
@@ -321,11 +326,12 @@ impl UvProxy {
             return Err("UV values must be numbers".into());
         }
         let mut real = self.source.to_owned_value();
-        let mut rows = real
+        // Detach the shared maps once. Cloning this row list separately
+        // would copy every polygon twice before replacing the old list.
+        let rows = real
             .uv_maps
-            .get(&self.map)
-            .ok_or_else(|| format!("The mesh has no UV map called {}", self.map))?
-            .clone();
+            .get_mut(&self.map)
+            .ok_or_else(|| format!("The mesh has no UV map called {}", self.map))?;
         for (f, ids) in self.corners.iter().enumerate() {
             for (c, &id) in ids.iter().enumerate() {
                 if changed[id as usize] {
@@ -367,7 +373,6 @@ impl UvProxy {
                 owners.extend(group.corners.iter().map(|&(f, c)| (f, c, id)));
             }
         }
-        real.uv_maps.insert(self.map.clone(), rows);
         if !owners.is_empty() || real.attributes.point_uvs.contains_key(&self.map) {
             // The same split usually lasts the whole drag. Reuse its
             // records instead of copying the authored map each frame.
@@ -712,8 +717,8 @@ impl crate::Editor {
         // worked out once per drag (Element Move's plan).
         let ran = std::mem::replace(&mut live.params, p);
         live.params.tweak_plan = ran.tweak_plan;
-        let moved = std::mem::replace(&mut self.scene, live.base.clone());
-        let mut moved = (*moved.items.first().ok_or("Select a mesh")?.mesh).clone();
+        let mut result_scene = std::mem::replace(&mut self.scene, live.base.clone());
+        let moved = &mut result_scene.items.first_mut().ok_or("Select a mesh")?.mesh;
         // UVT-70: the UV Symmetry layer copies each edit to its partner.
         if self.uv_symmetry.axis.is_some() {
             crate::uv_symmetry::mirror_edit(
@@ -723,7 +728,7 @@ impl crate::Editor {
             );
         }
         let item = self.scene.item_mut(proxy.item).ok_or("Select a mesh")?;
-        item.mesh = proxy.write_back(&moved)?;
+        item.mesh = proxy.write_back(moved)?;
         self.scene.validate()
     }
 
