@@ -1276,7 +1276,11 @@ impl Operandi {
                         format!(
                             "The crash-recovery copy of this scene couldn't be written, so \
                              unsaved changes may be lost if Operandi quits unexpectedly. \
-                             Save the scene to keep your work.\n\n{e}\n\n\
+                             Save the scene to keep your work.\n\n\
+                             Operandi keeps trying in the background. If this comes back, \
+                             another program may be holding the file: often antivirus or a \
+                             sync tool (OneDrive, Dropbox), or a second Operandi window.\n\n\
+                             {e}\n\n\
                              This won't be shown again until a copy is written."
                         ),
                     );
