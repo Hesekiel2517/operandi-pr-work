@@ -31,6 +31,7 @@ use rapier3d::math::Pose as RPose;
 use rapier3d::parry::bounding_volume::{Aabb, BoundingVolume};
 use rapier3d::parry::query::PointQueryWithLocation;
 use rapier3d::prelude::{SharedShape, TriMeshFlags};
+use rayon::prelude::*;
 
 use crate::error::{PhysicsError, Result};
 use crate::forces::{ForceField, Probe};
@@ -43,6 +44,9 @@ use crate::results::FrameState;
 use crate::setup::{BodyId, ColliderShape, IDENTITY_QUAT, SimSetup};
 use crate::shape_cache::ShapeCache;
 
+/// Points one task of the parallel passes takes at least: fewer cost
+/// more to hand out than to step.
+const POINTS_PER_TASK: usize = 1024;
 /// Nodes this close to a face of the domain (in cells) are walls.
 const WALL_CELLS: usize = 2;
 /// Shorter than this a distance counts as zero, metres.
@@ -273,14 +277,16 @@ impl MpmWorld {
                 if !p.aabb.contains_local_point(s.x[i]) {
                     continue;
                 }
-                let shape = &self.colliders[p.collider].shape;
-                let proj = shape.project_point(&p.pose, s.x[i], false);
+                let collider = &self.colliders[p.collider];
+                let proj = collider.shape.project_point(&p.pose, s.x[i], false);
                 if !proj.is_inside {
                     continue;
                 }
                 let out = proj.point - s.x[i];
                 let depth = out.length();
-                if depth <= TINY {
+                // Behind a surface collider only its contact band counts.
+                let too_deep = collider.thin && depth > THIN_DEPTH_CELLS * run.desc.cell_size;
+                if depth <= TINY || too_deep {
                     continue;
                 }
                 let normal = out / depth;
@@ -354,6 +360,11 @@ type Area = ([usize; 3], [usize; 3]);
 /// The node a point's stencil starts at and its quadratic B-spline weights
 /// per axis, with the point's place in cells from that node.
 fn stencil(grid: &Grid, x: Vector) -> ([usize; 3], [[f32; 3]; 3], Vector) {
+    stencil_in(&grid.lattice(), x)
+}
+
+/// [`stencil`] on a grid's lattice.
+fn stencil_in(grid: &Lattice, x: Vector) -> ([usize; 3], [[f32; 3]; 3], Vector) {
     let cells = (x - grid.origin) / grid.dx;
     let mut base = [0usize; 3];
     let mut w = [[0.0f32; 3]; 3];
@@ -387,10 +398,6 @@ impl Grid {
         (k * self.dims[1] + j) * self.dims[0] + i
     }
 
-    fn position(&self, i: usize, j: usize, k: usize) -> Vector {
-        self.origin + Vector::new(i as f32, j as f32, k as f32) * self.dx
-    }
-
     /// Clears the nodes the points' stencils reach and returns their box.
     fn clear_around(&mut self, x: &[Vector]) -> Area {
         let mut lo = [usize::MAX; 3];
@@ -418,32 +425,57 @@ impl Grid {
         let inv_dx = 1.0 / self.dx;
         let stress_scale = -dt * run.volume * 4.0 * inv_dx * inv_dx;
         let (nx, nxy) = (self.dims[0], self.dims[0] * self.dims[1]);
-        for p in 0..s.x.len() {
-            let (base, w, fx) = stencil(self, s.x[p]);
-            let affine = s.tau[p] * stress_scale + s.c[p] * run.mass;
-            // momentum + affine·(d − fx)·dx, split along the stencil's axes.
-            let start = (s.v[p] * run.mass - affine * fx * self.dx).to_array();
-            let cols =
-                [affine.x_axis, affine.y_axis, affine.z_axis].map(|c| (c * self.dx).to_array());
-            let first = base[2] * nxy + base[1] * nx + base[0];
-            for (dk, wz) in w[2].iter().enumerate() {
-                for (dj, wy) in w[1].iter().enumerate() {
-                    let wyz = wy * wz;
-                    let row = first + dk * nxy + dj * nx;
-                    let (fj, fk) = (dj as f32, dk as f32);
-                    let m: [f32; 3] =
-                        std::array::from_fn(|a| start[a] + cols[1][a] * fj + cols[2][a] * fk);
-                    for (di, wx) in w[0].iter().enumerate() {
-                        let weight = wx * wyz;
-                        let fi = di as f32;
-                        let node = &mut self.nodes[row + di];
-                        node[0] += (m[0] + cols[0][0] * fi) * weight;
-                        node[1] += (m[1] + cols[0][1] * fi) * weight;
-                        node[2] += (m[2] + cols[0][2] * fi) * weight;
-                        node[3] += weight * run.mass;
-                    }
-                }
+        // Points by the z layer their stencil starts at. A stencil covers
+        // three layers, so layers three apart never share a node: each of
+        // three passes spreads the groups `pass`, `pass + 3`, … over the
+        // cores. Every node sums its points in the same order however many
+        // cores there are, so the result stays exactly the same.
+        let mut layers: Vec<Vec<u32>> = vec![Vec::new(); self.dims[2]];
+        for (p, &x) in s.x.iter().enumerate() {
+            layers[stencil(self, x).0[2]].push(p as u32);
+        }
+        let lattice = self.lattice();
+        for pass in 0..STENCIL_LAYERS {
+            let start = pass * nxy;
+            if start >= self.nodes.len() {
+                break;
             }
+            self.nodes[start..]
+                .par_chunks_mut(STENCIL_LAYERS * nxy)
+                .enumerate()
+                .for_each(|(m, slab)| {
+                    let k = pass + STENCIL_LAYERS * m;
+                    for &p in &layers[k] {
+                        let p = p as usize;
+                        let (base, w, fx) = stencil_in(&lattice, s.x[p]);
+                        let affine = s.tau[p] * stress_scale + s.c[p] * run.mass;
+                        // momentum + affine·(d − fx)·dx, split along the
+                        // stencil's axes.
+                        let start = (s.v[p] * run.mass - affine * fx * lattice.dx).to_array();
+                        let cols = [affine.x_axis, affine.y_axis, affine.z_axis]
+                            .map(|c| (c * lattice.dx).to_array());
+                        let first = base[1] * nx + base[0];
+                        for (dk, wz) in w[2].iter().enumerate() {
+                            for (dj, wy) in w[1].iter().enumerate() {
+                                let wyz = wy * wz;
+                                let row = first + dk * nxy + dj * nx;
+                                let (fj, fk) = (dj as f32, dk as f32);
+                                let m: [f32; 3] = std::array::from_fn(|a| {
+                                    start[a] + cols[1][a] * fj + cols[2][a] * fk
+                                });
+                                for (di, wx) in w[0].iter().enumerate() {
+                                    let weight = wx * wyz;
+                                    let fi = di as f32;
+                                    let node = &mut slab[row + di];
+                                    node[0] += (m[0] + cols[0][0] * fi) * weight;
+                                    node[1] += (m[1] + cols[0][1] * fi) * weight;
+                                    node[2] += (m[2] + cols[0][2] * fi) * weight;
+                                    node[3] += weight * run.mass;
+                                }
+                            }
+                        }
+                    }
+                });
         }
     }
 
@@ -456,39 +488,78 @@ impl Grid {
         posed: &[Posed],
         colliders: &[MpmCollider],
     ) {
-        for k in lo[2]..=hi[2] {
-            for j in lo[1]..=hi[1] {
-                for i in lo[0]..=hi[0] {
-                    let n = self.index(i, j, k);
-                    let node = self.nodes[n];
-                    if node[3] <= 0.0 {
-                        continue;
-                    }
-                    let mut v = Vector::new(node[0], node[1], node[2]) / node[3] + dv;
-                    for (a, &at) in [i, j, k].iter().enumerate() {
-                        let mut normal = Vector::ZERO;
-                        if at < WALL_CELLS && v[a] < 0.0 {
-                            normal[a] = 1.0;
-                        } else if at + WALL_CELLS >= self.dims[a] && v[a] > 0.0 {
-                            normal[a] = -1.0;
+        let lattice = self.lattice();
+        let nxy = self.dims[0] * self.dims[1];
+        // Each z layer on its own core: nodes don't read each other.
+        self.nodes[lo[2] * nxy..(hi[2] + 1) * nxy]
+            .par_chunks_mut(nxy)
+            .enumerate()
+            .for_each(|(dk, layer)| {
+                let k = lo[2] + dk;
+                for j in lo[1]..=hi[1] {
+                    for i in lo[0]..=hi[0] {
+                        let n = j * lattice.dims[0] + i;
+                        let node = layer[n];
+                        if node[3] <= 0.0 {
+                            continue;
                         }
-                        if normal != Vector::ZERO {
-                            v = coulomb(v, Vector::ZERO, normal, friction);
+                        let mut v = Vector::new(node[0], node[1], node[2]) / node[3] + dv;
+                        v = lattice.walls([i, j, k], v, friction);
+                        if !posed.is_empty() {
+                            v = lattice.collide_node(
+                                lattice.position(i, j, k),
+                                v,
+                                friction,
+                                posed,
+                                colliders,
+                            );
                         }
+                        layer[n] = [v.x, v.y, v.z, node[3]];
                     }
-                    if !posed.is_empty() {
-                        v = self.collide_node(
-                            self.position(i, j, k),
-                            v,
-                            friction,
-                            posed,
-                            colliders,
-                        );
-                    }
-                    self.nodes[n] = [v.x, v.y, v.z, node[3]];
                 }
+            });
+    }
+
+    fn lattice(&self) -> Lattice {
+        Lattice {
+            dims: self.dims,
+            origin: self.origin,
+            dx: self.dx,
+        }
+    }
+}
+
+/// Where a grid's nodes are: what the passes that run on several cores
+/// read while the nodes themselves are being written.
+#[derive(Clone, Copy)]
+struct Lattice {
+    dims: [usize; 3],
+    origin: Vector,
+    dx: f32,
+}
+
+/// How many z layers one point's stencil covers.
+const STENCIL_LAYERS: usize = 3;
+
+impl Lattice {
+    fn position(&self, i: usize, j: usize, k: usize) -> Vector {
+        self.origin + Vector::new(i as f32, j as f32, k as f32) * self.dx
+    }
+
+    /// The domain's faces: a node near one may not move out through it.
+    fn walls(&self, at: [usize; 3], mut v: Vector, friction: f32) -> Vector {
+        for (a, &at) in at.iter().enumerate() {
+            let mut normal = Vector::ZERO;
+            if at < WALL_CELLS && v[a] < 0.0 {
+                normal[a] = 1.0;
+            } else if at + WALL_CELLS >= self.dims[a] && v[a] > 0.0 {
+                normal[a] = -1.0;
+            }
+            if normal != Vector::ZERO {
+                v = coulomb(v, Vector::ZERO, normal, friction);
             }
         }
+        v
     }
 
     /// A node inside (or on) a body may not move into it.
@@ -523,48 +594,61 @@ impl Grid {
         }
         v
     }
+}
 
+impl Grid {
     /// G2P: every point's velocity and velocity gradient from the grid;
     /// then it moves and its material advances.
     fn gather(&self, run: &MpmRun, s: &mut State, dt: f32) {
         let scale = 4.0 / self.dx;
         let (nx, nxy) = (self.dims[0], self.dims[0] * self.dims[1]);
-        for p in 0..s.x.len() {
-            let (base, w, fx) = stencil(self, s.x[p]);
-            let first = base[2] * nxy + base[1] * nx + base[0];
-            let mut v = [0.0f32; 3];
-            // Per stencil axis: Σ weight × node velocity × offset in cells.
-            let mut along = [[0.0f32; 3]; 3];
-            for (dk, wz) in w[2].iter().enumerate() {
-                for (dj, wy) in w[1].iter().enumerate() {
-                    let wyz = wy * wz;
-                    let row = first + dk * nxy + dj * nx;
-                    for (di, wx) in w[0].iter().enumerate() {
-                        let weight = wx * wyz;
-                        let node = &self.nodes[row + di];
-                        let offsets = [di as f32, dj as f32, dk as f32];
-                        for c in 0..3 {
-                            let gv = node[c] * weight;
-                            v[c] += gv;
-                            for (a, o) in offsets.iter().enumerate() {
-                                along[a][c] += gv * o;
+        // Every point reads the grid and writes only itself: all cores.
+        (
+            &mut s.x[..],
+            &mut s.v[..],
+            &mut s.c[..],
+            &mut s.f[..],
+            &mut s.plastic[..],
+            &mut s.tau[..],
+        )
+            .into_par_iter()
+            .with_min_len(POINTS_PER_TASK)
+            .for_each(|(x, vel, c, f, plastic, tau)| {
+                let (base, w, fx) = stencil(self, *x);
+                let first = base[2] * nxy + base[1] * nx + base[0];
+                let mut v = [0.0f32; 3];
+                // Per stencil axis: Σ weight × node velocity × offset in cells.
+                let mut along = [[0.0f32; 3]; 3];
+                for (dk, wz) in w[2].iter().enumerate() {
+                    for (dj, wy) in w[1].iter().enumerate() {
+                        let wyz = wy * wz;
+                        let row = first + dk * nxy + dj * nx;
+                        for (di, wx) in w[0].iter().enumerate() {
+                            let weight = wx * wyz;
+                            let node = &self.nodes[row + di];
+                            let offsets = [di as f32, dj as f32, dk as f32];
+                            for c in 0..3 {
+                                let gv = node[c] * weight;
+                                v[c] += gv;
+                                for (a, o) in offsets.iter().enumerate() {
+                                    along[a][c] += gv * o;
+                                }
                             }
                         }
                     }
                 }
-            }
-            let v = Vector::from_array(v);
-            // C = 4/dx² Σ w v (d − fx)ᵀ dx.
-            let column = |a: usize| (Vector::from_array(along[a]) - v * fx[a]) * scale;
-            let c = Matrix::from_cols(column(0), column(1), column(2));
-            s.v[p] = v;
-            s.c[p] = c;
-            s.x[p] += v * dt;
-            let (f, plastic, tau) = run.law.advance(s.f[p], s.plastic[p], c, dt);
-            s.f[p] = f;
-            s.plastic[p] = plastic;
-            s.tau[p] = tau;
-        }
+                let v = Vector::from_array(v);
+                // C = 4/dx² Σ w v (d − fx)ᵀ dx.
+                let column = |a: usize| (Vector::from_array(along[a]) - v * fx[a]) * scale;
+                let affine = Matrix::from_cols(column(0), column(1), column(2));
+                *vel = v;
+                *c = affine;
+                *x += v * dt;
+                let (next_f, next_plastic, next_tau) = run.law.advance(*f, *plastic, affine, dt);
+                *f = next_f;
+                *plastic = next_plastic;
+                *tau = next_tau;
+            });
     }
 
     /// Keeps points a cell inside the domain, so their stencils stay on
