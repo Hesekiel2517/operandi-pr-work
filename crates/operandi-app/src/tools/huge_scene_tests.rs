@@ -28,6 +28,8 @@
 //! footprint on macOS); the card's memory after it; bytes sent to the
 //! card; and bytes written to disk. Draw calls aren't counted yet: the
 //! renderer has no counter (it belongs with the viewport drawing work).
+mod slider_drag;
+
 use super::huge_scene_shapes::{self, Shape};
 use crate::graphics::process_memory::{self, MB, PeakWatch};
 use crate::*;
@@ -551,6 +553,10 @@ fn material_edits(run: &mut Run, a: &mut Operandi) {
         }
         (shown(run, a), 0)
     });
+    if std::env::var_os("OPERANDI_HUGE_SLIDER_DRAG").is_some() {
+        slider_drag::run(run, a);
+        return;
+    }
     let recolour = |a: &mut Operandi, id: u64, colour: [f64; 3]| {
         let mut node = a.editor.scene.shader_tree.get(id).unwrap().clone();
         if let NodeKind::Material(m) = &mut node.kind {

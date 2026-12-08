@@ -156,6 +156,16 @@ thread_local! {
     static OPTIONS: RefCell<PickerOptions> = RefCell::new(PickerOptions::default());
 }
 
+#[cfg(test)]
+pub(crate) fn saturation_strip_for_test() {
+    OPTIONS.with(|opts| {
+        let mut opts = opts.borrow_mut();
+        opts.model = Model::Hsv;
+        opts.hue_as_wheel = false;
+        opts.axis = Axis(1);
+    });
+}
+
 pub fn open(owner: Id, _anchor: Rect) {
     OPEN.with(|o| {
         *o.borrow_mut() = Some(Open {
@@ -654,6 +664,8 @@ fn strip_control(
     top: f64,
 ) {
     let (rect, response) = ui.allocate_exact_size(vec2(AREA, STRIP), Sense::click_and_drag());
+    #[cfg(test)]
+    crate::ui_inventory::row_rect("Picker strip", rect);
     let painter = ui.painter_at(rect.expand(4.));
     const N: usize = 32;
     let mut mesh = Mesh::default();

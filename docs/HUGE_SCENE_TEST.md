@@ -49,6 +49,14 @@ they come with the next baseline. `OPERANDI_HUGE_ONLY=materials` runs
 only these, and `OPERANDI_HUGE_MATERIALS_FILE=<model>` runs them on a
 model of your own with its own material tags (never check one in).
 
+For a held colour drag, set both `OPERANDI_HUGE_ONLY=materials` and
+`OPERANDI_HUGE_SLIDER_DRAG=1` and run scene b. The probe picks the tag
+whose meshes contain the most triangles, drags the Diffuse Color swatch
+and the picker's Saturation strip, and checks that every move edits the
+material. The log records each move through GPU completion and how many
+mesh entries still show an old colour. Release is timed separately until
+the final colour settles. The same private-model override applies.
+
 The app's build spreading is on throughout: each frame builds for at
 most `FILL_TIME`, and while items still wait the test pauses 33 ms between
 frames as the app does. An action's time runs until its picture is whole.
