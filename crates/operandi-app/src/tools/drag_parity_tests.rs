@@ -42,7 +42,7 @@ fn dt03_bevel_inset_hauls_at_028_of_the_pointer() {
 }
 
 /// DT-03 and DT-12 (measured): Edge Bevel's Width sideways and Mitering
-/// Offset up/down, at the bevel rate, one value per drag.
+/// Offset up/down, at the bevel rate (both together, DT-Q19).
 #[test]
 fn dt12_edge_bevel_up_drives_mitering() {
     let mut rig = Rig::new(Mode::Edge);
@@ -64,8 +64,8 @@ fn dt12_edge_bevel_up_drives_mitering() {
 }
 
 /// DT-17 (measured): Smooth Shift and Thicken drive one value, Shift,
-/// sideways at the bevel rate; up/down drives nothing, and a drag that
-/// starts upward stays locked to it.
+/// sideways at the bevel rate; up/down drives nothing. A drag that starts
+/// upward still follows its sideways part (no lock, DT-Q19).
 #[test]
 fn dt17_smooth_shift_and_thicken_drive_shift_sideways_only() {
     for tool in [Tool::SmoothShift, Tool::Thicken] {
@@ -90,14 +90,17 @@ fn dt17_smooth_shift_and_thicken_drive_shift_sideways_only() {
         rig.drag(corner, vec2(0., 0.));
         let before = rig.params().smooth_shift;
         drag_with(&mut rig, corner, vec2(20., -100.), Modifiers::NONE);
-        assert_eq!(rig.params().smooth_shift, before, "{tool:?}: upward first");
+        let want = before.offset + BEVEL_HAUL_RATE * 20. * per_px(&rig);
+        let got = rig.params().smooth_shift.offset;
+        assert!(close(got, want), "{tool:?}: upward first: {got} vs {want}");
     }
 }
 
-/// DT-17 (measured): Edge and Vertex Extrude lock to the drag's first
-/// direction (sideways Inset, up Shift) at the bevel rate.
+/// DT-17 rates, DT-Q19 (lock corrected 2026-12-07): Edge and Vertex
+/// Extrude drive Inset sideways and Shift up, both together, at the bevel
+/// rate.
 #[test]
-fn dt17_edge_and_vertex_extrude_lock_to_the_first_direction() {
+fn dt17_edge_and_vertex_extrude_drive_both_values() {
     for (mode, tool) in [
         (Mode::Edge, Tool::EdgeExtrude),
         (Mode::Vertex, Tool::VertexExtrude),
@@ -106,18 +109,10 @@ fn dt17_edge_and_vertex_extrude_lock_to_the_first_direction() {
         rig.activate(tool);
         let corner = rig.corner();
         drag_with(&mut rig, corner, vec2(100., -30.), Modifiers::NONE);
-        let want = BEVEL_HAUL_RATE * 100. * per_px(&rig);
+        let rate = BEVEL_HAUL_RATE * per_px(&rig);
         let p = rig.params();
-        assert!(close(p.inset, want), "{tool:?}: {} vs {want}", p.inset);
-        assert_eq!(p.shift, 0., "{tool:?}");
-
-        let mut rig = Rig::new(mode);
-        rig.activate(tool);
-        let corner = rig.corner();
-        drag_with(&mut rig, corner, vec2(30., -100.), Modifiers::NONE);
-        let p = rig.params();
-        assert!(close(p.shift, want), "{tool:?}: {} vs {want}", p.shift);
-        assert_eq!(p.inset, 0., "{tool:?}");
+        assert!(close(p.inset, rate * 100.), "{tool:?}: inset {}", p.inset);
+        assert!(close(p.shift, rate * 30.), "{tool:?}: shift {}", p.shift);
     }
 }
 
@@ -136,8 +131,8 @@ fn dt18_inset_drag_right_insets_more() {
     }
 }
 
-/// DT-09 (measured): Ctrl + drag off the handles is ten times finer, and
-/// the first direction still wins.
+/// DT-09 (measured): Ctrl + drag off the handles is ten times finer, on
+/// both values (DT-Q19).
 #[test]
 fn dt09_ctrl_drag_off_the_handles_is_ten_times_finer() {
     let mut rig = Rig::new(Mode::Polygon);
@@ -152,7 +147,8 @@ fn dt09_ctrl_drag_off_the_handles_is_ten_times_finer() {
         p.inset,
         rig.a.status
     );
-    assert_eq!(p.shift, 0.);
+    let want = 0.1 * BEVEL_HAUL_RATE * 60. * per_px(&rig);
+    assert!(close(p.shift, want), "{} vs {want}", p.shift);
 }
 
 /// DT-10 (measured, one case): Shift + drag after a step keeps it, starts

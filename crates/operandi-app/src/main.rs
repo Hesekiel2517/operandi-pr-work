@@ -1138,9 +1138,7 @@ struct Operandi {
     layer_seen: Option<u64>,
     /// The axis this press's drag locked to, once the pointer has travelled
     /// far enough to pick it; reset per press. A Ctrl haul with
-    /// Move/Transform: the work-plane axis (HM-12). Polygon Bevel's drag
-    /// off the handles (DT-01, never with Ctrl): the screen direction,
-    /// `DVec3::X` sideways or `DVec3::Y` up/down (`lock_off_handle_drag`).
+    /// Move/Transform: the work-plane axis (HM-12).
     haul_axis: Option<DVec3>,
     /// Tab chords bound in the input map, taken out of egui's input so they
     /// don't move widget focus (SDV-02); `keyboard` runs them.
