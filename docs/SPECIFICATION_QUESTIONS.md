@@ -2014,8 +2014,10 @@ they all pass as tests. Provisional readings beyond them:
   ("stops at a pole"); a band whose side is open only partway refuses.
 - Shift+Left/Right "add next/previous loop" (KBD-126/128): built as Add
   Next Loop / Add Previous Loop (GitHub #886, Sylvain's call, 2026-12-08),
-  provisional. They keep the selection and add the first unselected loop
-  stepping outward from the first selected loop: polygons by the Next /
+  provisional. Each key adds the first unselected loop stepping outward
+  on its side of the first selected loop, unless the other side has grown:
+  then it takes back that side's outermost loop (a stack per side, read
+  from the selection). Sides step: polygons by the Next /
   Previous rule above; edges cross the polygon plain Next crosses for Add
   Next and the other polygon for Add Previous, so the two grow opposite
   sides. Points refuse, as Next/Previous do.

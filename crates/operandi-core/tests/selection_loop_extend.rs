@@ -1,6 +1,6 @@
 //! Add Next Loop / Add Previous Loop (GitHub #886): Shift+Right / Shift+Left
-//! keep the selection and add one more loop outward on their own side of
-//! the first selected loop.
+//! grow a band of loops on their own side of the first selected loop, and
+//! take back the other side's loops first when that side has grown.
 use glam::DVec3;
 use operandi_core::*;
 
@@ -60,19 +60,32 @@ fn sorted<T: Ord + Clone>(v: &[T]) -> Vec<T> {
 fn add_next_and_previous_grow_a_polygon_band_on_their_own_sides() {
     let mut e = grid4();
     column_x2(&mut e);
-    add(&mut e, true).unwrap();
-    assert_eq!(e.scene.selection.faces, vec![2, 6, 10, 14, 3, 7, 11, 15]);
     add(&mut e, false).unwrap();
-    assert_eq!(
-        e.scene.selection.faces,
-        vec![2, 6, 10, 14, 3, 7, 11, 15, 1, 5, 9, 13]
-    );
+    assert_eq!(e.scene.selection.faces, vec![2, 6, 10, 14, 1, 5, 9, 13]);
     // Previous keeps going out on its side, past the loop it added.
     add(&mut e, false).unwrap();
     assert_eq!(
-        sorted(&e.scene.selection.faces),
-        (0..16).collect::<Vec<u32>>()
+        e.scene.selection.faces,
+        vec![2, 6, 10, 14, 1, 5, 9, 13, 0, 4, 8, 12]
     );
+}
+
+/// Sylvain, 2026-12-08: the other key takes back the loops one side
+/// grew, outermost first, down to the first loop; then grows its own side.
+#[test]
+fn the_other_key_unstacks_the_grown_side_back_to_the_first_loop() {
+    let mut e = grid4();
+    column_x2(&mut e);
+    add(&mut e, false).unwrap();
+    add(&mut e, false).unwrap();
+    add(&mut e, true).unwrap();
+    assert_eq!(e.scene.selection.faces, vec![2, 6, 10, 14, 1, 5, 9, 13]);
+    add(&mut e, true).unwrap();
+    assert_eq!(e.scene.selection.faces, vec![2, 6, 10, 14]);
+    add(&mut e, true).unwrap();
+    assert_eq!(e.scene.selection.faces, vec![2, 6, 10, 14, 3, 7, 11, 15]);
+    add(&mut e, false).unwrap();
+    assert_eq!(e.scene.selection.faces, vec![2, 6, 10, 14]);
 }
 
 #[test]
@@ -98,7 +111,7 @@ fn add_next_loop_is_one_undo_step() {
 }
 
 #[test]
-fn edge_loops_grow_outward_on_both_sides() {
+fn edge_loops_grow_and_unstack_on_their_own_sides() {
     let mut e = grid4();
     e.scene.selection.mode = Mode::Edge;
     e.scene.selection.edges = edge_column(2).into();
@@ -108,9 +121,6 @@ fn edge_loops_grow_outward_on_both_sides() {
     let edges = e.scene.selection.edges.to_vec();
     assert_eq!(edges[..4], edge_column(2)[..]);
     assert_eq!(sorted(&edges[4..]), edge_column(1));
-    add(&mut e, false).unwrap();
-    let edges = e.scene.selection.edges.to_vec();
-    assert_eq!(sorted(&edges[8..]), edge_column(3));
     // Next again reaches the open border at X=0.
     add(&mut e, true).unwrap();
     let edges = e.scene.selection.edges.to_vec();
@@ -118,6 +128,15 @@ fn edge_loops_grow_outward_on_both_sides() {
         edge_column(0).iter().all(|c| edges.contains(c)),
         "{edges:?}"
     );
+    // Previous takes them back, outermost first, then grows X=3.
+    add(&mut e, false).unwrap();
+    let edges = e.scene.selection.edges.to_vec();
+    assert_eq!(sorted(&edges[4..]), edge_column(1));
+    add(&mut e, false).unwrap();
+    assert_eq!(e.scene.selection.edges.to_vec(), edge_column(2));
+    add(&mut e, false).unwrap();
+    let edges = e.scene.selection.edges.to_vec();
+    assert_eq!(sorted(&edges[4..]), edge_column(3));
 }
 
 #[test]

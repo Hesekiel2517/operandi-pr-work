@@ -12,7 +12,7 @@ A loop is a line of edges or polygons that runs straight on across the mesh; a r
 | **Loop** | **L** | From one edge or two neighbouring points, selects the whole loop it lies in. In Polygon mode it works from any polygons: see below. |
 | **Next Loop** | **Right Arrow** | Replaces the loop with the parallel loop beside it. |
 | **Previous Loop** | **Left Arrow** | The parallel loop on the other side. |
-| **Add Next Loop** | **Shift+Right Arrow** | Keeps the selection and adds the next loop out on the **Next Loop** side, so the band grows. |
+| **Add Next Loop** | **Shift+Right Arrow** | Grows the band of loops on the **Next Loop** side, or takes back the other side's loops first. |
 | **Add Previous Loop** | **Shift+Left Arrow** | The same on the **Previous Loop** side. |
 | **Ring** | **Alt+L** | From one or more edges, selects the ring of edges across their strip. |
 | **Close Loop** | **Shift+]** | From two neighbouring polygons, selects the loop they start. |
@@ -23,7 +23,9 @@ In Edge mode a double-click selects a loop too.
 
 ## Growing a band of loops
 
-Select a polygon or edge loop, then press **Shift+Right Arrow** or **Shift+Left Arrow** to add the loop beside it. Each press adds one more loop further out on that key's side of the first loop you selected, so the two keys grow the band in opposite directions.
+Select a polygon or edge loop, then press **Shift+Right Arrow** or **Shift+Left Arrow** to add the loop beside it. Each press adds one more loop further out on that key's side of the first loop you selected.
+
+The other key takes loops back: after a few **Shift+Right Arrow** presses, each **Shift+Left Arrow** removes the outermost loop added, until only the first loop is left. Press it again and the band grows on its own side, which **Shift+Right Arrow** then takes back the same way.
 
 - **Add Next Loop** grows on the side **Next Loop** steps to, and **Add Previous Loop** on the other side. With edges, **Add Previous Loop** goes the opposite way from **Add Next Loop**, even where **Next Loop** and **Previous Loop** both step to the same side.
 - When every loop on that side is already selected, or the next one would cross a triangle or n-gon, Operandi says so and leaves the selection as it was.

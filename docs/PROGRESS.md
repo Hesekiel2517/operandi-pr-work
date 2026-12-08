@@ -1,6 +1,6 @@
 # Milestone progress ledger
 
-- **Add Next / Add Previous Loop (#886, KBD-126/128, provisional SEL-Q-LOOP-02).** Shift+Right and Shift+Left keep a polygon or edge loop selected and add the next loop outward on their own side of the first selected loop, so a band grows both ways; Select menu entries too. Points refuse. In Item mode the keys still step frames. Guide: selection/loops.md.
+- **Add Next / Add Previous Loop (#886, KBD-126/128, provisional SEL-Q-LOOP-02).** Shift+Right and Shift+Left grow a band of polygon or edge loops outward on their own side of the first selected loop; the other key takes the grown side's loops back, outermost first, down to the first loop (Sylvain, 2026-12-08); Select menu entries too. Points refuse. In Item mode the keys still step frames. Guide: selection/loops.md.
 
 - **Viewport diffuse colour drags.** Opaque single-tag fills share a GPU material colour. Editing that colour reuses their vertex and index buffers. Textured surfaces, transparency and polygon material changes keep their existing update paths.
 

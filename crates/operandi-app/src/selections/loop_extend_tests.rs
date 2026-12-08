@@ -1,5 +1,6 @@
-//! #886: Shift+Right / Shift+Left keep a loop selected and add the loop
-//! beside the band on their own side (KBD-126/128, SEL-Q-LOOP-02).
+//! #886: Shift+Right / Shift+Left grow a band of loops on their own side
+//! of the first loop, and take back the other side's loops first
+//! (KBD-126/128, SEL-Q-LOOP-02).
 use crate::tests::draw;
 use crate::*;
 
@@ -44,7 +45,7 @@ fn tap(a: &mut Operandi, ctx: &Context, k: Key) {
 }
 
 #[test]
-fn shift_arrows_add_the_loop_on_their_side() {
+fn shift_arrows_grow_and_unstack_the_band() {
     let ctx = Context::default();
     let (mut a, band) = sphere_band(&ctx);
     // What plain Next and Previous Loop step to from the band.
@@ -63,25 +64,36 @@ fn shift_arrows_add_the_loop_on_their_side() {
     let faces = a.editor.scene.selection.faces.to_vec();
     assert_eq!(faces[..band.len()], band[..], "{}", a.status);
     assert_eq!(faces[band.len()..], next[..], "{}", a.status);
-    tap(&mut a, &ctx, Key::ArrowLeft);
-    let faces = a.editor.scene.selection.faces.to_vec();
-    assert_eq!(faces[2 * band.len()..], previous[..], "{}", a.status);
-    // A third band out on the Next side, past the one already added.
+    // A second band out on the Next side, past the one already added.
     tap(&mut a, &ctx, Key::ArrowRight);
     let faces = a.editor.scene.selection.faces.to_vec();
-    assert_eq!(faces.len(), 4 * band.len(), "{}", a.status);
-    let outer = &faces[3 * band.len()..];
+    assert_eq!(faces.len(), 3 * band.len(), "{}", a.status);
+    let outer = faces[2 * band.len()..].to_vec();
     assert!(
         outer.iter().all(|f| !band.contains(f) && !next.contains(f)),
         "{outer:?}"
     );
+    // Shift+Left takes them back, outermost first, to the first band...
+    tap(&mut a, &ctx, Key::ArrowLeft);
+    assert_eq!(
+        a.editor.scene.selection.faces.to_vec(),
+        [band.clone(), next.clone()].concat(),
+        "{}",
+        a.status
+    );
+    tap(&mut a, &ctx, Key::ArrowLeft);
+    assert_eq!(a.editor.scene.selection.faces.to_vec(), band);
+    // ...then grows its own side.
+    tap(&mut a, &ctx, Key::ArrowLeft);
+    let faces = a.editor.scene.selection.faces.to_vec();
+    assert_eq!(faces[band.len()..], previous[..], "{}", a.status);
 }
 
 #[test]
 fn the_select_menu_runs_add_next_and_previous_loop() {
     let ctx = Context::default();
     let (mut a, band) = sphere_band(&ctx);
-    for (line, count) in [("Add Next Loop", 2), ("Add Previous Loop", 3)] {
+    for (line, count) in [("Add Next Loop", 2), ("Add Previous Loop", 1)] {
         a.execute(line);
         assert_eq!(
             a.editor.scene.selection.faces.len(),
