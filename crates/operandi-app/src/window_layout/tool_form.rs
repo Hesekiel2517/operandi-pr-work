@@ -207,6 +207,15 @@ impl<P> Field<P> {
             _ => Quantity::Scalar,
         }
     }
+
+    fn parse_number(&self, app: &Operandi, text: &str) -> Result<f64> {
+        let quantity = if crate::live_fields::scale_factor_field(app, &self.row.key) {
+            Quantity::ScaleFactor
+        } else {
+            self.quantity()
+        };
+        numeric::parse_quantity(self.strip_suffix(text), quantity)
+    }
 }
 
 /// The draft text after a number of this unit.
@@ -890,7 +899,8 @@ impl Operandi {
             };
             match &field.bind {
                 Bind::Number { set, .. } => {
-                    let v = numeric::parse_quantity(field.strip_suffix(&text), field.quantity())
+                    let v = field
+                        .parse_number(self, &text)
                         .map_err(|e| (key.clone(), T::parse_error(&key, &field.row.label, e)))?;
                     set(&mut p, v).map_err(|e| (key.clone(), e))?;
                 }
@@ -971,7 +981,7 @@ impl Operandi {
                     numeric::parse_quantity(field.strip_suffix(value), Quantity::Angle)
                 }
                 Some(Unit::Angle) => script_angle(value),
-                _ => numeric::parse_quantity(field.strip_suffix(value), field.quantity()),
+                _ => field.parse_number(self, value),
             }
             .and_then(|v| set(&mut p, v)),
             Bind::Text { set, .. } => set(&mut p, value.to_owned()),
