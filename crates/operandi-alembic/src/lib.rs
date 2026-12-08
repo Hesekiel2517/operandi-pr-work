@@ -38,8 +38,7 @@ unsafe extern "C" {
 
 /// A polygon mesh: points, polygon sizes and corner indices, wound
 /// counter-clockwise seen from the front; UVs one pair per corner. Normals
-/// (read only, from the `N` parameter) one per corner, world space, as the
-/// file gave them; `write` writes them per corner when given.
+/// use the `N` parameter in world space, one per corner when present.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Mesh {
     pub name: String,
@@ -183,7 +182,7 @@ pub fn write(path: &Path, meshes: &[Mesh]) -> Result<(), String> {
         .collect();
     let mut error = vec![0 as c_char; 1024];
     // SAFETY: `raw` points into `meshes` and `names`, both alive and
-    // unchanged for the call; [f64; 3] and [f32; 2] arrays are laid out as
+    // unchanged for the call; point, UV and normal arrays are laid out as
     // the flat arrays the shim reads, and the checks above keep every
     // index inside its array.
     let failed = unsafe {

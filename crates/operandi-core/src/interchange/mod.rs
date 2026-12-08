@@ -1390,9 +1390,8 @@ fn kept_corner_normals(vertices: &[u32], normals: &[crate::CornerNormal]) -> Cor
     kept.into_iter().map(|c| c.1).collect()
 }
 
-/// #540 (OI-14..20): OBJ normals are always kept (there is no option);
-/// Alembic `N` normals too. They turn with the points to the scene's up axis. Units don't stretch a
-/// direction, and a turn keeps each normal's length as written.
+/// OBJ and Alembic normals follow the scene's up axis. Unit conversion
+/// affects positions only, so authored normal lengths survive this rotation.
 fn obj_normals(mut meshes: Vec<RawMesh>, options: &IoOptions) -> Vec<RawMesh> {
     let turn = options.file_to_scene();
     for m in &mut meshes {

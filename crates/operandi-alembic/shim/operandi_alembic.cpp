@@ -6,8 +6,10 @@
 #include <Alembic/AbcCoreOgawa/All.h>
 #include <Alembic/AbcGeom/All.h>
 
+#include <cmath>
 #include <cstring>
 #include <exception>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -54,6 +56,21 @@ std::vector<float> corner_uvs(IV2fGeomParam param, const Int32ArraySample &indic
     return out;
 }
 
+// An indexed N parameter may order or repeat the palette entries.
+constexpr const N3f *normal_value(const N3f *values, size_t size,
+                                  const uint32_t *table, size_t slot) {
+    const size_t index = table ? table[slot] : slot;
+    return index < size ? values + index : nullptr;
+}
+
+constexpr bool normal_lookup_rejects_missing_palette_entry() {
+    constexpr N3f palette[] = {N3f(1, 0, 0)};
+    constexpr uint32_t table[] = {0, 1};
+    return normal_value(palette, 1, table, 0) == palette &&
+           normal_value(palette, 1, table, 1) == nullptr;
+}
+static_assert(normal_lookup_rejects_missing_palette_entry());
+
 // Per-corner normals from the N parameter (#540 follow-up), three floats a
 // corner, in world space; empty when it has none usable. Per-point,
 // per-polygon and single values are spread to the corners. Normals turn
@@ -64,53 +81,62 @@ std::vector<float> corner_normals(IN3fGeomParam param, const Int32ArraySample &c
                                   const Int32ArraySample &indices, size_t points,
                                   const M44d &world) {
     std::vector<float> out;
-    if (!param.valid()) return out;
-    IN3fGeomParam::Sample sample = param.getExpandedValue(ISampleSelector());
-    N3fArraySamplePtr values = sample.getVals();
+    if (!param.valid() || param.getArrayExtent() != 1) return out;
+    const auto value_property = param.getValueProperty();
+    if (value_property.getNumSamples() == 0) return out;
+    const auto values = value_property.getValue();
     if (!values || values->size() == 0) return out;
-    const size_t corners = indices.size();
-    // Which value each corner takes, or nothing when the sizes don't fit.
-    std::vector<size_t> pick(corners);
-    switch (sample.getScope()) {
-    case kFacevaryingScope:
-        if (values->size() != corners) return out;
-        for (size_t i = 0; i < corners; ++i) pick[i] = i;
-        break;
-    case kVertexScope:
-    case kVaryingScope:
-        if (values->size() != points) return out;
-        for (size_t i = 0; i < corners; ++i) {
-            const int32_t v = indices[i];
-            if (v < 0 || static_cast<size_t>(v) >= points) return out;
-            pick[i] = static_cast<size_t>(v);
-        }
-        break;
-    case kUniformScope: {
-        if (values->size() != counts.size()) return out;
-        size_t at = 0;
-        for (size_t f = 0; f < counts.size(); ++f) {
-            const int32_t n = counts[f];
-            if (n < 0 || at + static_cast<size_t>(n) > corners) return out;
-            for (int32_t c = 0; c < n; ++c) pick[at++] = f;
-        }
-        if (at != corners) return out;
-        break;
+
+    // Read the optional index table separately: getExpandedValue trusts
+    // the archive's indices before the caller can check them.
+    UInt32ArraySamplePtr normal_indices;
+    if (param.isIndexed()) {
+        const auto index_property = param.getIndexProperty();
+        if (index_property.getNumSamples() == 0) return out;
+        normal_indices = index_property.getValue();
     }
-    case kConstantScope:
-        for (size_t i = 0; i < corners; ++i) pick[i] = 0;
-        break;
-    default:
+    const uint32_t *table =
+        normal_indices && normal_indices->size() ? normal_indices->get() : nullptr;
+    const size_t size = table ? normal_indices->size() : values->size();
+    const size_t corners = indices.size();
+    const auto scope = param.getScope();
+    if (size != GeometryScopeNumValuesPointsPolygons(scope, counts.size(), points, corners))
+        return out;
+
+    M44d turn;
+    try {
+        turn = world.inverse(true).transposed();
+    } catch (const std::invalid_argument &) {
+        // A collapsed transform has no inverse. Shade from the baked mesh.
         return out;
     }
-    const M44d turn = world.inverse().transposed();
     out.reserve(corners * 3);
-    for (size_t i = 0; i < corners; ++i) {
-        V3d n;
-        turn.multDirMatrix(V3d((*values)[pick[i]]), n);
-        out.push_back(static_cast<float>(n.x));
-        out.push_back(static_cast<float>(n.y));
-        out.push_back(static_cast<float>(n.z));
+    size_t corner = 0;
+    for (size_t face = 0; face < counts.size(); ++face) {
+        const int32_t count = counts[face];
+        if (count < 0 || static_cast<size_t>(count) > corners - corner) return {};
+        for (int32_t c = 0; c < count; ++c, ++corner) {
+            size_t slot = 0;
+            if (scope == kVertexScope || scope == kVaryingScope) {
+                const int32_t point = indices[corner];
+                if (point < 0 || static_cast<size_t>(point) >= points) return {};
+                slot = static_cast<size_t>(point);
+            } else if (scope == kFacevaryingScope) {
+                slot = corner;
+            } else if (scope == kUniformScope) {
+                slot = face;
+            }
+            const N3f *value = normal_value(values->get(), values->size(), table, slot);
+            if (!value) return {};
+            V3d normal;
+            turn.multDirMatrix(V3d(*value), normal);
+            const V3f stored(normal);
+            if (!std::isfinite(stored.x) || !std::isfinite(stored.y) ||
+                !std::isfinite(stored.z)) return {};
+            out.insert(out.end(), {stored.x, stored.y, stored.z});
+        }
     }
+    if (corner != corners) return {};
     return out;
 }
 

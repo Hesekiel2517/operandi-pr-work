@@ -1,4 +1,4 @@
-<!-- help-ids: scene.new, scene.open, scene.save, scene.saveAs, scene.close, app.undo, app.redo, Frame All, Frame Selection, operandi.help.navigation ; template: tutorial ; since: 0.1.0 -->
+<!-- help-ids: scene.new, scene.open, scene.importReference, scene.save, scene.saveAs, scene.close, app.undo, app.redo, Frame All, Frame Selection, operandi.help.navigation ; template: tutorial ; since: 0.1.0 -->
 # Getting started
 
 Operandi is a free, open-source polygon modeler. You build 3D models from
@@ -90,8 +90,8 @@ open.
 1. Choose **File > Open…**.
 2. Pick an `.opscene` file and click **Open**.
 
-To bring models from other file formats (OBJ, STL, glTF, FBX, USD and
-more) into the current scene, use **File > Import…** instead.
+Choose **File > Import…** to add a model to the current scene. Supported
+formats include OBJ, STL, glTF, FBX, USD and [Alembic](reference/abc-files.md).
 
 A scene saved by a newer Operandi than the one you are running may not
 open: Operandi then says the scene was saved by a newer version. Update

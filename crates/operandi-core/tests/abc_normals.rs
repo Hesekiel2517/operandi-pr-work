@@ -95,3 +95,87 @@ fn a_z_up_scene_turns_the_abc_normals_with_the_points() {
         );
     }
 }
+
+/// Two triangles with a shared edge, written directly with the vendored
+/// Alembic library. This exercises layouts the Operandi writer never emits.
+fn fixture_scene() -> Scene {
+    let path =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/alembic/normals.abc");
+    interchange::import(&path).unwrap().scene
+}
+
+fn fixture_mesh<'a>(scene: &'a Scene, name: &str) -> &'a Mesh {
+    &scene.items.iter().find(|i| i.name == name).unwrap().mesh
+}
+
+fn fixture_normals(scene: &Scene, name: &str) -> Vec<[f32; 3]> {
+    let mesh = fixture_mesh(scene, name);
+    mesh.attributes.corner_normals[IMPORTED_NORMAL_MAP]
+        .iter()
+        .flat_map(|row| row.iter().map(|n| n.get_f32().unwrap()))
+        .collect()
+}
+
+#[test]
+fn indexed_and_unindexed_scopes_assign_normals_to_the_matching_corners() {
+    let scene = fixture_scene();
+    let a = [1., 2., 3.];
+    let b = [4., 5., 6.];
+    assert_eq!(fixture_normals(&scene, "Vertex"), [a, b, b, b, a, b]);
+    assert_eq!(fixture_normals(&scene, "Varying"), [b, a, b, a, a, b]);
+    assert_eq!(fixture_normals(&scene, "Uniform"), [a, a, a, b, b, b]);
+    assert_eq!(fixture_normals(&scene, "Seam"), [a, b, a, a, b, b]);
+}
+
+#[test]
+fn a_mirrored_nonuniform_scale_uses_the_inverse_transpose() {
+    let scene = fixture_scene();
+    let mesh = fixture_mesh(&scene, "Scaled");
+    assert_eq!(mesh.faces[0].vertices.as_slice(), [0, 2, 1]);
+    assert_eq!(mesh.vertices[1], DVec3::new(-2., 0., 0.));
+    assert_eq!(fixture_normals(&scene, "Scaled"), [[-1., 1., 3.]; 6]);
+}
+
+#[test]
+fn a_singular_transform_leaves_the_baked_mesh_to_compute_its_normals() {
+    let scene = fixture_scene();
+    let mesh = fixture_mesh(&scene, "Collapsed");
+    assert!(mesh.attributes.corner_normals.is_empty());
+    let shaded = mesh_corner_normals(mesh, &SmoothingSettings::default());
+    assert_eq!(shaded[0][0], DVec3::Z);
+}
+
+#[test]
+fn surplus_constant_and_nonfinite_normals_leave_the_geometry_usable() {
+    let scene = fixture_scene();
+    for name in ["SurplusConstant", "Nonfinite"] {
+        let mesh = fixture_mesh(&scene, name);
+        assert_eq!(mesh.faces.len(), 2);
+        assert!(mesh.attributes.normal_map_order.is_empty());
+        assert!(mesh.attributes.corner_normals.is_empty());
+    }
+}
+
+#[test]
+fn imported_normal_seams_survive_undo_redo_and_native_save() {
+    let scene = fixture_scene();
+    let normals = fixture_normals(&scene, "Seam");
+    let mut editor = Editor::default();
+    let before = editor.scene.items.clone();
+    editor
+        .dispatch(Command::ImportScene {
+            scene: Box::new(scene),
+        })
+        .unwrap();
+    assert_eq!(fixture_normals(&editor.scene, "Seam"), normals);
+    editor.dispatch(Command::Undo).unwrap();
+    assert_eq!(editor.scene.items, before);
+    editor.dispatch(Command::Redo).unwrap();
+    assert_eq!(fixture_normals(&editor.scene, "Seam"), normals);
+    let dir = std::env::temp_dir().join(format!("operandi-abc-reopen-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("normals.opscene");
+    persistence::save(&path, &editor.scene).unwrap();
+    assert_eq!(persistence::load(&path).unwrap(), editor.scene);
+    std::fs::remove_dir_all(dir).unwrap();
+}
