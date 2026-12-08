@@ -29,8 +29,9 @@ on the left. Every tool page in this guide lists its rows.
   handle drag, committed property change, or change to the falloff stack
   is one **Undo** step. A field scrub counts as one change. While the
   transform stays open, **Undo** and **Redo** restore both the falloff
-  and the matching mesh preview. **Drop Tool** keeps the session as one
-  step.
+  and the matching mesh preview. If you undo the last of two drags,
+  you can edit the falloff again to adjust the first drag from its
+  starting mesh. **Drop Tool** keeps the session as one step.
 - Its buttons: **Apply** (run once with these values), **Drop Tool** (keep
   the result and close the tool), **Cancel** (take the result back) and,
   where the tool has one, **Reset**. On a tool that waits for a click or a

@@ -1259,6 +1259,77 @@ fn live_falloff_shape_reapplies_scale_move_and_rotate() {
 }
 
 #[test]
+fn live_falloff_reweights_the_drag_restored_by_undo_or_redo() {
+    for tool in [Tool::Move, Tool::Rotate, Tool::Scale, Tool::Transform] {
+        let mut a = app_with_live_falloff(tool, Mode::Vertex);
+        let mut fresh = a.editor.clone();
+        let first = drag_live_falloff_transform(&mut a, tool);
+        let first_preview = a.editor.scene.clone();
+        drag_live_falloff_transform(&mut a, tool);
+        a.editor.dispatch(Command::Undo).unwrap();
+        assert_eq!(a.editor.scene, first_preview);
+
+        edit_linear_shape(&mut a);
+        fresh
+            .dispatch(Command::SpatialFalloff(a.editor.spatial_falloff))
+            .unwrap();
+        fresh.dispatch(Command::Preview(first)).unwrap();
+        assert_ne!(fresh.scene, first_preview);
+        assert_eq!(a.editor.scene, fresh.scene, "{tool:?} after Undo");
+
+        a.editor.dispatch(Command::Undo).unwrap(); // Falloff edit.
+        a.editor.dispatch(Command::Undo).unwrap(); // First drag.
+        a.editor.dispatch(Command::Redo).unwrap();
+        assert_eq!(a.editor.scene, first_preview);
+        edit_linear_shape(&mut a);
+        assert_eq!(a.editor.scene, fresh.scene, "{tool:?} after Redo");
+    }
+}
+
+#[test]
+fn live_falloff_updates_while_the_endpoint_is_being_dragged() {
+    const SCALE_DRAG: Vec2 = vec2(30., -20.);
+    const END_DRAG: Vec2 = vec2(54., -24.);
+    let mut a = app_with_live_falloff(Tool::Scale, Mode::Vertex);
+    let ctx = Context::default();
+    draw(&mut a, &ctx, SIZE, vec![]);
+    let r = a.viewport_rect;
+    let base = a.editor.clone();
+    let center = a.camera.project(a.transform_handle_center(), r).unwrap().0;
+    let send = |a: &mut Operandi, event| {
+        draw(a, &ctx, SIZE, vec![event]);
+    };
+    send(&mut a, Event::PointerMoved(center));
+    send(&mut a, pointer(center, true, Modifiers::NONE));
+    send(&mut a, Event::PointerMoved(center + SCALE_DRAG));
+    let scale = a.editor.session.live.as_ref().unwrap().params.clone();
+    send(&mut a, pointer(center + SCALE_DRAG, false, Modifiers::NONE));
+    assert_ne!(a.editor.scene, base.scene);
+
+    let end = a.camera.project(a.falloff_points()[1], r).unwrap().0;
+    send(&mut a, Event::PointerMoved(end));
+    send(&mut a, pointer(end, true, Modifiers::NONE));
+    for offset in [END_DRAG * 0.5, END_DRAG] {
+        let before = a.editor.scene.clone();
+        send(&mut a, Event::PointerMoved(end + offset));
+        let mut fresh = base.clone();
+        fresh
+            .dispatch(Command::SpatialFalloff(a.editor.spatial_falloff))
+            .unwrap();
+        fresh.dispatch(Command::Preview(scale.clone())).unwrap();
+        assert_ne!(
+            a.editor.scene, before,
+            "endpoint motion updates the preview"
+        );
+        assert_eq!(a.editor.scene, fresh.scene);
+    }
+    send(&mut a, pointer(end + END_DRAG, false, Modifiers::NONE));
+    a.editor.dispatch(Command::Cancel).unwrap();
+    assert_eq!(a.editor.scene, base.scene);
+    assert_eq!(a.editor.spatial_falloff, base.spatial_falloff);
+}
+
+#[test]
 fn live_falloff_edit_drops_as_one_step_and_round_trips() {
     let mut a = app_with_live_falloff(Tool::Scale, Mode::Polygon);
     let base = a.editor.scene.clone();
