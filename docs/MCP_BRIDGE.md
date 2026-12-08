@@ -1260,7 +1260,7 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `value` (any, required): The new value: a word, a number, on/off, [x, y, z] for falloffSize, a list of body item ids (or all) for bodies. SI units: strength in N (m/s² with ignoreMass; wind 1/s), speed m/s, sizes m.
   - `item` (integer): The force; default the selected ones.
 - **`operandi.physics.particles.add`** — Add a Particles item (its points are the simulated particles) and a Particle Emitter of the given type at the middle of the selection (or position), shooting along world Y; a surface emitter emits from the selected mesh. Adds a Dynamics Solver when the scene has none. One undo step.
-  - `type` (string): point, sphere, box, disc, surface (a mesh's polygons), impacts (where bodies hit), hits or deaths (of particles); default point.
+  - `type` (string): point, sphere, box, disc, surface (a mesh's polygons), impacts (where bodies hit), hits or deaths (of particles), breaks (where constraints break); default point.
   - `position` (array): Where the emitter goes, [x, y, z] in metres; default the middle of the selection, else the origin.
   - `surface` (integer): A surface emitter's mesh item; default the selected mesh.
 - **`operandi.physics.particles.set`** — Set one setting of the selected (or given) Particles items. One undo step.
@@ -1272,13 +1272,13 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.physics.replicas.freeze`** — Freeze Simulation on the selected (or given) Instancers that are physics bodies: each copy's point takes the place and turn the copy has at the current frame (its random offsets stay), and the Instancer stops being a body. One undo step.
   - `item` (integer): The item; default the selected items.
 - **`operandi.physics.emitter.add`** — Add a Particle Emitter of the given type at the middle of the selection (or position), shooting along world Y, feeding the selected (or given, else the first) Particles item. One undo step.
-  - `type` (string): point, sphere, box, disc, surface (a mesh's polygons), impacts (where bodies hit), hits or deaths (of particles); default point.
+  - `type` (string): point, sphere, box, disc, surface (a mesh's polygons), impacts (where bodies hit), hits or deaths (of particles), breaks (where constraints break); default point.
   - `position` (array): Where it goes, [x, y, z] in metres; default the middle of the selection, else the origin.
   - `surface` (integer): A surface emitter's mesh item; default the selected mesh.
   - `system` (integer): The Particles item it feeds; default the selected one, else the first.
 - **`operandi.physics.emitter.set`** — Set one setting of the selected (or given) Particle Emitters. One undo step.
   - `attr` (string, required): enable, system, type, size, surface, eventSystem, minImpulse, rate, burst, start, end, speed, speedRandom, spread, inherit, lifetime, lifetimeRandom, particleSize, sizeRandom, spin or randomRotation.
-  - `value` (any, required): The new value: a word, a number, on/off, [x, y, z] for size, an item id (none to clear), a frame or auto for start and end. Rate per second (per event for impacts, hits, deaths), speed m/s, spread degrees, lifetime s, spin rad/s.
+  - `value` (any, required): The new value: a word, a number, on/off, [x, y, z] for size, an item id (none to clear), a frame or auto for start and end. Rate per second (per event for impacts, hits, deaths, breaks), speed m/s, spread degrees, lifetime s, spin rad/s.
   - `item` (integer): The emitter; default the selected ones.
 - **`operandi.physics.cloth.make`** — Make the selected (or given) meshes cloth: their polygons stretch, bend, fall and collide with the physics bodies, their lines (polylines, two-point polygons) hang as ropes, and points in their Pin map follow the item. preset:softBody starts them as soft bodies that keep their shape. Adds a Dynamics Solver when the scene has none. One undo step.
   - `preset` (string): cloth (default) or softBody: Keep Shape 0.5, stiffer bend and stretch.
@@ -1310,10 +1310,13 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `pieces` (integer): How many pieces, 2 to 500; default 20.
   - `seed` (integer): Another seed gives other pieces; default 1.
   - `pattern` (string): uniform (default): pieces of about one size; impact: small pieces around impact, large ones away from it.
-  - `impact` (array): Where the impact pattern crowds its pieces, [x, y, z] in metres (world); default the mesh's middle.
+  - `impact` (any): Where the impact pattern crowds its pieces: [x, y, z] in metres (world), or hit: where the mesh is first hit hard when the scene is simulated (sets pattern impact); default the mesh's middle.
   - `glue` (boolean): Bond neighbouring pieces; default true.
   - `breakForce` (any): The bonds' Break Force: newtons of impact past the body's weight, or none to never break; default 500.
   - `minVolume` (number): Leave out pieces smaller than this share of the mesh's volume, 0 to 0.5; default 0.0001.
+  - `levels` (integer): Secondary Shatter: 1 to 3; each level past the first breaks every piece again into subPieces bonded pieces, glued twice as strongly; default 1.
+  - `subPieces` (integer): How many pieces each piece breaks into on a deeper level, 2 to 50; default 6.
+  - `crumbs` (integer): Grains thrown off where a bond breaks (a Particles item with a Bond Breaks emitter), 0 to 1000; default 0 (none).
 - **`operandi.physics.smoke.add`** — Add a Smoke Domain: a VDB Volume item whose box (Size wide and deep around it, Size high above it) the Dynamics Solver fills with smoke, heat and fire from the smoke sources. Every simulated frame is written as a .vdb file the volume shows. Adds a Dynamics Solver when the scene has none. One undo step.
   - `position` (array): [x, y, z] in metres (world) for the middle of the domain's floor; default under the selected item, else the origin.
 - **`operandi.physics.smoke.export`** — Write every simulated frame of the selected (or given, or every) Smoke Domain as an OpenVDB file sequence with density, temperature, flame and fuel grids: folder/<domain>/<domain>.0042.vdb. The scene doesn't change.

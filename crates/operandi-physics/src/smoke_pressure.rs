@@ -13,15 +13,30 @@
 //! Müller-Fischer's 2007 SIGGRAPH course notes "Fluid Simulation"), tuning
 //! 0.97 and safety 0.25. It is preconditioned this way because it needs
 //! several times fewer iterations than a Jacobi (diagonal) one on smoke
-//! grids, and it is still a fixed sweep order, so the same input gives
-//! the same bits. Vectors and sums are f64 and summed in voxel order.
+//! grids.
+//!
+//! To run on every core the preconditioner is MIC(0) of each slab of
+//! [`SLAB_LAYERS`] Z layers on its own (block Jacobi over slabs: the
+//! links between two slabs are left out of it, which keeps it symmetric
+//! and positive, so CG still converges, a few iterations slower). The
+//! slabs sweep at once; the matrix product and the vector updates run per
+//! layer, and sums add fixed blocks of [`SUM_BLOCK`] voxels in order. The
+//! slab and block sizes don't depend on the thread count, so the same
+//! input gives the same bits on any machine. Vectors and sums are f64.
 //!
 //! A liquid (stage 10, FLIP) passes a mask of its liquid voxels: only
 //! those get a pressure unknown, and the open voxels outside it are air
 //! with a pressure of zero (the free surface, Dirichlet), as in Foster
 //! and Fedkiw 2001 and Bridson's "Fluid Simulation for Computer Graphics".
 
+use rayon::prelude::*;
+
 use crate::smoke_advect::Dims;
+
+/// Z layers per slab of the preconditioner.
+const SLAB_LAYERS: usize = 8;
+/// Voxels per block of a sum.
+const SUM_BLOCK: usize = 4096;
 
 /// MIC(0)'s tuning (how much of the dropped fill goes on the diagonal) and
 /// safety (fall back to the plain diagonal below this share of it).
@@ -211,93 +226,149 @@ impl System {
         self.links[c] & (1 << (2 * axis + usize::from(after))) != 0
     }
 
-    /// `out = A s`.
+    /// `out = A s`, a Z layer per task.
     fn apply(&self, s: &[f64], out: &mut [f64]) {
-        for c in 0..s.len() {
-            if !self.unknown[c] {
-                out[c] = 0.0;
-                continue;
-            }
-            let mut sum = self.diag[c] * s[c];
-            for a in 0..3 {
-                if self.linked(c, a, false) {
-                    sum -= s[c - self.stride[a]];
-                }
-                if self.linked(c, a, true) {
-                    sum -= s[c + self.stride[a]];
-                }
-            }
-            out[c] = sum;
-        }
-    }
-
-    /// MIC(0)'s inverse square roots of the factor's diagonal.
-    fn preconditioner(&self) -> Vec<f64> {
-        let mut precon = vec![0.0f64; self.diag.len()];
-        for c in 0..precon.len() {
-            if !self.unknown[c] {
-                continue;
-            }
-            let mut e = self.diag[c];
-            for a in 0..3 {
-                if !self.linked(c, a, false) {
+        let layer = self.stride[2].max(1);
+        out.par_chunks_mut(layer).enumerate().for_each(|(l, out)| {
+            for (k, o) in out.iter_mut().enumerate() {
+                let c = l * layer + k;
+                if !self.unknown[c] {
+                    *o = 0.0;
                     continue;
                 }
-                let m = c - self.stride[a];
-                let pm = precon[m] * precon[m];
-                // A(m, m + axis) = -1; the other "after" links of m are
-                // the fill MIC(0) drops and moves to the diagonal.
-                let others = (0..3)
-                    .filter(|&b| b != a && self.linked(m, b, true))
-                    .count() as f64;
-                e -= pm + MIC_TUNING * others * pm;
+                let mut sum = self.diag[c] * s[c];
+                for a in 0..3 {
+                    if self.linked(c, a, false) {
+                        sum -= s[c - self.stride[a]];
+                    }
+                    if self.linked(c, a, true) {
+                        sum -= s[c + self.stride[a]];
+                    }
+                }
+                *o = sum;
             }
-            if e < MIC_SAFETY * self.diag[c] {
-                e = self.diag[c];
-            }
-            precon[c] = 1.0 / e.sqrt();
+        });
+    }
+
+    /// Voxels per slab.
+    fn slab(&self) -> usize {
+        SLAB_LAYERS * self.stride[2].max(1)
+    }
+
+    /// Whether `c`'s link along `axis` stays inside its slab (only Z links
+    /// can leave it).
+    fn in_slab(&self, c: usize, axis: usize, after: bool) -> bool {
+        if axis != 2 {
+            return true;
         }
+        let slab = self.slab();
+        let m = if after {
+            c + self.stride[2]
+        } else {
+            c - self.stride[2]
+        };
+        m / slab == c / slab
+    }
+
+    /// A link MIC(0) sees: linked and inside the slab.
+    fn slab_linked(&self, c: usize, axis: usize, after: bool) -> bool {
+        self.linked(c, axis, after) && self.in_slab(c, axis, after)
+    }
+
+    /// MIC(0)'s inverse square roots of the factor's diagonal, each slab
+    /// on its own.
+    fn preconditioner(&self) -> Vec<f64> {
+        let mut precon = vec![0.0f64; self.diag.len()];
+        let slab = self.slab();
+        precon
+            .par_chunks_mut(slab)
+            .enumerate()
+            .for_each(|(n, part)| {
+                let base = n * slab;
+                for k in 0..part.len() {
+                    let c = base + k;
+                    if !self.unknown[c] {
+                        continue;
+                    }
+                    let mut e = self.diag[c];
+                    for a in 0..3 {
+                        if !self.slab_linked(c, a, false) {
+                            continue;
+                        }
+                        let m = c - self.stride[a];
+                        let pm = part[m - base] * part[m - base];
+                        // A(m, m + axis) = -1; the other "after" links of
+                        // m are the fill MIC(0) drops and moves to the
+                        // diagonal.
+                        let others = (0..3)
+                            .filter(|&b| b != a && self.slab_linked(m, b, true))
+                            .count() as f64;
+                        e -= pm + MIC_TUNING * others * pm;
+                    }
+                    if e < MIC_SAFETY * self.diag[c] {
+                        e = self.diag[c];
+                    }
+                    part[k] = 1.0 / e.sqrt();
+                }
+            });
         precon
     }
 
-    /// `z = M⁻¹ r` by the two triangular sweeps.
+    /// `z = M⁻¹ r` by the two triangular sweeps, each slab on its own.
     fn precondition(&self, precon: &[f64], r: &[f64], q: &mut [f64], z: &mut [f64]) {
-        for c in 0..r.len() {
-            if !self.unknown[c] {
-                q[c] = 0.0;
-                continue;
-            }
-            let mut t = r[c];
-            for a in 0..3 {
-                if self.linked(c, a, false) {
-                    let m = c - self.stride[a];
-                    t += precon[m] * q[m];
+        let slab = self.slab();
+        q.par_chunks_mut(slab)
+            .zip(z.par_chunks_mut(slab))
+            .enumerate()
+            .for_each(|(n, (q, z))| {
+                let base = n * slab;
+                for k in 0..q.len() {
+                    let c = base + k;
+                    if !self.unknown[c] {
+                        q[k] = 0.0;
+                        continue;
+                    }
+                    let mut t = r[c];
+                    for a in 0..3 {
+                        if self.slab_linked(c, a, false) {
+                            let m = c - self.stride[a];
+                            t += precon[m] * q[m - base];
+                        }
+                    }
+                    q[k] = t * precon[c];
                 }
-            }
-            q[c] = t * precon[c];
-        }
-        for c in (0..r.len()).rev() {
-            if !self.unknown[c] {
-                z[c] = 0.0;
-                continue;
-            }
-            let mut t = q[c];
-            for a in 0..3 {
-                if self.linked(c, a, true) {
-                    t += precon[c] * z[c + self.stride[a]];
+                for k in (0..z.len()).rev() {
+                    let c = base + k;
+                    if !self.unknown[c] {
+                        z[k] = 0.0;
+                        continue;
+                    }
+                    let mut t = q[k];
+                    for a in 0..3 {
+                        if self.slab_linked(c, a, true) {
+                            t += precon[c] * z[c + self.stride[a] - base];
+                        }
+                    }
+                    z[k] = t * precon[c];
                 }
-            }
-            z[c] = t * precon[c];
-        }
+            });
     }
 }
 
+/// The dot product, block sums added in block order.
 fn dot(a: &[f64], b: &[f64]) -> f64 {
-    a.iter().zip(b).map(|(x, y)| x * y).sum()
+    let blocks: Vec<f64> = a
+        .par_chunks(SUM_BLOCK)
+        .zip(b.par_chunks(SUM_BLOCK))
+        .map(|(a, b)| a.iter().zip(b).map(|(x, y)| x * y).sum())
+        .collect();
+    blocks.iter().sum()
 }
 
 fn max_abs(a: &[f64]) -> f64 {
-    a.iter().fold(0.0, |m, v| m.max(v.abs()))
+    a.par_chunks(SUM_BLOCK)
+        .map(|a| a.iter().fold(0.0, |m: f64, v| m.max(v.abs())))
+        .reduce(|| 0.0, f64::max)
 }
 
 /// Solves `A p = b` by MIC(0)-preconditioned conjugate gradients; returns
@@ -322,10 +393,13 @@ fn solve(sys: &System, b: &[f64], p: &mut [f64], iterations: u32, tolerance: f64
             return iteration;
         }
         let alpha = sigma / curvature;
-        for c in 0..n {
-            p[c] += alpha * s[c];
-            r[c] -= alpha * z[c];
-        }
+        p.par_iter_mut()
+            .zip(r.par_iter_mut())
+            .zip(s.par_iter().zip(z.par_iter()))
+            .for_each(|((p, r), (s, z))| {
+                *p += alpha * s;
+                *r -= alpha * z;
+            });
         if max_abs(&r) <= tolerance * start {
             return iteration;
         }
@@ -333,9 +407,9 @@ fn solve(sys: &System, b: &[f64], p: &mut [f64], iterations: u32, tolerance: f64
         let next = dot(&z, &r);
         let beta = next / sigma;
         sigma = next;
-        for c in 0..n {
-            s[c] = z[c] + beta * s[c];
-        }
+        s.par_iter_mut()
+            .zip(z.par_iter())
+            .for_each(|(s, z)| *s = z + beta * *s);
     }
     iterations
 }
