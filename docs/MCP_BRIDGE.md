@@ -1562,6 +1562,7 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `format` (string): mp4 (default; also movie), mov (ProRes) or images (a PNG sequence). A movie needs ffmpeg; without it the images are kept.
   - `keep` (boolean): Keep the frames in <name>_frames beside the movie (default false).
   - `step` (number): Record every step-th frame, 1 to 100 (default 1); the movie plays at the scene rate divided by it.
+  - `alpha` (boolean): Transparent background (default false). Use mov or images and a GPU-backed 3D view with a built-in shading style. MOV uses ProRes 4444 when available.
   - `burnIn` (boolean): Burn the frame number into the movie's lower left corner (default false; needs ffmpeg's drawtext, skipped with a note when it has none).
 - **`operandi.key.offset`** — Move the selected keys by frames in time and by value, one undo step (GE-40/45).
   - `frames` (number): Frames to move by (default 0).

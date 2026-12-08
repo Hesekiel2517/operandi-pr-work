@@ -22,6 +22,8 @@ use std::sync::{Mutex, OnceLock};
 
 /// The default name template.
 pub(crate) const DEFAULT_TEMPLATE: &str = "<scene>_<camera>_v<v>";
+/// ffmpeg's profile number for both supported ProRes 4444 encoders.
+const PRORES_4444_PROFILE: &str = "4";
 
 /// What a playblast writes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -130,6 +132,7 @@ fn taken(folder: &Path, base: &str) -> bool {
         .iter()
         .any(|ext| folder.join(format!("{base}.{ext}")).exists())
         || folder.join(format!("{base}_frames")).exists()
+        || folder.join(format!(".{base}-frames")).exists()
 }
 
 /// Today's date (`YYYYMMDD`) and time (`HHMMSS`), UTC.
@@ -232,11 +235,11 @@ pub(crate) fn parse_encoders(listing: &str) -> Vec<String> {
 }
 
 /// The best encoder for `container` among `available`.
-pub(crate) fn choose<'a>(
+pub(crate) fn choose(
     container: Container,
     alpha: bool,
     available: &[String],
-) -> Option<&'a str> {
+) -> Option<&'static str> {
     let ladder = if alpha {
         container.alpha_ladder()
     } else {
@@ -255,9 +258,6 @@ fn bitrate_mbps(size: [u32; 2], fps: f64) -> u32 {
     bits.round().clamp(6., 80.) as u32
 }
 
-/// ffmpeg's arguments to encode `pattern` (frames numbered from 0) into
-/// `movie` with `codec`. `size` is the frames' size (even dimensions are
-/// padded on for the yuv formats).
 /// A frame-number burn-in: the movie's frame `n` (from 0) is scene frame
 /// `first + n * step`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -295,6 +295,8 @@ pub(crate) struct EncodeOptions {
     pub(crate) alpha: bool,
 }
 
+/// ffmpeg's arguments for a sequence numbered from zero. The pad makes
+/// odd dimensions even for movie encoders and preserves transparent borders.
 pub(crate) fn encode_args(
     pattern: &Path,
     fps: f64,
@@ -346,7 +348,7 @@ pub(crate) fn encode_args(
         c if c.starts_with("prores") && alpha => {
             // ProRes 4444, which carries alpha.
             push("-profile:v");
-            push("4");
+            push(PRORES_4444_PROFILE);
             "yuva444p10le"
         }
         c if c.starts_with("prores") => {
@@ -582,5 +584,74 @@ mod tests {
                 && alpha.contains(":black@0"),
             "{alpha}"
         );
+    }
+
+    #[test]
+    fn retry_uses_a_new_name_when_incomplete_movie_frames_remain() {
+        let dir = temp("retry");
+        let previous = dir.join(".Review-frames");
+        std::fs::create_dir(&previous).unwrap();
+        assert_eq!(resolve_name(&dir, "Review", "s", "c"), "Review_v002");
+        assert!(previous.is_dir());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn transparent_mov_encoders_preserve_alpha_and_padding() {
+        let Some(ffmpeg) = crate::anim_ui::ffmpeg() else {
+            eprintln!("no ffmpeg here; transparent movie encode skipped");
+            return;
+        };
+        let available = encoders(&ffmpeg);
+        let dir = temp("alpha-mov");
+        let input = dir.join("frame_00000.png");
+        image::RgbaImage::from_pixel(33, 21, image::Rgba([60, 130, 190, 127]))
+            .save(&input)
+            .unwrap();
+        let options = EncodeOptions {
+            size: [33, 21],
+            keep: true,
+            burn_in: None,
+            alpha: true,
+        };
+        for &codec in Container::Mov.alpha_ladder() {
+            if !available.iter().any(|name| name == codec) {
+                continue;
+            }
+            let movie = dir.join(format!("{codec}.mov"));
+            let encoded = std::process::Command::new(&ffmpeg)
+                .args(encode_args(
+                    &dir.join("frame_%05d.png"),
+                    24.,
+                    &movie,
+                    Container::Mov,
+                    codec,
+                    options,
+                ))
+                .output()
+                .unwrap();
+            assert!(
+                encoded.status.success(),
+                "{codec}: {}",
+                String::from_utf8_lossy(&encoded.stderr)
+            );
+            let decoded = std::process::Command::new(&ffmpeg)
+                .args(["-v", "error", "-i"])
+                .arg(&movie)
+                .args(["-frames:v", "1", "-pix_fmt", "rgba", "-f", "rawvideo", "-"])
+                .output()
+                .unwrap();
+            assert!(
+                decoded.status.success(),
+                "{codec}: {}",
+                String::from_utf8_lossy(&decoded.stderr)
+            );
+            assert_eq!(decoded.stdout.len(), 34 * 22 * 4, "{codec}");
+            let alpha_at = |x: usize, y: usize| decoded.stdout[(y * 34 + x) * 4 + 3];
+            assert!(alpha_at(0, 0).abs_diff(127) <= 1, "{codec}");
+            assert_eq!(alpha_at(33, 0), 0, "{codec}: right pad");
+            assert_eq!(alpha_at(0, 21), 0, "{codec}: bottom pad");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

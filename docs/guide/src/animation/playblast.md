@@ -8,7 +8,7 @@ A playblast records the 3D view over a frame range as a movie, so you can check 
 1. Choose **Animate > Playblast…**.
 2. Check **First Frame** and **Last Frame**. They start as the current range; a range that begins below 0 is fine.
 3. Pick a **Camera** from the list: **Active View** records the view as it is, **Render Camera** looks through the scene's render camera, and below them every camera in the scene is listed by name.
-4. Pick a **Size**, for example **50 %** for a quick check, and a **Format**. With **MOV Movie** or **PNG Image Sequence** you can turn on **Transparent Background** (see below).
+4. Pick a **Size**, for example **50 %** for a quick check, and a **Format**. With **MOV Movie (ProRes)** or **PNG Image Sequence** you can turn on **Transparent Background**.
 5. For a long shot, set **Frame Step** to record only every second or third frame, and turn on **Frame Numbers** to print each frame's number in the movie's lower left corner.
 6. Change **Folder** if you like, typed or picked with **Browse…** under it.
 7. Click **OK**. The timeline shows the progress; **Stop the frame render or playblast** on the timeline stops it.
@@ -35,13 +35,13 @@ With a **Frame Step** above 1 the movie plays at the scene's frame rate divided 
 
 ## Transparent background
 
-With **Transparent Background** on, the playblast leaves out the view's background and the grid: only the objects are in the picture, and everything around them is transparent. Use it to lay a playblast over other footage in an editor or compositor.
+**Transparent Background** leaves out the background and grid so you can place your playblast over other footage in an editor or compositor.
 
 - **PNG Image Sequence** writes PNG frames with an alpha channel.
-- **MOV Movie** writes ProRes 4444, which keeps the alpha channel (if your ffmpeg has no ProRes 4444 encoder, QuickTime Animation or PNG in a .mov).
-- **MP4** can't hold an alpha channel, so the option is greyed out for it.
+- **MOV Movie (ProRes)** writes ProRes 4444 with alpha. If your ffmpeg lacks that encoder, the app uses QuickTime Animation or PNG inside the MOV file.
+- **MP4 Movie (H.264)** greys out **Transparent Background**.
 
-The frames come straight from the 3D view's own picture, which has the transparency in it, so the view looks as usual while it records (only the grid goes). Soft edges come out partly transparent. Reference images (Backdrop items) stay in the picture.
+Use a GPU-backed 3D view with a built-in shading style. The grid and environment picture disappear from the recorded view while it runs. Environment lighting and reference images (Backdrop items) still contribute to the picture. Soft edges keep their partial transparency.
 
 ## Names and versions
 

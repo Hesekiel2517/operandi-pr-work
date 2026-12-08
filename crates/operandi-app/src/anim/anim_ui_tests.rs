@@ -968,7 +968,146 @@ fn transparent_background_needs_mov_or_png() {
         line.contains(" format:mov") && line.contains(" alpha:true"),
         "{line}"
     );
+    d.form
+        .as_mut()
+        .unwrap()
+        .values
+        .set("format", form::Value::Choice(2));
+    let line = d.command_line();
+    assert!(
+        line.contains(" format:images") && line.contains(" alpha:true"),
+        "{line}"
+    );
     a.anim_ui.dialog = None;
+}
+
+#[test]
+fn transparent_playblast_without_gpu_reports_why_and_writes_nothing() {
+    let ctx = Context::default();
+    let (mut a, _) = items_app();
+    let dir = std::env::temp_dir().join(format!("operandi-pb-no-gpu-{}", std::process::id()));
+    assert!(!dir.exists());
+    a.execute(&format!(
+        "operandi.view.playblast start:5 end:5 format:images alpha:true open:false folder:{{{}}}",
+        dir.display()
+    ));
+    frames(&mut a, &ctx, 3);
+    assert!(a.status.contains("needs the graphics card"), "{}", a.status);
+    assert!(!a.playblasting());
+    assert!(!dir.exists());
+}
+
+#[test]
+fn transparent_playblast_readback_error_restores_time_and_camera() {
+    let ctx = Context::default();
+    let (mut a, _) = items_app();
+    a.execute("item.add camera");
+    frames(&mut a, &ctx, 1);
+    let restore = a.editor.scene.time.current;
+    let dir = std::env::temp_dir().join(format!("operandi-pb-readback-{}", std::process::id()));
+    a.execute(&format!(
+        "operandi.view.playblast start:5 end:5 format:images camera:render open:false name:Failed folder:{{{}}}",
+        dir.display()
+    ));
+    frames(&mut a, &ctx, 1);
+    assert!(a.camera.through);
+    assert_ne!(a.editor.scene.time.current, restore);
+    // Simulate a transparent job that had a GPU at setup but lost it
+    // before readback, without requiring a graphics device in this test.
+    a.anim_ui.job.as_mut().unwrap().alpha = Some(super::playblast_alpha::AlphaCapture {
+        view: a.active_view,
+        drawn: Some((a.viewport_rect, ctx.pixels_per_point())),
+    });
+    frames(&mut a, &ctx, 1);
+    assert!(a.status.contains("needs the graphics card"), "{}", a.status);
+    assert!(!a.playblasting());
+    assert!(!a.camera.through);
+    assert_eq!(a.editor.scene.time.current, restore);
+    assert!(a.editor.anim.progress.is_none());
+    assert_eq!(
+        std::fs::read_dir(dir.join("Failed_frames"))
+            .unwrap()
+            .count(),
+        0
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn transparent_playblast_does_not_read_a_stale_picture() {
+    let Some(state) = crate::performance_tests::headless_gpu() else {
+        eprintln!("no graphics device here; skipped");
+        return;
+    };
+    let ctx = Context::default();
+    let (mut a, _) = items_app();
+    a.viewport_gpu = Some(gpu::ViewportGpu::new(state));
+    frames(&mut a, &ctx, 2);
+    let view = a.active_view;
+    let gpu = a.viewport_gpu.as_ref().unwrap();
+    assert!(gpu.read_view(view).is_ok(), "a stale target is available");
+    assert!(
+        gpu.read_view(u32::MAX).is_err(),
+        "a missing target is an error"
+    );
+    let restore = a.editor.scene.time.current;
+    let dir = std::env::temp_dir().join(format!("operandi-pb-stale-{}", std::process::id()));
+    a.execute(&format!(
+        "operandi.view.playblast start:5 end:5 format:images alpha:true open:false name:Stale folder:{{{}}}",
+        dir.display()
+    ));
+    // Advance the job without painting a view, as when its pane is hidden.
+    let _ = ctx.run(RawInput::default(), |ctx| a.anim_frame(ctx));
+    assert!(a.playblasting(), "{}", a.status);
+    assert_ne!(a.editor.scene.time.current, restore);
+    let _ = ctx.run(RawInput::default(), |ctx| a.anim_frame(ctx));
+    assert!(a.status.contains("did not draw the frame"), "{}", a.status);
+    assert_eq!(a.editor.scene.time.current, restore);
+    assert!(!a.playblasting());
+    assert!(a.editor.anim.progress.is_none());
+    let recorded = dir.join("Stale_frames");
+    assert_eq!(std::fs::read_dir(recorded).unwrap().count(), 0);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn transparent_playblast_keeps_its_view_and_restores_its_camera() {
+    let Some(state) = crate::performance_tests::headless_gpu() else {
+        eprintln!("no graphics device here; skipped");
+        return;
+    };
+    let ctx = Context::default();
+    let (mut a, _) = items_app();
+    a.viewport_gpu = Some(gpu::ViewportGpu::new(state));
+    a.execute("item.add camera");
+    let first_view = a.active_view;
+    a.split_view();
+    let other_view = a.active_view;
+    assert_ne!(first_view, other_view);
+    a.activate_view(first_view);
+    frames(&mut a, &ctx, 2);
+    let dir = std::env::temp_dir().join(format!("operandi-pb-split-{}", std::process::id()));
+    a.execute(&format!(
+        "operandi.view.playblast start:0 end:1 format:images camera:render width:64 height:32 alpha:true open:false name:Split folder:{{{}}}",
+        dir.display()
+    ));
+    frames(&mut a, &ctx, 1);
+    assert!(a.camera.through, "{}", a.status);
+    a.activate_view(other_view);
+    a.camera.view = View::Front;
+    frames(&mut a, &ctx, 5);
+    assert!(!a.playblasting(), "{}", a.status);
+    assert_eq!(a.camera.view, View::Front);
+    assert!(!a.cameras[&first_view].through);
+    let first = image::open(dir.join("Split_frames/Split_0000.png")).unwrap();
+    let last = image::open(dir.join("Split_frames/Split_0001.png")).unwrap();
+    assert_eq!((first.width(), first.height()), (64, 32));
+    assert_eq!(
+        first.to_rgba8(),
+        last.to_rgba8(),
+        "both frames use the original view"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// #807 on a real graphics device: a transparent playblast reads the
