@@ -1,6 +1,6 @@
 //! Where a frame's boxes, ports, wires and stubs land on screen, and what
 //! is under a point. Pure: no egui context, so all of it is unit-tested.
-use super::model::{BoxId, CanvasModel, PortRef, Side, Wire};
+use super::model::{BoxId, CanvasBox, CanvasModel, PortRef, Side, Wire};
 use super::style::{CanvasStyle, StubStyle};
 use super::view::Transform;
 use eframe::egui::{Pos2, Rect, Vec2, pos2, vec2};
@@ -13,6 +13,7 @@ const WIRE_SAMPLES: usize = 16;
 pub(crate) struct ScreenGeometry<'a> {
     model: &'a CanvasModel,
     style: &'a CanvasStyle,
+    t: Transform,
     zoom: f32,
     /// Index-aligned with `model.boxes`.
     rects: Vec<Rect>,
@@ -99,9 +100,42 @@ impl<'a> ScreenGeometry<'a> {
         Self {
             model,
             style,
+            t: *t,
             zoom: t.zoom,
             rects,
         }
+    }
+
+    /// Places box `id` with its top-left at the page point `to` instead of
+    /// where the model has it: a box being dragged (style `preview_move`).
+    pub(crate) fn with_moved(mut self, id: &BoxId, to: [f32; 2]) -> Self {
+        if let Some(i) = self.model.index_of(id) {
+            let [_, _, w, h] = self.model.boxes[i].rect;
+            let page = Rect::from_min_size(pos2(to[0], to[1]), vec2(w, h));
+            self.rects[i] = self.t.rect_to_screen(page);
+        }
+        self
+    }
+
+    pub(crate) fn model(&self) -> &'a CanvasModel {
+        self.model
+    }
+
+    pub(crate) fn transform(&self) -> Transform {
+        self.t
+    }
+
+    /// Each box with its rectangle on screen, in drawing order.
+    pub(crate) fn boxes(&self) -> impl Iterator<Item = (&'a CanvasBox, Rect)> + '_ {
+        self.model.boxes.iter().zip(self.rects.iter().copied())
+    }
+
+    /// Each shown wire with its curve.
+    pub(crate) fn wire_curves(&self) -> impl Iterator<Item = (&'a Wire, [Pos2; 4])> + '_ {
+        self.model
+            .wires
+            .iter()
+            .filter_map(|w| Some((w, self.curve_of(w)?)))
     }
 
     /// A box's rectangle on screen.

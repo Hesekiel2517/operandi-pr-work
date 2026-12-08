@@ -5,33 +5,35 @@ use super::style::{CanvasStyle, HitRadius, PanAnchor, StubStyle};
 use super::view::{CanvasView, Transform};
 use eframe::egui::{Pos2, Rect, pos2, vec2};
 
-fn port(name: &str, side: Side, y: f32) -> Port {
+pub(super) fn port(name: &str, side: Side, y: f32) -> Port {
     Port {
         name: name.into(),
         side,
         y,
+        ..Port::default()
     }
 }
 
-fn node(id: &str, rect: [f32; 4], ports: Vec<Port>) -> CanvasBox {
+pub(super) fn node(id: &str, rect: [f32; 4], ports: Vec<Port>) -> CanvasBox {
     CanvasBox {
         id: BoxId::new(id),
         rect,
         ports,
-        hidden: false,
+        ..CanvasBox::default()
     }
 }
 
-fn wire(id: &str, from: (&str, &str), to: (&str, &str)) -> Wire {
+pub(super) fn wire(id: &str, from: (&str, &str), to: (&str, &str)) -> Wire {
     Wire {
         id: id.into(),
         from: PortRef::new(from.0, from.1, Side::Output),
         to: PortRef::new(to.0, to.1, Side::Input),
+        ..Wire::default()
     }
 }
 
 /// Two boxes side by side, `a`'s output wired to `b`'s input.
-fn pair() -> CanvasModel {
+pub(super) fn pair() -> CanvasModel {
     CanvasModel {
         boxes: vec![
             node(
@@ -46,7 +48,7 @@ fn pair() -> CanvasModel {
             ),
         ],
         wires: vec![wire("w", ("a", "out"), ("b", "in"))],
-        stubs: vec![],
+        ..CanvasModel::default()
     }
 }
 
