@@ -930,8 +930,13 @@ fn the_limits_file_reads_and_names_real_actions() {
     ];
     let metrics = Measured::default().metrics();
     for l in parse_limits(LIMITS) {
-        assert!(Shape::from_label(&l.scene).is_some(), "{l:?}");
-        assert!(ACTIONS.contains(&l.action.as_str()), "{l:?}");
+        let actions: &[&str] = if l.scene == uv_drag::LABEL {
+            &["idle", "first_move", "move"]
+        } else {
+            assert!(Shape::from_label(&l.scene).is_some(), "{l:?}");
+            &ACTIONS
+        };
+        assert!(actions.contains(&l.action.as_str()), "{l:?}");
         assert!(
             metrics.contains_key(l.metric.as_str()) || l.metric == "card_mb" || l.metric == "draws",
             "{l:?}"

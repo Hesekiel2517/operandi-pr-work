@@ -7,7 +7,7 @@ use crate::uv_view::speed_tests::{ISLAND, big_uv_grid};
 /// A 201-square grid has 25 islands. Its upper right island is a single
 /// quad with four UV vertices, disconnected in UV at both interior seams.
 const FULL_ISLANDS_PER_SIDE: u32 = 4;
-const LABEL: &str = "uv_islands";
+pub(super) const LABEL: &str = "uv_islands";
 
 fn frame(a: &mut Operandi, ctx: &Context, target: &Shooter, events: Vec<Event>) -> f64 {
     let t = Instant::now();
