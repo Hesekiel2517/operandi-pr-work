@@ -40,6 +40,10 @@ locators, groups) as a tree, with children under their parents. It is the
   of **Move**, **Rotate** or **Scale** jumps to it. The other selected
   items stay selected and move with it; an item that wasn't selected is
   added to the selection.
+- **Clear an Add browser search** by clicking **×** (**Clear Search**) at
+  the right edge of the search field. Your folder and search scope
+  (**Search All** or **Search View**) stay the same. You can start typing
+  a new search right away.
 - **Keep Add Item open**: click the circle at the right of the **Add
   Item** browser's title strip (or drag it by the strip) to pin it. A
   pinned browser stays open while you work: with the pointer over the 3D
