@@ -58,6 +58,12 @@ map commands; unchanged), toolbox config (labels only).
 
 ## Commands
 
+**Set to Work Plane (#858).** The available name map has no entries for
+MWP-53. Provisional command IDs use the existing `operandi.workPlane`
+namespace. `matchPosition` and `matchRotation` follow selection mode,
+with `matchItemPosition`, `matchCenterPosition`, `matchPivotPosition`
+and their Rotation counterparts available for binding (UIC-162).
+
 | Operandi (old) | Map | Status | Arg renames |
 |---|---|---|---|
 | poly.flip / triple / quadruple / spinQuads / align / split / remove / merge / collapse / unify / make / setMaterial / setPart | same | already matches | poly.unify: `force:` accepted; poly.make: `type:` accepted; poly.setMaterial: `name:` accepted |

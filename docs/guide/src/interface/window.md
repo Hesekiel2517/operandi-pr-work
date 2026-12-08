@@ -1,4 +1,4 @@
-<!-- help-ids: Interface, 3D View, operandi.help.whatsThis, viewport.split, viewport.maximize, viewport.detach, operandi.viewport.close, operandi.workPlane.alignToGeometry, operandi.workPlane.alignToSelection, operandi.workPlane.alignToView, operandi.workPlane.offsetToSurface, operandi.workPlane.reset, operandi.workPlane.walk, operandi.workPlane.rotate, operandi.workPlane.offset, operandi.workPlane.edit ; template: panel ; since: 0.1.0 -->
+<!-- help-ids: Interface, 3D View, operandi.help.whatsThis, viewport.split, viewport.maximize, viewport.detach, operandi.viewport.close, operandi.workPlane.alignToGeometry, operandi.workPlane.alignToSelection, operandi.workPlane.alignToView, operandi.workPlane.offsetToSurface, operandi.workPlane.reset, operandi.workPlane.walk, operandi.workPlane.rotate, operandi.workPlane.offset, operandi.workPlane.edit, operandi.workPlane.matchPosition, operandi.workPlane.matchRotation, operandi.workPlane.matchItemPosition, operandi.workPlane.matchItemRotation, operandi.workPlane.matchCenterPosition, operandi.workPlane.matchCenterRotation, operandi.workPlane.matchPivotPosition, operandi.workPlane.matchPivotRotation ; template: panel ; since: 0.1.0 -->
 # Interface
 
 The Operandi window has the same parts every time you open it: tools on
@@ -143,6 +143,32 @@ report a problem.
     tool (**Drop Action**).
 23. **Render and Preview**: make a finished picture of your scene
     (**F9**), or open a live preview of it (**F8**).
+
+## Place a locator on the work plane
+
+1. Select an edge loop in the 3D view.
+2. In **Setup**, click **Work Plane > Align to Selection**.
+3. Switch to **Items**.
+4. Select the locator.
+5. In **Setup > Set > Work Plane**, click **To Work Plane Position** to put
+   its origin at the loop's center.
+6. Click **To Work Plane Rotation** to line up its axes with the plane.
+7. Press **End** to return the work plane to **Automatic**.
+
+Each button changes one part of the transform and gives you one undo step.
+With several subjects selected, each matches the same plane. In a component
+mode, the buttons match the whole item that owns the selected components.
+With the plane in **Automatic**, the buttons use the world origin and axes.
+
+The Input Map also offers `operandi.workPlane.matchItemPosition` and
+`operandi.workPlane.matchItemRotation` to act on the item selection in any
+mode. The `matchCenterPosition` and `matchCenterRotation` commands keep the
+points of an independent base mesh in place while moving or turning its
+origin. The `matchPivotPosition` and `matchPivotRotation` commands change
+the pivot while holding the item in place. Use the `operandi.workPlane.`
+prefix when typing these commands.
+
+## Windows and Linux
 
 On Windows and Linux, the top row also has two parts that a Mac keeps
 elsewhere:

@@ -1,5 +1,7 @@
 # Milestone progress ledger
 
+- **Set to Work Plane (#858).** Setup > Set has one-shot Position and Rotation commands for items and component owners, with explicit Item, Center and Pivot variants for the Input Map. Automatic matching and one undo per click are provisional. The Center and Pivot selection-mode workflow (#844) awaits the allowlisted selection and UV dispatch splits.
+
 - **Viewport diffuse colour drags.** Opaque single-tag fills share a GPU material colour. Editing that colour reuses their vertex and index buffers. Textured surfaces, transparency and polygon material changes keep their existing update paths.
 
 - **Shared UV Tear Off (#752, UVT-310–313).** UV transform properties share Tear Off, UV Symmetry and the editable Shift+D toggle. Tear Off starts off each session. Points and edges carry their polygons provisionally (UVT-Q30), and Bend's UV spine fit and drag are provisional. Stretch is available through Scale U and Scale V while the separate tool name is clarified.
