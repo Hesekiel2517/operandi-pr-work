@@ -33,6 +33,7 @@ mod tool_starters;
 mod tool_tab_order;
 mod view;
 mod viewport_options;
+mod workplane_match;
 
 /// scene.saveAs export formats (Operandi's own values: the map names no
 /// format strings).
@@ -111,6 +112,7 @@ const SECTIONS: &[&[Entry]] = &[
     rigs::COMMANDS,
     graph_editor::COMMANDS,
     item_transforms::COMMANDS,
+    workplane_match::COMMANDS,
     nodes::COMMANDS,
     presets_layouts::COMMANDS,
     pies::COMMANDS,

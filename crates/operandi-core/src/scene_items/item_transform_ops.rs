@@ -165,7 +165,7 @@ pub fn bake_mesh(mesh: &Mesh, b: DMat4) -> Mesh {
 }
 
 /// How deep item `id` is in the hierarchy (0 at the top).
-fn depth(scene: &Scene, id: u64) -> usize {
+pub(crate) fn depth(scene: &Scene, id: u64) -> usize {
     let mut d = 0;
     let mut next = scene.item(id).and_then(|i| i.parent);
     while let Some(p) = next {

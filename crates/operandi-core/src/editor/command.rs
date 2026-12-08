@@ -473,6 +473,7 @@ pub enum Command {
         items: Vec<u64>,
         part: crate::camera_props::TransformReset,
     },
+    MatchWorkplane(crate::tools::workplane_match::MatchWorkplane),
     /// Spec freeze-transforms section 4 Freeze: part of every mesh item's
     /// transform baked into its points, nothing moving; one undo step
     /// (`transform.freeze`, item_transform_ops.rs).
