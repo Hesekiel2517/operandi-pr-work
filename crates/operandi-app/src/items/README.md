@@ -1,0 +1,38 @@
+# `items/`: Items list, Properties, Mesh Stack panel (app)
+
+The Items list and everything shown in Properties for an item: the shared
+Display and Assembly tabs, item transforms, groups, the Mesh Stack tab
+(with falloffs), Replicators, MeshBlend, Python Mesh Op, Rich Text editor,
+Gaussian Splats, VDB Volumes, Cable Sim bake rows, vertex maps, vertex
+normals, Statistics, and the Create panel's Edit, Merge, Align and Measure
+groups.
+
+## Start here
+
+- `items_tree.rs`: the Items list on the shared tree list (every open
+  scene is a root row).
+- `item_list_ui.rs`: the list header (Add Item, Select popover).
+- `item_common_ui.rs`, `item_extras_ui.rs`, `item_transform_ui.rs`: the
+  shared item tabs.
+- `mesh_stack_ui.rs`, `mesh_stack_falloff_ui.rs`: the Mesh Stack tab. Op
+  rows are drawn from each op's `OpDef` fields in core, so most ops need
+  no code here.
+- `replicator_ui.rs`, `meshblend_ui.rs`, `python_meshop_ui.rs`,
+  `rich_text_editor_ui.rs`, `cable_sim_ui.rs`, `cage_ui.rs`, `splat_ui.rs`,
+  `volume_ui.rs`: per-kind Properties.
+- `statistics_ui.rs`, `vertex_maps_ui.rs`, `vertex_normal_ui.rs`,
+  `groups_ui.rs`, `create_utility.rs`.
+
+## Testing
+
+`scene_panel_tests.rs`, `mesh_stack_tests.rs`, `item_list_*_tests.rs`,
+`panel_speed_tests.rs` (10,000 items must stay quick),
+`replica_safety_tests.rs`, `statistics_ui_tests.rs`, and others named
+`*_tests.rs`.
+
+## Gotchas
+
+- Panels must stay quick with very big scenes; `panel_speed_tests.rs`
+  guards the Items list.
+- Lists go through the shared tree list (UIC-130..154); don't draw a list
+  by hand.

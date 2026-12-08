@@ -5,7 +5,7 @@
 use crate::prefs_file::PrefsFile;
 use crate::unavailable::Gate;
 use eframe::egui::{self, Align2, FontId, Painter, Rect, Stroke, vec2};
-use operandi_core::{ActionContext, AxisOrientation, CenterMode, Mode};
+use operandi_core::{ActionContext, AxisOrientation, AxisRule, CenterMode, CentreRule, Mode};
 use serde::{Deserialize, Serialize};
 
 /// A question's "In the Future" choice (Jason, 2026-11-21): keep asking,
@@ -33,82 +33,142 @@ impl InTheFuture {
     }
 }
 
-/// Action centre choices, saved by name.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// A default action centre: (none)'s, a centre rule of the Action Center
+/// table (`action_center_modes.rs`), or whatever the mode used last. Saved
+/// by name: "None", "LastSelected" or the rule's key ("selection_border").
+/// Files from before the table ("Selection", "Origin") still read.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Center {
     /// Provisional default: Operandi's start-up centre so far.
     #[default]
     None,
-    Selection,
-    Origin,
-    Automatic,
+    Rule(CentreRule),
     /// Whatever the mode used last, kept between launches.
     LastSelected,
 }
 impl Center {
-    pub const ALL: [Self; 5] = [
-        Self::None,
-        Self::Selection,
-        Self::Origin,
-        Self::Automatic,
-        Self::LastSelected,
-    ];
-    /// The action centre this choice starts with (Last Selected: `last`).
-    pub fn mode_or(self, last: CenterMode) -> CenterMode {
-        match self {
-            Self::None => CenterMode::None,
-            Self::Selection => CenterMode::Selection,
-            Self::Origin => CenterMode::Origin,
-            Self::Automatic => CenterMode::Automatic,
-            Self::LastSelected => last,
-        }
+    /// The preference's list: None, the table's Center list, Last Selected.
+    pub fn all() -> Vec<Self> {
+        std::iter::once(Self::None)
+            .chain(CentreRule::LIST.map(Self::Rule))
+            .chain([Self::LastSelected])
+            .collect()
     }
     pub fn label(self) -> &'static str {
         match self {
+            Self::None => "None",
+            Self::Rule(rule) => rule.name(),
             Self::LastSelected => "Last Selected",
-            c => c.mode_or(CenterMode::None).label(),
+        }
+    }
+    fn word(self) -> &'static str {
+        match self {
+            Self::None => "None",
+            Self::Rule(rule) => rule.key(),
+            Self::LastSelected => "LastSelected",
         }
     }
 }
-/// Action axis choices, saved by name.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+impl Serialize for Center {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> std::result::Result<S::Ok, S::Error> {
+        s.serialize_str(self.word())
+    }
+}
+impl<'de> Deserialize<'de> for Center {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
+        let word = String::deserialize(d)?;
+        match word.as_str() {
+            "None" => Ok(Self::None),
+            "LastSelected" => Ok(Self::LastSelected),
+            other => CentreRule::named(other)
+                .map(Self::Rule)
+                .ok_or_else(|| serde::de::Error::custom(format!("unknown action centre {other}"))),
+        }
+    }
+}
+
+/// A default action axis: an axis rule of the Action Center table, or
+/// whatever the mode used last. Saved by name: the rule's key or
+/// "LastSelected". Files from before the table still read: "World" is
+/// Automatic's axes, and an explicit Work Plane frame ("WorkPlaneXz"),
+/// which the table doesn't list, is kept as it was.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Axis {
-    /// Provisional default: Operandi's start-up axis so far.
-    #[default]
-    World,
-    Selection,
-    WorkPlaneXz,
-    WorkPlaneYz,
-    WorkPlaneXy,
+    Rule(AxisRule),
+    /// An explicit major work plane frame from an older file (0 = XZ).
+    WorkPlane(u8),
     /// Whatever the mode used last, kept between launches.
     LastSelected,
 }
+impl Default for Axis {
+    /// Provisional default: Operandi's start-up axis so far (World).
+    fn default() -> Self {
+        Self::Rule(AxisRule::Auto)
+    }
+}
 impl Axis {
-    pub const ALL: [Self; 6] = [
-        Self::World,
-        Self::Selection,
-        Self::WorkPlaneXz,
-        Self::WorkPlaneYz,
-        Self::WorkPlaneXy,
-        Self::LastSelected,
-    ];
-    /// The action axis this choice starts with (Last Selected: `last`).
-    pub fn orientation_or(self, last: AxisOrientation) -> AxisOrientation {
-        match self {
-            Self::World => AxisOrientation::World,
-            Self::Selection => AxisOrientation::Selection,
-            Self::WorkPlaneXz => AxisOrientation::Workplane(0),
-            Self::WorkPlaneYz => AxisOrientation::Workplane(1),
-            Self::WorkPlaneXy => AxisOrientation::Workplane(2),
-            Self::LastSelected => last,
-        }
+    /// The preference's list: the table's Axis list, Last Selected.
+    pub fn all() -> Vec<Self> {
+        AxisRule::LIST
+            .map(Self::Rule)
+            .into_iter()
+            .chain([Self::LastSelected])
+            .collect()
     }
     pub fn label(self) -> &'static str {
         match self {
+            Self::Rule(rule) => rule.name(),
+            Self::WorkPlane(p) => AxisOrientation::Workplane(p).label(),
             Self::LastSelected => "Last Selected",
-            a => a.orientation_or(AxisOrientation::World).label(),
         }
     }
+    fn word(self) -> &'static str {
+        match self {
+            Self::Rule(rule) => rule.key(),
+            Self::WorkPlane(0) => "WorkPlaneXz",
+            Self::WorkPlane(1) => "WorkPlaneYz",
+            Self::WorkPlane(_) => "WorkPlaneXy",
+            Self::LastSelected => "LastSelected",
+        }
+    }
+}
+impl Serialize for Axis {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> std::result::Result<S::Ok, S::Error> {
+        s.serialize_str(self.word())
+    }
+}
+impl<'de> Deserialize<'de> for Axis {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
+        let word = String::deserialize(d)?;
+        match word.as_str() {
+            "LastSelected" => Ok(Self::LastSelected),
+            // Before the table, "World" was the start-up axis.
+            "World" => Ok(Self::default()),
+            "WorkPlaneXz" => Ok(Self::WorkPlane(0)),
+            "WorkPlaneYz" => Ok(Self::WorkPlane(1)),
+            "WorkPlaneXy" => Ok(Self::WorkPlane(2)),
+            other => AxisRule::named(other)
+                .filter(|a| *a != AxisRule::None)
+                .map(Self::Rule)
+                .ok_or_else(|| serde::de::Error::custom(format!("unknown action axis {other}"))),
+        }
+    }
+}
+
+/// The Action Center a default centre and axis make (neither Last
+/// Selected), through the table: None with Automatic's axes is (none).
+fn default_context(center: Center, axis: Axis) -> ActionContext {
+    let view = operandi_core::ViewAnswers::default();
+    let mut context = ActionContext::default();
+    if let Center::Rule(rule) = center {
+        context = context.with_centre(rule, &view);
+    }
+    match axis {
+        Axis::Rule(AxisRule::Auto | AxisRule::None) | Axis::LastSelected => {}
+        Axis::Rule(rule) => context = context.with_axis(rule, &view),
+        Axis::WorkPlane(p) => context.axis = AxisOrientation::Workplane(p),
+    }
+    context
 }
 
 /// Which readouts the 3D views show (Display > 3D Information Overlays).
@@ -194,18 +254,18 @@ impl Default for DefaultsPreferences {
         Self {
             version: 1,
             component_center: Center::None,
-            component_axis: Axis::World,
+            component_axis: Axis::default(),
             item_center: Center::None,
-            item_axis: Axis::World,
+            item_axis: Axis::default(),
             overlays: Overlays::default(),
             author: String::new(),
             copyright: String::new(),
             default_part: "Default".into(),
             overlay_revision: OVERLAY_REVISION,
             last_component_center: Center::None,
-            last_component_axis: Axis::World,
+            last_component_axis: Axis::default(),
             last_item_center: Center::None,
-            last_item_axis: Axis::World,
+            last_item_axis: Axis::default(),
             default_material: operandi_core::material::DEFAULT_MATERIAL.into(),
             texture_map: operandi_core::PRIMITIVE_UV_MAP.into(),
             index_style: Default::default(),
@@ -217,16 +277,19 @@ impl Default for DefaultsPreferences {
 }
 impl DefaultsPreferences {
     /// The choice a mode's last-used action centre and axis are saved as;
-    /// None for those the Default lists can't name.
+    /// None for those the Default lists can't name (a Part centre).
     pub fn remembered(context: ActionContext) -> (Option<Center>, Option<Axis>) {
-        let center = Center::ALL
-            .into_iter()
-            .filter(|c| *c != Center::LastSelected)
-            .find(|c| c.mode_or(CenterMode::None) == context.center);
-        let axis = Axis::ALL
-            .into_iter()
-            .filter(|a| *a != Axis::LastSelected)
-            .find(|a| a.orientation_or(AxisOrientation::World) == context.axis);
+        let center = match context.center {
+            CenterMode::None => Some(Center::None),
+            _ => context.centre_rule().map(Center::Rule),
+        };
+        let axis = match context.axis {
+            AxisOrientation::Workplane(p) => Some(Axis::WorkPlane(p)),
+            _ => context.axis_rule().map(|rule| match rule {
+                AxisRule::None => Axis::default(),
+                rule => Axis::Rule(rule),
+            }),
+        };
         (center, axis)
     }
     /// The action context a new session starts with in `mode`.
@@ -246,10 +309,18 @@ impl DefaultsPreferences {
                 self.last_component_axis,
             )
         };
-        ActionContext {
-            center: center.mode_or(last_center.mode_or(CenterMode::None)),
-            axis: axis.orientation_or(last_axis.orientation_or(AxisOrientation::World)),
-        }
+        default_context(
+            if center == Center::LastSelected {
+                last_center
+            } else {
+                center
+            },
+            if axis == Axis::LastSelected {
+                last_axis
+            } else {
+                axis
+            },
+        )
     }
     pub fn file_info(&self) -> operandi_core::interchange::FileInfo {
         operandi_core::interchange::FileInfo {
@@ -299,16 +370,16 @@ pub(crate) fn thousands(n: u64) -> String {
     out
 }
 
-impl super::Operandi {
+impl crate::Operandi {
     /// Start-up action centre and axis, at launch and for each new scene.
-    pub(super) fn apply_tool_defaults(&mut self) {
+    pub(crate) fn apply_tool_defaults(&mut self) {
         self.editor.action_context = self
             .defaults_preferences
             .action_context(self.editor.scene.selection.mode);
     }
     /// Keep the action centre and axis in use for Last Selected (saved
     /// only when they change; called once per frame).
-    pub(super) fn remember_action_context(&mut self) {
+    pub(crate) fn remember_action_context(&mut self) {
         let item = self.editor.scene.selection.mode == Mode::Item;
         let (center, axis) = DefaultsPreferences::remembered(self.editor.action_context);
         let d = &mut self.defaults_preferences;
@@ -340,7 +411,7 @@ impl super::Operandi {
     /// on. Nothing selected in a component mode means the tools act on the
     /// whole mesh, so it reads "All 482 Polygons"; otherwise "3 of 482
     /// Polygons".
-    pub(super) fn selection_summary(&self) -> String {
+    pub(crate) fn selection_summary(&self) -> String {
         let scene = &self.editor.scene;
         let s = &scene.selection;
         // Just the selected count ("3 Polygons"), or "All Polygons" when
@@ -364,6 +435,14 @@ impl super::Operandi {
         if scene.active().is_none() {
             return "No active mesh".into();
         }
+        // Picks on a Mesh Stack's result (MSS-30) count as the selection.
+        if let Some(st) = self.editor.stack_selection() {
+            return match s.mode {
+                Mode::Vertex => counted(st.vertices.len(), "Vertex", "Vertices"),
+                Mode::Edge => counted(st.edges.len(), "Edge", "Edges"),
+                _ => counted(st.faces.len(), "Polygon", "Polygons"),
+            };
+        }
         match s.mode {
             Mode::Vertex => counted(s.vertices.len(), "Vertex", "Vertices"),
             Mode::Edge => counted(s.edges.len(), "Edge", "Edges"),
@@ -372,7 +451,7 @@ impl super::Operandi {
     }
     /// `item`'s edges, cached per mesh: listing them costs several ms on a
     /// large mesh, too much to repeat every frame.
-    pub(super) fn mesh_edges(
+    pub(crate) fn mesh_edges(
         &self,
         item: &operandi_core::scene::Item,
     ) -> std::sync::Arc<Vec<(u32, u32)>> {
@@ -394,13 +473,13 @@ impl super::Operandi {
     /// remembered number, not a pass. Items with a Mesh Stack count the result
     /// the views draw (MO-01). The graphics memory watch counts the same way
     /// (PREF-Q21, Jason 2026-11-13: triangles).
-    pub(super) fn drawn_triangles(&self) -> u64 {
+    pub(crate) fn drawn_triangles(&self) -> u64 {
         self.drawn_triangles_where(|_| true)
     }
     /// [`Self::drawn_triangles`] for the items `count` picks: the
     /// Statistics panel's Drawn (GPU) Active and Background rows read the
     /// same count (statistics_ui.rs).
-    pub(super) fn drawn_triangles_where(&self, count: impl Fn(u64) -> bool) -> u64 {
+    pub(crate) fn drawn_triangles_where(&self, count: impl Fn(u64) -> bool) -> u64 {
         // Items with a Mesh Stack draw their result; that scene is only built
         // when some item has a stack.
         let shown = self
@@ -425,7 +504,7 @@ impl super::Operandi {
             .sum()
     }
     /// The readout lines the 3D views show, top to bottom.
-    pub(super) fn overlay_lines(&self, r: Rect) -> Vec<String> {
+    pub(crate) fn overlay_lines(&self, r: Rect) -> Vec<String> {
         let o = self.defaults_preferences.overlays;
         let scene = &self.editor.scene;
         let mut lines = Vec::new();
@@ -451,7 +530,7 @@ impl super::Operandi {
             let mut kinds = std::collections::BTreeSet::new();
             for i in scene.items.iter().filter(|i| scene.shows(i)) {
                 let summary = i.mesh.face_summary();
-                if summary.smooth < i.mesh.faces.len() {
+                if summary.smooth < i.mesh.polygon_count() {
                     kinds.insert(false);
                 }
                 if summary.smooth > 0 {
@@ -507,9 +586,11 @@ impl super::Operandi {
         }
         // Always shown: some items are graphics memory stand-ins.
         lines.extend(self.gpu_memory.note());
+        // ...and some are still to be built (a big scene fills in).
+        lines.extend(self.gpu_memory.fill.note());
         lines
     }
-    pub(super) fn draw_overlays(&self, painter: &Painter, r: Rect) {
+    pub(crate) fn draw_overlays(&self, painter: &Painter, r: Rect) {
         // SN2-43b: the unsnapped reticle, where the point would be without
         // snapping, while a snapping drag runs.
         if let Some(point) = self.snap_reticle
@@ -559,16 +640,55 @@ impl super::Operandi {
                 color,
             );
         }
+        self.draw_fill_bar(painter, r);
+    }
+
+    /// While a big scene fills in (gpu_memory.rs `Fill`), a thin bar under
+    /// its "Loading" line shows how much of the view is built, so a just
+    /// opened file never looks stuck.
+    fn draw_fill_bar(&self, painter: &Painter, r: Rect) {
+        /// The bar's size and its gap from the view's lower right corner,
+        /// in points: as wide as a typical "Loading" line, under it.
+        const WIDTH: f32 = 180.;
+        const HEIGHT: f32 = 3.;
+        const MARGIN: f32 = 10.;
+        const BELOW_TEXT: f32 = 6.;
+        let Some(filled) = self.gpu_memory.fill.filled() else {
+            return;
+        };
+        let right = r.right() - MARGIN;
+        let top = r.bottom() - BELOW_TEXT;
+        let track = Rect::from_min_max(
+            egui::pos2(right - WIDTH, top),
+            egui::pos2(right, top + HEIGHT),
+        );
+        painter.rect_filled(track, 1., crate::theme::field());
+        let done = Rect::from_min_max(
+            track.min,
+            egui::pos2(track.left() + WIDTH * filled, track.bottom()),
+        );
+        painter.rect_filled(done, 1., crate::theme::text());
     }
 
     /// Preferences > Defaults > Tool Settings.
-    pub(super) fn tool_settings_page(&mut self, ui: &mut egui::Ui) {
+    pub(crate) fn tool_settings_page(&mut self, ui: &mut egui::Ui) {
         let before = self.defaults_preferences.clone();
         let d = &mut self.defaults_preferences;
         use crate::form::rows;
         let dd = DefaultsPreferences::default();
-        let centers: Vec<_> = Center::ALL.iter().map(|&c| (c, c.label())).collect();
-        let axes: Vec<_> = Axis::ALL.iter().map(|&a| (a, a.label())).collect();
+        // The Action Center table's lists (action_center_modes.rs). An
+        // explicit Work Plane axis from an older file stays listed while
+        // it is the value.
+        let centers: Vec<_> = Center::all().into_iter().map(|c| (c, c.label())).collect();
+        let axes: Vec<_> = Axis::all()
+            .into_iter()
+            .chain(
+                [d.component_axis, d.item_axis]
+                    .into_iter()
+                    .filter(|a| matches!(a, Axis::WorkPlane(_))),
+            )
+            .map(|a| (a, a.label()))
+            .collect();
         rows::section(ui, "Tool Settings", false, |ui| {
             rows::choice_d(
                 ui,
@@ -622,7 +742,7 @@ impl super::Operandi {
         self.save_defaults(before);
     }
     /// Preferences > Display > 3D Information Overlays.
-    pub(super) fn overlays_page(&mut self, ui: &mut egui::Ui) {
+    pub(crate) fn overlays_page(&mut self, ui: &mut egui::Ui) {
         let before = self.defaults_preferences.clone();
         let o = &mut self.defaults_preferences.overlays;
         use crate::form::rows;
@@ -675,7 +795,7 @@ impl super::Operandi {
         self.save_defaults(before);
     }
     /// Preferences > Defaults > Scene Save/Export.
-    pub(super) fn file_info_page(&mut self, ui: &mut egui::Ui) {
+    pub(crate) fn file_info_page(&mut self, ui: &mut egui::Ui) {
         let before = self.defaults_preferences.clone();
         let d = &mut self.defaults_preferences;
         use crate::form::rows;
@@ -706,7 +826,7 @@ impl super::Operandi {
     }
     /// Preferences > Defaults > Application, below Undo: names new things
     /// get, the Default Scene and the colour picker.
-    pub(super) fn application_defaults_ui(&mut self, ui: &mut egui::Ui) {
+    pub(crate) fn application_defaults_ui(&mut self, ui: &mut egui::Ui) {
         let before = self.defaults_preferences.clone();
         let mut choose = false;
         let d = &mut self.defaults_preferences;
@@ -809,12 +929,12 @@ impl super::Operandi {
             }
         }
     }
-    pub(super) fn set_default_scene(&mut self, path: std::path::PathBuf) {
+    pub(crate) fn set_default_scene(&mut self, path: std::path::PathBuf) {
         let before = self.defaults_preferences.clone();
         self.defaults_preferences.default_scene = path.display().to_string();
         self.save_defaults(before);
     }
-    pub(super) fn save_defaults(&mut self, before: DefaultsPreferences) {
+    pub(crate) fn save_defaults(&mut self, before: DefaultsPreferences) {
         if self.defaults_preferences == before {
             return;
         }
@@ -843,9 +963,9 @@ mod tests {
     #[test]
     fn action_defaults_follow_the_starting_mode() {
         let mut a = Operandi::empty();
-        a.defaults_preferences.component_center = Center::Selection;
-        a.defaults_preferences.component_axis = Axis::WorkPlaneXy;
-        a.defaults_preferences.item_center = Center::Origin;
+        a.defaults_preferences.component_center = Center::Rule(CentreRule::Selection);
+        a.defaults_preferences.component_axis = Axis::WorkPlane(2);
+        a.defaults_preferences.item_center = Center::Rule(CentreRule::Origin);
         a.apply_tool_defaults();
         assert_eq!(a.editor.action_context.center, CenterMode::Selection);
         assert_eq!(a.editor.action_context.axis, AxisOrientation::Workplane(2));
@@ -878,7 +998,7 @@ mod tests {
             snapping_state: true,
         };
         a.editor.scene.selection.mode = Mode::Polygon;
-        a.editor.scene.selection.faces = vec![0, 1];
+        a.editor.scene.selection.faces = vec![0, 1].into();
         let lines = a.overlay_lines(r);
         assert_eq!(lines[0], "2 Polygons");
         assert_eq!(lines[1], "GL: 12");
@@ -900,14 +1020,14 @@ mod tests {
         let s = &mut a.editor.scene.selection;
         s.mode = Mode::Polygon;
         assert_eq!(a.selection_summary(), "All Polygons", "nothing selected");
-        a.editor.scene.selection.faces = vec![0];
+        a.editor.scene.selection.faces = vec![0].into();
         assert_eq!(a.selection_summary(), "1 Polygon");
         a.editor.scene.selection.mode = Mode::Vertex;
-        a.editor.scene.selection.vertices = vec![0, 1, 2];
+        a.editor.scene.selection.vertices = vec![0, 1, 2].into();
         assert_eq!(a.selection_summary(), "3 Vertices");
         a.editor.scene.selection.mode = Mode::Edge;
         assert_eq!(a.selection_summary(), "All Edges");
-        a.editor.scene.selection.edges = vec![(0, 1)];
+        a.editor.scene.selection.edges = vec![(0, 1)].into();
         assert_eq!(a.selection_summary(), "1 Edge");
         a.editor.scene.selection.mode = Mode::Item;
         let name = a.editor.scene.active().unwrap().name.clone();
@@ -1010,7 +1130,7 @@ mod tests {
         assert_eq!(old.author, "Jason");
         assert_eq!(old.default_part, "Default");
         let p = DefaultsPreferences {
-            item_axis: Axis::Selection,
+            item_axis: Axis::Rule(AxisRule::Selection),
             author: "Jason".into(),
             default_part: "Panel".into(),
             overlays: Overlays {

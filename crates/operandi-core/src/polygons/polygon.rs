@@ -40,9 +40,11 @@ impl Mesh {
     pub(crate) fn polygon_regions(&self, selected: &[u32], grouped: bool) -> Result<Vec<Region>> {
         self.polygon_regions_with(selected, grouped, false)
     }
-    /// As [`Mesh::polygon_regions`], and a grouped region may be a whole
-    /// closed surface with no border (Polygon Bevel, GitHub #85): it has
-    /// no walls to build and only shifts.
+    /// As [`Mesh::polygon_regions`], with Polygon Bevel's two allowances.
+    /// A grouped region may be a whole closed surface with no border
+    /// (GitHub #85): it has no walls to build and only shifts. And grouped
+    /// regions may touch at only a corner point (PB-CT-01): they stay
+    /// separate regions, as with Group Polygons off.
     pub(crate) fn polygon_regions_allowing_closed(
         &self,
         selected: &[u32],
@@ -54,7 +56,7 @@ impl Mesh {
         &self,
         selected: &[u32],
         grouped: bool,
-        allow_closed: bool,
+        for_bevel: bool,
     ) -> Result<Vec<Region>> {
         self.validate()?;
         self.require_surface_elements()?;
@@ -124,7 +126,9 @@ impl Mesh {
                 .iter()
                 .flat_map(|&f| self.faces[f].vertices.iter().copied())
                 .collect();
-            if grouped && vertices.iter().any(|v| region_vertices.contains(v)) {
+            // PB-CT-01: Polygon Bevel takes regions that touch at only a
+            // corner point and bevels each on its own.
+            if grouped && !for_bevel && vertices.iter().any(|v| region_vertices.contains(v)) {
                 return Err(
                     "Selected islands touch only at a vertex; choose separate valid regions".into(),
                 );
@@ -159,7 +163,7 @@ impl Mesh {
                     );
                 }
             }
-            let closed_ok = allow_closed && grouped && boundary.is_empty() && faces.len() > 1;
+            let closed_ok = for_bevel && grouped && boundary.is_empty() && faces.len() > 1;
             if incoming != outgoing || (boundary.is_empty() && !closed_ok) {
                 return Err("Selected region needs closed, unbranched boundary loops".into());
             }

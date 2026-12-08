@@ -1,10 +1,10 @@
 //! The Statistics panel (statistics_ui.rs): drawn on the shared tree list,
 //! counted off the UI thread, + / − clicked in the real list, every Sel
 //! cell following the selection, undo and redo.
-use super::tests::box_app;
-use super::*;
 use crate::panel_registry::{Category, PanelKind, REGISTRY};
 use crate::statistics_ui::{Entry, statistics_spec};
+use crate::tests::box_app;
+use crate::*;
 use eframe::egui::PointerButton;
 use operandi_core::statistics::{Kind, Row};
 

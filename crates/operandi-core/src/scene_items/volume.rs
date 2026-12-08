@@ -11,10 +11,11 @@
 //! Steps, Emission, Temp Min / Max, Density Cutoff).
 //!
 //! Provisional (VDB-Q1 in docs/SPECIFICATION_QUESTIONS.md): channel names,
-//! defaults and the panel are Operandi's own; rendering in Cycles,
-//! sequences and cage deformation come later.
+//! defaults and the panel are Operandi's own; rendering in Cycles and
+//! sequences come later. Deformers and a proxy mesh bend the volume
+//! without touching its voxels (volume_stack.rs, VDB-Q2).
 use crate::Result;
-use crate::scene::{Item, Scene, Transform};
+use crate::scene::{Scene, Transform};
 use glam::{DMat4, DVec3};
 use serde::{Deserialize, Serialize};
 
@@ -113,13 +114,38 @@ pub struct Volume {
     /// 0 is a flat flame colour, 1 the blackbody ramp.
     pub blackbody: f64,
     pub exposure: f64,
+    /// Gamma on the volume's light (VDBKit `vdbGamma`); 1 leaves it as
+    /// it is, higher lifts the dim parts.
+    #[serde(skip_serializing_if = "is_one")]
+    pub gamma: f64,
     /// Offsets each ray's start a little, which hides banding.
     pub jitter: bool,
+    /// The file is one frame of a numbered cache (`smoke.0042.vdb`): the
+    /// volume shows the frame at the scene's current frame plus
+    /// `frame_offset` (volume_sequence.rs).
+    #[serde(skip_serializing_if = "is_false")]
+    pub sequence: bool,
+    /// Added to the scene's frame to pick the cache's frame.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub frame_offset: i64,
+    /// Sequence frames kept read beside the shown one, so playing back
+    /// and scrubbing don't read them again (VDBKit `vdbCacheFrames`).
+    #[serde(skip_serializing_if = "is_default_cache")]
+    pub cache_frames: u32,
     /// The box the volume filled when it was last read, in the item's own
     /// space (`[min, max]`), so the item frames and shows where it is
     /// before (or without) the file.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bounds: Option<[DVec3; 2]>,
+    /// The proxy mesh item the volume follows (Skin, Wrap or any stack on
+    /// it), 0 for none (volume_stack.rs). Left out of the file when 0, so
+    /// a scene without one still opens in a version 71 build.
+    #[serde(skip_serializing_if = "is_no_item")]
+    pub proxy: u64,
+}
+
+fn is_no_item(v: &u64) -> bool {
+    *v == 0
 }
 
 impl Default for Volume {
@@ -149,10 +175,32 @@ impl Default for Volume {
             temp_max: 1.0,
             blackbody: 1.0,
             exposure: 1.0,
+            gamma: 1.0,
             jitter: true,
+            sequence: false,
+            frame_offset: 0,
+            cache_frames: DEFAULT_CACHE_FRAMES,
             bounds: None,
+            proxy: 0,
         }
     }
+}
+
+/// Sequence frames kept read by default, and the most allowed.
+pub const DEFAULT_CACHE_FRAMES: u32 = 16;
+pub const MAX_CACHE_FRAMES: u32 = 512;
+
+fn is_one(v: &f64) -> bool {
+    *v == 1.0
+}
+fn is_false(b: &bool) -> bool {
+    !*b
+}
+fn is_zero(v: &i64) -> bool {
+    *v == 0
+}
+fn is_default_cache(v: &u32) -> bool {
+    *v == DEFAULT_CACHE_FRAMES
 }
 
 /// Largest Ray Steps and Shadow Steps (the shader's loop bounds).
@@ -175,6 +223,7 @@ impl Volume {
             self.temp_max,
             self.blackbody,
             self.exposure,
+            self.gamma,
         ]
         .iter()
         .chain(&self.smoke_color)
@@ -195,6 +244,15 @@ impl Volume {
         }
         if self.shadow_steps > MAX_SHADOW_STEPS {
             return Err(format!("Shadow Steps must be at most {MAX_SHADOW_STEPS}"));
+        }
+        if !(0.1..=10.0).contains(&self.gamma) {
+            return Err("Gamma must be between 0.1 and 10".into());
+        }
+        if self.cache_frames > MAX_CACHE_FRAMES {
+            return Err(format!("Cache Frames must be at most {MAX_CACHE_FRAMES}"));
+        }
+        if self.frame_offset.abs() > 1_000_000 {
+            return Err("Frame Offset is out of range".into());
         }
         if self.max_memory < 16 || self.max_memory > 65536 {
             return Err("Max Memory must be between 16 and 65536 MiB".into());
@@ -250,6 +308,18 @@ impl Volume {
             glam::DVec4::W,
         );
         DMat4::from_scale(DVec3::splat(self.unit_scale)) * swap * DMat4::from_translation(-centre)
+    }
+
+    /// The bricks' texel space (texel i's centre at i + 0.5, the box from
+    /// 0 to [`Bricks::texel_dims`](crate::volume_bricks::Bricks::texel_dims))
+    /// into the item's own space: what the viewport ray marches in, and
+    /// what the deformers' lattice is laid out in (volume_stack.rs).
+    pub fn box_to_item(&self, bricks: &crate::volume_bricks::Bricks) -> DMat4 {
+        let stride = f64::from(bricks.stride);
+        let texel_to_index = DMat4::from_translation(bricks.origin.as_dvec3())
+            * DMat4::from_scale(DVec3::splat(stride))
+            * DMat4::from_translation(DVec3::splat(-0.5));
+        self.placement(bricks.file_bounds) * bricks.index_to_world * texel_to_index
     }
 
     /// `file_bounds` placed in the item's space (the box of its corners).
@@ -311,7 +381,7 @@ impl VolumeSource {
     }
 }
 
-impl Item {
+impl crate::ItemData {
     /// A VDB Volume item.
     pub fn is_volume(&self) -> bool {
         self.volume.is_some()
@@ -329,7 +399,7 @@ impl Scene {
         let name = self.free_name(VOLUME_NAME);
         let id = self.next_id;
         self.next_id += 1;
-        self.items.push(Item {
+        self.items.push(crate::Item::from(crate::ItemData {
             id,
             name,
             visible: true,
@@ -356,7 +426,9 @@ impl Scene {
             instance_of: None,
             replicator: None,
             multires: None,
-        });
+            usd_origin: None,
+            reference: None,
+        }));
         Ok(id)
     }
 

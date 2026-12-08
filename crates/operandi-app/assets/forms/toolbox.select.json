@@ -10,36 +10,43 @@
     },
     {
       "command": "Select All",
+      "compactIcon": "select-all",
       "label": "All",
       "tooltip": "All · Shortcut: {shortcut}"
     },
     {
       "command": "Invert",
+      "compactIcon": "select-invert",
       "label": "Invert",
       "tooltip": "Invert · Shortcut: {shortcut}"
     },
     {
       "command": "Connected",
+      "compactIcon": "select-connected",
       "label": "Connected",
       "tooltip": "Connected · needs a selection · Shortcut: {shortcut}"
     },
     {
       "command": "Invert Connected",
+      "compactIcon": "select-invert-connected",
       "label": "Invert Connected",
       "tooltip": "Invert Connected · Shortcut: {shortcut}"
     },
     {
       "command": "Grow",
+      "compactIcon": "select-grow",
       "label": "Grow",
       "tooltip": "Grow · needs a selection · Shortcut: {shortcut}"
     },
     {
       "command": "Shrink",
+      "compactIcon": "select-shrink",
       "label": "Shrink",
       "tooltip": "Shrink · needs a selection · Shortcut: {shortcut}"
     },
     {
       "command": "Close Loop",
+      "compactIcon": "select-close-loop",
       "label": "Close Loop",
       "tooltip": "Close Loop · needs a selection: two neighbouring polygons · Shortcut: {shortcut}"
     },
@@ -48,30 +55,36 @@
     },
     {
       "command": "Loop",
+      "compactIcon": "select-loop",
       "label": "Loop",
       "tooltip": "Loop · needs a selection: one edge, one polygon, or two neighbouring vertices · Shortcut: {shortcut}"
     },
     {
       "command": "Next Loop",
+      "compactIcon": "select-next-loop",
       "label": "Next Loop",
       "tooltip": "Next Loop · needs a selection: an edge or polygon loop (use Loop first) · Shortcut: {shortcut}"
     },
     {
       "command": "Previous Loop",
+      "compactIcon": "select-previous-loop",
       "label": "Previous Loop",
       "tooltip": "Previous Loop · needs a selection: an edge or polygon loop (use Loop first) · Shortcut: {shortcut}"
     },
     {
       "command": "Ring",
+      "compactIcon": "select-ring",
       "label": "Ring",
       "tooltip": "Ring · needs a selection: one or more edges · Shortcut: {shortcut}"
     },
     {
       "command": "Conditional Loop",
+      "compactIcon": "select-conditional-loop",
       "label": "Conditional Loop"
     },
     {
       "command": "Conditional Loop Tool",
+      "compactIcon": "select-conditional-loop-tool",
       "label": "Conditional Loop Tool"
     },
     {
@@ -82,11 +95,13 @@
     },
     {
       "command": "Select More",
+      "compactIcon": "select-more",
       "label": "More",
       "tooltip": "More · Shortcut: {shortcut}"
     },
     {
       "command": "Select Less",
+      "compactIcon": "select-less",
       "label": "Less",
       "tooltip": "Less · Shortcut: {shortcut}"
     },
@@ -105,46 +120,56 @@
           }
         ]
       },
+      "compactIcon": "convert-to-polygons",
       "label": "Convert",
       "tooltip": "Convert · change the selection to vertices, edges or polygons"
     },
     {
       "command": "Boundary",
+      "compactIcon": "select-boundary",
       "label": "Boundary",
       "tooltip": "Boundary · Shortcut: {shortcut}"
     },
     {
       "command": "Select Symmetrical",
+      "compactIcon": "select-symmetrical",
       "label": "Symmetrical",
       "tooltip": "Symmetrical · select the mirror partners of the selection · Shortcut: {shortcut}"
     },
     {
       "command": "Coplanar Polygons Tool",
+      "compactIcon": "select-coplanar-tool",
       "label": "Coplanar Polygons Tool"
     },
     {
       "command": "Coplanar Edges...",
+      "compactIcon": "select-coplanar-edges",
       "label": "Coplanar Edges..."
     },
     {
       "command": "Colinear Vertices...",
+      "compactIcon": "select-colinear",
       "label": "Colinear Vertices..."
     },
     {
       "command": "Select Between",
+      "compactIcon": "select-between",
       "label": "Between",
       "tooltip": "Between · Shortcut: {shortcut}"
     },
     {
       "command": "Shortest Path",
+      "compactIcon": "select-shortest-path",
       "label": "Shortest Path"
     },
     {
       "command": "Diagonal...",
+      "compactIcon": "select-diagonal",
       "label": "Diagonal..."
     },
     {
       "command": "Sharp...",
+      "compactIcon": "select-sharp",
       "label": "Sharp..."
     },
     {
@@ -168,18 +193,22 @@
           },
           {
             "command": "select.editSet",
+            "compactIcon": "selection-set-assign",
             "label": "Assign Selection Set..."
           },
           {
             "command": "select.convertGroup",
+            "compactIcon": "selection-set-group",
             "label": "Create Selection Set Group..."
           },
           {
             "command": "select.useSet",
+            "compactIcon": "selection-set-use",
             "label": "Use Selection Set..."
           },
           {
             "command": "select.deleteSet",
+            "compactIcon": "selection-set-delete",
             "label": "Delete Selection Set..."
           }
         ]
@@ -190,6 +219,7 @@
     },
     {
       "command": "Lazy Selection",
+      "compactIcon": "select-lazy",
       "label": "Lazy Selection"
     }
   ]

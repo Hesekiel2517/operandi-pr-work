@@ -16,6 +16,10 @@
 //! non-zero, writes nothing or runs past its time limit fails the import
 //! with its last error lines; Operandi itself is untouched.
 //!
+//! While it works a helper may print `progress: <0..1> <stage>` lines;
+//! [`run_watched`] passes them on and stops the helper on Cancel
+//! (kit_progress.rs).
+//!
 //! A Kits folder's importers are replaced as a whole whenever its kits are
 //! loaded, turned on or off ([`load`], [`replace_kit_importers`]). The
 //! table is one per process, keyed by Kits folder: several apps in one
@@ -24,7 +28,9 @@
 use crate::Result;
 use crate::interchange::Imported;
 use crate::kit_folder::{FoundKit, KitState};
-use crate::kit_manifest::this_platform;
+use crate::kit_manifest::{MeshOpField, this_platform};
+use crate::kit_progress::{self, ImportWatch};
+use crate::kit_structure::{INCLUDE_OPTION, KitStructure};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::RwLock;
@@ -47,6 +53,72 @@ pub struct KitImporter {
     /// The helper program, inside `kit_dir`.
     pub helper: PathBuf,
     pub timeout: Duration,
+    /// Its `[[importer.option]]` values, in dialog order.
+    pub options: Vec<MeshOpField>,
+    /// Its helper answers `structure` (kit_structure.rs): the person picks
+    /// parts, and the import gets the option `include`.
+    pub structure: bool,
+}
+
+/// An import's option values by key (`{"subd": true}`).
+pub type OptionValues = serde_json::Map<String, serde_json::Value>;
+
+impl KitImporter {
+    /// Every option at its default.
+    pub fn default_options(&self) -> OptionValues {
+        self.options
+            .iter()
+            .filter_map(|f| Some((f.key.clone(), crate::kit_fields::default_value(f).ok()?)))
+            .collect()
+    }
+
+    /// `given` checked against the options: an unknown key or a value that
+    /// doesn't fit its kind is an error; a key left out takes its default.
+    pub fn complete_options(&self, given: &OptionValues) -> Result<OptionValues> {
+        let include = given.get(INCLUDE_OPTION).filter(|_| self.structure);
+        if let Some(list) = include
+            && !list
+                .as_array()
+                .is_some_and(|a| a.iter().all(serde_json::Value::is_string))
+        {
+            return Err(format!(
+                "{}: {INCLUDE_OPTION} must be a list of part ids",
+                self.label
+            ));
+        }
+        if let Some(key) = given.keys().find(|k| {
+            !self.options.iter().any(|f| &f.key == *k) && !(self.structure && *k == INCLUDE_OPTION)
+        }) {
+            let known: Vec<&str> = self.options.iter().map(|f| f.key.as_str()).collect();
+            return Err(if known.is_empty() {
+                format!("{} takes no options (got {key})", self.label)
+            } else {
+                format!(
+                    "{} has no option {key} (it has {})",
+                    self.label,
+                    known.join(", ")
+                )
+            });
+        }
+        let mut values = self.default_options();
+        for field in &self.options {
+            if let Some(v) = given.get(&field.key) {
+                // Whole numbers typed for a float option are fine.
+                let v = match (field.kind.as_str(), v.as_i64()) {
+                    ("distance" | "angle" | "percent" | "number", Some(i)) => {
+                        serde_json::json!(i as f64)
+                    }
+                    _ => v.clone(),
+                };
+                crate::kit_fields::check_value(field, &v)?;
+                values.insert(field.key.clone(), v);
+            }
+        }
+        if let Some(list) = include {
+            values.insert(INCLUDE_OPTION.into(), list.clone());
+        }
+        Ok(values)
+    }
 }
 
 static IMPORTERS: RwLock<Vec<KitImporter>> = RwLock::new(Vec::new());
@@ -177,6 +249,8 @@ pub fn load(kits: &[FoundKit], state: &KitState) -> LoadReport {
                 output: decl.output.clone(),
                 helper,
                 timeout: Duration::from_secs(decl.timeout_seconds),
+                options: decl.options.clone(),
+                structure: decl.structure,
             });
         }
     }
@@ -186,46 +260,149 @@ pub fn load(kits: &[FoundKit], state: &KitState) -> LoadReport {
 /// Most error lines of a failed helper shown to the user.
 const ERROR_LINES: usize = 6;
 
-/// Import `input` with a kit's helper (helper protocol 1). Nothing is
-/// published on error; the helper's scratch folder is always removed.
+/// Import `input` with a kit's helper (helper protocol 1), its options at
+/// their defaults. Nothing is published on error; the helper's scratch
+/// folder is always removed.
 pub fn run(importer: &KitImporter, input: &Path) -> Result<Imported> {
+    run_watched(
+        importer,
+        input,
+        &importer.default_options(),
+        &ImportWatch::new(),
+    )
+}
+
+/// [`run`] with these option values ([`KitImporter::complete_options`]
+/// checks and completes them), reporting the helper's `progress:` lines to
+/// `watch` while it works and stopping it when `watch` is canceled
+/// (kit_progress.rs). Run it off the main thread when a window shows
+/// `watch`.
+pub fn run_watched(
+    importer: &KitImporter,
+    input: &Path,
+    options: &OptionValues,
+    watch: &ImportWatch,
+) -> Result<Imported> {
+    let options = importer.complete_options(options)?;
     let scratch = scratch_dir()?;
-    let result = run_in(importer, input, &scratch);
+    let result = run_in(importer, input, &options, &scratch, watch);
     let _ = std::fs::remove_dir_all(&scratch);
     result
 }
 
-fn run_in(importer: &KitImporter, input: &Path, scratch: &Path) -> Result<Imported> {
-    let who = &importer.kit_name;
+/// The tree of `input` from an importer with `structure = true`
+/// (kit_structure.rs): `<helper> structure <input> <scratch>/structure.json`,
+/// with its option values at their defaults, watched and stoppable like an
+/// import.
+pub fn read_structure(
+    importer: &KitImporter,
+    input: &Path,
+    watch: &ImportWatch,
+) -> Result<KitStructure> {
+    if !importer.structure {
+        return Err(format!("{} lists no parts to choose", importer.label));
+    }
+    let scratch = scratch_dir()?;
+    let output = scratch.join("structure.json");
+    let result = run_helper(
+        importer,
+        "structure",
+        input,
+        &output,
+        &importer.default_options(),
+        &scratch,
+        watch,
+    )
+    .and_then(|_| {
+        let text = std::fs::read_to_string(&output).map_err(|e| e.to_string())?;
+        KitStructure::parse(&text).map_err(|e| format!("{}: {e}", importer.kit_name))
+    });
+    let _ = std::fs::remove_dir_all(&scratch);
+    result
+}
+
+/// The file the helper reads its option values from, in its scratch
+/// folder; `OPERANDI_KIT_OPTIONS` names it.
+pub const OPTIONS_FILE: &str = "options.json";
+
+fn run_in(
+    importer: &KitImporter,
+    input: &Path,
+    options: &OptionValues,
+    scratch: &Path,
+    watch: &ImportWatch,
+) -> Result<Imported> {
     // Named after the input, so imported items get the file's name.
     let stem = input
         .file_stem()
         .map(|s| s.to_string_lossy().into_owned())
         .unwrap_or_else(|| "Import".into());
     let output = scratch.join(format!("{stem}.{}", importer.output));
+    let stdout = run_helper(importer, "import", input, &output, options, scratch, watch)?;
+    let mut imported = crate::interchange::import(&output)?;
+    let mut notes: Vec<String> = stdout
+        .lines()
+        .filter_map(|l| l.strip_prefix("note:"))
+        .map(|n| n.trim().to_owned())
+        .filter(|n| !n.is_empty())
+        .collect();
+    notes.append(&mut imported.notes);
+    imported.notes = notes;
+    Ok(imported)
+}
+
+/// Runs `<helper> <verb> <input> <output>` in `scratch` and waits for it
+/// (watched, stoppable, timed out); returns its stdout. An error when it
+/// fails or writes no `output`.
+fn run_helper(
+    importer: &KitImporter,
+    verb: &str,
+    input: &Path,
+    output: &Path,
+    options: &OptionValues,
+    scratch: &Path,
+    watch: &ImportWatch,
+) -> Result<String> {
+    let who = &importer.kit_name;
     let out_log = scratch.join("helper-stdout.txt");
     let err_log = scratch.join("helper-stderr.txt");
     let file = |p: &Path| std::fs::File::create(p).map_err(|e| e.to_string());
     let input = std::path::absolute(input).map_err(|e| e.to_string())?;
-    let mut child = Command::new(&importer.helper)
-        .arg("import")
+    // Always written, so a helper can rely on it: an importer without
+    // options gets {}.
+    let options_file = scratch.join(OPTIONS_FILE);
+    let json = serde_json::to_vec_pretty(options).map_err(|e| e.to_string())?;
+    std::fs::write(&options_file, json)
+        .map_err(|e| format!("Can't write {}: {e}", options_file.display()))?;
+    let mut command = Command::new(&importer.helper);
+    // Its own process group, so Cancel stops the helper's workers too.
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(&mut command, 0);
+    let mut child = command
+        .arg(verb)
         .arg(&input)
-        .arg(&output)
+        .arg(output)
         .current_dir(&importer.kit_dir)
         .env("OPERANDI_KIT_PROTOCOL", HELPER_PROTOCOL.to_string())
         .env("OPERANDI_KIT_DIR", &importer.kit_dir)
+        .env("OPERANDI_KIT_OPTIONS", &options_file)
         .stdin(Stdio::null())
         .stdout(file(&out_log)?)
         .stderr(file(&err_log)?)
         .spawn()
         .map_err(|e| format!("{who}: can't start its helper program: {e}"))?;
     let started = Instant::now();
+    let mut tail = kit_progress::OutputTail::default();
     let status = loop {
+        kit_progress::report(watch, &tail.new_lines(&out_log));
         match child.try_wait().map_err(|e| e.to_string())? {
             Some(status) => break status,
+            None if watch.is_canceled() => {
+                kit_progress::stop(&mut child);
+                return Err(format!("{who}: the import was canceled; nothing changed"));
+            }
             None if started.elapsed() >= importer.timeout => {
-                let _ = child.kill();
-                let _ = child.wait();
+                kit_progress::stop(&mut child);
                 return Err(format!(
                     "{who}: the import took longer than {} s and was stopped",
                     importer.timeout.as_secs()
@@ -251,16 +428,7 @@ fn run_in(importer: &KitImporter, input: &Path, scratch: &Path) -> Result<Import
     if !output.is_file() {
         return Err(format!("{who}: the helper finished but wrote no file"));
     }
-    let mut imported = crate::interchange::import(&output)?;
-    let mut notes: Vec<String> = stdout
-        .lines()
-        .filter_map(|l| l.strip_prefix("note:"))
-        .map(|n| n.trim().to_owned())
-        .filter(|n| !n.is_empty())
-        .collect();
-    notes.append(&mut imported.notes);
-    imported.notes = notes;
-    Ok(imported)
+    Ok(stdout)
 }
 
 /// A new, empty folder for one helper run.

@@ -2,10 +2,10 @@
 //! selects it and shows its Frame and Settings tabs; a field drag is one
 //! undo step; a layer click leaves it; Final Color's Denoising is the
 //! render's denoise switch.
-use super::tests::{box_app, draw, pointer};
-use super::*;
 use crate::render_item_ui::{FRAME_TAB, SETTINGS_TAB, TABS};
 use crate::shading_panel::ShaderKey;
+use crate::tests::{box_app, draw, pointer};
+use crate::*;
 
 const SIZE: Vec2 = vec2(1440., 900.);
 
@@ -247,4 +247,90 @@ fn global_illumination_tab_turns_direct_caustics_on() {
     assert_eq!(a.editor.history.undo.len(), steps + 1);
     a.run(Command::Undo);
     assert!(!a.editor.scene.render.direct_caustics.enabled);
+}
+
+#[test]
+fn a_kit_renderer_s_settings_are_rows_under_the_renderer() {
+    // Hydra step H2: a renderer's declared settings (settings as data)
+    // become rows under the Renderer choice, Title Case labels (UIC-111);
+    // a check box click is one Render Settings undo step and is saved for
+    // that renderer only.
+    use operandi_core::kit_render::{
+        self, KitRenderer, RendererSetting, SettingKind, SettingValue,
+    };
+    let setting = |key: &str, label: &str, kind, default| RendererSetting {
+        key: key.into(),
+        label: label.into(),
+        kind,
+        default,
+    };
+    let renderer = KitRenderer {
+        id: "fake.fast".into(),
+        name: "fast".into(),
+        settings: vec![
+            setting(
+                "culling",
+                "Enable tiny prim culling",
+                SettingKind::Bool,
+                SettingValue::Bool(false),
+            ),
+            setting(
+                "maxLights",
+                "Maximum number of lights",
+                SettingKind::Int,
+                SettingValue::Int(16),
+            ),
+            setting(
+                "step",
+                "Step size when raymarching volume",
+                SettingKind::Float,
+                SettingValue::Float(1.0),
+            ),
+        ],
+        unavailable: None,
+        kit_id: "fake".into(),
+        kit_name: "Fake".into(),
+        kit_dir: std::env::temp_dir(),
+        label: "Fast".into(),
+        outputs: vec!["combined".into()],
+        helper: Some(std::env::temp_dir().join("fake-helper")),
+        timeout: std::time::Duration::from_secs(1),
+        cancel_grace: std::time::Duration::from_secs(1),
+        cache_dir: std::env::temp_dir(),
+        env: Vec::new(),
+        live: false,
+    };
+    let _turn = crate::render_kit_tests::TABLE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let (mut a, ctx) = app();
+    let row = render_row(&a).center();
+    click(&mut a, &ctx, row);
+    a.properties_tab = SETTINGS_TAB.into();
+    // Cycles: no renderer settings section.
+    let rects = field_rects(&mut a, &ctx);
+    assert!(!rects.contains_key("Maximum Number of Lights"));
+    kit_render::set_kit_renderers(vec![renderer]);
+    a.execute("operandi.render.renderer name:fake.fast");
+    let rects = field_rects(&mut a, &ctx);
+    for label in [
+        "Enable Tiny Prim Culling",
+        "Maximum Number of Lights",
+        "Step Size when Raymarching Volume",
+    ] {
+        assert!(rects.contains_key(label), "no {label}: {rects:?}");
+    }
+    // The rows come right after the Renderer choice, before Sampling.
+    assert!(rects["Maximum Number of Lights"].top() < rects["Maximum Quality"].top());
+    let steps = a.editor.history.undo.len();
+    let at = rects["Enable Tiny Prim Culling"].center();
+    click(&mut a, &ctx, at);
+    kit_render::set_kit_renderers(Vec::new());
+    assert_eq!(
+        a.editor.scene.render.renderer_settings["fake.fast"]["culling"],
+        SettingValue::Bool(true)
+    );
+    assert_eq!(a.editor.history.undo.len(), steps + 1);
+    a.run(Command::Undo);
+    assert!(a.editor.scene.render.renderer_settings.is_empty());
 }

@@ -557,3 +557,188 @@ fn text_follows_a_linked_curve() {
         matches!(&r.statuses[0], OpStatus::Noted(n) if n.iter().any(|n| n.text.contains("no curves")))
     );
 }
+
+// ---- What the kit had and the first port lacked ----
+//
+// 11. Hyphenate breaks a word that doesn't fit at a dictionary point with
+//     a hyphen, the rest stays the same word on the next line; off, the
+//     word moves whole. An unknown language is a note, not an error.
+// 12. Variable Font draws Lora heavier at a higher Weight without moving
+//     the letters; a static font says so in a note.
+// 13. Effector Tracking moves the letters after an active one aside.
+// 14. File mode reads a Word .docx.
+
+fn line_count(m: &Mesh) -> usize {
+    m.attributes
+        .polygon_sets
+        .keys()
+        .filter(|k| k.starts_with("TypeLine_"))
+        .count()
+}
+
+#[test]
+fn hyphenate_breaks_long_words_at_dictionary_points() {
+    let base = json!({ "text": "Silbentrennung", "frameWidth": 0.5, "size": 0.1 });
+    let mut on = base.clone();
+    on["hyphenEnable"] = json!(true);
+    on["hyphenLang"] = json!("de_DE");
+    let plain = text(base);
+    let hyph = text(on);
+    assert_eq!(line_count(&plain), 1, "without hyphenation it overflows");
+    assert!(line_count(&hyph) >= 2, "hyphenated onto more lines");
+    // One word throughout: no second word set.
+    assert!(!hyph.attributes.polygon_sets.contains_key("TypeWord_001"));
+    // Every line but the last ends in a hyphen; the line stays in the frame.
+    let xs = hyph.vertices.iter().map(|v| v.x).fold(f64::MIN, f64::max);
+    assert!(xs <= 0.5 + 1e-6, "{xs}");
+    // An unknown language: a note, the text still shows.
+    let mut notes = Vec::new();
+    let m = rich(json!({ "text": "Silbentrennung", "frameWidth": 0.5, "hyphenEnable": true, "hyphenLang": "xx" }))
+        .build(&Default::default(), &mut notes)
+        .unwrap();
+    assert!(m.faces.len() > 10);
+    assert!(
+        notes.iter().any(|n| n.contains("hyphenation is off")),
+        "{notes:?}"
+    );
+}
+
+fn rich(values: Value) -> RichTextOp {
+    serde_json::from_value(values).unwrap()
+}
+
+fn area(m: &Mesh) -> f64 {
+    m.faces
+        .iter()
+        .map(|f| {
+            let p: Vec<_> = f.vertices.iter().map(|&v| m.vertices[v as usize]).collect();
+            (0..p.len())
+                .map(|k| {
+                    let (a, b) = (p[k], p[(k + 1) % p.len()]);
+                    a.x * b.y - b.x * a.y
+                })
+                .sum::<f64>()
+                .abs()
+                / 2.
+        })
+        .sum()
+}
+
+#[test]
+fn variable_fonts_draw_letters_heavier_in_place() {
+    let light =
+        text(json!({ "text": "Lora", "fontRegular": "Lora", "vfEnable": true, "vfWeight": 400 }));
+    let heavy =
+        text(json!({ "text": "Lora", "fontRegular": "Lora", "vfEnable": true, "vfWeight": 700 }));
+    assert!(
+        area(&heavy) > area(&light) * 1.1,
+        "{} vs {}",
+        area(&heavy),
+        area(&light)
+    );
+    // The layout stays: the first letter starts where it did.
+    let left = |m: &Mesh| m.vertices.iter().map(|v| v.x).fold(f64::MAX, f64::min);
+    assert!((left(&heavy) - left(&light)).abs() < 0.01);
+    // A static font: a note, nothing breaks.
+    let mut notes = Vec::new();
+    rich(json!({ "text": "Hi", "vfEnable": true, "vfWeight": 700 }))
+        .build(&Default::default(), &mut notes)
+        .unwrap();
+    assert!(
+        notes.iter().any(|n| n.contains("isn't a variable font")),
+        "{notes:?}"
+    );
+}
+
+#[test]
+fn effector_tracking_moves_the_following_letters_aside() {
+    let (mut e, id) = with_base(Mesh::default());
+    add(
+        &mut e,
+        id,
+        ID,
+        json!({ "text": "HHHH", "fxMode": 2, "fxTracking": 0.1, "fxStart": 0.0,
+                "fxDuration": 0.1, "fxStagger": 0.1, "fxEase": false }),
+    );
+    let right = |m: &Mesh| m.vertices.iter().map(|v| v.x).fold(f64::MIN, f64::max);
+    at_time(&mut e, 0.);
+    let before = right(&current(&e, id));
+    at_time(&mut e, 10.);
+    let after = right(&current(&e, id));
+    // Three letters before the last one, each fully active: 0.3 m wider.
+    assert!((after - before - 0.3).abs() < 1e-6, "{before} {after}");
+}
+
+#[test]
+fn file_mode_reads_word_documents() {
+    let dir = std::env::temp_dir().join(format!("typeop-docx-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let xml = r#"<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:rPr><w:b/></w:rPr><w:t>Hi</w:t></w:r></w:p></w:body></w:document>"#;
+    let bytes = interchange_zip(xml);
+    let path = dir.join("label.docx");
+    std::fs::write(&path, bytes).unwrap();
+    let from_file = text(json!({ "source": 1, "filePath": path.to_string_lossy() }));
+    assert_eq!(
+        from_file.faces.len(),
+        text(json!({ "text": "**Hi**" })).faces.len()
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A one-entry zip (stored, no compression) holding `word/document.xml`.
+fn interchange_zip(xml: &str) -> Vec<u8> {
+    let name = b"word/document.xml";
+    let data = xml.as_bytes();
+    let crc = {
+        let mut c = 0xffff_ffffu32;
+        for &b in data {
+            c ^= u32::from(b);
+            for _ in 0..8 {
+                c = if c & 1 == 1 {
+                    (c >> 1) ^ 0xedb8_8320
+                } else {
+                    c >> 1
+                };
+            }
+        }
+        !c
+    };
+    let mut out = Vec::new();
+    let le16 = |v: &mut Vec<u8>, x: u16| v.extend_from_slice(&x.to_le_bytes());
+    let le32 = |v: &mut Vec<u8>, x: u32| v.extend_from_slice(&x.to_le_bytes());
+    le32(&mut out, 0x0403_4b50);
+    for x in [20u16, 0, 0, 0, 0] {
+        le16(&mut out, x);
+    }
+    le32(&mut out, crc);
+    le32(&mut out, data.len() as u32);
+    le32(&mut out, data.len() as u32);
+    le16(&mut out, name.len() as u16);
+    le16(&mut out, 0);
+    out.extend_from_slice(name);
+    out.extend_from_slice(data);
+    let central = out.len() as u32;
+    le32(&mut out, 0x0201_4b50);
+    for x in [20u16, 20, 0, 0, 0, 0] {
+        le16(&mut out, x);
+    }
+    le32(&mut out, crc);
+    le32(&mut out, data.len() as u32);
+    le32(&mut out, data.len() as u32);
+    le16(&mut out, name.len() as u16);
+    for x in [0u16, 0, 0, 0] {
+        le16(&mut out, x);
+    }
+    le32(&mut out, 0);
+    le32(&mut out, 0);
+    out.extend_from_slice(name);
+    let size = out.len() as u32 - central;
+    le32(&mut out, 0x0605_4b50);
+    for x in [0u16, 0, 1, 1] {
+        le16(&mut out, x);
+    }
+    le32(&mut out, size);
+    le32(&mut out, central);
+    le16(&mut out, 0);
+    out
+}

@@ -22,6 +22,8 @@ use crate::command_names;
 
 mod commands;
 mod lookup;
+pub mod scene_sample;
+pub mod scene_snapshot;
 #[cfg(test)]
 mod tests;
 mod tool_ids;

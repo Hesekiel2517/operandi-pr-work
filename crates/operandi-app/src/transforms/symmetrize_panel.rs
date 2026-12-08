@@ -2,16 +2,16 @@
 //! Direction, Merge, Offset, Topology, as one section for the shared form
 //! (UIC-110..117). Live from the start (DX-44), so there is no Apply.
 //! Geometry in `operandi_core::symmetrize_tool`.
-use super::*;
 use crate::form::Unit;
 use crate::live_fields::{check, pick};
 use crate::tool_form::{self as tf, ToolForm};
+use crate::*;
 use operandi_core::SymmetrizeSide;
 
 type Form = ToolForm<Parameters>;
 
 impl Operandi {
-    pub(super) fn symmetrize_form(&self, p: &Parameters, f: &mut Form) {
+    pub(crate) fn symmetrize_form(&self, p: &Parameters, f: &mut Form) {
         let s = &p.duplicate.symmetrize;
         let mut rows = Form::new();
         rows.field(

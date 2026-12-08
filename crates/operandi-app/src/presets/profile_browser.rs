@@ -3,8 +3,8 @@
 //! with Save Profile Preset…, PR-53). Navigation is presentation state; only
 //! an explicit click returns a modeling selection to the caller. Ctrl-click
 //! (Cmd on a Mac) on the picked profile un-picks it (PR-11).
-use super::*;
 use crate::unavailable::Gate;
+use crate::*;
 use operandi_core::Profile;
 #[derive(Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 enum Folder {
@@ -33,7 +33,7 @@ enum Presentation {
 }
 #[derive(Default, serde::Serialize, serde::Deserialize)]
 #[serde(default, deny_unknown_fields)]
-pub(super) struct ProfileBrowser {
+pub(crate) struct ProfileBrowser {
     folder: Folder,
     view: Presentation,
     search: String,
@@ -57,7 +57,7 @@ impl ProfileBrowser {
             self.folder = folder;
         }
     }
-    pub(super) fn load(path: &std::path::Path) -> Self {
+    pub(crate) fn load(path: &std::path::Path) -> Self {
         std::fs::metadata(path)
             .ok()
             .filter(|m| m.len() <= 8192)
@@ -67,7 +67,7 @@ impl ProfileBrowser {
             .map(|b| b.browser)
             .unwrap_or_default()
     }
-    pub(super) fn save(&self, path: &std::path::Path) -> Result<()> {
+    pub(crate) fn save(&self, path: &std::path::Path) -> Result<()> {
         if self.search.len() > 1024 {
             return Err("Profile search exceeds 1024 bytes".into());
         }
@@ -83,11 +83,11 @@ impl ProfileBrowser {
         })
         .map_err(|e| e.to_string())?;
         let temp = path.with_extension(format!("tmp-{}", std::process::id()));
-        super::resource_write::write_bytes(path, &temp, &data).map_err(|e| e.to_string())
+        crate::resource_write::write_bytes(path, &temp, &data).map_err(|e| e.to_string())
     }
     /// Draws the browser. Returns `Some(pick)` when a profile was clicked
     /// (`Some(None)`: the picked one Ctrl/Cmd-clicked, so none).
-    pub(super) fn show(
+    pub(crate) fn show(
         &mut self,
         ui: &mut Ui,
         editors: &mut std::collections::HashSet<Id>,
@@ -227,7 +227,7 @@ impl ProfileBrowser {
 }
 
 /// A profile's thumbnail (PR-53): its points fitted into `plot`, y up.
-pub(super) fn draw_profile(ui: &Ui, plot: Rect, profile: &Profile, colour: Color32) {
+pub(crate) fn draw_profile(ui: &Ui, plot: Rect, profile: &Profile, colour: Color32) {
     let points = profile.points();
     let (lo, hi) = points.iter().fold(
         (glam::DVec2::splat(f64::MAX), glam::DVec2::splat(f64::MIN)),
@@ -269,7 +269,7 @@ pub(super) fn draw_profile(ui: &Ui, plot: Rect, profile: &Profile, colour: Color
         .add(Shape::line(line, Stroke::new(1.5_f32, colour)));
 }
 impl Operandi {
-    pub(super) fn profile_browser_panel(&mut self, ui: &mut Ui) {
+    pub(crate) fn profile_browser_panel(&mut self, ui: &mut Ui) {
         let before = serde_json::to_vec(&self.profile_browser).ok();
         let choice = self.profile_browser.show(
             ui,

@@ -1,9 +1,9 @@
 //! The Duplicate tools in the app (specifications/duplicate-tools): the
 //! Duplicate tab's rows (DS-60), viewport clicks and drags (MR-30/31,
 //! LT-30, CL-20, AR-20..22, RA-20/21), typed fields and the name-map ids.
-use super::tests::{draw, pointer};
-use super::toolbox_form_tests::button_by_line;
-use super::*;
+use crate::tests::{draw, pointer};
+use crate::toolbox_form_tests::button_by_line;
+use crate::*;
 
 /// A 2 x 2 grid of unit quads in XZ (x, z from 0 to 2), seen from the top.
 fn grid_app(ctx: &Context) -> Operandi {
@@ -20,7 +20,7 @@ fn grid_app(ctx: &Context) -> Operandi {
         for i in 0..2u32 {
             let v = j * 3 + i;
             mesh.faces
-                .push(super::tests::face(vec![v, v + 3, v + 4, v + 1]));
+                .push(crate::tests::face(vec![v, v + 3, v + 4, v + 1]));
         }
     }
     a.editor.scene.active_mut().unwrap().mesh = mesh.into();
@@ -168,7 +168,7 @@ fn clone_press_drag_sets_the_step_and_right_drag_the_count() {
     let size = vec2(1440., 900.);
     let mut a = grid_app(&ctx);
     a.run(Command::Mode(Mode::Polygon));
-    a.editor.scene.selection.faces = vec![0];
+    a.editor.scene.selection.faces = vec![0].into();
     draw(&mut a, &ctx, size, vec![]);
     a.activate(Tool::Clone);
     draw(&mut a, &ctx, size, vec![]);
@@ -288,8 +288,8 @@ fn detriangulate_opens_its_dialog_and_ok_is_one_step() {
         .flat_map(|f| {
             let v = &f.vertices;
             [
-                super::tests::face(vec![v[0], v[1], v[2]]),
-                super::tests::face(vec![v[0], v[2], v[3]]),
+                crate::tests::face(vec![v[0], v[1], v[2]]),
+                crate::tests::face(vec![v[0], v[2], v[3]]),
             ]
         })
         .collect();

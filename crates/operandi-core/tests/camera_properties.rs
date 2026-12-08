@@ -143,7 +143,7 @@ fn every_selected_camera_follows() {
     assert_eq!(ids.len(), 2);
     e.scene.selection.mode = Mode::Item;
     e.scene.selection.item = Some(ids[0]);
-    e.scene.selection.also = vec![ids[1]];
+    e.scene.selection.also = vec![ids[1]].into();
     let undo = e.history.undo.len();
     edit(&mut e, ids[0], CameraEdit::FStop(2.0)).unwrap();
     assert_eq!(e.history.undo.len(), undo + 1);

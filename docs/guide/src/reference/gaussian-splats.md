@@ -64,6 +64,8 @@ For **Skin** (bones) or **Wrap**, use a proxy:
 
 The proxy moves first, then the item's own deformers. The splats show unmoved until their first deformation is ready, and the last one stays shown while a newer one is worked out, so dragging a deformer's value stays smooth.
 
+**Bake Deform Sequence...** writes the deformed splats once per frame of the time range, as `<name>.0000.ply`, `<name>.0001.ply` and so on next to the name you pick, for a renderer or viewer that reads splat files. Each frame is posed at its time (keys, a moving falloff, a skinned proxy), and the cleanup applies as in **Bake Cleanup to PLY...**. The scene doesn't change.
+
 **Bake Cleanup to PLY...** writes deformed splats where they show (centre, rotation, size and the first colour band). The item then keeps showing its source with its deformers, so it isn't moved twice.
 
 ### Speed

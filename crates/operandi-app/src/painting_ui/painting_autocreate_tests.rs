@@ -1,8 +1,8 @@
 //! The "painting does nothing after Auto Create Textures" report: a bare
 //! sphere, the Paint layout, Paintbrush, a press (which offers a texture),
 //! the New Image panel's defaults, then strokes, all through real frames.
-use super::*;
 use crate::tests::{draw, pointer};
+use crate::*;
 use std::sync::Arc;
 
 const SIZE: egui::Vec2 = egui::vec2(1400., 900.);

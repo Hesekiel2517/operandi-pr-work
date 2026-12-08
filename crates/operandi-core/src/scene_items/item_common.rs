@@ -124,6 +124,22 @@ pub struct ItemCommon {
     /// Shown only as a tooltip line. Native version 42.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub from_preset: Option<String>,
+    /// A Locator's or Group Locator's Display Size and Shape settings
+    /// (locator_shape.rs, LS-03); `None` is every default. Kept here so
+    /// every item kind's constructor stays as it is. Native version 90.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub locator_shape: Option<Box<crate::render::locator_shape::LocatorShape>>,
+    /// A Static Mesh item (static_mesh.rs, HS-14): its mesh is all
+    /// triangles and no command edits it. Kept here so every item kind's
+    /// constructor stays as it is. Native version 91.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub static_mesh: bool,
+    /// The physics a body or Dynamics Solver carries (physics_items.rs):
+    /// one box for every kind, so an item without physics pays one
+    /// pointer. Kept here so every item kind's constructor stays as it is.
+    /// Native version 96.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub physics: Option<Box<crate::physics_items::PhysicsData>>,
 }
 
 fn is_default_extras(x: &crate::item_extras::ItemExtras) -> bool {
@@ -161,6 +177,9 @@ pub enum ItemCommonEdit {
     Extra(crate::item_extras::ExtraEdit),
     /// Editor Color (note 10); `None` clears it.
     EditorColor(Option<crate::EditorColor>),
+    /// Change Type (static_mesh.rs, HS-14): to a Static Mesh, or back to
+    /// an editable mesh.
+    StaticMesh(bool),
 }
 
 impl ItemCommonEdit {
@@ -180,6 +199,8 @@ impl ItemCommonEdit {
             ItemCommonEdit::TargetRoll(_) => "Target Roll",
             ItemCommonEdit::Extra(e) => e.label(),
             ItemCommonEdit::EditorColor(_) => "Editor Color",
+            ItemCommonEdit::StaticMesh(true) => "Change Type to Static Mesh",
+            ItemCommonEdit::StaticMesh(false) => "Change Type to Mesh",
         }
     }
 
@@ -211,6 +232,8 @@ impl ItemCommon {
         match edit {
             ItemCommonEdit::Visible(v) => self.display.visible = *v,
             ItemCommonEdit::EditorColor(c) => self.editor_color = *c,
+            // (The mesh itself changes in `Scene::apply_item_common`.)
+            ItemCommonEdit::StaticMesh(on) => self.static_mesh = *on,
             ItemCommonEdit::Label(text) => {
                 if text.len() > MAX_LABEL_BYTES {
                     return Err("Label is too long".into());
@@ -262,7 +285,7 @@ impl ItemCommon {
     }
 }
 
-impl Item {
+impl crate::ItemData {
     /// CP-A02: Lock "Yes" refuses item transforms.
     pub fn is_locked(&self) -> bool {
         self.common.assembly.lock == Choice::Yes
@@ -410,6 +433,11 @@ impl Scene {
                 return Err("An item can't point at itself".into());
             }
         }
+        // Change Type also changes the meshes (static_mesh.rs).
+        let retyped = match edit {
+            ItemCommonEdit::StaticMesh(on) => self.retyped_static(ids, *on)?,
+            _ => Vec::new(),
+        };
         let mut next = Vec::with_capacity(ids.len());
         for id in ids {
             let index = self.item_index(*id).ok_or("Missing item")?;
@@ -419,6 +447,25 @@ impl Scene {
         }
         for (index, common) in next {
             self.items[index].common = common;
+        }
+        for (index, mesh) in retyped {
+            if let Some(mesh) = mesh {
+                self.items[index].mesh = mesh.into();
+            }
+        }
+        match edit {
+            ItemCommonEdit::StaticMesh(true) => {
+                self.pack_static();
+            }
+            // Editable again: its full form is the one it keeps.
+            ItemCommonEdit::StaticMesh(false) => {
+                for id in ids {
+                    if let Some(item) = self.item_mut(*id).filter(|i| i.mesh.has_packed()) {
+                        item.mesh.shared_mut();
+                    }
+                }
+            }
+            _ => {}
         }
         Ok(())
     }

@@ -40,6 +40,8 @@ repository isn't possible. CONTRIBUTING.md has the steps under
 
 Contributor docs:
 
+- [docs/START_HERE.md](docs/START_HERE.md): a developer's way into the
+  code, with a README for every area of it.
 - [docs/SETUP.md](docs/SETUP.md): setting up a machine and building.
 - [docs/UI_BIBLE.md](docs/UI_BIBLE.md): the UI conventions every interface
   change follows (rules UIC-nn).

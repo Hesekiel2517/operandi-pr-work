@@ -212,10 +212,10 @@ impl crate::prefs_file::PrefsFile for UnitsPreferences {
     }
 }
 
-impl super::Operandi {
+impl crate::Operandi {
     /// The work plane point under `pos` (`Camera::plane_point`), rounded by
     /// Coordinate Rounding along the plane's two axes.
-    pub(super) fn work_point(
+    pub(crate) fn work_point(
         &self,
         pos: eframe::egui::Pos2,
         r: eframe::egui::Rect,
@@ -249,75 +249,11 @@ impl super::Operandi {
         Some(q)
     }
     /// Preferences > Input > Distance Units.
-    pub(super) fn distance_units_page(&mut self, ui: &mut egui::Ui) {
+    pub(crate) fn distance_units_page(&mut self, ui: &mut egui::Ui) {
         let before = self.units_preferences;
-        let d = &mut self.units_preferences.distance;
         let dd = UnitsPreferences::default();
         use crate::form::{Unit, rows};
-        rows::section(ui, "Distance Units", false, |ui| {
-            let systems: Vec<_> = UnitSystem::ALL.iter().map(|&s| (s, s.label())).collect();
-            let mut system = d.system;
-            rows::choice_d(
-                ui,
-                "Unit System",
-                &mut system,
-                &dd.distance.system,
-                &systems,
-                "How distances are shown and typed",
-            );
-            *d = d.with_system(system);
-            let units: Vec<_> = d.system.units().iter().map(|&u| (u, u.label())).collect();
-            ui.gated_ui(
-                crate::unavailable::unless(
-                    d.system != UnitSystem::Unitless,
-                    "Unitless numbers have no unit",
-                ),
-                |ui| {
-                    rows::choice_d(
-                        ui,
-                        "Default Unit",
-                        &mut d.default_unit,
-                        &dd.distance.default_unit,
-                        &units,
-                        "The unit a number typed without one is in",
-                    );
-                },
-            );
-            ui.gated_ui(
-                crate::unavailable::unless(
-                    d.system == UnitSystem::English,
-                    "Set Unit System to English first",
-                ),
-                |ui| {
-                    rows::number_d(
-                        ui,
-                        "Inch Scale Cutoff",
-                        &mut d.inch_cutoff,
-                        dd.distance.inch_cutoff,
-                        Unit::Suffix(" in"),
-                        0..=10_000,
-                        "Distances under this show in inches, above it in feet",
-                    );
-                },
-            );
-            ui.gated_ui(
-                crate::unavailable::unless(
-                    d.system == UnitSystem::GameUnits,
-                    "Set Unit System to Game Units first",
-                ),
-                |ui| {
-                    rows::number_d(
-                        ui,
-                        "Meters per Game Unit",
-                        &mut d.meters_per_game_unit,
-                        dd.distance.meters_per_game_unit,
-                        Unit::Scalar,
-                        0.0001..=10_000.,
-                        "How many metres one game unit is",
-                    );
-                },
-            );
-        });
+        distance_units_section(ui, &mut self.units_preferences.distance, &dd);
         let u = &mut self.units_preferences;
         rows::section(ui, "Accuracy and Units", false, |ui| {
             let roundings: Vec<_> = Rounding::ALL.iter().map(|&r| (r, r.label())).collect();
@@ -401,7 +337,7 @@ impl super::Operandi {
         self.save_units(before);
     }
     /// Preferences > Input > Grid and Work Plane (and Viewport Fit Factor).
-    pub(super) fn grid_page(&mut self, ui: &mut egui::Ui) {
+    pub(crate) fn grid_page(&mut self, ui: &mut egui::Ui) {
         let before = self.units_preferences;
         let u = &mut self.units_preferences;
         let d = UnitsPreferences::default();
@@ -503,14 +439,14 @@ impl super::Operandi {
     }
     /// A Color Unit System chosen in the colour picker's Options is the
     /// same preference: save it.
-    pub(super) fn take_picker_color_units(&mut self) {
+    pub(crate) fn take_picker_color_units(&mut self) {
         if let Some(units) = crate::value_display::take_picked_color_units() {
             let before = self.units_preferences;
             self.units_preferences.color_units = units;
             self.save_units(before);
         }
     }
-    pub(super) fn save_units(&mut self, before: UnitsPreferences) {
+    pub(crate) fn save_units(&mut self, before: UnitsPreferences) {
         if self.units_preferences == before {
             return;
         }
@@ -526,6 +462,93 @@ impl super::Operandi {
             self.status = format!("Preference changed; could not save it: {error}");
         }
     }
+}
+
+/// The page's Distance Units section: Unit System, Default Unit, Inch Scale
+/// Cutoff and Meters per Game Unit (split out of `distance_units_page`).
+fn distance_units_section(ui: &mut egui::Ui, d: &mut DistanceUnits, dd: &UnitsPreferences) {
+    use crate::form::{Unit, rows};
+    rows::section(ui, "Distance Units", false, |ui| {
+        let systems: Vec<_> = UnitSystem::ALL.iter().map(|&s| (s, s.label())).collect();
+        let mut system = d.system;
+        rows::choice_d(
+            ui,
+            "Unit System",
+            &mut system,
+            &dd.distance.system,
+            &systems,
+            "How distances are shown and typed",
+        );
+        *d = d.with_system(system);
+        let units: Vec<_> = d.system.units().iter().map(|&u| (u, u.label())).collect();
+        ui.gated_ui(
+            crate::unavailable::unless(
+                d.system != UnitSystem::Unitless,
+                "Unitless numbers have no unit",
+            ),
+            |ui| {
+                rows::choice_d(
+                    ui,
+                    "Default Unit",
+                    &mut d.default_unit,
+                    &dd.distance.default_unit,
+                    &units,
+                    "The unit a number typed without one is in",
+                );
+            },
+        );
+        // #412: show each distance in the unit that reads best.
+        ui.gated_ui(
+            crate::unavailable::unless(
+                matches!(d.system, UnitSystem::Si | UnitSystem::Metric),
+                "Set Unit System to SI or Metric first",
+            ),
+            |ui| {
+                rows::check_d(
+                    ui,
+                    "Automatic Unit",
+                    &mut d.auto_unit,
+                    dd.distance.auto_unit,
+                    "Show each distance in the unit that reads best (km, m, cm, mm, µm) \
+                     instead of always the Default Unit",
+                );
+            },
+        );
+        ui.gated_ui(
+            crate::unavailable::unless(
+                d.system == UnitSystem::English,
+                "Set Unit System to English first",
+            ),
+            |ui| {
+                rows::number_d(
+                    ui,
+                    "Inch Scale Cutoff",
+                    &mut d.inch_cutoff,
+                    dd.distance.inch_cutoff,
+                    Unit::Suffix(" in"),
+                    0..=10_000,
+                    "Distances under this show in inches, above it in feet",
+                );
+            },
+        );
+        ui.gated_ui(
+            crate::unavailable::unless(
+                d.system == UnitSystem::GameUnits,
+                "Set Unit System to Game Units first",
+            ),
+            |ui| {
+                rows::number_d(
+                    ui,
+                    "Meters per Game Unit",
+                    &mut d.meters_per_game_unit,
+                    dd.distance.meters_per_game_unit,
+                    Unit::Scalar,
+                    0.0001..=10_000.,
+                    "How many metres one game unit is",
+                );
+            },
+        );
+    });
 }
 
 #[cfg(test)]

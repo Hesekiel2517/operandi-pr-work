@@ -10,7 +10,7 @@
 //! every polygon when none is selected or in Item mode; Vertex and Edge
 //! mode refuse. Points shared with polygons that aren't flipped move with
 //! the flipped ones, as a Scale of −1 on those points would.
-use crate::tool_preset::{CenterName, Layer};
+use crate::tool_preset::Layer;
 use crate::*;
 use glam::DVec3;
 use std::collections::BTreeSet;
@@ -33,7 +33,7 @@ impl Editor {
             matches!(
                 l,
                 Layer::ActionCenter {
-                    center: CenterName::Origin
+                    center: crate::CentreRule::Origin
                 }
             )
         });

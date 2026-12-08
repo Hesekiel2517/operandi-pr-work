@@ -30,11 +30,283 @@ pub(super) const COMMANDS: &[Entry] = &[
             jopt("weightsPerVertex", "integer", "1 to 8 (default 4)."),
             jopt("dualQuaternion", "boolean", "The skin blends by dual quaternions (default false)."),
         ],
-            crate::character_rig_commands::run,
+            crate::rigging::acs3_bind_commands::run,
         )
         .undo()
         .operandi()
         .example("operandi.acs.bind type:distance"),
+    // ACS3 bind tools (acs3_bind.rs; ACS3 by Lukasz Pazera, MIT).
+    script("operandi.acs.meshAssign", Items, "Assign Bind Meshes (ACS-41, ACS3 rs.bind.assignMesh): puts meshes on the rig's list of bind meshes, to be bound later.")
+        .on_editor(
+            "Add the meshes (items, default the selected meshes) to the rig's bind meshes; rig items are refused. One undo step; Bind with nothing selected binds the ones not yet bound.",
+            &[
+            jopt("rig", "integer", "The rig's root (default the selected rig, else the newest)."),
+            jopt("items", "string", "Mesh item ids, comma separated (default the selected meshes)."),
+        ],
+            crate::rigging::acs3_bind_commands::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.acs.meshAssign"),
+    script("operandi.acs.meshUnassign", Items, "Unassign Bind Meshes (ACS3 rs.bind.unassignMesh): takes meshes off the rig's list of bind meshes.")
+        .on_editor(
+            "Take the meshes (items, default the selected meshes) off the rig's bind meshes, one undo step. A bound mesh is refused unless autoUnbind, which unbinds it first (keeping its weight maps).",
+            &[
+            jopt("rig", "integer", "The rig's root (default the selected rig, else the newest)."),
+            jopt("items", "string", "Mesh item ids, comma separated (default the selected meshes)."),
+            jopt("autoUnbind", "boolean", "Unbind bound meshes first (default false)."),
+        ],
+            crate::rigging::acs3_bind_commands::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.acs.meshUnassign autoUnbind:true"),
+    script("operandi.acs.unbind", Items, "Unbind (ACS3 rs.unbind): removes the rig's skin from meshes, keeping their weight maps unless keepMaps is false.")
+        .on_editor(
+            "Unbind the meshes (items, default the selected meshes bound to the rig), one undo step in the Form context. keepMaps true (default) leaves the weight maps so Bind from Maps can bind again as it was.",
+            &[
+            jopt("rig", "integer", "The rig's root (default the selected rig, else the newest)."),
+            jopt("items", "string", "Mesh item ids, comma separated (default the selected bound meshes)."),
+            jopt("keepMaps", "boolean", "Keep the weight maps (default true)."),
+        ],
+            crate::rigging::acs3_bind_commands::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.acs.unbind"),
+    script("operandi.acs.bindFromMap", Items, "Bind from Maps (ACS-42, ACS3 rs.bind.map): binds meshes with the weight maps they already have, one joint per matching map.")
+        .on_editor(
+            "Bind the meshes (items, default the selected meshes) to the rig's joints using their own weight maps, one undo step in the Form context: each joint takes the map given in map, else the map named like the joint, else like its role (case ignored); empty maps and joints with no map are left out. operandi.acs.bindMap shows the matches first.",
+            &[
+            jopt("rig", "integer", "The rig's root (default the selected rig, else the newest)."),
+            jopt("items", "string", "Mesh item ids, comma separated (default the selected meshes)."),
+            jopt("map", "string", "role=map (or joint name=map) pairs, comma separated, for maps named otherwise; role= (empty) gives the joint no map."),
+        ],
+            crate::rigging::acs3_bind_commands::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.acs.bindFromMap map:leg.L.thigh=LeftUpLeg"),
+    script("operandi.acs.bindMap", Items, "Reads a mesh's bind map as JSON (ACS-42, UIC-163): each joint of the rig and the weight map Bind from Maps would give it.")
+        .on_editor(
+            "Read the bind map of item (default the selected mesh): rig, item, bound, and joints (role, joint id, name, map or null). map takes the same pairs as Bind from Maps.",
+            &[
+            jopt("rig", "integer", "The rig's root (default the selected rig, else the newest)."),
+            jopt("item", "integer", "The mesh (default the selected one)."),
+            jopt("map", "string", "role=map pairs to try first, comma separated."),
+        ],
+            crate::rigging::acs3_bind_commands::run,
+        )
+        .query()
+        .quiet()
+        .operandi()
+        .example("operandi.acs.bindMap"),
+    script("operandi.acs.bindCopy", Items, "Copy Bind (ACS3 rs.bind.copy): gives meshes another mesh's bind, for the joints whose weight maps they already have.")
+        .on_editor(
+            "Copy the skin of from (default the selected mesh bound to the rig) to the meshes (items, default the other selected meshes), one undo step in the Form context: each keeps only the joints whose weight map it has with some weight. They join the rig's bind meshes.",
+            &[
+            jopt("rig", "integer", "The rig's root (default the selected rig, else the newest)."),
+            jopt("from", "integer", "The bound mesh to copy from (default the selected bound mesh)."),
+            jopt("items", "string", "Mesh item ids, comma separated (default the other selected meshes)."),
+        ],
+            crate::rigging::acs3_bind_commands::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.acs.bindCopy from:3 items:7"),
+    script("operandi.acs.bindTransfer", Items, "Transfer Bind (ACS3 rs.bind.transfer): samples another mesh's weights onto meshes and binds them the same way.")
+        .on_editor(
+            "Sample the skin weight maps of from (default the selected mesh bound to the rig) onto the meshes (items, default the other selected meshes) in world space, then copy its bind, leaving out joints whose map came out empty; one undo step in the Form context. They join the rig's bind meshes.",
+            &[
+            jopt("rig", "integer", "The rig's root (default the selected rig, else the newest)."),
+            jopt("from", "integer", "The bound mesh to transfer from (default the selected bound mesh)."),
+            jopt("items", "string", "Mesh item ids, comma separated (default the other selected meshes)."),
+            jopt("method", "string", "distance (nearest spot, default) or raycast (along each point's normal)."),
+        ],
+            crate::rigging::acs3_bind_commands::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.acs.bindTransfer from:3 items:7"),
+    script("operandi.acs.mirrorWeights", Items, "Mirror Weights (ACS-43, ACS3 rs.bind.mirrorWeights): one side's weights copied to the other across the rig's centre, left and right joints swapped.")
+        .on_editor(
+            "Rebuild the weights on the side away from from (default right) as the mirror image of that side across the rig root's YZ plane, one undo step in the Form context: a point takes, in each joint's map, the weight its mirror point has in the twin joint's map; centre joints mirror onto themselves. Meshes are items, default the selected meshes bound to the rig.",
+            &[
+            jopt("rig", "integer", "The rig's root (default the selected rig, else the newest)."),
+            jopt("items", "string", "Mesh item ids, comma separated (default the selected bound meshes)."),
+            jopt("from", "string", "right (default) or left: the side copied."),
+            jopt("joints", "string", "Only these joint roles (and their twins), comma separated."),
+            jopt("tolerance", "number", "How close a point must be to its mirror spot, in metres (default 0.0001)."),
+            jopt("symmetry", "string", "position (default): mirror points by place; topology: by the mesh's connectivity, for a posed or uneven mesh whose sides are built alike."),
+        ],
+            crate::rigging::acs3_bind_commands::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.acs.mirrorWeights from:right"),
+    script("operandi.acs.optimize", Items, "Optimize Bind (ACS3 rs.bind.optimize): takes joints with no weight on a mesh out of its skin.")
+        .on_editor(
+            "Remove from the skins of the meshes (items, default the selected bound meshes, else every mesh bound to the rig) the joints whose weight map is missing or empty; the maps stay. One undo step in the Form context.",
+            &[
+            jopt("rig", "integer", "The rig's root (default the selected rig, else the newest)."),
+            jopt("items", "string", "Mesh item ids, comma separated (default the selected bound meshes, else all)."),
+        ],
+            crate::rigging::acs3_bind_commands::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.acs.optimize"),
+    script("operandi.acs.selectDeforming", Items, "Select Deforming Joints (ACS3 rs.bind.selectDeforming): selects the joints that move a bound mesh.")
+        .on_editor(
+            "Select the joints of the rig with some weight on item (default the selected mesh), one undo step.",
+            &[
+            jopt("rig", "integer", "The rig's root (default the selected rig, else the newest)."),
+            jopt("item", "integer", "The bound mesh (default the selected one)."),
+        ],
+            crate::rigging::acs3_bind_commands::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.acs.selectDeforming"),
+    // ACS3 attachments and resolutions (acs3_attach.rs; ACS3 by Lukasz Pazera, MIT).
+    script("operandi.acs.rigidAttach", Items, "Attach Rigid Meshes (ACS-41, ACS3 rigid meshes): items follow one joint of the rig rigidly, keeping where they are.")
+        .on_editor(
+            "Attach the items (default the selected items that aren't the rig's) to joint (an id or role, default the last selected joint) with a Transform constraint holding their rest offset, one undo step in the Form context. An item attached before moves to the new joint.",
+            &[
+            jopt("rig", "integer", "The rig's root (default the selected rig, else the newest)."),
+            jopt("items", "string", "Item ids, comma separated (default the selected items)."),
+            jopt("joint", "string", "The joint: an id or a role such as head.C.base (default the last selected joint)."),
+        ],
+            crate::rigging::acs3_attach_commands::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.acs.rigidAttach joint:head.C.base"),
+    script("operandi.acs.mergeRigid", Items, "Merge Rigid Meshes (ACS3 mergeRigidOrProxyMesh): rigid meshes become part of a bound mesh, each weighted fully to its joint.")
+        .on_editor(
+            "Merge rigid meshes into a mesh bound to the rig, one undo step in the Form context: each one's polygons are added to it with full weight in its joint's map (the joint joins the skin if it wasn't in it), so it moves as before; the merged rigid meshes are deleted.",
+            &[
+            jopt("rig", "integer", "The rig's root (default the selected rig, else the newest)."),
+            jopt("items", "string", "Rigid mesh ids, comma separated (default the selected rigid meshes, else all of the rig's)."),
+            jopt("into", "integer", "The bound mesh to merge into (default the shown resolution's first bound bind mesh)."),
+        ],
+            crate::rigging::acs3_attach_commands::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.acs.mergeRigid"),
+    script("operandi.acs.detach", Items, "Detach from Rig (ACS3 detachItem): rigid meshes or proxies stop following the rig and stay where they are.")
+        .on_editor(
+            "Detach the items (default the selected items) from the rig, one undo step in the Form context; each keeps its place.",
+            &[
+            jopt("rig", "integer", "The rig's root (default the selected rig, else the newest)."),
+            jopt("items", "string", "Item ids, comma separated (default the selected items)."),
+        ],
+            crate::rigging::acs3_attach_commands::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.acs.detach"),
+    script("operandi.acs.proxyAutoSetup", Items, "Bind Proxies (ACS-41, ACS3 rs.bind.proxyAutoSetup): each bound mesh cut into one rigid piece per joint by its weights, in a new resolution.")
+        .on_editor(
+            "Cut each bound bind mesh (of the current resolution) into one mesh per joint (a polygon goes to the joint with the most weight on its points), attach each to its joint as a proxy, put them in a new resolution name and show it; one undo step in the Form context. The first time, the bind meshes go in a Default resolution.",
+            &[
+            jopt("rig", "integer", "The rig's root (default the selected rig, else the newest)."),
+            jopt("name", "string", "The new resolution (default Proxy)."),
+        ],
+            crate::rigging::acs3_attach_commands::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.acs.proxyAutoSetup"),
+    script("operandi.acs.boxProxyAutoSetup", Items, "Box Proxies (ACS3 rs.bind.boxProxyAutoSetup): a box along each bone, following its joint, in a new resolution.")
+        .on_editor(
+            "Make a box along each joint's bone to its first child joint, 0.3 of its length across, attach it to the joint as a proxy, put them in a new resolution name and show it; one undo step in the Form context.",
+            &[
+            jopt("rig", "integer", "The rig's root (default the selected rig, else the newest)."),
+            jopt("name", "string", "The new resolution (default Box Proxy)."),
+        ],
+            crate::rigging::acs3_attach_commands::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.acs.boxProxyAutoSetup"),
+    script("operandi.acs.resolutionAdd", Items, "Add Resolution (ACS-13, ACS3 rs.bind.addResolution): a named set of meshes shown together.")
+        .on_editor(
+            "Add resolution name holding the meshes (items, default the selected meshes), one undo step.",
+            &[
+            jopt("rig", "integer", "The rig's root (default the selected rig, else the newest)."),
+            jreq("name", "string", "The resolution's name."),
+            jopt("items", "string", "Mesh item ids, comma separated (default the selected meshes)."),
+        ],
+            crate::rigging::acs3_attach_commands::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.acs.resolutionAdd name:High"),
+    script("operandi.acs.resolutionRemove", Items, "Remove Resolution (ACS3 rs.bind.removeResolution); its meshes stay.")
+        .on_editor(
+            "Remove resolution name, one undo step; if it was shown, every mesh shows.",
+            &[
+            jopt("rig", "integer", "The rig's root (default the selected rig, else the newest)."),
+            jreq("name", "string", "The resolution's name."),
+        ],
+            crate::rigging::acs3_attach_commands::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.acs.resolutionRemove name:Proxy"),
+    script("operandi.acs.resolutionRename", Items, "Rename Resolution (ACS3 rs.bind.renameResolution).")
+        .on_editor(
+            "Rename resolution name to newName, one undo step.",
+            &[
+            jopt("rig", "integer", "The rig's root (default the selected rig, else the newest)."),
+            jreq("name", "string", "The resolution's name."),
+            jreq("newName", "string", "Its new name."),
+        ],
+            crate::rigging::acs3_attach_commands::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.acs.resolutionRename name:Proxy newName:Low"),
+    script("operandi.acs.resolutionSet", Items, "Switch Resolution (ACS-13, ACS3 rs.bind.switchResolution): shows one resolution's meshes and hides the others'.")
+        .on_editor(
+            "Show resolution name: meshes in other resolutions hide, meshes in none always show; no name shows every mesh. One undo step.",
+            &[
+            jopt("rig", "integer", "The rig's root (default the selected rig, else the newest)."),
+            jopt("name", "string", "The resolution (none: show every mesh)."),
+        ],
+            crate::rigging::acs3_attach_commands::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.acs.resolutionSet name:Proxy"),
+    script("operandi.acs.resolutionAssign", Items, "Add to Resolution (ACS3 addToResolution): meshes join a resolution.")
+        .on_editor(
+            "Add the meshes (items, default the selected meshes) to resolution name, one undo step.",
+            &[
+            jopt("rig", "integer", "The rig's root (default the selected rig, else the newest)."),
+            jreq("name", "string", "The resolution's name."),
+            jopt("items", "string", "Mesh item ids, comma separated (default the selected meshes)."),
+        ],
+            crate::rigging::acs3_attach_commands::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.acs.resolutionAssign name:High"),
+    script("operandi.acs.resolutionUnassign", Items, "Take out of Resolution (ACS3 removeFromResolution): meshes leave a resolution.")
+        .on_editor(
+            "Take the meshes (items, default the selected meshes) out of resolution name, one undo step.",
+            &[
+            jopt("rig", "integer", "The rig's root (default the selected rig, else the newest)."),
+            jreq("name", "string", "The resolution's name."),
+            jopt("items", "string", "Mesh item ids, comma separated (default the selected meshes)."),
+        ],
+            crate::rigging::acs3_attach_commands::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.acs.resolutionUnassign name:High"),
     script("operandi.acs.build", Items, "Build Skeleton / Apply Guides (ACS-32, ACS-40): the bind skeleton snaps to the guides, made the first time.")
         .on_editor(
             "Build the rig's bind skeleton from its guides under a Skeleton group, or move the existing joints onto the guides, one undo step in Setup mode. Joints keep their ids, so bound meshes keep their weights; joints a lower option count drops are deleted unless a mesh is bound to them.",
@@ -56,12 +328,38 @@ pub(super) const COMMANDS: &[Entry] = &[
         .ui()
         .operandi()
         .example("operandi.acs.context context:form"),
+    script("operandi.acs.controllerMove", Items, "Move Controller (ACS3 port phase 2): an Auto Rig controller moves by a world offset; the joints it drives follow, and Lower and Upper bend the spline spine.")
+        .on_editor(
+            "Move one of the rig's controllers by offset (a world x,y,z), one undo step. The joints it drives follow; moving the spine's Lower (spine.C.lower) or Upper (spine.C.upper) controller bends the vertebrae between them. Controllers show and pick in the Animate context.",
+            &[
+            jopt("rig", "integer", "The rig's root (default the selected rig, else the newest)."),
+            jreq("controller", "string", "The controller's id, the role of the joint it drives (spine.C.chest), or spine.C.lower / spine.C.upper."),
+            jreq("offset", "string", "The world move x,y,z."),
+        ],
+            crate::character_rig_commands::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.acs.controllerMove controller:spine.C.upper offset:0.1,0,0"),
+    script("operandi.acs.controllerScale", Items, "Scale Controller (ACS3 port phase 2): an Auto Rig controller's scale; a Stretch controller's Z scale lengthens its part and its X and Y scale squash it.")
+        .on_editor(
+            "Set one of the rig's controllers' scale (a number, or x,y,z in its own axes), one undo step. On a Stretch controller (leg.L.stretch, arm.R.stretch, neck.C.stretch, head.C.stretch, root.C.stretch, spine.C.hipsStretch, spine.C.chestStretch) Z lengthens the part's bones and X and Y squash their thickness; Root Stretch scales the whole rig.",
+            &[
+            jopt("rig", "integer", "The rig's root (default the selected rig, else the newest)."),
+            jreq("controller", "string", "The controller's id or role (leg.L.stretch)."),
+            jreq("scale", "string", "The scale: one number for all three axes, or x,y,z."),
+        ],
+            crate::character_rig_commands::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.acs.controllerScale controller:leg.L.stretch scale:1,1,1.2"),
     script("operandi.acs.controllerTurn", Items, "Turn Controller (ACS3 port phase 2): an Auto Rig FK controller turns about a world axis through its centre; its joints follow.")
         .on_editor(
             "Turn one of the rig's controllers by angle (radians) about axis (a world direction, default 0,0,1) through its own centre, one undo step. The joint it drives, and the joints under that one, follow. Controllers show and pick in the Animate context.",
             &[
             jopt("rig", "integer", "The rig's root (default the selected rig, else the newest)."),
-            jreq("controller", "string", "The controller's id, or the role of the joint it drives (arm.L.forearm)."),
+            jreq("controller", "string", "The controller's id, the role of the joint it drives (arm.L.forearm), or spine.C.lower / spine.C.upper."),
             jopt("axis", "string", "The world axis x,y,z to turn about (default 0,0,1)."),
             jreq("angle", "number", "How far to turn, in radians."),
         ],
@@ -70,6 +368,111 @@ pub(super) const COMMANDS: &[Entry] = &[
         .undo()
         .operandi()
         .example("operandi.acs.controllerTurn controller:arm.L.forearm axis:0,0,1 angle:0.5"),
+    script("operandi.acs.ikfk", Items, "Switch IK/FK (ACS3 port phase 2): an Auto Rig arm or leg switches between IK and FK, matching so it doesn't jump.")
+        .on_editor(
+            "Switch an arm or leg of the rig between IK and FK, one undo step. With match on (the default) the controllers being switched to first take the limb's current pose: FK controllers copy the IK pose, or the IK hand (or reverse foot) and pole move to the FK pose. In the Animate context only the active mode's controllers show.",
+            &[
+            jopt("rig", "integer", "The rig's root (default the selected rig, else the newest)."),
+            jopt("limb", "string", "arm.L, arm.R, leg.L or leg.R (default the limb of the selected controller)."),
+            jopt("to", "string", "ik, fk or toggle (default toggle)."),
+            jopt("match", "boolean", "Match the pose before switching (default true)."),
+        ],
+            crate::character_rig_commands::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.acs.ikfk limb:arm.L to:ik"),
+    script("operandi.acs.panelSet", Items, "Set Panel Channel (ACS3 port phase 2): one of an Auto Rig panel controller's channels: IK/FK blend, auto stepped blending, IK stretching, soft IK, twist (auto, minimum, maximum, manual), isolate orientation, spine stretch, show controllers, cycle mode.")
+        .on_editor(
+            "Set a channel of one of the rig's panel controllers, one undo step, keyed per Auto Key like any user channel. Leg and Arm panels: IKFKBlend, AutoSteppedBlending, IKStretching, SoftIK, IsolateOrientation, Thigh/Shin/Arm/Forearm AutoTwist and ManualTwist, MinimumTwist and MaximumTwist. Spine: StretchAmount, IsolateOrientation. Head and Eyes: Targeting, SteppedBlending, PinToTarget, TargetStretchAmount, IsolateOrientation. Shoulders: Targeting, PinToTarget, AutoStretchAmount. Base: CycleMode. Neck and fingers: IsolateOrientation, IndControllersVisible.",
+            &[
+            jopt("rig", "integer", "The rig's root (default the selected rig, else the newest)."),
+            jreq("panel", "string", "The panel: its part (leg.L, arm.R, spine, neck, head, eyes, shoulder.L, base, thumb.L ...), its role (leg.L.panel) or its id."),
+            jreq("channel", "string", "The channel's name (IKStretching)."),
+            jreq("value", "string", "The value: a number (0..1 for amounts), or true/false for IndControllersVisible."),
+        ],
+            crate::character_rig_commands::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.acs.panelSet panel:leg.L channel:IKStretching value:1"),
+    script("operandi.acs.animSpace", Items, "Animation Space (ACS3 port phase 2): an Auto Rig controller's space is Fixed (it follows its parent) or Dynamic (a Space Switcher picks what it follows).")
+        .on_editor(
+            "Set a controller's Animation Space, one undo step made in Setup. Dynamic adds a Space Switcher whose spaces are World and Default (the controller's parent), on Default, so nothing moves; Fixed removes the switcher and its keys. Build Skeleton makes the IK hands, reverse feet and pole vectors Dynamic.",
+            &[
+            jopt("rig", "integer", "The rig's root (default the selected rig, else the newest)."),
+            jopt("controller", "string", "The controller: its id or role (arm.L.ikHand); default the first selected controller."),
+            jopt("space", "string", "fixed, dynamic or toggle (default toggle)."),
+        ],
+            crate::rigging::acs3_space_commands::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.acs.animSpace controller:arm.L.ikHand space:dynamic"),
+    script("operandi.acs.spaceSet", Items, "Switch Space (ACS3 port phase 2): a Dynamic Auto Rig controller follows World, its Default parent or an added parent from now on, without moving.")
+        .on_editor(
+            "Switch a Dynamic controller's space, one undo step. The switch is compensated: the controller stays where it is and follows the new space from then on. When the space is Animated the switch is keyed (stepped) at the current frame, so earlier frames keep the old space.",
+            &[
+            jopt("rig", "integer", "The rig's root (default the selected rig, else the newest)."),
+            jopt("controller", "string", "The controller: its id or role (arm.L.ikHand); default the first selected controller."),
+            jreq("space", "string", "world, default, a space number (0 World, 1 Default, 2 and up the added parents) or an added parent's name."),
+        ],
+            crate::rigging::acs3_space_commands::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.acs.spaceSet controller:arm.L.ikHand space:world"),
+    script("operandi.acs.spaceAdd", Items, "Add Space (ACS3 port phase 2): a Dynamic Auto Rig controller gets another item to follow and switches to it without moving.")
+        .on_editor(
+            "Add a parent to a Dynamic controller's spaces and switch to it, one undo step, compensated (keyed when Animated). With no parent given, the item selected after the controller is the new parent. A parent it has already is just switched to.",
+            &[
+            jopt("rig", "integer", "The rig's root (default the selected rig, else the newest)."),
+            jopt("controller", "string", "The controller: its id or role (arm.L.ikHand); default the first selected controller."),
+            jopt("parent", "string", "The new space: an item id, an item name or a controller role (default the item selected after the controller)."),
+        ],
+            crate::rigging::acs3_space_commands::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.acs.spaceAdd controller:arm.L.ikHand parent:Cup"),
+    script("operandi.acs.spaceRemove", Items, "Remove Space (ACS3 port phase 2): the added space a Dynamic Auto Rig controller follows now is removed; World and Default stay.")
+        .on_editor(
+            "Remove the space a Dynamic controller follows now, one undo step. World and Default can't be removed. When the space is Animated, the keys that chose it go and later choices renumber; otherwise the controller goes back to Default without moving.",
+            &[
+            jopt("rig", "integer", "The rig's root (default the selected rig, else the newest)."),
+            jopt("controller", "string", "The controller: its id or role (arm.L.ikHand); default the first selected controller."),
+        ],
+            crate::rigging::acs3_space_commands::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.acs.spaceRemove controller:arm.L.ikHand"),
+    script("operandi.acs.spaceDefault", Items, "Change Default Space (ACS3 port phase 2): a Dynamic Auto Rig controller's Default space becomes another item.")
+        .on_editor(
+            "Make an item the Default space of a controller, one undo step made in Setup. The Space Switcher is made again with that item as Default (added spaces and the switcher's keys go), on Default, and the controller doesn't move.",
+            &[
+            jopt("rig", "integer", "The rig's root (default the selected rig, else the newest)."),
+            jopt("controller", "string", "The controller: its id or role (arm.L.ikHand); default the first selected controller."),
+            jopt("parent", "string", "The new Default: an item id, an item name or a controller role (default the item selected after the controller)."),
+        ],
+            crate::rigging::acs3_space_commands::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.acs.spaceDefault controller:leg.L.pole parent:leg.L.ikHeel"),
+    script("operandi.acs.spaceAnimated", Items, "Animated Space (ACS3 port phase 2): a Dynamic Auto Rig controller's space switches become keys, or its space animation is removed.")
+        .on_editor(
+            "Turn a Dynamic controller's space animation on or off, one undo step. On keys the Space Switcher at frame 0 (stepped), so every later switch is keyed and earlier frames keep their space. Off removes the switcher's keys and puts it back to its setup values (Default).",
+            &[
+            jopt("rig", "integer", "The rig's root (default the selected rig, else the newest)."),
+            jopt("controller", "string", "The controller: its id or role (arm.L.ikHand); default the first selected controller."),
+            jopt("on", "boolean", "true, false or toggle (default toggle)."),
+        ],
+            crate::rigging::acs3_space_commands::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.acs.spaceAnimated controller:arm.L.ikHand on:true"),
     script("operandi.acs.guideFit", Items, "Fit Guides to Mesh (ACS-34): the rig takes the mesh's height and place, and each guide moves into the middle of its limb.")
         .on_editor(
             "Fit the rig's guides to a character mesh (mesh, default the selected mesh), one undo step: the rig stands on the mesh's floor at its centre, its reference size becomes the mesh's height and the guides go to their places; with embed (default true) each guide moves into the middle of the mesh where it is (limb centres, head top, finger and toe tips). Best on a T-pose character facing +Z.",
@@ -136,9 +539,9 @@ pub(super) const COMMANDS: &[Entry] = &[
         .undo()
         .operandi()
         .example("operandi.acs.options spine:4"),
-    script("operandi.acs.query", Items, "Reads the scene's character rigs as JSON (UIC-163): context, options, modules, guides, joints and bound meshes.")
+    script("operandi.acs.query", Items, "Reads the scene's character rigs as JSON (UIC-163): context, options, modules, guides, joints, controllers, the spline spine's items, controller spaces, bound meshes and retargeting.")
         .on_editor(
-            "Read rigs as JSON: root, name, preset, context, symmetry, referenceSize, options, modules (with their guides), guides and joints (role, id, name, side, parent, world position) and boundMeshes. rig limits it to one.",
+            "Read rigs as JSON: root, name, preset, context, symmetry, referenceSize, options, modules (with their guides), guides, joints, controllers and spineRig (role, id, name, side, parent, world position, and posed: where the rig puts it now), panels (role, id and each channel's value), stretchScale (each stretch controller's scale), spaces (each Dynamic controller's role, switcher, current space, its spaces World, Default and added ones, and whether it is animated), boundMeshes, bindMeshes (id, name, bound) attach (attachments, resolutions and the shown resolution) and retarget (source, sourceName and links: role, controller, source, sourceName). rig limits it to one.",
             &[jopt("rig", "integer", "Only this rig.")],
             crate::character_rig_commands::run,
         )
@@ -146,6 +549,141 @@ pub(super) const COMMANDS: &[Entry] = &[
         .quiet()
         .operandi()
         .example("operandi.acs.query"),
+    script("operandi.acs.retargetInit", Items, "Initialize Retargeting (ACS3 port phase 3): picks the skeleton whose motion the rig takes, and links its joints to the rig's controllers by name.")
+        .on_editor(
+            "Set the rig's retarget source to source (the root of another skeleton, default the selected item) and, unless autoLink is false, link its joints to the controllers by ACS3's name map (mixamorig:LeftArm, LeftUpLeg, lShldr ...; the source root drives the Root controller). Needs an ACS3 Biped with its skeleton built. One undo step.",
+            &[
+            jopt("rig", "integer", "The rig's root (default the selected rig, else the newest)."),
+            jopt("source", "integer", "The source skeleton's root item (default the selected item)."),
+            jopt("autoLink", "boolean", "Link joints to controllers by name (default true)."),
+        ],
+            crate::rigging::acs3_retarget_commands::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.acs.retargetInit source:42"),
+    script("operandi.acs.retargetAutoLink", Items, "Auto Link (ACS3 Add Links): links the source skeleton's joints to the rig's controllers by name again.")
+        .on_editor(
+            "Replace the rig's retarget links with ACS3's name matches on its source skeleton. One undo step.",
+            &[
+            jopt("rig", "integer", "The rig's root (default the selected rig, else the newest)."),
+        ],
+            crate::rigging::acs3_retarget_commands::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.acs.retargetAutoLink"),
+    script("operandi.acs.retargetLink", Items, "Link Controller (retargeting): one controller follows one source joint, or no longer follows any.")
+        .on_editor(
+            "Link controller (an id or a role such as arm.L.forearm) to source joint source (an item in the source skeleton; none unlinks it). A source joint drives one controller, so its old link goes. One undo step.",
+            &[
+            jopt("rig", "integer", "The rig's root (default the selected rig, else the newest)."),
+            jreq("controller", "string", "The controller: an item id or a role (arm.L.forearm, root.C.main)."),
+            jreq("source", "string", "A joint of the source skeleton (item id), or none."),
+        ],
+            crate::rigging::acs3_retarget_commands::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.acs.retargetLink controller:arm.L.hand source:57"),
+    script("operandi.acs.retargetClearLinks", Items, "Clear Links (ACS3): removes every retarget link; the source skeleton stays picked.")
+        .on_editor(
+            "Remove every retarget link of the rig. One undo step.",
+            &[
+            jopt("rig", "integer", "The rig's root (default the selected rig, else the newest)."),
+        ],
+            crate::rigging::acs3_retarget_commands::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.acs.retargetClearLinks"),
+    script("operandi.acs.retargetBake", Items, "Bake Retargeting (ACS3): keys the linked controllers on every frame so the rig moves like the source skeleton.")
+        .on_editor(
+            "Key the rig's linked controllers on every frame from from to to (default the current range): each takes its source joint's turn since the rest pose (world space), and the Root controller puts the hips where the source's root goes, scaled by hip height; with solve fullBody (the default) the arms and legs then bend so the feet follow the source's (scaled the same) and the hands reach as far as the source's. Rotation keys on every linked controller and position keys on the Root only; those channels' old keys go. The arms and legs switch to FK. One undo step.",
+            &[
+            jopt("rig", "integer", "The rig's root (default the selected rig, else the newest)."),
+            jopt("from", "integer", "First frame (default the current range's start)."),
+            jopt("to", "integer", "Last frame (default the current range's end)."),
+            jopt("solve", "string", "fullBody (default: then the arms and legs bend so the hands and feet reach the source's) or rotations (turns only)."),
+        ],
+            crate::rigging::acs3_retarget_commands::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.acs.retargetBake from:0 to:120"),
+    script("operandi.acs.retargetReduceKeys", Items, "Reduce Keys (ACS3): thins out the keys a retarget bake made while the motion stays within a tolerance.")
+        .on_editor(
+            "Remove keys from the channels a retarget bake writes wherever the curve stays within tolerance of every original key (default 0.0017: 0.1 degree, 0.1 mm). One undo step.",
+            &[
+            jopt("rig", "integer", "The rig's root (default the selected rig, else the newest)."),
+            jopt("tolerance", "number", "Largest change allowed, radians or metres (default 0.0017)."),
+        ],
+            crate::rigging::acs3_retarget_commands::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.acs.retargetReduceKeys tolerance:0.005"),
+    script("operandi.acs.retargetCleanUp", Items, "Clean Up Retargeting (ACS3): forgets the source skeleton and its links; baked keys stay.")
+        .on_editor(
+            "Remove the rig's retargeting (source and links). Baked keys stay. One undo step.",
+            &[
+            jopt("rig", "integer", "The rig's root (default the selected rig, else the newest)."),
+        ],
+            crate::rigging::acs3_retarget_commands::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.acs.retargetCleanUp"),
+    script("operandi.acs.retargetMapSave", Items, "Save Retarget Map (ACS3 retarget map file): writes the links to a file, controller to source joint name.")
+        .on_editor(
+            "Write the rig's retarget links to filename as JSON: each controller role with its source joint's name. Changes nothing in the scene.",
+            &[
+            jopt("rig", "integer", "The rig's root (default the selected rig, else the newest)."),
+            jreq("filename", "string", "The map file to write (.json)."),
+        ],
+            crate::rigging::acs3_retarget_commands::run,
+        )
+        .side_effect()
+        .operandi()
+        .example("operandi.acs.retargetMapSave filename:/tmp/mixamo.json"),
+    script("operandi.acs.retargetMapLoad", Items, "Load Retarget Map (ACS3 retarget map file): links the controllers to the source joints a map file names.")
+        .on_editor(
+            "Read a retarget map file and link each controller it names to the source joint of that name (exactly, else by ACS3's name key). Replaces the rig's links. One undo step.",
+            &[
+            jopt("rig", "integer", "The rig's root (default the selected rig, else the newest)."),
+            jreq("filename", "string", "The map file to read."),
+        ],
+            crate::rigging::acs3_retarget_commands::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.acs.retargetMapLoad filename:/tmp/mixamo.json"),
+    script("operandi.acs.presetSave", Items, "Save Rig Preset (ACS3 Save Guide / Save Pose / Save Action): writes the rig's guide, pose or action to a .rigpreset file.")
+        .on_editor(
+            "Write a preset of kind guide (every guide's channels and the reference size), pose (the selected controllers' channels, or all controllers' when none is selected) or action (every keyed controller channel's curve) to filename. Changes nothing in the scene.",
+            &[
+            jopt("rig", "integer", "The rig's root (default the selected rig, else the newest)."),
+            jreq("kind", "string", "guide, pose or action."),
+            jreq("filename", "string", "The .rigpreset file to write."),
+        ],
+            crate::rigging::acs3_preset_commands::run,
+        )
+        .side_effect()
+        .operandi()
+        .example("operandi.acs.presetSave kind:pose filename:/tmp/wave.rigpreset"),
+    script("operandi.acs.presetLoad", Items, "Load Rig Preset (ACS3 apply preset): puts a guide, pose or action preset on the rig.")
+        .on_editor(
+            "Load a .rigpreset file onto the rig, one undo step. A guide preset places the guides (Setup mode) and sets the reference size; a pose preset sets and keys the controllers at the current time, mirrored when mirror is true (auto: when a one-sided pose loads onto a selected controller of the other side); an action preset replaces its channels' curves.",
+            &[
+            jopt("rig", "integer", "The rig's root (default the selected rig, else the newest)."),
+            jreq("filename", "string", "The .rigpreset file to read."),
+            jopt("mirror", "string", "Pose presets: auto (default), true or false."),
+        ],
+            crate::rigging::acs3_preset_commands::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.acs.presetLoad filename:/tmp/wave.rigpreset mirror:true"),
     // Muscles (muscle.rs, muscle_commands.rs; spec muscles-2026-11-28).
     // Operandi's own names. MU-24: each is reachable over MCP.
     script("operandi.muscle.add", Items, "Add Muscle (MU-16): a new mesh item whose Mesh Stack is a Muscle step, a capsule between two items that bulges as they come together.")
@@ -169,9 +707,9 @@ pub(super) const COMMANDS: &[Entry] = &[
         .undo()
         .operandi()
         .example("operandi.muscle.addArmMuscles"),
-    script("operandi.muscle.addBodyMuscles", Items, "Add Body Muscles (MU-80): arm, forearm, thigh, calf and chest muscles on each side of an ACS3 Biped, attached to every mesh bound to the rig.")
+    script("operandi.muscle.addBodyMuscles", Items, "Add Body Muscles (MU-80, MU-100): arm, forearm, leg, chest, back, shoulder, neck and jaw muscles on each side of an ACS3 Biped, attached to every mesh bound to the rig.")
         .on_editor(
-            "Add a bicep, tricep, forearm top and underside, front and back thigh, calf and pectoral to each side of an ACS3 Biped whose skeleton is built, in a Muscles group under the rig, sized to the rig, mirrored left and right, and attach them to every mesh bound to the rig. Muscles that are already there are left alone, so it never makes doubles. One undo step.",
+            "Add a bicep, tricep, forearm top and underside, front and back thigh, calf, pectoral, deltoid, trapezius, lat, glute, abs, neck and jaw muscle to each side of an ACS3 Biped whose skeleton is built, in a Muscles group under the rig, sized to the rig, mirrored left and right, colliding with each other, and attach them to every mesh bound to the rig. Muscles that are already there are left alone, so it never makes doubles. One undo step.",
             &[jopt("rig", "integer", "The rig's root (default the selected rig, else the newest).")],
             crate::muscle_commands::run,
         )
@@ -422,6 +960,8 @@ pub(super) const COMMANDS: &[Entry] = &[
             jopt("open", "boolean", "Open the result in the system player after (default true)."),
             jopt("format", "string", "mp4 (default; also movie), mov (ProRes) or images (a PNG sequence). A movie needs ffmpeg; without it the images are kept."),
             jopt("keep", "boolean", "Keep the frames in <name>_frames beside the movie (default false)."),
+            jopt("step", "number", "Record every step-th frame, 1 to 100 (default 1); the movie plays at the scene rate divided by it."),
+            jopt("burnIn", "boolean", "Burn the frame number into the movie's lower left corner (default false; needs ffmpeg's drawtext, skipped with a note when it has none)."),
         ],
             crate::anim_commands::run,
         )

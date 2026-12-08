@@ -28,7 +28,7 @@ fn last(e: &Editor) -> u64 {
 fn pick(e: &mut Editor, ids: &[u64]) {
     let (primary, earlier) = ids.split_last().unwrap();
     e.scene.select_item(Some(*primary));
-    e.scene.selection.also = earlier.to_vec();
+    e.scene.selection.also = earlier.to_vec().into();
 }
 
 /// An arm along X: shoulder at (-0.3,0,0), elbow at the origin, wrist at
@@ -593,6 +593,8 @@ fn mu21_push_fades_smoothly_and_never_past_reach() {
         radius: 0.1,
         end_radius: 0.5,
         fat: 1.5,
+        peak: muscle::PEAK_MIDDLE,
+        collide: false,
     };
     let mut before = f64::MAX;
     for i in 0..=40 {
@@ -907,19 +909,36 @@ fn mu71_the_view_shows_the_wobble_and_a_render_does_not() {
 
 /// An ACS3 Biped with its skeleton built and a box bound to it.
 fn bound_biped() -> (Editor, u64, u64) {
+    // (These arguments are size then centre, the other way round from
+    // what cube_geometry takes, so the "body" has no points; the tests
+    // written on it don't need any.)
+    bound_biped_of(
+        primitive::cube_geometry(DVec3::new(1.6, 1.8, 0.4), DVec3::new(0., 0.9, 0.)).unwrap(),
+    )
+}
+
+/// An ACS3 Biped with its skeleton built and `body` bound to it.
+fn bound_biped_of(body: Mesh) -> (Editor, u64, u64) {
     let mut e = Editor::default();
     ok(&mut e, "operandi.acs.rigAdd height:1.8");
     let root = e.scene.character_rigs().last().unwrap().root;
     ok(&mut e, "operandi.acs.build");
     e.scene.new_mesh().unwrap();
     let mesh = last(&e);
-    let body =
-        primitive::cube_geometry(DVec3::new(1.6, 1.8, 0.4), DVec3::new(0., 0.9, 0.)).unwrap();
     e.scene.item_mut(mesh).unwrap().mesh = body.into();
     ok(
         &mut e,
         &format!("operandi.acs.bind rig:{root} items:{mesh} type:distance"),
     );
+    // These tests pose the limbs by their FK controllers: the legs' IK
+    // (ACS3's default, acs3_ik.rs) is turned off.
+    for p in e.scene.animation.rig.pieces.iter_mut() {
+        if p.kind == ik::TWO_BONE {
+            p.set("blend", 0.).unwrap();
+        } else if p.kind == "rotation" {
+            p.set("influence", 0.).unwrap();
+        }
+    }
     (e, root, mesh)
 }
 
@@ -1363,7 +1382,7 @@ fn fatness_of(e: &Editor, name: &str) -> f64 {
     muscle_row(&query(e), name)["fatness"].as_f64().unwrap()
 }
 
-const BODY: [&str; 8] = [
+const BODY: [&str; 15] = [
     "Bicep",
     "Tricep",
     "Forearm_Top",
@@ -1372,7 +1391,18 @@ const BODY: [&str; 8] = [
     "Thigh_Back",
     "Calf",
     "Pectoral",
+    // MU-100 (stage 3).
+    "Deltoid",
+    "Trapezius",
+    "Lat",
+    "Glute",
+    "Abs",
+    "Neck",
+    "Jaw",
 ];
+
+/// Both sides of every muscle in [`BODY`].
+const BODY_COUNT: usize = 2 * BODY.len();
 
 #[test]
 fn mu80_add_body_muscles_on_a_bound_acs3_biped() {
@@ -1385,7 +1415,7 @@ fn mu80_add_body_muscles_on_a_bound_acs3_biped() {
     );
     assert_eq!(e.history.undo.len(), steps + 1, "one undo step");
     let q = query(&e);
-    assert_eq!(q["muscles"].as_array().unwrap().len(), 16);
+    assert_eq!(q["muscles"].as_array().unwrap().len(), BODY_COUNT);
     // MU-81: all in the rig's Muscles group, all pushing the bound mesh.
     let group = e
         .scene
@@ -1400,9 +1430,12 @@ fn mu80_add_body_muscles_on_a_bound_acs3_biped() {
         .iter()
         .filter(|i| i.parent == Some(group) && muscle::is_muscle(i))
         .count();
-    assert_eq!(in_group, 16);
+    assert_eq!(in_group, BODY_COUNT);
     assert_eq!(q["skins"][0]["item"], mesh);
-    assert_eq!(q["skins"][0]["muscles"].as_array().unwrap().len(), 16);
+    assert_eq!(
+        q["skins"][0]["muscles"].as_array().unwrap().len(),
+        BODY_COUNT
+    );
     for name in BODY {
         let (l, r) = (
             muscle_row(&q, &format!("{name}_L")),
@@ -1426,6 +1459,8 @@ fn mu80_add_body_muscles_on_a_bound_acs3_biped() {
             "{name} is off the middle"
         );
         near(l["fatness"].as_f64().unwrap(), 1.);
+        // MU-110: a rig's muscles collide.
+        assert_eq!(l["values"]["collide"], true, "{name}");
         // A sensible muscle: longer than it is fat.
         let length = point(&l["start"]).distance(point(&l["end"]));
         let radius = l["values"]["radius"].as_f64().unwrap();
@@ -1439,8 +1474,10 @@ fn mu80_add_body_muscles_on_a_bound_acs3_biped() {
     assert_eq!(e.history.undo.len(), steps + 1);
     assert_eq!(query(&e), q);
     // Each new muscle answers to the joint it crosses: some turn of that
-    // joint fattens it.
+    // joint fattens it. The leg turns by its FK controllers (it starts in
+    // IK, where the shin follows the foot).
     ok(&mut e, "operandi.acs.context context:animate");
+    ok(&mut e, "operandi.acs.ikfk limb:leg.L to:fk match:false");
     let rig = e.scene.character_rigs().last().unwrap().clone();
     let most = |e: &mut Editor, role: &str, name: &str| {
         let joint = drive(&rig, role);
@@ -1464,6 +1501,14 @@ fn mu80_add_body_muscles_on_a_bound_acs3_biped() {
         ("leg.L.shin", "Thigh_Front_L"),
         ("leg.L.foot", "Calf_L"),
         ("arm.L.arm", "Pectoral_L"),
+        // MU-103 (stage 3).
+        ("arm.L.arm", "Deltoid_L"),
+        ("shoulder.L.base", "Trapezius_L"),
+        ("arm.L.arm", "Lat_L"),
+        ("leg.L.thigh", "Glute_L"),
+        ("spine.C.chest", "Abs_L"),
+        ("head.C.base", "Neck_L"),
+        ("jaw.C.main", "Jaw_L"),
     ] {
         let (fat, ..) = most(&mut e, role, name);
         assert!(fat > 1.025, "{name} only reaches {fat} when {role} turns");
@@ -1481,7 +1526,8 @@ fn mu80_add_body_muscles_on_a_bound_acs3_biped() {
         near(fatness_of(&e, &a.replace("_L", "_R")), 1.);
         e.scene.item_mut(joint).unwrap().transform.rotation[axis] -= angle;
     }
-    // Undo takes all of it away.
+    // Undo takes all of it away (after the leg's switch to FK).
+    e.dispatch(Command::Undo).unwrap();
     e.dispatch(Command::Undo).unwrap();
     assert_eq!(e.scene.items.len(), items);
     assert!(muscle::push_op(&e.scene, mesh).is_none());
@@ -1531,7 +1577,7 @@ fn mu81_body_muscles_add_only_what_is_missing() {
         .filter(|i| muscle::is_muscle(i))
         .map(|i| (i.name.clone(), i.id))
         .collect();
-    assert_eq!(all.len(), 16);
+    assert_eq!(all.len(), BODY_COUNT);
     // The arm muscles are the ones that were there, not doubles.
     for arm in &arms {
         assert_eq!(all.iter().filter(|m| m.0 == arm.0).count(), 1);
@@ -1539,7 +1585,7 @@ fn mu81_body_muscles_add_only_what_is_missing() {
     }
     assert_eq!(
         query(&e)["skins"][0]["muscles"].as_array().unwrap().len(),
-        16
+        BODY_COUNT
     );
     // Needs an ACS3 Biped with its skeleton.
     let mut bare = Editor::default();
@@ -1798,6 +1844,132 @@ fn mu82_names_swap_sides() {
     assert_eq!(other_side("Muscle"), None);
 }
 
+/// A bound biped with the body muscles jiggling, the left elbow keyed
+/// from frame 0 to 12, at frame 8 (the body demo, small).
+fn jiggling_biped() -> (Editor, u64) {
+    // A body of 6 x 6 x 2 polygons a side, so pushes have points to move.
+    let body = primitive::segmented_cube(
+        DVec3::new(0., 0.9, 0.),
+        DVec3::new(1.6, 1.8, 0.4),
+        [6, 6, 2],
+    )
+    .unwrap();
+    let (mut e, root, mesh) = bound_biped_of(body);
+    ok(
+        &mut e,
+        &format!("operandi.muscle.addBodyMuscles rig:{root}"),
+    );
+    let muscles: Vec<u64> = e
+        .scene
+        .items
+        .iter()
+        .filter(|i| muscle::is_muscle(i))
+        .map(|i| i.id)
+        .collect();
+    for m in muscles {
+        set(
+            &mut e,
+            m,
+            MUSCLE_OP,
+            json!({"jiggle": 0.6, "stiffness": 0.2}),
+        );
+    }
+    ok(&mut e, "operandi.acs.context context:animate");
+    let rig = e.scene.character_rigs().last().unwrap().clone();
+    let fore = drive(&rig, "arm.L.forearm");
+    let channel = format!("{fore}:rot.Z");
+    ok(&mut e, "operandi.time.set frame:0");
+    ok(&mut e, &format!("operandi.key.set channels:{channel}"));
+    ok(&mut e, "operandi.time.set frame:12");
+    let mut transform = e.scene.item(fore).unwrap().transform.clone();
+    transform.rotation.z += 1.5;
+    e.dispatch(Command::ItemTransform {
+        item: fore,
+        transform,
+    })
+    .unwrap();
+    ok(&mut e, &format!("operandi.key.set channels:{channel}"));
+    ok(&mut e, "operandi.time.set frame:8");
+    (e, mesh)
+}
+
+/// Muscle demo speed: nothing changed, nothing runs again. The view
+/// (with the skinned mesh selected on in a component mode, MSS-31), the
+/// Mesh Stack panel's statuses and picking all read the stacks on the
+/// same rigged scene, so asking again reuses every result. Before, the
+/// panel and the stack view asked on the unposed document: each frame
+/// ran the skin's steps twice, and with background evaluation each run
+/// woke the view for another frame, forever.
+#[test]
+fn mu84_an_idle_view_runs_no_step_again() {
+    let (mut e, mesh) = jiggling_biped();
+    e.scene.selection.mode = Mode::Polygon;
+    e.scene.selection.item = Some(mesh);
+    let muscle = e
+        .scene
+        .items
+        .iter()
+        .find(|i| i.name == "Bicep_L")
+        .unwrap()
+        .id;
+    let display = evaluate::Purpose::Display { base_edit: None };
+    let frame = |e: &Editor| {
+        let shown = e.evaluated(display).into_owned();
+        e.stack_result(mesh).expect("the skin's result");
+        e.stack_result(muscle).expect("the muscle's result");
+        e.evaluated(evaluate::Purpose::Pick);
+        shown
+    };
+    let first = frame(&e);
+    let runs = e.mesh_stack.op_runs();
+    for _ in 0..3 {
+        assert_eq!(frame(&e), first);
+    }
+    assert_eq!(e.mesh_stack.op_runs(), runs, "an idle frame ran steps");
+    // The panel shows the result the view draws: posed, pushed.
+    let shown = first.item(mesh).unwrap().mesh.vertices.clone();
+    assert_eq!(e.stack_result(mesh).unwrap().mesh.vertices, shown);
+    assert_ne!(shown, e.scene.item(mesh).unwrap().mesh.vertices);
+
+    // With background evaluation (the app), once the results are in,
+    // frames start no more work.
+    e.mesh_stack.set_background(true, None);
+    frame(&e);
+    e.mesh_stack.wait();
+    let runs = e.mesh_stack.op_runs();
+    for _ in 0..3 {
+        frame(&e);
+        e.mesh_stack.wait();
+    }
+    assert_eq!(e.mesh_stack.op_runs(), runs, "background work while idle");
+}
+
+/// Muscle demo speed: the jiggle memo never changes an answer (MU-31).
+/// A frame reached by playing, by jumping, after a hand move that's
+/// undone, or in a fresh session looks the same, bit for bit.
+#[test]
+fn mu84_remembered_jiggle_looks_the_same_however_you_get_there() {
+    let display = evaluate::Purpose::Display { base_edit: None };
+    let (mut played, _) = jiggling_biped();
+    let (fresh, _) = jiggling_biped();
+    let at8 = fresh.evaluated(display).into_owned();
+    for f in 0..=8 {
+        ok(&mut played, &format!("operandi.time.set frame:{f}"));
+        played.evaluated(display);
+    }
+    assert_eq!(played.evaluated(display).into_owned(), at8);
+    // A hand move on a value no key drives changes the whole window;
+    // moving it back gives the same frame again.
+    let rig = played.scene.character_rigs().last().unwrap().clone();
+    let upper = drive(&rig, "arm.L.arm");
+    let was = played.scene.item(upper).unwrap().transform.rotation.x;
+    played.scene.item_mut(upper).unwrap().transform.rotation.x = was + 0.4;
+    let moved = played.evaluated(display).into_owned();
+    assert_ne!(moved, at8);
+    played.scene.item_mut(upper).unwrap().transform.rotation.x = was;
+    assert_eq!(played.evaluated(display).into_owned(), at8);
+}
+
 /// MU-83: writes the second demo scene: an ACS3 Biped with a stand-in
 /// body of capsules bound to it, the full set of body muscles with
 /// Jiggle on, and a one-second flex (both elbows and both knees fold
@@ -1886,6 +2058,15 @@ fn mu83_build_the_body_demo_scene() {
         &mut e,
         &format!("operandi.acs.bind rig:{root} items:{list} type:distance"),
     );
+    // The flex poses the limbs by their FK controllers: the legs' IK
+    // (ACS3's default) is turned off, as in `bound_biped`.
+    for p in e.scene.animation.rig.pieces.iter_mut() {
+        if p.kind == ik::TWO_BONE {
+            p.set("blend", 0.).unwrap();
+        } else if p.kind == "rotation" {
+            p.set("influence", 0.).unwrap();
+        }
+    }
     ok(
         &mut e,
         &format!("operandi.muscle.addBodyMuscles rig:{root}"),
@@ -1897,7 +2078,7 @@ fn mu83_build_the_body_demo_scene() {
         .filter(|i| muscle::is_muscle(i))
         .map(|i| i.id)
         .collect();
-    assert_eq!(muscles.len(), 16);
+    assert_eq!(muscles.len(), BODY_COUNT);
     for &m in &muscles {
         set(
             &mut e,
@@ -1917,7 +2098,7 @@ fn mu83_build_the_body_demo_scene() {
         ("leg.L.shin", "leg.L.foot", "Thigh_Back_L", 1.1, -1.),
         ("leg.R.shin", "leg.R.foot", "Thigh_Back_R", 1.1, -1.),
     ] {
-        let joint = rig.joint(role).unwrap();
+        let joint = drive(&rig, role);
         let tip = rig.joint(tip).unwrap();
         let reach = |e: &Editor| {
             let s = e.evaluated(evaluate::Purpose::Final);
@@ -1984,4 +2165,230 @@ fn mu83_build_the_body_demo_scene() {
     }
     persistence::save(std::path::Path::new(&path), &e.scene).unwrap();
     println!("saved {path}");
+}
+
+/// How long the body demo (MU-83) takes to evaluate for the view: the
+/// same frame again (idle), the next frame (playback) and a controller
+/// turned a little (a drag), drawn as the app draws (inside the live
+/// jiggle's frame, MU-71) with stacks evaluated on this thread.
+/// Run: `OPERANDI_MUSCLE_DEMO=/path/Muscle-Demo-Body.opscene cargo test
+/// --release --locked --workspace -- muscle::mu83_demo_speed_probe --ignored --nocapture`
+#[test]
+#[ignore = "timing probe; needs OPERANDI_MUSCLE_DEMO"]
+fn mu83_demo_speed_probe() {
+    let path = std::env::var("OPERANDI_MUSCLE_DEMO").expect("OPERANDI_MUSCLE_DEMO=<file.opscene>");
+    let mut e = Editor {
+        scene: persistence::load(std::path::Path::new(&path)).unwrap(),
+        ..Default::default()
+    };
+    let display = evaluate::Purpose::Display { base_edit: None };
+    let mut live = muscle::LiveJiggle::default();
+    let mut view = |e: &Editor| {
+        let t = std::time::Instant::now();
+        let shown = live.frame(1. / 60., e.scene.time.current, || {
+            e.evaluated(display).into_owned()
+        });
+        std::hint::black_box(shown);
+        t.elapsed().as_secs_f64() * 1e3
+    };
+    let ms = |v: &[f64]| v.iter().sum::<f64>() / v.len() as f64;
+    ok(&mut e, "operandi.time.set frame:12");
+    let first = view(&e);
+    let runs = e.mesh_stack.op_runs();
+    let idle: Vec<f64> = (0..10).map(|_| view(&e)).collect();
+    let idle_runs = e.mesh_stack.op_runs() - runs;
+    let mut play = Vec::new();
+    for f in 13..37 {
+        ok(&mut e, &format!("operandi.time.set frame:{f}"));
+        play.push(view(&e));
+    }
+    let rig = e.scene.character_rigs().last().unwrap().clone();
+    let fore = drive(&rig, "arm.L.forearm");
+    let mut drag = Vec::new();
+    for n in 0..20 {
+        e.scene.item_mut(fore).unwrap().transform.rotation.x += 0.01 * (n % 3) as f64;
+        drag.push(view(&e));
+    }
+    println!(
+        "first {first:.1} ms · idle {:.1} ms ({idle_runs} steps run) · playback {:.1} ms · drag {:.1} ms",
+        ms(&idle),
+        ms(&play),
+        ms(&drag)
+    );
+}
+
+// ------------------------------------------------- stage 3: Peak (part C)
+
+#[test]
+fn mu120_peak_moves_the_fattest_part_and_old_scenes_keep_the_middle() {
+    let (mut a, m) = arm_with_muscle();
+    assert_eq!(values(&a.e, m).peak, muscle::PEAK_MIDDLE);
+    set(&mut a.e, m, MUSCLE_OP, json!({"peak": 0.75}));
+    let mesh = shown(&a.e, m);
+    // Ring 9 of 12 is three quarters of the way along: now the fattest.
+    near(ring_radius(&mesh, 12, 9), 0.035);
+    for ring in (1..=11).filter(|r| *r != 9) {
+        assert!(
+            ring_radius(&mesh, 12, ring) < 0.035,
+            "ring {ring} is as fat as the peak"
+        );
+    }
+    // The belly runs up to the peak and down again.
+    assert!(ring_radius(&mesh, 12, 3) < ring_radius(&mesh, 12, 6));
+    assert!(ring_radius(&mesh, 12, 6) < ring_radius(&mesh, 12, 9));
+    assert!(ring_radius(&mesh, 12, 11) < ring_radius(&mesh, 12, 10));
+    // Out of range is refused.
+    let mut too_far = serde_json::to_value(values(&a.e, m)).unwrap();
+    too_far["peak"] = 0.95.into();
+    assert!(muscle::parse_muscle(&too_far).is_err());
+    // A Muscle step saved before Peak and Collide reads as the middle,
+    // not colliding (MU-110, MU-120).
+    let mut old = serde_json::to_value(MuscleValues::default()).unwrap();
+    old.as_object_mut().unwrap().remove("peak");
+    old.as_object_mut().unwrap().remove("collide");
+    let read = muscle::parse_muscle(&old).unwrap();
+    assert_eq!(read, MuscleValues::default());
+    assert!(!read.collide);
+}
+
+#[test]
+fn mu121_the_skin_swells_most_over_the_peak() {
+    let (mut a, m) = arm_with_muscle();
+    // Inside the muscle, three quarters of the way along.
+    let at = DVec3::new(0.15, 0.015, 0.);
+    let skin_id = skin_mesh(&mut a, &[at], false);
+    pick(&mut a.e, &[m, skin_id]);
+    ok(&mut a.e, "operandi.muscle.attach");
+    set(&mut a.e, m, MUSCLE_OP, json!({"tension": 0.4}));
+    let middle_peak = shown(&a.e, skin_id).vertices[P].y - at.y;
+    set(&mut a.e, m, MUSCLE_OP, json!({"peak": 0.75}));
+    let there = shown(&a.e, skin_id).vertices[P].y - at.y;
+    // The whole gain of the peak's radius, more than before.
+    near(there, 0.035 * 0.4);
+    assert!(there > middle_peak + 1e-4, "{there} vs {middle_peak}");
+}
+
+// --------------------------------------------- stage 3: collisions (part B)
+
+/// A second muscle on the arm, parallel to the first and `above` it,
+/// between two locators of its own.
+fn second_muscle(a: &mut Arm, above: f64) -> u64 {
+    a.e.scene.select_item(None);
+    ok(&mut a.e, "operandi.muscle.add");
+    let m = last(&a.e);
+    let v = values(&a.e, m);
+    for (end, x) in [(v.start, -0.3), (v.end, 0.3)] {
+        a.e.scene.item_mut(end).unwrap().transform.translation = DVec3::new(x, above, 0.);
+    }
+    ok(&mut a.e, &format!("operandi.muscle.setRest items:{m}"));
+    m
+}
+
+fn highest(mesh: &Mesh) -> f64 {
+    mesh.vertices.iter().map(|p| p.y).fold(f64::MIN, f64::max)
+}
+
+fn lowest(mesh: &Mesh) -> f64 {
+    mesh.vertices.iter().map(|p| p.y).fold(f64::MAX, f64::min)
+}
+
+#[test]
+fn mu110_mu111_colliding_muscles_flatten_and_meet_halfway() {
+    let (mut a, m) = arm_with_muscle();
+    let second = second_muscle(&mut a, 0.05);
+    // MU-110: Add Muscle leaves Collide off; they pass through.
+    assert!(!values(&a.e, m).collide);
+    near(highest(&shown(&a.e, m)), 0.035);
+    near(lowest(&shown(&a.e, second)), 0.05 - 0.035);
+    // One on is not enough: it needs another colliding muscle.
+    set(&mut a.e, m, MUSCLE_OP, json!({"collide": true}));
+    near(highest(&shown(&a.e, m)), 0.035);
+    // Both on: they meet about halfway between their centre lines.
+    set(&mut a.e, second, MUSCLE_OP, json!({"collide": true}));
+    // (The points straight up and down meet exactly halfway; the ones
+    // beside them are pushed a little sideways too, so stay a touch
+    // higher or lower.)
+    let (low, high) = (shown(&a.e, m), shown(&a.e, second));
+    assert!((highest(&low) - 0.025).abs() < 0.003, "{}", highest(&low));
+    assert!((lowest(&high) - 0.025).abs() < 0.003, "{}", lowest(&high));
+    // Only where they touch: the undersides are as they were.
+    near(lowest(&low), -0.035);
+    near(highest(&high), 0.05 + 0.035);
+    // MU-113: worked out from where they are, so moving one away
+    // undoes it.
+    let v = values(&a.e, second);
+    for end in [v.start, v.end] {
+        a.e.scene.item_mut(end).unwrap().transform.translation.y = 0.5;
+    }
+    near(highest(&shown(&a.e, m)), 0.035);
+}
+
+#[test]
+fn mu111_a_muscle_is_never_flattened_past_its_middle() {
+    let thin = Shape {
+        a: DVec3::new(-1., 0., 0.),
+        b: DVec3::new(1., 0., 0.),
+        radius: 0.05,
+        end_radius: 1.,
+        fat: 1.,
+        peak: muscle::PEAK_MIDDLE,
+        collide: true,
+    };
+    // A much fatter muscle whose middle is under the thin one's: it
+    // pushes the thin one's underside up, towards its own middle.
+    let fat = Shape {
+        a: DVec3::new(-1., -0.3, 0.),
+        b: DVec3::new(1., -0.3, 0.),
+        radius: 0.6,
+        end_radius: 1.,
+        ..thin
+    };
+    let before = vec![DVec3::new(0., -0.05, 0.), DVec3::new(0.5, -0.04, 0.03)];
+    let mut after = before.clone();
+    muscle::collide::flatten(&mut after, &thin, &[fat]);
+    for (b, p) in before.iter().zip(&after) {
+        assert!(p.y > b.y, "{b} wasn't pushed up: {p}");
+        // Still below the middle: (y, z) points the same way as before.
+        let (was, now) = (DVec3::new(0., b.y, b.z), DVec3::new(0., p.y, p.z));
+        assert!(was.dot(now) > 0., "{b} went past the middle to {p}");
+    }
+}
+
+#[test]
+fn mu112_colliding_muscles_push_the_skin_once() {
+    let (mut a, m) = arm_with_muscle();
+    pick(&mut a.e, &[a.shoulder, a.wrist]);
+    ok(&mut a.e, "operandi.muscle.add");
+    let second = last(&a.e);
+    let skin_id = skin_mesh(&mut a, &[DVec3::new(0., 0.02, 0.)], false);
+    ok(
+        &mut a.e,
+        &format!("operandi.muscle.attach item:{skin_id} muscles:{m},{second}"),
+    );
+    set(
+        &mut a.e,
+        m,
+        MUSCLE_OP,
+        json!({"tension": 0.4, "collide": true}),
+    );
+    set(&mut a.e, second, MUSCLE_OP, json!({"tension": 0.2}));
+    // One colliding, one not: they still add up (MU-21).
+    near(shown(&a.e, skin_id).vertices[P].y, 0.02 + 0.035 * 0.6);
+    // Both colliding: the stronger push alone.
+    set(&mut a.e, second, MUSCLE_OP, json!({"collide": true}));
+    near(shown(&a.e, skin_id).vertices[P].y, 0.02 + 0.035 * 0.4);
+}
+
+#[test]
+fn mu112_strongest_wins_keeps_each_direction_once() {
+    use muscle::collide::strongest_wins;
+    let up = DVec3::new(0., 0.01, 0.);
+    // Same way: the longer one.
+    assert!(strongest_wins(vec![up, up * 2.]).distance(up * 2.) < 1e-12);
+    // Square to each other: both, since neither pushes the other's way.
+    let side = DVec3::new(0.01, 0., 0.);
+    assert!(strongest_wins(vec![up, side]).distance(up + side) < 1e-12);
+    // Opposite ways: they cancel as far as the weaker goes.
+    assert!(strongest_wins(vec![up * 2., -up]).distance(up) < 1e-12);
+    assert_eq!(strongest_wins(Vec::new()), DVec3::ZERO);
 }

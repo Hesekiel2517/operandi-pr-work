@@ -1,9 +1,9 @@
 //! Painting stage 6 in the app: the Paint layout, the Sculpt/Paint toolbox
 //! set, the brush preset strip and the Utilities tab (PNT-210..212), driven
 //! through real frames and pointer events.
-use super::*;
 use crate::tests::{draw, pointer};
 use crate::toolbox::Category;
+use crate::*;
 
 const SIZE: egui::Vec2 = egui::vec2(1400., 900.);
 

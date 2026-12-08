@@ -1,7 +1,7 @@
 //! #83: dragging a dock split's resize line next to a 3D view resizes the
 //! panels and never reaches the active tool (UIC-71).
-use super::tests::{draw, pointer};
-use super::*;
+use crate::tests::{draw, pointer};
+use crate::*;
 use operandi_layout::Pane;
 
 const SIZE: Vec2 = vec2(1440., 900.);

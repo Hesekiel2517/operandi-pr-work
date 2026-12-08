@@ -3,7 +3,7 @@
 //! Stage 4 of the extensibility plan backfills them; this list only shrinks.
 //! command_registry_tests.rs fails on a new click-only control, and on an
 //! entry here that has since gained a command.
-pub(super) const KNOWN_GAPS: &[&str] = &[
+pub(crate) const KNOWN_GAPS: &[&str] = &[
     "loose | Lasso Style",
     "loose | Select Falloff",
     "preferences/Application | Choose…",
@@ -69,4 +69,4 @@ pub(super) const KNOWN_GAPS: &[&str] = &[
 /// layout locks, window sizes, floating and tearing off panels, splitting
 /// and closing views, and the lasso's Partial switch. Permanent: the
 /// UIC-164 test never asks these for a command.
-pub(super) const CHROME_EXEMPT: &[&str] = &[];
+pub(crate) const CHROME_EXEMPT: &[&str] = &[];

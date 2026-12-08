@@ -19,7 +19,8 @@ Vertex mode it starts **Vertex Bevel**, which have pages of their own.)
    on every polygon of the mesh.
 3. Press **B**, or click **Bevel** on the **Polygon** tool tab.
 4. Drag up or down in the **3D view** to change **Shift**.
-5. Drag left or right to change **Inset**.
+5. Drag right to change **Inset** (right shrinks the cap; left grows it
+   outward). A slanted drag changes both at once.
 6. Release the mouse button. The bevel is made.
 7. Press **Q** to drop the tool when you are done.
 
@@ -37,8 +38,11 @@ type a value or click **Apply**.
 |---|---|
 | Blue arrow, along the polygons' normal | Change **Shift**: how far the cap moves out. |
 | Red handle, sideways | Change **Inset**: how far the cap's edges move in. |
-| Left drag away from the handles | Up and down changes **Shift**; left and right changes **Inset**. |
-| Right drag away from the handles, sideways | Change **Segments** by one every few pixels. |
+| Left drag away from the handles | Up and down changes **Shift**; right insets, left grows the cap (**Inset**). A slanted drag changes both. The value moves at about a quarter of the pointer's distance. |
+| **Control**+drag away from the handles | The same, ten times finer. |
+| **Shift**+drag away from the handles | Keep the bevel and start another on its cap; the drag shapes the new one ten times faster than a plain drag. |
+| Right drag away from the handles, sideways | Change **Segments** by one every 20 pixels. With **Control**, ten times finer. |
+| Middle click or drag, after a bevel | Keep the bevel and make another on its cap with the same **Shift** and **Inset**; a drag then adds to the new bevel's **Shift** (up or down) or **Inset** (sideways), whichever way it starts. Before the first bevel, a middle drag works like a left drag and a middle click does nothing. |
 
 Rest the pointer on a handle to see what it does.
 
@@ -56,7 +60,7 @@ These are in **Tool Properties** while Bevel is active. Distances use your
 | **Edges** | **Inner** or **Outer**: **Outer** moves the cap the opposite way. | Inner |
 | **Use Material** | Gives the new side polygons the material named below. | Off |
 | **Material Name** | The material for the side polygons. Needs **Use Material**. | (empty) |
-| **Group Polygons** | On: polygons that touch are beveled as one piece and share their side walls. Off: each polygon is beveled on its own. | On |
+| **Group Polygons** | On: polygons that share an edge are beveled as one piece and share their side walls; polygons that touch at only a corner point are beveled separately. Off: each polygon is beveled on its own. | On |
 | **Segments** | How many rows of side polygons the bevel has. Whole numbers from 1 to 4096. | 1 |
 | **Square Corner** | Keeps corners square where one polygon meets the bevel. | Off |
 | **Edge Rail** | Slides the new edges along the existing edges of the group, so the bevel follows them. Needs **Group Polygons**. | Off |

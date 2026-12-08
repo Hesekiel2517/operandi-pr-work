@@ -8,6 +8,7 @@ pub(super) const COMMANDS: &[Entry] = &[
             &[
                 jopt("name", "string", "Its name (default Passes)."),
                 jopt("channels", "string", "item:name, layer:id:name or scene:name, comma separated (default the channel selection)."),
+                jopt("items", "string", "Item ids or names for the group's Items (default none)."),
             ],
             crate::render_passes::run,
         )
@@ -73,6 +74,33 @@ pub(super) const COMMANDS: &[Entry] = &[
         .undo()
         .operandi()
         .example("operandi.passGroup.removeChannels channels:3:pos.Y"),
+    script("operandi.passGroup.addItems", Render, "Add items to a pass group (channels:visible also adds those channels of each).")
+        .on_editor(
+            "Add items to a pass group's item list, one undo step; ones already in it stay. channels: names channels of each item to add as well.",
+            &[
+                jopt("group", "string", "Group id or name (default the current group)."),
+                jopt("items", "string", "Item ids or names, comma separated (default the selected items)."),
+                jopt("channels", "string", "Channel names to add for each item too, e.g. visible,pos.X (default none)."),
+            ],
+            crate::render_passes::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.passGroup.addItems items:Cube,Sphere channels:visible"),
+    script("operandi.passGroup.removeItems", Render, "Remove items from a pass group (channels:true takes their channels out too).")
+        .on_editor(
+            "Remove items from a pass group's item list (all:true empties it), one undo step. channels:true also removes the group's channels of those items, as removeChannels does.",
+            &[
+                jopt("group", "string", "Group id or name (default the current group)."),
+                jopt("items", "string", "Item ids or names (default the selected items)."),
+                jopt("channels", "boolean", "Also remove the group's channels of these items."),
+                jopt("all", "boolean", "Remove every item."),
+            ],
+            crate::render_passes::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.passGroup.removeItems items:Cube channels:true"),
     script("operandi.pass.create", Render, "Create a render pass in a pass group (activate:true makes it active).")
         .on_editor(
             "Create a pass that stores nothing yet (it shows the base), one undo step.",
@@ -226,6 +254,9 @@ pub(super) const COMMANDS: &[Entry] = &[
                 jopt("width", "integer", "Picture width (with height)."),
                 jopt("height", "integer", "Picture height (with width)."),
                 jopt("camera", "integer", "Camera item id."),
+                jopt("frames", "boolean", "Render every pass over the current frame range, <name>_<pass>_<frame>.<format> (default false: one picture at the current time)."),
+                jopt("start", "number", "First frame (renders frames; default the current range's)."),
+                jopt("end", "number", "Last frame (renders frames; default the current range's)."),
                 jopt("cancel", "boolean", "Stop the running batch."),
             ],
             crate::render_passes::run,

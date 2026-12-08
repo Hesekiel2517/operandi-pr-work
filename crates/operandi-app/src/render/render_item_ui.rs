@@ -13,10 +13,10 @@
 //! Region, Antialiasing Filter, the Geometry and Displacement rows, and
 //! the frame size's value presets and link (UIC-55/56, which the form
 //! doesn't have yet).
-use super::*;
 use crate::form::Unit;
 use crate::form::rows::{check_d, choice_d, number_d};
 use crate::unavailable::Gate;
+use crate::*;
 use operandi_core::render_settings::{
     Caustics, MAX_DEPTH, MAX_FRAME, MAX_LOCAL_PHOTONS, MAX_TOTAL_PHOTONS, PANEL_MAX_SAMPLES,
     RenderSettings,
@@ -45,8 +45,7 @@ impl Operandi {
     }
 
     /// The rows of the Render item's `tab`.
-    pub(super) fn render_item_rows(&mut self, ui: &mut Ui, tab: &str) {
-        let idle = self.editor.session.live.is_none();
+    pub(crate) fn render_item_rows(&mut self, ui: &mut Ui, tab: &str) {
         let before = self.editor.scene.render.clone();
         let mut s = before.clone();
         let defaults = RenderSettings::new_scene();
@@ -69,26 +68,24 @@ impl Operandi {
                 crate::form::rows::text_d(ui, "Name", &mut name, "Render", "The Render item");
             },
         );
-        ui.gated_ui(
-            crate::unavailable::unless(idle, crate::unavailable::TOOL_ACTIVE),
-            |ui| {
-                // Renderer kits: with a kit's renderer the Cycles-only rows
-                // stay where they are, kept, greyed (UIC-92).
-                let cycles_only = crate::unavailable::unless(!s.uses_kit_renderer(), CYCLES_ONLY);
-                if tab == SETTINGS_TAB {
-                    renderer_row(ui, &mut s, &mut note);
-                    settings_tab(ui, &mut s, &defaults, cycles_only, &mut note);
-                } else if tab == GI_TAB {
-                    ui.gated_ui(cycles_only, |ui| {
-                        global_illumination_tab(ui, &mut s, &defaults, &mut note)
-                    });
-                } else if tab == PREVIEW_TAB {
-                    preview_tab(ui, &mut s, &defaults, &mut note);
-                } else {
-                    camera_pick = self.frame_tab(ui, &mut s, &defaults, &mut note);
-                }
-            },
-        );
+        ui.scope(|ui| {
+            // Renderer kits: with a kit's renderer the Cycles-only rows
+            // stay where they are, kept, greyed (UIC-92).
+            let cycles_only = crate::unavailable::unless(!s.uses_kit_renderer(), CYCLES_ONLY);
+            if tab == SETTINGS_TAB {
+                renderer_row(ui, &mut s, &mut note);
+                renderer_settings_rows(ui, &mut s, &mut note);
+                settings_tab(ui, &mut s, &defaults, cycles_only, &mut note);
+            } else if tab == GI_TAB {
+                ui.gated_ui(cycles_only, |ui| {
+                    global_illumination_tab(ui, &mut s, &defaults, &mut note)
+                });
+            } else if tab == PREVIEW_TAB {
+                preview_tab(ui, &mut s, &defaults, &mut note);
+            } else {
+                camera_pick = self.frame_tab(ui, &mut s, &defaults, &mut note);
+            }
+        });
         if let Some(id) = camera_pick {
             self.run(Command::SetRenderCamera(id));
         }
@@ -239,6 +236,127 @@ fn renderer_row(ui: &mut Ui, s: &mut RenderSettings, note: &mut impl FnMut(Respo
             response.mark_changed();
         }
         note(response);
+    });
+}
+
+/// Words a Title Case label keeps small (UIC-111), unless first.
+const SMALL_WORDS: [&str; 14] = [
+    "a", "an", "and", "as", "by", "for", "in", "of", "on", "or", "the", "to", "when", "with",
+];
+
+/// A renderer's own label for a setting ("Step size when raymarching
+/// volume") as a row label in Title Case (UIC-111): "Step Size when
+/// Raymarching Volume". Words already holding capitals ("Mb") stay.
+fn title_case(label: &str) -> String {
+    let label = label.trim().trim_end_matches(':');
+    label
+        .split(' ')
+        .enumerate()
+        .map(|(i, w)| {
+            let lower = w.to_lowercase();
+            if (i > 0 && SMALL_WORDS.contains(&lower.as_str()))
+                || w.chars().skip(1).any(char::is_uppercase)
+            {
+                return w.to_owned();
+            }
+            let mut c = w.chars();
+            c.next()
+                .map_or_else(String::new, |f| f.to_uppercase().chain(c).collect())
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Hydra step H2: the chosen kit renderer's own settings, as the renderer
+/// declares them (settings as data), in their own section right under the
+/// Renderer choice. A switch is a check box row (UIC-50, UIC-115), a
+/// whole number or a number a number field (UIC-51..53, UIC-113), text a
+/// text field (UIC-113); each row has a status light against the
+/// renderer's default (UIC-112) and a tooltip naming the renderer's key
+/// (UIC-119). Values go into the scene through the same Render Settings
+/// undo step as every other row (RI-04).
+fn renderer_settings_rows(ui: &mut Ui, s: &mut RenderSettings, note: &mut impl FnMut(Response)) {
+    use operandi_core::kit_render::{self, SettingKind, SettingValue};
+    let Some(renderer) = kit_render::renderer(&s.renderer) else {
+        return;
+    };
+    if renderer.settings.is_empty() {
+        return;
+    }
+    crate::form::rows::section(ui, "Renderer Settings", false, |ui| {
+        for setting in &renderer.settings {
+            let current = kit_render::setting_value(s, &renderer.id, setting);
+            let label = title_case(&setting.label);
+            let tip = format!(
+                "{}. {} setting {}; default {}",
+                setting.label.trim_end_matches('.'),
+                renderer.label,
+                setting.key,
+                setting.default
+            );
+            let mut changed = None;
+            let r = match setting.kind {
+                SettingKind::Bool => {
+                    let mut on = current.flag().unwrap_or(false);
+                    let default = setting.default.flag().unwrap_or(false);
+                    let r = check_d(ui, &label, &mut on, default, &tip);
+                    if r.changed() {
+                        changed = Some(SettingValue::Bool(on));
+                    }
+                    r
+                }
+                SettingKind::Int => {
+                    let mut n = current.number().unwrap_or(0.0).round() as i64;
+                    let default = setting.default.number().unwrap_or(0.0).round() as i64;
+                    let r = crate::form::rows::number_keyed_d(
+                        ui,
+                        &setting.key,
+                        &label,
+                        &mut n,
+                        default,
+                        Unit::Count,
+                        -1_000_000_000..=1_000_000_000,
+                        &tip,
+                    );
+                    if r.changed() {
+                        changed = Some(SettingValue::Int(n));
+                    }
+                    r
+                }
+                SettingKind::Float => {
+                    let mut n = current.number().unwrap_or(0.0);
+                    let default = setting.default.number().unwrap_or(0.0);
+                    let r = crate::form::rows::number_keyed_d(
+                        ui,
+                        &setting.key,
+                        &label,
+                        &mut n,
+                        default,
+                        Unit::Scalar,
+                        -1e12..=1e12,
+                        &tip,
+                    );
+                    if r.changed() {
+                        changed = Some(SettingValue::Float(n));
+                    }
+                    r
+                }
+                SettingKind::String => {
+                    let mut t = current.to_string();
+                    let default = setting.default.to_string();
+                    let r = crate::form::rows::text_d(ui, &label, &mut t, &default, &tip);
+                    if r.changed() {
+                        changed = Some(SettingValue::Text(t));
+                    }
+                    r
+                }
+            };
+            if let Some(value) = changed {
+                // A value of the wrong kind can't come from these fields.
+                let _ = kit_render::set_setting_value(s, &renderer.id, setting, &value);
+            }
+            note(r);
+        }
     });
 }
 

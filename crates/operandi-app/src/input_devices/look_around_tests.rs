@@ -1,8 +1,8 @@
 //! NAV-03 look around (Alt+right drag, Jason 2026-11-22): the eye stays
 //! put and the view turns about it, like turning on a swivel stool.
-use super::*;
 use crate::camera_light_ui::SETTLE;
 use crate::input::NavigationKind;
+use crate::*;
 use operandi_core::camera_light::item_frame;
 
 fn rect() -> Rect {
@@ -25,7 +25,7 @@ fn forward(a: &Operandi) -> DVec3 {
 
 #[test]
 fn look_keeps_the_eye_and_turns_the_view_in_perspective() {
-    let mut a = super::tests::box_app();
+    let mut a = crate::tests::box_app();
     a.camera.view = View::Perspective;
     let (e, f, d) = (eye(&a), forward(&a), a.camera.distance);
     look(&mut a, vec2(40., -25.));
@@ -37,7 +37,7 @@ fn look_keeps_the_eye_and_turns_the_view_in_perspective() {
 
 #[test]
 fn look_from_top_view_keeps_the_eye_and_frees_the_view() {
-    let mut a = super::tests::box_app();
+    let mut a = crate::tests::box_app();
     a.camera.view = View::Top;
     let (e, f) = (eye(&a), forward(&a));
     look(&mut a, vec2(30., 10.));
@@ -48,7 +48,7 @@ fn look_from_top_view_keeps_the_eye_and_frees_the_view() {
 
 #[test]
 fn dragging_right_looks_right_and_dragging_up_looks_up() {
-    let mut a = super::tests::box_app();
+    let mut a = crate::tests::box_app();
     a.camera.view = View::Perspective;
     let (_, right, up, _) = a.camera.basis();
     let (to_right, above) = (a.camera.target + right, a.camera.target + up);
@@ -67,7 +67,7 @@ fn dragging_right_looks_right_and_dragging_up_looks_up() {
 
 #[test]
 fn look_stops_short_of_straight_up_and_down() {
-    let mut a = super::tests::box_app();
+    let mut a = crate::tests::box_app();
     a.camera.view = View::Perspective;
     let e = eye(&a);
     for _ in 0..20 {
@@ -83,7 +83,7 @@ fn look_stops_short_of_straight_up_and_down() {
 
 #[test]
 fn orbit_selected_and_trackball_leave_look_alone() {
-    let mut a = super::tests::box_app();
+    let mut a = crate::tests::box_app();
     a.camera.view = View::Perspective;
     a.editor.dispatch(Command::Mode(Mode::Item)).unwrap();
     let id = a.editor.scene.items[0].id;

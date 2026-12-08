@@ -15,7 +15,7 @@
 //!   the panel (#42 for Arc and Teapot).
 //! - A flat base (no height yet) keeps its green height handle instead
 //!   (session_draw.rs).
-use super::*;
+use crate::*;
 use operandi_core::shapes::ShapeParameters;
 
 /// Where the open session's shape is, read at the press.

@@ -487,7 +487,7 @@ impl Scene {
         let name = self.free_name(ENVIRONMENT_NAME);
         let id = self.next_id;
         self.next_id += 1;
-        self.items.push(Item {
+        self.items.push(crate::Item::from(crate::ItemData {
             id,
             name,
             visible: true,
@@ -514,7 +514,9 @@ impl Scene {
             replicator: None,
             falloff: None,
             multires: None,
-        });
+            usd_origin: None,
+            reference: None,
+        }));
         Ok(id)
     }
 

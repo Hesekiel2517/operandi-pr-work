@@ -41,7 +41,7 @@ fn add_cube(e: &mut Editor, centre: DVec3, t: scene::Transform, parent: Option<u
 fn select(e: &mut Editor, ids: &[u64]) {
     e.scene.selection.mode = Mode::Item;
     e.scene.selection.item = ids.first().copied();
-    e.scene.selection.also = ids[1..].to_vec();
+    e.scene.selection.also = ids[1..].to_vec().into();
 }
 
 fn world_points(e: &Editor, id: u64) -> Vec<DVec3> {
@@ -115,6 +115,13 @@ fn freeze_each_part_keeps_parent_and_child_in_place() {
         select(&mut e, &[parent]);
         let before = e.scene.clone();
         freeze(&mut e, &[parent], part).unwrap();
+        if part == TransformReset::Shear {
+            // Nothing leans here: nothing to bake, no undo step (the
+            // leaning case is in item_shear.rs).
+            assert_eq!(e.scene, before);
+            assert!(e.history.undo.is_empty());
+            continue;
+        }
         same_points(&world_points(&e, parent), &points);
         same_matrix(e.scene.world_matrix(child).unwrap(), child_world);
         let t = &e.scene.item(parent).unwrap().transform;
@@ -210,7 +217,10 @@ fn offset_mesh_with_rotation_stays_put_for_rotation_and_all() {
 }
 
 #[test]
-fn rotation_freeze_that_would_shear_a_child_is_skipped_with_a_note() {
+fn rotation_freeze_under_uneven_scale_leans_the_child_and_nothing_moves() {
+    // The parent's turn goes into its points; under its uneven scale the
+    // child's channels can only stay put with a lean (item_shear.rs; the
+    // Freeze was skipped with a note before items could hold one).
     let mut e = editor();
     let parent = add_cube(
         &mut e,
@@ -218,15 +228,24 @@ fn rotation_freeze_that_would_shear_a_child_is_skipped_with_a_note() {
         transform([0.; 3], [0., 0., 30.], [1., 3., 1.]),
         None,
     );
-    let _child = add_cube(
+    let child = add_cube(
         &mut e,
         DVec3::ZERO,
         transform([0.; 3], [0., 0., 20.], [1.; 3]),
         Some(parent),
     );
     let before = e.scene.clone();
-    let err = freeze(&mut e, &[parent], TransformReset::Rotation).unwrap_err();
-    assert!(err.contains("shear"), "{err}");
+    let (parent_points, child_points) = (world_points(&e, parent), world_points(&e, child));
+    freeze(&mut e, &[parent], TransformReset::Rotation).unwrap();
+    same_points(&parent_points, &world_points(&e, parent));
+    same_points(&child_points, &world_points(&e, child));
+    assert_eq!(
+        e.scene.item(parent).unwrap().transform.rotation,
+        DVec3::ZERO
+    );
+    assert!(e.scene.item(child).unwrap().transform.shear.x.abs() > 0.1);
+    assert!(e.transform_note.is_none());
+    e.dispatch(Command::Undo).unwrap();
     assert_eq!(e.scene, before);
 }
 
@@ -347,10 +366,10 @@ fn normals_and_morphs_follow_the_bake() {
     {
         let mesh = &mut e.scene.item_mut(id).unwrap().mesh;
         let n = mesh.faces.len();
-        let rows: Vec<Vec<Option<DVec3>>> = mesh
+        let rows: Vec<operandi_core::NormalRow> = mesh
             .faces
             .iter()
-            .map(|f| vec![Some(DVec3::X); f.vertices.len()])
+            .map(|f| operandi_core::NormalRow::filled(f.vertices.len(), DVec3::X))
             .collect();
         assert_eq!(rows.len(), n);
         let a = &mut mesh.attributes;
@@ -360,7 +379,7 @@ fn normals_and_morphs_follow_the_bake() {
     }
     freeze(&mut e, &[id], TransformReset::Rotation).unwrap();
     let a = &e.scene.item(id).unwrap().mesh.attributes;
-    let n = a.corner_normals["Normals"][0][0].unwrap();
+    let n = a.corner_normals["Normals"][0][0].get().unwrap();
     assert!(n.abs_diff_eq(DVec3::Y, 1e-12), "{n}");
     let d = a.relative_morphs["Morph"][&0];
     assert!(d.abs_diff_eq(DVec3::Y, 1e-12), "{d}");
@@ -433,8 +452,12 @@ fn script_commands_act_on_the_item_selection() {
     command_line::run_line(&mut e, "transform.reset translation")
         .unwrap()
         .unwrap();
+    // Shear is a part too (item_shear.rs); a word that isn't one is refused.
+    command_line::run_line(&mut e, "transform.reset shear")
+        .unwrap()
+        .unwrap();
     assert!(
-        command_line::run_line(&mut e, "transform.reset shear")
+        command_line::run_line(&mut e, "transform.reset skew")
             .unwrap()
             .is_err()
     );
@@ -513,4 +536,76 @@ fn frozen_scene_saves_and_reopens() {
         .map(|p| w.transform_point3(*p))
         .collect();
     same_points(&reopened, &points);
+}
+
+/// #669: on an animated channel Reset keys the reset value at the current
+/// frame (replacing a key already there) and leaves the other keys alone;
+/// a channel with no keys is only set, whatever Auto Key says. One undo
+/// step.
+#[test]
+fn reset_keys_the_reset_value_at_the_current_frame() {
+    let mut e = editor();
+    let id = add_cube(
+        &mut e,
+        DVec3::ZERO,
+        transform([1., 2., 3.], [0., 30., 0.], [1.; 3]),
+        None,
+    );
+    select(&mut e, &[id]);
+    let run = |e: &mut Editor, text: &str| {
+        command_line::run_line(e, text)
+            .expect("a headless command line")
+            .unwrap_or_else(|err| panic!("{text}: {err}"));
+    };
+    let keys = format!("operandi.key.set channels:{id}:pos.X,{id}:pos.Y,{id}:rot.Y");
+    run(&mut e, &keys);
+    let t0 = e.scene.time.current;
+    run(&mut e, "operandi.time.set frame:10");
+    let t10 = e.scene.time.current;
+    run(&mut e, &keys);
+    // Auto Key on everything must not key the unanimated pos.Z.
+    run(&mut e, "operandi.key.autoKey mode:all");
+    run(&mut e, "operandi.time.set frame:5");
+    let t5 = e.scene.time.current;
+    let curve = |e: &Editor, name: &str| -> Vec<(i64, f64)> {
+        e.scene
+            .animation
+            .channels
+            .get(&animation::ChannelKey::new(id, name))
+            .map(|c| c.curve.keys.iter().map(|k| (k.time.0, k.value)).collect())
+            .unwrap_or_default()
+    };
+
+    run(&mut e, "transform.reset translation");
+    assert_eq!(
+        curve(&e, "pos.X"),
+        vec![(t0.0, 1.), (t5.0, 0.), (t10.0, 1.)]
+    );
+    assert_eq!(
+        curve(&e, "pos.Y"),
+        vec![(t0.0, 2.), (t5.0, 0.), (t10.0, 2.)]
+    );
+    assert_eq!(curve(&e, "rot.Y").len(), 2, "rotation keeps its keys");
+    assert!(
+        curve(&e, "pos.Z").is_empty(),
+        "pos.Z had no keys and gets none"
+    );
+    assert_eq!(e.scene.item(id).unwrap().transform.translation, DVec3::ZERO);
+
+    // On a key's frame the key is replaced, not added.
+    run(&mut e, "operandi.time.set frame:10");
+    run(&mut e, "transform.reset translation");
+    assert_eq!(
+        curve(&e, "pos.X"),
+        vec![(t0.0, 1.), (t5.0, 0.), (t10.0, 0.)]
+    );
+
+    // Each Reset is one undo step.
+    e.dispatch(Command::Undo).unwrap();
+    assert_eq!(
+        curve(&e, "pos.X"),
+        vec![(t0.0, 1.), (t5.0, 0.), (t10.0, 1.)]
+    );
+    e.dispatch(Command::Undo).unwrap();
+    assert_eq!(curve(&e, "pos.X"), vec![(t0.0, 1.), (t10.0, 1.)]);
 }

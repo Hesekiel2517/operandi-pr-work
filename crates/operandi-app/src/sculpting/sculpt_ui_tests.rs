@@ -1,7 +1,7 @@
 //! Sculpt tab, brush strokes in the viewport and the brush panel
 //! (spec sculpt-foundation), driven with synthetic egui events.
-use super::toolbox_form_tests::button_by_line;
-use super::*;
+use crate::toolbox_form_tests::button_by_line;
+use crate::*;
 use operandi_core::sculpt::{NormalMode, OffsetMode, TipKind};
 use operandi_core::{SculptBrush, SculptEdit};
 
@@ -57,7 +57,7 @@ fn app() -> (Operandi, Context) {
 }
 
 fn frame(a: &mut Operandi, ctx: &Context, events: Vec<Event>) {
-    super::tests::draw(a, ctx, SIZE, events);
+    crate::tests::draw(a, ctx, SIZE, events);
     a.keep_sculpt_exclusive();
     a.save_sculpt_settings();
 }
@@ -373,7 +373,9 @@ fn symmetry_strokes_both_sides_in_one_step() {
         .project(DVec3::new(0.5, 0., 0.), a.viewport_rect)
         .unwrap()
         .0;
-    stroke(&mut a, &ctx, at, vec2(1., 0.), 1, Modifiers::NONE);
+    // SF-04: the first dab lands one spacing (4 px for a 40 px brush)
+    // along.
+    stroke(&mut a, &ctx, at, vec2(5., 0.), 2, Modifiers::NONE);
     let mesh = &a.editor.scene.active().unwrap().mesh;
     let row = (N / 2) * (N + 1);
     let (right, left) = (
@@ -438,7 +440,7 @@ fn sculpt_frame_time_100k_points() {
             println!("selection {how}: {} polygons", n * n / 2);
         }
         for _ in 0..2 {
-            super::tests::draw(&mut a, &ctx, SIZE, vec![]);
+            crate::tests::draw(&mut a, &ctx, SIZE, vec![]);
         }
         let span = |x: f64| {
             a.camera
@@ -458,7 +460,7 @@ fn sculpt_frame_time_100k_points() {
         let mut idle = Vec::new();
         for k in 0..20 {
             let t = std::time::Instant::now();
-            super::tests::draw(&mut a, &ctx, SIZE, vec![Event::PointerMoved(at(k as f32))]);
+            crate::tests::draw(&mut a, &ctx, SIZE, vec![Event::PointerMoved(at(k as f32))]);
             idle.push(t.elapsed().as_secs_f64() * 1e3);
         }
         idle.sort_by(f64::total_cmp);
@@ -466,9 +468,9 @@ fn sculpt_frame_time_100k_points() {
             "{b:?} idle hover frame median {:.1} ms",
             idle[idle.len() / 2]
         );
-        super::tests::draw(&mut a, &ctx, SIZE, vec![Event::PointerMoved(at(0.))]);
+        crate::tests::draw(&mut a, &ctx, SIZE, vec![Event::PointerMoved(at(0.))]);
         let t = std::time::Instant::now();
-        super::tests::draw(
+        crate::tests::draw(
             &mut a,
             &ctx,
             SIZE,
@@ -492,7 +494,7 @@ fn sculpt_frame_time_100k_points() {
         for k in 1..=frames {
             let k = (k % 50).max(1);
             let t = std::time::Instant::now();
-            super::tests::draw(&mut a, &ctx, SIZE, vec![Event::PointerMoved(at(k as f32))]);
+            crate::tests::draw(&mut a, &ctx, SIZE, vec![Event::PointerMoved(at(k as f32))]);
             times.push(t.elapsed().as_secs_f64() * 1e3);
         }
         println!(
@@ -501,7 +503,7 @@ fn sculpt_frame_time_100k_points() {
             builds(&a)
         );
         let t = std::time::Instant::now();
-        super::tests::draw(
+        crate::tests::draw(
             &mut a,
             &ctx,
             SIZE,
@@ -1038,7 +1040,7 @@ fn n32_weight_paint_does_not_draw_weight_tinted_vertex_dots() {
         value: Some(1.),
     });
     brush(&mut a, SculptBrush::VmPaint, 60.);
-    let output = super::tests::draw(&mut a, &ctx, SIZE, vec![]);
+    let output = crate::tests::draw(&mut a, &ctx, SIZE, vec![]);
     let p = centre(&a);
     assert_eq!(a.sculpt.brush, Some(SculptBrush::VmPaint));
     assert!(!output.shapes.iter().any(|clipped| {
@@ -1333,7 +1335,6 @@ fn push_smooth_and_move_use_the_row_list_form() {
             &[
                 "Sculpt Mode",
                 "Move Mode",
-                "Move Back Faces",
                 "Offset Amount",
                 "Smooth Amount",
                 "Rigid UVs",

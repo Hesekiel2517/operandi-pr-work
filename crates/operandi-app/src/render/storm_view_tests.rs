@@ -1,0 +1,393 @@
+//! Hydra H4 in the app: the Storm shading mode is offered only with the
+//! Hydra kit's Storm renderer, turns on and off per view, gives way to a
+//! shading style, and shows a stopped helper's reason with a restart. The
+//! renderer is a stand-in (a shell script); the real helper's live test is
+//! in operandi-cycles (`live_hydra_tests`).
+use crate::Operandi;
+use crate::render_kit_tests::TABLE;
+use crate::tests::{box_app, draw};
+use eframe::egui::{self, Vec2};
+use operandi_core::kit_render::{self, KitRenderer};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+fn folder(tag: &str) -> PathBuf {
+    let dir =
+        std::env::temp_dir().join(format!("operandi-storm-view-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+/// A Storm entry like the Hydra kit's, its helper `script`.
+fn storm(dir: &Path, script: &str) -> KitRenderer {
+    let helper = dir.join("helper.sh");
+    std::fs::write(&helper, script).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&helper, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    KitRenderer {
+        id: crate::storm_view::RENDERER.into(),
+        name: "storm".into(),
+        settings: Vec::new(),
+        unavailable: None,
+        kit_id: "hydra".into(),
+        kit_name: "Hydra".into(),
+        kit_dir: dir.to_path_buf(),
+        label: "Storm (Hydra)".into(),
+        outputs: vec!["combined".into()],
+        helper: Some(helper),
+        timeout: Duration::from_secs(60),
+        cancel_grace: Duration::from_secs(2),
+        cache_dir: dir.join("cache"),
+        env: Vec::new(),
+        live: true,
+    }
+}
+
+/// Waits for commands and never draws.
+const QUIET: &str = "#!/bin/sh\necho 'status: Warming up'\nwhile read line; do :; done\n";
+
+fn app() -> (Operandi, egui::Context) {
+    let mut a = box_app();
+    a.camera.view = crate::camera::View::Perspective;
+    let ctx = egui::Context::default();
+    for _ in 0..2 {
+        draw(&mut a, &ctx, Vec2::new(800., 600.), vec![]);
+    }
+    (a, ctx)
+}
+
+/// Draws until `done`. Other tests' apps load the (empty) kit folder
+/// meanwhile, replacing the process's renderer table: `table` puts this
+/// test's back before each frame, as the kit staying on would.
+fn frames_until(
+    a: &mut Operandi,
+    ctx: &egui::Context,
+    table: &[KitRenderer],
+    what: &str,
+    done: impl Fn(&Operandi) -> bool,
+) {
+    let end = Instant::now() + Duration::from_secs(20);
+    while !done(a) {
+        kit_render::set_kit_renderers(table.to_vec());
+        assert!(
+            Instant::now() < end,
+            "timed out waiting for {what}: on {}, stopped {:?}",
+            a.storm_on(a.active_view),
+            a.storm_views.stopped(a.active_view)
+        );
+        draw(a, ctx, Vec2::new(800., 600.), vec![]);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+#[test]
+fn storm_is_left_out_without_the_hydra_kit() {
+    let _turn = TABLE.lock().unwrap_or_else(|e| e.into_inner());
+    kit_render::set_kit_renderers(Vec::new());
+    let (mut a, _) = app();
+    assert!(crate::storm_view::available().is_none());
+    a.execute("operandi.view.hydra on:true");
+    assert!(!a.storm_on(a.active_view));
+    assert!(a.status.contains("Hydra kit"), "{}", a.status);
+    // A Storm entry whose helper can't run here is left out too.
+    let dir = folder("unrunnable");
+    let mut r = storm(&dir, QUIET);
+    r.helper = None;
+    kit_render::set_kit_renderers(vec![r]);
+    assert!(crate::storm_view::available().is_none());
+    kit_render::set_kit_renderers(Vec::new());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[cfg(unix)]
+#[test]
+fn storm_turns_on_per_view_and_a_shading_style_turns_it_off() {
+    let _turn = TABLE.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = folder("switch");
+    let table = vec![storm(&dir, QUIET)];
+    let (mut a, ctx) = app();
+    kit_render::set_kit_renderers(table.clone());
+    let view = a.active_view;
+    a.execute("operandi.view.hydra on:true");
+    assert!(a.storm_on(view));
+    assert_eq!(a.status, "Shading style: Storm");
+    // Drawing starts the view's helper.
+    frames_until(&mut a, &ctx, &table, "the helper", |a| {
+        a.storm_views.running(view)
+    });
+    assert_eq!(a.storm_views.len(), 1);
+    // A bare line toggles; the menu's tick follows.
+    a.execute("operandi.view.hydra");
+    assert!(!a.storm_on(view));
+    a.execute("operandi.view.hydra");
+    assert!(a.storm_on(view));
+    // Another shading style, chosen any way, takes the view back.
+    a.execute("view3d.shadingStyle Shaded");
+    draw(&mut a, &ctx, Vec2::new(800., 600.), vec![]);
+    assert!(!a.storm_on(view), "a style leaves Storm");
+    assert_eq!(a.storm_views.len(), 0);
+    kit_render::set_kit_renderers(Vec::new());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[cfg(unix)]
+#[test]
+fn storm_ends_when_the_hydra_kit_goes() {
+    let _turn = TABLE.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = folder("kit-off");
+    let table = vec![storm(&dir, QUIET)];
+    let (mut a, ctx) = app();
+    kit_render::set_kit_renderers(table.clone());
+    let view = a.active_view;
+    a.execute("operandi.view.hydra on:true");
+    frames_until(&mut a, &ctx, &table, "the helper", |a| {
+        a.storm_views.running(view)
+    });
+    kit_render::set_kit_renderers(Vec::new());
+    draw(&mut a, &ctx, Vec2::new(800., 600.), vec![]);
+    assert!(!a.storm_on(view), "the kit turned off ends the mode");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_stopped_storm_helper_shows_why_and_restarts() {
+    let _turn = TABLE.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = folder("crash");
+    let table = vec![storm(
+        &dir,
+        "#!/bin/sh\nread line\necho 'Metal device lost' >&2\nkill -SEGV $$\n",
+    )];
+    let (mut a, ctx) = app();
+    kit_render::set_kit_renderers(table.clone());
+    let view = a.active_view;
+    a.execute("operandi.view.hydra on:true");
+    frames_until(&mut a, &ctx, &table, "the crash", |a| {
+        a.storm_views.stopped(view).is_some()
+    });
+    let why = a.storm_views.stopped(view).unwrap();
+    assert!(
+        why.contains("crashed") && why.contains("Metal device lost"),
+        "{why}"
+    );
+    // Operandi carries on: the view still draws.
+    kit_render::set_kit_renderers(table.clone());
+    draw(&mut a, &ctx, Vec2::new(800., 600.), vec![]);
+    assert!(
+        a.storm_on(view),
+        "the view stays in Storm, showing why it stopped"
+    );
+    // Restart (the view's button) starts the helper again.
+    let table = vec![storm(&dir, QUIET)];
+    kit_render::set_kit_renderers(table.clone());
+    a.restart_storm(view);
+    assert!(a.storm_views.stopped(view).is_none());
+    frames_until(&mut a, &ctx, &table, "the new helper", |a| {
+        a.storm_views.running(view)
+    });
+    kit_render::set_kit_renderers(Vec::new());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The bundled Hydra kit as the build script lays it out, turned on, when
+/// its helper is built (`scripts/build-hydra-helper.sh`).
+fn hydra_kit() -> Option<Vec<KitRenderer>> {
+    let kits = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../development/hydra/kit");
+    // Where the helper builds: Apple silicon Macs, x86_64 Linux and x64
+    // Windows.
+    let platform = cfg!(any(
+        all(target_os = "macos", target_arch = "aarch64"),
+        all(target_os = "linux", target_arch = "x86_64"),
+        all(target_os = "windows", target_arch = "x86_64")
+    ));
+    let helper = kits.join(format!(
+        "hydra/bin/{}/operandi-hydra{}",
+        operandi_core::kit_manifest::this_platform(),
+        std::env::consts::EXE_SUFFIX
+    ));
+    if !(platform && helper.is_file()) {
+        eprintln!("skipped: the Hydra helper isn't built (scripts/build-hydra-helper.sh)");
+        return None;
+    }
+    let mut state = operandi_core::kit_folder::KitState::default();
+    state.enabled.insert("hydra".into());
+    let caches = folder("hydra-caches");
+    let report = kit_render::load(&operandi_core::kit_folder::discover(&kits), &state, &caches);
+    Some(
+        report
+            .renderers
+            .into_iter()
+            .filter(|r| r.id == crate::storm_view::RENDERER)
+            .collect(),
+    )
+}
+
+/// A view in the Storm mode with the real helper on a headless graphics
+/// card: Storm's picture fills the box, the selected box's wire is drawn
+/// over it, and a camera move brings a new picture. With
+/// `OPERANDI_STORM_DIR=<folder>` the views are also saved as PNGs.
+#[test]
+fn storm_draws_the_view_and_operandi_draws_the_selection_over_it() {
+    let _turn = TABLE.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(table) = hydra_kit() else { return };
+    let Some(state) = crate::performance_tests::headless_gpu() else {
+        eprintln!("skipped: no graphics device");
+        return;
+    };
+    let (mut a, ctx) = app();
+    a.viewport_gpu = Some(crate::gpu::ViewportGpu::new(state));
+    a.camera.yaw += 0.5;
+    a.camera.pitch -= 0.35;
+    a.run(operandi_core::Command::Mode(operandi_core::Mode::Item));
+    let id = a.editor.scene.items[0].id;
+    a.editor.scene.select_item(Some(id));
+    a.frame(false);
+    kit_render::set_kit_renderers(table.clone());
+    let view = a.active_view;
+    a.execute("operandi.view.hydra on:true");
+    assert!(a.storm_on(view), "{}", a.status);
+    frames_until(&mut a, &ctx, &table, "Storm's first picture", |a| {
+        a.storm_views.picture_key(view).is_some()
+    });
+    // One more frame draws the picture just taken in.
+    kit_render::set_kit_renderers(table.clone());
+    draw(&mut a, &ctx, Vec2::new(800., 600.), vec![]);
+    let (_, [w, h], storm) = a.viewport_gpu.as_ref().unwrap().read_views().remove(0);
+    let save = |name: &str, rgba: &[u8]| {
+        if let Some(dir) = std::env::var_os("OPERANDI_STORM_DIR").map(PathBuf::from) {
+            std::fs::create_dir_all(&dir).unwrap();
+            let file = dir.join(format!("{name}.png"));
+            image::RgbaImage::from_raw(w, h, rgba.to_vec())
+                .unwrap()
+                .save(&file)
+                .unwrap();
+            eprintln!("saved {}", file.display());
+        }
+    };
+    save("storm-view", &storm);
+    let px = |rgba: &[u8], x: u32, y: u32| {
+        let i = ((y * w + x) * 4) as usize;
+        [rgba[i], rgba[i + 1], rgba[i + 2], rgba[i + 3]]
+    };
+    // The box covers the middle: drawn (opaque) there.
+    assert_eq!(px(&storm, w / 2, h / 2)[3], 255, "Storm drew the box");
+    // The selected box's outline is drawn in the selection colour.
+    let selection = crate::theme::viewport::selection();
+    let near_selection = |p: [u8; 4]| {
+        (i32::from(p[0]) - i32::from(selection.r())).abs() < 40
+            && (i32::from(p[1]) - i32::from(selection.g())).abs() < 40
+            && (i32::from(p[2]) - i32::from(selection.b())).abs() < 40
+            && p[3] > 200
+    };
+    let outline = storm
+        .chunks(4)
+        .filter(|p| near_selection([p[0], p[1], p[2], p[3]]))
+        .count();
+    assert!(
+        outline > 50,
+        "the selection's wire draws over Storm ({outline} pixels)"
+    );
+    // The same view without Storm looks different (Operandi's own shading).
+    a.execute("operandi.view.hydra on:false");
+    draw(&mut a, &ctx, Vec2::new(800., 600.), vec![]);
+    let (_, _, own) = a.viewport_gpu.as_ref().unwrap().read_views().remove(0);
+    save("own-view", &own);
+    assert_ne!(px(&own, w / 2, h / 2), px(&storm, w / 2, h / 2));
+    kit_render::set_kit_renderers(Vec::new());
+}
+
+/// Orbit frame time in the Storm mode on an imported USD scene, for the
+/// H4 report (opt-in; needs the USD and Cycles libraries and the built
+/// helper):
+/// `OPERANDI_STORM_SCENE=<file.usd[z]> cargo test --release -p operandi-app
+/// --features cycles,usd storm_orbit_frame_time -- --ignored --nocapture`
+#[cfg(feature = "usd")]
+#[test]
+#[ignore = "opt-in measurement (OPERANDI_STORM_SCENE)"]
+fn storm_orbit_frame_time() {
+    use operandi_core::interchange::{self, UsdImportOptions};
+    let _turn = TABLE.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(path) = std::env::var_os("OPERANDI_STORM_SCENE").map(PathBuf::from) else {
+        eprintln!("OPERANDI_STORM_SCENE not set");
+        return;
+    };
+    let Some(table) = hydra_kit() else { return };
+    let state = crate::performance_tests::headless_gpu().expect("graphics device");
+    interchange::set_usd_importer(operandi_usd::import);
+    let imported = interchange::import_with(&path, &UsdImportOptions::default()).unwrap();
+    let (mut a, ctx) = app();
+    // OPERANDI_STORM_SCALE=2: a Retina display's pixels.
+    let scale: f32 = std::env::var("OPERANDI_STORM_SCALE")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(1.);
+    ctx.data_mut(|d| d.insert_temp(egui::Id::new("simulation-scale"), scale));
+    a.viewport_gpu = Some(crate::gpu::ViewportGpu::new(state));
+    a.editor.scene = imported.scene;
+    a.editor.scene.select_item(None);
+    a.camera.yaw += 0.6;
+    a.camera.pitch -= 0.3;
+    a.frame(false);
+    let size = Vec2::new(1280., 720.);
+    let frame = |a: &mut Operandi| {
+        kit_render::set_kit_renderers(table.clone());
+        draw(a, &ctx, size, vec![]);
+    };
+    for _ in 0..3 {
+        frame(&mut a);
+    }
+    let triangles: usize = a
+        .editor
+        .scene
+        .items
+        .iter()
+        .map(|i| i.mesh.faces.len())
+        .sum();
+    kit_render::set_kit_renderers(table.clone());
+    let view = a.active_view;
+    a.execute("operandi.view.hydra on:true");
+    let started = Instant::now();
+    while a.storm_views.picture_key(view).is_none() {
+        assert!(
+            started.elapsed() < Duration::from_secs(300),
+            "no first picture"
+        );
+        frame(&mut a);
+    }
+    let first = started.elapsed();
+    // Orbit: each step moves the camera, then draws until Storm's picture
+    // for it is in (the helper draws only when something changed).
+    let steps = 60;
+    let mut app_frames = Duration::ZERO;
+    let mut app_count = 0u32;
+    let started = Instant::now();
+    for _ in 0..steps {
+        a.camera.yaw += 0.03;
+        let before = a.storm_views.picture_key(view);
+        loop {
+            let t = Instant::now();
+            frame(&mut a);
+            app_frames += t.elapsed();
+            app_count += 1;
+            if a.storm_views.picture_key(view) != before {
+                break;
+            }
+        }
+    }
+    let per_step = started.elapsed() / steps;
+    let per_app_frame = app_frames / app_count.max(1);
+    eprintln!(
+        "storm orbit: {} ({} items, {triangles} polygons) at {}x{} points, scale {scale}: first picture {first:?}, then {per_step:?} per camera step ({:.1} fps), app frame {per_app_frame:?}",
+        path.display(),
+        a.editor.scene.items.len(),
+        size.x,
+        size.y,
+        1.0 / per_step.as_secs_f64()
+    );
+    a.execute("operandi.view.hydra on:false");
+    kit_render::set_kit_renderers(Vec::new());
+}

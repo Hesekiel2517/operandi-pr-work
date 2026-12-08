@@ -9,6 +9,7 @@
 //! without a row meant before the row existed (Cycles' own values), and
 //! `RenderSettings::new_scene` holds what a new scene starts with.
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 /// Samples an old scene without a samples row renders with (the
 /// renderer's earlier fixed value).
@@ -155,6 +156,56 @@ pub struct RenderSettings {
     /// 70; left out of files while Cycles.
     #[serde(skip_serializing_if = "is_cycles")]
     pub renderer: String,
+    /// Kit renderers' own settings (the rows a renderer declares, shown
+    /// under the Renderer choice; `kit_render::RendererSetting`): by
+    /// renderer id, then setting key. Only values the user set are kept;
+    /// the rest are the renderer's defaults. Kept for renderers that
+    /// aren't chosen or installed, so switching back finds them again.
+    /// Native version 77; left out of files while empty.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub renderer_settings: BTreeMap<String, BTreeMap<String, SettingValue>>,
+}
+
+/// A kit renderer setting's value (`RenderSettings::renderer_settings`):
+/// a switch, a whole number, a number or text, as the renderer declares.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum SettingValue {
+    Bool(bool),
+    Int(i64),
+    Float(f64),
+    Text(String),
+}
+
+impl SettingValue {
+    /// As a number (a switch is 0 or 1), for number fields.
+    pub fn number(&self) -> Option<f64> {
+        match self {
+            Self::Bool(b) => Some(f64::from(u8::from(*b))),
+            Self::Int(i) => Some(*i as f64),
+            Self::Float(f) => Some(*f),
+            Self::Text(_) => None,
+        }
+    }
+    /// As a switch (a number is on when it isn't 0).
+    pub fn flag(&self) -> Option<bool> {
+        match self {
+            Self::Bool(b) => Some(*b),
+            Self::Text(_) => None,
+            other => other.number().map(|n| n != 0.0),
+        }
+    }
+}
+
+impl std::fmt::Display for SettingValue {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Bool(b) => write!(f, "{b}"),
+            Self::Int(i) => write!(f, "{i}"),
+            Self::Float(v) => write!(f, "{v}"),
+            Self::Text(t) => f.write_str(t),
+        }
+    }
 }
 
 fn is_cycles(id: &String) -> bool {
@@ -215,6 +266,7 @@ impl Default for RenderSettings {
             preview_time_limit: 0.0,
             post: Default::default(),
             renderer: DEFAULT_RENDERER.into(),
+            renderer_settings: BTreeMap::new(),
         }
     }
 }
@@ -285,6 +337,17 @@ impl RenderSettings {
             ));
         }
         check_renderer_id(&self.renderer)?;
+        for (renderer, values) in &self.renderer_settings {
+            check_renderer_id(renderer)?;
+            for (key, value) in values {
+                if key.trim().is_empty() || key.len() > 256 {
+                    return Err(format!("{renderer}: a renderer setting needs a key"));
+                }
+                if matches!(value, SettingValue::Float(v) if !v.is_finite()) {
+                    return Err(format!("{renderer}: {key} must be a finite number"));
+                }
+            }
+        }
         self.post.validate()
     }
 
@@ -308,6 +371,7 @@ impl RenderSettings {
             adaptive_threshold: self.adaptive_threshold,
             direct_caustics: self.direct_caustics.clone(),
             renderer: self.renderer.clone(),
+            renderer_settings: self.renderer_settings.clone(),
             ..Self::default()
         };
         *self != old_rows
@@ -357,6 +421,10 @@ impl crate::Editor {
         if self.scene.render == settings {
             return Ok(());
         }
+        // UIC-307: with a tool on, the scene is the tool's preview, so the
+        // edit can't be recorded beside it. Refusing here lets a panel's or
+        // script's command settle the tool first (tool_yield.rs).
+        self.require_idle()?;
         let mut candidate = self.scene.clone();
         candidate.render = settings;
         let before = std::mem::replace(&mut self.scene, candidate);

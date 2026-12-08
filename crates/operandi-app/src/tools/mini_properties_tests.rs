@@ -1,6 +1,6 @@
 //! Mini Properties' size (MP-03, UIC-66, issue #8).
-use super::tests::{box_app, draw, pointer};
-use super::*;
+use crate::tests::{box_app, draw, pointer};
+use crate::*;
 
 /// Issue #8: with an item selected and no tool, Mini Properties showed
 /// only about two rows (Name and part of Item Transform) in a pop-over too
@@ -117,4 +117,75 @@ fn mini_properties_corner_drags_to_resize() {
         let _ = draw(&mut a, &ctx, size, vec![]);
     }
     assert!((rect(&ctx).size() - wanted).length() < 2.);
+}
+
+/// UIC-66 (Jason, 2026-11-30): Space opens Mini Properties by default, but
+/// both keys are remappable: here Space is Select Next Mode, Shift+Space
+/// Items and Q Mini Properties (Drop moved off Q), a setup users asked for.
+#[test]
+fn the_mini_properties_key_is_remappable() {
+    let ctx = Context::default();
+    theme::install(&ctx);
+    let size = vec2(1265., 1016.);
+    // A press and its release (a second press with the key still down
+    // would be a repeat).
+    let tap = |a: &mut Operandi, key, modifiers| {
+        for pressed in [true, false] {
+            let event = Event::Key {
+                key,
+                physical_key: Some(key),
+                pressed,
+                repeat: false,
+                modifiers,
+            };
+            let _ = draw(a, &ctx, size, vec![event]);
+        }
+    };
+    // The factory key.
+    let mut a = box_app();
+    assert_eq!(a.bindings[mini_properties::ACTION], "Space");
+    let _ = draw(
+        &mut a,
+        &ctx,
+        size,
+        vec![Event::PointerMoved(pos2(600., 500.))],
+    );
+    tap(&mut a, Key::Space, Modifiers::NONE);
+    assert!(a.mini_properties.is_some(), "Space opens it by default");
+    tap(&mut a, Key::Space, Modifiers::NONE);
+    assert!(a.mini_properties.is_none(), "Space again closes it");
+
+    // Remapped.
+    let mut a = box_app();
+    let mut map = a.bindings.clone();
+    map.insert(mini_properties::ACTION.into(), "Q".into());
+    map.insert("Drop".into(), String::new());
+    map.insert("Select Next Mode".into(), "Space".into());
+    map.insert("Items".into(), "Shift+Space".into());
+    assert!(input::bindings_valid(&map), "a valid map");
+    a.bindings = map;
+    a.run(Command::Mode(Mode::Vertex));
+    let _ = draw(
+        &mut a,
+        &ctx,
+        size,
+        vec![Event::PointerMoved(pos2(600., 500.))],
+    );
+    tap(&mut a, Key::Space, Modifiers::NONE);
+    assert!(a.mini_properties.is_none(), "Space no longer opens it");
+    assert_eq!(
+        a.editor.scene.selection.mode,
+        Mode::Edge,
+        "Space: next mode"
+    );
+    tap(&mut a, Key::Space, Modifiers::SHIFT);
+    assert_eq!(
+        a.editor.scene.selection.mode,
+        Mode::Item,
+        "Shift+Space: Items"
+    );
+    tap(&mut a, Key::Q, Modifiers::NONE);
+    assert!(a.mini_properties.is_some(), "Q opens it");
+    tap(&mut a, Key::Q, Modifiers::NONE);
+    assert!(a.mini_properties.is_none(), "Q again closes it");
 }

@@ -4,8 +4,8 @@
 //! walk through by hand: every live paint tool's stroke is one undo step
 //! that undoes and redoes exactly; painted images survive a scene save and
 //! reopen; a 4096 image takes strokes without stalling (opt-in probe).
-use super::*;
 use crate::tests::{draw, pointer};
+use crate::*;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -188,7 +188,7 @@ fn painted_image_comes_back_after_scene_save_and_reopen() {
 #[test]
 #[ignore = "speed probe: run optimised with --ignored --nocapture"]
 fn paint_4096_stroke_probe() {
-    let Some(state) = super::performance_tests::headless_gpu() else {
+    let Some(state) = crate::performance_tests::headless_gpu() else {
         println!("no graphics device");
         return;
     };
@@ -322,10 +322,35 @@ fn smudge_and_clone_work_on_a_small_image_seen_close_up() {
     );
 }
 
+/// The smudge and clone strokes below may take this long however busy the
+/// machine is. An unoptimised build takes a few seconds alone; the frozen
+/// version took minutes.
+const QUICK_ANYWAY: Duration = Duration::from_secs(60);
+
+/// Past `QUICK_ANYWAY`, the smudge and clone strokes must still stay within
+/// this many times a plain airbrush stroke of the same size, timed on the
+/// same machine at the same moment. They take 4-7 times as long, alone or
+/// with every core busy (debug build, 2026-12-04); the freeze (minutes
+/// against seconds) was well past 25. A busy machine (the full Mac merge
+/// check, 2026-12-04: 62 s against 16 s alone) slows both alike, so the
+/// ratio holds where a wall-clock limit didn't.
+const SLOWER_THAN_AIRBRUSH: f64 = 25.;
+
+/// Times `f`.
+fn timed(f: impl FnOnce()) -> Duration {
+    let t = Instant::now();
+    f();
+    t.elapsed()
+}
+
 /// Zoomed out on a 1024 image (dozens of texels per screen point), a
 /// Smudge or Clone dab looked up each texel's source by scanning the
 /// 16-point cells around it, and one stroke froze the app (test drive
 /// 2026-11-27, the live bridge smoke test). It now takes moments.
+///
+/// Only the strokes are timed, not building the scene, and they're judged
+/// against airbrush strokes timed just before and just after, so a
+/// machine busy with other tests doesn't fail it (merge checks, 2026-12-04).
 #[test]
 fn smudge_and_clone_stay_quick_zoomed_out_on_a_big_image() {
     let (mut a, ctx) = sphere(1024);
@@ -335,35 +360,38 @@ fn smudge_and_clone_stay_quick_zoomed_out_on_a_big_image() {
     }
     a.execute("operandi.paint.airbrush");
     a.execute("operandi.paint.set size:30 fg:1,1,1");
-    stroke(&mut a, &ctx, vec2(-15., 0.), 8);
-    let t = Instant::now();
+    let airbrush_before = timed(|| stroke(&mut a, &ctx, vec2(-15., 0.), 8));
+    let tools = timed(|| smudge_then_clone(&mut a, &ctx));
+    a.execute("operandi.paint.airbrush");
+    let airbrush_after = timed(|| stroke(&mut a, &ctx, vec2(-15., -20.), 8));
+    // The slower of the two, so a busy spell during either still counts.
+    let airbrush = airbrush_before.max(airbrush_after);
+    let ratio = tools.as_secs_f64() / airbrush.as_secs_f64().max(1e-3);
+    eprintln!("smudge + clone {tools:?}, airbrush stroke {airbrush:?}, ratio {ratio:.1}");
+    assert!(
+        tools < QUICK_ANYWAY || ratio < SLOWER_THAN_AIRBRUSH,
+        "smudge + clone took {tools:?}, {ratio:.1} times an airbrush stroke ({airbrush:?})"
+    );
+}
+
+/// The smudge drag down across the white line, then a clone stroke.
+fn smudge_then_clone(a: &mut Operandi, ctx: &Context) {
     a.execute("operandi.paint.smudge");
-    let before = pixels(&a);
+    let before = pixels(a);
     // Down from inside the white line out over the black.
     let c = a.viewport_rect.center();
-    let _ = draw(&mut a, &ctx, SIZE, vec![Event::PointerMoved(c)]);
-    let _ = draw(&mut a, &ctx, SIZE, vec![pointer(c, true, Modifiers::NONE)]);
+    let _ = draw(a, ctx, SIZE, vec![Event::PointerMoved(c)]);
+    let _ = draw(a, ctx, SIZE, vec![pointer(c, true, Modifiers::NONE)]);
     for k in 1..=10 {
         let q = c + vec2(0., k as f32 * 3.);
-        let _ = draw(&mut a, &ctx, SIZE, vec![Event::PointerMoved(q)]);
+        let _ = draw(a, ctx, SIZE, vec![Event::PointerMoved(q)]);
     }
     let end = c + vec2(0., 30.);
-    let _ = draw(
-        &mut a,
-        &ctx,
-        SIZE,
-        vec![pointer(end, false, Modifiers::NONE)],
-    );
-    let _ = draw(&mut a, &ctx, SIZE, vec![]);
-    assert_ne!(*pixels(&a), *before, "smudge moved paint");
+    let _ = draw(a, ctx, SIZE, vec![pointer(end, false, Modifiers::NONE)]);
+    let _ = draw(a, ctx, SIZE, vec![]);
+    assert_ne!(*pixels(a), *before, "smudge moved paint");
     a.execute("operandi.paint.clone");
-    let _ = draw(&mut a, &ctx, SIZE, vec![pointer(c, true, Modifiers::CTRL)]);
-    let _ = draw(&mut a, &ctx, SIZE, vec![pointer(c, false, Modifiers::CTRL)]);
-    stroke(&mut a, &ctx, vec2(-20., 20.), 8);
-    // Generous for an unoptimised build; the frozen version took minutes.
-    assert!(
-        t.elapsed() < Duration::from_secs(60),
-        "took {:?}",
-        t.elapsed()
-    );
+    let _ = draw(a, ctx, SIZE, vec![pointer(c, true, Modifiers::CTRL)]);
+    let _ = draw(a, ctx, SIZE, vec![pointer(c, false, Modifiers::CTRL)]);
+    stroke(a, ctx, vec2(-20., 20.), 8);
 }

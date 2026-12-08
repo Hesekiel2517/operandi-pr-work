@@ -1,10 +1,12 @@
-//! BRI-R01..06 Bridge. Bridge spans the area between the
-//! first selected polygon (or cluster of polygons) and the second. Each
-//! cluster is an edge-connected group of selected polygons with one boundary
-//! loop; the two loops need the same number of edges (pairing unequal loops
-//! is not specified yet). Sections may be nonplanar, concave and face any
+//! BRI-R01..06 Bridge, with bridge-parity-2026-12-02 (BR2-01..07). Bridge
+//! spans the areas between selected polygons (or clusters of polygons).
+//! Each cluster is an edge-connected group of selected polygons with one
+//! boundary loop: a section. Sections are bridged in the order they were
+//! selected, as one chain (BR2-02); loops of different sizes fan out at the
+//! smaller end (BR2-03). Sections may be nonplanar, concave and face any
 //! direction. Maps on generated corners are left unassigned. Pure candidate
 //! evaluation; no scene/history/UI ownership.
+use crate::edges::bridge_pairing::{self, Column, Pairing};
 use crate::topology::edge_key;
 use crate::*;
 use glam::DVec3;
@@ -26,6 +28,16 @@ pub struct BridgeParameters {
     pub flip: bool,
     pub reverse: bool,
     pub tension: f64,
+    /// Continuous Bridges (BR2-02): with three or more sections, bridge
+    /// every neighbouring pair of the chain; off, two at a time.
+    pub continuous: bool,
+    /// Close Bridges (BR2-02): also bridge the last section back to the
+    /// first.
+    pub close: bool,
+    /// Auto Connection (BR2-01): no difference was measured, even on two
+    /// edges inside one surface, so it is kept as a setting only
+    /// (provisional).
+    pub connect: bool,
 }
 impl Default for BridgeParameters {
     fn default() -> Self {
@@ -37,6 +49,9 @@ impl Default for BridgeParameters {
             flip: false,
             reverse: false,
             tension: 1.,
+            continuous: true,
+            close: false,
+            connect: true,
         }
     }
 }
@@ -59,11 +74,28 @@ pub struct BridgeResult {
     pub mesh: Mesh,
     pub selected: Vec<u32>,
 }
+
+/// Generated polygons one Apply may make, over all its bridges.
+const MAX_GENERATED_POLYGONS: usize = 100_000;
+/// Point comparisons one Apply may spend choosing how loops pair up.
+const MAX_PHASE_COMPARISONS: usize = 4_000_000;
+/// Corner-map slots one Apply may fill for new polygons.
+const MAX_CORNER_MAP_SLOTS: usize = 8_000_000;
+/// Largest coordinate a generated point may have.
+const COORDINATE_LIMIT: f64 = 1e9;
+
 type EdgeUses = BTreeMap<(u32, u32), Vec<(usize, u32, u32)>>;
+/// The polygon outside a section across each of its boundary edges.
+type OutsideFaces = BTreeMap<(u32, u32), usize>;
 struct Section {
+    /// The boundary loop, oriented the way its outside neighbours run (the
+    /// polygons' own winding when there are none).
     cycle: Vec<u32>,
+    /// The boundary loop in the selected polygons' own winding.
+    own: Vec<u32>,
+    faces: Vec<usize>,
     normal: DVec3,
-    outside: BTreeMap<(u32, u32), usize>,
+    outside: OutsideFaces,
     donor: usize,
 }
 /// Newell normal of a polygon set (normalized), or an error when it vanishes.
@@ -81,10 +113,9 @@ fn cluster_normal(m: &Mesh, faces: &[usize]) -> Result<DVec3> {
     }
     Ok(n)
 }
-/// The boundary loop of one selected cluster, oriented the way its outside
-/// neighbours traverse it (or the cluster's own winding when it has none).
-fn section(m: &Mesh, cluster: &[usize], edges: &EdgeUses) -> Result<Section> {
-    let normal = cluster_normal(m, cluster)?;
+/// The boundary loop of one selected cluster, in the cluster's own winding,
+/// and the outside polygon across each of its edges.
+fn boundary(m: &Mesh, cluster: &[usize], edges: &EdgeUses) -> Result<(Vec<u32>, OutsideFaces)> {
     let inside: BTreeSet<usize> = cluster.iter().copied().collect();
     let mut next: BTreeMap<u32, u32> = BTreeMap::new();
     let mut outside = BTreeMap::new();
@@ -114,9 +145,15 @@ fn section(m: &Mesh, cluster: &[usize], edges: &EdgeUses) -> Result<Section> {
             }
         }
     }
-    let start = *next
-        .keys()
-        .next()
+    // Start where the first selected polygon's own corner list starts (its
+    // first corner on the boundary): the reference breaks pairing ties by
+    // that order (BRP-rot45, BRP-orient, BRP-ms3-picks-021).
+    let start = m.faces[cluster[0]]
+        .vertices
+        .iter()
+        .copied()
+        .find(|v| next.contains_key(v))
+        .or_else(|| next.keys().next().copied())
         .ok_or("Bridge sections need a boundary")?;
     let mut cycle = vec![start];
     let mut v = next[&start];
@@ -132,12 +169,20 @@ fn section(m: &Mesh, cluster: &[usize], edges: &EdgeUses) -> Result<Section> {
     if cycle.len() != next.len() || cycle.len() < 3 {
         return Err("Bridge sections need one simple boundary loop (no holes)".into());
     }
+    Ok((cycle, outside))
+}
+fn section(m: &Mesh, cluster: &[usize], edges: &EdgeUses) -> Result<Section> {
+    let normal = cluster_normal(m, cluster)?;
+    let (own, outside) = boundary(m, cluster, edges)?;
     let donor = outside.values().next().copied().unwrap_or(cluster[0]);
+    let mut cycle = own.clone();
     if !outside.is_empty() {
         cycle.reverse();
     }
     Ok(Section {
         cycle,
+        own,
+        faces: cluster.to_vec(),
         normal,
         outside,
         donor,
@@ -201,17 +246,36 @@ fn departure(m: &Mesh, s: &Section, v: u32, d: DVec3) -> Result<DVec3> {
     }
     Ok(sum.normalize())
 }
-fn derivatives(d: DVec3, u: DVec3, v: DVec3) -> (DVec3, DVec3) {
+pub(crate) fn derivatives(d: DVec3, u: DVec3, v: DVec3) -> (DVec3, DVec3) {
     let c = u.dot(v);
     let a = 3. * d.dot(u);
     let b = 3. * d.dot(v);
     let den = 4. - c * c;
     (u * ((2. * a - c * b) / den), v * ((2. * b - c * a) / den))
 }
+/// A point `t` of the way along the cubic Hermite curve from `x` to `y`
+/// with end tangents `m0`, `m1` scaled by `tension`.
+pub(crate) fn hermite_point(
+    x: DVec3,
+    y: DVec3,
+    (m0, m1): (DVec3, DVec3),
+    tension: f64,
+    t: f64,
+) -> Result<DVec3> {
+    let t2 = t * t;
+    let t3 = t2 * t;
+    let point = x * (2. * t3 - 3. * t2 + 1.)
+        + y * (-2. * t3 + 3. * t2)
+        + tension * ((t3 - 2. * t2 + t) * m0 + (t3 - t2) * m1);
+    if !point.is_finite() || point.abs().max_element() > COORDINATE_LIMIT {
+        return Err("Bridge candidate exceeds finite coordinate limits".into());
+    }
+    Ok(point)
+}
 /// Retain surviving face records and append absent generated corners. Point
 /// records/definitions remain untouched. No map interpolation or zero filling.
-fn remap_corners<T: Clone>(
-    maps: &mut BTreeMap<String, Vec<Vec<Option<T>>>>,
+fn remap_corners<R: crate::CornerRow<Corner: Default>>(
+    maps: &mut BTreeMap<String, Vec<R>>,
     donors: &[Option<usize>],
     faces: &[Face],
 ) {
@@ -222,11 +286,279 @@ fn remap_corners<T: Clone>(
             .zip(faces)
             .map(|(d, f)| {
                 d.map(|i| old[i].clone())
-                    .unwrap_or_else(|| vec![None; f.vertices.len()])
+                    .unwrap_or_else(|| R::absent(f.vertices.len()))
             })
             .collect();
     }
 }
+
+/// How a bridge picks the direction it runs round its second end.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Facing {
+    /// The first bridge of a chain: whichever direction pairs with less
+    /// twist (BR2-04); Reverse Direction takes the other one.
+    Free,
+    /// A later bridge of a chain: the end's own order (BRP-ms3-picks-021,
+    /// BRP-ms4: the reference keeps the selected polygon's winding even
+    /// where that twists the bridge).
+    Own,
+    /// Close Bridges' last bridge back to the first section: the way the
+    /// first bridge ran round it, so the two meet edge to edge.
+    Forced,
+}
+
+/// The bridges for `count` sections or edge runs, as (from, to, facing),
+/// in order (BR2-02). Continuous bridges each neighbouring pair of the
+/// chain; off, two at a time, leaving an odd last one alone. Close Bridges
+/// joins the last back to the first when there are three or more and
+/// Continuous is on (provisional: Close with Continuous off is unmeasured).
+pub(crate) fn chain_spans(count: usize, p: &BridgeParameters) -> Vec<(usize, usize, Facing)> {
+    if count < 2 {
+        return vec![];
+    }
+    if !p.continuous {
+        return (0..count / 2)
+            .map(|k| (2 * k, 2 * k + 1, Facing::Free))
+            .collect();
+    }
+    let mut spans: Vec<_> = (0..count - 1)
+        .map(|k| (k, k + 1, if k == 0 { Facing::Free } else { Facing::Own }))
+        .collect();
+    if p.close && count >= 3 {
+        spans.push((count - 1, 0, Facing::Forced));
+    }
+    spans
+}
+
+/// Pair two ends, equal or uneven, both in their bridge directions.
+pub(crate) fn pair_ends(
+    pos: &dyn Fn(u32) -> DVec3,
+    a: &[u32],
+    b: &[u32],
+    closed: bool,
+    p: &BridgeParameters,
+) -> Result<Pairing> {
+    if a.len().saturating_mul(b.len()) > MAX_PHASE_COMPARISONS {
+        return Err(format!(
+            "Bridge implementation budget: {MAX_PHASE_COMPARISONS} phase comparisons"
+        ));
+    }
+    if a.len() == b.len() {
+        return Ok(bridge_pairing::equal(pos, a, b, closed, p.twist));
+    }
+    bridge_pairing::uneven(pos, a, b, closed, p.segments, p.twist).ok_or_else(|| {
+        "Bridge can't pair these two loops in order; select loops that face each other".into()
+    })
+}
+
+/// The polygons of one bridge from its columns, each column the points
+/// from its A end to its B end (`rows` + 1 of them), as (column, row)
+/// corners. Neighbouring columns that share an end point give a triangle
+/// there (BR2-03). Row by row, in column order; every polygon runs
+/// [A side, towards B, across, back].
+pub(crate) fn span_corners(grid: &[Vec<u32>], closed: bool) -> Vec<Vec<(usize, usize)>> {
+    let n = grid.len();
+    let rows = grid.first().map_or(0, |c| c.len().saturating_sub(1));
+    let spans = if closed { n } else { n.saturating_sub(1) };
+    let mut faces = Vec::with_capacity(rows * spans);
+    for r in 0..rows {
+        for i in 0..spans {
+            let j = (i + 1) % n;
+            let mut f = vec![(i, r), (i, r + 1), (j, r + 1), (j, r)];
+            f.dedup_by_key(|&mut (c, k)| grid[c][k]);
+            while f.len() > 1 && grid[f[0].0][f[0].1] == grid[f[f.len() - 1].0][f[f.len() - 1].1] {
+                f.pop();
+            }
+            faces.push(f);
+        }
+    }
+    faces
+}
+
+/// One planned bridge between two sections.
+struct Plan {
+    a: usize,
+    b: usize,
+    a_seq: Vec<u32>,
+    b_seq: Vec<u32>,
+    columns: Vec<Column>,
+}
+
+fn reversed(v: &[u32]) -> Vec<u32> {
+    v.iter().rev().copied().collect()
+}
+
+/// Directions and pairings of every bridge of the chain. A section bridged
+/// twice is run round the same way both times as seen from the bridges, so
+/// they meet edge to edge (BRP-ms3).
+fn plan_spans(m: &Mesh, sections: &[Section], p: &BridgeParameters) -> Result<Vec<Plan>> {
+    let pos = |v: u32| m.vertices[v as usize];
+    let mut as_b: Vec<Option<Vec<u32>>> = vec![None; sections.len()];
+    let mut as_a: Vec<Option<Vec<u32>>> = vec![None; sections.len()];
+    let mut plans = Vec::new();
+    for (x, y, facing) in chain_spans(sections.len(), p) {
+        if sections[x]
+            .cycle
+            .iter()
+            .any(|v| sections[y].cycle.contains(v))
+        {
+            return Err("Bridge sections cannot share vertices".into());
+        }
+        let a_seq = as_b[x].clone().unwrap_or_else(|| sections[x].cycle.clone());
+        as_a[x].get_or_insert_with(|| a_seq.clone());
+        let (b_seq, pairing) = match facing {
+            Facing::Free => {
+                // Compared untwisted, so Twist never changes the direction.
+                // The legacy default (the second loop reversed) wins a tie.
+                let untwisted = BridgeParameters { twist: 0, ..*p };
+                let rev = reversed(&sections[y].cycle);
+                let r = pair_ends(&pos, &a_seq, &rev, true, &untwisted)?;
+                let o = pair_ends(&pos, &a_seq, &sections[y].cycle, true, &untwisted)?;
+                let b_seq = if (r.cost <= o.cost * (1. + 1e-9)) != p.reverse {
+                    rev
+                } else {
+                    sections[y].cycle.clone()
+                };
+                let pairing = pair_ends(&pos, &a_seq, &b_seq, true, p)?;
+                (b_seq, pairing)
+            }
+            Facing::Own | Facing::Forced => {
+                let mut b_seq = if facing == Facing::Own {
+                    sections[y].own.clone()
+                } else {
+                    as_a[y].clone().unwrap_or_else(|| sections[y].cycle.clone())
+                };
+                if p.reverse && facing == Facing::Own {
+                    b_seq.reverse();
+                }
+                let pairing = pair_ends(&pos, &a_seq, &b_seq, true, p)?;
+                (b_seq, pairing)
+            }
+        };
+        as_b[y] = Some(b_seq.clone());
+        plans.push(Plan {
+            a: x,
+            b: y,
+            a_seq,
+            b_seq,
+            columns: pairing.columns,
+        });
+    }
+    Ok(plans)
+}
+
+/// End tangents for the column from `av` (on section `a`) to `bv` (on `b`).
+fn column_tangents(
+    m: &Mesh,
+    a: &Section,
+    b: &Section,
+    av: u32,
+    bv: u32,
+    mode: BridgeMode,
+) -> Result<(DVec3, DVec3)> {
+    let d = m.vertices[bv as usize] - m.vertices[av as usize];
+    Ok(match mode {
+        BridgeMode::Linear => (d, d),
+        // Sections whose normals are both perpendicular to the span (for
+        // example two holes in one plane) give no curve tangent; arc out
+        // of the first along its normal and into the second instead.
+        BridgeMode::Curve
+            if d.dot(a.normal).abs() <= 1e-9 * d.length()
+                && d.dot(b.normal).abs() <= 1e-9 * d.length() =>
+        {
+            (a.normal * d.length(), -b.normal * d.length())
+        }
+        BridgeMode::Curve => derivatives(d, a.normal, b.normal),
+        BridgeMode::Smooth => {
+            let u = departure(m, a, av, d)?;
+            let v = departure(m, b, bv, d)?;
+            if d.dot(u).abs() <= d.length() * 1e-14 && d.dot(v).abs() <= d.length() * 1e-14 {
+                (d, d)
+            } else {
+                derivatives(d, u, v)
+            }
+        }
+    })
+}
+
+/// Add one bridge's inner rings to `out` (ring by ring, each in column
+/// order) and return its columns of points.
+fn span_grid(
+    source: &Mesh,
+    out: &mut Mesh,
+    sections: &[Section],
+    plan: &Plan,
+    p: &BridgeParameters,
+) -> Result<Vec<Vec<u32>>> {
+    let rows = p.segments.max(1) as usize;
+    let (a, b) = (&sections[plan.a], &sections[plan.b]);
+    let mut grid = Vec::with_capacity(plan.columns.len());
+    let mut inner = Vec::with_capacity(plan.columns.len());
+    for &(i, j) in &plan.columns {
+        let (av, bv) = (plan.a_seq[i], plan.b_seq[j]);
+        let tangents = column_tangents(source, a, b, av, bv, p.mode)?;
+        let (x, y) = (source.vertices[av as usize], source.vertices[bv as usize]);
+        let ring: Vec<DVec3> = (1..rows)
+            .map(|k| hermite_point(x, y, tangents, p.tension, k as f64 / rows as f64))
+            .collect::<Result<_>>()?;
+        inner.push(ring);
+        grid.push(vec![av]);
+    }
+    for k in 0..rows - 1 {
+        for (column, ring) in grid.iter_mut().zip(&inner) {
+            column.push(out.vertices.len() as u32);
+            out.vertices.push(ring[k]);
+        }
+    }
+    for (column, &(_, j)) in grid.iter_mut().zip(&plan.columns) {
+        column.push(plan.b_seq[j]);
+    }
+    Ok(grid)
+}
+
+/// Refuse a chain that would pass the implementation budgets.
+fn check_budget(source: &Mesh, plans: &[Plan], p: &BridgeParameters) -> Result<()> {
+    let rows = p.segments.max(1) as usize;
+    let columns: usize = plans.iter().map(|q| q.columns.len()).sum();
+    let polygons = columns.saturating_mul(rows);
+    let points = columns.saturating_mul(rows - 1);
+    if polygons > MAX_GENERATED_POLYGONS
+        || source.vertices.len().saturating_add(points) > crate::MAX_MESH_ELEMENTS
+        || source.faces.len().saturating_add(polygons) > crate::MAX_MESH_ELEMENTS
+    {
+        return Err(format!(
+            "Bridge implementation budget: {} generated polygons and {} mesh elements",
+            crate::polygon_subdivide::group_thousands(MAX_GENERATED_POLYGONS as u64),
+            crate::polygon_subdivide::group_thousands(crate::MAX_MESH_ELEMENTS as u64)
+        ));
+    }
+    let map_count = source.uv_maps.len()
+        + source.attributes.uv_records.len()
+        + source.attributes.corner_normals.len()
+        + source.attributes.corner_weights.len()
+        + source.attributes.corner_colors.len()
+        + source.attributes.typed_maps.len();
+    if polygons.saturating_mul(4).saturating_mul(map_count) > MAX_CORNER_MAP_SLOTS {
+        return Err(format!(
+            "Bridge implementation budget: {} generated corner-map slots",
+            crate::polygon_subdivide::group_thousands(MAX_CORNER_MAP_SLOTS as u64)
+        ));
+    }
+    Ok(())
+}
+
+fn edge_uses_of(m: &Mesh) -> EdgeUses {
+    let mut edges: EdgeUses = BTreeMap::new();
+    for (fi, f) in m.faces.iter().enumerate() {
+        for i in 0..f.vertices.len() {
+            let a = f.vertices[i];
+            let b = f.vertices[(i + 1) % f.vertices.len()];
+            edges.entry(edge_key(a, b)).or_default().push((fi, a, b));
+        }
+    }
+    edges
+}
+
 pub fn bridge_geometry(
     source: &Mesh,
     selected: &[u32],
@@ -240,14 +572,7 @@ pub fn bridge_geometry(
     if !p.tension.is_finite() || p.twist == i32::MIN {
         return Err("Bridge requires finite Tension and normalized Twist".into());
     }
-    let mut edges: EdgeUses = BTreeMap::new();
-    for (fi, f) in source.faces.iter().enumerate() {
-        for i in 0..f.vertices.len() {
-            let a = f.vertices[i];
-            let b = f.vertices[(i + 1) % f.vertices.len()];
-            edges.entry(edge_key(a, b)).or_default().push((fi, a, b));
-        }
-    }
+    let edges = edge_uses_of(source);
     // Nothing selected, or a single polygon: nothing happens, no message
     // (bridge-2026-11-05, BR18/BR19).
     if selected.len() < 2 {
@@ -257,130 +582,37 @@ pub fn bridge_geometry(
         });
     }
     let groups = clusters(source, selected, &edges);
-    let [first, second] = &groups[..] else {
+    if groups.len() < 2 {
+        // BR2-07: the reference stays silent; Operandi says why (UIC rule
+        // for refusals).
         return Err(
             "Bridge needs two separate selections (polygons or clusters that share no edge)".into(),
         );
+    }
+    let sections: Vec<Section> = groups
+        .iter()
+        .map(|g| section(source, g, &edges))
+        .collect::<Result<_>>()?;
+    let plans = plan_spans(source, &sections, &p)?;
+    check_budget(source, &plans, &p)?;
+    // Remove Polygons takes every selected polygon, even an odd last
+    // section that Continuous off leaves unbridged (BRP-ms3-continuous-off
+    // measures it gone, though the spec's text says it stays; Q-BR2-02).
+    let removed: BTreeSet<usize> = if p.remove {
+        sections
+            .iter()
+            .flat_map(|s| s.faces.iter().copied())
+            .collect()
+    } else {
+        BTreeSet::new()
     };
-    let a = section(source, first, &edges)?;
-    let b = section(source, second, &edges)?;
-    let n = a.cycle.len();
-    if a.cycle.iter().any(|v| b.cycle.contains(v)) {
-        return Err("Bridge sections cannot share vertices".into());
-    }
-    if n != b.cycle.len() {
-        return unequal(source, selected, &a, &b, p);
-    }
-    let s = p.segments.max(1) as usize;
-    if n.checked_mul(n).is_none_or(|v| v > 4_000_000)
-        || n.checked_mul(s).is_none_or(|v| v > 100_000)
-        || source
-            .vertices
-            .len()
-            .saturating_add(n.saturating_mul(s - 1))
-            > crate::MAX_MESH_ELEMENTS
-        || source.faces.len().saturating_add(n.saturating_mul(s)) > crate::MAX_MESH_ELEMENTS
-    {
-        return Err(format!(
-            "Bridge implementation budget: 100,000 generated quads, 4,000,000 phase comparisons and {} mesh elements",
-            crate::polygon_subdivide::group_thousands(crate::MAX_MESH_ELEMENTS as u64)
-        ));
-    }
-    let map_count = source.uv_maps.len()
-        + source.attributes.uv_records.len()
-        + source.attributes.corner_normals.len()
-        + source.attributes.corner_weights.len()
-        + source.attributes.corner_colors.len()
-        + source.attributes.typed_maps.len();
-    if n.saturating_mul(s)
-        .saturating_mul(4)
-        .saturating_mul(map_count)
-        > 8_000_000
-    {
-        return Err("Bridge implementation budget: 8,000,000 generated corner-map slots".into());
-    }
-    let mut target = b.cycle.clone();
-    if !p.reverse {
-        target.reverse();
-    }
-    let mut costs: Vec<_> = (0..n)
-        .map(|phase| {
-            (
-                (0..n)
-                    .map(|i| {
-                        source.vertices[a.cycle[i] as usize]
-                            .distance(source.vertices[target[(i + phase) % n] as usize])
-                    })
-                    .sum::<f64>(),
-                phase,
-            )
-        })
-        .collect();
-    costs.sort_by(|a, b| a.0.total_cmp(&b.0));
-    if (costs[1].0 - costs[0].0).abs() <= costs[0].0.max(1.) * 1e-12 {
-        return Err(
-            "Bridge can't decide how to match the edges: two matchings are equally good".into(),
-        );
-    }
-    let twist = (p.twist as u32 as usize) % n;
-    let phase = (costs[0].1 + twist) % n;
-    target.rotate_left(phase);
     let mut out = source.clone();
-    let mut rings = vec![a.cycle.clone()];
-    let mut tangents = Vec::with_capacity(n);
-    for (&av, &bv) in a.cycle.iter().zip(&target) {
-        let d = source.vertices[bv as usize] - source.vertices[av as usize];
-        tangents.push(match p.mode {
-            BridgeMode::Linear => (d, d),
-            // Sections whose normals are both perpendicular to the span (for
-            // example two holes in one plane) give no curve tangent; arc out
-            // of the first along its normal and into the second instead.
-            BridgeMode::Curve
-                if d.dot(a.normal).abs() <= 1e-9 * d.length()
-                    && d.dot(b.normal).abs() <= 1e-9 * d.length() =>
-            {
-                (a.normal * d.length(), -b.normal * d.length())
-            }
-            BridgeMode::Curve => derivatives(d, a.normal, b.normal),
-            BridgeMode::Smooth => {
-                let u = departure(source, &a, av, d)?;
-                let v = departure(source, &b, bv, d)?;
-                if d.dot(u).abs() <= d.length() * 1e-14 && d.dot(v).abs() <= d.length() * 1e-14 {
-                    (d, d)
-                } else {
-                    derivatives(d, u, v)
-                }
-            }
-        });
-    }
-    for k in 1..s {
-        let t = k as f64 / s as f64;
-        let t2 = t * t;
-        let t3 = t2 * t;
-        let mut ring = Vec::with_capacity(n);
-        for i in 0..n {
-            let x = source.vertices[a.cycle[i] as usize];
-            let y = source.vertices[target[i] as usize];
-            let (m0, m1) = tangents[i];
-            let point = x * (2. * t3 - 3. * t2 + 1.)
-                + y * (-2. * t3 + 3. * t2)
-                + p.tension * ((t3 - 2. * t2 + t) * m0 + (t3 - t2) * m1);
-            if !point.is_finite() || point.abs().max_element() > 1e9 {
-                return Err("Bridge candidate exceeds finite coordinate limits".into());
-            }
-            ring.push(out.vertices.len() as u32);
-            out.vertices.push(point);
-        }
-        rings.push(ring);
-    }
-    rings.push(target);
     out.faces.clear();
-    let attr = &source.attributes;
     let mut donors = Vec::new();
     let mut ownership = Vec::new();
     let mut remap = vec![None; source.faces.len()];
     for (fi, f) in source.faces.iter().enumerate() {
-        if p.remove && selected.contains(&(fi as u32)) {
+        if removed.contains(&fi) {
             continue;
         }
         remap[fi] = Some(out.faces.len() as u32);
@@ -388,26 +620,50 @@ pub fn bridge_geometry(
         donors.push(Some(fi));
         ownership.push(fi);
     }
-    for pair in rings.windows(2) {
-        for i in 0..n {
-            let j = (i + 1) % n;
-            let mut f = source.faces[a.donor].clone();
-            f.vertices = vec![pair[0][i], pair[1][i], pair[1][j], pair[0][j]];
-            f.uv = None;
+    for plan in &plans {
+        let grid = span_grid(source, &mut out, &sections, plan, &p)?;
+        let donor = sections[plan.a].donor;
+        for corners in span_corners(&grid, true) {
+            let mut f = source.faces[donor].clone();
+            f.vertices = corners.iter().map(|&(c, k)| grid[c][k]).collect();
             if p.flip {
                 f.vertices.reverse();
             }
+            f.uv = None;
             out.faces.push(f);
             donors.push(None);
-            ownership.push(a.donor);
+            ownership.push(donor);
         }
     }
-    remap_corners(&mut out.uv_maps, &donors, &out.faces);
+    carry_attributes(source, &mut out, &donors, &ownership, &remap);
+    out.validate()?;
+    Ok(BridgeResult {
+        mesh: out,
+        selected: if p.remove {
+            vec![]
+        } else {
+            selected.iter().filter_map(|&f| remap[f as usize]).collect()
+        },
+    })
+}
+
+/// Corner maps, polygon sets and per-polygon records for `out`, whose
+/// faces came from `donors` (None for new ones; `ownership` names the
+/// polygon whose records a face takes) and `remap` (old → new index).
+fn carry_attributes(
+    source: &Mesh,
+    out: &mut Mesh,
+    donors: &[Option<usize>],
+    ownership: &[usize],
+    remap: &[Option<u32>],
+) {
+    let attr = &source.attributes;
+    remap_corners(&mut out.uv_maps, donors, &out.faces);
     let at = &mut out.attributes;
-    remap_corners(&mut at.uv_records, &donors, &out.faces);
-    remap_corners(&mut at.corner_normals, &donors, &out.faces);
-    remap_corners(&mut at.corner_weights, &donors, &out.faces);
-    remap_corners(&mut at.corner_colors, &donors, &out.faces);
+    remap_corners(&mut at.uv_records, donors, &out.faces);
+    remap_corners(&mut at.corner_normals, donors, &out.faces);
+    remap_corners(&mut at.corner_weights, donors, &out.faces);
+    remap_corners(&mut at.corner_colors, donors, &out.faces);
     for m in at.typed_maps.values_mut() {
         if !m.corners.is_empty() {
             let old = m.corners.clone();
@@ -439,11 +695,17 @@ pub fn bridge_geometry(
             .collect();
     }
     // R05 explicitly permits retained caps/Flip/Reverse to produce exceptional
-    // boundary incidences. Reuse the versioned exact-incidence integrity ledger
-    // (historically named extrude_edge_uses), never a global validation bypass.
-    at.extrude_edge_uses.clear();
+    // boundary incidences, and a chain with Remove off gives the middle
+    // sections' edges three polygons (BRP-remove0-ms3). Reuse the versioned
+    // exact-incidence integrity ledger (historically named
+    // extrude_edge_uses), never a global validation bypass.
+    at.extrude_edge_uses = exceptional_uses(&out.faces);
+}
+
+/// Edges used by more than two polygons, or twice the same way.
+pub(crate) fn exceptional_uses(faces: &[Face]) -> BTreeMap<String, Vec<[u32; 3]>> {
     let mut uses: BTreeMap<_, Vec<_>> = BTreeMap::new();
-    for (fi, f) in out.faces.iter().enumerate() {
+    for (fi, f) in faces.iter().enumerate() {
         for i in 0..f.vertices.len() {
             let x = f.vertices[i];
             let y = f.vertices[(i + 1) % f.vertices.len()];
@@ -452,163 +714,10 @@ pub fn bridge_geometry(
                 .push([fi as u32, x, y]);
         }
     }
-    for ((x, y), u) in uses {
-        if u.len() > 2 || (u.len() == 2 && u[0][1..] == u[1][1..]) {
-            at.extrude_edge_uses.insert(format!("{x}:{y}"), u);
-        }
-    }
-    out.validate()?;
-    Ok(BridgeResult {
-        mesh: out,
-        selected: if p.remove {
-            vec![]
-        } else {
-            selected.iter().filter_map(|&f| remap[f as usize]).collect()
-        },
-    })
-}
-
-/// Loops with different point counts (bridge-2026-11-05, BR15: a quad to a
-/// triangle). Provisional (Q-BR-02, Q-BR-06): each point of the larger loop
-/// pairs with the nearest point of the smaller; the pairing must run once
-/// around both loops in order. An edge whose two ends pair with the same
-/// point gets a triangle, otherwise a quad. One row only (Segments above 1
-/// isn't specified for unequal loops), and Flip, Twist and Remove apply as
-/// for equal loops.
-fn unequal(
-    source: &Mesh,
-    selected: &[u32],
-    a: &Section,
-    b: &Section,
-    p: BridgeParameters,
-) -> Result<BridgeResult> {
-    if p.segments > 1 {
-        return Err("Bridge between loops of different sizes supports one segment for now".into());
-    }
-    if p.twist != 0 {
-        return Err("Bridge Twist between loops of different sizes isn't specified yet".into());
-    }
-    let mut target = b.cycle.clone();
-    if !p.reverse {
-        target.reverse();
-    }
-    // Walk the larger loop; `big_is_a` keeps the faces wound as for equal loops.
-    let big_is_a = a.cycle.len() > target.len();
-    let (big, small) = if big_is_a {
-        (&a.cycle, &target)
-    } else {
-        (&target, &a.cycle)
-    };
-    let (n, m) = (big.len(), small.len());
-    let pos = |v: u32| source.vertices[v as usize];
-    let partner: Vec<usize> = big
-        .iter()
-        .map(|&v| {
-            (0..m)
-                .min_by(|&x, &y| {
-                    pos(v)
-                        .distance(pos(small[x]))
-                        .total_cmp(&pos(v).distance(pos(small[y])))
-                })
-                .unwrap()
-        })
-        .collect();
-    let steps: usize = (0..n)
-        .map(|i| (partner[(i + 1) % n] + m - partner[i]) % m)
-        .sum();
-    if steps != m || (0..n).any(|i| (partner[(i + 1) % n] + m - partner[i]) % m > 1) {
-        return Err(
-            "Bridge can't pair these two loops in order; select loops that face each other".into(),
-        );
-    }
-    let mut out = source.clone();
-    out.faces.clear();
-    let attr = &source.attributes;
-    let mut ownership = Vec::new();
-    let mut remap = vec![None; source.faces.len()];
-    for (fi, f) in source.faces.iter().enumerate() {
-        if p.remove && selected.contains(&(fi as u32)) {
-            continue;
-        }
-        remap[fi] = Some(out.faces.len() as u32);
-        out.faces.push(f.clone());
-        ownership.push(Some(fi));
-    }
-    for i in 0..n {
-        let j = (i + 1) % n;
-        let (x, y) = (small[partner[i]], small[partner[j]]);
-        // As the equal-loop quad [a_i, t_i, t_j, a_j], with the larger loop
-        // in a's place or t's.
-        let mut vertices = if big_is_a {
-            vec![big[i], x, y, big[j]]
-        } else {
-            vec![x, big[i], big[j], y]
-        };
-        vertices.dedup();
-        if vertices.first() == vertices.last() {
-            vertices.pop();
-        }
-        let mut f = source.faces[a.donor].clone();
-        f.vertices = vertices;
-        f.uv = None;
-        if p.flip {
-            f.vertices.reverse();
-        }
-        out.faces.push(f);
-        ownership.push(None);
-    }
-    let rows: Vec<usize> = out.faces.iter().map(|f| f.vertices.len()).collect();
-    let keep = |old: &Vec<Vec<Option<glam::DVec2>>>| -> Vec<Vec<Option<glam::DVec2>>> {
-        ownership
-            .iter()
-            .zip(&rows)
-            .map(|(o, &n)| o.map_or_else(|| vec![None; n], |i| old[i].clone()))
-            .collect()
-    };
-    for map in out.uv_maps.values_mut() {
-        *map = keep(map);
-    }
-    let at = &mut out.attributes;
-    for map in at.uv_records.values_mut() {
-        *map = ownership
-            .iter()
-            .zip(&rows)
-            .map(|(o, &n)| o.map_or_else(|| vec![None; n], |i| map[i].clone()))
-            .collect();
-    }
-    for set in at.polygon_sets.values_mut() {
-        *set = set.iter().filter_map(|&f| remap[f as usize]).collect();
-    }
-    at.degenerate_faces = attr
-        .degenerate_faces
-        .iter()
-        .filter_map(|&f| remap[f as usize])
-        .collect();
-    let owner = |o: &Option<usize>| o.unwrap_or(a.donor);
-    if !attr.representations.is_empty() {
-        at.representations = ownership
-            .iter()
-            .map(|o| attr.representations[owner(o)])
-            .collect();
-    }
-    if !attr.smoothing_labels.is_empty() {
-        at.smoothing_labels = ownership
-            .iter()
-            .map(|o| attr.smoothing_labels[owner(o)].clone())
-            .collect();
-    }
-    if crate::corner_uv::has_uncarried_corner_data(source) {
-        return Err("Bridge between loops of different sizes can't carry corner weights, colors or normals yet".into());
-    }
-    out.validate()?;
-    Ok(BridgeResult {
-        mesh: out,
-        selected: if p.remove {
-            vec![]
-        } else {
-            selected.iter().filter_map(|&f| remap[f as usize]).collect()
-        },
-    })
+    uses.into_iter()
+        .filter(|(_, u)| u.len() > 2 || (u.len() == 2 && u[0][1..] == u[1][1..]))
+        .map(|((x, y), u)| (format!("{x}:{y}"), u))
+        .collect()
 }
 
 /// Bridge's last-used values (preset_store.rs).

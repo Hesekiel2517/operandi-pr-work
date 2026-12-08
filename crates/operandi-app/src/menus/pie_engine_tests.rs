@@ -3,10 +3,10 @@
 //! in the Input Map (old maps migrated), sub-pies opened in place and
 //! refused loops, icons, unknown lines, the centre name, the Form Editor's
 //! slot edits, and Export Pie / Import Pie.
-use super::*;
 use crate::form::command_form::{Control, FormRef, IconMode, Style};
 use crate::pie_menu::{self, Outcome};
 use crate::tests::{box_app, draw, pointer};
+use crate::*;
 
 const SIZE: Vec2 = vec2(1200., 800.);
 const AT: Pos2 = pos2(600., 400.);

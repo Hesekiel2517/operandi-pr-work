@@ -8,7 +8,7 @@
 //! renders read, never a copy). The graphs and every
 //! edit live in `operandi_core::node_graph` / `node_material`; this file
 //! draws them and turns clicks into `Command::ShaderTree` edits.
-use super::*;
+use crate::*;
 use operandi_core::node_graph::{Exposed, GraphNode, StoredGraph, ValueKind};
 use operandi_core::shader_tree::{Node, NodeId, NodeKind, ShaderTree, ShaderTreeEdit};
 
@@ -39,7 +39,7 @@ pub(crate) struct GraphWindow {
 
 impl Operandi {
     /// Add Layer ▸ Import Node Material…: a node graph file (NM-05).
-    pub(super) fn request_import_node_material(&mut self) {
+    pub(crate) fn request_import_node_material(&mut self) {
         let selected = self.shading.selected.last().copied();
         // Where the last imported graph's pictures are, else home.
         let folder = self
@@ -64,7 +64,7 @@ impl Operandi {
 
     /// Imports the graphs in `path` (all or nothing, NM-T4), each as a Node
     /// Material layer placed next to `selected`.
-    pub(super) fn import_node_graph_from(
+    pub(crate) fn import_node_graph_from(
         &mut self,
         path: &std::path::Path,
         selected: Option<NodeId>,
@@ -152,7 +152,7 @@ impl Operandi {
     /// The Node Material layer's own rows (NM-14): its graph, then one
     /// control per exposed input. Edits go into `edited` (overrides).
     /// True while a drag continues.
-    pub(super) fn node_material_rows(&mut self, ui: &mut Ui, edited: &mut Node) -> bool {
+    pub(crate) fn node_material_rows(&mut self, ui: &mut Ui, edited: &mut Node) -> bool {
         let NodeKind::NodeMaterial(m) = &mut edited.kind else {
             return false;
         };
@@ -244,7 +244,7 @@ impl Operandi {
 
     /// Properties for a graph row in the Nodes section (NM-04): its shared
     /// defaults, what uses it and where it came from.
-    pub(super) fn node_graph_properties(&mut self, ui: &mut Ui, id: u64) {
+    pub(crate) fn node_graph_properties(&mut self, ui: &mut Ui, id: u64) {
         let tree = &self.editor.scene.shader_tree;
         let Some(graph) = tree.node_graphs.get(id).cloned() else {
             ui.weak("Select a layer in the shader tree");
@@ -304,7 +304,7 @@ impl Operandi {
         }
     }
 
-    pub(super) fn open_graph_window(&mut self, graph: u64, layer: Option<NodeId>) {
+    pub(crate) fn open_graph_window(&mut self, graph: u64, layer: Option<NodeId>) {
         let w = &mut self.graph_window;
         if w.graph != Some(graph) || w.group.is_some() {
             w.selected = None;
@@ -320,7 +320,7 @@ impl Operandi {
 
     /// Show as Nodes: Material Group `group`'s node view, in the Node View
     /// panel.
-    pub(super) fn open_group_nodes(&mut self, group: NodeId) {
+    pub(crate) fn open_group_nodes(&mut self, group: NodeId) {
         let w = &mut self.graph_window;
         if w.group != Some(group) {
             w.selected = None;
@@ -357,7 +357,7 @@ impl Operandi {
 
     /// After the panels drew: bring the Node View to the front, docking it
     /// under the views the first time (the dock tree is back in `views`).
-    pub(super) fn node_view_frame(&mut self) {
+    pub(crate) fn node_view_frame(&mut self) {
         if std::mem::take(&mut self.graph_window.reveal)
             && let Err(e) = self.reveal_registry_panel(crate::panel_registry::PanelKind::NodeView)
         {
@@ -875,6 +875,30 @@ fn graph_canvas(ui: &mut Ui, g: &StoredGraph, w: &mut GraphWindow) {
     let painter = ui.painter_at(rect);
     painter.rect_filled(rect, 0., theme::workspace::list());
     let places = layout(g);
+    update_graph_view(ui, g, w, rect, &response, &places);
+    let boxes = graph_screen_boxes(g, w, &places);
+    draw_graph_wires(&painter, g, &boxes, w.zoom);
+    draw_graph_boxes(&painter, g, &boxes, w.zoom, w.selected);
+    if response.clicked() {
+        w.selected = response
+            .interact_pointer_pos()
+            .and_then(|p| graph_box_at(&boxes, p));
+    }
+}
+
+fn graph_box_at(boxes: &[Rect], pointer: Pos2) -> Option<usize> {
+    // The last box drawn wins when boxes overlap.
+    boxes.iter().rposition(|bounds| bounds.contains(pointer))
+}
+
+fn update_graph_view(
+    ui: &Ui,
+    g: &StoredGraph,
+    w: &mut GraphWindow,
+    rect: Rect,
+    response: &egui::Response,
+    places: &[Pos2],
+) {
     // Fit the graph on first show.
     if w.zoom <= 0. {
         let (lo, hi) = places.iter().zip(&g.material.nodes).fold(
@@ -908,12 +932,18 @@ fn graph_canvas(ui: &mut Ui, g: &StoredGraph, w: &mut GraphWindow) {
             w.zoom = z;
         }
     }
+}
+
+fn graph_screen_boxes(g: &StoredGraph, w: &GraphWindow, places: &[Pos2]) -> Vec<Rect> {
     let to_screen = |p: Pos2| pos2(p.x * w.zoom + w.pan.x, p.y * w.zoom + w.pan.y);
-    let boxes: Vec<Rect> = places
+    places
         .iter()
         .zip(&g.material.nodes)
         .map(|(p, n)| Rect::from_min_size(to_screen(*p), vec2(NODE_W, node_height(n, g)) * w.zoom))
-        .collect();
+        .collect()
+}
+
+fn draw_graph_wires(painter: &egui::Painter, g: &StoredGraph, boxes: &[Rect], zoom: f32) {
     let socket_at = |i: usize, key: &str, output: bool| -> Option<Pos2> {
         let n = &g.material.nodes[i];
         let list = if output {
@@ -923,7 +953,7 @@ fn graph_canvas(ui: &mut Ui, g: &StoredGraph, w: &mut GraphWindow) {
         };
         let k = list.iter().position(|s| s == key)?;
         let b = boxes[i];
-        let y = b.top() + (28. + 16. * k as f32 + 8.) * w.zoom;
+        let y = b.top() + (28. + 16. * k as f32 + 8.) * zoom;
         Some(pos2(if output { b.right() } else { b.left() }, y))
     };
     // Links under the boxes.
@@ -943,7 +973,7 @@ fn graph_canvas(ui: &mut Ui, g: &StoredGraph, w: &mut GraphWindow) {
         ) else {
             continue;
         };
-        let dx = ((q.x - p.x).abs() * 0.5).max(30. * w.zoom);
+        let dx = ((q.x - p.x).abs() * 0.5).max(30. * zoom);
         let curve = egui::epaint::CubicBezierShape::from_points_stroke(
             [p, p + vec2(dx, 0.), q - vec2(dx, 0.), q],
             false,
@@ -952,19 +982,27 @@ fn graph_canvas(ui: &mut Ui, g: &StoredGraph, w: &mut GraphWindow) {
         );
         painter.add(curve);
     }
-    let font = FontId::proportional((11. * w.zoom).clamp(6., 16.));
-    let small = FontId::proportional((10. * w.zoom).clamp(5., 14.));
-    let mut clicked = None;
-    for (i, (n, b)) in g.material.nodes.iter().zip(&boxes).enumerate() {
+}
+
+fn draw_graph_boxes(
+    painter: &egui::Painter,
+    g: &StoredGraph,
+    boxes: &[Rect],
+    zoom: f32,
+    selected: Option<usize>,
+) {
+    let font = FontId::proportional((11. * zoom).clamp(6., 16.));
+    let small = FontId::proportional((10. * zoom).clamp(5., 14.));
+    for (i, (n, b)) in g.material.nodes.iter().zip(boxes).enumerate() {
         // A MaterialX node renders through the MaterialX translation.
         let supported = operandi_core::node_graph::is_supported(&n.idname)
             || operandi_core::materialx::view::category(&n.idname).is_some();
-        let selected = w.selected == Some(i);
-        painter.rect_filled(*b, 4. * w.zoom, theme::panel());
-        let header = Rect::from_min_size(b.min, vec2(b.width(), 22. * w.zoom));
+        let is_selected = selected == Some(i);
+        painter.rect_filled(*b, 4. * zoom, theme::panel());
+        let header = Rect::from_min_size(b.min, vec2(b.width(), 22. * zoom));
         painter.rect_filled(
             header,
-            4. * w.zoom,
+            4. * zoom,
             if supported {
                 theme::orange().gamma_multiply(0.35)
             } else {
@@ -973,10 +1011,10 @@ fn graph_canvas(ui: &mut Ui, g: &StoredGraph, w: &mut GraphWindow) {
         );
         painter.rect_stroke(
             *b,
-            4. * w.zoom,
+            4. * zoom,
             Stroke::new(
-                if selected { 2_f32 } else { 1_f32 },
-                if selected {
+                if is_selected { 2_f32 } else { 1_f32 },
+                if is_selected {
                     theme::orange()
                 } else {
                     theme::text().gamma_multiply(0.3)
@@ -985,17 +1023,17 @@ fn graph_canvas(ui: &mut Ui, g: &StoredGraph, w: &mut GraphWindow) {
             egui::StrokeKind::Inside,
         );
         painter.text(
-            header.left_center() + vec2(6. * w.zoom, 0.),
+            header.left_center() + vec2(6. * zoom, 0.),
             Align2::LEFT_CENTER,
             &n.name,
             font.clone(),
             theme::text(),
         );
         for (k, s) in sockets_in(n, g).iter().enumerate() {
-            let y = b.top() + (28. + 16. * k as f32 + 8.) * w.zoom;
-            painter.circle_filled(pos2(b.left(), y), 3. * w.zoom, theme::text());
+            let y = b.top() + (28. + 16. * k as f32 + 8.) * zoom;
+            painter.circle_filled(pos2(b.left(), y), 3. * zoom, theme::text());
             painter.text(
-                pos2(b.left() + 6. * w.zoom, y),
+                pos2(b.left() + 6. * zoom, y),
                 Align2::LEFT_CENTER,
                 s,
                 small.clone(),
@@ -1003,25 +1041,15 @@ fn graph_canvas(ui: &mut Ui, g: &StoredGraph, w: &mut GraphWindow) {
             );
         }
         for (k, s) in sockets_out(n, g).iter().enumerate() {
-            let y = b.top() + (28. + 16. * k as f32 + 8.) * w.zoom;
-            painter.circle_filled(pos2(b.right(), y), 3. * w.zoom, theme::text());
+            let y = b.top() + (28. + 16. * k as f32 + 8.) * zoom;
+            painter.circle_filled(pos2(b.right(), y), 3. * zoom, theme::text());
             painter.text(
-                pos2(b.right() - 6. * w.zoom, y),
+                pos2(b.right() - 6. * zoom, y),
                 Align2::RIGHT_CENTER,
                 s,
                 small.clone(),
                 theme::text().gamma_multiply(0.8),
             );
         }
-        if response.clicked()
-            && response
-                .interact_pointer_pos()
-                .is_some_and(|p| b.contains(p))
-        {
-            clicked = Some(i);
-        }
-    }
-    if response.clicked() {
-        w.selected = clicked;
     }
 }

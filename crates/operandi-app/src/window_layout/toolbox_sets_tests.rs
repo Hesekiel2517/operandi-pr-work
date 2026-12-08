@@ -1,9 +1,9 @@
 //! The seven toolbox sets (Jason, 2026-11-23): their tabs, one-form sets
 //! (UV, Animation, Workbench) without a strip, the old Paint name, and
 //! tabs that open their set.
-use super::tests::{box_app, draw};
-use super::*;
+use crate::tests::{box_app, draw};
 use crate::toolbox::{Category, ToolSet};
+use crate::*;
 
 const SIZE: Vec2 = vec2(1440., 900.);
 
@@ -165,7 +165,7 @@ fn the_uv_set_shows_the_uv_form_without_a_strip_in_every_layout() {
             !a.toolbox_rects.keys().any(|k| k.starts_with("Category ")),
             "{layout}: no strip"
         );
-        for key in ["Unwrap Tool", "UV Unwrap", "Pack UVs"] {
+        for key in ["UV Project", "Unwrap Tool", "UV Relax", "Pack UVs"] {
             assert!(a.form_rects.contains_key(key), "{layout}: missing {key}");
         }
     }
@@ -211,10 +211,9 @@ fn a_saved_tab_outside_its_set_opens_the_sets_first_tab() {
 }
 
 /// Jason, 2026-11-24: the toolbox's shared top row holds Move, Rotate,
-/// Scale and Transform; no toolbox form repeats them (they ran the same
-/// tools, so the UV form's copy went too).
+/// Scale and Transform. UVT-300 adds a transform choice to the UV form.
 #[test]
-fn no_toolbox_form_repeats_the_shared_transform_row() {
+fn uv_choice_is_the_only_form_that_repeats_shared_transforms() {
     fn lines(v: &serde_json::Value, out: &mut Vec<String>) {
         match v {
             serde_json::Value::Object(m) => {
@@ -236,15 +235,17 @@ fn no_toolbox_form_repeats_the_shared_transform_row() {
         let mut all = Vec::new();
         lines(&form, &mut all);
         for top in ["Move", "Rotate", "Scale", "Transform"] {
-            assert!(
-                !all.iter().any(|l| l.trim().eq_ignore_ascii_case(top)),
-                "{file} repeats {top}"
-            );
+            let occurrences = all
+                .iter()
+                .filter(|l| l.trim().eq_ignore_ascii_case(top))
+                .count();
+            let expected = usize::from(file == &"toolbox.uv.json" && top != "Transform");
+            assert_eq!(occurrences, expected, "{file} repeats {top}");
         }
         checked += 1;
     }
     assert!(checked >= 15, "{checked} toolbox forms");
-    // Drawn: the UV and Setup sets show the top row only.
+    // The UV transform choice shows its Move face under Tools.
     let ctx = Context::default();
     let mut a = box_app();
     for set in ["uv", "setup", "animation"] {
@@ -252,7 +253,11 @@ fn no_toolbox_form_repeats_the_shared_transform_row() {
         shows(&mut a, &ctx);
         assert!(a.toolbox_rects.contains_key("Move"), "{set}: top row");
         for top in ["Move", "Rotate", "Scale", "Transform"] {
-            assert!(!a.form_rects.contains_key(top), "{set}: form repeats {top}");
+            assert_eq!(
+                a.form_rects.contains_key(top),
+                set == "uv" && top == "Move",
+                "{set}: form button for {top}"
+            );
         }
     }
     assert!(a.form_rects.contains_key("Action Center origin"), "World");

@@ -5,12 +5,35 @@
 //! shortcuts and tests keep working on "the" view. While another view draws,
 //! its camera is swapped in and it takes no input (`view_passive`). A press
 //! inside a view makes it the active one.
-use super::*;
 use crate::unavailable::Gate;
+use crate::*;
 use operandi_layout::Pane;
 
 /// The bottom row shared by the mode bar and the message line.
 pub(crate) const MODE_BAR_HEIGHT: f32 = 26.;
+
+/// The message line's width at the left of the bottom row when Tool
+/// Properties isn't above it (the tool bar in Compact or Collapsed, or
+/// Tool Properties elsewhere), and the least it ever gets: about Open's
+/// default tool bar width (`toolbar_mode::OPEN_DEFAULT`).
+const MESSAGE_LINE_MIN_WIDTH: f32 = 240.;
+/// The least room the mode bar keeps at the bottom row's right.
+const MODE_BAR_MIN_WIDTH: f32 = 200.;
+
+/// Where the bottom row's message line ends and the mode bar starts:
+/// under Tool Properties' right edge when Tool Properties reaches the
+/// bottom, but never left of [`MESSAGE_LINE_MIN_WIDTH`]. #747: narrowing
+/// the tool bar used to drag the mode bar left with Tool Properties, then
+/// throw it right again when Tool Properties popped out (Compact). With
+/// the floor the mode bar stays put once the bar is narrower than that,
+/// in every mode.
+fn bottom_row_split(full: Rect, band_top: f32, props: Option<Rect>) -> f32 {
+    let floor = full.left() + MESSAGE_LINE_MIN_WIDTH;
+    props
+        .filter(|r| r.bottom() >= band_top - 2. * operandi_layout::GAP)
+        .map_or(floor, |r| r.right().max(floor))
+        .min(full.right() - MODE_BAR_MIN_WIDTH)
+}
 
 /// What a view's tab asks for while the layout draws.
 #[derive(Default)]
@@ -33,12 +56,18 @@ struct Views<'a> {
 
 impl egui_tiles::Behavior<Pane> for Views<'_> {
     fn tab_title_for_pane(&mut self, pane: &Pane) -> egui::WidgetText {
-        self.app.views.title_of(*pane).into()
+        let title = self.app.views.title_of(*pane);
+        // A kit view's tab shows its label (Octane Render).
+        if let Some(id) = operandi_core::kit_panel::view_of_kind(&title)
+            && let Some(v) = operandi_core::kit_panel::kit_view(id)
+        {
+            return v.decl.label.into();
+        }
+        title.into()
     }
 
-    /// The grab hand on every tab: a tab reorders along its own row any
-    /// time; only dragging it out waits for UI build mode (Jason,
-    /// 2026-11-23).
+    /// The grab hand on every tab: a tab reorders along its own row, or
+    /// drags out to float or dock, at any time (UIC-156).
     fn tab_hover_cursor_icon(&self) -> egui::CursorIcon {
         egui::CursorIcon::Grab
     }
@@ -46,12 +75,33 @@ impl egui_tiles::Behavior<Pane> for Views<'_> {
     fn pane_ui(
         &mut self,
         ui: &mut Ui,
-        _tile: egui_tiles::TileId,
+        tile: egui_tiles::TileId,
         pane: &mut Pane,
     ) -> egui_tiles::UiResponse {
+        // A viewport zone and the views beside one wear a strip of content
+        // icons on top (window_pie.rs).
+        let mut strip_body;
+        let ui: &mut Ui = match self.app.zone_strip(ui, *pane) {
+            Some(body) => {
+                strip_body = ui.new_child(UiBuilder::new().max_rect(body));
+                &mut strip_body
+            }
+            None => ui,
+        };
         // 3D and UV views draw alike; a UV pane's view shows UV space.
         if let Some(view) = pane.view_key() {
             self.app.view_pane(ui, view);
+        } else if let Pane::Missing(key) = *pane
+            && let Some(id) = self
+                .app
+                .views
+                .missing
+                .get(&key)
+                .and_then(|k| operandi_core::kit_panel::view_of_kind(k))
+                .map(str::to_owned)
+        {
+            // A kit's [[view]] (kit_view.rs).
+            self.app.kit_view_pane(ui, key, &id);
         } else if let Pane::Missing(key) = *pane {
             // LAY-49: a kind this build lacks is an empty panel with its
             // name. LAY-74: an Empty slot is one to build from. Both take
@@ -83,7 +133,12 @@ impl egui_tiles::Behavior<Pane> for Views<'_> {
             );
             self.app.content_arrow(ui, key, arrow);
         } else {
-            self.app.draw_docked_side(ui, *pane);
+            let at = crate::panel_dot::TabSource::Tree {
+                window: self.window,
+                row: tile,
+                tile,
+            };
+            self.app.draw_docked_side(ui, *pane, at);
         }
         egui_tiles::UiResponse::None
     }
@@ -144,6 +199,30 @@ impl egui_tiles::Behavior<Pane> for Views<'_> {
                     .clicked()
                 {
                     self.requests.close = Some(pane);
+                    ui.close();
+                }
+            });
+        } else if let Some(&Pane::DockTab(key)) = tiles.get_pane(&tile_id)
+            && let Some((group, _)) = &self.tab_row
+        {
+            // UIC-156: a registry tab in a tab row (a floating panel's, or
+            // the dock tree's) floats and closes from its menu.
+            let source = crate::panel_dot::TabSource::Tree {
+                window: self.window,
+                row: *group,
+                tile: tile_id,
+            };
+            let name = self.app.views.title_of(Pane::DockTab(key));
+            response.context_menu(|ui| {
+                self.app.menu_owned_input = true;
+                if ui.button("Float Tab").clicked() {
+                    self.app.request_float_tab(source);
+                    ui.close();
+                }
+                if let Some(kind) = layouts::kind_named(&name)
+                    && ui.button("Close Tab").clicked()
+                {
+                    self.app.request_close_panel(kind);
                     ui.close();
                 }
             });
@@ -512,39 +591,7 @@ impl Operandi {
                     egui_tiles::Tree::empty("operandi-views-drawing"),
                 );
                 if self.layouts.mixed_dock && self.layouts.mode_bar_bottom {
-                    // Jason, 2026-11-19: docked at the bottom, the mode bar
-                    // runs under the views, right of Tool Properties, with
-                    // the message line under Tool Properties on the same
-                    // row.
-                    let full = ui.max_rect();
-                    let band_top = full.bottom() - MODE_BAR_HEIGHT;
-                    let above = Rect::from_min_max(full.min, pos2(full.right(), band_top));
-                    let mut child = ui.new_child(UiBuilder::new().max_rect(above));
-                    self.draw_dock_tree(&mut child, &mut tree, &mut requests, count, maximized);
-                    let props = tree
-                        .tiles
-                        .find_pane(&Pane::ToolProperties)
-                        .filter(|&id| tree.tiles.is_visible(id))
-                        .and_then(|id| tree.tiles.rect(id));
-                    self.views.main = tree;
-                    // Under Tool Properties when it reaches the bottom;
-                    // otherwise the message takes a fixed width at the left.
-                    let split = props
-                        .filter(|r| r.bottom() >= band_top - 2. * operandi_layout::GAP)
-                        .map_or(full.left() + 240., |r| r.right())
-                        .min(full.right() - 200.);
-                    let band = Rect::from_min_max(pos2(full.left(), band_top), full.max);
-                    let message = Rect::from_min_max(band.min, pos2(split, band.bottom()));
-                    self.message_line(ui, message);
-                    let bar = Rect::from_min_max(pos2(split, band.top()), band.max);
-                    let mut child = ui.new_child(
-                        UiBuilder::new()
-                            .id_salt("mode-bar-bottom")
-                            .max_rect(bar.shrink2(vec2(4., 2.)))
-                            .layout(egui::Layout::left_to_right(egui::Align::Center)),
-                    );
-                    child.set_clip_rect(bar);
-                    self.mode_bar(&mut child);
+                    self.draw_dock_tree_over_bottom_bar(ui, tree, &mut requests, count, maximized);
                     return;
                 }
                 if self.layouts.mixed_dock {
@@ -555,72 +602,7 @@ impl Operandi {
                 self.views.main = tree;
             });
         self.dock_targets_frame(ctx);
-        let mut closed = Vec::new();
-        for index in 0..self.views.windows.len() {
-            let (id, size) = (self.views.windows[index].id, self.views.windows[index].size);
-            // Toggle Palettes hid it (the UV Editor palette, LAY-53).
-            if self.window_hidden(id) {
-                continue;
-            }
-            let window = &self.views.windows[index];
-            let position = window.position;
-            // D-10: two layouts can both have a window numbered 1.
-            // Give them different native viewports so each opens in its place.
-            let viewport_id = self.dock_window_viewport(id);
-            let dock_tabs = self.palette_of_window(id).is_none();
-            let maximized = self.views.maximized_in(Some(id));
-            let mut tree = std::mem::replace(
-                &mut self.views.windows[index].tree,
-                egui_tiles::Tree::empty("operandi-window-drawing"),
-            );
-            let title = format!(
-                "{} — {}",
-                self.environment.title(),
-                self.views.window_title(&tree)
-            );
-            let title_bar = dock_tabs.then(|| self.views.window_title(&tree));
-            let spec = floating::OsWindow {
-                id: viewport_id,
-                title,
-                size,
-                position,
-                // Never smaller than what its panels need (VST-27).
-                min_size: operandi_layout::window_min(&tree),
-            };
-            let shown = self.os_window(ctx, spec, |app, ctx| {
-                CentralPanel::default()
-                    .frame(Frame::NONE.fill(ctx.style().visuals.panel_fill))
-                    .show(ctx, |ui| {
-                        if let Some(title) = &title_bar {
-                            app.dock_window_title(ui, floating::DockWindow::Tree(id), title);
-                        }
-                        let mut body = ui
-                            .new_child(UiBuilder::new().max_rect(ui.available_rect_before_wrap()));
-                        if let Some(view) = maximized {
-                            app.view_pane(&mut body, view);
-                        } else {
-                            app.draw_tree(
-                                &mut body,
-                                &mut tree,
-                                &mut requests,
-                                count,
-                                Some(id),
-                                dock_tabs,
-                            );
-                        }
-                    });
-            });
-            if !shown.open {
-                closed.push(id);
-            }
-            let new_size = shown.size.unwrap_or(size);
-            // Where the user has moved it, so it comes back there (VST-37).
-            if let Some(at) = shown.position {
-                self.views.windows[index].position = Some(at);
-            }
-            self.views.windows[index].tree = tree;
-            self.views.windows[index].size = new_size;
-        }
+        let closed = self.draw_view_windows(ctx, &mut requests, count);
         if let Some(view) = requests.tear_off.and_then(Pane::view_key) {
             self.tear_off_view(view);
         }
@@ -669,6 +651,131 @@ impl Operandi {
         if let Some(&rect) = self.view_rects.get(&self.active_view) {
             self.viewport_rect = rect;
         }
+    }
+
+    /// The main window's dock tree with the mode bar docked at the
+    /// bottom: the views above, then one row with the message line and
+    /// the mode bar.
+    fn draw_dock_tree_over_bottom_bar(
+        &mut self,
+        ui: &mut Ui,
+        mut tree: egui_tiles::Tree<Pane>,
+        requests: &mut Requests,
+        count: usize,
+        maximized: Option<u32>,
+    ) {
+        // Jason, 2026-11-19: docked at the bottom, the mode bar
+        // runs under the views, right of Tool Properties, with
+        // the message line under Tool Properties on the same
+        // row.
+        let full = ui.max_rect();
+        let band_top = full.bottom() - MODE_BAR_HEIGHT;
+        let above = Rect::from_min_max(full.min, pos2(full.right(), band_top));
+        let mut child = ui.new_child(UiBuilder::new().max_rect(above));
+        self.draw_dock_tree(&mut child, &mut tree, requests, count, maximized);
+        let props = tree
+            .tiles
+            .find_pane(&Pane::ToolProperties)
+            .filter(|&id| tree.tiles.is_visible(id))
+            .and_then(|id| tree.tiles.rect(id));
+        self.views.main = tree;
+        let split = bottom_row_split(full, band_top, props);
+        let band = Rect::from_min_max(pos2(full.left(), band_top), full.max);
+        let message = Rect::from_min_max(band.min, pos2(split, band.bottom()));
+        self.message_line(ui, message);
+        let bar = Rect::from_min_max(pos2(split, band.top()), band.max);
+        let mut child = ui.new_child(
+            UiBuilder::new()
+                .id_salt("mode-bar-bottom")
+                .max_rect(bar.shrink2(vec2(4., 2.)))
+                .layout(egui::Layout::left_to_right(egui::Align::Center)),
+        );
+        child.set_clip_rect(bar);
+        self.mode_bar(&mut child);
+    }
+
+    /// The views' floating windows (torn-off views, floating panels):
+    /// each drawn in its own OS window. Returns the ones closed this frame.
+    fn draw_view_windows(
+        &mut self,
+        ctx: &Context,
+        requests: &mut Requests,
+        count: usize,
+    ) -> Vec<u32> {
+        let mut closed = Vec::new();
+        for index in 0..self.views.windows.len() {
+            let (id, size) = (self.views.windows[index].id, self.views.windows[index].size);
+            // Toggle Palettes hid it (the UV Editor palette, LAY-53).
+            if self.window_hidden(id) {
+                continue;
+            }
+            let window = &self.views.windows[index];
+            let position = window.position;
+            // D-10: two layouts can both have a window numbered 1.
+            // Give them different native viewports so each opens in its place.
+            let viewport_id = self.dock_window_viewport(id);
+            let dock_tabs = self.palette_of_window(id).is_none();
+            let maximized = self.views.maximized_in(Some(id));
+            let mut tree = std::mem::replace(
+                &mut self.views.windows[index].tree,
+                egui_tiles::Tree::empty("operandi-window-drawing"),
+            );
+            let title = format!(
+                "{} — {}",
+                self.environment.title(),
+                self.views.window_title(&tree)
+            );
+            // UIC-156: a floating panel of tabs has one header. Alone, the
+            // panel's own header; with company, the tab row. No title
+            // strip above either.
+            let tabs_only = self.dots.tab_windows.contains_key(&id);
+            let title_bar = (dock_tabs && !tabs_only).then(|| self.views.window_title(&tree));
+            let spec = floating::OsWindow {
+                id: viewport_id,
+                title,
+                size,
+                position,
+                // Never smaller than what its panels need (VST-27).
+                min_size: operandi_layout::window_min(&tree),
+            };
+            let shown = self.os_window(ctx, spec, |app, ctx| {
+                CentralPanel::default()
+                    .frame(Frame::NONE.fill(ctx.style().visuals.panel_fill))
+                    .show(ctx, |ui| {
+                        if let Some(title) = &title_bar {
+                            app.dock_window_title(ui, floating::DockWindow::Tree(id), title);
+                        }
+                        if tabs_only {
+                            app.dock_float_tabs(ui, id);
+                        }
+                        let mut body = ui
+                            .new_child(UiBuilder::new().max_rect(ui.available_rect_before_wrap()));
+                        if let Some(view) = maximized {
+                            app.view_pane(&mut body, view);
+                        } else {
+                            app.draw_tree(
+                                &mut body,
+                                &mut tree,
+                                requests,
+                                count,
+                                Some(id),
+                                dock_tabs,
+                            );
+                        }
+                    });
+            });
+            if !shown.open {
+                closed.push(id);
+            }
+            let new_size = shown.size.unwrap_or(size);
+            // Where the user has moved it, so it comes back there (VST-37).
+            if let Some(at) = shown.position {
+                self.views.windows[index].position = Some(at);
+            }
+            self.views.windows[index].tree = tree;
+            self.views.windows[index].size = new_size;
+        }
+        closed
     }
 
     pub(crate) fn dock_window_viewport(&self, id: u32) -> egui::ViewportId {
@@ -853,41 +960,14 @@ impl Operandi {
             self.layouts.shares_at_press = Some(shares_before.clone());
         }
         let collapsed_before = left || right;
-        // The bar's column takes its mode's width when the mode changes
-        // and keeps it (toolbar_mode.rs). For the frame, Tool Properties
-        // hides in Compact and Collapsed, and Collapsed hides the column:
-        // its strip floats over the views instead.
-        // TMB-13: the strip edge's drag, whichever mode is showing.
-        self.strip_edge_gesture(ui.ctx(), ui.max_rect().left());
-        let mode = self.toolbar_mode();
-        let bar = crate::toolbar_mode::bar_column(tree).filter(|_| {
-            !matches!(
-                self.panel_maximized,
-                Some(Pane::Toolbox | Pane::ToolProperties)
-            )
-        });
-        let mut hid = Vec::new();
-        if let Some(bar) = &bar {
-            self.lay_bar(tree, bar);
-            use crate::toolbar_mode::ToolbarMode;
-            if mode != ToolbarMode::Open && tree.tiles.is_visible(bar.props) {
-                tree.tiles.set_visible(bar.props, false);
-                hid.push(bar.props);
-            }
-            if mode == ToolbarMode::Collapsed && tree.tiles.is_visible(bar.split) {
-                tree.tiles.set_visible(bar.split, false);
-                hid.push(bar.split);
-            }
-        }
-        self.toolbar.narrow_frame = !hid.is_empty();
-        let laid = bar.is_some();
+        let (hid, laid) = self.lay_bar_for_frame(ui, tree, collapsed_bar);
         self.draw_tree(ui, tree, requests, count, None, true);
         for id in hid {
             tree.tiles.set_visible(id, true);
         }
-        // Collapsed: the strip floats over the views' left edge.
-        // (When the column couldn't be hidden, the bar's own pane shows
-        // the strip instead.)
+        // Collapsed: the strip is drawn in its own column, on its own
+        // layer so its pop-out can open over the views. (Without a laid
+        // column, the bar's own pane shows the strip instead.)
         if collapsed_bar && laid {
             self.collapsed_float(ui);
         } else if tree.tiles.find_pane(&Pane::Toolbox).is_some()
@@ -944,7 +1024,51 @@ impl Operandi {
         }
     }
 
-    fn draw_docked_side(&mut self, ui: &mut Ui, pane: Pane) {
+    /// The bar's column for this frame (toolbar_mode.rs): it takes its
+    /// mode's width when the mode changes and keeps it, and Tool
+    /// Properties hides while the bar is narrow. TMB-13: the strip edge's
+    /// drag runs first, whichever mode is showing. Returns the tiles
+    /// hidden for the frame (shown again after drawing) and whether the
+    /// bar has a column of its own.
+    fn lay_bar_for_frame(
+        &mut self,
+        ui: &Ui,
+        tree: &mut egui_tiles::Tree<Pane>,
+        collapsed_bar: bool,
+    ) -> (Vec<egui_tiles::TileId>, bool) {
+        self.strip_edge_gesture(ui.ctx(), ui.max_rect().left());
+        let bar = crate::toolbar_mode::bar_column(tree).filter(|_| {
+            !matches!(
+                self.panel_maximized,
+                Some(Pane::Toolbox | Pane::ToolProperties)
+            )
+        });
+        let mut hid = Vec::new();
+        if let Some(bar) = &bar {
+            self.lay_bar(tree, bar, ui.available_size());
+            // Tool Properties, and any panel docked into the bar's column
+            // (#398), hide while the bar is narrow.
+            if self.bar_props_away() {
+                for id in std::iter::once(bar.props).chain(bar.extras.iter().copied()) {
+                    if tree.tiles.is_visible(id) {
+                        tree.tiles.set_visible(id, false);
+                        hid.push(id);
+                    }
+                }
+            }
+            // Collapsed keeps its column, the strip's width, so the views
+            // start after it and nothing of theirs sits under the tabs
+            // (Sylvain, 2026-12-02).
+        }
+        self.toolbar.narrow_frame = !hid.is_empty();
+        let laid = bar.is_some();
+        self.toolbar.collapsed_column = collapsed_bar && laid;
+        (hid, laid)
+    }
+
+    /// A side panel's or registry panel's pane; `at` is where it sits in
+    /// its tree, so its header can be dragged out as a tab (#391).
+    fn draw_docked_side(&mut self, ui: &mut Ui, pane: Pane, at: crate::panel_dot::TabSource) {
         let area = ui.max_rect();
         let left = matches!(pane, Pane::Toolbox | Pane::ToolProperties | Pane::ToolTabs);
         let fill = if left {
@@ -964,7 +1088,7 @@ impl Operandi {
             Pane::Toolbox => self.toolbox(&mut child),
             Pane::ToolTabs => self.tool_tabs_panel(&mut child, area),
             Pane::ToolProperties => self.tool_properties_panel(&mut child, body, true),
-            Pane::DockTab(key) => self.draw_registry_dock_tab(&mut child, key, area, body),
+            Pane::DockTab(key) => self.draw_registry_dock_tab(&mut child, key, area, body, at),
             Pane::Items | Pane::Properties => {
                 let lower = pane == Pane::Properties;
                 let history = self.dock_source_in_main(Self::dot_for_pane(pane))
@@ -987,9 +1111,24 @@ impl Operandi {
         }
     }
 
-    fn draw_registry_dock_tab(&mut self, ui: &mut Ui, key: u32, area: Rect, body: Rect) {
-        let name = self.views.title_of(Pane::DockTab(key));
+    fn draw_registry_dock_tab(
+        &mut self,
+        ui: &mut Ui,
+        key: u32,
+        area: Rect,
+        body: Rect,
+        at: crate::panel_dot::TabSource,
+    ) {
+        let pane = Pane::DockTab(key);
+        let name = self.views.title_of(pane);
         let kind = layouts::kind_named(&name).unwrap_or(panel_registry::PanelKind::Missing(0));
+        // UIC-156: in a floating panel's tab row the tab is the header
+        // (its menu has Float Tab and Close Tab).
+        if self.dots.tabbed.contains(&pane) {
+            self.panel_dot(ui, crate::panel_dot::Dot::Tab(key), area, None);
+            self.registry_panel_body(ui, area, body, kind, &name);
+            return;
+        }
         let header = Rect::from_min_size(body.min, vec2(body.width(), 22.));
         ui.painter()
             .rect_filled(header, 0., theme::workspace::tab_strip());
@@ -1000,7 +1139,26 @@ impl Operandi {
             crate::typography::standard_font(),
             theme::text(),
         );
-        self.registry_tab_close(ui, kind, Pane::DockTab(key), header, area);
+        // Alone in a floating panel, the header is also the handle that
+        // drags it back to a tab row or a dock target (under the header's
+        // own click and menu, which sit on top).
+        if let Some(&window) = self.dots.dock_windows.get(&pane)
+            && self.dots.tab_windows.get(&window) == Some(&true)
+        {
+            let source = floating::DockWindow::Tree(window);
+            let handle = ui.interact(header, Id::new(("float-tab-handle", key)), Sense::drag());
+            #[cfg(test)]
+            ui.ctx()
+                .data_mut(|data| data.insert_temp(Id::new(("dock-title-test", source)), header));
+            self.track_dock_title(&handle, source);
+        } else {
+            // #391 (astnll): docked on its own, the header is the panel's
+            // only tab, so it drags out and docks again as any tab does
+            // (UIC-156), in or out of UI build mode.
+            let handle = ui.interact(header, Id::new(("docked-tab-handle", key)), Sense::drag());
+            self.track_tab_drag(&handle, at, header, area.size());
+        }
+        self.registry_tab_close(ui, kind, pane, header, area);
         self.panel_dot(
             ui,
             crate::panel_dot::Dot::Tab(key),
@@ -1034,6 +1192,12 @@ impl Operandi {
             .tool_tabs_horizontal
             .filter(|_| window.is_none())
             .and_then(|_| FixedToolTabs::size_row(tree, ui.available_size()));
+        // #445: a window that got narrower takes the room from the views;
+        // a panel at its minimum size keeps it. For this frame only: the
+        // splits get their own sizes back below, so a window made small
+        // and then big again has its panels as wide as they were.
+        let least = self.least_widths(tree, ui.available_size());
+        let held = operandi_layout::hold_minimums(tree, ui.available_size().into(), &least);
         let before = tree.clone();
         if dock_tabs && tree.dragged_id(ui.ctx()).is_some() {
             ui.ctx().stop_dragging();
@@ -1058,8 +1222,9 @@ impl Operandi {
         if self.layout_blocked(ui.ctx()) {
             operandi_layout::restore_dividers(&before, tree);
         } else {
-            operandi_layout::clamp_dividers(&before, tree);
+            operandi_layout::clamp_dividers(&before, tree, &least);
         }
+        operandi_layout::release_minimums(tree, held);
         if let Some(fixed) = fixed {
             fixed.restore_shares(&before, tree);
         }
@@ -1092,7 +1257,7 @@ impl Operandi {
     }
 
     /// Close a floating view window: its views are discarded.
-    pub(super) fn discard_view_window(&mut self, window: u32) {
+    pub(crate) fn discard_view_window(&mut self, window: u32) {
         let panes = self.views.discard_window(window);
         if !panes.is_empty() {
             self.forget_unlisted_views();
@@ -1188,7 +1353,7 @@ impl Operandi {
 
     /// Make `view` the active one: its camera and display become `camera`
     /// and `display`.
-    pub(super) fn activate_view(&mut self, view: u32) {
+    pub(crate) fn activate_view(&mut self, view: u32) {
         if view == self.active_view {
             return;
         }
@@ -1209,13 +1374,13 @@ impl Operandi {
     /// View > Split View (the dot menu's Split Horizontal): the active
     /// view's place splits at half, side by side; the right half is a copy
     /// of it (camera and display settings) and becomes the active view.
-    pub(super) fn split_view(&mut self) {
+    pub(crate) fn split_view(&mut self) {
         self.split_panel(self.active_view, operandi_layout::Side::Right);
     }
 
     /// Close one view (View > Close View, the dot menu's Delete): its
     /// neighbours fill the space. Never the main window's last view.
-    pub(super) fn close_view(&mut self, view: u32) {
+    pub(crate) fn close_view(&mut self, view: u32) {
         let pane = self.view_pane_of(view);
         match self.views.remove(pane) {
             Ok(()) => {
@@ -1228,7 +1393,7 @@ impl Operandi {
     /// Whether Delete / Close View applies to `view`: not the main
     /// window's last view, not a view alone in a floating window, and not
     /// a maximised view.
-    pub(super) fn can_close_view(&self, view: u32) -> bool {
+    pub(crate) fn can_close_view(&self, view: u32) -> bool {
         let pane = self.view_pane_of(view);
         !self.views.last_in_main(pane)
             && !self.views.alone_in_window(pane)
@@ -1238,7 +1403,7 @@ impl Operandi {
     /// Layouts migration only (layouts.rs): the old view-layout.json and
     /// view-displays.json, read once as the Model layout's views. A file
     /// that doesn't load leaves a single view.
-    pub(super) fn load_views(&mut self) {
+    pub(crate) fn load_views(&mut self) {
         if let Ok(text) = std::fs::read_to_string(self.environment.paths().view_layout())
             && let Ok(views) = operandi_layout::Layout::from_json(&text)
             && views.panes().iter().all(|p| p.view_key().is_some())

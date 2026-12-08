@@ -1,6 +1,9 @@
 use super::*;
 use theme::viewport as palette;
 mod base_memo;
+mod center_drag;
+pub(crate) mod creation_repeat;
+mod ctrl_shift_drags;
 mod dense_box;
 mod extend_handles;
 mod falloff_drag;
@@ -8,34 +11,70 @@ mod gesture;
 mod handle_drag;
 mod handles;
 mod lasso_select;
-mod nav_cursor;
+pub(crate) mod nav_cursor;
 mod numeric_drag;
+pub(crate) mod out_of_view;
+pub(crate) mod pen_merge;
 mod pick;
+mod pick_glyphs;
 pub(super) mod plane_handles;
 mod pointer_input;
+mod pointer_press;
+mod pointer_press_gesture;
+mod pointer_release;
 pub(crate) mod precision_handles;
 mod select_click;
 mod sketch_pen;
+mod stack_ghost;
+mod view_components;
+mod view_grids;
+mod view_overlays;
+mod view_pen_draft;
+mod view_projected;
+mod view_tool_handles;
 mod view_ui;
+mod view_world;
+mod within_lasso;
 mod work_plane;
+mod work_plane_moves;
 pub(crate) use crate::picking::PickCandidates;
 pub(crate) use base_memo::{BaseMemo, SymmetryMemo};
 use dense_box::{
-    DENSE_BOX_POLYGONS, box_corner_strokes, box_strokes, muscle_wire_color, too_dense_for_wire,
-    wire_strokes,
+    DENSE_BOX_POLYGONS, box_colour, box_corner_strokes, box_strokes, muscle_wire_color,
+    too_dense_for_wire, wire_strokes,
 };
 use operandi_core::click_select::{self, Click, ClickHow};
 use operandi_core::tool_card::{HandleAnchor, HandleAxes, HandleKind};
 use plane_handles::is_plane_handle;
 #[cfg(test)]
-pub(crate) use view_ui::scale_look_handle;
+pub(crate) use view_tool_handles::scale_look_handle;
 pub(crate) mod bend_view;
 pub(crate) mod click_start_view;
 pub(crate) mod falloff_screen_view;
 pub(crate) mod falloff_view;
+#[cfg(test)]
+pub(crate) mod handle_tracking_tests;
+#[cfg(test)]
+pub(crate) mod item_outline_tests;
+#[cfg(test)]
+pub(crate) mod item_rollover_tests;
 pub(crate) mod meshop_handles;
+#[cfg(test)]
+pub(crate) mod meshop_handles_tests;
+#[cfg(test)]
+pub(crate) mod pick_glyphs_tests;
+pub(crate) mod press_placement;
+pub(crate) mod right_press_center;
+pub(crate) mod ring_depth;
+#[cfg(test)]
+pub(crate) mod transform_switch_handles_tests;
 pub(crate) mod tweak_view;
 pub(crate) mod twist_bevel_handles;
+pub(crate) mod vertex_slide_drag;
+#[cfg(test)]
+pub(crate) mod vertex_slide_drag_tests;
+#[cfg(test)]
+pub(crate) mod work_plane_tests;
 
 #[cfg(test)]
 thread_local! {
@@ -46,23 +85,25 @@ thread_local! {
 /// Smallest half-width of the Linear falloff wedge's open end, in points,
 /// so the wedge stays visible when the falloff points at the camera.
 const FALLOFF_WEDGE_MIN_HALF_WIDTH: f32 = 6.;
+/// Half of the wedge's nominal full width, one quarter of its screen length.
+const FALLOFF_WEDGE_HALF_WIDTH_RATIO: f32 = 0.125;
 /// Original-compatible A1: handles have a size in the scene.
 const WORLD_SIZE_HANDLES: &str = "A1";
 
-/// Screen outline of a Linear falloff: a point at the Start handle `a`
-/// widening to an open end across the End handle `b`, about a quarter of
-/// the on-screen length wide. Returns `[tip, left, right]`.
-fn linear_falloff_wedge(a: Pos2, b: Pos2) -> [Pos2; 3] {
-    let d = b - a;
-    let length = d.length();
-    // Seen end-on the direction is lost; any perpendicular will do.
-    let across = if length > 1e-3 {
-        vec2(-d.y, d.x) / length
+/// Screen outline of a Linear falloff, wide at Start where the effect is
+/// strongest and tapering to a point at End. Returns `[tip, left, right]`.
+fn linear_falloff_wedge(start: Pos2, end: Pos2) -> [Pos2; 3] {
+    // Below this screen length in points, use a fixed direction for the end-on view.
+    const MIN_PROJECTED_LENGTH: f32 = 1e-3;
+    let axis = start - end;
+    let length = axis.length();
+    let across = if length > MIN_PROJECTED_LENGTH {
+        vec2(-axis.y, axis.x) / length
     } else {
         vec2(1., 0.)
     };
-    let half = (length * 0.125).max(FALLOFF_WEDGE_MIN_HALF_WIDTH);
-    [a, b + across * half, b - across * half]
+    let half = (length * FALLOFF_WEDGE_HALF_WIDTH_RATIO).max(FALLOFF_WEDGE_MIN_HALF_WIDTH);
+    [end, start + across * half, start - across * half]
 }
 
 /// Filled arrowhead ending at `tip`, pointing from `from`.
@@ -96,6 +137,35 @@ pub(super) const EDGE_DOUBLE_CLICK_DISTANCE: f32 = 6.;
 /// up/down acts like the tool's move arrow (its first handle), left/right
 /// like its scale widget (its second handle). See `update_off_handle`.
 pub(super) const OFF_HANDLE: usize = 12;
+/// The same drag off the handles after Shift kept the last step and
+/// started a new one from zero: the haul runs ten times faster (DT-10,
+/// measured on Polygon Bevel, provisional: one case).
+pub(super) const OFF_HANDLE_NEW_STEP: usize = 30;
+/// The same drag off the handles after a middle press repeated the last
+/// step: it adds to the repeat's values at `REPEAT_HAUL_SPEED` (DT-07).
+pub(super) const OFF_HANDLE_REPEAT: usize = 31;
+/// Whether `axis` is one of the drags off the handles.
+pub(super) fn is_off_handle(axis: usize) -> bool {
+    matches!(axis, OFF_HANDLE | OFF_HANDLE_NEW_STEP | OFF_HANDLE_REPEAT)
+}
+/// DT-03 (measured): the bevel family's distance hauls (Polygon Bevel
+/// Inset and Shift, Edge Bevel Width and Mitering Offset) move 0.28 of the
+/// pointer's travel at the view's scale: exact at a fitted framing, about
+/// 25 % high far zoomed out (DT-Q1).
+pub(super) const BEVEL_HAUL_RATE: f64 = 0.28;
+/// DT-20 (measured, one case; DT-Q18): Rotate's free drag (off the handles
+/// or its centre) turns 30 degrees per 100 px.
+pub(super) const FREE_ROTATE_DEG_PER_PX: f64 = 0.3;
+/// DT-20 (measured, one case; DT-Q18): Scale's uniform drag (off the
+/// handles or its centre) grows 32 % per 100 px (100 % -> 132 %).
+pub(super) const FREE_SCALE_PER_PX: f64 = 0.0032;
+/// DT-09 (measured): Ctrl makes a drag off the handles ten times finer.
+pub(super) const FINE_HAUL_SPEED: f32 = 0.1;
+/// DT-10 (measured, one case): Shift's new step hauls ten times faster.
+pub(super) const NEW_STEP_HAUL_SPEED: f32 = 10.;
+/// DT-07 (measured, one case per direction; provisional DT-Q2): a middle
+/// drag after a Polygon Bevel step adds at 0.64 of the plain rate.
+pub(super) const REPEAT_HAUL_SPEED: f32 = 0.64;
 /// Edge Extend's Local handles (Inset, Shift); only Edge Extend uses these
 /// ids, as Extrude and Vertex Bevel use 9 and 10 for theirs.
 pub(super) const EXTEND_INSET_HANDLE: usize = 9;
@@ -184,7 +254,9 @@ pub(crate) const FALLOFF_CLICK_PIXELS: f32 = 4.;
 /// of their own (transforms, primitives, Extrude, Vertex Bevel, Tweak, Poly
 /// Haul, Sketch Extrude) or place points by clicking (Create).
 pub(super) fn off_handle_drag(tool: Tool) -> bool {
-    tool.card().handles.drag_anywhere
+    // #586 (VS-EDGE-17): Vertex Slide slides only from its edge arrows; a
+    // press off them doesn't slide.
+    tool.card().handles.drag_anywhere && tool != Tool::VertexSlide
 }
 
 fn selected_vertex_mask(count: usize, selected: &[u32]) -> Vec<bool> {
@@ -201,22 +273,28 @@ fn selected_vertex_mask(count: usize, selected: &[u32]) -> Vec<bool> {
 mod falloff_wedge_tests {
     use super::{FALLOFF_WEDGE_MIN_HALF_WIDTH, linear_falloff_wedge};
     use crate::egui::pos2;
+
+    // Rounding tolerance for screen-space geometry in points.
+    const SCREEN_TOLERANCE: f32 = 1e-4;
+
     #[test]
-    fn wedge_starts_at_a_point_and_opens_a_quarter_length_across_the_end() {
-        let (a, b) = (pos2(10., 20.), pos2(110., 20.));
-        let [tip, left, right] = linear_falloff_wedge(a, b);
-        assert_eq!(tip, a);
-        // The open end crosses the End handle at right angles.
-        assert_eq!((left + (right - left) / 2.), b);
-        assert!((left - right).dot(b - a).abs() < 1e-4);
-        assert!(((left - right).length() - 25.).abs() < 1e-4);
+    fn wedge_tapers_from_a_quarter_length_across_start_to_the_end_tip() {
+        let (start, end) = (pos2(10., 20.), pos2(110., 20.));
+        let [tip, left, right] = linear_falloff_wedge(start, end);
+        assert_eq!(tip, end);
+        assert_eq!((left + (right - left) / 2.), start);
+        assert!((left - right).dot(end - start).abs() < SCREEN_TOLERANCE);
+        assert!(((left - right).length() - 25.).abs() < SCREEN_TOLERANCE);
     }
     #[test]
     fn wedge_stays_visible_when_short_or_seen_end_on() {
-        for b in [pos2(13., 20.), pos2(10., 20.)] {
-            let [_, left, right] = linear_falloff_wedge(pos2(10., 20.), b);
+        let start = pos2(10., 20.);
+        for end in [pos2(13., 20.), start] {
+            let [tip, left, right] = linear_falloff_wedge(start, end);
+            assert_eq!(tip, end);
+            assert_eq!((left + (right - left) / 2.), start);
             let width = (left - right).length();
-            assert!((width - 2. * FALLOFF_WEDGE_MIN_HALF_WIDTH).abs() < 1e-4);
+            assert!((width - 2. * FALLOFF_WEDGE_MIN_HALF_WIDTH).abs() < SCREEN_TOLERANCE);
             assert!(left.is_finite() && right.is_finite());
         }
     }

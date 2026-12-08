@@ -496,9 +496,9 @@ pub struct Session {
     pub moved: std::collections::BTreeSet<u32>,
 }
 
-impl super::Operandi {
+impl crate::Operandi {
     /// SN-01: flip the switch (button, X, Edit menu). Not an undo step.
-    pub(super) fn toggle_snapping(&mut self) {
+    pub(crate) fn toggle_snapping(&mut self) {
         self.snapping.enabled = !self.snapping.enabled;
         self.save_snapping();
         self.status = format!(
@@ -508,7 +508,7 @@ impl super::Operandi {
     }
     /// The X action: toggle now, and remember the key so holding it through
     /// a drag flips back on release.
-    pub(super) fn snapping_key(&mut self) {
+    pub(crate) fn snapping_key(&mut self) {
         self.toggle_snapping();
         let key = self
             .bindings
@@ -521,7 +521,7 @@ impl super::Operandi {
         });
     }
     /// Once a frame: end a hold when its key is up.
-    pub(super) fn update_snap_hold(&mut self, ctx: &egui::Context) {
+    pub(crate) fn update_snap_hold(&mut self, ctx: &egui::Context) {
         let Some(hold) = self.snap_hold else {
             return;
         };
@@ -538,7 +538,7 @@ impl super::Operandi {
             );
         }
     }
-    pub(super) fn save_snapping(&mut self) {
+    pub(crate) fn save_snapping(&mut self) {
         if let Err(error) = self
             .snapping
             .save(&self.environment.paths().snapping_preferences())
@@ -547,7 +547,7 @@ impl super::Operandi {
         }
     }
     /// The active targets now, or none when snapping is off.
-    pub(super) fn snap_targets(&self) -> Targets {
+    pub(crate) fn snap_targets(&self) -> Targets {
         if self.snapping.enabled {
             self.snapping.active(self.editor.scene.selection.mode)
         } else {
@@ -560,7 +560,7 @@ impl super::Operandi {
     /// the circle pins it (UIC-64), and a pinned one comes back next
     /// launch. Rows in the spec's order; settings, not channels, so no
     /// status lights (UIC-112).
-    pub(super) fn snapping_window(&mut self, ctx: &egui::Context) {
+    pub(crate) fn snapping_window(&mut self, ctx: &egui::Context) {
         let Some(at) = self.snapping_options else {
             return;
         };
@@ -620,7 +620,7 @@ impl super::Operandi {
 
     /// Close the popover; with a preset selected, the tick changes go
     /// into it (SN2-12).
-    pub(super) fn close_snapping_options(&mut self) {
+    pub(crate) fn close_snapping_options(&mut self) {
         self.snapping.store_all_ticks();
         self.snapping_preset_step = None;
         self.snapping_options = None;
@@ -995,7 +995,7 @@ impl super::Operandi {
     }
 
     /// SN2-04: pressed again while open (and not pinned), it closes.
-    pub(super) fn open_snapping_options(&mut self) {
+    pub(crate) fn open_snapping_options(&mut self) {
         if self.snapping_options.is_some() && !self.snapping_pinned {
             self.close_snapping_options();
             return;
@@ -1012,7 +1012,7 @@ impl super::Operandi {
         self.snapping_entered = false;
     }
     /// A popover pinned when the app last quit comes back (UIC-64).
-    pub(super) fn restore_snapping_popover(&mut self) {
+    pub(crate) fn restore_snapping_popover(&mut self) {
         if let Some([x, y]) = self.snapping.pinned_at {
             self.snapping_options = Some(Pos2::new(x, y));
             self.snapping_pinned = true;
@@ -1024,7 +1024,7 @@ impl super::Operandi {
     /// `line` is the action frame axis an axis-arrow drag is held to
     /// (SN2-30b): with Constraint Snapping on the handle stays on that line
     /// at the point nearest the target; off, it doesn't snap to geometry.
-    pub(super) fn snap_move(
+    pub(crate) fn snap_move(
         &mut self,
         tool: operandi_core::Tool,
         mut params: operandi_core::Parameters,
@@ -1075,7 +1075,7 @@ impl super::Operandi {
     /// the target it lands on, if any, and the pre-highlight marker.
     /// `moved` names the active mesh's points that travel with it, when
     /// the selection doesn't say (Tweak's grabbed element).
-    pub(super) fn snap_point(
+    pub(crate) fn snap_point(
         &mut self,
         handle: DVec3,
         moved: Option<std::collections::BTreeSet<u32>>,
@@ -1091,7 +1091,7 @@ impl super::Operandi {
     /// selection's own points, edges and polygons are targets too: nothing
     /// moves while a centre is placed, so a pivot can go onto a corner of
     /// what it is about to turn.
-    pub(super) fn snap_placed_center(
+    pub(crate) fn snap_placed_center(
         &mut self,
         point: DVec3,
         at: egui::Pos2,
@@ -1102,6 +1102,18 @@ impl super::Operandi {
         let target = self.snap_point_at(point, Some(at), Some(Default::default()), r);
         self.snap_session = Default::default();
         target
+    }
+    /// The target under the pointer at `at` for an Action Center centre
+    /// being dragged (#145, `center_drag.rs`): as `snap_placed_center`,
+    /// but the search is built once for the drag (nothing in the scene
+    /// moves while only the centre does) and kept until the release.
+    pub(crate) fn snap_dragged_center(
+        &mut self,
+        point: DVec3,
+        at: egui::Pos2,
+        r: egui::Rect,
+    ) -> Option<DVec3> {
+        self.snap_point_at(point, Some(at), Some(Default::default()), r)
     }
     /// `snap_point` with the search at screen point `at` (none: `handle`
     /// is out of view).
@@ -1226,7 +1238,7 @@ impl super::Operandi {
         }
     }
     #[cfg(test)]
-    pub(super) fn geometry_skip_for_tests(
+    pub(crate) fn geometry_skip_for_tests(
         &self,
         scene: &operandi_core::Scene,
         world: &crate::snap_service::WorldTargets,
@@ -1247,7 +1259,10 @@ impl super::Operandi {
         let mut session = Session {
             // Occlusion uses the cage, not the smooth surface
             // (provisional; unchanged by the smooth-picking merge).
-            targets: Some((self.snap_service.world(base), self.snap_service.cage(base))),
+            targets: Some((
+                self.snap_service.world(base),
+                self.snap_service.cage(base, &self.surface_cache),
+            )),
             ..Default::default()
         };
         if let Some(moved) = moved {
@@ -1256,6 +1271,32 @@ impl super::Operandi {
             && let Ok(moved) = operandi_core::transform_vertices(base)
         {
             session.moved = moved;
+        }
+        // What moves with the handle doesn't hide targets behind it (the
+        // tester, 2026-11-30: the mesh being moved stopped a snap onto a
+        // point behind it): the hiding surface leaves out the items moved
+        // in Item mode, or the active mesh's polygons touching a moved
+        // point. Kept until the scene or what moves changes.
+        let fresh = self.snap_occluder.as_ref().is_some_and(|c| {
+            c.items == *base.items
+                && c.mode == base.selection.mode
+                && c.moved == session.moved
+                && c.selected == base.selected_items()
+        });
+        if !fresh {
+            self.snap_occluder = Some(SnapOccluder {
+                items: base.items.to_vec(),
+                mode: base.selection.mode,
+                moved: session.moved.clone(),
+                selected: base.selected_items(),
+                surface: std::sync::Arc::new(
+                    self.surface_cache
+                        .cage(&occluding_scene(base, &session.moved)),
+                ),
+            });
+        }
+        if let (Some((world, _)), Some(cache)) = (session.targets.take(), &self.snap_occluder) {
+            session.targets = Some((world, cache.surface.clone()));
         }
         self.snap_session = session;
     }
@@ -1347,7 +1388,7 @@ impl super::Operandi {
     /// is projected onto it (DSN-12). Runs the active targets with the same
     /// Inner/Outer Range as tool handles; sets the pre-highlight marker.
     /// None when snapping is off or nothing is in range.
-    pub(super) fn snap_draw_point(
+    pub(crate) fn snap_draw_point(
         &mut self,
         handle: DVec3,
         moving: &[DVec3],
@@ -1361,7 +1402,7 @@ impl super::Operandi {
     /// [`Self::snap_draw_point`] that also leaves out every target of item
     /// `skip_item` (Solid Sketch: the mesh it is rebuilding under the
     /// pointer).
-    pub(super) fn snap_draw_point_skipping(
+    pub(crate) fn snap_draw_point_skipping(
         &mut self,
         handle: DVec3,
         moving: &[DVec3],
@@ -1437,7 +1478,7 @@ impl super::Operandi {
     /// points, targets too. With `line` (origin, unit direction) the point
     /// stays on that line (a side haul). Unchanged when snapping is off or
     /// nothing is in range. Typed values never come here (SN2-03).
-    pub(super) fn snap_placement(
+    pub(crate) fn snap_placement(
         &mut self,
         point: DVec3,
         own: &[DVec3],
@@ -1450,7 +1491,7 @@ impl super::Operandi {
 
     /// A drag ran while X is held (DSN-13): letting X go flips snapping
     /// back, whether or not this drag snapped.
-    pub(super) fn note_snap_drag(&mut self) {
+    pub(crate) fn note_snap_drag(&mut self) {
         if let Some(hold) = &mut self.snap_hold {
             hold.dragged = true;
         }
@@ -1483,7 +1524,7 @@ impl super::Operandi {
 
 /// A popover's place and state between frames.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct PopoverState {
+pub(crate) struct PopoverState {
     /// Top left; not finite until the first frame puts it at the pointer.
     pub at: Pos2,
     /// Pinned with its circle (UIC-64).
@@ -1502,7 +1543,7 @@ pub(super) struct PopoverState {
 /// more than 8 px closes it (UIC-62), as do Esc and a click outside.
 /// `body` draws the rows under the header and returns what the header
 /// asked for. Returns the next state, or `None` when it closes.
-pub(super) fn show_popover(
+pub(crate) fn show_popover(
     ctx: &egui::Context,
     id: &str,
     mut state: PopoverState,
@@ -1569,7 +1610,7 @@ pub(super) fn show_popover(
 
 /// What the popover's header strip asked for this frame.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub(super) enum HeaderAction {
+pub(crate) enum HeaderAction {
     #[default]
     None,
     /// The pin circle was clicked.
@@ -1582,7 +1623,7 @@ pub(super) enum HeaderAction {
 /// top right (UIC-64). Once pinned, the strip itself is a plain draggable
 /// header that moves the popover inside the main window (UIC-185); it has
 /// no grip, because popovers never tear off (UIC-187).
-pub(super) fn popover_header(ui: &mut egui::Ui, pinned: bool) -> HeaderAction {
+pub(crate) fn popover_header(ui: &mut egui::Ui, pinned: bool) -> HeaderAction {
     let (row, strip) =
         ui.allocate_exact_size(egui::vec2(ui.available_width(), 16.), egui::Sense::drag());
     let circle = egui::Rect::from_center_size(
@@ -1665,6 +1706,54 @@ fn is_moving_owner(
         }
         _ => false,
     }
+}
+
+/// The snap search's hiding surface without the geometry the handle moves
+/// (`Operandi::build_snap_session`), and what it was built from.
+pub(crate) struct SnapOccluder {
+    items: Vec<operandi_core::Item>,
+    mode: operandi_core::Mode,
+    moved: std::collections::BTreeSet<u32>,
+    selected: Vec<u64>,
+    surface: std::sync::Arc<crate::picking::Surface>,
+}
+
+/// `base` without what moves: in Item mode the selected items and their
+/// children; otherwise the active mesh's polygons touching a point in
+/// `moved`.
+fn occluding_scene(
+    base: &operandi_core::Scene,
+    moved: &std::collections::BTreeSet<u32>,
+) -> operandi_core::Scene {
+    let mut occluding = base.clone();
+    if base.selection.mode == operandi_core::Mode::Item {
+        let mut gone: std::collections::BTreeSet<u64> = base.selected_items().into_iter().collect();
+        loop {
+            let more: Vec<u64> = occluding
+                .items
+                .iter()
+                .filter(|i| i.parent.is_some_and(|p| gone.contains(&p)) && !gone.contains(&i.id))
+                .map(|i| i.id)
+                .collect();
+            if more.is_empty() {
+                break;
+            }
+            gone.extend(more);
+        }
+        occluding.items.retain(|i| !gone.contains(&i.id));
+    } else if !moved.is_empty()
+        && let Some(item) = occluding.active_mut()
+    {
+        let mesh = &mut *item.mesh;
+        let kept: Vec<_> = mesh
+            .faces
+            .iter()
+            .filter(|f| !f.vertices.iter().any(|v| moved.contains(v)))
+            .cloned()
+            .collect();
+        mesh.faces = kept.into();
+    }
+    occluding
 }
 
 #[cfg(test)]

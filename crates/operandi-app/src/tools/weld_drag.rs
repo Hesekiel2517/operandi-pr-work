@@ -7,7 +7,7 @@
 //! The scene isn't touched until the release: the drag is previewed as an
 //! overlay (the point and its edges following the pointer), so Escape or a
 //! refused weld leaves the scene exactly as it was.
-use super::*;
+use crate::*;
 use theme::viewport as palette;
 
 /// WD-02 snap distance, in logical (egui) points (the snap service's
@@ -36,7 +36,7 @@ pub(crate) struct WeldDragState {
 impl Operandi {
     /// The press with Weld armed: pick the nearest point under the pointer
     /// (whatever the selection) and start dragging it.
-    pub(super) fn weld_press(&mut self, pos: Pos2, r: Rect) -> input::GestureKind {
+    pub(crate) fn weld_press(&mut self, pos: Pos2, r: Rect) -> input::GestureKind {
         let Some(source) = self.pick_vertex(pos, r) else {
             self.status = "Weld: press on a point and drag it".into();
             return input::GestureKind::Blocked;
@@ -82,7 +82,7 @@ impl Operandi {
     }
 
     /// The pointer moved during a Weld drag: follow it and find a snap.
-    pub(super) fn weld_move(&mut self, pos: Pos2, r: Rect) {
+    pub(crate) fn weld_move(&mut self, pos: Pos2, r: Rect) {
         let snap = self.weld_snap(pos, r);
         if let Some(state) = &mut self.weld_drag {
             state.pointer = pos;
@@ -119,7 +119,7 @@ impl Operandi {
     }
 
     /// The release: one Weld edit (merge or move), and Weld stays armed.
-    pub(super) fn weld_release(&mut self, pos: Pos2, start: Pos2, r: Rect) {
+    pub(crate) fn weld_release(&mut self, pos: Pos2, start: Pos2, r: Rect) {
         self.weld_move(pos, r);
         let Some(state) = self.weld_drag.take() else {
             return;
@@ -153,18 +153,18 @@ impl Operandi {
     }
 
     #[cfg(test)]
-    pub(super) fn weld_drag_snap(&self) -> Option<u32> {
+    pub(crate) fn weld_drag_snap(&self) -> Option<u32> {
         self.weld_drag.as_ref().and_then(|s| s.snap).map(|s| s.0)
     }
 
     #[cfg(test)]
-    pub(super) fn weld_drag_source(&self) -> Option<u32> {
+    pub(crate) fn weld_drag_source(&self) -> Option<u32> {
         self.weld_drag.as_ref().map(|s| s.source)
     }
 
     /// The drag preview: the point's edges and the point following the
     /// pointer (or the snap target), and the snap target highlighted.
-    pub(super) fn paint_weld_drag(&self, painter: &Painter, r: Rect) {
+    pub(crate) fn paint_weld_drag(&self, painter: &Painter, r: Rect) {
         let Some(state) = &self.weld_drag else {
             return;
         };

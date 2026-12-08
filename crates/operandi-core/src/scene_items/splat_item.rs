@@ -16,7 +16,7 @@
 //! are Operandi's own; Cycles rendering comes later. Deformers and a proxy
 //! mesh move the splats (splat_stack.rs, GS-Q2).
 use crate::Result;
-use crate::scene::{Item, Scene, Transform};
+use crate::scene::{Scene, Transform};
 use crate::splat_cloud::{LoadOptions, SplatCloud};
 use crate::splat_filter::{CropShape, SplatFilters};
 use crate::splat_stack::{ProxyDrive, SplatDrive};
@@ -308,16 +308,26 @@ pub fn read(splats: &SplatItem) -> Result<SplatCloud> {
 /// SH band 1 change, everything else is copied. Returns the bytes and how
 /// many were kept.
 pub fn bake(splats: &SplatItem, drive: &SplatDrive) -> Result<(Vec<u8>, usize)> {
+    bake_from(splats, &read_source(splats)?, drive)
+}
+
+/// `splats`' whole file, for [`bake_from`].
+pub fn read_source(splats: &SplatItem) -> Result<Vec<u8>> {
     let path = std::path::Path::new(splats.file.trim());
     if splats.file.trim().is_empty() {
         return Err("No splat file to bake".into());
     }
-    let bytes = operandi_files::read_whole(path, crate::MAX_IMPORT_BYTES)?;
+    operandi_files::read_whole(path, crate::MAX_IMPORT_BYTES)
+}
+
+/// [`bake`] from the file's `bytes`, read once (a sequence bakes many
+/// frames from one read).
+pub fn bake_from(splats: &SplatItem, bytes: &[u8], drive: &SplatDrive) -> Result<(Vec<u8>, usize)> {
     let options = LoadOptions {
         max_points: 0,
         ..splats.source_key().options()
     };
-    let cloud = crate::splat_cloud::load(&bytes, options)?;
+    let cloud = crate::splat_cloud::load(bytes, options)?;
     let filters = splats.filters();
     let isolation = filters
         .needs_isolation()
@@ -331,7 +341,7 @@ pub fn bake(splats: &SplatItem, drive: &SplatDrive) -> Result<(Vec<u8>, usize)> 
         return Err("The cleanup hides every splat: nothing to bake".into());
     }
     if drive.is_empty() {
-        let out = crate::splat_cloud::write_records(&bytes, &keep)?;
+        let out = crate::splat_cloud::write_records(bytes, &keep)?;
         return Ok((out, keep.len()));
     }
     let (deformation, statuses) = drive
@@ -349,7 +359,7 @@ pub fn bake(splats: &SplatItem, drive: &SplatDrive) -> Result<(Vec<u8>, usize)> 
     }
     // The cloud read every record, in order.
     let flip = splats.flip_axes;
-    let out = crate::splat_cloud::write_records_with(&bytes, &keep, |i, header, record| {
+    let out = crate::splat_cloud::write_records_with(bytes, &keep, |i, header, record| {
         let i = i as usize;
         if let (Some(&p), Some(&j)) = (deformation.moved.get(i), deformation.jacobian.get(i)) {
             crate::splat_stack::patch_record(header, record, p, j, flip);
@@ -358,15 +368,21 @@ pub fn bake(splats: &SplatItem, drive: &SplatDrive) -> Result<(Vec<u8>, usize)> 
     Ok((out, keep.len()))
 }
 
-impl Item {
+impl crate::ItemData {
     /// A Gaussian Splats item.
     pub fn is_splats(&self) -> bool {
         self.splats.is_some()
     }
     /// Whether the item can have a Mesh Stack: a mesh, or Gaussian Splats
-    /// (whose stack takes deformers only, splat_stack.rs).
+    /// or a VDB Volume (whose stacks take deformers only, splat_stack.rs
+    /// and volume_stack.rs).
     pub fn takes_mesh_stack(&self) -> bool {
-        self.is_mesh() || self.is_splats()
+        self.is_mesh() || self.deformers_only()
+    }
+    /// Whether the item's Mesh Stack takes deformers only: Gaussian Splats
+    /// (GS-Q2) and VDB Volumes (VDB-Q2).
+    pub fn deformers_only(&self) -> bool {
+        self.is_splats() || self.is_volume()
     }
 }
 
@@ -404,8 +420,14 @@ pub fn drive(
     Ok(Some(SplatDrive { proxy, ops, inputs }))
 }
 
-/// Proxy `proxy`'s points in splat item `item`'s space.
-fn proxy_points(scene: &Scene, shown: &Scene, item: u64, proxy: u64) -> Result<ProxyDrive> {
+/// Proxy `proxy`'s points in item `item`'s space (a Gaussian Splats item
+/// or a VDB Volume, volume_stack.rs).
+pub(crate) fn proxy_points(
+    scene: &Scene,
+    shown: &Scene,
+    item: u64,
+    proxy: u64,
+) -> Result<ProxyDrive> {
     let missing = "The proxy mesh is gone: make a new one or clear Proxy";
     let rest_item = scene.item(proxy).filter(|i| i.is_mesh()).ok_or(missing)?;
     let shown_item = shown.item(proxy).filter(|i| i.is_mesh()).ok_or(missing)?;
@@ -450,7 +472,7 @@ impl Scene {
         let name = self.free_name(SPLATS_NAME);
         let id = self.next_id;
         self.next_id += 1;
-        self.items.push(Item {
+        self.items.push(crate::Item::from(crate::ItemData {
             id,
             name,
             visible: true,
@@ -477,21 +499,23 @@ impl Scene {
             instance_of: None,
             replicator: None,
             multires: None,
-        });
+            usd_origin: None,
+            reference: None,
+        }));
         Ok(id)
     }
 
-    /// A proxy for Gaussian Splats `item`: a new mesh item of `points` (no
-    /// polygons; in the item's space) under it, set as its Proxy. Returns
-    /// the new item's id.
+    /// A proxy for Gaussian Splats or VDB Volume `item`: a new mesh item
+    /// of `points` (no polygons; in the item's space) under it, set as its
+    /// Proxy. Returns the new item's id.
     pub fn add_splat_proxy(&mut self, item: u64, points: Vec<DVec3>) -> Result<u64> {
         let name = self
             .item(item)
-            .filter(|i| i.is_splats())
+            .filter(|i| i.deformers_only())
             .map(|i| format!("{} Proxy", i.name))
-            .ok_or("Select a Gaussian Splats item")?;
+            .ok_or("Select a Gaussian Splats item or a VDB Volume")?;
         if points.is_empty() || points.iter().any(|p| !p.is_finite()) {
-            return Err("The splats aren't read yet: wait for them, then make the proxy".into());
+            return Err("The file isn't read yet: wait for it, then make the proxy".into());
         }
         self.new_mesh_named(Some(name))?;
         let proxy = self.items.last_mut().ok_or("The proxy couldn't be added")?;
@@ -502,8 +526,13 @@ impl Scene {
             ..Default::default()
         }
         .into();
-        if let Some(s) = self.item_mut(item).and_then(|i| i.splats.as_mut()) {
-            s.proxy = id;
+        if let Some(target) = self.item_mut(item) {
+            if let Some(s) = target.splats.as_mut() {
+                s.proxy = id;
+            }
+            if let Some(v) = target.volume.as_mut() {
+                v.proxy = id;
+            }
         }
         Ok(id)
     }

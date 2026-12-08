@@ -1,0 +1,24 @@
+#usda 1.0
+(
+    defaultPrim = "Chair"
+    doc = "Operandi regression fixture: the asset set.usda references."
+)
+
+def Xform "Chair" (
+    kind = "component"
+)
+{
+    def Mesh "Seat"
+    {
+        int[] faceVertexCounts = [4]
+        int[] faceVertexIndices = [0, 1, 2, 3]
+        point3f[] points = [(0, 0.5, 0), (0.5, 0.5, 0), (0.5, 0.5, 0.5), (0, 0.5, 0.5)]
+    }
+
+    def Mesh "Back"
+    {
+        int[] faceVertexCounts = [4]
+        int[] faceVertexIndices = [0, 1, 2, 3]
+        point3f[] points = [(0, 0.5, 0), (0.5, 0.5, 0), (0.5, 1, 0), (0, 1, 0)]
+    }
+}

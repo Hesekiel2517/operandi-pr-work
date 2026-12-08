@@ -88,6 +88,12 @@
                   "tabs": [
                     {
                       "kind": "Properties"
+                    },
+                    {
+                      "kind": "Vertex Maps"
+                    },
+                    {
+                      "kind": "Statistics"
                     }
                   ],
                   "active": 0

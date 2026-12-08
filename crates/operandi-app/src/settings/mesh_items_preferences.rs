@@ -231,12 +231,12 @@ impl MeshItemsPreferences {
     }
 }
 
-impl super::Operandi {
+impl crate::Operandi {
     /// Preferences > Defaults > Mesh Items, drawn by the shared form's
     /// panel mode (UIC-100..125). The other rows the reference has
     /// (instance, curve, spline patch, vertex map and Slip UV) come with
     /// those features.
-    pub(super) fn mesh_items_page(&mut self, ui: &mut egui::Ui) {
+    pub(crate) fn mesh_items_page(&mut self, ui: &mut egui::Ui) {
         const PANEL: &str = "Preferences: Mesh Items";
         let before = self.mesh_items_preferences.clone();
         let mut values = before.values();

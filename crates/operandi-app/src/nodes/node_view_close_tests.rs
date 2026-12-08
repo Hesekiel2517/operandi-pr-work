@@ -1,11 +1,11 @@
 //! Closing the Node View (panel_close.rs, node_view_open.rs): the ×,
 //! the toggling command and menu tick, Esc out of the maximised view, and
 //! its floating window's close button.
-use super::*;
 use crate::layouts_tests::{SIZE, data_root, frames, launch};
 use crate::panel_dot::Dot;
 use crate::panel_registry::PanelKind;
 use crate::tests::draw;
+use crate::*;
 use operandi_core::shader_tree::{NewLayer, NodeId, NodeKind, ShaderTreeEdit};
 use operandi_layout::Pane;
 

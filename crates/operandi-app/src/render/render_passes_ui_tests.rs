@@ -117,6 +117,36 @@ fn a_batch_renders_each_ticked_pass_with_its_values_and_puts_things_back() {
     let _ = std::fs::remove_dir_all(folder);
 }
 
+/// Frames: each pass over a frame range, the frame in the file name; the
+/// time and the passes come back afterwards with no undo step.
+#[test]
+fn a_frames_batch_renders_every_pass_at_every_frame() {
+    let (mut a, ctx, folder) = app("frames");
+    let id = with_passes(&mut a);
+    let x0 = a.editor.scene.item(id).unwrap().transform.translation.x;
+    let time = a.editor.scene.time.current;
+    let steps = a.editor.history.undo.len();
+    let out = folder.join("out");
+    a.execute(&format!(
+        "operandi.pass.render folder:{{{}}} name:Shot start:2 end:3",
+        out.display()
+    ));
+    run_batch(&mut a, &ctx);
+    assert!(a.status.starts_with("Rendered 4 pictures"), "{}", a.status);
+    for f in [
+        "Shot_Left_0002",
+        "Shot_Left_0003",
+        "Shot_Right_0002",
+        "Shot_Right_0003",
+    ] {
+        assert!(out.join(format!("{f}.png")).exists(), "{f}");
+    }
+    assert_eq!(a.editor.scene.time.current, time, "the time comes back");
+    assert_eq!(a.editor.scene.item(id).unwrap().transform.translation.x, x0);
+    assert_eq!(a.editor.history.undo.len(), steps);
+    let _ = std::fs::remove_dir_all(folder);
+}
+
 #[test]
 fn a_batch_puts_back_the_pass_that_was_active_and_stop_ends_it() {
     let (mut a, ctx, folder) = app("restore");

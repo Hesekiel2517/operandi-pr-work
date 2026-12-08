@@ -1,9 +1,9 @@
 //! Help mode (help_mode.rs, UIC-06 / UIC-301): F1, a click, the guide page
 //! for what was clicked, and nothing else happens.
-use super::help_mode::*;
-use super::tests::{draw, key};
-use super::*;
+use crate::help_mode::*;
+use crate::tests::{draw, key};
 use crate::update_check::Channel;
+use crate::*;
 
 const SIZE: Vec2 = vec2(1440., 1000.);
 
@@ -51,7 +51,7 @@ fn tool_on(a: &Operandi) -> bool {
 /// The box scene on its first frames, with the Cube button drawn.
 fn app() -> (Operandi, Context, Rect) {
     let ctx = context();
-    let mut a = super::tests::box_app();
+    let mut a = crate::tests::box_app();
     frame(&mut a, &ctx, vec![]);
     frame(&mut a, &ctx, vec![]);
     let cube = a

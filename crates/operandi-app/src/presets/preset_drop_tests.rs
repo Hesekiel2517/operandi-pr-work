@@ -2,9 +2,9 @@
 //! the hover highlights the hit polygon's material group only, nothing in
 //! the scene changes until the drop, the views don't paint a selection
 //! under the drag, and the drop fills that tag's group in one undo step.
-use super::tests::{draw, pointer};
-use super::*;
 use crate::preset_browser::{Drag, Target};
+use crate::tests::{draw, pointer};
+use crate::*;
 use operandi_core::preset::library::{Entry, EntryKind};
 use operandi_core::preset::{PresetKind, PresetSource};
 use operandi_core::shader_tree::{NewLayer, NodeKind, TagMask};

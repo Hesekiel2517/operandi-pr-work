@@ -1,7 +1,7 @@
 //! Thin native-handle adapter. The domain command owns topology/history; this
 //! only establishes a fresh, revision-checked capture after a successful Begin.
 use operandi_core::*;
-pub(super) fn capture(
+pub(crate) fn capture(
     editor: &mut Editor,
     axis: usize,
     unmodified: bool,
@@ -31,7 +31,7 @@ pub(super) fn capture(
 }
 /// The production publication boundary for captured I2 movement. A UI
 /// precheck alone cannot authorize publication after history/capture changes.
-pub(super) fn move_captured(
+pub(crate) fn move_captured(
     editor: &mut Editor,
     ticket: ExtrudeStageTicket,
     params: Parameters,

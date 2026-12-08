@@ -67,7 +67,7 @@ pub fn identity(ui: &mut Ui) -> Response {
     if ui.is_rect_visible(rect) {
         let painter = ui.painter();
         if response.hovered() || response.has_focus() {
-            painter.rect_filled(rect, 3., super::theme::hover());
+            painter.rect_filled(rect, 3., crate::theme::hover());
         }
         let inner = rect.shrink2(pad);
         let symbol_rect =
@@ -79,7 +79,7 @@ pub fn identity(ui: &mut Ui) -> Response {
             symbol_rect.right() + gap,
             inner.center().y - galley.size().y / 2.,
         );
-        painter.galley(text_pos, galley, super::theme::text());
+        painter.galley(text_pos, galley, crate::theme::text());
     }
     response
         .on_hover_cursor(CursorIcon::PointingHand)

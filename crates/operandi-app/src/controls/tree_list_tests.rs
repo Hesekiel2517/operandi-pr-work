@@ -2,9 +2,9 @@
 //! the list rules of section 4): selection clicks, eye sweeps and solo,
 //! double-click on a parent, the search row, column lines, and the panel
 //! groups' tabs saved with the layout.
-use super::tests::{box_app, draw, pointer};
-use super::*;
 use crate::items_tree::{EYE, ItemKey};
+use crate::tests::{box_app, draw, pointer};
+use crate::*;
 
 const SIZE: Vec2 = vec2(1440., 900.);
 

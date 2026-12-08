@@ -4,7 +4,7 @@
 //! `PaintStroke::begin_uv`): dab sizes are the UV view's screen points,
 //! with no projection and no hidden-surface test. Fill and the gradients
 //! work there too. Alt keeps navigating. Painting builds only.
-use super::*;
+use crate::*;
 
 impl Operandi {
     /// The UV view's input while a paint tool is on; true when it took it.

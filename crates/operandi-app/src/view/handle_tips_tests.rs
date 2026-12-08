@@ -1,6 +1,6 @@
 //! MN-09 in the view: the hovered handle's tooltip comes from the table.
-use super::tests::{box_app, draw};
-use super::*;
+use crate::tests::{box_app, draw};
+use crate::*;
 use operandi_core::LinearFalloff;
 
 const SIZE: Vec2 = vec2(1440., 900.);
@@ -11,7 +11,7 @@ fn a_hovered_falloff_handle_says_what_it_is() {
     theme::install(&ctx);
     let mut a = box_app();
     a.run(Command::Mode(Mode::Polygon));
-    a.editor.scene.selection.faces = vec![0];
+    a.editor.scene.selection.faces = vec![0].into();
     a.activate(Tool::Move);
     a.run(Command::SpatialFalloff(Some(Falloff::Linear(
         LinearFalloff::default(),
@@ -44,7 +44,7 @@ fn bevel_handles_name_shift_and_inset() {
 fn an_armed_tool_says_click_to_start() {
     let mut a = box_app();
     a.run(Command::Mode(Mode::Polygon));
-    a.editor.scene.selection.faces = vec![0];
+    a.editor.scene.selection.faces = vec![0].into();
     a.editor.auto_activate_flags = true;
     a.editor.session.armed = Some(Tool::Bevel);
     a.activate(Tool::Bevel);

@@ -1,0 +1,372 @@
+//! What a Python Mesh Op script sees besides points and polygons, and how
+//! what it hands back lands on the mesh (meshop_python.rs): vertex maps
+//! (weights, colours, UVs, morphs), edge weights (subdivision creases),
+//! polygon parts and kinds, the op's selection, its falloff weights and
+//! its input items.
+//!
+//! Everything travels as one JSON object (`extra`), the same on the way
+//! in and out:
+//!
+//! - `weights`: {map: {point: w}}; `colors`: {map: {point: [r, g, b, a]}};
+//!   `morphs`: {map: {point: [dx, dy, dz]}}
+//! - `uvs`: {map: [per polygon: [per corner: [u, v] or null] or null]}
+//! - `creases`: [[a, b, weight], ...]
+//! - `parts`: [per polygon: name or null]
+//! - `kinds`: [per polygon: "face", "subdiv", "catmull_clark", "patch",
+//!   "line", "curve", "bspline", "bezier", the line kinds with "closed_"]
+//! - in only: `selected` (polygon indices, or null for the whole mesh),
+//!   `falloff` (a weight per point, or null), `inputs` ([{item, name,
+//!   points, polygons, materials, kinds}] in this item's space).
+//!
+//! On the way back a map the script left as it was keeps the input's own
+//! data untouched (identities, records); one it changed replaces the
+//! input's map of that kind and name; one it dropped is removed.
+use crate::meshop_types::OpContext;
+use crate::{CurveKind, Mesh, MeshCrease, PolygonRepresentation, Result};
+use glam::{DVec2, DVec3, DVec4};
+use serde_json::{Map, Value, json};
+use std::collections::BTreeMap;
+
+/// A polygon kind's script name.
+pub fn kind_name(r: &PolygonRepresentation) -> String {
+    match r {
+        PolygonRepresentation::Face => "face".into(),
+        PolygonRepresentation::Subdivs => "subdiv".into(),
+        PolygonRepresentation::CatmullClark => "catmull_clark".into(),
+        PolygonRepresentation::Patch => "patch".into(),
+        PolygonRepresentation::Polyline { closed, curve } => {
+            let base = match curve {
+                CurveKind::Line => "line",
+                CurveKind::Curve { .. } => "curve",
+                CurveKind::BSpline => "bspline",
+                CurveKind::Bezier => "bezier",
+            };
+            if *closed {
+                format!("closed_{base}")
+            } else {
+                base.into()
+            }
+        }
+    }
+}
+
+/// The kind a script name means.
+pub fn kind_from_name(name: &str) -> Option<PolygonRepresentation> {
+    let (closed, base) = match name.strip_prefix("closed_") {
+        Some(b) => (true, b),
+        None => (false, name),
+    };
+    let curve = match base {
+        "face" | "subdiv" | "catmull_clark" | "patch" if closed => return None,
+        "face" => return Some(PolygonRepresentation::Face),
+        "subdiv" => return Some(PolygonRepresentation::Subdivs),
+        "catmull_clark" => return Some(PolygonRepresentation::CatmullClark),
+        "patch" => return Some(PolygonRepresentation::Patch),
+        "line" => CurveKind::Line,
+        "curve" => CurveKind::Curve {
+            start_control: false,
+            end_control: false,
+        },
+        "bspline" => CurveKind::BSpline,
+        "bezier" => CurveKind::Bezier,
+        _ => return None,
+    };
+    Some(PolygonRepresentation::Polyline { closed, curve })
+}
+
+fn kinds_json(m: &Mesh) -> Value {
+    let reps = &m.attributes.representations;
+    json!(
+        (0..m.faces.len())
+            .map(|f| kind_name(reps.get(f).unwrap_or(&PolygonRepresentation::Face)))
+            .collect::<Vec<_>>()
+    )
+}
+
+fn sparse<T>(maps: &BTreeMap<String, BTreeMap<u32, T>>, value: impl Fn(&T) -> Value) -> Value {
+    Value::Object(
+        maps.iter()
+            .map(|(name, m)| {
+                let points: Map<String, Value> =
+                    m.iter().map(|(p, v)| (p.to_string(), value(v))).collect();
+                (name.clone(), Value::Object(points))
+            })
+            .collect(),
+    )
+}
+
+/// The maps of `m` as the script sees them.
+fn maps_json(m: &Mesh) -> Map<String, Value> {
+    let a = &m.attributes;
+    let mut out = Map::new();
+    out.insert("weights".into(), sparse(&a.point_weights, |w| json!(w)));
+    out.insert(
+        "colors".into(),
+        sparse(&a.point_colors, |c| json!([c.x, c.y, c.z, c.w])),
+    );
+    out.insert(
+        "morphs".into(),
+        sparse(&a.relative_morphs, |d| json!([d.x, d.y, d.z])),
+    );
+    out.insert(
+        "uvs".into(),
+        Value::Object(
+            m.uv_maps
+                .iter()
+                .map(|(name, polys)| {
+                    let polys: Vec<Value> = (0..m.faces.len())
+                        .map(|f| match polys.get(f) {
+                            Some(corners) if corners.iter().any(Option::is_some) => json!(
+                                corners
+                                    .iter()
+                                    .map(|c| c.map(|uv| json!([uv.x, uv.y])))
+                                    .collect::<Vec<_>>()
+                            ),
+                            _ => Value::Null,
+                        })
+                        .collect();
+                    (name.clone(), json!(polys))
+                })
+                .collect(),
+        ),
+    );
+    out.insert(
+        "creases".into(),
+        json!(
+            a.creases
+                .iter()
+                .map(|c| json!([c.a.min(c.b), c.a.max(c.b), c.weight]))
+                .collect::<Vec<_>>()
+        ),
+    );
+    out.insert(
+        "parts".into(),
+        json!(m.faces.iter().map(|f| f.part.clone()).collect::<Vec<_>>()),
+    );
+    out.insert("kinds".into(), kinds_json(m));
+    out
+}
+
+/// A mesh as an input item's entry.
+fn input_json(item: u64, name: &str, m: &Mesh) -> Value {
+    json!({
+        "item": item,
+        "name": name,
+        "points": m.vertices.iter().map(|p| [p.x, p.y, p.z]).collect::<Vec<_>>(),
+        "polygons": m.faces.iter().map(|f| f.vertices.clone()).collect::<Vec<_>>(),
+        "materials": m.faces.iter().map(|f| f.material.clone()).collect::<Vec<_>>(),
+        "kinds": kinds_json(m),
+    })
+}
+
+/// Everything besides points and polygons the script gets. Input items
+/// that didn't resolve are left out with a note on the op's row.
+pub fn input_extra(ctx: &OpContext) -> Value {
+    let mut out = maps_json(ctx.input);
+    out.insert(
+        "selected".into(),
+        ctx.selection.map_or(Value::Null, |s| json!(s)),
+    );
+    out.insert(
+        "falloff".into(),
+        ctx.point_weights().map_or(Value::Null, |w| json!(w)),
+    );
+    let mut inputs = Vec::new();
+    for l in ctx.links {
+        match &l.source {
+            Ok(s) => inputs.push(input_json(s.item, &s.name, &s.local_mesh())),
+            Err(why) => ctx.note(crate::meshop_types::OpNote {
+                item: l.item,
+                text: format!("Input {} left out: {why}", l.item),
+                problem: true,
+            }),
+        }
+    }
+    out.insert("inputs".into(), json!(inputs));
+    Value::Object(out)
+}
+
+// ---- back onto the mesh ----
+
+fn index(v: &str, count: usize, what: &str, map: &str) -> Result<u32> {
+    let i: u32 = v
+        .parse()
+        .map_err(|_| format!("{what} map “{map}”: “{v}” isn't a point index"))?;
+    if i as usize >= count {
+        return Err(format!(
+            "{what} map “{map}” names point {i}, but there are only {count} points"
+        ));
+    }
+    Ok(i)
+}
+
+fn numbers<const N: usize>(v: &Value, what: &str, map: &str) -> Result<[f64; N]> {
+    let bad = || format!("{what} map “{map}”: {v} isn't {N} numbers");
+    let list = v.as_array().filter(|a| a.len() == N).ok_or_else(bad)?;
+    let mut out = [0.0; N];
+    for (o, x) in out.iter_mut().zip(list) {
+        *o = x.as_f64().filter(|x| x.is_finite()).ok_or_else(bad)?;
+    }
+    Ok(out)
+}
+
+fn sparse_back<T>(
+    v: &Value,
+    count: usize,
+    what: &str,
+    value: impl Fn(&Value, &str) -> Result<T>,
+) -> Result<BTreeMap<String, BTreeMap<u32, T>>> {
+    let maps = v
+        .as_object()
+        .ok_or_else(|| format!("{what} maps are a dict of name: {{point: value}}"))?;
+    let mut out = BTreeMap::new();
+    for (name, points) in maps {
+        let points = points
+            .as_object()
+            .ok_or_else(|| format!("{what} map “{name}” is a dict of point: value"))?;
+        let mut m = BTreeMap::new();
+        for (p, x) in points {
+            m.insert(index(p, count, what, name)?, value(x, name)?);
+        }
+        out.insert(name.clone(), m);
+    }
+    Ok(out)
+}
+
+/// Puts what the script handed back in `extra` onto `out`. `input` is
+/// the mesh the script got; `same` says `out` keeps its polygons, so maps
+/// the script left as they were keep the input's own data.
+pub fn apply_extra(input: &Mesh, out: &mut Mesh, extra: &Value, same: bool) -> Result<()> {
+    let Some(extra) = extra.as_object() else {
+        return Ok(());
+    };
+    let before = maps_json(input);
+    let points = out.vertices.len();
+    let faces = out.faces.len();
+    // Unchanged on a mesh with the same polygons: nothing to do.
+    let changed = |key: &str| -> Option<&Value> {
+        let v = extra.get(key).filter(|v| !v.is_null())?;
+        (!same || before.get(key) != Some(v)).then_some(v)
+    };
+    let mut a = (*out.attributes).clone();
+    if let Some(v) = changed("weights") {
+        a.point_weights = sparse_back(v, points, "weight", |x, map| {
+            x.as_f64()
+                .filter(|x| x.is_finite())
+                .ok_or_else(|| format!("weight map “{map}”: {x} isn't a number"))
+        })?;
+    }
+    if let Some(v) = changed("colors") {
+        a.point_colors = sparse_back(v, points, "color", |x, map| {
+            // (r, g, b) or (r, g, b, a).
+            let x = match x.as_array() {
+                Some(c) if c.len() == 3 => json!([c[0], c[1], c[2], 1.0]),
+                _ => x.clone(),
+            };
+            Ok(DVec4::from_array(numbers::<4>(&x, "color", map)?))
+        })?;
+    }
+    if let Some(v) = changed("morphs") {
+        a.relative_morphs = sparse_back(v, points, "morph", |x, map| {
+            Ok(DVec3::from_array(numbers::<3>(x, "morph", map)?))
+        })?;
+    }
+    if let Some(v) = changed("creases") {
+        let list = v.as_array().ok_or("creases are a list of (a, b, weight)")?;
+        let mut creases = Vec::new();
+        for c in list {
+            let [p, q, w] = numbers::<3>(c, "crease", "creases")?;
+            let (p, q) = (p as u32, q as u32);
+            if p as usize >= points || q as usize >= points || p == q {
+                return Err(format!(
+                    "crease ({p}, {q}) doesn't name an edge of {points} points"
+                ));
+            }
+            creases.push(MeshCrease {
+                a: p.min(q),
+                b: p.max(q),
+                weight: w,
+            });
+        }
+        a.creases = creases;
+    }
+    if let Some(v) = changed("kinds") {
+        let list = v.as_array().ok_or("kinds is a list, one per polygon")?;
+        let old = &input.attributes.representations;
+        let mut reps = Vec::with_capacity(faces);
+        for f in 0..faces {
+            let name = list.get(f).and_then(Value::as_str).unwrap_or("face");
+            let r = match old.get(f) {
+                // Same polygon, same kind: keep its details (curve controls).
+                Some(r) if same && kind_name(r) == name => *r,
+                _ => kind_from_name(name)
+                    .ok_or_else(|| format!("polygon {f}: “{name}” isn't a polygon kind"))?,
+            };
+            reps.push(r);
+        }
+        if reps.iter().all(|r| *r == PolygonRepresentation::Face) {
+            reps.clear();
+        }
+        a.representations = reps;
+    }
+    if let Some(v) = changed("uvs") {
+        let maps = v
+            .as_object()
+            .ok_or("uvs are a dict of name: per-polygon corner lists")?;
+        let mut uv_maps = BTreeMap::new();
+        for (name, polys) in maps {
+            let polys = polys
+                .as_array()
+                .ok_or_else(|| format!("UV map “{name}” is a list, one entry per polygon"))?;
+            let mut out_polys = Vec::with_capacity(faces);
+            for f in 0..faces {
+                let corners = out.faces[f].vertices.len();
+                let entry = polys.get(f).filter(|v| !v.is_null());
+                let list = match entry {
+                    None => vec![None; corners],
+                    Some(e) => {
+                        let e = e.as_array().filter(|e| e.len() == corners).ok_or_else(|| {
+                            format!("UV map “{name}”, polygon {f}: give one (u, v) per corner ({corners})")
+                        })?;
+                        e.iter()
+                            .map(|c| {
+                                if c.is_null() {
+                                    Ok(None)
+                                } else {
+                                    numbers::<2>(c, "UV", name).map(|[u, v]| Some(DVec2::new(u, v)))
+                                }
+                            })
+                            .collect::<Result<Vec<_>>>()?
+                    }
+                };
+                out_polys.push(list);
+            }
+            // A map the script didn't touch keeps its records.
+            let kept = same && input.uv_maps.get(name) == Some(&out_polys);
+            if !kept {
+                a.uv_records.remove(name);
+            }
+            uv_maps.insert(name.clone(), out_polys);
+        }
+        a.uv_records.retain(|n, _| uv_maps.contains_key(n));
+        if a.current_uv_map
+            .as_ref()
+            .is_some_and(|c| !uv_maps.contains_key(c))
+        {
+            a.current_uv_map = None;
+        }
+        out.uv_maps = crate::Shared::new(uv_maps);
+    }
+    if let Some(v) = changed("parts") {
+        let list = v.as_array().ok_or("parts is a list, one per polygon")?;
+        for (f, face) in out.faces.iter_mut().enumerate() {
+            face.part = list
+                .get(f)
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned);
+        }
+    }
+    out.attributes = crate::Shared::new(a);
+    Ok(())
+}

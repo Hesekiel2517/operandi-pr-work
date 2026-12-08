@@ -14,9 +14,10 @@
 //! Each op says what its Selection input picks ([`SelElement`], GitHub
 //! #19): polygons, edges (numbered as `Mesh::edges`) or points. Index,
 //! Range, Pattern and Random count in that kind; groups, sets and the rule
-//! ops pick in their own kind and convert (an edge is picked when one of
-//! its polygons is, a polygon when one of its edges is, a point when it
-//! is on a picked polygon or edge).
+//! ops pick in their own kind and convert (MSS-110, spec v1.2: going
+//! down is "any part", an edge or point of any picked polygon, a point
+//! of any picked edge; going up is "all parts", an edge whose two points
+//! are picked, a polygon whose corners or edges are all picked).
 //!
 //! Provisional (MOQ-21..24, SEL-Q01..Q06): Range and Pattern channel
 //! names, Select by Selection Set's type id and the rule ops' ids are
@@ -292,6 +293,28 @@ pub enum SelKind {
     /// The edge loops grown from the selection so far (TB-10..20).
     #[serde(rename = "selop.loopConditional.item")]
     ConditionalLoop(crate::meshop_conditional_loop::LoopRules),
+    // ---- #494 (spec v1.2; ids Operandi's own, MSS-Q13).
+    /// The selection below grown (`steps` > 0) or shrunk (< 0) by that
+    /// many rings (MSS-113..116).
+    #[serde(rename = "operandi.growShrink.selop")]
+    GrowShrink { steps: i32 },
+    /// The outline of the polygon selection below (MSS-112).
+    #[serde(rename = "operandi.boundaryEdges.selop")]
+    BoundaryEdges {},
+    /// A selection group (MSS-80/81): its own rows, bottom first, folded
+    /// by the same rules (MSS-11) into one result, which then blends in
+    /// with the group row's own Enable / Invert / Blend / Convert. Groups
+    /// nest and share like any selection item; one can't hold itself.
+    #[serde(rename = "operandi.group.selop")]
+    Group {
+        #[serde(default)]
+        rows: Vec<crate::meshop_selection_items::SelLink>,
+        /// The rows as selection ops, filled in when the group's row is
+        /// read for evaluation ([`SelLink::view`](crate::meshop_selection_items::SelLink::view)).
+        /// Never saved.
+        #[serde(skip)]
+        resolved: Vec<SelOp>,
+    },
 }
 fn yes() -> bool {
     true
@@ -300,17 +323,28 @@ impl SelKind {
     /// A new row's Blend Mode (MSS-10 v1.1): Add, so a second row adds to
     /// the first. Provisional, Operandi's own: the ops that answer with a
     /// new selection made from the one below (Symmetric's mirror image,
-    /// Conditional Loop's loops) keep Override, so they still mean what
+    /// Conditional Loop's loops, Grow / Shrink's rings, Boundary Edges'
+    /// outline, MSS-Q13) keep Override, so they still mean what
     /// their labels say; Add would keep the selection below as well.
     pub fn default_blend(&self) -> Blend {
         match self {
-            Self::Symmetric { .. } | Self::ConditionalLoop(_) => Blend::Override,
+            Self::Symmetric { .. }
+            | Self::ConditionalLoop(_)
+            | Self::GrowShrink { .. }
+            | Self::BoundaryEdges {} => Blend::Override,
             _ => Blend::Add,
         }
     }
-    /// The kinds Add Selection offers, with their labels.
-    pub fn menu() -> [(&'static str, SelKind); 29] {
-        [
+    /// The kinds Add Selection offers, with their labels, in menu order.
+    pub fn menu() -> Vec<(&'static str, SelKind)> {
+        let mut out = Self::menu_stored();
+        out.extend(Self::menu_rules());
+        out
+    }
+    /// Menu kinds that store or draw their picks (index, range, pattern,
+    /// groups, sets, random).
+    fn menu_stored() -> Vec<(&'static str, SelKind)> {
+        vec![
             (
                 "Select by Index",
                 SelKind::Index {
@@ -367,6 +401,11 @@ impl SelKind {
                     chance: 50.,
                 },
             ),
+        ]
+    }
+    /// Menu rule kinds (#19), worked out from the mesh each evaluation.
+    fn menu_rules() -> Vec<(&'static str, SelKind)> {
+        vec![
             ("Select Triangles", SelKind::VertexCount { min: 3, max: 3 }),
             ("Select Quads", SelKind::VertexCount { min: 4, max: 4 }),
             ("Select N-gons", SelKind::VertexCount { min: 5, max: 0 }),
@@ -473,6 +512,8 @@ impl SelKind {
                 "Select Conditional Loop",
                 SelKind::ConditionalLoop(Default::default()),
             ),
+            ("Grow / Shrink", SelKind::GrowShrink { steps: 0 }),
+            ("Boundary Edges", SelKind::BoundaryEdges {}),
         ]
     }
     pub fn label(&self) -> &'static str {
@@ -506,6 +547,9 @@ impl SelKind {
             Self::VertexMapValue { .. } => "Select Vertex Map Value",
             Self::Falloff { .. } => "Select by Falloff",
             Self::ConditionalLoop(_) => "Select Conditional Loop",
+            Self::GrowShrink { .. } => "Grow / Shrink",
+            Self::BoundaryEdges {} => "Boundary Edges",
+            Self::Group { .. } => GROUP_LABEL,
         }
     }
 }
@@ -517,9 +561,27 @@ pub struct SelOp {
     pub invert: bool,
     #[serde(rename = "blendmode")]
     pub blend: Blend,
+    /// Convert from (MSS-70): the kind this row picks in, converted to
+    /// the op's kind; `None` picks in the op's own kind.
+    #[serde(
+        default,
+        rename = "convertfrom",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub convert: Option<SelElement>,
+    /// Tight Conversion (GitHub #502): when this row's picks change kind,
+    /// keep only what the picks fully enclose (see [`Elements::tight`]).
+    #[serde(default, rename = "tightconvert", skip_serializing_if = "is_false")]
+    pub tight: bool,
     #[serde(flatten)]
     pub kind: SelKind,
 }
+fn is_false(b: &bool) -> bool {
+    !*b
+}
+/// A selection group's name in the Add browser and on new items.
+pub const GROUP_LABEL: &str = "Selection Group";
+
 impl SelOp {
     /// A new row of `kind` with the default settings (MSS-10 v1.1: on,
     /// not inverted, [`SelKind::default_blend`]).
@@ -528,6 +590,8 @@ impl SelOp {
             enable: true,
             invert: false,
             blend: kind.default_blend(),
+            convert: None,
+            tight: false,
             kind,
         }
     }
@@ -543,11 +607,18 @@ fn truthy(word: &str) -> Option<bool> {
 
 /// A mesh's elements as one kind sees them: the edge list and which edge
 /// numbers each polygon uses, worked out once per resolve.
+#[derive(Clone)]
 struct Elements<'a> {
     mesh: &'a Mesh,
     element: SelElement,
-    edges: Vec<(u32, u32)>,
-    edge_at: std::collections::HashMap<(u32, u32), u32>,
+    edges: std::rc::Rc<Vec<(u32, u32)>>,
+    edge_at: std::rc::Rc<std::collections::HashMap<(u32, u32), u32>>,
+    /// Tight Conversion (GitHub #502, MSS-111, Operandi's own, Jason
+    /// 2026-12-05): picked polygons give only the edges two picked
+    /// polygons share (the same as Convert then Boundary Edges Subtract)
+    /// and the points all of whose edges are such edges. Every other
+    /// conversion is already "all parts" or has no outline to drop.
+    tight: bool,
 }
 impl<'a> Elements<'a> {
     fn new(mesh: &'a Mesh, element: SelElement) -> Self {
@@ -560,8 +631,17 @@ impl<'a> Elements<'a> {
         Self {
             mesh,
             element,
-            edges,
-            edge_at,
+            edges: std::rc::Rc::new(edges),
+            edge_at: std::rc::Rc::new(edge_at),
+            tight: false,
+        }
+    }
+    /// The same elements, converting tightly or not (shares the edge
+    /// tables).
+    fn with_tight(&self, tight: bool) -> Self {
+        Self {
+            tight,
+            ..self.clone()
         }
     }
     fn count(&self) -> usize {
@@ -578,6 +658,9 @@ impl<'a> Elements<'a> {
     }
     /// Picked polygons as this kind.
     fn of_polygons(&self, faces: &[bool]) -> Vec<bool> {
+        if self.tight && self.element != SelElement::Polygon {
+            return self.inside_polygons(faces);
+        }
         let mut out = vec![false; self.count()];
         for (f, _) in faces.iter().enumerate().filter(|(_, p)| **p) {
             match self.element {
@@ -592,6 +675,45 @@ impl<'a> Elements<'a> {
         }
         out
     }
+    /// Tight polygons to edges or points (#502, MSS-111): an edge counts
+    /// when two or more picked polygons share it, so the region's outline
+    /// (edges with one picked polygon, MSS-112) and the mesh's border drop
+    /// out; a point counts when every edge from it counts.
+    fn inside_polygons(&self, faces: &[bool]) -> Vec<bool> {
+        let mut picked_on = vec![0u32; self.edges.len()];
+        for (f, _) in faces.iter().enumerate().filter(|(_, p)| **p) {
+            for e in self.face_edges(f) {
+                picked_on[e as usize] += 1;
+            }
+        }
+        let inside: Vec<bool> = picked_on.iter().map(|&n| n >= 2).collect();
+        if self.element == SelElement::Edge {
+            return inside;
+        }
+        // A point is inside when it has edges and every one is inside.
+        let mut has_edge = vec![false; self.mesh.vertices.len()];
+        let mut all_inside = vec![true; self.mesh.vertices.len()];
+        for (e, &(a, b)) in self.edges.iter().enumerate() {
+            for v in [a as usize, b as usize] {
+                has_edge[v] = true;
+                all_inside[v] &= inside[e];
+            }
+        }
+        has_edge
+            .iter()
+            .zip(all_inside)
+            .map(|(&h, i)| h && i)
+            .collect()
+    }
+    /// `picked`, elements of `from`'s kind, as this kind (MSS-70), by the
+    /// rules selection ops already use.
+    fn converted(&self, from: &Elements, picked: &[bool]) -> Vec<bool> {
+        match from.element {
+            SelElement::Polygon => self.of_polygons(picked),
+            SelElement::Edge => self.of_edges(picked),
+            SelElement::Point => self.of_points(picked),
+        }
+    }
     /// Picked edges (numbered as `edges`) as this kind.
     fn of_edges(&self, picked: &[bool]) -> Vec<bool> {
         match self.element {
@@ -605,8 +727,12 @@ impl<'a> Elements<'a> {
                 }
                 out
             }
+            // MSS-110: a polygon whose edges are all picked.
             SelElement::Polygon => (0..self.mesh.faces.len())
-                .map(|f| self.face_edges(f).any(|e| picked[e as usize]))
+                .map(|f| {
+                    let mut edges = self.face_edges(f).peekable();
+                    edges.peek().is_some() && edges.all(|e| picked[e as usize])
+                })
                 .collect(),
         }
     }
@@ -761,6 +887,51 @@ impl SelOp {
     /// The elements of `mesh` this op picks, before Invert and Blend;
     /// `below` is the selection so far (Symmetric mirrors it).
     fn picks(&self, el: &Elements, below: &[bool]) -> Result<Vec<bool>> {
+        match &self.kind {
+            SelKind::Index { .. }
+            | SelKind::Range { .. }
+            | SelKind::Pattern { .. }
+            | SelKind::Previous { .. }
+            | SelKind::SelectionSet { .. }
+            | SelKind::Random { .. }
+            | SelKind::RandomCount { .. }
+            | SelKind::RandomParts { .. } => self.set_picks(el),
+            SelKind::EdgeAngle { .. }
+            | SelKind::Border { .. }
+            | SelKind::VertexCount { .. }
+            | SelKind::Area { .. }
+            | SelKind::EdgeLength { .. }
+            | SelKind::Normal { .. }
+            | SelKind::Plane { .. }
+            | SelKind::Distance { .. } => self.measure_picks(el),
+            SelKind::VertexEdges { .. }
+            | SelKind::Symmetric { .. }
+            | SelKind::UvSeam { .. }
+            | SelKind::Connected { .. }
+            | SelKind::Coplanar { .. }
+            | SelKind::HardEdges { .. } => self.shape_picks(el, below),
+            SelKind::PolygonTag { .. }
+            | SelKind::VertexMapValue { .. }
+            | SelKind::Falloff { .. }
+            | SelKind::ConditionalLoop(_) => self.tagged_picks(el, below),
+            // MSS-112..116: they reshape the selection below.
+            SelKind::GrowShrink { steps } => Ok(crate::meshops::meshop_grow_shrink::grow_shrink(
+                el.mesh, el.element, &el.edges, below, *steps,
+            )),
+            SelKind::BoundaryEdges {} => Ok(crate::meshops::meshop_grow_shrink::boundary_edges(
+                el.mesh,
+                el.element,
+                &el.edges,
+                &el.edge_at,
+                below,
+            )),
+            // MSS-80: the group's rows fold into one result.
+            SelKind::Group { resolved, .. } => fold(resolved, el),
+        }
+    }
+
+    /// The kinds that pick by number, set or chance.
+    fn set_picks(&self, el: &Elements) -> Result<Vec<bool>> {
         let mesh = el.mesh;
         let n = el.count();
         let what = el.element.plural();
@@ -854,6 +1025,57 @@ impl SelOp {
                     *o = crate::vertex_map_texture::random01(key) < p;
                 }
             }
+            SelKind::RandomCount {
+                seed,
+                number,
+                percent,
+            } => {
+                finite(&[*percent], "Select N Randomly")?;
+                let k = if *number > 0 {
+                    (*number as usize).min(n)
+                } else {
+                    ((percent.clamp(0., 100.) / 100.) * n as f64).round() as usize
+                };
+                // Each element draws a key from the seed and its index;
+                // the k lowest are picked (same on every version).
+                let mut order: Vec<(f64, usize)> = (0..n)
+                    .map(|i| {
+                        let key = (u64::from(*seed) << 32) | i as u64;
+                        (crate::vertex_map_texture::random01(key), i)
+                    })
+                    .collect();
+                order.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+                for &(_, i) in order.iter().take(k) {
+                    out[i] = true;
+                }
+            }
+            SelKind::RandomParts { seed, chance } => {
+                finite(&[*chance], "Select Random Parts")?;
+                let (part, count) = el.parts();
+                let p = chance.clamp(0., 100.) / 100.;
+                let chosen: Vec<bool> = (0..count)
+                    .map(|i| {
+                        let key = (u64::from(*seed) << 32) | u64::from(i);
+                        crate::vertex_map_texture::random01(key) < p
+                    })
+                    .collect();
+                let faces: Vec<bool> = part
+                    .iter()
+                    .map(|&i| chosen.get(i as usize).copied().unwrap_or(false))
+                    .collect();
+                out = el.of_polygons(&faces);
+            }
+            _ => {}
+        }
+        Ok(out)
+    }
+
+    /// The rule kinds that measure angles, sizes, directions and places.
+    fn measure_picks(&self, el: &Elements) -> Result<Vec<bool>> {
+        let mesh = el.mesh;
+        let n = el.count();
+        let mut out = vec![false; n];
+        match &self.kind {
             SelKind::EdgeAngle {
                 min,
                 max,
@@ -993,49 +1215,20 @@ impl SelOp {
                     .map(|c| within(c.distance(from), *min, *max))
                     .collect();
             }
-            SelKind::RandomCount {
-                seed,
-                number,
-                percent,
-            } => {
-                finite(&[*percent], "Select N Randomly")?;
-                let k = if *number > 0 {
-                    (*number as usize).min(n)
-                } else {
-                    ((percent.clamp(0., 100.) / 100.) * n as f64).round() as usize
-                };
-                // Each element draws a key from the seed and its index;
-                // the k lowest are picked (same on every version).
-                let mut order: Vec<(f64, usize)> = (0..n)
-                    .map(|i| {
-                        let key = (u64::from(*seed) << 32) | i as u64;
-                        (crate::vertex_map_texture::random01(key), i)
-                    })
-                    .collect();
-                order.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
-                for &(_, i) in order.iter().take(k) {
-                    out[i] = true;
-                }
-            }
-            SelKind::RandomParts { seed, chance } => {
-                finite(&[*chance], "Select Random Parts")?;
-                let (part, count) = el.parts();
-                let p = chance.clamp(0., 100.) / 100.;
-                let chosen: Vec<bool> = (0..count)
-                    .map(|i| {
-                        let key = (u64::from(*seed) << 32) | u64::from(i);
-                        crate::vertex_map_texture::random01(key) < p
-                    })
-                    .collect();
-                let faces: Vec<bool> = part
-                    .iter()
-                    .map(|&i| chosen.get(i as usize).copied().unwrap_or(false))
-                    .collect();
-                out = el.of_polygons(&faces);
-            }
+            _ => {}
+        }
+        Ok(out)
+    }
+
+    /// The rule kinds that follow the mesh's shape.
+    fn shape_picks(&self, el: &Elements, below: &[bool]) -> Result<Vec<bool>> {
+        let mesh = el.mesh;
+        let n = el.count();
+        let mut out = vec![false; n];
+        match &self.kind {
             SelKind::VertexEdges { min, max } => {
                 let mut degree = vec![0u32; mesh.vertices.len()];
-                for &(a, b) in &el.edges {
+                for &(a, b) in el.edges.iter() {
                     degree[a as usize] += 1;
                     degree[b as usize] += 1;
                 }
@@ -1120,22 +1313,6 @@ impl SelOp {
                 let faces: Vec<bool> = part.iter().map(|&p| hit[p as usize]).collect();
                 out = el.of_polygons(&faces);
             }
-            SelKind::PolygonTag { tag, name } => {
-                let faces: Vec<bool> = match tag {
-                    0 => mesh.faces.iter().map(|f| f.material == *name).collect(),
-                    1 => mesh
-                        .faces
-                        .iter()
-                        .map(|f| f.part.as_deref() == Some(name.as_str()))
-                        .collect(),
-                    _ => {
-                        return Err(
-                            "Select by Polygon Tag: Tag must be 0 (Material) or 1 (Part)".into(),
-                        );
-                    }
-                };
-                out = el.of_polygons(&faces);
-            }
             SelKind::Coplanar { angle } => {
                 finite(&[*angle], "Select Coplanar Polygons")?;
                 let limit = angle.max(0.).to_radians() + 1e-9;
@@ -1181,6 +1358,33 @@ impl SelOp {
                 let hard = crate::vertex_normals::hard_edges(mesh);
                 let picked: Vec<bool> = el.edges.iter().map(|e| hard.contains(e)).collect();
                 out = el.of_edges(&picked);
+            }
+            _ => {}
+        }
+        Ok(out)
+    }
+
+    /// The rule kinds that read tags, maps, a falloff or loop rules.
+    fn tagged_picks(&self, el: &Elements, below: &[bool]) -> Result<Vec<bool>> {
+        let mesh = el.mesh;
+        let n = el.count();
+        let mut out = vec![false; n];
+        match &self.kind {
+            SelKind::PolygonTag { tag, name } => {
+                let faces: Vec<bool> = match tag {
+                    0 => mesh.faces.iter().map(|f| f.material == *name).collect(),
+                    1 => mesh
+                        .faces
+                        .iter()
+                        .map(|f| f.part.as_deref() == Some(name.as_str()))
+                        .collect(),
+                    _ => {
+                        return Err(
+                            "Select by Polygon Tag: Tag must be 0 (Material) or 1 (Part)".into(),
+                        );
+                    }
+                };
+                out = el.of_polygons(&faces);
             }
             SelKind::VertexMapValue { map, min, max } => {
                 finite(&[*min, *max], "Select Vertex Map Value")?;
@@ -1236,6 +1440,7 @@ impl SelOp {
                 let loops = crate::meshop_conditional_loop::grow(rules, mesh, &el.edges, &seeds);
                 out = el.of_edges(&loops);
             }
+            _ => {}
         }
         Ok(out)
     }
@@ -1248,10 +1453,66 @@ impl SelOp {
         matches!(&self.kind, SelKind::Index { index, .. }
             if crate::mesh_stack::SelectByIndex::parse(index).map_or(true, |s| s.polygons.is_empty()))
     }
-    /// Whether this row takes part: on, and not an empty Select by Index.
+    /// Whether this row takes part: on, not an empty Select by Index, and
+    /// not a group with no row that counts (MSS-82).
     pub fn counts(&self) -> bool {
-        self.enable && !self.is_empty_index()
+        let filled = match &self.kind {
+            SelKind::Group { resolved, .. } => resolved.iter().any(SelOp::counts),
+            _ => !self.is_empty_index(),
+        };
+        self.enable && filled
     }
+}
+
+/// A Select by Index row without its numbers at or past `count`, when it
+/// has any (MSS-44); `None` for every other row.
+fn within_count(s: &SelOp, count: usize) -> Option<SelOp> {
+    let SelKind::Index { index, made_on } = &s.kind else {
+        return None;
+    };
+    let parsed = crate::mesh_stack::SelectByIndex::parse(index).ok()?;
+    if parsed.polygons.iter().all(|&n| (n as usize) < count) {
+        return None;
+    }
+    let kept = crate::mesh_stack::SelectByIndex {
+        polygons: parsed
+            .polygons
+            .into_iter()
+            .filter(|&n| (n as usize) < count)
+            .collect(),
+        made_on: None,
+    };
+    Some(SelOp {
+        kind: SelKind::Index {
+            index: kept.text(),
+            made_on: *made_on,
+        },
+        ..s.clone()
+    })
+}
+
+/// The first Select by Index number at or past the end of `mesh`'s
+/// `element`s among the rows that count, with that count (MSS-44).
+pub(crate) fn index_past_end(
+    rows: &[SelOp],
+    mesh: &Mesh,
+    element: SelElement,
+) -> Option<(u32, usize)> {
+    rows.iter()
+        .filter(|r| r.counts())
+        .filter_map(|r| match &r.kind {
+            SelKind::Index { index, .. } => {
+                // A converted row numbers its own kind (MSS-70).
+                let count = r.convert.unwrap_or(element).count(mesh);
+                let s = crate::mesh_stack::SelectByIndex::parse(index).ok()?;
+                s.polygons
+                    .into_iter()
+                    .find(|&n| n as usize >= count)
+                    .map(|n| (n, count))
+            }
+            _ => None,
+        })
+        .next()
 }
 
 /// An op's Selection input, resolved on `mesh` (MSS-10..15): `rows` are
@@ -1269,9 +1530,45 @@ pub fn resolve(rows: &[SelOp], mesh: &Mesh, element: SelElement) -> Result<Optio
         return Ok(None);
     }
     let el = Elements::new(mesh, element);
+    let sel = fold(rows, &el)?;
+    Ok(Some(
+        sel.iter()
+            .enumerate()
+            .filter(|(_, b)| **b)
+            .map(|(i, _)| i as u32)
+            .collect(),
+    ))
+}
+
+/// Folds `rows` on `el`'s elements from an empty set, bottom first: each
+/// row's picks, then Invert, then its Blend Mode with the result so far
+/// (MSS-11). Rows that don't count are skipped.
+fn fold(rows: &[SelOp], el: &Elements) -> Result<Vec<bool>> {
     let mut sel = vec![false; el.count()];
     for s in rows.iter().filter(|s| s.counts()) {
-        let mut mine = s.picks(&el, &sel)?;
+        // MSS-44: numbers past the end are skipped, not an error (the
+        // row says so, mesh_stack.rs).
+        // #502: this row's own conversions (its picks' kind to the op's)
+        // can be tight; handing the selection so far over never is.
+        let row_el = el.with_tight(s.tight);
+        let mut mine = match s.convert.filter(|&from| from != el.element) {
+            None => {
+                let within = within_count(s, el.count());
+                within.as_ref().unwrap_or(s).picks(&row_el, &sel)?
+            }
+            // MSS-70: picks in its own kind (the selection so far handed
+            // over to it), then handed back in the op's kind.
+            Some(from) => {
+                let src = Elements::new(el.mesh, from);
+                let below = src.converted(el, &sel);
+                let within = within_count(s, src.count());
+                let picked = within
+                    .as_ref()
+                    .unwrap_or(s)
+                    .picks(&src.with_tight(s.tight), &below)?;
+                row_el.converted(&src, &picked)
+            }
+        };
         if s.invert {
             mine.iter_mut().for_each(|b| *b = !*b);
         }
@@ -1284,11 +1581,5 @@ pub fn resolve(rows: &[SelOp], mesh: &Mesh, element: SelElement) -> Result<Optio
             };
         }
     }
-    Ok(Some(
-        sel.iter()
-            .enumerate()
-            .filter(|(_, b)| **b)
-            .map(|(i, _)| i as u32)
-            .collect(),
-    ))
+    Ok(sel)
 }

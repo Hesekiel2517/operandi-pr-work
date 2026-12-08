@@ -3,17 +3,45 @@
 //! and mesh insertion remain in portable core services. A future primitive adds
 //! its own gesture/parameter generator here without changing shared move/release
 //! ownership or scene transaction logic.
-use super::*;
+use crate::*;
 #[derive(Clone)]
 pub enum Gesture {
     Draw(Parameters, u8, DVec3),
     RadialDraw(Parameters, u8, DVec3),
     RadialSide(usize, bool, Parameters, Tool),
     Side(usize, bool, Parameters, bool),
-    Segments(Parameters, u8),
+    Segments(Parameters, SegmentsDrag),
 }
+
+/// Which counts a Cube right drag changes (DT-13, drag-tool parity v0.2).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SegmentsDrag {
+    /// Off the drawn shape: all three counts together, one step per
+    /// `WHOLE_STEP_PX` of sideways drag (the DT-04 rate); vertical does
+    /// nothing.
+    All,
+    /// On the shape, or with nothing drawn: X only, one step per
+    /// `SLOW_SEGMENT_STEP_PX` (DT-24).
+    XSlow,
+}
+
+/// DT-24 (measured, three samples; provisional): the Cube's right drag
+/// started on the shape or with nothing drawn adds one X segment per this
+/// many pixels, 10/3 of the 20 px whole step (100 px -> +1, 200 -> +3,
+/// 300 -> +4).
+pub(crate) const SLOW_SEGMENT_STEP_PX: f64 = 200. / 3.;
+
+/// Slack for counting whole steps, so a drag of exactly n steps counts n
+/// although `SLOW_SEGMENT_STEP_PX` isn't exact in floating point.
+const STEP_SLACK: f64 = 1e-9;
+
+/// The session detent's old default. The Advanced row ("Cube segment
+/// detent") still edits `segment_detent_pixels`, which starts at this; it
+/// now scales the measured rate (this value = as measured). Retiring the
+/// row waits for `input_map_window` and `with_environment` to be split.
+const DEFAULT_SEGMENT_DETENT_PX: f64 = 12.;
 impl Operandi {
-    pub(super) fn update_primitive(
+    pub(crate) fn update_primitive(
         &mut self,
         gesture: &Gesture,
         g: &input::Navigation,
@@ -81,6 +109,20 @@ impl Operandi {
                     _ => 1,
                 };
                 let mut p = base.clone();
+                // #42: a Cylinder drawn on a plane stands on it. The flat
+                // base faces the plane's normal, so its axis is that normal;
+                // otherwise the depth drag turned the shape onto the Axis
+                // setting's axis (drawn in a Front view, it flipped from
+                // facing Z to standing along Y).
+                if self
+                    .editor
+                    .session
+                    .live
+                    .as_ref()
+                    .is_some_and(|l| l.tool == Tool::Cylinder)
+                {
+                    p.radial_axis = normal;
+                }
                 let Some(radial) = p.radial.as_mut() else {
                     return;
                 };
@@ -96,6 +138,12 @@ impl Operandi {
                     p.position = a;
                     radial.radius = extent;
                 }
+                // #42: the footprint shows while the radii are dragged out.
+                self.note_radius_drag(crate::radius_feedback::RadiusFeedback {
+                    anchor: *center,
+                    center: p.position,
+                    radius: radial.radius,
+                });
                 if (0..3)
                     .filter(|&axis| axis != normal)
                     .all(|axis| radial.radius[axis] > 1e-8)
@@ -104,30 +152,7 @@ impl Operandi {
                     self.clear_fields();
                 }
             }
-            Gesture::Segments(base, plane) => {
-                let (u, v) = match plane {
-                    1 => (1, 2),
-                    2 => (0, 1),
-                    _ => (0, 2),
-                };
-                let delta = pos - g.start;
-                let mut params = base.clone();
-                for (axis, pixels) in [(u, delta.x as f64), (v, -delta.y as f64)] {
-                    let count =
-                        base.segments[axis] as f64 + (pixels / self.segment_detent_pixels).trunc();
-                    params.segments[axis] = count.clamp(1., u32::MAX as f64) as u32;
-                }
-                if self
-                    .editor
-                    .session
-                    .live
-                    .as_ref()
-                    .is_some_and(|live| live.params != params)
-                {
-                    self.run(Command::Preview(params));
-                    self.clear_fields();
-                }
-            }
+            Gesture::Segments(..) => self.segments_drag(gesture, g, pos),
             Gesture::Side(axis, maximum, params, jump) => {
                 if g.start.distance(pos) < 1. && *jump {
                     return;
@@ -221,7 +246,7 @@ impl Operandi {
     /// Start drawing the armed numeric Cone or Ellipsoid on the construction
     /// plane (Jason, 2026-11-02; EA-Q01 is open for the reference's own
     /// handles, so this drawing is provisional). The press sets the centre.
-    pub(super) fn begin_solid_draw(
+    pub(crate) fn begin_solid_draw(
         &mut self,
         cone: bool,
         pos: Pos2,
@@ -246,7 +271,7 @@ impl Operandi {
     /// Dragging sets the size: the distance on the plane is the radius; the
     /// Ellipsoid is round, the Cone stands on the plane 1.5 radii tall (the
     /// default proportions), both along the plane's normal.
-    pub(super) fn solid_draw(
+    pub(crate) fn solid_draw(
         &mut self,
         cone: bool,
         plane: u8,
@@ -267,6 +292,17 @@ impl Operandi {
             1 => 0,
             _ => 2,
         };
+        // #42: the footprint shows while the radii are dragged out: each
+        // in-plane size without Ctrl, the round radius with it.
+        self.note_radius_drag(if uniform {
+            crate::radius_feedback::RadiusFeedback::round(anchor, radius, normal)
+        } else {
+            crate::radius_feedback::RadiusFeedback {
+                anchor,
+                center: anchor,
+                radius: crate::session_draw::flat_extent(anchor, q, normal),
+            }
+        });
         // Without Ctrl: a flat base on the plane centred on the press, each
         // in-plane size following the drag (drag-creation-2026-11-06; height
         // comes from the centre handle, `session_draw`).
@@ -322,13 +358,75 @@ impl Operandi {
         }
         self.clear_fields();
     }
-    pub(super) fn begin_primitive_alternate(
+    /// The Cube's right drag (DT-13): sideways only, every count together
+    /// off the shape, or X alone and slower on it.
+    fn segments_drag(&mut self, gesture: &Gesture, g: &input::Navigation, pos: Pos2) {
+        let Gesture::Segments(base, mode) = gesture else {
+            return;
+        };
+        let scale = self.segment_detent_pixels / DEFAULT_SEGMENT_DETENT_PX;
+        let (step, axes) = match mode {
+            SegmentsDrag::All => (
+                operandi_core::haul::feel::WHOLE_STEP_PX as f64 * scale,
+                &[0, 1, 2][..],
+            ),
+            SegmentsDrag::XSlow => (SLOW_SEGMENT_STEP_PX * scale, &[0][..]),
+        };
+        let steps = ((pos.x - g.start.x) as f64 / step + STEP_SLACK).trunc();
+        let mut params = base.clone();
+        for &axis in axes {
+            let count = base.segments[axis] as f64 + steps;
+            params.segments[axis] = count.clamp(1., u32::MAX as f64) as u32;
+        }
+        if self
+            .editor
+            .session
+            .live
+            .as_ref()
+            .is_some_and(|live| live.params != params)
+        {
+            self.run(Command::Preview(params));
+            self.clear_fields();
+        }
+    }
+    /// DT-13: a right press off a drawn Cube changes every count; on the
+    /// shape (inside its projected outline), or with nothing drawn, only X.
+    fn segments_mode(&self, live: &Live, pos: Pos2, r: Rect) -> SegmentsDrag {
+        if self.editor.scene == live.base || self.on_drawn_box(&live.params, pos, r) {
+            SegmentsDrag::XSlow
+        } else {
+            SegmentsDrag::All
+        }
+    }
+    /// Whether `pos` falls inside the screen outline of the box's eight
+    /// corners (provisional: the outline's bounding rectangle).
+    fn on_drawn_box(&self, params: &Parameters, pos: Pos2, r: Rect) -> bool {
+        let half = params.size / 2.;
+        let mut outline = Rect::NOTHING;
+        for corner in 0..8 {
+            let sign = DVec3::new(
+                if corner & 1 == 0 { -1. } else { 1. },
+                if corner & 2 == 0 { -1. } else { 1. },
+                if corner & 4 == 0 { -1. } else { 1. },
+            );
+            let Some((at, _)) = self.camera.project(params.position + half * sign, r) else {
+                return false;
+            };
+            outline.extend_with(at);
+        }
+        outline.contains(pos)
+    }
+    pub(crate) fn begin_primitive_alternate(
         &mut self,
         live: Live,
-        plane: u8,
+        pos: Pos2,
+        r: Rect,
     ) -> input::GestureKind {
         match live.tool {
-            Tool::Box => input::GestureKind::segments(live.params, plane),
+            Tool::Box => {
+                let mode = self.segments_mode(&live, pos, r);
+                input::GestureKind::segments(live.params, mode)
+            }
             _ => {
                 self.status =
                     "Alternate mouse hauling is unavailable; use numeric Sides and Segments".into();
@@ -340,7 +438,7 @@ impl Operandi {
     /// it and puts a copy with the same settings (size, segments, sides…)
     /// at the pointer on the work plane; the drag then adjusts the copy as
     /// a drag after drawing does (its nearest side).
-    pub(super) fn begin_primitive_copy(
+    pub(crate) fn begin_primitive_copy(
         &mut self,
         live: Live,
         pos: Pos2,
@@ -388,7 +486,7 @@ impl Operandi {
             .expect("Activate opened the tool");
         self.begin_primitive(next, pos, r, Modifiers::NONE)
     }
-    pub(super) fn begin_primitive(
+    pub(crate) fn begin_primitive(
         &mut self,
         live: Live,
         pos: Pos2,
@@ -565,7 +663,7 @@ impl Operandi {
     /// drag instead: up the screen moves the side toward the viewer, at
     /// the view's own scale there (forum report 2026-11-28; provisional,
     /// PRIM-Q05).
-    pub(super) fn axis_on_screen(
+    pub(crate) fn axis_on_screen(
         &self,
         at: DVec3,
         direction: DVec3,

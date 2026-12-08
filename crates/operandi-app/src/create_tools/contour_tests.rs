@@ -1,8 +1,8 @@
 //! Contour in the app (missing-tools-g4 MT13-14): the Topology tab button
 //! starts it, and a drag across the background in the viewport lays the
 //! curve loop on release.
-use super::tests::draw;
-use super::*;
+use crate::tests::draw;
+use crate::*;
 
 #[test]
 fn a_drag_across_the_background_lays_a_curve_on_release() {
@@ -18,7 +18,7 @@ fn a_drag_across_the_background_lays_a_curve_on_release() {
     a.camera.view = View::Front;
     a.category = toolbox::Category::Topology;
     draw(&mut a, &ctx, size, vec![]);
-    super::toolbox_form_tests::button_by_line(&a, "operandi.topology.tool \"Contour\"");
+    crate::toolbox_form_tests::button_by_line(&a, "operandi.topology.tool \"Contour\"");
     a.execute("Contour");
     assert_eq!(
         a.editor.session.live.as_ref().map(|l| l.tool),

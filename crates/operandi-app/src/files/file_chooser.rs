@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 /// What to ask the user for.
 #[derive(Clone, Debug, PartialEq)]
-pub(super) enum Choose {
+pub(crate) enum Choose {
     /// An existing scene or LXO file, starting in `folder`.
     Open { folder: PathBuf },
     /// An interchange file (OBJ, STL, glTF/GLB, GEO) to import.
@@ -37,6 +37,8 @@ pub(super) enum Choose {
     NodeGraph { folder: PathBuf },
     /// A Python script to run (Run Script…).
     Script { folder: PathBuf },
+    /// A kit package to install (Install Kit…): .opkit or .zip.
+    KitPackage { folder: PathBuf },
     /// A JSON colour scheme to import.
     LoadColorScheme { folder: PathBuf },
     /// Where to export the current colours as JSON.
@@ -93,6 +95,22 @@ pub(super) enum Choose {
     },
     /// A picture for a control's custom icon (UIC-314): PNG, JPEG or SVG.
     IconFile { folder: PathBuf },
+    /// An Auto Rig preset or retarget map (auto_rig_files_ui.rs): where to
+    /// save one, `name` suggested, or with no name one to open.
+    RigFile {
+        folder: PathBuf,
+        title: &'static str,
+        name: Option<String>,
+        filter: &'static str,
+        extension: &'static str,
+    },
+    /// A key map file (input_map_files.rs, G9): where to export one,
+    /// `name` suggested, or with no name one to import (Operandi's `.json`
+    /// or the reference app's `.cfg` / `.xml`).
+    KeyMapFile {
+        folder: PathBuf,
+        name: Option<String>,
+    },
     /// A folder (new ones can be made in the panel), starting in `folder`.
     Folder {
         folder: PathBuf,
@@ -101,16 +119,24 @@ pub(super) enum Choose {
 }
 
 /// Shows a panel; `None` when cancelled.
-pub(super) type Chooser = fn(Choose) -> Option<PathBuf>;
+pub(crate) type Chooser = fn(Choose) -> Option<PathBuf>;
 
 /// What to do with the chosen path.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) enum Purpose {
+pub(crate) enum Purpose {
+    /// Browse… under Folder in Render Frame Range or Playblast (#705).
+    AnimFolder,
     SaveAs,
     Open,
     /// File > Import: into the current scene (`scene.importReference`).
     Import,
+    /// File > Reference…: link the file as a Reference item.
+    AddReference,
     Export(operandi_core::interchange::ExportFormat),
+    /// File > Export USD Overrides: `full` writes changed meshes whole.
+    ExportOverrides {
+        full: bool,
+    },
     SetProject,
     ProjectFolder,
     BackupDirectory,
@@ -128,6 +154,8 @@ pub(super) enum Purpose {
     SplatFile(u64),
     /// Bake Cleanup to PLY… on Gaussian Splats item `0`.
     BakeSplats(u64),
+    /// Bake Deform Sequence… on Gaussian Splats item `0` (the base name).
+    BakeSplatSequence(u64),
     /// Preview > Options > Save Image.
     PreviewImage,
     /// Render window Save Image... (IV-36).
@@ -136,6 +164,9 @@ pub(super) enum Purpose {
     ViewerLoad,
     /// Preferences > Rendering > Recent Frames Folder (IV-12).
     RecentFramesFolder,
+    /// Preferences > Rendering > Renderer Libraries: library `0` of
+    /// `kit_hydra::library_checks` (kit_library_preferences.rs).
+    KitLibraryFolder(usize),
     ImportColorScheme,
     ExportColorScheme,
     /// The photometry file for light item `0`.
@@ -160,6 +191,8 @@ pub(super) enum Purpose {
     ImportNodeGraph(Option<operandi_core::shader_tree::NodeId>),
     /// Run Script…: run the chosen .py file.
     RunScript,
+    /// Install Kit…: show what the chosen package adds, then install it.
+    InstallKit,
     /// File > Import MaterialX…: new layers go directly above layer `0`,
     /// or at the top of the shader tree.
     ImportMaterialX(Option<operandi_core::shader_tree::NodeId>),
@@ -176,6 +209,9 @@ pub(super) enum Purpose {
     WorkbenchIcon,
     /// Bake Curvature/Thickness...: the file the pending line writes.
     BakeTo,
+    /// An Auto Rig preset or retarget map: the core line the chosen file
+    /// finishes (auto_rig_files_ui.rs).
+    RigFile(&'static str),
     /// Pad Texture to UVs...: the picture the pending line pads.
     PadTexture,
     /// Save Image / Save Image As for image `1` of scene tab `0`
@@ -186,6 +222,8 @@ pub(super) enum Purpose {
     ExportPie,
     /// Import Pie: read the chosen pie file.
     ImportPie,
+    /// Export Key Map (true) or Import Key Map (input_map_files.rs, G9).
+    KeyMapFile(bool),
     /// Choose File… for the control in `pie_edit.icon_target` (UIC-314).
     FormIcon,
 }
@@ -194,14 +232,14 @@ pub(super) enum Purpose {
 /// panel run from inside the frame update let winit receive events (a window
 /// resize) while it was still handling the frame, which aborted the app.
 /// The app polls this each frame and acts when the user answers.
-pub(super) struct Pending {
+pub(crate) struct Pending {
     pub purpose: Purpose,
     future: std::pin::Pin<Box<dyn std::future::Future<Output = Option<PathBuf>>>>,
 }
 /// Tests: a stand-in native panel that stays open until the test puts an
 /// answer here (`Some(None)` is Cancel).
 #[cfg(test)]
-pub(super) type HeldAnswer = std::rc::Rc<std::cell::RefCell<Option<Option<PathBuf>>>>;
+pub(crate) type HeldAnswer = std::rc::Rc<std::cell::RefCell<Option<Option<PathBuf>>>>;
 
 #[cfg(test)]
 impl Pending {
@@ -250,341 +288,404 @@ fn readable(scene: bool) -> Vec<String> {
 }
 
 /// What Load Image… on an environment offers.
-pub(super) const ENVIRONMENT_IMAGE_EXTENSIONS: &[&str] =
+pub(crate) const ENVIRONMENT_IMAGE_EXTENSIONS: &[&str] =
     &["hdr", "exr", "png", "jpg", "jpeg", "tif", "tiff"];
 
+/// A panel's answer, still to come.
+type Answer = std::pin::Pin<Box<dyn std::future::Future<Output = Option<PathBuf>>>>;
+
+/// A save panel with `name` suggested, or with no name an open panel.
+fn save_or_pick(d: rfd::AsyncFileDialog, name: Option<String>) -> Answer {
+    let path = |h: Option<rfd::FileHandle>| h.map(|h| h.path().to_path_buf());
+    match name {
+        Some(name) => {
+            let f = d.set_file_name(name).save_file();
+            Box::pin(async move { path(f.await) })
+        }
+        None => {
+            let f = d.pick_file();
+            Box::pin(async move { path(f.await) })
+        }
+    }
+}
+
 /// Show the native panel for `request` without blocking.
-pub(super) fn start(request: Choose, purpose: Purpose) -> Pending {
+pub(crate) fn start(request: Choose, purpose: Purpose) -> Pending {
+    let future = scene_panel(request);
+    Pending { purpose, future }
+}
+
+/// The panel for scenes, models and the files items read; anything else
+/// goes on to `asset_panel`.
+fn scene_panel(request: Choose) -> Answer {
     use rfd::AsyncFileDialog as D;
     let path = |h: Option<rfd::FileHandle>| h.map(|h| h.path().to_path_buf());
-    let future: std::pin::Pin<Box<dyn std::future::Future<Output = Option<PathBuf>>>> =
-        match request {
-            Choose::Open { folder } => {
-                let f = D::new()
-                    .set_title("Open Scene")
-                    .set_directory(folder)
-                    .add_filter("Scenes and models", &readable(true))
-                    .pick_file();
-                Box::pin(async move { path(f.await) })
-            }
-            Choose::Import { folder } => {
-                let f = D::new()
-                    .set_title("Import")
-                    .set_directory(folder)
-                    .add_filter(
-                        "Modo LXO, OBJ, STL, glTF, GLB or VideoScape GEO",
-                        &readable(false),
-                    )
-                    .pick_file();
-                Box::pin(async move { path(f.await) })
-            }
-            Choose::Save { folder, name } => {
-                let f = D::new()
-                    .set_title("Save Scene As")
-                    .set_directory(folder)
-                    .set_file_name(name)
-                    .add_filter("Operandi scene", &["opscene"])
-                    .save_file();
-                Box::pin(async move { path(f.await) })
-            }
-            Choose::Export {
-                folder,
-                name,
-                format,
-            } => {
-                let f = D::new()
-                    .set_title(format!("Export {}", format.label()))
-                    .set_directory(folder)
-                    .set_file_name(name)
-                    .add_filter(format.label(), &[format.extension()])
-                    .save_file();
-                Box::pin(async move { path(f.await) })
-            }
-            Choose::Image { folder } => {
-                let types: Vec<String> = ["png", "jpg", "jpeg"]
-                    .iter()
-                    .flat_map(|e| [e.to_string(), e.to_ascii_uppercase()])
-                    .collect();
-                let f = D::new()
+    match request {
+        Choose::Open { folder } => save_or_pick(
+            D::new()
+                .set_title("Open Scene")
+                .set_directory(folder)
+                .add_filter("Scenes and models", &readable(true)),
+            None,
+        ),
+        Choose::Import { folder } => {
+            let f = D::new()
+                .set_title("Import")
+                .set_directory(folder)
+                .add_filter(
+                    "Modo LXO, OBJ, STL, glTF, GLB or VideoScape GEO",
+                    &readable(false),
+                )
+                .pick_file();
+            Box::pin(async move { path(f.await) })
+        }
+        Choose::Save { folder, name } => {
+            let f = D::new()
+                .set_title("Save Scene As")
+                .set_directory(folder)
+                .set_file_name(name)
+                .add_filter("Operandi scene", &["opscene"])
+                .save_file();
+            Box::pin(async move { path(f.await) })
+        }
+        Choose::Export {
+            folder,
+            name,
+            format,
+        } => {
+            let f = D::new()
+                .set_title(format!("Export {}", format.label()))
+                .set_directory(folder)
+                .set_file_name(name)
+                .add_filter(format.label(), &[format.extension()])
+                .save_file();
+            Box::pin(async move { path(f.await) })
+        }
+        Choose::Image { folder } => {
+            let types: Vec<String> = ["png", "jpg", "jpeg"]
+                .iter()
+                .flat_map(|e| [e.to_string(), e.to_ascii_uppercase()])
+                .collect();
+            save_or_pick(
+                D::new()
                     .set_title("Load Backdrop Image")
                     .set_directory(folder)
-                    .add_filter("PNG or JPEG picture", &types)
-                    .pick_file();
-                Box::pin(async move { path(f.await) })
-            }
-            Choose::EnvironmentImage { folder } => {
-                let types: Vec<String> = ENVIRONMENT_IMAGE_EXTENSIONS
-                    .iter()
-                    .flat_map(|e| [e.to_string(), e.to_ascii_uppercase()])
-                    .collect();
-                let f = D::new()
+                    .add_filter("PNG or JPEG picture", &types),
+                None,
+            )
+        }
+        Choose::EnvironmentImage { folder } => {
+            let types: Vec<String> = ENVIRONMENT_IMAGE_EXTENSIONS
+                .iter()
+                .flat_map(|e| [e.to_string(), e.to_ascii_uppercase()])
+                .collect();
+            save_or_pick(
+                D::new()
                     .set_title("Load Environment Image")
                     .set_directory(folder)
-                    .add_filter("HDR, OpenEXR, PNG, JPEG or TIFF picture", &types)
-                    .pick_file();
-                Box::pin(async move { path(f.await) })
-            }
-            Choose::VolumeFile { folder } => {
-                let f = D::new()
-                    .set_title("Choose VDB File")
-                    .set_directory(folder)
-                    .add_filter("OpenVDB volume", &["vdb", "VDB"])
-                    .pick_file();
-                Box::pin(async move { path(f.await) })
-            }
-            Choose::SplatFile { folder } => {
-                let f = D::new()
-                    .set_title("Choose Gaussian Splat File")
-                    .set_directory(folder)
-                    .add_filter("3D Gaussian Splatting PLY", &["ply", "PLY"])
-                    .pick_file();
-                Box::pin(async move { path(f.await) })
-            }
-            Choose::SaveSplats { folder, name } => {
-                let f = D::new()
-                    .set_title("Bake Cleanup to PLY")
-                    .set_directory(folder)
-                    .set_file_name(name)
-                    .add_filter("3D Gaussian Splatting PLY", &["ply"])
-                    .save_file();
-                Box::pin(async move { path(f.await) })
-            }
-            Choose::Photometry { folder } => {
-                let f = D::new()
-                    .set_title("Load Photometry File")
-                    .set_directory(folder)
-                    .add_filter("IES photometry", &["ies", "IES"])
-                    .pick_file();
-                Box::pin(async move { path(f.await) })
-            }
-            Choose::PieFile { folder, name } => {
-                let types = [crate::pie_forms::EXTENSION, "json"];
-                match name {
-                    Some(name) => {
-                        let f = D::new()
-                            .set_title("Export Pie")
-                            .set_directory(folder)
-                            .set_file_name(name)
-                            .add_filter("Operandi pie", &types)
-                            .save_file();
-                        Box::pin(async move { path(f.await) })
-                    }
-                    None => {
-                        let f = D::new()
-                            .set_title("Import Pie")
-                            .set_directory(folder)
-                            .add_filter("Operandi pie", &types)
-                            .pick_file();
-                        Box::pin(async move { path(f.await) })
-                    }
-                }
-            }
-            Choose::IconFile { folder } => {
-                let types: Vec<String> = ["png", "jpg", "jpeg", "svg"]
-                    .iter()
-                    .flat_map(|e| [e.to_string(), e.to_ascii_uppercase()])
-                    .collect();
-                let f = D::new()
+                    .add_filter("HDR, OpenEXR, PNG, JPEG or TIFF picture", &types),
+                None,
+            )
+        }
+        Choose::VolumeFile { folder } => save_or_pick(
+            D::new()
+                .set_title("Choose VDB File")
+                .set_directory(folder)
+                .add_filter("OpenVDB volume", &["vdb", "VDB"]),
+            None,
+        ),
+        Choose::SplatFile { folder } => save_or_pick(
+            D::new()
+                .set_title("Choose Gaussian Splat File")
+                .set_directory(folder)
+                .add_filter("3D Gaussian Splatting PLY", &["ply", "PLY"]),
+            None,
+        ),
+        Choose::SaveSplats { folder, name } => {
+            let f = D::new()
+                .set_title("Bake Cleanup to PLY")
+                .set_directory(folder)
+                .set_file_name(name)
+                .add_filter("3D Gaussian Splatting PLY", &["ply"])
+                .save_file();
+            Box::pin(async move { path(f.await) })
+        }
+        Choose::Photometry { folder } => save_or_pick(
+            D::new()
+                .set_title("Load Photometry File")
+                .set_directory(folder)
+                .add_filter("IES photometry", &["ies", "IES"]),
+            None,
+        ),
+        Choose::PieFile { folder, name } => {
+            let types = [crate::pie_forms::EXTENSION, "json"];
+            let title = if name.is_some() {
+                "Export Pie"
+            } else {
+                "Import Pie"
+            };
+            let d = D::new()
+                .set_title(title)
+                .set_directory(folder)
+                .add_filter("Operandi pie", &types);
+            save_or_pick(d, name)
+        }
+        Choose::IconFile { folder } => {
+            let types: Vec<String> = ["png", "jpg", "jpeg", "svg"]
+                .iter()
+                .flat_map(|e| [e.to_string(), e.to_ascii_uppercase()])
+                .collect();
+            save_or_pick(
+                D::new()
                     .set_title("Choose Icon")
                     .set_directory(folder)
-                    .add_filter("PNG, JPEG or SVG picture", &types)
-                    .pick_file();
-                Box::pin(async move { path(f.await) })
-            }
-            Choose::Script { folder } => {
-                let f = D::new()
-                    .set_title("Run Script")
-                    .set_directory(folder)
-                    .add_filter("Python scripts", &["py", "PY"])
-                    .pick_file();
-                Box::pin(async move { path(f.await) })
-            }
-            Choose::NodeGraph { folder } => {
-                let f = D::new()
-                    .set_title("Import Node Material")
-                    .set_directory(folder)
-                    .add_filter("Node graphs", &["json", "JSON"])
-                    .pick_file();
-                Box::pin(async move { path(f.await) })
-            }
-            Choose::LoadColorScheme { folder } => {
-                let f = D::new()
-                    .set_title("Import Color Scheme")
-                    .set_directory(folder)
-                    .add_filter("Color schemes", &["json", "JSON"])
-                    .pick_file();
-                Box::pin(async move { path(f.await) })
-            }
-            Choose::SaveColorScheme { folder, name } => {
-                let f = D::new()
-                    .set_title("Export Color Scheme")
-                    .set_directory(folder)
-                    .set_file_name(name)
-                    .add_filter("Color schemes", &["json"])
-                    .save_file();
-                Box::pin(async move { path(f.await) })
-            }
-            Choose::RenderImage { folder, name } => {
-                let f = D::new()
-                    .set_title("Save Image")
-                    .set_directory(folder)
-                    .set_file_name(name)
-                    .add_filter("PNG", &["png"])
-                    .add_filter("JPEG", &["jpg", "jpeg"])
-                    .save_file();
-                Box::pin(async move { path(f.await) })
-            }
-            Choose::ViewerSave {
-                folder,
-                name,
-                format,
-            } => {
-                let f = D::new()
-                    .set_title("Save Image")
-                    .set_directory(folder)
-                    .set_file_name(name)
-                    .add_filter(format.label(), &[format.extension()])
-                    .save_file();
-                Box::pin(async move { path(f.await) })
-            }
-            Choose::ViewerLoad { folder } => {
-                let types: Vec<String> = crate::image_viewer::LOAD_EXTENSIONS
-                    .iter()
-                    .flat_map(|e| [e.to_string(), e.to_ascii_uppercase()])
-                    .collect();
-                let f = D::new()
+                    .add_filter("PNG, JPEG or SVG picture", &types),
+                None,
+            )
+        }
+        other => asset_panel(other),
+    }
+}
+
+/// The panel for rigs, scripts, kits, node graphs, colour schemes,
+/// renders and presets to save; anything else goes on to `material_panel`.
+fn asset_panel(request: Choose) -> Answer {
+    use rfd::AsyncFileDialog as D;
+    let path = |h: Option<rfd::FileHandle>| h.map(|h| h.path().to_path_buf());
+    match request {
+        Choose::RigFile {
+            folder,
+            title,
+            name,
+            filter,
+            extension,
+        } => {
+            let d = D::new()
+                .set_title(title)
+                .set_directory(folder)
+                .add_filter(filter, &[extension]);
+            save_or_pick(d, name)
+        }
+        Choose::KeyMapFile { folder, name } => {
+            let d = D::new().set_directory(folder);
+            let d = if name.is_some() {
+                d.set_title("Export Key Map")
+                    .add_filter("Key maps", &["json"])
+            } else {
+                d.set_title("Import Key Map")
+                    .add_filter("Key maps", &["json", "cfg", "xml", "CFG", "XML"])
+            };
+            save_or_pick(d, name)
+        }
+        Choose::Script { folder } => save_or_pick(
+            D::new()
+                .set_title("Run Script")
+                .set_directory(folder)
+                .add_filter("Python scripts", &["py", "PY"]),
+            None,
+        ),
+        Choose::KitPackage { folder } => save_or_pick(
+            D::new()
+                .set_title("Install Kit")
+                .set_directory(folder)
+                .add_filter("Kit packages", &["opkit", "OPKIT", "zip", "ZIP"]),
+            None,
+        ),
+        Choose::NodeGraph { folder } => save_or_pick(
+            D::new()
+                .set_title("Import Node Material")
+                .set_directory(folder)
+                .add_filter("Node graphs", &["json", "JSON"]),
+            None,
+        ),
+        Choose::LoadColorScheme { folder } => save_or_pick(
+            D::new()
+                .set_title("Import Color Scheme")
+                .set_directory(folder)
+                .add_filter("Color schemes", &["json", "JSON"]),
+            None,
+        ),
+        Choose::SaveColorScheme { folder, name } => {
+            let f = D::new()
+                .set_title("Export Color Scheme")
+                .set_directory(folder)
+                .set_file_name(name)
+                .add_filter("Color schemes", &["json"])
+                .save_file();
+            Box::pin(async move { path(f.await) })
+        }
+        Choose::RenderImage { folder, name } => {
+            let f = D::new()
+                .set_title("Save Image")
+                .set_directory(folder)
+                .set_file_name(name)
+                .add_filter("PNG", &["png"])
+                .add_filter("JPEG", &["jpg", "jpeg"])
+                .save_file();
+            Box::pin(async move { path(f.await) })
+        }
+        Choose::ViewerSave {
+            folder,
+            name,
+            format,
+        } => {
+            let f = D::new()
+                .set_title("Save Image")
+                .set_directory(folder)
+                .set_file_name(name)
+                .add_filter(format.label(), &[format.extension()])
+                .save_file();
+            Box::pin(async move { path(f.await) })
+        }
+        Choose::ViewerLoad { folder } => {
+            let types: Vec<String> = crate::image_viewer::LOAD_EXTENSIONS
+                .iter()
+                .flat_map(|e| [e.to_string(), e.to_ascii_uppercase()])
+                .collect();
+            save_or_pick(
+                D::new()
                     .set_title("Load Image")
                     .set_directory(folder)
-                    .add_filter("Pictures (PNG, JPEG, TIFF, OpenEXR, HDR, TGA, BMP)", &types)
-                    .pick_file();
-                Box::pin(async move { path(f.await) })
+                    .add_filter("Pictures (PNG, JPEG, TIFF, OpenEXR, HDR, TGA, BMP)", &types),
+                None,
+            )
+        }
+        Choose::SavePreset {
+            folder,
+            name,
+            title,
+        } => {
+            let f = D::new()
+                .set_title(title)
+                .set_directory(folder)
+                .set_file_name(name)
+                .add_filter(
+                    "Operandi preset",
+                    &[operandi_core::preset::PRESET_EXTENSION],
+                )
+                .save_file();
+            Box::pin(async move { path(f.await) })
+        }
+        Choose::SaveEnvironmentPreset { folder, name } => {
+            let f = D::new()
+                .set_title("Save Environment Preset")
+                .set_directory(folder)
+                .set_file_name(name)
+                .add_filter(
+                    "Operandi environment preset",
+                    &[operandi_core::preset::ENVIRONMENT_PRESET_EXTENSION],
+                )
+                .save_file();
+            Box::pin(async move { path(f.await) })
+        }
+        other => material_panel(other),
+    }
+}
+
+/// The panel for presets to load, materials, baked and painted images,
+/// UV layouts and folders.
+fn material_panel(request: Choose) -> Answer {
+    use rfd::AsyncFileDialog as D;
+    let path = |h: Option<rfd::FileHandle>| h.map(|h| h.path().to_path_buf());
+    match request {
+        Choose::LoadPreset { folder } => {
+            let ext = operandi_core::preset::PRESET_EXTENSION;
+            let env = operandi_core::preset::ENVIRONMENT_PRESET_EXTENSION;
+            let f = D::new()
+                .set_title("Load Preset")
+                .set_directory(folder)
+                .add_filter(
+                    "Operandi preset",
+                    &[
+                        ext,
+                        &ext.to_ascii_uppercase(),
+                        env,
+                        &env.to_ascii_uppercase(),
+                    ],
+                )
+                .pick_file();
+            Box::pin(async move { path(f.await) })
+        }
+        Choose::MaterialX { folder } => save_or_pick(
+            D::new()
+                .set_title("Import MaterialX")
+                .set_directory(folder)
+                .add_filter("MaterialX", &["mtlx", "MTLX"]),
+            None,
+        ),
+        Choose::SaveMaterialX { folder, name } => {
+            let f = D::new()
+                .set_title("Export Material as MaterialX")
+                .set_directory(folder)
+                .set_file_name(name)
+                .add_filter("MaterialX", &["mtlx"])
+                .save_file();
+            Box::pin(async move { path(f.await) })
+        }
+        Choose::SaveImage {
+            folder,
+            name,
+            title,
+        } => {
+            let f = D::new()
+                .set_title(title)
+                .set_directory(folder)
+                .set_file_name(name)
+                .add_filter("PNG", &["png"])
+                .save_file();
+            Box::pin(async move { path(f.await) })
+        }
+        Choose::SaveUvLayout { folder, name, eps } => {
+            let (label, ext) = if eps { ("EPS", "eps") } else { ("SVG", "svg") };
+            let f = D::new()
+                .set_title(format!("Export UVs to {label}"))
+                .set_directory(folder)
+                .set_file_name(name)
+                .add_filter(label, &[ext])
+                .save_file();
+            Box::pin(async move { path(f.await) })
+        }
+        Choose::LoadTexture { folder } => save_or_pick(
+            D::new()
+                .set_title("Pad Texture to UVs")
+                .set_directory(folder)
+                .add_filter("PNG picture", &["png", "PNG"]),
+            None,
+        ),
+        #[cfg(feature = "painting")]
+        Choose::SavePaintImage { folder, name } => {
+            use operandi_core::paint::pixels::FileType;
+            // The suggested name's type first: macOS offers the first
+            // filter's types.
+            let first = FileType::of(Path::new(&name)).unwrap_or(FileType::Png);
+            let mut d = D::new()
+                .set_title("Save Image")
+                .set_directory(folder)
+                .set_file_name(&name)
+                .add_filter(first.label(), &[first.extension()]);
+            for t in FileType::ALL.into_iter().filter(|t| *t != first) {
+                d = d.add_filter(t.label(), &[t.extension()]);
             }
-            Choose::SavePreset {
-                folder,
-                name,
-                title,
-            } => {
-                let f = D::new()
-                    .set_title(title)
-                    .set_directory(folder)
-                    .set_file_name(name)
-                    .add_filter(
-                        "Operandi preset",
-                        &[operandi_core::preset::PRESET_EXTENSION],
-                    )
-                    .save_file();
-                Box::pin(async move { path(f.await) })
-            }
-            Choose::SaveEnvironmentPreset { folder, name } => {
-                let f = D::new()
-                    .set_title("Save Environment Preset")
-                    .set_directory(folder)
-                    .set_file_name(name)
-                    .add_filter(
-                        "Operandi environment preset",
-                        &[operandi_core::preset::ENVIRONMENT_PRESET_EXTENSION],
-                    )
-                    .save_file();
-                Box::pin(async move { path(f.await) })
-            }
-            Choose::LoadPreset { folder } => {
-                let ext = operandi_core::preset::PRESET_EXTENSION;
-                let env = operandi_core::preset::ENVIRONMENT_PRESET_EXTENSION;
-                let f = D::new()
-                    .set_title("Load Preset")
-                    .set_directory(folder)
-                    .add_filter(
-                        "Operandi preset",
-                        &[
-                            ext,
-                            &ext.to_ascii_uppercase(),
-                            env,
-                            &env.to_ascii_uppercase(),
-                        ],
-                    )
-                    .pick_file();
-                Box::pin(async move { path(f.await) })
-            }
-            Choose::MaterialX { folder } => {
-                let f = D::new()
-                    .set_title("Import MaterialX")
-                    .set_directory(folder)
-                    .add_filter("MaterialX", &["mtlx", "MTLX"])
-                    .pick_file();
-                Box::pin(async move { path(f.await) })
-            }
-            Choose::SaveMaterialX { folder, name } => {
-                let f = D::new()
-                    .set_title("Export Material as MaterialX")
-                    .set_directory(folder)
-                    .set_file_name(name)
-                    .add_filter("MaterialX", &["mtlx"])
-                    .save_file();
-                Box::pin(async move { path(f.await) })
-            }
-            Choose::SaveImage {
-                folder,
-                name,
-                title,
-            } => {
-                let f = D::new()
-                    .set_title(title)
-                    .set_directory(folder)
-                    .set_file_name(name)
-                    .add_filter("PNG", &["png"])
-                    .save_file();
-                Box::pin(async move { path(f.await) })
-            }
-            Choose::SaveUvLayout { folder, name, eps } => {
-                let (label, ext) = if eps { ("EPS", "eps") } else { ("SVG", "svg") };
-                let f = D::new()
-                    .set_title(format!("Export UVs to {label}"))
-                    .set_directory(folder)
-                    .set_file_name(name)
-                    .add_filter(label, &[ext])
-                    .save_file();
-                Box::pin(async move { path(f.await) })
-            }
-            Choose::LoadTexture { folder } => {
-                let f = D::new()
-                    .set_title("Pad Texture to UVs")
-                    .set_directory(folder)
-                    .add_filter("PNG picture", &["png", "PNG"])
-                    .pick_file();
-                Box::pin(async move { path(f.await) })
-            }
-            #[cfg(feature = "painting")]
-            Choose::SavePaintImage { folder, name } => {
-                use operandi_core::paint::pixels::FileType;
-                // The suggested name's type first: macOS offers the first
-                // filter's types.
-                let first = FileType::of(Path::new(&name)).unwrap_or(FileType::Png);
-                let mut d = D::new()
-                    .set_title("Save Image")
-                    .set_directory(folder)
-                    .set_file_name(&name)
-                    .add_filter(first.label(), &[first.extension()]);
-                for t in FileType::ALL.into_iter().filter(|t| *t != first) {
-                    d = d.add_filter(t.label(), &[t.extension()]);
-                }
-                let f = d.save_file();
-                Box::pin(async move { path(f.await) })
-            }
-            Choose::Folder { folder, title } => {
-                let f = D::new()
-                    .set_title(title)
-                    .set_directory(folder)
-                    .set_can_create_directories(true)
-                    .pick_folder();
-                Box::pin(async move { path(f.await) })
-            }
-        };
-    Pending { purpose, future }
+            let f = d.save_file();
+            Box::pin(async move { path(f.await) })
+        }
+        Choose::Folder { folder, title } => {
+            let f = D::new()
+                .set_title(title)
+                .set_directory(folder)
+                .set_can_create_directories(true)
+                .pick_folder();
+            Box::pin(async move { path(f.await) })
+        }
+        // scene_panel and asset_panel answered the rest: never reached,
+        // but a cancelled panel is a safe answer.
+        _ => Box::pin(async { None }),
+    }
 }
 
 /// Split a suggested path into the folder to start in and the file name.
 /// A path ending in a separator (or naming an existing folder) is a folder.
-pub(super) fn split(suggested: &str) -> (PathBuf, String) {
+pub(crate) fn split(suggested: &str) -> (PathBuf, String) {
     let path = Path::new(suggested);
     if suggested.ends_with('/') || path.is_dir() {
         return (path.to_path_buf(), String::new());
@@ -597,11 +698,11 @@ pub(super) fn split(suggested: &str) -> (PathBuf, String) {
     (folder, name)
 }
 
-impl super::Operandi {
+impl crate::Operandi {
     /// Ask for a path. Returns false when there is no panel (the caller shows
     /// its typed-path dialog instead). The answer arrives through `chosen`,
     /// now for a stand-in, or from `poll_choice` for the native sheet.
-    pub(super) fn choose(&mut self, request: Choose, purpose: Purpose) -> bool {
+    pub(crate) fn choose(&mut self, request: Choose, purpose: Purpose) -> bool {
         #[cfg(test)]
         if let Some(answer) = &self.held_panel {
             if self.choosing.is_none() {
@@ -626,7 +727,7 @@ impl super::Operandi {
     }
 
     /// Called every frame: finish a native panel once it closes.
-    pub(super) fn poll_choice(&mut self, ctx: &eframe::egui::Context) {
+    pub(crate) fn poll_choice(&mut self, ctx: &eframe::egui::Context) {
         let Some(pending) = &mut self.choosing else {
             return;
         };
@@ -637,6 +738,11 @@ impl super::Operandi {
                 self.choosing = None;
                 match answer {
                     Some(path) => self.chosen(purpose, path),
+                    // The panel was answered but handed over no file (our
+                    // rfd patch, vendor/rfd/OPERANDI-PATCH.md).
+                    None if rfd::operandi::take_unreadable_choice() => {
+                        self.choice_unreadable(purpose)
+                    }
                     None => self.choice_cancelled(purpose),
                 }
                 ctx.request_repaint();
@@ -653,9 +759,50 @@ impl super::Operandi {
         let _ = purpose;
     }
 
+    /// The panel was answered with a file macOS couldn't hand over: an
+    /// online-only Dropbox or iCloud Drive file it failed to download
+    /// (2026-11-29; this used to crash the app). Nothing happens, as for
+    /// Cancel, and a dialog says why.
+    fn choice_unreadable(&mut self, purpose: Purpose) {
+        self.choice_cancelled(purpose);
+        self.status = "The file panel didn't hand over the chosen file".into();
+        self.report_file_error(
+            "Couldn't Use the Chosen File",
+            "macOS didn't hand over the file you chose, so nothing was opened \
+             or saved.\n\nIf it's an online-only file in Dropbox or iCloud \
+             Drive, download it first (in Finder: right-click it and choose \
+             Make Available Offline), then choose it again."
+                .into(),
+        );
+    }
+
+    /// Open and Import refuse a file of 0 bytes with a dialog that says
+    /// why. That's what an online-only Dropbox file is on disk until it's
+    /// downloaded (Leo, 2026-11-29), and there is nothing in it to open.
+    pub(crate) fn refuse_empty_file(&mut self, verb: &str, path: &Path) -> bool {
+        let empty = std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.len() == 0);
+        if !empty {
+            return false;
+        }
+        self.status = format!("{verb} {}: the file is empty", path.display());
+        self.report_file_error(
+            verb,
+            format!(
+                "Couldn't {} {}: the file is empty (0 bytes).\n\nIf it's an \
+                 online-only file in Dropbox or iCloud Drive, download it first \
+                 (in Finder: right-click it and choose Make Available Offline), \
+                 then try again.",
+                verb.to_lowercase(),
+                path.display()
+            ),
+        );
+        true
+    }
+
     fn chosen(&mut self, purpose: Purpose, path: PathBuf) {
         use crate::project_files::{REFERENCES, SOURCE_IMAGES};
         match purpose {
+            Purpose::AnimFolder => self.anim_dialog_folder(&path),
             Purpose::SaveAs => {
                 if self.save(path)
                     && let Some(action) = self.pending.take()
@@ -665,11 +812,13 @@ impl super::Operandi {
             }
             Purpose::Open => self.open(path),
             Purpose::Import => {
-                self.import_into_current(&path, crate::import_into::ImportKinds::default(), None);
+                self.import_from_menu(&path, crate::import_into::ImportKinds::default(), None);
             }
+            Purpose::AddReference => self.add_reference(&path),
             Purpose::Export(format) => {
                 self.export_to(path, format);
             }
+            Purpose::ExportOverrides { full } => self.export_overrides_to(&path, full),
             Purpose::SetProject => match operandi_core::Project::open(&path) {
                 Ok(project) => self.set_project(project),
                 Err(error) => self.status = error,
@@ -700,10 +849,12 @@ impl super::Operandi {
             // Not copied either: captures are often gigabytes.
             Purpose::SplatFile(item) => self.splat_file_chosen(item, path),
             Purpose::BakeSplats(item) => self.bake_splats_to(item, path),
+            Purpose::BakeSplatSequence(item) => self.bake_splat_sequence_to(item, path),
             Purpose::PreviewImage => self.preview_save_to(path),
             Purpose::ViewerSave(d) => self.viewer_save_to(&path, d),
             Purpose::ViewerLoad => self.viewer_load(&path),
             Purpose::RecentFramesFolder => self.set_recent_frames_folder(Some(path)),
+            Purpose::KitLibraryFolder(i) => self.kit_library_folder_chosen(i, path),
             Purpose::ImportColorScheme => self.import_color_scheme(&path),
             Purpose::ExportColorScheme => self.export_color_scheme(path),
             Purpose::Photometry(item) => {
@@ -725,8 +876,10 @@ impl super::Operandi {
             Purpose::LoadPreset(group) => self.load_preset_from(path, group, true),
             Purpose::ImportNodeGraph(selected) => self.import_node_graph_from(&path, selected),
             Purpose::RunScript => self.python_run_file(&path),
+            Purpose::InstallKit => self.ask_install_kit(&path),
             Purpose::ExportPie => self.export_pie_chosen(path),
             Purpose::ImportPie => self.import_pie_chosen(path),
+            Purpose::KeyMapFile(save) => self.key_map_file_chosen(save, &path),
             Purpose::FormIcon => self.form_icon_chosen(path),
             Purpose::ImportMaterialX(beside) => self.import_materialx_from(&path, beside),
             Purpose::ExportMaterialX(node) => self.export_materialx_to(path, node),
@@ -735,6 +888,7 @@ impl super::Operandi {
             }
             Purpose::WorkbenchIcon => self.workbench_icon_chosen(&path),
             Purpose::BakeTo => self.bake_to(&path),
+            Purpose::RigFile(line) => self.rig_file_chosen(line, &path),
             Purpose::PadTexture => self.pad_texture(&path),
             #[cfg(feature = "painting")]
             Purpose::PaintImage(tab, image) => self.paint_image_chosen(tab, image, path),
@@ -862,6 +1016,44 @@ mod tests {
                 .iter()
                 .any(|extension| extension.eq_ignore_ascii_case("opscene"))
         );
+    }
+
+    /// Leo (2026-11-29): choosing an online-only Dropbox file crashed the
+    /// app. A panel answered without a file now changes nothing and says
+    /// why instead.
+    #[test]
+    fn a_panel_answer_without_a_file_explains_itself_and_changes_nothing() {
+        let mut a = crate::Operandi::empty();
+        let before = a.editor.scene.clone();
+        a.choice_unreadable(Purpose::Open);
+        let error = a.file_error.as_ref().expect("a dialog explains it");
+        assert!(error.1.contains("Dropbox"), "{}", error.1);
+        assert!(a.path.is_none());
+        assert_eq!(a.editor.scene, before);
+        // No panel has failed here, so the flag is clear.
+        assert!(!rfd::operandi::take_unreadable_choice());
+    }
+
+    /// Leo (2026-11-29): an online-only Dropbox file is 0 bytes on disk.
+    /// Opening or importing one says so and leaves the scene alone.
+    #[test]
+    fn opening_or_importing_an_empty_file_says_why() {
+        let dir = std::env::temp_dir().join(format!("operandi-empty-open-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for name in ["empty.opscene", "empty.lxo", "empty.obj"] {
+            let path = dir.join(name);
+            std::fs::write(&path, b"").unwrap();
+            let mut a = crate::Operandi::empty();
+            let before = a.editor.scene.clone();
+            a.open(path.clone());
+            let error = a.file_error.take().expect("Open explains it");
+            assert!(error.1.contains("empty (0 bytes)"), "{name}: {}", error.1);
+            assert!(a.import_job.is_none() && a.path.is_none(), "{name}");
+            assert!(!a.import_into_current(&path, Default::default(), None));
+            assert!(a.file_error.is_some(), "{name}: Import explains it");
+            assert_eq!(a.editor.scene, before, "{name}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

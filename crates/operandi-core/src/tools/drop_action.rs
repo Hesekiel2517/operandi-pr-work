@@ -205,7 +205,7 @@ fn parent_world(scene: &Scene, id: u64) -> Result<DMat4> {
 impl Scene {
     /// Give item `id` the world matrix `world` by solving its local
     /// transform under its current parent (rotation kept in the item's own
-    /// rotation order). Refuses when that would need shear.
+    /// rotation order). A lean goes into its shear (item_shear.rs).
     pub fn set_world_matrix(&mut self, id: u64, world: DMat4) -> Result<()> {
         self.refuse_locked(&[id])?;
         let parent = parent_world(self, id)?;
@@ -228,9 +228,23 @@ impl Scene {
                 .to_cols_array()
                 .iter()
                 .fold(1., |a: f64, &b| a.max(b));
-        if !transform.matrix().abs_diff_eq(local, tolerance) || !transform.matrix().is_finite() {
-            return Err("This would need shear under the item's parent".into());
+        if !transform.matrix().is_finite() {
+            return Err("The item's new place isn't finite".into());
         }
+        // A leaning item that only moves keeps its other channels exactly.
+        let moved = Transform {
+            translation,
+            ..self.items[index].transform.clone()
+        };
+        let transform = if transform.matrix().abs_diff_eq(local, tolerance) {
+            transform
+        } else if moved.matrix().abs_diff_eq(local, tolerance) {
+            moved
+        } else {
+            // The plain channels can't hold it: the item leans.
+            crate::item_shear::from_matrix(local, &self.items[index].transform)
+                .ok_or("The item would be squashed flat")?
+        };
         self.items[index].transform = transform;
         Ok(())
     }
@@ -322,10 +336,12 @@ impl Scene {
 
     /// DA-14..17, DA-26..28: world-space match; the source's parent stays.
     fn drop_match(&mut self, action: DropAction, source: u64, destination: u64) -> Result<()> {
-        let (s_scale, s_rot, s_pos) = self.world_matrix(source)?.to_scale_rotation_translation();
-        let (d_scale, d_rot, d_pos) = self
-            .world_matrix(destination)?
-            .to_scale_rotation_translation();
+        let (s_world, d_world) = (self.world_matrix(source)?, self.world_matrix(destination)?);
+        if let Some(world) = leaning_match(action, s_world, d_world) {
+            return self.set_world_matrix(source, world);
+        }
+        let (s_scale, s_rot, s_pos) = s_world.to_scale_rotation_translation();
+        let (d_scale, d_rot, d_pos) = d_world.to_scale_rotation_translation();
         let (scale, rotation, position) = match action {
             DropAction::Match => (d_scale, d_rot, d_pos),
             DropAction::MatchPosition => (s_scale, s_rot, d_pos),
@@ -356,7 +372,13 @@ impl Scene {
         let (_, f_rot, f_pos) = frame.to_scale_rotation_translation();
         let source_world = match action {
             DropAction::InsertInPlace => s_world,
-            _ => DMat4::from_scale_rotation_translation(s_scale, f_rot, f_pos),
+            // The frame's turn and place, the source's own size and lean.
+            _ => match leaning_pair(s_world, frame) {
+                Some(((_, shape), (turn, _))) => {
+                    crate::item_shear::placed(turn * shape, frame.w_axis.truncate())
+                }
+                None => DMat4::from_scale_rotation_translation(s_scale, f_rot, f_pos),
+            },
         };
         // Hierarchy: source into the destination's old slot under its old
         // parent, destination under the source.
@@ -376,7 +398,19 @@ impl Scene {
     /// it by the smallest rotation taking its world +Y onto the normal
     /// (DA-Q6).
     fn place(&mut self, source: u64, point: DVec3, normal: Option<DVec3>) -> Result<()> {
-        let (scale, mut rotation, _) = self.world_matrix(source)?.to_scale_rotation_translation();
+        let world = self.world_matrix(source)?;
+        if crate::item_shear::leans(world) {
+            // A leaning item keeps its lean: only moved, and turned whole.
+            let mut linear = glam::DMat3::from_mat4(world);
+            if let (Some(n), Some((turn, _))) = (normal, crate::item_shear::turn_and_shape(world)) {
+                let up = turn * DVec3::Y;
+                linear =
+                    glam::DMat3::from_quat(DQuat::from_rotation_arc(up.normalize(), n.normalize()))
+                        * linear;
+            }
+            return self.set_world_matrix(source, crate::item_shear::placed(linear, point));
+        }
+        let (scale, mut rotation, _) = world.to_scale_rotation_translation();
         if let Some(n) = normal {
             let up = rotation * DVec3::Y;
             rotation =
@@ -387,4 +421,31 @@ impl Scene {
             DMat4::from_scale_rotation_translation(scale, rotation, point),
         )
     }
+}
+
+/// A matrix's turn and its shape (`item_shear::turn_and_shape`).
+type TurnAndShape = (glam::DMat3, glam::DMat3);
+
+/// Both matrices as (turn, shape) when either leans (item_shear.rs);
+/// `None` when neither does, and the plain channels say it all.
+fn leaning_pair(a: DMat4, b: DMat4) -> Option<(TurnAndShape, TurnAndShape)> {
+    use crate::item_shear::{leans, turn_and_shape};
+    if !leans(a) && !leans(b) {
+        return None;
+    }
+    Some((turn_and_shape(a)?, turn_and_shape(b)?))
+}
+
+/// A Match's result in the world when the source or the destination
+/// leans: position, turn and shape (size and lean) each come from one of
+/// them whole. `None` when neither leans.
+fn leaning_match(action: DropAction, source: DMat4, destination: DMat4) -> Option<DMat4> {
+    let ((s_turn, s_shape), (d_turn, d_shape)) = leaning_pair(source, destination)?;
+    let (s_pos, d_pos) = (source.w_axis.truncate(), destination.w_axis.truncate());
+    Some(match action {
+        DropAction::Match => destination,
+        DropAction::MatchPosition => crate::item_shear::placed(s_turn * s_shape, d_pos),
+        DropAction::MatchRotation => crate::item_shear::placed(d_turn * s_shape, s_pos),
+        _ => crate::item_shear::placed(s_turn * d_shape, s_pos),
+    })
 }

@@ -1,9 +1,9 @@
 //! Falloff batch 5 (falloff spec 2026-11-15): Noise and Image in Tool
 //! Properties, the Image picture stamping weights (FO-50, FO-54).
-use super::tests::box_app;
-use super::*;
 use crate::falloff_panel::{FalloffFields, FalloffP};
+use crate::tests::box_app;
 use crate::tool_form::{Item, ToolFields};
+use crate::*;
 use operandi_core::{ImageFalloff, NoiseFalloff};
 
 fn rows(a: &Operandi) -> Vec<String> {

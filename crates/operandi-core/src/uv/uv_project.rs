@@ -13,22 +13,27 @@
 //!
 //! Atlas and Atlas 2 (UVT-16/17) are the xatlas port, built separately.
 //!
-//! Provisional (docs/SPECIFICATION_QUESTIONS.md UVT-Q02, UVT-Q09,
-//! UVT-P01..P04): starting values Planar on Y; Automatic keeps the aspect,
-//! the longer side spanning the tile from its lower-left corner (Planar,
-//! Cubic, View) while Cylindrical and Spherical fill 0..1 in V over the
-//! selection's height; points are measured in the item's own space (View:
-//! world space, as the view sees them).
+//! Planar and Cubic Automatic fill each axis independently (UVT-331/334).
+//! Cylindrical fits the selection's height in V, and Spherical uses latitude.
+//! Project can measure in world or item space. Project from View uses world
+//! space and keeps the screen-space aspect when fitting the result.
 use crate::topology::edge_key;
-use crate::uv_tools::Axis3;
+use crate::uv_tools::{Axis3, DEFAULT_UV_MAP, target_uv_map};
 use crate::{Mesh, Mode, Result, Scene};
 use glam::{DMat3, DMat4, DVec2, DVec3};
 use std::collections::BTreeSet;
 
+/// UV coordinates of the tile's centre.
+const TILE_CENTER: DVec2 = DVec2::splat(0.5);
+/// Minimum usable length for divisors in the existing Manual and angular frames.
+const MIN_FRAME_LENGTH: f64 = 1e-12;
+/// Smallest Automatic frame height for angular projection.
+const MIN_RADIAL_HEIGHT: f64 = 1e-9;
+
 /// Projection Type (UVT-10 order; Atlas types come later).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum ProjectionKind {
-    /// UVT-Q02 (build guess): the starting type.
+    /// UVT-330: the starting type.
     #[default]
     Planar,
     Cylindrical,
@@ -83,12 +88,15 @@ impl ProjectionKind {
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct ProjectOptions {
-    /// The map written; `None` is the mesh's selected map ("Texture" made
-    /// when there is none, UVT-01).
+    /// The map written; an unspecified name starts at "Texture" (UVT-330).
     #[serde(skip)]
     pub uv_map: Option<String>,
+    /// Allow creating the named map when the mesh does not have it.
+    pub create_new_map: bool,
+    /// Measure using the item's complete scene transform.
+    pub world_space: bool,
     pub kind: ProjectionKind,
-    /// UVT-Q02 (build guess): Y.
+    /// UVT-330: Y.
     pub axis: Axis3,
     /// Settings: Automatic (false) sizes the shape to the selection's
     /// bounds; Manual (true) uses Size, Center and Rotation.
@@ -105,8 +113,13 @@ pub struct ProjectOptions {
 }
 impl Default for ProjectOptions {
     fn default() -> Self {
+        // UVT-330 defaults shown in the existing Tool Properties rows (UIC-117).
+        const ATLAS_SEGMENTS: u32 = 6;
+        const ATLAS_ITERATIONS: u32 = 2;
         Self {
-            uv_map: None,
+            uv_map: Some(DEFAULT_UV_MAP.into()),
+            create_new_map: true,
+            world_space: true,
             kind: ProjectionKind::Planar,
             axis: Axis3::Y,
             manual: false,
@@ -114,13 +127,18 @@ impl Default for ProjectOptions {
             center: DVec3::ZERO,
             rotation: DVec3::ZERO,
             seam_angle: 0.,
-            atlas: Default::default(),
+            atlas: crate::uv_charts::AtlasChartOptions {
+                orientation: true,
+                segments: ATLAS_SEGMENTS,
+                iterations: ATLAS_ITERATIONS,
+                ..Default::default()
+            },
         }
     }
 }
 impl ProjectOptions {
     pub fn validate(&self) -> Result<()> {
-        if !self.size.is_finite() || self.size.min_element() <= 1e-12 {
+        if !self.size.is_finite() || self.size.min_element() <= MIN_FRAME_LENGTH {
             return Err("Project Size must be more than zero on every axis".into());
         }
         if !self.center.is_finite() || !self.rotation.is_finite() || !self.seam_angle.is_finite() {
@@ -181,7 +199,7 @@ pub fn target_faces(scene: &Scene) -> Result<Vec<u32>> {
     let usable = |f: usize| !hidden.get(f).copied().unwrap_or(false) && !mesh.is_polyline(f);
     let s = &scene.selection;
     let chosen: Option<Vec<u32>> = match s.mode {
-        Mode::Polygon if !s.faces.is_empty() => Some(s.faces.clone()),
+        Mode::Polygon if !s.faces.is_empty() => Some(s.faces.to_vec()),
         Mode::Vertex if !s.vertices.is_empty() => {
             let on: BTreeSet<u32> = s.vertices.iter().copied().collect();
             Some(
@@ -209,7 +227,10 @@ pub fn target_faces(scene: &Scene) -> Result<Vec<u32>> {
         _ => None,
     };
     let faces: Vec<u32> = match chosen {
-        Some(list) => list.into_iter().filter(|&f| usable(f as usize)).collect(),
+        Some(list) => list
+            .into_iter()
+            .filter(|&f| (f as usize) < mesh.faces.len() && usable(f as usize))
+            .collect(),
         None => (0..mesh.faces.len() as u32)
             .filter(|&f| usable(f as usize))
             .collect(),
@@ -220,22 +241,21 @@ pub fn target_faces(scene: &Scene) -> Result<Vec<u32>> {
     Ok(faces)
 }
 
-/// (side U, up along the axis, side V) for an axis, as `uv_tools`' Initial
-/// Projection frames.
+/// (U origin, up, U quarter turn) for the angular projections.
 fn axis_frame(axis: Axis3) -> (DVec3, DVec3, DVec3) {
     match axis {
         Axis3::X => (DVec3::Y, DVec3::X, DVec3::Z),
-        Axis3::Y => (DVec3::Z, DVec3::Y, DVec3::X),
+        // UVT-332: U starts at −Z and increases toward −X.
+        Axis3::Y => (DVec3::NEG_Z, DVec3::Y, DVec3::NEG_X),
         Axis3::Z => (DVec3::X, DVec3::Z, DVec3::Y),
     }
 }
 
-/// Planar U and V seen from the positive end of `axis` (as Unwrap's
-/// Planar Initial Projection, UV-Q22): Y is the Top view (U = X, V = −Z).
+/// Planar U and V. UVT-332 specifies +X and +Z for Axis Y.
 fn planar(p: DVec3, axis: Axis3) -> DVec2 {
     match axis {
         Axis3::X => DVec2::new(-p.z, p.y),
-        Axis3::Y => DVec2::new(p.x, -p.z),
+        Axis3::Y => DVec2::new(p.x, p.z),
         Axis3::Z => DVec2::new(p.x, p.y),
     }
 }
@@ -285,7 +305,7 @@ pub(crate) fn write_rows(
 }
 
 /// Scale and move `rows` so their bounds' longer side spans 0..1 from the
-/// tile's lower-left corner, aspect kept (UVT-Q09, build guess).
+/// tile's lower-left corner, keeping the view's aspect (UVT-19).
 fn fit_keep_aspect(rows: &mut [Vec<DVec2>]) {
     let (lo, hi) = rows
         .iter()
@@ -294,7 +314,7 @@ fn fit_keep_aspect(rows: &mut [Vec<DVec2>]) {
             (lo.min(p), hi.max(p))
         });
     let span = (hi - lo).max_element();
-    if span.is_nan() || span <= 1e-12 {
+    if span.is_nan() || span <= MIN_FRAME_LENGTH {
         return;
     }
     for p in rows.iter_mut().flatten() {
@@ -302,16 +322,16 @@ fn fit_keep_aspect(rows: &mut [Vec<DVec2>]) {
     }
 }
 
-/// A polygon's wrapped U values made continuous: one that straddles the
-/// seam gets 1 added to its low side, so it doesn't span the tile (UVT-12).
+/// Keep a polygon crossing the seam continuous on the low side (UVT-332).
 fn unwrap_seam(row: &mut [DVec2]) {
+    const HALF_TURN: f64 = 0.5;
     let (lo, hi) = row.iter().fold((f64::MAX, f64::MIN), |(lo, hi), p| {
         (lo.min(p.x), hi.max(p.x))
     });
-    if hi - lo > 0.5 {
+    if hi - lo > HALF_TURN {
         for p in row.iter_mut() {
-            if p.x < 0.5 {
-                p.x += 1.;
+            if p.x >= HALF_TURN {
+                p.x -= 1.;
             }
         }
     }
@@ -321,189 +341,345 @@ fn unwrap_seam(row: &mut [DVec2]) {
 pub fn project_mesh(scene: &Scene, faces: &[u32], o: &ProjectOptions) -> Result<Mesh> {
     o.validate()?;
     let item = scene.active().ok_or("Select a mesh")?;
-    let mesh = &item.mesh;
-    let map = crate::uv_tools::target_uv_map(mesh, o.uv_map.as_deref());
-    let corners = |f: u32| -> Vec<DVec3> {
-        mesh.faces[f as usize]
-            .vertices
-            .iter()
-            .map(|&v| mesh.vertices[v as usize])
-            .collect()
-    };
-    // The shape's frame: Manual's own, or the selection's bounds.
-    let (centre, size, turn) = if o.manual {
-        (o.center, o.size, rotation(o.rotation))
-    } else {
-        let (lo, hi) = bounds(faces.iter().flat_map(|&f| corners(f)));
-        (
-            (lo + hi) * 0.5,
-            (hi - lo).max(DVec3::splat(1e-9)),
-            DMat3::IDENTITY,
-        )
-    };
-    let local = |p: DVec3| turn.transpose() * (p - centre);
-    let seam = o.seam_angle.to_radians();
-    let tau = std::f64::consts::TAU;
-    let mut rows: Vec<Vec<DVec2>> = Vec::with_capacity(faces.len());
-    match o.kind {
-        ProjectionKind::Planar => {
-            for &f in faces {
-                rows.push(
-                    corners(f)
-                        .into_iter()
-                        .map(|p| planar(local(p), o.axis))
-                        .collect(),
-                );
-            }
-            if o.manual {
-                // Size spans the tile; Center lands on its middle.
-                let s = planar(size, o.axis).abs();
-                for p in rows.iter_mut().flatten() {
-                    *p = *p / s.max(DVec2::splat(1e-12)) + DVec2::splat(0.5);
-                }
-            } else {
-                fit_keep_aspect(&mut rows);
-            }
-        }
-        ProjectionKind::Cylindrical | ProjectionKind::Spherical => {
-            let (a, up, b) = axis_frame(o.axis);
-            let height = size.dot(up).abs().max(1e-12);
-            for &f in faces {
-                let pts: Vec<DVec3> = corners(f).into_iter().map(local).collect();
-                // Corners on the axis take the polygon's own direction.
-                let mid = pts.iter().sum::<DVec3>() / pts.len().max(1) as f64;
-                let angle_of = |p: DVec3| {
-                    let q = if (p - up * p.dot(up)).length() < 1e-9 {
-                        mid
-                    } else {
-                        p
-                    };
-                    let ang = q.dot(b).atan2(q.dot(a)) - seam;
-                    (ang / tau).rem_euclid(1.)
-                };
-                let mut row: Vec<DVec2> = pts
-                    .iter()
-                    .map(|&p| {
-                        let v = if o.kind == ProjectionKind::Cylindrical {
-                            p.dot(up) / height + 0.5
-                        } else {
-                            let r = p.length().max(1e-12);
-                            (p.dot(up) / r).clamp(-1., 1.).asin() / std::f64::consts::PI + 0.5
-                        };
-                        DVec2::new(angle_of(p), v)
-                    })
-                    .collect();
-                unwrap_seam(&mut row);
-                rows.push(row);
-            }
-        }
-        ProjectionKind::Cubic => {
-            // Each polygon along the direction it faces most, laid out so it
-            // reads the right way round from outside (UVT-14).
-            for &f in faces {
-                let pts: Vec<DVec3> = corners(f).into_iter().map(local).collect();
-                let n = turn.transpose() * mesh.normal(f as usize);
-                let k = n.abs().max_position();
-                let positive = n[k] >= 0.;
-                let row = pts
-                    .iter()
-                    .map(|&p| match (k, positive) {
-                        (0, true) => DVec2::new(-p.z, p.y),
-                        (0, false) => DVec2::new(p.z, p.y),
-                        (1, true) => DVec2::new(p.x, -p.z),
-                        (1, false) => DVec2::new(p.x, p.z),
-                        (_, true) => DVec2::new(p.x, p.y),
-                        (_, false) => DVec2::new(-p.x, p.y),
-                    })
-                    .collect();
-                rows.push(row);
-            }
-            if o.manual {
-                let s = size.max_element().max(1e-12);
-                for p in rows.iter_mut().flatten() {
-                    *p = *p / s + DVec2::splat(0.5);
-                }
-            } else {
-                fit_keep_aspect(&mut rows);
-            }
-        }
-        ProjectionKind::Barycentric => {
-            for &f in faces {
-                rows.push(barycentric(mesh.faces[f as usize].vertices.len()));
-            }
-        }
-        ProjectionKind::Atlas | ProjectionKind::Atlas2 => {
-            let o2 = crate::uv_charts::AtlasChartOptions {
-                fewer: o.kind == ProjectionKind::Atlas2,
-                ..o.atlas
-            };
-            let charted = crate::uv_charts::atlas_uvs(mesh, faces, &o2)?;
-            // Pack the charts alone (other polygons aren't obstacles: they
-            // keep their UVs and may overlap), at one scale.
-            let mut temp = Mesh {
-                vertices: mesh.vertices.clone(),
-                faces: mesh.faces.clone(),
-                ..Default::default()
-            };
-            let mut temp_rows: Vec<Vec<Option<DVec2>>> = mesh
-                .faces
-                .iter()
-                .map(|f| vec![None; f.vertices.len()])
-                .collect();
-            for (&f, row) in faces.iter().zip(&charted) {
-                temp_rows[f as usize] = row.iter().map(|&p| Some(p)).collect();
-            }
-            temp.uv_maps.insert("Atlas".into(), temp_rows);
-            let packed = crate::uv_tools::pack_mesh(
-                &temp,
-                "Atlas",
-                &[],
-                &[],
-                &crate::uv_tools::PackOptions {
-                    stretch: false,
-                    orient: o.kind == ProjectionKind::Atlas2,
-                    gaps: o2.relative_gap,
-                    // UVA-P04: charts pack by their boxes, so the live tool
-                    // stays quick (the shape packer's search is many
-                    // times slower on hundreds of charts).
-                    bounding_box: true,
-                    ..Default::default()
-                },
-            )?;
-            let packed = &packed.uv_maps["Atlas"];
-            for &f in faces {
-                rows.push(
-                    packed[f as usize]
-                        .iter()
-                        .map(|p| p.unwrap_or_default())
-                        .collect(),
-                );
-            }
-        }
+    let mesh: &Mesh = &item.mesh;
+    if faces.is_empty() {
+        return Err("No visible polygons to project".into());
     }
-    let out = write_rows(mesh, &map, faces, &rows)?;
+    if faces.iter().any(|&f| f as usize >= mesh.faces.len()) {
+        return Err("A polygon to project no longer exists".into());
+    }
+    let Some(map) = project_map(mesh, o) else {
+        return Ok(mesh.clone());
+    };
+    let transform = if o.world_space {
+        scene.world_matrix(item.id)?
+    } else {
+        DMat4::IDENTITY
+    };
+    let space = ProjectionSpace::new(mesh, transform);
+    let frame = || projection_frame(&space, faces, o);
+    let rows = match o.kind {
+        ProjectionKind::Planar => project_planar_rows(&space, faces, o, &frame()),
+        ProjectionKind::Cylindrical | ProjectionKind::Spherical => {
+            project_radial_rows(&space, faces, o, &frame())
+        }
+        ProjectionKind::Cubic => project_cubic_rows(&space, faces, o, &frame()),
+        ProjectionKind::Barycentric => faces.iter().map(|&f| barycentric(&space, f)).collect(),
+        ProjectionKind::Atlas | ProjectionKind::Atlas2 => project_atlas_rows(&space, faces, o)?,
+    };
+    let mut out = write_rows(mesh, &map, faces, &rows)?;
+    out.attributes.current_uv_map = Some(map);
     out.validate()?;
     Ok(out)
 }
 
-/// UVT-15: one polygon of `n` corners filling the tile. Quads hit the four
-/// corners, triangles take the bottom corners and the top middle, larger
-/// polygons sit on the tile's inscribed circle from its lower left.
-pub fn barycentric(n: usize) -> Vec<DVec2> {
-    match n {
-        4 => vec![
-            DVec2::new(0., 0.),
-            DVec2::new(1., 0.),
-            DVec2::new(1., 1.),
-            DVec2::new(0., 1.),
-        ],
-        3 => vec![DVec2::new(0., 0.), DVec2::new(1., 0.), DVec2::new(0.5, 1.)],
-        _ => (0..n)
-            .map(|i| {
-                let a = std::f64::consts::TAU * i as f64 / n as f64 - 0.75 * std::f64::consts::PI;
-                DVec2::new(0.5 + 0.5 * a.cos(), 0.5 + 0.5 * a.sin())
+fn project_map(mesh: &Mesh, o: &ProjectOptions) -> Option<String> {
+    let name = o.uv_map.as_deref().unwrap_or(DEFAULT_UV_MAP);
+    if o.create_new_map || mesh.uv_maps.contains_key(name) {
+        return Some(name.to_owned());
+    }
+    // Match Create UV Map: with creation off, a missing name uses the
+    // current map when there is one.
+    (!mesh.uv_maps.is_empty()).then(|| target_uv_map(mesh, None))
+}
+
+struct ProjectionSpace<'a> {
+    mesh: &'a Mesh,
+    transform: DMat4,
+    normal_transform: DMat3,
+}
+
+impl<'a> ProjectionSpace<'a> {
+    fn new(mesh: &'a Mesh, transform: DMat4) -> Self {
+        let DMat3 {
+            x_axis,
+            y_axis,
+            z_axis,
+        } = DMat3::from_mat4(transform);
+        // Cofactors transform oriented polygon normals, including through
+        // reflected or flattened items.
+        let normal_transform = DMat3::from_cols(
+            y_axis.cross(z_axis),
+            z_axis.cross(x_axis),
+            x_axis.cross(y_axis),
+        );
+        Self {
+            mesh,
+            transform,
+            normal_transform,
+        }
+    }
+
+    fn corners(&self, face: u32) -> impl Iterator<Item = DVec3> + '_ {
+        self.mesh.faces[face as usize].vertices.iter().map(|&v| {
+            self.transform
+                .transform_point3(self.mesh.vertices[v as usize])
+        })
+    }
+
+    fn normal(&self, face: u32) -> DVec3 {
+        self.normal_transform * self.mesh.normal(face as usize)
+    }
+}
+
+struct ProjectionFrame {
+    centre: DVec3,
+    size: DVec3,
+    turn: DMat3,
+}
+
+impl ProjectionFrame {
+    fn local(&self, p: DVec3) -> DVec3 {
+        self.turn.transpose() * (p - self.centre)
+    }
+}
+
+fn projection_frame(
+    space: &ProjectionSpace<'_>,
+    faces: &[u32],
+    o: &ProjectOptions,
+) -> ProjectionFrame {
+    // Manual uses its own frame. Automatic derives one from the selection's bounds.
+    if o.manual {
+        ProjectionFrame {
+            centre: o.center,
+            size: o.size,
+            turn: rotation(o.rotation),
+        }
+    } else {
+        let (lo, hi) = bounds(faces.iter().flat_map(|&f| space.corners(f)));
+        ProjectionFrame {
+            centre: lo + (hi - lo) * 0.5,
+            size: hi - lo,
+            turn: DMat3::IDENTITY,
+        }
+    }
+}
+
+/// Use each nonzero span independently. An edge-on projection lands at
+/// the middle of the tile on the collapsed axis.
+fn projection_divisor(span: DVec2) -> DVec2 {
+    span.map(|s| if s == 0. { 1. } else { s })
+}
+
+fn project_planar_rows(
+    space: &ProjectionSpace<'_>,
+    faces: &[u32],
+    o: &ProjectOptions,
+    frame: &ProjectionFrame,
+) -> Vec<Vec<DVec2>> {
+    let span = projection_divisor(planar(frame.size, o.axis).abs());
+    faces
+        .iter()
+        .map(|&f| {
+            space
+                .corners(f)
+                .map(|p| planar(frame.local(p), o.axis) / span + TILE_CENTER)
+                .collect()
+        })
+        .collect()
+}
+
+fn project_radial_rows(
+    space: &ProjectionSpace<'_>,
+    faces: &[u32],
+    o: &ProjectOptions,
+    frame: &ProjectionFrame,
+) -> Vec<Vec<DVec2>> {
+    let mut rows: Vec<Vec<DVec2>> = Vec::with_capacity(faces.len());
+    let seam = o.seam_angle.to_radians();
+    let tau = std::f64::consts::TAU;
+    let (a, up, b) = axis_frame(o.axis);
+    let min_height = if o.manual {
+        MIN_FRAME_LENGTH
+    } else {
+        MIN_RADIAL_HEIGHT
+    };
+    let height = frame.size.dot(up).abs().max(min_height);
+    for &f in faces {
+        let pts: Vec<DVec3> = space.corners(f).map(|p| frame.local(p)).collect();
+        // Corners on the axis take the polygon's own direction.
+        let mid = pts.iter().sum::<DVec3>() / pts.len().max(1) as f64;
+        let angle_of = |p: DVec3| {
+            let q = if (p - up * p.dot(up)).length() < MIN_RADIAL_HEIGHT {
+                mid
+            } else {
+                p
+            };
+            let ang = q.dot(b).atan2(q.dot(a)) - seam;
+            (ang / tau).rem_euclid(1.)
+        };
+        let mut row: Vec<DVec2> = pts
+            .iter()
+            .map(|&p| {
+                let v = if o.kind == ProjectionKind::Cylindrical {
+                    p.dot(up) / height + 0.5
+                } else {
+                    let r = p.length().max(MIN_FRAME_LENGTH);
+                    (p.dot(up) / r).clamp(-1., 1.).asin() / std::f64::consts::PI + 0.5
+                };
+                DVec2::new(angle_of(p), v)
             })
-            .collect(),
+            .collect();
+        unwrap_seam(&mut row);
+        rows.push(row);
+    }
+    rows
+}
+
+/// UVT-334: choose the closest of six faces and keep its outward winding.
+fn cubic(p: DVec3, axis: usize, positive: bool) -> DVec2 {
+    match (axis, positive) {
+        (0, true) => DVec2::new(-p.z, p.y),
+        (0, false) => DVec2::new(p.z, p.y),
+        (1, true) => DVec2::new(-p.x, p.z),
+        (1, false) => DVec2::new(p.x, p.z),
+        (_, true) => DVec2::new(p.x, p.y),
+        (_, false) => DVec2::new(-p.x, p.y),
+    }
+}
+
+fn project_cubic_rows(
+    space: &ProjectionSpace<'_>,
+    faces: &[u32],
+    o: &ProjectOptions,
+    frame: &ProjectionFrame,
+) -> Vec<Vec<DVec2>> {
+    faces
+        .iter()
+        .map(|&f| {
+            let normal = frame.turn.transpose() * space.normal(f);
+            let axis = normal.abs().max_position();
+            let positive = normal[axis] >= 0.;
+            let span = if o.manual {
+                DVec2::splat(frame.size.max_element())
+            } else {
+                // Every direction takes its two spans from the same 3D box.
+                projection_divisor(cubic(frame.size, axis, positive).abs())
+            };
+            space
+                .corners(f)
+                .map(|p| cubic(frame.local(p), axis, positive) / span + TILE_CENTER)
+                .collect()
+        })
+        .collect()
+}
+
+fn project_atlas_rows(
+    space: &ProjectionSpace<'_>,
+    faces: &[u32],
+    o: &ProjectOptions,
+) -> Result<Vec<Vec<DVec2>>> {
+    let o2 = crate::uv_charts::AtlasChartOptions {
+        fewer: o.kind == ProjectionKind::Atlas2,
+        ..o.atlas
+    };
+    // Pack the charts alone (other polygons aren't obstacles: they
+    // keep their UVs and may overlap), at one scale.
+    let mut temp = Mesh {
+        vertices: space.mesh.vertices.clone(),
+        faces: space.mesh.faces.clone(),
+        ..Default::default()
+    };
+    if space.transform != DMat4::IDENTITY {
+        for p in &mut temp.vertices {
+            *p = space.transform.transform_point3(*p);
+        }
+    }
+    let charted = crate::uv_charts::atlas_uvs(&temp, faces, &o2)?;
+    let mut temp_rows: Vec<Vec<Option<DVec2>>> = temp
+        .faces
+        .iter()
+        .map(|f| vec![None; f.vertices.len()])
+        .collect();
+    for (&f, row) in faces.iter().zip(&charted) {
+        temp_rows[f as usize] = row.iter().map(|&p| Some(p)).collect();
+    }
+    temp.uv_maps.insert("Atlas".into(), temp_rows);
+    let packed = crate::uv_tools::pack_mesh(
+        &temp,
+        "Atlas",
+        &[],
+        &[],
+        &crate::uv_tools::PackOptions {
+            stretch: false,
+            orient: o.kind == ProjectionKind::Atlas2,
+            gaps: o2.relative_gap,
+            // UVA-P04: charts pack by their boxes, so the live tool
+            // stays quick (the shape packer's search is many
+            // times slower on hundreds of charts).
+            bounding_box: true,
+            ..Default::default()
+        },
+    )?;
+    let packed = &packed.uv_maps["Atlas"];
+    Ok(faces
+        .iter()
+        .map(|&f| {
+            packed[f as usize]
+                .iter()
+                .map(|p| p.unwrap_or_default())
+                .collect()
+        })
+        .collect())
+}
+
+/// UVT-333: quads take the tile corners. Other polygons flatten onto
+/// their own plane and scale uniformly, preserving their proportions.
+fn barycentric(space: &ProjectionSpace<'_>, face: u32) -> Vec<DVec2> {
+    let count = space.mesh.faces[face as usize].vertices.len();
+    if count == 4 {
+        return vec![DVec2::ZERO, DVec2::X, DVec2::ONE, DVec2::Y];
+    }
+
+    let origin = space.corners(face).next().unwrap_or_default();
+    let offsets = || space.corners(face).map(|p| p - origin);
+    let normal = space.normal(face).normalize_or_zero();
+    let in_plane = |p: DVec3| p - normal * p.dot(normal);
+    if count == 3 {
+        // Provisional (UVT-Q33): first edge along +U, with a centred UV box.
+        let u = offsets()
+            .nth(1)
+            .map(in_plane)
+            .unwrap_or_default()
+            .normalize_or_zero();
+        let v = normal.cross(u);
+        let mut row: Vec<_> = offsets().map(|p| DVec2::new(p.dot(u), p.dot(v))).collect();
+        centre_triangle(&mut row);
+        return row;
+    }
+
+    let centre = offsets().sum::<DVec3>() / count as f64;
+    // The first corner points up from the centre, with the farthest
+    // corner on the inscribed circle (the whole ring for a regular n-gon).
+    let v = in_plane(-centre)
+        .try_normalize()
+        .or_else(|| offsets().find_map(|p| in_plane(p - centre).try_normalize()))
+        .unwrap_or_default();
+    let u = v.cross(normal);
+    let mut row: Vec<_> = offsets()
+        .map(|p| {
+            let p = p - centre;
+            DVec2::new(p.dot(u), p.dot(v))
+        })
+        .collect();
+    let radius = row.iter().map(|p| p.length()).fold(0., f64::max);
+    let radius = if radius == 0. { 1. } else { radius };
+    for p in &mut row {
+        *p = *p / radius * TILE_CENTER.x + TILE_CENTER;
+    }
+    row
+}
+
+fn centre_triangle(row: &mut [DVec2]) {
+    let (lo, hi) = row.iter().fold((DVec2::MAX, DVec2::MIN), |(lo, hi), &p| {
+        (lo.min(p), hi.max(p))
+    });
+    let span = (hi - lo).max_element();
+    let span = if span == 0. { 1. } else { span };
+    let centre = lo + (hi - lo) * 0.5;
+    for p in row {
+        *p = (*p - centre) / span + TILE_CENTER;
     }
 }
 

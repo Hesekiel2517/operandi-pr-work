@@ -1,8 +1,8 @@
 //! UIC-71/72: view dots, hover grips and docking gestures for panel frames.
 //! Requests run after the layout trees have been put back by their draw pass.
-use super::*;
 use crate::floating::Panel;
 use crate::unavailable::Gate;
+use crate::*;
 use operandi_layout::{Pane, Side};
 use serde::{Deserialize, Serialize};
 
@@ -14,26 +14,26 @@ pub(crate) use docking::{DockTarget, TabSource, paint_mode_bar_guide};
 pub const DOT: f32 = 5.;
 const HIT: f32 = 16.;
 const VIEW_HIT: f32 = 11.;
-pub(super) const VIEW_DOT_SLOT: f32 = 12.;
+pub(crate) const VIEW_DOT_SLOT: f32 = 12.;
 const FADE: f32 = 0.15;
 const PRESS_ID: &str = "panel-grip-press";
 
 #[derive(Clone, Copy)]
-pub(super) struct GripPress {
-    pub(super) at: Pos2,
-    pub(super) button: PointerButton,
+pub(crate) struct GripPress {
+    pub(crate) at: Pos2,
+    pub(crate) button: PointerButton,
     modifiers: Modifiers,
 }
 
-pub(super) fn grip_rect(panel: Rect) -> Rect {
+pub(crate) fn grip_rect(panel: Rect) -> Rect {
     Rect::from_min_size(panel.min, Vec2::splat(HIT)).intersect(panel)
 }
 
-pub(super) fn header_edge(panel: Rect, height: f32) -> Rect {
+pub(crate) fn header_edge(panel: Rect, height: f32) -> Rect {
     Rect::from_min_size(panel.min, vec2(panel.width(), height)).intersect(panel)
 }
 
-pub(super) fn grip_shortcut(button: PointerButton, modifiers: Modifiers) -> bool {
+pub(crate) fn grip_shortcut(button: PointerButton, modifiers: Modifiers) -> bool {
     button == PointerButton::Middle && modifiers.shift && (modifiers.command || modifiers.ctrl)
 }
 
@@ -43,7 +43,7 @@ fn grip_contains(ui: &Ui, rect: Rect, at: Pos2) -> bool {
 
 /// UIC-71: observe presses without adding a widget over the controls.
 /// Claim the drag only once egui's pointer movement threshold is crossed.
-pub(super) fn grip_start(ui: &Ui, id: Id, panel: Rect, handle: Option<Rect>) -> Option<GripPress> {
+pub(crate) fn grip_start(ui: &Ui, id: Id, panel: Rect, handle: Option<Rect>) -> Option<GripPress> {
     let key = Id::new(PRESS_ID);
     let ctx = ui.ctx();
     let (pressed, pointer) = ui.input(|i| {
@@ -86,7 +86,7 @@ pub(super) fn grip_start(ui: &Ui, id: Id, panel: Rect, handle: Option<Rect>) -> 
     (dragging && down).then_some(press)
 }
 
-pub(super) fn grip_overlay(ui: &Ui, id: Id, panel: Rect, center: Pos2, fill: Color32) -> bool {
+pub(crate) fn grip_overlay(ui: &Ui, id: Id, panel: Rect, center: Pos2, fill: Color32) -> bool {
     let rect = grip_rect(panel);
     let hovered = ui.rect_contains_pointer(rect);
     let opacity = ui.ctx().animate_bool_with_time(id, hovered, FADE);
@@ -121,7 +121,7 @@ fn grip_painter(ui: &Ui) -> egui::Painter {
 
 /// UIC-71: a secondary click in the header opens the frame menu without
 /// registering a hit box above the header's own controls.
-pub(super) fn grip_menu(ui: &Ui, id: Id, header: Rect, add: impl FnOnce(&mut Ui)) {
+pub(crate) fn grip_menu(ui: &Ui, id: Id, header: Rect, add: impl FnOnce(&mut Ui)) {
     let at = ui.input(|i| {
         i.pointer
             .button_clicked(PointerButton::Secondary)
@@ -144,7 +144,7 @@ pub(super) fn grip_menu(ui: &Ui, id: Id, header: Rect, add: impl FnOnce(&mut Ui)
 /// UI build mode's cover: the whole panel except a tab row along its top
 /// (tabs keep their own click and drag). `rows` are tab rows in the same
 /// coordinates as `panel`.
-pub(super) fn build_cover(panel: Rect, rows: impl IntoIterator<Item = Rect>) -> Rect {
+pub(crate) fn build_cover(panel: Rect, rows: impl IntoIterator<Item = Rect>) -> Rect {
     let mut cover = panel;
     for row in rows {
         // A row along the panel's top: inside it (a docked group's row sits
@@ -166,7 +166,7 @@ pub(super) fn build_cover(panel: Rect, rows: impl IntoIterator<Item = Rect>) -> 
 /// movable (Jason, 2026-11-20); a grip pill in the middle is the cue.
 /// `busy`: a panel is on the move, so the grip pill stays out of the dock
 /// guide's way.
-pub(super) fn build_pad_area(
+pub(crate) fn build_pad_area(
     ui: &Ui,
     id: Id,
     cover: Rect,
@@ -252,7 +252,7 @@ pub enum Dot {
 }
 
 impl Dot {
-    pub(super) fn grip_center(self, rect: Rect) -> Pos2 {
+    pub(crate) fn grip_center(self, rect: Rect) -> Pos2 {
         // UIC-71: leave the Tool Properties disclosure available for a
         // click while its dimple can still be double-clicked to float.
         if self == Self::ToolProperties {
@@ -341,6 +341,8 @@ enum Request {
     TabDrop(TabSource, Over, Pos2, Vec2),
     WindowDrop(floating::DockWindow, DockTarget),
     Float(Dot),
+    /// Float Tab (UIC-156): one tab leaves its group for its own window.
+    FloatTab(TabSource),
     DockAtEdge(Dot, Side),
 }
 
@@ -394,7 +396,12 @@ pub struct DotState {
     pub drag: Option<DotDrag>,
     tab_drag: Option<docking::TabDrag>,
     window_drag: Option<floating::WindowDrag>,
-    dock_windows: BTreeMap<Pane, u32>,
+    pub(crate) dock_windows: BTreeMap<Pane, u32>,
+    /// Floating panels of registry tabs only (UIC-156: a floated tab and
+    /// any tabs that joined it), with whether each holds just one; and the
+    /// panes in them that share a tab row. Taken before the windows draw.
+    pub(crate) tab_windows: BTreeMap<u32, bool>,
+    pub(crate) tabbed: std::collections::BTreeSet<Pane>,
     requests: Vec<Request>,
     /// Registry panels to close once the frame drew (panel_close.rs).
     pub close_panels: Vec<crate::panel_registry::PanelKind>,
@@ -417,7 +424,7 @@ pub struct DotState {
 
 /// The top-left of the window being drawn, on screen. Embedded windows
 /// (tests, backends without native windows) share the root's coordinates.
-pub(super) fn window_origin(ctx: &Context) -> Vec2 {
+pub(crate) fn window_origin(ctx: &Context) -> Vec2 {
     if ctx.embed_viewports() {
         return Vec2::ZERO;
     }
@@ -480,7 +487,7 @@ pub fn split_side(delta: Vec2) -> Side {
 impl Operandi {
     /// Before anything draws: last frame's panels become what drags look
     /// at, and each view's window is noted.
-    pub(super) fn dot_frame_begin(&mut self) {
+    pub(crate) fn dot_frame_begin(&mut self) {
         self.dots.previous = std::mem::take(&mut self.dots.drawn);
         self.dots.rects.clear();
         self.dots.dock_windows = self
@@ -488,6 +495,13 @@ impl Operandi {
             .panes()
             .into_iter()
             .filter_map(|pane| Some((pane, self.views.window_of(pane)?)))
+            .collect();
+        self.dots.tab_windows = (self.views.windows.iter())
+            .filter_map(|w| Some((w.id, w.registry_tabs()?)))
+            .collect();
+        self.dots.tabbed = (self.views.windows.iter())
+            .filter(|w| self.dots.tab_windows.contains_key(&w.id))
+            .flat_map(|w| w.tabbed_panes())
             .collect();
         self.dots.view_windows = self
             .views
@@ -498,16 +512,18 @@ impl Operandi {
     }
 
     /// Panels move only in UI build mode (Jason, 2026-11-20, from
-    /// contributor feedback): grips, pads, floating titles, the mode bar
-    /// and dragging a tab out of its row all wait for it. Clicks, menus,
-    /// Float and reordering a tab within its own row (Jason, 2026-11-23)
-    /// still work.
-    pub(super) fn panel_drags_locked(&self) -> bool {
+    /// contributor feedback): grips, pads, floating titles and the mode
+    /// bar all wait for it. Clicks, menus, Float Panel and Float Tab still
+    /// work, and so does dragging a tab: along its row to reorder it
+    /// (Jason, 2026-11-23) or out of its panel to float or dock it
+    /// (UIC-156, Jason, 2026-11-29; one switch,
+    /// `docking::TABS_LEAVE_OUTSIDE_BUILD_MODE`).
+    pub(crate) fn panel_drags_locked(&self) -> bool {
         !self.dots.build_mode
     }
 
     /// A drag tried outside UI build mode says how to move panels.
-    pub(super) fn hint_build_mode(&mut self) {
+    pub(crate) fn hint_build_mode(&mut self) {
         self.status = "Panels move in UI build mode: Layout > UI Build Mode (Ctrl+Shift+L)".into();
     }
 
@@ -522,12 +538,12 @@ impl Operandi {
         };
     }
 
-    pub(super) fn panel_docking_in_progress(&self) -> bool {
+    pub(crate) fn panel_docking_in_progress(&self) -> bool {
         self.dots.drag.is_some() || self.dots.tab_drag.is_some() || self.dots.window_drag.is_some()
     }
 
     /// Escape belongs to the held grip before panels or tools read the key.
-    pub(super) fn cancel_dot_drag(&mut self, ctx: &Context) {
+    pub(crate) fn cancel_dot_drag(&mut self, ctx: &Context) {
         if (self.dots.drag.is_some()
             || self.dots.tab_drag.is_some()
             || self.dots.window_drag.is_some()
@@ -555,7 +571,7 @@ impl Operandi {
     }
 
     /// Whether a dot's panel is the active one.
-    pub(super) fn dot_is_active(&self, dot: Dot) -> bool {
+    pub(crate) fn dot_is_active(&self, dot: Dot) -> bool {
         match dot {
             Dot::View(view) => self.dots.active_side.is_none() && view == self.active_view,
             Dot::Side(_) | Dot::ToolProperties | Dot::ToolTabs | Dot::Tab(_) => {
@@ -565,18 +581,18 @@ impl Operandi {
     }
 
     /// A press inside a view makes it (not a side panel) the active one.
-    pub(super) fn view_pressed(&mut self) {
+    pub(crate) fn view_pressed(&mut self) {
         self.dots.active_side = None;
     }
 
     /// Register a panel for docking and paint its grip over its content.
     /// Tab groups supply the menu through their existing tab responses.
-    pub(super) fn panel_dot(&mut self, ui: &Ui, dot: Dot, panel: Rect, header: Option<Rect>) {
+    pub(crate) fn panel_dot(&mut self, ui: &Ui, dot: Dot, panel: Rect, header: Option<Rect>) {
         self.panel_handle(ui, dot, panel, grip_rect(panel), header);
     }
 
     /// UIC-71: the view's always-visible dot is also its frame menu handle.
-    pub(super) fn view_dot(&mut self, ui: &Ui, view: u32, content: Rect, panel: Rect) {
+    pub(crate) fn view_dot(&mut self, ui: &Ui, view: u32, content: Rect, panel: Rect) {
         let center = content.min
             + vec2(
                 4. + VIEW_DOT_SLOT / 2. - 1.,
@@ -801,7 +817,7 @@ impl Operandi {
     /// UI build mode's way out, always on screen in the main window (the
     /// menus and Ctrl+Shift+L work too). Hidden during a drag so it never
     /// covers the bottom arrow.
-    pub(super) fn build_mode_exit_button(&mut self, ctx: &Context) {
+    pub(crate) fn build_mode_exit_button(&mut self, ctx: &Context) {
         if !self.dots.build_mode || self.panel_docking_in_progress() {
             return;
         }
@@ -838,7 +854,7 @@ impl Operandi {
         }
     }
 
-    pub(super) fn track_dock_title(&mut self, response: &Response, source: floating::DockWindow) {
+    pub(crate) fn track_dock_title(&mut self, response: &Response, source: floating::DockWindow) {
         let ctx = &response.ctx;
         if self
             .dots
@@ -852,7 +868,7 @@ impl Operandi {
             .input(|i| i.pointer.latest_pos())
             .map(|p| p + window_origin(ctx));
         if response.drag_started_by(PointerButton::Primary)
-            && !self.panel_drags_locked()
+            && self.window_drag_allowed(source)
             && self.dots.drag.is_none()
             && self.dots.tab_drag.is_none()
             && self.dots.window_drag.is_none()
@@ -869,7 +885,7 @@ impl Operandi {
             let pointer = drag.pointer;
             if ctx.input(|i| i.pointer.primary_released()) {
                 self.dots.window_drag = None;
-                if let Some(target) = self.dots.docking.hit(None, pointer) {
+                if let Some(target) = self.window_drop_target(source, pointer) {
                     self.dots.requests.push(Request::WindowDrop(source, target));
                 }
             } else if !ctx.input(|i| i.pointer.primary_down()) {
@@ -1024,16 +1040,30 @@ impl Operandi {
     }
 
     /// UIC-71/72: these are the same actions used by the work-area drop strips.
-    pub(super) fn panel_dock_menu(&mut self, ui: &mut Ui, dot: Dot) {
+    /// UIC-156: Float Panel floats the whole panel (a tab group with all
+    /// its tabs); on one of a group's tabs (`tab`), Float Tab floats just
+    /// that tab, and is greyed when it is the group's only one.
+    pub(crate) fn panel_dock_menu(&mut self, ui: &mut Ui, dot: Dot, tab: Option<TabSource>) {
         self.menu_owned_input = true;
         let rules = self.dot_rules(dot);
         if ui
-            .gated(self.dot_reasons(dot, rules).detach, Button::new("Float"))
+            .gated(
+                self.dot_reasons(dot, rules).detach,
+                Button::new("Float Panel"),
+            )
             .clicked()
         {
             self.dots
                 .requests
                 .push(Request::Menu(dot, MenuAction::Detach));
+            ui.close();
+        }
+        if let Some(source) = tab
+            && ui
+                .gated(self.float_tab_reason(source), Button::new("Float Tab"))
+                .clicked()
+        {
+            self.dots.requests.push(Request::FloatTab(source));
             ui.close();
         }
         if self.dots.docking.has_work_area() {
@@ -1058,7 +1088,7 @@ impl Operandi {
         if view {
             self.menu_owned_input = true;
         } else {
-            self.panel_dock_menu(ui, dot);
+            self.panel_dock_menu(ui, dot, None);
             ui.separator();
         }
         let rules = self.dot_rules(dot);
@@ -1193,6 +1223,53 @@ impl Operandi {
         }
     }
 
+    /// Why Float Tab is greyed for `tab`: alone in its group, Float Panel
+    /// already does the same thing.
+    pub(crate) fn float_tab_reason(&self, tab: TabSource) -> Option<&'static str> {
+        let many = match tab {
+            TabSource::Panel(panel, _) => self.sidebar_group(panel).tabs.len() > 1,
+            TabSource::Tree { .. } => true,
+        };
+        crate::unavailable::unless(
+            many,
+            "This is the panel's only tab; use Float Panel to float it",
+        )
+    }
+
+    /// Float Tab asked for while the panels draw.
+    pub(crate) fn request_float_tab(&mut self, tab: TabSource) {
+        self.dots.requests.push(Request::FloatTab(tab));
+    }
+
+    /// Float Tab (UIC-156): `tab` leaves its group for a floating window
+    /// of its own, opening just off the group's corner at the group's
+    /// size; the group's other tabs stay where they are. The same change
+    /// as dragging the tab out and letting go off every dock target.
+    pub(crate) fn float_tab(&mut self, tab: TabSource) -> Result<()> {
+        if let Some(why) = self.float_tab_reason(tab) {
+            return Err(why.into());
+        }
+        let rect = match tab {
+            TabSource::Panel(panel, _) => self.dot_panel_rect(Dot::Side(panel)),
+            TabSource::Tree { window, tile, .. } => {
+                let tree = match window {
+                    Some(id) => self
+                        .views
+                        .windows
+                        .iter()
+                        .find(|w| w.id == id)
+                        .map(|w| &w.tree),
+                    None => Some(&self.views.main),
+                };
+                tree.and_then(|tree| tree.tiles.get_pane(&tile))
+                    .and_then(|&pane| self.dot_panel_rect(Self::dot_for_pane(pane)))
+            }
+        }
+        .unwrap_or(Rect::from_min_size(Pos2::ZERO, vec2(320., 420.)));
+        let at = rect.min + Vec2::splat(DETACH_OFFSET);
+        self.apply_tab_drop(tab, Over::Outside, at, rect.size())
+    }
+
     /// Whether `view` is alone in its window, and whether that window is
     /// the main one (the main window's last panel). From the note taken
     /// before drawing: while views draw, their trees are out of `views`.
@@ -1208,7 +1285,7 @@ impl Operandi {
     }
 
     /// Run what the dots asked for once every window has drawn.
-    pub(super) fn dot_requests(&mut self) {
+    pub(crate) fn dot_requests(&mut self) {
         for request in std::mem::take(&mut self.dots.requests) {
             match request {
                 Request::Activate(dot) => self.activate_dot(dot),
@@ -1223,6 +1300,11 @@ impl Operandi {
                         Some(rect.center()),
                     );
                     if let Err(error) = self.float_dock_grip(dot, size, at) {
+                        self.status = error;
+                    }
+                }
+                Request::FloatTab(source) => {
+                    if let Err(error) = self.float_tab(source) {
                         self.status = error;
                     }
                 }
@@ -1263,7 +1345,7 @@ impl Operandi {
         }
     }
 
-    pub(super) fn activate_dot(&mut self, dot: Dot) {
+    pub(crate) fn activate_dot(&mut self, dot: Dot) {
         match dot {
             Dot::View(view) => {
                 self.dots.active_side = None;
@@ -1295,7 +1377,7 @@ impl Operandi {
     }
 
     /// A dot-menu entry (the View menu's entries call the same actions).
-    pub(super) fn dot_menu_action(&mut self, dot: Dot, action: MenuAction) {
+    pub(crate) fn dot_menu_action(&mut self, dot: Dot, action: MenuAction) {
         let rect = self.dot_panel_rect(dot);
         let size = rect.map_or([640., 480.], |r| [r.width(), r.height()]);
         let near = rect.map(|r| [r.left() + DETACH_OFFSET, r.top() + DETACH_OFFSET]);
@@ -1343,7 +1425,7 @@ impl Operandi {
     /// inside the main one cover it, so a drop back onto the main window
     /// can't be aimed by pointer there).
     #[cfg(test)]
-    pub(super) fn drop_for_test(&mut self, dot: Dot, over: Over) {
+    pub(crate) fn drop_for_test(&mut self, dot: Dot, over: Over) {
         self.dot_drop(
             dot,
             Gesture::Move,
@@ -1540,9 +1622,6 @@ impl Operandi {
         };
         let mut next = self.views.clone();
         self.attach_dock_columns(&mut next)?;
-        if source == Pane::Toolbox {
-            Self::materialize_tool_tabs(&mut next)?;
-        }
         match zone {
             Zone::Center => next.swap(source, target)?,
             Zone::Edge(side) => {
@@ -1651,7 +1730,7 @@ impl Operandi {
     }
 
     /// The layout pane of the view with this key (3D or UV).
-    pub(super) fn view_pane_of(&self, view: u32) -> Pane {
+    pub(crate) fn view_pane_of(&self, view: u32) -> Pane {
         self.views
             .pane_with_key(view)
             .unwrap_or(Pane::Viewport(view))
@@ -1688,7 +1767,7 @@ impl Operandi {
 
     /// Whether `view` splits on `side` at its last drawn size (true while
     /// it hasn't drawn yet).
-    pub(super) fn view_splits(&self, view: u32, side: Side) -> bool {
+    pub(crate) fn view_splits(&self, view: u32, side: Side) -> bool {
         let dot = Dot::View(view);
         self.dot_panel_rect(dot)
             .is_none_or(|rect| self.split_fits(dot, rect, side))
@@ -1697,7 +1776,7 @@ impl Operandi {
     /// A new floating window's place and size, pulled fully onto the
     /// screen the pointer is on and no smaller than a floating window may
     /// be (VST-31, VST-27). With no place, the system places it.
-    pub(super) fn place_window(
+    pub(crate) fn place_window(
         &self,
         at: Option<[f32; 2]>,
         size: [f32; 2],
@@ -1723,7 +1802,7 @@ impl Operandi {
     /// maximise state and any panel name aren't copied (VST-15). This is
     /// the one place a view's own state is copied: a UV view's state is
     /// copied here too.
-    pub(super) fn copy_view(&mut self, view: u32) -> u32 {
+    pub(crate) fn copy_view(&mut self, view: u32) -> u32 {
         let copy = self.views.new_viewport_key();
         let (camera, display) = if view == self.active_view {
             (self.camera.clone(), self.display.clone())
@@ -1757,7 +1836,7 @@ impl Operandi {
     /// the copy becomes the active view.
     /// A panel too small for both halves to keep the minimum size isn't
     /// split (VST-24).
-    pub(super) fn split_panel(&mut self, view: u32, side: Side) {
+    pub(crate) fn split_panel(&mut self, view: u32, side: Side) {
         if let Some(rect) = self.dot_panel_rect(Dot::View(view))
             && !self.split_fits(Dot::View(view), rect, side)
         {
@@ -1782,7 +1861,7 @@ impl Operandi {
     /// Split Quad: four equal views in `view`'s place, the three new ones
     /// copies of it; the dividers form one linked cross; the bottom-right
     /// view becomes active.
-    pub(super) fn split_quad(&mut self, view: u32) {
+    pub(crate) fn split_quad(&mut self, view: u32) {
         if let Some(rect) = self.dot_panel_rect(Dot::View(view))
             && !(self.split_fits(Dot::View(view), rect, Side::Right)
                 && self.split_fits(Dot::View(view), rect, Side::Bottom))
@@ -1822,7 +1901,7 @@ impl Operandi {
 
     /// Detach (and View > Tear Off View): the view into its own window,
     /// near where it was, at its size.
-    pub(super) fn detach_view(&mut self, view: u32, size: [f32; 2], near: Option<[f32; 2]>) {
+    pub(crate) fn detach_view(&mut self, view: u32, size: [f32; 2], near: Option<[f32; 2]>) {
         match self.views.tear_off_at(self.view_pane_of(view), size, near) {
             Ok(_) => {}
             Err(error) => self.status = error,
@@ -1845,7 +1924,7 @@ impl Operandi {
 
     /// Drop the cameras and settings of views no longer in the layout (a
     /// copy that found no place, a discarded window's views).
-    pub(super) fn forget_unlisted_views(&mut self) {
+    pub(crate) fn forget_unlisted_views(&mut self) {
         let listed = self.views.views();
         let gone: Vec<u32> = self
             .cameras

@@ -1,7 +1,7 @@
 //! Falloff batch 4 (falloff spec 2026-11-15): drawing Screen and Lasso and
 //! painting Airbrush in the view (FO-43, FO-44, FO-52).
-use super::tests::{box_app, draw};
-use super::*;
+use crate::tests::{box_app, draw};
+use crate::*;
 use operandi_core::{AirbrushFalloff, LassoFalloff, ScreenFalloff};
 
 const SIZE: Vec2 = vec2(1440., 900.);

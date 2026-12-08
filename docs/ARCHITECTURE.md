@@ -154,7 +154,14 @@ choice comes from one table of built-in and kit renderers (`kit_render` in
 core), and for each frame a helper program reads a render snapshot ("ORS",
 `render_snapshot` in core, built from the Cycles hand-off's own data by
 `snapshot.rs` in operandi-cycles) and writes pictures that go through the
-usual output and save path (`kit_renderer.rs`). [KITS.md](KITS.md) is the
+usual output and save path (`kit_renderer.rs`). API 3 kits can also add
+item kinds (`kit_items` in core): one table of turned-on kinds that
+`item.create`, the Properties Kit Item tab, `item.channel` and the scene
+snapshot read; the item itself is the `KitItem` that already loaded
+without its kit (`kit_item.rs`). Kit materials (`kit_materials`) are
+Material layers in a stand-in colour carrying the same data in
+`LayerExtras::kit`, so the shader evaluation needs no new layer kind;
+the snapshot names each tag's topmost one. [KITS.md](KITS.md) is the
 contract.
 
 ## Where the specs fit

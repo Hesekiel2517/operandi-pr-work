@@ -1,12 +1,12 @@
 //! Bounded toolbox amendment: persistent transforms, exclusive categories and
 //! an extensible four-column primitive grid. No scene/model state is owned here.
-use super::*;
+use crate::*;
 
 /// D-08, UIC-197: the set selects toolbox forms independently of docking.
 /// Picking a set never changes the layout (Jason, 2026-11-23): no view
 /// opens, closes or moves.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum ToolSet {
+pub(crate) enum ToolSet {
     Model,
     Uv,
     /// Sculpting and painting (was "Paint"; the old name still reads).
@@ -20,7 +20,7 @@ pub(super) enum ToolSet {
 
 impl ToolSet {
     /// The toolset bar's order (Jason, 2026-11-23).
-    pub(super) const ALL: &[Self] = &[
+    pub(crate) const ALL: &[Self] = &[
         Self::Model,
         Self::Uv,
         Self::Brush,
@@ -30,7 +30,7 @@ impl ToolSet {
         Self::Game,
     ];
 
-    pub(super) fn label(self) -> &'static str {
+    pub(crate) fn label(self) -> &'static str {
         match self {
             Self::Model => "Model",
             Self::Uv => "UV",
@@ -44,7 +44,7 @@ impl ToolSet {
 
     /// The set a command line or saved layout names; the old "Paint" set
     /// is Brush now.
-    pub(super) fn named(name: &str) -> Option<Self> {
+    pub(crate) fn named(name: &str) -> Option<Self> {
         let name = name.trim();
         if name.eq_ignore_ascii_case("Paint") {
             return Some(Self::Brush);
@@ -57,7 +57,7 @@ impl ToolSet {
 
     /// The set's toolbox tabs, in strip order (Jason, 2026-11-23). A set
     /// with one tab draws no strip.
-    pub(super) fn tabs(self) -> Vec<Category> {
+    pub(crate) fn tabs(self) -> Vec<Category> {
         // The Rig tab waits for the animation switch.
         let rig = crate::anim_switch::enabled().then_some(Category::Rig);
         match self {
@@ -104,12 +104,12 @@ impl ToolSet {
         }
     }
 
-    pub(super) fn first_category(self) -> Option<Category> {
+    pub(crate) fn first_category(self) -> Option<Category> {
         self.tabs().first().copied()
     }
 
     /// The first set, in bar order, with `tab` among its tabs.
-    pub(super) fn with_tab(tab: Category) -> Option<Self> {
+    pub(crate) fn with_tab(tab: Category) -> Option<Self> {
         Self::ALL
             .iter()
             .copied()
@@ -118,7 +118,7 @@ impl ToolSet {
 }
 
 impl Operandi {
-    pub(super) fn select_tool_set(&mut self, set: ToolSet) {
+    pub(crate) fn select_tool_set(&mut self, set: ToolSet) {
         self.layouts.tool_set = set;
         if let Some(first) = set.first_category() {
             self.category = first;
@@ -128,7 +128,7 @@ impl Operandi {
 
     /// Open toolbox tab `tab`: in the current set when it has it, else in
     /// the first set that does. False when no set has it.
-    pub(super) fn show_toolbox_tab(&mut self, tab: Category) -> bool {
+    pub(crate) fn show_toolbox_tab(&mut self, tab: Category) -> bool {
         if !self.layouts.tool_set.tabs().contains(&tab) {
             let Some(set) = ToolSet::with_tab(tab) else {
                 return false;
@@ -155,7 +155,7 @@ impl Operandi {
 
     /// The tab the toolbox body draws: the current one when its set has
     /// it, else the set's first (none for a set without tabs).
-    pub(super) fn shown_category(&self) -> Option<Category> {
+    pub(crate) fn shown_category(&self) -> Option<Category> {
         let tabs = self.layouts.tool_set.tabs();
         if tabs.contains(&self.category) {
             Some(self.category)
@@ -166,7 +166,7 @@ impl Operandi {
 }
 
 /// The form a toolbox tab draws.
-pub(super) fn form_for(shown: Category) -> &'static str {
+pub(crate) fn form_for(shown: Category) -> &'static str {
     use crate::toolbox_form as forms;
     match shown {
         Category::Create => forms::CREATE_FORM,
@@ -204,28 +204,28 @@ pub(super) fn form_for(shown: Category) -> &'static str {
 /// keep their height and draw the icon larger.
 /// Default Form Icon Size (Preferences > Defaults > UI) scales these:
 /// Small 0.8×, Normal (as sized above), Large 1.25×.
-pub(super) fn row_height() -> f32 {
+pub(crate) fn row_height() -> f32 {
     sized(30.)
 }
 /// Text-only rows (commands without an icon) stay compact.
-pub(super) const TEXT_ROW_HEIGHT: f32 = 22.;
-pub(super) fn row_icon() -> f32 {
+pub(crate) const TEXT_ROW_HEIGHT: f32 = 22.;
+pub(crate) fn row_icon() -> f32 {
     sized(28.)
 }
-pub(super) fn cell_height() -> f32 {
+pub(crate) fn cell_height() -> f32 {
     sized(34.)
 }
-pub(super) fn cell_icon() -> f32 {
+pub(crate) fn cell_icon() -> f32 {
     sized(32.)
 }
 /// Where a row's text starts, just right of its icon.
-fn row_text() -> f32 {
+pub(crate) fn row_text() -> f32 {
     row_icon() + 6.
 }
 thread_local! {
     static ICON_SCALE: std::cell::Cell<f32> = const { std::cell::Cell::new(1.) };
 }
-pub(super) fn set_icon_scale(scale: f32) {
+pub(crate) fn set_icon_scale(scale: f32) {
     ICON_SCALE.with(|c| c.set(scale.clamp(0.5, 2.)));
 }
 fn sized(points: f32) -> f32 {
@@ -234,7 +234,7 @@ fn sized(points: f32) -> f32 {
 use theme::chrome;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(super) enum Category {
+pub(crate) enum Category {
     #[default]
     Create,
     /// Jason, 2026-11-04: selection commands, just below Create.
@@ -290,7 +290,7 @@ pub(super) enum Category {
 }
 impl Category {
     #[cfg(not(feature = "painting"))]
-    pub(super) const ALL: [Self; 21] = [
+    pub(crate) const ALL: [Self; 21] = [
         Self::Create,
         Self::Select,
         Self::Deform,
@@ -314,7 +314,7 @@ impl Category {
         Self::Animation,
     ];
     #[cfg(feature = "painting")]
-    pub(super) const ALL: [Self; 24] = [
+    pub(crate) const ALL: [Self; 24] = [
         Self::Create,
         Self::Select,
         Self::Deform,
@@ -341,12 +341,12 @@ impl Category {
         Self::Animation,
     ];
     /// The tab a command line names (`operandi.toolbox.tab uv`).
-    pub(super) fn named(name: &str) -> Option<Self> {
+    pub(crate) fn named(name: &str) -> Option<Self> {
         Self::ALL
             .into_iter()
             .find(|c| c.label().eq_ignore_ascii_case(name.trim()))
     }
-    pub(super) fn label(self) -> &'static str {
+    pub(crate) fn label(self) -> &'static str {
         match self {
             Self::Create => "Create",
             Self::Select => "Select",
@@ -380,32 +380,32 @@ impl Category {
 }
 // PAR-014a–d: appearance choices calibrated at actual scale, not a conversion
 // of the handoff's approximate screenshot pixels. Preserve the old grid band.
-pub(super) const CATEGORY_HIT_WIDTH: f32 = 22.;
+pub(crate) const CATEGORY_HIT_WIDTH: f32 = 22.;
 /// The message line's strip under Tool Properties.
 pub(crate) const MESSAGE_LINE_HEIGHT: f32 = 18.;
-pub(super) const DOCK_PANEL_INSET: f32 = 4.;
+pub(crate) const DOCK_PANEL_INSET: f32 = 4.;
 /// A docked vertical strip is as wide as its tabs plus padding, like the
 /// horizontal one is one row high (Jason, 2026-11-19).
-pub(super) const VERTICAL_TOOL_TABS_WIDTH: f32 = CATEGORY_HIT_WIDTH + 2. * DOCK_PANEL_INSET;
+pub(crate) const VERTICAL_TOOL_TABS_WIDTH: f32 = CATEGORY_HIT_WIDTH + 2. * DOCK_PANEL_INSET;
 const CATEGORY_BAND: f32 = 22.;
 const CATEGORY_FONT_SIZE: f32 = crate::typography::STANDARD_SIZE;
 
-pub(super) struct CategoryTabs {
+pub(crate) struct CategoryTabs {
     entries: Vec<(Category, f32)>,
     gaps: f32,
     labels: f32,
     /// The strip's length with each tab just its label plus a little room.
-    pub(super) compact: f32,
+    pub(crate) compact: f32,
     natural: f32,
 }
 
 impl CategoryTabs {
-    pub(super) fn is_empty(&self) -> bool {
+    pub(crate) fn is_empty(&self) -> bool {
         self.entries.is_empty()
     }
 
     /// The tabs, in strip order.
-    pub(super) fn entries(&self) -> impl Iterator<Item = Category> + '_ {
+    pub(crate) fn entries(&self) -> impl Iterator<Item = Category> + '_ {
         self.entries.iter().map(|&(c, _)| c)
     }
 }
@@ -419,7 +419,7 @@ fn category_color(active: bool) -> Color32 {
 }
 
 /// Tabs on the right: each tab rounds its two outer (right) corners.
-pub(super) fn category_corners(_index: usize, _count: usize) -> CornerRadius {
+pub(crate) fn category_corners(_index: usize, _count: usize) -> CornerRadius {
     CornerRadius {
         ne: 3,
         se: 3,
@@ -430,7 +430,7 @@ pub(super) fn category_corners(_index: usize, _count: usize) -> CornerRadius {
 /// Keep the native-scale glyph atlas and clockwise quarter turn. Center the ink
 /// bounds (rather than ascent/descent whitespace), then snap the final origin to
 /// physical pixels. No scaled galley or label texture.
-pub(super) fn category_text(
+pub(crate) fn category_text(
     ui: &Ui,
     label: &str,
     rect: Rect,
@@ -453,7 +453,7 @@ pub(super) fn category_text(
 }
 
 /// What a form's tool cell shows ([`Operandi::tool_cell`]).
-pub(super) struct ToolFace<'a> {
+pub(crate) struct ToolFace<'a> {
     pub active: bool,
     /// Accessibility name, and the drawn text of a row.
     pub label: &'a str,
@@ -465,7 +465,7 @@ pub(super) struct ToolFace<'a> {
 
 /// A small tag in a cell's top-left corner (the primitives' "Item" and
 /// "Unit" while Shift or Ctrl shows that variant).
-pub(super) fn paint_corner_tag(ui: &Ui, rect: Rect, tag: &str, active: bool) {
+pub(crate) fn paint_corner_tag(ui: &Ui, rect: Rect, tag: &str, active: bool) {
     ui.painter().text(
         rect.left_top() + vec2(2., 1.),
         Align2::LEFT_TOP,
@@ -481,7 +481,7 @@ pub(super) fn paint_corner_tag(ui: &Ui, rect: Rect, tag: &str, active: bool) {
 
 /// How a [`CommandButton`] arranges its content.
 #[derive(Clone, Copy)]
-pub(super) enum ButtonStyle {
+pub(crate) enum ButtonStyle {
     /// Grid cell: centred 24-point icon; shortcut in the bottom-right corner.
     Cell(icons::Icon),
     /// Row: 20-point icon at the left, then the label; shortcut at the right.
@@ -505,7 +505,7 @@ pub(super) enum ButtonStyle {
 /// A label's initials for an [`ButtonStyle::Initials`] cell: the first
 /// letters of its first two words ("Mesh Cleanup" MC), or a single
 /// word's first two letters ("Bridge" Br).
-pub(super) fn initials(label: &str) -> String {
+pub(crate) fn initials(label: &str) -> String {
     let words: Vec<&str> = label
         .split(|c: char| !c.is_alphanumeric())
         .filter(|w| !w.is_empty())
@@ -525,7 +525,7 @@ pub(super) fn initials(label: &str) -> String {
 /// A toolbox button for anything that is not a [`Tool`] (commands, dialogs,
 /// click modes and the numeric Cone/Ellipsoid/Spike/Bridge/Reduction
 /// sessions). [`Operandi::toolbox_button`] draws the `Tool` buttons.
-pub(super) struct CommandButton<'a> {
+pub(crate) struct CommandButton<'a> {
     /// Key in `toolbox_rects`; tests find the button by it.
     pub key: &'a str,
     /// Drawn text (not drawn for `Cell`) and accessibility name.
@@ -543,7 +543,7 @@ pub(super) struct CommandButton<'a> {
 impl<'a> CommandButton<'a> {
     /// A full-width row (taller with an icon), enabled and inactive, showing the binding of
     /// the action named `key`. Adjust fields with struct update syntax.
-    pub(super) fn row(ui: &Ui, key: &'a str, label: &'a str, style: ButtonStyle) -> Self {
+    pub(crate) fn row(ui: &Ui, key: &'a str, label: &'a str, style: ButtonStyle) -> Self {
         Self {
             key,
             label,
@@ -567,7 +567,7 @@ impl<'a> CommandButton<'a> {
 impl Operandi {
     /// Draw a [`CommandButton`] and return its response. The caller handles
     /// clicks and sets the tooltip.
-    pub(super) fn command_button(&mut self, ui: &mut Ui, button: CommandButton) -> Response {
+    pub(crate) fn command_button(&mut self, ui: &mut Ui, button: CommandButton) -> Response {
         let enabled = button.unavailable.is_none();
         let sense = if enabled {
             Sense::click()
@@ -620,6 +620,17 @@ impl Operandi {
                 icon,
             );
         };
+        // UIC-319: a row label cut with "…" shows in full in the tooltip.
+        let label_x = match button.style {
+            ButtonStyle::IconRow(_) | ButtonStyle::Picture(_) => Some(row_text()),
+            ButtonStyle::TextRow => Some(8.),
+            _ => None,
+        };
+        let cut = label_x.is_some_and(|x| {
+            crate::button_variants::fit_label(ui, button.label, &font, rect.width() - x - 4.)
+                != button.label
+        });
+        crate::ui_text::note_cut(&response, cut.then_some(button.label));
         match button.style {
             ButtonStyle::Cell(icon) => {
                 paint_icon(
@@ -680,7 +691,11 @@ impl Operandi {
         }
         // Jason, 2026-11-29: Compact's buttons show no keys unless the
         // form asks for them.
-        let keys = !self.toolbar.drawing_compact || self.toolbar.compact_keys;
+        // The Collapsed pop-out never draws keys on its buttons: a cell
+        // has no room beside its icon, nor a named row beside a long name
+        // (Sylvain, 2026-11-30); they stay in the tooltips.
+        let keys = !self.toolbar.drawing_popout
+            && (!self.toolbar.drawing_compact || self.toolbar.compact_keys);
         let binding = button
             .shortcut
             .filter(|_| keys)
@@ -707,7 +722,7 @@ impl Operandi {
         response
     }
 
-    pub(super) fn toolbox_button(&mut self, ui: &mut Ui, tool: Tool, size: Vec2, icon_only: bool) {
+    pub(crate) fn toolbox_button(&mut self, ui: &mut Ui, tool: Tool, size: Vec2, icon_only: bool) {
         if self.tool_button(ui, tool, size, icon_only, None) {
             self.activate(tool);
         }
@@ -716,7 +731,7 @@ impl Operandi {
     /// Draws a tool's button; true when it was clicked (the caller starts
     /// the tool). `lit` is the tool command's own answer (UIC-223) when a
     /// form draws it; `None` reads the live tool here.
-    pub(super) fn tool_button(
+    pub(crate) fn tool_button(
         &mut self,
         ui: &mut Ui,
         tool: Tool,
@@ -739,23 +754,27 @@ impl Operandi {
         };
         let response = self.tool_cell(ui, tool, size, icon_only, face);
         let clicked = response.clicked();
-        response.on_hover_text(crate::ui_text::hover_text(&format!(
-            "{} · {}. Click again to drop. Shortcut: {}",
-            tool.label(),
-            tool_info::info(tool).tooltip,
-            self.bindings
-                .get(tool.label())
-                .filter(|s| !s.is_empty())
-                .map(String::as_str)
-                .unwrap_or("unassigned"),
-        )));
+        let tip = crate::ui_text::with_cut_text(
+            &response,
+            &format!(
+                "{} · {}. Click again to drop. Shortcut: {}",
+                tool.label(),
+                tool_info::info(tool).tooltip,
+                self.bindings
+                    .get(tool.label())
+                    .filter(|s| !s.is_empty())
+                    .map(String::as_str)
+                    .unwrap_or("unassigned"),
+            ),
+        );
+        response.on_hover_text(crate::ui_text::hover_text(&tip));
         clicked
     }
 
     /// A tool's cell: the bordered tool button showing `face`. The caller
     /// runs the click and sets the tooltip (batch 7: a form's Cube, Sphere
     /// and Cylinder wear their held variant).
-    pub(super) fn tool_cell(
+    pub(crate) fn tool_cell(
         &mut self,
         ui: &mut Ui,
         tool: Tool,
@@ -778,6 +797,10 @@ impl Operandi {
             Stroke::new(1.0f32, chrome::border()),
             StrokeKind::Inside,
         );
+        // Text only (the maintainer, 2026-11-30): Compact's or the
+        // Collapsed pop-out's buttons with their names alone.
+        let text_only =
+            !icon_only && self.toolbar.bar_icons == Some(crate::form::command_form::IconMode::Text);
         let icon_rect = if icon_only {
             Rect::from_center_size(rect.center(), vec2(cell_icon(), cell_icon()))
         } else {
@@ -786,7 +809,9 @@ impl Operandi {
                 vec2(row_icon(), row_icon()),
             )
         };
-        icons::paint(ui, icon_rect, tool_info::info(tool).icon);
+        if !text_only {
+            icons::paint(ui, icon_rect, tool_info::info(tool).icon);
+        }
         if let Some(tag) = face.tag {
             paint_corner_tag(ui, rect, tag, active);
         }
@@ -796,16 +821,32 @@ impl Operandi {
             chrome::text()
         };
         if !icon_only {
+            let x = if text_only { 8. } else { row_text() };
+            // A long name is cut with "…" and shows in full in the
+            // tooltip (UIC-319).
+            let font = crate::typography::standard_font();
+            let shown =
+                crate::button_variants::fit_label(ui, face.label, &font, rect.width() - x - 4.);
+            let cut = shown != face.label;
+            crate::ui_text::note_cut(&response, cut.then_some(face.label));
             ui.painter().text(
-                rect.left_center() + vec2(row_text(), 0.),
+                rect.left_center() + vec2(x, 0.),
                 Align2::LEFT_CENTER,
-                face.label,
-                crate::typography::standard_font(),
+                shown,
+                font,
                 text,
             );
+        } else {
+            crate::ui_text::note_cut(&response, None);
         }
+        // The Collapsed pop-out draws no keys (they stay in the
+        // tooltips), nor does Compact with names unless the form asks
+        // (TMB-13; the maintainer, 2026-11-30).
+        let named_compact =
+            self.toolbar.drawing_compact && !icon_only && !self.toolbar.compact_keys;
         if let Some(binding) = face
             .binding
+            .filter(|_| !self.toolbar.drawing_popout && !named_compact)
             .and_then(|action| self.bindings.get(action))
             .filter(|s| !s.is_empty())
         {
@@ -825,16 +866,12 @@ impl Operandi {
         response
     }
 
-    pub(super) fn toolbox(&mut self, ui: &mut Ui) {
+    pub(crate) fn toolbox(&mut self, ui: &mut Ui) {
         chrome::apply(ui);
         self.help_region(ui.max_rect(), crate::help_mode::TOOLBOX);
         self.follow_tab_set();
-        // TMB-09: Collapsed is only the tab strip (toolbar_collapsed.rs).
-        if self.toolbar_mode() == crate::toolbar_mode::ToolbarMode::Collapsed {
-            self.toolbar.strip_rect = None;
-            self.toolbar.grip_rect = None;
-            self.toolbar.popout_rect = None;
-            return self.collapsed_toolbar(ui);
+        if self.toolbox_collapsed(ui) {
+            return;
         }
         self.toolbar.flyout = None;
         self.toolbar.flyout_rect = None;
@@ -849,58 +886,11 @@ impl Operandi {
         // one joins the content, the others are darker and set back.
         // TMB-28: the Transform row, Mesh Cleanup and New Mesh show only in
         // Open; their keys work in every mode.
+        let none = Rect::from_min_max(area.min, pos2(area.right(), area.top() - 4.));
         let top = if compact {
-            Rect::from_min_max(area.min, pos2(area.right(), area.top() - 4.))
+            none
         } else {
-            ui.scope_builder(UiBuilder::new().max_rect(area), |ui| {
-                // Shared by every tab, so it spans the full panel width.
-                let width = (ui.available_width() - 6.) / 4.;
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 2.;
-                    for tool in [Tool::Transform, Tool::Move, Tool::Rotate, Tool::Scale] {
-                        self.toolbox_button(ui, tool, vec2(width, cell_height()), true);
-                    }
-                });
-                // Persistent text-only common modeling actions.
-                ui.horizontal(|ui| {
-                    let spacing = 2.;
-                    ui.spacing_mut().item_spacing.x = spacing;
-                    let half = (ui.available_width() - spacing) / 2.;
-                    let cleanup = CommandButton {
-                        size: vec2(half, TEXT_ROW_HEIGHT),
-                        shortcut: None,
-                        ..CommandButton::row(
-                            ui,
-                            "Mesh Cleanup",
-                            "Mesh Cleanup...",
-                            ButtonStyle::Centered,
-                        )
-                    };
-                    let cleanup = self.command_button(ui, cleanup);
-                    if cleanup.clicked() && !self.has_modal() {
-                        self.open_mesh_cleanup();
-                    }
-                    cleanup.on_hover_text("Mesh Cleanup... · remove supported floating vertices");
-                    let new_mesh = CommandButton {
-                        size: vec2(half, TEXT_ROW_HEIGHT),
-                        shortcut: None,
-                        ..CommandButton::row(ui, "New Mesh", "New Mesh", ButtonStyle::Centered)
-                    };
-                    let new_mesh = self.command_button(ui, new_mesh);
-                    if new_mesh.clicked() && !self.has_modal() {
-                        self.run(Command::NewMesh);
-                    }
-                    let binding = self
-                        .bindings
-                        .get("New Mesh")
-                        .filter(|b| !b.is_empty())
-                        .map(|b| format!(" · {b} (Scenes focus)"))
-                        .unwrap_or_default();
-                    new_mesh.on_hover_text(format!("New Mesh{binding}"));
-                });
-            })
-            .response
-            .rect
+            self.shared_rows(ui, area).unwrap_or(none)
         };
         let body = Rect::from_min_max(pos2(area.left(), top.bottom() + 4.), area.max);
         // A set with one tab (or none) draws no strip (Jason, 2026-11-23).
@@ -941,7 +931,10 @@ impl Operandi {
         // only; Tool Properties pops out beside it while a tool is active.
         // TMB-44: with a Tool Properties panel elsewhere the bar has none.
         let props_away = self.tool_properties_elsewhere();
-        let compact_here = (compact || props_away) && combined && self.panel_maximized.is_none();
+        // Sylvain, 2026-12-02: a narrow Open bar shows Tool Properties as
+        // Compact's popover too; there's no room for its fields below.
+        let popover = compact || self.open_props_popover();
+        let compact_here = (popover || props_away) && combined && self.panel_maximized.is_none();
         let props_height = if compact_here { 0. } else { props_height };
         let divider = if combined && self.tool_properties_open && !compact_here {
             tool_split::DIVIDER_HEIGHT
@@ -949,13 +942,20 @@ impl Operandi {
             0.
         };
         let drawer_bottom = (body.bottom() - props_height - divider).max(body.top());
-        let icons = crate::toolbar_mode::compact_width() - 2. * DOCK_PANEL_INSET;
-        // The strip runs down the whole bar (TMB-06).
-        let column = if compact_here {
+        let compact_look = self.fit_compact_column(ui);
+        // The tab strip is part of the bar (Sylvain, 2026-12-02).
+        let strip_width = if categories.is_some() {
+            crate::toolbar_mode::INNER_STRIP_WIDTH
+        } else {
+            0.
+        };
+        let icons = self.compact_bar_width() - self.inner_strip_width() - 2. * DOCK_PANEL_INSET;
+        // The bar: Compact's icon column and strip, or the whole panel.
+        let column = if compact_here && compact {
             Rect::from_min_max(
                 panel.min,
                 pos2(
-                    (body.left() + icons + DOCK_PANEL_INSET).min(panel.right()),
+                    (body.left() + icons + DOCK_PANEL_INSET + strip_width).min(panel.right()),
                     panel.bottom(),
                 ),
             )
@@ -965,14 +965,6 @@ impl Operandi {
         if combined && !self.is_floating(floating::Panel::Toolbox) && !compact_here {
             panel.max.y = drawer_bottom;
         }
-        let column = if compact {
-            column
-        } else {
-            Rect::from_min_max(
-                panel.min,
-                pos2(panel.right(), panel.bottom().min(drawer_bottom + 4.)),
-            )
-        };
         self.panel_dot(
             ui,
             crate::panel_dot::Dot::Side(floating::Panel::Toolbox),
@@ -985,6 +977,18 @@ impl Operandi {
         if compact_here && compact {
             list_rect.max.x = (body.left() + icons).min(body.right());
         }
+        // TMB-06: the tabs run down the right of the tools they switch,
+        // under the rows every tab shares and above Tool Properties.
+        let strip = Rect::from_min_max(
+            pos2(column.right() - strip_width, body.top()),
+            pos2(column.right(), drawer_bottom),
+        );
+        // The tools keep the panel's inset from the tabs, as from its edge.
+        list_rect.max.x = list_rect
+            .max
+            .x
+            .min(strip.left() - DOCK_PANEL_INSET)
+            .max(list_rect.min.x);
         // Tool Properties' pop-out, as wide as the bar is in Open.
         let popout_width = if self.layouts.mixed_dock {
             Some(
@@ -993,9 +997,9 @@ impl Operandi {
                     .unwrap_or(crate::toolbar_mode::OPEN_DEFAULT),
             )
         } else {
-            compact_here.then_some(panel.width())
+            compact_here.then_some(panel.width().max(crate::toolbar_mode::PROPS_MIN_BAR))
         };
-        match popout_width.filter(|_| compact && !props_away) {
+        match popout_width.filter(|_| popover && !props_away) {
             Some(width) => {
                 self.tool_properties_popout(ui, column, width);
             }
@@ -1013,15 +1017,7 @@ impl Operandi {
                 }
             }
         }
-        if let Some(categories) = &categories {
-            // TMB-02, TMB-06: the toolbox's own strip floats beside the
-            // bar on the viewport side; the tools keep the bar's width.
-            self.tool_tab_strip(ui, categories, column);
-        } else {
-            // One tab: no strip.
-            self.toolbar.strip_rect = None;
-            self.toolbar.grip_rect = None;
-        }
+        self.bar_tabs(ui, categories.as_ref(), strip, column);
         if combined && self.tool_properties_open && !compact_here {
             // Full width, like Tool Properties below it.
             let line = Rect::from_min_max(
@@ -1075,8 +1071,10 @@ impl Operandi {
                     ui.style_mut().interaction.tooltip_delay = crate::toolbar_mode::tooltip_delay();
                 }
                 self.toolbar.drawing_compact = compact;
+                self.toolbar.bar_icons = compact.then(|| compact_look.icon_mode());
                 self.draw_form(ui, form);
                 self.toolbar.drawing_compact = false;
+                self.toolbar.bar_icons = None;
             });
             self.tool_scroll_cues(ui, &scrolled);
         }
@@ -1085,7 +1083,144 @@ impl Operandi {
         }
     }
 
-    pub(super) fn tool_categories(&self, ui: &Ui) -> CategoryTabs {
+    /// TMB-09: Collapsed is only the tab strip (toolbar_collapsed.rs). In
+    /// the dock tree the views draw it in this column (`collapsed_float`)
+    /// and the pane itself stays empty. True when Collapsed.
+    fn toolbox_collapsed(&mut self, ui: &mut Ui) -> bool {
+        if self.toolbar_mode() != crate::toolbar_mode::ToolbarMode::Collapsed {
+            return false;
+        }
+        self.toolbar.strip_rect = None;
+        self.toolbar.popout_rect = None;
+        if !self.toolbar.collapsed_column {
+            self.collapsed_toolbar(ui);
+        }
+        true
+    }
+
+    /// The rows every tab shares (Jason, 2026-11-01; TMB-28): Transform,
+    /// Move, Rotate and Scale, then Mesh Cleanup and New Mesh, across the
+    /// bar's full width. As the bar narrows (Sylvain, 2026-12-02) the four
+    /// wrap two to a row and the two commands stack; narrower than two
+    /// icon cells they hide, as in Compact (their keys still work).
+    /// Returns the rows' rect, or `None` when hidden.
+    fn shared_rows(&mut self, ui: &mut Ui, area: Rect) -> Option<Rect> {
+        let spacing = 2.;
+        let fits = |per: f32| (area.width() - spacing * (per - 1.)) / per >= cell_height();
+        let per = [4_usize, 2].into_iter().find(|&n| fits(n as f32))?;
+        let rect = ui
+            .scope_builder(UiBuilder::new().max_rect(area), |ui| {
+                let width = (ui.available_width() - spacing * (per as f32 - 1.)) / per as f32;
+                let transforms = [Tool::Transform, Tool::Move, Tool::Rotate, Tool::Scale];
+                for row in transforms.chunks(per) {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = spacing;
+                        for &tool in row {
+                            self.toolbox_button(ui, tool, vec2(width, cell_height()), true);
+                        }
+                    });
+                }
+                // Persistent text-only common modeling actions: side by
+                // side with the four across, else one to a row.
+                let side_by_side = per == 4;
+                let half = if side_by_side {
+                    (ui.available_width() - spacing) / 2.
+                } else {
+                    ui.available_width()
+                };
+                let mut draw = |ui: &mut Ui| {
+                    ui.spacing_mut().item_spacing.x = spacing;
+                    self.mesh_cleanup_button(ui, half);
+                    self.new_mesh_button(ui, half);
+                };
+                if side_by_side {
+                    ui.horizontal(|ui| draw(ui));
+                } else {
+                    draw(ui);
+                }
+            })
+            .response
+            .rect;
+        Some(rect)
+    }
+
+    fn mesh_cleanup_button(&mut self, ui: &mut Ui, width: f32) {
+        let cleanup = CommandButton {
+            size: vec2(width, TEXT_ROW_HEIGHT),
+            shortcut: None,
+            ..CommandButton::row(ui, "Mesh Cleanup", "Mesh Cleanup...", ButtonStyle::Centered)
+        };
+        let cleanup = self.command_button(ui, cleanup);
+        if cleanup.clicked() && !self.has_modal() {
+            self.open_mesh_cleanup();
+        }
+        cleanup.on_hover_text("Mesh Cleanup... · remove supported floating vertices");
+    }
+
+    fn new_mesh_button(&mut self, ui: &mut Ui, width: f32) {
+        let new_mesh = CommandButton {
+            size: vec2(width, TEXT_ROW_HEIGHT),
+            shortcut: None,
+            ..CommandButton::row(ui, "New Mesh", "New Mesh", ButtonStyle::Centered)
+        };
+        let new_mesh = self.command_button(ui, new_mesh);
+        if new_mesh.clicked() && !self.has_modal() {
+            self.new_mesh_here();
+        }
+        let binding = self
+            .bindings
+            .get("New Mesh")
+            .filter(|b| !b.is_empty())
+            .map(|b| format!(" · {b}"))
+            .unwrap_or_default();
+        new_mesh.on_hover_text(format!("New Mesh{binding}"));
+    }
+
+    /// Compact's buttons with names: the column fits the widest name in
+    /// the set's tabs (the maintainer, 2026-11-30). Returns Compact's look.
+    fn fit_compact_column(&mut self, ui: &Ui) -> crate::toolbar_mode::BarButtons {
+        let compact_look = self
+            .bar_buttons(crate::toolbar_mode::ToolbarMode::Compact)
+            .unwrap_or(crate::toolbar_mode::BarButtons::Icons);
+        self.toolbar.compact_fit =
+            (compact_look != crate::toolbar_mode::BarButtons::Icons).then(|| {
+                let forms: Vec<&str> = self
+                    .layouts
+                    .tool_set
+                    .tabs()
+                    .into_iter()
+                    .map(form_for)
+                    .collect();
+                self.bar_fit_width(ui.ctx(), &forms, compact_look.icon_mode(), true)
+            });
+        compact_look
+    }
+
+    /// The bar's tab strip in `strip` with its grip down `column`'s right
+    /// edge, or with one tab, the grip alone (TMB-06, TMB-13).
+    fn bar_tabs(
+        &mut self,
+        ui: &mut Ui,
+        categories: Option<&CategoryTabs>,
+        strip: Rect,
+        column: Rect,
+    ) {
+        if let Some(categories) = categories {
+            self.tool_tab_strip(ui, categories, strip, column);
+        } else {
+            self.toolbar.strip_rect = None;
+            let grip = Rect::from_min_max(
+                pos2(
+                    column.right() - crate::toolbar_mode::STRIP_EDGE_GRAB,
+                    column.top(),
+                ),
+                column.max,
+            );
+            self.strip_edge(ui, grip, column);
+        }
+    }
+
+    pub(crate) fn tool_categories(&self, ui: &Ui) -> CategoryTabs {
         // The set decides the tabs (Jason, 2026-11-23).
         let categories = self.layouts.tool_set.tabs();
         let entries: Vec<_> = categories
@@ -1122,7 +1257,7 @@ impl Operandi {
     }
 
     // UIC-100: retain the original rotated type, outline and active edge.
-    pub(super) fn vertical_tool_tabs(
+    pub(crate) fn vertical_tool_tabs(
         &mut self,
         ui: &mut Ui,
         tabs: Rect,
@@ -1149,9 +1284,13 @@ impl Operandi {
                     0.,
                 )
             };
+            // Collapsed with nothing popped out: no tab is open, so none
+            // shows the open tab's edge (Sylvain, 2026-11-30).
+            let none_open = self.toolbar_mode() == crate::toolbar_mode::ToolbarMode::Collapsed
+                && self.toolbar.flyout.is_none();
             for (index, (category, length)) in categories.entries.iter().copied().enumerate() {
                 let label = self.category_tab_label(category);
-                let active = self.shown_category() == Some(category);
+                let active = !none_open && self.shown_category() == Some(category);
                 let height = (length + pad).max(floor);
                 let scale = ui.ctx().pixels_per_point();
                 let height = (height * scale).ceil() / scale;
@@ -1204,7 +1343,7 @@ impl Operandi {
 
     // D-07 assigns orientation by dock side. UIC-71 and UIC-193 give the
     // standalone strip the same grip and floating behaviour as other panels.
-    pub(super) fn tool_tabs_panel(&mut self, ui: &mut Ui, panel: Rect) {
+    pub(crate) fn tool_tabs_panel(&mut self, ui: &mut Ui, panel: Rect) {
         chrome::apply(ui);
         let area = ui.max_rect();
         self.help_region(area, crate::help_mode::TOOLBOX);
@@ -1270,6 +1409,11 @@ impl Operandi {
         if response.clicked() && self.confirm_fields() {
             self.category = category;
         }
+        // Collapsed: while this tab's pop-out is open its tooltip would
+        // cover the tools, so it doesn't show (Sylvain, 2026-11-30).
+        if self.toolbar.flyout == Some(category) {
+            return;
+        }
         let keys = self.tool_tab_keys_hint();
         response.on_hover_text(format!("{label} category · changes the toolbox only{keys}"));
     }
@@ -1301,7 +1445,7 @@ impl Operandi {
     }
 
     /// The thin message strip at the bottom of Tool Properties.
-    pub(super) fn message_line(&mut self, ui: &mut Ui, strip: Rect) {
+    pub(crate) fn message_line(&mut self, ui: &mut Ui, strip: Rect) {
         ui.painter().hline(
             strip.x_range(),
             strip.top(),
@@ -1325,7 +1469,7 @@ impl Operandi {
         self.layouts.message_line_rect = Some(response.rect);
     }
 
-    pub(super) fn tool_properties_panel(&mut self, parent: &mut Ui, rect: Rect, docked: bool) {
+    pub(crate) fn tool_properties_panel(&mut self, parent: &mut Ui, rect: Rect, docked: bool) {
         // With the mode bar at the bottom of a dock-tree layout, the
         // message line sits in that bottom row instead (views.rs).
         let in_band = self.layouts.mixed_dock && self.layouts.mode_bar_bottom;
@@ -1410,7 +1554,7 @@ impl Operandi {
 
 impl Operandi {
     /// A tab's name in the strip: a toolbox set names its own (PNT-211).
-    pub(super) fn category_tab_label(&self, c: Category) -> &'static str {
+    pub(crate) fn category_tab_label(&self, c: Category) -> &'static str {
         #[cfg(feature = "painting")]
         if let Some(label) = self.paint_set_label(c) {
             return label;

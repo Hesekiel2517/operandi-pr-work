@@ -1,7 +1,7 @@
 //! Inset and Shift (no toolbox buttons): reachable from the command line,
 //! `tool.set`, the modeling menu and the viewport handle (tool audit Tier 1).
-use super::tests::box_app;
-use super::*;
+use crate::tests::box_app;
+use crate::*;
 
 fn rect() -> Rect {
     Rect::from_min_size(Pos2::ZERO, vec2(800., 600.))
@@ -50,7 +50,7 @@ fn the_handle_drags_the_distance() {
     for (tool, label) in [(Tool::Inset, "Inset"), (Tool::Shift, "Shift")] {
         let mut a = box_app();
         a.run(Command::Mode(Mode::Polygon));
-        a.editor.scene.selection.faces = vec![0];
+        a.editor.scene.selection.faces = vec![0].into();
         a.activate(tool);
         let handles = a.handles(rect());
         let (axis, origin, end, name) = handles.first().cloned().expect("one handle");
@@ -76,7 +76,7 @@ fn a_drag_away_from_the_handle_changes_the_distance() {
         assert!(viewport::off_handle_drag(tool));
         let mut a = box_app();
         a.run(Command::Mode(Mode::Polygon));
-        a.editor.scene.selection.faces = vec![0];
+        a.editor.scene.selection.faces = vec![0].into();
         a.activate(tool);
         let base = a.editor.session.live.as_ref().unwrap().params.clone();
         let start = pos2(400., 300.);
@@ -84,7 +84,8 @@ fn a_drag_away_from_the_handle_changes_the_distance() {
             viewport::OFF_HANDLE,
             base,
             start,
-            start + vec2(-40., -40.),
+            // DT-18: Inset grows to the right; Shift follows up.
+            start + vec2(40., -40.),
             tool,
             rect(),
         );

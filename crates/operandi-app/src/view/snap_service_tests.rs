@@ -2,8 +2,8 @@
 //! screen grid finds what a full search finds, hidden points never snap,
 //! big meshes snap, the grid is built once per view, and a query on a
 //! million-point mesh stays fast.
-use super::*;
 use crate::snap_service::{Role, SnapService};
+use crate::*;
 use operandi_core::{Face, Mesh};
 
 fn quad(vertices: [u32; 4]) -> Face {
@@ -477,7 +477,7 @@ fn layers_only_selected_and_depth_leave_targets_out() {
     let scene = app.editor.scene.clone();
     let skip = |o: &Owner| app.geometry_skip_for_tests(&scene, &world, o);
     assert!(find_with(&app, at, rect, only(Kind::Vertex), &skip).is_none());
-    app.editor.scene.selection.faces = vec![0];
+    app.editor.scene.selection.faces = vec![0].into();
     let scene = app.editor.scene.clone();
     let skip = |o: &Owner| app.geometry_skip_for_tests(&scene, &world, o);
     assert!(find_with(&app, at, rect, only(Kind::Vertex), &skip).is_some());

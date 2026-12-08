@@ -78,8 +78,8 @@ fn obj_reader_handles_common_forms_and_groups() {
     fs::write(
         &path,
         "# two quads, the second with negative and v//vn indices\n\
-         g first\nv 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nvn 0 0 1\nf 1 2 3 4\n\
-         g second\nv 0 0 1\nv 1 0 1\nv 1 1 1\nv 0 1 1\nf -4//1 -3//1 -2//1 -1//1\nl 1 2\n",
+         o first\nv 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nvn 0 0 1\nf 1 2 3 4\n\
+         o second\nv 0 0 1\nv 1 0 1\nv 1 1 1\nv 0 1 1\nf -4//1 -3//1 -2//1 -1//1\nl 1 2\n",
     )
     .unwrap();
     let imported = import(&path).unwrap();
@@ -766,4 +766,48 @@ fn threemf_reader_places_components_in_units_and_refuses_broken_files() {
     let broken = dir.join("broken.3mf");
     fs::write(&broken, b"PK\x03\x04not really").unwrap();
     assert!(import(&broken).is_err());
+}
+
+/// `parts` one-triangle raw meshes, each named after its number.
+fn named_parts(parts: usize) -> Vec<RawMesh> {
+    (0..parts)
+        .map(|n| RawMesh {
+            name: format!("Part {n}"),
+            points: vec![DVec3::ZERO, DVec3::X, DVec3::Y],
+            faces: vec![RawFace {
+                vertices: vec![0, 1, 2],
+                uv: None,
+                material: String::new(),
+                smooth: false,
+            }],
+            ..Default::default()
+        })
+        .collect()
+}
+
+/// Named parts keep the file's names, and naming them doesn't read every
+/// earlier item (huge-scene B1).
+#[test]
+fn named_parts_keep_their_names() {
+    let mut notes = Vec::new();
+    let scene = scene_from(named_parts(3), &mut notes, Steps::none()).unwrap();
+    let names: Vec<_> = scene.items.iter().map(|i| i.name.as_str()).collect();
+    assert_eq!(names, ["Part 0", "Part 1", "Part 2"]);
+}
+
+/// Timing probe for huge-scene B1: building 10k and 100k named parts
+/// should grow about 10x, not 100x. Run with
+/// `cargo test --release --workspace -- named_parts_build_time --ignored --nocapture`.
+#[test]
+#[ignore = "timing probe"]
+fn named_parts_build_time() {
+    for parts in [10_000, 100_000] {
+        let meshes = named_parts(parts);
+        let mut notes = Vec::new();
+        let start = std::time::Instant::now();
+        let scene = scene_from(meshes, &mut notes, Steps::none()).unwrap();
+        let took = start.elapsed();
+        assert_eq!(scene.items.len(), parts);
+        println!("B1 named parts {parts}: scene_from {took:.2?}");
+    }
 }

@@ -1,9 +1,9 @@
 //! Pie menus, stage 1 (pie_menu.rs): opening on a key, flicking, tapping,
 //! clicking, Esc, toggles, choices, disabled and empty slots, and the
 //! input map's conflict warning.
-use super::*;
 use crate::pie_menu::{self, Mark, Outcome, Pie};
 use crate::tests::{box_app, draw, pointer};
+use crate::*;
 
 const SIZE: Vec2 = vec2(1200., 800.);
 
@@ -373,7 +373,7 @@ fn pie_on_a_used_key_conflicts() {
         input_map_editor::clashes(&bindings, pie_menu::VIEW_LINE, "W"),
         vec!["Move".to_owned()]
     );
-    assert!(input_map_editor::problems(&bindings).contains_key(pie_menu::VIEW_LINE));
+    assert!(input_map_editor::warnings(&bindings, &[]).contains_key(pie_menu::VIEW_LINE));
     assert!(!input::bindings_valid(&bindings));
     // Pies show in the editor's list as "Any mode".
     assert_eq!(input_map_editor::context(pie_menu::VIEW_LINE), "Any mode");
@@ -385,22 +385,22 @@ fn pie_on_a_used_key_conflicts() {
     assert!(a.status.contains("conflict"), "{}", a.status);
 }
 
-/// Ctrl+Space binds and records; plain Space stays reserved.
+/// Ctrl+Space and plain Space both bind and record (UIC-66, 2026-11-30).
 #[test]
-fn ctrl_space_is_a_chord_plain_space_is_not() {
+fn ctrl_space_and_plain_space_are_chords() {
     assert!(input::matches_chord(
         "Ctrl+Space",
         Key::Space,
         Modifiers::CTRL
     ));
-    assert!(input::chord("Space").is_none());
+    assert!(input::matches_chord("Space", Key::Space, Modifiers::NONE));
     assert_eq!(
         input_map_editor::capture(&[key_event(Key::Space, true, Modifiers::CTRL)], &[]),
         Some(input_map_editor::Captured::Chord("Ctrl+Space".into()))
     );
     assert_eq!(
         input_map_editor::capture(&[key_event(Key::Space, true, Modifiers::NONE)], &[]),
-        Some(input_map_editor::Captured::Reserved)
+        Some(input_map_editor::Captured::Chord("Space".into()))
     );
     // The factory keys.
     let d = input::default_bindings();

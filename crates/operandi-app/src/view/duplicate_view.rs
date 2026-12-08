@@ -9,7 +9,7 @@
 //! end cubes (angles); Clone's arrow to the first copy; Array's three axis
 //! arrows. Grips use the axis colours or the slice colours, at a constant
 //! screen size, and light up under the pointer.
-use super::*;
+use crate::*;
 use operandi_core::{Circle, duplicate};
 use slice_view::GRAB;
 
@@ -110,7 +110,7 @@ fn arc_point(c: &Circle, frame: (DVec3, DVec3, DVec3), radius: f64, degrees: f64
 
 /// The source's world bounding box, cached per base mesh.
 #[derive(Clone, Copy, PartialEq)]
-pub(super) struct DupBounds {
+pub(crate) struct DupBounds {
     key: (u64, usize, usize),
     pub lo: DVec3,
     pub hi: DVec3,
@@ -118,7 +118,7 @@ pub(super) struct DupBounds {
 
 impl Operandi {
     /// The live Duplicate tool, if one is active.
-    pub(super) fn duplicate_tool(&self) -> Option<Tool> {
+    pub(crate) fn duplicate_tool(&self) -> Option<Tool> {
         self.editor
             .session
             .live
@@ -320,7 +320,7 @@ impl Operandi {
 
     /// A primary press with a Duplicate tool active. Returns the drag to
     /// follow (a plain click is a drag that doesn't move).
-    pub(super) fn duplicate_press(
+    pub(crate) fn duplicate_press(
         &mut self,
         pos: Pos2,
         r: Rect,
@@ -402,7 +402,7 @@ impl Operandi {
     }
 
     /// A right press: counts follow the drag (CL-22, AR-22, RA-21).
-    pub(super) fn duplicate_count_press(&mut self, pos: Pos2) -> Option<input::GestureKind> {
+    pub(crate) fn duplicate_count_press(&mut self, pos: Pos2) -> Option<input::GestureKind> {
         let tool = self.duplicate_tool()?;
         let p = self.slice_params()?;
         let d = &p.duplicate;
@@ -426,7 +426,7 @@ impl Operandi {
     }
 
     /// Pointer moved while a Duplicate drag is held.
-    pub(super) fn duplicate_drag(&mut self, drag: &DupDrag, pos: Pos2, r: Rect, mods: Modifiers) {
+    pub(crate) fn duplicate_drag(&mut self, drag: &DupDrag, pos: Pos2, r: Rect, mods: Modifiers) {
         if matches!(drag, DupDrag::PathPoint { .. } | DupDrag::PathStroke { .. }) {
             self.path_tool_drag(drag, pos, r);
             return;
@@ -638,13 +638,15 @@ impl Operandi {
             DupDrag::ArrayGrip { axis } => {
                 format!("Drag to set {} spacing", ["X", "Y", "Z"][*axis])
             }
-            DupDrag::CloneOffset { .. } => "Drag to set the step between copies".into(),
+            DupDrag::CloneOffset { .. } => {
+                "Drag to set the Offset (with Between: up to the last copy)".into()
+            }
             _ => String::new(),
         }
     }
 
     /// Overlays of the active Duplicate tool.
-    pub(super) fn draw_duplicate(&self, painter: &egui::Painter, r: Rect) {
+    pub(crate) fn draw_duplicate(&self, painter: &egui::Painter, r: Rect) {
         self.draw_path_tool(painter, r);
         self.draw_duplicate_handles(painter, r);
         // DS-38: the tooltip of the grip under the pointer (not while a

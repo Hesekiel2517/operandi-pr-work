@@ -5,14 +5,14 @@
 //!
 //! Every row edits all selected items at once as one undo step (IC-1/2);
 //! rows show the primary item's value.
-use super::*;
 use crate::unavailable::Gate;
+use crate::*;
 use operandi_core::drop_action::DropAction;
 use operandi_core::item_common::{Choice, ItemCommonEdit};
 use operandi_core::item_extras::*;
 
-pub(super) const CHANNELS_TAB: &str = "User Channels";
-pub(super) const TAGS_TAB: &str = "Tags";
+pub(crate) const CHANNELS_TAB: &str = "User Channels";
+pub(crate) const TAGS_TAB: &str = "Tags";
 
 impl Operandi {
     fn run_extra(&mut self, edit: ExtraEdit) {
@@ -150,7 +150,7 @@ impl Operandi {
 
     /// Display tab rows after Label: Pivot, Center, then the Add / Remove
     /// gadgets (CP-D02/03, D07..09).
-    pub(super) fn display_extra_rows(&mut self, ui: &mut Ui) {
+    pub(crate) fn display_extra_rows(&mut self, ui: &mut Ui) {
         let Some((item, x)) = self.primary_extras() else {
             return;
         };
@@ -266,7 +266,7 @@ impl Operandi {
 
     /// Assembly tab rows after Select and Lock (CP-A03, A04, A06, A08,
     /// A09).
-    pub(super) fn assembly_extra_rows(&mut self, ui: &mut Ui) {
+    pub(crate) fn assembly_extra_rows(&mut self, ui: &mut Ui) {
         let Some((_, x)) = self.primary_extras() else {
             return;
         };
@@ -315,7 +315,7 @@ impl Operandi {
     }
 
     /// CP-U01..04: the User Channels tab.
-    pub(super) fn user_channels_tab(&mut self, ui: &mut Ui) {
+    pub(crate) fn user_channels_tab(&mut self, ui: &mut Ui) {
         let Some((_, x)) = self.primary_extras() else {
             ui.weak("Select an item");
             return;
@@ -521,7 +521,7 @@ impl Operandi {
     }
 
     /// CP-T01..03: the Tags tab.
-    pub(super) fn tags_tab(&mut self, ui: &mut Ui) {
+    pub(crate) fn tags_tab(&mut self, ui: &mut Ui) {
         let Some((_, x)) = self.primary_extras() else {
             ui.weak("Select an item");
             return;
@@ -598,7 +598,7 @@ impl Operandi {
 
     /// In 3D views: Pivot and Center markers, Dimensions and Notes of the
     /// items that have them, and the hovered item's Tooltip.
-    pub(super) fn draw_item_extras(&self, painter: &egui::Painter, r: Rect) {
+    pub(crate) fn draw_item_extras(&self, painter: &egui::Painter, r: Rect) {
         let scene = &self.editor.scene;
         if scene
             .items
@@ -705,7 +705,7 @@ impl Operandi {
     }
 
     /// CP-A06: the Tooltip of the item under the pointer (Item mode).
-    pub(super) fn item_tooltip(&self, pos: Pos2, r: Rect) -> Option<String> {
+    pub(crate) fn item_tooltip(&self, pos: Pos2, r: Rect) -> Option<String> {
         if self.editor.scene.selection.mode != Mode::Item {
             return None;
         }
@@ -717,7 +717,7 @@ impl Operandi {
 
     /// CP-A04: Pick Walk with the arrow keys in Item mode, no tool active.
     /// Returns true when it selected an item.
-    pub(super) fn pick_walk_key(&mut self, ctx: &egui::Context) -> bool {
+    pub(crate) fn pick_walk_key(&mut self, ctx: &egui::Context) -> bool {
         // Plain arrows only: Shift/Ctrl+arrows are the animation keys
         // (TK-63; egui's consume_key would also take them with Shift).
         if self.editor.scene.selection.mode != Mode::Item
@@ -749,7 +749,7 @@ impl Operandi {
 
 /// CP-D07 for camera and light glyphs: the colour Draw Options gives
 /// `item`'s lines, or `None` for the view's usual colour.
-pub(super) fn draw_options_color(item: &operandi_core::Item) -> Option<Color32> {
+pub(crate) fn draw_options_color(item: &operandi_core::Item) -> Option<Color32> {
     let d = item
         .common
         .extras

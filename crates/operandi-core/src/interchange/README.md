@@ -1,0 +1,48 @@
+# `interchange/`: import and export formats (core)
+
+General-purpose file formats: OBJ, STL, PLY, glTF/GLB, FBX, Alembic, 3MF,
+LWO and LWS, VideoScape GEO, plus SVG, STEP and IGES export. Each is
+written from the format's public description (or uses a permissively
+licensed reader such as ufbx).
+
+LXO lives in its own area, [`lxo/`](../lxo/README.md). USD is in the
+separate [`operandi-usd`](../../../operandi-usd/README.md) crate.
+
+## Start here
+
+- `mod.rs`: the format lists (`ExportFormat`, `IMPORT_EXTENSIONS`),
+  `import`, `finish_mesh` (the checks every imported mesh gets) and the
+  hooks where USD and kit importers plug in. Real code, not only `mod`
+  lines.
+- One file per format: `obj.rs` (writing) + `obj_read.rs` (reading, on
+  every core: the text is cut into pieces read in parallel;
+  `obj_read/flat.rs` reads Import as Static Mesh into flat lists and
+  builds packed meshes directly), `stl.rs`, `ply.rs`, `gltf_*.rs`,
+  `fbx.rs` / `fbx_write.rs`, `abc.rs`, `threemf.rs` + `zip.rs`,
+  `lwo.rs` / `lwo_write.rs`, `lws.rs`, `geo.rs`, `svg.rs`.
+- CAD export: `cad.rs` (shared exact surfaces), `step.rs`, `iges.rs`.
+
+## Adding a format
+
+Add `<format>.rs` here, its `mod` line in `mod.rs` (sorted), its entry in
+the format list, a test file next to it (`<format>_tests.rs`) or a case in
+`tests.rs`, and a line in [FILE_FORMATS.md](../../../../docs/FILE_FORMATS.md).
+
+## Testing
+
+`tests.rs`, `gltf_scene_tests.rs`, `gltf_write_tests.rs`, `lwo_tests.rs`,
+`lws_tests.rs`, `cad_tests.rs`, `obj_read_tests.rs` (the parallel OBJ
+reader against the old line-by-line one), `obj_static_tests.rs` (the
+direct Static Mesh route against the old one; all unit tests in this
+folder):
+`cargo test --locked --workspace -- interchange::`.
+
+## Gotchas
+
+- Every imported mesh should go through `finish_mesh` in `mod.rs`. It
+  splits keyhole polygons (Operandi meshes never hold them), records
+  degenerate polygons and odd edges as notes, and validates the mesh.
+- FBX import is converted to Y-up metres by ufbx; other formats convert
+  units themselves.
+- Never copy code from other apps' exporters unless the licence fits and
+  is recorded in [DEPENDENCIES.md](../../../../docs/DEPENDENCIES.md).

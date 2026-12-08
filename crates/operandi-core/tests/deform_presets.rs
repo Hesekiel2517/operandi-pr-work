@@ -68,6 +68,7 @@ fn twist_turns_each_point_by_weight_times_angle() {
 fn drop_names_the_step_after_the_preset_and_gives_back_the_users_falloff() {
     let mut e = column();
     let mine = RadialFalloff {
+        solid_core: 0.,
         center: DVec3::new(5., 0., 0.),
         size: DVec3::splat(0.25),
         shape: FalloffShape::EaseIn,
@@ -92,7 +93,7 @@ fn drop_names_the_step_after_the_preset_and_gives_back_the_users_falloff() {
     assert_eq!(points(&e), after_two);
     e.dispatch(Command::Drop).unwrap();
     assert!(e.session.live.is_none());
-    assert_eq!(e.history.undo.len(), 1);
+    assert_eq!(e.history.undo.len(), 2, "falloff choice and preset Drop");
     assert_eq!(e.history.undo.last().unwrap().label, "Taper");
     assert_eq!(e.spatial_falloff, Some(mine.into()));
     assert_eq!(e.linear_falloff_preset, linear_before);
@@ -101,6 +102,10 @@ fn drop_names_the_step_after_the_preset_and_gives_back_the_users_falloff() {
     let start = column();
     e.dispatch(Command::Undo).unwrap();
     assert_eq!(points(&e), points(&start));
+    assert_eq!(e.spatial_falloff, Some(mine.into()));
+    e.dispatch(Command::Undo).unwrap();
+    assert_eq!(points(&e), points(&start));
+    assert_eq!(e.spatial_falloff, None);
 }
 
 #[test]
@@ -263,7 +268,7 @@ fn push_selected_normals_pushes_a_patch_out_as_a_slab() {
     let top = (0..6)
         .find(|&f| e.scene.active().unwrap().mesh.normal(f).y > 0.9)
         .unwrap() as u32;
-    e.scene.selection.faces = vec![top];
+    e.scene.selection.faces = vec![top].into();
     let before = points(&e);
     e.dispatch(Command::Activate(Tool::Push)).unwrap();
     e.dispatch(Command::Preview(Parameters {

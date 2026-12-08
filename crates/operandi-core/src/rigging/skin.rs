@@ -505,16 +505,24 @@ pub fn setup_local(scene: &Scene, id: u64) -> DMat4 {
         return DMat4::IDENTITY;
     };
     let mut t = item.transform.clone();
-    let channels = &scene.animation.channels;
-    if !channels.is_empty() {
-        for (k, name) in TRANSFORM_CHANNELS.iter().enumerate() {
-            if let Some(c) = channels.get(&ChannelKey::new(id, name)) {
-                let axis = k % 3;
-                match k / 3 {
-                    0 => t.translation[axis] = c.rest,
-                    1 => t.rotation[axis] = c.rest,
-                    _ => t.scale[axis] = c.rest,
-                }
+    // The item's own channels, by one ordered walk (no key built per
+    // name): this runs for every joint a skin links, every evaluation.
+    let from = ChannelKey {
+        item: id,
+        channel: String::new(),
+    };
+    for (key, c) in scene
+        .animation
+        .channels
+        .range(from..)
+        .take_while(|(key, _)| key.item == id)
+    {
+        if let Some(k) = TRANSFORM_CHANNELS.iter().position(|n| *n == key.channel) {
+            let axis = k % 3;
+            match k / 3 {
+                0 => t.translation[axis] = c.rest,
+                1 => t.rotation[axis] = c.rest,
+                _ => t.scale[axis] = c.rest,
             }
         }
     }

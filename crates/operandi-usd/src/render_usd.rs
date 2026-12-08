@@ -126,6 +126,19 @@ pub fn apply(scene: &mut Scene, data: &RenderSettingsData, notes: &mut Vec<Strin
         .as_ref()
         .and_then(|p| p.resolution)
         .and_then(size);
+    // A product the frame's size: the render camera makes the frame, not a
+    // picture of its own (an import may have guessed one from the film's
+    // shape). Found by the export round trip (issue #226).
+    if product == Some(scene.render.frame)
+        && let Some(id) = scene.render_camera()
+        && let Some(c) = scene
+            .items
+            .iter_mut()
+            .find(|i| i.id == id)
+            .and_then(|i| i.camera.as_mut())
+    {
+        c.resolution.enable = false;
+    }
     if let Some(p) = product
         && p != scene.render.frame
     {

@@ -365,7 +365,7 @@ impl Writer<'_> {
                         .or_default() += 1;
                 }
             }
-        } else if !item.is_group_locator() {
+        } else if !item.is_transform_locator() {
             return Ok(None);
         }
         Ok(Some(node))

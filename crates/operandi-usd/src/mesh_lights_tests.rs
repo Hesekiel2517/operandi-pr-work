@@ -13,7 +13,7 @@ fn scratch(name: &str) -> PathBuf {
     dir
 }
 
-fn panel(scene: &mut Scene, name: &str) -> u64 {
+pub(crate) fn panel(scene: &mut Scene, name: &str) -> u64 {
     scene.new_mesh().unwrap();
     let item = scene.items.last_mut().unwrap();
     item.mesh = Mesh::box_mesh(glam::DVec3::ZERO, glam::DVec3::ONE, 1)
@@ -23,7 +23,7 @@ fn panel(scene: &mut Scene, name: &str) -> u64 {
     item.id
 }
 
-fn mesh_light(scene: &mut Scene, proto: u64, name: &str, on_mesh: bool) {
+pub(crate) fn mesh_light(scene: &mut Scene, proto: u64, name: &str, on_mesh: bool) {
     let mut l = LightSettings::new(LightKind::Mesh);
     l.intensity = 3.5;
     l.color = [1.0, 0.5, 0.25];

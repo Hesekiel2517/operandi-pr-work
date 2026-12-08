@@ -1,0 +1,742 @@
+//! Kits without typing: the install dialog for a package, Install Only,
+//! removing, new kits, the Kits menu and kit panels (kit_manager.rs,
+//! kit_ui.rs; docs/KITS.md).
+use crate::*;
+use operandi_core::kit_folder::{self, KitState};
+use std::path::{Path, PathBuf};
+
+fn temp(tag: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("operandi-kitman-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+/// Each test uses its own kit id: the kit panel table is one per
+/// process and tests run in parallel.
+///
+/// A kit with no Python: a Kits menu entry and a panel whose button sets
+/// the panel's own status line, so the whole route runs in a test.
+fn manifest(id: &str, version: &str) -> String {
+    format!(
+        r#"[kit]
+id = "{id}"
+name = "Menu Toy"
+version = "{version}"
+api_version = 2
+licence = "MIT"
+authors = ["Tester"]
+description = "Adds a menu and a panel."
+
+[permissions]
+network = ["localhost:9100"]
+
+[[menu]]
+path = "Toy/Kit Manager"
+command = "operandi.kit.manager"
+
+[[menu]]
+path = "Toy/Reload"
+command = "operandi.kit.reload"
+separator_before = true
+
+[[panel]]
+id = "tools"
+label = "Toy Tools"
+status = "Idle"
+
+[[panel.field]]
+key = "note"
+label = "Note"
+kind = "text"
+default = "hello"
+
+[[panel.button]]
+label = "Mark"
+command = "operandi.kit.panelSet panel:{id}.tools key:status value:Marked"
+"#
+    )
+}
+
+fn package(root: &Path, id: &str, version: &str) -> PathBuf {
+    let dir = root.join(format!("src-{id}-{version}"));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("kit.toml"), manifest(id, version)).unwrap();
+    let out = root.join(format!("{id}-{version}-macos-aarch64.opkit"));
+    kit_folder::write_package(&dir, &out).unwrap();
+    out
+}
+
+fn app(root: &Path) -> (Operandi, PathBuf) {
+    let data = root.join("data");
+    std::fs::create_dir_all(&data).unwrap();
+    let mut a = Operandi::empty_at(data.clone());
+    a.load_palettes();
+    (a, data)
+}
+
+/// Reading kits replaces the process-wide kit renderer table, which
+/// render_item_ui_tests and render_kit_tests set and read: take turns.
+fn kit_table_turn() -> std::sync::MutexGuard<'static, ()> {
+    crate::render_kit_tests::TABLE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+}
+
+fn state(data: &Path) -> KitState {
+    KitState::read(&data.join("kits.toml"))
+}
+
+#[test]
+fn opening_a_package_asks_then_install_and_turn_on_trusts_it() {
+    let _turn = kit_table_turn();
+    let root = temp("open");
+    let (mut a, data) = app(&root);
+    let pkg = package(&root, "toy_open", "1.0.0");
+    // Finder and a window drop both end here.
+    a.request_open_path(pkg.clone());
+    let message = a
+        .kit_manager
+        .install_message()
+        .expect("the install dialog")
+        .to_owned();
+    for part in [
+        "Menu Toy 1.0.0",
+        "By Tester",
+        "Licence MIT",
+        "Adds a menu and a panel.",
+        "menu entries Kits > Toy > Kit Manager, Kits > Toy > Reload",
+        "panels Toy Tools",
+        "connects to localhost:9100",
+        "run programs",
+    ] {
+        assert!(message.contains(part), "{part}: {message}");
+    }
+    assert!(a.has_modal(), "the dialog owns the screen");
+    assert!(
+        !data.join("Kits/toy_open").exists(),
+        "nothing before the answer"
+    );
+    a.answer_install_kit(true);
+    assert!(!a.has_modal());
+    assert!(data.join("Kits/toy_open/kit.toml").is_file());
+    let s = state(&data);
+    assert!(s.enabled.contains("toy_open"), "{}", a.status);
+    assert!(s.known.contains("toy_open"));
+    // Its UI is there at once, no restart: the menu and the panel palette.
+    assert_eq!(a.kit_ui.menus.len(), 2);
+    assert!(a.palettes.find("kit.toy_open.tools").is_some());
+}
+
+#[test]
+fn install_only_leaves_it_off_and_a_second_version_says_it_replaces() {
+    let _turn = kit_table_turn();
+    let root = temp("only");
+    let (mut a, data) = app(&root);
+    a.ask_install_kit(&package(&root, "toy_only", "1.0.0"));
+    a.answer_install_kit(false);
+    let s = state(&data);
+    assert!(!s.enabled.contains("toy_only") && s.known.contains("toy_only"));
+    assert!(a.kit_ui.menus.is_empty(), "off: no menu");
+    assert!(a.palettes.find("kit.toy_only.tools").is_none());
+    a.ask_install_kit(&package(&root, "toy_only", "1.1.0"));
+    let message = a.kit_manager.install_message().unwrap().to_owned();
+    assert!(
+        message.contains("Replaces the installed version 1.0.0"),
+        "{message}"
+    );
+    a.answer_install_kit(false);
+    assert_eq!(
+        kit_folder::installed(&data.join("Kits"), "toy_only")
+            .unwrap()
+            .kit
+            .version,
+        "1.1.0"
+    );
+}
+
+#[test]
+fn a_package_that_cant_be_read_says_why() {
+    let _turn = kit_table_turn();
+    let root = temp("bad");
+    let (mut a, data) = app(&root);
+    let dir = root.join("newer");
+    std::fs::create_dir_all(&dir).unwrap();
+    let junk = root.join("junk.opkit");
+    std::fs::write(&junk, "not a zip").unwrap();
+    a.request_open_path(junk);
+    assert!(a.kit_manager.install_message().is_none());
+    let notice = a.kit_manager.ask_message().unwrap().to_owned();
+    assert!(notice.contains("can't be installed"), "{notice}");
+    assert!(!data.join("Kits").exists());
+}
+
+#[test]
+fn turning_off_and_on_adds_and_drops_the_menu_and_panel() {
+    let _turn = kit_table_turn();
+    let root = temp("toggle");
+    let (mut a, _data) = app(&root);
+    a.ask_install_kit(&package(&root, "toy_toggle", "1.0.0"));
+    a.answer_install_kit(true);
+    let titles = |a: &Operandi| -> Vec<String> {
+        let item = |action, title: String, why, checked, _key: String| {
+            crate::app_menu::Entry::Item(crate::app_menu::Item {
+                action,
+                enabled: true,
+                title,
+                why,
+                checked,
+                command_key: String::new(),
+            })
+        };
+        let mut menus = vec![crate::app_menu::Menu {
+            id: "menu.help".into(),
+            title: "Help".into(),
+            entries: Vec::new(),
+        }];
+        a.kit_menus(&mut menus, &item);
+        menus.iter().map(|m| m.title.clone()).collect()
+    };
+    assert_eq!(titles(&a), ["Kits", "Help"], "before Help");
+    a.palettes.open.insert("kit.toy_toggle.tools".into());
+    a.execute("operandi.kit.disable id:toy_toggle");
+    assert_eq!(titles(&a), ["Help"]);
+    assert!(a.palettes.find("kit.toy_toggle.tools").is_none());
+    assert!(
+        !a.palettes.open.contains("kit.toy_toggle.tools"),
+        "its window closes"
+    );
+    a.execute("operandi.kit.enable id:toy_toggle");
+    assert_eq!(titles(&a), ["Kits", "Help"]);
+}
+
+#[test]
+fn the_kits_menu_nests_by_path_with_separators() {
+    let _turn = kit_table_turn();
+    let decl = |path: &str, sep: bool| crate::kit_ui::KitMenu {
+        kit: "k".into(),
+        decl: operandi_core::kit_manifest::MenuDecl {
+            path: path.into(),
+            command: "operandi.kit.reload".into(),
+            key: None,
+            separator_before: sep,
+        },
+        python: false,
+    };
+    let entries = [
+        decl("Kits/Plasticity/Refresh", false),
+        decl("Plasticity/Live Link", true),
+        decl("Kit Help", false),
+    ];
+    let item = |_: &crate::kit_ui::KitMenu, label: &str| {
+        crate::app_menu::Entry::Item(crate::app_menu::Item {
+            action: crate::app_menu::line_action("operandi.kit.reload"),
+            title: label.into(),
+            enabled: true,
+            why: None,
+            checked: false,
+            command_key: String::new(),
+        })
+    };
+    let menu = crate::kit_ui::kits_menu(&entries, &item).unwrap();
+    assert_eq!(menu.title, "Kits");
+    let crate::app_menu::Entry::Submenu(plasticity) = &menu.entries[0] else {
+        panic!("a Plasticity submenu");
+    };
+    assert_eq!(plasticity.title, "Plasticity");
+    assert_eq!(plasticity.entries.len(), 3, "Refresh, separator, Live Link");
+    assert!(matches!(
+        plasticity.entries[1],
+        crate::app_menu::Entry::Separator
+    ));
+    assert_eq!(menu.leaves().len(), 3);
+    assert!(
+        crate::kit_ui::kits_menu(&[], &item).is_none(),
+        "no entries, no menu"
+    );
+}
+
+#[test]
+fn a_panel_button_runs_its_line_and_the_panel_shows_the_new_status() {
+    let _turn = kit_table_turn();
+    let root = temp("panel");
+    let (mut a, _data) = app(&root);
+    a.ask_install_kit(&package(&root, "toy_panel", "1.0.0"));
+    a.answer_install_kit(true);
+    let id = "toy_panel.tools";
+    let p = operandi_core::kit_panel::panel(id).unwrap();
+    let (rows, values) = crate::kit_ui::panel_form(&p);
+    assert_eq!(rows[0].label, "Status: Idle");
+    assert_eq!(values.text("note"), "hello");
+    a.press_kit_panel_button(id, 0);
+    assert_eq!(
+        operandi_core::kit_panel::get(id, "status").unwrap(),
+        serde_json::json!("Marked")
+    );
+    // Values are passed only to arguments the command takes.
+    let line = crate::kit_ui::button_line(&p, 0, &["note".into()]).unwrap();
+    assert!(line.ends_with(" note:{hello}"), "{line}");
+    let line = crate::kit_ui::button_line(&p, 0, &[]).unwrap();
+    assert!(!line.contains("note:"), "{line}");
+    a.execute(&format!(
+        "operandi.kit.panelSet panel:{id} key:note value:{{two words}}"
+    ));
+    assert_eq!(
+        operandi_core::kit_panel::get(id, "note").unwrap(),
+        serde_json::json!("two words")
+    );
+    a.execute(&format!(
+        "operandi.kit.panelSet panel:{id} key:nope value:1"
+    ));
+    assert!(a.status.contains("no value nope"), "{}", a.status);
+}
+
+#[test]
+fn remove_stops_the_kit_deletes_its_folder_and_forgets_it() {
+    let _turn = kit_table_turn();
+    let root = temp("remove");
+    let (mut a, data) = app(&root);
+    a.ask_install_kit(&package(&root, "toy_remove", "1.0.0"));
+    a.answer_install_kit(true);
+    a.ask_remove_kit("toy_remove");
+    assert!(
+        a.kit_manager
+            .ask_message()
+            .unwrap()
+            .contains("Its folder is deleted")
+    );
+    a.kit_manager = Default::default();
+    a.execute("operandi.kit.remove id:toy_remove");
+    assert!(a.status.contains("Removed kit toy_remove"), "{}", a.status);
+    assert!(!data.join("Kits/toy_remove").exists());
+    assert!(state(&data).is_new("toy_remove"), "forgotten");
+    assert!(a.kit_ui.menus.is_empty());
+    assert!(operandi_core::kit_panel::panel("toy_remove.tools").is_none());
+    a.execute("operandi.kit.remove id:toy_remove");
+    assert!(a.status.contains("No kit toy_remove"), "{}", a.status);
+}
+
+#[test]
+fn a_kit_copied_in_by_hand_is_new_and_stays_off() {
+    let _turn = kit_table_turn();
+    let root = temp("new");
+    let (_, data) = app(&root);
+    let dir = data.join("Kits/hand_kit");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("kit.toml"), manifest("hand_kit", "1.0.0")).unwrap();
+    let mut a = Operandi::empty_at(data.clone());
+    a.load_kits();
+    assert!(
+        a.status.contains("1 new kit found — System > Kits…"),
+        "{}",
+        a.status
+    );
+    assert!(
+        !state(&data).enabled.contains("hand_kit"),
+        "never on by itself"
+    );
+    // The Kit Manager offers Turn On…, which asks first.
+    a.kit_manager_pressed("hand_kit.turnOn", &form::Values::default());
+    assert!(
+        a.kit_manager
+            .ask_message()
+            .unwrap()
+            .contains("run programs")
+    );
+    a.kit_manager = Default::default();
+    a.execute("operandi.kit.enable id:hand_kit");
+    let mut b = Operandi::empty_at(data.clone());
+    b.load_kits();
+    assert!(!b.status.contains("new kit"), "{}", b.status);
+}
+
+#[test]
+fn the_kit_manager_is_a_palette_opened_by_its_command() {
+    let _turn = kit_table_turn();
+    let root = temp("window");
+    let (mut a, _data) = app(&root);
+    assert!(!a.palette_open(crate::kit_manager::WINDOW_HASH));
+    a.execute("operandi.kit.manager");
+    assert!(
+        a.palette_open(crate::kit_manager::WINDOW_HASH),
+        "{}",
+        a.status
+    );
+    a.execute("operandi.kit.manager");
+    assert!(!a.palette_open(crate::kit_manager::WINDOW_HASH));
+}
+
+/// Finder opens .opkit packages in Operandi: the app bundle declares the
+/// type (merged into Info.plist beside .opscene).
+#[test]
+fn macos_bundle_declares_opkit() {
+    let _turn = kit_table_turn();
+    let plist = include_str!("../../../../assets/macos/opkit-document-type.plist");
+    for part in [
+        "<string>org.operandi3d.opkit</string>",
+        "<string>opkit</string>",
+        "<key>LSHandlerRank</key><string>Owner</string>",
+    ] {
+        assert!(plist.contains(part), "{part}");
+    }
+    let script = include_str!("../../../../scripts/macos-app-bundle.sh");
+    assert!(script.contains("assets/macos/opkit-document-type.plist"));
+}
+
+/// `[[panel.image]]` draws the file and loads it again once it changes.
+#[test]
+fn a_panel_image_follows_its_file() {
+    let root = temp("panel-image");
+    let file = root.join("frame.png");
+    let write = |rgb: [u8; 3]| {
+        image::RgbImage::from_pixel(8, 4, image::Rgb(rgb))
+            .save(&file)
+            .unwrap();
+    };
+    // The picture's path as a kit names it: under {temp}.
+    let rel = file
+        .strip_prefix(std::env::temp_dir())
+        .expect("test folder under temp")
+        .to_string_lossy()
+        .replace('\\', "/");
+    let img = operandi_core::kit_manifest::PanelImage {
+        path: format!("{{temp}}/{rel}"),
+        label: None,
+    };
+    let ctx = egui::Context::default();
+    let draw = || {
+        let _ = ctx.run(egui::RawInput::default(), |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                crate::kit_ui::panel_image(ui, &img);
+            });
+        });
+    };
+    let size = || crate::kit_ui::panel_image_size(&file);
+    draw();
+    assert_eq!(size(), None, "no file yet: no picture");
+    write([255, 0, 0]);
+    std::thread::sleep(crate::kit_ui::IMAGE_CHECK);
+    draw();
+    assert_eq!(size(), Some([8, 4]));
+    image::RgbImage::from_pixel(16, 4, image::Rgb([0, 0, 255]))
+        .save(&file)
+        .unwrap();
+    std::thread::sleep(crate::kit_ui::IMAGE_CHECK);
+    draw();
+    assert_eq!(size(), Some([16, 4]), "a new frame replaces the picture");
+}
+
+/// The kit view's sums: where the picture goes, the info line's values and
+/// the region command's line.
+#[test]
+fn kit_view_places_the_picture_and_reads_its_values() {
+    use crate::kit_view::{ViewState, info_value, picture_rect, region_line};
+    let area = egui::Rect::from_min_size(egui::pos2(0., 0.), egui::vec2(200., 100.));
+    let fit = picture_rect(area, [400, 100], &ViewState::default());
+    assert_eq!(fit.size(), egui::vec2(200., 50.), "fits the wider side");
+    let zoomed = ViewState {
+        zoom: Some(2.0),
+        pan: egui::vec2(10., 0.),
+        ..Default::default()
+    };
+    let r = picture_rect(area, [10, 10], &zoomed);
+    assert_eq!(r.center(), egui::pos2(110., 50.));
+    assert_eq!(r.size(), egui::vec2(20., 20.));
+    let doc = serde_json::json!({"spp": 64, "stats": {"renderTime": 1.234, "octane": "X"}});
+    assert_eq!(info_value(&doc, "spp").as_deref(), Some("64"));
+    assert_eq!(
+        info_value(&doc, "stats.renderTime").as_deref(),
+        Some("1.23")
+    );
+    assert_eq!(info_value(&doc, "stats.nothing"), None);
+    let rect = egui::Rect::from_min_max(egui::pos2(0.1, 0.2), egui::pos2(0.5, 1.2));
+    assert_eq!(
+        region_line("kit.region", Some(rect)),
+        "kit.region x0:0.1000 y0:0.2000 x1:0.5000 y1:1.0000"
+    );
+    assert_eq!(region_line("kit.region", None), "kit.region");
+}
+
+/// A view's tool row: switch states from the info file, drop-down entries
+/// fixed or from the kit's file, and a pick button's line.
+#[test]
+fn kit_view_tool_row_reads_states_and_choices() {
+    use crate::kit_view::{choice_items, info_true, pick_line};
+    use operandi_core::kit_manifest::ViewChoice;
+    let doc = serde_json::json!({"live": true, "paused": 0, "mode": "clay", "scale": 0.5});
+    assert!(info_true(Some(&doc), "live"));
+    assert!(!info_true(Some(&doc), "paused"));
+    assert!(info_true(Some(&doc), "mode"));
+    assert!(!info_true(Some(&doc), "nothing"));
+    assert!(!info_true(None, "live"));
+    let fixed = ViewChoice {
+        label: "Size".into(),
+        command: "kit.size".into(),
+        items: vec![["Half".into(), "0.5".into()], ["Full".into(), "1".into()]],
+        file: None,
+        current: Some("scale".into()),
+    };
+    let (items, current) = choice_items(&fixed, Some(&doc));
+    assert_eq!(items[0], ("Half".to_string(), "0.5".to_string()));
+    assert_eq!(current.as_deref(), Some("0.50"));
+    let dir = std::env::temp_dir().join("operandi-kit-choice-test");
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("passes.json");
+    std::fs::write(
+        &file,
+        r#"{"items": [{"label": "Beauty", "value": 0}, {"value": 1003}], "current": 1003}"#,
+    )
+    .unwrap();
+    let from_file = ViewChoice {
+        label: "Pass".into(),
+        command: "kit.pass".into(),
+        items: Vec::new(),
+        file: Some("{temp}/operandi-kit-choice-test/passes.json".into()),
+        current: None,
+    };
+    let (items, current) = choice_items(&from_file, None);
+    assert_eq!(
+        items,
+        vec![
+            ("Beauty".to_string(), "0".to_string()),
+            ("1003".to_string(), "1003".to_string())
+        ]
+    );
+    assert_eq!(current.as_deref(), Some("1003"));
+    assert_eq!(
+        pick_line("kit.pick ", egui::pos2(0.25, 0.5)),
+        "kit.pick x:0.2500 y:0.5000"
+    );
+}
+
+/// A panel's fields in their sections, the status rows first.
+#[test]
+fn kit_panel_fields_sit_in_their_sections() {
+    let text = manifest("sec_toy", "1.0.0")
+        + "\n[[panel]]\nid = \"p\"\nlabel = \"P\"\nstatus = \"Idle\"\n\n[[panel.field]]\nkey = \"a\"\nlabel = \"A\"\nkind = \"check\"\n\n[[panel.field]]\nkey = \"b\"\nlabel = \"B\"\nkind = \"check\"\nsection = \"Colour\"\n\n[[panel.field]]\nkey = \"c\"\nlabel = \"C\"\nkind = \"text\"\nsection = \"Colour\"\n";
+    let m = operandi_core::kit_manifest::KitManifest::parse(&text).unwrap();
+    let p = operandi_core::kit_panel::KitPanel {
+        kit: "sec_toy".into(),
+        kit_name: "Sec Toy".into(),
+        decl: m.panels.iter().find(|p| p.id == "p").unwrap().clone(),
+        values: Default::default(),
+        status: Some("Idle".into()),
+    };
+    let (sections, _) = crate::kit_ui::panel_sections(&p);
+    let names: Vec<Option<String>> = sections.iter().map(|s| s.name.clone()).collect();
+    assert_eq!(names, vec![None, Some("Colour".to_string())]);
+    assert_eq!(sections[0].rows.len(), 2, "the status line and A");
+    assert_eq!(sections[1].rows.len(), 2);
+}
+
+/// The content arrow's command puts a kit view in a view-area slot; the
+/// layout keeps its kind.
+#[test]
+fn a_view_area_slot_shows_a_kit_view() {
+    let text = manifest("kv_toy", "1.0.0").replace(
+        "network = [\"localhost:9100\"]",
+        "network = [\"localhost:9100\"]\nfolders = [\"{temp}/kv\"]",
+    ) + "\n[[view]]\nid = \"pic\"\nlabel = \"Picture\"\nimage = \"{temp}/kv/a.png\"\n";
+    let m = operandi_core::kit_manifest::KitManifest::parse(&text).unwrap();
+    operandi_core::kit_panel::set_kit_views("kv_toy", "KV Toy", &m.views);
+    let root = temp("kit-view");
+    let (mut a, _) = app(&root);
+    let key = a.active_view;
+    a.set_panel_kind("Kit View kv_toy.pic", Some(i64::from(key)))
+        .unwrap();
+    let pane = a
+        .views
+        .panes()
+        .into_iter()
+        .find(|p| matches!(p, operandi_layout::Pane::Missing(_)))
+        .expect("the slot now holds the kit view");
+    assert_eq!(a.views.title_of(pane), "Kit View kv_toy.pic");
+    assert!(a.set_panel_kind("Kit View kv_toy.nope", None).is_err());
+    operandi_core::kit_panel::forget_kit_views("kv_toy");
+}
+
+/// The example kit's panel button runs its own `[[command]]` with the
+/// panel's values as arguments: two meshes named from the fields.
+#[test]
+fn the_example_kits_panel_runs_its_kit_command_with_the_values() {
+    let _turn = kit_table_turn();
+    let root = temp("example");
+    let (mut a, _data) = app(&root);
+    let src =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/kits/command_macro");
+    let pkg = root.join("command_macro.opkit");
+    kit_folder::write_package(&src, &pkg).unwrap();
+    a.ask_install_kit(&pkg);
+    a.answer_install_kit(true);
+    assert!(
+        a.palettes.find("kit.command_macro.pair").is_some(),
+        "{}",
+        a.status
+    );
+    let id = "command_macro.pair";
+    a.execute(&format!(
+        "operandi.kit.panelSet panel:{id} key:first value:Wheel"
+    ));
+    let before = a.editor.scene.items.len();
+    a.press_kit_panel_button(id, 0);
+    let names: Vec<&str> = a.editor.scene.items[before..]
+        .iter()
+        .map(|i| i.name.as_str())
+        .collect();
+    assert_eq!(names, ["Wheel", "Right"], "{}", a.status);
+}
+
+/// A status of several lines shows one row per line (a compositor's
+/// layer list), the first with "Status:".
+#[test]
+fn a_multi_line_status_is_a_row_per_line() {
+    let root = temp("lines");
+    let (mut a, _data) = app(&root);
+    a.ask_install_kit(&package(&root, "toy_lines", "1.0.0"));
+    a.answer_install_kit(true);
+    let id = "toy_lines.tools";
+    a.execute(&format!(
+        "operandi.kit.panelSet panel:{id} key:status value:{{Two layers}}"
+    ));
+    operandi_core::kit_panel::set(id, "status", &serde_json::json!("Two layers\nBeauty\nGlow"))
+        .unwrap();
+    let p = operandi_core::kit_panel::panel(id).unwrap();
+    let (rows, _) = crate::kit_ui::panel_form(&p);
+    let labels: Vec<&str> = rows.iter().take(3).map(|r| r.label.as_str()).collect();
+    assert_eq!(labels, ["Status: Two layers", "Beauty", "Glow"]);
+}
+
+#[test]
+fn the_kits_menu_knows_python_entries_without_reading_the_disk() {
+    // The menu is built every frame: it must not open kit.toml files then.
+    let _turn = kit_table_turn();
+    let root = temp("pymenu");
+    let (mut a, data) = app(&root);
+    let src = root.join("src-py_menu");
+    std::fs::create_dir_all(&src).unwrap();
+    std::fs::write(
+        src.join("kit.toml"),
+        "[kit]\nid = \"py_menu\"\nname = \"Py Menu\"\nversion = \"1.0.0\"\napi_version = 2\n\
+         licence = \"MIT\"\nauthors = [\"Tester\"]\n\n[python]\n\n[[python.command]]\n\
+         name = \"go\"\nlabel = \"Go\"\n\n[[menu]]\npath = \"Py/Go\"\ncommand = \"py_menu.go\"\n\n\
+         [[menu]]\npath = \"Py/Reload\"\ncommand = \"operandi.kit.reload\"\n",
+    )
+    .unwrap();
+    let out = root.join("py_menu-1.0.0-macos-aarch64.opkit");
+    kit_folder::write_package(&src, &out).unwrap();
+    a.ask_install_kit(&out);
+    a.answer_install_kit(true);
+    let flags: Vec<(String, bool)> = a
+        .kit_ui
+        .menus
+        .iter()
+        .filter(|m| m.kit == "py_menu")
+        .map(|m| (m.decl.command.clone(), m.python))
+        .collect();
+    assert_eq!(
+        flags,
+        [
+            ("py_menu.go".to_owned(), true),
+            ("operandi.kit.reload".to_owned(), false)
+        ]
+    );
+    let why = |a: &Operandi| -> Vec<Option<String>> {
+        let item = |_action, _title: String, why, _checked, _key: String| {
+            crate::app_menu::Entry::Item(crate::app_menu::Item {
+                action: crate::app_menu::line_action(""),
+                enabled: true,
+                title: String::new(),
+                why,
+                checked: false,
+                command_key: String::new(),
+            })
+        };
+        let mut menus = Vec::new();
+        a.kit_menus(&mut menus, &item);
+        let mut out = Vec::new();
+        fn walk(e: &[crate::app_menu::Entry], out: &mut Vec<Option<String>>) {
+            for e in e {
+                match e {
+                    crate::app_menu::Entry::Item(i) => out.push(i.why.clone()),
+                    crate::app_menu::Entry::Submenu(m) => walk(&m.entries, out),
+                    _ => {}
+                }
+            }
+        }
+        for m in &menus {
+            walk(&m.entries, &mut out);
+        }
+        out
+    };
+    let before = why(&a);
+    std::fs::remove_dir_all(data.join("Kits").join("py_menu")).unwrap();
+    assert_eq!(why(&a), before, "the menu didn't look at the kit folder");
+}
+
+#[test]
+fn the_kit_manager_counts_what_a_kit_adds() {
+    // Listing every name ran to many lines over the buttons (Leo,
+    // 2026-12-01); the names stay in the install dialog and the tip.
+    let m =
+        operandi_core::kit_manifest::KitManifest::parse(&manifest("toy_count", "1.0.0")).unwrap();
+    assert_eq!(
+        crate::kit_manager::kit_adds_counted(&m),
+        ["2 menu entries", "1 panel"]
+    );
+}
+
+/// A package whose kit.toml says `min_operandi = "<min>"`.
+fn package_needing(root: &Path, id: &str, min: &str) -> PathBuf {
+    let dir = root.join(format!("src-{id}"));
+    std::fs::create_dir_all(&dir).unwrap();
+    let text = manifest(id, "1.0.0").replace(
+        "api_version = 2",
+        &format!("api_version = 2\nmin_operandi = \"{min}\""),
+    );
+    std::fs::write(dir.join("kit.toml"), text).unwrap();
+    let out = root.join(format!("{id}-1.0.0-any.opkit"));
+    kit_folder::write_package(&dir, &out).unwrap();
+    out
+}
+
+// A kit for a later Operandi is refused by Package::read, the same way as
+// a newer kit API (core tests/kits.rs, min_operandi_says_which_operandi_a_kit_needs),
+// so the drop shows a_package_that_cant_be_read_says_why's notice.
+#[test]
+fn the_install_dialog_says_which_operandi_a_kit_works_with() {
+    let _turn = kit_table_turn();
+    let root = temp("works_with");
+    let (mut a, _data) = app(&root);
+    a.request_open_path(package_needing(&root, "toy_works", "0.0.1"));
+    let message = a.kit_manager.install_message().unwrap().to_owned();
+    assert!(
+        message.contains("Works with Operandi 0.0.1 or newer"),
+        "{message}"
+    );
+}
+
+/// A kit's `notice` (a known issue) shows in the install and Turn On Kit
+/// dialogs, before the trust step; a kit without one shows no note.
+#[test]
+fn a_kit_s_notice_shows_before_it_is_turned_on() {
+    use operandi_core::kit_manifest::KitManifest;
+    let toml = |notice: &str| {
+        format!(
+            "[kit]\nid = \"noted\"\nname = \"Noted\"\nversion = \"0.1.1\"\napi_version = 1\n\
+             licence = \"MIT\"\n{notice}"
+        )
+    };
+    let noted =
+        KitManifest::parse(&toml("notice = \"Renders materials too shiny for now.\"\n")).unwrap();
+    for message in [
+        crate::kit_manager::install_message(&noted, None),
+        crate::kit_manager::turn_on_message(&noted),
+    ] {
+        let note = message
+            .find("Note: Renders materials too shiny for now.")
+            .unwrap_or_else(|| panic!("{message}"));
+        assert!(note < message.find("run programs").unwrap(), "{message}");
+    }
+    let plain = KitManifest::parse(&toml("")).unwrap();
+    assert!(!crate::kit_manager::install_message(&plain, None).contains("Note:"));
+}

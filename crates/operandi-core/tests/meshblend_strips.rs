@@ -16,10 +16,13 @@
 //!    `Blend::strips`); surface and corner polygons name none. Each strip's
 //!    polygons are one connected band, and the naming survives moving a
 //!    source and every output mode (MeshBlend brief, Part A step 1).
+//! 9. A tapered strip (#115) runs from Start Width at its Start end to End
+//!    Width at the other, still passes ST-10 and repeats byte for byte; a
+//!    ring ignores taper.
 use operandi_core::Mesh;
 use operandi_core::meshblend::check;
+use operandi_core::meshblend::corpus;
 use operandi_core::meshblend::{BlendSource, Input, Recipe, Role, evaluate};
-use operandi_core::meshblend_spike::corpus;
 
 fn smooth(mut m: Mesh) -> Mesh {
     m.attributes.representations =
@@ -196,7 +199,7 @@ fn the_cut_faces_beside_strips_have_few_slivers() {
         .filter(|(f, o)| f.vertices.len() == 3 && o.item == 1)
         .count();
     if std::env::var("OPERANDI_B0_PICTURE").is_ok() {
-        use operandi_core::meshblend_spike::picture;
+        use operandi_core::meshblend::corpus::picture;
         let kind: Vec<u8> = b
             .origin
             .iter()
@@ -216,6 +219,46 @@ fn the_cut_faces_beside_strips_have_few_slivers() {
     // Fans remain where many rim points face one long cube edge (an edge
     // shared with the next face can't take new points yet).
     assert!(n * 2 <= tris.max(1), "{n} slivers of {tris} triangles");
+}
+
+/// Surface polygons (not strip or corner) with a corner under 10°.
+fn sharp_cornered(b: &operandi_core::meshblend::Blend) -> usize {
+    let m = &b.mesh;
+    m.faces
+        .iter()
+        .zip(&b.origin)
+        .filter(|(_, o)| o.polygon != u32::MAX)
+        .filter(|(f, _)| {
+            let p: Vec<glam::DVec3> = f.vertices.iter().map(|&v| m.vertices[v as usize]).collect();
+            let n = p.len();
+            (0..n).any(|i| {
+                let (a, b, c) = (p[(i + n - 1) % n], p[i], p[(i + 1) % n]);
+                (a - b).angle_between(c - b) < 10f64.to_radians()
+            })
+        })
+        .count()
+}
+
+#[test]
+fn smooth_boxes_get_few_slivers_beside_the_strip() {
+    // #290 (Sylvain): two 2-segment Catmull-Clark boxes, default strip
+    // settings. The cut faces beside the strip were fans of long thin
+    // triangles (78 polygons with a corner under 10°): the tidy pass
+    // skipped every curved polygon. Now gently curved ones are re-meshed
+    // too, in patches of neighbouring polygons.
+    let r = Recipe {
+        sources: vec![
+            BlendSource::new(1, Role::Primary),
+            BlendSource::new(2, Role::Primary),
+        ],
+        ..Default::default()
+    };
+    let b = evaluate(&r, &two_boxes()).unwrap();
+    assert!(b.notes.is_empty(), "{:?}", b.notes);
+    assert!(strips(&b) > 0);
+    assert!(check::st10(&b.mesh, r.strip_width, None).passes());
+    let n = sharp_cornered(&b);
+    assert!(n <= 45, "{n} surface polygons with a corner under 10°");
 }
 
 #[test]
@@ -314,10 +357,8 @@ fn strips_have_stable_ids_and_their_own_settings() {
     let mut r = recipe(&[4, 9], 0.05);
     r.strips
         .push(operandi_core::meshblend::recipe::StripOverride {
-            id: "4-9-1".into(),
-            enabled: true,
             width: Some(0.15),
-            profile: None,
+            ..operandi_core::meshblend::recipe::StripOverride::new("4-9-1")
         });
     let wide = evaluate(&r, &inputs).unwrap();
     assert!(
@@ -481,4 +522,195 @@ fn strip_names_hold_in_every_output_mode() {
     assert!(b.origin.iter().all(|o| o.strip.is_none()));
     let sharp = evaluate(&recipe(&[1, 2], 0.), &two_boxes()).unwrap();
     assert!(sharp.origin.iter().all(|o| o.strip.is_none()));
+}
+
+fn three_boxes() -> Vec<Input> {
+    vec![
+        input(1, smooth(corpus::boxed([0.; 3], [1.; 3], [2; 3], false))),
+        input(
+            2,
+            smooth(corpus::boxed([0.6, 0.3, 0.], [1., 0.6, 0.6], [2; 3], false)),
+        ),
+        input(
+            3,
+            smooth(corpus::boxed([0., 0.3, 0.6], [0.6, 0.6, 1.], [2; 3], false)),
+        ),
+    ]
+}
+
+fn tapered(id: &str, start: f64, end: f64) -> operandi_core::meshblend::recipe::StripOverride {
+    operandi_core::meshblend::recipe::StripOverride {
+        taper: true,
+        start_width: Some(start),
+        end_width: Some(end),
+        ..operandi_core::meshblend::recipe::StripOverride::new(id)
+    }
+}
+
+fn closest_on_segment(p: glam::DVec3, a: glam::DVec3, b: glam::DVec3) -> glam::DVec3 {
+    let ab = b - a;
+    let t = if ab.length_squared() > 0. {
+        ((p - a).dot(ab) / ab.length_squared()).clamp(0., 1.)
+    } else {
+        0.
+    };
+    a + ab * t
+}
+
+/// #115: for strip `s` of `b`, each band edge point (a point its polygons
+/// share with the surface) as (distance from the strip's Start end along
+/// the join, distance to the join). The join is read off `sharp` (the
+/// same sources with no strips): its edges between the strip's two items.
+fn band_edge_widths(
+    b: &operandi_core::meshblend::Blend,
+    sharp: &operandi_core::meshblend::Blend,
+    s: usize,
+) -> Vec<(f64, f64)> {
+    use std::collections::{HashMap, HashSet};
+    let info = &b.strips[s];
+    let mut owner: HashMap<(u32, u32), u64> = HashMap::new();
+    for (f, o) in sharp.mesh.faces.iter().zip(&sharp.origin) {
+        let v = &f.vertices;
+        for k in 0..v.len() {
+            owner.insert((v[k], v[(k + 1) % v.len()]), o.item);
+        }
+    }
+    let pair = info.items;
+    let join: Vec<(glam::DVec3, glam::DVec3)> = owner
+        .iter()
+        .filter(|((x, y), it)| {
+            owner
+                .get(&(*y, *x))
+                .is_some_and(|o| (**it, *o) == pair || (*o, **it) == pair)
+                && x < y
+        })
+        .map(|((x, y), _)| {
+            (
+                sharp.mesh.vertices[*x as usize],
+                sharp.mesh.vertices[*y as usize],
+            )
+        })
+        .collect();
+    assert!(!join.is_empty(), "no join for {}", info.id);
+    let start = info.start.expect("an open strip has a Start end");
+    let mut strip_pts = HashSet::new();
+    let mut surface_pts = HashSet::new();
+    for (f, o) in b.mesh.faces.iter().zip(&b.origin) {
+        if o.strip == Some(s as u32) {
+            strip_pts.extend(f.vertices.iter().copied());
+        } else if o.polygon != u32::MAX {
+            surface_pts.extend(f.vertices.iter().copied());
+        }
+    }
+    strip_pts
+        .intersection(&surface_pts)
+        .map(|&v| {
+            let p = b.mesh.vertices[v as usize];
+            let foot = join
+                .iter()
+                .map(|&(a, z)| closest_on_segment(p, a, z))
+                .min_by(|x, y| x.distance(p).total_cmp(&y.distance(p)))
+                .unwrap();
+            (foot.distance(start), foot.distance(p))
+        })
+        .collect()
+}
+
+/// Median of the band widths in `pts` (along, width) whose `along` lies in
+/// `lo..hi` of the longest `along`.
+fn median_width(pts: &[(f64, f64)], lo: f64, hi: f64) -> f64 {
+    let far = pts.iter().map(|p| p.0).fold(0., f64::max);
+    let mut w: Vec<f64> = pts
+        .iter()
+        .filter(|p| p.0 >= lo * far && p.0 <= hi * far)
+        .map(|p| p.1)
+        .collect();
+    assert!(w.len() >= 3, "too few band points between {lo} and {hi}");
+    w.sort_by(f64::total_cmp);
+    w[w.len() / 2]
+}
+
+#[test]
+fn a_tapered_strip_runs_from_start_width_to_end_width() {
+    let inputs = three_boxes();
+    let sharp = evaluate(&recipe(&[1, 2, 3], 0.), &inputs).unwrap();
+    let base = evaluate(&recipe(&[1, 2, 3], 0.05), &inputs).unwrap();
+    // The longest strip: most room to measure along.
+    let s = (0..base.strips.len())
+        .max_by(|&x, &y| base.strips[x].length.total_cmp(&base.strips[y].length))
+        .unwrap();
+    let id = base.strips[s].id.clone();
+    let mut r = recipe(&[1, 2, 3], 0.05);
+    r.strips.push(tapered(&id, 0.02, 0.08));
+    let b = evaluate(&r, &inputs).unwrap();
+    assert!(b.notes.is_empty(), "{:?}", b.notes);
+    let report = check::st10(&b.mesh, 0.02, None);
+    assert!(report.passes(), "{:?}", report.failures());
+    assert_eq!(b.strips[s].id, id);
+    let pts = band_edge_widths(&b, &sharp, s);
+    // Away from the corner patches at the very ends, the width follows
+    // the line from 0.02 to 0.08.
+    let near = median_width(&pts, 0.1, 0.3);
+    let far = median_width(&pts, 0.7, 0.9);
+    assert!((0.02..0.045).contains(&near), "start end {near}");
+    assert!((0.055..0.08).contains(&far), "far end {far}");
+    // Swapping the widths tapers the other way.
+    r.strips[0] = tapered(&id, 0.08, 0.02);
+    let swapped = band_edge_widths(&evaluate(&r, &inputs).unwrap(), &sharp, s);
+    assert!(median_width(&swapped, 0.1, 0.3) > median_width(&swapped, 0.7, 0.9));
+}
+
+#[test]
+fn a_tapered_build_repeats_byte_for_byte() {
+    let inputs = three_boxes();
+    let base = evaluate(&recipe(&[1, 2, 3], 0.05), &inputs).unwrap();
+    let mut r = recipe(&[1, 2, 3], 0.05);
+    for s in &base.strips {
+        r.strips.push(tapered(&s.id, 0.03, 0.07));
+    }
+    let a = evaluate(&r, &inputs).unwrap();
+    let again = evaluate(&r, &inputs).unwrap();
+    assert_eq!(check::fingerprint(&a.mesh), check::fingerprint(&again.mesh));
+    assert_eq!(a.mesh.vertices, again.mesh.vertices);
+    // The same sources listed in another order (ST-09).
+    let mut flipped = inputs.clone();
+    flipped.reverse();
+    let other = evaluate(&r, &flipped).unwrap();
+    assert_eq!(check::fingerprint(&a.mesh), check::fingerprint(&other.mesh));
+    assert!(check::st10(&a.mesh, 0.03, None).passes());
+    // Every tapered strip still meets its corner patches (B-7): one shell,
+    // no open edges.
+    assert_eq!(check::st10(&a.mesh, 0.03, None).shells, 1);
+}
+
+#[test]
+fn a_ring_has_no_start_and_ignores_taper() {
+    // Two overlapping boxes meet along one closed join.
+    let base = evaluate(&recipe(&[1, 2], 0.1), &two_boxes()).unwrap();
+    assert_eq!(base.strips.len(), 1);
+    assert_eq!(base.strips[0].start, None);
+    let mut r = recipe(&[1, 2], 0.1);
+    r.strips.push(tapered(&base.strips[0].id, 0.02, 0.2));
+    let t = evaluate(&r, &two_boxes()).unwrap();
+    assert_eq!(check::fingerprint(&t.mesh), check::fingerprint(&base.mesh));
+}
+
+#[test]
+fn a_too_wide_taper_is_narrowed_with_a_note() {
+    // B-8: an End Width that can't fit narrows the strips with the usual
+    // note; the shape stays closed.
+    let inputs = three_boxes();
+    let base = evaluate(&recipe(&[1, 2, 3], 0.05), &inputs).unwrap();
+    let mut r = recipe(&[1, 2, 3], 0.05);
+    r.strips.push(tapered(&base.strips[0].id, 0.05, 0.5));
+    let b = evaluate(&r, &inputs).unwrap();
+    let report = check::st10(&b.mesh, 0.05, None);
+    assert!(report.open_edges + report.bad_edges == 0, "{report:?}");
+    assert!(
+        b.notes
+            .iter()
+            .any(|n| n.text.contains("limited") || n.problem),
+        "{:?}",
+        b.notes
+    );
 }

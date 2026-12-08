@@ -4,8 +4,8 @@
 //! (headless) graphics device and skip without one. Pixels are compared
 //! with the same view drawn with both toggles off, so the axis gizmo and
 //! other overlays don't count.
-use super::*;
 use crate::gpu_scene::{Tint, Tints};
+use crate::*;
 use glam::DVec2;
 
 const PICTURE: Vec2 = vec2(900., 600.);
@@ -14,7 +14,7 @@ const PICTURE: Vec2 = vec2(900., 600.);
 /// at `w`, "Texture" its only UV map (each polygon the unit square), and
 /// the view at `view`.
 fn cube(view: View, w: f64) -> Operandi {
-    let mut a = super::tests::box_app();
+    let mut a = crate::tests::box_app();
     // No grid: it draws over the cube's lower half (depth-tested), and its
     // red X axis would count as tint.
     a.display.settings.drawing.grid = false;
@@ -133,7 +133,7 @@ fn grey_green(p: [u8; 3]) -> bool {
 
 /// `a` on a headless graphics device; `None` without one.
 fn on_gpu(mut a: Operandi) -> Option<Operandi> {
-    let state = super::performance_tests::headless_gpu()?;
+    let state = crate::performance_tests::headless_gpu()?;
     a.viewport_gpu = Some(gpu::ViewportGpu::new(state));
     Some(a)
 }
@@ -142,7 +142,7 @@ fn draw(a: &mut Operandi) -> Picture {
     let ctx = Context::default();
     theme::install(&ctx);
     for _ in 0..3 {
-        super::tests::draw(a, &ctx, PICTURE, vec![]);
+        crate::tests::draw(a, &ctx, PICTURE, vec![]);
     }
     let (_, size, rgba) = a
         .viewport_gpu

@@ -4,7 +4,7 @@
 //! block the view (nothing else waits on it, unlike a dialog, UIC-186),
 //! goes after `SHOWN_FOR` seconds by itself, and never comes back: the
 //! Input preferences remember that it was shown.
-use super::*;
+use crate::*;
 
 /// How long the offer stays before it goes by itself, in seconds.
 pub(crate) const SHOWN_FOR: f64 = 17.;

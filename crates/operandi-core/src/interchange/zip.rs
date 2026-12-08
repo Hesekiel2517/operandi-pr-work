@@ -26,6 +26,19 @@ pub(crate) fn is_zip(bytes: &[u8]) -> bool {
 
 /// Every file entry of the archive as (name, contents).
 pub(crate) fn read(bytes: &[u8]) -> Result<Vec<(String, Vec<u8>)>> {
+    Ok(read_with_modes(bytes)?
+        .into_iter()
+        .map(|(name, contents, _)| (name, contents))
+        .collect())
+}
+
+/// A file entry: name, contents and Unix mode.
+pub(crate) type Entry = (String, Vec<u8>, Option<u32>);
+
+/// Every file entry as (name, contents, Unix mode). The mode is there
+/// when the entry was made on Unix (made-by host 3), which keeps it in
+/// the top 16 bits of the external attributes (APPNOTE 4.4.2, 4.4.15).
+pub(crate) fn read_with_modes(bytes: &[u8]) -> Result<Vec<Entry>> {
     let bad = || "Not a readable ZIP package".to_string();
     // The end record is in the last 64 KiB + 22 bytes (its comment comes after it).
     let lowest = bytes.len().saturating_sub(65_557);
@@ -43,6 +56,9 @@ pub(crate) fn read(bytes: &[u8]) -> Result<Vec<(String, Vec<u8>)>> {
         if u32_at(bytes, at) != Some(CENTRAL) {
             return Err(bad());
         }
+        let made_by = u16_at(bytes, at + 4).ok_or_else(bad)?;
+        let external = u32_at(bytes, at + 38).ok_or_else(bad)?;
+        let mode = (made_by >> 8 == 3 && external >> 16 != 0).then_some(external >> 16);
         let flags = u16_at(bytes, at + 8).ok_or_else(bad)?;
         let method = u16_at(bytes, at + 10).ok_or_else(bad)?;
         let packed = u32_at(bytes, at + 20).ok_or_else(bad)? as usize;
@@ -87,17 +103,24 @@ pub(crate) fn read(bytes: &[u8]) -> Result<Vec<(String, Vec<u8>)>> {
                 ));
             }
         };
-        out.push((name, contents));
+        out.push((name, contents, mode));
     }
     Ok(out)
 }
 
 /// An archive of deflated entries, in the order given.
 pub(crate) fn write(entries: &[(&str, &[u8])]) -> Result<Vec<u8>> {
+    let entries: Vec<_> = entries.iter().map(|&(n, d)| (n, d, None)).collect();
+    write_with_modes(&entries)
+}
+
+/// As `write`, with a Unix mode for the entries that give one (stored
+/// as `read_with_modes` reads it).
+pub(crate) fn write_with_modes(entries: &[(&str, &[u8], Option<u32>)]) -> Result<Vec<u8>> {
     let too_big = || "The package is over 4 GB; ZIP without ZIP64 can't hold it".to_string();
     let mut out = Vec::new();
     let mut central = Vec::new();
-    for (name, data) in entries {
+    for &(name, data, mode) in entries {
         let mut packed =
             flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::default());
         packed.write_all(data).map_err(|e| e.to_string())?;
@@ -125,10 +148,12 @@ pub(crate) fn write(entries: &[(&str, &[u8])]) -> Result<Vec<u8>> {
         out.extend(name.as_bytes());
         out.extend(&packed);
         central.extend(CENTRAL.to_le_bytes());
-        central.extend(20u16.to_le_bytes());
+        // Made by: Unix (3) when there is a mode, else MS-DOS (0).
+        let made_by: u16 = if mode.is_some() { 3 << 8 | 20 } else { 20 };
+        central.extend(made_by.to_le_bytes());
         common(&mut central);
-        central.extend([0u8; 8]); // comment length, disk, internal and external attributes
-        central.extend([0u8; 2]);
+        central.extend([0u8; 6]); // comment length, disk, internal attributes
+        central.extend((mode.unwrap_or(0) << 16).to_le_bytes());
         central.extend(offset.to_le_bytes());
         central.extend(name.as_bytes());
     }

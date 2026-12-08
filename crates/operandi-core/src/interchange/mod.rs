@@ -1,5 +1,6 @@
-//! Interchange formats: OBJ, STL, glTF/GLB, PLY, Alembic, 3MF, FBX and
-//! VideoScape GEO import and export, plus SVG, STEP and IGES export. These are general-purpose formats with public
+//! Interchange formats: OBJ, STL, glTF/GLB, PLY, Alembic, 3MF, FBX,
+//! LightWave LWO and VideoScape GEO import and export, SVG import (as curves) and
+//! export, plus STEP and IGES export. These are general-purpose formats with public
 //! descriptions, not Modo behavior; nothing here claims Modo parity.
 //!
 //! Import always builds a complete, validated scene before anything is
@@ -9,12 +10,14 @@
 //! the destination folder, so a failed export never leaves a partial file.
 use crate::{Face, Item, Mesh, Result, Scene};
 use glam::{DMat4, DVec2, DVec3};
+use rayon::prelude::*;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::OpenOptions;
 use std::io::Write;
 use std::path::Path;
 
 mod abc;
+mod bvh;
 mod cad;
 #[cfg(test)]
 mod cad_tests;
@@ -30,11 +33,30 @@ mod gltf_write;
 #[cfg(test)]
 mod gltf_write_tests;
 mod iges;
+mod import_steps;
+mod lwo;
+#[cfg(test)]
+mod lwo_tests;
+mod lwo_write;
+mod lws;
+#[cfg(test)]
+mod lws_tests;
 mod obj;
+mod obj_mtl;
+#[cfg(test)]
+mod obj_mtl_tests;
+mod obj_read;
+#[cfg(test)]
+mod obj_read_tests;
+#[cfg(test)]
+mod obj_static_tests;
 mod ply;
 mod step;
 mod stl;
 mod svg;
+mod svg_read;
+#[cfg(test)]
+mod svg_read_tests;
 #[cfg(test)]
 mod tests;
 mod threemf;
@@ -80,9 +102,15 @@ pub enum ExportFormat {
     Step,
     /// IGES 5.3: the same faces as untrimmed B-spline surfaces (`iges.rs`).
     Iges,
+    /// LightWave object, LWO2 (`lwo_write.rs`): layers, pivots, maps and
+    /// surfaces.
+    Lwo,
+    /// LightWave scene (`lws.rs`): items, hierarchy, lights and cameras,
+    /// with the meshes in an .lwo beside it.
+    Lws,
 }
 impl ExportFormat {
-    pub const ALL: [ExportFormat; 19] = [
+    pub const ALL: [ExportFormat; 21] = [
         Self::Obj,
         Self::StlBinary,
         Self::StlAscii,
@@ -102,6 +130,8 @@ impl ExportFormat {
         Self::ThreeMf,
         Self::Step,
         Self::Iges,
+        Self::Lwo,
+        Self::Lws,
     ];
     /// Menu and panel title.
     pub fn label(self) -> &'static str {
@@ -125,6 +155,8 @@ impl ExportFormat {
             Self::ThreeMf => "3D Manufacturing (.3mf)",
             Self::Step => "STEP (.step)",
             Self::Iges => "IGES (.iges)",
+            Self::Lwo => "LWO (.lwo)",
+            Self::Lws => "LWS Scene (.lws)",
         }
     }
     pub fn extension(self) -> &'static str {
@@ -146,6 +178,8 @@ impl ExportFormat {
             Self::ThreeMf => "3mf",
             Self::Step => "step",
             Self::Iges => "iges",
+            Self::Lwo => "lwo",
+            Self::Lws => "lws",
         }
     }
     /// One of the USD formats, which keep the scene's structure.
@@ -170,7 +204,7 @@ pub fn has_usd_exporter() -> bool {
 
 /// scene.saveAs `format:` values, in `command_registry::EXPORT_FORMATS`
 /// order.
-pub const SCRIPT_EXPORT_FORMATS: [ExportFormat; 19] = [
+pub const SCRIPT_EXPORT_FORMATS: [ExportFormat; 21] = [
     ExportFormat::Obj,
     ExportFormat::StlBinary,
     ExportFormat::StlAscii,
@@ -190,6 +224,8 @@ pub const SCRIPT_EXPORT_FORMATS: [ExportFormat; 19] = [
     ExportFormat::ThreeMf,
     ExportFormat::Step,
     ExportFormat::Iges,
+    ExportFormat::Lwo,
+    ExportFormat::Lws,
 ];
 
 /// The export format a file name's extension names: the first in
@@ -223,8 +259,9 @@ pub fn script_export_format(name: &str) -> Option<ExportFormat> {
 
 /// Extensions accepted by `import`, lower case. The USD ones need the
 /// app's USD reader (`set_usd_importer`).
-pub const IMPORT_EXTENSIONS: [&str; 13] = [
-    "obj", "stl", "gltf", "glb", "geo", "ply", "fbx", "abc", "3mf", "usd", "usda", "usdc", "usdz",
+pub const IMPORT_EXTENSIONS: [&str; 18] = [
+    "obj", "stl", "gltf", "glb", "geo", "ply", "fbx", "abc", "3mf", "lwo", "lws", "usd", "usda",
+    "usdc", "usdz", "svg", "svgz", "bvh",
 ];
 
 /// The USD file extensions, lower case.
@@ -273,6 +310,9 @@ pub struct UsdImportOptions {
     /// Where pictures packed in a .usdz are unpacked: the scene's project
     /// folder when it has one, else `<file>_textures` beside the file.
     pub texture_folder: Option<std::path::PathBuf>,
+    /// Load every payload (on), or open fast and leave them out, each
+    /// payload prim showing as a box to load later (#230).
+    pub load_payloads: bool,
 }
 impl Default for UsdImportOptions {
     fn default() -> Self {
@@ -286,6 +326,7 @@ impl Default for UsdImportOptions {
             graphs_file: None,
             instances: true,
             texture_folder: None,
+            load_payloads: true,
         }
     }
 }
@@ -360,8 +401,19 @@ pub fn import(path: &Path) -> Result<Imported> {
     import_with(path, &UsdImportOptions::default())
 }
 
+pub use import_steps::{CANCELED, Progress, Steps};
+
 /// [`import`], with `usd` as a USD file's import options.
 pub fn import_with(path: &Path, usd: &UsdImportOptions) -> Result<Imported> {
+    import_watched(path, usd, Steps::none())
+}
+
+/// [`import_with`], reporting its progress to `steps` and stopping when
+/// they say the person canceled (import_steps.rs). USD files and file
+/// types a kit adds report only that they started.
+pub fn import_watched(path: &Path, usd: &UsdImportOptions, steps: Steps) -> Result<Imported> {
+    use import_steps::{BUILDING_MESHES, READING_CONTENTS, READING_FILE};
+    steps.at(READING_FILE, "Reading the file")?;
     if is_usd(path) {
         let importer = USD_IMPORTER
             .get()
@@ -382,7 +434,13 @@ pub fn import_with(path: &Path, usd: &UsdImportOptions) -> Result<Imported> {
     {
         return imported;
     }
-    let bytes = operandi_files::read_whole(path, MAX_IMPORT_BYTES)?;
+    let bytes = operandi_files::read_whole_with(path, MAX_IMPORT_BYTES, &mut |read, size| {
+        let done = read as f32 / size.max(1) as f32;
+        steps
+            .within(READING_FILE, READING_CONTENTS, done, "Reading the file")
+            .is_ok()
+    })?;
+    steps.at(READING_CONTENTS, "Reading points and polygons")?;
     let stem = path
         .file_stem()
         .map(|s| s.to_string_lossy().into_owned())
@@ -398,18 +456,52 @@ pub fn import_with(path: &Path, usd: &UsdImportOptions) -> Result<Imported> {
     let scaled = |mut meshes: Vec<RawMesh>, unit: FileUnit| {
         if unit != FileUnit::Meters || options.up_axis != 1 {
             for m in &mut meshes {
-                for p in &mut m.points {
-                    *p = turn * (*p * unit.metres());
-                }
+                m.points
+                    .par_iter_mut()
+                    .for_each(|p| *p = turn * (*p * unit.metres()));
             }
         }
         meshes
     };
+    // An OBJ's `mtllib` and `usemtl` statements, for its materials.
+    let mut obj_statements = None;
     let meshes = match ext.as_str() {
-        "obj" => scaled(
-            obj::read(&bytes, &stem, options.obj_groups_as_meshes, &mut notes)?,
-            options.obj_import_units,
-        ),
+        // HS-15: straight into packed static items (obj_read/flat.rs).
+        "obj" if options.obj_static_mesh => {
+            let (mut source, statements) = obj_read::read_static_watched(
+                &bytes,
+                &stem,
+                options.obj_import_normals,
+                &mut notes,
+                steps,
+            )?;
+            drop(bytes);
+            place_static(&mut source, &options);
+            steps.at(BUILDING_MESHES, "Building the meshes")?;
+            let mut scene = static_scene_from(source, &mut notes, steps)?;
+            obj_mtl::add_materials(
+                &mut scene,
+                path,
+                &statements,
+                options.obj_ignore_ambient,
+                &mut notes,
+            )?;
+            return Ok(Imported { scene, notes });
+        }
+        "obj" => {
+            let (meshes, statements) = obj_read::read_watched(
+                &bytes,
+                &stem,
+                obj_read::ObjItems::Meshes {
+                    groups: options.obj_groups_as_meshes,
+                },
+                options.obj_import_normals,
+                &mut notes,
+                steps,
+            )?;
+            obj_statements = Some(statements);
+            obj_normals(scaled(meshes, options.obj_import_units), &options)
+        }
         "stl" => scaled(
             stl::read(&bytes, &stem, &mut notes)?,
             options.stl_import_units,
@@ -421,6 +513,28 @@ pub fn import_with(path: &Path, usd: &UsdImportOptions) -> Result<Imported> {
             return Ok(Imported { scene, notes });
         }
         "geo" => geo::read(&bytes, &stem, &mut notes)?,
+        // LightWave objects keep their layers, pivots, maps and surfaces
+        // (lwo.rs), so they build their own scene.
+        "lwo" => {
+            let scene = lwo::import(&bytes, path, turn, &mut notes)?;
+            return Ok(Imported { scene, notes });
+        }
+        // LightWave scenes load the objects they name (lws.rs).
+        "lws" => {
+            let scene = lws::import(&bytes, path, turn, &mut notes)?;
+            return Ok(Imported { scene, notes });
+        }
+        // Motion capture comes in as keyed joints (bvh.rs), for the Auto
+        // Rig's retargeting.
+        "bvh" => {
+            let scene = bvh::import(&bytes, &mut notes)?;
+            return Ok(Imported { scene, notes });
+        }
+        // SVG drawings come in as curves, at their real size (svg_read.rs).
+        "svg" | "svgz" => {
+            let scene = svg_read::import(&bytes, &stem, turn, &mut notes)?;
+            return Ok(Imported { scene, notes });
+        }
         // PLY carries no unit; read as metres like glTF.
         "ply" => scaled(ply::read(&bytes, &stem, &mut notes)?, FileUnit::Meters),
         // ufbx has already converted the file to Y-up metres.
@@ -438,7 +552,20 @@ pub fn import_with(path: &Path, usd: &UsdImportOptions) -> Result<Imported> {
         }
         _ => return Err(format!("Operandi can't import .{ext} files")),
     };
-    let scene = scene_from(meshes, &mut notes)?;
+    // The file's bytes aren't needed any more: give their memory back
+    // before the meshes are built (a 4 GB scan's text beside its meshes).
+    drop(bytes);
+    steps.at(BUILDING_MESHES, "Building the meshes")?;
+    let mut scene = scene_from(meshes, &mut notes, steps)?;
+    if let Some(statements) = obj_statements {
+        obj_mtl::add_materials(
+            &mut scene,
+            path,
+            &statements,
+            options.obj_ignore_ambient,
+            &mut notes,
+        )?;
+    }
     Ok(Imported { scene, notes })
 }
 
@@ -540,6 +667,17 @@ pub struct IoOptions {
     pub obj_import_units: FileUnit,
     /// Split `g` groups into meshes even when the file has `o` objects.
     pub obj_groups_as_meshes: bool,
+    /// Import as Static Mesh (HS-15): static items instead of editable
+    /// meshes; the groups option is then ignored.
+    pub obj_static_mesh: bool,
+    /// Ignore Ambient Color (OI-09, MTL-16): `Ka` lines in a .mtl are
+    /// skipped instead of setting the luminous colour at intensity 1.
+    pub obj_ignore_ambient: bool,
+    /// Import Normals (Jason 2026-12-06, an Operandi-only option): the
+    /// file's `vn` normals come in as the "Surface Normal" map (OI-14..20).
+    /// Off, they're skipped and the polygons shade as from a file without
+    /// `vn` (a lever for testing: normals cost memory on huge files).
+    pub obj_import_normals: bool,
     pub obj_export_units: FileUnit,
     /// Write `g` instead of `o` per mesh.
     pub obj_save_groups: bool,
@@ -598,6 +736,9 @@ impl Default for IoOptions {
         Self {
             obj_import_units: FileUnit::Meters,
             obj_groups_as_meshes: false,
+            obj_static_mesh: false,
+            obj_ignore_ambient: false,
+            obj_import_normals: true,
             obj_export_units: FileUnit::Meters,
             obj_save_groups: false,
             obj_save_mtl: true,
@@ -669,6 +810,18 @@ pub fn export(path: &Path, scene: &Scene, format: ExportFormat) -> Result<Export
     }
     if matches!(format, ExportFormat::Step | ExportFormat::Iges) {
         return cad::export(path, scene, format);
+    }
+    // LightWave keeps layers, pivots and hierarchy: items aren't flattened
+    // and hidden items are written as hidden layers.
+    if format == ExportFormat::Lwo {
+        let mut report = ExportReport::default();
+        let data = lwo_write::write(scene, &mut report, lwo_write::Places::World)?;
+        write_atomic(path, &data)?;
+        return Ok(report);
+    }
+    // A LightWave scene writes its meshes to an .lwo beside it (lws.rs).
+    if format == ExportFormat::Lws {
+        return lws::export(path, scene);
     }
     // glTF keeps the hierarchy (gltf_write): items aren't baked.
     if matches!(format, ExportFormat::Gltf | ExportFormat::Glb) {
@@ -772,6 +925,8 @@ pub fn export(path: &Path, scene: &Scene, format: ExportFormat) -> Result<Export
             return Ok(report);
         }
         ExportFormat::Lxo => unreachable!("LXO returns through export_lxo above"),
+        ExportFormat::Lwo => unreachable!("LWO returns through lwo_write above"),
+        ExportFormat::Lws => unreachable!("LWS returns through lws::export above"),
         ExportFormat::Step | ExportFormat::Iges => {
             unreachable!("STEP and IGES return through cad::export above")
         }
@@ -807,7 +962,7 @@ fn export_lxo(path: &Path, scene: &Scene) -> Result<ExportReport> {
     let locators: Vec<u64> = model
         .items
         .iter()
-        .filter(|i| i.is_group_locator())
+        .filter(|i| i.is_transform_locator())
         .map(|i| i.id)
         .collect();
     if !locators.is_empty() {
@@ -827,9 +982,9 @@ fn export_lxo(path: &Path, scene: &Scene) -> Result<ExportReport> {
                 })?;
             }
         }
-        model.items.retain(|i| !i.is_group_locator());
+        model.items.retain(|i| !i.is_transform_locator());
         notes.push(format!(
-            "{} Group Locator(s) not exported; their children keep their places",
+            "{} Group Locator(s) and Locator(s) not exported; their children keep their places",
             locators.len()
         ));
     }
@@ -919,34 +1074,176 @@ pub(crate) struct RawMesh {
     pub name: String,
     pub points: Vec<DVec3>,
     pub faces: Vec<RawFace>,
+    /// One per polygon corner, in `faces` order, when the file gave
+    /// normals (OBJ `vn`, #540, OI-14..20): the normal of each corner that
+    /// names one, as written (not normalised), absent for the others.
+    /// Empty when the file has none. One flat list, not a list per
+    /// polygon: importing moves polygons several times, and a 47M-triangle
+    /// file paid seconds for each list that travelled with them. They
+    /// become the mesh's [`IMPORTED_NORMAL_MAP`].
+    pub corner_normals: Vec<crate::CornerNormal>,
     /// Material settings the file carried, by tag name (glTF).
     pub materials: BTreeMap<String, crate::Material>,
+    /// Becomes a Static Mesh item (static_mesh.rs; OBJ's Import as Static
+    /// Mesh), triangulated.
+    pub static_mesh: bool,
 }
 
-/// Build the new scene. Each non-empty raw mesh becomes one item.
-fn scene_from(meshes: Vec<RawMesh>, notes: &mut Vec<String>) -> Result<Scene> {
+/// Build the new scene. Each non-empty raw mesh becomes one item; each
+/// one built is reported to `steps` by its share of the polygons.
+fn scene_from(meshes: Vec<RawMesh>, notes: &mut Vec<String>, steps: Steps) -> Result<Scene> {
+    use import_steps::{BUILDING_MESHES, CHECKING};
+    let total = meshes.iter().map(|m| m.faces.len()).sum::<usize>().max(1);
+    let mut built = 0;
+    let mut untriangulated = 0;
     let mut scene = Scene::default();
     let mut first = None;
+    // HS-15: static items come with one empty, editable mesh.
+    if meshes.iter().any(|m| m.static_mesh) {
+        scene.new_mesh()?;
+        first = scene.items.last().map(|i| i.id);
+    }
     for mut raw in meshes {
+        let static_mesh = raw.static_mesh;
+        built += raw.faces.len();
+        if steps.canceled() {
+            return Err(CANCELED.into());
+        }
         let name = raw.name.clone();
         scene.materials.append(&mut raw.materials);
-        let Some(mesh) = build_mesh(raw, notes)? else {
+        let Some(mesh) = built_mesh(raw, notes, &mut untriangulated)? else {
             continue;
         };
-        scene.new_mesh()?;
-        let item = scene.items.last_mut().expect("new_mesh added an item");
-        if !name.trim().is_empty() {
-            item.name = name;
-        }
-        item.mesh = mesh.into();
-        first.get_or_insert(item.id);
+        first.get_or_insert(add_mesh_item(&mut scene, name, mesh, static_mesh)?);
+        let done = built as f32 / total as f32;
+        steps.within(BUILDING_MESHES, CHECKING, done, "Building the meshes")?;
     }
+    checked_scene(scene, first, notes, untriangulated, steps)
+}
+
+/// [`build_mesh`], triangulated when the mesh is to be a Static Mesh;
+/// polygons Triple refuses stay as they are and are added to
+/// `untriangulated` (provisional, HS-Q10).
+fn built_mesh(
+    raw: RawMesh,
+    notes: &mut Vec<String>,
+    untriangulated: &mut usize,
+) -> Result<Option<crate::MeshSlot>> {
+    let static_mesh = raw.static_mesh;
+    let Some(mut mesh) = build_mesh(raw, notes)? else {
+        return Ok(None);
+    };
+    if static_mesh {
+        let (triangulated, refused) =
+            crate::scene_items::static_mesh::triangulated_with_refusals(&mesh)?;
+        mesh = triangulated;
+        *untriangulated += refused;
+    }
+    Ok(Some(mesh.into()))
+}
+
+/// Adds an imported mesh to `scene` as a new item; says its id.
+fn add_mesh_item(
+    scene: &mut Scene,
+    name: String,
+    mesh: crate::MeshSlot,
+    static_mesh: bool,
+) -> Result<u64> {
+    // A part the file names takes that name as it is: finding the next
+    // free "Mesh (n)" name reads every item made so far, which made a
+    // file of 100,000 named parts take about a minute (huge-scene B1).
+    let name = (!name.trim().is_empty()).then_some(name);
+    scene.new_mesh_named(name)?;
+    let item = scene.items.last_mut().expect("new_mesh added an item");
+    item.mesh = mesh;
+    item.common.static_mesh = static_mesh;
+    Ok(item.id)
+}
+
+/// The last steps of building an imported scene: `first` selected, the
+/// scene checked, its Static Meshes packed, and a note for polygons a
+/// Static Mesh kept untriangulated.
+fn checked_scene(
+    mut scene: Scene,
+    first: Option<u64>,
+    notes: &mut Vec<String>,
+    untriangulated: usize,
+    steps: Steps,
+) -> Result<Scene> {
+    steps.at(import_steps::CHECKING, "Checking the scene")?;
     if scene.items.is_empty() {
         return Err("The file has no polygons to import; current document preserved".into());
     }
     scene.select_item(first);
     scene.validate()?;
+    scene.pack_static();
+    if untriangulated > 0 {
+        notes.push(format!(
+            "Static Mesh import kept {untriangulated} polygon(s) untriangulated"
+        ));
+    }
     Ok(scene)
+}
+
+/// The unit and up-axis change `import_file` gives every other file's
+/// points, and the turn `obj_normals` gives OBJ normals.
+fn place_static(source: &mut obj_read::StaticSource, options: &IoOptions) {
+    let turn = options.file_to_scene();
+    let unit = options.obj_import_units;
+    if unit != FileUnit::Meters || options.up_axis != 1 {
+        source
+            .positions_mut()
+            .par_iter_mut()
+            .for_each(|p| *p = turn * (*p * unit.metres()));
+    }
+    source
+        .normals_mut()
+        .par_iter_mut()
+        .for_each(|n| *n = n.map(|n| turn * n));
+}
+
+/// [`scene_from`] for an OBJ read for Import as Static Mesh: each item is
+/// built straight into its packed form where it can be, and as every
+/// other import is where it can't.
+fn static_scene_from(
+    mut source: obj_read::StaticSource,
+    notes: &mut Vec<String>,
+    steps: Steps,
+) -> Result<Scene> {
+    use import_steps::{BUILDING_MESHES, CHECKING};
+    let items = source.item_count();
+    let total = (0..items)
+        .map(|i| source.polygon_count(i))
+        .sum::<usize>()
+        .max(1);
+    let mut built = 0;
+    let mut untriangulated = 0;
+    let mut scene = Scene::default();
+    let mut first = None;
+    // HS-15: static items come with one empty, editable mesh.
+    if items > 0 {
+        scene.new_mesh()?;
+        first = scene.items.last().map(|i| i.id);
+    }
+    for index in 0..items {
+        built += source.polygon_count(index);
+        if steps.canceled() {
+            return Err(CANCELED.into());
+        }
+        let name = source.name(index).to_owned();
+        let mesh = match source.build(index, notes)? {
+            obj_read::StaticBuilt::Slot(mesh) => Some(mesh),
+            obj_read::StaticBuilt::Raw(raw) => built_mesh(raw, notes, &mut untriangulated)?,
+            obj_read::StaticBuilt::Nothing => None,
+        };
+        let Some(mesh) = mesh else {
+            continue;
+        };
+        first.get_or_insert(add_mesh_item(&mut scene, name, mesh, true)?);
+        let done = built as f32 / total as f32;
+        steps.within(BUILDING_MESHES, CHECKING, done, "Building the meshes")?;
+    }
+    checked_scene(scene, first, notes, untriangulated, steps)
 }
 
 /// Turn file polygons into a mesh the validator accepts, without dropping
@@ -965,39 +1262,31 @@ fn build_mesh(raw: RawMesh, notes: &mut Vec<String>) -> Result<Option<Mesh>> {
     if raw.points.iter().any(|p| !p.is_finite()) {
         return Err(format!("{}: non-finite point coordinates", raw.name));
     }
-    let mut faces = Vec::new();
-    let mut uvs: Vec<Vec<Option<DVec2>>> = Vec::new();
-    let mut skipped = 0;
-    for f in raw.faces {
-        if f.vertices.iter().any(|&v| v as usize >= raw.points.len()) {
-            return Err(format!("{}: polygon refers to a missing point", raw.name));
-        }
-        // Collapse consecutive repeats (including last-to-first).
-        let mut corners: Vec<(u32, Option<DVec2>)> = Vec::new();
-        for (i, &v) in f.vertices.iter().enumerate() {
-            let uv = f.uv.as_ref().and_then(|u| u.get(i).copied());
-            if corners.last().is_none_or(|c| c.0 != v) {
-                corners.push((v, uv));
-            }
-        }
-        while corners.len() > 1 && corners.first().map(|c| c.0) == corners.last().map(|c| c.0) {
-            corners.pop();
-        }
-        if corners.iter().map(|c| c.0).collect::<BTreeSet<_>>().len() < 3 || corners.len() > 4096 {
-            skipped += 1;
-            continue;
-        }
-        let has_uv = f.uv.is_some() && corners.iter().all(|c| c.1.is_some_and(|u| u.is_finite()));
-        uvs.push(corners.iter().map(|c| c.1.filter(|_| has_uv)).collect());
-        faces.push(Face {
-            vertices: corners.iter().map(|c| c.0).collect(),
-            uv: None,
-            material: f.material,
-            smooth: f.smooth,
-            part: None,
-            material_label: None,
-        });
+    let mut normals = normal_rows(&raw.faces, &raw.corner_normals);
+    drop(raw.corner_normals);
+    let cleaned = clean_faces(raw.faces, raw.points.len())
+        .ok_or_else(|| format!("{}: polygon refers to a missing point", raw.name))?;
+    let skipped = cleaned.iter().filter(|f| f.is_none()).count();
+    if skipped > 0 && !normals.is_empty() {
+        normals = normals
+            .into_iter()
+            .zip(&cleaned)
+            .filter_map(|(row, kept)| kept.is_some().then_some(row))
+            .collect();
     }
+    // Split on every core when every polygon is kept (one at a time this
+    // was the longest stretch of importing a 48M-polygon scan). Only a
+    // list rayon can index goes straight into its place: leaving out the
+    // skipped ones on every core kept the polygons twice over (45 GB).
+    let kept: Vec<CleanFace> = if skipped == 0 {
+        cleaned
+            .into_par_iter()
+            .map(|f| f.expect("no polygon was skipped"))
+            .collect()
+    } else {
+        cleaned.into_iter().flatten().collect()
+    };
+    let (mut faces, uvs) = split_clean_faces(kept);
     if skipped > 0 {
         notes.push(format!(
             "{}: skipped {skipped} point/line element(s) with fewer than 3 corners",
@@ -1021,11 +1310,11 @@ fn build_mesh(raw: RawMesh, notes: &mut Vec<String>) -> Result<Option<Mesh>> {
             points.push(raw.points[i]);
         }
     }
-    for f in &mut faces {
+    faces.par_iter_mut().for_each(|f| {
         for v in &mut f.vertices {
             *v = remap[*v as usize];
         }
-    }
+    });
     let mut mesh = Mesh {
         vertices: points,
         faces: faces.into(),
@@ -1034,8 +1323,169 @@ fn build_mesh(raw: RawMesh, notes: &mut Vec<String>) -> Result<Option<Mesh>> {
     if uvs.iter().flatten().any(Option::is_some) {
         mesh.uv_maps.insert(UV_MAP.into(), uvs);
     }
+    if !normals.is_empty() {
+        let name = IMPORTED_NORMAL_MAP.to_owned();
+        mesh.attributes.normal_map_order = vec![name.clone()];
+        mesh.attributes.corner_normals.insert(name, normals);
+    }
     finish_mesh(&mut mesh, &raw.name, notes)?;
     Ok(Some(mesh))
+}
+
+/// The kept polygons' faces and per-corner UVs as two lists (on every
+/// core: a scan has tens of millions of polygons).
+fn split_clean_faces(kept: Vec<CleanFace>) -> (Vec<Face>, Vec<Vec<Option<DVec2>>>) {
+    kept.into_par_iter().map(|c| (c.face, c.uvs)).unzip()
+}
+
+/// The mesh's normal map rows, one per polygon of `faces`, from the
+/// file's flat per-corner list: built once, on every core, straight into
+/// the list the mesh keeps. Each row keeps the corners `clean_face`
+/// keeps. Empty when no corner has a normal.
+fn normal_rows(faces: &[RawFace], corners: &[crate::CornerNormal]) -> Vec<CornerNormals> {
+    if !corners.par_iter().any(|n| n.is_some()) {
+        return Vec::new();
+    }
+    let mut starts = Vec::with_capacity(faces.len());
+    let mut at = 0;
+    for f in faces {
+        starts.push(at);
+        at += f.vertices.len();
+    }
+    // A reader that gives normals gives one per corner.
+    if at != corners.len() {
+        debug_assert!(false, "{} normals for {at} corners", corners.len());
+        return Vec::new();
+    }
+    faces
+        .par_iter()
+        .zip(starts)
+        .map(|(f, start)| kept_corner_normals(&f.vertices, &corners[start..][..f.vertices.len()]))
+        .collect()
+}
+
+/// A polygon's normals for the corners `clean_face` keeps: every corner
+/// but the repeats of a point in a row (last to first too).
+///
+/// OI-14..20: each corner keeps its own normal as written, even when
+/// others of its polygon have none (those fall back to computed normals)
+/// and without normalising it. Shading normalises when it reads, and
+/// skips a zero one (`vertex_normals::custom_corner_normal`).
+fn kept_corner_normals(vertices: &[u32], normals: &[crate::CornerNormal]) -> CornerNormals {
+    let repeats = vertices.windows(2).any(|w| w[0] == w[1])
+        || (vertices.len() > 1 && vertices.first() == vertices.last());
+    if !repeats {
+        return normals.iter().copied().collect();
+    }
+    let mut kept: Vec<(u32, crate::CornerNormal)> = Vec::with_capacity(vertices.len());
+    for (&v, &n) in vertices.iter().zip(normals) {
+        if kept.last().is_none_or(|c| c.0 != v) {
+            kept.push((v, n));
+        }
+    }
+    while kept.len() > 1 && kept.first().map(|c| c.0) == kept.last().map(|c| c.0) {
+        kept.pop();
+    }
+    kept.into_iter().map(|c| c.1).collect()
+}
+
+/// #540 (OI-14..20): OBJ normals are always kept (there is no option);
+/// they turn with the points to the scene's up axis. Units don't stretch a
+/// direction, and a turn keeps each normal's length as written.
+fn obj_normals(mut meshes: Vec<RawMesh>, options: &IoOptions) -> Vec<RawMesh> {
+    let turn = options.file_to_scene();
+    for m in &mut meshes {
+        m.corner_normals
+            .par_iter_mut()
+            .for_each(|n| *n = n.map(|n| turn * n));
+    }
+    meshes
+}
+
+/// The vertex normal map a file's own normals come in as (OBJ `vn`,
+/// OI-14..20).
+pub const IMPORTED_NORMAL_MAP: &str = "Surface Normal";
+
+/// A polygon's normal per corner as a file gave them: none where that
+/// corner names none. A compact row from the reader on, so a scan of tens
+/// of millions of triangles makes no list per polygon for its normals.
+pub(crate) type CornerNormals = crate::NormalRow;
+
+/// Polygons with more corners than this are skipped on import.
+const MOST_CORNERS: usize = 4096;
+
+/// A polygon `clean_faces` keeps, with its UV per corner (an empty list
+/// when no polygon of the file has any). Its normals: `normal_rows`.
+struct CleanFace {
+    face: Face,
+    uvs: Vec<Option<DVec2>>,
+}
+
+/// `build_mesh`'s polygons, cleaned on every core, in order: repeated
+/// corners collapsed (including last-to-first), with their UVs per corner
+/// where the file gave every corner a finite one; `None` for a polygon
+/// skipped for having fewer than three distinct corners (or more than
+/// `MOST_CORNERS`). `None` overall when a polygon names a point past
+/// `points`.
+fn clean_faces(faces: Vec<RawFace>, points: usize) -> Option<Vec<Option<CleanFace>>> {
+    if faces
+        .par_iter()
+        .any(|f| f.vertices.iter().any(|&v| v as usize >= points))
+    {
+        return None;
+    }
+    // No UVs anywhere, as in most scans: no per-corner lists.
+    let any_uv = faces.par_iter().any(|f| f.uv.is_some());
+    Some(
+        faces
+            .into_par_iter()
+            .map(|f| clean_face(f, any_uv))
+            .collect(),
+    )
+}
+
+/// The corners kept here are the ones `kept_corner_normals` keeps.
+fn clean_face(f: RawFace, any_uv: bool) -> Option<CleanFace> {
+    let mut corners: Vec<(u32, Option<DVec2>)> = Vec::with_capacity(f.vertices.len());
+    for (i, &v) in f.vertices.iter().enumerate() {
+        let uv = f.uv.as_ref().and_then(|u| u.get(i).copied());
+        if corners.last().is_none_or(|c| c.0 != v) {
+            corners.push((v, uv));
+        }
+    }
+    while corners.len() > 1 && corners.first().map(|c| c.0) == corners.last().map(|c| c.0) {
+        corners.pop();
+    }
+    let vertices: Vec<u32> = corners.iter().map(|c| c.0).collect();
+    if !distinct_at_least_3(&vertices) || corners.len() > MOST_CORNERS {
+        return None;
+    }
+    let has_uv = f.uv.is_some() && corners.iter().all(|c| c.1.is_some_and(|u| u.is_finite()));
+    let uvs = if any_uv {
+        corners.iter().map(|c| c.1.filter(|_| has_uv)).collect()
+    } else {
+        Vec::new()
+    };
+    let face = Face {
+        vertices,
+        uv: None,
+        material: f.material,
+        smooth: f.smooth,
+        part: None,
+        material_label: None,
+    };
+    Some(CleanFace { face, uvs })
+}
+
+/// Has the list at least three different values?
+fn distinct_at_least_3(values: &[u32]) -> bool {
+    let Some(&a) = values.first() else {
+        return false;
+    };
+    let Some(&b) = values.iter().find(|&&v| v != a) else {
+        return false;
+    };
+    values.iter().any(|&v| v != a && v != b)
 }
 
 /// The checks every imported mesh gets: zero-area polygons are recorded as
@@ -1044,18 +1494,21 @@ fn build_mesh(raw: RawMesh, notes: &mut Vec<String>) -> Result<Option<Mesh>> {
 pub fn finish_mesh(mesh: &mut Mesh, name: &str, notes: &mut Vec<String>) -> Result<()> {
     // No keyhole polygons (Jason 2026-11-29): a polygon whose doubled
     // bridge edges fake a hole comes in as ordinary polygons.
-    let (split, report) = crate::split_keyholes(mesh)?;
-    if report.any() {
-        *mesh = split;
-        notes.extend(report.note(name));
+    if crate::has_keyholes(mesh) {
+        let (split, report) = crate::split_keyholes(mesh)?;
+        if report.any() {
+            *mesh = split;
+            notes.extend(report.note(name));
+        }
     }
-    let degenerate: BTreeSet<u32> = (0..mesh.faces.len())
+    let degenerate: BTreeSet<u32> = (0..mesh.faces.len() as u32)
+        .into_par_iter()
         .filter(|&f| {
-            let face = &mesh.faces[f];
-            face.vertices.iter().collect::<BTreeSet<_>>().len() != face.vertices.len()
-                || mesh.normal(f) == DVec3::ZERO
+            let face = &mesh.faces[f as usize];
+            crate::keyholes::repeats(&face.vertices) || mesh.normal(f as usize) == DVec3::ZERO
         })
-        .map(|f| f as u32)
+        .collect::<Vec<u32>>()
+        .into_iter()
         .collect();
     if !degenerate.is_empty() {
         notes.push(format!(

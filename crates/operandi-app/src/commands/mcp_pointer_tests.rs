@@ -2,8 +2,8 @@
 //! app: paint commands run, a stroke paints through the real input path
 //! and answers after its release, pen pressure reaches the brush, and bad
 //! arguments are refused before anything happens.
-use super::*;
 use crate::tests::draw;
+use crate::*;
 use serde_json::{Value, json};
 use std::sync::{Arc, Mutex};
 

@@ -1,7 +1,7 @@
 //! Painting stage 6: painting in the UV view (PNT-215), acceptance 30,
 //! driven through real frames and pointer events in the UV layout.
-use super::*;
 use crate::tests::{draw, pointer};
+use crate::*;
 use std::sync::Arc;
 
 const SIZE: egui::Vec2 = egui::vec2(1400., 900.);

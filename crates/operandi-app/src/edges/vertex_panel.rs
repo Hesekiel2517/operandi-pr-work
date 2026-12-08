@@ -7,14 +7,14 @@
 //! panel rows, clicks, dialogs and command text onto Editor commands, so the
 //! panel, shortcuts and command line share one operation per row. Spellings
 //! not confirmed by a spec are provisional (see the M3 acceptance packet).
-use super::*;
 use crate::form::Unit;
 use crate::tool_form::{self as tf, ToolForm};
+use crate::*;
 use operandi_core::{MergeOptions, ReorderMode, VertexCommand};
 
 /// One-shot rows of the Vertex panel's Commands section, in panel order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum VertexRow {
+pub(crate) enum VertexRow {
     NewVertex,
     MakePolygon,
     ShowVertices,
@@ -33,7 +33,7 @@ pub(super) enum VertexRow {
     SyncIndexOrder,
 }
 impl VertexRow {
-    pub(super) const ALL: [Self; 16] = [
+    pub(crate) const ALL: [Self; 16] = [
         Self::NewVertex,
         Self::MakePolygon,
         Self::ShowVertices,
@@ -51,7 +51,7 @@ impl VertexRow {
         Self::ReorderIndex,
         Self::SyncIndexOrder,
     ];
-    pub(super) fn label(self) -> &'static str {
+    pub(crate) fn label(self) -> &'static str {
         match self {
             Self::NewVertex => "New Vertex...",
             Self::MakePolygon => "Make Polygon",
@@ -73,7 +73,7 @@ impl VertexRow {
     }
     /// Input-map action. Make Polygon and Split Polygon share the existing
     /// contextual Make (P) and Split (Ctrl+L) actions.
-    pub(super) fn action(self) -> &'static str {
+    pub(crate) fn action(self) -> &'static str {
         match self {
             Self::NewVertex => "New Vertex",
             Self::MakePolygon => "Make",
@@ -95,23 +95,23 @@ impl VertexRow {
     }
     /// Rows whose dialog only makes sense on points: greyed out and refused
     /// outside Vertex mode instead of opening a dialog that refuses on OK.
-    pub(super) fn needs_vertex_mode(self) -> bool {
+    pub(crate) fn needs_vertex_mode(self) -> bool {
         // Set Position, Align, Merge and Join also run from Edge and
         // Polygon mode on the points the selection gives (selection
         // inference, spec §4).
         matches!(self, Self::NewVertex | Self::ReorderIndex)
     }
     /// Whether the action is owned by this panel (not a shared action).
-    pub(super) fn owns_action(self) -> bool {
+    pub(crate) fn owns_action(self) -> bool {
         !matches!(self, Self::MakePolygon | Self::SplitPolygon)
     }
 }
 
 /// Canonical `vert.*` verbs handled by [`Operandi::vertex_canonical`].
-pub(super) const VERBS: [&str; 13] = operandi_core::command_line::VERTEX_VERBS;
+pub(crate) const VERBS: [&str; 13] = operandi_core::command_line::VERTEX_VERBS;
 
 /// Option dialogs of the Vertex rows (New Vertex, Align, Merge, Reorder).
-pub(super) struct VertexDialog {
+pub(crate) struct VertexDialog {
     kind: VertexDialogKind,
     form: form::Dialog,
 }
@@ -195,7 +195,7 @@ use operandi_core::command_line::{ALIGN_AXES, VertexLine};
 impl Operandi {
     /// Run a one-shot Vertex row (panel, shortcut and the row's verb with
     /// default options; rows with options open their dialog).
-    pub(super) fn run_vertex_row(&mut self, row: VertexRow) {
+    pub(crate) fn run_vertex_row(&mut self, row: VertexRow) {
         if !self.vertex_row_available(row) {
             self.status = format!(
                 "{} works in Vertex mode; switch to Vertex mode first",
@@ -249,7 +249,7 @@ impl Operandi {
         self.run_vertex_command(command);
     }
 
-    pub(super) fn run_vertex_command(&mut self, command: VertexCommand) {
+    pub(crate) fn run_vertex_command(&mut self, command: VertexCommand) {
         let mark = self.editor.history_mark();
         let succeeded = self.run_ok(Command::VertexCommand(command));
         if succeeded {
@@ -309,7 +309,7 @@ impl Operandi {
         self.vertex_dialog = Some(VertexDialog { kind, form });
     }
 
-    pub(super) fn vertex_dialog_window(&mut self, ctx: &Context) {
+    pub(crate) fn vertex_dialog_window(&mut self, ctx: &Context) {
         let Some(mut dialog) = self.vertex_dialog.take() else {
             return;
         };
@@ -385,7 +385,7 @@ impl Operandi {
 
     /// Arm or disarm Weld (panel row and `tool.set DragWeld`). While armed,
     /// dragging a point welds it (`weld_drag.rs`).
-    pub(super) fn toggle_weld(&mut self) {
+    pub(crate) fn toggle_weld(&mut self) {
         if self.vertex_weld {
             self.vertex_weld = false;
             self.weld_drag = None;
@@ -407,7 +407,7 @@ impl Operandi {
     }
 
     /// Nearest visible point of the active item under `p`.
-    pub(super) fn pick_vertex(&self, p: Pos2, r: Rect) -> Option<u32> {
+    pub(crate) fn pick_vertex(&self, p: Pos2, r: Rect) -> Option<u32> {
         let item = self
             .editor
             .scene
@@ -430,7 +430,7 @@ impl Operandi {
 
     /// Viewport click for the live Create tool. Returns whether the click
     /// was consumed.
-    pub(super) fn vertex_click_at(&mut self, p: Pos2, r: Rect) -> bool {
+    pub(crate) fn vertex_click_at(&mut self, p: Pos2, r: Rect) -> bool {
         let creating = self
             .editor
             .session
@@ -462,7 +462,7 @@ impl Operandi {
     /// Canonical `vert.*` / `view3d.showVertices` commands, their help, and
     /// `tool.set DragWeld` (old: vert.weld). Returns false when `text` is
     /// not one of them.
-    pub(super) fn vertex_canonical(&mut self, text: &str) -> bool {
+    pub(crate) fn vertex_canonical(&mut self, text: &str) -> bool {
         let args = match command::tokens(text) {
             Ok(a) if !a.is_empty() => a,
             _ => return false,
@@ -535,7 +535,7 @@ impl Operandi {
                 .into();
             }
             VertexLine::Weld(target) => {
-                let sources = self.editor.scene.selection.vertices.clone();
+                let sources = self.editor.scene.selection.vertices.to_vec();
                 if self.run_ok(Command::WeldVertices { sources, target }) {
                     self.status = "Weld done".into();
                 }
@@ -547,7 +547,7 @@ impl Operandi {
         true
     }
 
-    pub(super) fn vertex_row_available(&self, row: VertexRow) -> bool {
+    pub(crate) fn vertex_row_available(&self, row: VertexRow) -> bool {
         !row.needs_vertex_mode() || self.editor.scene.selection.mode == Mode::Vertex
     }
 }
@@ -641,7 +641,7 @@ fn vertex_help(verb: &str, shortcut: impl Fn(&str) -> String) -> String {
 /// `specifications/vertex-tool-options-2026-11-03/OPTIONS-TOOLS.md`.
 /// Options whose behaviour was never measured are left out (UIC-117); the
 /// records say why.
-pub(super) fn vertex_tool_form(tool: Tool, p: &Parameters, f: &mut ToolForm<Parameters>) {
+pub(crate) fn vertex_tool_form(tool: Tool, p: &Parameters, f: &mut ToolForm<Parameters>) {
     use crate::live_fields::{check, dist, vec3, vertex_material_fields, whole};
     match tool {
         Tool::VertexCreate => {
@@ -897,7 +897,7 @@ mod vertex_bevel_level_script_tests {
                 .unwrap()
                 .into();
         a.run(Command::Mode(Mode::Vertex));
-        a.editor.scene.selection.vertices = vec![0];
+        a.editor.scene.selection.vertices = vec![0].into();
         a.execute("tool.set vert.bevel on");
         a.execute("tool.attr vert.bevel level 2");
         let level = |a: &Operandi| {

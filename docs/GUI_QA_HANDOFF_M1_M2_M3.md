@@ -231,7 +231,7 @@ for all items. Scene names are `MV-<id>-<name>` in the M3 scenes folder.
 | PRIM-09 Caps and axis | Cylinder: set Cap Top to Radial and Cap Bottom to Quads, then Axis X: the drawn cylinder updates each time. Sphere: Sphere Mode Tessellated, Level 2: a triangle ball. Drop, start the tool again: the same settings. Reset puts them back. |
 | POP-01 Cmd+click menu | Select a polygon, Command-click the cube: a menu with Modeling Operations; its submenu lists Bevel … Triple. Choose Triple: the quad becomes two triangles. In Items mode it shows Item Operations; Duplicate adds "Name (2)". |
 | IT-02 Rotation order | Item Properties: set rotation 30/45/60, switch Rotation Order XYZ → ZXY: the angles stay, the cube turns. |
-| IT-03 Ctrl+Shift drag | Items mode, Move, Ctrl+Shift drag the red arrow: a copy moves, the original stays. |
+| IT-03 Ctrl+Shift drag | Items mode, Move, Ctrl+Shift drag the red arrow: a copy moves, the original stays. Select two items: both are copied. Set Duplicate Mode to Instance and repeat: the copy is an instance (edit the original's mesh, the copy follows). Switch to Rotate: Duplicate Mode is still Instance. Polygon mode: Duplicate Mode is greyed. |
 | SEL-05 Row by Shift+Cmd | Flat grid, pick a corner polygon, Shift+Cmd click the other end of its row: the whole row is selected. |
 | AL-02 Modifiers | Add Loop on: Ctrl-click an edge cuts at 50%; Shift-click cuts where clicked; Command-click does nothing. |
 | ITEM-04 Drag ghost | Drag an item row: a faded copy of it follows the pointer until you drop it. |
@@ -988,3 +988,11 @@ Use the QA build with its own `OPERANDI_DEV_DATA` (Cycles build). Render
   Directional in the Type dropdown, lights a floor 1 m below about the same
   in F9; the Intensity field shows the converted number; one Cmd+Z
   restores type and number.
+
+
+## Work Plane stage 2
+
+- With a cube in view, hover a face and press Home. Move the pointer over empty space and press Home again. The grid stays on the face.
+- Press Control+Home, then Alt+O over the cube. The grid faces the screen and its centre moves to the point under the pointer.
+- Try Page Up and Page Down to walk the grid, then Shift+Page Up and Shift+Page Down to turn it. Press End to restore Automatic. Undo and redo each change.
+- Open Work Plane Settings. Type a position and rotation, cancel one field with Esc, then scrub a field and undo the whole drag in one step. Set all six fields to zero and check that the button goes grey and the grid remains visible.

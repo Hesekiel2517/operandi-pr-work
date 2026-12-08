@@ -108,6 +108,10 @@ pub struct DistanceUnits {
     pub inch_cutoff: u32,
     /// Provisional default (UNI-Q1): 1.
     pub meters_per_game_unit: f64,
+    /// Automatic Unit (GitHub #412): SI and Metric show each distance in
+    /// the unit that reads best (km, m, cm, mm, µm) instead of always the
+    /// Default Unit. Off by default; typing is unaffected.
+    pub auto_unit: bool,
 }
 impl Default for DistanceUnits {
     fn default() -> Self {
@@ -116,6 +120,7 @@ impl Default for DistanceUnits {
             default_unit: DistanceUnit::Metre,
             inch_cutoff: 36,
             meters_per_game_unit: 1.,
+            auto_unit: false,
         }
     }
 }
@@ -161,6 +166,10 @@ impl DistanceUnits {
                 }
             }
             UnitSystem::Unitless => number(metres),
+            UnitSystem::Si | UnitSystem::Metric if self.auto_unit => {
+                let unit = readable_metric_unit(metres).unwrap_or(self.default_unit);
+                format!("{} {}", number(metres / unit.metres(self)), unit.label())
+            }
             _ => {
                 let unit = self.default_unit;
                 format!("{} {}", number(metres / unit.metres(self)), unit.label())
@@ -168,6 +177,24 @@ impl DistanceUnits {
         }
     }
 }
+/// The metric unit a distance reads best in (#412): the largest whose
+/// value is at least 1, kilometres from 1000 m up, micrometres below a
+/// millimetre. `None` for zero (it keeps the Default Unit).
+fn readable_metric_unit(metres: f64) -> Option<DistanceUnit> {
+    use DistanceUnit::*;
+    let size = metres.abs();
+    if size < 1e-12 || !size.is_finite() {
+        return None;
+    }
+    // From the largest down: the first unit the size has at least one of.
+    // `MIN_SHOWN` keeps 0.99999 m (a rounding of 1 m) from reading as cm.
+    const MIN_SHOWN: f64 = 1. - 1e-9;
+    [Kilometre, Metre, Centimetre, Millimetre]
+        .into_iter()
+        .find(|u| size / u.metres(&DistanceUnits::default()) >= MIN_SHOWN)
+        .or(Some(Micrometre))
+}
+
 /// Up to five decimals, trailing zeros trimmed (tiny values keep more).
 fn number(value: f64) -> String {
     if value.abs() < 1e-12 {
@@ -223,6 +250,35 @@ mod tests {
         assert_eq!(format_distance(0.), "0 m");
         assert_eq!(parse("2").unwrap(), 2.);
         assert_eq!(parse("250 mm").unwrap(), 0.25);
+    }
+
+    #[test]
+    fn automatic_unit_picks_the_unit_that_reads_best() {
+        let auto = DistanceUnits {
+            auto_unit: true,
+            ..Default::default()
+        };
+        with(auto, || {
+            assert_eq!(format_distance(250_000.), "250 km");
+            assert_eq!(format_distance(1000.), "1 km");
+            assert_eq!(format_distance(999.), "999 m");
+            assert_eq!(format_distance(1.), "1 m");
+            assert_eq!(format_distance(0.5), "50 cm");
+            assert_eq!(format_distance(0.01), "1 cm");
+            assert_eq!(format_distance(0.0045), "4.5 mm");
+            assert_eq!(format_distance(0.00008), "80 µm");
+            assert_eq!(format_distance(-0.25), "-25 cm", "by size, sign kept");
+            assert_eq!(format_distance(0.), "0 m", "zero keeps the Default Unit");
+            // Typing is unchanged: a bare number is in the Default Unit.
+            assert_eq!(parse("2").unwrap(), 2.);
+        });
+        // Off, the Default Unit as before; English keeps its own rule.
+        assert_eq!(format_distance(250_000.), "250000 m");
+        let english = DistanceUnits {
+            auto_unit: true,
+            ..DistanceUnits::default().with_system(UnitSystem::English)
+        };
+        with(english, || assert_eq!(format_distance(0.0254 * 6.), "6\""));
     }
 
     #[test]

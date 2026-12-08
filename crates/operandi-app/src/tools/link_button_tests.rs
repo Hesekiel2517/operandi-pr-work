@@ -1,9 +1,9 @@
 //! MN-06b: one link button per Tool Properties X/Y/Z group (UIC-56), the
 //! Enter keys that pick a link for one entry (UIC-57), and the button's
 //! chain icons and plain-words tooltip.
-use super::tests::{arrows_rect, box_app, draw, draw_held, pointer};
-use super::*;
 use crate::link_mode::LinkMode;
+use crate::tests::{arrows_rect, box_app, draw, draw_held, pointer};
+use crate::*;
 
 const SIZE: Vec2 = vec2(1440., 900.);
 
@@ -43,7 +43,7 @@ fn app(tool: Tool) -> (Operandi, Context) {
     theme::install(&ctx);
     let mut a = box_app();
     a.editor.scene.selection.mode = Mode::Polygon;
-    a.editor.scene.selection.faces = vec![5];
+    a.editor.scene.selection.faces = vec![5].into();
     a.activate(tool);
     settle(&mut a, &ctx);
     (a, ctx)

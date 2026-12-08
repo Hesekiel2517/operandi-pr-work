@@ -38,11 +38,26 @@
       "label": "Import…"
     },
     {
+      "command": "reference.add",
+      "label": "Reference…",
+      "tooltip": "Reference… · links a USD file (or another scene or model) as a Reference item: it shows and renders, but only its path is saved"
+    },
+    {
       "command": "operandi.materialx.import",
       "label": "Import MaterialX…"
     },
     {
       "form": "menu.file.export"
+    },
+    {
+      "command": "usd.exportOverrides",
+      "label": "Export USD Overrides Only…",
+      "tooltip": "Export USD Overrides Only… · writes only what you changed since importing from USD, as a layer over the original files"
+    },
+    {
+      "command": "usd.exportOverrides full:true",
+      "label": "Export USD Overrides, Meshes in Full…",
+      "tooltip": "Export USD Overrides, Meshes in Full… · as Overrides Only, and imported meshes whose polygons you changed are written whole"
     },
     {
       "command": "operandi.materialx.export",

@@ -48,6 +48,12 @@ pub enum FieldKind {
     Choice(Vec<Text>),
     Check,
     Text,
+    /// Text of several lines (a document): shown as a one-line preview
+    /// with an Edit Text button that opens the text editor window.
+    LongText,
+    /// A font name, picked from the fonts the computer has (and the
+    /// app's own); empty = the op's default font.
+    Font,
     /// A link to another mesh item by its id; 0 = none (SAFE-08).
     Item,
     /// Links to several mesh items, as a list of ids.
@@ -151,7 +157,8 @@ pub struct OpNote {
 /// What an op's Selection input picks (GitHub #19): polygons (most ops),
 /// edges (the Edge ops) or points (the Vertex ops). Selection ops answer
 /// in that kind, so Select Randomly picks random edges for Edge Bevel.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum SelElement {
     #[default]
     Polygon,
@@ -270,6 +277,12 @@ pub trait OpDef: Send + Sync {
     /// What its Selection input picks (#19).
     fn selection_element(&self) -> SelElement {
         SelElement::Polygon
+    }
+    /// Whether it runs on a mesh with no polygons although it has a
+    /// Selection input (a generator such as the Python Mesh Op). Other
+    /// ops with a Selection input pass an empty mesh through.
+    fn runs_without_polygons(&self) -> bool {
+        false
     }
     /// The values' saved version (SAFE-12). Bump when a value changes
     /// meaning and upgrade older ones in [`OpDef::read`].
@@ -483,6 +496,9 @@ impl OpDef for WithElement {
     }
     fn selection_element(&self) -> SelElement {
         self.element
+    }
+    fn runs_without_polygons(&self) -> bool {
+        self.inner.runs_without_polygons()
     }
     fn version(&self) -> u32 {
         self.inner.version()

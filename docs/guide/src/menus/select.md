@@ -28,6 +28,7 @@ The entries of the **Select** menu, in order. A **▸** opens a submenu. Keys in
   - **Circle** · `operandi.lasso.style style:circle`
   - **Ellipse** · `operandi.lasso.style style:ellipse`
   - **Partial** · `operandi.lasso.partial`
+  - **Within Selection** · `operandi.lasso.within`
 - **Close Loop** (**Shift+]**) · `Close Loop`
 - **Grow** (**Shift+Up Arrow**) · `Grow`
 - **Shrink** (**Shift+Down Arrow**) · `Shrink`

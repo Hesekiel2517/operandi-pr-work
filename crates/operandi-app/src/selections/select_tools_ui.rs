@@ -5,7 +5,7 @@
 //! `Command::SelectTool` (select_tools.rs): one undo step that changes only
 //! the selection. Dialogs use the shared dialog (UIC-80..99) and keep their
 //! last values (UIC-95).
-use super::*;
+use crate::*;
 use operandi_core::DetriangulateOptions;
 use operandi_core::select_tools::{
     COLINEAR_DISTANCE, COPLANAR_FLATNESS, ConditionalLoopOptions, CoplanarPolygonOptions,
@@ -14,7 +14,7 @@ use operandi_core::select_tools::{
 
 /// Which dialog is open.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum SelectDialogKind {
+pub(crate) enum SelectDialogKind {
     Sharp,
     CoplanarEdges,
     Colinear,
@@ -209,9 +209,9 @@ impl SelectDialogKind {
 }
 
 /// The open dialog.
-pub(super) struct SelectDialog {
-    pub(super) kind: SelectDialogKind,
-    pub(super) form: form::Dialog,
+pub(crate) struct SelectDialog {
+    pub(crate) kind: SelectDialogKind,
+    pub(crate) form: form::Dialog,
     /// Coplanar Polygons: the start polygons, the values last run and how
     /// many undo steps the dialog has added (Cancel takes them back).
     start: Vec<u32>,
@@ -320,7 +320,7 @@ fn parse_args(
 
 /// `name:value` arguments over a dialog's values, keyed by its rows
 /// (numbers, checkboxes, choices by number or name, text).
-pub(super) fn parse_form_args(
+pub(crate) fn parse_form_args(
     title: &str,
     rows: &[form::Row],
     values: &mut form::Values,
@@ -372,7 +372,7 @@ pub(super) fn parse_form_args(
 impl Operandi {
     /// A "..." button: open its dialog with the last values. With
     /// arguments (a script line) it runs at once with them.
-    pub(super) fn select_tool_line(&mut self, kind: SelectDialogKind, rest: &str) {
+    pub(crate) fn select_tool_line(&mut self, kind: SelectDialogKind, rest: &str) {
         if self.select_dialog.is_some() {
             return;
         }
@@ -384,7 +384,7 @@ impl Operandi {
         let mut dialog = SelectDialog {
             kind,
             form,
-            start: self.editor.scene.selection.faces.clone(),
+            start: self.editor.scene.selection.faces.to_vec(),
             last: None,
             steps: 0,
         };
@@ -447,7 +447,7 @@ impl Operandi {
     }
 
     /// The open dialog, once per frame.
-    pub(super) fn select_tools_dialog(&mut self, ctx: &Context) {
+    pub(crate) fn select_tools_dialog(&mut self, ctx: &Context) {
         let Some(mut dialog) = self.select_dialog.take() else {
             return;
         };
@@ -483,18 +483,18 @@ impl Operandi {
 
     /// Conditional Loop (SL-60): the button runs with the starting values
     /// and Loop From: Last.
-    pub(super) fn conditional_loop(&mut self) {
+    pub(crate) fn conditional_loop(&mut self) {
         self.run_select_tool(SelectRequest::ConditionalLoop(Default::default()));
     }
 
     /// Shortest Path (SL-01).
-    pub(super) fn shortest_path(&mut self) {
+    pub(crate) fn shortest_path(&mut self) {
         self.run_select_tool(SelectRequest::ShortestPath);
     }
 
     /// Lazy Selection and Shortest Path Mode: global toggles kept with the
     /// selection preferences.
-    pub(super) fn toggle_selection_preference(&mut self, lazy: bool) {
+    pub(crate) fn toggle_selection_preference(&mut self, lazy: bool) {
         let p = &mut self.selection_preferences;
         let (name, on) = if lazy {
             p.lazy_selection = !p.lazy_selection;
@@ -515,7 +515,7 @@ impl Operandi {
     /// SL-03 (provisional, SL-Q6): with Shortest Path Mode on, a Shift+click
     /// that added an element also adds the path to it from the element
     /// selected before. Call after the click's selection change.
-    pub(super) fn shortest_path_after_click(&mut self, shift: bool, ctrl: bool) {
+    pub(crate) fn shortest_path_after_click(&mut self, shift: bool, ctrl: bool) {
         if !self.selection_preferences.shortest_path_mode || !shift || ctrl {
             return;
         }

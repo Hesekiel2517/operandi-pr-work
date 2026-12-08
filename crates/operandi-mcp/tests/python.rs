@@ -1,4 +1,4 @@
-//! `python_run` through the bridge (Python scripting preview): a script
+//! `python_run` through the bridge (Python scripting): a script
 //! keys a bouncing ball and builds a mesh, all one undo step; a Python
 //! error is an error that leaves the scene as it was. Without the
 //! `python` feature the tool says Python isn't in this build.

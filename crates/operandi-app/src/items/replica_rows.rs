@@ -2,12 +2,12 @@
 //! replicated) and Parent (where the new group goes), in place of the
 //! Instance buttons' Item section. Source choices not built yet stay in
 //! the list greyed with the reason (UIC-117).
-use super::*;
 use crate::live_fields::pick;
 use crate::tool_form as tf;
+use crate::*;
 use operandi_core::replicator::{ReplicaParent, ReplicaSource};
 
-pub(super) fn replica_rows() -> Vec<tf::Item<Parameters>> {
+pub(crate) fn replica_rows() -> Vec<tf::Item<Parameters>> {
     let sources: Vec<(ReplicaSource, &str)> =
         ReplicaSource::ALL.iter().map(|s| (*s, s.label())).collect();
     let parents: Vec<(ReplicaParent, &str)> =

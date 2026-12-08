@@ -36,6 +36,7 @@ The entries of the **Layout** menu, in order. A **▸** opens a submenu. Keys in
   - **Form Editor** · `layout.window hash:formEditor`
   - **Vertex Normal Tools** · `layout.window hash:vertexNormalTools`
   - **Statistics** · `layout.window hash:statistics`
+  - **Kit Manager** · `layout.window hash:kitManager`
   - **Node View** (**Ctrl+Shift+N**) · `operandi.window.nodeView`
   - **Toggle Palettes** (**` (backtick)**) · `operandi.layout.togglePalettes`
 - **Workbench** · `operandi.toolbox.tab workbench`

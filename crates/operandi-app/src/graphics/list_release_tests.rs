@@ -3,7 +3,7 @@
 //! 2026-11-29): the item then draws from the card's copy alone. These run
 //! the whole frame on a real (headless) card; the keeping rules are tested
 //! without one in gpu_scene.rs.
-use super::*;
+use crate::*;
 
 /// Two boxes side by side: the first not selected, the second the active
 /// mesh.
@@ -25,7 +25,7 @@ fn two_boxes(a: &mut Operandi) -> (u64, u64) {
 
 #[test]
 fn an_item_nobody_edits_gives_its_lists_back_and_still_draws() {
-    let Some(state) = super::performance_tests::headless_gpu() else {
+    let Some(state) = crate::performance_tests::headless_gpu() else {
         println!("no graphics device");
         return;
     };
@@ -37,7 +37,7 @@ fn an_item_nobody_edits_gives_its_lists_back_and_still_draws() {
     a.camera.view = crate::camera::View::Perspective;
     a.frame(false);
     let picture = |a: &mut Operandi| {
-        super::tests::draw(a, &ctx, vec2(900., 600.), vec![]);
+        crate::tests::draw(a, &ctx, vec2(900., 600.), vec![]);
         a.viewport_gpu.as_ref().unwrap().read_views().remove(0).2
     };
     let differing = |p: &[u8], q: &[u8]| {
@@ -105,7 +105,7 @@ fn an_item_nobody_edits_gives_its_lists_back_and_still_draws() {
 
 #[test]
 fn a_new_card_gets_released_items_built_again() {
-    let Some(state) = super::performance_tests::headless_gpu() else {
+    let Some(state) = crate::performance_tests::headless_gpu() else {
         println!("no graphics device");
         return;
     };
@@ -117,7 +117,7 @@ fn a_new_card_gets_released_items_built_again() {
     a.camera.view = crate::camera::View::Perspective;
     a.frame(false);
     let picture = |a: &mut Operandi| {
-        super::tests::draw(a, &ctx, vec2(900., 600.), vec![]);
+        crate::tests::draw(a, &ctx, vec2(900., 600.), vec![]);
         a.viewport_gpu.as_ref().unwrap().read_views().remove(0).2
     };
     picture(&mut a);
@@ -126,7 +126,7 @@ fn a_new_card_gets_released_items_built_again() {
     let builds = a.resident_cache.builds();
     // The card is made anew: it holds nothing, and the first item's lists
     // are gone, so it is built again.
-    let state = super::performance_tests::headless_gpu().expect("a second device");
+    let state = crate::performance_tests::headless_gpu().expect("a second device");
     a.viewport_gpu = Some(gpu::ViewportGpu::new(state));
     let again = picture(&mut a);
     assert_eq!(a.resident_cache.builds(), builds + 1);

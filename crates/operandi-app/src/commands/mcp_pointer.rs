@@ -11,8 +11,8 @@
 //!   `operandi.paint.addTexture`, `operandi.image.*` ...), which the
 //!   headless `command_run` can't reach. Recorded in the History tab as a
 //!   bridge line.
-use super::*;
 use crate::tablet::{self, Phase, Raw};
+use crate::*;
 use operandi_core::Source;
 use serde_json::{Value, json};
 use std::collections::VecDeque;
@@ -131,7 +131,7 @@ impl Operandi {
     /// `app_command`: run one app command line as a bridge line. A line
     /// that opens a dialog is reported as an error: the dialog waits in
     /// the app for the person (bridge calls never answer dialogs).
-    pub(super) fn mcp_app_command(&mut self, args: &Value) -> std::result::Result<Value, String> {
+    pub(crate) fn mcp_app_command(&mut self, args: &Value) -> std::result::Result<Value, String> {
         keys("app_command", args, &["line"])?;
         let line = args
             .get("line")
@@ -163,7 +163,7 @@ impl Operandi {
     }
 
     /// `pointer_stroke`: check the arguments and queue the stroke's frames.
-    pub(super) fn mcp_pointer_stroke(&mut self, args: &Value) -> std::result::Result<(), String> {
+    pub(crate) fn mcp_pointer_stroke(&mut self, args: &Value) -> std::result::Result<(), String> {
         keys(
             "pointer_stroke",
             args,
@@ -280,13 +280,13 @@ impl Operandi {
         Ok(())
     }
 
-    pub(super) fn mcp_stroke_running(&self) -> bool {
+    pub(crate) fn mcp_stroke_running(&self) -> bool {
         self.mcp.stroke.is_some()
     }
 
     /// From `raw_input_hook`: the running stroke's events for this frame,
     /// with its keys held and its pen sample recorded.
-    pub(super) fn mcp_take_stroke_input(&mut self, input: &mut RawInput) {
+    pub(crate) fn mcp_take_stroke_input(&mut self, input: &mut RawInput) {
         let Some(run) = &mut self.mcp.stroke else {
             return;
         };
@@ -320,7 +320,7 @@ impl Operandi {
     }
 
     /// A finished stroke's answer: the scene echo and the status line.
-    pub(super) fn mcp_stroke_answer(&self) -> Value {
+    pub(crate) fn mcp_stroke_answer(&self) -> Value {
         let mut out = self.mcp_summary();
         out["status"] = json!(self.status);
         out

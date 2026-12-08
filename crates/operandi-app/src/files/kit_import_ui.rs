@@ -1,0 +1,533 @@
+//! File > Import of a file type a kit adds (docs/KITS.md, "Import options"
+//! and "Progress and Cancel"): the importer's options dialog, then the
+//! helper running off the main thread behind a progress window with
+//! Cancel, then the result joining the scene as one undo step, exactly as
+//! `import_into_current` adds it.
+//!
+//! Only imports the person starts from the menu or the file panel come
+//! here. `scene.importReference` from scripts and the MCP bridge stays
+//! synchronous (its items are there when the line returns) and takes the
+//! options as an argument.
+//!
+//! The dialog is built from the kit's `[[importer.option]]` tables with
+//! the shared form (UIC-80..99): the kit describes the values, Operandi
+//! draws them (KIT-4). Values come back as last OK'd (UIC-95), kept per
+//! kit and importer under [`memory_key`] in the dialog memory.
+use crate::import_into::ImportKinds;
+use crate::unavailable::Gate;
+use crate::*;
+use operandi_core::interchange::Imported;
+use operandi_core::kit_import::{KitImporter, OptionValues};
+use operandi_core::kit_manifest::MeshOpField;
+use operandi_core::kit_progress::ImportWatch;
+use serde_json::{Value as Json, json};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, mpsc};
+
+/// Where a kit import's result goes.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Destination {
+    /// File > Import: joins the current scene (`import_into_current`).
+    Current {
+        kinds: ImportKinds,
+        rest_at: Option<glam::DVec3>,
+    },
+    /// File > Open or a drop on the window: replaces the document, as an
+    /// unsaved scene (`import_interchange`).
+    NewScene,
+}
+
+/// The options dialog of a kit import, open.
+pub(crate) struct KitImportAsk {
+    path: PathBuf,
+    importer: KitImporter,
+    to: Destination,
+    form: form::Dialog,
+}
+
+/// A kit import running on its worker thread.
+pub(crate) struct KitImportJob {
+    path: PathBuf,
+    to: Destination,
+    pub(crate) watch: Arc<ImportWatch>,
+    result: mpsc::Receiver<JobOutcome>,
+    started: std::time::Instant,
+    /// Reading the file's tree (`structure = true`): the importer and the
+    /// options OK'd, for the Import Structure panel's Import.
+    then: Option<(KitImporter, OptionValues)>,
+}
+
+/// What a worker thread sends back.
+enum JobOutcome {
+    Imported(Box<std::result::Result<Imported, String>>),
+    Structure(std::result::Result<operandi_core::kit_structure::KitStructure, String>),
+}
+
+/// Where the dialog memory keeps an importer's last OK'd values: stable
+/// across versions of the kit, documented in docs/KITS.md.
+pub(crate) fn memory_key(importer: &KitImporter) -> String {
+    format!("kit:{}:{}", importer.kit_id, importer.label)
+}
+
+/// The dialog-memory prefix every importer of kit `kit_id` keeps its
+/// values under ([`memory_key`]).
+pub(crate) fn memory_prefix(kit_id: &str) -> String {
+    format!("kit:{kit_id}:")
+}
+
+/// The dialog's title (UIC-81): "Import" and the importer's label.
+fn title(importer: &KitImporter) -> String {
+    format!("Import {}", importer.label)
+}
+
+/// One form row per option, in the manifest's order. Values are shown in
+/// the form's units: distances in the user's units (stored in metres),
+/// angles in degrees (stored in radians), percentages as shown (stored as
+/// fractions).
+pub(crate) fn rows(options: &[MeshOpField]) -> Vec<form::Row> {
+    use form::{Row, Unit};
+    options
+        .iter()
+        .map(|f| {
+            let default = operandi_core::kit_fields::default_value(f).unwrap_or(Json::Null);
+            let num = default.as_f64().unwrap_or(0.);
+            let row = match f.kind.as_str() {
+                "distance" => Row::number(&f.key, &f.label, Unit::Distance, num),
+                "angle" => Row::number(&f.key, &f.label, Unit::Angle, num.to_degrees()),
+                "percent" => Row::number(&f.key, &f.label, Unit::Percent, num * 100.),
+                "count" => Row::number(&f.key, &f.label, Unit::Count, num).range(
+                    f64::from(f.min.unwrap_or(0)),
+                    f64::from(f.max.unwrap_or(1000)),
+                ),
+                "choice" => {
+                    let names: Vec<&str> = f.choices.iter().map(String::as_str).collect();
+                    Row::choice(
+                        &f.key,
+                        &f.label,
+                        &names,
+                        default.as_u64().unwrap_or(0) as usize,
+                    )
+                }
+                "check" => Row::check(&f.key, &f.label, default.as_bool().unwrap_or(false)),
+                "text" => Row::text(&f.key, &f.label, default.as_str().unwrap_or("")),
+                _ => Row::number(&f.key, &f.label, Unit::Scalar, num),
+            };
+            let tip = f.hint.clone().unwrap_or_default();
+            if tip.is_empty() { row } else { row.tip(tip) }
+        })
+        .collect()
+}
+
+/// The form's values as the helper's option values (units back to the
+/// stored ones, see [`rows`]).
+pub(crate) fn option_values(options: &[MeshOpField], values: &form::Values) -> OptionValues {
+    options
+        .iter()
+        .map(|f| {
+            let v = match f.kind.as_str() {
+                "distance" | "number" => json!(values.number(&f.key)),
+                "angle" => json!(values.number(&f.key).to_radians()),
+                "percent" => json!(values.number(&f.key) / 100.),
+                "count" => json!(values.number(&f.key).round().max(0.) as u64),
+                "choice" => json!(values.choice(&f.key)),
+                "check" => json!(values.bool(&f.key)),
+                _ => json!(values.text(&f.key)),
+            };
+            (f.key.clone(), v)
+        })
+        .collect()
+}
+
+/// The kit importer that reads `path`, if a kit that's on adds its type.
+pub(crate) fn kit_importer_for_path(path: &Path) -> Option<KitImporter> {
+    let ext = path.extension()?.to_string_lossy().to_ascii_lowercase();
+    operandi_core::kit_import::kit_importer_for(&ext)
+}
+
+impl Operandi {
+    /// File > Import (the menu or the file panel) of `path`: a file type a
+    /// kit adds asks its options and imports in the background, as does a
+    /// big model file (background_import.rs); anything else imports
+    /// straight away (`import_into_current`). An OBJ asks its import
+    /// options first (OI-01, obj_import_dialog.rs).
+    pub(crate) fn import_from_menu(
+        &mut self,
+        path: &Path,
+        kinds: ImportKinds,
+        rest_at: Option<glam::DVec3>,
+    ) {
+        if crate::files::obj_import_dialog::is_obj(path) {
+            self.ask_obj_import(path.to_path_buf(), Destination::Current { kinds, rest_at });
+            return;
+        }
+        if kit_importer_for_path(path).is_none() {
+            // A big model file reads behind the progress window.
+            if crate::files::background_import::reads_in_background(path) {
+                self.start_file_import(path, Destination::Current { kinds, rest_at });
+            } else {
+                self.import_into_current(path, kinds, rest_at);
+            }
+            return;
+        }
+        self.ask_kit_import(path, Destination::Current { kinds, rest_at });
+    }
+
+    /// File > Open of a file type a kit adds: its options, then the
+    /// background import, then the result as a new unsaved scene. Callers
+    /// have already passed unsaved-work protection.
+    pub(crate) fn open_with_kit(&mut self, path: &Path) {
+        self.ask_kit_import(path, Destination::NewScene);
+    }
+
+    fn ask_kit_import(&mut self, path: &Path, to: Destination) {
+        let Some(importer) = kit_importer_for_path(path) else {
+            return;
+        };
+        if self.kit_import_job.is_some() {
+            self.status = "An import is still running; wait for it or cancel it".into();
+            return;
+        }
+        if importer.options.is_empty() {
+            self.after_kit_options(path, importer, OptionValues::new(), to);
+            return;
+        }
+        let key = memory_key(&importer);
+        let rows = rows(&importer.options);
+        let values = self.dialog_memory.values(&key, &rows);
+        let mut form = form::Dialog::new(&title(&importer), rows, values);
+        // The memory key, not the title: two kits may name importers alike.
+        form.title = key;
+        self.kit_import_ask = Some(KitImportAsk {
+            path: path.to_path_buf(),
+            importer,
+            to,
+            form,
+        });
+    }
+
+    /// Forget the import options remembered for every importer of kit
+    /// `kit_id`, so its dialogs open at the kit's defaults again; saved at
+    /// once. Returns how many importers had values. (For a Kits window's
+    /// "Reset Import Options".)
+    #[allow(dead_code)]
+    pub(crate) fn forget_kit_import_options(&mut self, kit_id: &str) -> usize {
+        let dropped = self.dialog_memory.forget_prefix(&memory_prefix(kit_id));
+        if dropped > 0
+            && let Err(error) = self
+                .dialog_memory
+                .save(&self.environment.paths().dialog_values())
+        {
+            self.status = format!("Kit {kit_id}: could not forget its import options: {error}");
+        }
+        dropped
+    }
+
+    /// The options are chosen: an importer with `structure = true` reads
+    /// the file's tree first (then the Import Structure panel picks the
+    /// parts, kit_structure_ui.rs); any other imports now.
+    fn after_kit_options(
+        &mut self,
+        path: &Path,
+        importer: KitImporter,
+        options: OptionValues,
+        to: Destination,
+    ) {
+        if importer.structure {
+            self.start_kit_job(path, to, Some((importer, options)), |imp, p, _, w| {
+                JobOutcome::Structure(operandi_core::kit_import::read_structure(imp, p, w))
+            });
+        } else {
+            self.start_kit_import(path, importer, options, to);
+        }
+    }
+
+    /// Run the helper on a worker thread; the progress window shows it.
+    pub(crate) fn start_kit_import(
+        &mut self,
+        path: &Path,
+        importer: KitImporter,
+        options: OptionValues,
+        to: Destination,
+    ) {
+        let worker_path = path.to_path_buf();
+        self.start_import_job(path, to, move |watch| {
+            operandi_core::kit_import::run_watched(&importer, &worker_path, &options, watch)
+        });
+    }
+
+    /// Runs `import` on a worker thread behind the progress window, which
+    /// shows what it reports to its watch and offers Cancel; its result
+    /// then goes `to` the new or current scene. Kit imports and big
+    /// built-in ones (background_import.rs) both run this way.
+    pub(crate) fn start_import_job(
+        &mut self,
+        path: &Path,
+        to: Destination,
+        import: impl FnOnce(&ImportWatch) -> std::result::Result<Imported, String> + Send + 'static,
+    ) {
+        let watch = Arc::new(ImportWatch::new());
+        let (send, result) = mpsc::channel();
+        let worker_watch = watch.clone();
+        std::thread::spawn(move || {
+            let out =
+                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| import(&worker_watch)))
+                    .unwrap_or_else(|_| Err("the import stopped on an internal error".into()));
+            let _ = send.send(JobOutcome::Imported(Box::new(out)));
+        });
+        self.kit_import_job = Some(KitImportJob {
+            path: path.to_path_buf(),
+            to,
+            watch,
+            result,
+            started: std::time::Instant::now(),
+            then: None,
+        });
+    }
+
+    /// Runs `work` for `then`'s importer on a worker thread behind the
+    /// progress window.
+    fn start_kit_job(
+        &mut self,
+        path: &Path,
+        to: Destination,
+        then: Option<(KitImporter, OptionValues)>,
+        work: fn(&KitImporter, &Path, &OptionValues, &ImportWatch) -> JobOutcome,
+    ) {
+        let Some((importer, options)) = then.clone() else {
+            return;
+        };
+        let watch = Arc::new(ImportWatch::new());
+        let (send, result) = mpsc::channel();
+        let (worker_watch, worker_path) = (watch.clone(), path.to_path_buf());
+        std::thread::spawn(move || {
+            let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                work(&importer, &worker_path, &options, &worker_watch)
+            }))
+            .unwrap_or_else(|_| {
+                JobOutcome::Structure(Err("reading the parts stopped on an internal error".into()))
+            });
+            let _ = send.send(out);
+        });
+        self.kit_import_job = Some(KitImportJob {
+            path: path.to_path_buf(),
+            to,
+            watch,
+            result,
+            started: std::time::Instant::now(),
+            then,
+        });
+    }
+
+    /// The options dialog and the progress window, once per frame.
+    pub(crate) fn kit_import_dialogs(&mut self, ctx: &Context) {
+        self.poll_kit_import();
+        if let Some(job) = &self.kit_import_job {
+            let progress = job.watch.progress();
+            let elapsed = job.started.elapsed().as_secs();
+            let name = crate::preset_browser::folder_name(&job.path);
+            let watch = job.watch.clone();
+            let canceling = watch.is_canceled();
+            self.modal_owned_input = true;
+            self.editor_owned_input = true;
+            let what = if job.then.is_some() {
+                "Reading the parts of"
+            } else {
+                "Importing"
+            };
+            crate::dialog_place::modal(ctx, Id::new("Kit import progress")).show(ctx, |ui| {
+                ui.set_max_width(360.);
+                ui.label(RichText::new(format!("{what} {name}")).strong());
+                // A helper that reports no fraction gets a moving bar;
+                // one that does still shows motion between its reports
+                // (a step of a big import can take seconds).
+                let bar = match progress.fraction {
+                    Some(f) => egui::ProgressBar::new(f).show_percentage().animate(true),
+                    None => egui::ProgressBar::new(0.).animate(true),
+                };
+                ui.add(bar);
+                let stage = if canceling {
+                    "Canceling…".to_owned()
+                } else if progress.text.is_empty() {
+                    "Working…".to_owned()
+                } else {
+                    progress.text.clone()
+                };
+                ui.label(stage);
+                ui.label(format!(
+                    "{elapsed} s · the scene is unchanged until it finishes"
+                ));
+                let why = crate::unavailable::unless(!canceling, "The import is already stopping");
+                let button = ui.gated(why, egui::Button::new("Cancel"));
+                if button.clicked() || ui.input(|i| i.key_pressed(Key::Escape)) {
+                    watch.cancel();
+                }
+            });
+            ctx.request_repaint_after(std::time::Duration::from_millis(100));
+            return;
+        }
+        let Some(mut ask) = self.kit_import_ask.take() else {
+            return;
+        };
+        let shown = title(&ask.importer);
+        // The form shows its title; ours is the memory key.
+        let key = std::mem::replace(&mut ask.form.title, shown);
+        let outcome = self.show_form(ctx, &mut ask.form);
+        let shown = std::mem::replace(&mut ask.form.title, key);
+        match outcome {
+            form::Outcome::Cancel => self.status = format!("{shown} canceled; nothing changed"),
+            form::Outcome::Ok => {
+                self.remember_form(&ask.form);
+                let options = option_values(&ask.importer.options, &ask.form.values);
+                self.after_kit_options(&ask.path, ask.importer, options, ask.to);
+                ctx.request_repaint();
+            }
+            _ => self.kit_import_ask = Some(ask),
+        }
+    }
+
+    /// Publishes a finished import as `import_into_current` would.
+    fn poll_kit_import(&mut self) {
+        let Some(job) = &self.kit_import_job else {
+            return;
+        };
+        let outcome = match job.result.try_recv() {
+            Ok(r) => r,
+            Err(mpsc::TryRecvError::Empty) => return,
+            Err(mpsc::TryRecvError::Disconnected) => JobOutcome::Imported(Box::new(Err(
+                "the import stopped on an internal error".into(),
+            ))),
+        };
+        let job = self.kit_import_job.take().expect("checked above");
+        let name = crate::preset_browser::folder_name(&job.path);
+        if job.watch.is_canceled() {
+            self.status = format!("Import {name} canceled; nothing changed");
+            return;
+        }
+        let outcome = match outcome {
+            JobOutcome::Imported(result) => *result,
+            JobOutcome::Structure(result) => {
+                match (result, job.then) {
+                    (Ok(tree), Some((importer, options))) => {
+                        self.show_import_structure(job.path, importer, options, job.to, tree);
+                    }
+                    (Err(e), _) => self.status = format!("Import {name}: {e}"),
+                    (Ok(_), None) => {}
+                }
+                return;
+            }
+        };
+        match (job.to, outcome) {
+            (Destination::NewScene, result) => self.open_imported(job.path, result),
+            (Destination::Current { kinds, rest_at }, Ok(imported)) => {
+                self.add_imported_scene(&name, imported.scene, imported.notes, kinds, rest_at);
+            }
+            (Destination::Current { .. }, Err(e)) => {
+                // In a window, as File > Open's failures are: the status
+                // line alone is easy to miss after minutes of importing.
+                self.status = format!("Import {name}: {e}");
+                self.import_message = Some(self.status.clone());
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The options of an importer declared in a manifest.
+    fn options(tables: &str) -> Vec<MeshOpField> {
+        let text = format!(
+            "[kit]\nid = \"opt\"\nname = \"Opt\"\nversion = \"1\"\napi_version = 2\n\
+             licence = \"MIT\"\n[[importer]]\nlabel = \"Opt files\"\n\
+             extensions = [\"opt\"]\noutput = \"usda\"\n\
+             [importer.helper]\nany = \"h\"\n{tables}"
+        );
+        let m = operandi_core::kit_manifest::KitManifest::parse(&text).unwrap();
+        m.importers[0].options.clone()
+    }
+
+    /// The form shows degrees, percentages and the choice's index; the
+    /// helper gets radians, fractions and the same index back.
+    #[test]
+    fn options_go_through_the_form_and_back_unchanged() {
+        let mut tables = String::new();
+        for (key, kind, default) in [
+            ("tolerance", "distance", "0.00005"),
+            ("angle", "angle", "0.2"),
+            ("share", "percent", "0.25"),
+            ("subd", "check", "true"),
+            ("content", "choice", "1"),
+            ("name", "text", "\"x\""),
+        ] {
+            tables.push_str(&format!(
+                "[[importer.option]]\nkey = \"{key}\"\nlabel = \"{key}\"\nkind = \"{kind}\"\n\
+                 default = {default}\nhint = \"Help\"\n"
+            ));
+            if kind == "choice" {
+                tables.push_str("choices = [\"Geometry\", \"Structure Only\"]\n");
+            }
+        }
+        let options = options(&tables);
+        let rows = rows(&options);
+        assert!(rows.iter().all(|r| r.tooltip == "Help"));
+        let values = form::Values::defaults(&rows);
+        assert!((values.number("angle") - 0.2f64.to_degrees()).abs() < 1e-9);
+        assert!((values.number("share") - 25.).abs() < 1e-9);
+        let back = option_values(&options, &values);
+        assert!((back["tolerance"].as_f64().unwrap() - 0.00005).abs() < 1e-12);
+        assert!((back["angle"].as_f64().unwrap() - 0.2).abs() < 1e-9);
+        assert!((back["share"].as_f64().unwrap() - 0.25).abs() < 1e-9);
+        assert_eq!(back["subd"], json!(true));
+        assert_eq!(back["content"], json!(1));
+        assert_eq!(back["name"], json!("x"));
+    }
+
+    #[test]
+    fn memory_key_names_kit_and_importer() {
+        let importer = KitImporter {
+            kit_id: "step_import".into(),
+            kit_name: "STEP Import".into(),
+            kit_dir: PathBuf::new(),
+            label: "STEP files".into(),
+            extensions: vec!["step".into()],
+            output: "usda".into(),
+            helper: PathBuf::new(),
+            timeout: std::time::Duration::from_secs(1),
+            options: Vec::new(),
+            structure: false,
+        };
+        assert_eq!(memory_key(&importer), "kit:step_import:STEP files");
+        assert_eq!(title(&importer), "Import STEP files");
+        assert!(memory_key(&importer).starts_with(&memory_prefix("step_import")));
+    }
+
+    /// Forgetting a kit's options drops only that kit's entries.
+    #[test]
+    fn forgetting_a_kit_keeps_other_kits_and_commands() {
+        let rows = vec![form::Row::check("subd", "SubD", false)];
+        let mut values = form::Values::defaults(&rows);
+        values.set("subd", form::Value::Bool(true));
+        let mut memory = form::Memory::default();
+        for key in [
+            "kit:step_import:STEP files",
+            "kit:step_import:IGES files",
+            "kit:step_importer:X files",
+            "Subdivide",
+        ] {
+            memory.remember(key, &rows, &values);
+        }
+        assert_eq!(memory.forget_prefix(&memory_prefix("step_import")), 2);
+        assert!(
+            !memory
+                .values("kit:step_import:STEP files", &rows)
+                .bool("subd")
+        );
+        assert!(
+            memory
+                .values("kit:step_importer:X files", &rows)
+                .bool("subd")
+        );
+        assert!(memory.values("Subdivide", &rows).bool("subd"));
+    }
+}

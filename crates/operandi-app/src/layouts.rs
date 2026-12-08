@@ -240,6 +240,8 @@ pub(super) struct Live {
     mode_bar_bottom: bool,
     /// The tool bar's mode (TMB-21).
     toolbar_mode: crate::toolbar_mode::ToolbarMode,
+    /// Its buttons' look in Compact and in Collapsed (toolbar_mode.rs).
+    bar_buttons: crate::toolbar_mode::BarButtonStyles,
 }
 
 /// Layout switching and dock state.
@@ -263,11 +265,25 @@ pub(super) struct Layouts {
     pub(crate) mode_bar_bottom: bool,
     /// The tool bar's mode in this layout (TMB-21, toolbar_mode.rs).
     pub(crate) toolbar_mode: crate::toolbar_mode::ToolbarMode,
+    /// The tool bar's buttons' look in Compact and in Collapsed in this
+    /// layout (the maintainer, 2026-11-30; toolbar_mode.rs).
+    pub(crate) bar_buttons: crate::toolbar_mode::BarButtonStyles,
     /// The dock tree's split sizes at the last primary press (views.rs).
     pub(crate) shares_at_press: Option<crate::views::LinearShares>,
     /// The mode bar's grip last frame (tests) and a drag Esc cancelled.
     #[cfg(test)]
     pub(crate) mode_bar_rect: Option<Rect>,
+    /// The mode bar's parts in its overflow menu last frame, and the
+    /// menu's button (tests; mode_bar_overflow.rs).
+    #[cfg(test)]
+    pub(crate) mode_bar_hidden: Vec<crate::window_layout::mode_bar_overflow::ModeBarPart>,
+    #[cfg(test)]
+    pub(crate) mode_bar_overflow_rect: Option<Rect>,
+    /// Each part drawn in the open overflow menu, with the room it took
+    /// (tests).
+    #[cfg(test)]
+    pub(crate) mode_bar_menu_parts:
+        Vec<(crate::window_layout::mode_bar_overflow::ModeBarPart, Rect)>,
     pub(crate) mode_bar_drag: Option<egui::PointerButton>,
     /// UIC-15: a layout reset is waiting for confirmation.
     pub confirm_reset: Option<String>,
@@ -490,9 +506,16 @@ impl Layouts {
             tool_tabs_horizontal: None,
             mode_bar_bottom: false,
             toolbar_mode: Default::default(),
+            bar_buttons: Default::default(),
             shares_at_press: None,
             #[cfg(test)]
             mode_bar_rect: None,
+            #[cfg(test)]
+            mode_bar_hidden: Vec::new(),
+            #[cfg(test)]
+            mode_bar_overflow_rect: None,
+            #[cfg(test)]
+            mode_bar_menu_parts: Vec::new(),
             mode_bar_drag: None,
             confirm_reset: None,
             confirm_reset_keys: false,
@@ -966,6 +989,8 @@ impl Operandi {
             uv_tab,
         });
         let mut views = self.views.clone();
+        // Viewport zones are kept per layout on their own (window_pie.rs).
+        self.strip_zones(&mut views);
         views.windows.retain(|w| !self.app_wide_window(w));
         let tabs = |group: &PanelGroup| Frame::Tabs {
             tabs: group
@@ -1006,6 +1031,8 @@ impl Operandi {
                 group_piece: self.layouts.group_piece.clone(),
                 mode_bar_bottom: self.layouts.mode_bar_bottom,
                 toolbar_mode: self.layouts.toolbar_mode.file_name(),
+                compact_buttons: self.layouts.bar_buttons.compact_file_word(),
+                collapsed_buttons: self.layouts.bar_buttons.collapsed_file_word(),
                 ..base.clone()
             });
         }
@@ -1033,6 +1060,8 @@ impl Operandi {
             group_piece: self.layouts.group_piece.clone(),
             mode_bar_bottom: self.layouts.mode_bar_bottom,
             toolbar_mode: self.layouts.toolbar_mode.file_name(),
+            compact_buttons: self.layouts.bar_buttons.compact_file_word(),
+            collapsed_buttons: self.layouts.bar_buttons.collapsed_file_word(),
             ..base.clone()
         })
     }
@@ -1175,15 +1204,13 @@ impl Operandi {
             }
         }
         let mut views = built.layout;
-        // TMB-02: the row of tabs along the top is gone everywhere. A file
-        // that docks the strip as a row (every layout saved before the
-        // three-mode tool bar) opens with the toolbox's own strip instead.
-        let tool_tabs_horizontal = if tool_tabs_horizontal == Some(true) {
-            let _ = views.remove(Pane::ToolTabs);
-            None
-        } else {
-            tool_tabs_horizontal
-        };
+        // TMB-02: the tool tabs are part of the Toolbox (Sylvain,
+        // 2026-12-02). A file with them as a panel of their own (a row
+        // along the top, as every layout before the three-mode tool bar,
+        // or a strip docked anywhere) opens with them inside the bar.
+        let _ = tool_tabs_horizontal;
+        let _ = views.remove(Pane::ToolTabs);
+        let tool_tabs_horizontal = None;
         // A layout of empty panels only (LAY-74) has no view to make active:
         // its first panel's key stands in, with no camera of its own.
         let active = views
@@ -1215,6 +1242,10 @@ impl Operandi {
             group_piece: doc.group_piece.clone(),
             mode_bar_bottom: doc.mode_bar_bottom,
             toolbar_mode: crate::toolbar_mode::ToolbarMode::from_file(doc.toolbar_mode.as_deref()),
+            bar_buttons: crate::toolbar_mode::BarButtonStyles::from_file(
+                doc.compact_buttons.as_deref(),
+                doc.collapsed_buttons.as_deref(),
+            ),
         });
         self.note_layout_windows();
         if let Some(line) = doc.open_command.as_deref().map(str::trim)
@@ -1277,6 +1308,7 @@ impl Operandi {
             group_piece: self.layouts.group_piece.take(),
             mode_bar_bottom: self.layouts.mode_bar_bottom,
             toolbar_mode: self.layouts.toolbar_mode,
+            bar_buttons: self.layouts.bar_buttons,
         }
     }
 
@@ -1309,6 +1341,7 @@ impl Operandi {
         self.layouts.group_piece = live.group_piece;
         self.layouts.mode_bar_bottom = live.mode_bar_bottom;
         self.layouts.toolbar_mode = live.toolbar_mode;
+        self.layouts.bar_buttons = live.bar_buttons;
         // The new tree has its mode's width already (toolbar_mode.rs).
         self.toolbar.laid_mode = None;
         let view = if self.views.views().contains(&live.active_view) {

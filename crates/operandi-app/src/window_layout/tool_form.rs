@@ -23,9 +23,9 @@
 //!
 //! Rows the specs list but nobody has built are kept as `Item::Unbuilt`:
 //! they draw nothing (UIC-117) and stay as the record of what exists.
-use super::*;
 use crate::form::{Kind, Row, Unit, When};
 use crate::unavailable::Gate;
+use crate::*;
 use operandi_core::numeric::Quantity;
 use std::rc::Rc;
 
@@ -866,7 +866,7 @@ impl Operandi {
     /// The tool's parameters with every pending draft applied, in key order,
     /// and the keys that changed. The first refusal is returned as
     /// (key, message).
-    pub(super) fn form_candidate<T: ToolFields>(
+    pub(crate) fn form_candidate<T: ToolFields>(
         &self,
     ) -> std::result::Result<(T::P, Vec<String>), (String, String)> {
         let mut p =
@@ -906,7 +906,7 @@ impl Operandi {
     /// <tool> <key> ?` answers them (script units). `None` when `T` isn't
     /// the active tool's panel. Read-only rows are left out. The Command
     /// History compares two of these to record changed values (CMD-14).
-    pub(super) fn tool_form_values<T: ToolFields>(&self) -> Option<Vec<(String, String)>> {
+    pub(crate) fn tool_form_values<T: ToolFields>(&self) -> Option<Vec<(String, String)>> {
         let p = T::params(self)?;
         let form = T::form(self, &p);
         Some(
@@ -924,7 +924,7 @@ impl Operandi {
     /// `30deg` too) and publishes it through the panel's own route. `None`
     /// when `T` isn't the active tool's panel; `Ok(Some(text))` answers a
     /// query.
-    pub(super) fn tool_attr_form<T: ToolFields>(
+    pub(crate) fn tool_attr_form<T: ToolFields>(
         &mut self,
         attr: &str,
         value: &str,
@@ -1009,7 +1009,7 @@ impl Operandi {
     }
 
     /// Publishes `p`; on success every field shows the accepted values.
-    pub(super) fn publish_form<T: ToolFields>(&mut self, p: T::P, changed: Vec<String>) -> bool {
+    pub(crate) fn publish_form<T: ToolFields>(&mut self, p: T::P, changed: Vec<String>) -> bool {
         match T::publish(self, p) {
             Ok(()) => {
                 self.field_errors.clear();
@@ -1034,7 +1034,7 @@ impl Operandi {
 
     /// Confirms the tool's pending drafts (Enter, leaving a field, a
     /// scrub). False while a field is refused.
-    pub(super) fn confirm_form<T: ToolFields>(&mut self) -> bool {
+    pub(crate) fn confirm_form<T: ToolFields>(&mut self) -> bool {
         match self.form_candidate::<T>() {
             Ok((p, changed)) if !changed.is_empty() => self.publish_form::<T>(p, changed),
             Ok(_) => T::settled(self),
@@ -1077,14 +1077,14 @@ impl Operandi {
     /// Publishes a change to the tool's parameters as an option would
     /// (with any pending draft text).
     #[cfg(test)]
-    pub(super) fn form_change<T: ToolFields>(&mut self, change: impl Fn(&mut T::P) + 'static) {
+    pub(crate) fn form_change<T: ToolFields>(&mut self, change: impl Fn(&mut T::P) + 'static) {
         self.form_option::<T>(Rc::new(move |p, ()| change(p)), None);
     }
 
     /// Writes the tool's current values into its fields. `all` false only
     /// touches fields nobody is editing (no pending text, no error), so a
     /// value the session changed itself shows without losing typing.
-    pub(super) fn sync_form<T: ToolFields>(&mut self, all: bool) {
+    pub(crate) fn sync_form<T: ToolFields>(&mut self, all: bool) {
         let Some(p) = T::params(self) else {
             return;
         };
@@ -1111,7 +1111,7 @@ impl Operandi {
 
     /// A one-line words field (not a number), confirmed on Enter or when
     /// it loses focus, like the numeric fields.
-    pub(super) fn text_field(&mut self, ui: &mut Ui, key: &str, label: &str, value: &str) {
+    pub(crate) fn text_field(&mut self, ui: &mut Ui, key: &str, label: &str, value: &str) {
         self.confirmed_fields
             .entry(key.into())
             .or_insert_with(|| value.into());
@@ -1156,7 +1156,7 @@ impl Operandi {
     }
 
     /// The text of a `Bind::Draft` field (its default until typed in).
-    pub(super) fn draft_text(&self, key: &str, default: &str) -> String {
+    pub(crate) fn draft_text(&self, key: &str, default: &str) -> String {
         self.fields
             .get(key)
             .cloned()
@@ -1166,13 +1166,13 @@ impl Operandi {
     /// Draws tool `T`'s panel and runs what it asked for.
     /// MP-02: whether the active `T` tool marks any field for the short
     /// (Mini Properties) view.
-    pub(super) fn tool_has_mini<T: ToolFields>(&self) -> bool {
+    pub(crate) fn tool_has_mini<T: ToolFields>(&self) -> bool {
         T::params(self).is_some_and(|p| T::form(self, &p).fields().iter().any(|f| f.mini))
     }
 
     /// MP-02: the short view, only the fields marked `mini`, in order
     /// (sections flattened). Edits go the same way as the full panel's.
-    pub(super) fn tool_panel_mini<T: ToolFields>(&mut self, ui: &mut Ui) {
+    pub(crate) fn tool_panel_mini<T: ToolFields>(&mut self, ui: &mut Ui) {
         fn keep<P>(items: Vec<Item<P>>, out: &mut Vec<Item<P>>) {
             for item in items {
                 match item {
@@ -1202,7 +1202,7 @@ impl Operandi {
         }
     }
 
-    pub(super) fn tool_panel<T: ToolFields>(&mut self, ui: &mut Ui) {
+    pub(crate) fn tool_panel<T: ToolFields>(&mut self, ui: &mut Ui) {
         if T::params(self).is_none() {
             return;
         }
@@ -1803,13 +1803,13 @@ mod tests {
             let sel = &mut a.editor.scene.selection;
             if name.starts_with("Edge") {
                 sel.mode = Mode::Edge;
-                sel.edges = vec![(1, 4)];
+                sel.edges = vec![(1, 4)].into();
             } else if name.starts_with("Vertex") {
                 sel.mode = Mode::Vertex;
-                sel.vertices = vec![0];
+                sel.vertices = vec![0].into();
             } else {
                 sel.mode = Mode::Polygon;
-                sel.faces = vec![0];
+                sel.faces = vec![0].into();
             }
             a.activate(tool);
             if a.editor.session.live.is_none() {

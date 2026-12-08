@@ -1,8 +1,8 @@
 //! Tweak (Element Move), slice TWK-1, through real pointer and key events.
 //! Spec: `specifications/tweak-2026-11-03` (v0, guide-only). The picking
 //! priority and the drag plane are the provisional readings of TWK-05/09.
-use super::tests::{draw, face, key, pointer};
-use super::*;
+use crate::tests::{draw, face, key, pointer};
+use crate::*;
 use operandi_core::{TweakElement, TweakGrab};
 
 const SIZE: Vec2 = vec2(1200., 800.);
@@ -76,8 +76,8 @@ fn t_starts_tweak_in_every_mode_and_leaves_the_selection_alone() {
     for mode in [Mode::Vertex, Mode::Edge, Mode::Polygon, Mode::Item] {
         let (mut a, ctx) = grid_app(View::Front);
         a.run(Command::Mode(mode));
-        a.editor.scene.selection.faces = vec![5];
-        a.editor.scene.selection.vertices = vec![3];
+        a.editor.scene.selection.faces = vec![5].into();
+        a.editor.scene.selection.vertices = vec![3].into();
         let before = a.editor.scene.clone();
         draw(&mut a, &ctx, SIZE, vec![key(Key::T)]);
         assert_eq!(
@@ -142,7 +142,7 @@ fn auto_picks_a_point_then_an_edge_then_the_polygon() {
 fn dragging_a_point_moves_only_it_and_keeps_it_under_the_pointer() {
     let (mut a, ctx) = grid_app(View::Front);
     a.run(Command::Mode(Mode::Polygon));
-    a.editor.scene.selection.faces = vec![0, 1];
+    a.editor.scene.selection.faces = vec![0, 1].into();
     a.activate(Tool::Tweak);
     let before = a.editor.scene.clone();
     let v = point(1, 1);
@@ -965,7 +965,7 @@ fn symmetry_toggled_with_tweak_open_applies_to_the_next_drag() {
 fn symmetry_toggled_with_move_open_applies_live() {
     let (mut a, ctx) = grid_app(View::Front);
     a.run(Command::Mode(Mode::Vertex));
-    a.editor.scene.selection.vertices = vec![point(1, 1), point(-1, 1)];
+    a.editor.scene.selection.vertices = vec![point(1, 1), point(-1, 1)].into();
     a.activate(Tool::Move);
     let centre = |a: &Operandi| {
         a.editor
@@ -1133,7 +1133,7 @@ fn symmetry_toggles_with_every_session_open() {
         "Ellipsoid",
         "torus",
     ] {
-        let mut a = super::tests::box_app();
+        let mut a = crate::tests::box_app();
         a.run(Command::Mode(Mode::Polygon));
         a.run(Command::Selection(SelectionOperation::All));
         a.execute(word);

@@ -87,6 +87,13 @@ impl Operandi {
         surface: &picking::Surface,
     ) -> Option<(u64, Component)> {
         let mode = self.editor.scene.selection.mode;
+        // #130: a camera, light or locator glyph under the pointer is
+        // picked first in Item mode; glyphs draw over the meshes.
+        if mode == Mode::Item
+            && let Some(id) = self.pick_glyph(p, r)
+        {
+            return Some((id, Component::Item));
+        }
         if matches!(mode, Mode::Polygon | Mode::Item) {
             let hit = surface.pick_in(&self.camera, p, r, crate::picking::limit(&self.pick_only()));
             // CP-A01: Select No can't be picked as an item in 3D views
@@ -156,7 +163,12 @@ impl Operandi {
         let projector = self.camera.projector(r);
         let display_hidden = self.editor.scene.display_hidden();
         let only = self.pick_only();
-        for item in self.editor.scene.items.iter().filter(|i| {
+        // As picking sees them: a mesh with a Mesh Stack at the selected
+        // row (MSS-31).
+        let pick = self
+            .editor
+            .evaluated(operandi_core::evaluate::Purpose::Pick);
+        for item in pick.items.iter().filter(|i| {
             i.visible
                 && !display_hidden.contains(&i.id)
                 && (only.is_empty() || only.contains(&i.id))

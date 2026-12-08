@@ -3,8 +3,8 @@
 //! while the rig's Guide context is on. The Auto Rig buttons are on the
 //! Rig tab (toolbox.rig.json, UIC-190); each runs one `operandi.acs.*`
 //! line (UIC-160), and a guide drag folds into one undo step (UIC-161).
-use super::*;
 use crate::camera_light_ui::Mark;
+use crate::*;
 use operandi_core::character_rig::{self as cr, Side};
 
 /// Screen distance (points) within which a press picks a guide.
@@ -90,7 +90,7 @@ impl Operandi {
     /// ACS-30: with no tool active, a press on a shown guide selects it
     /// and drags it in the plane facing the view; its moves become one
     /// step on release.
-    pub(super) fn rig_guide_press(&mut self, pos: Pos2, r: Rect) -> Option<input::GestureKind> {
+    pub(crate) fn rig_guide_press(&mut self, pos: Pos2, r: Rect) -> Option<input::GestureKind> {
         if self.editor.session.live.is_some() {
             return None;
         }
@@ -115,6 +115,9 @@ impl Operandi {
     fn pick_controller(&self, pos: Pos2, r: Rect) -> Option<u64> {
         let scene = &self.editor.scene;
         let projector = self.camera.projector(r);
+        // One rig evaluation for every controller: the spine's Tweaks
+        // ride on the spline spine.
+        let posed = operandi_core::rig_eval::evaluate(scene);
         scene
             .character_rigs()
             .iter()
@@ -122,7 +125,7 @@ impl Operandi {
             .flat_map(|c| c.controllers.iter().map(|p| p.item))
             .filter(|&c| scene.drawn_in_viewport(c, self.display.settings.drawing.locators))
             .filter_map(|c| {
-                let d = operandi_core::acs3_controllers::shape_lines(scene, c)
+                let d = operandi_core::acs3_controllers::posed_shape_lines(scene, c, &posed)
                     .into_iter()
                     .filter_map(|[a, b]| {
                         let (a, _) = projector.project(a)?;
@@ -139,7 +142,7 @@ impl Operandi {
     /// Phase 2 step 1: in the Animate context, a press on a controller's
     /// shape (no tool active) selects it, and dragging turns it about the
     /// view direction; the turns become one step on release (UIC-161).
-    pub(super) fn rig_controller_press(
+    pub(crate) fn rig_controller_press(
         &mut self,
         pos: Pos2,
         r: Rect,
@@ -155,7 +158,9 @@ impl Operandi {
                 joint: c,
                 mark,
                 label: "Turn Controller",
-                anchor: cr::world_pos(&self.editor.scene, c),
+                anchor: operandi_core::rig_commands::evaluated_world(&self.editor.scene, c)
+                    .w_axis
+                    .truncate(),
                 normal: self.camera.ray(pos, r).1,
                 guide: false,
                 turn: Some(std::cell::Cell::new(0.)),
@@ -176,9 +181,14 @@ fn segment_distance(p: Pos2, a: Pos2, b: Pos2) -> f32 {
 }
 
 impl Operandi {
-    /// The marks of controller `id`: its shape's lines.
-    pub(crate) fn controller_marks(&self, id: u64) -> Vec<Mark> {
-        operandi_core::acs3_controllers::shape_lines(&self.editor.scene, id)
+    /// The marks of controller `id`: its shape's lines, where the rig
+    /// puts it (`posed`).
+    pub(crate) fn controller_marks(
+        &self,
+        id: u64,
+        posed: &operandi_core::rig_eval::RigResult,
+    ) -> Vec<Mark> {
+        operandi_core::acs3_controllers::posed_shape_lines(&self.editor.scene, id, posed)
             .into_iter()
             .map(Mark::Line)
             .collect()

@@ -11,8 +11,10 @@ pub mod import;
 pub mod primitives;
 pub mod properties;
 pub mod protocol;
+pub mod pymeshop;
 #[cfg(unix)]
 pub mod server;
 pub mod shading;
 pub mod slices;
+pub mod transform_options;
 pub use bridge::Bridge;

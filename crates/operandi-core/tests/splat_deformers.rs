@@ -347,3 +347,75 @@ fn a_deformers_falloff_weights_the_splats_it_moves() {
         out[1].position
     );
 }
+
+/// Bake Deform Sequence (GSplatKit `gsplat.bakeSequence`): one PLY per
+/// frame, each posed at its time; the document and the source stay.
+#[test]
+fn bake_sequence_writes_one_posed_file_per_frame() {
+    use operandi_core::splat_bake_sequence::{bake_sequence, frame_path};
+    let path = capture("sequence");
+    let (mut e, id) = splats_item();
+    with_file(&mut e, id, &path);
+    let op = add(&mut e, id, TRANSFORM, json!({ "posY": 1.0 }));
+    // Half weight at y = 0 (the capture's height) at frame 0 ...
+    let f = add_falloff(
+        &mut e,
+        op,
+        Falloff::Linear(LinearFalloff {
+            start: DVec3::new(0., 0.5, 0.),
+            end: DVec3::new(0., -0.5, 0.),
+            ..Default::default()
+        }),
+    );
+    // ... and the falloff moved down a whole unit by frame 10, so the
+    // capture is past its full end.
+    let line = |e: &mut Editor, text: &str| {
+        command_line::run_line(e, text)
+            .expect("a headless command line")
+            .unwrap_or_else(|err| panic!("{text}: {err}"));
+    };
+    line(
+        &mut e,
+        &format!("transform.channel name:pos.Y value:0 item:{f}"),
+    );
+    line(&mut e, &format!("operandi.key.set channels:{f}:pos.Y"));
+    line(&mut e, "operandi.time.set frame:10");
+    line(
+        &mut e,
+        &format!("transform.channel name:pos.Y value:-1 item:{f}"),
+    );
+    line(&mut e, "operandi.time.set frame:0");
+    let before = persistence::encode(&e.scene).unwrap();
+    let base = path.with_file_name("walk.ply");
+    let mut asked = Vec::new();
+    let frames = bake_sequence(&e, id, 0, 10, &base, |f| {
+        asked.push(f);
+        true
+    })
+    .unwrap();
+    assert_eq!(frames.len(), 11);
+    assert_eq!(asked, (0..=10).collect::<Vec<_>>());
+    let item = e.scene.item(id).unwrap().splats.as_deref().unwrap().clone();
+    let options = LoadOptions {
+        max_points: 0,
+        ..item.source_key().options()
+    };
+    let lift = |frame: i64| {
+        let bytes = std::fs::read(frame_path(&base, frame)).unwrap();
+        let cloud = splat_cloud::load(&bytes, options).unwrap();
+        assert_eq!(cloud.splats.len(), 5);
+        cloud.splats[2].position.y
+    };
+    assert!((lift(0) - 0.5).abs() < 1e-3, "{}", lift(0));
+    assert!((lift(10) - 1.0).abs() < 1e-3, "{}", lift(10));
+    assert!(
+        lift(2) > lift(0) + 1e-3 && lift(2) < lift(10) - 1e-3,
+        "{}",
+        lift(2)
+    );
+    // Nothing in the scene changed; stopping keeps what was written.
+    assert_eq!(persistence::encode(&e.scene).unwrap(), before);
+    let stopped = bake_sequence(&e, id, 20, 30, &base, |f| f < 22).unwrap();
+    assert_eq!(stopped.len(), 2);
+    assert!(bake_sequence(&e, id, 5, 4, &base, |_| true).is_err());
+}

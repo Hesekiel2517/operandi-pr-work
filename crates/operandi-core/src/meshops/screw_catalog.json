@@ -1,0 +1,1789 @@
+{
+ "_info": "Zentrale Katalogdatei des Schrauben-Konfigurators. Aenderungen wirken in Modo (Befehl screw.reload), im Batch-Export und im Blender-Skript.",
+ "_hinweis_normen": "Steigungen (ISO 261, Regelgewinde) und das Gewindeprofil (ISO 68-1) sind normgenau. Norm-Zuordnungen der Koepfe, Laengenbereiche und Innensechskant-Masse sind RICHTWERTE nach Bauform - vor produktivem Einsatz gegen eure Kataloge pruefen und hier anpassen.",
+ "groessen": {
+  "M1": {
+   "d": 1.0,
+   "P": 0.25,
+   "sw_innen": 0.5,
+   "torx": "T3"
+  },
+  "M2": {
+   "d": 2.0,
+   "P": 0.4,
+   "sw_innen": 0.9,
+   "torx": "T6"
+  },
+  "M3": {
+   "d": 3.0,
+   "P": 0.5,
+   "sw_innen": 1.5,
+   "torx": "T10"
+  },
+  "M4": {
+   "d": 4.0,
+   "P": 0.7,
+   "sw_innen": 2.0,
+   "torx": "T20"
+  },
+  "M5": {
+   "d": 5.0,
+   "P": 0.8,
+   "sw_innen": 2.5,
+   "torx": "T25"
+  },
+  "M6": {
+   "d": 6.0,
+   "P": 1.0,
+   "sw_innen": 3.0,
+   "torx": "T30"
+  },
+  "M8": {
+   "d": 8.0,
+   "P": 1.25,
+   "sw_innen": 4.0,
+   "torx": "T40"
+  },
+  "M10": {
+   "d": 10.0,
+   "P": 1.5,
+   "sw_innen": 5.0,
+   "torx": "T50"
+  },
+  "M12": {
+   "d": 12.0,
+   "P": 1.75,
+   "sw_innen": 6.0,
+   "torx": "T55"
+  },
+  "M2.5": {
+   "d": 2.5,
+   "P": 0.45,
+   "sw_innen": 1.3,
+   "torx": "T8"
+  },
+  "ST2.9": {
+   "d": 2.9,
+   "P": 1.1,
+   "sw_innen": 1.45,
+   "torx": "T10",
+   "blech": true
+  },
+  "ST3.5": {
+   "d": 3.5,
+   "P": 1.3,
+   "sw_innen": 1.75,
+   "torx": "T15",
+   "blech": true
+  },
+  "ST3.9": {
+   "d": 3.9,
+   "P": 1.3,
+   "sw_innen": 1.95,
+   "torx": "T20",
+   "blech": true
+  },
+  "ST4.2": {
+   "d": 4.2,
+   "P": 1.4,
+   "sw_innen": 2.1,
+   "torx": "T20",
+   "blech": true
+  },
+  "ST4.8": {
+   "d": 4.8,
+   "P": 1.6,
+   "sw_innen": 2.4,
+   "torx": "T25",
+   "blech": true
+  }
+ },
+ "vorzugslaengen_mm": [
+  2,
+  2.5,
+  3,
+  4,
+  5,
+  6,
+  8,
+  10,
+  12,
+  14,
+  16,
+  18,
+  20,
+  22,
+  25,
+  28,
+  30,
+  35,
+  40,
+  45,
+  50,
+  55,
+  60,
+  65,
+  70,
+  75,
+  80,
+  90,
+  100,
+  110,
+  120
+ ],
+ "koepfe": [
+  {
+   "key": "torx_flansch",
+   "name": "Torx-Flanschschraube",
+   "ui": "Torx-Flansch",
+   "obj": "Screw-Head_01",
+   "serrated": true,
+   "typ": "kopf",
+   "norm": "ISO 7380-2",
+   "kurz": "ISO7380-2",
+   "enden": [
+    "kuppe",
+    "spitze",
+    "fase"
+   ],
+   "laenge_d": [
+    1.5,
+    10
+   ],
+   "prozedural": {
+    "profil": [
+     [
+      1.1,
+      0
+     ],
+     [
+      1.125,
+      0.025
+     ],
+     [
+      1.125,
+      0.235
+     ],
+     [
+      1.1,
+      0.26
+     ],
+     [
+      0.89,
+      0.26
+     ],
+     [
+      0.875,
+      0.28
+     ],
+     [
+      0.873,
+      0.43
+     ],
+     [
+      0.85,
+      0.52
+     ],
+     [
+      0.8,
+      0.59
+     ],
+     [
+      0.74,
+      0.66
+     ],
+     [
+      0.675,
+      0.725
+     ],
+     [
+      0.61,
+      0.77
+     ],
+     [
+      0.55,
+      0.8
+     ],
+     [
+      0,
+      0.8
+     ]
+    ],
+    "antrieb": "torx",
+    "boden": 0.45,
+    "kegel": 0.45,
+    "riffel": [
+     0.58,
+     1.08
+    ],
+    "senkung": 0.06,
+    "torx_stufe": 1,
+    "skalierung": {
+     "M1": 1.338,
+     "M2": 1.028,
+     "M3": 1.03
+    }
+   }
+  },
+  {
+   "key": "torx_zylinder",
+   "name": "Torx-Zylinderkopfschraube",
+   "ui": "Torx-Zylinderkopf",
+   "obj": "Screw-Head_02",
+   "serrated": true,
+   "typ": "kopf",
+   "norm": "ISO 14579",
+   "kurz": "ISO14579",
+   "enden": [
+    "kuppe",
+    "spitze",
+    "fase"
+   ],
+   "laenge_d": [
+    1.5,
+    10
+   ],
+   "prozedural": {
+    "profil": [
+     [
+      0.86,
+      0
+     ],
+     [
+      0.875,
+      0.0125
+     ],
+     [
+      0.875,
+      0.6
+     ],
+     [
+      0.87,
+      0.65
+     ],
+     [
+      0.855,
+      0.6875
+     ],
+     [
+      0.825,
+      0.72
+     ],
+     [
+      0.775,
+      0.7375
+     ],
+     [
+      0,
+      0.7375
+     ]
+    ],
+    "antrieb": "torx",
+    "boden": 0.4,
+    "kegel": 0.3,
+    "riffel": [
+     0.58,
+     0.84
+    ],
+    "skalierung": {
+     "M1": 1.371,
+     "M2": 1.038,
+     "M3": 1.067
+    }
+   }
+  },
+  {
+   "key": "torx_linsen_schlitz1",
+   "name": "Torx-Linsenkopfschraube (mit Schlitz) I",
+   "ui": "Torx-Linsenkopf-Schlitz-I",
+   "obj": "Screw-Head_03",
+   "serrated": true,
+   "typ": "kopf",
+   "norm": "aehnl. ISO 14583",
+   "kurz": "ISO14583-S1",
+   "enden": [
+    "kuppe",
+    "spitze",
+    "fase"
+   ],
+   "laenge_d": [
+    1.5,
+    10
+   ],
+   "prozedural": {
+    "profil": [
+     [
+      0.85,
+      0
+     ],
+     [
+      0.875,
+      0.0875
+     ],
+     [
+      0.875,
+      0.45
+     ],
+     [
+      0.87,
+      0.5
+     ],
+     [
+      0.8375,
+      0.55
+     ],
+     [
+      0.775,
+      0.6125
+     ],
+     [
+      0.675,
+      0.6625
+     ],
+     [
+      0.55,
+      0.695
+     ],
+     [
+      0.375,
+      0.7125
+     ],
+     [
+      0,
+      0.72
+     ]
+    ],
+    "antrieb": "torx",
+    "boden": 0.4,
+    "kegel": 0.105,
+    "schlitz": [
+     0.55,
+     0.2
+    ],
+    "riffel": [
+     0.58,
+     0.84
+    ],
+    "skalierung": {
+     "M1": 1.375,
+     "M2": 1.03,
+     "M3": 1.147
+    }
+   }
+  },
+  {
+   "key": "polydrive",
+   "name": "Polydriveschraube (mit Schlitz)",
+   "ui": "Polydrive-Schlitz",
+   "obj": "Screw-Head_04",
+   "serrated": true,
+   "typ": "kopf",
+   "norm": "Werknorm Polydrive",
+   "kurz": "PD",
+   "enden": [
+    "kuppe",
+    "spitze",
+    "fase"
+   ],
+   "laenge_d": [
+    1.5,
+    10
+   ],
+   "prozedural": {
+    "profil": [
+     [
+      0.85,
+      0
+     ],
+     [
+      0.875,
+      0.0875
+     ],
+     [
+      0.875,
+      0.4625
+     ],
+     [
+      0.865,
+      0.53
+     ],
+     [
+      0.84,
+      0.58
+     ],
+     [
+      0.8,
+      0.62
+     ],
+     [
+      0.74,
+      0.65
+     ],
+     [
+      0.65,
+      0.6625
+     ],
+     [
+      0,
+      0.6625
+     ]
+    ],
+    "antrieb": "polydrive",
+    "boden": 0.325,
+    "kegel": 0.21,
+    "schlitz": [
+     0.45,
+     0.2
+    ],
+    "riffel": [
+     0.58,
+     0.84
+    ],
+    "skalierung": {
+     "M1": 1.387,
+     "M2": 1.026,
+     "M3": 1.143
+    }
+   }
+  },
+  {
+   "key": "torx_linsen_schlitz2",
+   "name": "Torx-Linsenkopfschraube (mit Schlitz) II",
+   "ui": "Torx-Linsenkopf-Schlitz-II",
+   "obj": "Screw-Head_05",
+   "serrated": true,
+   "typ": "kopf",
+   "norm": "aehnl. ISO 14583",
+   "kurz": "ISO14583-S2",
+   "enden": [
+    "kuppe",
+    "spitze",
+    "fase"
+   ],
+   "laenge_d": [
+    1.5,
+    10
+   ],
+   "prozedural": {
+    "profil": [
+     [
+      0.85,
+      0
+     ],
+     [
+      0.875,
+      0.05
+     ],
+     [
+      0.875,
+      0.45
+     ],
+     [
+      0.86,
+      0.55
+     ],
+     [
+      0.825,
+      0.625
+     ],
+     [
+      0.775,
+      0.67
+     ],
+     [
+      0.7,
+      0.7
+     ],
+     [
+      0,
+      0.7
+     ]
+    ],
+    "antrieb": "torx",
+    "boden": 0.3,
+    "kegel": 0.3,
+    "schlitz": [
+     0.44,
+     0.2
+    ],
+    "riffel": [
+     0.58,
+     0.84
+    ],
+    "skalierung": {
+     "M1": 1.368,
+     "M2": 1.032,
+     "M3": 1.139
+    }
+   }
+  },
+  {
+   "key": "linsen_kombi",
+   "name": "Linsenkopfschraube (Kombiantrieb Schlitz/Torx)",
+   "ui": "Linsenkopf-Kombi",
+   "obj": "Screw-Head_06",
+   "serrated": true,
+   "typ": "kopf",
+   "norm": "aehnl. ISO 7045",
+   "kurz": "ISO7045-K",
+   "enden": [
+    "kuppe",
+    "spitze",
+    "fase"
+   ],
+   "laenge_d": [
+    1.5,
+    10
+   ],
+   "prozedural": {
+    "profil": [
+     [
+      0.85,
+      0
+     ],
+     [
+      0.875,
+      0.0875
+     ],
+     [
+      0.875,
+      0.4625
+     ],
+     [
+      0.85,
+      0.4875
+     ],
+     [
+      0.75,
+      0.525
+     ],
+     [
+      0.625,
+      0.575
+     ],
+     [
+      0.5,
+      0.6375
+     ],
+     [
+      0.325,
+      0.7
+     ],
+     [
+      0,
+      0.72
+     ]
+    ],
+    "antrieb": "torx",
+    "boden": 0.375,
+    "kegel": 0.225,
+    "schlitz": [
+     0.45,
+     0.2
+    ],
+    "riffel": [
+     0.58,
+     0.84
+    ],
+    "skalierung": {
+     "M1": 1.37,
+     "M2": 1.028,
+     "M3": 1.143
+    }
+   }
+  },
+  {
+   "key": "torx_zylinder_kombi",
+   "name": "Torx-Zylinderkopfschraube (Kombiantrieb Schlitz/Torx)",
+   "ui": "Torx-Zylinderkopf-Kombi",
+   "obj": "Screw-Head_07",
+   "serrated": true,
+   "typ": "kopf",
+   "norm": "aehnl. ISO 14579",
+   "kurz": "ISO14579-K",
+   "enden": [
+    "kuppe",
+    "spitze",
+    "fase"
+   ],
+   "laenge_d": [
+    1.5,
+    10
+   ],
+   "prozedural": {
+    "profil": [
+     [
+      0.86,
+      0
+     ],
+     [
+      0.875,
+      0.0125
+     ],
+     [
+      0.875,
+      0.6
+     ],
+     [
+      0.87,
+      0.65
+     ],
+     [
+      0.855,
+      0.6875
+     ],
+     [
+      0.825,
+      0.72
+     ],
+     [
+      0.775,
+      0.7375
+     ],
+     [
+      0,
+      0.7375
+     ]
+    ],
+    "antrieb": "torx",
+    "boden": 0.4,
+    "kegel": 0.3,
+    "schlitz": [
+     0.59,
+     0.2
+    ],
+    "riffel": [
+     0.58,
+     0.84
+    ],
+    "skalierung": {
+     "M1": 1.375,
+     "M2": 1.031,
+     "M3": 1.074
+    }
+   }
+  },
+  {
+   "key": "madenschraube",
+   "name": "Madenschraube",
+   "ui": "Madenschraube",
+   "obj": "Screw-Head_09",
+   "serrated": false,
+   "typ": "made",
+   "norm_nach_ende": {
+    "fase": "ISO 4026",
+    "kuppe": "ISO 4026",
+    "spitze": "ISO 4027",
+    "zapfen": "ISO 4028",
+    "ringschneide": "ISO 4029"
+   },
+   "iso_oben": {
+    "huelle": [
+     [
+      0,
+      "w"
+     ],
+     [
+      null,
+      0.5
+     ]
+    ],
+    "antrieb": "sechskant",
+    "antrieb_tiefe_d": 0.45
+   },
+   "enden": [
+    "fase",
+    "kuppe",
+    "spitze",
+    "zapfen",
+    "ringschneide"
+   ],
+   "laenge_d": [
+    0.8,
+    6
+   ]
+  },
+  {
+   "key": "torx_linsen",
+   "name": "Torx-Linsenkopfschraube",
+   "ui": "Torx-Linsenkopf",
+   "obj": "Screw-Head_10",
+   "serrated": true,
+   "typ": "kopf",
+   "norm": "ISO 14583",
+   "kurz": "ISO14583",
+   "enden": [
+    "kuppe",
+    "spitze",
+    "fase"
+   ],
+   "laenge_d": [
+    1.5,
+    10
+   ],
+   "prozedural": {
+    "profil": [
+     [
+      0.85,
+      0
+     ],
+     [
+      0.875,
+      0.0875
+     ],
+     [
+      0.875,
+      0.45
+     ],
+     [
+      0.87,
+      0.5
+     ],
+     [
+      0.8375,
+      0.55
+     ],
+     [
+      0.775,
+      0.6125
+     ],
+     [
+      0.675,
+      0.6625
+     ],
+     [
+      0.55,
+      0.695
+     ],
+     [
+      0.375,
+      0.7125
+     ],
+     [
+      0,
+      0.72
+     ]
+    ],
+    "antrieb": "torx",
+    "boden": 0.4,
+    "kegel": 0.105,
+    "riffel": [
+     0.58,
+     0.84
+    ],
+    "skalierung": {
+     "M1": 1.383,
+     "M2": 1.032,
+     "M3": 1.145
+    }
+   }
+  },
+  {
+   "key": "gewindestift",
+   "name": "Gewindestift ohne Antrieb",
+   "ui": "Gewindestift",
+   "obj": "Screw-Head_08",
+   "serrated": false,
+   "typ": "made",
+   "norm": "-",
+   "kurz": "GS",
+   "iso_oben": {
+    "huelle": [
+     [
+      0,
+      0.34
+     ],
+     [
+      0.03,
+      0.4
+     ],
+     [
+      null,
+      0.5
+     ]
+    ],
+    "antrieb": "keiner"
+   },
+   "enden": [
+    "fase",
+    "kuppe",
+    "spitze",
+    "zapfen",
+    "ringschneide"
+   ],
+   "laenge_d": [
+    1,
+    20
+   ]
+  },
+  {
+   "key": "sechskant",
+   "name": "Sechskantschraube",
+   "ui": "Sechskant",
+   "obj": null,
+   "serrated": false,
+   "typ": "kopf",
+   "norm": "ISO 4017",
+   "kurz": "ISO4017",
+   "enden": [
+    "fase",
+    "kuppe",
+    "spitze"
+   ],
+   "laenge_d": [
+    1.5,
+    12
+   ],
+   "sechskant": {
+    "masse_mm": {
+     "M1": [
+      2.5,
+      0.7
+     ],
+     "M2": [
+      4.0,
+      1.4
+     ],
+     "M3": [
+      5.5,
+      2.0
+     ],
+     "M4": [
+      7.0,
+      2.8
+     ],
+     "M5": [
+      8.0,
+      3.5
+     ],
+     "M6": [
+      10.0,
+      4.0
+     ],
+     "M8": [
+      13.0,
+      5.3
+     ],
+     "M10": [
+      16.0,
+      6.4
+     ],
+     "M12": [
+      18.0,
+      7.5
+     ],
+     "M2.5": [
+      5.0,
+      1.7
+     ]
+    },
+    "_hinweis": "[Schluesselweite s, Kopfhoehe k] in mm (ISO 4017)"
+   }
+  },
+  {
+   "key": "torx_senk",
+   "name": "Torx-Senkkopfschraube",
+   "ui": "Torx-Senkkopf",
+   "obj": null,
+   "serrated": false,
+   "typ": "kopf",
+   "norm": "aehnl. ISO 14581",
+   "kurz": "ISO14581",
+   "enden": [
+    "kuppe",
+    "spitze",
+    "fase"
+   ],
+   "laenge_d": [
+    1.5,
+    10
+   ],
+   "prozedural": {
+    "profil": [
+     [
+      0.5,
+      0
+     ],
+     [
+      0.95,
+      0.43
+     ],
+     [
+      0.95,
+      0.46
+     ],
+     [
+      0,
+      0.46
+     ]
+    ],
+    "antrieb": "torx",
+    "boden": 0.2,
+    "kegel": 0.08,
+    "senk_hoehe": 0.46
+   }
+  },
+  {
+   "key": "torx_linsensenk",
+   "name": "Torx-Linsensenkkopfschraube",
+   "ui": "Torx-Linsensenkkopf",
+   "obj": null,
+   "serrated": false,
+   "typ": "kopf",
+   "norm": "aehnl. ISO 14584",
+   "kurz": "ISO14584",
+   "enden": [
+    "kuppe",
+    "spitze",
+    "fase"
+   ],
+   "laenge_d": [
+    1.5,
+    10
+   ],
+   "prozedural": {
+    "profil": [
+     [
+      0.5,
+      0
+     ],
+     [
+      0.935,
+      0.4
+     ],
+     [
+      0.935,
+      0.43
+     ],
+     [
+      0.86,
+      0.5
+     ],
+     [
+      0.72,
+      0.56
+     ],
+     [
+      0.52,
+      0.6
+     ],
+     [
+      0.28,
+      0.625
+     ],
+     [
+      0,
+      0.63
+     ]
+    ],
+    "antrieb": "torx",
+    "boden": 0.28,
+    "kegel": 0.08,
+    "senk_hoehe": 0.43
+   }
+  },
+  {
+   "key": "inbus_zylinder",
+   "name": "Zylinderschraube mit Innensechskant",
+   "ui": "Innensechskant-Zylinder",
+   "obj": null,
+   "serrated": false,
+   "typ": "kopf",
+   "norm": "aehnl. ISO 4762",
+   "kurz": "ISO4762",
+   "enden": [
+    "kuppe",
+    "spitze",
+    "fase"
+   ],
+   "laenge_d": [
+    1.5,
+    10
+   ],
+   "prozedural": {
+    "profil": [
+     [
+      0.8,
+      0
+     ],
+     [
+      0.85,
+      0.04
+     ],
+     [
+      0.85,
+      0.95
+     ],
+     [
+      0.81,
+      1.0
+     ],
+     [
+      0,
+      1.0
+     ]
+    ],
+    "antrieb": "sechskant",
+    "boden": 0.52,
+    "kegel": 0.42,
+    "sw_mm": {
+     "M1": 0.9,
+     "M2": 1.5,
+     "M2.5": 2.0,
+     "M3": 2.5,
+     "M4": 3.0,
+     "M5": 4.0,
+     "M6": 5.0,
+     "M8": 6.0,
+     "M10": 8.0,
+     "M12": 10.0
+    }
+   }
+  },
+  {
+   "key": "inbus_linsen",
+   "name": "Linsenkopfschraube mit Innensechskant",
+   "ui": "Innensechskant-Linsen",
+   "obj": null,
+   "serrated": false,
+   "typ": "kopf",
+   "norm": "aehnl. ISO 7380",
+   "kurz": "ISO7380",
+   "enden": [
+    "kuppe",
+    "spitze",
+    "fase"
+   ],
+   "laenge_d": [
+    1.5,
+    10
+   ],
+   "prozedural": {
+    "profil": [
+     [
+      0.9,
+      0
+     ],
+     [
+      0.95,
+      0.05
+     ],
+     [
+      0.95,
+      0.16
+     ],
+     [
+      0.9,
+      0.28
+     ],
+     [
+      0.78,
+      0.4
+     ],
+     [
+      0.58,
+      0.49
+     ],
+     [
+      0.3,
+      0.54
+     ],
+     [
+      0,
+      0.55
+     ]
+    ],
+    "antrieb": "sechskant",
+    "boden": 0.2,
+    "kegel": 0.12,
+    "sw_mm": {
+     "M2": 1.3,
+     "M2.5": 1.5,
+     "M3": 2.0,
+     "M4": 2.5,
+     "M5": 3.0,
+     "M6": 4.0,
+     "M8": 5.0,
+     "M10": 6.0,
+     "M12": 8.0
+    }
+   }
+  },
+  {
+   "key": "inbus_senk",
+   "name": "Senkschraube mit Innensechskant",
+   "ui": "Innensechskant-Senk",
+   "obj": null,
+   "serrated": false,
+   "typ": "kopf",
+   "norm": "aehnl. ISO 10642",
+   "kurz": "ISO10642",
+   "enden": [
+    "kuppe",
+    "spitze",
+    "fase"
+   ],
+   "laenge_d": [
+    1.5,
+    10
+   ],
+   "prozedural": {
+    "profil": [
+     [
+      0.5,
+      0
+     ],
+     [
+      1.1,
+      0.58
+     ],
+     [
+      1.1,
+      0.62
+     ],
+     [
+      0,
+      0.62
+     ]
+    ],
+    "antrieb": "sechskant",
+    "boden": 0.3,
+    "kegel": 0.2,
+    "senk_hoehe": 0.62,
+    "sw_mm": {
+     "M2": 1.3,
+     "M2.5": 1.5,
+     "M3": 2.0,
+     "M4": 2.5,
+     "M5": 3.0,
+     "M6": 4.0,
+     "M8": 5.0,
+     "M10": 6.0,
+     "M12": 8.0
+    }
+   }
+  },
+  {
+   "key": "kreuz_linsen",
+   "name": "Linsenkopfschraube mit Kreuzschlitz",
+   "ui": "Kreuzschlitz-Linsen",
+   "obj": null,
+   "serrated": false,
+   "typ": "kopf",
+   "norm": "aehnl. ISO 7045 / 7049",
+   "kurz": "ISO7045",
+   "enden": [
+    "kuppe",
+    "spitze",
+    "fase"
+   ],
+   "laenge_d": [
+    1.5,
+    10
+   ],
+   "prozedural": {
+    "profil": [
+     [
+      0.9,
+      0
+     ],
+     [
+      0.935,
+      0.06
+     ],
+     [
+      0.935,
+      0.42
+     ],
+     [
+      0.9,
+      0.58
+     ],
+     [
+      0.78,
+      0.69
+     ],
+     [
+      0.55,
+      0.77
+     ],
+     [
+      0,
+      0.8
+     ]
+    ],
+    "antrieb": "kreuz",
+    "boden": 0.3,
+    "kegel": 0.12,
+    "kreuz_mm": {
+     "M2": 1.9,
+     "M2.5": 2.7,
+     "M3": 3.0,
+     "M4": 4.4,
+     "M5": 4.9,
+     "M6": 6.9,
+     "M8": 9.0,
+     "ST2.9": 3.0,
+     "ST3.5": 3.9,
+     "ST3.9": 4.4,
+     "ST4.2": 4.6,
+     "ST4.8": 5.2
+    }
+   }
+  },
+  {
+   "key": "kreuz_senk",
+   "name": "Senkschraube mit Kreuzschlitz",
+   "ui": "Kreuzschlitz-Senk",
+   "obj": null,
+   "serrated": false,
+   "typ": "kopf",
+   "norm": "aehnl. ISO 7046 / 7050",
+   "kurz": "ISO7046",
+   "enden": [
+    "kuppe",
+    "spitze",
+    "fase"
+   ],
+   "laenge_d": [
+    1.5,
+    10
+   ],
+   "prozedural": {
+    "profil": [
+     [
+      0.5,
+      0
+     ],
+     [
+      0.915,
+      0.5
+     ],
+     [
+      0.915,
+      0.55
+     ],
+     [
+      0,
+      0.55
+     ]
+    ],
+    "antrieb": "kreuz",
+    "boden": 0.18,
+    "kegel": 0.05,
+    "senk_hoehe": 0.55,
+    "kreuz_mm": {
+     "M2": 1.9,
+     "M2.5": 2.7,
+     "M3": 3.0,
+     "M4": 4.4,
+     "M5": 4.9,
+     "M6": 6.9,
+     "M8": 9.0,
+     "ST2.9": 3.0,
+     "ST3.5": 3.9,
+     "ST3.9": 4.4,
+     "ST4.2": 4.6,
+     "ST4.8": 5.2
+    }
+   }
+  },
+  {
+   "key": "raendel",
+   "name": "Raendelschraube",
+   "ui": "Raendelschraube",
+   "obj": null,
+   "serrated": false,
+   "typ": "kopf",
+   "norm": "aehnl. DIN 464",
+   "kurz": "DIN464",
+   "enden": [
+    "kuppe",
+    "spitze",
+    "fase"
+   ],
+   "laenge_d": [
+    1.5,
+    8
+   ],
+   "prozedural": {
+    "profil": [
+     [
+      1.0,
+      0
+     ],
+     [
+      1.0,
+      0.8
+     ],
+     [
+      2.0,
+      0.8
+     ],
+     [
+      2.0,
+      1.2
+     ],
+     [
+      2.0,
+      1.6
+     ],
+     [
+      2.0,
+      2.0
+     ],
+     [
+      2.0,
+      2.45
+     ],
+     [
+      1.93,
+      2.5
+     ],
+     [
+      0,
+      2.5
+     ]
+    ],
+    "antrieb": "keiner",
+    "boden": 2.47,
+    "kegel": 2.46,
+    "raendel": [
+     0.8,
+     2.45,
+     48,
+     0.07
+    ]
+   }
+  }
+ ],
+ "enden": [
+  {
+   "key": "kuppe",
+   "name": "Kegelkuppe",
+   "ui": "Kuppe",
+   "obj": 1,
+   "huelle": [
+    [
+     0,
+     0.217
+    ],
+    [
+     0.02,
+     0.29
+    ],
+    [
+     0.057,
+     0.35
+    ],
+    [
+     null,
+     0.5
+    ]
+   ]
+  },
+  {
+   "key": "spitze",
+   "name": "Spitze",
+   "ui": "Spitze",
+   "obj": 2,
+   "huelle": [
+    [
+     0,
+     0.0
+    ],
+    [
+     0.203,
+     0.35
+    ],
+    [
+     null,
+     0.5
+    ]
+   ]
+  },
+  {
+   "key": "fase",
+   "name": "Fase",
+   "ui": "Fase",
+   "obj": 3,
+   "huelle": [
+    [
+     0,
+     "w"
+    ],
+    [
+     null,
+     0.5
+    ]
+   ]
+  },
+  {
+   "key": "zapfen",
+   "name": "Zapfen",
+   "ui": "Zapfen",
+   "obj": null,
+   "huelle": [
+    [
+     0,
+     0.29
+    ],
+    [
+     0.04,
+     0.33
+    ],
+    [
+     0.5,
+     0.33
+    ],
+    [
+     null,
+     0.5
+    ]
+   ]
+  },
+  {
+   "key": "ringschneide",
+   "name": "Ringschneide",
+   "ui": "Ringschneide",
+   "obj": null,
+   "huelle": [
+    [
+     0,
+     0.25
+    ],
+    [
+     null,
+     0.5
+    ]
+   ],
+   "napf": {
+    "r_d": 0.17,
+    "tiefe_d": 0.1
+   }
+  }
+ ],
+ "_hinweis_torx": "Innensechsrund nach ISO 10664: A = Spitzendurchmesser, B = Kerndurchmesser in mm (Nennwerte, Richtwerte).",
+ "torx": {
+  "T3": [
+   1.12,
+   0.8
+  ],
+  "T6": [
+   1.75,
+   1.27
+  ],
+  "T8": [
+   2.4,
+   1.75
+  ],
+  "T10": [
+   2.8,
+   2.05
+  ],
+  "T15": [
+   3.35,
+   2.4
+  ],
+  "T20": [
+   3.95,
+   2.85
+  ],
+  "T25": [
+   4.5,
+   3.25
+  ],
+  "T27": [
+   5.07,
+   3.65
+  ],
+  "T30": [
+   5.6,
+   4.05
+  ],
+  "T40": [
+   6.75,
+   4.85
+  ],
+  "T45": [
+   7.93,
+   5.64
+  ],
+  "T50": [
+   8.95,
+   6.45
+  ],
+  "T55": [
+   11.35,
+   8.05
+  ],
+  "T60": [
+   13.45,
+   9.65
+  ]
+ },
+ "_hinweis_prozedural": "Prozedurale Koepfe: 'profil' = Aussenkontur [r/d, y/d] ab Kopfauflage (aus den M4-Modellen abgeleitet), 'boden'/'kegel' = Hoehe Antriebsboden/Kegelspitze (y/d), 'schlitz' = [Hoehe Schlitzboden y/d, Breite/d], 'riffel' = Bereich der Riffelung [r/d von, bis]. 'torx_stufe' = Antrieb n Groessen groesser als in 'groessen' (z. B. ISO 7380: eine Stufe groesser). 'senkung' = Fase am Antrieb (/d). 'skalierung' = Kopfgroesse je Gewinde relativ zum M4-Design (aus euren Modellen M1-M3 gemessen; fehlt ein Eintrag, gilt 1.0).",
+ "herstellerzeichen": "QK",
+ "muttern": {
+  "name": "Sechskantmutter",
+  "norm": "ISO 4032",
+  "kurz": "ISO4032",
+  "masse_mm": {
+   "M1": [
+    2.5,
+    0.8
+   ],
+   "M2": [
+    4.0,
+    1.6
+   ],
+   "M3": [
+    5.5,
+    2.4
+   ],
+   "M4": [
+    7.0,
+    3.2
+   ],
+   "M5": [
+    8.0,
+    4.7
+   ],
+   "M6": [
+    10.0,
+    5.2
+   ],
+   "M8": [
+    13.0,
+    6.8
+   ],
+   "M10": [
+    16.0,
+    8.4
+   ],
+   "M12": [
+    18.0,
+    10.8
+   ],
+   "M2.5": [
+    5.0,
+    2.0
+   ]
+  },
+  "_hinweis": "[Schluesselweite s, Hoehe m] in mm"
+ },
+ "scheiben": {
+  "name": "Scheibe",
+  "norm": "ISO 7089",
+  "kurz": "ISO7089",
+  "masse_mm": {
+   "M1": [
+    1.1,
+    2.5,
+    0.3
+   ],
+   "M2": [
+    2.2,
+    5.0,
+    0.3
+   ],
+   "M3": [
+    3.2,
+    7.0,
+    0.5
+   ],
+   "M4": [
+    4.3,
+    9.0,
+    0.8
+   ],
+   "M5": [
+    5.3,
+    10.0,
+    1.0
+   ],
+   "M6": [
+    6.4,
+    12.0,
+    1.6
+   ],
+   "M8": [
+    8.4,
+    16.0,
+    1.6
+   ],
+   "M10": [
+    10.5,
+    20.0,
+    2.0
+   ],
+   "M12": [
+    13.0,
+    24.0,
+    2.5
+   ],
+   "M2.5": [
+    2.7,
+    6.0,
+    0.5
+   ]
+  },
+  "_hinweis": "[Innendurchmesser d1, Aussendurchmesser d2, Dicke h] in mm"
+ },
+ "material_tag": "Schraube",
+ "festigkeitsklasse": "8.8",
+ "_hinweis_kennzeichnung": "Standardwerte fuer Kopfkennzeichnung: 'festigkeitsklasse' (Text 1) und 'herstellerzeichen' (Text 2); in Modo pro Schraube ueberschreibbar. Zeichen: 0-9 A-Z - . / Leerzeichen.",
+ "_hinweis_material": "'materialien' = Oberflaechen-Presets (Dropdown). 'tag' = Material-Tag, 'festigkeit' = Standardtext fuer die Kennzeichnung. 'material_tag'/'festigkeitsklasse' = Rueckfallwerte, falls kein Preset greift.",
+ "materialien": [
+  {
+   "key": "edelstahl",
+   "name": "Edelstahl A2",
+   "tag": "Schraube-Edelstahl",
+   "farbe": [
+    0.6,
+    0.59,
+    0.57
+   ],
+   "metallic": 1.0,
+   "rauheit": 0.35,
+   "festigkeit": "A2-70"
+  },
+  {
+   "key": "stahl_blank",
+   "name": "Stahl blank",
+   "tag": "Schraube-Stahl",
+   "farbe": [
+    0.56,
+    0.57,
+    0.58
+   ],
+   "metallic": 1.0,
+   "rauheit": 0.45,
+   "festigkeit": "8.8"
+  },
+  {
+   "key": "verzinkt_blau",
+   "name": "Stahl verzinkt (blau)",
+   "tag": "Schraube-Verzinkt",
+   "farbe": [
+    0.62,
+    0.65,
+    0.7
+   ],
+   "metallic": 1.0,
+   "rauheit": 0.28,
+   "festigkeit": "8.8"
+  },
+  {
+   "key": "verzinkt_gelb",
+   "name": "Stahl gelb verzinkt",
+   "tag": "Schraube-Gelbverzinkt",
+   "farbe": [
+    0.74,
+    0.62,
+    0.3
+   ],
+   "metallic": 1.0,
+   "rauheit": 0.3,
+   "festigkeit": "8.8"
+  },
+  {
+   "key": "schwarz",
+   "name": "Stahl schwarz brüniert",
+   "tag": "Schraube-Schwarz",
+   "farbe": [
+    0.045,
+    0.045,
+    0.05
+   ],
+   "metallic": 1.0,
+   "rauheit": 0.5,
+   "festigkeit": "12.9"
+  },
+  {
+   "key": "messing",
+   "name": "Messing",
+   "tag": "Schraube-Messing",
+   "farbe": [
+    0.91,
+    0.78,
+    0.42
+   ],
+   "metallic": 1.0,
+   "rauheit": 0.3,
+   "festigkeit": "CUZN"
+  },
+  {
+   "key": "aluminium",
+   "name": "Aluminium eloxiert",
+   "tag": "Schraube-Aluminium",
+   "farbe": [
+    0.86,
+    0.87,
+    0.88
+   ],
+   "metallic": 1.0,
+   "rauheit": 0.4,
+   "festigkeit": "AL"
+  }
+ ],
+ "_hinweis_groessen": "M2.5 fuer Elektronik (Platinen, Abstandsbolzen). ST2.9-ST4.8: Blechschrauben nach ISO 1478 (Aussendurchmesser d, Steigung P); das Gewinde wird mit demselben Profil wie metrisch erzeugt, nur mit der groben ST-Steigung -- im Bild richtig, nicht als Fertigungsgeometrie. Mutter, Scheibe und Sechskantkopf gibt es fuer ST nicht.",
+ "_hinweis_senk": "Senkkoepfe: 'senk_hoehe' (y/d ab Kegelbeginn) ist die Hoehe der bundigen Kante. Nennlaenge und Pivot 'Kopfauflage' beziehen sich dort -- wie in der Norm, bei der die Laenge den Senkkopf einschliesst. Profil aus einer M3-Linsensenkschraube (LED-Leuchte) und ISO 14581/14584 abgeleitet.",
+ "_hinweis_reihenfolge": "Neue Groessen und Koepfe stehen HINTEN: Die Kanaele 'gewinde' und 'kopf' speichern einen Index. Wer in der Mitte einfuegt, deutet gespeicherte Szenen um (aus M3 wird M2.5).",
+ "abstandsbolzen": {
+  "name": "Abstandsbolzen",
+  "norm": "Sechskant, Innen-/Innengewinde",
+  "kurz": "AB",
+  "masse_mm": {
+   "M2": 4.0,
+   "M2.5": 5.0,
+   "M3": 5.5,
+   "M4": 7.0,
+   "M5": 8.0,
+   "M6": 10.0
+  },
+  "_hinweis": "Schluesselweite je Groesse; Laenge frei (Kanal Laenge)."
+ },
+ "scheiben_gross": {
+  "name": "Scheibe gross",
+  "norm": "ISO 7093-1",
+  "kurz": "ISO7093",
+  "masse_mm": {
+   "M3": [
+    3.2,
+    9.0,
+    0.8
+   ],
+   "M4": [
+    4.3,
+    12.0,
+    1.0
+   ],
+   "M5": [
+    5.3,
+    15.0,
+    1.2
+   ],
+   "M6": [
+    6.4,
+    18.0,
+    1.6
+   ],
+   "M8": [
+    8.4,
+    24.0,
+    2.0
+   ],
+   "M10": [
+    10.5,
+    30.0,
+    2.5
+   ],
+   "M12": [
+    13.0,
+    37.0,
+    3.0
+   ]
+  }
+ }
+}

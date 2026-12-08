@@ -52,6 +52,21 @@ The Linux build is an AppImage for x86_64.
 Each release also lists a `SHA256SUMS.txt` file, so you can check that a
 download arrived intact.
 
+### Rendering on the graphics card
+
+Renders use your graphics card when Operandi supports it, and your
+computer's processor otherwise. Nothing needs switching on.
+
+- **macOS:** the Mac's built-in graphics.
+- **Windows:** NVIDIA and AMD cards, with their normal drivers.
+- **Linux:** NVIDIA cards with NVIDIA's own driver. AMD cards also need
+  AMD's HIP runtime (part of ROCm, often packaged as `libamdhip64` or
+  `rocm-hip-runtime`).
+
+If the card can't render a picture (an old driver, or a scene too big
+for its memory), Operandi finishes it on the processor and keeps using
+the processor until you restart.
+
 ## First launch
 
 Operandi opens with a new, empty scene and the **Model** tool set. The big
@@ -78,6 +93,15 @@ open.
 To bring models from other file formats (OBJ, STL, glTF, FBX, USD and
 more) into the current scene, use **File > Import…** instead.
 
+A scene saved by a newer Operandi than the one you are running may not
+open: Operandi then says the scene was saved by a newer version. Update
+Operandi to open it. Scenes from older versions always open.
+
+> **Tip:** A file that Dropbox or iCloud Drive keeps online-only can't be
+> opened until it's on your Mac. Operandi says so instead of opening it. In
+> Finder, right-click the file, choose **Make Available Offline**, and open
+> it again.
+
 ### Save a scene
 
 1. Choose **File > Save**, or press **Ctrl+S**.
@@ -87,6 +111,35 @@ To save a copy under a new name, choose **File > Save As…**. To close the
 scene, choose **File > Close Scene** (**Ctrl+W**). If the scene has unsaved
 changes, Operandi asks before closing it.
 
+To rename the scene, double-click its name at the top of the **Items**
+list, or right-click it and choose **Rename…**. A scene's name is its file
+name, so a saved scene's file is renamed in its folder. A scene that was
+never saved opens **Save As** with the new name filled in.
+
+### After a crash or a forced quit
+
+While a scene has unsaved changes, Operandi keeps a recovery copy of it
+beside your settings. It writes the copy in the background, 15 seconds
+after a change at the soonest; a very large scene takes a while to write,
+so its copy is written less often (about a tenth of the time goes to
+writing, at most).
+
+If Operandi didn't close properly, the next launch asks **Recover Scene**:
+
+- **OK** opens the unsaved scene. Use **File > Save As…** to keep it.
+- **Discard** deletes the recovery copy.
+- **Cancel** leaves the copy alone and asks again at the next launch.
+
+The copy of a very large scene shows its size in the question and is only
+read once you choose **OK**; a window says so while it reads.
+
+If Operandi stopped because the computer ran out of memory, the next
+launch says so: **Report Crash** reads "Operandi crashed last time:
+Operandi ran out of memory". **OK** opens a bug report in your browser
+and shows the report file to attach. Closing other programs, or opening
+a smaller scene, may help; on Windows a bigger page file lets the
+computer lend Operandi more.
+
 ## Move around the 3D view
 
 You move around with the **Alt** key held down and a mouse drag in the
@@ -95,6 +148,7 @@ You move around with the **Alt** key held down and a mouse drag in the
 | To | Do this |
 |---|---|
 | Orbit (turn around the model) | **Alt** + left drag |
+| Orbit and let the view spin on (Mac) | **Option+Command** + left drag, let go while moving |
 | Pan (slide the view) | **Alt+Shift** + left drag |
 | Zoom | **Alt+Control** + left drag, or turn the scroll wheel |
 | Roll (tilt the view) | **Alt** + middle drag |
@@ -102,12 +156,14 @@ You move around with the **Alt** key held down and a mouse drag in the
 | Pan up and down only | **Alt+Shift** + right drag |
 | Zoom to a box | **Alt+Control** + right drag a rectangle |
 
-While you drag, the pointer turns into a sign for what the drag does: a
-circling arrow to orbit, arrows in four directions to pan, a magnifier to
-zoom.
+As soon as you hold the keys over a view, and while you drag, the
+pointer shows what the drag does: a hand to orbit (closed while you
+drag), a four-way cross to pan, a magnifier to zoom.
 
 You can also drag the **Navigation buttons** at the right of the
 **View header** to pan, orbit and zoom without a key held.
+Looking through a camera, **A** and **Shift+A** move the camera itself
+(without turning it) and focus it on what they fit.
 
 These keys help you find your model again:
 
@@ -117,8 +173,14 @@ These keys help you find your model again:
 | Fit the selection in the view | **Shift+A** (**View > Frame Selection**) |
 | Zoom in or out a step | **.** (period) or **,** (comma) |
 | Top, Front or Right view | **Numpad 1**, **Numpad 2** or **Numpad 3** |
-| Back to the perspective view; again to look through the scene's camera, and again to come back | **Numpad .** |
+| Back to the perspective view; again to look through the scene's camera, and again to come back to where you were | **Numpad .** |
+| Show the active meshes' wireframe: none, light or dark | **Numpad /**, **Shift+Numpad /** or **Ctrl+Numpad /** |
 | Fill the window with this view, and back | **Numpad 0** or **Alt+0** |
+
+With nothing to fit (an empty scene, or every mesh hidden), **A** frames
+a 2 m box at the middle of the world, so you're back at a normal view
+without losing your viewing angle. **Shift+A** with nothing selected fits
+the whole scene, like **A**.
 
 **View > Navigation Help** shows these gestures in the message line at the
 bottom of the window.

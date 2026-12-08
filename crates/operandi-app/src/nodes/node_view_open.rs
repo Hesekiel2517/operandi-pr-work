@@ -44,6 +44,12 @@ pub(crate) fn enclosing_group(tree: &ShaderTree, layer: NodeId) -> Option<NodeId
 }
 
 impl Operandi {
+    /// The group Window > Node View would show now (`group_to_show`), for
+    /// callers outside this area (the viewport zones, window_pie.rs).
+    pub(crate) fn node_view_group(&self) -> Option<NodeId> {
+        group_to_show(self)
+    }
+
     /// Window ▸ Node View / its key: close the Node View when it is open
     /// and in front, else open it (see the module notes).
     pub(crate) fn toggle_node_view(&mut self) {
@@ -76,26 +82,29 @@ impl Operandi {
     /// Material Group, else the one shown or the first, else a status
     /// message.
     pub(crate) fn open_node_view(&mut self) {
-        let tree = &self.editor.scene.shader_tree;
-        let group = self
-            .shading
-            .selected
-            .last()
-            .and_then(|&l| enclosing_group(tree, l))
-            .or_else(|| {
-                self.graph_window
-                    .group
-                    .filter(|&g| enclosing_group(tree, g) == Some(g))
-            })
-            .or_else(|| {
-                tree.nodes
-                    .iter()
-                    .find(|n| matches!(n.kind, NodeKind::Group(_)))
-                    .map(|n| n.id)
-            });
-        match group {
+        match group_to_show(self) {
             Some(g) => self.open_group_nodes(g),
             None => self.status = NOTHING_TO_SHOW.into(),
         }
     }
+}
+
+/// The Material Group Window ▸ Node View shows (see the module notes).
+pub(crate) fn group_to_show(a: &Operandi) -> Option<NodeId> {
+    let tree = &a.editor.scene.shader_tree;
+    a.shading
+        .selected
+        .last()
+        .and_then(|&l| enclosing_group(tree, l))
+        .or_else(|| {
+            a.graph_window
+                .group
+                .filter(|&g| enclosing_group(tree, g) == Some(g))
+        })
+        .or_else(|| {
+            tree.nodes
+                .iter()
+                .find(|n| matches!(n.kind, NodeKind::Group(_)))
+                .map(|n| n.id)
+        })
 }

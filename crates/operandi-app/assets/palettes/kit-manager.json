@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "name": "Kit Manager",
+  "order": 14,
+  "palette": { "hash": "kitManager", "size": [460, 560] },
+  "frame": { "type": "panel", "kind": "Kit Manager" }
+}

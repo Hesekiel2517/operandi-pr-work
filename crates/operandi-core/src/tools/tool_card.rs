@@ -470,41 +470,48 @@ pub fn card(tool: Tool) -> ToolCard {
         Tool::SketchExtrude => c(tool, F::Polygon, Modes::POLYGON)
             .takes(Takes::PolygonModeOnly)
             .layers(Neutral, NO_FALLOFF, Built, Snap::None),
-        // Extrude's falloff rule is still open (FAL-Q04). Class C wired.
+        // Extrude weighs each point's share of the extent and leaves out
+        // polygons with a zero-weight corner (FAL-T-04, FAL-B2-01;
+        // mixtures provisional, FAL-Q04). Class C wired.
         Tool::Extrude => c(tool, F::Polygon, Modes::POLYGON)
             .takes(Takes::Polygons)
-            .layers(Frame, NO_FALLOFF, Built, Snap::None)
+            .layers(Frame, FALLOFF, Built, Snap::None)
             .handles(K::Axes, At::PolygonStage, Ax::Tool)
             .multi_mesh()
             .continues(),
-        // Smooth Shift and Thicken under a falloff weren't observed (FAL-Q06).
+        // A falloff weighs each point's Shift; Scale ignores it (FOM-02/03).
         Tool::SmoothShift | Tool::Thicken => c(tool, F::Polygon, Modes::POLYGON)
             .takes(Takes::Polygons)
-            .layers(Frame, NO_FALLOFF, ViaSelection, Snap::None)
+            .layers(Frame, FALLOFF, ViaSelection, Snap::None)
             .handles(K::Pair, At::PolygonStage, Ax::Tool)
             .drag_anywhere()
             .multi_mesh()
             .continues(),
+        // Inset weighs each corner, Shift each polygon's mean weight; both
+        // leave out polygons with a zero-weight corner (FOM-04/05). Smart
+        // Inset under a falloff isn't measured yet, so it refuses one.
         Tool::Inset | Tool::Shift | Tool::SmartInset => c(tool, F::Polygon, Modes::POLYGON)
             .takes(Takes::Polygons)
-            .layers(Unused, NO_FALLOFF, ViaSelection, Snap::None)
+            .layers(Unused, tool != Tool::SmartInset, ViaSelection, Snap::None)
             .handles(K::Single, At::FirstPolygon, Ax::Tool)
             .drag_anywhere()
             .multi_mesh(),
 
         // ---- Edge tools.
-        // Extend's Rotate and Scale aren't mirrored yet (provisional).
+        // Extend's Rotate and Scale aren't mirrored yet (provisional). A
+        // falloff weighs Offset per end point only (FOM-07).
         Tool::EdgeExtend => c(tool, F::Edge, Modes::EDGE)
             .takes(Takes::Edges)
-            .layers(Frame, NO_FALLOFF, Built, Snap::None)
+            .layers(Frame, FALLOFF, Built, Snap::None)
             .handles(K::Combined, At::ActionCentre, Ax::Tool)
             .drag_anywhere()
             .multi_mesh()
             .continues(),
-        // Pushes along each edge's own normal: symmetric by selection.
+        // Pushes along each edge's own normal: symmetric by selection. A
+        // falloff weighs Width and Extrude per end point (FAL-B3-01).
         Tool::EdgeExtrude => c(tool, F::Edge, Modes::EDGE)
             .takes(Takes::Edges)
-            .layers(Unused, NO_FALLOFF, ViaSelection, Snap::None)
+            .layers(Unused, FALLOFF, ViaSelection, Snap::None)
             .handles(K::Pair, At::Edge, Ax::EdgeNormal)
             .drag_anywhere()
             .multi_mesh(),
@@ -536,10 +543,11 @@ pub fn card(tool: Tool) -> ToolCard {
             .handles(K::Single, At::Edge, Ax::EdgeSide)
             .drag_anywhere()
             .multi_mesh(),
-        // No handle: drag anywhere (ACS-Q-HANDLE1).
+        // No handle: drag anywhere (ACS-Q-HANDLE1). A falloff weighs
+        // Offset only, per point (FOM-09).
         Tool::EdgeRelax => c(tool, F::Edge, Modes::EDGE)
             .takes(Takes::Edges)
-            .layers(Unused, NO_FALLOFF, ViaSelection, Snap::None)
+            .layers(Unused, FALLOFF, ViaSelection, Snap::None)
             // Its drag still reads the edge-side direction.
             .handles(K::None, At::None, Ax::EdgeSide)
             .drag_anywhere()
@@ -579,9 +587,10 @@ pub fn card(tool: Tool) -> ToolCard {
             .handles(K::Axes, At::Vertex, Ax::Tool)
             .drag_anywhere()
             .multi_mesh(),
+        // A falloff weighs each point's slide (FOM-08).
         Tool::VertexSlide => c(tool, F::Vertex, Modes::VERTEX)
             .takes(Takes::Points)
-            .layers(Unused, NO_FALLOFF, Built, Snap::None)
+            .layers(Unused, FALLOFF, Built, Snap::None)
             .handles(K::Single, At::Vertex, Ax::VertexRail)
             .drag_anywhere()
             .multi_mesh(),

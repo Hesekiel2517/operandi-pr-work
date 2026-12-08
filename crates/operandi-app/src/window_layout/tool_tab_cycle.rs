@@ -23,7 +23,7 @@
 //! The keys used to be egui's focus stepping (Ctrl+Tab) and the Layout
 //! Switcher (Ctrl+Shift+Tab, UIC-18, amended with Jason's OK); it keeps Layout > Recent
 //! Layouts… and the bottom bar's button, and gets no key by default.
-use super::*;
+use crate::*;
 
 /// The Input Map actions.
 pub(crate) const NEXT: &str = "Next Tool Tab";
@@ -43,7 +43,7 @@ impl Operandi {
     /// Raw-input hook: take the Next/Previous Tool Tab presses (and their
     /// releases) out of the main window's input and keep their steps for
     /// [`Self::tool_tab_keys`]. Key repeats count, one tab each.
-    pub(super) fn take_tool_tab_keys(&mut self, ctx: &Context, input: &mut RawInput) {
+    pub(crate) fn take_tool_tab_keys(&mut self, ctx: &Context, input: &mut RawInput) {
         // Dialogs, menus, pop-ups, pies and the layout switcher keep their
         // keys (spec 2: Ctrl+Tab there never changes the tab behind).
         if self.has_modal()
@@ -98,7 +98,7 @@ impl Operandi {
 
     /// Run the steps the raw-input hook kept. Called from `keyboard`
     /// after the frame's panels are drawn, so the strip is known.
-    pub(super) fn tool_tab_keys(&mut self, ctx: &Context) {
+    pub(crate) fn tool_tab_keys(&mut self, ctx: &Context) {
         let steps = ctx.data_mut(|d| d.remove_temp::<i32>(steps_id()).unwrap_or(0));
         if steps == 0 {
             return;
@@ -181,7 +181,7 @@ impl Operandi {
 
     /// The tab tooltip's key hint (UIC-04): " · Next tab Ctrl+Tab ·
     /// Previous tab Ctrl+Shift+Tab", from the Input Map.
-    pub(super) fn tool_tab_keys_hint(&self) -> String {
+    pub(crate) fn tool_tab_keys_hint(&self) -> String {
         [(NEXT, "Next tab"), (PREVIOUS, "Previous tab")]
             .iter()
             .filter_map(|(action, name)| {

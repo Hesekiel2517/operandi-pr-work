@@ -7,7 +7,7 @@
 //! centre. Every rate is per second at full deflection, so the motion
 //! doesn't depend on the frame rate.
 use super::decode::{FULL_SCALE, RawAxes};
-use super::prefs::{AxisLock, SpaceMousePreferences};
+use super::prefs::{AxisLock, SpaceMousePreferences, ZoomWith};
 use crate::camera::{Camera, View};
 
 /// Orbit rate at full deflection, radians per second (provisional).
@@ -101,7 +101,9 @@ pub fn step(axes: RawAxes, prefs: &SpaceMousePreferences, dt: f64, fixed: bool) 
         s.right = -shape(axes.t[0], dz) * rate * flip(i.pan_x);
         // Device Y is toward the user and Z is down, so a push forward
         // and a lift are both negative: the scene rises / comes closer.
-        let (pan_axis, zoom_axis) = if fixed {
+        // Zoom With Lift/Press gives every view the fixed views' layout.
+        let lift_zooms = fixed || prefs.zoom_with == ZoomWith::LiftPress;
+        let (pan_axis, zoom_axis) = if lift_zooms {
             (axes.t[1], -axes.t[2])
         } else {
             (axes.t[2], axes.t[1])
@@ -329,6 +331,27 @@ mod tests {
         // Perspective and the free ortho view keep their axes.
         assert!(free([0, -300, 0]).zoom > 1. && free([0, -300, 0]).up == 0.);
         assert!(free([0, 0, -300]).up < 0. && free([0, 0, -300]).zoom == 1.);
+    }
+
+    #[test]
+    fn zoom_with_lift_press_gives_free_views_the_fixed_layout() {
+        // A cap whose push/pull never arrives can still zoom (a Windows
+        // SpaceMouse Enterprise tester, 2026-12-01).
+        let p = SpaceMousePreferences {
+            dead_zone: 0,
+            zoom_with: ZoomWith::LiftPress,
+            ..Default::default()
+        };
+        let free = |t: [i16; 3]| step(axes(t, [0; 3]), &p, 0.05, false);
+        let fixed = |t: [i16; 3]| step(axes(t, [0; 3]), &p, 0.05, true);
+        for t in [[0, 0, -300], [0, 0, 300], [0, -300, 0], [0, 300, 0]] {
+            assert_eq!(free(t), fixed(t), "{t:?}");
+        }
+        assert!(free([0, 0, -300]).zoom < 1., "lift: closer");
+        assert!(free([0, 0, 300]).zoom > 1., "press: further");
+        assert!(free([0, -300, 0]).up < 0. && free([0, -300, 0]).zoom == 1.);
+        // Turning is unchanged.
+        assert!(step(axes([0; 3], [0, 0, 300]), &p, 0.05, false).yaw > 0.);
     }
 
     #[test]

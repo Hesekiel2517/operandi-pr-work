@@ -1,9 +1,9 @@
 //! Noise falloff Scale changes the noise under a live Scale tool
 //! (GitHub #16).
-use super::tests::box_app;
-use super::*;
 use crate::falloff_panel::{FalloffFields, FalloffP};
+use crate::tests::box_app;
 use crate::tool_form::{Bind, ToolFields};
+use crate::*;
 use operandi_core::NoiseFalloff;
 
 fn scale_key() -> &'static str {

@@ -24,6 +24,7 @@ Materials	4
   Circle
   Ellipse
   Partial
+  Within Selection
 Close Loop	Shift+]
 Grow	Shift+ArrowUp
 Shrink	Shift+ArrowDown
@@ -68,6 +69,7 @@ Materials	4
   Circle
   Ellipse
   Partial
+  Within Selection
 Close Loop	Shift+]
 Grow	Shift+ArrowUp
 Shrink	Shift+ArrowDown
@@ -112,6 +114,7 @@ Materials	4
   Circle
   Ellipse
   Partial
+  Within Selection
 Close Loop	Shift+]
 Grow	Shift+ArrowUp
 Shrink	Shift+ArrowDown
@@ -156,24 +159,25 @@ Materials	4
   Circle
   Ellipse
   Partial
-Close Loop	Shift+] (greyed: Drop or Cancel the active tool first)
-Grow	Shift+ArrowUp (greyed: Drop or Cancel the active tool first)
-Shrink	Shift+ArrowDown (greyed: Drop or Cancel the active tool first)
-Loop	L (greyed: Drop or Cancel the active tool first)
-Ring	Alt+L (greyed: Drop or Cancel the active tool first)
-Next Loop	ArrowRight (greyed: Drop or Cancel the active tool first)
-Previous Loop	ArrowLeft (greyed: Drop or Cancel the active tool first)
-Select All	Alt+Shift+A (greyed: Drop or Cancel the active tool first)
-Invert	[ (greyed: Drop or Cancel the active tool first)
-Connected	] (greyed: Drop or Cancel the active tool first)
-Invert Connected (greyed: Drop or Cancel the active tool first)
-Convert to Vertices	Alt+1 (greyed: Drop or Cancel the active tool first)
-Convert to Edges	Alt+2 (greyed: Drop or Cancel the active tool first)
-Convert to Polygons	Alt+3 (greyed: Drop or Cancel the active tool first)
-Boundary (greyed: Drop or Cancel the active tool first)
-Select More	ArrowUp (greyed: Drop or Cancel the active tool first)
-Select Less	ArrowDown (greyed: Drop or Cancel the active tool first)
-Select Between	Shift+G (greyed: Drop or Cancel the active tool first)
+  Within Selection
+Close Loop	Shift+]
+Grow	Shift+ArrowUp
+Shrink	Shift+ArrowDown
+Loop	L
+Ring	Alt+L
+Next Loop	ArrowRight
+Previous Loop	ArrowLeft
+Select All	Alt+Shift+A
+Invert	[
+Connected	]
+Invert Connected
+Convert to Vertices	Alt+1
+Convert to Edges	Alt+2
+Convert to Polygons	Alt+3
+Boundary
+Select More	ArrowUp
+Select Less	ArrowDown
+Select Between	Shift+G
 ## item: Select
 Vertices	1
 Edges	2
@@ -200,6 +204,7 @@ Materials	4
   Circle
   Ellipse
   Partial
+  Within Selection
 Close Loop	Shift+]
 Grow	Shift+ArrowUp
 Shrink	Shift+ArrowDown
@@ -244,6 +249,7 @@ Materials	4
   Circle
   Ellipse
   Partial
+  Within Selection
 Close Loop	Shift+] (greyed: Drop or Cancel the active tool first)
 Grow	Shift+ArrowUp (greyed: Drop or Cancel the active tool first)
 Shrink	Shift+ArrowDown (greyed: Drop or Cancel the active tool first)
@@ -288,6 +294,7 @@ Materials	4 (greyed: Finish the open dialog, menu or drag first)
   Circle (greyed: Finish the open dialog, menu or drag first)
   Ellipse (greyed: Finish the open dialog, menu or drag first)
   Partial (greyed: Finish the open dialog, menu or drag first)
+  Within Selection (greyed: Finish the open dialog, menu or drag first)
 Close Loop	Shift+] (greyed: Finish the open dialog, menu or drag first)
 Grow	Shift+ArrowUp (greyed: Finish the open dialog, menu or drag first)
 Shrink	Shift+ArrowDown (greyed: Finish the open dialog, menu or drag first)
@@ -332,6 +339,7 @@ Materials	4
   Circle
   Ellipse
   Partial
+  Within Selection
 Close Loop	Shift+]
 Grow	Shift+ArrowUp
 Shrink	Shift+ArrowDown

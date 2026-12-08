@@ -1,9 +1,9 @@
 //! PART-002/003 Polygon Set Part dialog and command route. Typing and list
 //! choice change only this modal's draft; OK, Return and `poly.setPart <name>`
 //! dispatch the one shared core operation (`Command::SetPart`).
-use super::*;
+use crate::*;
 
-pub(super) struct SetPartDialog {
+pub(crate) struct SetPartDialog {
     /// Eligible target captured at open; commit refuses if it went stale.
     target: PartTarget,
     form: form::Dialog,
@@ -12,7 +12,7 @@ pub(super) struct SetPartDialog {
 #[cfg(test)]
 impl SetPartDialog {
     /// The Name field's text.
-    pub(super) fn name(&self) -> &str {
+    pub(crate) fn name(&self) -> &str {
         self.form.values.text("name")
     }
 }
@@ -51,7 +51,7 @@ fn starting_name(
 impl Operandi {
     /// Panel row, bare `poly.setPart` and the input-map action share this.
     /// An ineligible context is refused before any modal or draft change.
-    pub(super) fn open_set_part(&mut self) {
+    pub(crate) fn open_set_part(&mut self) {
         if self.set_part.is_some() {
             return;
         }
@@ -78,7 +78,7 @@ impl Operandi {
     }
     /// One Set Part dispatch. Field drafts of other panels are neither
     /// confirmed nor discarded (see `run`). Returns false on refusal.
-    pub(super) fn assign_part(&mut self, name: String, expected: Option<PartTarget>) -> bool {
+    pub(crate) fn assign_part(&mut self, name: String, expected: Option<PartTarget>) -> bool {
         if let Err(e) = validate_part_name(&name) {
             self.status = e;
             return false;
@@ -99,7 +99,7 @@ impl Operandi {
         };
         true
     }
-    pub(super) fn set_part_dialog(&mut self, ctx: &Context) {
+    pub(crate) fn set_part_dialog(&mut self, ctx: &Context) {
         let Some(mut dialog) = self.set_part.take() else {
             return;
         };

@@ -22,6 +22,11 @@ windows-sys 0.52 directly on Windows (same version and features winit already
 uses) and turns on objc2-app-kit's `NSScreen` feature on macOS, to list the
 screens. No new crate.
 
+The graphics-memory watch on DirectX 12 (2026-12-06, `gpu_memory.rs`
+`dx12_sample`) names windows 0.58.0 (MIT OR Apache-2.0) directly on
+Windows with its `Win32_Graphics_Dxgi` feature, the version wgpu-hal
+already uses, to name DXGI's memory segment groups. No new crate.
+
 The environment picture in the 3D view (HDRI, 2026-11-12) names half 2.7.1
 (MIT OR Apache-2.0) directly for its Rgba16Float texture; it was already in
 the tree through exr. No new crate.
@@ -46,6 +51,14 @@ Apache-2.0, Emil Ernerfeldt and the egui contributors) is vendored in
 main row, which upstream discards. The workspace uses it through
 `[patch.crates-io]`; the version and licence are unchanged, and its MIT text
 is kept beside it.
+
+macOS window resize (2026-12-07, #748): eframe 0.33.3 (MIT OR Apache-2.0,
+Emil Ernerfeldt and the egui contributors) is vendored in `vendor/eframe`
+with a one-line patch (`operandi.patch`, explained in `OPERANDI-PATCH.md`):
+a window move no longer ends a resize, so dragging the main window's left
+edge on macOS keeps the picture in step with the edge. Used through
+`[patch.crates-io]` and left out of the workspace's own lint and test runs;
+the version and licence are unchanged, and its MIT text is kept beside it.
 
 The workspace layout crate (operandi-layout, 2026-11-03) adds egui_tiles
 0.14.1 for splits, tabs and drag-and-drop docking, with its dependencies
@@ -77,6 +90,15 @@ the tree through image, pinned `=1.74.2` with default features off (no
 rayon), to write OpenEXR multilayer files with Cryptomatte metadata.
 operandi-cycles now uses serde_json (workspace version) to read Cycles'
 Cryptomatte manifests. No new crate.
+
+The Windows allocator (2026-12-05, branch windows-allocator) makes
+operandi-app depend on mimalloc 0.1.52 with libmimalloc-sys 0.1.49 (both
+MIT; Microsoft's mimalloc, built from the source the crate carries), on
+Windows only, default features off.
+
+Mapped reads of big scene files (2026-12-06, branch read-mapped) make
+operandi-files depend directly on memmap2 0.9.12 (MIT OR Apache-2.0),
+already in the tree through the windowing crates. No new crate.
 
 Heavy meshes on every core (2026-11-24, branch heavy-mesh-speed) make
 operandi-core and operandi-app depend directly on rayon 1.12.0 (MIT OR
@@ -115,6 +137,17 @@ pkg-config (MIT OR Apache-2.0) were already in the tree. No 3Dconnexion SDK
 or framework file is used or bundled. On macOS, libloading 0.8.9 (ISC,
 already in the tree through wgpu) loads the 3DxWare client framework at
 run time when the user has installed it.
+
+Pure-Rust USD reader prototype (2026-12-01, branch usd-rust-reader, USD
+roadmap step 7, #231): openusd 0.9.0 and openusd-schemas 0.9.0 (both MIT,
+<https://github.com/mxpv/openusd>), optional in `operandi-usd` behind the
+`usd-reader-rs` feature and off in every default build. They bring 25
+more crates new to the tree, all under MIT, Apache-2.0 or a choice that
+includes one of them (Unlicense OR MIT, CC0-1.0 OR MIT-0 OR Apache-2.0),
+among them logos, lz4_flex, zip, derive_more and strum; openusd-build is
+their build-time schema generator. No C++ and no
+OpenUSD code; the crates are their authors' own Rust implementation of the
+USD file formats and composition.
 
 One transitive dependency, block 0.1.6 (through Metal bindings), emits a future Rust
 compatibility warning; the current build passes. Milestone 1 had no authored unsafe Rust or FFI. Milestone 1.1 adds one bounded macOS termination adapter, described below.
@@ -287,6 +320,7 @@ compatibility warning; the current build passes. Milestone 1 had no authored uns
 | libc | 0.2.191 | MIT OR Apache-2.0 | [source](https://github.com/rust-lang/libc) |
 | libloading | 0.8.9 | ISC | [source](https://github.com/nagisa/rust_libloading/) |
 | libm | 0.2.16 | MIT | [source](https://github.com/rust-lang/compiler-builtins) |
+| libmimalloc-sys | 0.1.49 | MIT | [source](https://github.com/purpleprotocol/mimalloc_rust) |
 | libredox | 0.1.25 | MIT | [source](https://gitlab.redox-os.org/redox-os/libredox.git) |
 | linux-raw-sys | 0.12.1 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | [source](https://github.com/sunfishcode/linux-raw-sys) |
 | linux-raw-sys | 0.4.15 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | [source](https://github.com/sunfishcode/linux-raw-sys) |
@@ -299,6 +333,7 @@ compatibility warning; the current build passes. Milestone 1 had no authored uns
 | memmap2 | 0.9.12 | MIT OR Apache-2.0 | [source](https://github.com/RazrFalcon/memmap2-rs) |
 | memoffset | 0.9.1 | MIT | [source](https://github.com/Gilnaa/memoffset) |
 | metal | 0.32.0 | MIT OR Apache-2.0 | [source](https://github.com/gfx-rs/metal-rs) |
+| mimalloc | 0.1.52 | MIT | [source](https://github.com/purpleprotocol/mimalloc_rust) |
 | miniz_oxide | 0.8.9 | MIT OR Zlib OR Apache-2.0 | [source](https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide) |
 | miniz_oxide | 0.9.1 | MIT OR Zlib OR Apache-2.0 | [source](https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide) |
 | moxcms | 0.8.1 | BSD-3-Clause OR Apache-2.0 | [source](https://github.com/awxkee/moxcms.git) |
@@ -578,6 +613,13 @@ The shared icon renderer uses resvg 0.48.1 with all default features disabled.
 Only bundled admitted SVG paths/gradients are rendered; no fonts, external
 images, runtime network loading or system-font scanning is needed. This keeps
 editable SVG artwork intact and avoids a bespoke, incomplete SVG interpreter.
+
+## SVG import — 2026-12-01
+
+Core's SVG import (`interchange/svg_read.rs`, issue #267) reads files with
+usvg 0.48.1 (Apache-2.0 OR MIT), the same version resvg already brings in,
+with default features off and only `svgz` on. No text shaping, fonts or
+external images: text and images are listed in the import report instead.
 Raster sizes follow drawable scale and textures are cached per egui context.
 The new dependency closure below is from locked cargo metadata; license texts
 are retained under `docs/licenses/<crate>-<version>/`. No project license is chosen.
@@ -674,6 +716,14 @@ Cargo.lock.
 folder picker (macOS NSOpenPanel/NSSavePanel; native dialogs on Windows and
 Linux too, untested there). On macOS it adds only `block2` 0.6.2 (MIT); the
 other AppKit bindings were already in use. Exact versions are in Cargo.lock.
+
+Online-only Dropbox files (2026-11-29): rfd 0.17.2 (MIT, Bartłomiej Maryńczak and
+the rfd contributors) is vendored in `vendor/rfd` with a small patch
+(`operandi.patch`, explained in `OPERANDI-PATCH.md`): when the macOS panel
+answers OK without a file URL, it resolves to no answer instead of
+panicking in the panel's callback, which crashed the app. The workspace uses
+it through `[patch.crates-io]`; the version and licence are unchanged, and
+its MIT text (`LICENSE`) is kept beside it.
 
 `operandi-core` adds three crates for interchange import/export (2026-11-02):
 `gltf` 1.4.1 (MIT OR Apache-2.0; with `gltf-json`/`gltf-derive` 1.4.1, same
@@ -793,6 +843,28 @@ none of it. Its licence, contributor list and the licences of the parts
 inside it (MikkTSpace, sky model, OSL shader code) are in
 `docs/licenses/cycles/`.
 
+**GPU kernels on Linux and Windows** (2026-12-01): when the build machine
+has the compilers, `scripts/build-cycles.sh` compiles Cycles' own
+(Apache-2.0) kernel sources for NVIDIA cards with nvcc from NVIDIA's CUDA
+Toolkit, and for AMD cards with hipcc from AMD's ROCm / HIP SDK (MIT and
+Apache-2.0 LLVM), and ships the results in `share/cycles/lib`. Only that
+compiled output ships; no CUDA or ROCm file is copied in. NVIDIA's CUDA
+licence lets programs distribute what nvcc compiles. At run time Cycles
+loads the graphics driver's own libraries (`libcuda` / `nvcuda.dll`,
+`libamdhip64` / `amdhip64.dll`) from the user's system, the way Blender
+does, as GPL v3's system library rule allows.
+
+**OptiX** (NVIDIA's ray tracing API, same date): the CUDA build also
+compiles Cycles' OptiX kernels against NVIDIA's OptiX 8.0 headers
+(<https://github.com/NVIDIA/optix-dev>, downloaded at build time, never
+committed or shipped as files). Those headers come under NVIDIA's "Software
+Developer Kits, Samples and Tools License Agreement", which lets their
+compiled form ship inside a product but also says they mustn't be used in a
+way that makes them subject to an open source licence. Blender ships OptiX
+the same way; the maintainer chose to follow it (2026-12-01).
+`OPERANDI_CYCLES_OPTIX=0` builds without it. The OptiX runtime itself is
+part of NVIDIA's driver on the user's machine.
+
 The viewport's drawing of node graph layers (MaterialX stage 5,
 2026-11-20) rewrites some of Cycles' kernel sums in Operandi's own
 source, in every build: `operandi-core/src/materials/cycles_noise.rs` (hashes,
@@ -880,6 +952,13 @@ no Pixar or OpenUSD branding. `crates/operandi-usd` links it only with
 `--features usd`, which macOS QA builds turn on by default since USD import
 (2026-11-18); plain `cargo` builds contain none of it.
 
+The bridge also ships two resource-only OpenUSD plugins from the same
+pack, `usdShaders` (the UsdPreviewSurface shader definitions) and
+`sdrGlslfx` (2026-11-30, issue #226), same licence. The cloud CI job
+`USD conformance` installs **usd-core** 26.11 from PyPI (Pixar's OpenUSD
+Python build, TOST-1.0) to run `scripts/usd-conformance-check.py`; it is a
+test tool only, never shipped or linked.
+
 `crates/operandi-usd/bridge/blender/` is adapted from Blender's USD exporter
 (`source/blender/io/usd/intern/usd_writer_mesh.cc`, `usd_writer_material.cc`,
 `usd_writer_camera.cc`, `usd_writer_light.cc`, `usd_light_convert.cc`,
@@ -928,6 +1007,28 @@ OpenUSD's plugin descriptions for Storm and its image readers and writers
 (`usd-plugins/`, TOST-1.0) and **MaterialX** 1.39.4's standard node
 library (`materialx/libraries/`, Apache-2.0, text in
 `docs/licenses/native/materialx-1.39.4/`).
+
+## Helper skills (2026-12-06, `.claude/skills`)
+
+`diagnosing-bugs`, `handoff` and `wait-what` are adapted from
+[mattpocock/skills](https://github.com/mattpocock/skills) (MIT, Copyright (c)
+2026 Matt Pocock; text in `LICENSES/MIT-mattpocock-skills.txt`), with
+Operandi's own rules added. They are prompt text and one shell template, not
+linked code. `.agents/skills` is a symlink to `.claude/skills`, so Codex and
+Claude read the same files.
+
+## Arnold (its own kit, never shipped with Operandi; 2026-12-01)
+
+Arnold support is a separate kit, **operandi-kit-arnold** (its own
+repository, Apache-2.0), not part of Operandi. That kit builds Autodesk's
+**arnold-usd** (github.com/Autodesk/arnold-usd, tag Arnold-7.5.4.0,
+**Apache-2.0**): only its Hydra render delegate (`hdArnold`) and shader
+registry (`nodeRegistryArnold`), with its licence beside them. The user
+installs **Arnold** itself (closed source, Autodesk's licence) from
+Autodesk; the Hydra kit's helper loads it from the folder in Preferences
+> Rendering. Neither arnold-usd nor Arnold is in Operandi's repository,
+releases or test builds; `scripts/bundle-dev.sh` copies nothing of
+Arnold's.
 
 ## Booleans (2026-11-11, `operandi-core/src/slicing/boolean.rs`)
 
@@ -1038,10 +1139,33 @@ counts, and its guide symmetry, from `Presets/Rigs/Biped.lxp`,
 `modules/spine.py`, `modules/base_twist.py`, `rs/guide_symmetry.py` and
 `rs/naming_schemes/standard.py`; the file carries the MIT notice.
 Phase 2 step 1, `acs3_controllers.rs` (also with the notice): the Biped
-preset's FK controllers (which joints, names, chains, shape kinds). Its
+preset's FK controllers (which joints, names, chains, shape kinds).
+Phase 2 step 2, `acs3_spline_spine.rs` (also with the notice): the Biped
+preset's Spine rig (Lower and Upper controllers, Tweaks, the Upper and
+Lower Item Influences with their linear falloffs, the output chain's
+Direction Constraints and up points, the chest output's turn), rebuilt
+from the preset's items and channel links with Operandi's own
+constraints. Its
 compiled plug-ins are not used, and nothing from the Modo SDK it builds
 against. Not a crate dependency. Credited in About, the Auto Rig tooltip,
 AUTHORS.md and the guide's Auto Rig page.
+Phase 2 step 3, `acs3_ik.rs` (also with the notice): the Biped preset's
+Leg and Arm IK set-ups (reverse foot pivots, ankle goal, poles, Hand IK
+controller, the legs-IK / arms-FK defaults).
+Phase 2 step 4, `acs3_ikfk.rs` (also with the notice): the IK/FK
+switcher and its matching (`rs/ikfk.py`).
+
+## qk screws (2026-11-30, Screw op; GitHub #185)
+
+The Screw Mesh Stack op (`operandi-core/src/meshops/meshop_screw.rs`,
+`screw_parts.rs`, `screw_heads.rs`, `screw_marks.rs`, `screw_catalog.json`)
+is ported from **qk screws 3.0**, part of Leonard's own qk CAD kit
+(Quadratkollektiv, version 1.66.6), contributed by its author under
+Operandi's licence. Ported: the catalog, the ISO thread body, the
+procedural and hex heads, nut, washer and standoff shells and the stroke
+font for markings. Not ported: its modelled OBJ heads, its Shader Tree
+material setup and its batch exporter. Nothing from the Modo SDK or
+Foundry. Not a crate dependency.
 
 ## Curve fitting from VectorCraft (2026-11-17)
 
@@ -1092,7 +1216,7 @@ only, no code.
 
 ## Python scripting (2026-11-22, `crates/operandi-python`)
 
-Python scripting (preview) embeds CPython through PyO3 (pyo3, pyo3-ffi,
+Python scripting embeds CPython through PyO3 (pyo3, pyo3-ffi,
 pyo3-macros, pyo3-build-config: MIT OR Apache-2.0; target-lexicon:
 Apache-2.0 WITH LLVM-exception, a build-time helper). They are used only
 with the `python` feature; without it the crate builds with no Python.
@@ -1110,6 +1234,26 @@ Unsafe Rust: `operandi-python/src/embed.rs` starts the interpreter with an
 isolated `PyConfig` and uses `PyThreadState_SetAsyncExc` for Stop; each
 block carries its safety reason.
 
+
+## Cable ops from qkCableKit (2026-11-28, `operandi-core/src/cable`)
+
+The Cable Geometry, Cable Grow and Cable Sim ops (`meshops/meshop_cable_geometry.rs`,
+`meshops/meshop_cable_grow.rs`, `meshops/meshop_cable_sim.rs`) and their core in `cable/cable_*.rs` are
+ported from qkCableKit, Leonard Billeke's own kit
+for Modo (github.com/Hesekiel2517/qkCableKit at commit
+9e0f9c2fb962b72cd5068806b80fdfbe824a3485; Copyright (c) 2026 Leonard Billeke; MIT). The
+numpy geometry code (`libs/qkcable/geo`) and the growth code
+(`libs/qkgrow`) were translated to Rust with the same algorithms, and so
+was the simulation (`libs/qkcable`: graph, newton, pins, collider, driver,
+cacheio, growth; the dense solve is hand-written Gaussian elimination
+instead of numpy's); the MIT notice is kept in `docs/licenses/qkcablekit/LICENSE`
+and named at the top of every ported file. The kit's Modo glue (`lxserv`,
+`qkcable_modo`) was not copied: the ops read and write Operandi's mesh and
+scene in their own way, and Cable Sim keeps its bake in the scene instead of
+a cache file. No Foundry or SDK code is involved; the kit's own credits
+(rotation minimizing frames after Wang, Jüttler, Zheng and Liu, ACM TOG
+27(1), 2008) carry over. numpy, which the kit bundles, isn't used. No new
+crate.
 
 ## glTF stage 1 import (2026-11-28, `operandi-core/src/interchange/gltf_scene.rs`)
 
@@ -1180,6 +1324,25 @@ Oblique, Bold Oblique), ships inside core (`typeop/fonts/`). Bitstream Vera
 licence with DejaVu's public-domain changes, GPL-compatible; text in
 `docs/licenses/DejaVu-fonts/LICENSE`.
 
+### TypeOp additions (2026-11-30): hyphenation, Lora, .docx
+
+- Hyphenation (`typeop/typeop_hyphen.rs`) reads LibreOffice/Hunspell
+  pattern files with Liang's method, written anew (no Pyphen or libhyphen
+  code). Shipped pattern files, each with its README in
+  `docs/licenses/hyphenation/`: `hyph_de_DE.dic` (LGPL 2 or later; from
+  the TeX tables, LPPL), `hyph_en_US.dic` (BSD-style / TeX hyphen.tex
+  terms, unmodified file name), `hyph_fr.dic` (LGPL), `hyph_es.dic`
+  (GPL-3.0+ / LGPL-3.0+ / MPL-1.1, used under GPL-3.0+) and
+  `hyph_it_IT.dic` (LGPL). All GPL-3.0-compatible; taken from the TypeOp
+  kit's bundled set.
+- Lora variable font (`typeop/fonts/Lora-Variable.ttf`), SIL Open Font
+  Licence 1.1 (`docs/licenses/Lora-font/LICENSE`), as the TypeOp kit
+  ships it. Fonts under the OFL may be bundled with software of any
+  licence; the font itself stays OFL.
+- `.docx` reading (`typeop/typeop_docx.rs`) follows the kit's
+  `docx_import.py` (MIT) with the zip reader and roxmltree already in the
+  tree. No new crate.
+
 ## Yoshiaki Tazaki's kits (2026-11-28, branch taz-kits)
 
 Ported with the author's agreement from https://github.com/tazee. Only the
@@ -1205,6 +1368,32 @@ its source and keeps its notice.
   (weights from geodesic distance); the solver is written from the paper
   K. Crane, C. Weischedel, M. Wardetzky, "Geodesics in Heat", ACM TOG 32(5),
   2013. No libigl code is used.
+- Straight Skeleton (`polygons/skeleton_tool.rs`, `polygons/straight_skeleton.rs`):
+  only the idea of the skeleton kit at 8489fb4 (GPL-3.0; its modes and
+  options). The kit gets the skeleton from CGAL; here it is written from the
+  papers O. Aichholzer, F. Aurenhammer, D. Alberts, B. Gärtner, "A Novel
+  Type of Skeleton for Polygons", J.UCS 1(12), 1995, and P. Felkel, Š.
+  Obdržálek, "Straight Skeleton Implementation", SCCG 1998. No kit or CGAL
+  code is used and no dependency is added.
+
+Second batch (2026-11-30, branch taz-kits-2):
+
+- Part Action Center (`transforms/part_action_center.rs`): PartActionCenter
+  at 64b9929, MPL-2.0 (part sources and box positions).
+- Smooth's Curvature Flow method (`deformers/laplacian_smooth.rs`): laplacian
+  at 81d80ba, MPL-2.0 (implicit cotangent smoothing, mass recomputed per
+  step, falloff blend, closed pieces refitted to their old size). The kit
+  calls libigl (MPL-2.0) and Eigen; neither is used: the solver is written
+  from M. Desbrun, M. Meyer, P. Schröder, A. Barr, "Implicit Fairing of
+  Irregular Meshes using Diffusion and Curvature Flow", SIGGRAPH 1999, with
+  faer (already listed).
+- Lasso Within Selection (`operandi-app/src/viewport/within_lasso.rs`):
+  SelectWithinSelection at 697d2ce, MPL-2.0.
+- Subdivide's Loop method (`polygons/loop_subdivide.rs`): only the idea of
+  the subdivide kit (b9b3e73, Apache-2.0, which calls OpenSubdiv); the
+  rules are written from C. Loop, "Smooth Subdivision Surfaces Based on
+  Triangles", MSc thesis, University of Utah, 1987. No kit or OpenSubdiv
+  code is used, so the file is Operandi's own (GPL-3.0-or-later).
 
 The MPL-2.0 files carry the MPL header; the licence text is in
 `LICENSES/MPL-2.0.txt`. MPL-2.0 is file-level copyleft and compatible with
@@ -1262,3 +1451,71 @@ whose notices are kept here:
 - Copyright (c) 2026 Leonard Billeke (PassMonkey, MIT)
 
 Source: https://github.com/Hesekiel2517/passmonkey (LICENSE). No new crate.
+
+## Python Mesh Op sandbox from pyMop (2026-11-30, `operandi-python/src/meshop_runtime.py`)
+
+The Python Mesh Op's sandbox follows the design of pyMop's `sandbox.py`
+(Python Mesh Operator for Modo, version 2.7.2; Copyright (c) 2020
+ShawnFrueh; MIT): an explicit namespace, builtins without the escape
+hatches, a guarded `__import__` with an allow list, and static refusal of
+double-underscore attribute access. Its module allow list and removed
+builtins are taken from it (pruned: no Modo modules, no `time`). The code
+is rewritten for Operandi; nothing of pyMop's Modo mesh API, operator,
+editor, utilities or AI glue is used, and the shipped example scripts
+(`operandi-core/src/meshops/python_presets/`) are new, written for
+Operandi's own `run(mesh, channels)` API. The MCP tools (`pymeshop_*`,
+`operandi-mcp/src/pymeshop.rs`) follow the shape of pyMop's agent loop
+(list, get, validate, set code, channels, presets), again rewritten. The
+MIT text is in `LICENSES/MIT-pyMop.txt` and at the top of
+`meshop_runtime.py`. No new crate.
+
+## Convert to Instancer from h3d_propagate_tools (2026-11-30, `operandi-core/src/duplication/best_fit.rs`)
+
+`best_fit.rs` (the best-fit rigid transform with one uniform scale, the
+Jacobi eigen-solver, point sampling and the copy checks: same point count,
+fit error against a tolerance, mirrors refused) is ported from the
+h3d_propagate_tools Modo kit, version 2.1 (`scripts/fit_utils.py`,
+`scripts/mesh_fit.py`), from Python to Rust and glam. Nothing of the kit's
+Modo glue (`lx`, `modo` modules) is used. Copyright (c) 2025-2026 Dmytro
+Holub; Copyright (c) 2026 Leonard Billeke (the 2026 update the two ported
+files belong to). MIT, confirmed by Dmytro Holub on 2026-11-30. The MIT text is in `LICENSES/MIT-h3d_propagate_tools.txt`;
+the notice is at the top of the file and in `NOTICE`. Thank you, Dmytro.
+No new crate.
+
+## Physics stage 0 (2026-12-05, `crates/operandi-physics`)
+
+Leo's physics crate, from Jason's physics handoff spec (answers 3 and 4).
+Nothing in Operandi links it yet; the app takes it behind a `physics`
+feature after the feature freeze.
+
+- **rapier3d 0.36.1** (Apache-2.0, `LICENSES/Apache-2.0.txt`): the rigid-body
+  solver through stage 1, with `enhanced-determinism` (same result on every
+  machine) and `serde-serialize` (checkpoints hold its whole state).
+- **parry3d 0.31.1** (Apache-2.0): Rapier's collision library; used directly
+  from stage 1 (convex hulls and decomposition).
+- **postcard 1.2.0** (MIT OR Apache-2.0): the binary form of a solver
+  checkpoint.
+- **zstd 0.13.6**, zstd-safe 7.4.2 (BSD-3-Clause), zstd-sys 2.2.0+zstd.1.6.0
+  (BSD-3-Clause AND BSD-2-Clause; builds the zstd C library with `cc`,
+  already in the tree): `.opsim` chunk compression.
+- Pulled in by Rapier and Parry: approx 0.5.1, nalgebra 0.35.0,
+  nalgebra-macros 0.3.0, simba 0.10.2 (Apache-2.0); glam 0.31.1 and 0.33.12,
+  glamx 0.3.1, matrixmultiply 0.3.11, rawpointer 0.2.1, num-bigint 0.4.8,
+  num-derive 0.5.1, num-integer 0.1.47, num-rational 0.4.2, typenum 1.20.1,
+  downcast-rs 2.0.2, ena 0.14.4, rstar 0.13.1, serde_arrays 0.2.0,
+  profiling-procmacros 1.0.18 (MIT OR Apache-2.0); wide 1.7.1, safe_arch
+  1.2.0 (Zlib OR Apache-2.0 OR MIT). By postcard: cobs 0.3.0,
+  embedded-io 0.4.0 and 0.6.1, heapless 0.8.0, hash32 0.3.1 (MIT OR
+  Apache-2.0).
+
+**aisPhysics 0.23.9** (a Modo kit in Python; Copyright (c) 2026
+Leonard Billeke; MIT, text in `LICENSES/MIT-aisPhysics.txt`, named in
+`NOTICE` and at the top of each ported file). Ported: the frame stepper with
+checkpoints and the stop that leaves a resume point (`live.py`, FrameStepper
+and LiveSession.stop) into `simulation.rs`, the result cache with
+nearest-checkpoint lookup (`cache.py`, SimCache) into `cache.rs`, the
+box / sphere detection (`solver_bullet.py`, `_primitive_from_verts`) into
+`fit.rs`, and the key thinning (`keythin.py`, simplify) into `bake.rs`. Not
+ported: its pybullet solver, its Modo glue (`lx`, `lxifc`, `lxserv/`), its
+Modo channel names and `psample.py`. The cache file format is new
+(`.opsim`, docs/FILE_FORMATS.md), not the kit's JSON.

@@ -2,6 +2,8 @@
 # Protractor
 
 **Protractor** measures the angle between two arms that meet at a centre.
+Its centre and arm ends snap to points of your meshes, and with snapping on
+also to whatever the snapping options snap to.
 
 ![A protractor at a top corner of a 2 m cube, reading 90 degrees, with its Tool Properties](../images/protractor.png)
 

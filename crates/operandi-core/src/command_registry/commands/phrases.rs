@@ -20,10 +20,12 @@ pub(super) const COMMANDS: &[Entry] = &[
         .undo(),
     action("Delete Item Forward", Items, "Deletes the selection (forward delete key).")
         .operandi().undo(),
+    // KD-03: the "Items:" names are their Items-mode keys (Ctrl+D,
+    // Ctrl+Alt+D), apart from Ctrl+D's Reset Tool Attributes elsewhere.
     action("Duplicate Hierarchy", Items, "Copies each selected item with all its children, keeping the links; the copies are selected.")
-        .operandi().undo(),
+        .aliases(&["Items: Duplicate Hierarchy"]).operandi().undo(),
     action("Duplicate Item", Items, "Copies the selected item in place, named Name (2), and selects the copy.")
-        .operandi().undo(),
+        .aliases(&["Items: Duplicate"]).operandi().undo(),
     action("New Mesh", Items, "Adds an empty mesh.")
         .operandi().undo(),
     action("Merge Instance", Items, "Bakes the selected mesh's one instance back into it, placed where the instance is; the instance item goes (missing-tools-g3 MT12).")
@@ -32,6 +34,10 @@ pub(super) const COMMANDS: &[Entry] = &[
         .operandi().undo(),
     action("Freeze Instancer", Items, "Turns the selected Instancer into a group of instance items, one per copy, at the same places; the Instancer and its point cloud go (missing-tools-g8 RP-5).")
         .aliases(&["Freeze Replicator"]).operandi().undo(),
+    action("Assign Instance Ids", Items, "Gives each point of the selected Instancer's point cloud a stable instance id (the Replica Id map), so copies keep their random values and density when points are added, deleted or reordered.")
+        .aliases(&["Assign Replica Ids"]).operandi().undo(),
+    action("Convert to Instancer", Items, "Turns the other selected meshes that are copies of the primary selected mesh (same points, moved, turned or uniformly scaled, also when baked into the vertices) into one Instancer of it with a point per copy; mirrored or different meshes stay as they are.")
+        .aliases(&["Convert to Replicator"]).operandi().undo(),
     action("Flip", Modeling, "Reverses the selected polygons.")
         .modo("poly.flip").undo(),
     action("Flip It", Modeling, "Mirrors the selected polygons across an axis through the selection's centre, facing out; with no axis, asks for one.")
@@ -96,6 +102,15 @@ pub(super) const COMMANDS: &[Entry] = &[
         .modo("tool.set SizeAbsolute on").tool(),
     action("Advanced Handles", Tools, "Sets the tool handle style to Advanced.")
         .modo("tool.handleStyle advanced").ui(),
+    // KD-04: the handle keys (-, =, 0, Ctrl+0).
+    action("Smaller Handles", Tools, "Makes the tool handles one step smaller (-).")
+        .operandi().ui(),
+    action("Larger Handles", Tools, "Makes the tool handles one step larger (=).")
+        .operandi().ui(),
+    action("Toggle Handle Style", Tools, "Switches the tool handles between Basic and Advanced (0).")
+        .operandi().ui(),
+    action("Toggle Handles", Tools, "Hides the tool handles, or shows them again (Ctrl+0).")
+        .operandi().ui(),
     action("Set Material", Modeling, "Opens Set Material.")
         .modo("poly.setMaterial").ui(),
     action("Unify", Modeling, "Opens Unify Polygons.")
@@ -116,7 +131,7 @@ pub(super) const COMMANDS: &[Entry] = &[
         .operandi().ui(),
     action("Relax Mesh", Modeling, "Opens Relax Mesh: evens out the selected points (whole mesh with nothing selected); open borders stay put.")
         .operandi().aliases(&["Relax Mesh..."]).ui(),
-    // Taz' kits (heat_weight.rs, auto_part.rs). Bare, each opens its
+    // Taz' kits (heat_weight.rs, auto_part.rs, skeleton_tool.rs). Bare, each opens its
     // dialog; with arguments it runs at once.
     script("operandi.heatWeight", Modeling, "Writes a weight map falling off with the distance across the surface from the selection (heat method); bare, opens the dialog.")
         .aliases(&["Heat Weight..."])
@@ -128,6 +143,11 @@ pub(super) const COMMANDS: &[Entry] = &[
         .args(&[opt("distance", FLOAT, N, Some("0")), opt("space", ArgType::Choice(&["xz", "xy", "yz", "xyz"]), N, Some("xz")), opt("prefix", TEXT, N, Some("")), opt("random", BOOL, N, Some("true")), opt("seed", INT, N, Some("0"))])
         .example("operandi.autoPart distance:0.1 space:xyz random:false prefix:Part_")
         .operandi().undo(),
+    script("poly.skeleton", Modeling, "Straight Skeleton: replaces each flat piece of the selected polygons (all with none selected) by its skeleton, a hip roof, a skeleton-based inset, or adds offset copies; bare, opens the dialog.")
+        .aliases(&["Straight Skeleton..."])
+        .args(&[opt("mode", ArgType::Choice(&["skeleton", "roof", "inset", "offset"]), N, Some("skeleton")), opt("height", FLOAT, N, Some("0")), opt("scale", FLOAT, N, Some("100")), opt("offset", FLOAT, N, Some("0.1")), opt("shift", FLOAT, N, Some("0")), opt("steps", INT, N, Some("1"))])
+        .example("poly.skeleton mode:roof scale:50 height:0.2")
+        .operandi().undo(),
     script("sculpt.relaxMesh", Modeling, "Relax Mesh with these values and no dialog; bare, opens the dialog.")
         .args(&[
             opt("iter", INT, N, Some("5")),
@@ -136,6 +156,9 @@ pub(super) const COMMANDS: &[Entry] = &[
         .example("sculpt.relaxMesh iter:5 constrain:true")
         .undo(),
     action("UV Unwrap", Modeling, "Opens UV Unwrap (uv.unwrap; a dialog until the UV viewport exists).")
+        .operandi().ui(),
+    // UIC-225: the shared switch changes editor UI state.
+    action("Toggle UV Tear Off", Modeling, "Toggles the shared Tear Off setting for UV transforms.")
         .operandi().ui(),
     action("UV View", Modeling, "Shows UV space in the active view, or 3D again (UV spec v1.1 §4).")
         .operandi().ui(),

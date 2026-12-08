@@ -112,10 +112,12 @@ fn backdrop_preferences_fit_and_size_new_backdrops() {
     a.camera.distance = 123.;
     a.viewport_preferences.backdrop_fitting = false;
     a.frame(false);
-    assert_eq!(a.camera.distance, 123., "nothing else to frame");
+    // Nothing else to frame: the 2 m origin box (FE-01, #607).
+    let origin_box = a.camera.distance;
+    assert_ne!(origin_box, 123.);
     a.viewport_preferences.backdrop_fitting = true;
     a.frame(false);
-    assert_ne!(a.camera.distance, 123.);
+    assert_ne!(a.camera.distance, origin_box);
     operandi_core::user_defaults::set_current(Default::default());
 }
 
@@ -202,7 +204,10 @@ fn last_selected_action_center_comes_back() {
     a.editor.action_context.center = CenterMode::Origin;
     a.editor.action_context.axis = operandi_core::AxisOrientation::Workplane(2);
     a.remember_action_context();
-    assert_eq!(a.defaults_preferences.last_component_center, Center::Origin);
+    assert_eq!(
+        a.defaults_preferences.last_component_center,
+        Center::Rule(operandi_core::CentreRule::Origin)
+    );
     // ...and a new session starts with it.
     a.editor.action_context = Default::default();
     a.apply_tool_defaults();

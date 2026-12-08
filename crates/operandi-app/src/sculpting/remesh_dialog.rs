@@ -9,7 +9,7 @@
 //! and options still match, so the dialog and a typed command always give
 //! the same result. The dialogs start at the commands' last-used values,
 //! which typed commands share (UIC-95).
-use super::*;
+use crate::*;
 use operandi_core::remesh::{RemeshPrepared, remesh_mesh};
 use operandi_core::{CountMode, OctreeMode, OctreeOptions, RemeshOp, RetopoOptions, VoxelOptions};
 use std::sync::mpsc;
@@ -17,20 +17,20 @@ use std::sync::{Arc, Mutex, atomic::AtomicBool};
 
 /// Which dialog is open.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum RemeshKind {
+pub(crate) enum RemeshKind {
     Remesh,
     Retopo,
 }
 
 /// The open dialog.
-pub(super) struct RemeshDialog {
-    pub(super) kind: RemeshKind,
-    pub(super) form: form::Dialog,
+pub(crate) struct RemeshDialog {
+    pub(crate) kind: RemeshKind,
+    pub(crate) form: form::Dialog,
 }
 
 /// A remesh running on the worker thread.
-pub(super) struct RemeshJob {
-    pub(super) op: RemeshOp,
+pub(crate) struct RemeshJob {
+    pub(crate) op: RemeshOp,
     item: u64,
     revision: u64,
     cancel: Arc<AtomicBool>,
@@ -188,7 +188,7 @@ impl Operandi {
     /// Remesh... (the Edit tab and Sculpt rows, the menu, bare
     /// `sculpt.remesh` / `operandi.remesh`). `voxel` picks the Mode the
     /// dialog opens on.
-    pub(super) fn open_remesh(&mut self, kind: RemeshKind, voxel: Option<bool>) {
+    pub(crate) fn open_remesh(&mut self, kind: RemeshKind, voxel: Option<bool>) {
         if self.remesh.is_some() || self.remesh_job.is_some() {
             return;
         }
@@ -233,7 +233,7 @@ impl Operandi {
     }
 
     /// The dialog and the progress window, once per frame.
-    pub(super) fn remesh_dialogs(&mut self, ctx: &Context) {
+    pub(crate) fn remesh_dialogs(&mut self, ctx: &Context) {
         self.poll_remesh_job();
         if let Some(job) = &self.remesh_job {
             let progress = job.progress.lock().map(|p| *p).unwrap_or(0.);
@@ -312,7 +312,7 @@ impl Operandi {
     }
 
     /// Starts `op` on the active mesh on a worker thread.
-    pub(super) fn start_remesh(&mut self, op: RemeshOp) {
+    pub(crate) fn start_remesh(&mut self, op: RemeshOp) {
         if self.remesh_job.is_some() {
             self.status = "A remesh is already running".into();
             return;
@@ -395,7 +395,7 @@ impl Operandi {
     /// `mesh.retopo`, `sculpt.remesh` or `operandi.remesh` typed: bare
     /// opens the dialog; with arguments the command runs (on the worker,
     /// like OK). Returns false for other lines.
-    pub(super) fn remesh_command(&mut self, text: &str) -> bool {
+    pub(crate) fn remesh_command(&mut self, text: &str) -> bool {
         let words = match operandi_core::command_line::tokens(text) {
             Ok(w) => w,
             Err(_) => return false,

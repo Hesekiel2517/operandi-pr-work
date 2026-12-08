@@ -26,6 +26,26 @@ impl AxisLock {
     }
 }
 
+/// Which push zooms Perspective and the free Orthographic view (fixed
+/// views always zoom with Lift/Press). Lift/Press is a workaround for a
+/// cap whose push/pull doesn't arrive, and suits people who think of
+/// zoom as up and down; push/pull then pans up and down.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ZoomWith {
+    #[default]
+    PushPull,
+    LiftPress,
+}
+impl ZoomWith {
+    pub const ALL: [Self; 2] = [Self::PushPull, Self::LiftPress];
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::PushPull => "Push/Pull",
+            Self::LiftPress => "Lift/Press",
+        }
+    }
+}
+
 /// Per-motion direction flips.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields, rename_all = "camelCase")]
@@ -58,6 +78,8 @@ pub struct SpaceMousePreferences {
     /// slightly crooked push never tilts the horizon (a mouse orbit never
     /// does either).
     pub roll: bool,
+    /// Which push zooms (Perspective and Orthographic).
+    pub zoom_with: ZoomWith,
     pub invert: Invert,
     /// The keyboard shortcut each button presses (empty: none).
     pub buttons: Buttons,
@@ -129,6 +151,7 @@ impl Default for SpaceMousePreferences {
             dead_zone: 5,
             axes: AxisLock::All,
             roll: false,
+            zoom_with: ZoomWith::PushPull,
             invert: Invert::default(),
             buttons: Buttons::default(),
         }
@@ -184,6 +207,7 @@ mod tests {
             ..Default::default()
         };
         p.invert.twist = true;
+        p.zoom_with = ZoomWith::LiftPress;
         p.buttons.0[1] = "Cmd+F".into();
         p.save(&path).unwrap();
         assert_eq!(SpaceMousePreferences::load(&path), p);
@@ -191,6 +215,12 @@ mod tests {
         let text = String::from_utf8(fs::read(&path).unwrap()).unwrap();
         assert!(text.contains("\"deadZone\":12"), "{text}");
         assert!(text.contains("\"panX\":false"), "{text}");
+        assert!(text.contains("\"zoomWith\":\"LiftPress\""), "{text}");
+        // A file saved before Zoom With existed still loads.
+        fs::write(&path, br#"{"version":1,"speed":2}"#).unwrap();
+        let old = SpaceMousePreferences::load(&path);
+        assert_eq!((old.speed, old.zoom_with), (2., ZoomWith::PushPull));
+        p.save(&path).unwrap();
         assert!(text.contains("\"button2\":\"Cmd+F\""), "{text}");
         assert_eq!(p.buttons.get(1), Some("Cmd+F"));
         assert_eq!(p.buttons.get(0), None);

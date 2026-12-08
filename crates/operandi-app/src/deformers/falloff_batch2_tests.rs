@@ -1,9 +1,9 @@
 //! Falloff batch 2 (falloff spec 2026-11-15): Soft Selection, Element and
 //! Coplanar in Tool Properties and the viewport (FO-45, FO-47, FO-48).
-use super::tests::{box_app, draw};
-use super::*;
 use crate::falloff_panel::{FalloffFields, FalloffP};
+use crate::tests::{box_app, draw};
 use crate::tool_form::{Item, ToolFields, ToolForm};
+use crate::*;
 use operandi_core::{CoplanarFalloff, ElementFalloff, MixMode, SoftSelectionFalloff, TweakConnect};
 
 const SIZE: Vec2 = vec2(1440., 900.);

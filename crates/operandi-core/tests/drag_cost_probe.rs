@@ -30,7 +30,7 @@ fn move_preview_frame_cost() {
     e.dispatch(Command::NewMesh).unwrap();
     e.scene.active_mut().unwrap().mesh = mesh.into();
     e.scene.selection.mode = Mode::Vertex;
-    e.scene.selection.vertices = vec![n * (n + 1) / 2];
+    e.scene.selection.vertices = vec![n * (n + 1) / 2].into();
     e.dispatch(Command::Activate(Tool::Move)).unwrap();
     let t = std::time::Instant::now();
     let frames: usize = std::env::var("PROBE_FRAMES")

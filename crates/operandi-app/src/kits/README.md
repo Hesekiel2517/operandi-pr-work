@@ -1,0 +1,27 @@
+# `kits/`: kits in the app (app)
+
+The `operandi.kit.*` commands, loading kits at start-up, running kit
+commands, the install dialog and Kit Manager, the Kits menu and kit
+panels, and kit views (a view-area kind a kit adds). The kit contract and
+protocols are in core's [`kits/`](../../../operandi-core/src/kits/README.md).
+
+## Start here
+
+- `kit_commands.rs`: `operandi.kit.*` and start-up loading.
+- `kit_command_run.rs`: running kit commands.
+- `kit_manager.rs`: installing `.opkit` packages without typing.
+- `kit_ui.rs`: kit menus and panels, described as data.
+- `kit_view.rs`: kit views.
+- `kit_picture.rs`: keeps a broken kit picture from taking the app down.
+
+## Testing
+
+`kit_commands_tests.rs`, `kit_command_run_tests.rs`,
+`kit_manager_tests.rs`, `kit_reference_tests.rs`.
+
+## Gotchas
+
+- Kits describe forms; the app draws them (KIT-4). A kit never draws
+  pixels or runs code inside the app.
+- Anything a kit supplies (pictures, text, values) is untrusted input.
+  Fail gracefully, never panic.

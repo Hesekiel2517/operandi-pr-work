@@ -1245,6 +1245,11 @@ pub enum AnimRequest {
         size: Option<[u32; 2]>,
         /// Keep the frames beside the movie.
         keep: bool,
+        /// Record every `step`th frame (1: every frame); the movie plays
+        /// at the scene rate divided by it, so timing stays real.
+        step: u32,
+        /// Burn each frame's number into the movie's picture.
+        burn_in: bool,
     },
     /// Stop the running job.
     Cancel,

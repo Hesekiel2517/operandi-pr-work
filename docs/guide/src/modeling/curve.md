@@ -23,10 +23,17 @@
 | Name | What it does | Default |
 |---|---|---|
 | **Mode** | What a click does: **Add** points, **Edit** them, or **Delete** them. | Add |
+| **Number of Points** | How many points the curve has. Type a number to add points at the origin (or remove them from the end), then place each one with **Current Point** and **Position**. | the points you clicked |
 | **Current Point** | Which point the **Position** fields edit. | the last one |
 | **Position** | The current point's place (X, Y, Z). | where you clicked |
 | **Closed** | Joins the last point back to the first. | Off |
+| **Filled** | Adds a polygon over a closed curve's points. Greyed while the curve is open. | Off |
+| **Make UVs** | Gives the curve a UV map called Texture that runs from 0 to 1 along it; a filled curve's polygon gets a flat X and Y layout. | On |
 | **Start Control**, **End Control** | Makes the first or last point a control point that shapes the curve without being on it. | Off |
+
+## Tips
+
+- In Polygons mode, clicking a curve of this kind turns this tool on in **Edit** mode with its points ready to drag. Click past the points to go back to selecting. **Preferences > Selection: Selecting a Curve Opens Its Tool** turns this off.
 
 ## Related
 

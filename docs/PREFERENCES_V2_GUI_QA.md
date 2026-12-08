@@ -24,10 +24,23 @@ once at the end to see it all kept.
 5. **Point priority.** Tweak tool, hover just off a cube corner along an
    edge: with Point Selection Priority 0 the edge highlights, at 12 the
    corner.
-6. **X-ray.** Transparency: Selection 40 %: select back polygons/points of
+6. **X-ray.** Hidden Selection Opacity 40 %: select back polygons/points of
    a cube, orbit so they are behind: they show faintly. Tool Handles >
    Transparency: Handles 30 %: Move tool on a whole cube; the handles
    inside the cube fade (not during a drag).
+6b. **Highlight.** Give a cube a red material and select its polygons.
+   Selection > Highlight > Selection Fill Opacity 30 %: the red shows
+   through the tint, live. Selection Style Wires Only: the faces show plain
+   red, only the selection wire draws, and Fill Opacity greys out. Same in
+   Item mode with Item Highlight Style. Restart: both settings are kept.
+6c. **Item Highlight.** Item mode, select a cube: only its outer outline
+   draws, in the selection colour, about 2 points wide; the faces and the
+   edges between them look unselected. Hover another item: it gets the
+   same outline in the rollover colour, no tint. Put a second item in
+   front of half the cube: the outline follows the visible part. Item
+   Highlight Style: the old tint and wire; Outline + Style: both. Polygon
+   mode: unchanged. A MeshBlend with its sources hidden: clicking its
+   surface selects it, and it shows the outline.
 7. **Display.** Grid Visibility off, then View > split or quad: new views
    have no grid. Flatness 100 %: the perspective flattens, the model keeps
    its size. Item Drawing: Current Scene 3×: cameras and lights draw three

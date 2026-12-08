@@ -4,9 +4,9 @@
 //! with OPERANDI_BLESS_GUIDE=1 to write the pages again:
 //!
 //!   OPERANDI_BLESS_GUIDE=1 scripts/check-fast.sh guide_menus
-use super::*;
 use crate::app_menu::{Action, Entry, Menu, action_line};
 use crate::guide_shortcuts_tests::guide_chord;
+use crate::*;
 
 const DIR: &str = "../../docs/guide/src/menus";
 
@@ -177,7 +177,11 @@ fn pages() -> Vec<(String, String)> {
     out
 }
 
+// The menu pages describe the shipping build. A `physics` build (off by
+// default; the Mac merge check turns it on) adds Animate > Dynamics, which
+// the physics guide page covers, so the comparison is skipped there.
 #[test]
+#[cfg_attr(feature = "physics", ignore = "menu pages describe the default build")]
 fn guide_menu_pages_match_the_menus() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(DIR);
     let bless = std::env::var_os("OPERANDI_BLESS_GUIDE").is_some();

@@ -28,8 +28,8 @@
 //! (UIC-313).
 //!
 //! Provisional choices are logged in SPECIFICATION_QUESTIONS.md (PM-Q*).
-use super::*;
 use crate::form::command_form::IconMode;
+use crate::*;
 use std::f32::consts::TAU;
 
 /// The shipped pies' ids (their form files are `assets/forms/<id>.json`).
@@ -286,7 +286,7 @@ pub fn slot_at(offset: Vec2) -> Option<usize> {
 /// Slot `i`'s button, `width` wide (at least `BUTTON.x`). A wider button
 /// keeps its inner edge and grows away from the centre; the top and bottom
 /// ones grow both ways.
-pub(super) fn label_rect(center: Pos2, i: usize, width: f32) -> Rect {
+pub(crate) fn label_rect(center: Pos2, i: usize, width: f32) -> Rect {
     let at = SLOT_AT[i % SLOTS];
     let r = Rect::from_center_size(center + at, BUTTON);
     let grow = (width - BUTTON.x).max(0.);
@@ -551,49 +551,15 @@ fn style_named(name: &str) -> Option<view_display::Style> {
     })
 }
 
-/// The Action Center menu's choices (workspace.rs `context_bar`) that set a
-/// context directly; Element and Screen wait for a viewport click.
-fn center_named(name: &str) -> Option<ActionContext> {
-    let world = |center| ActionContext {
-        center,
+/// Part as the `action center part` phrase puts it in force: each part
+/// about the middle of its own box, with the World axes (beyond the rule
+/// sheet, after Taz's PartActionCenter kit; the Action Center menu's
+/// Center list picks the box side). Every other phrase is a pick from
+/// core's table of modes (`action_center_menu.rs`).
+fn part_center() -> ActionContext {
+    ActionContext {
+        center: CenterMode::Part(Default::default()),
         axis: AxisOrientation::World,
-    };
-    Some(match name {
-        "automatic" => world(CenterMode::Automatic),
-        "selection" => ActionContext {
-            center: CenterMode::Selection,
-            axis: AxisOrientation::Selection,
-        },
-        "selection auto axis" => world(CenterMode::SelectionAutoAxis),
-        "origin" => world(CenterMode::Origin),
-        "local" => ActionContext::LOCAL,
-        _ => return None,
-    })
-}
-
-/// The Action Center menu's name for `context`, when it is one of the
-/// choices that set it directly (a workbench pipe preset puts it back).
-pub(super) fn center_name(context: &ActionContext) -> Option<&'static str> {
-    [
-        "automatic",
-        "selection",
-        "selection auto axis",
-        "origin",
-        "local",
-    ]
-    .into_iter()
-    .find(|n| center_named(n).as_ref() == Some(context))
-}
-
-/// The Action Centers that aren't one fixed pair: Element takes its pick
-/// and Screen its place from the view (`action_center_click.rs`).
-fn center_from_view(name: &str) -> bool {
-    // Match arms, so `pie_phrase_choices_match_the_registry` reads the
-    // names.
-    #[allow(clippy::match_like_matches_macro)]
-    match name {
-        "element" | "screen" => true,
-        _ => false,
     }
 }
 
@@ -610,7 +576,7 @@ fn mode_named(name: &str) -> Option<Mode> {
 
 impl Operandi {
     /// Whether an entry can run now, and the state it shows.
-    pub(super) fn pie_status(&self, command: &str) -> Status {
+    pub(crate) fn pie_status(&self, command: &str) -> Status {
         let unknown = self.line_state(command).is_none();
         let (why, mark) = self.pie_state(command);
         Status {
@@ -622,7 +588,7 @@ impl Operandi {
     /// A slot's state in the pies open now (`open`: their ids). A sub-pie
     /// slot can open its pie unless that pie is missing or already open
     /// (UIC-310).
-    pub(super) fn slot_status<'a>(
+    pub(crate) fn slot_status<'a>(
         &self,
         entry: &Entry,
         mut open: impl Iterator<Item = &'a str>,
@@ -637,7 +603,7 @@ impl Operandi {
         }
     }
     /// Why an entry is greyed now (`None` = it can run).
-    pub(super) fn pie_unavailable(&self, command: &str) -> Option<String> {
+    pub(crate) fn pie_unavailable(&self, command: &str) -> Option<String> {
         if self.line_state(command).is_none() {
             return Some(format!(
                 "Unknown command: {}. This slot does nothing until a command has that name.",
@@ -709,28 +675,25 @@ impl Operandi {
             return (None, Mark::Toggle(self.palette_open(hash)));
         }
         if let Some(rest) = lowered.strip_prefix("action center ") {
-            let current = self.editor.action_context;
-            if let Some(context) = center_named(rest) {
-                let active = match context.center {
-                    // The menu marks these by centre alone.
-                    CenterMode::SelectionAutoAxis => current.center == context.center,
-                    _ => current == context,
-                };
+            if rest == "part" {
                 let why = if self.field_errors.is_empty() {
                     self.editor
-                        .validate_action_context(context)
+                        .validate_action_context(part_center())
                         .err()
                         .map(|e| e.to_string())
                 } else {
                     Some(crate::unavailable::FIELD_ERRORS.to_owned())
                 };
-                return (why, Mark::Choice(active));
-            }
-            if center_from_view(rest) {
                 return (
-                    None,
-                    Mark::Choice(current.center.label().eq_ignore_ascii_case(rest)),
+                    why,
+                    Mark::Choice(self.editor.action_context == part_center()),
                 );
+            }
+            // The table's modes and its Center and Axis lists: ticked and
+            // greyed exactly as in the Action Center menu.
+            if let Some(pick) = crate::view::action_center_menu::Pick::named(rest) {
+                let (ticked, why) = self.pick_state(pick);
+                return (why, Mark::Choice(ticked));
             }
         }
         if let Some(rest) = lowered.strip_prefix("falloff ") {
@@ -822,7 +785,7 @@ impl Operandi {
     /// centres) and open pies by name. None of these is an undo step except
     /// an action-centre change, which follows `Command::ActionContext`.
     /// Returns false for other commands.
-    pub(super) fn execute_pie_command(&mut self, lowered: &str) -> bool {
+    pub(crate) fn execute_pie_command(&mut self, lowered: &str) -> bool {
         // The shipped pies' old action names ("Pie: View Direction") still
         // open them; from the command line a pie opens tapped, waiting for
         // a click.
@@ -882,26 +845,18 @@ impl Operandi {
             return true;
         }
         if let Some(rest) = lowered.strip_prefix("action center ") {
-            if let Some(context) = center_named(rest) {
+            if rest == "part" {
                 if !self.field_errors.is_empty() {
                     self.status =
                         "Correct or revert invalid numeric fields before changing Action Center"
                             .into();
                 } else {
-                    self.choose_action_context(context);
+                    self.choose_action_context(part_center());
                 }
                 return true;
             }
-            if center_from_view(rest) {
-                if !self.field_errors.is_empty() {
-                    self.status =
-                        "Correct or revert invalid numeric fields before changing Action Center"
-                            .into();
-                } else if rest == "element" {
-                    self.choose_element_center();
-                } else {
-                    self.choose_screen_center();
-                }
+            if let Some(pick) = crate::view::action_center_menu::Pick::named(rest) {
+                self.choose_pick(pick);
                 return true;
             }
         }
@@ -937,7 +892,7 @@ impl Operandi {
 
     /// Open `pie` at the pointer. `key`: the held key, or `None` to open
     /// tapped. Closes any other popup.
-    pub(super) fn open_pie(&mut self, ctx: &Context, pie: Pie, key: Option<(Key, Option<Key>)>) {
+    pub(crate) fn open_pie(&mut self, ctx: &Context, pie: Pie, key: Option<(Key, Option<Key>)>) {
         let pointer = ctx.input(|i| i.pointer.latest_pos());
         self.open_pie_at(ctx, pie, key, pointer);
     }
@@ -965,13 +920,13 @@ impl Operandi {
 
     /// A pie's key pressed: open it. True when the key was taken (opened,
     /// or refused for a conflicting binding).
-    pub(super) fn pie_keys(&mut self, ctx: &Context) -> bool {
+    pub(crate) fn pie_keys(&mut self, ctx: &Context) -> bool {
         if self.has_modal()
             || self.text_editor_focused(ctx)
             || native_menu::tracking()
             || self.pending.is_some()
             || self.show_bindings
-            || self.recovery.is_some()
+            || self.recovery_asking()
             || self.recovery_warning.is_some()
             || self.show_plane
             || self.show_diagnostics
@@ -1056,17 +1011,16 @@ impl Operandi {
                 else {
                     continue;
                 };
-                let digit = if *key == Key::Period {
-                    Some(10)
-                } else {
-                    key.name().parse::<u8>().ok().filter(|&d| d <= 9)
-                };
-                let location = digit.and_then(|digit| {
-                    self.native_numbers
-                        .iter()
-                        .find(|n| n.digit == digit && n.pressed)
-                        .map(|n| n.keypad)
-                });
+                let digit = input::physical_digit(*key);
+                let location = input::key_location(
+                    digit,
+                    digit.and_then(|digit| {
+                        self.native_numbers
+                            .iter()
+                            .find(|n| n.digit == digit && n.pressed)
+                            .map(|n| n.keypad)
+                    }),
+                );
                 let matching: Vec<&String> = self
                     .bindings
                     .iter()
@@ -1093,7 +1047,7 @@ impl Operandi {
     }
 
     /// While a pie is open it owns keys and clicks. True when one is open.
-    pub(super) fn pie_input(&mut self, ctx: &Context) -> bool {
+    pub(crate) fn pie_input(&mut self, ctx: &Context) -> bool {
         let Some(mut open) = self.pie.take() else {
             return false;
         };
@@ -1163,7 +1117,7 @@ impl Operandi {
     }
 
     /// Draw the open pie (and open one asked for by id).
-    pub(super) fn pie_window(&mut self, ctx: &Context) {
+    pub(crate) fn pie_window(&mut self, ctx: &Context) {
         self.pie_import_dialog(ctx);
         if let Some(id) = self.pie_request.take() {
             match self.pie_named(&id) {

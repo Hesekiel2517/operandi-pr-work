@@ -299,7 +299,7 @@ fn curve_slice_cuts_the_sampled_curve_and_saves_and_reopens() {
 fn axis_slice_cuts_the_selection_box_and_drop_is_one_step() {
     let mut e = editor(grid(4), Mode::Polygon);
     // The middle 2 x 2 polygons: x and z 1..3.
-    e.scene.selection.faces = vec![5, 6, 9, 10];
+    e.scene.selection.faces = vec![5, 6, 9, 10].into();
     let before = mesh(&e).clone();
     let steps = e.history.undo.len();
     e.dispatch(Command::Activate(Tool::AxisSlice)).unwrap();

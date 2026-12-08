@@ -1,7 +1,7 @@
 //! A failed Save or Open is loud: a dialog with the reason, the scene stays
 //! dirty, and its name and path don't change.
-use super::tests::{box_app, draw, key};
-use super::*;
+use crate::tests::{box_app, draw, key};
+use crate::*;
 
 #[test]
 fn a_failed_save_shows_a_dialog_and_keeps_the_scene_dirty() {

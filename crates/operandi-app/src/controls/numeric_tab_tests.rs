@@ -1,6 +1,6 @@
 //! Tab and Shift+Tab between Tool Properties numeric fields (UIC-51).
-use super::tests::{box_app, draw, pointer};
-use super::*;
+use crate::tests::{box_app, draw, pointer};
+use crate::*;
 
 const SIZE: Vec2 = vec2(1440., 900.);
 
@@ -23,7 +23,7 @@ fn tab(shift: bool) -> Event {
 fn bevel(ctx: &Context) -> (Operandi, Vec<String>) {
     theme::install(ctx);
     let mut a = box_app();
-    a.editor.scene.selection.faces = vec![5];
+    a.editor.scene.selection.faces = vec![5].into();
     a.activate(Tool::Bevel);
     a.run(Command::Preview(
         a.editor.session.live.as_ref().unwrap().params.clone(),

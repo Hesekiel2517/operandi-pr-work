@@ -1,6 +1,6 @@
 //! MN-08: the Maximise keys over any docked panel.
-use super::tests::draw;
-use super::*;
+use crate::tests::draw;
+use crate::*;
 use operandi_layout::Pane;
 
 const SIZE: Vec2 = vec2(1440., 900.);

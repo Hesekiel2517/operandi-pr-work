@@ -10,7 +10,7 @@
 //! Copyright (c) 2026 Leonard Billeke. Licensed under the MIT licence; the
 //! full text is in `LICENSES/MIT-GSplatKit.txt`.
 
-use super::splat_cloud::Splat;
+use crate::splat_cloud::Splat;
 use glam::Vec3;
 
 /// The crop volume's shape.

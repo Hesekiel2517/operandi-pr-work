@@ -2,10 +2,10 @@
 //! plane of two arrows, at their outer corner, on Move, Scale and Transform's
 //! move part, plus Scale's center circle. Hover tooltip (UIC-05) and
 //! hauling (UIC-76) follow the arrows' rules.
-use super::tests::{draw, pointer};
-use super::viewport::plane_handles::{PLANE_HANDLE_BASE, PLANE_HANDLE_DIAMETER};
-use super::*;
+use crate::tests::{draw, pointer};
 use crate::theme::viewport as palette;
+use crate::viewport::plane_handles::{PLANE_HANDLE_BASE, PLANE_HANDLE_DIAMETER};
+use crate::*;
 
 const YZ: usize = PLANE_HANDLE_BASE;
 const XZ: usize = PLANE_HANDLE_BASE + 1;
@@ -56,7 +56,7 @@ impl Rig {
             a.camera.pitch = 0.5;
         }
         a.run(Command::Mode(Mode::Polygon));
-        a.editor.scene.selection.faces = vec![4];
+        a.editor.scene.selection.faces = vec![4].into();
         a.editor.history.undo.clear();
         let mut rig = Self {
             a,

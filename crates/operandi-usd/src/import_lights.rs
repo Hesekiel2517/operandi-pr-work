@@ -172,6 +172,10 @@ pub fn light_settings(ty: &str, l: &LightData, scale: f64) -> Light {
             }) {
                 out.kind = LightKind::Photometric;
                 out.photometry_file = file.clone();
+                // LP-PH-04: no cone limit unless ShapingAPI gives one
+                // (below); found by the export round trip (issue #226).
+                out.cone_angle = std::f64::consts::TAU;
+                out.soft_edge = 0.0;
                 out.width = 2.0 * radius;
                 out.height = 2.0 * radius;
             }

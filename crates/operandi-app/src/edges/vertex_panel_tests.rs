@@ -1,8 +1,12 @@
 //! M3 Vertex panel: headless panel, shortcut, click and command routing.
 //! Geometry oracles live in `operandi-core/tests/m3_vertex_tools.rs`.
-use super::tests::{draw, key, pointer};
-use super::toolbox_form_tests::button_by_line;
-use super::*;
+use crate::tests::{draw, key, pointer};
+use crate::toolbox_form_tests::button_by_line;
+use crate::*;
+
+/// How far in from the view's left edge a lasso starts: past the tool
+/// tabs, which sit flush against that edge (Sylvain, 2026-11-30).
+const CLEAR_OF_TABS: f32 = crate::toolbox::CATEGORY_HIT_WIDTH + 5.;
 
 /// 3×3 quads in z = 0 facing +z; point `r * 4 + c` at (c, r, 0).
 fn grid() -> operandi_core::Mesh {
@@ -35,7 +39,7 @@ fn app(mesh: operandi_core::Mesh, points: Vec<u32>) -> Operandi {
     a.camera.view = View::Front;
     a.category = toolbox::Category::Vertex;
     a.run(Command::Mode(Mode::Vertex));
-    a.editor.scene.selection.vertices = points;
+    a.editor.scene.selection.vertices = points.into();
     a.editor.history.undo.clear();
     a
 }
@@ -154,7 +158,7 @@ fn vertex_tab_rows_shortcuts_and_verbs_share_one_operation() {
     e.execute("vert.new 0 0 0");
     e.execute("vert.new 1 0 0");
     e.execute("vert.new 1 1 0");
-    e.editor.scene.selection.vertices = vec![0, 1, 2];
+    e.editor.scene.selection.vertices = vec![0, 1, 2].into();
     draw(&mut e, &ctx, size, vec![]);
     draw(&mut e, &ctx, size, vec![Event::PointerMoved(viewport)]);
     press(&mut e, &ctx, size, key(Key::P));
@@ -180,7 +184,8 @@ fn vertex_tool_shortcuts_and_handle_drags() {
             Tool::VertexExtrude,
             "Width",
         ),
-        (key(Key::S), Tool::VertexSlide, "Slide"),
+        // #586: Vertex Slide drags from an edge arrow (VS-EDGE-11).
+        (key(Key::S), Tool::VertexSlide, "Edge"),
     ] {
         let mut a = app(grid(), vec![5]);
         draw(&mut a, &ctx, size, vec![]);
@@ -228,7 +233,7 @@ fn vertex_tool_shortcuts_and_handle_drags() {
     // Shift+X still opens polygon Extrude in Polygon mode.
     let mut a = app(grid(), vec![]);
     a.run(Command::Mode(Mode::Polygon));
-    a.editor.scene.selection.faces = vec![4];
+    a.editor.scene.selection.faces = vec![4].into();
     draw(&mut a, &ctx, size, vec![]);
     let viewport = a.viewport_rect.center();
     draw(&mut a, &ctx, size, vec![Event::PointerMoved(viewport)]);
@@ -668,7 +673,7 @@ fn sync_index_order_captures_then_applies() {
     )
     .unwrap();
     a.run(Command::Mode(Mode::Polygon));
-    a.editor.scene.selection.faces = vec![0, 1];
+    a.editor.scene.selection.faces = vec![0, 1].into();
     a.execute("vert.syncOrder");
     assert!(a.status.contains("source captured"), "{}", a.status);
     a.run(Command::NewMesh);
@@ -676,7 +681,7 @@ fn sync_index_order_captures_then_applies() {
     a.editor.synchronize_identities().unwrap();
     assert_ne!(a.editor.scene.selection.item, Some(source));
     a.run(Command::Mode(Mode::Polygon));
-    a.editor.scene.selection.faces = vec![0, 1];
+    a.editor.scene.selection.faces = vec![0, 1].into();
     a.execute("vert.syncOrder");
     assert_eq!(a.status, "Sync Index Order done");
     assert_eq!(
@@ -773,7 +778,7 @@ fn vertex_only_dialog_rows_are_greyed_out_in_other_modes() {
         assert!(!row.needs_vertex_mode(), "{}", row.label());
     }
     let mut a = app(grid(), vec![5]);
-    a.editor.scene.selection.faces = vec![4];
+    a.editor.scene.selection.faces = vec![4].into();
     a.run(Command::Mode(Mode::Polygon));
     draw(&mut a, &ctx, size, vec![]);
     for row in rows {
@@ -795,7 +800,7 @@ fn vertex_only_dialog_rows_are_greyed_out_in_other_modes() {
     // Other rows are unaffected, and Vertex mode re-enables these.
     assert!(!vertex_panel::VertexRow::Split.needs_vertex_mode());
     a.run(Command::Mode(Mode::Vertex));
-    a.editor.scene.selection.vertices = vec![5];
+    a.editor.scene.selection.vertices = vec![5].into();
     draw(&mut a, &ctx, size, vec![]);
     let at = button_by_line(&a, "Vertex Align").center();
     click(&mut a, &ctx, size, at, Modifiers::NONE);
@@ -874,11 +879,19 @@ fn right_drag_lasso_takes_points_nothing_hides() {
             modifiers: Modifiers::NONE,
         };
         let path = [
-            r.left_top() + vec2(5., 5. + crate::viewport_buttons::HEADER_CLEARANCE),
+            r.left_top()
+                + vec2(
+                    CLEAR_OF_TABS,
+                    5. + crate::viewport_buttons::HEADER_CLEARANCE,
+                ),
             r.right_top() + vec2(-5., 5.),
             r.right_bottom() - vec2(5., 5.),
-            r.left_bottom() + vec2(5., -5.),
-            r.left_top() + vec2(5., 5. + crate::viewport_buttons::HEADER_CLEARANCE),
+            r.left_bottom() + vec2(CLEAR_OF_TABS, -5.),
+            r.left_top()
+                + vec2(
+                    CLEAR_OF_TABS,
+                    5. + crate::viewport_buttons::HEADER_CLEARANCE,
+                ),
         ];
         draw(
             &mut a,
@@ -973,11 +986,11 @@ fn right_drag_lasso_takes_every_shown_point_on_a_large_sphere() {
         };
         let top = 5. + crate::viewport_buttons::HEADER_CLEARANCE;
         let path = [
-            r.left_top() + vec2(5., top),
+            r.left_top() + vec2(CLEAR_OF_TABS, top),
             r.right_top() + vec2(-5., top),
             r.right_bottom() - vec2(5., 5.),
-            r.left_bottom() + vec2(5., -5.),
-            r.left_top() + vec2(5., top),
+            r.left_bottom() + vec2(CLEAR_OF_TABS, -5.),
+            r.left_top() + vec2(CLEAR_OF_TABS, top),
         ];
         draw(
             &mut a,

@@ -51,7 +51,7 @@ fn every_kind() -> Vec<(bool, CurveKind, usize)> {
     ]
 }
 
-fn curves_scene() -> Scene {
+pub(crate) fn curves_scene() -> Scene {
     let mut scene = Scene::default();
     scene.items.clear();
     scene.new_mesh().unwrap();

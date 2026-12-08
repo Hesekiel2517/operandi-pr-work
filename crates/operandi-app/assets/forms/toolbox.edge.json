@@ -59,19 +59,23 @@
     },
     {
       "command": "Grow Quads",
+      "compactIcon": "edge-grow-quads",
       "tooltip": "Grow Quads · edge.growQuads{binding}"
     },
     {
       "command": "Fill Quads",
+      "compactIcon": "edge-fill-quads",
       "tooltip": "Fill Quads · edge.fillQuads{binding}"
     },
     {
       "command": "Set Position",
+      "compactIcon": "edge-set-position",
       "label": "Set Position...",
       "tooltip": "Set Position... · vert.set{binding}"
     },
     {
       "command": "Edge Split",
+      "compactIcon": "edge-split",
       "label": "Split",
       "tooltip": "Split · edge.split{binding}"
     },
@@ -88,24 +92,29 @@
     },
     {
       "command": "Edge Spin",
+      "compactIcon": "edge-spin",
       "label": "Spin",
       "tooltip": "Spin · edge.spinQuads{binding}"
     },
     {
       "command": "Join",
+      "compactIcon": "edge-join",
       "tooltip": "Join · edge.join{binding}"
     },
     {
       "command": "Join Averaged",
+      "compactIcon": "edge-join-averaged",
       "tooltip": "Join Averaged · edge.join average:true{binding}"
     },
     {
       "command": "Edge Collapse",
+      "compactIcon": "edge-collapse",
       "label": "Collapse",
       "tooltip": "Collapse · edge.collapse{binding}"
     },
     {
       "command": "Edge Remove",
+      "compactIcon": "edge-remove",
       "label": "Remove",
       "tooltip": "Remove · edge.remove{binding}"
     },
@@ -116,10 +125,12 @@
     },
     {
       "command": "Unbevel",
+      "compactIcon": "edge-unbevel",
       "tooltip": "Unbevel · edge.unbevel{binding}"
     },
     {
       "command": "Edge Subdivide",
+      "compactIcon": "edge-subdivide",
       "tooltip": "Edge Subdivide · edge.subdivide{binding}"
     }
   ]

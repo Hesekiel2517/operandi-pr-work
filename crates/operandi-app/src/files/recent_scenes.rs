@@ -2,8 +2,8 @@
 //! first, kept per user across launches (Jason, 2026-11-28; UIC-315).
 //! Each entry opens its file as File > Open does; Clear Menu empties the
 //! list. A file that has gone is dropped from the list when picked.
-use super::*;
 use crate::menu_forms::ListEntry;
+use crate::*;
 use std::path::Path;
 
 /// How many scenes the list keeps.

@@ -17,10 +17,10 @@
 //!   other views. With no picture it shows nothing (no placeholder).
 //! - BD-Q13: a missing picture file draws nothing (the selected outline still
 //!   shows where it would be); the panel and status bar say so once.
-use super::*;
 use crate::backdrop_gpu::Pixels;
 use crate::camera::View;
 use crate::unavailable::Gate;
+use crate::*;
 use operandi_core::backdrop::{Backdrop, BackdropEdit, PIXEL_SIZE_REFUSAL, Projection, ViewKind};
 use operandi_core::command_line::attr_edit;
 use std::collections::{BTreeSet, HashMap};
@@ -214,7 +214,7 @@ pub(crate) fn is_still_image(path: &std::path::Path) -> bool {
 
 /// A Backdrop shown without its picture: no image yet, or a picture file
 /// that can't be read.
-pub(super) struct Placeholder {
+pub(crate) struct Placeholder {
     pub corners: [DVec3; 4],
     pub no_image: bool,
 }
@@ -226,7 +226,7 @@ const EMPTY_DOTS: &str = "A4";
 /// outline and view fitting: its picture's rectangle, or with no image
 /// today's placeholder square; with A4 on, an empty Backdrop is a 1 m
 /// square centred on the item whatever its Pixel Size.
-pub(super) fn shown_corners(scene: &Scene, id: u64) -> Option<[DVec3; 4]> {
+pub(crate) fn shown_corners(scene: &Scene, id: u64) -> Option<[DVec3; 4]> {
     if crate::original_compatible::is_original(EMPTY_DOTS)
         && let Some(square) = operandi_core::backdrop::empty_square_corners(scene, id, 1.)
     {
@@ -282,7 +282,7 @@ impl Operandi {
     /// created is drawn last, on top where they overlap (BD-11b).
     /// Also returns the corners of Backdrops shown as placeholders: no
     /// image yet, or a picture file that can't be read.
-    pub(super) fn backdrop_frame(
+    pub(crate) fn backdrop_frame(
         &mut self,
         r: Rect,
     ) -> (crate::backdrop_gpu::Frame, Vec<Placeholder>) {
@@ -360,7 +360,7 @@ impl Operandi {
     /// A Backdrop with nothing to show yet still marks where it sits: an
     /// orange outline round a see-through grid (Jason, 2026-11-04). Drawn
     /// under the graphics-card layer, so meshes and the grid cover it.
-    pub(super) fn draw_backdrop_placeholders(
+    pub(crate) fn draw_backdrop_placeholders(
         &self,
         painter: &egui::Painter,
         r: Rect,
@@ -400,7 +400,7 @@ impl Operandi {
     }
 
     /// BD-40: a one-pixel outline round the selected Backdrop's picture.
-    pub(super) fn draw_backdrop_outline(&self, painter: &egui::Painter, r: Rect) {
+    pub(crate) fn draw_backdrop_outline(&self, painter: &egui::Painter, r: Rect) {
         let scene = &self.editor.scene;
         let Some(item) = scene.active().filter(|i| scene.shows(i)) else {
             return;
@@ -430,7 +430,7 @@ impl Operandi {
     }
 
     /// A new Backdrop (backdrop.add).
-    pub(super) fn create_backdrop(&mut self) {
+    pub(crate) fn create_backdrop(&mut self) {
         if self.run_ok(Command::NewBackdrop) {
             self.status = "New Backdrop: choose its Image in Properties".into();
         }
@@ -458,7 +458,7 @@ impl Operandi {
     }
 
     /// A picture file chosen for Backdrop `item`.
-    pub(super) fn backdrop_image_chosen(&mut self, item: u64, path: std::path::PathBuf) {
+    pub(crate) fn backdrop_image_chosen(&mut self, item: u64, path: std::path::PathBuf) {
         match decode(&path) {
             Ok((pixels, (width, height))) => {
                 let key = path.to_string_lossy().into_owned();
@@ -501,7 +501,7 @@ impl Operandi {
     /// BD-60 / `backdrop.add`: a new Backdrop facing `projection`, named
     /// `name` (else "Backdrop Item"), showing the picture at `path` if
     /// given; one undo step.
-    pub(super) fn add_backdrop(
+    pub(crate) fn add_backdrop(
         &mut self,
         name: Option<String>,
         path: Option<&std::path::Path>,
@@ -530,12 +530,12 @@ impl Operandi {
     }
 
     /// BD-60: a dropped picture as a new Backdrop facing `projection`.
-    pub(super) fn backdrop_from_file(&mut self, path: &std::path::Path, projection: Projection) {
+    pub(crate) fn backdrop_from_file(&mut self, path: &std::path::Path, projection: Projection) {
         self.add_backdrop(None, Some(path), projection);
     }
 
     /// BD-60: the picture at `path` as a scene image entry only.
-    pub(super) fn load_image_file(&mut self, path: &std::path::Path) {
+    pub(crate) fn load_image_file(&mut self, path: &std::path::Path) {
         let Some((path, width, height)) = self.read_picture(path) else {
             return;
         };
@@ -554,7 +554,7 @@ impl Operandi {
 
     /// The projection a picture dropped at `at` (main-window points) gets
     /// (BD-60), or `None` when `at` isn't over a 3D view.
-    pub(super) fn drop_projection(&self, at: Option<Pos2>) -> Option<Projection> {
+    pub(crate) fn drop_projection(&self, at: Option<Pos2>) -> Option<Projection> {
         let at = at?;
         let (&view, _) = self.corner.areas.iter().find(|(_, a)| a.contains(at))?;
         let camera = if view == self.active_view {
@@ -572,7 +572,7 @@ impl Operandi {
     /// land; scene files open as before. MN-07.2: every file of a drop, at
     /// the same drop point; with several, scene files queue up and open one
     /// by one, each as its own scene.
-    pub(super) fn files_dropped(&mut self, paths: Vec<std::path::PathBuf>, at: Option<Pos2>) {
+    pub(crate) fn files_dropped(&mut self, paths: Vec<std::path::PathBuf>, at: Option<Pos2>) {
         let several = paths.len() > 1;
         for path in paths {
             let path = self.adopt_dropped(path);
@@ -584,7 +584,7 @@ impl Operandi {
         }
     }
 
-    pub(super) fn file_dropped(&mut self, path: std::path::PathBuf, at: Option<Pos2>) {
+    pub(crate) fn file_dropped(&mut self, path: std::path::PathBuf, at: Option<Pos2>) {
         // MC-01/02: a folder dropped on the Preset Browser asks whether to
         // add it as a location or copy it into the library.
         if path.is_dir() {
@@ -620,7 +620,7 @@ impl Operandi {
 
     /// MN-07.1: picture `path` as a new Image Map layer at the top of the
     /// material group of polygons `faces` of `item` (they share one tag).
-    pub(super) fn image_dropped_on_surface(
+    pub(crate) fn image_dropped_on_surface(
         &mut self,
         path: &std::path::Path,
         item: u64,
@@ -654,7 +654,7 @@ impl Operandi {
     /// one undo step) instead of a Backdrop. Dropped on a mesh, or any
     /// other picture, it is a Backdrop as before. Returns whether it took
     /// the drop. To revert the deviation, make this return false.
-    pub(super) fn hdr_dropped_as_environment(
+    pub(crate) fn hdr_dropped_as_environment(
         &mut self,
         path: &std::path::Path,
         at: Option<Pos2>,
@@ -733,14 +733,13 @@ impl Operandi {
 
     /// The Backdrop's controls in the spec's order (BD-52), under the
     /// name and transform.
-    pub(super) fn backdrop_properties(&mut self, ui: &mut Ui, item: &operandi_core::Item) {
+    pub(crate) fn backdrop_properties(&mut self, ui: &mut Ui, item: &operandi_core::Item) {
         let Some(b) = item.backdrop.clone() else {
             return;
         };
         let id = item.id;
-        let idle = self.editor.session.live.is_none();
         crate::form::rows::section(ui, "Backdrop", false, |ui| {
-            ui.gated_ui(crate::unavailable::unless(idle, crate::unavailable::TOOL_ACTIVE), |ui| {
+            ui.scope(|ui| {
                 ui.spacing_mut().item_spacing.y = 2.;
                 self.backdrop_image_row(ui, id, &b);
                 let mut toggle =
@@ -837,7 +836,13 @@ impl Operandi {
                 );
                 ui.add_space(4.);
                 if ui
-                    .gated(crate::unavailable::unless(b.uniform_size, operandi_core::backdrop::AUTO_FIT_REFUSAL), Button::new("Auto Fit"))
+                    .gated(
+                        crate::unavailable::unless(
+                            b.uniform_size,
+                            operandi_core::backdrop::AUTO_FIT_REFUSAL,
+                        ),
+                        Button::new("Auto Fit"),
+                    )
                     .on_hover_text(
                         "Fit to the visible meshes' box, on the side facing this Backdrop's view",
                     )
@@ -884,14 +889,14 @@ impl Operandi {
     }
 
     /// Open the Clips chooser for Backdrop `item` (BC-05).
-    pub(super) fn open_backdrop_clips(&mut self, item: u64) {
+    pub(crate) fn open_backdrop_clips(&mut self, item: u64) {
         self.backdrop_images.chooser_item = Some(item);
         self.backdrop_images.chooser.open();
     }
 
     /// Draw the open Clips chooser (BC-05) and apply its pick. It closes by
     /// itself when its Backdrop is gone.
-    pub(super) fn backdrop_clip_chooser(&mut self, ctx: &egui::Context) {
+    pub(crate) fn backdrop_clip_chooser(&mut self, ctx: &egui::Context) {
         if !self.backdrop_images.chooser.is_open() {
             return;
         }
@@ -928,7 +933,7 @@ impl Operandi {
     /// "(none)" is one Backdrop Setting step (the clip is not read again);
     /// "Add Clip…" opens the file panel, and the chosen file becomes one
     /// new clip shown on the Backdrop in one step (BD-03, BD-Q12).
-    pub(super) fn pick_backdrop_clip(&mut self, item: u64, pick: crate::clip_picker::ClipPick) {
+    pub(crate) fn pick_backdrop_clip(&mut self, item: u64, pick: crate::clip_picker::ClipPick) {
         use crate::clip_picker::ClipPick;
         let current = self
             .editor
@@ -1035,7 +1040,7 @@ pub(crate) const COMMANDS: [(&str, &str); 5] = [
 impl Operandi {
     /// Run a Backdrop command line, or its help topic. False when `text`
     /// isn't one.
-    pub(super) fn backdrop_canonical(&mut self, text: &str) -> bool {
+    pub(crate) fn backdrop_canonical(&mut self, text: &str) -> bool {
         let Ok(args) = command::tokens(text) else {
             return false;
         };
@@ -1209,7 +1214,7 @@ fn parse_projection(value: &str) -> std::result::Result<Projection, &'static str
         .ok_or("projection takes front, back, top, bottom, left, right or camera")
 }
 
-pub(super) fn dirs_home() -> Option<std::path::PathBuf> {
+pub(crate) fn dirs_home() -> Option<std::path::PathBuf> {
     std::env::var_os("HOME").map(std::path::PathBuf::from)
 }
 
@@ -1564,7 +1569,7 @@ mod tests {
         a.execute(&format!("backdrop.add Plan {{{}}}", path.display()));
         let item = a.editor.scene.items[0].clone();
         assert_eq!(item.name, "Plan");
-        let b = item.backdrop.unwrap();
+        let b = item.backdrop.clone().unwrap();
         assert_eq!(b.projection, Projection::Front);
         assert!(b.image.is_some());
         // Named, any order and case.
@@ -1574,7 +1579,10 @@ mod tests {
         ));
         let item = a.editor.scene.items[1].clone();
         assert_eq!(item.name, "Backdrop Item");
-        assert_eq!(item.backdrop.unwrap().projection, Projection::Bottom);
+        assert_eq!(
+            item.backdrop.clone().unwrap().projection,
+            Projection::Bottom
+        );
         assert_eq!(a.editor.scene.images.len(), 1, "one entry per file");
         // One undo step each.
         a.run(Command::Undo);

@@ -2,21 +2,21 @@
 //! TC-20..22, TC-50..52; observed hands-on 2026-11-17). Core:
 //! `align_tools::Tack`, curves through `Command::SetCurve`. Topology Pen's
 //! gestures are in `topology_pen_ui.rs`.
-use super::*;
 use crate::create_utility::{Utility, UtilityDrag};
 use crate::tool_form::{self as tf, ToolForm};
+use crate::*;
 use operandi_core::{CurveEdit, CurveKind, Tack, TackOptions};
 
 /// TC-52: about 3 cm between the points of a Retopo Sketch curve.
 pub(crate) const RETOPO_SPACING: f64 = 0.03;
 
-pub(super) fn retopo_sample_is_spaced(last: Option<&DVec3>, hit: DVec3) -> bool {
+pub(crate) fn retopo_sample_is_spaced(last: Option<&DVec3>, hit: DVec3) -> bool {
     last.is_none_or(|last| last.distance(hit) >= RETOPO_SPACING)
 }
 
 /// Tack's Tool Properties (TC-21; Copy Geometry, Make Bridge and Mode
 /// aren't built yet, UIC-117).
-pub(super) fn tack_form(f: &mut ToolForm<Utility>) {
+pub(crate) fn tack_form(f: &mut ToolForm<Utility>) {
     let read = |u: &Utility| match u {
         Utility::Tack(o) => *o,
         _ => TackOptions::default(),
@@ -106,7 +106,7 @@ impl Operandi {
     /// TC-22: a left click on a polygon's front side tacks the selection
     /// onto that polygon's centre. Back sides and the active mesh's own
     /// polygons don't count (TC-Q5, provisional).
-    pub(super) fn tack_press(&mut self, mut options: TackOptions, pos: Pos2, r: Rect, shift: bool) {
+    pub(crate) fn tack_press(&mut self, mut options: TackOptions, pos: Pos2, r: Rect, shift: bool) {
         options.copy |= shift;
         let surface = self.pick_surface();
         let Some((item, face, _)) = surface.pick(&self.camera, pos, r) else {
@@ -135,8 +135,7 @@ impl Operandi {
             self.status = "Tack Tool: click a polygon, not a curve".into();
             return;
         }
-        let normal = world
-            .transform_vector3(mesh.normal(face as usize))
+        let normal = operandi_core::item_shear::normal_in_world(world, mesh.normal(face as usize))
             .normalize_or_zero();
         let (_, dir) = self.camera.ray(pos, r);
         if normal.dot(dir) >= 0. {
@@ -154,7 +153,7 @@ impl Operandi {
     }
 
     /// Retopo Sketch: start a stroke at the press.
-    pub(super) fn begin_retopo_sketch(&mut self, pos: Pos2, r: Rect) -> input::GestureKind {
+    pub(crate) fn begin_retopo_sketch(&mut self, pos: Pos2, r: Rect) -> input::GestureKind {
         self.retopo_stroke.clear();
         self.retopo_sketch_drag(pos, r);
         input::GestureKind::Utility(UtilityDrag::RetopoSketch)
@@ -162,7 +161,7 @@ impl Operandi {
 
     /// TC-52: add the background point under the pointer once it is about
     /// 3 cm from the last one.
-    pub(super) fn retopo_sketch_drag(&mut self, pos: Pos2, r: Rect) {
+    pub(crate) fn retopo_sketch_drag(&mut self, pos: Pos2, r: Rect) {
         let (origin, dir) = self.camera.ray(pos, r);
         let Some(hit) = self.editor.background_hit(origin, dir) else {
             return;
@@ -173,7 +172,7 @@ impl Operandi {
     }
 
     /// The stroke becomes one open Curve in the active mesh (TC-52).
-    pub(super) fn retopo_sketch_release(&mut self) {
+    pub(crate) fn retopo_sketch_release(&mut self) {
         let points = std::mem::take(&mut self.retopo_stroke);
         if points.len() < 2 {
             self.status = if self
@@ -199,6 +198,7 @@ impl Operandi {
                 start_control: false,
                 end_control: false,
             },
+            fill: Default::default(),
             label: "Retopo Sketch".into(),
         }))) {
             self.status = format!("Retopo Sketch: a curve of {count} points");
@@ -206,7 +206,7 @@ impl Operandi {
     }
 
     /// The stroke so far.
-    pub(super) fn draw_retopo_stroke(&self, painter: &egui::Painter, r: Rect) {
+    pub(crate) fn draw_retopo_stroke(&self, painter: &egui::Painter, r: Rect) {
         let points: Vec<Pos2> = self
             .retopo_stroke
             .iter()
@@ -221,7 +221,7 @@ impl Operandi {
     }
 
     /// Whether the open tool preset is Topology Pen.
-    pub(super) fn topology_pen_open(&self) -> bool {
+    pub(crate) fn topology_pen_open(&self) -> bool {
         self.editor
             .session
             .preset
@@ -231,7 +231,7 @@ impl Operandi {
 
     /// Retopo Edge Lock / Retopo Edge Flow (TC-53): add the selected
     /// polygons (the guide curves) to the named polygon selection set.
-    pub(super) fn retopo_set(&mut self, name: &str) {
+    pub(crate) fn retopo_set(&mut self, name: &str) {
         let s = &self.editor.scene.selection;
         if s.mode != Mode::Polygon || s.faces.is_empty() {
             self.status = format!(

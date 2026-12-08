@@ -71,7 +71,7 @@ impl Operandi {
     /// Does an Alt+Shift+middle press with `mods` reset the field of view?
     /// Not when the navigation preset navigates with it (Maya's Alt+middle
     /// pans), so no preset loses a gesture.
-    pub(super) fn is_fov_reset_press(&self, mods: egui::Modifiers) -> bool {
+    pub(crate) fn is_fov_reset_press(&self, mods: egui::Modifiers) -> bool {
         mods.alt
             && mods.shift
             && !mods.ctrl
@@ -86,7 +86,7 @@ impl Operandi {
     /// Alt+Shift+middle-click: the view's lens back to the Flatness of
     /// Perspective lens (58° at the default 60%), the orbit centre keeping
     /// its size, with the readout.
-    pub(super) fn reset_fov(&mut self, now: f64) {
+    pub(crate) fn reset_fov(&mut self, now: f64) {
         if self.camera.view != View::Perspective || self.camera.looks_through() {
             self.status = "Field of View: Perspective views only".into();
             return;
@@ -101,7 +101,7 @@ impl Operandi {
     /// field of view and shows the readout. `true` while the gesture owns
     /// the wheel (Alt+Shift held, or the readout still up from it), so the
     /// wheel doesn't zoom as well (egui spreads a notch over a few frames).
-    pub(super) fn fov_wheel(&mut self, ui: &Ui) -> bool {
+    pub(crate) fn fov_wheel(&mut self, ui: &Ui) -> bool {
         let (scroll, held, now) = ui.input(|i| {
             // egui's default line height for wheel lines.
             let line = 40.;
@@ -146,7 +146,7 @@ impl Operandi {
     }
 
     /// The readout at the top of the view whose field of view just changed.
-    pub(super) fn draw_fov_readout(&self, painter: &Painter, r: Rect) {
+    pub(crate) fn draw_fov_readout(&self, painter: &Painter, r: Rect) {
         let Some((view, until)) = self.fov_readout else {
             return;
         };

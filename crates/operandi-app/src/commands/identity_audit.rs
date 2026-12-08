@@ -1,7 +1,7 @@
 //! Opt-in, read-only I1 evidence. This never dispatches commands or alters authored
 //! data. External capture binds current_exe/PID to independently hashed bytes.
-use super::*;
-pub(super) fn capture(app: &mut Operandi, ctx: &Context) {
+use crate::*;
+pub(crate) fn capture(app: &mut Operandi, ctx: &Context) {
     let Some(path) = std::env::var_os("OPERANDI_I1_AUDIT").map(PathBuf::from) else {
         return;
     };

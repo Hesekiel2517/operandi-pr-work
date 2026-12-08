@@ -7,7 +7,7 @@
 //! preview equals the dropped result, undo and redo round-trip, and
 //! Symmetry changes nothing.
 use glam::{DMat3, DMat4, DQuat, DVec3, EulerRot, dvec3};
-use operandi_core::item_pivots::{ItemEdit, SKEW};
+use operandi_core::item_pivots::ItemEdit;
 use operandi_core::*;
 use std::f64::consts::FRAC_PI_2;
 
@@ -364,10 +364,11 @@ fn an_uneven_scale_along_axes_the_item_lines_up_with_lands_in_its_own_scale() {
 }
 
 #[test]
-fn an_edit_that_would_skew_an_item_is_refused_and_nothing_moves() {
+fn an_edit_that_skews_an_item_leans_it_as_its_polygons_would() {
     // An item turned 45° about Z, Origin: an uneven scale along the world
-    // axes would lean its sides, which Position, Rotation and Scale can't
-    // hold (ACR-Q32).
+    // axes leans its sides. The item takes a shear (item_shear.rs; refused
+    // before items could hold one, ACR-Q32) and lands where the world edit
+    // puts it.
     let mut e = Editor::default();
     let id = new_item(&mut e, dvec3(2., 1., 0.), dvec3(0., 0., 45f64.to_radians()));
     e.dispatch(Command::Mode(Mode::Item)).unwrap();
@@ -377,19 +378,66 @@ fn an_edit_that_would_skew_an_item_is_refused_and_nothing_moves() {
     )))
     .unwrap();
     let start = e.scene.clone();
-    e.dispatch(Command::Activate(Tool::Scale)).unwrap();
-    let error = e
-        .dispatch(Command::Preview(STRETCH.params(&e)))
-        .unwrap_err();
-    assert!(error.contains(SKEW), "{error}");
-    assert!(e.scene == start, "a refused edit leaves the scene alone");
-    e.dispatch(Command::Cancel).unwrap();
-    // An even scale is fine: the item moves away from the origin and grows.
+    let before = start.world_matrix(id).unwrap();
+    apply(&mut e, STRETCH);
+    let after = e.scene.world_matrix(id).unwrap();
+    assert!(after.abs_diff_eq(DMat4::from_scale(STRETCH.scaled) * before, 1e-9));
+    let t = e.scene.item(id).unwrap().transform.clone();
+    assert!(t.shear.x.abs() > 0.1, "X and Y lean in the XY plane: {t:?}");
+    assert_eq!((t.shear.y, t.shear.z), (0., 0.));
+    e.scene.validate().unwrap();
+    // The opposite stretch takes the lean out again, exactly none.
+    apply(
+        &mut e,
+        Use {
+            scaled: STRETCH.scaled.recip(),
+            ..STRETCH
+        },
+    );
+    let back = &e.scene.item(id).unwrap().transform;
+    assert_eq!(back.shear, DVec3::ZERO);
+    assert!(e.scene.world_matrix(id).unwrap().abs_diff_eq(before, 1e-9));
+    // An even scale never leans: the item moves away from the origin and
+    // grows.
+    e.scene = start.clone();
     apply(&mut e, SCALE);
     let t = &e.scene.item(id).unwrap().transform;
     assert!(near(t.translation, dvec3(3., 1.5, 0.)));
     assert!(near(t.scale, DVec3::splat(1.5)));
+    assert_eq!(t.shear, DVec3::ZERO);
     assert_eq!(t.rotation, start.item(id).unwrap().transform.rotation);
+}
+
+#[test]
+fn a_turn_under_an_unevenly_scaled_parent_leans_the_child() {
+    // The parent is three times as wide as tall; its child turned about
+    // world Z keeps its true shape in the world, which in the parent's
+    // squashed space is a lean.
+    let mut e = Editor::default();
+    let parent = new_item(&mut e, dvec3(1., 0., 0.), DVec3::ZERO);
+    e.scene.item_mut(parent).unwrap().transform.scale = dvec3(3., 1., 1.);
+    let child = new_item(&mut e, dvec3(0., 2., 0.), DVec3::ZERO);
+    e.scene.item_mut(child).unwrap().parent = Some(parent);
+    e.dispatch(Command::Mode(Mode::Item)).unwrap();
+    e.scene.select_item(Some(child));
+    e.dispatch(Command::ActionContext(with(
+        CenterMode::Origin,
+        AxisOrientation::World,
+    )))
+    .unwrap();
+    let before = e.scene.world_matrix(child).unwrap();
+    let turn = Use {
+        name: "Turn",
+        tool: Tool::Rotate,
+        turned: dvec3(0., 0., 30.),
+        ..BLANK
+    };
+    apply(&mut e, turn);
+    let after = e.scene.world_matrix(child).unwrap();
+    let edit = DMat4::from_rotation_z(30f64.to_radians());
+    assert!(after.abs_diff_eq(edit * before, 1e-9));
+    assert!(e.scene.item(child).unwrap().transform.shear.x.abs() > 0.1);
+    assert_eq!(e.scene.item(parent).unwrap().transform.shear, DVec3::ZERO);
 }
 
 #[test]
@@ -569,6 +617,42 @@ fn the_default_action_center_still_writes_the_channels() {
         world(&r.e, r.b).w_axis.truncate(),
         before[1].w_axis.truncate() + MOVE.moved
     ));
+}
+
+#[test]
+fn a_lone_child_under_the_default_action_center_shows_its_parents_axes() {
+    // GitHub #506: one child of a turned parent takes Move in its
+    // parent's space (IT-07), so the handle's arrows point along the
+    // parent's axes and a drag along an arrow moves the child along it.
+    let mut r = rig(ActionContext::default());
+    r.e.dispatch(Command::SelectItems(vec![r.a])).unwrap();
+    r.e.dispatch(Command::Activate(Tool::Move)).unwrap();
+    let handle = r.e.handle_frame().expect("a handle frame");
+    assert!(
+        handle.basis.abs_diff_eq(p1_axes(), 1e-12),
+        "the parent's axes"
+    );
+    assert!(near(handle.center, A_PIVOT), "on the child's pivot");
+    r.e.dispatch(Command::Drop).unwrap();
+    let before = world(&r.e, r.a).w_axis.truncate();
+    let along_x = Use {
+        moved: dvec3(0.5, 0., 0.),
+        ..MOVE
+    };
+    apply(&mut r.e, along_x);
+    let moved = world(&r.e, r.a).w_axis.truncate() - before;
+    assert!(
+        near(moved, handle.basis.x_axis * 0.5),
+        "along the X arrow: {moved}"
+    );
+    // Without a parent, and with several items selected, the arrows stay
+    // the World's.
+    for selected in [vec![r.p1], vec![r.a, r.b]] {
+        r.e.dispatch(Command::SelectItems(selected)).unwrap();
+        r.e.dispatch(Command::Activate(Tool::Move)).unwrap();
+        assert_eq!(r.e.handle_frame().unwrap().basis, DMat3::IDENTITY);
+        r.e.dispatch(Command::Drop).unwrap();
+    }
 }
 
 #[test]

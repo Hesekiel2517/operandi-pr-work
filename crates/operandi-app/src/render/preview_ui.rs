@@ -8,11 +8,15 @@
 //! (RP-Q3). Both run on their own thread, so the main window never waits.
 //! A final render (F9) pauses the Preview and resumes it afterwards, so two
 //! Cycles renders never run flat out together.
+//!
+//! With a kit's live renderer chosen in the Render item (Storm, or another
+//! Hydra renderer), the Preview draws with that instead (preview_kit.rs).
 use crate::camera::View;
 use crate::input::NavigationKind;
 use crate::preview::{
     self, Effect, Elapsed, Lut, Options, Request, Saved, Shading, Status, StatusClick, Threads,
 };
+use crate::render::preview_kit::{self, KitPreview};
 use crate::unavailable::Gate;
 use crate::{Camera, Operandi};
 use eframe::egui::{
@@ -20,6 +24,7 @@ use eframe::egui::{
     pos2, vec2,
 };
 use glam::DVec3;
+use operandi_core::kit_render::KitRenderer;
 use operandi_cycles::{Image, RenderControl, RenderMesh, Settings};
 use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
@@ -110,7 +115,7 @@ pub(crate) struct PreviewState {
     image_pan: Vec2,
     settings_open: bool,
     /// Where the picture went last frame, in points (for tests and picks).
-    pub(super) picture_rect: Rect,
+    pub(crate) picture_rect: Rect,
     /// The picture area's size in device pixels last frame.
     area_pixels: [u32; 2],
     pub(crate) error: Option<String>,
@@ -119,6 +124,8 @@ pub(crate) struct PreviewState {
     /// Start rendering once the window has drawn (OPERANDI_QA_PREVIEW).
     pub(crate) autostart: bool,
     renderer: PreviewRenderer,
+    /// Drawing with a kit's live renderer instead of Cycles (preview_kit.rs).
+    kit: Option<KitPreview>,
 }
 
 impl Default for PreviewState {
@@ -159,6 +166,7 @@ impl Default for PreviewState {
             // One Cycles kept while the Preview is open: a restart only
             // rebuilds what changed (operandi_cycles::Session).
             renderer: operandi_cycles::render_kept,
+            kit: None,
         }
     }
 }
@@ -176,6 +184,9 @@ impl PreviewState {
     /// Paused (never started, held, or held for a final render),
     /// Rendering, or Finished.
     pub(crate) fn status(&self) -> Status {
+        if let Some(kit) = &self.kit {
+            return kit.status();
+        }
         match &self.job {
             Some(job) if job.control.pause_requested() => Status::Paused,
             Some(_) => Status::Rendering,
@@ -216,6 +227,30 @@ impl PreviewState {
         self.locked.is_some()
     }
 
+    /// The kit renderer the Preview draws with, if not Cycles.
+    pub(crate) fn kit_label(&self) -> Option<&str> {
+        self.kit.as_ref().map(KitPreview::label)
+    }
+
+    /// The live session's folder (tests).
+    #[cfg(all(test, unix))]
+    pub(crate) fn kit_folder(&self) -> Option<std::path::PathBuf> {
+        self.kit.as_ref().map(KitPreview::folder)
+    }
+
+    /// The live session's builder has sent its scene (tests).
+    #[cfg(all(test, unix))]
+    pub(crate) fn kit_scene_sent(&self) -> bool {
+        self.kit.as_ref().is_some_and(KitPreview::scene_sent)
+    }
+
+    /// The picture's top-left pixel, linear RGBA (tests).
+    #[cfg(all(test, unix))]
+    pub(crate) fn first_pixel(&self) -> Option<[f32; 4]> {
+        let p = self.picture.as_ref()?;
+        p.rgba.first_chunk::<4>().copied()
+    }
+
     fn mark_saved(&mut self) {
         self.saved_changed = Some(Instant::now());
     }
@@ -246,6 +281,7 @@ fn orbit_from(view: &operandi_cycles::View, distance: f64) -> Camera {
         light: None,
         near_depth: f64::INFINITY,
         near_distance: f64::INFINITY,
+        own_view: None,
     }
 }
 
@@ -373,11 +409,13 @@ fn glyph_button(ui: &mut Ui, glyph: Glyph, selected: bool, tip: &str) -> egui::R
     response.on_hover_text(tip)
 }
 
-/// The Preview's note when the scene renders with a kit's renderer: the
-/// Preview keeps using Cycles until kit previews come (slice B).
+/// The Preview's note when the scene renders with a kit's renderer that
+/// can't draw live (no `live = true`): the Preview keeps using Cycles.
 pub(crate) fn preview_kit_note(scene: &operandi_core::Scene) -> Option<String> {
     let id = &scene.render.renderer;
-    (!operandi_core::kit_render::is_built_in(id)).then(|| {
+    let no_note =
+        operandi_core::kit_render::is_built_in(id) || preview_kit::live_renderer(scene).is_some();
+    (!no_note).then(|| {
         format!(
             "Preview uses Cycles; {} previews come in a later update.",
             operandi_core::kit_render::label_of(id)
@@ -413,6 +451,7 @@ impl Operandi {
     pub(crate) fn close_preview(&mut self) {
         let p = &mut self.preview;
         p.drop_job();
+        p.kit = None;
         // Let go of the kept renderer once the cancelled render is out of
         // it, off the UI thread (that can take a moment).
         std::thread::spawn(operandi_cycles::release_kept);
@@ -448,6 +487,13 @@ impl Operandi {
     /// A final render is starting: hold a running preview until it ends.
     pub(crate) fn hold_preview_for_final(&mut self) {
         let p = &mut self.preview;
+        if let Some(kit) = &mut p.kit
+            && kit.status() == Status::Rendering
+        {
+            kit.pause();
+            p.elapsed.stop(Instant::now());
+            p.held_for_final = true;
+        }
         if let Some(job) = &p.job
             && !job.control.pause_requested()
         {
@@ -573,6 +619,11 @@ impl Operandi {
             self.preview.held_for_final = true;
             return;
         }
+        if let Some(renderer) = preview_kit::live_renderer(&self.editor.scene) {
+            self.push_kit_preview(&request, renderer);
+            return;
+        }
+        self.preview.kit = None;
         let scene = preview::filtered_scene(
             &self
                 .editor
@@ -631,12 +682,17 @@ impl Operandi {
                 if let Some(job) = &self.preview.job {
                     job.control.pause();
                 }
+                if let Some(kit) = &mut self.preview.kit {
+                    kit.pause();
+                }
                 self.preview.held_for_final = false;
                 self.preview.elapsed.stop(Instant::now());
             }
             StatusClick::Resume => {
                 let carry_on = !self.preview.stale && self.preview.job.is_some();
-                if carry_on && !self.render.busy() {
+                if self.preview.kit.is_some() && !self.preview.stale && !self.render.busy() {
+                    self.resume_kit_preview();
+                } else if carry_on && !self.render.busy() {
                     if let Some(job) = &self.preview.job {
                         job.control.resume();
                     }
@@ -645,7 +701,12 @@ impl Operandi {
                     self.restart_preview();
                 }
             }
-            StatusClick::Restart => self.restart_preview(),
+            StatusClick::Restart => {
+                // A kit renderer that finished draws again only from a new
+                // session.
+                self.preview.kit = None;
+                self.restart_preview();
+            }
         }
     }
 
@@ -726,6 +787,10 @@ impl Operandi {
     }
 
     fn take_preview_pictures(&mut self, ctx: &egui::Context, now: Instant) {
+        if self.preview.kit.is_some() {
+            self.take_kit_pictures(ctx, now);
+            return;
+        }
         let p = &mut self.preview;
         let Some(job) = &mut p.job else {
             return;
@@ -801,9 +866,85 @@ impl Operandi {
         }
     }
 
+    /// Bring the kit renderer's session to `request` (starting it, or a new
+    /// one when the renderer changed or its helper stopped) and carry on.
+    fn push_kit_preview(&mut self, request: &Request, renderer: KitRenderer) {
+        let p = &mut self.preview;
+        if p.kit
+            .as_ref()
+            .is_some_and(|k| k.renderer_id() != renderer.id || k.stopped().is_some())
+        {
+            p.kit = None;
+        }
+        if p.kit.is_none() {
+            match KitPreview::start(renderer) {
+                Ok(kit) => p.kit = Some(kit),
+                Err(e) => {
+                    p.error = Some(e);
+                    return;
+                }
+            }
+        }
+        p.error = None;
+        let (options, editor) = (p.options, &self.editor);
+        if let Some(kit) = &mut p.kit {
+            kit.push(request, || {
+                preview::filtered_scene(
+                    &editor.evaluated(operandi_core::evaluate::Purpose::Final),
+                    &options,
+                )
+            });
+        }
+        p.elapsed.run(Instant::now());
+    }
+
+    /// Resume a paused kit preview where it was.
+    fn resume_kit_preview(&mut self) {
+        match (
+            self.preview.request.clone(),
+            preview_kit::live_renderer(&self.editor.scene),
+        ) {
+            (Some(request), Some(renderer)) => self.push_kit_preview(&request, renderer),
+            _ => self.restart_preview(),
+        }
+    }
+
+    /// Take in the kit renderer's newest picture; time runs while it draws.
+    fn take_kit_pictures(&mut self, ctx: &egui::Context, now: Instant) {
+        let p = &mut self.preview;
+        let Some(kit) = &mut p.kit else {
+            return;
+        };
+        let polled = kit.poll();
+        let status = kit.status();
+        if let Some(picture) = polled.picture {
+            p.picture = Some(Picture {
+                width: picture.width,
+                height: picture.height,
+                rgba: picture.rgba,
+                coarse: false,
+            });
+            p.texture_stale = true;
+        }
+        if let Some(why) = polled.stopped {
+            p.error = Some(why);
+        }
+        p.finished = status == Status::Finished;
+        if status == Status::Rendering {
+            // Pictures come in on their own.
+            ctx.request_repaint_after(Duration::from_millis(16));
+        } else {
+            p.elapsed.stop(now);
+        }
+    }
+
     /// The Preview window: its own OS window (see native::install).
     pub(crate) fn preview_window(&mut self, ctx: &egui::Context) {
         if !self.preview.open {
+            return;
+        }
+        // Shown in a viewport zone instead (window_pie.rs): never both.
+        if self.registry_panel_open(crate::panel_registry::PanelKind::Preview) {
             return;
         }
         let saved = self.preview.saved;
@@ -856,6 +997,36 @@ impl Operandi {
                 self.preview_status_click();
             }
         });
+    }
+
+    /// The Preview docked in a viewport zone (`PanelKind::Preview`,
+    /// window_pie.rs): the same render, header and settings as its own
+    /// window, drawn in the zone; its window stays shut meanwhile. Showing
+    /// it starts the Preview as opening its window does.
+    pub(crate) fn preview_panel(&mut self, ui: &mut Ui) {
+        if !self.preview.open {
+            if !operandi_cycles::available() {
+                ui.label("This build has no Cycles renderer");
+                return;
+            }
+            self.open_preview();
+        }
+        self.preview.focus = false;
+        let rect = ui.max_rect();
+        ui.painter().rect_filled(rect, 0., Color32::BLACK);
+        let mut child = ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(rect)
+                .id_salt("preview-zone"),
+        );
+        self.preview_ui(&mut child);
+        let ctx = ui.ctx().clone();
+        if self.preview.settings_open {
+            self.preview_settings_window(&ctx);
+        }
+        if std::mem::take(&mut self.preview.autostart) {
+            self.preview_status_click();
+        }
     }
 
     fn preview_ui(&mut self, ui: &mut Ui) {
@@ -1037,12 +1208,16 @@ impl Operandi {
         }
         later(ui, "Render All Outputs", false);
         ui.separator();
-        // Light paths.
+        // Light paths: Cycles' own; a kit renderer has its own settings.
+        let cycles_only =
+            crate::unavailable::unless(self.preview.kit.is_none(), preview_kit::CYCLES_ONLY);
         let o = &mut self.preview.options;
-        ui.checkbox(&mut o.light_paths.shadows, "Shadows");
-        ui.checkbox(&mut o.light_paths.diffuse, "Global Illumination");
-        ui.checkbox(&mut o.light_paths.glossy, "Reflections");
-        ui.checkbox(&mut o.light_paths.transmission, "Refractions");
+        ui.gated_ui(cycles_only, |ui| {
+            ui.checkbox(&mut o.light_paths.shadows, "Shadows");
+            ui.checkbox(&mut o.light_paths.diffuse, "Global Illumination");
+            ui.checkbox(&mut o.light_paths.glossy, "Reflections");
+            ui.checkbox(&mut o.light_paths.transmission, "Refractions");
+        });
         for (label, ticked) in [
             ("Displacements", true),
             ("Draft Displacements", true),
@@ -1061,17 +1236,12 @@ impl Operandi {
         )
         .on_hover_text("Off: edits show after Reset Render, or pausing and resuming");
         ui.separator();
-        ui.radio_value(
-            &mut self.preview.options.threads,
-            Threads::Multiple,
-            "Use Multiple Threads",
-        )
-        .on_hover_text("Every core but one");
-        ui.radio_value(
-            &mut self.preview.options.threads,
-            Threads::All,
-            "Use All Threads",
-        );
+        let threads = &mut self.preview.options.threads;
+        ui.gated_ui(cycles_only, |ui| {
+            ui.radio_value(threads, Threads::Multiple, "Use Multiple Threads")
+                .on_hover_text("Every core but one");
+            ui.radio_value(threads, Threads::All, "Use All Threads");
+        });
         ui.separator();
         ui.checkbox(
             &mut self.preview.options.only_selected,
@@ -1153,36 +1323,41 @@ impl Operandi {
             [330., 380.],
             None,
             |app, ui| {
+                // A kit renderer's own settings are the Render item's.
+                let cycles_only =
+                    crate::unavailable::unless(app.preview.kit.is_none(), preview_kit::CYCLES_ONLY);
                 let s = &mut app.preview.saved;
                 let d = crate::preview::Saved::default();
                 use crate::form::{Unit, rows};
                 ui.set_width(300.);
                 rows::scope(ui, "preview-settings", |ui| {
-                    rows::number_d(
-                        ui,
-                        "Samples",
-                        &mut s.samples,
-                        d.samples,
-                        Unit::Count,
-                        1..=65_536,
-                        "Samples per pixel the Preview refines to",
-                    );
-                    rows::number_d(
-                        ui,
-                        "Noise Threshold",
-                        &mut s.threshold,
-                        d.threshold,
-                        Unit::Scalar,
-                        0.0..=1.0,
-                        "Adaptive sampling stops where noise is below this; 0 = off",
-                    );
-                    rows::check_d(
-                        ui,
-                        "Denoise",
-                        &mut s.denoise,
-                        d.denoise,
-                        "Clean up the picture's noise once it settles",
-                    );
+                    ui.gated_ui(cycles_only, |ui| {
+                        rows::number_d(
+                            ui,
+                            "Samples",
+                            &mut s.samples,
+                            d.samples,
+                            Unit::Count,
+                            1..=65_536,
+                            "Samples per pixel the Preview refines to",
+                        );
+                        rows::number_d(
+                            ui,
+                            "Noise Threshold",
+                            &mut s.threshold,
+                            d.threshold,
+                            Unit::Scalar,
+                            0.0..=1.0,
+                            "Adaptive sampling stops where noise is below this; 0 = off",
+                        );
+                        rows::check_d(
+                            ui,
+                            "Denoise",
+                            &mut s.denoise,
+                            d.denoise,
+                            "Clean up the picture's noise once it settles",
+                        );
+                    });
                     rows::check_d(
                         ui,
                         "Show Viewport Controls",
@@ -1216,9 +1391,11 @@ impl Operandi {
         painter.rect_filled(rect, 0., Color32::from_gray(24));
         let status = self.preview.status();
         let (done, total) = self.preview.samples();
-        let left = match &self.preview.error {
-            Some(e) => e.clone(),
-            None => preview::status_text(status, done, total),
+        let left = match (&self.preview.error, self.preview.kit_label()) {
+            (Some(e), _) => e.clone(),
+            // A kit renderer counts no samples Operandi can see.
+            (None, Some(label)) => format!("{} · {label}", status.label()),
+            (None, None) => preview::status_text(status, done, total),
         };
         // Renderer kits slice A: the Preview stays Cycles.
         let left = match preview_kit_note(&self.editor.scene) {
@@ -1241,7 +1418,7 @@ impl Operandi {
             font,
             color,
         );
-        if total > 0 {
+        if total > 0 && self.preview.kit.is_none() {
             let fill = (done as f32 / total as f32).clamp(0.0, 1.0);
             let strip = Rect::from_min_max(pos2(rect.left(), rect.bottom() - 2.), rect.max);
             painter.rect_filled(
@@ -1325,7 +1502,7 @@ impl Operandi {
                 Color32::from_gray(if response.hovered() { 220 } else { 190 }),
                 Stroke::NONE,
             ));
-            if response.clicked() && self.preview.job.is_none() {
+            if response.clicked() && self.preview.status() != Status::Rendering {
                 self.preview_status_click();
             }
         }
@@ -1631,8 +1808,12 @@ mod tests {
         (a, ctx)
     }
 
+    /// Polls until `until` holds. The limit is generous because a busy
+    /// machine (a merge check beside other builds) once took over 2 s; a
+    /// passing run returns within milliseconds either way.
     fn settle(a: &mut Operandi, ctx: &egui::Context, until: impl Fn(&Operandi) -> bool) {
-        for _ in 0..500 {
+        const POLLS: u32 = 5_000; // 20 s at 4 ms
+        for _ in 0..POLLS {
             a.poll_preview(ctx);
             if until(a) {
                 return;
@@ -1682,13 +1863,18 @@ mod tests {
         settle(&mut a, &ctx, |a| {
             a.preview.picture.as_ref().is_some_and(|p| p.coarse)
         });
-        // Pause and resume the same job.
-        let first = Arc::as_ptr(&a.preview.job.as_ref().unwrap().control);
+        // Pause and resume the same job. The test holds each job's control
+        // (not just its address) so a restarted job can never be handed the
+        // freed allocation's address and look like the old one.
+        let first = Arc::clone(&a.preview.job.as_ref().unwrap().control);
         a.preview_status_click();
         assert_eq!(a.preview.status(), Status::Paused);
         a.preview_status_click();
         assert_eq!(a.preview.status(), Status::Rendering);
-        assert_eq!(Arc::as_ptr(&a.preview.job.as_ref().unwrap().control), first);
+        assert!(Arc::ptr_eq(
+            &a.preview.job.as_ref().unwrap().control,
+            &first
+        ));
         // An edit restarts it (after the settle time).
         a.editor.scene.items[0].transform.translation.x += 1.0;
         a.preview.last_check = None;
@@ -1696,16 +1882,16 @@ mod tests {
             a.preview
                 .job
                 .as_ref()
-                .is_some_and(|j| Arc::as_ptr(&j.control) != first)
+                .is_some_and(|j| !Arc::ptr_eq(&j.control, &first))
         });
         // A light path change restarts it too.
-        let second = Arc::as_ptr(&a.preview.job.as_ref().unwrap().control);
+        let second = Arc::clone(&a.preview.job.as_ref().unwrap().control);
         a.preview.options.light_paths.glossy = false;
         settle(&mut a, &ctx, |a| {
             a.preview
                 .job
                 .as_ref()
-                .is_some_and(|j| Arc::as_ptr(&j.control) != second)
+                .is_some_and(|j| !Arc::ptr_eq(&j.control, &second))
         });
         assert!(!a.preview.request.as_ref().unwrap().light_paths.glossy);
         a.close_preview();

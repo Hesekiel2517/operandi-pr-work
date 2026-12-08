@@ -8,16 +8,16 @@
 //! filename:PATH lights:BOOL meshes:BOOL` (lights/meshes Operandi-only,
 //! default false; the dialog passes them) and `preset.do preset:PATH
 //! mode:replace|add` (mode Operandi-only, default replace).
-use super::*;
+use crate::*;
 use operandi_core::preset::{ApplyMode, ENVIRONMENT_PRESET_EXTENSION, EnvironmentPresetOptions};
 
 /// The open Save Environment Preset dialog.
-pub(super) struct EnvPresetDialog {
-    pub(super) form: form::Dialog,
+pub(crate) struct EnvPresetDialog {
+    pub(crate) form: form::Dialog,
 }
 
 /// The dialog's title (UIC-81: the command's name without "…").
-pub(super) const SAVE_ENVIRONMENT_PRESET: &str = "Save Environment Preset";
+pub(crate) const SAVE_ENVIRONMENT_PRESET: &str = "Save Environment Preset";
 
 impl EnvPresetDialog {
     /// EP §Save rows: Include Lights (on), Include Selected Meshes (on,
@@ -64,7 +64,7 @@ impl Operandi {
 
     /// File > Save Environment Preset… and the environment rows' menus:
     /// the options dialog, then the save panel.
-    pub(super) fn open_save_environment_preset(&mut self) {
+    pub(crate) fn open_save_environment_preset(&mut self) {
         if self.env_preset_dialog.is_some() || self.choosing.is_some() {
             return;
         }
@@ -93,7 +93,7 @@ impl Operandi {
 
     /// The dialog, once per frame. OK opens the save panel with its
     /// options (UIC-96: nothing is written until a file is chosen).
-    pub(super) fn environment_preset_dialog(&mut self, ctx: &Context) {
+    pub(crate) fn environment_preset_dialog(&mut self, ctx: &Context) {
         let Some(mut dialog) = self.env_preset_dialog.take() else {
             return;
         };
@@ -115,7 +115,7 @@ impl Operandi {
 
     /// The save panel for an environment preset, starting in the Presets
     /// folder with the top environment's name.
-    pub(super) fn request_save_environment_preset(&mut self, options: EnvironmentPresetOptions) {
+    pub(crate) fn request_save_environment_preset(&mut self, options: EnvironmentPresetOptions) {
         let folder = self.environment.paths().presets();
         if let Err(e) = std::fs::create_dir_all(&folder) {
             self.status = format!("Can't make the Presets folder {}: {e}", folder.display());
@@ -142,7 +142,7 @@ impl Operandi {
 
     /// Write the environment preset to `path` (`.openv` added when
     /// missing). Returns whether it was written.
-    pub(super) fn save_environment_preset_to(
+    pub(crate) fn save_environment_preset_to(
         &mut self,
         path: PathBuf,
         options: EnvironmentPresetOptions,
@@ -192,7 +192,7 @@ impl Operandi {
     /// undo step. The new top environment is selected in the Shader Tree;
     /// missing pictures are listed once; with Global Illumination off a
     /// one-time hint says to turn it on. Returns whether it applied.
-    pub(super) fn apply_environment_preset_from(
+    pub(crate) fn apply_environment_preset_from(
         &mut self,
         path: &std::path::Path,
         mode: ApplyMode,
@@ -262,7 +262,7 @@ impl Operandi {
     /// The small Replace / Add menu where an environment preset was
     /// dropped on a 3D view (EP §Apply). Escape or a click elsewhere
     /// cancels; nothing changes until a choice.
-    pub(super) fn environment_drop_menu(&mut self, ctx: &Context) {
+    pub(crate) fn environment_drop_menu(&mut self, ctx: &Context) {
         let Some((path, at)) = self.env_drop_menu.clone() else {
             return;
         };
@@ -312,4 +312,4 @@ impl Operandi {
 }
 
 /// The one-time hint after applying an environment with GI off (EP).
-pub(super) const GI_HINT: &str = "Turn on Global Illumination so the environment lights the scene";
+pub(crate) const GI_HINT: &str = "Turn on Global Illumination so the environment lights the scene";

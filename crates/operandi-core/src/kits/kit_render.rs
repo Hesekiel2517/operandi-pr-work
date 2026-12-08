@@ -34,8 +34,8 @@ use std::time::{Duration, Instant};
 pub const HELPER_PROTOCOL: u32 = 2;
 
 pub use crate::render_settings::{
-    BUILT_IN_RENDERERS as BUILT_IN, DEFAULT_RENDERER as DEFAULT, check_renderer_id as check_id,
-    is_built_in_renderer as is_built_in,
+    BUILT_IN_RENDERERS as BUILT_IN, DEFAULT_RENDERER as DEFAULT, SettingValue,
+    check_renderer_id as check_id, is_built_in_renderer as is_built_in,
 };
 
 /// The cancel request a helper polls for, in its output folder.
@@ -45,11 +45,140 @@ pub const CANCEL_FILE: &str = ".cancel";
 /// debugging); the render's notes say where they are.
 pub const KEEP_ENV: &str = "OPERANDI_KEEP_RENDER_SNAPSHOT";
 
+/// The environment variable naming which of a helper's renderers a frame
+/// is for (the `name` its `list` gave), for kits whose helper lists them.
+pub const RENDERER_ENV: &str = "OPERANDI_KIT_RENDERER";
+
+/// What kind of value a renderer setting holds: the Render item shows a
+/// check box, a whole-number field, a number field or a text field.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SettingKind {
+    Bool,
+    Int,
+    Float,
+    String,
+}
+
+/// A setting a kit renderer declares (`<helper> list`): shown as a row
+/// under the Renderer choice, saved in the scene when changed
+/// (`RenderSettings::renderer_settings`) and sent in the snapshot's
+/// `render.renderer_settings`.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct RendererSetting {
+    /// What the renderer calls it (`enableTinyPrimCulling`).
+    pub key: String,
+    /// The row's label.
+    pub label: String,
+    #[serde(rename = "type")]
+    pub kind: SettingKind,
+    pub default: SettingValue,
+}
+
+impl RendererSetting {
+    /// `value` as this setting's kind; `None` when it can't be one.
+    pub fn coerce(&self, value: &SettingValue) -> Option<SettingValue> {
+        match self.kind {
+            SettingKind::Bool => value.flag().map(SettingValue::Bool),
+            SettingKind::Int => value
+                .number()
+                .filter(|n| n.is_finite())
+                .map(|n| SettingValue::Int(n.round() as i64)),
+            SettingKind::Float => value
+                .number()
+                .filter(|n| n.is_finite())
+                .map(SettingValue::Float),
+            SettingKind::String => match value {
+                SettingValue::Text(t) => Some(SettingValue::Text(t.clone())),
+                other => Some(SettingValue::Text(other.to_string())),
+            },
+        }
+    }
+
+    /// Text typed for this setting (`true`, `16`, `0.5`, anything for a
+    /// text setting) as its value.
+    pub fn parse(&self, text: &str) -> Option<SettingValue> {
+        let t = text.trim();
+        let typed = match self.kind {
+            SettingKind::String => return Some(SettingValue::Text(text.to_owned())),
+            SettingKind::Bool => match t.to_ascii_lowercase().as_str() {
+                "true" | "on" | "yes" | "1" => SettingValue::Bool(true),
+                "false" | "off" | "no" | "0" => SettingValue::Bool(false),
+                _ => return None,
+            },
+            SettingKind::Int | SettingKind::Float => SettingValue::Float(t.parse().ok()?),
+        };
+        self.coerce(&typed)
+    }
+}
+
+/// The value a scene gives `renderer`'s `setting`: the one stored in its
+/// Render settings, else the renderer's default.
+pub fn setting_value(
+    settings: &crate::render_settings::RenderSettings,
+    renderer: &str,
+    setting: &RendererSetting,
+) -> SettingValue {
+    settings
+        .renderer_settings
+        .get(renderer)
+        .and_then(|values| values.get(&setting.key))
+        .and_then(|v| setting.coerce(v))
+        .unwrap_or_else(|| setting.default.clone())
+}
+
+/// Store `value` for `renderer`'s `setting` in `settings`, as the
+/// setting's kind. A value equal to the default is removed, so a scene
+/// keeps only what the user changed.
+pub fn set_setting_value(
+    settings: &mut crate::render_settings::RenderSettings,
+    renderer: &str,
+    setting: &RendererSetting,
+    value: &SettingValue,
+) -> Result<()> {
+    let value = setting
+        .coerce(value)
+        .ok_or_else(|| format!("{} takes {}", setting.label, setting.kind.describe()))?;
+    let values = settings
+        .renderer_settings
+        .entry(renderer.to_owned())
+        .or_default();
+    if value == setting.default {
+        values.remove(&setting.key);
+    } else {
+        values.insert(setting.key.clone(), value);
+    }
+    if values.is_empty() {
+        settings.renderer_settings.remove(renderer);
+    }
+    Ok(())
+}
+
+impl SettingKind {
+    /// What a value of this kind is, for messages.
+    pub fn describe(self) -> &'static str {
+        match self {
+            Self::Bool => "true or false",
+            Self::Int => "a whole number",
+            Self::Float => "a number",
+            Self::String => "text",
+        }
+    }
+}
+
 /// A renderer a turned-on kit adds.
 #[derive(Clone, Debug, PartialEq)]
 pub struct KitRenderer {
     /// `<kit id>.<name>`: what scenes store.
     pub id: String,
+    /// The renderer's name within its kit (`storm`); a helper that lists
+    /// its renderers gets it in [`RENDERER_ENV`].
+    pub name: String,
+    /// Settings it declares, in its order (renderers a helper lists).
+    pub settings: Vec<RendererSetting>,
+    /// Why it can't render on this computer although its helper is here
+    /// (a listed renderer its helper says isn't supported).
+    pub unavailable: Option<String>,
     pub kit_id: String,
     pub kit_name: String,
     pub kit_dir: PathBuf,
@@ -62,16 +191,32 @@ pub struct KitRenderer {
     pub cancel_grace: Duration,
     /// Kept between renders for the kit's own use (`OPERANDI_KIT_CACHE`).
     pub cache_dir: PathBuf,
+    /// More environment for its helper: the Hydra kit gets other kits'
+    /// Hydra plug-ins this way (`kit_hydra::helper_env`).
+    pub env: Vec<(String, String)>,
+    /// Its helper runs live sessions (`live = true`): the Preview window
+    /// draws with it.
+    pub live: bool,
 }
 
 impl KitRenderer {
     /// What the Renderer choice shows.
     pub fn choice_label(&self) -> String {
-        if self.helper.is_some() {
+        if self.runnable() {
             self.label.clone()
         } else {
             format!("{} (not available on this computer)", self.label)
         }
+    }
+
+    /// Whether Render can run it here.
+    pub fn runnable(&self) -> bool {
+        self.helper.is_some() && self.unavailable.is_none()
+    }
+
+    /// The setting with `key`, if it declares one.
+    pub fn setting(&self, key: &str) -> Option<&RendererSetting> {
+        self.settings.iter().find(|s| s.key == key)
     }
 }
 
@@ -139,7 +284,7 @@ pub fn choices(current: &str) -> Vec<Choice> {
         .collect();
     out.extend(kit_renderers().into_iter().map(|r| Choice {
         label: r.choice_label(),
-        available: r.helper.is_some(),
+        available: r.runnable(),
         id: r.id,
         kit: Some(r.kit_id),
         outputs: r.outputs,
@@ -171,6 +316,9 @@ pub fn check(id: &str) -> Result<()> {
     if r.helper.is_none() {
         return Err(format!("{} has no helper for {}", r.label, this_platform()));
     }
+    if let Some(why) = &r.unavailable {
+        return Err(format!("{} can't run on this computer: {why}", r.label));
+    }
     Ok(())
 }
 
@@ -188,6 +336,8 @@ pub struct LoadReport {
 pub fn load(kits: &[FoundKit], state: &KitState, cache_root: &Path) -> LoadReport {
     let platform = this_platform();
     let mut report = LoadReport::default();
+    let hydra = crate::kits::kit_hydra::helper_env(kits, state);
+    report.problems.extend(hydra.problems);
     for found in kits {
         let id = found.id();
         if !state.is_on(found) {
@@ -213,8 +363,11 @@ pub fn load(kits: &[FoundKit], state: &KitState, cache_root: &Path) -> LoadRepor
                     }
                 }
             };
-            report.renderers.push(KitRenderer {
+            let declared = KitRenderer {
                 id: full,
+                name: decl.name.clone(),
+                settings: Vec::new(),
+                unavailable: None,
                 kit_id: id.clone(),
                 kit_name: manifest.kit.name.clone(),
                 kit_dir: found.dir.clone(),
@@ -224,10 +377,222 @@ pub fn load(kits: &[FoundKit], state: &KitState, cache_root: &Path) -> LoadRepor
                 timeout: Duration::from_secs(decl.timeout_seconds),
                 cancel_grace: Duration::from_secs(decl.cancel_grace_seconds),
                 cache_dir: cache_root.join(&id),
-            });
+                env: if id == crate::kits::kit_hydra::HOST_KIT {
+                    hydra.env.clone()
+                } else {
+                    Vec::new()
+                },
+                live: decl.live,
+            };
+            if !decl.discover || declared.helper.is_none() {
+                report.renderers.push(declared);
+                continue;
+            }
+            match discover(&declared) {
+                Ok(listed) => {
+                    for r in listed {
+                        if report.renderers.iter().any(|o| o.id == r.id) {
+                            report
+                                .problems
+                                .push(format!("Kit {id}: its helper lists {} twice", r.name));
+                        } else {
+                            report.renderers.push(r);
+                        }
+                    }
+                }
+                // The manifest's own entry stands in.
+                Err(e) => {
+                    report.problems.push(format!("Kit {id}: {e}"));
+                    report.renderers.push(declared);
+                }
+            }
         }
     }
     report
+}
+
+/// The list file a helper's `list` is kept in, in the kit's cache folder.
+const LIST_CACHE: &str = "renderers-list.json";
+/// Longest `<helper> list` may take.
+const LIST_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// One renderer as `<helper> list` prints it.
+#[derive(Clone, Debug, serde::Deserialize)]
+struct Listed {
+    name: String,
+    label: String,
+    #[serde(default = "listed_supported")]
+    supported: bool,
+    #[serde(default)]
+    reason: Option<String>,
+    /// Each read on its own, so one of a kind Operandi can't edit is
+    /// left out rather than refusing the list.
+    #[serde(default)]
+    settings: Vec<serde_json::Value>,
+    #[serde(default)]
+    outputs: Vec<String>,
+}
+fn listed_supported() -> bool {
+    true
+}
+
+#[derive(serde::Deserialize)]
+struct ListDoc {
+    renderers: Vec<Listed>,
+}
+
+/// What changes when the helper or the plug-ins beside it do: the
+/// helper's and the kit's `usd-plugins` / `plugins` folders' sizes and
+/// modification times, and the extra environment (other kits' Hydra
+/// plug-ins, which come and go as those kits turn on and off).
+fn list_fingerprint(r: &KitRenderer, helper: &Path) -> String {
+    let stamp = |p: &Path| {
+        std::fs::metadata(p).ok().map(|m| {
+            let t = m
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map_or(0, |d| d.as_nanos());
+            format!("{}:{t}", m.len())
+        })
+    };
+    let mut parts = vec![stamp(helper).unwrap_or_default()];
+    for folder in ["usd-plugins", "plugins"] {
+        if let Some(s) = stamp(&r.kit_dir.join(folder)) {
+            parts.push(format!("{folder}={s}"));
+        }
+    }
+    for (key, value) in &r.env {
+        parts.push(format!("{key}={value}"));
+        for path in std::env::split_paths(value) {
+            parts.push(stamp(&path).unwrap_or_default());
+        }
+    }
+    parts.join(";")
+}
+
+/// The renderers a `discover` helper lists (`<helper> list`, helper
+/// protocol 2): each becomes `<kit id>.<listed name>`, sharing the
+/// manifest entry's helper, time limits and cache. The list is kept in
+/// the kit's cache folder and read again only when the helper or its
+/// plug-ins change, so starting Operandi doesn't wait for it.
+pub fn discover(declared: &KitRenderer) -> Result<Vec<KitRenderer>> {
+    let helper = declared
+        .helper
+        .as_ref()
+        .ok_or_else(|| format!("{} has no helper for {}", declared.label, this_platform()))?;
+    let fingerprint = list_fingerprint(declared, helper);
+    let cache = declared.cache_dir.join(LIST_CACHE);
+    let cached = std::fs::read_to_string(&cache)
+        .ok()
+        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+        .filter(|v| v["fingerprint"] == fingerprint.as_str())
+        .map(|v| v["list"].to_string());
+    let text = match cached {
+        Some(text) => text,
+        None => {
+            let text = run_list(declared, helper)?;
+            let _ = std::fs::create_dir_all(&declared.cache_dir);
+            if let Ok(list) = serde_json::from_str::<serde_json::Value>(&text) {
+                let doc = serde_json::json!({ "fingerprint": fingerprint, "list": list });
+                let _ = std::fs::write(&cache, doc.to_string());
+            }
+            text
+        }
+    };
+    parse_list(declared, &text)
+}
+
+/// Run `<helper> list` and return what it printed.
+fn run_list(declared: &KitRenderer, helper: &Path) -> Result<String> {
+    let mut child = Command::new(helper)
+        .arg("list")
+        .current_dir(&declared.kit_dir)
+        .env("OPERANDI_KIT_PROTOCOL", HELPER_PROTOCOL.to_string())
+        .env("OPERANDI_KIT_DIR", &declared.kit_dir)
+        .env("OPERANDI_KIT_CACHE", &declared.cache_dir)
+        .envs(declared.env.iter().map(|(k, v)| (k, v)))
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("can't run its helper's list: {e}"))?;
+    let started = Instant::now();
+    loop {
+        if child.try_wait().map_err(|e| e.to_string())?.is_some() {
+            break;
+        }
+        if started.elapsed() >= LIST_TIMEOUT {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(format!(
+                "its helper's list took longer than {} s",
+                LIST_TIMEOUT.as_secs()
+            ));
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let out = child
+        .wait_with_output()
+        .map_err(|e| format!("its helper's list: {e}"))?;
+    if !out.status.success() {
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        let last = stderr.lines().rev().find(|l| !l.trim().is_empty());
+        return Err(format!(
+            "its helper's list failed{}",
+            last.map_or_else(String::new, |l| format!(": {l}"))
+        ));
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+/// The renderers in a `list` document. Bad entries are refused with the
+/// reason; unknown output names and settings of unknown kinds are left
+/// out.
+fn parse_list(declared: &KitRenderer, text: &str) -> Result<Vec<KitRenderer>> {
+    let doc: ListDoc = serde_json::from_str(text.trim())
+        .map_err(|e| format!("its helper's list isn't readable: {e}"))?;
+    if doc.renderers.is_empty() {
+        return Err("its helper lists no renderers".into());
+    }
+    let mut out = Vec::new();
+    for l in doc.renderers {
+        let id = format!("{}.{}", declared.kit_id, l.name);
+        check_id(&id)
+            .map_err(|_| format!("its helper lists a bad renderer name \"{}\"", l.name))?;
+        let mut outputs = vec!["combined".to_owned()];
+        for o in l.outputs {
+            if crate::render_snapshot::OUTPUT_NAMES.contains(&o.as_str()) && !outputs.contains(&o) {
+                outputs.push(o);
+            }
+        }
+        let mut settings: Vec<RendererSetting> = Vec::new();
+        for s in l.settings {
+            let Ok(s) = serde_json::from_value::<RendererSetting>(s) else {
+                continue;
+            };
+            let Some(default) = s.coerce(&s.default) else {
+                continue;
+            };
+            if s.key.trim().is_empty() || settings.iter().any(|o| o.key == s.key) {
+                continue;
+            }
+            settings.push(RendererSetting { default, ..s });
+        }
+        out.push(KitRenderer {
+            id,
+            name: l.name,
+            label: l.label,
+            settings,
+            unavailable: (!l.supported).then(|| {
+                l.reason
+                    .unwrap_or_else(|| "its helper says it isn't supported here".into())
+            }),
+            outputs,
+            ..declared.clone()
+        });
+    }
+    Ok(out)
 }
 
 /// A line a helper printed that Operandi reads.
@@ -241,6 +606,46 @@ pub enum HelperLine {
     Status(String),
     /// `picture: <output name>`: that output is written and complete.
     Picture(String),
+    /// `partial: <file>`: an in-progress `combined` picture, a file in the
+    /// output folder (a plain name, as `combined.exr` is), the full
+    /// frame's size. The Render window shows it while the frame renders.
+    Partial(String),
+    /// `tiles: x,y,w,h;x,y,w,h`: the areas being worked on now, in pixels
+    /// from the frame's top-left; `tiles:` alone clears them. The Render
+    /// window outlines them.
+    Tiles(Vec<[u32; 4]>),
+}
+
+/// Most tiles one `tiles:` line may name; a longer line is ignored.
+pub const MAX_TILES: usize = 256;
+
+/// A `partial:` file name: one plain name inside the output folder.
+fn partial_name(name: &str) -> Option<String> {
+    let plain = !name.is_empty()
+        && !name.starts_with('.')
+        && !name.contains(['/', '\\', ':'])
+        && Path::new(name).components().count() == 1;
+    plain.then(|| name.to_owned())
+}
+
+/// A `tiles:` line's rectangles; `None` when any is malformed.
+fn parse_tiles(text: &str) -> Option<Vec<[u32; 4]>> {
+    let tiles: Option<Vec<[u32; 4]>> = text
+        .split(';')
+        .map(str::trim)
+        .filter(|t| !t.is_empty())
+        .map(|t| {
+            let n: Vec<u32> = t
+                .split(',')
+                .map(|v| v.trim().parse().ok())
+                .collect::<Option<_>>()?;
+            match n[..] {
+                [x, y, w, h] if w > 0 && h > 0 => Some([x, y, w, h]),
+                _ => None,
+            }
+        })
+        .collect();
+    tiles.filter(|t| t.len() <= MAX_TILES)
 }
 
 /// Read one stdout line; `None` for lines Operandi ignores.
@@ -256,6 +661,8 @@ pub fn parse_line(line: &str) -> Option<HelperLine> {
             .map(|p| HelperLine::Progress(p.clamp(0.0, 1.0))),
         "status" => Some(HelperLine::Status(rest.into())),
         "picture" if !rest.is_empty() => Some(HelperLine::Picture(rest.into())),
+        "partial" => partial_name(rest).map(HelperLine::Partial),
+        "tiles" => parse_tiles(rest).map(HelperLine::Tiles),
         _ => None,
     }
 }
@@ -317,6 +724,8 @@ pub fn run_frame(
         .env("OPERANDI_KIT_DIR", &renderer.kit_dir)
         .env("OPERANDI_RENDER_FRAME", frame.to_string())
         .env("OPERANDI_KIT_CACHE", &renderer.cache_dir)
+        .env(RENDERER_ENV, &renderer.name)
+        .envs(renderer.env.iter().map(|(k, v)| (k, v)))
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(stderr)

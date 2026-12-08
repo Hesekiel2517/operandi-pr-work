@@ -107,6 +107,7 @@ pub fn sketch_extrude_geometry(
             ExtrudeMode::Shift,
             ExtrudeUvs::None,
             None,
+            None,
         )
         .map_err(|e| format!("Sketch Extrude span {}: {e}", k + 1))?;
         mesh = result.mesh;

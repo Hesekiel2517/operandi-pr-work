@@ -4,8 +4,8 @@
 //!
 //! `OPERANDI_PERF_DIR=<folder> OPERANDI_PERF_SCENES=edit1m,flat10m cargo
 //! test --release -p operandi-app perf_view -- --ignored --nocapture`
-use super::perf_drags_tests::{Bench, drag, ms, one, report, undo_redo};
-use super::*;
+use crate::perf_drags_tests::{Bench, drag, ms, one, report, undo_redo};
+use crate::*;
 use std::time::Instant;
 
 fn orbit(b: &Bench, a: &mut Operandi, name: &str, frames: usize) {
@@ -20,7 +20,7 @@ fn orbit(b: &Bench, a: &mut Operandi, name: &str, frames: usize) {
 }
 
 fn scene(b: &Bench, path: &std::path::Path, name: &str) {
-    let state = super::performance_tests::headless_gpu().expect("graphics device");
+    let state = crate::performance_tests::headless_gpu().expect("graphics device");
     // Time against the device the viewport draws with.
     let b = &Bench {
         ctx: b.ctx.clone(),
@@ -108,7 +108,7 @@ fn perf_view() {
     let ctx = Context::default();
     theme::install(&ctx);
     ctx.data_mut(|d| d.insert_temp(Id::new("simulation-scale"), 2f32));
-    let state = super::performance_tests::headless_gpu().expect("graphics device");
+    let state = crate::performance_tests::headless_gpu().expect("graphics device");
     println!("PERF adapter {:?}", state.adapter.get_info());
     let b = Bench {
         ctx,
@@ -140,7 +140,7 @@ fn perf_objects() {
     let ctx = Context::default();
     theme::install(&ctx);
     ctx.data_mut(|d| d.insert_temp(Id::new("simulation-scale"), 2f32));
-    let state = super::performance_tests::headless_gpu().expect("graphics device");
+    let state = crate::performance_tests::headless_gpu().expect("graphics device");
     let b = &Bench {
         ctx,
         device: state.device.clone(),
@@ -173,12 +173,12 @@ fn perf_objects() {
         &mut a,
         vec![
             Event::PointerMoved(c),
-            super::tests::pointer(c, true, Modifiers::NONE),
+            crate::tests::pointer(c, true, Modifiers::NONE),
         ],
     );
     b.frame(
         &mut a,
-        vec![super::tests::pointer(c, false, Modifiers::NONE)],
+        vec![crate::tests::pointer(c, false, Modifiers::NONE)],
     );
     one(&format!("{name}/click_select"), ms(t));
     let ids: Vec<u64> = a.editor.scene.items.iter().map(|i| i.id).collect();
@@ -194,7 +194,7 @@ fn perf_objects() {
     a.run(Command::Drop);
     let t = Instant::now();
     a.editor.scene.selection.item = Some(ids[0]);
-    a.editor.scene.selection.also = ids[1..].to_vec();
+    a.editor.scene.selection.also = ids[1..].to_vec().into();
     b.frame(&mut a, vec![]);
     one(&format!("{name}/select_all"), ms(t));
     a.activate(Tool::Move);

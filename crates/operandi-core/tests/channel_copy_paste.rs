@@ -105,3 +105,63 @@ fn pasting_onto_items_skips_channels_they_lack() {
     let err = line(&mut e, "operandi.channel.paste").unwrap_err();
     assert!(err.contains("None of the copied"), "{err}");
 }
+
+/// #133: a Shift-click range or label sweep selects every row named, none
+/// toggled off; `add` keeps the selection there was.
+#[test]
+fn a_channel_range_selects_all_its_rows_without_toggling() {
+    let (mut e, a, _) = two_items();
+    let k = |n: &str| ChannelKey::new(a, n);
+    ok(
+        &mut e,
+        &format!("operandi.channel.select channel:{a}:pos.Y"),
+    );
+    ok(
+        &mut e,
+        &format!("operandi.channel.select channels:{a}:pos.X,{a}:pos.Y,{a}:pos.Z add:true"),
+    );
+    let want: std::collections::BTreeSet<_> = [k("pos.X"), k("pos.Y"), k("pos.Z")].into();
+    assert_eq!(e.anim.selected_channels, want, "pos.Y stays selected");
+    // Without add, the range replaces the selection.
+    ok(
+        &mut e,
+        &format!("operandi.channel.select channels:{a}:rot.X,{a}:rot.Y"),
+    );
+    let want: std::collections::BTreeSet<_> = [k("rot.X"), k("rot.Y")].into();
+    assert_eq!(e.anim.selected_channels, want);
+}
+
+/// #133: channels selected and copied on one item, then another item
+/// selected: Paste goes onto that item, not back onto the first.
+#[test]
+fn paste_after_selecting_another_item_goes_onto_that_item() {
+    let (mut e, a, b) = two_items();
+    e.dispatch(Command::SelectItem(Some(a))).unwrap();
+    ok(
+        &mut e,
+        &format!("operandi.channel.select channels:{a}:pos.X,{a}:pos.Y,{a}:pos.Z"),
+    );
+    ok(&mut e, "operandi.channel.copy");
+    assert_eq!(e.anim.note.as_deref(), Some("Copied 3 channels"));
+    e.dispatch(Command::SelectItem(Some(b))).unwrap();
+    let undo = e.history.undo.len();
+    ok(&mut e, "operandi.channel.paste");
+    assert_eq!(
+        [
+            read(&e, b, "pos.X"),
+            read(&e, b, "pos.Y"),
+            read(&e, b, "pos.Z")
+        ],
+        [1., 2., 3.]
+    );
+    assert_eq!(e.history.undo.len(), undo + 1, "one undo step");
+    // Selected rows on the new item still narrow the paste to them.
+    e.dispatch(Command::Undo).unwrap();
+    ok(
+        &mut e,
+        &format!("operandi.channel.select channel:{b}:pos.Y"),
+    );
+    ok(&mut e, "operandi.channel.paste");
+    assert_eq!(read(&e, b, "pos.Y"), 2.);
+    assert_eq!(read(&e, b, "pos.X"), 0., "not selected on b");
+}

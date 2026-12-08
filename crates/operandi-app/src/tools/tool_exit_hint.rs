@@ -4,7 +4,7 @@
 //! rebind shows at once; the viewport Escape owners mirror
 //! `Operandi::keyboard` and drop_keys.rs. Space opens Mini Properties
 //! (UIC-66), so it isn't a way out.
-use super::*;
+use crate::*;
 
 /// What Escape over the viewport does to the active tool.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -52,7 +52,7 @@ pub(crate) fn hint(exits: &Exits) -> Option<String> {
 impl Operandi {
     /// Escape over the viewport drops the Extrude (i2) session's armed or
     /// selected handle (shared with `keyboard`).
-    pub(super) fn i2_escape_owner(&self) -> bool {
+    pub(crate) fn i2_escape_owner(&self) -> bool {
         self.editor.i2_active()
             || (self.editor.i2.selected.is_some()
                 && self
@@ -70,7 +70,7 @@ impl Operandi {
 
     /// How the active tool can be left now, by the same rules as
     /// `keyboard` (the input map's Drop, the viewport Escape owners).
-    pub(super) fn tool_exits(&self) -> Exits {
+    pub(crate) fn tool_exits(&self) -> Exits {
         let task = self.editor_tool_active();
         let armed = task || self.edge_click.is_some() || self.vertex_weld;
         let side_tool =
@@ -118,7 +118,7 @@ impl Operandi {
     }
 
     /// The exit hint for the active tool, or `None` with no tool active.
-    pub(super) fn tool_exit_hint(&self) -> Option<String> {
+    pub(crate) fn tool_exit_hint(&self) -> Option<String> {
         hint(&self.tool_exits())
     }
 }

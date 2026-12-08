@@ -295,7 +295,7 @@ fn uvw12_polygon_selection_does_not_limit_unwrap() {
     add_box(&mut e);
     e.dispatch(Command::Mode(operandi_core::Mode::Polygon))
         .unwrap();
-    e.scene.selection.faces = vec![0];
+    e.scene.selection.faces = vec![0].into();
     let mesh = &e.scene.active().unwrap().mesh;
     let before = mesh.uv_maps.get("Texture").cloned();
     let n = mesh.faces.len();

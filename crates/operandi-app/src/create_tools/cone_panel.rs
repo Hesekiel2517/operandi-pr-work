@@ -1,12 +1,12 @@
 //! Bounded numeric Cone controls. No unverified draw/handle mapping is assigned.
-use super::*;
 use crate::form::Unit;
 use crate::primitive_panel::{plain, plain_vector, polygon_type, uv_map, whole};
 use crate::tool_form::{self as tf, Button, ToolFields, ToolForm};
+use crate::*;
 use operandi_core::{ConeCap, ConeParameters, PolygonRepresentation};
 
 /// Cone's Tool Properties (CA-D01).
-pub(super) struct ConeFields;
+pub(crate) struct ConeFields;
 
 impl ToolFields for ConeFields {
     type P = ConeParameters;
@@ -103,38 +103,10 @@ impl ToolFields for ConeFields {
                     "Face polygons have no edge weight; choose another Polygon type",
                 ),
             )
-            .field(tf::axis(|p: &P| p.axis, |p, a| p.axis = a))
-            .separator()
-            .heading("UVs")
-            .field(tf::check(
-                "cone-uvs",
-                "Make UVs",
-                |p: &P| p.make_uvs,
-                |p, b| p.make_uvs = b,
-            ))
-            .field(tf::check(
-                "cone-compensation",
-                "Distortion Compensation",
-                |p: &P| p.compensation,
-                |p, b| p.compensation = b,
-            ))
-            .field(plain(
-                "cone_gaps",
-                "Gaps %",
-                Unit::Scalar,
-                |p: &P| p.gaps,
-                |p, v| p.gaps = v,
-            ))
-            // Selected map ownership is explicit numeric-session state; no
-            // scene-wide map inventory is confused with assignments in the
-            // destination mesh.
-            .field(uv_map(
-                app,
-                "cone-uv-map",
-                |p: &P| p.selected_uv_map.clone(),
-                |p, m| p.selected_uv_map = m,
-            ))
-            .separator()
+            .field(bulge())
+            .field(tf::axis(|p: &P| p.axis, |p, a| p.axis = a));
+        uv_rows(&mut f, app);
+        f.separator()
             .heading("Bounds")
             .fields_from(plain_vector(
                 "cone_min",
@@ -183,8 +155,8 @@ impl ToolFields for ConeFields {
             Button::command("Drop", Command::Drop),
             Button::command("Cancel", Command::Cancel),
         ])
-        // Spec: CA-D01; odd grids and gestures pending
-        .note("Numeric settings only. Quad Grid supports even Sides (3 and 4 fall back). Odd grids and viewport dragging aren't available yet. No Bulge.");
+        // Spec: CA-D01 (Bulge since LO-01); odd grids and gestures pending
+        .note("Numeric settings only. Quad Grid supports even Sides (3 and 4 fall back). Odd grids and viewport dragging aren't available yet.");
         f
     }
     fn publish(app: &mut Operandi, p: ConeParameters) -> Result<()> {
@@ -207,6 +179,76 @@ impl ToolFields for ConeFields {
             "cone_gaps".into()
         })
     }
+}
+
+/// LO-01 Bulge: rings become superellipses, n = 2 + Bulge (as the
+/// Cylinder's); refused below the shared floor.
+fn bulge() -> tf::Field<ConeParameters> {
+    tf::number(
+        "cone_bulge",
+        "Bulge",
+        Unit::Scalar,
+        |p: &ConeParameters| p.bulge,
+        |p, v| {
+            if !v.is_finite() || v < operandi_core::MIN_CYLINDER_BULGE {
+                return Err(format!(
+                    "Bulge must be {} or more",
+                    operandi_core::MIN_CYLINDER_BULGE
+                ));
+            }
+            p.bulge = v;
+            Ok(())
+        },
+    )
+    .tip("Squares the rings off (positive) or pinches them in (negative); 0 is round")
+}
+
+/// Cone's UV rows: Make UVs, Distortion Compensation, Gaps and the map,
+/// then Flip Plane.
+fn uv_rows(f: &mut ToolForm<ConeParameters>, app: &Operandi) {
+    type P = ConeParameters;
+    f.separator()
+        .heading("UVs")
+        .field(tf::check(
+            "cone-uvs",
+            "Make UVs",
+            |p: &P| p.make_uvs,
+            |p, b| p.make_uvs = b,
+        ))
+        .field(tf::check(
+            "cone-compensation",
+            "Distortion Compensation",
+            |p: &P| p.compensation,
+            |p, b| p.compensation = b,
+        ))
+        .field(plain(
+            "cone_gaps",
+            "Gaps %",
+            Unit::Scalar,
+            |p: &P| p.gaps,
+            |p, v| p.gaps = v,
+        ))
+        // Selected map ownership is explicit numeric-session state; no
+        // scene-wide map inventory is confused with assignments in the
+        // destination mesh.
+        .field(uv_map(
+            app,
+            "cone-uv-map",
+            |p: &P| p.selected_uv_map.clone(),
+            |p, m| p.selected_uv_map = m,
+        ))
+        // LO-02: stored, with no effect on typed values.
+        .field(
+            tf::check(
+                "cone-flip-plane",
+                "Flip Plane",
+                |p: &P| p.flip_plane,
+                |p, b| p.flip_plane = b,
+            )
+            .tip(
+                "Which side of the work plane a drawn shape grows to; typed values aren't affected",
+            ),
+        );
 }
 
 #[cfg(test)]

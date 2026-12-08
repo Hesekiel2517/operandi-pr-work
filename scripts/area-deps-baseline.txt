@@ -195,7 +195,6 @@ app/selections -> app/(root)
 app/selections -> app/input_devices
 app/settings -> app/(root)
 app/settings -> app/anim
-app/settings -> app/commands
 app/settings -> app/files
 app/settings -> app/graphics
 app/settings -> app/input_devices
@@ -383,6 +382,7 @@ core/editor -> core/materials
 core/editor -> core/meshblend
 core/editor -> core/meshops
 core/editor -> core/painting
+core/editor -> core/physics
 core/editor -> core/polygons
 core/editor -> core/preset
 core/editor -> core/primitives
@@ -414,6 +414,7 @@ core/lxo -> core/curve_tools
 core/lxo -> core/geometry
 core/lxo -> core/interchange
 core/lxo -> core/materials
+core/lxo -> core/preset
 core/lxo -> core/render
 core/lxo -> core/rigging
 core/lxo -> core/scene_items
@@ -437,20 +438,12 @@ core/materialx -> core/scene_items
 core/meshblend -> core/commands
 core/meshblend -> core/editor
 core/meshblend -> core/geometry
-core/meshblend -> core/meshblend_spike
 core/meshblend -> core/meshops
 core/meshblend -> core/polygons
 core/meshblend -> core/scene_items
 core/meshblend -> core/slicing
 core/meshblend -> core/subdivision
 core/meshblend -> core/transforms
-core/meshblend_spike -> core/duplication
-core/meshblend_spike -> core/edges
-core/meshblend_spike -> core/geometry
-core/meshblend_spike -> core/meshblend
-core/meshblend_spike -> core/polygons
-core/meshblend_spike -> core/primitives
-core/meshblend_spike -> core/slicing
 core/meshops -> core/anim
 core/meshops -> core/commands
 core/meshops -> core/curve_tools
@@ -556,6 +549,7 @@ core/scene_items -> core/materials
 core/scene_items -> core/materialx
 core/scene_items -> core/meshops
 core/scene_items -> core/painting
+core/scene_items -> core/physics
 core/scene_items -> core/polygons
 core/scene_items -> core/render
 core/scene_items -> core/rigging

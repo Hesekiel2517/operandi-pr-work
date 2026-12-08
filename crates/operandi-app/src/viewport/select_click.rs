@@ -209,7 +209,11 @@ impl Operandi {
     }
     /// Picks at `p` and applies the click; true when it hit a component.
     pub(crate) fn select_at(&mut self, p: Pos2, r: Rect, mods: Modifiers) -> bool {
-        let hit = self.pick_component(p, r);
+        let hit = self.pick_component(p, r).or_else(|| {
+            self.pick_replica_copy(p, r)
+                .or_else(|| self.pick_reference_member(p, r))
+                .map(|rep| (rep, Component::Item))
+        });
         let how = ClickHow::from_keys(mods.shift, mods.ctrl);
         // Only a plain click on nothing needs to know what it missed.
         let over_skipped_mesh =
@@ -226,6 +230,10 @@ impl Operandi {
             self.shortest_path_after_click(mods.shift, mods.ctrl);
         }
         self.selection_status();
+        // #150: a plain click on a curve opens its Draw tool on it.
+        if how == ClickHow::Replace && matches!(hit, Some((_, Component::Polygon(_)))) {
+            self.open_curve_tool_on_selection();
+        }
         hit.is_some()
     }
     /// Every viewport selection click ends here (AR-23): the hit becomes
@@ -262,7 +270,15 @@ impl Operandi {
         self.status = format!(
             "{} selected {:?}",
             match s.mode {
-                Mode::Vertex | Mode::Edge | Mode::Polygon => s.component_count(),
+                // Picks on a Mesh Stack's result (MSS-30) count too.
+                Mode::Vertex | Mode::Edge | Mode::Polygon => {
+                    s.component_count()
+                        + self.editor.stack_selection().map_or(0, |st| match s.mode {
+                            Mode::Vertex => st.vertices.len(),
+                            Mode::Edge => st.edges.len(),
+                            _ => st.faces.len(),
+                        })
+                }
                 Mode::Item => usize::from(s.item.is_some()),
             },
             s.mode

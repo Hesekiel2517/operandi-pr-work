@@ -157,7 +157,7 @@ fn page() -> String {
          This page lists everything the `operandi` module offers, the commands a \
          script can ask questions with, and the commands that run scripts. It is \
          made from Operandi's own code, so it matches the version it came with. \
-         For how to turn scripting on and run a script, see \
+         For how to run a script, see \
          [Python scripting](python.md).\n\n\
          ## The `operandi` module\n\n\
          `import operandi` in a script file. In the **Script Console** it is \
@@ -335,7 +335,6 @@ fn every_python_example_in_the_guide_runs() {
     let _turn = crate::python_ui_tests::TURN
         .lock()
         .unwrap_or_else(|p| p.into_inner());
-    crate::python_switch::set_for_test(true);
     let examples = guide_examples();
     assert!(examples.len() >= 5, "the Scripting pages have examples");
     for (page, code) in examples {
@@ -367,7 +366,6 @@ fn every_python_example_in_the_guide_runs() {
 fn a_form_add_line_puts_a_script_on_the_system_menu() {
     use crate::tests::{box_app, draw};
     use eframe::egui;
-    crate::python_switch::set_for_test(true);
     let ctx = egui::Context::default();
     let mut a = box_app();
     let script = "operandi.python.run file:{/Users/me/Scripts/wave.py}";

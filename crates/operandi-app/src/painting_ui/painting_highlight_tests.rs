@@ -4,8 +4,8 @@
 //! tool is on (Jason, 2026-11-18). A sculpt brush keeps the selection
 //! drawn, without the pre-highlight (Jason, 2026-11-23). Read back from
 //! the graphics card.
-use super::*;
 use crate::tests::draw;
+use crate::*;
 use operandi_core::paint_stroke::PaintTool;
 
 const SIZE: egui::Vec2 = egui::vec2(900., 600.);
@@ -26,7 +26,7 @@ fn differing(p: &[u8], q: &[u8]) -> usize {
 
 #[test]
 fn a_paint_tool_hides_the_selection_highlight_until_another_tool() {
-    let Some(state) = super::performance_tests::headless_gpu() else {
+    let Some(state) = crate::performance_tests::headless_gpu() else {
         println!("no graphics device");
         return;
     };
@@ -118,7 +118,7 @@ fn texture_locators_hide_while_painting_unless_asked_for() {
 /// of the stroke matches the frame after release.
 #[test]
 fn the_selection_drawn_under_a_sculpt_stroke_follows_the_mesh() {
-    let Some(state) = super::performance_tests::headless_gpu() else {
+    let Some(state) = crate::performance_tests::headless_gpu() else {
         println!("no graphics device");
         return;
     };

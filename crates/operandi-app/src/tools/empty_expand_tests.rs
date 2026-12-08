@@ -1,7 +1,7 @@
 //! Shift+double-click on empty viewport space grows the component
 //! selection (empty_expand.rs; Jason, 2026-11-23).
-use super::tests::{box_app, draw, face, pointer};
-use super::*;
+use crate::tests::{box_app, draw, face, pointer};
+use crate::*;
 use operandi_core::Mesh;
 
 /// Two separate 2x2 quad grids in one mesh, on the ground plane seen from
@@ -108,7 +108,7 @@ fn vertices_add_every_connected_point_of_each_selected_piece() {
     let mut a = two_pieces_app();
     let ctx = Context::default();
     ready(&mut a, &ctx, Mode::Vertex);
-    a.editor.scene.selection.vertices = vec![4];
+    a.editor.scene.selection.vertices = vec![4].into();
     let history = a.editor.history.undo.len();
     let gap = empty(&a);
     double_click(&mut a, &ctx, gap, Modifiers::SHIFT);
@@ -118,7 +118,7 @@ fn vertices_add_every_connected_point_of_each_selected_piece() {
     assert_eq!(a.editor.history.undo.len(), history + 1);
 
     // With a point on each piece, both pieces grow.
-    a.editor.scene.selection.vertices = vec![0, 17];
+    a.editor.scene.selection.vertices = vec![0, 17].into();
     pause(&mut a, &ctx);
     double_click(&mut a, &ctx, gap, Modifiers::SHIFT);
     assert_eq!(a.editor.scene.selection.vertices.len(), 18, "{}", a.status);
@@ -130,7 +130,7 @@ fn edges_add_the_full_loop_through_each_selected_edge() {
     let ctx = Context::default();
     ready(&mut a, &ctx, Mode::Edge);
     // Piece A's middle row and piece B's middle column.
-    a.editor.scene.selection.edges = vec![(3, 4), (10, 13)];
+    a.editor.scene.selection.edges = vec![(3, 4), (10, 13)].into();
     let history = a.editor.history.undo.len();
     let gap = empty(&a);
     double_click(&mut a, &ctx, gap, Modifiers::SHIFT);
@@ -188,7 +188,7 @@ fn other_presses_keep_their_own_behaviour() {
     let gap = empty(&a);
     let piece_b = on(&a, DVec3::new(1.5, 0., -0.5));
     let select_first = |a: &mut Operandi| {
-        a.editor.scene.selection.faces = vec![0];
+        a.editor.scene.selection.faces = vec![0].into();
     };
 
     // A slow second Shift press is two Shift+clicks on nothing.

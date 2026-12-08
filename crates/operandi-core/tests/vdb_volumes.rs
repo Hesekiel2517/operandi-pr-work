@@ -375,3 +375,41 @@ fn placement_turns_axes_scales_and_centres() {
     assert!((lo - DVec3::new(-2.0, -6.0, -4.0)).length() < 1e-12, "{lo}");
     assert!((hi - DVec3::new(2.0, 6.0, 4.0)).length() < 1e-12, "{hi}");
 }
+
+/// VDBKit's sequence, Gamma and Cache Frames channels (volume_sequence.rs):
+/// one undo step each, saved at version 79 only when used, and the shown
+/// file follows the scene's frame.
+#[test]
+fn sequence_and_gamma_channels_save_at_version_79() {
+    let mut e = Editor::default();
+    let id = new_volume(&mut e);
+    let t = Target::Item(id);
+    channels::set(&mut e, t, "vdbFile", "/caches/smoke.0010.vdb").unwrap();
+    let plain = persistence::encode(&e.scene).unwrap();
+    assert_eq!(version(&plain), 71, "defaults keep the older number");
+    let steps = e.history.undo.len();
+    channels::set(&mut e, t, "vdbSequence", "true").unwrap();
+    channels::set(&mut e, t, "vdbFrameOffset", "-3").unwrap();
+    channels::set(&mut e, t, "vdbCacheFrames", "4").unwrap();
+    channels::set(&mut e, t, "vdbGamma", "2.2").unwrap();
+    assert_eq!(e.history.undo.len(), steps + 4);
+    assert!(channels::set(&mut e, t, "vdbGamma", "0").is_err());
+    assert!(channels::set(&mut e, t, "vdbCacheFrames", "100000").is_err());
+    let v = e.scene.item(id).unwrap().volume.clone().unwrap();
+    assert!(v.plays_sequence());
+    assert_eq!(v.file_at(20, None), "/caches/smoke.0017.vdb");
+    assert_eq!(v.file_at(20, Some((10, 15))), "/caches/smoke.0015.vdb");
+    let bytes = persistence::encode(&e.scene).unwrap();
+    assert_eq!(version(&bytes), 79);
+    let back = persistence::decode(&bytes).unwrap();
+    assert_eq!(back.item(id).unwrap().volume.as_deref(), Some(&*v));
+    let mut doc: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    doc["version"] = 78.into();
+    let err = persistence::decode(&serde_json::to_vec(&doc).unwrap()).unwrap_err();
+    assert!(err.contains("version 79"), "{err}");
+    e.dispatch(Command::Undo).unwrap();
+    assert_eq!(
+        e.scene.item(id).unwrap().volume.as_ref().unwrap().gamma,
+        1.0
+    );
+}

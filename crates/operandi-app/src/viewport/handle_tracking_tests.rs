@@ -3,8 +3,8 @@
 //! a handle nearer or farther than that centre, or an arrow running into
 //! the view, drifted away from the pointer (about half speed when the
 //! handle sat at half the orbit distance).
-use super::tests::box_app;
-use super::*;
+use crate::tests::box_app;
+use crate::*;
 
 fn rect() -> Rect {
     Rect::from_min_size(Pos2::ZERO, vec2(800., 600.))
@@ -15,7 +15,7 @@ fn rect() -> Rect {
 fn moving_app() -> Operandi {
     let mut a = box_app();
     a.run(Command::Mode(Mode::Polygon));
-    a.editor.scene.selection.faces = vec![0];
+    a.editor.scene.selection.faces = vec![0].into();
     a.activate(Tool::Move);
     a.camera.view = View::Perspective;
     a.camera.yaw = 0.6;
@@ -74,7 +74,7 @@ fn free_move_tracks_the_pointer_in_perspective() {
 fn end_on_arrow_falls_back_to_a_screen_drag() {
     let mut a = box_app();
     a.run(Command::Mode(Mode::Polygon));
-    a.editor.scene.selection.faces = vec![0];
+    a.editor.scene.selection.faces = vec![0].into();
     a.activate(Tool::Move);
     let (_, _, _, forward) = a.camera.basis();
     let start = pos2(400., 300.);

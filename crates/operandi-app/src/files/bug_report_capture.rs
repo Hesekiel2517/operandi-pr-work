@@ -6,7 +6,7 @@
 //!
 //! Nothing here sends anything. The link opens GitHub's own form, which is
 //! the preview: the user reads, edits and submits it there (BUG-15).
-use crate::bug_report::{self, Environment, FIELD_ENVIRONMENT, FIELD_WHAT};
+use crate::bug_report::{self, Environment, FIELD_ENVIRONMENT};
 use operandi_core::CommandRecord;
 use std::path::{Path, PathBuf};
 
@@ -73,14 +73,6 @@ pub fn platform() -> Platform {
     } else {
         LINUX
     }
-}
-
-/// The `what` field's hint when a screenshot is taken (BUG-10).
-pub fn paste_hint(p: Platform) -> String {
-    format!(
-        "(Paste the screenshot here with {}: it's on your clipboard.)",
-        p.paste
-    )
 }
 
 // ---------------------------------------------------------------- home folder
@@ -295,10 +287,15 @@ fn section(heading: &str, lines: &[String], keep: usize) -> String {
 
 /// The bug form's fields for `parts` as `options` choose, keeping the
 /// newest `keep_commands` commands and `keep_log` log lines.
+///
+/// "What happened" (`what`) is never filled in: GitHub's issue form puts a
+/// field filled in from the link back to that text while the user edits
+/// it, so a hint there could not be replaced by a pasted screenshot or the
+/// user's own words (tester report 2026-12-06, Windows and macOS). The
+/// paste hint lives in the status line and the form's own description.
 fn report_fields(
     parts: &ReportParts,
     options: ReportOptions,
-    p: Platform,
     keep_commands: usize,
     keep_log: usize,
 ) -> Vec<(&'static str, String)> {
@@ -328,17 +325,7 @@ fn report_fields(
         environment.push('\n');
         environment.push_str(&section("Recent log:", &parts.log, keep_log));
     }
-    let mut fields = vec![
-        (
-            FIELD_WHAT,
-            if options.screenshot {
-                paste_hint(p)
-            } else {
-                String::new()
-            },
-        ),
-        (FIELD_ENVIRONMENT, environment),
-    ];
+    let mut fields = vec![(FIELD_ENVIRONMENT, environment)];
     if ACTIVITY_FIELD_ON_FORM {
         fields.push((FIELD_ACTIVITY, activity));
     }
@@ -352,12 +339,11 @@ fn report_fields(
 pub fn report_link(
     parts: &ReportParts,
     options: ReportOptions,
-    p: Platform,
     home: Option<&str>,
     max: usize,
 ) -> String {
     let url = |keep_commands: usize, keep_log: usize| {
-        let fields = report_fields(parts, options, p, keep_commands, keep_log);
+        let fields = report_fields(parts, options, keep_commands, keep_log);
         let fields: Vec<(&str, String)> = fields
             .into_iter()
             .map(|(k, v)| (k, home.map_or_else(|| v.clone(), |h| hide_home(&v, h))))
@@ -453,7 +439,7 @@ pub fn prune_screenshots(dir: &Path, keep: usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::bug_report::MAX_URL;
+    use crate::bug_report::{FIELD_WHAT, MAX_URL};
     use operandi_core::{CommandClass, Source};
 
     fn env() -> Environment {
@@ -551,10 +537,9 @@ mod tests {
         let env = env();
         let p = parts(&env);
         let all = ReportOptions::default();
-        let text = |o: ReportOptions| all_text(&report_link(&p, o, MAC, None, MAX_URL));
+        let text = |o: ReportOptions| all_text(&report_link(&p, o, None, MAX_URL));
         let full = text(all);
         for needle in [
-            "Cmd+V",
             "Tool: Bevel",
             "Recent commands",
             "Recent log:",
@@ -570,13 +555,6 @@ mod tests {
                 "{t}"
             );
         };
-        without(
-            ReportOptions {
-                screenshot: false,
-                ..all
-            },
-            "Paste the screenshot",
-        );
         without(
             ReportOptions {
                 tool_state: false,
@@ -598,23 +576,30 @@ mod tests {
             commands: false,
             log: false,
         };
-        let url = report_link(&p, none, MAC, None, MAX_URL);
+        let url = report_link(&p, none, None, MAX_URL);
         assert!(
             query(&url, FIELD_WHAT).is_none(),
             "empty fields are left out"
         );
         assert!(query(&url, FIELD_ACTIVITY).is_none());
         assert_eq!(query(&url, FIELD_ENVIRONMENT).unwrap(), env.text());
-        // Windows wording.
-        assert!(text(all).contains("Cmd+V"));
-        let win = all_text(&report_link(&p, all, WINDOWS, None, MAX_URL));
-        assert!(win.contains("Ctrl+V") && !win.contains("Cmd+V"), "{win}");
+    }
+
+    /// GitHub's form keeps putting a field filled in from the link back to
+    /// that text, so "What happened" must stay empty for the user's own
+    /// words and pasted screenshot (tester report 2026-12-06).
+    #[test]
+    fn what_happened_is_never_filled_in() {
+        let env = env();
+        let url = report_link(&parts(&env), ReportOptions::default(), None, MAX_URL);
+        assert!(query(&url, FIELD_WHAT).is_none(), "{url}");
+        assert!(!all_text(&url).contains("Paste the screenshot"), "{url}");
     }
 
     #[test]
     fn activity_goes_to_its_own_field_only_once_the_form_has_it() {
         let env = env();
-        let url = report_link(&parts(&env), ReportOptions::default(), MAC, None, MAX_URL);
+        let url = report_link(&parts(&env), ReportOptions::default(), None, MAX_URL);
         let environment = query(&url, FIELD_ENVIRONMENT).unwrap();
         if ACTIVITY_FIELD_ON_FORM {
             let activity = query(&url, FIELD_ACTIVITY).unwrap();
@@ -658,13 +643,7 @@ mod tests {
         let mut p = parts(&env);
         p.commands
             .push("[typed] scene.open \"/Users/jason/Desktop/x.opscene\"".into());
-        let url = report_link(
-            &p,
-            ReportOptions::default(),
-            MAC,
-            Some("/Users/jason"),
-            MAX_URL,
-        );
+        let url = report_link(&p, ReportOptions::default(), Some("/Users/jason"), MAX_URL);
         let all = all_text(&url);
         assert!(!all.contains("/Users/jason"), "{all}");
         assert!(all.contains("~/Desktop/mug.opscene") && all.contains("~/Desktop/x.opscene"));
@@ -680,7 +659,7 @@ mod tests {
         p.log = (0..30)
             .map(|i| format!("log line {i} {}", "y".repeat(150)))
             .collect();
-        let url = report_link(&p, ReportOptions::default(), MAC, None, MAX_URL);
+        let url = report_link(&p, ReportOptions::default(), None, MAX_URL);
         assert!(url.len() <= MAX_URL, "{}", url.len());
         let all = all_text(&url);
         assert!(all.contains("Tool: Bevel") && all.contains("Layout: Model"));
@@ -700,7 +679,7 @@ mod tests {
         p.commands = (0..20)
             .map(|i| format!("[key]  command.number{i} {}", "x".repeat(400)))
             .collect();
-        let url = report_link(&p, ReportOptions::default(), MAC, None, MAX_URL);
+        let url = report_link(&p, ReportOptions::default(), None, MAX_URL);
         assert!(url.len() <= MAX_URL, "{}", url.len());
         let all = all_text(&url);
         assert!(!all.contains("log line"), "{all}");

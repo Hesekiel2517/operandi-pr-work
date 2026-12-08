@@ -159,6 +159,23 @@ pub(crate) static ITEM: &[Channel] = &[
     channel!("vdbTemperatureGrid", Text, temperature_grid),
     channel!("vdbCutoff", Float, cutoff),
     channel!("vdbMaxMemory", Int, max_memory),
+    channel!("vdbSequence", Bool, sequence),
+    Channel {
+        name: "vdbFrameOffset",
+        ty: ChannelType::Int,
+        applies: is_volume,
+        get: |s, t| volume(s, t).map(|v| ChannelValue::Int(v.frame_offset)),
+        set: |s, t, x| {
+            edit(s, t, |v| {
+                let ChannelValue::Int(i) = x else {
+                    return Err("Expected a whole number".into());
+                };
+                v.frame_offset = i;
+                Ok(())
+            })
+        },
+    },
+    channel!("vdbCacheFrames", Int, cache_frames),
     channel!("vdbUnitScale", Float, unit_scale),
     channel!("vdbCenter", Bool, center),
     Channel {
@@ -194,5 +211,6 @@ pub(crate) static ITEM: &[Channel] = &[
     channel!("vdbTempMax", Percent, temp_max),
     channel!("vdbBlackbody", Percent, blackbody),
     channel!("vdbExposure", Float, exposure),
+    channel!("vdbGamma", Float, gamma),
     channel!("vdbJitter", Bool, jitter),
 ];

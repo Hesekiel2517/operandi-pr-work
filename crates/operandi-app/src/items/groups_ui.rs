@@ -5,17 +5,17 @@
 //!
 //! Also the lights' Light Linking section (LP-30..32), which points at a
 //! group.
-use super::*;
 use crate::tree_list::{
     self, Cell, ClickHow, Column, Heading, RowIcon, Selected, TreeEvent, TreeHooks, TreeRow,
     TreeSpec,
 };
 use crate::unavailable::Gate;
+use crate::*;
 use operandi_core::camera_light::{LightEdit, LightSettings, LinkMode};
 
 /// The upper panel's Groups page index (default layout; tests).
 #[cfg(test)]
-pub(super) const GROUPS_PAGE: usize = 2;
+pub(crate) const GROUPS_PAGE: usize = 2;
 
 fn selected_group_key() -> egui::Id {
     egui::Id::new("groups-selected")
@@ -31,6 +31,23 @@ pub(crate) enum GroupKey {
     Group(u64),
     /// A member item under its group.
     Member(u64, u64),
+    /// A render pass group and its rows (pass_group_tree_ui.rs, #188).
+    PassGroup(u64),
+    PassPart(u64, PassPart),
+    Pass(u64, u64),
+    /// "(add pass)" under a group's Passes.
+    AddPass(u64),
+    PassItem(u64, u64),
+    /// A channel of a pass group, by its place in the group's list.
+    PassChannel(u64, usize),
+}
+
+/// The three parts under a render pass group.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum PassPart {
+    Passes,
+    Items,
+    Channels,
 }
 
 /// UIC-153: the visibility state column, then Name. The group-type column
@@ -63,6 +80,11 @@ impl TreeHooks<GroupKey> for GroupHooks<'_> {
     }
     fn row_menu(&mut self, ui: &mut Ui, key: GroupKey, rename: &mut dyn FnMut()) {
         self.app.menu_owned_input = true;
+        if Operandi::is_pass_key(key) {
+            let selection = self.selection.clone();
+            self.app.pass_group_menu(ui, key, &selection, rename);
+            return;
+        }
         match key {
             GroupKey::Group(g) => {
                 if ui.button("Rename…").clicked() {
@@ -127,13 +149,14 @@ impl TreeHooks<GroupKey> for GroupHooks<'_> {
                     ui.close();
                 }
             }
+            _ => {}
         }
     }
 }
 
 impl Operandi {
     /// The group picked in the Groups tab, if it still exists.
-    pub(super) fn picked_group(&self, ctx: &egui::Context) -> Option<u64> {
+    pub(crate) fn picked_group(&self, ctx: &egui::Context) -> Option<u64> {
         ctx.data(|d| d.get_temp::<u64>(selected_group_key()))
             .filter(|g| self.editor.scene.group(*g).is_some())
     }
@@ -144,7 +167,7 @@ impl Operandi {
     }
 
     /// Item > New Group from Selection (and the Groups tab's New Group).
-    pub(super) fn new_group_from_selection(&mut self, ctx: &egui::Context) {
+    pub(crate) fn new_group_from_selection(&mut self, ctx: &egui::Context) {
         let members = self.selected_items();
         let before: Vec<u64> = self.editor.scene.groups.iter().map(|g| g.id).collect();
         if self.run_ok(Command::NewGroup {
@@ -170,21 +193,31 @@ impl Operandi {
     /// tool row, then each group with its members under it. A group's eye
     /// shows or hides all its members in one step. Delete Group and Add /
     /// Remove Selected are on a group's right-click menu.
-    pub(super) fn groups_section(&mut self, ui: &mut Ui, _area: Rect) {
+    pub(crate) fn groups_section(&mut self, ui: &mut Ui, _area: Rect) {
         let ctx = ui.ctx().clone();
         let picked = self.picked_group(&ctx);
         let mut state = std::mem::take(&mut self.groups_tree);
         let mut new_group = false;
+        let mut new_pass_group = false;
         tree_list::tool_row(ui, &mut state, true, |ui, side| {
             if side == tree_list::Side::Left {
                 new_group = ui
                     .gated(None, Button::new("New Group"))
                     .on_hover_text("A new group holding the selected items")
                     .clicked();
+                new_pass_group = ui
+                    .gated(None, Button::new("New Pass Group"))
+                    .on_hover_text(
+                        "A new render pass group holding the selected items and channels",
+                    )
+                    .clicked();
             }
         });
         if new_group {
             self.new_group_from_selection(&ctx);
+        }
+        if new_pass_group {
+            self.new_pass_group_from_selection();
         }
         let selection = self.selected_items();
         let spec = groups_spec();
@@ -248,6 +281,7 @@ impl Operandi {
                 }
             }
         }
+        rows.extend(self.pass_group_rows(&ctx, &selection));
         let mut editors = std::mem::take(&mut self.text_editors);
         let mut hooks = GroupHooks {
             app: self,
@@ -256,8 +290,21 @@ impl Operandi {
         let events = tree_list::show(ui, &spec, &mut state, &rows, &mut hooks, &mut editors);
         self.text_editors = editors;
         self.groups_tree = state;
+        self.pass_group_drops(ui);
         for event in events {
             match event {
+                TreeEvent::Click { key, how } if Operandi::is_pass_key(key) => {
+                    self.pass_group_click(key, how)
+                }
+                TreeEvent::Disclosure { key, .. } if Operandi::is_pass_key(key) => {
+                    Operandi::pass_group_disclosure(&ctx, key)
+                }
+                TreeEvent::Rename { key, name } if Operandi::is_pass_key(key) => {
+                    self.pass_group_rename(key, &name)
+                }
+                TreeEvent::Toggle { key, .. } if Operandi::is_pass_key(key) => {
+                    self.pass_group_toggle(key)
+                }
                 TreeEvent::Click {
                     key: GroupKey::Group(g),
                     ..
@@ -270,6 +317,7 @@ impl Operandi {
                     ClickHow::Toggle => self.run(Command::ToggleItemSelection(m)),
                     _ => self.run(Command::SelectItem(Some(m))),
                 },
+                TreeEvent::Click { .. } => {}
                 TreeEvent::DoubleClick(_) | TreeEvent::Attributes(_) | TreeEvent::Drop { .. } => {}
                 TreeEvent::Disclosure {
                     key: GroupKey::Group(g),
@@ -296,7 +344,7 @@ impl Operandi {
                 }
                 TreeEvent::Sweep { keys, on, .. } => {
                     let mut items = Vec::new();
-                    for k in keys {
+                    for k in keys.into_iter().filter(|k| !Operandi::is_pass_key(*k)) {
                         items.extend(self.group_eye(k).0);
                     }
                     if !items.is_empty() {
@@ -333,6 +381,7 @@ impl Operandi {
         let items = match key {
             GroupKey::Group(g) => self.editor.scene.group_members(g),
             GroupKey::Member(_, m) => vec![m],
+            _ => Vec::new(),
         };
         let on = items.iter().all(|m| {
             self.editor
@@ -346,7 +395,7 @@ impl Operandi {
 
     /// LP-30..32 rows: Control Light Linking, then Item Group and Mode,
     /// greyed while Control is off (LPQ-03).
-    pub(super) fn light_linking_rows(&mut self, ui: &mut Ui, id: u64, l: &LightSettings) {
+    pub(crate) fn light_linking_rows(&mut self, ui: &mut Ui, id: u64, l: &LightSettings) {
         let link = l.linking.clone().unwrap_or_default();
         let edit = |e: LightEdit| Command::EditLight { item: id, edit: e };
         let mut control = link.control;

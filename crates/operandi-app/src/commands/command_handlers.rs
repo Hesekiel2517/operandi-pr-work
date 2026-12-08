@@ -7,7 +7,7 @@
 //! Handlers attach to registry entries by name, so a handler for a
 //! command the registry doesn't list can't be written, and two handlers
 //! for one command are refused when the registry is built.
-use super::*;
+use crate::*;
 use operandi_core::command_registry::{self as table, Area, ArgType, Unit};
 use operandi_core::command_runtime::{Call, CommandState, HostHandler, Registry};
 use std::rc::Rc;
@@ -27,12 +27,12 @@ pub(crate) fn registry() -> Rc<Commands> {
 /// Attaches `run` to the command each of `names` names, for its bare line
 /// only (what the old typed `match` took; a phrase's arguments, such as
 /// `bridge segments 3`, stay with the parser that reads them).
-fn on(r: &mut Commands, names: &[&str], run: HostHandler<Operandi>) {
+pub(crate) fn on(r: &mut Commands, names: &[&str], run: HostHandler<Operandi>) {
     attach(r, names, run, true);
 }
 
 /// [`on`] for a handler that reads the line's words itself (`c.rest`).
-pub(super) fn on_words(r: &mut Commands, names: &[&str], run: HostHandler<Operandi>) {
+pub(crate) fn on_words(r: &mut Commands, names: &[&str], run: HostHandler<Operandi>) {
     attach(r, names, run, false);
 }
 
@@ -109,12 +109,13 @@ const MENU_SELECTION_LINES: &[&str] = &[
     "Unhide",
 ];
 
-/// Why selection commands can't run now: a tool or a primitive, spike or
-/// bridge session is open (the menus' old rule, `unavailable::TOOL_ACTIVE`).
+/// Why selection commands can't run now: a numeric primitive, spike or
+/// bridge session is open (`unavailable::TOOL_ACTIVE`). A live tool is no
+/// reason (UIC-307): Convert, Lock, Hide and the rest settle its work and
+/// it starts again on the new selection.
 fn selection_why(a: &Operandi) -> Option<&'static str> {
     crate::unavailable::unless(
-        a.editor.session.live.is_none()
-            && a.editor.session.ellipsoid.is_none()
+        a.editor.session.ellipsoid.is_none()
             && a.editor.session.shape.is_none()
             && a.editor.session.spike.is_none()
             && a.editor.session.bridge.is_none(),
@@ -122,8 +123,20 @@ fn selection_why(a: &Operandi) -> Option<&'static str> {
     )
 }
 
-fn selection_state(a: &Operandi, _: &Call<'_>) -> CommandState {
+fn selection_state(a: &Operandi, c: &Call<'_>) -> CommandState {
+    if keeps_live_tool(a, c) {
+        return CommandState::unless(None);
+    }
     CommandState::unless(selection_why(a))
+}
+
+/// The Select tab's selection operations (`select.*`) also run with Move,
+/// Rotate, Scale or Transform live in a component mode: the tool stays and
+/// follows the new selection (UIC-306/307; Jason 2026-11-21).
+fn keeps_live_tool(a: &Operandi, c: &Call<'_>) -> bool {
+    c.entry.name.starts_with("select.")
+        && a.editor.scene.selection.mode != operandi_core::Mode::Item
+        && a.editor.selection_keeps_tool()
 }
 
 /// `operandi.notBuilt`'s name, unquoted.
@@ -159,37 +172,6 @@ const DEFORM_PRESETS: &[&str] = &[
 
 type StateHandler = operandi_core::command_runtime::StateHandler<Operandi>;
 
-/// The UV tab's stage 3 commands (uv_ops.rs) and their dialog opener.
-const UV_OP_COMMANDS: &[&str] = &[
-    "operandi.uv.dialog",
-    "operandi.uv.quickAlign",
-    "operandi.uv.islandAlign",
-    "operandi.uv.orient",
-    "operandi.uv.toOrigin",
-    "operandi.uv.texel",
-    "operandi.uv.realWorldSize",
-    "operandi.uv.split",
-    "operandi.uv.sew",
-    "operandi.uv.moveSew",
-    "operandi.uv.selectBorder",
-    "operandi.uv.selectErrors",
-    "operandi.uv.selectUnmapped",
-    "operandi.uv.copy",
-    "operandi.uv.cut",
-    "operandi.uv.paste",
-    "operandi.uv.delete",
-    "operandi.uv.setValue",
-    "operandi.uv.rotatePolygons",
-    "operandi.uv.mergeMaps",
-    "operandi.uv.seam",
-    "operandi.uv.symmetryCenter",
-    "operandi.uv.symmetrize",
-    "operandi.uv.selectTile",
-    "operandi.uv.nudgeTile",
-    "operandi.uv.toMesh",
-    "operandi.uv.transfer",
-];
-
 /// A Selection Set command's answer: greyed with the dialog's refusal.
 fn set_state(a: &Operandi, action: crate::selection_set_dialog::SetAction) -> CommandState {
     CommandState {
@@ -219,6 +201,15 @@ fn answers(r: &mut Commands) {
             .unwrap_or_else(|e| panic!("{e}"));
         }
     }
+    selection_answers(r);
+    deform_answers(r);
+    toggle_answers(r);
+    polygon_answers(r);
+    crate::physics_ui::physics_answers(r);
+}
+
+/// The selection commands' and Selection Sets rows' answers.
+fn selection_answers(r: &mut Commands) {
     // The Select tab's selection commands wait for the active tool to
     // drop, like the old tab's rows (layouts stage 3 batch 2).
     // The Select menu's operations, the Edit menu's Lock and the View
@@ -238,16 +229,10 @@ fn answers(r: &mut Commands) {
         .map(|(c, _)| c.entry.name)
         .expect("Select Symmetrical is a command");
     r.answer(symmetrical, |a, _| {
-        CommandState::unless(crate::unavailable::first([
-            crate::unavailable::unless(
-                a.editor.session.live.is_none(),
-                crate::unavailable::TOOL_ACTIVE,
-            ),
-            crate::unavailable::unless(
-                a.editor.symmetry.axis.is_some(),
-                "Turn Symmetry on (X, Y or Z) first",
-            ),
-        ]))
+        CommandState::unless(crate::unavailable::unless(
+            a.editor.symmetry.axis.is_some(),
+            "Turn Symmetry on (X, Y or Z) first",
+        ))
     })
     .unwrap_or_else(|e| panic!("{e}"));
     // The Selection Sets rows (bare lines open their dialogs, CMD-12)
@@ -264,6 +249,10 @@ fn answers(r: &mut Commands) {
     for (name, state) in sets {
         r.answer(name, state).unwrap_or_else(|e| panic!("{e}"));
     }
+}
+
+/// The Deform tab's presets and the Align tools' answers.
+fn deform_answers(r: &mut Commands) {
     // The Deform tab's tool presets light while they are the open preset
     // (layouts stage 3 batch 3; the old rows read the preset themselves).
     for id in DEFORM_PRESETS {
@@ -314,6 +303,10 @@ fn answers(r: &mut Commands) {
         })
         .unwrap_or_else(|e| panic!("{e}"));
     }
+}
+
+/// The answers of toggles and modes that light while they are on.
+fn toggle_answers(r: &mut Commands) {
     // The view header's toggles (HT-3) light from these (UIC-223): the
     // view's own settings, the same fields as Viewport Properties.
     let toggles: [(&str, StateHandler); 6] = [
@@ -380,6 +373,11 @@ fn answers(r: &mut Commands) {
         CommandState::lit(a.editor.rig_compensation)
     })
     .unwrap_or_else(|e| panic!("{e}"));
+}
+
+/// The Polygon and Vertex tabs' sessions and dialogs, the other tabs'
+/// answers and the placeholders.
+fn polygon_answers(r: &mut Commands) {
     // The Polygon tab's sessions and dialogs light while they are open
     // (layouts stage 3 batch 5; the old rows read the state themselves).
     let lit: [(&str, StateHandler); 9] = [
@@ -444,24 +442,6 @@ fn answers(r: &mut Commands) {
         title: None,
     })
     .unwrap_or_else(|e| panic!("{e}"));
-    // The UV island buttons wait for the active tool to drop.
-    r.answer("operandi.uv.preset", |a, _| {
-        CommandState::unless(crate::unavailable::unless(
-            a.editor.session.live.is_none(),
-            crate::unavailable::TOOL_ACTIVE,
-        ))
-    })
-    .unwrap_or_else(|e| panic!("{e}"));
-    // So do the UV tab's stage 3 buttons and their dialogs.
-    for name in UV_OP_COMMANDS {
-        r.answer(name, |a, _| {
-            CommandState::unless(crate::unavailable::unless(
-                a.editor.session.live.is_none(),
-                crate::unavailable::TOOL_ACTIVE,
-            ))
-        })
-        .unwrap_or_else(|e| panic!("{e}"));
-    }
 }
 
 /// The Create tab's sessions, draw tools and utilities light while they
@@ -782,7 +762,7 @@ fn bench_drag(a: &mut Operandi, c: &Call<'_>) {
 impl Operandi {
     /// Runs `text` through its registry handler; false when no handler
     /// takes it (the older parsers in `execute` do).
-    pub(super) fn run_registered(&mut self, text: &str) -> bool {
+    pub(crate) fn run_registered(&mut self, text: &str) -> bool {
         let line = text.trim();
         // Kit commands bind their own arguments (kit_command_run.rs).
         if self.run_kit_line(line) {
@@ -808,11 +788,22 @@ fn build() -> Commands {
     for (entry, run) in [
         (BENCH_ORBIT, bench_orbit as HostHandler<Operandi>),
         (BENCH_DRAG, bench_drag),
+        (
+            crate::graphics::memory_readout::DEBUG_MEMORY,
+            crate::graphics::memory_readout::debug_memory,
+        ),
     ] {
         r.add_host_command(entry, run)
             .unwrap_or_else(|e| panic!("{e}"));
     }
     phrases(&mut r);
+    crate::commands::default_key_commands::register(&mut r);
+    crate::commands::work_plane_commands::register(&mut r);
+    key_commands(&mut r);
+    crate::window_layout::tool_set_cycle::register(&mut r);
+    on_words(&mut r, &["operandi.channel.applyPreset"], |a, c| {
+        a.apply_panel_preset_line(c.line)
+    });
     tables(&mut r);
     workbench(&mut r);
     form_editor(&mut r);
@@ -820,9 +811,44 @@ fn build() -> Commands {
     menu_answers(&mut r);
     texture_tools(&mut r);
     answers(&mut r);
+    kit_downloads_and_libraries(&mut r);
     #[cfg(feature = "painting")]
     crate::painting::register(&mut r);
     r
+}
+
+/// Keys from scripts (`operandi.key.*`, key_commands.rs, IM-38).
+fn key_commands(r: &mut Commands) {
+    on(r, &[input::UV_TEAR_OFF_ACTION], |a, _| {
+        a.run(Command::UvTearOff(!a.editor.uv_tear_off));
+    });
+    on_words(
+        r,
+        &[
+            "operandi.key.bind",
+            "operandi.key.unbind",
+            "operandi.key.query",
+        ],
+        |a, c| a.key_command(c.entry.name, c.rest),
+    );
+    on_words(
+        r,
+        &["operandi.key.exportMap", "operandi.key.importMap"],
+        |a, c| a.key_map_file_command(c.entry.name, c.rest),
+    );
+    on_words(r, &["operandi.key.conditional"], |a, c| {
+        a.conditional_command(c.entry.name, c.rest)
+    });
+}
+
+/// Get Arnold Kit… (`operandi.kit.get`, kit_get_ui.rs) and the renderer
+/// library folders (`operandi.kit.libraryFolder`,
+/// kit_library_preferences.rs).
+fn kit_downloads_and_libraries(r: &mut Commands) {
+    on_words(r, &["operandi.kit.get"], |a, c| a.kit_get_command(c.rest));
+    on_words(r, &["operandi.kit.libraryFolder"], |a, c| {
+        a.kit_library_folder_command(c.rest)
+    });
 }
 
 /// Texture > Atlas Unwrap..., the bakes and Pad Texture to UVs...: the
@@ -1104,6 +1130,16 @@ fn menu_commands(r: &mut Commands) {
     on_words(r, &["operandi.lasso.partial"], |a, c| {
         set_flag(a, c.rest, |a| &mut a.lasso_partial)
     });
+    on_words(r, &["operandi.lasso.within"], |a, c| {
+        set_flag(a, c.rest, |a| &mut a.lasso_within)
+    });
+    on_words(r, &["operandi.view.hydra"], |a, c| match on_word(c.rest) {
+        Ok(on) => {
+            let now = on.unwrap_or(!a.storm_on(a.active_view));
+            a.set_storm(now);
+        }
+        Err(e) => a.status = e,
+    });
     on_words(r, &["operandi.view.showLocked"], |a, c| {
         set_flag(a, c.rest, |a| &mut a.show_locked)
     });
@@ -1114,6 +1150,9 @@ fn menu_commands(r: &mut Commands) {
         a.close_view(a.active_view)
     });
     on(r, &["viewport.split"], |a, _| a.split_view());
+    on(r, &["operandi.workPlane.alignToSelection"], |a, _| {
+        a.align_workplane_to_selection()
+    });
     on(r, &["viewport.detach"], |a, _| {
         a.tear_off_view(a.active_view)
     });
@@ -1303,7 +1342,16 @@ fn handle_style_named(rest: &str) -> Option<crate::handle_preferences::HandleDet
 /// View's answers (menus as forms): the active view's state, as the
 /// old View menu read it.
 fn view_answers(r: &mut Commands) {
-    let lit: [(&str, StateHandler); 6] = [
+    let lit: [(&str, StateHandler); 7] = [
+        ("operandi.view.hydra", |a, _| {
+            if crate::storm_view::available().is_some() {
+                CommandState::lit(a.storm_on(a.active_view))
+            } else {
+                CommandState::unless(Some(
+                    "Needs the Hydra kit, on, on a computer it runs on (the Mac for now)",
+                ))
+            }
+        }),
         ("operandi.view.showLocked", |a, _| {
             CommandState::lit(a.show_locked)
         }),
@@ -1471,10 +1519,14 @@ fn select_answers(r: &mut Commands) {
         CommandState::lit(a.lasso_partial)
     })
     .unwrap_or_else(|e| panic!("{e}"));
+    r.answer("operandi.lasso.within", |a, _| {
+        CommandState::lit(a.lasso_within)
+    })
+    .unwrap_or_else(|e| panic!("{e}"));
 }
 
 /// Why Render and Preview are greyed in a build without Cycles.
-const NO_CYCLES: &str = "This build has no Cycles renderer";
+pub(crate) const NO_CYCLES: &str = "This build has no Cycles renderer";
 
 fn form_editor(r: &mut Commands) {
     on_words(r, FORM_COMMANDS, |a, c| {
@@ -1499,6 +1551,17 @@ fn workbench(r: &mut Commands) {
 /// The typed phrases that used to be `execute`'s big `match` (one line,
 /// one command, no arguments unless the handler reads `c.rest`).
 fn phrases(r: &mut Commands) {
+    tool_phrases(r);
+    clipboard_and_curve_phrases(r);
+    history_and_view_phrases(r);
+    selection_phrases(r);
+    subdivision_and_item_phrases(r);
+    retopo_and_polygon_phrases(r);
+    snapping_and_view_phrases(r);
+}
+
+/// Tools, primitives and their resets.
+fn tool_phrases(r: &mut Commands) {
     on(r, &["pen interactive", "polygon pen"], |a, _| {
         a.start_interactive_pen()
     });
@@ -1606,6 +1669,10 @@ fn phrases(r: &mut Commands) {
             a.run(command);
         },
     );
+}
+
+/// Cut, copy and paste, merging items, curves and patches, Smooth Shift.
+fn clipboard_and_curve_phrases(r: &mut Commands) {
     on(r, &["cone"], |a, _| a.run(Command::ArmCone));
     on(r, &["cut selection"], |a, _| a.run(Command::CutSelection));
     on(r, &["copy selection"], |a, _| a.copy_selection());
@@ -1678,7 +1745,6 @@ fn phrases(r: &mut Commands) {
             "tube apply",
             "smooth shift apply",
             "thicken apply",
-            "apply last cube",
         ],
         |a, _| a.run(Command::Apply),
     );
@@ -1698,6 +1764,10 @@ fn phrases(r: &mut Commands) {
         &["smooth shift cancel", "thicken cancel", "cancel"],
         |a, _| a.run(Command::Cancel),
     );
+}
+
+/// Undo and redo, preferences, views, selection modes and symmetrize.
+fn history_and_view_phrases(r: &mut Commands) {
     on(r, &["continue", "repeat"], |a, _| a.run(Command::Continue));
     on(r, &["undo"], |a, _| a.run(Command::Undo));
     on(r, &["redo"], |a, _| a.run(Command::Redo));
@@ -1783,6 +1853,10 @@ fn phrases(r: &mut Commands) {
             merge: true,
         })
     });
+}
+
+/// Selection: grow, loops, connected, boundary; Delete and Flip.
+fn selection_phrases(r: &mut Commands) {
     on(r, &["toggle symmetry"], |a, _| {
         a.run(Command::ToggleSymmetry)
     });
@@ -1878,6 +1952,10 @@ fn phrases(r: &mut Commands) {
     on_words(r, &["Flip It Origin"], |a, c| {
         flip_it(a, "FlipItOrigin", c.rest)
     });
+}
+
+/// Subdivision, instances, the other panels' own phrases, items and dialogs.
+fn subdivision_and_item_phrases(r: &mut Commands) {
     on(r, &["toggle subdivision"], |a, _| {
         a.run(Command::ToggleSubdivision(
             operandi_core::subdivision::Toggle::Subdivision,
@@ -1918,6 +1996,12 @@ fn phrases(r: &mut Commands) {
     on(r, &["freeze instancer"], |a, _| {
         a.run(Command::FreezeReplicator)
     });
+    on(r, &["convert to instancer"], |a, _| {
+        a.run(Command::ConvertToReplicator)
+    });
+    on(r, &["assign instance ids"], |a, _| {
+        a.run(Command::AssignReplicaIds)
+    });
     on(r, &["instancers"], |a, _| {
         use crate::view_display::ReplicatorDisplay as R;
         let d = &mut a.display.settings.drawing;
@@ -1934,11 +2018,14 @@ fn phrases(r: &mut Commands) {
     crate::schematic_ui::register(r);
     crate::pose_tool_ui::register(r);
     crate::skeleton_tool_ui::register(r);
+    crate::rigging::auto_rig_files_ui::register(r);
     crate::bind_dialog_ui::register(r);
+    crate::rigging::bind_map_dialog_ui::register(r);
     crate::influence_dialog_ui::register(r);
     crate::python_ui::register(r);
     crate::pie_forms::register(r);
     crate::panel_popover::register(r);
+    crate::window_pie::register(r);
     crate::form_icons::register(r);
     on_words(r, &["view.topologyMode"], |a, c| {
         a.set_topology_mode(c.rest)
@@ -1952,7 +2039,7 @@ fn phrases(r: &mut Commands) {
         a.run(Command::DuplicateHierarchy)
     });
     on(r, &["duplicate item"], |a, _| a.run(Command::DuplicateItem));
-    on(r, &["new mesh"], |a, _| a.run(Command::NewMesh));
+    on(r, &["new mesh"], |a, _| a.new_mesh_here());
     on(r, &["set part"], |a, _| a.open_set_part());
     on(r, &["assign selection set"], |a, _| {
         a.open_selection_set(selection_set_dialog::SetAction::Assign)
@@ -1986,6 +2073,10 @@ fn phrases(r: &mut Commands) {
     on(r, &["relax mesh"], |a, _| a.open_relax_mesh());
     on(r, &["triple fan"], |a, _| a.run(Command::TripleFan));
     on(r, &["tack tool"], |a, _| a.utility_by_name("tack tool"));
+}
+
+/// Retopology, selection paths, remeshing, UVs and polygon commands.
+fn retopo_and_polygon_phrases(r: &mut Commands) {
     // TC-53: the selected curves (polygons) join the named set; other
     // sets they're in stay.
     on(r, &["retopo edge lock"], |a, _| {
@@ -2057,6 +2148,9 @@ fn phrases(r: &mut Commands) {
     on_words(r, &["operandi.autoPart"], |a, c| {
         a.kit_dialog_line(taz_kits_dialog::KitDialogKind::AutoPart, c.rest)
     });
+    on_words(r, &["poly.skeleton"], |a, c| {
+        a.kit_dialog_line(taz_kits_dialog::KitDialogKind::Skeleton, c.rest)
+    });
     on(r, &["select.shortestPath"], |a, _| a.shortest_path());
     on(r, &["select.conditionalLoop"], |a, _| a.conditional_loop());
     on(r, &["select.lazyState"], |a, _| {
@@ -2092,6 +2186,10 @@ fn phrases(r: &mut Commands) {
     on(r, &["parent to group locator"], |a, _| {
         a.run(Command::ParentToGroupLocator)
     });
+}
+
+/// Snapping, rendering, framing and the remaining view phrases.
+fn snapping_and_view_phrases(r: &mut Commands) {
     on(r, &["snapping toggle"], |a, _| a.snapping_key());
     on(r, &["constrain to background"], |a, _| {
         a.toggle_background_constraint()
@@ -2187,12 +2285,7 @@ fn phrases(r: &mut Commands) {
             "random" => Some(Falloff::Random(Default::default())),
             _ => None,
         };
-        a.run(Command::SpatialFalloff(falloff));
-        // As the Falloff menu: drawn kinds wait for a press, Path for clicks.
-        a.falloff_draw_armed = falloff.is_some_and(|f| {
-            f.has_handles() || matches!(f, Falloff::Screen(_) | Falloff::Lasso(_))
-        });
-        a.falloff_path_editing = matches!(falloff, Some(Falloff::Path(_)));
+        a.choose_tool_falloff(falloff);
     });
     on(
         r,
@@ -2363,8 +2456,11 @@ fn tables(r: &mut Commands) {
             "operandi.kit.enable",
             "operandi.kit.install",
             "operandi.kit.list",
+            "operandi.kit.manager",
             "operandi.kit.openFolder",
+            "operandi.kit.panelSet",
             "operandi.kit.reload",
+            "operandi.kit.remove",
         ],
         |a, c| a.kit_command(c.entry.name, c.rest),
     );
@@ -2394,6 +2490,13 @@ fn tables(r: &mut Commands) {
     r.answer("operandi.toolbox.set", |a, c| match tool_set(c.rest) {
         Some(set) => CommandState::lit(set == a.layouts.tool_set),
         None => CommandState::unless(Some("Unknown or unavailable tool set")),
+    })
+    .unwrap_or_else(|e| panic!("{e}"));
+    on_words(r, &["operandi.toolbox.buttons"], |a, c| {
+        a.bar_buttons_line(c.rest)
+    });
+    r.answer("operandi.toolbox.buttons", |a, c| {
+        CommandState::lit(a.bar_buttons_lit(c.rest).unwrap_or(false))
     })
     .unwrap_or_else(|e| panic!("{e}"));
     on_words(r, &["operandi.toolbox.mode"], |a, c| {
@@ -2523,5 +2626,22 @@ fn edge_row(a: &mut Operandi, c: &Call<'_>) {
         .find(|&&c| edge_panel::edge_action(c).eq_ignore_ascii_case(&line))
     {
         a.run_edge_command(command);
+    }
+}
+
+impl Operandi {
+    /// New Mesh, the toolbox button and N (the tester, 2026-11-27): a tool
+    /// in use is dropped first, as Q does; the new empty mesh goes just
+    /// above the selected item in the Items list, or at the bottom when
+    /// nothing is selected, and is selected.
+    pub(crate) fn new_mesh_here(&mut self) {
+        if self.editor.session.live.is_some() {
+            self.run(Command::Drop);
+        }
+        self.run(if self.editor.scene.selection.item.is_some() {
+            Command::NewMeshBeside
+        } else {
+            Command::NewMesh
+        });
     }
 }

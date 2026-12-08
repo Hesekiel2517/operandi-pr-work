@@ -1,13 +1,13 @@
 //! Finite reviewed command vocabulary. Modeling behavior remains in Editor.
-use super::*;
-pub(super) use operandi_core::command_line::chamfer_edit_arguments;
+use crate::*;
+pub(crate) use operandi_core::command_line::chamfer_edit_arguments;
 use operandi_core::command_line::{set_part_argument, set_position_arguments};
 use scale_offset_dialog::SCALE_OFFSET_COMMAND;
 
 /// `tool.set` ids, named as in the name map (command_names.rs, which also
 /// turns the old Operandi ids into these). The second field is the
 /// command-line name the id starts.
-pub(super) const IDS: [(&str, &str); 73] = [
+pub(crate) const IDS: [(&str, &str); 73] = [
     ("prim.cube", "cube"),
     ("prim.sphere", "sphere"),
     ("prim.cylinder", "cylinder"),
@@ -116,12 +116,26 @@ const ATTRS: [&str; 8] = [
 ];
 
 /// The command-line tokenizer moved to core (extensibility stage 2).
-pub(super) use operandi_core::command_line::tokens;
-pub(super) fn id(s: &str) -> Option<usize> {
+pub(crate) use operandi_core::command_line::tokens;
+pub(crate) fn id(s: &str) -> Option<usize> {
     IDS.iter()
         .position(|(name, _)| name.eq_ignore_ascii_case(s))
 }
-pub(super) fn canonical_pen_payload(text: &str) -> Option<&str> {
+impl crate::Operandi {
+    /// The label of the tool `tool.set <id> on` starts, if Operandi has
+    /// it: by the `tool.set` ids, or by a reference id Operandi starts by
+    /// phrase (UIC-165). Key map import uses it (reference_keymap.rs).
+    pub(crate) fn tool_label_for_id(tool_id: &str) -> Option<&'static str> {
+        let phrase = id(tool_id)
+            .map(|i| IDS[i].1)
+            .or_else(|| operandi_core::command_registry::tool_phrase(tool_id))?;
+        operandi_core::Tool::ALL
+            .iter()
+            .map(|t| t.label())
+            .find(|label| label.eq_ignore_ascii_case(phrase))
+    }
+}
+pub(crate) fn canonical_pen_payload(text: &str) -> Option<&str> {
     let text = text.trim_start();
     let end = text.find(char::is_whitespace)?;
     if !text[..end].eq_ignore_ascii_case("operandi.pen.create") {
@@ -137,14 +151,14 @@ fn fail(app: &mut Operandi, message: &str) {
 }
 
 impl Operandi {
-    pub(super) fn polygon_quadruple(&mut self) {
+    pub(crate) fn polygon_quadruple(&mut self) {
         if self.has_modal() {
             self.status = "Close the open dialog before Quadruple".into();
             return;
         }
         self.run(Command::QuadruplePolygon);
     }
-    pub(super) fn polygon_spin(&mut self) {
+    pub(crate) fn polygon_spin(&mut self) {
         if self.has_modal() {
             self.status = "Close the open dialog before Spin Quad".into();
             return;
@@ -154,7 +168,7 @@ impl Operandi {
     /// MK-U01: the Polygon panel Make row, `poly.make auto` and the "Make"
     /// input action share this one dispatch of `Command::MakePolygon`. Field
     /// drafts of other tools are neither confirmed nor discarded (see `run`).
-    pub(super) fn polygon_make(&mut self) {
+    pub(crate) fn polygon_make(&mut self) {
         if self.has_modal() {
             self.status = "Close the open dialog before Make".into();
             return;
@@ -169,7 +183,7 @@ impl Operandi {
             self.status = "Make: added one polygon".into();
         }
     }
-    pub(super) fn polygon_split(&mut self) {
+    pub(crate) fn polygon_split(&mut self) {
         if self.has_modal() {
             self.status = "Close the open dialog before Split".into();
             return;
@@ -179,7 +193,7 @@ impl Operandi {
     /// TRI-001: the Polygon panel row, `poly.triple` and the "Triple" input
     /// action share this one dispatch of `Command::Triple`. Field drafts of
     /// other tools are neither confirmed nor discarded (see `run`).
-    pub(super) fn polygon_triple(&mut self) {
+    pub(crate) fn polygon_triple(&mut self) {
         let before = self.editor.scene.clone();
         let succeeded = self.run_ok(Command::Triple);
         if !succeeded {
@@ -197,7 +211,7 @@ impl Operandi {
     /// REM-001: the Polygons panel row, `poly.remove` and the remappable
     /// Remove input action all dispatch this one shared core operation.
     /// Field drafts of other panels are neither confirmed nor discarded.
-    pub(super) fn remove_polygons(&mut self) {
+    pub(crate) fn remove_polygons(&mut self) {
         let count = self.editor.scene.selection.faces.len();
         let mark = self.editor.history_mark();
         let succeeded = self.run_ok(Command::RemovePolygons);
@@ -209,7 +223,7 @@ impl Operandi {
     /// MER-001: the Polygon panel Merge row, `poly.merge` and the "Polygon
     /// Merge" input action share this one dispatch of `Command::MergePolygons`.
     /// Field drafts of other tools are neither confirmed nor discarded.
-    pub(super) fn polygon_merge(&mut self) {
+    pub(crate) fn polygon_merge(&mut self) {
         let count = self.editor.scene.selection.faces.len();
         let succeeded = self.run_ok(Command::MergePolygons);
         if succeeded {
@@ -220,7 +234,7 @@ impl Operandi {
     /// "Polygon Collapse" input action share this one dispatch of
     /// `Command::CollapsePolygon`. Field drafts of other tools are neither
     /// confirmed nor discarded.
-    pub(super) fn polygon_collapse(&mut self) {
+    pub(crate) fn polygon_collapse(&mut self) {
         let count = self.editor.scene.selection.faces.len();
         let mark = self.editor.history_mark();
         let succeeded = self.run_ok(Command::CollapsePolygon);
@@ -230,7 +244,7 @@ impl Operandi {
         }
     }
     /// The row, exact action and remapped key share the same preflight and edit.
-    pub(super) fn flatten_ngons(&mut self) {
+    pub(crate) fn flatten_ngons(&mut self) {
         if self.has_modal() {
             self.status = "Close the open dialog before Flatten Ngons".into();
             return;
@@ -267,7 +281,7 @@ impl Operandi {
         }
     }
     /// Row of the command table for the open tool or numeric session.
-    pub(super) fn command_active(&self) -> Option<usize> {
+    pub(crate) fn command_active(&self) -> Option<usize> {
         let session = if self.editor.session.reduction.is_some() {
             Some("poly.reduct")
         } else if self.editor.session.bridge.is_some() {
@@ -301,7 +315,7 @@ impl Operandi {
     /// bridge's `command_run`: refused while a dialog or tool is in use,
     /// staged so a refusal leaves the scene as it was. False when the line
     /// names no such command.
-    pub(super) fn headless_command(&mut self, text: &str) -> bool {
+    pub(crate) fn headless_command(&mut self, text: &str) -> bool {
         let Some(first) = text.split_whitespace().next() else {
             return false;
         };
@@ -362,7 +376,7 @@ impl Operandi {
     /// one `Command` from the line and the app runs it the usual way, so a
     /// drag or a colour pick still folds into one undo step. Lines that
     /// name no headless command go through `execute`.
-    pub(super) fn run_command_line(&mut self, line: &str) {
+    pub(crate) fn run_command_line(&mut self, line: &str) {
         match operandi_core::command_line::command_for_line(&mut self.editor, line) {
             Some(Ok(Some(command))) => self.run(command),
             Some(Ok(None)) => self.status = "Ready".into(),
@@ -372,7 +386,7 @@ impl Operandi {
     }
     /// Renames the active item through `item.name` (UIC-164/165). A name
     /// with braces in it (the line's grouping marks) goes straight in.
-    pub(super) fn rename_active(&mut self, name: String) {
+    pub(crate) fn rename_active(&mut self, name: String) {
         if name.contains(['{', '}']) {
             self.run(Command::Rename(name));
         } else {
@@ -380,7 +394,7 @@ impl Operandi {
         }
     }
     /// Returns false for legacy commands, leaving their established parser intact.
-    pub(super) fn canonical_command(&mut self, text: &str) -> bool {
+    pub(crate) fn canonical_command(&mut self, text: &str) -> bool {
         let trimmed = text.trim();
         if let Some(payload) = canonical_pen_payload(trimmed) {
             match PenInput::parse(payload) {
@@ -418,6 +432,18 @@ impl Operandi {
         }
         // scene.new/save/saveAs/close/closeAll/importReference (file_commands.rs).
         if self.file_canonical(trimmed) {
+            return true;
+        }
+        // reference.add/makeLocal/reload (reference_ui.rs).
+        if self.reference_canonical(trimmed) {
+            return true;
+        }
+        // usd.exportOverrides (usd_overrides_ui.rs), usd.payload
+        // (usd_payloads_ui.rs), usd.setVariant (usd_variants_ui.rs).
+        if self.usd_overrides_canonical(trimmed)
+            || self.usd_payloads_canonical(trimmed)
+            || self.usd_variants_canonical(trimmed)
+        {
             return true;
         }
         // preset.save / preset.load and their help topics (preset_ui.rs).
@@ -1143,7 +1169,7 @@ impl Operandi {
     /// `tool.attr` through whichever data-driven panel the active tool
     /// has. `owner` must name the active tool. `None` when no tool is
     /// active or its panel isn't data-driven.
-    pub(super) fn tool_attr_any(
+    pub(crate) fn tool_attr_any(
         &mut self,
         owner: &str,
         attr: &str,
@@ -1228,7 +1254,7 @@ impl Operandi {
     /// The active tool's panel values `(key, value)` in script units, from
     /// whichever data-driven panel it has (the Command History's
     /// `tool.attr` lines). `None` when no such panel is open.
-    pub(super) fn tool_attr_values(&self) -> Option<Vec<(String, String)>> {
+    pub(crate) fn tool_attr_values(&self) -> Option<Vec<(String, String)>> {
         macro_rules! values_of {
             ($($t:ty),*) => {
                 $(if let Some(v) = self.tool_form_values::<$t>() {
@@ -1258,16 +1284,22 @@ impl Operandi {
 
     /// The active tool's panel fields (key, label), for tests.
     #[cfg(test)]
-    pub(super) fn tool_attr_fields(&self) -> Vec<(String, String)> {
+    pub(crate) fn tool_attr_fields(&self) -> Vec<(String, String)> {
+        self.tool_attr_rows()
+            .into_iter()
+            .map(|row| (row.key, row.label))
+            .collect()
+    }
+
+    /// The live tool's Tool Properties rows, whole (the wiring sweep reads
+    /// each row's kind and limits to pick a different value). For tests.
+    #[cfg(test)]
+    pub(crate) fn tool_attr_rows(&self) -> Vec<form::Row> {
         macro_rules! fields_of {
             ($($t:ty),*) => {
                 $(if let Some(p) = <$t as tool_form::ToolFields>::params(self) {
                     let form = <$t as tool_form::ToolFields>::form(self, &p);
-                    return form
-                        .fields()
-                        .iter()
-                        .map(|f| (f.row.key.clone(), f.row.label.clone()))
-                        .collect();
+                    return form.fields().iter().map(|f| f.row.clone()).collect();
                 })*
             };
         }

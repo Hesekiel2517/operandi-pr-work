@@ -128,6 +128,14 @@ impl Bricks {
         ) * f64::from(BRICK * self.stride);
         [lo, lo + size]
     }
+    /// The box's size in texels (its slots times [`BRICK`]).
+    pub fn texel_dims(&self) -> DVec3 {
+        DVec3::new(
+            f64::from(self.slots[0]),
+            f64::from(self.slots[1]),
+            f64::from(self.slots[2]),
+        ) * f64::from(BRICK)
+    }
     /// Bytes the atlas takes on the graphics card.
     pub fn atlas_bytes(&self) -> usize {
         self.atlas.len() * 4

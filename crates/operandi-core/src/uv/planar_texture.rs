@@ -238,6 +238,7 @@ mod tests {
             scale: DVec3::new(2., 4., 8.),
             zxy: false,
             order: None,
+            shear: glam::DVec3::ZERO,
         };
         let p = Parameters {
             delta: DVec3::new(1., 1., 2.),

@@ -3,9 +3,9 @@
 //! channels (RG-53). Every button runs an `operandi.rig.*` line (UIC-160),
 //! so the window, scripts and the MCP bridge make the same edits. A
 //! floating window (UIC-183), hidden with the animation switch.
-use super::*;
 use crate::command_handlers::Commands;
 use crate::unavailable::Gate;
+use crate::*;
 use operandi_core::animation::{self, ChannelKey};
 use operandi_core::command_registry::{self as table, Area};
 
@@ -80,7 +80,7 @@ impl Operandi {
         self.editor.scene.picked_items()
     }
 
-    pub(super) fn channel_links_window(&mut self, ctx: &Context) {
+    pub(crate) fn channel_links_window(&mut self, ctx: &Context) {
         if !self.links.open || !crate::anim_switch::enabled() {
             return;
         }

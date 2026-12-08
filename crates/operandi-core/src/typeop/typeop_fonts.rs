@@ -14,7 +14,10 @@ use std::path::Path;
 use std::sync::{Arc, Mutex, OnceLock};
 
 /// DejaVu Sans (Bitstream Vera licence, docs/licenses/DejaVu-fonts).
-const SHIPPED: [(&str, &[u8]); 4] = [
+/// Lora (SIL Open Font Licence 1.1, docs/licenses/Lora-font), a variable
+/// font with a weight axis, which the TypeOp kit ships for its variable
+/// font settings.
+const SHIPPED: [(&str, &[u8]); 5] = [
     ("DejaVu Sans", include_bytes!("fonts/DejaVuSans.ttf")),
     (
         "DejaVu Sans Bold",
@@ -28,6 +31,7 @@ const SHIPPED: [(&str, &[u8]); 4] = [
         "DejaVu Sans Bold Oblique",
         include_bytes!("fonts/DejaVuSans-BoldOblique.ttf"),
     ),
+    ("Lora", include_bytes!("fonts/Lora-Variable.ttf")),
 ];
 /// The default for each font slot.
 pub const DEFAULT_REGULAR: &str = "DejaVu Sans";
@@ -37,10 +41,13 @@ pub const DEFAULT_BOLD_ITALIC: &str = "DejaVu Sans Bold Oblique";
 
 /// One loaded face: its file bytes and the metrics layout needs.
 pub struct FontFace {
-    /// What it was loaded as (a name or a path); caches key on it.
+    /// What it was loaded as (a name or a path, and the variation for an
+    /// instance of a variable font); caches key on it.
     pub key: String,
     data: Arc<Vec<u8>>,
     index: u32,
+    /// Variable font axis values of this instance (`wght` 700 ...).
+    variations: Vec<([u8; 4], f32)>,
     pub units_per_em: f64,
     /// Capital height in font units: the size of a run is this height.
     pub cap_height: f64,
@@ -69,6 +76,7 @@ impl FontFace {
             key,
             data,
             index,
+            variations: Vec::new(),
             units_per_em: upem,
             cap_height: cap,
         })
@@ -76,7 +84,63 @@ impl FontFace {
     /// The face for shaping (rustybuzz) and outlines (ttf-parser, through
     /// its `Deref`).
     pub fn shaper(&self) -> rustybuzz::Face<'_> {
-        rustybuzz::Face::from_slice(&self.data, self.index).expect("checked when loaded")
+        let mut face =
+            rustybuzz::Face::from_slice(&self.data, self.index).expect("checked when loaded");
+        for (tag, value) in &self.variations {
+            face.set_variation(rustybuzz::ttf_parser::Tag::from_bytes(tag), *value);
+        }
+        face
+    }
+
+    /// The variable font axes: tag, minimum, default and maximum. Empty
+    /// for a static font.
+    pub fn axes(&self) -> Vec<([u8; 4], f32, f32, f32)> {
+        let Ok(face) = ttf_parser::Face::parse(&self.data, self.index) else {
+            return Vec::new();
+        };
+        face.variation_axes()
+            .into_iter()
+            .map(|a| (a.tag.to_bytes(), a.min_value, a.def_value, a.max_value))
+            .collect()
+    }
+
+    /// This face at other axis values (`wght` 700 ...): the same file, same
+    /// metrics for layout (the kit keeps the layout and lets letters gain
+    /// weight in place), its own outlines. Axes the font lacks are left
+    /// out; values are clamped to the axis. Cached.
+    pub fn instance(self: &Arc<Self>, axes: &[([u8; 4], f32)]) -> Arc<FontFace> {
+        static CACHE: OnceLock<Mutex<HashMap<String, Arc<FontFace>>>> = OnceLock::new();
+        let known = self.axes();
+        let mut variations: Vec<([u8; 4], f32)> = axes
+            .iter()
+            .filter_map(|(tag, v)| {
+                let (_, lo, _, hi) = known.iter().find(|a| a.0 == *tag)?;
+                Some((*tag, v.clamp(*lo, *hi)))
+            })
+            .collect();
+        if variations.is_empty() {
+            return self.clone();
+        }
+        variations.sort_by_key(|a| a.0);
+        let key = variations.iter().fold(self.key.clone(), |k, (t, v)| {
+            format!("{k}|{}={v}", String::from_utf8_lossy(t))
+        });
+        let cache = CACHE.get_or_init(Default::default);
+        if let Some(hit) = cache.lock().ok().and_then(|c| c.get(&key).cloned()) {
+            return hit;
+        }
+        let made = Arc::new(FontFace {
+            key: key.clone(),
+            data: self.data.clone(),
+            index: self.index,
+            variations,
+            units_per_em: self.units_per_em,
+            cap_height: self.cap_height,
+        });
+        if let Ok(mut c) = cache.lock() {
+            c.insert(key, made.clone());
+        }
+        made
     }
 }
 

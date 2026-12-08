@@ -6,7 +6,7 @@
 //! the flat base's centre handle then gives it height along the plane's
 //! normal. Ctrl keeps the uniform drag. The height gesture is provisional
 //! (the spec's height stage is open, Q-DC-01).
-use super::*;
+use crate::*;
 use operandi_core::shapes::ShapeParameters;
 
 /// Pixels from the centre handle that still grab it.
@@ -14,7 +14,7 @@ const HEIGHT_HANDLE_PIXELS: f32 = 14.;
 
 impl Operandi {
     /// The flat session base's centre (world) and normal axis, if any.
-    pub(super) fn session_flat_base(&self) -> Option<(DVec3, usize)> {
+    pub(crate) fn session_flat_base(&self) -> Option<(DVec3, usize)> {
         if let Some(s) = &self.editor.session.cone {
             let p = &s.requested;
             return (p.size[p.axis.min(2)] == 0.).then_some((p.position, p.axis.min(2)));
@@ -34,13 +34,13 @@ impl Operandi {
     }
 
     /// The flat base's height handle on screen.
-    pub(super) fn session_height_handle(&self, r: Rect) -> Option<Pos2> {
+    pub(crate) fn session_height_handle(&self, r: Rect) -> Option<Pos2> {
         let (center, _) = self.session_flat_base()?;
         self.camera.project(center, r).map(|(p, _)| p)
     }
 
     /// A press on the height handle starts the height drag.
-    pub(super) fn begin_session_height(&self, pos: Pos2, r: Rect) -> Option<input::GestureKind> {
+    pub(crate) fn begin_session_height(&self, pos: Pos2, r: Rect) -> Option<input::GestureKind> {
         let handle = self.session_height_handle(r)?;
         if handle.distance(pos) > HEIGHT_HANDLE_PIXELS {
             return None;
@@ -51,7 +51,7 @@ impl Operandi {
 
     /// Height from the vertical drag (up is +normal); the base stays on the
     /// plane.
-    pub(super) fn session_height(
+    pub(crate) fn session_height(
         &mut self,
         base: DVec3,
         axis: usize,
@@ -101,7 +101,7 @@ impl Operandi {
 }
 
 /// The drag's extent in each axis on the plane, 0 along `normal`.
-pub(super) fn flat_extent(anchor: DVec3, q: DVec3, normal: usize) -> DVec3 {
+pub(crate) fn flat_extent(anchor: DVec3, q: DVec3, normal: usize) -> DVec3 {
     let mut e = (q - anchor).abs();
     e[normal] = 0.;
     e

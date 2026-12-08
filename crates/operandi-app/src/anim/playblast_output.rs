@@ -13,6 +13,8 @@
 //!   builds, a vendor build) still writes H.264 through VideoToolbox or
 //!   Media Foundation.
 //! - ffmpeg's own output goes to `<movie>.ffmpeg.log` beside the movie.
+//! - A burn-in writes each frame's number into the picture with ffmpeg's
+//!   `drawtext`; an ffmpeg without it writes the movie without numbers.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -239,6 +241,41 @@ fn bitrate_mbps(size: [u32; 2], fps: f64) -> u32 {
 /// ffmpeg's arguments to encode `pattern` (frames numbered from 0) into
 /// `movie` with `codec`. `size` is the frames' size (even dimensions are
 /// padded on for the yuv formats).
+/// A frame-number burn-in: the movie's frame `n` (from 0) is scene frame
+/// `first + n * step`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct BurnIn {
+    pub(crate) first: i64,
+    pub(crate) step: u32,
+}
+
+impl BurnIn {
+    /// The `drawtext` filter for a picture `height` pixels high: the frame
+    /// number in the lower left corner on a dark box.
+    fn filter(self, height: u32) -> String {
+        let offset = if self.first < 0 {
+            format!("-{}", self.first.unsigned_abs())
+        } else {
+            format!("+{}", self.first)
+        };
+        let size = (height / 28).max(12);
+        format!(
+            "drawtext=text='%{{eif\\:n*{}{offset}\\:d}}':x=16:y=h-th-16:fontsize={size}:fontcolor=white:box=1:boxcolor=black@0.55:boxborderw=6",
+            self.step
+        )
+    }
+}
+
+/// How [`encode`] writes the movie.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct EncodeOptions {
+    /// The frames' size, for the bitrate and the burn-in's text size.
+    pub(crate) size: [u32; 2],
+    /// Keep the frames folder after a good encode.
+    pub(crate) keep: bool,
+    pub(crate) burn_in: Option<BurnIn>,
+}
+
 pub(crate) fn encode_args(
     pattern: &Path,
     fps: f64,
@@ -246,6 +283,7 @@ pub(crate) fn encode_args(
     container: Container,
     codec: &str,
     size: [u32; 2],
+    burn_in: Option<BurnIn>,
 ) -> Vec<std::ffi::OsString> {
     let rate = format!("{fps:.3}")
         .trim_end_matches('0')
@@ -297,15 +335,12 @@ pub(crate) fn encode_args(
             "yuv420p"
         }
     };
-    for s in [
-        "-vf",
-        "pad=ceil(iw/2)*2:ceil(ih/2)*2:0:0:black",
-        "-pix_fmt",
-        pix,
-        "-r",
-        &rate,
-        "-an",
-    ] {
+    let mut filters = "pad=ceil(iw/2)*2:ceil(ih/2)*2:0:0:black".to_owned();
+    if let Some(b) = burn_in {
+        filters.push(',');
+        filters.push_str(&b.filter(size[1]));
+    }
+    for s in ["-vf", &filters, "-pix_fmt", pix, "-r", &rate, "-an"] {
         push(s);
     }
     if container == Container::Mp4 {
@@ -318,16 +353,21 @@ pub(crate) fn encode_args(
 
 /// Encodes `<name>_00000.png`.. in `frames` into `movie`. Keeps the frames
 /// when `keep` (or when the encode fails), else removes their folder.
-/// Returns the movie and the encoder used.
+/// Returns the movie and the encoder used (with a note when a burn-in
+/// was asked for and this ffmpeg can't draw text).
 pub(crate) fn encode(
     ffmpeg: &Path,
     frames: &Path,
     name: &str,
     fps: f64,
     movie: &Path,
-    size: [u32; 2],
-    keep: bool,
+    options: EncodeOptions,
 ) -> std::result::Result<(PathBuf, String), String> {
+    let EncodeOptions {
+        size,
+        keep,
+        burn_in,
+    } = options;
     let container = match movie.extension().and_then(|e| e.to_str()) {
         Some("mov") => Container::Mov,
         _ => Container::Mp4,
@@ -340,29 +380,44 @@ pub(crate) fn encode(
             container.extension()
         )
     })?;
-    let args = encode_args(
-        &frames.join(format!("{name}_%05d.png")),
-        fps,
-        movie,
-        container,
-        codec,
-        size,
-    );
     let log = movie.with_extension("ffmpeg.log");
-    let mut cmd = std::process::Command::new(ffmpeg);
-    cmd.args(&args);
-    let out = cmd.output().map_err(|e| format!("ffmpeg: {e}"))?;
-    let mut text = format!(
-        "{} {}\n\n",
-        ffmpeg.display(),
-        args.iter()
-            .map(|a| a.to_string_lossy().into_owned())
-            .collect::<Vec<_>>()
-            .join(" ")
-    );
-    text.push_str(&String::from_utf8_lossy(&out.stderr));
+    let mut text = String::new();
+    let mut run = |burn_in: Option<BurnIn>| -> std::result::Result<bool, String> {
+        let args = encode_args(
+            &frames.join(format!("{name}_%05d.png")),
+            fps,
+            movie,
+            container,
+            codec,
+            size,
+            burn_in,
+        );
+        let out = std::process::Command::new(ffmpeg)
+            .args(&args)
+            .output()
+            .map_err(|e| format!("ffmpeg: {e}"))?;
+        text.push_str(&format!(
+            "{} {}\n\n",
+            ffmpeg.display(),
+            args.iter()
+                .map(|a| a.to_string_lossy().into_owned())
+                .collect::<Vec<_>>()
+                .join(" ")
+        ));
+        text.push_str(&String::from_utf8_lossy(&out.stderr));
+        text.push_str("\n\n");
+        Ok(out.status.success() && movie.is_file())
+    };
+    let mut ok = run(burn_in)?;
+    let mut note = "";
+    if !ok && burn_in.is_some() {
+        // An ffmpeg built without drawtext (or without a font): the movie
+        // without frame numbers beats no movie.
+        ok = run(None)?;
+        note = ", no frame numbers: this ffmpeg can't draw text";
+    }
     let _ = std::fs::write(&log, text);
-    if !out.status.success() || !movie.is_file() {
+    if !ok {
         return Err(format!(
             "ffmpeg failed with {codec}, see {} (the frames are kept in {})",
             log.display(),
@@ -372,7 +427,7 @@ pub(crate) fn encode(
     if !keep {
         let _ = std::fs::remove_dir_all(frames);
     }
-    Ok((movie.to_path_buf(), codec.to_owned()))
+    Ok((movie.to_path_buf(), format!("{codec}{note}")))
 }
 
 #[cfg(test)]
@@ -439,6 +494,7 @@ mod tests {
             Container::Mp4,
             "h264_videotoolbox",
             [1920, 1080],
+            None,
         ));
         assert!(mp4.contains("-b:v 15M"), "{mp4}");
         assert!(mp4.contains("-movflags +faststart"), "{mp4}");
@@ -450,7 +506,13 @@ mod tests {
             Container::Mov,
             "prores_ks",
             [64, 64],
+            Some(BurnIn { first: -3, step: 2 }),
         ));
+        assert!(
+            mov.contains("drawtext=text='%{eif\\:n*2-3\\:d}'") && mov.contains("fontsize=12"),
+            "{mov}"
+        );
+        assert!(!mp4.contains("drawtext"), "{mp4}");
         assert!(
             mov.contains("-profile:v 3") && mov.contains("yuv422p10le"),
             "{mov}"

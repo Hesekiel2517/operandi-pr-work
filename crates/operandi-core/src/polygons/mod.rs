@@ -1,0 +1,55 @@
+//! The `polygons` area (docs/CODEMAP.md). Its files used to be included
+//! from the crate root with `#[path]`; the root re-exports them, so
+//! `crate::<module>` paths still work.
+
+pub mod auto_part;
+pub mod bevel;
+pub(crate) mod bevel_editor;
+pub(crate) mod bevel_profile;
+pub(crate) mod bevel_weld;
+pub mod correspondence;
+pub mod detriangulate;
+pub mod extrude;
+pub(crate) mod extrude_weld;
+pub mod falloff_topology;
+pub mod fix_black_dots;
+pub(crate) mod flatten_ngons;
+pub(crate) mod flip;
+pub(crate) mod flip_it;
+pub mod inset;
+pub mod keyholes;
+pub mod live_extrude;
+pub mod loop_subdivide;
+pub mod mesh_cleanup;
+pub mod mesh_cleanup_ops;
+pub mod polygon;
+pub(crate) mod polygon_align;
+pub mod polygon_collapse;
+pub mod polygon_make;
+pub mod polygon_material;
+pub mod polygon_merge;
+pub mod polygon_part;
+pub(crate) mod polygon_quadruple;
+pub mod polygon_remove;
+pub(crate) mod polygon_scale_offset;
+pub(crate) mod polygon_spin;
+pub(crate) mod polygon_split;
+pub mod polygon_subdivide;
+pub mod polygon_tags;
+pub mod polygon_triple;
+pub mod polygon_unify;
+pub mod reduction;
+pub(crate) mod reduction_editor;
+pub(crate) mod reduction_qem;
+pub mod skeleton_tool;
+pub mod smart_inset;
+pub mod smooth_shift;
+pub(crate) mod smooth_shift_editor;
+pub mod spike;
+pub(crate) mod spike_editor;
+pub mod straight_skeleton;
+pub mod topology_cleanup;
+pub mod twist_bevel;
+pub mod vertex_commands;
+pub mod vertex_map_texture;
+pub mod vertex_normals;

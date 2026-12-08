@@ -12,12 +12,17 @@ use crate::Tool;
 pub struct ToolSession {
     /// The open tool: its base scene, parameters and preview (editor.rs).
     pub live: Option<crate::Live>,
+    pub(crate) relax_preview: Option<crate::uv_relax::RelaxDisplay>,
+    pub(crate) relax_constraints: Option<crate::uv_relax::SavedConstraints>,
     /// CS-01: the live tool is armed: picked, values editable, nothing
     /// drawn and the mesh as it was, until the first click or Apply.
     pub armed: Option<Tool>,
     /// N25: Edge Extend was started by a click, so its rows exist even at
     /// zero offset (click_start.rs).
     pub extend_from_click: bool,
+    /// DT-11 / DT-20: the transform tool an Edge-mode Ctrl+Shift drag
+    /// switched to Edge Extend from; the release brings it back.
+    pub extend_drag_return: Option<Tool>,
     /// An open tool preset row (Soft Move, Twist, Flex, Flare ...): its
     /// live tool is the row's tool, and the pipe slots it took go back on
     /// drop (tool_preset.rs).
@@ -29,9 +34,9 @@ pub struct ToolSession {
     pub tweak_held: bool,
     /// The tool Undo just closed, which Redo opens again.
     pub tool_reopen: Option<crate::ToolReopen>,
-    /// The transform drag committed last, for Shift-continue (HM-02) and
-    /// middle-drag repeat (HM-04). Not document state.
-    pub last_transform_step: Option<Box<crate::transform_repeat::TransformStep>>,
+    /// The latest transform drag for falloff edits, Shift-continue (HM-02)
+    /// and middle-drag repeat (HM-04). Shared with in-tool Undo snapshots.
+    pub last_transform_step: Option<std::sync::Arc<crate::transform_repeat::TransformStep>>,
     /// Mirror partners added during the open selection gesture (lasso,
     /// rectangle, paint), moved after the swept elements when it ends
     /// (spec v3.1 section 11: swept elements first, then partners).

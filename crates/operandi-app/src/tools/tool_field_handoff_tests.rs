@@ -3,8 +3,8 @@
 //! again, and Frame All (A) frames what the tool is previewing (Jason,
 //! 2026-11-21, from the Model the Mug tutorial). The behaviour is shared,
 //! so these run it across every primitive and a modelling tool.
-use super::tests::{draw, key, pointer};
-use super::*;
+use crate::tests::{draw, key, pointer};
+use crate::*;
 
 const SIZE: Vec2 = vec2(1440., 1500.);
 
@@ -57,7 +57,7 @@ fn edit(a: &mut Operandi, ctx: &Context, how: Edit, field: &str, new: &str) {
     match how {
         Edit::Slider => {
             frame(a, ctx, vec![]);
-            let grip = super::tests::arrows_rect(a, field).center();
+            let grip = crate::tests::arrows_rect(a, field).center();
             let before = a.fields[field].clone();
             drag(a, ctx, grip, grip + vec2(40., 0.));
             assert_ne!(a.fields[field], before, "{field} scrubbed");
@@ -222,7 +222,7 @@ fn frame_all_frames_a_numeric_tool_preview() {
 #[test]
 fn a_modelling_tool_field_hands_the_keyboard_back_to_the_view() {
     let ctx = context();
-    let mut a = super::tests::box_app();
+    let mut a = crate::tests::box_app();
     a.editor.scene.selection.mode = Mode::Polygon;
     a.editor.scene.selection.faces = [0].into_iter().collect();
     a.activate(Tool::Move);
@@ -293,6 +293,9 @@ fn frame_all_with_a_creation_tool_frames_the_new_shape() {
     for tool in [Tool::Box, Tool::Sphere, Tool::Cylinder] {
         let (mut a, ctx) = scene_with_far_cube();
         a.activate(tool);
+        // The Cube would start where the far cube finished (TPN-07);
+        // Reset puts it back at its starting size at the origin.
+        a.run(Command::ResetPrimitive);
         frame(&mut a, &ctx, vec![]);
         // Nothing drawn: the tool's centre, close in.
         a.camera.target = DVec3::splat(40.);

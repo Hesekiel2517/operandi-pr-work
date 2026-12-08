@@ -1,7 +1,7 @@
 //! The Skeleton tool in the app (SK-10..19): presses and drags in a view
 //! run `operandi.skel.*` lines; a press that drags is one undo step.
-use super::*;
 use crate::tests::box_app;
+use crate::*;
 
 fn rect() -> Rect {
     Rect::from_min_size(Pos2::ZERO, egui::vec2(800., 600.))

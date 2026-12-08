@@ -1,0 +1,176 @@
+//! Materials from kits (`[[material]]`, kits::kit_materials; renderer
+//! kits slice C): operandi.shader.create adds a turned-on kit's material to the
+//! Shader Tree as a Material in the kind's stand-in colour carrying the
+//! kit's values; item.channel sets them (one undo step each); it saves
+//! and reopens; and operandi.scene.snapshot names it for the tags it
+//! shades. Without the kit it keeps its values read-only (KIT-1).
+use operandi_core::kit_manifest::KitManifest;
+use operandi_core::kits::kit_materials::{self, KitMaterialKind};
+use operandi_core::shader_tree::NodeKind;
+use operandi_core::*;
+use serde_json::json;
+
+/// The kit id these tests use (no other test turns it on).
+const KIT: &str = "matkit";
+
+const MANIFEST: &str = r#"
+[kit]
+id = "matkit"
+name = "Material Test"
+version = "0.1.0"
+api_version = 3
+licence = "GPL-3.0-or-later"
+
+[[material]]
+name = "paint"
+label = "Car Paint"
+color = [0.8, 0.1, 0.1]
+
+  [[material.field]]
+  key = "flakes"
+  label = "Flake Amount"
+  kind = "percent"
+  default = 0.25
+
+  [[material.field]]
+  key = "coat"
+  label = "Clear Coat"
+  kind = "check"
+  default = true
+"#;
+
+fn kit_on() {
+    let m = KitManifest::parse(MANIFEST).unwrap();
+    let kinds: Vec<KitMaterialKind> = m
+        .materials
+        .iter()
+        .map(|d| KitMaterialKind::new(KIT, &m.kit.name, d))
+        .collect();
+    kit_materials::set_kit_material_kinds(kinds);
+}
+
+fn line(e: &mut Editor, text: &str) -> Result<Option<String>> {
+    command_line::run_line(e, text).expect("a command line")
+}
+
+/// The kit material layer's id.
+fn paint(e: &Editor) -> u64 {
+    e.scene
+        .shader_tree
+        .nodes
+        .iter()
+        .find(|n| {
+            n.extras
+                .kit
+                .as_ref()
+                .is_some_and(|k| k.kind == "matkit.paint")
+        })
+        .expect("the kit material")
+        .id
+}
+
+#[test]
+fn shader_create_adds_a_stand_in_material_with_the_kits_values() {
+    kit_on();
+    let mut e = Editor::default();
+    line(&mut e, "operandi.shader.create matkit.paint").unwrap();
+    let node = e.scene.shader_tree.get(paint(&e)).unwrap().clone();
+    assert_eq!(node.name, "Car Paint");
+    let NodeKind::Material(m) = &node.kind else {
+        panic!("a Material layer");
+    };
+    assert_eq!(m.diffuse_color, [0.8, 0.1, 0.1]);
+    let k = node.extras.kit.as_deref().unwrap();
+    assert_eq!(k.values, json!({"flakes": 0.25, "coat": true}));
+    e.dispatch(Command::Undo).unwrap();
+    assert!(
+        e.scene
+            .shader_tree
+            .nodes
+            .iter()
+            .all(|n| n.extras.kit.is_none())
+    );
+    assert!(line(&mut e, "operandi.shader.create matkit.nothing").is_err());
+}
+
+#[test]
+fn item_channel_sets_and_reads_a_kit_material_value() {
+    kit_on();
+    let mut e = Editor::default();
+    line(&mut e, "operandi.shader.create matkit.paint").unwrap();
+    let id = paint(&e);
+    line(&mut e, &format!("item.channel flakes 0.5 layer:{id}")).unwrap();
+    line(&mut e, &format!("item.channel coat off layer:{id}")).unwrap();
+    let values = |e: &Editor| {
+        e.scene
+            .shader_tree
+            .get(id)
+            .unwrap()
+            .extras
+            .kit
+            .as_ref()
+            .unwrap()
+            .values
+            .clone()
+    };
+    assert_eq!(values(&e), json!({"flakes": 0.5, "coat": false}));
+    assert!(line(&mut e, &format!("item.channel coat maybe layer:{id}")).is_err());
+    e.dispatch(Command::Undo).unwrap();
+    assert_eq!(values(&e)["coat"], json!(true));
+    let read = line(&mut e, &format!("item.channel flakes ? layer:{id}")).unwrap();
+    assert_eq!(read.as_deref(), Some("0.5"));
+}
+
+#[test]
+fn a_kit_material_saves_as_v89_and_reopens() {
+    kit_on();
+    let mut e = Editor::default();
+    line(&mut e, "operandi.shader.create matkit.paint").unwrap();
+    let id = paint(&e);
+    let bytes = persistence::encode(&e.scene).unwrap();
+    assert!(String::from_utf8_lossy(&bytes).contains("\"version\": 89"));
+    let back = persistence::decode(&bytes).unwrap();
+    assert_eq!(
+        back.shader_tree.get(id).unwrap().extras,
+        e.scene.shader_tree.get(id).unwrap().extras
+    );
+}
+
+#[test]
+fn the_snapshot_names_the_kit_material_each_tag_uses() {
+    kit_on();
+    let mut e = Editor::default();
+    e.scene.new_mesh().unwrap();
+    let mut mesh = Mesh::box_mesh(glam::DVec3::ZERO, glam::DVec3::ONE, 0).unwrap();
+    mesh.faces[1].material = "Red".into();
+    e.scene.items[0].mesh = mesh.into();
+    // A Material Group for "Red" holds the kit material.
+    let red = e
+        .scene
+        .shader_tree
+        .ensure_material("Red", &Material::default())
+        .unwrap();
+    line(
+        &mut e,
+        &format!("operandi.shader.create matkit.paint layer:{red}"),
+    )
+    .unwrap();
+    let id = paint(&e);
+    let text = scene_snapshot::answer(&e, "operandi.scene.snapshot", &Default::default())
+        .unwrap()
+        .unwrap();
+    let s: serde_json::Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(s["materials"]["Red"]["kit_layer"], json!(id));
+    assert!(s["materials"]["Default"].get("kit_layer").is_none());
+    let layer = &s["kit_layers"][id.to_string()];
+    assert_eq!(layer["kind"], json!("matkit.paint"));
+    assert_eq!(layer["values"]["flakes"], json!(0.25));
+}
+
+#[test]
+fn manifests_with_bad_materials_are_refused() {
+    let bad = |from: &str, to: &str| KitManifest::parse(&MANIFEST.replace(from, to)).is_err();
+    assert!(bad("api_version = 3", "api_version = 2"));
+    assert!(bad("name = \"paint\"", "name = \"car paint\""));
+    assert!(bad("color = [0.8, 0.1, 0.1]", "color = [2.0, 0.1, 0.1]"));
+}

@@ -262,7 +262,15 @@ fn one_evaluated_scene_for_every_reader() {
         exported.items[0].mesh.vertices.len(),
         shown.items[0].mesh.vertices.len()
     );
-    // Picking stays on the Base Mesh until it can map back (AR-04).
+    // Picking stays on the Base Mesh until it can map back (AR-04),
+    // except that a component mode picks the active mesh's stack result
+    // (MSS-30/31): in Item mode it is the Base Mesh.
+    assert_eq!(
+        e.evaluated(Purpose::Pick).items[0].mesh.vertices.len(),
+        shown.items[0].mesh.vertices.len()
+    );
+    e.dispatch(Command::Mode(operandi_core::Mode::Item))
+        .unwrap();
     assert_eq!(
         e.evaluated(Purpose::Pick).items[0].mesh.vertices.len(),
         base_points

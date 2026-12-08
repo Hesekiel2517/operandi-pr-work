@@ -321,3 +321,49 @@ fn an_imported_usdz_material_keeps_its_maps_in_the_flat_form() {
     assert_eq!(s.images.len(), 4);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn the_snapshot_carries_the_chosen_renderer_s_settings_only() {
+    use operandi_core::render_settings::SettingValue;
+    let mut e = Editor::default();
+    e.dispatch(Command::NewMesh).unwrap();
+    e.scene.active_mut().unwrap().mesh = Mesh::box_mesh(DVec3::ZERO, DVec3::ONE, 0).unwrap().into();
+    let set = |e: &mut Editor, renderer: &str, key: &str, v: SettingValue| {
+        e.scene
+            .render
+            .renderer_settings
+            .entry(renderer.into())
+            .or_default()
+            .insert(key.into(), v);
+    };
+    set(&mut e, "hydra.storm", "maxLights", SettingValue::Int(4));
+    set(
+        &mut e,
+        "moon.fast",
+        "mode",
+        SettingValue::Text("quick".into()),
+    );
+    let snap = |e: &Editor| {
+        let meshes = scene_meshes(&e.scene).unwrap();
+        let settings = final_settings(&e.scene, 16, 16, view(), &[]);
+        snapshot::snapshot(&e.scene, &meshes, &settings, &["combined".into()])
+    };
+    // Cycles chosen: nothing to send, and the key is left out of the file.
+    let s = snap(&e);
+    assert!(s.render.renderer_settings.is_empty());
+    let dir = temp("renderer-settings");
+    ors::write(&s, &dir).unwrap();
+    let json = std::fs::read_to_string(dir.join("scene.json")).unwrap();
+    assert!(!json.contains("renderer_settings"));
+    e.scene.render.renderer = "hydra.storm".into();
+    let s = snap(&e);
+    assert_eq!(
+        s.render.renderer_settings,
+        [("maxLights".to_owned(), SettingValue::Int(4))].into()
+    );
+    ors::write(&s, &dir).unwrap();
+    let json: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(dir.join("scene.json")).unwrap()).unwrap();
+    assert_eq!(json["render"]["renderer_settings"]["maxLights"], 4);
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -3,8 +3,8 @@
 //! `operandi_core::duplicate_transform`). DX-24: the placer's rows and
 //! handles are the whole form; the copier sections (Clone Effector and
 //! any item-copy rows) don't apply and are left out (UIC-117).
-use super::*;
 use crate::tool_form::{self as tf, ToolForm};
+use crate::*;
 use operandi_core::duplicate_transform as dt;
 
 type Form = ToolForm<Parameters>;
@@ -27,7 +27,7 @@ pub(crate) fn is_transform(p: &Parameters) -> bool {
 }
 
 impl Operandi {
-    pub(super) fn duplicate_transform_form(&self, tool: Tool, p: &Parameters, f: &mut Form) {
+    pub(crate) fn duplicate_transform_form(&self, tool: Tool, p: &Parameters, f: &mut Form) {
         // The ordinary tool's form, less its copier: one place draws each
         // placer's rows.
         let mut full = Form::new();
@@ -50,11 +50,15 @@ impl Operandi {
         }
         let placed = p.duplicate.placed;
         if !path {
-            // DS-31: Apply places the items without a click in the view.
+            // TPN-09 (was DS-31): Apply places the items once without a
+            // click in the view and the tool stays ready.
             f.buttons(vec![
-                tf::Button::change("Apply", |p: &mut Parameters| p.duplicate.placed = true)
-                    .tip("Move the items onto the spots with these values (or click in the view)")
-                    .enabled_if(!placed, "The items are placed; values now move them live"),
+                tf::Button::command("Apply", Command::Apply)
+                    .tip("Move the items onto the spots once with these values; click in the view to adjust live")
+                    .enabled_if(
+                        !placed,
+                        "Apply works before the first click; values now move these items live",
+                    ),
             ]);
         }
         let scene = &self.editor.scene;

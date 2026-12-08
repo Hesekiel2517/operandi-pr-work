@@ -105,6 +105,9 @@ pub struct Document {
     /// Offset from one frame to the next.
     pub frame_advance: (f64, f64),
     pub ligatures: bool,
+    /// Hyphenation language (`de_DE`, `en_US`, a `hyph_*.dic` path), or
+    /// `None` for no hyphenation (typeop_hyphen.rs).
+    pub hyphenate: Option<String>,
     /// The size runs fall back to.
     pub default_size: f64,
     /// Load warnings (a dropped transform), for the op's notes.

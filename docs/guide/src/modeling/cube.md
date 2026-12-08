@@ -1,7 +1,7 @@
 <!-- help-ids: Cube, prim.cube, Cube Unit, Cube New Unit ; template: tool ; since: 0.1.0 -->
 # Cube
 
-**Cube** adds a box: six sides, each split into as many rows of polygons as you ask for.
+**Cube** adds a box: six sides, each split into as many rows of polygons as you ask for. Give it a **Radius** and its edges and corners come out rounded.
 
 ![A cube 1.5 m on every side, with its handles and its Tool Properties](../images/cube.png)
 
@@ -17,6 +17,11 @@
 5. Fine-tune it: drag its handles, or type values in **Tool Properties**.
 6. Press **Q** (or **Esc**), or click **Cube** again, to drop the tool
    and keep the cube.
+
+A right drag sets the segments. After you've drawn the Cube, a right
+drag away from it changes all three **Segments** together, one every 20
+pixels sideways (up and down do nothing). Started on the Cube, or before
+you've drawn one, it changes only **Segments X**, one about every 67 pixels.
 
 To draw it the same size in every direction instead, hold **Control** before
 you start the drag: the press is the centre and the pointer sets the
@@ -43,14 +48,24 @@ size.
 | **Position** | Where the box's centre is (X, Y, Z). | 0 m |
 | **Size** | How big the box is along X, Y and Z. A size of 0 makes one flat polygon. | 1 m |
 | **Segments** | How many rows of polygons each side has, along X, Y and Z. | 1 |
+| **Radius** | Rounds every edge and corner by this much. The box keeps its size: the flat part of each side stops this far from the edge. 0 is a sharp box. | 0 m |
+| **Radius Segments** | How many rows go across each rounded edge. | 3 |
+| **Sharp** | Adds a holding row on the flat side next to each rounded edge, so the edges stay crisp when you subdivide the box. | On |
+| **Bulge** | Makes the rounding fuller (above 0) or flatter (below 0). Grey until **Radius** is above 0. | 0 |
+| **Axis** | The axis the rounded corners are built around (their rows run around it), and the axis a falloff shapes the cube along. | Y |
+| **Patch** | Makes the cube's polygons subdivision polygons, so it shows as a smooth surface. The points and UVs stay the same. | Off |
 | **Make UVs** | Gives the shape a UV layout in the **Texture** UV map, for textures. | On |
+| **Distortion Compensation** | Gives U and V the same scale, so the texture keeps the shape's real proportions instead of each piece filling its own patch. The layout is then fitted to the UV square by its longer side. Grey while **Make UVs** is off. | Off |
+| **Gaps** | Shrinks the whole UV layout toward the middle so it keeps clear of the square's edges: 10% leaves a 0.1 margin on every side. Grey while **Make UVs** is off. | 0% |
+| **Flip Plane** | Which side of the work plane a shape you draw grows to. Typed values aren't affected. | Off |
 | **Handle Mode** | What a side handle does: **Resize** moves only that side; **Resize from Center** moves both opposite sides; **Move All** moves the box. | Resize |
 | **Min**, **Max** | The box's lowest and highest corner. Type here to place a side exactly. | from Position and Size |
 
-Rows in grey aren't available yet; they show their value only. They are **Radius**, **Radius Segments**, **Sharp**, **Bulge** and **Axis** (rounded corners), **Distortion Compensation**, **Gaps**, **Show Corner**, and **Apply**.
+Rows in grey aren't available yet; they show their value only. They are **Show Corner** and **Apply**.
 
-- **Reset Tool Attributes** puts **Sides** and **Segments** back to their
-  starting values; later uses start from them too.
+- **Reset Tool Attributes** puts **Segments**, the rounding rows and
+  **Axis** back to their starting values; later uses start from them too.
+  Otherwise the next Cube starts with the rounding you used last.
 - **Drop Tool** keeps the cube and closes the tool. **Cancel** takes
   back the last change.
 
@@ -59,6 +74,10 @@ Rows in grey aren't available yet; they show their value only. They are **Radius
 - A negative **Size** gives the same box as a positive one.
 - Change **Segments** before you add bevels or loops, so the sides already
   have the rows you need.
+- For a rounded box to subdivide, keep **Sharp** on and a small
+  **Radius Segments** (1 or 2): the holding rows keep the edges tight.
+- If **Radius** is more than half the box's smallest side, the rounding
+  stops at half that side.
 
 ## Shaping it with a falloff
 
@@ -86,7 +105,7 @@ smoother result.
 | **Twist** | How far the rings turn about the axis where the weight is full. | 0° |
 | **Sample At** | **Spine** reads one weight per ring on the axis, so rings stay round. **Points** reads each point's own weight, so a Noise or Radial falloff dents the rings. | Spine |
 | **Spacing** | **Even** keeps the rings where they are. **Follow Falloff** packs them where the falloff changes fastest, so a curved profile stays smooth with fewer **Segments**. | Even |
-| **Axis** | The axis the falloff shapes the cube along. | Y |
+The falloff shapes the cube along its **Axis** (in the rows above).
 
 The rows stay grey until a falloff that can shape new geometry is on.
 Falloffs that weigh points that already exist (**Selection**, **Element**,
@@ -104,7 +123,7 @@ tool's handles (**Handle Mode**, **Min** and **Max**) aren't there. Scripts
 add it with `meshop.create type:prim.cube.item`.
 
 With the step selected in the stack and no tool on, its handles show in the
-**3D view**. Drag an arrow to move it along that axis, a plane square or the centre dot to move it across a plane, and a size square at its edge to resize it, and its falloff's handles to change the falloff (they work as the tool falloff's do: points, arrows and Size boxes). Each drag is one undo step. A right-drag anywhere else changes its segments, as with the tool: left and right for **Segments X**, up and down for **Segments Z**.
+**3D view**. Drag an arrow to move it along that axis, a plane square or the centre dot to move it across a plane, and a size square at its edge to resize it, and its falloff's handles to change the falloff (they work as the tool falloff's do: points, arrows and Size boxes). Each drag is one undo step. A right-drag anywhere else changes its segments: left and right for **Segments X**, up and down for **Segments Z**.
 
 ## Related
 

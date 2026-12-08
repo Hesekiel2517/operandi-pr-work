@@ -1,6 +1,6 @@
-use super::tests::{draw, key, pointer};
-use super::toolbox_form_tests::button_by_line;
-use super::*;
+use crate::tests::{draw, key, pointer};
+use crate::toolbox_form_tests::button_by_line;
+use crate::*;
 use egui::accesskit::{self, Role};
 use glam::{DVec2, DVec4};
 use operandi_core::Mesh;
@@ -78,7 +78,7 @@ fn fixture() -> Editor {
     }
     e.scene.select_item(Some(road));
     e.scene.selection.mode = Mode::Polygon;
-    e.scene.selection.faces = vec![0];
+    e.scene.selection.faces = vec![0].into();
     e.scene.validate().unwrap();
     e
 }
@@ -427,7 +427,7 @@ fn active_pen_blocks_material_preflight_without_consuming_draft() {
         .unwrap();
     e.scene.select_item(Some(item));
     e.scene.selection.mode = Mode::Polygon;
-    e.scene.selection.faces = vec![0];
+    e.scene.selection.faces = vec![0].into();
     let mut a = app(&e);
     let before = a.editor.clone();
     let ctx = context();
@@ -439,7 +439,7 @@ fn active_pen_blocks_material_preflight_without_consuming_draft() {
     click_button(&mut a, &ctx, "Set Material...");
     assert!(a.set_material.is_none());
     assert!(a.editor == before);
-    assert!(a.status.contains("Pen"));
+    assert!(a.status.contains("Pen"), "{}", a.status);
 }
 
 #[test]
@@ -547,11 +547,12 @@ fn saved_pre_material_m_binding_and_explicit_material_choices() {
             frame(&mut other, &c, vec![Event::PointerMoved(p), key(Key::J)]);
             assert!(other.set_material.is_some());
         } else if value == "M" {
-            let before = other.editor.scene.clone();
+            // The user's own M (Triple) wins over the factory's Set
+            // Material M where both apply (Jason 2026-12-04, "warn and
+            // keep both").
             frame(&mut other, &c, vec![Event::PointerMoved(p), key(Key::M)]);
-            assert_eq!(other.editor.scene, before);
-            assert!(other.set_material.is_none());
-            assert!(other.status.contains("conflict"));
+            assert!(other.set_material.is_none(), "{}", other.status);
+            assert_eq!(other.editor.scene.active().unwrap().mesh.faces.len(), 3);
         } else {
             frame(&mut other, &c, vec![Event::PointerMoved(p), key(Key::M)]);
             assert_eq!(other.editor.scene.active().unwrap().mesh.faces.len(), 3);

@@ -1,5 +1,5 @@
-use super::tests::{draw, pointer};
-use super::*;
+use crate::tests::{draw, pointer};
+use crate::*;
 use operandi_core::{Mesh, scene::Transform};
 
 fn fresh() -> Operandi {
@@ -41,7 +41,10 @@ fn assert_title(app: &mut Operandi, ctx: &Context, document: &str, dirty: bool) 
     let marker = if dirty { " *" } else { "" };
     assert_eq!(
         app.window_title,
-        format!("{} — {document}{marker}", app.environment.title())
+        format!(
+            "{} — {document}{marker}",
+            bug_report::titled(app.environment.title())
+        )
     );
 }
 

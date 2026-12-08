@@ -15,7 +15,7 @@
 //! Holding a different tool's key while one tool is on swaps to it for the
 //! hold, then returns to the first tool on release (decided for MN-02's
 //! open question; [`RETURN_TO_PREVIOUS_TOOL`] changes it).
-use super::Operandi;
+use crate::Operandi;
 use eframe::egui::{Context, Event, Key};
 use operandi_core::{ActiveTask, Command};
 
@@ -39,7 +39,7 @@ pub(crate) struct KeyHold {
 
 impl Operandi {
     /// After a key ran its binding: start a hold when it turned a tool on.
-    pub(super) fn note_key_hold(&mut self, key: Key, before: Option<ActiveTask>) {
+    pub(crate) fn note_key_hold(&mut self, key: Key, before: Option<ActiveTask>) {
         if !self.input_preferences.key_toggles {
             return;
         }
@@ -60,7 +60,7 @@ impl Operandi {
 
     /// Each frame: mark a hold used by a viewport drag, and end it when its
     /// key comes up.
-    pub(super) fn key_hold_frame(&mut self, ctx: &Context) {
+    pub(crate) fn key_hold_frame(&mut self, ctx: &Context) {
         let Some(hold) = self.key_hold.as_ref() else {
             return;
         };

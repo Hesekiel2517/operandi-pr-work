@@ -1,7 +1,7 @@
 //! Environment presets in the app (EP, HDRI stage 6): the save dialog,
 //! the commands, and Replace / Add from the browser.
-use super::*;
 use crate::preset_browser::Target;
+use crate::*;
 use operandi_core::preset::PresetKind;
 use operandi_core::preset::library::{Entry, EntryKind};
 use std::path::Path;
@@ -74,7 +74,7 @@ fn the_menu_opens_the_options_dialog_with_meshes_greyed_without_a_mesh() {
         "greyed, not hidden"
     );
     // With a mesh selected it is live.
-    let mut a = super::tests::box_app();
+    let mut a = crate::tests::box_app();
     a.run(Command::AddItem(
         operandi_core::item_list::AddItemKind::Environment,
     ));

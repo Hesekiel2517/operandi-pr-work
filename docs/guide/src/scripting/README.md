@@ -9,9 +9,13 @@ There are three ways in:
 
 | Way in | What it is | Where |
 |---|---|---|
-| **Python scripts** (preview) | Python code that runs commands, asks questions and edits mesh data | [Python scripting](python.md) |
+| **Python scripts** | Python code that runs commands, asks questions and edits mesh data | [Python scripting](python.md) |
 | **Forms** | Buttons and menu entries that run any command line, your scripts included | [Kits and extensions](kits.md) |
 | **The test bridge** | Lets another program drive Operandi over a local connection, using the Model Context Protocol | **Window > MCP Bridge** |
+
+With two copies of Operandi open, each gets its own test bridge
+connection. The second copy's title bar ends in **MCP 2**, the third's in
+**MCP 3**, and so on, so you can tell an agent which copy to drive.
 
 Because every way in runs the same commands, a script, a button and a
 click do exactly the same thing: the same checks, the same undo steps,
@@ -26,8 +30,8 @@ command line it ran.
 
 ## In this section
 
-- [Python scripting](python.md): turn it on, the Script Console, your
-  first script, mesh data, animation, undo, and the limits of the preview.
+- [Python scripting](python.md): the Script Console, your first
+  script, mesh data, animation, undo, and what scripts can't do yet.
 - [Python reference](python-reference.md): every function of the
   `operandi` module, every query, and the script commands. Made from
   Operandi's own code.

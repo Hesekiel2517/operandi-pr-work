@@ -25,8 +25,8 @@ fn run(c: &Value) -> std::result::Result<(), String> {
         Mode::Polygon
     };
     e.dispatch(Command::Mode(mode)).unwrap();
-    e.scene.selection.faces = indices(&c["selection"]["sel_polygons"]);
-    e.scene.selection.vertices = indices(&c["selection"]["sel_vertices"]);
+    e.scene.selection.faces = indices(&c["selection"]["sel_polygons"]).into();
+    e.scene.selection.vertices = indices(&c["selection"]["sel_vertices"]).into();
     let want = &c["expected"];
     let result = e.dispatch(Command::QuadruplePolygon);
     if want["failed"].as_bool().unwrap_or(false) {
@@ -74,7 +74,7 @@ fn tall_strip_never_joins_a_row() {
         e.scene.active_mut().unwrap().mesh = mesh(&c["input"]).into();
         e.synchronize_identities().unwrap();
         e.dispatch(Command::Mode(Mode::Polygon)).unwrap();
-        e.scene.selection.faces = vec![0];
+        e.scene.selection.faces = vec![0].into();
         e.dispatch(Command::QuadruplePolygon).unwrap();
         let m = &e.scene.active().unwrap().mesh;
         assert_eq!(m.faces.len(), pieces, "{id}");

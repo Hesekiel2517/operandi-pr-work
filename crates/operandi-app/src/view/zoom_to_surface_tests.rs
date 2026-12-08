@@ -3,9 +3,9 @@
 //! fix-stuck-zoom: drag zoom (toward the press), the Zoom In/Out keys and
 //! the header's Zoom button (toward the view centre) follow the same rule,
 //! and Symmetry changes none of it.
-use super::tests::box_app;
-use super::*;
 use crate::input::NavigationKind;
+use crate::tests::box_app;
+use crate::*;
 
 fn view() -> Rect {
     Rect::from_min_size(pos2(200., 50.), vec2(1200., 800.))
@@ -406,15 +406,16 @@ fn ortho_zoom_at_cursor_keeps_the_point_under_the_pointer() {
     }
 }
 
-/// Leo (2026-11-28): while a view is navigated the system pointer hides
-/// and the drawn sign shows at the pointer; afterwards the pointer is back.
+/// Leo (2026-11-28): while a view is navigated the pointer shows what the
+/// drag does. It is the system pointer's shape (2026-12-01: a sign drawn in
+/// the frame trailed the mouse); afterwards the plain pointer is back.
 #[test]
-fn navigating_shows_its_sign_in_place_of_the_pointer() {
+fn navigating_shows_its_sign_as_the_system_pointer() {
     let mut a = box_app();
     let ctx = Context::default();
     theme::install(&ctx);
     let size = vec2(1200., 800.);
-    let _ = super::tests::draw(&mut a, &ctx, size, vec![]);
+    let _ = crate::tests::draw(&mut a, &ctx, size, vec![]);
     let at = a.viewport_rect.center();
     for kind in [
         NavigationKind::Orbit,
@@ -428,14 +429,17 @@ fn navigating_shows_its_sign_in_place_of_the_pointer() {
             modifiers: Default::default(),
             button: egui::PointerButton::Primary,
         });
-        let out = super::tests::draw(&mut a, &ctx, size, vec![Event::PointerMoved(at)]);
+        let out = crate::tests::draw(&mut a, &ctx, size, vec![Event::PointerMoved(at)]);
         assert_eq!(
             out.platform_output.cursor_icon,
-            egui::CursorIcon::None,
-            "{kind:?}: the system pointer hides"
+            crate::viewport::nav_cursor::icon(kind, true),
+            "{kind:?}: the system pointer shows the drag, never hidden"
         );
     }
     a.navigation = None;
-    let out = super::tests::draw(&mut a, &ctx, size, vec![Event::PointerMoved(at)]);
-    assert_ne!(out.platform_output.cursor_icon, egui::CursorIcon::None);
+    let out = crate::tests::draw(&mut a, &ctx, size, vec![Event::PointerMoved(at)]);
+    assert!(!matches!(
+        out.platform_output.cursor_icon,
+        egui::CursorIcon::None | egui::CursorIcon::Grabbing
+    ));
 }

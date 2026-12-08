@@ -38,6 +38,19 @@ pub(super) const COMMANDS: &[Entry] = &[
             crate::render_renderer::run,
         )
         .example("operandi.render.renderers"),
+    script(crate::render_renderer::SETTING, Render, "Sets one of the scene renderer's own settings (key:<setting key> value:<value>, one undo step), the rows a kit renderer declares under the Renderer choice; without value: lists them as JSON (key, label, type, default, value), or reads key:'s value.")
+        .operandi()
+        .undo()
+        .on_editor(
+            "Set one of the scene's kit renderer's own settings: key is the setting's key, value its new value (true/false, a number or text, as the setting takes). Without value, list the settings as JSON or read key's value.",
+            &[
+                jopt("key", "string", "The setting's key (from the list)."),
+                jopt("value", "string", "The new value; leave out to read."),
+            ],
+            crate::render_renderer::run,
+        )
+        .args(&[opt("key", TEXT, N, None), opt("value", TEXT, N, None)])
+        .example("operandi.render.rendererSetting"),
     script(crate::render_renderer::SNAPSHOT, Render, "Writes the render snapshot (ORS) the scene's renderer would read for the current frame (or frame:) into a folder, without rendering; for kit authors (docs/guide/src/kits/ors.md). Needs a render camera.")
         .operandi()
         .query()

@@ -1,7 +1,7 @@
 //! Painting stage 5 in the app (painting_inks.rs): the ink buttons and
 //! rows, Image Ink's widget, handles and keys, Stamp, Projection Ink's
 //! greying and the Curve Constraint through the viewport's press and drag.
-use super::*;
+use crate::*;
 use operandi_core::paint::{NewImage, PaintEdit};
 use operandi_core::paint_inks::{Ink, InkKind};
 use operandi_core::paint_stroke::PaintTool;

@@ -15,5 +15,6 @@ keeps the links between them; the copies are selected.
 
 ## Related
 
+- [Drag out copies (Duplicate Mode)](duplicate-mode.md): **Control**+**Shift**+drag with Move, on a handle or anywhere in the view, to copy and move in one go
 - [Duplicate tab](index.md): copies, instances, Instancers and Transform versions
 - [Interface](../interface/window.md): the **Items list**

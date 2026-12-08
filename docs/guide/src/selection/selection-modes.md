@@ -20,6 +20,12 @@ The buttons are at the left of the **Mode bar**. **Alt+Shift+Space** steps to th
 Before you click, what a click would pick lights up under the pointer. In
 **Items** mode the whole item lights up.
 
+In **Items** mode a click on a camera, light or locator in the viewport
+selects it too: click any line of its shape. Its shape is drawn over the
+meshes, so it is picked even when a mesh is behind it. Only shapes the view
+draws can be picked: turn on **Show Cameras**, **Show Lights** or **Show
+Locators** in the view's options (**O**) to see them.
+
 ## Selecting with the mouse
 
 | Do this | To |
@@ -30,13 +36,29 @@ Before you click, what a click would pick lights up under the pointer. In
 | Drag across the mesh | Select everything the pointer passes over |
 | Right-drag | Draw a lasso; what is inside and in front is selected |
 | Middle-drag | Draw a lasso that also selects what is hidden behind |
+| Right- or middle-drag with **Select > Lasso Style > Within Selection** on | Keep only the selected elements inside the lasso, in front and behind (see below) |
+| Right-click without dragging | Open a menu: with points, edges or polygons selected it starts with **Modeling Operations**, the operations for that mode (greyed where they don't apply to the selection, the reason in the tip), then the lasso options |
 | Double-click an edge | Select its whole loop (**Shift**: add the loop) |
 | Double-click a polygon | Select the whole piece it belongs to |
+| Double-click a point, edge or polygon in a UV view | Select its whole UV island (**Shift**: add the island) |
 | **Shift+Ctrl**-click a second polygon (**Shift+Cmd** on a Mac) | Select the rectangle of polygons between the two |
 | Click empty space | Clear the selection |
 
 **Esc** with no tool active also clears the selection. Each change to the
 selection is one undo step.
+
+In **Items** mode the drags pick whole items, and they reach every item in
+the view, selected or not:
+
+- Drag from empty space across items to select each one you pass over.
+  (Pressing on an item and dragging carries the selection to the
+  **Items** list instead.)
+- Right-drag a lasso to select the items it touches that you can see.
+- Middle-drag a lasso to select the items it touches, hidden ones too.
+
+## Lasso within the selection
+
+Turn on **Select > Lasso Style > Within Selection** (or **Within Selection** in the lasso menu in the view) to narrow a selection down. A lasso then deselects every selected element outside it and keeps the ones inside, whether they face you or not, in shaded and wireframe views alike. Nothing new is added. **Shift** and **Control** lassos still add and remove as usual. Turn it off again for ordinary lassos.
 
 ## Tips
 

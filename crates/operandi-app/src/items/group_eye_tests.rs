@@ -3,10 +3,10 @@
 //! (the default) a parent's eye hides its subtree while the children keep
 //! their own eyes, drawn faded; off, only the item. Ctrl+click is a plain
 //! click. Alt+click solos an item with its subtree.
-use super::tests::{box_app, draw, draw_held, pointer};
-use super::*;
 use crate::items_tree::{EYE, ItemKey};
+use crate::tests::{box_app, draw, draw_held, pointer};
 use crate::tree_list::Cell;
+use crate::*;
 use eframe::egui::PointerButton;
 
 const SIZE: Vec2 = vec2(1440., 900.);
@@ -183,4 +183,61 @@ fn an_eye_sweep_follows_the_preference() {
         assert_eq!(item(&a, parent).hides_children, auto_hide);
         assert_eq!(a.editor.history.undo.len(), steps + 1);
     }
+}
+
+/// GitHub #535 follow-up (astnll): an eye sweep held past the bottom of
+/// the list scrolls it, like a row drag does, and the rows it scrolls in
+/// join the sweep.
+#[test]
+fn an_eye_sweep_past_the_list_bottom_scrolls_and_takes_every_row() {
+    let mut a = box_app();
+    for _ in 0..80 {
+        a.run(Command::NewMesh);
+    }
+    let ctx = Context::default();
+    theme::install(&ctx);
+    for _ in 0..2 {
+        draw(&mut a, &ctx, SIZE, vec![]);
+    }
+    let ids: Vec<u64> = a.editor.scene.items.iter().map(|i| i.id).collect();
+    let by_height = |a: &Operandi| {
+        let mut v: Vec<(f32, u64)> = ids.iter().map(|&id| (eye_at(a, id).y, id)).collect();
+        v.sort_by(|p, q| p.0.total_cmp(&q.0));
+        v
+    };
+    let (top, last) = {
+        let v = by_height(&a);
+        (v[0].1, v[v.len() - 1].1)
+    };
+    assert!(
+        eye_at(&a, last).y > SIZE.y,
+        "the list must be longer than the window"
+    );
+    let steps = a.editor.history.undo.len();
+    let p0 = eye_at(&a, top);
+    let below = pos2(p0.x, SIZE.y - 2.);
+    draw(&mut a, &ctx, SIZE, vec![Event::PointerMoved(p0)]);
+    draw(&mut a, &ctx, SIZE, vec![pointer(p0, true, Modifiers::NONE)]);
+    draw(
+        &mut a,
+        &ctx,
+        SIZE,
+        vec![Event::PointerMoved(p0 + vec2(0., 6.))],
+    );
+    draw(&mut a, &ctx, SIZE, vec![Event::PointerMoved(below)]);
+    // Hold there while the list scrolls to its end.
+    for _ in 0..400 {
+        draw(&mut a, &ctx, SIZE, vec![]);
+    }
+    assert!(eye_at(&a, last).y < SIZE.y, "the list scrolled to its end");
+    draw(
+        &mut a,
+        &ctx,
+        SIZE,
+        vec![pointer(below, false, Modifiers::NONE)],
+    );
+    draw(&mut a, &ctx, SIZE, vec![]);
+    let still_shown: Vec<u64> = ids.iter().copied().filter(|&id| shown(&a, id)).collect();
+    assert!(still_shown.is_empty(), "{still_shown:?} {}", a.status);
+    assert_eq!(a.editor.history.undo.len(), steps + 1, "one undo step");
 }

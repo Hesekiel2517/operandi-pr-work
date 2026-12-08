@@ -7,14 +7,14 @@
 //! Cut points and rings refer to the session's base mesh (the scene as it
 //! was when the tool started), so picking here reads that mesh, not the
 //! cut preview on screen.
-use super::*;
+use crate::*;
 use operandi_core::{LoopSliceEdit, Mesh, PlaneCut, SlicePoint, SliceShow};
 
 /// Marks the base item's id in the subdivision cache (`slice_base_item`).
 const SLICE_BASE: u64 = 1 << 62;
 
 /// Screen distance (points) at which a press grabs a point, handle or bar.
-pub(super) const GRAB: f32 = 8.;
+pub(crate) const GRAB: f32 = 8.;
 
 /// A Slice tool drag in progress.
 #[derive(Clone)]
@@ -57,7 +57,7 @@ fn bar_ends(o: &operandi_core::LoopSlice, r: Rect) -> (Pos2, Pos2) {
 
 impl Operandi {
     /// The live Slice tool, if one is active.
-    pub(super) fn slice_tool(&self) -> Option<Tool> {
+    pub(crate) fn slice_tool(&self) -> Option<Tool> {
         self.editor
             .session
             .live
@@ -68,7 +68,7 @@ impl Operandi {
 
     /// The work plane's normal for a new Polygon Slice cut: the fixed work
     /// plane, or the one facing the view.
-    pub(super) fn slice_workplane_normal(&self) -> DVec3 {
+    pub(crate) fn slice_workplane_normal(&self) -> DVec3 {
         match self.actual_plane() {
             1 => DVec3::X,
             2 => DVec3::Z,
@@ -77,13 +77,13 @@ impl Operandi {
     }
 
     /// The session's base mesh and its world matrix.
-    pub(super) fn slice_base(&self) -> Option<(&Mesh, glam::DMat4)> {
+    pub(crate) fn slice_base(&self) -> Option<(&Mesh, glam::DMat4)> {
         let live = self.editor.session.live.as_ref()?;
         let item = live.base.active()?;
         Some((&item.mesh, live.base.world_matrix(item.id).ok()?))
     }
 
-    pub(super) fn slice_params(&self) -> Option<Parameters> {
+    pub(crate) fn slice_params(&self) -> Option<Parameters> {
         self.editor.session.live.as_ref().map(|l| l.params.clone())
     }
 
@@ -103,7 +103,7 @@ impl Operandi {
     /// along it (0..1 from its first point). With `raycast`, edges hidden
     /// behind the surface are skipped. Edges pick where they show: on a
     /// smooth surface, not its cage.
-    pub(super) fn slice_pick_edge(
+    pub(crate) fn slice_pick_edge(
         &self,
         p: Pos2,
         r: Rect,
@@ -147,7 +147,7 @@ impl Operandi {
 
     /// World position of an Edge Slice point: where it shows, on a smooth
     /// surface's traced edge or on the cage edge.
-    pub(super) fn slice_point_world(&self, point: &SlicePoint) -> Option<DVec3> {
+    pub(crate) fn slice_point_world(&self, point: &SlicePoint) -> Option<DVec3> {
         let (item, matrix) = self.slice_base_item()?;
         Some(match *point {
             SlicePoint::Edge { a, b, t } => {
@@ -233,7 +233,7 @@ impl Operandi {
 
     /// Run a preview of `p`; on refusal the status says why. Returns whether
     /// it was accepted.
-    pub(super) fn slice_publish(&mut self, p: Parameters) -> bool {
+    pub(crate) fn slice_publish(&mut self, p: Parameters) -> bool {
         let ok = self.run_ok(Command::Preview(p));
         if ok {
             self.clear_fields();
@@ -243,7 +243,7 @@ impl Operandi {
 
     /// A press in the viewport with a Slice tool active. Returns the drag
     /// to follow, or `None` when the press isn't the tool's.
-    pub(super) fn slice_press(
+    pub(crate) fn slice_press(
         &mut self,
         pos: Pos2,
         r: Rect,
@@ -291,7 +291,7 @@ impl Operandi {
 
     /// Whether `pos` is on Loop Slice's slider bar or its end dots (the
     /// tool's own on-screen control, which wins over hauls: DL-01).
-    pub(super) fn loop_slice_bar_hit(&self, p: &Parameters, pos: Pos2, r: Rect) -> bool {
+    pub(crate) fn loop_slice_bar_hit(&self, p: &Parameters, pos: Pos2, r: Rect) -> bool {
         let (left, right) = bar_ends(&p.slice.loop_slice, r);
         left.distance(pos) <= GRAB
             || right.distance(pos) <= GRAB
@@ -359,7 +359,7 @@ impl Operandi {
 
     /// A click on an edge picks the ring (Shift adds one; provisional,
     /// SL-Q01).
-    pub(super) fn loop_slice_pick_ring(
+    pub(crate) fn loop_slice_pick_ring(
         &mut self,
         mut p: Parameters,
         pos: Pos2,
@@ -626,6 +626,8 @@ impl Operandi {
         } else if let Some(last) = o.cuts.last_mut() {
             *last = cut;
         }
+        // The panel's Axis shows the plane a drawn cut contains (SL-04).
+        o.axis = operandi_core::PlaneSliceAxis::of(up);
         o.held = o.fast_slice;
         self.slice_publish(p);
         Some(SliceDrag::PlaneEnd)
@@ -653,7 +655,7 @@ impl Operandi {
     }
 
     /// Pointer moved while a Slice drag is held.
-    pub(super) fn slice_drag(&mut self, drag: &SliceDrag, pos: Pos2, r: Rect, mods: Modifiers) {
+    pub(crate) fn slice_drag(&mut self, drag: &SliceDrag, pos: Pos2, r: Rect, mods: Modifiers) {
         if let SliceDrag::Contour { from } = drag {
             self.contour_drag(*from, pos, r);
             return;
@@ -744,7 +746,7 @@ impl Operandi {
     }
 
     /// The Slice drag ended: Fast Slice makes its cut now.
-    pub(super) fn slice_release(&mut self, drag: &SliceDrag) {
+    pub(crate) fn slice_release(&mut self, drag: &SliceDrag) {
         if let SliceDrag::Contour { .. } = drag {
             self.contour_release();
             return;
@@ -766,7 +768,7 @@ impl Operandi {
     }
 
     /// Overlays of the active Slice tool.
-    pub(super) fn draw_slice(&self, painter: &egui::Painter, r: Rect) {
+    pub(crate) fn draw_slice(&self, painter: &egui::Painter, r: Rect) {
         let Some(tool) = self.slice_tool() else {
             return;
         };

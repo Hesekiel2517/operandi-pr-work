@@ -1,7 +1,7 @@
 //! The Sculpt tab's Multiresolution section (multires.rs in core): its
 //! buttons' lit/greyed answers (UIC-223) and the level read-out.
-use super::*;
 use crate::command_handlers::Commands;
+use crate::*;
 use operandi_core::command_runtime::CommandState;
 use operandi_core::multires::{self, LevelChange};
 
@@ -13,7 +13,7 @@ fn change(name: &str, rest: &str) -> Option<LevelChange> {
 }
 
 /// Greyed with the reason a level command can't run on the active mesh.
-pub(super) fn multires_answers(r: &mut Commands) {
+pub(crate) fn multires_answers(r: &mut Commands) {
     for name in [
         "operandi.multires.subdivide",
         "operandi.multires.level",
@@ -38,7 +38,7 @@ pub(super) fn multires_answers(r: &mut Commands) {
 impl Operandi {
     /// The Sculpt tab's level read-out (escape hatch `sculpt.multiresLevel`):
     /// "Level 2 of 3 · 98,304 polygons", or that the mesh has no levels.
-    pub(super) fn multires_readout(&mut self, ui: &mut Ui) {
+    pub(crate) fn multires_readout(&mut self, ui: &mut Ui) {
         let text = match self.editor.scene.active().filter(|i| i.is_mesh()) {
             None => "No active mesh".to_owned(),
             Some(item) => match multires::readout(item) {

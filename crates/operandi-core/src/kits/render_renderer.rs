@@ -1,6 +1,8 @@
 //! The Render item's Renderer choice as commands (renderer kits slice A):
-//! `operandi.render.renderer`, `operandi.render.renderers` and
-//! `operandi.render.snapshot` (docs/guide/src/kits/renderers.md).
+//! `operandi.render.renderer`, `operandi.render.renderers`,
+//! `operandi.render.snapshot` and `operandi.render.rendererSetting` (a
+//! kit renderer's own settings, Hydra step H2; docs/guide/src/kits/
+//! renderers.md).
 use crate::kit_render;
 use crate::{Command, Editor, Result};
 use serde_json::{Map, Value};
@@ -8,6 +10,7 @@ use serde_json::{Map, Value};
 pub const RENDERER: &str = "operandi.render.renderer";
 pub const RENDERERS: &str = "operandi.render.renderers";
 pub const SNAPSHOT: &str = "operandi.render.snapshot";
+pub const SETTING: &str = "operandi.render.rendererSetting";
 
 fn text<'a>(a: &'a Map<String, Value>, key: &str) -> Option<&'a str> {
     a.get(key).and_then(Value::as_str).map(str::trim)
@@ -41,10 +44,18 @@ pub fn answer(e: &Editor, name: &str, a: &Map<String, Value>) -> Option<Result<S
                         "available": c.available,
                         "missing": c.missing,
                         "outputs": c.outputs,
+                        "settings": kit_render::renderer(&c.id)
+                            .map(|r| r.settings)
+                            .unwrap_or_default(),
                     })
                 })
                 .collect();
             Some(serde_json::to_string_pretty(&list).map_err(|e| e.to_string()))
+        }
+        SETTING
+            if text(a, "value").is_none() && !matches!(a.get("value"), Some(v) if !v.is_null()) =>
+        {
+            Some(setting_values(e, text(a, "key")))
         }
         SNAPSHOT => Some((|| {
             let path = text(a, "path")
@@ -65,10 +76,84 @@ pub fn answer(e: &Editor, name: &str, a: &Map<String, Value>) -> Option<Result<S
     }
 }
 
+/// The scene's renderer, which must be an installed kit renderer that
+/// declares settings.
+fn settings_renderer(e: &Editor) -> Result<kit_render::KitRenderer> {
+    let id = &e.scene.render.renderer;
+    let r = kit_render::renderer(id).ok_or_else(|| {
+        if kit_render::is_built_in(id) {
+            format!(
+                "{} has no renderer settings of its own; its rows are in the Render item",
+                kit_render::label_of(id)
+            )
+        } else {
+            format!("{id} isn't installed or its kit is off, so its settings aren't known")
+        }
+    })?;
+    if r.settings.is_empty() {
+        return Err(format!("{} declares no settings", r.label));
+    }
+    Ok(r)
+}
+
+/// `operandi.render.rendererSetting [key:<k>]` without a value: the
+/// scene renderer's settings as JSON (key, label, type, default, value),
+/// or one value.
+fn setting_values(e: &Editor, key: Option<&str>) -> Result<String> {
+    let r = settings_renderer(e)?;
+    let render = &e.scene.render;
+    if let Some(key) = key.filter(|k| !k.is_empty() && *k != "?") {
+        let s = r
+            .setting(key)
+            .ok_or_else(|| format!("{} has no setting {key}", r.label))?;
+        return Ok(kit_render::setting_value(render, &r.id, s).to_string());
+    }
+    let list: Vec<Value> = r
+        .settings
+        .iter()
+        .map(|s| {
+            serde_json::json!({
+                "key": s.key,
+                "label": s.label,
+                "type": s.kind,
+                "default": s.default,
+                "value": kit_render::setting_value(render, &r.id, s),
+            })
+        })
+        .collect();
+    serde_json::to_string_pretty(&list).map_err(|e| e.to_string())
+}
+
+/// `operandi.render.rendererSetting key:<k> value:<v>`: one Render
+/// Settings undo step. The value is read as the setting's kind; the
+/// default value removes the stored one.
+fn set_setting(e: &mut Editor, a: &Map<String, Value>) -> Result<Option<Command>> {
+    let r = settings_renderer(e)?;
+    let key = text(a, "key").ok_or(format!("{SETTING} needs key:<setting key>"))?;
+    let s = r
+        .setting(key)
+        .ok_or_else(|| format!("{} has no setting {key}", r.label))?;
+    let value = match a.get("value") {
+        Some(Value::Bool(b)) => kit_render::SettingValue::Bool(*b),
+        Some(Value::Number(n)) => kit_render::SettingValue::Float(n.as_f64().unwrap_or(0.0)),
+        Some(Value::String(t)) => s
+            .parse(t)
+            .ok_or_else(|| format!("{} takes {}", s.label, s.kind.describe()))?,
+        _ => return Err(format!("{SETTING} needs value:<value>")),
+    };
+    let mut settings = e.scene.render.clone();
+    kit_render::set_setting_value(&mut settings, &r.id, s, &value)?;
+    e.set_render_settings(settings)?;
+    Ok(None)
+}
+
 /// `operandi.render.renderer name:<id>`: one Render Settings undo step.
 /// Any well-formed id is taken, installed or not, so scripts can set up
 /// a scene for a kit that isn't on here (KIT-1); Render then refuses.
 pub fn run(e: &mut Editor, name: &str, a: &Map<String, Value>) -> Result<Option<Command>> {
+    if name == SETTING {
+        return set_setting(e, a);
+    }
     if name != RENDERER {
         return Err(format!("Unknown command {name}"));
     }

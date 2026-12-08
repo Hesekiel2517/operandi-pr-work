@@ -28,34 +28,45 @@ if [ "${OPERANDI_USD:-0}" = 1 ]; then
     if [ "${OPERANDI_HYDRA:-1}" = 1 ]; then
         scripts/build-hydra-helper.sh >/dev/null
         HYDRA_KIT=development/hydra/kit/hydra
+        # Nothing of Arnold's goes into the app: Arnold is its own kit
+        # (operandi-kit-arnold), installed like any other.
     fi
 fi
-# Python scripting (preview) is built in once scripts/fetch-python.sh has
-# put CPython in development/python/python; OPERANDI_PYTHON_BUILD=1 runs
-# it first, OPERANDI_PYTHON_BUILD=0 leaves Python out, and
-# OPERANDI_PYTHON_BUILD=system links the python3 on PATH without bundling
-# it (that app runs only on this Mac). (OPERANDI_PYTHON is the app's
-# run-time switch, python_switch.rs.)
+# Python scripting is always on (default feature `python`, Jason
+# 2026-11-30). The app links and carries the pinned CPython, which
+# scripts/fetch-python.sh puts in development/python (run here the first
+# time). OPERANDI_PYTHON_BUILD=system links the python3 on PATH without
+# carrying it (that app runs only on this Mac); OPERANDI_PYTHON_BUILD=0
+# leaves Python out.
 PYTHON_INSTALL=""
-if [ "${OPERANDI_PYTHON_BUILD:-}" = system ]; then
-    FEATURES="${FEATURES:+$FEATURES,}python"
-    PYO3_PYTHON="$(command -v python3)"
-    export PYO3_PYTHON
-fi
-[ "${OPERANDI_PYTHON_BUILD:-}" = 1 ] && [ ! -x development/python/python/bin/python3 ] && scripts/fetch-python.sh
-if [ "${OPERANDI_PYTHON_BUILD:-}" != 0 ] && [ "${OPERANDI_PYTHON_BUILD:-}" != system ] \
-    && [ -x development/python/python/bin/python3 ]; then
-    FEATURES="${FEATURES:+$FEATURES,}python"
-    PYTHON_INSTALL="$(cd development/python/python && pwd -P)"
-    [ -f development/python/pyo3-config.txt ] || scripts/fetch-python.sh
-    PYO3_CONFIG_FILE="$(cd development/python && pwd -P)/pyo3-config.txt"
-    OPERANDI_PYTHON_BUILD_HOME="$PYTHON_INSTALL"
-    export PYO3_CONFIG_FILE OPERANDI_PYTHON_BUILD_HOME
-fi
-# 3D painting is on by default (the maintainer, 2026-11-19);
-# OPERANDI_PAINTING=0 builds without it.
 NO_DEFAULT=""
-[ "${OPERANDI_PAINTING:-1}" = 0 ] && NO_DEFAULT="--no-default-features"
+case "${OPERANDI_PYTHON_BUILD:-1}" in
+    0) NO_DEFAULT="--no-default-features" ;;
+    system)
+        PYO3_PYTHON="$(command -v python3)"
+        export PYO3_PYTHON
+        ;;
+    *)
+        [ -f development/python/pyo3-config.txt ] && [ -x development/python/python/bin/python3 ] ||
+            scripts/fetch-python.sh
+        PYTHON_INSTALL="$(cd development/python/python && pwd -P)"
+        PYO3_CONFIG_FILE="$(cd development/python && pwd -P)/pyo3-config.txt"
+        OPERANDI_PYTHON_BUILD_HOME="$PYTHON_INSTALL"
+        export PYO3_CONFIG_FILE OPERANDI_PYTHON_BUILD_HOME
+        ;;
+esac
+# 3D painting is on by default (the maintainer, 2026-11-19);
+# OPERANDI_PAINTING=0 builds without it. Either switch off means
+# --no-default-features with the other one named.
+if [ "${OPERANDI_PAINTING:-1}" = 0 ]; then
+    NO_DEFAULT="--no-default-features"
+    [ "${OPERANDI_PYTHON_BUILD:-1}" != 0 ] && FEATURES="${FEATURES:+$FEATURES,}python"
+elif [ -n "$NO_DEFAULT" ]; then
+    FEATURES="${FEATURES:+$FEATURES,}painting"
+fi
+# Rigid-body physics is off by default until Jason has tried it
+# (2026-12-05); OPERANDI_PHYSICS=1 builds it in.
+[ "${OPERANDI_PHYSICS:-0}" = 1 ] && FEATURES="${FEATURES:+$FEATURES,}physics"
 [ -n "$FEATURES" ] && FEATURES="--features $FEATURES"
 CARGO_PROFILE="$PROFILE"
 [ "$PROFILE" = debug ] && CARGO_PROFILE=dev
@@ -98,11 +109,10 @@ BUILD_LABEL="$COMMIT $(date '+%b %d %H:%M')"
 if [ -n "${OPERANDI_DEV_DATA:-}" ]; then
     /usr/libexec/PlistBuddy -c "Add :LSEnvironment:OPERANDI_DEV_DATA string $OPERANDI_DEV_DATA" "$PLIST"
 fi
-if [ -n "$FEATURES" ]; then
-    for lib in "$STAGED_BUNDLE"/Contents/Frameworks/*.dylib; do
-        codesign --force --sign - "$lib"
-    done
-fi
+for lib in "$STAGED_BUNDLE"/Contents/Frameworks/*.dylib; do
+    [ -e "$lib" ] || continue
+    codesign --force --sign - "$lib"
+done
 # The Hydra kit's helper is code too.
 if [ -d "$STAGED_BUNDLE/Contents/Resources/kits" ]; then
     find "$STAGED_BUNDLE/Contents/Resources/kits" -type f -perm -u+x -path '*/bin/*' -exec codesign --force --sign - {} +

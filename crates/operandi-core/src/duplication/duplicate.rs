@@ -163,6 +163,9 @@ pub struct CloneLine {
     pub scale: DVec3,
     /// Turn per step, degrees, compounding (CL-13).
     pub rotate: DVec3,
+    /// Offset, Scale and Rotate reach the last copy instead of the first:
+    /// the copies share them out evenly (Modo's Between).
+    pub between: bool,
     pub copies: Copies,
 }
 impl Default for CloneLine {
@@ -172,6 +175,7 @@ impl Default for CloneLine {
             offset: DVec3::ZERO,
             scale: DVec3::splat(100.),
             rotate: DVec3::ZERO,
+            between: false,
             copies: Copies::default(),
         }
     }
@@ -411,7 +415,8 @@ fn about(center: DVec3, m: DMat4) -> DMat4 {
 /// Clone's copies (CL-10..15, v1.2), slot 0 included with Replace Source.
 /// Copy *i* sits *i* × Offset along, sized Scale^*i* and turned *i* ×
 /// Rotate (X, then Y, then Z) about its own bounding-box centre; the
-/// steps compound and nothing is random.
+/// steps compound and nothing is random. With Between the last copy
+/// gets the whole Offset, Scale and Rotate and the others share it out.
 pub fn clone_transforms(c: &CloneLine, centre: DVec3) -> Result<Vec<DMat4>> {
     if !(c.offset.is_finite() && c.scale.is_finite() && c.rotate.is_finite()) {
         return Err("Clone values must be finite".into());
@@ -420,9 +425,10 @@ pub fn clone_transforms(c: &CloneLine, centre: DVec3) -> Result<Vec<DMat4>> {
         return Err("Clone Scale must be more than 0 %".into());
     }
     let first = if c.copies.replace_source { 0 } else { 1 };
+    let per = if c.between { c.count.max(1) as f64 } else { 1. };
     (first..=c.count as u64)
         .map(|i| {
-            let n = i as f64;
+            let n = i as f64 / per;
             let scale = (c.scale / 100.).powf(n);
             if !scale.is_finite() || scale.min_element() < 1e-12 {
                 return Err("Clone Scale shrinks the copies to nothing; use fewer clones or a Scale nearer 100 %".to_string());
@@ -649,8 +655,8 @@ pub(crate) fn transformed_copy(src: &Mesh, m: DMat4, flip: bool) -> Mesh {
     let normals = linear.inverse().transpose();
     let sign = if flip { -1. } else { 1. };
     for rows in out.attributes.corner_normals.values_mut() {
-        for n in rows.iter_mut().flatten().flatten() {
-            *n = (normals * *n).normalize_or_zero() * sign;
+        for n in rows.iter_mut().flatten() {
+            *n = n.map(|n| (normals * n).normalize_or_zero() * sign);
         }
     }
     if (linear.determinant() < 0.) != flip {
@@ -1166,7 +1172,7 @@ pub(crate) fn select_after(scene: &mut Scene, o: &CopyOutcome, replaced: bool) {
     }
     faces.sort_unstable();
     faces.dedup();
-    s.faces = faces;
+    s.faces = faces.into();
     s.vertices.sort_unstable();
     s.vertices.dedup();
     s.edges.dedup();
@@ -1195,14 +1201,17 @@ pub(crate) fn item_placement(
         return Err("The copy's transform isn't finite".into());
     }
     let [x, y, z] = crate::scene::RotationOrder::Xyz.angles(rotation).to_array();
+    let plain = crate::Transform {
+        translation,
+        rotation: DVec3::new(x, y, z),
+        scale,
+        zxy: false,
+        order: None,
+        shear: glam::DVec3::ZERO,
+    };
     Ok((
-        crate::Transform {
-            translation,
-            rotation: DVec3::new(x, y, z),
-            scale,
-            zxy: false,
-            order: None,
-        },
+        // A lean goes into the copy's shear (item_shear.rs).
+        crate::item_shear::or_leaning(plain, local),
         mesh,
     ))
 }

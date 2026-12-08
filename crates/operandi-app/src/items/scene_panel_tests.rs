@@ -1,13 +1,13 @@
 //! Scenes list and item Properties: delete, transforms and history.
-use super::tests::{box_app, draw, key, pointer};
-use super::*;
+use crate::tests::{box_app, draw, key, pointer};
+use crate::*;
 
 #[test]
 fn par_t13_scene_keyboard_owns_object_not_components_and_history_roundtrip() {
     for mode in [Mode::Vertex, Mode::Edge, Mode::Polygon] {
         let mut a = box_app();
         a.editor.scene.selection.mode = mode;
-        a.editor.scene.selection.faces = vec![0];
+        a.editor.scene.selection.faces = vec![0].into();
         let original = a.editor.scene.items[0].clone();
         a.run(Command::NewMesh);
         let target = a.editor.scene.selection.item.unwrap();
@@ -30,12 +30,12 @@ fn par_t13_scene_keyboard_owns_object_not_components_and_history_roundtrip() {
         assert!(ctx.memory(|m| m.has_focus(Id::new("scene-list-focus"))));
         let before = a.editor.scene.clone();
         draw(&mut a, &ctx, vec2(1440., 900.), vec![key(Key::Backspace)]);
-        assert_eq!(a.editor.scene.items, vec![original.clone()]);
+        assert_eq!(*a.editor.scene.items, vec![original.clone()]);
         assert_eq!(a.editor.scene.selection.mode, mode);
         a.run(Command::Undo);
         assert_eq!(a.editor.scene, before);
         a.run(Command::Redo);
-        assert_eq!(a.editor.scene.items, vec![original.clone()]);
+        assert_eq!(*a.editor.scene.items, vec![original.clone()]);
         a.run(Command::Undo);
         let p = std::env::temp_dir().join(format!("operandi-par-delete-{mode:?}.opscene"));
         assert!(a.save(p.clone()));
@@ -124,8 +124,8 @@ fn par_t14_combined_families_are_distinct_steps_and_shared_grid() {
         assert_eq!(a.toolbox_rects[name].size(), first.size());
     }
     assert_eq!(first.height(), a.toolbox_rects["Cube"].height());
-    // TMB-06: the tabs float beside the bar, on the viewport side.
-    assert!(a.toolbox_rects["Category Create"].left() > a.toolbox_rects["Scale"].right());
+    // TMB-06: the tabs sit inside the bar, under the shared row.
+    assert!(a.toolbox_rects["Category Create"].top() > a.toolbox_rects["Scale"].bottom());
     a.activate(Tool::Transform);
     let n = a.editor.history.undo.len();
     let r = a.viewport_rect;
@@ -281,6 +281,60 @@ fn par_t05_property_text_focus_expressions_invalid_escape_and_history() {
     draw(&mut a, &ctx, vec2(1440., 900.), vec![key(Key::Escape)]);
     assert_eq!(a.editor.scene, before);
 }
+/// Item Transform's Shear rows (item_shear.rs; UIC-114 vector rows, always
+/// shown per UIC-117): the fields read the item's lean, typing one sets
+/// it in one undo step, and Reset Shear in the row below takes it out.
+#[test]
+fn shear_rows_show_type_and_reset_the_items_lean() {
+    let mut a = box_app();
+    let before = a.editor.scene.clone();
+    let ctx = Context::default();
+    theme::install(&ctx);
+    let size = vec2(1440., 900.);
+    for _ in 0..2 {
+        draw(&mut a, &ctx, size, vec![]);
+    }
+    // Three rows under Scale Factor, lined up with the other fields.
+    let scale_z = a.field_rects["item-scale2"];
+    let rows = [0, 1, 2].map(|k| a.field_rects[&format!("item-shear{k}")]);
+    assert!(rows[0].top() > scale_z.bottom() - 1.);
+    assert!(rows[1].top() > rows[0].top() && rows[2].top() > rows[1].top());
+    assert_eq!(rows[1].left(), scale_z.left());
+    assert_eq!(a.item_fields["shear0"], "0");
+    let field = rows[0].center();
+    draw(
+        &mut a,
+        &ctx,
+        size,
+        vec![
+            pointer(field, true, Modifiers::NONE),
+            pointer(field, false, Modifiers::NONE),
+        ],
+    );
+    a.item_fields.insert("shear0".into(), "1/2".into());
+    draw(&mut a, &ctx, size, vec![key(Key::Enter)]);
+    let t = a.editor.scene.active().unwrap().transform.clone();
+    assert_eq!(t.shear, glam::DVec3::new(0.5, 0., 0.));
+    assert_eq!(
+        a.editor.scene.active().unwrap().mesh,
+        before.active().unwrap().mesh
+    );
+    draw(&mut a, &ctx, size, vec![]);
+    assert_eq!(a.item_fields["shear0"], "0.5");
+    // The Reset menu's Shear entry runs this line.
+    a.run_command_line(&crate::item_transform_ui::line(
+        "reset",
+        operandi_core::camera_props::TransformReset::Shear,
+    ));
+    assert_eq!(
+        a.editor.scene.active().unwrap().transform.shear,
+        glam::DVec3::ZERO
+    );
+    a.run(Command::Undo);
+    assert_eq!(a.editor.scene.active().unwrap().transform, t);
+    a.run(Command::Undo);
+    assert_eq!(a.editor.scene, before);
+}
 #[test]
 fn item_transform_arrows_drag_and_one_drag_is_one_undo_step() {
     // UIC-53: Position X's mini-slider arrows sit right of its text; a
@@ -400,6 +454,46 @@ fn ctrl_shift_handle_drag_moves_a_copy() {
     assert!(items[1].transform.translation.x.abs() > 1e-6);
     assert_eq!(items[1].mesh, original.mesh);
 }
+/// #184: with Duplicate Mode set to Instance, the same drag moves a Mesh
+/// Instance of the original, and the original stays.
+#[test]
+fn ctrl_shift_handle_drag_in_instance_mode_moves_an_instance() {
+    use operandi_core::transform_duplicate::TransformDuplicate;
+    let mut a = box_app();
+    a.run(Command::Mode(Mode::Item));
+    let original = a.editor.scene.items[0].clone();
+    let ctx = Context::default();
+    theme::install(&ctx);
+    let size = vec2(1440., 900.);
+    a.activate(Tool::Move);
+    let mut p = a.editor.session.live.as_ref().unwrap().params.clone();
+    p.transform_duplicate = TransformDuplicate::Instance;
+    a.run(Command::Preview(p));
+    for _ in 0..2 {
+        draw(&mut a, &ctx, size, vec![]);
+    }
+    let r = a.viewport_rect;
+    let handle = a.handles(r).into_iter().find(|h| h.0 == 0).unwrap();
+    let start = handle.2;
+    let end = start + vec2(40., 0.);
+    let mods = Modifiers::CTRL | Modifiers::SHIFT;
+    draw(&mut a, &ctx, size, vec![pointer(start, true, mods)]);
+    draw(
+        &mut a,
+        &ctx,
+        size,
+        vec![Event::PointerMoved(start + vec2(20., 0.))],
+    );
+    draw(&mut a, &ctx, size, vec![Event::PointerMoved(end)]);
+    draw(&mut a, &ctx, size, vec![pointer(end, false, mods)]);
+    a.run(Command::Drop);
+    let items = &a.editor.scene.items;
+    assert_eq!(items.len(), 2, "{}", a.status);
+    assert_eq!(items[0].transform, original.transform);
+    assert_eq!(items[1].instance_of, Some(original.id));
+    assert_eq!(a.editor.scene.selection.item, Some(items[1].id));
+    assert!(items[1].transform.translation.x.abs() > 1e-6);
+}
 /// Jason, 2026-11-03 (provisional): the center handle moves freely in the
 /// view plane, and a press away from the model puts the center there and
 /// drags from it; Rotate then turns about that point.
@@ -420,7 +514,7 @@ fn free_center_handle_and_click_away_center() {
     // Free move: the selection follows the pointer, not one axis.
     let mut a = box_app();
     a.run(Command::Mode(Mode::Polygon));
-    a.editor.scene.selection.faces = vec![0];
+    a.editor.scene.selection.faces = vec![0].into();
     let before = a.editor.scene.active().unwrap().mesh.vertices.clone();
     let ctx = Context::default();
     theme::install(&ctx);
@@ -455,7 +549,7 @@ fn free_center_handle_and_click_away_center() {
     // Rotate after a press away from the model turns about that point.
     let mut a = box_app();
     a.run(Command::Mode(Mode::Polygon));
-    a.editor.scene.selection.faces = vec![0];
+    a.editor.scene.selection.faces = vec![0].into();
     a.activate(Tool::Rotate);
     for _ in 0..2 {
         draw(&mut a, &ctx, size, vec![]);
@@ -505,7 +599,7 @@ fn item_transform_edits_every_selected_item_and_shows_mixed() {
         transform: moved,
     });
     a.editor.scene.selection.item = Some(first);
-    a.editor.scene.selection.also = vec![second];
+    a.editor.scene.selection.also = vec![second].into();
     let before = a.editor.scene.clone();
     let ctx = Context::default();
     theme::install(&ctx);

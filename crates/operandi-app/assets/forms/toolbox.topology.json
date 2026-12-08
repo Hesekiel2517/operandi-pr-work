@@ -110,16 +110,19 @@
     },
     {
       "command": "Quadruple",
+      "compactIcon": "poly-quadruple",
       "label": "Convert to Quadrangles",
       "look": "flat"
     },
     {
       "command": "Grow Quads",
+      "compactIcon": "edge-grow-quads",
       "label": "Grow Quads",
       "look": "flat"
     },
     {
       "command": "SDS Subdivide",
+      "compactIcon": "sds-subdivide",
       "label": "Subdivide",
       "look": "flat"
     },
@@ -134,6 +137,7 @@
     },
     {
       "command": "Merge Instance",
+      "compactIcon": "merge-instance",
       "label": "Merge Instance",
       "tooltip": "Merge Instance{binding} · needs a selection: a mesh with one instance; bakes the instance's geometry into it and deletes the instance"
     },
@@ -143,17 +147,20 @@
     },
     {
       "command": "Show Vertices",
+      "compactIcon": "vertex-show",
       "label": "Toggle Verts",
       "look": "flat"
     },
     {
       "command": "view.topologyMode",
+      "compactIcon": "topology-mode",
       "label": "Topology Mode",
       "look": "flat",
       "tooltip": "Topology Mode{binding} · draw the active meshes over the background meshes, see-through, in this view · view.topologyMode"
     },
     {
       "command": "Constrain to Background",
+      "compactIcon": "constrain-background",
       "label": "Constrain to Background",
       "look": "flat"
     },
@@ -169,11 +176,13 @@
     },
     {
       "command": "tool.set falloff.softSelection on",
+      "compactIcon": "soft-selection",
       "label": "Soft Selection",
       "look": "flat"
     },
     {
       "command": "Lazy Selection",
+      "compactIcon": "select-lazy",
       "label": "Lazy Select",
       "look": "flat"
     }

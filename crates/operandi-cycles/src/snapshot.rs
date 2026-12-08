@@ -23,7 +23,7 @@ use operandi_core::render_snapshot::{
     Material, Mesh, Param, Snapshot, U32s, WorldLayer, WorldTexture,
 };
 use operandi_core::scene::Scene;
-use operandi_core::shader_eval::{Expr, ImageLookup, Input, Mix, Principled};
+use operandi_core::shader_eval::{Expr, ImageLookup, Input, Mix, NodeUse, Principled};
 use operandi_core::texture_locator::Tiling;
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -287,6 +287,11 @@ fn render_section(scene: &Scene, settings: &Settings, outputs: &[String]) -> ors
         denoise: settings.denoise,
         adaptive_threshold: f64::from(settings.adaptive_threshold),
         max_radiance: r.max_radiance,
+        renderer_settings: r
+            .renderer_settings
+            .get(&r.renderer)
+            .cloned()
+            .unwrap_or_default(),
     }
 }
 
@@ -668,8 +673,13 @@ fn material(
         approximate |= !exact;
         openpbr.insert("geometry_normal".into(), value);
     }
-    // Bump, displacement and Node Materials have no flat form.
+    // Bump, displacement and Node Materials have no exact flat form; a
+    // MaterialX graph's simple inputs (constants, image reads) still give
+    // the nearest one.
     approximate |= p.bump.is_some() || p.displacement.is_some() || p.node.is_some();
+    if let Some(node) = &p.node {
+        node_flat(scene, node, images, &mut openpbr);
+    }
     let mx_name = if name.is_empty() {
         id.clone()
     } else {
@@ -682,6 +692,106 @@ fn material(
         name: mx_name,
         openpbr,
         approximate,
+    }
+}
+
+/// A Node Material's flat form, read from its MaterialX graph as far as
+/// simple chains go (`materialx::import::surface_partial`): the graph's
+/// constants and image reads replace the values of the layers under it,
+/// which a graph covering the surface hides. Without it a material made
+/// of a graph (as USD files from Reality Composer and other MaterialX
+/// tools import) is a plain grey to a renderer that takes the flat form.
+/// A graph that isn't MaterialX, or covers nothing, leaves them.
+fn node_flat(
+    scene: &Scene,
+    node: &NodeUse,
+    images: &mut Images,
+    openpbr: &mut BTreeMap<String, Param>,
+) {
+    use operandi_core::materialx::import::{Src, surface_partial};
+    use operandi_core::openpbr::{Kind, STRENGTH_PER_NIT, Value};
+    if node
+        .coverage
+        .constant()
+        .is_some_and(|c| c.iter().all(|v| *v <= 0.0))
+    {
+        return;
+    }
+    let Some(graph) = scene
+        .shader_tree
+        .node_graphs
+        .get(node.graph)
+        .and_then(|g| g.materialx.as_ref())
+    else {
+        return;
+    };
+    let Ok(doc) = graph.document() else { return };
+    let folder = std::path::Path::new(&graph.folder);
+    let Ok((_, surface)) = surface_partial(&doc, Some(&graph.material), folder) else {
+        return;
+    };
+    for (p, v) in &surface.values.0 {
+        let (key, value) = match (p.name(), v) {
+            // OpenPBR's luminance in nits; the snapshot's strength is
+            // Cycles' radiance per unit colour.
+            ("emission_luminance", Value::Float(f)) => {
+                ("emission_strength", Param::Number(f * STRENGTH_PER_NIT))
+            }
+            (key, Value::Float(f)) => (key, Param::Number(*f)),
+            (key, Value::Color(c)) => (key, Param::Colour(*c)),
+            _ => continue,
+        };
+        openpbr.insert(key.to_owned(), value);
+    }
+    for (p, src) in &surface.images {
+        let Src::Layers { under, layers } = src else {
+            continue;
+        };
+        // The bottom picture; pictures multiplied over it (occlusion)
+        // have no flat form.
+        let Some((img, _, _)) = layers.first() else {
+            continue;
+        };
+        if img.invert || img.flip.iter().chain(&img.negate).any(|f| *f) {
+            continue;
+        }
+        let colour = p.kind() == Kind::Color3;
+        let key = match (p.name(), img.normal) {
+            ("geometry_normal", Some(_)) => "geometry_normal",
+            ("geometry_normal", None) | ("emission_luminance", _) => continue,
+            (key, _) => key,
+        };
+        let normal = key == "geometry_normal";
+        let space = match img.colorspace.as_deref() {
+            _ if normal => "raw",
+            Some(s) if operandi_core::materialx::colour::is_srgb_encoded(s) => "srgb",
+            Some(_) if colour => "linear",
+            Some(_) => "raw",
+            None if colour => "srgb",
+            None => "raw",
+        };
+        let channel = match img.channel {
+            Some(k) => ["r", "g", "b", "alpha"][usize::from(k).min(3)],
+            None if colour || normal => "rgb",
+            None => "r",
+        };
+        let path = absolute(&img.file.to_string_lossy());
+        images.add(&path);
+        openpbr.insert(
+            key.to_owned(),
+            Param::Image(ImageRead {
+                image: path,
+                uv: img.uv_map.clone(),
+                transform: [img.repeat[0], img.repeat[1], img.rotate],
+                colour_space: space.into(),
+                channel: channel.into(),
+                wrap: "repeat".into(),
+                scale: (img.scale != 1.0 && !normal).then_some([img.scale; 3]),
+                under: under
+                    .as_ref()
+                    .map(|c| [0, 1, 2].map(|k| c.get(k).or(c.first()).copied().unwrap_or(0.0))),
+            }),
+        );
     }
 }
 
@@ -827,6 +937,22 @@ pub fn build(scene: &Scene, request: &ors::Request) -> operandi_core::Result<Sna
     let mut snapshot = snapshot(scene, &meshes, &settings, &plan.names);
     snapshot.notes.extend(plan.notes);
     Ok(snapshot)
+}
+
+/// The snapshot a live view sends (Hydra step H4, `kit_live`): the scene
+/// (evaluated) through `view` at `width` × `height`, only `combined`, from
+/// the same meshes, lights, world and materials a final render reads
+/// (KIT-2), with subdivision surfaces at their viewport level. A live
+/// renderer gets its camera separately, every time it moves.
+pub fn live(scene: &Scene, view: View, width: u32, height: u32) -> operandi_core::Result<Snapshot> {
+    let meshes = super::scene_meshes_at(scene, false)?;
+    let settings = super::final_settings(scene, width, height, view, &[]);
+    Ok(snapshot(
+        scene,
+        &meshes,
+        &settings,
+        &["combined".to_owned()],
+    ))
 }
 
 /// A camera item's render size: its Resolution Override, else the Render

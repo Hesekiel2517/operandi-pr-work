@@ -4,11 +4,11 @@
 //! (one undo step, UIC-96); each dialog remembers its values (UIC-95). An
 //! open Solid Drill driver gets the Boolean-style notice with Select
 //! Problem Edges (DRILL-03).
-use super::*;
+use crate::*;
 use operandi_core::{DrillAxis, DrillKind, DrillOp, DrillOptions, DriveMesh};
 
 /// The open drill dialog.
-pub(super) struct DrillDialog {
+pub(crate) struct DrillDialog {
     kind: DrillKind,
     form: form::Dialog,
     /// The Surface Item choice's items, in the choice's order.
@@ -16,7 +16,7 @@ pub(super) struct DrillDialog {
 }
 
 impl DrillDialog {
-    pub(super) fn kind(&self) -> DrillKind {
+    pub(crate) fn kind(&self) -> DrillKind {
         self.kind
     }
 
@@ -114,7 +114,7 @@ impl Operandi {
 
     /// Solid Drill... / Axis Drill... open their dialog (the Edit tab row,
     /// the menu, the shortcut, the bare command).
-    pub(super) fn open_drill(&mut self, kind: DrillKind) {
+    pub(crate) fn open_drill(&mut self, kind: DrillKind) {
         if self.drill.is_some() {
             return;
         }
@@ -145,7 +145,7 @@ impl Operandi {
 
     /// Run a drill: the result on the status line, or the refusal (a notice
     /// with Select Problem Edges when the driver's geometry is the problem).
-    pub(super) fn run_drill(&mut self, kind: DrillKind, o: DrillOptions) {
+    pub(crate) fn run_drill(&mut self, kind: DrillKind, o: DrillOptions) {
         let cmd = match kind {
             DrillKind::Solid => Command::SolidDrill(o.clone()),
             DrillKind::Axis => Command::AxisDrill(o.clone()),
@@ -167,7 +167,7 @@ impl Operandi {
     /// `poly.solidDrill` / `poly.drill` typed or scripted: bare opens the
     /// dialog (UIC-162); otherwise `mode:` (required), `axis:` (required for
     /// poly.drill), `material:`, `cutmesh:`, `item:` (id or name), `children:`.
-    pub(super) fn drill_command(&mut self, kind: DrillKind, args: &[String]) {
+    pub(crate) fn drill_command(&mut self, kind: DrillKind, args: &[String]) {
         if args.is_empty() {
             self.open_drill(kind);
             return;
@@ -240,7 +240,7 @@ impl Operandi {
 
     /// The open drill dialog, once per frame (its refusal notice is the
     /// Boolean notice).
-    pub(super) fn drill_dialog(&mut self, ctx: &Context) {
+    pub(crate) fn drill_dialog(&mut self, ctx: &Context) {
         let Some(mut dialog) = self.drill.take() else {
             return;
         };

@@ -11,9 +11,9 @@
 //! or key can (the Form Editor's Panel popover slots write this line).
 //! Provisional: each panel's size, and that a pinned popover doesn't come
 //! back after a relaunch.
-use super::*;
 use crate::command_handlers::Commands;
 use crate::panel_registry::{self, PanelKind};
+use crate::*;
 use operandi_core::command_registry::{self as table, Area};
 
 /// The command that opens a panel popover.

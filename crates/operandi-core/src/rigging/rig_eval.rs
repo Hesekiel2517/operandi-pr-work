@@ -319,17 +319,21 @@ impl Eval<'_> {
                     0 => DMat4::IDENTITY,
                     n => dp.targets.get(n - 1).map_or(DMat4::IDENTITY, |&t| look(t)),
                 };
-                parent * dp.offset_matrix() * local
+                let space = parent * dp.offset_matrix();
+                crate::rigging::acs3_isolate::apply(self.scene, id, space, &look) * local
             }
             None => match item.parent {
-                Some(p) => look(p) * local,
+                Some(p) => {
+                    crate::rigging::acs3_isolate::apply(self.scene, id, look(p), &look) * local
+                }
                 None => local,
             },
         };
-        for p in pieces
-            .iter()
-            .filter(|p| p.kind != "dynamicParent" && !crate::ik::is_ik(&p.kind))
-        {
+        for p in pieces.iter().filter(|p| {
+            p.kind != "dynamicParent"
+                && p.kind != crate::rigging::acs3_isolate::KIND
+                && !crate::ik::is_ik(&p.kind)
+        }) {
             w = constrain(self.scene, p, w, &look);
         }
         // IK last (ik.rs): it turns the root and sets its chain below.
@@ -554,6 +558,8 @@ fn constrain(scene: &Scene, p: &Piece, w: DMat4, look: &dyn Fn(u64) -> DMat4) ->
                 _ => mix(p, own, (s, rot, pos), [true, true, false]),
             }
         }
+        "twist" => crate::rigging::acs3_twist::constrain(p, w, look),
+        "aimStretch" => crate::rigging::acs3_aim::stretch(p, w, look),
         _ => w,
     }
 }
@@ -562,7 +568,7 @@ fn constrain(scene: &Scene, p: &Piece, w: DMat4, look: &dyn Fn(u64) -> DMat4) ->
 /// along `aim`, with the next axis as near `up` as it can be, then Roll
 /// about the aim axis (RG-44). Up parallel to the aim falls back to world
 /// +X (+Z when the aim lies along X), so there is no NaN and no flip.
-fn aim_rotation(aim: DVec3, up: DVec3, p: &Piece) -> Option<DQuat> {
+pub(crate) fn aim_rotation(aim: DVec3, up: DVec3, p: &Piece) -> Option<DQuat> {
     if aim.length_squared() < 1e-24 {
         return None;
     }

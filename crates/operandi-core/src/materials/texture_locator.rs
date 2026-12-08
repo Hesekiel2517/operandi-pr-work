@@ -12,7 +12,7 @@
 //! shader-tree-complete, provisional TL-Q30..Q32). Random Offsets, Real
 //! World Size, Tangent and Particle Source are stored only.
 use crate::Result;
-use crate::scene::{Item, Scene, Transform};
+use crate::scene::{Scene, Transform};
 use crate::shader_tree::{NodeId, NodeKind, Projection, TextureSource};
 use glam::{DMat3, DMat4, DVec3};
 use serde::{Deserialize, Serialize};
@@ -393,7 +393,7 @@ impl LocatorFrame {
     }
 }
 
-impl Item {
+impl crate::ItemData {
     pub fn texture_locator(&self) -> Option<&TextureLocator> {
         match &self.texture {
             Some(TextureItem::Locator(l)) => Some(l),
@@ -417,7 +417,7 @@ impl Scene {
         }
     }
     pub fn texture_locator(&self, id: u64) -> Option<&TextureLocator> {
-        self.item(id).and_then(Item::texture_locator)
+        self.item(id).and_then(|i| i.texture_locator())
     }
     /// The matrix taking world positions on `item` into the space of
     /// locator `locator`.
@@ -543,7 +543,7 @@ impl Scene {
             return Err("Scene item/identity budget exhausted".into());
         }
         let id = (*next).max(self.next_id);
-        self.items.push(Item {
+        self.items.push(crate::Item::from(crate::ItemData {
             id,
             name,
             visible: true,
@@ -570,7 +570,9 @@ impl Scene {
             replicator: None,
             falloff: None,
             multires: None,
-        });
+            usd_origin: None,
+            reference: None,
+        }));
         *next = id + 1;
         self.next_id = self.next_id.max(*next);
         Ok(id)
@@ -754,6 +756,7 @@ mod tests {
             scale: DVec3::new(2., 4., 8.),
             zxy: false,
             order: None,
+            shear: glam::DVec3::ZERO,
         };
         let to = t.matrix().inverse();
         // A point one Size along the locator's own X (world +Y after the

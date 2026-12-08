@@ -55,7 +55,8 @@ The app answers the same messages against the scene on screen. Two ways in:
 | Launch command | Scene it drives |
 |---|---|
 | `operandi-mcp` | its own headless scene (no window, no GPU) |
-| `operandi-mcp --attach [SOCKET]` | the running app's scene, via Window > MCP Bridge |
+| `operandi-mcp --attach [SOCKET or N]` | the running app's scene, via Window > MCP Bridge |
+| `operandi-mcp --list` | prints the running copies' numbers, sockets and process ids |
 
 ```bash
 claude mcp add operandi-live -- /path/to/target/debug/operandi-mcp --attach
@@ -67,12 +68,20 @@ claude mcp add operandi-live -- /path/to/target/debug/operandi-mcp --attach
   always-open control socket is fine on a dev machine and not something to
   ship switched on.
 - **Toggle:** Window > MCP Bridge (checkmark). While on, the window title ends
-  in `· MCP` and the status bar names the socket.
+  in `· MCP` (`· MCP 2` and so on for a later copy, below) and the status
+  bar names the socket.
 - **Socket:** a Unix domain socket, owner-only (0600), at
   `$TMPDIR/operandi-mcp.sock` or `OPERANDI_MCP_SOCKET`. Not a network port:
-  nothing off the machine, and no other user on it, can connect. A second
-  Operandi leaves a live socket alone; a stale one from a crash is replaced.
-  macOS and Linux only for now.
+  nothing off the machine, and no other user on it, can connect. A stale
+  socket from a crash is replaced. macOS and Linux only for now.
+- **Several copies at once** (2026-12-04): a copy that finds the default
+  socket live takes the next free one, `operandi-mcp-2.sock`, `-3` and so on
+  (up to 16), and its title says `· MCP 2`. A copy launched with
+  `OPERANDI_MCP_SOCKET` uses exactly that socket, or none if it's taken.
+  `--attach` with no argument connects to the lowest-numbered running copy
+  (and says so on stderr when there are several); `--attach 2` picks the
+  second; `--list` shows them all. A socket is "running" while its
+  `<socket>.lock` is locked; the lock also holds the serving process id.
 - **Threads:** socket threads only move JSON lines. Each request runs on the
   UI thread between frames (`crates/operandi-app/src/commands/mcp.rs`), against the
   app's own `Editor`, so undo labels, the viewport and the person's Undo all
@@ -131,6 +140,11 @@ claude mcp add operandi-live -- /path/to/target/debug/operandi-mcp --attach
 | `render_settings_get` / `render_settings_set` | render settings: samples, denoise, adaptive threshold (scene, saved, native version 27), render camera resolution, and the Final Color output's exposure, white level, ISO and gamma; one undo step | `SetRenderSettings`, `EditCamera`, `ShaderTreeEdit::SetOutput` |
 | `render` / `render_status` | app only: Cycles render to a file at a chosen size and sample count; the answer returns the picture as an image (`include_image`, default true; `max_size`, default 1024 px longest side), as `viewport_capture` does; `render_status` gives progress and the last result, and its picture with `include_image: true` | Render > Render Viewport |
 | `undo` / `redo` | `count` steps; refuses more than the stack holds | `Undo` / `Redo` |
+| `pymeshop_list` / `pymeshop_get` | every Python Mesh Op (`op:<item>:<op>`, approved, channels, state); one in full: code, channels, error with traceback, printed text, input and result counts; `include_help` adds the scripting contract | reads `Scene`, `Runtime::current`, `Runtime::op_result` |
+| `pymeshop_validate` | syntax and sandbox check of a script without running it: issues with lines, `refused`, declared and used channels | `meshop_python::check` |
+| `pymeshop_set_code` | check, add declared channels, approve (default), set the code and evaluate: one undo step (adds the op when the mesh has none); answers the outcome. `preset` instead of `code`; `inputs` links other mesh items | `MeshOpCreate`, `MeshOpSet` |
+| `pymeshop_channels` / `pymeshop_presets` | set, remove or sync user channels (one undo step); the shipped example scripts | `MeshOpSet`; `meshop_python::presets` |
+| `pymeshop_help` | the scripting contract and notes (api, channels, lessons); `note` for one, `query` to search | `operandi-mcp/src/pymeshop_notes/` |
 
 Tool ids reuse the app command line's spellings (`prim.cube`, `poly.extrude`,
 `TransformMove`, `edge.slide`, `vert.bevel`...), so a recipe reads like the
@@ -138,7 +152,11 @@ command line. `tool_run` parameters are the fields of
 `operandi_core::Parameters` (Move `delta` is an offset, Rotate `delta` is
 radians, Scale `delta` is factors; Extrude uses `extent`, Bevel `inset` and
 `shift`). An unknown parameter or argument is an error rather than being
-ignored, so a recipe can't silently run with defaults.
+ignored, so a recipe can't silently run with defaults. The transform
+tools' own options go in `transform_options`: `translate`, `rotate` and
+`scale` (Transform's part switches), `negative_scale`, `slip_uvs`, and
+the stored-only rows (`morph`, `pivot`, `haul`, Radial Align's `center`
+and `radial_handle`...); an option the tool doesn't have is refused.
 
 `tool_run CurveExtrude` extrudes the selected polygons along a path, one
 undo step, from the Curve Extrude button's Reset values (Start at Source
@@ -542,7 +560,7 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `workPlane` (boolean): Along the work plane's axis from its centre (default false).
   - `worldSpace` (boolean): A world coordinate (default false).
 - **`poly.subdivide`** — Subdivide the selected polygons (all when none), one undo step (BRQ-10). Options not given take the Subdivide dialog's Reset values (Catmull-Clark, fractal 0, max angle 89.5°, Smooth All), not the last used.
-  - `type` (string): Method: "ccsds" (Catmull-Clark, the default; the SDS Subdivide button), "flat" (Faceted), "smooth" or "sds" (the dialog's SDS Subdivide).
+  - `type` (string): Method: "ccsds" (Catmull-Clark, the default; the SDS Subdivide button), "flat" (Faceted), "smooth", "sds" (the dialog's SDS Subdivide) or "loop" (Loop, triangles only; beyond Modo).
   - `fractal` (number): Fractal, 0-1 (default 0).
   - `maxangle` (number): Max Smoothing Angle, radians (default 89.5°).
   - `linear` (boolean): Linear UVs (default false).
@@ -631,6 +649,42 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `action` (string, required): "select", "unselect" or "hide".
   - `pattern` (string): Name pattern with * and ? wildcards; default "*".
   - `limit_to_children` (boolean): Only descendants of the selected items; default false.
+- **`operandi.groups.borders`** — Select the edges between the polygon groups kept in an item tag (polygon_groups.rs).
+  - `tag` (string, required): The item tag holding the groups (PLFG for Plasticity Link).
+  - `item` (integer): The mesh item (default the active item).
+  - `angle` (number): Degrees: only borders where the groups meet at more than this, their edges' bends averaged by length (default 0: every border).
+- **`operandi.groups.parts`** — Set every polygon's Part tag to its group (prefix + group number), one undo step.
+  - `tag` (string, required): The item tag holding the groups.
+  - `item` (integer): The mesh item (default the active item).
+  - `prefix` (string): Part name before the group number (default "Face ").
+- **`operandi.groups.select`** — Select every polygon of the groups the selected polygons belong to; fillets:true adds the fillets next to them (a bent group between two or more others, angle: degrees of bend at least, default 5; ratio: its area at most this share of its largest neighbour's, default 0.06), again until none is left.
+  - `tag` (string, required): The item tag holding the groups.
+  - `item` (integer): The mesh item (default the active item).
+  - `fillets` (boolean): Add the fillets next to the faces.
+  - `angle` (number): With fillets: the least bend, degrees (default 5).
+  - `ratio` (number): With fillets: the largest area share of a neighbour (default 0.06).
+- **`operandi.groups.sets`** — Make one polygon selection set per group (prefix + group number), one undo step; at most 1024 sets.
+  - `tag` (string, required): The item tag holding the groups.
+  - `item` (integer): The mesh item (default the active item).
+  - `prefix` (string): Set name before the group number (default "Face ").
+- **`operandi.item.list`** — Read the items as JSON: id, name, kind (mesh, groupLocator, locator, camera, light, backdrop, environment, kit), parent, visible, tags {type: value} and groups (the item groups it is in, by name), in Items-list order. tag keeps the items that have a tag of that type; value also its value.
+  - `tag` (string): Only items with a tag of this type.
+  - `value` (string): With tag: only items whose tag has this value.
+- **`operandi.scene.snapshot`** — Read the evaluated scene as JSON (kit API 2, docs/KITS.md): time {current, fps, start, end} (seconds), render {width, height, samples}, camera {world rows, fov (horizontal degrees), projection, lens_shift, focus_distance, dof, aperture_radius}, materials {tag: values, image files and OSL texture shaders (albedo_osl, roughness_osl) for inputs that change across a surface}, environment {image, intensity} or {kind, zenith, sky, ground, nadir, horizon, sun, haze, intensity} or null, lights [{id, name, kind, world, intensity, color, shadows, sizes and angles}], scatters [{id, replicator, source, matrices}], outputs [{id, name, effect, max_depth, occlusion_range, cryptomatte, filename, format}], meshes [{id, name, parent, visible, world, revision, instance_of, render {camera, shadows, reflection, refraction}}]. It reads the scene renders read (mesh stacks, animation at the current time). geometry adds points, polygons, tags, uvs and normals (per polygon corner) for those meshes. lxo:true adds the records an LXO import kept for kits.
+  - `geometry` (string): Mesh item ids, comma-separated, or all: their evaluated geometry too.
+  - `time` (number): Seconds: the scene at that moment (posed and evaluated) rather than the current time; the document doesn't move.
+  - `lxo` (boolean): Also the records an LXO import kept for kits (plug-in materials, node graphs and settings): lxo {source, items [{id, kind, name, item, channels, links, channel_links, gradients, keys}]}.
+- **`operandi.itemGroup.add`** — Add items to an item group by name (item_query.rs), making it when missing, as the Groups panel does.
+  - `name` (string, required): The item group's name.
+  - `items` (string): Item ids, comma-separated (default the selected items).
+- **`operandi.itemGroup.remove`** — Remove items from an item group by name (item_query.rs).
+  - `name` (string, required): The item group's name.
+  - `items` (string): Item ids, comma-separated (default the selected items).
+- **`operandi.scene.sample`** — Read items over a frame range as JSON (kit API 2): fps, start, end, step, render {width, height}, render_camera, items [{id, name, kind, parent, frames [{frame, world rows, visible, camera {projection, width, height, focal_length_mm, film_width_mm, film_height_mm, film_fit, fov_h, fov_v (degrees, after Film Fit), lens_shift, focus_distance, f_stop, dof, ortho_width}, light {kind, intensity, color, shadows, cone_angle, soft_edge, radius}}]}]. Each frame is posed by keys and the rig; mesh stacks aren't evaluated.
+  - `items` (string, required): Item ids, comma-separated.
+  - `start` (number): First frame (default the scene's start).
+  - `end` (number): Last frame (default the scene's end).
+  - `step` (number): Frames between samples (default 1).
 - **`mesh.new`** — Add an empty mesh item and make it active.
   - `name` (string): Name for the new mesh; default "Mesh" (numbered when taken).
 - **`select.item`** — Make an item the active (selected) item (the map's Select Item; was item.select, still accepted). Doesn't change the component mode; the select tool's item argument does the same in any mode.
@@ -656,14 +710,21 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `category` (string): Accepted, not used yet.
   - `applyDefaultPreset` (boolean): Accepted, not used yet.
 - **`meshop.falloffAdd`** — Add a new falloff item (Linear, Radial, Cylinder or Noise) placed where the mesh is and fitted to the operation's shape, and link it into the operation's Falloffs as a new row on top. The falloff shapes only the operations it is linked to.
-  - `type` (string, required): linear, radial, cylinder or noise.
+  - `type` (string, required): linear, radial, cylinder or noise; group adds a new, empty falloff group.
   - `op` (string): The op, op:<item>:<op>; default the selected one.
+  - `group` (integer): A falloff group's item id: work on that group's rows instead of the op's own.
+- **`meshop.falloffGroup`** — Wrap falloff rows in a new falloff group where the lowest of them was, as the row menu's Group does. The rows keep their order and settings; the group row gets a new row's settings.
+  - `falloffs` (array of integers, required): The falloff items whose rows to group.
+  - `op` (string): The op, op:<item>:<op>; default the selected one.
+  - `group` (integer): A falloff group's item id: work on that group's rows instead of the op's own.
 - **`meshop.falloffLink`** — Link an existing falloff item into a mesh operation's Falloffs as a new row on top. One falloff can feed several operations, but not the same one twice.
   - `falloff` (integer, required): The falloff item's id.
   - `op` (string): The op, op:<item>:<op>; default the selected one.
+  - `group` (integer): A falloff group's item id: work on that group's rows instead of the op's own.
 - **`meshop.falloffLinkSet`** — Set one falloff row of a mesh operation: Enable, Invert and Blend belong to the row, not the falloff item, so a shared falloff can blend differently on each operation. Rows are evaluated bottom first; the bottom row that's on starts the weight, so its Blend changes nothing. Settings not given keep their value.
   - `falloff` (integer, required): The falloff item's id.
   - `op` (string): The op, op:<item>:<op>; default the selected one.
+  - `group` (integer): A falloff group's item id: work on that group's rows instead of the op's own.
   - `enable` (boolean): The row is used (true) or skipped.
   - `invert` (boolean): Use 1 minus the falloff's weight.
   - `blend` (string): override, add, subtract, multiply, min or max: how the row combines with the rows below it.
@@ -671,12 +732,18 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `falloff` (integer, required): The falloff item's id.
   - `position` (integer, required): The row's new place, 0 = bottom.
   - `op` (string): The op, op:<item>:<op>; default the selected one.
+  - `group` (integer): A falloff group's item id: work on that group's rows instead of the op's own.
 - **`meshop.falloffSet`** — Set a falloff item's layers: {"first": <falloff>, "added": [[<falloff>, <mix>], ...]}, as scene files save them. Only Linear, Radial, Cylinder and Noise layers (and Invert) are taken.
   - `falloff` (integer, required): The falloff item's id.
   - `layers` (object, required): The layers, as JSON.
 - **`meshop.falloffUnlink`** — Take a falloff item out of a mesh operation's Falloffs. The falloff item stays in the scene (delete it with item.delete).
   - `falloff` (integer, required): The falloff item's id.
   - `op` (string): The op, op:<item>:<op>; default the selected one.
+  - `group` (integer): A falloff group's item id: work on that group's rows instead of the op's own.
+- **`meshop.falloffUngroup`** — Put a falloff group row's rows back where the group row was, as the row menu's Ungroup does. The group item stays.
+  - `falloff` (integer, required): The falloff group's item id.
+  - `op` (string): The op, op:<item>:<op>; default the selected one.
+  - `group` (integer): A falloff group's item id: the group row is in that group's rows instead of the op's own.
 - **`deformer.enable`** — Turn a mesh operation on or off (its eye); off passes its input through.
   - `deformer` (string): The op, op:<item>:<op>; default the selected one.
   - `enable` (boolean): Default true.
@@ -686,14 +753,33 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `mesh` (integer): Accepted, not used yet.
 - **`deformer.rebind`** — Rebind a Wrap mesh operation, as its Rebind button does: stick each point of the step's input to its nearest spot on the Target as they are now, and save that binding with the step. Refuses when the op isn't a Wrap or has no Target.
   - `deformer` (string): The Wrap op, op:<item>:<op>; default the selected one.
+- **`operandi.cage.add`** — Add a Cage Deformer step on top of a mesh's Mesh Stack, reading another mesh item as its cage, and bind it at once: moving or deforming the cage then moves the mesh inside with it. Default: select the cage, then the mesh last. One undo step.
+  - `item` (integer): The mesh to deform (default the last selected item).
+  - `cage` (integer): The cage mesh item (default the first other selected item).
+- **`operandi.cage.bind`** — Bind or rebind a Cage Deformer step, as its Bind button does: the cage's points as they are now (its own stack included) become its rest shape, so the mesh stays where it is until the cage moves again. One undo step.
+  - `deformer` (string): The step, op:<item>:<op> (default: item's top cage step, else the selected step).
+  - `item` (integer): A mesh whose top Cage Deformer step to bind.
+- **`operandi.cage.query`** — Read the Cage Deformer steps as JSON: steps (item, name, op, deformer, enabled, cage, cageName, cagePoints, strength, bound, restPoints, points; problem when the step has one). item limits it to one item's steps.
+  - `item` (integer): Only this item's steps.
+- **`operandi.curveDeformer.clearCurve`** — Set the Curve Item of a Spline Deformer, Bezier Deformer or Curve Constraint step back to none: it follows the mesh's own curves again. One undo step.
+  - `deformer` (string): The step, op:<item>:<op>; default the selected one.
+- **`operandi.curveDeformer.query`** — Read the Spline Deformer, Bezier Deformer and Curve Constraint steps as JSON: steps (item, name, op, deformer, type, curveItem, index, source own/item/missing, and with a Curve Item its curveItemName and curves; problem when the step has one). item limits it to one item's steps.
+  - `item` (integer): Only this item's steps.
+- **`operandi.curveDeformer.setCurve`** — Make a Spline Deformer, Bezier Deformer or Curve Constraint step follow a curve of another mesh item (Curve Index counts that item's curves), live where the item sits and as its own stack shapes it. curve:0 goes back to the mesh's own curves. One undo step.
+  - `deformer` (string): The step, op:<item>:<op>; default the selected one.
+  - `curve` (integer): The curve item's id; 0 clears it.
+- **`cable.simulate`** — Simulate a Cable Sim mesh operation, as its Simulate button does: pin the drawn cable's ends to parts of the scene, solve every sample from Start Frame to End Frame with collision, and save the bake with the step. Refuses when the op isn't a Cable Sim or no end can be pinned.
+  - `deformer` (string): The Cable Sim op, op:<item>:<op>; default the selected one.
+- **`cable.assignSlots`** — Write the slot order that sorts the wires round each sheath mouth by their exit angle (at the current time) into the Cable Geometry step's Slot Order, as its Assign Slots button does. Refuses when the op isn't a Cable Geometry or there is nothing to sort.
+  - `deformer` (string): The Cable Geometry op, op:<item>:<op>; default the selected one.
 - **`mesh.freeze`** — Freeze the selected mesh's whole Mesh Stack into a plain mesh. No arguments.
 - **`mirror.clone.create`** — Add a Mirror mesh operation (a Clone Effector with a pmodel.mirror generator) to the selected mesh, as meshop.create does. No arguments.
 - **`array.clone.create`** — Add an Array mesh operation (a Clone Effector with a pmodel.array generator) to the selected mesh, as meshop.create does. No arguments.
 - **`deformer.selectBaseMesh`** — Edit Base Mesh on or off: direct tools then edit the mesh's Base Mesh, with the stack's result drawn as a ghost.
   - `item` (integer): Item id; default the active item.
   - `select` (boolean): Default true.
-- **`meshblend.new`** — Make a MeshBlend Item: a new mesh whose Mesh Stack blends the selected meshes (all Primaries, unioned) as smooth surfaces. The new item is selected. No arguments.
-- **`meshblend.addSource`** — Add a mesh to a MeshBlend Item with a role. A Trim acts on the Primaries in of, or on every Primary when of is left out.
+- **`meshblend.new`** — Make a MeshBlend Item: a new mesh whose Mesh Stack blends the selected meshes (all Primaries, unioned) as smooth surfaces. The new item is selected and the sources are hidden, so only the result draws (they still shape it). No arguments.
+- **`meshblend.addSource`** — Add a mesh to a MeshBlend Item with a role. A Trim acts on the Primaries in of, or on every Primary when of is left out. The mesh is hidden; it still shapes the result.
   - `item` (integer): Item id; default the active item.
   - `source` (integer, required): The mesh item to add.
   - `role` (string): primary (default), subtract or intersect.
@@ -710,7 +796,7 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `item` (integer): Item id; default the active item.
   - `source` (array, required): The Trim mesh id, or a list of them.
   - `of` (array, required): The Primary mesh id, or a list of them.
-- **`meshblend.clearRole`** — Take a source out of a MeshBlend Item; it is an ordinary mesh again.
+- **`meshblend.clearRole`** — Take a source out of a MeshBlend Item; it is an ordinary mesh again and is shown, unless another MeshBlend still uses it.
   - `item` (integer): Item id; default the active item.
   - `source` (integer, required): The source mesh.
 - **`meshblend.source`** — Set a MeshBlend source's settings: enabled (in the result or not), subdivision (0-3, how finely its smooth surface becomes polygons) and keepCage (use the cage's points).
@@ -719,12 +805,15 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `enabled` (boolean): In the result or not.
   - `subdivision` (integer): 0 to 3; 0 uses the cage as it is.
   - `keepCage` (boolean): Use the cage's points instead of the smooth surface.
-- **`meshblend.strip`** — Give one strip of a MeshBlend Item its own Width and Profile (Override Defaults), by the strip's stable id as the MeshBlend panel lists it. clear removes the override.
+- **`meshblend.strip`** — Give one strip of a MeshBlend Item its own Width and Profile (Override Defaults), or a width that tapers from startWidth to endWidth, by the strip's stable id as the MeshBlend panel lists it. clear removes the override.
   - `item` (integer): Item id; default the active item.
   - `id` (string, required): The strip, like 3-7-0 (its two sources' ids and its place).
   - `override` (boolean): Override Defaults on or off; default on for a new override.
   - `width` (number): Its Strip Width, a distance.
   - `profile` (number): Its Strip Profile in percent, 0 to 200.
+  - `taper` (boolean): Taper on or off: the width runs from startWidth at the strip's Start end to endWidth at the other. Turning it on fills both with the strip's current width unless given. A strip that closes on itself has no ends and ignores it.
+  - `startWidth` (number): Its width at the Start end while tapered, a distance.
+  - `endWidth` (number): Its width at the far end while tapered, a distance.
   - `clear` (boolean): Remove the override.
 - **`meshblend.convert`** — Freeze a MeshBlend Item's result into an ordinary mesh: in place, or as a new mesh item with duplicate.
   - `item` (integer): Item id; default the active item.
@@ -733,18 +822,29 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`selop.selection`** — Edit a mesh operation's Select by Index from the polygons selected on its Base Mesh.
   - `mode` (string): set (default), clear, add or remove; or 0 to 3.
   - `item` (string): The op, op:<item>:<op>; default the selected one.
-- **`selop.create`** — Add a selection operation (index.selop.item, selbyrange.selop.item, pattern.selop.item, previous.selop, operandi.selset.selop) on top of a mesh operation's Selection input.
+- **`selop.create`** — Add a selection operation (index.selop.item, selbyrange.selop.item, pattern.selop.item, previous.selop, operandi.selset.selop, or operandi.group.selop for a new, empty selection group) on top of a mesh operation's Selection input, or of a selection group's rows.
   - `type` (string, required): The selection operation's type.
   - `item` (string): The op, op:<item>:<op>; default the selected one.
+  - `group` (integer): A selection group's item id: work on that group's rows instead of the op's own.
 - **`selop.edit`** — Change values of, or remove, a mesh operation's selection operation (0 = bottom).
   - `index` (integer, required): Which selection operation, from the bottom (0).
-  - `values` (object): Values to set: enable, invert, blendmode (override, add, subtract, multiply), and the kind's own (index, start, end, step, pattern, source, name).
+  - `values` (object): Values to set: enable, invert, blendmode (override, add, subtract, multiply), convertfrom, tightconvert, and the kind's own (index, start, end, step, pattern, source, name).
   - `remove` (boolean): Remove it instead.
+  - `position` (integer): Move it to this place instead, 0 = bottom.
   - `item` (string): The op, op:<item>:<op>; default the selected one.
+  - `group` (integer): A selection group's item id: work on that group's rows instead of the op's own.
+- **`selop.group`** — Wrap selection rows in a new selection group where the lowest of them was, as the row menu's Group does. The rows keep their order and settings; the group row gets a new row's settings.
+  - `rows` (array of integers, required): The rows, counted from the bottom (0).
+  - `item` (string): The op, op:<item>:<op>; default the selected one.
+  - `group` (integer): A selection group's item id: work on that group's rows instead of the op's own.
+- **`selop.ungroup`** — Put a selection group row's rows back where the group row was, as the row menu's Ungroup does. The group item stays.
+  - `index` (integer, required): The group row, counted from the bottom (0).
+  - `item` (string): The op, op:<item>:<op>; default the selected one.
+  - `group` (integer): A selection group's item id: work on that group's rows instead of the op's own.
 - **`item.drop`** — Run a Drop Action, as when dragging items onto another in the Items list.
   - `action` (string, required): Drop action key; see the `actions` list in command_help item.drop.
-  - `destination` (integer, required): The item dropped onto.
-  - `sources` (array of integers): Items dropped; default the item selection in order.
+  - `destination` (integer): The item dropped onto; default the last selected item, with the items selected before it as the sources (the Setup toolset's Match buttons).
+  - `sources` (array of integers): Items dropped; default the item selection in order (without destination, all but the last).
   - `ray_origin` ([x, y, z]): Place / Place and Align only: world-space ray start, metres.
   - `ray_direction` ([x, y, z]): Place / Place and Align only: world-space ray direction.
 - **`item.transform`** — Set an item's transform (one undo step). Values are absolute; channels not given keep their value.
@@ -752,6 +852,7 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `translation` ([x, y, z]): Position relative to the parent, metres, absolute.
   - `rotation` ([x, y, z]): Euler angles, radians, absolute (X then Y then Z, as scene_info reports).
   - `scale` ([x, y, z]): Scale factors, absolute (1 = unscaled).
+  - `shear` ([x, y, z]): The lean as [XY, XZ, YZ], absolute (0 = none): XY is how far the item's Y axis leans toward X per unit of Y, XZ Z toward X, YZ Z toward Y.
 - **`symmetry.set`** — Set modelling symmetry.
   - `axis` (string): "off" (default), "x", "y" or "z".
   - `offset` (number): Symmetry plane offset along the axis, metres; default 0.
@@ -1124,6 +1225,29 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.skin.unbind`** — Remove the skin from the meshes (items, default the selected meshes), one undo step; keepMaps false deletes the joints' weight maps too. Needs Setup mode.
   - `items` (string): Mesh item ids (default the selected meshes).
   - `keepMaps` (boolean): Keep the weight maps (default true).
+- **`operandi.physics.makeDynamic`** — Make the selected (or given) mesh and locator items dynamic rigid bodies, keeping the settings of items that already are bodies; adds a Dynamics Solver when the scene has none. One undo step.
+  - `item` (integer): The item; default the selected items.
+- **`operandi.physics.makeKinematic`** — Make the selected (or given) mesh and locator items kinematic rigid bodies: moved by their animation, never by the solver, pushing dynamic bodies. One undo step.
+  - `item` (integer): The item; default the selected items.
+- **`operandi.physics.makeCollider`** — Make the selected (or given) mesh and locator items static colliders that dynamic bodies hit. One undo step.
+  - `item` (integer): The item; default the selected items.
+- **`operandi.physics.remove`** — Remove the physics body from the selected (or given) items; they are ordinary items again. One undo step.
+  - `item` (integer): The item; default the selected items.
+- **`operandi.physics.set`** — Set one setting of the selected (or given) physics bodies. One undo step.
+  - `attr` (string, required): type, shape, massMode, density, mass, friction, bounce, margin, velocity, spin, sleep, group, filter, size or solver.
+  - `value` (any, required): The new value: a word, a number, on/off, or [x, y, z] for velocity and spin. SI units (kg/m³, kg, m, m/s, rad/s); solver 0 is the scene's first solver.
+  - `item` (integer): The item; default the selected items.
+- **`operandi.physics.solver.add`** — Add a Dynamics Solver item and select it. One undo step. No arguments.
+- **`operandi.physics.solver.set`** — Set one setting of a Dynamics Solver. One undo step.
+  - `attr` (string, required): enable, start, end, substeps, iterations, gravity, seed or checkpoint.
+  - `value` (any, required): The new value; start and end take a frame or auto (the scene's time range), gravity [x, y, z] in m/s².
+  - `item` (integer): The solver; default the selected one, else the scene's first.
+- **`operandi.physics.simulate`** — Simulate every Dynamics Solver from its start to its last frame (or to frame), filling the simulation cache. The scene itself doesn't change and nothing is undone; the cache is saved beside the scene as <scene>.opsim.
+  - `frame` (integer): Simulate up to this frame; default each solver's last.
+- **`operandi.physics.clearCache`** — Forget every simulated frame of every Dynamics Solver; bodies show their setup poses until simulated again. No arguments.
+- **`operandi.physics.bake`** — Write the cached motion of every dynamic body (or item) as thinned linear position and rotation keys, and make the baked bodies kinematic. One undo step. Simulate first.
+  - `item` (integer): Only this body; default every dynamic body.
+- **`operandi.physics.query`** — Read the Dynamics Solvers (settings, frame range, cache: valid, stale and missing frames, problems) and every physics body's settings as JSON. No arguments.
 - **`operandi.acs.rigAdd`** — Add a Biped rig: a root Group Locator named name holding a Guides group with the Biped's guides (ACS3's Biped: spine, neck, head, jaw, eyes, shoulders, arms, fingers and legs with foot pivots, left and right), height tall, standing at position facing +Z. One undo step; the rig is selected.
   - `preset` (string): biped (default: the ACS3 Biped) or simpleBiped (the 15-guide biped of older scenes).
   - `name` (string): The root's name (default Biped).
@@ -1137,16 +1261,137 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `limitWeights` (boolean): Keep at most weightsPerVertex joints a point (default false).
   - `weightsPerVertex` (integer): 1 to 8 (default 4).
   - `dualQuaternion` (boolean): The skin blends by dual quaternions (default false).
+- **`operandi.acs.meshAssign`** — Add the meshes (items, default the selected meshes) to the rig's bind meshes; rig items are refused. One undo step; Bind with nothing selected binds the ones not yet bound.
+  - `rig` (integer): The rig's root (default the selected rig, else the newest).
+  - `items` (string): Mesh item ids, comma separated (default the selected meshes).
+- **`operandi.acs.meshUnassign`** — Take the meshes (items, default the selected meshes) off the rig's bind meshes, one undo step. A bound mesh is refused unless autoUnbind, which unbinds it first (keeping its weight maps).
+  - `rig` (integer): The rig's root (default the selected rig, else the newest).
+  - `items` (string): Mesh item ids, comma separated (default the selected meshes).
+  - `autoUnbind` (boolean): Unbind bound meshes first (default false).
+- **`operandi.acs.unbind`** — Unbind the meshes (items, default the selected meshes bound to the rig), one undo step in the Form context. keepMaps true (default) leaves the weight maps so Bind from Maps can bind again as it was.
+  - `rig` (integer): The rig's root (default the selected rig, else the newest).
+  - `items` (string): Mesh item ids, comma separated (default the selected bound meshes).
+  - `keepMaps` (boolean): Keep the weight maps (default true).
+- **`operandi.acs.bindFromMap`** — Bind the meshes (items, default the selected meshes) to the rig's joints using their own weight maps, one undo step in the Form context: each joint takes the map given in map, else the map named like the joint, else like its role (case ignored); empty maps and joints with no map are left out. operandi.acs.bindMap shows the matches first.
+  - `rig` (integer): The rig's root (default the selected rig, else the newest).
+  - `items` (string): Mesh item ids, comma separated (default the selected meshes).
+  - `map` (string): role=map (or joint name=map) pairs, comma separated, for maps named otherwise; role= (empty) gives the joint no map.
+- **`operandi.acs.bindMap`** — Read the bind map of item (default the selected mesh): rig, item, bound, and joints (role, joint id, name, map or null). map takes the same pairs as Bind from Maps.
+  - `rig` (integer): The rig's root (default the selected rig, else the newest).
+  - `item` (integer): The mesh (default the selected one).
+  - `map` (string): role=map pairs to try first, comma separated.
+- **`operandi.acs.bindCopy`** — Copy the skin of from (default the selected mesh bound to the rig) to the meshes (items, default the other selected meshes), one undo step in the Form context: each keeps only the joints whose weight map it has with some weight. They join the rig's bind meshes.
+  - `rig` (integer): The rig's root (default the selected rig, else the newest).
+  - `from` (integer): The bound mesh to copy from (default the selected bound mesh).
+  - `items` (string): Mesh item ids, comma separated (default the other selected meshes).
+- **`operandi.acs.bindTransfer`** — Sample the skin weight maps of from (default the selected mesh bound to the rig) onto the meshes (items, default the other selected meshes) in world space, then copy its bind, leaving out joints whose map came out empty; one undo step in the Form context. They join the rig's bind meshes.
+  - `rig` (integer): The rig's root (default the selected rig, else the newest).
+  - `from` (integer): The bound mesh to transfer from (default the selected bound mesh).
+  - `items` (string): Mesh item ids, comma separated (default the other selected meshes).
+  - `method` (string): distance (nearest spot, default) or raycast (along each point's normal).
+- **`operandi.acs.mirrorWeights`** — Rebuild the weights on the side away from from (default right) as the mirror image of that side across the rig root's YZ plane, one undo step in the Form context: a point takes, in each joint's map, the weight its mirror point has in the twin joint's map; centre joints mirror onto themselves. Meshes are items, default the selected meshes bound to the rig.
+  - `rig` (integer): The rig's root (default the selected rig, else the newest).
+  - `items` (string): Mesh item ids, comma separated (default the selected bound meshes).
+  - `from` (string): right (default) or left: the side copied.
+  - `joints` (string): Only these joint roles (and their twins), comma separated.
+  - `tolerance` (number): How close a point must be to its mirror spot, in metres (default 0.0001).
+  - `symmetry` (string): position (default): mirror points by place; topology: by the mesh's connectivity, for a posed or uneven mesh whose sides are built alike.
+- **`operandi.acs.optimize`** — Remove from the skins of the meshes (items, default the selected bound meshes, else every mesh bound to the rig) the joints whose weight map is missing or empty; the maps stay. One undo step in the Form context.
+  - `rig` (integer): The rig's root (default the selected rig, else the newest).
+  - `items` (string): Mesh item ids, comma separated (default the selected bound meshes, else all).
+- **`operandi.acs.selectDeforming`** — Select the joints of the rig with some weight on item (default the selected mesh), one undo step.
+  - `rig` (integer): The rig's root (default the selected rig, else the newest).
+  - `item` (integer): The bound mesh (default the selected one).
+- **`operandi.acs.rigidAttach`** — Attach the items (default the selected items that aren't the rig's) to joint (an id or role, default the last selected joint) with a Transform constraint holding their rest offset, one undo step in the Form context. An item attached before moves to the new joint.
+  - `rig` (integer): The rig's root (default the selected rig, else the newest).
+  - `items` (string): Item ids, comma separated (default the selected items).
+  - `joint` (string): The joint: an id or a role such as head.C.base (default the last selected joint).
+- **`operandi.acs.mergeRigid`** — Merge rigid meshes into a mesh bound to the rig, one undo step in the Form context: each one's polygons are added to it with full weight in its joint's map (the joint joins the skin if it wasn't in it), so it moves as before; the merged rigid meshes are deleted.
+  - `rig` (integer): The rig's root (default the selected rig, else the newest).
+  - `items` (string): Rigid mesh ids, comma separated (default the selected rigid meshes, else all of the rig's).
+  - `into` (integer): The bound mesh to merge into (default the shown resolution's first bound bind mesh).
+- **`operandi.acs.detach`** — Detach the items (default the selected items) from the rig, one undo step in the Form context; each keeps its place.
+  - `rig` (integer): The rig's root (default the selected rig, else the newest).
+  - `items` (string): Item ids, comma separated (default the selected items).
+- **`operandi.acs.proxyAutoSetup`** — Cut each bound bind mesh (of the current resolution) into one mesh per joint (a polygon goes to the joint with the most weight on its points), attach each to its joint as a proxy, put them in a new resolution name and show it; one undo step in the Form context. The first time, the bind meshes go in a Default resolution.
+  - `rig` (integer): The rig's root (default the selected rig, else the newest).
+  - `name` (string): The new resolution (default Proxy).
+- **`operandi.acs.boxProxyAutoSetup`** — Make a box along each joint's bone to its first child joint, 0.3 of its length across, attach it to the joint as a proxy, put them in a new resolution name and show it; one undo step in the Form context.
+  - `rig` (integer): The rig's root (default the selected rig, else the newest).
+  - `name` (string): The new resolution (default Box Proxy).
+- **`operandi.acs.resolutionAdd`** — Add resolution name holding the meshes (items, default the selected meshes), one undo step.
+  - `rig` (integer): The rig's root (default the selected rig, else the newest).
+  - `name` (string, required): The resolution's name.
+  - `items` (string): Mesh item ids, comma separated (default the selected meshes).
+- **`operandi.acs.resolutionRemove`** — Remove resolution name, one undo step; if it was shown, every mesh shows.
+  - `rig` (integer): The rig's root (default the selected rig, else the newest).
+  - `name` (string, required): The resolution's name.
+- **`operandi.acs.resolutionRename`** — Rename resolution name to newName, one undo step.
+  - `rig` (integer): The rig's root (default the selected rig, else the newest).
+  - `name` (string, required): The resolution's name.
+  - `newName` (string, required): Its new name.
+- **`operandi.acs.resolutionSet`** — Show resolution name: meshes in other resolutions hide, meshes in none always show; no name shows every mesh. One undo step.
+  - `rig` (integer): The rig's root (default the selected rig, else the newest).
+  - `name` (string): The resolution (none: show every mesh).
+- **`operandi.acs.resolutionAssign`** — Add the meshes (items, default the selected meshes) to resolution name, one undo step.
+  - `rig` (integer): The rig's root (default the selected rig, else the newest).
+  - `name` (string, required): The resolution's name.
+  - `items` (string): Mesh item ids, comma separated (default the selected meshes).
+- **`operandi.acs.resolutionUnassign`** — Take the meshes (items, default the selected meshes) out of resolution name, one undo step.
+  - `rig` (integer): The rig's root (default the selected rig, else the newest).
+  - `name` (string, required): The resolution's name.
+  - `items` (string): Mesh item ids, comma separated (default the selected meshes).
 - **`operandi.acs.build`** — Build the rig's bind skeleton from its guides under a Skeleton group, or move the existing joints onto the guides, one undo step in Setup mode. Joints keep their ids, so bound meshes keep their weights; joints a lower option count drops are deleted unless a mesh is bound to them.
   - `rig` (integer): The rig's root (default the selected rig, else the newest).
 - **`operandi.acs.context`** — Switch the rig's context: guide shows only its guides, the others its skeleton; every context but animate is Setup mode. A view state saved with the scene: not an undo step.
   - `rig` (integer): The rig's root (default the selected rig, else the newest).
   - `context` (string, required): assembly, guide, meshes, form or animate.
+- **`operandi.acs.controllerMove`** — Move one of the rig's controllers by offset (a world x,y,z), one undo step. The joints it drives follow; moving the spine's Lower (spine.C.lower) or Upper (spine.C.upper) controller bends the vertebrae between them. Controllers show and pick in the Animate context.
+  - `rig` (integer): The rig's root (default the selected rig, else the newest).
+  - `controller` (string, required): The controller's id, the role of the joint it drives (spine.C.chest), or spine.C.lower / spine.C.upper.
+  - `offset` (string, required): The world move x,y,z.
+- **`operandi.acs.controllerScale`** — Set one of the rig's controllers' scale (a number, or x,y,z in its own axes), one undo step. On a Stretch controller (leg.L.stretch, arm.R.stretch, neck.C.stretch, head.C.stretch, root.C.stretch, spine.C.hipsStretch, spine.C.chestStretch) Z lengthens the part's bones and X and Y squash their thickness; Root Stretch scales the whole rig.
+  - `rig` (integer): The rig's root (default the selected rig, else the newest).
+  - `controller` (string, required): The controller's id or role (leg.L.stretch).
+  - `scale` (string, required): The scale: one number for all three axes, or x,y,z.
 - **`operandi.acs.controllerTurn`** — Turn one of the rig's controllers by angle (radians) about axis (a world direction, default 0,0,1) through its own centre, one undo step. The joint it drives, and the joints under that one, follow. Controllers show and pick in the Animate context.
   - `rig` (integer): The rig's root (default the selected rig, else the newest).
-  - `controller` (string, required): The controller's id, or the role of the joint it drives (arm.L.forearm).
+  - `controller` (string, required): The controller's id, the role of the joint it drives (arm.L.forearm), or spine.C.lower / spine.C.upper.
   - `axis` (string): The world axis x,y,z to turn about (default 0,0,1).
   - `angle` (number, required): How far to turn, in radians.
+- **`operandi.acs.ikfk`** — Switch an arm or leg of the rig between IK and FK, one undo step. With match on (the default) the controllers being switched to first take the limb's current pose: FK controllers copy the IK pose, or the IK hand (or reverse foot) and pole move to the FK pose. In the Animate context only the active mode's controllers show.
+  - `rig` (integer): The rig's root (default the selected rig, else the newest).
+  - `limb` (string): arm.L, arm.R, leg.L or leg.R (default the limb of the selected controller).
+  - `to` (string): ik, fk or toggle (default toggle).
+  - `match` (boolean): Match the pose before switching (default true).
+- **`operandi.acs.panelSet`** — Set a channel of one of the rig's panel controllers, one undo step, keyed per Auto Key like any user channel. Leg and Arm panels: IKFKBlend, AutoSteppedBlending, IKStretching, SoftIK, IsolateOrientation, Thigh/Shin/Arm/Forearm AutoTwist and ManualTwist, MinimumTwist and MaximumTwist. Spine: StretchAmount, IsolateOrientation. Head and Eyes: Targeting, SteppedBlending, PinToTarget, TargetStretchAmount, IsolateOrientation. Shoulders: Targeting, PinToTarget, AutoStretchAmount. Base: CycleMode. Neck and fingers: IsolateOrientation, IndControllersVisible.
+  - `rig` (integer): The rig's root (default the selected rig, else the newest).
+  - `panel` (string, required): The panel: its part (leg.L, arm.R, spine, neck, head, eyes, shoulder.L, base, thumb.L ...), its role (leg.L.panel) or its id.
+  - `channel` (string, required): The channel's name (IKStretching).
+  - `value` (string, required): The value: a number (0..1 for amounts), or true/false for IndControllersVisible.
+- **`operandi.acs.animSpace`** — Set a controller's Animation Space, one undo step made in Setup. Dynamic adds a Space Switcher whose spaces are World and Default (the controller's parent), on Default, so nothing moves; Fixed removes the switcher and its keys. Build Skeleton makes the IK hands, reverse feet and pole vectors Dynamic.
+  - `rig` (integer): The rig's root (default the selected rig, else the newest).
+  - `controller` (string): The controller: its id or role (arm.L.ikHand); default the first selected controller.
+  - `space` (string): fixed, dynamic or toggle (default toggle).
+- **`operandi.acs.spaceSet`** — Switch a Dynamic controller's space, one undo step. The switch is compensated: the controller stays where it is and follows the new space from then on. When the space is Animated the switch is keyed (stepped) at the current frame, so earlier frames keep the old space.
+  - `rig` (integer): The rig's root (default the selected rig, else the newest).
+  - `controller` (string): The controller: its id or role (arm.L.ikHand); default the first selected controller.
+  - `space` (string, required): world, default, a space number (0 World, 1 Default, 2 and up the added parents) or an added parent's name.
+- **`operandi.acs.spaceAdd`** — Add a parent to a Dynamic controller's spaces and switch to it, one undo step, compensated (keyed when Animated). With no parent given, the item selected after the controller is the new parent. A parent it has already is just switched to.
+  - `rig` (integer): The rig's root (default the selected rig, else the newest).
+  - `controller` (string): The controller: its id or role (arm.L.ikHand); default the first selected controller.
+  - `parent` (string): The new space: an item id, an item name or a controller role (default the item selected after the controller).
+- **`operandi.acs.spaceRemove`** — Remove the space a Dynamic controller follows now, one undo step. World and Default can't be removed. When the space is Animated, the keys that chose it go and later choices renumber; otherwise the controller goes back to Default without moving.
+  - `rig` (integer): The rig's root (default the selected rig, else the newest).
+  - `controller` (string): The controller: its id or role (arm.L.ikHand); default the first selected controller.
+- **`operandi.acs.spaceDefault`** — Make an item the Default space of a controller, one undo step made in Setup. The Space Switcher is made again with that item as Default (added spaces and the switcher's keys go), on Default, and the controller doesn't move.
+  - `rig` (integer): The rig's root (default the selected rig, else the newest).
+  - `controller` (string): The controller: its id or role (arm.L.ikHand); default the first selected controller.
+  - `parent` (string): The new Default: an item id, an item name or a controller role (default the item selected after the controller).
+- **`operandi.acs.spaceAnimated`** — Turn a Dynamic controller's space animation on or off, one undo step. On keys the Space Switcher at frame 0 (stepped), so every later switch is keyed and earlier frames keep their space. Off removes the switcher's keys and puts it back to its setup values (Default).
+  - `rig` (integer): The rig's root (default the selected rig, else the newest).
+  - `controller` (string): The controller: its id or role (arm.L.ikHand); default the first selected controller.
+  - `on` (boolean): true, false or toggle (default toggle).
 - **`operandi.acs.guideFit`** — Fit the rig's guides to a character mesh (mesh, default the selected mesh), one undo step: the rig stands on the mesh's floor at its centre, its reference size becomes the mesh's height and the guides go to their places; with embed (default true) each guide moves into the middle of the mesh where it is (limb centres, head top, finger and toe tips). Best on a T-pose character facing +Z.
   - `rig` (integer): The rig's root (default the selected rig, else the newest).
   - `mesh` (integer): The character's mesh item (default the selected mesh).
@@ -1170,14 +1415,50 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `shinTwist` (string): Shin twist joints (default 1).
   - `symmetry` (string): Guide symmetry (ACS-31): true, false or toggle.
   - `referenceSize` (number): The character's height in metres; guides scale to it.
-- **`operandi.acs.query`** — Read rigs as JSON: root, name, preset, context, symmetry, referenceSize, options, modules (with their guides), guides and joints (role, id, name, side, parent, world position) and boundMeshes. rig limits it to one.
+- **`operandi.acs.query`** — Read rigs as JSON: root, name, preset, context, symmetry, referenceSize, options, modules (with their guides), guides, joints, controllers and spineRig (role, id, name, side, parent, world position, and posed: where the rig puts it now), panels (role, id and each channel's value), stretchScale (each stretch controller's scale), spaces (each Dynamic controller's role, switcher, current space, its spaces World, Default and added ones, and whether it is animated), boundMeshes, bindMeshes (id, name, bound) attach (attachments, resolutions and the shown resolution) and retarget (source, sourceName and links: role, controller, source, sourceName). rig limits it to one.
   - `rig` (integer): Only this rig.
+- **`operandi.acs.retargetInit`** — Set the rig's retarget source to source (the root of another skeleton, default the selected item) and, unless autoLink is false, link its joints to the controllers by ACS3's name map (mixamorig:LeftArm, LeftUpLeg, lShldr ...; the source root drives the Root controller). Needs an ACS3 Biped with its skeleton built. One undo step.
+  - `rig` (integer): The rig's root (default the selected rig, else the newest).
+  - `source` (integer): The source skeleton's root item (default the selected item).
+  - `autoLink` (boolean): Link joints to controllers by name (default true).
+- **`operandi.acs.retargetAutoLink`** — Replace the rig's retarget links with ACS3's name matches on its source skeleton. One undo step.
+  - `rig` (integer): The rig's root (default the selected rig, else the newest).
+- **`operandi.acs.retargetLink`** — Link controller (an id or a role such as arm.L.forearm) to source joint source (an item in the source skeleton; none unlinks it). A source joint drives one controller, so its old link goes. One undo step.
+  - `rig` (integer): The rig's root (default the selected rig, else the newest).
+  - `controller` (string, required): The controller: an item id or a role (arm.L.forearm, root.C.main).
+  - `source` (string, required): A joint of the source skeleton (item id), or none.
+- **`operandi.acs.retargetClearLinks`** — Remove every retarget link of the rig. One undo step.
+  - `rig` (integer): The rig's root (default the selected rig, else the newest).
+- **`operandi.acs.retargetBake`** — Key the rig's linked controllers on every frame from from to to (default the current range): each takes its source joint's turn since the rest pose (world space), and the Root controller puts the hips where the source's root goes, scaled by hip height; with solve fullBody (the default) the arms and legs then bend so the feet follow the source's (scaled the same) and the hands reach as far as the source's. Rotation keys on every linked controller and position keys on the Root only; those channels' old keys go. The arms and legs switch to FK. One undo step.
+  - `rig` (integer): The rig's root (default the selected rig, else the newest).
+  - `from` (integer): First frame (default the current range's start).
+  - `to` (integer): Last frame (default the current range's end).
+  - `solve` (string): fullBody (default: then the arms and legs bend so the hands and feet reach the source's) or rotations (turns only).
+- **`operandi.acs.retargetReduceKeys`** — Remove keys from the channels a retarget bake writes wherever the curve stays within tolerance of every original key (default 0.0017: 0.1 degree, 0.1 mm). One undo step.
+  - `rig` (integer): The rig's root (default the selected rig, else the newest).
+  - `tolerance` (number): Largest change allowed, radians or metres (default 0.0017).
+- **`operandi.acs.retargetCleanUp`** — Remove the rig's retargeting (source and links). Baked keys stay. One undo step.
+  - `rig` (integer): The rig's root (default the selected rig, else the newest).
+- **`operandi.acs.retargetMapSave`** — Write the rig's retarget links to filename as JSON: each controller role with its source joint's name. Changes nothing in the scene.
+  - `rig` (integer): The rig's root (default the selected rig, else the newest).
+  - `filename` (string, required): The map file to write (.json).
+- **`operandi.acs.retargetMapLoad`** — Read a retarget map file and link each controller it names to the source joint of that name (exactly, else by ACS3's name key). Replaces the rig's links. One undo step.
+  - `rig` (integer): The rig's root (default the selected rig, else the newest).
+  - `filename` (string, required): The map file to read.
+- **`operandi.acs.presetSave`** — Write a preset of kind guide (every guide's channels and the reference size), pose (the selected controllers' channels, or all controllers' when none is selected) or action (every keyed controller channel's curve) to filename. Changes nothing in the scene.
+  - `rig` (integer): The rig's root (default the selected rig, else the newest).
+  - `kind` (string, required): guide, pose or action.
+  - `filename` (string, required): The .rigpreset file to write.
+- **`operandi.acs.presetLoad`** — Load a .rigpreset file onto the rig, one undo step. A guide preset places the guides (Setup mode) and sets the reference size; a pose preset sets and keys the controllers at the current time, mirrored when mirror is true (auto: when a one-sided pose loads onto a selected controller of the other side); an action preset replaces its channels' curves.
+  - `rig` (integer): The rig's root (default the selected rig, else the newest).
+  - `filename` (string, required): The .rigpreset file to read.
+  - `mirror` (string): Pose presets: auto (default), true or false.
 - **`operandi.muscle.add`** — Add a muscle: a mesh item with a Muscle step running from start to end (any two items; default the first two selected, or two new locators 30 cm apart when nothing is selected). Its Rest Length is their distance now. One undo step; the muscle is selected.
   - `start` (integer): The item the muscle starts at (default the first selected item).
   - `end` (integer): The item it ends at (default the second selected item).
 - **`operandi.muscle.addArmMuscles`** — Add a bicep and a tricep to each arm of an ACS3 Biped whose skeleton is built, in a Muscles group under the rig, mirrored left and right, and attach them to every mesh bound to the rig. Arms that already have theirs are left alone. One undo step.
   - `rig` (integer): The rig's root (default the selected rig, else the newest).
-- **`operandi.muscle.addBodyMuscles`** — Add a bicep, tricep, forearm top and underside, front and back thigh, calf and pectoral to each side of an ACS3 Biped whose skeleton is built, in a Muscles group under the rig, sized to the rig, mirrored left and right, and attach them to every mesh bound to the rig. Muscles that are already there are left alone, so it never makes doubles. One undo step.
+- **`operandi.muscle.addBodyMuscles`** — Add a bicep, tricep, forearm top and underside, front and back thigh, calf, pectoral, deltoid, trapezius, lat, glute, abs, neck and jaw muscle to each side of an ACS3 Biped whose skeleton is built, in a Muscles group under the rig, sized to the rig, mirrored left and right, colliding with each other, and attach them to every mesh bound to the rig. Muscles that are already there are left alone, so it never makes doubles. One undo step.
   - `rig` (integer): The rig's root (default the selected rig, else the newest).
 - **`operandi.muscle.attach`** — Make a mesh ride muscles: adds them to the mesh's Muscle Push step, made right after its skin step the first time. Muscles it already has are left alone. One undo step.
   - `item` (integer): The mesh to push (default the last selected mesh that isn't a muscle).
@@ -1271,6 +1552,8 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `open` (boolean): Open the result in the system player after (default true).
   - `format` (string): mp4 (default; also movie), mov (ProRes) or images (a PNG sequence). A movie needs ffmpeg; without it the images are kept.
   - `keep` (boolean): Keep the frames in <name>_frames beside the movie (default false).
+  - `step` (number): Record every step-th frame, 1 to 100 (default 1); the movie plays at the scene rate divided by it.
+  - `burnIn` (boolean): Burn the frame number into the movie's lower left corner (default false; needs ffmpeg's drawtext, skipped with a note when it has none).
 - **`operandi.key.offset`** — Move the selected keys by frames in time and by value, one undo step (GE-40/45).
   - `frames` (number): Frames to move by (default 0).
   - `value` (number): Value to add (default 0).
@@ -1356,13 +1639,16 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `frame` (number): Time in frames.
   - `time` (number): Time in seconds (instead of frame).
   - `reset` (boolean): Follow the current time again.
+- **`operandi.channel.applyPreset`** — Apply Properties preset values to explicit item or shader layer channels.
+  - `preset` (object, required): Preset name and channels as [target, value] pairs. Targets use item:name or layer:id:name.
 - **`operandi.channel.copy`** — Copies channel values for Paste.
   - `channels` (string): item:name,... (default the selected channels).
 - **`operandi.channel.paste`** — Pastes copied channel values: by name, else in order; one undo step.
   - `channels` (string): item:name,... (default the selected channels, else the selected items).
 - **`operandi.channel.select`** — Selects a channel for keying (UIC-119), or clears the channel selection.
   - `channel` (string): item:name, or none.
-  - `add` (boolean): Toggle it in the selection (default false).
+  - `channels` (string): item:name,... all selected, none toggled (a Shift-click range or label sweep, #133).
+  - `add` (boolean): Toggle channel: in the selection, or add channels: to it (default false: replace).
 - **`operandi.key.select`** — Selects keys in the track row (TL-41).
   - `keys` (string): Keys as item:name@frame,....
   - `mode` (string): replace, add, remove, all or clear (default replace).
@@ -1445,18 +1731,18 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.marker.delete`** — Deletes markers (TL-52).
   - `ids` (string): Marker ids; default the selected markers.
 - **`transform.channel`** — Set one transform channel of an item (default the active item); value "?" answers the current value. One undo step; on the Texture Locator a live Move/Rotate/Scale/Transform holds, one step inside that tool, as a drag of its handle (PD-Q12).
-  - `name` (string, required): pos.X/Y/Z (metres), rot.X/Y/Z (radians, or with deg) or scl.X/Y/Z (a Texture Locator's Size, at least 0.001).
+  - `name` (string, required): pos.X/Y/Z (metres), rot.X/Y/Z (radians, or with deg), scl.X/Y/Z (a Texture Locator's Size, at least 0.001) or shearXY/XZ/YZ (the lean: XY is how far the item's Y axis leans toward X per unit of Y; 0 is none).
   - `value` (any, required): The new value; "?" reads it.
   - `mode` (integer): Not supported yet (the map's mode); leave it out.
   - `item` (integer): Item id; default the active item.
   - `filter` (string): Not supported yet (the map's filter); leave it out.
   - `replace` (string): Not supported yet (the map's replace); leave it out.
-- **`transform.reset`** — Reset part of every selected item's transform to identity (position 0, rotation 0, scale 100%). Children follow; geometry is untouched; locked items are skipped. One undo step, none when nothing changes.
-  - `type` (string): translation, rotation, scale or all; default all.
+- **`transform.reset`** — Reset part of every selected item's transform to identity (position 0, rotation 0, scale 100%, shear 0). Children follow; geometry is untouched; locked items are skipped. One undo step, none when nothing changes.
+  - `type` (string): translation, rotation, scale, shear or all; default all.
 - **`transform.freeze`** — Bake part of every selected mesh item's transform into its points, then set that part to identity, so nothing moves on screen. Children are compensated; mirrored scale reverses polygons; locked items and non-mesh items are skipped. One undo step, none when nothing changes.
-  - `type` (string): translation, rotation, scale or all; default all.
-- **`item.setType`** — Change a light's type, keeping what both types share (Light Properties > Type).
-  - `type` (string, required): Light type: Directional, Point, Spot, Area, Cylinder, Photometric, Mesh, Dome or Portal.
+  - `type` (string): translation, rotation, scale, shear or all; default all.
+- **`item.setType`** — Change a light's type, keeping what both types share (Light Properties > Type), or a mesh item's type (Items list > Change Type).
+  - `type` (string, required): Light type: Directional, Point, Spot, Area, Cylinder, Photometric, Mesh, Dome or Portal. On a mesh item: staticMesh (triangles that can be placed but not edited) or mesh (editable again).
   - `mask` (string): Not supported yet (the map's mask); leave it out.
   - `item` (integer): Item id; default the active item.
 - **`light.temperature`** — Set a light's colour from a colour temperature (Light Material > Set Temperature).
@@ -1470,6 +1756,9 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `image` (string, required): Scene image name or file path, or "none".
   - `name` (string): Not supported yet (the map's name); leave it out.
   - `layer` (integer, required): The Image Map layer's id.
+- **`operandi.shader.create`** — Add a kit's material (a renderer-owned material) to the Shader Tree.
+  - `type` (string, required): The kit material type, <kit id>.<name>.
+  - `layer` (integer): The selected layer it is placed relative to.
 - **`texture.delete`** — Delete a texture layer (Shader Tree or environment) and its unshared Texture Locator.
   - `item` (integer, required): The texture layer's id.
 - **`texture.setLocator`** — Set a texture layer's Texture Locator item (or none).
@@ -1544,6 +1833,9 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.kit.check`** — Port report of a reference-style kit (folder or .zip with an index.cfg), read without running anything: parts with status works/partly/not yet/never, count, files and step, and the commands it uses, known and unknown. Text by default; format json for {kit, name, version, platform_ok, parts, notes, commands}.
   - `path` (string, required): The kit folder or .zip.
   - `format` (string): "text" (default) or "json".
+- **`operandi.kit.panelGet`** — Read a kit panel's values (docs/KITS.md, [[panel]]): with key, that value as JSON; without, every value and the status.
+  - `panel` (string, required): The panel, <kit id>.<panel id>.
+  - `key` (string): One value's key, or status.
 - **`operandi.statistics.count`** — Count a Statistics panel row (e.g. polygons.vertices:3) on the active meshes: "n (m selected)".
   - `row` (string, required): A Statistics row, e.g. polygons.vertices:3, edges.border:flat, polygons.part:Wheel.
 - **`operandi.statistics.select`** — Add (default), remove or select only a Statistics panel row's elements, one undo step.
@@ -1587,7 +1879,7 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `mode` (string): "set" (default) or "add" select it; "remove" selects none.
 - **`scene.saveAs`** — Export the scene to an interchange file, as File > Export does (Mesh Stack results, hidden items as hidden). The document keeps its own file name and unsaved state, and nothing is added to the history. Here it only exports: it needs filename plus a format (format:, or a file extension that names one); to save the .opscene use scene_save.
   - `filename` (string, required): The file to write.
-  - `format` (string): obj, stl, stlAscii, gltf, glb, geo, svg, lxo, ply, plyAscii, abc, usd, usda, usdc, usdz, fbx, 3mf, step or iges; default from the file's extension (.stl and .ply mean binary, .stp and .igs are STEP and IGES). USD needs the running app's exporter (operandi-mcp --attach).
+  - `format` (string): obj, stl, stlAscii, gltf, glb, geo, svg, lxo, ply, plyAscii, abc, usd, usda, usdc, usdz, fbx, 3mf, step, iges, lwo or lws; default from the file's extension (.stl and .ply mean binary, .stp and .igs are STEP and IGES). USD needs the running app's exporter (operandi-mcp --attach).
   - `export` (boolean): Accepted; here scene.saveAs always exports.
   - `animation` (string): USD: on (default; time samples once a frame over the scene range), off, or current (the current frame only).
 - **`hide.sel`** — Hide the selected elements of the active mesh (everything when nothing is selected), one undo step; hidden polygons drop out of the UV tools. No arguments.
@@ -1598,12 +1890,16 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.render.renderer`** — Set the scene's renderer to name (cycles, or a kit renderer's full id <kit>.<name>); name ? reads it.
   - `name` (string, required): The renderer id, or ? to read it.
 - **`operandi.render.renderers`** — List the renderers as JSON: id, label, kit, available, missing, outputs. No arguments.
+- **`operandi.render.rendererSetting`** — Set one of the scene's kit renderer's own settings: key is the setting's key, value its new value (true/false, a number or text, as the setting takes). Without value, list the settings as JSON or read key's value.
+  - `key` (string): The setting's key (from the list).
+  - `value` (string): The new value; leave out to read.
 - **`operandi.render.snapshot`** — Write the render snapshot (scene.json, scene.bin, materials/) for the current frame or frame into the folder path, without rendering. Needs a render camera.
   - `path` (string, required): The folder to write (made if needed).
   - `frame` (number): The frame (default the current one).
 - **`operandi.passGroup.create`** — Create a render pass group, one undo step; it becomes the group the pass table shows.
   - `name` (string): Its name (default Passes).
   - `channels` (string): item:name, layer:id:name or scene:name, comma separated (default the channel selection).
+  - `items` (string): Item ids or names for the group's Items (default none).
 - **`operandi.passGroup.delete`** — Delete a pass group, one undo step; the scene gets the base values back.
   - `group` (string): Group id or name (default the current group).
 - **`operandi.passGroup.rename`** — Rename a pass group, one undo step.
@@ -1618,6 +1914,15 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `group` (string): Group id or name (default the current group).
   - `channels` (string): The channels (default the channel selection).
   - `all` (boolean): Remove every channel.
+- **`operandi.passGroup.addItems`** — Add items to a pass group's item list, one undo step; ones already in it stay. channels: names channels of each item to add as well.
+  - `group` (string): Group id or name (default the current group).
+  - `items` (string): Item ids or names, comma separated (default the selected items).
+  - `channels` (string): Channel names to add for each item too, e.g. visible,pos.X (default none).
+- **`operandi.passGroup.removeItems`** — Remove items from a pass group's item list (all:true empties it), one undo step. channels:true also removes the group's channels of those items, as removeChannels does.
+  - `group` (string): Group id or name (default the current group).
+  - `items` (string): Item ids or names (default the selected items).
+  - `channels` (boolean): Also remove the group's channels of these items.
+  - `all` (boolean): Remove every item.
 - **`operandi.pass.create`** — Create a pass that stores nothing yet (it shows the base), one undo step.
   - `group` (string): Group id or name (default the current group).
   - `name` (string): Its name (default Pass).
@@ -1669,6 +1974,9 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `width` (integer): Picture width (with height).
   - `height` (integer): Picture height (with width).
   - `camera` (integer): Camera item id.
+  - `frames` (boolean): Render every pass over the current frame range, <name>_<pass>_<frame>.<format> (default false: one picture at the current time).
+  - `start` (number): First frame (renders frames; default the current range's).
+  - `end` (number): Last frame (renders frames; default the current range's).
   - `cancel` (boolean): Stop the running batch.
 - **`operandi.passCombo.categories`** — Set the combination categories, in order, one undo step.
   - `groups` (string): Group ids or names, comma separated, or all.

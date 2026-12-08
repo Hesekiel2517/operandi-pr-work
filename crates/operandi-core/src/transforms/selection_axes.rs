@@ -96,9 +96,15 @@ fn nearest_world_axis(axis: DVec3) -> DVec3 {
 /// Z's sign are the selected ones, or the ones using the selected edges or
 /// points.
 ///
-/// `side` (S-02, Symmetry): only the points it accepts (by their place in
-/// the item's own space) count, and only the polygons with such a point.
-/// None left gives World.
+/// `side` (S-02, Symmetry): only what is on the side it accepts counts
+/// (it is asked about a point's place in the item's own space): a selected
+/// point on that side; a selected polygon with a corner there, with all
+/// its corners; a selected edge with an end there, with both ends. So a
+/// polygon lying across the plane counts whole, its corners on the other
+/// side too (ACR-Q10: the two recorded cases with such a polygon,
+/// ACS-H-select-x-PC-scale and -pairstraddle-scale, were scaled along
+/// exactly these axes; the edge rule follows by analogy). Nothing there
+/// gives World.
 pub fn selection_axes(
     mesh: &Mesh,
     selection: &Selection,
@@ -112,6 +118,11 @@ pub fn selection_axes(
         Mode::Polygon => selection.faces.is_empty(),
         Mode::Item => true,
     };
+    let keeps = |v: u32| {
+        mesh.vertices
+            .get(v as usize)
+            .is_some_and(|&p| side.is_none_or(|keep| keep(p)))
+    };
     // One flag per point, so each counts once however often it is named.
     let mut moved = vec![false; count];
     let mut mark = |v: u32| {
@@ -121,22 +132,23 @@ pub fn selection_axes(
     };
     let mut polygons: BTreeSet<usize> = BTreeSet::new();
     if nothing {
-        (0..count as u32).for_each(&mut mark);
+        (0..count as u32).filter(|&v| keeps(v)).for_each(&mut mark);
         polygons.extend(0..mesh.faces.len());
     } else {
         match selection.mode {
             Mode::Vertex => {
                 let around = mesh.point_faces();
-                for &v in &selection.vertices {
+                for &v in selection.vertices.iter().filter(|&&v| keeps(v)) {
                     mark(v);
-                    if (v as usize) < count {
-                        polygons.extend(around.of(v).iter().map(|&f| f as usize));
-                    }
+                    polygons.extend(around.of(v).iter().map(|&f| f as usize));
                 }
             }
             Mode::Edge => {
                 let on_edge = mesh.edge_faces();
                 for &(a, b) in &selection.edges {
+                    if !(keeps(a) || keeps(b)) {
+                        continue;
+                    }
                     mark(a);
                     mark(b);
                     if let Some(faces) = on_edge.get(&crate::topology::edge_key(a, b)) {
@@ -146,17 +158,14 @@ pub fn selection_axes(
             }
             _ => {
                 for &f in &selection.faces {
-                    if let Some(face) = mesh.faces.get(f as usize) {
+                    if let Some(face) = mesh.faces.get(f as usize)
+                        && face.vertices.iter().any(|&v| keeps(v))
+                    {
                         face.vertices.iter().copied().for_each(&mut mark);
                         polygons.insert(f as usize);
                     }
                 }
             }
-        }
-    }
-    if let Some(keep) = side {
-        for (v, flag) in moved.iter_mut().enumerate() {
-            *flag = *flag && keep(mesh.vertices[v]);
         }
     }
     let points: Vec<DVec3> = moved

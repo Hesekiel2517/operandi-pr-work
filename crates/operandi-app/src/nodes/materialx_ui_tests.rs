@@ -1,7 +1,7 @@
 //! MaterialX in the app: File menu import and export, the commands, the
 //! refusal leaving the scene alone, and the preset save option.
-use super::file_chooser::Choose;
-use super::*;
+use crate::file_chooser::Choose;
+use crate::*;
 use operandi_core::preset::PresetSource;
 use operandi_core::shader_tree::{NewLayer, NodeKind, TextureEffect};
 use std::cell::RefCell;

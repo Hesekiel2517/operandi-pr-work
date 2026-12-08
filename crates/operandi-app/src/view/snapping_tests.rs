@@ -1,8 +1,8 @@
 //! Snapping (specifications/snapping-2026-11-05): oracle landings, typed
 //! values, grid, the hold key and history.
 #![cfg_attr(not(operandi_specs), allow(dead_code, unused_imports))]
-use super::*;
 use crate::snapping::{SnappingPreferences, Targets};
+use crate::*;
 use operandi_core::{Face, Mesh};
 use serde_json::Value;
 
@@ -79,7 +79,7 @@ fn two_quads(vertex: u32, targets: Targets) -> (Operandi, Rect) {
     app.camera.target = DVec3::new(2., 0.5, 0.);
     app.camera.distance = rect.height() as f64 * app.camera.lens / 288.3;
     app.run(Command::Mode(Mode::Vertex));
-    app.editor.scene.selection.vertices = vec![vertex];
+    app.editor.scene.selection.vertices = vec![vertex].into();
     app.run(Command::ActionContext(ActionContext {
         center: CenterMode::Selection,
         ..app.editor.action_context
@@ -195,7 +195,7 @@ fn snp_o_01_02_typed_moves_are_never_snapped() {
     let want = v3(&o["SNP-O-01"]["expected"]["point2"]);
     assert!((points(&app)[2] - want).abs().max_element() < 1e-5);
     // SNP-O-02 continues from that result.
-    app.editor.scene.selection.vertices = vec![1];
+    app.editor.scene.selection.vertices = vec![1].into();
     app.activate(Tool::Move);
     for (key, value) in [
         ("delta0", "0.33 m"),
@@ -490,7 +490,7 @@ fn slanted_edge(targets: Targets) -> (Operandi, Rect) {
     app.camera.target = DVec3::new(2., 1., 0.);
     app.camera.distance = rect.height() as f64 * app.camera.lens / 288.3;
     app.run(Command::Mode(Mode::Edge));
-    app.editor.scene.selection.edges = vec![(0, 1)];
+    app.editor.scene.selection.edges = vec![(0, 1)].into();
     app.run(Command::ActionContext(ActionContext::LOCAL));
     app.snapping = SnappingPreferences {
         enabled: true,

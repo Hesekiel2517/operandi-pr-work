@@ -1,8 +1,8 @@
 //! Solid Sketch in the app (spec solid-sketch v0.3, tests 13–25 that can
 //! run headless): tool.set and the preset, panel order, clicks, drags,
 //! handles, delete, the pick-up question and the strip command.
-use super::tests::{draw, pointer};
-use super::*;
+use crate::tests::{draw, pointer};
+use crate::*;
 
 fn app() -> (Operandi, Context, Vec2) {
     let mut a = Operandi::empty();
@@ -342,7 +342,7 @@ fn reactivating_asks_and_strip_removes_the_data() {
     assert!(a.editor.session.solid_sketch.is_none());
     // Return answers Yes.
     draw(&mut a, &ctx, size, vec![]);
-    draw(&mut a, &ctx, size, vec![super::tests::key(Key::Enter)]);
+    draw(&mut a, &ctx, size, vec![crate::tests::key(Key::Enter)]);
     assert!(a.solid_sketch_ask.is_none());
     assert_eq!(session(&a).sketch().len(), 1);
     a.run(Command::Drop);
@@ -374,7 +374,7 @@ fn background_app() -> (Operandi, Context, Vec2) {
         ],
         ..Default::default()
     };
-    mesh.faces.push(super::tests::face(vec![0, 1, 2]));
+    mesh.faces.push(crate::tests::face(vec![0, 1, 2]));
     a.editor.scene.active_mut().unwrap().mesh = mesh.into();
     a.run(Command::NewMesh);
     draw(&mut a, &ctx, size, vec![]);
@@ -417,7 +417,7 @@ fn nodes_snap_on_create_and_move_and_reactivating_is_safe() {
     a.run(Command::Drop);
     a.execute("Solid Sketch");
     draw(&mut a, &ctx, size, vec![]);
-    draw(&mut a, &ctx, size, vec![super::tests::key(Key::Enter)]);
+    draw(&mut a, &ctx, size, vec![crate::tests::key(Key::Enter)]);
     // The question's window was on screen in the Enter frame; a press
     // comes after a frame without it (a press on a window above a view
     // stays in that window, bug report #5).
@@ -450,7 +450,7 @@ fn a_new_node_takes_the_nearer_of_seam_and_target() {
             vertices: vec![target, target + DVec3::X, target + DVec3::Z],
             ..Default::default()
         };
-        mesh.faces.push(super::tests::face(vec![0, 1, 2]));
+        mesh.faces.push(crate::tests::face(vec![0, 1, 2]));
         a.editor.scene.active_mut().unwrap().mesh = mesh.into();
         a.run(Command::NewMesh);
         a.run(Command::Symmetry(operandi_core::Symmetry::x()));

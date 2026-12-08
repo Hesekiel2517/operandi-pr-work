@@ -103,6 +103,10 @@ pub struct XformPrim {
     pub rotate: [f64; 3],
     pub order: RotateOrder,
     pub scale: [f64; 3],
+    /// A leaning item's whole local matrix (row-major, USD's row-vector
+    /// convention), written as one matrix op in place of translate,
+    /// rotate and scale: those three can't say a shear (item_shear.rs).
+    pub matrix: Option<[f64; 16]>,
     /// False hides the item and everything below it (its eye is off with
     /// Auto Hide Child Items).
     pub visible: bool,
@@ -122,6 +126,11 @@ pub struct XformPrim {
     /// Time samples of its animated transform, camera or light values
     /// (anim_usd.rs, TL-81).
     pub anim: Option<Box<crate::anim_usd::Samples>>,
+    /// A Reference item linking a USD file (reference_item.rs): the
+    /// file, written as a reference arc on this Xform; the file's own
+    /// items are left out. `export` makes it relative to the exported
+    /// file when it lies below its folder.
+    pub reference: Option<String>,
 }
 
 /// One USD mesh: an item's plain polygons, or its subdivision polygons.
@@ -351,7 +360,27 @@ fn item_prim(
     if depth > MAX_DEPTH {
         return Err("The item hierarchy is too deep to export".into());
     }
-    let siblings: &[&Item] = children.get(&item.id).map_or(&[], Vec::as_slice);
+    // A Reference item linking a USD file is written as a reference arc:
+    // the file's items (evaluated members) stay out. Other linked files
+    // (an Operandi scene, OBJ...) can't be USD references, so their items
+    // are written as geometry.
+    let reference = item
+        .reference
+        .as_ref()
+        .filter(|r| operandi_core::interchange::is_usd(std::path::Path::new(&r.file)))
+        .map(|r| r.file.clone());
+    let linked = |c: &Item| {
+        reference.is_some()
+            && operandi_core::reference_item::member_reference(c.id) == Some(item.id)
+    };
+    let siblings: Vec<&Item> = children
+        .get(&item.id)
+        .map_or(&[][..], Vec::as_slice)
+        .iter()
+        .copied()
+        .filter(|c| !linked(c))
+        .collect();
+    let siblings: &[&Item] = &siblings;
     let (scattered, instancers) =
         crate::point_instancer::scatters(scene, siblings, children, plan, notes);
     let mut kids = Vec::new();
@@ -483,12 +512,40 @@ fn item_prim(
             i.visible = false;
         }
     }
+    // A leaning item is one matrix op (a column-vector matrix's
+    // column-major entries are its row-vector form's row-major ones). Its
+    // animated position, rotation and scale have no ops to sit on yet.
+    let shear_keyed = operandi_core::item_shear::CHANNELS.iter().any(|c| {
+        scene
+            .animation
+            .is_animated(&operandi_core::animation::ChannelKey::new(item.id, c))
+    });
+    let leans = shear_keyed || !operandi_core::item_shear::is_none(&t.shear);
+    let matrix = leans.then(|| t.matrix().to_cols_array());
+    let mut anim = notes
+        .frames
+        .as_ref()
+        .and_then(|f| crate::anim_usd::item_samples(f, scene, item.id));
+    if leans {
+        let mut moving = shear_keyed;
+        if let Some(a) = &mut anim {
+            moving |= a.translate.is_some() || a.rotate.is_some() || a.scale.is_some();
+            (a.translate, a.rotate, a.scale) = (None, None, None);
+            if a.camera.is_empty() && a.light.is_empty() {
+                anim = None;
+            }
+        }
+        if moving && notes.frames.is_some() {
+            notes.leaning_animated.push(item.name.clone());
+        }
+    }
     Ok(Some(XformPrim {
         name: item.name.clone(),
         translate: t.translation.to_array(),
         rotate: t.rotation.to_array().map(f64::to_degrees),
         order,
         scale: t.scale.to_array(),
+        matrix,
         visible: !hides_all,
         meshes,
         curves,
@@ -497,10 +554,8 @@ fn item_prim(
         light,
         children: kids,
         instancers,
-        anim: notes
-            .frames
-            .as_ref()
-            .and_then(|f| crate::anim_usd::item_samples(f, scene, item.id)),
+        anim,
+        reference,
     }))
 }
 
@@ -551,7 +606,7 @@ fn instance_groups(scene: &Scene) -> InstanceGroups {
         let Some(source) = scene.instance_source(item.id) else {
             continue;
         };
-        if item.is_mesh() && scene.item(source).is_some_and(Item::is_mesh) {
+        if item.is_mesh() && scene.item(source).is_some_and(|i| i.is_mesh()) {
             out.insert(item.id, source);
             out.insert(source, source);
         }
@@ -588,6 +643,7 @@ pub(crate) fn instance_prototype(
         rotate: [0.0; 3],
         order: RotateOrder::Xyz,
         scale: [1.0; 3],
+        matrix: None,
         visible: true,
         meshes,
         curves,
@@ -597,6 +653,7 @@ pub(crate) fn instance_prototype(
         children: Vec::new(),
         instancers: Vec::new(),
         anim: None,
+        reference: None,
     });
     let k = plan.prototypes.len() - 1;
     notes.prototype_of.insert(source_id, k);
@@ -625,6 +682,8 @@ pub(crate) struct Notes<'s> {
     smoothing_labels: usize,
     sketches: usize,
     extra_normal_maps: usize,
+    /// Leaning items whose animated transform was left out.
+    leaning_animated: Vec<String>,
     /// Mesh lights their prototype's mesh carries (mesh_lights.rs).
     mesh_lights: BTreeMap<u64, crate::mesh_lights::Carried>,
     /// The scene posed at each animation sample time (anim_usd.rs).
@@ -654,6 +713,7 @@ impl<'s> Notes<'s> {
             smoothing_labels: 0,
             sketches: 0,
             extra_normal_maps: 0,
+            leaning_animated: Vec::new(),
         }
     }
     fn into_lines(self) -> Vec<String> {
@@ -724,6 +784,12 @@ impl<'s> Notes<'s> {
             out.push(format!(
                 "Only the shading normals were exported, not every normal map ({} mesh(es))",
                 self.extra_normal_maps
+            ));
+        }
+        if !self.leaning_animated.is_empty() {
+            out.push(format!(
+                "Animated position, rotation, scale and shear left out for items with shear (written as they stand now): {}",
+                self.leaning_animated.join(", ")
             ));
         }
         out
@@ -856,11 +922,38 @@ fn uv_map_names(mesh: &Mesh) -> Vec<String> {
 }
 
 /// The point remapping of `faces`: all points in order when `whole`, else
-/// only the points those faces use.
+/// only the points those faces use. Either way points only the mesh's
+/// polylines and curves use stay out: they go with the curves prims
+/// (curves.rs), and the import would bring them back twice (found by the
+/// export round trip, issue #226).
 fn point_map(mesh: &Mesh, faces: &[usize], whole: bool) -> (Vec<u32>, Vec<Option<u32>>) {
     if whole {
-        let all: Vec<u32> = (0..mesh.vertices.len() as u32).collect();
-        let map = all.iter().map(|&p| Some(p)).collect();
+        let mut curve_only = vec![false; mesh.vertices.len()];
+        if mesh.has_polylines() {
+            for (f, face) in mesh.faces.iter().enumerate() {
+                if matches!(
+                    mesh.attributes.representations.get(f),
+                    Some(PolygonRepresentation::Polyline { .. })
+                ) {
+                    for &v in &face.vertices {
+                        curve_only[v as usize] = true;
+                    }
+                }
+            }
+            for &f in faces {
+                for &v in &mesh.faces[f].vertices {
+                    curve_only[v as usize] = false;
+                }
+            }
+        }
+        let mut map = vec![None; mesh.vertices.len()];
+        let mut all = Vec::with_capacity(mesh.vertices.len());
+        for p in 0..mesh.vertices.len() {
+            if !curve_only[p] {
+                map[p] = Some(all.len() as u32);
+                all.push(p as u32);
+            }
+        }
         return (all, map);
     }
     let mut map = vec![None; mesh.vertices.len()];

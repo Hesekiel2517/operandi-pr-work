@@ -346,6 +346,31 @@ fn a_batch_render_asks_the_app_for_one_picture_per_ticked_pass() {
         panic!()
     };
     assert_eq!(b.runs.len(), 1);
+    assert!(b.frames.is_empty(), "a still by default");
+    assert_eq!(b.pictures(), 1);
+    // Frames: every pass over a range, run by run, the frame in the name.
+    ok(&mut e, "operandi.pass.render start:-1 end:1 name:Shot");
+    let Some(render_passes::PassRequest::Render(b)) = e.anim.pass_requests.pop() else {
+        panic!()
+    };
+    assert_eq!(b.frames, [-1, 0, 1]);
+    assert_eq!(b.pictures(), 6);
+    assert_eq!(b.picture(4).0.label, "Plain");
+    assert_eq!(b.picture(4).1, Some(0));
+    assert_eq!(
+        b.path(std::path::Path::new("/r"), 0),
+        std::path::PathBuf::from("/r/Shot_Left_-0001.png")
+    );
+    assert_eq!(
+        b.path(std::path::Path::new("/r"), 5),
+        std::path::PathBuf::from("/r/Shot_Plain_0001.png")
+    );
+    ok(&mut e, "operandi.pass.render frames:true");
+    let Some(render_passes::PassRequest::Render(b)) = e.anim.pass_requests.pop() else {
+        panic!()
+    };
+    assert!(!b.frames.is_empty(), "the current range");
+    assert!(line(&mut e, "operandi.pass.render start:3 end:1").is_err());
     assert!(line(&mut e, "operandi.pass.render format:tif").is_err());
     for p in ["Left", "Plain"] {
         ok(
@@ -639,4 +664,151 @@ fn every_item_channel_can_join_a_group_not_only_keyable_ones() {
         render_passes::read(&e.scene, &ChannelAddr::item(a, "label")).as_deref(),
         Some("Hello there")
     );
+}
+
+// ------------------------------------------------------------ items (#188)
+
+fn items(e: &Editor, g: u64) -> Vec<u64> {
+    e.scene.pass_group(g).unwrap().items.clone()
+}
+
+#[test]
+fn items_join_and_leave_a_pass_group_one_undo_step_each() {
+    let (mut e, a, g) = scene();
+    e.dispatch(Command::NewMesh).unwrap();
+    let b = e.scene.active().unwrap().id;
+    let steps = e.history.undo.len();
+    ok(
+        &mut e,
+        &format!("operandi.passGroup.addItems items:{a},{b}"),
+    );
+    assert_eq!(items(&e, g), [a, b]);
+    assert_eq!(e.history.undo.len(), steps + 1);
+    // Membership alone adds no channel.
+    assert_eq!(e.scene.pass_group(g).unwrap().channels.len(), 2);
+    // Adding again keeps one entry each; names work as well as ids.
+    let name = e.scene.item(b).unwrap().name.clone();
+    ok(
+        &mut e,
+        &format!("operandi.passGroup.addItems items:{{{name}}}"),
+    );
+    assert_eq!(items(&e, g), [a, b]);
+    ok(&mut e, &format!("operandi.passGroup.removeItems items:{a}"));
+    assert_eq!(items(&e, g), [b]);
+    // Its channels stay unless asked.
+    assert_eq!(e.scene.pass_group(g).unwrap().channels.len(), 2);
+    e.dispatch(Command::Undo).unwrap();
+    assert_eq!(items(&e, g), [a, b]);
+    e.dispatch(Command::Redo).unwrap();
+    assert_eq!(items(&e, g), [b]);
+    // Nothing selected and nothing named: refused, nothing changes.
+    e.scene.selection.item = None;
+    e.scene.selection.also.clear();
+    assert!(line(&mut e, "operandi.passGroup.addItems").is_err());
+    assert!(line(&mut e, "operandi.passGroup.addItems items:99999").is_err());
+    assert_eq!(items(&e, g), [b]);
+    // The selection is the default.
+    e.scene.selection.item = Some(a);
+    ok(&mut e, "operandi.passGroup.addItems");
+    assert_eq!(items(&e, g), [b, a]);
+    ok(&mut e, "operandi.passGroup.removeItems all:true");
+    assert!(items(&e, g).is_empty());
+}
+
+#[test]
+fn removing_an_item_with_its_channels_puts_the_base_back() {
+    let (mut e, a, g) = scene();
+    ok(&mut e, &format!("operandi.passGroup.addItems items:{a}"));
+    ok(&mut e, "operandi.pass.activate pass:Left");
+    assert_eq!(x(&e, a), -5.);
+    ok(
+        &mut e,
+        &format!("operandi.passGroup.removeItems items:{a} channels:true"),
+    );
+    let group = e.scene.pass_group(g).unwrap();
+    assert!(group.items.is_empty() && group.channels.is_empty());
+    assert!(group.passes.iter().all(|p| p.values.is_empty()));
+    // The pass stays active; the channel it overrode is back at its base.
+    assert_eq!(x(&e, a), 1.);
+    e.dispatch(Command::Undo).unwrap();
+    assert_eq!(x(&e, a), -5.);
+    assert_eq!(items(&e, g), [a]);
+}
+
+#[test]
+fn add_items_can_bring_channels_and_create_takes_items() {
+    let mut e = Editor::default();
+    e.dispatch(Command::NewMesh).unwrap();
+    let a = e.scene.active().unwrap().id;
+    ok(
+        &mut e,
+        &format!("operandi.passGroup.create name:Shots channels:{a}:pos.X items:{a}"),
+    );
+    let g = e.scene.current_pass_group().unwrap().id;
+    assert_eq!(items(&e, g), [a]);
+    ok(
+        &mut e,
+        &format!("operandi.passGroup.addItems items:{a} channels:visible,pos.X,noSuchChannel"),
+    );
+    // Known channels join once; unknown names are skipped.
+    let chans: Vec<String> = e
+        .scene
+        .pass_group(g)
+        .unwrap()
+        .channels
+        .iter()
+        .map(|c| c.text())
+        .collect();
+    assert_eq!(chans, [format!("{a}:pos.X"), format!("{a}:visible")]);
+}
+
+#[test]
+fn deleting_an_item_takes_it_out_of_pass_groups() {
+    let (mut e, a, g) = scene();
+    e.dispatch(Command::NewMesh).unwrap();
+    let b = e.scene.active().unwrap().id;
+    ok(
+        &mut e,
+        &format!("operandi.passGroup.addItems items:{a},{b}"),
+    );
+    e.scene.selection.item = Some(b);
+    ok(&mut e, &format!("item.delete item:{b}"));
+    assert_eq!(items(&e, g), [a]);
+}
+
+#[test]
+fn passes_from_items_fill_and_use_the_group_items() {
+    let mut e = Editor::default();
+    let mut ids = Vec::new();
+    for _ in 0..2 {
+        e.dispatch(Command::NewMesh).unwrap();
+        ids.push(e.scene.active().unwrap().id);
+    }
+    ok(
+        &mut e,
+        &format!("operandi.pass.fromItems items:{},{}", ids[0], ids[1]),
+    );
+    let g = e.scene.current_pass_group().unwrap().id;
+    assert_eq!(items(&e, g), ids);
+    // Nothing selected: the group's own items are used.
+    e.scene.selection.item = None;
+    e.scene.selection.also.clear();
+    ok(&mut e, "operandi.pass.fromItems");
+    assert_eq!(e.scene.pass_group(g).unwrap().passes.len(), 2);
+}
+
+#[test]
+fn pass_items_save_and_reopen_at_version_78() {
+    let (mut e, a, _) = scene();
+    let bytes = persistence::encode(&e.scene).unwrap();
+    // No items: the older number stays.
+    assert!(version(&bytes) < 78);
+    ok(&mut e, &format!("operandi.passGroup.addItems items:{a}"));
+    let bytes = persistence::encode(&e.scene).unwrap();
+    assert_eq!(version(&bytes), 78);
+    let back = persistence::decode(&bytes).unwrap();
+    assert_eq!(back.render_passes, e.scene.render_passes);
+    let mut doc: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    doc["version"] = 77.into();
+    assert!(persistence::decode(&serde_json::to_vec(&doc).unwrap()).is_err());
 }

@@ -106,7 +106,7 @@ pub fn edges_from(
     shown: impl Fn((u32, u32)) -> bool,
 ) -> (Vec<(u32, u32)>, bool) {
     let (edges, no_outline) = match mode {
-        Mode::Edge => (c.edges.clone(), false),
+        Mode::Edge => (c.edges.to_vec(), false),
         Mode::Vertex => {
             let mut picked = vec![false; mesh.vertices.len()];
             for &v in &c.vertices {
@@ -261,14 +261,14 @@ impl Editor {
             sources += c.count(from);
             let mut converted = c.clone();
             if target == Mode::Vertex {
-                converted.vertices = points_from(mesh, from, &c, shown_point);
+                converted.vertices = points_from(mesh, from, &c, shown_point).into();
                 made += converted.vertices.len();
             } else {
                 let (edges, whole) =
                     edges_from(mesh, from, &c, |(a, b)| shown_point(a) && shown_point(b));
                 no_outline |= whole;
                 made += edges.len();
-                converted.edges = edges;
+                converted.edges = edges.into();
             }
             self.scene.selection.put_components(id, converted);
         }
@@ -431,9 +431,9 @@ mod tests {
     }
     fn sel(vertices: &[u32], edges: &[(u32, u32)], faces: &[u32]) -> ComponentSelection {
         ComponentSelection {
-            vertices: vertices.to_vec(),
-            edges: edges.to_vec(),
-            faces: faces.to_vec(),
+            vertices: vertices.to_vec().into(),
+            edges: edges.to_vec().into(),
+            faces: faces.to_vec().into(),
         }
     }
 

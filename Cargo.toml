@@ -1,9 +1,9 @@
 [workspace]
-members = ["crates/operandi-core", "crates/operandi-uv", "crates/operandi-remesh", "crates/operandi-alembic", "crates/operandi-app", "crates/operandi-mcp", "crates/operandi-layout", "crates/operandi-cycles", "crates/operandi-preset-convert", "crates/operandi-usd", "crates/operandi-paint", "crates/operandi-files", "crates/operandi-python", "crates/operandi-icon-studio"]
+members = ["crates/operandi-core", "crates/operandi-uv", "crates/operandi-remesh", "crates/operandi-alembic", "crates/operandi-app", "crates/operandi-mcp", "crates/operandi-layout", "crates/operandi-cycles", "crates/operandi-preset-convert", "crates/operandi-usd", "crates/operandi-paint", "crates/operandi-physics","crates/operandi-files", "crates/operandi-python", "crates/operandi-icon-studio"]
 resolver = "2"
 # Vendored third-party crates used as path dependencies, not ours to lint
 # or test (vendor/craft-psd/OPERANDI.md).
-exclude = ["vendor/craft-psd", "vendor/vdb-rs"]
+exclude = ["vendor/craft-psd", "vendor/eframe", "vendor/vdb-rs"]
 
 [workspace.dependencies]
 glam = { version = "0.30", features = ["serde"] }
@@ -13,8 +13,21 @@ serde_json = { version = "1", features = ["float_roundtrip"] }
 # Our copy of egui-winit 0.33.3 with one patch: it reports whether a digit
 # came from the keypad or the main row (egui merges them). See
 # vendor/egui-winit/OPERANDI-PATCH.md. Re-apply when upgrading eframe.
+#
+# Our copy of eframe 0.33.3 with one patch: on macOS a window move (sent
+# while the left or top edge is dragged) no longer ends the resize, so the
+# picture stays in step with the window edge (#748). See
+# vendor/eframe/OPERANDI-PATCH.md. Re-apply when upgrading eframe.
+#
+# Our copy of rfd 0.17.2 with one patch: a file panel that answers OK
+# without a usable file (an online-only Dropbox file on macOS) reads as no
+# answer instead of panicking inside the panel's callback, which crashed the
+# app (2026-11-29). See vendor/rfd/OPERANDI-PATCH.md. Re-apply when
+# upgrading rfd.
 [patch.crates-io]
+eframe = { path = "vendor/eframe" }
 egui-winit = { path = "vendor/egui-winit" }
+rfd = { path = "vendor/rfd" }
 
 # Debug and test builds carry no debug info. On macOS every compile with
 # debug info left its object files behind in the build folder (2.6 GB for a

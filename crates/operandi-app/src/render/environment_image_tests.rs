@@ -1,6 +1,6 @@
 //! HDRI environment stage 1: Load Image…, Clear Image and Rotation on an
 //! environment, through the commands their controls run.
-use super::*;
+use crate::*;
 
 /// A tiny picture on disk (PNG: the app reads its size with `image`).
 fn picture(name: &str) -> std::path::PathBuf {
@@ -152,7 +152,7 @@ fn hdr_dropped_on_empty_view_space_becomes_the_environment() {
 /// picture (it was a Backdrop before).
 #[test]
 fn hdr_dropped_on_a_mesh_is_a_texture() {
-    let mut a = super::tests::box_app();
+    let mut a = crate::tests::box_app();
     let view = Rect::from_min_size(Pos2::ZERO, vec2(400., 300.));
     a.corner.areas.insert(a.active_view, view);
     a.viewport_rect = view;

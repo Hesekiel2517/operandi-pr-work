@@ -170,6 +170,7 @@
           },
           {
             "command": "operandi.paint.maskClear",
+            "compactIcon": "mask-clear",
             "label": "Clear Mask",
             "tooltip": "Clear Mask \u00b7 operandi.paint.maskClear"
           }
@@ -182,6 +183,7 @@
         "controls": [
           {
             "command": "operandi.paint.maskBakeFalloff",
+            "compactIcon": "mask-bake-falloff",
             "label": "Bake Falloff",
             "tooltip": "Bake Falloff \u00b7 operandi.paint.maskBakeFalloff\nThe active falloff becomes the mask."
           }

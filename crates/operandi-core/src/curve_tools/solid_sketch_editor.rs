@@ -264,11 +264,17 @@ impl Editor {
         let stored = crate::solid_sketch_store::stored(&item.mesh);
         let mirror = crate::solid_sketch_symmetry::SketchMirror::of(self.active_symmetry());
         let (base, mut sketch, current, resumed) = match stored.filter(|_| resume) {
-            // Picking it up again rebuilds only the sketch's own polygons;
-            // the layer's other geometry stays (Jason, #128, overriding
-            // spec 5.5's "the layer's other polygons go"; SS-Q17).
+            // Picking it up again rebuilds only the sketch's own polygons
+            // from the nodes; the layer's other geometry stays (#128,
+            // Jason 2026-11-29, overriding spec 5.5).
             Some(data) => {
-                let base = crate::solid_sketch_store::without_sketch(&item.mesh, &data)?;
+                let made = crate::solid_sketch_store::sketch_polygons(&item.mesh, &data);
+                let mut base = if made.is_empty() {
+                    Mesh::clone(&item.mesh)
+                } else {
+                    crate::delete_geometry(&item.mesh, &made, &[])?
+                };
+                base.attributes.solid_sketch = None;
                 options.subdiv = data.options.subdiv;
                 options.auto_align = data.options.auto_align;
                 options.auto_merge = data.options.auto_merge;

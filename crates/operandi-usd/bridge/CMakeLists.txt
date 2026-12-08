@@ -20,6 +20,7 @@ file(GLOB PYTHON_INCLUDE_DIR LIST_DIRECTORIES true ${LIBRARY_PACK}/python/includ
 
 add_library(operandi_usd SHARED
   operandi_usd.cpp
+  operandi_usd_check.cpp
   operandi_usd_read.cpp
   operandi_usd.h
   blender/blender_usd.hh

@@ -122,7 +122,7 @@ pub(super) const COMMANDS: &[Entry] = &[
     action("Falloff", Tools, "Sets the spatial falloff.")
         .operandi()
         .args(&[arg("type", ArgType::Choice(&["none", "linear", "cylinder", "radial", "airbrush", "screen", "element", "noise", "curvature", "vertex map", "selection", "soft selection", "lasso", "path", "image", "coplanar", "random"]), N)])
-        .example("falloff none").ui(),
+        .example("falloff none").tool(),
     script("falloff.vertexMap", Tools, "Adds a Vertex Map falloff (tool.set falloff.vertexMap on).")
         .args(&[
             opt("mode", ArgType::Choice(&["magnitude", "component"]), N, Some("magnitude")),
@@ -255,19 +255,12 @@ pub(super) const COMMANDS: &[Entry] = &[
         .operandi()
         .args(&[arg("axis", ArgType::Choice(&["off", "x", "y", "z"]), N)])
         .example("symmetry off").ui(),
-    action("Action Center", Tools, "Sets the action centre (element then picks, and screen places, on each press with a transform tool on).")
+    // The choices are the Action Center table's (action_center_modes.rs).
+    action("Action Center", Tools, "Sets the action centre: a named mode (both its centre and its axis), or center <rule> / axis <rule> for one part. Element then picks, and screen places, on each press with a transform tool on.")
         .operandi()
         .args(&[arg(
             "center",
-            ArgType::Choice(&[
-                "automatic",
-                "selection",
-                "selection auto axis",
-                "origin",
-                "local",
-                "element",
-                "screen",
-            ]),
+            ArgType::Choice(&crate::ACTION_CENTER_PHRASES),
             N,
         )])
         .example("action center origin").ui(),

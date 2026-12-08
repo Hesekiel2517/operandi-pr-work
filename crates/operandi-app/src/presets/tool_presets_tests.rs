@@ -2,9 +2,9 @@
 //! script ids start the same row as the buttons, Flare's button is built,
 //! Flip It's buttons open their axis dialog, and the Weld row's snap
 //! radius is Weld's.
-use super::tests::{draw, pointer};
-use super::toolbox_form_tests::button_by_line;
-use super::*;
+use crate::tests::{draw, pointer};
+use crate::toolbox_form_tests::button_by_line;
+use crate::*;
 use egui::accesskit::{self, Role};
 
 const SIZE: Vec2 = vec2(1440., 1600.);
@@ -46,7 +46,7 @@ fn choose(a: &mut Operandi, c: &Context, role: Role, name: &str) {
 
 /// A 2 m box in Vertex mode.
 fn box_in(mode: Mode) -> Operandi {
-    let mut a = super::tests::box_app();
+    let mut a = crate::tests::box_app();
     a.run(Command::Mode(mode));
     a.editor.history.undo.clear();
     a

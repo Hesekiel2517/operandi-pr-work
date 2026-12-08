@@ -21,8 +21,8 @@
 //! store is session-only in the current core, so nothing is written to user or
 //! global preset storage. No native input, focus, display-scale, restart
 //! persistence or name-collision claim is made in this module.
-use super::tests::{draw, key, pointer};
-use super::*;
+use crate::tests::{draw, key, pointer};
+use crate::*;
 use egui::accesskit::{self, Role, Toggled};
 use operandi_core::SmoothShiftParameters;
 
@@ -76,7 +76,7 @@ fn cube() -> Operandi {
     a.run(Command::Apply);
     a.run(Command::Drop);
     a.editor.scene.selection.mode = Mode::Polygon;
-    a.editor.scene.selection.faces = vec![0];
+    a.editor.scene.selection.faces = vec![0].into();
     a.category = toolbox::Category::Polygon;
     a.camera.view = View::Perspective;
     a.frame(false);
@@ -269,7 +269,10 @@ fn displayed(a: &mut Operandi, ctx: &Context) -> Displayed {
         .iter()
         .filter(|n| n.role() == Role::ComboBox && rect(n).top() >= below)
         // Not Item Transform's Reset / Freeze action menus.
-        .filter(|n| n.value() != Some(crate::item_transform_ui::MENU_TEXT))
+        .filter(|n| {
+            !n.value()
+                .is_some_and(|v| crate::item_transform_ui::MENU_TEXTS.contains(&v))
+        })
         .filter_map(text)
         .collect();
     assert_eq!(combos.len(), 1, "one States popup button: {combos:?}");
@@ -333,7 +336,10 @@ fn choose_state(a: &mut Operandi, ctx: &Context, entry: &str) {
         .iter()
         .filter(|n| n.role() == Role::ComboBox && rect(n).top() >= below)
         // Not Item Transform's Reset / Freeze action menus.
-        .filter(|n| n.value() != Some(crate::item_transform_ui::MENU_TEXT))
+        .filter(|n| {
+            !n.value()
+                .is_some_and(|v| crate::item_transform_ui::MENU_TEXTS.contains(&v))
+        })
         .map(rect)
         .collect();
     assert_eq!(combo.len(), 1, "one States popup button");
@@ -601,7 +607,10 @@ fn choose_listed(a: &mut Operandi, ctx: &Context, known: &[&str], listed: &[&str
         .iter()
         .filter(|n| n.role() == Role::ComboBox && rect(n).top() >= below)
         // Not Item Transform's Reset / Freeze action menus.
-        .filter(|n| n.value() != Some(crate::item_transform_ui::MENU_TEXT))
+        .filter(|n| {
+            !n.value()
+                .is_some_and(|v| crate::item_transform_ui::MENU_TEXTS.contains(&v))
+        })
         .map(rect)
         .collect();
     assert_eq!(combo.len(), 1, "one States popup button");
@@ -885,7 +894,10 @@ fn inspect_states(a: &mut Operandi, ctx: &Context, known: &[&str], listed: &[&st
         .iter()
         .filter(|n| n.role() == Role::ComboBox && rect(n).top() >= below)
         // Not Item Transform's Reset / Freeze action menus.
-        .filter(|n| n.value() != Some(crate::item_transform_ui::MENU_TEXT))
+        .filter(|n| {
+            !n.value()
+                .is_some_and(|v| crate::item_transform_ui::MENU_TEXTS.contains(&v))
+        })
         .map(rect)
         .collect();
     assert_eq!(combo.len(), 1, "one States popup button");

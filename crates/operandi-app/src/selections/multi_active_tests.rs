@@ -1,6 +1,6 @@
 //! Multiple active meshes (operandi-core multi_active.rs): every selected
 //! mesh picks, selects and lassos its own components in the viewport.
-use super::*;
+use crate::*;
 use operandi_core::cube_geometry;
 
 /// Two cubes side by side seen from the front, both selected (`left`

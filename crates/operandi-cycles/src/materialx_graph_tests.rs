@@ -42,7 +42,7 @@ const NOISE_GLOW: &str = r#"<?xml version="1.0"?>
 
 /// A square at z = 0.5 facing the camera with `mtlx` on top of its shader
 /// tree, as `.mtlx` import puts it.
-fn square(mtlx: &str) -> Scene {
+pub(crate) fn square(mtlx: &str) -> Scene {
     let mut scene = Scene::default();
     scene.new_mesh().unwrap();
     let item = scene.items.last_mut().unwrap();
@@ -126,4 +126,58 @@ fn an_import_with_nothing_selected_reaches_the_render() {
     let meshes = scene_meshes(&e.scene).unwrap();
     let sh = meshes[0].shader.as_ref().expect("not the clay");
     assert!(sh.node_graph.is_some(), "the graph reaches the render");
+}
+
+/// A colour map and a roughness from a noise: not simple (the noise), so
+/// it imports as a graph.
+pub(crate) const MAPPED_NOISE: &str = r#"<?xml version="1.0"?>
+<materialx version="1.39">
+  <image name="bc" type="color3">
+    <input name="file" type="filename" value="/textures/leather_bc.png" colorspace="srgb_texture" />
+  </image>
+  <position name="pos" type="vector3" />
+  <noise3d name="noise" type="float">
+    <input name="position" type="vector3" nodename="pos" />
+  </noise3d>
+  <open_pbr_surface name="s" type="surfaceshader">
+    <input name="base_color" type="color3" nodename="bc" />
+    <input name="base_metalness" type="float" value="0.25" />
+    <input name="specular_roughness" type="float" nodename="noise" />
+  </open_pbr_surface>
+  <surfacematerial name="Leather" type="material">
+    <input name="surfaceshader" type="surfaceshader" nodename="s" />
+  </surfacematerial>
+</materialx>"#;
+
+#[test]
+fn a_materialx_graph_s_simple_inputs_reach_the_snapshot_s_flat_form() {
+    // Storm drew Apple's baseball glove (a graph material) plain grey:
+    // the flat form a snapshot carries took only the layers' values.
+    use operandi_core::render_snapshot::Param;
+    let scene = square(MAPPED_NOISE);
+    let meshes = scene_meshes(&scene).unwrap();
+    let view = View::perspective(DVec3::new(0., 0., 4.), DVec3::X, DVec3::Y, -DVec3::Z, 0.4);
+    let settings = final_settings(&scene, 16, 16, view, &[]);
+    let s = snapshot::snapshot(&scene, &meshes, &settings, &["combined".into()]);
+    let m = &s.materials[s.meshes[0].material];
+    let Some(Param::Image(base)) = m.openpbr.get("base_color") else {
+        panic!("base_color isn't an image read: {:?}", m.openpbr)
+    };
+    assert_eq!(base.image, "/textures/leather_bc.png");
+    assert_eq!(
+        (base.channel.as_str(), base.colour_space.as_str()),
+        ("rgb", "srgb")
+    );
+    assert!(
+        s.images
+            .iter()
+            .any(|i| i.path == "/textures/leather_bc.png")
+    );
+    assert_eq!(m.openpbr.get("base_metalness"), Some(&Param::Number(0.25)));
+    // The noise has no flat form: a number, and the material approximate.
+    assert!(matches!(
+        m.openpbr.get("specular_roughness"),
+        Some(Param::Number(_))
+    ));
+    assert!(m.approximate);
 }

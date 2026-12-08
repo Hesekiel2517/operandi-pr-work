@@ -2,9 +2,9 @@
 //! painting builds only. Every row is a `pref.value painting.<name>`
 //! preference, so rows and commands are one path (UIC-164). Not saved
 //! between sessions yet (provisional, PNT-Q06).
-use super::*;
 use crate::preferences::Page;
 use crate::prefs_commands::Pref;
+use crate::*;
 use operandi_core::channels::{ChannelType, ChannelValue};
 use operandi_core::paint_tips::TipChoice;
 
@@ -204,7 +204,7 @@ pub(crate) static PAINTING_PREFS: &[Pref] = &[
 ];
 
 impl Operandi {
-    pub(super) fn images_painting_page(&mut self, ui: &mut egui::Ui) {
+    pub(crate) fn images_painting_page(&mut self, ui: &mut egui::Ui) {
         use crate::form::{Unit, rows};
         let d = crate::painting::PaintingPrefs::default();
         let p = &mut self.painting.prefs;
@@ -260,7 +260,7 @@ impl Operandi {
         });
     }
 
-    pub(super) fn default_tools_page(&mut self, ui: &mut egui::Ui) {
+    pub(crate) fn default_tools_page(&mut self, ui: &mut egui::Ui) {
         let d = crate::painting::PaintingPrefs::default();
         let p = &mut self.painting.prefs;
         crate::form::rows::section(ui, "Default Tools", false, |ui| {
@@ -277,7 +277,7 @@ impl Operandi {
     }
 
     /// Reset (a page's Reset button and Reset Preferences…).
-    pub(super) fn reset_painting_prefs(&mut self, page: Page) {
+    pub(crate) fn reset_painting_prefs(&mut self, page: Page) {
         let d = crate::painting::PaintingPrefs::default();
         let p = &mut self.painting.prefs;
         match page {

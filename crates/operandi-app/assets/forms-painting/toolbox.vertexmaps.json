@@ -43,6 +43,7 @@
     },
     {
       "command": "sculpt.liveWeightEdit",
+      "compactIcon": "live-deformers",
       "label": "Live Deformers",
       "look": "check",
       "tooltip": "sculpt.liveWeightEdit \u00b7 update what the map drives during a stroke; off updates on release"

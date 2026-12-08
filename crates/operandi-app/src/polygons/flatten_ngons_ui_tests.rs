@@ -1,7 +1,7 @@
 //! Synthetic app routing checks; native interaction and display remain pending.
-use super::tests::{draw, key, pointer};
-use super::toolbox_form_tests::button_by_line;
-use super::*;
+use crate::tests::{draw, key, pointer};
+use crate::toolbox_form_tests::button_by_line;
+use crate::*;
 
 const ACTION: &str = "@ppi_flatten_ngons.py";
 fn app() -> Operandi {
@@ -30,8 +30,8 @@ fn app() -> Operandi {
         ..Default::default()
     };
     a.editor.scene.selection.mode = Mode::Polygon;
-    a.editor.scene.selection.faces = vec![0];
-    a.editor.scene.selection.vertices = vec![2];
+    a.editor.scene.selection.faces = vec![0].into();
+    a.editor.scene.selection.vertices = vec![2].into();
     a.editor.synchronize_identities().unwrap();
     a.category = toolbox::Category::Polygon;
     a

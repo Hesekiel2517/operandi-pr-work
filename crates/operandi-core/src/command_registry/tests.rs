@@ -210,9 +210,32 @@ fn headless_entries_carry_their_arguments() {
     // operandi.muscle.* commands, the three skin influence commands (MU-61,
     // MU-62, MU-64), operandi.muscle.addBodyMuscles and .mirror (MU-80,
     // MU-82), the 29 render pass commands (#102), the falloff rows'
-    // meshop.falloffLinkSet and meshop.falloffMove (#118) and
-    // operandi.acs.controllerTurn (ACS3 port phase 2).
-    assert_eq!(crate::command_exec::specs().count(), 408);
+    // meshop.falloffLinkSet and meshop.falloffMove (#118),
+    // operandi.acs.controllerTurn, .controllerMove, .ikfk, .controllerScale
+    // and .panelSet (ACS3 port phase 2),
+    // operandi.render.rendererSetting (Hydra H2),
+    // operandi.passGroup.addItems / removeItems (#188), cable.simulate,
+    // cable.assignSlots,
+    // operandi.kit.panelGet, operandi.item.list (kit Python parts),
+    // operandi.groups.* (4), operandi.scene.snapshot and
+    // operandi.scene.sample and operandi.itemGroup.add/remove (exporters),
+    // operandi.curveDeformer.setCurve / clearCurve / query (curve items),
+    // operandi.cage.add / bind / query (Cage Deformer),
+    // operandi.acs.animSpace and the five operandi.acs.space* commands
+    // (ACS3 space switching).
+    // operandi.acs.meshAssign / meshUnassign / unbind / bindFromMap /
+    // bindMap / bindCopy / bindTransfer / mirrorWeights / optimize /
+    // selectDeforming (ACS3 bind tools), operandi.acs.rigidAttach /
+    // detach / proxyAutoSetup / boxProxyAutoSetup / resolutionAdd /
+    // resolutionRemove / resolutionRename / resolutionSet /
+    // resolutionAssign / resolutionUnassign (ACS3 attachments),
+    // operandi.acs.retarget* (9) and presetSave / presetLoad (ACS3 phase 3).
+    // operandi.shader.create (kit materials). operandi.acs.mergeRigid
+    // (ACS3 leftovers batch 3). selop.group / ungroup and
+    // meshop.falloffGroup / falloffUngroup (group rows from scripts).
+    // operandi.physics.* (11, physics handoff stages 0 and 1), and
+    // operandi.channel.applyPreset (Properties presets).
+    assert_eq!(crate::command_exec::specs().count(), 488);
 }
 
 #[test]

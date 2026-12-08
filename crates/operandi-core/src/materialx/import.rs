@@ -323,16 +323,36 @@ impl Scope<'_> {
                     other => other,
                 })
             }
-            "add" => {
+            "add" | "subtract" => {
+                let subtract = node.category == "subtract";
                 let a = self.need(node, "in1", &[0.])?;
                 let b = self.need(node, "in2", &[0.])?;
                 let (mut img, c) = match (a, b) {
                     (Src::Const(_), Src::Const(_)) => return self.arithmetic(node, size),
-                    (Src::Const(c), img) | (img, Src::Const(c)) => (img, c),
+                    (img, Src::Const(c)) if subtract => (img, c.iter().map(|v| -v).collect()),
+                    (Src::Const(c), img) | (img, Src::Const(c)) if !subtract => (img, c),
                     _ => return Err(refuse(node)),
                 };
                 let c = fit(c, 3);
                 let i = img.single_mut().ok_or_else(|| refuse(node))?;
+                // A picture read as 2x − 1 is a tangent-space normal map,
+                // as UsdUVTexture's scale 2 and bias −1 are (above): the
+                // way MaterialX graphs from USD tools decode normals.
+                let near = |x: f64, y: f64| (x - y).abs() < 1e-6;
+                if i.normal.is_none()
+                    && i.channel.is_none()
+                    && !i.invert
+                    && !i.negate.iter().any(|n| *n)
+                    && near(i.scale, 2.)
+                    && c.iter().all(|v| near(*v, -1.))
+                {
+                    i.scale = 1.;
+                    i.normal = Some(1.);
+                    return Ok(img);
+                }
+                if subtract {
+                    return Err(refuse(node));
+                }
                 // 1 − v on the negated channels finishes a flip.
                 let fits = (0..3).all(|k| c[k] == if i.negate[k] { 1. } else { 0. });
                 if !i.negate.iter().any(|n| *n) || !fits {
@@ -698,6 +718,77 @@ pub fn surface(doc: &Document, material: Option<&str>, folder: &Path) -> Result<
         }
     }
     out.notes.extend(notes);
+    Ok((name, out))
+}
+
+/// [`surface`] as far as simple chains read it: a surface input (or the
+/// displacement) whose network isn't simple is left at its default and
+/// named in a note, rather than refusing the whole material. For
+/// renderers that take only flat values and image reads (the Hydra kit's
+/// render snapshot form); never for import, where such a material stays
+/// a graph.
+pub fn surface_partial(
+    doc: &Document,
+    material: Option<&str>,
+    folder: &Path,
+) -> Result<(String, Surface)> {
+    let first = match surface(doc, material, folder) {
+        Ok(read) => return Ok(read),
+        Err(e) => e,
+    };
+    let mats = materials(doc);
+    let mat = match material {
+        Some(name) => mats.iter().find(|m| m.name == name).copied(),
+        None => mats.first().copied(),
+    };
+    let Some(mat) = mat else { return Err(first) };
+    let target = |name: &str| {
+        mat.input(name)
+            .and_then(|p| p.nodename.clone())
+            .and_then(|n| doc.elements.iter().position(|e| e.name == n))
+    };
+    let Some(shader) = target("surfaceshader") else {
+        return Err(first);
+    };
+    // Whether a port reads as a simple chain on its own.
+    let readable = |port: &Port| {
+        let mut scratch = Vec::new();
+        let mut scope = Scope {
+            doc,
+            graph: None,
+            interface: None,
+            folder,
+            notes: &mut scratch,
+            depth: 0,
+        };
+        scope.port(port).is_ok()
+    };
+    let mut edited = doc.clone();
+    let mut left_out = Vec::new();
+    edited.elements[shader].inputs.retain(|port| {
+        let keep = readable(port);
+        if !keep {
+            left_out.push(port.name.clone());
+        }
+        keep
+    });
+    if let Some(d) = target("displacementshader")
+        && !doc.elements[d].inputs.iter().all(readable)
+    {
+        left_out.push("displacement".into());
+        if let Some(m) = edited.elements.iter_mut().find(|e| e.name == mat.name) {
+            m.inputs.retain(|p| p.name != "displacementshader");
+        }
+    }
+    if left_out.is_empty() {
+        return Err(first);
+    }
+    let (name, mut out) = surface(&edited, Some(&mat.name), folder).map_err(|_| first)?;
+    out.notes.push(format!(
+        "{}: left at its default (no flat form): {}",
+        mat.name,
+        left_out.join(", ")
+    ));
     Ok((name, out))
 }
 

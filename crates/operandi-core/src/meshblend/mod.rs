@@ -8,6 +8,7 @@
 //! B0, 2026-11-24), gated by the ST-10 topology check ([`check`]).
 pub mod check;
 pub mod commands;
+pub mod corpus;
 pub mod evaluate;
 pub mod op;
 pub mod recipe;

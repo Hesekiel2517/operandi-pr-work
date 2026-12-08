@@ -16,10 +16,10 @@
 //! - Export Pie writes one file with the pie and every sub-pie it reaches
 //!   (UIC-312); Import Pie reads it, asking first when an id is taken
 //!   (rename keeps both, replace overwrites the user's copy).
-use super::*;
 use crate::form::command_form::{self as cf, Control, Form, FormRef, FormStore, IconMode, Style};
 use crate::pie_menu::{self, Entry, Pie, SLOTS};
 use crate::workbench::{bound, control_name, index_arg, word};
+use crate::*;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
@@ -181,10 +181,13 @@ fn free_id(id: &str, taken: &dyn Fn(&str) -> bool) -> String {
 impl Operandi {
     /// A pie by id (or a shipped pie's old action name): a form with style
     /// pie, the user's copy over the shipped one, or the Layouts pie.
-    pub(super) fn pie_named(&self, id: &str) -> Option<Pie> {
+    pub(crate) fn pie_named(&self, id: &str) -> Option<Pie> {
         let id = pie_menu::pie_id(id).unwrap_or_else(|| id.trim().to_owned());
         if id == pie_menu::LAYOUTS {
             return Some(self.layouts_pie());
+        }
+        if id == crate::window_pie::PIE {
+            return Some(self.windows_pie());
         }
         let form = self.forms.get(&id)?;
         (form.style == Style::Pie).then(|| pie_from_form(&self.forms, form))
@@ -200,6 +203,7 @@ impl Operandi {
             .filter(|id| self.forms.get(id).is_some_and(|f| f.style == Style::Pie))
             .map(str::to_owned)
             .chain(std::iter::once(pie_menu::LAYOUTS.to_owned()))
+            .chain(std::iter::once(crate::window_pie::PIE.to_owned()))
             .collect();
         ids.sort();
         ids
@@ -218,7 +222,7 @@ impl Operandi {
     }
 
     /// `operandi.pie.*` and the pie slot edits: one handler reads the line.
-    pub(super) fn pie_command(&mut self, name: &str, rest: &str) {
+    pub(crate) fn pie_command(&mut self, name: &str, rest: &str) {
         match self.pie_run(&name.to_ascii_lowercase(), rest) {
             Ok(status) => self.status = status,
             Err(e) => {
@@ -478,7 +482,7 @@ impl Operandi {
     }
 
     /// Export Pie's save panel answered.
-    pub(super) fn export_pie_chosen(&mut self, path: PathBuf) {
+    pub(crate) fn export_pie_chosen(&mut self, path: PathBuf) {
         if let Some(id) = self.pie_edit.export.take() {
             self.execute(&format!(
                 "operandi.pie.export {id} filename:{}",
@@ -488,7 +492,7 @@ impl Operandi {
     }
 
     /// Import Pie's open panel answered.
-    pub(super) fn import_pie_chosen(&mut self, path: PathBuf) {
+    pub(crate) fn import_pie_chosen(&mut self, path: PathBuf) {
         self.execute(&format!(
             "operandi.pie.import {}",
             word(&path.to_string_lossy())
@@ -582,7 +586,7 @@ impl Operandi {
     /// Import Pie's question (UIC-97's confirmation frame): Rename keeps
     /// both, Replace overwrites, Cancel imports nothing. Each button runs
     /// the line with its answer.
-    pub(super) fn pie_import_dialog(&mut self, ctx: &Context) {
+    pub(crate) fn pie_import_dialog(&mut self, ctx: &Context) {
         let Some(pending) = self.pie_edit.import.clone() else {
             return;
         };

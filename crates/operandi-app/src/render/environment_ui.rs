@@ -11,8 +11,8 @@
 //!   only type with the daylight group live (ENV §3).
 //! - Fog rows grey by Fog Type: Start and End for Linear, Density for the
 //!   others, Base Altitude and Altitude Falloff for Layered.
-use super::*;
 use crate::unavailable::Gate;
+use crate::*;
 use operandi_core::environment::{
     Environment, EnvironmentEdit, EnvironmentFogType, EnvironmentMaterial, EnvironmentType,
     GradientColor, RayKind,
@@ -20,18 +20,18 @@ use operandi_core::environment::{
 use operandi_core::shader_tree::BlendMode;
 
 /// The Properties tab of an Environment item and of its material.
-pub(super) const ENVIRONMENT_TAB: &str = "Environment";
-pub(super) const ENVIRONMENT_MATERIAL_TAB: &str = "Environment Material";
-pub(super) const ENVIRONMENT_LAYER_TAB: &str = "Environment Layer";
+pub(crate) const ENVIRONMENT_TAB: &str = "Environment";
+pub(crate) const ENVIRONMENT_MATERIAL_TAB: &str = "Environment Material";
+pub(crate) const ENVIRONMENT_LAYER_TAB: &str = "Environment Layer";
 /// The Environment tab's sections under Intensity (HDRI stage 1).
-pub(super) const ENVIRONMENT_IMAGE_SECTION: &str = "Environment Image";
-pub(super) const ENVIRONMENT_VISIBILITY_SECTION: &str = "Environment Visibility";
+pub(crate) const ENVIRONMENT_IMAGE_SECTION: &str = "Environment Image";
+pub(crate) const ENVIRONMENT_VISIBILITY_SECTION: &str = "Environment Visibility";
 
 /// The `item.channel` line a Properties row of an environment runs
 /// (UIC-160/165): (tab, row label) to channel name. The Name rows run
 /// `item.name`, the Sun Light row `environment.light`.
 #[cfg(test)]
-pub(super) fn row_channel(tab: &str, label: &str) -> Option<&'static str> {
+pub(crate) fn row_channel(tab: &str, label: &str) -> Option<&'static str> {
     Some(match (tab, label) {
         (ENVIRONMENT_TAB, "Intensity") => "intensity",
         (ENVIRONMENT_TAB, "Visible to Camera") => "visCamera",
@@ -73,7 +73,7 @@ pub(super) fn row_channel(tab: &str, label: &str) -> Option<&'static str> {
 
 /// Which environment row the Shader Tree has selected.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum EnvironmentRow {
+pub(crate) enum EnvironmentRow {
     Item(u64),
     Material(u64),
     /// A texture layer under it (item id, layer id).
@@ -81,7 +81,7 @@ pub(super) enum EnvironmentRow {
 }
 
 impl EnvironmentRow {
-    pub(super) fn item(self) -> u64 {
+    pub(crate) fn item(self) -> u64 {
         match self {
             EnvironmentRow::Item(id) | EnvironmentRow::Material(id) => id,
             EnvironmentRow::Layer(id, _) => id,
@@ -90,7 +90,7 @@ impl EnvironmentRow {
 }
 
 impl Operandi {
-    pub(super) fn environment(&self, id: u64) -> Option<&Environment> {
+    pub(crate) fn environment(&self, id: u64) -> Option<&Environment> {
         self.editor
             .scene
             .item(id)
@@ -232,253 +232,156 @@ impl Operandi {
 
     /// ENV §7: Intensity, the four Visible to … switches, then the LPE
     /// label.
-    pub(super) fn environment_item_rows(&mut self, ui: &mut Ui, id: u64) {
+    pub(crate) fn environment_item_rows(&mut self, ui: &mut Ui, id: u64) {
         let Some(env) = self.environment(id).cloned() else {
             ui.weak("Select an environment");
             return;
         };
-        let idle = self.editor.session.live.is_none();
         crate::form::rows::section(ui, ENVIRONMENT_TAB, false, |ui| {
-            ui.gated_ui(
-                crate::unavailable::unless(idle, crate::unavailable::TOOL_ACTIVE),
-                |ui| {
-                    ui.spacing_mut().item_spacing.y = 2.;
-                    self.env_number(
-                        ui,
-                        id,
-                        "env-intensity",
-                        "Intensity",
-                        env.intensity,
-                        1.0,
-                        0.0..=1e6,
-                        "",
-                        1.0,
-                        EnvironmentEdit::Intensity,
-                    )
-                    .on_hover_text("Multiplies the environment's colour");
-                },
-            );
+            ui.scope(|ui| {
+                ui.spacing_mut().item_spacing.y = 2.;
+                self.env_number(
+                    ui,
+                    id,
+                    "env-intensity",
+                    "Intensity",
+                    env.intensity,
+                    1.0,
+                    0.0..=1e6,
+                    "",
+                    1.0,
+                    EnvironmentEdit::Intensity,
+                )
+                .on_hover_text("Multiplies the environment's colour");
+            });
         });
         crate::form::rows::section(ui, ENVIRONMENT_IMAGE_SECTION, false, |ui| {
-            ui.gated_ui(
-                crate::unavailable::unless(idle, crate::unavailable::TOOL_ACTIVE),
-                |ui| {
-                    ui.spacing_mut().item_spacing.y = 2.;
-                    self.environment_image_rows(ui, id, None);
-                },
-            );
+            ui.scope(|ui| {
+                ui.spacing_mut().item_spacing.y = 2.;
+                self.environment_image_rows(ui, id, None);
+            });
         });
         crate::form::rows::section(ui, ENVIRONMENT_VISIBILITY_SECTION, false, |ui| {
-            ui.gated_ui(
-                crate::unavailable::unless(idle, crate::unavailable::TOOL_ACTIVE),
-                |ui| {
-                    ui.spacing_mut().item_spacing.y = 2.;
-                    for (kind, label, tip) in [
-                        (RayKind::Camera, "Visible to Camera", "Seen behind objects"),
-                        (
-                            RayKind::Indirect,
-                            "Visible to Indirect Rays",
-                            "Lights the scene (GI)",
-                        ),
-                        (
-                            RayKind::Reflection,
-                            "Visible to Reflection Rays",
-                            "Seen in reflections",
-                        ),
-                        (
-                            RayKind::Refraction,
-                            "Visible to Refraction Rays",
-                            "Seen through glass",
-                        ),
-                    ] {
-                        self.env_check(ui, id, label, env.visible_to(kind), true, move |on| {
-                            EnvironmentEdit::Visible(kind, on)
-                        })
-                        .on_hover_text(format!(
-                            "{tip}. With several environments each ray sees the newest one \
-                         visible to it"
-                        ));
-                    }
-                    let key = Id::new(("env-lpe", id));
-                    let mut text: String =
-                        ui.data_mut(|d| d.get_temp(key).unwrap_or_else(|| env.lpe_label.clone()));
-                    crate::form::rows::status(!env.lpe_label.is_empty());
-                    let r = crate::option_row::row(ui, "Light Path Expression Label", |ui| {
-                        ui.add(TextEdit::singleline(&mut text).desired_width(ui.available_width()))
+            ui.scope(|ui| {
+                ui.spacing_mut().item_spacing.y = 2.;
+                for (kind, label, tip) in [
+                    (RayKind::Camera, "Visible to Camera", "Seen behind objects"),
+                    (
+                        RayKind::Indirect,
+                        "Visible to Indirect Rays",
+                        "Lights the scene (GI)",
+                    ),
+                    (
+                        RayKind::Reflection,
+                        "Visible to Reflection Rays",
+                        "Seen in reflections",
+                    ),
+                    (
+                        RayKind::Refraction,
+                        "Visible to Refraction Rays",
+                        "Seen through glass",
+                    ),
+                ] {
+                    self.env_check(ui, id, label, env.visible_to(kind), true, move |on| {
+                        EnvironmentEdit::Visible(kind, on)
                     })
-                    .inner
-                    .on_hover_text("Saved with the scene; renders don't use it yet");
-                    self.text_editors.insert(r.id);
-                    crate::numeric_tab::register(ui, &r, Some(&text));
-                    if r.changed() {
-                        ui.data_mut(|d| d.insert_temp(key, text.clone()));
+                    .on_hover_text(format!(
+                        "{tip}. With several environments each ray sees the newest one \
+                         visible to it"
+                    ));
+                }
+                let key = Id::new(("env-lpe", id));
+                let mut text: String =
+                    ui.data_mut(|d| d.get_temp(key).unwrap_or_else(|| env.lpe_label.clone()));
+                crate::form::rows::status(!env.lpe_label.is_empty());
+                let r = crate::option_row::row(ui, "Light Path Expression Label", |ui| {
+                    ui.add(TextEdit::singleline(&mut text).desired_width(ui.available_width()))
+                })
+                .inner
+                .on_hover_text("Saved with the scene; renders don't use it yet");
+                self.text_editors.insert(r.id);
+                crate::numeric_tab::register(ui, &r, Some(&text));
+                if r.changed() {
+                    ui.data_mut(|d| d.insert_temp(key, text.clone()));
+                }
+                if r.lost_focus() {
+                    ui.data_mut(|d| d.remove::<String>(key));
+                    if crate::numeric_tab::accepted(&r) && text.trim() != env.lpe_label {
+                        self.env_edit(id, EnvironmentEdit::LpeLabel(text.trim().to_owned()));
                     }
-                    if r.lost_focus() {
-                        ui.data_mut(|d| d.remove::<String>(key));
-                        if crate::numeric_tab::accepted(&r) && text.trim() != env.lpe_label {
-                            self.env_edit(id, EnvironmentEdit::LpeLabel(text.trim().to_owned()));
-                        }
-                    }
-                },
-            );
+                }
+            });
         });
     }
 
     /// ENV §7: the layer block, Environment Type, the colours and
     /// exponents, then the Physically-based Daylight and Environment Fog
     /// groups (collapsed).
-    pub(super) fn environment_material_rows(&mut self, ui: &mut Ui, id: u64) {
+    pub(crate) fn environment_material_rows(&mut self, ui: &mut Ui, id: u64) {
         let Some(env) = self.environment(id).cloned() else {
             ui.weak("Select an environment");
             return;
         };
         let m = (*env.material.settings).clone();
         let d = EnvironmentMaterial::default();
-        let idle = self.editor.session.live.is_none();
         ui.strong(ENVIRONMENT_MATERIAL_TAB);
         self.env_material_name_row(ui, id, &env.material.name);
         crate::form::rows::section(ui, "Layer", false, |ui| {
-            ui.gated_ui(
-                crate::unavailable::unless(idle, crate::unavailable::TOOL_ACTIVE),
-                |ui| {
-                    ui.spacing_mut().item_spacing.y = 2.;
-                    let layer = &env.material.layer;
-                    self.env_check(
-                        ui,
-                        id,
-                        "Enable",
-                        layer.enable,
-                        true,
-                        EnvironmentEdit::Enable,
-                    );
-                    self.env_check(
-                        ui,
-                        id,
-                        "Invert",
-                        layer.invert,
-                        false,
-                        EnvironmentEdit::Invert,
-                    );
-                    let blends: Vec<(BlendMode, &str)> =
-                        BlendMode::ALL.iter().map(|&b| (b, b.label())).collect();
-                    self.env_choice(
-                        ui,
-                        id,
-                        "Blend Mode",
-                        layer.blend,
-                        BlendMode::Normal,
-                        &blends,
-                        EnvironmentEdit::Blend,
-                    );
-                    self.env_number(
-                        ui,
-                        id,
-                        "env-opacity",
-                        "Opacity",
-                        layer.opacity,
-                        1.0,
-                        0.0..=100.0,
-                        " %",
-                        100.0,
-                        EnvironmentEdit::Opacity,
-                    );
-                    ui.weak("Effect: Environment Color").on_hover_text(
-                        "An Environment Material always sets the environment colour",
-                    );
-                },
-            );
+            ui.scope(|ui| {
+                ui.spacing_mut().item_spacing.y = 2.;
+                let layer = &env.material.layer;
+                self.env_check(
+                    ui,
+                    id,
+                    "Enable",
+                    layer.enable,
+                    true,
+                    EnvironmentEdit::Enable,
+                );
+                self.env_check(
+                    ui,
+                    id,
+                    "Invert",
+                    layer.invert,
+                    false,
+                    EnvironmentEdit::Invert,
+                );
+                let blends: Vec<(BlendMode, &str)> =
+                    BlendMode::ALL.iter().map(|&b| (b, b.label())).collect();
+                self.env_choice(
+                    ui,
+                    id,
+                    "Blend Mode",
+                    layer.blend,
+                    BlendMode::Normal,
+                    &blends,
+                    EnvironmentEdit::Blend,
+                );
+                self.env_number(
+                    ui,
+                    id,
+                    "env-opacity",
+                    "Opacity",
+                    layer.opacity,
+                    1.0,
+                    0.0..=100.0,
+                    " %",
+                    100.0,
+                    EnvironmentEdit::Opacity,
+                );
+                ui.weak("Effect: Environment Color")
+                    .on_hover_text("An Environment Material always sets the environment colour");
+            });
         });
         crate::form::rows::section(ui, "Environment Material", false, |ui| {
-            ui.gated_ui(
-                crate::unavailable::unless(idle, crate::unavailable::TOOL_ACTIVE),
-                |ui| {
-                    ui.spacing_mut().item_spacing.y = 2.;
-                    let kinds: Vec<(EnvironmentType, &str)> = EnvironmentType::ALL
-                        .iter()
-                        .map(|&k| (k, k.label()))
-                        .collect();
-                    self.env_choice(
-                        ui,
-                        id,
-                        "Environment Type",
-                        m.kind,
-                        d.kind,
-                        &kinds,
-                        EnvironmentEdit::Kind,
-                    );
-                    use EnvironmentType as T;
-                    let uses = |c: GradientColor| match m.kind {
-                        T::Constant => c == GradientColor::Zenith,
-                        T::TwoColor | T::Overcast => {
-                            matches!(c, GradientColor::Zenith | GradientColor::Nadir)
-                        }
-                        T::FourColor => true,
-                        T::Physical => false,
-                    };
-                    for (c, label, value, default) in [
-                        (GradientColor::Zenith, "Zenith Color", m.zenith, d.zenith),
-                        (GradientColor::Sky, "Sky Color", m.sky, d.sky),
-                        (GradientColor::Ground, "Ground Color", m.ground, d.ground),
-                        (GradientColor::Nadir, "Nadir Color", m.nadir, d.nadir),
-                    ] {
-                        ui.gated_ui(
-                            crate::unavailable::unless(
-                                uses(c),
-                                "Not used by this Environment Type",
-                            ),
-                            |ui| {
-                                self.env_color(ui, id, label, value, default, move |rgb| {
-                                    EnvironmentEdit::Color(c, rgb)
-                                });
-                            },
-                        );
-                    }
-                    ui.gated_ui(
-                        crate::unavailable::unless(
-                            m.kind == T::FourColor,
-                            "Set Environment Type to 4 Color Gradient first",
-                        ),
-                        |ui| {
-                            self.env_number(
-                                ui,
-                                id,
-                                "env-sky-exp",
-                                "Sky Exponent",
-                                m.sky_exponent,
-                                d.sky_exponent,
-                                0.0..=1e3,
-                                "",
-                                1.0,
-                                EnvironmentEdit::SkyExponent,
-                            )
-                            .on_hover_text("Shapes the blend from zenith to sky");
-                            self.env_number(
-                                ui,
-                                id,
-                                "env-gnd-exp",
-                                "Ground Exponent",
-                                m.ground_exponent,
-                                d.ground_exponent,
-                                0.0..=1e3,
-                                "",
-                                1.0,
-                                EnvironmentEdit::GroundExponent,
-                            )
-                            .on_hover_text("Shapes the blend from nadir to ground");
-                        },
-                    );
-                },
-            );
+            ui.scope(|ui| self.env_material_main_rows(ui, id, &m, &d));
         });
         crate::form::rows::section(ui, "Physically-based Daylight", true, |ui| {
             ui.gated_ui(
-                crate::unavailable::first([
-                    crate::unavailable::unless(idle, crate::unavailable::TOOL_ACTIVE),
-                    crate::unavailable::unless(
-                        m.kind == EnvironmentType::Physical,
-                        "Set Environment Type to Physically-based Daylight first",
-                    ),
-                ]),
+                crate::unavailable::unless(
+                    m.kind == EnvironmentType::Physical,
+                    "Set Environment Type to Physically-based Daylight first",
+                ),
                 |ui| {
                     ui.spacing_mut().item_spacing.y = 2.;
                     self.env_daylight_rows(ui, id, &m, &d);
@@ -486,14 +389,94 @@ impl Operandi {
             );
         });
         crate::form::rows::section(ui, "Environment Fog", true, |ui| {
+            ui.scope(|ui| {
+                ui.spacing_mut().item_spacing.y = 2.;
+                self.env_fog_rows(ui, id, &m, &d);
+            });
+        });
+    }
+
+    /// The Environment Material section's rows: the type, colours and
+    /// exponents of environment `id` (`m` its settings, `d` the defaults).
+    fn env_material_main_rows(
+        &mut self,
+        ui: &mut Ui,
+        id: u64,
+        m: &EnvironmentMaterial,
+        d: &EnvironmentMaterial,
+    ) {
+        ui.spacing_mut().item_spacing.y = 2.;
+        let kinds: Vec<(EnvironmentType, &str)> = EnvironmentType::ALL
+            .iter()
+            .map(|&k| (k, k.label()))
+            .collect();
+        self.env_choice(
+            ui,
+            id,
+            "Environment Type",
+            m.kind,
+            d.kind,
+            &kinds,
+            EnvironmentEdit::Kind,
+        );
+        use EnvironmentType as T;
+        let uses = |c: GradientColor| match m.kind {
+            T::Constant => c == GradientColor::Zenith,
+            T::TwoColor | T::Overcast => {
+                matches!(c, GradientColor::Zenith | GradientColor::Nadir)
+            }
+            T::FourColor => true,
+            T::Physical => false,
+        };
+        for (c, label, value, default) in [
+            (GradientColor::Zenith, "Zenith Color", m.zenith, d.zenith),
+            (GradientColor::Sky, "Sky Color", m.sky, d.sky),
+            (GradientColor::Ground, "Ground Color", m.ground, d.ground),
+            (GradientColor::Nadir, "Nadir Color", m.nadir, d.nadir),
+        ] {
             ui.gated_ui(
-                crate::unavailable::unless(idle, crate::unavailable::TOOL_ACTIVE),
+                crate::unavailable::unless(uses(c), "Not used by this Environment Type"),
                 |ui| {
-                    ui.spacing_mut().item_spacing.y = 2.;
-                    self.env_fog_rows(ui, id, &m, &d);
+                    self.env_color(ui, id, label, value, default, move |rgb| {
+                        EnvironmentEdit::Color(c, rgb)
+                    });
                 },
             );
-        });
+        }
+        ui.gated_ui(
+            crate::unavailable::unless(
+                m.kind == T::FourColor,
+                "Set Environment Type to 4 Color Gradient first",
+            ),
+            |ui| {
+                self.env_number(
+                    ui,
+                    id,
+                    "env-sky-exp",
+                    "Sky Exponent",
+                    m.sky_exponent,
+                    d.sky_exponent,
+                    0.0..=1e3,
+                    "",
+                    1.0,
+                    EnvironmentEdit::SkyExponent,
+                )
+                .on_hover_text("Shapes the blend from zenith to sky");
+                self.env_number(
+                    ui,
+                    id,
+                    "env-gnd-exp",
+                    "Ground Exponent",
+                    m.ground_exponent,
+                    d.ground_exponent,
+                    0.0..=1e3,
+                    "",
+                    1.0,
+                    EnvironmentEdit::GroundExponent,
+                )
+                .on_hover_text("Shapes the blend from nadir to ground");
+            },
+        );
     }
 
     fn env_material_name_row(&mut self, ui: &mut Ui, id: u64, name: &str) {
@@ -741,7 +724,7 @@ impl Operandi {
     /// a new scene), then each environment, newest (top-most, the one rays
     /// see first) at the top, with its texture layers above its
     /// Environment Material.
-    pub(super) fn environment_section_rows(
+    pub(crate) fn environment_section_rows(
         &self,
         rows: &mut Vec<tree_list::TreeRow<crate::shading_panel::ShaderKey>>,
         section: impl Fn(
@@ -868,7 +851,7 @@ impl Operandi {
     /// Click on an Environment Material or environment layer row: it alone
     /// is selected (§3.3). An Environment row goes through
     /// [`Self::click_environment_row`].
-    pub(super) fn select_environment_row(&mut self, row: EnvironmentRow) {
+    pub(crate) fn select_environment_row(&mut self, row: EnvironmentRow) {
         if let EnvironmentRow::Item(id) = row {
             self.click_environment_row(id, tree_list::ClickHow::Only);
             return;
@@ -882,7 +865,7 @@ impl Operandi {
     /// environment rows. The environments become the item selection (so
     /// item.* commands and Delete reach them); the Item List never shows
     /// them (§1).
-    pub(super) fn click_environment_row(&mut self, id: u64, how: tree_list::ClickHow) {
+    pub(crate) fn click_environment_row(&mut self, id: u64, how: tree_list::ClickHow) {
         let order: Vec<u64> = self.editor.scene.environments().map(|i| i.id).collect();
         let mut selected: Vec<u64> = match self.shading.environment {
             Some(EnvironmentRow::Item(_)) => self
@@ -914,7 +897,7 @@ impl Operandi {
 
     /// Item > Create Environment and Add Layer > Environment (ENV §6, §8):
     /// a new environment, selected and shown.
-    pub(super) fn create_environment(&mut self) {
+    pub(crate) fn create_environment(&mut self) {
         if self.run_ok(Command::AddItem(
             operandi_core::item_list::AddItemKind::Environment,
         )) {
@@ -924,7 +907,7 @@ impl Operandi {
 
     /// §3.5: a new environment is selected and shown (section open), from
     /// Item > Create Environment (`item.create environment`) or Add Item.
-    pub(super) fn reveal_new_environment(&mut self) {
+    pub(crate) fn reveal_new_environment(&mut self) {
         self.shading.open_sections.insert("Environments");
         if let Some(id) = self.editor.scene.selection.item {
             self.shading.selected.clear();
@@ -935,7 +918,7 @@ impl Operandi {
     }
 
     /// Delete an environment with its layers (ENV §6): one undo step.
-    pub(super) fn delete_environment(&mut self, id: u64) {
+    pub(crate) fn delete_environment(&mut self, id: u64) {
         if self.run_ok(Command::SelectItem(Some(id))) {
             self.run(Command::DeleteItem);
             self.shading.environment = None;
@@ -946,7 +929,7 @@ impl Operandi {
     /// item): only Create Environment. An Environment row (§3.4): Rename,
     /// Editor Color, Properties | Duplicate, Delete | Presets. Every entry
     /// runs an existing command (UIC-160..165).
-    pub(super) fn environment_menu(
+    pub(crate) fn environment_menu(
         &mut self,
         ui: &mut Ui,
         id: Option<u64>,
@@ -964,15 +947,15 @@ impl Operandi {
         let Some(item) = self.editor.scene.item(id).cloned() else {
             return;
         };
-        let idle = self.editor.session.live.is_none();
-        let busy = crate::unavailable::unless(idle, crate::unavailable::TOOL_ACTIVE);
-        if ui.gated(busy, egui::Button::new("Rename…")).clicked() {
+        // UIC-307: the menu works with a tool on; its commands settle the
+        // tool's work first.
+        if ui.button("Rename…").clicked() {
             rename();
             ui.close();
         }
         // Note 10: every selected environment when the clicked one is
         // selected (item.editorColor through EditItemCommon).
-        if idle && let Some(color) = crate::editor_color_ui::submenu(ui, item.common.editor_color) {
+        if let Some(color) = crate::editor_color_ui::submenu(ui, item.common.editor_color) {
             let items = self.menu_targets(id);
             self.set_item_editor_color(items, color);
         }
@@ -982,15 +965,12 @@ impl Operandi {
             ui.close();
         }
         // EP §Save.
-        if ui
-            .gated(busy, egui::Button::new("Save Environment Preset…"))
-            .clicked()
-        {
+        if ui.button("Save Environment Preset…").clicked() {
             ui.close();
             self.execute(&format!("preset.saveAs item:{id}"));
         }
         ui.separator();
-        if ui.gated(busy, egui::Button::new("Duplicate")).clicked() {
+        if ui.button("Duplicate").clicked() {
             ui.close();
             if self.run_ok(Command::SelectItem(Some(id)))
                 && self.run_ok(Command::DuplicateItem)
@@ -999,7 +979,7 @@ impl Operandi {
                 self.shading.environment = Some(EnvironmentRow::Item(copy));
             }
         }
-        if ui.gated(busy, egui::Button::new("Delete")).clicked() {
+        if ui.button("Delete").clicked() {
             ui.close();
             self.delete_environment(id);
         }
@@ -1017,7 +997,7 @@ impl Operandi {
 }
 
 impl Operandi {
-    fn environment_layer(
+    pub(crate) fn environment_layer(
         &self,
         item: u64,
         layer: operandi_core::shader_tree::NodeId,
@@ -1046,7 +1026,7 @@ impl Operandi {
     /// Add Layer with an environment row selected (ENV §8): the layer goes
     /// into that environment, directly above the selected layer (or at the
     /// top), and is selected.
-    pub(super) fn add_environment_layer(&mut self, layer: operandi_core::shader_tree::NewLayer) {
+    pub(crate) fn add_environment_layer(&mut self, layer: operandi_core::shader_tree::NewLayer) {
         let Some(row) = self.shading.environment else {
             return;
         };
@@ -1080,7 +1060,7 @@ impl Operandi {
         }
     }
 
-    pub(super) fn rename_environment_layer(
+    pub(crate) fn rename_environment_layer(
         &mut self,
         item: u64,
         layer: operandi_core::shader_tree::NodeId,
@@ -1092,7 +1072,7 @@ impl Operandi {
         }
     }
 
-    pub(super) fn toggle_environment_layer(
+    pub(crate) fn toggle_environment_layer(
         &mut self,
         item: u64,
         layer: operandi_core::shader_tree::NodeId,
@@ -1106,7 +1086,7 @@ impl Operandi {
     /// Properties of a texture layer under an environment (ENV §5): the
     /// layer block with the environment effects, the layer's own settings,
     /// and its Texture Locator (whose rotation turns it).
-    pub(super) fn environment_layer_rows(
+    pub(crate) fn environment_layer_rows(
         &mut self,
         ui: &mut Ui,
         item: u64,
@@ -1118,32 +1098,23 @@ impl Operandi {
             return;
         };
         ui.strong(node.type_label());
-        // A texture layer's Properties have the shader tree's two sub-tabs
-        // (env-texture-locator).
+        // A texture layer's Properties have the shader tree's two tabs
+        // (env-texture-locator), in the panel's vertical strip (UIC-100,
+        // #140; `property_tabs`).
         if let NodeKind::Texture(t) = &node.kind {
             use crate::shading_panel::LayerTab;
-            ui.horizontal(|ui| {
-                let tab = &mut self.shading.layer_tab;
-                ui.selectable_value(tab, LayerTab::Layer, "Layer");
-                ui.selectable_value(tab, LayerTab::TextureLocator, "Texture Locator");
-            });
             if self.shading.layer_tab == LayerTab::TextureLocator {
                 let locator = t.locator;
-                let idle = self.editor.session.live.is_none();
-                ui.gated_ui(
-                    crate::unavailable::unless(idle, crate::unavailable::TOOL_ACTIVE),
-                    |ui| {
-                        self.environment_locator_rows(ui, locator);
-                    },
-                );
+                ui.scope(|ui| {
+                    self.environment_locator_rows(ui, locator);
+                });
                 return;
             }
         }
         let mut edited = node.clone();
         let mut continuing = false;
         let mut load_image_here = false;
-        let idle = self.editor.session.live.is_none();
-        ui.gated_ui(crate::unavailable::unless(idle, crate::unavailable::TOOL_ACTIVE), |ui| {
+        ui.scope(|ui| {
             ui.spacing_mut().item_spacing.y = 2.;
             let key = Id::new(("env-layer-name", item, layer));
             let mut text: String =
@@ -1238,26 +1209,7 @@ impl Operandi {
                     continuing |= crate::shading_panel::channel_widget(ui, channel);
                 });
             }
-            if let NodeKind::Texture(t) = &node.kind {
-                if !matches!(t.source, TextureSource::Constant { .. } | TextureSource::ImageMap { .. }) {
-                    ui.weak("Saved with the scene; renders don't draw this layer under an environment yet");
-                }
-                if let Some(locator) = t.locator {
-                    let name = self
-                        .editor
-                        .scene.item(locator)
-                        .map_or("(missing)".to_owned(), |i| i.name.clone());
-                    crate::option_row::row(ui, "Texture Locator", |ui| {
-                        if ui
-                            .button(name)
-                            .on_hover_text("Select the locator: its Rotation turns this layer on the sky")
-                            .clicked()
-                        {
-                            self.run(Command::SelectItem(Some(locator)));
-                        }
-                    });
-                }
-            }
+            self.environment_layer_locator_row(ui, &node);
         });
         if edited != node {
             // One drag is one undo step (ENV §11).
@@ -1271,6 +1223,44 @@ impl Operandi {
             };
             let fold = Some(gesture ^ (layer << 20) ^ 0xE5_0000_0000);
             self.replace_environment_layer(item, edited, fold);
+        }
+    }
+
+    /// A texture layer's closing rows: the note that renders don't draw it
+    /// yet, and the button that selects its Texture Locator.
+    fn environment_layer_locator_row(
+        &mut self,
+        ui: &mut Ui,
+        node: &operandi_core::shader_tree::Node,
+    ) {
+        use operandi_core::shader_tree::{NodeKind, TextureSource};
+        if let NodeKind::Texture(t) = &node.kind {
+            if !matches!(
+                t.source,
+                TextureSource::Constant { .. } | TextureSource::ImageMap { .. }
+            ) {
+                ui.weak(
+                    "Saved with the scene; renders don't draw this layer under an environment yet",
+                );
+            }
+            if let Some(locator) = t.locator {
+                let name = self
+                    .editor
+                    .scene
+                    .item(locator)
+                    .map_or("(missing)".to_owned(), |i| i.name.clone());
+                crate::option_row::row(ui, "Texture Locator", |ui| {
+                    if ui
+                        .button(name)
+                        .on_hover_text(
+                            "Select the locator: its Rotation turns this layer on the sky",
+                        )
+                        .clicked()
+                    {
+                        self.run(Command::SelectItem(Some(locator)));
+                    }
+                });
+            }
         }
     }
 }
@@ -1492,7 +1482,7 @@ impl Operandi {
     /// (UIC-119); buttons fill the field column on rows of their own
     /// (UIC-116); Rotation is a degree field with mini-slider arrows
     /// (UIC-113, UIC-53).
-    pub(super) fn environment_image_rows(
+    pub(crate) fn environment_image_rows(
         &mut self,
         ui: &mut Ui,
         env: u64,
@@ -1617,7 +1607,7 @@ impl Operandi {
     /// `operandi.environment.loadImage [filename:PATH] [item:ENV]` typed or
     /// sent as a command (registry thread, 2026-11-12). `args` are the
     /// line's words, the first lower-cased by the caller's check.
-    pub(super) fn environment_canonical(&mut self, args: &[String]) -> bool {
+    pub(crate) fn environment_canonical(&mut self, args: &[String]) -> bool {
         const NAME: &str = "operandi.environment.loadimage";
         if !args.first().is_some_and(|a| a.eq_ignore_ascii_case(NAME)) {
             return false;
@@ -1672,7 +1662,7 @@ impl Operandi {
 
     /// Load Image… for environment `env`: the native panel, or the status
     /// line when there is none.
-    pub(super) fn request_environment_image(&mut self, env: u64) {
+    pub(crate) fn request_environment_image(&mut self, env: u64) {
         let folder = self
             .editor
             .scene
@@ -1695,7 +1685,7 @@ impl Operandi {
     /// The picture at `path` becomes environment `env`'s image (the top
     /// environment's for `None`): Command::SetEnvironmentImage, one undo
     /// step. Returns whether it did.
-    pub(super) fn environment_image_chosen(
+    pub(crate) fn environment_image_chosen(
         &mut self,
         env: Option<u64>,
         path: &std::path::Path,
@@ -1725,7 +1715,7 @@ impl Operandi {
     /// The environment picture this view draws behind everything (HDRI
     /// stage 2), once decoded. While it decodes the gradient shows and the
     /// view asks for another frame.
-    pub(super) fn sky_draw(
+    pub(crate) fn sky_draw(
         &mut self,
         ctx: &egui::Context,
     ) -> Option<crate::environment_gpu::SkyDraw> {
@@ -1764,7 +1754,7 @@ impl Operandi {
     /// that lights a render), its harmonics and blurred copy, with
     /// Rotation and Intensity. `None` (the flat ambient stays) for a
     /// gradient-only environment or while the picture decodes.
-    pub(super) fn env_light(
+    pub(crate) fn env_light(
         &mut self,
         ctx: &egui::Context,
     ) -> Option<(
@@ -1869,7 +1859,7 @@ impl Operandi {
     /// straight: the ray direction is linear in the pixel). Physically-
     /// based Daylight draws its gradient and image layers aren't drawn
     /// [chosen]. No environment for the camera: black.
-    pub(super) fn paint_environment_background(&self, painter: &egui::Painter, r: Rect) {
+    pub(crate) fn paint_environment_background(&self, painter: &egui::Painter, r: Rect) {
         match self.environment_background_mesh(r) {
             Some(mesh) => {
                 painter.add(mesh);
@@ -1882,7 +1872,7 @@ impl Operandi {
 
     /// The background mesh for view rectangle `r`; `None` when no
     /// environment is visible to the camera.
-    pub(super) fn environment_background_mesh(&self, r: Rect) -> Option<egui::Mesh> {
+    pub(crate) fn environment_background_mesh(&self, r: Rect) -> Option<egui::Mesh> {
         use operandi_core::environment::RayKind;
         let scene = &self.editor.scene;
         let item = scene.environment_for(RayKind::Camera)?;

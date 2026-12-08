@@ -2,9 +2,9 @@
 //! the typed parser in both directions, and the UIC-164 check: every menu
 //! entry, toolbox button and property row runs a command, or is a known
 //! gap listed in `command_registry_gaps.rs`.
-use super::tests::{box_app, draw};
-use super::*;
 use crate::command_registry_gaps::{CHROME_EXEMPT, KNOWN_GAPS};
+use crate::tests::{box_app, draw};
+use crate::*;
 use operandi_core::command_registry::{self as registry, ArgType, TOOL_IDS};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -250,8 +250,36 @@ fn every_parser_name_is_in_the_registry() {
             .iter()
             .map(|(c, _)| c.to_string()),
     );
-    names.extend(preset_ui::COMMANDS.iter().map(|(c, _)| c.to_string()));
-    names.extend(materialx_ui::COMMANDS.iter().map(|(c, _)| c.to_string()));
+    names.extend(
+        crate::files::reference_ui::COMMANDS
+            .iter()
+            .map(|c| c.to_string()),
+    );
+    names.extend(
+        crate::files::usd_overrides_ui::COMMANDS
+            .iter()
+            .map(|c| c.to_string()),
+    );
+    names.extend(
+        crate::files::usd_payloads_ui::COMMANDS
+            .iter()
+            .map(|c| c.to_string()),
+    );
+    names.extend(
+        crate::files::usd_variants_ui::COMMANDS
+            .iter()
+            .map(|c| c.to_string()),
+    );
+    names.extend(
+        crate::presets::preset_ui::COMMANDS
+            .iter()
+            .map(|(c, _)| c.to_string()),
+    );
+    names.extend(
+        crate::nodes::materialx_ui::COMMANDS
+            .iter()
+            .map(|(c, _)| c.to_string()),
+    );
     names.extend(
         selection_set_dialog::COMMANDS
             .iter()
@@ -260,12 +288,19 @@ fn every_parser_name_is_in_the_registry() {
     names.extend(pie_menu::OLD_ACTIONS.iter().map(|(c, _, _)| c.to_string()));
     names.extend(input::NAV_LOCK_HIDE_ACTIONS.iter().map(|c| c.to_string()));
     // The Input Map: every action is a command, except the Image Viewer's
-    // keys, which only that window handles.
+    // keys, which only that window handles, and the Mini Properties key,
+    // which the app runs as `attr.formPopover` at the pointer (UIC-66).
     names.extend(
         input::ACTIONS
             .iter()
             .map(|(a, _)| a.to_string())
-            .filter(|a| !a.starts_with("Image Viewer:")),
+            .filter(|a| !a.starts_with("Image Viewer:") && a != mini_properties::ACTION),
+    );
+    // Extra keys run commands too.
+    names.extend(
+        crate::input_devices::keymap::default_extra_keys()
+            .into_iter()
+            .map(|b| b.command),
     );
     let missing: BTreeSet<String> = names
         .iter()
@@ -299,7 +334,11 @@ fn every_sub_parser_is_read_by_the_registry_test() {
         let from = source.find(start).unwrap();
         let to = from + source[from..].find(end).unwrap();
         for line in source[from..to].lines() {
-            if let Some(rest) = line.trim().strip_prefix("if self.")
+            // `if self.a(..)` or a further `|| self.b(..)` line of it.
+            let line = line.trim();
+            if let Some(rest) = line
+                .strip_prefix("if self.")
+                .or_else(|| line.strip_prefix("|| self."))
                 && let Some((name, _)) = rest.split_once('(')
                 && !name.contains('.')
             {
@@ -318,9 +357,14 @@ fn every_sub_parser_is_read_by_the_registry_test() {
             "backdrop_canonical",
             "image_canonical",
             "file_canonical",
+            "reference_canonical",
+            "usd_overrides_canonical",
+            "usd_payloads_canonical",
+            "usd_variants_canonical",
             "preset_canonical",
             "selection_set_canonical",
             "run_registered",
+            "kit_python_command",
             "sculpt_execute",
             "canonical_command",
             "execute_bridge_parameter",
@@ -336,7 +380,6 @@ fn pie_phrase_choices_match_the_registry() {
     for (entry, start, end) in [
         ("View", "fn view_named", "_ => return None"),
         ("Shading", "fn style_named", "_ => return None"),
-        ("Action Center", "fn center_named", "fn mode_named"),
         ("Toggle", "fn toggle_state", "_ => return None"),
     ] {
         let ArgType::Choice(choices) = registry::find(entry).unwrap().args[0].ty else {
@@ -348,6 +391,25 @@ fn pie_phrase_choices_match_the_registry() {
         }
         let listed: BTreeSet<String> = choices.iter().map(|c| c.to_string()).collect();
         assert_eq!(listed, words, "{entry}");
+    }
+}
+
+/// The `action center` command's choices are core's table of modes: each
+/// is a pick the menu makes too (or Part), and runs.
+#[test]
+fn action_center_choices_are_the_tables() {
+    let ArgType::Choice(choices) = registry::find("Action Center").unwrap().args[0].ty else {
+        panic!("Action Center takes a choice");
+    };
+    assert_eq!(choices, operandi_core::ACTION_CENTER_PHRASES);
+    for phrase in choices {
+        assert!(
+            *phrase == "part" || crate::view::action_center_menu::Pick::named(phrase).is_some(),
+            "{phrase}"
+        );
+        let mut a = box_app();
+        a.execute(&format!("action center {phrase}"));
+        assert!(!unknown(&a.status), "{phrase}: {}", a.status);
     }
 }
 
@@ -807,7 +869,7 @@ fn tool_attr_reaches_every_tool_properties_field() {
     let mut reached = 0;
     for tool in Tool::ALL {
         let mut a = box_app();
-        a.editor.scene.selection.faces = vec![5];
+        a.editor.scene.selection.faces = vec![5].into();
         a.activate(tool);
         let Some(i) = a.command_active() else {
             continue;
@@ -1021,7 +1083,7 @@ fn shading_rows_driven_through_the_panel_part_3() {
 /// Every third layer kind, starting at `part`: each row clicked and
 /// dragged must run its own command.
 fn shading_rows_driven(part: usize) {
-    use super::tests::pointer;
+    use crate::tests::pointer;
     use operandi_core::shader_tree::{NewLayer, Node};
     let size = vec2(1440., 4000.);
     let ctx = Context::default();
@@ -1450,6 +1512,13 @@ fn control_command(context: &str, surface: &str, label: &str) -> Option<String> 
     if shading && shading_claims(label) {
         return Some("item.channel".to_owned());
     }
+    // The physics tabs' buttons and rows (physics_ui.rs).
+    if let Some(c) = surface
+        .strip_prefix("properties/")
+        .and_then(|tab| crate::physics_ui::control_command(tab, label))
+    {
+        return Some(c.into());
+    }
     // An Image Map's Browse… (#56) runs its own command.
     if surface == "properties/Texture" && label == "Browse…" {
         return Some("operandi.texture.loadImage".into());
@@ -1717,7 +1786,7 @@ fn inventory() -> Vec<Control> {
     // Tool Properties of every tool.
     for tool in Tool::ALL {
         let mut a = box_app();
-        a.editor.scene.selection.faces = vec![5];
+        a.editor.scene.selection.faces = vec![5].into();
         a.activate(tool);
         let labels: BTreeSet<String> = a.tool_attr_fields().into_iter().map(|(_, l)| l).collect();
         let context = format!("tools/{tool:?}");

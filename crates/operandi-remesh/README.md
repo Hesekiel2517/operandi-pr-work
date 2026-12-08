@@ -32,3 +32,11 @@ the licences above (all compatible with Operandi's GPL-3.0-or-later).
 - `cpp/quadriflow_capi.cpp`: malloc instead of Blender's guarded allocator,
   `QFLOW_free_result`, a `sharp_angle` field, and C++ exceptions are caught
   so none reaches Rust.
+
+## Working on this crate
+
+- Entry point: `src/lib.rs` (its header explains the API).
+- Used by: core's [`sculpting/remesh.rs`](../operandi-core/src/sculpting/README.md) (Automatic Retopology).
+- Tests: `scripts/check-fast.sh` runs them when this crate changed.
+  Don't narrow a run to `-p operandi-remesh` (AGENTS.md "Checks").
+- Keep each file's "adapted from" header and licence when you change it.

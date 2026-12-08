@@ -1,0 +1,230 @@
+#usda 1.0
+(
+    defaultPrim = "root"
+    metersPerUnit = 1
+    renderSettingsPrimPath = "/Render/Settings"
+    upAxis = "Y"
+)
+
+def Xform "root" (
+    kind = "assembly"
+)
+{
+    def Scope "_materials"
+    {
+        def Material "Default" (
+            customData = {
+                dictionary operandi = {
+                    string name = "Default"
+                }
+            }
+        )
+        {
+            token outputs:surface.connect = </root/_materials/Default/previewShader.outputs:surface>
+
+            def Shader "previewShader"
+            {
+                uniform token info:id = "UsdPreviewSurface"
+                float inputs:clearcoat = 0
+                float inputs:clearcoatRoughness = 0
+                color3f inputs:diffuseColor = (0.6, 0.6, 0.6)
+                float inputs:ior = 1.5
+                float inputs:metallic = 0
+                float inputs:roughness = 0.4
+                token outputs:surface
+            }
+        }
+    }
+
+    class Xform "_prototypes"
+    {
+        def Xform "Rock"
+        {
+            def Mesh "Rock" (
+                prepend apiSchemas = ["MaterialBindingAPI"]
+            )
+            {
+                uniform bool doubleSided = 1
+                float3[] extent = [(-0.5, -0.5, -0.5), (0.5, 0.5, 0.5)]
+                int[] faceVertexCounts = [4, 4, 4, 4, 4, 4]
+                int[] faceVertexIndices = [0, 3, 2, 1, 4, 5, 6, 7, 0, 4, 7, 3, 1, 2, 6, 5, 0, 1, 5, 4, 3, 7, 6, 2]
+                rel material:binding = </root/_materials/Default>
+                normal3f[] normals = [(0, 0, -1), (0, 0, -1), (0, 0, -1), (0, 0, -1), (0, 0, 1), (0, 0, 1), (0, 0, 1), (0, 0, 1), (-1, 0, 0), (-1, 0, 0), (-1, 0, 0), (-1, 0, 0), (1, 0, 0), (1, 0, 0), (1, 0, 0), (1, 0, 0), (0, -1, 0), (0, -1, 0), (0, -1, 0), (0, -1, 0), (0, 1, 0), (0, 1, 0), (0, 1, 0), (0, 1, 0)] (
+                    interpolation = "faceVarying"
+                )
+                point3f[] points = [(-0.5, -0.5, -0.5), (0.5, -0.5, -0.5), (0.5, 0.5, -0.5), (-0.5, 0.5, -0.5), (-0.5, -0.5, 0.5), (0.5, -0.5, 0.5), (0.5, 0.5, 0.5), (-0.5, 0.5, 0.5)]
+                uniform token subdivisionScheme = "none"
+            }
+        }
+
+        def Xform "Crate"
+        {
+            def Mesh "Crate" (
+                prepend apiSchemas = ["MaterialBindingAPI"]
+            )
+            {
+                uniform bool doubleSided = 1
+                float3[] extent = [(-0.5, -0.5, -0.5), (0.5, 0.5, 0.5)]
+                int[] faceVertexCounts = [4, 4, 4, 4, 4, 4]
+                int[] faceVertexIndices = [0, 3, 2, 1, 4, 5, 6, 7, 0, 4, 7, 3, 1, 2, 6, 5, 0, 1, 5, 4, 3, 7, 6, 2]
+                rel material:binding = </root/_materials/Default>
+                normal3f[] normals = [(0, 0, -1), (0, 0, -1), (0, 0, -1), (0, 0, -1), (0, 0, 1), (0, 0, 1), (0, 0, 1), (0, 0, 1), (-1, 0, 0), (-1, 0, 0), (-1, 0, 0), (-1, 0, 0), (1, 0, 0), (1, 0, 0), (1, 0, 0), (1, 0, 0), (0, -1, 0), (0, -1, 0), (0, -1, 0), (0, -1, 0), (0, 1, 0), (0, 1, 0), (0, 1, 0), (0, 1, 0)] (
+                    interpolation = "faceVarying"
+                )
+                point3f[] points = [(-0.5, -0.5, -0.5), (0.5, -0.5, -0.5), (0.5, 0.5, -0.5), (-0.5, 0.5, -0.5), (-0.5, -0.5, 0.5), (0.5, -0.5, 0.5), (0.5, 0.5, 0.5), (-0.5, 0.5, 0.5)]
+                uniform token subdivisionScheme = "none"
+            }
+        }
+    }
+
+    def Xform "Rock" (
+        kind = "component"
+    )
+    {
+        def Xform "Rock" (
+            customData = {
+                dictionary operandi = {
+                    bool instanceHolder = 1
+                }
+            }
+            instanceable = true
+            prepend references = </root/_prototypes/Rock>
+        )
+        {
+        }
+    }
+
+    def Xform "Field" (
+        kind = "component"
+    )
+    {
+        def PointInstancer "Rock_instances" (
+            customData = {
+                dictionary operandi = {
+                    string[] names = ["Rock_0", "Rock_1", "Rock_2", "Rock_3", "Rock_4", "Rock_5", "Rock_6", "Rock_7", "Rock_8", "Rock_9", "Rock_10", "Rock_11", "Rock_12", "Rock_13", "Rock_14", "Rock_15", "Rock_16", "Rock_17", "Rock_18", "Rock_19"]
+                    bool scatter = 1
+                }
+            }
+        )
+        {
+            float3[] extent = [(-50.5516, -0.59886056, -50.696907), (50.320255, 0.9128195, 50.25)]
+            int64[] ids = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+            int64[] invisibleIds = [5]
+            quath[] orientations = [(1, 0, 0, 0), (1, 0.00562286, 0.0144501, 0.00842285), (0.999512, 0.010498, 0.0288086, 0.0173035), (0.998535, 0.0153732, 0.0438843, 0.0247498), (0.997559, 0.0239258, 0.0571594, 0.0326538), (0.996094, 0.0243225, 0.071167, 0.044342), (0.994629, 0.0283966, 0.0883789, 0.0478821), (0.992676, 0.0442505, 0.0988159, 0.0552368), (0.990234, 0.0357361, 0.112366, 0.0725098), (0.987793, 0.0389709, 0.133301, 0.0692749), (0.985352, 0.0664673, 0.13916, 0.0759888), (0.981934, 0.0446472, 0.152222, 0.101562), (0.979004, 0.0470276, 0.178467, 0.0886841), (0.975098, 0.090332, 0.177979, 0.0947266), (0.97168, 0.0509338, 0.190674, 0.131348), (0.967285, 0.0524597, 0.223511, 0.106079), (0.963379, 0.115784, 0.215332, 0.111389), (0.958984, 0.0546265, 0.227417, 0.161621), (0.954102, 0.0552368, 0.268311, 0.121338), (0.949219, 0.142578, 0.250977, 0.125854)]
+            quatf[] orientationsf = [(1, 0, 0, 0), (0.9998443, 0.0056224377, 0.014452005, 0.008419132), (0.99938005, 0.010500687, 0.028803082, 0.017309908), (0.99861157, 0.015369656, 0.043886516, 0.024752392), (0.9975434, 0.02391858, 0.057173427, 0.032653634), (0.99618024, 0.024323076, 0.07117855, 0.044349525), (0.99452704, 0.028399413, 0.088405676, 0.04789431), (0.9925888, 0.044245493, 0.0987945, 0.055221833), (0.99037075, 0.03573258, 0.112392135, 0.072504796), (0.9878783, 0.038982525, 0.13333975, 0.06926277), (0.98511696, 0.066447526, 0.13913502, 0.07596533), (0.98209244, 0.04463354, 0.15226811, 0.10157117), (0.97881055, 0.047029022, 0.17846261, 0.08870886), (0.9752773, 0.09035688, 0.17802855, 0.09474011), (0.9714987, 0.050947618, 0.19064485, 0.13133588), (0.96748114, 0.05246649, 0.22354114, 0.1060987), (0.9632308, 0.11579486, 0.21532334, 0.111417495), (0.95875424, 0.054614466, 0.22737567, 0.16157939), (0.954058, 0.05524071, 0.2683368, 0.121314265), (0.9491488, 0.14257333, 0.25088322, 0.12588494)]
+            point3f[] positions = [(0, 0, 50), (18.080772, 0.01, 37.25872), (33.714397, 0.02, 5.528489), (44.784935, 0.03, -29.019342), (49.79404, 0.04, -48.77743), (48.06376, 0.05, -43.676044), (39.828274, 0.06, -16.31511), (26.202217, 0.07, 19.360842), (9.029814, 0.08, 45.169518), (-9.364733, 0.09, 47.957493), (-26.491808, 0.1, 26.303875), (-40.03334, 0.11, -8.755543), (-48.156548, 0.12, -39.352688), (-49.76199, 0.13, -49.89369), (-44.632385, 0.14, -35.006313), (-33.461994, 0.15, -2.2779257), (-17.762678, 0.16, 31.611408), (0.340732, 0.17, 49.38995), (18.398026, 0.18, 41.996845), (33.965233, 0.19, 13.199998)]
+            int[] protoIndices = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+            prepend rel prototypes = </root/Field/Rock_instances/Prototypes/Rock>
+            float3[] scales = [(0.5, 0.5, 0.5), (0.6, 0.6, 0.6), (0.7, 0.7, 0.7), (0.8, 0.8, 0.8), (0.9, 0.9, 0.9), (1, 1, 1), (1.1, 1.1, 1.1), (0.5, 0.5, 0.5), (0.6, 0.6, 0.6), (0.7, 0.7, 0.7), (0.8, 0.8, 0.8), (0.9, 0.9, 0.9), (1, 1, 1), (1.1, 1.1, 1.1), (0.5, 0.5, 0.5), (0.6, 0.6, 0.6), (0.7, 0.7, 0.7), (0.8, 0.8, 0.8), (0.9, 0.9, 0.9), (1, 1, 1)]
+
+            def Scope "Prototypes"
+            {
+                def Xform "Rock" (
+                    instanceable = true
+                    prepend references = </root/_prototypes/Rock>
+                )
+                {
+                }
+            }
+        }
+    }
+
+    def Xform "Crate" (
+        kind = "component"
+    )
+    {
+        def Xform "Crate" (
+            customData = {
+                dictionary operandi = {
+                    bool instanceHolder = 1
+                }
+            }
+            instanceable = true
+            prepend references = </root/_prototypes/Crate>
+        )
+        {
+        }
+    }
+
+    def Xform "Crate_A" (
+        kind = "component"
+    )
+    {
+        double3 xformOp:rotateXYZ = (0, 0, 0)
+        double3 xformOp:scale = (1, 1, 1)
+        double3 xformOp:translate = (3, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ", "xformOp:scale"]
+
+        def Xform "Crate_A" (
+            customData = {
+                dictionary operandi = {
+                    bool instanceHolder = 1
+                }
+            }
+            instanceable = true
+            prepend references = </root/_prototypes/Crate>
+        )
+        {
+        }
+    }
+
+    def Xform "Crate_B" (
+        kind = "component"
+    )
+    {
+        double3 xformOp:rotateXYZ = (0, 0, 0)
+        double3 xformOp:scale = (1, 1, 1)
+        double3 xformOp:translate = (-3, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ", "xformOp:scale"]
+
+        def Xform "Crate_B" (
+            customData = {
+                dictionary operandi = {
+                    bool instanceHolder = 1
+                }
+            }
+            instanceable = true
+            prepend references = </root/_prototypes/Crate>
+        )
+        {
+        }
+    }
+}
+
+def Scope "Render"
+{
+    def RenderSettings "Settings" (
+        customData = {
+            dictionary operandi = {
+                dictionary render = {
+                    double adaptive_threshold = 0
+                    string caustics = "Both"
+                    bool denoise = 1
+                    int diffuse_depth = 7
+                    int[] frame = [1920, 1080]
+                    double max_radiance = 10
+                    double preview_convergence = 1
+                    double preview_time_limit = 0
+                    int reflection_depth = 7
+                    int refraction_depth = 7
+                    int samples = 16
+                }
+            }
+        }
+    )
+    {
+        uniform float pixelAspectRatio = 1
+        rel products = </Render/Products/Final>
+        uniform int2 resolution = (1920, 1080)
+    }
+
+    def Scope "Products"
+    {
+        def RenderProduct "Final"
+        {
+            token productName = "render.exr"
+            uniform int2 resolution = (1920, 1080)
+        }
+    }
+}
+

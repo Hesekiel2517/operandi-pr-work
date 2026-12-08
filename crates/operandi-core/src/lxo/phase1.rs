@@ -2,9 +2,8 @@
 //! content of a Modo scene file. Mesh items and names, points, polygons and
 //! polygon types, material and part tags, UV maps, subdivision edge
 //! weights, item transforms, parenting and visibility; locators, group
-//! locators and mesh instances with them (LXO-AN-Q01..Q03). Everything else
-//! (cameras, lights, shader tree, envelopes, actions, animation) is skipped
-//! without failing.
+//! locators and mesh instances with them (LXO-AN-Q01..Q03). The scene also
+//! carries cameras, lights, animation, rigging and static surface materials.
 //!
 //! Points are stored left-handed: Modo's coordinates negate Z. Polygon
 //! corners are stored the other way round: Modo's order keeps the first
@@ -22,8 +21,14 @@
 use super::wire::{Chunk, Reader};
 use super::{Candidate, Control, Error, Report, Result};
 use crate::{
-    Face, Mesh, MeshCrease, PolygonRepresentation, Scene,
-    scene::{Item, Transform},
+    Face,
+    Mesh,
+    MeshCrease,
+    PolygonRepresentation,
+    Scene,
+    // Items are built here as their data and pushed as that
+    // (`StampedItems::push` takes either).
+    scene::{ItemData as Item, Transform},
 };
 use glam::{DVec2, DVec3};
 use std::collections::{BTreeMap, BTreeSet};
@@ -41,6 +46,9 @@ pub(super) enum Value {
 #[derive(Default)]
 pub(super) struct RawItem {
     pub(super) id: u32,
+    /// Its place among the file's ITEM chunks (channel sets keep file
+    /// order, LCS-02).
+    pub(super) order: usize,
     pub(super) kind: String,
     pub(super) name: String,
     pub(super) visible_name: Option<String>,
@@ -83,6 +91,9 @@ pub(super) struct ChannelLink {
     pub(super) from_channel: String,
     pub(super) to: u32,
     pub(super) to_channel: String,
+    /// The first order index when the record has one: a channel set
+    /// member's position in its set (LCS-05).
+    pub(super) order: Option<u32>,
 }
 
 /// Everything besides geometry that the animation and rig import read.
@@ -132,8 +143,19 @@ pub(super) fn value(r: &mut Reader<'_>, kind: u16, c: &mut Control<'_>) -> Resul
 /// `preset`: the file is a mesh preset (`LXPM`), whose layers may have no
 /// mesh item; each such layer then imports as a mesh of its own.
 pub(super) fn read(chunks: &[Chunk<'_>], c: &mut Control<'_>, preset: bool) -> Result<Candidate> {
-    let (layers, items, extras, report) = gather(chunks, c)?;
-    scene(layers, items, extras, report, c, preset)
+    let (layers, items, extras, mut report) = gather(chunks, c)?;
+    let shaders = if preset {
+        None
+    } else {
+        super::shading_import::build(&items, &mut report, c)?
+    };
+    let mut candidate = scene(layers, items, extras, report, c, preset)?;
+    if let Some(tree) = shaders {
+        // The tree was validated separately. Item masks name the same
+        // mesh IDs as the scene conversion above.
+        candidate.scene.shader_tree = tree;
+    }
+    Ok(candidate)
 }
 
 /// Every keyed channel's curve as the file holds it, by item label and
@@ -188,6 +210,104 @@ pub(super) fn keyed_curves(
 }
 
 type Gathered = (Vec<Layer>, BTreeMap<u32, RawItem>, Extras, Report);
+
+/// One `ITEM` chunk, header (type, name, reference ID) and sub-chunks,
+/// as a [`RawItem`]; channel links go to `extras.clinks`.
+/// Split out of [`gather`] with no change in behaviour (split when
+/// touched, 2026-12-05).
+fn read_item(
+    r: &mut Reader<'_>,
+    names: &[String],
+    extras: &mut Extras,
+    skipped_records: &mut BTreeMap<String, usize>,
+    c: &mut Control<'_>,
+) -> Result<RawItem> {
+    let kind = r.string(c)?;
+    let name = r.string(c)?;
+    let id = r.u32()?;
+    let mut item = RawItem {
+        id,
+        kind,
+        name,
+        ..Default::default()
+    };
+    for sub in r.chunks(true, c)? {
+        let mut s = Reader::new(sub.data, sub.offset);
+        match &sub.id {
+            b"VNAM" => item.visible_name = Some(s.string(c)?),
+            b"UCHN" => item.user.push(super::user_channels::read(&mut s, c)?),
+            b"GRAD" => {
+                let (name, _) = s.text(c)?;
+                let env = s.vx()?;
+                item.grads.insert(name, env);
+            }
+            b"ITAG" => {
+                let tag = s.id()?;
+                let (value, odd) = s.text(c)?;
+                extras.not_utf8 += usize::from(odd);
+                item.tags
+                    .insert(String::from_utf8_lossy(&tag).into_owned(), value);
+            }
+            b"LINK" => {
+                let graph = s.string(c)?;
+                let target = s.u32()?;
+                let ordinal = s.u32()?;
+                item.links.push((graph, target, ordinal));
+            }
+            b"CLNK" => {
+                let (graph, a) = s.text(c)?;
+                let (from_channel, b) = s.text(c)?;
+                let to = s.u32()?;
+                let (to_channel, d) = s.text(c)?;
+                let order = if s.done() { None } else { s.u32().ok() };
+                extras.not_utf8 += usize::from(a || b || d);
+                extras.clinks.push(ChannelLink {
+                    graph,
+                    from: id,
+                    from_channel,
+                    to,
+                    to_channel,
+                    order,
+                });
+            }
+            b"CHAN" => {
+                let index = s.vx()? as usize;
+                let kind = s.u16()?;
+                if let (Some(name), Some(v)) = (names.get(index), value(&mut s, kind, c)?) {
+                    item.channels.insert(name.clone(), v);
+                }
+            }
+            // A string channel (an expression, a weight
+            // map's name): its name, then its text.
+            b"CHNS" => {
+                let (name, a) = s.text(c)?;
+                let (text, b) = s.text(c)?;
+                extras.not_utf8 += usize::from(a || b);
+                item.channels.insert(name, Value::Text(text));
+            }
+            b"CHNV" => {
+                let base = s.string(c)?;
+                let kind = s.u16()?;
+                let n = s.u16()?;
+                for _ in 0..n {
+                    let component = s.string(c)?;
+                    let Some(v) = value(&mut s, kind, c)? else {
+                        break;
+                    };
+                    item.channels.insert(format!("{base}.{component}"), v);
+                }
+            }
+            // Display, rig and package records don't change
+            // geometry or placement.
+            other => {
+                *skipped_records
+                    .entry(format!("ITEM.{}", String::from_utf8_lossy(other)))
+                    .or_default() += 1;
+            }
+        }
+    }
+    Ok(item)
+}
 
 /// Reads the chunks into layers, items and the animation and rig records.
 fn gather(chunks: &[Chunk<'_>], c: &mut Control<'_>) -> Result<Gathered> {
@@ -280,90 +400,9 @@ fn gather(chunks: &[Chunk<'_>], c: &mut Control<'_>) -> Result<Gathered> {
                 if items.len() >= 4 * crate::MAX_SCENE_ITEMS {
                     return Err(r.error("resource_limit", "Item count"));
                 }
-                let kind = r.string(c)?;
-                let name = r.string(c)?;
-                let id = r.u32()?;
-                let mut item = RawItem {
-                    id,
-                    kind,
-                    name,
-                    ..Default::default()
-                };
-                for sub in r.chunks(true, c)? {
-                    let mut s = Reader::new(sub.data, sub.offset);
-                    match &sub.id {
-                        b"VNAM" => item.visible_name = Some(s.string(c)?),
-                        b"UCHN" => item.user.push(super::user_channels::read(&mut s, c)?),
-                        b"GRAD" => {
-                            let (name, _) = s.text(c)?;
-                            let env = s.vx()?;
-                            item.grads.insert(name, env);
-                        }
-                        b"ITAG" => {
-                            let tag = s.id()?;
-                            let (value, odd) = s.text(c)?;
-                            extras.not_utf8 += usize::from(odd);
-                            item.tags
-                                .insert(String::from_utf8_lossy(&tag).into_owned(), value);
-                        }
-                        b"LINK" => {
-                            let graph = s.string(c)?;
-                            let target = s.u32()?;
-                            let ordinal = s.u32()?;
-                            item.links.push((graph, target, ordinal));
-                        }
-                        b"CLNK" => {
-                            let (graph, a) = s.text(c)?;
-                            let (from_channel, b) = s.text(c)?;
-                            let to = s.u32()?;
-                            let (to_channel, d) = s.text(c)?;
-                            extras.not_utf8 += usize::from(a || b || d);
-                            extras.clinks.push(ChannelLink {
-                                graph,
-                                from: id,
-                                from_channel,
-                                to,
-                                to_channel,
-                            });
-                        }
-                        b"CHAN" => {
-                            let index = s.vx()? as usize;
-                            let kind = s.u16()?;
-                            if let (Some(name), Some(v)) =
-                                (names.get(index), value(&mut s, kind, c)?)
-                            {
-                                item.channels.insert(name.clone(), v);
-                            }
-                        }
-                        // A string channel (an expression, a weight
-                        // map's name): its name, then its text.
-                        b"CHNS" => {
-                            let (name, a) = s.text(c)?;
-                            let (text, b) = s.text(c)?;
-                            extras.not_utf8 += usize::from(a || b);
-                            item.channels.insert(name, Value::Text(text));
-                        }
-                        b"CHNV" => {
-                            let base = s.string(c)?;
-                            let kind = s.u16()?;
-                            let n = s.u16()?;
-                            for _ in 0..n {
-                                let component = s.string(c)?;
-                                let Some(v) = value(&mut s, kind, c)? else {
-                                    break;
-                                };
-                                item.channels.insert(format!("{base}.{component}"), v);
-                            }
-                        }
-                        // Display, rig and package records don't change
-                        // geometry or placement.
-                        other => {
-                            *skipped_records
-                                .entry(format!("ITEM.{}", String::from_utf8_lossy(other)))
-                                .or_default() += 1;
-                        }
-                    }
-                }
+                let mut item = read_item(&mut r, &names, &mut extras, &mut skipped_records, c)?;
+                item.order = items.len();
+                let id = item.id;
                 if items.insert(id, item).is_some() {
                     return Err(
                         r.error("duplicate_item_reference", "Two ITEMs share a reference ID")
@@ -697,6 +736,19 @@ pub(super) fn scene_kind(kind: &str) -> bool {
         || super::cameras_lights::light_kind(kind).is_some()
 }
 
+/// The imported id of the mesh a Mesh Instance shows (its `source` link).
+fn instance_source(item: &RawItem, items: &BTreeMap<u32, RawItem>) -> Option<u64> {
+    if item.kind != "meshInst" {
+        return None;
+    }
+    item.links
+        .iter()
+        .find(|(graph, target, _)| {
+            graph == "source" && items.get(target).is_some_and(|i| i.kind == "mesh")
+        })
+        .map(|(_, target, _)| u64::from(*target) + 1)
+}
+
 /// An item's transform from its stack of transform items. Each of
 /// position, rotation and scale is read from the stack's main ("core")
 /// item of that kind; other transforms in the stack (zeroed transforms,
@@ -781,14 +833,54 @@ fn rotation_order(word: &str) -> Option<crate::scene::RotationOrder> {
     })
 }
 
-fn scene(
+/// A plain mesh item `id` named `name`, as a layer without an item
+/// imports (the converted items start from it too).
+fn layer_item(id: u64, name: String, mesh: Mesh) -> Item {
+    Item {
+        id,
+        name,
+        source_id: None,
+        source_display_name: None,
+        subdivision: None,
+        backdrop: None,
+        camera: None,
+        light: None,
+        texture: None,
+        locator: None,
+        environment: None,
+        common: Default::default(),
+        elements: Default::default(),
+        hides_children: false,
+        mesh_stack: None,
+        kit: None,
+        volume: None,
+        splats: None,
+        instance_of: None,
+        replicator: None,
+        falloff: None,
+        multires: None,
+        usd_origin: None,
+        reference: None,
+        visible: true,
+        parent: None,
+        transform: Transform {
+            zxy: true,
+            order: None,
+            ..Default::default()
+        },
+        mesh: mesh.into(),
+    }
+}
+
+type SplitLayers = (BTreeMap<u32, Layer>, Vec<Layer>);
+
+/// Sort layers by their mesh item, keeping unowned layers from presets.
+fn split_layers(
     layers: Vec<Layer>,
-    items: BTreeMap<u32, RawItem>,
-    extras: Extras,
-    mut report: Report,
-    c: &mut Control<'_>,
+    items: &BTreeMap<u32, RawItem>,
+    report: &mut Report,
     preset: bool,
-) -> Result<Candidate> {
+) -> Result<SplitLayers> {
     let mut loose = Vec::new();
     // Layers by the mesh ITEM that owns them (resolved after the whole file).
     let mut by_item: BTreeMap<u32, Layer> = BTreeMap::new();
@@ -806,8 +898,11 @@ fn scene(
             _ => report.omit("mesh layers without a mesh item"),
         }
     }
-    // Transform items by the item they move (LINK graph xfrmCore), in
-    // stack order.
+    Ok((by_item, loose))
+}
+
+/// Transform items grouped by the item they move (LINK graph xfrmCore), in stack order.
+fn transform_stacks(items: &BTreeMap<u32, RawItem>) -> BTreeMap<u32, Vec<(u32, &RawItem)>> {
     let mut stacks: BTreeMap<u32, Vec<(u32, &RawItem)>> = BTreeMap::new();
     for item in items.values() {
         if !matches!(
@@ -825,209 +920,11 @@ fn scene(
     for stack in stacks.values_mut() {
         stack.sort_by_key(|(ordinal, _)| *ordinal);
     }
-    let skipped: BTreeSet<&str> = items
-        .values()
-        .map(|i| i.kind.as_str())
-        .filter(|k| {
-            !scene_kind(k)
-                && !matches!(*k, "translation" | "rotation" | "scale" | "shear")
-                && !super::cameras_lights::handled(k)
-                && !super::rig_import::handled(k)
-        })
-        .collect();
-    for kind in skipped {
-        report.omit(format!("{kind} items (not modelling)"));
-    }
-    let mut scene = Scene::default();
-    // Joints, IK goals and the skins' weight-map names (LXA-60/61/80).
-    let rig_plan = super::rig_import::plan(&items, &extras);
-    let imported: Vec<u32> = items
-        .iter()
-        .filter(|(_, i)| scene_kind(&i.kind))
-        .map(|(&id, _)| id)
-        .collect();
-    let mut locators = 0usize;
-    for &id in &imported {
-        c.check("scene conversion")?;
-        let item = &items[&id];
-        let transform = item_transform(stacks.get(&id).map_or(&[][..], |s| s), &mut report);
-        // `allOff` hides the item and everything under it (GV-01).
-        let (visible, hides_children) = match text(item, "visible") {
-            None | Some("default") => (true, false),
-            Some("off") => (false, false),
-            Some("allOff") => (false, true),
-            Some(_) => {
-                report.omit("visibility values other than default and off (imported visible)");
-                (true, false)
-            }
-        };
-        let parent = item
-            .links
-            .iter()
-            .find(|(graph, target, _)| {
-                graph == "parent" && items.get(target).is_some_and(|i| scene_kind(&i.kind))
-            })
-            .map(|(_, target, _)| u64::from(*target) + 1);
-        // A Mesh Instance shows the mesh its `source` link names.
-        let instance_of = (item.kind == "meshInst")
-            .then(|| {
-                item.links
-                    .iter()
-                    .find(|(graph, target, _)| {
-                        graph == "source" && items.get(target).is_some_and(|i| i.kind == "mesh")
-                    })
-                    .map(|(_, target, _)| u64::from(*target) + 1)
-            })
-            .flatten();
-        let locator = matches!(item.kind.as_str(), "locator" | "groupLocator").then(|| {
-            if rig_plan.joints.contains(&id) {
-                crate::locator::LocatorKind::Joint
-            } else if rig_plan.goals.contains(&id) {
-                crate::locator::LocatorKind::IkGoal
-            } else {
-                crate::locator::LocatorKind::Group
-            }
-        });
-        locators += usize::from(locator.is_some());
-        let layer = by_item.remove(&id).unwrap_or_default();
-        let name = if item.name.is_empty() {
-            item.visible_name
-                .clone()
-                .unwrap_or_else(|| layer.name.clone())
-        } else {
-            item.name.clone()
-        };
-        let mesh = if item.kind == "mesh" {
-            report.notes.extend(pivot_note(&name, layer.pivot));
-            let renames = rig_plan.map_names.get(&id);
-            let (mesh, notes) = build_mesh(layer, &name, renames)?;
-            report.notes.extend(notes);
-            mesh
-        } else {
-            if item.kind == "meshInst" && instance_of.is_none() {
-                report.omit("mesh instances without a source mesh (imported empty)");
-            }
-            Mesh::default()
-        };
-        scene.items.push(Item {
-            id: u64::from(id) + 1,
-            name,
-            source_id: Some(id),
-            source_display_name: item.visible_name.clone(),
-            subdivision: None,
-            backdrop: None,
-            camera: (item.kind == "camera").then(|| super::cameras_lights::camera(item)),
-            light: super::cameras_lights::light(item, &items),
-            texture: None,
-            locator,
-            environment: None,
-            common: Default::default(),
-            elements: Default::default(),
-            hides_children,
-            mesh_stack: None,
-            kit: None,
-            volume: None,
-            splats: None,
-            instance_of,
-            replicator: None,
-            falloff: None,
-            multires: None,
-            visible,
-            parent,
-            transform,
-            mesh: mesh.into(),
-        });
-    }
-    // A mesh preset's layers without an item: meshes in place, named after
-    // the layer.
-    let first = items.keys().max().map_or(1, |m| u64::from(*m) + 2);
-    for (next, layer) in (first..).zip(loose) {
-        c.check("scene conversion")?;
-        let name = if layer.name.is_empty() {
-            "Mesh".to_string()
-        } else {
-            layer.name.clone()
-        };
-        report.notes.extend(pivot_note(&name, layer.pivot));
-        let (mesh, note) = build_mesh(layer, &name, None)?;
-        report.notes.extend(note);
-        scene.items.push(Item {
-            id: next,
-            name,
-            source_id: None,
-            source_display_name: None,
-            subdivision: None,
-            backdrop: None,
-            camera: None,
-            light: None,
-            texture: None,
-            locator: None,
-            environment: None,
-            common: Default::default(),
-            elements: Default::default(),
-            hides_children: false,
-            mesh_stack: None,
-            kit: None,
-            volume: None,
-            splats: None,
-            instance_of: None,
-            replicator: None,
-            falloff: None,
-            multires: None,
-            visible: true,
-            parent: None,
-            transform: Transform {
-                zxy: true,
-                order: None,
-                ..Default::default()
-            },
-            mesh: mesh.into(),
-        });
-    }
-    let joints = rig_plan.joints.len() + rig_plan.goals.len();
-    if locators > joints {
-        report.notes.push(format!(
-            "{} locators and group locators imported as Group Locators",
-            locators - joints
-        ));
-    }
-    scene.sync_instances(None);
-    // A parent link to an item that isn't imported (or a cycle) drops the link.
-    let ids: BTreeSet<u64> = scene.items.iter().map(|i| i.id).collect();
-    for i in 0..scene.items.len() {
-        let mut seen = BTreeSet::new();
-        let mut at = scene.items[i].parent;
-        while let Some(p) = at {
-            if !ids.contains(&p) || !seen.insert(p) || p == scene.items[i].id {
-                report.omit("parent links that loop or point outside the import");
-                scene.items[i].parent = None;
-                break;
-            }
-            at = scene.item(p).and_then(|x| x.parent);
-        }
-    }
-    scene.next_id = scene.items.iter().map(|i| i.id).max().unwrap_or(0) + 1;
-    // Rig pieces, then keys and the scene's time (they key piece channels
-    // too), then what needs the setup pose (spec lxo-import-anim-rig).
-    super::user_channels::create(&mut scene, &items, &mut report);
-    let pieces = super::rig_import::pieces(&mut scene, &items, &extras, &rig_plan, &mut report)?;
-    super::anim_import::apply(&mut scene, &items, &extras, &pieces, &mut report)?;
-    super::rig_import::finish(&mut scene, &rig_plan, &mut report);
-    super::schematic_import::apply(&mut scene, &items, &pieces, &mut report);
-    let first = scene
-        .items
-        .iter()
-        .find(|i| i.visible)
-        .or(scene.items.first())
-        .map(|i| i.id);
-    scene.select_item(first);
-    c.check("candidate validation")?;
-    scene.validate_for_import().map_err(|e| match e {
-        crate::scene::SceneValidationError::FiniteTransformRange(detail) => {
-            err("numeric_range_or_composition_error", &detail)
-        }
-        crate::scene::SceneValidationError::Other(detail) => err("invalid_candidate", &detail),
-    })?;
+    stacks
+}
+
+/// Add geometry counts and labels for the imported source meshes.
+fn report_meshes(scene: &Scene, report: &mut Report) {
     let mut uv = Vec::new();
     let mut materials = BTreeSet::new();
     let mut parts = BTreeSet::new();
@@ -1058,6 +955,156 @@ fn scene(
     report.uv_maps = uv;
     report.materials = materials.into_iter().collect();
     report.parts = parts.into_iter().collect();
+}
+
+fn scene(
+    layers: Vec<Layer>,
+    items: BTreeMap<u32, RawItem>,
+    extras: Extras,
+    mut report: Report,
+    c: &mut Control<'_>,
+    preset: bool,
+) -> Result<Candidate> {
+    let (mut by_item, loose) = split_layers(layers, &items, &mut report, preset)?;
+    let stacks = transform_stacks(&items);
+    super::import_extras::report_skipped(&items, &mut report);
+    let mut scene = Scene::default();
+    // Joints, IK goals and the skins' weight-map names (LXA-60/61/80).
+    let rig_plan = super::rig_import::plan(&items, &extras);
+    let imported: Vec<u32> = items
+        .iter()
+        .filter(|(_, i)| scene_kind(&i.kind))
+        .map(|(&id, _)| id)
+        .collect();
+    let mut locators = 0usize;
+    for &id in &imported {
+        c.check("scene conversion")?;
+        let item = &items[&id];
+        let transform = item_transform(stacks.get(&id).map_or(&[][..], |s| s), &mut report);
+        // `allOff` hides the item and everything under it (GV-01).
+        let eye = super::import_extras::eye(id, &items, &extras);
+        let (visible, hides_children) = match eye {
+            None | Some("default") => (true, false),
+            Some("off") => (false, false),
+            Some("allOff") => (false, true),
+            Some(_) => {
+                report.omit("visibility values other than default and off (imported visible)");
+                (true, false)
+            }
+        };
+        let parent = item
+            .links
+            .iter()
+            .find(|(graph, target, _)| {
+                graph == "parent" && items.get(target).is_some_and(|i| scene_kind(&i.kind))
+            })
+            .map(|(_, target, _)| u64::from(*target) + 1);
+        let instance_of = instance_source(item, &items);
+        let locator = matches!(item.kind.as_str(), "locator" | "groupLocator").then(|| {
+            if rig_plan.joints.contains(&id) {
+                crate::locator::LocatorKind::Joint
+            } else if rig_plan.goals.contains(&id) {
+                crate::locator::LocatorKind::IkGoal
+            } else {
+                crate::locator::LocatorKind::Group
+            }
+        });
+        locators += usize::from(locator.is_some());
+        let layer = by_item.remove(&id).unwrap_or_default();
+        let name = if item.name.is_empty() {
+            item.visible_name
+                .clone()
+                .unwrap_or_else(|| layer.name.clone())
+        } else {
+            item.name.clone()
+        };
+        let mesh = if item.kind == "mesh" {
+            report.notes.extend(pivot_note(&name, layer.pivot));
+            let renames = rig_plan.map_names.get(&id);
+            let (mesh, notes) = build_mesh(layer, &name, renames)?;
+            report.notes.extend(notes);
+            mesh
+        } else {
+            if item.kind == "meshInst" && instance_of.is_none() {
+                report.omit("mesh instances without a source mesh (imported empty)");
+            }
+            Mesh::default()
+        };
+        let mut out = layer_item(u64::from(id) + 1, name, mesh);
+        out.source_id = Some(id);
+        out.source_display_name = item.visible_name.clone();
+        out.camera = (item.kind == "camera").then(|| super::cameras_lights::camera(item));
+        out.light = super::cameras_lights::light(item, &items);
+        out.locator = locator;
+        out.hides_children = hides_children;
+        out.instance_of = instance_of;
+        out.visible = visible;
+        out.parent = parent;
+        out.transform = transform;
+        scene.items.push(out);
+    }
+    // A mesh preset's layers without an item: meshes in place, named after
+    // the layer.
+    let first = items.keys().max().map_or(1, |m| u64::from(*m) + 2);
+    for (next, layer) in (first..).zip(loose) {
+        c.check("scene conversion")?;
+        let name = if layer.name.is_empty() {
+            "Mesh".to_string()
+        } else {
+            layer.name.clone()
+        };
+        report.notes.extend(pivot_note(&name, layer.pivot));
+        let (mesh, note) = build_mesh(layer, &name, None)?;
+        report.notes.extend(note);
+        scene.items.push(layer_item(next, name, mesh));
+    }
+    let joints = rig_plan.joints.len() + rig_plan.goals.len();
+    if locators > joints {
+        report.notes.push(format!(
+            "{} locators and group locators imported as Group Locators",
+            locators - joints
+        ));
+    }
+    scene.sync_instances(None);
+    // A parent link to an item that isn't imported (or a cycle) drops the link.
+    let ids: BTreeSet<u64> = scene.items.iter().map(|i| i.id).collect();
+    for i in 0..scene.items.len() {
+        let mut seen = BTreeSet::new();
+        let mut at = scene.items[i].parent;
+        while let Some(p) = at {
+            if !ids.contains(&p) || !seen.insert(p) || p == scene.items[i].id {
+                report.omit("parent links that loop or point outside the import");
+                scene.items[i].parent = None;
+                break;
+            }
+            at = scene.item(p).and_then(|x| x.parent);
+        }
+    }
+    scene.next_id = scene.items.iter().map(|i| i.id).max().unwrap_or(0) + 1;
+    scene.render_camera = super::import_extras::render_camera(&items, &scene);
+    // Rig pieces, then keys and the scene's time (they key piece channels
+    // too), then what needs the setup pose (spec lxo-import-anim-rig).
+    super::user_channels::create(&mut scene, &items, &mut report);
+    let pieces = super::rig_import::pieces(&mut scene, &items, &extras, &rig_plan, &mut report)?;
+    super::anim_import::apply(&mut scene, &items, &extras, &pieces, &mut report)?;
+    super::rig_import::finish(&mut scene, &rig_plan, &mut report);
+    super::schematic_import::apply(&mut scene, &items, &pieces, &mut report);
+    super::import_extras::keep(&mut scene, &items, &extras);
+    let first = scene
+        .items
+        .iter()
+        .find(|i| i.visible)
+        .or(scene.items.first())
+        .map(|i| i.id);
+    scene.select_item(first);
+    c.check("candidate validation")?;
+    scene.validate_for_import().map_err(|e| match e {
+        crate::scene::SceneValidationError::FiniteTransformRange(detail) => {
+            err("numeric_range_or_composition_error", &detail)
+        }
+        crate::scene::SceneValidationError::Other(detail) => err("invalid_candidate", &detail),
+    })?;
+    report_meshes(&scene, &mut report);
     c.check("native persistence preflight")?;
     crate::persistence::encode(&scene).map_err(|e| err("native_persistence_limit", &e))?;
     c.check("ready to commit")?;

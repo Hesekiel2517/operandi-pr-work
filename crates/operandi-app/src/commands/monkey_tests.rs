@@ -14,8 +14,8 @@
 //!
 //! The normal test run tries a few seeds; the nightly run tries many
 //! (`OPERANDI_MONKEY_SEEDS=2000 cargo test ... monkey -- --ignored`).
-use super::command_contract_tests::{SLOW, Setup, close_result_windows, commands, differences};
-use super::*;
+use crate::command_contract_tests::{SLOW, Setup, close_result_windows, commands, differences};
+use crate::*;
 use operandi_core::persistence;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
@@ -111,9 +111,9 @@ fn random_selection(a: &mut Operandi, rng: &mut Rng) -> Option<String> {
     s.edges.clear();
     s.vertices.clear();
     match picks {
-        Picks::Faces(f) => s.faces = f,
-        Picks::Edges(e) => s.edges = e,
-        Picks::Points(p) => s.vertices = p,
+        Picks::Faces(f) => s.faces = f.into(),
+        Picks::Edges(e) => s.edges = e.into(),
+        Picks::Points(p) => s.vertices = p.into(),
     }
     Some(text)
 }
@@ -141,7 +141,7 @@ fn session(seed: u64, count: usize, lines: &[String]) -> std::result::Result<(),
 
 /// `session`, starting from `fixed` instead of a setup the seed picks
 /// (the live patch sessions, patch_safety_tests.rs).
-pub(super) fn session_in(
+pub(crate) fn session_in(
     fixed: Option<Setup>,
     seed: u64,
     count: usize,
@@ -230,7 +230,7 @@ pub(super) fn session_in(
 }
 
 /// The lines a monkey can type: every contract command's example.
-pub(super) fn lines() -> Vec<String> {
+pub(crate) fn lines() -> Vec<String> {
     commands()
         .into_iter()
         .filter(|(name, _)| !SLOW.contains(name) && !LEFT_OUT.contains(name))
@@ -367,7 +367,7 @@ fn center_after_instance_and_hide_keeps_the_group_one_shape() {
         a.execute(line);
     }
     a.run(Command::Mode(Mode::Edge));
-    a.editor.scene.selection.edges = vec![(5, 12), (6, 13), (11, 13)];
+    a.editor.scene.selection.edges = vec![(5, 12), (6, 13), (11, 13)].into();
     for line in [
         "Instance",
         "hide.sel",

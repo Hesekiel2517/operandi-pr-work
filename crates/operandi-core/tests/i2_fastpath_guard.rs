@@ -49,7 +49,8 @@ fn oblique_named_set_move_preserves_full_refusal_and_accepted_state() {
                 1,
                 ExtrudeMode::Shift,
                 ExtrudeUvs::None,
-                Some("Texture")
+                Some("Texture"),
+                None
             )
             .unwrap_err(),
             REFUSAL

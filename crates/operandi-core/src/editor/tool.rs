@@ -171,6 +171,29 @@ impl Tool {
     pub fn is_smooth_shift(self) -> bool {
         matches!(self, Self::SmoothShift | Self::Thicken)
     }
+    /// The geometry creation tools whose middle press keeps the step and
+    /// starts the next with the same values (middle-click repeat spec v1,
+    /// MR-02, 2026-12-02). Their Continue keeps the step and starts a new
+    /// one on what it left selected, as the tools that continue on Shift.
+    /// Not Twist Bevel for now (Jason, 2026-12-02).
+    pub fn repeats_on_middle(self) -> bool {
+        matches!(
+            self,
+            Self::Bevel
+                | Self::Extrude
+                | Self::SmoothShift
+                | Self::Thicken
+                | Self::Inset
+                | Self::Shift
+                | Self::SmartInset
+                | Self::EdgeBevel
+                | Self::EdgeChamfer
+                | Self::EdgeExtrude
+                | Self::EdgeExtend
+                | Self::VertexBevel
+                | Self::VertexExtrude
+        )
+    }
     pub fn is_primitive(self) -> bool {
         self.card().family == crate::tool_card::Family::Primitive
     }

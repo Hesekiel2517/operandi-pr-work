@@ -22,6 +22,7 @@
 | **Offset** | How far each copy moves from the one before. | 0 m |
 | **Scale** | How much each copy is scaled from the one before. | 100% |
 | **Rotate** | How far each copy turns from the one before. | 0° |
+| **Between** | **Offset**, **Scale** and **Rotate** are reached by the last copy; the copies in between share them out. | Off |
 | **Replace Source** | Removes the original; a copy takes its place. | Off |
 | **Invert Polygons** | Turns the copies' normals the other way. | Off |
 | **Merge Vertices**, **Distance** | Welds copy points that land within **Distance** of another point. | Off, 0 m |

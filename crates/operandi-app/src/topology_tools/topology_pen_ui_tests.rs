@@ -1,8 +1,8 @@
 //! Topology Pen v2 through real pointer events (BEHAVIOR-TOPOLOGY-PEN
 //! TP-04, TP-10..TP-30, 2026-11-20). Fixture: a 4 × 4 grid of 1 m quads
 //! in the XY plane seen from the front, no background mesh.
-use super::tests::{draw, face};
-use super::*;
+use crate::tests::{draw, face};
+use crate::*;
 use operandi_core::PenMode;
 
 const SIZE: Vec2 = vec2(1200., 800.);

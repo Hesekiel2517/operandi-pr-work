@@ -2,10 +2,10 @@
 //! tab's Polygon Tag Type drop-down (MT1) and the Edit tab's Commands
 //! buttons Fix Black Dots, Edge Zip and Diagonal Re-Direct (MT2-MT4),
 //! driven through the drawn toolbox.
-use super::tests::draw;
-use super::tests::pointer;
-use super::toolbox_form_tests::button_by_line;
-use super::*;
+use crate::tests::draw;
+use crate::tests::pointer;
+use crate::toolbox_form_tests::button_by_line;
+use crate::*;
 use operandi_core::PolygonTagKind;
 
 // Tall enough that the Edit tab's Commands rows are on screen.
@@ -88,7 +88,7 @@ fn edit_tab_commands_run_fix_black_dots_edge_zip_and_diagonal_redirect() {
     // Edge Zip: the full column x = 2.
     let mut a = app_with(grid(4), toolbox::Category::Edit);
     a.run(Command::Mode(Mode::Edge));
-    a.editor.scene.selection.edges = vec![(2, 7), (7, 12), (12, 17), (17, 22)];
+    a.editor.scene.selection.edges = vec![(2, 7), (7, 12), (12, 17), (17, 22)].into();
     draw(&mut a, &ctx, SIZE, vec![]);
     click_line(&mut a, &ctx, "operandi.edge.zip", Modifiers::NONE);
     let mesh = &a.editor.scene.active().unwrap().mesh;
@@ -98,7 +98,7 @@ fn edit_tab_commands_run_fix_black_dots_edge_zip_and_diagonal_redirect() {
     // Diagonal Re-Direct: quads 5 and 10 (DR-A).
     let mut a = app_with(grid(4), toolbox::Category::Edit);
     a.run(Command::Mode(Mode::Polygon));
-    a.editor.scene.selection.faces = vec![5, 10];
+    a.editor.scene.selection.faces = vec![5, 10].into();
     draw(&mut a, &ctx, SIZE, vec![]);
     click_line(
         &mut a,
@@ -112,7 +112,7 @@ fn edit_tab_commands_run_fix_black_dots_edge_zip_and_diagonal_redirect() {
     // Refused without a diagonal pair: the message, no change.
     let mut a = app_with(grid(4), toolbox::Category::Edit);
     a.run(Command::Mode(Mode::Polygon));
-    a.editor.scene.selection.faces = vec![5, 6];
+    a.editor.scene.selection.faces = vec![5, 6].into();
     let steps = a.editor.history.undo.len();
     draw(&mut a, &ctx, SIZE, vec![]);
     click_line(
@@ -137,7 +137,7 @@ fn the_select_tab_polygon_tag_type_drop_down_is_live() {
     ctx.enable_accesskit();
     let mut a = app_with(grid(2), toolbox::Category::Select);
     a.run(Command::Mode(Mode::Polygon));
-    a.editor.scene.selection.faces = vec![1];
+    a.editor.scene.selection.faces = vec![1].into();
     let frame = |a: &mut Operandi, events: Vec<Event>| -> Vec<Node> {
         draw(a, &ctx, SIZE, events)
             .platform_output

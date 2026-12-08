@@ -1,6 +1,6 @@
 //! Original PM acceptance fixtures. These exercise egui event routing and the
 //! real preview/history/persistence services; they are not native-input tests.
-use super::*;
+use crate::*;
 
 fn frame(
     a: &mut Operandi,
@@ -690,7 +690,15 @@ fn pm_drag_uniform_primitives_geometry_history_and_roundtrip() {
                 } else if tool == Tool::Sphere {
                     relative.length()
                 } else {
-                    relative.x.hypot(relative.z)
+                    // #42: a Cylinder stands along the drawing plane's
+                    // normal.
+                    let axis = match plane {
+                        1 => 0,
+                        2 => 2,
+                        _ => 1,
+                    };
+                    let (u, v) = ((axis + 1) % 3, (axis + 2) % 3);
+                    relative[u].hypot(relative[v])
                 };
                 assert!((surface - size * 0.5).abs() < 1e-8);
             }

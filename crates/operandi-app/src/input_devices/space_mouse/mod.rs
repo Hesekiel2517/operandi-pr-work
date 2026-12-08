@@ -58,6 +58,35 @@ pub struct SpaceMouse {
     pending: buttons::Pending,
 }
 
+/// The Preferences readout of `axes`: the three pushes and the three
+/// turns, each in percent of full deflection.
+pub fn live_input(axes: decode::RawAxes) -> (String, String) {
+    let pct = |v: i16| {
+        // `+ 0.` turns a rounded -0 into 0.
+        let v = (f32::from(v) / decode::FULL_SCALE * 100.)
+            .clamp(-100., 100.)
+            .round()
+            + 0.;
+        format!("{v}")
+    };
+    let [x, y, z] = axes.t;
+    let [tilt, roll, twist] = axes.r;
+    (
+        format!(
+            "Left/Right {}  Push/Pull {}  Lift/Press {}",
+            pct(x),
+            pct(y),
+            pct(z)
+        ),
+        format!(
+            "Tilt {}  Twist {}  Sideways {}",
+            pct(tilt),
+            pct(twist),
+            pct(roll)
+        ),
+    )
+}
+
 impl SpaceMouse {
     /// One line for Preferences: which device, or why there's none.
     pub fn status(&self) -> String {
@@ -134,7 +163,7 @@ impl SpaceMouse {
 
 impl Operandi {
     /// Once per frame: take the device's input and move the hovered view.
-    pub(super) fn tick_space_mouse(&mut self, ctx: &Context) {
+    pub(crate) fn tick_space_mouse(&mut self, ctx: &Context) {
         self.space_mouse.follow_enabled(ctx);
         while let Some(event) = self.space_mouse.source.as_mut().and_then(|s| s.try_next()) {
             self.space_mouse.handle(event);
@@ -145,7 +174,7 @@ impl Operandi {
     }
 
     /// Move the hovered view for the device's current axes at `now`.
-    pub(super) fn space_mouse_step(&mut self, ctx: &Context, focused: bool, now: Instant) {
+    pub(crate) fn space_mouse_step(&mut self, ctx: &Context, focused: bool, now: Instant) {
         let axes = self.space_mouse.state.axes;
         if axes.is_zero() || !focused || !self.space_mouse.prefs.enabled {
             self.space_mouse.last = None;
@@ -241,6 +270,16 @@ mod tests {
         assert_eq!(a.space_mouse.prefs.buttons.get(1), None, "{}", a.status);
         a.execute("pref.value spaceMouse.buttons.button2 Hyper+Q");
         assert_eq!(a.space_mouse.prefs.buttons.get(1), None, "not a shortcut");
+    }
+
+    #[test]
+    fn the_live_readout_names_each_motion_in_percent() {
+        let (pushes, turns) = live_input(RawAxes {
+            t: [350, -175, 0],
+            r: [-1, 1000, -35],
+        });
+        assert_eq!(pushes, "Left/Right 100  Push/Pull -50  Lift/Press 0");
+        assert_eq!(turns, "Tilt 0  Twist -10  Sideways 100");
     }
 
     #[test]

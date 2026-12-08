@@ -7,20 +7,20 @@
 //! Buttons wire up with `open_selection_set(SetAction::…)`, or through
 //! `execute` with the action names "assign selection set", "use selection
 //! set", "delete selection set" and "create selection set group".
-use super::*;
+use crate::*;
 use operandi_core::command_line::bind_lenient;
 use operandi_core::{SetKind, UseSetMode};
 
 /// Which Selection Set command a dialog runs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum SetAction {
+pub(crate) enum SetAction {
     Assign,
     Use,
     Delete,
     CreateGroup,
 }
 impl SetAction {
-    pub(super) fn title(self) -> &'static str {
+    pub(crate) fn title(self) -> &'static str {
         match self {
             Self::Assign => "Assign Selection Set",
             Self::Use => "Use Selection Set",
@@ -30,7 +30,7 @@ impl SetAction {
     }
 }
 
-pub(super) struct SelectionSetDialog {
+pub(crate) struct SelectionSetDialog {
     action: SetAction,
     /// The current mode's sets on the active mesh when the dialog opened.
     names: Vec<String>,
@@ -39,7 +39,7 @@ pub(super) struct SelectionSetDialog {
 
 #[cfg(test)]
 impl SelectionSetDialog {
-    pub(super) fn title(&self) -> &'static str {
+    pub(crate) fn title(&self) -> &'static str {
         self.action.title()
     }
 }
@@ -120,7 +120,7 @@ impl Operandi {
     /// Why `action` can't open its dialog now, or `None`. The dialog's
     /// own refusal and the Select tab rows' greying (their commands'
     /// answers, UIC-223) both come from here, so they always agree.
-    pub(super) fn selection_set_unavailable(&self, action: SetAction) -> Option<String> {
+    pub(crate) fn selection_set_unavailable(&self, action: SetAction) -> Option<String> {
         if let Some(reason) = self.editor.selection_set_refusal(action.title()) {
             return Some(reason);
         }
@@ -148,7 +148,7 @@ impl Operandi {
 
     /// Buttons, menu rows and bare `selset.*` verbs share this. An
     /// ineligible context is refused before any dialog opens.
-    pub(super) fn open_selection_set(&mut self, action: SetAction) {
+    pub(crate) fn open_selection_set(&mut self, action: SetAction) {
         if self.selection_set.is_some() {
             return;
         }
@@ -177,7 +177,7 @@ impl Operandi {
 
     /// Dispatch one Selection Set command and report it in the status line.
     /// Returns false when it was refused.
-    pub(super) fn run_selection_set(&mut self, command: Command) -> bool {
+    pub(crate) fn run_selection_set(&mut self, command: Command) -> bool {
         let message = match &command {
             Command::AssignSelectionSet(name) => {
                 format!("Assigned selection set “{}”", name.trim())
@@ -202,7 +202,7 @@ impl Operandi {
         ok
     }
 
-    pub(super) fn selection_set_dialog(&mut self, ctx: &Context) {
+    pub(crate) fn selection_set_dialog(&mut self, ctx: &Context) {
         let Some(mut dialog) = self.selection_set.take() else {
             return;
         };
@@ -256,7 +256,7 @@ impl Operandi {
 
     /// `selset.*` command-line verbs and their help topics. Returns false
     /// when `text` is not one of them.
-    pub(super) fn selection_set_canonical(&mut self, text: &str) -> bool {
+    pub(crate) fn selection_set_canonical(&mut self, text: &str) -> bool {
         let Ok(args) = command::tokens(text) else {
             return false;
         };

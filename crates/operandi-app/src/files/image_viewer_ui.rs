@@ -194,6 +194,12 @@ pub fn fit_zoom(area: Rect, size: [u32; 2], ppp: f32) -> f32 {
 }
 
 /// Where the picture sits: centred in `area`, moved by `pan` points.
+/// Width of the outline round a tile being rendered (points): thin, so
+/// it doesn't hide the picture filling in.
+const TILE_OUTLINE_WIDTH: f32 = 1.0;
+/// Its white's opacity (0-255): visible on dark and light pictures alike.
+const TILE_OUTLINE_ALPHA: u8 = 150;
+
 pub fn picture_rect(area: Rect, size: [u32; 2], zoom: f32, ppp: f32, pan: Vec2) -> Rect {
     let points = Vec2::new(size[0] as f32, size[1] as f32) * zoom / ppp.max(0.01);
     Rect::from_center_size(area.center() + pan, points)
@@ -878,6 +884,10 @@ impl Operandi {
         if !self.render.open {
             return;
         }
+        // Shown in a viewport zone instead (window_pie.rs): never both.
+        if self.registry_panel_open(crate::panel_registry::PanelKind::Render) {
+            return;
+        }
         if self.render.viewer.transform.is_none() {
             self.render.viewer.transform = Some(self.render.prefs.default_view);
         }
@@ -910,7 +920,9 @@ impl Operandi {
                     self.viewer_key(key);
                 }
             }
-            self.render_window_panels(ctx);
+            egui::CentralPanel::default()
+                .frame(egui::Frame::NONE)
+                .show(ctx, |ui| self.render_window_panels(ui));
             self.save_image_dialog(ctx);
             let (inner, outer) = ctx.input(|i| (i.viewport().inner_rect, i.viewport().outer_rect));
             let v = &mut self.render.viewer;
@@ -939,21 +951,37 @@ impl Operandi {
         });
     }
 
-    fn render_window_panels(&mut self, ctx: &egui::Context) {
+    /// The Render window docked in a viewport zone (`PanelKind::Render`,
+    /// window_pie.rs): the same state and controls as its own window, drawn
+    /// in the zone; its window stays shut meanwhile.
+    pub(crate) fn render_panel(&mut self, ui: &mut egui::Ui) {
+        if self.render.viewer.transform.is_none() {
+            self.render.viewer.transform = Some(self.render.prefs.default_view);
+        }
+        self.ensure_loaded();
+        self.refresh_post();
+        let rect = ui.max_rect();
+        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect).id_salt("render-zone"));
+        self.render_window_panels(&mut child);
+        let ctx = ui.ctx().clone();
+        self.save_image_dialog(&ctx);
+    }
+
+    fn render_window_panels(&mut self, ui: &mut egui::Ui) {
         let hide = self.render.viewer.hide_all;
         if !hide {
-            egui::TopBottomPanel::top("iv-controls").show(ctx, |ui| {
+            egui::TopBottomPanel::top("iv-controls").show_inside(ui, |ui| {
                 self.render_controls(ui);
                 ui.add_space(2.);
                 self.viewer_header(ui);
             });
-            egui::TopBottomPanel::bottom("iv-readout").show(ctx, |ui| self.pixel_readout(ui));
+            egui::TopBottomPanel::bottom("iv-readout").show_inside(ui, |ui| self.pixel_readout(ui));
             if self.render.viewer.saved.show_strip {
                 let r = egui::SidePanel::left("iv-strip")
                     .resizable(true)
                     .default_width(self.render.viewer.saved.strip_width)
                     .width_range(80.0..=400.0)
-                    .show(ctx, |ui| self.history_strip(ui));
+                    .show_inside(ui, |ui| self.history_strip(ui));
                 let w = r.response.rect.width().round();
                 if (w - self.render.viewer.saved.strip_width).abs() >= 1. {
                     self.render.viewer.saved.strip_width = w;
@@ -965,7 +993,7 @@ impl Operandi {
                     .resizable(true)
                     .default_width(self.render.viewer.saved.panel_width)
                     .width_range(160.0..=600.0)
-                    .show(ctx, |ui| self.viewer_side_panel(ui));
+                    .show_inside(ui, |ui| self.viewer_side_panel(ui));
                 let w = r.response.rect.width().round();
                 if (w - self.render.viewer.saved.panel_width).abs() >= 1. {
                     self.render.viewer.saved.panel_width = w;
@@ -975,7 +1003,7 @@ impl Operandi {
         }
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(theme::color(ColorId::ImageViewerBackground)))
-            .show(ctx, |ui| self.viewer_picture(ui));
+            .show_inside(ui, |ui| self.viewer_picture(ui));
     }
 
     /// Render, Render Region and Region, or Pause/Finish/Cancel while it
@@ -1671,12 +1699,7 @@ impl Operandi {
                         "Polygons (after subdivision)".into(),
                         format!("{} triangles", s.triangles),
                     ));
-                    let kind = if s.device.contains("CPU") {
-                        "CPU"
-                    } else {
-                        "GPU"
-                    };
-                    device.push(("Device".into(), format!("{kind} · {}", s.device)));
+                    device.push(("Device".into(), device_text(&s.device)));
                     device.push((
                         "Denoised".into(),
                         if s.denoised { "Yes" } else { "No" }.into(),
@@ -1940,19 +1963,46 @@ impl Operandi {
         if response.drag_stopped() {
             self.render.drag_from = None;
         }
-        let outline = self
-            .render
-            .job
-            .as_ref()
-            .and_then(|j| j.region)
-            .or(self.render.region);
-        if let Some(r) = outline {
+        self.render_outlines(&ui.painter_at(area), shown, size);
+    }
+
+    /// The region's outline, and while a render runs the tiles it is
+    /// working on (thin and neutral, not the accent: UIC-01 keeps that
+    /// for on/selected), over the shown picture.
+    fn render_outlines(&self, painter: &egui::Painter, shown: Rect, size: [u32; 2]) {
+        let job = self.render.job.as_ref();
+        if let Some(r) = job.and_then(|j| j.region).or(self.render.region) {
             let rect = crate::render_ui::region_rect(shown, size, r);
-            ui.painter_at(area).rect_stroke(
+            painter.rect_stroke(
                 rect,
                 0.,
                 Stroke::new(1.5_f32, theme::orange()),
                 egui::StrokeKind::Middle,
+            );
+        }
+        // Only over the live picture, not a history slot being looked at.
+        let Some(job) = job.filter(|_| self.render.viewer.primary.is_none()) else {
+            return;
+        };
+        for [x, y, w, h] in job.control.tiles() {
+            let tile = crate::render_ui::region_rect(
+                shown,
+                size,
+                operandi_cycles::Region {
+                    x,
+                    y,
+                    width: w,
+                    height: h,
+                },
+            );
+            painter.rect_stroke(
+                tile,
+                0.,
+                Stroke::new(
+                    TILE_OUTLINE_WIDTH,
+                    Color32::from_white_alpha(TILE_OUTLINE_ALPHA),
+                ),
+                egui::StrokeKind::Inside,
             );
         }
     }
@@ -2044,6 +2094,20 @@ impl Operandi {
 use crate::icons;
 
 /// The x on a hovered thumbnail.
+/// The Statistics tab's Device row: where the picture rendered. Cycles
+/// names its device ("CPU", or a graphics card); a kit renderer only says
+/// which renderer and kit it was, since Operandi doesn't know where it
+/// ran, and claiming "GPU" for a CPU renderer (3Delight) would be wrong.
+fn device_text(device: &str) -> String {
+    if operandi_cycles::kit_renderer::is_kit_device(device) || device == "CPU" {
+        device.to_owned()
+    } else if device.contains("CPU") {
+        format!("CPU · {device}")
+    } else {
+        format!("GPU · {device}")
+    }
+}
+
 fn paint_x(painter: &egui::Painter, rect: Rect, enabled: bool, hot: bool) {
     painter.rect_filled(
         rect,
@@ -2110,6 +2174,17 @@ mod tests {
             repeat: false,
             modifiers,
         }
+    }
+
+    #[test]
+    fn the_device_row_claims_no_gpu_for_a_kit_renderer() {
+        let kit = operandi_cycles::kit_renderer::kit_device("3Delight (Hydra)", "hydra");
+        assert_eq!(device_text(&kit), "3Delight (Hydra) (kit hydra)");
+        assert_eq!(device_text("CPU"), "CPU");
+        assert_eq!(
+            device_text("Apple M1 Max (Metal)"),
+            "GPU · Apple M1 Max (Metal)"
+        );
     }
 
     #[test]

@@ -96,9 +96,23 @@ pub enum PushNormals {
     Selected,
 }
 
+/// How Smooth moves a point.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SmoothMethod {
+    /// Toward the plain average of the points it shares an edge with.
+    #[default]
+    Average,
+    /// Implicit curvature flow with cotangent weights (beyond Modo, after
+    /// Taz's laplacian kit; `laplacian_smooth.rs`): removes noise while
+    /// keeping the shape, and a large Strength stays stable.
+    CurvatureFlow,
+}
+
 /// Smooth's options; starting values from STARTING-VALUES-1A-1B (1B).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SmoothOptions {
+    /// Average (Modo's) or Curvature Flow (beyond Modo).
+    pub method: SmoothMethod,
     /// Share of the way to the neighbours' average per pass. Above 1 the
     /// pass is split into more, smaller passes (provisional, SM-Q1).
     pub strength: f64,
@@ -119,6 +133,7 @@ pub struct SmoothOptions {
 impl Default for SmoothOptions {
     fn default() -> Self {
         Self {
+            method: SmoothMethod::Average,
             strength: 1.,
             iterations: 1,
             lock_boundary: false,
@@ -290,6 +305,9 @@ pub fn smooth_geometry(
         .filter(|&v| v < n && !locked[v] && !neighbours[v].is_empty())
         .collect();
     let weight = |v: usize| weights.map_or(1., |w| w.get(v).copied().unwrap_or(0.));
+    if options.method == SmoothMethod::CurvatureFlow {
+        return crate::laplacian_smooth::curvature_flow(mesh, &free, options, &weight);
+    }
     let splits = options.strength.ceil().max(1.);
     let factor = options.strength / splits;
     let passes = options.iterations as usize * splits as usize;

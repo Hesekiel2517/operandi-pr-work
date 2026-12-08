@@ -13,13 +13,13 @@
 //! refused instead of receiving a stale confirmation. Distance-dependent
 //! refusals (for example an inset that collapses the polygon) are reported
 //! by the core on OK and keep the dialog open for a retry.
-use super::*;
+use crate::*;
 
 /// Exact command-entry spelling of the action; matched case-insensitively
 /// like every other command-entry name. No script host is involved.
-pub(super) const SCALE_OFFSET_COMMAND: &str = "@ppi_PolyScale_Offset.py";
+pub(crate) const SCALE_OFFSET_COMMAND: &str = "@ppi_PolyScale_Offset.py";
 
-pub(super) struct ScaleOffsetDialog {
+pub(crate) struct ScaleOffsetDialog {
     /// PolyScale Offset Detach: the inset polygons get their own points.
     detach: bool,
     document: DocumentToken,
@@ -28,10 +28,10 @@ pub(super) struct ScaleOffsetDialog {
 }
 #[cfg(test)]
 impl ScaleOffsetDialog {
-    pub(super) fn has_error(&self) -> bool {
+    pub(crate) fn has_error(&self) -> bool {
         self.form.error.is_some()
     }
-    pub(super) fn error_text(&self) -> String {
+    pub(crate) fn error_text(&self) -> String {
         self.form.error.clone().unwrap_or_default()
     }
 }
@@ -45,11 +45,11 @@ fn rows() -> Vec<form::Row> {
     ]
 }
 impl Operandi {
-    pub(super) fn open_scale_offset(&mut self) {
+    pub(crate) fn open_scale_offset(&mut self) {
         self.open_scale_offset_as(false);
     }
     /// Scale Offset (Detach)...: the same dialog; OK detaches.
-    pub(super) fn open_scale_offset_detach(&mut self) {
+    pub(crate) fn open_scale_offset_detach(&mut self) {
         self.open_scale_offset_as(true);
     }
     fn open_scale_offset_as(&mut self, detach: bool) {
@@ -115,7 +115,7 @@ impl Operandi {
         None
     }
 
-    pub(super) fn scale_offset_dialog(&mut self, ctx: &Context) {
+    pub(crate) fn scale_offset_dialog(&mut self, ctx: &Context) {
         let Some(mut dialog) = self.scale_offset.take() else {
             return;
         };

@@ -5,6 +5,39 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
+- Properties presets: Presets, One Tab and All Tabs menus at the top of
+  the Properties panel save the settings of the tab on show, or of every
+  (or chosen) tab, for the kind of thing selected (mesh, light, camera,
+  material, shader layer…), and load them onto the selected items as one
+  undo step. They are kept in your data folder and work in every scene.
+- Keys: each key now carries where it works (a panel, selection modes, a
+  tool), and where two could apply the more specific one wins. The Input
+  Map file now saves only your changes, so keys added in an update
+  arrive without overwriting yours.
+- Panel keys: with the pointer over the Items list, L adds a Locator in
+  any selection mode. Over the 3D view L keeps its job (Loop in Vertex,
+  Edge and Polygon mode). It's an extra key under Add Locator in the
+  Input Map.
+- Input Map: any action can have more keys, each with its own place
+  (anywhere, over a view, over the Items list), selection modes and tool
+  state; the **+** on a row adds one and says what the key already does
+  there. Clashing keys now warn and stay instead of blocking Save; your
+  own key wins over a factory one. New guide page: The Input Map.
+- Map Command to Key: right-click a line in the Command History (History,
+  Results or Commands) to give it a key, with any arguments it has.
+  Scripts get operandi.key.bind, operandi.key.unbind and
+  operandi.key.query.
+- UV views stay responsive on big meshes: the UV map is worked out once
+  per edit and drawn by the graphics card, so a 486k-quad map redraws in
+  a few milliseconds instead of seconds, and the Overlap overlay on
+  stacked UVs takes about a second instead of minutes.
+- LightWave scenes: File > Export ▸ LWS Scene (.lws) writes the layout
+  (items, hierarchy, lights, cameras, per-frame animation) with the
+  meshes in an .lwo beside it, and File > Import reads .lws files back.
+- LightWave objects: File > Import reads .lwo files (layers with their
+  pivots and parents, every UV, weight, morph, colour and selection map by
+  name, parts, subpatches, surfaces as materials with UV image layers),
+  and File > Export ▸ LWO (.lwo) writes them back the same way.
 - Muscles: Add Body Muscles gives a bound Biped arm, forearm, thigh,
   calf and chest muscles on each side; Mirror Muscle makes or updates a
   muscle's twin on the other side.

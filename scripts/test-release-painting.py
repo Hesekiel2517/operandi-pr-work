@@ -35,6 +35,12 @@ def test_release_painting():
         stub(tools / "cmake", "exit 0\n")
         stub(scripts / "build-cycles.sh", "exit 0\n")
         stub(scripts / "build-usd.sh", "exit 0\n")
+        stub(
+            scripts / "fetch-python.sh",
+            "mkdir -p development/python/python/bin && : > development/python/pyo3-config.txt"
+            " && touch development/python/python/bin/python3"
+            " && chmod +x development/python/python/bin/python3\n",
+        )
         manifest = root / "crates" / "operandi-app" / "Cargo.toml"
         manifest.parent.mkdir(parents=True)
         shutil.copyfile(ROOT / "crates" / "operandi-app" / "Cargo.toml", manifest)
@@ -69,14 +75,14 @@ def test_release_painting():
                     features = ["cycles"]
                     if painting != "0":
                         features.append("painting")
+                    if script == "release-macos.sh":
+                        features.append("python")
                     if usd == "1":
                         features.append("usd")
                     expected = [
                         "build", "--locked", "--release", "-p", "operandi-app",
-                        "--features", ",".join(features),
+                        "--features", ",".join(features), "--no-default-features",
                     ]
-                    if painting == "0":
-                        expected.append("--no-default-features")
                     assert actual == expected, (platform, usd, painting, actual)
 
                     graph = subprocess.check_output(

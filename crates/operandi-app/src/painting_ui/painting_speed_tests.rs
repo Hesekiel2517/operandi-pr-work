@@ -2,8 +2,8 @@
 //! screen) and its frames, on a Sub-D sphere with a 2048 image. Opt-in
 //! probe, run optimised:
 //! `cargo test --release -p operandi-app --features painting paint_stroke_speed_probe -- --ignored --nocapture`
-use super::*;
 use crate::tests::{draw, pointer};
+use crate::*;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -12,7 +12,7 @@ const SIZE: egui::Vec2 = egui::vec2(1400., 900.);
 /// A Sub-D sphere with a black `resolution` texture and Paintbrush on,
 /// drawn.
 fn subd_sphere(resolution: u32) -> Option<(Operandi, Context)> {
-    let state = super::performance_tests::headless_gpu()?;
+    let state = crate::performance_tests::headless_gpu()?;
     let ctx = Context::default();
     theme::install(&ctx);
     let mut a = Operandi::empty();

@@ -338,24 +338,29 @@ fn unit(v: DVec3, what: &str) -> Result<DVec3> {
         Ok(v.normalize())
     }
 }
+type Edge = (u32, u32);
+/// Per point: its displacement per unit Offset, and its profile direction.
+type Motion = BTreeMap<u32, (DVec3, DVec3)>;
 
-/// Rebuild the selected chamfer (see the module notes). Unsupported
-/// associated attributes and shapes are refused before any output exists.
-pub fn chamfer_geometry(source: &Mesh, selected: &[u32], p: ChamferParameters) -> Result<Mesh> {
-    source.validate()?;
-    // CE12/CE14 (rule 6): a chamfer of several segments is first merged
-    // into the one strip between its outer polygons, then rebuilt.
-    if p.source_segments > 1 && p.source_segments <= 64 {
-        let (merged, strip) = merge_source_segments(source, selected, p.source_segments)?;
-        return chamfer_geometry(
-            &merged,
-            &[strip],
-            ChamferParameters {
-                source_segments: 1,
-                ..p
-            },
-        );
-    }
+/// The strips, oriented: each as `[v0, v1, v2, v3]` with rails (v0,v1),
+/// (v2,v3) and cross edges (v1,v2), (v3,v0).
+struct Strips {
+    oriented: BTreeMap<usize, [u32; 4]>,
+    /// Each rail's outer polygon.
+    rail_face: BTreeMap<Edge, usize>,
+    cross: BTreeSet<Edge>,
+}
+
+/// What orienting the strips found: strips between outer polygons, or a
+/// selection that is a chamfer running the other way, already rebuilt.
+enum Oriented {
+    Strips(Strips),
+    Run(Mesh),
+}
+
+/// Refuses settings out of range and meshes whose attributes Chamfer Edit
+/// can't carry yet.
+fn check_request(source: &Mesh, p: ChamferParameters) -> Result<()> {
     if !p.offset.is_finite()
         || !p.depth.is_finite()
         || !(-1000. ..=1000.).contains(&p.depth)
@@ -383,32 +388,17 @@ pub fn chamfer_geometry(source: &Mesh, selected: &[u32], p: ChamferParameters) -
                 .into(),
         );
     }
-    // Rule 7 / Q-CE-03 (answered 2026-11-20): with Swap Side, or with no
-    // unselected polygon beside the selection (everything or nothing
-    // selected), the selected run is a chamfer running the other way.
-    if p.swap_side || selected.is_empty() {
-        let faces: Vec<usize> = if selected.is_empty() {
-            (0..source.faces.len()).collect()
-        } else {
-            selected.iter().map(|&f| f as usize).collect()
-        };
-        return run_geometry(source, &faces, p);
-    }
-    let (strips, outer_set) = resolve(source, selected);
-    if strips.is_empty() {
-        return Err("Chamfer Edit: select the two polygons on either side of a chamfer".into());
-    }
-    let strip_set: BTreeSet<usize> = strips.iter().map(|&f| f as usize).collect();
-    if strip_set
-        .iter()
-        .any(|&f| source.faces[f].vertices.len() != 4)
-    {
-        return Err("Chamfer Edit needs quad chamfer strips".into());
-    }
-    if p.offset == 0. && p.segments == 1 {
-        return Ok(source.clone());
-    }
-    let pos = &source.vertices;
+    Ok(())
+}
+
+/// Orients every strip and records each rail's outer polygon.
+fn orient_strips(
+    source: &Mesh,
+    selected: &[u32],
+    p: ChamferParameters,
+    strip_set: &BTreeSet<usize>,
+    outer_set: &Option<BTreeSet<usize>>,
+) -> Result<Oriented> {
     let mut uses: BTreeMap<(u32, u32), Vec<usize>> = BTreeMap::new();
     for (fi, f) in source.faces.iter().enumerate() {
         let n = f.vertices.len();
@@ -427,14 +417,14 @@ pub fn chamfer_geometry(source: &Mesh, selected: &[u32], p: ChamferParameters) -
     // and cross edges (v1,v2), (v3,v0). A rail's outer polygon is recorded.
     let mut oriented: BTreeMap<usize, [u32; 4]> = BTreeMap::new();
     let mut rail_face: BTreeMap<(u32, u32), usize> = BTreeMap::new();
-    for &f in &strip_set {
+    for &f in strip_set {
         let v = &source.faces[f].vertices;
         let mut candidates = Vec::new();
         for s in 0..2 {
             let rot = [v[s], v[(s + 1) % 4], v[(s + 2) % 4], v[(s + 3) % 4]];
             let rail = |x: u32, y: u32| -> Option<usize> {
                 let o = others(f, x, y);
-                match &outer_set {
+                match outer_set {
                     Some(outer) => o.into_iter().find(|g| outer.contains(g)),
                     None => match o[..] {
                         [g] if !strip_set.contains(&g) && source.faces[g].vertices.len() == 4 => {
@@ -471,7 +461,9 @@ pub fn chamfer_geometry(source: &Mesh, selected: &[u32], p: ChamferParameters) -
                 .collect();
             if outer_set.is_none() && beside.len() < 2 {
                 let faces: Vec<usize> = selected.iter().map(|&f| f as usize).collect();
-                return run_geometry(source, &faces, p).map_err(|_| AMBIGUOUS.to_string());
+                return Ok(Oriented::Run(
+                    run_geometry(source, &faces, p).map_err(|_| AMBIGUOUS.to_string())?,
+                ));
             }
             return Err(AMBIGUOUS.into());
         };
@@ -489,9 +481,24 @@ pub fn chamfer_geometry(source: &Mesh, selected: &[u32], p: ChamferParameters) -
     if cross.iter().any(|e| rail_face.contains_key(e)) {
         return Err("Chamfer Edit strips overlap".into());
     }
+    Ok(Oriented::Strips(Strips {
+        oriented,
+        rail_face,
+        cross,
+    }))
+}
+
+/// How each rail point moves per unit Offset, and how far the side points
+/// may travel before they reach the side's end.
+fn point_motion(
+    source: &Mesh,
+    strip_set: &BTreeSet<usize>,
+    rail_face: &BTreeMap<Edge, usize>,
+) -> Result<(Motion, BTreeMap<u32, f64>)> {
+    let pos = &source.vertices;
     // Rails at each point: (outer polygon, other rail end).
     let mut rails_at: BTreeMap<u32, Vec<(usize, u32)>> = BTreeMap::new();
-    for (&(x, y), &g) in &rail_face {
+    for (&(x, y), &g) in rail_face {
         rails_at.entry(x).or_default().push((g, y));
         rails_at.entry(y).or_default().push((g, x));
     }
@@ -560,6 +567,19 @@ pub fn chamfer_geometry(source: &Mesh, selected: &[u32], p: ChamferParameters) -
             incident(&|f: &Face| rail_faces.iter().any(|r| std::ptr::eq(*r, f)) || edge(f, v, o))?;
         }
     }
+    Ok((motion, reach))
+}
+
+/// Each point's Offset (rules 2-4), refused when a point would reach its
+/// side's end. Also returns the cross edges.
+fn point_offsets(
+    source: &Mesh,
+    oriented: &BTreeMap<usize, [u32; 4]>,
+    motion: &Motion,
+    reach: &BTreeMap<u32, f64>,
+    p: ChamferParameters,
+) -> Result<(BTreeSet<Edge>, BTreeMap<u32, f64>)> {
+    let pos = &source.vertices;
     // Each point's Offset (rules 2-4): the same for all in Inset mode; in
     // Width mode and with Absolute Size worked out per cross edge from the
     // virtual sharp corner. Where the two insets differ, Absolute Size sets
@@ -603,49 +623,50 @@ pub fn chamfer_geometry(source: &Mesh, selected: &[u32], p: ChamferParameters) -
             amount.insert(y, ay);
         }
     }
-    for (&v, &(m, _)) in &motion {
+    for (&v, &(m, _)) in motion {
         if let Some(&limit) = reach.get(&v)
             && amount[&v] * m.length() >= limit - 1e-9
         {
             return Err("Chamfer Offset reaches or crosses a side boundary".into());
         }
     }
-    let mut out = source.clone();
-    for (&v, &(m, _)) in &motion {
-        out.vertices[v as usize] += m * amount[&v];
+    Ok((cross_edges, amount))
+}
+
+/// Rule 4 (CE08): the strips go and their borders meet in a sharp corner.
+fn close_to_corner(
+    source: &Mesh,
+    mut out: Mesh,
+    strip_set: &BTreeSet<usize>,
+    cross_edges: &BTreeSet<Edge>,
+) -> Result<Mesh> {
+    let mut into: BTreeMap<u32, u32> = BTreeMap::new();
+    for &(x, y) in cross_edges {
+        into.insert(y.max(x), y.min(x));
     }
-    // Rule 4 (CE08): Absolute Size 0 closes the chamfer into a sharp corner:
-    // the strips go and their borders meet.
-    if p.absolute
-        && !cross_edges.is_empty()
-        && cross_edges
-            .iter()
-            .all(|&(x, y)| out.vertices[x as usize].distance(out.vertices[y as usize]) < 1e-9)
-    {
-        let mut into: BTreeMap<u32, u32> = BTreeMap::new();
-        for &(x, y) in &cross_edges {
-            into.insert(y.max(x), y.min(x));
-        }
-        let faces: Vec<Face> = out
-            .faces
-            .iter()
-            .enumerate()
-            .filter(|(fi, _)| !strip_set.contains(fi))
-            .map(|(_, f)| {
-                let mut f = f.clone();
-                for v in &mut f.vertices {
-                    *v = *into.get(v).unwrap_or(v);
-                }
-                f
-            })
-            .collect();
-        out.faces = faces.into();
-        let was_used: BTreeSet<u32> = (0..source.vertices.len() as u32).collect();
-        return Ok(crate::mesh_cleanup::remove_unreferenced(&out, Some(&was_used))?.mesh);
-    }
-    // Outer polygons must not fold over, and no rail may shrink through zero
-    // (an inset cap whose corners cross keeps its normal).
-    let folded = rail_face
+    let faces: Vec<Face> = out
+        .faces
+        .iter()
+        .enumerate()
+        .filter(|(fi, _)| !strip_set.contains(fi))
+        .map(|(_, f)| {
+            let mut f = f.clone();
+            for v in &mut f.vertices {
+                *v = *into.get(v).unwrap_or(v);
+            }
+            f
+        })
+        .collect();
+    out.faces = faces.into();
+    let was_used: BTreeSet<u32> = (0..source.vertices.len() as u32).collect();
+    Ok(crate::mesh_cleanup::remove_unreferenced(&out, Some(&was_used))?.mesh)
+}
+
+/// An outer polygon folded over, or a rail shrank through zero (an inset
+/// cap whose corners cross keeps its normal).
+fn folds_over(source: &Mesh, out: &Mesh, rail_face: &BTreeMap<Edge, usize>) -> bool {
+    let pos = &source.vertices;
+    rail_face
         .values()
         .collect::<BTreeSet<_>>()
         .into_iter()
@@ -654,13 +675,19 @@ pub fn chamfer_geometry(source: &Mesh, selected: &[u32], p: ChamferParameters) -
             let before = pos[y as usize] - pos[x as usize];
             let after = out.vertices[y as usize] - out.vertices[x as usize];
             after.dot(before) <= 1e-9 * before.length_squared()
-        });
-    if folded {
-        return Err("Chamfer Offset reaches or crosses a side boundary".into());
-    }
-    // One profile per cross edge, interior points ordered from low to high id.
+        })
+}
+
+/// Adds each cross edge's interior profile points to `out`, ordered from
+/// the edge's low point id to its high one.
+fn add_profiles(
+    out: &mut Mesh,
+    cross: &BTreeSet<Edge>,
+    motion: &Motion,
+    p: ChamferParameters,
+) -> Result<BTreeMap<Edge, Vec<u32>>> {
     let mut profile: BTreeMap<(u32, u32), Vec<u32>> = BTreeMap::new();
-    for &(x, y) in &cross {
+    for &(x, y) in cross {
         let (p0, p1) = (out.vertices[x as usize], out.vertices[y as usize]);
         let (d0, d1) = (-motion[&x].1, -motion[&y].1);
         // Closest approach of the two outer directions: the original corner.
@@ -759,6 +786,20 @@ pub fn chamfer_geometry(source: &Mesh, selected: &[u32], p: ChamferParameters) -
         }
         profile.insert((x, y), ids);
     }
+    Ok(profile)
+}
+
+/// Replaces `out`'s polygons: each strip becomes its rows of segments, the
+/// polygons beside a cross edge gain its profile points, and the UVs follow.
+fn rebuild_faces(
+    source: &Mesh,
+    out: &mut Mesh,
+    strips: &Strips,
+    profile: &BTreeMap<Edge, Vec<u32>>,
+    p: ChamferParameters,
+) {
+    let oriented = &strips.oriented;
+    let cross = &strips.cross;
     // Interior profile points from `x` toward `y`.
     let between = |x: u32, y: u32| -> Vec<u32> {
         let mut ids = profile.get(&edge_key(x, y)).cloned().unwrap_or_default();
@@ -848,6 +889,76 @@ pub fn chamfer_geometry(source: &Mesh, selected: &[u32], p: ChamferParameters) -
     }
     out.attributes.representations = repr;
     out.attributes.smoothing_labels = smoothing;
+}
+
+/// Rebuild the selected chamfer (see the module notes). Unsupported
+/// associated attributes and shapes are refused before any output exists.
+pub fn chamfer_geometry(source: &Mesh, selected: &[u32], p: ChamferParameters) -> Result<Mesh> {
+    source.validate()?;
+    // CE12/CE14 (rule 6): a chamfer of several segments is first merged
+    // into the one strip between its outer polygons, then rebuilt.
+    if p.source_segments > 1 && p.source_segments <= 64 {
+        let (merged, strip) = merge_source_segments(source, selected, p.source_segments)?;
+        return chamfer_geometry(
+            &merged,
+            &[strip],
+            ChamferParameters {
+                source_segments: 1,
+                ..p
+            },
+        );
+    }
+    check_request(source, p)?;
+    // Rule 7 / Q-CE-03 (answered 2026-11-20): with Swap Side, or with no
+    // unselected polygon beside the selection (everything or nothing
+    // selected), the selected run is a chamfer running the other way.
+    if p.swap_side || selected.is_empty() {
+        let faces: Vec<usize> = if selected.is_empty() {
+            (0..source.faces.len()).collect()
+        } else {
+            selected.iter().map(|&f| f as usize).collect()
+        };
+        return run_geometry(source, &faces, p);
+    }
+    let (strips, outer_set) = resolve(source, selected);
+    if strips.is_empty() {
+        return Err("Chamfer Edit: select the two polygons on either side of a chamfer".into());
+    }
+    let strip_set: BTreeSet<usize> = strips.iter().map(|&f| f as usize).collect();
+    if strip_set
+        .iter()
+        .any(|&f| source.faces[f].vertices.len() != 4)
+    {
+        return Err("Chamfer Edit needs quad chamfer strips".into());
+    }
+    if p.offset == 0. && p.segments == 1 {
+        return Ok(source.clone());
+    }
+    let strips = match orient_strips(source, selected, p, &strip_set, &outer_set)? {
+        Oriented::Strips(strips) => strips,
+        Oriented::Run(mesh) => return Ok(mesh),
+    };
+    let (motion, reach) = point_motion(source, &strip_set, &strips.rail_face)?;
+    let (cross_edges, amount) = point_offsets(source, &strips.oriented, &motion, &reach, p)?;
+    let mut out = source.clone();
+    for (&v, &(m, _)) in &motion {
+        out.vertices[v as usize] += m * amount[&v];
+    }
+    // Rule 4 (CE08): Absolute Size 0 closes the chamfer into a sharp corner:
+    // the strips go and their borders meet.
+    if p.absolute
+        && !cross_edges.is_empty()
+        && cross_edges
+            .iter()
+            .all(|&(x, y)| out.vertices[x as usize].distance(out.vertices[y as usize]) < 1e-9)
+    {
+        return close_to_corner(source, out, &strip_set, &cross_edges);
+    }
+    if folds_over(source, &out, &strips.rail_face) {
+        return Err("Chamfer Offset reaches or crosses a side boundary".into());
+    }
+    let profile = add_profiles(&mut out, &strips.cross, &motion, p)?;
+    rebuild_faces(source, &mut out, &strips, &profile, p);
     out.validate()
         .map_err(|e| format!("Chamfer Edit produced an invalid mesh ({e}); nothing changed"))?;
     Ok(out)

@@ -1,7 +1,7 @@
 //! Platform menu descriptions and routing. Native callbacks carry intent only;
 //! editor state, confirmation, history and file protection stay in Operandi.
-use super::*;
 use crate::unavailable::Gate;
+use crate::*;
 /// What a menu entry does. Every menu is a form (menus as forms), so an
 /// entry runs a command line; About and Quit are the macOS app menu's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -119,7 +119,7 @@ impl Menu {
 }
 impl Operandi {
     /// The menu bar: the form `menu.bar` and its menus (menu_forms.rs).
-    pub(super) fn menu_model(&self, ctx: &Context) -> Vec<Menu> {
+    pub(crate) fn menu_model(&self, ctx: &Context) -> Vec<Menu> {
         // The in-window bar's own popup is open while it draws and runs its
         // entries; any other popup greys the menus.
         let ready = self.navigation.is_none()
@@ -151,17 +151,10 @@ impl Operandi {
         if !crate::anim_switch::enabled() {
             menus.retain(|m| m.id != "menu.animate");
         }
-        // The scripting switch (python_switch.rs): no script entries while off.
-        if !crate::python_switch::enabled() {
-            for m in &mut menus {
-                m.entries.retain(|e| {
-                    !matches!(e, Entry::Item(Item { action: Action::Line(n), .. })
-                        if action_line(*n).is_some_and(|l| l.starts_with("operandi.python.")))
-                });
-            }
-        }
         #[cfg(feature = "painting")]
         self.painting_menus(&mut menus, &item);
+        // Kits that are on add the Kits menu (kit_ui.rs, KIT-4).
+        self.kit_menus(&mut menus, &item);
         menus
     }
     /// The in-window menu bar (Windows, Linux): every menu of
@@ -170,10 +163,10 @@ impl Operandi {
     /// Whether File…Help (and Save/Undo/Redo beside them) live in the system
     /// menu bar, so the window's top row leaves them out: the installed Mac
     /// menu, or the offscreen QA harness standing in for it.
-    pub(super) fn menus_in_system_bar(&self) -> bool {
+    pub(crate) fn menus_in_system_bar(&self) -> bool {
         self.menus_in_system_bar || native_menu::installed()
     }
-    pub(super) fn in_window_menu_bar(&mut self, ui: &mut Ui, ctx: &Context) {
+    pub(crate) fn in_window_menu_bar(&mut self, ui: &mut Ui, ctx: &Context) {
         self.in_window_bar = true;
         let model = self.menu_model(ctx);
         for menu in model {
@@ -186,19 +179,21 @@ impl Operandi {
                     }
                     ui.separator();
                 }
-                self.in_window_entries(ui, ctx, &menu.entries);
+                if let Some(action) = self.in_window_entries(ui, &menu.entries) {
+                    self.menu_action(ctx, action);
+                }
             });
         }
         self.in_window_bar = false;
     }
-    /// Draws a menu's entries in the in-window bar; a click runs the entry
-    /// through `menu_action`, as the native menu does.
-    fn in_window_entries(&mut self, ui: &mut Ui, ctx: &Context, entries: &[Entry]) {
+    /// Draws form menu entries and returns the enabled action the user chose.
+    pub(crate) fn in_window_entries(&self, ui: &mut Ui, entries: &[Entry]) -> Option<Action> {
+        let mut chosen = None;
         for entry in entries {
             match entry {
                 Entry::Item(item) => {
                     // #88: the shortcut at the entry's right end, dimmed
-                    // (UIC-22); a native-only key equivalent shows too.
+                    // (UIC-315); a native-only key equivalent shows too.
                     let (title, shortcut) = crate::menu_shortcut_text::split(&item.title);
                     let shortcut = if shortcut.is_empty() {
                         self.key_equivalent_shortcut(&item.command_key)
@@ -212,7 +207,7 @@ impl Operandi {
                     };
                     let button = Button::new(label).shortcut_text(shortcut);
                     if ui.gated(item.why.as_deref(), button).clicked() {
-                        self.menu_action(ctx, item.action);
+                        chosen = Some(item.action);
                         ui.close();
                     }
                 }
@@ -220,21 +215,27 @@ impl Operandi {
                     ui.separator();
                 }
                 Entry::Submenu(menu) => {
-                    ui.menu_button(menu.title.as_str(), |ui| {
-                        self.in_window_entries(ui, ctx, &menu.entries)
-                    });
+                    if let Some(action) = ui
+                        .menu_button(menu.title.as_str(), |ui| {
+                            self.in_window_entries(ui, &menu.entries)
+                        })
+                        .inner
+                        .flatten()
+                    {
+                        chosen = Some(action);
+                        ui.close();
+                    }
                 }
             }
         }
+        chosen
     }
     /// Runs a menu entry; the lines it runs are recorded as from a menu
     /// (UIC-224).
-    pub(super) fn menu_action(&mut self, ctx: &Context, action: Action) {
+    pub(crate) fn menu_action(&mut self, ctx: &Context, action: Action) {
         // Commands that need the window read it here (menus as forms).
         self.frame_ctx = Some(ctx.clone());
-        let source = std::mem::replace(&mut self.history.ui_source, operandi_core::Source::Menu);
         self.menu_action_inner(ctx, action);
-        self.history.ui_source = source;
     }
     fn menu_action_inner(&mut self, ctx: &Context, action: Action) {
         // What's This? on: the entry's page instead (help_mode.rs).
@@ -260,11 +261,19 @@ impl Operandi {
             Action::Close => self.request_file(FileAction::Close),
             Action::About => self.show_about = true,
             // UIC-220: every menu entry runs its registry command.
-            Action::Line(index) => {
-                if let Some(line) = action_line(index) {
-                    self.execute(&line);
-                }
-            }
+            Action::Line(index) => self.run_menu_line(ctx, index),
+        }
+    }
+
+    /// UIC-160 / UIC-224: a menu command reaches the same runner as other
+    /// controls and is recorded as a menu action.
+    pub(crate) fn run_menu_line(&mut self, ctx: &Context, index: u32) {
+        if let Some(line) = action_line(index) {
+            self.frame_ctx = Some(ctx.clone());
+            let source =
+                std::mem::replace(&mut self.history.ui_source, operandi_core::Source::Menu);
+            self.execute(&line);
+            self.history.ui_source = source;
         }
     }
 }
@@ -802,10 +811,12 @@ mod tests {
                 "Reset Position",
                 "Reset Rotation",
                 "Reset Scale",
+                "Reset Shear",
                 "Reset All",
                 "Freeze Position",
                 "Freeze Rotation",
                 "Freeze Scale",
+                "Freeze Shear",
                 "Freeze All",
             ]
         );

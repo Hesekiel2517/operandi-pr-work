@@ -1,7 +1,7 @@
 //! The Tool Properties header names the active tool (Jason, 2026-11-06),
 //! and reads "Tool Properties" when no tool is on.
-use super::tests::{box_app, draw};
-use super::*;
+use crate::tests::{box_app, draw};
+use crate::*;
 
 /// The text painted inside the Tool Properties header.
 fn header_text(a: &mut Operandi) -> String {

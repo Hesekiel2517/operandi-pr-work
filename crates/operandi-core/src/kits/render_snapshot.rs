@@ -267,6 +267,11 @@ pub struct RenderSection {
     pub denoise: bool,
     pub adaptive_threshold: f64,
     pub max_radiance: f64,
+    /// The chosen kit renderer's own settings the user changed, by the
+    /// keys it declared (`kit_render::RendererSetting`); left out when
+    /// there are none. Optional in version 1: readers ignore unknown keys.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub renderer_settings: std::collections::BTreeMap<String, crate::render_settings::SettingValue>,
 }
 
 impl Default for RenderSection {
@@ -286,6 +291,7 @@ impl Default for RenderSection {
             denoise: false,
             adaptive_threshold: 0.0,
             max_radiance: 0.0,
+            renderer_settings: Default::default(),
         }
     }
 }

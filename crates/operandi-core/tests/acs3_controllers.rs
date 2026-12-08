@@ -38,10 +38,17 @@ fn built() -> Editor {
     e
 }
 
-/// Centre 11 (root, hips, 3 vertebrae, chest, neck, head, jaw, 2
-/// eyeballs) and 23 a side (shoulder, arm, forearm, hand, 15 finger
-/// segments, thigh, shin, foot, toes).
-const CONTROLLERS: usize = 57;
+/// Centre 13 (root, spine Lower and Upper, hips, 3 vertebra and the
+/// chest Tweaks, neck, head, jaw, 2 eyeballs) and 23 a side (shoulder,
+/// arm, forearm, hand, 15 finger segments, thigh, shin, foot, toes).
+/// Plus the IK controllers and helpers of acs3_ik.rs (13 a side), the
+/// stretch controllers of acs3_stretch.rs (2 a side, 5 centre) and the
+/// panels of acs3_panels.rs (7 a side, 2 centre). Leftovers batch 1: 8
+/// stretch controllers a side (shoulder, hand, 5 fingers, eyeball), the
+/// jaw's, and the Head and Base panels. Batch 2: head, eyes and 2
+/// shoulder targets (3 each), the EyesController and Eyes and Shoulder panels.
+/// Batch 2b: Base_Main.
+const CONTROLLERS: usize = 59 + 26 + 9 + 16 + 19 + 16 + 1;
 
 #[test]
 fn build_makes_fk_controllers_that_the_joints_follow() {
@@ -57,13 +64,22 @@ fn build_makes_fk_controllers_that_the_joints_follow() {
     assert_eq!(parent(c("arm.L.forearm")), Some(c("arm.L.arm")));
     assert_eq!(parent(c("leg.R.thigh")), Some(c("spine.C.root")));
     assert_eq!(parent(c("index.L.seg1")), Some(c("arm.L.hand")));
-    assert_eq!(parent(c("root.C.main")), r.controllers_group);
+    // The Root hangs from the Base (leftovers batch 2b), the Base from the
+    // controllers' group.
+    assert_eq!(parent(c("root.C.main")), Some(c("base.C.main")));
+    assert_eq!(parent(c("base.C.main")), r.controllers_group);
     assert_eq!(parent(r.controllers_group.unwrap()), Some(r.root));
     // The Root controller sits on the ground under the rig; the others on
     // their joints, turned like them.
     near(posed(&e, c("root.C.main")).w_axis.truncate(), DVec3::ZERO);
     for p in &r.controllers {
-        if p.role == "root.C.main" {
+        // Root on the ground; the spine's Lower and Upper drive no joint
+        // (acs3_spline_spine.rs tests them).
+        // The IK, stretch and panel controllers (acs3_ik.rs,
+        // acs3_stretch.rs, acs3_panels.rs, acs3_aim.rs) drive no joint either.
+        if ["root.C.main", "spine.C.lower", "spine.C.upper"].contains(&p.role.as_str())
+            || acs3_controllers::built_elsewhere(&p.role)
+        {
             continue;
         }
         let j = r.joint(&p.role).unwrap();
@@ -91,9 +107,11 @@ fn build_makes_fk_controllers_that_the_joints_follow() {
 fn animate_shows_controllers_in_place_of_joints() {
     let mut e = built();
     let r = rig(&e);
+    // An FK arm controller (the legs start IK, so their FK rings hide in
+    // Animate: acs3_ikfk.rs).
     let (ctrl, joint) = (
-        r.controller("leg.L.shin").unwrap(),
-        r.joint("leg.L.shin").unwrap(),
+        r.controller("arm.L.forearm").unwrap(),
+        r.joint("arm.L.forearm").unwrap(),
     );
     assert!(
         character_rig::hidden_by_context(&e.scene, ctrl),
@@ -194,9 +212,19 @@ fn controllers_save_as_native_76_and_the_simple_biped_has_none() {
     let e = built();
     let bytes = persistence::encode(&e.scene).unwrap();
     let doc: Value = serde_json::from_slice(&bytes).unwrap();
-    assert_eq!(doc["version"], 76);
+    // 80 with the spline spine (acs3_spline_spine.rs).
+    assert_eq!(doc["version"], 80);
     let back = persistence::decode(&bytes).unwrap();
     assert_eq!(back.character_rigs(), e.scene.character_rigs());
+    let mut old = doc.clone();
+    old["version"] = 75.into();
+    let msg = persistence::decode(&serde_json::to_vec(&old).unwrap()).unwrap_err();
+    assert!(msg.contains("version 80"), "{msg}");
+    // Without the spline spine's items a scene is still 76.
+    let mut plain = e.scene.clone();
+    plain.animation.rig.characters[0].spine_rig.clear();
+    let doc: Value = serde_json::from_slice(&persistence::encode(&plain).unwrap()).unwrap();
+    assert_eq!(doc["version"], 76);
     let mut old = doc.clone();
     old["version"] = 75.into();
     let msg = persistence::decode(&serde_json::to_vec(&old).unwrap()).unwrap_err();

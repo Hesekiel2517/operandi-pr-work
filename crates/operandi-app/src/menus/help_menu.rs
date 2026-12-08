@@ -5,8 +5,8 @@
 //! run registry commands (UIC-220): `operandi.help.documentation` and
 //! `operandi.help.reportBug` (report_bug_dialog.rs: a dialog, then the
 //! pre-filled form).
-use super::*;
 use crate::update_check::Channel;
+use crate::*;
 
 /// Where the User Guide lives on the website. Each release has its own
 /// folder (`guide/<version>/`), test-channel builds share `guide/test/`,
@@ -31,7 +31,7 @@ pub fn guide_url() -> String {
 
 impl Operandi {
     /// `operandi.help.documentation`: the User Guide in the browser.
-    pub(super) fn open_documentation(&mut self) {
+    pub(crate) fn open_documentation(&mut self) {
         let url = guide_url();
         self.status = match self.open_in_browser(&url) {
             Ok(()) => "Opened the User Guide in your browser".into(),
@@ -43,7 +43,7 @@ impl Operandi {
     }
 
     /// Hands `url` to the default browser. Tests record it instead.
-    pub(super) fn open_in_browser(&mut self, url: &str) -> std::io::Result<()> {
+    pub(crate) fn open_in_browser(&mut self, url: &str) -> std::io::Result<()> {
         self.opened_url = Some(url.to_owned());
         if cfg!(test) {
             return Ok(());

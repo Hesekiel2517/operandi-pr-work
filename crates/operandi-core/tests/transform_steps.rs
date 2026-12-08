@@ -10,7 +10,7 @@ fn fixture() -> Editor {
         .unwrap()
         .into();
     e.scene.selection.mode = Mode::Vertex;
-    e.scene.selection.vertices = vec![0];
+    e.scene.selection.vertices = vec![0].into();
     // Start from an empty history (New Mesh is a step of its own).
     e.history.undo.clear();
     e
@@ -179,7 +179,7 @@ fn rotate_and_scale_steps_reset_to_neutral() {
         (Tool::Scale, DVec3::splat(2.), DVec3::ONE),
     ] {
         let mut e = fixture();
-        e.scene.selection.vertices = vec![0, 1];
+        e.scene.selection.vertices = vec![0, 1].into();
         let start = e.scene.clone();
         e.dispatch(Command::Activate(t)).unwrap();
         drag(&mut e, delta);

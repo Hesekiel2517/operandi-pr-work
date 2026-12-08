@@ -21,12 +21,12 @@
 //! Registered under Info in the panel registry (UIC-156/157); Layout >
 //! Windows/Palettes opens it as a floating window (palettes/statistics.json,
 //! UIC-184). No default shortcut (Q1, Jason 2026-11-23).
-use super::*;
 use crate::tree_list::{
     self, Cell, ClickHow, Column, Heading, NameStyle, Selected, TreeEvent, TreeHooks, TreeRow,
     TreeSpec,
 };
 use crate::unavailable::Gate;
+use crate::*;
 use operandi_core::statistics::{
     Border, Check, ItemType, Kind, MORE, MapKind, Need, PolyType, Report, Row, Tally,
 };
@@ -851,7 +851,7 @@ impl Operandi {
     }
 
     /// The panel (PanelKind::Statistics).
-    pub(super) fn statistics_panel(&mut self, ui: &mut Ui, _area: Rect) {
+    pub(crate) fn statistics_panel(&mut self, ui: &mut Ui, _area: Rect) {
         self.stats_load();
         let ctx = ui.ctx().clone();
         self.stats_update(&ctx);

@@ -5,7 +5,7 @@
 //! `viewport/handle_drag.rs`. What a press does under each Action Center
 //! is core's `ActionContext::press`; the transform tools ask it in
 //! `pointer_input.rs`.
-use super::*;
+use crate::*;
 use glam::DMat3;
 
 impl Operandi {
@@ -13,56 +13,32 @@ impl Operandi {
     /// force at once: the world origin with World axes until an element is
     /// picked, not whatever Action Center was on before. Choosing it again
     /// keeps the last pick.
-    pub(super) fn choose_element_center(&mut self) {
-        self.preset_center_click = false;
-        if !matches!(self.editor.action_context.center, CenterMode::Element(_))
-            && !self.run_ok(Command::ActionContext(ActionContext::ELEMENT_UNPICKED))
-        {
-            return;
-        }
-        self.status =
-            "Element: with Move, Rotate or Scale on, press a polygon, edge or point to center on it"
-                .into();
+    #[cfg(test)]
+    pub(crate) fn choose_element_center(&mut self) {
+        self.choose_named_center("element");
     }
 
     /// Screen chosen by name. It is in force at once: the centre where
     /// Automatic's is now (the middle of the box round what the tool
     /// moves), with the view's axes as they are now (A-SCREEN). Every
     /// press off the handle then places it again.
-    pub(super) fn choose_screen_center(&mut self) {
-        self.preset_center_click = false;
-        let scene = &self.editor.scene;
-        // Item mode: the primary item's pivot (rule sheet section 4; one
-        // point for every selected item, ACR-Q34).
-        let item_pivot = (scene.selection.mode == Mode::Item)
-            .then(|| scene.active().and_then(|i| scene.item_pivot(i.id).ok()))
-            .flatten();
-        let center = item_pivot
-            .or_else(|| {
-                scene
-                    .active()
-                    .zip(operandi_core::transform_vertices(scene).ok())
-                    .and_then(|(item, moved)| {
-                        let world = scene.world_matrix(item.id).ok()?;
-                        let c = operandi_core::box_centre(
-                            moved
-                                .iter()
-                                .map(|&v| world.transform_point3(item.mesh.vertices[v as usize])),
-                        );
-                        c.is_finite().then_some(c)
-                    })
-            })
-            .unwrap_or(self.camera.target);
-        if self.run_ok(Command::ActionContext(self.screen_context(center))) {
-            self.status =
-                "Screen: with Move, Rotate or Scale on, press in the view to place the center"
-                    .into();
+    #[cfg(test)]
+    pub(crate) fn choose_screen_center(&mut self) {
+        self.choose_named_center("screen");
+    }
+
+    /// A named mode of the Action Center table chosen by its key
+    /// (`action_center_menu.rs`).
+    #[cfg(test)]
+    pub(crate) fn choose_named_center(&mut self, key: &str) {
+        if let Some(mode) = operandi_core::NamedMode::named(key) {
+            self.choose_pick(crate::view::action_center_menu::Pick::Mode(mode));
         }
     }
 
     /// Screen at world point `center`, with this view's axes: X to the
     /// right, Y up, Z toward the viewer.
-    pub(super) fn screen_context(&self, center: DVec3) -> ActionContext {
+    pub(crate) fn screen_context(&self, center: DVec3) -> ActionContext {
         let (_, right, up, forward) = self.camera.basis();
         ActionContext {
             center: CenterMode::Screen(operandi_core::PickedPoint::new(center)),

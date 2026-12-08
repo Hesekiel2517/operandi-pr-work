@@ -11,6 +11,8 @@
 2. Click **Cone** in the **Primitives** section of the **Create** tool tab.
 3. Drag in the **3D view**. The drag draws the cone's base flat on the
    **Work Plane**, centred on where you press.
+   While you drag, a shaded yellow circle on the plane shows the radius
+   you are drawing.
 4. Press on the dot in the middle of the flat base and drag up to give it its height.
 5. Fine-tune it: drag its handles, or type values in **Tool Properties**.
 6. Press **Q** (or **Esc**), or click **Cone** again, to drop the tool
@@ -48,11 +50,13 @@ A handle that points straight at you is hidden; orbit the view to reach it.
 | **Top Cap** | How the tip is built. The tip is a single point, so **None** and **Single Polygon** both make a fan of triangles there; **Quad Grid** joins them in pairs into quads (it needs an even number of **Sides**). **Radial** is greyed. | Single Polygon |
 | **Bottom Cap** | How the base is closed: **None**, **Single Polygon**, **Quad Grid** or **Radial**. | Single Polygon |
 | **Edge Weight %** | How sharp the rim stays when the polygons are subdivided. Greyed with **Face** polygons. | 100 |
+| **Bulge** | Squares the rings off toward a rounded square (above 0) or pinches them in toward a star (below 0); the tip stays put. | 0 |
 | **Axis** | The axis from base to tip. | Y |
 | **Make UVs** | Gives the shape a UV layout in the **Texture** UV map, for textures. | On |
 | **Distortion Compensation** | Keeps UV tiles in proportion to the polygons' sizes. | Off |
 | **Gaps %** | Space left round the UV layout. | 0 |
 | **UV Map** | Which UV map gets the layout. | Texture |
+| **Flip Plane** | Which side of the work plane a drawn cone grows to. Typed values aren't affected. | Off |
 | **Min**, **Max** | The lowest and highest corner. | from Position and Size |
 
 - **Apply** adds the cone to the mesh and keeps the tool, so you can

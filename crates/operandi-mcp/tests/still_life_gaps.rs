@@ -162,7 +162,7 @@ fn command_help_documents_every_command() {
         .iter()
         .map(|a| a["name"].as_str().unwrap())
         .collect();
-    assert_eq!(args, ["item", "translation", "rotation", "scale"]);
+    assert_eq!(args, ["item", "translation", "rotation", "scale", "shear"]);
     assert!(
         one["args"][2]["about"]
             .as_str()

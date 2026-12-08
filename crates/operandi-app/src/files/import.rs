@@ -1,11 +1,11 @@
 //! Candidate loading is isolated from Editor; only commit_import publishes once.
-use super::*;
+use crate::*;
 use std::sync::{
     Arc, Mutex,
     atomic::{AtomicBool, Ordering},
     mpsc,
 };
-pub(super) struct ImportJob {
+pub(crate) struct ImportJob {
     cancel: Arc<AtomicBool>,
     stage: Arc<Mutex<String>>,
     result: mpsc::Receiver<operandi_core::lxo::Result<operandi_core::lxo::Candidate>>,
@@ -13,7 +13,7 @@ pub(super) struct ImportJob {
     path: Option<PathBuf>,
     saved: Scene,
 }
-pub(super) struct PreparedImport {
+pub(crate) struct PreparedImport {
     candidate: operandi_core::lxo::Candidate,
     before: Editor,
     path: Option<PathBuf>,
@@ -23,7 +23,7 @@ pub(super) struct PreparedImport {
 /// 2026-11-05; provisional, IMP-Q01): moving it then moves the item. In the
 /// default Polygon mode with nothing selected, a Move moved every point of
 /// the mesh instead, which looks the same but edits the whole mesh.
-pub(super) fn item_mode_after_import(scene: &mut operandi_core::Scene) {
+pub(crate) fn item_mode_after_import(scene: &mut operandi_core::Scene) {
     let is_mesh = |i: &operandi_core::Item| i.is_mesh() && !i.mesh.faces.is_empty();
     if !scene
         .selection
@@ -39,14 +39,19 @@ pub(super) fn item_mode_after_import(scene: &mut operandi_core::Scene) {
 }
 
 impl Operandi {
-    pub(super) fn request_open_path(&mut self, path: PathBuf) {
+    pub(crate) fn request_open_path(&mut self, path: PathBuf) {
         if self.has_modal() {
+            return;
+        }
+        // A kit package (Finder, a drop): what it adds, then install.
+        if operandi_core::kit_folder::is_package(&path) {
+            self.ask_install_kit(&path);
             return;
         }
         self.queued_open = Some(path);
         self.request_file(FileAction::Open);
     }
-    pub(super) fn begin_lxo(&mut self, path: PathBuf) {
+    pub(crate) fn begin_lxo(&mut self, path: PathBuf) {
         if self.import_job.is_some() {
             return;
         }
@@ -81,7 +86,7 @@ impl Operandi {
             saved: self.saved.clone(),
         });
     }
-    pub(super) fn poll_import(&mut self) {
+    pub(crate) fn poll_import(&mut self) {
         let result = self
             .import_job
             .as_ref()
@@ -121,7 +126,7 @@ impl Operandi {
             }
         }
     }
-    pub(super) fn commit_import(&mut self, mut ready: PreparedImport) {
+    pub(crate) fn commit_import(&mut self, mut ready: PreparedImport) {
         if self.editor != ready.before || self.path != ready.path || self.saved != ready.saved {
             self.status="Import result is stale: current work changed. Open the source again through unsaved-work protection.".into();
             self.import_message = Some(self.status.clone());
@@ -157,7 +162,12 @@ impl Operandi {
         self.frame(false);
     }
     /// Returns true while an import modal owns input.
-    pub(super) fn import_dialogs(&mut self, ctx: &Context) -> bool {
+    pub(crate) fn import_dialogs(&mut self, ctx: &Context) -> bool {
+        // First of all, at launch: Recover Scene for a journal too big to
+        // read before asking (recovery_read.rs).
+        if self.recovery_unread_dialogs(ctx) {
+            return true;
+        }
         self.poll_import();
         if let Some(job) = &self.import_job {
             crate::dialog_place::modal(ctx, Id::new("LXO progress")).show(ctx, |ui| {

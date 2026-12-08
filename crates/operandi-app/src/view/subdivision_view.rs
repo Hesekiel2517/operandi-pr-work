@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 /// An evaluated surface.
 #[derive(Clone)]
-pub(super) struct Evaluated {
+pub(crate) struct Evaluated {
     pub mesh: Mesh,
     /// The cage polygon each refined polygon comes from.
     pub sources: Vec<usize>,
@@ -31,35 +31,96 @@ pub(super) struct Evaluated {
     /// keeps it; built on first use.
     pub cage_points: std::sync::OnceLock<Vec<u32>>,
 }
-pub(super) type Surface = Arc<Evaluated>;
+pub(crate) type Surface = Arc<Evaluated>;
 
 type Entry = (Shared<Mesh>, SubdivisionSettings, Surface);
 
 /// Interior mutability so picking (which borrows the app immutably) shares
 /// the evaluations the viewport draws instead of evaluating again.
 #[derive(Default)]
-pub(super) struct SubdivisionCache {
+pub(crate) struct SubdivisionCache {
     entries: std::cell::RefCell<BTreeMap<u64, Entry>>,
     /// Whole-surface evaluations so far (speed guards, Frame Time).
     full_builds: std::cell::Cell<u64>,
     /// Partial re-evaluations near moved points (speed guards, Frame Time).
     updates: std::cell::Cell<u64>,
     /// Subdivision polygons as patches for the graphics card, per item
-    /// (subdivision::patches), with the mesh and level they came from.
+    /// (subdivision::patches), with the mesh, level and size rule they
+    /// came from.
     patches: std::cell::RefCell<BTreeMap<u64, PatchEntry>>,
+    /// The same patches by mesh and levels (`patch_key`): items sharing a
+    /// mesh (a scene's instances) share its patches instead of each
+    /// building its own.
+    shared: std::cell::RefCell<FxHashMap<(usize, u32), std::sync::Weak<Made>>>,
+    /// Patch builds so far (tests, Frame Time).
+    patch_builds: std::cell::Cell<u64>,
+    /// Live entries of `shared` when it was last tidied.
+    shared_live: std::cell::Cell<usize>,
     /// Items whose surface couldn't be evaluated (too big for the CPU
     /// path), with the mesh and settings that failed, so it isn't tried
     /// again every frame.
     failed: std::cell::RefCell<BTreeMap<u64, (Shared<Mesh>, SubdivisionSettings)>>,
+    /// A big scene (`plan`): every mesh that can draws its Subdivision
+    /// polygons as patches, whatever its own size, and only the meshes
+    /// being edited keep an evaluated surface (big-scene-perf, 2026-11-29:
+    /// the stored surfaces of a film set's thousands of small smooth
+    /// meshes took tens of gigabytes).
+    lean: std::cell::Cell<bool>,
+    /// The meshes being edited (`plan`).
+    kept: std::cell::RefCell<FxHashSet<u64>>,
+    /// Smooth pieces per item, with the mesh and settings counted.
+    pieces: std::cell::RefCell<FxHashMap<u64, (u64, SubdivisionSettings, u64)>>,
+    /// Items whose evaluated surface was asked for since the last sweep,
+    /// and the frame of that sweep (`plan`).
+    used: std::cell::RefCell<FxHashSet<u64>>,
+    swept: std::cell::Cell<u64>,
+    /// The last frame a view drew from stored surfaces (`plan`).
+    stored: std::cell::Cell<Option<u64>>,
+    /// See `epoch`.
+    epoch: std::cell::Cell<u64>,
 }
-type PatchEntry = (
-    Shared<Mesh>,
-    u8,
-    Option<(
-        operandi_core::subdivision::patches::PatchState,
-        Arc<operandi_core::subdivision::patches::PatchNet>,
-    )>,
-);
+use operandi_core::fxhash::{FxHashMap, FxHashSet};
+
+/// A mesh's patches: what a drag updates them from, and the net drawn.
+/// `mesh` is the mesh they stand for, so a lookup by its address can't
+/// take another mesh's.
+#[derive(Clone)]
+pub(super) struct Made {
+    mesh: Shared<Mesh>,
+    state: operandi_core::subdivision::patches::PatchState,
+    net: Arc<operandi_core::subdivision::patches::PatchNet>,
+}
+/// The mesh an item's patches were asked for, the rule they were asked
+/// under, and the patches if it draws so.
+type PatchEntry = (Shared<Mesh>, PatchRule, Option<Arc<Made>>);
+
+/// What decides whether a mesh draws as patches, and which patches,
+/// besides the mesh itself.
+#[derive(Clone, Copy, PartialEq)]
+struct PatchRule {
+    /// The settings patches read (`patch_key`).
+    key: u32,
+    /// Smooth pieces from which Subdivision polygons draw as patches (0 in
+    /// a big scene).
+    min: u64,
+    /// Whether Catmull-Clark polygons draw as patches: in a big scene, for
+    /// the meshes nobody is editing (`SubdivisionCache::patches`).
+    polygonal: bool,
+}
+
+/// The settings a mesh's patches depend on, as one number: the two
+/// display levels and the boundary rule.
+fn patch_key(settings: &SubdivisionSettings) -> u32 {
+    use operandi_core::subdivision::BoundaryRule;
+    let rule = match settings.boundary_rule {
+        BoundaryRule::Crease => 0,
+        BoundaryRule::Smooth => 1,
+        BoundaryRule::CreaseEdges => 2,
+    };
+    u32::from(settings.subdivision_level)
+        | u32::from(settings.catmull_clark_level) << 8
+        | rule << 16
+}
 impl SubdivisionCache {
     pub fn full_builds(&self) -> u64 {
         self.full_builds.get()
@@ -71,6 +132,7 @@ impl SubdivisionCache {
     /// cage still draws).
     pub fn get(&self, item: &Item) -> Option<Surface> {
         let settings = item.subdivision.clone().unwrap_or_default();
+        self.used.borrow_mut().insert(item.id);
         let mut entries = self.entries.borrow_mut();
         if let Some((mesh, cached, surface)) = entries.get(&item.id)
             && *mesh == item.mesh
@@ -149,58 +211,348 @@ impl SubdivisionCache {
         );
         Some(surface)
     }
-    /// The item's Subdivision polygons as patches, when it draws that way
-    /// (subdivision::patches::eligible): built once per mesh and level.
+    /// The item's smooth polygons as patches, when it draws that way
+    /// (subdivision::patches::scheme): built once per mesh and levels,
+    /// and shared by every item with that mesh.
+    ///
+    /// Subdivision polygons draw so from `PATCH_MIN_PIECES`, and in a big
+    /// scene whatever their number. Catmull-Clark polygons draw so only
+    /// in a big scene, and only for the meshes nobody is editing: their
+    /// patches are built again whole when the mesh changes, where the
+    /// stored surface (which an edited mesh has anyway, for picking)
+    /// updates near the moved points.
     pub fn patches(
         &self,
         item: &Item,
     ) -> Option<Arc<operandi_core::subdivision::patches::PatchNet>> {
         use operandi_core::subdivision::patches;
+        // A Static Mesh is plain triangles (static_mesh.rs, HS-14): no
+        // patches, and asking would open its packed form every frame.
+        if item.is_static_mesh() {
+            return None;
+        }
         let settings = item.subdivision.clone().unwrap_or_default();
-        let level = settings.subdivision_level;
+        let rule = self.rule(item, &settings);
+        let level = rule.key;
         let mut entries = self.patches.borrow_mut();
-        if let Some((mesh, l, made)) = entries.get_mut(&item.id)
-            && *l == level
+        if let Some((mesh, r, made)) = entries.get_mut(&item.id)
+            && *r == rule
         {
             if Shared::same(mesh, item.mesh.shared()) {
-                return made.as_ref().map(|(_, net)| net.clone());
+                return made.as_ref().map(|made| made.net.clone());
             }
             // Only points moved (a drag): update the patches near them.
             if let Some(moved) = patches::moved(mesh, &item.mesh) {
                 *mesh = item.mesh.shared().clone();
-                let Some((state, net)) = made else {
+                let Some(made) = made else {
                     return None;
                 };
                 if !moved.is_empty() {
-                    *net = Arc::new(state.update(net, &item.mesh, &moved));
-                    self.updates.set(self.updates.get() + 1);
+                    // An item sharing the new mesh may have updated them.
+                    if let Some(theirs) = self.shared_for(item, level) {
+                        *made = theirs;
+                    } else {
+                        // Its own copy if other items share the old ones.
+                        let own = Arc::make_mut(made);
+                        own.net = Arc::new(own.state.update(&own.net, &item.mesh, &moved));
+                        own.mesh = item.mesh.shared().clone();
+                        self.updates.set(self.updates.get() + 1);
+                        self.share(item.mesh.shared(), level, made);
+                    }
                 }
-                return Some(net.clone());
+                return Some(made.net.clone());
             }
         }
-        // Smaller surfaces keep the stored path (subdivision::PATCH_MIN_PIECES).
-        let made = operandi_core::subdivision::draws_as_patches(
-            &item.mesh,
-            &settings,
-            crate::subd_gpu::min_pieces(),
-        )
-        .then(|| patches::PatchState::new(&item.mesh, level))
-        .flatten()
-        .map(|(state, net)| (state, Arc::new(net)));
-        let net = made.as_ref().map(|(_, net)| net.clone());
-        entries.insert(item.id, (item.mesh.shared().clone(), level, made));
+        let made = self
+            .wanted(item, &settings, &rule)
+            .then(|| {
+                self.shared_for(item, level).or_else(|| {
+                    let (state, net) = patches::PatchState::for_settings(&item.mesh, &settings)?;
+                    self.patch_builds.set(self.patch_builds.get() + 1);
+                    let made = Arc::new(Made {
+                        mesh: item.mesh.shared().clone(),
+                        state,
+                        net: Arc::new(net),
+                    });
+                    self.share(item.mesh.shared(), level, &made);
+                    Some(made)
+                })
+            })
+            .flatten();
+        let net = made.as_ref().map(|made| made.net.clone());
+        entries.insert(item.id, (item.mesh.shared().clone(), rule, made));
         net
     }
-    /// The item's smooth surface when it has smooth polygons.
+    /// Builds, on worker threads, the patches `patches` would otherwise
+    /// build one mesh after another as the view asks for each of `items`
+    /// (the ones it is about to build for the first time, in its order).
+    /// A film set's opening spent over half its time making patches, on
+    /// one thread of ten (big-scene-perf, 2026-11-29). `until`: stop
+    /// starting more once it has passed (the scene fills in over frames:
+    /// gpu_memory.rs `Fill`).
+    pub fn prepare<'a>(
+        &self,
+        items: impl Iterator<Item = &'a Item>,
+        until: Option<std::time::Instant>,
+    ) {
+        use operandi_core::subdivision::patches;
+        use rayon::prelude::*;
+        let mut jobs = Vec::new();
+        {
+            let entries = self.patches.borrow();
+            let mut seen = FxHashSet::default();
+            for item in items {
+                // Only meshes it has nothing for: a mesh that changed is
+                // `patches`' to update where it moved. A Static Mesh has
+                // none (`patches`).
+                if entries.contains_key(&item.id) || item.is_static_mesh() {
+                    continue;
+                }
+                let settings = item.subdivision.clone().unwrap_or_default();
+                let rule = self.rule(item, &settings);
+                if !self.wanted(item, &settings, &rule)
+                    || !seen.insert((item.mesh.shared().addr(), rule.key))
+                    || self.shared_for(item, rule.key).is_some()
+                {
+                    continue;
+                }
+                jobs.push((item.id, item.mesh.shared().clone(), settings, rule));
+            }
+        }
+        // A few at a time, so `until` is looked at between them.
+        for some in jobs.chunks(2 * rayon::current_num_threads().max(1)) {
+            let built: Vec<_> = some
+                .par_iter()
+                .map(|(_, mesh, settings, _)| patches::PatchState::for_settings(mesh, settings))
+                .collect();
+            let mut entries = self.patches.borrow_mut();
+            for ((id, mesh, _, rule), built) in some.iter().zip(built) {
+                let made = built.map(|(state, net)| {
+                    self.patch_builds.set(self.patch_builds.get() + 1);
+                    let made = Arc::new(Made {
+                        mesh: mesh.clone(),
+                        state,
+                        net: Arc::new(net),
+                    });
+                    self.share(mesh, rule.key, &made);
+                    made
+                });
+                entries.insert(*id, (mesh.clone(), *rule, made));
+            }
+            if until.is_some_and(|t| std::time::Instant::now() >= t) {
+                break;
+            }
+        }
+    }
+    /// How `item`'s patches are chosen now (`patches`).
+    fn rule(&self, item: &Item, settings: &SubdivisionSettings) -> PatchRule {
+        // In a big scene every mesh that can draws as patches. Locked
+        // polygons' wire has no patch colour yet (SUBD_GPU_DESIGN.md), so
+        // a mesh with some keeps the size rule.
+        let lean = self.lean.get() && item.elements.locked.is_empty();
+        PatchRule {
+            key: patch_key(settings),
+            min: if lean {
+                0
+            } else {
+                crate::subd_gpu::min_pieces()
+            },
+            polygonal: lean && !self.kept.borrow().contains(&item.id),
+        }
+    }
+    /// Whether `item` draws as patches under `rule`. Smaller surfaces
+    /// keep the stored path (subdivision::PATCH_MIN_PIECES) unless the
+    /// scene is a big one.
+    fn wanted(&self, item: &Item, settings: &SubdivisionSettings, rule: &PatchRule) -> bool {
+        use operandi_core::subdivision::patches;
+        match patches::scheme(&item.mesh, settings) {
+            Some(patches::Scheme::Curved) => {
+                rule.min == 0
+                    || operandi_core::subdivision::display_pieces(&item.mesh, settings) >= rule.min
+            }
+            Some(patches::Scheme::Polygonal) => rule.polygonal,
+            None => false,
+        }
+    }
+    /// Patches some other item made for this very mesh and levels.
+    fn shared_for(&self, item: &Item, level: u32) -> Option<Arc<Made>> {
+        let key = (item.mesh.shared().addr(), level);
+        let mut shared = self.shared.borrow_mut();
+        match shared.get(&key).map(std::sync::Weak::upgrade) {
+            Some(Some(made)) if Shared::same(&made.mesh, item.mesh.shared()) => Some(made),
+            Some(_) => {
+                shared.remove(&key);
+                None
+            }
+            None => None,
+        }
+    }
+    /// Remember `made` for the other items with this `mesh`.
+    fn share(&self, mesh: &Shared<Mesh>, level: u32, made: &Arc<Made>) {
+        let mut shared = self.shared.borrow_mut();
+        // Drags leave one dead entry a frame behind.
+        if shared.len() >= 64 && shared.len() >= 2 * self.shared_live.get() {
+            shared.retain(|_, weak| weak.strong_count() > 0);
+            self.shared_live.set(shared.len());
+        }
+        shared.insert((mesh.addr(), level), Arc::downgrade(made));
+    }
+    /// Patch builds so far: one per mesh and level, however many items
+    /// show it.
+    #[cfg(test)]
+    pub fn patch_builds(&self) -> u64 {
+        self.patch_builds.get()
+    }
+    /// The item's smooth surface when it has smooth polygons. In a big
+    /// scene (`plan`) only the meshes being edited get one made: an item
+    /// nobody edits picks and hides by its cage (unless a view holds its
+    /// surface anyway), as a surface too big to store always has.
     pub fn smooth(&self, item: &Item) -> Option<Surface> {
-        operandi_core::subdivision::has_smooth(&item.mesh)
-            .then(|| self.get(item))
-            .flatten()
+        if !operandi_core::subdivision::slot_has_smooth(&item.mesh) {
+            return None;
+        }
+        if !self.evaluates(item) {
+            return self.cached(item);
+        }
+        self.get(item)
+    }
+    /// Whether `smooth` makes `item`'s surface when it isn't held: always,
+    /// except in a big scene for an item nobody edits.
+    pub fn evaluates(&self, item: &Item) -> bool {
+        !self.lean.get() || self.kept.borrow().contains(&item.id)
+    }
+    /// Changes whenever `evaluates` may answer differently for some item
+    /// (picking.rs rebuilds the parts it changed for).
+    pub fn epoch(&self) -> u64 {
+        self.epoch.get()
+    }
+    /// The item's evaluated surface if it is held, without making it.
+    fn cached(&self, item: &Item) -> Option<Surface> {
+        let settings = item.subdivision.clone().unwrap_or_default();
+        self.entries
+            .borrow()
+            .get(&item.id)
+            .filter(|(mesh, cached, _)| *mesh == item.mesh && *cached == settings)
+            .map(|(_, _, surface)| surface.clone())
+    }
+    /// Whether the scene is a big one (`plan`).
+    #[cfg(test)]
+    pub fn lean(&self) -> bool {
+        self.lean.get()
+    }
+    /// Whether `id` is one of the meshes being edited (`plan`).
+    pub fn edited(&self, id: u64) -> bool {
+        self.kept.borrow().contains(&id)
+    }
+    /// Whether a mesh not built yet will draw as patches if it can: the
+    /// scene of the items `shown` is a big one (`big`), and no view this
+    /// frame or the last drew its other meshes from stored surfaces
+    /// (shadows, a see-through override). The memory watch weighs unbuilt
+    /// meshes by it, and reads the card before the first view of a scene
+    /// just opened has drawn, so this sizes the scene up itself: going by
+    /// the last `plan` weighed a film set's every mesh as a stored surface
+    /// on its first reading and boxed thousands of items for memory they
+    /// would never take (big-scene-perf, 2026-11-29).
+    pub fn patched<'a>(&self, shown: impl Iterator<Item = &'a Item>, patterned: bool) -> bool {
+        self.big(shown, patterned)
+            && self
+                .stored
+                .get()
+                .is_none_or(|frame| frame + 1 < self.swept.get())
+    }
+    /// Whether the scene of the items `shown` is a big one: from
+    /// `subdivision::PATCH_MIN_PIECES` smooth pieces in all, or a fifth
+    /// under it once it is one (`plan`, which decides by this).
+    /// `patterned`: the scene has a procedural layer (`patterned`).
+    fn big<'a>(&self, shown: impl Iterator<Item = &'a Item>, patterned: bool) -> bool {
+        if patterned {
+            return false;
+        }
+        let least = operandi_core::subdivision::PATCH_MIN_PIECES;
+        let least = if self.lean.get() {
+            least / 5 * 4
+        } else {
+            least
+        };
+        let mut total = 0u64;
+        let mut pieces = self.pieces.borrow_mut();
+        for item in shown {
+            if total >= least {
+                break;
+            }
+            if !operandi_core::subdivision::slot_has_smooth(&item.mesh) {
+                continue;
+            }
+            let settings = item.subdivision.clone().unwrap_or_default();
+            let stamp = item.mesh.stamp();
+            total += match pieces.get(&item.id) {
+                Some((s, k, n)) if *s == stamp && *k == settings => *n,
+                _ => {
+                    let n = operandi_core::subdivision::display_pieces(&item.mesh, &settings);
+                    pieces.insert(item.id, (stamp, settings, n));
+                    n
+                }
+            };
+        }
+        total >= least
+    }
+    /// Before the views draw: decide whether the scene is a big one, from
+    /// the smooth pieces of the items `shown`. From
+    /// `subdivision::PATCH_MIN_PIECES` in all (the size from which one
+    /// mesh draws as patches already) every mesh that can draws as
+    /// patches, and stays so until the scene is a fifth under it, so a
+    /// scene near the line doesn't switch back and forth. `patterned`: the
+    /// scene has a procedural layer, which patches can't colour yet, so
+    /// the size rule stays per mesh. `kept` are the meshes being edited.
+    /// `stored`: the view about to draw reads stored surfaces for the
+    /// meshes not being edited (gpu.rs `needs_stored_fill`), whatever the
+    /// scene's size (`patched`).
+    /// Once per `frame`, evaluated surfaces nobody asked for since the last
+    /// one are let go in a big scene.
+    pub fn plan<'a>(
+        &self,
+        frame: u64,
+        shown: impl Iterator<Item = &'a Item>,
+        kept: impl Iterator<Item = u64>,
+        patterned: bool,
+        stored: bool,
+    ) {
+        if stored {
+            self.stored.set(Some(frame));
+        }
+        let lean = self.big(shown, patterned);
+        let kept: FxHashSet<u64> = kept.collect();
+        let mut set = self.kept.borrow_mut();
+        if lean != self.lean.get() || (lean && *set != kept) {
+            self.epoch.set(self.epoch.get() + 1);
+        }
+        self.lean.set(lean);
+        *set = kept;
+        drop(set);
+        if self.swept.replace(frame) != frame {
+            let mut used = self.used.borrow_mut();
+            if self.lean.get() {
+                let kept = self.kept.borrow();
+                self.entries
+                    .borrow_mut()
+                    .retain(|id, _| kept.contains(id) || used.contains(id));
+            }
+            used.clear();
+        }
     }
 }
 
+/// Whether `scene` has a procedural layer, which patches can't colour
+/// yet: `SubdivisionCache::plan`'s `patterned`.
+pub fn patterned(scene: &operandi_core::Scene) -> bool {
+    use operandi_core::shader_tree::{NodeKind, TextureSource};
+    scene.shader_tree.nodes.iter().any(|n| {
+        matches!(&n.kind, NodeKind::Texture(t) if matches!(t.source, TextureSource::Procedural(_)))
+    })
+}
+
 /// A cage point with no place of its own on the surface.
-pub(super) const NO_POINT: u32 = u32::MAX;
+pub(crate) const NO_POINT: u32 = u32::MAX;
 
 impl SubdivisionCache {
     /// The item's points where they show, in the mesh's own coordinates:
@@ -235,6 +587,40 @@ impl SubdivisionCache {
             Some(&s) if s != NO_POINT => surface.mesh.vertices[s as usize],
             _ => cage,
         })
+    }
+
+    /// Bytes the stored surfaces hold, each shared surface once (memory
+    /// readout, graphics/memory_readout.rs): refined points, polygons and
+    /// the per-piece lists. Leaves out the smooth-shading point table and
+    /// the card patches (not readable from here); they show as the
+    /// readout's unaccounted share.
+    pub fn bytes(&self) -> usize {
+        use std::mem::size_of;
+        let mut seen = std::collections::HashSet::new();
+        let entries = self.entries.borrow();
+        let surfaces = entries
+            .values()
+            .map(|e| &e.2)
+            .filter(|s| seen.insert(Arc::as_ptr(s)));
+        let mut total = 0;
+        for s in surfaces {
+            let m = &s.mesh;
+            total += m.vertices.capacity() * size_of::<glam::DVec3>()
+                + m.faces.capacity() * size_of::<operandi_core::Face>()
+                + m.faces
+                    .iter()
+                    .map(|f| f.vertices.capacity() * 4)
+                    .sum::<usize>()
+                + s.sources.capacity() * size_of::<usize>()
+                + s.traced.iter().map(|t| t.capacity()).sum::<usize>()
+                + s.cage_edges
+                    .iter()
+                    .map(|c| c.capacity() * size_of::<operandi_core::subdivision::Side>())
+                    .sum::<usize>()
+                + s.blocks.capacity() * size_of::<std::ops::Range<usize>>()
+                + s.cage_points.get().map_or(0, |c| c.capacity() * 4);
+        }
+        total
     }
 }
 
@@ -366,27 +752,27 @@ impl Evaluated {
 }
 
 /// Line segments, end to end.
-pub(super) type Segments = Vec<(glam::DVec3, glam::DVec3)>;
+pub(crate) type Segments = Vec<(glam::DVec3, glam::DVec3)>;
 
 /// Cage edges `wanted` of `item` as world segments (through `matrix`):
 /// on the smooth surface where the edge borders a smooth polygon, else the
 /// cage line itself. Edges the mesh doesn't have are skipped.
-pub(super) fn edge_segments(
+pub(crate) fn edge_segments(
     cache: &SubdivisionCache,
     item: &Item,
     matrix: glam::DMat4,
     wanted: &std::collections::BTreeSet<(u32, u32)>,
 ) -> Vec<((u32, u32), Segments)> {
     let count = item.mesh.vertices.len() as u32;
-    let mut on_surface = if wanted.is_empty() || !operandi_core::subdivision::has_smooth(&item.mesh)
-    {
-        BTreeMap::new()
-    } else {
-        cache
-            .get(item)
-            .map(|surface| surface.cage_edge_paths(&item.mesh, wanted))
-            .unwrap_or_default()
-    };
+    let mut on_surface =
+        if wanted.is_empty() || !operandi_core::subdivision::slot_has_smooth(&item.mesh) {
+            BTreeMap::new()
+        } else {
+            cache
+                .get(item)
+                .map(|surface| surface.cage_edge_paths(&item.mesh, wanted))
+                .unwrap_or_default()
+        };
     wanted
         .iter()
         .filter(|&&(a, b)| a < count && b < count)
@@ -409,7 +795,7 @@ pub(super) fn edge_segments(
 /// Cage edge `edge` (low, high) of `item` as a world polyline from its low
 /// point to its high one, where it shows: traced on the smooth surface
 /// when it borders a smooth polygon, else the cage line.
-pub(super) fn edge_path(
+pub(crate) fn edge_path(
     cache: &SubdivisionCache,
     item: &Item,
     matrix: glam::DMat4,
@@ -454,7 +840,7 @@ pub(super) fn edge_path(
 /// along the whole cage edge, 0..1 from the path's start. The pieces of a
 /// traced edge each stand for an equal share of it (refinement splits a
 /// cage edge evenly). A piece not on the path gives `t` itself.
-pub(super) fn path_parameter(path: &[glam::DVec3], piece: [glam::DVec3; 2], t: f64) -> f64 {
+pub(crate) fn path_parameter(path: &[glam::DVec3], piece: [glam::DVec3; 2], t: f64) -> f64 {
     let pieces = path.len().saturating_sub(1);
     let close = |x: glam::DVec3, y: glam::DVec3| {
         x.distance_squared(y) <= 1e-18_f64.max(x.length_squared() * 1e-20)
@@ -472,7 +858,7 @@ pub(super) fn path_parameter(path: &[glam::DVec3], piece: [glam::DVec3; 2], t: f
 }
 
 /// A world point `t` (0..1) along `path`, each piece an equal share.
-pub(super) fn path_point(path: &[glam::DVec3], t: f64) -> Option<glam::DVec3> {
+pub(crate) fn path_point(path: &[glam::DVec3], t: f64) -> Option<glam::DVec3> {
     let pieces = path.len().checked_sub(1).filter(|&n| n > 0)?;
     let at = t.clamp(0., 1.) * pieces as f64;
     let k = (at.floor() as usize).min(pieces - 1);

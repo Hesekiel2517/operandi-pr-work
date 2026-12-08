@@ -12,6 +12,10 @@
 //! - A paragraph with a transform stands outside the flow: its first
 //!   baseline is at y 0, x 0 is its left edge, centre or right end as it
 //!   is aligned, and it doesn't move the flow on.
+//! - With hyphenation on, a word that doesn't fit breaks at the last
+//!   hyphenation point whose head and a hyphen still fit (also on an
+//!   empty line, so a long word doesn't overflow the frame); the rest
+//!   carries on in the next line as the same word (`_try_hyphen`).
 use crate::Result;
 use crate::typeop_document::{Align, Document, Run};
 use crate::typeop_fonts::{FontFace, face};
@@ -113,6 +117,8 @@ fn width(c: &[Cluster]) -> f64 {
 struct Item {
     clusters: Vec<Cluster>,
     space: Option<Cluster>,
+    /// The rest of a hyphenated word: no new word starts here.
+    cont: bool,
 }
 
 /// Words of a paragraph: runs split at spaces, each run piece shaped on
@@ -139,6 +145,7 @@ fn words(runs: &[Run], ligatures: bool) -> Result<Vec<Item>> {
                     items.push(Item {
                         clusters: std::mem::take(&mut current),
                         space: pending_space.take(),
+                        cont: false,
                     });
                 }
                 if !gap {
@@ -156,6 +163,7 @@ fn words(runs: &[Run], ligatures: bool) -> Result<Vec<Item>> {
         items.push(Item {
             clusters: current,
             space: pending_space.take(),
+            cont: false,
         });
     }
     // The first word of a paragraph has no space before it.
@@ -166,31 +174,104 @@ fn words(runs: &[Run], ligatures: bool) -> Result<Vec<Item>> {
 }
 
 /// Greedy wrap at `frame` (0 = none). A word wider than the frame on an
-/// empty line overflows.
-fn wrap(items: Vec<Item>, frame: f64) -> Vec<Vec<Item>> {
+/// empty line overflows, unless `hyphens` can break it.
+fn wrap(items: Vec<Item>, frame: f64, hyphens: Option<&Hyphens>) -> Vec<Vec<Item>> {
     let mut lines: Vec<Vec<Item>> = Vec::new();
     let mut line: Vec<Item> = Vec::new();
     let mut w = 0.;
-    for item in items {
+    let mut queue: std::collections::VecDeque<Item> = items.into();
+    while let Some(item) = queue.pop_front() {
         let sp = if line.is_empty() {
             0.
         } else {
             item.space.as_ref().map_or(0., |s| s.advance)
         };
         let iw = width(&item.clusters);
-        if frame <= 0. || line.is_empty() || w + sp + iw <= frame {
+        if frame <= 0. || w + sp + iw <= frame {
             w += sp + iw;
             line.push(item);
             continue;
         }
+        if let Some(h) = hyphens
+            && let Some((head, tail)) = h.split(&item.clusters, frame - w - sp)
+        {
+            line.push(Item {
+                clusters: head,
+                space: item.space,
+                cont: item.cont,
+            });
+            lines.push(std::mem::take(&mut line));
+            w = 0.;
+            queue.push_front(Item {
+                clusters: tail,
+                space: None,
+                cont: true,
+            });
+            continue;
+        }
+        if line.is_empty() {
+            // Unbreakable on an empty line: it overflows.
+            w = iw;
+            line.push(item);
+            continue;
+        }
         lines.push(std::mem::take(&mut line));
-        w = iw;
-        line.push(item);
+        w = 0.;
+        queue.push_front(item);
     }
     if !line.is_empty() {
         lines.push(line);
     }
     lines
+}
+
+/// Hyphenation for one paragraph: the patterns and how to make a hyphen
+/// in a cluster's run.
+struct Hyphens<'a> {
+    hyphenator: &'a crate::typeop_hyphen::Hyphenator,
+    dash: &'a dyn Fn(usize) -> Option<Cluster>,
+}
+
+impl Hyphens<'_> {
+    /// `word` split at its last hyphenation point whose head plus a hyphen
+    /// fits in `room`: (head with the hyphen, tail). Breaks fall between
+    /// clusters only, so a ligature never splits.
+    fn split(&self, word: &[Cluster], room: f64) -> Option<(Vec<Cluster>, Vec<Cluster>)> {
+        if word.len() < 4 {
+            return None;
+        }
+        let text: String = word.iter().map(|c| c.text.as_str()).collect();
+        // The cluster that starts after each letter count.
+        let mut cluster_at = std::collections::HashMap::new();
+        let mut letters = 0;
+        for (i, c) in word.iter().enumerate() {
+            cluster_at.insert(letters, i);
+            letters += c.text.chars().count();
+        }
+        for k in self.hyphenator.positions(&text).into_iter().rev() {
+            let Some(&i) = cluster_at.get(&k) else {
+                continue;
+            };
+            if i < 2 || word.len() - i < 2 {
+                continue;
+            }
+            let head = &word[..i];
+            // After a hyphen that is in the word, no second one.
+            let ends_with_dash = head.last().is_some_and(|c| c.text == "-");
+            let dash = if ends_with_dash {
+                None
+            } else {
+                Some((self.dash)(head[head.len() - 1].run)?)
+            };
+            let head_w = width(head) + dash.as_ref().map_or(0., |d| d.advance);
+            if head_w <= room {
+                let mut out = head.to_vec();
+                out.extend(dash);
+                return Some((out, word[i..].to_vec()));
+            }
+        }
+        None
+    }
 }
 
 /// A line as one cluster list (spaces between words) and its word starts.
@@ -205,7 +286,9 @@ fn line_clusters(line: &[Item]) -> (Vec<Cluster>, Vec<usize>, usize) {
             out.push(s.clone());
             gaps += 1;
         }
-        starts.push(out.len());
+        if !item.cont {
+            starts.push(out.len());
+        }
         out.extend(item.clusters.iter().cloned());
     }
     (out, starts, gaps)
@@ -241,7 +324,20 @@ pub fn layout(doc: &Document) -> Result<(Vec<Placed>, Stats)> {
             y = 0.;
             first_line = true;
         }
-        let lines = wrap(items, doc.frame_width);
+        let dash = |run: usize| {
+            shape("-", &para.runs[run], run, false)
+                .ok()
+                .and_then(|c| c.into_iter().next())
+        };
+        let hyphenator = match (&doc.hyphenate, doc.frame_width > 0.) {
+            (Some(lang), true) => Some(crate::typeop_hyphen::hyphenator(lang)?),
+            _ => None,
+        };
+        let hyphens = hyphenator.as_deref().map(|hyphenator| Hyphens {
+            hyphenator,
+            dash: &dash,
+        });
+        let lines = wrap(items, doc.frame_width, hyphens.as_ref());
         let built: Vec<_> = lines.iter().map(|l| line_clusters(l)).collect();
         let para_width = if !transformed && doc.frame_width <= 0. {
             built.iter().map(|(c, _, _)| width(c)).fold(0., f64::max)

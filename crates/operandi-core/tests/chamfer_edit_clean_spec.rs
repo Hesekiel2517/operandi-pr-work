@@ -164,7 +164,7 @@ fn the_selection_stays_unless_the_strip_is_rebuilt() {
         e.scene.active_mut().unwrap().mesh = mesh(&c["input"]).into();
         e.synchronize_identities().unwrap();
         e.dispatch(Command::Mode(Mode::Polygon)).unwrap();
-        e.scene.selection.faces = indices(&c["selection"]["sel_polygons"]);
+        e.scene.selection.faces = indices(&c["selection"]["sel_polygons"]).into();
         let s = &c["settings"];
         e.dispatch(Command::ChamferOnce(ChamferParameters {
             offset: s["offset"].as_f64().unwrap(),

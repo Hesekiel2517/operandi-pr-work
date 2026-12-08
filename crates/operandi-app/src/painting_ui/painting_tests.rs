@@ -1,6 +1,6 @@
 //! 3D painting stage 1 in the app (painting.rs): commands, menus, the New
 //! Image panel's line, the paint target, saving and the quit question.
-use super::*;
+use crate::*;
 use operandi_core::paint::{self, pixels};
 
 /// A box with UVs, selected, and a Material Group to paint into.

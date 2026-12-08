@@ -71,6 +71,12 @@ if(APPLE)
     "-framework CoreFoundation" "-framework QuartzCore")
 endif()
 
+# Windows: Cycles' HIP loader (hipew) reads the driver's version with
+# GetFileVersionInfo*/VerQueryValue, which live in version.lib.
+if(WIN32)
+  target_link_libraries(operandi_cycles PRIVATE version)
+endif()
+
 # Linux: find the libraries build-cycles.sh copies next to the bridge.
 if(UNIX AND NOT APPLE)
   set_target_properties(operandi_cycles PROPERTIES INSTALL_RPATH "$ORIGIN")

@@ -21,20 +21,20 @@
 //!   (`operandi.form.revert`) drops it. Workbench edits aren't scene undo
 //!   steps: `operandi.workbench.undo` takes them back (provisional,
 //!   LAY-Q48).
-use super::*;
 use crate::form::Proficiency;
 use crate::form::command_form::{
     self as cf, Control, Form, IconMode, Item, Look, PopupFace, ToggleStyle, Width,
 };
 use crate::toolbox::{ButtonStyle, CommandButton, row_height};
 use crate::unavailable::Gate;
+use crate::*;
 use operandi_core::command_runtime::CommandState;
 use std::collections::HashMap;
 
 /// The toolbox's Workbench tab.
-pub(super) const TOOLBOX_WORKBENCH: &str = "toolbox.workbench";
+pub(crate) const TOOLBOX_WORKBENCH: &str = "toolbox.workbench";
 /// The workbench row along the top of the window.
-pub(super) const TOP_WORKBENCH: &str = "toolbar.workbench";
+pub(crate) const TOP_WORKBENCH: &str = "toolbar.workbench";
 /// A workbench row's units (Normal 1, Wide 2, Full Width 3).
 const UNITS: usize = 3;
 /// A button row's half slots: a labelled button takes two per unit, an
@@ -53,11 +53,11 @@ fn pick_green() -> Color32 {
 
 /// Workbench state for this session.
 #[derive(Default)]
-pub(super) struct State {
+pub(crate) struct State {
     /// The form whose edit tools are showing (Edit Workbench), by id.
-    pub(super) editing: Option<String>,
+    pub(crate) editing: Option<String>,
     /// Pick to Add is on.
-    pub(super) picking: bool,
+    pub(crate) picking: bool,
     /// A primary click landed this frame: Pick to Add takes only clicks,
     /// never a key's line.
     pub(crate) click_now: bool,
@@ -65,25 +65,25 @@ pub(super) struct State {
     undo: Vec<Form>,
     /// While a property control draws: the one Tool Properties field to
     /// draw (`tool_form.rs`).
-    pub(super) only_field: Option<String>,
+    pub(crate) only_field: Option<String>,
     /// The workbench row along the top shows.
-    pub(super) top_bar: bool,
+    pub(crate) top_bar: bool,
     /// The Workbench tab is in the toolbox strip: from when it is first
     /// opened, like the UV tab, so the nine Model tabs keep their size
     /// until then (provisional LAY-Q47).
-    pub(super) tab_shown: bool,
+    pub(crate) tab_shown: bool,
     /// Where each workbench control was drawn this frame: while editing
     /// by `<form>#<index>`, in use by `<form>:<line>` (a button) or
     /// `property:<tool>/<key>` (tests and the drag).
-    pub(super) rects: BTreeMap<String, Rect>,
+    pub(crate) rects: BTreeMap<String, Rect>,
     /// Where each Tool Properties row was drawn, by `<tool>/<key>`.
-    pub(super) property_rects: BTreeMap<String, Rect>,
+    pub(crate) property_rects: BTreeMap<String, Rect>,
     /// The control being dragged, by index, in the form being edited.
     drag: Option<usize>,
     /// Custom icon pictures, by path (`None`: it didn't load).
     icons: HashMap<String, Option<TextureHandle>>,
     /// The control a Custom Icon file panel is choosing for.
-    pub(super) icon_target: Option<(String, usize)>,
+    pub(crate) icon_target: Option<(String, usize)>,
     /// A right-click menu text field being typed in: set when it loses
     /// focus or the menu closes, dropped on Esc.
     draft: Option<Draft>,
@@ -105,7 +105,7 @@ struct Draft {
 /// The name a button shows when its label is empty: its tool's name, else
 /// its line (`toolbox_form::shown_label`); a property's row key; a
 /// divider's text.
-pub(super) fn default_label(c: &Control) -> String {
+pub(crate) fn default_label(c: &Control) -> String {
     if let Some(line) = &c.command {
         return tool_info::by_name(&line.trim().to_lowercase())
             .map_or_else(|| line.clone(), |t| t.label().to_owned());
@@ -147,7 +147,7 @@ fn slots(c: &Control, icon_only: bool) -> usize {
 
 /// A right-click menu's text value as a command-line word: braces group
 /// spaces and keep any quotes in it (`command_line::tokens`).
-pub(super) fn word(value: &str) -> String {
+pub(crate) fn word(value: &str) -> String {
     if value.is_empty() {
         "\"\"".to_owned()
     } else {
@@ -155,7 +155,7 @@ pub(super) fn word(value: &str) -> String {
     }
 }
 
-pub(super) fn level_label(level: Proficiency) -> &'static str {
+pub(crate) fn level_label(level: Proficiency) -> &'static str {
     match level {
         Proficiency::Basic => "Basic",
         Proficiency::Standard => "Standard",
@@ -163,7 +163,7 @@ pub(super) fn level_label(level: Proficiency) -> &'static str {
     }
 }
 
-pub(super) fn level_named(name: &str) -> Option<Proficiency> {
+pub(crate) fn level_named(name: &str) -> Option<Proficiency> {
     [
         Proficiency::Basic,
         Proficiency::Standard,
@@ -174,7 +174,7 @@ pub(super) fn level_named(name: &str) -> Option<Proficiency> {
 }
 
 /// The words of `rest` bound to `names` (`command_args::bind`), owned.
-pub(super) fn bound(
+pub(crate) fn bound(
     command: &str,
     rest: &str,
     names: &[&str],
@@ -184,7 +184,7 @@ pub(super) fn bound(
     Ok(bound.into_iter().map(|w| w.map(str::to_owned)).collect())
 }
 
-pub(super) fn index_arg(value: Option<&str>, what: &str) -> std::result::Result<usize, String> {
+pub(crate) fn index_arg(value: Option<&str>, what: &str) -> std::result::Result<usize, String> {
     value
         .ok_or_else(|| format!("Give {what}: (a control's place, from 0)"))?
         .trim()
@@ -192,7 +192,7 @@ pub(super) fn index_arg(value: Option<&str>, what: &str) -> std::result::Result<
         .map_err(|_| format!("{what}: must be a whole number from 0"))
 }
 
-pub(super) fn on_arg(value: Option<&str>) -> std::result::Result<Option<bool>, String> {
+pub(crate) fn on_arg(value: Option<&str>) -> std::result::Result<Option<bool>, String> {
     value
         .map(|v| operandi_core::command_args::boolean("on", v))
         .transpose()
@@ -205,7 +205,7 @@ fn own_line(line: &str) -> bool {
 }
 
 /// What a control is called in an edit row or a status line.
-pub(super) fn control_name(c: &Control) -> String {
+pub(crate) fn control_name(c: &Control) -> String {
     if !c.label.is_empty() {
         return c.label.clone();
     }
@@ -231,7 +231,7 @@ impl Operandi {
 
     /// Start of a frame: note a click for Pick to Add; Esc ends picking
     /// (and doesn't also cancel the tool).
-    pub(super) fn workbench_frame_begin(&mut self, ctx: &Context) {
+    pub(crate) fn workbench_frame_begin(&mut self, ctx: &Context) {
         self.workbench.click_now = ctx.input(|i| i.pointer.primary_clicked());
         self.workbench.rects.clear();
         // The Form Editor's Pick (UIC-212, UIC-314) stops the same way.
@@ -245,7 +245,7 @@ impl Operandi {
 
     /// End of a frame: while picking, the clickable thing under the
     /// pointer lights green (LAY-82).
-    pub(super) fn workbench_frame_end(&mut self, ctx: &Context) {
+    pub(crate) fn workbench_frame_end(&mut self, ctx: &Context) {
         // A click away closed the menu while a field was being typed in:
         // the typed value is set (Esc already dropped it).
         if let Some(draft) = &self.workbench.draft
@@ -277,11 +277,11 @@ impl Operandi {
     /// The workbench's own commands and Revert still run.
     /// A primary click landed this frame (Pick to Add and Find Form take
     /// only clicks).
-    pub(super) fn workbench_clicked_now(&self) -> bool {
+    pub(crate) fn workbench_clicked_now(&self) -> bool {
         self.workbench.click_now
     }
 
-    pub(super) fn workbench_take_pick(&mut self, line: &str) -> bool {
+    pub(crate) fn workbench_take_pick(&mut self, line: &str) -> bool {
         // Find Form takes a clicked button to the Form Editor (LAY-83).
         if self.form_editor_take_find(line) {
             return true;
@@ -305,7 +305,7 @@ impl Operandi {
     }
 
     /// A Command History line clicked while picking: added (LAY-82).
-    pub(super) fn workbench_pick_history(&mut self, line: &str) -> bool {
+    pub(crate) fn workbench_pick_history(&mut self, line: &str) -> bool {
         if !self.workbench.picking || self.workbench.editing.is_none() || own_line(line) {
             return false;
         }
@@ -316,7 +316,7 @@ impl Operandi {
 
     /// A Preset Browser entry clicked while picking: a button loading it
     /// (`preset.do`) is added (LAY-82).
-    pub(super) fn workbench_pick_preset(&mut self, name: &str, path: &std::path::Path) -> bool {
+    pub(crate) fn workbench_pick_preset(&mut self, name: &str, path: &std::path::Path) -> bool {
         if !self.workbench.picking || self.workbench.editing.is_none() {
             return false;
         }
@@ -334,7 +334,7 @@ impl Operandi {
     /// A Tool Properties row drawn at `rect` (`tool_form.rs`): noted for
     /// Pick to Add, which takes a click on it instead of the field. True
     /// when the click was taken.
-    pub(super) fn workbench_pick_property(
+    pub(crate) fn workbench_pick_property(
         &mut self,
         ui: &mut Ui,
         key: &str,
@@ -440,7 +440,7 @@ impl Operandi {
     /// Changes any form `id` with `change` and saves the user's copy
     /// (LAY-87); the old version is kept for `operandi.workbench.undo`
     /// (the Form Editor's edits too, layouts stage 7).
-    pub(super) fn form_edit(
+    pub(crate) fn form_edit(
         &mut self,
         id: &str,
         change: impl FnOnce(&mut Form) -> std::result::Result<String, String>,
@@ -477,7 +477,7 @@ impl Operandi {
 
     /// The current tool chain as command lines, in pipe order: action
     /// centre, falloff, symmetry, then the open tool (LAY-82).
-    pub(super) fn workbench_pipe(&self) -> std::result::Result<(Tool, Vec<String>), String> {
+    pub(crate) fn workbench_pipe(&self) -> std::result::Result<(Tool, Vec<String>), String> {
         let live = self
             .editor
             .session.live
@@ -485,9 +485,11 @@ impl Operandi {
             .ok_or("Open a tool first: the preset re-runs the open tool with its action centre, falloff and symmetry")?;
         let tool = live.tool;
         let mut lines = Vec::new();
-        if let Some(name) = crate::pie_menu::center_name(&self.editor.action_context) {
-            lines.push(format!("action center {name}"));
-        }
+        // The Action Center, as the table's own phrases
+        // (`action_center_menu.rs`).
+        lines.extend(crate::view::action_center_menu::lines(
+            &self.editor.action_context,
+        ));
         match &self.editor.spatial_falloff {
             None => lines.push("Falloff none".into()),
             Some(Falloff::Linear(_)) => lines.push("Falloff linear".into()),
@@ -541,7 +543,7 @@ impl Operandi {
     }
 
     /// `operandi.workbench.*` (registry, `command_handlers.rs`).
-    pub(super) fn workbench_command(&mut self, name: &str, rest: &str) {
+    pub(crate) fn workbench_command(&mut self, name: &str, rest: &str) {
         let result = self.workbench_run(name, rest);
         self.workbench_report(result);
     }
@@ -766,12 +768,12 @@ impl Operandi {
     }
 
     /// Revert (LAY-87) also forgets that form's workbench undo.
-    pub(super) fn workbench_reverted(&mut self, id: &str) {
+    pub(crate) fn workbench_reverted(&mut self, id: &str) {
         self.workbench.undo.retain(|f| f.id != id);
     }
 
     /// The picture a Custom Icon file panel chose.
-    pub(super) fn workbench_icon_chosen(&mut self, path: &std::path::Path) {
+    pub(crate) fn workbench_icon_chosen(&mut self, path: &std::path::Path) {
         let Some((form, index)) = self.workbench.icon_target.take() else {
             return;
         };
@@ -785,7 +787,7 @@ impl Operandi {
     }
 
     /// The registry's answers for the workbench commands (UIC-223).
-    pub(super) fn workbench_state(&self, name: &str, rest: &str) -> CommandState {
+    pub(crate) fn workbench_state(&self, name: &str, rest: &str) -> CommandState {
         use operandi_core::command_runtime::CommandState as S;
         let a = bound(name, rest, &["on", "form"]).unwrap_or_default();
         match name {
@@ -835,7 +837,7 @@ impl Operandi {
 
     /// The toolbox draws workbench `id` (a form with `workbench` set):
     /// its Edit Workbench button and tools, then its items.
-    pub(super) fn draw_workbench(&mut self, ui: &mut Ui, id: &str) {
+    pub(crate) fn draw_workbench(&mut self, ui: &mut Ui, id: &str) {
         let editing = self.workbench.editing.as_deref() == Some(id);
         self.workbench_tools(ui, id, editing, false);
         if editing {
@@ -1084,7 +1086,11 @@ impl Operandi {
             if response.clicked() {
                 self.execute(&line);
             }
-            if let Some(tip) = self.form_button_tooltip(&control, &line) {
+            let tip = self
+                .form_button_tooltip(&control, &line)
+                .unwrap_or_default();
+            let tip = crate::ui_text::with_cut_text(&response, &tip);
+            if !tip.is_empty() {
                 response.on_hover_text(tip);
             }
             return rect;
@@ -1110,7 +1116,11 @@ impl Operandi {
                 self.execute(&line);
             }
             let rect = response.rect;
-            if let Some(tip) = self.form_button_tooltip(&control, &line) {
+            let tip = self
+                .form_button_tooltip(&control, &line)
+                .unwrap_or_default();
+            let tip = crate::ui_text::with_cut_text(&response, &tip);
+            if !tip.is_empty() {
                 response.on_hover_text(tip);
             }
             return rect;
@@ -1185,13 +1195,14 @@ impl Operandi {
         if response.clicked() {
             self.execute(line);
         }
-        response.on_hover_text(self.workbench_icon_tip(c, line));
+        let tip = crate::ui_text::with_cut_text(&response, &self.workbench_icon_tip(c, line));
+        response.on_hover_text(tip);
         rect
     }
 
     /// An icon-only button's tooltip: its own or its tool's, always
     /// naming the button in full.
-    pub(super) fn workbench_icon_tip(&self, c: &Control, line: &str) -> String {
+    pub(crate) fn workbench_icon_tip(&self, c: &Control, line: &str) -> String {
         let name = default_label(c);
         match self.form_button_tooltip(c, line) {
             None => name,
@@ -1217,7 +1228,7 @@ impl Operandi {
 
     /// Tests: whether the custom icon at `path` loaded.
     #[cfg(test)]
-    pub(super) fn workbench_icon_loaded(&self, path: &str) -> bool {
+    pub(crate) fn workbench_icon_loaded(&self, path: &str) -> bool {
         self.workbench.icons.get(path).is_some_and(Option::is_some)
     }
 
@@ -1651,7 +1662,7 @@ impl Operandi {
 
     /// The workbench row along the top (LAY-82): slim, empty until the
     /// user fills it, hidden until shown (provisional LAY-Q47).
-    pub(super) fn workbench_top_bar(&mut self, ctx: &Context) {
+    pub(crate) fn workbench_top_bar(&mut self, ctx: &Context) {
         if !self.workbench.top_bar {
             return;
         }
@@ -1720,7 +1731,7 @@ fn toggle_value(t: ToggleStyle) -> &'static str {
 }
 
 /// `operandi.workbench.set`'s change to one control.
-pub(super) fn set_attr(
+pub(crate) fn set_attr(
     c: &mut Control,
     attr: &str,
     value: &str,

@@ -1,6 +1,58 @@
 //! The live tool's handles: which ones it shows, where they sit and point
 //! (their frames), and which one the pointer is over.
 use super::*;
+use operandi_core::editor::transform_options::TransformParts;
+
+/// Segments in a rotation ring (closed: the last point is the first).
+const RING_POINTS: usize = 48;
+/// The ring point that stands for the ring in the handle list (its
+/// tooltip spot and press target), five sixths of the way round, clear of
+/// the arrows and the other rings, where the open ring used to end.
+const RING_HANDLE_AT: usize = RING_POINTS * 5 / 6;
+/// The rotation rings' radius on screen at Handle Scale 1 (#156).
+const RING_PIXELS: f64 = 72.;
+/// Transform's rings sit outside its 72 px arrows.
+const COMBINED_RING_PIXELS: f64 = 96.;
+
+/// Where a rotation ring lies in the world: its centre, radius and the
+/// two directions spanning its plane (turned with a ring drag, #156).
+#[derive(Clone, Copy)]
+pub(crate) struct RingFrame {
+    pub center: DVec3,
+    pub radius: f64,
+    pub u: DVec3,
+    pub v: DVec3,
+}
+
+impl RingFrame {
+    /// The ring's point at `angle` radians from `u` towards `v`.
+    pub(crate) fn point(&self, angle: f64) -> DVec3 {
+        self.center + (self.u * angle.cos() + self.v * angle.sin()) * self.radius
+    }
+    /// The angle of the ring's `i`th drawn point.
+    pub(crate) fn angle_of(i: usize) -> f64 {
+        i as f64 * std::f64::consts::TAU / RING_POINTS as f64
+    }
+    /// How many points a closed ring is drawn with, the first repeated.
+    pub(crate) fn points() -> usize {
+        RING_POINTS + 1
+    }
+}
+
+/// Whether Transform handle `id` shows with these switches (TX-03,
+/// TX-Q6 measured in research 9791660): the move arrows and plane circles
+/// belong to Translate, the rings (3..6) to Rotate and the scale boxes
+/// (6..9) to Scale. The centre stays with Translate off, drawn as a pale
+/// disc: a drag there, like one in empty space, still moves (Haul).
+pub(crate) fn transform_handle_shown(parts: TransformParts, id: usize) -> bool {
+    match id {
+        0..3 => parts.translate,
+        3..6 => parts.rotate,
+        6..9 => parts.scale,
+        _ if is_plane_handle(id) => parts.translate,
+        _ => true,
+    }
+}
 
 impl Operandi {
     /// Axis Rotate (TC-30): the one ring it shows, the work plane's normal
@@ -13,11 +65,41 @@ impl Operandi {
         Some([1, 0, 2][self.actual_plane().min(2) as usize])
     }
     pub(crate) fn handles(&self, r: Rect) -> Vec<(usize, Pos2, Pos2, String)> {
-        let all = self.all_handles(r);
-        match self.axis_rotate_axis() {
+        let mut all = self.all_handles(r);
+        // #586 (VS-EDGE-11): Vertex Slide shows an arrow per edge of its
+        // point in place of its one rail arrow.
+        if self
+            .editor
+            .session
+            .live
+            .as_ref()
+            .is_some_and(|l| l.tool == Tool::VertexSlide)
+        {
+            all.retain(|h| h.0 != 0);
+            all.extend(self.vertex_slide_edge_handles(r));
+        }
+        let all = match self.axis_rotate_axis() {
             Some(axis) => all.into_iter().filter(|h| h.0 == axis).collect(),
             None => all,
+        };
+        // TX-03: the Transform tool hides the handles of a part that's
+        // switched off. Drawing and every press test read this list, so a
+        // hidden handle can't be grabbed either.
+        match self.transform_parts_shown() {
+            Some(parts) => all
+                .into_iter()
+                .filter(|h| transform_handle_shown(parts, h.0))
+                .collect(),
+            None => all,
         }
+    }
+    /// The Transform tool's Translate / Rotate / Scale switches while it's
+    /// live in a 3D view, when any is off (TX-03).
+    pub(crate) fn transform_parts_shown(&self) -> Option<TransformParts> {
+        let l = self.editor.session.live.as_ref()?;
+        let parts = l.params.transform_parts;
+        let all_on = parts.translate && parts.rotate && parts.scale;
+        (l.tool == Tool::Transform && !all_on).then_some(parts)
     }
     pub(super) fn all_handles(&self, r: Rect) -> Vec<(usize, Pos2, Pos2, String)> {
         self.handle_origin.set(None);
@@ -149,11 +231,11 @@ impl Operandi {
                         format!("Scale {}", ["X", "Y", "Z"][axis]),
                     ));
                 }
-                if let Some(end) = self.rotation_ring(axis, r).last() {
+                if let Some(end) = self.ring_handle_end(axis, r) {
                     out.push((
                         3 + axis,
                         origin,
-                        *end,
+                        end,
                         format!("Rotate {}", ["X", "Y", "Z"][axis]),
                     ));
                 }
@@ -290,7 +372,7 @@ impl Operandi {
             if l.tool == Tool::Rotate {
                 let ring = self.rotation_ring(axis, r);
                 if let Some((o, _)) = self.camera.project(self.transform_handle_center(), r)
-                    && let Some(end) = ring.last()
+                    && let Some(end) = ring.get(RING_HANDLE_AT)
                 {
                     out.push((axis, o, *end, ["X", "Y", "Z"][axis].into()));
                 }
@@ -693,6 +775,24 @@ impl Operandi {
             basis: frame.basis,
         })
     }
+    /// 1, or −1 when the handle's frame is a mirror image (S-09: under
+    /// Local with Symmetry, the handle on a cluster across the plane from
+    /// the primary side). A ring dragged one way round on screen turns
+    /// that cluster the same way; its twin on the primary side, which
+    /// takes the angle as entered, turns the other way.
+    pub(crate) fn handle_handedness(&self) -> f64 {
+        match self.transform_handle_frame() {
+            Some(frame) if frame.basis.determinant() < 0. => -1.,
+            _ => 1.,
+        }
+    }
+    /// The sign a ring drag's on-screen angle takes about `direction`,
+    /// the ring's axis: by which side of the ring faces the camera, and
+    /// the other way round on a mirror-image frame
+    /// (`handle_handedness`).
+    pub(crate) fn ring_turn_sign(&self, direction: DVec3) -> f64 {
+        direction.dot(self.camera.basis().3).signum() * self.handle_handedness()
+    }
     pub(crate) fn transform_handle_center(&self) -> DVec3 {
         let Some(l) = self.editor.session.live.as_ref() else {
             return DVec3::ZERO;
@@ -708,42 +808,138 @@ impl Operandi {
             })
             .unwrap_or(DVec3::ZERO)
     }
-    pub(super) fn rotation_ring(&self, axis: usize, r: Rect) -> Vec<Pos2> {
-        let center = self.transform_handle_center();
-        let Some((_, depth)) = self.camera.project(center, r) else {
-            return vec![];
-        };
-        let radius = if self
+    /// The rings' radius on screen at Handle Scale 1: Transform's sit
+    /// outside its arrows.
+    pub(crate) fn ring_pixels(&self) -> f64 {
+        let combined = self
             .editor
             .session
             .live
             .as_ref()
-            .is_some_and(|l| combined_handles(l.tool))
-        {
-            96.
+            .is_some_and(|l| combined_handles(l.tool));
+        if combined {
+            COMBINED_RING_PIXELS
         } else {
-            72.
-        } * self.handle_scale_at(center) as f64;
-        let world_radius = radius
+            RING_PIXELS
+        }
+    }
+    /// Ring `axis` in the world: a fixed size on screen at the handle's
+    /// centre, turned with a ring drag (#156). `None` when the centre is
+    /// out of view.
+    pub(crate) fn ring_frame(&self, axis: usize, r: Rect) -> Option<RingFrame> {
+        let center = self.transform_handle_center();
+        let (_, depth) = self.camera.project(center, r)?;
+        let radius = self.ring_pixels() * self.handle_scale_at(center) as f64;
+        let radius = radius
             * if self.camera.view == View::Perspective {
                 depth
             } else {
                 self.camera.distance
             }
             / (r.height() as f64 * 0.9);
-        let u = self.handle_axis((axis + 1) % 3);
-        let v = self.handle_axis((axis + 2) % 3);
-        (0..=40)
+        if let Some((u, v)) = self.gimbal_ring_plane(axis) {
+            return Some(RingFrame {
+                center,
+                radius,
+                u,
+                v,
+            });
+        }
+        // #156: while a ring is dragged the rings turn with the rotation.
+        let turn = self.ring_drag_turn();
+        Some(RingFrame {
+            center,
+            radius,
+            u: turn * self.handle_axis((axis + 1) % 3),
+            v: turn * self.handle_axis((axis + 2) % 3),
+        })
+    }
+    /// The axis ring `axis` of the live Rotate or Transform tool turns
+    /// about: an item's gimbal axis in Item mode under the default Action
+    /// Center (IRS-02, GitHub #610), else the handle frame's.
+    pub(crate) fn ring_axis(&self, axis: usize) -> DVec3 {
+        match self.editor.item_ring_axes() {
+            Some(gimbal) => gimbal.col(axis % 3),
+            None => self.handle_axis(axis),
+        }
+    }
+    /// The two directions spanning gimbal ring `axis` (IRS-02): square to
+    /// the ring's own axis, and turned about it by the tool's angle on
+    /// that axis so the ring's marker travels with the item (#156).
+    /// `None` when the rings aren't an item's gimbal.
+    fn gimbal_ring_plane(&self, axis: usize) -> Option<(DVec3, DVec3)> {
+        let gimbal = self.editor.item_ring_axes()?;
+        let l = self.editor.session.live.as_ref()?;
+        let normal = gimbal.col(axis).try_normalize()?;
+        let start = gimbal
+            .col((axis + 1) % 3)
+            .reject_from(normal)
+            .try_normalize()
+            .unwrap_or_else(|| normal.any_orthonormal_vector());
+        let angles = if l.tool == Tool::Transform {
+            l.params.rotation_delta
+        } else {
+            l.params.delta
+        };
+        let u = glam::DQuat::from_axis_angle(normal, angles[axis].to_radians()) * start;
+        Some((u, normal.cross(u)))
+    }
+    pub(crate) fn rotation_ring(&self, axis: usize, r: Rect) -> Vec<Pos2> {
+        let Some(ring) = self.ring_frame(axis, r) else {
+            return vec![];
+        };
+        // #156 (Leo, 2026-11-29): closed rings, no arrowhead.
+        (0..RingFrame::points())
             .filter_map(|i| {
-                let angle = i as f64 * std::f64::consts::TAU / 48.;
                 self.camera
-                    .project(
-                        center + (u * angle.cos() + v * angle.sin()) * world_radius,
-                        r,
-                    )
+                    .project(ring.point(RingFrame::angle_of(i)), r)
                     .map(|p| p.0)
             })
             .collect()
+    }
+    /// The point standing for ring `axis` in the handle list.
+    pub(crate) fn ring_handle_end(&self, axis: usize, r: Rect) -> Option<Pos2> {
+        self.rotation_ring(axis, r).get(RING_HANDLE_AT).copied()
+    }
+    /// #156: the turn a Rotate or Transform ring drag has made so far, as
+    /// a world rotation about the handle's centre (the tool's own angles,
+    /// X then Y then Z in the action frame, as the edit applies them).
+    /// Identity when no ring is being dragged: between drags the rings
+    /// show the frame the next drag turns about.
+    pub(crate) fn ring_drag_turn(&self) -> glam::DMat3 {
+        let Some(l) = self.editor.session.live.as_ref() else {
+            return glam::DMat3::IDENTITY;
+        };
+        let dragging_ring = matches!(
+            self.navigation.as_ref().map(|g| &g.kind),
+            Some(input::GestureKind::Handle(axis, _, tool))
+                if (*tool == Tool::Rotate && *axis < 3)
+                    || (*tool == Tool::Transform && (3..6).contains(axis))
+        );
+        if !dragging_ring {
+            return glam::DMat3::IDENTITY;
+        }
+        let angles = if l.tool == Tool::Transform {
+            l.params.rotation_delta
+        } else {
+            l.params.delta
+        };
+        let Some(frame) = self.transform_handle_frame() else {
+            return glam::DMat3::IDENTITY;
+        };
+        let turn = glam::DMat3::from_quat(glam::DQuat::from_euler(
+            glam::EulerRot::XYZ,
+            angles.x.to_radians(),
+            angles.y.to_radians(),
+            angles.z.to_radians(),
+        ));
+        let b = frame.basis;
+        let world = b * turn * b.transpose();
+        if world.is_finite() {
+            world
+        } else {
+            glam::DMat3::IDENTITY
+        }
     }
     /// The handle under `p`. PH-11 (provisional order): the center handle,
     /// then the arrows and rings, then the plane circles.
@@ -792,30 +988,51 @@ impl Operandi {
         if let Some(live) = &self.editor.session.live
             && combined_handles(live.tool)
         {
+            // The tester (2026-11-30): a handle's line was much harder to
+            // grab than its arrowhead (the Move arrows only near the tip,
+            // ring crossings not at all), and a missed press went to the
+            // geometry under it. Every part grabs within the arrowhead's
+            // reach; the Scale handles, which sit on the Move arrows, win
+            // where they are; otherwise the nearest.
             let handles = self.handles(r);
-            let mut hits: Vec<_> = handles
+            let reach = self.handle_grab_reach();
+            let mut best: Option<(f32, usize)> = None;
+            let consider = |d: f32, id: usize, best: &mut Option<(f32, usize)>| {
+                if d <= reach && best.is_none_or(|(b, _)| d < b) {
+                    *best = Some((d, id));
+                }
+            };
+            // Edge Extend's own handles (Inset, Shift) by their ends.
+            for h in handles
                 .iter()
-                .filter(|h| {
-                    !(3..6).contains(&h.0) && !is_plane_handle(h.0) && p.distance(h.2) <= 7.
-                })
-                .map(|h| h.0)
-                .collect();
-            if hits.is_empty() {
-                for axis in 0..3 {
-                    // Edge Extend draws its rings only with Rotate on.
-                    if !handles.iter().any(|h| h.0 == axis + 3) {
-                        continue;
-                    }
-                    if self
-                        .rotation_ring(axis, r)
-                        .windows(2)
-                        .any(|s| input::segment_distance(p, s[0], s[1]) <= 5.)
-                    {
-                        hits.push(axis + 3);
-                    }
+                .filter(|h| h.0 >= 9 && h.0 != FREE_HANDLE && !is_plane_handle(h.0))
+            {
+                if p.distance(h.2) <= self.handle_preferences.point_hit_size / 2. {
+                    return Some(h.0);
                 }
             }
-            return if hits.len() == 1 { Some(hits[0]) } else { None };
+            for h in handles.iter().filter(|h| (6..9).contains(&h.0)) {
+                let d = input::segment_distance(p, h.1, h.2).min(p.distance(h.2));
+                if d <= reach {
+                    return Some(h.0);
+                }
+            }
+            for h in handles.iter().filter(|h| h.0 < 3) {
+                consider(input::segment_distance(p, h.1, h.2), h.0, &mut best);
+            }
+            for axis in 0..3 {
+                // Edge Extend draws its rings only with Rotate on.
+                if !handles.iter().any(|h| h.0 == axis + 3) {
+                    continue;
+                }
+                let d = self
+                    .rotation_ring(axis, r)
+                    .windows(2)
+                    .map(|s| input::segment_distance(p, s[0], s[1]))
+                    .fold(f32::INFINITY, f32::min);
+                consider(d, axis + 3, &mut best);
+            }
+            return best.map(|(_, id)| id);
         }
         if self
             .editor
@@ -824,11 +1041,22 @@ impl Operandi {
             .as_ref()
             .is_some_and(|l| l.tool == Tool::Rotate)
         {
-            return (0..3).find(|&axis| {
-                self.rotation_ring(axis, r)
-                    .windows(2)
-                    .any(|s| input::segment_distance(p, s[0], s[1]) <= 5.)
-            });
+            let reach = self.handle_grab_reach();
+            return (0..3)
+                .map(|axis| {
+                    let d = self
+                        .rotation_ring(axis, r)
+                        .windows(2)
+                        .map(|s| input::segment_distance(p, s[0], s[1]))
+                        .fold(f32::INFINITY, f32::min);
+                    (d, axis)
+                })
+                .filter(|&(d, _)| d <= reach)
+                .fold(None, |best: Option<(f32, usize)>, c| match best {
+                    Some(b) if b.0 <= c.0 => Some(b),
+                    _ => Some(c),
+                })
+                .map(|(_, axis)| axis);
         }
         let handles = self.handles(r);
         if let Some(center) = handles.iter().find(|h| {
@@ -862,16 +1090,29 @@ impl Operandi {
         {
             return Some(side.0);
         }
+        let reach = self.handle_grab_reach();
         handles
             .iter()
             .filter(|h| !is_plane_handle(h.0))
-            .find(|(_, a, b, _)| {
-                Rect::from_center_size(*b, Vec2::splat(self.handle_preferences.point_hit_size))
-                    .contains(p)
-                    || input::segment_distance(p, *a, *b)
-                        <= self.handle_preferences.line_hit_width / 2.
+            .filter_map(|(id, a, b, _)| {
+                let tip =
+                    Rect::from_center_size(*b, Vec2::splat(self.handle_preferences.point_hit_size))
+                        .contains(p);
+                let d = input::segment_distance(p, *a, *b);
+                (tip || d <= reach).then_some((if tip { 0. } else { d }, *id))
             })
-            .map(|h| h.0)
+            // The nearest; on a tie the first, in the handles' own order.
+            .fold(None, |best: Option<(f32, usize)>, c| match best {
+                Some(b) if b.0 <= c.0 => Some(b),
+                _ => Some(c),
+            })
+            .map(|(_, id)| id)
+    }
+    /// How far from a handle's line a press still grabs it: half the Line
+    /// Hit Width (14 by default since 2026-11-30, as wide as an arrowhead's
+    /// reach: the tester found lines much harder to grab than arrowheads).
+    pub(crate) fn handle_grab_reach(&self) -> f32 {
+        self.handle_preferences.line_hit_width / 2.
     }
     /// Edge Slide's handle frame (`HandleAnchor::EdgeRail`), once per drag;
     /// see `operandi_core::edge_slide_handle_frame`.

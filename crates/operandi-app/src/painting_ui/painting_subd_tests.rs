@@ -1,8 +1,8 @@
 //! Painting on Sub-D meshes (Tab), through real input, with the picture
 //! read back from the graphics card: paint lands under the brush and
 //! shows on the patch-drawn surface.
-use super::*;
 use crate::tests::{draw, pointer};
+use crate::*;
 
 const SIZE: egui::Vec2 = egui::vec2(900., 600.);
 
@@ -50,7 +50,7 @@ fn paint_subd_path(
     offset: egui::Vec2,
     patches: bool,
 ) -> Option<(f32, f32, usize)> {
-    let state = super::performance_tests::headless_gpu()?;
+    let state = crate::performance_tests::headless_gpu()?;
     crate::subd_gpu::set_min_pieces(if patches {
         0
     } else {

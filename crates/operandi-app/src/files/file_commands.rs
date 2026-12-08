@@ -1,13 +1,13 @@
 //! scene.* File menu commands (UIC-164/165): New, Save, Save As, Export,
 //! Close, Close All and Import run these lines, so a script does what the
 //! menu does. scene.open with a path stays in `execute` (its older phrase "open <path>").
-use super::*;
+use crate::*;
 use operandi_core::command_args;
 use operandi_core::interchange::ExportFormat;
 
 /// scene.saveAs `format:` values, in `command_registry::EXPORT_FORMATS`
 /// order (core's table, shared with the headless runner).
-pub(super) const EXPORT_FORMATS: [ExportFormat; 19] =
+pub(crate) const EXPORT_FORMATS: [ExportFormat; 21] =
     operandi_core::interchange::SCRIPT_EXPORT_FORMATS;
 
 /// The export format a file name's extension names (.stl and .ply mean
@@ -18,7 +18,7 @@ fn format_of_path(path: &str) -> Option<ExportFormat> {
 
 /// The scene.saveAs line the Export menu entry runs.
 #[cfg(test)] // File > Export's lines are in its form (menu.file.export)
-pub(super) fn export_line(format: ExportFormat) -> String {
+pub(crate) fn export_line(format: ExportFormat) -> String {
     let index = EXPORT_FORMATS
         .iter()
         .position(|f| *f == format)
@@ -32,7 +32,7 @@ pub(super) fn export_line(format: ExportFormat) -> String {
 }
 
 impl Operandi {
-    pub(super) fn file_canonical(&mut self, text: &str) -> bool {
+    pub(crate) fn file_canonical(&mut self, text: &str) -> bool {
         let Ok(args) = command::tokens(text) else {
             return false;
         };
@@ -88,6 +88,7 @@ impl Operandi {
                         "lights",
                         "environments",
                         "cameras",
+                        "options",
                     ],
                 )?;
                 let flag = |i: usize, key: &str| match bound[i] {
@@ -101,9 +102,33 @@ impl Operandi {
                     environments: flag(4, "environments")?,
                     cameras: flag(5, "cameras")?,
                 };
+                // A kit importer's option values as JSON
+                // (options:{"subd":true}); scripts stay synchronous.
+                // Braces quote a value on a command line, so
+                // options:{"subd":true} arrives without them.
+                let options = match bound[6] {
+                    Some(text) => {
+                        let text = text.trim();
+                        let json = if text.starts_with('{') {
+                            text.to_owned()
+                        } else {
+                            format!("{{{text}}}")
+                        };
+                        Some(
+                            serde_json::from_str::<operandi_core::kit_import::OptionValues>(&json)
+                                .map_err(|e| format!("options must be a JSON object: {e}"))?,
+                        )
+                    }
+                    None => None,
+                };
                 match bound[0] {
                     Some(path) => {
-                        self.import_into_current(&PathBuf::from(path), kinds, None);
+                        self.import_into_current_with(
+                            &PathBuf::from(path),
+                            kinds,
+                            None,
+                            options.as_ref(),
+                        );
                     }
                     None => self.request_file(FileAction::Import),
                 }

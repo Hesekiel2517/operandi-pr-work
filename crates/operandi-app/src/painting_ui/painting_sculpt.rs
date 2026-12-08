@@ -12,8 +12,8 @@
 //!   Tools' machinery on a hidden weight map the meshes borrow for the
 //!   stroke; the release turns it into one `PaintEdit::Mask` undo step and
 //!   gives the meshes back unchanged. The mask shows red over the surface.
-use super::*;
 use crate::painting::word;
+use crate::*;
 use operandi_core::SculptBrush;
 use operandi_core::command_registry::{self as table, Area, ArgType, Unit};
 use operandi_core::command_runtime::{Call, CommandState, HostHandler};
@@ -288,7 +288,7 @@ fn run_geometry_to_brush(a: &mut Operandi, c: &Call<'_>) {
     let faces = if s.mode == operandi_core::Mode::Polygon && s.item == Some(id) {
         s.faces.clone()
     } else {
-        Vec::new()
+        Default::default()
     };
     let px = match geometry_to_brush(&item.mesh.to_owned_value(), &faces, &o) {
         Ok(px) => px,
@@ -621,7 +621,9 @@ impl Operandi {
         let view = self.paint_view(r);
         let painter = painter.with_clip_rect(r);
         for item in &self.editor.scene.items {
-            let lent_map = item.mesh.attributes.point_weights.get(MASK_MAP);
+            // (Read without opening a Static Mesh's packed form.)
+            let read = item.mesh.read();
+            let lent_map = read.as_read().attributes().point_weights.get(MASK_MAP);
             let stored = self.editor.scene.paint.masks.get(&item.id);
             if lent_map.is_none() && stored.is_none() {
                 continue;

@@ -15,7 +15,7 @@
 #[path = "../../../operandi-core/tests/support/reduction_oracle.rs"]
 mod oracle;
 
-use super::*;
+use crate::*;
 
 #[test]
 fn reduction_request_does_not_confirm_or_drop_active_pen() {

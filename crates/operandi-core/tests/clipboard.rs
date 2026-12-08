@@ -18,7 +18,7 @@ fn mesh(e: &Editor) -> &Mesh {
 fn copy_then_paste_adds_a_selected_copy_in_place_as_one_step() {
     let mut e = cube_editor();
     e.dispatch(Command::Mode(Mode::Polygon)).unwrap();
-    e.scene.selection.faces = vec![0];
+    e.scene.selection.faces = vec![0].into();
     let undo = e.history.undo.len();
     e.copy_selection().unwrap();
     assert_eq!(e.history.undo.len(), undo, "Copy isn't an undo step");
@@ -45,7 +45,7 @@ fn copy_then_paste_adds_a_selected_copy_in_place_as_one_step() {
 fn cut_polygon_keeps_shared_points_and_undo_brings_it_back() {
     let mut e = cube_editor();
     e.dispatch(Command::Mode(Mode::Polygon)).unwrap();
-    e.scene.selection.faces = vec![2];
+    e.scene.selection.faces = vec![2].into();
     e.dispatch(Command::CutSelection).unwrap();
     assert_eq!((mesh(&e).vertices.len(), mesh(&e).faces.len()), (8, 5));
     e.dispatch(Command::Undo).unwrap();
@@ -60,7 +60,7 @@ fn cut_polygon_keeps_shared_points_and_undo_brings_it_back() {
 fn cut_vertex_takes_the_corner_and_edges_paste_as_lines() {
     let mut e = cube_editor();
     e.dispatch(Command::Mode(Mode::Vertex)).unwrap();
-    e.scene.selection.vertices = vec![0];
+    e.scene.selection.vertices = vec![0].into();
     e.dispatch(Command::CutSelection).unwrap();
     let m = mesh(&e);
     assert_eq!(m.vertices.len(), 7);
@@ -76,7 +76,7 @@ fn cut_vertex_takes_the_corner_and_edges_paste_as_lines() {
         let f = &mesh(&e).faces[0].vertices;
         (f[0].min(f[1]), f[0].max(f[1]))
     };
-    e.scene.selection.edges = vec![(a, b)];
+    e.scene.selection.edges = vec![(a, b)].into();
     e.copy_selection().unwrap();
     e.dispatch(Command::PasteSelection).unwrap();
     let m = mesh(&e);
@@ -91,7 +91,7 @@ fn paste_keeps_world_position_in_a_moved_mesh() {
     let mut e = cube_editor();
     e.scene.active_mut().unwrap().transform.translation = DVec3::X;
     e.dispatch(Command::Mode(Mode::Polygon)).unwrap();
-    e.scene.selection.faces = vec![0];
+    e.scene.selection.faces = vec![0].into();
     e.copy_selection().unwrap();
     // Into a new mesh at the origin.
     e.dispatch(Command::Mode(Mode::Item)).unwrap();
@@ -104,11 +104,85 @@ fn paste_keeps_world_position_in_a_moved_mesh() {
 }
 
 #[test]
-fn nothing_to_copy_or_paste_is_refused_without_change() {
+fn paste_with_an_empty_clipboard_is_refused_without_change() {
     let mut e = cube_editor();
     e.dispatch(Command::Mode(Mode::Polygon)).unwrap();
-    assert!(e.copy_selection().is_err());
     assert!(e.dispatch(Command::PasteSelection).is_err());
+    assert_eq!(mesh(&e).faces.len(), 6);
+}
+
+/// Nothing selected = everything: Copy takes the whole mesh in every
+/// component mode, and Paste selects all of it in that mode.
+#[test]
+fn copy_with_nothing_selected_takes_the_whole_mesh_in_every_mode() {
+    for mode in [Mode::Vertex, Mode::Edge, Mode::Polygon] {
+        let mut e = cube_editor();
+        e.dispatch(Command::Mode(mode)).unwrap();
+        let undo = e.history.undo.len();
+        e.copy_selection().unwrap();
+        assert_eq!(
+            e.history.undo.len(),
+            undo,
+            "{mode:?}: Copy isn't an undo step"
+        );
+        let clip = e.clipboard.as_ref().unwrap();
+        assert_eq!(clip.mode, mode);
+        assert_eq!(
+            clip.mesh,
+            *mesh(&e),
+            "{mode:?}: the whole cube, polygons too"
+        );
+        e.dispatch(Command::PasteSelection).unwrap();
+        let m = mesh(&e);
+        assert_eq!((m.vertices.len(), m.faces.len()), (16, 12), "{mode:?}");
+        let sel = &e.scene.selection;
+        match mode {
+            Mode::Vertex => assert_eq!(sel.vertices.to_vec(), (8..16).collect::<Vec<u32>>()),
+            Mode::Edge => {
+                assert_eq!(sel.edges.len(), 12, "{mode:?}: the copy's 12 edges");
+                assert!(sel.edges.iter().all(|&(a, b)| a >= 8 && b >= 8 && a < b));
+            }
+            _ => assert_eq!(sel.faces.to_vec(), (6..12).collect::<Vec<u32>>()),
+        }
+        e.dispatch(Command::Undo).unwrap();
+        assert_eq!(mesh(&e).faces.len(), 6, "{mode:?}");
+    }
+}
+
+#[test]
+fn cut_with_nothing_selected_takes_the_whole_mesh_and_paste_puts_it_back() {
+    for mode in [Mode::Vertex, Mode::Edge, Mode::Polygon] {
+        let mut e = cube_editor();
+        e.dispatch(Command::Mode(mode)).unwrap();
+        let cube = mesh(&e).clone();
+        e.dispatch(Command::CutSelection).unwrap();
+        let m = mesh(&e);
+        assert_eq!((m.vertices.len(), m.faces.len()), (0, 0), "{mode:?}");
+        assert_eq!(e.clipboard.as_ref().unwrap().mesh, cube, "{mode:?}");
+        e.dispatch(Command::PasteSelection).unwrap();
+        assert_eq!(*mesh(&e), cube, "{mode:?}: pasted back as it was");
+        e.dispatch(Command::Undo).unwrap();
+        e.dispatch(Command::Undo).unwrap();
+        assert_eq!(*mesh(&e), cube, "{mode:?}: undo brings it back");
+    }
+}
+
+#[test]
+fn copy_or_cut_with_nothing_to_take_is_refused_without_change() {
+    // An empty mesh has nothing to copy, even with nothing selected.
+    let mut e = Editor::default();
+    e.dispatch(Command::NewMesh).unwrap();
+    e.dispatch(Command::Mode(Mode::Polygon)).unwrap();
+    let undo = e.history.undo.len();
+    assert!(e.copy_selection().is_err());
+    assert!(e.dispatch(Command::CutSelection).is_err());
+    assert!(e.clipboard.is_none());
+    assert_eq!(e.history.undo.len(), undo);
+    // Item mode keeps refusing: items use Duplicate.
+    let mut e = cube_editor();
+    e.dispatch(Command::Mode(Mode::Item)).unwrap();
+    assert!(e.copy_selection().is_err());
+    assert!(e.dispatch(Command::CutSelection).is_err());
     assert_eq!(mesh(&e).faces.len(), 6);
 }
 

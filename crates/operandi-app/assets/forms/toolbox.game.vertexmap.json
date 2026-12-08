@@ -10,22 +10,27 @@
     },
     {
       "command": "scene.saveAs format:fbx export:true",
+      "compactIcon": "export-fbx",
       "label": "FBX…"
     },
     {
       "command": "scene.saveAs format:glb export:true",
+      "compactIcon": "export-glb",
       "label": "glTF Binary…"
     },
     {
       "command": "scene.saveAs format:gltf export:true",
+      "compactIcon": "export-gltf",
       "label": "glTF…"
     },
     {
       "command": "scene.saveAs format:obj export:true",
+      "compactIcon": "export-obj",
       "label": "Wavefront OBJ…"
     },
     {
       "command": "scene.saveAs format:usdz export:true",
+      "compactIcon": "export-usdz",
       "label": "USDZ…"
     },
     {

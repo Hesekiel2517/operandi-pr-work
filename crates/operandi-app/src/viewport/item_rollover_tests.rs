@@ -1,7 +1,7 @@
 //! Item mode pre-highlights the whole item under the pointer, not only the
 //! polygon there (Jason, 2026-11-27).
-use super::tests::box_app;
-use super::*;
+use crate::tests::box_app;
+use crate::*;
 use operandi_core::item_common::{Choice, ItemCommonEdit};
 
 fn view_rect() -> Rect {

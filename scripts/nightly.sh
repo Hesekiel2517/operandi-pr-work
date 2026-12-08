@@ -53,8 +53,9 @@ if ! git -C "$TREE" checkout --quiet --detach main || [ ! -f "$TREE/Cargo.toml" 
     echo "# Nightly $STAMP: could not set up $TREE" >"$OUT/latest.md"
     exit 1
 fi
-# The Cycles and USD libraries are built once in the main checkout.
-for lib in cycles usd; do
+# The Cycles and USD libraries and the pinned CPython are built or fetched
+# once in the main checkout.
+for lib in cycles usd python; do
     if [ -d "$REPO/development/$lib/install" ] && [ ! -e "$TREE/development/$lib" ]; then
         mkdir -p "$TREE/development"
         ln -s "$REPO/development/$lib" "$TREE/development/$lib"
@@ -62,6 +63,14 @@ for lib in cycles usd; do
 done
 cd "$TREE"
 COMMIT=$(git log -1 --format='%h %s')
+# Python scripting is a default feature (always on, Jason 2026-11-30):
+# link the pinned CPython the app bundles, as CI does
+# (scripts/fetch-python.sh, fetched here the first time).
+[ -f development/python/pyo3-config.txt ] && [ -x development/python/python/bin/python3 ] ||
+    scripts/fetch-python.sh
+PYO3_CONFIG_FILE="$(cd development/python && pwd -P)/pyo3-config.txt"
+OPERANDI_PYTHON_BUILD_HOME="$(cd development/python/python && pwd -P)"
+export PYO3_CONFIG_FILE OPERANDI_PYTHON_BUILD_HOME
 
 PASSED=0
 FAILED=0
@@ -147,5 +156,12 @@ if [ "${OPERANDI_NIGHTLY_TEST_BUILD:-}" = 1 ]; then
     else
         printf '# Test build %s: skipped, the tests failed\n' "$STAMP" >"$OUT/latest-test-build.md"
     fi
+fi
+# The wiring sweep (about 10 minutes): presses every control and Tool
+# Properties setting and writes latest-wiring-sweep.md, comparing with the
+# night before. Report only; it never fails the night.
+# OPERANDI_NIGHTLY_WIRING=0 leaves it out.
+if [ "${OPERANDI_NIGHTLY_WIRING:-1}" = 1 ]; then
+    OPERANDI_NIGHTLY_OUT="$OUT" sh scripts/nightly-wiring-sweep.sh || true
 fi
 [ "$FAILED" = 0 ]

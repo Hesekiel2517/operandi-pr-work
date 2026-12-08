@@ -133,7 +133,7 @@ fn bd_60_add_backdrop_with_an_image_is_one_undo_step() {
     assert_eq!(e.scene.selection.item, Some(item.id));
     assert!(e.scene.selection.also.is_empty());
     // BD-02 defaults with the view's projection; BD-03 the image entry.
-    let b = item.backdrop.unwrap();
+    let b = item.backdrop.clone().unwrap();
     assert_eq!(
         b,
         Backdrop {
@@ -372,7 +372,10 @@ fn bd_62_pen_points_get_the_picture_uvs_under_them() {
 
 #[test]
 fn bd_62_without_a_backdrop_in_the_view_uvs_stay_world_x_and_y() {
-    let world = [(-1., -0.5), (3., -0.5), (3., 0.5), (-1., 0.5)].map(|(u, v)| DVec2::new(u, v));
+    // World X and Y, divided by the drawn line's larger extent (4 here)
+    // since the planar layout was measured (PC-13, pen-curves-2026-12-02).
+    let world =
+        [(-1., -0.5), (3., -0.5), (3., 0.5), (-1., 0.5)].map(|(u, v)| DVec2::new(u, v) / 4.);
     for (backdrop, view) in [
         // No Backdrop at all.
         (None, Some(ViewKind::Axis(Projection::Front))),

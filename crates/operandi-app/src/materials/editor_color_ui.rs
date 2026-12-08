@@ -2,12 +2,12 @@
 //! list row menus share, the By Color filter/select rows and the
 //! `item.editorColor` command. The data lives in operandi-core
 //! (editor_color.rs); the RGB comes from the theme (`theme::editor_color`).
-use super::*;
+use crate::*;
 use operandi_core::EditorColor;
 use operandi_core::item_common::ItemCommonEdit;
 
 /// The menu order: (none), then the 17 colours.
-pub(super) fn choices() -> impl Iterator<Item = Option<EditorColor>> {
+pub(crate) fn choices() -> impl Iterator<Item = Option<EditorColor>> {
     std::iter::once(None).chain(EditorColor::ALL.into_iter().map(Some))
 }
 
@@ -28,7 +28,7 @@ fn swatch_label(ui: &mut Ui, color: Option<EditorColor>, checked: bool) -> Respo
 }
 
 /// The Editor Color submenu: `Some(choice)` when one was picked.
-pub(super) fn submenu(ui: &mut Ui, current: Option<EditorColor>) -> Option<Option<EditorColor>> {
+pub(crate) fn submenu(ui: &mut Ui, current: Option<EditorColor>) -> Option<Option<EditorColor>> {
     let mut picked = None;
     ui.menu_button("Editor Color", |ui| {
         for c in choices() {
@@ -42,7 +42,7 @@ pub(super) fn submenu(ui: &mut Ui, current: Option<EditorColor>) -> Option<Optio
 }
 
 /// By Color and the colour dropdown (Filter and Select popovers).
-pub(super) fn by_color_rows(ui: &mut Ui, id: &str, on: &mut bool, color: &mut Option<EditorColor>) {
+pub(crate) fn by_color_rows(ui: &mut Ui, id: &str, on: &mut bool, color: &mut Option<EditorColor>) {
     ui.horizontal(|ui| {
         ui.checkbox(on, "By Color");
         egui::ComboBox::from_id_salt(id)
@@ -59,7 +59,7 @@ pub(super) fn by_color_rows(ui: &mut Ui, id: &str, on: &mut bool, color: &mut Op
 
 impl Operandi {
     /// Set the Editor Color of `items`: one undo step (IC-B3).
-    pub(super) fn set_item_editor_color(&mut self, items: Vec<u64>, color: Option<EditorColor>) {
+    pub(crate) fn set_item_editor_color(&mut self, items: Vec<u64>, color: Option<EditorColor>) {
         self.run(Command::EditItemCommon {
             items,
             edit: ItemCommonEdit::EditorColor(color),
@@ -68,7 +68,7 @@ impl Operandi {
 
     /// The row menu's targets: every selected item when the clicked one is
     /// selected, else just the clicked one.
-    pub(super) fn menu_targets(&self, clicked: u64) -> Vec<u64> {
+    pub(crate) fn menu_targets(&self, clicked: u64) -> Vec<u64> {
         let items = self.editor.scene.selected_items();
         if items.contains(&clicked) {
             items
@@ -79,7 +79,7 @@ impl Operandi {
 
     /// `item.editorColor [color]`: set the selected items' colour by name
     /// ("none" clears), or with no argument report it.
-    pub(super) fn editor_color_command(&mut self, args: &[String]) {
+    pub(crate) fn editor_color_command(&mut self, args: &[String]) {
         let items = self.editor.scene.selected_items();
         if items.is_empty() {
             self.status = "item.editorColor: select an item".into();

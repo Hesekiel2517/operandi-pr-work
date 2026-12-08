@@ -1,0 +1,243 @@
+--- src/lib.rs.orig
++++ src/lib.rs
+@@ -128,8 +128,15 @@
+ //! | PromptDialog  |              |         |       |        |
+ //! | ColorPicker   |              |         |       |        |
+ 
++// Operandi: this copy builds as a path dependency, so its lints aren't
++// capped like a crates.io crate's. Newer objc2 marks calls safe that
++// 0.17.2 wraps in `unsafe`, and renamed one CoreFoundation function.
++#![allow(unused_unsafe, deprecated)]
++
+ mod backend;
+ 
++pub mod operandi;
++
+ mod file_handle;
+ pub use file_handle::FileHandle;
+ 
+--- src/backend/macos/file_dialog.rs.orig
++++ src/backend/macos/file_dialog.rs
+@@ -22,7 +22,7 @@
+                 let panel = Panel::build_pick_file(&self, mtm);
+ 
+                 if panel.run_modal() == NSModalResponseOK {
+-                    Some(panel.get_result())
++                    panel.get_result()
+                 } else {
+                     None
+                 }
+@@ -36,7 +36,7 @@
+                 let panel = Panel::build_pick_files(&self, mtm);
+ 
+                 if panel.run_modal() == NSModalResponseOK {
+-                    Some(panel.get_results())
++                    panel.get_results()
+                 } else {
+                     None
+                 }
+@@ -55,7 +55,7 @@
+             move |mtm| Panel::build_pick_file(&self, mtm),
+             |panel, res_id| {
+                 if res_id == NSModalResponseOK {
+-                    Some(panel.get_result().into())
++                    panel.get_result().map(Into::into)
+                 } else {
+                     None
+                 }
+@@ -73,13 +73,9 @@
+             move |mtm| Panel::build_pick_files(&self, mtm),
+             |panel, res_id| {
+                 if res_id == NSModalResponseOK {
+-                    Some(
+-                        panel
+-                            .get_results()
+-                            .into_iter()
+-                            .map(FileHandle::wrap)
+-                            .collect(),
+-                    )
++                    panel
++                        .get_results()
++                        .map(|paths| paths.into_iter().map(FileHandle::wrap).collect())
+                 } else {
+                     None
+                 }
+@@ -101,7 +97,7 @@
+             run_on_main(move |mtm| {
+                 let panel = Panel::build_pick_folder(&self, mtm);
+                 if panel.run_modal() == NSModalResponseOK {
+-                    Some(panel.get_result())
++                    panel.get_result()
+                 } else {
+                     None
+                 }
+@@ -114,7 +110,7 @@
+             run_on_main(move |mtm| {
+                 let panel = Panel::build_pick_folders(&self, mtm);
+                 if panel.run_modal() == NSModalResponseOK {
+-                    Some(panel.get_results())
++                    panel.get_results()
+                 } else {
+                     None
+                 }
+@@ -134,7 +130,7 @@
+             run_on_main(move |mtm| {
+                 let panel = Panel::build_pick_file_or_folder(&self, mtm);
+                 if panel.run_modal() == NSModalResponseOK {
+-                    Some(panel.get_result())
++                    panel.get_result()
+                 } else {
+                     None
+                 }
+@@ -147,7 +143,7 @@
+             run_on_main(move |mtm| {
+                 let panel = Panel::build_pick_files_or_folders(&self, mtm);
+                 if panel.run_modal() == NSModalResponseOK {
+-                    Some(panel.get_results())
++                    panel.get_results()
+                 } else {
+                     None
+                 }
+@@ -166,7 +162,7 @@
+             move |mtm| Panel::build_pick_folder(&self, mtm),
+             |panel, res_id| {
+                 if res_id == NSModalResponseOK {
+-                    Some(panel.get_result().into())
++                    panel.get_result().map(Into::into)
+                 } else {
+                     None
+                 }
+@@ -184,13 +180,9 @@
+             move |mtm| Panel::build_pick_folders(&self, mtm),
+             |panel, res_id| {
+                 if res_id == NSModalResponseOK {
+-                    Some(
+-                        panel
+-                            .get_results()
+-                            .into_iter()
+-                            .map(FileHandle::wrap)
+-                            .collect(),
+-                    )
++                    panel
++                        .get_results()
++                        .map(|paths| paths.into_iter().map(FileHandle::wrap).collect())
+                 } else {
+                     None
+                 }
+@@ -211,7 +203,7 @@
+             move |mtm| Panel::build_pick_file_or_folder(&self, mtm),
+             |panel, res_id| {
+                 if res_id == NSModalResponseOK {
+-                    Some(panel.get_result().into())
++                    panel.get_result().map(Into::into)
+                 } else {
+                     None
+                 }
+@@ -229,13 +221,9 @@
+             move |mtm| Panel::build_pick_files_or_folders(&self, mtm),
+             |panel, res_id| {
+                 if res_id == NSModalResponseOK {
+-                    Some(
+-                        panel
+-                            .get_results()
+-                            .into_iter()
+-                            .map(FileHandle::wrap)
+-                            .collect(),
+-                    )
++                    panel
++                        .get_results()
++                        .map(|paths| paths.into_iter().map(FileHandle::wrap).collect())
+                 } else {
+                     None
+                 }
+@@ -257,7 +245,7 @@
+             run_on_main(move |mtm| {
+                 let panel = Panel::build_save_file(&self, mtm);
+                 if panel.run_modal() == NSModalResponseOK {
+-                    Some(panel.get_result())
++                    panel.get_result()
+                 } else {
+                     None
+                 }
+@@ -276,7 +264,7 @@
+             move |mtm| Panel::build_save_file(&self, mtm),
+             |panel, res_id| {
+                 if res_id == NSModalResponseOK {
+-                    Some(panel.get_result().into())
++                    panel.get_result().map(Into::into)
+                 } else {
+                     None
+                 }
+--- src/backend/macos/file_dialog/panel_ffi.rs.orig
++++ src/backend/macos/file_dialog/panel_ffi.rs
+@@ -76,24 +76,31 @@
+         unsafe { self.panel.runModal() }
+     }
+ 
+-    pub fn get_result(&self) -> PathBuf {
+-        unsafe {
+-            let url = self.panel.URL().unwrap();
+-            url.path().unwrap().to_string().into()
++    // Operandi patch: no unwraps here. These run inside the sheet's
++    // completion block, where a panic takes the whole app down. macOS can
++    // answer OK and still give no URL: an online-only Dropbox or iCloud
++    // file the panel failed to fetch (2026-11-29). That now reads as no
++    // answer, and `crate::operandi::take_unreadable_choice` tells the app.
++    pub fn get_result(&self) -> Option<PathBuf> {
++        let path = self.panel.URL().and_then(|url| url.path());
++        let path = path.map(|path| PathBuf::from(path.to_string()));
++        if path.is_none() {
++            crate::operandi::note_unreadable_choice();
+         }
++        path
+     }
+ 
+-    pub fn get_results(&self) -> Vec<PathBuf> {
+-        unsafe {
+-            let urls = self.as_open_panel().unwrap().URLs();
+-
+-            let mut res = Vec::new();
+-            for url in urls {
+-                res.push(url.path().unwrap().to_string().into());
+-            }
+-
+-            res
++    pub fn get_results(&self) -> Option<Vec<PathBuf>> {
++        let urls = self.as_open_panel()?.URLs();
++        let paths: Option<Vec<PathBuf>> = urls
++            .iter()
++            .map(|url| url.path().map(|path| PathBuf::from(path.to_string())))
++            .collect();
++        let paths = paths.filter(|paths| !paths.is_empty());
++        if paths.is_none() {
++            crate::operandi::note_unreadable_choice();
+         }
++        paths
+     }
+ }
+ 
+--- /dev/null
++++ src/operandi.rs
+@@ -0,0 +1,22 @@
++//! Operandi patch (see OPERANDI-PATCH.md in the crate folder).
++//!
++//! When the native panel answers "OK" but can't hand over the chosen file
++//! (on macOS: an online-only Dropbox or iCloud file the panel failed to
++//! fetch, whose URL comes back empty), the dialog's future resolves to
++//! `None`, as for Cancel, instead of panicking. This flag lets the app tell
++//! the two apart and say why nothing opened.
++use std::sync::atomic::{AtomicBool, Ordering};
++
++static UNREADABLE_CHOICE: AtomicBool = AtomicBool::new(false);
++
++/// Records that the last panel was answered but gave no usable path.
++#[allow(dead_code)] // only the macOS backend sets it
++pub(crate) fn note_unreadable_choice() {
++    UNREADABLE_CHOICE.store(true, Ordering::Relaxed);
++}
++
++/// True once after a panel was answered without a usable path; clears the
++/// flag.
++pub fn take_unreadable_choice() -> bool {
++    UNREADABLE_CHOICE.swap(false, Ordering::Relaxed)
++}

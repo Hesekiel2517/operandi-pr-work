@@ -9,8 +9,8 @@
 //!   image's live pixels, so it updates while a stroke paints. A Photoshop
 //!   image has a PSD Layer picker there (PNT-307): Composite or one layer.
 //!   (Provisional, PNT-Q53: not the Render window's viewer.)
-use super::*;
 use crate::painting::word;
+use crate::*;
 use operandi_core::command_registry::{self as table, Area, ArgType, Unit};
 use operandi_core::command_runtime::{Call, CommandState, HostHandler};
 use operandi_core::paint::pixels::{self, PaintImage};

@@ -1,0 +1,47 @@
+//! The `scene_items` area (docs/CODEMAP.md). Its files used to be included
+//! from the crate root with `#[path]`; the root re-exports them, so
+//! `crate::<module>` paths still work.
+
+pub mod background_constraint;
+pub mod guides;
+pub mod identity;
+pub mod identity_block;
+pub(crate) mod identity_editor;
+pub mod identity_map;
+pub mod item_common;
+pub mod item_common_channels;
+pub mod item_delete;
+pub mod item_extras;
+pub mod item_groups;
+pub mod item_list;
+pub mod item_merge;
+pub mod item_put;
+pub mod item_query;
+pub mod item_reference;
+pub mod item_shear;
+pub mod item_target;
+pub mod item_transform_ops;
+pub mod kept_records;
+pub mod kit_item;
+pub mod last_mesh;
+pub mod many_items;
+pub mod polygon_groups;
+pub mod profile;
+pub mod profile_preset;
+pub mod project;
+pub mod project_paths;
+pub mod scene;
+pub mod scene_index;
+pub mod scene_time;
+pub mod splat_bake_sequence;
+pub(crate) mod splat_channels;
+pub mod splat_item;
+pub mod stamped_items;
+pub mod static_mesh;
+pub mod statistics;
+pub mod statistics_edit;
+pub mod usd_origin;
+pub mod volume;
+pub mod volume_bricks;
+pub(crate) mod volume_channels;
+pub mod volume_sequence;

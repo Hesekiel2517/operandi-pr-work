@@ -4,6 +4,8 @@ version = "0.1.0"
 edition = "2024"
 license = "GPL-3.0-or-later"
 description = "Python scripting: the embedded interpreter and the `operandi` module"
+# build.rs hands operandi-app the libpython folder (DEP_OPERANDI_PYTHON_LIB_DIR).
+links = "operandi_python"
 
 [dependencies]
 operandi-core = { path = "../operandi-core" }
@@ -12,8 +14,15 @@ serde_json.workspace = true
 # builds without a Python to link against still compile.
 pyo3 = { version = "=0.30.1", optional = true }
 
+[build-dependencies]
+# With `python`: asks PyO3 which Python it links (build.rs).
+pyo3-build-config = { version = "=0.30.1", optional = true }
+
+[dev-dependencies]
+glam.workspace = true
+
 [features]
 # Embed CPython (scripts/fetch-python.sh, or PYO3_PYTHON for development).
 # Without it the crate builds and every script reports that Python isn't
 # in this build.
-python = ["dep:pyo3"]
+python = ["dep:pyo3", "dep:pyo3-build-config"]

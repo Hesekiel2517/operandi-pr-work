@@ -1,0 +1,345 @@
+#usda 1.0
+(
+    defaultPrim = "root"
+    metersPerUnit = 1
+    renderSettingsPrimPath = "/Render/Settings"
+    upAxis = "Y"
+)
+
+def SkelRoot "root" (
+    kind = "assembly"
+)
+{
+    float3[] extent = [(3.4028235e38, 3.4028235e38, 3.4028235e38), (-3.4028235e38, -3.4028235e38, -3.4028235e38)]
+
+    def Scope "_materials"
+    {
+        def Material "Default" (
+            customData = {
+                dictionary operandi = {
+                    string name = "Default"
+                }
+            }
+        )
+        {
+            token outputs:surface.connect = </root/_materials/Default/previewShader.outputs:surface>
+
+            def Shader "previewShader"
+            {
+                uniform token info:id = "UsdPreviewSurface"
+                float inputs:clearcoat = 0
+                float inputs:clearcoatRoughness = 0
+                color3f inputs:diffuseColor = (0.6, 0.6, 0.6)
+                float inputs:ior = 1.5
+                float inputs:metallic = 0
+                float inputs:roughness = 0.4
+                token outputs:surface
+            }
+        }
+
+        def Material "Red" (
+            customData = {
+                dictionary operandi = {
+                    string name = "Red"
+                }
+            }
+        )
+        {
+            token outputs:surface.connect = </root/_materials/Red/previewShader.outputs:surface>
+
+            def Shader "previewShader"
+            {
+                uniform token info:id = "UsdPreviewSurface"
+                float inputs:clearcoat = 0
+                float inputs:clearcoatRoughness = 0
+                color3f inputs:diffuseColor = (0.8, 0.1, 0.1)
+                float inputs:ior = 1.5
+                float inputs:metallic = 0
+                float inputs:roughness = 0.4
+                token outputs:surface
+            }
+        }
+    }
+
+    def Xform "Box" (
+        kind = "component"
+    )
+    {
+        def Mesh "Box" (
+            prepend apiSchemas = ["MaterialBindingAPI", "SkelBindingAPI"]
+            customData = {
+                dictionary operandi = {
+                    dictionary edgeSets = {
+                        int[] Rim = [0, 3]
+                    }
+                }
+            }
+        )
+        {
+            uniform bool doubleSided = 1
+            float3[] extent = [(-0.5, -0.5, -0.5), (0.5, 0.5, 0.5)]
+            int[] faceVertexCounts = [4, 4, 4, 4, 4, 4]
+            int[] faceVertexIndices = [0, 3, 2, 1, 4, 5, 6, 7, 0, 4, 7, 3, 1, 2, 6, 5, 0, 1, 5, 4, 3, 7, 6, 2]
+            rel material:binding = </root/_materials/Default>
+            normal3f[] normals = [(0, 0, -1), (0, 0, -1), (0, 0, -1), (0, 0, -1), (0, 0, 1), (0, 0, 1), (0, 0, 1), (0, 0, 1), (-1, 0, 0), (-1, 0, 0), (-1, 0, 0), (-1, 0, 0), (1, 0, 0), (1, 0, 0), (1, 0, 0), (1, 0, 0), (0, -1, 0), (0, -1, 0), (0, -1, 0), (0, -1, 0), (0, 1, 0), (0, 1, 0), (0, 1, 0), (0, 1, 0)] (
+                interpolation = "faceVarying"
+            )
+            point3f[] points = [(-0.5, -0.5, -0.5), (0.5, -0.5, -0.5), (0.5, 0.5, -0.5), (-0.5, 0.5, -0.5), (-0.5, -0.5, 0.5), (0.5, -0.5, 0.5), (0.5, 0.5, 0.5), (-0.5, 0.5, 0.5)]
+            float[] primvars:Basis = [0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0] (
+                customData = {
+                    dictionary operandi = {
+                        string kind = "tangent_basis6"
+                        string level = "point"
+                        string map = "typed"
+                        string name = "Basis"
+                        bool zeroDefault = 0
+                    }
+                }
+                elementSize = 6
+                interpolation = "vertex"
+                unauthoredValuesIndex = 0
+            )
+            int[] primvars:Basis:indices = [0, 0, 0, 0, 0, 1, 0, 0]
+            color4f[] primvars:Corner_colour = [(0, 0, 0, 0), (0, 0.5, 1, 1)] (
+                customData = {
+                    dictionary operandi = {
+                        string level = "corner"
+                        string map = "color"
+                        string name = "Corner colour"
+                    }
+                }
+                elementSize = 1
+                interpolation = "faceVarying"
+                unauthoredValuesIndex = 0
+            )
+            int[] primvars:Corner_colour:indices = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+            float[] primvars:Corner_weight = [0, 0.25, 0.25, 0.25, 0.25] (
+                customData = {
+                    dictionary operandi = {
+                        string level = "corner"
+                        string map = "weight"
+                        string name = "Corner weight"
+                    }
+                }
+                elementSize = 1
+                interpolation = "faceVarying"
+                unauthoredValuesIndex = 0
+            )
+            int[] primvars:Corner_weight:indices = [1, 2, 3, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+            texCoord2f[] primvars:Detail = [(2.5, 0.5), (0.5, 2.5), (-1.5, 0.5), (0.5, -1.5), (2.5, 0.5), (0.5, 2.5), (-1.5, 0.5), (0.5, -1.5), (0.5, 2.5), (-1.5, 0.5), (0.5, -1.5), (2.5, 0.5), (0.5, 2.5), (0.5, -1.5), (0.5, 2.5), (-1.5, 0.5), (0.5, -1.5), (2.5, 0.5), (0.5, 2.5), (0.5, -1.5)] (
+                interpolation = "faceVarying"
+            )
+            int[] primvars:Detail:indices = [0, 1, 2, 3, 4, 5, 6, 7, 0, 8, 9, 10, 11, 12, 6, 13, 0, 14, 15, 16, 17, 18, 6, 19]
+            color3f[] primvars:displayColor = [(0.5, 0.25, 0), (0.5, 0.25, 0.125), (0.5, 0.25, 0.25), (0.5, 0.25, 0.375), (0.5, 0.25, 0.5), (0.5, 0.25, 0.625), (0.5, 0.25, 0.75), (0.5, 0.25, 0.875)] (
+                customData = {
+                    dictionary operandi = {
+                        string kind = "rgb3"
+                        string level = "point"
+                        string map = "typed"
+                        string name = "Tint"
+                        bool zeroDefault = 0
+                    }
+                }
+                elementSize = 1
+                interpolation = "vertex"
+            )
+            color4f[] primvars:Point_colour = [(0, 0, 0, 0), (1, 0, 0, 0.5), (1, 1, 1, 1)] (
+                customData = {
+                    dictionary operandi = {
+                        string level = "point"
+                        string map = "color"
+                        string name = "Point colour"
+                    }
+                }
+                elementSize = 1
+                interpolation = "vertex"
+                unauthoredValuesIndex = 0
+            )
+            int[] primvars:Point_colour:indices = [1, 0, 0, 0, 0, 0, 2, 0]
+            texCoord2f[] primvars:st = [(1, 0.5), (0.5, 1), (0, 0.5), (0.5, 0), (1, 0.5), (0.5, 1), (0, 0.5), (0.5, 0), (0.5, 1), (0, 0.5), (0.5, 0), (1, 0.5), (0.5, 1), (0.5, 0), (0.5, 1), (0, 0.5), (0.5, 0), (1, 0.5), (0.5, 1), (0.5, 0)] (
+                interpolation = "faceVarying"
+            )
+            int[] primvars:st:indices = [0, 1, 2, 3, 4, 5, 6, 7, 0, 8, 9, 10, 11, 12, 6, 13, 0, 14, 15, 16, 17, 18, 6, 19]
+            float3[] primvars:Velocity = [(0, 0, 0), (0, 1, -0.5)] (
+                customData = {
+                    dictionary operandi = {
+                        string kind = "vector3"
+                        string level = "point"
+                        string map = "typed"
+                        string name = "Velocity"
+                        bool zeroDefault = 1
+                    }
+                }
+                elementSize = 1
+                interpolation = "vertex"
+                unauthoredValuesIndex = 0
+            )
+            int[] primvars:Velocity:indices = [0, 0, 0, 0, 1, 0, 0, 0]
+            float[] primvars:Weight = [0, 0.5, 1, 0] (
+                customData = {
+                    dictionary operandi = {
+                        string level = "point"
+                        string map = "weight"
+                        string name = "Weight"
+                    }
+                }
+                elementSize = 1
+                interpolation = "vertex"
+                unauthoredValuesIndex = 0
+            )
+            int[] primvars:Weight:indices = [1, 2, 3, 0, 0, 0, 0, 0]
+            uniform token[] skel:blendShapes = ["Smile"]
+            rel skel:blendShapeTargets = </root/Box/Box/Smile>
+            uniform token subdivisionScheme = "none"
+            uniform token subsetFamily:materialBind:familyType = "nonOverlapping"
+            uniform token subsetFamily:operandi:part:familyType = "nonOverlapping"
+            uniform token subsetFamily:operandi:pointSet:familyType = "unrestricted"
+            uniform token subsetFamily:operandi:polygonSet:familyType = "unrestricted"
+
+            def GeomSubset "Default" (
+                prepend apiSchemas = ["MaterialBindingAPI"]
+                customData = {
+                    dictionary operandi = {
+                        string materialTag = "Default"
+                    }
+                }
+            )
+            {
+                uniform token elementType = "face"
+                uniform token familyName = "materialBind"
+                int[] indices = [0, 1, 4, 5]
+                rel material:binding = </root/_materials/Default>
+            }
+
+            def GeomSubset "Red" (
+                prepend apiSchemas = ["MaterialBindingAPI"]
+                customData = {
+                    dictionary operandi = {
+                        string materialTag = "Red"
+                    }
+                }
+            )
+            {
+                uniform token elementType = "face"
+                uniform token familyName = "materialBind"
+                int[] indices = [2, 3]
+                rel material:binding = </root/_materials/Red>
+            }
+
+            def GeomSubset "part_Lid" (
+                customData = {
+                    dictionary operandi = {
+                        string name = "Lid"
+                    }
+                }
+            )
+            {
+                uniform token elementType = "face"
+                uniform token familyName = "operandi:part"
+                int[] indices = [0, 1]
+            }
+
+            def GeomSubset "part_Side_wall" (
+                customData = {
+                    dictionary operandi = {
+                        string name = "Side wall"
+                    }
+                }
+            )
+            {
+                uniform token elementType = "face"
+                uniform token familyName = "operandi:part"
+                int[] indices = [2]
+            }
+
+            def GeomSubset "polygonSet_Empty" (
+                customData = {
+                    dictionary operandi = {
+                        string name = "Empty"
+                    }
+                }
+            )
+            {
+                uniform token elementType = "face"
+                uniform token familyName = "operandi:polygonSet"
+                int[] indices = []
+            }
+
+            def GeomSubset "polygonSet_Top" (
+                customData = {
+                    dictionary operandi = {
+                        string name = "Top"
+                    }
+                }
+            )
+            {
+                uniform token elementType = "face"
+                uniform token familyName = "operandi:polygonSet"
+                int[] indices = [0, 2]
+            }
+
+            def GeomSubset "pointSet_Corners" (
+                customData = {
+                    dictionary operandi = {
+                        string name = "Corners"
+                    }
+                }
+            )
+            {
+                uniform token elementType = "point"
+                uniform token familyName = "operandi:pointSet"
+                int[] indices = [0, 7]
+            }
+
+            def BlendShape "Smile" (
+                customData = {
+                    dictionary operandi = {
+                        string name = "Smile"
+                    }
+                }
+            )
+            {
+                uniform vector3f[] offsets = [(0, 0.5, 0), (-0.25, 0, 0)]
+                uniform int[] pointIndices = [1, 7]
+            }
+        }
+    }
+}
+
+def Scope "Render"
+{
+    def RenderSettings "Settings" (
+        customData = {
+            dictionary operandi = {
+                dictionary render = {
+                    double adaptive_threshold = 0
+                    string caustics = "Both"
+                    bool denoise = 1
+                    int diffuse_depth = 7
+                    int[] frame = [1920, 1080]
+                    double max_radiance = 10
+                    double preview_convergence = 1
+                    double preview_time_limit = 0
+                    int reflection_depth = 7
+                    int refraction_depth = 7
+                    int samples = 16
+                }
+            }
+        }
+    )
+    {
+        uniform float pixelAspectRatio = 1
+        rel products = </Render/Products/Final>
+        uniform int2 resolution = (1920, 1080)
+    }
+
+    def Scope "Products"
+    {
+        def RenderProduct "Final"
+        {
+            token productName = "render.exr"
+            uniform int2 resolution = (1920, 1080)
+        }
+    }
+}
+

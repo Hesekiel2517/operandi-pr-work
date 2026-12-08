@@ -1,45 +1,105 @@
-<!-- help-ids: operandi.kit.check, operandi.kit.list, operandi.kit.install, operandi.kit.enable, operandi.kit.disable, operandi.kit.reload, operandi.kit.openFolder ; template: concept ; since: 0.1.0 -->
+<!-- help-ids: operandi.kit.check, operandi.kit.list, operandi.kit.install, operandi.kit.enable, operandi.kit.disable, operandi.kit.reload, operandi.kit.openFolder, operandi.kit.remove, operandi.kit.manager, Import Structure ; template: concept ; since: 0.1.0 -->
 # Kits and extensions
 
 A kit is an add-on that extends Operandi. In this version a kit can add
 file types to **File > Import**, read by a small program that comes with
 the kit, and commands of its own, made of command lines Operandi already
-runs. This page shows how to install and turn on a kit, how to use its
-commands, what else you can extend today, and what isn't there yet.
+runs, entries in a **Kits** menu and panels. This page shows how to
+install, turn on and manage kits, how to use their commands, what else you
+can extend today, and what isn't there yet.
 
 ## Install a kit
 
-Kits come as a `.zip` file, one per kind of computer (Mac, Windows,
-Linux). There is no Kits window yet, so you install and turn kits on by
-typing commands in the command line.
+Kits come as an `.opkit` package (some as a `.zip`), one per kind of
+computer (Mac, Windows, Linux). To install one, do any of these:
 
-1. Type `operandi.kit.install path:{/Users/me/Downloads/step_import-1.0.0-macos-aarch64.zip}`.
-   Put your own file's path between the braces. The kit is copied into the
-   **Kits** folder and left off.
-2. Type `operandi.kit.list` to check it's there. The status line lists each
-   kit with its version, whether it's on, and the file types and commands
-   it adds.
-3. Type `operandi.kit.enable id:step_import`, using the kit's id from the
-   list. The status line says which file types **File > Import** now reads
-   and which commands the kit added.
+- double-click the `.opkit` file in the Finder;
+- drop it on Operandi's window;
+- choose **System > Install Kit…** and pick it.
 
-A kit runs a program of its own on your computer when you import with it.
-Only turn on kits from people you trust. Installing a kit never turns it
-on; Operandi remembers which kits you turned on for next time.
+Operandi first shows what the kit is: its name, version, authors and
+licence, what it adds (file types, commands, menu entries, panels) and
+whether it replaces a version you already have. Nothing is installed yet.
 
-- `operandi.kit.disable id:<id>` turns a kit off. Its file types leave
-  **File > Import** and its commands go at once; nothing else changes.
-- `operandi.kit.openFolder` shows the **Kits** folder, inside Operandi's
-  data folder. To remove a kit, quit Operandi and delete its folder there.
-- `operandi.kit.reload` reads the folder again after you change a kit by
-  hand.
-- To update a kit, install the new zip with `replace:true` added.
+- **Install and Turn On** (Return) installs the kit and turns it on at
+  once. This is where you decide to trust it.
+- **Install Only** installs it and leaves it off.
+- **Cancel** (Escape) changes nothing.
+
+A kit can run programs of its own on your computer. Only turn on kits
+from people you trust. Operandi remembers which kits you turned on, and
+those load by themselves when Operandi starts. A package Operandi can't
+use (a broken `kit.toml`, or a kit for a newer Operandi) says why, and
+nothing is installed.
+
+## The Kit Manager
+
+**System > Kits…** opens the Kit Manager, a window you can keep open
+beside your work (it is listed under **Layout > Windows/Palettes** too).
+It lists every kit in the **Kits** folder, each with:
+
+- **On**: turns the kit on or off. Turning one on shows what it adds
+  first, and asks.
+- its version, licence, what it adds and any problem;
+- **Show Folder** and **Remove…** (asks first, then turns the kit off and
+  deletes its folder).
+
+At the top: **Install Kit…**, **Reload** (reads the folder again after
+you changed a kit by hand) and **Show Kits Folder**.
+
+A kit you copied into the **Kits** folder yourself shows as **New**, with
+a **Turn On…** button. Operandi never turns such a kit on by itself; when
+it starts with new kits there, the status line says so.
+
+## Kit menus and panels
+
+A kit that is on can add entries to a **Kits** menu (before **Help**) and
+panels of its own, listed under **Layout > Windows/Palettes**. A panel
+shows the kit's values and buttons; a button runs one of the kit's
+commands with those values. The **Command Macro** example has **Kits >
+Command Macro > Add Pair** and a **Mesh Pair** panel. Turn the kit off and
+they go away.
+
+A panel's buttons can carry the kit's own icons, and its buttons and
+values can come in titled groups. A panel can also show a picture the
+kit's outside program writes, such as a renderer's current frame.
+
+A kit can also add a kind of view, such as a renderer's live picture:
+pick it from any view area's content arrow. Its top row holds the kit's
+tools. A tool drawn pressed is on; a picking tool stays pressed until you
+click it again, and each click on the picture meanwhile picks there (an
+object, a focus point). Drop-down lists choose a value, such as the
+preview size or the pass shown.
+
+## Commands for managing kits
+
+Everything above is a command too, for scripts:
+
+- `operandi.kit.install path:{<package>}` installs without asking, left
+  off (`replace:true` installs over the same kit); with no path it shows
+  the install dialog.
+- `operandi.kit.enable id:<id>` and `operandi.kit.disable id:<id>` turn a
+  kit on and off; `operandi.kit.remove id:<id>` removes it.
+- `operandi.kit.list` lists the kits in the status line;
+  `operandi.kit.manager` shows or hides the Kit Manager.
+- `operandi.kit.reload` and `operandi.kit.openFolder` do what their
+  buttons do.
 
 Importing with a kit works like any other import, from **File > Import**
-or by dropping the file on the window. Operandi waits while the kit reads
-the file. If the kit fails, the import stops with the kit's own error
-message and your scene is left as it was. A kit that takes longer than its
-time limit is stopped.
+or by dropping the file on the window. A kit may ask a few options first
+in an **Import** dialog; it opens with the values you last chose. Click
+**OK** (Return) to import or **Cancel** (Esc) to leave things as they are.
+
+While the kit reads the file, a progress window shows a bar, what the kit
+is doing ("Meshing: 6 of 14 parts") and how long it has taken. Operandi
+stays responsive. **Cancel** (or Esc) stops the kit at once; your scene
+is left as it was. The imported items arrive together when the kit
+finishes, as one step you can undo. A kit that reports no progress shows
+a moving bar instead.
+
+If the kit fails, the import stops with the kit's own error message and
+your scene is left as it was. A kit that takes longer than its time limit
+is stopped.
 
 ## Commands from kits
 
@@ -123,6 +183,69 @@ Parts that never work here: compiled plug-ins (`.lx`, `.dll`, `.dylib`,
 scripts (Operandi runs Python only). Their authors can rewrite them as a
 helper program or in Python.
 
+## Import STEP files with the STEP kit
+
+The STEP kit (`step_import`, from
+https://github.com/operandi3d/operandi-kit-step) reads `.step` and `.stp`
+files from CAD programs. Install and turn it on as above, then import a STEP file from
+**File > Import**.
+
+- The assembly comes in as it was built: a group for each assembly, named
+  as in the CAD file, and a mesh for each part, with its pivot on the part.
+- A part used several times (screws, brackets) comes in once as a mesh;
+  every other copy is a **Mesh Instance** of it, so editing the first one
+  changes them all.
+- Colours from the file become materials.
+- The status line reports how many parts and unique parts came in, and
+  how long each step took. A large assembly can take minutes; the
+  progress window shows how far it is, and **Cancel** stops it.
+
+The **Import STEP files** dialog asks:
+
+- **Content**: **Geometry** meshes every part. **Structure Only** brings
+  in the assembly (groups, names, placements and repeated parts as Mesh
+  Instances) without meshing: each part arrives as its bounding box, in
+  seconds, so you can look through a large assembly before meshing it.
+- **Tolerance** (0.05 mm) and **Angle** (11.5°) set how closely the mesh
+  follows the curved surfaces. Smaller numbers give more polygons.
+- **SubD** brings each part in as a subdivision surface (Catmull-Clark)
+  whose smooth surface lies on the CAD surface, with the sharp edges as
+  creases at 100 %. It takes longer than polygons.
+- **Instances** (on): repeated parts come in once, the others as Mesh
+  Instances. Off: every part gets its own mesh.
+- **Repeat Tolerance** (0.05 mm): how much two parts may differ and still
+  count as the same part.
+
+Operandi remembers these values. Rarer settings (the pivot of each part,
+the support edges of the SubD cage, UVs, how many processes mesh at once)
+are in `settings.toml` in the kit's folder (`operandi.kit.openFolder`,
+then the `step_import` folder); the dialog's values win over the same
+settings there. Installing a newer version of the kit with `replace:true`
+replaces its `settings.toml`, but not the dialog's values.
+
+### Pick the parts to import
+
+After you click **OK** in the dialog, the kit reads the assembly (a
+second or two, even for large files) and the **Import Structure** panel
+shows it: one row per assembly and per placed part, with how often each
+part is placed (**×**) and its number of faces.
+
+- Uncheck a part to leave it out. An assembly's check box turns
+  everything in it on or off; it shows a dash when only some of its parts
+  are checked. Drag down the check boxes to set several at once.
+- **All** and **None** check or uncheck every part; the funnel (**F**)
+  searches the names. The top row shows the file, the options you chose
+  and how many parts are checked.
+- **Import** brings in the checked parts only, behind the progress
+  window. Parts you left out aren't meshed, so the import is faster, and
+  assemblies with nothing left in them stay out.
+- **Cancel** imports nothing. Importing another file replaces what the
+  panel shows.
+
+Repeated parts are in italic: they arrive as Mesh Instances of one mesh.
+Each copy is its own row, so you can keep some copies and leave out
+others.
+
 ## Put a script on a menu or button
 
 Every menu and toolbox tab is a form, and a form's buttons run command
@@ -195,11 +318,10 @@ before you start; it covers licences and how changes get in.
 
 This version has none of the following:
 
-- a **Kits** window or menu (kits are managed with the commands above);
-- a progress bar or **Cancel** while a kit imports;
+- a list of kits to download from inside Operandi;
+- kit panels docked into a layout (they open as their own windows);
 - live previews from a kit's renderer in the Preview pane;
-- kits that export, add panels or mesh operations, or draw and edit kit
-  items;
+- kits that export, add mesh operations, or draw and edit kit items;
 - any part of a kit written for the reference app working (the check
   report lists what will);
 - dialogs for kit commands (give their values on the command line);

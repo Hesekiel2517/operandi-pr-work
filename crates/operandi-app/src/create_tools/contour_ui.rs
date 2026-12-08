@@ -6,15 +6,15 @@
 //! there); the slice direction is toward the viewer. With Fast Slice on
 //! the cut comes on release; off, it follows the drag. Dragging again
 //! replaces the last contour until the tool is dropped.
-use super::*;
 use crate::form::Unit;
 use crate::live_fields::{check, pick, vec3, whole};
 use crate::slice_view::SliceDrag;
 use crate::tool_form::ToolForm;
+use crate::*;
 use operandi_core::contour::{ContourKind, SlicingSide};
 
 /// Contour's Tool Properties (the spec's settings, in its order).
-pub(super) fn contour_form(p: &Parameters, f: &mut ToolForm<Parameters>) {
+pub(crate) fn contour_form(p: &Parameters, f: &mut ToolForm<Parameters>) {
     vec3(
         f,
         "contour_start",
@@ -163,7 +163,7 @@ impl Operandi {
     }
 
     /// A press with Contour: the line starts here (MT13-14).
-    pub(super) fn contour_press(
+    pub(crate) fn contour_press(
         &mut self,
         mut p: Parameters,
         pos: Pos2,
@@ -183,7 +183,7 @@ impl Operandi {
 
     /// A drag frame: the line's end follows; with Fast Slice off the cut
     /// does too. Angle Snap turns the line on screen in steps.
-    pub(super) fn contour_drag(&mut self, from: Pos2, pos: Pos2, r: Rect) {
+    pub(crate) fn contour_drag(&mut self, from: Pos2, pos: Pos2, r: Rect) {
         let Some(mut p) = self.slice_params() else {
             return;
         };
@@ -203,7 +203,7 @@ impl Operandi {
     }
 
     /// Release: the cut is made (MT13-14).
-    pub(super) fn contour_release(&mut self) {
+    pub(crate) fn contour_release(&mut self) {
         let Some(mut p) = self.slice_params() else {
             return;
         };
@@ -215,7 +215,7 @@ impl Operandi {
     }
 
     /// The drawn line over the viewport.
-    pub(super) fn draw_contour(&self, painter: &egui::Painter, r: Rect, p: &Parameters) {
+    pub(crate) fn draw_contour(&self, painter: &egui::Painter, r: Rect, p: &Parameters) {
         let (Some((a, _)), Some((b, _))) = (
             self.camera.project(p.contour.start, r),
             self.camera.project(p.contour.end, r),

@@ -2,18 +2,18 @@
 //! Material Border Weight, Apply, Drop and explicit Cancel. There is no
 //! Legacy Mode (decided Q-RD-03). The fields and `tool.attr poly.reduct`
 //! share one Configure route; geometry, source and history stay in Editor.
-use super::*;
 use crate::form::Unit;
 use crate::tool_form::{self as tf, Button, ToolFields, ToolForm};
+use crate::*;
 
-pub(super) const NUMBER: &str = "red_number";
+pub(crate) const NUMBER: &str = "red_number";
 const BOUNDARY: &str = "red_boundary";
 const MATERIAL: &str = "red_material";
 const NO_LEGACY: &str = "Operandi's Polygon Reduce has no Legacy Mode";
 
 impl Operandi {
     /// One Configure route for the field and the property command.
-    pub(super) fn configure_reduction_number(&mut self, number: u32) -> Result<u32> {
+    pub(crate) fn configure_reduction_number(&mut self, number: u32) -> Result<u32> {
         self.configure_reduction_with(|p| p.number = number)?;
         Ok(number)
     }
@@ -45,7 +45,7 @@ impl Operandi {
         Ok(())
     }
     /// Target, current and actual counts are reported separately (RED-002).
-    pub(super) fn reduction_status(&self) -> String {
+    pub(crate) fn reduction_status(&self) -> String {
         let Some(s) = &self.editor.session.reduction else {
             return "Ready".into();
         };
@@ -67,7 +67,7 @@ impl Operandi {
         }
     }
     /// `tool.attr poly.reduct <attribute> <value|?>`.
-    pub(super) fn reduction_property(&mut self, attr: &str, value: &str) {
+    pub(crate) fn reduction_property(&mut self, attr: &str, value: &str) {
         let Some(s) = self.editor.session.reduction.as_ref() else {
             self.status = "Activate Polygon Reduction first".into();
             return;
@@ -111,7 +111,7 @@ impl Operandi {
 }
 
 /// Polygon Reduction's Tool Properties (poly-reduce-2026-11-05).
-pub(super) struct ReductionFields;
+pub(crate) struct ReductionFields;
 
 impl ToolFields for ReductionFields {
     type P = ReductionParameters;

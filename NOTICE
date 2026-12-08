@@ -20,6 +20,13 @@ Copyright (c) 2026 Leonard Billeke. MIT licence (LICENSES/MIT-GSplatKit.txt).
 The Gaussian splat reader, cleanup filters, depth sort and proxy
 deformation (crates/operandi-core/src/splats/) are adapted from it.
 
+h3d_propagate_tools 2.1 (Modo kit)
+Copyright (c) 2025-2026 Dmytro Holub; Copyright (c) 2026 Leonard Billeke
+(the 2026 update, including fit_utils.py and mesh_fit.py).
+MIT licence (LICENSES/MIT-h3d_propagate_tools.txt). The best-fit placement
+behind Convert to Instancer (crates/operandi-core/src/duplication/best_fit.rs)
+is ported from it.
+
 vdb-rs 0.6.0 (https://github.com/Traverse-Research/vdb-rs), vendored with
 changes in vendor/vdb-rs. Copyright (c) 2023 Traverse Research BV. MIT
 licence (LICENSES/MIT-vdb-rs.txt).
@@ -29,6 +36,21 @@ Copyright (c) 2024 Lukasz Pazera. Licensed MIT (LICENSES/MIT-AutoCharacterSystem
 Operandi's Auto Rig (crates/operandi-core/src/rigging/character_rig*.rs,
 crates/operandi-core/src/rigging/acs3_biped.rs,
 crates/operandi-core/src/rigging/acs3_controllers.rs,
+crates/operandi-core/src/rigging/acs3_ik.rs,
+crates/operandi-core/src/rigging/acs3_ikfk.rs,
+crates/operandi-core/src/rigging/acs3_spline_spine.rs,
 crates/operandi-app/src/rigging/character_rig_ui.rs) is ported from it:
 its code and its Biped preset's data are carried over to Rust (from
 commit 6805cdf6), with this notice.
+
+pyMop, Python Mesh Operator for Modo (version 2.7.2)
+Copyright (c) 2020 ShawnFrueh. MIT licence (LICENSES/MIT-pyMop.txt).
+The Python Mesh Op's sandbox
+(crates/operandi-python/src/meshop_runtime.py) follows its sandbox.py.
+
+aisPhysics 0.23.9 (Modo kit, Python)
+Copyright (c) 2026 Leonard Billeke. MIT licence
+(LICENSES/MIT-aisPhysics.txt). The physics stepper with checkpoints and the
+result cache, the box / sphere detection and the key thinning
+(crates/operandi-physics/src/simulation.rs, cache.rs, fit.rs, bake.rs) are
+ported from its live.py, cache.py, solver_bullet.py and keythin.py.

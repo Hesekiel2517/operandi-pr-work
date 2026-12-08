@@ -220,6 +220,15 @@ pub fn write(scene: &Scene, notes: &mut Vec<String>) -> Result<Vec<u8>> {
     // A child hidden by its parent's eye (GV-01) is written hidden, the
     // same as an item hidden on its own.
     let resolved = scene.resolved_eyes();
+    // A lean has no channels here yet (SHEAR-Q01): it goes into the points,
+    // so every mesh still lands where it is.
+    let (resolved, leaning) = crate::item_shear::baked_into_points(&resolved);
+    if !leaning.is_empty() {
+        notes.push(format!(
+            "Shear baked into the points (LXO export can't write shear yet): {}",
+            leaning.join(", ")
+        ));
+    }
     let scene = &resolved;
     // Empty meshes are LXE-Q04: unverified, so they are left out. One that
     // parents other items can't be left out without moving its children.

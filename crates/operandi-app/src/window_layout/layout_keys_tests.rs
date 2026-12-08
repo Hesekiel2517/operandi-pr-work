@@ -1,11 +1,11 @@
 //! Layouts stage 5: per-layout key maps (BEHAVIOR-LAYOUTS-STAGE5.md,
 //! layout_keys.rs). LAY-20, LAY-71, UIC-201.
-use super::*;
 use crate::input_map_editor::Scope;
 use crate::layout_keys::{Mark, hidden, layered, mark};
 use crate::layouts::SHIPPED;
 use crate::layouts_tests::{SIZE, data_root, frames, launch};
 use crate::tests::{draw, draw_held, key};
+use crate::*;
 use operandi_layout::WindowLayout;
 use std::path::Path;
 
@@ -238,7 +238,7 @@ fn input_map_layout_scope_sets_marks_and_clears_this_layouts_keys() {
     assert!(a.status.contains("instead of Scale"), "{}", a.status);
     assert_eq!(a.input_map_shown()["Scale"], "");
     assert_eq!(
-        a.bindings_draft["Move"], "W",
+        a.input_map_ui.bindings_draft["Move"], "W",
         "the global draft is untouched"
     );
     // Two layout keys on one chord in one context do clash; Undo puts the
@@ -247,7 +247,7 @@ fn input_map_layout_scope_sets_marks_and_clears_this_layouts_keys() {
     let clash = a.input_map_ui.clash.clone().expect("a clash");
     assert_eq!(clash.others, ["Move"]);
     assert_eq!(clash.previous, None);
-    a.layout_keys_draft.remove("Rotate");
+    a.input_map_ui.layout_keys_draft.remove("Rotate");
     a.input_map_ui.clash = None;
     // The editor draws with the scope choice and the markers.
     for _ in 0..2 {
@@ -257,10 +257,10 @@ fn input_map_layout_scope_sets_marks_and_clears_this_layouts_keys() {
     assert_eq!(a.status, "Input map saved");
     assert_eq!(a.bindings["Move"], "R");
     assert_eq!(a.bindings["Scale"], "");
-    assert_eq!(a.global_bindings["Move"], "W");
+    assert_eq!(a.global_keys.actions["Move"], "W");
     // The global scope changes the global map for every layout.
     a.open_input_map();
-    assert_eq!(a.layout_keys_draft, keys(&[("Move", "R")]));
+    assert_eq!(a.input_map_ui.layout_keys_draft, keys(&[("Move", "R")]));
     a.input_map_ui.scope = Scope::Global;
     a.assign("Rotate", "Ctrl+Alt+R".into());
     a.save_input_map();
@@ -276,7 +276,7 @@ fn input_map_layout_scope_sets_marks_and_clears_this_layouts_keys() {
     // Clear this layout's keys.
     a.execute("layout.restore Model");
     a.open_input_map();
-    a.layout_keys_draft.clear();
+    a.input_map_ui.layout_keys_draft.clear();
     a.save_input_map();
     assert_eq!(a.bindings["Move"], "W");
     assert_eq!(a.bindings["Scale"], "R");
@@ -284,7 +284,7 @@ fn input_map_layout_scope_sets_marks_and_clears_this_layouts_keys() {
 }
 
 #[test]
-fn set_key_refuses_unknown_actions_bad_keys_and_layout_clashes() {
+fn set_key_refuses_unknown_actions_and_bad_keys_and_warns_on_clashes() {
     let root = data_root();
     let (mut a, _ctx) = app(&root);
     a.execute("operandi.layout.setKey action:{No Such Thing} key:Q");
@@ -292,9 +292,10 @@ fn set_key_refuses_unknown_actions_bad_keys_and_layout_clashes() {
     a.execute("operandi.layout.setKey action:Move key:Ctrl+Nope");
     assert!(a.status.contains("isn't a key"), "{}", a.status);
     a.execute("operandi.layout.setKey action:Move key:R");
+    // A clash is kept with a warning (Jason 2026-12-04, IM-35).
     a.execute("operandi.layout.setKey action:Rotate key:R");
-    assert!(a.status.contains("already Move's key"), "{}", a.status);
-    assert_eq!(a.bindings["Rotate"], "E");
+    assert!(a.status.contains("also Move's key"), "{}", a.status);
+    assert_eq!(a.bindings["Rotate"], "R");
     a.execute("operandi.layout.setKey action:Move key:R layout:Nowhere");
     assert!(a.status.contains("No layout named Nowhere"), "{}", a.status);
 }

@@ -5,17 +5,17 @@
 //!   item and the target curve tool opens on them in Edit mode.
 //! - Curve offsets (CC-40): "Enter Offset Amount" with one Offset field.
 //! - Bezier Tangent (CC-60): Operation, Tangent, Set Length and Length.
-use super::*;
+use crate::*;
 use operandi_core::curve_convert::{CurveType, TangentOperation, TangentOptions, TangentSide};
 
 /// Which offset button opened the dialog.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct OffsetKind {
+pub(crate) struct OffsetKind {
     pub closed: bool,
     pub trio: bool,
 }
 
-pub(super) enum CurveDialog {
+pub(crate) enum CurveDialog {
     Offset(OffsetKind, form::Dialog),
     Tangent(form::Dialog),
     Boolean(form::Dialog),
@@ -44,7 +44,7 @@ fn draw_kind(t: CurveType) -> draw_tools::DrawKind {
 }
 
 /// CC-54: why `curve.convert from:<type>` can't run now, if it can't.
-pub(super) fn convert_state(a: &Operandi, rest: &str) -> Option<String> {
+pub(crate) fn convert_state(a: &Operandi, rest: &str) -> Option<String> {
     let from = CurveType::named(named(rest, "from").unwrap_or("")).ok()?;
     let s = &a.editor.scene.selection;
     let Some(item) = a.editor.scene.active() else {
@@ -53,7 +53,7 @@ pub(super) fn convert_state(a: &Operandi, rest: &str) -> Option<String> {
     let faces = if s.mode == Mode::Polygon {
         s.faces.clone()
     } else {
-        Vec::new()
+        Default::default()
     };
     operandi_core::curve_convert::convert_unavailable(&item.mesh, &faces, from)
 }
@@ -61,7 +61,7 @@ pub(super) fn convert_state(a: &Operandi, rest: &str) -> Option<String> {
 impl Operandi {
     /// `curve.convert from:<type> to:<type>` (CC-50): convert, then open
     /// the target curve tool on the new curves in Edit mode.
-    pub(super) fn convert_curves_line(&mut self, rest: &str) {
+    pub(crate) fn convert_curves_line(&mut self, rest: &str) {
         let parse = |key: &str| CurveType::named(named(rest, key).unwrap_or(""));
         let (from, to) = match (parse("from"), parse("to")) {
             (Ok(f), Ok(t)) => (f, t),
@@ -83,7 +83,7 @@ impl Operandi {
 
     /// `ppi.curveOffset`: with an `offset:` it runs; without, it opens
     /// Enter Offset Amount for the closed/open, single/Trio button.
-    pub(super) fn curve_offset_line(&mut self, rest: &str) {
+    pub(crate) fn curve_offset_line(&mut self, rest: &str) {
         let kind = OffsetKind {
             closed: truthy(named(rest, "closed"), true),
             trio: truthy(named(rest, "trio"), false),
@@ -119,7 +119,7 @@ impl Operandi {
     }
 
     /// `bezier.tangent`: bare opens the dialog; with words it runs.
-    pub(super) fn bezier_tangent_line(&mut self, rest: &str) {
+    pub(crate) fn bezier_tangent_line(&mut self, rest: &str) {
         if rest.trim().is_empty() {
             self.open_bezier_tangent();
             return;
@@ -160,7 +160,7 @@ impl Operandi {
     }
 
     /// `curve.boolean` (CB-xx): bare opens its dialog; with words it runs.
-    pub(super) fn curve_boolean_line(&mut self, rest: &str) {
+    pub(crate) fn curve_boolean_line(&mut self, rest: &str) {
         use operandi_core::curve_boolean::{CurveBooleanOp, CurveBooleanOptions};
         if rest.trim().is_empty() {
             if self.curve_dialog.is_some() || self.has_modal() {
@@ -208,7 +208,7 @@ impl Operandi {
     }
 
     /// `bezier.tangent` bare: its dialog (CC-60).
-    pub(super) fn open_bezier_tangent(&mut self) {
+    pub(crate) fn open_bezier_tangent(&mut self) {
         if self.curve_dialog.is_some() || self.has_modal() {
             self.status = "Close the open dialog first".into();
             return;
@@ -229,7 +229,7 @@ impl Operandi {
     }
 
     /// The open dialog, once per frame.
-    pub(super) fn curve_dialog_frame(&mut self, ctx: &Context) {
+    pub(crate) fn curve_dialog_frame(&mut self, ctx: &Context) {
         let Some(dialog) = self.curve_dialog.take() else {
             return;
         };
@@ -337,7 +337,7 @@ mod tests {
         )
         .into();
         a.run(Command::Mode(Mode::Polygon));
-        a.editor.scene.selection.faces = vec![0];
+        a.editor.scene.selection.faces = vec![0].into();
         assert!(convert_state(&a, "from:curve to:bezier").is_none());
         assert!(convert_state(&a, "from:bezier to:curve").is_some(), "CC-54");
         let items = a.editor.scene.items.len();

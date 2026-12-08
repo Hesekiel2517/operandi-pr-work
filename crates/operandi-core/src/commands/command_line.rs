@@ -366,12 +366,16 @@ pub fn parse_subdivide(
         match key.as_deref() {
             None if i == 0 => {
                 o.method = SubdivideMethod::parse(value).ok_or_else(|| {
-                    format!("Unknown subdivision type \"{value}\"; use ccsds, flat, smooth or sds")
+                    format!(
+                        "Unknown subdivision type \"{value}\"; use ccsds, flat, smooth, sds or loop"
+                    )
                 })?
             }
             Some("type") => {
                 o.method = SubdivideMethod::parse(value).ok_or_else(|| {
-                    format!("Unknown subdivision type \"{value}\"; use ccsds, flat, smooth or sds")
+                    format!(
+                        "Unknown subdivision type \"{value}\"; use ccsds, flat, smooth, sds or loop"
+                    )
                 })?
             }
             Some("fractal") => o.fractal_percent = script_percent(value)?,

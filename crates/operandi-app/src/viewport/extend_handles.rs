@@ -42,12 +42,12 @@ impl Operandi {
                 }
             }
             if shown.rotate
-                && let Some(end) = self.rotation_ring(axis, r).last()
+                && let Some(end) = self.ring_handle_end(axis, r)
             {
                 out.push((
                     3 + axis,
                     origin,
-                    *end,
+                    end,
                     format!("Rotate {}", ["X", "Y", "Z"][axis]),
                 ));
             }
@@ -74,8 +74,9 @@ impl Operandi {
     }
 
     /// The Local handles' world directions, from the first selected edge's
-    /// first neighbouring polygon in the extension's base: Inset outward
-    /// in its plane, Shift along its normal (as the geometry uses them).
+    /// first neighbouring polygon in the extension's base: Inset against
+    /// its normal, Shift outward in its plane (as the geometry uses them,
+    /// FOM-10).
     pub(crate) fn extend_local_axes(&self) -> Option<(DVec3, DVec3)> {
         let l = self.editor.session.live.as_ref()?;
         let item = l.base.active()?;
@@ -102,7 +103,7 @@ impl Operandi {
         if out.dot((pa + pb) * 0.5 - centre) < 0. {
             out = -out;
         }
-        (out != DVec3::ZERO && normal != DVec3::ZERO).then_some((out, normal))
+        (out != DVec3::ZERO && normal != DVec3::ZERO).then_some((-normal, out))
     }
 
     /// One sample of a Local handle drag: the pointer's travel along the

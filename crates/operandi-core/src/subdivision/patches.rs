@@ -18,7 +18,14 @@
 //!   from the high end), then one inner edge per cage corner (from the
 //!   corner's edge point to its polygon's point);
 //! - patches: one per cage corner, in cage polygon then corner order.
-use super::{PolygonRepresentation, effective_kinds};
+//!
+//! Catmull-Clark (Shift+Tab) polygons at level 2 draw from the same lists
+//! (`polygonal`; big-scene-perf, 2026-11-29: scenes brought in from USD are
+//! all that kind). Their surface is the refined polygons themselves, so a
+//! patch is one quad of the first step and its nine "controls" are the
+//! second step's points on it, drawn as they are (four flat quads), with
+//! the normal each has on the stored surface kept beside it (`normals`).
+use super::{BoundaryRule, PolygonRepresentation, SubdivisionSettings, effective_kinds};
 use crate::Mesh;
 use glam::DVec3;
 use std::sync::Arc;
@@ -129,6 +136,11 @@ pub struct PatchNet {
     /// Which build this net's patch, owner and wire lists come from: a
     /// drag keeps them and changes only controls, clusters and sides.
     pub topology: u64,
+    /// A Catmull-Clark surface's (`polygonal`): each control's normal, the
+    /// one the stored surface shades that point with (the unit normals of
+    /// the refined polygons around it, summed). Empty for a Subdivision
+    /// surface, whose normals come from its patches' slopes.
+    pub normals: Chunks<[f32; 3]>,
 }
 
 /// A run of patches (or wire records): a sphere holding their controls
@@ -225,7 +237,7 @@ impl PatchNet {
     }
     /// Bytes held (one side).
     pub fn bytes(&self) -> u64 {
-        (self.controls.len() * 12
+        ((self.controls.len() + self.normals.len()) * 12
             + self.patches.len() * 36
             + self.wire.len() * 32
             + self.wire_edges.len() * 8
@@ -247,9 +259,29 @@ impl PatchNet {
             [k(p[1]), k(p[5]), k(p[2])],
         ]
     }
+    /// Whether the controls are the surface's own points, joined by flat
+    /// quads (a Catmull-Clark surface), instead of the controls of curved
+    /// patches (a Subdivision one).
+    pub fn polygonal(&self) -> bool {
+        !self.normals.is_empty()
+    }
     /// The surface point of `patch` at (u, v) in 0..=1, u along side 0.
     pub fn evaluate(&self, patch: usize, u: f64, v: f64) -> DVec3 {
         let c = self.grid(patch);
+        if self.polygonal() {
+            // Straight between the nine points.
+            let cell = |t: f64| {
+                if t < 0.5 {
+                    (0, 2.0 * t)
+                } else {
+                    (1, 2.0 * t - 1.0)
+                }
+            };
+            let ((a, s), (b, t)) = (cell(u), cell(v));
+            let low = c[a][b] + (c[a + 1][b] - c[a][b]) * s;
+            let high = c[a][b + 1] + (c[a + 1][b + 1] - c[a][b + 1]) * s;
+            return low + (high - low) * t;
+        }
         let (bu, bv) = (bernstein(u), bernstein(v));
         let mut p = DVec3::ZERO;
         for a in 0..3 {
@@ -304,12 +336,57 @@ pub fn eligible(mesh: &Mesh, level: u8) -> bool {
     any
 }
 
-/// Patches (one per corner) that `mesh`'s Subdivision polygons become,
-/// counted without building them.
+/// How a mesh's smooth polygons draw as patches.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Scheme {
+    /// Subdivision (Tab) polygons: curved patches (`eligible`).
+    Curved,
+    /// Catmull-Clark polygons at level 2: the refined polygons themselves
+    /// (`PatchNet::polygonal`).
+    Polygonal,
+}
+
+/// The level at which Catmull-Clark polygons draw as patches: a patch's
+/// 3 × 3 samples are then exactly the refined points, and its UVs the
+/// cage corner's as a Subdivision patch's are. (Other levels keep the
+/// stored surface; level 2 is what every imported scene has.)
+pub const POLYGONAL_LEVEL: u8 = 2;
+
+/// How `mesh` draws as patches at `settings`, if it can: its smooth
+/// polygons are all Subdivision ones at a level above 0, or all
+/// Catmull-Clark ones at `POLYGONAL_LEVEL`. A mesh with both kinds (in
+/// regions that don't touch; SDV-14 joins the ones that do) keeps the
+/// stored surface.
+pub fn scheme(mesh: &Mesh, settings: &SubdivisionSettings) -> Option<Scheme> {
+    if !super::has_smooth(mesh) {
+        return None;
+    }
+    let kinds = effective_kinds(mesh);
+    let (mut curved, mut polygonal) = (false, false);
+    for (f, k) in kinds.iter().enumerate() {
+        match k {
+            // The stored surface refines a Catmull-Clark line too: leave
+            // such a mesh to it.
+            PolygonRepresentation::CatmullClark if mesh.is_polyline(f) => return None,
+            PolygonRepresentation::CatmullClark => polygonal = true,
+            PolygonRepresentation::Subdivs if !mesh.is_polyline(f) => curved = true,
+            _ => {}
+        }
+    }
+    match (curved, polygonal) {
+        (true, false) if settings.subdivision_level > 0 => Some(Scheme::Curved),
+        (false, true) if settings.catmull_clark_level == POLYGONAL_LEVEL => Some(Scheme::Polygonal),
+        _ => None,
+    }
+}
+
+/// Patches (one per corner) that `mesh`'s smooth polygons become (its
+/// Subdivision ones, or its Catmull-Clark ones: `scheme`), counted without
+/// building them.
 pub fn patch_count(mesh: &Mesh) -> u64 {
     let kinds = effective_kinds(mesh);
     (0..mesh.faces.len())
-        .filter(|&f| kinds[f] == PolygonRepresentation::Subdivs && !mesh.is_polyline(f))
+        .filter(|&f| super::is_smooth(kinds[f]) && !mesh.is_polyline(f))
         .map(|f| mesh.faces[f].vertices.len() as u64)
         .sum()
 }
@@ -324,6 +401,14 @@ fn parallel_fill<T: Send>(out: &mut [T], work: impl Fn(usize, &mut T) + Sync) {
 fn parallel_fill_from<T: Send>(least: usize, out: &mut [T], work: impl Fn(usize, &mut T) + Sync) {
     let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
     let chunk = out.len().div_ceil(threads).max(least.max(1));
+    // One part: here, without a thread for it (a big scene builds the
+    // patches of thousands of small meshes; big-scene-perf, 2026-11-29).
+    if out.len() <= chunk {
+        for (i, slot) in out.iter_mut().enumerate() {
+            work(i, slot);
+        }
+        return;
+    }
     std::thread::scope(|s| {
         for (k, part) in out.chunks_mut(chunk).enumerate() {
             let work = &work;
@@ -350,10 +435,15 @@ pub struct PatchState {
     /// Step points (f32): cage points' new places, then edge points, then
     /// polygon points.
     step: Vec<[f32; 3]>,
+    /// A Catmull-Clark net (`polygonal`): the boundary rule it was built
+    /// with and its topology number. `topo` and `step` are then empty: a
+    /// change builds the net again (the meshes being edited draw from the
+    /// stored surface, which updates near the moved points).
+    polygonal: Option<(BoundaryRule, u64)>,
 }
 
 /// The step's and the patches' numbering (see the module comment).
-#[derive(Debug)]
+#[derive(Debug, Default)]
 struct Topo {
     id: u64,
     level: u8,
@@ -705,17 +795,30 @@ impl Topo {
     fn sides(&self, net: &PatchNet, r: usize) -> [u32; 2] {
         let e = self.record_edge[r] as usize;
         let (uses, count) = self.edge_uses[e];
-        let pack = |n: DVec3, w: f32| {
-            let b = |x: f32| ((x.clamp(-1.0, 1.0) * 127.0).round() as i8) as u8;
-            u32::from_le_bytes([b(n.x as f32), b(n.y as f32), b(n.z as f32), b(w)])
-        };
         if count > 2 {
-            return [pack(DVec3::ZERO, 1.0), pack(DVec3::ZERO, 1.0)];
+            return [pack_side(DVec3::ZERO, 1.0), pack_side(DVec3::ZERO, 1.0)];
         }
         // The edge's middle is the corner (1, 0) of the use's patch.
-        let side = |c: u32| pack(net.normal(c as usize, 1.0, 0.0), 0.0);
+        let side = |c: u32| pack_side(net.normal(c as usize, 1.0, 0.0), 0.0);
         [side(uses[0]), if count == 2 { side(uses[1]) } else { 0 }]
     }
+    /// The patches beside wire record `r`'s edge (`wire_cluster`).
+    fn beside(&self, r: usize, out: &mut Vec<usize>) -> bool {
+        let (uses, count) = self.edge_uses[self.record_edge[r] as usize];
+        if count > 2 {
+            return false;
+        }
+        for &c in &uses[..count as usize] {
+            out.extend([c as usize, self.next(c as usize)]);
+        }
+        true
+    }
+}
+
+/// A side normal as `PatchNet::wire_sides` keeps it (`pack4x8snorm`).
+fn pack_side(n: DVec3, w: f32) -> u32 {
+    let b = |x: f32| ((x.clamp(-1.0, 1.0) * 127.0).round() as i8) as u8;
+    u32::from_le_bytes([b(n.x as f32), b(n.y as f32), b(n.z as f32), b(w)])
 }
 
 /// Run `work` for each of `items` (in parallel when there are many),
@@ -831,7 +934,9 @@ impl PatchState {
         let n_wire = net.wire.len().div_ceil(wire_per_cluster(level) as usize);
         let all = |n: usize| (0..n).collect::<Vec<_>>();
         net.fill_clusters = Chunks::from_vec(par_map(&all(n_fill), |k| fill_cluster(&net, k)));
-        net.wire_clusters = Chunks::from_vec(par_map(&all(n_wire), |k| wire_cluster(t, &net, k)));
+        net.wire_clusters = Chunks::from_vec(par_map(&all(n_wire), |k| {
+            wire_cluster(&net, k, &|r, out| t.beside(r, out))
+        }));
         net.wire_sides = Chunks::from_vec(par_map(&all(net.wire.len()), |r| t.sides(&net, r)));
         let (mut lo, mut hi) = ([f32::INFINITY; 3], [f32::NEG_INFINITY; 3]);
         for c in net.controls.iter() {
@@ -841,19 +946,54 @@ impl PatchState {
             }
         }
         net.bounds = [lo, hi];
-        Some((PatchState { topo, step }, net))
+        let state = PatchState {
+            topo,
+            step,
+            polygonal: None,
+        };
+        Some((state, net))
+    }
+
+    /// Build the state and the patches of `mesh` at `settings`, whichever
+    /// way it draws as patches (`scheme`). `None` when it doesn't.
+    pub fn for_settings(
+        mesh: &Mesh,
+        settings: &SubdivisionSettings,
+    ) -> Option<(PatchState, PatchNet)> {
+        match scheme(mesh, settings)? {
+            Scheme::Curved => Self::new(mesh, settings.subdivision_level),
+            Scheme::Polygonal => {
+                let net = polygonal(mesh, settings.boundary_rule);
+                let state = PatchState {
+                    topo: Arc::new(Topo::default()),
+                    step: Vec::new(),
+                    polygonal: Some((settings.boundary_rule, net.topology)),
+                };
+                Some((state, net))
+            }
+        }
     }
 
     /// Whether `net` came from this state.
     pub fn made(&self, net: &PatchNet) -> bool {
-        net.topology == self.topo.id
+        net.topology == self.polygonal.map_or(self.topo.id, |(_, id)| id)
     }
 
     /// `net` (from this state) after the cage points `moved` (mesh
     /// numbering) of `mesh` moved, nothing else changing: only the
     /// controls, clusters and sides near them are worked out again, and
     /// the result shares every untouched chunk with `net`.
+    ///
+    /// A Catmull-Clark net is built again whole (a new topology).
     pub fn update(&mut self, net: &PatchNet, mesh: &Mesh, moved: &[u32]) -> PatchNet {
+        if let Some((rule, id)) = &mut self.polygonal {
+            if moved.is_empty() {
+                return net.clone();
+            }
+            let out = polygonal(mesh, *rule);
+            *id = out.topology;
+            return out;
+        }
         let t = Arc::clone(&self.topo);
         let cage = &mesh.vertices;
         let mut out = net.clone();
@@ -966,10 +1106,9 @@ impl PatchState {
             .collect();
         let per = wire_per_cluster(t.level) as usize;
         let wire = unique(records.iter().map(|&r| r / per).collect());
-        for (&k, cl) in wire
-            .iter()
-            .zip(par_map_from(64, &wire, |k| wire_cluster(&t, &out, k)))
-        {
+        for (&k, cl) in wire.iter().zip(par_map_from(64, &wire, |k| {
+            wire_cluster(&out, k, &|r, list| t.beside(r, list))
+        })) {
             out.wire_clusters.set(k, cl);
         }
         for (&r, s) in records
@@ -1003,7 +1142,10 @@ pub fn moved(old: &Mesh, new: &Mesh) -> Option<Vec<u32>> {
 /// Fill cluster `k`: its patches' controls and normals.
 fn fill_cluster(net: &PatchNet, k: usize) -> Cluster {
     let per = fill_per_cluster(net.level) as usize;
-    let (mut points, mut normals) = (Vec::new(), Vec::new());
+    // Nine points and up to 24 normals a patch (`patch_normals`): one
+    // allocation each, not one a doubling (a tenth of a film set's
+    // opening time went to growing these).
+    let (mut points, mut normals) = (Vec::with_capacity(9 * per), Vec::with_capacity(24 * per));
     for p in k * per..((k + 1) * per).min(net.patches.len()) {
         let g = net.grid(p);
         points.extend(g.iter().flatten());
@@ -1013,22 +1155,30 @@ fn fill_cluster(net: &PatchNet, k: usize) -> Cluster {
 }
 
 /// Wire cluster `k`: each record's normals those of the patches beside
-/// its edge (both polygons).
-fn wire_cluster(t: &Topo, net: &PatchNet, k: usize) -> Cluster {
+/// its edge (both polygons). `beside` lists a record's patches, or says no
+/// for an edge of more than two polygons (its cluster is never culled).
+fn wire_cluster(
+    net: &PatchNet,
+    k: usize,
+    beside: &(impl Fn(usize, &mut Vec<usize>) -> bool + ?Sized),
+) -> Cluster {
     let per = wire_per_cluster(net.level) as usize;
-    let (mut points, mut normals) = (Vec::new(), Vec::new());
-    for &e in &t.record_edge[k * per..((k + 1) * per).min(net.wire.len())] {
-        let (uses, count) = t.edge_uses[e as usize];
-        if count > 2 {
+    // Two patches beside most records (`fill_cluster` on the sizes).
+    let (mut points, mut normals) = (
+        Vec::with_capacity(2 * 9 * per),
+        Vec::with_capacity(2 * 24 * per),
+    );
+    let mut patches = Vec::with_capacity(4);
+    for r in k * per..((k + 1) * per).min(net.wire.len()) {
+        patches.clear();
+        if !beside(r, &mut patches) {
             normals.clear();
             break;
         }
-        for &c in &uses[..count as usize] {
-            for p in [c as usize, t.next(c as usize)] {
-                let g = net.grid(p);
-                points.extend(g.iter().flatten());
-                patch_normals(&g, &mut normals);
-            }
+        for &p in &patches {
+            let g = net.grid(p);
+            points.extend(g.iter().flatten());
+            patch_normals(&g, &mut normals);
         }
     }
     if normals.is_empty() {
@@ -1040,6 +1190,169 @@ fn wire_cluster(t: &Topo, net: &PatchNet, k: usize) -> Cluster {
     } else {
         cluster(&points, &normals)
     }
+}
+
+/// The unit normal of the polygon through `points` (Newell's, as the
+/// stored surface's pieces take theirs), or zero.
+fn newell(points: [DVec3; 4]) -> DVec3 {
+    let p0 = points[0];
+    (0..4)
+        .map(|i| (points[i] - p0).cross(points[(i + 1) % 4] - p0))
+        .sum::<DVec3>()
+        .normalize_or_zero()
+}
+
+/// The patches of `mesh`'s Catmull-Clark polygons at `POLYGONAL_LEVEL`
+/// (`scheme` said it draws so): exactly the stored surface's points and
+/// polygons, from the same refinement (`catmull_clark_step`).
+///
+/// A patch is one quad of the first step (one per cage corner, in cage
+/// polygon then corner order, as a Subdivision patch is), and its nine
+/// controls are the second step's points on it: its corners' new places,
+/// its sides' edge points and its polygon point. The stored surface's four
+/// polygons of that quad are the grid's four cells, each from the quad's
+/// corner round by the middle.
+fn polygonal(mesh: &Mesh, rule: BoundaryRule) -> PatchNet {
+    let kinds = effective_kinds(mesh);
+    let source: Vec<usize> = (0..mesh.faces.len())
+        .filter(|&f| kinds[f] == PolygonRepresentation::CatmullClark)
+        .collect();
+    let first = super::catmull_clark_step(&super::local_net(mesh, &source), rule, false);
+    let second = super::step_points(&first, rule, false);
+    let n_first = first.points.len() as u32;
+    let centre_base = n_first + second.edge_uses.len() as u32;
+    let patches: Vec<[u32; 8]> = first
+        .faces
+        .iter()
+        .zip(&second.corner_edge)
+        .map(|(f, e)| {
+            [
+                f[0],
+                f[1],
+                f[2],
+                f[3],
+                n_first + e[0],
+                n_first + e[1],
+                n_first + e[2],
+                n_first + e[3],
+            ]
+        })
+        .collect();
+    let mut owner = Vec::with_capacity(patches.len());
+    let mut blocks = vec![0..0; mesh.faces.len()];
+    for &f in &source {
+        let start = owner.len() as u32;
+        let n = mesh.faces[f].vertices.len();
+        owner.extend(std::iter::repeat_n(f as u32, n));
+        blocks[f] = start..start + n as u32;
+    }
+    // A patch's four cells: cell k from corner k by side k's point, the
+    // middle and side k-1's point (the stored polygon, in its order).
+    let cell = |p: usize, k: usize| -> [u32; 4] {
+        let ids = &patches[p];
+        [
+            ids[k],
+            ids[4 + k],
+            centre_base + p as u32,
+            ids[4 + (k + 3) % 4],
+        ]
+    };
+    let cell_normal = |p: usize, k: usize| newell(cell(p, k).map(|i| second.points[i as usize]));
+    let mut normals = vec![DVec3::ZERO; second.points.len()];
+    for p in 0..patches.len() {
+        for k in 0..4 {
+            let n = cell_normal(p, k);
+            for i in cell(p, k) {
+                normals[i as usize] += n;
+            }
+        }
+    }
+    // The traced wire: a cage edge is side 0 of the patch at its first
+    // corner then side 3 of the patch at its second (the next corner of
+    // the same polygon), met from each polygon on it and recorded once.
+    let mut wire: Vec<[u32; 6]> = Vec::new();
+    let mut wire_edges = Vec::new();
+    // Per record, the patches beside it (two per polygon) and how many
+    // polygons use it.
+    let mut beside: Vec<([u32; 4], u32)> = Vec::new();
+    let mut record_at = vec![u32::MAX; n_first as usize];
+    for &f in &source {
+        let block = blocks[f].clone();
+        let n = block.len() as u32;
+        for k in 0..n {
+            let (here, next) = (block.start + k, block.start + (k + 1) % n);
+            let Some(edge) = first.sides[here as usize][0] else {
+                continue;
+            };
+            let (a, b) = (&patches[here as usize], &patches[next as usize]);
+            let middle = a[1];
+            let r = &mut record_at[middle as usize];
+            if *r == u32::MAX {
+                *r = wire.len() as u32;
+                wire.push([a[0], a[4], middle, b[7], b[0], 1]);
+                wire_edges.push(edge);
+                beside.push(([here, next, 0, 0], 1));
+            } else {
+                let (patches, uses) = &mut beside[*r as usize];
+                if *uses == 1 {
+                    patches[2] = here;
+                    patches[3] = next;
+                    wire[*r as usize][5] = 2;
+                }
+                *uses += 1;
+            }
+        }
+    }
+    // The surface on each side of a cage edge, at its middle: the patch's
+    // cell there (its corner 1's).
+    let sides: Vec<[u32; 2]> = beside
+        .iter()
+        .map(|&(patches, uses)| match uses {
+            1 => [pack_side(cell_normal(patches[0] as usize, 1), 0.0), 0],
+            2 => [patches[0], patches[2]].map(|p| pack_side(cell_normal(p as usize, 1), 0.0)),
+            _ => [pack_side(DVec3::ZERO, 1.0); 2],
+        })
+        .collect();
+    let level = POLYGONAL_LEVEL;
+    let mut net = PatchNet {
+        controls: Chunks::from_vec(second.points.iter().map(|&p| f3(p)).collect()),
+        normals: Chunks::from_vec(normals.iter().map(|n| f3(n.normalize_or_zero())).collect()),
+        patches: Arc::new(patches),
+        centre_base,
+        owner: Arc::new(owner),
+        blocks: Arc::new(blocks),
+        wire: Arc::new(wire),
+        wire_edges: Arc::new(wire_edges),
+        wire_sides: Chunks::from_vec(sides),
+        level,
+        closed: second.edge_uses.iter().all(|&u| u == 2),
+        topology: TOPOLOGIES.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+        ..Default::default()
+    };
+    let n_fill = net.patches.len().div_ceil(fill_per_cluster(level) as usize);
+    let n_wire = net.wire.len().div_ceil(wire_per_cluster(level) as usize);
+    let all = |n: usize| (0..n).collect::<Vec<_>>();
+    net.fill_clusters = Chunks::from_vec(par_map(&all(n_fill), |k| fill_cluster(&net, k)));
+    net.wire_clusters = Chunks::from_vec(par_map(&all(n_wire), |k| {
+        wire_cluster(&net, k, &|r, out: &mut Vec<usize>| {
+            let (patches, uses) = beside[r];
+            out.extend(
+                patches[..2 * uses.min(2) as usize]
+                    .iter()
+                    .map(|&p| p as usize),
+            );
+            uses <= 2
+        })
+    }));
+    let (mut lo, mut hi) = ([f32::INFINITY; 3], [f32::NEG_INFINITY; 3]);
+    for c in net.controls.iter() {
+        for i in 0..3 {
+            lo[i] = lo[i].min(c[i]);
+            hi[i] = hi[i].max(c[i]);
+        }
+    }
+    net.bounds = [lo, hi];
+    net
 }
 
 impl Topo {
@@ -1231,5 +1544,7 @@ mod smallvec_lite {
     }
 }
 
+#[cfg(test)]
+mod polygonal_tests;
 #[cfg(test)]
 mod tests;

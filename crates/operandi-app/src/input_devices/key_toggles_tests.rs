@@ -1,7 +1,7 @@
 //! MN-02: key toggles. Hold a tool's key and drag to use it; let go to
 //! drop it. A tap still turns the tool on.
-use super::tests::{box_app, draw, pointer};
-use super::*;
+use crate::tests::{box_app, draw, pointer};
+use crate::*;
 
 const SIZE: Vec2 = vec2(1440., 900.);
 
@@ -26,7 +26,7 @@ impl Rig {
         theme::install(&ctx);
         let mut a = box_app();
         a.run(Command::Mode(Mode::Polygon));
-        a.editor.scene.selection.faces = vec![0];
+        a.editor.scene.selection.faces = vec![0].into();
         a.editor.history.undo.clear();
         let mut rig = Self { a, ctx };
         rig.frame(vec![]);

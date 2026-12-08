@@ -1,11 +1,11 @@
 //! Vertical tabs on a panel's right edge (UIC-100): full names rotated,
 //! every tab drawn alike, the active tab's name in the accent colour and
 //! the others' grey. The same look as the form's own tab strip.
-use super::*;
+use crate::*;
 use theme::chrome;
 
 /// Width of the strip.
-pub(super) const WIDTH: f32 = 22.;
+pub(crate) const WIDTH: f32 = 22.;
 
 /// One tab's height for `label`.
 fn tab_height(ui: &Ui, label: &str) -> f32 {
@@ -20,7 +20,7 @@ fn tab_height(ui: &Ui, label: &str) -> f32 {
 
 /// Draws `labels` down `strip` and the content edge beside it. Returns the
 /// clicked tab's index. Each tab's rect is recorded in `rects` (tests).
-pub(super) fn show(
+pub(crate) fn show(
     ui: &mut Ui,
     id: &str,
     strip: Rect,

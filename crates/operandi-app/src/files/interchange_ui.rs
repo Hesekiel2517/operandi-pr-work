@@ -2,24 +2,36 @@
 //! glTF/GLB, VideoScape GEO, SVG, USD...). Reading and writing live in
 //! `operandi_core::interchange`; this file routes menu intent, panels and
 //! the status line.
-use super::*;
+use crate::*;
 use operandi_core::interchange::{self, ExportFormat};
 
 impl Operandi {
     /// Replace the document with an imported file as a new unsaved scene.
     /// Callers have already passed unsaved-work protection (Open/Import).
-    pub(super) fn import_interchange(&mut self, path: PathBuf) {
+    pub(crate) fn import_interchange(&mut self, path: PathBuf) {
         self.import_interchange_with(path, &Default::default());
     }
 
     /// [`import_interchange`](Self::import_interchange) with a USD file's
     /// import options (the USD import dialog's).
-    pub(super) fn import_interchange_with(
+    pub(crate) fn import_interchange_with(
         &mut self,
         path: PathBuf,
         usd: &interchange::UsdImportOptions,
     ) {
-        match interchange::import_with(&path, usd) {
+        let result = interchange::import_with(&path, usd);
+        self.open_imported(path, result);
+    }
+
+    /// The second half of [`Self::import_interchange_with`]: the read
+    /// file replaces the document (also the end of a kit import that ran
+    /// in the background, kit_import_ui.rs).
+    pub(crate) fn open_imported(
+        &mut self,
+        path: PathBuf,
+        result: std::result::Result<interchange::Imported, String>,
+    ) {
+        match result {
             Ok(mut imported) => {
                 // Interchange files carry no camera or light: give the scene
                 // the new-scene ones so Camera view is available.
@@ -30,7 +42,7 @@ impl Operandi {
                 }
                 // RI-05: new-scene render settings.
                 imported.scene.use_new_scene_render_settings();
-                super::import::item_mode_after_import(&mut imported.scene);
+                crate::import::item_mode_after_import(&mut imported.scene);
                 self.make_room_for_document();
                 self.editor = Editor {
                     bevel_states: self.editor.bevel_states.clone(),
@@ -71,7 +83,7 @@ impl Operandi {
     /// Suggested export path: the scene's file (or the Save As default) with
     /// the format's extension.
     /// With a project set it is in the project's exports folder.
-    pub(super) fn export_dialog_default(&self, format: ExportFormat) -> String {
+    pub(crate) fn export_dialog_default(&self, format: ExportFormat) -> String {
         let base = self.save_dialog_default();
         if let Some(exports) = self.project_folder(crate::project_files::EXPORTS) {
             let stem = std::path::Path::new(&base)
@@ -94,7 +106,7 @@ impl Operandi {
 
     /// File > Export > format. Export never changes the document, so there is
     /// no unsaved-work prompt.
-    pub(super) fn request_export(&mut self, format: ExportFormat) {
+    pub(crate) fn request_export(&mut self, format: ExportFormat) {
         if self.has_modal() {
             return;
         }
@@ -117,7 +129,7 @@ impl Operandi {
     }
 
     /// Write the committed scene (live tool previews are not exported).
-    pub(super) fn export_to(&mut self, path: PathBuf, format: ExportFormat) -> bool {
+    pub(crate) fn export_to(&mut self, path: PathBuf, format: ExportFormat) -> bool {
         interchange::set_file_info(self.defaults_preferences.file_info());
         match interchange::export(
             &path,
@@ -183,6 +195,13 @@ mod tests {
         let before = app.editor.scene.items[0].mesh.vertices.clone();
         app.request_file(FileAction::New);
         app.open(path);
+        // OK in the Import OBJ options (obj_import_dialog.rs).
+        let ask = app.obj_import.take().expect("OBJ asks its options");
+        app.execute(&crate::files::obj_import_dialog::command_line(
+            &ask.path,
+            ask.to,
+            &ask.form.values,
+        ));
         assert_eq!(app.path, None);
         // An imported file is unsaved ("Untitled *") until saved as
         // .opscene, like LXO (2026-11-19; BIG_SCENE_SAVE_GUI_QA step 1).

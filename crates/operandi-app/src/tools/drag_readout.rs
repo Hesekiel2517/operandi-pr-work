@@ -61,7 +61,7 @@ pub fn fade(since: f64) -> f32 {
 
 impl Operandi {
     /// After a handle drag step: refresh the label from the live tool.
-    pub(super) fn note_drag_readout(&mut self, axis: usize, tool: Tool) {
+    pub(crate) fn note_drag_readout(&mut self, axis: usize, tool: Tool) {
         let family = if crate::viewport::combined_handles(tool) {
             axis / 3
         } else {
@@ -82,7 +82,7 @@ impl Operandi {
     }
 
     /// The drag stopped: start the fade.
-    pub(super) fn release_drag_readout(&mut self, now: f64) {
+    pub(crate) fn release_drag_readout(&mut self, now: f64) {
         if let Some(readout) = &mut self.drag_readout
             && readout.released.is_none()
         {
@@ -90,7 +90,7 @@ impl Operandi {
         }
     }
 
-    pub(super) fn draw_drag_readout(&self, painter: &Painter, r: Rect) {
+    pub(crate) fn draw_drag_readout(&self, painter: &Painter, r: Rect) {
         let Some(readout) = &self.drag_readout else {
             return;
         };
@@ -145,7 +145,7 @@ mod tests {
                 .unwrap()
                 .into();
         a.editor.scene.selection.mode = Mode::Polygon;
-        a.editor.scene.selection.faces = vec![1];
+        a.editor.scene.selection.faces = vec![1].into();
         a.camera.view = View::Front;
         a.activate(Tool::Scale);
         let ctx = Context::default();

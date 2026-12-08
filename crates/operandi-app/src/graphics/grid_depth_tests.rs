@@ -1,8 +1,8 @@
 //! The viewport grid is depth-tested against the scene: it shows in front
 //! of geometry lying behind or below its plane, and stays hidden behind
 //! geometry in front of it, in Perspective and in the orthographic views.
-use super::*;
 use crate::camera::View;
+use crate::*;
 
 /// A 40 m square floor at height `y`, filling the view.
 fn floor(y: f64) -> operandi_core::Mesh {
@@ -23,7 +23,7 @@ fn floor(y: f64) -> operandi_core::Mesh {
 
 /// The first view's picture with the floor at `y`, the grid shown or not.
 fn picture(view: View, y: f64, grid: bool) -> Option<Vec<u8>> {
-    let state = super::performance_tests::headless_gpu()?;
+    let state = crate::performance_tests::headless_gpu()?;
     let ctx = Context::default();
     theme::install(&ctx);
     let mut a = Operandi::empty();
@@ -40,7 +40,7 @@ fn picture(view: View, y: f64, grid: bool) -> Option<Vec<u8>> {
         a.camera.pitch = 0.9;
     }
     for _ in 0..3 {
-        super::tests::draw(&mut a, &ctx, vec2(600., 400.), vec![]);
+        crate::tests::draw(&mut a, &ctx, vec2(600., 400.), vec![]);
     }
     let views = a.viewport_gpu.as_ref().unwrap().read_views();
     views.into_iter().next().map(|(_, _, rgba)| rgba)

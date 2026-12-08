@@ -50,16 +50,19 @@
     },
     {
       "command": "operandi.paint.unavailable name:{Copy to Morph}",
+      "compactIcon": "copy-to-morph",
       "label": "Copy to Morph",
       "tooltip": "Copy to Morph · not in Operandi's sculpting yet"
     },
     {
       "command": "operandi.paint.unavailable name:{Convert to Multiresolution}",
+      "compactIcon": "convert-multires",
       "label": "Convert to Multiresolution",
       "tooltip": "Convert to Multiresolution · not in Operandi's sculpting yet"
     },
     {
       "command": "operandi.paint.unavailable name:{Background to Multiresolution}",
+      "compactIcon": "background-multires",
       "label": "Background to Multiresolution",
       "tooltip": "Background to Multiresolution · not in Operandi's sculpting yet"
     },

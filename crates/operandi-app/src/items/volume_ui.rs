@@ -3,20 +3,30 @@
 //! is one undo step (`Command::EditVolume`). Rows use the option-row layout
 //! of the other item tabs (UIC-87, UIC-100). Also the glue that hands the
 //! viewport each shown volume whose voxels are read (volume_cache.rs,
-//! volume_gpu.rs).
-use super::*;
+//! volume_gpu.rs), bent by its deformers (volume_stack.rs in the core,
+//! volume_deform_cache.rs).
 use crate::volume_cache::{VolumeCache, VolumeState};
+use crate::*;
 use operandi_core::volume::{AxisOrder, Volume};
 
-pub(super) const VOLUME_TAB: &str = "VDB Volume";
+pub(crate) const VOLUME_TAB: &str = "VDB Volume";
+
+/// Points in a new proxy (provisional, VDB-Q2), as for splats.
+const PROXY_POINTS: usize = 20_000;
 
 /// What to draw for every shown VDB Volume in `scene` whose voxels are
-/// read; starts reading the others.
+/// read; starts reading the others. `document` and `runtime` give each
+/// item's deformers and proxy (`volume_stack::drive`); `scene` is the
+/// shown scene.
 pub(crate) fn volume_draws(
     cache: &mut VolumeCache,
     scene: &operandi_core::Scene,
+    document: &operandi_core::Scene,
+    runtime: &operandi_core::mesh_stack::Runtime,
 ) -> Vec<crate::item_kinds_gpu::KindDraw> {
     let mut out = Vec::new();
+    let frame = scene.time.current_frame();
+    let mut keep = 0usize;
     for item in &scene.items {
         let Some(volume) = item.volume.as_deref() else {
             continue;
@@ -24,9 +34,17 @@ pub(crate) fn volume_draws(
         if !scene.drawn_in_viewport(item.id, true) {
             continue;
         }
-        let Some(VolumeState::Ready(bricks)) = cache.get(&volume.source_key()) else {
+        if volume.plays_sequence() {
+            keep += volume.cache_frames as usize;
+        }
+        let Some(VolumeState::Ready(bricks)) = cache.shown(volume, frame) else {
             continue;
         };
+        // Its proxy and deformer steps (VDB-Q2), worked out in the
+        // background; the voxels stay as read.
+        let drive = operandi_core::volume_stack::drive(document, scene, runtime, item.id, false);
+        let field = cache.deforms.field(item.id, &bricks, volume, drive);
+        let hot_range = cache.hot_range(volume);
         let Ok(world) = scene.world_matrix(item.id) else {
             continue;
         };
@@ -38,17 +56,31 @@ pub(crate) fn volume_draws(
             payload: std::sync::Arc::new(crate::volume_gpu::Payload {
                 volume: volume.clone(),
                 bricks,
+                field,
+                hot_range,
             }),
         });
     }
+    cache.keep_for(keep);
     out
 }
 
-/// The box to outline for a volume: its read voxels' box, else the one
-/// saved with it (from the file's header), in the item's space.
-pub(crate) fn volume_box(cache: &VolumeCache, volume: &Volume) -> Option<[DVec3; 2]> {
-    match cache.peek(&volume.source_key()) {
-        Some(VolumeState::Ready(b)) => Some(volume.placed_bounds(b.file_bounds)),
+/// The box to outline for volume `item`: its deformed box while its
+/// deformers move it, else its read voxels' box, else the one saved with
+/// it (from the file's header), in the item's space.
+pub(crate) fn volume_box(
+    cache: &VolumeCache,
+    item: u64,
+    volume: &Volume,
+    frame: i64,
+) -> Option<[DVec3; 2]> {
+    match cache.peek_shown(volume, frame) {
+        Some(VolumeState::Ready(b)) => Some(
+            cache
+                .deforms
+                .shown(item)
+                .map_or_else(|| volume.placed_bounds(b.file_bounds), |f| f.item_bounds()),
+        ),
         _ => volume.bounds,
     }
 }
@@ -56,7 +88,7 @@ pub(crate) fn volume_box(cache: &VolumeCache, volume: &Volume) -> Option<[DVec3;
 impl Operandi {
     /// VDB File > Browse…: the native panel, or the status line when there
     /// is none.
-    pub(super) fn request_volume_file(&mut self, item: u64) {
+    pub(crate) fn request_volume_file(&mut self, item: u64) {
         let folder = self
             .editor
             .scene
@@ -80,7 +112,7 @@ impl Operandi {
 
     /// The file at `path` becomes volume `item`'s file (one undo step). It
     /// is not copied into the project: caches are often gigabytes.
-    pub(super) fn volume_file_chosen(&mut self, item: u64, path: std::path::PathBuf) {
+    pub(crate) fn volume_file_chosen(&mut self, item: u64, path: std::path::PathBuf) {
         let Some(mut next) = self
             .editor
             .scene
@@ -97,12 +129,16 @@ impl Operandi {
         });
     }
 
-    pub(super) fn volume_properties(&mut self, ui: &mut Ui, item: &operandi_core::Item) {
+    pub(crate) fn volume_properties(&mut self, ui: &mut Ui, item: &operandi_core::Item) {
         let Some(current) = item.volume.as_deref().cloned() else {
             return;
         };
         let mut next = current.clone();
-        let state = self.volumes.get(&current.source_key());
+        let frame = self.editor.scene.time.current_frame();
+        let state = self.volumes.shown(&current, frame);
+        let range = self.volumes.sequence_range(&current);
+        let shown_file = self.volumes.source_at(&current, frame).file;
+        let numbered = operandi_core::volume_sequence::SequenceName::split(&current.file).is_some();
         let grids: Vec<String> = match &state {
             Some(VolumeState::Ready(b)) => b.grids.clone(),
             _ => Vec::new(),
@@ -148,6 +184,54 @@ impl Operandi {
                     .clicked()
             {
                 reload = true;
+            }
+            crate::option_row::check(ui, "Sequence", &mut next.sequence).on_hover_text(
+                "The file is one frame of a numbered cache (smoke.0042.vdb): show the frame at the current frame plus Frame Offset",
+            );
+            if next.sequence {
+                if !numbered {
+                    crate::form::rows::note(ui, "The file name has no frame number.");
+                } else {
+                    let note = match range {
+                        Some((a, b)) => {
+                            let name = std::path::Path::new(&shown_file)
+                                .file_name()
+                                .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+                            format!("Frames {a}-{b} on disk; showing {name}")
+                        }
+                        None => "The picked frame isn't on disk.".to_owned(),
+                    };
+                    crate::form::rows::note(ui, &note);
+                }
+                ui.horizontal(|ui| {
+                    crate::option_row::label(ui, "Frame Offset");
+                    crate::option_row::fill(ui, |ui| {
+                        ui.add(
+                            crate::numeric_tab::DragValue::new(&mut next.frame_offset)
+                                .range(-1_000_000..=1_000_000)
+                                .speed(0.2),
+                        )
+                        .on_hover_text("Added to the current frame to pick the cache's frame");
+                    });
+                });
+                if let Some((first, _)) = range
+                    && crate::option_row::button(ui, "Start at Current Frame")
+                        .on_hover_text("Set Frame Offset so the cache's first frame shows now")
+                        .clicked()
+                {
+                    next.frame_offset = first - frame;
+                }
+                ui.horizontal(|ui| {
+                    crate::option_row::label(ui, "Cache Frames");
+                    crate::option_row::fill(ui, |ui| {
+                        ui.add(
+                            crate::numeric_tab::DragValue::new(&mut next.cache_frames)
+                                .range(0..=operandi_core::volume::MAX_CACHE_FRAMES)
+                                .speed(0.2),
+                        )
+                        .on_hover_text("Frames kept read beside the shown one, so playing back doesn't read them again (each takes up to Max Memory)");
+                    });
+                });
             }
             let grid_row = |ui: &mut Ui, id: &str, label: &str, value: &mut String, hint: &str| {
                 let shown = if value.is_empty() {
@@ -369,6 +453,46 @@ impl Operandi {
                 "0 % a flat flame colour, 100 % the blackbody ramp",
             );
         });
+        let mut make_proxy = false;
+        crate::form::rows::section(ui, "Deform", true, |ui| {
+            crate::form::rows::note(
+                ui,
+                "Add deformers (Bend, Twist, Lattice ...) to this item in the Mesh Stack panel. \
+                 For Skin or Wrap, make a proxy and put them on it: the volume follows it.",
+            );
+            let proxy_name = (current.proxy != 0).then(|| {
+                self.editor
+                    .scene
+                    .item(current.proxy)
+                    .map_or_else(|| "(missing)".to_owned(), |i| i.name.clone())
+            });
+            ui.horizontal(|ui| {
+                crate::option_row::label(ui, "Proxy");
+                crate::option_row::fill(ui, |ui| {
+                    ui.label(proxy_name.as_deref().unwrap_or("(none)"));
+                });
+            });
+            if crate::option_row::button(ui, "Make Proxy")
+                .on_hover_text(format!(
+                    "Add a mesh of up to {PROXY_POINTS} points through the smoke under this item and let the volume follow it"
+                ))
+                .clicked()
+            {
+                make_proxy = true;
+            }
+            if current.proxy != 0
+                && crate::option_row::button(ui, "Clear Proxy")
+                    .on_hover_text("Stop following the proxy (the proxy mesh stays)")
+                    .clicked()
+            {
+                next.proxy = 0;
+            }
+            if let Some(problem) = self.volumes.deforms.problem(item.id) {
+                crate::form::rows::note(ui, &problem);
+            } else if self.volumes.deforms.deforming(item.id) {
+                crate::form::rows::note(ui, "Deforming the volume...");
+            }
+        });
         crate::form::rows::section(ui, "Output", true, |ui| {
             number(
                 ui,
@@ -380,12 +504,35 @@ impl Operandi {
                 2,
                 "Brightens or darkens the volume's light",
             );
+            number(
+                ui,
+                "Gamma",
+                &mut next.gamma,
+                0.1..=10.0,
+                0.01,
+                "",
+                2,
+                "Above 1 lifts the dim parts of the volume, below 1 deepens them",
+            );
         });
         if browse {
             self.request_volume_file(item.id);
         }
         if reload {
-            self.volumes.reload(&current.source_key());
+            self.volumes.reload(&current);
+        }
+        if make_proxy {
+            match &state {
+                Some(VolumeState::Ready(b)) => {
+                    let points =
+                        operandi_core::volume_stack::proxy_points(&current, b, PROXY_POINTS);
+                    self.run(Command::MakeSplatProxy {
+                        item: item.id,
+                        points,
+                    });
+                }
+                _ => self.status = "Make Proxy: wait until the volume is read".into(),
+            }
         }
         if next != current && next.validate().is_ok() {
             self.run(Command::EditVolume {

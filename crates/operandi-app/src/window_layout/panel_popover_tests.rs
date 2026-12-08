@@ -1,10 +1,10 @@
 //! Panel popovers (panel_popover.rs; the Panels pie, Jason 2026-11-28):
 //! one panel on its own near the pointer, beside the docked one, closing
 //! when the pointer rolls off unless pinned.
-use super::*;
 use crate::panel_popover::{PopPanel, line_panel};
 use crate::panel_registry::PanelKind;
 use crate::tests::{box_app, draw};
+use crate::*;
 
 const SIZE: Vec2 = vec2(1400., 900.);
 

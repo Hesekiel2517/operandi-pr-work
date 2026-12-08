@@ -2,17 +2,17 @@
 //! Vertices / Edges / Polygons, a Materials mode icon button and a list of
 //! the tag type it selects by (Material, Part, Smoothing Group, Selection Set).
 //! The mode itself lives in operandi-core (tag_selection.rs).
-use super::*;
 use crate::unavailable::Gate;
+use crate::*;
 use operandi_core::PolygonTagKind;
 use operandi_core::shader_tree::{NodeKind, TagMask, TagType};
 use std::cell::RefCell;
 
 /// The action name of the mode button and its key (4).
-pub(super) const ACTION: &str = "Materials";
+pub(crate) const ACTION: &str = "Materials";
 
 /// The modes bar icon for each tag type (batch 9 icons).
-pub(super) fn tag_kind_icon(kind: PolygonTagKind) -> icons::Icon {
+pub(crate) fn tag_kind_icon(kind: PolygonTagKind) -> icons::Icon {
     match kind {
         PolygonTagKind::Material => icons::Icon::TagMaterial,
         PolygonTagKind::Part => icons::Icon::TagPart,
@@ -22,12 +22,12 @@ pub(super) fn tag_kind_icon(kind: PolygonTagKind) -> icons::Icon {
 }
 
 /// A region outline: its edges, shared.
-pub(super) type Outline = std::sync::Arc<std::collections::BTreeSet<(u32, u32)>>;
+pub(crate) type Outline = std::sync::Arc<std::collections::BTreeSet<(u32, u32)>>;
 
 /// The outline of the selected regions, remembered while the item, its
 /// counts, the history and the selection stay the same, so a drag on a big
 /// mesh doesn't rebuild it every frame.
-pub(super) fn outline(item: &operandi_core::Item, faces: &[u32], serial: u64) -> Outline {
+pub(crate) fn outline(item: &operandi_core::Item, faces: &[u32], serial: u64) -> Outline {
     type Key = (u64, usize, usize, u64, Vec<u32>);
     thread_local! {
         static MEMO: RefCell<Option<(Key, Outline)>> =
@@ -63,13 +63,13 @@ thread_local! {
 }
 
 impl Operandi {
-    pub(super) fn tag_mode_active(&self) -> bool {
+    pub(crate) fn tag_mode_active(&self) -> bool {
         self.editor.scene.tag_mode().is_some()
     }
 
     /// The mode button: enter the tag mode; again while on, back to Items.
     /// Alt+click converts the current selection to whole regions.
-    pub(super) fn toggle_tag_mode(&mut self, convert: bool) {
+    pub(crate) fn toggle_tag_mode(&mut self, convert: bool) {
         if self.tag_mode_active() && !convert {
             self.run(Command::Mode(Mode::Item));
         } else {
@@ -83,7 +83,7 @@ impl Operandi {
     /// beside the button). The icon button also carries the UIC-25 corner
     /// triangle and opens the same list on right-click or press-and-hold;
     /// a quick plain click runs the mode toggle.
-    pub(super) fn tag_mode_controls(&mut self, ui: &mut Ui) {
+    pub(crate) fn tag_mode_controls(&mut self, ui: &mut Ui) {
         let active = self.tag_mode_active();
         let kind = self.editor.polygon_tag_kind;
         // Same height as the Vertices / Edges / Polygons buttons (22 px),
@@ -184,7 +184,7 @@ impl Operandi {
     /// Smoothing Group is listed but greyed out: there are no smoothing
     /// group tags yet. Used by the modes bar list and Select > Polygon Tag
     /// Type; returns the type picked this frame.
-    pub(super) fn tag_kind_list(&self, ui: &mut Ui) -> Option<PolygonTagKind> {
+    pub(crate) fn tag_kind_list(&self, ui: &mut Ui) -> Option<PolygonTagKind> {
         let current = self.editor.polygon_tag_kind;
         let mut chosen = None;
         for kind in PolygonTagKind::ALL {
@@ -201,7 +201,7 @@ impl Operandi {
 
     /// Material type only: selecting a region also selects the matching
     /// material group in the Shader Tree. Runs once per change.
-    pub(super) fn sync_tag_shader_selection(&mut self) {
+    pub(crate) fn sync_tag_shader_selection(&mut self) {
         let regions = match &self.editor.scene.selection.tag {
             Some(t) if t.kind == PolygonTagKind::Material && !t.regions.is_empty() => {
                 t.regions.clone()

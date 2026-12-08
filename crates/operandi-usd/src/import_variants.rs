@@ -47,7 +47,7 @@ pub fn notes(stage: &StageData) -> Vec<String> {
     out
 }
 
-#[cfg(all(test, feature = "usd"))]
+#[cfg(all(test, any(feature = "usd", feature = "usd-reader-rs")))]
 mod tests {
     use std::path::Path;
 

@@ -149,9 +149,9 @@ impl crate::prefs_file::PrefsFile for HandlePreferences {
     }
 }
 
-impl super::Operandi {
+impl crate::Operandi {
     /// Preferences > Display > Tool Handles.
-    pub(super) fn tool_handles_page(&mut self, ui: &mut egui::Ui) {
+    pub(crate) fn tool_handles_page(&mut self, ui: &mut egui::Ui) {
         let before = self.handle_preferences;
         let h = &mut self.handle_preferences;
         let d = HandlePreferences::default();
@@ -282,8 +282,8 @@ impl super::Operandi {
         }
         rows::note(
             ui,
-            "Not built: Auto-Haul Display and the - and = handle size keys. Basic and \
-             Advanced draw alike (Operandi's tools have one level of handles).",
+            "Not built: Auto-Haul Display. The - and = keys step Handle Scale: Standard. \
+             Basic and Advanced draw alike (Operandi's tools have one level of handles).",
         );
         if self.handle_preferences != before
             && let Err(error) = self

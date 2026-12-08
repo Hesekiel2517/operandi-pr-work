@@ -25,13 +25,20 @@ fn main() {
     println!("cargo:rustc-link-search=native={}", dir.display());
     // With Python scripting (`python`): the bridge carries the static
     // Python OpenUSD needs and exports its symbols, so the app's own
-    // libpython must come first on the link line. Otherwise the
-    // interpreter's calls bind to the bridge's copy (another build, with
-    // other built-in modules), and OpenUSD and extension modules, which
-    // look Python up by name, find it first too. One interpreter: ours.
-    if std::env::var_os("CARGO_FEATURE_PYTHON").is_some()
-        && let Some((lib, name)) = python_lib()
-    {
+    // libpython must come first on the link line. The macOS linker binds
+    // each of the app's Python calls to the first library on the line that
+    // exports it; with the bridge first, PyO3 starts the bridge's Python (a
+    // different build, maybe a different version) with our Python's home,
+    // and it fails: "Failed to import encodings module". OpenUSD and
+    // extension modules, which look Python up by name, find the first one
+    // too. One interpreter: ours.
+    //
+    // Which libpython is PyO3's own answer (its config, whatever chose it:
+    // PYO3_CONFIG_FILE, PYO3_PYTHON or the python3 on PATH). Before
+    // 2026-11-30 this read only PYO3_CONFIG_FILE, so builds with any other
+    // Python linked the bridge first and Python failed to start.
+    #[cfg(feature = "python")]
+    if let Some((lib, name)) = python_lib() {
         println!("cargo:rustc-link-search=native={}", lib.display());
         println!("cargo:rustc-link-lib=dylib={name}");
     }
@@ -44,21 +51,15 @@ fn main() {
     println!("cargo:root={}", dir.display());
 }
 
-/// The bundled libpython's folder and name, from PyO3's config file
-/// (`lib_dir=`, `lib_name=`), as scripts/bundle-dev.sh and merge-check.sh
-/// set it.
+/// The libpython PyO3 links against: its folder and name.
+#[cfg(feature = "python")]
 fn python_lib() -> Option<(PathBuf, String)> {
-    println!("cargo:rerun-if-env-changed=PYO3_CONFIG_FILE");
-    let config = std::fs::read_to_string(std::env::var_os("PYO3_CONFIG_FILE")?).ok()?;
-    let field = |k: &str| {
-        config
-            .lines()
-            .find_map(|l| l.strip_prefix(k))
-            .map(|v| v.trim().to_owned())
-    };
-    let dir = PathBuf::from(field("lib_dir=")?);
-    let name = field("lib_name=")?;
-    dir.join(format!("lib{name}.dylib"))
-        .is_file()
-        .then_some((dir, name))
+    let config = pyo3_build_config::get();
+    if !config.shared() {
+        return None;
+    }
+    Some((
+        PathBuf::from(config.lib_dir()?),
+        config.lib_name()?.to_owned(),
+    ))
 }

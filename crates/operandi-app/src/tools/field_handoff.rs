@@ -11,7 +11,7 @@
 //!   too and hands the keyboard back, and the press goes on to the view (a
 //!   handle drag, a draw...). A value the field refuses keeps the field
 //!   and its error, as before.
-use super::*;
+use crate::*;
 
 impl Operandi {
     /// The focused widget, when it is one of the Tool Properties fields.
@@ -33,7 +33,7 @@ impl Operandi {
     /// Start of a frame: an idle field lets go of the keyboard once the
     /// pointer moves over a 3D view. Only a pointer move counts, so Tab
     /// from field to field with the pointer resting on a view still works.
-    pub(super) fn release_idle_field_over_view(&mut self, ctx: &Context) {
+    pub(crate) fn release_idle_field_over_view(&mut self, ctx: &Context) {
         let Some(id) = self.focused_tool_field(ctx) else {
             return;
         };
@@ -45,7 +45,7 @@ impl Operandi {
 
     /// A press in a 3D view, after its fields confirmed: the field gives
     /// the keyboard back so the rest of the press reaches the view.
-    pub(super) fn release_field_for_view_press(&mut self, ctx: &Context) {
+    pub(crate) fn release_field_for_view_press(&mut self, ctx: &Context) {
         if let Some(id) = self.focused_tool_field(ctx) {
             ctx.memory_mut(|m| m.surrender_focus(id));
         }

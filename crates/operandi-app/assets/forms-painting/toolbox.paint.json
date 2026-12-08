@@ -147,6 +147,7 @@
         "controls": [
           {
             "command": "operandi.paint.notYet name:{Duplicate Tools}",
+            "compactIcon": "duplicate-tools",
             "label": "Duplicate Tools",
             "tooltip": "Duplicate Tools \u00b7 coming in a later stage"
           }

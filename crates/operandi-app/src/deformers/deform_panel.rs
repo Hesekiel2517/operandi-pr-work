@@ -5,19 +5,19 @@
 //! as `flyout` sub-forms; this file starts the presets and holds the
 //! Deform tools' Tool Properties. Behaviour lives in operandi-core's
 //! `deform.rs`.
-use super::*;
 use crate::tool_form::{self as tf, ToolForm};
-use operandi_core::{PushNormals, tool_preset};
+use crate::*;
+use operandi_core::{PushNormals, SmoothMethod, tool_preset};
 
 impl Operandi {
     /// Start a Deform preset, or drop it when it is the open one.
     #[cfg(test)]
-    pub(super) fn activate_deform(&mut self, preset: operandi_core::DeformPreset) {
+    pub(crate) fn activate_deform(&mut self, preset: operandi_core::DeformPreset) {
         self.activate_preset(preset.id());
     }
 
     /// Start a tool preset row (TP-10), or drop it when it is the open one.
-    pub(super) fn activate_preset(&mut self, id: &str) {
+    pub(crate) fn activate_preset(&mut self, id: &str) {
         let Some(row) = tool_preset::row(id) else {
             self.status = format!("No tool preset called {id}");
             return;
@@ -68,7 +68,7 @@ impl Operandi {
 }
 
 /// Push and Smooth rows in Tool Properties.
-pub(super) fn deform_tool_form(tool: Tool, p: &Parameters, f: &mut ToolForm<Parameters>) {
+pub(crate) fn deform_tool_form(tool: Tool, p: &Parameters, f: &mut ToolForm<Parameters>) {
     use crate::live_fields::{check, dist, pick, plain, whole};
     if tool == Tool::Bend {
         bend_form(f);
@@ -96,7 +96,21 @@ pub(super) fn deform_tool_form(tool: Tool, p: &Parameters, f: &mut ToolForm<Para
             .note("Drag up to push out, down to pull in. Selected uses only the selected polygons' normals, so a patch moves as a slab.");
         return;
     }
-    f.field(plain(
+    f.field(
+        pick(
+            "smooth_method",
+            "Method",
+            &[
+                (SmoothMethod::Average, "Average"),
+                (SmoothMethod::CurvatureFlow, "Curvature Flow"),
+            ],
+            |p| p.smooth.method,
+            |p, m| p.smooth.method = m,
+        )
+        // Beyond Modo (Taz's laplacian kit).
+        .tip("Average pulls each point toward its neighbours. Curvature Flow follows the surface's angles: it removes noise and keeps the shape, and a high Strength stays stable"),
+    )
+    .field(plain(
         "smooth_strength",
         "Strength",
         |p| p.smooth.strength,

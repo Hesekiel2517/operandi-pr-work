@@ -31,10 +31,15 @@ Color Output**, a **Base Shader** and a **Base Material**, plus the
 
 - **Select a layer**: click it; its settings show in the
   [Properties panel](properties.md).
+- **Select a light**: open **Lights** and click it. This selects the light
+  itself, as clicking it in the Items list does, and its settings show in
+  **Properties**. Shift-click selects a range and Ctrl-click (Cmd-click)
+  adds or removes one.
 - **Reorder**: drag a layer up or down.
 - **Right-click** a layer for its menu (instance, duplicate, delete and
   more).
-- **Place a texture**: on its **Texture Locator** tab, set **Position**,
+- **Place a texture**: on its **Texture Locator** tab (in the strip down
+  the right edge of **Properties**, under the layer's own tab), set **Position**,
   **Rotation** and **Size**. The chain button on each group's first row
   links X, Y and Z, as on an item's transform: off, same value, scale
   together or add together.

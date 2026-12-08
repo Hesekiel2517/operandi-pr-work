@@ -313,7 +313,7 @@ fn mapped_fixture() -> Editor {
     );
     mesh.attributes
         .corner_normals
-        .insert("original".into(), vec![vec![Some(DVec3::Z); 4]; 6]);
+        .insert("original".into(), vec![vec![Some(DVec3::Z); 4].into(); 6]);
     mesh.attributes
         .point_weights
         .entry("weights".into())
@@ -563,6 +563,7 @@ fn ea_t12_numeric_plane_independence_and_bounded_reflected_lobes() {
         for fixed in [false, true] {
             let mut e = mapped_fixture();
             e.scene.workplane = Workplane {
+                rotation: None,
                 fixed,
                 plane,
                 center: DVec3::new(4., 5., 6.),

@@ -3,11 +3,11 @@
 //! The buttons say "Flip It…" (UIC-80); the axis is a joined X / Y / Z
 //! segment row (UIC-89) that opens on the axis used last (UIC-95); OK runs
 //! the row once, one undo step, and Cancel changes nothing (UIC-96).
-use super::*;
+use crate::*;
 
-pub(super) struct FlipItDialog {
+pub(crate) struct FlipItDialog {
     /// The row's id: `FlipIt` or `FlipItOrigin`.
-    pub(super) preset: &'static str,
+    pub(crate) preset: &'static str,
     form: form::Dialog,
 }
 
@@ -20,7 +20,7 @@ fn rows() -> Vec<form::Row> {
 
 impl Operandi {
     /// Open the axis dialog for the Flip It row `id`.
-    pub(super) fn open_flip_it(&mut self, id: &str) {
+    pub(crate) fn open_flip_it(&mut self, id: &str) {
         let Some(row) = operandi_core::tool_preset::row(id) else {
             self.status = format!("No tool preset called {id}");
             return;
@@ -37,14 +37,14 @@ impl Operandi {
     }
 
     /// Run the Flip It row `id` on `axis` (0 X, 1 Y, 2 Z).
-    pub(super) fn run_flip_it(&mut self, id: &str, axis: usize) -> bool {
+    pub(crate) fn run_flip_it(&mut self, id: &str, axis: usize) -> bool {
         self.run_ok(Command::FlipIt {
             preset: id.to_owned(),
             axis,
         })
     }
 
-    pub(super) fn flip_it_dialog(&mut self, ctx: &Context) {
+    pub(crate) fn flip_it_dialog(&mut self, ctx: &Context) {
         let Some(mut dialog) = self.flip_it.take() else {
             return;
         };

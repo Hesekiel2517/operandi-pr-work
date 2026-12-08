@@ -71,6 +71,38 @@ fn render_a_named_usd_file() {
     }
     png.save(&out).unwrap();
     println!("{} ({} on {})", out.display(), meshes.len(), img.device);
+    // OPERANDI_USD_STORM=<out.png>: the same view through the bundled
+    // Hydra kit's Storm (scripts/build-hydra-helper.sh first).
+    if let Some(storm_out) = std::env::var_os("OPERANDI_USD_STORM") {
+        let kits =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../development/hydra/kit");
+        let mut state = operandi_core::kit_folder::KitState::default();
+        state.enabled.insert("hydra".into());
+        let caches = std::env::temp_dir().join("oa-usd-storm-caches");
+        let report = operandi_core::kit_render::load(
+            &operandi_core::kit_folder::discover(&kits),
+            &state,
+            &caches,
+        );
+        let storm = report
+            .renderers
+            .into_iter()
+            .find(|r| r.id == "hydra.storm")
+            .expect("the Hydra kit's Storm (scripts/build-hydra-helper.sh)");
+        let names = vec!["combined".to_owned()];
+        let prepared = operandi_cycles::snapshot::prepare(scene, &meshes, &settings, &names);
+        let img = operandi_cycles::kit_renderer::render(
+            &storm,
+            prepared,
+            &meshes,
+            &settings,
+            None,
+            &operandi_cycles::RenderControl::default(),
+        )
+        .unwrap();
+        save_png(&img.rgba, w, h, std::path::Path::new(&storm_out));
+        println!("{}", std::path::Path::new(&storm_out).display());
+    }
 }
 
 /// Mean Rec. 709 luminance of each cell of a `cols` × `rows` grid.
@@ -305,4 +337,115 @@ fn preview_of_a_named_usd_file() {
     if let Ok(out) = std::env::var("OPERANDI_USD_RENDER") {
         save_png(&img.rgba, w, h, std::path::Path::new(&out));
     }
+}
+
+/// A quad textured the way a .usdz material is (Apple's toy biplane):
+/// UsdPreviewSurface's `normal` fed by a UsdUVTexture reading a raw
+/// picture as 2x − 1, through `primvars:st`. Written by this test.
+const NORMAL_MAPPED_QUAD: &str = r#"#usda 1.0
+(
+    defaultPrim = "root"
+    metersPerUnit = 1
+    upAxis = "Y"
+)
+
+def Xform "root"
+{
+    def Mesh "Quad" (
+        prepend apiSchemas = ["MaterialBindingAPI"]
+    )
+    {
+        int[] faceVertexCounts = [4]
+        int[] faceVertexIndices = [0, 1, 2, 3]
+        point3f[] points = [(-1, -1, 0), (1, -1, 0), (1, 1, 0), (-1, 1, 0)]
+        texCoord2f[] primvars:st = [(0, 0), (1, 0), (1, 1), (0, 1)] (
+            interpolation = "faceVarying"
+        )
+        int[] primvars:st:indices = [0, 1, 2, 3]
+        rel material:binding = </root/Bumpy>
+    }
+
+    def Material "Bumpy"
+    {
+        token outputs:surface.connect = </root/Bumpy/Surface.outputs:surface>
+
+        def Shader "Surface"
+        {
+            uniform token info:id = "UsdPreviewSurface"
+            color3f inputs:diffuseColor = (0.8, 0.8, 0.8)
+            normal3f inputs:normal.connect = </root/Bumpy/NormalMap.outputs:rgb>
+            token outputs:surface
+        }
+
+        def Shader "NormalMap"
+        {
+            uniform token info:id = "UsdUVTexture"
+            asset inputs:file = @normal.png@
+            token inputs:sourceColorSpace = "raw"
+            float4 inputs:scale = (2, 2, 2, 1)
+            float4 inputs:bias = (-1, -1, -1, 0)
+            float2 inputs:st.connect = </root/Bumpy/St.outputs:result>
+            float3 outputs:rgb
+        }
+
+        def Shader "St"
+        {
+            uniform token info:id = "UsdPrimvarReader_float2"
+            string inputs:varname = "st"
+            float2 outputs:result
+        }
+    }
+}
+"#;
+
+#[test]
+fn an_imported_preview_surface_normal_map_reaches_cycles_and_the_snapshot() {
+    // Apple's toy biplane lost its normal map on the way to Cycles and
+    // Storm: the importer made the Normal layer, but the mesh's UVs live
+    // in a named map, and the render side only counted the polygons' own
+    // UVs, so it dropped the map as "no tangent space".
+    interchange::set_usd_importer(operandi_usd::import);
+    let dir = std::env::temp_dir().join(format!("oa-usd-normal-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    // Tilted toward +X, so the map isn't the flat (0.5, 0.5, 1).
+    image::RgbImage::from_pixel(4, 4, image::Rgb([200, 128, 220]))
+        .save(dir.join("normal.png"))
+        .unwrap();
+    let file = dir.join("quad.usda");
+    std::fs::write(&file, NORMAL_MAPPED_QUAD).unwrap();
+    let imported = interchange::import_with(&file, &UsdImportOptions::default()).unwrap();
+    let scene = &imported.scene;
+    let quad = scene.items.iter().find(|i| i.name == "Quad").unwrap();
+    assert!(quad.mesh.faces.iter().all(|f| f.uv.is_none()));
+    assert!(!quad.mesh.uv_maps.is_empty(), "the UVs are in a named map");
+    let meshes = operandi_cycles::scene_meshes(scene).unwrap();
+    // USD meshes are Sub-D unless they say otherwise: the subdivided
+    // surface keeps the UVs (it used to render every map at UV 0).
+    let mapped = meshes
+        .iter()
+        .find(|m| m.shader.as_ref().is_some_and(|s| s.normal_map >= 0))
+        .expect("Cycles gets the normal map");
+    assert_eq!(mapped.uvs.len(), mapped.triangles.len() * 3);
+    assert!(mapped.uvs.iter().any(|uv| uv[0] > 0.5 && uv[1] > 0.5));
+    let view = operandi_cycles::View::perspective(
+        DVec3::new(0., 0., 4.),
+        DVec3::X,
+        DVec3::Y,
+        -DVec3::Z,
+        0.4,
+    );
+    let settings = operandi_cycles::Settings::studio(8, 8, view);
+    let snap = operandi_cycles::snapshot::snapshot(scene, &meshes, &settings, &["combined".into()]);
+    let normal = snap
+        .materials
+        .iter()
+        .find_map(|m| m.openpbr.get("geometry_normal"))
+        .expect("the snapshot carries geometry_normal");
+    let operandi_core::render_snapshot::Param::Image(read) = normal else {
+        panic!("geometry_normal reads the picture: {normal:?}")
+    };
+    assert!(read.image.ends_with("normal.png"), "{read:?}");
+    assert_eq!(read.colour_space, "raw");
+    let _ = std::fs::remove_dir_all(&dir);
 }

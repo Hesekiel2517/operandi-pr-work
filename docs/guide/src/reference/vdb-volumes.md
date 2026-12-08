@@ -27,6 +27,9 @@ Meshes in front of the volume hide it, and a mesh inside the smoke shows through
 | **Temperature Grid** | The grid that makes fire. **(automatic)** takes a grid named temperature, flames, flame, heat, fire or temp; a file without one has no fire. | (automatic) |
 | **Density Cutoff** | Parts of the volume with no voxel denser than this are left out. Higher uses less memory but loses thin wisps. | 0.001 |
 | **Max Memory** | The most graphics memory this volume may take. A bigger file is read at every second (or third...) voxel to fit, so it looks a little softer. | 512 MiB |
+| **Sequence** | The file is one frame of a numbered cache (`smoke.0042.vdb`): the volume shows the cache's frame at the current frame plus **Frame Offset**, so it plays with the timeline. Before the cache's first frame and after its last, the first or last frame stays. | Off |
+| **Frame Offset** | Added to the current frame to pick the cache's frame. **Start at Current Frame** sets it so the cache's first frame shows now. | 0 |
+| **Cache Frames** | How many frames stay read beside the one shown, so playing back again doesn't read them again. Each can take up to **Max Memory**. | 16 |
 
 ### Placement
 
@@ -62,12 +65,35 @@ Meshes in front of the volume hide it, and a mesh inside the smoke shows through
 | **Temp Max** | Where in that range the fire is hottest. | 100 % |
 | **Blackbody** | 0 % gives the fire one flat colour; 100 % colours it from dark red through orange to white by its heat. | 100 % |
 | **Exposure** | Brightens or darkens all the volume's light. | 1 |
+| **Gamma** | Above 1 lifts the dim parts of the volume, below 1 deepens them. | 1 |
+
+## Play a cache
+
+Pick any frame of the cache with **Browse...** and turn on **Sequence**. The note under it says which frames are on disk and which file shows now. While a frame is still being read the nearest frame that is read stands in, and the next frames are read ahead, so playback catches up after the first pass. Fire keeps one colour scale over the whole cache instead of flickering as each frame's hottest voxel changes. After the cache changed on disk (more frames, a new simulation), press **Reload File**.
+
+## Deform
+
+VDB Volumes bend with the same deformers as meshes and Gaussian Splats. Select the item and add **Bend**, **Twist**, **Vortex**, **Lattice**, **Magnet**, a **Transform** or **Rotate Effector**, or any other deformer in the **Mesh Stack** panel; a deformer's **Falloffs** slot shapes it as on a mesh. The smoke and fire move with the deformer, and stretch or squeeze with it. Other mesh operations (bevel, extrude ...) can't be added: a volume has no polygons.
+
+The voxels in the file are never changed: turn a deformer off, or delete it, and the volume shows as read.
+
+For **Skin** (bones) or **Wrap**, use a proxy:
+
+| Name | What it does |
+|---|---|
+| **Make Proxy** | Adds a mesh of up to 20,000 points spread through the smoke (points only) under the item and makes it the item's proxy. Put a skin, a Wrap or any deformers on the proxy: the volume follows its points. |
+| **Proxy** | The proxy mesh the volume follows, or (none). |
+| **Clear Proxy** | Stops following the proxy. The proxy mesh stays. |
+
+The proxy moves first, then the item's own deformers. The volume shows unmoved until its first deformation is ready, and the last one stays shown while a newer one is worked out, so dragging a deformer's value stays smooth. While deformed, the item's box is the box of the deformed volume.
 
 ## Tips
 
 - The viewport preview is for placing and judging the volume. Renders don't include VDB Volumes yet.
 - A volume that looks empty is often in a different unit: try **Unit Scale** 0.01, then press **Shift+A**.
-- Scenes with a VDB Volume save in a format older versions of the app can't open.
+- Scenes with a VDB Volume save in a format older versions of the app can't open, and scenes with deformers on one in a still newer format.
+- A deformation is followed closely but smoothly: folds much smaller than the volume (about a 30th of its longest side) are rounded off.
+- A long cache plays smoothly once its frames are read; lower **Ray Steps** and **Max Memory** while you scrub.
 
 ## Related
 

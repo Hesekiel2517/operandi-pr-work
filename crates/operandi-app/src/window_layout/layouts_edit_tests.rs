@@ -1,9 +1,9 @@
 //! Layouts stage 2 (BEHAVIOR-LAYOUTS-STAGE2.md, layouts_edit.rs).
-use super::*;
 use crate::layouts_edit::Dialog;
 use crate::layouts_tests::{SIZE, data_root, frames, launch};
 use crate::panel_dot::{Dot, MenuAction};
 use crate::tests::{draw, draw_held, key, pointer};
+use crate::*;
 use operandi_layout::{EMPTY, Pane, WindowLayout};
 use std::path::Path;
 

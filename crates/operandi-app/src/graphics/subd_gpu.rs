@@ -19,8 +19,11 @@ pub const PATCH_SHADER: &str = r#"
 // subd_gpu.rs PatchInfo: the placement the patches are drawn at (item
 // space → the space the resident geometry is built in) and its normal
 // matrix; params = (level L, patches per instance, patches, first centre
-// control); wire = the plain wire colour; more = (cage edges, flip, -,
-// cage edges per instance).
+// control); wire = the plain wire colour; more = (cage edges, flip,
+// first normal, cage edges per instance). "First normal" is 0 for curved
+// patches; a Catmull-Clark surface's controls are its own points
+// (subdivision::patches `polygonal`), drawn as they are, and each one's
+// normal follows the controls in `p_controls`, from there.
 struct PatchInfo { model: mat4x4<f32>, normal: mat4x4<f32>, params: vec4<u32>, wire: vec4<f32>, more: vec4<u32> };
 @group(3) @binding(1) var<storage, read> p_controls: array<f32>;
 @group(3) @binding(2) var<storage, read> p_ids: array<u32>;
@@ -34,10 +37,12 @@ struct PatchInfo { model: mat4x4<f32>, normal: mat4x4<f32>, params: vec4<u32>, w
 // Per wire record, the surface's normal on each side of its edge
 // (subdivision::patches::PatchNet::wire_sides).
 @group(3) @binding(9) var<storage, read> p_sides: array<u32>;
-// Material programs: each patch's corner UV, and each cage polygon's
-// patches (start, end) to find its neighbours and the polygon's middle.
+// Material programs: each patch's corner UV. Each cage polygon's patches
+// (start, end), to find its neighbours and the polygon's middle, follow
+// the patches' owners in `p_owner` (`net_bytes`; one buffer fewer keeps
+// the vertex stage under Metal's 16, gpu.rs `patch_scene_layout`).
 @group(3) @binding(10) var<storage, read> p_uvs: array<vec2<f32>>;
-@group(3) @binding(11) var<storage, read> p_blocks: array<u32>;
+fn p_block(f: u32, k: u32) -> u32 { return p_owner[p_info.params.z + 2u * f + k]; }
 fn p_ctrl(i: u32) -> vec3<f32> {
   let k = 3u * i;
   return vec3<f32>(p_controls[k], p_controls[k + 1u], p_controls[k + 2u]);
@@ -45,6 +50,15 @@ fn p_ctrl(i: u32) -> vec3<f32> {
 fn p_bern(t: f32) -> vec3<f32> { let s = 1.0 - t; return vec3<f32>(s * s, 2.0 * t * s, t * t); }
 fn p_dbern(t: f32) -> vec3<f32> { return vec3<f32>(-2.0 * (1.0 - t), 2.0 - 4.0 * t, 2.0 * t); }
 fn p_unpack(c: u32) -> vec4<f32> { return unpack4x8unorm(c); }
+// Control c[a][b] of patch `p`'s 3 × 3 grid, for sample g = 3a + b (a
+// Catmull-Clark surface, whose samples are its controls): the patch's
+// corners (0, 0) (2, 0) (2, 2) (0, 2), then its sides' (1, 0) (2, 1)
+// (1, 2) (0, 1), and its own middle.
+fn p_grid_control(p: u32, g: u32) -> u32 {
+  if (g == 4u) { return p_info.params.w + p; }
+  var slot = array<u32, 9>(0u, 7u, 3u, 4u, 0u, 6u, 1u, 5u, 2u);
+  return p_ids[p * 8u + slot[g]];
+}
 // Sample (i, j) of a patch: vertex = patch-in-instance × (L+1)² + i (L+1) + j.
 @vertex fn vs_patch_fill(@builtin(vertex_index) vi: u32, @builtin(instance_index) inst: u32) -> FillOut {
   var out: FillOut;
@@ -62,38 +76,45 @@ fn p_unpack(c: u32) -> vec4<f32> { return unpack4x8unorm(c); }
   let v = f32(g % side) / f32(l);
   // Controls c[a][b]: a along side 0 (corner 0 → 1), b toward corner 3.
   let b = p * 8u;
-  let c00 = p_ctrl(p_ids[b]);
-  let c20 = p_ctrl(p_ids[b + 1u]);
-  let c22 = p_ctrl(p_ids[b + 2u]);
-  let c02 = p_ctrl(p_ids[b + 3u]);
-  let c10 = p_ctrl(p_ids[b + 4u]);
-  let c21 = p_ctrl(p_ids[b + 5u]);
-  let c12 = p_ctrl(p_ids[b + 6u]);
-  let c01 = p_ctrl(p_ids[b + 7u]);
-  let c11 = p_ctrl(p_info.params.w + p);
-  let bu = p_bern(u); let bv = p_bern(v);
-  let r0 = c00 * bv.x + c01 * bv.y + c02 * bv.z;
-  let r1 = c10 * bv.x + c11 * bv.y + c12 * bv.z;
-  let r2 = c20 * bv.x + c21 * bv.y + c22 * bv.z;
-  let local = r0 * bu.x + r1 * bu.y + r2 * bu.z;
+  var local: vec3<f32>;
   var n = vec3<f32>(0.0);
-  if ((flags & 2u) == 0u) {
-    let du = p_dbern(u); let dv = p_dbern(v);
-    let tu = r0 * du.x + r1 * du.y + r2 * du.z;
-    let s0 = c00 * bu.x + c10 * bu.y + c20 * bu.z;
-    let s1 = c01 * bu.x + c11 * bu.y + c21 * bu.z;
-    let s2 = c02 * bu.x + c12 * bu.y + c22 * bu.z;
-    let tv = s0 * dv.x + s1 * dv.y + s2 * dv.z;
-    n = (p_info.normal * vec4<f32>(cross(tu, tv), 0.0)).xyz;
-    if (length(n) > 0.0) { n = normalize(n); }
+  if (p_info.more.z != 0u) {
+    // A Catmull-Clark surface: the sample is control c[a][b] itself.
+    let id = p_grid_control(p, g);
+    local = p_ctrl(id);
+    if ((flags & 2u) == 0u) {
+      n = (p_info.normal * vec4<f32>(p_ctrl(p_info.more.z + id), 0.0)).xyz;
+      if (length(n) > 0.0) { n = normalize(n); }
+    }
+  } else {
+    let c00 = p_ctrl(p_ids[b]);
+    let c20 = p_ctrl(p_ids[b + 1u]);
+    let c22 = p_ctrl(p_ids[b + 2u]);
+    let c02 = p_ctrl(p_ids[b + 3u]);
+    let c10 = p_ctrl(p_ids[b + 4u]);
+    let c21 = p_ctrl(p_ids[b + 5u]);
+    let c12 = p_ctrl(p_ids[b + 6u]);
+    let c01 = p_ctrl(p_ids[b + 7u]);
+    let c11 = p_ctrl(p_info.params.w + p);
+    let bu = p_bern(u); let bv = p_bern(v);
+    let r0 = c00 * bv.x + c01 * bv.y + c02 * bv.z;
+    let r1 = c10 * bv.x + c11 * bv.y + c12 * bv.z;
+    let r2 = c20 * bv.x + c21 * bv.y + c22 * bv.z;
+    local = r0 * bu.x + r1 * bu.y + r2 * bu.z;
+    if ((flags & 2u) == 0u) {
+      let du = p_dbern(u); let dv = p_dbern(v);
+      let tu = r0 * du.x + r1 * du.y + r2 * du.z;
+      let s0 = c00 * bu.x + c10 * bu.y + c20 * bu.z;
+      let s1 = c01 * bu.x + c11 * bu.y + c21 * bu.z;
+      let s2 = c02 * bu.x + c12 * bu.y + c22 * bu.z;
+      let tv = s0 * dv.x + s1 * dv.y + s2 * dv.z;
+      n = (p_info.normal * vec4<f32>(cross(tu, tv), 0.0)).xyz;
+      if (length(n) > 0.0) { n = normalize(n); }
+    }
   }
-  let w = placed((p_info.model * vec4<f32>(local, 1.0)).xyz);
-  out.position = project(w);
-  out.world = w;
   out.normal = (place.n * vec4<f32>(n, 0.0)).xyz;
   out.color = p_unpack(p_looks[look]);
   out.map = p_unpack(p_looks[look + 1u]);
-  out.local = local;
   out.uv = vec2<f32>(0.0);
   out.program = p_looks[look + 3u];
   // HT-5/HT-6 tints (gpu_scene.rs `Tint`): flat per cage polygon here.
@@ -103,8 +124,8 @@ fn p_unpack(c: u32) -> vec4<f32> { return unpack4x8unorm(c); }
     // SDV-15: bilinear over the corner's UV, its sides' middles and the
     // polygon's middle.
     let f = p_owner[p];
-    let s = p_blocks[2u * f];
-    let n = p_blocks[2u * f + 1u] - s;
+    let s = p_block(f, 0u);
+    let n = p_block(f, 1u) - s;
     let k = p - s;
     let here = p_uvs[p];
     let next = p_uvs[s + (k + 1u) % n];
@@ -116,7 +137,17 @@ fn p_unpack(c: u32) -> vec4<f32> { return unpack4x8unorm(c); }
     let q3 = (prev + here) * 0.5;
     out.uv = here * (1.0 - u) * (1.0 - v) + q1 * u * (1.0 - v) + middle * u * v + q3 * (1.0 - u) * v;
   }
-  if (place.sel.x > 0.5) { out.color = place.sel_fill; out.map = vec4<f32>(out.map.rgb, 0.0); out.program = 0u; }
+  // VM-Q11 on the subdivided surface: the Advanced style's live
+  // displacement moves each sample along its surface normal, exactly as
+  // the resident shader's `displaced` moves a stored corner (same space,
+  // same rules: faceted samples, which have no normal, stay put).
+  let built = displaced((p_info.model * vec4<f32>(local, 1.0)).xyz, n, out.color, out.uv, out.program);
+  let w = placed(built);
+  out.position = project(w);
+  out.world = w;
+  out.rel = eye_relative(w);
+  out.local = (place.local * vec4<f32>(built, 1.0)).xyz;
+  if (place.sel.x > 0.5) { out.color = mix(out.color, place.sel_fill, place.sel.w); out.map = vec4<f32>(out.map.rgb, 0.0); out.program = 0u; }
   return out;
 }
 fn p_curve(a: vec3<f32>, m: vec3<f32>, b: vec3<f32>, t: f32) -> vec3<f32> {
@@ -156,7 +187,14 @@ fn p_slope(a: vec3<f32>, m: vec3<f32>, b: vec3<f32>, t: f32) -> vec3<f32> {
   let hi = p_ctrl(p_wire[w + 4u]);
   var p: vec3<f32>;
   var d: vec3<f32>;
-  if (q < l) {
+  if (p_info.more.z != 0u) {
+    // A Catmull-Clark surface: straight through the five points.
+    if (q == 0u) { p = lo; d = h0 - lo; }
+    else if (q == 1u) { p = h0; d = mid - lo; }
+    else if (q == 2u) { p = mid; d = h1 - h0; }
+    else if (q == 3u) { p = h1; d = hi - mid; }
+    else { p = hi; d = hi - h1; }
+  } else if (q < l) {
     let t = f32(q) / f32(l);
     p = p_curve(lo, h0, mid, t); d = p_slope(lo, h0, mid, t);
   } else if (q == l) {
@@ -215,6 +253,93 @@ fn p_slope(a: vec3<f32>, m: vec3<f32>, b: vec3<f32>, t: f32) -> vec3<f32> {
   var clip = vec4<f32>(cp.xy + offset * cp.w, cp.z, cp.w);
   out.position = pulled(clip, 0.002, EDGE_PULL);
   return out;
+}
+"#;
+
+/// The patches seen from the key light, into Advanced's shadow map (gpu.rs
+/// `shadow_pass`), as `vs_patch_fill` places them. Group 0 is the light;
+/// group 1 is the very patch group the views draw with (a layout doesn't
+/// mind its index). Every cluster is drawn, in order: what the eye's
+/// culling left isn't what the light sees.
+pub const PATCH_SHADOW_SHADER: &str = r#"
+struct Shadow { light: mat4x4<f32>, key: vec4<f32>, params: vec4<f32> };
+@group(0) @binding(0) var<uniform> sh: Shadow;
+struct Placement { m: mat4x4<f32>, n: mat4x4<f32> };
+@group(1) @binding(0) var<uniform> place: Placement;
+struct PatchInfo { model: mat4x4<f32>, normal: mat4x4<f32>, params: vec4<u32>, wire: vec4<f32>, more: vec4<u32> };
+@group(1) @binding(1) var<storage, read> p_controls: array<f32>;
+@group(1) @binding(2) var<storage, read> p_ids: array<u32>;
+@group(1) @binding(3) var<storage, read> p_owner: array<u32>;
+@group(1) @binding(4) var<storage, read> p_looks: array<u32>;
+@group(1) @binding(6) var<uniform> p_info: PatchInfo;
+fn p_ctrl(i: u32) -> vec3<f32> {
+  let k = 3u * i;
+  return vec3<f32>(p_controls[k], p_controls[k + 1u], p_controls[k + 2u]);
+}
+fn p_bern(t: f32) -> vec3<f32> { let s = 1.0 - t; return vec3<f32>(s * s, 2.0 * t * s, t * t); }
+// As PATCH_SHADER's.
+fn p_grid_control(p: u32, g: u32) -> u32 {
+  if (g == 4u) { return p_info.params.w + p; }
+  var slot = array<u32, 9>(0u, 7u, 3u, 4u, 0u, 6u, 1u, 5u, 2u);
+  return p_ids[p * 8u + slot[g]];
+}
+struct Cast { position: vec4<f32>, program: u32 };
+fn p_cast(vi: u32, inst: u32) -> Cast {
+  var out: Cast;
+  out.position = vec4<f32>(0.0, 0.0, 2.0, 1.0);
+  out.program = 0u;
+  let l = p_info.params.x;
+  let side = l + 1u;
+  let per = side * side;
+  let p = inst * p_info.params.y + vi / per;
+  if (p >= p_info.params.z) { return out; }
+  let look = p_owner[p] * 6u;
+  if ((p_looks[look + 2u] & 1u) != 0u) { return out; }
+  let g = vi % per;
+  let u = f32(g / side) / f32(l);
+  let v = f32(g % side) / f32(l);
+  let b = p * 8u;
+  var local: vec3<f32>;
+  if (p_info.more.z != 0u) {
+    local = p_ctrl(p_grid_control(p, g));
+  } else {
+    let c00 = p_ctrl(p_ids[b]);
+    let c20 = p_ctrl(p_ids[b + 1u]);
+    let c22 = p_ctrl(p_ids[b + 2u]);
+    let c02 = p_ctrl(p_ids[b + 3u]);
+    let c10 = p_ctrl(p_ids[b + 4u]);
+    let c21 = p_ctrl(p_ids[b + 5u]);
+    let c12 = p_ctrl(p_ids[b + 6u]);
+    let c01 = p_ctrl(p_ids[b + 7u]);
+    let c11 = p_ctrl(p_info.params.w + p);
+    let bu = p_bern(u); let bv = p_bern(v);
+    let r0 = c00 * bv.x + c01 * bv.y + c02 * bv.z;
+    let r1 = c10 * bv.x + c11 * bv.y + c12 * bv.z;
+    let r2 = c20 * bv.x + c21 * bv.y + c22 * bv.z;
+    local = r0 * bu.x + r1 * bu.y + r2 * bu.z;
+  }
+  out.position = sh.light * place.m * p_info.model * vec4<f32>(local, 1.0);
+  out.program = p_looks[look + 3u];
+  return out;
+}
+@vertex fn vs_patch_shadow(@builtin(vertex_index) vi: u32, @builtin(instance_index) inst: u32) -> @builtin(position) vec4<f32> {
+  return p_cast(vi, inst).position;
+}
+// See-through casters, as gpu.rs `fs_shadow_clear`: leave out the share of
+// texels that shows through.
+@group(2) @binding(0) var<storage, read> op_clear: array<vec4<f32>>;
+struct ClearOut { @builtin(position) position: vec4<f32>, @location(0) @interpolate(flat) program: u32 };
+@vertex fn vs_patch_shadow_clear(@builtin(vertex_index) vi: u32, @builtin(instance_index) inst: u32) -> ClearOut {
+  let k = p_cast(vi, inst);
+  var out: ClearOut;
+  out.position = k.position;
+  out.program = k.program;
+  return out;
+}
+@fragment fn fs_patch_shadow_clear(in: ClearOut) {
+  let through = op_clear[in.program].w;
+  let noise = fract(52.9829189 * fract(dot(floor(in.position.xy), vec2<f32>(0.06711056, 0.00583715))));
+  if (noise < through) { discard; }
 }
 "#;
 
@@ -304,6 +429,15 @@ pub fn min_pieces() -> u64 {
     MIN_PIECES.with(std::cell::Cell::get)
 }
 
+thread_local! {
+    /// Tests: cull even a small item's clusters (0), as a big one's are.
+    static SMALL: std::cell::Cell<u32> = const { std::cell::Cell::new(SMALL_CLUSTERS) };
+}
+#[cfg(test)]
+pub fn set_small_clusters(n: u32) {
+    SMALL.with(|c| c.set(n));
+}
+
 /// Patches drawn per instance: one cluster, about 192 grid samples, so
 /// the vertex cache reuses each shared sample.
 fn per_instance(level: u8) -> u32 {
@@ -345,7 +479,11 @@ fn wire_pattern(level: u8) -> Vec<u32> {
 
 /// The fill's index list for one instance: every patch's L × L quads as
 /// two triangles each, wound as the stored fill winds them.
-fn index_pattern(level: u8, flip: bool) -> Vec<u32> {
+/// `polygonal`: a Catmull-Clark surface's patches (level 2), whose four
+/// cells are the stored surface's own polygons: each is cut from the
+/// patch's corner to its middle, as the stored fill cuts it (a fan from
+/// the polygon's first corner).
+fn index_pattern(level: u8, flip: bool, polygonal: bool) -> Vec<u32> {
     let l = u32::from(level);
     let side = l + 1;
     let per = side * side;
@@ -356,9 +494,17 @@ fn index_pattern(level: u8, flip: bool) -> Vec<u32> {
             for j in 0..l {
                 let g = |a: u32, b: u32| base + a * side + b;
                 let quad = [g(i, j), g(i + 1, j), g(i + 1, j + 1), g(i, j + 1)];
+                // The quad's corner the cut starts from: its first, or
+                // the one that is the patch's corner.
+                let from = match (polygonal, i, j) {
+                    (false, ..) | (true, 0, 0) => 0,
+                    (true, _, 0) => 1,
+                    (true, 0, _) => 3,
+                    (true, ..) => 2,
+                };
                 for t in [[0, 1, 2], [0, 2, 3]] {
                     let t = if flip { [t[0], t[2], t[1]] } else { t };
-                    out.extend(t.map(|k| quad[k]));
+                    out.extend(t.map(|k| quad[(from + k) % 4]));
                 }
             }
         }
@@ -370,13 +516,18 @@ fn index_pattern(level: u8, flip: bool) -> Vec<u32> {
 /// Whether the device can run the patch pipelines at all (Astra P6-006;
 /// Jason 2026-11-22: the supported floor is Apple Silicon and GPUs that
 /// meet wgpu's default limits, and below what patches need, subdivision
-/// draws the ordinary way). The patch group binds ten storage buffers in
-/// the vertex stage and the culling one six in compute; wgpu's defaults
+/// draws the ordinary way). The patch vertex stage binds eleven storage
+/// buffers (the patch group's nine and the two material tables, for live
+/// displacement) and the culling one six in compute; wgpu's defaults
 /// allow eight per stage, so a device that only meets the defaults draws
 /// without patches instead of failing to start.
 pub fn supported(limits: &wgpu::Limits) -> bool {
-    limits.max_storage_buffers_per_shader_stage >= 10 && limits.max_bind_groups >= 4
+    limits.max_storage_buffers_per_shader_stage >= VERTEX_STORAGE_BUFFERS
+        && limits.max_bind_groups >= 4
 }
+
+/// Storage buffers the patch vertex stage binds (`supported`).
+const VERTEX_STORAGE_BUFFERS: u32 = 11;
 
 #[cfg(test)]
 #[test]
@@ -425,7 +576,6 @@ pub fn layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
             storage(8),
             storage(9),
             storage(10),
-            storage(11),
         ],
     })
 }
@@ -472,48 +622,195 @@ pub fn fits(device: &wgpu::Device, net: &PatchNet) -> bool {
     #[cfg(test)]
     let limit = limit.min(TEST_BUFFER_LIMIT.get());
     [
-        net.controls.len() as u64 * 12,
+        (net.controls.len() + net.normals.len()) as u64 * 12,
         net.patches.len() as u64 * 32,
-        net.owner.len() as u64 * 4,
-        net.blocks.len() as u64 * 16,
+        (net.owner.len() + 2 * net.blocks.len()) as u64 * 4,
         net.wire.len() as u64 * 24,
     ]
     .iter()
     .all(|&b| b <= limit)
 }
 
-/// One item's patches on the graphics card.
-pub struct PatchGpu {
-    net: Arc<PatchNet>,
-    controls: wgpu::Buffer,
-    ids: wgpu::Buffer,
-    owner: wgpu::Buffer,
-    looks: wgpu::Buffer,
-    looks_data: Vec<[u32; crate::gpu_scene::PATCH_LOOK]>,
-    wire: wgpu::Buffer,
-    info: wgpu::Buffer,
-    info_bytes: Vec<u8>,
-    index: wgpu::Buffer,
-    wire_index: wgpu::Buffer,
-    pub wire_index_count: u32,
-    flip: bool,
-    pub index_count: u32,
-    /// Culling: the clusters, the ones left this frame, the indirect draw
-    /// arguments, the eye uniform and their bind group.
-    fill_clusters: u32,
-    wire_clusters: u32,
+/// Clusters up to which an item's patches are drawn without the culling
+/// pass, from a few shared buffers and two of its own (big-scene-perf,
+/// 2026-11-29: a film set has thousands of small smooth meshes, and a
+/// culling pass and twenty buffers for each cost more than they saved).
+/// About 20,000 quads at level 2; the fill pipeline still culls back faces.
+pub const SMALL_CLUSTERS: u32 = 4096;
+
+/// A stretch of a buffer bound as one of the patch group's lists.
+#[derive(Clone)]
+struct Part {
+    buffer: wgpu::Buffer,
+    offset: u64,
+    size: u64,
+}
+impl Part {
+    fn whole(buffer: wgpu::Buffer) -> Self {
+        Self {
+            offset: 0,
+            size: buffer.size(),
+            buffer,
+        }
+    }
+    fn binding(&self) -> wgpu::BindingResource<'_> {
+        wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+            buffer: &self.buffer,
+            offset: self.offset,
+            size: std::num::NonZeroU64::new(self.size),
+        })
+    }
+    fn write(&self, queue: &wgpu::Queue, at: u64, bytes: &[u8]) {
+        queue.write_buffer(&self.buffer, self.offset + at, bytes);
+    }
+}
+
+/// `lists` in one buffer, each starting where a storage binding may
+/// (`align`) and at least 16 bytes long (a zero-length binding isn't
+/// allowed).
+fn packed(device: &wgpu::Device, label: &str, lists: &[&[u8]]) -> Vec<Part> {
+    let align = u64::from(device.limits().min_storage_buffer_offset_alignment).max(4);
+    let mut bytes: Vec<u8> = Vec::new();
+    let mut ranges = Vec::with_capacity(lists.len());
+    for list in lists {
+        let start = (bytes.len() as u64).next_multiple_of(align);
+        bytes.resize(start as usize, 0);
+        bytes.extend_from_slice(list);
+        let size = (list.len() as u64).max(16);
+        bytes.resize((start + size) as usize, 0);
+        ranges.push((start, size));
+    }
+    let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: Some(label),
+        contents: &bytes,
+        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+    });
+    ranges
+        .into_iter()
+        .map(|(offset, size)| Part {
+            buffer: buffer.clone(),
+            offset,
+            size,
+        })
+        .collect()
+}
+
+/// What culling one item's clusters needs (`PatchGpu::cull`): the
+/// clusters, the ones left this frame, the indirect draw arguments, the
+/// eye uniform and their bind group.
+struct Culling {
     fill_shown: wgpu::Buffer,
     wire_shown: wgpu::Buffer,
     fill_args: wgpu::Buffer,
     wire_args: wgpu::Buffer,
     cull: wgpu::Buffer,
-    cull_group: wgpu::BindGroup,
-    fill_cluster_buffer: wgpu::Buffer,
-    wire_cluster_buffer: wgpu::Buffer,
-    sides: wgpu::Buffer,
-    uvs: wgpu::Buffer,
+    group: wgpu::BindGroup,
+    fill_clusters: wgpu::Buffer,
+    wire_clusters: wgpu::Buffer,
+}
+
+/// What a small item's net puts on the card, in one buffer: every item
+/// showing that very net binds it (big-scene-perf, 2026-11-29: a film set
+/// shows one mesh hundreds of times, and its patches were sent and kept
+/// once per item). What an item adds, its looks, UVs and placement, stays
+/// its own.
+struct NetLists {
+    /// The net the buffer holds.
+    net: Arc<PatchNet>,
+    /// Controls, patches, owners (then blocks), wire, wire sides.
+    parts: [Part; 5],
+}
+
+impl NetLists {
+    /// Upload `net`'s lists. Returns the bytes sent too.
+    fn new(device: &wgpu::Device, net: &Arc<PatchNet>) -> (Arc<Self>, u64) {
+        let lists = net_bytes(net);
+        let sent = lists.iter().map(|l| l.len() as u64).sum();
+        let parts = packed(
+            device,
+            "Operandi patches (small)",
+            &lists.each_ref().map(|l| l.as_slice()),
+        )
+        .try_into()
+        .unwrap_or_else(|_| unreachable!("five lists were packed"));
+        let lists = Self {
+            net: net.clone(),
+            parts,
+        };
+        (Arc::new(lists), sent)
+    }
+}
+
+/// `net`'s lists as the patch shader reads them: controls (then a
+/// Catmull-Clark net's normals), patches, owners (then each cage
+/// polygon's patches, start and end: `p_block`), wire, wire sides.
+fn net_bytes(net: &PatchNet) -> [Vec<u8>; 5] {
+    // Chunk by chunk, so no list of references to every control is made,
+    // into one allocation of the right size: collecting the bytes through
+    // an iterator, one at a time, was a fifth of a film set's opening
+    // time. A Catmull-Clark net's normals follow its controls
+    // (`info_bytes`).
+    let controls = flat_of(
+        net.controls
+            .chunks()
+            .iter()
+            .chain(net.normals.chunks())
+            .flat_map(|c| c.iter()),
+        net.controls.len() + net.normals.len(),
+        f32::to_le_bytes,
+    );
+    let sides = flat_of(
+        net.wire_sides.iter(),
+        net.wire_sides.len(),
+        u32::to_le_bytes,
+    );
+    let ids = flat(net.patches.iter(), u32::to_le_bytes);
+    // The shader finds the blocks after one owner per patch.
+    debug_assert_eq!(net.owner.len(), net.patches.len());
+    let mut owner = Vec::with_capacity(4 * (net.owner.len() + 2 * net.blocks.len()));
+    for v in net.owner.iter() {
+        owner.extend_from_slice(&v.to_le_bytes());
+    }
+    for r in net.blocks.iter() {
+        owner.extend_from_slice(&r.start.to_le_bytes());
+        owner.extend_from_slice(&r.end.to_le_bytes());
+    }
+    let wire = flat(net.wire.iter(), u32::to_le_bytes);
+    [controls, ids, owner, wire, sides]
+}
+
+/// One item's patches on the graphics card.
+pub struct PatchGpu {
+    net: Arc<PatchNet>,
+    /// A small item's net lists (`controls`, `ids`, `owner`, `wire` and
+    /// `sides` below are its parts), shared with every item
+    /// showing the same net; `None` for a culled item, which owns its.
+    shared: Option<Arc<NetLists>>,
+    controls: Part,
+    ids: Part,
+    owner: Part,
+    looks: Part,
+    looks_data: Vec<[u32; crate::gpu_scene::PATCH_LOOK]>,
+    wire: Part,
+    info: wgpu::Buffer,
+    info_bytes: Vec<u8>,
+    /// The index lists every item of this level shares (`PatchPipelines`).
+    index: wgpu::Buffer,
+    wire_index: wgpu::Buffer,
+    pub wire_index_count: u32,
+    flip: bool,
+    pub index_count: u32,
+    fill_clusters: u32,
+    wire_clusters: u32,
+    /// `None` for a small item (`SMALL_CLUSTERS`): every cluster draws.
+    culling: Option<Culling>,
+    /// The clusters to draw, one per instance: culling's, or for a small
+    /// item the shared list of every number in order.
+    fill_shown: wgpu::Buffer,
+    wire_shown: wgpu::Buffer,
+    sides: Part,
+    uvs: Part,
     uvs_data: Option<Arc<Vec<[f32; 2]>>>,
-    blocks: wgpu::Buffer,
     /// One bind group per placement uniform the item draws through this
     /// frame (gpu.rs `Shared`: plain, whole selected fill, whole selected
     /// outline), with the buffer it was made for.
@@ -539,7 +836,17 @@ fn flat<'a, T: Copy + 'a, const N: usize>(
     each: impl Fn(T) -> [u8; 4],
 ) -> Vec<u8> {
     let rows = rows.into_iter();
-    let mut out = Vec::with_capacity(rows.len() * N * 4);
+    let count = rows.len();
+    flat_of(rows, count, each)
+}
+
+/// `flat` for rows that can't say how many they are: `count` of them.
+fn flat_of<'a, T: Copy + 'a, const N: usize>(
+    rows: impl IntoIterator<Item = &'a [T; N]>,
+    count: usize,
+    each: impl Fn(T) -> [u8; 4],
+) -> Vec<u8> {
+    let mut out = Vec::with_capacity(count * N * 4);
     for row in rows {
         for &v in row {
             out.extend_from_slice(&each(v));
@@ -571,10 +878,16 @@ fn info_bytes(draw: &PatchDraw, model: glam::DMat4, flip: bool) -> Vec<u8> {
     for c in draw.wire.to_array() {
         out.extend_from_slice(&(f32::from(c) / 255.).to_le_bytes());
     }
+    // A Catmull-Clark net's normals follow its controls (`net_bytes`).
+    let first_normal = if net.polygonal() {
+        net.controls.len() as u32
+    } else {
+        0
+    };
     for u in [
         net.wire.len() as u32,
         u32::from(flip),
-        0,
+        first_normal,
         wires_per_instance(net.level),
     ] {
         out.extend_from_slice(&u.to_le_bytes());
@@ -583,11 +896,11 @@ fn info_bytes(draw: &PatchDraw, model: glam::DMat4, flip: bool) -> Vec<u8> {
 }
 
 /// Write the chunks of `now` that aren't the very ones of `was` (what the
-/// card holds) into `buffer`, `stride` bytes per element. Returns the bytes
+/// card holds) into `part`, `stride` bytes per element. Returns the bytes
 /// sent.
 fn send_chunks<T: Clone>(
     queue: &wgpu::Queue,
-    buffer: &wgpu::Buffer,
+    part: &Part,
     was: &operandi_core::subdivision::patches::Chunks<T>,
     now: &operandi_core::subdivision::patches::Chunks<T>,
     stride: u64,
@@ -600,25 +913,41 @@ fn send_chunks<T: Clone>(
         }
         let b = bytes(chunk);
         let at = (k * operandi_core::subdivision::patches::CHUNK) as u64 * stride;
-        queue.write_buffer(buffer, at, &b);
+        part.write(queue, at, &b);
         sent += b.len() as u64;
     }
     sent
 }
 
+/// What a drag changes in a net's lists (its controls and wire sides):
+/// the chunks of `now` the card, holding `was`, doesn't have. Returns the
+/// bytes sent.
+fn send_net_chunks(
+    queue: &wgpu::Queue,
+    controls: &Part,
+    sides: &Part,
+    was: &PatchNet,
+    now: &PatchNet,
+) -> u64 {
+    send_chunks(queue, controls, &was.controls, &now.controls, 12, |c| {
+        flat(c.iter(), f32::to_le_bytes)
+    }) + send_chunks(queue, sides, &was.wire_sides, &now.wire_sides, 8, |c| {
+        flat(c.iter(), u32::to_le_bytes)
+    })
+}
+
 /// The storage and info buffers of one item's patches.
 struct Parts<'a> {
-    controls: &'a wgpu::Buffer,
-    ids: &'a wgpu::Buffer,
-    owner: &'a wgpu::Buffer,
-    looks: &'a wgpu::Buffer,
-    wire: &'a wgpu::Buffer,
+    controls: &'a Part,
+    ids: &'a Part,
+    owner: &'a Part,
+    looks: &'a Part,
+    wire: &'a Part,
     info: &'a wgpu::Buffer,
     fill_shown: &'a wgpu::Buffer,
     wire_shown: &'a wgpu::Buffer,
-    sides: &'a wgpu::Buffer,
-    uvs: &'a wgpu::Buffer,
-    blocks: &'a wgpu::Buffer,
+    sides: &'a Part,
+    uvs: &'a Part,
 }
 
 fn bind(
@@ -633,22 +962,27 @@ fn bind(
             resource: buffer.as_entire_binding(),
         }
     }
+    fn part(binding: u32, part: &Part) -> wgpu::BindGroupEntry<'_> {
+        wgpu::BindGroupEntry {
+            binding,
+            resource: part.binding(),
+        }
+    }
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("Operandi patches"),
         layout,
         entries: &[
             entry(0, placement),
-            entry(1, b.controls),
-            entry(2, b.ids),
-            entry(3, b.owner),
-            entry(4, b.looks),
-            entry(5, b.wire),
+            part(1, b.controls),
+            part(2, b.ids),
+            part(3, b.owner),
+            part(4, b.looks),
+            part(5, b.wire),
             entry(6, b.info),
             entry(7, b.fill_shown),
             entry(8, b.wire_shown),
-            entry(9, b.sides),
-            entry(10, b.uvs),
-            entry(11, b.blocks),
+            part(9, b.sides),
+            part(10, b.uvs),
         ],
     })
 }
@@ -671,68 +1005,8 @@ fn clusters_bytes<'a>(
     out
 }
 
-impl PatchGpu {
-    /// Upload `draw`, built at `model`. Returns the bytes sent too. Bind
-    /// it to its placements with `bind_placement` before drawing.
-    pub fn new(
-        device: &wgpu::Device,
-        pipelines: &PatchPipelines,
-        draw: &PatchDraw,
-        model: glam::DMat4,
-    ) -> (Self, u64) {
-        let net = &draw.net;
-        let flip = model.determinant() < 0.;
-        // Chunk by chunk, so no list of references to every control is made.
-        let chunked = |parts: &[Arc<Vec<_>>], each: &dyn Fn(&Vec<_>) -> Vec<u8>| -> Vec<u8> {
-            parts.iter().flat_map(|c| each(c)).collect()
-        };
-        let controls = chunked(net.controls.chunks(), &|c: &Vec<[f32; 3]>| {
-            flat(c.iter(), f32::to_le_bytes)
-        });
-        let sides: Vec<u8> = net
-            .wire_sides
-            .chunks()
-            .iter()
-            .flat_map(|c| flat(c.iter(), u32::to_le_bytes))
-            .collect();
-        let ids = flat(net.patches.iter(), u32::to_le_bytes);
-        let owner: Vec<u8> = net.owner.iter().flat_map(|v| v.to_le_bytes()).collect();
-        let looks = flat(draw.looks.iter(), u32::to_le_bytes);
-        let wire = flat(net.wire.iter(), u32::to_le_bytes);
-        let indices = index_pattern(net.level, flip);
-        let wire_indices = wire_pattern(net.level);
-        let info = info_bytes(draw, model, flip);
-        let sent = (controls.len() + ids.len() + owner.len() + looks.len() + wire.len()) as u64;
-        let index_bytes: Vec<u8> = indices.iter().flat_map(|v| v.to_le_bytes()).collect();
-        let info_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("Operandi patch info"),
-            contents: &info,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-        });
-        let controls = storage(device, "Operandi patch controls", &controls);
-        let ids = storage(device, "Operandi patch ids", &ids);
-        let owner = storage(device, "Operandi patch owners", &owner);
-        let looks = storage(device, "Operandi patch looks", &looks);
-        let wire = storage(device, "Operandi patch wire", &wire);
-        let sides = storage(device, "Operandi patch wire sides", &sides);
-        let uvs = storage(
-            device,
-            "Operandi patch UVs",
-            &draw
-                .uvs
-                .as_ref()
-                .map(|u| flat(u.iter(), f32::to_le_bytes))
-                .unwrap_or_default(),
-        );
-        let blocks = storage(
-            device,
-            "Operandi patch blocks",
-            &net.blocks
-                .iter()
-                .flat_map(|r| [r.start, r.end])
-                .flat_map(u32::to_le_bytes)
-                .collect::<Vec<u8>>(),
-        );
+impl Culling {
+    fn new(device: &wgpu::Device, pipelines: &PatchPipelines, net: &PatchNet) -> Self {
         let fill_clusters = storage(
             device,
             "Operandi patch clusters",
@@ -779,42 +1053,105 @@ impl PatchGpu {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let cull_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        fn entry(binding: u32, buffer: &wgpu::Buffer) -> wgpu::BindGroupEntry<'_> {
+            wgpu::BindGroupEntry {
+                binding,
+                resource: buffer.as_entire_binding(),
+            }
+        }
+        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("Operandi patch culling"),
             layout: &pipelines.cull_layout,
             entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: cull.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: fill_clusters.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: wire_clusters.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 3,
-                    resource: fill_shown.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 4,
-                    resource: wire_shown.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 5,
-                    resource: fill_args.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 6,
-                    resource: wire_args.as_entire_binding(),
-                },
+                entry(0, &cull),
+                entry(1, &fill_clusters),
+                entry(2, &wire_clusters),
+                entry(3, &fill_shown),
+                entry(4, &wire_shown),
+                entry(5, &fill_args),
+                entry(6, &wire_args),
             ],
         });
+        Self {
+            fill_shown,
+            wire_shown,
+            fill_args,
+            wire_args,
+            cull,
+            group,
+            fill_clusters,
+            wire_clusters,
+        }
+    }
+}
+
+impl PatchGpu {
+    /// Upload `draw`, built at `model`. Returns the bytes sent too. Bind
+    /// it to its placements with `bind_placement` before drawing.
+    pub fn new(
+        device: &wgpu::Device,
+        pipelines: &PatchPipelines,
+        draw: &PatchDraw,
+        model: glam::DMat4,
+    ) -> (Self, u64) {
+        let net = &draw.net;
+        let flip = model.determinant() < 0.;
+        let looks = flat(draw.looks.iter(), u32::to_le_bytes);
+        let uvs = draw
+            .uvs
+            .as_ref()
+            .map(|u| flat(u.iter(), f32::to_le_bytes))
+            .unwrap_or_default();
+        let (index, index_count) = pipelines.index(device, net.level, flip, net.polygonal());
+        let (wire_index, wire_index_count) = pipelines.wire_index(device, net.level);
+        let info = info_bytes(draw, model, flip);
+        let info_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("Operandi patch info"),
+            contents: &info,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        });
+        let fill_clusters = net.fill_clusters.len() as u32;
+        let wire_clusters = net.wire_clusters.len() as u32;
+        let small = fill_clusters.max(wire_clusters) <= SMALL.with(std::cell::Cell::get);
+        let mut sent = looks.len() as u64;
+        // A small item: what the net gives in one buffer, shared with the
+        // other items showing it; what the item adds (its looks and UVs)
+        // in another.
+        let (shared, [controls, ids, owner, wire, sides], [looks, uvs]) = if small {
+            let (lists, bytes) = pipelines.net_lists(device, net);
+            sent += bytes;
+            let own = packed(device, "Operandi patch looks (small)", &[&looks, &uvs])
+                .try_into()
+                .unwrap_or_else(|_| unreachable!("two lists were packed"));
+            let parts = lists.parts.clone();
+            (Some(lists), parts, own)
+        } else {
+            let own = |label, bytes: &[u8]| Part::whole(storage(device, label, bytes));
+            let [controls, ids, owner, wire, sides] = net_bytes(net);
+            sent += (controls.len() + ids.len() + owner.len() + wire.len()) as u64;
+            (
+                None,
+                [
+                    own("Operandi patch controls", &controls),
+                    own("Operandi patch ids", &ids),
+                    own("Operandi patch owners", &owner),
+                    own("Operandi patch wire", &wire),
+                    own("Operandi patch wire sides", &sides),
+                ],
+                [
+                    own("Operandi patch looks", &looks),
+                    own("Operandi patch UVs", &uvs),
+                ],
+            )
+        };
+        let culling = (!small).then(|| Culling::new(device, pipelines, net));
+        let (fill_shown, wire_shown) = match &culling {
+            Some(c) => (c.fill_shown.clone(), c.wire_shown.clone()),
+            None => (pipelines.every.clone(), pipelines.every.clone()),
+        };
         let b = Self {
             net: net.clone(),
+            shared,
             controls,
             ids,
             owner,
@@ -823,36 +1160,19 @@ impl PatchGpu {
             wire,
             info: info_buffer,
             info_bytes: info,
-            index: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("Operandi patch indices"),
-                contents: &index_bytes,
-                usage: wgpu::BufferUsages::INDEX,
-            }),
-            wire_index: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("Operandi patch wire indices"),
-                contents: &wire_indices
-                    .iter()
-                    .flat_map(|v| v.to_le_bytes())
-                    .collect::<Vec<u8>>(),
-                usage: wgpu::BufferUsages::INDEX,
-            }),
-            wire_index_count: wire_indices.len() as u32,
+            index,
+            wire_index,
+            wire_index_count,
             flip,
-            index_count: indices.len() as u32,
-            fill_clusters: net.fill_clusters.len() as u32,
-            wire_clusters: net.wire_clusters.len() as u32,
+            index_count,
+            fill_clusters,
+            wire_clusters,
+            culling,
             fill_shown,
             wire_shown,
-            fill_args,
-            wire_args,
-            cull,
-            cull_group,
-            fill_cluster_buffer: fill_clusters,
-            wire_cluster_buffer: wire_clusters,
             sides,
             uvs,
             uvs_data: draw.uvs.clone(),
-            blocks,
             groups: [None, None, None],
         };
         (b, sent)
@@ -865,7 +1185,9 @@ impl PatchGpu {
     /// `None` when it needs a new upload.
     pub fn update(
         &mut self,
+        device: &wgpu::Device,
         queue: &wgpu::Queue,
+        pipelines: &PatchPipelines,
         draw: &PatchDraw,
         model: glam::DMat4,
     ) -> Option<u64> {
@@ -879,44 +1201,47 @@ impl PatchGpu {
             (None, None) => {}
             (Some(a), Some(b)) if Arc::ptr_eq(a, b) => {}
             (Some(a), Some(b)) if a.len() == b.len() => {
-                queue.write_buffer(&self.uvs, 0, &flat(b.iter(), f32::to_le_bytes));
+                self.uvs.write(queue, 0, &flat(b.iter(), f32::to_le_bytes));
                 self.uvs_data = Some(b.clone());
             }
             _ => return None,
         }
         let mut sent = 0;
-        sent += send_chunks(
-            queue,
-            &self.controls,
-            &self.net.controls,
-            &draw.net.controls,
-            12,
-            |c| flat(c.iter(), f32::to_le_bytes),
-        );
-        sent += send_chunks(
-            queue,
-            &self.fill_cluster_buffer,
-            &self.net.fill_clusters,
-            &draw.net.fill_clusters,
-            32,
-            |c| clusters_bytes(c.iter()),
-        );
-        sent += send_chunks(
-            queue,
-            &self.wire_cluster_buffer,
-            &self.net.wire_clusters,
-            &draw.net.wire_clusters,
-            32,
-            |c| clusters_bytes(c.iter()),
-        );
-        sent += send_chunks(
-            queue,
-            &self.sides,
-            &self.net.wire_sides,
-            &draw.net.wire_sides,
-            8,
-            |c| flat(c.iter(), u32::to_le_bytes),
-        );
+        if let Some(lists) = &mut self.shared {
+            // Shared lists follow the net as one (`follow`); a new buffer
+            // needs binding again.
+            let was = lists.parts[0].buffer.clone();
+            sent += pipelines.follow(device, queue, lists, &draw.net);
+            if lists.parts[0].buffer != was {
+                let [controls, ids, owner, wire, sides] = lists.parts.clone();
+                self.controls = controls;
+                self.ids = ids;
+                self.owner = owner;
+                self.wire = wire;
+                self.sides = sides;
+                self.groups = [None, None, None];
+            }
+        } else {
+            sent += send_net_chunks(queue, &self.controls, &self.sides, &self.net, &draw.net);
+        }
+        if let Some(c) = &self.culling {
+            for (buffer, was, now) in [
+                (
+                    &c.fill_clusters,
+                    &self.net.fill_clusters,
+                    &draw.net.fill_clusters,
+                ),
+                (
+                    &c.wire_clusters,
+                    &self.net.wire_clusters,
+                    &draw.net.wire_clusters,
+                ),
+            ] {
+                sent += send_chunks(queue, &Part::whole(buffer.clone()), was, now, 32, |c| {
+                    clusters_bytes(c.iter())
+                });
+            }
+        }
         self.net = draw.net.clone();
         if self.looks_data != draw.looks {
             // Only the rows that changed (a selection changes a few).
@@ -931,8 +1256,8 @@ impl PatchGpu {
                     f += 1;
                 }
                 let bytes = flat(draw.looks[start..f].iter(), u32::to_le_bytes);
-                queue.write_buffer(
-                    &self.looks,
+                self.looks.write(
+                    queue,
                     (start * crate::gpu_scene::PATCH_LOOK * 4) as u64,
                     &bytes,
                 );
@@ -946,6 +1271,12 @@ impl PatchGpu {
             self.info_bytes = info;
         }
         Some(sent)
+    }
+
+    /// Whether this item's clusters are culled before its views draw (a
+    /// small one's aren't: `SMALL_CLUSTERS`).
+    pub fn culls(&self) -> bool {
+        self.culling.is_some()
     }
 
     /// Make sure placement slot `slot` (0 plain, 1 whole selected fill,
@@ -975,7 +1306,6 @@ impl PatchGpu {
             wire_shown: &self.wire_shown,
             sides: &self.sides,
             uvs: &self.uvs,
-            blocks: &self.blocks,
         }
     }
 
@@ -992,6 +1322,9 @@ impl PatchGpu {
         to_item: glam::DMat4,
         camera: &[f32; 24],
     ) {
+        let Some(c) = &self.culling else {
+            return;
+        };
         let perspective = camera[18] > 0.5;
         let eye = if perspective {
             to_item
@@ -1033,16 +1366,16 @@ impl PatchGpu {
         ] {
             bytes.extend_from_slice(&u.to_le_bytes());
         }
-        queue.write_buffer(&self.cull, 0, &bytes);
+        queue.write_buffer(&c.cull, 0, &bytes);
         let args = |count: u32| -> Vec<u8> {
             [count, 0, 0, 0, 0]
                 .iter()
                 .flat_map(|v: &u32| v.to_le_bytes())
                 .collect()
         };
-        queue.write_buffer(&self.fill_args, 0, &args(self.index_count));
-        queue.write_buffer(&self.wire_args, 0, &args(self.wire_index_count));
-        pass.set_bind_group(0, &self.cull_group, &[]);
+        queue.write_buffer(&c.fill_args, 0, &args(self.index_count));
+        queue.write_buffer(&c.wire_args, 0, &args(self.wire_index_count));
+        pass.set_bind_group(0, &c.group, &[]);
         for (pipeline, n) in [
             (&pipelines.cull_fill, self.fill_clusters),
             (&pipelines.cull_wire, self.wire_clusters),
@@ -1065,7 +1398,31 @@ impl PatchGpu {
         };
         pass.set_bind_group(3, group, &[]);
         pass.set_index_buffer(self.index.slice(..), wgpu::IndexFormat::Uint32);
-        pass.draw_indexed_indirect(&self.fill_args, 0);
+        crate::graphics::draw_calls::count();
+        match &self.culling {
+            Some(c) => pass.draw_indexed_indirect(&c.fill_args, 0),
+            None => pass.draw_indexed(0..self.index_count, 0, 0..self.fill_clusters),
+        }
+    }
+
+    /// Every cluster into the shadow map (gpu.rs `shadow_pass`, with a
+    /// patch shadow pipeline set), through the plain placement: what the
+    /// eye's culling left isn't what the light sees.
+    pub fn draw_shadow(&self, pass: &mut wgpu::RenderPass<'_>) {
+        let Some((_, group)) = &self.groups[0] else {
+            return;
+        };
+        pass.set_bind_group(1, group, &[]);
+        pass.set_index_buffer(self.index.slice(..), wgpu::IndexFormat::Uint32);
+        crate::graphics::draw_calls::count();
+        pass.draw_indexed(0..self.index_count, 0, 0..self.fill_clusters);
+    }
+
+    /// The patches' bounds in the item's own space (their controls',
+    /// which hold the surface); `None` without patches.
+    pub fn bounds(&self) -> Option<([f32; 3], [f32; 3])> {
+        let [lo, hi] = self.net.bounds;
+        (self.fill_clusters > 0 && (0..3).all(|i| lo[i] <= hi[i])).then_some((lo, hi))
     }
 
     pub fn draw_wire(&self, pass: &mut wgpu::RenderPass<'_>, slot: usize) {
@@ -1074,7 +1431,11 @@ impl PatchGpu {
         };
         pass.set_bind_group(3, group, &[]);
         pass.set_index_buffer(self.wire_index.slice(..), wgpu::IndexFormat::Uint32);
-        pass.draw_indexed_indirect(&self.wire_args, 0);
+        crate::graphics::draw_calls::count();
+        match &self.culling {
+            Some(c) => pass.draw_indexed_indirect(&c.wire_args, 0),
+            None => pass.draw_indexed(0..self.wire_index_count, 0, 0..self.wire_clusters),
+        }
     }
 }
 
@@ -1149,9 +1510,146 @@ pub struct PatchPipelines {
     pipeline_layout: wgpu::PipelineLayout,
     samples: u32,
     pub edges: wgpu::RenderPipeline,
+    /// Item mode's silhouette mask (selected, rollover;
+    /// item_outline_gpu.rs), from the plain fill's vertex stage.
+    pub outline_mask: [wgpu::RenderPipeline; 2],
     cull_layout: wgpu::BindGroupLayout,
     cull_fill: wgpu::ComputePipeline,
     cull_wire: wgpu::ComputePipeline,
+    /// The fill's index list per (level, flip, polygonal) and the wire's per level,
+    /// with their lengths: the same for every item, so made once.
+    indices: std::sync::Mutex<IndexLists>,
+    /// 0, 1, 2 ... `SMALL_CLUSTERS`: the clusters a small item draws (all
+    /// of them), where a culled one binds the list culling left.
+    every: wgpu::Buffer,
+    /// The patches into the shadow map (`PATCH_SHADOW_SHADER`), and
+    /// see-through casters' lighter shadows.
+    pub shadow: wgpu::RenderPipeline,
+    pub shadow_clear: wgpu::RenderPipeline,
+    /// The small items' net lists on the card, by their net (its
+    /// address: the lists keep it alive), for the next item showing it.
+    nets: std::sync::Mutex<Nets>,
+    /// Net lists uploaded so far.
+    net_uploads: std::sync::atomic::AtomicU64,
+}
+#[derive(Default)]
+struct IndexLists {
+    fill: operandi_core::fxhash::FxHashMap<(u8, bool, bool), (wgpu::Buffer, u32)>,
+    wire: operandi_core::fxhash::FxHashMap<u8, (wgpu::Buffer, u32)>,
+}
+fn index_buffer(device: &wgpu::Device, label: &str, indices: &[u32]) -> (wgpu::Buffer, u32) {
+    let bytes: Vec<u8> = indices.iter().flat_map(|v| v.to_le_bytes()).collect();
+    let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: Some(label),
+        contents: &bytes,
+        usage: wgpu::BufferUsages::INDEX,
+    });
+    (buffer, indices.len() as u32)
+}
+type Nets = operandi_core::fxhash::FxHashMap<usize, std::sync::Weak<NetLists>>;
+fn net_key(net: &Arc<PatchNet>) -> usize {
+    Arc::as_ptr(net) as usize
+}
+impl PatchPipelines {
+    fn made(
+        &self,
+        nets: &mut Nets,
+        device: &wgpu::Device,
+        net: &Arc<PatchNet>,
+    ) -> (Arc<NetLists>, u64) {
+        // Drags leave one dead entry a frame behind.
+        if nets.len() >= 64 && nets.len().is_power_of_two() {
+            nets.retain(|_, weak| weak.strong_count() > 0);
+        }
+        let (lists, sent) = NetLists::new(device, net);
+        nets.insert(net_key(net), Arc::downgrade(&lists));
+        self.net_uploads
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        (lists, sent)
+    }
+    /// `net`'s lists on the card: the ones an item showing the very net
+    /// made, or new ones (then the bytes sent are returned too).
+    fn net_lists(&self, device: &wgpu::Device, net: &Arc<PatchNet>) -> (Arc<NetLists>, u64) {
+        let mut nets = self.nets.lock().unwrap_or_else(|e| e.into_inner());
+        match nets.get(&net_key(net)).and_then(std::sync::Weak::upgrade) {
+            Some(lists) => (lists, 0),
+            None => self.made(&mut nets, device, net),
+        }
+    }
+    /// Bring an item's `lists` to `net`, the same patches moved (a drag).
+    /// The lists another item of that net already made are taken; lists
+    /// no other item draws from are rewritten where they changed; and
+    /// lists other items still draw from are left to them, and new ones
+    /// made (the others take those as they follow). Returns the bytes
+    /// sent.
+    fn follow(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        lists: &mut Arc<NetLists>,
+        net: &Arc<PatchNet>,
+    ) -> u64 {
+        if Arc::ptr_eq(&lists.net, net) {
+            return 0;
+        }
+        let mut nets = self.nets.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(held) = nets.get(&net_key(net)).and_then(std::sync::Weak::upgrade) {
+            *lists = held;
+            return 0;
+        }
+        if Arc::strong_count(lists) == 1 {
+            // Its entry is the one other reference `get_mut` would mind.
+            nets.remove(&net_key(&lists.net));
+            if let Some(own) = Arc::get_mut(lists) {
+                let sent = send_net_chunks(queue, &own.parts[0], &own.parts[4], &own.net, net);
+                own.net = net.clone();
+                nets.insert(net_key(net), Arc::downgrade(lists));
+                return sent;
+            }
+        }
+        let (made, sent) = self.made(&mut nets, device, net);
+        *lists = made;
+        sent
+    }
+    /// Net lists uploaded so far: one per net, however many items show it.
+    #[cfg(test)]
+    pub fn net_uploads(&self) -> u64 {
+        self.net_uploads.load(std::sync::atomic::Ordering::Relaxed)
+    }
+}
+impl PatchPipelines {
+    /// The fill's index list for one instance at `level` (`index_pattern`).
+    fn index(
+        &self,
+        device: &wgpu::Device,
+        level: u8,
+        flip: bool,
+        polygonal: bool,
+    ) -> (wgpu::Buffer, u32) {
+        let mut lists = self.indices.lock().unwrap_or_else(|e| e.into_inner());
+        lists
+            .fill
+            .entry((level, flip, polygonal))
+            .or_insert_with(|| {
+                index_buffer(
+                    device,
+                    "Operandi patch indices",
+                    &index_pattern(level, flip, polygonal),
+                )
+            })
+            .clone()
+    }
+    /// The wire's index list for one instance at `level` (`wire_pattern`).
+    fn wire_index(&self, device: &wgpu::Device, level: u8) -> (wgpu::Buffer, u32) {
+        let mut lists = self.indices.lock().unwrap_or_else(|e| e.into_inner());
+        lists
+            .wire
+            .entry(level)
+            .or_insert_with(|| {
+                index_buffer(device, "Operandi patch wire indices", &wire_pattern(level))
+            })
+            .clone()
+    }
 }
 
 impl PatchPipelines {
@@ -1160,8 +1658,10 @@ impl PatchPipelines {
         samples: u32,
         world_shader: &str,
         groups: [&wgpu::BindGroupLayout; 3],
+        shadow: [&wgpu::BindGroupLayout; 2],
     ) -> Self {
         let layout = layout(device);
+        let (shadow, shadow_clear) = shadow_pipelines(device, shadow, &layout);
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("Operandi patch shader"),
             source: wgpu::ShaderSource::Wgsl(format!("{world_shader}\n{PATCH_SHADER}").into()),
@@ -1205,6 +1705,14 @@ impl PatchPipelines {
         Self {
             fill: make("vs_patch_fill", "fs_fill", true),
             edges: make("vs_patch_edge", "fs", false),
+            outline_mask: crate::item_outline_gpu::mask_pipelines(
+                device,
+                &pipeline_layout,
+                samples,
+                &shader,
+                "vs_patch_fill",
+                &[],
+            ),
             material_fill: None,
             pipeline_layout,
             samples,
@@ -1212,8 +1720,84 @@ impl PatchPipelines {
             cull_fill: compute("cull_fill"),
             cull_wire: compute("cull_wire"),
             cull_layout,
+            indices: Default::default(),
+            every: storage(
+                device,
+                "Operandi patch clusters, every one",
+                &(0..SMALL_CLUSTERS)
+                    .flat_map(u32::to_le_bytes)
+                    .collect::<Vec<u8>>(),
+            ),
+            shadow,
+            shadow_clear,
+            nets: Default::default(),
+            net_uploads: Default::default(),
         }
     }
+}
+
+/// The patches' shadow map pipelines, as gpu.rs `shadow_pipeline` and
+/// `shadow_clear_pipeline` are for stored fill. `groups`: the shadow
+/// pass's light uniform layout and the see-through table's.
+fn shadow_pipelines(
+    device: &wgpu::Device,
+    groups: [&wgpu::BindGroupLayout; 2],
+    patches: &wgpu::BindGroupLayout,
+) -> (wgpu::RenderPipeline, wgpu::RenderPipeline) {
+    let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("Operandi patch shadows"),
+        source: wgpu::ShaderSource::Wgsl(PATCH_SHADOW_SHADER.into()),
+    });
+    let make = |clear: bool| {
+        let with_table = [groups[0], patches, groups[1]];
+        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("Operandi patch shadows"),
+            bind_group_layouts: if clear { &with_table } else { &with_table[..2] },
+            push_constant_ranges: &[],
+        });
+        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("Operandi patch shadows"),
+            layout: Some(&layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some(if clear {
+                    "vs_patch_shadow_clear"
+                } else {
+                    "vs_patch_shadow"
+                }),
+                compilation_options: Default::default(),
+                buffers: &[],
+            },
+            fragment: clear.then(|| wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs_patch_shadow_clear"),
+                compilation_options: Default::default(),
+                targets: &[],
+            }),
+            // As the stored shadow pass: open meshes cast from either
+            // side, and the same push off the surface.
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                cull_mode: None,
+                ..Default::default()
+            },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: wgpu::TextureFormat::Depth32Float,
+                depth_write_enabled: true,
+                depth_compare: wgpu::CompareFunction::LessEqual,
+                stencil: Default::default(),
+                bias: wgpu::DepthBiasState {
+                    constant: 2,
+                    slope_scale: 2.,
+                    clamp: 0.,
+                },
+            }),
+            multisample: Default::default(),
+            multiview: None,
+            cache: None,
+        })
+    };
+    (make(false), make(true))
 }
 
 impl PatchPipelines {
@@ -1268,14 +1852,57 @@ impl PatchPipelines {
 mod tests {
     #[test]
     fn index_pattern_covers_each_patch_grid() {
-        let indices = super::index_pattern(2, false);
+        let indices = super::index_pattern(2, false, false);
         let per = super::per_instance(2);
         assert_eq!(indices.len() as u32, per * 4 * 6);
         assert!(indices.iter().all(|&i| i < per * 9));
         // The first quad winds as the polygon does: (0,0) (1,0) (1,1).
         assert_eq!(&indices[..3], &[0, 3, 4]);
-        let flipped = super::index_pattern(2, true);
+        let flipped = super::index_pattern(2, true, false);
         assert_eq!(&flipped[..3], &[0, 4, 3]);
+    }
+
+    /// A Catmull-Clark patch's four cells are cut as the stored surface
+    /// cuts its polygons: from the patch's corner to its middle (sample 4),
+    /// wound the same way round as the plain pattern.
+    #[test]
+    fn polygonal_index_pattern_cuts_each_cell_from_its_corner() {
+        let plain = super::index_pattern(2, false, false);
+        let fans = super::index_pattern(2, false, true);
+        assert_eq!(plain.len(), fans.len());
+        // Samples a * 3 + b; cells in (i, j) order: (0,0) (0,1) (1,0) (1,1),
+        // whose patch corners are samples 0, 2, 6 and 8.
+        for (cell, corner) in [(0, 0u32), (1, 2), (2, 6), (3, 8)] {
+            let at = cell * 6;
+            for t in [&fans[at..at + 3], &fans[at + 3..at + 6]] {
+                assert_eq!(t[0], corner, "cell {cell}");
+                assert!(t.contains(&4), "cell {cell}: through the middle");
+            }
+            // The same four samples as the plain cell, the same way round.
+            let set = |i: &[u32]| {
+                let mut s = i.to_vec();
+                s.sort_unstable();
+                s.dedup();
+                s
+            };
+            assert_eq!(set(&fans[at..at + 6]), set(&plain[at..at + 6]));
+            let area = |t: &[u32]| {
+                let p = |s: u32| ((s / 3) as i32, (s % 3) as i32);
+                let (a, b, c) = (p(t[0]), p(t[1]), p(t[2]));
+                (b.0 - a.0) * (c.1 - a.1) - (b.1 - a.1) * (c.0 - a.0)
+            };
+            for k in [0, 3] {
+                assert_eq!(
+                    area(&fans[at + k..at + k + 3]),
+                    area(&plain[at + k..at + k + 3])
+                );
+            }
+        }
+        let flipped = super::index_pattern(2, true, true);
+        assert_eq!(
+            (flipped[0], flipped[1], flipped[2]),
+            (fans[0], fans[2], fans[1])
+        );
     }
 
     #[test]
@@ -1283,6 +1910,21 @@ mod tests {
         use egui_wgpu::wgpu::naga;
         let module = naga::front::wgsl::parse_str(super::CULL_SHADER).unwrap_or_else(|e| {
             panic!("{}", e.emit_to_string(super::CULL_SHADER));
+        });
+        naga::valid::Validator::new(
+            naga::valid::ValidationFlags::all(),
+            naga::valid::Capabilities::all(),
+        )
+        .validate(&module)
+        .unwrap();
+    }
+
+    #[test]
+    fn patch_shadow_shader_validates() {
+        use egui_wgpu::wgpu::naga;
+        let source = super::PATCH_SHADOW_SHADER;
+        let module = naga::front::wgsl::parse_str(source).unwrap_or_else(|e| {
+            panic!("{}", e.emit_to_string(source));
         });
         naga::valid::Validator::new(
             naga::valid::ValidationFlags::all(),

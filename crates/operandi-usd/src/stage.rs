@@ -176,9 +176,22 @@ pub struct Prim {
     /// Its variant sets and their selections, as composed.
     #[serde(default)]
     pub variants: std::collections::BTreeMap<String, String>,
-    /// It has payloads (loaded with the stage).
+    /// It has payloads.
     #[serde(default)]
     pub payload: bool,
+    /// Its payloads are left out (unloaded; Rust reader only).
+    #[serde(default)]
+    pub unloaded: bool,
+    /// The box an unloaded payload prim would fill (its extentsHint's
+    /// first two corners), when the file says.
+    #[serde(default, rename = "extentsHint")]
+    pub extents_hint: Option<[[f64; 3]; 2]>,
+    /// The composition arcs that brought the prim in, outermost first
+    /// (an imported item's USD origin, usd_origin.rs). Empty when it is
+    /// defined in the opened file, and from the C++ reader, which doesn't
+    /// list them yet.
+    #[serde(default)]
+    pub arcs: Vec<operandi_core::usd_origin::UsdArc>,
     /// The local transform, row-major in USD's row-vector convention
     /// (translation in the last row). Absent for prims that aren't
     /// transformable.
@@ -537,6 +550,14 @@ impl StageData {
     pub fn parse(json: &str, buffers: Vec<Vec<u8>>) -> Result<Self, String> {
         let mut data: StageData =
             serde_json::from_str(json).map_err(|e| format!("Unreadable USD description: {e}"))?;
+        data.buffers = buffers;
+        Ok(data)
+    }
+
+    /// The same, from a JSON value (the Rust reader, read_rs.rs).
+    pub fn from_value(json: serde_json::Value, buffers: Vec<Vec<u8>>) -> Result<Self, String> {
+        let mut data: StageData =
+            serde_json::from_value(json).map_err(|e| format!("Unreadable USD description: {e}"))?;
         data.buffers = buffers;
         Ok(data)
     }

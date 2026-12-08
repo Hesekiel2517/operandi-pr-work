@@ -1,6 +1,6 @@
 //! Opt-in CPU benchmarks using original analytic geometry, never user scenes.
 //! Run alone in release mode; timings include result destruction, exclude setup.
-use super::*;
+use crate::*;
 use std::{hint::black_box, time::Instant};
 
 fn measure(name: &str, mut operation: impl FnMut()) {
@@ -127,7 +127,7 @@ fn modeling_workloads() {
         editor.dispatch(Command::Cancel).unwrap();
         editor.scene.selection.mode = Mode::Polygon;
         editor.scene.selection.edges.clear();
-        editor.scene.selection.faces = vec![segments + 2];
+        editor.scene.selection.faces = vec![segments + 2].into();
         editor.dispatch(Command::Activate(Tool::Bevel)).unwrap();
         let p = Parameters {
             inset: 0.0001,
@@ -167,7 +167,7 @@ fn modeling_workloads() {
                 Mode::Vertex => {
                     app.editor.scene.selection.vertices = (0..mesh.vertices.len() as u32).collect()
                 }
-                Mode::Edge => app.editor.scene.selection.edges = edges.clone(),
+                Mode::Edge => app.editor.scene.selection.edges = edges.clone().into(),
                 Mode::Item => unreachable!(),
             }
             measure(&format!("{label}/cpu_frame_{mode:?}_all"), || {
@@ -440,14 +440,14 @@ fn viewport_frame_large_mesh() {
     let ctx = Context::default();
     theme::install(&ctx);
     let size = vec2(1440., 900.);
-    super::tests::draw(&mut a, &ctx, size, vec![]);
+    crate::tests::draw(&mut a, &ctx, size, vec![]);
     let viewport = a.viewport_rect.center();
     let mut flip = false;
     a.force_resident = true;
     measure("viewport/frame_16k_quads_resident", || {
         flip = !flip;
         let p = viewport + vec2(if flip { 3. } else { -3. }, 0.);
-        black_box(super::tests::draw(
+        black_box(crate::tests::draw(
             &mut a,
             &ctx,
             size,
@@ -461,7 +461,7 @@ fn viewport_frame_large_mesh() {
     measure("viewport/frame_16k_quads_vertex_mode_resident", || {
         flip = !flip;
         let p = viewport + vec2(if flip { 3. } else { -3. }, 0.);
-        black_box(super::tests::draw(
+        black_box(crate::tests::draw(
             &mut a,
             &ctx,
             size,
@@ -472,15 +472,15 @@ fn viewport_frame_large_mesh() {
     let mut pick = 0u32;
     measure("viewport/frame_16k_quads_vertex_select_resident", || {
         pick = (pick + 1) % 100;
-        a.editor.scene.selection.vertices = vec![pick];
-        black_box(super::tests::draw(&mut a, &ctx, size, vec![]));
+        a.editor.scene.selection.vertices = vec![pick].into();
+        black_box(crate::tests::draw(&mut a, &ctx, size, vec![]));
     });
     a.editor.scene.selection.vertices.clear();
     a.force_resident = false;
     measure("viewport/frame_16k_quads_vertex_mode", || {
         flip = !flip;
         let p = viewport + vec2(if flip { 3. } else { -3. }, 0.);
-        black_box(super::tests::draw(
+        black_box(crate::tests::draw(
             &mut a,
             &ctx,
             size,
@@ -492,7 +492,7 @@ fn viewport_frame_large_mesh() {
     measure("viewport/frame_16k_quads_edge_mode_resident", || {
         flip = !flip;
         let p = viewport + vec2(if flip { 3. } else { -3. }, 0.);
-        black_box(super::tests::draw(
+        black_box(crate::tests::draw(
             &mut a,
             &ctx,
             size,
@@ -513,7 +513,7 @@ fn viewport_frame_large_mesh() {
         let mut mesh = (*base).clone();
         mesh.vertices[100].z += step as f64 * 1e-4;
         a.editor.scene.active_mut().unwrap().mesh = mesh.into();
-        black_box(super::tests::draw(&mut a, &ctx, size, vec![]));
+        black_box(crate::tests::draw(&mut a, &ctx, size, vec![]));
     });
     a.force_resident = false;
     a.editor.scene.active_mut().unwrap().mesh = base;
@@ -530,7 +530,7 @@ fn viewport_frame_large_mesh() {
         // Move the pointer so each frame does its rollover pick too.
         flip = !flip;
         let p = viewport + vec2(if flip { 3. } else { -3. }, 0.);
-        black_box(super::tests::draw(
+        black_box(crate::tests::draw(
             &mut a,
             &ctx,
             size,
@@ -542,14 +542,14 @@ fn viewport_frame_large_mesh() {
     a.run(Command::ToggleSubdivision(
         operandi_core::subdivision::Toggle::CatmullClark,
     ));
-    super::tests::draw(&mut a, &ctx, size, vec![]);
+    crate::tests::draw(&mut a, &ctx, size, vec![]);
     // Geometry kept on the graphics card: the CPU work left per frame
     // (camera, rollover, overlays); uploads happen only on change.
     a.force_resident = true;
     measure("viewport/frame_16k_quads_subdivided_resident", || {
         flip = !flip;
         let p = viewport + vec2(if flip { 3. } else { -3. }, 0.);
-        black_box(super::tests::draw(
+        black_box(crate::tests::draw(
             &mut a,
             &ctx,
             size,
@@ -560,7 +560,7 @@ fn viewport_frame_large_mesh() {
     measure("viewport/frame_16k_quads_subdivided", || {
         flip = !flip;
         let p = viewport + vec2(if flip { 3. } else { -3. }, 0.);
-        black_box(super::tests::draw(
+        black_box(crate::tests::draw(
             &mut a,
             &ctx,
             size,
@@ -608,12 +608,12 @@ fn move_drag_subdivided() {
     let ctx = Context::default();
     theme::install(&ctx);
     let size = vec2(1440., 900.);
-    super::tests::draw(&mut a, &ctx, size, vec![]);
+    crate::tests::draw(&mut a, &ctx, size, vec![]);
     a.run(Command::Mode(Mode::Vertex));
-    a.editor.scene.selection.vertices = vec![n * (n + 1) / 2 + n / 2];
+    a.editor.scene.selection.vertices = vec![n * (n + 1) / 2 + n / 2].into();
     a.activate(Tool::Move);
     for _ in 0..2 {
-        super::tests::draw(&mut a, &ctx, size, vec![]);
+        crate::tests::draw(&mut a, &ctx, size, vec![]);
     }
     let r = a.viewport_rect;
     let start = (0..300)
@@ -621,13 +621,13 @@ fn move_drag_subdivided() {
         .map(|(x, y)| r.center() + vec2(x as f32 * 2. - 300., y as f32 * 2. - 300.))
         .find(|&p| a.handle_hit(p, r).is_some())
         .expect("a Move handle on screen");
-    super::tests::draw(
+    crate::tests::draw(
         &mut a,
         &ctx,
         size,
         vec![
             Event::PointerMoved(start),
-            super::tests::pointer(start, true, Modifiers::NONE),
+            crate::tests::pointer(start, true, Modifiers::NONE),
         ],
     );
     let picked = a.editor.scene.selection.vertices[0] as usize;
@@ -637,7 +637,7 @@ fn move_drag_subdivided() {
     measure("drag/move_point_16k_quads_subdivided", || {
         step += 1.;
         let p = start + vec2((step % 40.) * 0.7, (step % 40.) * -0.5);
-        black_box(super::tests::draw(
+        black_box(crate::tests::draw(
             &mut a,
             &ctx,
             size,
@@ -686,7 +686,7 @@ fn item_move_drag_large() {
     let full_frame = |a: &mut Operandi, events: Vec<Event>| {
         a.frame_stats.begin();
         a.poll_import();
-        super::tests::draw(a, &ctx, size, events);
+        crate::tests::draw(a, &ctx, size, events);
         a.keep_utility_exclusive();
         a.keep_draw_valid();
         black_box(a.menu_model(&ctx));
@@ -711,7 +711,7 @@ fn item_move_drag_large() {
         &mut a,
         vec![
             Event::PointerMoved(start),
-            super::tests::pointer(start, true, Modifiers::NONE),
+            crate::tests::pointer(start, true, Modifiers::NONE),
         ],
     );
     let before = a.editor.scene.active().unwrap().transform.clone();
@@ -810,7 +810,7 @@ fn item_move_drag_gpu() {
         .unwrap_or(0);
     a.run(Command::Mode(Mode::Vertex));
     for k in 0..history {
-        a.editor.scene.selection.vertices = vec![(k * 37 % 18000) as u32];
+        a.editor.scene.selection.vertices = vec![(k * 37 % 18000) as u32].into();
         a.activate(Tool::Move);
         let mut p = a.editor.session.live.as_ref().unwrap().params.clone();
         p.delta.z = 0.001;
@@ -830,7 +830,7 @@ fn item_move_drag_gpu() {
         ctx.data_mut(|d| d.insert_temp(Id::new("simulation-scale"), scale));
     }
     let frame = |a: &mut Operandi, events: Vec<Event>| {
-        black_box(super::tests::draw(a, &ctx, size, events));
+        black_box(crate::tests::draw(a, &ctx, size, events));
         let _ = device.poll(egui_wgpu::wgpu::PollType::wait_indefinitely());
     };
     frame(&mut a, vec![]);
@@ -853,7 +853,7 @@ fn item_move_drag_gpu() {
         &mut a,
         vec![
             Event::PointerMoved(start),
-            super::tests::pointer(start, true, Modifiers::NONE),
+            crate::tests::pointer(start, true, Modifiers::NONE),
         ],
     );
     let builds = a.resident_cache.builds();
@@ -872,7 +872,7 @@ fn item_move_drag_gpu() {
     let end = start + vec2((step % 40.) * 0.7, (step % 40.) * -0.5);
     frame(
         &mut a,
-        vec![super::tests::pointer(end, false, Modifiers::NONE)],
+        vec![crate::tests::pointer(end, false, Modifiers::NONE)],
     );
     let off = (0..200)
         .map(|k| r.left_top() + vec2(40. + k as f32 * 5., 60. + k as f32 * 3.))
@@ -882,7 +882,7 @@ fn item_move_drag_gpu() {
         &mut a,
         vec![
             Event::PointerMoved(off),
-            super::tests::pointer(off, true, Modifiers::NONE),
+            crate::tests::pointer(off, true, Modifiers::NONE),
         ],
     );
     let (builds, surfaces) = (a.resident_cache.builds(), a.surface_cache.builds());
@@ -1000,7 +1000,7 @@ fn item_move_drag_scene_file() {
     let full_frame = |a: &mut Operandi, events: Vec<Event>| {
         a.frame_stats.begin();
         a.poll_import();
-        super::tests::draw(a, &ctx, size, events);
+        crate::tests::draw(a, &ctx, size, events);
         a.keep_utility_exclusive();
         a.keep_draw_valid();
         black_box(a.menu_model(&ctx));
@@ -1073,7 +1073,7 @@ fn item_move_drag_scene_file() {
             &mut a,
             vec![
                 Event::PointerMoved(start),
-                super::tests::pointer(start, true, Modifiers::NONE),
+                crate::tests::pointer(start, true, Modifiers::NONE),
             ],
         );
         println!("press: dragging {}", a.navigation.is_some());
@@ -1089,7 +1089,7 @@ fn item_move_drag_scene_file() {
         let end = start + vec2((step % 40.) * 0.7, (step % 40.) * -0.5);
         full_frame(
             &mut a,
-            vec![super::tests::pointer(end, false, Modifiers::NONE)],
+            vec![crate::tests::pointer(end, false, Modifiers::NONE)],
         );
     } else {
         println!("no Move handle found on screen");
@@ -1140,11 +1140,11 @@ fn tweak_drag_subdivided() {
     let ctx = Context::default();
     theme::install(&ctx);
     let size = vec2(1440., 900.);
-    super::tests::draw(&mut a, &ctx, size, vec![]);
+    crate::tests::draw(&mut a, &ctx, size, vec![]);
     a.run(Command::Mode(Mode::Vertex));
     a.activate(Tool::Tweak);
     for _ in 0..2 {
-        super::tests::draw(&mut a, &ctx, size, vec![]);
+        crate::tests::draw(&mut a, &ctx, size, vec![]);
     }
     let r = a.viewport_rect;
     let mid = (n / 2) * (n + 1) + n / 2;
@@ -1160,28 +1160,28 @@ fn tweak_drag_subdivided() {
         .unwrap()
         .0;
     // Pointer resting on the mesh: redraws reuse the hover pick.
-    super::tests::draw(&mut a, &ctx, size, vec![Event::PointerMoved(start)]);
+    crate::tests::draw(&mut a, &ctx, size, vec![Event::PointerMoved(start)]);
     measure("idle/tweak_16k_quads_subdivided", || {
-        black_box(super::tests::draw(&mut a, &ctx, size, vec![]));
+        black_box(crate::tests::draw(&mut a, &ctx, size, vec![]));
     });
     let mut hover_step = 0f32;
     measure("hover/tweak_16k_quads_subdivided", || {
         hover_step += 1.;
         let p = start + vec2((hover_step % 40.) * 0.7, (hover_step % 40.) * -0.5);
-        black_box(super::tests::draw(
+        black_box(crate::tests::draw(
             &mut a,
             &ctx,
             size,
             vec![Event::PointerMoved(p)],
         ));
     });
-    super::tests::draw(
+    crate::tests::draw(
         &mut a,
         &ctx,
         size,
         vec![
             Event::PointerMoved(start),
-            super::tests::pointer(start, true, Modifiers::NONE),
+            crate::tests::pointer(start, true, Modifiers::NONE),
         ],
     );
     let builds = a.resident_cache.builds();
@@ -1191,7 +1191,7 @@ fn tweak_drag_subdivided() {
     measure("drag/tweak_point_16k_quads_subdivided", || {
         step += 1.;
         let p = start + vec2((step % 40.) * 0.7, (step % 40.) * -0.5);
-        black_box(super::tests::draw(
+        black_box(crate::tests::draw(
             &mut a,
             &ctx,
             size,
@@ -1209,24 +1209,24 @@ fn tweak_drag_subdivided() {
     // The same drag with a falloff (TWK-12): Range 0.05 m reaches about
     // six cells around the point, limited to its connected piece.
     let end = start + vec2((step % 40.) * 0.7, (step % 40.) * -0.5);
-    super::tests::draw(
+    crate::tests::draw(
         &mut a,
         &ctx,
         size,
-        vec![super::tests::pointer(end, false, Modifiers::NONE)],
+        vec![crate::tests::pointer(end, false, Modifiers::NONE)],
     );
     let mut p = a.editor.session.live.as_ref().unwrap().params.clone();
     p.tweak_options.range = 0.05;
     p.tweak_options.connect = operandi_core::TweakConnect::Connectivity;
     a.run(Command::Preview(p));
     let start = end;
-    super::tests::draw(
+    crate::tests::draw(
         &mut a,
         &ctx,
         size,
         vec![
             Event::PointerMoved(start),
-            super::tests::pointer(start, true, Modifiers::NONE),
+            crate::tests::pointer(start, true, Modifiers::NONE),
         ],
     );
     let full = a.subdivision_cache.full_builds();
@@ -1234,7 +1234,7 @@ fn tweak_drag_subdivided() {
     measure("drag/tweak_range_16k_quads_subdivided", || {
         step += 1.;
         let p = start + vec2((step % 40.) * 0.7, (step % 40.) * -0.5);
-        black_box(super::tests::draw(
+        black_box(crate::tests::draw(
             &mut a,
             &ctx,
             size,
@@ -1441,11 +1441,11 @@ fn tool_frames_subdivided() {
         a.run(Command::Mode(mode));
         let selection = &mut a.editor.scene.selection;
         match mode {
-            Mode::Polygon => selection.faces = vec![mid_face, mid_face + 1, mid_face + n],
-            Mode::Edge => selection.edges = vec![(mid_point, mid_point + 1)],
-            _ => selection.vertices = vec![mid_point],
+            Mode::Polygon => selection.faces = vec![mid_face, mid_face + 1, mid_face + n].into(),
+            Mode::Edge => selection.edges = vec![(mid_point, mid_point + 1)].into(),
+            _ => selection.vertices = vec![mid_point].into(),
         }
-        super::tests::draw(&mut a, &ctx, size, vec![]);
+        crate::tests::draw(&mut a, &ctx, size, vec![]);
         a.activate(tool);
         let Some(mut base) = a.editor.session.live.as_ref().map(|l| l.params.clone()) else {
             println!("PERF tool/{tool:?} not active: {}", a.status);
@@ -1457,7 +1457,7 @@ fn tool_frames_subdivided() {
                 element: operandi_core::TweakElement::Polygon(mid_face),
             });
         }
-        super::tests::draw(&mut a, &ctx, size, vec![]);
+        crate::tests::draw(&mut a, &ctx, size, vec![]);
         let builds = a.resident_cache.builds();
         let mut k = 0.;
         measure(&format!("tool/{tool:?}_16k_quads_subdivided"), || {
@@ -1465,7 +1465,7 @@ fn tool_frames_subdivided() {
             let mut p = base.clone();
             step(&mut p, k % 40. + 1.);
             a.run(Command::Preview(p));
-            black_box(super::tests::draw(&mut a, &ctx, size, vec![]));
+            black_box(crate::tests::draw(&mut a, &ctx, size, vec![]));
         });
         println!(
             "PERF tool/{tool:?} full_builds={} status={:?}",
@@ -1496,17 +1496,17 @@ fn paint_select_subdivided() {
         theme::install(&ctx);
         let size = vec2(1440., 900.);
         for _ in 0..2 {
-            super::tests::draw(&mut a, &ctx, size, vec![]);
+            crate::tests::draw(&mut a, &ctx, size, vec![]);
         }
         let r = a.viewport_rect;
         let start = r.center() - vec2(300., 0.);
-        super::tests::draw(
+        crate::tests::draw(
             &mut a,
             &ctx,
             size,
             vec![
                 Event::PointerMoved(start),
-                super::tests::pointer(start, true, Modifiers::NONE),
+                crate::tests::pointer(start, true, Modifiers::NONE),
             ],
         );
         let builds = a.resident_cache.builds();
@@ -1517,7 +1517,7 @@ fn paint_select_subdivided() {
                 step += 1.;
                 // A diagonal sweep, so most frames reach a new component.
                 let p = start + vec2((step * 40.) % 600., (step * 17.) % 300.);
-                black_box(super::tests::draw(
+                black_box(crate::tests::draw(
                     &mut a,
                     &ctx,
                     size,
@@ -1584,7 +1584,7 @@ fn whole_mesh_move_drag_gpu() {
     theme::install(&ctx);
     let size = vec2(1440., 900.);
     let frame = |a: &mut Operandi, events: Vec<Event>| {
-        black_box(super::tests::draw(a, &ctx, size, events));
+        black_box(crate::tests::draw(a, &ctx, size, events));
         let _ = device.poll(egui_wgpu::wgpu::PollType::wait_indefinitely());
     };
     frame(&mut a, vec![]);
@@ -1602,7 +1602,7 @@ fn whole_mesh_move_drag_gpu() {
         &mut a,
         vec![
             Event::PointerMoved(start),
-            super::tests::pointer(start, true, Modifiers::NONE),
+            crate::tests::pointer(start, true, Modifiers::NONE),
         ],
     );
     let (builds, patches) = (a.resident_cache.builds(), a.resident_cache.patches());
@@ -1663,27 +1663,27 @@ fn uv_tool_frames_subdivided() {
         ));
         a.force_resident = true;
         a.run(Command::Mode(Mode::Polygon));
-        a.editor.scene.selection.faces = vec![mid_face, mid_face + 1, mid_face + n];
+        a.editor.scene.selection.faces = vec![mid_face, mid_face + 1, mid_face + n].into();
         // The UV layout: a UV view beside a Perspective view showing the
         // Checker, so the 3D surface's UVs change every frame too.
         if layout {
             a.execute("layout.restore UV");
             a.display.settings.drawing.checker = true;
             for _ in 0..2 {
-                super::tests::draw(&mut a, &ctx, size, vec![]);
+                crate::tests::draw(&mut a, &ctx, size, vec![]);
             }
         } else {
             a.toggle_uv_view();
         }
         let tag = if layout { "uv_layout" } else { "uv" };
-        super::tests::draw(&mut a, &ctx, size, vec![]);
+        crate::tests::draw(&mut a, &ctx, size, vec![]);
         a.activate(tool);
         a.run(Command::UvToolSpace(Some(None)));
         let Some(base) = a.editor.session.live.as_ref().map(|l| l.params.clone()) else {
             println!("PERF {tag}/{tool:?} not active: {}", a.status);
             continue;
         };
-        super::tests::draw(&mut a, &ctx, size, vec![]);
+        crate::tests::draw(&mut a, &ctx, size, vec![]);
         let builds = a.resident_cache.builds();
         let mut k = 0.;
         measure(&format!("{tag}/{tool:?}_16k_quads_subdivided"), || {
@@ -1694,7 +1694,7 @@ fn uv_tool_frames_subdivided() {
             p.uv = space;
             step(&mut p, k % 40. + 1.);
             a.run(Command::Preview(p));
-            black_box(super::tests::draw(&mut a, &ctx, size, vec![]));
+            black_box(crate::tests::draw(&mut a, &ctx, size, vec![]));
         });
         println!(
             "PERF {tag}/{tool:?} full_builds={} status={:?}",
@@ -1773,7 +1773,7 @@ fn camera_view_navigation() {
     a.frame(false);
     let full_frame = |a: &mut Operandi, events: Vec<Event>, mods: Modifiers| {
         a.frame_stats.begin();
-        super::tests::draw_held(a, &ctx, size, events, mods);
+        crate::tests::draw_held(a, &ctx, size, events, mods);
         a.keep_utility_exclusive();
         a.keep_draw_valid();
         black_box(a.menu_model(&ctx));
@@ -1802,7 +1802,7 @@ fn camera_view_navigation() {
             a,
             vec![
                 Event::PointerMoved(c),
-                super::tests::pointer(c, true, Modifiers::ALT),
+                crate::tests::pointer(c, true, Modifiers::ALT),
             ],
             Modifiers::ALT,
         );
@@ -1824,7 +1824,7 @@ fn camera_view_navigation() {
         );
         full_frame(
             a,
-            vec![super::tests::pointer(c, false, Modifiers::ALT)],
+            vec![crate::tests::pointer(c, false, Modifiers::ALT)],
             Modifiers::NONE,
         );
         full_frame(a, vec![], Modifiers::NONE);

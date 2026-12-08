@@ -14,15 +14,15 @@
 //! A command added to the registry is covered the day it lands. Failures
 //! known today are listed in `KNOWN` with what goes wrong; the test also
 //! fails when one of them starts passing, so the list only shrinks.
-use super::tests::box_app;
-use super::*;
+use crate::tests::box_app;
+use crate::*;
 use operandi_core::persistence;
 use std::collections::BTreeSet;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 /// The starting states every command is tried in.
 #[derive(Clone, Copy, Debug)]
-pub(super) enum Setup {
+pub(crate) enum Setup {
     Polygons,
     Edges,
     Points,
@@ -33,7 +33,7 @@ pub(super) enum Setup {
 }
 
 impl Setup {
-    pub(super) const ALL: [Setup; 4] =
+    pub(crate) const ALL: [Setup; 4] =
         [Setup::Polygons, Setup::Edges, Setup::Points, Setup::Nothing];
 
     fn name(self) -> &'static str {
@@ -50,10 +50,10 @@ impl Setup {
     /// polygons that share an edge, two opposite edges of one polygon, or
     /// the two ends of one edge, so commands that need neighbours or a
     /// pair have something to work on.
-    pub(super) fn app(self) -> Operandi {
+    pub(crate) fn app(self) -> Operandi {
         let mut a = box_app();
         if let Setup::Patch = self {
-            super::patch_safety_tests::add_live_patch(&mut a);
+            crate::patch_safety_tests::add_live_patch(&mut a);
             return a;
         }
         let mesh = &a.editor.scene.active().unwrap().mesh;
@@ -76,13 +76,13 @@ impl Setup {
         selection.edges.clear();
         selection.vertices.clear();
         match self {
-            Setup::Polygons => selection.faces = vec![0, neighbour],
+            Setup::Polygons => selection.faces = vec![0, neighbour].into(),
             Setup::Edges => {
                 // Edges are stored low index first.
                 let edge = |p: u32, q: u32| (p.min(q), p.max(q));
-                selection.edges = vec![edge(f[0], f[1]), edge(f[2], f[3])]
+                selection.edges = vec![edge(f[0], f[1]), edge(f[2], f[3])].into()
             }
-            Setup::Points => selection.vertices = vec![f[0], f[1]],
+            Setup::Points => selection.vertices = vec![f[0], f[1]].into(),
             Setup::Nothing | Setup::Patch => {}
         }
         a
@@ -92,7 +92,7 @@ impl Setup {
 /// Closes the result windows some commands leave open (Align, Unify, Set
 /// Material, Scale Offset), as a person clicking OK would. While one is
 /// open every other command, Undo included, is refused.
-pub(super) fn close_result_windows(a: &mut Operandi) {
+pub(crate) fn close_result_windows(a: &mut Operandi) {
     a.align_notice = None;
     a.unify = None;
     a.unify_count = None;
@@ -101,13 +101,13 @@ pub(super) fn close_result_windows(a: &mut Operandi) {
 }
 
 /// The scene as it would be saved.
-pub(super) fn saved(a: &Operandi) -> Vec<u8> {
+pub(crate) fn saved(a: &Operandi) -> Vec<u8> {
     persistence::encode(&a.editor.scene).expect("scene encodes")
 }
 
 /// The commands the contract applies to: undoable scene edits that run
 /// from a typed line, without a window, dialog or interactive tool.
-pub(super) fn commands() -> Vec<(&'static str, String)> {
+pub(crate) fn commands() -> Vec<(&'static str, String)> {
     command_handlers::registry()
         .iter()
         .map(|c| &c.entry)
@@ -121,7 +121,7 @@ pub(super) fn commands() -> Vec<(&'static str, String)> {
 
 /// Which saved parts of two scenes differ, for the failure message:
 /// top-level fields, and per item the fields that changed.
-pub(super) fn differences(a: &operandi_core::Scene, b: &operandi_core::Scene) -> String {
+pub(crate) fn differences(a: &operandi_core::Scene, b: &operandi_core::Scene) -> String {
     use serde_json::Value;
     let (Ok(Value::Object(x)), Ok(Value::Object(y))) =
         (serde_json::to_value(a), serde_json::to_value(b))
@@ -162,7 +162,7 @@ pub(super) fn differences(a: &operandi_core::Scene, b: &operandi_core::Scene) ->
 /// expects, so a command listed for one problem can't hide a different,
 /// worse one behind it, such as a panic or a broken Undo (Astra P4-001).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Broken {
+pub(crate) enum Broken {
     Panics,
     InvalidMesh,
     ExtraSteps,
@@ -175,7 +175,7 @@ pub(super) enum Broken {
 
 /// One broken promise: its kind and what happened.
 #[derive(Debug)]
-pub(super) struct Failure {
+pub(crate) struct Failure {
     pub kind: Broken,
     pub text: String,
 }
@@ -196,7 +196,7 @@ impl std::fmt::Display for Failure {
 }
 
 /// How one `name setup` result compares with the known-failure lists.
-pub(super) enum Verdict {
+pub(crate) enum Verdict {
     Fine,
     /// A new failure, or a known command failing in a different way.
     Broken(String),
@@ -204,7 +204,7 @@ pub(super) enum Verdict {
     Stale,
 }
 
-pub(super) fn judge(
+pub(crate) fn judge(
     key: &str,
     line: &str,
     result: std::result::Result<bool, Failure>,
@@ -225,8 +225,11 @@ pub(super) fn judge(
 /// What broke, as one `name setup: problem` line. Undo and redo are
 /// compared on the whole scene in memory (hidden elements too); save and
 /// reopen on the saved bytes.
-pub(super) fn check(line: &str, setup: Setup) -> std::result::Result<bool, Failure> {
-    let mut a = setup.app();
+pub(crate) fn check(line: &str, setup: Setup) -> std::result::Result<bool, Failure> {
+    check_with_app(line, setup.app())
+}
+
+fn check_with_app(line: &str, mut a: Operandi) -> std::result::Result<bool, Failure> {
     let before = a.editor.scene.clone();
     let steps = a.editor.history.undo.len();
     let ran = catch_unwind(AssertUnwindSafe(|| {
@@ -313,9 +316,40 @@ pub(super) fn check(line: &str, setup: Setup) -> std::result::Result<bool, Failu
     Ok(true)
 }
 
+/// Work Plane actions resolve viewport context, then dispatch an undoable
+/// edit. They are UI-class registry entries, so test them with a live
+/// camera and a pointer over a surface in addition to the sweep below.
+#[test]
+fn work_plane_ui_commands_meet_the_edit_contract() {
+    for line in [
+        "operandi.workPlane.alignToGeometry",
+        "operandi.workPlane.alignToSelection",
+        "operandi.workPlane.alignToView",
+        "operandi.workPlane.offsetToSurface",
+        "operandi.workPlane.walk out",
+        "operandi.workPlane.rotate x 90",
+        "operandi.workPlane.offset y 2.5",
+        "operandi.workPlane.edit 3 4 5 30 40 50",
+        "operandi.workPlane.reset",
+        "Rotate Work Plane X",
+        "Rotate Work Plane Z",
+        "Walk Work Plane Out",
+        "Walk Work Plane In",
+    ] {
+        let mut app = Setup::Polygons.app();
+        app.camera.view = View::Front;
+        app.nav_pointer = Some(app.nav_rect().center());
+        app.execute("operandi.workPlane.edit 1 2 3 0 20 0");
+        assert!(
+            check_with_app(line, app).unwrap_or_else(|error| panic!("{line}: {error}")),
+            "{line} changed nothing"
+        );
+    }
+}
+
 /// Known failures as `"<command> <setup>"`, with what goes wrong. Fix the
 /// command and delete its line; the test says when a line is stale.
-pub(super) const KNOWN: &[(&str, Broken, &str)] = &[
+pub(crate) const KNOWN: &[(&str, Broken, &str)] = &[
     (
         "Vertices polygons",
         Broken::ChangeWithoutStep,
@@ -464,7 +498,7 @@ fn saving_twice_gives_the_same_bytes() {
 
 /// Commands too slow in a debug build to try in every setup (uv.pack
 /// takes ~5 s on the box); they run in the Polygons setup only.
-pub(super) const SLOW: &[&str] = &["uv.pack"];
+pub(crate) const SLOW: &[&str] = &["uv.pack"];
 
 /// Every fourth command from `part`, in every setup.
 fn sweep(part: usize) {

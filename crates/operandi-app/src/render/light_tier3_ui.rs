@@ -3,9 +3,9 @@
 //! Importance (LP-18), the light material's Enable / Blend Mode / Opacity /
 //! Affect Subsurface and image layers (LM-01..04, LM-15), and Physical Sun's
 //! Gamma and Store Location (LP-SUN-07, LP-SUN-13).
-use super::camera_light_ui::{Mark, ring};
-use super::*;
+use crate::camera_light_ui::{Mark, ring};
 use crate::unavailable::Gate;
+use crate::*;
 use operandi_core::camera_light::{
     LayerEdit, LightBlend, LightEdit, LightKind, LightSettings, VolumetricEdit, Volumetrics,
 };
@@ -53,7 +53,7 @@ impl SunLocations {
 
 /// Dome light (LP-DM-01): a wire dome (half sphere) above its centre,
 /// Display Size metres across.
-pub(super) fn dome_marks(world: glam::DMat4, light: &LightSettings) -> Vec<Mark> {
+pub(crate) fn dome_marks(world: glam::DMat4, light: &LightSettings) -> Vec<Mark> {
     let r = light.stored.display_size.max(0.05) * 0.5;
     // `ring` draws in local XY: the equator lies flat (XZ), arcs stand up.
     let flat = world * glam::DMat4::from_rotation_x(std::f64::consts::FRAC_PI_2);
@@ -77,7 +77,7 @@ impl Operandi {
     }
 
     /// LP-18 Importance and LP-22 LPE Label (kinds with the Visible rows).
-    pub(super) fn importance_and_lpe_rows(&mut self, ui: &mut Ui, id: u64, l: &LightSettings) {
+    pub(crate) fn importance_and_lpe_rows(&mut self, ui: &mut Ui, id: u64, l: &LightSettings) {
         self.locator_number(
             ui,
             id,
@@ -115,7 +115,7 @@ impl Operandi {
     }
 
     /// LP-40..44 and LM-30..33. Rows grey while Volumetrics is off.
-    pub(super) fn volumetric_rows(&mut self, ui: &mut Ui, id: u64, l: &LightSettings) {
+    pub(crate) fn volumetric_rows(&mut self, ui: &mut Ui, id: u64, l: &LightSettings) {
         let v = l
             .volumetrics
             .clone()
@@ -231,7 +231,7 @@ impl Operandi {
     }
 
     /// LM-01..04, LM-15 and the light material's image layers.
-    pub(super) fn light_material_extra_rows(&mut self, ui: &mut Ui, id: u64, l: &LightSettings) {
+    pub(crate) fn light_material_extra_rows(&mut self, ui: &mut Ui, id: u64, l: &LightSettings) {
         let mut enabled = l.stored.material_enabled;
         self.probe_light_row(&Command::EditLight {
             item: id,
@@ -367,7 +367,7 @@ impl Operandi {
     }
 
     /// LP-SUN-07 Gamma (saved; see LPROP-Q23) and LP-SUN-13 Store Location.
-    pub(super) fn sun_extra_rows(&mut self, ui: &mut Ui, id: u64, l: &LightSettings) {
+    pub(crate) fn sun_extra_rows(&mut self, ui: &mut Ui, id: u64, l: &LightSettings) {
         let sun = l.sun.clone();
         self.locator_number(
             ui,
@@ -453,7 +453,7 @@ impl Operandi {
     }
 
     /// LP-SUN-13: save a place in the user's preferences (not an undo step).
-    pub(super) fn store_sun_location(&mut self, place: StoredLocation) {
+    pub(crate) fn store_sun_location(&mut self, place: StoredLocation) {
         let name = place.name.clone();
         self.sun_locations.store(place);
         self.status = match self
@@ -466,7 +466,7 @@ impl Operandi {
     }
 
     /// An image chosen for a new light-material layer.
-    pub(super) fn light_layer_chosen(&mut self, item: u64, path: std::path::PathBuf) {
+    pub(crate) fn light_layer_chosen(&mut self, item: u64, path: std::path::PathBuf) {
         let key = path.to_string_lossy().into_owned();
         if self.run_ok(Command::EditLight {
             item,

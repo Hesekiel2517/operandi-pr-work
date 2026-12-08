@@ -1,0 +1,22 @@
+//! The `rigging` area (docs/CODEMAP.md). Its files used to be included
+//! from the crate root with `#[path]`; the root re-exports them, so
+//! `crate::<module>` paths still work.
+
+pub(crate) mod acs3_resolution_field;
+pub(crate) mod acs3_space_field;
+pub(crate) mod auto_rig_files_ui;
+pub(crate) mod bind_dialog_ui;
+pub(crate) mod bind_map_dialog_ui;
+pub(crate) mod character_rig_ui;
+pub(crate) mod influence_dialog_ui;
+pub(crate) mod muscle_live_ui;
+pub(crate) mod pose_tool_ui;
+#[cfg(test)]
+pub(crate) mod rig_tab_tests;
+#[cfg(test)]
+pub(crate) mod rig_ui_tests;
+pub(crate) mod rig_user_channels_ui;
+pub(crate) mod schematic_ui;
+#[cfg(test)]
+pub(crate) mod skeleton_tool_tests;
+pub(crate) mod skeleton_tool_ui;

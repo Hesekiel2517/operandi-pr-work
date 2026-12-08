@@ -275,6 +275,21 @@ impl Operandi {
             _ => 2,
         };
         let mut p = session.requested.clone();
+        // #42: Torus and Capsule show the footprint their radii take: the
+        // ring is round, the Capsule's base follows each in-plane size
+        // without Ctrl.
+        let capsule_flat = matches!(p, ShapeParameters::Capsule(_)) && !uniform;
+        if matches!(p, ShapeParameters::Torus(_) | ShapeParameters::Capsule(_)) {
+            self.note_radius_drag(if capsule_flat {
+                crate::radius_feedback::RadiusFeedback {
+                    anchor,
+                    center: anchor,
+                    radius: crate::session_draw::flat_extent(anchor, q, normal),
+                }
+            } else {
+                crate::radius_feedback::RadiusFeedback::round(anchor, size, normal)
+            });
+        }
         // Without Ctrl, Torus and Capsule start as a flat base on the plane
         // centred on the press (drag-creation-2026-11-06; `session_draw`).
         if !uniform {

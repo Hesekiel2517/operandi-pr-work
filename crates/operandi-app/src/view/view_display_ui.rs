@@ -1,12 +1,12 @@
 //! The view header's Display menu and the viewport preset dialogs
 //! (view_display.rs holds the settings and their rules).
-use super::*;
 use crate::unavailable::Gate;
+use crate::*;
 use view_display::{Group, Include, ShowVertices, Style};
 
 /// Save Viewport Preset… or Delete Preset…, in the shared form dialog
 /// (UIC-80..99).
-pub(super) struct PresetDialog {
+pub(crate) struct PresetDialog {
     save: bool,
     /// Delete: the saved presets listed when it opened.
     names: Vec<String>,
@@ -27,7 +27,7 @@ fn save_rows() -> Vec<form::Row> {
 impl Operandi {
     /// Save Viewport Preset… (the viewport menu and Viewport Properties'
     /// Presets menu).
-    pub(super) fn open_save_viewport_preset(&mut self) {
+    pub(crate) fn open_save_viewport_preset(&mut self) {
         self.preset_dialog = Some(PresetDialog {
             save: true,
             names: Vec::new(),
@@ -39,12 +39,12 @@ impl Operandi {
     /// The look the view draws an item with (its group, with the view's
     /// overrides); `None` when the view hides it.
     #[cfg(test)]
-    pub(super) fn item_look(&self, id: u64) -> Option<Group> {
+    pub(crate) fn item_look(&self, id: u64) -> Option<Group> {
         self.item_look_as(id, self.editor.scene.is_active_mesh(id))
     }
     /// `item_look` with the item's activeness already known
     /// (`Scene::active_item_set`), for loops over every item.
-    pub(super) fn item_look_as(&self, id: u64, active: bool) -> Option<Group> {
+    pub(crate) fn item_look_as(&self, id: u64, active: bool) -> Option<Group> {
         let selection = &self.editor.scene.selection;
         if self
             .editor
@@ -65,7 +65,7 @@ impl Operandi {
     /// Show Meshes off: no mesh item draws (cameras, lights and backdrops
     /// have their own switches). Both drawing paths ask (#57: the
     /// graphics-card path didn't, so the switch did nothing there).
-    pub(super) fn show_meshes_hides(&self, item: &operandi_core::Item) -> bool {
+    pub(crate) fn show_meshes_hides(&self, item: &operandi_core::Item) -> bool {
         !self.display.settings.drawing.meshes
             && item.camera.is_none()
             && item.light.is_none()
@@ -75,7 +75,7 @@ impl Operandi {
     /// An item's plain wire colour on the CPU drawing paths, as the GPU
     /// path's Look picks it (ViewDisplay::plain_wire_color), else the
     /// theme's Wireframe.
-    pub(super) fn plain_wire_as(&self, active: bool) -> Color32 {
+    pub(crate) fn plain_wire_as(&self, active: bool) -> Color32 {
         self.display
             .plain_wire_color(active)
             .unwrap_or_else(theme::viewport::wireframe)
@@ -83,13 +83,13 @@ impl Operandi {
 
     /// The view's active meshes draw as Wireframe (wider wire, lasso
     /// selects through).
-    pub(super) fn wireframe_view(&self) -> bool {
+    pub(crate) fn wireframe_view(&self) -> bool {
         self.display.settings.active.style == Style::Wireframe
     }
 
     /// Display: styles (the active meshes'), toggles, then presets.
     /// Returns the Display button's rect.
-    pub(super) fn display_menu(&mut self, ui: &mut Ui) -> Rect {
+    pub(crate) fn display_menu(&mut self, ui: &mut Ui) -> Rect {
         let presets = self.view_presets.all();
         // The button names this view's active-mesh style and is as wide as
         // the longest style name, so it doesn't jump when the style changes.
@@ -105,11 +105,24 @@ impl Operandi {
             })
             .fold(0., f32::max);
         let padding = ui.spacing().button_padding.x * 2.;
-        let button = Button::new(self.display.menu_label()).min_size(vec2(widest + padding, 0.));
-        let tip = format!(
-            "Shading style for this view's active meshes: {} (inactive meshes: Viewport Properties)",
-            self.display.settings.active.style.label()
-        );
+        // Hydra H4: the Storm mode names the renderer on the button.
+        let storm = crate::storm_view::available();
+        let storm_on = self.storm_on(self.active_view);
+        let storm_label = storm.as_ref().map(crate::storm_view::short_label);
+        let shown = match (&storm_label, storm_on) {
+            (Some(name), true) => name.clone(),
+            _ => self.display.menu_label().to_owned(),
+        };
+        let button = Button::new(shown).min_size(vec2(widest + padding, 0.));
+        let tip = match (&storm_label, storm_on) {
+            (Some(name), true) => {
+                format!("This view is drawn live by {name} (Hydra); pick a style to go back")
+            }
+            _ => format!(
+                "Shading style for this view's active meshes: {} (inactive meshes: Viewport Properties)",
+                self.display.settings.active.style.label()
+            ),
+        };
         let response = egui::containers::menu::MenuButton::from_button(button).ui(ui, |ui| {
             ui.set_min_width(240.);
             // VP-30..34: only the display styles, no active/inactive split;
@@ -119,7 +132,7 @@ impl Operandi {
             for style in Style::ALL {
                 let text = format!(
                     "{} {}",
-                    if style == active { "✔" } else { "   " },
+                    if style == active && !storm_on { "✔" } else { "   " },
                     style.label()
                 );
                 if ui
@@ -127,8 +140,29 @@ impl Operandi {
                     .on_hover_text("This view's active meshes")
                     .clicked()
                 {
+                    // A style takes the view back from Storm.
+                    self.set_storm(false);
                     self.display.set_style(style, false);
                     self.status = format!("Shading style: {}", style.label());
+                    ui.close();
+                }
+            }
+            // Hydra H4: Storm draws the whole view, so it sits after the
+            // styles, one more choice of the same group (UIC-24: the
+            // ticked entry is the view's look). Left out where the Hydra
+            // kit is off or can't run (UIC-117's exception for what isn't
+            // built for this computer).
+            if let Some(name) = &storm_label {
+                ui.separator();
+                let text = format!("{} {name}", if storm_on { "✔" } else { "   " });
+                if ui
+                    .add(Button::new(text).frame(false))
+                    .on_hover_text(format!(
+                        "Draw this view live with {name}, the Hydra kit's renderer: real materials and the environment's light, Operandi's grid, selection and handles on top. Shadows and bounced light: use Cycles"
+                    ))
+                    .clicked()
+                {
+                    self.set_storm(true);
                     ui.close();
                 }
             }
@@ -230,7 +264,7 @@ impl Operandi {
         rect
     }
 
-    pub(super) fn preset_dialog_window(&mut self, ctx: &Context) {
+    pub(crate) fn preset_dialog_window(&mut self, ctx: &Context) {
         let Some(mut dialog) = self.preset_dialog.take() else {
             return;
         };

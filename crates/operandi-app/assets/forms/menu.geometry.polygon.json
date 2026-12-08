@@ -45,6 +45,11 @@
       "shortcut": "Auto Part by Distance..."
     },
     {
+      "command": "Straight Skeleton...",
+      "label": "Straight Skeleton...",
+      "shortcut": "Straight Skeleton..."
+    },
+    {
       "command": "Detriangulate",
       "label": "Detriangulate...",
       "shortcut": "Detriangulate"

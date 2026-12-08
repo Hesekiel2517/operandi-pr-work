@@ -89,7 +89,7 @@ fn face(vertices: Vec<u32>) -> Face {
 
 /// An n × n grid of quads, bumped so no two points line up, with a
 /// pentagon and a triangle stitched onto one side.
-fn bumpy_grid(n: u32) -> Mesh {
+pub(super) fn bumpy_grid(n: u32) -> Mesh {
     let mut mesh = Mesh::default();
     for y in 0..=n {
         for x in 0..=n {

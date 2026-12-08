@@ -321,6 +321,13 @@ fn native_startup_opens_each_argument_once_in_order() {
         for name in files {
             a.open_next_document();
             if name.ends_with(".obj") {
+                // OK in the Import OBJ options (obj_import_dialog.rs).
+                let ask = a.obj_import.take().expect("OBJ asks its options");
+                a.execute(&crate::files::obj_import_dialog::command_line(
+                    &ask.path,
+                    ask.to,
+                    &ask.form.values,
+                ));
                 untitled += 1;
                 let want = if untitled == 1 {
                     "Untitled".into()

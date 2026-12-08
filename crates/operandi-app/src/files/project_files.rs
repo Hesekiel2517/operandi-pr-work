@@ -12,19 +12,19 @@ use operandi_core::project_paths::{self, Adopted};
 use std::path::{Path, PathBuf};
 
 /// Project folder kinds for added files.
-pub(super) const REFERENCES: &str = "references";
-pub(super) const SOURCE_IMAGES: &str = "sourceimages";
+pub(crate) const REFERENCES: &str = "references";
+pub(crate) const SOURCE_IMAGES: &str = "sourceimages";
 /// Project folder kinds file panels start in.
-pub(super) const RENDERS: &str = "renders";
-pub(super) const EXPORTS: &str = "exports";
-pub(super) const MATERIALS: &str = "materials";
+pub(crate) const RENDERS: &str = "renders";
+pub(crate) const EXPORTS: &str = "exports";
+pub(crate) const MATERIALS: &str = "materials";
 
-impl super::Operandi {
+impl crate::Operandi {
     /// The path the scene should use for `path`, a file being added to it:
     /// a copy in the active project's `kind` folder, or `path` itself
     /// (preference off, no project, already inside the project, missing
     /// file, or a copy that failed, which leaves a status note).
-    pub(super) fn adopt_file(&mut self, kind: &str, path: &Path) -> PathBuf {
+    pub(crate) fn adopt_file(&mut self, kind: &str, path: &Path) -> PathBuf {
         if !self.file_io_preferences.copy_into_project || !path.is_file() {
             return path.to_path_buf();
         }
@@ -65,7 +65,7 @@ impl super::Operandi {
     /// scene refers to (pictures, node-graph images, IES files). Pictures a
     /// Backdrop or camera Background Image shows go to `references`, the
     /// rest to `sourceimages`, as when they are chosen one by one.
-    pub(super) fn adopt_scene_files(&mut self, scene: &mut operandi_core::Scene) {
+    pub(crate) fn adopt_scene_files(&mut self, scene: &mut operandi_core::Scene) {
         if self.project.is_none() || !self.file_io_preferences.copy_into_project {
             return;
         }
@@ -99,7 +99,7 @@ impl super::Operandi {
     /// chosen one: HDR/EXR (usually an environment) to `sourceimages`,
     /// other pictures (Backdrops) to `references`. Scene and model files,
     /// folders, and Preset Browser drags (library content) aren't copied.
-    pub(super) fn adopt_dropped(&mut self, path: PathBuf) -> PathBuf {
+    pub(crate) fn adopt_dropped(&mut self, path: PathBuf) -> PathBuf {
         if self.has_modal() || !crate::backdrop_ui::is_still_image(&path) {
             return path;
         }
@@ -113,7 +113,7 @@ impl super::Operandi {
     /// The active project's `kind` folder for a file panel to start in,
     /// made if it is missing; `None` without a project (callers keep
     /// their own default).
-    pub(super) fn project_folder(&self, kind: &str) -> Option<PathBuf> {
+    pub(crate) fn project_folder(&self, kind: &str) -> Option<PathBuf> {
         let project = self.project.as_ref()?;
         let folder = project
             .folder(kind)
@@ -123,7 +123,7 @@ impl super::Operandi {
     }
 
     /// Put this frame's copy notes after the status line the action wrote.
-    pub(super) fn flush_copy_notes(&mut self) {
+    pub(crate) fn flush_copy_notes(&mut self) {
         if self.copy_notes.is_empty() {
             return;
         }

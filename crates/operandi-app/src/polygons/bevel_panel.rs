@@ -1,8 +1,8 @@
 //! Bevel presentation and durable recipes; source scenes never enter this file.
-use super::*;
 use crate::tool_form::{self as tf, Item, MenuEntry, ToolForm};
+use crate::*;
 #[derive(Default)]
-pub(super) struct BevelUi {}
+pub(crate) struct BevelUi {}
 #[derive(serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Recipes {
@@ -11,7 +11,7 @@ struct Recipes {
     selected: Option<String>,
 }
 impl Operandi {
-    pub(super) fn load_bevel_recipes(&mut self) {
+    pub(crate) fn load_bevel_recipes(&mut self) {
         self.load_bevel_recipes_at(&self.environment.paths().bevel_recipes());
     }
     fn load_bevel_recipes_at(&mut self, path: &std::path::Path) {
@@ -49,7 +49,7 @@ impl Operandi {
             Err(e) => self.status = format!("Bevel recipes retained on disk: {e}"),
         }
     }
-    pub(super) fn save_bevel_recipes(&self) -> Result<()> {
+    pub(crate) fn save_bevel_recipes(&self) -> Result<()> {
         self.save_bevel_recipes_at(&self.environment.paths().bevel_recipes())
     }
     fn save_bevel_recipes_at(&self, path: &std::path::Path) -> Result<()> {
@@ -63,11 +63,11 @@ impl Operandi {
             return Err("Bevel recipe library exceeds size limit".into());
         }
         let temp = path.with_extension(format!("tmp-{}", std::process::id()));
-        super::resource_write::write_bytes(path, &temp, &data).map_err(|e| e.to_string())
+        crate::resource_write::write_bytes(path, &temp, &data).map_err(|e| e.to_string())
     }
     /// Bevel's Apply, Profiles, Content Browse and Tool States rows, under
     /// its options.
-    pub(super) fn bevel_extras(&self, l: &Live, f: &mut ToolForm<Parameters>) {
+    pub(crate) fn bevel_extras(&self, l: &Live, f: &mut ToolForm<Parameters>) {
         let profile = self.editor.bevel_profile.clone();
         // A pick that changes the stage confirms pending text first and
         // then shows the values it brought in.

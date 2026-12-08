@@ -5,7 +5,6 @@
 use crate::solid_sketch::{SketchOptions, SolidSketch};
 use crate::{Editor, Mesh, Result};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -27,8 +26,10 @@ pub fn stored(mesh: &Mesh) -> Option<StoredSketch> {
 }
 
 /// What activating Solid Sketch on the active mesh needs to ask (spec 5.5):
-/// `None` when there is no stored sketch; otherwise how many of the layer's
-/// polygons the sketch didn't make. Picking it up keeps those (#128).
+/// `None` when there is no stored sketch; otherwise how many of the
+/// layer's polygons the sketch didn't make. Picking it up keeps them
+/// (#128, Jason 2026-11-29, overriding spec 5.5's rebuild of the whole
+/// layer).
 pub fn resume_question(editor: &Editor) -> Option<usize> {
     let item = editor.scene.active().filter(|i| i.is_mesh())?;
     let data = stored(&item.mesh)?;
@@ -36,55 +37,46 @@ pub fn resume_question(editor: &Editor) -> Option<usize> {
     Some(item.mesh.faces.len().saturating_sub(made))
 }
 
-/// The polygons of `mesh` the stored sketch made: rebuilding its cage gives
-/// the same points, so a polygon whose points match a cage polygon's is the
-/// sketch's. Polygons edited since the Drop no longer match and are left as
-/// plain polygons (provisional, SS-Q17).
-pub fn sketch_polygons(mesh: &Mesh, data: &StoredSketch) -> Vec<u32> {
+/// The layer's polygons the stored sketch made: those matching a polygon of
+/// its cage, point for point (local space, any starting corner). A sketch
+/// polygon edited since no longer matches and stays as an ordinary polygon,
+/// so picking a sketch up never removes anything it didn't make (#128).
+pub(crate) fn sketch_polygons(mesh: &Mesh, data: &StoredSketch) -> Vec<u32> {
     let Ok(cage) = data.sketch.cage(&data.options) else {
         return Vec::new();
     };
-    // Points rounded to a nanometre grid: the rebuilt cage comes
-    // from the same nodes, so its points match to rounding only.
-    let key = |m: &Mesh, f: &crate::Face| -> Vec<[i64; 3]> {
-        let mut k: Vec<[i64; 3]> = f
+    // Positions rounded to 1 µm, sorted: a polygon's key whatever corner
+    // it starts at.
+    let key = |m: &Mesh, f: usize| -> Option<Vec<[i64; 3]>> {
+        let mut points: Vec<[i64; 3]> = m.faces[f]
             .vertices
             .iter()
             .map(|&v| {
-                let p = m.vertices[v as usize] * 1e9;
-                [p.x.round() as i64, p.y.round() as i64, p.z.round() as i64]
+                let p = m.vertices.get(v as usize)?;
+                Some([p.x, p.y, p.z].map(|c| (c * 1e6).round() as i64))
             })
-            .collect();
-        k.sort_unstable();
-        k
+            .collect::<Option<_>>()?;
+        points.sort_unstable();
+        Some(points)
     };
-    let mut wanted: HashMap<Vec<[i64; 3]>, usize> = HashMap::new();
-    for f in &cage.faces {
-        *wanted.entry(key(&cage, f)).or_default() += 1;
-    }
-    let mut made = Vec::new();
-    for (i, f) in mesh.faces.iter().enumerate() {
-        if let Some(n) = wanted.get_mut(&key(mesh, f))
-            && *n > 0
-        {
-            *n -= 1;
-            made.push(i as u32);
+    let mut wanted: std::collections::HashMap<Vec<[i64; 3]>, usize> = Default::default();
+    for f in 0..cage.faces.len() {
+        if let Some(k) = key(&cage, f) {
+            *wanted.entry(k).or_default() += 1;
         }
     }
+    // The sketch's polygons were appended last, so match from the end.
+    let mut made = Vec::new();
+    for f in (0..mesh.faces.len()).rev() {
+        if let Some(count) = key(mesh, f).and_then(|k| wanted.get_mut(&k))
+            && *count > 0
+        {
+            *count -= 1;
+            made.push(f as u32);
+        }
+    }
+    made.reverse();
     made
-}
-
-/// `mesh` without the stored sketch's polygons and the points only they
-/// used: what picking the sketch up again rebuilds on top of (#128).
-pub fn without_sketch(mesh: &Mesh, data: &StoredSketch) -> Result<Mesh> {
-    let made = sketch_polygons(mesh, data);
-    let mut base = if made.is_empty() {
-        mesh.clone()
-    } else {
-        crate::delete_geometry(mesh, &made, &[])?
-    };
-    base.attributes.solid_sketch = None;
-    Ok(base)
 }
 
 impl Editor {

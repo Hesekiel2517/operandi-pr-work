@@ -2,8 +2,9 @@
 //! that item's mesh, shares its storage, and keeps its own transform,
 //! name, parent and visibility. Edit either and both change.
 //!
-//! Provisional (built for USD import, docs/BEHAVIOR-USD-IMPORT.md U5;
-//! IT-PHY-04 describes making one by Control+Shift drag, not built yet):
+//! Provisional (built for USD import, docs/BEHAVIOR-USD-IMPORT.md U5; the
+//! transform tools' Duplicate Mode makes them by Control+Shift drag too,
+//! transform_duplicate.rs):
 //! instead of every reader looking the source up, an instance holds the
 //! source's mesh as its own (one shared copy-on-write mesh, so nothing is
 //! duplicated in memory), and [`Scene::sync_instances`] puts it back after
@@ -49,7 +50,7 @@ impl Scene {
             return;
         }
         let mesh = item.mesh.clone();
-        if let Some(s) = self.items.iter_mut().find(|i| i.id == source) {
+        if let Some(s) = self.item_mut(source) {
             s.mesh = mesh;
         }
         self.sync_instances(None);
@@ -93,7 +94,7 @@ impl Scene {
             }
         }
         for (source, mesh) in pushed {
-            if let Some(item) = self.items.iter_mut().find(|i| i.id == source) {
+            if let Some(item) = self.item_mut(source) {
                 item.mesh = mesh;
             }
         }

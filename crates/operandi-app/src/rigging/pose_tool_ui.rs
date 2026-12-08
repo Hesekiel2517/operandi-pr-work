@@ -6,8 +6,8 @@
 //! space = move the hierarchy, right-click = pin / unpin, right-click
 //! empty space = release all pins. Its options sit in a small floating
 //! window (UIC-183), hidden with the animation switch.
-use super::*;
 use crate::command_handlers::Commands;
+use crate::*;
 use operandi_core::command_registry::{self as table, Area};
 
 /// Screen distance (points) within which a press picks an item.
@@ -75,7 +75,7 @@ fn xyz(p: DVec3) -> String {
 }
 
 impl Operandi {
-    pub(super) fn pose_active(&self) -> bool {
+    pub(crate) fn pose_active(&self) -> bool {
         self.pose.on && crate::anim_switch::enabled()
     }
 
@@ -124,7 +124,7 @@ impl Operandi {
     }
 
     /// A press with the Pose tool: what it starts.
-    pub(super) fn pose_press(
+    pub(crate) fn pose_press(
         &mut self,
         pos: Pos2,
         r: Rect,
@@ -171,7 +171,7 @@ impl Operandi {
     }
 
     /// One frame of a pose drag.
-    pub(super) fn pose_drag(&mut self, d: &PoseDrag, start: Pos2, pos: Pos2, r: Rect) {
+    pub(crate) fn pose_drag(&mut self, d: &PoseDrag, start: Pos2, pos: Pos2, r: Rect) {
         if pos.distance(start) < 2. {
             return;
         }
@@ -236,12 +236,12 @@ impl Operandi {
     }
 
     /// The drag's frames become one step (IK-54).
-    pub(super) fn pose_release(&mut self, d: &PoseDrag) {
+    pub(crate) fn pose_release(&mut self, d: &PoseDrag) {
         operandi_core::command_exec::fold_steps(&mut self.editor, d.mark, "Pose");
     }
 
     /// IK-50: circles on the hierarchy's items; hovered yellow, pinned red.
-    pub(super) fn draw_pose_handles(&self, painter: &egui::Painter, r: Rect) {
+    pub(crate) fn draw_pose_handles(&self, painter: &egui::Painter, r: Rect) {
         if !self.pose_active() {
             return;
         }
@@ -266,7 +266,7 @@ impl Operandi {
     }
 
     /// The tool's options (IK-53), while it is on.
-    pub(super) fn pose_window(&mut self, ctx: &Context) {
+    pub(crate) fn pose_window(&mut self, ctx: &Context) {
         if !self.pose_active() {
             return;
         }

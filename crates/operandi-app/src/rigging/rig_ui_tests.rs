@@ -1,8 +1,8 @@
 //! Rig phase 4 in the app: the Animate > Constrain / Hierarchy menus and
 //! the Channel Links window run `operandi.rig.*` lines; driven channels
 //! show the driven light; Compensation is kept in the preferences.
-use super::*;
 use crate::tests::{box_app, draw};
+use crate::*;
 
 const SIZE: egui::Vec2 = egui::vec2(1400., 900.);
 
@@ -44,7 +44,7 @@ fn channel_links_window_links_the_two_selected_items() {
     a.editor.scene.new_mesh().unwrap();
     let ids: Vec<u64> = a.editor.scene.items.iter().map(|i| i.id).collect();
     let (driven, driver) = (ids[0], ids[1]);
-    a.editor.scene.selection.also = vec![driven];
+    a.editor.scene.selection.also = vec![driven].into();
     a.editor.scene.selection.item = Some(driver);
     a.execute("operandi.rig.links");
     assert!(a.links.open);

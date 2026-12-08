@@ -1,5 +1,6 @@
 # Rust build output
 /target/
+/target-rocky8/
 
 # Local development builds, logs, and temporary QA files
 /development/
@@ -28,3 +29,7 @@ local-samples/
 
 # User Guide build output (mdbook build docs/guide)
 /docs/guide/book/
+
+# Python bytecode
+__pycache__/
+*.pyc

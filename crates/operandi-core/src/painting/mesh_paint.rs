@@ -436,6 +436,40 @@ impl Editor {
     /// One Mesh Paint click or stroke (MP-16): its copies, one undo step.
     pub(crate) fn mesh_paint(&mut self, stroke: MeshPaintStroke) -> Result<()> {
         self.require_idle()?;
+        let Some(scene) = self.mesh_painted(&stroke)? else {
+            return Ok(());
+        };
+        let before = std::mem::replace(&mut self.scene, scene);
+        self.next_item_id = self.next_item_id.max(self.scene.next_id);
+        if let Err(e) = self.identities.synchronize(&self.scene) {
+            self.scene = before;
+            return Err(e);
+        }
+        let s = stroke.settings;
+        let label = if s.replicas {
+            "Mesh Paint Instancer"
+        } else if s.instances {
+            "Mesh Paint Instance"
+        } else {
+            "Mesh Paint"
+        };
+        self.record(label.into(), before);
+        Ok(())
+    }
+
+    /// The scene with `stroke`'s copies in it, without recording anything:
+    /// what the app shows while the press is still held (#265), so the
+    /// copies appear as they are painted, not only at the release. `None`
+    /// when the stroke places nothing. The release runs the real
+    /// `Command::MeshPaint` from the same scene, so the preview and the
+    /// recorded step are the same copies.
+    pub fn mesh_paint_preview(&self, stroke: &MeshPaintStroke) -> Result<Option<Scene>> {
+        self.require_idle()?;
+        self.mesh_painted(stroke)
+    }
+
+    /// `stroke`'s copies placed into a copy of the scene.
+    fn mesh_painted(&self, stroke: &MeshPaintStroke) -> Result<Option<Scene>> {
         let s = stroke.settings;
         let target = self
             .scene
@@ -448,7 +482,7 @@ impl Editor {
             return Err(NO_SOURCE.into());
         }
         if stroke.points.is_empty() {
-            return Ok(());
+            return Ok(None);
         }
         let bounds = {
             let item = self.scene.item(target).ok_or("Mesh Paint: select a mesh")?;
@@ -472,9 +506,21 @@ impl Editor {
         } else {
             None
         };
+        // #46 point 5: the Falloff parameter is the brush's falloff times
+        // the tool falloff's weight there (Linear, Radial, Cylinder, Noise:
+        // the ones that weigh positions), so a falloff added while painting
+        // tapers the copies.
+        let tool_falloff = self.primitive_weights();
+        let to_local = self.scene.world_matrix(target)?.inverse();
+        let weigh = tool_falloff.as_ref().map(|w| w.weigher(to_local));
         let mut rng = Rng(stroke.seed);
         let mut placed: Vec<(u64, DMat4)> = Vec::new();
         for pt in &stroke.points {
+            let mut pt = *pt;
+            if let Some(weigh) = &weigh {
+                pt.falloff *= weigh(pt.position).clamp(0., 1.);
+            }
+            let pt = &pt;
             let (density, size, rotation) = effects(&s, pt, bounds);
             // Density (MP-04, MP-12): a point stays with that chance.
             if rng.unit() > density {
@@ -489,13 +535,12 @@ impl Editor {
                 Some(m) => radius(m),
                 None => self.scene.item(source).map_or(0., |i| radius(&i.mesh)),
             };
-            let m = placement(&stroke, pt, &mut rng, source_radius, size, rotation);
+            let m = placement(stroke, pt, &mut rng, source_radius, size, rotation);
             placed.push((source, m));
         }
         if placed.is_empty() {
-            return Ok(());
+            return Ok(None);
         }
-        let before = self.scene.clone();
         let mut scene = self.scene.clone();
         let symmetry = self.active_symmetry();
         if s.replicas {
@@ -530,21 +575,7 @@ impl Editor {
             crate::append_mesh(&mut item.mesh, copies)?;
         }
         scene.validate()?;
-        self.scene = scene;
-        self.next_item_id = self.next_item_id.max(self.scene.next_id);
-        if let Err(e) = self.identities.synchronize(&self.scene) {
-            self.scene = before;
-            return Err(e);
-        }
-        let label = if s.replicas {
-            "Mesh Paint Instancer"
-        } else if s.instances {
-            "Mesh Paint Instance"
-        } else {
-            "Mesh Paint"
-        };
-        self.record(label.into(), before);
-        Ok(())
+        Ok(Some(scene))
     }
 
     /// Mesh Paint Instance (MP-15): an instance item of each copy's

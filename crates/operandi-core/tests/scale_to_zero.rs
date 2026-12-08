@@ -96,15 +96,17 @@ fn an_item_scale_stays_above_zero() {
 
 #[test]
 fn components_reach_zero_but_not_below() {
+    // TX-04: with Negative Scale off a negative factor clamps to 0 %.
     let mut e = cube();
     e.dispatch(Command::Mode(Mode::Polygon)).unwrap();
-    e.scene.selection.faces = vec![0];
+    e.scene.selection.faces = vec![0].into();
     e.dispatch(Command::Activate(Tool::Scale)).unwrap();
     let below = e.dispatch(Command::Preview(Parameters {
         delta: DVec3::new(-0.5, 1., 1.),
         ..e.session.live.as_ref().unwrap().params.clone()
     }));
-    assert!(below.is_err());
+    assert!(below.is_ok());
+    assert_eq!(e.session.live.as_ref().unwrap().params.delta.x, 0.);
     let bytes = persistence::encode(&e.scene).unwrap();
     assert!(persistence::decode(&bytes).is_ok());
 }

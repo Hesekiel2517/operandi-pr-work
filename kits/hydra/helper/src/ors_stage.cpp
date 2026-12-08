@@ -19,6 +19,7 @@
 
 #include <pxr/base/gf/rotation.h>
 #include <pxr/base/tf/stringUtils.h>
+#include <pxr/usd/sdf/layer.h>
 #include <pxr/usd/sdf/types.h>
 #include <pxr/usd/usd/references.h>
 #include <pxr/usd/usdGeom/camera.h>
@@ -35,9 +36,12 @@
 #include <pxr/usd/usdLux/shadowAPI.h>
 #include <pxr/usd/usdLux/shapingAPI.h>
 #include <pxr/usd/usdLux/sphereLight.h>
+#include <pxr/usd/usdMtlx/materialXConfigAPI.h>
 #include <pxr/usd/usdShade/material.h>
 #include <pxr/usd/usdShade/materialBindingAPI.h>
 #include <pxr/usd/usdShade/shader.h>
+
+#include <MaterialXCore/Generated.h>
 
 #include <algorithm>
 #include <cmath>
@@ -131,7 +135,6 @@ void build_lights(const JsObject& json, BuiltScene* out, std::set<size_t>* meshe
     UsdGeomScope::Define(out->stage, root);
     std::set<std::string> left_out_kinds;
     std::vector<std::string> mesh_lights, unshaped_falloff, linked;
-    bool casts_shadows = false;
     for (size_t i = 0; i < lights->size(); ++i) {
         if (!(*lights)[i].IsObject()) continue;
         const JsObject& l = (*lights)[i].GetJsObject();
@@ -235,14 +238,12 @@ void build_lights(const JsObject& json, BuiltScene* out, std::set<size_t>* meshe
         if (!flag_at(l, "shadows", true)) {
             UsdLuxShadowAPI::Apply(light.GetPrim()).CreateShadowEnableAttr().Set(false);
         } else {
-            casts_shadows = true;
+            out->casts_shadows = true;
+            if (kind != "distant") out->shadows_beyond_distant = true;
         }
         const std::string falloff = string_at(l, "falloff", "inverse_square");
         if (falloff != "inverse_square") unshaped_falloff.push_back(name);
         if (has(l, "links")) linked.push_back(name);
-    }
-    if (casts_shadows) {
-        out->notes.push_back("Storm draws no shadows in this version");
     }
     if (!mesh_lights.empty()) {
         out->notes.push_back("Storm doesn't light the scene from glowing surfaces; these mesh "
@@ -445,6 +446,12 @@ public:
                     const std::string& name)
         : stage_(stage), path_(path), notes_(notes), name_(name) {
         material_ = UsdShadeMaterial::Define(stage, path);
+        // Say which MaterialX the OpenPBR network is written in (OpenPBR is
+        // new in 1.39). Renderers that bring their own MaterialX shaders
+        // (3Delight) otherwise assume 1.38 and find no OpenPBR.
+        UsdMtlxMaterialXConfigAPI::Apply(material_.GetPrim())
+            .CreateConfigMtlxVersionAttr(VtValue(std::to_string(MATERIALX_MAJOR_VERSION) + "." +
+                                                 std::to_string(MATERIALX_MINOR_VERSION)));
         openpbr_ = shader("OpenPBR", "ND_open_pbr_surface_surfaceshader");
         preview_ = shader("PreviewSurface", "UsdPreviewSurface");
         material_.CreateSurfaceOutput(TfToken("mtlx"))
@@ -698,7 +705,8 @@ public:
     }
 };
 
-std::vector<UsdShadeMaterial> build_materials(const JsObject& json, BuiltScene* out) {
+std::vector<UsdShadeMaterial> build_materials(const JsObject& json, const BuildOptions& options,
+                                             BuiltScene* out) {
     std::vector<UsdShadeMaterial> materials;
     const JsArray* list = array_at(json, "materials");
     if (!list) return materials;
@@ -790,7 +798,7 @@ std::vector<UsdShadeMaterial> build_materials(const JsObject& json, BuiltScene* 
             transmissive.push_back(name);
         }
         if (flag_at(m, "approximate", false)) approximate.push_back(name);
-        if (b.textured()) {
+        if (b.textured() && options.preview_surface_for_textures) {
             b.prefer_preview_surface();
             textured.push_back(name);
         }
@@ -905,6 +913,8 @@ bool build_meshes(const Snapshot& s, const std::vector<UsdShadeMaterial>& materi
     const SdfPath root("/World/Geometry");
     UsdGeomScope::Define(out->stage, root);
     std::vector<std::string> hidden;
+    out->mesh_paths.assign(meshes->size(), SdfPath());
+    out->mesh_instanced.assign(meshes->size(), false);
     for (size_t i = 0; i < meshes->size(); ++i) {
         if (replaced.count(i) || !(*meshes)[i].IsObject()) continue;
         const JsObject& m = (*meshes)[i].GetJsObject();
@@ -918,7 +928,10 @@ bool build_meshes(const Snapshot& s, const std::vector<UsdShadeMaterial>& materi
             camera_visible = flag_at(*vis, "camera", true);
         }
         if (!camera_visible) hidden.push_back(name);
+        const GfVec3f segment = vec3_at(m, "segment_color", GfVec3f(0.0f));
         auto copies_it = copies.find(i);
+        out->mesh_paths[i] = path;
+        out->mesh_instanced[i] = copies_it != copies.end();
         if (copies_it == copies.end()) {
             UsdGeomMesh mesh = UsdGeomMesh::Define(out->stage, path);
             if (!fill_mesh(s, m, mesh, error)) {
@@ -928,6 +941,7 @@ bool build_meshes(const Snapshot& s, const std::vector<UsdShadeMaterial>& materi
             set_transform(mesh, transform_at(m, "transform"));
             if (bound) UsdShadeMaterialBindingAPI::Apply(mesh.GetPrim()).Bind(*bound);
             if (!camera_visible) mesh.MakeInvisible();
+            out->segment_colours[path] = segment;
             continue;
         }
         // A class prim isn't drawn; its instances are.
@@ -940,7 +954,9 @@ bool build_meshes(const Snapshot& s, const std::vector<UsdShadeMaterial>& materi
             return false;
         }
         if (bound) UsdShadeMaterialBindingAPI::Apply(mesh.GetPrim()).Bind(*bound);
+        out->segment_colours[mesh.GetPath()] = segment;
         auto instance = [&](const SdfPath& at, const GfMatrix4d& transform) {
+            out->segment_colours[at] = segment;
             UsdGeomXform x = UsdGeomXform::Define(out->stage, at);
             x.GetPrim().GetReferences().AddInternalReference(proto_path);
             x.GetPrim().SetInstanceable(true);
@@ -978,8 +994,14 @@ bool build_stage(const Snapshot& snapshot, const BuildOptions& options, BuiltSce
         *error = "The snapshot's picture size isn't usable";
         return false;
     }
-    // In memory only: nothing is saved unless the stage is dumped.
-    out->stage = UsdStage::CreateInMemory("operandi-snapshot.usda");
+    // In memory only: nothing is saved unless the stage is dumped. A live
+    // session keeps its stage and authors the new scene into it.
+    if (options.reuse) {
+        out->stage = options.reuse;
+        out->stage->GetRootLayer()->Clear();
+    } else {
+        out->stage = UsdStage::CreateInMemory("operandi-snapshot.usda");
+    }
     UsdGeomSetStageUpAxis(out->stage, UsdGeomTokens->y);
     UsdGeomSetStageMetersPerUnit(out->stage, 1.0);
     UsdGeomXform world = UsdGeomXform::Define(out->stage, SdfPath("/World"));
@@ -991,11 +1013,75 @@ bool build_stage(const Snapshot& snapshot, const BuildOptions& options, BuiltSce
     std::set<size_t> replaced;
     build_lights(json, out, &replaced);
     build_world(json, options, out);
-    const std::vector<UsdShadeMaterial> materials = build_materials(json, out);
-    if (!build_meshes(snapshot, materials, replaced, out, error)) return false;
+    out->materials = build_materials(json, options, out);
+    if (!build_meshes(snapshot, out->materials, replaced, out, error)) return false;
     const JsObject* cam = object_at(json, "camera");
     (void)cam;
     return true;
+}
+
+bool live_update_mesh(const Snapshot& update, const JsObject& m, size_t slot, BuiltScene* scene,
+                      std::string* error) {
+    if (slot >= scene->mesh_paths.size() || scene->mesh_paths[slot].IsEmpty() ||
+        scene->mesh_instanced[slot]) {
+        *error = "mesh " + std::to_string(slot) + " can't be edited alone";
+        return false;
+    }
+    UsdGeomMesh mesh(scene->stage->GetPrimAtPath(scene->mesh_paths[slot]));
+    if (!mesh) {
+        *error = "mesh " + std::to_string(slot) + " isn't on the stage";
+        return false;
+    }
+    // UVs and normals another version had are cleared first, so a mesh
+    // that lost them doesn't keep stale ones.
+    mesh.GetNormalsAttr().Clear();
+    for (const UsdGeomPrimvar& pv : UsdGeomPrimvarsAPI(mesh).GetAuthoredPrimvars()) {
+        UsdGeomPrimvarsAPI(mesh).RemovePrimvar(pv.GetPrimvarName());
+    }
+    if (!fill_mesh(update, m, mesh, error)) return false;
+    set_transform(mesh, transform_at(m, "transform"));
+    const double material = number_at(m, "material", -1);
+    if (material >= 0 && material < double(scene->materials.size())) {
+        UsdShadeMaterialBindingAPI::Apply(mesh.GetPrim()).Bind(scene->materials[size_t(material)]);
+    }
+    bool camera_visible = true;
+    if (const JsObject* vis = object_at(m, "visibility")) camera_visible = flag_at(*vis, "camera", true);
+    if (camera_visible) {
+        mesh.MakeVisible();
+    } else {
+        mesh.MakeInvisible();
+    }
+    return true;
+}
+
+bool live_set_transform(size_t slot, const GfMatrix4d& transform, BuiltScene* scene,
+                        std::string* error) {
+    if (slot >= scene->mesh_paths.size() || scene->mesh_paths[slot].IsEmpty()) {
+        *error = "no mesh " + std::to_string(slot) + " to move";
+        return false;
+    }
+    UsdGeomXformable x(scene->stage->GetPrimAtPath(scene->mesh_paths[slot]));
+    if (!x) {
+        *error = "mesh " + std::to_string(slot) + " isn't on the stage";
+        return false;
+    }
+    set_transform(x, transform);
+    return true;
+}
+
+void live_rebuild_lights(const JsObject& update, BuiltScene* scene) {
+    scene->stage->RemovePrim(SdfPath("/World/Lights"));
+    scene->casts_shadows = false;
+    scene->shadows_beyond_distant = false;
+    // A light standing in for a mesh changes the meshes too: Operandi
+    // sends a whole scene for that, so nothing is replaced here.
+    std::set<size_t> replaced;
+    build_lights(update, scene, &replaced);
+}
+
+void live_rebuild_world(const JsObject& update, const BuildOptions& options, BuiltScene* scene) {
+    scene->stage->RemovePrim(SdfPath("/World/Environment"));
+    build_world(update, options, scene);
 }
 
 }  // namespace operandi_hydra

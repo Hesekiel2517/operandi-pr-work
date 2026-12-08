@@ -67,15 +67,24 @@ else
 fi
 
 # Releases carry Cycles, 3D painting (in the first release, Jason
-# 2026-11-19) and USD (macOS only for now), like the dev build
-# `OPERANDI_CYCLES=1 OPERANDI_PAINTING=1 scripts/bundle-dev.sh`.
+# 2026-11-19), USD (macOS only for now) and Python scripting (always on,
+# Jason 2026-11-30), like the dev build `OPERANDI_CYCLES=1
+# scripts/bundle-dev.sh`. Every feature is named, so the default features
+# don't decide.
 FEATURES=cycles
-set --
+set -- --no-default-features
 if [ "${OPERANDI_PAINTING:-1}" = 1 ]; then
     FEATURES="$FEATURES,painting"
-else
-    set -- --no-default-features
 fi
+# The pinned CPython (scripts/fetch-python.sh): linked, and carried in
+# Contents/Resources/python and Contents/Frameworks.
+[ -f development/python/pyo3-config.txt ] && [ -x development/python/python/bin/python3 ] ||
+    scripts/fetch-python.sh
+FEATURES="$FEATURES,python"
+PYTHON_INSTALL="$(cd development/python/python && pwd -P)"
+PYO3_CONFIG_FILE="$(cd development/python && pwd -P)/pyo3-config.txt"
+OPERANDI_PYTHON_BUILD_HOME="$PYTHON_INSTALL"
+export PYO3_CONFIG_FILE OPERANDI_PYTHON_BUILD_HOME
 USD_INSTALL=""
 if [ "${OPERANDI_USD:-1}" = 1 ]; then
     FEATURES="$FEATURES,usd"
@@ -94,7 +103,7 @@ trap 'rm -rf "$STAGE"' EXIT
 APP="$STAGE/dmg/Operandi.app"
 mkdir -p "$STAGE/dmg"
 . scripts/macos-app-bundle.sh
-USD_INSTALL="$USD_INSTALL" assemble_app "$APP" Operandi "$BUNDLE_ID" "$VERSION" "$BUILD_NUMBER" "$STAGE" "$CYCLES_INSTALL"
+USD_INSTALL="$USD_INSTALL" PYTHON_INSTALL="$PYTHON_INSTALL" assemble_app "$APP" Operandi "$BUNDLE_ID" "$VERSION" "$BUILD_NUMBER" "$STAGE" "$CYCLES_INSTALL"
 # Packaged builds title their window from OPERANDI_DEV_TITLE.
 /usr/libexec/PlistBuddy -c 'Add :LSEnvironment dict' "$APP/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c "Add :LSEnvironment:OPERANDI_DEV_TITLE string Operandi" "$APP/Contents/Info.plist"

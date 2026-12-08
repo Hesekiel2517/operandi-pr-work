@@ -1,0 +1,78 @@
+# Keeps the testers' Discord up to date between releases, with two kinds of
+# post (scripts/discord-updates.py builds both):
+#
+#   - "Just landed on main": after every push to main, one post listing what
+#     arrived. A merge train is one push, so it's one post, not one per pull
+#     request.
+#   - "New test build": when scripts/test-build.sh updates the rolling
+#     "Test build" pre-release, one post listing everything that's new in it
+#     since the previous test build, with the download link. That's what
+#     testers can actually run.
+#
+# Each line uses the same words as operandi3d.org/whats-new/ and the post
+# ends with the issues those pull requests close, so a tester can see
+# whether their fix made it. Behind-the-scenes work is left off; when
+# nothing is left, nothing is posted. Real releases are posted separately by
+# discord-changelog.yml.
+#
+# Secrets: DISCORD_WEBHOOK_URL (the same one discord-changelog.yml uses;
+# without it the run fails and nothing is posted) and, optionally,
+# WEBSITE_DEPLOY_TOKEN to read the website's wording.json (the website repo
+# is private; without it the pull request's own "What's new:" line or title
+# is used).
+#
+# Runs on GitHub's Linux machine: well under a minute, Python's standard
+# library only.
+name: Discord updates
+run-name: >-
+  Discord: ${{ github.event_name == 'release' && 'new test build' || 'landed on main' }}
+
+on:
+  push:
+    branches: [main]
+  release:
+    types: [edited, published]
+
+# One post at a time, in order, and none skipped.
+concurrency:
+  group: discord-updates
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  post:
+    if: >-
+      github.repository == 'operandi3d/operandi' &&
+      (github.event_name == 'push' || github.event.release.tag_name == 'test-build')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: |
+            scripts/discord-updates.py
+            scripts/discord-changelog.py
+            scripts/guide-name-check.sh
+          sparse-checkout-cone-mode: false
+
+      - name: Post what landed on main
+        if: github.event_name == 'push'
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          WEBSITE_DEPLOY_TOKEN: ${{ secrets.WEBSITE_DEPLOY_TOKEN }}
+          GITHUB_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.event.after }}
+        run: python3 scripts/discord-updates.py push "$BEFORE" "$AFTER"
+
+      - name: Post what's in the new test build
+        if: github.event_name == 'release'
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          WEBSITE_DEPLOY_TOKEN: ${{ secrets.WEBSITE_DEPLOY_TOKEN }}
+          GITHUB_TOKEN: ${{ github.token }}
+          RELEASE_URL: ${{ github.event.release.html_url }}
+        run: python3 scripts/discord-updates.py test-build-event

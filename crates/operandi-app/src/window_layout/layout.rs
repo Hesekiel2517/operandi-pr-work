@@ -1,8 +1,8 @@
 //! Layout owns divider pointer sequences before viewport/model input. This also
 //! handles native press/move/release events coalesced into one frame.
-use super::*;
+use crate::*;
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(super) enum Divider {
+pub(crate) enum Divider {
     Left,
     Right,
     Scene,
@@ -12,32 +12,32 @@ pub(super) enum Divider {
 /// Side panel widths, in points. The viewport keeps at least
 /// `VIEWPORT_MIN` between the docked panels; a window too narrow for that
 /// leaves both panels at their minimums.
-pub(super) const LEFT_MIN: f32 = 200.;
-pub(super) const LEFT_MAX: f32 = 420.;
-pub(super) const LEFT_DEFAULT: f32 = 244.;
-pub(super) const RIGHT_MIN: f32 = 240.;
-pub(super) const RIGHT_MAX: f32 = 640.;
-pub(super) const RIGHT_DEFAULT: f32 = 300.;
-pub(super) const VIEWPORT_MIN: f32 = 500.;
+pub(crate) const LEFT_MIN: f32 = 200.;
+pub(crate) const LEFT_MAX: f32 = 420.;
+pub(crate) const LEFT_DEFAULT: f32 = 244.;
+pub(crate) const RIGHT_MIN: f32 = 240.;
+pub(crate) const RIGHT_MAX: f32 = 640.;
+pub(crate) const RIGHT_DEFAULT: f32 = 300.;
+pub(crate) const VIEWPORT_MIN: f32 = 500.;
 /// How far either side of a docked panel's inner edge the resize grab
 /// (and its hover cursor) reaches.
-pub(super) const EDGE_GRAB: f32 = 4.;
+pub(crate) const EDGE_GRAB: f32 = 4.;
 /// Two presses on a side bar's resize line this close together (seconds)
 /// are a double-click: the bar collapses to its line (Jason 2026-11-18).
 const EDGE_DOUBLE_CLICK: f64 = 0.4;
 /// A press on a resize line that moves further than this is a drag.
 const EDGE_CLICK_SLOP: f32 = 3.;
 /// The left panel's widest setting in a window `window` points wide.
-pub(super) fn left_max(window: f32) -> f32 {
+pub(crate) fn left_max(window: f32) -> f32 {
     (window - VIEWPORT_MIN - RIGHT_MIN).clamp(LEFT_MIN, LEFT_MAX)
 }
 /// The right panel's widest setting once `left` points are taken by the
 /// toolbox (0 when it floats).
-pub(super) fn right_max(window: f32, left: f32) -> f32 {
+pub(crate) fn right_max(window: f32, left: f32) -> f32 {
     (window - left - VIEWPORT_MIN).clamp(RIGHT_MIN, RIGHT_MAX)
 }
 #[derive(Clone, Copy)]
-pub(super) struct Capture {
+pub(crate) struct Capture {
     kind: Divider,
     start: Pos2,
     rect: Rect,
@@ -47,18 +47,18 @@ pub(super) struct Capture {
 impl Operandi {
     /// Menus, popups, dialogs and View > Layout's divider lock keep the
     /// dividers still.
-    pub(super) fn layout_blocked(&self, ctx: &Context) -> bool {
+    pub(crate) fn layout_blocked(&self, ctx: &Context) -> bool {
         self.menu_owned_input
             || self.dots.locks.dividers
             || egui::Popup::is_any_open(ctx)
             || self.pending.is_some()
             || self.file_dialog.is_some()
             || self.show_bindings
-            || self.recovery.is_some()
+            || self.recovery_asking()
             || self.recovery_warning.is_some()
     }
     /// The width the docked toolbox takes (0 while it floats).
-    pub(super) fn docked_left_width(&self, ctx: &Context) -> f32 {
+    pub(crate) fn docked_left_width(&self, ctx: &Context) -> f32 {
         if self.is_floating(floating::Panel::Toolbox) {
             return 0.;
         }
@@ -112,7 +112,7 @@ impl Operandi {
     /// The resize cursor over a side panel edge or the Scenes/Properties
     /// divider, and throughout a divider drag. Runs after the panels and
     /// viewport have drawn, so it wins over their cursors.
-    pub(super) fn layout_cursor(&self, ctx: &Context) {
+    pub(crate) fn layout_cursor(&self, ctx: &Context) {
         if let Some(c) = self.layout_capture {
             ctx.set_cursor_icon(if matches!(c.kind, Divider::Scene | Divider::Tools) {
                 CursorIcon::ResizeVertical
@@ -141,7 +141,7 @@ impl Operandi {
             && self.tool_divider_layer.is_some()
             && ctx.layer_id_at(pos) == self.tool_divider_layer
     }
-    pub(super) fn layout_input(&mut self, ctx: &Context) -> bool {
+    pub(crate) fn layout_input(&mut self, ctx: &Context) -> bool {
         let scene_divider_visible = !self.layouts.mixed_dock
             && !self.layouts.right_collapsed
             && !self.is_floating(floating::Panel::Items)

@@ -9,7 +9,7 @@ use small_commands::*;
 
 fn zip(m: Mesh, edges: &[(u32, u32)]) -> Editor {
     let mut e = editor(m, Mode::Edge);
-    e.scene.selection.edges = edges.to_vec();
+    e.scene.selection.edges = edges.to_vec().into();
     e.dispatch(Command::EdgeZip).unwrap();
     e
 }
@@ -114,7 +114,7 @@ fn ez_e_two_edges_one_quad_apart_chain_into_one_group_per_row() {
 
 fn refused(m: Mesh, mode: Mode, edges: &[(u32, u32)]) {
     let mut e = editor(m.clone(), mode);
-    e.scene.selection.edges = edges.to_vec();
+    e.scene.selection.edges = edges.to_vec().into();
     let steps = e.history.undo.len();
     let err = e.dispatch(Command::EdgeZip).unwrap_err();
     assert!(err.starts_with(NEEDS_QUADS), "{err}");

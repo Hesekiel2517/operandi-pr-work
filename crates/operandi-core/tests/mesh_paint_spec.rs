@@ -158,6 +158,62 @@ fn mp_12_falloff_density_drops_points_at_the_brush_edge() {
     assert_eq!(target(&e).faces.len(), 1, "density 0: nothing placed");
 }
 
+/// #46 point 5: with a tool falloff, the Falloff parameter reads its
+/// weight too, so Falloff → Size tapers the copies along it.
+#[test]
+fn mp_12_the_tool_falloff_feeds_the_falloff_parameter() {
+    let settings = MeshPaintSettings {
+        parameter1: (PaintParameter::Falloff, PaintEffect::Size),
+        parameter2: (PaintParameter::Pressure, PaintEffect::None),
+        ..Default::default()
+    };
+    let points = || {
+        [0.1, 0.5, 0.9]
+            .map(|x| PaintPoint::at(DVec3::new(x - 0.5, 0., 0.), DVec3::Y))
+            .to_vec()
+    };
+    let sizes = |e: &Editor| -> Vec<f64> {
+        let m = target(e);
+        (0..3)
+            .map(|k| {
+                let (lo, hi) = bounds(&m.vertices[4 + 8 * k..4 + 8 * (k + 1)]);
+                (hi - lo).x
+            })
+            .collect()
+    };
+    // No falloff: every copy keeps the source's size.
+    let mut plain = editor();
+    plain.dispatch(stroke(settings, points())).unwrap();
+    for size in sizes(&plain) {
+        assert!((size - 1.).abs() < 1e-9, "{size}");
+    }
+    // A Linear falloff across the plane: the copies follow its weight.
+    let mut e = editor();
+    let falloff = LinearFalloff {
+        start: DVec3::new(-0.5, 0., 0.),
+        end: DVec3::new(0.5, 0., 0.),
+        world: true,
+        ..Default::default()
+    };
+    e.spatial_falloff = Some(Falloff::Linear(falloff));
+    let weigh = e.primitive_weights().unwrap();
+    let weigh = weigh.weigher(glam::DMat4::IDENTITY);
+    e.dispatch(stroke(settings, points())).unwrap();
+    let got = sizes(&e);
+    for (k, pt) in points().iter().enumerate() {
+        let want = weigh(pt.position).clamp(0., 1.);
+        assert!(
+            (got[k] - want).abs() < 1e-9,
+            "copy {k}: {} vs {want}",
+            got[k]
+        );
+    }
+    assert!(
+        (got[0] - got[2]).abs() > 0.5,
+        "the falloff tapers the copies: {got:?}"
+    );
+}
+
 #[test]
 fn mp_14_random_and_all_background_layers() {
     let mut e = editor();

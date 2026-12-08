@@ -97,6 +97,7 @@ Big arrays live in `scene.bin`. The JSON gives each as
 | `motion_blur` | Shutter open and close in frames, or `null` (always `null` for now). |
 | `ray_depths` | `diffuse`, `glossy`, `transmission`, `volume`, `total`: hints from the Render item. |
 | `denoise`, `adaptive_threshold`, `max_radiance` | Hints: whether Cycles would denoise, its noise threshold (0 off) and its indirect clamp (0 off). |
+| `renderer_settings` | Optional. The chosen renderer's own settings the user changed, key to value (`true`, a number or text), as the renderer declared them ([Renderer settings](renderers.md#renderer-settings)). Absent when there are none; settings left out are at the renderer's defaults. |
 
 ## camera
 

@@ -8,7 +8,7 @@
 //! behaviour is chosen ask `original_compatible::is_original("A1")`. The
 //! Preferences row lists every entry, so the list is the one place to
 //! look. Each entry arrives with its own behaviour spec.
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::cell::Cell;
 
 /// One place Operandi differs from the original on purpose.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -43,19 +43,25 @@ pub(crate) static DEVIATIONS: &[Deviation] = &[
     },
 ];
 
-/// Mirrors `UiPreferences::original_compatible` (set by `apply`), so any
-/// code can ask without reaching the app state.
-static ON: AtomicBool = AtomicBool::new(false);
+thread_local! {
+    /// Mirrors `UiPreferences::original_compatible` (set by `apply`), so any
+    /// code can ask without reaching the app state. Per thread like the
+    /// Interface Scale and toolbox icon scale: the UI runs on one thread,
+    /// and parallel tests must not see each other's choice (the
+    /// preferences checkbox test turning it on briefly made handle tests
+    /// elsewhere get world-size handles).
+    static ON: Cell<bool> = const { Cell::new(false) };
+}
 
 /// Turns the switch on or off (from the UI preferences).
 pub(crate) fn set_on(on: bool) {
-    ON.store(on, Ordering::Relaxed);
+    ON.with(|o| o.set(on));
 }
 
 /// Whether deviation `id` should behave as the original now: the switch is
 /// on and `id` is registered.
 pub(crate) fn is_original(id: &str) -> bool {
-    is_original_in(DEVIATIONS, ON.load(Ordering::Relaxed), id)
+    is_original_in(DEVIATIONS, ON.with(Cell::get), id)
 }
 
 fn is_original_in(entries: &[Deviation], on: bool, id: &str) -> bool {
@@ -116,6 +122,18 @@ mod tests {
             "When on, these change:\n• T1: Test handles shrink with zoom\n• T2: Test pies open at once"
         );
         assert!(summary().starts_with("When on, these change:"));
+    }
+
+    #[test]
+    fn the_switch_stays_on_the_thread_that_set_it() {
+        // Parallel tests: one test turning the switch on (the preferences
+        // checkbox test does) must not change handles in another.
+        set_on(true);
+        assert!(is_original("A1"));
+        let elsewhere = std::thread::spawn(|| is_original("A1")).join().unwrap();
+        assert!(!elsewhere);
+        set_on(false);
+        assert!(!is_original("A1"));
     }
 
     #[test]

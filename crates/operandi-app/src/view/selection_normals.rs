@@ -3,7 +3,7 @@
 //! along the way it faces. Polygon mode only, every active mesh, in this
 //! view only. The length is half the polygon's size (provisional: the spec
 //! gives none).
-use super::*;
+use crate::*;
 
 /// One selected polygon's normal line, in world space: its centre and tip.
 pub(crate) fn normal_lines(scene: &operandi_core::Scene) -> Vec<[DVec3; 2]> {
@@ -51,7 +51,7 @@ pub(crate) fn normal_lines(scene: &operandi_core::Scene) -> Vec<[DVec3; 2]> {
 
 impl Operandi {
     /// Draw the selected polygons' normals when this view shows them.
-    pub(super) fn draw_selection_normals(&self, painter: &egui::Painter, r: Rect) {
+    pub(crate) fn draw_selection_normals(&self, painter: &egui::Painter, r: Rect) {
         let d = &self.display.settings.drawing;
         if !(d.selections && d.selection_normals) {
             return;
@@ -78,7 +78,7 @@ mod tests {
         a.editor.dispatch(Command::Mode(Mode::Polygon)).unwrap();
         assert!(normal_lines(&a.editor.scene).is_empty(), "nothing selected");
         let mesh = a.editor.scene.items[0].mesh.clone();
-        a.editor.scene.selection.faces = vec![0, 2];
+        a.editor.scene.selection.faces = vec![0, 2].into();
         let lines = normal_lines(&a.editor.scene);
         assert_eq!(lines.len(), 2);
         for (line, f) in lines.iter().zip([0usize, 2]) {

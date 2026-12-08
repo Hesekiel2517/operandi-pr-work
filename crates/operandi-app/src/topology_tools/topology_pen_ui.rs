@@ -9,9 +9,9 @@
 //!
 //! Keys (UI bible, "Keys"): Ctrl in these click and drag gestures is the
 //! real Ctrl key on the Mac too, never Cmd.
-use super::*;
 use crate::create_utility::UtilityDrag;
 use crate::tool_form as tf;
+use crate::*;
 use operandi_core::topology_pen::{self as tp, PenEdit, PenMode, TopologyPenOptions};
 use operandi_core::{Mesh, TweakElement};
 use theme::viewport as palette;
@@ -91,7 +91,7 @@ impl Operandi {
     /// the background constraint on and snapping off; both go back as
     /// they were when the pen drops (`settle_topology_pen`). The Draw row's
     /// button leaves them as the user has them.
-    pub(super) fn topology_tab_pen(&mut self) {
+    pub(crate) fn topology_tab_pen(&mut self) {
         let before = (
             self.editor.background_constraint.is_some(),
             self.snapping.enabled,
@@ -113,7 +113,7 @@ impl Operandi {
     }
 
     /// Every frame: once the pen is down, give back what TP-04 changed.
-    pub(super) fn settle_topology_pen(&mut self) {
+    pub(crate) fn settle_topology_pen(&mut self) {
         if self.topology_pen_open() {
             return;
         }
@@ -132,7 +132,7 @@ impl Operandi {
     }
 
     /// The live Topology Pen options (defaults when the pen isn't up).
-    pub(super) fn pen_options(&self) -> TopologyPenOptions {
+    pub(crate) fn pen_options(&self) -> TopologyPenOptions {
         self.editor
             .session
             .live
@@ -186,7 +186,7 @@ impl Operandi {
 
     /// TP-10/20: a press with Topology Pen up. Returns the gesture it
     /// starts (`Blocked` for clicks done at the press or refused).
-    pub(super) fn topology_pen_press(
+    pub(crate) fn topology_pen_press(
         &mut self,
         button: PointerButton,
         modifiers: Modifiers,
@@ -288,7 +288,7 @@ impl Operandi {
     }
 
     /// TC-42 Shift/Ctrl+middle-click: Add Loop at the middle / Remove.
-    pub(super) fn topology_middle_press(
+    pub(crate) fn topology_middle_press(
         &mut self,
         pos: Pos2,
         r: Rect,
@@ -662,7 +662,7 @@ impl Operandi {
     }
 
     /// A pointer move during a pen drag.
-    pub(super) fn topology_pen_drag(&mut self, pos: Pos2, r: Rect) {
+    pub(crate) fn topology_pen_drag(&mut self, pos: Pos2, r: Rect) {
         match &mut self.pen.drag {
             Some(PenDrag::Points { kind, last, .. }) => match kind {
                 PointsKind::Smooth { .. } => {
@@ -690,7 +690,7 @@ impl Operandi {
     }
 
     /// The release of a pen drag: one edit, or nothing.
-    pub(super) fn topology_pen_release(&mut self, pos: Pos2, r: Rect) {
+    pub(crate) fn topology_pen_release(&mut self, pos: Pos2, r: Rect) {
         let Some(drag) = self.pen.drag.take() else {
             return;
         };
@@ -809,7 +809,7 @@ impl Operandi {
     /// within the pick radius of another point of the mesh jumps onto it;
     /// the welds wait for the release. Border → border only unless Inner
     /// Snap; the element's own points never snap to each other.
-    pub(super) fn topology_pen_snap(
+    pub(crate) fn topology_pen_snap(
         &mut self,
         pick: viewport::tweak_view::TweakPick,
         delta: DVec3,
@@ -882,7 +882,7 @@ impl Operandi {
     /// The release of a pen Move drag. With a weld waiting: the move and
     /// the weld are one edit (true). Otherwise remembers the element and
     /// offset for the Offset fields and lets the move commit (false).
-    pub(super) fn pen_tweak_release(&mut self, pick: viewport::tweak_view::TweakPick) -> bool {
+    pub(crate) fn pen_tweak_release(&mut self, pick: viewport::tweak_view::TweakPick) -> bool {
         let welds = std::mem::take(&mut self.pen.weld);
         self.pen.weld_at = None;
         let Some(live) = self.editor.session.live.as_ref() else {
@@ -933,7 +933,7 @@ impl Operandi {
     }
 
     /// TP-24: typing an Offset moves the last moved element by the change.
-    pub(super) fn pen_offset_typed(&mut self, offset: DVec3) {
+    pub(crate) fn pen_offset_typed(&mut self, offset: DVec3) {
         let old = self.pen_options().offset;
         let Some((item, points)) = self.pen.last.clone() else {
             self.status = "Topology Pen: drag an element first; Offset moves the last one".into();
@@ -964,7 +964,7 @@ impl Operandi {
 
     /// The pen's overlays: the drag in progress, the weld highlight,
     /// Fill's would-be polygon and the falloff's points and edges.
-    pub(super) fn draw_topology_pen(&self, painter: &Painter, hover: Option<Pos2>, r: Rect) {
+    pub(crate) fn draw_topology_pen(&self, painter: &Painter, hover: Option<Pos2>, r: Rect) {
         let stroke = Stroke::new(2_f32, palette::selection());
         let project = |p: DVec3| self.camera.project(p, r).map(|(q, _)| q);
         let o = self.pen_options();
@@ -1112,7 +1112,7 @@ impl Operandi {
 /// UIC-117), Falloff, Snapping and Options. Rows for options not built yet
 /// are left out (UIC-117 exception): Slip UVs, Backface, Raycast Inactive
 /// Surfaces.
-pub(super) fn pen_form(p: &Parameters, f: &mut tf::ToolForm<Parameters>) {
+pub(crate) fn pen_form(p: &Parameters, f: &mut tf::ToolForm<Parameters>) {
     use crate::form::Unit;
     use live_fields::{check, dist, pick, plain, whole};
     let o = p.topology_pen;

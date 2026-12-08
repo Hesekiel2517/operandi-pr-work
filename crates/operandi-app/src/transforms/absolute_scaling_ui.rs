@@ -4,7 +4,7 @@
 //! refreshes them afterwards (A6). Rows follow the property-panel rules
 //! (UIC-110..116): one setting per row, so X, Y and Z are three rows
 //! rather than the reference's one.
-use super::*;
+use crate::*;
 use operandi_core::{
     AbsoluteFields, AbsoluteMode, AbsoluteScale, ScaleCenter, UniformAxis,
     command_line::absolute_scale_arguments,
@@ -12,13 +12,13 @@ use operandi_core::{
 
 impl Operandi {
     /// The Absolute Scaling button: open the window, or close it (A2).
-    pub(super) fn toggle_absolute_scaling(&mut self) {
+    pub(crate) fn toggle_absolute_scaling(&mut self) {
         self.absolute_open = !self.absolute_open;
     }
 
     /// One button press: the scale, then the fields read back from the
     /// result. Grab Size only reads.
-    pub(super) fn absolute_press(&mut self, mode: AbsoluteMode) -> bool {
+    pub(crate) fn absolute_press(&mut self, mode: AbsoluteMode) -> bool {
         let scale = AbsoluteScale {
             mode,
             fields: self.absolute,
@@ -56,7 +56,7 @@ impl Operandi {
 
     /// `scale.absolute mode …` from the command line or a script: given
     /// values become the window's, then it runs like the button.
-    pub(super) fn command_absolute_scale(&mut self, args: &[String]) {
+    pub(crate) fn command_absolute_scale(&mut self, args: &[String]) {
         match absolute_scale_arguments(args, self.absolute) {
             Ok((mode, fields)) => {
                 self.absolute = fields;
@@ -66,7 +66,7 @@ impl Operandi {
         }
     }
 
-    pub(super) fn absolute_window(&mut self, ctx: &egui::Context) {
+    pub(crate) fn absolute_window(&mut self, ctx: &egui::Context) {
         if !self.absolute_open {
             return;
         }

@@ -298,6 +298,24 @@ pub fn hdr_bytes(picture: &DomePicture) -> Vec<u8> {
     out
 }
 
+/// OpenEXR bytes of a picture (32-bit float RGB). For .usdz packages,
+/// which take EXR but not Radiance .hdr (issue #226).
+pub fn exr_bytes(picture: &DomePicture) -> Result<Vec<u8>, String> {
+    let data: Vec<f32> = picture
+        .pixels
+        .iter()
+        .flat_map(|p| [p[0], p[1], p[2]])
+        .collect();
+    let size = |n: usize| u32::try_from(n).map_err(|_| "the environment picture is too big");
+    let image = image::Rgb32FImage::from_raw(size(picture.width)?, size(picture.height)?, data)
+        .ok_or("the environment picture's size doesn't match its pixels")?;
+    let mut out = std::io::Cursor::new(Vec::new());
+    image
+        .write_to(&mut out, image::ImageFormat::OpenExr)
+        .map_err(|e| format!("Couldn't write the environment as EXR: {e}"))?;
+    Ok(out.into_inner())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

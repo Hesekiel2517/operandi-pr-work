@@ -5,13 +5,26 @@ mod activate;
 mod command;
 mod context;
 mod dispatch;
+mod dispatch_commands;
+mod dispatch_items;
+mod dispatch_routes;
+pub(crate) mod falloff_history;
 mod finish;
 mod history;
 mod live_tool;
 mod parameters;
 mod preview;
+mod preview_deform;
+mod preview_edges;
+mod preview_extrude;
+mod preview_polygons;
+mod preview_primitives;
+mod preview_transform;
+mod preview_vertices;
 mod tool;
 
+/// The Transform tool's batch 4 options (switches, hands-on rows).
+pub use crate::transforms::transform_options;
 pub use command::Command;
 pub use parameters::Parameters;
 pub use tool::Tool;
@@ -29,6 +42,10 @@ pub struct Live {
     /// centre, `SetActionCenter`), world space; `None` while the pivot
     /// service places it.
     pub placed_centre: Option<DVec3>,
+    /// RBQ-2: Automatic's main axis (0 X, 1 Y, 2 Z of the frame) as a
+    /// placement press in a Perspective view set it
+    /// (`SetActionMainAxis`); it goes when the placed centre goes.
+    pub main_axis: Option<u8>,
     pub preview_error: Option<String>,
     /// The pivot service's answer for this tool on `base`, kept so a drag
     /// resolves it once (`Editor::live_pivots`). Derived; not compared.
@@ -36,6 +53,9 @@ pub struct Live {
 }
 #[derive(Clone, PartialEq)]
 pub struct Checkpoint {
+    /// A tool falloff edit's runtime settings, when this step changed them.
+    #[doc(hidden)]
+    pub falloff: Option<falloff_history::FalloffChange>,
     pub identity_before: Option<crate::IdentityScene>,
     pub identity_after: Option<crate::IdentityScene>,
     pub label: String,
@@ -105,7 +125,7 @@ pub struct Editor {
     /// The active falloff (FAL-M-01); `None` is Falloff None.
     pub spatial_falloff: Option<crate::Falloff>,
     /// Constrain to Background, when on (background_constraint.rs). Tool
-    /// context like the falloff: not saved, not an undo step.
+    /// context: not saved, not an undo step.
     pub background_constraint: Option<crate::background_constraint::BackgroundConstraint>,
     /// Its last options, offered when it is turned on again.
     pub background_constraint_preset: crate::background_constraint::BackgroundConstraint,
@@ -132,6 +152,9 @@ pub struct Editor {
     /// The Path falloff's control points (FO-53), in its space. Tool
     /// context.
     pub falloff_path: Vec<glam::DVec3>,
+    /// Screen-space outline and picture kept with the tool falloff's undo state.
+    pub falloff_outline: std::sync::Arc<Vec<glam::DVec2>>,
+    pub falloff_image: Option<(String, std::sync::Arc<crate::GrayImage>)>,
     /// The selected weight map's name (VM-02): the Vertex Map Tools paint
     /// it and the Vertex Map falloff reads it. Tool context, not scene
     /// data.
@@ -177,18 +200,27 @@ pub struct Editor {
     pub cylinder_unit_resolution: Option<[u32; 2]>,
     /// Last dropped Cylinder caps (bottom, top) and axis.
     pub cylinder_shape: Option<([crate::CylinderCap; 2], usize)>,
-    /// Last dropped Sphere axis and mode.
-    pub sphere_shape: Option<(usize, Option<u32>)>,
+    /// Last dropped Sphere axis and mode (level, and Quad Ball or not).
+    pub sphere_shape: Option<(usize, Option<u32>, bool)>,
     /// Make UVs turned off at the last Drop of Cube, Sphere, Cylinder (in
     /// that order). Stored as "off" so the default is on.
     pub primitive_uvs_off: [bool; 3],
+    /// Where and how big the Cube, Sphere and Cylinder (in that order)
+    /// last finished (TPN-07): the next pick starts from it, so Apply
+    /// before a drag makes the same one in the same spot. `None` until
+    /// the tool is used, and again after Reset Tool Attributes. Not scene
+    /// data.
+    pub primitive_place: [Option<PrimitivePlace>; 3],
     /// Cut/Copy's app-wide clipboard (clipboard.rs); not scene data and
     /// not undone.
     pub clipboard: Option<Box<crate::Clipboard>>,
-    /// Memory free for the app now, in bytes; Subdivide refuses a result
-    /// that needs more (`Editor::subdivide_estimate`). The app sets it;
-    /// without it (scripts, tests) nothing is checked.
+    /// Memory free for the app now, in bytes (the undo history's budget).
+    /// The app sets it; without it (scripts, tests) nothing is checked.
     pub free_memory: FreeMemory,
+    /// All of the computer's memory, in bytes: Subdivide refuses a result
+    /// that needs more (`Editor::subdivide_estimate`); without it, more
+    /// than `free_memory`. The app sets it with `free_memory`.
+    pub total_memory: FreeMemory,
     /// The kit commands this session has on (kit API 2; kit_commands.rs).
     /// The app sets it before lines run, as with `free_memory`: scenes
     /// replace the editor.
@@ -205,6 +237,8 @@ pub struct Editor {
     /// The Cut Map popover's UV Seam: the seam map its buttons use (""
     /// is `uv_seams::DEFAULT_SEAM_MAP`).
     pub uv_seam_map: String,
+    /// Session-wide UVT-311 switch. Kept outside the scene and undo history.
+    pub uv_tear_off: bool,
     /// The UV Symmetry layer (UVT-70): mirrors UV edits in a UV view.
     pub uv_symmetry: crate::uv_symmetry::UvSymmetry,
     /// A remesh the app worked out on a worker thread, used by the next
@@ -215,6 +249,9 @@ pub struct Editor {
     /// Mesh Stack results (mesh_stack.rs): a cache shared by clones, never part
     /// of the scene (SAFE-03).
     pub mesh_stack: crate::mesh_stack::Runtime,
+    /// The physics simulations and their caches (physics_runtime.rs): never
+    /// part of the scene or undo.
+    pub physics: crate::physics_runtime::PhysicsRuntime,
     /// The scene's evaluation graph (eval_state.rs): a cache, never part
     /// of the scene or undo (AR-04, AR-15).
     pub eval: crate::eval_state::EvalState,
@@ -222,14 +259,33 @@ pub struct Editor {
     pub base_edit: Option<u64>,
     /// The selected row of the Mesh Operations list.
     pub meshop_row: Option<crate::mesh_stack_editor::OpRow>,
+    /// The selection row picked in the Mesh Operations list, as (op, row;
+    /// bottom = 0). Picked on its own or together with its op (MSS-94):
+    /// components are then picked on the op's input (MSS-98) and Select
+    /// by Index's buttons edit this row (MSS-97). List state, not undone.
+    pub sel_row: Option<(crate::mesh_stack_editor::OpRef, usize)>,
+    /// Meshes whose Mesh Operations list has **Ghosted view** off
+    /// (MSS-102; on is the default, so the set lists the exceptions).
+    /// Off, a picked lower row no longer isolates its level: the view
+    /// shows and selects on the full result (*provisional*, MSS-Q16).
+    /// List state, not undone or saved.
+    pub ghost_off: std::collections::BTreeSet<u64>,
     /// What the last successful drill wants on the status line.
     pub drill_note: Option<String>,
     /// What the last headless command that writes a file (a bake) wants on
     /// the status line; the app shows and clears it.
     pub command_note: Option<String>,
+    /// The meshes the last several-mesh tool run left as they were, each
+    /// with why (multi_tools.rs); the app shows and clears it, so a skip
+    /// is never silent.
+    pub skipped_meshes_note: Option<String>,
     /// What the last Reset or Freeze skipped, for the status line
     /// (item_transform_ops.rs, spec section 7).
     pub transform_note: Option<String>,
+    /// Why the selection on a Mesh Stack was cleared or not captured
+    /// (MSS-32, MSS-41, mesh_stack_selection.rs); the app shows and
+    /// clears it.
+    pub stack_selection_note: Option<String>,
 }
 pub const BACKDROP_NO_GEOMETRY: &str =
     "A Backdrop has no geometry to edit; select a mesh, or use Move, Rotate or Scale on it";
@@ -273,6 +329,32 @@ pub(crate) fn extrude_caps_on_drop(l: &Live, faces: &[u32]) -> Option<Vec<u32>> 
 }
 
 /// Index of a primitive tool in per-primitive settings (Cube, Sphere, Cylinder).
+/// The size and position a primitive finished with (`Editor::primitive_place`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PrimitivePlace {
+    pub position: DVec3,
+    pub size: DVec3,
+    /// The Sphere's and Cylinder's radius per axis.
+    pub radius: Option<DVec3>,
+}
+
+impl PrimitivePlace {
+    fn of(p: &Parameters) -> Self {
+        Self {
+            position: p.position,
+            size: p.size,
+            radius: p.radial.map(|r| r.radius),
+        }
+    }
+    fn put(self, p: &mut Parameters) {
+        p.position = self.position;
+        p.size = self.size;
+        if let (Some(radial), Some(radius)) = (p.radial.as_mut(), self.radius) {
+            radial.radius = radius;
+        }
+    }
+}
+
 fn primitive_slot(tool: Tool) -> usize {
     match tool {
         Tool::Sphere => 1,

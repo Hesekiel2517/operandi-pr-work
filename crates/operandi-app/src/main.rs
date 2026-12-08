@@ -1,819 +1,413 @@
-#[path = "files/about.rs"]
-mod about;
-#[path = "transforms/absolute_scaling_ui.rs"]
-mod absolute_scaling_ui;
-#[path = "presets/add_browser.rs"]
-mod add_browser;
-#[path = "anim/anim_keys.rs"]
-mod anim_keys;
-#[path = "anim/anim_switch.rs"]
-mod anim_switch;
-#[path = "anim/anim_ui.rs"]
-mod anim_ui;
+mod files;
+#[allow(unused_imports)]
+use files::kit_import_ui;
+#[allow(unused_imports)]
+use files::kit_structure_ui;
+#[allow(unused_imports)]
+use files::{
+    about, app_environment, bug_report, bug_report_capture, file_chooser, file_commands,
+    image_decode, image_viewer, image_viewer_ui, import, import_into, interchange_ui,
+    open_documents, project_files, project_ui, recent_scenes, report_bug_dialog, resource_write,
+    scenes, system_open, update_check, update_check_ui, usd_import_dialog,
+};
 #[cfg(test)]
-#[path = "anim/anim_ui_tests.rs"]
-mod anim_ui_tests;
+#[allow(unused_imports)]
+use files::{
+    bridge_recovery_save_tests, cone_new_document_retention_tests, drop_files_tests,
+    file_chooser_tests, file_error_tests, journal_tests, new_scene_empty_mesh_tests, scenes_tests,
+};
+mod transforms;
 #[cfg(test)]
-#[path = "anim/animated_scene_frames_tests.rs"]
-mod animated_scene_frames_tests;
+#[allow(unused_imports)]
+use transforms::{
+    absolute_scaling_tests, scale_offset_tests, scale_to_zero_tests, set_position_tests,
+    symmetry_tests,
+};
+#[allow(unused_imports)]
+use transforms::{
+    absolute_scaling_ui, scale_offset_dialog, set_position_dialog, symmetrize_panel, symmetry_ui,
+};
+mod presets;
+#[allow(unused_imports)]
+use presets::{
+    add_browser, online_library, online_library_ui, preset_browser, preset_browser_ui,
+    preset_thumbs, preset_ui, profile_browser, profile_library, project_presets, value_presets,
+};
 #[cfg(test)]
-#[path = "anim/channel_panel_tests.rs"]
-mod channel_panel_tests;
-#[path = "controls/collapse_line.rs"]
-mod collapse_line;
-#[path = "commands/command_history.rs"]
-mod command_history;
-#[path = "commands/command_history_ui.rs"]
-mod command_history_ui;
+#[allow(unused_imports)]
+use presets::{online_library_tests, preset_drop_tests, preset_ui_tests, tool_presets_tests};
+mod anim;
+#[allow(unused_imports)]
+use anim::{
+    anim_keys, anim_switch, anim_ui, channel_links_ui, channel_panel_ui, channel_row, clip_picker,
+    physics_cache_bar, playblast_output, timeline,
+};
 #[cfg(test)]
-#[path = "create_tools/contour_tests.rs"]
-mod contour_tests;
-#[path = "items/item_transform_ui.rs"]
-mod item_transform_ui;
+#[allow(unused_imports)]
+use anim::{anim_ui_tests, animated_scene_frames_tests, channel_panel_tests};
+mod controls;
+#[allow(unused_imports)]
+use controls::{
+    branding, collapse_line, colour_field, colour_picker, detents, icons, log_ring, numeric_tab,
+    original_compatible, os_color, os_mouse, popup_title, range_labels, rendered_icons, scrub,
+    tree_list, typography, ui_text, unavailable, value_display,
+};
 #[cfg(test)]
-#[path = "painting_ui/mesh_paint_tests.rs"]
-mod mesh_paint_tests;
-#[path = "items/mesh_stack_falloff_ui.rs"]
-mod mesh_stack_falloff_ui;
-#[path = "items/mesh_stack_ui.rs"]
-mod mesh_stack_ui;
-#[path = "items/meshblend_ui.rs"]
-mod meshblend_ui;
-#[path = "nodes/node_edit_ui.rs"]
-mod node_edit_ui;
+#[allow(unused_imports)]
+use controls::{number_field_tests, numeric_tab_tests, scrub_tests, tree_list_tests};
+mod commands;
+#[cfg(feature = "qa")]
+#[allow(unused_imports)]
+use commands::qa;
+#[allow(unused_imports)]
+use commands::{
+    command, command_handlers, command_history, command_history_ui, i2_route, identity_audit, mcp,
+    mcp_pointer, python_ui, view_camera,
+};
 #[cfg(test)]
-#[path = "nodes/node_edit_ui_tests.rs"]
-mod node_edit_ui_tests;
-#[path = "nodes/node_material_ui.rs"]
-mod node_material_ui;
+#[allow(unused_imports)]
+use commands::{
+    command_contract_tests, command_history_tests, command_line_tests, command_names_tests,
+    command_registry_gaps, command_registry_tests, doors_tests, guide_menus_tests,
+    guide_python_tests, guide_shortcuts_tests, mcp_pointer_tests, monkey_tests, python_ui_tests,
+    ui_inventory,
+};
+mod create_tools;
+#[allow(unused_imports)]
+use create_tools::radius_feedback;
 #[cfg(test)]
-#[path = "nodes/node_material_ui_tests.rs"]
-mod node_material_ui_tests;
+#[allow(unused_imports)]
+use create_tools::radius_feedback_tests;
 #[cfg(test)]
-#[path = "nodes/node_view_close_tests.rs"]
-mod node_view_close_tests;
-#[path = "nodes/node_view_open.rs"]
-mod node_view_open;
+#[allow(unused_imports)]
+use create_tools::{
+    cone_numeric_repeat_history_tests, contour_tests, draw_point_mode_tests, draw_tools_tests,
+    patch_safety_tests, pen_interactive_tests, pen_ui_tests, plane_teapot_tests,
+    primitive_depth_drag_tests, primitive_falloff_tests, primitive_modifier_tests,
+    primitive_ui_tests, solid_sketch_ui_tests,
+};
+#[allow(unused_imports)]
+use create_tools::{
+    cone_panel, contour_ui, curve_hands_on, curve_tab, draw_tools, ellipsoid_panel, guides_ui,
+    pen_interactive_ui, primitive_input, primitive_panel, shape_panel, solid_sketch_ui,
+};
+mod items;
+#[allow(unused_imports)]
+use items::cable_sim_ui;
+#[allow(unused_imports)]
+use items::cage_ui;
+#[allow(unused_imports)]
+use items::python_meshop_ui;
+#[allow(unused_imports)]
+use items::transform_target;
 #[cfg(test)]
-#[path = "nodes/node_view_open_tests.rs"]
-mod node_view_open_tests;
+#[allow(unused_imports)]
+use items::transform_target_tests;
+#[allow(unused_imports)]
+use items::vertex_maps_ui;
 #[cfg(test)]
-#[path = "nodes/node_view_panel_tests.rs"]
-mod node_view_panel_tests;
-#[path = "controls/popup_title.rs"]
-mod popup_title;
-#[path = "view/snaps_panel.rs"]
-mod snaps_panel;
-#[path = "transforms/symmetrize_panel.rs"]
-mod symmetrize_panel;
-#[path = "transforms/symmetry_ui.rs"]
-mod symmetry_ui;
+#[allow(unused_imports)]
+use items::vertex_maps_ui_tests;
+#[allow(unused_imports)]
+use items::{
+    create_utility, duplicate_item_rows, groups_ui, item_common_ui, item_extras_ui, item_list_ui,
+    item_transform_ui, items_tree, mesh_stack_falloff_ui, mesh_stack_selection_ui, mesh_stack_ui,
+    meshblend_ui, physics_ui, replica_rows, replicator_ui, rich_text_editor_ui, splat_ui,
+    statistics_ui, vertex_normal_ui, volume_ui,
+};
+#[cfg(test)]
+#[allow(unused_imports)]
+use items::{
+    create_utility_tests, group_eye_tests, item_list_header_tests, mesh_stack_falloff_tests,
+    mesh_stack_tests, replica_safety_tests, rich_text_editor_tests, scene_panel_tests,
+    statistics_ui_tests,
+};
+mod painting_ui;
+#[cfg(test)]
+#[allow(unused_imports)]
+use painting_ui::mesh_paint_tests;
+#[allow(unused_imports)]
+use painting_ui::mesh_paint_ui;
+#[cfg(all(test, not(feature = "painting")))]
+#[allow(unused_imports)]
+use painting_ui::no_painting_tests;
+#[cfg(feature = "painting")]
+#[allow(unused_imports)]
+use painting_ui::{
+    painting, painting_brush, painting_inks, painting_layout, painting_prefs, painting_sculpt,
+    painting_uv, painting_viewer,
+};
+#[cfg(all(test, feature = "painting"))]
+#[allow(unused_imports)]
+use painting_ui::{
+    painting_autocreate_tests, painting_brush_tests, painting_drive_tests,
+    painting_highlight_tests, painting_inks_tests, painting_layout_tests, painting_polish_tests,
+    painting_prefs_tests, painting_sculpt_tests, painting_speed_tests, painting_starter_tests,
+    painting_subd_tests, painting_tabs_tests, painting_tests, painting_uv_tests,
+};
+// Nothing calls the shared node canvas until the editors move onto it
+// (docs/ONE_SCHEMATIC_HANDOFF.md, steps 2-4). `expect` fails the build once
+// nothing in it is unused, so this line cannot outlive its reason.
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "used from One Schematic step 2")
+)]
+mod node_canvas;
+mod nodes;
+#[allow(unused_imports)]
+use nodes::{graph_editor, materialx_ui, node_edit_ui, node_material_ui, node_view_open};
+#[cfg(test)]
+#[allow(unused_imports)]
+use nodes::{
+    materialx_ui_tests, node_edit_ui_tests, node_material_ui_tests, node_view_close_tests,
+    node_view_open_tests, node_view_panel_tests, shader_layer_menu_tests,
+};
+mod view;
 use crate::prefs_file::PrefsFile;
 use snaps_panel::SnapPreset;
 #[cfg(test)]
-#[path = "view/ac_item_press_tests.rs"]
-mod ac_item_press_tests;
+#[allow(unused_imports)]
+use view::action_center_keys_tests;
 #[cfg(test)]
-#[path = "view/ac_local_walls_tests.rs"]
-mod ac_local_walls_tests;
+#[allow(unused_imports)]
+use view::frame_selection_tests;
 #[cfg(test)]
-#[path = "view/ac_press_tests.rs"]
-mod ac_press_tests;
+#[allow(unused_imports)]
+use view::rotate_ring_tests;
 #[cfg(test)]
-#[path = "view/ac_rules_step1_tests.rs"]
-mod ac_rules_step1_tests;
+#[allow(unused_imports)]
+use view::{
+    ac_item_press_tests, ac_local_walls_tests, ac_press_tests, ac_rules_step1_tests,
+    ac_rules_step3_tests, active_mesh_pick_tests, camera_view_settle_tests, extend_handles_tests,
+    gizmo_grab_tests, handle_tips_tests, perf_view_tests, placement_snap_tests,
+    plane_handles_tests, snap_occluder_tests, snap_service_tests, snapping_tests,
+    snaps_panel_tests, viewport_center_tests, zoom_to_surface_tests,
+};
+#[allow(unused_imports)]
+use view::{
+    action_center_click, camera, cursor_wrap, duplicate_view, handle_ids, handle_tips, haul_view,
+    orbit_selected, orbit_throw, path_slice_view, path_tool_view, picking, selection_normals,
+    slice_view, snap_kinds, snap_service, snapping, snaps_panel, subdivision_view, trackball_offer,
+    view_display, view_display_ui, view_fov, view_nav, viewport_buttons, viewport_properties,
+};
+mod menus;
+#[allow(unused_imports)]
+use menus::{
+    app_menu, help_menu, menu_forms, menu_shortcut_text, modeling_menu, native_menu, pie_forms,
+    pie_menu,
+};
 #[cfg(test)]
-#[path = "view/ac_rules_step3_tests.rs"]
-mod ac_rules_step3_tests;
-#[path = "view/action_center_click.rs"]
-mod action_center_click;
-#[path = "files/app_environment.rs"]
-mod app_environment;
-#[path = "menus/app_menu.rs"]
-mod app_menu;
-#[path = "graphics/backdrop_gpu.rs"]
-mod backdrop_gpu;
-#[path = "render/backdrop_ui.rs"]
-mod backdrop_ui;
-#[path = "render/background_ui.rs"]
-mod background_ui;
-#[path = "polygons/bevel_panel.rs"]
-mod bevel_panel;
-#[path = "rigging/bind_dialog_ui.rs"]
-mod bind_dialog_ui;
-#[path = "slicing/boolean_dialog.rs"]
-mod boolean_dialog;
-#[path = "controls/branding.rs"]
-mod branding;
-#[path = "edges/bridge_panel.rs"]
-mod bridge_panel;
-#[path = "files/bug_report.rs"]
-mod bug_report;
-#[path = "files/bug_report_capture.rs"]
-mod bug_report_capture;
-#[path = "window_layout/button_variants.rs"]
-mod button_variants;
-#[path = "view/camera.rs"]
-mod camera;
-#[path = "render/camera_light_handles.rs"]
-mod camera_light_handles;
-#[path = "render/camera_light_ui.rs"]
-mod camera_light_ui;
-#[path = "render/camera_props_ui.rs"]
-mod camera_props_ui;
-#[path = "anim/channel_links_ui.rs"]
-mod channel_links_ui;
-#[path = "anim/channel_panel_ui.rs"]
-mod channel_panel_ui;
-#[path = "anim/channel_row.rs"]
-mod channel_row;
-#[path = "rigging/character_rig_ui.rs"]
-mod character_rig_ui;
-#[path = "tools/click_finish.rs"]
-mod click_finish;
-#[path = "anim/clip_picker.rs"]
-mod clip_picker;
-#[path = "settings/color_theme.rs"]
-mod color_theme;
-#[path = "controls/colour_field.rs"]
-mod colour_field;
-#[path = "controls/colour_picker.rs"]
-mod colour_picker;
-#[path = "commands/command.rs"]
-mod command;
+#[allow(unused_imports)]
+use menus::{handle_style_menu_tests, menu_forms_tests, pie_engine_tests, pie_menu_tests};
+mod graphics;
+#[allow(unused_imports)]
+use graphics::volume_deform_cache;
+#[allow(unused_imports)]
+use graphics::{
+    backdrop_gpu, environment_gpu, frame_stats, free_memory, gpu, gpu_arena, gpu_backend,
+    gpu_chunks, gpu_memory, gpu_scene, grid, item_kinds_gpu, item_outline_gpu, matcap,
+    matcap_render, material_gpu, outline, session_draw, session_handles, splat_cache, splat_gpu,
+    storm_gpu, subd_gpu, volume_cache, volume_gpu,
+};
 #[cfg(test)]
-#[path = "commands/command_contract_tests.rs"]
-mod command_contract_tests;
-#[path = "commands/command_handlers.rs"]
-mod command_handlers;
-#[cfg(test)]
-#[path = "commands/command_registry_gaps.rs"]
-mod command_registry_gaps;
-#[cfg(test)]
-#[path = "commands/command_registry_tests.rs"]
-mod command_registry_tests;
-#[path = "create_tools/cone_panel.rs"]
-mod cone_panel;
-#[path = "create_tools/contour_ui.rs"]
-mod contour_ui;
-#[path = "items/create_utility.rs"]
-mod create_utility;
-#[cfg(test)]
-#[path = "tools/ctrl_constrain_tests.rs"]
-mod ctrl_constrain_tests;
-#[path = "view/cursor_wrap.rs"]
-mod cursor_wrap;
-#[path = "create_tools/curve_hands_on.rs"]
-mod curve_hands_on;
-#[path = "create_tools/curve_tab.rs"]
-mod curve_tab;
-#[path = "slicing/cut_dialogs.rs"]
-mod cut_dialogs;
-#[path = "settings/defaults_preferences.rs"]
-mod defaults_preferences;
-#[path = "deformers/deform_panel.rs"]
-mod deform_panel;
-#[path = "controls/detents.rs"]
-mod detents;
-#[path = "polygons/detriangulate_dialog.rs"]
-mod detriangulate_dialog;
-#[path = "window_layout/dialog_place.rs"]
-mod dialog_place;
-#[path = "materials/display_shading.rs"]
-mod display_shading;
-#[cfg(test)]
-#[path = "tools/drag_undo_guard_tests.rs"]
-mod drag_undo_guard_tests;
-#[path = "create_tools/draw_tools.rs"]
-mod draw_tools;
-#[path = "slicing/drill_dialog.rs"]
-mod drill_dialog;
-#[path = "tools/drop_action_ui.rs"]
-mod drop_action_ui;
-#[path = "input_devices/drop_keys.rs"]
-mod drop_keys;
-#[path = "items/duplicate_item_rows.rs"]
-mod duplicate_item_rows;
-#[path = "duplication/duplicate_panel.rs"]
-mod duplicate_panel;
-#[path = "duplication/duplicate_transform_panel.rs"]
-mod duplicate_transform_panel;
-#[path = "view/duplicate_view.rs"]
-mod duplicate_view;
-#[path = "edges/edge_panel.rs"]
-mod edge_panel;
-#[path = "polygons/edit_panel.rs"]
-mod edit_panel;
-#[path = "materials/editor_color_ui.rs"]
-mod editor_color_ui;
-#[path = "create_tools/ellipsoid_panel.rs"]
-mod ellipsoid_panel;
-#[path = "tools/empty_expand.rs"]
-mod empty_expand;
-#[path = "graphics/environment_gpu.rs"]
-mod environment_gpu;
-#[path = "render/environment_preset_ui.rs"]
-mod environment_preset_ui;
-#[path = "render/environment_ui.rs"]
-mod environment_ui;
-#[path = "render/exr_multilayer.rs"]
-mod exr_multilayer;
-#[path = "deformers/falloff_panel.rs"]
-mod falloff_panel;
-#[path = "tools/field_handoff.rs"]
-mod field_handoff;
-#[path = "files/file_chooser.rs"]
-mod file_chooser;
-#[path = "files/file_commands.rs"]
-mod file_commands;
-#[path = "settings/file_io_preferences.rs"]
-mod file_io_preferences;
-#[path = "polygons/flip_it_dialog.rs"]
-mod flip_it_dialog;
-#[path = "window_layout/form/mod.rs"]
-mod form;
-#[path = "window_layout/form_app.rs"]
-mod form_app;
-#[path = "graphics/frame_stats.rs"]
-mod frame_stats;
-#[path = "graphics/free_memory.rs"]
-mod free_memory;
-#[path = "graphics/gpu.rs"]
-mod gpu;
-#[path = "graphics/gpu_arena.rs"]
-mod gpu_arena;
-#[path = "graphics/gpu_backend.rs"]
-mod gpu_backend;
-#[path = "graphics/gpu_chunks.rs"]
-mod gpu_chunks;
-#[path = "graphics/gpu_memory.rs"]
-mod gpu_memory;
-#[path = "graphics/gpu_scene.rs"]
-mod gpu_scene;
-#[path = "materials/gradient_ui.rs"]
-mod gradient_ui;
-#[path = "graphics/grid.rs"]
-mod grid;
-#[path = "items/groups_ui.rs"]
-mod groups_ui;
-#[cfg(test)]
-#[path = "commands/guide_menus_tests.rs"]
-mod guide_menus_tests;
-#[cfg(test)]
-#[path = "commands/guide_python_tests.rs"]
-mod guide_python_tests;
-#[cfg(test)]
-#[path = "commands/guide_shortcuts_tests.rs"]
-mod guide_shortcuts_tests;
-#[path = "view/handle_ids.rs"]
-mod handle_ids;
-#[path = "settings/handle_preferences.rs"]
-mod handle_preferences;
-#[path = "view/handle_tips.rs"]
-mod handle_tips;
-#[path = "view/haul_view.rs"]
-mod haul_view;
-#[path = "menus/help_menu.rs"]
-mod help_menu;
-#[path = "tools/help_mode.rs"]
-mod help_mode;
-#[cfg(test)]
-#[path = "tools/help_mode_tests.rs"]
-mod help_mode_tests;
-#[path = "commands/i2_route.rs"]
-mod i2_route;
-#[path = "controls/icons.rs"]
-mod icons;
-#[path = "files/image_decode.rs"]
-mod image_decode;
-#[path = "files/image_viewer.rs"]
-mod image_viewer;
-#[path = "files/image_viewer_ui.rs"]
-mod image_viewer_ui;
-#[path = "files/import.rs"]
-mod import;
-#[path = "files/import_into.rs"]
-mod import_into;
-#[path = "rigging/influence_dialog_ui.rs"]
-mod influence_dialog_ui;
-#[path = "input_devices/input.rs"]
-mod input;
-#[path = "settings/input_map_editor.rs"]
-mod input_map_editor;
-#[path = "files/interchange_ui.rs"]
-mod interchange_ui;
-#[path = "items/item_common_ui.rs"]
-mod item_common_ui;
-#[path = "items/item_extras_ui.rs"]
-mod item_extras_ui;
-#[path = "graphics/item_kinds_gpu.rs"]
-mod item_kinds_gpu;
-#[path = "items/item_list_ui.rs"]
-mod item_list_ui;
-#[path = "items/items_tree.rs"]
-mod items_tree;
-#[path = "input_devices/key_toggles.rs"]
-mod key_toggles;
-#[path = "kits/kit_command_run.rs"]
-mod kit_command_run;
-#[path = "kits/kit_commands.rs"]
-mod kit_commands;
-#[path = "selections/lasso.rs"]
-mod lasso;
-#[path = "window_layout/layout.rs"]
-mod layout;
-#[path = "window_layout/layout_keys.rs"]
-mod layout_keys;
-mod layouts;
-#[path = "window_layout/layouts_edit.rs"]
-mod layouts_edit;
-#[path = "render/light_tier2_ui.rs"]
-mod light_tier2_ui;
-#[path = "render/light_tier3_ui.rs"]
-mod light_tier3_ui;
-#[path = "tools/link_mode.rs"]
-mod link_mode;
-#[path = "tools/live_fields.rs"]
-mod live_fields;
-#[path = "controls/log_ring.rs"]
-mod log_ring;
-#[path = "render/lpe_rows.rs"]
-mod lpe_rows;
-#[path = "graphics/matcap.rs"]
-mod matcap;
-#[path = "graphics/material_gpu.rs"]
-mod material_gpu;
-#[cfg(test)]
-#[path = "graphics/material_gpu_tests.rs"]
-mod material_gpu_tests;
-#[path = "materials/material_layout.rs"]
-mod material_layout;
-#[path = "commands/mcp.rs"]
-mod mcp;
-#[path = "commands/mcp_pointer.rs"]
-mod mcp_pointer;
-#[cfg(test)]
-#[path = "commands/mcp_pointer_tests.rs"]
-mod mcp_pointer_tests;
-#[path = "input_devices/menu_chord_text.rs"]
-mod menu_chord_text;
-#[path = "menus/menu_forms.rs"]
-mod menu_forms;
-#[path = "menus/menu_shortcut_text.rs"]
-mod menu_shortcut_text;
-#[path = "polygons/mesh_cleanup_dialog.rs"]
-mod mesh_cleanup_dialog;
-#[path = "settings/mesh_items_preferences.rs"]
-mod mesh_items_preferences;
-#[path = "painting_ui/mesh_paint_ui.rs"]
-mod mesh_paint_ui;
-#[path = "tools/mini_properties.rs"]
-mod mini_properties;
-#[path = "menus/modeling_menu.rs"]
-mod modeling_menu;
-#[cfg(test)]
-#[path = "commands/monkey_tests.rs"]
-mod monkey_tests;
-#[cfg(test)]
-#[path = "input_devices/mouse_rule_tests.rs"]
-mod mouse_rule_tests;
-#[cfg(test)]
-#[path = "selections/multi_active_tests.rs"]
-mod multi_active_tests;
-#[path = "sculpting/multires_ui.rs"]
-mod multires_ui;
-#[cfg(test)]
-#[path = "sculpting/multires_ui_tests.rs"]
-mod multires_ui_tests;
-#[path = "rigging/muscle_live_ui.rs"]
-mod muscle_live_ui;
-#[path = "input_devices/native.rs"]
-mod native;
-#[path = "menus/native_menu.rs"]
-mod native_menu;
-#[path = "settings/navigation_preferences.rs"]
-mod navigation_preferences;
-#[path = "tools/numeric_draft.rs"]
-mod numeric_draft;
-#[path = "controls/numeric_tab.rs"]
-mod numeric_tab;
-#[path = "presets/online_library.rs"]
-mod online_library;
-#[path = "presets/online_library_ui.rs"]
-mod online_library_ui;
-#[path = "files/open_documents.rs"]
-mod open_documents;
-#[path = "window_layout/option_row.rs"]
-mod option_row;
-#[path = "view/orbit_selected.rs"]
-mod orbit_selected;
-#[path = "controls/original_compatible.rs"]
-mod original_compatible;
-#[path = "controls/os_color.rs"]
-mod os_color;
-#[path = "controls/os_mouse.rs"]
-mod os_mouse;
-#[path = "graphics/outline.rs"]
-mod outline;
-#[cfg(test)]
-#[path = "window_layout/pane_border_press_tests.rs"]
-mod pane_border_press_tests;
-#[path = "window_layout/panel_close.rs"]
-mod panel_close;
-#[path = "window_layout/panel_dot.rs"]
-mod panel_dot;
-#[cfg(test)]
-#[path = "window_layout/panel_dot_tests.rs"]
-mod panel_dot_tests;
-#[path = "window_layout/panel_maximize.rs"]
-mod panel_maximize;
-#[cfg(test)]
-#[path = "window_layout/panel_maximize_tests.rs"]
-mod panel_maximize_tests;
-#[path = "window_layout/panel_popover.rs"]
-mod panel_popover;
-#[cfg(test)]
-#[path = "window_layout/panel_popover_tests.rs"]
-mod panel_popover_tests;
-#[path = "window_layout/panel_registry.rs"]
-mod panel_registry;
-#[path = "window_layout/panels.rs"]
-mod panels;
-#[cfg(test)]
-#[path = "create_tools/patch_safety_tests.rs"]
-mod patch_safety_tests;
-#[path = "slicing/path_slice_panel.rs"]
-mod path_slice_panel;
-#[path = "view/path_slice_view.rs"]
-mod path_slice_view;
-#[path = "slicing/path_tool_panel.rs"]
-mod path_tool_panel;
-#[path = "view/path_tool_view.rs"]
-mod path_tool_view;
-#[path = "create_tools/pen_interactive_ui.rs"]
-mod pen_interactive_ui;
-#[path = "view/picking.rs"]
-mod picking;
-#[path = "menus/pie_forms.rs"]
-mod pie_forms;
-#[path = "menus/pie_menu.rs"]
-mod pie_menu;
-#[path = "uv/planar_texture_ui.rs"]
-mod planar_texture_ui;
-#[cfg(test)]
-#[path = "view/plane_handles_tests.rs"]
-mod plane_handles_tests;
-#[cfg(test)]
-#[path = "create_tools/plane_teapot_tests.rs"]
-mod plane_teapot_tests;
-#[path = "anim/playblast_output.rs"]
-mod playblast_output;
-#[path = "tools/poly_haul_drag.rs"]
-mod poly_haul_drag;
-#[path = "polygons/polygon_align.rs"]
-mod polygon_align;
-#[path = "materials/polygon_material_dialog.rs"]
-mod polygon_material_dialog;
-#[path = "polygons/polygon_part_dialog.rs"]
-mod polygon_part_dialog;
-#[path = "polygons/polygon_unify_dialog.rs"]
-mod polygon_unify_dialog;
-#[path = "rigging/pose_tool_ui.rs"]
-mod pose_tool_ui;
-#[path = "render/post_effects_ui.rs"]
-mod post_effects_ui;
-#[path = "settings/preferences.rs"]
-mod preferences;
-#[cfg(test)]
-#[path = "settings/preferences_tier1_tests.rs"]
-mod preferences_tier1_tests;
-#[cfg(test)]
-#[path = "settings/preferences_tier2_tests.rs"]
-mod preferences_tier2_tests;
-#[cfg(test)]
-#[path = "settings/prefs_checkbox_tests.rs"]
-mod prefs_checkbox_tests;
-#[path = "settings/prefs_commands.rs"]
-mod prefs_commands;
-#[path = "settings/prefs_file.rs"]
-mod prefs_file;
-#[cfg(test)]
-#[path = "create_tools/primitive_depth_drag_tests.rs"]
-mod primitive_depth_drag_tests;
-#[path = "create_tools/primitive_input.rs"]
-mod primitive_input;
-#[path = "presets/profile_browser.rs"]
-mod profile_browser;
-#[path = "presets/profile_library.rs"]
-mod profile_library;
-#[path = "files/project_files.rs"]
-mod project_files;
-#[path = "presets/project_presets.rs"]
-mod project_presets;
-#[path = "files/project_ui.rs"]
-mod project_ui;
-#[path = "commands/python_switch.rs"]
-mod python_switch;
-#[path = "commands/python_ui.rs"]
-mod python_ui;
-#[cfg(test)]
-#[path = "commands/python_ui_tests.rs"]
-mod python_ui_tests;
-#[cfg(feature = "qa")]
-#[path = "commands/qa.rs"]
-mod qa;
-#[path = "controls/range_labels.rs"]
-mod range_labels;
-#[path = "files/recent_scenes.rs"]
-mod recent_scenes;
-#[path = "polygons/reduction_panel.rs"]
-mod reduction_panel;
-#[path = "polygons/relax_mesh_dialog.rs"]
-mod relax_mesh_dialog;
-#[path = "sculpting/remesh_dialog.rs"]
-mod remesh_dialog;
-#[path = "render/render_item_ui.rs"]
-mod render_item_ui;
-#[path = "settings/render_preferences.rs"]
-mod render_preferences;
-#[path = "controls/rendered_icons.rs"]
-mod rendered_icons;
-#[path = "items/replica_rows.rs"]
-mod replica_rows;
-#[cfg(test)]
-#[path = "items/replica_safety_tests.rs"]
-mod replica_safety_tests;
-#[path = "items/replicator_ui.rs"]
-mod replicator_ui;
-#[path = "files/report_bug_dialog.rs"]
-mod report_bug_dialog;
-#[cfg(test)]
-#[path = "window_layout/reset_layout_dock_tests.rs"]
-mod reset_layout_dock_tests;
-#[path = "files/resource_write.rs"]
-mod resource_write;
-#[cfg(test)]
-#[path = "rigging/rig_tab_tests.rs"]
-mod rig_tab_tests;
-#[cfg(test)]
-#[path = "rigging/rig_ui_tests.rs"]
-mod rig_ui_tests;
-#[path = "rigging/rig_user_channels_ui.rs"]
-mod rig_user_channels_ui;
-#[path = "transforms/scale_offset_dialog.rs"]
-mod scale_offset_dialog;
-#[path = "files/scenes.rs"]
-mod scenes;
-#[path = "rigging/schematic_ui.rs"]
-mod schematic_ui;
-#[path = "controls/scrub.rs"]
-mod scrub;
-#[path = "sculpting/sculpt_ui.rs"]
-mod sculpt_ui;
-#[cfg(test)]
-#[path = "sculpting/sculpt_ui_tests.rs"]
-mod sculpt_ui_tests;
-#[path = "selections/select_panel.rs"]
-mod select_panel;
-#[path = "selections/select_tools_ui.rs"]
-mod select_tools_ui;
-#[path = "view/selection_normals.rs"]
-mod selection_normals;
-#[path = "settings/selection_preferences.rs"]
-mod selection_preferences;
-#[path = "selections/selection_set_dialog.rs"]
-mod selection_set_dialog;
-#[path = "graphics/session_draw.rs"]
-mod session_draw;
-#[cfg(test)]
-#[path = "graphics/session_draw_tests.rs"]
-mod session_draw_tests;
-#[path = "graphics/session_handles.rs"]
-mod session_handles;
-#[cfg(test)]
-#[path = "graphics/session_handles_tests.rs"]
-mod session_handles_tests;
-#[path = "transforms/set_position_dialog.rs"]
-mod set_position_dialog;
-#[path = "materials/shading_panel.rs"]
-mod shading_panel;
-#[path = "create_tools/shape_panel.rs"]
-mod shape_panel;
-#[cfg(test)]
-#[path = "input_devices/shifted_key_tests.rs"]
-mod shifted_key_tests;
-#[path = "window_layout/side_tabs.rs"]
-mod side_tabs;
-#[cfg(test)]
-#[path = "rigging/skeleton_tool_tests.rs"]
-mod skeleton_tool_tests;
-#[path = "rigging/skeleton_tool_ui.rs"]
-mod skeleton_tool_ui;
-#[path = "view/slice_view.rs"]
-mod slice_view;
-#[cfg(test)]
-#[path = "polygons/small_commands_tab_tests.rs"]
-mod small_commands_tab_tests;
-#[path = "polygons/smooth_shift_panel.rs"]
-mod smooth_shift_panel;
-#[path = "view/snap_kinds.rs"]
-mod snap_kinds;
-#[path = "view/snap_service.rs"]
-mod snap_service;
-#[path = "view/snapping.rs"]
-mod snapping;
-#[path = "create_tools/solid_sketch_ui.rs"]
-mod solid_sketch_ui;
-#[path = "input_devices/space_mouse/mod.rs"]
-mod space_mouse;
-#[path = "polygons/spike_panel.rs"]
-mod spike_panel;
-#[path = "graphics/splat_cache.rs"]
-mod splat_cache;
-#[path = "graphics/splat_gpu.rs"]
-mod splat_gpu;
-#[path = "items/splat_ui.rs"]
-mod splat_ui;
-#[path = "items/statistics_ui.rs"]
-mod statistics_ui;
-#[path = "graphics/subd_gpu.rs"]
-mod subd_gpu;
-#[cfg(test)]
-#[path = "graphics/subd_gpu_tests.rs"]
-mod subd_gpu_tests;
-#[cfg(test)]
-#[path = "polygons/subdivide_tab_tests.rs"]
-mod subdivide_tab_tests;
-#[path = "polygons/subdivide_ui.rs"]
-mod subdivide_ui;
-#[path = "view/subdivision_view.rs"]
-mod subdivision_view;
-#[path = "polygons/taz_kits_dialog.rs"]
-mod taz_kits_dialog;
-#[path = "topology_tools/topology_mode.rs"]
-mod topology_mode;
-#[path = "topology_tools/topology_pen_ui.rs"]
-mod topology_pen_ui;
-#[path = "topology_tools/topology_tab.rs"]
-mod topology_tab;
-#[path = "topology_tools/topology_tools_ui.rs"]
-mod topology_tools_ui;
-#[path = "files/usd_import_dialog.rs"]
-mod usd_import_dialog;
+#[allow(unused_imports)]
+use graphics::{
+    drag_patch_tests, draw_depth_tests, drawing_equivalence_tests, gl_count_tests,
+    grid_depth_tests, heavy_mesh_frames_tests, list_release_tests, material_gpu_tests,
+    session_draw_tests, session_handles_tests, splat_draw_tests, subd_gpu_tests, volume_draw_tests,
+};
+mod render;
 #[cfg(all(test, feature = "cycles", feature = "usd"))]
-#[path = "render/usd_render_tests.rs"]
-mod usd_render_tests;
-#[path = "graphics/volume_cache.rs"]
-mod volume_cache;
-#[path = "graphics/volume_gpu.rs"]
-mod volume_gpu;
-#[path = "items/volume_ui.rs"]
-mod volume_ui;
-// Pen-tablet input is read only on macOS; elsewhere the code is unused.
-#[path = "render/bake_dialogs.rs"]
-mod bake_dialogs;
-#[cfg(all(test, not(feature = "painting")))]
-#[path = "painting_ui/no_painting_tests.rs"]
-mod no_painting_tests;
-#[cfg(feature = "painting")]
-#[path = "painting_ui/painting.rs"]
-mod painting;
-#[cfg(all(test, feature = "painting"))]
-#[path = "painting_ui/painting_autocreate_tests.rs"]
-mod painting_autocreate_tests;
-#[cfg(feature = "painting")]
-#[path = "painting_ui/painting_brush.rs"]
-mod painting_brush;
-#[cfg(all(test, feature = "painting"))]
-#[path = "painting_ui/painting_brush_tests.rs"]
-mod painting_brush_tests;
-#[cfg(all(test, feature = "painting"))]
-#[path = "painting_ui/painting_drive_tests.rs"]
-mod painting_drive_tests;
-#[cfg(all(test, feature = "painting"))]
-#[path = "painting_ui/painting_highlight_tests.rs"]
-mod painting_highlight_tests;
-#[cfg(feature = "painting")]
-#[path = "painting_ui/painting_inks.rs"]
-mod painting_inks;
-#[cfg(all(test, feature = "painting"))]
-#[path = "painting_ui/painting_inks_tests.rs"]
-mod painting_inks_tests;
-#[cfg(feature = "painting")]
-#[path = "painting_ui/painting_layout.rs"]
-mod painting_layout;
-#[cfg(all(test, feature = "painting"))]
-#[path = "painting_ui/painting_layout_tests.rs"]
-mod painting_layout_tests;
-#[cfg(all(test, feature = "painting"))]
-#[path = "painting_ui/painting_polish_tests.rs"]
-mod painting_polish_tests;
-#[cfg(feature = "painting")]
-#[path = "painting_ui/painting_prefs.rs"]
-mod painting_prefs;
-#[cfg(all(test, feature = "painting"))]
-#[path = "painting_ui/painting_prefs_tests.rs"]
-mod painting_prefs_tests;
-#[cfg(feature = "painting")]
-#[path = "painting_ui/painting_sculpt.rs"]
-mod painting_sculpt;
-#[cfg(all(test, feature = "painting"))]
-#[path = "painting_ui/painting_sculpt_tests.rs"]
-mod painting_sculpt_tests;
-#[cfg(all(test, feature = "painting"))]
-#[path = "painting_ui/painting_speed_tests.rs"]
-mod painting_speed_tests;
-#[cfg(all(test, feature = "painting"))]
-#[path = "painting_ui/painting_starter_tests.rs"]
-mod painting_starter_tests;
-#[cfg(all(test, feature = "painting"))]
-#[path = "painting_ui/painting_subd_tests.rs"]
-mod painting_subd_tests;
-#[cfg(all(test, feature = "painting"))]
-#[path = "painting_ui/painting_tabs_tests.rs"]
-mod painting_tabs_tests;
-#[cfg(all(test, feature = "painting"))]
-#[path = "painting_ui/painting_tests.rs"]
-mod painting_tests;
-#[cfg(feature = "painting")]
-#[path = "painting_ui/painting_uv.rs"]
-mod painting_uv;
-#[cfg(all(test, feature = "painting"))]
-#[path = "painting_ui/painting_uv_tests.rs"]
-mod painting_uv_tests;
-#[cfg(feature = "painting")]
-#[path = "painting_ui/painting_viewer.rs"]
-mod painting_viewer;
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-#[path = "input_devices/tablet.rs"]
-mod tablet;
-#[path = "tools/tag_mode_ui.rs"]
-mod tag_mode_ui;
-mod theme;
-#[path = "tools/tool_exit_hint.rs"]
-mod tool_exit_hint;
-#[path = "window_layout/tool_form.rs"]
-mod tool_form;
-#[path = "tools/tool_framing.rs"]
-mod tool_framing;
-#[path = "window_layout/tool_split.rs"]
-mod tool_split;
-#[path = "window_layout/tool_tab_cycle.rs"]
-mod tool_tab_cycle;
-#[path = "window_layout/toolbar_collapsed.rs"]
-mod toolbar_collapsed;
-#[path = "window_layout/toolbar_mode.rs"]
-mod toolbar_mode;
-#[path = "window_layout/toolbox.rs"]
-mod toolbox;
-#[path = "controls/tree_list.rs"]
-mod tree_list;
-#[path = "controls/typography.rs"]
-mod typography;
+#[allow(unused_imports)]
+use render::usd_render_tests;
+#[allow(unused_imports)]
+use render::{
+    backdrop_ui, background_ui, bake_dialogs, camera_light_handles, camera_light_ui,
+    camera_props_ui, environment_preset_ui, environment_ui, exr_multilayer, light_tier2_ui,
+    light_tier3_ui, lpe_rows, pass_group_tree_ui, post_effects_ui, preview, preview_ui,
+    render_item_ui, render_passes_ui, render_ui, storm_view,
+};
 #[cfg(test)]
-#[path = "commands/ui_inventory.rs"]
-mod ui_inventory;
-#[path = "settings/ui_preferences.rs"]
-mod ui_preferences;
-#[path = "controls/ui_text.rs"]
-mod ui_text;
-#[path = "controls/unavailable.rs"]
-mod unavailable;
-#[path = "settings/undo_autosave.rs"]
-mod undo_autosave;
-#[path = "settings/units_preferences.rs"]
-mod units_preferences;
-#[path = "files/update_check.rs"]
-mod update_check;
-#[path = "files/update_check_ui.rs"]
-mod update_check_ui;
-#[path = "uv/uv_checker.rs"]
-mod uv_checker;
-#[path = "uv/uv_dialogs.rs"]
-mod uv_dialogs;
-#[path = "uv/uv_edit_ui.rs"]
-mod uv_edit_ui;
-#[path = "uv/uv_editor.rs"]
-mod uv_editor;
-#[path = "uv/uv_ops_ui.rs"]
-mod uv_ops_ui;
-#[path = "uv/uv_tool_forms.rs"]
-mod uv_tool_forms;
+#[allow(unused_imports)]
+use render::{
+    background_ui_tests, camera_props_tests, environment_image_tests, environment_preset_tests,
+    environment_ui_tests, light_properties_tests, light_view_tests, pass_group_tree_ui_tests,
+    perspective_camera_key_tests, picture_capture_tests, post_effects_ui_tests,
+    render_item_ui_tests, render_kit_tests, render_outputs_save_tests, render_passes_ui_tests,
+    storm_view_tests, viewport_transparency_capture_tests,
+};
+mod polygons;
+#[allow(unused_imports)]
+use polygons::{
+    bevel_panel, detriangulate_dialog, edit_panel, flip_it_dialog, mesh_cleanup_dialog,
+    polygon_align, polygon_part_dialog, polygon_unify_dialog, reduction_panel, relax_mesh_dialog,
+    smooth_shift_panel, spike_panel, subdivide_ui, taz_kits_dialog,
+};
+#[cfg(test)]
+#[allow(unused_imports)]
+use polygons::{
+    drop_lag_tests, extrude_numeric_panel_live_tests, extrude_spike_chain_tests,
+    flatten_ngons_ui_tests, flip_basic_tests, inset_shift_tests, polygon_align_tests,
+    polygon_collapse_tests, polygon_part_dialog_tests, polygon_quadruple_tests,
+    polygon_reduction_tests, polygon_remove_tests, polygon_spin_tests, polygon_split_tests,
+    polygon_triple_tests, polygon_unify_tests, small_commands_tab_tests, smooth_shift_escape_tests,
+    smooth_shift_picking_freshness_tests, subdivide_tab_tests, subdivision_tests,
+    thicken_shell_live_tests, twist_bevel_tests,
+};
+mod rigging;
+#[allow(unused_imports)]
+use rigging::{
+    bind_dialog_ui, character_rig_ui, influence_dialog_ui, muscle_live_ui, pose_tool_ui,
+    rig_user_channels_ui, schematic_ui, skeleton_tool_ui,
+};
+#[cfg(test)]
+#[allow(unused_imports)]
+use rigging::{rig_tab_tests, rig_ui_tests, skeleton_tool_tests};
+mod slicing;
+#[cfg(test)]
+#[allow(unused_imports)]
+use slicing::{add_loop_slide_options_tests, path_slice_tools_tests, slice_tools_tests};
+#[allow(unused_imports)]
+use slicing::{boolean_dialog, cut_dialogs, drill_dialog, path_slice_panel, path_tool_panel};
+mod edges;
+#[allow(unused_imports)]
+use edges::{bridge_panel, edge_panel, vertex_panel};
+#[cfg(test)]
+#[allow(unused_imports)]
+use edges::{edge_loop_delete_tests, edge_tab_tests, vertex_panel_tests};
+mod window_layout;
+#[allow(unused_imports)]
+use window_layout::{
+    button_variants, dialog_place, floating, floating_level, form, form_app, form_editor,
+    form_icons, layout, layout_keys, layouts_edit, option_row, palettes, panel_close, panel_dot,
+    panel_maximize, panel_popover, panel_presets, panel_registry, panels, part_center_menu,
+    side_tabs, tool_form, tool_split, tool_tab_cycle, toolbar_collapsed, toolbar_mode, toolbox,
+    toolbox_form, view_tab_presets, views, window_pie, window_state, workbench, workspace,
+};
+#[cfg(test)]
+#[allow(unused_imports)]
+use window_layout::{
+    button_variants_tests, form_editor_pie_tests, form_editor_tests, form_icons_tests,
+    layout_keys_tests, layout_tests, layouts_edit_tests, layouts_tests, palettes_tests,
+    pane_border_press_tests, panel_dot_tests, panel_maximize_tests, panel_popover_tests,
+    panel_presets_tests, reset_layout_dock_tests, tool_tab_cycle_tests, toolbar_buttons_tests,
+    toolbar_collapsed_tests, toolbar_mode_tests, toolbox_form_tests, toolbox_sets_tests,
+    tooltip_names_tests, window_pie_tests, workbench_tests,
+};
+mod tools;
+#[allow(unused_imports)]
+use tools::{
+    click_finish, drag_readout, drop_action_ui, empty_expand, field_handoff, help_mode, link_mode,
+    live_fields, mini_properties, numeric_draft, poly_haul_drag, tag_mode_ui, tool_exit_hint,
+    tool_framing, tool_info, weld_drag,
+};
+#[cfg(test)]
+#[allow(unused_imports)]
+use tools::{
+    click_finish_tests, click_start_tests, component_transform_tests, ctrl_constrain_tests,
+    drag_anywhere_tests, drag_undo_guard_tests, drop_action_tests, empty_expand_tests,
+    haul_meshop_tests, haul_session_tests, haul_tests, help_mode_tests, link_button_tests,
+    mini_properties_tests, perf_big_scenes_tests, perf_drags_tests, perf_snapshot_tests,
+    performance_tests, reset_tool_tests, tool_card_view_tests, tool_field_handoff_tests,
+    tool_properties_header_tests, tool_speed_guard_tests,
+};
+mod settings;
+#[allow(unused_imports)]
+use settings::{
+    color_theme, defaults_preferences, file_io_preferences, handle_preferences, input_map_editor,
+    mesh_items_preferences, navigation_preferences, preferences, prefs_commands, prefs_file,
+    render_preferences, selection_preferences, ui_preferences, undo_autosave, units_preferences,
+    viewport_preferences,
+};
+#[cfg(test)]
+#[allow(unused_imports)]
+use settings::{
+    history_limit_more_tests, history_limit_tests, preferences_tier1_tests,
+    preferences_tier2_tests, prefs_checkbox_tests,
+};
+mod deformers;
+#[allow(unused_imports)]
+use deformers::{deform_panel, falloff_panel};
+#[cfg(test)]
+#[allow(unused_imports)]
+use deformers::{
+    deform_tab_tests, falloff_batch2_tests, falloff_batch3_tests, falloff_batch4_tests,
+    falloff_batch5_tests, falloff_batch6_tests, falloff_noise_scale_tests, falloff_panel_tests,
+    soft_move_falloff_tests, surface_tool_states_live_tests, tweak_tests, weights_distortion_tests,
+};
+mod materials;
+#[allow(unused_imports)]
+use materials::{
+    display_shading, editor_color_ui, gradient_ui, material_layout, polygon_material_dialog,
+    shading_panel,
+};
+#[cfg(test)]
+#[allow(unused_imports)]
+use materials::{material_editing_tests, polygon_material_tests, shading_panel_tests};
+mod input_devices;
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[allow(unused_imports)]
+use input_devices::tablet;
+#[allow(unused_imports)]
+use input_devices::{drop_keys, input, key_toggles, menu_chord_text, native, space_mouse};
+#[cfg(test)]
+#[allow(unused_imports)]
+use input_devices::{
+    drop_keys_tests, input_focus_tests, key_toggles_tests, look_around_tests, mouse_rule_tests,
+    nav_lock_hide_tests, shifted_key_tests,
+};
+mod duplication;
+#[cfg(test)]
+#[allow(unused_imports)]
+use duplication::duplicate_tools_tests;
+#[allow(unused_imports)]
+use duplication::{duplicate_panel, duplicate_transform_panel};
+mod kits;
+#[allow(unused_imports)]
+use kits::kit_manager;
+#[cfg(test)]
+#[allow(unused_imports)]
+use kits::kit_manager_tests;
+#[allow(unused_imports)]
+use kits::kit_ui;
+#[allow(unused_imports)]
+use kits::kit_view;
+#[allow(unused_imports)]
+use kits::{kit_command_run, kit_commands};
+#[cfg(test)]
+#[allow(unused_imports)]
+use kits::{kit_command_run_tests, kit_commands_tests, kit_reference_tests};
+mod selections;
+#[allow(unused_imports)]
+use selections::{lasso, select_panel, select_tools_ui, selection_set_dialog};
+#[cfg(test)]
+#[allow(unused_imports)]
+use selections::{
+    lasso_ui_tests, multi_active_tests, select_tab_tests, selection_ui_tests, taz_kits_ui_tests,
+};
+mod layouts;
+mod sculpting;
+#[allow(unused_imports)]
+use sculpting::{multires_ui, remesh_dialog, sculpt_ui};
+#[cfg(test)]
+#[allow(unused_imports)]
+use sculpting::{multires_ui_tests, sculpt_ui_tests};
+mod uv;
+#[allow(unused_imports)]
+use uv::{
+    planar_texture_ui, uv_checker, uv_dialogs, uv_edit_ui, uv_editor, uv_ops_ui, uv_tool_forms,
+};
+#[cfg(test)]
+#[allow(unused_imports)]
+use uv::{uv_dialogs_tests, uv_editing_tests};
+mod topology_tools;
+#[allow(unused_imports)]
+use topology_tools::{topology_mode, topology_pen_ui, topology_tab, topology_tools_ui};
+#[cfg(test)]
+#[allow(unused_imports)]
+use topology_tools::{topology_mode_tests, topology_pen_ui_tests, topology_tools_ui_tests};
+mod theme;
 mod uv_view;
-#[path = "controls/value_display.rs"]
-mod value_display;
-#[path = "presets/value_presets.rs"]
-mod value_presets;
-#[path = "edges/vertex_panel.rs"]
-mod vertex_panel;
-#[path = "settings/viewport_preferences.rs"]
-mod viewport_preferences;
-#[path = "tools/weld_drag.rs"]
-mod weld_drag;
-#[path = "window_layout/window_state.rs"]
-mod window_state;
-#[path = "window_layout/workspace.rs"]
-mod workspace;
 use camera::{Camera, View};
 use eframe::egui::{self, *};
 use glam::DVec3;
@@ -859,6 +453,10 @@ struct Operandi {
     commands: std::rc::Rc<command_handlers::Commands>,
     /// The kit commands registered in `commands` (kit_command_run.rs).
     kits: kit_command_run::KitsLoaded,
+    /// The install dialog and the Kit Manager (kit_manager.rs).
+    kit_manager: kit_manager::KitManager,
+    /// The Kits menu's entries and kit panels (kit_ui.rs).
+    kit_ui: kit_ui::KitUi,
     surface_cache: picking::SurfaceCache,
     /// MU-71: the muscles' live wobble in the 3D view (muscle_live_ui.rs).
     muscle_live: muscle_live_ui::MuscleLive,
@@ -866,6 +464,9 @@ struct Operandi {
     backdrop_images: backdrop_ui::Images,
     /// Environment pictures decoded for the view's sky and lighting.
     sky_cache: environment_gpu::SkyCache,
+    /// Hydra H4: the views in the Storm shading mode and their live
+    /// sessions (storm_view.rs), by view key.
+    storm_views: storm_view::StormViews,
     /// A camera/light Properties number being dragged or typed: item, field
     /// key and shown value (camera_light_ui.rs).
     locator_draft: Option<(u64, &'static str, f64)>,
@@ -940,9 +541,9 @@ struct Operandi {
     /// FO-05: the next press off the handles draws the geometric falloff
     /// (armed when one is chosen, or by its Draw button).
     falloff_draw_armed: bool,
-    /// FO-52: the Lasso falloff's last outline, in view pixels.
+    /// FO-52: the in-progress Lasso falloff outline, in view pixels.
     lasso_outline: Vec<glam::DVec2>,
-    /// FO-54: the Image falloff's picture, by path, in grey.
+    /// FO-54: the last browsed Image falloff picture, used for the picker folder.
     falloff_image: Option<(String, std::sync::Arc<operandi_core::GrayImage>)>,
     /// FO-53: clicks in the view add Path falloff points.
     falloff_path_editing: bool,
@@ -1000,7 +601,6 @@ struct Operandi {
     /// Free Cursor: the current drag's put-backs.
     cursor_wrap: cursor_wrap::Wrap,
     i2_gesture_ticket: Option<operandi_core::ExtrudeStageTicket>,
-    bindings_draft: BTreeMap<String, String>,
     rename_item: Option<u64>,
     mesh_cleanup: Option<mesh_cleanup_dialog::CleanupDialog>,
     cleanup_options: mesh_cleanup_dialog::CleanupOptions,
@@ -1029,6 +629,8 @@ struct Operandi {
     unify: Option<polygon_unify_dialog::UnifyDialog>,
     /// The USD import options dialog (docs/BEHAVIOR-USD-IMPORT.md).
     usd_import: Option<usd_import_dialog::UsdImportDialog>,
+    /// The OBJ import options dialog (files/obj_import_dialog.rs).
+    obj_import: Option<files::obj_import_dialog::ObjImportDialog>,
     flip_it: Option<flip_it_dialog::FlipItDialog>,
     /// Help > Report Bug or Idea…'s capture and dialog (report_bug_dialog.rs).
     report_bug: report_bug_dialog::ReportBug,
@@ -1066,6 +668,9 @@ struct Operandi {
     rig_row: Option<items_tree::ItemKey>,
     /// The Items list's scene root row: collapsed, and where it was drawn.
     scene_collapsed: bool,
+    /// While a rename of a never-saved scene opens Save As: the name it
+    /// suggests (`rename_scene`).
+    scene_save_name: Option<String>,
     scene_root_rect: Option<Rect>,
     show_plane: bool,
     show_diagnostics: bool,
@@ -1174,6 +779,13 @@ struct Operandi {
     remesh: Option<remesh_dialog::RemeshDialog>,
     remesh_job: Option<remesh_dialog::RemeshJob>,
     remesh_last_voxel: bool,
+    /// A kit importer's options dialog, and its import running on a worker
+    /// (kit_import_ui.rs).
+    kit_import_ask: Option<kit_import_ui::KitImportAsk>,
+    kit_import_job: Option<kit_import_ui::KitImportJob>,
+    /// The Import Structure panel: a file's parts to pick before a kit
+    /// imports it (kit_structure_ui.rs).
+    import_structure: Box<kit_structure_ui::ImportStructure>,
     /// UV Unwrap... or Pack UVs... while open (uv_dialogs.rs).
     uv_dialog: Option<uv_dialogs::UvDialog>,
     /// Atlas Unwrap..., Bake Curvature/Thickness... or Pad Texture to
@@ -1221,9 +833,13 @@ struct Operandi {
     /// The Tool Chain falloff picked in the Mesh Stack list, with its op
     /// (mesh_stack_falloff_ui.rs): its handles show in the view.
     mesh_stack_falloff: Option<(operandi_core::mesh_stack_editor::OpRef, u64)>,
-    /// Op rows whose Tool Chain is shown the other way from the default
-    /// (open when the op has a falloff, else closed), as (item, op).
-    mesh_stack_toggled: std::collections::HashSet<(u64, u64)>,
+    /// The Mesh Stack list's input rows: which ops show their Selection and
+    /// Falloffs the other way from the default, the Add Selection
+    /// browser's op and the picked selection row (mesh_stack_selection_ui.rs).
+    mesh_stack_toggled: mesh_stack_selection_ui::StackInputs,
+    /// The open text editor window for an op's long text (#160;
+    /// rich_text_editor_ui.rs).
+    text_editor: Option<rich_text_editor_ui::TextEditorWindow>,
     /// The op the Add Tool Chain browser adds to.
     add_falloff_target: Option<operandi_core::mesh_stack_editor::OpRef>,
     /// The Add browsers (AB-01, AB-24): Add Operator, Add Selection and
@@ -1315,6 +931,8 @@ struct Operandi {
     item_list: item_list_ui::ItemListUi,
     /// A viewport press on an item that may become a drop.
     drop_drag: Option<drop_action_ui::DropDrag>,
+    /// MeshBlend Pick Strips and the strip selection (#114).
+    strip_pick: crate::items::meshblend_strip_pick::StripPick,
     snapping: snapping::SnappingPreferences,
     /// Mesh Constraint's saved settings (MC-06), its popover's place while
     /// open, pinned (UIC-64) and entered (background_ui.rs).
@@ -1323,6 +941,8 @@ struct Operandi {
     vertex_normal_tools: vertex_normal_ui::VnState,
     /// The Statistics panel (statistics_ui.rs).
     statistics: Box<statistics_ui::StatsState>,
+    /// The Vertex Maps panel (vertex_maps_ui.rs, #147).
+    vertex_maps: Box<vertex_maps_ui::VertexMapsPanel>,
     /// The Render Passes panel and pass batch renders (render_passes_ui.rs).
     passes_ui: render_passes_ui::PassesUi,
     mesh_constraint_popover: Option<Pos2>,
@@ -1350,6 +970,8 @@ struct Operandi {
     absolute_open: bool,
     /// The read-only node graph window (NM-15).
     graph_window: node_material_ui::GraphWindow,
+    /// What the Windows pie docked and split (window_pie.rs).
+    window_pie: window_pie::WindowPie,
     /// The Snaps and Precision panel is open (snaps_panel.rs).
     snaps_open: bool,
     /// The preset browser (preset_browser.rs), boxed: Operandi is big.
@@ -1359,6 +981,8 @@ struct Operandi {
     snap_preset: Option<(SnapPreset, ActionContext)>,
     /// Planar Rotate Snap's rest direction and axis points.
     planar: viewport::precision_handles::PlanarState,
+    /// The footprint the current radius drag sets (#42, radius_feedback.rs).
+    radius_feedback: Option<radius_feedback::RadiusFeedback>,
     /// The snapping key held since it toggled (SN-02).
     snap_hold: Option<snapping::Hold>,
     /// Vertex targets for the current drag (SN-09).
@@ -1367,6 +991,9 @@ struct Operandi {
     snap_service: snap_service::SnapService,
     /// The pre-highlighted target (SN-08) and whether the handle is on it.
     snap_marker: Option<(glam::DVec3, bool)>,
+    /// The snap search's hiding surface without what moves, and what it
+    /// was built from (`build_snap_session`).
+    snap_occluder: Option<crate::snapping::SnapOccluder>,
     /// SN2-43b: where the dragged point would be without snapping, the
     /// reticle that hunts for targets.
     snap_reticle: Option<glam::DVec3>,
@@ -1442,6 +1069,8 @@ struct Operandi {
     pose: pose_tool_ui::PoseTool,
     /// The Script Console and the running script (python_ui.rs).
     python: python_ui::PythonConsole,
+    /// Kits whose Python part is started (kit API 2).
+    kit_pythons: kit_commands::KitPythons,
     anim_ui: anim_ui::AnimUi,
     /// The Form Editor (layouts stage 7, form_editor.rs).
     form_editor: form_editor::State,
@@ -1454,21 +1083,26 @@ struct Operandi {
     fold_serial: u64,
     recovery_warning: Option<String>,
     journal_blocked: bool,
-    /// The keys that fire in the current layout: `global_bindings` with
+    /// The keys that fire in the current layout: `global_keys.actions` with
     /// the layout's own keys on top (layout_keys.rs, LAY-20).
     bindings: BTreeMap<String, String>,
-    /// The global input map, as saved in input-map.json.
-    global_bindings: BTreeMap<String, String>,
+    /// The global input map, as saved in input-map.json: a key per
+    /// action, and extra keys (IM-32) such as the Items list's L.
+    global_keys: crate::input_devices::keymap_file::Keys,
     /// The layout keys `bindings` was last built with.
     layout_keys_applied: BTreeMap<String, String>,
-    /// The Input Map's draft of the current layout's keys.
-    layout_keys_draft: BTreeMap<String, String>,
     show_bindings: bool,
     input_map_ui: input_map_editor::State,
     lasso_style: lasso::Style,
     lasso_partial: bool,
     lasso_partial_held: bool,
+    /// Lasso within selection (beyond Modo, Taz's SelectWithinSelection):
+    /// a plain lasso keeps only the selected elements it encloses, through.
+    lasso_within: bool,
     selection_context_requested: bool,
+    /// Menu entries that can't apply to the selection, by label, with why
+    /// (`not_applicable_now`), set when a selection menu opens.
+    menu_not_applicable: std::collections::BTreeMap<&'static str, String>,
     /// A Command-press waiting for its release to open the modeling menu.
     modeling_menu_pressed: bool,
     /// Edge mode: time and place of the last ordinary select press, so the
@@ -1510,8 +1144,9 @@ struct Operandi {
     /// The locator the Shading panel's layer selection pointed at last
     /// frame: a change selects it (PD-Q02).
     layer_seen: Option<u64>,
-    /// The work-plane axis a Ctrl haul with Move/Transform locked to, once
-    /// the pointer has travelled far enough to pick it (HM-12).
+    /// The axis this press's drag locked to, once the pointer has travelled
+    /// far enough to pick it; reset per press. A Ctrl haul with
+    /// Move/Transform: the work-plane axis (HM-12).
     haul_axis: Option<DVec3>,
     /// Tab chords bound in the input map, taken out of egui's input so they
     /// don't move widget focus (SDV-02); `keyboard` runs them.
@@ -1528,8 +1163,10 @@ struct Operandi {
     /// above.
     scenes: scenes::OpenScenes,
     journaled: Option<Scene>,
-    /// A recovery journal write running in the background.
-    journal_job: Option<std::thread::JoinHandle<operandi_core::Result<Scene>>>,
+    /// A recovery journal write running in the background: the scene it
+    /// wrote, or `None` for the write of a scene closed meanwhile
+    /// (scenes.rs `close_active_scene`), whose file is gone again.
+    journal_job: Option<std::thread::JoinHandle<operandi_core::Result<Option<Scene>>>>,
     /// When the recovery journal last wrote (see `journal_when_due`).
     journal_written: Option<std::time::Instant>,
     /// A failed recovery copy or auto-save showed its dialog; later
@@ -1537,10 +1174,19 @@ struct Operandi {
     journal_error_shown: bool,
     autosave_error_shown: bool,
 }
+/// Half the size of the box Fit frames when there is nothing to frame: a
+/// 2 m box centred on the origin, (-1,-1,-1)..(1,1,1) (FE-01, #607).
+const EMPTY_FIT_HALF_SIZE: DVec3 = DVec3::splat(1.);
 /// Shortest gap between two crash-recovery journal writes, for every scene
 /// (Jason, 2026-11-09: 15 s; was 1 s, which meant ~800 MB a second while
 /// editing a 5-million-polygon scene).
 const JOURNAL_INTERVAL: std::time::Duration = std::time::Duration::from_secs(15);
+/// A journal write is followed by this many times its own length without
+/// one, so writing takes a tenth of the time at most. A scene of tens of
+/// millions of polygons is gigabytes and many seconds of every core to
+/// write; rewritten 15 s after each change, it kept the whole computer
+/// busy (a tester, 2026-12-05).
+const JOURNAL_REST: u32 = 9;
 impl Operandi {
     /// The per-frame journal step. Each write forces the file to disk, which
     /// takes ~100 ms on macOS; writing every frame of a drag made dragging
@@ -1568,14 +1214,20 @@ impl Operandi {
             }
             if let Some(last) = self.journal_written {
                 let since = last.elapsed();
-                if since < JOURNAL_INTERVAL {
-                    ctx.request_repaint_after(JOURNAL_INTERVAL - since);
+                let took = self
+                    .scenes
+                    .recovery
+                    .write_took
+                    .load(std::sync::atomic::Ordering::Relaxed);
+                let gap = journal_gap(std::time::Duration::from_millis(took));
+                if since < gap {
+                    ctx.request_repaint_after(gap - since);
                     return;
                 }
             }
         }
         if pending
-            && self.recovery.is_none()
+            && !self.recovery_asking()
             && self.recovery_warning.is_none()
             && !self.journal_blocked
         {
@@ -1585,8 +1237,15 @@ impl Operandi {
             // snapshot shares its meshes, so taking it is cheap.
             let scene = self.editor.scene.clone();
             let path = self.journal_path();
+            let gate = files::journal_gate::JournalGate::default();
+            self.scenes.journal_gate = gate.clone();
+            let took = self.scenes.recovery.write_took.clone();
             self.journal_job = Some(std::thread::spawn(move || {
-                persistence::save(&path, &scene).map(|()| scene)
+                let started = std::time::Instant::now();
+                let written = write_journal(&path, scene, &gate);
+                let ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+                took.store(ms, std::sync::atomic::Ordering::Relaxed);
+                written
             }));
             self.journal_written = Some(std::time::Instant::now());
             return;
@@ -1602,7 +1261,11 @@ impl Operandi {
             let result = job
                 .join()
                 .unwrap_or_else(|_| Err("the write stopped unexpectedly".into()));
-            let result = result.map(|scene| self.journaled = Some(scene));
+            let result = result.map(|scene| {
+                if let Some(scene) = scene {
+                    self.journaled = Some(scene);
+                }
+            });
             self.journal_result(result);
         }
     }
@@ -1619,7 +1282,11 @@ impl Operandi {
                         format!(
                             "The crash-recovery copy of this scene couldn't be written, so \
                              unsaved changes may be lost if Operandi quits unexpectedly. \
-                             Save the scene to keep your work.\n\n{e}\n\n\
+                             Save the scene to keep your work.\n\n\
+                             Operandi keeps trying in the background. If this comes back, \
+                             another program may be holding the file: often antivirus or a \
+                             sync tool (OneDrive, Dropbox), or a second Operandi window.\n\n\
+                             {e}\n\n\
                              This won't be shown again until a copy is written."
                         ),
                     );
@@ -1632,7 +1299,7 @@ impl Operandi {
         if self.allow_close {
             return;
         }
-        if self.recovery.is_some() || self.recovery_warning.is_some() || self.journal_blocked {
+        if self.recovery_asking() || self.recovery_warning.is_some() || self.journal_blocked {
             return;
         }
         if self.dirty() {
@@ -1641,14 +1308,15 @@ impl Operandi {
                 .as_ref()
                 .is_some_and(|j| same_document(j, &self.editor.scene))
             {
-                let result = persistence::save(&self.journal_path(), &self.editor.scene);
+                let path = self.journal_path();
+                let result = journal_parts::save(&path, &self.editor.scene, || true).map(|_| ());
                 if result.is_ok() {
                     self.journaled = Some(self.editor.scene.clone());
                 }
                 self.journal_result(result);
             }
         } else {
-            let _ = std::fs::remove_file(self.journal_path());
+            journal_parts::remove(&self.journal_path());
             self.journaled = None;
         }
     }
@@ -1676,7 +1344,7 @@ impl Operandi {
                 )
             })
             .unwrap_or_else(|| "GPU unavailable".into());
-        let bindings = input::load_bindings(&environment.paths().input_map());
+        let keys = input::load_keys(&environment.paths().input_map());
         let mut app = Self::with_environment(environment);
         app.click_to_start = true;
         app.native_panels = true;
@@ -1684,14 +1352,13 @@ impl Operandi {
         app.crash_prompt =
             bug_report::CrashPrompt::at_launch(&app.environment.paths().crashes(), &gpu);
         app.gpu = gpu;
-        app.global_bindings = bindings.clone();
-        app.bindings = bindings;
+        app.bindings = keys.actions.clone();
+        app.global_keys = keys;
         app.viewport_gpu = cc.wgpu_render_state.clone().map(gpu::ViewportGpu::new);
         if mcp::on_at_launch() {
             app.set_mcp(&cc.egui_ctx, true);
         }
         let _ = std::fs::create_dir_all(app.environment.paths().data_root());
-        app.load_kits();
         app.first_run_tip();
         app.viewport_preferences = viewport_preferences::ViewportPreferences::load(
             &app.environment.paths().viewport_display(),
@@ -1776,7 +1443,7 @@ impl Operandi {
         app.undo_autosave =
             undo_autosave::UndoAutosavePreferences::load(&app.environment.paths().undo_autosave());
         app.editor.rig_compensation = app.undo_autosave.rig_compensation;
-        python_switch::set_preference(app.undo_autosave.python_preview);
+        app.load_kits();
         app.update_check.prefs =
             update_check::UpdatePreferences::load(&app.environment.paths().update_preferences());
         app.online.prefs =
@@ -1838,19 +1505,52 @@ impl Operandi {
         Ok(())
     }
 
-    fn with_environment(environment: app_environment::AppEnvironment) -> Self {
-        // File > Export ▸ USD, scene.saveAs and the MCP bridge reach the
-        // USD writer through interchange (operandi-usd links OpenUSD only
-        // with the `usd` feature).
+    /// File > Export ▸ USD, scene.saveAs and the MCP bridge reach the USD
+    /// writer through interchange (operandi-usd links OpenUSD only with the
+    /// `usd` feature).
+    fn install_usd_interchange() {
         operandi_core::interchange::set_usd_exporter(operandi_usd::export);
         operandi_core::interchange::set_usd_importer(operandi_usd::import);
+    }
+    /// The upper sidebar's tabs at start-up.
+    fn upper_sidebar_tabs() -> panel_registry::PanelGroup {
+        panel_registry::PanelGroup::new(
+            "upper-sidebar-tabs",
+            &[
+                panel_registry::PanelKind::Items,
+                panel_registry::PanelKind::ShaderTree,
+                panel_registry::PanelKind::Groups,
+                // Last, so the other tabs keep their places (MO-10
+                // puts it beside the Items list; provisional).
+                panel_registry::PanelKind::MeshStack,
+            ],
+        )
+    }
+    /// The Preset Browser at start-up, its thumbnails in the temp folder.
+    fn start_preset_browser() -> Box<preset_browser::PresetBrowser> {
+        Box::new(preset_browser::PresetBrowser::new(
+            std::env::temp_dir().join("operandi-thumbs"),
+        ))
+    }
+    /// The lower sidebar's tabs at start-up.
+    fn lower_sidebar_tabs() -> panel_registry::PanelGroup {
+        panel_registry::PanelGroup::new(
+            "lower-sidebar-tabs",
+            &[panel_registry::PanelKind::Properties],
+        )
+    }
+    fn with_environment(environment: app_environment::AppEnvironment) -> Self {
+        Self::install_usd_interchange();
         Self {
             commands: command_handlers::registry(),
             kits: Default::default(),
+            kit_manager: Default::default(),
+            kit_ui: Default::default(),
             surface_cache: Default::default(),
             muscle_live: Default::default(),
             backdrop_images: Default::default(),
             sky_cache: Default::default(),
+            storm_views: Default::default(),
             locator_draft: None,
             film_backs: Default::default(),
             value_presets: Default::default(),
@@ -1919,7 +1619,6 @@ impl Operandi {
             navigation: None,
             cursor_wrap: Default::default(),
             i2_gesture_ticket: None,
-            bindings_draft: BTreeMap::new(),
             rename_item: None,
             mesh_cleanup: None,
             cleanup_options: Default::default(),
@@ -1937,6 +1636,7 @@ impl Operandi {
             file_error: None,
             unify: None,
             usd_import: None,
+            obj_import: None,
             flip_it: None,
             report_bug: Default::default(),
             revealed_path: None,
@@ -1949,24 +1649,11 @@ impl Operandi {
             scene_focus_tab: None,
             visible_scene_lists: BTreeMap::new(),
             scene_available_height: 1.,
-            upper_frame: panel_registry::PanelGroup::new(
-                "upper-sidebar-tabs",
-                &[
-                    panel_registry::PanelKind::Items,
-                    panel_registry::PanelKind::ShaderTree,
-                    panel_registry::PanelKind::Groups,
-                    // Last, so the other tabs keep their places (MO-10
-                    // puts it beside the Items list; provisional).
-                    panel_registry::PanelKind::MeshStack,
-                ],
-            ),
+            upper_frame: Self::upper_sidebar_tabs(),
             shading: Default::default(),
             properties_tab: String::new(),
             properties_tab_rects: Vec::new(),
-            lower_frame: panel_registry::PanelGroup::new(
-                "lower-sidebar-tabs",
-                &[panel_registry::PanelKind::Properties],
-            ),
+            lower_frame: Self::lower_sidebar_tabs(),
             scene_rect: Rect::NOTHING,
             scene_rows: BTreeMap::new(),
             items_drawn_rows: Vec::new(),
@@ -1974,6 +1661,7 @@ impl Operandi {
             open_skins: Default::default(),
             rig_row: None,
             scene_collapsed: false,
+            scene_save_name: None,
             scene_root_rect: None,
             show_plane: false,
             show_diagnostics: false,
@@ -2035,6 +1723,9 @@ impl Operandi {
             remesh: None,
             remesh_job: None,
             remesh_last_voxel: true,
+            kit_import_ask: None,
+            kit_import_job: None,
+            import_structure: Default::default(),
             uv_dialog: None,
             bake_dialog: None,
             bake_pending: None,
@@ -2060,6 +1751,7 @@ impl Operandi {
             mesh_stack_gesture: None,
             mesh_stack_falloff: None,
             mesh_stack_toggled: Default::default(),
+            text_editor: None,
             add_falloff_target: None,
             add_browsers: Default::default(),
             vertex_weld: false,
@@ -2109,6 +1801,7 @@ impl Operandi {
             drop_action: Default::default(),
             item_list: Default::default(),
             drop_drag: None,
+            strip_pick: Default::default(),
             snapping: Default::default(),
             snapping_options: None,
             panel_popover: None,
@@ -2118,6 +1811,7 @@ impl Operandi {
             mesh_constraint: Default::default(),
             vertex_normal_tools: Default::default(),
             statistics: Default::default(),
+            vertex_maps: Default::default(),
             passes_ui: Default::default(),
             mesh_constraint_popover: None,
             mesh_constraint_pinned: false,
@@ -2128,16 +1822,17 @@ impl Operandi {
             absolute: Default::default(),
             absolute_open: false,
             graph_window: Default::default(),
+            window_pie: Default::default(),
             snaps_open: false,
-            preset_browser: Box::new(preset_browser::PresetBrowser::new(
-                std::env::temp_dir().join("operandi-thumbs"),
-            )),
+            preset_browser: Self::start_preset_browser(),
             snap_preset: None,
             planar: Default::default(),
+            radius_feedback: None,
             snap_hold: None,
             snap_session: Default::default(),
             snap_service: Default::default(),
             snap_marker: None,
+            snap_occluder: None,
             snap_reticle: None,
             units_preferences: Default::default(),
             defaults_preferences: Default::default(),
@@ -2181,6 +1876,7 @@ impl Operandi {
             skeleton: Default::default(),
             pose: Default::default(),
             python: Default::default(),
+            kit_pythons: Default::default(),
             anim_ui: Default::default(),
             form_editor: Default::default(),
             field_rects: BTreeMap::new(),
@@ -2190,15 +1886,16 @@ impl Operandi {
             recovery_warning: None,
             journal_blocked: false,
             bindings: input::default_bindings(),
-            global_bindings: input::default_bindings(),
+            global_keys: crate::input_devices::keymap_file::Keys::factory(),
             layout_keys_applied: BTreeMap::new(),
-            layout_keys_draft: BTreeMap::new(),
             show_bindings: false,
             input_map_ui: Default::default(),
             lasso_style: lasso::Style::default(),
             lasso_partial: false,
             lasso_partial_held: false,
+            lasso_within: false,
             selection_context_requested: false,
+            menu_not_applicable: Default::default(),
             modeling_menu_pressed: false,
             last_component_press: None,
             select_press_hit: false,
@@ -2265,6 +1962,27 @@ impl Operandi {
     /// diagnosis first; if that copy fails, recovery writes stay off this
     /// session so nothing overwrites the original.
     fn read_recovery(&mut self) {
+        self.offer_recovery(files::recovery_read::RECOVERY_READ_MOST);
+    }
+    /// `read_recovery`, reading at launch only when the journals come to
+    /// `read_most` bytes at most.
+    fn offer_recovery(&mut self, read_most: u64) {
+        // Only journals no running copy of the app owns (recovery_owner.rs).
+        self.scenes
+            .owner
+            .claim(self.environment.paths().data_root());
+        let paths = scenes::orphan_journals(&self.environment, &mut self.scenes.owner);
+        // Big ones wait for the answer: reading a huge scene's journal took
+        // a launch minutes before its window showed (2026-12-05).
+        if files::recovery_read::bytes(&paths) > read_most {
+            self.scenes.recovery.found = paths;
+            return;
+        }
+        self.take_recovery(files::recovery_read::read(paths));
+    }
+    /// The journals as read: the scenes Recover Scene offers, and what to
+    /// say about the ones that couldn't be read.
+    fn take_recovery(&mut self, read: Vec<files::recovery_read::Journal>) {
         let mut scenes = Vec::new();
         let mut paths = Vec::new();
         let mut problems = Vec::new();
@@ -2272,8 +1990,8 @@ impl Operandi {
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_nanos())
             .unwrap_or(0);
-        for path in scenes::journal_files(&self.environment) {
-            match persistence::load(&path) {
+        for (path, scene) in read {
+            match scene {
                 Ok(scene) => {
                     scenes.push(scene);
                     paths.push(path);
@@ -2306,21 +2024,70 @@ impl Operandi {
         self.recovery = scenes.next();
         self.recovery_more = scenes.collect();
     }
+    /// Recover Scene's OK with journals not read yet: read them off the
+    /// frame, so the window stays live (`recovery_read_done`).
+    pub(crate) fn recover_unread(&mut self) {
+        let paths = std::mem::take(&mut self.scenes.recovery.found);
+        self.status = "Reading the recovery journal…".into();
+        self.scenes.recovery.reading = Some(files::recovery_read::Reading::start(paths));
+    }
+    /// The per-frame step while journals are read: once they are, the
+    /// scenes are recovered as Recover Scene's OK does (the answer was
+    /// given before the read).
+    pub(crate) fn recovery_read_done(&mut self) {
+        if !self
+            .scenes
+            .recovery
+            .reading
+            .as_ref()
+            .is_some_and(|job| job.finished())
+        {
+            return;
+        }
+        let Some(job) = self.scenes.recovery.reading.take() else {
+            return;
+        };
+        self.take_recovery(job.take());
+        if self.recovery.is_some() {
+            self.recover_journals();
+        } else {
+            self.status = "The recovery journal could not be read".into();
+        }
+    }
+    /// Whether Recover Scene is asking or reading (it owns the input).
+    pub(crate) fn recovery_asking(&self) -> bool {
+        self.recovery.is_some()
+            || !self.scenes.recovery.found.is_empty()
+            || self.scenes.recovery.reading.is_some()
+    }
     /// Recover Scene, OK: the first journal's scene replaces the new one
     /// and each further one opens in its own tab. The journals that were
-    /// read are replaced by the recovered tabs' own; the first is written
-    /// at once so the work is never only in memory.
+    /// read are replaced by the recovered tabs' own; the first stays on
+    /// disk as the open scene's, so the work is never only in memory.
     fn recover_journals(&mut self) {
         let Some(scene) = self.recovery.take() else {
             return;
         };
         let more = std::mem::take(&mut self.recovery_more);
         let first = self.journal_path();
-        for path in std::mem::take(&mut self.recovery_paths) {
+        // The journal the scene was read from becomes this scene's own:
+        // writing it out again took a huge scene minutes on the frame,
+        // straight after Recover Scene's OK.
+        // (Not with recovery writes off: a journal that couldn't be read
+        // or copied aside may be at that path.)
+        let mut paths = std::mem::take(&mut self.recovery_paths);
+        let kept = !self.journal_blocked
+            && !paths.is_empty()
+            && (paths[0] == first || journal_parts::rename(&paths[0], &first).is_ok());
+        if kept {
+            paths.remove(0);
+        }
+        for path in paths {
             if path != first {
-                let _ = std::fs::remove_file(path);
+                journal_parts::remove(&path);
             }
         }
+        self.journaled = kept.then(|| scene.clone());
         self.editor = Editor {
             scene,
             ..Default::default()
@@ -2336,7 +2103,9 @@ impl Operandi {
         self.clear_fields();
         self.status = "Recovered unsaved scene; Save As to preserve it".into();
         self.frame(false);
-        self.journal();
+        if !kept {
+            self.journal();
+        }
         if !more.is_empty() {
             let count = more.len() + 1;
             self.recover_extra_scenes(more);
@@ -2348,8 +2117,12 @@ impl Operandi {
     fn discard_journals(&mut self) {
         self.recovery = None;
         self.recovery_more.clear();
-        for path in std::mem::take(&mut self.recovery_paths) {
-            let _ = std::fs::remove_file(path);
+        let unread = std::mem::take(&mut self.scenes.recovery.found);
+        for path in std::mem::take(&mut self.recovery_paths)
+            .into_iter()
+            .chain(unread)
+        {
+            journal_parts::remove(&path);
         }
     }
     /// Recover Scene, Cancel: keeps every journal for the next launch. No
@@ -2359,6 +2132,7 @@ impl Operandi {
         self.recovery = None;
         self.recovery_more.clear();
         self.recovery_paths.clear();
+        self.scenes.recovery.found.clear();
         self.journal_blocked = true;
         self.status =
             "Recovery journal kept for the next launch; this session isn't journaled".into();
@@ -2458,7 +2232,25 @@ impl Operandi {
     /// when it was refused or failed. Use this instead of reading the status
     /// text to find out what happened.
     fn run_ok(&mut self, c: Command) -> bool {
+        let starting_uv_bend = match &c {
+            Command::Activate(Tool::Bend) => true,
+            Command::ActivatePreset(id) => id == operandi_core::tool_preset::BEND_ROW,
+            _ => false,
+        } && self.is_uv_view(self.active_view);
         let ok = self.run_ok_inner(c);
+        // Bend can preview its remembered angle as soon as it opens. Refit
+        // that starting preview here, before the view starts handling drags.
+        if ok
+            && starting_uv_bend
+            && self
+                .editor
+                .session
+                .live
+                .as_ref()
+                .is_some_and(|live| live.tool == Tool::Bend)
+        {
+            let _ = self.editor.dispatch(Command::UvToolSpace(Some(None)));
+        }
         // A refusal is the running line's outcome (Command History). The
         // click tools' "… off" ends aren't failures.
         if !ok && !self.status.ends_with(" off") {
@@ -2468,6 +2260,8 @@ impl Operandi {
     }
     fn run_ok_inner(&mut self, c: Command) -> bool {
         self.frame_action = true;
+        // #265: a Mesh Paint stroke's shown copies aren't part of the scene.
+        self.mesh_paint_set_aside();
         // A Camera view move still settling is the newest step.
         if matches!(c, Command::Undo | Command::Redo) {
             self.flush_camera_view();
@@ -2696,12 +2490,18 @@ impl Operandi {
             // Render item field drag, an environment layer) is kept.
             let outer = self.editor.history.undo_fold;
             self.editor.history.undo_fold = colour_field::frame_gesture().or(outer);
-            // Subdivide checks its result against free memory (scenes
-            // replace the editor, so it is set on every command).
+            // Subdivide checks its result against the computer's memory
+            // and undo against free memory (scenes replace the editor, so
+            // they are set on every command).
             self.editor.free_memory = operandi_core::FreeMemory(Some(
                 self.subdivide_ui
                     .free_memory
                     .unwrap_or(free_memory::free_bytes),
+            ));
+            self.editor.total_memory = operandi_core::FreeMemory(Some(
+                self.subdivide_ui
+                    .total_memory
+                    .unwrap_or(free_memory::total_bytes),
             ));
             let result = self.editor.dispatch(c).map(|()| None);
             self.editor.history.undo_fold = outer;
@@ -2896,12 +2696,16 @@ impl Operandi {
             selected_uv_map: None,
             ..current.clone()
         };
-        self.editor = Editor {
+        let fresh = Editor {
             bevel_states: self.editor.bevel_states.clone(),
             bevel_state: self.editor.bevel_state.clone(),
             bevel_profile: self.editor.bevel_profile.clone(),
             ..Default::default()
         };
+        let old = std::mem::replace(&mut self.editor, fresh);
+        // What the scene this replaces left (Close Scene on the last
+        // scene) is freed off the UI thread (background_drop.rs).
+        files::background_drop::drop_in_background(old);
         self.editor
             .presets
             .set::<operandi_core::ConePreset>(cone_preset);
@@ -2945,7 +2749,8 @@ impl Operandi {
         }
         self.editor.next_item_id = self.editor.scene.next_id;
         self.apply_tool_defaults();
-        self.saved = self.editor.scene.clone();
+        let old_saved = std::mem::replace(&mut self.saved, self.editor.scene.clone());
+        files::background_drop::drop_in_background(old_saved);
         self.path = None;
         self.name = self
             .editor
@@ -3003,12 +2808,17 @@ impl Operandi {
     }
     fn open(&mut self, path: PathBuf) {
         use std::io::Read;
+        if self.refuse_empty_file("Open", &path) {
+            return;
+        }
         let mut magic = [0u8; 4];
         let form = std::fs::File::open(&path)
             .and_then(|mut f| f.read_exact(&mut magic))
             .is_ok()
             && &magic == b"FORM";
-        if form
+        // LWO files are FORM containers too: a FORM file is an LXO only
+        // when its extension isn't one the interchange readers take.
+        if form && !interchange::is_importable(&path)
             || path
                 .extension()
                 .is_some_and(|e| e.eq_ignore_ascii_case("lxo"))
@@ -3021,8 +2831,24 @@ impl Operandi {
             self.ask_usd_import(path);
             return;
         }
+        // So does OBJ (OI-01, files/obj_import_dialog.rs).
+        if files::obj_import_dialog::is_obj(&path) {
+            self.ask_obj_import(path, kit_import_ui::Destination::NewScene);
+            return;
+        }
+        // A kit's file type asks its options and reads in the background
+        // (kit_import_ui.rs).
+        if kit_import_ui::kit_importer_for_path(&path).is_some() {
+            self.open_with_kit(&path);
+            return;
+        }
         if interchange::is_importable(&path) {
-            self.import_interchange(path);
+            // A big model file reads behind the progress window.
+            if files::background_import::reads_in_background(&path) {
+                self.start_file_import(&path, kit_import_ui::Destination::NewScene);
+            } else {
+                self.import_interchange(path);
+            }
             return;
         }
         // A preset dropped on the app or picked in Open loads into the
@@ -3059,6 +2885,7 @@ impl Operandi {
         };
         self.saved = scene;
         self.remember_scene(&path);
+        self.editor.physics_load_cache(&path);
         self.path = Some(path);
         self.clear_fields();
         self.name = self
@@ -3108,8 +2935,9 @@ impl Operandi {
                 self.clear_fields();
                 self.saved = self.editor.scene.clone();
                 self.remember_scene(&path);
-                self.path = Some(path);
                 self.status = "Scene saved".into();
+                self.physics_after_save(&path);
+                self.path = Some(path);
                 #[cfg(feature = "painting")]
                 self.after_scene_save();
                 true
@@ -3143,9 +2971,6 @@ impl Operandi {
         if self.uv_view_frame(selection) {
             return;
         }
-        fn selected_whole_item(scene: &operandi_core::Scene, id: u64) -> bool {
-            scene.selection.item == Some(id) && scene.selection.mode == Mode::Item
-        }
         // Frame what the views show: an open tool's preview included, and
         // for items with a Mesh Stack their result (AR-01), not their Base
         // Mesh, which may be empty.
@@ -3157,14 +2982,33 @@ impl Operandi {
             .flatten();
         let framing_tool = tool_points.is_some();
         let mut points = tool_points.unwrap_or_default();
+        // #164: Items mode frames every selected item; the component modes
+        // the selection on the active mesh.
+        let whole_items: std::collections::HashSet<u64> = if scene.selection.mode == Mode::Item {
+            scene.selected_items().into_iter().collect()
+        } else {
+            Default::default()
+        };
+        let selected_whole_item = |id: u64| whole_items.contains(&id);
         for i in scene
             .items
             .iter()
             .filter(|i| !framing_tool && scene.shows(i))
         {
-            if selection && Some(i.id) != scene.selection.item {
+            let targeted = if scene.selection.mode == Mode::Item {
+                selected_whole_item(i.id)
+            } else {
+                Some(i.id) == scene.selection.item
+            };
+            if selection && !targeted {
                 continue;
             }
+            // #164: where the item really is, its parents' moves included.
+            let world = scene.world_matrix(i.id).ok();
+            let place = |v: DVec3| match world {
+                Some(m) => m.transform_point3(v),
+                None => i.transform.point(v),
+            };
             if selection {
                 let selected = &scene.selection;
                 match selected.mode {
@@ -3172,13 +3016,13 @@ impl Operandi {
                         selected
                             .vertices
                             .iter()
-                            .map(|&v| i.transform.point(i.mesh.vertices[v as usize])),
+                            .map(|&v| place(i.mesh.vertices[v as usize])),
                     ),
                     Mode::Edge => {
                         for &(a, b) in &selected.edges {
                             points.extend([
-                                i.transform.point(i.mesh.vertices[a as usize]),
-                                i.transform.point(i.mesh.vertices[b as usize]),
+                                place(i.mesh.vertices[a as usize]),
+                                place(i.mesh.vertices[b as usize]),
                             ]);
                         }
                     }
@@ -3188,21 +3032,22 @@ impl Operandi {
                                 i.mesh.faces[f as usize]
                                     .vertices
                                     .iter()
-                                    .map(|&v| i.transform.point(i.mesh.vertices[v as usize])),
+                                    .map(|&v| place(i.mesh.vertices[v as usize])),
                             );
                         }
                     }
-                    Mode::Item => {
-                        points.extend(i.mesh.vertices.iter().map(|&v| i.transform.point(v)))
-                    }
+                    // An item with no points (a camera, light or
+                    // locator) frames by its position.
+                    Mode::Item if i.mesh.vertices.is_empty() => points.push(place(DVec3::ZERO)),
+                    Mode::Item => points.extend(i.mesh.vertices.iter().map(|&v| place(v))),
                 }
             } else {
-                points.extend(i.mesh.vertices.iter().map(|&v| i.transform.point(v)));
+                points.extend(i.mesh.vertices.iter().map(|&v| place(v)));
             }
             // BD-42: view fitting includes the Backdrops this view draws
             // (unless Include Backdrops in Viewport Fitting is off).
             if self.viewport_preferences.backdrop_fitting
-                && (!selection || selected_whole_item(scene, i.id))
+                && (!selection || selected_whole_item(i.id))
                 && self.display.settings.drawing.backdrops
                 && i.backdrop
                     .as_ref()
@@ -3212,12 +3057,12 @@ impl Operandi {
                 points.extend(corners);
             }
             // Gaussian Splats frame by their box.
-            if (!selection || selected_whole_item(scene, i.id))
+            if (!selection || selected_whole_item(i.id))
                 && let Some(s) = i.splats.as_deref()
                 && let Some([lo, hi]) = splat_ui::splat_box(&self.splat_clouds, s)
             {
                 points.extend((0..8).map(|k| {
-                    i.transform.point(DVec3::new(
+                    place(DVec3::new(
                         if k & 1 == 0 { lo.x } else { hi.x },
                         if k & 2 == 0 { lo.y } else { hi.y },
                         if k & 4 == 0 { lo.z } else { hi.z },
@@ -3225,12 +3070,13 @@ impl Operandi {
                 }));
             }
             // A VDB Volume frames by its box.
-            if (!selection || selected_whole_item(scene, i.id))
+            if (!selection || selected_whole_item(i.id))
                 && let Some(v) = i.volume.as_deref()
-                && let Some([lo, hi]) = volume_ui::volume_box(&self.volumes, v)
+                && let Some([lo, hi]) =
+                    volume_ui::volume_box(&self.volumes, i.id, v, scene.time.current_frame())
             {
                 points.extend((0..8).map(|k| {
-                    i.transform.point(DVec3::new(
+                    place(DVec3::new(
                         if k & 1 == 0 { lo.x } else { hi.x },
                         if k & 2 == 0 { lo.y } else { hi.y },
                         if k & 4 == 0 { lo.z } else { hi.z },
@@ -3239,7 +3085,7 @@ impl Operandi {
             }
         }
         if points.is_empty() {
-            self.status = "Nothing visible to frame".into();
+            self.frame_nothing(selection);
             return;
         }
         let lo = points
@@ -3250,19 +3096,42 @@ impl Operandi {
             .iter()
             .copied()
             .fold(DVec3::splat(f64::NEG_INFINITY), DVec3::max);
+        self.fit_view_to(lo, hi);
+    }
+    /// Fit with nothing to frame (#607). Shift+A with nothing selected
+    /// does what A does (FE-05); A with no visible geometry (an empty
+    /// scene, every mesh hidden; cameras and lights don't count) frames a
+    /// fixed box at the origin, keeping the view's rotation (FE-01..04).
+    fn frame_nothing(&mut self, selection: bool) {
+        if selection {
+            self.frame(false);
+            return;
+        }
+        self.fit_view_to(-EMPTY_FIT_HALF_SIZE, EMPTY_FIT_HALF_SIZE);
+    }
+    /// Frame's last step: centre the view on the box `lo`..`hi` and back
+    /// off until it fits.
+    fn fit_view_to(&mut self, lo: DVec3, hi: DVec3) {
         self.camera.target = (lo + hi) * 0.5;
         let r = self.viewport_rect;
-        let (w, h) = if r.is_finite() && r.is_positive() {
-            (r.width(), r.height())
+        // FK-2: in Camera view the box fits the render picture, at the
+        // camera's own lens, rather than the whole view.
+        let picture = (self.camera.through && r.is_finite() && r.is_positive())
+            .then(|| self.camera_view_picture(r))
+            .flatten();
+        let fit = picture.unwrap_or(r);
+        let (w, h) = if fit.is_finite() && fit.is_positive() {
+            (fit.width(), fit.height())
         } else {
             (1., 1.)
         };
         // fit_distance assumes the default lens; a view whose lens kept its
-        // world scale through Maximise frames the same way.
-        let lens = if self.camera.looks_through() {
-            1.
-        } else {
-            self.camera.lens / camera::DEFAULT_LENS
+        // world scale through Maximise frames the same way. Camera view's
+        // lens spans the whole view, the picture only part of it.
+        let lens = match picture {
+            Some(p) => self.camera.lens * f64::from(r.height() / p.height()) / camera::DEFAULT_LENS,
+            None if self.camera.looks_through() => 1.,
+            None => self.camera.lens / camera::DEFAULT_LENS,
         };
         self.camera.distance = self
             .units_preferences
@@ -3270,6 +3139,9 @@ impl Operandi {
             * lens;
         // A framed view is back at a normal distance: the fixed near clip.
         self.camera.near_depth = f64::INFINITY;
+        if picture.is_some() {
+            self.write_framed_camera();
+        }
     }
     fn shortcut(&self, name: &str) -> String {
         self.bindings
@@ -3300,6 +3172,7 @@ impl Operandi {
             (self.import_job.is_some(), "import progress"),
             (self.import_ready.is_some(), "import options"),
             (self.usd_import.is_some(), "USD import options"),
+            (self.obj_import.is_some(), "OBJ import options"),
             (self.import_message.is_some(), "import message"),
             (self.file_dialog.is_some(), "file dialog"),
             (self.project_dialog.is_some(), "project dialog"),
@@ -3317,13 +3190,14 @@ impl Operandi {
                 self.preferences_ui.confirm_reset,
                 "Reset Preferences question",
             ),
-            (self.recovery.is_some(), "auto-save recovery question"),
+            (self.recovery_asking(), "auto-save recovery question"),
             (
                 self.recovery_warning.is_some(),
                 "auto-save recovery warning",
             ),
             (self.mesh_cleanup.is_some(), "Mesh Cleanup dialog"),
             (self.set_part.is_some(), "Set Part dialog"),
+            (self.kit_manager.dialog_open(), "kit dialog"),
             (self.saving_profile(), "Save Profile Preset dialog"),
             (self.selection_set.is_some(), "Selection Set dialog"),
             (self.set_position.is_some(), "Set Position dialog"),
@@ -3352,6 +3226,8 @@ impl Operandi {
             ),
             (self.remesh.is_some(), "Remesh dialog"),
             (self.remesh_job.is_some(), "Remesh progress"),
+            (self.kit_import_ask.is_some(), "kit import options dialog"),
+            (self.kit_import_job.is_some(), "kit import progress"),
             (self.uv_dialog.is_some(), "UV dialog"),
             (self.bake_dialog.is_some(), "bake dialog"),
             #[cfg(feature = "painting")]
@@ -3380,11 +3256,23 @@ impl Operandi {
         self.cancel_dot_drag(ctx);
         // Keys and hints follow the current layout's key context (LAY-20).
         self.sync_layout_keys();
+        // G13: follow the custom modifier keys held down.
+        // The Input Map records with its draft's modifiers.
+        crate::input_devices::custom_modifiers::set_designated(if self.show_bindings {
+            &self.input_map_ui.modifiers_draft
+        } else {
+            &self.global_keys.modifiers
+        });
+        ctx.input(|i| crate::input_devices::custom_modifiers::note_events(&i.events));
         // UIC-51: a Tab taken from a numeric field moves focus before
         // anything draws, so the old field accepts and the new one opens.
         numeric_tab::begin_pass(ctx);
         self.release_idle_field_over_view(ctx);
+        self.accept_item_field_on_press(ctx);
         self.drop_key_in_tool_field(ctx);
+        #[cfg(feature = "painting")]
+        self.drop_paint_keys(ctx);
+        self.drop_uv_brush_keys(ctx);
         self.frame_status = self.status.clone();
         self.frame_action = false;
         self.menu_owned_input = native_menu::tracking()
@@ -3440,6 +3328,12 @@ impl Operandi {
         });
         self.held_tab.extend(held);
     }
+    fn finish_keyboard_input(&mut self, ctx: &Context) {
+        self.keyboard(ctx);
+        // Shortcuts can activate another tool, so settle the UV brush after them.
+        self.keep_uv_brush_exclusive();
+    }
+
     fn keyboard(&mut self, ctx: &Context) {
         // MN-02: a held tool key's release, before anything can return.
         self.key_hold_frame(ctx);
@@ -3613,17 +3507,30 @@ impl Operandi {
                 return;
             }
         }
-        // CV-03 / MP-01 / UIC-66: a Space tap or hold opens Mini Properties
-        // at the pointer; Space again closes it. Alt+Shift+Space (the old
-        // mode cycle) is the Input Map's "Select Next Mode".
-        let space = ctx.input(|i| {
-            i.events.iter().any(|event| {
-                matches!(event,
-                    Event::Key { key: Key::Space, pressed: true, repeat: false, modifiers, .. }
-                        if modifiers.is_none())
+        // CV-03 / MP-01 / UIC-66: the Mini Properties key (Space by default,
+        // remappable) opens it at the pointer; the same key again closes it.
+        let mini_chord = self
+            .bindings
+            .get(mini_properties::ACTION)
+            .cloned()
+            .unwrap_or_default();
+        let mini_hit = ctx.input(|i| {
+            i.events.iter().find_map(|event| match event {
+                Event::Key {
+                    key,
+                    pressed: true,
+                    repeat: false,
+                    modifiers,
+                    ..
+                } if input::matches_chord(&mini_chord, *key, *modifiers) => {
+                    Some((*modifiers, *key))
+                }
+                _ => None,
             })
         });
-        if space && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Space)) {
+        if let Some((modifiers, key)) = mini_hit
+            && ctx.input_mut(|i| i.consume_key(modifiers, key))
+        {
             self.mini_properties_anchor = ctx.pointer_hover_pos();
             self.execute(mini_properties::SPACE_LINE);
             ctx.request_repaint();
@@ -3634,61 +3541,9 @@ impl Operandi {
         let mut command_keys: Vec<(String, Key)> = Vec::new();
         let mut conflict = false;
         let mut missing_physical = false;
+        let scope = self.key_scope(ctx);
+        use input_devices::key_dispatch::KeyPress;
         let mut numbers = self.native_numbers.iter();
-        let focus = Id::new("scene-list-focus");
-        if self
-            .scene_focus_tab
-            .is_some_and(|kind| !self.visible_scene_lists.contains_key(&kind))
-        {
-            ctx.memory_mut(|m| m.surrender_focus(focus));
-            self.scene_focus_tab = None;
-        }
-        let scene_focused = ctx.memory(|m| m.has_focus(focus));
-        let scene_hovered = ctx
-            .pointer_hover_pos()
-            .is_some_and(|p| self.scene_rect.contains(p));
-        let viewport_hovered = ctx
-            .pointer_hover_pos()
-            .is_some_and(|p| self.viewport_rect.contains(p));
-        // View shortcuts (Maximise, Frame All, view type, shading, zoom...)
-        // act on the view under the pointer, whichever is active (UIC-70).
-        let pointer_over_view = self.pointer_over_a_view(ctx);
-        // MN-08.2: the pointer picks the panel, not the keyboard focus.
-        let hovered_panel = (!pointer_over_view)
-            .then(|| ctx.pointer_hover_pos().and_then(|p| self.dock_panel_at(p)))
-            .flatten();
-        self.panel_target = hovered_panel;
-        let hovered_view = self.view_under_pointer(ctx);
-        // Delete / Backspace over a view delete the selection of the
-        // selection mode, with the points left unused
-        // (input::viewport_delete_action; Jason, 2026-11-21). The pointer
-        // picks the target (MN-08.2): a Shader Tree showing beside the view
-        // no longer turns the keys off there (bug 2026-11-21, from the
-        // docking change of 2026-11-19). With a list focused they delete
-        // that list's rows, as before.
-        let mode = self.editor.scene.selection.mode;
-        let viewport_delete = !scene_focused && pointer_over_view;
-        self.corner.target = Some(hovered_view);
-        self.corner.target_pointer = ctx.pointer_hover_pos().filter(|_| pointer_over_view);
-        // SS-U03: on the factory map, viewport Escape drops armed or live Smooth
-        // Shift/Thicken like Q through the default Drop Cube assignment. It is a
-        // fallback only: if any other action is bound to the key (available,
-        // filtered out or conflicting) or Drop Cube is unbound/rebound, the
-        // existing resolution below is left unchanged.
-        let smooth_shift_default_drop = (viewport_hovered
-            && self
-                .editor
-                .session
-                .live
-                .as_ref()
-                .is_some_and(|l| l.tool.is_smooth_shift()))
-        .then(|| {
-            input::ACTIONS.iter().find(|&&(action, chord)| {
-                action == "Drop Cube" && self.bindings.get(action).is_some_and(|b| b == chord)
-            })
-        })
-        .flatten();
-        let escape_drops_tool = self.escape_drops_tool();
         ctx.input(|i| {
             for event in i.events.iter().chain(&held_tab) {
                 if let Event::Key {
@@ -3699,89 +3554,23 @@ impl Operandi {
                     ..
                 } = event
                 {
-                    let digit = if *key == Key::Period {
-                        Some(10)
-                    } else {
-                        key.name().parse::<u8>().ok().filter(|&d| d <= 9)
-                    };
-                    let location = digit.and_then(|digit| {
-                        numbers
-                            .find(|n| n.digit == digit && n.pressed)
-                            .map(|n| n.keypad)
-                    });
+                    let digit = input::physical_digit(*key);
+                    let location = input::key_location(
+                        digit,
+                        digit.and_then(|digit| {
+                            numbers
+                                .find(|n| n.digit == digit && n.pressed)
+                                .map(|n| n.keypad)
+                        }),
+                    );
                     missing_physical |= digit.is_some() && location.is_none();
-                    let mut event_commands = Vec::new();
-                    for (action, binding) in &self.bindings {
-                        if (action != "Drop Cube"
-                            || self
-                                .editor
-                                .session.live
-                                .as_ref()
-                                .is_some_and(|live| live.tool == Tool::Box))
-                            && input::available(
-                                action,
-                                self.editor.scene.selection.mode,
-                                (self.editor_tool_active()
-                                    // UIC-306: Grow/Shrink re-target a live
-                                    // transform tool between drags.
-                                    && !(input::keeps_transform(action)
-                                        && self.editor.selection_keeps_tool()
-                                        && !self.pointer_held))
-                                    || self.edge_click.is_some()
-                                    || self.vertex_weld,
-                            )
-                            && !pie_menu::is_pie(action)
-                            && !image_viewer_ui::is_viewer_action(action)
-                            && (action != "Tool Properties"
-                                || (!scene_focused
-                                    && self
-                                        .editor
-                                        .session.live
-                                        .as_ref()
-                                        .is_some_and(|l| l.tool.is_smooth_shift())))
-                            && (!action.starts_with("Delete Item")
-                                || scene_focused
-                                || viewport_delete)
-                            // SC-080 / UIC-70: Esc drops the selection of
-                            // the view under the pointer, not a panel's.
-                            && (action != "Drop Selection" || pointer_over_view)
-                            && (action != "New Mesh" || scene_hovered)
-                            && (!action.ends_with(" View") || pointer_over_view)
-                            && (!viewport_buttons::pointer_view_action(action)
-                                || pointer_over_view
-                                // MN-08: Maximise over any docked panel.
-                                || (viewport_buttons::is_maximize(action)
-                                    && hovered_panel.is_some()))
-                            && (digit.is_none() || location == Some(binding.contains("Numpad")))
-                            && input::matches_chord(binding, *key, *modifiers)
-                        {
-                            event_commands.push(
-                                if viewport_delete && action.starts_with("Delete Item") {
-                                    input::viewport_delete_action(mode).to_owned()
-                                } else {
-                                    action.clone()
-                                },
-                            );
-                        }
-                    }
-                    if let Some(&(action, chord)) = smooth_shift_default_drop
-                        && input::matches_chord(chord, *key, *modifiers)
-                        && !self.bindings.iter().any(|(other, binding)| {
-                            other != action && input::matches_chord(binding, *key, *modifiers)
-                        })
-                    {
-                        event_commands.push(action.to_owned());
-                    }
-                    // UIC-24 / UIC-66: Esc over a view drops any tool,
-                    // like Q, when nothing else in the map takes it.
-                    if event_commands.is_empty()
-                        && *key == Key::Escape
-                        && modifiers.is_none()
-                        && pointer_over_view
-                        && escape_drops_tool
-                    {
-                        event_commands.push("Drop".to_owned());
-                    }
+                    let press = KeyPress {
+                        key: *key,
+                        modifiers: *modifiers,
+                        digit: digit.is_some(),
+                        location,
+                    };
+                    let event_commands = self.key_event_commands(&scope, press);
                     conflict |= event_commands.len() > 1;
                     if event_commands.len() == 1 {
                         command_keys.push((event_commands[0].clone(), *key));
@@ -3820,9 +3609,24 @@ impl Operandi {
                 "Cut Selection" | "Copy Selection" | "Paste Selection"
             ) || seen.insert(c.clone())
         });
+        // #133: over a panel's channel rows, Copy and Paste take the
+        // selected channels' values instead of the geometry.
+        if crate::form::rows::pointer_over_channels(ctx) {
+            for c in &mut commands {
+                match c.as_str() {
+                    "Copy Selection" if !self.editor.anim.selected_channels.is_empty() => {
+                        *c = "operandi.channel.copy".into();
+                    }
+                    "Paste Selection" if !self.editor.anim.channel_clipboard.is_empty() => {
+                        *c = "operandi.channel.paste".into();
+                    }
+                    _ => {}
+                }
+            }
+        }
         for c in commands {
-            if pointer_over_view && viewport_buttons::hovered_view_action(&c) {
-                self.activate_view(hovered_view);
+            if scope.pointer_over_view && viewport_buttons::hovered_view_action(&c) {
+                self.activate_view(scope.hovered_view);
             }
             let before = self.editor.session.active_task();
             self.execute_from(operandi_core::Source::Key, &c);
@@ -3884,6 +3688,9 @@ impl Operandi {
         // A registry command with a handler (command_handlers.rs). Lines no
         // handler takes yet go through the older parsers below.
         if self.run_registered(text) {
+            return;
+        }
+        if self.kit_python_command(text) {
             return;
         }
         if self.sculpt_execute(text) {
@@ -4052,6 +3859,8 @@ impl Operandi {
         self.anim_frame(ctx);
         // A running script's calls and the Script Console (python_ui.rs).
         self.python_frame(ctx);
+        // Alt+Tab / Alt+Shift+Tab presses the raw-input hook kept.
+        self.tool_set_cycle_keys(ctx);
         self.toolbar(ctx);
         self.timeline_panel(ctx);
         // The workbench row along the top, when shown (LAY-82).
@@ -4071,6 +3880,7 @@ impl Operandi {
         self.palettes_frame(ctx);
         self.dot_requests();
         self.close_panel_requests();
+        self.zone_requests();
         self.render_window(ctx);
         self.node_view_frame();
         self.preview_window(ctx);
@@ -4110,11 +3920,13 @@ impl Operandi {
         self.workspace_dialogs(ctx);
         self.backdrop_clip_chooser(ctx);
         self.gradient_editor_window(ctx);
+        self.text_editor_window(ctx);
         self.about_window(ctx);
         self.project_dialog_window(ctx);
         self.dialogs(ctx);
         self.mesh_cleanup_dialog(ctx);
         self.set_part_dialog(ctx);
+        self.kit_manager_dialogs(ctx);
         self.save_profile_dialog(ctx);
         self.selection_set_dialog(ctx);
         self.preset_dialog_window(ctx);
@@ -4125,6 +3937,7 @@ impl Operandi {
         self.file_error_dialog(ctx);
         self.unify_dialog(ctx);
         self.usd_import_dialog(ctx);
+        self.obj_import_dialog(ctx);
         self.flip_it_dialog(ctx);
         self.report_bug_frame(ctx);
         self.update_check_dialogs(ctx);
@@ -4139,6 +3952,7 @@ impl Operandi {
         self.environment_preset_dialog(ctx);
         self.environment_drop_menu(ctx);
         self.remesh_dialogs(ctx);
+        self.kit_import_dialogs(ctx);
         self.uv_dialogs(ctx);
         self.bake_dialogs(ctx);
         #[cfg(feature = "painting")]
@@ -4152,11 +3966,21 @@ impl Operandi {
         self.preferences_window(ctx);
         self.reset_preferences_dialog(ctx);
         self.watch_gpu_memory();
+        self.wake_for_gpu_memory(ctx);
         self.layout_cursor(ctx);
         self.pie_window(ctx);
         self.workbench_frame_end(ctx);
         self.history_frame(ctx, false);
         self.help_mode_after_compose(ctx);
+        // What this frame opened of a Static Mesh to build or read it goes
+        // back to its packed form (static_mesh.rs, HS-11). Undo steps share
+        // the item list, so the copies a read opened are shed from all of
+        // them first; packing through the shared list would copy it and
+        // leave the steps holding the open meshes.
+        self.editor.shed_open_copies();
+        self.editor.scene.pack_static();
+        // Big meshes' picking parts, built ahead while nothing changes.
+        self.warm_picking(ctx);
     }
 }
 impl Operandi {
@@ -4169,7 +3993,7 @@ impl Operandi {
     fn sync_window_title(&mut self, ctx: &Context) {
         let title = format!(
             "{}{} — {}{}{}",
-            self.environment.title(),
+            bug_report::titled(self.environment.title()),
             self.project
                 .as_ref()
                 .map(|p| format!(" — {}", p.name()))
@@ -4197,6 +4021,10 @@ impl eframe::App for Operandi {
         // for the drag to end).
         self.persist_layout_on_exit();
         self.autosave_quit();
+        // Last, with everything saved: the scenes need not be freed one
+        // polygon at a time (background_drop.rs, review B5).
+        self.forget_scenes_on_quit();
+        files::out_of_memory::disarm();
     }
     fn raw_input_hook(&mut self, ctx: &Context, input: &mut RawInput) {
         self.input_preferences.options.adjust_input(input);
@@ -4207,6 +4035,8 @@ impl eframe::App for Operandi {
         numeric_tab::take_tab(ctx, input);
         // Ctrl+Tab / Ctrl+Shift+Tab page the tool tabs (tool_tab_cycle.rs).
         self.take_tool_tab_keys(ctx, input);
+        // Alt+Tab / Alt+Shift+Tab switch tool sets (tool_set_cycle.rs).
+        self.take_tool_set_keys(ctx, input);
         self.hold_bound_tab(ctx, input);
         // The drag benchmark's scripted pointer events.
         if let Some(bench) = &mut self.drag_bench {
@@ -4255,12 +4085,21 @@ impl eframe::App for Operandi {
             let ctx = ctx.clone();
             std::sync::Arc::new(move || ctx.request_repaint())
         });
+        // MSS-32: a selection made on a stack's geometry is cleared once a
+        // background result shows its level changed.
+        self.editor.settle_stack_selection();
+        if let Some(note) = self.editor.stack_selection_note.take() {
+            self.status = note;
+        }
         // Interface Scale (ui_preferences.rs) before anything is laid out.
         ui_preferences::sync_zoom(ctx);
         let zoom = ctx.zoom_factor();
         ctx.input(|i| self.main_window.observe_zoomed(i.viewport(), zoom));
         colour_field::begin_frame();
+        // Selection Fill Opacity / Selection Style for every view's drawing.
+        theme::set_selection_fill(self.selection_preferences.fill_percent());
         self.sync_tag_shader_selection();
+        self.strip_pick.sync(&self.editor.scene);
         self.take_picker_color_units();
         self.poll_import();
         self.poll_choice(ctx);
@@ -4268,6 +4107,7 @@ impl eframe::App for Operandi {
         self.serve_mcp(ctx);
         self.poll_render(ctx);
         self.poll_preview(ctx);
+        self.notice_changed_references();
         // VDB Volumes read in the background: draw them once ready.
         if self.volumes.poll() {
             ctx.request_repaint();
@@ -4285,7 +4125,7 @@ impl eframe::App for Operandi {
         }
         self.remember_action_context();
         self.settle_topology_pen();
-        self.keep_awake_while_rendering();
+        self.apply_render_preferences();
         let dropped: Vec<_> = ctx.input(|i| {
             i.raw
                 .dropped_files
@@ -4332,14 +4172,20 @@ impl eframe::App for Operandi {
         }
         self.keep_utility_exclusive();
         self.keep_sculpt_exclusive();
+        #[cfg(feature = "painting")]
+        self.keep_paint_exclusive();
         self.keep_draw_valid();
         self.sync_symmetry_notice();
-        // What the last Reset or Freeze skipped (locked items, children
-        // that would shear), however it was run.
+        // What the last Reset or Freeze skipped (locked items, animated
+        // channels), however it was run.
         if let Some(note) = self.editor.transform_note.take() {
             self.status = note;
         }
-        self.keyboard(ctx);
+        // The meshes a several-mesh tool left as they were, and why.
+        if let Some(note) = self.editor.skipped_meshes_note.take() {
+            self.status = note;
+        }
+        self.finish_keyboard_input(ctx);
         native_menu::sync(
             self.menu_model(ctx),
             input::preferences_key_equivalent(
@@ -4353,12 +4199,39 @@ impl eframe::App for Operandi {
         identity_audit::capture(self, ctx);
         self.sync_window_title(ctx);
         log_ring::note_status(&self.status);
+        follow_input(ctx);
         self.end_frame(ctx);
         // After the first frame, so the window is up before any prompt.
         self.launch_update_check(ctx);
+        graphics::memory_readout::note_start();
         bug_report::test_crash_after_first_frame();
     }
 }
+/// A frame that had a click, a key or typed text asks for one more.
+/// Much of what input does lands after the panels that show it were drawn
+/// (shortcuts run in `keyboard` after `compose`, a viewport click changes
+/// the selection after the item list drew), and an idle app draws only on
+/// input: without the extra frame a click showed only on the next mouse
+/// move, a small delay on every click (Leo, 2026-12-01). The next frame
+/// has no input, so the app comes to rest after it.
+pub(crate) fn follow_input(ctx: &Context) {
+    let acted = ctx.input(|i| {
+        i.events.iter().any(|e| {
+            matches!(
+                e,
+                Event::PointerButton { .. }
+                    | Event::Key { .. }
+                    | Event::Text(_)
+                    | Event::Paste(_)
+                    | Event::MouseWheel { .. }
+            )
+        })
+    });
+    if acted {
+        ctx.request_repaint();
+    }
+}
+
 /// Scene equality for unsaved-changes and recovery checks, which run
 /// several times a frame. A mesh counts as unchanged only when it is the
 /// same shared allocation: comparing a large mesh's contents polygon by
@@ -4373,85 +4246,25 @@ pub(crate) fn same_document(a: &Scene, b: &Scene) -> bool {
             .all(|(x, y)| operandi_core::Shared::same(x.mesh.shared(), y.mesh.shared()))
         && a == b
 }
-#[path = "tools/drag_readout.rs"]
-mod drag_readout;
-#[path = "window_layout/floating.rs"]
-mod floating;
-#[path = "window_layout/floating_level.rs"]
-mod floating_level;
-#[path = "window_layout/form_editor.rs"]
-mod form_editor;
-#[cfg(test)]
-#[path = "window_layout/form_editor_pie_tests.rs"]
-mod form_editor_pie_tests;
-#[cfg(test)]
-#[path = "window_layout/form_editor_tests.rs"]
-mod form_editor_tests;
-#[path = "window_layout/form_icons.rs"]
-mod form_icons;
-#[cfg(test)]
-#[path = "window_layout/form_icons_tests.rs"]
-mod form_icons_tests;
-#[path = "nodes/graph_editor.rs"]
-mod graph_editor;
-#[path = "create_tools/guides_ui.rs"]
-mod guides_ui;
-#[path = "graphics/matcap_render.rs"]
-mod matcap_render;
-#[path = "nodes/materialx_ui.rs"]
-mod materialx_ui;
-#[cfg(test)]
-#[path = "nodes/materialx_ui_tests.rs"]
-mod materialx_ui_tests;
-#[cfg(test)]
-#[path = "menus/menu_forms_tests.rs"]
-mod menu_forms_tests;
-#[path = "window_layout/palettes.rs"]
-mod palettes;
-#[cfg(test)]
-#[path = "window_layout/palettes_tests.rs"]
-mod palettes_tests;
-#[path = "presets/preset_browser.rs"]
-mod preset_browser;
-#[path = "presets/preset_browser_ui.rs"]
-mod preset_browser_ui;
-#[path = "presets/preset_thumbs.rs"]
-mod preset_thumbs;
-#[path = "presets/preset_ui.rs"]
-mod preset_ui;
-#[path = "render/preview.rs"]
-mod preview;
-#[path = "render/preview_ui.rs"]
-mod preview_ui;
-#[path = "create_tools/primitive_panel.rs"]
-mod primitive_panel;
-#[path = "render/render_passes_ui.rs"]
-mod render_passes_ui;
-#[path = "render/render_ui.rs"]
-mod render_ui;
-#[path = "anim/timeline.rs"]
-mod timeline;
-#[path = "view/trackball_offer.rs"]
-mod trackball_offer;
-#[path = "items/vertex_normal_ui.rs"]
-mod vertex_normal_ui;
-#[path = "view/view_display.rs"]
-mod view_display;
-#[path = "view/view_display_ui.rs"]
-mod view_display_ui;
-#[path = "view/view_fov.rs"]
-mod view_fov;
-#[path = "view/view_nav.rs"]
-mod view_nav;
-#[path = "window_layout/view_tab_presets.rs"]
-mod view_tab_presets;
 mod viewport;
-#[path = "view/viewport_buttons.rs"]
-mod viewport_buttons;
-#[path = "view/viewport_properties.rs"]
-mod viewport_properties;
-#[path = "window_layout/views.rs"]
-mod views;
+#[cfg(test)]
+#[allow(unused_imports)]
+use viewport::handle_tracking_tests;
+#[cfg(test)]
+#[allow(unused_imports)]
+use viewport::item_outline_tests;
+#[cfg(test)]
+#[allow(unused_imports)]
+use viewport::item_rollover_tests;
+#[cfg(test)]
+#[allow(unused_imports)]
+use viewport::meshop_handles_tests;
+#[cfg(test)]
+#[allow(unused_imports)]
+use viewport::pick_glyphs_tests;
+#[cfg(test)]
+#[allow(unused_imports)]
+use viewport::work_plane_tests;
 /// One "does this scene need saving?" rule for the open scene and the
 /// parked ones alike (Astra P8-002: a parked tab's numeric preview was
 /// skipped by Quit): the scene differs from the saved one, or an Ellipsoid
@@ -4478,10 +4291,33 @@ fn command_line_words(raw: impl Iterator<Item = std::ffi::OsString>) -> Vec<Stri
     raw.map(|a| a.to_string_lossy().into_owned()).collect()
 }
 
+/// The app's memory allocator on Windows. The system's own slows to a
+/// crawl once a scene holds tens of millions of small blocks (a huge
+/// mesh keeps one or more per polygon): a tester's 47-million-triangle
+/// OBJ took ten minutes to become usable (2026-12-05). Measured on
+/// Windows with a 25-million-triangle file: import 44 s -> 18 s, building
+/// the parts for the card 255 s -> 23 s, closing the scene 19 s -> 2 s,
+/// an orbit frame 61 ms -> 41 ms. macOS and Linux keep the system's (no
+/// such cliff there). Each is wrapped so that running out of memory
+/// leaves a note the next launch reports (files/out_of_memory.rs).
+#[cfg(target_os = "windows")]
+#[global_allocator]
+static GLOBAL: files::out_of_memory::Watched<mimalloc::MiMalloc> =
+    files::out_of_memory::Watched(mimalloc::MiMalloc);
+#[cfg(not(target_os = "windows"))]
+#[global_allocator]
+static GLOBAL: files::out_of_memory::Watched<std::alloc::System> =
+    files::out_of_memory::Watched(std::alloc::System);
+
 fn main() -> eframe::Result {
     let environment = app_environment::AppEnvironment::capture();
     // Crash files go to <data folder>/crashes (OPERANDI_DEV_DATA for QA apps).
     bug_report::install_panic_hook(environment.paths().crashes());
+    // Last run's out-of-memory note becomes a crash file for the prompt.
+    files::out_of_memory::arm(&environment.paths().crashes());
+    // Kits' min_operandi is checked against this app's version.
+    operandi_core::kit_manifest::set_operandi_version(env!("CARGO_PKG_VERSION"));
+    operandi_python::setup_meshops(environment.paths().data_root());
     // Bulk thumbnail re-render (PB-114 look change): no window opens.
     let args = command_line_words(std::env::args_os().skip(1));
     if args.first().map(String::as_str) == Some("--rerender-thumbnails") {
@@ -4503,6 +4339,8 @@ fn main() -> eframe::Result {
         }
         return Ok(());
     }
+    // A kit picture that took the app down last time stays hidden (#239).
+    kits::kit_picture::start_guard(environment.paths().data_root());
     // The main window opens where it was last closed, unless that place is
     // on no screen now (window_state.rs).
     let saved_window = window_state::MainWindow::load(&environment.paths().main_window());
@@ -4595,575 +4433,27 @@ mod app_bundle_icon_tests {
 }
 
 #[cfg(test)]
-#[path = "transforms/absolute_scaling_tests.rs"]
-mod absolute_scaling_tests;
-#[cfg(test)]
-#[path = "view/active_mesh_pick_tests.rs"]
-mod active_mesh_pick_tests;
-#[cfg(test)]
 mod bevel_gizmo_tests;
-#[cfg(test)]
-#[path = "window_layout/button_variants_tests.rs"]
-mod button_variants_tests;
-#[cfg(test)]
-#[path = "render/camera_props_tests.rs"]
-mod camera_props_tests;
-#[cfg(test)]
-#[path = "view/camera_view_settle_tests.rs"]
-mod camera_view_settle_tests;
-#[cfg(test)]
-#[path = "tools/click_finish_tests.rs"]
-mod click_finish_tests;
-#[cfg(test)]
-#[path = "tools/click_start_tests.rs"]
-mod click_start_tests;
-#[cfg(test)]
-#[path = "commands/command_history_tests.rs"]
-mod command_history_tests;
-#[cfg(test)]
-#[path = "commands/command_line_tests.rs"]
-mod command_line_tests;
-#[cfg(test)]
-#[path = "commands/command_names_tests.rs"]
-mod command_names_tests;
-#[cfg(test)]
-#[path = "tools/component_transform_tests.rs"]
-mod component_transform_tests;
-#[cfg(test)]
-#[path = "items/create_utility_tests.rs"]
-mod create_utility_tests;
-#[cfg(test)]
-#[path = "deformers/deform_tab_tests.rs"]
-mod deform_tab_tests;
-#[cfg(test)]
-#[path = "tools/drag_anywhere_tests.rs"]
-mod drag_anywhere_tests;
-#[cfg(test)]
-#[path = "graphics/drag_patch_tests.rs"]
-mod drag_patch_tests;
-#[cfg(test)]
-#[path = "graphics/draw_depth_tests.rs"]
-mod draw_depth_tests;
-#[cfg(test)]
-#[path = "create_tools/draw_point_mode_tests.rs"]
-mod draw_point_mode_tests;
-#[cfg(test)]
-#[path = "create_tools/draw_tools_tests.rs"]
-mod draw_tools_tests;
-#[cfg(test)]
-#[path = "graphics/drawing_equivalence_tests.rs"]
-mod drawing_equivalence_tests;
-#[cfg(test)]
-#[path = "tools/drop_action_tests.rs"]
-mod drop_action_tests;
-#[cfg(test)]
-#[path = "files/drop_files_tests.rs"]
-mod drop_files_tests;
-#[cfg(test)]
-#[path = "input_devices/drop_keys_tests.rs"]
-mod drop_keys_tests;
-#[cfg(test)]
-#[path = "polygons/drop_lag_tests.rs"]
-mod drop_lag_tests;
-#[cfg(test)]
-#[path = "duplication/duplicate_tools_tests.rs"]
-mod duplicate_tools_tests;
-#[cfg(test)]
-#[path = "edges/edge_tab_tests.rs"]
-mod edge_tab_tests;
-#[cfg(test)]
-#[path = "tools/empty_expand_tests.rs"]
-mod empty_expand_tests;
-#[cfg(test)]
-#[path = "render/environment_image_tests.rs"]
-mod environment_image_tests;
-#[cfg(test)]
-#[path = "render/environment_preset_tests.rs"]
-mod environment_preset_tests;
-#[cfg(test)]
-#[path = "render/environment_ui_tests.rs"]
-mod environment_ui_tests;
-#[cfg(test)]
-#[path = "view/extend_handles_tests.rs"]
-mod extend_handles_tests;
-#[cfg(test)]
-#[path = "files/file_chooser_tests.rs"]
-mod file_chooser_tests;
-#[cfg(test)]
-#[path = "files/file_error_tests.rs"]
-mod file_error_tests;
-#[cfg(test)]
-#[path = "graphics/grid_depth_tests.rs"]
-mod grid_depth_tests;
 #[cfg(test)]
 mod handle_arrow_tests;
 #[cfg(test)]
-#[path = "menus/handle_style_menu_tests.rs"]
-mod handle_style_menu_tests;
-#[cfg(test)]
-#[path = "view/handle_tips_tests.rs"]
-mod handle_tips_tests;
-#[cfg(test)]
-#[path = "tools/haul_meshop_tests.rs"]
-mod haul_meshop_tests;
-#[cfg(test)]
-#[path = "tools/haul_session_tests.rs"]
-mod haul_session_tests;
-#[cfg(test)]
-#[path = "tools/haul_tests.rs"]
-mod haul_tests;
-#[cfg(test)]
-#[path = "graphics/heavy_mesh_frames_tests.rs"]
-mod heavy_mesh_frames_tests;
-#[cfg(test)]
-#[path = "settings/history_limit_more_tests.rs"]
-mod history_limit_more_tests;
-#[cfg(test)]
-#[path = "settings/history_limit_tests.rs"]
-mod history_limit_tests;
-#[cfg(test)]
-#[path = "input_devices/input_focus_tests.rs"]
-mod input_focus_tests;
-#[cfg(test)]
-#[path = "polygons/inset_shift_tests.rs"]
-mod inset_shift_tests;
-#[cfg(test)]
-#[path = "items/item_list_header_tests.rs"]
-mod item_list_header_tests;
-#[cfg(test)]
-#[path = "viewport/item_rollover_tests.rs"]
-mod item_rollover_tests;
-#[cfg(test)]
-#[path = "input_devices/key_toggles_tests.rs"]
-mod key_toggles_tests;
-#[cfg(test)]
-#[path = "kits/kit_command_run_tests.rs"]
-mod kit_command_run_tests;
-#[cfg(test)]
-#[path = "kits/kit_commands_tests.rs"]
-mod kit_commands_tests;
-#[cfg(test)]
-#[path = "kits/kit_reference_tests.rs"]
-mod kit_reference_tests;
-#[cfg(test)]
-#[path = "selections/lasso_ui_tests.rs"]
-mod lasso_ui_tests;
-#[cfg(test)]
-#[path = "window_layout/layout_keys_tests.rs"]
-mod layout_keys_tests;
-#[cfg(test)]
-#[path = "window_layout/layout_tests.rs"]
-mod layout_tests;
-#[cfg(test)]
-#[path = "window_layout/layouts_edit_tests.rs"]
-mod layouts_edit_tests;
-#[cfg(test)]
-#[path = "window_layout/layouts_tests.rs"]
-mod layouts_tests;
-#[cfg(test)]
-#[path = "render/light_properties_tests.rs"]
-mod light_properties_tests;
-#[cfg(test)]
-#[path = "render/light_view_tests.rs"]
-mod light_view_tests;
-#[cfg(test)]
-#[path = "tools/link_button_tests.rs"]
-mod link_button_tests;
-#[cfg(test)]
-#[path = "graphics/list_release_tests.rs"]
-mod list_release_tests;
-#[cfg(test)]
-#[path = "tools/mini_properties_tests.rs"]
-mod mini_properties_tests;
-#[cfg(test)]
-#[path = "controls/number_field_tests.rs"]
-mod number_field_tests;
-#[cfg(test)]
-#[path = "controls/numeric_tab_tests.rs"]
-mod numeric_tab_tests;
-#[cfg(test)]
-#[path = "presets/online_library_tests.rs"]
-mod online_library_tests;
-#[cfg(test)]
-#[path = "slicing/path_slice_tools_tests.rs"]
-mod path_slice_tools_tests;
-#[cfg(test)]
-#[path = "create_tools/pen_ui_tests.rs"]
-mod pen_ui_tests;
-#[cfg(test)]
-#[path = "tools/perf_drags_tests.rs"]
-mod perf_drags_tests;
-#[cfg(test)]
-#[path = "view/perf_view_tests.rs"]
-mod perf_view_tests;
-#[cfg(test)]
-#[path = "render/perspective_camera_key_tests.rs"]
-mod perspective_camera_key_tests;
-#[cfg(test)]
-#[path = "render/picture_capture_tests.rs"]
-mod picture_capture_tests;
-#[cfg(test)]
-#[path = "view/placement_snap_tests.rs"]
-mod placement_snap_tests;
-#[cfg(test)]
-#[path = "render/post_effects_ui_tests.rs"]
-mod post_effects_ui_tests;
-#[cfg(test)]
-#[path = "presets/preset_drop_tests.rs"]
-mod preset_drop_tests;
-#[cfg(test)]
-#[path = "presets/preset_ui_tests.rs"]
-mod preset_ui_tests;
-#[cfg(test)]
-#[path = "create_tools/primitive_falloff_tests.rs"]
-mod primitive_falloff_tests;
-#[cfg(test)]
-#[path = "create_tools/primitive_modifier_tests.rs"]
-mod primitive_modifier_tests;
-#[cfg(test)]
-#[path = "create_tools/primitive_ui_tests.rs"]
-mod primitive_ui_tests;
-#[cfg(test)]
-#[path = "render/render_item_ui_tests.rs"]
-mod render_item_ui_tests;
-#[cfg(test)]
-#[path = "render/render_kit_tests.rs"]
-mod render_kit_tests;
-#[cfg(test)]
-#[path = "render/render_outputs_save_tests.rs"]
-mod render_outputs_save_tests;
-#[cfg(test)]
-#[path = "render/render_passes_ui_tests.rs"]
-mod render_passes_ui_tests;
-#[cfg(test)]
-#[path = "tools/reset_tool_tests.rs"]
-mod reset_tool_tests;
-#[cfg(test)]
-#[path = "items/scene_panel_tests.rs"]
-mod scene_panel_tests;
-#[cfg(test)]
-#[path = "files/scenes_tests.rs"]
-mod scenes_tests;
-#[cfg(test)]
-#[path = "controls/scrub_tests.rs"]
-mod scrub_tests;
-#[cfg(test)]
-#[path = "selections/select_tab_tests.rs"]
-mod select_tab_tests;
-#[cfg(test)]
-#[path = "selections/selection_ui_tests.rs"]
-mod selection_ui_tests;
-#[cfg(test)]
-#[path = "nodes/shader_layer_menu_tests.rs"]
-mod shader_layer_menu_tests;
-#[cfg(test)]
-#[path = "materials/shading_panel_tests.rs"]
-mod shading_panel_tests;
-#[cfg(test)]
-#[path = "slicing/slice_tools_tests.rs"]
-mod slice_tools_tests;
-#[cfg(test)]
-#[path = "view/snaps_panel_tests.rs"]
-mod snaps_panel_tests;
-#[cfg(test)]
-#[path = "graphics/splat_draw_tests.rs"]
-mod splat_draw_tests;
-#[cfg(test)]
-#[path = "selections/taz_kits_ui_tests.rs"]
-mod taz_kits_ui_tests;
-#[cfg(test)]
 mod tests;
-#[cfg(test)]
-#[path = "tools/tool_card_view_tests.rs"]
-mod tool_card_view_tests;
-#[cfg(test)]
-#[path = "tools/tool_field_handoff_tests.rs"]
-mod tool_field_handoff_tests;
-#[path = "tools/tool_info.rs"]
-mod tool_info;
-#[cfg(test)]
-#[path = "presets/tool_presets_tests.rs"]
-mod tool_presets_tests;
-#[cfg(test)]
-#[path = "tools/tool_properties_header_tests.rs"]
-mod tool_properties_header_tests;
-#[cfg(test)]
-#[path = "tools/tool_speed_guard_tests.rs"]
-mod tool_speed_guard_tests;
-#[cfg(test)]
-#[path = "window_layout/tool_tab_cycle_tests.rs"]
-mod tool_tab_cycle_tests;
-#[cfg(test)]
-#[path = "window_layout/toolbar_collapsed_tests.rs"]
-mod toolbar_collapsed_tests;
-#[cfg(test)]
-#[path = "window_layout/toolbar_mode_tests.rs"]
-mod toolbar_mode_tests;
-#[path = "window_layout/toolbox_form.rs"]
-mod toolbox_form;
-#[cfg(test)]
-#[path = "window_layout/toolbox_form_tests.rs"]
-mod toolbox_form_tests;
-#[cfg(test)]
-#[path = "window_layout/toolbox_sets_tests.rs"]
-mod toolbox_sets_tests;
-#[cfg(test)]
-#[path = "window_layout/tooltip_names_tests.rs"]
-mod tooltip_names_tests;
-#[cfg(test)]
-#[path = "deformers/tweak_tests.rs"]
-mod tweak_tests;
-#[cfg(test)]
-#[path = "polygons/twist_bevel_tests.rs"]
-mod twist_bevel_tests;
-#[cfg(test)]
-#[path = "uv/uv_dialogs_tests.rs"]
-mod uv_dialogs_tests;
-#[cfg(test)]
-#[path = "uv/uv_editing_tests.rs"]
-mod uv_editing_tests;
-#[cfg(test)]
-#[path = "render/viewport_transparency_capture_tests.rs"]
-mod viewport_transparency_capture_tests;
-#[cfg(test)]
-#[path = "graphics/volume_draw_tests.rs"]
-mod volume_draw_tests;
-#[cfg(test)]
-#[path = "deformers/weights_distortion_tests.rs"]
-mod weights_distortion_tests;
-#[path = "window_layout/workbench.rs"]
-mod workbench;
-#[cfg(test)]
-#[path = "window_layout/workbench_tests.rs"]
-mod workbench_tests;
 
-#[cfg(test)]
-#[path = "render/background_ui_tests.rs"]
-mod background_ui_tests;
-#[cfg(test)]
-#[path = "commands/doors_tests.rs"]
-mod doors_tests;
-#[cfg(test)]
-#[path = "deformers/falloff_batch2_tests.rs"]
-mod falloff_batch2_tests;
-#[cfg(test)]
-#[path = "deformers/falloff_batch3_tests.rs"]
-mod falloff_batch3_tests;
-#[cfg(test)]
-#[path = "deformers/falloff_batch4_tests.rs"]
-mod falloff_batch4_tests;
-#[cfg(test)]
-#[path = "deformers/falloff_batch5_tests.rs"]
-mod falloff_batch5_tests;
-#[cfg(test)]
-#[path = "deformers/falloff_batch6_tests.rs"]
-mod falloff_batch6_tests;
-#[cfg(test)]
-#[path = "deformers/falloff_noise_scale_tests.rs"]
-mod falloff_noise_scale_tests;
-#[cfg(test)]
-#[path = "deformers/falloff_panel_tests.rs"]
-mod falloff_panel_tests;
-#[cfg(test)]
-#[path = "items/mesh_stack_falloff_tests.rs"]
-mod mesh_stack_falloff_tests;
-#[cfg(test)]
-#[path = "items/mesh_stack_tests.rs"]
-mod mesh_stack_tests;
-#[cfg(test)]
-#[path = "viewport/meshop_handles_tests.rs"]
-mod meshop_handles_tests;
-#[cfg(test)]
-#[path = "view/snap_service_tests.rs"]
-mod snap_service_tests;
-#[cfg(test)]
-#[path = "view/snapping_tests.rs"]
-mod snapping_tests;
-#[cfg(test)]
-#[path = "deformers/soft_move_falloff_tests.rs"]
-mod soft_move_falloff_tests;
-#[cfg(test)]
-#[path = "controls/tree_list_tests.rs"]
-mod tree_list_tests;
-#[cfg(test)]
-#[path = "view/viewport_center_tests.rs"]
-mod viewport_center_tests;
+/// The shortest gap from the start of one journal write to the next,
+/// after a write that took `took`: `JOURNAL_INTERVAL`, or the write and
+/// its rest (`JOURNAL_REST`) where that is longer.
+fn journal_gap(took: std::time::Duration) -> std::time::Duration {
+    JOURNAL_INTERVAL.max(took * (JOURNAL_REST + 1))
+}
 
-#[cfg(test)]
-#[path = "polygons/smooth_shift_escape_tests.rs"]
-mod smooth_shift_escape_tests;
-
-#[cfg(test)]
-#[path = "polygons/smooth_shift_picking_freshness_tests.rs"]
-mod smooth_shift_picking_freshness_tests;
-
-#[cfg(test)]
-#[path = "tools/performance_tests.rs"]
-mod performance_tests;
-
-#[cfg(test)]
-#[path = "tools/perf_big_scenes_tests.rs"]
-mod perf_big_scenes_tests;
-#[cfg(test)]
-#[path = "tools/perf_snapshot_tests.rs"]
-mod perf_snapshot_tests;
-
-#[cfg(test)]
-#[path = "menus/pie_engine_tests.rs"]
-mod pie_engine_tests;
-#[cfg(test)]
-#[path = "menus/pie_menu_tests.rs"]
-mod pie_menu_tests;
-
-#[cfg(test)]
-#[path = "files/bridge_recovery_save_tests.rs"]
-mod bridge_recovery_save_tests;
-
-#[cfg(test)]
-#[path = "polygons/thicken_shell_live_tests.rs"]
-mod thicken_shell_live_tests;
-
-#[cfg(test)]
-#[path = "deformers/surface_tool_states_live_tests.rs"]
-mod surface_tool_states_live_tests;
-
-#[cfg(test)]
-#[path = "polygons/extrude_numeric_panel_live_tests.rs"]
-mod extrude_numeric_panel_live_tests;
-
-#[cfg(test)]
-#[path = "polygons/extrude_spike_chain_tests.rs"]
-mod extrude_spike_chain_tests;
-
-#[path = "commands/identity_audit.rs"]
-mod identity_audit;
-
-#[cfg(test)]
-#[path = "files/new_scene_empty_mesh_tests.rs"]
-mod new_scene_empty_mesh_tests;
-
-#[cfg(test)]
-#[path = "files/cone_new_document_retention_tests.rs"]
-mod cone_new_document_retention_tests;
-
-#[cfg(test)]
-#[path = "create_tools/cone_numeric_repeat_history_tests.rs"]
-mod cone_numeric_repeat_history_tests;
-
-#[cfg(test)]
-#[path = "polygons/polygon_align_tests.rs"]
-mod polygon_align_tests;
-#[cfg(test)]
-#[path = "materials/polygon_material_tests.rs"]
-mod polygon_material_tests;
-#[cfg(test)]
-#[path = "polygons/polygon_part_dialog_tests.rs"]
-mod polygon_part_dialog_tests;
-#[cfg(test)]
-#[path = "polygons/polygon_quadruple_tests.rs"]
-mod polygon_quadruple_tests;
-#[cfg(test)]
-#[path = "polygons/polygon_spin_tests.rs"]
-mod polygon_spin_tests;
-#[cfg(test)]
-#[path = "polygons/polygon_split_tests.rs"]
-mod polygon_split_tests;
-#[cfg(test)]
-#[path = "polygons/polygon_unify_tests.rs"]
-mod polygon_unify_tests;
-
-#[cfg(test)]
-#[path = "polygons/polygon_triple_tests.rs"]
-mod polygon_triple_tests;
-
-#[cfg(test)]
-#[path = "topology_tools/topology_mode_tests.rs"]
-mod topology_mode_tests;
-#[cfg(test)]
-#[path = "topology_tools/topology_pen_ui_tests.rs"]
-mod topology_pen_ui_tests;
-#[cfg(test)]
-#[path = "topology_tools/topology_tools_ui_tests.rs"]
-mod topology_tools_ui_tests;
-
-#[cfg(test)]
-#[path = "polygons/polygon_reduction_tests.rs"]
-mod polygon_reduction_tests;
-
-#[cfg(test)]
-#[path = "polygons/flip_basic_tests.rs"]
-mod flip_basic_tests;
-#[cfg(test)]
-#[path = "graphics/gl_count_tests.rs"]
-mod gl_count_tests;
-#[cfg(test)]
-#[path = "items/statistics_ui_tests.rs"]
-mod statistics_ui_tests;
-#[cfg(test)]
-#[path = "polygons/subdivision_tests.rs"]
-mod subdivision_tests;
-
-#[cfg(test)]
-#[path = "polygons/polygon_remove_tests.rs"]
-mod polygon_remove_tests;
-
-#[cfg(test)]
-#[path = "edges/edge_loop_delete_tests.rs"]
-mod edge_loop_delete_tests;
-
-#[cfg(test)]
-#[path = "polygons/polygon_collapse_tests.rs"]
-mod polygon_collapse_tests;
-
-#[cfg(test)]
-#[path = "create_tools/pen_interactive_tests.rs"]
-mod pen_interactive_tests;
-#[cfg(test)]
-#[path = "create_tools/solid_sketch_ui_tests.rs"]
-mod solid_sketch_ui_tests;
-
-#[cfg(test)]
-#[path = "viewport/handle_tracking_tests.rs"]
-mod handle_tracking_tests;
-#[cfg(test)]
-#[path = "transforms/scale_offset_tests.rs"]
-mod scale_offset_tests;
-#[cfg(test)]
-#[path = "transforms/scale_to_zero_tests.rs"]
-mod scale_to_zero_tests;
-#[cfg(test)]
-#[path = "transforms/set_position_tests.rs"]
-mod set_position_tests;
-
-#[cfg(test)]
-#[path = "polygons/flatten_ngons_ui_tests.rs"]
-mod flatten_ngons_ui_tests;
-
-#[cfg(test)]
-#[path = "edges/vertex_panel_tests.rs"]
-mod vertex_panel_tests;
-
-#[cfg(test)]
-#[path = "slicing/add_loop_slide_options_tests.rs"]
-mod add_loop_slide_options_tests;
-#[cfg(test)]
-#[path = "items/group_eye_tests.rs"]
-mod group_eye_tests;
-#[cfg(test)]
-#[path = "files/journal_tests.rs"]
-mod journal_tests;
-#[cfg(test)]
-#[path = "input_devices/look_around_tests.rs"]
-mod look_around_tests;
-#[cfg(test)]
-#[path = "materials/material_editing_tests.rs"]
-mod material_editing_tests;
-#[cfg(test)]
-#[path = "input_devices/nav_lock_hide_tests.rs"]
-mod nav_lock_hide_tests;
-#[cfg(test)]
-#[path = "transforms/symmetry_tests.rs"]
-mod symmetry_tests;
-#[cfg(test)]
-#[path = "view/zoom_to_surface_tests.rs"]
-mod zoom_to_surface_tests;
+/// The recovery journal write's thread (`journal_when_due`): encode, then
+/// write unless quit abandoned it meanwhile (journal_gate.rs), which
+/// returns `None` like the write of a closed scene.
+fn write_journal(
+    path: &std::path::Path,
+    scene: Scene,
+    gate: &files::journal_gate::JournalGate,
+) -> operandi_core::Result<Option<Scene>> {
+    let written = journal_parts::save(path, &scene, || gate.start_writing())?;
+    Ok(written.map(|_| scene))
+}

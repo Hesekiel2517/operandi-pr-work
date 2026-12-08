@@ -1,8 +1,8 @@
 //! Headless checks of topology tool properties and action state.
-use super::*;
 use crate::create_utility::{Utility, UtilityDrag, UtilityFields};
 use crate::tool_form::{Bind, ToolFields};
 use crate::topology_tools_ui::retopo_sample_is_spaced;
+use crate::*;
 use operandi_core::{CurveKind, PolygonRepresentation, TackOptions};
 
 #[test]
@@ -216,7 +216,7 @@ fn retopo_guide_commands_require_a_polygon_selection() {
     ] {
         for (mode, faces) in [(Mode::Polygon, vec![]), (Mode::Edge, vec![0])] {
             app.editor.scene.selection.mode = mode;
-            app.editor.scene.selection.faces = faces;
+            app.editor.scene.selection.faces = faces.into();
             let before = app.editor.scene.clone();
             let undo = app.editor.history.undo.len();
             app.execute(command);

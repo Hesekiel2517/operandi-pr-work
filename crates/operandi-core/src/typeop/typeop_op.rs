@@ -66,12 +66,28 @@ pub struct RichTextOp {
     /// 0 left, 1 centre, 2 right, 3 justified.
     pub align: u32,
     pub ligatures: bool,
+    /// Hyphenate words that don't fit (typeop_hyphen.rs).
+    pub hyphen_enable: bool,
+    /// The hyphenation language (`de_DE`, `en_US`, `fr` ...) or the path
+    /// of a `hyph_*.dic` file.
+    pub hyphen_lang: String,
     pub frame_height: f64,
     pub frame_adv_x: f64,
     pub frame_adv_y: f64,
     pub line_spacing: f64,
     /// Extra advance per letter, em fraction.
     pub tracking: f64,
+    /// Variable fonts: draw the letters at Weight (and Width) instead of
+    /// the font's default instance; the layout stays.
+    pub vf_enable: bool,
+    /// The `wght` axis value (400 regular, 700 bold).
+    pub vf_weight: f64,
+    /// The `wdth` axis value, percent (100 normal).
+    pub vf_width: f64,
+    /// Added to Weight times each letter's effector activation.
+    pub vf_fx_weight: f64,
+    /// Axis values are rounded to this step (each step is one instance).
+    pub vf_step: f64,
     /// Curve quality (chord tolerance 0.003 / resolution of the cap height).
     pub resolution: f64,
     /// 0 faces, 1 solid, 2 curves, 3 points.
@@ -103,6 +119,9 @@ pub struct RichTextOp {
     pub fx_scale_x: f64,
     pub fx_scale_y: f64,
     pub fx_scale_z: f64,
+    /// Space added after each letter times its activation, metres; the
+    /// letters after it on its line move aside (no rewrap).
+    pub fx_tracking: f64,
     /// Time mode, seconds.
     pub fx_start: f64,
     pub fx_duration: f64,
@@ -137,11 +156,18 @@ impl Default for RichTextOp {
             frame_width: 0.,
             align: 0,
             ligatures: true,
+            hyphen_enable: false,
+            hyphen_lang: "de_DE".into(),
             frame_height: 0.,
             frame_adv_x: 0.,
             frame_adv_y: 0.,
             line_spacing: doc::LINE_SPACING,
             tracking: 0.,
+            vf_enable: false,
+            vf_weight: 400.,
+            vf_width: 100.,
+            vf_fx_weight: 0.,
+            vf_step: 25.,
             resolution: 1.,
             output_mode: 0,
             depth: 0.02,
@@ -166,6 +192,7 @@ impl Default for RichTextOp {
             fx_scale_x: 1.,
             fx_scale_y: 1.,
             fx_scale_z: 1.,
+            fx_tracking: 0.,
             fx_start: 0.,
             fx_duration: 0.5,
             fx_stagger: 0.05,
@@ -274,6 +301,31 @@ impl Fragment {
     }
 }
 
+/// Effector Tracking: `amount` times each letter's activation added after
+/// it, so the letters after it on its line move aside.
+fn track(placed: &mut [Placed], acts: &BTreeMap<u32, f64>, amount: f64) {
+    let mut lines: BTreeMap<u32, Vec<usize>> = BTreeMap::new();
+    for (i, p) in placed.iter().enumerate() {
+        lines.entry(p.line_index).or_default().push(i);
+    }
+    for mut idx in lines.into_values() {
+        idx.sort_by(|&a, &b| placed[a].x.total_cmp(&placed[b].x));
+        let mut shift = 0.;
+        let mut last_char = None;
+        for i in idx {
+            let p = &mut placed[i];
+            // A letter of several glyphs adds its space once, after it.
+            if let Some(prev) = last_char
+                && prev != p.char_index
+            {
+                shift += amount * acts.get(&prev).copied().unwrap_or(0.);
+            }
+            last_char = Some(p.char_index);
+            p.x += shift;
+        }
+    }
+}
+
 /// The middle of the fragments' combined bounding box, at their mean depth.
 pub fn pivot_of(frags: &[Fragment]) -> DVec3 {
     let mut lo = DVec2::splat(f64::INFINITY);
@@ -319,6 +371,11 @@ impl RichTextOp {
                 self.fx_scale_x,
                 self.fx_scale_y,
                 self.fx_scale_z,
+                self.fx_tracking,
+                self.vf_weight,
+                self.vf_width,
+                self.vf_fx_weight,
+                self.vf_step,
                 self.fx_start,
                 self.fx_duration,
                 self.fx_stagger,
@@ -328,6 +385,9 @@ impl RichTextOp {
         )?;
         if self.size.is_nan() || self.size <= 0. {
             return Err("Size must be above 0".into());
+        }
+        if self.vf_step < 1. {
+            return Err("Weight Step must be 1 or more".into());
         }
         if self.frame_width < 0. || self.frame_height < 0. || self.depth < 0. {
             return Err("Frame Width, Frame Height and Depth can't be negative".into());
@@ -370,11 +430,17 @@ impl RichTextOp {
         }
     }
 
-    fn source_text(&self) -> Result<String> {
+    /// The text: the Text value, or the file (Markdown, TypeOp JSON, or a
+    /// Word .docx turned into TypeOp JSON, as the kit reads them).
+    fn source_text(&self, fonts: &StyleMap) -> Result<String> {
         if self.source == 1 {
             let path = self.file_path.trim();
             if path.is_empty() {
                 return Err("File mode is on but no file is set".into());
+            }
+            if path.to_lowercase().ends_with(".docx") {
+                let bytes = std::fs::read(path).map_err(|e| format!("Can't read {path}: {e}"))?;
+                return crate::typeop_docx::docx_to_json(&bytes, fonts);
             }
             return std::fs::read_to_string(path).map_err(|e| format!("Can't read {path}: {e}"));
         }
@@ -383,7 +449,8 @@ impl RichTextOp {
 
     /// The document the values describe.
     pub fn document(&self, notes: &mut Vec<String>) -> Result<Document> {
-        let mut text = self.source_text()?;
+        let fonts = self.style_map(notes);
+        let mut text = self.source_text(&fonts)?;
         if text.trim().is_empty() {
             text = if self.placeholder {
                 DEFAULT_TEXT.into()
@@ -394,7 +461,6 @@ impl RichTextOp {
         if text.chars().count() > MAX_CHARS {
             return Err(format!("Text is limited to {MAX_CHARS} characters"));
         }
-        let fonts = self.style_map(notes);
         let json = text.trim_start().starts_with('{');
         let mut d = if json {
             let mut d = doc::load_json(&text, self.size, &fonts.regular)?;
@@ -429,6 +495,17 @@ impl RichTextOp {
             d
         };
         d.ligatures = self.ligatures;
+        d.hyphenate = None;
+        if self.hyphen_enable {
+            let lang = self.hyphen_lang.trim();
+            match crate::typeop_hyphen::hyphenator(lang) {
+                Ok(_) => d.hyphenate = Some(lang.to_owned()),
+                Err(e) => notes.push(format!("{e}; hyphenation is off")),
+            }
+            if self.frame_width <= 0. && d.frame_width <= 0. {
+                notes.push("Hyphenation needs a Frame Width to wrap at".into());
+            }
+        }
         d.frame_height = self.frame_height;
         d.frame_advance = (self.frame_adv_x, self.frame_adv_y);
         notes.append(&mut d.warnings);
@@ -451,11 +528,77 @@ impl RichTextOp {
 
     /// The letters, laid out and tessellated, before the block matrices.
     pub fn fragments(&self, notes: &mut Vec<String>) -> Result<(Document, Vec<Fragment>)> {
+        self.fragments_in(&Env::default(), notes)
+    }
+
+    /// [`RichTextOp::fragments`] with the effector's shape changes, which
+    /// come before the letters are tessellated (the kit's
+    /// `_apply_tracking` and `_apply_variable_fonts`): Effector Tracking
+    /// moves the letters after an active one aside, and Variable Font
+    /// draws each letter at its weight. The layout itself stays (no
+    /// rewrap), as in the kit.
+    pub fn fragments_in(
+        &self,
+        env: &Env,
+        notes: &mut Vec<String>,
+    ) -> Result<(Document, Vec<Fragment>)> {
         let d = self.document(notes)?;
-        let (placed, _) = layout(&d)?;
+        let (mut placed, _) = layout(&d)?;
         let tol = 0.003 / self.resolution.max(0.05);
+        let tracking = self.fx_mode != 0 && self.fx_tracking != 0.;
+        let weighting = self.vf_enable && self.fx_mode != 0 && self.vf_fx_weight != 0.;
+        let acts = if tracking || weighting {
+            let first: Vec<Fragment> = placed
+                .iter()
+                .cloned()
+                .map(|p| Fragment::new(p, tol))
+                .collect();
+            self.activations(env, &first)
+        } else {
+            None
+        };
+        if tracking && let Some(acts) = &acts {
+            track(&mut placed, acts, self.fx_tracking);
+        }
+        if self.vf_enable {
+            self.instance_fonts(&mut placed, acts.as_ref().filter(|_| weighting), notes);
+        }
         let frags = placed.into_iter().map(|p| Fragment::new(p, tol)).collect();
         Ok((d, frags))
+    }
+
+    /// Each letter's face at Weight (plus Effector Weight times its
+    /// activation) and Width, rounded to Weight Step.
+    fn instance_fonts(
+        &self,
+        placed: &mut [Placed],
+        acts: Option<&BTreeMap<u32, f64>>,
+        notes: &mut Vec<String>,
+    ) {
+        let step = self.vf_step.max(1.);
+        let round = |v: f64| ((v / step).round() * step) as f32;
+        let mut static_fonts = BTreeSet::new();
+        for p in placed {
+            let axes = p.face.axes();
+            if axes.is_empty() {
+                static_fonts.insert(p.face.key.clone());
+                continue;
+            }
+            let a = acts
+                .and_then(|a| a.get(&p.char_index))
+                .copied()
+                .unwrap_or(0.);
+            let mut want = vec![(*b"wght", round(self.vf_weight + a * self.vf_fx_weight))];
+            if (self.vf_width - 100.).abs() > 1e-6 {
+                want.push((*b"wdth", round(self.vf_width)));
+            }
+            p.face = p.face.instance(&want);
+        }
+        for key in static_fonts {
+            notes.push(format!(
+                "\"{key}\" isn't a variable font: Weight doesn't change it (try Lora)"
+            ));
+        }
     }
 
     /// The text's own mesh (without the op's input).
@@ -464,7 +607,7 @@ impl RichTextOp {
         if self.fx_mode == 1 && env.falloff.is_none() {
             notes.push("Effector Falloff needs a falloff in its Falloffs slot".into());
         }
-        let (d, frags) = self.fragments(notes)?;
+        let (d, frags) = self.fragments_in(env, notes)?;
         let mut owner = Vec::new();
         let mut mesh = match self.output_mode {
             2 => self.curves(&frags, &mut owner),
@@ -874,6 +1017,7 @@ pub(crate) fn entries() -> Vec<Arc<dyn OpDef>> {
     let text = |k, l| Field::new(k, l, FieldKind::Text);
     let angle = |k, l| Field::new(k, l, FieldKind::Angle);
     let percent = |k, l| Field::new(k, l, FieldKind::Percent);
+    let font = |k, l| Field::new(k, l, FieldKind::Font);
     let mut def = Typed::<RichTextOp>::new(
         RICH_TEXT_ID,
         "Rich Text",
@@ -881,13 +1025,13 @@ pub(crate) fn entries() -> Vec<Arc<dyn OpDef>> {
         false,
         vec![
             choice("source", "Source", &["Text", "File"]),
-            text("text", "Text"),
+            Field::new("text", "Text", FieldKind::LongText),
             text("filePath", "Text File"),
             count("reload", "Reload File", 0, u32::MAX),
-            text("fontRegular", "Font"),
-            text("fontBold", "Bold Font"),
-            text("fontItalic", "Italic Font"),
-            text("fontBoldItalic", "Bold Italic Font"),
+            font("fontRegular", "Font"),
+            font("fontBold", "Bold Font"),
+            font("fontItalic", "Italic Font"),
+            font("fontBoldItalic", "Bold Italic Font"),
             distance("size", "Size"),
             distance("frameWidth", "Frame Width"),
             choice(
@@ -898,10 +1042,17 @@ pub(crate) fn entries() -> Vec<Arc<dyn OpDef>> {
             num("lineSpacing", "Line Spacing"),
             num("tracking", "Tracking"),
             check("ligatures", "Ligatures"),
+            check("hyphenEnable", "Hyphenate"),
+            text("hyphenLang", "Hyphenation Language"),
             distance("frameHeight", "Frame Height"),
             distance("frameAdvX", "Next Frame X"),
             distance("frameAdvY", "Next Frame Y"),
             num("resolution", "Resolution"),
+            check("vfEnable", "Variable Font"),
+            num("vfWeight", "Weight"),
+            num("vfWidth", "Width"),
+            num("vfFxWeight", "Effector Weight"),
+            num("vfStep", "Weight Step"),
             choice(
                 "outputMode",
                 "Output",
@@ -933,6 +1084,7 @@ pub(crate) fn entries() -> Vec<Arc<dyn OpDef>> {
             percent("fxScaleX", "Scale X"),
             percent("fxScaleY", "Scale Y"),
             percent("fxScaleZ", "Scale Z"),
+            distance("fxTracking", "Effector Tracking"),
             num("fxStart", "Start Time"),
             num("fxDuration", "Duration"),
             num("fxStagger", "Stagger"),
@@ -998,6 +1150,12 @@ impl OpDef for RichTextDef {
             "curveType" => why(v.output_mode == 2, "Only for Curves output"),
             "rimSet" => why(v.output_mode == 1, "Only for Solid output"),
             "frameAdvX" | "frameAdvY" => why(v.frame_height > 0., "Frame Height is 0 (one frame)"),
+            "hyphenLang" => why(v.hyphen_enable, "Hyphenate is off"),
+            "vfWeight" | "vfWidth" | "vfStep" => why(v.vf_enable, "Variable Font is off"),
+            "vfFxWeight" => why(
+                v.vf_enable && v.fx_mode != 0,
+                "Needs Variable Font and an Effector",
+            ),
             "blockRotate" => why(v.block_transforms, "Use Block Transforms is off"),
             "blockRotX" | "blockRotY" | "blockRotZ" => why(
                 v.block_transforms && matches!(v.block_rotate, 1 | 2),

@@ -38,6 +38,15 @@ pub fn for_each_path_mut(scene: &mut Scene, mut f: impl FnMut(PathRole, &mut Str
         if let Some(light) = &mut item.light {
             f(PathRole::Input, &mut light.photometry_file);
         }
+        // The USD file an imported item came from (usd_origin.rs): the
+        // Reference item and override export open it again.
+        if let Some(origin) = &mut item.usd_origin {
+            f(PathRole::Input, &mut origin.file);
+        }
+        // The file a Reference item links (reference_item.rs).
+        if let Some(reference) = &mut item.reference {
+            f(PathRole::Input, &mut reference.file);
+        }
     }
     for output in scene.shader_tree.outputs.values_mut() {
         f(PathRole::Output, &mut output.filename);
@@ -63,6 +72,12 @@ fn for_each_path(scene: &Scene, mut f: impl FnMut(PathRole, &str)) {
     for item in &scene.items {
         if let Some(light) = &item.light {
             f(PathRole::Input, &light.photometry_file);
+        }
+        if let Some(origin) = &item.usd_origin {
+            f(PathRole::Input, &origin.file);
+        }
+        if let Some(reference) = &item.reference {
+            f(PathRole::Input, &reference.file);
         }
     }
     for output in scene.shader_tree.outputs.values() {

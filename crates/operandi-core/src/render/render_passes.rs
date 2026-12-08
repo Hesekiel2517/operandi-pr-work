@@ -262,6 +262,13 @@ pub struct PassGroup {
     /// The channels the passes may override, in the order added.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub channels: Vec<ChannelAddr>,
+    /// The group's items, in the order added (native version 78). They
+    /// are the group's own list of what it is about: the Groups panel
+    /// shows them, clicking the list selects them, the Channels picker
+    /// offers their channels and Passes From Items uses them when nothing
+    /// is selected. Membership alone changes no value (RP-Q11).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub items: Vec<u64>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub passes: Vec<RenderPass>,
     /// The active pass, if any.
@@ -336,6 +343,10 @@ pub struct PassBatch {
     pub samples: Option<u32>,
     pub size: Option<[u32; 2]>,
     pub camera: Option<u64>,
+    /// Frames to render each run at, in order; empty: one picture per run
+    /// at the current time. With frames, run `r` renders every frame
+    /// before run `r + 1` starts (one pass switch per run).
+    pub frames: Vec<i64>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -347,15 +358,64 @@ pub struct PassRun {
 }
 
 impl PassBatch {
-    /// The file run `k` writes.
+    /// Pictures in all: one per run, or one per run and frame.
+    pub fn pictures(&self) -> usize {
+        self.runs.len() * self.frames.len().max(1)
+    }
+
+    /// Picture `k`'s run and frame (`None`: the current time).
+    pub fn picture(&self, k: usize) -> (&PassRun, Option<i64>) {
+        let per = self.frames.len().max(1);
+        (&self.runs[k / per], self.frames.get(k % per).copied())
+    }
+
+    /// The file picture `k` writes: `<name>_<pass>.<format>`, with
+    /// `_<frame>` (four digits, `-` below 0) before the extension when the
+    /// batch renders frames.
     pub fn path(&self, folder: &std::path::Path, k: usize) -> std::path::PathBuf {
+        let (run, frame) = self.picture(k);
+        let frame = frame.map_or_else(String::new, |f| {
+            let sign = if f < 0 { "-" } else { "" };
+            format!("_{sign}{:04}", f.unsigned_abs())
+        });
         folder.join(format!(
-            "{}_{}.{}",
+            "{}_{}{frame}.{}",
             safe_file_part(&self.name),
-            safe_file_part(&self.runs[k].label),
+            safe_file_part(&run.label),
             self.format
         ))
     }
+}
+
+/// `operandi.pass.render`'s frames: `frames:true` is the current range,
+/// `start:`/`end:` an explicit one (either defaults to the current
+/// range's end); none of them: no frames, the current time.
+fn batch_frames(scene: &Scene, a: &serde_json::Map<String, Value>) -> Result<Vec<i64>> {
+    let number = |k: &str| -> Result<Option<i64>> {
+        match a.get(k) {
+            None | Some(Value::Null) => Ok(None),
+            Some(v) => v
+                .as_f64()
+                .or_else(|| v.as_str().and_then(|t| t.trim().parse().ok()))
+                .map(|f| Some(f.round() as i64))
+                .ok_or_else(|| format!("{k} is a frame number")),
+        }
+    };
+    let (start, end) = (number("start")?, number("end")?);
+    if !bool_arg(a, "frames")?.unwrap_or(false) && start.is_none() && end.is_none() {
+        return Ok(Vec::new());
+    }
+    let rate = scene.time.rate;
+    let (r0, r1) = crate::animation::current_range(scene);
+    let whole = |t| crate::animation::frames(rate, t).round() as i64;
+    let (start, end) = (start.unwrap_or(whole(r0)), end.unwrap_or(whole(r1)));
+    if start > end {
+        return Err("The range's start is after its end".into());
+    }
+    if end - start > 100_000 {
+        return Err("That range is too long".into());
+    }
+    Ok((start..=end).collect())
 }
 
 /// `text` with characters file systems refuse made `_` ("Body + Look"
@@ -478,6 +538,7 @@ pub fn sync(scene: &mut Scene) {
     }
     let mut groups = std::mem::take(&mut scene.render_passes.groups);
     for g in &mut groups {
+        g.items.retain(|id| scene.item(*id).is_some());
         if g.channels.iter().any(|a| !a.exists(scene)) {
             g.channels.retain(|a| a.exists(scene));
             for p in &mut g.passes {
@@ -763,6 +824,107 @@ fn channel_list(e: &Editor, a: &Map<String, Value>) -> Result<Vec<ChannelAddr>> 
     Ok(list)
 }
 
+/// Adds `list` to group `gid`'s channels (skipping ones it has); with a
+/// pass active, what a new channel holds now becomes its base.
+fn join_channels(s: &mut Scene, gid: u64, list: &[ChannelAddr]) -> Result<()> {
+    let live: Vec<(ChannelAddr, Option<String>)> =
+        list.iter().map(|c| (c.clone(), read(s, c))).collect();
+    let g = s.pass_group_mut(gid)?;
+    for (c, v) in live {
+        if !g.channels.contains(&c) {
+            g.channels.push(c.clone());
+            if g.active.is_some()
+                && let Some(v) = v
+            {
+                g.base.insert(c, v);
+            }
+        }
+    }
+    if g.channels.len() > MAX_CHANNELS {
+        return Err(format!(
+            "A pass group holds at most {MAX_CHANNELS} channels"
+        ));
+    }
+    Ok(())
+}
+
+/// Takes `list` out of group `gid`: their pass values go, and with a pass
+/// active their base comes back into the scene. Run inside `as_one_step`.
+fn drop_channels(e: &mut Editor, gid: u64, list: &[ChannelAddr]) -> Result<()> {
+    let back: Vec<(ChannelAddr, String)> = {
+        let g = e.scene.pass_group(gid).ok_or("pass group gone")?;
+        list.iter()
+            .filter_map(|c| g.base.get(c).map(|v| (c.clone(), v.clone())))
+            .collect()
+    };
+    let saved = e.scene.pass_group_mut(gid)?.active.take();
+    for (c, v) in back {
+        if read(&e.scene, &c).as_deref() != Some(v.as_str()) {
+            let _ = write(e, &c, &v);
+        }
+    }
+    let g = e.scene.pass_group_mut(gid)?;
+    g.active = saved;
+    g.channels.retain(|c| !list.contains(c));
+    for c in list {
+        g.base.remove(c);
+    }
+    for p in &mut g.passes {
+        p.values.retain(|c, _| !list.contains(c));
+    }
+    Ok(())
+}
+
+/// The items a command names (`items:"3,7"` ids or names, or a list),
+/// else the selected items.
+fn item_list(e: &Editor, a: &Map<String, Value>) -> Result<Vec<u64>> {
+    let find = |t: &str| -> Result<u64> {
+        if let Ok(id) = t.parse::<u64>()
+            && e.scene.item(id).is_some()
+        {
+            return Ok(id);
+        }
+        e.scene
+            .items
+            .iter()
+            .find(|i| i.name == t)
+            .map(|i| i.id)
+            .ok_or_else(|| format!("No item {t}"))
+    };
+    match a.get("items") {
+        Some(Value::String(s)) => split_list(s).into_iter().map(find).collect(),
+        Some(Value::Number(n)) => Ok(vec![find(&n.to_string())?]),
+        Some(Value::Array(v)) => v
+            .iter()
+            .map(|x| match x {
+                Value::String(t) => find(t.trim()),
+                Value::Number(n) => find(&n.to_string()),
+                _ => Err("items are item ids or names".into()),
+            })
+            .collect(),
+        Some(Value::Null) | None => Ok(e.scene.selected_items()),
+        Some(_) => Err("items is a list of item ids or names".into()),
+    }
+}
+
+/// `channels:` on addItems: channel names each item adds too
+/// (`channels:visible,pos.X`); none by default.
+fn channel_names_arg(a: &Map<String, Value>) -> Result<Vec<String>> {
+    Ok(match a.get("channels") {
+        None | Some(Value::Null) => Vec::new(),
+        Some(Value::String(s)) => split_list(s).into_iter().map(str::to_owned).collect(),
+        Some(Value::Array(v)) => v
+            .iter()
+            .map(|x| {
+                x.as_str()
+                    .map(str::to_owned)
+                    .ok_or_else(|| "channels are channel names".to_string())
+            })
+            .collect::<Result<_>>()?,
+        Some(_) => return Err("channels is a list of channel names".into()),
+    })
+}
+
 /// Splits `a,b,c` at commas that are not inside a value (none of ours
 /// contain commas, but colour values do: only names are split here).
 fn split_list(s: &str) -> Vec<&str> {
@@ -897,8 +1059,8 @@ fn value_arg(a: &Map<String, Value>) -> Result<String> {
     })
 }
 
-/// The `operandi.passGroup.*` and `operandi.pass.*` commands.
-pub fn run(e: &mut Editor, name: &str, a: &Map<String, Value>) -> Result<Option<Command>> {
+/// Pass groups: create, delete, rename, make current and add channels. Returns whether `name` was one of them.
+fn group_commands(e: &mut Editor, name: &str, a: &Map<String, Value>) -> Result<bool> {
     match name {
         "operandi.passGroup.create" => {
             let list = match a.get("channels") {
@@ -909,6 +1071,11 @@ pub fn run(e: &mut Editor, name: &str, a: &Map<String, Value>) -> Result<Option<
                 a.get("name").and_then(Value::as_str).unwrap_or("Passes"),
                 "pass group",
             )?;
+            // Items join only when named (#188); the default stays channels only.
+            let members = match a.get("items") {
+                None | Some(Value::Null) => Vec::new(),
+                Some(_) => item_list(e, a)?,
+            };
             if e.scene.render_passes.groups.len() >= MAX_GROUPS {
                 return Err(format!("A scene holds at most {MAX_GROUPS} pass groups"));
             }
@@ -923,10 +1090,17 @@ pub fn run(e: &mut Editor, name: &str, a: &Map<String, Value>) -> Result<Option<
                         channels.push(c);
                     }
                 }
+                let mut items = Vec::new();
+                for i in members {
+                    if !items.contains(&i) {
+                        items.push(i);
+                    }
+                }
                 s.render_passes.groups.push(PassGroup {
                     id,
                     name,
                     channels,
+                    items,
                     passes: Vec::new(),
                     active: None,
                     base: BTreeMap::new(),
@@ -979,28 +1153,16 @@ pub fn run(e: &mut Editor, name: &str, a: &Map<String, Value>) -> Result<Option<
                     "Select channels to add (click a row's label), or give channels".into(),
                 );
             }
-            step(e, "Add Pass Channels", |s| {
-                let live: Vec<(ChannelAddr, Option<String>)> =
-                    list.iter().map(|c| (c.clone(), read(s, c))).collect();
-                let g = s.pass_group_mut(gid)?;
-                for (c, v) in live {
-                    if !g.channels.contains(&c) {
-                        g.channels.push(c.clone());
-                        if g.active.is_some()
-                            && let Some(v) = v
-                        {
-                            g.base.insert(c, v);
-                        }
-                    }
-                }
-                if g.channels.len() > MAX_CHANNELS {
-                    return Err(format!(
-                        "A pass group holds at most {MAX_CHANNELS} channels"
-                    ));
-                }
-                Ok(())
-            })?;
+            step(e, "Add Pass Channels", |s| join_channels(s, gid, &list))?;
         }
+        _ => return Ok(false),
+    }
+    Ok(true)
+}
+
+/// Pass groups: remove channels, add and remove items. Returns whether `name` was one of them.
+fn group_member_commands(e: &mut Editor, name: &str, a: &Map<String, Value>) -> Result<bool> {
+    match name {
         "operandi.passGroup.removeChannels" => {
             let gid = group_arg(&e.scene, a)?;
             let all = bool_arg(a, "all")?.unwrap_or(false);
@@ -1018,32 +1180,79 @@ pub fn run(e: &mut Editor, name: &str, a: &Map<String, Value>) -> Result<Option<
                     _ => channel_list(e, a)?,
                 }
             };
-            as_one_step(e, "Remove Pass Channels", |e| {
-                // The base comes back for removed channels of an active pass.
-                let back: Vec<(ChannelAddr, String)> = {
-                    let g = e.scene.pass_group(gid).ok_or("pass group gone")?;
-                    list.iter()
-                        .filter_map(|c| g.base.get(c).map(|v| (c.clone(), v.clone())))
-                        .collect()
-                };
-                let saved = e.scene.pass_group_mut(gid)?.active.take();
-                for (c, v) in back {
-                    if read(&e.scene, &c).as_deref() != Some(v.as_str()) {
-                        let _ = write(e, &c, &v);
+            as_one_step(e, "Remove Pass Channels", |e| drop_channels(e, gid, &list))?;
+        }
+        "operandi.passGroup.addItems" => {
+            let gid = group_arg(&e.scene, a)?;
+            let list = item_list(e, a)?;
+            if list.is_empty() {
+                return Err("Select items to add, or give items".into());
+            }
+            let with_channels = channel_names_arg(a)?;
+            as_one_step(e, "Add Pass Items", |e| {
+                let g = e.scene.pass_group_mut(gid)?;
+                for id in &list {
+                    if !g.items.contains(id) {
+                        g.items.push(*id);
                     }
                 }
-                let g = e.scene.pass_group_mut(gid)?;
-                g.active = saved;
-                g.channels.retain(|c| !list.contains(c));
-                for c in &list {
-                    g.base.remove(c);
+                if with_channels.is_empty() {
+                    return Ok(());
                 }
-                for p in &mut g.passes {
-                    p.values.retain(|c, _| !list.contains(c));
+                let mut add = Vec::new();
+                for id in &list {
+                    for name in &with_channels {
+                        let c = ChannelAddr::item(*id, name);
+                        if carriable(&e.scene, &c) {
+                            add.push(c);
+                        }
+                    }
                 }
+                join_channels(&mut e.scene, gid, &add)
+            })?;
+        }
+        "operandi.passGroup.removeItems" => {
+            let gid = group_arg(&e.scene, a)?;
+            let list: Vec<u64> = if bool_arg(a, "all")?.unwrap_or(false) {
+                e.scene
+                    .pass_group(gid)
+                    .map(|g| g.items.clone())
+                    .unwrap_or_default()
+            } else {
+                item_list(e, a)?
+            };
+            if list.is_empty() {
+                return Err("Select items to remove, or give items".into());
+            }
+            let with_channels = bool_arg(a, "channels")?.unwrap_or(false);
+            as_one_step(e, "Remove Pass Items", |e| {
+                if with_channels {
+                    let theirs: Vec<ChannelAddr> = e
+                        .scene
+                        .pass_group(gid)
+                        .ok_or("pass group gone")?
+                        .channels
+                        .iter()
+                        .filter(|c| matches!(c.target, AddrTarget::Item(i) if list.contains(&i)))
+                        .cloned()
+                        .collect();
+                    drop_channels(e, gid, &theirs)?;
+                }
+                e.scene
+                    .pass_group_mut(gid)?
+                    .items
+                    .retain(|i| !list.contains(i));
                 Ok(())
             })?;
         }
+        _ => return Ok(false),
+    }
+    Ok(true)
+}
+
+/// Passes: create, duplicate, delete, rename and reorder. Returns whether `name` was one of them.
+fn pass_commands(e: &mut Editor, name: &str, a: &Map<String, Value>) -> Result<bool> {
+    match name {
         "operandi.pass.create" => {
             let gid = group_arg(&e.scene, a)?;
             let base = check_name(
@@ -1156,6 +1365,14 @@ pub fn run(e: &mut Editor, name: &str, a: &Map<String, Value>) -> Result<Option<
                 Ok(())
             })?;
         }
+        _ => return Ok(false),
+    }
+    Ok(true)
+}
+
+/// Passes: sort, activate, values and rendering. Returns whether `name` was one of them.
+fn pass_state_commands(e: &mut Editor, name: &str, a: &Map<String, Value>) -> Result<bool> {
+    match name {
         // Sort the passes by name (changes the scene's order).
         "operandi.pass.sort" => {
             let gid = group_arg(&e.scene, a)?;
@@ -1202,7 +1419,7 @@ pub fn run(e: &mut Editor, name: &str, a: &Map<String, Value>) -> Result<Option<
         "operandi.pass.render" => {
             if bool_arg(a, "cancel")?.unwrap_or(false) {
                 e.anim.pass_requests.push(PassRequest::Cancel);
-                return Ok(None);
+                return Ok(true);
             }
             let runs = if bool_arg(a, "combinations")?.unwrap_or(false) {
                 combination_runs(&e.scene)?
@@ -1245,7 +1462,9 @@ pub fn run(e: &mut Editor, name: &str, a: &Map<String, Value>) -> Result<Option<
                         .ok_or("camera is an item id")?,
                 ),
             };
+            let frames = batch_frames(&e.scene, a)?;
             e.anim.pass_requests.push(PassRequest::Render(PassBatch {
+                frames,
                 runs,
                 folder: a.get("folder").and_then(Value::as_str).map(str::to_owned),
                 name: a
@@ -1259,6 +1478,14 @@ pub fn run(e: &mut Editor, name: &str, a: &Map<String, Value>) -> Result<Option<
                 camera,
             }));
         }
+        _ => return Ok(false),
+    }
+    Ok(true)
+}
+
+/// Passes from the scene (record, from items, snapshot) and CSV. Returns whether `name` was one of them.
+fn pass_capture_commands(e: &mut Editor, name: &str, a: &Map<String, Value>) -> Result<bool> {
+    match name {
         "operandi.pass.record" => {
             let on = bool_arg(a, "enable")?;
             let on = on.unwrap_or(e.anim.pass_recording.is_none());
@@ -1285,7 +1512,24 @@ pub fn run(e: &mut Editor, name: &str, a: &Map<String, Value>) -> Result<Option<
                             .map_err(|_| format!("items are item ids, not {x}"))
                     })
                     .collect::<Result<_>>()?,
-                _ => e.scene.selected_items(),
+                _ => {
+                    let picked = e.scene.selected_items();
+                    let named = a.get("group").and_then(Value::as_str);
+                    let own = match named {
+                        Some(n) => e
+                            .scene
+                            .render_passes
+                            .groups
+                            .iter()
+                            .find(|g| g.name == n || g.id.to_string() == n),
+                        None => e.scene.current_pass_group(),
+                    };
+                    // Nothing selected: the group's own items (RP-Q11).
+                    match own {
+                        Some(g) if picked.is_empty() => g.items.clone(),
+                        _ => picked,
+                    }
+                }
             };
             let shown =
                 visibility_token(a.get("shown").and_then(Value::as_str).unwrap_or("default"))?;
@@ -1347,6 +1591,14 @@ pub fn run(e: &mut Editor, name: &str, a: &Map<String, Value>) -> Result<Option<
             let report = csv_import(e, gid, &text, create, dry)?;
             e.anim.note = Some(report);
         }
+        _ => return Ok(false),
+    }
+    Ok(true)
+}
+
+/// Pass combinations. Returns whether `name` was one of them.
+fn combo_commands(e: &mut Editor, name: &str, a: &Map<String, Value>) -> Result<bool> {
+    match name {
         "operandi.passCombo.categories" => {
             let ids: Vec<u64> = match a.get("groups") {
                 None | Some(Value::Null) => Vec::new(),
@@ -1480,7 +1732,21 @@ pub fn run(e: &mut Editor, name: &str, a: &Map<String, Value>) -> Result<Option<
             let only_ticked = !bool_arg(a, "all")?.unwrap_or(false);
             combinations_to_group(e, &name, only_ticked)?;
         }
-        _ => return Err(format!("Unknown command {name}")),
+        _ => return Ok(false),
+    }
+    Ok(true)
+}
+
+/// The `operandi.passGroup.*` and `operandi.pass.*` commands.
+pub fn run(e: &mut Editor, name: &str, a: &Map<String, Value>) -> Result<Option<Command>> {
+    let handled = group_commands(e, name, a)?
+        || group_member_commands(e, name, a)?
+        || pass_commands(e, name, a)?
+        || pass_state_commands(e, name, a)?
+        || pass_capture_commands(e, name, a)?
+        || combo_commands(e, name, a)?;
+    if !handled {
+        return Err(format!("Unknown command {name}"));
     }
     Ok(None)
 }
@@ -1707,6 +1973,7 @@ fn combinations_to_group(e: &mut Editor, name: &str, only_ticked: bool) -> Resul
                     id,
                     name: name.to_owned(),
                     channels: Vec::new(),
+                    items: Vec::new(),
                     passes: Vec::new(),
                     active: None,
                     base: BTreeMap::new(),
@@ -1927,7 +2194,7 @@ fn passes_from_items(
         .collect::<Result<_>>()?;
     for (id, _) in &named {
         if !carriable(&e.scene, &ChannelAddr::item(*id, "visible")) {
-            return Err(format!("Item {id} has no visibility"));
+            return Err(format!("ItemData {id} has no visibility"));
         }
     }
     let existing = match &group {
@@ -1953,6 +2220,7 @@ fn passes_from_items(
                     id,
                     name: check_name(&name, "pass group")?,
                     channels: Vec::new(),
+                    items: Vec::new(),
                     passes: Vec::new(),
                     active: None,
                     base: BTreeMap::new(),
@@ -1980,6 +2248,9 @@ fn passes_from_items(
             let g = e.scene.pass_group_mut(gid)?;
             if !g.channels.contains(&a) {
                 g.channels.push(a);
+            }
+            if !g.items.contains(id) {
+                g.items.push(*id);
             }
         }
         let g = e.scene.pass_group_mut(gid)?;
@@ -2026,6 +2297,7 @@ fn snapshot(e: &mut Editor, group: &str, name: &str, list: &[ChannelAddr]) -> Re
                     id,
                     name: check_name(group, "pass group")?,
                     channels: Vec::new(),
+                    items: Vec::new(),
                     passes: Vec::new(),
                     active: None,
                     base: BTreeMap::new(),

@@ -1,7 +1,7 @@
 //! Synthetic options, acknowledgment and command routes. Native checks remain separate.
-use super::tests::{draw, pointer};
-use super::toolbox_form_tests::button_by_line;
-use super::*;
+use crate::tests::{draw, pointer};
+use crate::toolbox_form_tests::button_by_line;
+use crate::*;
 use egui::accesskit::{self, Role};
 use operandi_core::Mesh;
 fn fixture() -> Operandi {
@@ -28,7 +28,7 @@ fn fixture() -> Operandi {
     }
     a.editor.scene.active_mut().unwrap().mesh = mesh.into();
     a.editor.scene.selection.mode = Mode::Polygon;
-    a.editor.scene.selection.faces = vec![1, 0];
+    a.editor.scene.selection.faces = vec![1, 0].into();
     a.category = toolbox::Category::Polygon;
     a
 }
@@ -112,7 +112,7 @@ fn force_command_and_modal_ownership() {
     let m = &mut expected.active_mut().unwrap().mesh;
     m.faces.remove(1);
     m.attributes.extrude_edge_uses.clear();
-    expected.selection.faces = vec![0];
+    expected.selection.faces = vec![0].into();
     a.execute("poly.unify true");
     assert_eq!(a.editor.scene, expected);
     assert_eq!(a.unify_count, Some(1));
@@ -328,7 +328,7 @@ fn panel_force_checkbox_apply_and_modified_cancel_with_redo() {
     let m = &mut expected.active_mut().unwrap().mesh;
     m.faces.remove(1);
     m.attributes.extrude_edge_uses.clear();
-    expected.selection.faces = vec![0];
+    expected.selection.faces = vec![0].into();
     button(&mut a, &c, "Unify...");
     checkbox(&mut a, &c, "Force Unify");
     button(&mut a, &c, "OK");

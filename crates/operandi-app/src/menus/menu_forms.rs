@@ -19,9 +19,9 @@
 //!   `{title:<line>}` too.
 //! - Every entry runs a registry line through `execute`, as a menu line
 //!   (UIC-224), so every menu click shows in the Command History (UIC-160).
-use super::*;
 use crate::app_menu::{Action, Entry, Menu, line_action};
 use crate::form::command_form::{Control, End, Form, FormRef};
+use crate::*;
 use operandi_core::command_runtime::CommandState;
 
 /// The menu bar's form.
@@ -183,19 +183,13 @@ const MAX_DEPTH: usize = 8;
 impl Operandi {
     /// The menu bar from `menu.bar` (menus as forms). A menu the bar names
     /// that has no form is left out.
-    pub(super) fn menus_from_forms(&self, item: Maker<'_>) -> Vec<Menu> {
+    pub(crate) fn menus_from_forms(&self, item: Maker<'_>) -> Vec<Menu> {
         let Some(bar) = self.forms.get(MENU_BAR) else {
             return Vec::new();
         };
         // The forms that put themselves in another's slot (LAY-84), found
         // once: the bar is built every frame.
-        let slots: Vec<&Form> = self
-            .forms
-            .ids()
-            .into_iter()
-            .filter_map(|id| self.forms.get(id))
-            .filter(|f| f.slot.is_some())
-            .collect();
+        let slots = self.menu_slots();
         let walk = Walk {
             item,
             slots: &slots,
@@ -218,6 +212,38 @@ impl Operandi {
             }
         }
         out
+    }
+
+    /// UIC-210: viewport menus use the same forms, entry state and slots
+    /// as the menu bar.
+    pub(crate) fn context_menu_entries(&self, id: &str) -> Vec<Entry> {
+        let Some(form) = self.forms.get(id).filter(|form| self.form_shows(form)) else {
+            return Vec::new();
+        };
+        let slots = self.menu_slots();
+        let walk = Walk {
+            item: &|action, title, why, checked, command_key| {
+                Entry::Item(crate::app_menu::Item {
+                    action,
+                    title,
+                    enabled: why.is_none(),
+                    why,
+                    checked,
+                    command_key,
+                })
+            },
+            slots: &slots,
+        };
+        self.menu_entries(&walk, form, 0)
+    }
+
+    fn menu_slots(&self) -> Vec<&Form> {
+        self.forms
+            .ids()
+            .into_iter()
+            .filter_map(|id| self.forms.get(id))
+            .filter(|form| form.slot.is_some())
+            .collect()
     }
 
     /// A menu's entries from form `form` (layouts stage 7, UIC-10 /
@@ -363,7 +389,7 @@ impl Operandi {
     /// `text` with `{title}` (`line`'s answered title, from `state`) and
     /// `{title:<line>}` (another line's) filled. A line that answers no
     /// title shows the line itself.
-    pub(super) fn fill_title(
+    pub(crate) fn fill_title(
         &self,
         text: &str,
         line: &str,

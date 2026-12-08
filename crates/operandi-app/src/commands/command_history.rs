@@ -18,7 +18,7 @@
 //! saved with the scene, and nothing runs per frame of a drag: tool values
 //! are compared only when a button is released, a key pressed or a command
 //! runs.
-use super::*;
+use crate::*;
 use operandi_core::command_record::{self, canonical_line};
 use operandi_core::{CommandClass, CommandRecord, RecordLog, Source};
 use std::time::Instant;
@@ -136,14 +136,14 @@ fn moves_undo_pointer(line: &str) -> bool {
 
 impl Operandi {
     /// Runs `text` as a line from `source` and records it (UIC-224).
-    pub(super) fn execute_from(&mut self, source: Source, text: &str) {
+    pub(crate) fn execute_from(&mut self, source: Source, text: &str) {
         let _ = self.execute_reporting(source, text);
     }
 
     /// [`Self::execute_from`] with the line's own result, as its record
     /// says: `Err` with the command's message when it refused or failed.
     /// Scripts report this; nothing is read from the undo list.
-    pub(super) fn execute_reporting(
+    pub(crate) fn execute_reporting(
         &mut self,
         source: Source,
         text: &str,
@@ -287,7 +287,7 @@ impl Operandi {
     /// The record of an MCP bridge call (UIC-224, source bridge).
     // Unused on Windows, where the bridge has no transport yet (mcp.rs).
     #[cfg_attr(not(unix), allow(dead_code))]
-    pub(super) fn bridge_record(&self, tool: &str, args: &serde_json::Value) -> CommandRecord {
+    pub(crate) fn bridge_record(&self, tool: &str, args: &serde_json::Value) -> CommandRecord {
         let line = match (tool, args.get("command").and_then(|c| c.as_str())) {
             ("command_run", Some(command)) => {
                 let rest = args
@@ -310,7 +310,7 @@ impl Operandi {
     /// After a bridge call: drop its waiting record when no step came of
     /// it, note a failure, and log it.
     #[cfg_attr(not(unix), allow(dead_code))]
-    pub(super) fn bridge_recorded(
+    pub(crate) fn bridge_recorded(
         &mut self,
         mut r: CommandRecord,
         serial: u64,
@@ -360,7 +360,7 @@ impl Operandi {
     }
 
     /// The live tool's script id (`poly.bevel`), if a tool is open.
-    pub(super) fn history_tool(&self) -> Option<String> {
+    pub(crate) fn history_tool(&self) -> Option<String> {
         self.command_active()
             .map(|i| command::IDS[i].0.to_owned())
             .or_else(|| {
@@ -373,7 +373,7 @@ impl Operandi {
     /// `emit` records one `tool.attr` line per changed value; otherwise the
     /// current values just become the new baseline. Called on a button
     /// release, a key press and around each command, never per drag frame.
-    pub(super) fn record_tool_values(&mut self, emit: bool) {
+    pub(crate) fn record_tool_values(&mut self, emit: bool) {
         let Some(tool) = self.history_tool() else {
             self.history.tool_values = None;
             return;
@@ -411,7 +411,7 @@ impl Operandi {
     /// final values are recorded then. At the end of a frame whose release
     /// was over a 3D view the values the drop of that drag resets (a
     /// Move's per-drag offset) only become the new baseline.
-    pub(super) fn history_frame(&mut self, ctx: &Context, start: bool) {
+    pub(crate) fn history_frame(&mut self, ctx: &Context, start: bool) {
         let (released, keyed, at) = ctx.input(|i| {
             (
                 i.pointer.any_released(),
@@ -432,7 +432,7 @@ impl Operandi {
     }
 
     /// Remembers a typed line for Up/Down (HIS-61).
-    pub(super) fn remember_typed(&mut self, line: &str) {
+    pub(crate) fn remember_typed(&mut self, line: &str) {
         let line = line.trim();
         if line.is_empty() {
             return;
@@ -446,7 +446,7 @@ impl Operandi {
     }
 
     /// Up (`back`) or Down through earlier typed lines (HIS-61).
-    pub(super) fn recall(&mut self, back: bool) {
+    pub(crate) fn recall(&mut self, back: bool) {
         let n = self.history.recall.len();
         if n == 0 {
             return;
@@ -469,7 +469,7 @@ impl Operandi {
 
     /// `cmds.batch label:<text> c1:<line> ...`: the lines as one undo step
     /// (CMD-40, UIC-227). Stops at the first line that fails.
-    pub(super) fn command_batch(&mut self, rest: &str) {
+    pub(crate) fn command_batch(&mut self, rest: &str) {
         let words = match operandi_core::command_line::tokens(rest) {
             Ok(w) => w,
             Err(e) => return self.history_fail(e),
@@ -512,7 +512,7 @@ impl Operandi {
 
     /// `cmds.undoTo <index>`: undo or redo until `index` steps are done
     /// (HIS-11). Stops when Undo or Redo can go no further.
-    pub(super) fn command_undo_to(&mut self, rest: &str) {
+    pub(crate) fn command_undo_to(&mut self, rest: &str) {
         let Ok(target) = rest
             .trim()
             .trim_start_matches("index:")
@@ -538,7 +538,7 @@ impl Operandi {
     }
 
     /// `history.clear`, `history.max`, `history.resultsMax` (HIS-22, HIS-50).
-    pub(super) fn command_history_log(&mut self, name: &str, rest: &str) {
+    pub(crate) fn command_history_log(&mut self, name: &str, rest: &str) {
         let rest = rest.trim();
         match name {
             "history.clear" => {

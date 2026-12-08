@@ -34,6 +34,7 @@ UI Build Mode	Ctrl+Shift+L
   Form Editor
   Vertex Normal Tools
   Statistics
+  Kit Manager
   Node View	Ctrl+Shift+N
   ---
   Toggle Palettes	`
@@ -76,6 +77,7 @@ UI Build Mode	Ctrl+Shift+L
   Form Editor
   Vertex Normal Tools
   Statistics
+  Kit Manager
   Node View	Ctrl+Shift+N
   ---
   Toggle Palettes	`
@@ -118,6 +120,7 @@ UI Build Mode	Ctrl+Shift+L
   Form Editor
   Vertex Normal Tools
   Statistics
+  Kit Manager
   Node View	Ctrl+Shift+N
   ---
   Toggle Palettes	`
@@ -160,6 +163,7 @@ UI Build Mode	Ctrl+Shift+L
   Form Editor
   Vertex Normal Tools
   Statistics
+  Kit Manager
   Node View	Ctrl+Shift+N
   ---
   Toggle Palettes	`
@@ -202,6 +206,7 @@ UI Build Mode	Ctrl+Shift+L
   Form Editor
   Vertex Normal Tools
   Statistics
+  Kit Manager
   Node View	Ctrl+Shift+N
   ---
   Toggle Palettes	`
@@ -244,6 +249,7 @@ UI Build Mode	Ctrl+Shift+L
   Form Editor
   Vertex Normal Tools
   Statistics
+  Kit Manager
   Node View	Ctrl+Shift+N
   ---
   Toggle Palettes	`
@@ -286,6 +292,7 @@ UI Build Mode	Ctrl+Shift+L (greyed: Finish the open dialog, menu or drag first)
   Form Editor (greyed: Finish the open dialog, menu or drag first)
   Vertex Normal Tools (greyed: Finish the open dialog, menu or drag first)
   Statistics (greyed: Finish the open dialog, menu or drag first)
+  Kit Manager (greyed: Finish the open dialog, menu or drag first)
   Node View	Ctrl+Shift+N (greyed: Finish the open dialog, menu or drag first)
   ---
   Toggle Palettes	` (greyed: Finish the open dialog, menu or drag first)
@@ -328,6 +335,7 @@ UI Build Mode	Ctrl+Shift+L
   Form Editor
   Vertex Normal Tools
   Statistics
+  Kit Manager
   Node View	Ctrl+Shift+N
   ---
   Toggle Palettes	Ctrl+9

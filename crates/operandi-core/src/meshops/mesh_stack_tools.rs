@@ -28,7 +28,7 @@ pub(crate) fn via_editor(ctx: &OpContext, command: Command) -> Result<Mesh> {
     e.scene.select_item(Some(id));
     e.dispatch(Command::Mode(Mode::Polygon))?;
     if let Some(faces) = ctx.selection {
-        e.scene.selection.faces = faces.to_vec();
+        e.scene.selection.faces = faces.to_vec().into();
     }
     e.dispatch(command)?;
     Ok((*e.scene.item(id).ok_or("No mesh")?.mesh).clone())
@@ -101,6 +101,7 @@ impl TypedOp for ExtrudeOp {
             self.segs.max(1),
             mode,
             uvs,
+            None,
             None,
         )?;
         let mut mesh = r.mesh;
@@ -555,9 +556,6 @@ pub struct EdgeBevelOp {
     /// Fraction (1 = 100%).
     pub depth: f64,
     pub bound_extend: bool,
-    /// Edge Bevel's Loop Slide (EBC-Q-LS1), on by default as on the tool;
-    /// ops saved before it existed load with it on, as they were built.
-    pub loop_slide: bool,
 }
 impl Default for EdgeBevelOp {
     fn default() -> Self {
@@ -573,12 +571,13 @@ impl Default for EdgeBevelOp {
             coplanar: false,
             depth: 1.,
             bound_extend: true,
-            loop_slide: true,
         }
     }
 }
-/// [`EdgeBevelOp`] as saved: older scenes have `level` and no `segments`
-/// or `loopSlide`.
+/// [`EdgeBevelOp`] as saved: older scenes have `level` and no `segments`;
+/// scenes saved between 2026-11-24 and 2026-12-03 have `loopSlide`, which
+/// is read and ignored (Edge Bevel's Loop Slide was removed, Jason
+/// 2026-12-03: the bevel always keeps its width).
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct EdgeBevelOpSaved {
@@ -596,8 +595,8 @@ struct EdgeBevelOpSaved {
     coplanar: bool,
     depth: f64,
     bound_extend: bool,
-    #[serde(default)]
-    loop_slide: Option<bool>,
+    #[serde(default, rename = "loopSlide")]
+    _loop_slide: Option<bool>,
 }
 impl From<EdgeBevelOpSaved> for EdgeBevelOp {
     fn from(s: EdgeBevelOpSaved) -> Self {
@@ -616,7 +615,6 @@ impl From<EdgeBevelOpSaved> for EdgeBevelOp {
             coplanar: s.coplanar,
             depth: s.depth,
             bound_extend: s.bound_extend,
-            loop_slide: s.loop_slide.unwrap_or(true),
         }
     }
 }
@@ -651,7 +649,6 @@ impl TypedOp for EdgeBevelOp {
                 shape: bevel_shape(self.shape)?,
                 use_material: self.use_mat,
                 material: self.mat_name.clone(),
-                loop_slide: self.loop_slide,
                 ..Default::default()
             },
         };
@@ -736,9 +733,8 @@ impl TypedOp for EdgeChamferOp {
                 },
                 use_material: self.use_mat,
                 material: self.mat_name.clone(),
-                // Edge Chamfer has no Mitering (support edges) or Loop Slide.
+                // Edge Chamfer has no Mitering (support edges).
                 support: 0.,
-                loop_slide: true,
                 corner: crate::edge_bevel::CornerPattern::Patch,
                 profile: Default::default(),
             },
@@ -781,6 +777,7 @@ impl TypedOp for EdgeExtrudeOp {
             self.shift,
             self.inset,
             material,
+            None,
         )?;
         Ok(new_polygons(ctx, mesh))
     }
@@ -828,7 +825,24 @@ impl TypedOp for EdgeRelaxOp {
         if self.offset == 0. {
             return Ok(ctx.input.clone());
         }
-        crate::edge_relax::edge_relax_geometry(ctx.input, &chosen_edges(ctx), self.offset)
+        let options = crate::edge_relax::EdgeRelaxOptions {
+            tension: self.tension,
+            depth: self.depth,
+            propagate: self.propagate,
+            side: match self.propside {
+                1 => crate::edge_relax::PropagateSide::Positive,
+                2 => crate::edge_relax::PropagateSide::Negative,
+                _ => crate::edge_relax::PropagateSide::Both,
+            },
+            propagate_scale: self.propscale,
+            shape: match self.shape {
+                1 => crate::edge_relax::PropagateShape::Linear,
+                _ => crate::edge_relax::PropagateShape::Smooth,
+            },
+            convergence: self.convergence,
+            arc_approximation: self.arc_approx,
+        };
+        crate::edge_relax::edge_relax_with(ctx.input, &chosen_edges(ctx), self.offset, &options)
     }
 }
 
@@ -895,7 +909,6 @@ pub(crate) fn edge_entries() -> Vec<Arc<dyn OpDef>> {
         Field::new("segments", "Segments", FieldKind::Count { min: 1, max: 64 }),
         choice("shape", "Edge Shape", &["Round", "Square", "Sharp"]),
         Field::new("depth", "Depth", FieldKind::Percent),
-        check("loopSlide", "Loop Slide"),
     ];
     bevel.extend(material());
     // Saved and kept, not built yet (MOQ-26).
@@ -1470,6 +1483,7 @@ impl TypedOp for LinearCloneOp {
             offset: DVec3::new(self.off_x, self.off_y, self.off_z),
             scale: DVec3::new(self.scl_x, self.scl_y, self.scl_z) * 100.,
             rotate: DVec3::new(self.ang_p, self.ang_h, self.ang_b) * (180. / std::f64::consts::PI),
+            between: self.between,
             copies: copies(self.replace, self.flip, self.merge, self.dist)?,
         };
         let faces: Vec<usize> = ctx
@@ -2043,6 +2057,7 @@ impl TypedOp for SmoothOp {
             "Strength and Sharp Angle",
         )?;
         let o = crate::deform::SmoothOptions {
+            method: crate::deform::SmoothMethod::Average,
             strength: self.strn,
             iterations: self.iter,
             lock_boundary: self.lock_bound,

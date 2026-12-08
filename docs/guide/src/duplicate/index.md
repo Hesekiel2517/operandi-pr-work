@@ -12,6 +12,31 @@ versions:
 | **Instancer** | One **Instancer** item with a point per copy, drawn as boxes until shaded. Light on memory for thousands of copies. |
 | **Transform** | No copies: moves the selected *items* onto the places the tool works out, one item per place. |
 
+You can also make an empty Instancer by hand: **Add Item ▾ › Particles ›
+Instancer** in the Items list (or type `item.create replicator`). In its
+**Instancer** tab in Properties, pick a **Point Source** (the mesh whose
+points place the copies) and a **Prototype** (the item copied). It shows
+nothing until both are picked.
+
+More on the **Instancer** tab:
+
+- **Edit Points** shows the hidden point cloud and selects it, so you can
+  move, add or delete copies' points.
+- **Assign Instance Ids** gives every point a fixed id. Each copy then
+  keeps its random values when you add, delete or reorder points, or
+  change **Density**. Clouds made by the Instancer versions of the tools
+  and by Mesh Paint get ids already. One undo step.
+- Click a copy in the view to select its Instancer.
+- To turn the copies into ordinary instance items, right-click the
+  Instancer (or its group) in the Items list and choose **Freeze
+  Instancer**.
+
+**Convert to Instancer** (type it in the command line) goes the other
+way: select the original mesh last and its loose copies before it (moved,
+turned or evenly scaled copies, even ones baked into the points), and
+they become one Instancer of the original with a point per copy. Mirrored
+copies and meshes of a different shape are left as they are.
+
 Each tool has a *generator* (where the copies go) and an *effector* (what
 happens to them), shown as sections in **Tool Properties**. Most wait for
 a first click in the view before they start.

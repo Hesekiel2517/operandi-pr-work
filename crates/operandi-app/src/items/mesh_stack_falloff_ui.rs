@@ -13,13 +13,11 @@
 //! shown on the falloff's tab in Properties; rows drag to reorder. The
 //! slot is typed (MSF-06): only ops whose type declares a Falloffs slot
 //! show it, and it takes falloff items only.
-use super::*;
 use crate::tree_list::{Cell, RowIcon, TreeRow};
 use crate::unavailable::Gate;
+use crate::*;
 use operandi_core::mesh_stack_editor::OpRef;
-use operandi_core::meshop_tool_chain::{
-    ChainLink, FalloffBlend, FalloffEdit, FalloffKind, takes_falloff,
-};
+use operandi_core::meshop_tool_chain::{ChainLink, FalloffBlend, FalloffEdit, FalloffKind};
 
 /// Why a row's Blend is greyed (F-4): the bottom row that's on starts the
 /// weight. Shared with the list's tooltip.
@@ -62,6 +60,9 @@ pub(crate) const FALLOFF_TAB: &str = "Falloff";
 pub(crate) const TOOL_CHAIN: &str = "Falloffs";
 /// The row that opens the Add browser.
 pub(crate) const ADD_TOOL_CHAIN: &str = "(Add Falloff)";
+/// What a falloff group's tab says where a falloff's values would be.
+const GROUP_NOTE: &str = "A falloff group: its rows are under it in the Mesh Stack list. They \
+                          blend into one weight first, then this row blends it in.";
 
 /// The Add browser's contents: New falloffs of each kind, and the scene's
 /// falloff items under Existing (MSF-21). Ids are `new:<kind>` and
@@ -76,6 +77,13 @@ pub(crate) fn falloff_catalog(scene: &operandi_core::Scene) -> crate::add_browse
             icon: Some(crate::icons::Icon::Falloff),
         })
         .collect();
+    // MSS-80: a group, after the falloff types.
+    entries.push(crate::add_browser::Entry {
+        id: crate::items::mesh_stack_falloff_groups_ui::NEW_GROUP_ID.into(),
+        label: operandi_core::meshop_tool_chain::FALLOFF_GROUP_LABEL.into(),
+        folder: vec!["New".into()],
+        icon: Some(crate::icons::Icon::TreeGroup),
+    });
     entries.extend(scene.items.iter().filter(|i| i.is_falloff()).map(|i| {
         crate::add_browser::Entry {
             id: format!("existing:{}", i.id),
@@ -93,6 +101,9 @@ pub(crate) fn falloff_catalog(scene: &operandi_core::Scene) -> crate::add_browse
 
 /// The edit an Add browser pick makes for `op`.
 pub(crate) fn picked_edit(id: &str, op: OpRef) -> Option<FalloffEdit> {
+    if id == crate::items::mesh_stack_falloff_groups_ui::NEW_GROUP_ID {
+        return Some(FalloffEdit::AddGroup { op });
+    }
     if let Some(word) = id.strip_prefix("new:") {
         return Some(FalloffEdit::Add {
             op,
@@ -112,7 +123,7 @@ pub(crate) fn falloff_layer_rows(
     fit: &serde_json::Value,
 ) -> Option<operandi_core::ShapeWeights> {
     use crate::form::{Unit, rows};
-    use operandi_core::{Falloff, FalloffShape};
+    use operandi_core::{Falloff, FalloffShape, FalloffSymmetric};
     let now = FalloffKind::of(&kept.first);
     let mut pick = now;
     let options: Vec<(Option<FalloffKind>, &str)> = FalloffKind::ALL
@@ -149,6 +160,20 @@ pub(crate) fn falloff_layer_rows(
             rows::number_d(ui, l, &mut v[a], 0., Unit::Distance, -1e9..=1e9, tip);
         }
     };
+    // Solid Core (GitHub #214), shown as a percentage of the radius.
+    let core_row = |ui: &mut egui::Ui, core: &mut f64| {
+        let mut shown = *core * 100.;
+        rows::number_d(
+            ui,
+            "Solid Core",
+            &mut shown,
+            0.,
+            Unit::Percent,
+            0. ..=100.,
+            "How much of the radius stays at full weight; Shape eases over the rest",
+        );
+        *core = (shown / 100.).clamp(0., 1.);
+    };
     let shape_row = |ui: &mut egui::Ui, s: &mut FalloffShape| {
         rows::choice_d(
             ui,
@@ -163,6 +188,19 @@ pub(crate) fn falloff_layer_rows(
         Falloff::Linear(f) => {
             vector(ui, "Start", &mut f.start, "Where the weight is full");
             vector(ui, "End", &mut f.end, "Where the weight is none");
+            // FAL-L-04, UIC-88/113: the same choices as the Linear Falloff tool.
+            rows::choice_d(
+                ui,
+                "Symmetric",
+                &mut f.symmetric,
+                &FalloffSymmetric::None,
+                &[
+                    (FalloffSymmetric::None, "None"),
+                    (FalloffSymmetric::Start, "Start"),
+                    (FalloffSymmetric::End, "End"),
+                ],
+                "Start mirrors the ramp beyond End. End mirrors it before Start.",
+            );
             shape_row(ui, &mut f.shape);
         }
         Falloff::Radial(f) => {
@@ -174,6 +212,7 @@ pub(crate) fn falloff_layer_rows(
                 "How far it reaches along X, Y and Z",
             );
             shape_row(ui, &mut f.shape);
+            core_row(ui, &mut f.solid_core);
         }
         Falloff::Cylinder(f) => {
             vector(ui, "Center", &mut f.center, "A point on the tube's axis");
@@ -187,6 +226,7 @@ pub(crate) fn falloff_layer_rows(
                 "The tube's axis",
             );
             shape_row(ui, &mut f.shape);
+            core_row(ui, &mut f.solid_core);
         }
         Falloff::Noise(f) => {
             rows::number_d(
@@ -209,9 +249,15 @@ pub(crate) fn falloff_layer_rows(
 
 impl Operandi {
     /// The Properties tabs while an op is selected: the op's own, then one
-    /// per falloff in its Tool Chain, named after it (MSF-04).
+    /// per selection row (MSS-03) and one per falloff in its Tool Chain,
+    /// named after them (MSF-04).
     pub(crate) fn mesh_op_tabs(&self) -> Vec<String> {
+        // MSS-95: a selection row picked on its own shows only its tab.
+        if let Some((op, n)) = self.picked_row_alone() {
+            return self.row_tab_name(op, n).into_iter().collect();
+        }
         let mut out = vec![crate::mesh_stack_ui::MESH_OP_TAB.to_owned()];
+        out.extend(self.op_selection_tabs().into_iter().map(|(name, _)| name));
         out.extend(self.op_falloff_tabs().into_iter().map(|(name, _)| name));
         out
     }
@@ -260,7 +306,14 @@ impl Operandi {
                 .filter(|i| i.is_falloff())
                 .map_or_else(|| "(missing falloff)".to_owned(), |i| i.name.clone());
             let mut row = TreeRow::new(OpKey::Falloff(item, op.id, link.falloff), 2, name, 2);
-            row.icon = RowIcon::Icon(crate::icons::Icon::Falloff);
+            let group = self.editor.scene.falloff_group(link.falloff).is_some();
+            row.icon = RowIcon::Icon(if group {
+                crate::icons::Icon::TreeGroup
+            } else {
+                crate::icons::Icon::Falloff
+            });
+            let closed = &self.mesh_stack_toggled.closed_falloff_groups;
+            row.disclosure = group.then(|| !closed.contains(&link.falloff));
             row.fixed = true;
             // F-8: drag within the op's Falloffs to reorder.
             row.draggable = true;
@@ -290,6 +343,8 @@ impl Operandi {
                 format!("{summary} · Its settings are on its own tab in Properties")
             });
             rows.push(row);
+            let r = OpRef { item, op: op.id };
+            self.falloff_group_rows(r, link.falloff, 3, rows);
         }
         let mut add = TreeRow::new(OpKey::AddFalloff(item, op.id), 2, ADD_TOOL_CHAIN, 2);
         add.style.dimmed = true;
@@ -304,18 +359,6 @@ impl Operandi {
         rows.push(add);
     }
 
-    /// Whether an op row shows its Tool Chain: open when it has a falloff,
-    /// closed otherwise (so a long stack stays short), until its
-    /// disclosure arrow is clicked. `None` for ops without one.
-    pub(crate) fn tool_chain_open(
-        &self,
-        item: u64,
-        op: &operandi_core::mesh_stack::MeshOp,
-    ) -> Option<bool> {
-        takes_falloff(op.kind.type_id())
-            .then(|| !op.falloffs.is_empty() != self.mesh_stack_toggled.contains(&(item, op.id)))
-    }
-
     /// The Add Tool Chain browser while it's open; runs what was picked.
     pub(crate) fn add_falloff_browser(&mut self, ctx: &egui::Context) {
         let catalog = falloff_catalog(&self.editor.scene);
@@ -323,6 +366,10 @@ impl Operandi {
             && let Some(op) = self.add_falloff_target
             && let Some(edit) = picked_edit(&id, op)
         {
+            if let Some(group) = self.mesh_stack_toggled.add_falloff_in_group {
+                self.add_to_falloff_group(op, group, edit);
+                return;
+            }
             self.run(Command::MeshOpFalloff(Box::new(edit)));
             // The new falloff's tab comes up: it's the new top row.
             if let Some(f) = self
@@ -342,6 +389,7 @@ impl Operandi {
     /// Opens the Add Tool Chain browser for `op` at `rect`.
     pub(crate) fn open_add_falloff(&mut self, op: OpRef, rect: egui::Rect) {
         self.add_falloff_target = Some(op);
+        self.mesh_stack_toggled.add_falloff_in_group = None;
         let entry = self
             .add_browsers
             .entry(ADD_FALLOFF)
@@ -359,9 +407,43 @@ impl Operandi {
             },
         )));
         self.mesh_stack_falloff = Some((op, falloff));
+        self.mesh_stack_toggled.falloff_group_row = None;
         if let Some(name) = self.editor.scene.item(falloff).map(|i| i.name.clone()) {
             self.properties_tab = name;
         }
+    }
+
+    fn apply_falloff_layers(
+        &mut self,
+        ui: &egui::Ui,
+        falloff: u64,
+        previous: &operandi_core::ShapeWeights,
+        layers: operandi_core::ShapeWeights,
+    ) {
+        use operandi_core::Falloff;
+        // Record the Symmetric menu choice with the ramp it applies to.
+        if let (Falloff::Linear(before), Falloff::Linear(after)) = (previous.first, layers.first)
+            && before.symmetric != after.symmetric
+        {
+            let values = serde_json::json!(layers);
+            self.execute(&format!(
+                "meshop.falloffSet falloff:{falloff} layers:{{{values}}}"
+            ));
+            return;
+        }
+        // One undo step per drag (SAFE-13), as the op's own fields.
+        let dragging = ui.input(|i| i.pointer.any_down());
+        let gesture = match self.mesh_stack_gesture {
+            Some(g) if dragging => g,
+            _ => crate::colour_field::next_gesture(),
+        };
+        self.mesh_stack_gesture = dragging.then_some(gesture);
+        let previous = self.editor.history.undo_fold.replace(gesture);
+        self.run(Command::MeshOpFalloff(Box::new(FalloffEdit::Set {
+            falloff,
+            layers,
+        })));
+        self.editor.history.undo_fold = previous;
     }
 
     /// A falloff item's rows (its own tab, or the op's tab for it):
@@ -448,7 +530,12 @@ impl Operandi {
             if op.is_some() {
                 rows::value(ui, "Falloff", &item.name);
             }
-            next = falloff_layer_rows(ui, &layers, &fit);
+            // MSS-80: a group has rows, not values.
+            if item.falloff.as_ref().is_some_and(|f| f.is_group()) {
+                rows::note(ui, GROUP_NOTE);
+            } else {
+                next = falloff_layer_rows(ui, &layers, &fit);
+            }
             rows::value(
                 ui,
                 "Used By",
@@ -480,20 +567,8 @@ impl Operandi {
                  selected.",
             );
         });
-        if let Some(layers) = next {
-            // One undo step per drag (SAFE-13), as the op's own fields.
-            let dragging = ui.input(|i| i.pointer.any_down());
-            let gesture = match self.mesh_stack_gesture {
-                Some(g) if dragging => g,
-                _ => crate::colour_field::next_gesture(),
-            };
-            self.mesh_stack_gesture = dragging.then_some(gesture);
-            let previous = self.editor.history.undo_fold.replace(gesture);
-            self.run(Command::MeshOpFalloff(Box::new(FalloffEdit::Set {
-                falloff,
-                layers,
-            })));
-            self.editor.history.undo_fold = previous;
+        if let Some(next) = next {
+            self.apply_falloff_layers(ui, falloff, &layers, next);
         }
         if let Some(edit) = row_edit {
             self.run(Command::MeshOpFalloff(Box::new(edit)));
@@ -508,6 +583,9 @@ impl Operandi {
         }
         if select {
             self.run(Command::SelectItem(Some(falloff)));
+        }
+        if let Some(op) = op {
+            self.falloff_group_row_section(ui, op, falloff);
         }
     }
 }

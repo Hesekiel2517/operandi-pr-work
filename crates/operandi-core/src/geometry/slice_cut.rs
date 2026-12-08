@@ -123,6 +123,14 @@ fn keep<T: Clone>(row: &[Option<T>], source: &Source) -> Option<T> {
     }
 }
 
+/// `keep` for a vertex normal map's row.
+fn keep_normal(row: &[crate::CornerNormal], source: &Source) -> crate::CornerNormal {
+    match source {
+        Source::Corner(i) => row.get(*i).copied().unwrap_or_default(),
+        _ => crate::CornerNormal::NONE,
+    }
+}
+
 /// Inverse-distance weights of `at` over the corners of polygon `face`.
 fn blend_weights(mesh: &Mesh, face: usize, at: DVec3) -> Vec<(usize, f64)> {
     let corners = &mesh.faces[face].vertices;
@@ -150,15 +158,19 @@ enum Ref {
     Inner(usize),
 }
 
-/// Cut `mesh` as described. Fails (and changes nothing) when a cut names a
-/// missing edge or sits on an edge end, a chord's ends aren't on its
-/// polygon, or the result isn't a valid mesh.
-pub(crate) fn cut(
-    mesh: &Mesh,
-    cuts: &[EdgeCut],
-    inner: &[InnerPoint],
-    chords: &[Chord],
-) -> Result<CutResult> {
+/// One output polygon: its points and where each corner's data comes from.
+struct Built {
+    vertices: Vec<u32>,
+    sources: Vec<Source>,
+}
+
+fn next_index(out: &Mesh) -> Result<u32> {
+    u32::try_from(out.vertices.len()).map_err(|_| "Mesh point budget exceeded".into())
+}
+
+/// Checks the cuts and adds their points to `out`: the places on each cut
+/// edge, and every cut's point.
+fn place_cuts(mesh: &Mesh, cuts: &[EdgeCut], out: &mut Mesh) -> Result<(Places, Vec<u32>)> {
     let counts = mesh.edge_counts();
     // Cuts by edge, ordered from the edge's low point; equal places share
     // one new point.
@@ -176,11 +188,7 @@ pub(crate) fn cut(
             .or_default()
             .push((from_low, index));
     }
-    let mut out = mesh.clone();
     let mut cut_points = vec![0u32; cuts.len()];
-    let next_index = |out: &Mesh| -> Result<u32> {
-        u32::try_from(out.vertices.len()).map_err(|_| "Mesh point budget exceeded".into())
-    };
     // Per edge: the distinct places (from the low point) and their points.
     let mut places: Places = BTreeMap::new();
     for (edge, list) in &mut by_edge {
@@ -197,21 +205,33 @@ pub(crate) fn cut(
             let p = c.at.unwrap_or_else(|| {
                 mesh.vertices[c.a as usize].lerp(mesh.vertices[c.b as usize], c.t)
             });
-            let point = next_index(&out)?;
+            let point = next_index(out)?;
             out.vertices.push(p);
             cut_points[index] = point;
             distinct.push((t, point, index));
         }
         places.insert(*edge, distinct);
     }
+    Ok((places, cut_points))
+}
+
+/// Checks the inner points and adds them to `out`.
+fn add_inner_points(mesh: &Mesh, inner: &[InnerPoint], out: &mut Mesh) -> Result<Vec<u32>> {
     let mut inner_points = Vec::with_capacity(inner.len());
     for p in inner {
         if p.face >= mesh.faces.len() || !p.at.is_finite() {
             return Err("A slice point lies outside the mesh".into());
         }
-        inner_points.push(next_index(&out)?);
+        inner_points.push(next_index(out)?);
         out.vertices.push(p.at);
     }
+    Ok(inner_points)
+}
+
+/// The polygons that take points, and each one's chords.
+type Affected<'a> = (BTreeSet<usize>, BTreeMap<usize, Vec<&'a Chord>>);
+
+fn affected_faces<'a>(mesh: &Mesh, places: &Places, chords: &'a [Chord]) -> Result<Affected<'a>> {
     // Polygons that take points: every polygon using a cut edge (found
     // through the points' polygons, not a scan of every polygon) and
     // every chord's polygon.
@@ -234,16 +254,29 @@ pub(crate) fn cut(
         affected.insert(chord.face);
         chords_of.entry(chord.face).or_default().push(chord);
     }
-    let mut new_edges: Vec<(u32, u32)> = Vec::new();
-    let mut pieces_out: Vec<u32> = Vec::new();
-    // Rows of every face appended, in order, written after the loop.
-    struct Built {
-        vertices: Vec<u32>,
-        sources: Vec<Source>,
-    }
-    let mut appended: Vec<(usize, Built)> = Vec::new();
-    let mut replaced: Vec<(usize, Built)> = Vec::new();
-    for &fi in &affected {
+    Ok((affected, chords_of))
+}
+
+/// A polygon's corners with the cut points on its edges threaded in, in
+/// walking order, and where each chord end sits in that list.
+struct Extended {
+    ext: Vec<(Source, u32)>,
+    node_at: BTreeMap<Node, usize>,
+    cut_at: BTreeMap<u32, usize>,
+}
+
+/// What every polygon's split reads.
+struct Cutting<'a> {
+    mesh: &'a Mesh,
+    places: &'a Places,
+    cut_points: &'a [u32],
+    inner: &'a [InnerPoint],
+    inner_points: &'a [u32],
+}
+
+impl Cutting<'_> {
+    fn extended(&self, fi: usize) -> Extended {
+        let (mesh, places) = (self.mesh, self.places);
         let face = &mesh.faces[fi];
         let n = face.vertices.len();
         // Extended corner list: each corner, then the points on the edge
@@ -271,6 +304,24 @@ pub(crate) fn cut(
                 }
             }
         }
+        Extended {
+            ext,
+            node_at,
+            cut_at,
+        }
+    }
+
+    /// Splits the polygon along its chords: the pieces (as corner
+    /// references) and whether any chord really split it. Adds the chords'
+    /// new edges to `new_edges`.
+    fn split_by_chords(
+        &self,
+        x: &Extended,
+        chords: &[&Chord],
+        new_edges: &mut Vec<(u32, u32)>,
+    ) -> Result<(Vec<Vec<Ref>>, bool)> {
+        let (cut_points, inner_points) = (self.cut_points, self.inner_points);
+        let (ext, node_at, cut_at) = (&x.ext, &x.node_at, &x.cut_at);
         let resolve = |node: Node| -> Result<usize> {
             match node {
                 Node::Point(_) => node_at.get(&node).copied(),
@@ -280,7 +331,7 @@ pub(crate) fn cut(
         };
         let mut pieces: Vec<Vec<Ref>> = vec![(0..ext.len()).map(Ref::Ext).collect()];
         let mut split = false;
-        for chord in chords_of.get(&fi).into_iter().flatten() {
+        for chord in chords {
             let (e1, e2) = (resolve(chord.from)?, resolve(chord.to)?);
             if e1 == e2 {
                 continue;
@@ -332,10 +383,15 @@ pub(crate) fn cut(
                 new_edges.push(edge_key(point_of(w[0]), point_of(w[1])));
             }
         }
-        let inner_sources: BTreeMap<usize, Source> = chords_of
-            .get(&fi)
-            .into_iter()
-            .flatten()
+        Ok((pieces, split))
+    }
+
+    /// The pieces as output polygons.
+    fn build(&self, fi: usize, x: &Extended, chords: &[&Chord], pieces: &[Vec<Ref>]) -> Vec<Built> {
+        let (mesh, inner, inner_points) = (self.mesh, self.inner, self.inner_points);
+        let ext = &x.ext;
+        let inner_sources: BTreeMap<usize, Source> = chords
+            .iter()
             .flat_map(|c| c.through.iter().copied())
             .map(|i| (i, Source::Blend(blend_weights(mesh, fi, inner[i].at))))
             .collect();
@@ -356,113 +412,102 @@ pub(crate) fn cut(
             }
             Built { vertices, sources }
         };
-        let mut built = pieces.iter().map(build);
-        if let Some(first) = built.next() {
-            replaced.push((fi, first));
-        }
-        for extra in built {
-            appended.push((fi, extra));
-        }
-        if split {
-            pieces_out.push(fi as u32);
-        }
+        pieces.iter().map(build).collect()
     }
-    // Write rows: the piece kept in the polygon's slot, then each extra
-    // piece appended with the same per-polygon data.
-    let rows = |src: &Mesh, fi: usize, built: &Built, out: &mut Mesh, slot: Option<usize>| {
-        let face = &src.faces[fi];
-        let mut new_face = face.clone();
-        new_face.vertices = built.vertices.clone();
-        new_face.uv = face
-            .uv
-            .as_ref()
-            .map(|uv| built.sources.iter().map(|s| mix_plain(uv, s)).collect());
-        let at = |slot: Option<usize>, faces: usize| slot.unwrap_or(faces);
-        let index = at(slot, out.faces.len());
+}
+
+/// Writes one output polygon's rows: into the polygon's own slot, or
+/// appended with the same per-polygon data. Returns its index.
+fn write_rows(src: &Mesh, fi: usize, built: &Built, out: &mut Mesh, slot: Option<usize>) -> usize {
+    let face = &src.faces[fi];
+    let mut new_face = face.clone();
+    new_face.vertices = built.vertices.clone();
+    new_face.uv = face
+        .uv
+        .as_ref()
+        .map(|uv| built.sources.iter().map(|s| mix_plain(uv, s)).collect());
+    let at = |slot: Option<usize>, faces: usize| slot.unwrap_or(faces);
+    let index = at(slot, out.faces.len());
+    match slot {
+        Some(i) => out.faces[i] = new_face,
+        None => out.faces.push(new_face),
+    }
+    fn put<R>(rows: &mut Vec<R>, slot: Option<usize>, row: R) {
         match slot {
-            Some(i) => out.faces[i] = new_face,
-            None => out.faces.push(new_face),
+            Some(i) => rows[i] = row,
+            None => rows.push(row),
         }
-        fn put<T>(rows: &mut Vec<Vec<T>>, slot: Option<usize>, row: Vec<T>) {
-            match slot {
-                Some(i) => rows[i] = row,
-                None => rows.push(row),
-            }
-        }
-        for (name, map) in &src.uv_maps {
-            if let Some(target) = out.uv_maps.get_mut(name) {
-                let row = built.sources.iter().map(|s| mix(&map[fi], s)).collect();
-                put(target, slot, row);
-            }
-        }
-        let a = &src.attributes;
-        for (name, map) in &a.corner_weights {
-            if let Some(target) = out.attributes.corner_weights.get_mut(name) {
-                let row = built.sources.iter().map(|s| mix(&map[fi], s)).collect();
-                put(target, slot, row);
-            }
-        }
-        for (name, map) in &a.corner_colors {
-            if let Some(target) = out.attributes.corner_colors.get_mut(name) {
-                let row: Vec<Option<DVec4>> =
-                    built.sources.iter().map(|s| mix(&map[fi], s)).collect();
-                put(target, slot, row);
-            }
-        }
-        for (name, map) in &a.corner_normals {
-            if let Some(target) = out.attributes.corner_normals.get_mut(name) {
-                let row = built.sources.iter().map(|s| keep(&map[fi], s)).collect();
-                put(target, slot, row);
-            }
-        }
-        for (name, map) in &a.uv_records {
-            if let Some(target) = out.attributes.uv_records.get_mut(name) {
-                let row = built.sources.iter().map(|s| keep(&map[fi], s)).collect();
-                put(target, slot, row);
-            }
-        }
-        for (name, map) in &a.typed_maps {
-            if map.corners.is_empty() {
-                continue;
-            }
-            if let Some(target) = out.attributes.typed_maps.get_mut(name) {
-                let row = built
-                    .sources
-                    .iter()
-                    .map(|s| keep(&map.corners[fi], s))
-                    .collect();
-                put(&mut target.corners, slot, row);
-            }
-        }
-        if slot.is_none() {
-            let at = &mut out.attributes;
-            if !at.smoothing_labels.is_empty() {
-                let label = a.smoothing_labels.get(fi).cloned().flatten();
-                at.smoothing_labels.push(label);
-            }
-            if !at.representations.is_empty() {
-                at.representations.push(a.representations[fi]);
-            }
-            for (name, set) in &a.polygon_sets {
-                if set.contains(&(fi as u32))
-                    && let Some(target) = at.polygon_sets.get_mut(name)
-                {
-                    target.insert(index as u32);
-                }
-            }
-        }
-        index
-    };
-    for (fi, built) in &replaced {
-        rows(mesh, *fi, built, &mut out, Some(*fi));
     }
-    let mut piece_sources = Vec::with_capacity(appended.len());
-    for (fi, built) in &appended {
-        let index = rows(mesh, *fi, built, &mut out, None);
-        pieces_out.push(index as u32);
-        piece_sources.push((index as u32, *fi as u32));
+    for (name, map) in &src.uv_maps {
+        if let Some(target) = out.uv_maps.get_mut(name) {
+            let row = built.sources.iter().map(|s| mix(&map[fi], s)).collect();
+            put(target, slot, row);
+        }
     }
-    // Creases on split edges carry to every piece of the edge.
+    let a = &src.attributes;
+    for (name, map) in &a.corner_weights {
+        if let Some(target) = out.attributes.corner_weights.get_mut(name) {
+            let row = built.sources.iter().map(|s| mix(&map[fi], s)).collect();
+            put(target, slot, row);
+        }
+    }
+    for (name, map) in &a.corner_colors {
+        if let Some(target) = out.attributes.corner_colors.get_mut(name) {
+            let row: Vec<Option<DVec4>> = built.sources.iter().map(|s| mix(&map[fi], s)).collect();
+            put(target, slot, row);
+        }
+    }
+    for (name, map) in &a.corner_normals {
+        if let Some(target) = out.attributes.corner_normals.get_mut(name) {
+            let row = built
+                .sources
+                .iter()
+                .map(|s| keep_normal(&map[fi], s))
+                .collect();
+            put(target, slot, row);
+        }
+    }
+    for (name, map) in &a.uv_records {
+        if let Some(target) = out.attributes.uv_records.get_mut(name) {
+            let row = built.sources.iter().map(|s| keep(&map[fi], s)).collect();
+            put(target, slot, row);
+        }
+    }
+    for (name, map) in &a.typed_maps {
+        if map.corners.is_empty() {
+            continue;
+        }
+        if let Some(target) = out.attributes.typed_maps.get_mut(name) {
+            let row = built
+                .sources
+                .iter()
+                .map(|s| keep(&map.corners[fi], s))
+                .collect();
+            put(&mut target.corners, slot, row);
+        }
+    }
+    if slot.is_none() {
+        let at = &mut out.attributes;
+        if !at.smoothing_labels.is_empty() {
+            let label = a.smoothing_labels.get(fi).cloned().flatten();
+            at.smoothing_labels.push(label);
+        }
+        if !at.representations.is_empty() {
+            at.representations.push(a.representations[fi]);
+        }
+        for (name, set) in &a.polygon_sets {
+            if set.contains(&(fi as u32))
+                && let Some(target) = at.polygon_sets.get_mut(name)
+            {
+                target.insert(index as u32);
+            }
+        }
+    }
+    index
+}
+
+/// Creases on split edges carry to every piece of the edge.
+fn split_creases(mesh: &Mesh, places: &Places, out: &mut Mesh) {
     if !places.is_empty() && !mesh.attributes.creases.is_empty() {
         let mut creases: Vec<MeshCrease> = Vec::new();
         for c in &mesh.attributes.creases {
@@ -486,6 +531,60 @@ pub(crate) fn cut(
         }
         out.attributes.creases = creases;
     }
+}
+
+/// Cut `mesh` as described. Fails (and changes nothing) when a cut names a
+/// missing edge or sits on an edge end, a chord's ends aren't on its
+/// polygon, or the result isn't a valid mesh.
+pub(crate) fn cut(
+    mesh: &Mesh,
+    cuts: &[EdgeCut],
+    inner: &[InnerPoint],
+    chords: &[Chord],
+) -> Result<CutResult> {
+    let mut out = mesh.clone();
+    let (places, cut_points) = place_cuts(mesh, cuts, &mut out)?;
+    let inner_points = add_inner_points(mesh, inner, &mut out)?;
+    let (affected, chords_of) = affected_faces(mesh, &places, chords)?;
+    let cutting = Cutting {
+        mesh,
+        places: &places,
+        cut_points: &cut_points,
+        inner,
+        inner_points: &inner_points,
+    };
+    let mut new_edges: Vec<(u32, u32)> = Vec::new();
+    let mut pieces_out: Vec<u32> = Vec::new();
+    // Rows of every face appended, in order, written after the loop.
+    let mut appended: Vec<(usize, Built)> = Vec::new();
+    let mut replaced: Vec<(usize, Built)> = Vec::new();
+    for &fi in &affected {
+        let chords: &[&Chord] = chords_of.get(&fi).map_or(&[], Vec::as_slice);
+        let x = cutting.extended(fi);
+        let (pieces, split) = cutting.split_by_chords(&x, chords, &mut new_edges)?;
+        let mut built = cutting.build(fi, &x, chords, &pieces).into_iter();
+        if let Some(first) = built.next() {
+            replaced.push((fi, first));
+        }
+        for extra in built {
+            appended.push((fi, extra));
+        }
+        if split {
+            pieces_out.push(fi as u32);
+        }
+    }
+    // Write rows: the piece kept in the polygon's slot, then each extra
+    // piece appended with the same per-polygon data.
+    for (fi, built) in &replaced {
+        write_rows(mesh, *fi, built, &mut out, Some(*fi));
+    }
+    let mut piece_sources = Vec::with_capacity(appended.len());
+    for (fi, built) in &appended {
+        let index = write_rows(mesh, *fi, built, &mut out, None);
+        pieces_out.push(index as u32);
+        piece_sources.push((index as u32, *fi as u32));
+    }
+    split_creases(mesh, &places, &mut out);
     out.validate()
         .map_err(|e| format!("The slice produced an invalid mesh ({e}); nothing changed"))?;
     new_edges.sort_unstable();

@@ -449,7 +449,7 @@ impl Scene {
         let name = self.free_name("Backdrop Item");
         let id = self.next_id;
         self.next_id += 1;
-        self.items.push(crate::scene::Item {
+        self.items.push(crate::Item::from(crate::scene::ItemData {
             id,
             name,
             visible: true,
@@ -476,7 +476,9 @@ impl Scene {
             replicator: None,
             falloff: None,
             multires: None,
-        });
+            usd_origin: None,
+            reference: None,
+        }));
         self.selection = crate::scene::Selection {
             item: Some(id),
             mode: self.selection.mode,

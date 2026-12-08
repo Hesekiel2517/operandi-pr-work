@@ -11,6 +11,14 @@ branch big-scene-save) a mesh's points, polygons or a UV map with 1024 or
 more entries is written as a packed object of base64 little-endian numbers
 (`mesh_pack.rs`), about 160 bytes a UV-mapped quad instead of about 600.
 Smaller meshes stay plain arrays; readers take either form at any version.
+Since version 93 (2026-12-06) a big vertex normal map is packed the same
+way, and since version 94 a scene file with any packed list keeps those
+lists outside its JSON as raw bytes (`commands/block_file.rs`): one line
+naming the format and version, the lists' bytes block after block, the
+JSON document (whose packed objects name their blocks by place, length and
+CRC-32), then a foot saying where the JSON starts. A file without that
+foot is plain JSON, as before: small scenes, presets, older files. A
+recovery journal's mesh files are kept the same way.
 Writing has no size limit (it was 64 MiB); reading checks each packed
 array's length and string indices and runs `Scene::validate`, and refuses
 files over 256 GiB, a guard against a damaged size only (it was 4 GiB
@@ -23,12 +31,12 @@ Each mesh holds at most 100 million points and 100 million polygons
 ## What works
 
 - **File > Open… / File > Import… / drag and drop** read OBJ, STL (ASCII or
-  binary), glTF, GLB, PLY, FBX, 3MF, Alembic and VideoScape GEO (3DG1) into a
+  binary), glTF, GLB, PLY, FBX, 3MF, LightWave LWO, Alembic and VideoScape GEO (3DG1) into a
   new unsaved scene,
   behind the usual unsaved-work prompt. A refused file leaves the current
   scene untouched; anything skipped is listed in a result dialog.
 - **File > Export ▸** writes OBJ, STL (Binary), STL (ASCII), glTF (one file,
-  data embedded), GLB, PLY (Binary), PLY (ASCII), Alembic, FBX, 3MF, VideoScape GEO,
+  data embedded), GLB, PLY (Binary), PLY (ASCII), Alembic, FBX, 3MF, LightWave LWO, VideoScape GEO,
   and an SVG front view. `scene.saveAs filename:{x.ply}` exports by the
   extension (`format:` ply, plyAscii, abc and the others); the scene keeps
   its own name. Export doesn't
@@ -102,6 +110,30 @@ Each mesh holds at most 100 million points and 100 million polygons
   material colours; colour groups and textures are skipped with a note.
   Export writes one triangulated object per visible item in millimetres,
   Z up, with a base material per polygon tag.
+- LightWave LWO (2026-11-30, `interchange/lwo.rs`, `lwo_write.rs`) reads
+  LWO2, LWOB/LWLO and LWO3 geometry: each layer is a mesh item (pivot as
+  its position, parent layer as its parent, hidden flag), FACE/PTCH/SUBD
+  polygons (PTCH as Subdivs, SUBD as Catmull-Clark), every TXUV (VMAP +
+  VMAD), WGHT/MNVW, PICK, MORF/SPOT and RGB/RGBA map under its own name,
+  PART tags as parts, and surfaces as shader tree material groups (colour
+  × diffuse, specular, glossiness, reflection, transparency + RIND,
+  luminosity, UV-mapped IMAP layers on those channels). LightWave is
+  left-handed: Z is negated and each polygon's corners after the first
+  reversed, both ways. Export writes LWO2 with the same layout (items as
+  layers, world position as pivot, rotation/scale baked, hidden layers).
+  Left out with notes: curves, bones, metaballs, projection-mapped and
+  procedural layers, bump, envelopes, NORM maps, smoothing groups, LWO3
+  surface settings. Provisional: LWO-Q01..Q05. Corpus check:
+  `OPERANDI_LWO_DIR=<folder> cargo test --locked --workspace -- lwo_local_corpus --ignored --nocapture`.
+- LightWave LWS scenes (2026-11-30, `interchange/lws.rs`) export LWSC 3:
+  meshes as layers of an .lwo beside the scene (each in its own space,
+  `lwo_write::Places::Local`), Group Locators as null objects, lights
+  (distant, point, spot, linear for Cylinder, area) and cameras, each with
+  its local position, HPB rotation and scale, parent and visibility. An
+  animated scene gets a key per frame. Import reads the objects through the
+  LWO reader, nulls, lights, cameras, parents, pivots, the first motion key
+  (ZXY order: LightWave's HPB mirrored), frame rate and range. Provisional:
+  LWS-Q01..Q06.
 - Alembic (Ogawa) reads polygon and subdivision meshes at their first
   sample with transforms baked and `uv` as Texture; it writes one polygon
   mesh per visible item with UVs. Alembic's clockwise winding is reversed
@@ -235,6 +267,43 @@ Not in UsdPreviewSurface, so left out with a note: bump, displacement,
 subsurface, sheen, transmission. Not yet: shared
 meshes as instances (stage 4), import (stages 5–6), Windows/Linux and
 release builds (stage 7). Subdivision levels aren't written (USD has none).
+
+## Simulation cache (.opsim, physics stage 0, 2026-12-05)
+
+Written by `crates/operandi-physics/src/opsim.rs` beside the scene: every
+simulated frame and the solver checkpoints of every solver of the scene,
+no undo. Core writes it as `<scene>.opsim` when the scene is saved (branch
+physics-core, behind the `physics` feature). Little-endian throughout.
+
+- **Header**: magic `OPSIM\r\n\x1a` (8 bytes), version `u32` (1), number
+  of solver blocks `u32`.
+- **Solver block**: key `u64` (core's key for the Dynamics Solver item),
+  setup hash `u64` (`SimSetup::setup_hash`; another hash means every frame
+  is stale), solver name (`u16` length + UTF-8, e.g. `rapier`), first and
+  last frame `i32`, frame rate numerator and denominator `u32`, number of
+  chunks `u32`, then the chunks.
+- **Chunk**: tag (4 ASCII bytes), codec `u8` (0 stored, 1 zstd) and 3 zero
+  bytes, stored length `u64`, raw length `u64`, payload. Readers skip tags
+  they don't know: later domains (points, meshes, volumes) add their own.
+- `FRMS` (one per block): frame count `u32`; per frame: frame `i32`,
+  flags `u8` (1 = stale), body count `u32`, per body id `u64`, position
+  3×`f32`, rotation 4×`f32` (x, y, z, w), linear and angular velocity
+  3×`f32` each, flags `u8` (1 = asleep); contact count `u32`, per contact
+  two body ids `u64`, point 3×`f32`, normal 3×`f32`, impulse `f32`.
+- `MADE` (one per block, first): which path made the frames, `u8` (0 CPU,
+  1 GPU); a GPU adds its device and driver names (`u16` length + UTF-8
+  each). A block without it was made on the CPU. Determinism: same scene,
+  same result on every machine on the CPU path. GPU paths give the same
+  result on the same machine and driver, and stay within a stated tolerance
+  across machines. To share a result, share the cache (Jason, 2026-12-05).
+- `CHKP` (one per checkpoint): frame `i32`, then the solver's snapshot
+  (for Rapier: its whole world in postcard form; read back only by the same
+  solver with the same setup).
+
+A save writes a temporary file and renames it over the old one, and says
+when the file passes 2 GB. Size: 61 bytes per body and frame before
+compression (1000 bodies × 250 frames ≈ 15 MB, resting bodies shrink a lot),
+plus about 2.3 kB per body for each checkpoint (400 cubes: 0.9 MB).
 
 ## GUI checklist (QA app: Operandi File Formats QA)
 

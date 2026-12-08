@@ -1,6 +1,7 @@
 # The Hydra renderer kit, bundled with Operandi and on by default: renders
 # the scene's render snapshot (ORS) with Hydra, OpenUSD's renderer
-# interface. Step H1 ships Storm, OpenUSD's own fast renderer.
+# interface. Storm, OpenUSD's own fast renderer, always; other Hydra render
+# delegates installed beside the helper appear too (step H2).
 # docs/guide/src/kits/hydra.md is its guide page; kits/hydra/README.md
 # says how it is built.
 
@@ -14,12 +15,21 @@ authors = ["The Operandi contributors"]
 description = "Renders with Hydra, OpenUSD's renderer interface: Storm, OpenUSD's own fast preview renderer. Reads only the render snapshot and the files it names; no network."
 homepage = "https://github.com/operandi3d/operandi/tree/main/kits/hydra"
 
+# The helper lists the Hydra render delegates it finds (`operandi-hydra
+# list`): one Renderer entry each, with its settings and outputs. Storm
+# is always there; this entry stands in if the list can't be read.
 [[renderer]]
 name = "storm"
 label = "Storm (Hydra)"
+discover = true
+# The helper runs live sessions: the Storm shading mode and the Preview
+# window draw with it.
+live = true
 timeout_seconds = 3600
 cancel_grace_seconds = 5
 
-# Mac only for now; Windows and Linux come with step H5.
+# Apple silicon Macs, x86_64 Linux and x64 Windows.
 [renderer.helper]
+linux-x86_64 = "bin/linux-x86_64/operandi-hydra"
 macos-aarch64 = "bin/macos-aarch64/operandi-hydra"
+windows-x86_64 = "bin/windows-x86_64/operandi-hydra.exe"

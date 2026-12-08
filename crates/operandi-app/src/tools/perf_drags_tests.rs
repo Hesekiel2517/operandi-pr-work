@@ -3,20 +3,20 @@
 //! includes the GPU drawing. The scenes come from
 //! `operandi-core/tests/perf_snapshot.rs`; the helpers follow
 //! `perf_snapshot_tests.rs`, kept apart so that file stays as measured.
-use super::*;
+use crate::*;
 use std::time::Instant;
 
-pub(super) struct Bench {
-    pub(super) ctx: Context,
-    pub(super) device: egui_wgpu::wgpu::Device,
-    pub(super) size: Vec2,
+pub(crate) struct Bench {
+    pub(crate) ctx: Context,
+    pub(crate) device: egui_wgpu::wgpu::Device,
+    pub(crate) size: Vec2,
 }
 
 impl Bench {
     /// One frame, GPU finished; ms.
-    pub(super) fn frame(&self, a: &mut Operandi, events: Vec<Event>) -> f64 {
+    pub(crate) fn frame(&self, a: &mut Operandi, events: Vec<Event>) -> f64 {
         let t = Instant::now();
-        std::hint::black_box(super::tests::draw(a, &self.ctx, self.size, events));
+        std::hint::black_box(crate::tests::draw(a, &self.ctx, self.size, events));
         let _ = self
             .device
             .poll(egui_wgpu::wgpu::PollType::wait_indefinitely());
@@ -24,12 +24,12 @@ impl Bench {
     }
 }
 
-pub(super) fn ms(t: Instant) -> f64 {
+pub(crate) fn ms(t: Instant) -> f64 {
     t.elapsed().as_secs_f64() * 1000.
 }
 
 /// avg / p95 / max of per-frame times, and the fps the average gives.
-pub(super) fn report(name: &str, times: &mut [f64]) {
+pub(crate) fn report(name: &str, times: &mut [f64]) {
     times.sort_by(f64::total_cmp);
     let n = times.len().max(1);
     let avg = times.iter().sum::<f64>() / n as f64;
@@ -41,13 +41,13 @@ pub(super) fn report(name: &str, times: &mut [f64]) {
     );
 }
 
-pub(super) fn one(name: &str, value: f64) {
+pub(crate) fn one(name: &str, value: f64) {
     println!("PERF {name} ms={value:.1}");
 }
 
 /// Press on the tool's handle (or anywhere off it), drag `frames` frames,
 /// release; returns the drag frame times and the release (drop) time.
-pub(super) fn drag(b: &Bench, a: &mut Operandi, frames: usize) -> (Vec<f64>, f64) {
+pub(crate) fn drag(b: &Bench, a: &mut Operandi, frames: usize) -> (Vec<f64>, f64) {
     // OPERANDI_PERF_DRAG_FRAMES: longer drags, to attach a sampling profiler.
     let frames = std::env::var("OPERANDI_PERF_DRAG_FRAMES")
         .ok()
@@ -66,7 +66,7 @@ pub(super) fn drag(b: &Bench, a: &mut Operandi, frames: usize) -> (Vec<f64>, f64
         a,
         vec![
             Event::PointerMoved(start),
-            super::tests::pointer(start, true, Modifiers::NONE),
+            crate::tests::pointer(start, true, Modifiers::NONE),
         ],
     );
     let mut times = Vec::with_capacity(frames);
@@ -89,12 +89,12 @@ pub(super) fn drag(b: &Bench, a: &mut Operandi, frames: usize) -> (Vec<f64>, f64
         a.navigation.is_some(),
         a.rebuild_totals()
     );
-    let release = b.frame(a, vec![super::tests::pointer(end, false, Modifiers::NONE)]);
+    let release = b.frame(a, vec![crate::tests::pointer(end, false, Modifiers::NONE)]);
     (times, release)
 }
 
 /// Undo then redo of the last step, each with the frame that shows it.
-pub(super) fn undo_redo(b: &Bench, a: &mut Operandi, name: &str) {
+pub(crate) fn undo_redo(b: &Bench, a: &mut Operandi, name: &str) {
     let t = Instant::now();
     a.run(Command::Undo);
     b.frame(a, vec![]);
@@ -119,7 +119,7 @@ fn perf_drags() {
     };
     let name = std::env::var("OPERANDI_PERF_SCENES").unwrap_or_else(|_| "edit1m".into());
     let name = name.split(',').next().unwrap_or("edit1m").to_owned();
-    let state = super::performance_tests::headless_gpu().expect("graphics device");
+    let state = crate::performance_tests::headless_gpu().expect("graphics device");
     let ctx = Context::default();
     theme::install(&ctx);
     ctx.data_mut(|d| d.insert_temp(Id::new("simulation-scale"), 2f32));

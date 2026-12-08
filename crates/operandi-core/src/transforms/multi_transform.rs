@@ -93,9 +93,9 @@ impl Scene {
         probe.selection.also.clear();
         probe.selection.others.clear();
         probe.selection.tag = None;
-        probe.selection.vertices = vertices;
-        probe.selection.edges = edges;
-        probe.selection.faces = faces;
+        probe.selection.vertices = vertices.into();
+        probe.selection.edges = edges.into();
+        probe.selection.faces = faces.into();
         let item = probe.item_mut(primary).ok_or("Missing mesh")?;
         item.mesh = mesh.into();
         item.transform = Default::default();

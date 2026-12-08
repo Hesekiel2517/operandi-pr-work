@@ -20,11 +20,11 @@
 //!   With the corner dot it builds a layout from one empty panel (LAY-74).
 //!   Stage 2 builds arbitrary arrangements in the view area only; the side
 //!   columns stay the three-column shape (provisional, LAY-Q11).
-use super::*;
 use crate::layouts::dock::{replace_views, view_frame};
 use crate::layouts::{Entry, file_name};
 use crate::panel_dot::LayoutLocks;
 use crate::unavailable::Gate;
+use crate::*;
 use operandi_layout::{EMPTY, Frame, Pane, Slot, UV_VIEW, VIEW_3D, WindowLayout};
 use serde::{Deserialize, Serialize};
 
@@ -155,7 +155,7 @@ fn parse_bool(command: &str, value: Option<&str>) -> std::result::Result<Option<
 impl crate::layouts::Layouts {
     /// Sort the list by the state file's order; layouts it doesn't name
     /// keep their file order after those it does.
-    pub(super) fn apply_state_order(&mut self, order: &[String]) {
+    pub(crate) fn apply_state_order(&mut self, order: &[String]) {
         if order.is_empty() {
             return;
         }
@@ -169,7 +169,7 @@ impl crate::layouts::Layouts {
     }
 
     /// `name` was just shown: it goes to the front of the MRU list.
-    pub(super) fn note_shown(&mut self, name: &str) {
+    pub(crate) fn note_shown(&mut self, name: &str) {
         self.mru.retain(|n| !n.eq_ignore_ascii_case(name));
         self.mru.insert(0, name.to_owned());
     }
@@ -232,7 +232,7 @@ impl Operandi {
 
     /// Read the user's pieces (LAY-72). A file that doesn't read is left
     /// out.
-    pub(super) fn load_pieces(&mut self) {
+    pub(crate) fn load_pieces(&mut self) {
         let mut pieces = Vec::new();
         if let Ok(entries) = std::fs::read_dir(self.pieces_folder()) {
             let mut paths: Vec<PathBuf> = entries
@@ -264,7 +264,7 @@ impl Operandi {
     }
 
     /// Write a user layout's file now.
-    pub(super) fn write_user_layout(&self, doc: &WindowLayout) -> std::result::Result<(), String> {
+    pub(crate) fn write_user_layout(&self, doc: &WindowLayout) -> std::result::Result<(), String> {
         let path = self.layout_file(&doc.name).ok_or("No layouts folder")?;
         if let Some(folder) = path.parent() {
             std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
@@ -283,7 +283,7 @@ impl Operandi {
     }
 
     /// The current layout's Lock Thumb / Divider Dragging (LAY-48).
-    pub(super) fn apply_layout_locks(&mut self) {
+    pub(crate) fn apply_layout_locks(&mut self) {
         let locks = self
             .layouts
             .locks
@@ -301,7 +301,7 @@ impl Operandi {
 
     /// Set the current layout's locks and remember them (panel_dot.rs's
     /// View > Layout entries moved to Layout > Lock …, LAY-48).
-    pub(super) fn set_current_layout_locks(&mut self, locks: LayoutLocks) {
+    pub(crate) fn set_current_layout_locks(&mut self, locks: LayoutLocks) {
         let name = self.layouts.current.clone();
         self.layouts.locks.insert(name, locks);
         self.apply_layout_locks();
@@ -347,7 +347,7 @@ impl Operandi {
     /// New layout (LAY-43): a copy of the current one, or a blank window
     /// whose view area is one empty panel. It goes at the right-hand end
     /// and becomes current.
-    pub(super) fn create_layout(
+    pub(crate) fn create_layout(
         &mut self,
         name: &str,
         copy: bool,
@@ -402,7 +402,7 @@ impl Operandi {
     }
 
     /// Rename (LAY-45): layouts you made only.
-    pub(super) fn rename_layout(
+    pub(crate) fn rename_layout(
         &mut self,
         layout: &str,
         name: &str,
@@ -446,7 +446,7 @@ impl Operandi {
     }
 
     /// Delete (LAY-46): layouts you made only; the dialog asks first.
-    pub(super) fn delete_layout(
+    pub(crate) fn delete_layout(
         &mut self,
         layout: Option<&str>,
     ) -> std::result::Result<(), String> {
@@ -567,7 +567,7 @@ impl Operandi {
     }
 
     /// Save Viewport As / Save Viewport Group As (LAY-72).
-    pub(super) fn save_piece_as(
+    pub(crate) fn save_piece_as(
         &mut self,
         name: &str,
         category: &str,
@@ -842,12 +842,25 @@ impl Operandi {
 
     /// `operandi.panel.kind` (the content arrow, LAY-73): the slot shows
     /// another kind, in the same place.
-    pub(super) fn set_panel_kind(
+    pub(crate) fn set_panel_kind(
         &mut self,
         kind: &str,
         panel: Option<i64>,
     ) -> std::result::Result<(), String> {
         let pane = self.panel_pane(panel)?;
+        // A kit's [[view]] (kit_view.rs): kept in the slot as a kind this
+        // build draws only while the kit is on.
+        if let Some(id) = operandi_core::kit_panel::view_of_kind(kind.trim()) {
+            let view = operandi_core::kit_panel::kit_view(id)
+                .ok_or_else(|| format!("No kit view {id} (is its kit on?)"))?;
+            let kind = operandi_core::kit_panel::view_kind(id);
+            if self.slot_of(pane).kind == kind {
+                return Ok(());
+            }
+            self.show_slot_in(pane, &Slot::new(&kind), None)?;
+            self.status = format!("The panel shows {}", view.decl.label);
+            return Ok(());
+        }
         let Some(kind) = view_area_kind(kind) else {
             let side = panel_registry::REGISTRY
                 .iter()
@@ -872,7 +885,7 @@ impl Operandi {
     // ------------------------------------------------------ command lines
 
     /// The stage 2 layout commands (command_handlers.rs routes them here).
-    pub(super) fn layout_command(&mut self, command: &str, rest: &str) {
+    pub(crate) fn layout_command(&mut self, command: &str, rest: &str) {
         let args = match command::tokens(rest) {
             Ok(args) => args,
             Err(e) => {
@@ -1102,7 +1115,7 @@ impl Operandi {
     // ------------------------------------------------------ the switcher
 
     /// Open the quick switcher (UIC-18) with the next layout outlined.
-    pub(super) fn open_switcher(&mut self, held: bool) {
+    pub(crate) fn open_switcher(&mut self, held: bool) {
         let list = self.layouts.mru_order();
         let at = usize::from(list.len() > 1);
         self.layouts.switcher = Some(Switcher { list, at, held });
@@ -1111,7 +1124,7 @@ impl Operandi {
     /// While the switcher is open it owns the keys: Tab moves the outline
     /// on (Shift+Tab back when not held), releasing Ctrl+Shift switches
     /// (held), Return switches, Esc closes. True while it is open.
-    pub(super) fn switcher_input(&mut self, ctx: &Context, held_tab: &[Event]) -> bool {
+    pub(crate) fn switcher_input(&mut self, ctx: &Context, held_tab: &[Event]) -> bool {
         let Some(mut sw) = self.layouts.switcher.take() else {
             return false;
         };
@@ -1162,7 +1175,7 @@ impl Operandi {
     }
 
     /// Draw the switcher popup: the MRU list, the next one outlined.
-    pub(super) fn switcher_window(&mut self, ctx: &Context) {
+    pub(crate) fn switcher_window(&mut self, ctx: &Context) {
         let Some(sw) = self.layouts.switcher.clone() else {
             return;
         };
@@ -1211,7 +1224,7 @@ impl Operandi {
 
     /// The Layouts pie (UIC-18): a slot per layout, in switcher order (the
     /// first eight).
-    pub(super) fn layouts_pie(&self) -> crate::pie_menu::Pie {
+    pub(crate) fn layouts_pie(&self) -> crate::pie_menu::Pie {
         let names = self.layouts.shown_names();
         let lines: Vec<(String, String)> = names
             .iter()
@@ -1229,7 +1242,7 @@ impl Operandi {
 
     /// The New / Save As / Rename / Delete / Save Viewport dialog. OK runs
     /// the dialog's command line; Cancel and Esc close it.
-    pub(super) fn layout_dialog(&mut self, ctx: &Context) {
+    pub(crate) fn layout_dialog(&mut self, ctx: &Context) {
         let Some(mut dialog) = self.layouts.dialog.clone() else {
             return;
         };
@@ -1318,7 +1331,7 @@ impl Operandi {
 
     /// The dialog's OK, as its button runs it (tests).
     #[cfg(test)]
-    pub(super) fn answer_layout_dialog(&mut self) {
+    pub(crate) fn answer_layout_dialog(&mut self) {
         if let Some(dialog) = self.layouts.dialog.take() {
             self.execute(&dialog_line(&dialog));
         }
@@ -1328,7 +1341,7 @@ impl Operandi {
 
     /// The content arrow at the top right of a view-area panel's header
     /// (LAY-73): a click or right-click lists what the slot can show.
-    pub(super) fn content_arrow(&mut self, ui: &mut Ui, key: u32, rect: Rect) {
+    pub(crate) fn content_arrow(&mut self, ui: &mut Ui, key: u32, rect: Rect) {
         let response = ui
             .interact(rect, Id::new(("content-arrow", key)), Sense::click())
             .on_hover_text("What this panel shows");
@@ -1380,6 +1393,25 @@ impl Operandi {
                     &[("kind", kind), ("panel", &panel)],
                 ));
             }
+        }
+        // Kit views of the kits that are on (kit_view.rs).
+        let kit_views = operandi_core::kit_panel::kit_views();
+        if !kit_views.is_empty() {
+            ui.separator();
+            for v in kit_views {
+                let kind = operandi_core::kit_panel::view_kind(&v.id());
+                if ui
+                    .add(Button::selectable(current == kind, &v.decl.label))
+                    .on_hover_text(format!("From the {} kit", v.kit_name))
+                    .clicked()
+                {
+                    chosen = Some(line(
+                        "operandi.panel.kind",
+                        &[("kind", &kind), ("panel", &panel)],
+                    ));
+                }
+            }
+            ui.separator();
         }
         ui.menu_button("All Panels", |ui| {
             for category in panel_registry::Category::ALL {
@@ -1590,7 +1622,7 @@ impl Operandi {
     }
 
     /// Run what panel headers asked for while the views drew.
-    pub(super) fn layout_requests(&mut self) {
+    pub(crate) fn layout_requests(&mut self) {
         for request in std::mem::take(&mut self.layouts.requests) {
             if let Some(key) = request
                 .strip_prefix("operandi.layout.focus ")
@@ -1606,7 +1638,7 @@ impl Operandi {
     }
 
     /// The current layout's file written now, whatever was last written.
-    pub(super) fn write_current_layout_now(&mut self) {
+    pub(crate) fn write_current_layout_now(&mut self) {
         self.note_torn_windows();
         self.layouts_saved_clear();
         self.persist_layout_file();

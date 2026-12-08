@@ -24,7 +24,10 @@ For each import Operandi runs:
 ```
 
 - **Environment.** The working folder is the kit's folder.
-  `OPERANDI_KIT_PROTOCOL=1` and `OPERANDI_KIT_DIR=<kit folder>` are set.
+  `OPERANDI_KIT_PROTOCOL=1`, `OPERANDI_KIT_DIR=<kit folder>` and
+  `OPERANDI_KIT_OPTIONS=<file>` are set. The options file is JSON with
+  the import's option values (see [Import options](#import-options)); it
+  is `{}` for an importer without options.
   Check the protocol and exit with an error if it isn't one you know; a
   later protocol may add new first words besides `import`.
 - **Input.** `<input file>` is an absolute path to the user's file. Read
@@ -41,6 +44,11 @@ For each import Operandi runs:
   (`note: 3 faces could not be meshed`). They're shown with the import's
   other notes, the leading `note:` removed. Other stdout lines are
   ignored, so you can leave debug output there.
+- **Progress.** While you work, print `progress: <fraction> <stage>` on
+  stdout and flush it (`progress: 0.4 Meshing: 6 of 14 parts`). The
+  fraction runs from 0 to 1 (values outside are clamped); the stage is
+  shown under the bar. A helper that prints none gets a moving bar with
+  no fraction. Older Operandi builds ignore these lines.
 - **Errors.** Print a plain message on stderr and exit non-zero. The user
   sees the last few non-empty stderr lines, so make the last one say what
   went wrong, in words a user understands (`line 3: expected 9 numbers,
@@ -49,11 +57,94 @@ For each import Operandi runs:
   file, or runs past `timeout_seconds` fails the import, and is stopped
   if it's still running. Operandi and the open scene are untouched.
 - **Stdin is closed.** Never wait for input or show a window.
+- **Cancel.** The helper runs as the leader of its own process group.
+  Cancel (and the timeout) send SIGTERM to the whole group, then SIGKILL
+  two seconds later, so worker processes you start go too. On Windows
+  the helper is killed. Nothing you wrote is read.
 - **Stay in your lane.** Don't touch any file except the output folder,
   and don't reach the network.
 
-The import runs while the user waits, with no progress bar or Cancel.
-Keep the timeout realistic for big files.
+File > Import (the menu, the file panel) runs the helper off the main
+thread behind a progress window: bar, stage, seconds and **Cancel** (Esc).
+Operandi stays drawn; the scene changes only when the import finishes,
+as one undo step. `scene.importReference` from scripts and the MCP bridge
+waits for the helper instead, so its items are there when the line
+returns. Keep the timeout realistic for big files.
+
+## Import options
+
+An importer may declare values the Import dialog asks for before the
+helper runs, with the kinds `distance`, `angle`, `percent`, `number`,
+`count`, `choice`, `check` and `text`:
+
+```toml
+[[importer.option]]
+key = "subd"                 # letters, digits, _; the JSON key
+label = "SubD"               # Title Case, no colon (UIC-86)
+kind = "check"
+default = false              # the kind's own default when left out
+hint = "A Catmull-Clark cage, creased on hard edges."   # the tooltip
+# count: min, max (default 0..1000); choice: choices = ["A", "B"]
+```
+
+- Values arrive in `OPERANDI_KIT_OPTIONS` in Operandi's units: distances
+  in metres, angles in radians, percentages as fractions (0.5), counts as
+  whole numbers, choices as the index, checks as true/false. The dialog
+  shows them in the user's units.
+- Operandi keeps each importer's last OK'd values per user, in the dialog
+  memory (`dialog-values.json` in Operandi's data folder) under the key
+  `kit:<kit id>:<importer label>`. Every key starting `kit:<kit id>:`
+  belongs to that kit, and this format stays stable
+  (`forget_kit_import_options` in `operandi-app/src/files/kit_import_ui.rs`
+  removes them). Changing the label starts it over; a remembered value
+  that no longer fits its option is dropped.
+- Scripts give them as JSON: `scene.importReference filename:part.step
+  options:{"subd":true}`. Keys left out take their defaults; an unknown key
+  or a value that doesn't fit is refused before the helper runs.
+- An importer without options imports straight away. Older Operandi
+  builds refuse a manifest with `[[importer.option]]` (unknown fields are
+  errors), so put `api_version = 2` on a kit that uses them.
+
+## Choosing parts
+
+An importer whose file holds an assembly can let the person pick parts
+before anything is imported. Put `structure = true` on the `[[importer]]`
+table; the helper then answers a second verb:
+
+```text
+<helper> structure <input file> <output.json>
+```
+
+with the same environment and options file as `import`. It should be
+quick (read the tree, don't mesh) and may print `progress:` lines. The
+JSON:
+
+```json
+{"version": 1, "name": "rig", "nodes": [
+  {"id": "a:1", "parent": null, "name": "Leg", "kind": "assembly"},
+  {"id": "p:7", "parent": "a:1", "name": "Foot", "kind": "part",
+   "copies": 2, "faces": 46}
+]}
+```
+
+- One node per assembly and per placed part, depth first, a parent
+  before its children. `kind` is `assembly` or `part`; `copies` (how
+  often the same part is placed, default 1) and `faces` (a rough size,
+  default 0) are shown as columns. Other keys are ignored.
+- `id` is yours: unique in the file, and the same for the same file in
+  `structure` and `import` (don't make it depend on the options).
+- File > Import then runs the options dialog, `structure` behind the
+  progress window, and shows the tree in the **Import Structure** panel.
+  Each row has a check box; an assembly's box turns everything under it
+  on or off and shows a dash when its parts differ. Each placed part is
+  its own row, so the copies of a repeated part are picked one by one.
+- **Import** runs `import` with the option `include`: the ids of the
+  checked parts, in file order. It is left out when every part is
+  checked. Bring in only those parts; leave out assemblies with nothing
+  left in them. `include` is Operandi's key when `structure` is on: an
+  `[[importer.option]]` may not use it.
+- Scripts: `scene.importReference filename:rig.step
+  options:{"include":["p:7"]}` imports the same way without the panel.
 
 ## Choosing the output format
 

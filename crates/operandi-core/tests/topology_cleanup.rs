@@ -63,8 +63,8 @@ fn grid4() -> Mesh {
 fn tf1_tf2_hexagon_fans_from_the_selected_corner() {
     let mut e = editor(hexagon());
     let normal = e.scene.active().unwrap().mesh.normal(0);
-    e.scene.selection.faces = vec![0];
-    e.scene.selection.vertices = vec![0];
+    e.scene.selection.faces = vec![0].into();
+    e.scene.selection.vertices = vec![0].into();
     e.dispatch(Command::TripleFan).unwrap();
     let m = e.scene.active().unwrap().mesh.clone();
     assert_eq!(m.faces.len(), 4, "N corners -> N - 2 triangles");
@@ -89,15 +89,15 @@ fn tf1_tf2_hexagon_fans_from_the_selected_corner() {
 #[test]
 fn tf3_no_vertex_or_a_vertex_off_the_selection_changes_nothing() {
     let mut e = editor(grid4());
-    e.scene.selection.faces = vec![0];
+    e.scene.selection.faces = vec![0].into();
     assert!(e.dispatch(Command::TripleFan).is_err());
-    e.scene.selection.vertices = vec![24];
+    e.scene.selection.vertices = vec![24].into();
     assert!(e.dispatch(Command::TripleFan).is_err());
     assert_eq!(e.scene.active().unwrap().mesh.faces.len(), 16);
     assert!(e.history.undo.is_empty());
     // Two polygons sharing point 6 both fan from it.
-    e.scene.selection.faces = vec![0, 1];
-    e.scene.selection.vertices = vec![6];
+    e.scene.selection.faces = vec![0, 1].into();
+    e.scene.selection.vertices = vec![6].into();
     e.dispatch(Command::TripleFan).unwrap();
     assert_eq!(e.scene.active().unwrap().mesh.faces.len(), 18);
 }
@@ -106,7 +106,7 @@ fn tf3_no_vertex_or_a_vertex_off_the_selection_changes_nothing() {
 fn cs1_cs2_two_quads_collapse_to_a_fan_round_the_outline_centre() {
     let mut e = editor(grid4());
     // Two neighbouring quads: (1,1)-(2,2) and (2,1)-(3,2).
-    e.scene.selection.faces = vec![5, 6];
+    e.scene.selection.faces = vec![5, 6].into();
     e.dispatch(Command::CollapseSelection).unwrap();
     let m = e.scene.active().unwrap().mesh.clone();
     assert_eq!(m.vertices.len(), 26);
@@ -126,7 +126,7 @@ fn cs1_cs2_two_quads_collapse_to_a_fan_round_the_outline_centre() {
 fn cs2_inner_points_go_and_cs3_regions_get_a_centre_each() {
     // A 2 x 2 block has one inner point (12).
     let mut e = editor(grid4());
-    e.scene.selection.faces = vec![5, 6, 9, 10];
+    e.scene.selection.faces = vec![5, 6, 9, 10].into();
     e.dispatch(Command::CollapseSelection).unwrap();
     let m = e.scene.active().unwrap().mesh.clone();
     // 25 - 1 inner + 1 centre; 16 - 4 + 8 triangles.
@@ -140,7 +140,7 @@ fn cs2_inner_points_go_and_cs3_regions_get_a_centre_each() {
     );
     // Two separate quads: one centre each.
     let mut e = editor(grid4());
-    e.scene.selection.faces = vec![0, 15];
+    e.scene.selection.faces = vec![0, 15].into();
     e.dispatch(Command::CollapseSelection).unwrap();
     let m = e.scene.active().unwrap().mesh.clone();
     assert_eq!(m.vertices.len(), 27);

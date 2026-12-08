@@ -1,9 +1,9 @@
 //! The Sculpt tab's Multiresolution section (multires_ui.rs): its buttons
 //! are drawn from the form, grey with their reasons (UIC-223) and run the
 //! level commands; Attenuate lights up on a level above the base.
-use super::tests::draw;
-use super::toolbox_form_tests::click_line;
-use super::*;
+use crate::tests::draw;
+use crate::toolbox_form_tests::click_line;
+use crate::*;
 use operandi_core::SculptBrush;
 
 const SIZE: Vec2 = vec2(1440., 1400.);

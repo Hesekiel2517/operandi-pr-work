@@ -4,9 +4,12 @@
 //! helpers.
 use operandi_core::kit_folder::{self, KitState};
 use operandi_core::kit_manifest::{KIT_API_VERSION, KitManifest};
-use operandi_core::kit_render::{self, HelperLine, KitRenderer};
+#[cfg(unix)]
+use operandi_core::kit_render::KitRenderer;
+use operandi_core::kit_render::{self, HelperLine};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+#[cfg(unix)]
 use std::time::Duration;
 
 /// The renderer table is one per process: tests that set it take turns.
@@ -251,6 +254,7 @@ fn a_scene_naming_a_missing_renderer_round_trips_unchanged() {
 // ------------------------------------------------------------ protocol 2
 
 /// A renderer whose helper is `script`, in a kit folder of its own.
+#[cfg(unix)]
 fn renderer(tag: &str, script: &str) -> (KitRenderer, PathBuf, PathBuf) {
     let root = temp_dir(tag);
     let kit = root.join("kit");
@@ -265,6 +269,9 @@ fn renderer(tag: &str, script: &str) -> (KitRenderer, PathBuf, PathBuf) {
     std::fs::write(snapshot.join("scene.json"), "{}").unwrap();
     let r = KitRenderer {
         id: format!("{tag}.r"),
+        name: "r".into(),
+        settings: Vec::new(),
+        unavailable: None,
         kit_id: tag.into(),
         kit_name: "Test".into(),
         kit_dir: kit,
@@ -274,11 +281,14 @@ fn renderer(tag: &str, script: &str) -> (KitRenderer, PathBuf, PathBuf) {
         timeout: Duration::from_secs(20),
         cancel_grace: Duration::from_secs(5),
         cache_dir: root.join("cache"),
+        env: Vec::new(),
+        live: false,
     };
     (r, snapshot, output)
 }
 
 /// Run a frame with `r` in the table (protocol runs check it).
+#[cfg(unix)]
 fn run(
     r: &KitRenderer,
     snapshot: &Path,
@@ -423,4 +433,305 @@ fn only_lines_with_known_keys_are_read() {
         Some(HelperLine::Status("Pass 12/64".into()))
     );
     assert_eq!(parse_line("Rendering tile 4"), None);
+    // In-progress pictures and tiles (additive; older helpers never print them).
+    assert_eq!(
+        parse_line("partial: partial-1.exr"),
+        Some(HelperLine::Partial("partial-1.exr".into()))
+    );
+    for bad in [
+        "partial:",
+        "partial: ../x.exr",
+        "partial: /tmp/x.exr",
+        "partial: .cancel",
+        "partial: a\\b.exr",
+    ] {
+        assert_eq!(parse_line(bad), None, "{bad}");
+    }
+    assert_eq!(
+        parse_line("tiles: 0,0,64,64; 64,0,64,32"),
+        Some(HelperLine::Tiles(vec![[0, 0, 64, 64], [64, 0, 64, 32]]))
+    );
+    assert_eq!(parse_line("tiles:"), Some(HelperLine::Tiles(Vec::new())));
+    assert_eq!(parse_line("tiles: 0,0,64"), None);
+    assert_eq!(parse_line("tiles: 0,0,0,8"), None);
+}
+
+// ------------------------------------------------- listed renderers (H2)
+
+/// A helper that lists two renderers (one not supported here) and, when
+/// rendering, notes which one it was asked for. `$CALLS` counts lists.
+#[cfg(unix)]
+const LISTING_HELPER: &str = r#"#!/bin/sh
+if [ "$1" = list ]; then
+  echo x >> "$OPERANDI_KIT_DIR/list-calls"
+  cat <<'JSON'
+{"protocol": 2, "renderers": [
+ {"name": "fast", "label": "Fast (Test)", "supported": true,
+  "outputs": ["combined", "depth", "segment", "no_such_output"],
+  "settings": [
+   {"key": "culling", "label": "Enable tiny prim culling", "type": "bool", "default": false},
+   {"key": "maxLights", "label": "Maximum number of lights", "type": "int", "default": 16},
+   {"key": "step", "label": "Step size", "type": "float", "default": 1.0},
+   {"key": "mode", "label": "Mode", "type": "string", "default": "auto"},
+   {"key": "odd", "label": "Odd", "type": "colour", "default": [1, 0, 0]}]},
+ {"name": "gpu_only", "label": "GPU Only (Test)", "supported": false,
+  "reason": "no GPU here", "outputs": ["combined"], "settings": []}]}
+JSON
+  exit 0
+fi
+echo "note: asked for $OPERANDI_KIT_RENDERER"
+printf 'P1\n1 1\n1\n' > "$3/combined.png"
+exit 0
+"#;
+
+#[cfg(unix)]
+fn listing_kit(tag: &str, helper: &str) -> (PathBuf, Vec<kit_folder::FoundKit>, KitState) {
+    let root = temp_dir(tag);
+    let text = manifest(
+        3,
+        "name = \"moonray\"\nlabel = \"MoonRay\"\ndiscover = true\n\n[renderer.helper]\nany = \"run.sh\"\n",
+    );
+    let (found, state) = kit_with(&root, &text, Some(helper));
+    (root, found, state)
+}
+
+#[cfg(unix)]
+#[test]
+fn a_helper_that_lists_renderers_gives_one_choice_each() {
+    let (root, found, state) = listing_kit("listed", LISTING_HELPER);
+    let report = kit_render::load(&found, &state, &root.join("caches"));
+    assert!(report.problems.is_empty(), "{:?}", report.problems);
+    let ids: Vec<&str> = report.renderers.iter().map(|r| r.id.as_str()).collect();
+    assert_eq!(ids, ["moon.fast", "moon.gpu_only"]);
+    let fast = &report.renderers[0];
+    assert_eq!(
+        (fast.name.as_str(), fast.label.as_str()),
+        ("fast", "Fast (Test)")
+    );
+    // Unknown output names are left out; combined comes first.
+    assert_eq!(fast.outputs, ["combined", "depth", "segment"]);
+    // A setting of a kind Operandi can't edit is left out.
+    let keys: Vec<&str> = fast.settings.iter().map(|s| s.key.as_str()).collect();
+    assert_eq!(keys, ["culling", "maxLights", "step", "mode"]);
+    assert_eq!(fast.settings[1].default, kit_render::SettingValue::Int(16));
+    let gpu = &report.renderers[1];
+    assert_eq!(
+        gpu.choice_label(),
+        "GPU Only (Test) (not available on this computer)"
+    );
+    let _turn = TABLE.lock().unwrap_or_else(|e| e.into_inner());
+    kit_render::set_kit_renderers(report.renderers.clone());
+    assert!(kit_render::check("moon.fast").is_ok());
+    assert_eq!(
+        kit_render::check("moon.gpu_only").unwrap_err(),
+        "GPU Only (Test) can't run on this computer: no GPU here"
+    );
+    let choices = kit_render::choices("cycles");
+    assert!(choices[1].available && !choices[2].available);
+    // Each frame tells the helper which renderer it is for.
+    let snapshot = root.join("snap");
+    let output = root.join("out");
+    std::fs::create_dir_all(&snapshot).unwrap();
+    std::fs::create_dir_all(&output).unwrap();
+    let run = kit_render::run_frame(
+        fast,
+        &snapshot,
+        &output,
+        1,
+        &["combined".into()],
+        &|| false,
+        &mut |_| {},
+    )
+    .unwrap();
+    assert_eq!(run.notes, ["asked for fast"]);
+    kit_render::set_kit_renderers(Vec::new());
+}
+
+#[cfg(unix)]
+#[test]
+fn the_list_is_kept_until_the_helper_changes() {
+    let (root, found, state) = listing_kit("listcache", LISTING_HELPER);
+    let calls = || {
+        std::fs::read_to_string(root.join("Kits/moon/list-calls")).map_or(0, |t| t.lines().count())
+    };
+    let caches = root.join("caches");
+    kit_render::load(&found, &state, &caches);
+    kit_render::load(&found, &state, &caches);
+    assert_eq!(calls(), 1, "the second load reads the kept list");
+    // A changed helper (a new build, new plug-ins) is asked again.
+    let helper = root.join("Kits/moon/run.sh");
+    std::fs::write(&helper, format!("{LISTING_HELPER}\n# rebuilt\n")).unwrap();
+    make_executable(&helper);
+    let again = kit_render::load(&found, &state, &caches);
+    assert_eq!(calls(), 2);
+    assert_eq!(again.renderers.len(), 2);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_list_that_fails_falls_back_to_the_manifest_entry() {
+    for (tag, helper, why) in [
+        (
+            "listfail",
+            "#!/bin/sh\necho 'no GPU at all' >&2\nexit 3\n",
+            "no GPU at all",
+        ),
+        ("listjunk", "#!/bin/sh\necho 'not json'\n", "isn't readable"),
+        (
+            "listbad",
+            "#!/bin/sh\necho '{\"renderers\": [{\"name\": \"Bad Name\", \"label\": \"x\"}]}'\n",
+            "bad renderer name",
+        ),
+    ] {
+        let (root, found, state) = listing_kit(tag, helper);
+        let report = kit_render::load(&found, &state, &root.join("caches"));
+        assert_eq!(report.renderers.len(), 1, "{tag}");
+        assert_eq!(report.renderers[0].id, "moon.moonray");
+        assert!(
+            report.problems.len() == 1 && report.problems[0].contains(why),
+            "{tag}: {:?}",
+            report.problems
+        );
+    }
+}
+
+#[test]
+fn renderer_settings_keep_only_what_differs_from_the_default() {
+    use kit_render::{RendererSetting, SettingKind, SettingValue};
+    use operandi_core::render_settings::RenderSettings;
+    let int = RendererSetting {
+        key: "maxLights".into(),
+        label: "Maximum number of lights".into(),
+        kind: SettingKind::Int,
+        default: SettingValue::Int(16),
+    };
+    let flag = RendererSetting {
+        key: "culling".into(),
+        label: "Culling".into(),
+        kind: SettingKind::Bool,
+        default: SettingValue::Bool(false),
+    };
+    let mut s = RenderSettings::new_scene();
+    assert_eq!(
+        kit_render::setting_value(&s, "moon.fast", &int),
+        SettingValue::Int(16)
+    );
+    // Numbers are taken as the setting's kind: 7.6 lights is 8.
+    kit_render::set_setting_value(&mut s, "moon.fast", &int, &SettingValue::Float(7.6)).unwrap();
+    assert_eq!(
+        kit_render::setting_value(&s, "moon.fast", &int),
+        SettingValue::Int(8)
+    );
+    kit_render::set_setting_value(&mut s, "moon.fast", &flag, &SettingValue::Bool(true)).unwrap();
+    assert_eq!(s.renderer_settings["moon.fast"].len(), 2);
+    // Back to the default: the value goes, then the renderer's entry.
+    kit_render::set_setting_value(&mut s, "moon.fast", &int, &SettingValue::Int(16)).unwrap();
+    kit_render::set_setting_value(&mut s, "moon.fast", &flag, &SettingValue::Bool(false)).unwrap();
+    assert!(s.renderer_settings.is_empty());
+    // Text typed for a setting.
+    assert_eq!(flag.parse("on"), Some(SettingValue::Bool(true)));
+    assert_eq!(int.parse("12"), Some(SettingValue::Int(12)));
+    assert_eq!(int.parse("twelve"), None);
+    let e =
+        kit_render::set_setting_value(&mut s, "moon.fast", &int, &SettingValue::Text("x".into()))
+            .unwrap_err();
+    assert_eq!(e, "Maximum number of lights takes a whole number");
+}
+
+#[test]
+fn renderer_settings_save_reopen_and_need_version_77() {
+    use operandi_core::persistence::{decode, encode};
+    use operandi_core::render_settings::SettingValue;
+    let mut scene = operandi_core::Scene::default();
+    scene.render.renderer = "hydra.storm".into();
+    scene
+        .render
+        .renderer_settings
+        .entry("hydra.storm".into())
+        .or_default()
+        .insert("maxLights".into(), SettingValue::Int(4));
+    // A renderer not chosen keeps its values too.
+    scene
+        .render
+        .renderer_settings
+        .entry("moon.fast".into())
+        .or_default()
+        .insert("mode".into(), SettingValue::Text("quick".into()));
+    let bytes = encode(&scene).unwrap();
+    let text = String::from_utf8(bytes.clone()).unwrap();
+    assert!(
+        text.contains("\"version\": 77"),
+        "{}",
+        &text[..200.min(text.len())]
+    );
+    let back = decode(&bytes).unwrap();
+    assert_eq!(back.render, scene.render);
+    let mut doc: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    doc["version"] = 76.into();
+    let old = serde_json::to_vec(&doc).unwrap();
+    assert_eq!(
+        decode(&old).unwrap_err(),
+        "Renderer settings require native version 77"
+    );
+    // No settings: the file keeps its older version.
+    scene.render.renderer_settings.clear();
+    let plain = String::from_utf8(encode(&scene).unwrap()).unwrap();
+    assert!(!plain.contains("renderer_settings") && !plain.contains("\"version\": 77"));
+}
+
+#[cfg(unix)]
+#[test]
+fn the_renderer_setting_command_sets_reads_and_undoes() {
+    use operandi_core::{Command, Editor};
+    let (root, found, state) = listing_kit("settingcmd", LISTING_HELPER);
+    let report = kit_render::load(&found, &state, &root.join("caches"));
+    let _turn = TABLE.lock().unwrap_or_else(|e| e.into_inner());
+    kit_render::set_kit_renderers(report.renderers);
+    let mut e = Editor::default();
+    let run = |e: &mut Editor, line: &str| {
+        operandi_core::command_line::run_line(e, line)
+            .expect("a headless command line")
+            .map(Option::unwrap_or_default)
+    };
+    // Cycles has none of its own.
+    assert!(
+        run(&mut e, "operandi.render.rendererSetting")
+            .unwrap_err()
+            .contains("Cycles has no renderer settings")
+    );
+    run(&mut e, "operandi.render.renderer name:moon.fast").unwrap();
+    run(
+        &mut e,
+        "operandi.render.rendererSetting key:maxLights value:4",
+    )
+    .unwrap();
+    assert_eq!(
+        e.scene.render.renderer_settings["moon.fast"]["maxLights"],
+        kit_render::SettingValue::Int(4)
+    );
+    assert_eq!(
+        run(&mut e, "operandi.render.rendererSetting key:maxLights").unwrap(),
+        "4"
+    );
+    let list: serde_json::Value =
+        serde_json::from_str(&run(&mut e, "operandi.render.rendererSetting").unwrap()).unwrap();
+    assert_eq!(list[1]["key"], "maxLights");
+    assert_eq!(list[1]["value"], 4);
+    assert_eq!(list[0]["default"], false);
+    assert!(
+        run(
+            &mut e,
+            "operandi.render.rendererSetting key:maxLights value:lots"
+        )
+        .unwrap_err()
+        .contains("takes a whole number")
+    );
+    assert!(
+        run(&mut e, "operandi.render.rendererSetting key:nope value:1")
+            .unwrap_err()
+            .contains("has no setting nope")
+    );
+    e.dispatch(Command::Undo).unwrap();
+    assert!(e.scene.render.renderer_settings.is_empty());
+    kit_render::set_kit_renderers(Vec::new());
 }

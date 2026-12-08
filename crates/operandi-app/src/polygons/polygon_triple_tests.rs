@@ -8,9 +8,9 @@
 //!
 //! Fixture: the admitted original adjacent quads (face 0 selected) with
 //! independently authored corner UVs/tags, plus an unrelated tagged box.
-use super::tests::{draw, pointer};
-use super::toolbox_form_tests::button_by_line;
-use super::*;
+use crate::tests::{draw, pointer};
+use crate::toolbox_form_tests::button_by_line;
+use crate::*;
 use egui::accesskit::{self, Role};
 use glam::DVec2;
 use operandi_core::Mesh;
@@ -73,7 +73,7 @@ fn fixture() -> Editor {
     }
     e.scene.select_item(Some(target));
     e.scene.selection.mode = Mode::Polygon;
-    e.scene.selection.faces = vec![0];
+    e.scene.selection.faces = vec![0].into();
     e.scene.validate().unwrap();
     e
 }
@@ -373,12 +373,12 @@ fn polygon_commands_draw_in_specified_group_and_order() {
 /// menu run the same lines).
 #[test]
 fn triple_fan_collapse_selection_and_axis_rotate_run_from_their_lines() {
-    let mut a = super::tests::box_app();
+    let mut a = crate::tests::box_app();
     a.run(Command::Mode(Mode::Polygon));
     let faces = a.editor.scene.active().unwrap().mesh.faces.len();
     let corner = a.editor.scene.active().unwrap().mesh.faces[0].vertices[0];
-    a.editor.scene.selection.faces = vec![0];
-    a.editor.scene.selection.vertices = vec![corner];
+    a.editor.scene.selection.faces = vec![0].into();
+    a.editor.scene.selection.vertices = vec![corner].into();
     a.execute("triple fan");
     assert_eq!(
         a.editor.scene.active().unwrap().mesh.faces.len(),
@@ -387,7 +387,7 @@ fn triple_fan_collapse_selection_and_axis_rotate_run_from_their_lines() {
         a.status
     );
     let last = a.editor.scene.active().unwrap().mesh.faces.len() as u32 - 1;
-    a.editor.scene.selection.faces = vec![last];
+    a.editor.scene.selection.faces = vec![last].into();
     a.execute("collapse selection");
     assert!(a.editor.scene.selection.faces.is_empty(), "{}", a.status);
     a.execute("axis rotate");
@@ -405,7 +405,7 @@ fn triple_fan_collapse_selection_and_axis_rotate_run_from_their_lines() {
 /// one open Curve in the active mesh.
 #[test]
 fn tack_topology_pen_and_retopo_sketch_start_from_their_lines() {
-    let mut a = super::tests::box_app();
+    let mut a = crate::tests::box_app();
     a.run(Command::Mode(Mode::Polygon));
     a.execute("tack tool");
     assert!(
@@ -444,9 +444,9 @@ fn tack_topology_pen_and_retopo_sketch_start_from_their_lines() {
 /// their sets, and a polygon can be in both.
 #[test]
 fn retopo_edge_lock_and_flow_add_the_selection_to_their_sets() {
-    let mut a = super::tests::box_app();
+    let mut a = crate::tests::box_app();
     a.run(Command::Mode(Mode::Polygon));
-    a.editor.scene.selection.faces = vec![0, 1];
+    a.editor.scene.selection.faces = vec![0, 1].into();
     a.execute("retopo edge lock");
     a.execute("retopo edge flow");
     let sets = &a
@@ -474,7 +474,7 @@ fn retopo_edge_lock_and_flow_add_the_selection_to_their_sets() {
 /// undo step, so the mesh keeps one set.
 #[test]
 fn retopo_edge_flow_takes_over_the_old_retopoflow_set() {
-    let mut a = super::tests::box_app();
+    let mut a = crate::tests::box_app();
     a.run(Command::Mode(Mode::Polygon));
     let sets = |a: &Operandi| {
         a.editor
@@ -494,7 +494,7 @@ fn retopo_edge_flow_takes_over_the_old_retopoflow_set() {
         .attributes
         .polygon_sets
         .insert("RetopoFlow".into(), [2].into_iter().collect());
-    a.editor.scene.selection.faces = vec![0, 1];
+    a.editor.scene.selection.faces = vec![0, 1].into();
     a.execute("retopo edge flow");
     let now = sets(&a);
     assert!(!now.contains_key("RetopoFlow"), "{now:?}");

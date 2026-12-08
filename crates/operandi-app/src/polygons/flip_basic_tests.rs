@@ -1,5 +1,5 @@
-use super::toolbox_form_tests::button_by_line;
-use super::*;
+use crate::toolbox_form_tests::button_by_line;
+use crate::*;
 #[test]
 fn flip_command_rejects_arguments_and_uses_one_shot_history() {
     let mut a = Operandi::empty();
@@ -9,7 +9,7 @@ fn flip_command_rejects_arguments_and_uses_one_shot_history() {
             .unwrap()
             .into();
     a.editor.scene.selection.mode = Mode::Polygon;
-    a.editor.scene.selection.faces = vec![0];
+    a.editor.scene.selection.faces = vec![0].into();
     a.editor.history.undo.clear();
     let source = a.editor.scene.clone();
     a.execute("poly.flip extra");
@@ -23,7 +23,7 @@ fn flip_command_rejects_arguments_and_uses_one_shot_history() {
 }
 #[test]
 fn polygon_button_and_factory_f_match_command() {
-    use super::tests::{draw, key, pointer};
+    use crate::tests::{draw, key, pointer};
     fn app() -> Operandi {
         let mut a = Operandi::empty();
         a.run(Command::NewMesh);
@@ -32,7 +32,7 @@ fn polygon_button_and_factory_f_match_command() {
                 .unwrap()
                 .into();
         a.editor.scene.selection.mode = Mode::Polygon;
-        a.editor.scene.selection.faces = vec![0];
+        a.editor.scene.selection.faces = vec![0].into();
         a.editor.history.undo.clear();
         a.category = toolbox::Category::Polygon;
         a

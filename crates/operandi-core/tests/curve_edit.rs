@@ -12,6 +12,7 @@ fn curve(points: &[DVec3], face: Option<u32>) -> Command {
             start_control: false,
             end_control: false,
         },
+        fill: Default::default(),
         label: "Curve Point".into(),
     }))
 }

@@ -11,6 +11,7 @@
 //! `falloff` says what a falloff's weight does to the shape (GitHub #15,
 //! shape_falloff.rs); the weights come with [`CubeShape::mesh_weighted`]
 //! and its siblings, from the tool falloff or the op's own copy.
+pub use crate::primitives::primitive_common::{MIN_CYLINDER_BULGE, PrimitiveCommon};
 use crate::{CylinderCap, Mesh, RadialParameters, Result, ShapeFalloff};
 use glam::DVec3;
 
@@ -21,11 +22,18 @@ pub struct CubeShape {
     /// Full widths along X, Y and Z.
     pub size: DVec3,
     pub segments: [u32; 3],
+    /// Rounded edges and corners (RC-01); Radius 0 is a plain box.
+    pub rounding: CubeRounding,
     /// The "Texture" UV map.
     pub make_uvs: bool,
-    /// The spine a falloff shapes the cube along: 0 X, 1 Y, 2 Z.
+    /// The rounding axis (RC-04), and the spine a falloff shapes the cube
+    /// along: 0 X, 1 Y, 2 Z.
     pub axis: usize,
     pub falloff: ShapeFalloff,
+    /// Patch (PR-05): subdivision polygons instead of plain faces.
+    pub patch: bool,
+    /// Flip Plane, UV Distortion Compensation and Gaps (PR-02..04).
+    pub common: PrimitiveCommon,
 }
 impl Default for CubeShape {
     fn default() -> Self {
@@ -33,10 +41,66 @@ impl Default for CubeShape {
             position: DVec3::ZERO,
             size: DVec3::ONE,
             segments: [1; 3],
+            rounding: CubeRounding::default(),
             make_uvs: true,
             axis: 1,
             falloff: ShapeFalloff::default(),
+            patch: false,
+            common: PrimitiveCommon::default(),
         }
+    }
+}
+
+/// The Cube's rounding options (spec rounded-cube-quad-ball-2026-12-02,
+/// RC-01): Radius, Radius Segments, Sharp and Bulge.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CubeRounding {
+    /// Edge and corner radius in metres; 0 is a sharp box.
+    pub radius: f64,
+    /// Rows across each rounded edge.
+    pub segments: u32,
+    /// Holding rows next to each rounded edge, for crisp subdivision.
+    pub sharp: bool,
+    /// Fuller (positive) or flatter (negative) rounding; needs a Radius.
+    pub bulge: f64,
+}
+impl Default for CubeRounding {
+    fn default() -> Self {
+        Self {
+            radius: 0.,
+            segments: 3,
+            sharp: true,
+            bulge: 0.,
+        }
+    }
+}
+impl CubeRounding {
+    /// Most Radius Segments accepted: keeps a rounded box's polygons in
+    /// the same range as the Cube's segment budget.
+    pub const MAX_SEGMENTS: u32 = 64;
+    /// Refuses values no box can be built with.
+    pub fn validate(&self) -> Result<()> {
+        if !self.radius.is_finite() || self.radius < 0. {
+            return Err("Radius must be zero or more".into());
+        }
+        if self.segments == 0 || self.segments > Self::MAX_SEGMENTS {
+            return Err(format!(
+                "Radius Segments must be a whole number from 1 to {}",
+                Self::MAX_SEGMENTS
+            ));
+        }
+        let (floor, limit) = (
+            crate::primitives::rounded_cube::BULGE_FLOOR,
+            crate::primitives::rounded_cube::BULGE_LIMIT,
+        );
+        if !self.bulge.is_finite() || self.bulge < floor || self.bulge > limit {
+            return Err(format!("Bulge must be from {floor} to {limit}"));
+        }
+        Ok(())
+    }
+    /// Whether the box is rounded at all.
+    pub fn rounds(&self) -> bool {
+        self.radius > 0.
     }
 }
 impl CubeShape {
@@ -46,11 +110,39 @@ impl CubeShape {
     /// The cube, shaped by `weight` (a position's falloff weight) when
     /// given. Follow Falloff spacing moves its segments.
     pub fn mesh_weighted(&self, weight: Weight) -> Result<Mesh> {
-        let mut mesh = crate::segmented_cube(self.position, self.size, self.segments)?;
+        let mut mesh = self.plain()?;
         if self.make_uvs && !mesh.faces.is_empty() {
-            crate::add_cube_uvs(&mut mesh, self.position, self.size)?;
+            crate::primitive_uv::add_cube_uvs_with(
+                &mut mesh,
+                self.position,
+                self.size,
+                self.common.uv_compensation,
+            )?;
+            self.common.finish_uvs(&mut mesh)?;
+        }
+        if self.patch {
+            // PR-05: the same points and UVs, as subdivision polygons.
+            mesh.attributes.representations =
+                vec![crate::PolygonRepresentation::Subdivs; mesh.faces.len()];
         }
         shaped(mesh, &self.falloff, self.position, self.axis, true, weight)
+    }
+    /// The box before UVs and falloff. A flat draft (a zero side) or
+    /// Radius 0 is the plain segmented box; Bulge without a Radius does
+    /// nothing (RC-05: refused, and the plain box is still made).
+    fn plain(&self) -> Result<Mesh> {
+        self.rounding.validate()?;
+        if self.rounding.rounds() && self.size.abs().min_element() > 0. {
+            crate::primitives::rounded_cube::rounded_cube(
+                self.position,
+                self.size,
+                self.segments,
+                &self.rounding,
+                self.axis,
+            )
+        } else {
+            crate::segmented_cube(self.position, self.size, self.segments)
+        }
     }
 }
 
@@ -64,10 +156,15 @@ pub struct SphereShape {
     pub segments: u32,
     /// The pole axis: 0 X, 1 Y, 2 Z.
     pub axis: usize,
-    /// Sphere Mode: `None` is Globe, `Some(level)` Tessellated (PRIM-S-02).
+    /// Sphere Mode: `None` is Globe, `Some(level)` Tessellated or Quad
+    /// Ball (PRIM-S-02, QB-01).
     pub level: Option<u32>,
+    /// With a level: Quad Ball instead of Tessellated.
+    pub quad_ball: bool,
     pub make_uvs: bool,
     pub falloff: ShapeFalloff,
+    /// Flip Plane, UV Distortion Compensation and Gaps (PR-02..04).
+    pub common: PrimitiveCommon,
 }
 impl Default for SphereShape {
     fn default() -> Self {
@@ -78,8 +175,10 @@ impl Default for SphereShape {
             segments: 12,
             axis: 1,
             level: None,
+            quad_ball: false,
             make_uvs: true,
             falloff: ShapeFalloff::default(),
+            common: PrimitiveCommon::default(),
         }
     }
 }
@@ -97,14 +196,41 @@ impl SphereShape {
     /// The sphere, shaped by `weight` when given. Its rings never move
     /// (Follow Falloff would change the sphere).
     pub fn mesh_weighted(&self, weight: Weight) -> Result<Mesh> {
-        let mesh = self.plain()?;
+        let mut mesh = self.plain()?;
+        if self.make_uvs {
+            if self.common.uv_compensation {
+                crate::primitives::primitive_common::compensate_sheet(&mut mesh, self.uv_extent());
+            }
+            self.common.finish_uvs(&mut mesh)?;
+        }
         shaped(mesh, &self.falloff, self.position, self.axis, false, weight)
+    }
+    /// The real width (around the equator) and height (pole to pole) of
+    /// the sphere's wrapped UV sheet, for Distortion Compensation (PR-04:
+    /// a sphere's V range halves).
+    fn uv_extent(&self) -> glam::DVec2 {
+        use crate::primitives::primitive_common::ellipse_perimeter;
+        let pole = self.radius[self.axis];
+        let (a, b) = (
+            self.radius[(self.axis + 1) % 3],
+            self.radius[(self.axis + 2) % 3],
+        );
+        glam::DVec2::new(
+            ellipse_perimeter(a, b),
+            ellipse_perimeter(pole, 0.5 * (a + b)) / 2.,
+        )
     }
     fn plain(&self) -> Result<Mesh> {
         if let Some(disc) = flat_disc(self.position, self.radial())? {
             return Ok(disc);
         }
         match self.level {
+            Some(level) if self.quad_ball => crate::primitives::quad_ball::quad_ball(
+                self.position,
+                self.radius,
+                level,
+                self.make_uvs,
+            ),
             Some(level) => crate::tessellated_sphere(
                 self.position,
                 self.radius,
@@ -133,6 +259,10 @@ pub struct CylinderShape {
     pub caps: [CylinderCap; 2],
     pub make_uvs: bool,
     pub falloff: ShapeFalloff,
+    /// Squarer (above 0) or pointier (below 0) rings (PR-06).
+    pub bulge: f64,
+    /// Flip Plane, UV Distortion Compensation and Gaps (PR-02..04).
+    pub common: PrimitiveCommon,
 }
 impl Default for CylinderShape {
     fn default() -> Self {
@@ -145,6 +275,8 @@ impl Default for CylinderShape {
             caps: [CylinderCap::Single; 2],
             make_uvs: true,
             falloff: ShapeFalloff::default(),
+            bulge: 0.,
+            common: PrimitiveCommon::default(),
         }
     }
 }
@@ -154,7 +286,10 @@ impl CylinderShape {
     }
     /// The cylinder, shaped by `weight` when given.
     pub fn mesh_weighted(&self, weight: Weight) -> Result<Mesh> {
-        let mesh = self.plain()?;
+        let mut mesh = self.plain()?;
+        if self.make_uvs {
+            self.common.finish_uvs(&mut mesh)?;
+        }
         shaped(mesh, &self.falloff, self.position, self.axis, true, weight)
     }
     fn plain(&self) -> Result<Mesh> {
@@ -166,7 +301,18 @@ impl CylinderShape {
         if let Some(disc) = flat_disc(self.position, radial)? {
             return Ok(disc);
         }
-        crate::cylinder_geometry_with(self.position, radial, self.caps, self.axis, self.make_uvs)
+        let style = crate::CylinderStyle {
+            bulge: self.bulge,
+            compensation: self.common.uv_compensation,
+        };
+        crate::cylinder_geometry_shaped(
+            self.position,
+            radial,
+            self.caps,
+            self.axis,
+            self.make_uvs,
+            style,
+        )
     }
 }
 

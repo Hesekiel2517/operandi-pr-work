@@ -40,7 +40,7 @@ impl TypedOp for UvFlipOp {
         }
         let selection = crate::Selection {
             mode: crate::Mode::Polygon,
-            faces: ctx.chosen()?,
+            faces: ctx.chosen()?.into(),
             ..Default::default()
         };
         let plan = crate::uv_edit::plan(&out, &self.uv_name, &selection, &[], false)?;

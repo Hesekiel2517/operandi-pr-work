@@ -12,6 +12,7 @@ fn moved() -> Transform {
         scale: DVec3::new(2., 0.5, 1.5),
         zxy: false,
         order: None,
+        shear: glam::DVec3::ZERO,
     }
 }
 
@@ -191,6 +192,7 @@ fn parented_mesh_takes_the_shape_where_drawn() {
             scale: DVec3::splat(1.25),
             zxy: false,
             order: None,
+            shear: glam::DVec3::ZERO,
         };
         let parent_id = parent.id;
         let item = e.scene.items.iter_mut().find(|i| i.id == child_id).unwrap();

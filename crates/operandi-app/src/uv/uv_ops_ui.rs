@@ -3,7 +3,7 @@
 //! button's command line with its usual values; `operandi.uv.dialog
 //! <kind>` (Ctrl/Cmd+click, or the "..." buttons) opens the dialog first
 //! (UVT-08), and OK runs `Command::UvOp` once (one undo step, UIC-96).
-use super::*;
+use crate::*;
 use operandi_core::uv_ops::{
     AxisChoice, ConnectTo, ErrorTests, PasteMode, SPLIT_LARGE, SPLIT_MEDIUM, TexelAction,
     TexelOptions, UvOp,
@@ -11,7 +11,7 @@ use operandi_core::uv_ops::{
 
 /// Which stage 3 dialog is open.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) enum OpDialog {
+pub(crate) enum OpDialog {
     ToOrigin,
     Texel,
     Split,
@@ -26,6 +26,8 @@ pub(super) enum OpDialog {
     SeamMap,
     Symmetrize,
     SelectTile,
+    MergeMaps(Vec<String>),
+    RealWorldSize,
 }
 
 impl OpDialog {
@@ -44,6 +46,8 @@ impl OpDialog {
             "seammap" => Self::SeamMap,
             "symmetrize" => Self::Symmetrize,
             "selecttile" => Self::SelectTile,
+            "mergemaps" => Self::MergeMaps(Vec::new()),
+            "realworldsize" => Self::RealWorldSize,
             _ => return None,
         })
     }
@@ -62,6 +66,8 @@ impl OpDialog {
             Self::SeamMap => "UV Seam",
             Self::Symmetrize => "Symmetrize UVs",
             Self::SelectTile => "Select UVs in Tile",
+            Self::MergeMaps(_) => "Merge UV Maps",
+            Self::RealWorldSize => "Real World Size",
         }
     }
 }
@@ -78,6 +84,44 @@ const AXIS_VALUES: [AxisChoice; 3] = [
     AxisChoice::Horizontal,
     AxisChoice::Vertical,
 ];
+
+/// The existing Real World Size command defaults to one metre per UV unit.
+const DEFAULT_METRES_PER_UV: f64 = 1.;
+
+// UIC-96: gather the destination and sources before running one command.
+// Show the map names in the chooser and let the user pick the
+// source maps before the command removes them.
+fn merge_map_rows(names: &[String]) -> Vec<form::Row> {
+    use form::Row;
+    let options: Vec<&str> = names.iter().map(String::as_str).collect();
+    let target = Row::choice("target", "Keep Map", &options, 0)
+        .tip("Keep this map and fill its unmapped polygons from the checked maps");
+    std::iter::once(target)
+        .chain(names.iter().enumerate().map(|(index, name)| {
+            Row::check(&format!("source-{index}"), name, false)
+                .tip("Use this map to fill the kept map, then remove it")
+        }))
+        .collect()
+}
+
+fn merge_map_sources(names: &[String], values: &form::Values) -> Result<Vec<String>> {
+    let target = values.choice("target");
+    let Some(keep) = names.get(target) else {
+        return Err("Choose a UV map to keep".into());
+    };
+    let mut maps = vec![keep.clone()];
+    maps.extend(
+        names
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| *index != target && values.bool(&format!("source-{index}")))
+            .map(|(_, name)| name.clone()),
+    );
+    if maps.len() < 2 {
+        return Err("Check at least one other map to merge".into());
+    }
+    Ok(maps)
+}
 
 fn rows(kind: &OpDialog, texel: &TexelOptions, seam: &str, seams: Vec<String>) -> Vec<form::Row> {
     use form::{Row, Unit, When};
@@ -175,6 +219,12 @@ fn rows(kind: &OpDialog, texel: &TexelOptions, seam: &str, seams: Vec<String>) -
             Row::choice("mode", "Direction", &AXIS_CHOICES, 0)
                 .tip("Auto picks the nearer axis; Horizontal lies along U, Vertical along V"),
         ],
+        OpDialog::MergeMaps(names) => merge_map_rows(names),
+        OpDialog::RealWorldSize => vec![
+            Row::number("size", "1 UV Unit", Unit::Distance, DEFAULT_METRES_PER_UV)
+                .tip("The 3D length represented by one UV unit"),
+            Row::check("world", "World Space", true).tip("Include item scale when measuring length"),
+        ],
     }
 }
 
@@ -234,15 +284,21 @@ fn op_of(kind: &OpDialog, v: &form::Values) -> UvOp {
         OpDialog::SelectTile => UvOp::SelectTile {
             udim: v.number("udim").round().clamp(1001., 1999.) as u32,
         },
-        OpDialog::SeamMap | OpDialog::Symmetrize => unreachable!("handled before"),
+        OpDialog::RealWorldSize => UvOp::RealWorldSize {
+            metres: v.number("size"),
+            world_space: v.bool("world"),
+        },
+        OpDialog::SeamMap | OpDialog::Symmetrize | OpDialog::MergeMaps(_) => {
+            unreachable!("handled before")
+        }
     }
 }
 
 impl Operandi {
     /// `operandi.uv.dialog <kind>`: a stage 3 button's options first.
-    pub(super) fn open_uv_op_dialog(&mut self, word: &str) {
-        let Some(kind) = OpDialog::named(word) else {
-            self.status = "Usage: operandi.uv.dialog toOrigin|texel|split|sew|moveSew|errors|setValue|paste|quickAlign|orient".into();
+    pub(crate) fn open_uv_op_dialog(&mut self, word: &str) {
+        let Some(mut kind) = OpDialog::named(word) else {
+            self.status = "Usage: operandi.uv.dialog <kind> (see help operandi.uv.dialog)".into();
             return;
         };
         if self.uv_dialog.is_some() {
@@ -252,9 +308,22 @@ impl Operandi {
             self.status = "Close the open dialog first".into();
             return;
         }
-        if self.editor.session.live.is_some() {
-            self.status = crate::unavailable::TOOL_ACTIVE.into();
-            return;
+        if let OpDialog::MergeMaps(names) = &mut kind {
+            let item = self
+                .editor
+                .scene
+                .active()
+                .filter(|item| item.mesh.uv_maps.len() >= 2);
+            let Some(item) = item else {
+                self.status = "Merge UV Maps: the active mesh needs two or more UV maps".into();
+                return;
+            };
+            *names = item.mesh.uv_maps.keys().cloned().collect();
+            if let Some(current) = operandi_core::uv_maps::current_map(&item.mesh)
+                && let Some(index) = names.iter().position(|name| name == &current)
+            {
+                names[..=index].rotate_right(1);
+            }
         }
         let seams = self
             .editor
@@ -275,7 +344,7 @@ impl Operandi {
     }
 
     /// OK in a stage 3 dialog: run it once; Texel Density keeps its values.
-    pub(super) fn uv_op_dialog_ok(
+    pub(crate) fn uv_op_dialog_ok(
         &mut self,
         kind: &OpDialog,
         values: &form::Values,
@@ -304,13 +373,18 @@ impl Operandi {
             self.status = format!("Seam map: {name}");
             return Ok(());
         }
-        let op = op_of(kind, values);
+        let op = match kind {
+            OpDialog::MergeMaps(names) => UvOp::MergeMaps(merge_map_sources(names, values)?),
+            _ => op_of(kind, values),
+        };
         if let UvOp::Texel(_, o) = &op {
             self.run(Command::UvTexel(*o));
         }
         let label = op.label();
         if self.run_ok(Command::UvOp(op)) {
             self.status = format!("{label} done");
+        } else if matches!(kind, OpDialog::MergeMaps(_) | OpDialog::RealWorldSize) {
+            return Err(self.status.clone());
         }
         Ok(())
     }
@@ -318,7 +392,7 @@ impl Operandi {
 
 impl Operandi {
     /// Texture > Export UVs to SVG... / EPS... (UVT-120): asks where.
-    pub(super) fn ask_uv_layout(&mut self, eps: bool) {
+    pub(crate) fn ask_uv_layout(&mut self, eps: bool) {
         let Some(item) = self.editor.scene.active() else {
             self.status = "Select a mesh to export its UVs".into();
             return;
@@ -339,7 +413,7 @@ impl Operandi {
     }
 
     /// Writes the active mesh's UV layout to `path`.
-    pub(super) fn export_uv_layout(&mut self, path: &std::path::Path, eps: bool) {
+    pub(crate) fn export_uv_layout(&mut self, path: &std::path::Path, eps: bool) {
         let Some(item) = self.editor.scene.active() else {
             return;
         };
@@ -362,7 +436,7 @@ impl Operandi {
 
 /// The Split and Sew brush (UVT-63), as the UV view uses it.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct UvBrush {
+pub(crate) struct UvBrush {
     /// Brush radius in pixels (right-drag sizes it).
     pub size: f32,
     /// Sew instead of Split (Shift held flips it for a stroke).
@@ -384,7 +458,7 @@ impl Default for UvBrush {
 impl Operandi {
     /// `operandi.uv.brush [split|sew|off]`: the Split and Sew brush on in
     /// that mode, or off.
-    pub(super) fn uv_brush_command(&mut self, word: &str) {
+    pub(crate) fn uv_brush_command(&mut self, word: &str) {
         match word.to_ascii_lowercase().as_str() {
             "off" => self.uv_brush = None,
             // A second click on the same mode's button stops the brush.
@@ -417,7 +491,7 @@ impl Operandi {
     }
 
     /// A finished brush stroke: one Split or Sew of the points it passed.
-    pub(super) fn uv_brush_stroke(&mut self, points: Vec<u32>, flip: bool) {
+    pub(crate) fn uv_brush_stroke(&mut self, points: Vec<u32>, flip: bool) {
         let Some(b) = self.uv_brush else {
             return;
         };

@@ -383,14 +383,17 @@ pub enum TransformReset {
     Position,
     Rotation,
     Scale,
+    /// The item's lean (item_shear.rs).
+    Shear,
     All,
 }
 
 impl TransformReset {
-    pub const ALL: [TransformReset; 4] = [
+    pub const ALL: [TransformReset; 5] = [
         TransformReset::Position,
         TransformReset::Rotation,
         TransformReset::Scale,
+        TransformReset::Shear,
         TransformReset::All,
     ];
     pub fn label(self) -> &'static str {
@@ -398,6 +401,7 @@ impl TransformReset {
             TransformReset::Position => "Position",
             TransformReset::Rotation => "Rotation",
             TransformReset::Scale => "Scale",
+            TransformReset::Shear => "Shear",
             TransformReset::All => "All",
         }
     }
@@ -412,6 +416,9 @@ impl TransformReset {
         }
         if matches!(self, TransformReset::Scale | TransformReset::All) {
             t.scale = DVec3::ONE;
+        }
+        if matches!(self, TransformReset::Shear | TransformReset::All) {
+            t.shear = DVec3::ZERO;
         }
         t
     }
@@ -613,6 +620,7 @@ mod tests {
             scale: DVec3::splat(2.0),
             zxy: true,
             order: None,
+            shear: glam::DVec3::ZERO,
         };
         let p = TransformReset::Position.apply(&t);
         assert_eq!(p.translation, DVec3::ZERO);
@@ -635,7 +643,7 @@ mod tests {
     fn autofocus_hits_the_mesh_under_the_view_centre() {
         let mut scene = Scene::default();
         let mesh = crate::Mesh::box_mesh(DVec3::new(0.0, 0.0, -3.0), DVec3::ONE, 0).unwrap();
-        scene.items.push(crate::scene::Item {
+        scene.items.push(crate::Item::from(crate::scene::ItemData {
             id: 1,
             name: "Box".into(),
             visible: true,
@@ -662,7 +670,9 @@ mod tests {
             replicator: None,
             falloff: None,
             multires: None,
-        });
+            usd_origin: None,
+            reference: None,
+        }));
         scene.next_id = 2;
         let cam = scene
             .add_camera(CameraSettings::default(), Transform::default())

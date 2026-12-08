@@ -28,6 +28,8 @@ pub(crate) struct PassesUi {
     pub differences_only: bool,
     /// Tint cells whose value differs from the base.
     pub highlight: bool,
+    /// ▶ Render renders each pass over the current frame range.
+    pub frames: bool,
     /// Passes down the side, channels across.
     pub as_rows: bool,
     /// The cell being typed into: pass, channel, text.
@@ -58,12 +60,14 @@ pub(crate) struct PassJob {
     mark: u64,
     pub written: Vec<PathBuf>,
     cancel: bool,
+    /// The time to go back to when the batch rendered frames.
+    restore_time: Option<operandi_core::time_tick::Tick>,
 }
 
 impl PassJob {
     /// Pictures done and in all.
     pub fn progress(&self) -> (usize, usize) {
-        (self.next, self.batch.runs.len())
+        (self.next, self.batch.pictures())
     }
 }
 
@@ -177,6 +181,54 @@ impl Operandi {
                         lines.push(format!("operandi.passGroup.addChannels group:{gid}"));
                         ui.close();
                     }
+                    if ui
+                        .gated(
+                            crate::unavailable::unless(
+                                selected > 0,
+                                "Select channels first (click their labels)",
+                            ),
+                            egui::Button::new(format!("Remove Selected Channels ({selected})")),
+                        )
+                        .clicked()
+                    {
+                        lines.push(format!("operandi.passGroup.removeChannels group:{gid}"));
+                        ui.close();
+                    }
+                    // #188: the group's own item list (also in the Groups panel).
+                    let items = self.editor.scene.selected_items();
+                    let ids = items
+                        .iter()
+                        .map(u64::to_string)
+                        .collect::<Vec<_>>()
+                        .join(",");
+                    let n = items.len();
+                    if ui
+                        .gated(
+                            crate::unavailable::unless(n > 0, "Select some items first"),
+                            egui::Button::new(format!("Add Selected Items ({n})")),
+                        )
+                        .on_hover_text("Add the selected items to the group's Items")
+                        .clicked()
+                    {
+                        lines.push(format!(
+                            "operandi.passGroup.addItems group:{gid} items:{ids}"
+                        ));
+                        ui.close();
+                    }
+                    if ui
+                        .gated(
+                            crate::unavailable::unless(n > 0, "Select some items first"),
+                            egui::Button::new(format!("Remove Selected Items ({n})")),
+                        )
+                        .on_hover_text("Take the selected items out of the group's Items")
+                        .clicked()
+                    {
+                        lines.push(format!(
+                            "operandi.passGroup.removeItems group:{gid} items:{ids}"
+                        ));
+                        ui.close();
+                    }
+                    ui.separator();
                     if ui.button("Sort Passes A–Z (changes the scene)").clicked() {
                         lines.push(format!("operandi.pass.sort group:{gid}"));
                         ui.close();
@@ -260,8 +312,11 @@ impl Operandi {
                     .on_hover_text("Render every ticked combination, one picture each")
                     .clicked()
                 {
-                    lines.push("operandi.pass.render combinations:true".into());
+                    let frames = if self.passes_ui.frames { " frames:true" } else { "" };
+                    lines.push(format!("operandi.pass.render combinations:true{frames}"));
                 }
+                ui.checkbox(&mut self.passes_ui.frames, "Frames")
+                    .on_hover_text("Render each combination over the current frame range, one picture per frame");
             } else if let Some((gid, _)) = &current {
                 let n = self
                     .editor
@@ -279,8 +334,11 @@ impl Operandi {
                     )
                     .clicked()
                 {
-                    lines.push(format!("operandi.pass.render group:{gid}"));
+                    let frames = if self.passes_ui.frames { " frames:true" } else { "" };
+                    lines.push(format!("operandi.pass.render group:{gid}{frames}"));
                 }
+                ui.checkbox(&mut self.passes_ui.frames, "Frames")
+                    .on_hover_text("Render each pass over the current frame range, one picture per frame (<name>_<pass>_<frame>.png)");
             }
         });
         if !self.passes_ui.combinations {
@@ -311,8 +369,14 @@ impl Operandi {
         let Some(g) = scene.pass_group(gid) else {
             return;
         };
-        let mut owners: Vec<(String, Target)> = scene
-            .selected_items()
+        // The selected items, then the group's own items (#188).
+        let mut ids = scene.selected_items();
+        for id in &g.items {
+            if !ids.contains(id) {
+                ids.push(*id);
+            }
+        }
+        let mut owners: Vec<(String, Target)> = ids
             .into_iter()
             .filter_map(|id| scene.item(id).map(|i| (i.name.clone(), Target::Item(id))))
             .collect();
@@ -975,7 +1039,9 @@ impl Operandi {
             .iter()
             .map(|g| (g.id, g.active))
             .collect();
+        let restore_time = (!batch.frames.is_empty()).then_some(self.editor.scene.time.current);
         self.passes_ui.job = Some(PassJob {
+            restore_time,
             batch,
             folder,
             next: 0,
@@ -1005,14 +1071,23 @@ impl Operandi {
             job.written.push(job.batch.path(&job.folder, job.next));
             job.next += 1;
         }
-        if job.cancel || job.next >= job.batch.runs.len() {
+        if job.cancel || job.next >= job.batch.pictures() {
             return self.finish_pass_job(job, None);
         }
-        let run = job.batch.runs[job.next].clone();
-        for (gid, pid) in &run.activate {
-            if let Err(e) = render_passes::activate(&mut self.editor, *gid, Some(*pid)) {
-                return self.finish_pass_job(job, Some(format!("{}: {e}", run.label)));
+        let (run, frame) = job.batch.picture(job.next);
+        let run = run.clone();
+        // A run's passes switch once, at its first frame.
+        let first_of_run = job.next % job.batch.frames.len().max(1) == 0;
+        if first_of_run {
+            for (gid, pid) in &run.activate {
+                if let Err(e) = render_passes::activate(&mut self.editor, *gid, Some(*pid)) {
+                    return self.finish_pass_job(job, Some(format!("{}: {e}", run.label)));
+                }
             }
+        }
+        if let Some(frame) = frame {
+            let t = self.editor.scene.time.rate.tick_of(frame);
+            let _ = self.editor.set_current_time(t, true);
         }
         let path = job.batch.path(&job.folder, job.next);
         self.render.overrides = Some(crate::render_ui::RenderOverrides {
@@ -1029,12 +1104,20 @@ impl Operandi {
             let why = self.status.clone();
             return self.finish_pass_job(job, Some(format!("{}: {why}", run.label)));
         }
-        self.status = format!(
-            "Rendering pass {} of {}: {}",
-            job.next + 1,
-            job.batch.runs.len(),
-            run.label
-        );
+        self.status = match frame {
+            Some(f) => format!(
+                "Rendering picture {} of {}: {}, frame {f}",
+                job.next + 1,
+                job.batch.pictures(),
+                run.label
+            ),
+            None => format!(
+                "Rendering pass {} of {}: {}",
+                job.next + 1,
+                job.batch.pictures(),
+                run.label
+            ),
+        };
         job.started = Some(before);
         self.passes_ui.job = Some(job);
     }
@@ -1042,6 +1125,9 @@ impl Operandi {
     /// Puts the passes back as they were and folds the batch's switches
     /// into one undo step (none when the scene ends as it started).
     fn finish_pass_job(&mut self, job: PassJob, error: Option<String>) {
+        if let Some(t) = job.restore_time {
+            let _ = self.editor.set_current_time(t, false);
+        }
         for (gid, pid) in &job.restore {
             if self.editor.scene.pass_group(*gid).is_some() {
                 let _ = render_passes::activate(&mut self.editor, *gid, *pid);
@@ -1060,6 +1146,9 @@ impl Operandi {
         self.status = match error {
             Some(e) => format!("Pass render stopped after {done}: {e}"),
             None if job.cancel => format!("Pass render stopped after {done}"),
+            None if job.restore_time.is_some() => {
+                format!("Rendered {done} pictures to {}", job.folder.display())
+            }
             None => format!("Rendered {done} passes to {}", job.folder.display()),
         };
     }

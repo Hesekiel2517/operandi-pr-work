@@ -767,3 +767,97 @@ fn materialx_file_size_boundary() {
         "MaterialX is limited to 256 MiB"
     );
 }
+
+/// How Reality Composer and other MaterialX tools write a USD material's
+/// normal map: the picture read raw, times 2, minus 1.
+const DECODED_NORMAL: &str = r#"<materialx version="1.39">
+  <image name="basecolor" type="color3"><input name="file" type="filename" value="bc.jpg" colorspace="srgb_texture"/></image>
+  <image name="normal_1" type="vector3"><input name="file" type="filename" value="n.jpg" colorspace="raw"/></image>
+  <multiply name="Multiply_2" type="vector3">
+    <input name="in1" type="vector3" nodename="normal_1"/><input name="in2" type="float" value="2"/>
+  </multiply>
+  <subtract name="Subtract" type="vector3">
+    <input name="in1" type="vector3" nodename="Multiply_2"/><input name="in2" type="float" value="1"/>
+  </subtract>
+  <UsdPreviewSurface name="PreviewSurface" type="surfaceshader">
+    <input name="diffuseColor" type="color3" nodename="basecolor"/>
+    <input name="normal" type="vector3" nodename="Subtract"/>
+  </UsdPreviewSurface>
+  <surfacematerial name="Glove" type="material"><input name="surfaceshader" type="surfaceshader" nodename="PreviewSurface"/></surfacematerial>
+</materialx>"#;
+
+#[test]
+fn a_picture_read_as_2x_minus_1_is_a_normal_map() {
+    // The whole material used to become a graph over the subtract, and
+    // with it the colour map no flat-form renderer (Storm) could read.
+    let (p, _) = from_text(DECODED_NORMAL, Path::new("/x")).unwrap();
+    assert!(
+        p.scene.shader_tree.node_graphs.is_empty(),
+        "layers, not a graph"
+    );
+    let l = layers(&p.scene);
+    assert!(
+        l.iter()
+            .any(|x| x.0 == TextureEffect::Normal && x.1 == "n.jpg"),
+        "{l:?}"
+    );
+    assert!(
+        l.iter()
+            .any(|x| x.0 == TextureEffect::DiffuseColor && x.1 == "bc.jpg")
+    );
+    // Subtracting anything else from a picture is still not simple.
+    let other = DECODED_NORMAL.replace(
+        r#"name="in2" type="float" value="1""#,
+        r#"name="in2" type="float" value="0.5""#,
+    );
+    let (p, _) = from_text(&other, Path::new("/x")).unwrap();
+    assert!(!p.scene.shader_tree.node_graphs.is_empty(), "a graph");
+}
+
+#[test]
+fn a_partial_surface_keeps_the_simple_inputs_of_a_graph() {
+    let text = r#"<materialx version="1.39">
+  <image name="bc" type="color3"><input name="file" type="filename" value="bc.png"/></image>
+  <position name="pos" type="vector3"/>
+  <noise3d name="noise" type="float"><input name="position" type="vector3" nodename="pos"/></noise3d>
+  <open_pbr_surface name="s" type="surfaceshader">
+    <input name="base_color" type="color3" nodename="bc"/>
+    <input name="base_metalness" type="float" value="0.25"/>
+    <input name="specular_roughness" type="float" nodename="noise"/>
+  </open_pbr_surface>
+  <surfacematerial name="M" type="material"><input name="surfaceshader" type="surfaceshader" nodename="s"/></surfacematerial>
+</materialx>"#;
+    let doc = doc::parse(text).unwrap();
+    let folder = Path::new("/x");
+    assert!(
+        import::surface(&doc, None, folder).is_err(),
+        "the noise isn't simple"
+    );
+    let (name, s) = import::surface_partial(&doc, None, folder).unwrap();
+    assert_eq!(name, "M");
+    let (p, src) = &s.images[0];
+    assert_eq!(*p, Param::BaseColor);
+    let import::Src::Layers { layers, .. } = src else {
+        panic!("an image read: {src:?}")
+    };
+    assert_eq!(layers[0].0.file, folder.join("bc.png"));
+    assert_eq!(
+        s.values.get(Param::BaseMetalness),
+        crate::openpbr::Value::Float(0.25)
+    );
+    assert!(!s.images.iter().any(|(p, _)| *p == Param::SpecularRoughness));
+    assert!(
+        s.notes.iter().any(|n| n.contains("specular_roughness")),
+        "{:?}",
+        s.notes
+    );
+    // A material that reads whole is read as `surface` reads it.
+    let simple = doc::parse(&text.replace(r#"nodename="noise""#, r#"value="0.3""#)).unwrap();
+    assert_eq!(
+        import::surface_partial(&simple, None, folder)
+            .unwrap()
+            .1
+            .values,
+        import::surface(&simple, None, folder).unwrap().1.values
+    );
+}

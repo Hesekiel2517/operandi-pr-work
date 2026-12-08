@@ -1,0 +1,21 @@
+//! The `selections` area (docs/CODEMAP.md). Its files used to be included
+//! from the crate root with `#[path]`; the root re-exports them, so
+//! `crate::<module>` paths still work.
+
+pub mod click_select;
+pub mod element_state;
+pub(crate) mod mode_eligibility;
+pub mod multi_active;
+pub mod select_conditional;
+pub mod select_tools;
+pub mod selection;
+pub(crate) mod selection_continuation;
+pub mod selection_inference;
+pub(crate) mod selection_neighbour_loop;
+pub(crate) mod selection_polygon_loop;
+pub mod selection_sets;
+pub(crate) mod selection_symmetry;
+pub mod shared_list;
+pub mod shared_set;
+pub mod tag_selection;
+pub mod uv_copy_selection;

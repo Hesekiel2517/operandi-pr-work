@@ -30,6 +30,35 @@ impl BoxThreshold {
         }
     }
 }
+/// Ghosted Mesh Drawing's Drawing Style (MSS-104): how a Mesh Stack's
+/// full result draws over the picked lower level. The Mesh Operations
+/// list's Hide button is the same switch: on is Hide, off is Shade.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum GhostStyle {
+    /// See-through polygons in the ghost colour.
+    Shade,
+    /// The result's edges in the ghost colour.
+    Wireframe,
+    /// Not drawn (the default, MSS-102).
+    #[default]
+    Hide,
+}
+impl GhostStyle {
+    pub const ALL: [Self; 3] = [Self::Shade, Self::Wireframe, Self::Hide];
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Shade => "Shade",
+            Self::Wireframe => "Wireframe",
+            Self::Hide => "Hide",
+        }
+    }
+}
+/// MSS-104: the ghost's measured default opacity, 0.14, in percent.
+pub const GHOST_OPACITY: u8 = 14;
+fn ghost_opacity() -> u8 {
+    GHOST_OPACITY
+}
+
 pub const PIXEL_SIZE_RANGE: std::ops::RangeInclusive<f64> = 1e-6..=1000.;
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -90,6 +119,14 @@ pub struct ViewportPreferences {
     /// MT7-03 Hide back-facing topology points (costs speed). Default on.
     #[serde(default = "shown")]
     pub topology_hide_back_points: bool,
+    /// Ghosted Mesh Drawing (MSS-104): how a Mesh Stack's full result
+    /// draws while a lower row is picked. Its colour is the theme's Ghosted
+    /// Mesh.
+    #[serde(default)]
+    pub ghost_style: GhostStyle,
+    /// Ghosted Mesh Drawing's Opacity, percent.
+    #[serde(default = "ghost_opacity")]
+    pub ghost_opacity: u8,
 }
 fn topology_opacity() -> u8 {
     50
@@ -117,6 +154,8 @@ impl Default for ViewportPreferences {
             topology_offset: 0.,
             topology_opacity: topology_opacity(),
             topology_hide_back_points: true,
+            ghost_style: GhostStyle::Hide,
+            ghost_opacity: GHOST_OPACITY,
         }
     }
 }
@@ -130,15 +169,16 @@ impl crate::prefs_file::PrefsFile for ViewportPreferences {
             && PIXEL_SIZE_RANGE.contains(&self.backdrop_pixel_size)
             && MAX_GL_RANGE.contains(&self.max_gl_polygons)
             && self.topology_opacity <= 100
+            && self.ghost_opacity <= 100
     }
 }
 
-impl super::Operandi {
+impl crate::Operandi {
     /// A view that has no display settings yet starts from these: Grid
     /// Visibility decides its ground grid.
     /// A saved "Default for 3D Viewport" (Viewport Properties > All Tabs)
     /// wins over both.
-    pub(super) fn new_view_display(&self) -> crate::view_display::ViewDisplay {
+    pub(crate) fn new_view_display(&self) -> crate::view_display::ViewDisplay {
         let mut display = crate::view_display::ViewDisplay::default();
         display.settings.drawing.grid = self.viewport_preferences.grid_visibility;
         if let Some(saved) = self.corner.properties.presets.default {
@@ -148,7 +188,7 @@ impl super::Operandi {
     }
     /// Hand what core reads (new names, Backdrop sizing) and the new-view
     /// lens to their owners, at launch and whenever a preference changes.
-    pub(super) fn apply_user_defaults(&self) {
+    pub(crate) fn apply_user_defaults(&self) {
         let d = &self.defaults_preferences;
         let v = &self.viewport_preferences;
         let mut defaults = operandi_core::user_defaults::UserDefaults {
@@ -166,7 +206,7 @@ impl super::Operandi {
     }
     /// Flatness of Perspective changed from `before` percent: every view's
     /// lens follows (see `Camera::reflatten`).
-    pub(super) fn reflatten_views(&mut self, before: u8) {
+    pub(crate) fn reflatten_views(&mut self, before: u8) {
         let ratio = crate::camera::flatness_scale(self.viewport_preferences.flatness)
             / crate::camera::flatness_scale(before);
         self.camera.reflatten(ratio);
@@ -177,7 +217,7 @@ impl super::Operandi {
     }
     /// Bounding Box Threshold: whether `item` draws as its box now (only
     /// while the view is navigated and the scene is over the cap).
-    pub(super) fn draws_as_box(&self, item: u64, over_cap: bool) -> bool {
+    pub(crate) fn draws_as_box(&self, item: u64, over_cap: bool) -> bool {
         use BoxThreshold::*;
         over_cap
             && matches!(
@@ -192,7 +232,7 @@ impl super::Operandi {
     }
 
     /// Preferences > Display > OpenGL (and Work Plane Opacity).
-    pub(super) fn display_page(&mut self, ui: &mut eframe::egui::Ui) {
+    pub(crate) fn display_page(&mut self, ui: &mut eframe::egui::Ui) {
         let before = self.viewport_preferences;
         let draw_size_before = self.editor.scene.item_draw_size;
         let v = &mut self.viewport_preferences;
@@ -323,6 +363,9 @@ impl super::Operandi {
                 "Real size of one image pixel for new Backdrops",
             );
         });
+        rows::section(ui, "Ghosted Mesh Drawing", false, |ui| {
+            ghost_rows(ui, v, &d)
+        });
         if self.editor.scene.item_draw_size != draw_size_before {
             ui.ctx().request_repaint();
         }
@@ -340,6 +383,34 @@ impl super::Operandi {
             self.status = format!("Preference changed; could not save it: {error}");
         }
     }
+}
+
+/// Preferences > Display > Ghosted Mesh Drawing (MSS-104): how a Mesh
+/// Stack's full result draws over a picked lower row. The reference keeps
+/// these under its procedural modelling defaults; here they sit with the
+/// other drawing preferences (*provisional*, MSS-Q16).
+fn ghost_rows(ui: &mut eframe::egui::Ui, v: &mut ViewportPreferences, d: &ViewportPreferences) {
+    use crate::form::{Unit, rows};
+    let styles: Vec<_> = GhostStyle::ALL.iter().map(|&s| (s, s.label())).collect();
+    rows::choice_d(
+        ui,
+        "Drawing Style",
+        &mut v.ghost_style,
+        &d.ghost_style,
+        &styles,
+        "How a Mesh Stack's full result draws while a lower row is picked (the Mesh \
+         Operations list's Hide button is the same switch); its colour is Ghosted Mesh \
+         under Colors",
+    );
+    rows::number_d(
+        ui,
+        "Opacity",
+        &mut v.ghost_opacity,
+        d.ghost_opacity,
+        Unit::Percent,
+        0..=100,
+        "How solid the ghosted result draws",
+    );
 }
 
 #[cfg(test)]

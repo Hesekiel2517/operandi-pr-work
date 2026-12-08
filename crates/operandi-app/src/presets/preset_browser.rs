@@ -24,8 +24,8 @@
 //! the default library folder become roots once by themselves. The
 //! built-in Basics (core `preset::basics`) are a read-only root of their
 //! own after the user's roots. Nothing here downloads anything.
-use super::*;
 use crate::preset_thumbs::{Job, Thumbs};
+use crate::*;
 use operandi_core::preset::library::{
     self, Bucket, Entry, EntryKind, ListOptions, Listing, ResolutionChoice, SortBy,
 };
@@ -1208,7 +1208,7 @@ impl Operandi {
     }
 
     /// Where thumbnails are cached (PB-106).
-    pub(super) fn browser_cache(&self) -> PathBuf {
+    pub(crate) fn browser_cache(&self) -> PathBuf {
         self.environment
             .paths()
             .data_root()
@@ -1217,18 +1217,18 @@ impl Operandi {
     }
 
     /// The browser is the front tab of a side panel group.
-    pub(super) fn panel_shown(&self, kind: crate::panel_registry::PanelKind) -> bool {
+    pub(crate) fn panel_shown(&self, kind: crate::panel_registry::PanelKind) -> bool {
         self.upper_frame.front() == Some(kind) || self.lower_frame.front() == Some(kind)
     }
 
     /// A preview render is running.
-    pub(super) fn preview_busy(&self) -> bool {
+    pub(crate) fn preview_busy(&self) -> bool {
         self.preview.busy()
     }
 
     /// Select the shader tree's material group named `name` (preset.do's
     /// `target:`), so a material loads into it.
-    pub(super) fn select_group_named(&mut self, name: &str) -> bool {
+    pub(crate) fn select_group_named(&mut self, name: &str) -> bool {
         let tree = &self.editor.scene.shader_tree;
         match tree.nodes.iter().find(|n| {
             n.name.eq_ignore_ascii_case(name)
@@ -1246,7 +1246,7 @@ impl Operandi {
     }
 
     /// Read the browser's saved roots and settings (at start-up).
-    pub(super) fn load_preset_browser(&mut self) {
+    pub(crate) fn load_preset_browser(&mut self) {
         let presets = self.environment.paths().presets();
         // PG-01, MC-09: a fresh Presets folder gets its empty starter
         // folders (one left alone once it holds anything).
@@ -1273,7 +1273,7 @@ impl Operandi {
     }
 
     /// Refuse a write inside the read-only Basics (UIC-117's note).
-    pub(super) fn refuse_read_only(&mut self, path: &Path) -> bool {
+    pub(crate) fn refuse_read_only(&mut self, path: &Path) -> bool {
         if self.preset_browser.read_only(path) {
             self.status = READ_ONLY_NOTE.into();
             true
@@ -1285,7 +1285,7 @@ impl Operandi {
     /// "Get the free Operandi Library…" (F1): `url` (default
     /// [`LIBRARY_URL`]) in the default web browser. Nothing is downloaded
     /// and nothing is undoable; a failed open is an error the user can read.
-    pub(super) fn browser_get_library(&mut self, url: &str) -> std::result::Result<(), String> {
+    pub(crate) fn browser_get_library(&mut self, url: &str) -> std::result::Result<(), String> {
         self.open_with_default_app(std::ffi::OsStr::new(url), url)
             .map_err(|e| {
                 format!(
@@ -1300,7 +1300,7 @@ impl Operandi {
 
     /// "Locate Library Folder…" (F1): a folder chooser starting in the
     /// library folder; the folder picked takes `pbview.basePathAdd`'s path.
-    pub(super) fn browser_locate_library(&mut self) {
+    pub(crate) fn browser_locate_library(&mut self) {
         let folder = self
             .preset_browser
             .library
@@ -1318,17 +1318,17 @@ impl Operandi {
         }
     }
 
-    pub(super) fn save_preset_browser(&mut self) {
+    pub(crate) fn save_preset_browser(&mut self) {
         let path = self.browser_file();
         self.preset_browser.save_if_changed(&path);
     }
 
     /// Window > Preset Browser (PB-101): open or close its window.
-    pub(super) fn toggle_preset_browser(&mut self) {
+    pub(crate) fn toggle_preset_browser(&mut self) {
         self.set_preset_browser_window(!self.preset_browser.window_open);
     }
 
-    pub(super) fn set_preset_browser_window(&mut self, open: bool) {
+    pub(crate) fn set_preset_browser_window(&mut self, open: bool) {
         self.preset_browser.window_open = open;
     }
 
@@ -1337,7 +1337,7 @@ impl Operandi {
     /// wanted it movable like the other pop-up panels, so F6 now drives the
     /// same window. The first time (no remembered place) it opens under the
     /// pointer.
-    pub(super) fn toggle_preset_browser_under_pointer(&mut self, ctx: &Context) {
+    pub(crate) fn toggle_preset_browser_under_pointer(&mut self, ctx: &Context) {
         let open = !self.preset_browser.window_open;
         if open && self.preset_browser.window_pos.is_none() {
             let pointer = self
@@ -1356,7 +1356,7 @@ impl Operandi {
 
     /// Load `entry` (PB-30/31, PB-110, CD-11..14), one undo step. Returns
     /// whether it did something.
-    pub(super) fn browser_load(&mut self, entry: &Entry, target: Target) -> bool {
+    pub(crate) fn browser_load(&mut self, entry: &Entry, target: Target) -> bool {
         if self.has_modal() {
             return false;
         }
@@ -1507,6 +1507,16 @@ impl Operandi {
                     Target::Drop(at) => self.shift_drop_point(at),
                     Target::Default => None,
                 };
+                // A kit's file type asks its options and imports in the
+                // background (kit_import_ui.rs).
+                if crate::kit_import_ui::kit_importer_for_path(&entry.path).is_some() {
+                    self.import_from_menu(
+                        &entry.path,
+                        crate::import_into::ImportKinds::default(),
+                        rest,
+                    );
+                    return true;
+                }
                 self.import_into_current(
                     &entry.path,
                     crate::import_into::ImportKinds::default(),
@@ -1632,7 +1642,7 @@ impl Operandi {
     /// The MaterialX file `entry` as a material preset, or a refusal
     /// (MX-03/04) before any change; a texture set beside it adds its AO
     /// (MX-Q03). Shared by the browser and `operandi.materialx.import`.
-    pub(super) fn materialx_preset(
+    pub(crate) fn materialx_preset(
         &mut self,
         entry: &Entry,
     ) -> std::result::Result<(operandi_core::preset::Preset, Vec<String>), String> {
@@ -1677,7 +1687,7 @@ impl Operandi {
     /// one), the active view, or with `all` every 3D view, each switched
     /// to the Matcap style. It runs the same commands as Viewport
     /// Properties (UIC-160): a view setting, never an undo step (MC-04).
-    pub(super) fn use_matcap(&mut self, path: &Path, view: Option<u32>, all: bool) -> bool {
+    pub(crate) fn use_matcap(&mut self, path: &Path, view: Option<u32>, all: bool) -> bool {
         if let Some(view) = view {
             self.activate_view(view);
         }
@@ -1782,7 +1792,7 @@ impl Operandi {
 
     /// MC-08: tell once when the active view's matcap file is missing (it
     /// draws Clay Studio).
-    pub(super) fn note_missing_matcap(&mut self) {
+    pub(crate) fn note_missing_matcap(&mut self) {
         let choice = self.display.settings.drawing.matcap;
         let missing = choice.missing().then_some(choice);
         if missing != self.preset_browser.missing_matcap {
@@ -1796,7 +1806,7 @@ impl Operandi {
     /// PG-06: with Shift held at the drop, the world point under `at`: the
     /// first mesh surface the pointer's ray meets, else the work plane.
     /// `None` without Shift (the drop lands at the origin).
-    pub(super) fn shift_drop_point(&self, at: Pos2) -> Option<glam::DVec3> {
+    pub(crate) fn shift_drop_point(&self, at: Pos2) -> Option<glam::DVec3> {
         if !self.preset_browser.drop_modifiers.shift {
             return None;
         }
@@ -1805,7 +1815,7 @@ impl Operandi {
 
     /// The world point under a main-window point: the mesh surface hit,
     /// else the work plane.
-    pub(super) fn drop_point(&self, at: Pos2) -> Option<glam::DVec3> {
+    pub(crate) fn drop_point(&self, at: Pos2) -> Option<glam::DVec3> {
         let (&view, &area) = self.corner.areas.iter().find(|(_, a)| a.contains(at))?;
         let rect = self.view_rects.get(&view).copied().unwrap_or(area);
         let camera = if view == self.active_view {
@@ -1848,7 +1858,7 @@ impl Operandi {
     /// lands on (PB-110, PB1-Q02 as changed by Jason 2026-11-11): every
     /// polygon of the hit mesh with the hit polygon's material tag, and
     /// nothing else.
-    pub(super) fn drop_geometry(&self, at: Pos2) -> Option<(u64, Vec<usize>)> {
+    pub(crate) fn drop_geometry(&self, at: Pos2) -> Option<(u64, Vec<usize>)> {
         let hover = self.drop_hover_at(at, None)?;
         Some((hover.item, hover.faces))
     }
@@ -1883,7 +1893,7 @@ impl Operandi {
     /// The shader tree group row under `at` (a main-window point) a
     /// dragged material would load into: a Group layer's row. Other rows
     /// and empty space are no target.
-    pub(super) fn tree_drop_target(&self, at: Pos2) -> Option<u64> {
+    pub(crate) fn tree_drop_target(&self, at: Pos2) -> Option<u64> {
         if !self.shading_tab() {
             return None;
         }
@@ -1911,7 +1921,7 @@ impl Operandi {
     /// A Modo material preset converted (BEHAVIOR-LXP-MATERIALS), images
     /// looked for beside it and under the browser's folders (§4.2).
     /// Its pictures are copied into the active project (project_files.rs).
-    pub(super) fn modo_material_preset(
+    pub(crate) fn modo_material_preset(
         &mut self,
         entry: &Entry,
     ) -> std::result::Result<operandi_core::preset::lxp::Converted, String> {
@@ -1931,7 +1941,7 @@ impl Operandi {
     }
     /// The tile's conversion summary, converted once per file (images
     /// only checked for, not opened).
-    pub(super) fn lxp_info(&mut self, entry: &Entry) -> Option<LxpInfo> {
+    pub(crate) fn lxp_info(&mut self, entry: &Entry) -> Option<LxpInfo> {
         if entry.kind != EntryKind::ModoMaterial {
             return None;
         }
@@ -1958,7 +1968,7 @@ impl Operandi {
             .insert(entry.path.clone(), info.clone());
         info
     }
-    pub(super) fn browser_load_into_group(&mut self, entry: &Entry, group: u64) -> bool {
+    pub(crate) fn browser_load_into_group(&mut self, entry: &Entry, group: u64) -> bool {
         if self.has_modal() || !drops_material(entry) {
             return false;
         }
@@ -2025,7 +2035,7 @@ impl Operandi {
     /// While a material is dragged out of the browser: the material group
     /// under `at` (a main-window point; `None` = not over the main window)
     /// replaces the highlight (PB-110). Nothing in the scene changes.
-    pub(super) fn update_drop_hover(&mut self, at: Option<Pos2>) {
+    pub(crate) fn update_drop_hover(&mut self, at: Option<Pos2>) {
         let drops_material = self
             .preset_browser
             .drag
@@ -2038,7 +2048,7 @@ impl Operandi {
     }
 
     /// Show in Finder / Explorer (PB-112, CD-02).
-    pub(super) fn browser_reveal(&mut self, path: &Path) {
+    pub(crate) fn browser_reveal(&mut self, path: &Path) {
         let result = if cfg!(target_os = "macos") {
             std::process::Command::new("open")
                 .arg("-R")
@@ -2059,7 +2069,7 @@ impl Operandi {
     }
 
     /// Open with default app (PB-112).
-    pub(super) fn browser_open_default(&mut self, path: &Path) {
+    pub(crate) fn browser_open_default(&mut self, path: &Path) {
         let shown = path.display().to_string();
         if let Err(e) = self.open_with_default_app(path.as_os_str(), &shown) {
             self.status = format!("Can't open {shown}: {e}");
@@ -2067,7 +2077,7 @@ impl Operandi {
     }
 
     /// Hand a file or web address to the OS's default app.
-    pub(super) fn open_with_default_app(
+    pub(crate) fn open_with_default_app(
         &mut self,
         what: &std::ffi::OsStr,
         shown: &str,
@@ -2077,22 +2087,12 @@ impl Operandi {
             self.status = format!("Would open {shown}");
             return Ok(());
         }
-        let result = if cfg!(target_os = "macos") {
-            std::process::Command::new("open").arg(what).spawn()
-        } else if cfg!(target_os = "windows") {
-            std::process::Command::new("cmd")
-                .args(["/C", "start", ""])
-                .arg(what)
-                .spawn()
-        } else {
-            std::process::Command::new("xdg-open").arg(what).spawn()
-        };
-        result.map(drop)
+        crate::system_open::open(what)
     }
 
     /// Rename a file (PB-112). A texture set's maps are all renamed, keeping
     /// their suffixes. The extension stays.
-    pub(super) fn browser_rename(&mut self, path: &Path, new_name: &str) -> bool {
+    pub(crate) fn browser_rename(&mut self, path: &Path, new_name: &str) -> bool {
         if self.refuse_read_only(path) {
             return false;
         }
@@ -2144,7 +2144,7 @@ impl Operandi {
     }
 
     /// Duplicate a file under a new name (PB-112).
-    pub(super) fn browser_duplicate(&mut self, path: &Path, new_name: &str) -> bool {
+    pub(crate) fn browser_duplicate(&mut self, path: &Path, new_name: &str) -> bool {
         if self.refuse_read_only(path) {
             return false;
         }
@@ -2196,7 +2196,7 @@ impl Operandi {
 
     /// Delete from disk (PB-112; the menu asks first). A texture set's maps
     /// all go.
-    pub(super) fn browser_delete(&mut self, path: &Path) -> bool {
+    pub(crate) fn browser_delete(&mut self, path: &Path) -> bool {
         if self.refuse_read_only(path) {
             return false;
         }
@@ -2226,7 +2226,7 @@ impl Operandi {
     /// Save `source` into the browser folder as `path` (PB-120..122). A name
     /// that's taken asks first unless `replace`. The new entry is shown at
     /// once (PB-46) and its thumbnail renders into the file.
-    pub(super) fn browser_save(&mut self, path: PathBuf, source: PresetSource, replace: bool) {
+    pub(crate) fn browser_save(&mut self, path: PathBuf, source: PresetSource, replace: bool) {
         if self.refuse_read_only(&path) {
             return;
         }
@@ -2264,7 +2264,7 @@ impl Operandi {
     /// The preset kinds a drop of the current selection onto a folder can
     /// save (PB-45/PB-120): the selected items (Item and Assembly), the
     /// shader tree's material, Cancel always last in the menu.
-    pub(super) fn save_choices(&self, from_shader_tree: bool) -> Vec<PresetSource> {
+    pub(crate) fn save_choices(&self, from_shader_tree: bool) -> Vec<PresetSource> {
         let mut out = Vec::new();
         if from_shader_tree {
             if let Some(id) = self.selected_material_row() {
@@ -2281,7 +2281,7 @@ impl Operandi {
     }
 
     /// The suggested file stem for `source` (no extension).
-    pub(super) fn preset_stem(&self, source: PresetSource) -> String {
+    pub(crate) fn preset_stem(&self, source: PresetSource) -> String {
         let name = self.preset_file_name(source);
         name.strip_suffix(&format!(".{PRESET_EXTENSION}"))
             .or_else(|| {
@@ -2295,7 +2295,7 @@ impl Operandi {
     }
 
     /// Ask a name for saving `source` into `folder` (PB-121).
-    pub(super) fn ask_save_here(&mut self, folder: PathBuf, source: PresetSource) {
+    pub(crate) fn ask_save_here(&mut self, folder: PathBuf, source: PresetSource) {
         if self.refuse_read_only(&folder) {
             return;
         }
@@ -2328,7 +2328,7 @@ impl Operandi {
     }
 
     /// Whether every selected item is a mesh (PG-02's "Save Mesh Preset…").
-    pub(super) fn selection_is_meshes(&self) -> bool {
+    pub(crate) fn selection_is_meshes(&self) -> bool {
         let scene = &self.editor.scene;
         let ids: Vec<u64> = scene
             .selection
@@ -2343,7 +2343,7 @@ impl Operandi {
     }
 
     /// Keep the browser's own state up to date each frame.
-    pub(super) fn tick_preset_browser(&mut self, ctx: &Context) {
+    pub(crate) fn tick_preset_browser(&mut self, ctx: &Context) {
         let now = ctx.input(|i| i.time);
         let busy = self.render.busy() || self.preview_busy();
         self.preset_browser
@@ -2400,7 +2400,7 @@ impl Operandi {
     /// `operandi.pbview.thumbnailSize` commands (UIC-160), and `preset.do`
     /// on anything that isn't an `.oppreset` file. Returns whether `text`
     /// was one of them.
-    pub(super) fn preset_browser_canonical(&mut self, text: &str) -> bool {
+    pub(crate) fn preset_browser_canonical(&mut self, text: &str) -> bool {
         let Ok(args) = command::tokens(text) else {
             return false;
         };
@@ -2622,7 +2622,7 @@ impl Operandi {
     /// presets (texture-set maps, HDRs, pictures, scenes): loads them as
     /// the browser would. `target:` (an Operandi extra) names the material
     /// group a material goes into.
-    pub(super) fn preset_do_any(&mut self, path: &Path, target: Option<&str>) -> bool {
+    pub(crate) fn preset_do_any(&mut self, path: &Path, target: Option<&str>) -> bool {
         if path
             .extension()
             .and_then(|e| e.to_str())
@@ -2646,7 +2646,7 @@ impl Operandi {
 
     /// The browser's entry for `path`: from the listing, or read from its
     /// folder (a texture-set map stands for its set).
-    pub(super) fn entry_for_path(&self, path: &Path) -> Entry {
+    pub(crate) fn entry_for_path(&self, path: &Path) -> Entry {
         if let Some(e) = self.preset_browser.entry(path) {
             return e;
         }
@@ -2686,7 +2686,7 @@ impl Operandi {
     /// window `in_window` says). Over the browser it asks Add as Location /
     /// Copy Into Library / Cancel; returns false when it isn't over the
     /// browser.
-    pub(super) fn browser_folder_dropped(
+    pub(crate) fn browser_folder_dropped(
         &mut self,
         folder: PathBuf,
         at: Option<Pos2>,
@@ -2708,7 +2708,7 @@ impl Operandi {
 
     /// MC-02 Copy Into Library from the drop menu: asks before
     /// overwriting a folder of that name.
-    pub(super) fn browser_copy_to_library(&mut self, folder: &Path, overwrite: bool) {
+    pub(crate) fn browser_copy_to_library(&mut self, folder: &Path, overwrite: bool) {
         let Some(library) = self.preset_browser.library.clone() else {
             self.status = "No library folder".into();
             return;

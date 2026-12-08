@@ -3,12 +3,12 @@
 //! Tool Properties row, a preset and a Command History line, reorder,
 //! every right-click property, dividers, the tool-pipe preset,
 //! Duplicate/Delete, undo, save/reopen and Revert.
-use super::tests::{draw, key, pointer};
-use super::toolbox_form_tests::click_line;
-use super::*;
 use crate::form::Proficiency;
 use crate::form::command_form::{self as cf, Control, Form, PopupFace, ToggleStyle, Width};
+use crate::tests::{draw, key, pointer};
+use crate::toolbox_form_tests::click_line;
 use crate::workbench::{TOOLBOX_WORKBENCH, TOP_WORKBENCH};
+use crate::*;
 use std::path::{Path, PathBuf};
 
 const SIZE: Vec2 = vec2(1440., 1400.);
@@ -26,7 +26,7 @@ fn app(ctx: &Context) -> (PathBuf, Operandi) {
     a.run(Command::Apply);
     a.run(Command::Drop);
     a.run(Command::Mode(Mode::Polygon));
-    a.editor.scene.selection.faces = vec![5];
+    a.editor.scene.selection.faces = vec![5].into();
     draw(&mut a, ctx, SIZE, vec![]);
     (root, a)
 }

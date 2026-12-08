@@ -1,9 +1,9 @@
 //! Handles for the selected primitive MeshOp: they show with the op's row
 //! selected and no tool on, and dragging one edits the op live, one undo
 //! step per drag.
-use super::*;
 use crate::viewport::falloff_view::FalloffHandle;
 use crate::viewport::meshop_handles::OpHandle;
+use crate::*;
 
 fn rect() -> Rect {
     Rect::from_min_size(Pos2::ZERO, vec2(800., 600.))

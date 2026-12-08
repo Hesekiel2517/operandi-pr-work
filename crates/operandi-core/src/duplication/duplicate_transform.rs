@@ -120,6 +120,21 @@ fn placed(scene: &Scene, id: u64, anchor: DVec3, t: DMat4) -> Result<DMat4> {
     let (scale, turn, _) = world.to_scale_rotation_translation();
     let (spot_scale, spot_turn, _) = t.to_scale_rotation_translation();
     let at = t.transform_point3(anchor);
+    // A leaning item (item_shear.rs) keeps its lean: the spot's turn goes
+    // in front of its own, the spot's size along its own axes.
+    if crate::item_shear::leans(world)
+        && let Some((own_turn, shape)) = crate::item_shear::turn_and_shape(world)
+    {
+        let linear = glam::DMat3::from_quat(spot_turn)
+            * own_turn
+            * shape
+            * glam::DMat3::from_diagonal(spot_scale);
+        let out = crate::item_shear::placed(linear, at);
+        if !out.is_finite() {
+            return Err("The item's new place isn't finite".into());
+        }
+        return Ok(out);
+    }
     let turn: DQuat = (spot_turn * turn).normalize();
     let out = DMat4::from_scale_rotation_translation(scale * spot_scale, turn, at);
     if !out.is_finite() {

@@ -3,8 +3,8 @@
 //! (SN2-34..37), primitives' placed corners and sides (SN2-41), Vertex
 //! Create's points (VX-CR02), and the one Rotation Snap Angle rounding
 //! (SN2-40).
-use super::tests::{draw, pointer};
-use super::*;
+use crate::tests::{draw, pointer};
+use crate::*;
 
 /// A 2 x 2 grid of unit quads in XZ (points on whole metres), seen from
 /// the top.
@@ -22,7 +22,7 @@ fn grid_app(ctx: &Context) -> Operandi {
         for i in 0..2u32 {
             let v = j * 3 + i;
             mesh.faces
-                .push(super::tests::face(vec![v, v + 3, v + 4, v + 1]));
+                .push(crate::tests::face(vec![v, v + 3, v + 4, v + 1]));
         }
     }
     a.editor.scene.active_mut().unwrap().mesh = mesh.into();

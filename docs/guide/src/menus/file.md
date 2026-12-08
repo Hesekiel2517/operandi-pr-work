@@ -19,6 +19,7 @@ The entries of the **File** menu, in order. A **▸** opens a submenu. Keys in b
 - **Save All Images** · `operandi.image.saveAll`
 - **Scene Save Also Saves Changed Images** · `operandi.paint.alsoSaveImages`
 - **Import…** · `scene.importReference`
+- **Reference…** · `reference.add`
 - **Import MaterialX…** · `operandi.materialx.import`
 - **Export ▸**
   - **Wavefront OBJ…** · `scene.saveAs format:obj export:true`
@@ -40,6 +41,10 @@ The entries of the **File** menu, in order. A **▸** opens a submenu. Keys in b
   - **3D Manufacturing (.3mf)…** · `scene.saveAs format:3mf export:true`
   - **STEP (.step)…** · `scene.saveAs format:step export:true`
   - **IGES (.iges)…** · `scene.saveAs format:iges export:true`
+  - **LWO (.lwo)…** · `scene.saveAs format:lwo export:true`
+  - **LWS Scene (.lws)…** · `scene.saveAs format:lws export:true`
+- **Export USD Overrides Only…** · `usd.exportOverrides`
+- **Export USD Overrides, Meshes in Full…** · `usd.exportOverrides full:true`
 - **Export Material as MaterialX…** · `operandi.materialx.export`
 - **Load Preset…** · `preset.do`
 - **Save Item Preset…** · `preset.saveAs`

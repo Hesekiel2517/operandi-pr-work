@@ -23,12 +23,22 @@ With nothing selected, they work on the whole mesh. In Edge mode **D** is **Edge
 
 | Name | What it does | Default |
 |---|---|---|
-| **Subdivision Method** | **Catmull-Clark**, faceted or smooth splitting. | Catmull-Clark |
+| **Subdivision Method** | **Catmull-Clark**, faceted or smooth splitting, or **Loop** (see below). | Catmull-Clark |
 | **Fractal** | Moves the new points by a random amount, for a rough surface. | 0% |
 | **Max Smoothing Angle** | Edges sharper than this stay sharp. | 89.5° |
 | **Linear UVs** | Splits the UVs straight instead of smoothing them. | Off |
 | **Boundary Rules** | How open borders are smoothed. | Smooth All |
 | **Ignore Subdivision Edge Weights** | Smooths creased edges too. | Off |
+
+## Loop
+
+**Loop** splits every triangle into four triangles and smooths the result, so a triangle mesh stays a triangle mesh (Catmull-Clark turns it into quads). Each new point on an edge takes three eighths of the edge's ends and one eighth of the corners across from it; each old point moves toward its neighbours. Open borders and the edge of the selection smooth only along themselves, so the polygons next to the selection still meet it.
+
+Loop works on triangles only. If the selection holds any other polygon, nothing changes and the status bar says so: use **Triple** first. With Loop, the UVs are split straight and edge weights are kept but not used. In a script: `poly.subdivide loop`.
+
+## Big results
+
+Each pass makes about four times as many polygons. When the result would take more than half of the memory that is free right now, Subdivide asks first; **OK** goes ahead and **Cancel** changes nothing. It still asks when the result needs more than is free: your computer makes room by compressing and moving things aside, so it may slow down for a while, but it works. Only a result bigger than all of your computer's memory is refused, and the status bar gives the numbers.
 
 ## Related
 

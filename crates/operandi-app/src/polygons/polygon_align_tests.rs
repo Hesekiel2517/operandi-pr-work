@@ -1,8 +1,8 @@
 //! MP-C08 Align app routes: panel row, poly.align, remapped key, acknowledgment,
 //! focus/modal precedence, history and task-local save/reopen.
-use super::tests::{draw, key, pointer};
-use super::toolbox_form_tests::button_by_line;
-use super::*;
+use crate::tests::{draw, key, pointer};
+use crate::toolbox_form_tests::button_by_line;
+use crate::*;
 use operandi_core::{Mesh, persistence};
 
 /// ALN-F01 swapped-slot variant (B at slot 0) with a sparse UV map on A.
@@ -50,7 +50,7 @@ fn fixture() -> Operandi {
         .insert("1:4".into(), vec![[0, 1, 4], [1, 1, 4]]);
     a.editor.scene.active_mut().unwrap().mesh = mesh.into();
     a.editor.scene.selection.mode = Mode::Polygon;
-    a.editor.scene.selection.faces = vec![0, 1];
+    a.editor.scene.selection.faces = vec![0, 1].into();
     a.editor.scene.validate().unwrap();
     a.category = toolbox::Category::Polygon;
     a
@@ -262,7 +262,7 @@ fn refusal_keeps_scene_history_redo_and_shows_no_acknowledgment() {
     acknowledge(&mut a, &c);
     a.execute("undo");
     assert!(!a.editor.history.redo.is_empty());
-    a.editor.scene.selection.faces = vec![];
+    a.editor.scene.selection.faces = Default::default();
     let scene = a.editor.scene.clone();
     let (undo, redo) = (a.editor.history.undo.len(), a.editor.history.redo.len());
     let p = button_by_line(&a, "Polygon Align").center();
@@ -276,7 +276,7 @@ fn refusal_keeps_scene_history_redo_and_shows_no_acknowledgment() {
     assert!(a.status.contains("Select polygons"), "{}", a.status);
     // UIC-307: an armed Reduction settles, Align runs, and Reduction arms
     // again.
-    a.editor.scene.selection.faces = vec![0, 1];
+    a.editor.scene.selection.faces = vec![0, 1].into();
     a.run(Command::ArmReduction);
     assert!(a.editor.session.reduction.is_some(), "{}", a.status);
     a.execute("poly.align");
@@ -318,7 +318,7 @@ fn flip_saved_mixed_pair_reopens_and_aligns_with_roundtrip() {
         m.attributes.extrude_edge_uses.clear();
     }
     a.editor.scene.validate().unwrap();
-    a.editor.scene.selection.faces = vec![1];
+    a.editor.scene.selection.faces = vec![1].into();
     let c = context();
     frame(&mut a, &c, vec![]);
     a.execute("poly.flip");
@@ -344,7 +344,7 @@ fn flip_saved_mixed_pair_reopens_and_aligns_with_roundtrip() {
     reopened.selection = mixed.selection.clone();
     assert_eq!(reopened, mixed);
     b.editor.scene.selection.mode = Mode::Polygon;
-    b.editor.scene.selection.faces = vec![0, 1];
+    b.editor.scene.selection.faces = vec![0, 1].into();
     let before = b.editor.scene.clone();
     let mut want = before.clone();
     {

@@ -105,6 +105,13 @@ impl Operandi {
     /// The live tool shows plane circles: those above, and Edge Extend
     /// with its Plane option on (spec: Plane None / Move / Scale).
     fn shows_plane_handles(&self, tool: Tool) -> bool {
+        // TX-03: the circles are Translate's; hidden while it's off.
+        if self
+            .transform_parts_shown()
+            .is_some_and(|parts| !parts.translate)
+        {
+            return false;
+        }
         Self::tool_has_plane_handles(tool)
             || (tool == Tool::EdgeExtend && self.extend_plane() != ExtendPlane::None)
     }
@@ -152,6 +159,23 @@ impl Operandi {
             [0, 1, 2].map(world_axis)
         }
     }
+    /// How far out along its two arrows a plane circle sits (PH-07). On
+    /// Move and Transform it sits at the corner of the square the rotation
+    /// ring fills in that plane, outside the ring (#392, UIC-322): Transform's
+    /// rings are wider than its arrows, so its circles move out to them.
+    fn plane_handle_placement(&self) -> f32 {
+        let ring_tool = self
+            .editor
+            .session
+            .live
+            .as_ref()
+            .is_some_and(|l| matches!(l.tool, Tool::Move | Tool::Transform));
+        if ring_tool {
+            PLANE_HANDLE_PLACEMENT * (self.ring_pixels() / f64::from(ARROW_PIXELS)) as f32
+        } else {
+            PLANE_HANDLE_PLACEMENT
+        }
+    }
     /// PH-07/07a: circle `id` as drawn: centered at the outer corner of its
     /// two arrows, lying flat in its arrows' plane (PH-21). `None` when the plane is
     /// nearly edge-on to the view (PH-11) or an axis is out of view.
@@ -176,7 +200,7 @@ impl Operandi {
                 self.handle_arrow(center, self.handle_axis(axis), self.arrow_pixels(), r)?;
             Some(v)
         };
-        let at = origin + (arrow(a)? + arrow(b)?) * PLANE_HANDLE_PLACEMENT;
+        let at = origin + (arrow(a)? + arrow(b)?) * self.plane_handle_placement();
         // The circle's radius along each world axis, as the camera sees it.
         let radius = (self.plane_handle_size() / 2.) as f64 * per_pixel;
         let along = |axis: usize| -> Option<Vec2> {

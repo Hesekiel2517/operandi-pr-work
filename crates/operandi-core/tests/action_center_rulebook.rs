@@ -34,7 +34,7 @@ fn tilted(context: ActionContext) -> Editor {
     .into();
     e.synchronize_identities().unwrap();
     e.dispatch(Command::Mode(Mode::Polygon)).unwrap();
-    e.scene.selection.faces = vec![0];
+    e.scene.selection.faces = vec![0].into();
     e.dispatch(Command::ActionContext(context)).unwrap();
     e
 }

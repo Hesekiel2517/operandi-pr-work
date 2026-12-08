@@ -1,10 +1,10 @@
 //! Master plan phase 0 doors in the app: a kit item without its kit shows
 //! in the Items list with its badge and draws (KIT-1), and viewport clicks
 //! select through the one click path (AR-23).
-use super::tests::draw;
-use super::*;
 use crate::items_tree::ItemKey;
+use crate::tests::draw;
 use crate::tree_list::Badge;
+use crate::*;
 use operandi_core::kit_item::KitItem;
 
 const SIZE: Vec2 = vec2(1440., 900.);

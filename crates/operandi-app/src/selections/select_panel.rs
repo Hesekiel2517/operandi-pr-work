@@ -10,14 +10,14 @@
 //! convertGroup / useSet / deleteSet lines, which open those commands'
 //! dialogs (CMD-12); they grey for the reasons the dialogs refuse
 //! (selection_set_dialog.rs `selection_set_unavailable`, UIC-223).
-use super::*;
 use crate::unavailable::Gate;
+use crate::*;
 
 // The Select tab's escape-hatch widgets (form/command_form.rs `WIDGETS`):
 // drop-downs a form can't draw yet.
 
 /// Select Falloff: not built, a greyed drop-down.
-pub(super) fn falloff_placeholder(ui: &mut Ui) {
+pub(crate) fn falloff_placeholder(ui: &mut Ui) {
     ui.gated_ui(Some("Select Falloff · not in Operandi yet"), |ui| {
         option_row::dropdown(ui, "select-falloff", "Select Falloff", "Linear", |_| ());
     });
@@ -29,7 +29,7 @@ impl Operandi {
     /// pick runs `operandi.select.polygonTagType` (UIC-164), the same line
     /// as the modes bar list and Select > Polygon Tag Type. It never
     /// changes the selection itself.
-    pub(super) fn polygon_tag_type_field(&mut self, ui: &mut Ui) {
+    pub(crate) fn polygon_tag_type_field(&mut self, ui: &mut Ui) {
         let current = self.editor.polygon_tag_kind;
         let this = &*self;
         let chosen = option_row::dropdown(
@@ -54,7 +54,7 @@ impl Operandi {
     }
 
     /// Lasso Style: the shape a right-drag lasso draws.
-    pub(super) fn lasso_style_field(&mut self, ui: &mut Ui) {
+    pub(crate) fn lasso_style_field(&mut self, ui: &mut Ui) {
         let mut style = self.lasso_style;
         option_row::dropdown(
             ui,

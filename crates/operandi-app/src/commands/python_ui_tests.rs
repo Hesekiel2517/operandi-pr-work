@@ -1,9 +1,10 @@
-//! Python scripting in the app: the switch hides the console and menu
-//! entries; scripts run between frames through the typed-line path, as
-//! one undo step, with their output and errors in the Script Console.
-use super::*;
+//! Python scripting in the app: the console and menu entries always show
+//! (no switch since 2026-11-30); scripts run between frames through the
+//! typed-line path, as one undo step, with their output and errors in the
+//! Script Console.
 use crate::python_ui::Line;
 use crate::tests::{box_app, draw};
+use crate::*;
 
 const SIZE: egui::Vec2 = egui::vec2(1400., 900.);
 
@@ -32,36 +33,7 @@ fn system_lines(a: &Operandi, ctx: &Context) -> Vec<String> {
 }
 
 #[test]
-fn the_python_switch_off_hides_the_console_and_menu_entries() {
-    crate::python_switch::set_for_test(false);
-    let ctx = Context::default();
-    let mut a = box_app();
-    frames(&mut a, &ctx, 1);
-    assert!(
-        !system_lines(&a, &ctx)
-            .iter()
-            .any(|l| l.starts_with("operandi.python."))
-    );
-    a.execute("operandi.python.console");
-    assert!(!a.python.open);
-    assert!(a.status.contains("Python scripting is off"), "{}", a.status);
-    a.execute("operandi.python.run code:{print(1)}");
-    assert!(!a.python.running());
-    // The bridge's python_run is refused too.
-    let answer = a
-        .mcp_answer(
-            &serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
-                "params": {"name": "python_run", "arguments": {"code": "print(1)"}}})
-            .to_string(),
-        )
-        .unwrap();
-    assert_eq!(answer["result"]["isError"], true);
-    crate::python_switch::set_for_test(true);
-}
-
-#[test]
-fn the_python_switch_on_shows_the_console_and_menu_entries() {
-    crate::python_switch::set_for_test(true);
+fn the_console_and_menu_entries_always_show() {
     let ctx = Context::default();
     let mut a = box_app();
     let lines = system_lines(&a, &ctx);
@@ -104,7 +76,6 @@ fn run_script(a: &mut Operandi, ctx: &Context, code: &str) -> operandi_python::O
 #[test]
 fn a_script_runs_typed_lines_as_one_undo_step() {
     let _turn = TURN.lock().unwrap_or_else(|p| p.into_inner());
-    crate::python_switch::set_for_test(true);
     let ctx = Context::default();
     let mut a = box_app();
     a.run(Command::Mode(Mode::Item));
@@ -133,7 +104,6 @@ fn a_script_runs_typed_lines_as_one_undo_step() {
 #[test]
 fn a_script_error_shows_in_the_console_and_the_app_carries_on() {
     let _turn = TURN.lock().unwrap_or_else(|p| p.into_inner());
-    crate::python_switch::set_for_test(true);
     let ctx = Context::default();
     let mut a = box_app();
     let scene = a.editor.scene.clone();
@@ -159,4 +129,25 @@ fn a_script_error_shows_in_the_console_and_the_app_carries_on() {
     );
     let out = run_script(&mut a, &ctx, "print(6 * 7)");
     assert_eq!(out.output, "42\n");
+}
+
+/// With USD in the build, the USD bridge carries a static Python of its
+/// own and exports its symbols. Python must still start as ours: the
+/// interpreter that runs finds the standard library of its own version
+/// (2026-11-26: the app's calls bound to the bridge's Python, which looked
+/// for its library under our Python's home and failed with "Failed to
+/// import encodings module"; operandi-usd/build.rs links ours first).
+#[cfg(all(feature = "python", feature = "usd"))]
+#[test]
+fn python_starts_as_our_own_beside_the_usd_bridge() {
+    let _turn = TURN.lock().unwrap_or_else(|p| p.into_inner());
+    let ctx = Context::default();
+    let mut a = box_app();
+    let out = run_script(
+        &mut a,
+        &ctx,
+        "import os, sys, encodings\nv = sys.version_info\nlib = os.path.join(sys.base_prefix, 'lib', f'python{v.major}.{v.minor}', 'encodings')\nprint(os.path.dirname(encodings.__file__) == lib or os.path.dirname(encodings.__file__))",
+    );
+    assert!(out.ok, "{:?}", out.error);
+    assert_eq!(out.output, "True\n");
 }

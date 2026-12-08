@@ -26,3 +26,11 @@ and `fixtures/volumes/sphere.vdb`.
    file named `.vdb`: an error under the file field, no crash.
 9. Speed: orbit a big cache at the default 192 Ray Steps. Is it smooth?
    Note the frame time and the graphics card.
+10. Deformers (VDB-Q2): select the volume, Mesh Stack > add Twist, then
+    Bend: the smoke twists and bends, "Deforming the volume..." shows
+    briefly; drag the angle: the last shape stays until the next is ready.
+    Add a Linear falloff in the Twist's Falloffs slot: only part twists.
+    Turn the steps off: the volume is exactly as read. Bevel can't be
+    added. Ctrl+Z undoes each step; save and reopen keep them.
+11. Make Proxy, add a Transform (or a skin) on the proxy: the volume
+    follows. Clear Proxy: it stops. Shift+A frames the deformed box.

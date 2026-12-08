@@ -114,14 +114,14 @@ pub fn smooth_shift_geometry(
     smooth_shift_geometry_about(source, selected, p, weights, origin)
 }
 
-/// Smooth Shift with Scale about `pivot` (see [`SmoothShiftPivot`]).
-pub fn smooth_shift_geometry_about(
+/// The input checks; the polygons to shift (all of them with nothing
+/// selected).
+fn check_input(
     source: &Mesh,
     selected: &[u32],
     p: SmoothShiftParameters,
     weights: Option<&[f64]>,
-    pivot: SmoothShiftPivot,
-) -> Result<SmoothShiftResult> {
+) -> Result<BTreeSet<usize>> {
     source.validate()?;
     source.require_surface_elements()?;
     p.validate()?;
@@ -134,7 +134,6 @@ pub fn smooth_shift_geometry_about(
     }
 
     source.require_disjoint_exception_component(selected)?;
-    let nothing_selected = selected.is_empty();
     let chosen: BTreeSet<usize> = if selected.is_empty() {
         (0..source.faces.len()).collect()
     } else {
@@ -153,27 +152,120 @@ pub fn smooth_shift_geometry_about(
     {
         return Err("Invalid Smooth Shift falloff weights".into());
     }
-    // Edge uses are read only for edges at the selection's points (walls and
-    // seeds), so only those are collected: a drag rebuilds this every frame.
-    let mut at_chosen = vec![false; source.vertices.len()];
-    for &f in &chosen {
-        for &v in &source.faces[f].vertices {
-            at_chosen[v as usize] = true;
-        }
+    Ok(chosen)
+}
+
+/// A point's position by (polygon, point): polygons that don't shift
+/// together move their own copy.
+type CornerPoints = BTreeMap<(usize, u32), DVec3>;
+
+fn root(c: &[usize], mut i: usize) -> usize {
+    while c[i] != i {
+        i = c[i];
     }
-    let mut incident = vec![Vec::new(); source.vertices.len()];
-    let mut uses: BTreeMap<_, Vec<(usize, usize)>> = BTreeMap::new();
-    for (fi, f) in source.faces.iter().enumerate() {
-        for (ci, &v) in f.vertices.iter().enumerate() {
-            incident[v as usize].push((fi, ci));
-            let w = f.vertices[(ci + 1) % f.vertices.len()];
-            if at_chosen[v as usize] || at_chosen[w as usize] {
-                uses.entry(edge_key(v, w)).or_default().push((fi, ci));
+    i
+}
+
+/// The mesh being shifted and what every stage reads from it.
+struct Shift<'a> {
+    source: &'a Mesh,
+    p: SmoothShiftParameters,
+    weights: Option<&'a [f64]>,
+    /// The polygons to shift.
+    chosen: BTreeSet<usize>,
+    /// The polygon corners at each point.
+    incident: Vec<Vec<(usize, usize)>>,
+    /// The polygon corners that start each edge at the selection's points.
+    uses: BTreeMap<(u32, u32), Vec<(usize, usize)>>,
+    normals: Vec<DVec3>,
+    /// The cosine two polygon normals must exceed to shift together.
+    threshold: f64,
+    /// Union-find over points joined by a chosen polygon.
+    components: Vec<usize>,
+    /// See `point_fans`.
+    fan: BTreeMap<(usize, u32), usize>,
+}
+
+/// Scale's centre for each source point (see `SmoothShiftPivot`).
+struct Centres {
+    pivot: SmoothShiftPivot,
+    /// One centre for every point, when there is one.
+    single: Option<DVec3>,
+    /// `Local`: each piece's centre, by its component root.
+    piece_centres: BTreeMap<usize, DVec3>,
+    tolerance: f64,
+}
+
+/// The output polygons before corner holes are filled.
+struct Walls {
+    faces: Vec<OutputFace>,
+    mixed_walls: Vec<(usize, Vec<u32>)>,
+    virtual_strips: Vec<Vec<u32>>,
+}
+
+impl<'a> Shift<'a> {
+    fn new(
+        source: &'a Mesh,
+        p: SmoothShiftParameters,
+        weights: Option<&'a [f64]>,
+        chosen: BTreeSet<usize>,
+    ) -> Self {
+        // Edge uses are read only for edges at the selection's points (walls and
+        // seeds), so only those are collected: a drag rebuilds this every frame.
+        let mut at_chosen = vec![false; source.vertices.len()];
+        for &f in &chosen {
+            for &v in &source.faces[f].vertices {
+                at_chosen[v as usize] = true;
             }
         }
+        let mut incident = vec![Vec::new(); source.vertices.len()];
+        let mut uses: BTreeMap<_, Vec<(usize, usize)>> = BTreeMap::new();
+        for (fi, f) in source.faces.iter().enumerate() {
+            for (ci, &v) in f.vertices.iter().enumerate() {
+                incident[v as usize].push((fi, ci));
+                let w = f.vertices[(ci + 1) % f.vertices.len()];
+                if at_chosen[v as usize] || at_chosen[w as usize] {
+                    uses.entry(edge_key(v, w)).or_default().push((fi, ci));
+                }
+            }
+        }
+        let normals: Vec<_> = (0..source.faces.len()).map(|i| source.normal(i)).collect();
+        let threshold = if p.angle.rem_euclid(360.) == 90. || p.angle.rem_euclid(360.) == 270. {
+            0.
+        } else {
+            p.angle.to_radians().cos()
+        };
+        // Components prohibit welding coincident disconnected islands, including s=0.
+        let mut components: Vec<usize> = (0..source.vertices.len()).collect();
+        for &f in &chosen {
+            let vs = &source.faces[f].vertices;
+            for &v in &vs[1..] {
+                let a = root(&components, vs[0] as usize);
+                let b = root(&components, v as usize);
+                components[b] = a;
+            }
+        }
+        // GitHub #90: polygons that meet at a point but share no edge there (a
+        // bow tie) each shift their own copy of it. Sharing one copy put four
+        // side walls on the edge from the point to its copy.
+        let fan = point_fans(source, &incident, &at_chosen);
+        Self {
+            source,
+            p,
+            weights,
+            chosen,
+            incident,
+            uses,
+            normals,
+            threshold,
+            components,
+            fan,
+        }
     }
-    let normals: Vec<_> = (0..source.faces.len()).map(|i| source.normal(i)).collect();
-    let local = |fi: usize, ci: usize| -> Result<(DVec3, f64)> {
+
+    /// A polygon corner's direction and angle.
+    fn local(&self, fi: usize, ci: usize) -> Result<(DVec3, f64)> {
+        let (source, normals) = (self.source, &self.normals);
         let f = &source.faces[fi];
         let n = f.vertices.len();
         let v = source.vertices[f.vertices[ci] as usize];
@@ -190,17 +282,21 @@ pub fn smooth_shift_geometry_about(
             c = -c;
         }
         Ok((c, a.dot(b).clamp(-1., 1.).acos()))
-    };
-    let threshold = if p.angle.rem_euclid(360.) == 90. || p.angle.rem_euclid(360.) == 270. {
-        0.
-    } else {
-        p.angle.to_radians().cos()
-    };
-    let response = |fi: usize, v: u32| -> Result<DVec3> {
+    }
+
+    /// The direction (and, with Sharp, length) polygon `fi` moves point `v`.
+    fn response(&self, fi: usize, v: u32) -> Result<DVec3> {
+        let (p, threshold) = (self.p, self.threshold);
+        let (incident, normals) = (&self.incident, &self.normals);
         let mut sum = DVec3::ZERO;
         for &(g, c) in &incident[v as usize] {
             if g == fi || normals[fi].dot(normals[g]) > threshold {
-                sum += normals[g] * if p.angle_weight { local(g, c)?.1 } else { 1. };
+                sum += normals[g]
+                    * if p.angle_weight {
+                        self.local(g, c)?.1
+                    } else {
+                        1.
+                    };
             }
         }
         let u = unit(sum, "canceling face directions")?;
@@ -223,8 +319,10 @@ pub fn smooth_shift_geometry_about(
             return Err("Smooth Shift: Sharp is undefined at a corner; nothing changed".into());
         }
         Ok(u / divisor)
-    };
-    let seed = |v: u32| -> usize {
+    }
+
+    fn seed(&self, v: u32) -> usize {
+        let (source, incident, uses) = (self.source, &self.incident, &self.uses);
         incident[v as usize]
             .iter()
             .find(|&&(f, c)| {
@@ -233,159 +331,156 @@ pub fn smooth_shift_geometry_about(
             })
             .unwrap_or(&incident[v as usize][0])
             .0
-    };
-    let mut out = source.clone();
-    out.faces.clear();
-    out.uv_maps.clear();
-    out.attributes = Default::default();
-    out.attributes.normal_map_order = source.attributes.normal_map_order.clone();
-    let mut origins: Vec<u32> = (0..source.vertices.len() as u32).collect();
-    // Components prohibit welding coincident disconnected islands, including s=0.
-    let mut components: Vec<usize> = (0..source.vertices.len()).collect();
-    fn root(c: &[usize], mut i: usize) -> usize {
-        while c[i] != i {
-            i = c[i];
-        }
-        i
     }
-    for &f in &chosen {
-        let vs = &source.faces[f].vertices;
-        for &v in &vs[1..] {
-            let a = root(&components, vs[0] as usize);
-            let b = root(&components, v as usize);
-            components[b] = a;
-        }
-    }
-    // GitHub #90: polygons that meet at a point but share no edge there (a
-    // bow tie) each shift their own copy of it. Sharing one copy put four
-    // side walls on the edge from the point to its copy.
-    let fan = point_fans(source, &incident, &at_chosen);
-    let mut generated: BTreeMap<(usize, usize, [u64; 3]), u32> = BTreeMap::new();
-    let mut caps = BTreeMap::new();
-    let mut source_donor = vec![None; source.vertices.len()];
-    for &fi in &chosen {
-        for (ci, &v) in source.faces[fi].vertices.iter().enumerate() {
-            source_donor[v as usize].get_or_insert((fi, ci));
-        }
-    }
-    // Scale acts about `pivot` (`SmoothShiftPivot`), below.
-    let mut shifted = BTreeMap::new();
-    for &fi in &chosen {
-        for &v in &source.faces[fi].vertices {
-            let q = source.vertices[v as usize]
-                + if p.both_sides { 0.5 } else { 1. }
-                    * p.offset
-                    * weights.map_or(1., |w| w[v as usize])
-                    * response(fi, v)?;
-            shifted.insert((fi, v), q);
-        }
-    }
-    let mut back = BTreeMap::new();
-    if p.both_sides {
-        for (v, d) in source_donor.iter().enumerate() {
-            if d.is_some() {
-                let w = weights.map_or(1., |w| w[v]);
-                let q =
-                    source.vertices[v] - 0.5 * p.offset * w * response(seed(v as u32), v as u32)?;
-                back.insert(v, q);
+
+    /// Where Offset alone puts each chosen polygon's points and, with Both
+    /// Sides, the back copies.
+    fn shifted_points(&self) -> Result<(CornerPoints, BTreeMap<usize, DVec3>)> {
+        let (source, p, weights, chosen) = (self.source, self.p, self.weights, &self.chosen);
+        let mut source_donor = vec![None; source.vertices.len()];
+        for &fi in chosen {
+            for (ci, &v) in source.faces[fi].vertices.iter().enumerate() {
+                source_donor[v as usize].get_or_insert((fi, ci));
             }
         }
-    }
-    // Scale's centre for each source point (see `SmoothShiftPivot`).
-    let box_middle = |points: &mut dyn Iterator<Item = DVec3>| {
-        let (low, high) = points.fold(
-            (DVec3::splat(f64::INFINITY), DVec3::splat(f64::NEG_INFINITY)),
-            |(l, h), q| (l.min(q), h.max(q)),
-        );
-        if low.is_finite() && high.is_finite() {
-            (low + high) * 0.5
-        } else {
-            DVec3::ZERO
+        let mut shifted = BTreeMap::new();
+        for &fi in chosen {
+            for &v in &source.faces[fi].vertices {
+                let q = source.vertices[v as usize]
+                    + if p.both_sides { 0.5 } else { 1. }
+                        * p.offset
+                        * weights.map_or(1., |w| w[v as usize])
+                        * self.response(fi, v)?;
+                shifted.insert((fi, v), q);
+            }
         }
-    };
-    let all_box = || box_middle(&mut shifted.values().chain(back.values()).copied());
-    // C-BORDER (AC-RULES v6), as the transform tools' Selection Border:
-    // the points of the edges the selection shares with other polygons.
-    let border_of_selection =
-        || crate::selection_axes::border_points(source, chosen.iter().copied());
-    // ACS-01 (pivot_service::half_points): the half a Symmetry centre is
-    // measured on, by the side each shifted point started on.
-    let pivot = match pivot {
-        SmoothShiftPivot::HalfBox(symmetry) | SmoothShiftPivot::HalfBorder(symmetry) => {
-            let starts: Vec<u32> = shifted.keys().map(|&(_, v)| v).collect();
-            let border: Vec<u32> = matches!(pivot, SmoothShiftPivot::HalfBorder(_))
-                .then(border_of_selection)
-                .unwrap_or_default()
-                .into_iter()
-                .collect();
-            // S-01 picks the half among the border's points, or among all
-            // the shifted points when the selection has no border.
-            let from = if border.is_empty() { &starts } else { &border };
-            let half: BTreeSet<u32> = crate::pivot_service::half_points(source, from, symmetry)
-                .into_iter()
-                .collect();
-            let at = box_middle(
-                &mut shifted
-                    .iter()
-                    .filter(|((_, v), _)| half.contains(v))
-                    .map(|(_, &q)| q),
+        let mut back = BTreeMap::new();
+        if p.both_sides {
+            for (v, d) in source_donor.iter().enumerate() {
+                if d.is_some() {
+                    let w = weights.map_or(1., |w| w[v]);
+                    let q = source.vertices[v]
+                        - 0.5 * p.offset * w * self.response(self.seed(v as u32), v as u32)?;
+                    back.insert(v, q);
+                }
+            }
+        }
+        Ok((shifted, back))
+    }
+
+    fn centres(
+        &self,
+        pivot: SmoothShiftPivot,
+        shifted: &CornerPoints,
+        back: &BTreeMap<usize, DVec3>,
+    ) -> Centres {
+        let (source, chosen, components) = (self.source, &self.chosen, &self.components);
+        // Scale's centre for each source point (see `SmoothShiftPivot`).
+        let box_middle = |points: &mut dyn Iterator<Item = DVec3>| {
+            let (low, high) = points.fold(
+                (DVec3::splat(f64::INFINITY), DVec3::splat(f64::NEG_INFINITY)),
+                |(l, h), q| (l.min(q), h.max(q)),
             );
-            SmoothShiftPivot::Point {
-                at,
-                mirror: Some(symmetry),
-            }
-        }
-        other => other,
-    };
-    let mut piece_centres: BTreeMap<usize, DVec3> = BTreeMap::new();
-    let single = match pivot {
-        SmoothShiftPivot::SelectionBox => Some(all_box()),
-        SmoothShiftPivot::HalfBox(_) | SmoothShiftPivot::HalfBorder(_) => {
-            unreachable!("resolved to a point above")
-        }
-        SmoothShiftPivot::SelectionBorder => {
-            let border = border_of_selection();
-            Some(if border.is_empty() {
-                all_box()
+            if low.is_finite() && high.is_finite() {
+                (low + high) * 0.5
             } else {
-                box_middle(
+                DVec3::ZERO
+            }
+        };
+        let all_box = || box_middle(&mut shifted.values().chain(back.values()).copied());
+        // C-BORDER (AC-RULES v6), as the transform tools' Selection Border:
+        // the points of the edges the selection shares with other polygons.
+        let border_of_selection =
+            || crate::selection_axes::border_points(source, chosen.iter().copied());
+        // ACS-01 (pivot_service::half_points): the half a Symmetry centre is
+        // measured on, by the side each shifted point started on.
+        let pivot = match pivot {
+            SmoothShiftPivot::HalfBox(symmetry) | SmoothShiftPivot::HalfBorder(symmetry) => {
+                let starts: Vec<u32> = shifted.keys().map(|&(_, v)| v).collect();
+                let border: Vec<u32> = matches!(pivot, SmoothShiftPivot::HalfBorder(_))
+                    .then(border_of_selection)
+                    .unwrap_or_default()
+                    .into_iter()
+                    .collect();
+                // S-01 picks the half among the border's points, or among all
+                // the shifted points when the selection has no border.
+                let from = if border.is_empty() { &starts } else { &border };
+                let half: BTreeSet<u32> = crate::pivot_service::half_points(source, from, symmetry)
+                    .into_iter()
+                    .collect();
+                let at = box_middle(
                     &mut shifted
                         .iter()
-                        .filter(|((_, v), _)| border.contains(v))
+                        .filter(|((_, v), _)| half.contains(v))
                         .map(|(_, &q)| q),
-                )
-            })
-        }
-        SmoothShiftPivot::Point { mirror: None, at } => Some(at),
-        SmoothShiftPivot::Point {
-            mirror: Some(_), ..
-        } => None,
-        SmoothShiftPivot::Local => {
-            let mut boxes: BTreeMap<usize, (DVec3, DVec3)> = BTreeMap::new();
-            let points = shifted
-                .iter()
-                .map(|(&(_, v), &q)| (v as usize, q))
-                .chain(back.iter().map(|(&v, &q)| (v, q)));
-            for (v, q) in points {
-                let e = boxes
-                    .entry(root(&components, v))
-                    .or_insert((DVec3::splat(f64::INFINITY), DVec3::splat(f64::NEG_INFINITY)));
-                *e = (e.0.min(q), e.1.max(q));
+                );
+                SmoothShiftPivot::Point {
+                    at,
+                    mirror: Some(symmetry),
+                }
             }
-            piece_centres = boxes
-                .into_iter()
-                .map(|(r, (lo, hi))| (r, (lo + hi) * 0.5))
-                .collect();
-            None
+            other => other,
+        };
+        let mut piece_centres: BTreeMap<usize, DVec3> = BTreeMap::new();
+        let single = match pivot {
+            SmoothShiftPivot::SelectionBox => Some(all_box()),
+            SmoothShiftPivot::HalfBox(_) | SmoothShiftPivot::HalfBorder(_) => {
+                unreachable!("resolved to a point above")
+            }
+            SmoothShiftPivot::SelectionBorder => {
+                let border = border_of_selection();
+                Some(if border.is_empty() {
+                    all_box()
+                } else {
+                    box_middle(
+                        &mut shifted
+                            .iter()
+                            .filter(|((_, v), _)| border.contains(v))
+                            .map(|(_, &q)| q),
+                    )
+                })
+            }
+            SmoothShiftPivot::Point { mirror: None, at } => Some(at),
+            SmoothShiftPivot::Point {
+                mirror: Some(_), ..
+            } => None,
+            SmoothShiftPivot::Local => {
+                let mut boxes: BTreeMap<usize, (DVec3, DVec3)> = BTreeMap::new();
+                let points = shifted
+                    .iter()
+                    .map(|(&(_, v), &q)| (v as usize, q))
+                    .chain(back.iter().map(|(&v, &q)| (v, q)));
+                for (v, q) in points {
+                    let e = boxes
+                        .entry(root(components, v))
+                        .or_insert((DVec3::splat(f64::INFINITY), DVec3::splat(f64::NEG_INFINITY)));
+                    *e = (e.0.min(q), e.1.max(q));
+                }
+                piece_centres = boxes
+                    .into_iter()
+                    .map(|(r, (lo, hi))| (r, (lo + hi) * 0.5))
+                    .collect();
+                None
+            }
+        };
+        let tolerance = match pivot {
+            SmoothShiftPivot::Point {
+                mirror: Some(_), ..
+            } => crate::symmetry::match_tolerance(source),
+            _ => 0.,
+        };
+        Centres {
+            pivot,
+            single,
+            piece_centres,
+            tolerance,
         }
-    };
-    let tolerance = match pivot {
-        SmoothShiftPivot::Point {
-            mirror: Some(_), ..
-        } => crate::symmetry::match_tolerance(source),
-        _ => 0.,
-    };
-    let centre_of = |v: u32| -> DVec3 {
+    }
+
+    fn centre_of(&self, c: &Centres, v: u32) -> DVec3 {
+        let (source, components) = (self.source, &self.components);
+        let (single, pivot, tolerance) = (c.single, c.pivot, c.tolerance);
+        let piece_centres = &c.piece_centres;
         if let Some(c) = single {
             return c;
         }
@@ -405,225 +500,305 @@ pub fn smooth_shift_geometry_about(
                 }
             }
             _ => piece_centres
-                .get(&root(&components, v as usize))
+                .get(&root(components, v as usize))
                 .copied()
                 .unwrap_or(DVec3::ZERO),
         }
-    };
-    let scaled = |v: u32, q: DVec3| {
-        let center = centre_of(v);
+    }
+
+    fn scaled(&self, c: &Centres, v: u32, q: DVec3) -> DVec3 {
+        let p = self.p;
+        let center = self.centre_of(c, v);
         center + p.scale * (q - center)
-    };
-    for (&v, &q) in &back {
-        out.vertices[v] = scaled(v as u32, q);
     }
-    for &fi in &chosen {
-        let mut face = Vec::new();
-        for &v in &source.faces[fi].vertices {
-            let q = scaled(v, shifted[&(fi, v)]);
-            if !q.is_finite() {
-                return Err("Nonfinite Smooth Shift output".into());
-            }
-            let key = (
-                root(&components, v as usize),
-                fan.get(&(fi, v)).copied().unwrap_or(0),
-                q.to_array().map(|x| if x == 0. { 0 } else { x.to_bits() }),
-            );
-            let id = *generated.entry(key).or_insert_with(|| {
-                let id = out.vertices.len() as u32;
-                out.vertices.push(q);
-                origins.push(v);
-                id
-            });
-            face.push(id);
+
+    /// Moves the back copies and makes each chosen polygon's shifted cap
+    /// points; the cap of each polygon.
+    fn place_caps(
+        &self,
+        c: &Centres,
+        shifted: &CornerPoints,
+        back: &BTreeMap<usize, DVec3>,
+        out: &mut Mesh,
+        origins: &mut Vec<u32>,
+    ) -> Result<BTreeMap<usize, Vec<u32>>> {
+        let (source, chosen, components, fan) =
+            (self.source, &self.chosen, &self.components, &self.fan);
+        let mut generated: BTreeMap<(usize, usize, [u64; 3]), u32> = BTreeMap::new();
+        let mut caps = BTreeMap::new();
+        for (&v, &q) in back {
+            out.vertices[v] = self.scaled(c, v as u32, q);
         }
-        caps.insert(fi, face);
-    }
-    let mut faces = Vec::<OutputFace>::new();
-    let mut mixed_walls = Vec::new();
-    let mut virtual_strips = Vec::new();
-    let mut push = |owner: Option<usize>,
-                    corners: Vec<u32>,
-                    donors: Vec<Option<(usize, usize)>>,
-                    strip: bool,
-                    sel: bool,
-                    seed: usize| {
-        let (mut corners, mut donors) = (corners, donors);
-        if !sel {
-            let mut i = 0;
-            while corners.len() > 3 && i < corners.len() {
-                let j = (i + 1) % corners.len();
-                if corners[i] == corners[j] {
-                    corners.remove(i);
-                    donors.remove(i);
-                } else {
-                    i += 1;
+        for &fi in chosen {
+            let mut face = Vec::new();
+            for &v in &source.faces[fi].vertices {
+                let q = self.scaled(c, v, shifted[&(fi, v)]);
+                if !q.is_finite() {
+                    return Err("Nonfinite Smooth Shift output".into());
                 }
+                let key = (
+                    root(components, v as usize),
+                    fan.get(&(fi, v)).copied().unwrap_or(0),
+                    q.to_array().map(|x| if x == 0. { 0 } else { x.to_bits() }),
+                );
+                let id = *generated.entry(key).or_insert_with(|| {
+                    let id = out.vertices.len() as u32;
+                    out.vertices.push(q);
+                    origins.push(v);
+                    id
+                });
+                face.push(id);
             }
+            caps.insert(fi, face);
         }
-        faces.push(OutputFace {
-            owner,
-            corners,
-            donors,
-            strip,
-            selected: sel,
-            seed,
-        });
-    };
-    for (fi, f) in source.faces.iter().enumerate() {
-        let ds: Vec<_> = (0..f.vertices.len()).map(|c| Some((fi, c))).collect();
-        if chosen.contains(&fi) {
-            push(Some(fi), caps[&fi].clone(), ds.clone(), false, true, fi);
-            if p.thicken {
-                let mut vs = f.vertices.clone();
-                let mut ds = ds;
-                vs[1..].reverse();
-                ds[1..].reverse();
-                push(Some(fi), vs, ds, false, false, fi);
-            }
-        } else {
-            push(Some(fi), f.vertices.clone(), ds, false, false, fi);
-        }
+        Ok(caps)
     }
-    for (&(a, b), inc) in &uses {
-        let chosen_inc: Vec<_> = inc
-            .iter()
-            .copied()
-            .filter(|(f, _)| chosen.contains(f))
-            .collect();
-        if chosen_inc.is_empty() {
-            continue;
+
+    /// The caps, the untouched polygons and the walls and strips between them.
+    fn wall_faces(&self, caps: &BTreeMap<usize, Vec<u32>>) -> Walls {
+        let (source, p, chosen, uses) = (self.source, self.p, &self.chosen, &self.uses);
+        let mut faces = Vec::<OutputFace>::new();
+        let mut mixed_walls = Vec::new();
+        let mut virtual_strips = Vec::new();
+        for (fi, f) in source.faces.iter().enumerate() {
+            let ds: Vec<_> = (0..f.vertices.len()).map(|c| Some((fi, c))).collect();
+            if chosen.contains(&fi) {
+                push_face(
+                    &mut faces,
+                    Some(fi),
+                    caps[&fi].clone(),
+                    ds.clone(),
+                    false,
+                    true,
+                    fi,
+                );
+                if p.thicken {
+                    let mut vs = f.vertices.clone();
+                    let mut ds = ds;
+                    vs[1..].reverse();
+                    ds[1..].reverse();
+                    push_face(&mut faces, Some(fi), vs, ds, false, false, fi);
+                }
+            } else {
+                push_face(
+                    &mut faces,
+                    Some(fi),
+                    f.vertices.clone(),
+                    ds,
+                    false,
+                    false,
+                    fi,
+                );
+            }
         }
-        let (f, c) = chosen_inc[0];
-        let vs = &source.faces[f].vertices;
-        let next = (c + 1) % vs.len();
-        let va = vs[c];
-        let vb = vs[next];
-        let ca = caps[&f][c];
-        let cb = caps[&f][next];
-        let ds = vec![Some((f, next)), Some((f, c)), Some((f, c)), Some((f, next))];
-        if chosen_inc.len() == 1 {
-            push(Some(f), vec![cb, ca, va, vb], ds, false, false, f);
-        } else {
-            let (g, j) = chosen_inc[1];
-            let gv = &source.faces[g].vertices;
-            let k = (j + 1) % gv.len();
-            let ga = caps[&g][if gv[j] == va { j } else { k }];
-            let gb = caps[&g][if gv[j] == vb { j } else { k }];
-            let ty = |f: usize| {
-                source
-                    .attributes
-                    .representations
-                    .get(f)
-                    .copied()
-                    .unwrap_or(PolygonRepresentation::Face)
-            };
-            if ty(f) != ty(g) {
-                mixed_walls.push((f, vec![cb, ca, va, vb]));
-                virtual_strips.push(vec![cb, ca, ga, gb]);
-                push(Some(f), vec![cb, ca, va, vb], ds.clone(), false, false, f);
-                let mut v = vec![cb, ca, va, vb];
-                let mut d = ds;
-                v[1..].reverse();
-                d[1..].reverse();
-                push(Some(f), v, d, false, false, f);
-            } else if ca != ga || cb != gb {
-                let mut v = vec![cb, ca, ga, gb];
-                let mut d = ds;
-                let mut i = 0;
-                while v.len() > 2 && i < v.len() {
-                    let j = (i + 1) % v.len();
-                    if v[i] == v[j] {
-                        v.remove(i);
-                        d.remove(i);
-                    } else {
-                        i += 1;
+        for (&(a, b), inc) in uses {
+            let chosen_inc: Vec<_> = inc
+                .iter()
+                .copied()
+                .filter(|(f, _)| chosen.contains(f))
+                .collect();
+            if chosen_inc.is_empty() {
+                continue;
+            }
+            let (f, c) = chosen_inc[0];
+            let vs = &source.faces[f].vertices;
+            let next = (c + 1) % vs.len();
+            let va = vs[c];
+            let vb = vs[next];
+            let ca = caps[&f][c];
+            let cb = caps[&f][next];
+            let ds = vec![Some((f, next)), Some((f, c)), Some((f, c)), Some((f, next))];
+            if chosen_inc.len() == 1 {
+                push_face(
+                    &mut faces,
+                    Some(f),
+                    vec![cb, ca, va, vb],
+                    ds,
+                    false,
+                    false,
+                    f,
+                );
+            } else {
+                let (g, j) = chosen_inc[1];
+                let gv = &source.faces[g].vertices;
+                let k = (j + 1) % gv.len();
+                let ga = caps[&g][if gv[j] == va { j } else { k }];
+                let gb = caps[&g][if gv[j] == vb { j } else { k }];
+                let ty = |f: usize| {
+                    source
+                        .attributes
+                        .representations
+                        .get(f)
+                        .copied()
+                        .unwrap_or(PolygonRepresentation::Face)
+                };
+                if ty(f) != ty(g) {
+                    mixed_walls.push((f, vec![cb, ca, va, vb]));
+                    virtual_strips.push(vec![cb, ca, ga, gb]);
+                    push_face(
+                        &mut faces,
+                        Some(f),
+                        vec![cb, ca, va, vb],
+                        ds.clone(),
+                        false,
+                        false,
+                        f,
+                    );
+                    let mut v = vec![cb, ca, va, vb];
+                    let mut d = ds;
+                    v[1..].reverse();
+                    d[1..].reverse();
+                    push_face(&mut faces, Some(f), v, d, false, false, f);
+                } else if ca != ga || cb != gb {
+                    let mut v = vec![cb, ca, ga, gb];
+                    let mut d = ds;
+                    let mut i = 0;
+                    while v.len() > 2 && i < v.len() {
+                        let j = (i + 1) % v.len();
+                        if v[i] == v[j] {
+                            v.remove(i);
+                            d.remove(i);
+                        } else {
+                            i += 1;
+                        }
+                    }
+                    if v.len() >= 3 {
+                        push_face(&mut faces, Some(f), v, d, true, true, f);
                     }
                 }
-                if v.len() >= 3 {
-                    push(Some(f), v, d, true, true, f);
+            }
+            let _ = (a, b);
+        }
+        Walls {
+            faces,
+            mixed_walls,
+            virtual_strips,
+        }
+    }
+
+    /// Fills the holes left at corners; every output polygon.
+    fn fill_corners(&self, walls: Walls, origins: &[u32]) -> Result<Vec<OutputFace>> {
+        let Walls {
+            mut faces,
+            mixed_walls,
+            virtual_strips,
+        } = walls;
+        // Unpaired same-origin side edges bound precisely the residual corner holes.
+        let mut boundary: BTreeMap<(u32, u32), Vec<(u32, u32)>> = BTreeMap::new();
+        for f in &faces {
+            if mixed_walls
+                .iter()
+                .any(|(o, v)| f.owner == Some(*o) && v.iter().all(|i| f.corners.contains(i)))
+            {
+                continue;
+            }
+            for i in 0..f.corners.len() {
+                let a = f.corners[i];
+                let b = f.corners[(i + 1) % f.corners.len()];
+                if a != b && origins[a as usize] == origins[b as usize] {
+                    boundary.entry(edge_key(a, b)).or_default().push((a, b));
                 }
             }
         }
-        let _ = (a, b);
-    }
-    // Unpaired same-origin side edges bound precisely the residual corner holes.
-    let mut boundary: BTreeMap<(u32, u32), Vec<(u32, u32)>> = BTreeMap::new();
-    for f in &faces {
-        if mixed_walls
-            .iter()
-            .any(|(o, v)| f.owner == Some(*o) && v.iter().all(|i| f.corners.contains(i)))
-        {
-            continue;
-        }
-        for i in 0..f.corners.len() {
-            let a = f.corners[i];
-            let b = f.corners[(i + 1) % f.corners.len()];
-            if a != b && origins[a as usize] == origins[b as usize] {
-                boundary.entry(edge_key(a, b)).or_default().push((a, b));
+        for vs in virtual_strips {
+            for i in 0..vs.len() {
+                let a = vs[i];
+                let b = vs[(i + 1) % vs.len()];
+                if a != b && origins[a as usize] == origins[b as usize] {
+                    boundary.entry(edge_key(a, b)).or_default().push((a, b));
+                }
             }
         }
-    }
-    for vs in virtual_strips {
-        for i in 0..vs.len() {
-            let a = vs[i];
-            let b = vs[(i + 1) % vs.len()];
-            if a != b && origins[a as usize] == origins[b as usize] {
-                boundary.entry(edge_key(a, b)).or_default().push((a, b));
+        let mut by_origin: BTreeMap<u32, Vec<(u32, u32)>> = BTreeMap::new();
+        for es in boundary.values() {
+            if es.len() == 1 {
+                let (a, b) = es[0];
+                by_origin
+                    .entry(origins[a as usize])
+                    .or_default()
+                    .push((b, a));
             }
         }
-    }
-    let mut by_origin: BTreeMap<u32, Vec<(u32, u32)>> = BTreeMap::new();
-    for es in boundary.values() {
-        if es.len() == 1 {
-            let (a, b) = es[0];
-            by_origin
-                .entry(origins[a as usize])
-                .or_default()
-                .push((b, a));
-        }
-    }
-    for (v, mut es) in by_origin {
-        while let Some((a, b)) = es.pop() {
-            let mut cycle = vec![a, b];
-            while *cycle.last().unwrap() != a {
-                let tail = *cycle.last().unwrap();
-                let Some(i) = es.iter().position(|&(x, _)| x == tail) else {
-                    return Err("Smooth Shift: the polygons around a corner are ambiguous".into());
+        for (v, mut es) in by_origin {
+            while let Some((a, b)) = es.pop() {
+                let mut cycle = vec![a, b];
+                while *cycle.last().unwrap() != a {
+                    let tail = *cycle.last().unwrap();
+                    let Some(i) = es.iter().position(|&(x, _)| x == tail) else {
+                        return Err(
+                            "Smooth Shift: the polygons around a corner are ambiguous".into()
+                        );
+                    };
+                    cycle.push(es.remove(i).1);
+                    if cycle.len() > 4097 {
+                        return Err("Corner fill limit".into());
+                    }
+                }
+                cycle.pop();
+                let anchor = if cycle.contains(&v) {
+                    v
+                } else {
+                    *cycle.iter().min().unwrap()
                 };
-                cycle.push(es.remove(i).1);
-                if cycle.len() > 4097 {
-                    return Err("Corner fill limit".into());
+                let start = cycle.iter().position(|&x| x == anchor).unwrap();
+                cycle.rotate_left(start);
+                if cycle.len() >= 3 {
+                    faces.push(OutputFace {
+                        owner: None,
+                        donors: vec![None; cycle.len()],
+                        corners: cycle,
+                        strip: false,
+                        selected: false,
+                        seed: self.seed(v),
+                    });
                 }
             }
-            cycle.pop();
-            let anchor = if cycle.contains(&v) {
-                v
+        }
+        Ok(faces)
+    }
+}
+
+/// Adds an output polygon, dropping repeated neighbouring corners of an
+/// unselected one.
+fn push_face(
+    faces: &mut Vec<OutputFace>,
+    owner: Option<usize>,
+    corners: Vec<u32>,
+    donors: Vec<Option<(usize, usize)>>,
+    strip: bool,
+    sel: bool,
+    seed: usize,
+) {
+    let (mut corners, mut donors) = (corners, donors);
+    if !sel {
+        let mut i = 0;
+        while corners.len() > 3 && i < corners.len() {
+            let j = (i + 1) % corners.len();
+            if corners[i] == corners[j] {
+                corners.remove(i);
+                donors.remove(i);
             } else {
-                *cycle.iter().min().unwrap()
-            };
-            let start = cycle.iter().position(|&x| x == anchor).unwrap();
-            cycle.rotate_left(start);
-            if cycle.len() >= 3 {
-                faces.push(OutputFace {
-                    owner: None,
-                    donors: vec![None; cycle.len()],
-                    corners: cycle,
-                    strip: false,
-                    selected: false,
-                    seed: seed(v),
-                });
+                i += 1;
             }
         }
     }
-    if p.thicken && p.offset < 0. {
-        for f in &mut faces {
-            if f.owner.is_none_or(|o| chosen.contains(&o)) {
-                f.corners[1..].reverse();
-                f.donors[1..].reverse();
-            }
-        }
-    }
+    faces.push(OutputFace {
+        owner,
+        corners,
+        donors,
+        strip,
+        selected: sel,
+        seed,
+    });
+}
+
+/// Writes the output polygons into `out`; the ones selected afterwards.
+fn write_faces(
+    source: &Mesh,
+    faces: &[OutputFace],
+    nothing_selected: bool,
+    out: &mut Mesh,
+) -> Vec<u32> {
     let mut selected = Vec::new();
     for (f, of) in faces.iter().enumerate() {
         let mut face = of.owner.map(|o| source.faces[o].clone()).unwrap_or(Face {
@@ -657,7 +832,11 @@ pub fn smooth_shift_geometry_about(
                 .and_then(|o| source.attributes.smoothing_labels.get(o).cloned().flatten()),
         );
     }
-    transfer(source, &mut out, &chosen, &caps, &origins, &faces)?;
+    selected
+}
+
+/// Records degenerate polygons and the edges more than two polygons share.
+fn record_degenerate_and_seams(out: &mut Mesh) {
     // Degenerate repeated cycles are explicit output, never an implicit cleanup.
     for f in 0..out.faces.len() {
         if out.normal(f) == DVec3::ZERO
@@ -686,6 +865,41 @@ pub fn smooth_shift_geometry_about(
                 .insert(format!("{a}:{b}"), u);
         }
     }
+}
+
+/// Smooth Shift with Scale about `pivot` (see [`SmoothShiftPivot`]).
+pub fn smooth_shift_geometry_about(
+    source: &Mesh,
+    selected: &[u32],
+    p: SmoothShiftParameters,
+    weights: Option<&[f64]>,
+    pivot: SmoothShiftPivot,
+) -> Result<SmoothShiftResult> {
+    let chosen = check_input(source, selected, p, weights)?;
+    let nothing_selected = selected.is_empty();
+    let s = Shift::new(source, p, weights, chosen);
+    let mut out = source.clone();
+    out.faces.clear();
+    out.uv_maps.clear();
+    out.attributes = Default::default();
+    out.attributes.normal_map_order = source.attributes.normal_map_order.clone();
+    let mut origins: Vec<u32> = (0..source.vertices.len() as u32).collect();
+    let (shifted, back) = s.shifted_points()?;
+    let centres = s.centres(pivot, &shifted, &back);
+    let caps = s.place_caps(&centres, &shifted, &back, &mut out, &mut origins)?;
+    let mut faces = s.fill_corners(s.wall_faces(&caps), &origins)?;
+    let chosen = &s.chosen;
+    if p.thicken && p.offset < 0. {
+        for f in &mut faces {
+            if f.owner.is_none_or(|o| chosen.contains(&o)) {
+                f.corners[1..].reverse();
+                f.donors[1..].reverse();
+            }
+        }
+    }
+    let selected = write_faces(source, &faces, nothing_selected, &mut out);
+    transfer(source, &mut out, chosen, &caps, &origins, &faces)?;
+    record_degenerate_and_seams(&mut out);
     compact(source, &mut out);
     out.validate()?;
     Ok(SmoothShiftResult {
@@ -893,6 +1107,42 @@ fn remap<T: Clone + PartialEq>(
     let _ = out;
     (points, maps, seam)
 }
+
+/// `transfer`'s vertex normal maps: each output corner takes its source
+/// corner's normal, or its point's where the corner has none.
+fn transfer_normal_maps(
+    source: &Mesh,
+    out: &mut Mesh,
+    chosen: &BTreeSet<usize>,
+    caps: &BTreeMap<usize, Vec<u32>>,
+    origins: &[u32],
+    faces: &[OutputFace],
+) {
+    for (name, map) in &source.attributes.corner_normals {
+        let (points, mut maps, _) = remap(
+            source,
+            out,
+            chosen,
+            caps,
+            origins,
+            faces,
+            &BTreeMap::new(),
+            &crate::normal_rows_to_options(map),
+            false,
+        );
+        for (fi, f) in faces.iter().enumerate() {
+            for (ci, &v) in f.corners.iter().enumerate() {
+                if maps[fi][ci].is_none() {
+                    maps[fi][ci] = points.get(&v).copied();
+                }
+            }
+        }
+        out.attributes
+            .corner_normals
+            .insert(name.clone(), crate::normal_rows_from_options(maps));
+    }
+}
+
 fn transfer(
     source: &Mesh,
     out: &mut Mesh,
@@ -1019,27 +1269,7 @@ fn transfer(
         }
         out.attributes.uv_records.insert(name.clone(), result);
     }
-    for (name, map) in &a.corner_normals {
-        let (points, mut maps, _) = remap(
-            source,
-            out,
-            chosen,
-            caps,
-            origins,
-            faces,
-            &BTreeMap::new(),
-            map,
-            false,
-        );
-        for (fi, f) in faces.iter().enumerate() {
-            for (ci, &v) in f.corners.iter().enumerate() {
-                if maps[fi][ci].is_none() {
-                    maps[fi][ci] = points.get(&v).copied();
-                }
-            }
-        }
-        out.attributes.corner_normals.insert(name.clone(), maps);
-    }
+    transfer_normal_maps(source, out, chosen, caps, origins, faces);
     for name in a
         .point_weights
         .keys()

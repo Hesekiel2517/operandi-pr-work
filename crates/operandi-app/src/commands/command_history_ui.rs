@@ -6,14 +6,16 @@
 //! opens the tabs (HIS-01). It is also a panel kind (`PanelKind::
 //! CommandHistory`) any panel group can show. Every list is the shared
 //! tree list (UIC-130); each tab's F toggle is the list's search row
-//! (UIC-40). The Scripts tab, Map Command to Key, Macro from History and
-//! Fire Again wait for their stages and aren't shown.
-use super::*;
+//! (UIC-40). A row's right-click menu offers Map Command to Key (UIC-230,
+//! IM-30): the Input Map's Add Key form for that line. The Scripts tab,
+//! Macro from History and Fire Again wait for their stages and aren't
+//! shown.
 use crate::command_history::Tab;
 use crate::tree_list::{
     self, Cell, Column, DropAt, RowIcon, Selected, TreeEvent, TreeHooks, TreeRow, TreeSpec,
     TreeState,
 };
+use crate::*;
 use operandi_core::command_registry::{self, Area, COMMANDS};
 use operandi_core::{CommandClass, CommandRecord, Source};
 use std::collections::{BTreeSet, HashMap};
@@ -31,7 +33,7 @@ const DIVIDER: f32 = 4.;
 const TABS: f32 = 20.;
 
 /// Rows of the Undos tab (HIS-10..14).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum UndoKey {
     /// `editor.undo[i]`.
     Step(usize),
@@ -44,7 +46,7 @@ pub enum UndoKey {
 }
 
 /// Rows of the Commands tab (HIS-30).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum CommandKey {
     Area(usize),
     Entry(usize),
@@ -64,12 +66,27 @@ pub struct HistoryTrees {
     pub selected_command: Option<CommandKey>,
 }
 
-/// Value cells drawn as plain text (the tree list's custom cells).
+/// Value cells drawn as plain text (the tree list's custom cells), and
+/// the rows' Map Command to Key menu.
 struct TextCells<K> {
     text: HashMap<(K, usize), String>,
+    /// Rows whose menu offers Map Command to Key.
+    mappable: BTreeSet<K>,
+    /// The row whose Map Command to Key was chosen this frame.
+    map_to_key: Option<K>,
 }
 
-impl<K: Copy + Eq + std::hash::Hash> TreeHooks<K> for TextCells<K> {
+impl<K> TextCells<K> {
+    fn new() -> Self {
+        Self {
+            text: HashMap::new(),
+            mappable: BTreeSet::new(),
+            map_to_key: None,
+        }
+    }
+}
+
+impl<K: Copy + Eq + Ord + std::hash::Hash> TreeHooks<K> for TextCells<K> {
     fn cell(&mut self, ui: &mut Ui, column: usize, key: K, rect: Rect) {
         if let Some(t) = self.text.get(&(key, column)) {
             // Cut-off text shows in full on hover (the list's last column
@@ -82,6 +99,21 @@ impl<K: Copy + Eq + std::hash::Hash> TreeHooks<K> for TextCells<K> {
                 FontId::proportional(11.),
                 theme::weak_text(),
             );
+        }
+    }
+
+    fn has_row_menu(&self, key: K) -> bool {
+        self.mappable.contains(&key)
+    }
+
+    fn row_menu(&mut self, ui: &mut Ui, key: K, _rename: &mut dyn FnMut()) {
+        if ui
+            .button("Map Command to Key…")
+            .on_hover_text("Give this line a key in the Input Map (it starts at Anywhere)")
+            .clicked()
+        {
+            self.map_to_key = Some(key);
+            ui.close();
         }
     }
 }
@@ -120,7 +152,7 @@ fn source_label(source: Source) -> &'static str {
 impl Operandi {
     /// The right column's bottom: the divider, the open panel (when
     /// dragged open) and the command entry (HIS-01, HIS-02).
-    pub(super) fn command_history_dock(&mut self, ui: &mut Ui) {
+    pub(crate) fn command_history_dock(&mut self, ui: &mut Ui) {
         let width = ui.available_width();
         let (divider, response) =
             ui.allocate_exact_size(vec2(width, DIVIDER), Sense::click_and_drag());
@@ -174,12 +206,12 @@ impl Operandi {
     }
 
     /// The space the dock takes under the column's panels.
-    pub(super) fn command_history_reserved(&self) -> f32 {
+    pub(crate) fn command_history_reserved(&self) -> f32 {
         ENTRY_HEIGHT + self.history.open_height
     }
 
     /// The panel as a panel group's tab: tabs above, entry at the bottom.
-    pub(super) fn command_history_panel(&mut self, ui: &mut Ui, rect: Rect) {
+    pub(crate) fn command_history_panel(&mut self, ui: &mut Ui, rect: Rect) {
         let lists = Rect::from_min_max(rect.min, pos2(rect.max.x, rect.max.y - ENTRY_HEIGHT));
         let mut child = ui.new_child(
             UiBuilder::new()
@@ -249,9 +281,7 @@ impl Operandi {
         };
         tree_list::tool_row(ui, &mut trees.undos, true, |_, _| {});
         let mut rows = Vec::new();
-        let mut cells = TextCells {
-            text: HashMap::new(),
-        };
+        let mut cells = TextCells::new();
         let steps: Vec<(bool, usize, &operandi_core::Checkpoint)> = self
             .editor
             .history
@@ -418,6 +448,7 @@ impl Operandi {
             &mut editors,
         );
         self.text_editors = editors;
+        self.record_map_to_key(cells.map_to_key, true);
         self.record_events(events, true);
     }
 
@@ -446,7 +477,20 @@ impl Operandi {
             &mut editors,
         );
         self.text_editors = editors;
+        self.record_map_to_key(cells.map_to_key, false);
         self.record_events(events, false);
+    }
+
+    /// Map Command to Key on a History or Results row (UIC-230).
+    fn record_map_to_key(&mut self, row: Option<usize>, history: bool) {
+        let log = if history {
+            &self.history.log
+        } else {
+            &self.history.results
+        };
+        if let Some(line) = row.and_then(|i| log.records.get(i)).map(|r| r.line.clone()) {
+            self.map_command_to_key(&line);
+        }
     }
 
     fn record_events(&mut self, events: Vec<TreeEvent<usize>>, history: bool) {
@@ -499,9 +543,7 @@ impl Operandi {
         tree_list::tool_row(ui, &mut trees.commands, true, |_, _| {});
         let searching = trees.commands.search.active();
         let mut rows = Vec::new();
-        let mut cells = TextCells {
-            text: HashMap::new(),
-        };
+        let mut cells = TextCells::new();
         for (a, area) in Area::ALL.iter().enumerate() {
             let key = CommandKey::Area(a);
             let open = searching || trees.open_areas.contains(&a);
@@ -522,6 +564,7 @@ impl Operandi {
                 row.selected = selected(trees.selected_command == Some(key));
                 row.cells[1] = Cell::Custom;
                 cells.text.insert((key, 1), entry.help.into());
+                cells.mappable.insert(key);
                 rows.push(row);
             }
         }
@@ -535,6 +578,9 @@ impl Operandi {
             &mut editors,
         );
         self.text_editors = editors;
+        if let Some(CommandKey::Entry(i)) = cells.map_to_key {
+            self.map_command_to_key(COMMANDS[i].name);
+        }
         for event in events {
             match event {
                 TreeEvent::Click {
@@ -635,9 +681,7 @@ fn record_rows(
     picked: Option<usize>,
 ) -> (Vec<TreeRow<usize>>, TextCells<usize>) {
     let mut rows = Vec::with_capacity(records.len());
-    let mut cells = TextCells {
-        text: HashMap::new(),
-    };
+    let mut cells = TextCells::new();
     for (i, r) in records.iter().enumerate() {
         let mut row = TreeRow::new(i, 0, r.line.clone(), spec.columns.len());
         row.icon = class_letter(r.class, false);
@@ -658,6 +702,7 @@ fn record_rows(
         }
         row.cells[1] = Cell::Custom;
         row.cells[2] = Cell::Custom;
+        cells.mappable.insert(i);
         cells.text.insert((i, 1), source_label(r.source).into());
         cells.text.insert(
             (i, 2),

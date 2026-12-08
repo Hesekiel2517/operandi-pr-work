@@ -121,11 +121,9 @@ fn frames_tick(rate: FrameRate, f: f64) -> Tick {
     if f < 0. { Tick(-t.0) } else { t }
 }
 
-/// The handler of every animation entry (`Entry::json.run`).
-pub fn run(e: &mut Editor, name: &str, a: &Args) -> Out {
-    let rate = e.scene.time.rate;
+/// Time, channel and key selection, and the clipboard for channels. Returns whether `name` was one of them.
+fn time_commands(e: &mut Editor, name: &str, a: &Args) -> Result<bool, String> {
     match name {
-        // ---------------------------------------------------- time (UI)
         "operandi.time.set" => {
             let t = time_arg(e, a)?.ok_or("Give frame: or time:")?;
             e.set_current_time(t, false)?;
@@ -169,6 +167,11 @@ pub fn run(e: &mut Editor, name: &str, a: &Args) -> Out {
         }
         "operandi.channel.select" => {
             let add = flag(a, "add")?.unwrap_or(false);
+            // #133: a range or sweep of rows, all selected (no toggling).
+            if let Some(list) = channels_arg(a)? {
+                e.select_channels(&list, add);
+                return Ok(true);
+            }
             match text(a, "channel") {
                 None | Some("none") => e.select_channel(None, add),
                 Some(k) => e.select_channel(Some(ChannelKey::parse(k)?), add),
@@ -176,14 +179,22 @@ pub fn run(e: &mut Editor, name: &str, a: &Args) -> Out {
         }
         "operandi.channel.copy" => {
             let list = channels_or_selected(e, a)?;
-            e.copy_channels(&list)?;
+            let n = e.copy_channels(&list)?;
+            e.anim.note = Some(format!(
+                "Copied {n} channel{}",
+                if n == 1 { "" } else { "s" }
+            ));
         }
         "operandi.channel.paste" => {
             let list = match channels_arg(a)? {
                 Some(list) => list,
-                None => e.anim.selected_channels.iter().cloned().collect(),
+                // #133: the selected channels of the selected items, so a
+                // channel selection left on the copied item doesn't take
+                // the paste after another item is selected.
+                None => e.selected_channels_on_selected_items(),
             };
             e.paste_channels(&list)?;
+            e.anim.note = Some("Pasted channels".into());
         }
         "operandi.key.select" => {
             let how = match text(a, "mode").unwrap_or("replace") {
@@ -192,7 +203,7 @@ pub fn run(e: &mut Editor, name: &str, a: &Args) -> Out {
                 "remove" => KeySelect::Remove,
                 "clear" => {
                     e.anim.selected_keys.clear();
-                    return Ok(None);
+                    return Ok(true);
                 }
                 "all" => {
                     let all: Vec<(ChannelKey, Tick)> = e
@@ -205,7 +216,7 @@ pub fn run(e: &mut Editor, name: &str, a: &Args) -> Out {
                         })
                         .collect();
                     e.select_keys(all, KeySelect::Replace);
-                    return Ok(None);
+                    return Ok(true);
                 }
                 other => {
                     return Err(format!(
@@ -226,7 +237,14 @@ pub fn run(e: &mut Editor, name: &str, a: &Args) -> Out {
         "operandi.key.copy" => {
             e.copy_keys()?;
         }
-        // ---------------------------------------------------- keying
+        _ => return Ok(false),
+    }
+    Ok(true)
+}
+
+/// Keying. Returns whether `name` was one of them.
+fn keying_commands(e: &mut Editor, name: &str, a: &Args) -> Result<bool, String> {
+    match name {
         "operandi.key.set" => match channels_arg(a)? {
             Some(list) => {
                 e.key_channels(&list, "Set Key")?;
@@ -281,7 +299,15 @@ pub fn run(e: &mut Editor, name: &str, a: &Args) -> Out {
                 .ok_or_else(|| format!("mode is off, animated or all, not {word}"))?;
             e.set_auto_key(mode)?;
         }
-        // ---------------------------------------------------- key edits
+        _ => return Ok(false),
+    }
+    Ok(true)
+}
+
+/// Key edits. Returns whether `name` was one of them.
+fn key_edit_commands(e: &mut Editor, name: &str, a: &Args) -> Result<bool, String> {
+    let rate = e.scene.time.rate;
+    match name {
         "operandi.key.move" => {
             let f = number(a, "frames")?.ok_or("Give frames:")?;
             e.move_selected_keys(frames_tick(rate, f))?;
@@ -331,7 +357,15 @@ pub fn run(e: &mut Editor, name: &str, a: &Args) -> Out {
         }
         "operandi.time.insertFrame" => e.insert_frames(1)?,
         "operandi.time.removeFrame" => e.insert_frames(-1)?,
-        // ---------------------------------------------------- settings
+        _ => return Ok(false),
+    }
+    Ok(true)
+}
+
+/// Time settings and the range. Returns whether `name` was one of them.
+fn settings_commands(e: &mut Editor, name: &str, a: &Args) -> Result<bool, String> {
+    let rate = e.scene.time.rate;
+    match name {
         "operandi.time.settings" => {
             let mut time = e.scene.time;
             let mut s = e.scene.animation.settings.clone();
@@ -396,7 +430,15 @@ pub fn run(e: &mut Editor, name: &str, a: &Args) -> Out {
             }
         }
         "operandi.time.fit" => e.fit_range_to_keys(flag(a, "all")?.unwrap_or(false))?,
-        // ---------------------------------------------------- markers
+        _ => return Ok(false),
+    }
+    Ok(true)
+}
+
+/// Markers. Returns whether `name` was one of them.
+fn marker_commands(e: &mut Editor, name: &str, a: &Args) -> Result<bool, String> {
+    let rate = e.scene.time.rate;
+    match name {
         "operandi.marker.add" => {
             let t = time_arg(e, a)?.unwrap_or(e.scene.time.current);
             let id = e.add_marker(t, flag(a, "scene")?.unwrap_or(false))?;
@@ -475,6 +517,15 @@ pub fn run(e: &mut Editor, name: &str, a: &Args) -> Out {
             let ids = ids_arg(e, a)?;
             e.delete_markers(&ids)?;
         }
+        _ => return Ok(false),
+    }
+    Ok(true)
+}
+
+/// Rendering a frame range and playblasts. Returns whether `name` was one of them.
+fn render_range_commands(e: &mut Editor, name: &str, a: &Args) -> Result<bool, String> {
+    let rate = e.scene.time.rate;
+    match name {
         "operandi.render.frameRange" | "operandi.view.playblast" => {
             let (r0, r1) = animation::current_range(&e.scene);
             let whole = |t: Tick| animation::frames(rate, t).round() as i64;
@@ -542,7 +593,7 @@ pub fn run(e: &mut Editor, name: &str, a: &Args) -> Out {
                             .iter()
                             .any(|i| i.id == id && i.camera.is_some())
                         {
-                            return Err(format!("Item {id} is not a camera"));
+                            return Err(format!("ItemData {id} is not a camera"));
                         }
                         Some(animation::PlayblastCamera::Item(id))
                     }
@@ -565,11 +616,25 @@ pub fn run(e: &mut Editor, name: &str, a: &Args) -> Out {
                     camera,
                     size,
                     keep: flag(a, "keep")?.unwrap_or(false),
+                    step: match number(a, "step")? {
+                        None => 1,
+                        Some(f) if (1. ..=100.).contains(&f.round()) => f.round() as u32,
+                        Some(_) => return Err("step is a whole number from 1 to 100".into()),
+                    },
+                    burn_in: flag(a, "burnIn")?.unwrap_or(false),
                 });
             }
         }
         "operandi.render.cancelRange" => e.anim.requests.push(animation::AnimRequest::Cancel),
-        // ---------------------------------------------------- graph editor
+        _ => return Ok(false),
+    }
+    Ok(true)
+}
+
+/// The graph editor: key values, times and handles. Returns whether `name` was one of them.
+fn graph_key_commands(e: &mut Editor, name: &str, a: &Args) -> Result<bool, String> {
+    let rate = e.scene.time.rate;
+    match name {
         "operandi.key.offset" => {
             let dt = frames_tick(rate, number(a, "frames")?.unwrap_or(0.));
             let linked = flag(a, "link")?.unwrap_or(false);
@@ -660,6 +725,14 @@ pub fn run(e: &mut Editor, name: &str, a: &Args) -> Out {
         "operandi.key.break" => e.set_keys_broken(true)?,
         "operandi.key.unify" => e.set_keys_broken(false)?,
         "operandi.key.autoHandles" => e.reset_key_handles(flag(a, "slopes")?.unwrap_or(false))?,
+        _ => return Ok(false),
+    }
+    Ok(true)
+}
+
+/// The graph editor: curves. Returns whether `name` was one of them.
+fn curve_commands(e: &mut Editor, name: &str, a: &Args) -> Result<bool, String> {
+    match name {
         "operandi.key.add" => {
             let k = ChannelKey::parse(text(a, "channel").ok_or("Give channel:item:name")?)?;
             let t = time_arg(e, a)?.unwrap_or(e.scene.time.current);
@@ -721,9 +794,24 @@ pub fn run(e: &mut Editor, name: &str, a: &Args) -> Out {
             let list = e.curve_scope(channels_arg(a)?);
             e.simplify_curves(list, number(a, "tolerance")?.unwrap_or(0.001))?;
         }
-        // Answered by `answer` (a query changes nothing).
-        "operandi.anim.query" => {}
-        other => return Err(format!("Unknown animation command {other}")),
+        _ => return Ok(false),
+    }
+    Ok(true)
+}
+
+/// The handler of every animation entry (`Entry::json.run`).
+pub fn run(e: &mut Editor, name: &str, a: &Args) -> Out {
+    let handled = time_commands(e, name, a)?
+        || keying_commands(e, name, a)?
+        || key_edit_commands(e, name, a)?
+        || settings_commands(e, name, a)?
+        || marker_commands(e, name, a)?
+        || render_range_commands(e, name, a)?
+        || graph_key_commands(e, name, a)?
+        || curve_commands(e, name, a)?;
+    // `operandi.anim.query` is answered by `answer` (a query changes nothing).
+    if !handled && name != "operandi.anim.query" {
+        return Err(format!("Unknown animation command {name}"));
     }
     Ok(None)
 }

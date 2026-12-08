@@ -30,6 +30,7 @@ fn transform(v: &Value) -> scene::Transform {
         scale: vec3(&v["scale"]),
         zxy: v["rotation_order"] == "ZXY",
         order: None,
+        shear: glam::DVec3::ZERO,
     }
 }
 

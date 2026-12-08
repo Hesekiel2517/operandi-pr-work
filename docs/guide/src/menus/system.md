@@ -7,6 +7,8 @@ The entries of the **System** menu, in order. A **▸** opens a submenu. Keys in
 - **Form Editor** · `layout.window hash:formEditor`
 - **Script Console** · `operandi.python.console`
 - **Run Script…** · `operandi.python.runScript`
+- **Kits…** · `operandi.kit.manager`
+- **Install Kit…** · `operandi.kit.install`
 
 ## Related
 

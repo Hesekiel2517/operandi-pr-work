@@ -101,6 +101,33 @@ def mesh_set(points, polygons=None, item=None):
         raise CommandError(text)
 
 
+def put_items(entries, label="Put Items", instances=False):
+    """Creates and changes many items as one undo step and returns their
+    ids, in order. Much faster than one command per item for a bridge
+    bringing a whole file in. Each entry is a dict:
+    item (an id to change; left out makes a new item), kind ("mesh" or
+    "group"), name, parent (an id, or "root"), parent_entry (the index of
+    an earlier or later entry in this list), points and polygons (as for
+    mesh_set), or weld instead of them: {"positions": x, y, z per loop
+    corner as array("f"), "indices": array("i"), "faces": array("i") face
+    id per loop (left out: triangles), "scale": 1.0, "z_up_to_y_up":
+    False}, welded into shared points by Operandi; material (every
+    polygon's material tag), tags ({type: value}; "" removes), visible,
+    position, rotation (radians, XYZ order) and scale ([x, y, z] each),
+    instance_of (a mesh item's id) or instance_of_entry (an entry's
+    index): the item becomes a Mesh Instance showing that mesh;
+    mesh_from or mesh_from_entry instead: it gets its own copy of that
+    mesh (normals, hard edges, UVs), which later edits don't share.
+    instances=True finds copies among the entries' meshes (the same
+    polygons, the points turned, moved, scaled or mirrored) and makes them
+    instances of the first, placed by position, rotation and scale.
+    Any problem refuses the whole call."""
+    ok, text = _operandi.put_items(label, list(entries), instances)
+    if not ok:
+        raise CommandError(text)
+    return [int(i) for i in text.split()] if text else []
+
+
 def undo(steps=1):
     """Undoes the last step (or `steps` steps), as Edit > Undo does.
     Returns True; raises CommandError when there is nothing to undo."""
@@ -131,3 +158,219 @@ def set_channel(item, name, value):
 def set_key(item, *names):
     """Keys the named channels of item at the current time."""
     run("operandi.key.set", channels=",".join(f"{item}:{n}" for n in names))
+
+
+# -- items and tags ----------------------------------------------------------
+
+def items(tag=None, value=None):
+    """Every item as a dict: id, name, kind, parent, visible, selected, tags. With
+    tag, only items that have a tag of that type (with value, that value)."""
+    args = {}
+    if tag is not None:
+        args["tag"] = tag
+    if value is not None:
+        args["value"] = value
+    return query("operandi.item.list", **args)
+
+
+def tag(item, kind):
+    """The item's tag of type kind ("" when it has none)."""
+    answer = query("item.channel", item=item, name="tag:" + kind, value="?")
+    return "" if answer is None else str(answer)
+
+
+def set_tag(item, kind, value):
+    """Sets the item's tag of type kind; "" removes it (one undo step)."""
+    value = str(value)
+    if value == "" and tag(item, kind) == "":
+        return
+    run("item.channel", item=item, name="tag:" + kind, value=value)
+
+
+def scene_snapshot(geometry=None, time=None, lxo=False):
+    """The evaluated scene for a bridge to an outside renderer, as a dict:
+    time, render size, render camera, every mesh (id, name, parent, visible,
+    world, revision), materials by tag, lights, Replicators as scatters and
+    the environment. geometry: mesh ids (or "all") whose points, polygons,
+    tags, UVs and normals come too. time: seconds, the scene at that moment
+    (the document doesn't move). lxo: True adds "lxo", the records an LXO
+    import kept for kits (plug-in materials, node graphs and settings)."""
+    args = {}
+    if geometry is not None:
+        if not isinstance(geometry, str):
+            geometry = ",".join(str(int(g)) for g in geometry)
+        args["geometry"] = geometry
+    if time is not None:
+        args["time"] = float(time)
+    if lxo:
+        args["lxo"] = True
+    return query("operandi.scene.snapshot", **args)
+
+
+def view_camera():
+    """The active 3D view's eye, in the shape scene_snapshot() gives the
+    render camera (world rows, horizontal fov, projection, ortho_width),
+    with the view's aspect, size and name: for a bridge whose renderer
+    follows the viewport. Only the app answers it."""
+    return query("operandi.view.camera")
+
+# -- kits (kit API 2, docs/KITS.md) ------------------------------------------
+
+import collections as _collections
+import importlib as _importlib
+import sys as _sys
+import threading as _threading
+
+_kit_lock = _threading.Lock()
+_kit_posted = {}     # kit id -> deque of functions waiting for their job
+_kit_timers = {}     # kit id -> [Timer]
+_kit_local = _threading.local()
+
+
+class _Kit:
+    """What a kit's start(kit) gets: its id, name and folders."""
+
+    def __init__(self, id, name, folder, python_folder):
+        self.id = id
+        self.name = name
+        self.folder = folder
+        self.python_folder = python_folder
+
+    def __repr__(self):
+        return "Kit({!r})".format(self.id)
+
+
+def _current_kit(kit):
+    kit = kit or getattr(_kit_local, "kit", None)
+    if not kit:
+        raise CommandError("post() needs kit= outside a kit's own code")
+    return kit
+
+
+def post(fn, label="Kit", kit=None):
+    """Runs fn() on Operandi's turn, as its own undo step named label.
+    Any thread may post (a socket thread, a timer); fn itself may call
+    everything in this module. Inside a kit's code kit= is known."""
+    kit = _current_kit(kit)
+    with _kit_lock:
+        _kit_posted.setdefault(kit, _collections.deque()).append(fn)
+    _operandi.kit_post(kit, label)
+
+
+class _Timer:
+    """every(): calls fn every `seconds` on Operandi's turn until stop()."""
+
+    def __init__(self, kit, seconds, fn, label):
+        self.kit, self.seconds, self.fn, self.label = kit, seconds, fn, label
+        self._stop = _threading.Event()
+        self._waiting = False
+        self._thread = _threading.Thread(
+            target=self._loop, name="operandi-kit-timer", daemon=True)
+
+    def _loop(self):
+        while not self._stop.wait(self.seconds):
+            if self._waiting:
+                continue  # the last tick hasn't run yet: skip, don't pile up
+            self._waiting = True
+            post(self._tick, self.label, kit=self.kit)
+
+    def _tick(self):
+        self._waiting = False
+        if not self._stop.is_set():
+            self.fn()
+
+    def stop(self):
+        self._stop.set()
+
+
+def every(seconds, fn, label="Kit", kit=None):
+    """Calls fn() every `seconds` (at least 0.05) on Operandi's turn, each
+    call its own undo step named label. Returns a Timer; a kit's timers
+    stop when it is turned off."""
+    kit = _current_kit(kit)
+    t = _Timer(kit, max(0.05, float(seconds)), fn, label)
+    with _kit_lock:
+        _kit_timers.setdefault(kit, []).append(t)
+    t._thread.start()
+    return t
+
+
+def _panel(panel):
+    """A panel's full id: "<kit>.<panel>", or a bare panel id inside a
+    kit's own code."""
+    panel = str(panel)
+    if "." not in panel:
+        kit = getattr(_kit_local, "kit", None)
+        if kit:
+            panel = kit + "." + panel
+    return panel
+
+
+def panel_set(panel, key, value):
+    """Sets a value of a kit's panel ([[panel]] in kit.toml); key "status"
+    sets its status line ("Connected"). panel is "<kit>.<panel>", or just
+    the panel's id inside the kit's own code."""
+    if isinstance(value, bool):
+        value = "true" if value else "false"
+    run("operandi.kit.panelSet", panel=_panel(panel), key=key, value=str(value))
+
+
+def panel_get(panel, key=None):
+    """A value of a kit's panel (a number, True/False, a choice's index or
+    text); "status" is its status line. Without key, every value as a dict."""
+    if key is None:
+        return query("operandi.kit.panelGet", panel=_panel(panel))
+    return query("operandi.kit.panelGet", panel=_panel(panel), key=key)
+
+
+def _kit_module(kit):
+    mod = _sys.modules.get(kit)
+    if mod is None:
+        raise CommandError("Kit {} isn't running".format(kit))
+    return mod
+
+
+def _as_kit(kit, call, *args, **kw):
+    _kit_local.kit = kit
+    try:
+        return call(*args, **kw)
+    finally:
+        _kit_local.kit = None
+
+
+def _kit_start(kit, name, folder, python_folder):
+    if python_folder not in _sys.path:
+        _sys.path.insert(0, python_folder)
+    mod = _sys.modules.get(kit)
+    mod = _importlib.reload(mod) if mod else _importlib.import_module(kit)
+    start = getattr(mod, "start", None)
+    if start is not None:
+        _as_kit(kit, start, _Kit(kit, name, folder, python_folder))
+
+
+def _kit_stop(kit):
+    with _kit_lock:
+        timers = _kit_timers.pop(kit, [])
+        _kit_posted.pop(kit, None)
+    for t in timers:
+        t.stop()
+    mod = _sys.modules.get(kit)
+    stop = getattr(mod, "stop", None) if mod else None
+    if stop is not None:
+        _as_kit(kit, stop)
+
+
+def _kit_command(kit, name, args_json):
+    mod = _kit_module(kit)
+    fn = getattr(mod, name, None)
+    if fn is None:
+        raise CommandError("Kit {} has no function {}".format(kit, name))
+    _as_kit(kit, fn, **_json.loads(args_json))
+
+
+def _kit_run_next(kit):
+    with _kit_lock:
+        queue = _kit_posted.get(kit)
+        fn = queue.popleft() if queue else None
+    if fn is not None:
+        _as_kit(kit, fn)

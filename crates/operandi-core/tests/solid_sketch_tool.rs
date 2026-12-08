@@ -261,60 +261,49 @@ fn existing_geometry_stays_and_the_sketch_owns_only_its_polygons() {
     assert_eq!(faces(&e), 12);
     e.dispatch(Command::Drop).unwrap();
     let dropped = e.scene.active().unwrap().mesh.clone();
-    // Picking it up again keeps the layer's other 6 polygons (#128); the
-    // question still counts them.
+    // #128 (Jason 2026-11-29, overriding spec 5.5): picking it up again
+    // rebuilds only the sketch's own polygons; the box's 6 stay.
     assert_eq!(solid_sketch_store::resume_question(&e), Some(6));
     start(&mut e);
     assert_eq!(faces(&e), 12);
     assert_eq!(session(&e).current(), Some(0));
+    let picked_up = e.scene.active().unwrap().mesh.clone();
+    for f in 0..6 {
+        let corners = |m: &Mesh| -> Vec<DVec3> {
+            m.faces[f]
+                .vertices
+                .iter()
+                .map(|&v| m.vertices[v as usize])
+                .collect()
+        };
+        assert_eq!(corners(&picked_up), corners(&dropped), "box polygon {f}");
+    }
+    // An edit rebuilds the sketch next to the box.
+    add(&mut e, 1.);
+    assert!(faces(&e) > 12);
     e.dispatch(Command::Cancel).unwrap();
-    assert_eq!(e.scene.active().unwrap().mesh, dropped);
+    assert!(e.scene.active().unwrap().mesh == dropped);
 }
 
+/// #128: a sketch polygon edited after Drop is no longer the sketch's, so
+/// picking the sketch up leaves it as an ordinary polygon.
 #[test]
-fn picking_a_sketch_up_again_rebuilds_only_its_own_polygons() {
-    // #128 (Jason): the layer's other geometry survives a pick-up, an edit
-    // and a Drop; only the sketch's polygons are rebuilt.
+fn picking_up_keeps_a_sketch_polygon_edited_since() {
     let mut e = editor();
     start(&mut e);
     add(&mut e, 0.);
     e.dispatch(Command::Drop).unwrap();
-    assert_eq!(faces(&e), 6);
-    // A cube added to the same layer after the sketch was dropped.
-    let mut mesh = Mesh::clone(&e.scene.active().unwrap().mesh);
-    let cube = Mesh::box_mesh(DVec3::new(5., 0., 0.), DVec3::ONE, 0).unwrap();
-    let cube_points = cube.vertices.clone();
-    operandi_core::append_mesh(&mut mesh, cube).unwrap();
-    e.scene.active_mut().unwrap().mesh = mesh.into();
-    e.synchronize_identities().unwrap();
-    let points = e.scene.active().unwrap().mesh.vertices.len();
-    assert_eq!(solid_sketch_store::resume_question(&e), Some(6));
-
+    let made = faces(&e);
+    let item = e.scene.active_mut().unwrap();
+    let mut mesh = Mesh::clone(&item.mesh);
+    let v = mesh.faces[0].vertices[0] as usize;
+    mesh.vertices[v].y += 0.25;
+    item.mesh = mesh.into();
+    // The moved point belongs to several cage polygons; they all stay.
+    let edited = solid_sketch_store::resume_question(&e).unwrap();
+    assert!(edited > 0 && edited < made, "{edited} of {made}");
     start(&mut e);
-    assert_eq!(session(&e).sketch().len(), 1);
-    assert_eq!(faces(&e), 12);
-    assert_eq!(e.scene.active().unwrap().mesh.vertices.len(), points);
-    add(&mut e, 1.);
-    assert_eq!(session(&e).sketch().len(), 2);
-    e.dispatch(Command::Drop).unwrap();
-
-    let mesh = &e.scene.active().unwrap().mesh;
-    let made =
-        solid_sketch_store::sketch_polygons(mesh, &solid_sketch_store::stored(mesh).unwrap());
-    assert_eq!(mesh.faces.len(), made.len() + 6);
-    for p in &cube_points {
-        assert!(mesh.vertices.iter().any(|v| v.distance(*p) < 1e-9));
-    }
-    // One undo step puts the one-node sketch and the cube back.
-    e.dispatch(Command::Undo).unwrap();
-    assert_eq!(faces(&e), 12);
-    assert_eq!(
-        solid_sketch_store::stored(&e.scene.active().unwrap().mesh)
-            .unwrap()
-            .sketch
-            .len(),
-        1
-    );
+    assert_eq!(faces(&e), made + edited);
 }
 
 #[test]

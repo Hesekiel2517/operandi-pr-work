@@ -1,5 +1,5 @@
 //! Window ▸ Node View and its key (node_view_open.rs).
-use crate::node_view_open::NOTHING_TO_SHOW;
+use crate::nodes::node_view_open::NOTHING_TO_SHOW;
 use crate::tests::box_app;
 use operandi_core::Command;
 use operandi_core::shader_tree::{NewLayer, NodeKind, ShaderTreeEdit};
