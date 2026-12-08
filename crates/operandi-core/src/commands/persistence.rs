@@ -1013,18 +1013,8 @@ fn native_version(
     preset: Option<&crate::preset::PresetHeader>,
     has_graphs: bool,
 ) -> u32 {
-    if has_v102_bonds(scene) {
-        BOND_VERSION
-    } else if has_v101_cloth(scene) {
-        CLOTH_VERSION
-    } else if has_v100_particles(scene) {
-        PARTICLE_VERSION
-    } else if has_v98_forces(scene) {
-        FORCE_VERSION
-    } else if has_v97_constraints(scene) {
-        CONSTRAINT_VERSION
-    } else if has_v96_physics(scene) {
-        PHYSICS_VERSION
+    if let Some(version) = physics_native_version(scene) {
+        version
     } else if scene.workplane.rotation.is_some() {
         WORKPLANE_FRAME_VERSION
     } else if has_v93_packed_normals(scene) {
@@ -1162,6 +1152,26 @@ fn native_version(
     } else {
         early_native_version(scene)
     }
+}
+
+/// Whether a scene holds something a native version introduced.
+type VersionCheck = fn(&Scene) -> bool;
+
+/// The version the newest physics data in `scene` needs (96 and later),
+/// or `None` without physics.
+fn physics_native_version(scene: &Scene) -> Option<u32> {
+    let checks: [(VersionCheck, u32); 6] = [
+        (has_v102_bonds, BOND_VERSION),
+        (has_v101_cloth, CLOTH_VERSION),
+        (has_v100_particles, PARTICLE_VERSION),
+        (has_v98_forces, FORCE_VERSION),
+        (has_v97_constraints, CONSTRAINT_VERSION),
+        (has_v96_physics, PHYSICS_VERSION),
+    ];
+    checks
+        .into_iter()
+        .find(|(has, _)| has(scene))
+        .map(|(_, version)| version)
 }
 
 /// [`native_version`] for scenes nothing newer than version 27 needs.
