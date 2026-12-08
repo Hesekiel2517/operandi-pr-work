@@ -371,101 +371,112 @@ impl Operandi {
             }
             return;
         };
-        let size = tex.size();
-        // Zoom about the pointer with the wheel; pan with the middle
-        // button, or the primary one outside Region mode.
-        if response.hovered() {
-            let scroll = ui.input(|i| i.smooth_scroll_delta.y);
-            if scroll != 0.0 {
-                let before = picture_rect(area, size, &state);
-                let old = before.width() / size[0].max(1) as f32;
-                let new =
-                    (old * (scroll / 200.).exp()).clamp(*ZOOM_RANGE.start(), *ZOOM_RANGE.end());
-                if let Some(p) = response.hover_pos() {
-                    // The picture point under the pointer stays there.
-                    let from_centre = p - before.center();
-                    state.pan += from_centre - from_centre * (new / old);
-                }
-                state.zoom = Some(new);
-            }
-            if ui.input(|i| i.key_pressed(egui::Key::F)) {
-                state.zoom = None;
-                state.pan = egui::Vec2::ZERO;
-            }
-        }
-        if response.double_clicked() {
-            state.zoom = None;
-            state.pan = egui::Vec2::ZERO;
-        }
-        let pic = picture_rect(area, size, &state);
-        let to_fraction = |p: egui::Pos2| {
-            egui::pos2(
-                (p.x - pic.left()) / pic.width().max(1.),
-                (p.y - pic.top()) / pic.height().max(1.),
-            )
-        };
-        let region_drag = state.region_mode && view.decl.region.is_some();
-        // A pick button held down: a click on the picture runs it there.
-        if let Some(b) = state.pick.and_then(|i| view.decl.buttons.get(i))
-            && response.clicked()
-            && let Some(p) = response.interact_pointer_pos()
-        {
-            let f = to_fraction(p);
-            if (0.0..=1.0).contains(&f.x) && (0.0..=1.0).contains(&f.y) {
-                run.push(pick_line(&b.command, f));
-            }
-        }
-        if response.dragged_by(egui::PointerButton::Middle)
-            || (!region_drag && response.dragged_by(egui::PointerButton::Primary))
-        {
-            state.pan += response.drag_delta();
-        }
-        if region_drag {
-            if response.drag_started_by(egui::PointerButton::Primary) {
-                state.drag_from = response.interact_pointer_pos().map(to_fraction);
-            }
-            if response.drag_stopped()
-                && let (Some(a), Some(p)) =
-                    (state.drag_from.take(), response.interact_pointer_pos())
-            {
-                let r = egui::Rect::from_two_pos(a, to_fraction(p));
-                if r.width() > 0.005 && r.height() > 0.005 {
-                    state.region = Some(r);
-                    if let Some(cmd) = &view.decl.region {
-                        run.push(region_line(cmd, Some(r)));
-                    }
-                }
-            }
-        }
-        let painter = ui.painter_at(area);
-        painter.image(
-            tex.id(),
-            pic,
-            egui::Rect::from_min_max(egui::pos2(0., 0.), egui::pos2(1., 1.)),
-            egui::Color32::WHITE,
-        );
-        let to_screen = |f: egui::Pos2| {
-            egui::pos2(
-                pic.left() + f.x * pic.width(),
-                pic.top() + f.y * pic.height(),
-            )
-        };
-        let outline = |r: egui::Rect| {
-            painter.rect_stroke(
-                egui::Rect::from_min_max(to_screen(r.min), to_screen(r.max)),
-                0.,
-                egui::Stroke::new(1.5_f32, theme::orange()),
-                egui::StrokeKind::Middle,
-            );
-        };
-        if let (Some(a), Some(p)) = (state.drag_from, response.interact_pointer_pos()) {
-            outline(egui::Rect::from_two_pos(a, to_fraction(p)));
-        } else if let Some(r) = state.region {
-            outline(r);
-        }
+        interact_with_picture(ui, response, area, &tex, view, &mut state, &mut run);
         set_state(key, state);
         for line in run {
             self.execute(&line);
         }
+    }
+}
+
+/// Pan, zoom, pick and draw the region within the picture area.
+fn interact_with_picture(
+    ui: &egui::Ui,
+    response: egui::Response,
+    area: egui::Rect,
+    tex: &egui::TextureHandle,
+    view: &KitView,
+    state: &mut ViewState,
+    run: &mut Vec<String>,
+) {
+    let size = tex.size();
+    // Zoom about the pointer with the wheel; pan with the middle
+    // button, or the primary one outside Region mode.
+    if response.hovered() {
+        let scroll = ui.input(|i| i.smooth_scroll_delta.y);
+        if scroll != 0.0 {
+            let before = picture_rect(area, size, state);
+            let old = before.width() / size[0].max(1) as f32;
+            let new = (old * (scroll / 200.).exp()).clamp(*ZOOM_RANGE.start(), *ZOOM_RANGE.end());
+            if let Some(p) = response.hover_pos() {
+                // The picture point under the pointer stays there.
+                let from_centre = p - before.center();
+                state.pan += from_centre - from_centre * (new / old);
+            }
+            state.zoom = Some(new);
+        }
+        if ui.input(|i| i.key_pressed(egui::Key::F)) {
+            state.zoom = None;
+            state.pan = egui::Vec2::ZERO;
+        }
+    }
+    if response.double_clicked() {
+        state.zoom = None;
+        state.pan = egui::Vec2::ZERO;
+    }
+    let pic = picture_rect(area, size, state);
+    let to_fraction = |p: egui::Pos2| {
+        egui::pos2(
+            (p.x - pic.left()) / pic.width().max(1.),
+            (p.y - pic.top()) / pic.height().max(1.),
+        )
+    };
+    let region_drag = state.region_mode && view.decl.region.is_some();
+    // A pick button held down: a click on the picture runs it there.
+    if let Some(b) = state.pick.and_then(|i| view.decl.buttons.get(i))
+        && response.clicked()
+        && let Some(p) = response.interact_pointer_pos()
+    {
+        let f = to_fraction(p);
+        if (0.0..=1.0).contains(&f.x) && (0.0..=1.0).contains(&f.y) {
+            run.push(pick_line(&b.command, f));
+        }
+    }
+    if response.dragged_by(egui::PointerButton::Middle)
+        || (!region_drag && response.dragged_by(egui::PointerButton::Primary))
+    {
+        state.pan += response.drag_delta();
+    }
+    if region_drag {
+        if response.drag_started_by(egui::PointerButton::Primary) {
+            state.drag_from = response.interact_pointer_pos().map(to_fraction);
+        }
+        if response.drag_stopped()
+            && let (Some(a), Some(p)) = (state.drag_from.take(), response.interact_pointer_pos())
+        {
+            let r = egui::Rect::from_two_pos(a, to_fraction(p));
+            if r.width() > 0.005 && r.height() > 0.005 {
+                state.region = Some(r);
+                if let Some(cmd) = &view.decl.region {
+                    run.push(region_line(cmd, Some(r)));
+                }
+            }
+        }
+    }
+    let painter = ui.painter_at(area);
+    painter.image(
+        tex.id(),
+        pic,
+        egui::Rect::from_min_max(egui::pos2(0., 0.), egui::pos2(1., 1.)),
+        egui::Color32::WHITE,
+    );
+    let to_screen = |f: egui::Pos2| {
+        egui::pos2(
+            pic.left() + f.x * pic.width(),
+            pic.top() + f.y * pic.height(),
+        )
+    };
+    let outline = |r: egui::Rect| {
+        painter.rect_stroke(
+            egui::Rect::from_min_max(to_screen(r.min), to_screen(r.max)),
+            0.,
+            egui::Stroke::new(1.5_f32, theme::orange()),
+            egui::StrokeKind::Middle,
+        );
+    };
+    if let (Some(a), Some(p)) = (state.drag_from, response.interact_pointer_pos()) {
+        outline(egui::Rect::from_two_pos(a, to_fraction(p)));
+    } else if let Some(r) = state.region {
+        outline(r);
     }
 }
