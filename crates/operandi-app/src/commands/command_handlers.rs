@@ -595,7 +595,12 @@ fn edit_answers(r: &mut Commands) {
         }
     })
     .unwrap_or_else(|e| panic!("{e}"));
-    let open: [(&str, StateHandler); 7] = [
+    let open: [(&str, StateHandler); 8] = [
+        ("poly.cdt", |a, _| CommandState {
+            unavailable: a.editor.cdt_target().err(),
+            on: a.kit_dialog.as_ref().is_some_and(|d| d.is_cdt()),
+            title: None,
+        }),
         ("Subdivide Options", |a, _| CommandState {
             unavailable: idle(a).map(str::to_owned),
             on: a.subdivide_ui.options.is_some(),
@@ -801,6 +806,7 @@ fn build() -> Commands {
     crate::commands::work_plane_commands::register(&mut r);
     key_commands(&mut r);
     crate::window_layout::tool_set_cycle::register(&mut r);
+    crate::window_layout::tool_tab_order::register(&mut r);
     on_words(&mut r, &["operandi.channel.applyPreset"], |a, c| {
         a.apply_panel_preset_line(c.line)
     });
@@ -2147,6 +2153,9 @@ fn retopo_and_polygon_phrases(r: &mut Commands) {
     });
     on_words(r, &["operandi.autoPart"], |a, c| {
         a.kit_dialog_line(taz_kits_dialog::KitDialogKind::AutoPart, c.rest)
+    });
+    on_words(r, &["poly.cdt"], |a, c| {
+        a.kit_dialog_line(taz_kits_dialog::KitDialogKind::Triangulate, c.rest)
     });
     on_words(r, &["poly.skeleton"], |a, c| {
         a.kit_dialog_line(taz_kits_dialog::KitDialogKind::Skeleton, c.rest)

@@ -119,7 +119,8 @@ impl Operandi {
     pub(crate) fn step_tool_tab(&mut self, ctx: Option<&Context>, step: i32) -> bool {
         // Spec 7 / Q2: a hidden or collapsed tool panel isn't reopened. The
         // strip registers a hit rect per tab it drew this frame.
-        let tabs = self.layouts.tool_set.tabs();
+        // In the strip's order, as the user arranged it (TMB-41).
+        let tabs = self.ordered_tabs();
         if tabs.len() <= 1 || !self.tool_tab_strip_shown() {
             return false;
         }

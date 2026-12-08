@@ -7,6 +7,8 @@ pub enum Quantity {
     Angle,
     Scalar,
     Percent,
+    /// A multiplier, with an optional percent unit (0.5 and 50% agree).
+    ScaleFactor,
 }
 pub fn parse(text: &str) -> Result<f64> {
     parse_quantity(text, Quantity::Distance)
@@ -191,6 +193,7 @@ impl Parser<'_> {
             (Quantity::Distance, "mi") => 1609.344,
             (Quantity::Distance, "gu") => self.units.meters_per_game_unit,
             (Quantity::Percent, "%") => 1.,
+            (Quantity::ScaleFactor, "%") => 0.01,
             (Quantity::Angle, "deg" | "°") => 1.,
             (Quantity::Angle, "rad") => 180. / std::f64::consts::PI,
             _ => return Err("Unit is incompatible with this field".into()),

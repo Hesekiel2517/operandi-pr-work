@@ -26,7 +26,7 @@ report a problem.
    on a Mac or **Control+Page Down** on Windows and Linux. For the
    previous set, press **Option+Shift+Tab** or **Control+Page Up**. Both
    wrap round at the ends.
-   The **Setup** set's first tab also has **Locator** (adds a Locator,
+   The **Setup** tab in the **Setup** set also has **Locator** (adds a Locator,
    **L**; the **Animation** set has it too), the **Match** buttons and a
    **Work Plane** row. For **Match**, **Position**, **Rotation** and
    **Scale**, select the items to change, then the item to match last:

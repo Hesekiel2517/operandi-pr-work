@@ -726,6 +726,23 @@ fn paint_marks(
     }
 }
 
+/// Identical crosses can share ink. A mesh pile often has a common
+/// origin, so emitting every copy would draw thousands of the same lines.
+fn mesh_cross_points(marks: &[Mark]) -> Option<[[u64; 3]; 4]> {
+    let [
+        Mark::Axis([origin, x], _),
+        _,
+        Mark::Axis([_, y], _),
+        _,
+        Mark::Axis([_, z], _),
+        _,
+    ] = marks
+    else {
+        return None;
+    };
+    Some([origin, x, y, z].map(|p| p.to_array().map(f64::to_bits)))
+}
+
 /// One solid locator face on screen, lit, or `None` when it faces away
 /// (a closed shape's back) or isn't in front of the view. A plain
 /// triangle fan with no anti-aliased fringe (#490): egui feathers a
@@ -1124,6 +1141,32 @@ impl Operandi {
         );
     }
 
+    /// UIC-316: the mesh's origin can still be seen and picked with no
+    /// polygons. Use the same cross and visibility control as locators.
+    fn mesh_locator_marks(&self, item: &operandi_core::Item, r: Rect) -> Option<Vec<Mark>> {
+        let scene = &self.editor.scene;
+        if item
+            .usd_origin
+            .as_ref()
+            .is_some_and(|o| o.unloaded.is_some())
+            || !scene.drawn_in_viewport(item.id, self.display.settings.drawing.locators)
+        {
+            return None;
+        }
+        let world = scene.world_matrix(item.id).ok()?;
+        let at = world.w_axis.truncate();
+        let mpp = self.camera.metres_per_pixel(at, r)?;
+        // Reuse the Group Locator's screen width for the whole cross.
+        let half = mpp * defaults::GROUP_LOCATOR_GLYPH_POINTS * 0.5 * scene.item_draw_size;
+        let frame = glam::DMat4::from_cols(
+            world.x_axis.normalize_or_zero(),
+            world.y_axis.normalize_or_zero(),
+            world.z_axis.normalize_or_zero(),
+            world.w_axis,
+        );
+        Some(super::locator_shape_ui::axis_cross_marks(frame, half))
+    }
+
     /// The lines a camera, light or locator item draws in this view (`r`)
     /// as world-space marks, or `None` when it draws none here: not a
     /// glyph item, its Show option or Visible setting hides it, or the view
@@ -1145,6 +1188,9 @@ impl Operandi {
         let scene = &self.editor.scene;
         if !scene.shows(item) {
             return None;
+        }
+        if item.is_mesh() {
+            return self.mesh_locator_marks(item, r);
         }
         let drawing = &self.display.settings.drawing;
         let through = self.camera.through.then(|| self.through_camera()).flatten();
@@ -1285,6 +1331,7 @@ impl Operandi {
         let shown_locators = self.layer_shown_locators();
         // The rig is evaluated once, at the first controller drawn (ACS3 port).
         let posed = std::cell::OnceCell::new();
+        let mut mesh_crosses = operandi_core::fxhash::FxHashSet::default();
         for item in scene.items.iter().filter(|i| scene.shows(i)) {
             if item.texture_locator().is_some() {
                 self.draw_texture_locator(painter, &projector, item, &shown_locators);
@@ -1373,9 +1420,6 @@ impl Operandi {
                 }
                 continue;
             }
-            if item.camera.is_none() && item.light.is_none() && item.locator.is_none() {
-                continue;
-            }
             let selected = scene.selection.item == Some(item.id);
             let Some(marks) = self.glyph_marks_posed(item, r, &posed) else {
                 continue;
@@ -1419,6 +1463,12 @@ impl Operandi {
                 selected,
                 forward: self.camera.basis().3,
             };
+            if item.is_mesh()
+                && let Some(points) = mesh_cross_points(&marks)
+                && !mesh_crosses.insert((points, color, selected))
+            {
+                continue;
+            }
             paint_marks(painter, &projector, marks, &look);
         }
     }

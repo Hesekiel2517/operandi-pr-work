@@ -245,8 +245,11 @@ impl Operandi {
         }
     }
 
-    /// The handle under `pos`, nearest first.
+    /// UIC-76: a visible handle claims the press before the geometry under it.
     pub(crate) fn meshop_handle_hit(&self, pos: Pos2, r: Rect) -> Option<OpGrab> {
+        if !self.handle_preferences.unselected_shown() {
+            return None;
+        }
         let reach = self.handle_preferences.small_point_hit;
         let (op, start) = self.selected_primitive_op()?;
         let falloff = self.op_falloff(op);
@@ -261,6 +264,9 @@ impl Operandi {
             .find(|(_, h)| *h == OpHandle::Falloff(FalloffHandle::Point(0)))
             .and_then(|&(p, _)| self.camera.project(p, r))
             .map(|(q, _)| q);
+        let falloff_points = falloff
+            .as_ref()
+            .map(|f| falloff_view::falloff_points_in(field, f.world, &[]));
         let handle = handles
             .into_iter()
             // TP-19: a Size box seen end-on sits on the centre; skip it.
@@ -272,19 +278,28 @@ impl Operandi {
             })
             .filter_map(|(p, h)| {
                 let q = self.camera.project(p, r)?.0;
-                // An arrow is picked anywhere along its shaft.
-                let d = match (h, centre_q) {
-                    (OpHandle::Move(_), Some(c)) => segment_distance(pos, c, q),
-                    _ => q.distance(pos),
+                // The shaft is also a target. Test the point or tip first
+                // so a nearby handle keeps its own target where they cross.
+                let shaft = match h {
+                    OpHandle::Move(_) => centre_q,
+                    OpHandle::Falloff(FalloffHandle::Axis(i, _)) => falloff_points
+                        .as_ref()
+                        .and_then(|points| points.get(i))
+                        .and_then(|&p| self.camera.project(p, r))
+                        .map(|(p, _)| p),
+                    _ => None,
                 };
-                Some((d, h))
+                let tip_distance = q.distance(pos);
+                let shaft_only = matches!(h, OpHandle::Move(_)) || tip_distance > reach;
+                let d = if shaft_only {
+                    shaft.map_or(tip_distance, |base| segment_distance(pos, base, q))
+                } else {
+                    tip_distance
+                };
+                Some((d, h, shaft_only))
             })
-            .filter(|&(d, _)| d <= reach)
-            // A square or point on an arrow's shaft wins over the shaft.
-            .min_by(|a, b| {
-                let shaft = |h: &OpHandle| matches!(h, OpHandle::Move(_));
-                shaft(&a.1).cmp(&shaft(&b.1)).then(a.0.total_cmp(&b.0))
-            })?
+            .filter(|&(d, _, _)| d <= reach)
+            .min_by(|a, b| a.2.cmp(&b.2).then(a.0.total_cmp(&b.0)))?
             .1;
         Some(OpGrab {
             op,

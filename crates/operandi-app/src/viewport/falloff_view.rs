@@ -11,9 +11,36 @@ const AXIS_HANDLE_PIXELS: f64 = 34.;
 
 pub(crate) use crate::handle_ids::FalloffHandle;
 
-/// FAL-L-04: repeat the named end of the ramp across the opposite end
-/// in falloff space, before perspective projection. The reflected end is
-/// a visual guide (provisional, #841).
+/// Segments per side of the Linear falloff profile. This resolves the
+/// cubic shapes at the size of the viewport gizmo.
+const PROFILE_SEGMENTS: u32 = 24;
+
+/// FAL-L-03: the distance from the axis represents the actual weight.
+/// Sample in falloff space, so a perspective view preserves the ramp.
+fn linear_profile_sides(
+    wide: DVec3,
+    tip: DVec3,
+    across: egui::Vec2,
+    shape: operandi_core::FalloffShape,
+    project: &impl Fn(DVec3) -> Option<Pos2>,
+) -> [Vec<Pos2>; 2] {
+    let mut sides = [Vec::new(), Vec::new()];
+    for i in 0..=PROFILE_SEGMENTS {
+        let t = f64::from(i) / f64::from(PROFILE_SEGMENTS);
+        if let Some(center) = project(wide.lerp(tip, t)) {
+            let width = across * shape.weight(t) as f32;
+            let [left, right] = [center + width, center - width];
+            if left.is_finite() && right.is_finite() {
+                sides[0].push(left);
+                sides[1].push(right);
+            }
+        }
+    }
+    sides
+}
+
+/// FAL-L-04 and UIC-320: show the chosen profile between Start and End.
+/// A symmetric ramp repeats it across the opposite end in falloff space.
 fn draw_linear_outline(
     painter: &egui::Painter,
     field: LinearFalloff,
@@ -21,16 +48,27 @@ fn draw_linear_outline(
     stroke: Stroke,
 ) {
     let draw_from_wide_end = |wide, tips: &[DVec3]| {
-        let Some(wide) = project(wide) else { return };
-        let mut tips = tips.iter().copied().filter_map(&project);
-        let Some(first) = tips.next() else { return };
+        let Some(center) = project(wide) else { return };
+        let mut tips = tips
+            .iter()
+            .copied()
+            .filter_map(|tip| Some((tip, project(tip)?)));
+        let Some((first, projected_tip)) = tips.next() else {
+            return;
+        };
         // When two tips share a wide end, they meet the same crossbar
         // even if their projected lengths differ.
-        let [_, left, right] = linear_falloff_wedge(wide, first);
+        let [_, left, right] = linear_falloff_wedge(center, projected_tip);
         painter.line_segment([left, right], stroke);
-        for tip in std::iter::once(first).chain(tips) {
-            painter.line_segment([tip, left], stroke);
-            painter.line_segment([tip, right], stroke);
+        for (tip, projected_tip) in std::iter::once((first, projected_tip)).chain(tips) {
+            if field.shape == operandi_core::FalloffShape::Linear {
+                painter.line_segment([left, projected_tip], stroke);
+                painter.line_segment([right, projected_tip], stroke);
+            } else {
+                for side in linear_profile_sides(wide, tip, left - center, field.shape, &project) {
+                    painter.add(egui::Shape::line(side, stroke));
+                }
+            }
         }
     };
     let span = field.end - field.start;
@@ -682,5 +720,45 @@ pub(crate) fn cross_axes(f: CylinderFalloff) -> [usize; 2] {
         0 => [1, 2],
         1 => [0, 2],
         _ => [0, 1],
+    }
+}
+
+#[cfg(test)]
+mod profile_tests {
+    use super::*;
+    use operandi_core::FalloffShape;
+
+    #[test]
+    fn linear_profile_width_follows_the_falloff_weight() {
+        let start = DVec3::ZERO;
+        let end = DVec3::X;
+        let project = |p: DVec3| Some(pos2(100. * p.x as f32, 0.));
+        for (shape, half_width_at_midpoint) in [
+            (FalloffShape::Linear, 4.),
+            (FalloffShape::EaseIn, 6.),
+            (FalloffShape::EaseOut, 2.),
+            (FalloffShape::Smooth, 4.),
+            (
+                FalloffShape::Custom {
+                    ease_in: 2.,
+                    ease_out: 0.,
+                },
+                6.,
+            ),
+        ] {
+            for tip in [end, -end] {
+                let [above, below] =
+                    linear_profile_sides(start, tip, vec2(0., 8.), shape, &project);
+                let midpoint = (PROFILE_SEGMENTS / 2) as usize;
+                assert_eq!(above[0], pos2(0., 8.));
+                assert_eq!(
+                    above[midpoint],
+                    pos2(50. * tip.x as f32, half_width_at_midpoint)
+                );
+                assert_eq!(below[midpoint].y, -half_width_at_midpoint);
+                assert_eq!(above.last().copied(), project(tip));
+                assert_eq!(below.last().copied(), project(tip));
+            }
+        }
     }
 }

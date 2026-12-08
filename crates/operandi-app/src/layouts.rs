@@ -337,6 +337,10 @@ pub(super) struct Layouts {
     pub mru: Vec<String>,
     /// Each layout's Lock Thumb / Divider Dragging (LAY-48), by name.
     pub locks: BTreeMap<String, LayoutLocks>,
+    /// Tool tabs the user reordered by dragging (TMB-41, #208): per tool
+    /// set's name, its tabs' names in the order shown. App-wide, like the
+    /// stars; sets left out keep their built-in order.
+    pub(crate) tab_order: BTreeMap<String, Vec<String>>,
     /// The locks a layout without its own starts with: the old app-wide
     /// View > Layout locks (layout-locks.json).
     pub default_locks: LayoutLocks,
@@ -387,6 +391,8 @@ struct StateFile {
     mru: Vec<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     locks: BTreeMap<String, LayoutLocks>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    tab_order: BTreeMap<String, Vec<String>>,
 }
 
 fn is_false(b: &bool) -> bool {
@@ -546,6 +552,7 @@ impl Layouts {
             side_reopen: None,
             mru: Vec::new(),
             locks: BTreeMap::new(),
+            tab_order: BTreeMap::new(),
             default_locks: LayoutLocks::default(),
             dialog: None,
             switcher: None,
@@ -705,6 +712,7 @@ impl Operandi {
                 .iter()
                 .filter_map(|(n, l)| Some((self.layouts.find(n)?.name().to_owned(), *l)))
                 .collect();
+            self.layouts.tab_order = state.tab_order.clone();
         }
         let Some(first) = self.layouts.list.first().map(|e| e.name().to_owned()) else {
             self.refresh_bindings();
@@ -892,6 +900,7 @@ impl Operandi {
             right_collapsed: l.right_collapsed,
             mru: l.mru.clone(),
             locks: l.locks.clone(),
+            tab_order: l.tab_order.clone(),
         })
         .unwrap_or_default();
         if state != self.layouts.state_saved {

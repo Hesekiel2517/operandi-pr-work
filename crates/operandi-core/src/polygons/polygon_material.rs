@@ -82,7 +82,7 @@ impl Editor {
     }
     pub(crate) fn set_material(&mut self, assignment: MaterialAssignment) -> Result<()> {
         let name = &assignment.name;
-        if name.trim().is_empty() || name.len() > 1024 || name.chars().any(char::is_control) {
+        if !crate::material::valid_material_name(name) {
             return Err("Enter a material name".into());
         }
         if let Some(material) = &assignment.material {

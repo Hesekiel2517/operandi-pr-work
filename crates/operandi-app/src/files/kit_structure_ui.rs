@@ -449,6 +449,7 @@ mod tests {
             timeout: std::time::Duration::from_secs(1),
             options: d.options.clone(),
             structure: d.structure,
+            structure_option: d.structure_option.clone(),
         }
     }
 

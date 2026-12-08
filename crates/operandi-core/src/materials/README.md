@@ -20,6 +20,8 @@ view), [`openpbr/`](../openpbr/README.md) (the material model).
   `shader_osl.rs` does the same as OSL for renderer kits.
 - `blender_principled.rs`: the viewport's realtime approximation of Cycles'
   principled surface (GPL-2.0-or-later, adapted code with its notice).
+- `material_rename.rs`: renaming a tag across polygons, sculpt cages,
+  material masks and stored settings.
 - `material.rs`, `material_values.rs`: what a material tag stands for, and
   material-value render outputs.
 - `cycles_noise.rs`, `cycles_voronoi.rs`, `shader_func.rs` (+ `.wgsl`):

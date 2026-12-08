@@ -25,6 +25,7 @@ pub(crate) mod meshop_cable_grow;
 pub mod meshop_cable_sim;
 pub mod meshop_cage;
 pub mod meshop_cage_commands;
+pub(crate) mod meshop_cdt;
 pub(crate) mod meshop_chamfer_edit;
 pub mod meshop_conditional_loop;
 pub(crate) mod meshop_create_uv_map;
