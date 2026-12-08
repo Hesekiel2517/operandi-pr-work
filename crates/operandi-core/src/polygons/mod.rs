@@ -8,7 +8,7 @@ pub(crate) mod bevel_editor;
 pub(crate) mod bevel_profile;
 pub(crate) mod bevel_weld;
 pub mod cdt_triangulate;
-pub mod convex_partition;
+pub(crate) mod convex_partition;
 pub mod correspondence;
 pub mod detriangulate;
 pub mod extrude;

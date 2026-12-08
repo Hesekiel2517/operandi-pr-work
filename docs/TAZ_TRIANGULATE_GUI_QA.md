@@ -10,8 +10,8 @@ the running app yet; the core is covered by tests (`cdt_triangulate`,
    Constrained Delaunay only Quad Rule is active; with Conforming Delaunay
    Quad Rule greys out and the others come alive; Scale and Size swap with
    Maximum Edge Size.
-2. **Constrained Delaunay**, each Quad Rule on a stretched quad (scale the
-   plane 3 × 1 first): Split 1 to 3 and Split 2 to 4 cut different corners;
+2. **Constrained Delaunay**, each Quad Rule on a skewed quad (slide one
+   corner sideways so the diagonals have different lengths): Split 1 to 3 and Split 2 to 4 cut different corners;
    Shortest/Longest Diagonal pick by length. Ctrl+Z undoes in one step.
 3. Draw an L or a star with the Pen tool, **Constrained Delaunay**: only
    triangles over its own corners, no thin fan.

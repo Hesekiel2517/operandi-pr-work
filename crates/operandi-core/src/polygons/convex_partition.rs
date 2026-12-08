@@ -123,6 +123,9 @@ struct State {
     pairs: VecDeque<(usize, usize)>,
 }
 
+/// Accumulated floating-point error allowed when checking the pieces against their source.
+const PARTITION_AREA_TOLERANCE: f64 = 1e-9;
+
 const UNREACHED: i64 = i32::MAX as i64;
 
 struct Table {
@@ -450,7 +453,8 @@ fn check(
             }
         }
     }
-    used.iter().all(|&u| u) && (sum - total).abs() <= 1e-9 * total.abs().max(min_area2)
+    used.iter().all(|&u| u)
+        && (sum - total).abs() <= PARTITION_AREA_TOLERANCE * total.abs().max(min_area2)
 }
 
 /// Hertel-Mehlhorn: start from `triangles` (counter-clockwise corner

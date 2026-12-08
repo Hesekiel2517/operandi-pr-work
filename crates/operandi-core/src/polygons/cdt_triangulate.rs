@@ -31,7 +31,7 @@
 //! New points sit on the source polygon (on its edge, or on its
 //! triangulated surface inside) and take UVs, point weights, morphs,
 //! colours and point maps blended from the corners around them.
-use crate::edges::edge_commands::{CornerBlend, OutFace, finish, rebuild};
+use crate::edges::edge_commands::{CornerBlend, OutFace, finish, rebuild_with_face_uv};
 use crate::polygons::convex_partition::{convex_partition, is_convex};
 use crate::polygons::polygon_triple::{
     TRIPLE_AREA_TOLERANCE, TRIPLE_LENGTH_TOLERANCE, chart_projected, require_simple,
@@ -58,6 +58,15 @@ const EQUILATERAL_AREA: f64 = 0.433_012_701_892_219_3;
 /// How close (relative to the polygon's size) a refinement point must lie
 /// to an edge to count as put on it.
 const ON_EDGE_TOLERANCE: f64 = 1e-7;
+/// Ignore coincident refinement splits within this fraction of one edge.
+const CUT_FRACTION_TOLERANCE: f64 = 1e-9;
+/// Below this barycentric contribution a point lies on the opposite edge.
+const MIN_BLEND_WEIGHT: f64 = 1e-12;
+/// Spade's default allowance per corner, plus room for small polygons.
+const REFINEMENT_PER_CORNER: usize = 10;
+const REFINEMENT_HEADROOM: usize = 100;
+/// Allow four times the equilateral area estimate for irregular triangles.
+const REFINEMENT_AREA_FACTOR: f64 = 4.;
 
 /// Which triangulation.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -141,19 +150,6 @@ impl EdgeSizeMode {
             Self::Length => "length",
         }
     }
-}
-
-/// Parses a script value or label of one of the choice enums.
-pub fn parse_choice<T: Copy>(
-    all: &[T],
-    name: impl Fn(T) -> (&'static str, &'static str),
-    text: &str,
-) -> Option<T> {
-    let t = text.trim();
-    all.iter().copied().find(|&v| {
-        let (script, label) = name(v);
-        t.eq_ignore_ascii_case(script) || t.eq_ignore_ascii_case(label)
-    })
 }
 
 /// Triangulate's options (the kit's arguments).
@@ -523,7 +519,7 @@ fn locate(q: &[DVec2], coarse: &[[usize; 3]], p: DVec2) -> Vec<(usize, f64)> {
         return vec![(0, 1.)];
     };
     let w = w.map(|x| x.max(0.));
-    let sum: f64 = w.iter().sum::<f64>().max(1e-300);
+    let sum: f64 = w.iter().sum::<f64>();
     (0..3)
         .filter(|&k| w[k] > 0.)
         .map(|k| (t[k], w[k] / sum))
@@ -551,6 +547,7 @@ struct Run<'a> {
     mesh: &'a Mesh,
     options: &'a TriangulateOptions,
     edges: BTreeSet<(u32, u32)>,
+    interior_budget: usize,
     new_points: Vec<NewPoint>,
     incomplete: usize,
 }
@@ -660,7 +657,9 @@ impl Run<'_> {
     /// Conforming, on a polygon whose edges were already split where
     /// refinement wants them ([`edge_cuts`]): refine inside only.
     fn conforming(&mut self, f: usize, fl: &Flat) -> Result<Option<Vec<Vec<Corner>>>> {
-        let refine = refine_for(self.options, fl, true);
+        let mut refine = refine_for(self.options, fl, true);
+        let remaining = self.interior_budget - self.new_points.len();
+        refine.max_new = refine.max_new.min(remaining);
         let tri = delaunay(&fl.q, Some(refine))?;
         if !tri.complete {
             self.incomplete += 1;
@@ -708,23 +707,27 @@ fn refine_for(o: &TriangulateOptions, fl: &Flat, keep_boundary: bool) -> Refine 
     let max_area = (size > 0.).then_some(EQUILATERAL_AREA * size * size);
     // Spade's own default budget is 10 × the points; a size limit needs
     // about area / max_area more.
-    let wanted = max_area.map_or(0., |m| 4. * fl.area / m) as usize;
+    let wanted = max_area.map_or(0., |m| REFINEMENT_AREA_FACTOR * fl.area / m) as usize;
     Refine {
         angle: o.min_angle,
         max_area,
-        min_area: 1e-10 * fl.extent * fl.extent,
+        min_area: SLIVER_AREA * fl.extent * fl.extent,
         keep_boundary,
-        max_new: (10 * fl.q.len() + wanted + 100).min(MAX_NEW_POINTS),
+        max_new: (REFINEMENT_PER_CORNER * fl.q.len() + REFINEMENT_HEADROOM)
+            .saturating_add(wanted)
+            .min(MAX_NEW_POINTS),
     }
 }
 
-/// Points needed on `[a, b]` (length `len`) for an edge size of `size`.
-fn even_cuts(len: f64, size: f64) -> Vec<f64> {
-    if size <= 0. || len <= size {
-        return Vec::new();
+type EdgeCuts = BTreeMap<(u32, u32), Vec<f64>>;
+
+fn check_point_budget(estimate: f64, limit: usize) -> Result<()> {
+    if estimate > limit as f64 {
+        return Err(format!(
+            "Maximum Edge Size is too small for these polygons (at most {limit} new points); nothing changed"
+        ));
     }
-    let n = (len / size).ceil().min(MAX_NEW_POINTS as f64) as usize;
-    (1..n).map(|k| k as f64 / n as f64).collect()
+    Ok(())
 }
 
 /// Conforming, first pass: where each edge of the target polygons gets
@@ -735,7 +738,9 @@ fn edge_cuts(
     mesh: &Mesh,
     targets: &[usize],
     o: &TriangulateOptions,
-) -> Result<BTreeMap<(u32, u32), Vec<f64>>> {
+    limit: usize,
+    skipped: &mut Vec<(u32, String)>,
+) -> Result<EdgeCuts> {
     let mut size: BTreeMap<(u32, u32), f64> = BTreeMap::new();
     let mut total = 0.;
     for &f in targets {
@@ -743,6 +748,7 @@ fn edge_cuts(
         let s = o.edge_size(fl.area);
         if s > 0. {
             total += fl.area / (EQUILATERAL_AREA * s * s);
+            check_point_budget(total, limit)?;
         }
         let ids = &mesh.faces[f].vertices;
         for k in 0..ids.len() {
@@ -756,38 +762,43 @@ fn edge_cuts(
     let mut cuts: BTreeMap<(u32, u32), Vec<f64>> = BTreeMap::new();
     for (&(a, b), &s) in &size {
         let len = mesh.vertices[a as usize].distance(mesh.vertices[b as usize]);
-        let even = if s.is_finite() {
-            even_cuts(len, s)
-        } else {
-            Vec::new()
-        };
-        total += even.len() as f64;
-        if !even.is_empty() {
-            cuts.insert((a, b), even);
+        let intervals = (len / s).ceil();
+        if intervals > 1. {
+            total += intervals - 1.;
+            check_point_budget(total, limit)?;
+            let n = intervals as usize;
+            cuts.insert((a, b), (1..n).map(|k| k as f64 / intervals).collect());
         }
     }
-    if total > MAX_NEW_POINTS as f64 {
-        return Err(format!(
-            "Maximum Edge Size is too small for these polygons: about {} new points (at most {MAX_NEW_POINTS}); nothing changed",
-            total.round()
-        ));
-    }
-    // Every polygon is refined against the even cuts alone (sorted), and
-    // the splits are added afterwards.
-    let mut splits = Vec::new();
+    // Refine each face against the same even cuts. Charge only distinct
+    // boundary points, including splits contributed by the opposite face.
+    let mut merged = cuts.clone();
+    let mut count = cuts.values().map(Vec::len).sum::<usize>();
     for &f in targets {
-        splits.extend(refinement_splits(mesh, f, o, &cuts)?);
+        let additions = match refinement_splits(mesh, f, o, &cuts) {
+            Ok(additions) => additions,
+            Err(why) => {
+                skipped.push((f as u32, why));
+                continue;
+            }
+        };
+        let mut by_edge = EdgeCuts::new();
+        for (key, t) in additions {
+            if (CUT_FRACTION_TOLERANCE..1. - CUT_FRACTION_TOLERANCE).contains(&t) {
+                by_edge.entry(key).or_default().push(t);
+            }
+        }
+        for (key, additions) in by_edge {
+            let ts = merged.entry(key).or_default();
+            count -= ts.len();
+            ts.extend(additions);
+            ts.sort_by(f64::total_cmp);
+            ts.dedup_by(|x, y| (*x - *y).abs() <= CUT_FRACTION_TOLERANCE);
+            count += ts.len();
+            check_point_budget(count as f64, limit)?;
+        }
     }
-    for (key, t) in splits {
-        cuts.entry(key).or_default().push(t);
-    }
-    for ts in cuts.values_mut() {
-        ts.sort_by(f64::total_cmp);
-        ts.dedup_by(|x, y| (*x - *y).abs() <= 1e-9);
-        ts.retain(|&t| t > 1e-9 && t < 1. - 1e-9);
-    }
-    cuts.retain(|_, ts| !ts.is_empty());
-    Ok(cuts)
+    Ok(merged)
 }
 
 /// The points an unconstrained refinement of polygon `f` (with its even
@@ -848,6 +859,20 @@ fn apply_cuts(mesh: &Mesh, cuts: &BTreeMap<(u32, u32), Vec<f64>>) -> Result<Mesh
     for (&(a, b, t, _), &p) in rails.iter().zip(&points) {
         blend_point_data(&mut out, p, &[(a, 1. - t), (b, t)]);
     }
+    for set in out.attributes.edge_sets.values_mut() {
+        let mut offset = 0;
+        for (&(a, b), ts) in cuts {
+            let chain = &points[offset..offset + ts.len()];
+            if set.remove(&(a, b)) {
+                let mut prev = a;
+                for &next in chain.iter().chain([&b]) {
+                    set.insert(edge_key(prev, next));
+                    prev = next;
+                }
+            }
+            offset += ts.len();
+        }
+    }
     Ok(out)
 }
 
@@ -856,7 +881,11 @@ fn apply_cuts(mesh: &Mesh, cuts: &BTreeMap<(u32, u32), Vec<f64>>) -> Result<Mesh
 /// maps get a value only when every source has one. A vertex set takes the
 /// point when every source is in it.
 fn blend_point_data(mesh: &mut Mesh, p: u32, sources: &[(u32, f64)]) {
-    let sources: Vec<(u32, f64)> = sources.iter().copied().filter(|s| s.1 > 1e-12).collect();
+    let sources: Vec<(u32, f64)> = sources
+        .iter()
+        .copied()
+        .filter(|s| s.1 > MIN_BLEND_WEIGHT)
+        .collect();
     let a = &mut *mesh.attributes;
     for m in a.point_weights.values_mut() {
         if sources.iter().any(|(s, _)| m.contains_key(s)) {
@@ -948,13 +977,58 @@ pub fn triangulate_geometry(
             false
         }
     });
-    let cut = if options.kind == TriangulateType::Conforming && !targets.is_empty() {
-        apply_cuts(mesh, &edge_cuts(mesh, &targets, options)?)?
-    } else {
-        mesh.clone()
-    };
+    let limit = MAX_NEW_POINTS.min(crate::MAX_MESH_ELEMENTS.saturating_sub(mesh.vertices.len()));
+    loop {
+        let before = skipped.len();
+        let cut = if options.kind == TriangulateType::Conforming && !targets.is_empty() {
+            let cuts = edge_cuts(mesh, &targets, options, limit, &mut skipped)?;
+            if before == skipped.len() {
+                apply_cuts(mesh, &cuts)?
+            } else {
+                mesh.clone()
+            }
+        } else {
+            mesh.clone()
+        };
+        if before == skipped.len() {
+            let interior_budget = limit - (cut.vertices.len() - mesh.vertices.len());
+            let (plans, new_points, incomplete) =
+                plan_faces(&cut, &targets, options, interior_budget, &mut skipped);
+            if options.kind != TriangulateType::Conforming || before == skipped.len() {
+                let (out, new_faces) = if plans.is_empty() {
+                    (mesh.clone(), Vec::new())
+                } else {
+                    assemble(&cut, &plans, &new_points)?
+                };
+                skipped.sort();
+                return Ok(TriangulateOutcome {
+                    mesh: out,
+                    new_faces,
+                    changed: plans.len(),
+                    skipped,
+                    incomplete,
+                });
+            }
+        }
+        // A refused face may share an edge with a successful one. Replan
+        // from the original so only the surviving faces contribute cuts.
+        let failed: BTreeSet<_> = skipped[before..].iter().map(|(f, _)| *f as usize).collect();
+        targets.retain(|f| !failed.contains(f));
+    }
+}
+
+type FacePlans = BTreeMap<usize, Vec<Vec<Corner>>>;
+
+fn plan_faces(
+    cut: &Mesh,
+    targets: &[usize],
+    options: &TriangulateOptions,
+    interior_budget: usize,
+    skipped: &mut Vec<(u32, String)>,
+) -> (FacePlans, Vec<NewPoint>, usize) {
     let mut run = Run {
-        mesh: &cut,
+        mesh: cut,
+        interior_budget,
         options,
         edges: cut
             .edges()
@@ -965,7 +1039,7 @@ pub fn triangulate_geometry(
         incomplete: 0,
     };
     let mut plans: BTreeMap<usize, Vec<Vec<Corner>>> = BTreeMap::new();
-    for &f in &targets {
+    for &f in targets {
         match run.plan(f) {
             Ok(Some(pieces)) => {
                 plans.insert(f, pieces);
@@ -974,16 +1048,7 @@ pub fn triangulate_geometry(
             Err(why) => skipped.push((f as u32, why)),
         }
     }
-    skipped.sort();
-    let (new_points, incomplete) = (run.new_points, run.incomplete);
-    let (out, new_faces) = assemble(&cut, &plans, &new_points)?;
-    Ok(TriangulateOutcome {
-        mesh: out,
-        new_faces,
-        changed: plans.len(),
-        skipped,
-        incomplete,
-    })
+    (plans, run.new_points, run.incomplete)
 }
 
 /// The output mesh: each split polygon's first piece takes its place, the
@@ -1029,7 +1094,7 @@ fn assemble(
     let mut faces: Vec<OutFace> = Vec::with_capacity(cut.faces.len());
     let mut tail: Vec<OutFace> = Vec::new();
     let mut new_faces = Vec::new();
-    let mut tail_owner = Vec::new();
+    let base = cut.faces.len() as u32;
     for (f, face) in cut.faces.iter().enumerate() {
         match plans.get(&f) {
             None => faces.push(OutFace::copy(cut, f, face.vertices.clone())),
@@ -1037,58 +1102,84 @@ fn assemble(
                 new_faces.push(f as u32);
                 faces.push(piece(f, &pieces[0]));
                 for p in &pieces[1..] {
-                    tail_owner.push(f);
+                    new_faces.push(base + tail.len() as u32);
                     tail.push(piece(f, p));
                 }
             }
         }
     }
-    let base = faces.len() as u32;
-    // New faces listed source by source: f, then its appended pieces.
-    let mut listed = Vec::with_capacity(new_faces.len() + tail.len());
-    for &f in &new_faces {
-        listed.push(f);
-        listed.extend(
-            tail_owner
-                .iter()
-                .enumerate()
-                .filter(|&(_, &o)| o == f as usize)
-                .map(|(i, _)| base + i as u32),
-        );
-    }
     faces.extend(tail);
     if faces.len() > crate::MAX_MESH_ELEMENTS || vertices.len() > crate::MAX_MESH_ELEMENTS {
         return Err("Triangulate would exceed the mesh budget; nothing changed".into());
     }
-    let mut out = rebuild(cut, vertices, faces, &[], "Triangulate")?;
+    // Blends are local to a single source face, including across UV seams.
+    let legacy_uv = |face: &OutFace| {
+        let row = cut.faces[face.template].uv.as_ref()?;
+        face.donors
+            .iter()
+            .enumerate()
+            .map(|(i, donor)| match donor {
+                Some((_, c)) => Some(row[*c]),
+                None => Some(
+                    face.blends[i]
+                        .as_ref()?
+                        .iter()
+                        .map(|&((_, c), w)| row[c] * w)
+                        .sum(),
+                ),
+            })
+            .collect()
+    };
+    let mut out = rebuild_with_face_uv(cut, vertices, faces, &[], "Triangulate", legacy_uv)?;
+    // Each new interior point belongs to exactly one source polygon. All
+    // its triangle corners share the same UV assignment on that polygon.
+    for rows in out.attributes.uv_records.values_mut() {
+        let mut shared = vec![None; new_points.len()];
+        for (face, records) in out.faces.iter().zip(rows) {
+            for (&v, record) in face.vertices.iter().zip(records) {
+                if let Some(i) = (v as usize).checked_sub(first_new)
+                    && let Some(id) = record
+                {
+                    *id = *shared[i].get_or_insert(*id);
+                }
+            }
+        }
+    }
     for (i, p) in new_points.iter().enumerate() {
         let ids = &cut.faces[p.face].vertices;
         let sources: Vec<(u32, f64)> = p.blend.iter().map(|&(c, w)| (ids[c], w)).collect();
         blend_point_data(&mut out, (first_new + i) as u32, &sources);
     }
-    Ok((finish(out, "Triangulate")?, listed))
+    Ok((finish(out, "Triangulate")?, new_faces))
 }
 
 impl crate::Editor {
+    /// Eligibility shared by the command and its menu state (UIC-223).
+    pub fn cdt_target(&self) -> Result<(&crate::Item, &[u32])> {
+        if self.session.has_active_task() {
+            return Err("Drop or Cancel the active tool first".into());
+        }
+        let id = self.edge_insert_target("CDT Triangulation")?;
+        let item = self
+            .scene
+            .item(id)
+            .filter(|i| i.is_mesh())
+            .ok_or("Select a mesh to triangulate")?;
+        let selected = if self.scene.selection.mode == crate::Mode::Polygon {
+            self.scene.selection.faces.as_slice()
+        } else {
+            &[]
+        };
+        Ok((item, selected))
+    }
+
     /// One undo step: Triangulate the active mesh's selected polygons (all
     /// with none selected); the new polygons end up selected. Polygons left
     /// as they were are named in `command_note`.
     pub(crate) fn cdt_triangulate(&mut self, options: TriangulateOptions) -> Result<()> {
-        if self.session.live.is_some() {
-            return Err("Drop the active tool before Triangulate".into());
-        }
-        let item = self
-            .scene
-            .active()
-            .filter(|i| i.is_mesh())
-            .ok_or("Select a mesh to triangulate")?;
+        let (item, selected) = self.cdt_target()?;
         let id = item.id;
-        let selected = if self.scene.selection.mode == crate::Mode::Polygon {
-            self.scene.selection.faces.to_vec()
-        } else {
-            Vec::new()
-        };
-        let outcome = triangulate_geometry(&item.mesh, &selected, &options)?;
+        let outcome = triangulate_geometry(&item.mesh, selected, &options)?;
         self.command_note = note(&outcome);
         if outcome.changed == 0 {
             return match outcome.skipped.first() {
@@ -1121,4 +1212,28 @@ pub fn note(outcome: &TriangulateOutcome) -> Option<String> {
         ));
     }
     (!parts.is_empty()).then(|| parts.join("; "))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cdt_refinement_budget_is_shared_between_faces() {
+        let m = Mesh::box_mesh(DVec3::ZERO, DVec3::ONE, 1).unwrap();
+        let o = TriangulateOptions {
+            kind: TriangulateType::Conforming,
+            scale: 0.2,
+            ..Default::default()
+        };
+        let targets = [0, 1];
+        let cuts = edge_cuts(&m, &targets, &o, MAX_NEW_POINTS, &mut Vec::new()).unwrap();
+        let cut = apply_cuts(&m, &cuts).unwrap();
+        assert!(edge_cuts(&m, &targets, &o, 1, &mut Vec::new()).is_err());
+        let mut skipped = Vec::new();
+        let (plans, points, incomplete) = plan_faces(&cut, &targets, &o, 1, &mut skipped);
+        assert_eq!(plans.len(), 2, "{skipped:?}");
+        assert_eq!(points.len(), 1);
+        assert!(incomplete > 0);
+    }
 }

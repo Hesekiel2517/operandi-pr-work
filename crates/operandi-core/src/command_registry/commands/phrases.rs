@@ -143,15 +143,15 @@ pub(super) const COMMANDS: &[Entry] = &[
         .args(&[opt("distance", FLOAT, N, Some("0")), opt("space", ArgType::Choice(&["xz", "xy", "yz", "xyz"]), N, Some("xz")), opt("prefix", TEXT, N, Some("")), opt("random", BOOL, N, Some("true")), opt("seed", INT, N, Some("0"))])
         .example("operandi.autoPart distance:0.1 space:xyz random:false prefix:Part_")
         .operandi().undo(),
-    script("poly.skeleton", Modeling, "Straight Skeleton: replaces each flat piece of the selected polygons (all with none selected) by its skeleton, a hip roof, a skeleton-based inset, or adds offset copies; bare, opens the dialog.")
-        .aliases(&["Straight Skeleton..."])
-        .args(&[opt("mode", ArgType::Choice(&["skeleton", "roof", "inset", "offset"]), N, Some("skeleton")), opt("height", FLOAT, N, Some("0")), opt("scale", FLOAT, N, Some("100")), opt("offset", FLOAT, N, Some("0.1")), opt("shift", FLOAT, N, Some("0")), opt("steps", INT, N, Some("1"))])
-        .example("poly.skeleton mode:roof scale:50 height:0.2")
-        .operandi().undo(),
     script("poly.cdt", Modeling, "CDT Triangulation: splits the selected polygons (all with none selected) into constrained or conforming Delaunay triangles, or into the fewest convex polygons; bare, opens the dialog.")
         .aliases(&["CDT Triangulation..."])
         .args(&[opt("type", ArgType::Choice(&["constraint", "conforming", "convexPartitioning"]), N, Some("constraint")), opt("quad", ArgType::Choice(&["split1to3", "split2to4", "shortest", "longest"]), N, Some("split1to3")), opt("edge", ArgType::Choice(&["ratio", "length"]), N, Some("ratio")), opt("edgeScale", FLOAT, N, Some("50")), opt("edgeSize", FLOAT, N, Some("0.5")), opt("angle", FLOAT, N, Some("20.7"))])
         .example("poly.cdt type:conforming edge:length edgeSize:0.1 angle:25")
+        .operandi().undo(),
+    script("poly.skeleton", Modeling, "Straight Skeleton: replaces each flat piece of the selected polygons (all with none selected) by its skeleton, a hip roof, a skeleton-based inset, or adds offset copies; bare, opens the dialog.")
+        .aliases(&["Straight Skeleton..."])
+        .args(&[opt("mode", ArgType::Choice(&["skeleton", "roof", "inset", "offset"]), N, Some("skeleton")), opt("height", FLOAT, N, Some("0")), opt("scale", FLOAT, N, Some("100")), opt("offset", FLOAT, N, Some("0.1")), opt("shift", FLOAT, N, Some("0")), opt("steps", INT, N, Some("1"))])
+        .example("poly.skeleton mode:roof scale:50 height:0.2")
         .operandi().undo(),
     script("sculpt.relaxMesh", Modeling, "Relax Mesh with these values and no dialog; bare, opens the dialog.")
         .args(&[

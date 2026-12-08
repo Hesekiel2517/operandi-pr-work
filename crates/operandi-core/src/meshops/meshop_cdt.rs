@@ -3,10 +3,10 @@
 //! chosen polygons (all with none) split by Constrained Delaunay,
 //! Conforming Delaunay or Convex Partitioning. Polygons it can't split
 //! pass through unchanged.
-use crate::cdt_triangulate::{
+use crate::meshop_types::{Field, FieldKind, OpContext, OpDef, Typed, TypedOp};
+use crate::polygons::cdt_triangulate::{
     EdgeSizeMode, QuadRule, TriangulateOptions, TriangulateType, triangulate_geometry,
 };
-use crate::meshop_types::{Field, FieldKind, OpContext, OpDef, Typed, TypedOp};
 use crate::{Mesh, Result};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -45,16 +45,16 @@ impl Default for TriangulateOp {
 
 impl TriangulateOp {
     fn options(&self) -> Result<TriangulateOptions> {
-        let pick = |i: u32, n: usize, what: &str| {
-            (i as usize)
-                .lt(&n)
-                .then_some(i as usize)
-                .ok_or_else(|| format!("{what} must be 0 to {}", n - 1))
-        };
+        fn pick<T: Copy>(choices: &[T], index: u32, label: &str) -> Result<T> {
+            choices
+                .get(index as usize)
+                .copied()
+                .ok_or_else(|| format!("{label} must be 0 to {}", choices.len() - 1))
+        }
         Ok(TriangulateOptions {
-            kind: TriangulateType::ALL[pick(self.kind, 3, "Type")?],
-            quad: QuadRule::ALL[pick(self.quad, 4, "Quad Rule")?],
-            edge: EdgeSizeMode::ALL[pick(self.edge, 2, "Maximum Edge Size")?],
+            kind: pick(&TriangulateType::ALL, self.kind, "Type")?,
+            quad: pick(&QuadRule::ALL, self.quad, "Quad Rule")?,
+            edge: pick(&EdgeSizeMode::ALL, self.edge, "Maximum Edge Size")?,
             scale: self.edge_scale,
             size: self.edge_size,
             min_angle: self.angle.to_degrees(),
@@ -63,6 +63,21 @@ impl TriangulateOp {
 }
 
 impl TypedOp for TriangulateOp {
+    fn field_unavailable(key: &str, values: &serde_json::Value) -> Option<String> {
+        let kind = values["type"].as_u64().unwrap_or_default();
+        let edge = values["edge"].as_u64().unwrap_or_default();
+        let why = match key {
+            "quad" if kind != 0 => "Choose Constrained Delaunay",
+            "edge" | "edgeScale" | "edgeSize" | "angle" if kind != 1 => {
+                "Choose Conforming Delaunay"
+            }
+            "edgeScale" if edge != 0 => "Choose By Ratio",
+            "edgeSize" if edge != 1 => "Choose By Length",
+            _ => return None,
+        };
+        Some(why.into())
+    }
+
     fn run(&self, ctx: &OpContext) -> Result<Mesh> {
         let options = self.options()?;
         let input = ctx.input;
@@ -71,7 +86,16 @@ impl TypedOp for TriangulateOp {
             return Ok(input.clone());
         }
         match triangulate_geometry(input, &chosen, &options) {
-            Ok(outcome) => Ok(outcome.mesh),
+            Ok(outcome) => {
+                if let Some(text) = crate::polygons::cdt_triangulate::note(&outcome) {
+                    ctx.note(crate::meshop_types::OpNote {
+                        item: 0,
+                        text,
+                        problem: true,
+                    });
+                }
+                Ok(outcome.mesh)
+            }
             // Nothing it can split (only lines, or a selection of them).
             Err(e) if e.starts_with("Select polygons") => Ok(input.clone()),
             Err(e) => Err(e),
@@ -79,7 +103,7 @@ impl TypedOp for TriangulateOp {
     }
 }
 
-pub(crate) fn entries() -> Vec<Arc<dyn OpDef>> {
+pub(crate) fn entry() -> Arc<dyn OpDef> {
     let choice = |key: &'static str, label: &'static str, names: &[&str]| {
         Field::new(
             key,
@@ -87,7 +111,7 @@ pub(crate) fn entries() -> Vec<Arc<dyn OpDef>> {
             FieldKind::Choice(names.iter().map(|n| (*n).to_owned().into()).collect()),
         )
     };
-    vec![Arc::new(Typed::<TriangulateOp>::new(
+    Arc::new(Typed::<TriangulateOp>::new(
         "poly.cdt.meshop.item",
         "CDT Triangulation",
         "Polygon",
@@ -108,5 +132,5 @@ pub(crate) fn entries() -> Vec<Arc<dyn OpDef>> {
             Field::new("edgeSize", "Size", FieldKind::Distance),
             Field::new("angle", "Minimum Angle", FieldKind::Angle),
         ],
-    ))]
+    ))
 }
