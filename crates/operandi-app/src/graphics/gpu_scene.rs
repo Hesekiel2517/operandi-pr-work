@@ -10,6 +10,11 @@
 //! (`Camera::near`, 0.01 unless a wheel zoom to surface came closer);
 //! orthographic clip = (x·sx, y·sy, (z + offset) / range, 1), the slab
 //! `Camera::ortho_depth` fixes about the orbit centre (offset in eye.w).
+#[cfg(test)]
+mod diffuse_tests;
+
+mod diffuse;
+
 use crate::camera::{Camera, View};
 use crate::theme::viewport as palette;
 use eframe::egui::{Color32, Rect};
@@ -239,6 +244,8 @@ fn stroke_uses(
 /// An item's geometry, ready to upload.
 #[derive(Default, Debug, Clone)]
 pub struct ItemGeometry {
+    /// Single material supplying this draw's base colour and principled values.
+    pub diffuse_tag: Option<Arc<str>>,
     /// The fill: each triangle's three corners in turn, or, with
     /// `indices`, the corners they name.
     pub fill: Vec<WorldVertex>,
@@ -317,6 +324,7 @@ impl ItemGeometry {
     fn husk(&self) -> Self {
         Self {
             built: self.built,
+            diffuse_tag: self.diffuse_tag.clone(),
             patches: self.patches.clone(),
             clear: self.clear,
             cut: self.cut,
@@ -1260,6 +1268,8 @@ struct Key {
 /// materials, as it does in renders.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct MaterialLooks {
+    solid: Option<Color32>,
+    diffuse: std::collections::BTreeMap<String, diffuse::Diffuse>,
     /// `None`: an untouched tree and no stored materials, plain fill
     /// everywhere without folding anything.
     tree: Option<operandi_core::shader_tree::ShaderTree>,
@@ -2415,14 +2425,12 @@ impl ProgramTable {
     /// [`CARRY_INSTANCES`], and for a table with generated programs or
     /// image slots: carried on, the functions and slots of surfaces no
     /// longer drawn would stay in the shader and use up the image slots,
-    /// so a scene with image-mapped or per-pixel materials still builds
-    /// everything again on a material edit (provisional).
-    fn carried(&self) -> Option<Self> {
+    /// so a scene with image-mapped or per-pixel materials starts over unless only diffuse colours changed.
+    fn carried(&self, keep_textures: bool) -> Option<Self> {
         let rows = self.lock();
         if rows.instances.len() > CARRY_INSTANCES
-            || !rows.bodies.is_empty()
-            || !rows.lists.is_empty()
-            || !rows.images.is_empty()
+            || (!keep_textures
+                && !(rows.bodies.is_empty() && rows.lists.is_empty() && rows.images.is_empty()))
         {
             return None;
         }
@@ -2436,13 +2444,14 @@ impl ProgramTable {
             line,
             inner: std::sync::Mutex::new(Programs {
                 contexts: HashMap::new(),
-                bodies: Vec::new(),
-                lists: Vec::new(),
+                diffuse_slots: rows.diffuse_slots.clone(),
+                bodies: rows.bodies.clone(),
+                lists: rows.lists.clone(),
                 instances: rows.instances.clone(),
                 clear: rows.clear.clone(),
                 shadow: rows.shadow.clone(),
                 params: rows.params.clone(),
-                images: Vec::new(),
+                images: rows.images.clone(),
                 version: 0,
             }),
         })
@@ -2474,6 +2483,7 @@ struct Made {
 pub const OPAQUE: [f32; 4] = [1., 1., 1., 0.];
 #[derive(Default)]
 struct Programs {
+    diffuse_slots: HashMap<String, u32>,
     contexts: HashMap<ContextKey, Option<Arc<Instance>>>,
     /// Distinct generated functions; code k + 1 is `bodies[k]`.
     bodies: Vec<String>,
@@ -2582,6 +2592,9 @@ impl Programs {
 /// image in each texture slot.
 #[derive(Debug)]
 pub struct GpuMaterials {
+    /// Constant instances use the already compiled plain fill pipeline.
+    pub plain_shader: bool,
+    pub diffuse_slots: HashMap<String, u32>,
     /// Changes whenever anything below does.
     pub generation: u64,
     pub source: String,
@@ -3192,9 +3205,14 @@ impl Resident {
             // items the change doesn't touch keep their geometry
             // (`carry_looks`).
             let mut looks = looks;
-            if let Some(table) = self.materials.programs.carried() {
+            if let Some(table) = self
+                .materials
+                .programs
+                .carried(looks.only_diffuse_edit(&self.materials))
+            {
                 looks.programs = Arc::new(table);
             }
+            looks.prepare_diffuse(&self.materials);
             self.materials = LooksRef(Arc::new(looks));
             self.looks_swapped = true;
         }
@@ -3210,10 +3228,23 @@ impl Resident {
             return;
         };
         let old = &entry.key.materials;
-        if old == looks || entry.key.mesh != *mesh || !looks.same_surfaces(old, item) {
+        if old == looks || entry.key.mesh != *mesh {
             return;
         }
-        looks.keep_instances(old, item);
+        if let Some(tag) = &entry.geometry.diffuse_tag {
+            if !looks.same_diffuse(old, tag, &entry.key.selected) {
+                return;
+            }
+        } else {
+            // A newly assigned uniform material needs its draw reference even
+            // when it starts at exactly the same colour as the old fill.
+            if looks.diffuse_tag(item, entry.key.patched).is_some()
+                || !looks.same_surfaces(old, item)
+            {
+                return;
+            }
+            looks.keep_instances(old, item);
+        }
         entry.key.materials = looks.clone();
         self.looks_carried += 1;
     }
@@ -3306,6 +3337,12 @@ impl Resident {
             })
             .collect();
         let m = Arc::new(GpuMaterials {
+            plain_shader: table.bodies.is_empty() && table.lists.is_empty(),
+            diffuse_slots: looks
+                .diffuse
+                .iter()
+                .map(|(tag, d)| (tag.clone(), d.slot))
+                .collect(),
             generation: self.gpu_generation,
             source: operandi_core::shader_wgsl::module_with_lists(&table.bodies, &table.lists),
             instances: table.instances.clone(),
@@ -3329,7 +3366,9 @@ impl Resident {
     /// images changed, reading each image file once. `all_flat` shades every
     /// polygon flat (Defer Smoothing During Interaction).
     pub fn sync_materials(&mut self, scene: &operandi_core::Scene, all_flat: bool) {
+        let solid = (!reference_drawing()).then(palette::solid);
         if let Some(last) = &self.look_inputs
+            && self.materials.solid == solid
             && last.tree == scene.shader_tree
             && last.materials == scene.materials
             && last.images == scene.images
@@ -3437,7 +3476,11 @@ impl Resident {
             });
             Some(data.clone())
         });
-        self.set_materials(MaterialLooks { all_flat, ..looks });
+        self.set_materials(MaterialLooks {
+            solid,
+            all_flat,
+            ..looks
+        });
         self.look_inputs = Some(inputs);
     }
 
@@ -5277,6 +5320,7 @@ impl UvRows<'_> {
 }
 
 struct Source<'a> {
+    diffuse_tag: Option<Arc<str>>,
     item: &'a Item,
     matrix: DMat4,
     /// Turns local normals into world normals (inverse transpose).
@@ -5590,6 +5634,7 @@ impl<'a> Source<'a> {
         lent: Option<LentInputs<'a>>,
     ) -> Self {
         let mut source = Source {
+            diffuse_tag: materials.diffuse_tag(item, patches.is_some()),
             item,
             matrix,
             normal_matrix: glam::DMat3::from_mat4(matrix).inverse().transpose(),
@@ -6282,6 +6327,9 @@ impl<'a> Source<'a> {
     /// A polygon's procedural colour expression, unless it is selected
     /// (the selection fill wins) or has none.
     fn pattern(&self, f: usize) -> Option<operandi_core::shader_eval::Expr> {
+        if self.diffuse_tag.is_some() {
+            return None;
+        }
         let (selected, mirrored) = self.filled(f);
         if selected || mirrored {
             return None;
@@ -6306,6 +6354,9 @@ impl<'a> Source<'a> {
 
     /// The program of polygon `f`'s material, whatever its state.
     fn material_program(&self, f: usize) -> Option<Arc<Instance>> {
+        if self.diffuse_tag.is_some() {
+            return None;
+        }
         let key = self.look_key(f);
         self.programs
             .borrow_mut()
@@ -6573,6 +6624,7 @@ fn build(
         None,
     );
     let mut out = ItemGeometry {
+        diffuse_tag: source.diffuse_tag.clone(),
         built: matrix,
         ..Default::default()
     };
@@ -6978,6 +7030,10 @@ fn patch(
         false,
         None,
     );
+    // Untouched corners of a patch must keep the same source of colour.
+    if geometry.diffuse_tag != source.diffuse_tag {
+        return None;
+    }
     let mut pieces = 0;
     if let Some(surface) = smooth {
         pieces = dirty

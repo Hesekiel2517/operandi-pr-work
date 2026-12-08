@@ -10,7 +10,10 @@ watching.
 
 - `gpu_scene.rs`: meshes kept on the graphics card. Each visible item's
   polygons and wireframe are built once and patched when they change. The
-  biggest file in the app; start with its header comment.
+  biggest file in the app; start with its header comment. Its
+  `gpu_scene/diffuse.rs` assigns opaque single-tag fills a material row.
+  The fill draw selects that row through its first instance, so changing
+  the colour keeps the geometry generation and vertex layout.
 - `gpu.rs`: the viewport's offscreen resources and render passes.
 - `subd_gpu.rs`: subdivision drawn as patches
   ([SUBD_GPU_DESIGN.md](../../../../docs/SUBD_GPU_DESIGN.md)).
