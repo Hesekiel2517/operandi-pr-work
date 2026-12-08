@@ -1551,46 +1551,72 @@ impl ViewportGpu {
     /// The views' last pictures, RGBA8 rows, by view (tests compare them).
     #[cfg(test)]
     pub fn read_views(&self) -> Vec<(u32, [u32; 2], Vec<u8>)> {
+        self.targets
+            .keys()
+            .map(|&view| {
+                let (size, rgba) = self.read_view(view).expect("test view readback");
+                (view, size, rgba)
+            })
+            .collect()
+    }
+
+    /// `view`'s last picture, in premultiplied RGBA8 rows. Waits for the GPU.
+    pub fn read_view(&self, view: u32) -> Result<([u32; 2], Vec<u8>), String> {
+        let target = self
+            .targets
+            .get(&view)
+            .ok_or("the view has no picture yet")?;
         let device = &self.state.device;
-        let mut out = Vec::new();
-        for (&view, target) in &self.targets {
-            let [w, h] = target.size;
-            let padded = (w * 4).div_ceil(256) * 256;
-            let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("Operandi view readback"),
-                size: u64::from(padded) * u64::from(h),
-                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-                mapped_at_creation: false,
+        let [w, h] = target.size;
+        let row_bytes = w * 4;
+        let alignment = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
+        let padded = row_bytes.div_ceil(alignment) * alignment;
+        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("Operandi view readback"),
+            size: u64::from(padded) * u64::from(h),
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let mut encoder = device.create_command_encoder(&Default::default());
+        encoder.copy_texture_to_buffer(
+            target.color.as_image_copy(),
+            wgpu::TexelCopyBufferInfo {
+                buffer: &buffer,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(padded),
+                    rows_per_image: None,
+                },
+            },
+            wgpu::Extent3d {
+                width: w,
+                height: h,
+                depth_or_array_layers: 1,
+            },
+        );
+        let submission = self.state.queue.submit([encoder.finish()]);
+        let (send, receive) = std::sync::mpsc::channel();
+        buffer
+            .slice(..)
+            .map_async(wgpu::MapMode::Read, move |result| {
+                let _ = send.send(result);
             });
-            let mut encoder = device.create_command_encoder(&Default::default());
-            encoder.copy_texture_to_buffer(
-                target.color.as_image_copy(),
-                wgpu::TexelCopyBufferInfo {
-                    buffer: &buffer,
-                    layout: wgpu::TexelCopyBufferLayout {
-                        offset: 0,
-                        bytes_per_row: Some(padded),
-                        rows_per_image: None,
-                    },
-                },
-                wgpu::Extent3d {
-                    width: w,
-                    height: h,
-                    depth_or_array_layers: 1,
-                },
-            );
-            self.state.queue.submit([encoder.finish()]);
-            buffer.slice(..).map_async(wgpu::MapMode::Read, |_| {});
-            let _ = device.poll(wgpu::PollType::wait_indefinitely());
-            let mapped = buffer.slice(..).get_mapped_range();
-            let mut rgba = Vec::with_capacity((w * h * 4) as usize);
-            for row in mapped.chunks(padded as usize) {
-                rgba.extend_from_slice(&row[..(w * 4) as usize]);
-            }
-            drop(mapped);
-            out.push((view, [w, h], rgba));
+        device
+            .poll(wgpu::PollType::Wait {
+                submission_index: Some(submission),
+                timeout: None,
+            })
+            .map_err(|e| format!("could not wait for the view's picture: {e}"))?;
+        receive
+            .try_recv()
+            .map_err(|e| format!("could not read the view's picture: {e}"))?
+            .map_err(|e| format!("could not map the view's picture: {e}"))?;
+        let mapped = buffer.slice(..).get_mapped_range();
+        let mut rgba = Vec::with_capacity((row_bytes * h) as usize);
+        for row in mapped.chunks_exact(padded as usize) {
+            rgba.extend_from_slice(&row[..row_bytes as usize]);
         }
-        out
+        Ok(([w, h], rgba))
     }
     /// The bytes sent for items' lists so far, by list: where a scene's
     /// graphics memory goes (the big-scene probe prints it).
