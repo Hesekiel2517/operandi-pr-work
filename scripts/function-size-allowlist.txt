@@ -48,8 +48,6 @@
 179 crates/operandi-app/src/materials/shading_panel/properties.rs shader_properties
 173 crates/operandi-app/src/menus/pie_forms.rs pie_run
 263 crates/operandi-app/src/nodes/graph_editor.rs graph_toolbar
-449 crates/operandi-app/src/nodes/node_edit_ui.rs board_canvas
-152 crates/operandi-app/src/nodes/node_material_ui.rs graph_canvas
 313 crates/operandi-app/src/painting_ui/mesh_paint_ui.rs mesh_paint_form
 171 crates/operandi-app/src/painting_ui/painting.rs commands
 172 crates/operandi-app/src/painting_ui/painting.rs images_window
@@ -73,9 +71,6 @@
 246 crates/operandi-app/src/render/render_passes_ui.rs passes_toolbar
 157 crates/operandi-app/src/render/render_ui.rs poll_render
 337 crates/operandi-app/src/render/render_ui.rs prepare_render
-167 crates/operandi-app/src/rigging/schematic_ui.rs schematic_popups
-530 crates/operandi-app/src/rigging/schematic_ui.rs schematic_ui
-156 crates/operandi-app/src/settings/navigation_preferences.rs remapping_page
 242 crates/operandi-app/src/settings/preferences.rs colors_page
 172 crates/operandi-app/src/settings/preferences.rs reset_page
 184 crates/operandi-app/src/settings/selection_preferences.rs selection_page
@@ -84,7 +79,6 @@
 227 crates/operandi-app/src/tools/live_fields.rs edge_bevel_form
 426 crates/operandi-app/src/tools/live_fields.rs live_body
 216 crates/operandi-app/src/topology_tools/topology_pen_ui.rs pen_form
-170 crates/operandi-app/src/uv/uv_tool_forms.rs project_form
 321 crates/operandi-app/src/uv_view.rs uv_view_input
 188 crates/operandi-app/src/view/duplicate_view.rs duplicate_drag
 350 crates/operandi-app/src/view/snapping.rs snapping_popover_ui
@@ -106,7 +100,6 @@
 190 crates/operandi-app/src/window_layout/toolbox_form.rs draw_form
 192 crates/operandi-app/src/window_layout/toolbox_form.rs form_button
 187 crates/operandi-app/src/window_layout/views.rs draw_dock_tree
-171 crates/operandi-app/src/window_layout/views.rs viewport
 217 crates/operandi-app/src/window_layout/workbench.rs workbench_run
 279 crates/operandi-core/src/cable/cable_build.rs build
 253 crates/operandi-core/src/cable/cable_bundle.rs expand
@@ -122,7 +115,7 @@
 172 crates/operandi-core/src/duplication/replicator.rs copies
 179 crates/operandi-core/src/edges/diagonal_redirect.rs diagonal_redirect_geometry
 219 crates/operandi-core/src/edges/edge_bevel_junctions.rs corner_patch_wrapped
-265 crates/operandi-core/src/editor/dispatch.rs dispatch_inner
+257 crates/operandi-core/src/editor/dispatch.rs dispatch_inner
 167 crates/operandi-core/src/geometry/heat_geodesic.rs heat_distances
 161 crates/operandi-core/src/geometry/mesh.rs triangulate
 249 crates/operandi-core/src/interchange/gltf_material.rs material
@@ -139,7 +132,6 @@
 232 crates/operandi-core/src/lxo/export.rs write
 179 crates/operandi-core/src/lxo/lxe.rs geometry
 192 crates/operandi-core/src/lxo/phase1.rs geometry
-266 crates/operandi-core/src/lxo/phase1.rs scene
 205 crates/operandi-core/src/lxo/q001.rs validate
 446 crates/operandi-core/src/lxo/rig_import.rs pieces
 165 crates/operandi-core/src/lxo/rig_import.rs plan
@@ -229,16 +221,13 @@
 171 crates/operandi-core/src/uv/uv_edit.rs plan
 189 crates/operandi-core/src/uv/uv_ops.rs script_command
 163 crates/operandi-core/src/uv/uv_peel.rs peel_mesh
-157 crates/operandi-core/src/uv/uv_project.rs project_mesh
 204 crates/operandi-core/src/uv/uv_relax.rs relax_mesh
 379 crates/operandi-cycles/src/lib.rs emit
-156 crates/operandi-cycles/src/lib.rs light_volumes
 198 crates/operandi-cycles/src/lib.rs scene_lights
 206 crates/operandi-cycles/src/outputs.rs output_pictures_in
 177 crates/operandi-icon-studio/src/studio.rs dup_layout
-7217 crates/operandi-icon-studio/src/studio.rs sample_mesh
-587 crates/operandi-icon-studio/src/studio.rs slug
-179 crates/operandi-mcp/src/bridge.rs call
+6624 crates/operandi-icon-studio/src/studio.rs sample_mesh
+528 crates/operandi-icon-studio/src/studio.rs slug
 316 crates/operandi-mcp/src/bridge.rs tool_definitions
 187 crates/operandi-mcp/src/primitives.rs primitive_add
 235 crates/operandi-python/src/embed.rs item_put_of

@@ -342,6 +342,15 @@ pub struct UvToolSpace {
     pub pinned: bool,
 }
 
+impl UvToolSpace {
+    pub(crate) fn set_tear_off(&mut self, on: bool) {
+        if self.tear_off != on {
+            self.tear_off = on;
+            self.proxy = None;
+        }
+    }
+}
+
 /// The values a transform tool drives, read for UV space: Move's U/V
 /// offset is `delta.x/y`, Rotate's angle `delta.z`, Scale's U/V factors
 /// `delta.x/y`; Transform has all three (`delta`, `rotation_delta.z`,

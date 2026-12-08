@@ -34,7 +34,14 @@ fn main() {
     if let Ok(resources) = resources.canonicalize() {
         println!(
             "cargo:rustc-env=OPERANDI_CYCLES_DEV_RESOURCES={}",
-            resources.display()
+            without_verbatim_prefix(&resources.display().to_string())
         );
     }
+}
+
+/// Windows' canonicalize() gives `\\?\C:\...` paths. Cycles appends
+/// `/lib/...` to the resource folder, which such a path doesn't accept
+/// ("File not found"), so hand it the plain `C:\...` form.
+fn without_verbatim_prefix(path: &str) -> &str {
+    path.strip_prefix(r"\\?\").unwrap_or(path)
 }

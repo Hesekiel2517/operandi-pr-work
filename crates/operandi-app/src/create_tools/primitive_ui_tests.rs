@@ -590,6 +590,7 @@ fn vp2_automatic_new_scene_draws_on_the_view_plane_and_retains_explicit_fixed_st
         );
         a.run(Command::Cancel);
         a.run(Command::Workplane(Workplane {
+            rotation: None,
             fixed: true,
             plane,
             center: DVec3::ZERO,

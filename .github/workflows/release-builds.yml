@@ -1,5 +1,6 @@
-# Builds the Linux and Windows release files for one tag, on Jason's own
-# machines, and keeps them for a day as run artifacts. Nothing here
+# Builds the Linux and Windows release files for one tag (Linux on
+# GitHub's machine, Windows on Jason's own) and keeps them for a day as
+# run artifacts. Nothing here
 # publishes anything: scripts/release.sh (run by hand on the Mac) starts
 # this workflow, waits for it, downloads the files and makes the GitHub
 # Release itself. See docs/RELEASING.md, "Releasing all three".
@@ -8,9 +9,11 @@
 # `gh workflow run`), and only for the maintainer (manfriday), so nobody else's code
 # runs on Jason's machines.
 #
-# Machines (self-hosted runners, docs/CI.md):
-#   Linux:   the "gaming" box (labels self-hosted, Linux, X64)
-#   Windows: the Windows VM (labels self-hosted, Windows, X64), with the
+# Machines:
+#   Linux:   GitHub's ubuntu-latest, through linux-build.yml (older-Linux
+#            container; the first run builds Cycles for about an hour, later ones
+#            reuse the cached build)
+#   Windows: Jason's Windows PC (labels self-hosted, Windows, X64), with the
 #            tools from docs/RELEASE_BUILDS.md installed
 name: Release builds
 run-name: Release builds ${{ inputs.tag }} (${{ inputs.request_id }})
@@ -42,63 +45,15 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  # On GitHub's own Linux machine (2026-12-06; the "gaming" box is gone),
+  # with the same workflow test builds use. Its artifact is also "linux".
   linux:
     name: Linux
     if: inputs.linux && github.actor == 'manfriday'
-    runs-on: [self-hosted, Linux, X64]
-    # The first build on a machine downloads Cycles' libraries and builds
-    # Cycles (about an hour); later ones take minutes.
-    timeout-minutes: 240
-    steps:
-      # Not actions/checkout: CI's checkout on the same machine wipes its
-      # folder (git clean -ffdx) every run, which would throw away the Cycles
-      # build (an hour) each time. This keeps its own folder in the home
-      # folder, and its clean leaves ignored folders (development/,
-      # target/) alone.
-      - name: Get the tagged code
-        shell: bash
-        env:
-          TOKEN: ${{ github.token }}
-          TAG: ${{ inputs.tag }}
-        run: |
-          set -eu
-          D="$HOME/operandi-release-build"
-          [ -d "$D/.git" ] || git init -q "$D"
-          cd "$D"
-          AUTH="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')"
-          git -c http.extraheader="$AUTH" fetch --quiet --depth 1 --force \
-            "https://github.com/$GITHUB_REPOSITORY" "+refs/tags/$TAG:refs/tags/$TAG"
-          git checkout --quiet --force "refs/tags/$TAG"
-          git clean -ffdq
-          git log -1 --oneline
-      - name: Build AppImage
-        shell: bash
-        run: |
-          set -eu
-          cd "$HOME/operandi-release-build"
-          OUT="$RUNNER_TEMP/release-out"
-          rm -rf "$OUT" && mkdir -p "$OUT"
-          export OPERANDI_RELEASE_OUTPUT="$OUT"
-          # The older-Linux container makes an AppImage that runs on most
-          # distributions (docs/RELEASE_BUILDS.md). Without podman, build
-          # on this machine directly; it then needs this glibc or newer.
-          if command -v podman >/dev/null 2>&1; then
-            scripts/build-release-container.sh
-          else
-            echo "::warning::podman not installed on this machine, so the AppImage only runs on Linux with glibc $(ldd --version | head -1 | awk '{print $NF}') or newer. Install podman for a wider build (docs/RELEASE_BUILDS.md)."
-            scripts/build-release.sh
-          fi
-          ls -la "$OUT"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: linux
-          path: ${{ runner.temp }}/release-out/*.AppImage
-          if-no-files-found: error
-          # The release keeps its own copy; this one only has to last until
-          # scripts/release.sh downloads it (and counts against the
-          # private repo's storage while it exists).
-          retention-days: 1
-          compression-level: 0
+    uses: ./.github/workflows/linux-build.yml
+    with:
+      ref: refs/tags/${{ inputs.tag }}
+      request_id: ${{ inputs.request_id }}
 
   windows:
     name: Windows
@@ -140,7 +95,7 @@ jobs:
           rm -rf "$OUT" && mkdir -p "$OUT"
           OPERANDI_RELEASE_OUTPUT="$OUT" scripts/build-release.sh
           ls -la "$OUT"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: windows
           path: ${{ runner.temp }}/release-out/*.zip

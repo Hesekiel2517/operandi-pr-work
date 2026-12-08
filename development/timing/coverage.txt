@@ -1,0 +1,3 @@
+total triangles: 47239614
+affected triangles: 22306669, meshes: 583; single-tag triangles: 22306669, meshes: 583
+affected triangles: 22306669, meshes: 583; single-tag triangles: 22306669, meshes: 583

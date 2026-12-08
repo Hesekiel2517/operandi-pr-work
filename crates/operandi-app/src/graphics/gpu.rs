@@ -2900,17 +2900,20 @@ impl ViewportGpu {
             .map_or(&self.world_fill, |set| &set.fill);
         // Full fills, then slim ones (fill_slim.rs) with their own pipeline.
         let mut runs = [Runs::default(), Runs::default()];
-        for (id, _, _, _, group, _) in &world.items {
+        for (id, _, geometry, _, group, _) in &world.items {
             let b = &self.resident[id];
             let Some(k) = shown(*group) else { continue };
             if b.fill_count > 0 && world.looks[k].fills() && !world.looks[k].see_through() {
+                let runs = &mut runs[usize::from(b.slim)];
+                let slot = world.diffuse_slot(geometry);
                 for range in self.fill_seen(b, &world.camera, &world.looks[k]) {
-                    runs[usize::from(b.slim)].push(
+                    runs.push_material(
                         self.fill_arena_of(b),
                         &b.fill,
                         range,
                         Some(&looks[k].1),
                         self.fill_placement(b),
+                        slot,
                     );
                 }
             }
@@ -2956,7 +2959,7 @@ impl ViewportGpu {
         let looks = &self.looks[&view];
         // Transparency Overrides (VP-80): see-through groups after
         // every solid polygon, so what lies behind them is drawn.
-        for (id, _, _, _, group, _) in &world.items {
+        for (id, _, geometry, _, group, _) in &world.items {
             let b = &self.resident[id];
             let Some(k) = shown(*group) else { continue };
             let look = &world.looks[k];
@@ -2968,12 +2971,14 @@ impl ViewportGpu {
                     (false, false) => &self.world_clear,
                 });
                 let mut runs = Runs::default();
-                runs.push(
+                let slot = world.diffuse_slot(geometry);
+                runs.push_material(
                     self.fill_arena_of(b),
                     &b.fill,
                     0..b.fill_count,
                     Some(&looks[k].1),
                     self.fill_placement(b),
+                    slot,
                 );
                 runs.draw(pass, 1, 3);
             }
@@ -4198,6 +4203,14 @@ fn merged(ranges: &[std::ops::Range<usize>]) -> Vec<std::ops::Range<usize>> {
 
 /// The look index of a shown group.
 impl WorldDraw {
+    fn diffuse_slot(&self, geometry: &crate::gpu_scene::ItemGeometry) -> u32 {
+        geometry
+            .diffuse_tag
+            .as_deref()
+            .and_then(|tag| self.materials.as_ref()?.diffuse_slots.get(tag))
+            .copied()
+            .unwrap_or(0)
+    }
     /// The transparency override reads stored fill. (The shadow map did
     /// too until patches got a shadow pass of their own: subd_gpu.rs
     /// `PATCH_SHADOW_SHADER`.)
@@ -4702,8 +4715,8 @@ fn glassy(program: u32) -> bool {
   return look.glass.x > 0.5 && op_clear[program].w > 0.0;
 }
 // The solid pass: see-through polygons are left to the glass pass.
-@vertex fn vs_fill(@location(0) p: vec3<f32>, @location(1) n: vec3<f32>, @location(2) c: vec4<f32>, @location(3) m: vec4<f32>, @location(4) uv: vec2<f32>, @location(5) program: u32, @location(6) tw: vec4<f32>, @location(7) td: vec4<f32>) -> FillOut {
-  var out = fill_vertex(p, n, c, m, uv, program);
+@vertex fn vs_fill(@builtin(instance_index) diffuse: u32, @location(0) p: vec3<f32>, @location(1) n: vec3<f32>, @location(2) c: vec4<f32>, @location(3) m: vec4<f32>, @location(4) uv: vec2<f32>, @location(5) program: u32, @location(6) tw: vec4<f32>, @location(7) td: vec4<f32>) -> FillOut {
+  var out = diffuse_vertex(diffuse, p, n, c, m, uv, program);
   out.tint_w = tw; out.tint_d = td;
   if (glassy(out.program)) { out.position = vec4<f32>(0.0, 0.0, 2.0, 1.0); }
   return out;
@@ -4720,8 +4733,8 @@ fn glassy(program: u32) -> bool {
 // back here as the full corner holds them for such a mesh: the theme's No
 // Vertex Map colour (look.plain_map), no UVs, program 0 (opaque, never
 // glassy) and no tints.
-@vertex fn vs_fill_slim(@location(0) p: vec3<f32>, @location(1) n: u32, @location(2) c: vec4<f32>) -> FillOut {
-  var out = fill_vertex(p, slim_normal(n), c, look.plain_map, vec2<f32>({no_uv}), 0u);
+@vertex fn vs_fill_slim(@builtin(instance_index) diffuse: u32, @location(0) p: vec3<f32>, @location(1) n: u32, @location(2) c: vec4<f32>) -> FillOut {
+  var out = diffuse_vertex(diffuse, p, slim_normal(n), c, look.plain_map, vec2<f32>({no_uv}), 0u);
   out.tint_w = vec4<f32>(0.0); out.tint_d = vec4<f32>(0.0);
   return out;
 }
@@ -4740,6 +4753,11 @@ fn displaced(p0: vec3<f32>, n: vec3<f32>, c: vec4<f32>, uv: vec2<f32>, program: 
   let l = op_list(code, s, s, s, ins.z + {surface_rows}u);
   if (l[{displaced}].x < 0.5) { return p0; }
   return p0 + normalize(n) * l[{displacement}].x;
+}
+fn diffuse_vertex(slot: u32, p: vec3<f32>, n: vec3<f32>, c: vec4<f32>, m: vec4<f32>, uv: vec2<f32>, program: u32) -> FillOut {
+  // Marked component and locked fills keep their own baked highlight.
+  if (slot != 0u && m.a > 0.5) { return fill_vertex(p, n, vec4<f32>(op_clear[slot].rgb, 1.0), m, uv, slot); }
+  return fill_vertex(p, n, c, m, uv, program);
 }
 fn fill_vertex(p0: vec3<f32>, n: vec3<f32>, c: vec4<f32>, m: vec4<f32>, uv: vec2<f32>, program: u32) -> FillOut {
   let p = displaced(p0, n, c, uv, program);
@@ -5926,7 +5944,7 @@ impl ViewportGpu {
         let synced = self.materials.sync(
             device,
             &self.state.queue,
-            world.materials.as_deref(),
+            world.materials.as_ref(),
             &compile,
             &spawn,
         );

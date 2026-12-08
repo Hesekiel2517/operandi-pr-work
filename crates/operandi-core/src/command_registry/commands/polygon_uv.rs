@@ -645,9 +645,9 @@ pub(super) const COMMANDS: &[Entry] = &[
     // opens its dialog first (uv_edit_ui.rs).
     // The UV tab's stage 3 dialogs (uv_ops_ui.rs): a button's options
     // first (UVT-08), then one run.
-    script("operandi.uv.dialog", Modeling, "Opens a UV button's options: toOrigin, texel, split, sew, moveSew, errors, setValue, paste, quickAlign or orient.")
+    script("operandi.uv.dialog", Modeling, "Opens a UV button's options, including Merge UV Maps and Real World Size.")
         .operandi()
-        .args(&[arg("kind", ArgType::Choice(&["toOrigin", "texel", "split", "sew", "moveSew", "errors", "setValue", "paste", "quickAlign", "orient", "seamMap", "symmetrize", "selectTile"]), N)])
+        .args(&[arg("kind", ArgType::Choice(&["toOrigin", "texel", "split", "sew", "moveSew", "errors", "setValue", "paste", "quickAlign", "orient", "seamMap", "symmetrize", "selectTile", "mergeMaps", "realWorldSize"]), N)])
         .ui()
         .example("operandi.uv.dialog texel"),
     script("operandi.uv.unwrapSeams", Modeling, "Cut Map's Unwrap Tool (or tool:pelt, Unwrap & Relax) with the seam map in use as its seams.")

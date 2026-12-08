@@ -7,6 +7,8 @@ use crate::Checkpoint;
 
 #[derive(Clone, Default, PartialEq)]
 pub struct History {
+    /// The start of a falloff edit still being previewed (UIC-53).
+    pub(crate) falloff_edit: Option<std::sync::Arc<crate::editor::falloff_history::FalloffEdit>>,
     /// Undo and redo steps, shared: the editor is copied for every command
     /// (identity_editor.rs stages each one), and copying each step's two
     /// scenes made a command in a 100,000-item scene take seconds. Change a
@@ -59,6 +61,15 @@ impl History {
     pub fn steps_since(&self, mark: u64) -> usize {
         self.undo.iter().rev().take_while(|c| c.mark > mark).count()
     }
+    /// Local Extrude anchors to scene edits. A falloff-only step can
+    /// temporarily change the context required for a parked stage's Redo.
+    pub(crate) fn scene_step_count(&self) -> usize {
+        self.undo
+            .iter()
+            .filter(|step| step.falloff.is_none() || step.before != step.after)
+            .count()
+    }
+
     /// Max Undo Level: drops the oldest steps past it (at least one step
     /// is always allowed).
     pub(crate) fn trim_to_max_undo_level(&mut self) {

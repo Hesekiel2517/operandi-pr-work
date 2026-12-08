@@ -24,6 +24,8 @@ pub(super) struct UvKey {
 /// One mesh version's UV map, ready to draw and pick.
 pub(super) struct UvData {
     pub key: UvKey,
+    preview: Option<operandi_core::mesh_slot::UvChanges>,
+    faces: operandi_core::shared::WeakShared<Vec<operandi_core::Face>>,
     pub geometry: UvGeometry,
     /// Each polygon's UV bounds (low, high), in `geometry.polygons` order.
     pub bounds: Vec<(DVec2, DVec2)>,
@@ -31,31 +33,79 @@ pub(super) struct UvData {
     distortion: OnceCell<Vec<Color32>>,
     flipped: OnceCell<Vec<bool>>,
     coverage: OnceCell<f64>,
+    point_copies: OnceCell<Vec<(u32, DVec2)>>,
     /// The GPU layers made from this version (uv_layers.rs).
     pub gpu: super::uv_layers::GpuLayers,
 }
 
 impl UvData {
-    fn new(key: UvKey, mesh: &operandi_core::Mesh) -> Self {
+    fn new(key: UvKey, mesh: &operandi_core::MeshSlot) -> Self {
         let geometry = uv_geometry(mesh, &key.map);
         let bounds: Vec<(DVec2, DVec2)> = geometry
             .polygons
             .iter()
-            .map(|(_, _, q)| {
-                q.iter()
-                    .fold((DVec2::MAX, DVec2::MIN), |(a, b), p| (a.min(*p), b.max(*p)))
-            })
+            .map(|(_, _, q)| super::uv_patch::bounds(q))
             .collect();
         Self {
             key,
+            preview: mesh.uv_changes().cloned(),
+            faces: mesh.faces.downgrade(),
             geometry,
             bounds,
             overlap: OnceCell::new(),
             distortion: OnceCell::new(),
             flipped: OnceCell::new(),
             coverage: OnceCell::new(),
+            point_copies: OnceCell::new(),
             gpu: Default::default(),
         }
+    }
+
+    /// Both previews are absolute edits of their own base. Include the
+    /// former edit as well, since a later preview can put a corner back.
+    fn changed_faces(&self, mesh: &operandi_core::MeshSlot) -> Option<Vec<usize>> {
+        let map = &self.key.map;
+        let old = self.preview.as_ref().filter(|p| &p.map == map);
+        let new = mesh.uv_changes().filter(|p| &p.map == map);
+        let base = old.map_or(self.key.stamp, |p| p.base);
+        if new.map_or(mesh.stamp(), |p| p.base) != base {
+            return None;
+        }
+        let mut faces: Vec<_> = old
+            .into_iter()
+            .chain(new)
+            .flat_map(|p| p.faces.iter().copied())
+            .collect();
+        faces.sort_unstable();
+        faces.dedup();
+        Some(faces)
+    }
+
+    fn patch(&mut self, key: &UvKey, mesh: &operandi_core::MeshSlot) -> bool {
+        if self.key.item != key.item || self.key.map != key.map || !self.faces.is(&mesh.faces) {
+            return false;
+        }
+        let faces = self.changed_faces(mesh);
+        let Some(changes) = self
+            .geometry
+            .patch_rows(mesh, &key.map, &mut self.bounds, faces)
+        else {
+            return false;
+        };
+        self.gpu.patch_wire(&self.geometry, &changes);
+        self.preview = mesh.uv_changes().cloned();
+        self.key.stamp = key.stamp;
+        self.overlap.take();
+        self.distortion.take();
+        self.flipped.take();
+        self.coverage.take();
+        self.point_copies.take();
+        true
+    }
+
+    pub fn point_copies(&self) -> &[(u32, DVec2)] {
+        self.point_copies
+            .get_or_init(|| super::uv_partners::point_copies(&self.geometry))
     }
 
     /// UVV-02: per polygon, whether its UVs overlap another polygon's.
@@ -123,6 +173,12 @@ pub(super) fn uv_data(item: &operandi_core::Item, map: &str) -> Rc<UvData> {
         let mut last = last.borrow_mut();
         if let Some(hit) = last.as_ref().filter(|d| d.key == key) {
             return hit.clone();
+        }
+        if let Some(entry) = last.as_mut()
+            && let Some(data) = Rc::get_mut(entry)
+            && data.patch(&key, &item.mesh)
+        {
+            return entry.clone();
         }
         let made = Rc::new(UvData::new(key, &item.mesh));
         *last = Some(made.clone());

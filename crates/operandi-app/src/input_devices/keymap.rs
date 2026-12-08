@@ -16,6 +16,9 @@ use crate::input_devices::input;
 use operandi_core::Mode;
 use serde::{Deserialize, Serialize};
 
+/// The UV region within viewport shortcut scope (UVT-312).
+pub(crate) const UV_VIEW_REGION: &str = "uv";
+
 /// The selection modes, in [`When`] bit order.
 pub const MODES: [Mode; 4] = [Mode::Vertex, Mode::Edge, Mode::Polygon, Mode::Item];
 
@@ -138,7 +141,8 @@ impl Scope {
     pub fn of_action(action: &str) -> Self {
         let panel = if crate::image_viewer_ui::is_viewer_action(action) {
             Panel::RenderWindow
-        } else if action.ends_with(" View")
+        } else if action == input::UV_TEAR_OFF_ACTION
+            || action.ends_with(" View")
             || action == "Drop Selection"
             || (crate::viewport_buttons::pointer_view_action(action)
                 && !crate::viewport_buttons::is_maximize(action))
@@ -156,7 +160,7 @@ impl Scope {
             panel,
             when: When::of_action(action),
             tools,
-            region: None,
+            region: (action == input::UV_TEAR_OFF_ACTION).then(|| UV_VIEW_REGION.to_owned()),
         }
     }
 

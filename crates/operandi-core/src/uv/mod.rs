@@ -11,6 +11,7 @@ pub mod uv_box;
 pub mod uv_charts;
 pub mod uv_edit;
 pub mod uv_export;
+pub mod uv_map_paste;
 pub mod uv_maps;
 pub mod uv_ops;
 pub mod uv_peel;

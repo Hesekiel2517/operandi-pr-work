@@ -52,6 +52,14 @@ main row, which upstream discards. The workspace uses it through
 `[patch.crates-io]`; the version and licence are unchanged, and its MIT text
 is kept beside it.
 
+macOS window resize (2026-12-07, #748): eframe 0.33.3 (MIT OR Apache-2.0,
+Emil Ernerfeldt and the egui contributors) is vendored in `vendor/eframe`
+with a one-line patch (`operandi.patch`, explained in `OPERANDI-PATCH.md`):
+a window move no longer ends a resize, so dragging the main window's left
+edge on macOS keeps the picture in step with the edge. Used through
+`[patch.crates-io]` and left out of the workspace's own lint and test runs;
+the version and licence are unchanged, and its MIT text is kept beside it.
+
 The workspace layout crate (operandi-layout, 2026-11-03) adds egui_tiles
 0.14.1 for splits, tabs and drag-and-drop docking, with its dependencies
 itertools, either and enumn, all MIT OR Apache-2.0. egui_tiles 0.14.1 is the
@@ -999,6 +1007,15 @@ OpenUSD's plugin descriptions for Storm and its image readers and writers
 (`usd-plugins/`, TOST-1.0) and **MaterialX** 1.39.4's standard node
 library (`materialx/libraries/`, Apache-2.0, text in
 `docs/licenses/native/materialx-1.39.4/`).
+
+## Helper skills (2026-12-06, `.claude/skills`)
+
+`diagnosing-bugs`, `handoff` and `wait-what` are adapted from
+[mattpocock/skills](https://github.com/mattpocock/skills) (MIT, Copyright (c)
+2026 Matt Pocock; text in `LICENSES/MIT-mattpocock-skills.txt`), with
+Operandi's own rules added. They are prompt text and one shell template, not
+linked code. `.agents/skills` is a symlink to `.claude/skills`, so Codex and
+Claude read the same files.
 
 ## Arnold (its own kit, never shipped with Operandi; 2026-12-01)
 

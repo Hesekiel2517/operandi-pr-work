@@ -1,0 +1,90 @@
+//! The physics runtime's calls in a build without the `physics` feature
+//! (`--no-default-features`): scenes with bodies and solvers open, edit and
+//! save as usual, nothing simulates, and every call that would says so.
+use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
+
+use crate::{Editor, Result};
+
+/// File extension of the simulation cache beside a scene.
+pub const CACHE_EXTENSION: &str = "opsim";
+const NO_PHYSICS: &str = "This build of Operandi has no physics";
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PhysicsRuntime;
+
+impl PhysicsRuntime {
+    pub fn revision(&self) -> u64 {
+        0
+    }
+    pub fn reset(&self) {}
+}
+
+/// A frame's state in one solver's cache.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FrameStatus {
+    Valid,
+    Stale,
+    Missing,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct CacheBar {
+    pub solver: u64,
+    pub start: i64,
+    pub frames: Vec<FrameStatus>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct JobProgress {
+    pub done: u32,
+    pub total: u32,
+}
+
+pub struct SimulateJob;
+
+impl SimulateJob {
+    pub fn total(&self) -> u32 {
+        0
+    }
+    pub fn run(&self, _: &AtomicBool, _: impl FnMut(JobProgress)) -> Result<()> {
+        Err(NO_PHYSICS.into())
+    }
+}
+
+pub fn cache_path(scene_path: &Path) -> PathBuf {
+    scene_path.with_extension(CACHE_EXTENSION)
+}
+
+impl Editor {
+    pub fn physics_sync(&mut self) {}
+    pub fn physics_show_current(&mut self, _step: bool) {}
+    pub fn physics_revision(&self) -> u64 {
+        0
+    }
+    pub fn physics_cache_bars(&self) -> Vec<CacheBar> {
+        Vec::new()
+    }
+    pub fn physics_problems(&self, _solver: u64) -> Vec<String> {
+        vec![NO_PHYSICS.into()]
+    }
+    pub(crate) fn physics_cache_summary(&self, _solver: u64) -> serde_json::Value {
+        serde_json::json!({ "problems": [NO_PHYSICS] })
+    }
+    pub(crate) fn physics_simulate_headless(&mut self, _to: Option<i64>) -> Result<()> {
+        Err(NO_PHYSICS.into())
+    }
+    pub fn physics_job(&mut self, _to: Option<i64>) -> Result<SimulateJob> {
+        Err(NO_PHYSICS.into())
+    }
+    pub(crate) fn physics_clear_cache(&mut self) -> Result<()> {
+        Err(NO_PHYSICS.into())
+    }
+    pub fn physics_save_cache(&self, _scene_path: &Path) -> Result<Option<String>> {
+        Ok(None)
+    }
+    pub fn physics_load_cache(&mut self, _scene_path: &Path) {}
+    pub(crate) fn physics_bake(&mut self, _items: &[u64]) -> Result<()> {
+        Err(NO_PHYSICS.into())
+    }
+}

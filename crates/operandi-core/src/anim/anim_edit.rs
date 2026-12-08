@@ -160,6 +160,9 @@ impl Editor {
             live.base.time.current = t;
             animation::pose(&mut live.base, t);
         }
+        // Physics: live play steps the solver, scrubbing reads its cache.
+        let playing_forward = self.anim.playing == Some(false);
+        self.physics_show_current(playing_forward);
         self.revision = self.revision.wrapping_add(1);
         Ok(())
     }
@@ -563,12 +566,27 @@ impl Editor {
         if pairs.is_empty() {
             return Err("None of the copied channels are on those items".into());
         }
-        self.anim_step("Paste Channels", move |e| {
+        self.write_channels("Paste Channels", pairs)
+    }
+
+    /// Writes each value to its channel as one undo step named `label`
+    /// (Paste Channels, panel presets). Nothing is recorded when no value
+    /// changes.
+    pub(crate) fn write_channels(
+        &mut self,
+        label: &str,
+        pairs: Vec<(ChannelKey, f64)>,
+    ) -> Result<()> {
+        self.anim_step(label, move |e| {
             let mut changed = false;
             for (k, v) in &pairs {
-                changed |=
-                    animation::read(&e.scene, k).is_some_and(|now| animation::differs(now, *v));
+                let before = animation::read(&e.scene, k)
+                    .ok_or_else(|| format!("Channel {} is unavailable", k.text()))?;
+                if before == *v {
+                    continue;
+                }
                 animation::write(&mut e.scene, k, *v)?;
+                changed |= animation::read(&e.scene, k) != Some(before);
             }
             Ok(changed)
         })

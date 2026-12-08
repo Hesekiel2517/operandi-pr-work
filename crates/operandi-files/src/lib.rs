@@ -67,6 +67,30 @@ pub fn write_atomic_with(
     path: &Path,
     fill: impl FnOnce(&Path) -> Result<(), String>,
 ) -> Result<(), String> {
+    write_replacing(path, fill, true)
+}
+
+/// `write_atomic_with` without waiting for the disk: the file still
+/// appears whole or not at all if the program stops, but a power cut
+/// straight after may lose or tear it. Only for a file whose reader
+/// checks it (a checksum) and that is one of many written together: a
+/// sync per file took most of 19 s for the 2,000 mesh files of a recovery
+/// journal. Call [`sync_folder`] on one of them once all are written.
+pub fn write_atomic_unsynced_with(
+    path: &Path,
+    fill: impl FnOnce(&Path) -> Result<(), String>,
+) -> Result<(), String> {
+    write_replacing(path, fill, false)
+}
+
+/// The one safe file writer: `fill` writes a temporary beside `path`,
+/// which then takes its place; `synced` waits for the disk first and puts
+/// the folder's entry on disk after.
+fn write_replacing(
+    path: &Path,
+    fill: impl FnOnce(&Path) -> Result<(), String>,
+    synced: bool,
+) -> Result<(), String> {
     let temp = temporary_beside(path)?;
     if REFUSE_NEXT.with(|r| r.replace(false)) {
         return Err(format!(
@@ -90,13 +114,20 @@ pub fn write_atomic_with(
         // a file opened read-only ("Access is denied"), which made every
         // save fail there. Opening it without truncate keeps what `fill`
         // wrote.
-        OpenOptions::new()
-            .write(true)
-            .open(&temp)
-            .and_then(|f| f.sync_all())
+        if synced {
+            retry_while_busy(|| {
+                OpenOptions::new()
+                    .write(true)
+                    .open(&temp)
+                    .and_then(|f| f.sync_all())
+            })
             .map_err(|e| format!("Cannot write {}: {e}", path.display()))?;
-        fs::rename(&temp, path).map_err(|e| format!("Cannot replace {}: {e}", path.display()))?;
-        sync_folder(path);
+        }
+        retry_while_busy(|| fs::rename(&temp, path))
+            .map_err(|e| format!("Cannot replace {}: {e}", path.display()))?;
+        if synced {
+            sync_folder(path);
+        }
         Ok(())
     })();
     if result.is_err() {
@@ -105,9 +136,40 @@ pub fn write_atomic_with(
     result
 }
 
+/// Waits between tries of a step another program has the file busy for:
+/// 50, 100, 200, 400 and 800 ms, about 1.5 s in all. Windows antivirus
+/// (Defender) and sync tools open a just-written file for a moment, and
+/// Windows then refuses our flush or rename with "Access is denied" (os
+/// error 5) or "in use" (32) (#832).
+const BUSY_WAITS_MS: [u64; 5] = [50, 100, 200, 400, 800];
+
+/// Runs `step`, trying again after each of [`BUSY_WAITS_MS`] while it
+/// fails because another program has the file busy; any other error, or
+/// the last try's, is returned as it is.
+fn retry_while_busy<T>(mut step: impl FnMut() -> std::io::Result<T>) -> std::io::Result<T> {
+    for wait in BUSY_WAITS_MS {
+        match step() {
+            Err(e) if is_busy(&e) => std::thread::sleep(std::time::Duration::from_millis(wait)),
+            done => return done,
+        }
+    }
+    step()
+}
+
+/// Whether `e` says another program has the file open for now: access
+/// denied, or (Windows) a sharing or lock violation.
+fn is_busy(e: &std::io::Error) -> bool {
+    /// ERROR_SHARING_VIOLATION and ERROR_LOCK_VIOLATION.
+    const WINDOWS_IN_USE: [i32; 2] = [32, 33];
+    e.kind() == std::io::ErrorKind::PermissionDenied
+        || (cfg!(windows)
+            && e.raw_os_error()
+                .is_some_and(|c| WINDOWS_IN_USE.contains(&c)))
+}
+
 /// Puts the folder's entry for `path` on disk (POSIX needs it for the
 /// rename to survive a power cut; elsewhere it isn't possible or needed).
-fn sync_folder(path: &Path) {
+pub fn sync_folder(path: &Path) {
     #[cfg(unix)]
     if let Some(dir) = path.parent() {
         let dir = if dir.as_os_str().is_empty() {
@@ -281,6 +343,23 @@ mod tests {
     }
 
     #[test]
+    fn an_unsynced_write_replaces_the_file_and_leaves_no_temporary() {
+        let dir = folder("unsynced");
+        let path = dir.join("a.opmesh");
+        fs::write(&path, b"old").unwrap();
+        write_atomic_unsynced_with(&path, |temp| {
+            fs::write(temp, b"new").map_err(|e| e.to_string())
+        })
+        .unwrap();
+        sync_folder(&path);
+        assert_eq!(fs::read(&path).unwrap(), b"new");
+        let failed = write_atomic_unsynced_with(&path, |_| Err("no".into()));
+        assert_eq!(failed, Err("no".to_string()));
+        assert_eq!(fs::read(&path).unwrap(), b"new");
+        assert!(leftovers(&dir).is_empty());
+    }
+
+    #[test]
     fn replaces_the_file_and_leaves_no_temporary() {
         let dir = folder("replace");
         let path = dir.join("a.png");
@@ -346,5 +425,43 @@ mod tests {
         drop(view);
         assert!(view_whole(&big, 1 << 20).is_err());
         fs::remove_file(&big).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod busy_tests {
+    use super::*;
+    use std::io::{Error, ErrorKind};
+
+    #[test]
+    fn a_busy_file_is_tried_again_until_it_is_free() {
+        let mut tries = 0;
+        let got = retry_while_busy(|| {
+            tries += 1;
+            if tries < 3 {
+                Err(Error::from(ErrorKind::PermissionDenied))
+            } else {
+                Ok(tries)
+            }
+        });
+        assert_eq!(got.unwrap(), 3);
+    }
+
+    #[test]
+    fn other_errors_and_a_file_that_stays_busy_give_up() {
+        let mut tries = 0;
+        let got: std::io::Result<()> = retry_while_busy(|| {
+            tries += 1;
+            Err(Error::from(ErrorKind::NotFound))
+        });
+        assert_eq!(got.unwrap_err().kind(), ErrorKind::NotFound);
+        assert_eq!(tries, 1);
+        let mut tries = 0;
+        let got: std::io::Result<()> = retry_while_busy(|| {
+            tries += 1;
+            Err(Error::from(ErrorKind::PermissionDenied))
+        });
+        assert_eq!(got.unwrap_err().kind(), ErrorKind::PermissionDenied);
+        assert_eq!(tries, BUSY_WAITS_MS.len() + 1);
     }
 }

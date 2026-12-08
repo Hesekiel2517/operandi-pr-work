@@ -305,8 +305,13 @@ fn nav_mouse_gestures() {
         command: true,
         ..Default::default()
     };
+    // Alt+Cmd orbits with momentum (orbit_throw.rs); Alt+Ctrl zooms.
     assert_eq!(
         p.navigation(PointerButton::Primary, cmd),
+        Some(NavigationKind::Orbit)
+    );
+    assert_eq!(
+        p.navigation(PointerButton::Primary, Modifiers::ALT | Modifiers::CTRL),
         Some(NavigationKind::Zoom)
     );
     assert_eq!(

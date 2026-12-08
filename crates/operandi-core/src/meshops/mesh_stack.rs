@@ -1530,6 +1530,34 @@ impl Runtime {
             .clone();
         Some((shown, result.current))
     }
+    /// [`Self::level`] with the ops' named groups kept (the reserved
+    /// sets `level` strips): what a selection row above that level
+    /// resolves on, as evaluating the stack does. Select by Previous
+    /// Operation reads them (#731); the numbering is `level`'s, since
+    /// stripping only drops sets.
+    pub fn level_with_groups(
+        &self,
+        scene: &crate::Scene,
+        item: &crate::Item,
+        upto: Option<u64>,
+    ) -> Option<Shared<Mesh>> {
+        let result = self.result(scene, item)?;
+        let s = self.lock();
+        let chain = s.chains.get(&item.id)?;
+        match upto {
+            Some(op) => chain
+                .entries
+                .iter()
+                .find(|e| e.op.id == op)
+                .map(|e| e.output.clone()),
+            None => Some(
+                chain
+                    .entries
+                    .last()
+                    .map_or(result.mesh, |e| e.output.clone()),
+            ),
+        }
+    }
     /// Blocks until no evaluation is running (tests, save, Freeze from a
     /// script). The UI never calls it.
     pub fn wait(&self) {

@@ -19,7 +19,23 @@ pub(super) const MAX_LOAD_BYTES: u64 = 256 << 30;
 /// Newest native version this build reads and writes.
 // Version numbers: renumber here (and in the tests that name them) when
 // branches merge in another order.
-const CURRENT_VERSION: u32 = BLOCKS_VERSION;
+const CURRENT_VERSION: u32 = PHYSICS_VERSION;
+/// Version 96: rigid-body physics (physics_items.rs): Dynamics Solver
+/// items and the body block on mesh and locator items. A v95 build would
+/// refuse the unknown fields; a scene with neither keeps its older number.
+/// (Leo's branch had 93, then 95; main took 93-95 first, 2026-12-06.)
+const PHYSICS_VERSION: u32 = 96;
+fn has_v96_physics(scene: &Scene) -> bool {
+    scene
+        .items
+        .iter()
+        .any(|i| i.is_dynamics_solver() || i.common.physics.is_some())
+}
+/// Version 95: a work plane aligned onto a slanted selection keeps its
+/// turn (`Workplane::rotation`, Work Plane spec WP-20..28). A v94 build
+/// would refuse the unknown field; a scene whose work plane lies on a
+/// major plane keeps its older number.
+const WORKPLANE_FRAME_VERSION: u32 = 95;
 /// Version 94: a scene with big mesh lists is saved with them outside its
 /// JSON, as raw blocks (block_file.rs). Not a thing a scene holds but a
 /// way its file is laid out, so it is the writer that stamps it
@@ -928,7 +944,11 @@ fn native_version(
     preset: Option<&crate::preset::PresetHeader>,
     has_graphs: bool,
 ) -> u32 {
-    if has_v93_packed_normals(scene) {
+    if has_v96_physics(scene) {
+        PHYSICS_VERSION
+    } else if scene.workplane.rotation.is_some() {
+        WORKPLANE_FRAME_VERSION
+    } else if has_v93_packed_normals(scene) {
         PACKED_NORMALS_VERSION
     } else if has_v92_tight_convert(scene) {
         TIGHT_CONVERT_VERSION
@@ -1302,14 +1322,38 @@ pub(super) fn stream_atomic(
     go_on: impl Fn() -> bool,
     write: impl FnOnce(&mut dyn Write) -> Result<()>,
 ) -> Result<bool> {
+    stream_replacing(path, go_on, write, true)
+}
+
+/// [`stream_atomic`] without waiting for the disk
+/// (`operandi_files::write_atomic_unsynced_with`): for the many mesh
+/// files of a journal, which are synced together afterwards.
+pub(super) fn stream_atomic_unsynced(
+    path: &Path,
+    go_on: impl Fn() -> bool,
+    write: impl FnOnce(&mut dyn Write) -> Result<()>,
+) -> Result<bool> {
+    stream_replacing(path, go_on, write, false)
+}
+
+fn stream_replacing(
+    path: &Path,
+    go_on: impl Fn() -> bool,
+    write: impl FnOnce(&mut dyn Write) -> Result<()>,
+    synced: bool,
+) -> Result<bool> {
     if !go_on() {
         return Ok(false);
     }
-    let written =
-        operandi_files::write_atomic_with(path, |temp| match stream_into(temp, &go_on, write)? {
-            true => Ok(()),
-            false => Err(CALLED_OFF.into()),
-        });
+    let fill = |temp: &Path| match stream_into(temp, &go_on, write)? {
+        true => Ok(()),
+        false => Err(CALLED_OFF.into()),
+    };
+    let written = if synced {
+        operandi_files::write_atomic_with(path, fill)
+    } else {
+        operandi_files::write_atomic_unsynced_with(path, fill)
+    };
     match written {
         Ok(()) => Ok(true),
         Err(e) if e == CALLED_OFF => Ok(false),
@@ -1747,6 +1791,9 @@ fn check_newer_features(doc: &Document) -> Result<()> {
     }
     if doc.version < RENDER_OUTPUTS_D_VERSION && has_v55_outputs(&doc.scene) {
         return Err("These Render Outputs require native version 55".into());
+    }
+    if doc.version < PHYSICS_VERSION && has_v96_physics(&doc.scene) {
+        return Err("Physics bodies and Dynamics Solvers require native version 96".into());
     }
     if doc.version < TIGHT_CONVERT_VERSION && has_v92_tight_convert(&doc.scene) {
         return Err("Tight Conversion on selection rows requires native version 92".into());

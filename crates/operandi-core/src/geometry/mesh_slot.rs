@@ -61,6 +61,14 @@ fn trace_open() {
     }
 }
 
+/// Preview provenance. Stamps identify contents even across Undo and Redo.
+#[derive(Clone, Debug)]
+pub struct UvChanges {
+    pub base: u64,
+    pub map: String,
+    pub faces: Arc<[usize]>,
+}
+
 pub struct MeshSlot {
     /// The open form. Always set unless the slot is packed.
     open: OnceLock<Shared<Mesh>>,
@@ -80,6 +88,7 @@ pub struct MeshSlot {
 #[derive(Default)]
 struct Facts {
     valid: OnceLock<Result<()>>,
+    uv_changes: OnceLock<UvChanges>,
     extent: OnceLock<(f64, Option<(DVec3, DVec3)>)>,
     summary: OnceLock<Arc<FaceSummary>>,
 }
@@ -125,6 +134,19 @@ impl MeshSlot {
     /// opening keep it; any change gives a new one.
     pub fn stamp(&self) -> u64 {
         self.stamp
+    }
+
+    /// UV rows that can differ from a known base. Any mutable access drops
+    /// the hint along with the other facts about this content stamp.
+    pub fn uv_changes(&self) -> Option<&UvChanges> {
+        self.facts.uv_changes.get()
+    }
+
+    pub(crate) fn record_uv_changes(&self, changes: UvChanges) {
+        self.facts
+            .uv_changes
+            .set(changes)
+            .expect("new UV preview slot");
     }
 
     /// True when the slot has no open copy (reading it through `Deref`
@@ -323,6 +345,24 @@ impl MeshSlot {
                 .clone(),
             None => self.shared().validate(),
         }
+    }
+
+    /// For a slot that holds a packed form and was never open: its
+    /// validity read from the packed lists (`PackedMesh::validate_plain`)
+    /// and remembered, so [`Self::validate`] doesn't work it out again.
+    /// `None`, with nothing remembered, when the lists can't answer (the
+    /// mesh has lines, creases, UV record ids or exceptional edges) or the
+    /// slot has an open form.
+    pub fn validate_plain(&self) -> Option<Result<()>> {
+        let packed = self.packed.as_ref()?;
+        if self.open.get().is_some() {
+            return None;
+        }
+        if let Some(known) = self.facts.valid.get() {
+            return Some(known.clone());
+        }
+        let answer = packed.validate_plain()?;
+        Some(self.facts.valid.get_or_init(|| answer).clone())
     }
 
     /// The two slots' contents compared in whichever forms they hold,

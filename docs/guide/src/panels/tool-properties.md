@@ -22,6 +22,16 @@ on the left. Every tool page in this guide lists its rows.
   A **Radial** or **Cylinder** falloff's **Solid Core** keeps that share
   of its radius at full strength; **Shape** eases over the rest (0%, the
   default, eases from the centre).
+  While **Move**, **Rotate**, **Scale** or **Transform** is still open in
+  a component selection mode, editing the falloff updates the latest
+  transform on the mesh. You can drag a falloff handle or change a
+  setting such as **Shape** before you drop the tool. Each released
+  handle drag, committed property change, or change to the falloff stack
+  is one **Undo** step. A field scrub counts as one change. While the
+  transform stays open, **Undo** and **Redo** restore both the falloff
+  and the matching mesh preview. If you undo the last of two drags,
+  you can edit the falloff again to adjust the first drag from its
+  starting mesh. **Drop Tool** keeps the session as one step.
 - Its buttons: **Apply** (run once with these values), **Drop Tool** (keep
   the result and close the tool), **Cancel** (take the result back) and,
   where the tool has one, **Reset**. On a tool that waits for a click or a
@@ -44,6 +54,19 @@ why. With no tool active, the panel says so and shows nothing else.
 
 **Ctrl+D** (**Reset Tool Attributes**) puts the active tool's settings back
 to their starting values.
+
+## Fit a falloff to the selection
+
+In the falloff section, click **Auto Size X**, **Auto Size Y** or
+**Auto Size Z** to run a **Linear** falloff from one side of the
+selection to the other. An axis with no depth keeps its current fit.
+For **Radial** or **Cylinder**, click **Auto Size** to place the center
+at the middle of the selection and set each radius to half its extent.
+
+The fit uses your selected points, edges or polygons across the active
+meshes. With no components selected, or in **Item** mode, it uses the
+whole selected meshes. Auto Size fits once. Click it again after changing
+the selection, or click **Draw in View** to place the falloff by hand.
 
 ## Mini Properties
 

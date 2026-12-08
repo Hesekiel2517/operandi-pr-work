@@ -136,6 +136,8 @@ struct Part {
 }
 /// Where a hit sits in scene order: (part, triangle), for stable ties.
 type Rank = (usize, usize);
+/// A polygon hit, its stable rank and its triangle index in BVH order.
+type RankedHit = (Hit, Rank, usize);
 
 /// Where an item puts a part built in its mesh's own space
 /// (`own_space`): rays are taken into that space to be tested, with the
@@ -1242,10 +1244,10 @@ impl Part {
         node: usize,
         entry: f64,
         (o, d, least): (DVec3, DVec3, f64),
-        hit: &mut Option<(Hit, Rank)>,
+        hit: &mut Option<RankedHit>,
         tests: &mut usize,
     ) {
-        let limit = hit.map_or(f64::INFINITY, |((_, _, t), _)| t);
+        let limit = hit.map_or(f64::INFINITY, |((_, _, t), _, _)| t);
         // The parent already intersected this bound to order its children.
         // Reuse that entry distance; only the nearest-hit limit can shrink
         // while visiting the first sibling. Equality still admits stable ties.
@@ -1254,15 +1256,17 @@ impl Part {
         }
         match &self.nodes[node].children {
             Children::Leaf(range) => {
-                for triangle in &self.triangles[range.clone()] {
+                for index in range.clone() {
+                    let triangle = &self.triangles[index];
                     *tests += 1;
                     let [a, b, c] = self.triangle_points(triangle);
                     let at = (of.1, triangle.order as usize);
                     if let Some(t) = camera::triangle_hit_over(o, d, a, b, c, least)
-                        && hit
-                            .is_none_or(|((_, _, old), order)| t < old || (t == old && at < order))
+                        && hit.is_none_or(|((_, _, old), order, _)| {
+                            t < old || (t == old && at < order)
+                        })
                     {
-                        *hit = Some(((of.0, triangle.face, t), at));
+                        *hit = Some(((of.0, triangle.face, t), at, index));
                     }
                 }
             }
@@ -1400,11 +1404,11 @@ impl Surface {
         entry: f64,
         o: DVec3,
         d: DVec3,
-        hit: &mut Option<(Hit, Rank)>,
+        hit: &mut Option<RankedHit>,
         tests: &mut usize,
         only: Option<&[u64]>,
     ) {
-        let limit = hit.map_or(f64::INFINITY, |((_, _, t), _)| t);
+        let limit = hit.map_or(f64::INFINITY, |((_, _, t), _, _)| t);
         if entry > limit {
             return;
         }
@@ -1417,7 +1421,7 @@ impl Surface {
                     if only.is_some_and(|only| !only.contains(&placed.item)) {
                         continue;
                     }
-                    let limit = hit.map_or(f64::INFINITY, |((_, _, t), _)| t);
+                    let limit = hit.map_or(f64::INFINITY, |((_, _, t), _, _)| t);
                     let ray = placed.ray(o, d);
                     if let Some(entry) = placed.part.nodes[0].bounds.entry(ray.0, ray.1, limit) {
                         placed
@@ -1449,6 +1453,16 @@ impl Surface {
     }
     /// `query` seeing only `only`'s triangles when it is set.
     fn query_in(&self, o: DVec3, d: DVec3, only: Option<&[u64]>) -> (Option<Hit>, usize) {
+        let (hit, tests) = self.query_triangles(o, d, only);
+        (hit.map(|(hit, _, _)| hit), tests)
+    }
+
+    fn query_triangles(
+        &self,
+        o: DVec3,
+        d: DVec3,
+        only: Option<&[u64]>,
+    ) -> (Option<RankedHit>, usize) {
         let mut hit = None;
         let mut tests = 0;
         if let Some(root) = self.nodes.first()
@@ -1456,8 +1470,34 @@ impl Surface {
         {
             self.visit(0, entry, o, d, &mut hit, &mut tests, only);
         }
-        (hit.map(|(h, _)| h), tests)
+        (hit, tests)
     }
+
+    /// The actual triangle point and normal under the pointer, including
+    /// evaluated geometry. Polylines have no surface normal.
+    pub(crate) fn pick_point_normal(
+        &self,
+        camera: &Camera,
+        p: Pos2,
+        r: Rect,
+    ) -> Option<(DVec3, DVec3)> {
+        let (origin, direction) = camera.ray(p, r);
+        let ((_, _, distance), (part, _), triangle) =
+            self.query_triangles(origin, direction, None).0?;
+        let placed = &self.parts[part];
+        let [a, b, c] = placed
+            .part
+            .triangle_points(&placed.part.triangles[triangle])
+            .map(|point| placed.world(point));
+        let normal = (b - a).cross(c - a).normalize_or_zero();
+        let normal = if normal.dot(direction) > 0. {
+            -normal
+        } else {
+            normal
+        };
+        Some((origin + direction * distance, normal))
+    }
+
     pub fn pick(&self, camera: &Camera, p: Pos2, r: Rect) -> Option<Hit> {
         self.pick_in(camera, p, r, None)
     }

@@ -48,6 +48,9 @@ pub(crate) mod panel_maximize_tests;
 pub(crate) mod panel_popover;
 #[cfg(test)]
 pub(crate) mod panel_popover_tests;
+pub(crate) mod panel_presets;
+#[cfg(test)]
+pub(crate) mod panel_presets_tests;
 pub(crate) mod panel_registry;
 pub(crate) mod panels;
 pub(crate) mod part_center_menu;
@@ -55,6 +58,9 @@ pub(crate) mod part_center_menu;
 pub(crate) mod reset_layout_dock_tests;
 pub(crate) mod side_tabs;
 pub(crate) mod tool_form;
+pub(crate) mod tool_set_cycle;
+#[cfg(test)]
+pub(crate) mod tool_set_cycle_tests;
 pub(crate) mod tool_split;
 pub(crate) mod tool_tab_cycle;
 #[cfg(test)]

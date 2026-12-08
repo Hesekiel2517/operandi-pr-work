@@ -55,6 +55,7 @@ at the top of `src/`.
 | `meshops/` | The mesh stack (MeshOps) and the evaluation graph. |
 | `nodes/` | Node graphs, the node view and node materials. |
 | `painting/` | 3D painting: brushes, inks, strokes and tips. |
+| `physics/` | Rigid-body physics in the scene: bodies, the Dynamics Solver, the scene adapter, the simulation cache and Bake to Keys (the solver itself is `operandi-physics`). |
 | `polygons/` | Polygon and vertex tools: bevels, extrudes, cleanups, reductions. |
 | `primitives/` | Primitives: cones, ellipsoids, shapes, the teapot and plane items. |
 | `render/` | Render items: cameras, lights, environments, backdrops and outputs. |
@@ -84,6 +85,7 @@ at the top of `src/`.
 | `kits/` | The `operandi.kit.*` commands, loading kits at start-up, running kit commands, the install dialog and Kit Manager, the Kits menu and kit panels. |
 | `materials/` | Shading panel, materials and display shading. |
 | `menus/` | Menus: app, native, help, modeling and pie menus. |
+| `node_canvas/` | The shared box-and-wire canvas: model, pan and zoom, hit tests (One Schematic). |
 | `nodes/` | Node editor, graph editor and MaterialX UI. |
 | `painting_ui/` | 3D painting UI. |
 | `polygons/` | Polygon tools UI: bevel, extrude, smooth shift, reduction, cleanup, subdivide. |
@@ -134,6 +136,7 @@ at the top of `src/`.
 | Shortcuts and the input map | `operandi-app/src/input_devices/input.rs`, `preferences.rs` |
 | Greyed-control reasons | `operandi-app/src/controls/unavailable.rs` |
 | Multiresolution sculpting (levels, detail, `operandi.multires.*`) | `operandi-core/src/sculpting/multires.rs`; Sculpt tab section `operandi-app/src/sculpting/multires_ui.rs` |
+| Panel presets (Properties' Presets ⏷ / One Tab ⏷ / All Tabs ⏷, channel values per kind) | `operandi-core/src/preset/channel_presets.rs` (store, capture), `apply_channel_preset` there, `anim_edit.rs` `write_channels`, `operandi-app/src/window_layout/panel_presets.rs` (header, unseen tab capture via `form/rows.rs` `capture_channels`) |
 | Viewport header buttons / Properties popover | `operandi-app/src/view/viewport_buttons.rs`, `viewport_properties.rs` |
 | Shading tab | `operandi-app/src/materials/shading_panel.rs` |
 | Floating windows, layout | `operandi-app/src/window_layout/floating.rs`, `workspace.rs`, `operandi-layout` |

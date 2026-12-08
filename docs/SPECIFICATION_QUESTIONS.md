@@ -110,6 +110,10 @@ lists (SYM-Q01..Q11) are not repeated; these are the readings Operandi chose.
 Built from specifications/falloff-2026-11-01; its own open list is
 FAL-Q01..Q09. Operandi's readings:
 
+- **#841, FAL-L-04 (provisional display).** Set a Linear falloff's
+  Symmetric mode to Start or End. The weights specify which endpoint is
+  reflected. Should the reflected endpoint also have a draggable handle?
+  Operandi draws its outline and keeps the two original handles for editing.
 - FAL-M-02 for Rotate/Scale: only Move was measured. Rotate scales its
   angles by the weight; Scale moves its factor toward 1 by the weight.
 - With Symmetry on, a point's weight is taken at its own position before
@@ -124,6 +128,20 @@ FAL-Q01..Q09. Operandi's readings:
 - FAL-O-09 and FAL-O-10 bevel border points/edges, which Operandi's Edge
   Bevel and Vertex Bevel don't support yet (edge-bevel-chamfer topic). The
   weight rule is tested on a closed box edge and an interior point instead.
+- **#741, falloff-2026-11-01 (provisional, maintainer's call).** After
+  dragging an open component transform, edit the falloff in the viewport
+  or Tool Properties. Reapply the current transform with the new weights
+  from the same starting mesh. For successive drags, reapply the latest
+  drag from its own starting mesh. The spec does not cover edits after
+  releasing the transform handle.
+
+- **#742, falloff-2026-11-01 (provisional, maintainer's call).** With an
+  active tool falloff, drag a viewport handle, commit a field or scrub, or
+  change the stack. Each finished edit is one Undo step. The spec is silent
+  on how these edits enter history. With a component transform open, Undo
+  and Redo restore the falloff together with the mesh preview computed from
+  that drag's base. Drop keeps the session as one step, as for transform
+  tweaks. Tool falloffs are session settings.
 
 ## Falloff on more tools — 2026-12-02 (falloff-more-tools-2026-12-02)
 
@@ -1435,6 +1453,9 @@ step; an existing material of that name is updated.
   items, and LXE-00 says not to improvise items Modo hasn't been checked to
   read. Research needed: the material item/mask layout and channels Modo
   17.1 writes for a basic material, for both export and import.
+  Update (#764): LSS-05/LSS-07 now cover static material import in newer
+  scenes. LXO export still writes tags only. The importer supplies native
+  defaults for missing base layers and outputs in a partial Render tree.
 - MAT-Q07 *Provisional*: OBJ keeps tag names (usemtl) only; no .mtl file is
   written or read yet. glTF saves the colour (× Diffuse) and Specular (as
   KHR_materials_ior), with Operandi's exact settings in `extras` for a
@@ -6958,6 +6979,11 @@ drag, G09 per-axis handles, G10 Cylinder).
   the two cross axes only. Choosing Cylinder with a tool open fits it to
   the selection (FO-04); Linear and Radial keep their last settings
   (FAL-M-03), as before.
+- **#839 (provisional, FAL-M-04/06, FO-05).** With a geometric falloff
+  chosen, pressing Auto Size fits its layer once. In Item mode it fits the
+  visible selected meshes. A successful fit of the primary layer finishes
+  its pending draw so the next viewport drag can use the fit. Do these
+  Item-mode and draw-completion rules match the reference?
 
 ## Falloffs batch 4 — 2026-11-17
 
@@ -10564,7 +10590,7 @@ Built: Item transforms go through the pivot service (`item_pivots.rs`): one fram
 Built: one table of the fifteen named modes and the Center and Axis lists (`action_center_modes.rs`). The toolbar menu, its ticks and label, the `action center` command and the pies, workbench presets, tool presets and the Default Action Center preferences all read it; their own lists are gone. Answers ACR-Q27 (the preferences list Local).
 
 - ACR-Q37 **Automatic's axes: the parts still open.** The sheet's A-AUTO also has an Action Axis X / Y / Z choice and an axis handle that turns the frame; A-NONE is the same without them. Not built (outside Bend's own Action Axis row). A-ORIGIN is a state of its own (`AxisOrientation::Origin`), so the Axis list's Automatic and Origin are two entries with two ticks.
-- ACR-Q38 **Automatic follows the work plane. *Decided (Jason's card, 2026-11-30): "Automatic follows the work plane".*** Built: Automatic's axes, and (none)'s (A-NONE is "as A-AUTO"), are the work plane's when it has been set off the world's ground plane, otherwise the World's (`Scene::workplane_axes`, `AxisOrientation::basis_in`); Origin's are the World's always. The explicit Work Plane XZ / YZ / XY entries stay out of the menu. Provisional details: (a) Operandi's work plane is one of three planes through a centre, with no free tilt, so "set off world" is **fixed to YZ or XY** (Work Plane > Plane); the automatic work plane, which follows the view, and one fixed to XZ give the World axes, so typed values never depend on the view. (b) The frame is that plane's as `Workplane(p)` always had it: the plane's normal on Y (YZ: X = −world Y, Y = world X, Z = world Z; XY: X = world X, Y = world Z, Z = −world Y). (c) In Item mode (none) writes straight into the channels (ACR-Q31) only while its axes are the World's; with the work plane set off world the items take the values about their own pivots in the plane's frame. (d) Every tool that reads the Action Center's frame under (none) or Automatic follows too (Bend's Action Axis Auto among them). (e) An older preferences file whose Default Action Axis names a Work Plane frame keeps that explicit frame (it does not become Automatic, which would give World axes unless the work plane is set), and stays listed in Preferences while it is the value; the test bridge still takes `axis: "xz" | "yz" | "xy"`. A tilted work plane (fitted to a polygon, say) would need the work plane itself to hold a rotation first.
+- ACR-Q38 **Automatic follows the work plane. *Decided (Jason's card, 2026-11-30): "Automatic follows the work plane".*** Built: Automatic's axes, and (none)'s (A-NONE is "as A-AUTO"), are the work plane's when it has been set off the world's ground plane, otherwise the World's (`Scene::workplane_axes`, `AxisOrientation::basis_in`); Origin's are the World's always (*reversed by ACR-Q49, 2026-12-07: Origin's follow a fixed work plane*). The explicit Work Plane XZ / YZ / XY entries stay out of the menu. Provisional details: (a) Operandi's work plane is one of three planes through a centre, with no free tilt, so "set off world" is **fixed to YZ or XY** (Work Plane > Plane); the automatic work plane, which follows the view, and one fixed to XZ give the World axes, so typed values never depend on the view. (b) The frame is that plane's as `Workplane(p)` always had it: the plane's normal on Y (YZ: X = −world Y, Y = world X, Z = world Z; XY: X = world X, Y = world Z, Z = −world Y). (c) In Item mode (none) writes straight into the channels (ACR-Q31) only while its axes are the World's; with the work plane set off world the items take the values about their own pivots in the plane's frame. (d) Every tool that reads the Action Center's frame under (none) or Automatic follows too (Bend's Action Axis Auto among them). (e) An older preferences file whose Default Action Axis names a Work Plane frame keeps that explicit frame (it does not become Automatic, which would give World axes unless the work plane is set), and stays listed in Preferences while it is the value; the test bridge still takes `axis: "xz" | "yz" | "xy"`. A tilted work plane (fitted to a polygon, say) would need the work plane itself to hold a rotation first.
 - ACR-Q39 **Item World, Item Local, Item Parent.** Built as the sheet has them: three named modes below the lists (Pivot's centre with the Origin, Local and Parent axes). Item Parent is the same pair as Pivot Center Parent Axis, so both are ticked together and the toolbar reads "Pivot · Parent Axis" for either. Jason saw these in the reference as a separate, always-ticked item-transform setting with Item World the default; that is not in the sheet and not decided.
 - ACR-Q40 **Details the sheet leaves open, provisional.** (a) The toolbar reads "Action Center" (unlit) for (none) and "Action Center: <centre>" otherwise (N31), with " · <Axis> Axis" when the axis isn't the one the mode of the centre's name has; so Selection Center Auto Axis reads "Selection · Automatic Axis" and Item World "Pivot · Origin Axis". (b) From (none), picking from the Axis list turns the centre into Automatic's (the same rule): only the default state has (none)'s axis. (c) Part (beyond the sheet) sits at the foot of the Center list; it changes the centre only. (d) The command takes each mode by name ("action center selection border"), `center <rule>` and `axis <rule>` for the lists, and the older "selection auto axis". (e) Element chosen again keeps its pick; Screen chosen again starts over from the view. (f) A tool preset's `axis = "world"` is the Origin axis rule; `auto` is Automatic's. (g) Last Selected brings Element back unpicked and Screen at the world origin with World axes.
 
@@ -10580,6 +10606,7 @@ Built: sections 5 and 6 on the pivot service. The side a falloff is read on is o
 - ACR-Q46 **RBQ-2, what the handle's "main axis" is (step 7, 2026-12-05, provisional).** Rule: in a Perspective view with Automatic, a placement press makes the handle's main axis the work-plane axis that points most along the view. The sheet uses "main axis" once, in A-AUTO: the Action Axis X / Y / Z buttons "choose the main axis" of a frame that stays the World's or the work plane's. Two readings: (a) the press sets that X / Y / Z choice and the frame stays as it is; (b) the press turns the frame so its Y (the axis the work-plane frames carry their normal on) lies along that axis. *Picked (a)*, the one that fits the sheet: (b) would change what typed X / Y / Z values mean after every click, which A-AUTO's frame rule doesn't allow. Built: `Command::SetActionMainAxis`, stored with the placed centre (`Live::main_axis`, read by `Editor::main_axis`), set by the left and the right press for Automatic with Automatic axes only (None is A-NONE: no choice); the candidates are the handle frame's three axes, the greatest |axis · view direction| wins, a tie goes to the earlier of X, Y, Z; the work plane's Preferred Plane bias plays no part. It goes when the placed centre goes (Action Center changed, centre put back, tool dropped). The status line reads "Center placed; main axis Z". Open: nothing else reads the main axis yet, because the Action Axis buttons and the axis handle are still unbuilt (ACR-Q37, "Automatic's axes: the parts still open"); what the main axis does to Move, Rotate and Scale is not in the sheet. A press in a view without perspective leaves it as it is (the rule names Perspective views only).
 - ACR-Q47 **RBQ-3, the 5 mm step and snapping (step 7, 2026-12-05, provisional).** Rule: Automatic stores placed centres on a 5 mm step; Screen stays exact. Built (`PLACED_CENTRE_STEP`, `ActionContext::stored_press`): with Snapping on and a target found (a point, edge, polygon or grid snap), the snap wins and is stored exactly as found, with no 5 mm rounding; with Snapping off, or on with nothing in reach, each world coordinate goes to its nearest multiple of 5 mm, the kept depth included. Also provisional: (a) "Automatic" is read as the centre rule C-AUTO, so (none) steps too (one row of the sheet); (b) the centre dragged under Automatic (#145) moves on the step as well; (c) a centre typed or set by a script (`SetActionCenter`) is not stepped; (d) with a Linear falloff the right press's End is the exact press point while Automatic's centre is on the step, so the two can differ by up to 2.5 mm per axis (RB-08 has the centre "go there too").
 - ACR-Q48 **RBQ-1, details (step 7, 2026-12-05, provisional).** Rule: in orthographic views the placement depth is the selection centre's depth along the view direction, not the current centre's. Built (`PressView::depth_from`, `Editor::selection_centre`): the "selection centre" is where C-AUTO puts the centre before any press (the box middle of what the tool moves as it is now, the + half under Symmetry, the primary item's pivot in Item mode), for Automatic, None and Screen, left and right press, the centre drag, and the right press's Linear falloff ends. In Top, Front, Right and their opposites the coordinate square to the work plane is the depth along the view, so the rule is exact. In the free Orthographic view the work plane is not square to the view: the press still lands on the work plane and takes the coordinate square to it from the selection's centre (the sheet's hit rule with the new reference), rather than landing on the view plane through the selection's centre. Perspective views are unchanged.
+- ACR-Q49 **Origin follows a fixed work plane. *Decided (Jason, 2026-12-07): centre and axes follow the work plane; this reverses ACR-Q38's "Origin's axes are the World's always" (in his earlier tests the ground plane was the work plane).*** Report: with the work plane aligned to a small part (a hair tuft on a head), the Origin handle sat at the world origin inside the body instead of at the base of the part. Built (`Scene::workplane_origin`, `Scene::workplane_origin_axes`): once the work plane is fixed (Work Plane > Plane, or aligned to a selection), Origin's centre is the plane's centre and its axes the plane's frame, tilt included (normal on Y), in components and Items mode; the automatic work plane leaves the world origin and World axes. Every user of the A-ORIGIN axis rule follows: Origin, Axis > Origin, Item World, tool presets' `axis = "world"`. Open: Automatic's axes still follow only a plane fixed to YZ or XY (ACR-Q38 (a)), not a tilted, aligned one.
 
 ## Keyable Properties channels (GitHub #41, 2026-11-28, provisional)
 
@@ -10715,6 +10742,25 @@ No spec; built from Leo's report that the reference's Work Plane button aligns t
 - **WP-FIT-Q1 Slanted selections.** Operandi's work plane is a major plane with a centre, so the fit takes the major plane nearest the selection's normal through the middle of its bounding box. The reference turns the plane onto the selection; that needs a rotated work plane in every drawing tool. *Provisional.*
 - **WP-FIT-Q2 Nothing selected.** Built: a click goes back to the automatic plane through the origin. *Provisional.*
 - **WP-FIT-Q3 Settings.** Built: right-click on the button opens Work Plane Settings (as Snapping's button). *Provisional.*
+
+## Work Plane stage 1 (spec work-plane-2026-12-06 v1, 2026-12-06, branch work-plane-button)
+
+Built: WP-10..13 (button grey/lit toggle), WP-20..28 align rules, WP-40 reset; a click always shows the plane (Jason, 2026-12-06); plane changes are undo steps and a turned plane is saved (native version 95). WP-FIT-Q1..Q3 above are replaced by this.
+
+- **WP-Q2 (built as recommended)** several polygons: Z along the first polygon's longest edge. *Provisional.*
+- **WP-Q3 (built as recommended)** two points or one edge: Z along the line, normal as near world up as it can be. *Provisional.*
+- **WP-Q4 (built as recommended)** normals that cancel, or nothing at all: the major plane facing the view. *Provisional.*
+- **WP-Q5 (built as recommended)** several items: the first selected item's position and axes. *Provisional.*
+- **WP-STAGE-1 Tools on a turned plane.** Placement, hauling and snapping (WP-60..69) still use `Workplane::plane`, the major plane nearest the turned one, through its centre; only the grid draws turned. Next stage.
+- **WP-ALT-CLICK** Option-click opens Work Plane Settings, not the WP-15 pop-over (not built); right-click still opens them too. *Provisional.*
+
+## Work Plane stage 2 (spec work-plane-2026-12-06 v1)
+
+- **WP-29 surface roll.** Align to Geometry keeps Z as close to its previous direction as the surface allows. *Provisional.*
+- **WP-Q6 (WP-29b).** Align to View uses the camera target as the centre. *Provisional.*
+- **WP-Q8 (WP-33).** Walk uses one minor grid step at the plane in the view. *Provisional.*
+- **WP-14/WP-40 visibility.** Every plane edit shows the grid, including a reset to Automatic.
+- **WP-50/WP-71 keypad toggle.** Keypad `*` is pending because egui has no distinct `NumpadMultiply` key. The **Show Work Plane** setting controls visibility.
 
 ## LightWave LWO import and export (no spec; 2026-11-30, branch lwo-import, provisional)
 
@@ -10979,6 +11025,7 @@ Emboss press (SF-25). 75 of the 146 reference cases match
 
 - Built: DT-20 (Edge-mode Ctrl+Shift with Rotate, Scale and Transform extrudes the edges, the tool comes back; answers DT-Q9's copy part, Polygon-mode copy confirmed, middle click stays MR-06) and DT-23 (Vertex-mode Ctrl+Shift Move slides the points along an edge, nothing copied; answers DT-Q15).
 - **DT-Q18** DT-20: Rotate's and Scale's plain free drags now run at the measured 30° and 132 % per 100 px (were 0.5°/px and 1 %/px; built 2026-12-05, one case each, also used by the centre handles). Turning a single edge about its own middle makes a self-crossing quad, which Edge Extend refuses (the reference keeps it); kept refused, since the shared mesh check every command relies on (normals, triangulation, save) rejects zero-normal faces. DT-23: with several points selected, all move along the last-selected point's chosen edge; when no visible edge is within 60° of the drag the end-on edge, else the first, is taken (DT-Q3). Vertex-mode Rotate/Scale keep the whole-polygon copy. *Provisional.*
+- **DT-Q19** (Jason, 2026-12-07: correction) DT-01's first-direction lock, and DT-17's extension of it, were a wrong measurement: a drag off the handles drives both of a tool's values at once. Built that way for Polygon Bevel, Edge Bevel, Smooth Shift/Thicken (still Shift sideways only, DT-17) and Edge/Vertex Extrude. DT-01 and DT-17's lock wording need re-checking on the spec side; the tests that encoded the lock (`drag_anywhere_tests.rs` dt01_*, `drag_parity_tests.rs` dt17_*) now check both values.
 
 ## Wireframe Opacity in Item mode (viewport-display VS-6, branch item-mode-wire-opacity)
 
@@ -10993,6 +11040,7 @@ Emboss press (SF-25). 75 of the 146 reference cases match
 - **HS-Q7** `item.setType` on a mesh item takes `staticMesh` and `mesh` (on a light it still takes light types). What words does the name map use for these two types? *Provisional.*
 - **HS-Q8** HS-11's lower memory isn't there yet: a static mesh is stored as any mesh is. The compact triangle store can follow without changing files' meaning (the flag is what's saved).
 - **HS-Q9** Preferences > File I/O > Import as Static Mesh starts off (the OBJ dialog's row does too, OI-05). The OI spec notes the reference ships its preference on. Which should Operandi's be?
+- **HS-Q10** (HS-12) What should happen when triangulation refuses a polygon during OBJ import as a Static Mesh or Change Type to Static Mesh? The provisional behavior keeps the polygon untriangulated and reports the count in the OBJ import notes.
 
 ## Key map import (spec KEYMAP-IMPORT-FORMAT KF-01..44, branch keymap-import-reference)
 
@@ -11048,9 +11096,58 @@ Emboss press (SF-25). 75 of the 146 reference cases match
 - **VS-17a** A press off the arrows is an ordinary selection drag in the reference; here it does nothing and the status line asks for a handle (the tool-live press route has no selection drag). *Provisional.*
 - **VS-Q7** Exact arrow length and drag scale: arrows are 72 points (Handle Scale) capped at 3/4 of the edge; the drag follows the pointer along the edge's line as the other arrows do. *Provisional.*
 
+## Rigid-body physics, core side (physics handoff spec, stages 0 and 1, branch physics-core)
+
+- Built (core): bodies (Dynamic, Kinematic, Collider) as a property block on mesh and locator items, the Dynamics Solver item, `operandi.physics.*` commands, the scene adapter (scale baked into shapes, a locator's shape from its size), live play steps the solver, scrubbing reads the cache, setup edits make the cache stale, a kinematic key change makes it stale from the first changed frame, Bake to Keys (one undo step), the `.opsim` file beside the scene, native version 95.
+- **PHYS-Q01** No reference names exist for the body block, the solver item or the commands. Built with Operandi's own `operandi.physics.*` names and labels (Make Dynamic, Make Kinematic, Make Collider, Dynamics Solver). *Provisional* until the name map has rows.
+- **PHYS-Q02** Defaults: density 1000 kg/m³, friction 0.5, bounce 0, 4 substeps, 8 iterations, gravity −9.81 m/s² on Y, a checkpoint every 10 frames, locator size 1 m, collider shape Auto. *Provisional.*
+- **PHYS-Q03** A scene with no solver: Make Dynamic/Kinematic/Collider add one in the same undo step. Several solvers: a body without its own pick belongs to the first. *Provisional.*
+- **PHYS-Q04** Frames not simulated show the setup pose; frames after the solver's end hold the last frame; the start frame always shows the setup. *Provisional.*
+- **PHYS-Q05** Bake to Keys turns the baked bodies Kinematic, so they follow their keys and still push the others (instead of removing the body). Keys are linear, thinned to 0.1 mm and 0.01°. *Provisional.*
+- **PHYS-Q06** The spec keeps an unsaved scene's cache in a temporary folder that moves on the first save. Built: the cache lives in memory and is written as `<scene>.opsim` on save; Save As writes it beside the new file. A crash loses an unsaved scene's cache. *Provisional.*
+- **PHYS-Q07** Editing a body at a frame other than the solver start edits its setup pose (the item's own transform), never the simulated pose shown. *Provisional.*
+- **PHYS-Q08** App side: the Physics tab follows the kind's own tab and shows only on bodies; Animate > Dynamics (Make Dynamic / Kinematic / Collider, Remove Physics, Add Dynamics Solver, Simulate, Clear Cache, Bake to Keys) makes them, and shows only in a physics build (Leo, 2026-12-06, #668); the cache bar is a 3-point strip under the ruler, green simulated, amber out of date (colours not in the theme yet); Simulate, Clear Cache and Bake to Keys sit on the solver's tab. Labels (Type, Collision Shape, Collider Size, Checkpoint Every ...) are Operandi's own. *Provisional* (UI bible review).
+- **PHYS-Q09** A second solver comes from the solver tab's Add Dynamics Solver button and `operandi.physics.solver.add`; Add Item has no Dynamics Solver entry yet, and the solver has no Items glyph or viewport drawing. *Provisional.*
+
 ## Item Rotate rings as a gimbal (research spec item-rotate-scale-2026-12-06 IRS-01..22, GitHub #610, branch item-gimbal-rings-610)
 
 - Built: IRS-02..05, IRS-09, IRS-11, IRS-12 (under the default Action Center the Rotate rings, and Transform's, are the item's gimbal: one ring per rotation channel about the axis it turns the item about now, in the item's rotation order; `item_pivots::gimbal_axes`, `Editor::item_ring_axes`), IRS-10's rings (the last selected item's). Already the core's rule: IRS-01, IRS-06..08 (one channel per ring, pivot fixed), IRS-13..19 for one item.
 - **IRS-I1** Several items selected: the Scale handles and Move arrows stay on the World axes (MAM-Q10), not the last selected item's parent frame (IRS-17). The channel values already match. *Provisional.*
 - **IRS-Q1** A drag off the rings (free rotate) under the default Action Center still picks the two handle-frame axes nearest the screen's; the reference's outer ring wasn't measured. *Provisional.*
 - **IRS-I2** New items start in rotation order XYZ here; the spec measured ZXY as the reference's default. Not changed in this branch (it would change what existing scripts and scenes get); for the maintainer.
+
+## OBJ .mtl materials (research spec obj-mtl-materials-2026-12-06, MTL-01..28, branch obj-mtl-materials)
+
+- Built: MTL-01..05, MTL-07 (Open), MTL-11..17, MTL-19..28, and the Ignore Ambient Color option (OI-07, row no longer greyed; dialog, preference, `ignoreAmbient:`). Groups are made at import (`interchange/obj_mtl.rs`), not on the first Shader Tree edit.
+- **MTL-D1** (approved departure, Jason 2026-12-06, MTL-Q02): the scene keeps its Base Material after opening an OBJ whose .mtl was read.
+- **MTL-D2** (approved departure, Jason 2026-12-06, MTL-Q03): `_NNN` sequences in names are not decoded (MTL-09); names come in as written.
+- **MTL-D3** (approved departure, Jason 2026-12-06): every `usemtl` name a polygon uses that no library definition has (or every name, with no library or a missing one) gets a plain group at import, below the library's groups in first-use order: "<name> (Material)" holding a new Material with the tag's stored or default values. The reference gives such a name no group (MTL-08, MTL-03). Before this the groups only appeared, grey, on the first Shader Tree edit. A `newmtl` with no statements that polygons use counts as undefined. Names are noted while the reader counts lines (no polygon pass).
+- **MTL-I1** Colours (`Kd`, `Ks`, `Ka`) and roughness outside 0..1 are clamped: Operandi's Material fields take 0 to 1 (MTL-13, MTL-15, MTL-Q04). *Provisional.*
+- **MTL-I2** File > Import into a scene that already has a group for a material tag keeps that group and adds none (the preset rule PB-Q6); the reference always adds a new group on top (MTL-10, MTL-06 clash names). Needs `preset_candidate` (allowlisted) split first; follow-up. *Provisional.*
+- **MTL-I3** Picture colour space is the Image Map's default (MTL-Q05 unmeasured). *Provisional.*
+
+## UV map list Paste follows the selection (research spec uv-component-pick-copy-2026-12-07, UVM-01..07, GitHub #750, branch uv-map-paste-selection-750)
+
+- Built: UVM-01..05, UVM-07 (`uv/uv_map_paste.rs`). A point's shared value is its stored point UV, else its value in its lowest-numbered polygon (`continuous_uv`, as the seam tools read it).
+- **UVM-Q01** Paste onto another mesh still needs the same polygons (UVE-1 Q3); several maps selected in the list paste into the clicked one only. *Provisional.*
+- **UVM-I1** A selection in Item mode pastes the whole map, like no selection. *Provisional.*
+## UV view picks one UV copy (research spec uv-component-pick-copy-2026-12-07, UVP-01..13, GitHub #758, branch uv-copy-pick-758)
+
+- Built: UVP-01..05, UVP-07 (click, Shift, Ctrl, paint, lasso), UVP-08 and UVP-10 for the tools that run on the UV proxy (Move, Rotate, Scale, Transform, Element Move, Smooth ...), UVP-11 (3D tools see the point). Record: `Selection::uv_copies` (`selections/uv_copy_selection.rs`), read by `uv_pipe::map_selection`.
+- **UVP-Q03** Ctrl on one copy of a point selected whole leaves it whole. *Provisional.*
+- **UVP-09** A pick takes every copy of the point drawn on the same spot. *Provisional.*
+- **UVP-I1** A selection change that doesn't work by copy (Select All, Grow, mode change, mesh edits) turns copy picks into whole points; 3D clicks keep the other points' copy picks. Copy picks are not saved. *Provisional.*
+- **UVP-I2** Not built yet: UVP-12 (UV edge pick on one side of a seam) and the UV island/Set Value commands that read the selection outside the proxy (`uv_edit::plan`, allowlisted, needs a split first); they still treat a copy-picked point as whole. Follow-up.
+
+
+- **UVT-310, Stretch.** With a mapped mesh in a UV view, activate Stretch.
+  Which existing tool or preset does this name refer to? Scale's U/V
+  controls cover axis stretching in the meantime.
+- **UVT-310, Bend.** With joined UV polygons, activate Bend in the UV view
+  and drag. Confirm the initial spine, centre and gesture. *Provisional:*
+  fit the existing Bend spine in the UV plane and drag horizontally to turn.
+## UV view context menu — 2026-12-07 (provisional)
+
+UVT-340. With UV polygons selected, right-click and choose Flip, Rotate or
+Mirror. Does each entry act immediately or offer axes or other choices?
+The menu provisionally runs Flip U, Rotate Polygons and Mirror about U = 0.5.

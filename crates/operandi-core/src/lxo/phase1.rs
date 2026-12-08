@@ -2,9 +2,8 @@
 //! content of a Modo scene file. Mesh items and names, points, polygons and
 //! polygon types, material and part tags, UV maps, subdivision edge
 //! weights, item transforms, parenting and visibility; locators, group
-//! locators and mesh instances with them (LXO-AN-Q01..Q03). Everything else
-//! (cameras, lights, shader tree, envelopes, actions, animation) is skipped
-//! without failing.
+//! locators and mesh instances with them (LXO-AN-Q01..Q03). The scene also
+//! carries cameras, lights, animation, rigging and static surface materials.
 //!
 //! Points are stored left-handed: Modo's coordinates negate Z. Polygon
 //! corners are stored the other way round: Modo's order keeps the first
@@ -144,8 +143,19 @@ pub(super) fn value(r: &mut Reader<'_>, kind: u16, c: &mut Control<'_>) -> Resul
 /// `preset`: the file is a mesh preset (`LXPM`), whose layers may have no
 /// mesh item; each such layer then imports as a mesh of its own.
 pub(super) fn read(chunks: &[Chunk<'_>], c: &mut Control<'_>, preset: bool) -> Result<Candidate> {
-    let (layers, items, extras, report) = gather(chunks, c)?;
-    scene(layers, items, extras, report, c, preset)
+    let (layers, items, extras, mut report) = gather(chunks, c)?;
+    let shaders = if preset {
+        None
+    } else {
+        super::shading_import::build(&items, &mut report, c)?
+    };
+    let mut candidate = scene(layers, items, extras, report, c, preset)?;
+    if let Some(tree) = shaders {
+        // The tree was validated separately. Item masks name the same
+        // mesh IDs as the scene conversion above.
+        candidate.scene.shader_tree = tree;
+    }
+    Ok(candidate)
 }
 
 /// Every keyed channel's curve as the file holds it, by item label and
@@ -726,6 +736,19 @@ pub(super) fn scene_kind(kind: &str) -> bool {
         || super::cameras_lights::light_kind(kind).is_some()
 }
 
+/// The imported id of the mesh a Mesh Instance shows (its `source` link).
+fn instance_source(item: &RawItem, items: &BTreeMap<u32, RawItem>) -> Option<u64> {
+    if item.kind != "meshInst" {
+        return None;
+    }
+    item.links
+        .iter()
+        .find(|(graph, target, _)| {
+            graph == "source" && items.get(target).is_some_and(|i| i.kind == "mesh")
+        })
+        .map(|(_, target, _)| u64::from(*target) + 1)
+}
+
 /// An item's transform from its stack of transform items. Each of
 /// position, rotation and scale is read from the stack's main ("core")
 /// item of that kind; other transforms in the stack (zeroed transforms,
@@ -810,14 +833,54 @@ fn rotation_order(word: &str) -> Option<crate::scene::RotationOrder> {
     })
 }
 
-fn scene(
+/// A plain mesh item `id` named `name`, as a layer without an item
+/// imports (the converted items start from it too).
+fn layer_item(id: u64, name: String, mesh: Mesh) -> Item {
+    Item {
+        id,
+        name,
+        source_id: None,
+        source_display_name: None,
+        subdivision: None,
+        backdrop: None,
+        camera: None,
+        light: None,
+        texture: None,
+        locator: None,
+        environment: None,
+        common: Default::default(),
+        elements: Default::default(),
+        hides_children: false,
+        mesh_stack: None,
+        kit: None,
+        volume: None,
+        splats: None,
+        instance_of: None,
+        replicator: None,
+        falloff: None,
+        multires: None,
+        usd_origin: None,
+        reference: None,
+        visible: true,
+        parent: None,
+        transform: Transform {
+            zxy: true,
+            order: None,
+            ..Default::default()
+        },
+        mesh: mesh.into(),
+    }
+}
+
+type SplitLayers = (BTreeMap<u32, Layer>, Vec<Layer>);
+
+/// Sort layers by their mesh item, keeping unowned layers from presets.
+fn split_layers(
     layers: Vec<Layer>,
-    items: BTreeMap<u32, RawItem>,
-    extras: Extras,
-    mut report: Report,
-    c: &mut Control<'_>,
+    items: &BTreeMap<u32, RawItem>,
+    report: &mut Report,
     preset: bool,
-) -> Result<Candidate> {
+) -> Result<SplitLayers> {
     let mut loose = Vec::new();
     // Layers by the mesh ITEM that owns them (resolved after the whole file).
     let mut by_item: BTreeMap<u32, Layer> = BTreeMap::new();
@@ -835,8 +898,11 @@ fn scene(
             _ => report.omit("mesh layers without a mesh item"),
         }
     }
-    // Transform items by the item they move (LINK graph xfrmCore), in
-    // stack order.
+    Ok((by_item, loose))
+}
+
+/// Transform items grouped by the item they move (LINK graph xfrmCore), in stack order.
+fn transform_stacks(items: &BTreeMap<u32, RawItem>) -> BTreeMap<u32, Vec<(u32, &RawItem)>> {
     let mut stacks: BTreeMap<u32, Vec<(u32, &RawItem)>> = BTreeMap::new();
     for item in items.values() {
         if !matches!(
@@ -854,6 +920,53 @@ fn scene(
     for stack in stacks.values_mut() {
         stack.sort_by_key(|(ordinal, _)| *ordinal);
     }
+    stacks
+}
+
+/// Add geometry counts and labels for the imported source meshes.
+fn report_meshes(scene: &Scene, report: &mut Report) {
+    let mut uv = Vec::new();
+    let mut materials = BTreeSet::new();
+    let mut parts = BTreeSet::new();
+    for item in scene
+        .items
+        .iter()
+        .filter(|i| i.is_mesh() && i.instance_of.is_none())
+    {
+        report.meshes += 1;
+        report.points += item.mesh.vertices.len();
+        report.polygons += item.mesh.faces.len();
+        if !item.visible {
+            report.hidden += 1;
+        }
+        for name in item.mesh.uv_maps.keys() {
+            uv.push(format!("{}: {name}", item.name));
+        }
+        for face in &item.mesh.faces {
+            report.corners += face.vertices.len();
+            if let Some(m) = &face.material_label {
+                materials.insert(m.clone());
+            }
+            if let Some(p) = &face.part {
+                parts.insert(p.clone());
+            }
+        }
+    }
+    report.uv_maps = uv;
+    report.materials = materials.into_iter().collect();
+    report.parts = parts.into_iter().collect();
+}
+
+fn scene(
+    layers: Vec<Layer>,
+    items: BTreeMap<u32, RawItem>,
+    extras: Extras,
+    mut report: Report,
+    c: &mut Control<'_>,
+    preset: bool,
+) -> Result<Candidate> {
+    let (mut by_item, loose) = split_layers(layers, &items, &mut report, preset)?;
+    let stacks = transform_stacks(&items);
     super::import_extras::report_skipped(&items, &mut report);
     let mut scene = Scene::default();
     // Joints, IK goals and the skins' weight-map names (LXA-60/61/80).
@@ -886,17 +999,7 @@ fn scene(
                 graph == "parent" && items.get(target).is_some_and(|i| scene_kind(&i.kind))
             })
             .map(|(_, target, _)| u64::from(*target) + 1);
-        // A Mesh Instance shows the mesh its `source` link names.
-        let instance_of = (item.kind == "meshInst")
-            .then(|| {
-                item.links
-                    .iter()
-                    .find(|(graph, target, _)| {
-                        graph == "source" && items.get(target).is_some_and(|i| i.kind == "mesh")
-                    })
-                    .map(|(_, target, _)| u64::from(*target) + 1)
-            })
-            .flatten();
+        let instance_of = instance_source(item, &items);
         let locator = matches!(item.kind.as_str(), "locator" | "groupLocator").then(|| {
             if rig_plan.joints.contains(&id) {
                 crate::locator::LocatorKind::Joint
@@ -927,36 +1030,18 @@ fn scene(
             }
             Mesh::default()
         };
-        scene.items.push(Item {
-            id: u64::from(id) + 1,
-            name,
-            source_id: Some(id),
-            source_display_name: item.visible_name.clone(),
-            subdivision: None,
-            backdrop: None,
-            camera: (item.kind == "camera").then(|| super::cameras_lights::camera(item)),
-            light: super::cameras_lights::light(item, &items),
-            texture: None,
-            locator,
-            environment: None,
-            common: Default::default(),
-            elements: Default::default(),
-            hides_children,
-            mesh_stack: None,
-            kit: None,
-            volume: None,
-            splats: None,
-            instance_of,
-            replicator: None,
-            falloff: None,
-            multires: None,
-            usd_origin: None,
-            reference: None,
-            visible,
-            parent,
-            transform,
-            mesh: mesh.into(),
-        });
+        let mut out = layer_item(u64::from(id) + 1, name, mesh);
+        out.source_id = Some(id);
+        out.source_display_name = item.visible_name.clone();
+        out.camera = (item.kind == "camera").then(|| super::cameras_lights::camera(item));
+        out.light = super::cameras_lights::light(item, &items);
+        out.locator = locator;
+        out.hides_children = hides_children;
+        out.instance_of = instance_of;
+        out.visible = visible;
+        out.parent = parent;
+        out.transform = transform;
+        scene.items.push(out);
     }
     // A mesh preset's layers without an item: meshes in place, named after
     // the layer.
@@ -971,40 +1056,7 @@ fn scene(
         report.notes.extend(pivot_note(&name, layer.pivot));
         let (mesh, note) = build_mesh(layer, &name, None)?;
         report.notes.extend(note);
-        scene.items.push(Item {
-            id: next,
-            name,
-            source_id: None,
-            source_display_name: None,
-            subdivision: None,
-            backdrop: None,
-            camera: None,
-            light: None,
-            texture: None,
-            locator: None,
-            environment: None,
-            common: Default::default(),
-            elements: Default::default(),
-            hides_children: false,
-            mesh_stack: None,
-            kit: None,
-            volume: None,
-            splats: None,
-            instance_of: None,
-            replicator: None,
-            falloff: None,
-            multires: None,
-            usd_origin: None,
-            reference: None,
-            visible: true,
-            parent: None,
-            transform: Transform {
-                zxy: true,
-                order: None,
-                ..Default::default()
-            },
-            mesh: mesh.into(),
-        });
+        scene.items.push(layer_item(next, name, mesh));
     }
     let joints = rig_plan.joints.len() + rig_plan.goals.len();
     if locators > joints {
@@ -1052,36 +1104,7 @@ fn scene(
         }
         crate::scene::SceneValidationError::Other(detail) => err("invalid_candidate", &detail),
     })?;
-    let mut uv = Vec::new();
-    let mut materials = BTreeSet::new();
-    let mut parts = BTreeSet::new();
-    for item in scene
-        .items
-        .iter()
-        .filter(|i| i.is_mesh() && i.instance_of.is_none())
-    {
-        report.meshes += 1;
-        report.points += item.mesh.vertices.len();
-        report.polygons += item.mesh.faces.len();
-        if !item.visible {
-            report.hidden += 1;
-        }
-        for name in item.mesh.uv_maps.keys() {
-            uv.push(format!("{}: {name}", item.name));
-        }
-        for face in &item.mesh.faces {
-            report.corners += face.vertices.len();
-            if let Some(m) = &face.material_label {
-                materials.insert(m.clone());
-            }
-            if let Some(p) = &face.part {
-                parts.insert(p.clone());
-            }
-        }
-    }
-    report.uv_maps = uv;
-    report.materials = materials.into_iter().collect();
-    report.parts = parts.into_iter().collect();
+    report_meshes(&scene, &mut report);
     c.check("native persistence preflight")?;
     crate::persistence::encode(&scene).map_err(|e| err("native_persistence_limit", &e))?;
     c.check("ready to commit")?;

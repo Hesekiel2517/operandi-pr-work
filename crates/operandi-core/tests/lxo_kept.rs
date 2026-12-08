@@ -593,3 +593,120 @@ fn the_render_items_camera_becomes_the_render_camera() {
     let id = c.scene.render_camera.expect("a render camera");
     assert_eq!(c.scene.item(id).expect("camera").name, "Hero");
 }
+
+fn two_material_scene() -> Vec<u8> {
+    let mut f = File::new(&["Ochre", "Indigo"], &["rough", "ptag"]);
+    f.layer("Panels", 10);
+    f.quad();
+    // A second triangle in the same mesh, using the other material tag.
+    let mut polygon = b"FACE".to_vec();
+    for value in [3, 0, 1, 3] {
+        u16(&mut polygon, value);
+    }
+    f.chunk(b"POLS", &polygon);
+    let mut tag = b"MATR".to_vec();
+    u16(&mut tag, 0);
+    u16(&mut tag, 1);
+    f.chunk(b"PTAG", &tag);
+    f.item("mesh", "Panels", 10, &[]);
+    f.item("polyRender", "Render", 20, &[]);
+    f.item(
+        "advancedMaterial",
+        "Base Material",
+        30,
+        &[link("parent", 20, 0), color("diffCol", [0.5; 3])],
+    );
+    for (index, (name, rgb, roughness)) in [
+        ("Ochre", [0.75, 0.5, 0.125], 0.25),
+        ("Indigo", [0.125, 0.25, 0.75], 0.75),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mask = 21 + index as u32 * 2;
+        f.item(
+            "mask",
+            name,
+            mask,
+            &[link("parent", 20, index as u32 + 1), string(1, name)],
+        );
+        f.item(
+            "advancedMaterial",
+            name,
+            mask + 1,
+            &[
+                link("parent", mask, 0),
+                color("diffCol", rgb),
+                float(0, roughness),
+            ],
+        );
+    }
+
+    f.bytes()
+}
+
+#[test]
+fn lxo_scene_materials_keep_distinct_values() {
+    use operandi_core::shader_eval::{Ch, Context, Expr};
+    use operandi_core::shader_tree::NodeKind;
+
+    let candidate = import(&two_material_scene());
+    assert_eq!(candidate.report.materials, ["Indigo", "Ochre"]);
+    let scene = &candidate.scene;
+    let tree = &scene.shader_tree;
+    assert_eq!(
+        tree.children(None)
+            .filter(|node| matches!(node.kind, NodeKind::Material(_)))
+            .count(),
+        1,
+        "the imported Base Material replaces the default"
+    );
+    assert_eq!(
+        tree.children(None)
+            .filter(|node| matches!(node.kind, NodeKind::Group(_)))
+            .map(|node| node.name.as_str())
+            .collect::<Vec<_>>(),
+        ["Indigo", "Ochre"],
+        "root groups follow link order, top first"
+    );
+    let mesh = &scene.items[0];
+    for (tag, rgb, roughness) in [
+        ("Ochre", [0.75, 0.5, 0.125], 0.25),
+        ("Indigo", [0.125, 0.25, 0.75], 0.75),
+    ] {
+        let face = mesh
+            .mesh
+            .faces
+            .iter()
+            .find(|face| face.material == tag)
+            .unwrap();
+        let id = tree.material_for_tag(tag).expect("tag has no material");
+        let node = tree.get(id).unwrap();
+        let NodeKind::Material(material) = &node.kind else {
+            panic!("expected a material for {tag}");
+        };
+        assert_eq!(material.diffuse_color, rgb);
+        assert_eq!(material.roughness, roughness);
+        let surface = tree.evaluate(&Context {
+            item: mesh.id,
+            ancestors: &[],
+            material: &face.material,
+            part: face.part.as_deref(),
+            sets: &[],
+            locators: &[],
+        });
+        assert_eq!(surface.get(Ch::DiffuseColor), &Expr::Const(rgb));
+        assert_eq!(surface.get(Ch::Roughness), &Expr::Const([roughness; 3]));
+    }
+    let saved = operandi_core::persistence::encode(scene).unwrap();
+    let reopened = operandi_core::persistence::decode(&saved).unwrap();
+    assert_eq!(reopened.shader_tree, *tree);
+}
+
+#[test]
+fn lxo_scene_material_conversion_can_be_cancelled() {
+    let mut progress = |stage: &str| stage != "scene materials";
+    let mut control = lxo::Control::new(&mut progress);
+    let error = lxo::parse(&two_material_scene(), &mut control).unwrap_err();
+    assert_eq!(error.category, "cancelled");
+}

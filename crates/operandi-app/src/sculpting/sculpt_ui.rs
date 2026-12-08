@@ -1147,6 +1147,10 @@ impl Operandi {
             }
             return;
         }
+        if self.editor.spatial_falloff.as_ref().is_some_and(same) {
+            self.run(Command::SpatialFalloff(None));
+            return;
+        }
         let added: Vec<_> = self
             .editor
             .added_falloffs
@@ -1156,9 +1160,6 @@ impl Operandi {
             .collect();
         if added != self.editor.added_falloffs {
             self.run(Command::AddedFalloffs(added));
-        }
-        if self.editor.spatial_falloff.as_ref().is_some_and(same) {
-            self.run(Command::SpatialFalloff(None));
         }
     }
 

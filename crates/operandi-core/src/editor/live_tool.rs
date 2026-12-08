@@ -1,6 +1,7 @@
 //! The live tool session between activate and drop: primitives, transform
 //! steps, retargeting, idle checks and unit insertion.
 use super::*;
+use std::sync::Arc;
 
 impl Editor {
     /// A live Cube, Sphere or Cylinder: like the transform tools it keeps
@@ -103,6 +104,28 @@ impl Editor {
     /// selection. Provisional (Jason, 2026-11-03; HND-Q03): the tool's
     /// fields restart from zero after each drag.
     pub(crate) fn commit_transform_step(&mut self) -> Result<()> {
+        // Relax reuses the UV Box handles, but keeps one undo step per
+        // Relax session (UVS-1 §3).
+        if self
+            .session
+            .live
+            .as_ref()
+            .is_some_and(|l| l.tool == Tool::UvRelax)
+        {
+            return Ok(());
+        }
+        self.finish_transform_step(false)?;
+        // A drag that returned to its start may have no step to record,
+        // but its modifier override still ends with the drag (UVT-312).
+        if let Some(live) = self.session.live.as_mut()
+            && let Some(space) = live.params.uv.as_mut()
+        {
+            space.set_tear_off(self.uv_tear_off && crate::uv_pipe::supports_tear_off(live.tool));
+        }
+        Ok(())
+    }
+
+    pub(crate) fn finish_transform_step(&mut self, keep_zero_weight_step: bool) -> Result<()> {
         let live = self
             .session
             .live
@@ -112,11 +135,11 @@ impl Editor {
         if let Some(error) = &live.preview_error {
             return Err(format!("Correct the current transform first: {error}"));
         }
-        if live.base == self.scene {
+        if !keep_zero_weight_step && live.base == self.scene {
             return Ok(());
         }
         self.scene.validate()?;
-        self.session.last_transform_step = Some(Box::new(crate::transform_repeat::TransformStep {
+        self.session.last_transform_step = Some(Arc::new(crate::transform_repeat::TransformStep {
             tool: live.tool,
             base: live.base.clone(),
             params: live.params.clone(),
@@ -166,6 +189,11 @@ impl Editor {
         };
         next.params.tweak = None;
         next.params.tweak_plan = None;
+        // UVT-312: the recorded step retains any drag override. The next
+        // step uses the shared switch.
+        if let Some(space) = next.params.uv.as_mut() {
+            space.set_tear_off(self.uv_tear_off && crate::uv_pipe::supports_tear_off(next.tool));
+        }
         // TK-30: the drag's edit keys when it ends, not only on Drop.
         let base = std::mem::take(&mut next.base);
         self.auto_key_from(&base);

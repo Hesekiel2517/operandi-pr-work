@@ -150,3 +150,48 @@ fn a_picked_row_shows_the_result_up_to_it() {
     pick_row(&mut e, tri, 1, false);
     assert_eq!(e.sel_row_result().unwrap().2, vec![0, 1]);
 }
+
+/// #731: a picked Select by Previous Operation row shows the group it
+/// names. Its groups live in reserved sets on the op's input, which the
+/// level shown in the view leaves out, so the highlight found none.
+#[test]
+fn a_picked_previous_operation_row_shows_its_group() {
+    let (mut e, cube, tri) = stack();
+    e.dispatch(Command::MeshOpSelOp {
+        op: tri,
+        edit: SelOpEdit::Add(SelOp::new(SelKind::Previous {
+            source: cube.op,
+            name: "caps".into(),
+        })),
+    })
+    .unwrap();
+    let rows = e
+        .scene
+        .item(tri.item)
+        .unwrap()
+        .mesh_stack
+        .as_ref()
+        .unwrap()
+        .ops[1]
+        .selection
+        .len();
+    // Only the new row counts: clear the two Select by Index rows.
+    for n in 0..2 {
+        e.dispatch(Command::MeshOpSelOp {
+            op: tri,
+            edit: SelOpEdit::Set(
+                n,
+                SelOp::new(SelKind::Index {
+                    index: String::new(),
+                    made_on: None,
+                }),
+            ),
+        })
+        .unwrap();
+    }
+    pick_row(&mut e, tri, rows - 1, false);
+    let (item, _, picked) = e.sel_row_result().expect("a result");
+    assert_eq!(item, tri.item);
+    // The cube's top and bottom quads.
+    assert_eq!(picked.len(), 2, "{picked:?}");
+}

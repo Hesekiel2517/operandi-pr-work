@@ -505,6 +505,20 @@ pub(crate) fn remap_mesh(
 /// Triple the selected faces of `mesh`. `Ok(None)` means every selected face
 /// is already a triangle (exact no-op). Errors leave nothing changed.
 pub fn triple_faces(mesh: &Mesh, selected: &[u32]) -> Result<Option<TripleOutcome>> {
+    triple_faces_with_refusals(mesh, selected, |face, reason| {
+        Err(format!(
+            "Triple refuses polygon {face}: {reason}; nothing changed"
+        ))
+    })
+}
+
+/// Report face-local triangulation failures to `on_refused`. If it accepts
+/// a refusal, that face keeps its boundary and contributes no new diagonals.
+pub(crate) fn triple_faces_with_refusals(
+    mesh: &Mesh,
+    selected: &[u32],
+    mut on_refused: impl FnMut(u32, String) -> Result<()>,
+) -> Result<Option<TripleOutcome>> {
     mesh.validate()?;
     if selected.is_empty() {
         return Err("Select polygons before Triple".into());
@@ -537,8 +551,13 @@ pub fn triple_faces(mesh: &Mesh, selected: &[u32]) -> Result<Option<TripleOutcom
         }
         let points: Vec<DVec3> = ids.iter().map(|&v| mesh.vertices[v as usize]).collect();
         let key = |a: usize, b: usize| (ids[a].min(ids[b]), ids[a].max(ids[b]));
-        let triangles = triangulate_polygon(&points, |a, b| edges.contains(&key(a, b)))
-            .map_err(|e| format!("Triple refuses polygon {f}: {e}; nothing changed"))?;
+        let triangles = match triangulate_polygon(&points, |a, b| edges.contains(&key(a, b))) {
+            Ok(triangles) => triangles,
+            Err(reason) => {
+                on_refused(f, reason)?;
+                continue;
+            }
+        };
         for t in &triangles {
             for k in 0..3 {
                 edges.insert(key(t[k], t[(k + 1) % 3]));

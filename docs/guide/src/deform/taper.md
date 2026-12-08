@@ -20,7 +20,7 @@
 |---|---|---|
 | **Scale Factor** | The scale along X, Y and Z at full falloff strength. | 1 |
 | **Start**, **End** | Where the falloff is full (Start) and where it reaches nothing (End). | fitted to the selection |
-| **Symmetric** | Mirrors the falloff about its middle. | None |
+| **Symmetric** | The viewport shows the mirrored wedge. **Start** repeats the wide end beyond **End**. **End** repeats the tip beyond **Start**. | None |
 | **Use World Transforms** | Places the falloff in world space rather than the mesh's own. | Off |
 | **Shape** | How the effect fades from Start to End. | Linear |
 

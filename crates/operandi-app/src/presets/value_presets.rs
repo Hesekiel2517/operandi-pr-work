@@ -101,6 +101,11 @@ struct List {
 #[serde(default)]
 pub(crate) struct ValuePresets {
     lists: BTreeMap<String, List>,
+    /// Properties' Presets ⏷ / One Tab ⏷ / All Tabs ⏷ (panel_presets.rs):
+    /// saved values of whole tabs, kept beside the single fields' ones but
+    /// in their own file (panel-presets.json).
+    #[serde(skip)]
+    pub(crate) panel: crate::panel_presets::PanelPresets,
 }
 
 impl ValuePresets {

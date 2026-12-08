@@ -19,6 +19,7 @@ pub mod preset_items;
 mod q001;
 mod rig_import;
 mod schematic_import;
+mod shading_import;
 mod user_channels;
 pub(crate) mod wire;
 use crate::Scene;
@@ -286,7 +287,7 @@ pub struct Report {
 impl Report {
     pub fn summary(&self) -> String {
         format!(
-            "{} · FORM/LXOB 16.0, UTF-8, Phase 1 ordinary FACE profile\n{} meshes, {} vertices, {} polygons, {} corners; {} hidden\nUV maps ({}): {}\nMaterials ({}): {}\nParts ({}): {}\nOmissions: {}\n{}{}\nMaterial memberships retained; shader appearance unavailable. Saved editing/display state omitted; neutral editing context. Save separately as .opscene; use File > Export for LXO.",
+            "{} · FORM/LXOB 16.0, UTF-8, Phase 1 ordinary FACE profile\n{} meshes, {} vertices, {} polygons, {} corners; {} hidden\nUV maps ({}): {}\nMaterials ({}): {}\nParts ({}): {}\nOmissions: {}\n{}{}\nPolygon material tags retained. Saved editing/display state omitted; neutral editing context. Save separately as .opscene; use File > Export for LXO.",
             self.producer,
             self.meshes,
             self.points,

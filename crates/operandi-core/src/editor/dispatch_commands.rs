@@ -4,6 +4,7 @@
 //! of the groups and of the arms inside them is the order of that match:
 //! an arm with a guard comes before the plain arm for the same command.
 use super::*;
+use crate::Falloff;
 
 impl Editor {
     /// The tool sessions' commands: Extrude's start, Smooth Shift, Bridge,
@@ -25,6 +26,7 @@ impl Editor {
             | Command::UvTexel(_)
             | Command::UvSeam(_)
             | Command::UvSymmetry(_)
+            | Command::UvTearOff(_)
             | Command::UvSymmetryCenter
             | Command::UvSymmetrize(_)
             | Command::UvToMesh
@@ -288,19 +290,60 @@ impl Editor {
             | Command::BevelStateRename(_)
             | Command::BevelStateDelete
             | Command::ResetBevelState
-            | Command::BevelProfile(_)
-            | Command::SpatialFalloff(_)
+            | Command::BevelProfile(_)) => {
+                self.dispatch_bevel(cmd)?;
+            }
+            cmd @ (Command::SpatialFalloff(_)
             | Command::AddedFalloffs(_)
             | Command::SpatialFalloffMix(_)
             | Command::FalloffElementPick(_)
             | Command::FalloffStamps(_)
             | Command::FalloffPath(_)) => {
-                self.dispatch_bevel(cmd)?;
+                self.dispatch_falloff_edit(cmd)?;
             }
             cmd => return self.run_tool_lifecycle_command(cmd, report),
         }
         self.revision = self.revision.wrapping_add(1);
         Ok(())
+    }
+
+    pub(super) fn falloff_edit_changes_weights(&self, cmd: &Command) -> bool {
+        // Screen-space options take effect through their stamps. A screen
+        // handle drag updates the options and then submits the new weights.
+        let same_stamp_kind = |a: Falloff, b: Falloff| {
+            a.stamped() && std::mem::discriminant(&a) == std::mem::discriminant(&b)
+        };
+        match cmd {
+            Command::SpatialFalloff(field) => {
+                self.spatial_falloff != *field
+                    && !matches!((self.spatial_falloff, field), (Some(a), Some(b))
+                        if same_stamp_kind(a, *b))
+            }
+            Command::AddedFalloffs(added) => {
+                if self.added_falloffs.len() != added.len() {
+                    return true;
+                }
+                let mut edits = self
+                    .added_falloffs
+                    .iter()
+                    .zip(added)
+                    .filter(|(a, b)| a != b);
+                // An in-place edit to one stamped layer keeps its stamps
+                // (remap_falloff_stamps). Other stack changes can remap them.
+                edits.next().is_some_and(|(&(a, a_mix), &(b, b_mix))| {
+                    a_mix != b_mix || !same_stamp_kind(a, b) || edits.next().is_some()
+                })
+            }
+            Command::FalloffElementPick(pick) => self.falloff_element != *pick,
+            Command::FalloffPath(points) => self.falloff_path != *points,
+            Command::FalloffStamps(stamps) => self
+                .falloff_stamps
+                .iter()
+                .map(|(key, weights)| (key, weights.as_ref()))
+                .ne(stamps.iter()),
+            // FO-32: the first layer's Mix Mode has no effect.
+            _ => false,
+        }
     }
 
     /// A tool's life: reset, activate, preview, apply, drop, cancel, and
@@ -481,6 +524,7 @@ impl Editor {
             } => {
                 self.require_idle()?;
                 let before = self.selection_start.is_none().then(|| self.scene.clone());
+                let copies = self.scene.selection.take_uv_copies();
                 self.scene.select_component(item, hit, replace, remove)?;
                 // SYM-B2-10: with Symmetry on, a pick also selects the mirror
                 // counterpart (measured for polygons; points and edges, and
@@ -495,6 +539,7 @@ impl Editor {
                         self.session.gesture_partners.push((item, mirror));
                     }
                 }
+                self.scene.selection.carry_uv_copies(copies, hit);
                 if let Some(before) = before
                     && self.scene != before
                 {
@@ -546,6 +591,7 @@ impl Editor {
             | Command::Boolean(_)
             | Command::MeshOpCreate(_)
             | Command::MeshBlend(_)
+            | Command::Physics(_)
             | Command::MeshOpDelete(_)
             | Command::MeshOpMove { .. }
             | Command::MeshOpEnable { .. }
@@ -616,6 +662,7 @@ impl Editor {
                     self.record_selection(operation.label().into(), before);
                 }
             }
+            Command::SelectUvCopy(click) => self.select_uv_copy(click)?,
             Command::ToggleSymmetry => self.toggle_symmetry()?,
             Command::Symmetry(symmetry) => self.set_symmetry(symmetry)?,
             Command::SelectSymmetrical => {
@@ -703,10 +750,16 @@ impl Editor {
             }
             Command::Workplane(plane) => {
                 self.require_idle()?;
-                if plane.plane > 2 || !plane.center.is_finite() {
+                if !plane.is_valid() {
                     return Err("Invalid construction plane".into());
                 }
-                self.scene.workplane = plane;
+                // A change is an undo step (Jason, 2026-12-06: "workplane
+                // changes are undo steps"); the same plane records nothing.
+                if plane != self.scene.workplane {
+                    let before = self.scene.clone();
+                    self.scene.workplane = plane;
+                    self.record("Work Plane".into(), before);
+                }
             }
             Command::SelectItem(id) => self.handle_select_item(id)?,
             Command::SelectGroup(group) => {

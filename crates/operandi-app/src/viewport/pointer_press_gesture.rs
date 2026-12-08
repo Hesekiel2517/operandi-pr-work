@@ -36,6 +36,7 @@ impl Operandi {
         } else if let (Some(handle), Some(field)) =
             (self.falloff_hit(pos, r), self.editor.spatial_falloff)
         {
+            self.editor.begin_falloff_edit();
             self.path_drag_base = Some(self.editor.falloff_path.clone());
             input::GestureKind::Falloff(handle, field)
         } else if let Some(f) = self.screen_falloff_press()

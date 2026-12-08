@@ -399,7 +399,8 @@ impl WorldFrame<'_> {
     /// them instead of building them one at a time. Also every such item
     /// whose mesh an edit changed since it was built (the Mesh Instances
     /// of an edited mesh), whatever their number: the walk builds all of
-    /// those this frame either way.
+    /// those this frame either way. And a frame's share of those a
+    /// material edit changed (`RELOOK_POLYGONS`).
     fn prebuild_waiting(
         &mut self,
         active_ids: &std::collections::HashSet<u64>,
@@ -408,6 +409,10 @@ impl WorldFrame<'_> {
     ) {
         let display_scene = self.display_scene;
         let selection = &display_scene.selection;
+        // After a material edit: the items it didn't touch keep their
+        // geometry, the others count as changed below.
+        self.resident_cache
+            .carry_looks_of(display_scene.items.iter());
         let small = |i: &operandi_core::Item| {
             self.resident.contains(&i.id)
                 && !self.boxed.contains(&i.id)
@@ -421,7 +426,9 @@ impl WorldFrame<'_> {
         };
         // Nothing to build ahead in most frames: found before the
         // selected items are gathered.
-        let changed = |i: &operandi_core::Item| self.resident_cache.mesh_changed(i);
+        let changed = |i: &operandi_core::Item| {
+            self.resident_cache.mesh_changed(i) || self.resident_cache.looks_changed(i)
+        };
         if !unbuilt && !display_scene.items.iter().any(changed) {
             self.resident_cache.prebuild(&[], &display_scene.smoothing);
             return;
@@ -429,21 +436,37 @@ impl WorldFrame<'_> {
         let selected: std::collections::HashSet<u64> =
             display_scene.selected_items().into_iter().collect();
         let mut polygons = 0;
+        // A material edit's items: a frame's share (`RELOOK_POLYGONS`),
+        // the rest keep their old colours for the frames after it.
+        let relooks_all = self.resident_cache.relooks_all();
+        let mut relooked = 0;
         let waiting: Vec<(&operandi_core::Item, glam::DMat4)> = display_scene
             .items
             .iter()
             .filter(|i| !selected.contains(&i.id) && small(i))
             .filter(|i| {
                 if self.resident_cache.holds(i.id) {
-                    return changed(i);
+                    if self.resident_cache.mesh_changed(i) {
+                        return true;
+                    }
+                    if !self.resident_cache.looks_changed(i) {
+                        return false;
+                    }
+                    let fits = relooked < crate::gpu_scene::relook_most();
+                    relooked += i.mesh.polygon_count();
+                    return relooks_all || fits;
                 }
                 polygons += i.mesh.polygon_count();
                 unbuilt && polygons <= crate::gpu_scene::PREBUILD_POLYGONS
             })
             .filter_map(|i| Some((i, display_scene.world_matrix(i.id).ok()?)))
             .collect();
+        let left = !relooks_all && relooked > crate::gpu_scene::relook_most();
         self.resident_cache
             .prebuild(&waiting, &display_scene.smoothing);
+        if left {
+            self.resident_cache.leave_relooks();
+        }
     }
 
     /// Every resident item's geometry, selection tint and rollover.
@@ -594,7 +617,7 @@ impl WorldFrame<'_> {
         // one that waited for another mesh's build: the frame that takes
         // that build is the last to see a build running, and an item it
         // walked before then stayed a box until the pointer next moved.
-        if self.gpu_memory.fill.waits_its_turn() {
+        if self.gpu_memory.fill.waits_its_turn() || self.resident_cache.relooks_left() {
             ctx.request_repaint();
         } else if self.resident_cache.building_behind() || self.gpu_memory.fill.waits_behind() {
             ctx.request_repaint_after(BEHIND_LOOK);

@@ -17,6 +17,9 @@ impl Editor {
         if let Command::ResetTransform { items, part } = cmd {
             return self.reset_transform(items, part).map(|()| None);
         }
+        if let Command::ApplyChannelPreset(preset) = cmd {
+            return self.apply_channel_preset(preset).map(|()| None);
+        }
         if let Command::FreezeTransform { items, part } = cmd {
             return self.freeze_transform(items, part).map(|()| None);
         }
@@ -47,12 +50,17 @@ impl Editor {
             if name.as_ref().is_some_and(|n| n.trim().is_empty()) {
                 return Err("A weight map needs a name".into());
             }
+            let reweight = name != self.selected_weight_map
+                && self.session.last_transform_step.is_some()
+                && self.active_falloff().is_some_and(|f| f.reads_map());
             let mut next = self.clone();
             next.selected_weight_map = name;
             if next.spatial_falloff.is_some()
                 && let Some(l) = next.session.live.as_ref().filter(|l| l.applied)
             {
                 next.dispatch(Command::Preview(l.params.clone()))?;
+            } else if reweight {
+                next.reapply_transform_falloff()?;
             }
             *self = next;
             return Ok(None);
@@ -336,8 +344,22 @@ impl Editor {
         if let Command::UvSeam(edit) = &cmd {
             return self.uv_seam(edit.clone()).map(|()| None);
         }
+        if let Command::UvTearOff(on) = &cmd {
+            return self.set_uv_tear_off(*on).map(|()| None);
+        }
         if let Command::UvSymmetry(s) = &cmd {
             s.validate()?;
+            if let Some(live) = self
+                .session
+                .live
+                .as_ref()
+                .filter(|l| l.tool == Tool::UvRelax)
+            {
+                let mut params = live.params.clone();
+                params.relax_session.symmetry = *s;
+                self.dispatch(Command::Preview(params))?;
+                return Ok(None);
+            }
             self.uv_symmetry = *s;
             // A live UV tool redoes its result with the new layer.
             if let Some(l) = self
