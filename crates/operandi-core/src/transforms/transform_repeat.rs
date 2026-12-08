@@ -21,6 +21,7 @@ pub struct TransformStep {
     pub main_axis: Option<u8>,
     pub identity_base: Option<IdentityScene>,
     pub applied: bool,
+    pub(crate) point_copy_drag: bool,
     /// The step applies while its result matches the visible scene, including
     /// when in-tool Undo or Redo restores both.
     pub after: Scene,
@@ -37,6 +38,7 @@ impl TransformStep {
         next.identity_base = self.identity_base.clone();
         next.identity_preview = None;
         next.applied = self.applied;
+        next.point_copy_drag = self.point_copy_drag;
         next
     }
 }
@@ -104,35 +106,46 @@ impl Editor {
         Ok(params)
     }
 
-    /// Whether Vertex mode has points selected on the active mesh and no
-    /// polygon uses any of them (a point cloud's points). A Ctrl+Shift Move
-    /// then copies them (#799) instead of sliding them along their edges
-    /// (DT-23), which loose points don't have.
+    /// #799: a Move keeps DT-23 if any selected vertex has edges.
     pub fn only_loose_points_selected(&self) -> bool {
-        let sel = &self.scene.selection;
-        let Some(item) = self.scene.active().filter(|i| i.is_mesh()) else {
-            return false;
-        };
-        if sel.mode != Mode::Vertex || sel.vertices.is_empty() {
-            return false;
-        }
-        let used = item.mesh.used_points();
-        sel.vertices
-            .iter()
-            .all(|&v| used.get(v as usize) == Some(&false))
+        self.point_copy_selection()
+            .is_some_and(|(loose, attached)| loose && !attached)
     }
 
-    /// HM-06 in a component mode: copy the whole polygons the selection
-    /// covers into the same mesh, as one undo step, and select the copy in
-    /// the current mode. Vertex and Edge mode copy the polygons whose points
-    /// or edges are all selected. Vertex mode also copies the selected
-    /// points no polygon uses, such as an Instancer's point cloud (#799),
-    /// with their vertex maps. Returns the scene with the copies and the
-    /// undo label; the editor's dispatch gives copied cloud points Replica
-    /// Ids of their own and records it (transforms doesn't reach into
-    /// duplication, docs/AREA_DEPENDENCIES.md).
-    pub(crate) fn duplicated_polygons(&self) -> Result<(Scene, &'static str)> {
-        self.require_idle()?;
+    pub fn has_loose_points_selected(&self) -> bool {
+        self.point_copy_selection().is_some_and(|(loose, _)| loose)
+    }
+
+    fn point_copy_selection(&self) -> Option<(bool, bool)> {
+        let selection = &self.scene.selection;
+        if selection.mode != Mode::Vertex {
+            return None;
+        }
+        let mut loose = false;
+        let mut attached = false;
+        for id in self.scene.active_meshes() {
+            let item = self.scene.item(id)?;
+            let points = selection.vertices_of(id);
+            if points.is_empty() {
+                continue;
+            }
+            let used = item.mesh.used_points();
+            for &point in points {
+                match used.get(point as usize) {
+                    Some(false) => loose = true,
+                    Some(true) => attached = true,
+                    None => return None,
+                }
+            }
+        }
+        Some((loose, attached))
+    }
+
+    /// HM-06 / #799: copy whole selected polygons and, in Vertex mode,
+    /// loose points with their vertex maps. Return the result for the
+    /// editor to publish, along with whether
+    /// the edit includes a point-cloud copy.
+    pub(crate) fn duplicated_polygons(&self) -> Result<(Scene, &'static str, bool)> {
         let sel = &self.scene.selection;
         let mode = sel.mode;
         let item = self
@@ -188,7 +201,7 @@ impl Editor {
         };
         if faces.is_empty() && loose.is_empty() {
             return Err(
-                "Nothing whole to copy: Ctrl+Shift-drag copies complete polygons, so select every point or edge of at least one polygon"
+                "Nothing whole to copy: select loose points or all points or edges of a polygon"
                     .into(),
             );
         }
@@ -230,6 +243,6 @@ impl Editor {
         } else {
             "Duplicate Polygons"
         };
-        Ok((scene, label))
+        Ok((scene, label, !loose.is_empty()))
     }
 }

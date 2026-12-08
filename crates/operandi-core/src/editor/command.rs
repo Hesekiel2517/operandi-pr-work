@@ -238,6 +238,8 @@ pub enum Command {
     /// selection covers into the same mesh and select the copy, so a
     /// transform tool then moves the copy and leaves the original.
     DuplicateSelectedPolygons,
+    /// Start a live transform tweak with duplicated loose points selected.
+    BeginPointCopyDrag,
     /// Set the shared Symmetry axis and offset.
     Symmetry(crate::Symmetry),
     /// Symmetry on/off with one key (symmetry-2026-11-13 section 8, Q2):

@@ -714,7 +714,7 @@ fn cloud_rig() -> Rig {
     let mut rig = Rig::new();
     rig.a.editor.scene.selection.faces.clear();
     rig.a.editor.scene.active_mut().unwrap().mesh = operandi_core::Mesh {
-        vertices: vec![DVec3::new(1., 1., 0.), DVec3::new(2., 1., 0.)],
+        vertices: vec![DVec3::new(1., 1., 0.), DVec3::new(2., 2., 0.)],
         ..Default::default()
     }
     .into();
@@ -733,25 +733,50 @@ fn ctrl_shift_move_copies_point_cloud_points() {
     rig.activate(Tool::Move);
     let tip = rig.handle_tip(0);
     rig.drag(tip, vec2(50., 0.), Modifiers::CTRL | Modifiers::SHIFT);
+    let before_undo = rig.a.editor.scene.clone();
     let mesh = rig.a.editor.scene.active().unwrap().mesh.clone();
     assert_eq!(mesh.vertices.len(), 4, "{}", rig.a.status);
     assert_eq!(mesh.vertices[0], DVec3::new(1., 1., 0.), "original stays");
-    assert_eq!(mesh.vertices[1], DVec3::new(2., 1., 0.), "original stays");
+    assert_eq!(mesh.vertices[1], DVec3::new(2., 2., 0.), "original stays");
     assert!(
         mesh.vertices[2].x > 1.1,
         "the copy moved: {}",
         mesh.vertices[2]
     );
     assert!(
-        (mesh.vertices[3] - mesh.vertices[2]).abs_diff_eq(DVec3::X, 1e-9),
+        (mesh.vertices[3] - mesh.vertices[2]).abs_diff_eq(DVec3::new(1., 1., 0.), 1e-9),
         "the copies moved together"
     );
     assert_eq!(rig.a.editor.scene.selection.vertices, vec![2, 3]);
-    rig.a.run(Command::Drop);
-    while !rig.a.editor.history.undo.is_empty() {
-        rig.a.run(Command::Undo);
-    }
+    rig.a.run(Command::Undo);
     assert_eq!(rig.a.editor.scene.active().unwrap().mesh.vertices.len(), 2);
+    assert_eq!(rig.a.editor.scene.selection.vertices, vec![0, 1]);
+    let has_copy_record = |records: &operandi_core::StepRecords| {
+        records.0.iter().any(|record| {
+            record
+                .line
+                .to_ascii_lowercase()
+                .contains("duplicateselection")
+        })
+    };
+    assert!(!has_copy_record(&rig.a.editor.history.pending_records));
+
+    rig.a.run(Command::Redo);
+    assert_eq!(rig.a.editor.scene, before_undo);
+    rig.a.run(Command::Drop);
+    assert_eq!(rig.a.editor.history.undo.len(), 1);
+    assert!(has_copy_record(
+        &rig.a.editor.history.undo.last().unwrap().records
+    ));
+    rig.a.run(Command::Undo);
+    assert_eq!(rig.a.editor.scene.active().unwrap().mesh.vertices.len(), 2);
+    rig.a.run(Command::Redo);
+    assert_eq!(rig.a.editor.scene, before_undo);
+    let reopened = operandi_core::persistence::decode(
+        &operandi_core::persistence::encode(&rig.a.editor.scene).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(reopened.active().unwrap().mesh.vertices, mesh.vertices);
 }
 
 /// #799: Scale (and Rotate, Transform) copy loose points too, where they
@@ -765,7 +790,94 @@ fn ctrl_shift_scale_copies_point_cloud_points() {
     let mesh = rig.a.editor.scene.active().unwrap().mesh.clone();
     assert_eq!(mesh.vertices.len(), 4, "{}", rig.a.status);
     assert_eq!(mesh.vertices[0], DVec3::new(1., 1., 0.), "original stays");
+    assert_ne!(mesh.vertices[2].x, mesh.vertices[0].x);
+    assert_eq!(mesh.vertices[2].y, mesh.vertices[0].y);
+    assert_eq!(mesh.vertices[3].y, mesh.vertices[1].y);
     assert_eq!(rig.a.editor.scene.selection.vertices, vec![2, 3]);
+}
+
+#[test]
+fn ctrl_shift_vertex_move_slides_when_the_last_selected_point_is_loose() {
+    let mut rig = Rig::new();
+    rig.a.run(Command::Mode(Mode::Vertex));
+    let mesh = &mut rig.a.editor.scene.active_mut().unwrap().mesh;
+    mesh.vertices.push(DVec3::new(8., 4., 0.));
+    let before = mesh.vertices.clone();
+    rig.a.editor.scene.selection.vertices = vec![0, 16].into();
+    rig.activate(Tool::Move);
+    rig.drag(
+        rig.corner(),
+        vec2(50., 0.),
+        Modifiers::CTRL | Modifiers::SHIFT,
+    );
+    let after = &rig.a.editor.scene.active().unwrap().mesh.vertices;
+    assert_eq!(after.len(), before.len());
+    assert!(after[0].x > before[0].x, "{}", rig.a.status);
+    assert_eq!(after[0].y, before[0].y);
+}
+
+#[test]
+fn ctrl_shift_point_cloud_cancel_discards_the_copy_and_move() {
+    let mut rig = cloud_rig();
+    rig.activate(Tool::Move);
+    let before = rig.a.editor.scene.clone();
+    let tip = rig.handle_tip(0);
+    let chord = Modifiers::CTRL | Modifiers::SHIFT;
+    rig.frame(vec![Event::PointerMoved(tip)]);
+    rig.frame(vec![pointer(tip, true, chord)]);
+    rig.frame(vec![Event::PointerMoved(tip + vec2(50., 0.))]);
+    assert_eq!(rig.a.editor.scene.active().unwrap().mesh.vertices.len(), 4);
+    rig.a.run(Command::Cancel);
+    rig.frame(vec![pointer(tip + vec2(50., 0.), false, chord)]);
+    assert_eq!(rig.a.editor.scene, before);
+    assert!(rig.a.editor.history.undo.is_empty());
+}
+
+#[test]
+fn ctrl_shift_point_cloud_free_move_and_history_replay_agree() {
+    let mut rig = cloud_rig();
+    rig.activate(Tool::Move);
+    let from = rig.corner();
+    let chord = Modifiers::CTRL | Modifiers::SHIFT;
+    rig.frame(vec![Event::PointerMoved(from)]);
+    rig.frame(vec![pointer(from, true, chord)]);
+    rig.frame(vec![Event::PointerMoved(from + vec2(50., -20.))]);
+    rig.frame(vec![pointer(from + vec2(70., -30.), false, chord)]);
+    let mesh = &rig.a.editor.scene.active().unwrap().mesh;
+    let delta = mesh.vertices[2] - mesh.vertices[0];
+    assert!(delta.x > 0. && delta.y > 0., "{delta}");
+    let lines: Vec<_> = rig.a.history.log.records.iter().map(|r| &r.line).collect();
+    assert!(
+        lines
+            .iter()
+            .any(|line| line.to_ascii_lowercase().contains("duplicateselection")),
+        "{lines:?}"
+    );
+    let mut replay = cloud_rig();
+    replay.activate(Tool::Move);
+    for line in lines
+        .into_iter()
+        .filter(|line| line.starts_with("tool.attr "))
+    {
+        replay
+            .a
+            .execute_reporting(operandi_core::Source::Script, line)
+            .unwrap();
+    }
+    replay.a.run(Command::Drop);
+    assert_eq!(
+        replay.a.editor.scene.selection,
+        rig.a.editor.scene.selection
+    );
+    let actual = &replay.a.editor.scene.active().unwrap().mesh.vertices;
+    assert_eq!(actual.len(), mesh.vertices.len());
+    for (actual, expected) in actual.iter().zip(&mesh.vertices) {
+        assert!(
+            actual.abs_diff_eq(*expected, 1e-6),
+            "{actual} vs {expected}"
+        );
+    }
+    assert_eq!(replay.a.editor.history.undo.len(), 1);
 }
 
 #[test]

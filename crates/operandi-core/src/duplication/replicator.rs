@@ -384,11 +384,16 @@ pub fn point_transforms(mesh: &Mesh) -> Vec<DMat4> {
         .collect()
 }
 
+// Replica Id is a numeric vertex map, so all stored ids must be exactly
+// representable as f64 and within the range accepted by the reader.
+const REPLICA_ID_LIMIT: u64 = 1 << 53;
+
 /// Each point's instance id. Without an [`ID_MAP`] the id is the point's
 /// index (scenes from before stable ids evaluate as they did). With one, a
 /// point keeps its map value; a point without a usable value, or whose
 /// value an earlier point already took (a duplicated point), gets the next
-/// id above every id in use, in point order.
+/// id above every id in use, in point order. At the storage limit, use
+/// the lowest free ids.
 pub fn point_ids(mesh: &Mesh) -> Vec<u64> {
     let n = mesh.vertices.len();
     let Some(map) = mesh.attributes.typed_maps.get(ID_MAP) else {
@@ -396,14 +401,16 @@ pub fn point_ids(mesh: &Mesh) -> Vec<u64> {
     };
     let value = |v: usize| -> Option<u64> {
         let x = *map.points.get(&(v as u32))?.first()?;
-        (x.is_finite() && x >= 0. && x.fract() == 0. && x < (1u64 << 53) as f64).then_some(x as u64)
+        (x.is_finite() && x >= 0. && x.fract() == 0. && x < REPLICA_ID_LIMIT as f64)
+            .then_some(x as u64)
     };
     let mut taken = std::collections::HashSet::with_capacity(n);
     let mut ids: Vec<Option<u64>> = (0..n)
         .map(|v| value(v).filter(|id| taken.insert(*id)))
         .collect();
     let next = taken.iter().max().map_or(0, |m| m + 1);
-    for (id, fresh) in ids.iter_mut().filter(|i| i.is_none()).zip(next..) {
+    let fresh_ids = (next..REPLICA_ID_LIMIT).chain((0..next).filter(|id| !taken.contains(id)));
+    for (id, fresh) in ids.iter_mut().filter(|i| i.is_none()).zip(fresh_ids) {
         *id = Some(fresh);
     }
     ids.into_iter().flatten().collect()

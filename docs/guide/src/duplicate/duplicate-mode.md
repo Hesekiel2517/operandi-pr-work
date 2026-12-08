@@ -15,8 +15,9 @@ anywhere else in the view to move them as a plain drag would.
 4. Hold **Control**+**Shift** and drag a handle, or anywhere in the view.
 
 The copies are selected when you let go, so the next drag keeps moving
-them. Making the copies and dragging them are two undo steps: **Undo** once
-puts the copies back where they started, twice removes them.
+them. In **Items** mode, making the copies and dragging them are two undo
+steps. The first **Undo** puts the copies back where they started. The
+second removes them.
 
 ## Properties
 
@@ -35,10 +36,10 @@ The setting is the same for all four tools and is remembered until you quit.
   **Scale** or **Transform** extrudes the selected edges into new polygons
   and moves, turns or scales the new edges as that tool's drag would (as
   **Edge Extend** does); the tool comes back when you let go.
-- In **Vertex** mode, **Control**+**Shift**+drag with **Move** copies
-  nothing: the selected points slide along an edge, the one whose direction
-  on screen is closest to the drag, by the full length of the drag. With
-  several points selected they all follow the last-selected point's edge.
+- In **Vertex** mode, **Control**+**Shift**+drag with **Move** slides
+  selected points along an edge when the selection includes a connected
+  point. The drag follows the edge of the last selected connected point
+  whose direction on screen is closest to the drag.
 - Points no polygon uses, such as the points of an **Instancer**'s point
   cloud, are copied instead: in **Vertex** mode, **Control**+**Shift**+drag
   with **Move**, **Rotate**, **Scale** or **Transform** copies the selected
@@ -47,7 +48,8 @@ The setting is the same for all four tools and is remembered until you quit.
   on a cloud with stable instance ids each copy gets an id of its own, so
   the instances already there keep their random values. With **Rotate**,
   **Scale** or **Transform**, whole polygons selected along with them are
-  copied too.
+  copied too. **Undo** takes back the copies and their transform together.
+  Press **Esc** to cancel the active transform session.
 - Each copy keeps its original's parent and is named *Name (2)*,
   *Name (3)* and so on.
 

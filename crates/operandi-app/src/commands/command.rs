@@ -4,6 +4,9 @@ pub(crate) use operandi_core::command_line::chamfer_edit_arguments;
 use operandi_core::command_line::{set_part_argument, set_position_arguments};
 use scale_offset_dialog::SCALE_OFFSET_COMMAND;
 
+/// UIC-161 / UIC-224: record the copy before recording transform values.
+pub(crate) const DUPLICATE_SELECTION_ATTR: &str = "duplicateSelection";
+
 /// `tool.set` ids, named as in the name map (command_names.rs, which also
 /// turns the old Operandi ids into these). The second field is the
 /// command-line name the id starts.
@@ -1183,6 +1186,18 @@ impl Operandi {
                 "{owner} isn't the active tool ({} is)",
                 IDS[i].0
             )));
+        }
+        if attr.eq_ignore_ascii_case(DUPLICATE_SELECTION_ATTR) {
+            if !value.eq_ignore_ascii_case("true") {
+                let error = format!("{DUPLICATE_SELECTION_ATTR} takes true to start a copy");
+                fail(self, &error);
+                return Some(Err(error));
+            }
+            return Some(if self.run_ok(Command::BeginPointCopyDrag) {
+                Ok(None)
+            } else {
+                Err(self.status.clone())
+            });
         }
         // Edge Extend's reference names (offX, rotY, sclZ, planeHandle…)
         // name its panel fields.

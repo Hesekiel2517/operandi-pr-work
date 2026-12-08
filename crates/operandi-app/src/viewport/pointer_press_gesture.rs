@@ -273,11 +273,16 @@ impl Operandi {
         }
         // #799: points no polygon uses (a point cloud's) have no edges to
         // slide along; Ctrl+Shift copies them, as with Rotate and Scale.
-        if selection_mode == Mode::Vertex
-            && tool == Tool::Move
-            && !self.editor.only_loose_points_selected()
-        {
-            return self.vertex_edge_move_press();
+        if selection_mode == Mode::Vertex {
+            if tool == Tool::Move {
+                if !self.editor.only_loose_points_selected() {
+                    return self.vertex_edge_move_press();
+                }
+                return self.point_copy_drag_press(tool, axis);
+            }
+            if self.editor.has_loose_points_selected() {
+                return self.point_copy_drag_press(tool, axis);
+            }
         }
         let mode = l.params.transform_duplicate;
         let component = self.editor.scene.selection.mode != Mode::Item;
@@ -307,6 +312,33 @@ impl Operandi {
             };
             return self.live_transform_press(&live, plain, false, screen_rule);
         };
+        self.capture_copy_handle(tool, axis)
+    }
+
+    /// UIC-161 / UIC-224: the transform records the copy and its final
+    /// values, so the same edit can run through the command line.
+    fn point_copy_drag_press(&mut self, tool: Tool, axis: Option<usize>) -> input::GestureKind {
+        let Some(owner) = self.history_tool() else {
+            return input::GestureKind::Blocked;
+        };
+        let attr = crate::commands::command::DUPLICATE_SELECTION_ATTR;
+        let line = format!("tool.attr {owner} {attr} true");
+        if self
+            .execute_reporting(operandi_core::command_record::Source::Button, &line)
+            .is_err()
+        {
+            return input::GestureKind::Blocked;
+        }
+        // The chord asks for a copy. That copy follows the chosen handle,
+        // or follows the pointer in the view plane for an off-handle Move.
+        self.handle_constrain = false;
+        let Some(axis) = axis else {
+            return self.free_transform_drag(tool);
+        };
+        self.capture_copy_handle(tool, axis)
+    }
+
+    fn capture_copy_handle(&mut self, tool: Tool, axis: usize) -> input::GestureKind {
         match i2_route::capture(&mut self.editor, axis, false) {
             Ok((params, ticket)) => {
                 self.i2_gesture_ticket = ticket;
@@ -355,6 +387,7 @@ impl Operandi {
     /// DT-23 (measured): Ctrl+Shift drag with Move in Vertex mode copies
     /// nothing; the points slide along an edge (`update_vertex_edge_move`).
     fn vertex_edge_move_press(&mut self) -> input::GestureKind {
+        self.capture_vertex_edge_rays();
         let axis = ctrl_shift_drags::VERTEX_EDGE_MOVE;
         match i2_route::capture(&mut self.editor, axis, false) {
             Ok((params, ticket)) => {

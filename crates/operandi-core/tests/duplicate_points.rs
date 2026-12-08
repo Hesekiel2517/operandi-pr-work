@@ -120,9 +120,9 @@ fn whole_polygons_and_loose_points_are_copied_together() {
     m.faces.push(Face {
         vertices: vec![0, 1, 2, 3],
         uv: None,
-        material: "Default".into(),
-        smooth: false,
-        part: None,
+        material: "Glass".into(),
+        smooth: true,
+        part: Some("Panel".into()),
         material_label: None,
     });
     e.scene.active_mut().unwrap().mesh = m.into();
@@ -132,6 +132,9 @@ fn whole_polygons_and_loose_points_are_copied_together() {
     e.dispatch(Command::DuplicateSelectedPolygons).unwrap();
     let after = mesh(&e);
     assert_eq!(after.faces.len(), 2);
+    assert_eq!(after.faces[1].material, after.faces[0].material);
+    assert_eq!(after.faces[1].part, after.faces[0].part);
+    assert_eq!(after.faces[1].smooth, after.faces[0].smooth);
     assert_eq!(after.vertices.len(), 10);
     assert_eq!(after.vertices[9], DVec3::new(5., 0., 0.));
     assert_eq!(e.scene.selection.vertices, vec![5, 6, 7, 8, 9]);
@@ -170,4 +173,103 @@ fn undo_redo_and_reopen_agree() {
         point_ids(&after)
     );
     assert_eq!(reopened.active().unwrap().mesh.vertices, after.vertices);
+}
+
+#[test]
+fn copied_replica_ids_fit_in_the_map_at_its_upper_limit() {
+    let mut e = cloud();
+    let last_storable_id = (1u64 << 53) - 1;
+    let map = e
+        .scene
+        .active_mut()
+        .unwrap()
+        .mesh
+        .attributes
+        .typed_maps
+        .get_mut(ID_MAP)
+        .unwrap();
+    map.points.insert(2, vec![last_storable_id as f64]);
+    let original_ids = point_ids(&mesh(&e));
+
+    e.dispatch(Command::DuplicateSelectedPolygons).unwrap();
+    let after = mesh(&e);
+    let ids = point_ids(&after);
+    assert_eq!(&ids[..4], original_ids);
+    assert_eq!(ids[4..], [0, 1]);
+    assert_eq!(after.attributes.typed_maps[ID_MAP].points[&4], [0.]);
+    assert_eq!(after.attributes.typed_maps[ID_MAP].points[&5], [1.]);
+}
+
+#[test]
+fn point_copy_drag_moves_copies_on_both_active_meshes() {
+    let mut e = cloud();
+    let first = e.scene.active().unwrap().id;
+    let cloud_mesh = mesh(&e);
+    e.dispatch(Command::NewMesh).unwrap();
+    e.scene.active_mut().unwrap().mesh = cloud_mesh.into();
+    let second = e.scene.active().unwrap().id;
+    e.dispatch(Command::SelectItems(vec![first, second]))
+        .unwrap();
+    e.dispatch(Command::Mode(Mode::Vertex)).unwrap();
+    let (primary_point, other_id, other_point) = if e.scene.selection.item == Some(first) {
+        (0, second, 1)
+    } else {
+        (1, first, 0)
+    };
+    e.scene.selection.vertices = vec![primary_point].into();
+    e.scene.selection.others.insert(
+        other_id,
+        ComponentSelection {
+            vertices: vec![other_point].into(),
+            ..Default::default()
+        },
+    );
+    e.history.undo.clear();
+    let before = e.scene.clone();
+
+    e.dispatch(Command::Activate(Tool::Move)).unwrap();
+    e.session.tweak_held = true;
+    e.dispatch(Command::BeginPointCopyDrag).unwrap();
+    let mut params = e.session.live.as_ref().unwrap().params.clone();
+    params.delta = DVec3::Y;
+    e.dispatch(Command::Preview(params)).unwrap();
+    e.dispatch(Command::CommitTransformStep).unwrap();
+    e.end_tweak();
+    for (id, source) in [(first, 0), (second, 1)] {
+        let after = &e.scene.item(id).unwrap().mesh;
+        let original = &before.item(id).unwrap().mesh;
+        assert_eq!(&after.vertices[..4], &original.vertices[..]);
+        assert_eq!(after.vertices[4], original.vertices[source] + DVec3::Y);
+        assert_eq!(e.scene.selection.vertices_of(id), [4]);
+    }
+    e.dispatch(Command::Drop).unwrap();
+    assert_eq!(e.history.undo.len(), 1);
+    e.dispatch(Command::Undo).unwrap();
+    assert_eq!(e.scene, before);
+}
+
+#[test]
+fn point_copy_drag_falloff_leaves_the_original_points_in_place() {
+    let mut e = cloud();
+    let original = mesh(&e);
+    e.dispatch(Command::SpatialFalloff(Some(Falloff::SoftSelection(
+        SoftSelectionFalloff {
+            radius: 4.,
+            connectivity: false,
+            ..Default::default()
+        },
+    ))))
+    .unwrap();
+    e.dispatch(Command::Activate(Tool::Move)).unwrap();
+    e.session.tweak_held = true;
+    e.dispatch(Command::BeginPointCopyDrag).unwrap();
+    let mut params = e.session.live.as_ref().unwrap().params.clone();
+    params.delta = DVec3::Y;
+    e.dispatch(Command::Preview(params)).unwrap();
+    e.dispatch(Command::CommitTransformStep).unwrap();
+    e.end_tweak();
+    let moved = mesh(&e);
+    assert_eq!(&moved.vertices[..4], &original.vertices[..]);
+    assert_eq!(moved.vertices[4], original.vertices[1] + DVec3::Y);
+    assert_eq!(moved.vertices[5], original.vertices[2] + DVec3::Y);
 }
