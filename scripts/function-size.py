@@ -304,7 +304,7 @@ def parse_allowlist(text: str) -> dict:
 
 def write_allowlist(entries: dict) -> None:
     lines = [f"{size} {rel} {name}" for (rel, name), size in sorted(entries.items())]
-    ALLOWLIST.write_text(HEADER + "\n".join(lines) + "\n")
+    ALLOWLIST.write_text(HEADER + "\n".join(lines) + "\n", encoding="utf-8")
 
 
 def match_moves(big: dict, allow: dict):
@@ -357,8 +357,8 @@ def git_show(base: str, rel: str):
     try:
         return subprocess.run(
             ["git", "show", f"{base}:{rel}"], cwd=REPO,
-            capture_output=True, text=True, check=True,
-        ).stdout
+            capture_output=True, check=True,
+        ).stdout.decode("utf-8", errors="replace")
     except (subprocess.CalledProcessError, FileNotFoundError):
         return None
 
@@ -512,7 +512,7 @@ def main() -> int:
         return self_test()
 
     found = scan()
-    allow = parse_allowlist(ALLOWLIST.read_text()) if ALLOWLIST.exists() else {}
+    allow = parse_allowlist(ALLOWLIST.read_text(encoding="utf-8")) if ALLOWLIST.exists() else {}
 
     if args.write_allowlist:
         write_allowlist({k: n for k, (n, _) in giants(found).items()})

@@ -1011,29 +1011,61 @@ pub fn own_space(world: glam::DMat4) -> glam::DMat4 {
     glam::DMat4::from_translation(world.w_axis.truncate())
 }
 
+/// Map a world-space placement into the coordinates sampled with Use World
+/// Transforms off. Mesh-local points include the item's translation there.
+pub fn world_to_own(to_local: glam::DMat4) -> glam::DMat4 {
+    own_space(to_local.inverse()) * to_local
+}
+
 /// World bounding box of the selection's points, or the whole active mesh
 /// with nothing selected (FAL-M-06).
 pub fn selection_bounds(scene: &Scene) -> Result<(DVec3, DVec3)> {
-    selection_bounds_in(scene, true)
-}
-
-/// [`selection_bounds`] in world space, or with `world` false in the active
-/// mesh's [`own_space`] (FO-35: a falloff without Use World Transforms fits
-/// there).
-pub fn selection_bounds_in(scene: &Scene, world_space: bool) -> Result<(DVec3, DVec3)> {
     let item = scene.active().ok_or("Select a mesh for Auto Size")?;
     if scene.selection.mode == Mode::Item {
         return Err("Auto Size works on a component selection".into());
     }
-    let vertices = crate::transform_vertices(scene)?;
-    let world = scene.world_matrix(item.id)?;
-    let world = if world_space { world } else { own_space(world) };
+    bounds_of_meshes(scene, &[item.id], true)
+}
+
+/// Fit the geometric falloff in the same space where it weighs each mesh
+/// (FO-35). Selected components take precedence over whole meshes.
+pub fn selection_bounds_in(scene: &Scene, world_space: bool) -> Result<(DVec3, DVec3)> {
+    let targets = scene.mesh_edit_targets().unwrap_or_else(|| {
+        // The single-target path is the primary visible mesh, if any.
+        scene.active_meshes().into_iter().take(1).collect()
+    });
+    if targets.is_empty() {
+        return Err("Select a mesh for Auto Size".into());
+    }
+    bounds_of_meshes(scene, &targets, world_space)
+}
+
+fn bounds_of_meshes(scene: &Scene, targets: &[u64], world_space: bool) -> Result<(DVec3, DVec3)> {
     let mut lo = DVec3::splat(f64::INFINITY);
     let mut hi = DVec3::splat(f64::NEG_INFINITY);
-    for v in vertices {
-        let p = world.transform_point3(item.mesh.vertices[v as usize]);
-        lo = lo.min(p);
-        hi = hi.max(p);
+    for &id in targets {
+        let item = scene.item(id).ok_or("Select a mesh for Auto Size")?;
+        let world = scene.world_matrix(id)?;
+        let space = if world_space { world } else { own_space(world) };
+        let mut include = |p| {
+            let p = space.transform_point3(p);
+            lo = lo.min(p);
+            hi = hi.max(p);
+        };
+        let selection = &scene.selection;
+        let whole_mesh = match selection.mode {
+            Mode::Item => true,
+            Mode::Vertex => selection.vertices_of(id).is_empty(),
+            Mode::Edge => selection.edges_of(id).is_empty(),
+            Mode::Polygon => selection.faces_of(id).is_empty(),
+        };
+        if whole_mesh {
+            item.mesh.vertices.iter().copied().for_each(include);
+        } else {
+            for v in scene.mesh_transform_vertices(id)? {
+                include(item.mesh.vertices[v as usize]);
+            }
+        }
     }
     if !lo.is_finite() || !hi.is_finite() {
         return Err("Auto Size needs points with finite positions".into());

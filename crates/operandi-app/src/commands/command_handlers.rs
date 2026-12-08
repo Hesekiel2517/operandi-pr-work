@@ -801,6 +801,9 @@ fn build() -> Commands {
     crate::commands::work_plane_commands::register(&mut r);
     key_commands(&mut r);
     crate::window_layout::tool_set_cycle::register(&mut r);
+    on_words(&mut r, &["operandi.channel.applyPreset"], |a, c| {
+        a.apply_panel_preset_line(c.line)
+    });
     tables(&mut r);
     workbench(&mut r);
     form_editor(&mut r);

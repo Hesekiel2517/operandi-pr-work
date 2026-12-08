@@ -4,12 +4,45 @@
 //! (FO-05) and Use World Transforms' space (FO-35).
 use super::*;
 use glam::DMat4;
-use operandi_core::CylinderFalloff;
+use operandi_core::{CylinderFalloff, FalloffSymmetric};
 
 /// Screen length of a per-axis handle, in pixels.
 const AXIS_HANDLE_PIXELS: f64 = 34.;
 
 pub(crate) use crate::handle_ids::FalloffHandle;
+
+/// FAL-L-04: repeat the named end of the ramp across the opposite end
+/// in falloff space, before perspective projection. The reflected end is
+/// a visual guide (provisional, #841).
+fn draw_linear_outline(
+    painter: &egui::Painter,
+    field: LinearFalloff,
+    project: impl Fn(DVec3) -> Option<Pos2>,
+    stroke: Stroke,
+) {
+    let draw_from_wide_end = |wide, tips: &[DVec3]| {
+        let Some(wide) = project(wide) else { return };
+        let mut tips = tips.iter().copied().filter_map(&project);
+        let Some(first) = tips.next() else { return };
+        // When two tips share a wide end, they meet the same crossbar
+        // even if their projected lengths differ.
+        let [_, left, right] = linear_falloff_wedge(wide, first);
+        painter.line_segment([left, right], stroke);
+        for tip in std::iter::once(first).chain(tips) {
+            painter.line_segment([tip, left], stroke);
+            painter.line_segment([tip, right], stroke);
+        }
+    };
+    let span = field.end - field.start;
+    match field.symmetric {
+        FalloffSymmetric::None => draw_from_wide_end(field.start, &[field.end]),
+        FalloffSymmetric::Start => {
+            draw_from_wide_end(field.start, &[field.end]);
+            draw_from_wide_end(field.end + span, &[field.end]);
+        }
+        FalloffSymmetric::End => draw_from_wide_end(field.start, &[field.end, field.start - span]),
+    }
+}
 
 impl Operandi {
     /// FO-35: where the active falloff's positions live. With Use World
@@ -25,7 +58,11 @@ impl Operandi {
             .active()
             .and_then(|i| self.editor.scene.world_matrix(i.id).ok())
             .filter(|m| m.determinant().is_finite() && m.determinant() != 0.)
-            .map_or(DMat4::IDENTITY, operandi_core::falloff::own_space)
+            // Handles start in the same translated mesh coordinates used
+            // for weights. Take them back to mesh-local, then into the view.
+            .map_or(DMat4::IDENTITY, |world| {
+                world * operandi_core::falloff::own_space(world).inverse()
+            })
     }
 
     /// The falloff's handle points in world space: Linear Start and End;
@@ -485,14 +522,7 @@ impl Operandi {
             }
         };
         match field {
-            Falloff::Linear(f) => {
-                if let (Some(start), Some(end)) = (project(f.start), project(f.end)) {
-                    let [tip, left, right] = linear_falloff_wedge(start, end);
-                    painter.line_segment([tip, left], stroke);
-                    painter.line_segment([tip, right], stroke);
-                    painter.line_segment([left, right], stroke);
-                }
-            }
+            Falloff::Linear(f) => draw_linear_outline(painter, f, project, stroke),
             Falloff::Radial(f) => {
                 for (u, v) in [(0, 1), (1, 2), (0, 2)] {
                     ellipse(f.center, f.size, u, v);

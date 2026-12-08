@@ -20,8 +20,7 @@ Vertex mode it starts **Vertex Bevel**, which have pages of their own.)
 3. Press **B**, or click **Bevel** on the **Polygon** tool tab.
 4. Drag up or down in the **3D view** to change **Shift**.
 5. Drag right to change **Inset** (right shrinks the cap; left grows it
-   outward). Each drag changes only the value of the direction it starts
-   in: start up or down for **Shift**, sideways for **Inset**.
+   outward). A slanted drag changes both at once.
 6. Release the mouse button. The bevel is made.
 7. Press **Q** to drop the tool when you are done.
 
@@ -39,7 +38,7 @@ type a value or click **Apply**.
 |---|---|
 | Blue arrow, along the polygons' normal | Change **Shift**: how far the cap moves out. |
 | Red handle, sideways | Change **Inset**: how far the cap's edges move in. |
-| Left drag away from the handles | Up and down changes **Shift**; right insets, left grows the cap (**Inset**). The direction the drag starts in picks the one value it changes. The value moves at about a quarter of the pointer's distance. |
+| Left drag away from the handles | Up and down changes **Shift**; right insets, left grows the cap (**Inset**). A slanted drag changes both. The value moves at about a quarter of the pointer's distance. |
 | **Control**+drag away from the handles | The same, ten times finer. |
 | **Shift**+drag away from the handles | Keep the bevel and start another on its cap; the drag shapes the new one ten times faster than a plain drag. |
 | Right drag away from the handles, sideways | Change **Segments** by one every 20 pixels. With **Control**, ten times finer. |

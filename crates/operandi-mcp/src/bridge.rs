@@ -1513,7 +1513,7 @@ fn action_center(v: Option<&Value>) -> Result<Option<operandi_core::ActionContex
             _ => AxisOrientation::World,
         },
         Some("world") | Some("automatic") | Some("auto") => AxisOrientation::World,
-        // The World axes, always (the table's Origin axis rule).
+        // The World axes, or a fixed work plane's (the table's Origin axis rule).
         Some("origin") => AxisOrientation::Origin,
         Some("parent") => AxisOrientation::Parent,
         Some("item") | Some("pivot") => AxisOrientation::Item,

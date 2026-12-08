@@ -31,7 +31,7 @@ use operandi_core::command_registry as registry;
 use std::collections::{BTreeMap, BTreeSet};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
-const SIZE: Vec2 = vec2(1600., 1000.);
+pub(crate) const SIZE: Vec2 = vec2(1600., 1000.);
 
 /// Lines the sweep never presses: they leave the test process (quit) or
 /// reach the network or another program.
@@ -881,15 +881,15 @@ fn wiring_sweep_tool_properties() {
 
 /// Draws the whole window, 3D view included, on a headless graphics device
 /// (a software one in the cloud) and reads the pixels back.
-struct Shooter {
-    state: egui_wgpu::RenderState,
+pub(crate) struct Shooter {
+    pub(crate) state: egui_wgpu::RenderState,
     target: egui_wgpu::wgpu::Texture,
     view: egui_wgpu::wgpu::TextureView,
     size: [u32; 2],
 }
 
 impl Shooter {
-    fn new() -> Option<Self> {
+    pub(crate) fn new() -> Option<Self> {
         use egui_wgpu::wgpu;
         let state = crate::tools::performance_tests::headless_gpu()?;
         let size = [SIZE.x as u32, SIZE.y as u32];
@@ -916,14 +916,13 @@ impl Shooter {
         })
     }
 
-    fn attach(&self, a: &mut Operandi) {
+    pub(crate) fn attach(&self, a: &mut Operandi) {
         a.viewport_gpu = Some(gpu::ViewportGpu::new(self.state.clone()));
     }
 
     /// One frame of the app, drawn into the picture.
-    fn frame(&self, a: &mut Operandi, ctx: &Context) {
+    pub(crate) fn paint(&self, ctx: &Context, output: egui::FullOutput) {
         use egui_wgpu::wgpu;
-        let output = draw(a, ctx, SIZE, vec![]);
         let jobs = ctx.tessellate(output.shapes, output.pixels_per_point);
         let screen = egui_wgpu::ScreenDescriptor {
             size_in_pixels: self.size,
@@ -966,7 +965,7 @@ impl Shooter {
     fn shoot(&self, a: &mut Operandi, ctx: &Context) -> image::RgbImage {
         use egui_wgpu::wgpu;
         for _ in 0..6 {
-            self.frame(a, ctx);
+            self.paint(ctx, draw(a, ctx, SIZE, vec![]));
         }
         let [w, h] = self.size;
         let padded = (w * 4).div_ceil(256) * 256;

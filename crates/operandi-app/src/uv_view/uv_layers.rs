@@ -70,6 +70,42 @@ pub(super) struct GpuLayers {
     selection: Memo<(SelectionKey, Option<PointPicks>)>,
 }
 
+impl GpuLayers {
+    pub(super) fn patch_wire(
+        &mut self,
+        geometry: &UvGeometry,
+        changes: &super::uv_patch::WireChanges,
+    ) {
+        let mut fresh = Self::default();
+        for (current, next, segments, ranges) in [
+            (
+                &mut self.wire,
+                &mut fresh.wire,
+                &geometry.wire,
+                &changes.wire,
+            ),
+            (
+                &mut self.seams,
+                &mut fresh.seams,
+                &geometry.seams,
+                &changes.seams,
+            ),
+        ] {
+            let Some((colour, mut layer)) = current.get_mut().take() else {
+                continue;
+            };
+            if !ranges.is_empty() {
+                let Some(exclusive) = Arc::get_mut(&mut layer) else {
+                    continue;
+                };
+                exclusive.patch_segments(segments, ranges);
+            }
+            *next.get_mut() = Some((colour, layer));
+        }
+        *self = fresh;
+    }
+}
+
 /// Every layer a UV view shows this frame, bottom first.
 pub(super) fn layers(
     data: &UvData,
@@ -196,11 +232,30 @@ fn draw_selection(
     [fill, selected, partner]: [Color32; 3],
 ) -> Arc<Layer> {
     if sel.mode == Mode::Polygon {
-        let faces: std::collections::HashSet<u32> = sel.faces.iter().copied().collect();
+        let polygons = &data.geometry.polygons;
         let mut f = Fills::default();
-        for (p, _, q) in &data.geometry.polygons {
-            if faces.contains(p) {
-                f.polygon(q, fill);
+        // Geometry is sorted by face ID, even when some polygons are
+        // unmapped. Keep polygon order for overlapping selected fills.
+        if sel
+            .faces
+            .len()
+            .saturating_mul(polygons.len().max(2).ilog2() as usize)
+            < polygons.len()
+        {
+            let mut ids = sel.faces.to_vec();
+            ids.sort_unstable();
+            ids.dedup();
+            for id in ids {
+                if let Ok(i) = polygons.binary_search_by_key(&id, |p| p.0) {
+                    f.polygon(&polygons[i].2, fill);
+                }
+            }
+        } else {
+            let faces: std::collections::HashSet<u32> = sel.faces.iter().copied().collect();
+            for (id, _, q) in polygons {
+                if faces.contains(id) {
+                    f.polygon(q, fill);
+                }
             }
         }
         return f.finish();

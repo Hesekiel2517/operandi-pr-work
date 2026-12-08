@@ -1,0 +1,221 @@
+--- a/crates/operandi-app/src/graphics/gpu.rs
++++ b/crates/operandi-app/src/graphics/gpu.rs
+@@ -1505,6 +1505,8 @@
+     pub fn painted_pixels(&self, key: u64) -> Option<Vec<u8>> {
+         self.materials.painted_pixels(key).map(<[u8]>::to_vec)
+     }
++    #[cfg(test)]
++    pub fn slider_compile_count(&self) -> u64 { self.materials.compiles }
+     /// Uploads and rectangle writes of image layers so far (speed guards).
+     #[cfg(all(test, feature = "painting"))]
+     pub fn image_traffic(&self) -> (u64, u64) {
+@@ -1618,6 +1620,8 @@
+     /// Uploads the items whose geometry changed (a new generation), whole
+     /// or only a drag's changed blocks. Returns the bytes sent.
+     fn sync_items(&mut self, items: &[WorldItem]) -> u64 {
++        #[cfg(test)]
++        let _timing = crate::tools::huge_scene_tests::slider_drag::profile::enter(3);
+         let mut uploaded = 0;
+         // Which item holds each shared generation (`lists_on_card`),
+         // worked out when an item first needs to know.
+@@ -2290,6 +2294,8 @@
+         world: Option<&WorldDraw>,
+         storm: Option<&crate::storm_gpu::StormDraw>,
+     ) -> TextureId {
++        #[cfg(test)]
++        let _timing = crate::tools::huge_scene_tests::slider_drag::profile::enter(4);
+         let size = size.map(|x| x.clamp(1, 8192));
+         // GitHub #510: nothing this view draws has changed since its last
+         // picture (the pointer moved over another panel, say): show that
+@@ -5874,6 +5880,8 @@
+     /// Bring the image layers' textures, parameters and fill pipeline up to
+     /// this frame's materials (nothing to do while they are unchanged).
+     fn sync_materials(&mut self, world: &WorldDraw) {
++        #[cfg(test)]
++        let _timing = crate::tools::huge_scene_tests::slider_drag::profile::enter(1);
+         let device = &self.state.device;
+         let layout = &self.world_layout;
+         let samples = self.samples;
+--- a/crates/operandi-app/src/graphics/gpu_scene.rs
++++ b/crates/operandi-app/src/graphics/gpu_scene.rs
+@@ -3280,6 +3280,8 @@
+     /// for the fill shader; `None` when no polygon reads an image. Call after
+     /// this frame's `item_placed` calls.
+     pub fn gpu_materials(&mut self) -> Option<Arc<GpuMaterials>> {
++        #[cfg(test)]
++        let _timing = crate::tools::huge_scene_tests::slider_drag::profile::enter(1);
+         let looks = &self.materials;
+         let ptr = looks.programs.id;
+         let table = looks.programs.lock();
+@@ -3329,6 +3331,8 @@
+     /// images changed, reading each image file once. `all_flat` shades every
+     /// polygon flat (Defer Smoothing During Interaction).
+     pub fn sync_materials(&mut self, scene: &operandi_core::Scene, all_flat: bool) {
++        #[cfg(test)]
++        let _timing = crate::tools::huge_scene_tests::slider_drag::profile::enter(1);
+         if let Some(last) = &self.look_inputs
+             && last.tree == scene.shader_tree
+             && last.materials == scene.materials
+@@ -3581,6 +3585,8 @@
+     /// huge-scene baseline, 2026-12-06). Those are built in the form
+     /// `drawn_at` gives an edited item (`Prebuilt::edited`).
+     pub fn prebuild(&mut self, items: &[(&Item, DMat4)], smoothing: &SmoothingSettings) {
++        #[cfg(test)]
++        let _timing = crate::tools::huge_scene_tests::slider_drag::profile::enter(2);
+         use rayon::prelude::*;
+         self.prebuilt
+             .retain(|id, _| items.iter().any(|(item, _)| item.id == *id));
+@@ -3681,6 +3687,8 @@
+     /// build again. Nothing to do, and no walk, in a frame without such
+     /// an edit.
+     pub fn carry_looks_of<'a>(&mut self, items: impl Iterator<Item = &'a Item>) {
++        #[cfg(test)]
++        let _timing = crate::tools::huge_scene_tests::slider_drag::profile::enter(1);
+         if !std::mem::take(&mut self.looks_swapped) {
+             return;
+         }
+@@ -3946,6 +3954,8 @@
+         live: bool,
+         pooled: bool,
+     ) -> Option<Drawn> {
++        #[cfg(test)]
++        let _timing = crate::tools::huge_scene_tests::slider_drag::profile::enter(2);
+         if let Some(drawn) = self.reused(item, &key, matrix, live) {
+             return Some(drawn);
+         }
+--- a/crates/operandi-app/src/graphics/material_gpu.rs
++++ b/crates/operandi-app/src/graphics/material_gpu.rs
+@@ -439,6 +439,9 @@
+             None => {
+                 self.compiles += 1;
+                 self.pending = None;
++
++        #[cfg(test)]
++        let _timing = crate::tools::huge_scene_tests::slider_drag::profile::enter(7);
+                 let made = compile(&m.source).map(Arc::new);
+                 if let Some(p) = &made {
+                     self.pipelines.push((m.source.clone(), p.clone()));
+--- a/crates/operandi-app/src/materials/shading_panel/menus.rs
++++ b/crates/operandi-app/src/materials/shading_panel/menus.rs
+@@ -715,6 +715,8 @@
+     }
+
+     pub(crate) fn replace_layer(&mut self, node: Node, continuing: bool) {
++        #[cfg(test)]
++        let _timing = crate::tools::huge_scene_tests::slider_drag::profile::enter(0);
+         // A one-setting edit runs its command (UIC-164/165): item.name or
+         // item.channel layer:<id>. Core builds the Replace from the line;
+         // it's used only when it is exactly this node, so behaviour can't
+--- a/crates/operandi-app/src/window_layout/views.rs
++++ b/crates/operandi-app/src/window_layout/views.rs
+@@ -566,6 +566,8 @@
+     /// The view area: every view in the main window, then torn-off views in
+     /// their own windows.
+     pub fn viewport(&mut self, ctx: &Context) {
++        #[cfg(test)]
++        let _timing = crate::tools::huge_scene_tests::slider_drag::profile::enter(5);
+         self.cameras.insert(self.active_view, self.camera.clone());
+         self.displays.insert(self.active_view, self.display.clone());
+         let count = self.views.viewports().len();
+--- a/crates/operandi-app/src/tools/huge_scene_tests.rs
++++ b/crates/operandi-app/src/tools/huge_scene_tests.rs
+@@ -28,7 +28,7 @@
+ //! footprint on macOS); the card's memory after it; bytes sent to the
+ //! card; and bytes written to disk. Draw calls aren't counted yet: the
+ //! renderer has no counter (it belongs with the viewport drawing work).
+-mod slider_drag;
++pub(crate) mod slider_drag;
+
+ use super::huge_scene_shapes::{self, Shape};
+ use crate::graphics::process_memory::{self, MB, PeakWatch};
+--- a/crates/operandi-app/src/tools/huge_scene_tests/slider_drag.rs
++++ b/crates/operandi-app/src/tools/huge_scene_tests/slider_drag.rs
+@@ -30,18 +30,22 @@
+
+ fn timed(run: &Run, a: &mut Operandi, events: Vec<Event>, label: &str, n: usize) -> f64 {
+     let counters = a.rebuild_totals();
++    let compiles = a.viewport_gpu.as_ref().unwrap().slider_compile_count();
+     let draws = draw_calls(a);
++    profile::begin();
+     let start = Instant::now();
+     let output = crate::tests::draw(a, &run.ctx, VIEW, events);
+     drop(std::hint::black_box(output));
+     let cpu = ms(start);
++    let phases = profile::finish();
+     run.device
+         .poll(egui_wgpu::wgpu::PollType::wait_indefinitely())
+         .unwrap();
+     let total = ms(start);
+     let now = a.rebuild_totals();
++    let compiled = a.viewport_gpu.as_ref().unwrap().slider_compile_count() - compiles;
+     println!(
+-        "SLIDER {label} n={n} total_ms={total:.3} cpu_ms={cpu:.3} wait_ms={:.3} builds={} upload_mb={:.3} draws={} stale={} behind={}",
++        "SLIDER {label} n={n} total_ms={total:.3} cpu_ms={cpu:.3} wait_ms={:.3} builds={} upload_mb={:.3} draws={} stale={} behind={} compiles={compiled} {phases}",
+         total - cpu,
+         now.gpu_meshes - counters.gpu_meshes,
+         (now.uploaded - counters.uploaded) as f64 / MB,
+@@ -144,4 +148,63 @@
+     let from = pos2(strip.left() + strip.width() * 0.2, strip.center().y);
+     run.frame(a, vec![Event::PointerMoved(from)]);
+     drag(run, a, id, from, "saturation_drag");
+-}
++    crate::colour_picker::close();
++    // A warm full redraw with the edit/upload path idle.
++    run.measure(a, "redraw_control", |run, a| {
++        let mut frames = Vec::new();
++        for n in 0..STEPS {
++            // Alternate between two nearly identical pictures.
++            a.camera.yaw += if n%2 == 0 { 0.002 } else { -0.002 };
++            frames.push(timed(run, a, vec![], "redraw_control", n));
++        }
++        (frames, 0)
++    });
++    let base = a.editor.scene.shader_tree.material_for_tag("Default").unwrap();
++    if base != id {
++        a.shading.selected = vec![base];
++        run.frame(a,vec![]); run.frame(a,vec![]);
++        let swatch = crate::ui_inventory::take_rects()["Diffuse Color"];
++        let from = pos2(swatch.left() + swatch.width() / 6., swatch.center().y);
++        drag(run,a,base,from,"base_control");
++    }
++
++}
++
++pub(crate) mod profile {
++    use std::cell::RefCell;
++    use std::time::{Duration, Instant};
++    const NAMES: [&str; 9] = ["command","material","mesh","upload","encode","viewport","ui","compile","spare"];
++    struct State {
++        current: usize,
++        since: Instant,
++        times: [Duration; 9],
++    }
++    impl State {
++        fn switch(&mut self, next: usize) -> usize {
++            let now = Instant::now();
++            self.times[self.current] += now - self.since;
++            self.since = now;
++            std::mem::replace(&mut self.current,next)
++        }
++    }
++    thread_local! { static ACTIVE: RefCell<Option<State>> = const { RefCell::new(None) }; }
++    pub(crate) fn begin() {
++        ACTIVE.with(|a| *a.borrow_mut() = Some(State { current: 6, since: Instant::now(), times: Default::default() }));
++    }
++    pub(crate) struct Scope(Option<usize>);
++    pub(crate) fn enter(which: usize) -> Scope {
++        Scope(ACTIVE.with(|a| a.borrow_mut().as_mut().map(|s| s.switch(which))))
++    }
++    impl Drop for Scope {
++        fn drop(&mut self) {
++            if let Some(old) = self.0 {
++                ACTIVE.with(|a| { a.borrow_mut().as_mut().unwrap().switch(old); });
++            }
++        }
++    }
++    pub(crate) fn finish() -> String {
++        let mut state = ACTIVE.with(|a| a.borrow_mut().take().unwrap());
++        state.switch(6);
++        NAMES.iter().zip(state.times).map(|(name, t)|format!("{name}_ms={:.3}", t.as_secs_f64()*1000.)).collect::<Vec<_>>().join(" ")
++    }
++}

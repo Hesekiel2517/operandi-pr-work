@@ -20,8 +20,8 @@ pub struct TransformStep {
     pub main_axis: Option<u8>,
     pub identity_base: Option<IdentityScene>,
     pub applied: bool,
-    /// The scene right after the drag; the step only counts while the scene
-    /// is still exactly this (no undo, no other edit since).
+    /// The step applies while its result matches the visible scene, including
+    /// when in-tool Undo or Redo restores both.
     pub after: Scene,
 }
 
