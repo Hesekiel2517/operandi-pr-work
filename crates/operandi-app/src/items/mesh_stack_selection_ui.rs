@@ -231,10 +231,13 @@ impl Operandi {
         // Top to bottom as they stack: the last row is evaluated first.
         for (n, link) in op.selection.iter().enumerate().rev() {
             let key = OpKey::Sel(item, op.id, n);
-            // MSS-94: picked on its own, apart from its op's row.
-            let picked = picked_row == Some((r, n)) && self.mesh_stack_toggled.group_row.is_none();
-            rows.push(self.link_row(key, 2, names[n].clone(), link, picked));
-            self.group_rows(r, link.item, 3, rows);
+            let picked = picked_row == Some((r, n));
+            let nested = self.mesh_stack_toggled.group_row.filter(|_| picked);
+            let mut row = self.link_row(key, 2, names[n].clone(), link, picked && nested.is_none());
+            // UIC-141: keep the containing group highlighted with its child.
+            row.ancestor_highlight = nested.is_some();
+            rows.push(row);
+            self.group_rows(r, link.item, 3, nested, rows);
         }
         let mut add = TreeRow::new(OpKey::AddSel(item, op.id), 2, ADD_SELECTION_ROW, 2);
         add.style.dimmed = true;
