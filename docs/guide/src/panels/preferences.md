@@ -21,6 +21,12 @@ The **Input** page sets **Mouse Navigation** (which mouse gestures orbit,
 pan and zoom; the rows under it show the current ones), opens the **Input
 Map...** to change keys, and sets up a pen tablet.
 
+On the **Display** page, **Items Over Card Memory** chooses whether
+meshes that exceed the viewport's memory budget appear as boxes or are
+hidden. **Limit Card Memory** lets you test a smaller budget in GB.
+Set it to **0 GB** to use the driver's budget again. See [Large scenes
+in the viewport](../interface/window.md) for how items return.
+
 ### Your own mouse navigation
 
 Pick **Custom** under **Mouse Navigation** to choose the mouse button and

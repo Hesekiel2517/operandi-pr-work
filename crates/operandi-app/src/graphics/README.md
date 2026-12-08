@@ -19,7 +19,11 @@ watching.
   ([SUBD_GPU_DESIGN.md](../../../../docs/SUBD_GPU_DESIGN.md)).
 - `material_gpu.rs`: image layers per pixel, from the shader tree's WGSL.
 - `gpu_arena.rs`, `gpu_chunks.rs`, `gpu_memory.rs`: packing small items,
-  splitting big buffers, and the graphics memory watch.
+  splitting big buffers, and the graphics memory watch. Under pressure
+  `budget_depth.rs` reads one coarse level of each viewport's depth
+  asynchronously. `budget_visibility.rs` combines views for eviction and
+  readmission. The edited meshes stay resident. A return is complete when
+  the view has drawn it, which can be a frame after the planner admits it.
 - `draw_calls.rs`: counts mesh draw calls for speed probes (test builds
   only; `ViewportGpu::draw_calls`).
 - `display_shading` lives in [`materials/`](../materials/README.md); the

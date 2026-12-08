@@ -391,3 +391,20 @@ fn storm_orbit_frame_time() {
     a.execute("operandi.view.hydra on:false");
     kit_render::set_kit_renderers(Vec::new());
 }
+
+#[test]
+fn a_memory_box_in_storm_keeps_its_visible_children_and_the_source_scene() {
+    let mut scene = operandi_core::Scene::default();
+    scene.new_mesh().unwrap();
+    let parent = scene.active().unwrap().id;
+    scene.active_mut().unwrap().hides_children = true;
+    scene.new_mesh().unwrap();
+    let child = scene.active().unwrap().id;
+    scene.active_mut().unwrap().parent = Some(parent);
+    let mut snapshot = scene.clone();
+    super::storm_view::omit_memory_stand_ins(&mut snapshot, &[parent].into());
+    assert!(!snapshot.item(parent).unwrap().visible);
+    assert!(!snapshot.display_hidden().contains(&child));
+    assert!(snapshot.item(child).unwrap().visible);
+    assert!(scene.item(parent).unwrap().visible);
+}

@@ -609,6 +609,7 @@ pub(crate) fn ranges() -> Vec<(&'static str, &'static str, f64, f64)> {
         r!("units", "preferred_bias", 0..=100),
         r!("units", "locked_offset", -1e6..=1e6),
         r!("display", "workplane_opacity", 0..=100),
+        r!("display", "limit_card_memory_gb", 0..=u32::MAX),
         r!("display", "flatness", v::FLATNESS_RANGE),
         r!("display", "topology_opacity", 0..=100),
         r!("display", "ghost_opacity", 0..=100),

@@ -135,6 +135,12 @@ impl WorldFrame<'_> {
             }
             None => &display_scene.selection,
         };
+        if let Some(gpu) = self.viewport_gpu.as_mut() {
+            gpu.begin_budget_frame(
+                self.ctx.cumulative_pass_nr(),
+                self.display.settings.drawing.meshes,
+            );
+        }
         self.park_unshown();
         let mut draw = self.start_draw(selection.mode);
         let pass = self.begin_items(&draw);
@@ -143,6 +149,9 @@ impl WorldFrame<'_> {
         self.add_edge_mode_edges(&mut draw, selection, &pass);
         self.add_tag_outline(&mut draw, selection);
         self.resident_cache.retain(self.held);
+        self.gpu_memory
+            .restoring
+            .retain(|id| !self.resident_cache.holds(*id));
         if self.resident_cache.deferred() {
             self.ctx.request_repaint();
         }
@@ -636,12 +645,14 @@ impl WorldFrame<'_> {
         item: &operandi_core::Item,
         matrix: glam::DMat4,
     ) {
-        box_strokes(
-            item.mesh.bounds(),
-            matrix,
-            box_colour(self.waiting_wire),
-            &mut draw.overlay.edges,
-        );
+        if !self.hide_restoring(item.id) {
+            box_strokes(
+                item.mesh.bounds(),
+                matrix,
+                box_colour(self.waiting_wire),
+                &mut draw.overlay.edges,
+            );
+        }
         self.gpu_memory.fill.behind(item.mesh.polygon_count());
     }
 
@@ -702,6 +713,12 @@ impl WorldFrame<'_> {
         tiny
     }
 
+    fn hide_restoring(&self, id: u64) -> bool {
+        self.viewport_preferences.items_over_card_memory
+            == crate::viewport_preferences::ItemsOverMemory::DontShow
+            && self.gpu_memory.restoring.contains(&id)
+    }
+
     /// Items that draw as wire instead of being built: boxed ones,
     /// muscles, and ones waiting their turn. True when `item` was one.
     fn draws_stand_in(
@@ -717,6 +734,12 @@ impl WorldFrame<'_> {
         let muscle_wire = self.muscle_wire;
         let &ItemPass { remembered, .. } = pass;
         if boxed.contains(&item.id) {
+            if self.viewport_preferences.items_over_card_memory
+                == crate::viewport_preferences::ItemsOverMemory::DontShow
+                && self.gpu_memory.stand_ins.contains(&item.id)
+            {
+                return true;
+            }
             box_strokes(
                 item.mesh.bounds(),
                 matrix,
@@ -740,7 +763,7 @@ impl WorldFrame<'_> {
             && !self.gpu_memory.fill.admit();
         // How far the view has filled in (its loading bar).
         self.gpu_memory.fill.count(item.mesh.polygon_count(), waits);
-        if waits {
+        if waits && !self.hide_restoring(item.id) {
             box_strokes(
                 item.mesh.bounds(),
                 matrix,

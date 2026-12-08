@@ -1,27 +1,30 @@
 //! Graphics memory watch (Jason, 2026-11-20; replaces Max GL Polygon Count
 //! and its question, a deliberate departure from the reference). There is
 //! no fixed triangle cap: Operandi reads the graphics card's own memory
-//! use and budget, and when a scene comes close to the budget the heaviest
-//! items draw as bounding-box stand-ins, their geometry released from the
-//! card, instead of the app running out of memory. When there is room
-//! again they come back, lightest first, as many a reading as fit in half
-//! the room there is. A line in the view says how many
-//! items are stand-ins.
+//! use and budget. Under pressure the least visible items release their mesh
+//! buffers. UIC-325 controls how the view represents them. Idle readings
+//! restore geometry, giving priority to items visible in any open view.
 //!
 //! The budget is the Metal device's recommended working set on macOS, and
 //! on Windows and Linux what the Vulkan driver reports for the card's own
 //! memory (`VK_EXT_memory_budget`). DirectX 12 reads DXGI on Windows.
 //! OpenGL has no budget reading.
+use super::budget_visibility::{Class, Visibility};
 use crate::Operandi;
+use crate::viewport_preferences::ItemsOverMemory;
+use operandi_core::fxhash::FxHashMap;
 use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
 
-/// Over this share of the budget, the heaviest items become stand-ins...
+/// Over this share of the budget, low-visibility items become stand-ins...
 const HIGH: f64 = 0.85;
 /// ...until the estimate is back under this one.
 const LOW: f64 = 0.70;
-/// A stand-in comes back only if the estimate with it stays under this.
+/// Without a viewport byte count, returns use this more conservative ceiling.
 const RETURN: f64 = 0.75;
+/// When our mesh byte counter is available, leave one extra percent of
+/// the budget below the eviction threshold for rounding and staging.
+const MEASURED_RETURN: f64 = HIGH - 0.01;
 /// How often the card is asked (cheap, but not every frame).
 const EVERY: Duration = Duration::from_millis(250);
 /// After a reading that made stand-ins, none come back for this long at
@@ -31,7 +34,9 @@ const CALM: Duration = Duration::from_secs(1);
 /// came back...
 const RECENT: Duration = Duration::from_secs(10);
 /// ...up to this.
-const CALM_MOST: Duration = Duration::from_secs(120);
+const CALM_MOST: Duration = Duration::from_secs(8);
+/// Recheck changing view priorities promptly while items wait.
+const BOXED_INTERVAL: Duration = Duration::from_millis(80);
 /// A reading over the high mark, but with the items still to build inside
 /// the budget, makes no stand-ins until the card has read that high for
 /// this long. Sending a big mesh holds the copies in flight as well as the
@@ -276,6 +281,13 @@ pub struct MemoryWatch {
     /// driver hasn't given back), so a price worked out from it was a
     /// guess (review item O2).
     pub own: Option<u64>,
+    visibility: Visibility,
+    /// Last measured unshared geometry, valid while the same mesh is boxed.
+    prices: FxHashMap<u64, (usize, u64)>,
+    pub(crate) restoring: BTreeSet<u64>,
+    parked_pending: bool,
+    wire_pending: bool,
+    cap_gb: u32,
     asked: Option<Instant>,
     /// Items not built yet come in over frames.
     pub fill: Fill,
@@ -337,6 +349,12 @@ impl Default for MemoryWatch {
             stand_ins: BTreeSet::new(),
             last: None,
             own: None,
+            visibility: Default::default(),
+            prices: Default::default(),
+            restoring: Default::default(),
+            parked_pending: false,
+            wire_pending: false,
+            cap_gb: 0,
             asked: None,
             fill: Fill::default(),
             calm: if cfg!(test) { Duration::ZERO } else { CALM },
@@ -377,7 +395,7 @@ impl MemoryWatch {
                 "Graphics memory: no reading from {backend}; big scenes aren't kept inside the card"
             ),
             Some(s) => format!(
-                "Graphics memory ({backend}): {:.1} GB used of {:.1} GB; {} item(s) as boxes",
+                "Graphics memory ({backend}): {:.1} GB used of {:.1} GB; {} item(s) over budget",
                 gb(s.used),
                 gb(s.budget),
                 self.stand_ins.len()
@@ -416,6 +434,7 @@ impl MemoryWatch {
         let present: BTreeSet<u64> = items.iter().map(|&(id, _, _)| id).collect();
         self.stand_ins
             .retain(|id| present.contains(id) && !keep.contains(id));
+        self.restoring.retain(|id| present.contains(id));
         if sample.budget == 0 {
             self.strained_at = None;
             self.stand_ins.clear();
@@ -455,7 +474,18 @@ impl MemoryWatch {
         // everything else the card holds. (Too low a guess mends itself:
         // the next reading boxes what doesn't fit.)
         let unbuilt = per.min(UNBUILT_PER_TRIANGLE);
-        let read = used;
+        // Use the same counter on both sides of a mesh return. External
+        // renderer allocations must never become a learned mesh price.
+        let read = self.own.map_or(used, |bytes| bytes as f64);
+        if previous.is_some_and(|s| sample.budget.saturating_sub(s.budget) > s.budget / 10) {
+            self.calm = self.calm.min(CALM);
+            self.boxed_at = None;
+            if self.own.is_some() {
+                // An entirely boxed scene has no resident sample. Start an
+                // unmeasured return at the compact wire price on the new budget.
+                self.cost = if held > 0 { per } else { UNBUILT_PER_TRIANGLE };
+            }
+        }
         let used = used + pending as f64 * unbuilt;
         let over = used > HIGH * budget && per > 0.;
         // A fully resident scene can exceed the limit solely because the driver
@@ -481,7 +511,15 @@ impl MemoryWatch {
                 .copied()
                 .filter(|(id, t, _)| *t > 0 && !self.stand_ins.contains(id) && !keep.contains(id))
                 .collect();
-            heaviest.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+            heaviest.sort_unstable_by_key(|&(id, t, built)| {
+                let bytes = self.bytes_for(id, t, if built { per } else { unbuilt });
+                (
+                    self.visibility.class(id),
+                    std::cmp::Reverse(bytes as u64),
+                    std::cmp::Reverse(t),
+                    id,
+                )
+            });
             // Items going again soon after some came back: wait longer
             // before the next ones come back.
             if self
@@ -509,51 +547,133 @@ impl MemoryWatch {
                     break;
                 }
                 self.letting_go |= built;
+                self.restoring.remove(&id);
                 self.stand_ins.insert(id);
-                estimate -= triangles as f64 * if built { per } else { unbuilt };
+                estimate -= self.bytes_for(id, triangles, if built { per } else { unbuilt });
             }
-        } else if used < LOW * budget
-            && !self.stand_ins.is_empty()
+        } else if !self.stand_ins.is_empty()
             && self
                 .boxed_at
                 .is_none_or(|t| now.saturating_duration_since(t) >= self.calm)
         {
-            // Back lightest first: the lightest if it fits, and with it as
-            // many more as fit in half the room there is. The estimate is
-            // a rough one, so a reading never fills all the room at once;
-            // one item a reading, as it was, left a film set's thousands
-            // of stand-ins waiting many minutes after memory was freed
-            // (big-scene-perf, 2026-11-29).
             self.learn_from_the_return(read, items);
-            let per = self.return_price(per, trusted);
-            let room = RETURN * budget - used;
-            let mut waiting: Vec<(u64, u64)> = items
-                .iter()
-                .map(|&(id, t, _)| (id, t))
-                .filter(|(id, _)| self.stand_ins.contains(id))
-                .collect();
-            waiting.sort_by(|a, b| a.1.cmp(&b.1).then(a.0.cmp(&b.0)));
-            let mut added = 0.;
-            for (k, (id, triangles)) in waiting.into_iter().enumerate() {
-                added += triangles as f64 * per;
-                let fits = if k == 0 {
-                    added < room
-                } else {
-                    added < room / 2.
-                };
-                if !fits {
-                    break;
-                }
-                self.stand_ins.remove(&id);
-                if k == 0 {
-                    self.back.clear();
-                }
-                self.back.insert(id);
-                self.returned_at = Some(now);
-                let back = self.returned.filter(|_| k > 0).map_or(0, |(_, t)| t);
-                self.returned = Some((read, back + triangles));
+            let price = self.return_price(per, trusted);
+            // With viewport accounting, a mesh may return anywhere below
+            // the eviction threshold. Leave one percent for rounding/staging.
+            let ceiling = if self.own.is_some() {
+                MEASURED_RETURN
+            } else {
+                RETURN
+            };
+            let room = ceiling * budget - used;
+            if self.own.is_some() || used < LOW * budget {
+                self.bring_back(items, keep, price, room, read, now);
             }
         }
+    }
+
+    fn bytes_for(&self, id: u64, triangles: u64, per: f64) -> f64 {
+        self.prices
+            .get(&id)
+            .map_or(triangles as f64 * per, |p| p.1 as f64)
+    }
+
+    fn bring_back(
+        &mut self,
+        items: &[(u64, u64, bool)],
+        keep: &BTreeSet<u64>,
+        price: f64,
+        room: f64,
+        read: f64,
+        now: Instant,
+    ) {
+        use std::cmp::Reverse;
+        let mut waiting: Vec<_> = items
+            .iter()
+            .copied()
+            .filter(|(id, _, _)| self.stand_ins.contains(id))
+            .collect();
+        waiting.sort_unstable_by_key(|&(id, t, _)| (Reverse(self.visibility.class(id)), t, id));
+        // Reserve room for the highest priority class before filling spare
+        // bytes with less visible parts. Recheck the driver after releasing.
+        if let Some(first) = waiting.first() {
+            let class = self.visibility.class(first.0);
+            let cheapest = waiting
+                .iter()
+                .take_while(|i| self.visibility.class(i.0) == class)
+                .map(|i| self.bytes_for(i.0, i.1, price))
+                .fold(f64::INFINITY, f64::min);
+            if cheapest >= room && self.make_room_for(items, keep, class, price, cheapest - room) {
+                return;
+            }
+        }
+        let mut added = 0.;
+        let mut returned = 0;
+        for (id, triangles, _) in waiting {
+            let bytes = self.bytes_for(id, triangles, price);
+            if added + bytes >= if returned == 0 { room } else { room / 2. } {
+                continue;
+            }
+            if returned == 0 {
+                self.back.clear();
+            }
+            self.back.insert(id);
+            self.stand_ins.remove(&id);
+            self.restoring.insert(id);
+            added += bytes;
+            returned += triangles;
+        }
+        if returned > 0 {
+            // Let the next view prebuild this batch before walking the scene,
+            // even if filling had finished before the items were evicted.
+            self.fill.pending = true;
+            self.returned_at = Some(now);
+            self.returned = Some((read, returned));
+        }
+    }
+
+    fn make_room_for(
+        &mut self,
+        items: &[(u64, u64, bool)],
+        keep: &BTreeSet<u64>,
+        class: Class,
+        price: f64,
+        shortfall: f64,
+    ) -> bool {
+        if class == Class::Outside {
+            return false;
+        }
+        let mut donors: Vec<_> = items
+            .iter()
+            .copied()
+            .filter(|&(id, t, built)| {
+                built
+                    && t > 0
+                    && !keep.contains(&id)
+                    && !self.stand_ins.contains(&id)
+                    && self.visibility.class(id) < class
+            })
+            .collect();
+        donors.sort_unstable_by_key(|&(id, t, _)| {
+            (
+                self.visibility.class(id),
+                std::cmp::Reverse(self.bytes_for(id, t, price) as u64),
+                std::cmp::Reverse(t),
+                id,
+            )
+        });
+        let mut freed = 0.;
+        for (index, &(id, t, _)) in donors.iter().enumerate() {
+            freed += self.bytes_for(id, t, price);
+            if freed > shortfall {
+                for &(id, _, _) in &donors[..=index] {
+                    self.restoring.remove(&id);
+                    self.stand_ins.insert(id);
+                }
+                return true;
+            }
+        }
+        false
     }
 
     /// What a stand-in coming back is expected to cost a triangle: what
@@ -619,32 +739,49 @@ impl MemoryWatch {
     }
 
     /// Time to ask the card again?
-    fn due(&mut self) -> bool {
+    fn interval(&self) -> Duration {
+        if self.stand_ins.is_empty() {
+            EVERY
+        } else {
+            BOXED_INTERVAL
+        }
+    }
+
+    fn due(&mut self, cap_gb: u32) -> bool {
         let now = Instant::now();
-        if self.asked.is_some_and(|t| now.duration_since(t) < EVERY) {
+        if cap_gb == self.cap_gb
+            && self
+                .asked
+                .is_some_and(|t| now.duration_since(t) < self.interval())
+        {
             return false;
         }
+        self.cap_gb = cap_gb;
         self.asked = Some(now);
         true
     }
 
     /// The view's note while some items are stand-ins.
-    pub fn note(&self) -> Option<String> {
-        let n = self.stand_ins.len();
-        (n > 0).then(|| {
-            format!(
-                "Graphics memory full: {n} item{} drawn as box{}",
-                if n == 1 { "" } else { "s" },
-                if n == 1 { "" } else { "es" }
-            )
-        })
+    pub fn note(&self, display: ItemsOverMemory) -> Option<String> {
+        let n = self.stand_ins.len() + self.restoring.len();
+        let what = match (display, n) {
+            (ItemsOverMemory::ShowAsBoxes, 1) => "item shown as a box",
+            (ItemsOverMemory::ShowAsBoxes, _) => "items shown as boxes",
+            (ItemsOverMemory::DontShow, 1) => "item hidden",
+            (ItemsOverMemory::DontShow, _) => "items hidden",
+        };
+        (n > 0).then(|| format!("{n} {what}: not enough card memory"))
     }
 
     /// Whether a later reading may change what is drawn with nothing else
     /// happening: stand-ins that may come back, or a high reading being
     /// watched (`settling`).
     pub fn waiting(&self) -> bool {
-        !self.stand_ins.is_empty() || self.strained_at.is_some()
+        self.wire_pending
+            || self.parked_pending
+            || !self.stand_ins.is_empty()
+            || !self.restoring.is_empty()
+            || self.strained_at.is_some()
     }
 
     /// Near the budget (the Bounding Box Threshold then boxes items while
@@ -890,17 +1027,35 @@ fn shared_with_the_computer(sample: Sample, _resident: u64) -> Sample {
 /// megabytes above zero.
 fn pretend_budget(value: Option<&str>) -> Option<u64> {
     let megabytes: u64 = value?.trim().parse().ok()?;
-    (megabytes > 0).then_some(megabytes << 20)
+    (megabytes > 0).then(|| megabytes.saturating_mul(1 << 20))
+}
+
+fn capped(sample: Sample, env: Option<u64>, gb: u32) -> Sample {
+    let cap = (gb > 0).then(|| u64::from(gb) << 30);
+    Sample {
+        budget: env.into_iter().chain(cap).fold(sample.budget, u64::min),
+        ..sample
+    }
 }
 
 impl Operandi {
     /// Once a frame: read the card (every `EVERY`) and update the
     /// stand-ins from the items the views draw.
     pub(crate) fn watch_gpu_memory(&mut self) {
+        if !self.gpu_memory.stand_ins.is_empty() {
+            for id in self.edited_for_memory() {
+                if self.gpu_memory.stand_ins.remove(&id) {
+                    self.gpu_memory.restoring.insert(id);
+                }
+            }
+        }
         let Some(gpu) = &self.viewport_gpu else {
             return;
         };
-        if !self.gpu_memory.due() {
+        if !self
+            .gpu_memory
+            .due(self.viewport_preferences.limit_card_memory_gb)
+        {
             return;
         }
         let backend = format!("{:?}", gpu.state.adapter.get_info().backend);
@@ -911,31 +1066,71 @@ impl Operandi {
             return;
         };
         let sample = shared_with_the_computer(sample, self.resident_cache.bytes());
-        let sample = Sample {
-            budget: pretend_budget(std::env::var(BUDGET_ENV).ok().as_deref())
-                .map_or(sample.budget, |most| sample.budget.min(most)),
-            ..sample
-        };
+        let sample = capped(
+            sample,
+            pretend_budget(std::env::var(BUDGET_ENV).ok().as_deref()),
+            self.viewport_preferences.limit_card_memory_gb,
+        );
+        let limited_wire = self.resident_cache.budget_limits_wire();
         self.resident_cache.set_card_budget(sample.budget);
+        self.gpu_memory.wire_pending = limited_wire || self.resident_cache.budget_limits_wire();
         let held = gpu.held_bytes();
         self.gpu_memory.own = Some(held);
         // Geometry kept for items no view shows (gpu_scene.rs `park`) is
         // the first to go: near the budget the views let it go with their
         // next frame (`pressed`), and nothing is planned on a reading that
         // still counts it.
-        if self.resident_cache.any_parked() && over_low(sample) {
+        let released = over_low(sample) && self.release_hidden_meshes();
+        self.gpu_memory.parked_pending = (released
+            || (self.resident_cache.any_parked() && over_low(sample)))
+            && !self.gpu_memory.parked_pending;
+        if self.gpu_memory.parked_pending {
             self.gpu_memory.last = Some(sample);
             return;
         }
-        let items = self.item_triangles();
-        let keep = self
-            .editor
-            .scene
-            .ready_to_edit_meshes()
+        let evaluated = self.memory_display();
+        let scene = evaluated.as_ref().unwrap_or(&self.editor.scene);
+        let items = self.triangles_in(scene);
+        let keep: BTreeSet<_> = self
+            .edited_for_memory()
             .into_iter()
             .chain(self.resident_cache.parked_items())
             .collect();
-        self.gpu_memory.plan(sample, &items, &keep);
+        let gpu = self
+            .viewport_gpu
+            .as_mut()
+            .expect("read the viewport device above");
+        let watch = &mut self.gpu_memory;
+        watch
+            .prices
+            .retain(|id, (mesh, _)| scene.item(*id).is_some_and(|i| i.mesh.cache_id() == *mesh));
+        let pending: u64 = items.iter().filter(|i| !i.2).map(|i| i.1).sum();
+        if !watch.stand_ins.is_empty()
+            || sample.used as f64 + pending as f64 * UNBUILT_PER_TRIANGLE
+                > LOW * sample.budget as f64
+        {
+            for &(id, _, built) in &items {
+                if let Some(bytes) = gpu.mesh_bytes(id)
+                    && let Some(item) = scene.item(id)
+                {
+                    watch.prices.insert(id, (item.mesh.cache_id(), bytes));
+                } else if built {
+                    // A copy that became shared no longer frees its former allocation.
+                    watch.prices.remove(&id);
+                }
+            }
+            let views = gpu.budget_views();
+            if watch
+                .visibility
+                .sample(scene, &items, &keep, &views, &watch.stand_ins)
+            {
+                watch.boxed_at = None;
+            }
+        } else {
+            watch.visibility.clear();
+            watch.prices.clear();
+        }
+        watch.plan(sample, &items, &keep);
         if let Some(line) = self.gpu_memory.log_line(Some(sample), &backend) {
             // The driver also sees staging and non-mesh allocations. Report the
             // viewport's own counters alongside it to distinguish rebuilds.
@@ -954,7 +1149,33 @@ impl Operandi {
     /// the boxes waited: they came back only while the mouse moved.
     pub(crate) fn wake_for_gpu_memory(&self, ctx: &eframe::egui::Context) {
         if self.gpu_memory.waiting() {
+            // At frame end the last admission can empty stand_ins after the
+            // view has already painted its boxes. Keep waking until it draws.
             ctx.request_repaint_after(EVERY);
+        }
+    }
+
+    /// A mesh with every face hidden still belongs to the view's item
+    /// list. Dropping its parked flag alone never released its buffers.
+    fn release_hidden_meshes(&mut self) -> bool {
+        let mut released = false;
+        for item in &self.editor.scene.items {
+            if crate::gpu_scene::hidden_whole(item) && self.resident_cache.holds(item.id) {
+                self.resident_cache.forget(item.id);
+                if let Some(gpu) = self.viewport_gpu.as_mut() {
+                    gpu.release_mesh_buffers(item.id);
+                }
+                released = true;
+            }
+        }
+        released
+    }
+
+    fn edited_for_memory(&self) -> Vec<u64> {
+        if self.editor.session.live.is_some() {
+            self.editor.scene.shown_active_meshes()
+        } else {
+            self.editor.scene.ready_to_edit_meshes()
         }
     }
 
@@ -962,20 +1183,31 @@ impl Operandi {
     /// triangles as `drawn_triangles` counts them, a lookup per item for
     /// those on the card, with patches counted far lighter), and whether
     /// it is built (on the card) yet.
+    #[cfg(test)]
     pub(crate) fn item_triangles(&self) -> Vec<(u64, u64, bool)> {
-        let shown = self
-            .editor
+        let shown = self.memory_display();
+        self.triangles_in(shown.as_ref().unwrap_or(&self.editor.scene))
+    }
+
+    fn memory_display(&self) -> Option<operandi_core::Scene> {
+        self.editor
             .scene
             .items
             .iter()
             .any(|i| i.mesh_stack.is_some())
             .then(|| self.editor.evaluated_display())
-            .flatten();
-        let scene = shown.as_ref().unwrap_or(&self.editor.scene);
+            .flatten()
+    }
+
+    fn triangles_in(&self, scene: &operandi_core::Scene) -> Vec<(u64, u64, bool)> {
         let hidden = scene.display_hidden();
         let shown = || {
             scene.items.iter().filter(|i| {
-                (i.visible && !hidden.contains(&i.id)) || self.resident_cache.parked(i.id)
+                (i.visible
+                    && !hidden.contains(&i.id)
+                    && !crate::gpu_scene::hidden_whole(i)
+                    && !operandi_core::muscle::is_muscle(i))
+                    || self.resident_cache.parked(i.id)
             })
         };
         // This view's meshes not being edited draw see-through, from stored
@@ -1009,6 +1241,9 @@ impl Operandi {
             .collect()
     }
 }
+
+#[cfg(test)]
+mod recovery_tests;
 
 #[cfg(test)]
 mod tests {
@@ -1068,7 +1303,7 @@ mod tests {
             &none(),
         );
         assert!(w.stand_ins.is_empty());
-        assert_eq!(w.note(), None);
+        assert_eq!(w.note(ItemsOverMemory::ShowAsBoxes), None);
         assert!(!w.pressed());
     }
 
@@ -1087,8 +1322,8 @@ mod tests {
         );
         assert_eq!(w.stand_ins, BTreeSet::from([2]));
         assert_eq!(
-            w.note().as_deref(),
-            Some("Graphics memory full: 1 item drawn as box")
+            w.note(ItemsOverMemory::ShowAsBoxes).as_deref(),
+            Some("1 item shown as a box: not enough card memory")
         );
         // Still high at the next reading: the card hasn't let go of it
         // yet, so nothing more goes.
@@ -1692,14 +1927,14 @@ mod tests {
         let first = watch.log_line(reading(4 * GB + GB / 2), "Vulkan").unwrap();
         assert_eq!(
             first,
-            "Graphics memory (Vulkan): 4.5 GB used of 12.0 GB; 0 item(s) as boxes"
+            "Graphics memory (Vulkan): 4.5 GB used of 12.0 GB; 0 item(s) over budget"
         );
         // The same gigabyte: nothing new to say.
         assert!(watch.log_line(reading(4 * GB + GB / 4), "Vulkan").is_none());
         assert!(watch.log_line(reading(5 * GB), "Vulkan").is_some());
         watch.stand_ins.insert(7);
         let line = watch.log_line(reading(5 * GB), "Vulkan").unwrap();
-        assert!(line.contains("1 item(s) as boxes"), "{line}");
+        assert!(line.contains("1 item(s) over budget"), "{line}");
         // No reading: said once.
         let mut watch = MemoryWatch::default();
         let line = watch.log_line(None, "Dx12").unwrap();

@@ -280,27 +280,27 @@ polygons, so one huge part weighs more than many small ones. You can
 orbit, select and work while it counts down. The mesh you are editing is
 always drawn first.
 
-If the line says **Graphics memory full: N items drawn as boxes** instead,
-the viewport is running short of graphics memory. A render on the same
-card can also reduce the memory available to the viewport. If an already
-loaded scene fit comfortably before a sudden drop in the budget, Operandi
-checks the next reading before replacing meshes. Under sustained pressure the heaviest items stay
-boxes until there is room.
-They come back a few at a time and with a pause, so the view doesn't
-flicker between boxes and meshes. Operandi checks four times a second, so
-when room appears (you deselected, hid or deleted something) the boxes turn
-back into meshes on their own. Before it comes to boxes, the meshes you
-aren't editing keep their wireframe in a lighter form on the card, which
-draws the same and often makes the whole scene fit. Operandi reads how much
-graphics memory is in use and how much the driver allows on macOS, with
-Vulkan on Windows and Linux, and with DirectX 12 on Windows. OpenGL
-provides no budget reading.
+When meshes exceed the graphics card's memory budget, **Preferences > Display >
+Items Over Card Memory** controls how they appear. **Show as Boxes** draws
+each item's bounding box in the view's wireframe colour. **Don't Show** hides
+those items from the viewport. A note such as **39 items hidden: not enough
+card memory** stays until they return. Both choices keep your scene intact.
 
-The boxes draw in the view's Wireframe colour whatever its style or
-wireframe setting, so a scene shown as boxes never looks empty. On macOS,
-where graphics memory is the computer's memory, a scene may always use up
-to an eighth of the computer's memory for drawing, even while another
-program has filled the rest.
+Operandi gives up off-screen meshes first, followed by meshes hidden behind
+surfaces in every view, then small meshes on screen. Within each group the
+heaviest go first. The mesh you are editing stays available. Turning the view
+gives newly visible parts priority. When memory becomes available, the view
+brings meshes back automatically, even with the pointer still. A renderer
+running on the same card can reduce the available budget.
+
+To try a smaller card, set **Limit Card Memory** in the same preferences to a
+size in GB, for example **12 GB**. The cap applies as you work. **0 GB** turns
+it off. If you also set `OPERANDI_GPU_BUDGET_MB`, the lower cap applies.
+Operandi reads the driver's budget on Metal, Vulkan and DirectX 12. OpenGL
+provides no budget reading. On macOS the viewport can use up to an eighth of
+system memory even when other applications leave little free, subject to the
+card budget and any cap you set. Meshes outside the edit can use a compact
+wireframe representation that draws the same edges.
 
 With **Fade Wireframe on Small Polygons** on (Preferences > Display),
 wireframe edges only a few points long on screen fade out, so a dense mesh

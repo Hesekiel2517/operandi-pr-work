@@ -5,6 +5,14 @@ use serde::{Deserialize, Serialize};
 pub const FLATNESS_RANGE: std::ops::RangeInclusive<u8> = 0..=100;
 pub const MAX_GL_RANGE: std::ops::RangeInclusive<u64> = 0..=1_000_000_000;
 
+/// UIC-325, saved with the viewport's display preferences.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ItemsOverMemory {
+    #[default]
+    ShowAsBoxes,
+    DontShow,
+}
+
 /// Bounding Box Threshold: which items draw as boxes while the view is
 /// navigated once the graphics card nears its memory budget
 /// (gpu_memory.rs; it used to be Max GL Polygon Count).
@@ -95,6 +103,8 @@ pub struct ViewportPreferences {
     #[serde(skip_serializing)]
     pub max_gl_polygons: u64,
     pub box_threshold: BoxThreshold,
+    pub items_over_card_memory: ItemsOverMemory,
+    pub limit_card_memory_gb: u32,
     /// Fade Wireframe on Small Polygons: where polygons are only a few
     /// points across on screen, their plain wire fades out (gpu.rs
     /// WIRE_FADE_*). On by default (Jason, 2026-11-13).
@@ -148,6 +158,8 @@ impl Default for ViewportPreferences {
             backdrop_pixel_size: operandi_core::backdrop::DEFAULT_PIXEL_SIZE,
             max_gl_polygons: 5_000_000,
             box_threshold: BoxThreshold::None,
+            items_over_card_memory: ItemsOverMemory::ShowAsBoxes,
+            limit_card_memory_gb: 0,
             fade_small_wire: true,
             material_transparency: true,
             show_asymmetries: true,
@@ -313,15 +325,7 @@ impl crate::Operandi {
                 "Glass, liquids and other transparent materials let what is behind them \
                  show through in the Advanced style",
             );
-            let thresholds: Vec<_> = BoxThreshold::ALL.iter().map(|&t| (t, t.label())).collect();
-            rows::choice_d(
-                ui,
-                "Bounding Box Threshold",
-                &mut v.box_threshold,
-                &d.box_threshold,
-                &thresholds,
-                "Near the graphics card's memory budget, these items draw as boxes while navigating",
-            );
+            card_memory_rows(ui, v);
             rows::check_d(
                 ui,
                 "Include Backdrops in Viewport Fitting",
@@ -383,6 +387,37 @@ impl crate::Operandi {
             self.status = format!("Preference changed; could not save it: {error}");
         }
     }
+}
+
+fn card_memory_rows(ui: &mut eframe::egui::Ui, v: &mut ViewportPreferences) {
+    use crate::form::{Unit, rows};
+    use ItemsOverMemory::{DontShow, ShowAsBoxes};
+    rows::choice_d(
+        ui,
+        "Items Over Card Memory",
+        &mut v.items_over_card_memory,
+        &ShowAsBoxes,
+        &[(ShowAsBoxes, "Show as Boxes"), (DontShow, "Don't Show")],
+        "How to draw items while their meshes do not fit on the graphics card",
+    );
+    rows::number_d(
+        ui,
+        "Limit Card Memory",
+        &mut v.limit_card_memory_gb,
+        0,
+        Unit::Suffix(" GB"),
+        0..=u32::MAX,
+        "Try a smaller card memory budget. Set to 0 to turn off the limit.",
+    );
+    let thresholds: Vec<_> = BoxThreshold::ALL.iter().map(|&t| (t, t.label())).collect();
+    rows::choice_d(
+        ui,
+        "Bounding Box Threshold",
+        &mut v.box_threshold,
+        &BoxThreshold::None,
+        &thresholds,
+        "Near the graphics card's memory budget, these items draw as boxes while navigating",
+    );
 }
 
 /// Preferences > Display > Ghosted Mesh Drawing (MSS-104): how a Mesh
@@ -449,6 +484,21 @@ mod tests {
         on.save(&path).unwrap();
         assert!(ViewportPreferences::load(&path).workplane_display);
         fs::remove_dir_all(root).unwrap();
+    }
+    #[test]
+    fn card_memory_preferences_roundtrip_and_old_files_keep_the_default() {
+        let dir = std::env::temp_dir().join(format!("operandi-card-prefs-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("viewport-display.json");
+        fs::write(&path, r#"{"version":1}"#).unwrap();
+        let mut prefs = ViewportPreferences::load(&path);
+        assert_eq!(prefs.items_over_card_memory, ItemsOverMemory::ShowAsBoxes);
+        assert_eq!(prefs.limit_card_memory_gb, 0);
+        prefs.items_over_card_memory = ItemsOverMemory::DontShow;
+        prefs.limit_card_memory_gb = 12;
+        prefs.save(&path).unwrap();
+        assert_eq!(ViewportPreferences::load(&path), prefs);
+        fs::remove_dir_all(dir).unwrap();
     }
     use std::fs;
     #[test]

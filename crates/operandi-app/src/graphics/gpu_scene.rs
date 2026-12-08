@@ -1247,6 +1247,9 @@ struct PickedMemo {
 /// What an item's geometry depends on; equal keys reuse the geometry.
 #[derive(Clone, PartialEq)]
 struct Key {
+    /// Only an edited mesh below the usual compact-wire threshold can
+    /// change wire format solely because the driver changed its budget.
+    budget_wire: bool,
     mesh: KeyMesh,
     selected: Option<Picked>,
     subdivision: Option<operandi_core::subdivision::SubdivisionSettings>,
@@ -3612,6 +3615,10 @@ impl Resident {
         smoothing: &SmoothingSettings,
     ) -> Key {
         Key {
+            budget_wire: self.budget_limits_wire()
+                && self.indexing != Some(false)
+                && self.active.contains(&item.id)
+                && (self.wire_limit()..OWN_SPACE_POLYGONS).contains(&polygons(item)),
             smoothing: smoothing.clone(),
             mesh: KeyMesh::of(item),
             selected: selection,
@@ -3767,13 +3774,18 @@ impl Resident {
     /// (`WIRE_LIMIT_STEP`).
     pub fn set_card_budget(&mut self, budget: u64) {
         let limit = heavy_wire_limit(budget);
-        let moved = self
-            .heavy_wire_limit
-            .is_none_or(|old| limit.abs_diff(old) > old / WIRE_LIMIT_STEP);
+        let moved = self.heavy_wire_limit.is_none_or(|old| {
+            limit.abs_diff(old) > old / WIRE_LIMIT_STEP
+                || (old < OWN_SPACE_POLYGONS && limit >= OWN_SPACE_POLYGONS)
+        });
         if moved {
             self.heavy_wire_limit = Some(limit);
         }
     }
+    pub(super) fn budget_limits_wire(&self) -> bool {
+        self.wire_limit() < OWN_SPACE_POLYGONS
+    }
+
     fn wire_limit(&self) -> usize {
         self.heavy_wire_limit.unwrap_or(PER_STROKE_ALWAYS_POLYGONS)
     }
@@ -4333,7 +4345,8 @@ impl Resident {
     /// is cached: its mesh and/or polygon selection changed, nothing else.
     fn is_edit(&self, id: u64, key: &Key, matrix: DMat4) -> bool {
         self.items.get(&id).is_some_and(|entry| {
-            entry.key.patched == key.patched
+            entry.key.budget_wire == key.budget_wire
+                && entry.key.patched == key.patched
                 && entry.matrix.to_cols_array() == matrix.to_cols_array()
                 && entry.key.subdivision == key.subdivision
                 && entry.key.smoothing == key.smoothing

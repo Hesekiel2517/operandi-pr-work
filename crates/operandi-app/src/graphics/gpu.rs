@@ -2,6 +2,9 @@
 //! vertices by the UI adapter; wgpu owns rasterization, occlusion and depth.
 //! Resources are replaced on physical resize; queue submission precedes egui's
 //! sampling submission. wgpu retains submitted resources until GPU completion.
+#[cfg(test)]
+mod budget_probe;
+
 use crate::gpu_arena::{Arena, Runs, Store};
 use crate::gpu_chunks::VertexChunks;
 use eframe::egui::{Color32, TextureId};
@@ -11,6 +14,7 @@ pub struct Vertex {
     pub color: Color32,
 }
 struct Target {
+    visibility: super::budget_depth::Depth,
     size: [u32; 2],
     color: wgpu::Texture,
     depth: wgpu::Texture,
@@ -1230,6 +1234,7 @@ pub struct ViewportGpu {
     storm: crate::storm_gpu::Renderer,
     /// Item kinds that aren't meshes (item_kinds_gpu.rs): VDB Volumes.
     kinds: Vec<Box<dyn crate::item_kinds_gpu::KindRenderer>>,
+    budget_depth: super::budget_depth::Sampler,
     /// One render target per view (views.rs), by view key.
     targets: std::collections::BTreeMap<u32, Target>,
     /// Bytes of cached mesh geometry sent to the graphics card so far
@@ -1485,6 +1490,7 @@ impl ViewportGpu {
             resident: Default::default(),
             samples,
             targets: Default::default(),
+            budget_depth: Default::default(),
             uploaded: 0,
             changes: 0,
             reused: 0,
@@ -1695,6 +1701,49 @@ impl ViewportGpu {
             .map(|b| b.bytes)
             .sum()
     }
+    /// Actual allocation for a single mesh. Shared generations are priced
+    /// by the planner's share-weighted triangle count.
+    pub(super) fn mesh_bytes(&self, id: u64) -> Option<u64> {
+        let b = self.resident.get(&id)?;
+        ((!b.shared || std::sync::Arc::strong_count(&b.fill) == 1)
+            && b.patches.is_none()
+            && b.bytes > 0)
+            .then_some(b.bytes)
+    }
+
+    pub(crate) fn begin_budget_frame(&mut self, frame: u64, meshes_shown: bool) {
+        self.budget_depth.frame = frame;
+        self.budget_depth.meshes_hidden = !meshes_shown;
+    }
+
+    pub(super) fn budget_views(&mut self) -> Vec<super::budget_visibility::View<'_>> {
+        let can_compute = self
+            .state
+            .adapter
+            .get_downlevel_capabilities()
+            .flags
+            .contains(wgpu::DownlevelFlags::COMPUTE_SHADERS);
+        let pipeline = can_compute.then(|| {
+            self.budget_depth.pipeline.get_or_insert_with(|| {
+                super::budget_depth::pipeline(&self.state.device, self.samples)
+            })
+        });
+        let _ = self.state.device.poll(wgpu::PollType::Poll);
+        self.targets
+            .values_mut()
+            .filter(|t| {
+                !t.visibility.meshes_hidden
+                    && self.budget_depth.frame.saturating_sub(t.visibility.frame) <= 1
+            })
+            .filter_map(|t| {
+                if let Some(pipeline) = pipeline.as_deref() {
+                    t.visibility.sample(&self.state, pipeline, &t.depth);
+                }
+                t.visibility.view(t.size)
+            })
+            .collect()
+    }
+
     /// Whether the card holds shared lists of `generation`, for one more
     /// item to draw (gpu_scene.rs `Resident::adopted`).
     pub fn holds_shared(&self, generation: u64) -> bool {
@@ -2238,13 +2287,18 @@ impl ViewportGpu {
             return;
         }
         for id in gone {
-            if let Some(b) = self.resident.remove(&id) {
-                release_store(b.fill, self.fill_arena_mut(b.slim));
-                release_store(b.edges, &mut self.edge_arena);
-            }
+            self.release_mesh_buffers(id);
         }
         self.dot_buffers.retain(|id, _| items.contains(id));
         self.seam_buffers.retain(|id, _| items.contains(id));
+    }
+    pub(super) fn release_mesh_buffers(&mut self, id: u64) {
+        self.dot_buffers.remove(&id);
+        self.seam_buffers.remove(&id);
+        if let Some(b) = self.resident.remove(&id) {
+            release_store(b.fill, self.fill_arena_mut(b.slim));
+            release_store(b.edges, &mut self.edge_arena);
+        }
     }
     /// Keep only these Backdrop pictures' textures (the loaded ones).
     /// Keep only the environment pictures still drawn (by key).
@@ -2435,6 +2489,10 @@ impl ViewportGpu {
         let id = target.id;
         if let Some(target) = self.targets.get_mut(&view) {
             target.drawn = key;
+            target.visibility.camera = world.map(|w| w.camera);
+            target.visibility.meshes_hidden = self.budget_depth.meshes_hidden;
+            target.visibility.frame = self.budget_depth.frame;
+            target.visibility.revision += 1;
         }
         id
     }
@@ -2502,12 +2560,16 @@ impl ViewportGpu {
     /// The picture `view` already holds, when it is the one `key` names at
     /// this size.
     fn held_picture(&mut self, view: u32, size: [u32; 2], key: Option<u64>) -> Option<TextureId> {
-        let target = self.targets.get(&view)?;
+        let target = self.targets.get_mut(&view)?;
         if key.is_none() || target.drawn != key || target.size != size {
             return None;
         }
+        let id = target.id;
+        let visibility = &mut target.visibility;
+        visibility.frame = self.budget_depth.frame;
+        visibility.meshes_hidden = self.budget_depth.meshes_hidden;
         self.reused += 1;
-        Some(target.id)
+        Some(id)
     }
     /// This frame's environment light, resident items, camera and looks.
     fn sync_view(&mut self, view: u32, world: &WorldDraw) {
@@ -2660,6 +2722,7 @@ impl ViewportGpu {
             self.targets.insert(
                 view,
                 Target {
+                    visibility: Default::default(),
                     size,
                     color,
                     depth,
