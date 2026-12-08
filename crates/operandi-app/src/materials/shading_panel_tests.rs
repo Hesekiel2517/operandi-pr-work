@@ -2,7 +2,7 @@
 //! Add Layer, delete, undo and save.
 use crate::tests::{box_app, draw, key, pointer};
 use crate::*;
-use operandi_core::shader_tree::{NewLayer, NodeKind};
+use operandi_core::shader_tree::{NewLayer, NodeId, NodeKind};
 
 const SIZE: Vec2 = vec2(1440., 900.);
 
@@ -627,6 +627,79 @@ fn texture_locator_groups_have_link_buttons() {
     }
 }
 
+/// A box with polygon 0 tagged "original mat" (Set Material), and the
+/// ids of its Material Group and `<tag> Material` layer.
+fn tagged_box(a: &mut Operandi) -> (NodeId, NodeId) {
+    a.run(Command::Mode(operandi_core::Mode::Polygon));
+    a.editor.scene.selection.faces = vec![0].into();
+    a.run(Command::SetMaterial(operandi_core::MaterialAssignment {
+        name: "original mat".into(),
+        expected: None,
+        material: Some(operandi_core::Material::default()),
+    }));
+    let id = |name: &str| {
+        a.editor
+            .scene
+            .shader_tree
+            .nodes
+            .iter()
+            .find(|n| n.name == name)
+            .unwrap()
+            .id
+    };
+    (id("original mat"), id("original mat Material"))
+}
+
+/// #299 (Jason's review): Rename… in the tree changes only the label; the
+/// polygons keep their tag and the group keeps masking it.
+#[test]
+fn renaming_a_material_group_changes_only_its_label() {
+    let mut a = box_app();
+    let (group, _) = tagged_box(&mut a);
+    a.rename_layer(group, "renamed mat".into());
+    assert_eq!(
+        a.editor.scene.shader_tree.get(group).unwrap().name,
+        "renamed mat"
+    );
+    let mesh = &a.editor.scene.active().unwrap().mesh;
+    assert_eq!(mesh.faces[0].material, "original mat");
+    assert!(
+        a.editor
+            .scene
+            .shader_tree
+            .material_for_tag("original mat")
+            .is_some()
+    );
+}
+
+/// #299: Rename Material… (provisional: a Material Group's right-click
+/// menu) asks for a name and renames the material everywhere, one step.
+#[test]
+fn rename_material_dialog_renames_the_material() {
+    let (mut a, ctx) = shading_app();
+    let (group, layer) = tagged_box(&mut a);
+    let steps = a.editor.history.undo.len();
+    a.open_rename_material("original mat".into());
+    for _ in 0..2 {
+        draw(&mut a, &ctx, SIZE, vec![]);
+    }
+    let mut typing = vec![key(Key::End)];
+    typing.extend((0.."original mat".len()).map(|_| key(Key::Backspace)));
+    typing.push(Event::Text("renamed mat".into()));
+    draw(&mut a, &ctx, SIZE, typing);
+    for _ in 0..2 {
+        draw(&mut a, &ctx, SIZE, vec![key(Key::Enter)]);
+    }
+    draw(&mut a, &ctx, SIZE, vec![]);
+    assert!(a.shading.rename_material.is_none(), "{}", a.status);
+    let mesh = &a.editor.scene.active().unwrap().mesh;
+    assert_eq!(mesh.faces[0].material, "renamed mat", "{}", a.status);
+    let tree = &a.editor.scene.shader_tree;
+    assert_eq!(tree.get(group).unwrap().name, "renamed mat");
+    assert_eq!(tree.get(layer).unwrap().name, "renamed mat Material");
+    assert_eq!(a.editor.history.undo.len(), steps + 1);
+}
+
 /// #279: a light under the Shader Tree's Lights section selects that light
 /// on a click (Shift extends, Ctrl toggles), as an Environment row does,
 /// and its row shows selected while the light is.
@@ -692,4 +765,117 @@ fn a_light_clicked_in_the_shader_tree_shows_its_properties() {
     a.shading.selected = vec![1];
     assert!(!a.shading_light_selected());
     assert_eq!(a.property_tabs(), vec!["Render Output"]);
+}
+
+#[test]
+fn rename_material_menu_offers_mask_only_tags_and_escape_cancels() {
+    let (mut a, ctx) = shading_app();
+    let id = a.editor.scene.shader_tree.next_id;
+    a.run(Command::ShaderTree(ShaderTreeEdit::AddGroup {
+        tag_type: operandi_core::shader_tree::TagType::Material,
+        tag: "Only a mask".into(),
+        selected: None,
+    }));
+    let before = a.editor.scene.clone();
+    let steps = a.editor.history.undo.len();
+    draw(&mut a, &ctx, SIZE, vec![]);
+    let pos = a.shading.row_rects[&id][1].center();
+    let right = |pressed| Event::PointerButton {
+        pos,
+        button: PointerButton::Secondary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    draw(
+        &mut a,
+        &ctx,
+        SIZE,
+        vec![Event::PointerMoved(pos), right(true)],
+    );
+    draw(&mut a, &ctx, SIZE, vec![right(false)]);
+    let output = draw(&mut a, &ctx, SIZE, vec![]);
+    click(
+        &mut a,
+        &ctx,
+        text_at(&output, "Rename Material…").expect("material mask menu"),
+    );
+    assert!(a.shading.rename_material.is_some());
+    draw(&mut a, &ctx, SIZE, vec![key(Key::Escape)]);
+    assert!(a.shading.rename_material.is_none());
+    assert_eq!(a.editor.scene, before);
+    assert_eq!(a.editor.history.undo.len(), steps);
+}
+
+#[test]
+fn rename_material_records_the_final_field_value_for_replay() {
+    let (mut a, ctx) = shading_app();
+    tagged_box(&mut a);
+    let mut replay = a.editor.clone();
+    a.open_rename_material("original mat".into());
+    for _ in 0..2 {
+        draw(&mut a, &ctx, SIZE, vec![]);
+    }
+    let mut events = vec![key(Key::End)];
+    events.extend((0.."original mat".len()).map(|_| key(Key::Backspace)));
+    let new = r#"Paint "B" {north"#;
+    events.extend([Event::Text(new.into()), key(Key::Enter)]);
+    draw(&mut a, &ctx, SIZE, events);
+    if a.shading.rename_material.is_some() {
+        draw(&mut a, &ctx, SIZE, vec![key(Key::Enter)]);
+    }
+    assert!(a.shading.rename_material.is_none(), "{}", a.status);
+    assert_eq!(a.editor.scene.active().unwrap().mesh.faces[0].material, new);
+    let record = a.history.log.records.back().unwrap();
+    assert!(record.ok, "{}", record.message);
+    assert_eq!(record.source, operandi_core::Source::Menu);
+    assert_eq!(
+        a.editor
+            .history
+            .undo
+            .last()
+            .unwrap()
+            .records
+            .0
+            .last()
+            .unwrap()
+            .line,
+        record.line
+    );
+    operandi_core::command_line::run_line(&mut replay, &record.line)
+        .unwrap()
+        .unwrap();
+    assert_eq!(replay.scene, a.editor.scene);
+}
+
+#[test]
+fn a_busy_editor_records_a_refused_rename_as_a_failure() {
+    let (mut a, _) = shading_app();
+    tagged_box(&mut a);
+    a.run(Command::BeginSelection);
+    let before = a.editor.scene.clone();
+    let err = a
+        .execute_reporting(
+            operandi_core::Source::Menu,
+            "operandi.material.rename old:{original mat} new:Paint",
+        )
+        .unwrap_err();
+    assert!(!err.is_empty());
+    assert!(!a.history.log.records.back().unwrap().ok);
+    assert_eq!(a.editor.scene, before);
+}
+
+#[test]
+fn a_replacement_document_closes_the_old_material_dialog() {
+    let (mut a, ctx) = shading_app();
+    tagged_box(&mut a);
+    a.open_rename_material("original mat".into());
+    let before = a.editor.scene.clone();
+    a.editor = Editor {
+        scene: before.clone(),
+        ..Default::default()
+    };
+    draw(&mut a, &ctx, SIZE, vec![key(Key::Enter)]);
+    assert!(a.shading.rename_material.is_none());
+    assert_eq!(a.editor.scene, before);
+    assert!(a.editor.history.undo.is_empty());
 }

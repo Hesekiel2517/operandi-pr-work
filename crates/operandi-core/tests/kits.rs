@@ -5,7 +5,6 @@
 use operandi_core::interchange;
 use operandi_core::kit_folder::{self, KitState};
 use operandi_core::kit_import;
-#[cfg(unix)]
 use operandi_core::kit_import::KitImporter;
 use operandi_core::kit_manifest::{KIT_API_VERSION, KitManifest, this_platform};
 use std::path::{Path, PathBuf};
@@ -309,6 +308,102 @@ fn load_takes_only_kits_that_are_on() {
     assert_eq!(report.problems.len(), 2, "{:?}", report.problems);
     assert!(report.problems[0].contains("already imported by another kit"));
     assert!(report.problems[1].contains("bin/nothing is missing"));
+}
+
+/// `structure_option` names the check or choice that decides whether
+/// the parts are picked first; off or the first choice imports
+/// straight away.
+#[test]
+fn structure_option_decides_whether_parts_are_picked() {
+    let base = manifest("sop", "sop", "bin/helper")
+        .replace("api_version = 1", "api_version = 2")
+        .replace(
+            "timeout_seconds = 2\n",
+            "timeout_seconds = 2\nstructure = true\nstructure_option = \"content\"\n",
+        );
+    let choice = "[[importer.option]]\nkey = \"content\"\nlabel = \"Content\"\n\
+                  kind = \"choice\"\nchoices = [\"Geometry\", \"Structure\"]\ndefault = 0\n";
+    let kits = temp_dir("structure_option");
+    let dir = make_kit(&kits, "sop", "sop", "");
+    let load = |fields: &str| {
+        std::fs::write(dir.join("kit.toml"), format!("{base}{fields}")).unwrap();
+        let mut state = KitState::default();
+        state.enabled.insert("sop".into());
+        let mut report = kit_import::load(&kit_folder::discover(&kits), &state);
+        assert!(report.problems.is_empty(), "{:?}", report.problems);
+        report.importers.remove(0)
+    };
+    let imp = load(choice);
+    let pick = |v: Option<serde_json::Value>| {
+        let mut o = kit_import::OptionValues::new();
+        if let Some(v) = v {
+            o.insert("content".into(), v);
+        }
+        imp.picks_parts(&o)
+    };
+    assert!(
+        !pick(Some(serde_json::json!(0))),
+        "Geometry imports at once"
+    );
+    assert!(pick(Some(serde_json::json!(1))), "Structure picks parts");
+    assert!(!pick(None), "left out: its default, Geometry");
+    assert!(!pick(Some(serde_json::json!(2))), "unknown choice");
+    assert!(
+        !pick(Some(serde_json::json!(true))),
+        "a choice needs its index"
+    );
+    let check = load(
+        "[[importer.option]]\nkey = \"content\"\nlabel = \"Content\"\nkind = \"check\"\ndefault = true\n",
+    );
+    let values = |v| kit_import::OptionValues::from_iter([("content".to_string(), v)]);
+    assert!(check.picks_parts(&kit_import::OptionValues::new()));
+    assert!(check.picks_parts(&values(serde_json::json!(true))));
+    assert!(!check.picks_parts(&values(serde_json::json!(false))));
+    assert!(!check.picks_parts(&values(serde_json::json!(1))));
+    // Without structure_option the panel always opens; without
+    // structure never.
+    let always = KitImporter {
+        structure_option: None,
+        ..imp.clone()
+    };
+    assert!(always.picks_parts(&kit_import::OptionValues::new()));
+    let never = KitImporter {
+        structure: false,
+        ..imp.clone()
+    };
+    assert!(!never.picks_parts(&kit_import::OptionValues::new()));
+    // It must name a check or choice, and needs structure = true.
+    let number = choice.replace("kind = \"choice\"", "kind = \"number\"");
+    let e = KitManifest::parse(&format!("{base}{number}")).unwrap_err();
+    assert!(e.contains("check or choice"), "{e}");
+    let missing = base.replace(
+        "structure_option = \"content\"",
+        "structure_option = \"missing\"",
+    );
+    assert!(
+        KitManifest::parse(&format!("{missing}{choice}"))
+            .unwrap_err()
+            .contains("missing")
+    );
+    let unstructured = base.replace("structure = true\n", "");
+    let e = KitManifest::parse(&format!("{unstructured}{choice}")).unwrap_err();
+    assert!(e.contains("needs structure"), "{e}");
+    std::fs::remove_dir_all(kits).unwrap();
+}
+
+#[test]
+fn structure_option_requires_api_two() {
+    let base = manifest("api", "api", "h");
+    let fields = "[[importer.option]]\nkey = \"parts\"\nlabel = \"Pick Parts\"\nkind = \"check\"";
+    let text = base.replace(
+        "[importer.helper]",
+        "structure = true\nstructure_option = \"parts\"\n[importer.helper]",
+    );
+    let error = KitManifest::parse(&format!("{text}{fields}")).unwrap_err();
+    assert!(
+        error.contains("structure_option") && error.contains("api_version = 2"),
+        "{error}"
+    );
 }
 
 #[cfg(unix)]

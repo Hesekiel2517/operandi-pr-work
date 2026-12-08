@@ -101,6 +101,9 @@ impl Editor {
         if let Command::SetMaterial(assignment) = &cmd {
             return self.set_material(assignment.clone()).map(|()| None);
         }
+        if let Command::RenameMaterial { old, new } = &cmd {
+            return self.rename_material(old, new).map(|()| None);
+        }
         if let Command::ShaderTree(edit) = &cmd {
             return self.edit_shader_tree(edit.clone()).map(|()| None);
         }

@@ -852,8 +852,8 @@ type icons and names; the selected rows darker with names in accent.
   Change (the maintainer, 2026-11-23): dragging a tab sideways **within its
   own tab row** reorders it at any time, outside UI build mode. Dragging a
   tab **out** of its row (to dock or float it) still needs UI build mode,
-  like every other panel move. Tool tabs (Create, Select…) are not
-  reorderable.
+  like every other panel move. Tool tabs (Create, Select…) reorder within their own
+  vertical strip under TMB-41.
   Change (the maintainer, 2026-11-29; may be revisited): tabs can leave
   their panel **outside UI build mode**. Dragging a tab out of its tab row
   and releasing it outside the panel floats that tab as its own window. A
@@ -1228,7 +1228,11 @@ TMB-32, TMB-43..45.
   the popover is skipped. Picking a tool never switches tabs to bring it
   forward.
 - TMB-41 (step 3) replaces the 2026-11-23 rule that tool tabs keep a fixed
-  order.
+  order. Built (#208, provisional where the build spec wasn't at hand):
+  drag a tab along the strip, in or out of UI build mode, and a line
+  marks where it lands; a plain click still opens it. The order is kept
+  per tool set, app-wide (the layouts' state file, not each layout), and
+  Ctrl+Tab follows it. A tab's menu has Reset Tab Order.
 
 ### Builder rule where the reference is silent
 - **UIC-209** A missing panel kind shows an empty named panel; an unknown

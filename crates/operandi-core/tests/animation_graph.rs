@@ -365,3 +365,58 @@ fn ge83_envelopes_save_and_apply() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn linked_offsets_deduplicate_siblings_and_roll_back_on_error() {
+    let (mut e, id) = ball();
+    let y = ChannelKey::new(id, "pos.Y");
+    let time = e.scene.animation.channels[&y].curve.keys[1].time;
+    let x = ChannelKey::new(y.item, "pos.X");
+    let z = ChannelKey::new(y.item, "pos.Z");
+    for channel in [&x, &z] {
+        ok(
+            &mut e,
+            &format!(
+                "operandi.key.add channel:{} frame:12 value:1",
+                channel.text()
+            ),
+        );
+    }
+    ok(
+        &mut e,
+        &format!("operandi.key.select keys:{}@12,{}@12", x.text(), y.text()),
+    );
+    let targets = e.offset_targets(true);
+    assert_eq!(targets.len(), 3);
+    assert!(targets[&x][&time] && targets[&y][&time]);
+    assert_eq!(targets[&z].iter().collect::<Vec<_>>(), [(&time, &false)]);
+
+    let before = e.anim.selected_keys.clone();
+    let steps = e.history.undo.len();
+    e.scene.animation.channels.get_mut(&y).unwrap().curve.keys[1].value = f64::MAX;
+    let curves = e.scene.animation.channels.clone();
+    assert!(e.offset_keys(time, f64::MAX, true).is_err());
+    assert_eq!(e.scene.animation.channels, curves);
+    assert_eq!(e.anim.selected_keys, before);
+    assert_eq!(e.history.undo.len(), steps);
+}
+
+#[test]
+fn a_rejected_handle_edit_keeps_the_original_preview() {
+    let (mut e, id) = ball();
+    let channel = ChannelKey::new(id, "pos.Y");
+    let curve = e.scene.animation.channels[&channel].curve.clone();
+    let rate = e.scene.time.rate;
+    let time = animation::at_frames(rate, 12.);
+    for (slope, weight) in [(f64::MAX, None), (1., Some(0.))] {
+        assert_eq!(
+            anim_graph::handle_preview(&curve, time, false, slope, weight, rate),
+            curve
+        );
+        assert!(
+            e.set_key_handles(false, Some(slope * rate.as_f64()), weight)
+                .is_err()
+        );
+        assert_eq!(e.scene.animation.channels[&channel].curve, curve);
+    }
+}

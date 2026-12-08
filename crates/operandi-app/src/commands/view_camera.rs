@@ -61,6 +61,9 @@ impl Operandi {
     /// The answer to `line` when it is an app query a script may ask.
     pub(crate) fn app_query(&self, line: &str) -> Option<String> {
         let name = line.split_whitespace().next()?;
+        if name.eq_ignore_ascii_case(crate::window_layout::tool_tab_order::COMMAND) {
+            return self.tab_order_query(line.trim_start().get(name.len()..)?);
+        }
         (name == VIEW_CAMERA).then(|| view_camera(&self.camera, self.viewport_rect).to_string())
     }
 }

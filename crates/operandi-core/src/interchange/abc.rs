@@ -1,6 +1,7 @@
 //! Alembic (.abc) through the Alembic library (BSD-3-Clause), in the
 //! `operandi-alembic` crate. Read: every polygon and subdivision mesh at its
-//! first sample, transforms baked in, the `uv` parameter as Texture. Written:
+//! first sample, transforms baked in, the `uv` parameter as Texture and the
+//! `N` parameter as the imported normal map (as OBJ `vn`, OI-14..20). Written:
 //! one polygon mesh per visible item, world space, with Texture UVs. Ogawa
 //! archives only; Alembic has no unit, so numbers are metres, Y up.
 //! Animation, curves, points, cameras and materials are not read or written.
@@ -39,6 +40,14 @@ pub(super) fn read(path: &Path, stem: &str) -> Result<Vec<RawMesh>> {
                     .map(|t| DVec2::new(t[0] as f64, t[1] as f64))
                     .collect()
             });
+            // One per corner, in `faces` order (`RawMesh::corner_normals`).
+            if let Some(normals) = &m.normals {
+                raw.corner_normals.extend(
+                    normals[at..at + n]
+                        .iter()
+                        .map(|v| crate::CornerNormal::new(DVec3::from_array(v.map(f64::from)))),
+                );
+            }
             raw.faces.push(RawFace {
                 vertices,
                 uv,

@@ -193,7 +193,12 @@ impl Operandi {
         }
         let tool = self.editor.session.live.as_ref().map(|l| l.tool);
         let kind = scrub::Kind::for_field(key, unit, tool);
-        let parse = |t: &String| numeric::parse_quantity(t, kind.quantity()).ok();
+        let quantity = if crate::live_fields::scale_factor_field(self, key) {
+            numeric::Quantity::ScaleFactor
+        } else {
+            kind.quantity()
+        };
+        let parse = |t: &String| numeric::parse_quantity(t, quantity).ok();
         let Some(typed) = self.fields.get(key).and_then(parse) else {
             return;
         };

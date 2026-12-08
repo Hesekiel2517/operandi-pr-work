@@ -75,6 +75,37 @@ fn edit(a: &mut Operandi, ctx: &Context, how: Edit, field: &str, new: &str) {
     assert!(a.field_errors.is_empty(), "{field}: {:?}", a.field_errors);
 }
 
+#[test]
+fn vertices_scaled_to_zero_by_typed_percent_keep_cube_topology() {
+    let ctx = context();
+    let mut a = crate::tests::box_app();
+    a.run(Command::Mode(Mode::Vertex));
+    let before = a.editor.scene.active().unwrap().mesh.clone();
+    let selected = before.faces[0].vertices[..3].to_vec();
+    a.editor.scene.selection.vertices = selected.clone().into();
+    a.run(Command::ActionContext(ActionContext {
+        center: CenterMode::Selection,
+        axis: AxisOrientation::World,
+    }));
+    a.activate(Tool::Scale);
+    a.link_modes
+        .insert("delta".into(), crate::link_mode::LinkMode::Copy);
+    edit(&mut a, &ctx, Edit::Enter, "delta0", "0%");
+    let live = a.editor.session.live.as_ref().unwrap();
+    assert_eq!(live.params.delta, DVec3::ZERO, "{}", a.status);
+    let center = live.action_frame.unwrap().center;
+    let preview = a.editor.scene.active().unwrap().mesh.clone();
+    a.run(Command::Drop);
+    let after = &a.editor.scene.active().unwrap().mesh;
+    assert_eq!(after.vertices.len(), before.vertices.len());
+    assert_eq!(after.faces, before.faces);
+    assert_eq!(*after, preview);
+    for point in selected {
+        assert!(after.vertices[point as usize].distance(center) < 1e-12);
+    }
+    assert_eq!(a.editor.scene.selection.vertices.len(), 3);
+}
+
 fn drag(a: &mut Operandi, ctx: &Context, from: Pos2, to: Pos2) {
     frame(a, ctx, vec![Event::PointerMoved(from)]);
     frame(a, ctx, vec![pointer(from, true, Modifiers::NONE)]);

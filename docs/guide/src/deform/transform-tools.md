@@ -12,13 +12,15 @@
 
 **Scale**'s centre handle (the large circle in a 3D view, the centre square in a UV view) resizes evenly: drag right or up to enlarge, left or down to shrink.
 
+In component modes, scaling to zero keeps every point and polygon. Points can share a single spot, and polygons can flatten to zero area. A click on a stack of points selects one point. Middle-drag a lasso around the spot to select all the points there.
+
 ## Properties
 
 | Name | What it does | Default |
 |---|---|---|
 | **Translate**, **Rotate**, **Scale** | **Transform** only: which parts the tool uses. While one is off its X, Y and Z rows are grey ("Turn on Translate first"), its handles leave the view (Translate: the arrows and plane circles; Rotate: the rings; Scale: the scale boxes) and its fields take no values; turning it off puts its values back to no change. With **Translate** off the centre shows as a pale dot, and dragging there or away from the handles still moves the selection. | On |
-| **Position**, **Rotation**, **Scale Factor** | How far to move, turn or resize along X, Y and Z. | 0 m, 0°, 1 |
-| **Negative Scale** | **Scale** and **Transform**. Off, a scale stops at 0 %: typing −100 % flattens the selection onto the centre and the field reads 0 %. On, it mirrors the points (or the item); mirrored polygons then face the other way. | Off |
+| **Position**, **Rotation**, **Scale Factor** | How far to move, turn or resize along X, Y and Z. For component scaling in a 3D view, you can enter a factor such as 0.5 or a percentage such as 50 %. | 0 m, 0°, 1 |
+| **Negative Scale** | **Scale** and **Transform**. Off, a component scale stops at zero. On, negative factors mirror the points or items, and mirrored polygons face the other way. Item scale requires a nonzero factor. | Off |
 | **Slip UVs** | Moved points take the UVs the surface had where they land, so the texture stays where it was while the mesh slides under it. Only movement along the surface counts, and past the edge of the mesh the last polygon's UVs carry on. Every UV map slips. Not in Items mode. | Off |
 
 Some rows show their value in grey until they are measured: **Morph**, **Pivot**, **Position Only** and **Compensation** (items only), **Absolute Handle**, **Absolute Size**, **Haul** and **Transform Normal Maps**.
