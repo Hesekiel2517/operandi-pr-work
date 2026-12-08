@@ -640,7 +640,7 @@ fn edge_loop(p: &Picked, incidence: &LoopIncidence) -> Result<Picks> {
         // Spec: SEL-U05
         return Err("Edge Loop needs a selected edge".into());
     }
-    let walk = |seed: usize| LoopWalk { incidence, edges }.walk(seed);
+    let walk = |seed| incidence.walk_edge(edges, seed);
     Ok(if selected.len() == 1 {
         let Some(reached) = walk(ordered[0]) else {
             // Spec: SEL-U05
@@ -1138,7 +1138,7 @@ pub(crate) struct LoopIncidence {
     vertex_edges: Vec<Vec<usize>>,
 }
 impl LoopIncidence {
-    fn new(mesh: &crate::Mesh, edges: &[(u32, u32)]) -> Self {
+    pub(crate) fn new(mesh: &crate::Mesh, edges: &[(u32, u32)]) -> Self {
         let mut edge_faces = vec![Vec::new(); edges.len()];
         let mut vertex_edges = vec![Vec::new(); mesh.vertices.len()];
         for (i, &(a, b)) in edges.iter().enumerate() {
@@ -1165,6 +1165,15 @@ impl LoopIncidence {
             edge_faces,
             vertex_edges,
         }
+    }
+
+    /// The Loop walk of one edge, in the same index order as the Loop command.
+    pub(crate) fn walk_edge(&self, edges: &[(u32, u32)], seed: usize) -> Option<BTreeSet<usize>> {
+        LoopWalk {
+            incidence: self,
+            edges,
+        }
+        .walk(seed)
     }
 
     /// The polygon on the other side of `edge` from `face`, when exactly two

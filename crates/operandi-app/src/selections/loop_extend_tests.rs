@@ -105,3 +105,59 @@ fn the_select_menu_runs_add_next_and_previous_loop() {
     let menu = include_str!("../../assets/forms/menu.select.json");
     assert!(menu.contains("\"Add Next Loop\"") && menu.contains("\"Add Previous Loop\""));
 }
+
+#[test]
+fn additive_select_loop_script_and_record_replay_the_same_band() {
+    let ctx = Context::default();
+    let (mut a, band) = sphere_band(&ctx);
+    let mut probe = a.editor.clone();
+    probe
+        .dispatch(Command::Selection(SelectionOperation::AddNextLoop))
+        .unwrap();
+    let expected = probe.scene.selection.faces.clone();
+
+    a.execute("select.loop additive:true direction:next");
+    assert_eq!(a.editor.scene.selection.faces, expected, "{}", a.status);
+    a.execute("select.loop \"prev\" 1");
+    assert_eq!(a.editor.scene.selection.faces, band, "{}", a.status);
+
+    assert_eq!(
+        operandi_core::command_record::canonical_line("Add Next Loop"),
+        "select.loop next additive:true"
+    );
+    a.execute("select.loop next additive:true");
+    assert_eq!(a.editor.scene.selection.faces, expected, "{}", a.status);
+}
+
+#[test]
+fn loop_band_state_matches_context_and_keeps_a_dragged_move() {
+    let ctx = Context::default();
+    let (mut a, band) = sphere_band(&ctx);
+    for mode in [Mode::Item, Mode::Vertex] {
+        a.run(Command::Mode(mode));
+        for line in ["Add Next Loop", "Add Previous Loop"] {
+            assert!(a.line_state(line).unwrap().unavailable.is_some());
+            assert!(!crate::input::available(line, mode, false));
+        }
+    }
+
+    a.run(Command::Mode(Mode::Polygon));
+    a.editor.scene.selection.faces = band.clone().into();
+    a.activate(Tool::Move);
+    let mut params = a.editor.session.live.as_ref().unwrap().params.clone();
+    params.delta = glam::DVec3::new(0., 0.5, 0.);
+    a.run(Command::Preview(params));
+    assert!(a.line_state("Add Next Loop").unwrap().unavailable.is_none());
+    tap(&mut a, &ctx, Key::ArrowRight);
+    assert_eq!(
+        a.editor.scene.selection.faces.len(),
+        2 * band.len(),
+        "{}",
+        a.status
+    );
+    assert_eq!(a.editor.session.live.as_ref().unwrap().tool, Tool::Move);
+    assert_eq!(
+        a.editor.session.live.as_ref().unwrap().params.delta,
+        glam::DVec3::ZERO
+    );
+}

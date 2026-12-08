@@ -20,7 +20,8 @@
 
 use crate::symmetry::{match_tolerance, nearest, topology_counterparts};
 use crate::{Mode, Result, Scene, SelectionOperation, Symmetry};
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
+use std::hash::Hash;
 
 /// The commands that read the picks as ordered seeds (SYM-LOOP-04).
 pub fn reads_seeds(operation: SelectionOperation) -> bool {
@@ -117,9 +118,40 @@ impl Scene {
         }
         probe.selection_operation(operation)?;
         probe.select_symmetrical(symmetry)?;
+        if matches!(
+            operation,
+            SelectionOperation::AddNextLoop | SelectionOperation::AddPreviousLoop
+        ) {
+            // Band growth keeps the original picks, including their
+            // mirrors, ahead of the loops this press added.
+            match s.mode {
+                Mode::Edge => {
+                    probe.selection.edges = extend_in_pick_order(&s.edges, &probe.selection.edges);
+                }
+                Mode::Polygon => {
+                    probe.selection.faces = extend_in_pick_order(&s.faces, &probe.selection.faces);
+                }
+                _ => {}
+            }
+            self.check_loop_band_protection(&probe.selection)?;
+        }
         self.selection = probe.selection;
         Ok(())
     }
+}
+
+fn extend_in_pick_order<T: Copy + Eq + Hash>(
+    before: &[T],
+    after: &[T],
+) -> crate::selections::shared_list::SharedList<T> {
+    let kept: HashSet<_> = after.iter().copied().collect();
+    let previous: HashSet<_> = before.iter().copied().collect();
+    before
+        .iter()
+        .filter(|entry| kept.contains(entry))
+        .chain(after.iter().filter(|entry| !previous.contains(entry)))
+        .copied()
+        .collect()
 }
 
 /// SYM-LOOP-01/02: the picks that count, in pick order. A pick is set aside

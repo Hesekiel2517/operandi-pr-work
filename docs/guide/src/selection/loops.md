@@ -28,9 +28,11 @@ Select a polygon or edge loop, then press **Shift+Right Arrow** or **Shift+Left 
 The other key takes loops back: after a few **Shift+Right Arrow** presses, each **Shift+Left Arrow** removes the outermost loop added, until only the first loop is left. Press it again and the band grows on its own side, which **Shift+Right Arrow** then takes back the same way.
 
 - **Add Next Loop** grows on the side **Next Loop** steps to, and **Add Previous Loop** on the other side. With edges, **Add Previous Loop** goes the opposite way from **Add Next Loop**, even where **Next Loop** and **Previous Loop** both step to the same side.
-- When every loop on that side is already selected, or the next one would cross a triangle or n-gon, Operandi says so and leaves the selection as it was.
-- Points aren't covered yet: use the commands in Polygon or Edge mode.
+- At an open border or when every loop on that side is selected, the band stops growing. It also stops if the next step would cross a triangle or n-gon or select locked or hidden geometry.
+- Use these commands in Polygon or Edge mode.
 - In Item mode, **Shift+Left Arrow** and **Shift+Right Arrow** step the time back and forward one frame instead.
+
+From the command entry or a script, run `select.loop direction:next additive:true` or `select.loop direction:prev additive:true`.
 
 ## Polygon loops from several polygons
 

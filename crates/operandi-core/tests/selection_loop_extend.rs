@@ -156,3 +156,195 @@ fn a_single_polygon_is_refused() {
     assert!(add(&mut e, true).is_err());
     assert_eq!(e.scene.selection.faces, vec![5]);
 }
+
+#[test]
+fn polygon_border_does_not_bounce_inward() {
+    let mut e = grid4();
+    e.scene.selection.mode = Mode::Polygon;
+    let border = vec![3, 7, 11, 15];
+    e.scene.selection.faces = border.clone().into();
+    assert!(add(&mut e, true).unwrap_err().contains("open border"));
+    assert_eq!(e.scene.selection.faces, border);
+    add(&mut e, false).unwrap();
+    assert_eq!(e.scene.selection.faces, vec![3, 7, 11, 15, 2, 6, 10, 14]);
+    add(&mut e, true).unwrap();
+    assert_eq!(e.scene.selection.faces, border);
+}
+
+#[test]
+fn edge_border_has_one_inward_direction() {
+    let mut e = grid4();
+    e.scene.selection.mode = Mode::Edge;
+    let border = edge_column(0);
+    e.scene.selection.edges = border.clone().into();
+    assert!(add(&mut e, true).is_err());
+    assert_eq!(e.scene.selection.edges, border);
+    add(&mut e, false).unwrap();
+    assert_eq!(sorted(&e.scene.selection.edges[4..]), edge_column(1));
+    add(&mut e, true).unwrap();
+    assert_eq!(e.scene.selection.edges, border);
+}
+
+#[test]
+fn disconnected_second_pick_does_not_redirect_the_polygon_band() {
+    let mut e = grid4();
+    e.scene.selection.mode = Mode::Polygon;
+    let start = vec![2, 0, 6, 10, 14];
+    e.scene.selection.faces = start.clone().into();
+    add(&mut e, true).unwrap();
+    assert_eq!(
+        e.scene.selection.faces,
+        [start.clone(), vec![3, 7, 11, 15]].concat()
+    );
+    add(&mut e, false).unwrap();
+    assert_eq!(e.scene.selection.faces, start);
+}
+
+#[test]
+fn edge_step_refuses_a_non_manifold_crossing() {
+    let mut e = grid4();
+    e.scene.selection.mode = Mode::Edge;
+    let start = edge_column(2);
+    e.scene.selection.edges = start.clone().into();
+    let mesh = &mut e.scene.active_mut().unwrap().mesh;
+    let mut extra = mesh.faces[0].clone();
+    extra.vertices = vec![1, 6, 20];
+    mesh.faces.push(extra);
+    // The native mesh records intentional exceptional edge uses.
+    mesh.attributes
+        .extrude_edge_uses
+        .insert("1:6".into(), vec![[0, 1, 6], [1, 6, 1], [16, 1, 6]]);
+    mesh.validate().unwrap();
+
+    let error = add(&mut e, true).unwrap_err();
+    assert!(error.contains("non-manifold"), "{error}");
+    assert_eq!(e.scene.selection.edges, start);
+}
+
+/// Four loops along and around a torus. The commands only read its topology.
+fn torus4() -> Editor {
+    let mut e = grid4();
+    let mesh = &mut e.scene.active_mut().unwrap().mesh;
+    let point = |row: u32, col: u32| (row % 4) * 4 + col % 4;
+    mesh.vertices = (0..16)
+        .map(|i| {
+            let angle = std::f64::consts::TAU / 4.;
+            let (sin_row, cos_row) = (f64::from(i / 4) * angle).sin_cos();
+            let (sin_col, cos_col) = (f64::from(i % 4) * angle).sin_cos();
+            let radius = 2. + cos_row;
+            DVec3::new(radius * cos_col, radius * sin_col, sin_row)
+        })
+        .collect();
+    for row in 0..4 {
+        for col in 0..4 {
+            mesh.faces[(row * 4 + col) as usize].vertices = vec![
+                point(row, col),
+                point(row, col + 1),
+                point(row + 1, col + 1),
+                point(row + 1, col),
+            ];
+        }
+    }
+    e
+}
+
+#[test]
+fn a_closed_polygon_band_keeps_its_direction_after_reopen() {
+    for next in [true, false] {
+        let mut e = torus4();
+        column_x2(&mut e);
+        add(&mut e, next).unwrap();
+        add(&mut e, next).unwrap();
+        let before_last = e.scene.selection.faces.clone();
+        add(&mut e, next).unwrap();
+        let full = e.scene.selection.faces.clone();
+        assert_eq!(full.len(), 16);
+
+        let saved = persistence::encode(&e.scene).unwrap();
+        e.scene = persistence::decode(&saved).unwrap();
+        assert!(add(&mut e, next).is_err());
+        assert_eq!(e.scene.selection.faces, full);
+        add(&mut e, !next).unwrap();
+        assert_eq!(e.scene.selection.faces, before_last);
+    }
+}
+
+#[test]
+fn a_closed_edge_band_unstacks_from_the_last_added_loop() {
+    let mut e = torus4();
+    e.scene.selection.mode = Mode::Edge;
+    e.scene.selection.edges = vec![(2, 6), (6, 10), (10, 14), (2, 14)].into();
+    add(&mut e, true).unwrap();
+    add(&mut e, true).unwrap();
+    let before_last = e.scene.selection.edges.clone();
+    add(&mut e, true).unwrap();
+    let full = e.scene.selection.edges.clone();
+    assert_eq!(full.len(), 16);
+
+    assert!(add(&mut e, true).is_err());
+    assert_eq!(e.scene.selection.edges, full);
+    add(&mut e, false).unwrap();
+    assert_eq!(e.scene.selection.edges, before_last);
+}
+
+#[test]
+fn growing_and_unstacking_preserves_the_order_of_mirrored_picks() {
+    let mut e = grid4();
+    column_x2(&mut e);
+    let symmetry = Symmetry {
+        offset: 2.,
+        ..Symmetry::x()
+    };
+    e.dispatch(Command::Symmetry(symmetry)).unwrap();
+    e.dispatch(Command::SelectSymmetrical).unwrap();
+    let start = e.scene.selection.faces.clone();
+    assert_eq!(start.len(), 8);
+
+    add(&mut e, true).unwrap();
+    assert_eq!(e.scene.selection.faces.len(), 16);
+    assert_eq!(&e.scene.selection.faces[..start.len()], &start[..]);
+    add(&mut e, false).unwrap();
+    assert_eq!(e.scene.selection.faces, start);
+}
+
+#[test]
+fn a_hidden_polygon_refuses_growth_without_leaving_a_partial_band() {
+    let mut e = grid4();
+    column_x2(&mut e);
+    e.scene
+        .active_mut()
+        .unwrap()
+        .elements
+        .hidden
+        .faces
+        .insert(7);
+    let start = e.scene.selection.clone();
+    let undo = e.history.undo.len();
+    assert!(add(&mut e, true).unwrap_err().contains("hidden geometry"));
+    assert_eq!(e.scene.selection, start);
+    assert_eq!(e.history.undo.len(), undo);
+    add(&mut e, false).unwrap();
+    assert_eq!(e.scene.selection.faces.len(), 8);
+}
+
+#[test]
+fn a_locked_mirrored_edge_refuses_growth_on_both_sides() {
+    let mut e = grid4();
+    let symmetry = Symmetry {
+        offset: 2.,
+        ..Symmetry::x()
+    };
+    e.dispatch(Command::Symmetry(symmetry)).unwrap();
+    e.scene.selection.mode = Mode::Edge;
+    e.scene.selection.edges = edge_column(2).into();
+    e.scene
+        .active_mut()
+        .unwrap()
+        .elements
+        .locked
+        .edges
+        .insert((3, 8));
+    let start = e.scene.selection.clone();
+    assert!(add(&mut e, true).unwrap_err().contains("locked"));
+    assert_eq!(e.scene.selection, start);
+}

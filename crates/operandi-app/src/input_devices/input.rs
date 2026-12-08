@@ -1241,6 +1241,9 @@ pub fn keeps_transform(action: &str) -> bool {
 
 pub fn available(action: &str, mode: operandi_core::Mode, live: bool) -> bool {
     match action {
+        "Add Next Loop" | "Add Previous Loop" => {
+            matches!(mode, operandi_core::Mode::Polygon | operandi_core::Mode::Edge)
+        }
         "Grow"
         | "Shrink"
         | "Loop"
@@ -1258,8 +1261,6 @@ pub fn available(action: &str, mode: operandi_core::Mode, live: bool) -> bool {
         | "Select Between"
         | "Next Loop"
         | "Previous Loop"
-        | "Add Next Loop"
-        | "Add Previous Loop"
         // UIC-307: with a tool on too (the maintainer, 2026-12-05). The
         // command settles the tool's work and starts it again, as the
         // menus and buttons for these do.

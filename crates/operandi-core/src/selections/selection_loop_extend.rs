@@ -20,9 +20,11 @@
 //! (the one plain Next crosses) and the Previous side across the other
 //! one, each then crossing quads away from the first loop. Points aren't
 //! covered yet.
+use super::element_state::Protection;
+use crate::selection::LoopIncidence;
 use crate::selection_neighbour_loop as neighbour;
 use crate::topology_cache::PointFaces;
-use crate::{Mesh, Mode, Result, Scene, SelectionOperation};
+use crate::{Mesh, Mode, Result, Scene, Selection};
 use std::collections::HashSet;
 use std::hash::Hash;
 
@@ -33,160 +35,218 @@ const SIDE_FULL: &str = "Every loop on that side is already selected";
 const NOT_QUAD: &str =
     "Add Next/Previous Loop stops at a pole: the polygon beside this loop isn't a quad";
 
+type Edge = (u32, u32);
+
 /// One side of the band, stepping out from the first loop.
 struct Side<T> {
-    /// The loops on this side already wholly selected, innermost first.
-    stacked: Vec<Vec<T>>,
-    /// The unselected part of the first loop beyond them, or why there is
-    /// none (an open border, a pole, every loop already selected).
+    first: Vec<T>,
+    outer: Vec<T>,
+    wrapped: bool,
     beyond: Result<Vec<T>>,
 }
 
 impl Scene {
-    /// Add Next Loop (`next`) or Add Previous Loop on the active mesh, in
-    /// Polygons or Edges mode: takes back the other side's outermost loop
-    /// when that side has grown, else adds this side's next loop after the
-    /// selection, in loop order. A refusal leaves the selection as it was.
+    /// Extend or unstack the band on the active mesh. Errors leave the
+    /// selection intact.
     pub(crate) fn add_neighbour_loop(&mut self, next: bool) -> Result<()> {
+        let mesh = &self.active().ok_or("Select a visible mesh")?.mesh;
+        let mut result = self.selection.clone();
         match self.selection.mode {
             Mode::Polygon => {
                 let picked = self.selection.faces.to_vec();
-                let [this, other] = [next, !next].map(|side| self.polygon_side(&picked, side));
-                self.selection.faces = step_band(picked, this?, other?)?.into();
+                result.faces = polygon_band(mesh, picked, next)?.into();
             }
             Mode::Edge => {
                 let picked = self.selection.edges.to_vec();
-                let [this, other] = [next, !next].map(|side| self.edge_side(&picked, side));
-                self.selection.edges = step_band(picked, this?, other?)?.into();
+                result.edges = edge_band(mesh, picked, next)?.into();
             }
             _ => return Err("Add Next/Previous Loop works on polygon and edge loops".into()),
         }
+        self.check_loop_band_protection(&result)?;
+        self.selection = result;
         Ok(())
     }
 
-    /// The polygon band's `next` (or Previous) side.
-    fn polygon_side(&self, picked: &[u32], next: bool) -> Result<Side<u32>> {
-        let [first, second, ..] = picked[..] else {
-            return Err(NEEDS_POLYGON_LOOP.into());
+    /// The normal protection filter would leave a partial loop that the
+    /// next press could neither extend nor unstack. Refuse the whole step.
+    pub(super) fn check_loop_band_protection(&self, result: &Selection) -> Result<()> {
+        let item = self.active().ok_or("Select a visible mesh")?;
+        let Some(protection) = Protection::of(&item.mesh, &item.elements) else {
+            return Ok(());
         };
-        let selected: HashSet<u32> = picked.iter().copied().collect();
-        // The first loop: the loop through the first two picks, kept to
-        // the selected polygons in pick order, so it steps exactly as
-        // plain Next / Previous Loop would from it.
-        let mut probe = self.clone();
-        probe.selection.faces = vec![first, second].into();
-        probe
-            .selection_operation(SelectionOperation::Loop)
-            .map_err(|_| NEEDS_POLYGON_LOOP)?;
-        let on_loop: HashSet<u32> = probe.selection.faces.iter().copied().collect();
-        let seed: Vec<usize> = picked
-            .iter()
-            .filter(|f| on_loop.contains(f))
-            .map(|&f| f as usize)
-            .collect();
-        let mesh = &self.active().ok_or("Select a visible mesh")?.mesh;
-        let mut stacked = Vec::new();
-        let mut current = seed.clone();
-        // The first loop and the loops stacked so far: a step at an open
-        // border bounces back (Next / Previous Loop's rule), onto one of
-        // them, which ends the side.
-        let mut passed: HashSet<usize> = seed.iter().copied().collect();
-        // Each step moves one loop further out; a band can't hold more
-        // loops than the mesh has polygons.
-        for _ in 0..=mesh.faces.len() {
-            let stepped = match neighbour::polygons(mesh, &current, next) {
-                Ok(stepped) => stepped,
-                Err(e) => {
-                    return Ok(Side {
-                        stacked,
-                        beyond: Err(e),
-                    });
-                }
-            };
-            let as_tags: Vec<u32> = stepped.iter().map(|&f| f as u32).collect();
-            if stepped.iter().all(|f| passed.contains(f)) {
-                break;
-            }
-            if !as_tags.iter().all(|f| selected.contains(f)) {
-                let beyond = as_tags.into_iter().filter(|f| !selected.contains(f));
-                return Ok(Side {
-                    stacked,
-                    beyond: Ok(beyond.collect()),
-                });
-            }
-            passed.extend(stepped.iter().copied());
-            stacked.push(as_tags);
-            current = stepped;
+        let blocked = match result.mode {
+            Mode::Polygon => added_is_blocked(&self.selection.faces, &result.faces, |face| {
+                protection.face_blocked(face)
+            }),
+            Mode::Edge => added_is_blocked(&self.selection.edges, &result.edges, |(a, b)| {
+                protection.edge_blocked(a, b)
+            }),
+            _ => false,
+        };
+        if blocked {
+            return Err("Add Next/Previous Loop reached locked or hidden geometry".into());
         }
-        Ok(Side {
-            stacked,
-            beyond: Err(SIDE_FULL.into()),
-        })
-    }
-
-    /// The edge band's `next` (or Previous) side.
-    fn edge_side(&self, picked: &[(u32, u32)], next: bool) -> Result<Side<(u32, u32)>> {
-        let &seed = picked.first().ok_or(NEEDS_EDGE)?;
-        let selected: HashSet<(u32, u32)> = picked.iter().copied().collect();
-        let mesh = &self.active().ok_or("Select a visible mesh")?.mesh;
-        let faces = mesh.point_faces();
-        let mut face = start_face(mesh, &faces, seed, next)?;
-        let mut edge = seed;
-        let mut stacked = Vec::new();
-        // One probe, reused for every loop walked.
-        let mut probe = self.clone();
-        for _ in 0..=mesh.faces.len() {
-            let opposite = match opposite_edge(mesh, face, edge) {
-                Ok(opposite) => opposite,
-                Err(e) => {
-                    return Ok(Side {
-                        stacked,
-                        beyond: Err(e),
-                    });
-                }
-            };
-            if opposite == seed {
-                break;
-            }
-            probe.selection.edges = vec![opposite].into();
-            let walked: Vec<(u32, u32)> = match probe.selection_operation(SelectionOperation::Loop)
-            {
-                Ok(()) => probe.selection.edges.to_vec(),
-                Err(_) => vec![opposite],
-            };
-            if !walked.iter().all(|e| selected.contains(e)) {
-                let beyond = walked.into_iter().filter(|e| !selected.contains(e));
-                return Ok(Side {
-                    stacked,
-                    beyond: Ok(beyond.collect()),
-                });
-            }
-            stacked.push(walked);
-            let Some(further) = faces_on(mesh, &faces, opposite)
-                .into_iter()
-                .find(|&f| f != face)
-            else {
-                break;
-            };
-            (edge, face) = (opposite, further);
-        }
-        Ok(Side {
-            stacked,
-            beyond: Err(SIDE_FULL.into()),
-        })
+        Ok(())
     }
 }
 
-/// The selection after one press: without the `other` side's outermost
-/// loop when that side has grown, else with `this` side's next loop added.
-fn step_band<T: Copy + Eq + Hash>(picked: Vec<T>, this: Side<T>, other: Side<T>) -> Result<Vec<T>> {
-    if let Some(outer) = other.stacked.last() {
-        let outer: HashSet<T> = outer.iter().copied().collect();
-        return Ok(picked.into_iter().filter(|c| !outer.contains(c)).collect());
+fn added_is_blocked<T: Copy + Eq + Hash>(
+    before: &[T],
+    after: &[T],
+    blocked: impl Fn(T) -> bool,
+) -> bool {
+    let before: HashSet<_> = before.iter().copied().collect();
+    after
+        .iter()
+        .copied()
+        .any(|entry| !before.contains(&entry) && blocked(entry))
+}
+
+fn polygon_band(mesh: &Mesh, picked: Vec<u32>, next: bool) -> Result<Vec<u32>> {
+    let [first, rest @ ..] = picked.as_slice() else {
+        return Err(NEEDS_POLYGON_LOOP.into());
+    };
+    let edges = mesh.edges();
+    let incidence = LoopIncidence::new(mesh, &edges);
+    let first = *first as usize;
+    let adjacent: HashSet<usize> = incidence.faces[first]
+        .iter()
+        .filter_map(|&edge| incidence.across(edge, first))
+        .collect();
+    let second = rest
+        .iter()
+        .map(|&f| f as usize)
+        .find(|f| adjacent.contains(f))
+        .ok_or(NEEDS_POLYGON_LOOP)?;
+    // Use the same direction seed as plain Next / Previous: the earliest
+    // picked neighbour of the first polygon.
+    let on_loop: HashSet<usize> =
+        crate::selection_polygon_loop::polygon_loops(&incidence, &[first, second])?
+            .into_iter()
+            .collect();
+    let seed: Vec<_> = picked
+        .iter()
+        .copied()
+        .filter(|&f| on_loop.contains(&(f as usize)))
+        .collect();
+    let selected = picked.iter().copied().collect();
+    let [this, other] = [next, !next].map(|side| {
+        walk_side(&seed, &selected, |current| {
+            let ordered: Vec<_> = current.iter().map(|&f| f as usize).collect();
+            Ok(neighbour::outward_polygons(mesh, &ordered, side)?
+                .into_iter()
+                .map(|f| f as u32)
+                .collect())
+        })
+    });
+    step_band(picked, this, other)
+}
+
+fn edge_band(mesh: &Mesh, picked: Vec<Edge>, next: bool) -> Result<Vec<Edge>> {
+    let &anchor = picked.first().ok_or(NEEDS_EDGE)?;
+    let faces = mesh.point_faces();
+    let starts = start_faces(mesh, &faces, anchor)?;
+    let edges = mesh.edges();
+    let incidence = LoopIncidence::new(mesh, &edges);
+    let walk = |edge: Edge| -> Result<Vec<Edge>> {
+        let index = edges.binary_search(&edge).map_err(|_| NEEDS_EDGE)?;
+        let loop_edges = incidence
+            .walk_edge(&edges, index)
+            .ok_or("Add Next/Previous Loop reached an ambiguous edge loop")?;
+        Ok(loop_edges.into_iter().map(|i| edges[i]).collect())
+    };
+    let seed = walk(anchor)?;
+    let selected = picked.iter().copied().collect();
+    let [this, other] = [next, !next].map(|side| {
+        let mut face = starts[usize::from(!side)];
+        let mut edge = anchor;
+        walk_side(&seed, &selected, |_| {
+            let from = face.ok_or(SIDE_FULL)?;
+            let opposite = opposite_edge(mesh, from, edge)?;
+            face = match faces_on(mesh, &faces, opposite).as_slice() {
+                [_] => None,
+                [a, b] => Some(if *a == from { *b } else { *a }),
+                _ => return Err("Add Next/Previous Loop reached a non-manifold edge".into()),
+            };
+            edge = opposite;
+            walk(opposite)
+        })
+    });
+    step_band(picked, this, other)
+}
+
+fn walk_side<T: Copy + Eq + Hash>(
+    seed: &[T],
+    selected: &HashSet<T>,
+    mut step: impl FnMut(&[T]) -> Result<Vec<T>>,
+) -> Side<T> {
+    let origin: HashSet<T> = seed.iter().copied().collect();
+    let mut passed = origin.clone();
+    let mut side = Side {
+        first: Vec::new(),
+        outer: Vec::new(),
+        wrapped: false,
+        beyond: Err(SIDE_FULL.into()),
+    };
+    loop {
+        let current = if side.outer.is_empty() {
+            seed
+        } else {
+            &side.outer
+        };
+        let walked = match step(current) {
+            Ok(walked) => walked,
+            Err(e) => {
+                side.beyond = Err(e);
+                break;
+            }
+        };
+        if walked.iter().any(|entry| passed.contains(entry)) {
+            side.wrapped =
+                walked.len() == origin.len() && walked.iter().all(|entry| origin.contains(entry));
+            break;
+        }
+        if walked.iter().any(|entry| !selected.contains(entry)) {
+            side.beyond = Ok(walked
+                .into_iter()
+                .filter(|entry| !selected.contains(entry))
+                .collect());
+            break;
+        }
+        if side.first.is_empty() {
+            side.first.clone_from(&walked);
+        }
+        passed.extend(walked.iter().copied());
+        side.outer = walked;
     }
-    let mut grown = picked;
-    grown.extend(this.beyond?);
-    Ok(grown)
+    side
+}
+
+fn step_band<T: Copy + Eq + Hash>(
+    mut picked: Vec<T>,
+    this: Side<T>,
+    other: Side<T>,
+) -> Result<Vec<T>> {
+    // A fully selected closed band reads as a stack in both directions.
+    // Its first added loop is earlier in pick order than the outermost.
+    if this.wrapped && other.wrapped && !this.first.is_empty() && !other.first.is_empty() {
+        let first: HashSet<_> = this.first.iter().collect();
+        let opposite: HashSet<_> = other.first.iter().collect();
+        if picked
+            .iter()
+            .find(|entry| first.contains(entry) || opposite.contains(entry))
+            .is_some_and(|entry| first.contains(entry))
+        {
+            return Err(SIDE_FULL.into());
+        }
+    }
+    if !other.outer.is_empty() {
+        let outer: HashSet<T> = other.outer.into_iter().collect();
+        picked.retain(|entry| !outer.contains(entry));
+    } else {
+        picked.extend(this.beyond?);
+    }
+    Ok(picked)
 }
 
 /// The polygons using edge `(lo, hi)`.
@@ -208,25 +268,21 @@ fn side_of(face: &[u32], edge: (u32, u32)) -> Option<usize> {
     })
 }
 
-/// The polygon a side's first step crosses: for the Next side the one
-/// wound along `seed` from its lower to its higher point (as plain Next
-/// crosses), for the Previous side the other. A border edge has only one
-/// side to cross.
-fn start_face(mesh: &Mesh, faces: &PointFaces, seed: (u32, u32), next: bool) -> Result<usize> {
-    let using = faces_on(mesh, faces, seed);
-    let along = |f: &usize| {
-        let v = &mesh.faces[*f].vertices;
-        side_of(v, seed).is_some_and(|k| v[k] == seed.0)
-    };
-    match using.as_slice() {
-        [only] => Ok(*only),
-        [_, _] => using
-            .iter()
-            .copied()
-            .find(|f| along(f) == next)
-            .ok_or_else(|| "Add Next/Previous Loop needs consistently wound polygons".into()),
-        _ => Err(NEEDS_EDGE.into()),
+/// The polygons on the Next and Previous sides of the anchor edge.
+fn start_faces(mesh: &Mesh, faces: &PointFaces, seed: Edge) -> Result<[Option<usize>; 2]> {
+    let mut starts = [None; 2];
+    for face in faces_on(mesh, faces, seed) {
+        let vertices = &mesh.faces[face].vertices;
+        let side = side_of(vertices, seed).ok_or("Invalid loop incidence")?;
+        let direction = usize::from(vertices[side] != seed.0);
+        if starts[direction].replace(face).is_some() {
+            return Err("Add Next/Previous Loop needs consistently wound manifold polygons".into());
+        }
     }
+    if starts == [None; 2] {
+        return Err(NEEDS_EDGE.into());
+    }
+    Ok(starts)
 }
 
 /// The side of quad `face` opposite `edge`, stored (lower, higher).

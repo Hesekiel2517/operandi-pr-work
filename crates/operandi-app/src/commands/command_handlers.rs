@@ -223,6 +223,12 @@ fn selection_answers(r: &mut Commands) {
         r.answer(name, selection_state)
             .unwrap_or_else(|e| panic!("{e}"));
     }
+    // UIC-223/307: the menu shares the shortcut's component context and
+    // the editor's rules for running a selection command with a tool on.
+    for name in ["Add Next Loop", "Add Previous Loop"] {
+        r.answer(name, loop_band_state)
+            .unwrap_or_else(|e| panic!("{e}"));
+    }
     // Symmetrical also needs Symmetry on, like the Symmetry menu's entry.
     let symmetrical = r
         .find_line("Select Symmetrical")
@@ -248,6 +254,19 @@ fn selection_answers(r: &mut Commands) {
     ];
     for (name, state) in sets {
         r.answer(name, state).unwrap_or_else(|e| panic!("{e}"));
+    }
+}
+
+fn loop_band_state(a: &Operandi, c: &Call<'_>) -> CommandState {
+    if !crate::input::available(c.entry.name, a.editor.scene.selection.mode, false) {
+        return CommandState::unless(Some("Switch to Polygons or Edges mode first"));
+    }
+    if a.editor.selection_keeps_tool() {
+        return CommandState::unless(None);
+    }
+    CommandState {
+        unavailable: a.editor.require_idle().err(),
+        ..CommandState::default()
     }
 }
 
