@@ -1728,6 +1728,13 @@ guesses, not Jason's, so they are listed here too.
   Keep Tangent / Uniform Length / Break; Shift while dragging a handle
   re-links. Not built: Insert mode, Break and Smooth options (BEZ-Q02),
   reversing with F (BEZ-Q03).
+- **BEZ-Q899 (provisional).** For an open Bezier, drag out the first
+  point and add a second, then extend the curve or overlap two grips in Edit.
+  The first drag survives until the second point. The stored cubic uses one
+  handle at each open end. Appending a span mirrors the former endpoint's
+  stored handle for its new side. Overlapping grips are spaced on screen
+  while their world positions stay coincident. Research to confirm the
+  reference's open-end and overlap editing behavior.
 - Sketch: spacing = Precision pixels at the stroke's start (SKT-Q01);
   Curve type fits with Douglas-Peucker within half a spacing; Bezier and
   B-Spline types use the same fitted points (B-Spline adds midpoints up to
@@ -8481,6 +8488,11 @@ CURVE-COMMANDS-2D-SHAPES v1 (CC-xx). Built provisionally as below.
   activation loads nothing. Provisional: with several background curves,
   the first in Items order. Open: EC-30b for polygons joined to the mesh
   (keep CX-Q5's rule).
+- **EC-Q901 (provisional).** Follow Curve and EC-33 use evaluated Mesh
+  Stack curves on other meshes. The active mesh stays at the level being
+  edited. A whole closed sweep from attached polygons builds a separate
+  ring and keeps the source polygons, so the ring's seam has two walls.
+  Research to confirm the procedural picker and attached closed sweeps.
 - **CC-Q3 (Curve Clone)** — the source counts as the first copy: Steps 3
   makes the source plus 2 copies; with Start at Source off the copies
   still skip the first position. Scale Pivot Bottom is the bounding box's

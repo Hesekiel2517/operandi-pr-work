@@ -144,6 +144,23 @@ impl Operandi {
         Some(self.snap_point(at, None, r).unwrap_or(at))
     }
 
+    /// The tool's base scene with background Mesh Stack output. Keep the
+    /// active mesh at the level being edited so its selected element IDs
+    /// agree with EC-33 and a generated preview never becomes its own path.
+    pub(crate) fn path_curve_scene(&self) -> std::borrow::Cow<'_, operandi_core::Scene> {
+        let base = self
+            .editor
+            .session
+            .live
+            .as_ref()
+            .map_or(&self.editor.scene, |l| &l.base);
+        let active = base.active().map(|item| item.id);
+        self.editor
+            .mesh_stack
+            .display_scene(base, active)
+            .map_or(std::borrow::Cow::Borrowed(base), std::borrow::Cow::Owned)
+    }
+
     /// EC-33 (answers EC-Q1): with no path yet, the first click in empty
     /// space takes a curve selected with the polygons, else one in a
     /// background mesh, as the path (Curve, Bezier and B-Spline kinds;
@@ -153,13 +170,8 @@ impl Operandi {
         if !t.curve.points.is_empty() || !t.curve.kind.uses_steps() {
             return false;
         }
-        let base = self
-            .editor
-            .session
-            .live
-            .as_ref()
-            .map_or(&self.editor.scene, |l| &l.base);
-        operandi_core::path_tools::from_curve::click_curve(base).is_some_and(|c| {
+        let scene = self.path_curve_scene();
+        operandi_core::path_tools::from_curve::click_curve(&scene).is_some_and(|c| {
             operandi_core::path_tools::from_curve::copy_shape(&mut t.curve, &c).is_ok()
         })
     }

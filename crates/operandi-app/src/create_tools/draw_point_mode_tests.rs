@@ -240,7 +240,7 @@ fn dpm_t08_shift_middle_click_deletes_the_point_and_all_after() {
             || curve_points(&a, face).len() <= 1
     );
     let t = a.draw.as_ref().unwrap();
-    assert_eq!(t.pending, Some(four()[0]), "{}", a.status);
+    assert_eq!(t.pending, [four()[0]], "{}", a.status);
 }
 
 #[test]
