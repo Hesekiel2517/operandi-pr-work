@@ -28,13 +28,13 @@
 //! footprint on macOS); the card's memory after it; bytes sent to the
 //! card; and bytes written to disk. Draw calls aren't counted yet: the
 //! renderer has no counter (it belongs with the viewport drawing work).
-mod uv_drag;
-
 use super::huge_scene_shapes::{self, Shape};
 use crate::graphics::process_memory::{self, MB, PeakWatch};
 use crate::*;
 use std::collections::BTreeMap;
 use std::time::Instant;
+
+mod uv_drag;
 
 /// The view the frames are drawn at: a common laptop screen's viewport.
 const VIEW: Vec2 = vec2(1440., 900.);
