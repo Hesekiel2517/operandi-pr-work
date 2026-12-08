@@ -25,7 +25,11 @@ impl Operandi {
             .active()
             .and_then(|i| self.editor.scene.world_matrix(i.id).ok())
             .filter(|m| m.determinant().is_finite() && m.determinant() != 0.)
-            .map_or(DMat4::IDENTITY, operandi_core::falloff::own_space)
+            // Handles start in the same translated mesh coordinates used
+            // for weights. Take them back to mesh-local, then into the view.
+            .map_or(DMat4::IDENTITY, |world| {
+                world * operandi_core::falloff::own_space(world).inverse()
+            })
     }
 
     /// The falloff's handle points in world space: Linear Start and End;

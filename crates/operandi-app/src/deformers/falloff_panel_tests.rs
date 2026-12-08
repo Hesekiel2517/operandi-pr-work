@@ -391,6 +391,151 @@ fn change(form: &ToolForm<FalloffP>, p: &mut FalloffP, layer: usize, label: &str
     edit(p, ());
 }
 
+/// Run the button action shown on this layer in Tool Properties.
+fn run_button(app: &mut Operandi, layer: usize, label: &str) {
+    let fields = form(app);
+    let Item::Section { items, .. } = &fields.items[layer] else {
+        panic!("missing falloff section {layer}");
+    };
+    for item in items {
+        if let Item::Wide(button) = item
+            && button.label == label
+            && let ButtonAction::Run(run) = &button.on
+        {
+            run(app);
+            return;
+        }
+    }
+    panic!("missing button {label} on layer {layer}");
+}
+
+#[test]
+fn auto_size_fits_a_selected_mesh_item() {
+    let mut app = box_app();
+    app.run(Command::Mode(Mode::Item));
+    app.editor
+        .scene
+        .active_mut()
+        .unwrap()
+        .transform
+        .translation
+        .x = 8.;
+    app.execute("Falloff Radial");
+    let before = app.editor.spatial_falloff;
+    run_button(&mut app, 0, "Auto Size");
+    let Some(Falloff::Radial(radial)) = app.editor.spatial_falloff else {
+        panic!("{}", app.status);
+    };
+    assert_eq!(radial.center.x, 8., "{}", app.status);
+    assert_eq!(radial.size, DVec3::ONE);
+    app.run(Command::Undo);
+    assert_eq!(app.editor.spatial_falloff, before);
+    app.run(Command::Redo);
+    assert_eq!(app.editor.spatial_falloff, Some(radial.into()));
+}
+
+#[test]
+fn auto_size_places_linear_handles_on_the_transformed_mesh() {
+    let mut app = box_app();
+    app.run(Command::Mode(Mode::Vertex));
+    app.run(Command::ClearSelection);
+    let item = app.editor.scene.active_mut().unwrap();
+    item.transform.translation.x = 8.;
+    item.transform.scale.x = 2.;
+    app.execute("Falloff Linear");
+    run_button(&mut app, 0, "Auto Size X");
+    let xs: Vec<_> = app.falloff_points().iter().map(|p| p.x).collect();
+    assert_eq!(xs, [6., 10.]);
+}
+
+#[test]
+fn auto_size_fitted_selection_survives_the_next_view_drag() {
+    let mut app = box_app();
+    app.run(Command::Mode(Mode::Vertex));
+    let corner = app.editor.scene.active().unwrap().mesh.vertices[0];
+    app.editor.scene.selection.vertices = vec![0].into();
+    app.execute("Falloff Radial");
+    run_button(&mut app, 0, "Auto Size");
+    let fitted = Some(Falloff::Radial(RadialFalloff {
+        center: corner,
+        size: DVec3::ZERO,
+        ..Default::default()
+    }));
+    assert_eq!(app.editor.spatial_falloff, fitted, "{}", app.status);
+
+    let ctx = Context::default();
+    draw(&mut app, &ctx, SIZE, vec![]);
+    let at = app.viewport_rect.left_top() + vec2(120., 120.);
+    let end = at + vec2(80., 0.);
+    draw(&mut app, &ctx, SIZE, vec![Event::PointerMoved(at)]);
+    draw(
+        &mut app,
+        &ctx,
+        SIZE,
+        vec![pointer(at, true, Modifiers::NONE)],
+    );
+    draw(&mut app, &ctx, SIZE, vec![Event::PointerMoved(end)]);
+    draw(
+        &mut app,
+        &ctx,
+        SIZE,
+        vec![pointer(end, false, Modifiers::NONE)],
+    );
+    assert_eq!(app.editor.spatial_falloff, fitted, "{}", app.status);
+    run_button(&mut app, 0, "Draw in View");
+    assert!(app.falloff_draw_ready());
+}
+
+#[test]
+fn auto_size_of_an_added_layer_preserves_the_primary_draw() {
+    let mut app = box_app();
+    app.run(Command::Mode(Mode::Vertex));
+    let corner = app.editor.scene.active().unwrap().mesh.vertices[0];
+    app.editor.scene.selection.vertices = vec![0].into();
+    app.execute("Falloff Linear");
+    let primary = app.editor.spatial_falloff;
+    app.run(Command::AddedFalloffs(vec![(
+        CylinderFalloff::default().into(),
+        MixMode::Add,
+    )]));
+    run_button(&mut app, 1, "Auto Size");
+    let fitted = CylinderFalloff {
+        center: corner,
+        size: DVec3::ZERO,
+        ..Default::default()
+    };
+    assert_eq!(app.editor.added_falloffs, [(fitted.into(), MixMode::Add)]);
+    assert_eq!(app.editor.spatial_falloff, primary);
+    assert!(app.falloff_draw_ready());
+}
+
+#[test]
+fn auto_size_with_an_empty_mesh_preserves_the_falloff_and_pending_draw() {
+    let mut app = Operandi::empty();
+    app.run(Command::NewMesh);
+    app.execute("Falloff Radial");
+    let original = app.editor.spatial_falloff;
+    let mark = app.editor.history_mark();
+    run_button(&mut app, 0, "Auto Size");
+    assert!(app.status.contains("Auto Size"), "{}", app.status);
+    assert_eq!(app.editor.spatial_falloff, original);
+    assert!(app.falloff_draw_ready());
+    assert!(!app.editor.recorded_since(mark));
+}
+
+#[test]
+fn auto_size_when_choosing_cylinder_from_the_falloffs_pie() {
+    let mut app = app_with(Tool::Move);
+    let corner = app.editor.scene.active().unwrap().mesh.vertices[0];
+    app.editor.scene.selection.vertices = vec![0].into();
+    app.execute("Falloff Cylinder");
+    let Some(Falloff::Cylinder(cylinder)) = app.editor.spatial_falloff else {
+        panic!("{}", app.status);
+    };
+    assert_eq!(cylinder.center, corner);
+    assert_eq!(cylinder.size, DVec3::ZERO);
+}
+
 #[test]
 fn stack_buttons_and_mix_choices_publish_to_the_right_layers() {
     let mut app = box_app();

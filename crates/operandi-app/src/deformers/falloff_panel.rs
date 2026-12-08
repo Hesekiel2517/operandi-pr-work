@@ -349,6 +349,33 @@ fn draw_button() -> tf::Button<FalloffP> {
     .tip("The next press in the view sets the falloff's origin; drag to size it")
 }
 
+fn auto_size_layer(app: &mut Operandi, i: usize, axis: Option<usize>) {
+    let Some(mut stack) = FalloffP::of(&app.editor) else {
+        return;
+    };
+    let Some(field) = layer_mut(&mut stack, i) else {
+        return;
+    };
+    let scene = &app.editor.scene;
+    let fitted = match (*field, axis) {
+        (Falloff::Linear(l), Some(a)) => l.auto_size(scene, a).map(Falloff::Linear),
+        (Falloff::Radial(r), None) => r.auto_size(scene).map(Falloff::Radial),
+        (Falloff::Cylinder(c), None) => c.auto_size(scene).map(Falloff::Cylinder),
+        _ => return,
+    };
+    match fitted {
+        Ok(fit) => *field = fit,
+        Err(e) => {
+            app.status = e;
+            return;
+        }
+    }
+    if app.publish_form::<FalloffFields>(stack, vec![]) && i == 0 {
+        // The fit places the primary handles. The next tool drag should use them.
+        app.falloff_draw_armed = false;
+    }
+}
+
 /// FO-40.
 fn linear_rows(i: usize, l: operandi_core::LinearFalloff, rows: &mut LayerRows) {
     let world = || world_check(i);
@@ -386,15 +413,8 @@ fn linear_rows(i: usize, l: operandi_core::LinearFalloff, rows: &mut LayerRows) 
     ));
     for (axis, name) in ["X", "Y", "Z"].into_iter().enumerate() {
         buttons.push(
-            tf::Button::run(format!("Auto Size {name}"), move |app: &mut Operandi| {
-                let Some(Falloff::Linear(l)) = FalloffP::of(&app.editor).map(|p| layer(&p, i))
-                else {
-                    return;
-                };
-                match l.auto_size(&app.editor.scene, axis) {
-                    Ok(sized) => set_layer(app, i, Falloff::Linear(sized)),
-                    Err(e) => app.status = e,
-                }
+            tf::Button::run(format!("Auto Size {name}"), move |app| {
+                auto_size_layer(app, i, Some(axis));
             })
             .tip(format!(
                 "Fit Start and End to the selection's bounds along {name}"
@@ -501,16 +521,8 @@ fn radial_rows(i: usize, r: operandi_core::RadialFalloff, rows: &mut LayerRows) 
         },
     ));
     buttons.push(
-        tf::Button::run("Auto Size", move |app: &mut Operandi| {
-            let Some(Falloff::Radial(r)) = FalloffP::of(&app.editor).map(|p| layer(&p, i)) else {
-                return;
-            };
-            match r.auto_size(&app.editor.scene) {
-                Ok(sized) => set_layer(app, i, Falloff::Radial(sized)),
-                Err(e) => app.status = e,
-            }
-        })
-        .tip("Fit the falloff to the selection's bounds"),
+        tf::Button::run("Auto Size", move |app| auto_size_layer(app, i, None))
+            .tip("Fit the falloff to the selection's bounds"),
     );
     fields.push(world());
     if i == 0 {
@@ -573,16 +585,8 @@ fn cylinder_rows(i: usize, c: CylinderFalloff, rows: &mut LayerRows) {
         .tip("The direction the tube runs; Size along it is unused"),
     );
     buttons.push(
-        tf::Button::run("Auto Size", move |app: &mut Operandi| {
-            let Some(Falloff::Cylinder(c)) = FalloffP::of(&app.editor).map(|p| layer(&p, i)) else {
-                return;
-            };
-            match c.auto_size(&app.editor.scene) {
-                Ok(sized) => set_layer(app, i, Falloff::Cylinder(sized)),
-                Err(e) => app.status = e,
-            }
-        })
-        .tip("Fit the falloff to the selection's bounds"),
+        tf::Button::run("Auto Size", move |app| auto_size_layer(app, i, None))
+            .tip("Fit the falloff to the selection's bounds"),
     );
     fields.push(world());
     if i == 0 {
@@ -1651,7 +1655,7 @@ impl Operandi {
                     }
                 }
                 if next != current {
-                    self.choose_tool_falloff(next.map(|f| fitted_on_choose(&self.editor, f)));
+                    self.choose_tool_falloff(next);
                 }
                 ui.separator();
                 // FO-21, the built types in the spec's order.
@@ -1694,6 +1698,7 @@ impl Operandi {
     }
 
     pub(crate) fn choose_tool_falloff(&mut self, next: Option<Falloff>) {
+        let next = next.map(|f| fitted_on_choose(&self.editor, f));
         let started = self.editor.begin_falloff_edit();
         if self.run_ok(Command::SpatialFalloff(next)) {
             // FO-05/53: drawn kinds wait for a press, Path for clicks.

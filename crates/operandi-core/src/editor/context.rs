@@ -219,7 +219,7 @@ impl Editor {
         if !preset.world
             && let Some(item) = self.scene.active()
         {
-            let m = self.scene.world_to_local(item.id)?;
+            let m = crate::falloff::world_to_own(self.scene.world_to_local(item.id)?);
             top = m.transform_point3(top);
             base = m.transform_point3(base);
         }

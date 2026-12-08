@@ -54,6 +54,19 @@ why. With no tool active, the panel says so and shows nothing else.
 **Ctrl+D** (**Reset Tool Attributes**) puts the active tool's settings back
 to their starting values.
 
+## Fit a falloff to the selection
+
+In the falloff section, click **Auto Size X**, **Auto Size Y** or
+**Auto Size Z** to run a **Linear** falloff from one side of the
+selection to the other. An axis with no depth keeps its current fit.
+For **Radial** or **Cylinder**, click **Auto Size** to place the center
+at the middle of the selection and set each radius to half its extent.
+
+The fit uses your selected points, edges or polygons across the active
+meshes. With no components selected, or in **Item** mode, it uses the
+whole selected meshes. Auto Size fits once. Click it again after changing
+the selection, or click **Draw in View** to place the falloff by hand.
+
 ## Mini Properties
 
 Tap **Space** over the 3D view for **Mini Properties**: a small pop-over
