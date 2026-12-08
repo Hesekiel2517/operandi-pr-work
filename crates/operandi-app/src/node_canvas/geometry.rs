@@ -3,7 +3,7 @@
 use super::model::{BoxId, CanvasModel, PortRef, Side, Wire};
 use super::style::{CanvasStyle, StubStyle};
 use super::view::Transform;
-use eframe::egui::{Pos2, Rect, pos2, vec2};
+use eframe::egui::{Pos2, Rect, Vec2, pos2, vec2};
 
 /// Points sampled along a wire's curve when measuring how far the pointer
 /// is from it (the Schematic's wire hover).
@@ -59,20 +59,34 @@ impl Hits {
     }
 }
 
-/// The cubic bezier's distance from `p`, measured at `WIRE_SAMPLES + 1`
-/// points along it.
+/// The cubic bezier's distance from `p`: the nearest of the straight
+/// pieces between `WIRE_SAMPLES + 1` points along it. Measuring to the
+/// pieces, not just the points, keeps a press between two samples of a
+/// long wire from missing it.
 pub(crate) fn wire_distance(pts: [Pos2; 4], p: Pos2) -> f32 {
-    (0..=WIRE_SAMPLES)
-        .map(|i| {
-            let t = i as f32 / WIRE_SAMPLES as f32;
-            let u = 1. - t;
-            let q = pts[0].to_vec2() * u * u * u
-                + pts[1].to_vec2() * 3. * u * u * t
-                + pts[2].to_vec2() * 3. * u * t * t
-                + pts[3].to_vec2() * t * t * t;
-            (q - p.to_vec2()).length()
-        })
+    let at = |i: usize| {
+        let t = i as f32 / WIRE_SAMPLES as f32;
+        let u = 1. - t;
+        pts[0].to_vec2() * u * u * u
+            + pts[1].to_vec2() * 3. * u * u * t
+            + pts[2].to_vec2() * 3. * u * t * t
+            + pts[3].to_vec2() * t * t * t
+    };
+    (0..WIRE_SAMPLES)
+        .map(|i| segment_distance(at(i), at(i + 1), p.to_vec2()))
         .fold(f32::MAX, f32::min)
+}
+
+/// The distance from `p` to the straight piece from `a` to `b`.
+fn segment_distance(a: Vec2, b: Vec2, p: Vec2) -> f32 {
+    let ab = b - a;
+    let len2 = ab.length_sq();
+    let t = if len2 > 0. {
+        ((p - a).dot(ab) / len2).clamp(0., 1.)
+    } else {
+        0.
+    };
+    (a + ab * t - p).length()
 }
 
 impl<'a> ScreenGeometry<'a> {

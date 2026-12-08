@@ -328,3 +328,20 @@ fn page_bounds_cover_the_kept_boxes() {
     );
     assert_eq!(model.page_bounds(|_| false), Rect::NOTHING);
 }
+
+/// A long, nearly straight wire is hit between its samples, not only near
+/// them: the sample points of a 1,600-point wire lie 100 points apart.
+#[test]
+fn a_wire_is_hit_between_its_samples() {
+    let pts = [
+        pos2(0., 0.),
+        pos2(1600. / 3., 0.),
+        pos2(3200. / 3., 0.),
+        pos2(1600., 0.),
+    ];
+    // Halfway between the first two samples, 2 points off the wire.
+    let between = pos2(50., 2.);
+    assert!((wire_distance(pts, between) - 2.).abs() < 1e-3);
+    // Off the end, the distance is to the end.
+    assert!((wire_distance(pts, pos2(-3., 4.)) - 5.).abs() < 1e-3);
+}

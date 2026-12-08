@@ -31,11 +31,20 @@ pub(crate) trait CanvasNav {
     fn drag_zoom_factor(&self, delta: Vec2) -> f32;
 }
 
-/// The Node View's navigation today: no navigation drags (dragging empty
-/// space pans, which is the canvas's own fallback), and an exponential
-/// wheel zoom.
+/// The Node View's navigation today: an exponential wheel zoom, and no
+/// navigation drags on an editable board (dragging empty space pans, which
+/// is the canvas's own fallback). A read-only graph has nothing to move,
+/// so there every drag pans, over boxes too, as `update_graph_view` does.
 #[derive(Clone, Copy, Debug, Default)]
-pub(crate) struct SimpleNav;
+pub(crate) struct SimpleNav {
+    /// The page can't be edited: every drag pans.
+    pub(crate) read_only: bool,
+}
+
+impl SimpleNav {
+    /// The read-only graph's navigation.
+    pub(crate) const READ_ONLY: Self = Self { read_only: true };
+}
 
 /// Zoom per point of wheel scroll: `exp(scroll * rate)`. The Node View
 /// board's and graph's value (`update_board_view`, `update_graph_view`).
@@ -43,7 +52,7 @@ const WHEEL_ZOOM_RATE: f32 = 0.002;
 
 impl CanvasNav for SimpleNav {
     fn drag_kind(&self, _button: PointerButton, _mods: Modifiers) -> Option<NavKind> {
-        None
+        self.read_only.then_some(NavKind::Pan)
     }
 
     fn wheel_factor(&self, scroll_y: f32, pinch: f32) -> f32 {

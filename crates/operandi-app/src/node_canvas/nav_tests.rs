@@ -4,7 +4,7 @@ use eframe::egui::{Modifiers, PointerButton, Vec2, vec2};
 
 #[test]
 fn simple_nav_leaves_every_drag_to_the_canvas() {
-    let nav = SimpleNav;
+    let nav = SimpleNav::default();
     for button in [
         PointerButton::Primary,
         PointerButton::Middle,
@@ -19,7 +19,7 @@ fn simple_nav_leaves_every_drag_to_the_canvas() {
 
 #[test]
 fn simple_nav_wheel_zoom_matches_the_node_view() {
-    let nav = SimpleNav;
+    let nav = SimpleNav::default();
     // update_board_view / update_graph_view: pinch * exp(scroll * 0.002).
     for (scroll, pinch) in [(0., 1.), (120., 1.), (-50., 1.), (0., 1.25), (40., 0.8)] {
         let want = pinch * (scroll * 0.002_f32).exp();
@@ -77,4 +77,24 @@ fn a_level_can_pass_its_own_navigation_as_a_trait_object() {
     }
     assert_eq!(nav.wheel_factor(30., 1.5), 1.5);
     assert!((nav.drag_zoom_factor(vec2(10., 0.)) - 1.1).abs() < 1e-6);
+}
+
+/// A read-only graph pans with any drag, over boxes too, since there is
+/// nothing to move or wire (today's graph view).
+#[test]
+fn a_read_only_simple_nav_pans_with_every_drag() {
+    let nav = SimpleNav::READ_ONLY;
+    for button in [
+        PointerButton::Primary,
+        PointerButton::Middle,
+        PointerButton::Secondary,
+    ] {
+        for mods in [Modifiers::NONE, Modifiers::ALT, Modifiers::SHIFT] {
+            assert_eq!(nav.drag_kind(button, mods), Some(NavKind::Pan));
+        }
+    }
+    assert_eq!(
+        nav.wheel_factor(40., 1.),
+        SimpleNav::default().wheel_factor(40., 1.)
+    );
 }
