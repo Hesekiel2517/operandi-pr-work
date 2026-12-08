@@ -21,3 +21,6 @@ Build: `Operandi falloff-panel <commit>.app` in `~/Developer/Operandi-Builds`.
 8. View ▸ Show Falloffs off: the coloured weight dots go; on brings them back.
 9. Falloff menu: no option rows; (none), the five types, Add ▸, Clear Falloffs,
    Weight Map.
+10. Select one side of a moved cube in Polygon mode. Choose Radial, then
+    Auto Size. The center sits on the selected side. Drag off the handles
+    in the view; the falloff keeps its fit. Draw in View lets you draw it again.

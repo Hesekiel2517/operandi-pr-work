@@ -6975,6 +6975,11 @@ drag, G09 per-axis handles, G10 Cylinder).
   the two cross axes only. Choosing Cylinder with a tool open fits it to
   the selection (FO-04); Linear and Radial keep their last settings
   (FAL-M-03), as before.
+- **#839 (provisional, FAL-M-04/06, FO-05).** With a geometric falloff
+  chosen, pressing Auto Size fits its layer once. In Item mode it fits the
+  visible selected meshes. A successful fit of the primary layer finishes
+  its pending draw so the next viewport drag can use the fit. Do these
+  Item-mode and draw-completion rules match the reference?
 
 ## Falloffs batch 4 — 2026-11-17
 

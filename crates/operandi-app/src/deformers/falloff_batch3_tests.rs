@@ -106,19 +106,23 @@ fn per_axis_handle_moves_one_axis() {
 #[test]
 fn own_space_handles_follow_the_mesh() {
     let mut a = box_app();
-    a.editor.scene.active_mut().unwrap().transform.translation = DVec3::new(3., 0., 0.);
-    a.run(Command::SpatialFalloff(Some(
-        RadialFalloff::default().into(),
-    )));
-    assert!((a.falloff_points()[0] - DVec3::new(3., 0., 0.)).length() < 1e-9);
+    let transform = &mut a.editor.scene.active_mut().unwrap().transform;
+    transform.translation = DVec3::new(3., 0., 0.);
+    transform.scale.x = 2.;
+    let radial = RadialFalloff {
+        center: DVec3::new(4., 0., 0.),
+        ..Default::default()
+    };
+    a.run(Command::SpatialFalloff(Some(radial.into())));
+    assert_eq!(a.falloff_points()[0], DVec3::new(5., 0., 0.));
     a.run(Command::SpatialFalloff(Some(
         RadialFalloff {
             world: true,
-            ..Default::default()
+            ..radial
         }
         .into(),
     )));
-    assert_eq!(a.falloff_points()[0], DVec3::ZERO);
+    assert_eq!(a.falloff_points()[0], radial.center);
 }
 
 /// FO-05: choosing a geometric falloff arms drawing; the press sets the
