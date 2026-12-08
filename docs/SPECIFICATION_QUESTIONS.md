@@ -11167,3 +11167,23 @@ The menu provisionally runs Flip U, Rotate Polygons and Mirror about U = 0.5.
 
 - **RMAT-Q1** Where users reach Rename Material isn't researched. Built *provisionally* as **Rename Material…** at the top of a Material Group's right-click menu in the Shader Tree (a group masking a material tag other than Default), above the label-only **Rename…**; it asks for the new name and runs `operandi.material.rename old:<tag> new:<tag>`. Where does the reference put it (menu, Polygon Tags/Statistics, a dialog), and does it ask for the name the same way?
 - **RMAT-Q2** Mesh-op and procedural fields that name a material (so procedural items keep theirs after a rename) are not renamed yet. Follow-up.
+
+## Set to Work Plane and Center/Pivot editing — 2026-12-08
+
+- **MWP-04 (provisional).** With the plane in Automatic, orbit to a tilted
+  perspective view and match an item. Use the world origin and axes for now.
+- **MWP-40 / CP-50 (provisional, product decision).** With several subjects
+  selected, one click is one undo step. A future Center/Pivot drag follows
+  the usual one-step drag rule.
+- **MWP-53 (provisional names).** The behavior spec describes separate commands
+  but the available name map has no IDs. Use the existing `operandi.workPlane`
+  namespace until the command IDs are measured.
+- **CP-30/32 (provisional).** In Pivot mode, move and rotate a pivot with the
+  normal transform tools; the item should hold its world placement, and Scale
+  is ignored until measured. Manual mode and drag are pending #844.
+- **CP-Q4 (provisional).** Select several centers and rotate them. Use the
+  normal Item action-center behavior for the eventual drag pending a measurement
+  of whether the default rotates the centers individually or as a group.
+- **CP-51 (provisional).** After editing a pivot on a rotated item, save and
+  reopen through LXO. The explicit commands use the existing native rig pivot.
+  LXO round-trip support for the manual workflow is pending #844.

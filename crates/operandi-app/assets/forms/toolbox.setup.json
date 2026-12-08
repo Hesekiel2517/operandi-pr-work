@@ -290,6 +290,23 @@
       }
     },
     {
+      "divider": "Set",
+      "id": "setup-set"
+    },
+    {
+      "heading": "Work Plane"
+    },
+    {
+      "command": "operandi.workPlane.matchPosition",
+      "label": "To Work Plane Position",
+      "tooltip": "To Work Plane Position{binding} · move to the work plane origin"
+    },
+    {
+      "command": "operandi.workPlane.matchRotation",
+      "label": "To Work Plane Rotation",
+      "tooltip": "To Work Plane Rotation{binding} · turn to the work plane axes"
+    },
+    {
       "divider": "Mirror",
       "id": "setup-mirror"
     },
