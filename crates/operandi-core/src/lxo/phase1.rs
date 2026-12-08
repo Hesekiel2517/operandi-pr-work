@@ -924,14 +924,15 @@ fn layer_item(id: u64, name: String, mesh: Mesh) -> Item {
     }
 }
 
-fn scene(
+type SplitLayers = (BTreeMap<u32, Layer>, Vec<Layer>);
+
+/// Sort layers by their mesh item, keeping unowned layers from presets.
+fn split_layers(
     layers: Vec<Layer>,
-    items: BTreeMap<u32, RawItem>,
-    extras: Extras,
-    mut report: Report,
-    c: &mut Control<'_>,
+    items: &BTreeMap<u32, RawItem>,
+    report: &mut Report,
     preset: bool,
-) -> Result<Candidate> {
+) -> Result<SplitLayers> {
     let mut loose = Vec::new();
     // Layers by the mesh ITEM that owns them (resolved after the whole file).
     let mut by_item: BTreeMap<u32, Layer> = BTreeMap::new();
@@ -949,8 +950,11 @@ fn scene(
             _ => report.omit("mesh layers without a mesh item"),
         }
     }
-    // Transform items by the item they move (LINK graph xfrmCore), in
-    // stack order.
+    Ok((by_item, loose))
+}
+
+/// Transform items grouped by the item they move (LINK graph xfrmCore), in stack order.
+fn transform_stacks(items: &BTreeMap<u32, RawItem>) -> BTreeMap<u32, Vec<(u32, &RawItem)>> {
     let mut stacks: BTreeMap<u32, Vec<(u32, &RawItem)>> = BTreeMap::new();
     for item in items.values() {
         if !matches!(
@@ -968,6 +972,53 @@ fn scene(
     for stack in stacks.values_mut() {
         stack.sort_by_key(|(ordinal, _)| *ordinal);
     }
+    stacks
+}
+
+/// Add geometry counts and labels for the imported source meshes.
+fn report_meshes(scene: &Scene, report: &mut Report) {
+    let mut uv = Vec::new();
+    let mut materials = BTreeSet::new();
+    let mut parts = BTreeSet::new();
+    for item in scene
+        .items
+        .iter()
+        .filter(|i| i.is_mesh() && i.instance_of.is_none())
+    {
+        report.meshes += 1;
+        report.points += item.mesh.vertices.len();
+        report.polygons += item.mesh.faces.len();
+        if !item.visible {
+            report.hidden += 1;
+        }
+        for name in item.mesh.uv_maps.keys() {
+            uv.push(format!("{}: {name}", item.name));
+        }
+        for face in &item.mesh.faces {
+            report.corners += face.vertices.len();
+            if let Some(m) = &face.material_label {
+                materials.insert(m.clone());
+            }
+            if let Some(p) = &face.part {
+                parts.insert(p.clone());
+            }
+        }
+    }
+    report.uv_maps = uv;
+    report.materials = materials.into_iter().collect();
+    report.parts = parts.into_iter().collect();
+}
+
+fn scene(
+    layers: Vec<Layer>,
+    items: BTreeMap<u32, RawItem>,
+    extras: Extras,
+    mut report: Report,
+    c: &mut Control<'_>,
+    preset: bool,
+) -> Result<Candidate> {
+    let (mut by_item, loose) = split_layers(layers, &items, &mut report, preset)?;
+    let stacks = transform_stacks(&items);
     super::import_extras::report_skipped(&items, &mut report);
     let mut scene = Scene::default();
     // Joints, IK goals and the skins' weight-map names (LXA-60/61/80).
@@ -1107,36 +1158,7 @@ fn scene(
         }
         crate::scene::SceneValidationError::Other(detail) => err("invalid_candidate", &detail),
     })?;
-    let mut uv = Vec::new();
-    let mut materials = BTreeSet::new();
-    let mut parts = BTreeSet::new();
-    for item in scene
-        .items
-        .iter()
-        .filter(|i| i.is_mesh() && i.instance_of.is_none())
-    {
-        report.meshes += 1;
-        report.points += item.mesh.vertices.len();
-        report.polygons += item.mesh.faces.len();
-        if !item.visible {
-            report.hidden += 1;
-        }
-        for name in item.mesh.uv_maps.keys() {
-            uv.push(format!("{}: {name}", item.name));
-        }
-        for face in &item.mesh.faces {
-            report.corners += face.vertices.len();
-            if let Some(m) = &face.material_label {
-                materials.insert(m.clone());
-            }
-            if let Some(p) = &face.part {
-                parts.insert(p.clone());
-            }
-        }
-    }
-    report.uv_maps = uv;
-    report.materials = materials.into_iter().collect();
-    report.parts = parts.into_iter().collect();
+    report_meshes(&scene, &mut report);
     c.check("native persistence preflight")?;
     crate::persistence::encode(&scene).map_err(|e| err("native_persistence_limit", &e))?;
     c.check("ready to commit")?;
