@@ -382,54 +382,67 @@ pub(crate) fn show(
 
 fn body(ui: &mut Ui, c: &Catalog, s: &mut State, out: &mut Outcome) {
     if !c.plain {
-        // AB-11.1 navigation bar.
-        ui.horizontal(|ui| {
-            if ui
-                .gated(
-                    (!s.can_back()).then_some("No earlier folder"),
-                    egui::Button::new("◀"),
-                )
-                .on_hover_text("Back")
-                .clicked()
-            {
-                s.back();
-            }
-            if ui
-                .gated(
-                    (!s.can_forward()).then_some("No later folder"),
-                    egui::Button::new("▶"),
-                )
-                .on_hover_text("Forward")
-                .clicked()
-            {
-                s.forward();
-            }
-            let up = s.current(c).len() > 1;
-            if ui
-                .gated(
-                    (!up).then_some("Already at the top"),
-                    egui::Button::new("⏶"),
-                )
-                .on_hover_text("Up to the parent folder")
-                .clicked()
-            {
-                s.up(c);
-            }
-            ui.gated(
-                Some("Adding a folder path waits for folders on disk: these lists are built in"),
-                egui::Button::new("+"),
-            );
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let f = ui
-                    .selectable_label(s.filter, "⏷")
-                    .on_hover_text("Show the search row");
-                if f.clicked() {
-                    s.filter ^= true;
-                    s.focus_search = s.filter;
-                }
-            });
-        });
+        navigation_bar(ui, c, s);
     }
+    search_row(ui, c, s);
+    ui.separator();
+    browser_panes(ui, c, s, out);
+    ui.separator();
+    bottom_bar(ui, c, s);
+    enter_adds(ui, s, out);
+}
+
+fn navigation_bar(ui: &mut Ui, c: &Catalog, s: &mut State) {
+    // AB-11.1 navigation bar.
+    ui.horizontal(|ui| {
+        if ui
+            .gated(
+                (!s.can_back()).then_some("No earlier folder"),
+                egui::Button::new("◀"),
+            )
+            .on_hover_text("Back")
+            .clicked()
+        {
+            s.back();
+        }
+        if ui
+            .gated(
+                (!s.can_forward()).then_some("No later folder"),
+                egui::Button::new("▶"),
+            )
+            .on_hover_text("Forward")
+            .clicked()
+        {
+            s.forward();
+        }
+        let up = s.current(c).len() > 1;
+        if ui
+            .gated(
+                (!up).then_some("Already at the top"),
+                egui::Button::new("⏶"),
+            )
+            .on_hover_text("Up to the parent folder")
+            .clicked()
+        {
+            s.up(c);
+        }
+        ui.gated(
+            Some("Adding a folder path waits for folders on disk: these lists are built in"),
+            egui::Button::new("+"),
+        );
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let f = ui
+                .selectable_label(s.filter, "⏷")
+                .on_hover_text("Show the search row");
+            if f.clicked() {
+                s.filter ^= true;
+                s.focus_search = s.filter;
+            }
+        });
+    });
+}
+
+fn search_row(ui: &mut Ui, c: &Catalog, s: &mut State) {
     // AB-11.2 search row.
     if s.filter || c.plain {
         ui.horizontal(|ui| {
@@ -447,29 +460,35 @@ fn body(ui: &mut Ui, c: &Catalog, s: &mut State, out: &mut Outcome) {
                     s.search_all ^= true;
                 }
             }
-            let field = ui.add(
-                egui::TextEdit::singleline(&mut s.search)
-                    .hint_text("Search")
-                    .desired_width(ui.available_width() - 28.),
-            );
-            if !s.recent.is_empty() {
-                ui.menu_button("⏷", |ui| {
-                    for r in s.recent.clone() {
-                        if ui.button(&r).clicked() {
-                            s.search = r;
-                            ui.close();
-                        }
-                    }
-                });
-            }
-            if std::mem::take(&mut s.focus_search) {
-                field.request_focus();
-            }
-            record("search", field.rect);
-            crate::numeric_tab::register(ui, &field, Some(&s.search));
+            search_field(ui, s);
         });
     }
-    ui.separator();
+}
+
+fn search_field(ui: &mut Ui, s: &mut State) {
+    let field = ui.add(
+        egui::TextEdit::singleline(&mut s.search)
+            .hint_text("Search")
+            .desired_width(ui.available_width() - 28.),
+    );
+    if !s.recent.is_empty() {
+        ui.menu_button("⏷", |ui| {
+            for r in s.recent.clone() {
+                if ui.button(&r).clicked() {
+                    s.search = r;
+                    ui.close();
+                }
+            }
+        });
+    }
+    if std::mem::take(&mut s.focus_search) {
+        field.request_focus();
+    }
+    record("search", field.rect);
+    crate::numeric_tab::register(ui, &field, Some(&s.search));
+}
+
+fn browser_panes(ui: &mut Ui, c: &Catalog, s: &mut State, out: &mut Outcome) {
     // AB-11.3 body.
     // The bottom bar and its separator.
     let bottom = ui.spacing().interact_size.y + ui.spacing().item_spacing.y * 3. + 6.;
@@ -537,8 +556,10 @@ fn body(ui: &mut Ui, c: &Catalog, s: &mut State, out: &mut Outcome) {
             },
         );
     });
+}
+
+fn bottom_bar(ui: &mut Ui, c: &Catalog, s: &mut State) {
     // AB-11.4 bottom bar.
-    ui.separator();
     ui.horizontal(|ui| {
         if !c.plain
             && ui
@@ -562,7 +583,6 @@ fn body(ui: &mut Ui, c: &Catalog, s: &mut State, out: &mut Outcome) {
             }
         });
     });
-    enter_adds(ui, s, out);
 }
 
 /// Enter on a selected row adds it (AB-22), while the browser has the
