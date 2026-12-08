@@ -804,6 +804,7 @@ fn build() -> Commands {
     phrases(&mut r);
     crate::commands::default_key_commands::register(&mut r);
     crate::commands::work_plane_commands::register(&mut r);
+    crate::render::cycles_view::register(&mut r);
     key_commands(&mut r);
     crate::window_layout::tool_set_cycle::register(&mut r);
     crate::window_layout::tool_tab_order::register(&mut r);
@@ -966,7 +967,7 @@ fn menu_answers(r: &mut Commands) {
 }
 
 /// An `on:` argument (`true`, `false`; missing toggles).
-fn on_word(rest: &str) -> std::result::Result<Option<bool>, String> {
+pub(crate) fn on_word(rest: &str) -> std::result::Result<Option<bool>, String> {
     crate::workbench::on_arg(named_word(rest, "on", 0).as_deref())
 }
 

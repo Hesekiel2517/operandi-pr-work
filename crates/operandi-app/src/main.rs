@@ -466,7 +466,7 @@ struct Operandi {
     sky_cache: environment_gpu::SkyCache,
     /// Hydra H4: the views in the Storm shading mode and their live
     /// sessions (storm_view.rs), by view key.
-    storm_views: storm_view::StormViews,
+    storm_views: storm_view::LiveViews,
     /// A camera/light Properties number being dragged or typed: item, field
     /// key and shown value (camera_light_ui.rs).
     locator_draft: Option<(u64, &'static str, f64)>,

@@ -456,6 +456,7 @@ impl Operandi {
         }
         self.draw_item_handles(painter, r);
         self.draw_storm_status(ui, self.drawing_view, r);
+        self.draw_cycles_view_status(ui, self.drawing_view, r);
         self.draw_camera_overlay(painter, r);
         self.draw_render_frame(painter, r);
         self.draw_overlays(painter, r);

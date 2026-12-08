@@ -17,3 +17,15 @@ with a few meshes, a textured material and a light.
    Preview shows the new image.
 8. Close and reopen the Preview: it renders normally again.
 9. Press F9 for a final render: it matches the Preview's look.
+
+## Cycles in a 3D view
+
+1. Choose **Display > Cycles** in a Perspective view. Look for a coarse
+   image followed by progressive refinement.
+2. Orbit, pan and zoom. The regular view appears during navigation and the
+   next ray-traced picture matches the settled view.
+3. Move and undo a polygon with its tool handle. Check that wire, selection,
+   handle and readouts remain usable and that the image follows the edit.
+4. Switch to **Top**, then back to **Perspective**. Look for the fallback
+   message in Top and a fresh preview in Perspective.
+5. Choose a regular shading style. Check that the Cycles picture disappears.

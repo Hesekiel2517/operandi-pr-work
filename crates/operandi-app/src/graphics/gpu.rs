@@ -2288,8 +2288,10 @@ impl ViewportGpu {
         backdrops: &crate::backdrop_gpu::Frame,
         sky: Option<&crate::environment_gpu::SkyDraw>,
         world: Option<&WorldDraw>,
-        storm: Option<&crate::storm_gpu::StormDraw>,
+        picture: Option<&crate::storm_gpu::ViewportPicture>,
     ) -> TextureId {
+        // A projected numeric tool preview replaces the resident scene.
+        let picture = picture.filter(|frame| frame.depth.is_some() || world.is_some());
         let size = size.map(|x| x.clamp(1, 8192));
         // GitHub #510: nothing this view draws has changed since its last
         // picture (the pointer moved over another panel, say): show that
@@ -2302,7 +2304,7 @@ impl ViewportGpu {
             backdrops,
             sky,
             world,
-            storm: storm.is_some(),
+            storm: picture.is_some(),
         });
         if let Some(held) = self.held_picture(view, size, key) {
             return held;
@@ -2318,16 +2320,19 @@ impl ViewportGpu {
             .map(|g| self.grid.prepare(&self.state.device, g))
             .collect();
         let backdrops_camera = backdrops.camera;
-        let backdrops = self
-            .backdrops
-            .prepare(&self.state.device, &self.state.queue, backdrops);
+        let cycles_colour = picture.is_some_and(|frame| frame.depth.is_none());
+        let backdrops = if cycles_colour {
+            None
+        } else {
+            self.backdrops
+                .prepare(&self.state.device, &self.state.queue, backdrops)
+        };
         // HDRI stage 2: the environment picture behind everything.
-        let sky = sky.filter(|_| storm.is_none()).map(|s| {
+        let sky = sky.filter(|_| picture.is_none()).map(|s| {
             self.sky
                 .prepare(&self.state.device, &self.state.queue, &backdrops_camera, s)
         });
-        // Hydra H4: Storm's picture and depth, under everything else.
-        let storm = storm.map(|s| {
+        let picture = picture.map(|s| {
             self.storm
                 .prepare(&self.state.device, &self.state.queue, view, s)
         });
@@ -2335,7 +2340,7 @@ impl ViewportGpu {
             grids,
             backdrops,
             sky,
-            storm,
+            picture,
         };
         let tb = self.snapshot_buffer(triangles);
         let eb = self.snapshot_buffer(edges);
@@ -2371,9 +2376,13 @@ impl ViewportGpu {
         let target = self.targets.get(&view).expect("target allocated above");
         {
             let mut pass = Self::surface_pass(&mut encoder, &views, refract);
-            let grid_after_solids = self.draw_under(&mut pass, &under, &tb, triangles, world);
+            let grid_after_solids = self.draw_under(&mut pass, &under, &tb, triangles);
             if let Some(world) = world {
-                self.draw_solids(&mut pass, world, view, &under.grids, grid_after_solids);
+                self.draw_solids(&mut pass, world, view);
+            }
+            self.draw_colour_and_grid(&mut pass, &under, grid_after_solids);
+            if let Some(world) = world {
+                self.bind_world_fills(&mut pass, view);
                 self.draw_overrides(&mut pass, world, view);
                 // Viewport transparency (VT-01..05): see-through polygons
                 // after every solid one, the farthest item first and each
@@ -2396,7 +2405,7 @@ impl ViewportGpu {
         // Item kinds' blended parts (VDB Volumes), after every surface and
         // before the wire: no depth attachment, the scene's depth is read
         // in their shaders (item_kinds_gpu.rs).
-        if world.is_some() && self.kinds.iter().any(|k| k.blends(view)) {
+        if !cycles_colour && world.is_some() && self.kinds.iter().any(|k| k.blends(view)) {
             self.blended_kinds_pass(view, &views, &mut encoder);
         }
         if let Some(world) = outlining
@@ -2461,7 +2470,7 @@ struct UnderLayers {
     grids: Vec<wgpu::BindGroup>,
     backdrops: Option<crate::backdrop_gpu::Prepared>,
     sky: Option<crate::environment_gpu::Prepared>,
-    storm: Option<crate::storm_gpu::Prepared>,
+    picture: Option<crate::storm_gpu::Prepared>,
 }
 
 /// The steps of `draw`, in the order it runs them.
@@ -2840,19 +2849,18 @@ impl ViewportGpu {
         under: &UnderLayers,
         tb: &VertexChunks,
         triangles: &[Vertex],
-        world: Option<&WorldDraw>,
     ) -> bool {
         let UnderLayers {
             grids,
             backdrops,
             sky,
-            storm,
+            picture,
         } = under;
         if let Some(sky) = &sky {
             self.sky.draw(pass, sky);
         }
-        if let Some(storm) = &storm {
-            self.storm.draw(pass, storm);
+        if let Some(frame) = picture.as_ref().filter(|frame| frame.writes_depth) {
+            self.storm.draw(pass, frame);
         }
         match &backdrops {
             // Original-compatible A5 (Perspective): the pictures first,
@@ -2874,23 +2882,27 @@ impl ViewportGpu {
             // behind or below its plane.
             None => {}
         }
-        let grid_after_solids = backdrops.is_none();
         pass.set_pipeline(&self.triangles);
         tb.draw(pass, 0..triangles.len() as u32);
-        if grid_after_solids && world.is_none() {
-            self.grid.draw_with(pass, grids, true);
-        }
-        grid_after_solids
+        backdrops.is_none()
     }
-    /// Solid surfaces, subdivision patches and item kinds' solid parts.
-    fn draw_solids(
+    /// Keep raster depth intact for the grid, selection and wire over Cycles.
+    fn draw_colour_and_grid(
         &self,
         pass: &mut wgpu::RenderPass<'_>,
-        world: &WorldDraw,
-        view: u32,
-        grids: &[wgpu::BindGroup],
+        under: &UnderLayers,
         grid_after_solids: bool,
     ) {
+        if let Some(frame) = under.picture.as_ref().filter(|frame| !frame.writes_depth) {
+            self.storm.draw(pass, frame);
+        }
+        if grid_after_solids {
+            self.grid.draw_with(pass, &under.grids, true);
+        }
+    }
+
+    /// Solid surfaces, subdivision patches and item kinds' solid parts.
+    fn draw_solids(&self, pass: &mut wgpu::RenderPass<'_>, world: &WorldDraw, view: u32) {
         let looks = &self.looks[&view];
         pass.set_bind_group(0, &self.cameras[&view].1, &[]);
         pass.set_bind_group(2, &self.scene_group, &[]);
@@ -2941,18 +2953,16 @@ impl ViewportGpu {
         for kind in &self.kinds {
             kind.draw_opaque(pass, view);
         }
+    }
+
+    /// Grid and live-render compositing both replace the fill bindings.
+    fn bind_world_fills(&self, pass: &mut wgpu::RenderPass<'_>, view: u32) {
         pass.set_bind_group(0, &self.cameras[&view].1, &[]);
         pass.set_bind_group(2, &self.scene_group, &[]);
-        // The grid, now that every solid polygon has its depth:
-        // only where the plane is nearer than what is drawn. It
-        // writes no depth, so wires and see-through surfaces
-        // still draw as before; its bind group 0 replaces the
-        // camera's, so that goes back.
-        if grid_after_solids {
-            self.grid.draw_with(pass, grids, true);
-            pass.set_bind_group(0, &self.cameras[&view].1, &[]);
-        }
-        pass.set_bind_group(2, &self.scene_group, &[]);
+        let fill_pipeline = self
+            .materials
+            .pipeline()
+            .map_or(&self.world_fill, |set| &set.fill);
         pass.set_pipeline(fill_pipeline);
     }
     fn draw_overrides(&self, pass: &mut wgpu::RenderPass<'_>, world: &WorldDraw, view: u32) {

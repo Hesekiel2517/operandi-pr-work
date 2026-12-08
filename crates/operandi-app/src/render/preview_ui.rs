@@ -26,7 +26,7 @@ use eframe::egui::{
 use glam::DVec3;
 use operandi_core::kit_render::KitRenderer;
 use operandi_cycles::{Image, RenderControl, RenderMesh, Settings};
-use std::sync::{Arc, mpsc};
+use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
 /// The renderer the preview calls; tests swap in a stand-in.
@@ -35,7 +35,7 @@ pub(crate) type PreviewRenderer =
 
 /// Wait this long after the last change before starting over, so a window
 /// resize or a drag doesn't start a render every frame.
-const SETTLE: Duration = Duration::from_millis(120);
+pub(super) const SETTLE: Duration = Duration::from_millis(120);
 /// How often the scene is compared with the one being rendered.
 const SCENE_CHECK: Duration = Duration::from_millis(200);
 
@@ -55,10 +55,10 @@ struct Job {
 }
 
 /// The picture shown: linear RGBA, top row first.
-struct Picture {
-    width: u32,
-    height: u32,
-    rgba: Vec<f32>,
+pub(super) struct Picture {
+    pub(super) width: u32,
+    pub(super) height: u32,
+    pub(super) rgba: Vec<f32>,
     /// Coarse pixels are drawn as big squares (nearest filtering).
     coarse: bool,
 }
@@ -89,9 +89,9 @@ pub(crate) struct PreviewState {
     nav: Option<Camera>,
     locked: Option<Locked>,
     job: Option<Job>,
-    picture: Option<Picture>,
+    pub(super) picture: Option<Picture>,
     texture: Option<TextureHandle>,
-    texture_stale: bool,
+    pub(super) texture_stale: bool,
     /// The last render ran to its sample target.
     finished: bool,
     /// What the job (or the finished picture) is for.
@@ -255,8 +255,160 @@ impl PreviewState {
         self.saved_changed = Some(Instant::now());
     }
 
+    /// The two passes and progressive pictures shared by Preview and the 3D view.
+    pub(super) fn start_cycles(
+        &mut self,
+        scene: operandi_core::Scene,
+        request: Request,
+        session: Option<Arc<Mutex<operandi_cycles::Session>>>,
+    ) {
+        self.request = Some(request.clone());
+        self.finished = false;
+        self.error = None;
+        let control = Arc::new(RenderControl::default());
+        let (tx, rx) = mpsc::channel();
+        let renderer = self.renderer;
+        let thread_control = Arc::clone(&control);
+        let spawned = std::thread::Builder::new()
+            .name("cycles-preview".into())
+            .spawn(move || {
+                let mut session = session
+                    .as_ref()
+                    .map(|s| s.lock().unwrap_or_else(|e| e.into_inner()));
+                if thread_control.cancelled() {
+                    return;
+                }
+                let meshes =
+                    match operandi_cycles::scene_meshes_at(&scene, request.render_subdivision) {
+                        Ok(m) => m,
+                        Err(e) => {
+                            let _ = tx.send(Message::Done(Err(e)));
+                            return;
+                        }
+                    };
+                let mut render = |settings: &Settings| match session.as_deref_mut() {
+                    Some(session) => session.render(&meshes, settings, None, &thread_control),
+                    None => renderer(&meshes, settings, None, &thread_control),
+                };
+                // Render fix F6: no polygons still shows the environment.
+                match render(&request.coarse(&scene)) {
+                    Ok(image) => {
+                        if tx.send(Message::Coarse(image)).is_err() {
+                            return;
+                        }
+                    }
+                    Err(e) => {
+                        let _ = tx.send(Message::Done(Err(e)));
+                        return;
+                    }
+                }
+                let result = render(&request.settings(&scene));
+                let _ = tx.send(Message::Done(result));
+            });
+        match spawned {
+            Ok(_) => {
+                self.job = Some(Job {
+                    control,
+                    rx,
+                    full: false,
+                    seen: 0,
+                });
+                self.elapsed.run(Instant::now());
+            }
+            Err(e) => self.error = Some(e.to_string()),
+        }
+    }
+
+    pub(super) fn take_cycles_pictures(&mut self, ctx: &egui::Context, now: Instant) {
+        let p = self;
+        let Some(job) = &mut p.job else {
+            return;
+        };
+        // In-progress pictures of the full pass.
+        if job.full
+            && let Some(request) = &p.request
+            && let Some((generation, area)) = job.control.preview_since(job.seen)
+        {
+            job.seen = generation;
+            if area.len() == request.width as usize * request.height as usize * 4 {
+                p.picture = Some(Picture {
+                    width: request.width,
+                    height: request.height,
+                    rgba: area,
+                    coarse: false,
+                });
+                p.texture_stale = true;
+            }
+        }
+        let progress = job.control.progress();
+        if job.control.pause_requested() || progress.paused {
+            p.elapsed.stop(now);
+        }
+        loop {
+            let Some(job) = &mut p.job else {
+                return;
+            };
+            match job.rx.try_recv() {
+                Ok(Message::Coarse(image)) => {
+                    job.full = true;
+                    job.seen = job.control.progress().preview_generation;
+                    p.picture = Some(Picture {
+                        width: image.width,
+                        height: image.height,
+                        rgba: image.rgba,
+                        coarse: true,
+                    });
+                    p.texture_stale = true;
+                }
+                Ok(Message::Done(Ok(image))) => {
+                    p.picture = Some(Picture {
+                        width: image.width,
+                        height: image.height,
+                        rgba: image.rgba,
+                        coarse: false,
+                    });
+                    p.texture_stale = true;
+                    p.finished = true;
+                    p.job = None;
+                    p.elapsed.stop(now);
+                    return;
+                }
+                Ok(Message::Done(Err(e))) => {
+                    if !job.control.cancelled() {
+                        p.error = Some(e);
+                    }
+                    p.job = None;
+                    p.elapsed.stop(now);
+                    return;
+                }
+                Err(mpsc::TryRecvError::Empty) => {
+                    ctx.request_repaint_after(Duration::from_millis(100));
+                    return;
+                }
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    p.error = Some("The preview render stopped".into());
+                    p.job = None;
+                    p.elapsed.stop(now);
+                    return;
+                }
+            }
+        }
+    }
+
+    #[cfg(test)]
+    pub(super) fn test_picture_sender(&mut self) -> impl Fn(Image) -> bool + use<> {
+        let (tx, rx) = mpsc::channel();
+        self.job = Some(Job {
+            control: Arc::new(RenderControl::default()),
+            rx,
+            full: true,
+            seen: 0,
+        });
+        move |image| tx.send(Message::Done(Ok(image))).is_ok()
+    }
+
     /// Stop the render thread (it finishes on its own) and forget it.
-    fn drop_job(&mut self) {
+    pub(super) fn drop_job(&mut self) {
         if let Some(job) = self.job.take() {
             job.control.cancel();
         }
@@ -630,48 +782,7 @@ impl Operandi {
                 .evaluated(operandi_core::evaluate::Purpose::Final),
             &self.preview.options,
         );
-        let control = Arc::new(RenderControl::default());
-        let (tx, rx) = mpsc::channel();
-        let renderer = self.preview.renderer;
-        let thread_control = Arc::clone(&control);
-        let spawned = std::thread::Builder::new()
-            .name("cycles-preview".into())
-            .spawn(move || {
-                let meshes =
-                    match operandi_cycles::scene_meshes_at(&scene, request.render_subdivision) {
-                        Ok(m) => m,
-                        Err(e) => {
-                            let _ = tx.send(Message::Done(Err(e)));
-                            return;
-                        }
-                    };
-                // Render fix F6: no polygons still shows the environment.
-                match renderer(&meshes, &request.coarse(&scene), None, &thread_control) {
-                    Ok(image) => {
-                        if tx.send(Message::Coarse(image)).is_err() {
-                            return;
-                        }
-                    }
-                    Err(e) => {
-                        let _ = tx.send(Message::Done(Err(e)));
-                        return;
-                    }
-                }
-                let result = renderer(&meshes, &request.settings(&scene), None, &thread_control);
-                let _ = tx.send(Message::Done(result));
-            });
-        match spawned {
-            Ok(_) => {
-                self.preview.job = Some(Job {
-                    control,
-                    rx,
-                    full: false,
-                    seen: 0,
-                });
-                self.preview.elapsed.run(Instant::now());
-            }
-            Err(e) => self.preview.error = Some(e.to_string()),
-        }
+        self.preview.start_cycles(scene, request, None);
     }
 
     /// The Status button (and Pause Render's tick): pause, resume or
@@ -791,79 +902,7 @@ impl Operandi {
             self.take_kit_pictures(ctx, now);
             return;
         }
-        let p = &mut self.preview;
-        let Some(job) = &mut p.job else {
-            return;
-        };
-        // In-progress pictures of the full pass.
-        if job.full
-            && let Some(request) = &p.request
-            && let Some((generation, area)) = job.control.preview_since(job.seen)
-        {
-            job.seen = generation;
-            if area.len() == request.width as usize * request.height as usize * 4 {
-                p.picture = Some(Picture {
-                    width: request.width,
-                    height: request.height,
-                    rgba: area,
-                    coarse: false,
-                });
-                p.texture_stale = true;
-            }
-        }
-        let progress = job.control.progress();
-        if job.control.pause_requested() || progress.paused {
-            p.elapsed.stop(now);
-        }
-        loop {
-            let Some(job) = &mut p.job else {
-                return;
-            };
-            match job.rx.try_recv() {
-                Ok(Message::Coarse(image)) => {
-                    job.full = true;
-                    job.seen = job.control.progress().preview_generation;
-                    p.picture = Some(Picture {
-                        width: image.width,
-                        height: image.height,
-                        rgba: image.rgba,
-                        coarse: true,
-                    });
-                    p.texture_stale = true;
-                }
-                Ok(Message::Done(Ok(image))) => {
-                    p.picture = Some(Picture {
-                        width: image.width,
-                        height: image.height,
-                        rgba: image.rgba,
-                        coarse: false,
-                    });
-                    p.texture_stale = true;
-                    p.finished = true;
-                    p.job = None;
-                    p.elapsed.stop(now);
-                    return;
-                }
-                Ok(Message::Done(Err(e))) => {
-                    if !job.control.cancelled() {
-                        p.error = Some(e);
-                    }
-                    p.job = None;
-                    p.elapsed.stop(now);
-                    return;
-                }
-                Err(mpsc::TryRecvError::Empty) => {
-                    ctx.request_repaint_after(Duration::from_millis(100));
-                    return;
-                }
-                Err(mpsc::TryRecvError::Disconnected) => {
-                    p.error = Some("The preview render stopped".into());
-                    p.job = None;
-                    p.elapsed.stop(now);
-                    return;
-                }
-            }
-        }
+        self.preview.take_cycles_pictures(ctx, now);
     }
 
     /// Bring the kit renderer's session to `request` (starting it, or a new

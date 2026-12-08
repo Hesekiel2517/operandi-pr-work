@@ -4,7 +4,7 @@ The app's render side: Render Viewport (Cycles stills), the progressive
 Preview window (F8), the Render Passes panel, render outputs and EXR
 saves, Image Processing (Bloom, Glare), bake dialogs, camera and light
 items in the view and Properties, environments and HDRIs, backdrops,
-Constrain to Background, and the Storm view mode from the Hydra kit.
+Constrain to Background, and live viewport rendering.
 
 Core data: [`render/`](../../../operandi-core/src/render/README.md). The
 renderer: [`operandi-cycles`](../../../operandi-cycles/README.md).
@@ -23,6 +23,8 @@ renderer: [`operandi-cycles`](../../../operandi-cycles/README.md).
   `background_ui.rs`.
 - `bake_dialogs.rs`: Atlas Unwrap, Bake Curvature, Bake Thickness, Pad
   Texture.
+- `cycles_view.rs`: live Cycles in one Perspective view, using the Preview
+  worker and raster depth.
 - `storm_view.rs`: Storm shading mode (only offered with the Hydra kit).
 
 ## Testing

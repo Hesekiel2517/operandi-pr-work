@@ -1,4 +1,4 @@
-//! Storm's picture in a 3D view (Hydra step H4, the Storm shading mode).
+//! Live renderer pictures composited into a 3D view.
 //!
 //! The live helper (`operandi_core::kit_live`) sends a colour picture
 //! (premultiplied 8-bit sRGB, the way the view stores its own pixels) and
@@ -14,17 +14,17 @@ use egui_wgpu::wgpu;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-/// What one view draws from Storm this frame.
+/// What one view draws from a live renderer this frame.
 #[derive(Clone)]
-pub struct StormDraw {
+pub struct ViewportPicture {
     /// The picture's sequence number: a new one is uploaded.
     pub key: u64,
     pub width: u32,
     pub height: u32,
     /// Premultiplied sRGB RGBA, top row first.
     pub rgba: Arc<Vec<u8>>,
-    /// Little-endian `f32` distances, top row first.
-    pub depth: Arc<Vec<u8>>,
+    /// Little-endian `f32` distances, top row first. Cycles keeps raster depth.
+    pub depth: Option<Arc<Vec<u8>>>,
     /// Perspective (else orthographic) and the view's near clip
     /// (perspective) or depth range (orthographic), as `camera_uniform`.
     pub perspective: bool,
@@ -44,10 +44,16 @@ struct Out { @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32> };
   o.uv = vec2<f32>(xy.x, 1.0 - xy.y);
   return o;
 }
+fn pixel(uv: vec2<f32>) -> vec2<i32> {
+  let size = vec2<f32>(textureDimensions(colour_tex));
+  return vec2<i32>(clamp(uv * size, vec2<f32>(0.0), size - 1.0));
+}
+@fragment fn fs_colour(in: Out) -> @location(0) vec4<f32> {
+  return textureLoad(colour_tex, pixel(in.uv), 0);
+}
 struct Frag { @location(0) colour: vec4<f32>, @builtin(frag_depth) depth: f32 };
 @fragment fn fs(in: Out) -> Frag {
-  let size = vec2<f32>(textureDimensions(colour_tex));
-  let texel = vec2<i32>(clamp(in.uv * size, vec2<f32>(0.0), size - 1.0));
+  let texel = pixel(in.uv);
   let c = textureLoad(colour_tex, texel, 0);
   let z = textureLoad(depth_tex, texel, 0).r;
   var d = 1.0;
@@ -71,6 +77,7 @@ struct Picture {
     size: [u32; 2],
     colour: wgpu::Texture,
     depth: wgpu::Texture,
+    writes_depth: bool,
     params: wgpu::Buffer,
     group: wgpu::BindGroup,
 }
@@ -78,6 +85,7 @@ struct Picture {
 /// Draws Storm's pictures; one per view.
 pub struct Renderer {
     pipeline: wgpu::RenderPipeline,
+    colour_pipeline: wgpu::RenderPipeline,
     layout: wgpu::BindGroupLayout,
     pictures: HashMap<u32, Picture>,
 }
@@ -85,6 +93,7 @@ pub struct Renderer {
 /// A view's bindings for this frame.
 pub struct Prepared {
     view: u32,
+    pub writes_depth: bool,
 }
 
 impl Renderer {
@@ -125,47 +134,50 @@ impl Renderer {
             bind_group_layouts: &[&layout],
             push_constant_ranges: &[],
         });
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("Operandi Storm picture"),
-            layout: Some(&pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vs"),
-                compilation_options: Default::default(),
-                buffers: &[],
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("fs"),
-                compilation_options: Default::default(),
-                // The picture replaces what is there (the cleared view).
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: wgpu::TextureFormat::Rgba8Unorm,
-                    blend: None,
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-            }),
-            primitive: wgpu::PrimitiveState {
-                topology: wgpu::PrimitiveTopology::TriangleList,
-                ..Default::default()
-            },
-            // Storm's surfaces' depth, for everything drawn over them.
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: wgpu::TextureFormat::Depth32Float,
-                depth_write_enabled: true,
-                depth_compare: wgpu::CompareFunction::Always,
-                stencil: Default::default(),
-                bias: Default::default(),
-            }),
-            multisample: wgpu::MultisampleState {
-                count: samples,
-                ..Default::default()
-            },
-            multiview: None,
-            cache: None,
-        });
+        let pipeline = |writes_depth| {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("Operandi Storm picture"),
+                layout: Some(&pipeline_layout),
+                vertex: wgpu::VertexState {
+                    module: &shader,
+                    entry_point: Some("vs"),
+                    compilation_options: Default::default(),
+                    buffers: &[],
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some(if writes_depth { "fs" } else { "fs_colour" }),
+                    compilation_options: Default::default(),
+                    // The picture replaces what is there (the cleared view).
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: wgpu::TextureFormat::Rgba8Unorm,
+                        blend: None,
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                }),
+                primitive: wgpu::PrimitiveState {
+                    topology: wgpu::PrimitiveTopology::TriangleList,
+                    ..Default::default()
+                },
+                // Storm's surfaces' depth, for everything drawn over them.
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: wgpu::TextureFormat::Depth32Float,
+                    depth_write_enabled: writes_depth,
+                    depth_compare: wgpu::CompareFunction::Always,
+                    stencil: Default::default(),
+                    bias: Default::default(),
+                }),
+                multisample: wgpu::MultisampleState {
+                    count: samples,
+                    ..Default::default()
+                },
+                multiview: None,
+                cache: None,
+            })
+        };
         Self {
-            pipeline,
+            pipeline: pipeline(true),
+            colour_pipeline: pipeline(false),
             layout,
             pictures: HashMap::new(),
         }
@@ -177,13 +189,21 @@ impl Renderer {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         view: u32,
-        storm: &StormDraw,
+        frame: &ViewportPicture,
     ) -> Prepared {
-        let size = [storm.width.max(1), storm.height.max(1)];
-        let fits = storm.rgba.len() == (size[0] * size[1] * 4) as usize
-            && storm.depth.len() == storm.rgba.len();
-        if self.pictures.get(&view).is_none_or(|p| p.size != size) {
-            let make = |label, format| {
+        let size = [frame.width.max(1), frame.height.max(1)];
+        let writes_depth = frame.depth.is_some();
+        let fits = frame.rgba.len() == (size[0] * size[1] * 4) as usize
+            && frame
+                .depth
+                .as_ref()
+                .is_none_or(|depth| depth.len() == frame.rgba.len());
+        if self
+            .pictures
+            .get(&view)
+            .is_none_or(|p| p.size != size || p.writes_depth != writes_depth)
+        {
+            let make = |label, format, size: [u32; 2]| {
                 device.create_texture(&wgpu::TextureDescriptor {
                     label: Some(label),
                     size: wgpu::Extent3d {
@@ -199,8 +219,16 @@ impl Renderer {
                     view_formats: &[],
                 })
             };
-            let colour = make("Storm colour", wgpu::TextureFormat::Rgba8Unorm);
-            let depth = make("Storm distance", wgpu::TextureFormat::R32Float);
+            let colour = make(
+                "Live renderer colour",
+                wgpu::TextureFormat::Rgba8Unorm,
+                size,
+            );
+            let depth = make(
+                "Live renderer distance",
+                wgpu::TextureFormat::R32Float,
+                if writes_depth { size } else { [1, 1] },
+            );
             let params = device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("Storm picture params"),
                 size: 16,
@@ -237,13 +265,14 @@ impl Renderer {
                     size,
                     colour,
                     depth,
+                    writes_depth,
                     params,
                     group,
                 },
             );
         }
         let picture = self.pictures.get_mut(&view).expect("made above");
-        if picture.key != storm.key && fits {
+        if picture.key != frame.key && fits {
             let write = |texture: &wgpu::Texture, bytes: &[u8]| {
                 queue.write_texture(
                     texture.as_image_copy(),
@@ -260,13 +289,15 @@ impl Renderer {
                     },
                 )
             };
-            write(&picture.colour, &storm.rgba);
-            write(&picture.depth, &storm.depth);
-            picture.key = storm.key;
+            write(&picture.colour, &frame.rgba);
+            if let Some(depth) = &frame.depth {
+                write(&picture.depth, depth);
+            }
+            picture.key = frame.key;
         }
         let params: Vec<u8> = [
-            if storm.perspective { 1f32 } else { 0. },
-            storm.near_or_range.max(1e-9),
+            if frame.perspective { 1f32 } else { 0. },
+            frame.near_or_range.max(1e-9),
             0.,
             0.,
         ]
@@ -274,13 +305,17 @@ impl Renderer {
         .flat_map(|f| f.to_le_bytes())
         .collect();
         queue.write_buffer(&picture.params, 0, &params);
-        Prepared { view }
+        Prepared { view, writes_depth }
     }
 
     /// Draw the picture (first in the view's main pass).
     pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>, prepared: &Prepared) {
         if let Some(p) = self.pictures.get(&prepared.view) {
-            pass.set_pipeline(&self.pipeline);
+            pass.set_pipeline(if prepared.writes_depth {
+                &self.pipeline
+            } else {
+                &self.colour_pipeline
+            });
             pass.set_bind_group(0, &p.group, &[]);
             pass.draw(0..3, 0..1);
         }

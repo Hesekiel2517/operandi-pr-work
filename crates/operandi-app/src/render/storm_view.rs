@@ -19,7 +19,7 @@
 //! is (UIC-117's exception). A helper that stops shows its reason in the
 //! view with a Restart button; Operandi itself carries on.
 use crate::camera::View as ViewKind;
-use crate::storm_gpu::StormDraw;
+use crate::storm_gpu::ViewportPicture;
 use crate::{Camera, Operandi};
 use eframe::egui::{self, Align2, Color32, FontId, Rect, Ui, vec2};
 use operandi_core::kit_live::{LiveSession, LiveState, LiveView};
@@ -83,7 +83,7 @@ pub(crate) struct StormView {
     last_scene: Option<operandi_core::Scene>,
     last_check: Option<Instant>,
     /// The picture shown, and the view and scene it was drawn from.
-    picture: Option<StormDraw>,
+    picture: Option<ViewportPicture>,
     started: Instant,
     /// When something was last sent or came back: pictures arrive on their
     /// own, so the view keeps looking for a while after (`LOOK_FOR`).
@@ -186,13 +186,14 @@ fn build_snapshots(
     }
 }
 
-/// The views in the Storm mode, by view key.
+/// Live renderer sessions keyed to their 3D views.
 #[derive(Default)]
-pub(crate) struct StormViews {
+pub(crate) struct LiveViews {
     views: BTreeMap<u32, StormView>,
+    pub(crate) cycles: Option<super::cycles_view::CyclesView>,
 }
 
-impl StormViews {
+impl LiveViews {
     pub(crate) fn is_on(&self, view: u32) -> bool {
         self.views.contains_key(&view)
     }
@@ -269,35 +270,6 @@ pub(crate) fn live_view(camera: &Camera, r: Rect, pixels: [u32; 2]) -> (LiveView
 }
 
 impl Operandi {
-    pub(crate) fn live_view_picture(&mut self, ctx: &egui::Context, rect: Rect) -> Option<StormDraw> {
-        let scale = ctx.pixels_per_point();
-        let pixels = [
-            (rect.width() * scale).round() as u32,
-            (rect.height() * scale).round() as u32,
-        ];
-        self.storm_frame(ctx, self.drawing_view, rect, pixels)
-    }
-
-    pub(crate) fn prepare_live_view_layers(
-        &self,
-        world: Option<&mut crate::gpu::WorldDraw>,
-        picture: Option<StormDraw>,
-        mut triangles: Vec<crate::gpu::Vertex>,
-    ) -> (Option<StormDraw>, Vec<crate::gpu::Vertex>) {
-        // Hydra H4: Storm replaces the raster fills and plain mesh wire.
-        if self.storm_on(self.drawing_view) {
-            triangles.clear();
-            if let Some(world) = world {
-                for look in &mut world.looks {
-                    look.style = crate::view_display::Style::Wireframe;
-                    look.overlay = crate::view_display::Overlay::None;
-                }
-                world.shadows = false;
-            }
-        }
-        (picture, triangles)
-    }
-
     /// Whether `view` shows Storm's picture.
     pub(crate) fn storm_on(&self, view: u32) -> bool {
         self.storm_views.is_on(view)
@@ -325,6 +297,7 @@ impl Operandi {
                 "Storm needs the Hydra kit, on, on a computer it runs on (the Mac for now)".into();
             return false;
         };
+        self.stop_cycles_view(view);
         let label = short_label(&renderer);
         self.storm_views
             .views
@@ -353,7 +326,7 @@ impl Operandi {
         view: u32,
         r: Rect,
         pixels: [u32; 2],
-    ) -> Option<StormDraw> {
+    ) -> Option<ViewportPicture> {
         // Views that closed, or a kit turned off, end their sessions.
         if self.storm_views.views.is_empty() {
             return None;
@@ -467,12 +440,12 @@ impl Operandi {
             && let Some(frame) = session.try_lock().ok().and_then(|s| s.take_frame())
         {
             v.last_activity = now;
-            v.picture = Some(StormDraw {
+            v.picture = Some(ViewportPicture {
                 key: frame.sequence,
                 width: frame.width,
                 height: frame.height,
                 rgba: Arc::new(frame.rgba),
-                depth: Arc::new(frame.depth),
+                depth: Some(Arc::new(frame.depth)),
                 perspective: v.perspective,
                 near_or_range: v.near_or_range,
             });
