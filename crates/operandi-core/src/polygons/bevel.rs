@@ -583,7 +583,7 @@ type Band = (usize, usize, usize, u32, bool);
 
 /// The most Segments a Bevel builds (the operation budget; the error text
 /// names the same limit).
-const MAX_SEGMENTS: u32 = 4096;
+pub(crate) const MAX_SEGMENTS: u32 = 4096;
 /// The longest material name Bevel accepts, in bytes (1 MiB).
 const MAX_MATERIAL_NAME_BYTES: usize = 1_048_576;
 
@@ -633,7 +633,7 @@ fn check_regions(
 }
 
 /// Refuse amounts no Bevel can use.
-fn check_amounts(shift: f64, inset: f64, p: &BevelOptions) -> Result<()> {
+pub(crate) fn check_amounts(shift: f64, inset: f64, p: &BevelOptions) -> Result<()> {
     if [
         shift,
         inset,

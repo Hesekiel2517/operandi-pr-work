@@ -309,3 +309,23 @@ and End inside the cube so there are points beyond both ends of the ramp.
 On the falloff's Properties tab choose **Symmetric > Start**. The push
 rises again past End. Choose **End** and it fades again before Start.
 Undo, redo and reopen the saved scene to check the same shape.
+
+## Steve's selection and Mesh Stack requests
+
+1. With two components selected in each of **Vertices**, **Edges** and
+   **Polygons**, Ctrl-click one, Undo, then Ctrl-drag across both. Undo
+   restores the stroke in one step. Repeat on a generated stack result
+   and try a new **Remove from Selection** mouse chord.
+2. Over the Schematic, press A and Shift+A with two items selected. Check
+   that only the current schematic page frames. Change **Frame All** in
+   the Input Map and use the new shortcut.
+3. Add Select by Distance to a stack operation. Move, rotate and scale
+   its mesh in **Model** space, then switch to **World** and watch the
+   picks change. Try `selop.edit index:0 space:model` on the selected op.
+4. Pick the operation, then click its mesh in Items. Repeat from a
+   selection-only tab. Both clicks should return to the mesh's own tabs.
+5. Set Polygon Bevel's **Segments** to 3, then try Auto Weld and the two
+   falloff switches with a falloff linked. Check Undo and reopen.
+6. Rename a Mesh Stack row through its menu and a selection row by
+   double-click. Repeat a name to check the suffix, press Escape to
+   cancel a rename, then save and reopen. Type should still be visible.

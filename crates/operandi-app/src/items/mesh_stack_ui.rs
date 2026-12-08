@@ -1052,7 +1052,13 @@ impl TreeHooks<OpKey> for Hooks {
                 | OpKey::AddGroupFalloff(..)
         )
     }
-    fn row_menu(&mut self, ui: &mut Ui, key: OpKey, _rename: &mut dyn FnMut()) {
+    fn row_menu(&mut self, ui: &mut Ui, key: OpKey, rename: &mut dyn FnMut()) {
+        if matches!(key, OpKey::Op(..) | OpKey::Sel(..) | OpKey::GroupSel(..))
+            && ui.button("Rename…").clicked()
+        {
+            rename();
+            ui.close();
+        }
         self.list_row_menu(ui, key);
         if crate::items::mesh_stack_group_rows_ui::ListRow::of(key).is_some()
             && let Some(p) = crate::items::mesh_stack_group_rows_ui::group_menu(
@@ -1273,6 +1279,8 @@ impl Operandi {
             let mut row = TreeRow::new(OpKey::Op(item.id, op.id), 0, labels[i].clone(), 2);
             row.icon = RowIcon::Icon(crate::icons::Icon::TreeMesh);
             row.draggable = true;
+            row.renamable = true;
+            row.double_click_renames = true;
             row.selected = if row_sel
                 == Some(OpRow {
                     item: item.id,
@@ -1401,6 +1409,7 @@ impl Operandi {
                 let (r, n) = self.editor.picked_sel_row().expect("checked");
                 self.pick_op_selection_with(r, n, true);
             }
+            TreeEvent::Rename { key, name } => self.rename_stack_row(key, &name),
             TreeEvent::Click { key, how: _ } | TreeEvent::DoubleClick(key) => {
                 self.mesh_stack_click(ui, key);
             }
@@ -1775,6 +1784,9 @@ impl Operandi {
         rows::scope(ui, "mesh-op-properties", |ui| {
             let title = operandi_core::mesh_stack::op_labels(&stack.ops)[index].clone();
             rows::section(ui, &title, false, |ui| {
+                if op.name.is_some() {
+                    rows::value(ui, "Type", def.label());
+                }
                 // The form comes from the op's type (KIT-4: kits describe
                 // their forms, the app draws them).
                 for f in def.fields() {

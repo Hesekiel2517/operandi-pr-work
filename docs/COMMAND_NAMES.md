@@ -190,6 +190,7 @@ and degrees. The conversion happens where arguments are parsed
 |---|---|---|
 | meshop.create type:<op type> | Add Operator | inserts above the selected row; mode/category/applyDefaultPreset accepted, unused |
 | item.delete item:op:<item>:<op> | Delete op | ops aren't items in Operandi (MOQ-07) |
+| item.name <name> item:op:<item>:<op> or item:selop:<id> | Rename an operation | A numeric suffix resolves a clash |
 | item.parent item:op:… position:<n> | Move op | position in evaluation order |
 | deformer.enable deformer:… enable:<bool> | op eye | |
 | item.channel <attr> <value> item:op:… | op values | reference attribute names |
@@ -198,6 +199,7 @@ and degrees. The conversion happens where arguments are parsed
 | mesh.freeze | Freeze whole stack | |
 | deformer.selectBaseMesh item select:<bool> | Edit Base Mesh | |
 | selop.indexcreate, selop.selection mode:set\|clear\|add\|remove | Select by Index | |
+| selop.edit index:<n> space:model or space:world | Space | Geometric selection rules only |
 
 Op types (saved): prim.cube.item, prim.sphere.item, prim.ellipsoid.item,
 prim.cone.item, prim.toroid.item, prim.cylinder.item, prim.capsule.item,

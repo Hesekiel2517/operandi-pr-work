@@ -926,6 +926,10 @@ pub enum Command {
     },
     /// Select a row of the Mesh Operations list (`select.item <op>`).
     MeshOpSelect(Option<crate::mesh_stack_editor::OpRow>),
+    MeshOpRename {
+        target: crate::meshops::meshop_rename::OpNameTarget,
+        name: String,
+    },
     /// Select by Index Set/Clear/Add/Remove (`selop.selection`).
     MeshOpIndex {
         op: crate::mesh_stack_editor::OpRef,

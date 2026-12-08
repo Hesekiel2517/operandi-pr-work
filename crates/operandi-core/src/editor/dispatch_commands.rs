@@ -596,6 +596,7 @@ impl Editor {
             | Command::MeshOpMove { .. }
             | Command::MeshOpEnable { .. }
             | Command::MeshOpSet { .. }
+            | Command::MeshOpRename { .. }
             | Command::MeshOpSelect(_)
             | Command::MeshOpIndex { .. }
             | Command::MeshOpSelOp { .. }

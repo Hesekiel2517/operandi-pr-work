@@ -19,7 +19,30 @@ pub(super) const MAX_LOAD_BYTES: u64 = 256 << 30;
 /// Newest native version this build reads and writes.
 // Version numbers: renumber here (and in the tests that name them) when
 // branches merge in another order.
-const CURRENT_VERSION: u32 = PHYSICS_VERSION;
+const CURRENT_VERSION: u32 = STACK_ROW_PROPERTIES_VERSION;
+
+/// Version 97: operation names and geometric selection coordinate spaces.
+const STACK_ROW_PROPERTIES_VERSION: u32 = 97;
+fn has_v97_stack_row_properties(scene: &Scene) -> bool {
+    let ops = scene
+        .items
+        .iter()
+        .flat_map(|i| &i.mesh_stack)
+        .flat_map(|s| &s.ops);
+    let groups = scene
+        .selection_items
+        .items
+        .iter()
+        .filter_map(|i| match &i.kind {
+            crate::meshop_selection::SelKind::Group { rows, .. } => Some(rows),
+            _ => None,
+        });
+    ops.clone().any(|op| op.name.is_some())
+        || ops
+            .flat_map(|op| &op.selection)
+            .chain(groups.flatten())
+            .any(|row| row.space.is_some())
+}
 /// Version 96: rigid-body physics (physics_items.rs): Dynamics Solver
 /// items and the body block on mesh and locator items. A v95 build would
 /// refuse the unknown fields; a scene with neither keeps its older number.
@@ -944,7 +967,9 @@ fn native_version(
     preset: Option<&crate::preset::PresetHeader>,
     has_graphs: bool,
 ) -> u32 {
-    if has_v96_physics(scene) {
+    if has_v97_stack_row_properties(scene) {
+        STACK_ROW_PROPERTIES_VERSION
+    } else if has_v96_physics(scene) {
         PHYSICS_VERSION
     } else if scene.workplane.rotation.is_some() {
         WORKPLANE_FRAME_VERSION
@@ -1786,6 +1811,9 @@ fn settle_document(
 /// Refuses a file that says it is older than the features it holds
 /// (versions 52, 55 and 76 onwards; decode_document checks the rest).
 fn check_newer_features(doc: &Document) -> Result<()> {
+    if doc.version < STACK_ROW_PROPERTIES_VERSION && has_v97_stack_row_properties(&doc.scene) {
+        return Err("Mesh Stack names and selection spaces require native version 97".into());
+    }
     if doc.version < MATERIAL_VALUE_OUTPUTS_VERSION && has_v52_material_values(&doc.scene) {
         return Err("Material-value Render Outputs require native version 52".into());
     }

@@ -985,3 +985,160 @@ fn refused_polygon_double_click_keeps_the_dispatch_message_and_selection() {
         }
     }
 }
+
+#[test]
+fn mapped_paint_deselect_removes_each_component_kind_and_undoes_as_one() {
+    use crate::settings::{
+        mouse_actions::ACTIONS,
+        mouse_map::{Button, MouseChord},
+    };
+    let size = vec2(1440., 900.);
+    let ctx = Context::default();
+    let mut a = box_app();
+    a.camera.view = View::Front;
+    a.editor.scene.active_mut().unwrap().mesh = Mesh {
+        vertices: vec![
+            DVec3::new(-1., -1., 0.),
+            DVec3::new(0., -1., 0.),
+            DVec3::new(0., 1., 0.),
+            DVec3::new(-1., 1., 0.),
+            DVec3::new(1., -1., 0.),
+            DVec3::new(1., 1., 0.),
+        ],
+        faces: vec![face(vec![0, 1, 2, 3]), face(vec![1, 4, 5, 2])].into(),
+        ..Default::default()
+    }
+    .into();
+    draw(&mut a, &ctx, size, vec![]);
+    draw(&mut a, &ctx, size, vec![]);
+    for (mode, left, right) in [
+        (
+            Mode::Polygon,
+            DVec3::new(-0.5, 0., 0.),
+            DVec3::new(0.5, 0., 0.),
+        ),
+        (Mode::Edge, DVec3::new(-1., 0., 0.), DVec3::new(1., 0., 0.)),
+        (
+            Mode::Vertex,
+            DVec3::new(-1., -1., 0.),
+            DVec3::new(1., -1., 0.),
+        ),
+    ] {
+        a.run(Command::Mode(mode));
+        let project = |point| a.camera.project(point, a.viewport_rect).unwrap().0;
+        let (p, q) = (project(left), project(right));
+        let first = a.pick_component(p, a.viewport_rect).expect("first hit");
+        let second = a.pick_component(q, a.viewport_rect).expect("second hit");
+        assert_ne!(first, second);
+        for (item, hit) in [first, second] {
+            a.run(Command::Select {
+                item,
+                hit,
+                replace: false,
+                remove: false,
+            });
+        }
+        let history = a.editor.history.undo.len();
+        let before = a.editor.scene.clone();
+        let mods = Modifiers::CTRL;
+        draw(
+            &mut a,
+            &ctx,
+            size,
+            vec![pointer(p, true, mods), pointer(p, false, mods)],
+        );
+        assert_eq!(a.editor.scene.selection.component_count(), 1);
+        a.run(Command::Undo);
+        assert_eq!(a.editor.scene, before);
+
+        let slot = ACTIONS
+            .iter()
+            .position(|action| action.key == "remove_from_selection")
+            .unwrap();
+        a.input_preferences.mouse_actions.set(
+            slot,
+            Some(MouseChord {
+                button: Button::Left,
+                ctrl: false,
+                shift: false,
+                alt: true,
+            }),
+        );
+        // Alt+left is reserved for orbit in the Operandi navigation preset.
+        a.input_preferences.navigation = crate::preferences::NavigationPreset::Blender;
+        let mods = Modifiers::ALT;
+        draw(
+            &mut a,
+            &ctx,
+            size,
+            vec![pointer(p, true, mods), Event::PointerMoved(q)],
+        );
+        assert_eq!(a.editor.scene.selection.component_count(), 0);
+        assert_eq!(a.editor.history.undo.len(), history);
+        draw(&mut a, &ctx, size, vec![pointer(q, false, mods)]);
+        assert_eq!(a.editor.history.undo.len(), history + 1);
+        a.run(Command::Undo);
+        assert_eq!(a.editor.scene, before);
+        a.run(Command::Redo);
+        assert_eq!(a.editor.scene.selection.component_count(), 0);
+        a.input_preferences = Default::default();
+    }
+}
+
+#[test]
+fn control_drag_deselects_on_the_displayed_stack_level_and_can_cancel() {
+    let size = vec2(1440., 900.);
+    let ctx = Context::default();
+    let mut a = Operandi::empty();
+    a.run(Command::NewMesh);
+    a.run(Command::MeshOpCreate("prim.cube.item".into()));
+    let item = a.editor.scene.active().unwrap().id;
+    a.run(Command::Mode(Mode::Vertex));
+    a.run(Command::Selection(
+        operandi_core::selection::SelectionOperation::All,
+    ));
+    a.camera.view = View::Front;
+    draw(&mut a, &ctx, size, vec![]);
+    draw(&mut a, &ctx, size, vec![]);
+    let r = a.viewport_rect;
+    let points = a.editor.stack_result(item).unwrap().mesh.vertices.clone();
+    let mut hits = Vec::new();
+    for pos in points
+        .iter()
+        .filter_map(|&point| a.camera.project(point, r).map(|v| v.0))
+    {
+        if let Some((_, hit)) = a.pick_component(pos, r)
+            && !hits.iter().any(|&(_, old)| old == hit)
+        {
+            hits.push((pos, hit));
+        }
+    }
+    let (p, q) = (hits[0].0, hits[1].0);
+    let before = a.editor.scene.clone();
+    let count = a.editor.stack_selection().unwrap().vertices.len();
+    let history = a.editor.history.undo.len();
+    let mods = Modifiers::CTRL;
+    for cancel in [true, false] {
+        draw(
+            &mut a,
+            &ctx,
+            size,
+            vec![pointer(p, true, mods), Event::PointerMoved(q)],
+        );
+        assert!(a.editor.stack_selection().unwrap().vertices.len() <= count - 2);
+        let end = if cancel {
+            key(Key::Escape)
+        } else {
+            pointer(q, false, mods)
+        };
+        draw(&mut a, &ctx, size, vec![end]);
+        if cancel {
+            assert_eq!(a.editor.scene, before);
+            assert_eq!(a.editor.history.undo.len(), history);
+        } else {
+            assert_eq!(a.editor.history.undo.len(), history + 1);
+            a.run(Command::Undo);
+            assert_eq!(a.editor.scene, before);
+        }
+    }
+}

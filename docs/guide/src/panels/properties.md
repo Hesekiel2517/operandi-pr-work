@@ -5,6 +5,9 @@ The **Properties** panel shows the settings of the selected item. With
 an item selected, tabs down its right side switch between pages of
 settings.
 
+To return from a Mesh Stack step's or selection step's Properties to its
+mesh's own tabs, click the mesh in **Items** again.
+
 ![The Properties panel for a selected mesh item](../images/panel-properties.png)
 
 ## Pages (for a mesh item)
