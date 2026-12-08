@@ -59,14 +59,10 @@ impl ToolTweaks {
 }
 
 #[derive(Clone, PartialEq)]
-struct FalloffTweak {
-    settings: Arc<FalloffState>,
-    transform: Option<Box<crate::transform_repeat::TransformStep>>,
-}
-
-#[derive(Clone, PartialEq)]
 pub(crate) struct TweakState {
-    falloff: Option<Arc<FalloffTweak>>,
+    falloff: Option<Arc<FalloffState>>,
+    /// A falloff edit after Undo or Redo reweights the restored drag from its own base.
+    transform: Option<Arc<crate::transform_repeat::TransformStep>>,
     /// The tweak began with Bevel's Continue: `scene` is where one bevel of
     /// the session ended and the next began (TA-07).
     bevel_start: bool,
@@ -315,6 +311,7 @@ impl Editor {
         };
         Some(TweakState {
             falloff: None,
+            transform: self.session.last_transform_step.clone(),
             bevel_start: false,
             named: None,
             session,
@@ -325,9 +322,7 @@ impl Editor {
     }
     pub(crate) fn restore_snapshot(&mut self, state: TweakState) -> Result<()> {
         if let Some(falloff) = state.falloff {
-            let falloff = Arc::unwrap_or_clone(falloff);
-            falloff.settings.restore(self);
-            self.session.last_transform_step = falloff.transform;
+            falloff.restore(self);
         }
         self.history.pending_records = state.records;
         self.scene = state.scene;
@@ -335,6 +330,9 @@ impl Editor {
         self.identities.observe(&self.scene)?;
         match state.session {
             ReopenSession::Live(l, relax) => {
+                if l.tool.is_transform() {
+                    self.session.last_transform_step = state.transform;
+                }
                 self.session.live = Some(*l);
                 self.restore_relax_display(relax);
             }
@@ -347,28 +345,20 @@ impl Editor {
         Ok(())
     }
 
-    fn capture_falloff_tweak(&self, settings: Arc<FalloffState>) -> Arc<FalloffTweak> {
-        Arc::new(FalloffTweak {
-            settings,
-            transform: self.session.last_transform_step.clone(),
-        })
-    }
-
     pub(crate) fn falloff_tweak_snapshot(&self, settings: Arc<FalloffState>) -> Option<TweakState> {
         let mut snapshot = self.session_snapshot()?;
-        snapshot.falloff = Some(self.capture_falloff_tweak(settings));
+        snapshot.falloff = Some(settings);
         snapshot.named = Some(falloff_history::LABEL.into());
         Some(snapshot)
     }
 
     pub(crate) fn session_falloff_change(&self) -> Option<FalloffChange> {
-        let before = &self
+        let before = self
             .session
             .tweaks
             .undo
             .iter()
-            .find_map(|tweak| tweak.falloff.as_ref())?
-            .settings;
+            .find_map(|tweak| tweak.falloff.as_ref())?;
         let after = Arc::new(FalloffState::capture(self));
         (before != &after).then(|| FalloffChange {
             before: before.clone(),
@@ -488,7 +478,7 @@ impl Editor {
         now.bevel_start = state.bevel_start;
         now.named = state.named.clone();
         if state.falloff.is_some() {
-            now.falloff = Some(self.capture_falloff_tweak(Arc::new(FalloffState::capture(self))));
+            now.falloff = Some(Arc::new(FalloffState::capture(self)));
         }
         let label = now.session.label();
         self.restore_snapshot(state)?;
@@ -509,7 +499,7 @@ impl Editor {
         now.bevel_start = state.bevel_start;
         now.named = state.named.clone();
         if state.falloff.is_some() {
-            now.falloff = Some(self.capture_falloff_tweak(Arc::new(FalloffState::capture(self))));
+            now.falloff = Some(Arc::new(FalloffState::capture(self)));
         }
         let label = now.session.label();
         self.restore_snapshot(state)?;
