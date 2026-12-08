@@ -224,7 +224,8 @@ OPERANDI_DEFAULT_UPDATE_CHANNEL=test OPERANDI_RELEASE_OUTPUT="\$OUT" $build
 # A fixed name to copy back: scp from Windows doesn't expand wildcards.
 F="\$(ls "\$OUT"/*.zip "\$OUT"/*.AppImage 2>/dev/null | head -1)"
 case "\$F" in
-    *.zip) unzip -Z1 "\$F" > ~/operandi-test-build.list ;;
+    # Windows' own tar reads zips; Git Bash's has no unzip.
+    *.zip) if command -v unzip >/dev/null; then unzip -Z1 "\$F"; else /c/Windows/System32/tar.exe -tf "\$F"; fi > ~/operandi-test-build.list ;;
     *.AppImage) (cd "\$OUT" && chmod +x "\$F" && "\$F" --appimage-extract >/dev/null && find squashfs-root) > ~/operandi-test-build.list ;;
 esac
 mv "\$F" ~/operandi-test-build.out

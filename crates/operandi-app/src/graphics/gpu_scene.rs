@@ -320,6 +320,15 @@ pub struct ItemGeometry {
 }
 
 impl ItemGeometry {
+    /// Whether an edit can rewrite its polygons' blocks in these lists:
+    /// not once they were given back, nor in a fill stored by corner
+    /// numbers, nor in a wire kept per stroke without its polygons' blocks.
+    pub fn patchable(&self) -> bool {
+        !self.released
+            && self.indices.is_empty()
+            && (self.strokes.is_empty() || !self.edge_ranges.is_empty())
+    }
+
     /// This geometry without its lists (`released`).
     fn husk(&self) -> Self {
         Self {
@@ -2931,6 +2940,12 @@ pub struct Resident {
     /// Whether this frame may leave a giant mesh to be built behind it
     /// (`set_behind`): not one that must show everything at once.
     behind_on: bool,
+    /// The item and mesh (`KeyMesh::cache_id`) whose editable form was
+    /// last built ahead of an edit (`made_ready`): not built ahead twice
+    /// while it stays ready to edit.
+    readied: Option<(u64, usize)>,
+    /// Times `made_ready` installed a build (tests).
+    made_ready: u64,
 }
 
 /// Polygons from which a mesh is built behind the frames instead of in
@@ -3570,7 +3585,8 @@ impl Resident {
         let origin = DMat4::IDENTITY;
         let own = self.items.get(&item.id).is_some_and(|e| e.own);
         if !own && let Some(drawn) = self.reused(item, &key, origin, false) {
-            return Some(placed(drawn, matrix));
+            let ready = self.made_ready(item, origin, &key, &inputs, true);
+            return Some(placed(ready.unwrap_or(drawn), matrix));
         }
         // The item being edited keeps the copy an edit gave it: taking the
         // others' lists again between drags would copy them at each one.
@@ -3785,6 +3801,14 @@ impl Resident {
             .extend(shown.map(|(id, addr, source)| (id, (addr, source))));
         self.active.clear();
         self.active.extend(active);
+        // Left the component mode, or no longer the one to edit: made
+        // ready again when it comes back.
+        if self
+            .readied
+            .is_some_and(|(id, _)| !editing || !self.active.contains(&id))
+        {
+            self.readied = None;
+        }
         // A mesh no longer shown isn't waited for.
         let shown = &self.shown;
         self.behind.keep(|id| shown.contains_key(&id));
@@ -3916,7 +3940,6 @@ impl Resident {
         ways: (bool, bool),
     ) -> ControlFlow<Option<Drawn>, Key> {
         use crate::graphics::build_behind::Poll;
-        let (edited, patchable) = ways;
         match self.behind.poll(item.id) {
             Poll::Done(built) if built.matrix.to_cols_array() == matrix.to_cols_array() => {
                 let mut geometry = built.geometry;
@@ -3934,11 +3957,26 @@ impl Resident {
             // (Built for another place: built again.)
             Poll::Done(_) | Poll::None => {}
         }
+        let started = self.start_behind(item, matrix, &key, ways);
+        // (Other meshes' builds are running: this one's turn comes.)
+        if started || self.behind.busy() {
+            self.waits_room |= !started;
+            ControlFlow::Break(self.meanwhile(item.id, matrix))
+        } else {
+            ControlFlow::Continue(key)
+        }
+    }
+
+    /// Starts building `item`'s geometry for `key` behind the frames
+    /// (`ways`: built by an edit, and in the form edits patch). False
+    /// when the background scheduler could not start this build.
+    fn start_behind(&mut self, item: &Item, matrix: DMat4, key: &Key, ways: (bool, bool)) -> bool {
+        let (edited, patchable) = ways;
         let state = DrawState::here();
         let strokes = per_stroke(polygons(item), patchable, self.wire_limit());
         let index = !patchable && indexes_fills();
         let (owned, built_for) = (item.clone(), key.clone());
-        let started = self.behind.start(item.id, polygons(item), move || {
+        self.behind.start(item.id, polygons(item), move || {
             state.apply();
             let geometry = build(
                 &owned,
@@ -3957,14 +3995,78 @@ impl Resident {
                 edited,
                 geometry,
             }
-        });
-        // (Other meshes' builds are running: this one's turn comes.)
-        if started || self.behind.busy() {
-            self.waits_room |= !started;
-            ControlFlow::Break(self.meanwhile(item.id, matrix))
-        } else {
-            ControlFlow::Continue(key)
+        })
+    }
+
+    /// A giant mesh about to be edited (the selection is in a component
+    /// mode and it is active) whose cached geometry is in the light form
+    /// no edit can patch: the form edits patch is built behind the frames
+    /// now, so the first click or drag finds it there instead of waiting
+    /// seconds for it (a 20-million-triangle mesh's first point drag
+    /// showed the mesh as it was for 3.6 s, 2026-12-06). Gives that build
+    /// once it is done; nothing until then (the frame draws what it has).
+    /// Once per mesh and stay in the mode (`readied`), and only for lists
+    /// no other item draws.
+    fn made_ready(
+        &mut self,
+        item: &Item,
+        matrix: DMat4,
+        key: &Key,
+        inputs: &BuildInputs,
+        pooled: bool,
+    ) -> Option<Drawn> {
+        use crate::graphics::build_behind::Poll;
+        if self.indexing != Some(true)
+            || !self.active.contains(&item.id)
+            || !self.builds_behind(item, inputs, false)
+        {
+            return None;
         }
+        let entry = self.items.get(&item.id)?;
+        if entry.geometry.patchable() || entry.matrix.to_cols_array() != matrix.to_cols_array() {
+            return None;
+        }
+        if !matches!(
+            self.others(item.id, key.mesh.cache_id(), true),
+            Others::None
+        ) {
+            return None;
+        }
+        match self.behind.poll(item.id) {
+            Poll::Done(built)
+                if built.key == *key && built.matrix.to_cols_array() == matrix.to_cols_array() =>
+            {
+                let mut geometry = built.geometry;
+                geometry.shared = pooled;
+                self.made_ready += 1;
+                return Some(self.keep_built(
+                    item.id,
+                    built.key,
+                    matrix,
+                    Arc::new(geometry),
+                    false,
+                ));
+            }
+            Poll::Building => return None,
+            Poll::Done(_) | Poll::None | Poll::Lost => {}
+        }
+        let mark = (item.id, key.mesh.cache_id());
+        if self.readied != Some(mark) {
+            if self.start_behind(item, matrix, key, (false, true)) {
+                self.readied = Some(mark);
+            } else {
+                // The job taking the room may be collected later in this frame.
+                self.waits_room |= self.behind.busy();
+            }
+        }
+        None
+    }
+
+    /// Times a giant mesh's editable form was built ahead of its first
+    /// edit (`made_ready`; tests).
+    #[cfg(test)]
+    pub fn made_ready_count(&self) -> u64 {
+        self.made_ready
     }
 
     /// What item `id` shows while its geometry is built behind the
@@ -3990,7 +4092,8 @@ impl Resident {
         pooled: bool,
     ) -> Option<Drawn> {
         if let Some(drawn) = self.reused(item, &key, matrix, live) {
-            return Some(drawn);
+            let ready = self.made_ready(item, matrix, &key, inputs, pooled);
+            return Some(ready.unwrap_or(drawn));
         }
         // An edit: the item's mesh and/or polygon selection changed,
         // nothing else. Its lists are then kept for the next edit to patch
@@ -4251,11 +4354,7 @@ impl Resident {
         // Lists given back, a fill stored by corner numbers or a wire
         // kept per stroke without its polygons' blocks have no
         // per-polygon blocks to rewrite.
-        let g = &entry.geometry;
-        if g.released
-            || !g.indices.is_empty()
-            || (!g.strokes.is_empty() && g.edge_ranges.is_empty())
-        {
+        if !entry.geometry.patchable() {
             return None;
         }
         // A Static Mesh is never edited: a new stamp is a new mesh.

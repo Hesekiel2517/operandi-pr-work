@@ -23,7 +23,8 @@ reused. The OBJ files also serve the same timing in other applications.
 `crates/operandi-app/src/tools/huge_scene_tests.rs`, one scene per process
 (so its memory peak is its own), on a real graphics card with nothing on
 screen: import, first picture (every item drawn), orbit (a full turn,
-120 frames), select one polygon (a click), first edit (the first point
+120 frames), Polygon mode (frames until no mesh is still being made
+ready to edit behind them), select one polygon (a click), first edit (the first point
 drag and drop on the freshly loaded scene, then undone), select all, hide, unhide, move
 one point (Move tool drag, 30 frames), drop, undo, redo, journal write,
 save, close, and the whole run. `picture_in_view` is when no item inside
