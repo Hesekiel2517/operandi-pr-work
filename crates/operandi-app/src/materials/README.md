@@ -13,6 +13,8 @@ formula the viewport uses for each display style. The data is core's
 - `display_shading.rs`: how each viewport display style colours a
   surface. One formula, written for the CPU and for the GPU.
 - `material_layout.rs`: where Material rows go in Properties.
+- `material_rename_dialog.rs`: Rename Material on a material group. Use
+  the tree’s inline Rename action for a label edit.
 - `gradient_ui.rs`, `polygon_material_dialog.rs`, `editor_color_ui.rs`.
 
 ## Testing

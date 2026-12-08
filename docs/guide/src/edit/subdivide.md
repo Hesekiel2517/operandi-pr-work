@@ -19,6 +19,17 @@ With nothing selected, they work on the whole mesh. In Edge mode **D** is **Edge
 
 ![The Subdivide options dialog](../images/subdivide-options.png)
 
+## Toggle a smooth surface
+
+Press **Tab** for **Subdivision** or **Shift+Tab** for **Catmull-Clark**.
+These shortcuts change the polygon type while keeping the original points
+and edges. Press again to turn smooth polygons back into face polygons.
+
+With polygons selected, the shortcut changes those polygons. With nothing
+selected, it changes the polygons on every visible editable mesh in one
+undo step. For a mesh with a Mesh Stack, enter **Edit Base Mesh** to
+toggle its cage.
+
 ## Subdivide options
 
 | Name | What it does | Default |

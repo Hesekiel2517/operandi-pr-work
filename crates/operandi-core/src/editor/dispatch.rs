@@ -279,6 +279,9 @@ impl Editor {
         if let Command::Physics(c) = cmd {
             return self.physics(c);
         }
+        if let Command::Triangulate(options) = cmd {
+            return self.cdt_triangulate(options);
+        }
         let Some(cmd) = self.route_direct_edits(cmd)? else {
             return Ok(());
         };

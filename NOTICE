@@ -54,3 +54,10 @@ Copyright (c) 2026 Leonard Billeke. MIT licence
 result cache, the box / sphere detection and the key thinning
 (crates/operandi-physics/src/simulation.rs, cache.rs, fit.rs, bake.rs) are
 ported from its live.py, cache.py, solver_bullet.py and keythin.py.
+
+PolyPartition (https://github.com/ivanfratric/polypartition), commit b000a4a
+Copyright (c) 2011-2021 Ivan Fratric and contributors. MIT licence
+(LICENSES/MIT-polypartition.txt). The optimal convex partition behind CDT
+Triangulation's Convex Partitioning
+(crates/operandi-core/src/polygons/convex_partition.rs) is ported from its
+ConvexPartition_OPT.

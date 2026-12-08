@@ -41,6 +41,10 @@ fn names(a: &Operandi) -> Vec<String> {
 
 #[test]
 fn the_example_kits_commands_work_everywhere_while_it_is_on() {
+    // Kits replace the process-wide kit tables: take turns (render_kit_tests).
+    let _turn = crate::render_kit_tests::TABLE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
     let root = temp("example");
     let mut a = Operandi::empty_at(root.join("data"));
     a.execute(&format!(
@@ -198,6 +202,10 @@ fn the_example_kits_commands_work_everywhere_while_it_is_on() {
 /// and `macroDemo.namedMesh` with no name ran another app's version.
 #[test]
 fn two_apps_keep_their_own_kit_commands() {
+    // Kits replace the process-wide kit tables: take turns (render_kit_tests).
+    let _turn = crate::render_kit_tests::TABLE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
     let root = temp("two-apps");
     let mut a = Operandi::empty_at(root.join("a"));
     a.execute(&format!(
@@ -252,6 +260,10 @@ fn two_apps_keep_their_own_kit_commands() {
 
 #[test]
 fn a_second_kit_claiming_a_name_loads_without_it() {
+    // Kits replace the process-wide kit tables: take turns (render_kit_tests).
+    let _turn = crate::render_kit_tests::TABLE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
     let root = temp("clash");
     let data = root.join("data");
     let mut a = Operandi::empty_at(data.clone());

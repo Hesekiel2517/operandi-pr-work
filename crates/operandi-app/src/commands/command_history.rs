@@ -81,7 +81,7 @@ pub struct CommandHistory {
     current: Option<CommandRecord>,
     /// A bare line opened its dialog: the line the dialog then runs is
     /// recorded with this source (CMD-14).
-    dialog_source: Option<Source>,
+    pub(crate) dialog_source: Option<Source>,
     tool_values: Option<ToolValues>,
     started: Instant,
     // ---- the panel
@@ -135,6 +135,16 @@ fn moves_undo_pointer(line: &str) -> bool {
 }
 
 impl Operandi {
+    /// The dialog has been taken out of app state by the time OK runs.
+    pub(crate) fn execute_dialog_line(&mut self, line: &str) -> std::result::Result<(), String> {
+        let source = self.history.dialog_source.take().unwrap_or(Source::Button);
+        let result = self.execute_reporting(source, line);
+        if result.is_err() {
+            self.history.dialog_source = Some(source);
+        }
+        result
+    }
+
     /// Runs `text` as a line from `source` and records it (UIC-224).
     pub(crate) fn execute_from(&mut self, source: Source, text: &str) {
         let _ = self.execute_reporting(source, text);

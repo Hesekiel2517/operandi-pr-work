@@ -381,6 +381,10 @@ pub fn field_links(fields: &[Field], values: &serde_json::Value) -> Vec<u64> {
 
 /// An op written as a value struct (serde names = saved names).
 pub trait TypedOp: Serialize + DeserializeOwned + Default + Send + Sync + 'static {
+    /// UIC-117: explain why a saved option is inactive in the current mode.
+    fn field_unavailable(_key: &str, _values: &serde_json::Value) -> Option<String> {
+        None
+    }
     fn run(&self, ctx: &OpContext) -> Result<Mesh>;
 }
 
@@ -460,6 +464,9 @@ impl<T: TypedOp> OpDef for Typed<T> {
             .iter()
             .map(|(id, label)| ((*id).into(), (*label).into()))
             .collect()
+    }
+    fn field_unavailable(&self, key: &str, values: &serde_json::Value) -> Option<String> {
+        T::field_unavailable(key, values)
     }
     fn run(&self, ctx: &OpContext, values: &serde_json::Value) -> Result<Mesh> {
         Self::parse(values)?.run(ctx)

@@ -300,8 +300,9 @@ outside renderer (KIT-2, KIT-3) reads it with the query
 `operandi.scene.snapshot [geometry:<ids>|all]`, in Python
 `operandi.scene_snapshot(geometry=None)`: render size, the render camera
 (world rows, horizontal field of view, lens shift, depth of field),
-materials by tag (main values and image files), the first environment
-(its image, else its Environment Material: kind, colours, sun direction),
+materials by tag (main values and image files), the top visible environment
+(its image or its material, including gradient exponents, sun light ID,
+sun direction and daylight settings as described in the [kit command guide](guide/src/kits/commands.md)),
 every light that renders (kind, world rows, intensity, colour, sizes and
 angles), the enabled Render Outputs (type, depth range,
 Cryptomatte kind, file), every shown Replicator's copies as scatters (one per source

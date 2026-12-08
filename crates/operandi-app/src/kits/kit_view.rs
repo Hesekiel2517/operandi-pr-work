@@ -229,20 +229,86 @@ impl Operandi {
     fn kit_view_body(&mut self, ui: &mut egui::Ui, key: u32, view: &KitView, body: egui::Rect) {
         let mut state = state_of(key);
         let mut run: Vec<String> = Vec::new();
-        // The tool row: the kit's buttons, then the view's own.
-        let row = egui::Rect::from_min_size(body.min, egui::vec2(body.width(), 26.));
-        let mut child = ui.new_child(
-            egui::UiBuilder::new()
-                .max_rect(row.shrink2(egui::vec2(6., 2.)))
-                .layout(egui::Layout::left_to_right(egui::Align::Center)),
-        );
+        let image_path = operandi_core::kit_manifest::expand_folder(&view.decl.image);
+        let info = info_line(view);
+        let info_h = if info.is_some() {
+            INFO_HEIGHT.min(body.height().max(0.))
+        } else {
+            0.
+        };
+        let content = egui::Rect::from_min_max(body.min, body.max - egui::vec2(0., info_h));
+        let bottom = toolbar_bottom(ui, key, content, |child| {
+            self.kit_view_controls(
+                child,
+                key,
+                view,
+                image_path.as_deref(),
+                &mut state,
+                &mut run,
+            );
+        });
+        let area = egui::Rect::from_min_max(egui::pos2(body.left(), bottom), content.max);
+        if let Some(text) = &info {
+            let status =
+                egui::Rect::from_min_max(egui::pos2(body.left(), content.bottom()), body.max);
+            ui.painter_at(status).text(
+                egui::pos2(body.left() + 8., body.bottom() - info_h / 2.),
+                egui::Align2::LEFT_CENTER,
+                text,
+                crate::typography::standard_font(),
+                theme::disabled_text(),
+            );
+        }
+        if area.is_positive() {
+            let (texture, problem) = match &image_path {
+                Some(path) => crate::kit_ui::picture(ui.ctx(), path),
+                None => (
+                    None,
+                    Some(format!(
+                        "{} isn't a folder on this computer",
+                        view.decl.image
+                    )),
+                ),
+            };
+            let response = ui.interact(
+                area,
+                egui::Id::new(("kit-view", key)),
+                egui::Sense::click_and_drag(),
+            );
+            if let Some(tex) = texture {
+                interact_with_picture(ui, response, area, &tex, view, &mut state, &mut run);
+            } else {
+                ui.painter_at(area).text(
+                    area.center(),
+                    egui::Align2::CENTER_CENTER,
+                    problem.unwrap_or_else(|| "No picture yet".into()),
+                    crate::typography::standard_font(),
+                    theme::disabled_text(),
+                );
+            }
+        }
+        set_state(key, state);
+        for line in run {
+            self.execute(&line);
+        }
+    }
+
+    fn kit_view_controls(
+        &mut self,
+        child: &mut egui::Ui,
+        key: u32,
+        view: &KitView,
+        image_path: Option<&std::path::Path>,
+        state: &mut ViewState,
+        run: &mut Vec<String>,
+    ) {
         let info_doc = info_doc(view);
         for (i, b) in view.decl.buttons.iter().enumerate() {
             let on = b.pick && state.pick == Some(i)
                 || b.on
                     .as_deref()
                     .is_some_and(|k| info_true(info_doc.as_ref(), k));
-            if crate::kit_ui::kit_button(&mut child, b, b.icon.is_some(), on).clicked() {
+            if crate::kit_ui::kit_button(child, b, b.icon.is_some(), on).clicked() {
                 if b.pick {
                     state.pick = (state.pick != Some(i)).then_some(i);
                     state.region_mode = false;
@@ -259,7 +325,7 @@ impl Operandi {
                 .map_or_else(|| c.label.clone(), |(l, _)| l.clone());
             egui::ComboBox::from_id_salt(("kit-view-choice", key, i))
                 .selected_text(shown)
-                .show_ui(&mut child, |ui| {
+                .show_ui(child, |ui| {
                     for (label, value) in &items {
                         if ui
                             .selectable_label(Some(value) == current.as_ref(), label)
@@ -272,7 +338,7 @@ impl Operandi {
                 .response
                 .on_hover_text(&c.label);
         }
-        child.separator();
+        child.add_space(child.spacing().item_spacing.x);
         if child
             .button("Fit")
             .on_hover_text("Fit the picture (F)")
@@ -286,11 +352,10 @@ impl Operandi {
             .on_hover_text("One picture pixel per screen pixel")
             .clicked()
         {
-            state.zoom = Some(1.0 / ui.ctx().pixels_per_point());
+            state.zoom = Some(1.0 / child.ctx().pixels_per_point());
             state.pan = egui::Vec2::ZERO;
         }
-        let image_path = operandi_core::kit_manifest::expand_folder(&view.decl.image);
-        if let Some(path) = &image_path
+        if let Some(path) = image_path
             && child
                 .button("To Render Window")
                 .on_hover_text("Keep this frame in the Render window, to save or compare it")
@@ -314,146 +379,147 @@ impl Operandi {
                 run.push(region_line(cmd, None));
             }
         }
-        // The info line at the bottom.
-        let info = info_line(view);
-        let info_h = if info.is_some() { 20. } else { 0. };
-        let area = egui::Rect::from_min_max(
-            egui::pos2(body.left(), row.bottom()),
-            egui::pos2(body.right(), body.bottom() - info_h),
-        );
-        if let Some(text) = &info {
-            ui.painter().text(
-                egui::pos2(body.left() + 8., body.bottom() - info_h / 2.),
-                egui::Align2::LEFT_CENTER,
-                text,
-                crate::typography::standard_font(),
-                theme::disabled_text(),
-            );
+    }
+}
+
+// Keep the existing single-row footprint and the inset used by kit view controls.
+const TOOL_ROW_HEIGHT: f32 = 26.;
+const TOOL_INSET: egui::Vec2 = egui::vec2(6., 2.);
+// Reserve a single text line for the kit's status below the picture.
+const INFO_HEIGHT: f32 = 20.;
+
+fn toolbar_bottom(
+    ui: &mut egui::Ui,
+    key: u32,
+    content: egui::Rect,
+    controls: impl FnOnce(&mut egui::Ui),
+) -> f32 {
+    if !content.is_positive() {
+        return content.bottom();
+    }
+    // Even with many buttons, leave half of a short pane available for the picture.
+    let max_height = (content.height() * 0.5)
+        .max(TOOL_ROW_HEIGHT)
+        .min(content.height());
+    let toolbar = egui::Rect::from_min_size(content.min, egui::vec2(content.width(), max_height));
+    let room = toolbar.shrink2(TOOL_INSET);
+    if !room.is_positive() {
+        return toolbar.bottom();
+    }
+    let mut child = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(room)
+            .layout(egui::Layout::top_down(egui::Align::Min)),
+    );
+    child.shrink_clip_rect(toolbar);
+    egui::ScrollArea::vertical()
+        .id_salt(("kit-view-controls", key))
+        .min_scrolled_height(0.)
+        .max_height(room.height())
+        .show(&mut child, |ui| ui.horizontal_wrapped(controls));
+    (child.min_rect().bottom() + TOOL_INSET.y)
+        .max(content.top() + TOOL_ROW_HEIGHT)
+        .min(toolbar.bottom())
+}
+
+/// Pan, zoom, pick and draw the region within the picture area.
+fn interact_with_picture(
+    ui: &egui::Ui,
+    response: egui::Response,
+    area: egui::Rect,
+    tex: &egui::TextureHandle,
+    view: &KitView,
+    state: &mut ViewState,
+    run: &mut Vec<String>,
+) {
+    let size = tex.size();
+    // Zoom about the pointer with the wheel; pan with the middle
+    // button, or the primary one outside Region mode.
+    if response.hovered() {
+        let scroll = ui.input(|i| i.smooth_scroll_delta.y);
+        if scroll != 0.0 {
+            let before = picture_rect(area, size, state);
+            let old = before.width() / size[0].max(1) as f32;
+            let new = (old * (scroll / 200.).exp()).clamp(*ZOOM_RANGE.start(), *ZOOM_RANGE.end());
+            if let Some(p) = response.hover_pos() {
+                // The picture point under the pointer stays there.
+                let from_centre = p - before.center();
+                state.pan += from_centre - from_centre * (new / old);
+            }
+            state.zoom = Some(new);
         }
-        let (texture, problem) = match &image_path {
-            Some(path) => crate::kit_ui::picture(ui.ctx(), path),
-            None => (
-                None,
-                Some(format!(
-                    "{} isn't a folder on this computer",
-                    view.decl.image
-                )),
-            ),
-        };
-        let response = ui.interact(
-            area,
-            egui::Id::new(("kit-view", key)),
-            egui::Sense::click_and_drag(),
-        );
-        let Some(tex) = texture else {
-            ui.painter().text(
-                area.center(),
-                egui::Align2::CENTER_CENTER,
-                problem.unwrap_or_else(|| "No picture yet".into()),
-                crate::typography::standard_font(),
-                theme::disabled_text(),
-            );
-            set_state(key, state);
-            for line in run {
-                self.execute(&line);
-            }
-            return;
-        };
-        let size = tex.size();
-        // Zoom about the pointer with the wheel; pan with the middle
-        // button, or the primary one outside Region mode.
-        if response.hovered() {
-            let scroll = ui.input(|i| i.smooth_scroll_delta.y);
-            if scroll != 0.0 {
-                let before = picture_rect(area, size, &state);
-                let old = before.width() / size[0].max(1) as f32;
-                let new =
-                    (old * (scroll / 200.).exp()).clamp(*ZOOM_RANGE.start(), *ZOOM_RANGE.end());
-                if let Some(p) = response.hover_pos() {
-                    // The picture point under the pointer stays there.
-                    let from_centre = p - before.center();
-                    state.pan += from_centre - from_centre * (new / old);
-                }
-                state.zoom = Some(new);
-            }
-            if ui.input(|i| i.key_pressed(egui::Key::F)) {
-                state.zoom = None;
-                state.pan = egui::Vec2::ZERO;
-            }
-        }
-        if response.double_clicked() {
+        if ui.input(|i| i.key_pressed(egui::Key::F)) {
             state.zoom = None;
             state.pan = egui::Vec2::ZERO;
         }
-        let pic = picture_rect(area, size, &state);
-        let to_fraction = |p: egui::Pos2| {
-            egui::pos2(
-                (p.x - pic.left()) / pic.width().max(1.),
-                (p.y - pic.top()) / pic.height().max(1.),
-            )
-        };
-        let region_drag = state.region_mode && view.decl.region.is_some();
-        // A pick button held down: a click on the picture runs it there.
-        if let Some(b) = state.pick.and_then(|i| view.decl.buttons.get(i))
-            && response.clicked()
-            && let Some(p) = response.interact_pointer_pos()
-        {
-            let f = to_fraction(p);
-            if (0.0..=1.0).contains(&f.x) && (0.0..=1.0).contains(&f.y) {
-                run.push(pick_line(&b.command, f));
-            }
+    }
+    if response.double_clicked() {
+        state.zoom = None;
+        state.pan = egui::Vec2::ZERO;
+    }
+    let pic = picture_rect(area, size, state);
+    let to_fraction = |p: egui::Pos2| {
+        egui::pos2(
+            (p.x - pic.left()) / pic.width().max(1.),
+            (p.y - pic.top()) / pic.height().max(1.),
+        )
+    };
+    let region_drag = state.region_mode && view.decl.region.is_some();
+    // A pick button held down: a click on the picture runs it there.
+    if let Some(b) = state.pick.and_then(|i| view.decl.buttons.get(i))
+        && response.clicked()
+        && let Some(p) = response.interact_pointer_pos()
+    {
+        let f = to_fraction(p);
+        if (0.0..=1.0).contains(&f.x) && (0.0..=1.0).contains(&f.y) {
+            run.push(pick_line(&b.command, f));
         }
-        if response.dragged_by(egui::PointerButton::Middle)
-            || (!region_drag && response.dragged_by(egui::PointerButton::Primary))
-        {
-            state.pan += response.drag_delta();
+    }
+    if response.dragged_by(egui::PointerButton::Middle)
+        || (!region_drag && response.dragged_by(egui::PointerButton::Primary))
+    {
+        state.pan += response.drag_delta();
+    }
+    if region_drag {
+        if response.drag_started_by(egui::PointerButton::Primary) {
+            state.drag_from = response.interact_pointer_pos().map(to_fraction);
         }
-        if region_drag {
-            if response.drag_started_by(egui::PointerButton::Primary) {
-                state.drag_from = response.interact_pointer_pos().map(to_fraction);
-            }
-            if response.drag_stopped()
-                && let (Some(a), Some(p)) =
-                    (state.drag_from.take(), response.interact_pointer_pos())
-            {
-                let r = egui::Rect::from_two_pos(a, to_fraction(p));
-                if r.width() > 0.005 && r.height() > 0.005 {
-                    state.region = Some(r);
-                    if let Some(cmd) = &view.decl.region {
-                        run.push(region_line(cmd, Some(r)));
-                    }
+        if response.drag_stopped()
+            && let (Some(a), Some(p)) = (state.drag_from.take(), response.interact_pointer_pos())
+        {
+            let r = egui::Rect::from_two_pos(a, to_fraction(p));
+            if r.width() > 0.005 && r.height() > 0.005 {
+                state.region = Some(r);
+                if let Some(cmd) = &view.decl.region {
+                    run.push(region_line(cmd, Some(r)));
                 }
             }
         }
-        let painter = ui.painter_at(area);
-        painter.image(
-            tex.id(),
-            pic,
-            egui::Rect::from_min_max(egui::pos2(0., 0.), egui::pos2(1., 1.)),
-            egui::Color32::WHITE,
+    }
+    let painter = ui.painter_at(area);
+    painter.image(
+        tex.id(),
+        pic,
+        egui::Rect::from_min_max(egui::pos2(0., 0.), egui::pos2(1., 1.)),
+        egui::Color32::WHITE,
+    );
+    let to_screen = |f: egui::Pos2| {
+        egui::pos2(
+            pic.left() + f.x * pic.width(),
+            pic.top() + f.y * pic.height(),
+        )
+    };
+    let outline = |r: egui::Rect| {
+        painter.rect_stroke(
+            egui::Rect::from_min_max(to_screen(r.min), to_screen(r.max)),
+            0.,
+            egui::Stroke::new(1.5_f32, theme::orange()),
+            egui::StrokeKind::Middle,
         );
-        let to_screen = |f: egui::Pos2| {
-            egui::pos2(
-                pic.left() + f.x * pic.width(),
-                pic.top() + f.y * pic.height(),
-            )
-        };
-        let outline = |r: egui::Rect| {
-            painter.rect_stroke(
-                egui::Rect::from_min_max(to_screen(r.min), to_screen(r.max)),
-                0.,
-                egui::Stroke::new(1.5_f32, theme::orange()),
-                egui::StrokeKind::Middle,
-            );
-        };
-        if let (Some(a), Some(p)) = (state.drag_from, response.interact_pointer_pos()) {
-            outline(egui::Rect::from_two_pos(a, to_fraction(p)));
-        } else if let Some(r) = state.region {
-            outline(r);
-        }
-        set_state(key, state);
-        for line in run {
-            self.execute(&line);
-        }
+    };
+    if let (Some(a), Some(p)) = (state.drag_from, response.interact_pointer_pos()) {
+        outline(egui::Rect::from_two_pos(a, to_fraction(p)));
+    } else if let Some(r) = state.region {
+        outline(r);
     }
 }

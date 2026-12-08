@@ -21,7 +21,7 @@ impl Operandi {
     pub(crate) fn pick_glyph(&self, p: Pos2, r: Rect) -> Option<u64> {
         let projector = self.camera.projector(r);
         let project = |a: DVec3| projector.project(a).map(|(q, _)| q);
-        let mut best: Option<(f32, u64)> = None;
+        let mut best: Option<(f32, bool, u64)> = None;
         let posed = std::cell::OnceCell::new();
         for item in &self.editor.scene.items {
             if !item.is_viewport_selectable() {
@@ -61,11 +61,18 @@ impl Operandi {
                 };
                 nearest = nearest.min(d);
             }
-            if nearest <= GLYPH_PICK_RADIUS && best.is_none_or(|(d, _)| nearest < d) {
-                best = Some((nearest, item.id));
+            let mesh = item.is_mesh();
+            // When origins coincide, keep the locator, camera or light
+            // reachable over the mesh's origin marker.
+            if nearest <= GLYPH_PICK_RADIUS
+                && best.is_none_or(|(d, is_mesh, _)| {
+                    nearest.total_cmp(&d).then(mesh.cmp(&is_mesh)).is_lt()
+                })
+            {
+                best = Some((nearest, mesh, item.id));
             }
         }
-        best.map(|(_, id)| id)
+        best.map(|(_, _, id)| id)
     }
 }
 

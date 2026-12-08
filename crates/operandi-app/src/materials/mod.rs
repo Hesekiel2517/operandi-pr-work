@@ -8,6 +8,7 @@ pub(crate) mod gradient_ui;
 #[cfg(test)]
 pub(crate) mod material_editing_tests;
 pub(crate) mod material_layout;
+pub(crate) mod material_rename_dialog;
 pub(crate) mod polygon_material_dialog;
 #[cfg(test)]
 pub(crate) mod polygon_material_tests;
