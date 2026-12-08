@@ -10,8 +10,8 @@
 //!
 //! The budget is the Metal device's recommended working set on macOS, and
 //! on Windows and Linux what the Vulkan driver reports for the card's own
-//! memory (`VK_EXT_memory_budget`). DirectX 12 and OpenGL report no budget
-//! yet, so nothing is ever replaced there.
+//! memory (`VK_EXT_memory_budget`). DirectX 12 reads DXGI on Windows.
+//! OpenGL has no budget reading.
 use crate::Operandi;
 use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
@@ -412,11 +412,12 @@ impl MemoryWatch {
         keep: &BTreeSet<u64>,
         now: Instant,
     ) {
-        self.last = Some(sample);
+        let previous = self.last.replace(sample);
         let present: BTreeSet<u64> = items.iter().map(|&(id, _, _)| id).collect();
         self.stand_ins
             .retain(|id| present.contains(id) && !keep.contains(id));
         if sample.budget == 0 {
+            self.strained_at = None;
             self.stand_ins.clear();
             return;
         }
@@ -457,7 +458,14 @@ impl MemoryWatch {
         let read = used;
         let used = used + pending as f64 * unbuilt;
         let over = used > HIGH * budget && per > 0.;
-        if over && self.settling(used > budget, now) {
+        // A fully resident scene can exceed the limit solely because the driver
+        // lowered its budget (for example when a renderer takes the card).
+        // Confirm that shortfall at the next reading before releasing buffers.
+        let first_dip = pending == 0
+            && self.strained_at.is_none()
+            && previous
+                .is_some_and(|old| budget < old.budget as f64 && used <= HIGH * old.budget as f64);
+        if over && self.settling(used > budget && !first_dip, now) {
             return;
         }
         if !over {
@@ -597,7 +605,8 @@ impl MemoryWatch {
 
     /// Whether a reading over the high mark should wait before it makes
     /// stand-ins (`SETTLE`): while what the card holds and what is still to
-    /// build come to less than the budget itself (`past`: they don't).
+    /// build come to less than the budget itself, or one sample needs
+    /// confirmation after a budget dip. `past` requests immediate action.
     /// (Waiting only when nothing was left to build missed the very
     /// reading it was for: the big mesh is read right after it is sent,
     /// with a few small items still waiting.)
@@ -908,7 +917,8 @@ impl Operandi {
             ..sample
         };
         self.resident_cache.set_card_budget(sample.budget);
-        self.gpu_memory.own = Some(gpu.held_bytes());
+        let held = gpu.held_bytes();
+        self.gpu_memory.own = Some(held);
         // Geometry kept for items no view shows (gpu_scene.rs `park`) is
         // the first to go: near the budget the views let it go with their
         // next frame (`pressed`), and nothing is planned on a reading that
@@ -927,7 +937,14 @@ impl Operandi {
             .collect();
         self.gpu_memory.plan(sample, &items, &keep);
         if let Some(line) = self.gpu_memory.log_line(Some(sample), &backend) {
-            crate::log_ring::log_line!("{line}");
+            // The driver also sees staging and non-mesh allocations. Report the
+            // viewport's own counters alongside it to distinguish rebuilds.
+            crate::log_ring::log_line!(
+                "{line} (mesh lists {} MiB held, {} MiB uploaded total, final render active {})",
+                held >> 20,
+                gpu.uploaded_bytes() >> 20,
+                self.render.busy()
+            );
         }
     }
 
@@ -1152,6 +1169,51 @@ mod tests {
         assert!(back > 6_000, "{back}");
         let used = (1_000_000 + 1_000 * back as u64) * 1_024;
         assert!((used as f64) < RETURN * (10 * GB) as f64);
+    }
+
+    #[test]
+    fn a_budget_dip_on_resident_geometry_needs_a_second_reading() {
+        let items: Vec<_> = (0..1856).map(|id| (id, 25_000, true)).collect();
+        let mut w = MemoryWatch {
+            own: Some(3 * GB),
+            ..Default::default()
+        };
+        w.with_the_apps_waits();
+        let start = Instant::now();
+        let read = |w: &mut MemoryWatch, budget_tenths: u64, tick: u32| {
+            let sample = Sample {
+                used: 3 * GB,
+                budget: budget_tenths * GB / 10,
+            };
+            w.plan_at(sample, &items, &none(), start + EVERY * tick);
+        };
+        read(&mut w, 109, 0);
+        read(&mut w, 23, 1);
+        assert_eq!(w.stand_ins.len(), 0, "one dip on a fully loaded scene");
+        assert!(w.waiting(), "an idle viewport must take the next sample");
+        read(&mut w, 87, 2);
+        assert!(w.stand_ins.is_empty());
+        assert!(!w.waiting());
+        read(&mut w, 23, 3);
+        read(&mut w, 23, 4);
+        assert!(!w.stand_ins.is_empty(), "a sustained shortfall needs boxes");
+    }
+
+    #[test]
+    fn a_budget_dip_with_geometry_still_to_upload_keeps_the_hard_limit() {
+        let mut watch = MemoryWatch::default();
+        watch.with_the_apps_waits();
+        let items = [(1, 5_000_000, true), (2, 5_000_000, false)];
+        let mut sample = Sample {
+            used: 3 * GB,
+            budget: 11 * GB,
+        };
+        let now = Instant::now();
+        watch.plan_at(sample, &items, &none(), now);
+        assert!(watch.stand_ins.is_empty());
+        sample.budget = 2 * GB;
+        watch.plan_at(sample, &items, &none(), now + EVERY);
+        assert!(!watch.stand_ins.is_empty());
     }
 
     /// The 13-million-polygon mesh of the 2026-12-04 scene: the card reads

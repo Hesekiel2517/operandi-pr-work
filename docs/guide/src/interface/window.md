@@ -281,17 +281,20 @@ orbit, select and work while it counts down. The mesh you are editing is
 always drawn first.
 
 If the line says **Graphics memory full: N items drawn as boxes** instead,
-the scene is larger than your graphics memory: the heaviest items stay
-boxes, and come back when there is room (hide or delete something big).
+the viewport is running short of graphics memory. A render on the same
+card can also reduce the memory available to the viewport. If an already
+loaded scene fit comfortably before a sudden drop in the budget, Operandi
+checks the next reading before replacing meshes. Under sustained pressure the heaviest items stay
+boxes until there is room.
 They come back a few at a time and with a pause, so the view doesn't
 flicker between boxes and meshes. Operandi checks four times a second, so
 when room appears (you deselected, hid or deleted something) the boxes turn
 back into meshes on their own. Before it comes to boxes, the meshes you
 aren't editing keep their wireframe in a lighter form on the card, which
 draws the same and often makes the whole scene fit. Operandi reads how much
-graphics memory is free on macOS, and through Vulkan on Windows and Linux
-(with DirectX 12 or OpenGL it can't yet, and a scene larger than the card
-slows the view to a crawl instead).
+graphics memory is in use and how much the driver allows on macOS, with
+Vulkan on Windows and Linux, and with DirectX 12 on Windows. OpenGL
+provides no budget reading.
 
 The boxes draw in the view's Wireframe colour whatever its style or
 wireframe setting, so a scene shown as boxes never looks empty. On macOS,

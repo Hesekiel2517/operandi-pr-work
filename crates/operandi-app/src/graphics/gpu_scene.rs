@@ -3227,7 +3227,7 @@ impl Resident {
             {
                 looks.programs = Arc::new(table);
             }
-            looks.prepare_diffuse(&self.materials);
+            looks.prepare_diffuse();
             self.materials = LooksRef(Arc::new(looks));
             self.looks_swapped = true;
         }

@@ -1,3 +1,5 @@
+mod preset_loads;
+
 use super::*;
 use operandi_core::ShaderTreeEdit;
 use operandi_core::shader_tree::NodeKind;
