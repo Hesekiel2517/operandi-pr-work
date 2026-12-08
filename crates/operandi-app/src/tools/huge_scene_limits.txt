@@ -336,6 +336,6 @@ mac uv_islands first_move seconds 0.25
 mac uv_islands first_move stall_ms 50.00
 mac uv_islands move draws 16.00
 mac uv_islands move frame_p95_ms 50.00
-mac uv_islands move peak_mb 355.31
-mac uv_islands move seconds 0.52
+mac uv_islands move peak_mb 346.16
+mac uv_islands move seconds 0.25
 mac uv_islands move stall_ms 50.00
