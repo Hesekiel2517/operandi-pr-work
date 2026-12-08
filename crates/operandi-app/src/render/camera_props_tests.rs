@@ -2,7 +2,7 @@
 //! camera's tabs and rows, Sync to View, Resolution Override reaching
 //! renders, the Background Image in Camera view and renders, and saved
 //! Film Back presets.
-use crate::tests::{box_app, draw};
+use crate::tests::{box_app, draw, pointer};
 use crate::*;
 use operandi_core::camera_light::CameraEdit;
 
@@ -160,6 +160,74 @@ fn camera_effects_and_display_rows() {
     }
     // CP-D08: no Dimensions on a camera.
     assert!(!has(&t, "Add Dimensions"));
+}
+
+#[test]
+fn depth_of_field_and_clipping_toggle_independently() {
+    let mut a = box_app();
+    let id = new_camera(&mut a);
+    a.run(Command::SetRenderCamera(id));
+    let clip_range = (0.5, 25.0);
+    let focus_distance = 3.0;
+    for edit in [
+        CameraEdit::ClipNear(clip_range.0),
+        CameraEdit::ClipFar(clip_range.1),
+        CameraEdit::FocusDistance(focus_distance),
+    ] {
+        a.run(Command::EditCamera { item: id, edit });
+    }
+    a.properties_tab = "Camera Effects".into();
+    a.upper_frame.show_page(0);
+    let ctx = Context::default();
+    draw(&mut a, &ctx, SIZE, vec![]);
+    let panel = draw(&mut a, &ctx, SIZE, vec![]);
+    let toggles: Vec<_> = panel
+        .shapes
+        .iter()
+        .filter_map(|s| match &s.shape {
+            egui::Shape::Text(t) if t.galley.job.text == "Enable" => {
+                Some(t.visual_bounding_rect().center())
+            }
+            _ => None,
+        })
+        .collect();
+    let [focus, clip] = toggles.as_slice() else {
+        panic!("expected the two Camera Effects checkboxes, found {toggles:?}");
+    };
+    for (at, dof, clipping) in [
+        (*focus, true, false),
+        (*clip, true, true),
+        (*focus, false, true),
+        (*clip, false, false),
+    ] {
+        let undo = a.editor.history.undo.len();
+        draw(
+            &mut a,
+            &ctx,
+            SIZE,
+            vec![
+                Event::PointerMoved(at),
+                pointer(at, true, Modifiers::NONE),
+                pointer(at, false, Modifiers::NONE),
+            ],
+        );
+        let c = camera(&a, id);
+        assert_eq!((c.dof.enable, c.clipping), (dof, clipping));
+        assert_eq!(a.editor.history.undo.len(), undo + 1);
+        let view = a.render_frame(1.0).unwrap().2;
+        assert_eq!(
+            view.dof.map(|d| d.focus_distance),
+            dof.then_some(focus_distance)
+        );
+        assert_eq!(
+            view.clip,
+            if clipping {
+                clip_range
+            } else {
+                operandi_cycles::DEFAULT_CLIP
+            }
+        );
+    }
 }
 
 #[test]

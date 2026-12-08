@@ -218,10 +218,13 @@ impl Operandi {
         }
     }
 
-    fn camera_section(ui: &mut Ui, title: &str, _id: u64, open: bool, body: impl FnOnce(&mut Ui)) {
-        crate::form::rows::section(ui, title, !(open), |ui| {
-            ui.spacing_mut().item_spacing.y = 2.;
-            body(ui)
+    fn camera_section(ui: &mut Ui, title: &str, id: u64, open: bool, body: impl FnOnce(&mut Ui)) {
+        crate::form::rows::section(ui, title, !open, |ui| {
+            // UIC-105/115: the same checkbox label can appear in different sections.
+            ui.push_id((id, title), |ui| {
+                ui.spacing_mut().item_spacing.y = 2.;
+                body(ui);
+            });
         });
     }
 
