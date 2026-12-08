@@ -223,16 +223,81 @@ impl Operandi {
                 crate::item_extras_ui::draw_options_color(item)
                     .unwrap_or_else(theme::viewport::locator)
             };
+            // A grain is about one cell across; a particle its radius at
+            // its size.
+            let radius = match (item.continuum(), item.particles()) {
+                (Some(c), _) => c.resolution * 0.5,
+                (_, Some(p)) => p.radius,
+                _ => 0.0,
+            };
             let step = shown.data.len().div_ceil(MAX_DOTS).max(1);
-            for p in shown.data.positions.iter().step_by(step) {
-                if let Some((c, _)) = projector.project(*p)
+            let mut balls: Vec<(Pos2, f64, f32)> = Vec::new();
+            for (i, p) in shown.data.positions.iter().enumerate().step_by(step) {
+                if let Some((c, z)) = projector.project(*p)
                     && r.contains(c)
                 {
-                    painter.circle_filled(c, 1.5, color);
+                    let size = shown.data.sizes.get(i).copied().unwrap_or(1.0);
+                    let px = (radius * size * projector.pixels_per_metre(z)) as f32;
+                    balls.push((c, z, px.clamp(MIN_BALL, MAX_BALL)));
                 }
+            }
+            // Far ones first, so near balls cover them.
+            balls.sort_by(|a, b| b.1.total_cmp(&a.1));
+            let shade = Ball::new(color);
+            for (c, _, px) in balls {
+                shade.draw(painter, c, px);
             }
         }
     }
+}
+
+/// Smallest and largest on-screen ball radius, points: far grains stay
+/// visible, near ones don't fill the view.
+const MIN_BALL: f32 = 1.5;
+const MAX_BALL: f32 = 24.0;
+/// Below this radius a ball is one flat dot; shading wouldn't show.
+const SHADED_FROM: f32 = 2.5;
+
+/// A particle drawn as a lit ball: a dark rim, the body shifted toward the
+/// light (up and left, as the viewport's headlight reads) and a small
+/// highlight. Three flat discs, cheap enough for 50,000 points.
+pub(crate) struct Ball {
+    pub(crate) rim: egui::Color32,
+    pub(crate) body: egui::Color32,
+    pub(crate) light: egui::Color32,
+}
+
+impl Ball {
+    pub(crate) fn new(color: egui::Color32) -> Ball {
+        Ball {
+            rim: egui::Color32::from_rgb(
+                (f32::from(color.r()) * 0.45) as u8,
+                (f32::from(color.g()) * 0.45) as u8,
+                (f32::from(color.b()) * 0.45) as u8,
+            ),
+            body: color,
+            light: egui::Color32::from_rgb(
+                lerp_channel(color.r(), 0.6),
+                lerp_channel(color.g(), 0.6),
+                lerp_channel(color.b(), 0.6),
+            ),
+        }
+    }
+
+    fn draw(&self, painter: &egui::Painter, c: Pos2, r: f32) {
+        if r < SHADED_FROM {
+            painter.circle_filled(c, r, self.body);
+            return;
+        }
+        painter.circle_filled(c, r, self.rim);
+        painter.circle_filled(c + egui::vec2(-0.12, -0.12) * r, r * 0.82, self.body);
+        painter.circle_filled(c + egui::vec2(-0.34, -0.34) * r, r * 0.28, self.light);
+    }
+}
+
+/// `v` moved `t` of the way toward white.
+fn lerp_channel(v: u8, t: f32) -> u8 {
+    (f32::from(v) + (255.0 - f32::from(v)) * t).round() as u8
 }
 
 /// The glyph of one emitter in `frame`'s space, `half` metres across: an

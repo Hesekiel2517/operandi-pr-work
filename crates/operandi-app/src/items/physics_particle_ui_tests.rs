@@ -111,3 +111,16 @@ fn particles_simulate_draw_and_replicate() {
         .count();
     assert_eq!(copies, shown);
 }
+
+#[test]
+fn particles_draw_as_lit_balls() {
+    let ball = crate::physics_particle_ui::Ball::new(egui::Color32::from_rgb(100, 150, 200));
+    assert_eq!(ball.body, egui::Color32::from_rgb(100, 150, 200));
+    for (rim, body, light) in [
+        (ball.rim.r(), 100, ball.light.r()),
+        (ball.rim.g(), 150, ball.light.g()),
+        (ball.rim.b(), 200, ball.light.b()),
+    ] {
+        assert!(rim < body && body < light, "dark rim, lit highlight");
+    }
+}
