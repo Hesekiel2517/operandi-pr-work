@@ -248,6 +248,10 @@ Version 1, 2026-11-07. Behaviour only. Open questions and exceptions are tracked
   addition (an exception to UIC-51).
 - **UIC-59** One preference sets colour units everywhere colours are shown
   or typed: 0–1 decimals (default), percent, 0–255 integers, or hex. [ref]
+- **UIC-324** When a shared Add browser search contains text, show a small
+  × at the right edge of the field with the tooltip **Clear Search**.
+  Clicking it clears the query, keeps the current folder and search scope,
+  and returns keyboard focus to the field. (the maintainer, 2026-12-08)
 
 ## 6. Context menus and popovers
 
@@ -1419,7 +1423,7 @@ Added 2026-11-23. *Applies from: when the guide skeleton merges.*
 ## Rule index
 
 1 General UIC-01..07 · 2 Menus/layouts UIC-10..19 · 3 Tabs/buttons
-UIC-20..27 · 4 Lists/trees UIC-30..42 · 5 Fields UIC-50..59 · 6 Popovers
+UIC-20..27 · 4 Lists/trees UIC-30..42 · 5 Fields UIC-50..59, UIC-324 · 6 Popovers
 UIC-60..66 · 7 Viewports/windows UIC-70..78 · 8 Dialogs UIC-80..99 · 9 Property
 panels UIC-100..126 · 10 Tree lists UIC-130..157 · 11 Commands UIC-160..165 · 12 Rendering UIC-170..174 · 13 Popovers vs floating windows UIC-180..189 · 14 Layouts UIC-190..219 · 15 Command history and macros UIC-220..239 · 16 Future doors UIC-240..259 · 18 User Guide UIC-300..305. Gaps in numbering are left for
 later rules in the same topic; never renumber an existing rule.

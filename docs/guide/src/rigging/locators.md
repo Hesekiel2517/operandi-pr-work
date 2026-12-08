@@ -25,6 +25,12 @@ A Group Locator draws its corner brackets the same way: a constant size on scree
 
 Display Size never changes a custom shape.
 
+## Mesh origins
+
+With **Show Locators** on, a mesh item has a small cross at its origin,
+even when the mesh is empty. In Item mode, click the cross to select the
+mesh and use **Move** to move the item.
+
 ## Custom shapes
 
 Every shape is drawn in the locator's own space, centred on it plus **Offset**, so it moves, turns and scales with the item. "Along the axis" means along the chosen **Axis**.
