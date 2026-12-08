@@ -193,3 +193,61 @@ fn falloff_points_snap_while_dragged() {
     assert!((f.end - corner).length() < 1e-6, "{} ({})", f.end, a.status);
     assert_eq!(f.start, DVec3::ZERO);
 }
+
+/// #841 / FAL-L-04: the wedge shows the complete profile, even when its
+/// two halves are at different depths in a perspective view.
+#[test]
+fn linear_falloff_draws_its_symmetric_extent() {
+    use operandi_core::FalloffSymmetric::{End, None, Start};
+
+    // Subpixel rounding when recovering the middle of a crossbar.
+    const SCREEN_TOLERANCE: f32 = 0.01;
+    let mut a = box_app();
+    let r = rect();
+    a.camera.view = View::Perspective;
+    let start = DVec3::ZERO;
+    let end = DVec3::X;
+    let screen = |app: &Operandi, p| app.camera.project(p, r).unwrap().0;
+
+    for (mode, outer, full_weight) in [
+        (None, -DVec3::X, false),
+        (End, -DVec3::X, false),
+        (Start, 2. * DVec3::X, true),
+        (None, 2. * DVec3::X, true),
+    ] {
+        let field = LinearFalloff {
+            start,
+            end,
+            symmetric: mode,
+            ..Default::default()
+        };
+        a.run(Command::SpatialFalloff(Some(field.into())));
+        let ctx = Context::default();
+        let output = ctx.run(RawInput::default(), |ctx| {
+            a.draw_falloff_shape(&ctx.debug_painter(), r, a.editor.spatial_falloff.unwrap());
+        });
+        let outer_screen = screen(&a, outer);
+        // A full-weight end has a crossbar centered on it; a zero-weight
+        // end is the tip. Filter the outline from the handles by its ink.
+        let has_outer_end = output.shapes.iter().any(|clipped| {
+            let egui::Shape::LineSegment {
+                points: [p, q],
+                stroke,
+            } = clipped.shape
+            else {
+                return false;
+            };
+            if stroke.color != crate::theme::viewport::selection() {
+                return false;
+            }
+            if full_weight {
+                (p + (q - p) * 0.5).distance(outer_screen) < SCREEN_TOLERANCE
+            } else {
+                p.distance(outer_screen) < SCREEN_TOLERANCE
+                    || q.distance(outer_screen) < SCREEN_TOLERANCE
+            }
+        });
+        assert_eq!(has_outer_end, mode != None, "{mode:?} at {outer_screen:?}");
+        assert_eq!(a.falloff_hit(outer_screen, r), Option::None);
+    }
+}
