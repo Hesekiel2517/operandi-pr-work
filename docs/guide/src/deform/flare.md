@@ -20,7 +20,7 @@
 | **Distance** | How far points move along their normals at full strength. | 0 m |
 | **Selection Normals** | **Averaged** or **Selected** (only the selected polygons' normals, so a patch moves as a slab). | Averaged |
 | **Start**, **End** | Where the falloff is full (Start) and where it reaches nothing (End). | fitted to the selection |
-| **Symmetric** | Mirrors the falloff about its middle. | None |
+| **Symmetric** | The viewport shows the mirrored wedge. **Start** repeats the wide end beyond **End**. **End** repeats the tip beyond **Start**. | None |
 | **Use World Transforms** | Places the falloff in world space rather than the mesh's own. | Off |
 | **Shape** | How the effect fades from Start to End. | Linear |
 

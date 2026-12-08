@@ -110,6 +110,10 @@ lists (SYM-Q01..Q11) are not repeated; these are the readings Operandi chose.
 Built from specifications/falloff-2026-11-01; its own open list is
 FAL-Q01..Q09. Operandi's readings:
 
+- **#841, FAL-L-04 (provisional display).** Set a Linear falloff's
+  Symmetric mode to Start or End. The weights specify which endpoint is
+  reflected. Should the reflected endpoint also have a draggable handle?
+  Operandi draws its outline and keeps the two original handles for editing.
 - FAL-M-02 for Rotate/Scale: only Move was measured. Rotate scales its
   angles by the weight; Scale moves its factor toward 1 by the weight.
 - With Symmetry on, a point's weight is taken at its own position before
