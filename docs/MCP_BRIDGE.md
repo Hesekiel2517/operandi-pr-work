@@ -1765,6 +1765,9 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `image` (string, required): Scene image name or file path, or "none".
   - `name` (string): Not supported yet (the map's name); leave it out.
   - `layer` (integer, required): The Image Map layer's id.
+- **`operandi.material.rename`** — Rename a material tag on polygons, masks, stored settings and its Material layer in one undo step.
+  - `old` (string, required): The material's current name.
+  - `new` (string, required): The new name.
 - **`operandi.shader.addGroup`** — Add a Material Group masking a polygon tag to the Shader Tree.
   - `tag` (string, required): The polygon tag the group masks.
   - `type` (string): Material (default), Part or Selection Set.
