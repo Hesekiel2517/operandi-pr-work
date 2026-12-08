@@ -124,143 +124,27 @@ pub fn plan(
         .get(map)
         .ok_or_else(|| format!("The mesh has no UV map called {map}"))?;
     let usable = usable_faces(mesh, map, hidden);
-    let uv = |f: usize, c: usize| rows[f][c].expect("usable corners are mapped");
-    // UV positions: corners at one point with the same UV.
-    let mut position_of: HashMap<(u32, (i64, i64)), u32> = HashMap::new();
-    let mut corner_position: Vec<Vec<u32>> = vec![Vec::new(); mesh.faces.len()];
-    let mut position_corners: Vec<Vec<Corner>> = Vec::new();
-    for (f, face) in mesh.faces.iter().enumerate() {
-        if !usable[f] {
-            continue;
-        }
-        for (c, &p) in face.vertices.iter().enumerate() {
-            let next = position_corners.len() as u32;
-            let id = *position_of.entry((p, uv_key(uv(f, c)))).or_insert(next);
-            if id == next {
-                position_corners.push(Vec::new());
-            }
-            position_corners[id as usize].push((f as u32, c as u32));
-            corner_position[f].push(id);
-        }
-    }
-    let nothing = match selection.mode {
+    let positions = index_uv_positions(mesh, rows, &usable);
+    let nothing_selected = match selection.mode {
         Mode::Polygon => selection.faces.is_empty(),
         Mode::Vertex => selection.vertices.is_empty(),
         Mode::Edge => selection.edges.is_empty(),
         Mode::Item => true,
     };
-    let mut take = vec![Vec::<bool>::new(); mesh.faces.len()];
-    for (f, face) in mesh.faces.iter().enumerate() {
-        take[f] = vec![nothing && usable[f]; face.vertices.len()];
-    }
-    if !nothing {
-        let mut seeds: Vec<Corner> = Vec::new();
-        match selection.mode {
-            Mode::Polygon => {
-                for &f in &selection.faces {
-                    if usable.get(f as usize).copied().unwrap_or(false) {
-                        let n = mesh.faces[f as usize].vertices.len();
-                        seeds.extend((0..n).map(|c| (f, c as u32)));
-                    }
-                }
-            }
-            Mode::Vertex => {
-                let points: BTreeSet<u32> = selection.vertices.iter().copied().collect();
-                for (f, face) in mesh.faces.iter().enumerate() {
-                    if usable[f] {
-                        for (c, p) in face.vertices.iter().enumerate() {
-                            if points.contains(p) {
-                                seeds.push((f as u32, c as u32));
-                            }
-                        }
-                    }
-                }
-            }
-            Mode::Edge => {
-                let edges: BTreeSet<(u32, u32)> = selection
-                    .edges
-                    .iter()
-                    .map(|&(a, b)| edge_key(a, b))
-                    .collect();
-                for (f, face) in mesh.faces.iter().enumerate() {
-                    if !usable[f] {
-                        continue;
-                    }
-                    let v = &face.vertices;
-                    for i in 0..v.len() {
-                        let j = (i + 1) % v.len();
-                        if edges.contains(&edge_key(v[i], v[j])) {
-                            seeds.push((f as u32, i as u32));
-                            seeds.push((f as u32, j as u32));
-                        }
-                    }
-                }
-            }
-            Mode::Item => {}
-        }
-        let expand = !(tear_off && selection.mode == Mode::Polygon);
-        for (f, c) in seeds {
-            if expand {
-                let id = corner_position[f as usize][c as usize];
-                for &(g, d) in &position_corners[id as usize] {
-                    take[g as usize][d as usize] = true;
-                }
-            } else {
-                take[f as usize][c as usize] = true;
-            }
-        }
-    }
-    // Islands over the usable polygons: joined through shared UV positions
-    // along edges (UVT-04).
-    let mut islands = Sets::new(mesh.faces.len());
-    {
-        let mut edge_use: HashMap<(u32, u32, u32, u32), u32> = HashMap::new();
-        for (f, face) in mesh.faces.iter().enumerate() {
-            if !usable[f] {
-                continue;
-            }
-            let n = face.vertices.len();
-            for i in 0..n {
-                let j = (i + 1) % n;
-                let (a, b) = (corner_position[f][i], corner_position[f][j]);
-                let key = (
-                    face.vertices[i].min(face.vertices[j]),
-                    face.vertices[i].max(face.vertices[j]),
-                    a.min(b),
-                    a.max(b),
-                );
-                match edge_use.get(&key) {
-                    Some(&g) => islands.join(g, f as u32),
-                    None => {
-                        edge_use.insert(key, f as u32);
-                    }
-                }
-            }
-        }
-    }
-    // Edge rows: connected runs of the selection along mesh edges.
-    let row_points: Option<Sets> = match selection.mode {
-        Mode::Edge | Mode::Vertex if !nothing => {
-            let mut sets = Sets::new(mesh.vertices.len());
-            if selection.mode == Mode::Edge {
-                for &(a, b) in &selection.edges {
-                    if (a as usize) < mesh.vertices.len() && (b as usize) < mesh.vertices.len() {
-                        sets.join(a, b);
-                    }
-                }
-            } else {
-                let points: BTreeSet<u32> = selection.vertices.iter().copied().collect();
-                for (a, b) in mesh.edges().iter().copied() {
-                    if points.contains(&a) && points.contains(&b) {
-                        sets.join(a, b);
-                    }
-                }
-            }
-            Some(sets)
-        }
+    let take = target_corner_mask(
+        mesh,
+        selection,
+        &usable,
+        &positions,
+        nothing_selected,
+        tear_off,
+    );
+    let mut islands = uv_islands(mesh, &usable, &positions.by_corner);
+    let mut row_points = match selection.mode {
+        Mode::Edge if !nothing_selected => Some(edge_row_points(mesh, &selection.edges)),
+        Mode::Vertex if !nothing_selected => Some(vertex_row_points(mesh, &selection.vertices)),
         _ => None,
     };
-    let mut row_points = row_points;
     let mut out = UvPlan {
         map: map.to_owned(),
         corners: Vec::new(),
@@ -282,10 +166,175 @@ pub fn plan(
                 Some(sets) => sets.find(p),
                 None => island,
             });
-            out.positions.push(corner_position[f][c]);
+            out.positions.push(positions.by_corner[f][c]);
         }
     }
     Ok(out)
+}
+
+/// Corners at one mesh point with the same UV share a position.
+struct UvPositions {
+    by_corner: Vec<Vec<u32>>,
+    corners_by_position: Vec<Vec<Corner>>,
+}
+
+fn index_uv_positions(mesh: &Mesh, rows: &[Vec<Option<DVec2>>], usable: &[bool]) -> UvPositions {
+    let uv = |f: usize, c: usize| rows[f][c].expect("usable corners are mapped");
+    let mut position_of: HashMap<(u32, (i64, i64)), u32> = HashMap::new();
+    let mut corner_position: Vec<Vec<u32>> = vec![Vec::new(); mesh.faces.len()];
+    let mut position_corners: Vec<Vec<Corner>> = Vec::new();
+    for (f, face) in mesh.faces.iter().enumerate() {
+        if !usable[f] {
+            continue;
+        }
+        for (c, &p) in face.vertices.iter().enumerate() {
+            let next = position_corners.len() as u32;
+            let id = *position_of.entry((p, uv_key(uv(f, c)))).or_insert(next);
+            if id == next {
+                position_corners.push(Vec::new());
+            }
+            position_corners[id as usize].push((f as u32, c as u32));
+            corner_position[f].push(id);
+        }
+    }
+    UvPositions {
+        by_corner: corner_position,
+        corners_by_position: position_corners,
+    }
+}
+
+fn target_corner_mask(
+    mesh: &Mesh,
+    selection: &Selection,
+    usable: &[bool],
+    positions: &UvPositions,
+    nothing_selected: bool,
+    tear_off: bool,
+) -> Vec<Vec<bool>> {
+    let mut take = vec![Vec::<bool>::new(); mesh.faces.len()];
+    for (f, face) in mesh.faces.iter().enumerate() {
+        take[f] = vec![nothing_selected && usable[f]; face.vertices.len()];
+    }
+    if !nothing_selected {
+        let seeds = match selection.mode {
+            Mode::Polygon => polygon_corner_seeds(mesh, &selection.faces, usable),
+            Mode::Vertex => vertex_corner_seeds(mesh, &selection.vertices, usable),
+            Mode::Edge => edge_corner_seeds(mesh, &selection.edges, usable),
+            Mode::Item => Vec::new(),
+        };
+        let expand = !(tear_off && selection.mode == Mode::Polygon);
+        for (f, c) in seeds {
+            if expand {
+                let id = positions.by_corner[f as usize][c as usize];
+                for &(g, d) in &positions.corners_by_position[id as usize] {
+                    take[g as usize][d as usize] = true;
+                }
+            } else {
+                take[f as usize][c as usize] = true;
+            }
+        }
+    }
+    take
+}
+
+fn polygon_corner_seeds(mesh: &Mesh, selected_faces: &[u32], usable: &[bool]) -> Vec<Corner> {
+    let mut seeds = Vec::new();
+    for &f in selected_faces {
+        if usable.get(f as usize).copied().unwrap_or(false) {
+            let n = mesh.faces[f as usize].vertices.len();
+            seeds.extend((0..n).map(|c| (f, c as u32)));
+        }
+    }
+    seeds
+}
+
+fn vertex_corner_seeds(mesh: &Mesh, selected_vertices: &[u32], usable: &[bool]) -> Vec<Corner> {
+    let mut seeds = Vec::new();
+    let points: BTreeSet<u32> = selected_vertices.iter().copied().collect();
+    for (f, face) in mesh.faces.iter().enumerate() {
+        if usable[f] {
+            for (c, p) in face.vertices.iter().enumerate() {
+                if points.contains(p) {
+                    seeds.push((f as u32, c as u32));
+                }
+            }
+        }
+    }
+    seeds
+}
+
+fn edge_corner_seeds(mesh: &Mesh, selected_edges: &[(u32, u32)], usable: &[bool]) -> Vec<Corner> {
+    let mut seeds = Vec::new();
+    let edges: BTreeSet<(u32, u32)> = selected_edges
+        .iter()
+        .map(|&(a, b)| edge_key(a, b))
+        .collect();
+    for (f, face) in mesh.faces.iter().enumerate() {
+        if !usable[f] {
+            continue;
+        }
+        let v = &face.vertices;
+        for i in 0..v.len() {
+            let j = (i + 1) % v.len();
+            if edges.contains(&edge_key(v[i], v[j])) {
+                seeds.push((f as u32, i as u32));
+                seeds.push((f as u32, j as u32));
+            }
+        }
+    }
+    seeds
+}
+
+/// Join usable polygons through shared UV positions along edges (UVT-04).
+fn uv_islands(mesh: &Mesh, usable: &[bool], corner_position: &[Vec<u32>]) -> Sets {
+    let mut islands = Sets::new(mesh.faces.len());
+    let mut edge_use: HashMap<(u32, u32, u32, u32), u32> = HashMap::new();
+    for (f, face) in mesh.faces.iter().enumerate() {
+        if !usable[f] {
+            continue;
+        }
+        let n = face.vertices.len();
+        for i in 0..n {
+            let j = (i + 1) % n;
+            let (a, b) = (corner_position[f][i], corner_position[f][j]);
+            let key = (
+                face.vertices[i].min(face.vertices[j]),
+                face.vertices[i].max(face.vertices[j]),
+                a.min(b),
+                a.max(b),
+            );
+            match edge_use.get(&key) {
+                Some(&g) => islands.join(g, f as u32),
+                None => {
+                    edge_use.insert(key, f as u32);
+                }
+            }
+        }
+    }
+    islands
+}
+
+/// Connect the selected edges into rows.
+fn edge_row_points(mesh: &Mesh, selected_edges: &[(u32, u32)]) -> Sets {
+    let mut sets = Sets::new(mesh.vertices.len());
+    for &(a, b) in selected_edges {
+        if (a as usize) < mesh.vertices.len() && (b as usize) < mesh.vertices.len() {
+            sets.join(a, b);
+        }
+    }
+    sets
+}
+
+/// Connect runs of selected points along mesh edges.
+fn vertex_row_points(mesh: &Mesh, selected_vertices: &[u32]) -> Sets {
+    let mut sets = Sets::new(mesh.vertices.len());
+    let points: BTreeSet<u32> = selected_vertices.iter().copied().collect();
+    for (a, b) in mesh.edges().iter().copied() {
+        if points.contains(&a) && points.contains(&b) {
+            sets.join(a, b);
+        }
+    }
+    sets
 }
 
 /// A 2D affine map `p -> m * p + t`.
