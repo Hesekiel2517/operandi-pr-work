@@ -218,13 +218,10 @@ impl Operandi {
         }
     }
 
-    fn camera_section(ui: &mut Ui, title: &str, id: u64, open: bool, body: impl FnOnce(&mut Ui)) {
-        crate::form::rows::section(ui, title, !open, |ui| {
-            // UIC-105/115: the same checkbox label can appear in different sections.
-            ui.push_id((id, title), |ui| {
-                ui.spacing_mut().item_spacing.y = 2.;
-                body(ui);
-            });
+    fn camera_section(ui: &mut Ui, title: &str, _id: u64, open: bool, body: impl FnOnce(&mut Ui)) {
+        crate::form::rows::section(ui, title, !(open), |ui| {
+            ui.spacing_mut().item_spacing.y = 2.;
+            body(ui)
         });
     }
 
@@ -626,7 +623,9 @@ impl Operandi {
             self.camera_dof_rows(ui, item, c);
         });
         Self::camera_section(ui, "Clipping Plane", id, true, |ui| {
-            self.camera_check(ui, id, "Enable", |c| c.clipping, CameraEdit::Clipping);
+            ui.push_id((id, "clipping"), |ui| {
+                self.camera_check(ui, id, "Enable", |c| c.clipping, CameraEdit::Clipping);
+            });
             // CP-E18: not greyed with clipping off.
             self.camera_number(
                 ui,
@@ -659,7 +658,10 @@ impl Operandi {
     fn camera_dof_rows(&mut self, ui: &mut Ui, item: &operandi_core::Item, c: &CameraSettings) {
         let id = item.id;
         let deg = 180. / std::f64::consts::PI;
-        self.camera_check(ui, id, "Enable", |c| c.dof.enable, CameraEdit::DofEnable);
+        // UIC-115: each "Enable" checkbox needs its own click target.
+        ui.push_id((id, "dof"), |ui| {
+            self.camera_check(ui, id, "Enable", |c| c.dof.enable, CameraEdit::DofEnable);
+        });
         let on = c.dof.enable;
         let driven = c.focus_from_target && item.common.target.as_ref().is_some_and(|t| t.enable);
         ui.gated_ui(
