@@ -301,3 +301,11 @@ front, the Items list showing.
    a row: **Group** shows the key **Ctrl+G**.
 5. With the pointer over the 3D view in Items mode, Ctrl+G still parents
    the selected items to a new Group Locator.
+
+## Linear falloff symmetry (#843)
+
+Add a Linear falloff to a Push step on a subdivided cube. Place Start
+and End inside the cube so there are points beyond both ends of the ramp.
+On the falloff's Properties tab choose **Symmetric > Start**. The push
+rises again past End. Choose **End** and it fades again before Start.
+Undo, redo and reopen the saved scene to check the same shape.
