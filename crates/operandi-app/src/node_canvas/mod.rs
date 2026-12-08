@@ -1,0 +1,16 @@
+//! The `node_canvas` area (docs/CODEMAP.md): one box-and-wire canvas for
+//! every node graph (docs/ONE_SCHEMATIC_HANDOFF.md, step 1). It knows
+//! nothing about rigs or materials; levels hand it a model and act on
+//! what it reports.
+
+pub(crate) mod geometry;
+#[cfg(test)]
+pub(crate) mod geometry_tests;
+pub(crate) mod model;
+pub(crate) mod nav;
+#[cfg(test)]
+pub(crate) mod nav_tests;
+pub(crate) mod style;
+pub(crate) mod view;
+#[cfg(test)]
+pub(crate) mod view_tests;
