@@ -153,9 +153,10 @@ impl<'a> ScreenGeometry<'a> {
 
     /// Everything under `p`.
     pub(crate) fn hits(&self, p: Pos2) -> Hits {
+        let port = self.port_at(p);
         Hits {
-            port: self.port_at(p),
-            stub: self.stub_at(p),
+            stub: self.stub_at(p, port.as_ref()),
+            port,
             node: self.box_at(p),
             wire: self.wire_at(p),
         }
@@ -200,8 +201,17 @@ impl<'a> ScreenGeometry<'a> {
         best.map(|(_, r)| r)
     }
 
-    /// The stub under `p`: for ring stubs, the one at the hit port.
-    pub(crate) fn stub_at(&self, p: Pos2) -> Option<String> {
+    /// A ring belongs to the port that won the hit. A tail has its own target.
+    fn stub_at(&self, p: Pos2, port: Option<&PortRef>) -> Option<String> {
+        if self.style.stub == StubStyle::Ring {
+            let port = port?;
+            return self
+                .model
+                .stubs
+                .iter()
+                .find(|stub| &stub.at == port)
+                .map(|stub| stub.id.clone());
+        }
         let radius = self.style.stub_hit.at(self.zoom);
         self.model
             .stubs

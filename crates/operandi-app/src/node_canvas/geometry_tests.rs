@@ -266,7 +266,7 @@ fn ring_stubs_are_hit_at_their_port_and_tail_stubs_at_their_end() {
     ];
     let mut style = CanvasStyle::default();
     let g = ScreenGeometry::new(&model, &style, &at(1.));
-    assert_eq!(g.stub_at(pos2(300., 130.)).as_deref(), Some("elsewhere"));
+    assert_eq!(g.hits(pos2(300., 130.)).stub.as_deref(), Some("elsewhere"));
 
     style.stub = StubStyle::Tail { length: 24. };
     for zoom in [1., 2.] {
@@ -274,13 +274,44 @@ fn ring_stubs_are_hit_at_their_port_and_tail_stubs_at_their_end() {
         // An input's tail runs left from the port.
         let end = pos2(300. * zoom - 24. * zoom, 130. * zoom);
         assert!(close(g.stub_pos(&model.stubs[0].at).unwrap(), end));
-        assert_eq!(g.stub_at(end).as_deref(), Some("elsewhere"));
-        assert_eq!(g.stub_at(pos2(300. * zoom, 130. * zoom)), None);
+        assert_eq!(g.hits(end).stub.as_deref(), Some("elsewhere"));
+        assert_eq!(g.hits(pos2(300. * zoom, 130. * zoom)).stub, None);
     }
     // An output's tail runs right.
     let g = ScreenGeometry::new(&model, &style, &at(1.));
     let out = PortRef::new("a", "out", Side::Output);
     assert!(close(g.stub_pos(&out).unwrap(), pos2(124., 30.)));
+}
+
+#[test]
+fn a_ring_stub_belongs_to_the_port_that_won_the_hit() {
+    let mut model = pair();
+    model.boxes[1].ports.push(port("nearby", Side::Input, 36.));
+    let original = PortRef::new("b", "in", Side::Input);
+    let nearby = PortRef::new("b", "nearby", Side::Input);
+    model.stubs.push(Stub {
+        id: "original destination".into(),
+        at: original.clone(),
+    });
+
+    let style = CanvasStyle::default();
+    let transform = at(1.);
+    let geometry = ScreenGeometry::new(&model, &style, &transform);
+    let hits = geometry.hits(pos2(300., 136.));
+    assert_eq!(hits.port.as_ref(), Some(&nearby));
+    assert_eq!(hits.stub, None);
+
+    model.stubs.push(Stub {
+        id: "nearby destination".into(),
+        at: nearby.clone(),
+    });
+    let geometry = ScreenGeometry::new(&model, &style, &transform);
+    let hits = geometry.hits(pos2(300., 136.));
+    assert_eq!(hits.port.as_ref(), Some(&nearby));
+    assert_eq!(hits.stub.as_deref(), Some("nearby destination"));
+    let hits = geometry.hits(pos2(300., 130.));
+    assert_eq!(hits.port.as_ref(), Some(&original));
+    assert_eq!(hits.stub.as_deref(), Some("original destination"));
 }
 
 #[test]
