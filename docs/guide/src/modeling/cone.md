@@ -71,15 +71,15 @@ A handle that points straight at you is hidden; orbit the view to reach it.
 
 ## Shaping it with a falloff
 
-A falloff can taper, bend or twist the cone while you make it, as with the
-Cube, Sphere and Cylinder. The falloff's weight decides how much each ring
-of points changes: full where the weight is 1, not at all where it is 0.
-More **Segments** give a smoother result.
+A falloff can taper, bend or twist the cone while you make it. At the
+default **Scale** of 0%, the radius follows the falloff's weight. A
+Linear falloff keeps the original radius at its thick end and brings
+it to zero at its thin end. More **Segments** give a smoother result.
 
 1. With the cone tool open, pick a **Linear**, **Radial**, **Cylinder** or
    **Noise** falloff from the **Falloff** menu. The tool stays open.
-2. Open the **Falloff** section in **Tool Properties** and set what the
-   weight does, for example **Scale** 0% for a point at the full end.
+2. Open the **Falloff** section in **Tool Properties** to adjust
+   **Scale**, **Offset** or **Twist**.
 3. Drag the falloff's handles to move it. The cone updates as you go, and
    as you change its own fields.
 4. **Apply** or **Drop** to keep the shaped cone. **Undo** takes it back
@@ -87,7 +87,7 @@ More **Segments** give a smoother result.
 
 | Name | What it does | Default |
 |---|---|---|
-| **Scale** | The rings' size where the weight is full; 100% leaves them as they are. | 50% |
+| **Scale** | The percentage of the original radius to keep where the weight is zero. Set 100% to turn off the radius taper. | 0% |
 | **Offset** | How far the rings move where the weight is full (X, Y, Z). | 0 m |
 | **Twist** | How far the rings turn about the axis where the weight is full. | 0° |
 | **Sample At** | **Spine** reads one weight per ring on the axis, so rings stay round. **Points** reads each point's own weight, so a Noise or Radial falloff dents the rings. | Spine |

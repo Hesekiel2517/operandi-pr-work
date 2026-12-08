@@ -3,7 +3,8 @@
 
 The **Properties** panel shows the settings of the selected item. With
 an item selected, tabs down its right side switch between pages of
-settings.
+settings. The active tab has an accent-coloured name and a thin accent
+line on its right edge.
 
 ![The Properties panel for a selected mesh item](../images/panel-properties.png)
 

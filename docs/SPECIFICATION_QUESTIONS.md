@@ -10482,6 +10482,7 @@ Spec schematic-2026-11-24 (BEHAVIOR-SCHEMATIC, LXO-SCHEMATIC-FORMAT). Readings w
 - PRIM-FO-Q03 (2026-11-26, #35) Cone, Capsule, Torus and Ellipsoid take the falloff too, tools and ops alike. Follow Falloff spacing only on the Cone (straight-sided); greyed elsewhere. The Torus's spine is its axis, so Spine sampling reads one weight per height. Their tools have no Fit Falloff to Shape yet. Supersedes the earlier "not yet".
 - PRIM-OP-Q04 A primitive op's falloff copy reads the op's own positions (the item's local space) whether its layers have Use World Transforms on or off.
 - PRIM-FO-Q04 Fit Falloff to Shape puts the Linear Start on the top of the shape, where the tool's top size handle is; there the tool's handle wins the press (TP-19), so the falloff's Start is moved with its axis arrows or by typing.
+- **PRIM-FO-Q05 Maintainer-approved (2026-12-08, #863).** Operandi design decision with no reference precedent. In direct modelling and Mesh Stack primitives, the falloff is a radius profile: at the default Scale of 0%, radius = original radius × weight. The thick Linear end keeps the original radius. Scale sets the radius percentage at weight zero, so 100% disables radius taper. This supersedes the scaling part of PRIM-FO-Q01. Offset, Twist and non-primitive tools keep their influence rules.
 
 ## Mesh Stack selections of edges and points (2026-11-25, GitHub #19, branch claude/project-thread-8fccr9, provisional)
 
