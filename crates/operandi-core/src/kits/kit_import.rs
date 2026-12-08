@@ -58,12 +58,41 @@ pub struct KitImporter {
     /// Its helper answers `structure` (kit_structure.rs): the person picks
     /// parts, and the import gets the option `include`.
     pub structure: bool,
+    /// The option that decides whether the parts are picked first
+    /// ([`KitImporter::picks_parts`]); `None`: always, when `structure`.
+    pub structure_option: Option<String>,
 }
 
 /// An import's option values by key (`{"subd": true}`).
 pub type OptionValues = serde_json::Map<String, serde_json::Value>;
 
 impl KitImporter {
+    /// Whether File > Import shows the Import Structure panel for these
+    /// option values: `structure`, and the `structure_option` (if any) on
+    /// (a check) or past its first choice.
+    pub fn picks_parts(&self, options: &OptionValues) -> bool {
+        if !self.structure {
+            return false;
+        }
+        let Some(key) = &self.structure_option else {
+            return true;
+        };
+        let Some(field) = self.options.iter().find(|field| &field.key == key) else {
+            return false;
+        };
+        let value = options
+            .get(key)
+            .cloned()
+            .or_else(|| crate::kit_fields::default_value(field).ok());
+        value.is_some_and(|value| match field.kind.as_str() {
+            "check" => value.as_bool() == Some(true),
+            "choice" => value
+                .as_u64()
+                .is_some_and(|i| i > 0 && i < field.choices.len() as u64),
+            _ => false,
+        })
+    }
+
     /// Every option at its default.
     pub fn default_options(&self) -> OptionValues {
         self.options
@@ -251,6 +280,7 @@ pub fn load(kits: &[FoundKit], state: &KitState) -> LoadReport {
                 timeout: Duration::from_secs(decl.timeout_seconds),
                 options: decl.options.clone(),
                 structure: decl.structure,
+                structure_option: decl.structure_option.clone(),
             });
         }
     }
@@ -299,9 +329,20 @@ pub fn read_structure(
     input: &Path,
     watch: &ImportWatch,
 ) -> Result<KitStructure> {
+    read_structure_with_options(importer, input, &OptionValues::new(), watch)
+}
+
+/// Read the tree using the same validated options as the subsequent import.
+pub fn read_structure_with_options(
+    importer: &KitImporter,
+    input: &Path,
+    options: &OptionValues,
+    watch: &ImportWatch,
+) -> Result<KitStructure> {
     if !importer.structure {
         return Err(format!("{} lists no parts to choose", importer.label));
     }
+    let options = importer.complete_options(options)?;
     let scratch = scratch_dir()?;
     let output = scratch.join("structure.json");
     let result = run_helper(
@@ -309,7 +350,7 @@ pub fn read_structure(
         "structure",
         input,
         &output,
-        &importer.default_options(),
+        &options,
         &scratch,
         watch,
     )
