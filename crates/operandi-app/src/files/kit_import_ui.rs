@@ -234,9 +234,16 @@ impl Operandi {
         to: Destination,
     ) {
         if importer.picks_parts(&options) {
-            self.start_kit_job(path, to, Some((importer, options)), |imp, p, _, w| {
-                JobOutcome::Structure(operandi_core::kit_import::read_structure(imp, p, w))
-            });
+            self.start_kit_job(
+                path,
+                to,
+                Some((importer, options)),
+                |imp, path, options, watch| {
+                    JobOutcome::Structure(operandi_core::kit_import::read_structure_with_options(
+                        imp, path, options, watch,
+                    ))
+                },
+            );
         } else {
             self.start_kit_import(path, importer, options, to);
         }
@@ -420,7 +427,9 @@ impl Operandi {
         match (job.to, outcome) {
             (Destination::NewScene, result) => self.open_imported(job.path, result),
             (Destination::Current { kinds, rest_at }, Ok(imported)) => {
-                self.add_imported_scene(&name, imported.scene, imported.notes, kinds, rest_at);
+                if self.add_imported_scene(&name, imported.scene, imported.notes, kinds, rest_at) {
+                    self.import_structure.pending = None;
+                }
             }
             (Destination::Current { .. }, Err(e)) => {
                 // In a window, as File > Open's failures are: the status
@@ -446,6 +455,103 @@ mod tests {
         );
         let m = operandi_core::kit_manifest::KitManifest::parse(&text).unwrap();
         m.importers[0].options.clone()
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn structure_and_direct_import_use_the_confirmed_options() {
+        use std::os::unix::fs::PermissionsExt;
+        use std::time::{Duration, Instant};
+
+        let mut app = crate::tests::box_app();
+        let dir = app.environment.paths().data_root().to_path_buf();
+        let path = dir.join("part.opt");
+        let geometry = "ply\nformat ascii 1.0\nelement vertex 3\nproperty float x\nproperty float y\nproperty float z\nelement face 1\nproperty list uchar int vertex_indices\nend_header\n0 0 0\n1 0 0\n0 1 0\n3 0 1 2\n";
+        std::fs::write(&path, geometry).unwrap();
+        let helper = dir.join("helper");
+        std::fs::write(
+            &helper,
+            r#"#!/bin/sh
+set -e
+cp "$OPERANDI_KIT_OPTIONS" "$1-options.json"
+case "$1" in
+  structure) echo '{"version":1,"nodes":[{"id":"p","name":"Part","kind":"part"}]}' > "$3" ;;
+  import) cp "$2" "$3" ;;
+  *) exit 1 ;;
+esac
+"#,
+        )
+        .unwrap();
+        std::fs::set_permissions(&helper, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let importer = KitImporter {
+            kit_dir: dir.clone(),
+            kit_id: "pick".into(),
+            kit_name: "Pick".into(),
+            label: "Pick parts".into(),
+            extensions: vec!["opt".into()],
+            output: "ply".into(),
+            helper,
+            timeout: Duration::from_secs(5),
+            structure: true,
+            structure_option: Some("pick".into()),
+            options: options(
+                "[[importer.option]]\nkey = \"pick\"\nkind = \"check\"\nlabel = \"Pick parts\"\n",
+            ),
+        };
+        let finish = |app: &mut Operandi| {
+            let start = Instant::now();
+            while app.kit_import_job.is_some() {
+                assert!(start.elapsed() < Duration::from_secs(10), "{}", app.status);
+                app.poll_kit_import();
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        };
+        let to = Destination::Current {
+            kinds: ImportKinds::default(),
+            rest_at: None,
+        };
+        let read_options = |verb| -> Json {
+            serde_json::from_slice(
+                &std::fs::read(dir.join(format!("{verb}-options.json"))).unwrap(),
+            )
+            .unwrap()
+        };
+        let before = app.editor.scene.clone();
+        let undo = app.editor.history.undo.len();
+        let choose = OptionValues::from_iter([("pick".into(), json!(true))]);
+        app.after_kit_options(&path, importer.clone(), choose, to);
+        finish(&mut app);
+        assert_eq!(read_options("structure"), json!({"pick": true}));
+        assert!(app.import_structure.pending.is_some(), "{}", app.status);
+        assert!(app.editor.scene == before);
+        assert!(!dir.join("import-options.json").exists());
+
+        // Canceling the next import leaves the previous file available.
+        app.after_kit_options(&path, importer.clone(), importer.default_options(), to);
+        app.kit_import_job.as_ref().unwrap().watch.cancel();
+        finish(&mut app);
+        assert!(app.import_structure.pending.is_some());
+        assert!(app.editor.scene == before);
+        assert_eq!(app.editor.history.undo.len(), undo);
+
+        app.after_kit_options(&path, importer.clone(), importer.default_options(), to);
+        finish(&mut app);
+        assert!(
+            app.import_structure.pending.is_none(),
+            "previous parts are stale"
+        );
+        assert_eq!(read_options("import"), json!({"pick": false}));
+        assert_eq!(app.editor.scene.selection, before.selection);
+        assert_eq!(app.editor.scene.items.len(), before.items.len() + 1);
+        assert_eq!(app.editor.history.undo.len(), undo + 1);
+        let imported = app.editor.scene.clone();
+        app.run(Command::Undo);
+        assert_eq!(app.editor.scene.items, before.items);
+        app.run(Command::Redo);
+        assert!(app.editor.scene == imported);
+        let saved = dir.join("imported.opscene");
+        persistence::save(&saved, &imported).unwrap();
+        assert!(persistence::load(&saved).unwrap() == imported);
     }
 
     /// The form shows degrees, percentages and the choice's index; the

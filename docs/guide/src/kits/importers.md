@@ -148,9 +148,10 @@ JSON:
 - To let the person choose, name a `check` or `choice` option with
   `structure_option = "<key>"` next to `structure = true`. The panel then
   opens only when that check is on or that choice is past its first
-  entry; otherwise **OK** imports the whole file straight away. The STEP
-  kit's **Content** (Geometry, Structure) works this way. Without
-  `structure_option` the panel always opens.
+  entry. With the check off or the first choice selected, **OK** imports
+  the whole file straight away. Both helper calls receive the option
+  values you confirmed. Omitting `structure_option` keeps part picking
+  on for every import with `structure = true`.
 
 ## Choosing the output format
 

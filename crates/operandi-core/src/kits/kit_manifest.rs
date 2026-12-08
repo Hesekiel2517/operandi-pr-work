@@ -1344,6 +1344,12 @@ impl KitManifest {
                 ));
             }
             if let Some(key) = &imp.structure_option {
+                if k.api_version < 2 {
+                    return Err(format!(
+                        "Importer \"{}\": structure_option needs api_version = 2 or later",
+                        imp.label
+                    ));
+                }
                 if !imp.structure {
                     return Err(format!(
                         "Importer \"{}\": structure_option needs structure = true",
