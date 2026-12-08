@@ -157,6 +157,20 @@ thread_local! {
 }
 
 #[cfg(test)]
+thread_local! {
+    /// The picker strip's last drawn rectangle, for tests that drag it.
+    /// Kept here rather than in `ui_inventory`, so controls doesn't reach
+    /// into the commands area (docs/AREA_DEPENDENCIES.md).
+    static STRIP_RECT: std::cell::Cell<Option<Rect>> = const { std::cell::Cell::new(None) };
+}
+
+/// The picker strip's last drawn rectangle (tests only).
+#[cfg(test)]
+pub(crate) fn strip_rect_for_test() -> Option<Rect> {
+    STRIP_RECT.with(std::cell::Cell::get)
+}
+
+#[cfg(test)]
 pub(crate) fn saturation_strip_for_test() {
     OPTIONS.with(|opts| {
         let mut opts = opts.borrow_mut();
@@ -665,7 +679,7 @@ fn strip_control(
 ) {
     let (rect, response) = ui.allocate_exact_size(vec2(AREA, STRIP), Sense::click_and_drag());
     #[cfg(test)]
-    crate::ui_inventory::row_rect("Picker strip", rect);
+    STRIP_RECT.with(|r| r.set(Some(rect)));
     let painter = ui.painter_at(rect.expand(4.));
     const N: usize = 32;
     let mut mesh = Mesh::default();

@@ -344,7 +344,7 @@ fn held_swatch_and_picker_draw_each_move_without_uploading_geometry() {
         frame(&mut app, vec![]);
     }
     assert!(crate::colour_picker::is_open());
-    let strip = ui_inventory::take_rects()["Picker strip"];
+    let strip = crate::colour_picker::strip_rect_for_test().expect("picker strip drawn");
     held(
         &mut app,
         pos2(strip.left() + strip.width() * 0.2, strip.center().y),

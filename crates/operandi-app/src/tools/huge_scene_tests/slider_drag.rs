@@ -140,7 +140,7 @@ pub(super) fn run(run: &mut Run, a: &mut Operandi) {
         crate::colour_picker::is_open(),
         "swatch did not open its picker"
     );
-    let strip = crate::ui_inventory::take_rects()["Picker strip"];
+    let strip = crate::colour_picker::strip_rect_for_test().expect("picker strip drawn");
     let from = pos2(strip.left() + strip.width() * 0.2, strip.center().y);
     run.frame(a, vec![Event::PointerMoved(from)]);
     drag(run, a, id, from, "saturation_drag");
