@@ -7,26 +7,27 @@ A playblast records the 3D view over a frame range as a movie, so you can check 
 
 1. Choose **Animate > Playblast…**.
 2. Check **First Frame** and **Last Frame**. They start as the current range; a range that begins below 0 is fine.
-3. Pick a **Camera**: `view` records the view as it is, `render` looks through the scene's render camera, or type a camera's id.
-4. Set **Size (multiplier)**, for example `0.5` for a quick check, and a **Format**.
-5. For a long shot, set **Frame Step** to record only every second or third frame, and set **Frame Numbers** to `true` to print each frame's number in the movie's lower left corner.
-6. Click **OK**. The timeline shows the progress; **Stop the frame render or playblast** on the timeline stops it.
+3. Pick a **Camera** from the list: **Active View** records the view as it is, **Render Camera** looks through the scene's render camera, and below them every camera in the scene is listed by name.
+4. Pick a **Size**, for example **50 %** for a quick check, and a **Format**.
+5. For a long shot, set **Frame Step** to record only every second or third frame, and turn on **Frame Numbers** to print each frame's number in the movie's lower left corner.
+6. Change **Folder** if you like, typed or picked with **Browse…** under it.
+7. Click **OK**. The timeline shows the progress; **Stop the frame render or playblast** on the timeline stops it.
 
 When it is done the movie opens in your system's player.
 
 ## What you get
 
-- **Through a camera** the movie is exactly the camera's render size (its Resolution Override, else the scene's Frame Width and Height) times the size multiplier. The dimmed band around the camera's frame is not in the movie. A movie larger than the 3D view on screen is scaled up from it, so for sharp results make the view large or use a multiplier below 1.
-- **In Camera view with Camera set to `view`**, the movie is the camera's frame at the size it has on screen.
+- **Through a camera** the movie is exactly the camera's render size (its Resolution Override, else the scene's Frame Width and Height) times the size multiplier. The dimmed band around the camera's frame is not in the movie. A movie larger than the 3D view on screen is scaled up from it, so for sharp results make the view large or pick a Size below 100 %.
+- **In Camera view with Camera set to Active View**, the movie is the camera's frame at the size it has on screen.
 - **Otherwise** it is the whole view at its size on screen, times the multiplier.
 
 ## Formats
 
 | Format | What it writes |
 |---|---|
-| `mp4` (default) | H.264 in an .mp4 that plays in browsers, chat apps, QuickTime and on phones. |
-| `mov` | ProRes in a .mov, for editing. |
-| `images` | PNG frames only, in a `<name>_frames` folder. |
+| MP4 Movie (default) | H.264 in an .mp4 that plays in browsers, chat apps, QuickTime and on phones. |
+| MOV Movie | ProRes in a .mov, for editing. |
+| PNG Image Sequence | PNG frames only, in a `<name>_frames` folder. |
 
 A movie needs ffmpeg installed (for example through Homebrew). To use a particular ffmpeg, set the environment variable `OPERANDI_FFMPEG` to its full path before starting Operandi. Operandi asks ffmpeg which encoders it has and uses the best one: libx264, else the system's own H.264 encoder. Without ffmpeg you get the PNG frames instead, and the status line says so. ffmpeg's report is written next to the movie as `<name>.ffmpeg.log`.
 
@@ -46,6 +47,8 @@ Playblasts go to the project's `renders` folder unless you give a **Folder**. **
 An existing movie is never overwritten: a name that is taken gets the next `_v###`.
 
 ## Properties
+
+The dialog offers the sizes 25 %, 50 %, 100 %, 150 % and 200 %; a typed command takes any multiplier from 0.05 to 4, and an exact `width` and `height`.
 
 | Name | What it does | Default |
 |---|---|---|

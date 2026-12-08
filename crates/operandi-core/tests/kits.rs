@@ -1,14 +1,19 @@
 //! The kit contract, version 1 (docs/KITS.md): the manifest, the Kits
 //! folder, installing, turning kits on, and importing through a kit's
 //! helper program.
+#[cfg(unix)]
 use operandi_core::interchange;
 use operandi_core::kit_folder::{self, KitState};
-use operandi_core::kit_import::{self, KitImporter};
+use operandi_core::kit_import;
+#[cfg(unix)]
+use operandi_core::kit_import::KitImporter;
 use operandi_core::kit_manifest::{KIT_API_VERSION, KitManifest, this_platform};
 use std::path::{Path, PathBuf};
+#[cfg(unix)]
 use std::sync::Mutex;
 
 /// The importer table is one per process: tests that set it take turns.
+#[cfg(unix)]
 static TABLE: Mutex<()> = Mutex::new(());
 
 fn temp_dir(tag: &str) -> PathBuf {

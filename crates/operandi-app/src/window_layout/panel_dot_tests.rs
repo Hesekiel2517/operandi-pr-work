@@ -3270,3 +3270,63 @@ fn a_redocked_side_panel_keeps_its_minimum_width_as_the_window_narrows() {
         assert!(view >= Pane::Viewport(0).min_size()[0], "view {view}");
     }
 }
+
+/// #749 (Simone): a tab dragged over a floating Items panel (Float Panel)
+/// finds a drop target there, its tab row or anywhere on it, and joins
+/// its tabs, outside UI build mode too (UIC-156). The tab's own floating
+/// group is no target, and a group's only tab stays where it is.
+#[test]
+fn a_tab_joins_a_floating_items_panel() {
+    use crate::panel_dot::TabSource;
+    let (mut a, ctx) = one_view();
+    a.dot_menu_action(Dot::Side(Panel::Items), MenuAction::Detach);
+    idle(&mut a, &ctx);
+    assert!(a.is_floating(Panel::Items), "{}", a.status);
+    // A second tab beside Properties, as Vertex Maps is in the Model
+    // layout of the report.
+    let kind = panel_registry::PanelKind::Statistics;
+    assert!(!a.upper_frame.contains(kind));
+    a.lower_frame.add(kind);
+    idle(&mut a, &ctx);
+    let source = TabSource::Panel(Panel::Properties, kind);
+    let far = Rect::from_min_size(pos2(-500., -500.), vec2(10., 10.));
+    // Over the floating panel's tab row: a place in its tabs.
+    let tab = a.upper_frame.rects[0];
+    assert!(tab.is_positive(), "the floating Items panel drew its tabs");
+    let over = a.tab_drop_target(source, far, tab.left_center() + vec2(2., 0.));
+    assert_eq!(
+        over,
+        Over::Dock(DockTarget::PanelTabs(Dot::Side(Panel::Items), 0))
+    );
+    // Its own floating group is no target for one of its tabs.
+    let own = TabSource::Panel(Panel::Items, a.upper_frame.tabs[0]);
+    assert_eq!(a.tab_drop_target(own, far, tab.center()), Over::Nothing);
+
+    let before = a.upper_frame.tabs.len();
+    a.apply_tab_drop(source, over, tab.center(), vec2(300., 400.))
+        .unwrap();
+    idle(&mut a, &ctx);
+    assert!(a.is_floating(Panel::Items), "it still floats");
+    assert_eq!(a.upper_frame.tabs.len(), before + 1);
+    assert_eq!(a.upper_frame.tabs[0], kind, "where it was dropped");
+    assert_eq!(a.upper_frame.front(), Some(kind), "in front");
+    assert!(!a.lower_frame.contains(kind));
+
+    // The last tab of a group stays (the group would be left empty).
+    while a.lower_frame.tabs.len() > 1 {
+        let kind = a.lower_frame.tabs[0];
+        a.lower_frame.remove(kind);
+    }
+    let only = a.lower_frame.tabs[0];
+    let target = Over::Dock(DockTarget::PanelTabs(Dot::Side(Panel::Items), usize::MAX));
+    assert!(
+        a.apply_tab_drop(
+            TabSource::Panel(Panel::Properties, only),
+            target,
+            tab.center(),
+            vec2(300., 400.)
+        )
+        .is_err()
+    );
+    assert_eq!(a.lower_frame.tabs, [only]);
+}

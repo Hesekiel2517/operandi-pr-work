@@ -14,10 +14,13 @@
 # OPERANDI_WINDOWS_SSH=user@host is the Windows machine. Windows builds
 # there over ssh, in its checkout (OPERANDI_WINDOWS_SSH_REPO, default
 # Developer/Operandi under its home folder), the same way scripts/release.sh
-# does, while the Mac builds here. OPERANDI_LINUX_SSH=user@host is the
-# Linux machine: it builds there in its checkout (OPERANDI_LINUX_SSH_REPO,
-# default Development/Operandi) with scripts/build-release-container.sh,
-# which needs podman, so the AppImage runs on older Linux too.
+# does, while the Mac builds here. Linux builds on GitHub's own Linux
+# machine (the "Linux build" workflow, .github/workflows/linux-build.yml),
+# in the older-Linux container so the AppImage runs on older Linux too;
+# nothing of yours needs to be on. To build on a Linux machine of your own
+# instead, set OPERANDI_LINUX_SSH=user@host: it builds there in its
+# checkout (OPERANDI_LINUX_SSH_REPO, default Development/Operandi) with
+# scripts/build-release-container.sh, which needs podman.
 #
 # It builds what is on GitHub, never a local-only commit, so each file's
 # source is public (the GPL). The Mac app is a QA build
@@ -87,10 +90,24 @@ WIN_SSH="${OPERANDI_WINDOWS_SSH:-}"
 WIN_REPO="${OPERANDI_WINDOWS_SSH_REPO:-Developer/Operandi}"
 LINUX_SSH="${OPERANDI_LINUX_SSH:-}"
 LINUX_REPO="${OPERANDI_LINUX_SSH_REPO:-Development/Operandi}"
+LINUX_WORKFLOW=linux-build.yml
+# Linux on GitHub's machine unless a Linux machine of your own is named.
+LINUX_ON_GITHUB=0
+[ "$WANT_LINUX" = 1 ] && [ -z "$LINUX_SSH" ] && LINUX_ON_GITHUB=1
 
 # ---- Checks
 say "== Checks"
-if [ "$UPLOAD" = 1 ]; then
+# A Linux machine that is named but can't be reached (switched off, say)
+# falls back to GitHub's machine rather than stopping the whole build.
+if [ "$WANT_LINUX" = 1 ] && [ "$LINUX_ON_GITHUB" = 0 ]; then
+    if ssh -o ConnectTimeout=10 -o BatchMode=yes "$LINUX_SSH" "cd $LINUX_REPO && git rev-parse --git-dir && command -v podman" >/dev/null 2>&1; then
+        :
+    else
+        say "   Linux: can't reach $LINUX_SSH (or it has no checkout at $LINUX_REPO, or no podman); building on GitHub's machine instead"
+        LINUX_ON_GITHUB=1
+    fi
+fi
+if [ "$UPLOAD" = 1 ] || [ "$LINUX_ON_GITHUB" = 1 ]; then
     command -v gh >/dev/null 2>&1 || stop "The GitHub CLI isn't installed. Run: brew install gh   then: gh auth login"
     gh auth status >/dev/null 2>&1 || stop "The GitHub CLI isn't signed in. Run: gh auth login"
     ORIGIN_URL="$(git -C "$REPO" remote get-url origin)" || stop "The checkout has no \"origin\" remote."
@@ -103,10 +120,11 @@ if [ "$WANT_WINDOWS" = 1 ]; then
         stop "Can't reach the Windows machine $WIN_SSH over ssh, or it has no checkout at $WIN_REPO."
     say "   Windows: $WIN_SSH is reachable"
 fi
-if [ "$WANT_LINUX" = 1 ]; then
-    [ -n "$LINUX_SSH" ] || stop "Linux builds over ssh: set OPERANDI_LINUX_SSH=user@host (or leave linux out of --platforms)."
-    ssh -o ConnectTimeout=10 -o BatchMode=yes "$LINUX_SSH" "cd $LINUX_REPO && git rev-parse --git-dir && command -v podman" >/dev/null 2>&1 ||
-        stop "Can't reach the Linux machine $LINUX_SSH over ssh, or it has no checkout at $LINUX_REPO, or no podman."
+if [ "$LINUX_ON_GITHUB" = 1 ]; then
+    gh workflow view "$LINUX_WORKFLOW" >/dev/null 2>&1 ||
+        stop "The $LINUX_WORKFLOW workflow isn't on GitHub's main yet, so Linux can't build there. Set OPERANDI_LINUX_SSH=user@host to build on a Linux machine of your own, or leave linux out of --platforms."
+    say "   Linux: builds on GitHub's machine ($LINUX_WORKFLOW)"
+elif [ "$WANT_LINUX" = 1 ]; then
     say "   Linux: $LINUX_SSH is reachable"
 fi
 
@@ -222,6 +240,40 @@ EOF
     ) > "$OUT/$key.log" 2>&1 &
     REMOTE_PID=$!
 }
+# start_github_linux: runs the "Linux build" workflow on GitHub's machine for
+# $COMMIT and fetches its AppImage and file list into $OUT/linux, like
+# start_remote does. Sets REMOTE_PID.
+start_github_linux() {
+    mkdir -p "$OUT/linux"
+    request="$(date +%Y%m%d%H%M%S)-$$"
+    (
+        set -e
+        gh workflow run "$LINUX_WORKFLOW" --ref main -f ref="$COMMIT" -f channel=test -f request_id="$request"
+        run_id=""
+        tries=0
+        while [ -z "$run_id" ]; do
+            tries=$((tries + 1))
+            [ "$tries" -le 30 ] || { echo "GitHub never showed the run for request $request"; exit 1; }
+            sleep 10
+            run_id="$(gh run list --workflow "$LINUX_WORKFLOW" --limit 20 --json databaseId,displayTitle \
+                --jq ".[] | select(.displayTitle | contains(\"$request\")) | .databaseId" | head -1)"
+        done
+        echo "run: $(gh run view "$run_id" --json url -q .url)"
+        if ! gh run watch "$run_id" --exit-status --interval 60; then
+            gh run view "$run_id" --log-failed | tail -60 || true
+            exit 1
+        fi
+        rm -rf "$OUT/linux/dl"
+        gh run download "$run_id" -n linux -D "$OUT/linux/dl"
+        gh run download "$run_id" -n linux-contents -D "$OUT/linux/dl"
+        mv "$OUT/linux/dl/contents.list" "$OUT/linux/contents.list"
+        f="$(find "$OUT/linux/dl" -name '*.AppImage' | head -1)"
+        [ -n "$f" ] || { echo "The run left no AppImage"; exit 1; }
+        mv "$f" "$OUT/linux/$LINUX_FILE"
+        rm -rf "$OUT/linux/dl"
+    ) > "$OUT/linux.log" 2>&1 &
+    REMOTE_PID=$!
+}
 # finish_remote <key> <name> <pid> <file>: waits, checks, moves it to upload/.
 finish_remote() {
     say
@@ -243,7 +295,12 @@ if [ "$WANT_WINDOWS" = 1 ]; then
     start_remote windows "$WIN_SSH" "$WIN_REPO" '"C:\Program Files\Git\bin\bash.exe" -l' scripts/build-release.sh "$WIN_FILE"
     WIN_PID=$REMOTE_PID
 fi
-if [ "$WANT_LINUX" = 1 ]; then
+if [ "$LINUX_ON_GITHUB" = 1 ]; then
+    say
+    say "== Starting the Linux build on GitHub's machine (log: $OUT/linux.log)"
+    start_github_linux
+    LINUX_PID=$REMOTE_PID
+elif [ "$WANT_LINUX" = 1 ]; then
     say
     say "== Starting the Linux build on $LINUX_SSH (log: $OUT/linux.log)"
     # In an older-Linux container, so the AppImage runs on most distros.

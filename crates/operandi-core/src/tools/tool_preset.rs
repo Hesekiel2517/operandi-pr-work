@@ -113,7 +113,7 @@ pub enum SnapTarget {
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum AxisName {
-    /// The World axes, always (the table's Origin axis rule).
+    /// The World axes, or a fixed work plane's (the table's Origin axis rule).
     World,
     /// Axes from the selected polygons. With no polygons selected the
     /// user's axis stays (SF-Q6, provisional).
@@ -657,7 +657,7 @@ impl crate::Editor {
             world
         } else {
             match self.scene.active().map(|i| self.scene.world_to_local(i.id)) {
-                Some(Ok(m)) => m.transform_point3(world),
+                Some(Ok(m)) => crate::falloff::world_to_own(m).transform_point3(world),
                 None => world,
                 Some(Err(_)) => return,
             }

@@ -73,3 +73,27 @@ fn booleans_accept_true_on_and_one() {
     }
     assert!(boolean("worldSpace", "maybe").is_err());
 }
+
+/// A Windows path is a value, not an argument named after its drive
+/// letter (the first Windows CI run, 2026-12-08: "unknown argument C").
+#[test]
+fn a_windows_path_is_a_value_not_a_named_argument() {
+    let names = ["filename", "onClash"];
+    let path = vec![r"C:\Users\me\outer.oppie".to_string()];
+    assert_eq!(
+        bind("operandi.pie.import", &path, &names).unwrap(),
+        vec![Some(r"C:\Users\me\outer.oppie"), None]
+    );
+    let slash = vec!["d:/pies/a.oppie".to_string(), "onClash:rename".to_string()];
+    assert_eq!(
+        bind("operandi.pie.import", &slash, &names).unwrap(),
+        vec![Some("d:/pies/a.oppie"), Some("rename")]
+    );
+    // Named as usual, and a stray name is still refused.
+    let named = vec![r"filename:C:\a.oppie".to_string()];
+    assert_eq!(
+        bind("operandi.pie.import", &named, &names).unwrap(),
+        vec![Some(r"C:\a.oppie"), None]
+    );
+    assert!(bind("operandi.pie.import", &["nope:1".to_string()], &names).is_err());
+}

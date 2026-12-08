@@ -35,7 +35,28 @@ the view while it loads. Last, scene b opens once more in a fresh app
 seen from straight above and close up, about 16 of its 2,000 parts in
 view (`import_zoomed`, `first_picture_zoomed`, `picture_in_view_zoomed`):
 the only picture with most items off screen, where building what's on
-screen first pays.
+screen first pays. Then a copy of scene b with one of 15 material tags
+on each part (a file of its own, `huge_b_many_parts_tagged`) opens in a
+fresh app, the whole scene in view: a Shader Tree group is made for each
+tag (`materials_create`), one material's colour is changed
+(`material_edit`: a fifteenth of the parts show it; then
+`material_edit_again`, without the first change's one-off shader compile)
+and the Base Material's (`base_material_edit`: no part shows it), then
+every material's at once (`all_materials_edit`: every part is built
+again, as for a material most of a model shows), then
+the view turns a quarter (`material_orbit`: the edited scene must draw as
+fast as before). No limits yet:
+they come with the next baseline. `OPERANDI_HUGE_ONLY=materials` runs
+only these, and `OPERANDI_HUGE_MATERIALS_FILE=<model>` runs them on a
+model of your own with its own material tags (never check one in).
+
+For a held colour drag, set both `OPERANDI_HUGE_ONLY=materials` and
+`OPERANDI_HUGE_SLIDER_DRAG=1` and run scene b. The probe picks the tag
+whose meshes contain the most triangles, drags the Diffuse Color swatch
+and the picker's Saturation strip, and checks that every move edits the
+material. The log records each move through GPU completion and how many
+mesh entries still show an old colour. Release is timed separately until
+the final colour settles. The same private-model override applies.
 
 The app's build spreading is on throughout: each frame builds for at
 most `FILL_TIME`, and while items still wait the test pauses 33 ms between
@@ -75,6 +96,20 @@ scripts/huge-scene-test.sh --machine mac --repeat 2  # run-to-run noise
 `development/huge-scene/report.md` has a table per scene. Nightly it runs
 from `.github/workflows/huge-scene-nightly.yml` on the Windows box (3 AM
 Central) and the Mac (5 AM); the report is the run's summary.
+
+### UV Move
+
+`scripts/huge-scene-test.sh --machine mac --scenes uv --repeat 3` runs
+an optional generated map in the shipped UV and 3D layout. The grid
+has 40,401 quads in 25 UV islands. Move drags the four UVs of its
+one-quad corner island on the U handle. Each frame checks the new UV
+and its seam neighbour, draws both panels offscreen, and waits for the
+GPU. The report times idle, the first pointer movement after pressing
+the handle, and 30 subsequent movements separately. It excludes tool
+activation and display refresh. `--scale 4` uses 160,801 quads and
+81 islands with the same selection. The regular upload and draw counters
+cover the 3D mesh. The `UV` log line also reports UV layer buffer uploads
+in bytes over the action. Frame times include both panes.
 
 ## Limits
 

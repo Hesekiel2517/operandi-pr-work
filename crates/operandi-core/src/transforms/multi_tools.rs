@@ -244,6 +244,7 @@ impl Editor {
             self.history
                 .undo
                 .push(std::sync::Arc::new(crate::Checkpoint {
+                    falloff: first.falloff,
                     identity_before: first.identity_before,
                     identity_after: None,
                     label: first.label,

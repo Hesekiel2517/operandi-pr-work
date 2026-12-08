@@ -20,9 +20,24 @@ pub struct TransformStep {
     pub main_axis: Option<u8>,
     pub identity_base: Option<IdentityScene>,
     pub applied: bool,
-    /// The scene right after the drag; the step only counts while the scene
-    /// is still exactly this (no undo, no other edit since).
+    /// The step applies while its result matches the visible scene, including
+    /// when in-tool Undo or Redo restores both.
     pub after: Scene,
+}
+
+impl TransformStep {
+    fn resume(&self, live: &Live) -> Live {
+        let mut next = live.clone();
+        next.base = self.base.clone();
+        next.params = self.params.clone();
+        next.action_frame = self.action_frame;
+        next.placed_centre = self.placed_centre;
+        next.main_axis = self.main_axis;
+        next.identity_base = self.identity_base.clone();
+        next.identity_preview = None;
+        next.applied = self.applied;
+        next
+    }
 }
 
 impl Editor {
@@ -51,17 +66,27 @@ impl Editor {
         let Some((live, step)) = self.current_transform_step() else {
             return Ok(());
         };
-        let mut next = live.clone();
-        next.base = step.base.clone();
-        next.params = step.params.clone();
-        next.action_frame = step.action_frame;
-        next.placed_centre = step.placed_centre;
-        next.main_axis = step.main_axis;
-        next.identity_base = step.identity_base.clone();
-        next.identity_preview = None;
-        next.applied = step.applied;
-        self.session.live = Some(next);
+        self.session.live = Some(step.resume(live));
         Ok(())
+    }
+
+    /// #741 / UIC-307: falloff changes update the open tool's latest drag.
+    /// A pending transform already re-previews in the falloff command.
+    pub(crate) fn reapply_transform_falloff(&mut self) -> Result<()> {
+        let Some((live, step)) = self.current_transform_step() else {
+            return Ok(());
+        };
+        if live.applied || step.base.selection.mode == Mode::Item || step.params.uv.is_some() {
+            return Ok(());
+        }
+        let resumed = step.resume(live);
+        let params = resumed.params.clone();
+        self.session.live = Some(resumed);
+        // Use the normal preview inside this falloff command's transaction.
+        // Dispatching a new Preview would record a separate in-tool tweak.
+        self.preview(params, false)?;
+        // Keep the drag's values even when the new weights hide its effect.
+        self.finish_transform_step(true)
     }
 
     /// HM-04: the live tool's values with the previous drag's amounts

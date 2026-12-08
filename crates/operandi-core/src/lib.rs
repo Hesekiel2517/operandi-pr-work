@@ -1,7 +1,9 @@
 //! Portable modeling state. No window, graphics, or platform API dependencies.
 mod transforms;
 #[allow(unused_imports)]
+pub use transforms::workplane_edit;
 pub use transforms::workplane_fit;
+pub use transforms::workplane_frame;
 #[allow(unused_imports)]
 pub(crate) use transforms::{absolute_scaling, set_position};
 #[allow(unused_imports)]
@@ -27,13 +29,19 @@ mod selections;
 #[allow(unused_imports)]
 pub use selections::{
     click_select, element_state, multi_active, select_conditional, select_tools, selection,
-    selection_inference, selection_sets, tag_selection,
+    selection_inference, selection_sets, tag_selection, uv_copy_selection,
 };
 #[allow(unused_imports)]
 pub(crate) use selections::{
     mode_eligibility, selection_continuation, selection_neighbour_loop, selection_polygon_loop,
     selection_symmetry,
 };
+mod physics;
+#[cfg(feature = "physics")]
+#[allow(unused_imports)]
+pub(crate) use physics::{physics_adapter, physics_bake};
+#[allow(unused_imports)]
+pub use physics::{physics_commands, physics_items, physics_runtime};
 mod splats;
 #[allow(unused_imports)]
 pub use splats::{splat_cloud, splat_deform, splat_filter, splat_sort};
@@ -344,7 +352,7 @@ pub use duplicate::{
 };
 pub use edge_insert::{EdgeInsertOptions, add_loop, add_loop_ring, add_point, add_point_with};
 pub use mesh_slot::{MeshSlot, MeshView};
-pub use packed_mesh::{MeshRead, PackedMesh};
+pub use packed_mesh::{MeshRead, PackedBuilder, PackedMesh};
 pub use path_slice::{
     CurveSlice, CutPath, PathCutResult, PathCutter, PenSlice, PrimitiveShape, PrimitiveSlice,
     ShapePlace, SliceAxis, SliceOperation, path_cut,

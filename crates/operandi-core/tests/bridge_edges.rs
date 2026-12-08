@@ -104,6 +104,7 @@ fn two_border_edges_bridge_under_any_work_plane_action_center_and_falloff() {
     // Bottom-view work plane, Selection action center and a linear
     // falloff: none of them stops Bridge any more.
     e.scene.workplane = scene::Workplane {
+        rotation: None,
         fixed: true,
         plane: 1,
         center: DVec3::new(0., -2., 0.),

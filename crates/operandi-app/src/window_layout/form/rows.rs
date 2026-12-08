@@ -89,6 +89,9 @@ struct State {
     /// #133: the pass in which the pointer was last over a scope with
     /// channel rows.
     over_channels_pass: Option<u64>,
+    /// Panel presets: while `Some`, every keyable row drawn adds its
+    /// channels here (`capture_channels`).
+    capture: Option<Vec<String>>,
 }
 
 /// #133: a press on a channel label dragged over the rows: the rows from
@@ -129,7 +132,35 @@ pub(crate) struct ChannelDrag {
 
 /// Marks the next row as keyable channels `row` (after `set_status`).
 pub(crate) fn anim_channel(row: AnimRow) {
-    STATE.with(|s| s.borrow_mut().anim = Some(row));
+    STATE.with(|s| {
+        let mut s = s.borrow_mut();
+        if let Some(seen) = s.capture.as_mut() {
+            for key in &row.channels {
+                if !seen.contains(key) {
+                    seen.push(key.clone());
+                }
+            }
+        }
+        s.anim = Some(row);
+    });
+}
+
+/// Panel presets: runs `draw` and returns the channels (`item:name`, every
+/// selected item's) of the keyable rows it drew, in order.
+pub(crate) fn capture_channels(draw: impl FnOnce()) -> Vec<String> {
+    let outer = STATE.with(|s| s.borrow_mut().capture.replace(Vec::new()));
+    draw();
+    STATE.with(|s| {
+        let mut s = s.borrow_mut();
+        let seen = s.capture.take().unwrap_or_default();
+        s.capture = outer;
+        seen
+    })
+}
+
+/// Whether rows are being drawn for `capture_channels`.
+pub(crate) fn capturing() -> bool {
+    STATE.with(|s| s.borrow().capture.is_some())
 }
 
 /// The lines rows asked for since the last call.
@@ -284,35 +315,7 @@ fn anim_controls(ui: &mut Ui, label: &Response, circle: Pos2, row: &AnimRow) {
     }
     for r in [&light, label] {
         r.context_menu(|ui| {
-            // #54: Copy takes the selected channels when this row is one of
-            // them, else this row's; Paste goes onto the same.
-            let picked = if row.selected {
-                String::new()
-            } else {
-                format!(" channels:{list}")
-            };
-            let entries: [(&str, String); 12] = [
-                ("Copy", format!("operandi.channel.copy{picked}")),
-                ("Paste", format!("operandi.channel.paste{picked}")),
-                ("Add Key", format!("operandi.key.set channels:{list}")),
-                ("Remove Key", format!("operandi.key.remove channels:{list}")),
-                ("Next Key", "operandi.time.go to:nextKey".into()),
-                ("Previous Key", "operandi.time.go to:prevKey".into()),
-                ("First Key", "operandi.time.go to:firstKey".into()),
-                ("Last Key", "operandi.time.go to:lastKey".into()),
-                (
-                    "Remove Animation",
-                    format!("operandi.key.removeAnimation channels:{list}"),
-                ),
-                ("Reset", format!("operandi.key.reset channels:{list}")),
-                ("Bake", format!("operandi.key.bake channels:{list}")),
-                // CP-20: into the channel panel's current set.
-                (
-                    "Add to Channel Set",
-                    format!("operandi.channelSet.add channels:{list}"),
-                ),
-            ];
-            for (text, line) in entries {
+            for (text, line) in channel_menu(&list, row.selected) {
                 if ui.button(text).clicked() {
                     // Key jumps follow this channel (UIC-119 selects it).
                     if text.ends_with("Key") && !text.contains("Add") && !text.contains("Remove") {
@@ -327,6 +330,38 @@ fn anim_controls(ui: &mut Ui, label: &Response, circle: Pos2, row: &AnimRow) {
             }
         });
     }
+}
+
+/// A channel row's right-click menu: label and line. #54, #670: when the
+/// row is one of the selected channels, every channel command acts on the
+/// whole selection (the commands' default), else on this row's channels.
+fn channel_menu(list: &str, selected: bool) -> [(&'static str, String); 12] {
+    let picked = if selected {
+        String::new()
+    } else {
+        format!(" channels:{list}")
+    };
+    [
+        ("Copy", format!("operandi.channel.copy{picked}")),
+        ("Paste", format!("operandi.channel.paste{picked}")),
+        ("Add Key", format!("operandi.key.set{picked}")),
+        ("Remove Key", format!("operandi.key.remove{picked}")),
+        ("Next Key", "operandi.time.go to:nextKey".into()),
+        ("Previous Key", "operandi.time.go to:prevKey".into()),
+        ("First Key", "operandi.time.go to:firstKey".into()),
+        ("Last Key", "operandi.time.go to:lastKey".into()),
+        (
+            "Remove Animation",
+            format!("operandi.key.removeAnimation{picked}"),
+        ),
+        ("Reset", format!("operandi.key.reset{picked}")),
+        ("Bake", format!("operandi.key.bake{picked}")),
+        // CP-20: into the channel panel's current set.
+        (
+            "Add to Channel Set",
+            format!("operandi.channelSet.add{picked}"),
+        ),
+    ]
 }
 
 /// #133: while a label sweep is on and the pointer is level with this
@@ -1282,6 +1317,23 @@ pub(crate) fn take_folds_dirty() -> bool {
 mod tests {
     use super::*;
     use eframe::egui::{Context, RawInput};
+
+    /// #670: on a selected row the channel commands take the selection,
+    /// on any other row only that row's channels.
+    #[test]
+    fn the_channel_menu_acts_on_the_selection_from_a_selected_row() {
+        let line = |selected, text| {
+            channel_menu("1:pos.X", selected)
+                .into_iter()
+                .find(|(t, _)| *t == text)
+                .unwrap()
+                .1
+        };
+        for text in ["Remove Animation", "Reset", "Bake", "Add Key", "Remove Key"] {
+            assert!(!line(true, text).contains("channels:"), "{text}");
+            assert!(line(false, text).ends_with(" channels:1:pos.X"), "{text}");
+        }
+    }
 
     /// #133: a Shift-click range runs from the anchor either way round.
     #[test]

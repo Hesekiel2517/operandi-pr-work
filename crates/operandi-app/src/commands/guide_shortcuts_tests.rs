@@ -61,8 +61,14 @@ fn page() -> String {
         if chord.is_empty() {
             continue;
         }
+        // A key that differs on Windows and Linux (#430) says so.
+        let other = input::NON_MAC_DEFAULTS
+            .iter()
+            .find(|(a, _)| a == action)
+            .map(|(_, c)| format!(" on a Mac, **{}** on Windows and Linux", guide_chord(c)))
+            .unwrap_or_default();
         out.push_str(&format!(
-            "| {} | **{}** |\n",
+            "| {} | **{}**{other} |\n",
             // A pie's line reads as its name ("Pie: View Direction").
             crate::pie_menu::shipped_title(action)
                 .unwrap_or(action)

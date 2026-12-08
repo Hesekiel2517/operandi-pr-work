@@ -1,5 +1,5 @@
 //! Static Mesh items (huge-scene-memory spec, HS-11..HS-16): a frozen mesh
-//! for very dense data (CAD, scans). It is geometry only, all triangles,
+//! for very dense data (CAD, scans). It is geometry only, usually triangulated,
 //! and can be placed, hidden, parented and rendered like a mesh, but never
 //! edited: no command may change its points or polygons, and none of them
 //! can be selected (HS-13).
@@ -11,8 +11,7 @@
 //! rule after each command) rather than a check in each tool.
 //!
 //! Change Type (HS-14) is `ItemCommonEdit::StaticMesh`: to a static mesh
-//! it triangulates; back, the item is an editable triangle mesh (its old
-//! polygons don't come back).
+//! it triangulates; back, the item becomes editable with its stored polygons.
 //!
 //! Memory (HS-11): a static mesh is kept packed (`MeshSlot::pack`, a few
 //! long lists instead of a record per polygon, about a quarter of the
@@ -21,6 +20,7 @@
 //! every command here and after every frame in the app. Code that runs
 //! every frame should look at a static mesh with `item.mesh.read()`,
 //! which opens nothing.
+use crate::polygons::polygon_triple::triple_faces_with_refusals;
 use crate::{Editor, Item, Mesh, PolygonRepresentation, Result, Scene};
 
 /// What the user is told when a command would change a static mesh.
@@ -34,11 +34,16 @@ impl crate::ItemData {
     }
 }
 
-/// `mesh` as a static mesh holds it (HS-12): every surface polygon a
-/// triangle, in polygon order, with its materials, UVs and other maps;
-/// morph maps are dropped. A polygon that can't be triangulated (one
-/// recorded as degenerate) is kept as it is.
+/// `mesh` as a static mesh holds it (HS-12): triangulated in Triple's order,
+/// with its materials, UVs and other maps. Morph maps are dropped.
+/// Polygons that can't be triangulated are kept as they are.
 pub fn triangulated(mesh: &Mesh) -> Result<Mesh> {
+    triangulated_with_refusals(mesh).map(|(mesh, _)| mesh)
+}
+
+/// Also count faces refused by Triple (provisional, HS-Q10). Recorded
+/// degenerate faces already have their own import note.
+pub(crate) fn triangulated_with_refusals(mesh: &Mesh) -> Result<(Mesh, usize)> {
     if mesh.attributes.representations.iter().any(|r| {
         matches!(
             r,
@@ -60,10 +65,14 @@ pub fn triangulated(mesh: &Mesh) -> Result<Mesh> {
         })
         .map(|f| f as u32)
         .collect();
+    let mut refused = 0;
     let mut out = if split.is_empty() {
         mesh.clone()
     } else {
-        match crate::polygon_triple::triple_faces(mesh, &split)? {
+        match triple_faces_with_refusals(mesh, &split, |_, _| {
+            refused += 1;
+            Ok(())
+        })? {
             Some(tripled) => tripled.mesh,
             None => mesh.clone(),
         }
@@ -71,7 +80,7 @@ pub fn triangulated(mesh: &Mesh) -> Result<Mesh> {
     if !out.attributes.relative_morphs.is_empty() {
         out.attributes.relative_morphs.clear();
     }
-    Ok(out)
+    Ok((out, refused))
 }
 
 /// `item.setType` on mesh item `id` (HS-14): `type` "staticMesh" or
@@ -188,10 +197,10 @@ impl Editor {
     /// command is refused and nothing changes. Change Type itself turns
     /// the flag on or off in the same command, so it passes.
     pub(crate) fn refuse_static_edits(&self, initial: &Scene) -> Result<()> {
-        for item in self.scene.items.iter().filter(|i| i.is_static_mesh()) {
-            let Some(old) = initial.item(item.id) else {
+        for (_, item, old) in self.scene.items_changed_from(initial) {
+            if !item.is_static_mesh() {
                 continue;
-            };
+            }
             // (The stamps say so at once: a packed mesh nobody wrote to
             // keeps its stamp. Slots compare without opening either.)
             if old.is_static_mesh() && old.mesh != item.mesh {

@@ -35,9 +35,13 @@ beside a 3D view), then Edit tab > UV > Unwrap... > OK.
 10. **Scale.** Press R in the UV view. Drag the yellow centre square: both
     axes scale; drag the red box: only U. Tool Properties shows Scale U /
     Scale V.
-11. **Tear Off.** Select one polygon, Move, Ctrl+Shift-drag (Cmd+Shift):
-    the polygon's UVs come away from their neighbours. Transform (Y) also
-    has a Tear Off check box in Tool Properties.
+11. **Tear Off.** Select one polygon, open Move and press Shift+D over
+    the UV view. Tear Off checks in Tool Properties. Drag the
+    U handle. The selected UV polygon comes away and its neighbours stay
+    in place. Drop, undo, and switch to Rotate. Tear Off stays checked.
+    UV Symmetry is alongside it. Both rows disappear in a 3D view.
+    With the box clear, Ctrl+Shift-drag (Cmd+Shift on Mac) with Move tears
+    off for that drag. The box stays clear.
 12. **Snapping.** Turn Snapping on and Move in the UV view: the selection's
     centre lands on the 0.1 grid lines.
 13. **Fit UVs.** Edit tab > UV > Fit UVs: the UVs fill the 0-1 tile, keeping
@@ -57,6 +61,10 @@ beside a 3D view), then Edit tab > UV > Unwrap... > OK.
     view shows the same selection.
 17. **Lasso.** Right-drag a loop round some UVs in the UV view: what lies
     inside is selected (Shift adds, Ctrl removes).
+    Right-click with components selected to open the menu for Vertices,
+    Edges or Polygons. In Polygons mode, Cut and Paste UVs over the UV
+    view and undo each edit. Move the pointer to the 3D view and confirm
+    the same shortcuts act on geometry.
 18. **Checker in UV.** Click "Checker" in the UV view's header: a grey and
     white check numbered 1-64 sits behind the UVs, brightest in the 0-1
     tile.
@@ -123,3 +131,17 @@ Use a cube with its UV map (Cube tool, Make UVs on), UV layout, Polygon mode.
     and drag sideways: the UV edge slides along its UV neighbours.
 35. **3D unchanged.** In the Perspective view, the same tools (W, T, Soft
     Move) still move the mesh and leave its UVs alone.
+
+## Relax controls (UVT-350)
+
+1. Start **Relax** with a visible UV map. Check the starting values and the
+   order of the new Tool Properties rows. Hover each control and inspect its
+   tooltip (UIC-119, UIC-239).
+2. Enable **Interactive** and **Pause**, place two pins, and drag one. The UVs
+   hold still until **Pause** is cleared. Enable **Save Constraints**, drop
+   Relax, reopen it on the same map, and turn on **Interactive** to see the pins.
+3. Choose **U**, **V** and **Off** in **UV Symmetry** and verify that the UV
+   view's dropdown follows. Change it in the UV view and verify the reverse.
+4. Enable **Show Transform Handles**. Move, scale and rotate the box, and
+   move its pivot. Check that the corresponding fields follow the drags.
+   Drop Relax, undo once, then redo. The 3D mesh stays in place.

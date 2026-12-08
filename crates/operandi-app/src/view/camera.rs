@@ -709,12 +709,17 @@ impl Camera {
         }
     }
     pub fn plane_point(&self, p: Pos2, r: Rect, plane: u8, center: DVec3) -> Option<DVec3> {
-        let (o, d) = self.ray(p, r);
         let n = match plane {
             1 => DVec3::X,
             2 => DVec3::Z,
             _ => DVec3::Y,
         };
+        self.normal_point(p, r, n, center)
+    }
+    /// Where the ray under `p` meets the plane through `center` with
+    /// normal `n` (any direction: a turned work plane), if in front.
+    pub fn normal_point(&self, p: Pos2, r: Rect, n: DVec3, center: DVec3) -> Option<DVec3> {
+        let (o, d) = self.ray(p, r);
         let denom = d.dot(n);
         if denom.abs() < 1e-8 {
             return None;

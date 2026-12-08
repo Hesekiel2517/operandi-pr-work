@@ -537,3 +537,75 @@ fn frozen_scene_saves_and_reopens() {
         .collect();
     same_points(&reopened, &points);
 }
+
+/// #669: on an animated channel Reset keys the reset value at the current
+/// frame (replacing a key already there) and leaves the other keys alone;
+/// a channel with no keys is only set, whatever Auto Key says. One undo
+/// step.
+#[test]
+fn reset_keys_the_reset_value_at_the_current_frame() {
+    let mut e = editor();
+    let id = add_cube(
+        &mut e,
+        DVec3::ZERO,
+        transform([1., 2., 3.], [0., 30., 0.], [1.; 3]),
+        None,
+    );
+    select(&mut e, &[id]);
+    let run = |e: &mut Editor, text: &str| {
+        command_line::run_line(e, text)
+            .expect("a headless command line")
+            .unwrap_or_else(|err| panic!("{text}: {err}"));
+    };
+    let keys = format!("operandi.key.set channels:{id}:pos.X,{id}:pos.Y,{id}:rot.Y");
+    run(&mut e, &keys);
+    let t0 = e.scene.time.current;
+    run(&mut e, "operandi.time.set frame:10");
+    let t10 = e.scene.time.current;
+    run(&mut e, &keys);
+    // Auto Key on everything must not key the unanimated pos.Z.
+    run(&mut e, "operandi.key.autoKey mode:all");
+    run(&mut e, "operandi.time.set frame:5");
+    let t5 = e.scene.time.current;
+    let curve = |e: &Editor, name: &str| -> Vec<(i64, f64)> {
+        e.scene
+            .animation
+            .channels
+            .get(&animation::ChannelKey::new(id, name))
+            .map(|c| c.curve.keys.iter().map(|k| (k.time.0, k.value)).collect())
+            .unwrap_or_default()
+    };
+
+    run(&mut e, "transform.reset translation");
+    assert_eq!(
+        curve(&e, "pos.X"),
+        vec![(t0.0, 1.), (t5.0, 0.), (t10.0, 1.)]
+    );
+    assert_eq!(
+        curve(&e, "pos.Y"),
+        vec![(t0.0, 2.), (t5.0, 0.), (t10.0, 2.)]
+    );
+    assert_eq!(curve(&e, "rot.Y").len(), 2, "rotation keeps its keys");
+    assert!(
+        curve(&e, "pos.Z").is_empty(),
+        "pos.Z had no keys and gets none"
+    );
+    assert_eq!(e.scene.item(id).unwrap().transform.translation, DVec3::ZERO);
+
+    // On a key's frame the key is replaced, not added.
+    run(&mut e, "operandi.time.set frame:10");
+    run(&mut e, "transform.reset translation");
+    assert_eq!(
+        curve(&e, "pos.X"),
+        vec![(t0.0, 1.), (t5.0, 0.), (t10.0, 0.)]
+    );
+
+    // Each Reset is one undo step.
+    e.dispatch(Command::Undo).unwrap();
+    assert_eq!(
+        curve(&e, "pos.X"),
+        vec![(t0.0, 1.), (t5.0, 0.), (t10.0, 1.)]
+    );
+    e.dispatch(Command::Undo).unwrap();
+    assert_eq!(curve(&e, "pos.X"), vec![(t0.0, 1.), (t10.0, 1.)]);
+}

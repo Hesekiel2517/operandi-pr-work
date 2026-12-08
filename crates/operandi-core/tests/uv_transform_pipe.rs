@@ -622,3 +622,25 @@ fn tear_off_splits_shared_authored_uv_owners_through_drop_and_reopen() {
     let reopened = persistence::decode(&persistence::encode(&e.scene).unwrap()).unwrap();
     check(&reopened.active().unwrap().mesh);
 }
+
+#[test]
+fn an_out_of_range_uv_can_be_moved_back_inside_the_proxy_coordinate_limit() {
+    let mut mesh = strip(false);
+    let offset = 1.1e9;
+    for uv in mesh
+        .uv_maps
+        .get_mut("Texture")
+        .unwrap()
+        .iter_mut()
+        .flatten()
+        .flatten()
+    {
+        uv.x += offset;
+    }
+    let mut e = editor_with(mesh, Mode::Polygon);
+    uv_preview(&mut e, Command::Activate(Tool::Move), |_, p| {
+        p.delta = DVec3::new(-offset, 0., 0.);
+    });
+    e.dispatch(Command::Drop).unwrap();
+    assert!(uvs(&e).iter().flatten().all(|uv| uv.x.abs() < 2.));
+}

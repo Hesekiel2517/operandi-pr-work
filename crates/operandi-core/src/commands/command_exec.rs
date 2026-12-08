@@ -306,13 +306,29 @@ pub fn fold_steps(e: &mut Editor, mark: u64, label: &str) {
     let mut steps = steps.into_iter();
     let mut first = Arc::unwrap_or_clone(steps.next().expect("more than one step"));
     for step in steps {
-        first.records.0.extend(Arc::unwrap_or_clone(step).records.0);
+        let step = Arc::unwrap_or_clone(step);
+        first.records.0.extend(step.records.0);
+        merge_falloff_changes(&mut first, step.falloff);
     }
     first.records.0.extend(last.records.0);
     first.after = last.after;
     first.identity_after = last.identity_after;
+    merge_falloff_changes(&mut first, last.falloff);
     first.label = label.into();
     e.history.undo.push(Arc::new(first));
+}
+
+fn merge_falloff_changes(
+    step: &mut crate::Checkpoint,
+    next: Option<crate::editor::falloff_history::FalloffChange>,
+) {
+    if let Some(next) = next {
+        if let Some(change) = &mut step.falloff {
+            change.after = next.after;
+        } else {
+            step.falloff = Some(next);
+        }
+    }
 }
 
 /// The current command name for `given`, with the arguments a renamed
@@ -1907,6 +1923,9 @@ pub fn answer(e: &Editor, given: &str, given_args: &Map<String, Value>) -> Optio
         return Some(answer);
     }
     if let Some(answer) = crate::meshop_curve_source::answer(e, &name, &a) {
+        return Some(answer);
+    }
+    if let Some(answer) = crate::physics_commands::answer(e, &name, &a) {
         return Some(answer);
     }
     if let Some(answer) = crate::skin_weights::answer(e, &name, &a) {

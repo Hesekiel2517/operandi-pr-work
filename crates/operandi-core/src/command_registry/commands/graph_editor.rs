@@ -320,6 +320,15 @@ pub(super) const COMMANDS: &[Entry] = &[
         .ui()
         .operandi()
         .example("operandi.time.keyTime reset:true"),
+    script(crate::anim::apply_channel_preset::NAME, Items, "Applies resolved Properties preset values as one undo step (UIC-225–227).")
+        .on_editor(
+            "Apply Properties preset values to explicit item or shader layer channels.",
+            &[jreq("preset", "object", "Preset name and channels as [target, value] pairs. Targets use item:name or layer:id:name.")],
+            crate::anim::apply_channel_preset::parse,
+        )
+        .undo()
+        .operandi()
+        .example(r#"operandi.channel.applyPreset preset:{{"name":"Moved","channels":[["1:pos.X",0.5]]}}"#),
     script("operandi.channel.copy", Items, "Copies the values of channels: (default the selected channels) for Paste (#54).")
         .on_editor(
             "Copies channel values for Paste.",

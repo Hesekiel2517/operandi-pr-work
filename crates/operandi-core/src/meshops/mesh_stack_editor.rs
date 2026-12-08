@@ -477,7 +477,9 @@ impl Editor {
             .cloned()
             .collect();
         let level = self.stack_level(r.item)?;
-        let (mesh, _) = self.stack_level_mesh(r.item, level)?;
+        // #731: with the lower ops' named groups, as the stack resolves
+        // the rows, or Select by Previous Operation finds none.
+        let mesh = self.stack_level_mesh_with_groups(r.item, level)?;
         let picked = crate::meshop_selection::resolve(&rows, &mesh, element).ok()?;
         Some((r.item, element, picked.unwrap_or_default()))
     }
@@ -917,10 +919,7 @@ impl Editor {
         stack_command: bool,
     ) -> Result<()> {
         if !stack_command {
-            for item in &self.scene.items {
-                let Some(old) = initial.item(item.id) else {
-                    continue;
-                };
+            for (_, item, old) in self.scene.items_changed_from(initial) {
                 let procedural = item.mesh_stack.is_some() || old.mesh_stack.is_some();
                 if procedural
                     && self.base_edit != Some(item.id)

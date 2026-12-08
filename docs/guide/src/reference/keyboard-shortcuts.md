@@ -18,6 +18,15 @@ These are the keys Operandi starts with. You can change any of them in the **Inp
 | Maximise Viewport | **Numpad 0** |
 | Maximise Viewport (Alternate) | **Alt+0** |
 | Viewport Properties | **O** |
+| Align Work Plane to Geometry | **Home** |
+| Align Work Plane to Selection | **Shift+Home** |
+| Align Work Plane to View | **Control+Home** |
+| Reset Work Plane | **End** |
+| Walk Work Plane Out | **PageUp** |
+| Walk Work Plane In | **PageDown** |
+| Rotate Work Plane X | **Shift+PageUp** |
+| Rotate Work Plane Z | **Shift+PageDown** |
+| Offset Work Plane to Surface | **Alt+O** |
 | Shaded View | **Numpad 4** |
 | Wireframe View | **Numpad 7** |
 | Wireframe Overlay None | **Numpad /** |
@@ -82,6 +91,7 @@ These are the keys Operandi starts with. You can change any of them in the **Inp
 | Toggle Catmull-Clark | **Shift+Tab** |
 | SDS Subdivide | **D** |
 | Subdivide Options | **Shift+D** |
+| Toggle UV Tear Off | **Shift+D** |
 | Instance | **Shift+D** |
 | Frame All | **A** |
 | Parent to Group Locator | **Control+G** |
@@ -174,6 +184,8 @@ These are the keys Operandi starts with. You can change any of them in the **Inp
 | operandi.pie.open pie.windows | **Alt+Space** |
 | Next Tool Tab | **Control+Tab** |
 | Previous Tool Tab | **Control+Shift+Tab** |
+| Next Tool Set | **Alt+Tab** on a Mac, **Control+PageDown** on Windows and Linux |
+| Previous Tool Set | **Alt+Shift+Tab** on a Mac, **Control+PageUp** on Windows and Linux |
 | Toggle Palettes | **` (backtick)** |
 | Node View | **Ctrl+Shift+N** |
 | What's This? | **F1** |

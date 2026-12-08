@@ -120,24 +120,31 @@ fn drag_path(rig: &mut Rig, from: Pos2, path: &[Vec2]) {
     rig.frame(vec![pointer(end, false, Modifiers::NONE)]);
 }
 
-/// DT-01 (measured): 100 px right and 30 px up in one straight line
-/// changes only the Inset.
+/// DT-Q19 (DT-01 corrected 2026-12-07): 100 px right and 30 px up in
+/// one straight line changes Inset and Shift together.
 #[test]
-fn dt01_bevel_slanted_drag_changes_only_the_first_direction() {
+fn bevel_slanted_drag_changes_both_values() {
     let mut rig = Rig::new(Mode::Polygon);
     rig.activate(Tool::Bevel);
     let corner = rig.corner();
     let path: Vec<Vec2> = (1..=10).map(|s| vec2(10., -3.) * s as f32).collect();
     drag_path(&mut rig, corner, &path);
     let p = rig.params();
-    assert!(p.inset > 0., "{}", rig.a.status);
-    assert_eq!(p.shift, 0.);
+    let scale = rig.a.camera.distance / (rig.a.viewport_rect.height() as f64 * 0.9);
+    let rate = crate::viewport::BEVEL_HAUL_RATE * scale;
+    assert!(
+        (p.inset - rate * 100.).abs() < 1e-9,
+        "{} {}",
+        p.inset,
+        rig.a.status
+    );
+    assert!((p.shift - rate * 30.).abs() < 1e-9, "{}", p.shift);
 }
 
-/// DT-01 (measured): 20 px up first, then 100 px right: Shift from the
-/// 20 px only, the Inset stays 0.
+/// DT-Q19: 20 px up first, then 100 px right: the Inset still follows
+/// the sideways part (no lock to the first direction).
 #[test]
-fn dt01_bevel_drag_keeps_the_direction_it_started_in() {
+fn bevel_drag_follows_both_directions_after_it_starts() {
     let mut rig = Rig::new(Mode::Polygon);
     rig.activate(Tool::Bevel);
     let corner = rig.corner();
@@ -145,10 +152,15 @@ fn dt01_bevel_drag_keeps_the_direction_it_started_in() {
     path.extend((1..=10).map(|s| vec2(10. * s as f32, -20.)));
     drag_path(&mut rig, corner, &path);
     let p = rig.params();
-    assert_eq!(p.inset, 0., "{}", rig.a.status);
     let scale = rig.a.camera.distance / (rig.a.viewport_rect.height() as f64 * 0.9);
-    let want = crate::viewport::BEVEL_HAUL_RATE * 20. * scale;
-    assert!((p.shift - want).abs() < 1e-9, "{} {want}", p.shift);
+    let rate = crate::viewport::BEVEL_HAUL_RATE * scale;
+    assert!(
+        (p.shift - rate * 20.).abs() < 1e-9,
+        "{} {}",
+        p.shift,
+        rig.a.status
+    );
+    assert!((p.inset - rate * 100.).abs() < 1e-9, "{}", p.inset);
 }
 
 /// DT-02 (measured): a left drag to the right insets (positive Inset);
@@ -189,12 +201,12 @@ fn smooth_shift_offsets_right_and_ignores_up() {
 
 #[test]
 fn edge_tools_drag_anywhere() {
-    // Extrude: up = Extrude, right = Width, one per drag (DT-17).
+    // Extrude: up = Extrude, right = Width, both together (DT-Q19).
     let mut rig = Rig::new(Mode::Edge);
     rig.activate(Tool::EdgeExtrude);
     rig.drag(rig.corner(), vec2(40., -10.));
     assert!(rig.params().inset > 0., "{}", rig.a.status);
-    assert_eq!(rig.params().shift, 0., "{}", rig.a.status);
+    assert!(rig.params().shift > 0., "{}", rig.a.status);
 
     // One size-like value: left/right.
     for tool in [Tool::EdgeBevel, Tool::EdgeChamfer] {

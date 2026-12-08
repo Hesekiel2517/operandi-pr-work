@@ -885,6 +885,28 @@ mod tests {
         theme::set_overrides(&Overrides::new());
     }
 
+    #[test]
+    fn uv_seam_colours_resolve_in_every_scheme_and_can_be_overridden() {
+        use crate::theme::viewport as v;
+        let seam = ColorId::UvDiscontinuity;
+        let partner = ColorId::UvSeamPartner;
+        for id in [seam, partner] {
+            assert_eq!(id.entry().group, "UV View");
+            assert_eq!(ColorId::from_key(id.entry().key), Some(id));
+        }
+        for preset in Preset::ALL {
+            theme::set_overrides(&Scheme::BuiltIn(preset).colors(Path::new("")).unwrap());
+            assert_eq!(v::uv_discontinuity(), Color32::from_rgb(153, 153, 255));
+            assert_eq!(v::uv_seam_partner(), Color32::from_rgb(204, 204, 255));
+            assert_ne!(v::uv_discontinuity(), v::selection());
+            assert_ne!(v::uv_seam_partner(), v::selection());
+        }
+        theme::set_overrides(&[(seam, Color32::BLUE), (partner, Color32::WHITE)].into());
+        assert_eq!(v::uv_discontinuity(), Color32::BLUE);
+        assert_eq!(v::uv_seam_partner(), Color32::WHITE);
+        theme::set_overrides(&Overrides::new());
+    }
+
     /// "Report Bug Icon" (interface.report_bug) was removed 2026-11-16 once
     /// Report Bug moved to the Help menu. Old files that still carry it load,
     /// and the key is ignored.

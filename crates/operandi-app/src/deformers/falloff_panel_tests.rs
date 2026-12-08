@@ -5,7 +5,7 @@ use crate::falloff_panel::{
     FalloffFields, FalloffP, IN_OUT_UNUSED, fitted_on_choose, selection_layer, set_selection_steps,
     set_soft_selection_radius, soft_selection_layer,
 };
-use crate::tests::{box_app, draw, key};
+use crate::tests::{box_app, draw, key, pointer};
 use crate::tool_form::{Bind, ButtonAction, Item, ToolFields, ToolForm};
 use crate::*;
 use glam::DVec2;
@@ -389,6 +389,151 @@ fn change(form: &ToolForm<FalloffP>, p: &mut FalloffP, layer: usize, label: &str
         panic!("missing {label} on layer {layer}");
     };
     edit(p, ());
+}
+
+/// Run the button action shown on this layer in Tool Properties.
+fn run_button(app: &mut Operandi, layer: usize, label: &str) {
+    let fields = form(app);
+    let Item::Section { items, .. } = &fields.items[layer] else {
+        panic!("missing falloff section {layer}");
+    };
+    for item in items {
+        if let Item::Wide(button) = item
+            && button.label == label
+            && let ButtonAction::Run(run) = &button.on
+        {
+            run(app);
+            return;
+        }
+    }
+    panic!("missing button {label} on layer {layer}");
+}
+
+#[test]
+fn auto_size_fits_a_selected_mesh_item() {
+    let mut app = box_app();
+    app.run(Command::Mode(Mode::Item));
+    app.editor
+        .scene
+        .active_mut()
+        .unwrap()
+        .transform
+        .translation
+        .x = 8.;
+    app.execute("Falloff Radial");
+    let before = app.editor.spatial_falloff;
+    run_button(&mut app, 0, "Auto Size");
+    let Some(Falloff::Radial(radial)) = app.editor.spatial_falloff else {
+        panic!("{}", app.status);
+    };
+    assert_eq!(radial.center.x, 8., "{}", app.status);
+    assert_eq!(radial.size, DVec3::ONE);
+    app.run(Command::Undo);
+    assert_eq!(app.editor.spatial_falloff, before);
+    app.run(Command::Redo);
+    assert_eq!(app.editor.spatial_falloff, Some(radial.into()));
+}
+
+#[test]
+fn auto_size_places_linear_handles_on_the_transformed_mesh() {
+    let mut app = box_app();
+    app.run(Command::Mode(Mode::Vertex));
+    app.run(Command::ClearSelection);
+    let item = app.editor.scene.active_mut().unwrap();
+    item.transform.translation.x = 8.;
+    item.transform.scale.x = 2.;
+    app.execute("Falloff Linear");
+    run_button(&mut app, 0, "Auto Size X");
+    let xs: Vec<_> = app.falloff_points().iter().map(|p| p.x).collect();
+    assert_eq!(xs, [6., 10.]);
+}
+
+#[test]
+fn auto_size_fitted_selection_survives_the_next_view_drag() {
+    let mut app = box_app();
+    app.run(Command::Mode(Mode::Vertex));
+    let corner = app.editor.scene.active().unwrap().mesh.vertices[0];
+    app.editor.scene.selection.vertices = vec![0].into();
+    app.execute("Falloff Radial");
+    run_button(&mut app, 0, "Auto Size");
+    let fitted = Some(Falloff::Radial(RadialFalloff {
+        center: corner,
+        size: DVec3::ZERO,
+        ..Default::default()
+    }));
+    assert_eq!(app.editor.spatial_falloff, fitted, "{}", app.status);
+
+    let ctx = Context::default();
+    draw(&mut app, &ctx, SIZE, vec![]);
+    let at = app.viewport_rect.left_top() + vec2(120., 120.);
+    let end = at + vec2(80., 0.);
+    draw(&mut app, &ctx, SIZE, vec![Event::PointerMoved(at)]);
+    draw(
+        &mut app,
+        &ctx,
+        SIZE,
+        vec![pointer(at, true, Modifiers::NONE)],
+    );
+    draw(&mut app, &ctx, SIZE, vec![Event::PointerMoved(end)]);
+    draw(
+        &mut app,
+        &ctx,
+        SIZE,
+        vec![pointer(end, false, Modifiers::NONE)],
+    );
+    assert_eq!(app.editor.spatial_falloff, fitted, "{}", app.status);
+    run_button(&mut app, 0, "Draw in View");
+    assert!(app.falloff_draw_ready());
+}
+
+#[test]
+fn auto_size_of_an_added_layer_preserves_the_primary_draw() {
+    let mut app = box_app();
+    app.run(Command::Mode(Mode::Vertex));
+    let corner = app.editor.scene.active().unwrap().mesh.vertices[0];
+    app.editor.scene.selection.vertices = vec![0].into();
+    app.execute("Falloff Linear");
+    let primary = app.editor.spatial_falloff;
+    app.run(Command::AddedFalloffs(vec![(
+        CylinderFalloff::default().into(),
+        MixMode::Add,
+    )]));
+    run_button(&mut app, 1, "Auto Size");
+    let fitted = CylinderFalloff {
+        center: corner,
+        size: DVec3::ZERO,
+        ..Default::default()
+    };
+    assert_eq!(app.editor.added_falloffs, [(fitted.into(), MixMode::Add)]);
+    assert_eq!(app.editor.spatial_falloff, primary);
+    assert!(app.falloff_draw_ready());
+}
+
+#[test]
+fn auto_size_with_an_empty_mesh_preserves_the_falloff_and_pending_draw() {
+    let mut app = Operandi::empty();
+    app.run(Command::NewMesh);
+    app.execute("Falloff Radial");
+    let original = app.editor.spatial_falloff;
+    let mark = app.editor.history_mark();
+    run_button(&mut app, 0, "Auto Size");
+    assert!(app.status.contains("Auto Size"), "{}", app.status);
+    assert_eq!(app.editor.spatial_falloff, original);
+    assert!(app.falloff_draw_ready());
+    assert!(!app.editor.recorded_since(mark));
+}
+
+#[test]
+fn auto_size_when_choosing_cylinder_from_the_falloffs_pie() {
+    let mut app = app_with(Tool::Move);
+    let corner = app.editor.scene.active().unwrap().mesh.vertices[0];
+    app.editor.scene.selection.vertices = vec![0].into();
+    app.execute("Falloff Cylinder");
+    let Some(Falloff::Cylinder(cylinder)) = app.editor.spatial_falloff else {
+        panic!("{}", app.status);
+    };
+    assert_eq!(cylinder.center, corner);
+    assert_eq!(cylinder.size, DVec3::ZERO);
 }
 
 #[test]
@@ -1016,5 +1161,365 @@ fn radial_and_cylinder_layers_have_a_solid_core_row() {
             .fields()
             .iter()
             .all(|f| f.row.key != "falloff0_solidCore")
+    );
+}
+
+// #741: asymmetric, fractional weights on the box make both edits visible.
+fn app_with_live_falloff(tool: Tool, mode: Mode) -> Operandi {
+    const RAMP_HALF_WIDTH: f64 = 2.;
+    let mut a = box_app();
+    a.run(Command::Mode(mode));
+    a.run(Command::Selection(SelectionOperation::All));
+    a.run(Command::SpatialFalloff(Some(
+        LinearFalloff {
+            start: DVec3::NEG_X * RAMP_HALF_WIDTH,
+            end: DVec3::X * RAMP_HALF_WIDTH,
+            ..Default::default()
+        }
+        .into(),
+    )));
+    a.activate(tool);
+    assert_eq!(a.editor.session.live.as_ref().unwrap().tool, tool);
+    a
+}
+
+fn drag_live_falloff_transform(a: &mut Operandi, tool: Tool) -> Parameters {
+    // Drive the viewport's drag update, then the same commit as pointer-up.
+    const HANDLE_OFFSET: Vec2 = vec2(40., 0.);
+    const DRAG: Vec2 = vec2(30., 25.);
+    let r = Rect::from_min_size(Pos2::ZERO, SIZE);
+    let center = a.camera.project(a.transform_handle_center(), r).unwrap().0;
+    let start = center + HANDLE_OFFSET;
+    let end = start + DRAG;
+    let axis = if tool == Tool::Rotate { 1 } else { 0 };
+    let before = a.editor.scene.clone();
+    let params = a.editor.session.live.as_ref().unwrap().params.clone();
+    a.update_handle(axis, params, start, end, tool, r);
+    assert_ne!(a.editor.scene, before, "{tool:?} drag changed the mesh");
+    let params = a.editor.session.live.as_ref().unwrap().params.clone();
+    a.editor.end_tweak();
+    a.editor.dispatch(Command::CommitTransformStep).unwrap();
+    params
+}
+
+fn drag_linear_end(a: &mut Operandi) {
+    const END_DRAG: Vec2 = vec2(60., 0.);
+    let r = Rect::from_min_size(Pos2::ZERO, SIZE);
+    let field = a.editor.spatial_falloff.unwrap();
+    let from = a.camera.project(a.falloff_points()[1], r).unwrap().0;
+    a.drag_falloff(1, field, from, from + END_DRAG, r);
+    assert_ne!(a.editor.spatial_falloff, Some(field));
+}
+
+fn edit_linear_shape(a: &mut Operandi) {
+    let mut p = FalloffFields::params(a).unwrap();
+    choose(&form(a), &mut p, "falloff0_shape-preset", "Ease-In");
+    assert!(
+        a.publish_form::<FalloffFields>(p, vec!["falloff0_shape-preset".into()]),
+        "{}",
+        a.status
+    );
+    assert!(matches!(
+        a.editor.spatial_falloff,
+        Some(Falloff::Linear(l)) if l.shape == FalloffShape::EaseIn
+    ));
+}
+
+fn assert_falloff_reapplies_from_base(tool: Tool, mode: Mode, edit: fn(&mut Operandi)) {
+    let mut a = app_with_live_falloff(tool, mode);
+    let mut fresh = a.editor.clone();
+    let params = drag_live_falloff_transform(&mut a, tool);
+    let old_preview = a.editor.scene.clone();
+    edit(&mut a);
+
+    fresh
+        .dispatch(Command::SpatialFalloff(a.editor.spatial_falloff))
+        .unwrap();
+    fresh.dispatch(Command::Preview(params)).unwrap();
+    assert_ne!(fresh.scene, old_preview, "{tool:?} fixture weights changed");
+    assert_eq!(
+        a.editor.scene.active().unwrap().mesh.vertices,
+        fresh.scene.active().unwrap().mesh.vertices,
+        "{tool:?} {mode:?} preview after a falloff edit"
+    );
+}
+
+#[test]
+fn live_falloff_handle_reapplies_scale_move_and_rotate() {
+    for tool in [Tool::Scale, Tool::Move, Tool::Rotate, Tool::Transform] {
+        assert_falloff_reapplies_from_base(tool, Mode::Polygon, drag_linear_end);
+    }
+}
+
+#[test]
+fn live_falloff_shape_reapplies_scale_move_and_rotate() {
+    for tool in [Tool::Scale, Tool::Move, Tool::Rotate, Tool::Transform] {
+        assert_falloff_reapplies_from_base(tool, Mode::Vertex, edit_linear_shape);
+    }
+}
+
+#[test]
+fn live_falloff_reweights_the_drag_restored_by_undo_or_redo() {
+    for tool in [Tool::Move, Tool::Rotate, Tool::Scale, Tool::Transform] {
+        let mut a = app_with_live_falloff(tool, Mode::Vertex);
+        let mut fresh = a.editor.clone();
+        let first = drag_live_falloff_transform(&mut a, tool);
+        let first_preview = a.editor.scene.clone();
+        drag_live_falloff_transform(&mut a, tool);
+        a.editor.dispatch(Command::Undo).unwrap();
+        assert_eq!(a.editor.scene, first_preview);
+
+        edit_linear_shape(&mut a);
+        fresh
+            .dispatch(Command::SpatialFalloff(a.editor.spatial_falloff))
+            .unwrap();
+        fresh.dispatch(Command::Preview(first)).unwrap();
+        assert_ne!(fresh.scene, first_preview);
+        assert_eq!(a.editor.scene, fresh.scene, "{tool:?} after Undo");
+
+        a.editor.dispatch(Command::Undo).unwrap(); // Falloff edit.
+        a.editor.dispatch(Command::Undo).unwrap(); // First drag.
+        a.editor.dispatch(Command::Redo).unwrap();
+        assert_eq!(a.editor.scene, first_preview);
+        edit_linear_shape(&mut a);
+        assert_eq!(a.editor.scene, fresh.scene, "{tool:?} after Redo");
+    }
+}
+
+#[test]
+fn live_falloff_updates_while_the_endpoint_is_being_dragged() {
+    const SCALE_DRAG: Vec2 = vec2(30., -20.);
+    const END_DRAG: Vec2 = vec2(54., -24.);
+    let mut a = app_with_live_falloff(Tool::Scale, Mode::Vertex);
+    let ctx = Context::default();
+    draw(&mut a, &ctx, SIZE, vec![]);
+    let r = a.viewport_rect;
+    let base = a.editor.clone();
+    let center = a.camera.project(a.transform_handle_center(), r).unwrap().0;
+    let send = |a: &mut Operandi, event| {
+        draw(a, &ctx, SIZE, vec![event]);
+    };
+    send(&mut a, Event::PointerMoved(center));
+    send(&mut a, pointer(center, true, Modifiers::NONE));
+    send(&mut a, Event::PointerMoved(center + SCALE_DRAG));
+    let scale = a.editor.session.live.as_ref().unwrap().params.clone();
+    send(&mut a, pointer(center + SCALE_DRAG, false, Modifiers::NONE));
+    assert_ne!(a.editor.scene, base.scene);
+
+    let end = a.camera.project(a.falloff_points()[1], r).unwrap().0;
+    send(&mut a, Event::PointerMoved(end));
+    send(&mut a, pointer(end, true, Modifiers::NONE));
+    for offset in [END_DRAG * 0.5, END_DRAG] {
+        let before = a.editor.scene.clone();
+        send(&mut a, Event::PointerMoved(end + offset));
+        let mut fresh = base.clone();
+        fresh
+            .dispatch(Command::SpatialFalloff(a.editor.spatial_falloff))
+            .unwrap();
+        fresh.dispatch(Command::Preview(scale.clone())).unwrap();
+        assert_ne!(
+            a.editor.scene, before,
+            "endpoint motion updates the preview"
+        );
+        assert_eq!(a.editor.scene, fresh.scene);
+    }
+    send(&mut a, pointer(end + END_DRAG, false, Modifiers::NONE));
+    a.editor.dispatch(Command::Cancel).unwrap();
+    assert_eq!(a.editor.scene, base.scene);
+    assert_eq!(a.editor.spatial_falloff, base.spatial_falloff);
+}
+
+#[test]
+fn live_falloff_edit_drops_as_one_step_and_round_trips() {
+    let mut a = app_with_live_falloff(Tool::Scale, Mode::Polygon);
+    let base = a.editor.scene.clone();
+    let base_falloff = a.editor.spatial_falloff;
+    let steps = a.editor.history.undo.len();
+    drag_live_falloff_transform(&mut a, Tool::Scale);
+    let tweaks = a.editor.session.tweaks.undo_steps();
+    drag_linear_end(&mut a);
+    edit_linear_shape(&mut a);
+    let preview = a.editor.scene.clone();
+    let preview_falloff = a.editor.spatial_falloff;
+    assert_eq!(a.editor.history.undo.len(), steps);
+    assert_eq!(a.editor.session.tweaks.undo_steps(), tweaks + 2);
+
+    a.editor.dispatch(Command::Drop).unwrap();
+    assert_eq!(a.editor.history.undo.len(), steps + 1);
+    assert_eq!(a.editor.scene, preview);
+    let path = a.environment.paths().data_root().join("falloff.opscene");
+    persistence::save(&path, &a.editor.scene).unwrap();
+    assert_eq!(persistence::load(&path).unwrap(), preview);
+    a.editor.dispatch(Command::Undo).unwrap();
+    assert_eq!(a.editor.scene, base);
+    assert_eq!(a.editor.spatial_falloff, base_falloff);
+    a.editor.dispatch(Command::Redo).unwrap();
+    assert_eq!(a.editor.scene, preview);
+    assert_eq!(a.editor.spatial_falloff, preview_falloff);
+}
+
+#[test]
+fn live_falloff_edit_cancels_to_base() {
+    let mut a = app_with_live_falloff(Tool::Scale, Mode::Polygon);
+    let base = a.editor.scene.clone();
+    let steps = a.editor.history.undo.len();
+    drag_live_falloff_transform(&mut a, Tool::Scale);
+    drag_linear_end(&mut a);
+    a.editor.dispatch(Command::Cancel).unwrap();
+    assert_eq!(a.editor.scene, base);
+    assert_eq!(a.editor.history.undo.len(), steps);
+}
+
+#[test]
+fn live_falloff_edit_before_a_drag_leaves_the_mesh_alone() {
+    let mut a = app_with_live_falloff(Tool::Scale, Mode::Polygon);
+    let base = a.editor.scene.clone();
+    drag_linear_end(&mut a);
+    edit_linear_shape(&mut a);
+    assert_eq!(a.editor.scene, base);
+    assert!(!a.editor.session.live.as_ref().unwrap().applied);
+}
+
+#[test]
+fn live_falloff_can_restore_a_transform_after_zeroing_its_weights() {
+    let mut a = app_with_live_falloff(Tool::Scale, Mode::Polygon);
+    let base = a.editor.scene.clone();
+    let ramp = a.editor.spatial_falloff;
+    drag_live_falloff_transform(&mut a, Tool::Scale);
+    let preview = a.editor.scene.clone();
+
+    a.editor
+        .dispatch(Command::SpatialFalloff(Some(Falloff::Invert)))
+        .unwrap();
+    assert_eq!(a.editor.scene, base);
+    a.editor.dispatch(Command::SpatialFalloff(ramp)).unwrap();
+    assert_eq!(a.editor.scene, preview);
+}
+
+#[test]
+fn falloff_value_undo_restores_the_panel() {
+    let mut a = box_app();
+    a.run(Command::SpatialFalloff(Some(
+        LinearFalloff::default().into(),
+    )));
+    let before = FalloffFields::params(&a).unwrap();
+    let mut after = before.clone();
+    let fields = form(&a);
+    let key = fields
+        .fields()
+        .into_iter()
+        .find(|field| field.row.label == "End X")
+        .unwrap()
+        .row
+        .key
+        .clone();
+    number(&fields, &mut after, &key, 3.).unwrap();
+    assert_ne!(before, after);
+    assert!(a.publish_form::<FalloffFields>(after.clone(), vec![key]));
+    a.editor.dispatch(Command::Undo).unwrap();
+    assert_eq!(FalloffFields::params(&a), Some(before));
+    a.editor.dispatch(Command::Redo).unwrap();
+    assert_eq!(FalloffFields::params(&a), Some(after));
+}
+
+#[test]
+fn falloff_type_add_and_remove_undo_restore_the_entire_stack() {
+    let mut a = box_app();
+    a.execute("Falloff linear");
+    let linear = FalloffFields::params(&a);
+    assert!(matches!(a.editor.spatial_falloff, Some(Falloff::Linear(_))));
+    a.execute("falloff.invert");
+    let stacked = FalloffFields::params(&a);
+    assert_eq!(
+        a.editor.added_falloffs,
+        [(Falloff::Invert, MixMode::Multiply)]
+    );
+    a.execute("Falloff radial");
+    let radial = FalloffFields::params(&a);
+    assert!(matches!(a.editor.spatial_falloff, Some(Falloff::Radial(_))));
+    a.execute("Falloff none");
+    assert!(FalloffFields::params(&a).is_none());
+
+    for expected in [radial.clone(), stacked, linear, None] {
+        assert!(a.run_ok(Command::Undo), "{}", a.status);
+        assert_eq!(FalloffFields::params(&a), expected);
+    }
+    for _ in 0..3 {
+        assert!(a.run_ok(Command::Redo), "{}", a.status);
+    }
+    assert_eq!(FalloffFields::params(&a), radial);
+    assert!(a.run_ok(Command::Redo), "{}", a.status);
+    assert!(FalloffFields::params(&a).is_none());
+}
+
+#[test]
+fn falloff_handle_drag_records_one_undo_step_on_release() {
+    const DRAG: Vec2 = vec2(55., -24.);
+    let ctx = Context::default();
+    let mut a = box_app();
+    a.run(Command::Mode(Mode::Vertex));
+    a.run(Command::SpatialFalloff(Some(
+        LinearFalloff {
+            start: DVec3::NEG_X,
+            end: DVec3::X,
+            ..Default::default()
+        }
+        .into(),
+    )));
+    draw(&mut a, &ctx, SIZE, vec![]);
+    let before = a.falloff_points();
+    let mark = a.editor.history_mark();
+    let r = a.viewport_rect;
+    let from = a.camera.project(before[1], r).unwrap().0;
+    assert_eq!(a.falloff_hit(from, r), Some(1));
+    draw(&mut a, &ctx, SIZE, vec![Event::PointerMoved(from)]);
+    draw(
+        &mut a,
+        &ctx,
+        SIZE,
+        vec![pointer(from, true, Modifiers::NONE)],
+    );
+    for offset in [DRAG * 0.5, DRAG] {
+        draw(&mut a, &ctx, SIZE, vec![Event::PointerMoved(from + offset)]);
+        assert!(!a.editor.recorded_since(mark));
+    }
+    let after = a.falloff_points();
+    assert_eq!(after[0], before[0]);
+    assert_ne!(after[1], before[1]);
+    draw(
+        &mut a,
+        &ctx,
+        SIZE,
+        vec![pointer(from + DRAG, false, Modifiers::NONE)],
+    );
+    assert_eq!(a.editor.steps_since(mark), 1);
+    assert!(a.run_ok(Command::Undo), "{}", a.status);
+    assert_eq!(a.falloff_points(), before);
+    assert!(a.run_ok(Command::Redo), "{}", a.status);
+    assert_eq!(a.falloff_points(), after);
+}
+
+#[test]
+fn active_scale_falloff_undo_restores_the_matching_mesh() {
+    let mut a = app_with_live_falloff(Tool::Scale, Mode::Vertex);
+    drag_live_falloff_transform(&mut a, Tool::Scale);
+    let before = FalloffFields::params(&a);
+    let before_mesh = a.editor.scene.active().unwrap().mesh.clone();
+    edit_linear_shape(&mut a);
+    let after = FalloffFields::params(&a);
+    let after_mesh = a.editor.scene.active().unwrap().mesh.clone();
+    assert_ne!(after_mesh.vertices, before_mesh.vertices);
+    assert!(a.run_ok(Command::Undo), "{}", a.status);
+    assert_eq!(FalloffFields::params(&a), before);
+    assert_eq!(
+        a.editor.scene.active().unwrap().mesh.vertices,
+        before_mesh.vertices
+    );
+    assert_eq!(a.editor.session.live.as_ref().unwrap().tool, Tool::Scale);
+    assert!(a.run_ok(Command::Redo), "{}", a.status);
+    assert_eq!(FalloffFields::params(&a), after);
+    assert_eq!(
+        a.editor.scene.active().unwrap().mesh.vertices,
+        after_mesh.vertices
     );
 }
