@@ -237,3 +237,46 @@ fn the_normal_arrow_moves_the_points_along_their_normals_in_distance() {
     let p = live(&a);
     assert!(!p.vertex_slide_along_normal && !p.edge_slide_distance);
 }
+
+/// GitHub #887: the arrows start at the point where it is now, during
+/// the arrow's own drag and while the view orbits (VS-EDGE-15: the arrows
+/// follow the moved point). They used to stay at the point's place before
+/// the drag whenever any drag ran, so they lagged behind a slide and
+/// jumped back during an orbit.
+#[test]
+fn the_arrows_follow_the_point_during_a_drag_and_an_orbit() {
+    let mut a = sliding_app(&[0]);
+    let before = point(&a, 0);
+    let (id, from, tip) = arrows(&a)[0];
+    let along = (tip - from).normalized();
+    let l = a.editor.session.live.clone().unwrap();
+    a.vertex_slide_press(&l);
+    let base = live(&a);
+    let gesture = |kind| crate::input::Navigation {
+        kind,
+        start: tip,
+        last: tip,
+        modifiers: Default::default(),
+        button: egui::PointerButton::Primary,
+    };
+    // Mid-drag: the arrow's own drag is the running gesture.
+    a.navigation = Some(gesture(crate::input::GestureKind::Navigate(
+        crate::input::NavigationKind::Pan,
+    )));
+    a.update_handle(id, base, tip, tip + along * 40., Tool::VertexSlide, rect());
+    let moved = point(&a, 0);
+    assert!(moved.distance(before) > 1e-3, "{}", a.status);
+    let at = a.camera.project(moved, rect()).unwrap().0;
+    let starts_on_point = |a: &Operandi| arrows(a).iter().all(|h| h.1.distance(at) < 0.5);
+    assert!(starts_on_point(&a), "the arrows follow the point mid-drag");
+    // After the release, an orbit: still on the moved point.
+    a.navigation = Some(gesture(crate::input::GestureKind::Navigate(
+        crate::input::NavigationKind::Orbit,
+    )));
+    assert!(
+        starts_on_point(&a),
+        "the arrows stay on the point while orbiting"
+    );
+    a.navigation = None;
+    assert!(starts_on_point(&a));
+}

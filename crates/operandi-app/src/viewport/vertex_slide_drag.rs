@@ -46,18 +46,14 @@ pub(crate) fn is_vertex_slide_edge_handle(id: usize) -> bool {
 
 impl Operandi {
     /// Vertex Slide's handle point and its edges (`None` for other
-    /// tools): from where the points are now, so after a slide the arrows
-    /// start from the moved point (VS-EDGE-15); from the drag's base while
-    /// a drag runs, so its edge holds still. Cheap per frame: the point's
-    /// polygons come from the mesh's per-topology memo.
+    /// tools): from where the points are now, so the arrows start from the
+    /// moved point (VS-EDGE-15), during the arrow's own drag and while the
+    /// view orbits too (#887: they used to stay where the point was before
+    /// the drag). The drag itself still measures along the edges as they
+    /// were when it began (`update_vertex_slide_drag`). Cheap per frame:
+    /// the point's polygons come from the mesh's per-topology memo.
     pub(crate) fn vertex_slide_edges(&self) -> Option<SlideEdges> {
-        let l = self.editor.session.live.as_ref()?;
-        let scene = if self.navigation.is_some() {
-            &l.base
-        } else {
-            &self.editor.scene
-        };
-        self.vertex_slide_edges_in(scene)
+        self.vertex_slide_edges_in(&self.editor.scene)
     }
 
     /// Vertex Slide's handle point and its edges in `scene`.
