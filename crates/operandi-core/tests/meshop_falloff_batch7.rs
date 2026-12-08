@@ -56,6 +56,44 @@ fn a_falloff_shapes_the_point_moves_of_its_op() {
     snapped_where(&c, &ok(&e, id), true, false);
 }
 
+/// #843, FAL-L-04: a Push reads the mirrored ramp beyond either endpoint,
+/// including after reopening the scene. The cube's corners lie half a ramp
+/// length before Start or beyond End.
+#[test]
+fn mesh_stack_linear_falloff_symmetric_push_survives_reopen() {
+    let c = cube();
+    let (mut e, id) = with_base(c.clone());
+    let op = add(&mut e, id, "xfrm.push.item", grow());
+    let f = add_falloff(&mut e, op, ramp());
+    for (mode, below, above) in [
+        (FalloffSymmetric::None, 1., 0.),
+        (FalloffSymmetric::Start, 1., 0.5),
+        (FalloffSymmetric::End, 0.5, 0.),
+    ] {
+        let linear = LinearFalloff {
+            start: -0.25 * DVec3::Y,
+            end: 0.25 * DVec3::Y,
+            symmetric: mode,
+            ..Default::default()
+        };
+        let layers = ShapeWeights::new(Falloff::Linear(linear), vec![]).unwrap();
+        edit(&mut e, FalloffEdit::Set { falloff: f, layers }).unwrap();
+        let pushed = ok(&e, id);
+        for (&p, &was) in pushed.vertices.iter().zip(&c.vertices) {
+            let weight = if was.y < 0. { below } else { above };
+            assert!(
+                p.distance(was * (1. + 0.2 * weight)) < 1e-9,
+                "{mode:?} at {was}"
+            );
+        }
+        let reopened = Editor {
+            scene: persistence::decode(&persistence::encode(&e.scene).unwrap()).unwrap(),
+            ..Default::default()
+        };
+        assert_eq!(ok(&reopened, id), pushed, "reopened {mode:?}");
+    }
+}
+
 /// MSF-01: only the op it's linked to; a step without one moves in full.
 #[test]
 fn a_falloff_shapes_only_its_own_op() {

@@ -70,6 +70,12 @@ a tab named after its falloff, with the falloff's **Falloff Type** and its
 values (**Start** and **End**, or **Center** and **Size**, and **Shape**).
 Clicking the falloff's row in the list brings that tab up.
 
+For a **Linear** falloff, **Symmetric** controls what happens outside its
+two endpoints. **None** keeps full strength before **Start** and zero
+beyond **End**. Choose **Start** to make the strength rise again beyond
+**End**, or **End** to make it fade again before **Start**. This setting
+applies to every step that uses the falloff item.
+
 A **Radial** or **Cylinder** falloff also has **Solid Core**: the share
 of its radius, from 0 to 100%, that stays at full strength. **Shape**
 then eases the weight over the rest of the radius, so 50% gives a

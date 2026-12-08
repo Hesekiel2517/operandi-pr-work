@@ -6,6 +6,8 @@
 - **UV seam partner colour (UVT-343, provisional UVT-Q32).** The UV view draws split points and edges in lavender and brightens the other UV copies of the picked component. Both swatches are editable under Display > Colors > UV View.
 - **UV view context menus and clipboard keys (UVT-340/341, #781/#782).** Right-click in a UV view for mode-specific form menus, right-drag to lasso, and use the editable clipboard keys to cut, copy and paste polygon UVs in selection order. Point and edge UV Delete await commands. Flip, Rotate and Mirror use provisional menu defaults.
 
+- **Linear falloff symmetry in the Mesh Stack (#843).** The falloff item's Properties now expose the saved Symmetric setting. Start mirrors the ramp beyond End, and End mirrors it before Start.
+
 - **Tool falloff Undo (#742, provisional).** A released handle drag, a committed panel edit or a stack change is one Undo step. While a transform is open, Undo and Redo restore the falloff and its matching mesh preview together.
 
 - **LXO material values (#764).** Opening newer LXO scenes restores supported static materials and their tagged groups in the Shader Tree. Texture layers, animated shading and render passes remain outside this import step.
