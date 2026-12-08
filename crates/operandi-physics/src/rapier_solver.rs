@@ -166,9 +166,17 @@ impl RapierSolver {
             let (Some(from), Some(to)) = (track.pose_at(frame - 1), track.pose_at(frame)) else {
                 continue;
             };
-            let target = interpolate(from, to, t);
+            let mut target = rapier_pose(interpolate(from, to, t));
             if let Some(body) = self.world.bodies.get_mut(slot.handle) {
-                body.set_next_kinematic_position(rapier_pose(target));
+                // q and -q are the same turn, but Rapier reads the body's
+                // speed from the quaternion between where it is and where
+                // it goes next: on the far sign that is nearly a whole
+                // turn in one substep, which flung whatever touched it at
+                // tens of m/s (#866). Keep the target on the near sign.
+                if body.position().rotation.dot(target.rotation) < 0.0 {
+                    target.rotation = -target.rotation;
+                }
+                body.set_next_kinematic_position(target);
             }
         }
     }

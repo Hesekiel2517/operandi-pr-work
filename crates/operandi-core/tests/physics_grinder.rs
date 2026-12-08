@@ -219,3 +219,49 @@ fn write_grinder_fixture() {
         .join("../../fixtures/physics-grinder.opscene");
     persistence::save(&path, &e.scene).unwrap();
 }
+
+/// The fastest any piece moves (m/s) while it is still above the floor.
+fn fastest_on_the_floor(e: &mut Editor) -> f64 {
+    let pieces: Vec<u64> = e
+        .scene
+        .items
+        .iter()
+        .filter(|i| {
+            i.physics_body()
+                .is_some_and(|b| b.role == physics_items::BodyRole::Dynamic)
+        })
+        .map(|i| i.id)
+        .collect();
+    ok(e, "operandi.physics.simulate");
+    let rate = e.scene.time.rate;
+    let dt = rate.den as f64 / rate.num as f64;
+    let mut last: Vec<DVec3> = Vec::new();
+    let mut fastest = 0.0f64;
+    for f in 0..=FRAMES {
+        e.set_current_time(rate.tick_of(f), false).unwrap();
+        let now: Vec<DVec3> = pieces
+            .iter()
+            .map(|&p| e.scene.world_matrix(p).unwrap().w_axis.truncate())
+            .collect();
+        for (a, b) in now.iter().zip(&last) {
+            if a.y > 0.0 {
+                fastest = fastest.max(a.distance(*b) / dt);
+            }
+        }
+        last = now;
+    }
+    fastest
+}
+
+/// #866: the turning rollers flung pieces at tens of m/s, because a
+/// kinematic body's next turn sometimes came on the far sign of its
+/// quaternion, which Rapier read as nearly a whole turn in one substep.
+/// Nothing may now move much faster than the teeth (about 3.4 m/s at the
+/// tips) plus its own fall.
+#[test]
+fn the_rollers_dont_fling_pieces() {
+    let rim = TIP * std::f64::consts::TAU * TURNS / (FRAMES as f64 / 24.0);
+    let mut e = grinder_scene(TURNS, GRIND_FORCE);
+    let fastest = fastest_on_the_floor(&mut e);
+    assert!(fastest < 3.0 * rim, "{fastest} m/s, the rim turns at {rim}");
+}
