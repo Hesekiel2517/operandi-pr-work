@@ -222,6 +222,7 @@ fn item_level(cmd: &Command) -> bool {
             | Command::CameraBackgroundLoad { .. }
             | Command::SyncCameraToView { .. }
             | Command::ResetTransform { .. }
+            | Command::MatchWorkplane(_)
             | Command::FreezeTransform { .. }
             | Command::EditLight { .. }
             | Command::EditItemCommon { .. }

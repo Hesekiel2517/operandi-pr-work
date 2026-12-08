@@ -1167,6 +1167,8 @@ mod workflow;
 mod workplane_edit;
 #[path = "workplane_fit.rs"]
 mod workplane_fit;
+#[path = "workplane_match.rs"]
+mod workplane_match;
 
 /// Test files that build as their own program (`[[test]]` in Cargo.toml)
 /// because they count something process-wide, which every other test here

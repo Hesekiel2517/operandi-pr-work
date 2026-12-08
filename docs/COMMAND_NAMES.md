@@ -58,6 +58,12 @@ map commands; unchanged), toolbox config (labels only).
 
 ## Commands
 
+**Set to Work Plane (#858).** The available name map has no entries for
+MWP-53. Provisional command IDs use the existing `operandi.workPlane`
+namespace. `matchPosition` and `matchRotation` follow selection mode,
+with `matchItemPosition`, `matchCenterPosition`, `matchPivotPosition`
+and their Rotation counterparts available for binding (UIC-162).
+
 | Operandi (old) | Map | Status | Arg renames |
 |---|---|---|---|
 | poly.flip / triple / quadruple / spinQuads / align / split / remove / merge / collapse / unify / make / setMaterial / setPart | same | already matches | poly.unify: `force:` accepted; poly.make: `type:` accepted; poly.setMaterial: `name:` accepted |
@@ -133,7 +139,8 @@ The supplied name map covers `item.drop` for Match Position and Match Rotation. 
 | `operandi.center.toBounds`, `operandi.pivot.toBounds` | `side` accepts center, top, bottom, left, right, front or back. |
 | `operandi.center.toPivot` | Move the center onto its pivot in Item mode. |
 | `operandi.transform.setPosition`, `operandi.transform.setRotation` | `mode` is local or world. `x`, `y` and `z` are metres or radians, respectively. |
-| `operandi.workPlane.matchPosition`, `operandi.workPlane.matchRotation` | Match the current selection mode to the Work Plane. Explicit Item, Center and Pivot variants are also registered. |
+
+Center and Pivot modes also work with the Set to Work Plane commands above.
 
 ## Units (Jason, 2026-11-07: scripts use the map's units)
 

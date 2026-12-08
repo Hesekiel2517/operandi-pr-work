@@ -49,14 +49,6 @@ pub(crate) fn register(commands: &mut Commands) {
         "operandi.center.toBounds",
         "operandi.pivot.toBounds",
         "operandi.center.toPivot",
-        "operandi.workPlane.matchPosition",
-        "operandi.workPlane.matchRotation",
-        "operandi.workPlane.matchItemPosition",
-        "operandi.workPlane.matchItemRotation",
-        "operandi.workPlane.matchCenterPosition",
-        "operandi.workPlane.matchCenterRotation",
-        "operandi.workPlane.matchPivotPosition",
-        "operandi.workPlane.matchPivotRotation",
     ] {
         on_words(commands, &[name], |a, c| a.run_frame_edit_line(c.line));
     }

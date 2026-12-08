@@ -1,4 +1,4 @@
-<!-- help-ids: Center, Pivot, operandi.center.toBounds, operandi.pivot.toBounds, operandi.center.toPivot, operandi.transform.setPosition, operandi.transform.setRotation, operandi.workPlane.matchPosition, operandi.workPlane.matchRotation, operandi.workPlane.matchItemPosition, operandi.workPlane.matchItemRotation, operandi.workPlane.matchCenterPosition, operandi.workPlane.matchCenterRotation, operandi.workPlane.matchPivotPosition, operandi.workPlane.matchPivotRotation ; template: concept ; since: 0.1.1 -->
+<!-- help-ids: Center, Pivot, operandi.center.toBounds, operandi.pivot.toBounds, operandi.center.toPivot, operandi.transform.setPosition, operandi.transform.setRotation ; template: concept ; since: 0.1.1 -->
 # Centers and Pivots
 
 Edit a mesh's origin or the point it turns around while its geometry stays in place.
@@ -21,7 +21,7 @@ On an independent base mesh, a center edit leaves mesh points and children in th
 
 In **Setup > Set**, choose **Position…** or **Rotation…** and enter X, Y and Z. **Local** adds an offset in the current frame. **World** sets an absolute position or rotation. The selection mode chooses the frame to change.
 
-Choose **To Work Plane Position** or **To Work Plane Rotation** to use the Work Plane origin or axes. In **Items** mode, **Center to Pivot** moves the center onto the pivot.
+Use [Set to Work Plane](../interface/window.md#place-a-locator-on-the-work-plane) in **Center** or **Pivot** mode to match that frame to the plane. In **Items** mode, **Center to Pivot** moves the center onto the pivot.
 
 To match another item, select the items to change first and the item to match last. Use **Setup > Match > Position** or **Rotation**. In **Center** or **Pivot** mode, the command matches that frame.
 

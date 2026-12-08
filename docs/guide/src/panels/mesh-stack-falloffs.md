@@ -82,7 +82,8 @@ then eases the weight over the rest of the radius, so 50% gives a
 constant middle and a soft edge over the outer half. At 0% (the default)
 the shape runs from the centre; at 100% the falloff has a hard edge.
 
-With the step selected you can also drag the falloff's points in the view.
+With the step selected, drag a falloff point or its coloured axis line in
+the view. You can grab these handles where they overlap the mesh.
 
 A falloff is read in its item's own space. To move, turn or scale it as a
 whole, click **Select Falloff Item** and change its **Position**,

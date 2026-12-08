@@ -1,6 +1,6 @@
 //! Center and Pivot commands (CP-13, CP-40..46). The available command map
 //! names neither the mode actions nor these edits. Use the Operandi namespace
-//! for the script commands, including the names shared with #858.
+//! for the script commands.
 use super::*;
 use crate::scene_items::center_pivot_edit::{BOUNDS_SIDES, Edit, Part};
 use crate::{Command, Mode};
@@ -64,20 +64,6 @@ macro_rules! bounds_entry {
     };
 }
 
-macro_rules! plane_entry {
-    ($name:literal, $help:literal, $part:ident, $subject:expr) => {
-        script(concat!("operandi.workPlane.", $name), Items, $help)
-            .operandi()
-            .undo()
-            .on_editor($help, &[], |_, _, _| {
-                Ok(Some(Command::EditCenterPivot(Edit::WorkPlane {
-                    part: Part::$part,
-                    subject: $subject,
-                })))
-            })
-    };
-}
-
 pub(super) const COMMANDS: &[Entry] = &[
     action("Center", Selection, "Select and edit item centers.")
         .operandi()
@@ -120,53 +106,5 @@ pub(super) const COMMANDS: &[Entry] = &[
         "operandi.transform.setRotation",
         "Set the selected item, center or pivot rotation (radians).",
         Rotation
-    ),
-    plane_entry!(
-        "matchPosition",
-        "Move to the Work Plane origin.",
-        Position,
-        None
-    ),
-    plane_entry!(
-        "matchRotation",
-        "Turn to the Work Plane axes.",
-        Rotation,
-        None
-    ),
-    plane_entry!(
-        "matchItemPosition",
-        "Move items to the Work Plane origin.",
-        Position,
-        Some(Mode::Item)
-    ),
-    plane_entry!(
-        "matchItemRotation",
-        "Turn items to the Work Plane axes.",
-        Rotation,
-        Some(Mode::Item)
-    ),
-    plane_entry!(
-        "matchCenterPosition",
-        "Move centers to the Work Plane origin.",
-        Position,
-        Some(Mode::Center)
-    ),
-    plane_entry!(
-        "matchCenterRotation",
-        "Turn centers to the Work Plane axes.",
-        Rotation,
-        Some(Mode::Center)
-    ),
-    plane_entry!(
-        "matchPivotPosition",
-        "Move pivots to the Work Plane origin.",
-        Position,
-        Some(Mode::Pivot)
-    ),
-    plane_entry!(
-        "matchPivotRotation",
-        "Turn pivots to the Work Plane axes.",
-        Rotation,
-        Some(Mode::Pivot)
     ),
 ];

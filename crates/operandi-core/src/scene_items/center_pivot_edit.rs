@@ -21,10 +21,6 @@ pub enum Edit {
         local: bool,
         value: DVec3,
     },
-    WorkPlane {
-        part: Part,
-        subject: Option<Mode>,
-    },
 }
 
 pub const BOUNDS_SIDES: &[&str] = &["center", "top", "bottom", "left", "right", "front", "back"];
@@ -46,14 +42,6 @@ impl Edit {
                 part: Part::Rotation,
                 ..
             } => "Rotation",
-            Self::WorkPlane {
-                part: Part::Position,
-                ..
-            } => "To Work Plane Position",
-            Self::WorkPlane {
-                part: Part::Rotation,
-                ..
-            } => "To Work Plane Rotation",
         }
     }
 
@@ -67,7 +55,6 @@ impl Edit {
             Self::Bounds { subject, .. } => subject,
             Self::CenterToPivot if mode == Mode::Item => Mode::Center,
             Self::CenterToPivot => return Err("Switch to Item mode to use Center to Pivot".into()),
-            Self::WorkPlane { subject, .. } => subject.unwrap_or(mode),
             Self::Set { .. } if mode.is_item_selection() => mode,
             Self::Set { .. } => return Err("Use Item, Center or Pivot mode".into()),
         };
@@ -80,15 +67,6 @@ impl Edit {
             if targets.is_empty() {
                 return Err("Select a mesh with geometry".into());
             }
-        }
-        if !subject.is_item_selection() {
-            let selection = &scene.selection;
-            targets.retain(|&id| match mode {
-                Mode::Vertex => !selection.vertices_of(id).is_empty(),
-                Mode::Edge => !selection.edges_of(id).is_empty(),
-                Mode::Polygon => !selection.faces_of(id).is_empty(),
-                _ => false,
-            });
         }
         let changes = targets
             .iter()
@@ -122,17 +100,6 @@ impl Edit {
                     (Part::Position, false) => DMat4::from_translation(value),
                     (Part::Rotation, true) => start * DMat4::from_quat(rotation(value)),
                     (Part::Rotation, false) => DMat4::from_quat(rotation(value)),
-                };
-                part
-            }
-            Self::WorkPlane { part, .. } => {
-                destination = if scene.workplane.fixed {
-                    if !scene.workplane.is_valid() {
-                        return Err("Invalid Work Plane".into());
-                    }
-                    crate::item_shear::placed(scene.workplane.frame(), scene.workplane.center)
-                } else {
-                    DMat4::IDENTITY
                 };
                 part
             }

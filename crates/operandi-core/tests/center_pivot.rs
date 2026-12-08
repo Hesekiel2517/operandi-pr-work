@@ -173,6 +173,7 @@ fn set_match_and_work_plane_share_the_selection_mode() {
     line(&mut e, "operandi.transform.setRotation mode:world y:0.5");
     assert!((e.scene.animation.rig.pivots[&first].rotation.y - 0.5).abs() < 1e-9);
     let points = world_points(&e.scene, first);
+    let pivot = e.scene.item_frame(first, Mode::Pivot).unwrap();
     line(&mut e, "Center");
     line(&mut e, "operandi.workPlane.matchPosition");
     close(
@@ -191,6 +192,25 @@ fn set_match_and_work_plane_share_the_selection_mode() {
     let center = e.scene.item_frame(first, Mode::Center).unwrap();
     close(center.w_axis.truncate(), e.scene.workplane.center);
     assert!(glam::DMat3::from_mat4(center).abs_diff_eq(e.scene.workplane.frame(), 1e-9));
+    assert!(
+        e.scene
+            .item_frame(first, Mode::Pivot)
+            .unwrap()
+            .abs_diff_eq(pivot, 1e-9)
+    );
+    let world = e.scene.world_matrix(first).unwrap();
+    line(&mut e, "Pivot");
+    line(&mut e, "operandi.workPlane.matchPosition");
+    line(&mut e, "operandi.workPlane.matchRotation");
+    let pivot = e.scene.item_frame(first, Mode::Pivot).unwrap();
+    close(pivot.w_axis.truncate(), e.scene.workplane.center);
+    assert!(glam::DMat3::from_mat4(pivot).abs_diff_eq(e.scene.workplane.frame(), 1e-9));
+    assert!(
+        e.scene
+            .world_matrix(first)
+            .unwrap()
+            .abs_diff_eq(world, 1e-9)
+    );
     for (a, b) in points.into_iter().zip(world_points(&e.scene, first)) {
         close(a, b);
     }
