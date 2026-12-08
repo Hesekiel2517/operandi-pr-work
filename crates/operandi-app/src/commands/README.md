@@ -14,6 +14,9 @@ commands, menus and the User Guide together.
   core's `Editor`.
 - `command_history.rs`, `command_history_ui.rs`: command records and the
   Command History panel.
+- `default_key_commands.rs`: the commands behind the reference's default
+  keys that had none (parenting, Add Locator, channel selection, handle
+  keys, repeat).
 - `mcp.rs`, `mcp_pointer.rs`: Window > MCP Bridge, answering bridge
   requests against the scene on screen, including pointer strokes so an
   agent can test painting.

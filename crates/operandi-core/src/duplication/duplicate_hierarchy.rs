@@ -105,12 +105,14 @@ impl Editor {
             }
             made_roots.push(new_id[&root]);
             scene.items.extend(copies);
+            // Right under the original and its children in the list.
+            scene.place_after(root, new_id[&root]);
         }
         scene.next_id = next;
         // The copies of the branch roots are selected, as Duplicate selects
         // its copy.
         scene.select_item(made_roots.first().copied());
-        scene.selection.also = made_roots[1..].to_vec();
+        scene.selection.also = made_roots[1..].to_vec().into();
         scene.validate()?;
         self.next_item_id = scene.next_id;
         self.scene = scene;

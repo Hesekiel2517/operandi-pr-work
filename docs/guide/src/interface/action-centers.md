@@ -12,7 +12,7 @@ The same choice also steers other tools that work about a center, such as **Flex
 
 Each name is a pair: a center and a set of axes. Picking a name sets both.
 
-You can also use a key: **Alt+A** (Option+A on a Mac) chooses **Automatic**, **Alt+W** chooses **Origin** (the world origin) and **Alt+S** chooses **Selection**. The menu shows these keys next to the names, and you can change them in the Input Map.
+You can also use a key: **Alt+A** (Option+A on a Mac) chooses **Automatic**, **Alt+W** chooses **Origin** (the origin) and **Alt+S** chooses **Selection**. The menu shows these keys next to the names, and you can change them in the Input Map.
 
 | Name | Center | Axes |
 | --- | --- | --- |
@@ -23,7 +23,7 @@ You can also use a key: **Alt+A** (Option+A on a Mac) chooses **Automatic**, **A
 | **Selection Center Auto Axis** | Middle of the box around the selection. | World, or the work plane's |
 | **Element** | The polygon, edge or point you press. | From what you pressed |
 | **Screen** | Where you press in the view. | Face the view |
-| **Origin** | The world origin. | World, always |
+| **Origin** | The world origin, or the work plane's center once you have fixed or aligned the work plane. | World, or the fixed work plane's |
 | **Parent** | The parent item's position. | The parent item's |
 | **Local** | Each connected piece about its own middle. | Each piece's own |
 | **Pivot** | The item's own position. | The item's own, turned with the item |
@@ -48,7 +48,7 @@ The **Center** and **Axis** submenus change one half of an Action Center and kee
 
 **Automatic** axes, which **(none)**, **Automatic** and **Selection Center Auto Axis** use, are the World axes until you set the work plane to an upright plane. Open **Work Plane…** in the **Mode bar** and set **Plane** to **YZ** or **XY**: the handle turns to that plane, with its green Y arrow along the plane's normal, the way Y stands on the ground normally. On **YZ** the green arrow points along world X; on **XY** it points along world Z. Values you type are measured along those arrows. **Reset / Automatic** in the same settings, or **Plane** set to **XZ**, gives the World axes back.
 
-**Origin** axes are the World axes always, whatever the work plane is. Choose **Axis > Origin** when you want world directions on an upright work plane.
+**Origin** follows the work plane once you fix it or align it to a selection: its center is the work plane's center and its axes are the work plane's, tilted with it. With the automatic work plane, Origin is the world origin with the World axes. Align the work plane to a part (a tuft of hair on a head, say) and choose **Origin** to turn and scale about the base of that part, along its own directions.
 
 In **Items** mode the same holds: with the work plane set to **YZ** or **XY**, **(none)** moves, turns and scales each item along the plane's axes instead of writing the values straight into the item's own channels.
 
@@ -110,7 +110,25 @@ When **Symmetry** is on and your selection has a mirrored half, the **+** side i
 
 If nothing on the **+** side is selected, the handle goes to the other side and **Selection** and **Selection Border** use the World axes.
 
+A selected polygon that lies across the mirror plane counts whole for the **Selection** and **Selection Border** axes: all its corners are measured, the ones on the other side too. The same goes for a selected edge that crosses the plane. The center still comes from the points on the **+** side.
+
 **Origin**, **Parent** and **Pivot** keep their fixed centers when Symmetry is on.
+
+### Local with Symmetry
+
+Under **Local** each cluster keeps its own center, and a cluster on the other side of the mirror plane moves as the mirror image of its twin. Select a patch on each arm of a figure, choose **Local** and move along blue: both patches go out from their own arm. Move along red and they go the same distance along each arm, as mirror images.
+
+When the cluster you selected last is on the other side, the handle sits on it and shows the mirror image of its twin's axes. Each arrow points the way its value moves the cluster under the handle, and a ring turns that cluster the way you drag. Its twin on the **+** side does the mirror image, and typed values still read as they apply to the **+** side.
+
+### A falloff with Symmetry
+
+A falloff fades the two sides as mirror images of each other. Operandi reads the falloff on the **+** side of the mirror plane: a point on the other side takes the strength found at its mirror position. So set the falloff up over the **+** side of your model, even when you drag from the other side.
+
+A **Vertex Map** falloff does the same with painted weights: a point on the other side takes the weight of the point that mirrors it. A point with no mirror partner uses its own weight.
+
+Falloffs that come from the selection itself, such as **Selection** and **Soft Selection**, are not mirrored. Each point keeps the strength its own selection gives it.
+
+The handle's center is never faded by a falloff. Points are blended toward where the full move, turn or scale about that center would put them.
 
 ## In Items mode
 
@@ -118,7 +136,7 @@ With whole items selected (**Items** mode), **Move**, **Rotate**, **Scale** and 
 
 | Action Center | Center | Axes |
 | --- | --- | --- |
-| **Origin** | The world origin. | World |
+| **Origin** | The world origin, or the fixed work plane's center. | World, or the fixed work plane's |
 | **Parent** | The pivot of the item's parent. The world origin for an item with no parent. | The parent's |
 | **Pivot Center Parent Axis** | The item's own pivot. | The parent's |
 | **Selection**, **Selection Border**, **Local**, **Pivot** | The item's own pivot. | The item's own |
@@ -126,7 +144,7 @@ With whole items selected (**Items** mode), **Move**, **Rotate**, **Scale** and 
 | **Element** | The polygon, edge or point you press. | The item's own |
 | **Screen** | The pivot of the item you selected last, until you press in the view. | Face the view |
 
-When the center is not the item's own pivot, the item goes round it. Choose **Origin** and drag a **Rotate** ring: every selected item swings around the world origin and turns by the same angle as it goes. Choose **Pivot** and the same drag turns each item where it stands.
+When the center is not the item's own pivot, the item goes round it. Choose **Origin** and drag a **Rotate** ring: every selected item swings around the world origin (or the fixed work plane's center) and turns by the same angle as it goes. Choose **Pivot** and the same drag turns each item where it stands.
 
 With several items selected, each one uses its own center and its own axes. Under **Parent**, two items with different parents each go round their own parent. Under **Local** or **Pivot**, each turns about itself along its own axes, however it has been rotated. The one handle sits on the item you selected last and shows that item's center and axes.
 
@@ -136,7 +154,9 @@ A press in the view works as it does on a mesh. Under **(none)** and **Automatic
 
 ### (none) in Items mode
 
-With **(none)**, the values you drag or type go straight into the item's own **Position**, **Rotation** and **Scale**: **Rotate** adds to the three rotation angles and **Scale** multiplies the item's own scale. With one item selected, **Move** adds to its position, so a child item moves along its parent's directions. Several selected items each turn and scale about their own pivot and move together.
+With **(none)**, the values you drag or type go straight into the item's own **Position**, **Rotation** and **Scale**: **Rotate** adds to the three rotation angles and **Scale** multiplies the item's own scale. With one item selected, **Move** adds to its position, so a child item moves along its parent's directions, and its handle's arrows point that way too. Several selected items each turn and scale about their own pivot and move together.
+
+Under **(none)** the three **Rotate** rings (and the rings of **Transform**) are the item's own rotation rings, one for each rotation angle: each ring is drawn around the axis that angle turns the item about right now, so the item always turns the way you drag the ring. They follow the item's **Rotation Order**. The ring of the angle applied last stays on the parent's axis (a world axis for an item with no parent), the ring of the angle applied first follows the item's own axis, and the one in between is carried round by the last. On a rotated item the rings are therefore not at right angles to each other, and when the middle angle reaches 90° two of them line up. With several items selected the rings are those of the item you selected last, and every selected item takes the same angle. The **Scale** handles and **Move** arrows do not tilt with the item; they stay on its parent's directions.
 
 ### When a scale leans an item
 
@@ -164,15 +184,36 @@ What you did before the press is kept.
 
 ### (none) and Automatic
 
-The press lands on the view's work plane, the plane its grid is drawn on: usually the ground in a **Perspective** view, and the facing plane in **Front**, **Top** and **Right**. The center takes its two coordinates in that plane from where you pressed, and keeps its own height above the plane. So over the ground the handle slides under your pointer without rising or sinking.
+The press lands on the view's work plane, the plane its grid is drawn on: usually the ground in a **Perspective** view, and the facing plane in **Front**, **Top** and **Right**. The center takes its two coordinates in that plane from where you pressed. Where the third comes from depends on the view:
 
-With **Snapping** on, the center snaps to what is under the pointer: a point, an edge, a polygon or the grid, whichever your snapping settings allow. It can snap to the selection itself, so you can put a pivot on a corner of the piece you are about to turn.
+- In a **Perspective** view the center keeps its own height above the plane. So over the ground the handle slides under your pointer without rising or sinking.
+- In **Front**, **Top**, **Right** and the other views without perspective, the center goes to the depth of your selection: the middle of the box around what the tool moves. You cannot see depth in these views, so the center stays with the thing you are working on. If you snapped it onto something nearer or farther away, the next press brings it back to the selection's depth.
 
-Under **Automatic** a drag beside the handle moves only the handle: it follows the pointer and, with **Snapping** on, jumps onto the points, edges and polygons it passes over, so you can push it onto a corner and let go there. Your model stays where it is. Then drag the handle itself to move, turn or scale about that spot. Under **(none)** the same drag works the tool from the new center straight away.
+The center lands on the nearest 5 mm in each direction, so its position is a round number you can read and type again.
+
+With **Snapping** on, the center snaps to what is under the pointer: a point, an edge, a polygon or the grid, whichever your snapping settings allow. A snap wins over the 5 mm step: the center sits exactly on what it snapped to. It can snap to the selection itself, so you can put a pivot on a corner of the piece you are about to turn.
+
+Under **Automatic** in a **Perspective** view, the press also sets the handle's *main axis*: the one of its three axes that points most along your line of sight. Look down at the model and it is Y; look along the ground from the front and it is Z. The status bar names it, for example "Center placed; main axis Z". The handle's arrows keep their directions, and values you type mean what they did before. **(none)** has no main axis, and a press in a view without perspective leaves it as it was.
+
+Under **Automatic** a drag beside the handle moves only the handle: it follows the pointer in 5 mm steps and, with **Snapping** on, jumps onto the points, edges and polygons it passes over, so you can push it onto a corner and let go there. Your model stays where it is. Then drag the handle itself to move, turn or scale about that spot. Under **(none)** the same drag works the tool from the new center straight away.
 
 ### Screen
 
-**Screen** is in force as soon as you choose it: the center starts in the middle of the box around what the tool moves, and the axes face the view as it is at that moment (X to the right, Y up, Z toward you). Each press places the center the same way **(none)** does, but never snaps, and takes the view's axes again. Turning the view afterward does not turn the axes.
+**Screen** is in force as soon as you choose it: the center starts in the middle of the box around what the tool moves, and the axes face the view as it is at that moment (X to the right, Y up, Z toward you). Each press places the center the same way **(none)** does, with the same rule for depth, but it never snaps and is not moved onto the 5 mm step: it stays exactly where you pressed. The press takes the view's axes again. Turning the view afterward does not turn the axes.
+
+### Right-click placement
+
+With **Move**, **Rotate**, **Scale** or **Transform** on, a right press in the view places the center instead of opening the context menu, and does nothing else: your model, your selection and the Action Center stay as they are, and the tool does not drag.
+
+- Under **Automatic**, **(none)** and **Screen** the center goes where you pressed, the same way a left press puts it there: the same depth, the same 5 mm step, and under **Automatic** the same main axis. With **Snapping** on it snaps at the press (**Screen** never snaps).
+- Under **Element** the right press picks the polygon, edge or point under the pointer.
+- Under every other Action Center a right press does nothing.
+
+Dragging with the right button held does not move the center: it stays where you pressed. Then drag the handle with the left button to work the tool about that spot. Like a left-press placement, it lasts until you drop or switch the tool or change the selection.
+
+With a **Linear** falloff on, the right drag shapes the falloff instead: where you press is its end and where you let go is its start (under **Automatic** the center also goes to the press). With a **Radial** falloff, the falloff is centered on the center, and how far you drag across and up the view sets its size along those directions; a plain right-click makes it 0. With **Symmetry** on, the falloff is set on the + side.
+
+**Shift**+right press keeps its own meaning and places nothing. **Alt**+right press, and any right-button view navigation your input preset uses, stay navigation. **Ctrl** (**Cmd** on a Mac) makes no difference.
 
 ## Element
 

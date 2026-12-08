@@ -373,7 +373,7 @@ fn pie_on_a_used_key_conflicts() {
         input_map_editor::clashes(&bindings, pie_menu::VIEW_LINE, "W"),
         vec!["Move".to_owned()]
     );
-    assert!(input_map_editor::problems(&bindings).contains_key(pie_menu::VIEW_LINE));
+    assert!(input_map_editor::warnings(&bindings, &[]).contains_key(pie_menu::VIEW_LINE));
     assert!(!input::bindings_valid(&bindings));
     // Pies show in the editor's list as "Any mode".
     assert_eq!(input_map_editor::context(pie_menu::VIEW_LINE), "Any mode");

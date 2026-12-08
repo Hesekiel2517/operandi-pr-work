@@ -434,6 +434,7 @@ fn lock_refuses_item_transforms() {
             item: camera,
             transform: moved.clone(),
             target_distance: 4.0,
+            focus_distance: None,
         })
         .is_err()
     );

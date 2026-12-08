@@ -30,7 +30,7 @@ fn big_scene(n: usize) -> Scene {
     let mut scene = Scene::default();
     let mut parent = None;
     for k in 0..n {
-        scene.new_mesh_named(Some(format!("Item {k}"))).unwrap();
+        scene.new_mesh_named(Some(format!("ItemData {k}"))).unwrap();
         let item = scene.items.last_mut().unwrap();
         item.mesh = operandi_core::MeshSlot::new(mesh.clone());
         item.transform.translation = DVec3::new(k as f64 * 0.01, 0., 0.);
@@ -97,7 +97,7 @@ fn a_hundred_thousand_items_save_reopen_undo_and_redo() {
          save {saved:.2} s ({:.1} MB), load {loaded:.2} s, new mesh {new_mesh:.3} s, \
          undo {undone:.3} s, redo {redone:.3} s; Item is {} bytes",
         bytes.len() as f64 / 1e6,
-        std::mem::size_of::<operandi_core::Item>()
+        std::mem::size_of::<operandi_core::ItemData>()
     );
 }
 
@@ -129,8 +129,10 @@ fn undo_keeps_the_newest_steps_that_fit_its_memory_budget() {
         e.dispatch(Command::NewMesh).unwrap();
     }
     assert_eq!(e.history.undo.len(), 6);
-    // Each step keeps two copies of about 55 items.
-    let step = 2 * 55 * std::mem::size_of::<operandi_core::Item>();
+    // Each step keeps one list of its own, of about 55 handles: the list
+    // it ends with is the next step's start (stamped_items.rs), and the
+    // items themselves are shared with the scene (`Item`).
+    let step = 60 * std::mem::size_of::<operandi_core::Item>();
     e.trim_undo_memory_to(3 * step);
     assert!(
         (2..=3).contains(&e.history.undo.len()),

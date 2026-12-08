@@ -36,6 +36,8 @@ use std::collections::{BTreeMap, BTreeSet};
 mod animation;
 pub mod ball;
 pub mod basics;
+pub mod channel_presets;
+mod import_scene;
 pub mod library;
 pub mod lxp;
 pub mod matcap;
@@ -45,6 +47,7 @@ pub mod pack;
 pub mod placement;
 pub mod reference_item;
 pub mod starter_meshes;
+pub mod usd_variant_switch;
 
 /// File extension of preset files (without the dot).
 pub const PRESET_EXTENSION: &str = "oppreset";
@@ -502,7 +505,7 @@ impl Cut {
         let next_node = self.nodes.iter().map(|n| n.id).max().unwrap_or(0) + 1;
         let next_id = self.items.iter().map(|i| i.id).max().unwrap_or(0) + 1;
         let scene = Scene {
-            items: self.items,
+            items: self.items.into(),
             next_id,
             images: source
                 .images

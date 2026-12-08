@@ -194,7 +194,7 @@ fn extend_activates_on_an_edge_parallel_to_y() {
     e.scene.active_mut().unwrap().mesh = m.into();
     e.synchronize_identities().unwrap();
     e.scene.selection.mode = Mode::Edge;
-    e.scene.selection.edges = vec![(1, 2)];
+    e.scene.selection.edges = vec![(1, 2)].into();
     e.dispatch(Command::Activate(Tool::EdgeExtend)).unwrap();
 }
 

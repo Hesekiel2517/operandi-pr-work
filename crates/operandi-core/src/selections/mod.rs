@@ -15,4 +15,7 @@ pub(crate) mod selection_neighbour_loop;
 pub(crate) mod selection_polygon_loop;
 pub mod selection_sets;
 pub(crate) mod selection_symmetry;
+pub mod shared_list;
+pub mod shared_set;
 pub mod tag_selection;
+pub mod uv_copy_selection;

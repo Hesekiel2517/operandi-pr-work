@@ -163,6 +163,11 @@ impl Operandi {
     }
     /// Returns true while an import modal owns input.
     pub(crate) fn import_dialogs(&mut self, ctx: &Context) -> bool {
+        // First of all, at launch: Recover Scene for a journal too big to
+        // read before asking (recovery_read.rs).
+        if self.recovery_unread_dialogs(ctx) {
+            return true;
+        }
         self.poll_import();
         if let Some(job) = &self.import_job {
             crate::dialog_place::modal(ctx, Id::new("LXO progress")).show(ctx, |ui| {

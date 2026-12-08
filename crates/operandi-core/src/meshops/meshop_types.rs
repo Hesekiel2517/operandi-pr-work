@@ -157,7 +157,8 @@ pub struct OpNote {
 /// What an op's Selection input picks (GitHub #19): polygons (most ops),
 /// edges (the Edge ops) or points (the Vertex ops). Selection ops answer
 /// in that kind, so Select Randomly picks random edges for Edge Bevel.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum SelElement {
     #[default]
     Polygon,

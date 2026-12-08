@@ -20,13 +20,14 @@
 //! border by letting them move only towards their border neighbours;
 //! Straighten treats border points where the border turns more than
 //! `CORNER_DEGREES` as corners and lines the points between up; the falloff
-//! weighs each mesh point in 3D in either view (UVT-Q03); Interactive pins,
-//! Pause, Save Constraints, UV Symmetry and Show Transform Handles aren't
-//! built yet.
+//! weighs each mesh point in 3D in either view (UVT-Q03).
+mod session;
 use crate::topology::edge_key;
 use crate::{Mesh, Result, Scene};
 use glam::DVec2;
 use operandi_uv as uv;
+pub use session::{RELAX_PIVOT, RelaxControls};
+pub(crate) use session::{RelaxDisplay, SavedConstraints};
 use std::collections::{BTreeSet, HashMap};
 
 /// How much of the way to the solved island one Conformal or Angle Based
@@ -628,7 +629,7 @@ pub fn unwrap_scene(scene: &Scene, o: &crate::uv_tools::UnwrapOptions) -> Result
     let edges = if scene.selection.mode == crate::Mode::Edge {
         scene.selection.edges.clone()
     } else {
-        Vec::new()
+        Default::default()
     };
     let map = match &o.uv_map {
         Some(name) if !name.trim().is_empty() => name.trim().to_owned(),

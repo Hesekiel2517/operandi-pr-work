@@ -127,7 +127,7 @@ fn modeling_workloads() {
         editor.dispatch(Command::Cancel).unwrap();
         editor.scene.selection.mode = Mode::Polygon;
         editor.scene.selection.edges.clear();
-        editor.scene.selection.faces = vec![segments + 2];
+        editor.scene.selection.faces = vec![segments + 2].into();
         editor.dispatch(Command::Activate(Tool::Bevel)).unwrap();
         let p = Parameters {
             inset: 0.0001,
@@ -167,7 +167,7 @@ fn modeling_workloads() {
                 Mode::Vertex => {
                     app.editor.scene.selection.vertices = (0..mesh.vertices.len() as u32).collect()
                 }
-                Mode::Edge => app.editor.scene.selection.edges = edges.clone(),
+                Mode::Edge => app.editor.scene.selection.edges = edges.clone().into(),
                 Mode::Item => unreachable!(),
             }
             measure(&format!("{label}/cpu_frame_{mode:?}_all"), || {
@@ -472,7 +472,7 @@ fn viewport_frame_large_mesh() {
     let mut pick = 0u32;
     measure("viewport/frame_16k_quads_vertex_select_resident", || {
         pick = (pick + 1) % 100;
-        a.editor.scene.selection.vertices = vec![pick];
+        a.editor.scene.selection.vertices = vec![pick].into();
         black_box(crate::tests::draw(&mut a, &ctx, size, vec![]));
     });
     a.editor.scene.selection.vertices.clear();
@@ -610,7 +610,7 @@ fn move_drag_subdivided() {
     let size = vec2(1440., 900.);
     crate::tests::draw(&mut a, &ctx, size, vec![]);
     a.run(Command::Mode(Mode::Vertex));
-    a.editor.scene.selection.vertices = vec![n * (n + 1) / 2 + n / 2];
+    a.editor.scene.selection.vertices = vec![n * (n + 1) / 2 + n / 2].into();
     a.activate(Tool::Move);
     for _ in 0..2 {
         crate::tests::draw(&mut a, &ctx, size, vec![]);
@@ -810,7 +810,7 @@ fn item_move_drag_gpu() {
         .unwrap_or(0);
     a.run(Command::Mode(Mode::Vertex));
     for k in 0..history {
-        a.editor.scene.selection.vertices = vec![(k * 37 % 18000) as u32];
+        a.editor.scene.selection.vertices = vec![(k * 37 % 18000) as u32].into();
         a.activate(Tool::Move);
         let mut p = a.editor.session.live.as_ref().unwrap().params.clone();
         p.delta.z = 0.001;
@@ -1441,9 +1441,9 @@ fn tool_frames_subdivided() {
         a.run(Command::Mode(mode));
         let selection = &mut a.editor.scene.selection;
         match mode {
-            Mode::Polygon => selection.faces = vec![mid_face, mid_face + 1, mid_face + n],
-            Mode::Edge => selection.edges = vec![(mid_point, mid_point + 1)],
-            _ => selection.vertices = vec![mid_point],
+            Mode::Polygon => selection.faces = vec![mid_face, mid_face + 1, mid_face + n].into(),
+            Mode::Edge => selection.edges = vec![(mid_point, mid_point + 1)].into(),
+            _ => selection.vertices = vec![mid_point].into(),
         }
         crate::tests::draw(&mut a, &ctx, size, vec![]);
         a.activate(tool);
@@ -1663,7 +1663,7 @@ fn uv_tool_frames_subdivided() {
         ));
         a.force_resident = true;
         a.run(Command::Mode(Mode::Polygon));
-        a.editor.scene.selection.faces = vec![mid_face, mid_face + 1, mid_face + n];
+        a.editor.scene.selection.faces = vec![mid_face, mid_face + 1, mid_face + n].into();
         // The UV layout: a UV view beside a Perspective view showing the
         // Checker, so the 3D surface's UVs change every frame too.
         if layout {

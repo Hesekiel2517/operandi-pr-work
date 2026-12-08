@@ -11,6 +11,14 @@ branch big-scene-save) a mesh's points, polygons or a UV map with 1024 or
 more entries is written as a packed object of base64 little-endian numbers
 (`mesh_pack.rs`), about 160 bytes a UV-mapped quad instead of about 600.
 Smaller meshes stay plain arrays; readers take either form at any version.
+Since version 93 (2026-12-06) a big vertex normal map is packed the same
+way, and since version 94 a scene file with any packed list keeps those
+lists outside its JSON as raw bytes (`commands/block_file.rs`): one line
+naming the format and version, the lists' bytes block after block, the
+JSON document (whose packed objects name their blocks by place, length and
+CRC-32), then a foot saying where the JSON starts. A file without that
+foot is plain JSON, as before: small scenes, presets, older files. A
+recovery journal's mesh files are kept the same way.
 Writing has no size limit (it was 64 MiB); reading checks each packed
 array's length and string indices and runs `Scene::validate`, and refuses
 files over 256 GiB, a guard against a damaged size only (it was 4 GiB
@@ -259,6 +267,43 @@ Not in UsdPreviewSurface, so left out with a note: bump, displacement,
 subsurface, sheen, transmission. Not yet: shared
 meshes as instances (stage 4), import (stages 5–6), Windows/Linux and
 release builds (stage 7). Subdivision levels aren't written (USD has none).
+
+## Simulation cache (.opsim, physics stage 0, 2026-12-05)
+
+Written by `crates/operandi-physics/src/opsim.rs` beside the scene: every
+simulated frame and the solver checkpoints of every solver of the scene,
+no undo. Core writes it as `<scene>.opsim` when the scene is saved (branch
+physics-core, behind the `physics` feature). Little-endian throughout.
+
+- **Header**: magic `OPSIM\r\n\x1a` (8 bytes), version `u32` (1), number
+  of solver blocks `u32`.
+- **Solver block**: key `u64` (core's key for the Dynamics Solver item),
+  setup hash `u64` (`SimSetup::setup_hash`; another hash means every frame
+  is stale), solver name (`u16` length + UTF-8, e.g. `rapier`), first and
+  last frame `i32`, frame rate numerator and denominator `u32`, number of
+  chunks `u32`, then the chunks.
+- **Chunk**: tag (4 ASCII bytes), codec `u8` (0 stored, 1 zstd) and 3 zero
+  bytes, stored length `u64`, raw length `u64`, payload. Readers skip tags
+  they don't know: later domains (points, meshes, volumes) add their own.
+- `FRMS` (one per block): frame count `u32`; per frame: frame `i32`,
+  flags `u8` (1 = stale), body count `u32`, per body id `u64`, position
+  3×`f32`, rotation 4×`f32` (x, y, z, w), linear and angular velocity
+  3×`f32` each, flags `u8` (1 = asleep); contact count `u32`, per contact
+  two body ids `u64`, point 3×`f32`, normal 3×`f32`, impulse `f32`.
+- `MADE` (one per block, first): which path made the frames, `u8` (0 CPU,
+  1 GPU); a GPU adds its device and driver names (`u16` length + UTF-8
+  each). A block without it was made on the CPU. Determinism: same scene,
+  same result on every machine on the CPU path. GPU paths give the same
+  result on the same machine and driver, and stay within a stated tolerance
+  across machines. To share a result, share the cache (Jason, 2026-12-05).
+- `CHKP` (one per checkpoint): frame `i32`, then the solver's snapshot
+  (for Rapier: its whole world in postcard form; read back only by the same
+  solver with the same setup).
+
+A save writes a temporary file and renames it over the old one, and says
+when the file passes 2 GB. Size: 61 bytes per body and frame before
+compression (1000 bodies × 250 frames ≈ 15 MB, resting bodies shrink a lot),
+plus about 2.3 kB per body for each checkpoint (400 cubes: 0.9 MB).
 
 ## GUI checklist (QA app: Operandi File Formats QA)
 

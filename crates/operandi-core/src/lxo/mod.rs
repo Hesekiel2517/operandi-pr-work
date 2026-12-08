@@ -5,10 +5,13 @@
 mod actions;
 mod anim_import;
 mod cameras_lights;
+mod channel_set_import;
 mod convert;
 mod decode;
 mod envelope;
 pub mod export;
+mod import_extras;
+pub mod kept;
 mod lxe;
 mod metadata;
 mod phase1;
@@ -16,6 +19,7 @@ pub mod preset_items;
 mod q001;
 mod rig_import;
 mod schematic_import;
+mod shading_import;
 mod user_channels;
 pub(crate) mod wire;
 use crate::Scene;
@@ -283,7 +287,7 @@ pub struct Report {
 impl Report {
     pub fn summary(&self) -> String {
         format!(
-            "{} · FORM/LXOB 16.0, UTF-8, Phase 1 ordinary FACE profile\n{} meshes, {} vertices, {} polygons, {} corners; {} hidden\nUV maps ({}): {}\nMaterials ({}): {}\nParts ({}): {}\nOmissions: {}\n{}{}\nMaterial memberships retained; shader appearance unavailable. Saved editing/display state omitted; neutral editing context. Save separately as .opscene; use File > Export for LXO.",
+            "{} · FORM/LXOB 16.0, UTF-8, Phase 1 ordinary FACE profile\n{} meshes, {} vertices, {} polygons, {} corners; {} hidden\nUV maps ({}): {}\nMaterials ({}): {}\nParts ({}): {}\nOmissions: {}\n{}{}\nPolygon material tags retained. Saved editing/display state omitted; neutral editing context. Save separately as .opscene; use File > Export for LXO.",
             self.producer,
             self.meshes,
             self.points,
@@ -598,6 +602,12 @@ fn load_forms(path: &Path, control: &mut Control<'_>, forms: &[[u8; 4]]) -> Resu
     let buffer = read_source(file, meta.len(), control)?;
     control.check("framing")?;
     let mut candidate = parse_reserved(&buffer.bytes, control, forms)?;
+    if !candidate.scene.lxo_kept.is_empty() {
+        candidate.scene.lxo_kept.source = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+    }
     // Device and inode are filled in below on Unix only; elsewhere they stay
     // `None` and `source` is never changed.
     #[cfg_attr(not(unix), allow(unused_mut))]

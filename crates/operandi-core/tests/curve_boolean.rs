@@ -188,7 +188,7 @@ fn cb_18_19_both_selected_union_and_one_undo_step() {
     e.dispatch(Command::NewMesh).unwrap();
     e.scene.active_mut().unwrap().mesh = scene().into();
     e.dispatch(Command::Mode(Mode::Polygon)).unwrap();
-    e.scene.selection.faces = vec![0];
+    e.scene.selection.faces = vec![0].into();
     let steps = e.history.undo.len();
     e.dispatch(Command::CurveBoolean(CurveBooleanOptions {
         op: CurveBooleanOp::Intersect,

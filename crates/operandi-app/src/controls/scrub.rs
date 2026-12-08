@@ -245,7 +245,7 @@ pub(crate) fn split(cell: Rect) -> (Rect, Rect) {
 }
 
 /// Space between the handle and its text field.
-const GAP: f32 = 2.;
+pub(crate) const GAP: f32 = 2.;
 
 /// Draws the handle for field `key` in `rect` and returns its response
 /// (drag- and click-sensed, with a horizontal-resize cursor).

@@ -55,6 +55,7 @@ at the top of `src/`.
 | `meshops/` | The mesh stack (MeshOps) and the evaluation graph. |
 | `nodes/` | Node graphs, the node view and node materials. |
 | `painting/` | 3D painting: brushes, inks, strokes and tips. |
+| `physics/` | Rigid-body physics in the scene: bodies, the Dynamics Solver, the scene adapter, the simulation cache and Bake to Keys (the solver itself is `operandi-physics`). |
 | `polygons/` | Polygon and vertex tools: bevels, extrudes, cleanups, reductions. |
 | `primitives/` | Primitives: cones, ellipsoids, shapes, the teapot and plane items. |
 | `render/` | Render items: cameras, lights, environments, backdrops and outputs. |
@@ -84,6 +85,7 @@ at the top of `src/`.
 | `kits/` | The `operandi.kit.*` commands, loading kits at start-up, running kit commands, the install dialog and Kit Manager, the Kits menu and kit panels. |
 | `materials/` | Shading panel, materials and display shading. |
 | `menus/` | Menus: app, native, help, modeling and pie menus. |
+| `node_canvas/` | The shared box-and-wire canvas: model, pan and zoom, hit tests (One Schematic). |
 | `nodes/` | Node editor, graph editor and MaterialX UI. |
 | `painting_ui/` | 3D painting UI. |
 | `polygons/` | Polygon tools UI: bevel, extrude, smooth shift, reduction, cleanup, subdivide. |
@@ -105,7 +107,7 @@ at the top of `src/`.
 
 | Job | Start here |
 |---|---|
-| Tool list, tool enum, every `Command` | `operandi-core/src/editor/`: `tool.rs` (`enum Tool`), `command.rs` (`enum Command`), `dispatch.rs` (runs a `Command`), `activate.rs`, `finish.rs` (Apply/Drop/Cancel), `history.rs` (undo), `preview.rs` (`preview_one` = per-tool geometry arm); `editor.rs` holds the `Editor` struct |
+| Tool list, tool enum, every `Command` | `operandi-core/src/editor/`: `tool.rs` (`enum Tool`), `command.rs` (`enum Command`), `dispatch.rs` (runs a `Command`), `activate.rs`, `finish.rs` (Apply/Drop/Cancel), `history.rs` (undo), `preview.rs` (`preview_one` = one line per tool; each tool's geometry is in a `preview_*.rs` file); `editor.rs` holds the `Editor` struct |
 | What a tool is (family, modes, layers, handles) | `operandi-core/src/tools/tool_card.rs` |
 | Preset buttons (Soft Move, Flex, Flare, Flip It ...): pipe layers + tool | `operandi-core/presets/factory-tool-presets.toml` (data), `operandi-core/src/tools/tool_preset.rs` (activate / drop rules) |
 | Drag controls (hauls): which value each mouse button drags per tool | `operandi-core/presets/factory-hauls.toml` (data), `operandi-core/src/tools/haul.rs` (axis lock, steps, feel numbers), `operandi-app/src/view/haul_view.rs` (viewport) |
@@ -116,7 +118,7 @@ at the top of `src/`.
 | Undo inside and after tools | `operandi-core/src/tools/mid_tool_undo.rs`, `history_policy.rs` |
 | Scene, items, hierarchy | `operandi-core/src/scene_items/scene.rs`, `channels.rs`, `item_*.rs` |
 | Mesh data and topology memo | `operandi-core/src/geometry/mesh.rs`, `polygon.rs`, `topology_cache.rs` |
-| Saving and opening `.opscene` | `operandi-core/src/commands/persistence.rs`, `mesh_pack.rs` |
+| Saving and opening `.opscene` | `operandi-core/src/commands/persistence.rs`, `block_file.rs`, `operandi-core/src/geometry/mesh_pack.rs` |
 | Import / export (OBJ, FBX, glTF, LXO...) | `operandi-core/src/interchange/`, `lxo/` |
 | USD import / export (OpenUSD bridge, reader, scene builder, import dialog) | `operandi-usd/src/` (`import.rs`, `import_materials.rs`, `stage.rs`), `operandi-usd/bridge/`, `operandi-app/src/files/usd_import_dialog.rs` |
 | Rich Text and Text Modifier (TypeOp port) | `operandi-core/src/typeop/` (`typeop_op.rs` the op, `typeop_layout.rs`, `typeop_effect.rs`); guide `modeling/rich-text.md` |
@@ -134,6 +136,7 @@ at the top of `src/`.
 | Shortcuts and the input map | `operandi-app/src/input_devices/input.rs`, `preferences.rs` |
 | Greyed-control reasons | `operandi-app/src/controls/unavailable.rs` |
 | Multiresolution sculpting (levels, detail, `operandi.multires.*`) | `operandi-core/src/sculpting/multires.rs`; Sculpt tab section `operandi-app/src/sculpting/multires_ui.rs` |
+| Panel presets (Properties' Presets ⏷ / One Tab ⏷ / All Tabs ⏷, channel values per kind) | `operandi-core/src/preset/channel_presets.rs` (store, capture), `apply_channel_preset` there, `anim_edit.rs` `write_channels`, `operandi-app/src/window_layout/panel_presets.rs` (header, unseen tab capture via `form/rows.rs` `capture_channels`) |
 | Viewport header buttons / Properties popover | `operandi-app/src/view/viewport_buttons.rs`, `viewport_properties.rs` |
 | Shading tab | `operandi-app/src/materials/shading_panel.rs` |
 | Floating windows, layout | `operandi-app/src/window_layout/floating.rs`, `workspace.rs`, `operandi-layout` |
@@ -143,12 +146,13 @@ at the top of `src/`.
 | Form Editor (layouts stage 7: System > Form Editor palette, tree/search/Find Form, properties, `operandi.form.*`), menus drawn from forms (`menu.*` forms, `menu_from_form`, `Action::Line`) | `operandi-app/src/window_layout/form_editor.rs`, `app_menu.rs`, `assets/forms/menu.*.json`, `command_handlers.rs` `menu_answers` |
 | Menus as forms: the whole menu bar (`menu.bar` and `menu.*` forms), live lists (`LISTS`), `{title}` placeholders, the in-window bar, menu snapshots | `operandi-app/src/menus/menu_forms.rs`, `menu_forms_tests.rs`, `menu_snapshots/`, `app_menu.rs`, `native_menu.rs`, `command_handlers.rs` `menu_commands` / `menu_answers` |
 | Pie menus as forms (UIC-308..313: shipped `pie.*` forms, sub-pies, the name in the centre, `operandi.pie.*`, `operandi.form.slot`/`swap`, Export/Import Pie, the Form Editor's ring) | `operandi-app/assets/forms/pie.*.json`, `operandi-app/src/menus/pie_menu.rs` (widget, gesture), `pie_forms.rs` (forms, commands, files), `window_layout/form_editor_pie.rs` (ring editor, Pick, icon picker), `window_layout/form_icons.rs` (custom icons, Pick, `operandi.form.pick`/`setIcon`/`chooseIcon`), `operandi-core/src/command_registry/commands/pies.rs` |
-| Viewport zones and the Windows pie (`pie.windows`: Left/Right/Lower Viewport around the view area, their content strips, kept per layout in window-zones.json; Preview and Render drawn in a zone; `operandi.layout.zone`) | `operandi-app/src/window_layout/window_pie.rs`, `operandi-layout/src/edge_dock.rs`, `render/preview_ui.rs` `preview_panel`, `files/image_viewer_ui.rs` `render_panel` |
+| Viewport zones and the Windows pie (`pie.windows`: Left/Right/Lower Viewport around the view area, their content strips, kept per layout in window-zones.json; Preview and Render drawn in a zone; `operandi.layout.zone`) | `operandi-app/src/window_layout/window_pie.rs`, `zone_toggles.rs` (the top bar's Left/Lower/Right toggles, #809), `operandi-layout/src/edge_dock.rs`, `render/preview_ui.rs` `preview_panel`, `files/image_viewer_ui.rs` `render_panel` |
 | Palettes (layouts stage 6: palette files, open/close toggle, Toggle Palettes, Layout > Windows/Palettes, floating views app-wide across switches, `layout.window`) | `operandi-app/src/window_layout/palettes.rs`, `assets/palettes/*.json`, `floating.rs` (side-panel palettes), `uv_editor.rs` |
 | Per-layout key maps (layouts stage 5: `keys` in a layout file, the effective `bindings`, `operandi.layout.setKey` / `clearKeys`; the Input Map's "Keys for" scope) | `operandi-app/src/window_layout/layout_keys.rs`, `input_map_editor.rs` |
 | User layouts, layout bar, quick switcher, pieces, content arrow (`operandi.layout.*`, `operandi.viewport.*`, `operandi.panel.kind`) | `operandi-app/src/window_layout/layouts_edit.rs` |
 | Final renders (Cycles) | `operandi-cycles/src/lib.rs`, `operandi-cycles/cycles/operandi_cycles.{h,cpp}` |
 | 3D painting (painting builds only): images, image commands, PSD | `operandi-paint/src/` (pixels, blend, io, psd), `operandi-core/src/painting/paint.rs`, `operandi-app/src/painting_ui/painting.rs`; vendored `vendor/craft-psd` |
+| Physics (stage 0, not linked by the app yet): interface types, Rapier solver, stepper and checkpoints, `.opsim` cache, debug drawing, headless runner `operandi-physics-run` | `operandi-physics/src/` (`setup.rs`, `results.rs`, `simulation.rs`, `rapier_solver.rs`, `opsim.rs`, `debug_draw.rs`, `usd_samples.rs`, `runner.rs`), `operandi-physics/README.md` |
 | MCP bridge | `operandi-mcp/src/bridge.rs`, `operandi-app/src/commands/mcp.rs` |
 | Cable Geometry (curves to cable meshes) | `operandi-core/src/meshops/meshop_cable_geometry.rs`, core in `operandi-core/src/cable/cable_*.rs`; guide `docs/guide/src/curve/cable-geometry.md` |
 | Cable Grow (curves grow as lines along a tree) | `operandi-core/src/meshops/meshop_cable_grow.rs`, core in `operandi-core/src/cable/cable_grow_tree.rs`; guide `docs/guide/src/curve/cable-grow.md` |

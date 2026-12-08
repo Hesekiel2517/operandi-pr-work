@@ -24,7 +24,7 @@ Auto Rig (a port of the ACS3 biped rig, MIT, credit Lukasz Pazera).
   `schematic_pages.rs`: what the Items list and Schematic show.
 - `character_rig.rs` (+ `_commands.rs`) and `acs3_*.rs`: Auto Rig (guides,
   bind skeleton, FK, spline spine, IK limbs, IK/FK, panels, stretch,
-  twist).
+  twist, space switching: `acs3_spaces.rs` + `acs3_space_commands.rs`).
 
 ## Testing
 

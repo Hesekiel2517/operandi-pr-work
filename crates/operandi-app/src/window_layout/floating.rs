@@ -244,7 +244,9 @@ impl Operandi {
             position: None,
         };
         let mut add = Some(add);
+        let mut had_input = false;
         ctx.show_viewport_immediate(spec.id, builder, |ctx, _class| {
+            had_input = ctx.input(|i| !i.events.is_empty());
             crate::numeric_tab::take_tab_in_window(ctx);
             if let Some(add) = add.take() {
                 add(self, ctx);
@@ -266,8 +268,14 @@ impl Operandi {
                 self.keyboard(ctx);
             }
         });
-        // What the window did shows in the main window too.
-        ctx.request_repaint_of(egui::ViewportId::ROOT);
+        // What the window did shows in the main window too. Only after
+        // input in it: asked every frame, the main window and the window
+        // drawn inside its frame kept each other repainting nonstop
+        // (~120 fps and 60 % CPU while idle, and navigation in the main
+        // window only showed on release; Leo, 2026-11-29).
+        if had_input {
+            ctx.request_repaint_of(egui::ViewportId::ROOT);
+        }
         shown
     }
 

@@ -577,8 +577,8 @@ fn jitter_tool_previews_commits_one_step_and_cancel_restores() {
     let mut e = grid_editor(4);
     let before = pts(&e);
     e.dispatch(Command::Activate(Tool::Jitter)).unwrap();
-    // DP starting values: Range 0 changes nothing; the button's Seed 666.
-    assert_eq!(live(&e).jitter.seed, JITTER_BUTTON_SEED);
+    // DP starting values: Range 0 changes nothing; Seed 137 (TX-06).
+    assert_eq!(live(&e).jitter.seed, JITTER_TOOL_SEED);
     assert_eq!(pts(&e), before);
     let mut p = live(&e);
     p.jitter.range = DVec3::splat(0.2);
@@ -634,7 +634,7 @@ fn quantize_and_align_tools_refuse_item_mode_and_empty_runs() {
     // No edges selected: nothing to align.
     assert!(e.dispatch(Command::Activate(Tool::LinearAlign)).is_err());
     assert!(e.session.live.is_none());
-    e.scene.selection.edges = vec![(0, 1), (1, 2)];
+    e.scene.selection.edges = vec![(0, 1), (1, 2)].into();
     e.dispatch(Command::Activate(Tool::LinearAlign)).unwrap();
     e.dispatch(Command::Drop).unwrap();
 }
@@ -765,7 +765,7 @@ fn soft_selection_soft_drag_and_element_push_rows_put_their_layers_in_place() {
         ("ElementPush", Tool::Push, 2),
     ] {
         let mut e = grid_editor(2);
-        e.scene.selection.vertices = vec![4];
+        e.scene.selection.vertices = vec![4].into();
         e.dispatch(Command::ActivatePreset(id.into())).unwrap();
         // Armed rows wait for the click (CS-01); either way the layers are on.
         if let Some(l) = &e.session.live {
@@ -789,7 +789,7 @@ fn soft_selection_soft_drag_and_element_push_rows_put_their_layers_in_place() {
 #[test]
 fn soft_selection_move_moves_the_selection_rigidly_and_fades_beyond() {
     let mut e = grid_editor(4);
-    e.scene.selection.vertices = vec![12];
+    e.scene.selection.vertices = vec![12].into();
     e.dispatch(Command::ActivatePreset("SoftSelectionMove".into()))
         .unwrap();
     e.dispatch(Command::SpatialFalloff(Some(Falloff::SoftSelection(
@@ -931,7 +931,7 @@ fn soft_selection_connectivity_keeps_disconnected_parts_still() {
         e.dispatch(Command::NewMesh).unwrap();
         e.scene.active_mut().unwrap().mesh = m.clone().into();
         e.scene.selection.mode = Mode::Vertex;
-        e.scene.selection.vertices = vec![3]; // (1, 0, 1), next to the gap
+        e.scene.selection.vertices = vec![3].into(); // (1, 0, 1), next to the gap
         e.dispatch(Command::ActivatePreset("SoftSelectionMove".into()))
             .unwrap();
         // The handle's axes follow the selection (hands-on).

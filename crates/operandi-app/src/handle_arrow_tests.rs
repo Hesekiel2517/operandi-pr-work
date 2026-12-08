@@ -97,8 +97,8 @@ fn side_on_arrows_keep_their_length_at_any_zoom() {
 
 #[test]
 fn plane_circles_sit_at_the_corner_of_the_shortened_arrows() {
-    // Orthographic at 60°: the XY circle's corner is the sum of the drawn
-    // X and Y arrows, so it stays with them as X shortens.
+    // Orthographic at 60°: the XY circle's corner follows the drawn X and
+    // Y arrows, so it stays with them as X shortens.
     let mut a = moving(View::Orthographic, 60.);
     a.run(Command::Activate(Tool::Transform));
     let r = a.viewport_rect;
@@ -111,10 +111,13 @@ fn plane_circles_sit_at_the_corner_of_the_shortened_arrows() {
         // Hidden when its plane is too edge-on; at 60° it isn't.
         panic!("XY circle missing");
     };
-    let corner = origin + (x_end - origin) + (y_end - origin);
+    // #392: on Transform the circle sits at the corner of the square its
+    // rotation ring fills, so the arrows' corner scaled out by ring/arrow.
+    let ring = (a.ring_pixels() / 72.) as f32;
+    let corner = origin + ((x_end - origin) + (y_end - origin)) * ring;
     assert!(
         circle.center.distance(corner) < 1.,
-        "circle at {:?}, arrows' corner at {corner:?}",
+        "circle at {:?}, ring square's corner at {corner:?}",
         circle.center
     );
 }

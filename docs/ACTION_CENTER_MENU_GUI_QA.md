@@ -80,3 +80,19 @@ The work plane can only be changed with no tool on: drop the tool first.
 5. Items mode, a turned cube, **(none)**, **Plane** **YZ**, **Rotate**: the
    green ring turns the cube about world X. With **Reset / Automatic** the
    rings add to the item's own Rotation values again.
+
+## Right-click placement (UIC-320)
+
+1. Polygon mode, a polygon selected, **Automatic**, **Move**. Right-click
+   beside the model: the handle jumps there, no menu opens, nothing moves.
+   Right-drag 200 px: the handle stays at the press. Left-drag the handle:
+   the polygon moves.
+2. Snapping on (vertices): right-click near a point: the handle lands on
+   the point. **Screen**: it lands under the pointer, never on the point.
+3. **Element**: right-click an edge: the handle goes to its midpoint and
+   lines up with it; the selection stays.
+4. **Selection**, **Local**, **Pivot**, **Origin**: a right-click does
+   nothing, and no menu opens. Drop the tool: a right-click opens the
+   context menu again.
+5. **Linear** falloff on, **Automatic**: right-drag from A to B: the
+   falloff's end is at A, its start at B, and the handle at A.

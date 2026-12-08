@@ -308,14 +308,7 @@ impl Operandi {
             && ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape))
         {
             scrub.cancelled = true;
-            let text = scrub.start_text.clone();
-            for (row, text) in scrub.linked_start.clone() {
-                self.fields.insert(row, text);
-            }
-            self.fields.insert(key.into(), text);
-            if self.confirm_fields() {
-                self.status = format!("{label}: restored");
-            }
+            self.cancel_scrub_fields(label);
         }
         let scrub = self.scrub.as_mut().unwrap();
         if handle.dragged() && !scrub.cancelled {
@@ -366,13 +359,39 @@ impl Operandi {
             // Move/Rotate/Scale/Transform record each drag as its own undo
             // step, as their viewport handles do; other tools' sessions are
             // already one step.
-            if !scrub.cancelled && scrub.accepted != 0. && tool.is_some_and(|t| t.is_transform()) {
+            if !scrub.cancelled
+                && scrub.accepted != 0.
+                && !key.starts_with("falloff")
+                && tool.is_some_and(|t| t.is_transform())
+            {
                 self.run(Command::CommitTransformStep);
                 self.clear_fields();
             }
         }
         true
     }
+    fn cancel_scrub_fields(&mut self, label: &str) {
+        let scrub = self.scrub.as_ref().unwrap();
+        if scrub.key.starts_with("falloff") {
+            if let Err(error) = self.editor.cancel_falloff_edit() {
+                self.status = error;
+                return;
+            }
+            self.sync_form::<falloff_panel::FalloffFields>(true);
+            self.status = format!("{label}: restored");
+            return;
+        }
+        let text = scrub.start_text.clone();
+        let key = scrub.key.clone();
+        for (row, text) in scrub.linked_start.clone() {
+            self.fields.insert(row, text);
+        }
+        self.fields.insert(key, text);
+        if self.confirm_fields() {
+            self.status = format!("{label}: restored");
+        }
+    }
+
     /// The Tool Properties header: the name of the tool whose properties
     /// show below it, or "Tool Properties" when no tool is on. Follows the
     /// same order as `parameters`, so the header names what the panel shows.
@@ -508,15 +527,10 @@ impl Operandi {
             ToolPanel::Primitive => self.tool_panel::<primitive_panel::PrimitiveFields>(ui),
             ToolPanel::Live => self.tool_panel::<live_fields::LiveFields>(ui),
             ToolPanel::EdgeInsert => self.tool_panel::<edge_panel::EdgeInsertFields>(ui),
+            // TPN-01 (GitHub #545): with no tool the panel is empty but for
+            // the hint; Apply lives at the bottom of each tool's own rows.
             ToolPanel::None => {
                 ui.weak("Select a tool to edit its properties.");
-                if ui
-                    .button("Apply Last Cube")
-                    .on_hover_text("Apply retained Cube properties once without arming a tool")
-                    .clicked()
-                {
-                    self.run(Command::Apply);
-                }
             }
         }
     }
@@ -621,26 +635,9 @@ impl Operandi {
     /// constraints, snapping, Work Plane, Drop Action, Render and Preview.
     /// Its grip moves it between the window's top and bottom.
     pub(crate) fn mode_bar(&mut self, ui: &mut Ui) {
-        let row = ui
-            .horizontal(|ui| {
-                use button_variants::ButtonId;
-                // MB-01..15: each mode button swaps to its variants while
-                // Shift, Ctrl or Alt is held (button_variants.rs).
-                for button in [ButtonId::Vertices, ButtonId::Edges, ButtonId::Polygons] {
-                    let response = self.component_button(ui, button);
-                    self.variant_click(ui, button, &response);
-                }
-                // Note 04: Materials (polygon tag) mode and its tag type.
-                ui.separator();
-                self.tag_mode_controls(ui);
-                ui.separator();
-                self.context_bar(ui);
-                ui.separator();
-                // TK-70: the timeline's clock button.
-                self.timeline_toggle_button(ui);
-            })
-            .response
-            .rect;
+        // #445: the parts that don't fit go into a "»" menu at the end
+        // (mode_bar_overflow.rs), so a narrow window clips nothing.
+        let row = ui.horizontal(|ui| self.mode_bar_parts(ui)).response.rect;
         self.mode_bar_grip(ui, row);
     }
 
@@ -749,44 +746,63 @@ impl Operandi {
         #[cfg(test)]
         self.layouts.tool_set_rects.clear();
         ui.horizontal(|ui| {
-            let logo = branding::identity(ui);
-            self.layouts.logo_rect = Some(logo.rect);
-            if logo.clicked() {
-                self.execute("operandi.bar.collapse bar:top on:true");
-            }
-            ui.separator();
-            for &set in toolbox::ToolSet::ALL {
-                let line = format!("operandi.toolbox.set {}", set.label());
-                let response = ui.add(Button::selectable(
-                    self.commands
-                        .state(self, &line)
-                        .is_some_and(|state| state.on),
-                    set.label(),
-                ));
-                #[cfg(test)]
-                self.layouts.tool_set_rects.push((set, response.rect));
-                if response.clicked() {
-                    self.execute(&line);
-                }
-            }
-            ui.separator();
-            // Save, Undo and Redo stay on this row; the menus have their
-            // own row above it (`toolbar`).
-            if !self.menus_in_system_bar() {
-                if ui.button("Save").clicked() {
-                    self.save_current();
-                }
-                if self.history_button(ui, false).clicked() {
-                    self.run(Command::Undo);
-                }
-                if self.history_button(ui, true).clicked() {
-                    self.run(Command::Redo);
-                }
-                ui.separator();
-            }
-            // The scene's name and its unsaved mark are in the window title
-            // (main.rs), so the bar doesn't repeat them (Jason, 2026-11-19).
+            // #809: reserve the right edge before tool-set or history labels
+            // can use the row's width.
+            ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+                self.zone_toggles(ui);
+                ui.with_layout(egui::Layout::left_to_right(Align::Center), |ui| {
+                    ui.shrink_clip_rect(ui.max_rect());
+                    self.top_bar_controls(ui);
+                });
+            });
         });
+    }
+
+    fn top_bar_controls(&mut self, ui: &mut Ui) {
+        let logo = branding::identity(ui);
+        self.layouts.logo_rect = Some(logo.rect);
+        if logo.clicked() {
+            self.execute("operandi.bar.collapse bar:top on:true");
+        }
+        ui.separator();
+        for &set in toolbox::ToolSet::ALL {
+            let line = format!("operandi.toolbox.set {}", set.label());
+            let response = ui.add(Button::selectable(
+                self.commands
+                    .state(self, &line)
+                    .is_some_and(|state| state.on),
+                set.label(),
+            ));
+            #[cfg(test)]
+            self.layouts.tool_set_rects.push((set, response.rect));
+            if response.clicked() {
+                self.execute(&line);
+            }
+        }
+        ui.separator();
+        // Save, Undo and Redo stay on this row; the menus have their
+        // own row above it (`toolbar`).
+        if !self.menus_in_system_bar() {
+            if ui.button("Save").clicked() {
+                self.save_current();
+            }
+            // UIC-22: leave room for Redo even when the undo label is
+            // long. The label and its shortcut can shorten to fit.
+            let mut undo_rect = ui.available_rect_before_wrap();
+            let gap = ui.spacing().item_spacing.x;
+            undo_rect.set_width((undo_rect.width() - gap).max(0.) * 0.5);
+            let undo = ui.scope_builder(egui::UiBuilder::new().max_rect(undo_rect), |ui| {
+                self.history_button(ui, false)
+            });
+            if undo.inner.clicked() {
+                self.run(Command::Undo);
+            }
+            if self.history_button(ui, true).clicked() {
+                self.run(Command::Redo);
+            }
+        }
+        // The scene's name and its unsaved mark are in the window title
+        // (main.rs), so the bar doesn't repeat them (Jason, 2026-11-19).
     }
     fn history_button(&self, ui: &mut Ui, redo: bool) -> Response {
         let action = if redo { "Redo" } else { "Undo" };
@@ -808,13 +824,15 @@ impl Operandi {
         ui.gated(
             crate::unavailable::unless(available, &disabled_reason),
             if available {
-                Button::new(display)
+                Button::new(display.as_str())
             } else {
-                Button::new(RichText::new(display).color(theme::disabled_text()))
+                Button::new(RichText::new(display.as_str()).color(theme::disabled_text()))
                     .fill(theme::panel())
                     .stroke(Stroke::new(0.5f32, theme::border()))
-            },
+            }
+            .truncate(),
         )
+        .on_hover_text(display)
     }
     pub(crate) fn sidebars(&mut self, ctx: &Context) {
         if self.layouts.mixed_dock {

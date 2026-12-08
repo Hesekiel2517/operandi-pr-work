@@ -1059,8 +1059,8 @@ fn value_arg(a: &Map<String, Value>) -> Result<String> {
     })
 }
 
-/// The `operandi.passGroup.*` and `operandi.pass.*` commands.
-pub fn run(e: &mut Editor, name: &str, a: &Map<String, Value>) -> Result<Option<Command>> {
+/// Pass groups: create, delete, rename, make current and add channels. Returns whether `name` was one of them.
+fn group_commands(e: &mut Editor, name: &str, a: &Map<String, Value>) -> Result<bool> {
     match name {
         "operandi.passGroup.create" => {
             let list = match a.get("channels") {
@@ -1155,6 +1155,14 @@ pub fn run(e: &mut Editor, name: &str, a: &Map<String, Value>) -> Result<Option<
             }
             step(e, "Add Pass Channels", |s| join_channels(s, gid, &list))?;
         }
+        _ => return Ok(false),
+    }
+    Ok(true)
+}
+
+/// Pass groups: remove channels, add and remove items. Returns whether `name` was one of them.
+fn group_member_commands(e: &mut Editor, name: &str, a: &Map<String, Value>) -> Result<bool> {
+    match name {
         "operandi.passGroup.removeChannels" => {
             let gid = group_arg(&e.scene, a)?;
             let all = bool_arg(a, "all")?.unwrap_or(false);
@@ -1237,6 +1245,14 @@ pub fn run(e: &mut Editor, name: &str, a: &Map<String, Value>) -> Result<Option<
                 Ok(())
             })?;
         }
+        _ => return Ok(false),
+    }
+    Ok(true)
+}
+
+/// Passes: create, duplicate, delete, rename and reorder. Returns whether `name` was one of them.
+fn pass_commands(e: &mut Editor, name: &str, a: &Map<String, Value>) -> Result<bool> {
+    match name {
         "operandi.pass.create" => {
             let gid = group_arg(&e.scene, a)?;
             let base = check_name(
@@ -1349,6 +1365,14 @@ pub fn run(e: &mut Editor, name: &str, a: &Map<String, Value>) -> Result<Option<
                 Ok(())
             })?;
         }
+        _ => return Ok(false),
+    }
+    Ok(true)
+}
+
+/// Passes: sort, activate, values and rendering. Returns whether `name` was one of them.
+fn pass_state_commands(e: &mut Editor, name: &str, a: &Map<String, Value>) -> Result<bool> {
+    match name {
         // Sort the passes by name (changes the scene's order).
         "operandi.pass.sort" => {
             let gid = group_arg(&e.scene, a)?;
@@ -1395,7 +1419,7 @@ pub fn run(e: &mut Editor, name: &str, a: &Map<String, Value>) -> Result<Option<
         "operandi.pass.render" => {
             if bool_arg(a, "cancel")?.unwrap_or(false) {
                 e.anim.pass_requests.push(PassRequest::Cancel);
-                return Ok(None);
+                return Ok(true);
             }
             let runs = if bool_arg(a, "combinations")?.unwrap_or(false) {
                 combination_runs(&e.scene)?
@@ -1454,6 +1478,14 @@ pub fn run(e: &mut Editor, name: &str, a: &Map<String, Value>) -> Result<Option<
                 camera,
             }));
         }
+        _ => return Ok(false),
+    }
+    Ok(true)
+}
+
+/// Passes from the scene (record, from items, snapshot) and CSV. Returns whether `name` was one of them.
+fn pass_capture_commands(e: &mut Editor, name: &str, a: &Map<String, Value>) -> Result<bool> {
+    match name {
         "operandi.pass.record" => {
             let on = bool_arg(a, "enable")?;
             let on = on.unwrap_or(e.anim.pass_recording.is_none());
@@ -1559,6 +1591,14 @@ pub fn run(e: &mut Editor, name: &str, a: &Map<String, Value>) -> Result<Option<
             let report = csv_import(e, gid, &text, create, dry)?;
             e.anim.note = Some(report);
         }
+        _ => return Ok(false),
+    }
+    Ok(true)
+}
+
+/// Pass combinations. Returns whether `name` was one of them.
+fn combo_commands(e: &mut Editor, name: &str, a: &Map<String, Value>) -> Result<bool> {
+    match name {
         "operandi.passCombo.categories" => {
             let ids: Vec<u64> = match a.get("groups") {
                 None | Some(Value::Null) => Vec::new(),
@@ -1692,7 +1732,21 @@ pub fn run(e: &mut Editor, name: &str, a: &Map<String, Value>) -> Result<Option<
             let only_ticked = !bool_arg(a, "all")?.unwrap_or(false);
             combinations_to_group(e, &name, only_ticked)?;
         }
-        _ => return Err(format!("Unknown command {name}")),
+        _ => return Ok(false),
+    }
+    Ok(true)
+}
+
+/// The `operandi.passGroup.*` and `operandi.pass.*` commands.
+pub fn run(e: &mut Editor, name: &str, a: &Map<String, Value>) -> Result<Option<Command>> {
+    let handled = group_commands(e, name, a)?
+        || group_member_commands(e, name, a)?
+        || pass_commands(e, name, a)?
+        || pass_state_commands(e, name, a)?
+        || pass_capture_commands(e, name, a)?
+        || combo_commands(e, name, a)?;
+    if !handled {
+        return Err(format!("Unknown command {name}"));
     }
     Ok(None)
 }
@@ -2140,7 +2194,7 @@ fn passes_from_items(
         .collect::<Result<_>>()?;
     for (id, _) in &named {
         if !carriable(&e.scene, &ChannelAddr::item(*id, "visible")) {
-            return Err(format!("Item {id} has no visibility"));
+            return Err(format!("ItemData {id} has no visibility"));
         }
     }
     let existing = match &group {

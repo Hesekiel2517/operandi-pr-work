@@ -145,7 +145,7 @@ fn value_in<T: CornerValue>(
         }) => {
             if f != face {
                 // A point placed inside one polygon that lands on one of
-                // its edges (Loop Slide off, where the strip turns round a
+                // its edges (where the strip turns round a
                 // fold of the solid) is also on the polygon across that
                 // edge: read it there along the edge.
                 const ON: f64 = 1e-9;
@@ -293,8 +293,8 @@ fn end_uv(
 ///
 /// The forum's oval-corner report (2026-11-27): the corner used to sit
 /// level with the midpoint of `a` and `b`. Where the two side points sit at
-/// different places along the edge (Loop Slide sliding them along slanted
-/// side edges, as at a hexagon's corner), it was then nearer one side than
+/// different places along the edge (slid along slanted side edges, as at a
+/// hexagon's corner), it was then nearer one side than
 /// the other and the profile came out as a lopsided oval. Now it is the
 /// point on the edge as far from `a` as from `b` (at a plain end where both
 /// slid the same distance, the old point itself), so the profile is a true
@@ -304,10 +304,12 @@ fn end_uv(
 /// keeps the midpoint level and [`profile`] draws the roundest curve that
 /// fits, an elliptic arc.
 ///
-/// `at_point` (Edge Bevel with Loop Slide on, EBC-Q-RND1 answered
-/// 2026-11-28): both side points slid from `v` itself, and the profile
-/// turns about `v`: the quarter circle stretched to the two distances
-/// (round when they're equal), unless the surface is flat across the edge.
+/// `at_point` (Edge Bevel, EBC-Q-RND1 answered 2026-11-28; a tester's
+/// tapered Y, 2026-12-03): both side points slid from `v` itself, and the
+/// profile turns about `v`: the quarter circle stretched to the two
+/// distances (round when they're equal), unless the surface is flat across
+/// the edge. So where the edge slants into a flat cap, the round stays in
+/// the cap instead of turning about a point off it.
 fn profile_corner(v: DVec3, other: DVec3, a: DVec3, b: DVec3, at_point: bool) -> DVec3 {
     let axis = (other - v).normalize_or_zero();
     let (ra, rb) = (a - v, b - v);
@@ -433,6 +435,166 @@ pub(crate) fn profile(
         })
         .collect()
 }
+
+/// How a strip's profile rows are drawn: [`profile`]'s settings, and
+/// whether both side points slid from the old point ([`profile_corner`]).
+struct RowShape<'a> {
+    rows: u32,
+    depth: f64,
+    square: bool,
+    shaped: Option<&'a [glam::DVec2]>,
+    at_point: bool,
+    /// The strip's single end lies in one flat end polygon (a cap) with
+    /// both side points: the round turns about the old point so it stays
+    /// in that polygon ([`end_in_cap`]).
+    in_cap: bool,
+}
+
+/// The one other selected edge at `v`'s point when exactly two selected
+/// edges meet there (a strip turning a corner), its far point; `None` at a
+/// strip's open end or where three or more strips meet.
+fn turn_partner(fan: &[Corner], other: u32, is_sel: impl Fn(u32) -> bool) -> Option<u32> {
+    let mut found: Vec<u32> = fan
+        .iter()
+        .flat_map(|c| [c.prev, c.next])
+        .filter(|&s| is_sel(s))
+        .collect();
+    found.sort_unstable();
+    found.dedup();
+    match found[..] {
+        [x, y] if x == other => Some(y),
+        [x, y] if y == other => Some(x),
+        _ => None,
+    }
+}
+
+/// How far (in reaches, the side points' larger distance from the old
+/// point) a turning corner's row may sit before it counts as runaway: a
+/// mitre at a very sharp turn reaches about three widths (the side lines'
+/// limit in the polygon), so beyond four the two runs are near parallel
+/// and their rows don't really meet.
+const TURN_ROW_REACH: f64 = 4.;
+
+/// The profile rows between side points `a` and `b` at the end at `v` of
+/// the strip along `v`→`other`.
+///
+/// Where the strip turns a corner into the strip along `v`→`turn` (a
+/// tester's pleated wall, issue #220 follow-up, 2026-12-01), each strip's
+/// round is drawn across its own edge (the side points seen along it) and
+/// carried along it, and each row sits where the two strips' rows meet:
+/// the corner is the mitre of two straight rounded strips, so the rows
+/// keep their even spacing through it. A single round between the side
+/// points leaned toward one strip and bunched the rows on one side with a
+/// kink at the fold.
+fn end_rows(
+    v: DVec3,
+    other: DVec3,
+    turn: Option<DVec3>,
+    (a, b): (DVec3, DVec3),
+    upright: Option<DVec3>,
+    shape: &RowShape,
+) -> Vec<DVec3> {
+    let draw = |corner: DVec3, a: DVec3, b: DVec3| {
+        profile(
+            corner,
+            a,
+            b,
+            shape.rows,
+            shape.depth,
+            shape.square,
+            shape.shaped,
+        )
+    };
+    let across = |far: DVec3| {
+        let axis = (far - v).normalize_or_zero();
+        let flat = |q: DVec3| q - axis * (q - v).dot(axis);
+        (axis, draw(v, flat(a), flat(b)))
+    };
+    // EB-CB-01..03 (measured 2026-12-03): where the chain turns onto an
+    // edge the surface is flat across (an inset's diagonal), there is no
+    // round to mitre with; the rows turn about the old point.
+    let flat_run = |far: DVec3| fold_across(v, far, a, b) < FLAT_FOLD;
+    let onto_flat = turn.is_some_and(|t| flat_run(other) || flat_run(t));
+    if let (None, Some(turn), false) = (upright, turn, onto_flat) {
+        let ((d1, r1), (d2, r2)) = (across(other), across(turn));
+        let reach = TURN_ROW_REACH * a.distance(v).max(b.distance(v));
+        let met: Option<Vec<DVec3>> = r1
+            .iter()
+            .zip(&r2)
+            .map(|(&x, &y)| lines_meet(x, d1, y, d2).filter(|m| m.distance(v) <= reach))
+            .collect();
+        if let Some(rows) = met {
+            return rows;
+        }
+    }
+    let corner = match upright {
+        Some(u) => u,
+        None if shape.in_cap || (shape.at_point && onto_flat) => v,
+        None => profile_corner(v, other, a, b, shape.at_point),
+    };
+    draw(corner, a, b)
+}
+
+/// A tester's tapered Y (2026-12-03): where a bevelled edge slants into a
+/// flat end polygon (a cap), its round must stay in that cap. True when
+/// `v` has exactly one polygon besides the strip's two sides `f1` and `f2`
+/// and both side points `a` and `b` lie in its plane.
+fn end_in_cap(facts: &Strips, v: u32, (f1, f2): (usize, usize), (a, b): (DVec3, DVec3)) -> bool {
+    let mut others = facts.corners[&v]
+        .iter()
+        .filter(|c| c.face != f1 && c.face != f2);
+    let (Some(cap), None) = (others.next(), others.next()) else {
+        return false;
+    };
+    let normal = newell(facts.mesh, cap.face).normalize_or_zero();
+    let p = facts.p(v);
+    let reach = a.distance(p).max(b.distance(p));
+    // Off the plane by less than this share of the width counts as in it.
+    const FLAT: f64 = 1e-6;
+    normal != DVec3::ZERO
+        && [a, b]
+            .iter()
+            .all(|q| (*q - p).dot(normal).abs() <= FLAT * reach)
+}
+
+/// Below this fold (radians) across an edge, the surface counts as flat
+/// there.
+const FLAT_FOLD: f64 = 1e-3;
+
+/// How far the surface folds across the edge from `v` toward `far`, seen
+/// from the side points `a` and `b` (0 where they lie flat across it).
+fn fold_across(v: DVec3, far: DVec3, a: DVec3, b: DVec3) -> f64 {
+    let axis = (far - v).normalize_or_zero();
+    let across = |q: DVec3| {
+        let r = q - v;
+        (r - axis * r.dot(axis)).normalize_or_zero()
+    };
+    std::f64::consts::PI - across(a).dot(across(b)).clamp(-1., 1.).acos()
+}
+
+/// An unbevelled edge this close to a bevelled edge's line counts as
+/// carrying it on (the tester's rounded hole, 2026-11-24).
+const IN_LINE_DEGREES: f64 = 15.;
+
+/// Where the lines `x + s·d1` and `y + t·d2` meet: the midpoint of their
+/// closest points (they meet exactly when they share a plane). `None` when
+/// they're parallel.
+fn lines_meet(x: DVec3, d1: DVec3, y: DVec3, d2: DVec3) -> Option<DVec3> {
+    let r = x - y;
+    let (aa, bb, cc) = (d1.dot(d1), d1.dot(d2), d2.dot(d2));
+    let (dd, ee) = (d1.dot(r), d2.dot(r));
+    let den = aa * cc - bb * bb;
+    if den <= PARALLEL_SIN2 * aa * cc {
+        return None;
+    }
+    let s = (bb * ee - cc * dd) / den;
+    let t = (aa * ee - bb * dd) / den;
+    Some((x + d1 * s + y + d2 * t) / 2.)
+}
+
+/// Two strips this close to in line (sin² of the angle between their
+/// edges, about 0.06°) carry straight on: their rows are the same.
+const PARALLEL_SIN2: f64 = 1e-6;
 
 #[cfg(test)]
 mod profile_tests {
@@ -785,7 +947,348 @@ pub(crate) fn general(
     general_with(mesh, selected, settings, weights, what, None)
 }
 
-/// `stuck`: None lets Edge Bevel with Loop Slide off first push points in
+/// The points Edge Bevel pushed out of the strips' way.
+struct Pushed {
+    moved: Mesh,
+    moved_points: BTreeSet<u32>,
+    /// Points that reached the end of their edge without making room.
+    stuck_points: BTreeSet<u32>,
+}
+
+// Where point `t` of polygon `fi` (points `r`) slides to get out of
+// the way, going `away`: along its edge leading most directly away
+// (to a point not in this polygon), or straight across the polygon
+// beyond.
+fn slide_path(strips: &Strips, fi: usize, r: &[u32], t: u32, away: DVec3) -> Option<DVec3> {
+    let (mesh, touched) = (strips.mesh, &strips.touched);
+    let p = |v: u32| strips.p(v);
+    let far = mesh
+        .faces
+        .iter()
+        .filter_map(|g| {
+            let i = g.vertices.iter().position(|&x| x == t)?;
+            let m = g.vertices.len();
+            Some([g.vertices[(i + 1) % m], g.vertices[(i + m - 1) % m]])
+        })
+        .flatten()
+        .filter(|x| !r.contains(x) && !touched.contains(x))
+        .max_by(|&x, &y| {
+            let k = |z: u32| (p(z) - p(t)).normalize_or_zero().dot(away);
+            k(x).total_cmp(&k(y))
+        });
+    let along = |x: u32| (p(x) - p(t)).normalize_or_zero().dot(away);
+    let from = p(t);
+    // The tester's BevelStuck scene (2026-11-25): a corner that sits
+    // on a straight line of the surrounding polygons has no edge
+    // leading away (its edges run along the line), so it slides
+    // straight away across the polygon beyond instead, short of that
+    // polygon's far edges.
+    match far {
+        Some(far) if along(far) >= 0.7 => Some(p(far)),
+        _ => {
+            let across = mesh.faces.iter().enumerate().find_map(|(gi, g)| {
+                if gi == fi || !g.vertices.contains(&t) {
+                    return None;
+                }
+                let gn = newell(mesh, gi);
+                let dir = (away - gn * away.dot(gn)).normalize_or_zero();
+                let room = ray_room(mesh, gi, t, dir, gn);
+                (room.is_finite() && within(mesh, gi, from + dir * (room * 1e-3), gn))
+                    .then(|| from + dir * room)
+            });
+            match (across, far) {
+                (Some(q), _) => Some(q),
+                (None, Some(far)) if along(far) > 0. => Some(p(far)),
+                _ => None,
+            }
+        }
+    }
+}
+
+/// The most of the way toward its target a pushed point slides.
+const MAX_SLIDE_SHARE: f64 = 0.9;
+/// Halvings when searching for the least slide that fits.
+const SLIDE_HALVINGS: u32 = 40;
+
+// The least slide toward `to` that fits, found by halving, at most
+// 90% of the way; and whether even that didn't fit.
+fn least_slide(from: DVec3, to: DVec3, fits: &dyn Fn(DVec3) -> bool) -> (DVec3, bool) {
+    let (mut lo, mut hi) = (0., MAX_SLIDE_SHARE);
+    if !fits(from.lerp(to, hi)) {
+        return (from.lerp(to, hi), true);
+    }
+    for _ in 0..SLIDE_HALVINGS {
+        let m = (lo + hi) * 0.5;
+        if fits(from.lerp(to, m)) {
+            hi = m;
+        } else {
+            lo = m;
+        }
+    }
+    (from.lerp(to, hi), false)
+}
+
+/// Push the one point off the strips of a polygon whose corner lies between
+/// two selected edges, where the strips' sides leave it no room.
+fn push_sliver_points(strips: &Strips, pushed: &mut Pushed) {
+    let (mesh, width, touched) = (strips.mesh, strips.width, &strips.touched);
+    let is_sel = |a: u32, b: u32| strips.is_sel(a, b);
+    let p = |v: u32| strips.p(v);
+    let weight = |v: u32| strips.weight(v);
+    let factor_of = |v: u32, o: u32| strips.factor_of(v, o);
+    let path = |fi: usize, r: &[u32], t: u32, away: DVec3| slide_path(strips, fi, r, t, away);
+    let slide = least_slide;
+    let Pushed {
+        moved,
+        moved_points,
+        stuck_points,
+    } = pushed;
+    for (fi, f) in mesh.faces.iter().enumerate() {
+        let r = &f.vertices;
+        let n = r.len();
+        let off: Vec<usize> = (0..n).filter(|&k| !touched.contains(&r[k])).collect();
+        let [ti] = off[..] else {
+            continue;
+        };
+        let t = r[ti];
+        // A corner of this polygon between two selected edges.
+        if !(0..n).any(|k| is_sel(r[k], r[(k + n - 1) % n]) && is_sel(r[k], r[(k + 1) % n])) {
+            continue;
+        }
+        let normal = newell(mesh, fi);
+        // Where each other corner's side point will roughly be.
+        let side_of = |k: usize| -> DVec3 {
+            let (x, a, b) = (r[k], r[(k + n - 1) % n], r[(k + 1) % n]);
+            let base = |o: u32| width * weight(x) * factor_of(x, o);
+            // Inside each selected edge of this polygon at x.
+            let into = |o: u32, after: bool| {
+                let e = if after { p(o) - p(x) } else { p(x) - p(o) };
+                normal.cross(e).normalize_or_zero()
+            };
+            let (sa, sb) = (is_sel(x, a), is_sel(x, b));
+            let d = match (sa, sb) {
+                (true, true) => {
+                    let (na, nb) = (into(a, false), into(b, true));
+                    let cos = na.dot(nb);
+                    let w = (base(a) + base(b)) * 0.5;
+                    if cos > -1. + 1e-9 {
+                        (na + nb) * (w / (1. + cos))
+                    } else {
+                        DVec3::ZERO
+                    }
+                }
+                (true, false) => into(a, false) * base(a),
+                (false, true) => into(b, true) * base(b),
+                _ => DVec3::ZERO,
+            };
+            p(x) + d * 1.1
+        };
+        let sides: Vec<DVec3> = (1..n).map(|k| side_of((ti + k) % n)).collect();
+        // Every consecutive pair turns the polygon's way seen from `at`.
+        // ... and keeps a little clear of the sides (half the width), so
+        // the polygons around it don't turn to slivers.
+        let clear = 0.5 * width * weight(t);
+        let fits = |at: DVec3| {
+            sides.windows(2).all(|w| {
+                let (a, b) = (w[0] - at, w[1] - at);
+                let e = w[1] - w[0];
+                let k = ((at - w[0]).dot(e) / e.length_squared().max(1e-300)).clamp(0., 1.);
+                a.cross(b).dot(normal) > 0.02 * a.length() * b.length()
+                    && at.distance(w[0] + e * k) >= clear
+            })
+        };
+        if fits(p(t)) {
+            continue;
+        }
+        // Its edge leading most directly away from the polygon's sides.
+        // (From the polygon's own points on the strips, which don't move
+        // with the width: the sides may reach past the point.)
+        let mid = (1..n).map(|k| p(r[(ti + k) % n])).sum::<DVec3>() / (n - 1) as f64;
+        let away = (p(t) - mid).normalize_or_zero();
+        let from = p(t);
+        let Some(to) = path(fi, r, t, away) else {
+            continue;
+        };
+        let (at, stuck) = slide(from, to, &fits);
+        if stuck {
+            stuck_points.insert(t);
+        }
+        // A point shared by two such polygons goes the farther.
+        let now = moved.vertices[t as usize];
+        if now.distance(from) < at.distance(from) {
+            moved.vertices[t as usize] = at;
+        }
+        moved_points.insert(t);
+    }
+}
+
+// The tester's BevelStuck scene, wide (2026-11-25): "breaks when we
+// reach the vertices that are farther on the same plane". In any
+// polygon beside the strips, a point off them that the strip would
+// reach (closer to a selected edge of the polygon than the width,
+// plus half a width clear) slides away from that edge just as far as
+// needed. Only points on a flat stretch of surface: a corner of the
+// solid (where the polygons around it turn) stays, as sliding it
+// would change the shape.
+fn push_flat_points(strips: &Strips, pushed: &mut Pushed) {
+    let (mesh, width, touched) = (strips.mesh, strips.width, &strips.touched);
+    let is_sel = |a: u32, b: u32| strips.is_sel(a, b);
+    let p = |v: u32| strips.p(v);
+    let weight = |v: u32| strips.weight(v);
+    let factor_of = |v: u32, o: u32| strips.factor_of(v, o);
+    let path = |fi: usize, r: &[u32], t: u32, away: DVec3| slide_path(strips, fi, r, t, away);
+    let slide = least_slide;
+    let Pushed {
+        moved,
+        moved_points,
+        stuck_points,
+    } = pushed;
+    let seg = |q: DVec3, a: DVec3, b: DVec3| {
+        let e = b - a;
+        let k = ((q - a).dot(e) / e.length_squared().max(1e-300)).clamp(0., 1.);
+        a + e * k
+    };
+    for (fi, f) in mesh.faces.iter().enumerate() {
+        let r = &f.vertices;
+        let n = r.len();
+        let sel_at = |k: usize| is_sel(r[k % n], r[(k + 1) % n]);
+        if !(0..n).any(sel_at) || (0..n).all(sel_at) {
+            continue;
+        }
+        let normal = newell(mesh, fi);
+        // Each run of selected edges in this polygon, and the strip's
+        // side along it: the outline the bevel will take here (rounds
+        // closed), from the run's first point's side to its last's.
+        let mut outlines: Vec<(Vec<DVec3>, Vec<DVec3>)> = Vec::new();
+        for k0 in (0..n).filter(|&k| sel_at(k) && !sel_at(k + n - 1)) {
+            let m = (0..n).take_while(|&j| sel_at(k0 + j)).count();
+            let lines: Vec<(DVec3, DVec3)> = (0..m)
+                .map(|j| {
+                    let (a, b) = (r[(k0 + j) % n], r[(k0 + j + 1) % n]);
+                    let u = (p(b) - p(a)).normalize_or_zero();
+                    let reach = width * weight(a).max(weight(b)) * factor_of(a, b);
+                    (p(a) + normal.cross(u) * reach, u)
+                })
+                .collect();
+            let raw: Vec<DVec3> = lines
+                .windows(2)
+                .map(|w| {
+                    let ((ai, ui), (aj, uj)) = (w[0], w[1]);
+                    let den = ui.cross(uj).dot(normal);
+                    if den.abs() < 1e-9 {
+                        aj
+                    } else {
+                        ai + ui * ((aj - ai).cross(uj).dot(normal) / den)
+                    }
+                })
+                .collect();
+            let inner = match close_run(&lines, &raw, normal) {
+                Some((_, q)) => q,
+                None => raw,
+            };
+            let rim: Vec<DVec3> = (0..=m).map(|j| p(r[(k0 + j) % n])).collect();
+            let last = lines[m - 1];
+            let end = last.0 + last.1 * (p(r[(k0 + m) % n]) - p(r[(k0 + m - 1) % n])).length();
+            let side: Vec<DVec3> = std::iter::once(lines[0].0)
+                .chain(inner)
+                .chain(std::iter::once(end))
+                .collect();
+            outlines.push((rim, side));
+        }
+        let u = normal.any_orthonormal_vector();
+        let w = normal.cross(u);
+        let flat2 = |x: DVec3| (x.dot(u), x.dot(w));
+        let off: Vec<u32> = r.iter().copied().filter(|x| !touched.contains(x)).collect();
+        for &t in &off {
+            let flat = mesh
+                .faces
+                .iter()
+                .enumerate()
+                .filter(|(_, g)| g.vertices.contains(&t))
+                .all(|(gi, _)| newell(mesh, gi).dot(normal) > 0.9998);
+            if !flat {
+                continue;
+            }
+            let clear = 0.5 * width * weight(t);
+            // Outside each run's strip (between the run and its side
+            // outline) and at least `clear` from the outline.
+            let fits = |at: DVec3| {
+                outlines.iter().all(|(rim, side)| {
+                    let ring: Vec<DVec3> = rim.iter().chain(side.iter().rev()).copied().collect();
+                    let (qx, qy) = flat2(at);
+                    let mut inside = false;
+                    for i in 0..ring.len() {
+                        let (ax, ay) = flat2(ring[i]);
+                        let (bx, by) = flat2(ring[(i + 1) % ring.len()]);
+                        if (ay > qy) != (by > qy) && qx < ax + (qy - ay) / (by - ay) * (bx - ax) {
+                            inside = !inside;
+                        }
+                    }
+                    !inside
+                        && side
+                            .windows(2)
+                            .all(|s| at.distance(seg(at, s[0], s[1])) >= clear)
+                })
+            };
+            // From where the corner rule left it, if it moved.
+            let from = moved.vertices[t as usize];
+            if fits(from) {
+                continue;
+            }
+            let near = outlines
+                .iter()
+                .flat_map(|(rim, _)| rim.windows(2).map(|e| seg(from, e[0], e[1])))
+                .min_by(|x, y| x.distance(from).total_cmp(&y.distance(from)))
+                .unwrap_or(from);
+            let away = from - near;
+            let away = (away - normal * away.dot(normal)).normalize_or_zero();
+            if away == DVec3::ZERO {
+                continue;
+            }
+            let Some(to) = path(fi, r, t, away) else {
+                continue;
+            };
+            if (to - from).dot(away) <= 0. {
+                continue;
+            }
+            let (at, stuck) = slide(from, to, &fits);
+            if stuck {
+                stuck_points.insert(t);
+            }
+            moved.vertices[t as usize] = at;
+            moved_points.insert(t);
+        }
+    }
+}
+
+/// What [`push_points_aside`] did, for the bevel's second run.
+struct PushedPoints {
+    /// Points that reached the end of their edge without making room.
+    stuck: BTreeSet<u32>,
+    /// Points that moved.
+    moved: BTreeSet<u32>,
+}
+
+/// Edge Bevel: push the points in the strips' way. `None` when nothing
+/// had to move; else the moved mesh and what moved.
+fn push_points_aside(strips: &Strips) -> Option<(Mesh, PushedPoints)> {
+    let mut pushed = Pushed {
+        moved: strips.mesh.clone(),
+        moved_points: BTreeSet::new(),
+        stuck_points: BTreeSet::new(),
+    };
+    push_sliver_points(strips, &mut pushed);
+    push_flat_points(strips, &mut pushed);
+    (!pushed.moved_points.is_empty()).then_some((
+        pushed.moved,
+        PushedPoints {
+            stuck: pushed.stuck_points,
+            moved: pushed.moved_points,
+        },
+    ))
+}
+
+/// `stuck`: None lets Edge Bevel first push points in
 /// its way (see below); then it runs again on the moved mesh, with the
 /// points that reached the end of their edge without making enough room.
 fn general_with(
@@ -794,107 +1297,11 @@ fn general_with(
     settings: &EdgeBevelSettings,
     weights: Option<&[f64]>,
     what: &str,
-    stuck: Option<&BTreeSet<u32>>,
+    pushed: Option<&PushedPoints>,
 ) -> Result<EdgeBevelResult> {
-    let make_room = stuck.is_none();
-    let stuck = stuck.cloned().unwrap_or_default();
-    let options = &settings.options;
-    // EBC-B3-07: with Edge End Triangle Fan, Edge Chamfer slides an interior
-    // end point along the edges beyond (as Edge Bevel does) and fans
-    // triangles from it; with Profile it keeps the point.
-    let fan_ends = settings.chamfer && options.edge_end == EdgeEnd::TriangleFan;
-    let (width, depth, chamfer) = (settings.width, settings.depth, settings.chamfer);
-    let parallel = chamfer && options.parallel;
-    // EBC-P-02 / EBC-B3-08 / EBS-03: Square and Sharp keep one row at the
-    // original edge whatever the Level or Segments, Level 0 / Segments 1
-    // included (EBC-Q12 v1).
-    // PR-21: a picked profile replaces the shape across the strip and
-    // sets the rows (its own points at Segments 1).
-    let shaped = crate::edge_bevel::strip_profile(&options.profile, settings.rows);
-    let square = shaped.is_none() && options.shape != EdgeBevelShape::Round;
-    let rows = match &shaped {
-        Some(graph) => graph.len() as u32 - 1,
-        None if square => 2,
-        None => settings.rows,
-    };
-    // EBC-P-02: Edge Chamfer's Square closes each end with its own triangle
-    // instead of putting the profile into the end polygon.
-    let profile_in_ends = !(chamfer && square);
-    // Only the selected edges' points are read below, so only their
-    // corners are collected (a drag rebuilds this every frame; a whole-mesh
-    // map was most of its cost on large meshes).
-    let mut at_touched = vec![false; mesh.vertices.len()];
-    for &(a, b) in selected {
-        for v in [a, b] {
-            *at_touched
-                .get_mut(v as usize)
-                .ok_or("Edge selection is out of date")? = true;
-        }
-    }
-    // Directed edge between selected edges' points -> the polygon
-    // traversing it.
-    let mut face_of: BTreeMap<(u32, u32), usize> = BTreeMap::new();
-    let mut corners: BTreeMap<u32, Vec<Corner>> = BTreeMap::new();
-    for (fi, f) in mesh.faces.iter().enumerate() {
-        let n = f.vertices.len();
-        if !f.vertices.iter().any(|&v| at_touched[v as usize]) {
-            continue;
-        }
-        if mesh.is_polyline(fi) {
-            return Err(format!("{what} doesn't work next to polylines yet"));
-        }
-        for i in (0..n).filter(|&i| at_touched[f.vertices[i] as usize]) {
-            let (p, v, q) = (
-                f.vertices[(i + n - 1) % n],
-                f.vertices[i],
-                f.vertices[(i + 1) % n],
-            );
-            if at_touched[q as usize] {
-                face_of.insert((v, q), fi);
-            }
-            corners.entry(v).or_default().push(Corner {
-                face: fi,
-                prev: p,
-                next: q,
-            });
-        }
-    }
-    for &(a, b) in selected {
-        if !face_of.contains_key(&(a, b)) || !face_of.contains_key(&(b, a)) {
-            return Err(format!("{what} supports edges between two polygons"));
-        }
-    }
-    let touched: BTreeSet<u32> = selected.iter().flat_map(|&(a, b)| [a, b]).collect();
-    let is_sel = |a: u32, b: u32| selected.contains(&edge_key(a, b));
-    let p = |v: u32| mesh.vertices[v as usize];
-    // EBC-B3-01: in Width mode the distance each side moves follows the
-    // angle θ between the edge's two polygons: 2·Width·sin(θ/2) for Edge
-    // Bevel (fits 60/90/120/135°), Width·sin(θ/2) for Edge Chamfer (fits
-    // the 90° and 135° samples; the capped 60° sample is open, EBC-Q02).
-    let mut factor: BTreeMap<(u32, u32), f64> = BTreeMap::new();
-    for &(x, y) in selected {
-        let f = if options.mode == EdgeBevelMode::Width {
-            let axis = (p(y) - p(x)).normalize_or_zero();
-            // Into each polygon, across the edge.
-            let in1 = newell(mesh, face_of[&(x, y)]).cross(axis);
-            let in2 = newell(mesh, face_of[&(y, x)]).cross(-axis);
-            let half = in1.angle_between(in2) / 2.;
-            if chamfer { half.sin() } else { 2. * half.sin() }
-        } else {
-            1.
-        };
-        factor.insert((x, y), f);
-    }
-    let factor_of = |v: u32, o: u32| factor[&edge_key(v, o)];
-    let mut at_point: BTreeMap<u32, (f64, f64)> = BTreeMap::new();
-    for (&(a, b), &f) in &factor {
-        for v in [a, b] {
-            let e = at_point.entry(v).or_default();
-            *e = (e.0 + f, e.1 + 1.);
-        }
-    }
-    let mean_factor = |v: u32| at_point.get(&v).map_or(1., |&(sum, n)| sum / n);
-    let weight = |v: u32| weights.map_or(1., |w| w[v as usize]);
+    let make_room = pushed.is_none();
+    let facts = Strips::new(mesh, selected, settings, weights, what, pushed)?;
+    let chamfer = settings.chamfer;
     // The tester's rounded hole (2026-11-24): "if I'm bevelling, it's
     // because I want to move that stuff out of my way". A polygon with one
     // point off the strips (the sliver between a rounded hole corner and the
@@ -903,295 +1310,246 @@ fn general_with(
     // point slides out along its own edge away from the strips, just as far
     // as needed (so it moves smoothly as the width grows), at most 90% of
     // that edge, and the bevel runs on the moved mesh, the edges into it
-    // bending to the sides' even points (as with Loop Slide off).
-    // The tester (2026-11-24): with Loop Slide off the bevel comes first and
-    // the surrounding edges adapt to it from the start; with Loop Slide on
-    // the bevel adapts to them instead (nothing is pushed; see the squeeze
-    // below).
-    if make_room && !chamfer && !options.loop_slide {
-        let mut moved = mesh.clone();
-        let mut moved_points: BTreeSet<u32> = BTreeSet::new();
-        let mut stuck_points: BTreeSet<u32> = BTreeSet::new();
-        // Where point `t` of polygon `fi` (points `r`) slides to get out of
-        // the way, going `away`: along its edge leading most directly away
-        // (to a point not in this polygon), or straight across the polygon
-        // beyond.
-        let path = |fi: usize, r: &[u32], t: u32, away: DVec3| -> Option<DVec3> {
-            let far = mesh
-                .faces
-                .iter()
-                .filter_map(|g| {
-                    let i = g.vertices.iter().position(|&x| x == t)?;
-                    let m = g.vertices.len();
-                    Some([g.vertices[(i + 1) % m], g.vertices[(i + m - 1) % m]])
-                })
-                .flatten()
-                .filter(|x| !r.contains(x) && !touched.contains(x))
-                .max_by(|&x, &y| {
-                    let k = |z: u32| (p(z) - p(t)).normalize_or_zero().dot(away);
-                    k(x).total_cmp(&k(y))
-                });
-            let along = |x: u32| (p(x) - p(t)).normalize_or_zero().dot(away);
-            let from = p(t);
-            // The tester's BevelStuck scene (2026-11-25): a corner that sits
-            // on a straight line of the surrounding polygons has no edge
-            // leading away (its edges run along the line), so it slides
-            // straight away across the polygon beyond instead, short of that
-            // polygon's far edges.
-            match far {
-                Some(far) if along(far) >= 0.7 => Some(p(far)),
-                _ => {
-                    let across = mesh.faces.iter().enumerate().find_map(|(gi, g)| {
-                        if gi == fi || !g.vertices.contains(&t) {
-                            return None;
-                        }
-                        let gn = newell(mesh, gi);
-                        let dir = (away - gn * away.dot(gn)).normalize_or_zero();
-                        let room = ray_room(mesh, gi, t, dir, gn);
-                        (room.is_finite() && within(mesh, gi, from + dir * (room * 1e-3), gn))
-                            .then(|| from + dir * room)
-                    });
-                    match (across, far) {
-                        (Some(q), _) => Some(q),
-                        (None, Some(far)) if along(far) > 0. => Some(p(far)),
-                        _ => None,
-                    }
-                }
-            }
-        };
-        // The least slide toward `to` that fits, found by halving, at most
-        // 90% of the way; and whether even that didn't fit.
-        let slide = |from: DVec3, to: DVec3, fits: &dyn Fn(DVec3) -> bool| -> (DVec3, bool) {
-            let (mut lo, mut hi) = (0., 0.9);
-            if !fits(from.lerp(to, hi)) {
-                return (from.lerp(to, hi), true);
-            }
-            for _ in 0..40 {
-                let m = (lo + hi) * 0.5;
-                if fits(from.lerp(to, m)) {
-                    hi = m;
-                } else {
-                    lo = m;
-                }
-            }
-            (from.lerp(to, hi), false)
-        };
-        for (fi, f) in mesh.faces.iter().enumerate() {
-            let r = &f.vertices;
-            let n = r.len();
-            let off: Vec<usize> = (0..n).filter(|&k| !touched.contains(&r[k])).collect();
-            let [ti] = off[..] else {
-                continue;
-            };
-            let t = r[ti];
-            // A corner of this polygon between two selected edges.
-            if !(0..n).any(|k| is_sel(r[k], r[(k + n - 1) % n]) && is_sel(r[k], r[(k + 1) % n])) {
-                continue;
-            }
-            let normal = newell(mesh, fi);
-            // Where each other corner's side point will roughly be.
-            let side_of = |k: usize| -> DVec3 {
-                let (x, a, b) = (r[k], r[(k + n - 1) % n], r[(k + 1) % n]);
-                let base = |o: u32| width * weight(x) * factor_of(x, o);
-                // Inside each selected edge of this polygon at x.
-                let into = |o: u32, after: bool| {
-                    let e = if after { p(o) - p(x) } else { p(x) - p(o) };
-                    normal.cross(e).normalize_or_zero()
-                };
-                let (sa, sb) = (is_sel(x, a), is_sel(x, b));
-                let d = match (sa, sb) {
-                    (true, true) => {
-                        let (na, nb) = (into(a, false), into(b, true));
-                        let cos = na.dot(nb);
-                        let w = (base(a) + base(b)) * 0.5;
-                        if cos > -1. + 1e-9 {
-                            (na + nb) * (w / (1. + cos))
-                        } else {
-                            DVec3::ZERO
-                        }
-                    }
-                    (true, false) => into(a, false) * base(a),
-                    (false, true) => into(b, true) * base(b),
-                    _ => DVec3::ZERO,
-                };
-                p(x) + d * 1.1
-            };
-            let sides: Vec<DVec3> = (1..n).map(|k| side_of((ti + k) % n)).collect();
-            // Every consecutive pair turns the polygon's way seen from `at`.
-            // ... and keeps a little clear of the sides (half the width), so
-            // the polygons around it don't turn to slivers.
-            let clear = 0.5 * width * weight(t);
-            let fits = |at: DVec3| {
-                sides.windows(2).all(|w| {
-                    let (a, b) = (w[0] - at, w[1] - at);
-                    let e = w[1] - w[0];
-                    let k = ((at - w[0]).dot(e) / e.length_squared().max(1e-300)).clamp(0., 1.);
-                    a.cross(b).dot(normal) > 0.02 * a.length() * b.length()
-                        && at.distance(w[0] + e * k) >= clear
-                })
-            };
-            if fits(p(t)) {
-                continue;
-            }
-            // Its edge leading most directly away from the polygon's sides.
-            // (From the polygon's own points on the strips, which don't move
-            // with the width: the sides may reach past the point.)
-            let mid = (1..n).map(|k| p(r[(ti + k) % n])).sum::<DVec3>() / (n - 1) as f64;
-            let away = (p(t) - mid).normalize_or_zero();
-            let from = p(t);
-            let Some(to) = path(fi, r, t, away) else {
-                continue;
-            };
-            let (at, stuck) = slide(from, to, &fits);
-            if stuck {
-                stuck_points.insert(t);
-            }
-            // A point shared by two such polygons goes the farther.
-            let now = moved.vertices[t as usize];
-            if now.distance(from) < at.distance(from) {
-                moved.vertices[t as usize] = at;
-            }
-            moved_points.insert(t);
-        }
-        // The tester's BevelStuck scene, wide (2026-11-25): "breaks when we
-        // reach the vertices that are farther on the same plane". In any
-        // polygon beside the strips, a point off them that the strip would
-        // reach (closer to a selected edge of the polygon than the width,
-        // plus half a width clear) slides away from that edge just as far as
-        // needed. Only points on a flat stretch of surface: a corner of the
-        // solid (where the polygons around it turn) stays, as sliding it
-        // would change the shape.
-        let seg = |q: DVec3, a: DVec3, b: DVec3| {
-            let e = b - a;
-            let k = ((q - a).dot(e) / e.length_squared().max(1e-300)).clamp(0., 1.);
-            a + e * k
-        };
-        for (fi, f) in mesh.faces.iter().enumerate() {
-            let r = &f.vertices;
-            let n = r.len();
-            let sel_at = |k: usize| is_sel(r[k % n], r[(k + 1) % n]);
-            if !(0..n).any(sel_at) || (0..n).all(sel_at) {
-                continue;
-            }
-            let normal = newell(mesh, fi);
-            // Each run of selected edges in this polygon, and the strip's
-            // side along it: the outline the bevel will take here (rounds
-            // closed), from the run's first point's side to its last's.
-            let mut outlines: Vec<(Vec<DVec3>, Vec<DVec3>)> = Vec::new();
-            for k0 in (0..n).filter(|&k| sel_at(k) && !sel_at(k + n - 1)) {
-                let m = (0..n).take_while(|&j| sel_at(k0 + j)).count();
-                let lines: Vec<(DVec3, DVec3)> = (0..m)
-                    .map(|j| {
-                        let (a, b) = (r[(k0 + j) % n], r[(k0 + j + 1) % n]);
-                        let u = (p(b) - p(a)).normalize_or_zero();
-                        let reach = width * weight(a).max(weight(b)) * factor_of(a, b);
-                        (p(a) + normal.cross(u) * reach, u)
-                    })
-                    .collect();
-                let raw: Vec<DVec3> = lines
-                    .windows(2)
-                    .map(|w| {
-                        let ((ai, ui), (aj, uj)) = (w[0], w[1]);
-                        let den = ui.cross(uj).dot(normal);
-                        if den.abs() < 1e-9 {
-                            aj
-                        } else {
-                            ai + ui * ((aj - ai).cross(uj).dot(normal) / den)
-                        }
-                    })
-                    .collect();
-                let inner = match close_run(&lines, &raw, normal) {
-                    Some((_, q)) => q,
-                    None => raw,
-                };
-                let rim: Vec<DVec3> = (0..=m).map(|j| p(r[(k0 + j) % n])).collect();
-                let last = lines[m - 1];
-                let end = last.0 + last.1 * (p(r[(k0 + m) % n]) - p(r[(k0 + m - 1) % n])).length();
-                let side: Vec<DVec3> = std::iter::once(lines[0].0)
-                    .chain(inner)
-                    .chain(std::iter::once(end))
-                    .collect();
-                outlines.push((rim, side));
-            }
-            let u = normal.any_orthonormal_vector();
-            let w = normal.cross(u);
-            let flat2 = |x: DVec3| (x.dot(u), x.dot(w));
-            let off: Vec<u32> = r.iter().copied().filter(|x| !touched.contains(x)).collect();
-            for &t in &off {
-                let flat = mesh
-                    .faces
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, g)| g.vertices.contains(&t))
-                    .all(|(gi, _)| newell(mesh, gi).dot(normal) > 0.9998);
-                if !flat {
-                    continue;
-                }
-                let clear = 0.5 * width * weight(t);
-                // Outside each run's strip (between the run and its side
-                // outline) and at least `clear` from the outline.
-                let fits = |at: DVec3| {
-                    outlines.iter().all(|(rim, side)| {
-                        let ring: Vec<DVec3> =
-                            rim.iter().chain(side.iter().rev()).copied().collect();
-                        let (qx, qy) = flat2(at);
-                        let mut inside = false;
-                        for i in 0..ring.len() {
-                            let (ax, ay) = flat2(ring[i]);
-                            let (bx, by) = flat2(ring[(i + 1) % ring.len()]);
-                            if (ay > qy) != (by > qy) && qx < ax + (qy - ay) / (by - ay) * (bx - ax)
-                            {
-                                inside = !inside;
-                            }
-                        }
-                        !inside
-                            && side
-                                .windows(2)
-                                .all(|s| at.distance(seg(at, s[0], s[1])) >= clear)
-                    })
-                };
-                // From where the corner rule left it, if it moved.
-                let from = moved.vertices[t as usize];
-                if fits(from) {
-                    continue;
-                }
-                let near = outlines
-                    .iter()
-                    .flat_map(|(rim, _)| rim.windows(2).map(|e| seg(from, e[0], e[1])))
-                    .min_by(|x, y| x.distance(from).total_cmp(&y.distance(from)))
-                    .unwrap_or(from);
-                let away = from - near;
-                let away = (away - normal * away.dot(normal)).normalize_or_zero();
-                if away == DVec3::ZERO {
-                    continue;
-                }
-                let Some(to) = path(fi, r, t, away) else {
-                    continue;
-                };
-                if (to - from).dot(away) <= 0. {
-                    continue;
-                }
-                let (at, stuck) = slide(from, to, &fits);
-                if stuck {
-                    stuck_points.insert(t);
-                }
-                moved.vertices[t as usize] = at;
-                moved_points.insert(t);
-            }
-        }
-        if !moved_points.is_empty() {
-            return general_with(
-                &moved,
-                selected,
-                settings,
-                weights,
-                what,
-                Some(&stuck_points),
-            );
-        }
+    // bending to the sides' even points.
+    // The tester (2026-11-24): the bevel comes first and the surrounding
+    // edges adapt to it from the start. (Edge Bevel's Loop Slide, where the
+    // bevel adapted to them instead, was removed on 2026-12-03, Jason.)
+    if make_room
+        && !chamfer
+        && let Some((moved, pushed)) = push_points_aside(&facts)
+    {
+        return general_with(&moved, selected, settings, weights, what, Some(&pushed));
     }
-    // The selected edge sharing a polygon corner with unselected (v, s).
-    let partner = |v: u32, s: u32| -> Option<u32> {
+    let mut build = Build::start(mesh);
+    mitre_points(&facts, &mut build)?;
+    slid_points(&facts, &mut build)?;
+    // Inside a small round (the tester's BevelStuck scene, 2026-11-25:
+    // rounds about 0.025 across on a hole's rim), a width past the round's
+    // radius takes the strip's side past itself: neighbouring corner points
+    // pass each other and the polygon crosses itself (it then drew over the
+    // hole). As an offset outline does, the edges whose side has turned
+    // back vanish and their neighbours' side lines meet instead: the round
+    // closes to a point.
+    // The closed rounds' points are welded into one at the end.
+    let closed = if chamfer {
+        Vec::new()
+    } else {
+        let is_sel = |a: u32, b: u32| facts.is_sel(a, b);
+        collapse_rounds(
+            mesh,
+            &is_sel,
+            &build.inside,
+            &mut build.out,
+            &mut build.defs,
+        )
+    };
+    sweep_coves(&facts, &mut build)?;
+    arch_outlines(&facts, &mut build)?;
+    strip_ends(&facts, &mut build)?;
+    extra_edge_crossings(&facts, &mut build)?;
+    rebuild_polygons(&facts, &mut build);
+    strip_faces(&facts, &mut build);
+    close_openings(&facts, &mut build)?;
+    finish(&facts, build, closed)
+}
+
+/// The bevel's shape settings, worked out once.
+struct StripShape {
+    chamfer: bool,
+    /// Edge Chamfer with Edge End Triangle Fan (EBC-B3-07).
+    fan_ends: bool,
+    parallel: bool,
+    /// Square or Sharp: one row at the original edge.
+    square: bool,
+    rows: u32,
+    profile_in_ends: bool,
+    /// A picked profile's points across the strip (PR-21).
+    shaped: Option<Vec<DVec2>>,
+}
+
+/// What a bevel reads about its selected edges, fixed before any point
+/// moves.
+struct Strips<'a> {
+    mesh: &'a Mesh,
+    selected: &'a BTreeSet<(u32, u32)>,
+    settings: &'a EdgeBevelSettings,
+    weights: Option<&'a [f64]>,
+    /// The tool's name, for messages.
+    what: &'a str,
+    /// Points Edge Bevel pushed that ran out of edge.
+    stuck: BTreeSet<u32>,
+    /// Points Edge Bevel pushed out of the strips' way.
+    moved: BTreeSet<u32>,
+    width: f64,
+    shape: StripShape,
+    /// The selected edges' points.
+    touched: BTreeSet<u32>,
+    /// Per selected edge, how far each side moves per unit of width.
+    factor: BTreeMap<(u32, u32), f64>,
+    /// Per touched point, the sum and count of its edges' factors.
+    at_point: BTreeMap<u32, (f64, f64)>,
+    /// Directed edge between touched points -> the polygon traversing it.
+    face_of: BTreeMap<(u32, u32), usize>,
+    /// Per touched point, its polygon corners.
+    corners: BTreeMap<u32, Vec<Corner>>,
+}
+
+impl<'a> Strips<'a> {
+    fn new(
+        mesh: &'a Mesh,
+        selected: &'a BTreeSet<(u32, u32)>,
+        settings: &'a EdgeBevelSettings,
+        weights: Option<&'a [f64]>,
+        what: &'a str,
+        pushed: Option<&PushedPoints>,
+    ) -> Result<Self> {
+        let stuck = pushed.map(|p| p.stuck.clone()).unwrap_or_default();
+        let moved = pushed.map(|p| p.moved.clone()).unwrap_or_default();
+        let options = &settings.options;
+        // EBC-B3-07: with Edge End Triangle Fan, Edge Chamfer slides an interior
+        // end point along the edges beyond (as Edge Bevel does) and fans
+        // triangles from it; with Profile it keeps the point.
+        let fan_ends = settings.chamfer && options.edge_end == EdgeEnd::TriangleFan;
+        let (width, chamfer) = (settings.width, settings.chamfer);
+        let parallel = chamfer && options.parallel;
+        // EBC-P-02 / EBC-B3-08 / EBS-03: Square and Sharp keep one row at the
+        // original edge whatever the Level or Segments, Level 0 / Segments 1
+        // included (EBC-Q12 v1).
+        // PR-21: a picked profile replaces the shape across the strip and
+        // sets the rows (its own points at Segments 1).
+        let shaped = crate::edge_bevel::strip_profile(&options.profile, settings.rows);
+        let square = shaped.is_none() && options.shape != EdgeBevelShape::Round;
+        let rows = match &shaped {
+            Some(graph) => graph.len() as u32 - 1,
+            None if square => 2,
+            None => settings.rows,
+        };
+        // EBC-P-02: Edge Chamfer's Square closes each end with its own triangle
+        // instead of putting the profile into the end polygon.
+        let profile_in_ends = !(chamfer && square);
+        // Only the selected edges' points are read below, so only their
+        // corners are collected (a drag rebuilds this every frame; a whole-mesh
+        // map was most of its cost on large meshes).
+        let mut at_touched = vec![false; mesh.vertices.len()];
+        for &(a, b) in selected {
+            for v in [a, b] {
+                *at_touched
+                    .get_mut(v as usize)
+                    .ok_or("Edge selection is out of date")? = true;
+            }
+        }
+        // Directed edge between selected edges' points -> the polygon
+        // traversing it.
+        let mut face_of: BTreeMap<(u32, u32), usize> = BTreeMap::new();
+        let mut corners: BTreeMap<u32, Vec<Corner>> = BTreeMap::new();
+        for (fi, f) in mesh.faces.iter().enumerate() {
+            let n = f.vertices.len();
+            if !f.vertices.iter().any(|&v| at_touched[v as usize]) {
+                continue;
+            }
+            if mesh.is_polyline(fi) {
+                return Err(format!("{what} doesn't work next to polylines yet"));
+            }
+            for i in (0..n).filter(|&i| at_touched[f.vertices[i] as usize]) {
+                let (p, v, q) = (
+                    f.vertices[(i + n - 1) % n],
+                    f.vertices[i],
+                    f.vertices[(i + 1) % n],
+                );
+                if at_touched[q as usize] {
+                    face_of.insert((v, q), fi);
+                }
+                corners.entry(v).or_default().push(Corner {
+                    face: fi,
+                    prev: p,
+                    next: q,
+                });
+            }
+        }
+        for &(a, b) in selected {
+            if !face_of.contains_key(&(a, b)) || !face_of.contains_key(&(b, a)) {
+                return Err(format!("{what} supports edges between two polygons"));
+            }
+        }
+        let touched: BTreeSet<u32> = selected.iter().flat_map(|&(a, b)| [a, b]).collect();
+        let p = |v: u32| mesh.vertices[v as usize];
+        // EBC-B3-01: in Width mode the distance each side moves follows the
+        // angle θ between the edge's two polygons: 2·Width·sin(θ/2) for Edge
+        // Bevel (fits 60/90/120/135°), Width·sin(θ/2) for Edge Chamfer (fits
+        // the 90° and 135° samples; the capped 60° sample is open, EBC-Q02).
+        let mut factor: BTreeMap<(u32, u32), f64> = BTreeMap::new();
+        for &(x, y) in selected {
+            let f = if options.mode == EdgeBevelMode::Width {
+                let axis = (p(y) - p(x)).normalize_or_zero();
+                // Into each polygon, across the edge.
+                let in1 = newell(mesh, face_of[&(x, y)]).cross(axis);
+                let in2 = newell(mesh, face_of[&(y, x)]).cross(-axis);
+                let half = in1.angle_between(in2) / 2.;
+                if chamfer { half.sin() } else { 2. * half.sin() }
+            } else {
+                1.
+            };
+            factor.insert((x, y), f);
+        }
+        let mut at_point: BTreeMap<u32, (f64, f64)> = BTreeMap::new();
+        for (&(a, b), &f) in &factor {
+            for v in [a, b] {
+                let e = at_point.entry(v).or_default();
+                *e = (e.0 + f, e.1 + 1.);
+            }
+        }
+        Ok(Strips {
+            mesh,
+            selected,
+            settings,
+            weights,
+            what,
+            stuck,
+            moved,
+            width,
+            shape: StripShape {
+                chamfer,
+                fan_ends,
+                parallel,
+                square,
+                rows,
+                profile_in_ends,
+                shaped,
+            },
+            touched,
+            factor,
+            at_point,
+            face_of,
+            corners,
+        })
+    }
+    fn is_sel(&self, a: u32, b: u32) -> bool {
+        self.selected.contains(&edge_key(a, b))
+    }
+    fn p(&self, v: u32) -> DVec3 {
+        self.mesh.vertices[v as usize]
+    }
+    fn weight(&self, v: u32) -> f64 {
+        self.weights.map_or(1., |w| w[v as usize])
+    }
+    fn factor_of(&self, v: u32, o: u32) -> f64 {
+        self.factor[&edge_key(v, o)]
+    }
+    fn mean_factor(&self, v: u32) -> f64 {
+        self.at_point.get(&v).map_or(1., |&(sum, n)| sum / n)
+    }
+    /// How many selected edges meet at `v`.
+    fn strips_at(&self, v: u32) -> usize {
+        self.selected
+            .iter()
+            .filter(|&&(a, b)| a == v || b == v)
+            .count()
+    }
+    /// The selected edge sharing a polygon corner with unselected (v, s).
+    fn partner(&self, v: u32, s: u32) -> Option<u32> {
+        let facts = self;
+        let corners = &facts.corners;
+        let is_sel = |a: u32, b: u32| facts.is_sel(a, b);
         corners[&v].iter().find_map(|c| {
             if c.prev == s && is_sel(v, c.next) {
                 Some(c.next)
@@ -1201,22 +1559,28 @@ fn general_with(
                 None
             }
         })
-    };
-    // A side point that reaches the far end of its edge stops there (Stop
-    // At Edge) or carries on along the line (provisional EBC-Q10). A stopped
-    // point only makes sense when Auto Weld merges it with the point it
-    // stopped on; otherwise the polygons fold, so it's refused (Jason's QA,
-    // 2026-11-03).
-    let past_end =
-        || format!("{what} width reaches the far end of an edge; reduce it or tick Auto Weld");
-    // Whether end point `v` may slide along unselected edge (v, s): the
-    // polygons the slide runs over must face nearly the same way as the
-    // strip's polygons at `v`. Provisional threshold (EBC-Q11, N05): within
-    // 45° counts as one surface, so curved organic meshes bevel; the
-    // reported refusal is a 90° box edge. (It used to need every polygon
-    // around `v` within 20° of each other, which refused ends on ordinary
-    // curved surfaces, Jason 2026-11-15.)
-    let slide_ok = |v: u32, s: u32| {
+    }
+    /// A side point that reaches the far end of its edge stops there (Stop
+    /// At Edge) or carries on along the line (provisional EBC-Q10). A stopped
+    /// point only makes sense when Auto Weld merges it with the point it
+    /// stopped on; otherwise the polygons fold, so it's refused (Jason's QA,
+    /// 2026-11-03).
+    fn past_end(&self) -> String {
+        let what = self.what;
+        format!("{what} width reaches the far end of an edge; reduce it or tick Auto Weld")
+    }
+    /// Whether end point `v` may slide along unselected edge (v, s): the
+    /// polygons the slide runs over must face nearly the same way as the
+    /// strip's polygons at `v`. Provisional threshold (EBC-Q11, N05): within
+    /// 45° counts as one surface, so curved organic meshes bevel; the
+    /// reported refusal is a 90° box edge. (It used to need every polygon
+    /// around `v` within 20° of each other, which refused ends on ordinary
+    /// curved surfaces, Jason 2026-11-15.)
+    fn slide_ok(&self, v: u32, s: u32) -> bool {
+        let facts = self;
+        let mesh = facts.mesh;
+        let corners = &facts.corners;
+        let is_sel = |a: u32, b: u32| facts.is_sel(a, b);
         let normal = |c: &&Corner| newell(mesh, c.face);
         let strip: Vec<DVec3> = corners[&v]
             .iter()
@@ -1229,26 +1593,39 @@ fn general_with(
             .filter(|c| c.prev == s || c.next == s)
             .map(|c| normal(&c))
             .all(|n| strip.iter().all(|m| n.dot(*m) > limit))
-    };
-    // N08 (Jason, 2026-11-16): an open strip's end point that can't slide
-    // (a slide edge leads over a sharp fold) is kept instead of refusing:
-    // the strip's two new edges close back onto it, as Edge Chamfer's kept
-    // point does (EBC-B3-06). Decided for the whole point, so its two sides
-    // agree.
-    let keep_end = |v: u32| {
+    }
+    /// N08 (Jason, 2026-11-16): an open strip's end point that can't slide
+    /// (a slide edge leads over a sharp fold) is kept instead of refusing:
+    /// the strip's two new edges close back onto it, as Edge Chamfer's kept
+    /// point does (EBC-B3-06). Decided for the whole point, so its two sides
+    /// agree.
+    fn keep_end(&self, v: u32) -> bool {
+        let facts = self;
+        let corners = &facts.corners;
+        let is_sel = |a: u32, b: u32| facts.is_sel(a, b);
+        let partner = |v: u32, s: u32| facts.partner(v, s);
+        let slide_ok = |v: u32, s: u32| facts.slide_ok(v, s);
         corners[&v].iter().any(|c| {
             [c.next, c.prev]
                 .into_iter()
                 .any(|s| !is_sel(v, s) && partner(v, s).is_none() && !slide_ok(v, s))
         })
-    };
-    // Loop Slide off (Edge Bevel): where unselected (v, s) runs between two
-    // selected edges, the point where the strips' two sides meet, each side
-    // its strip's width from its edge in its own polygon (the midpoint of
-    // the sides' closest approach when the polygons aren't flat together).
-    // `None` when (v, s) doesn't run between two selected edges, or the
-    // sides are parallel or meet far away; the point then slides as usual.
-    let even_point = |v: u32, s: u32| -> Option<(DVec3, Def)> {
+    }
+    /// Edge Bevel: where unselected (v, s) runs between two
+    /// selected edges, the point where the strips' two sides meet, each side
+    /// its strip's width from its edge in its own polygon (the midpoint of
+    /// the sides' closest approach when the polygons aren't flat together).
+    /// `None` when (v, s) doesn't run between two selected edges, or the
+    /// sides are parallel or meet far away; the point then slides as usual.
+    fn even_point(&self, v: u32, s: u32) -> Option<(DVec3, Def)> {
+        let facts = self;
+        let mesh = facts.mesh;
+        let width = facts.width;
+        let corners = &facts.corners;
+        let is_sel = |a: u32, b: u32| facts.is_sel(a, b);
+        let p = |v: u32| facts.p(v);
+        let weight = |v: u32| facts.weight(v);
+        let factor_of = |v: u32, o: u32| facts.factor_of(v, o);
         // (Polygon, selected edge's far point, whether it comes after v.)
         let sides: Vec<(usize, u32, bool)> = corners[&v]
             .iter()
@@ -1293,28 +1670,10 @@ fn general_with(
         if q.distance(p(v)) > 20. * d1.max(d2) {
             return None;
         }
-        // With Loop Slide on the bevel adapts to the geometry: the point
-        // stays at most half way to the far edges of its polygons (the
-        // tester's BevelStuck scene, 2026-11-25: a rim point right next to
-        // the inset's straight line put it past that line, and the big
-        // polygon around the hole crossed itself and covered it). It
-        // shrinks smoothly as the width grows past that. (With it off the
-        // geometry in the way was pushed instead.)
+        // The bevel comes first: geometry in the way was pushed aside
+        // before this (`push_points_aside`), so the point keeps its even
+        // width.
         let x = q - p(v);
-        let hit = if options.loop_slide {
-            [f1, f2]
-                .into_iter()
-                .map(|f| ray_room(mesh, f, v, x, newell(mesh, f)))
-                .fold(f64::INFINITY, f64::min)
-        } else {
-            f64::INFINITY
-        };
-        let x = if hit.is_finite() {
-            x * (0.5 * hit).min(1.)
-        } else {
-            x
-        };
-        let q = p(v) + x;
         // The point in a polygon's frame (for UVs): v + ta·(o − v) + tb·(s − v),
         // in f1's, or f2's where (v, s) runs in line with f1's edge (the
         // tester's rounded hole), else along that edge alone.
@@ -1346,39 +1705,119 @@ fn general_with(
             }
         });
         Some((q, def))
-    };
-    let mut out = mesh.clone();
-    let mut defs: BTreeMap<u32, Def> = BTreeMap::new();
-    let push = |out: &mut Mesh, q: DVec3| -> Result<u32> {
-        let i = u32::try_from(out.vertices.len()).map_err(|_| "Mesh point budget exceeded")?;
-        out.vertices.push(q);
-        Ok(i)
-    };
-    // Points on unselected edges, and at corners between two selected edges.
-    let mut on_edge: BTreeMap<(u32, u32), u32> = BTreeMap::new();
-    let mut inside: BTreeMap<(usize, u32), u32> = BTreeMap::new();
-    // Touched points Edge Chamfer keeps, on edges away from the strips.
-    let mut kept: BTreeSet<u32> = BTreeSet::new();
-    // Points slid along edges away from the strips (fan apexes).
-    let mut beyond: BTreeSet<u32> = BTreeSet::new();
-    // Edge Bevel ends whose extra edges (no strip side) can't slide: where
-    // the end's profile crosses them, they end on it and the point goes
-    // (tester's report, 2026-11-24); see `crossing` below.
-    let mut across: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
-    let strips_at = |v: u32| selected.iter().filter(|&&(a, b)| a == v || b == v).count();
-    // Mitred meeting points (Edge Bevel; the tester's L-shape, 2026-11-24).
-    // Going around a point, where two or more unselected edges lie between
-    // two selected edges (a corner whose surrounding polygons are split),
-    // the two strips' sides meet at one point: each side its strip's width
-    // from its edge in its own outer polygon, where they cross. Every edge
-    // between them ends there, as a real bevel's corner does. (One
-    // unselected edge between them still slides along it, Loop Slide.)
-    // Before, each such edge took its own slid point, so the two strips
-    // never met and their corner was left as a hole closed by one polygon.
-    // Corner Pattern None keeps the two slid points instead and rounds the
-    // outline between them (below).
+    }
+    /// EBC-B3-06: a point on an open border keeps its border open.
+    fn on_border(&self, v: u32) -> bool {
+        let corners = &self.corners;
+        let mut count: BTreeMap<u32, u32> = BTreeMap::new();
+        for c in &corners[&v] {
+            *count.entry(c.prev).or_default() += 1;
+            *count.entry(c.next).or_default() += 1;
+        }
+        count.values().any(|&n| n == 1)
+    }
+}
+
+/// What a bevel has built so far.
+struct Build {
+    out: Mesh,
+    /// How each new point was made.
+    defs: BTreeMap<u32, Def>,
+    /// Points on unselected edges, by (touched point, far point).
+    on_edge: BTreeMap<(u32, u32), u32>,
+    /// Points at corners between two selected edges, by (polygon, point).
+    inside: BTreeMap<(usize, u32), u32>,
+    /// Touched points Edge Chamfer keeps, on edges away from the strips.
+    kept: BTreeSet<u32>,
+    /// Points slid along edges away from the strips (fan apexes).
+    beyond: BTreeSet<u32>,
+    /// Edge Bevel ends whose extra edges (no strip side) can't slide: where
+    /// the end's profile crosses them, they end on it and the point goes
+    /// (tester's report, 2026-11-24); see `crossing`.
+    across: BTreeMap<u32, Vec<u32>>,
+    /// Corners opened around a cove (issue #220), by (polygon, point).
+    swept: BTreeMap<(usize, u32), (u32, u32)>,
+    /// Profile rows between two points, shared by pair.
+    row_cache: BTreeMap<(u32, u32), Vec<u32>>,
+    /// Strip ends: per (edge, end point), the F1-side point, the profile
+    /// rows and the F2-side point.
+    ends: BTreeMap<(u32, u32, u32), Vec<u32>>,
+    /// Points that end a rounded corner outline (Corner Pattern None).
+    arch_ends: BTreeSet<u32>,
+    /// End profiles extended by the extra edges crossing them.
+    ext_runs: Vec<Vec<u32>>,
+    /// Per rebuilt polygon, the source corner each new corner came from.
+    from_corner: BTreeMap<usize, Vec<usize>>,
+    /// New polygons with their homes (the source polygons they lie on).
+    new_faces: Vec<(Vec<u32>, Vec<usize>)>,
+    strip_edges: BTreeSet<(u32, u32)>,
+    through_corner: BTreeSet<(u32, u32)>,
+    /// Per strip polygon (the first new polygons): its edge and two sides.
+    strips: Vec<(u32, u32, usize, usize)>,
+}
+
+impl Build {
+    fn start(mesh: &Mesh) -> Self {
+        Build {
+            out: mesh.clone(),
+            defs: BTreeMap::new(),
+            on_edge: BTreeMap::new(),
+            inside: BTreeMap::new(),
+            kept: BTreeSet::new(),
+            beyond: BTreeSet::new(),
+            across: BTreeMap::new(),
+            swept: BTreeMap::new(),
+            row_cache: BTreeMap::new(),
+            ends: BTreeMap::new(),
+            arch_ends: BTreeSet::new(),
+            ext_runs: Vec::new(),
+            from_corner: BTreeMap::new(),
+            new_faces: Vec::new(),
+            strip_edges: BTreeSet::new(),
+            through_corner: BTreeSet::new(),
+            strips: Vec::new(),
+        }
+    }
+}
+
+/// Add a point to the mesh being built.
+fn push_point(out: &mut Mesh, q: DVec3) -> Result<u32> {
+    let i = u32::try_from(out.vertices.len()).map_err(|_| "Mesh point budget exceeded")?;
+    out.vertices.push(q);
+    Ok(i)
+}
+
+/// Mitred meeting points (Edge Bevel; the tester's L-shape, 2026-11-24).
+/// Going around a point, where two or more unselected edges lie between
+/// two selected edges (a corner whose surrounding polygons are split),
+/// the two strips' sides meet at one point: each side its strip's width
+/// from its edge in its own outer polygon, where they cross. Every edge
+/// between them ends there, as a real bevel's corner does.
+/// Before, each such edge took its own slid point, so the two strips
+/// never met and their corner was left as a hole closed by one polygon.
+/// Corner Pattern None keeps the two slid points instead and rounds the
+/// outline between them (below).
+fn mitre_points(facts: &Strips, build: &mut Build) -> Result<()> {
+    let width = facts.width;
+    let depth = facts.settings.depth;
+    let options = &facts.settings.options;
+    let touched = &facts.touched;
+    let corners = &facts.corners;
+    let chamfer = facts.shape.chamfer;
+    let is_sel = |a: u32, b: u32| facts.is_sel(a, b);
+    let p = |v: u32| facts.p(v);
+    let weight = |v: u32| facts.weight(v);
+    let factor_of = |v: u32, o: u32| facts.factor_of(v, o);
+    let strips_at = |v: u32| facts.strips_at(v);
+    let push = push_point;
+    let Build {
+        ref mut out,
+        ref mut defs,
+        ref mut on_edge,
+        ..
+    } = *build;
     if !chamfer && !options.corner.rounds_outline() {
-        for &v in &touched {
+        for &v in touched {
             if strips_at(v) < 2 {
                 continue;
             }
@@ -1443,7 +1882,7 @@ fn general_with(
                 if det.abs() < 1e-18 {
                     continue;
                 }
-                let id = push(&mut out, q)?;
+                let id = push(out, q)?;
                 defs.insert(
                     id,
                     Def::Inside {
@@ -1461,244 +1900,308 @@ fn general_with(
             }
         }
     }
-    for &v in &touched {
-        let fan = &corners[&v];
-        for c in fan {
+    Ok(())
+}
+
+/// The point on unselected edge (v, s): slid along it, at the even point
+/// between two strips, or left to the end profile or kept.
+fn slide_edge_point(facts: &Strips, build: &mut Build, v: u32, s: u32) -> Result<()> {
+    let width = facts.width;
+    let options = &facts.settings.options;
+    let touched = &facts.touched;
+    let chamfer = facts.shape.chamfer;
+    let parallel = facts.shape.parallel;
+    let fan_ends = facts.shape.fan_ends;
+    let is_sel = |a: u32, b: u32| facts.is_sel(a, b);
+    let p = |v: u32| facts.p(v);
+    let weight = |v: u32| facts.weight(v);
+    let factor_of = |v: u32, o: u32| facts.factor_of(v, o);
+    let mean_factor = |v: u32| facts.mean_factor(v);
+    let partner = |v: u32, s: u32| facts.partner(v, s);
+    let keep_end = |v: u32| facts.keep_end(v);
+    let even_point = |v: u32, s: u32| facts.even_point(v, s);
+    let strips_at = |v: u32| facts.strips_at(v);
+    let past_end = || facts.past_end();
+    let push = push_point;
+    let Build {
+        ref mut out,
+        ref mut defs,
+        ref mut on_edge,
+        ref mut kept,
+        ref mut beyond,
+        ref mut across,
+        ..
+    } = *build;
+    if is_sel(v, s) || on_edge.contains_key(&(v, s)) {
+        return Ok(());
+    }
+    let along = p(s) - p(v);
+    let len = along.length();
+    let dir = along / len;
+    // EB-CB-02 (measured 2026-12-03): an unbevelled edge between
+    // two bevelled ones keeps its line, its point sliding the
+    // Inset along it like any side point. Only an edge running
+    // within 15° of its strip's edge (the tester's rounded hole:
+    // the rim's edge carries on to the old corner) gives the
+    // strip no width to slide along, and an edge whose far point
+    // was pushed out of the way bends to the bevel (the tester,
+    // 2026-11-24: "the bevel comes first"); those take the point
+    // where the two strips' sides meet. So does an edge too short to
+    // slide the Inset along (provisional, EBC-Q-CB1), so a wide bevel
+    // still works where it did before.
+    let in_line = || {
+        partner(v, s).is_some_and(|o| {
+            let axis = (p(o) - p(v)).normalize_or_zero();
+            dir.cross(axis).length() < IN_LINE_DEGREES.to_radians().sin()
+        })
+    };
+    let runs_off =
+        || partner(v, s).is_some_and(|o| width * weight(v) * factor_of(v, o) >= len - 1e-9);
+    if !chamfer
+        && (in_line() || facts.moved.contains(&s) || runs_off())
+        && let Some((q, def)) = even_point(v, s)
+    {
+        let id = push(out, q)?;
+        defs.insert(id, def);
+        on_edge.insert((v, s), id);
+        return Ok(());
+    }
+    let partner = partner(v, s);
+    let distance = match partner {
+        // Chamfer keeps the strip parallel to the selected edge
+        // in this polygon.
+        Some(o) if parallel => {
+            let axis = (p(o) - p(v)).normalize_or_zero();
+            width * weight(v) * factor_of(v, o) / dir.cross(axis).length().max(1e-9)
+        }
+        Some(o) => width * weight(v) * factor_of(v, o),
+        // An Edge Bevel strip's single end whose extra edges lie
+        // across its end profile (the cap side): decided once
+        // the profile exists.
+        None if !chamfer && keep_end(v) && strips_at(v) == 1 => {
+            across.entry(v).or_default().push(s);
+            return Ok(());
+        }
+        // Sliding the end point along an edge away from the
+        // strips is only allowed where the polygons it slides
+        // over face the strip's way (the measured grid cases,
+        // UVN-T-01 / EBC-B3-06; EBC-Q11). At a sharp fold the
+        // point stays put instead (N08).
+        None if (chamfer && !fan_ends) || keep_end(v) => {
+            kept.insert(v);
+            return Ok(());
+        }
+        None => width * weight(v) * mean_factor(v),
+    };
+    let distance = if options.stop_at_edge && distance >= len - 1e-9 {
+        if !options.auto_weld || touched.contains(&s) {
+            return Err(past_end());
+        }
+        len
+    } else {
+        distance
+    };
+    let id = push(out, p(v) + dir * distance)?;
+    defs.insert(
+        id,
+        Def::Edge {
+            v,
+            s,
+            t: distance / len,
+        },
+    );
+    on_edge.insert((v, s), id);
+    if partner.is_none() {
+        beyond.insert(id);
+    }
+    Ok(())
+}
+
+/// The point inside polygon corner `c` at `v`, between two selected edges.
+fn inside_corner_point(facts: &Strips, build: &mut Build, v: u32, c: &Corner) -> Result<()> {
+    let mesh = facts.mesh;
+    let width = facts.width;
+    let options = &facts.settings.options;
+    let corners = &facts.corners;
+    let stuck = &facts.stuck;
+    let chamfer = facts.shape.chamfer;
+    let parallel = facts.shape.parallel;
+    let is_sel = |a: u32, b: u32| facts.is_sel(a, b);
+    let p = |v: u32| facts.p(v);
+    let weight = |v: u32| facts.weight(v);
+    let factor_of = |v: u32, o: u32| facts.factor_of(v, o);
+    let strips_at = |v: u32| facts.strips_at(v);
+    let past_end = || facts.past_end();
+    let push = push_point;
+    let Build {
+        ref mut out,
+        ref mut defs,
+        ref mut inside,
+        ..
+    } = *build;
+    let (a, b) = (p(c.prev) - p(v), p(c.next) - p(v));
+    let (la, lb) = (a.length(), b.length());
+    let (ua, ub) = (a / la, b / lb);
+    let base = width * weight(v) * (factor_of(v, c.prev) + factor_of(v, c.next)) * 0.5;
+    // Each side line is `base` from its edge, toward the
+    // polygon's inside (left of the edge as the polygon runs);
+    // where the corner bends the other way (wider than 180°
+    // inside the polygon, as along a rounded rim seen from the
+    // top), the point still goes to the polygon's side.
+    let normal = newell(mesh, c.face);
+    let (na, nb) = (ua.cross(normal), normal.cross(ub));
+    // EB-FOLD-03 (measured 2026-12-02; EBC-RND1-01): Edge Bevel's
+    // point moves along the corner's bisector, into the polygon,
+    // by the width × max(1, 2·sin(t/2)) for the turn t between
+    // the two edges (|ua + ub| = 2·|cos(φ/2)| for the polygon's
+    // corner angle φ), convex or concave alike. So a square turn
+    // keeps the full width from both edges, a gentler one is a
+    // little narrower (60°: 87%), and a corner turning less than
+    // 60° moves exactly the width.
+    let offset = if chamfer && !parallel {
+        (ua + ub) * base
+    } else if !chamfer {
+        let into = (na + nb).normalize_or_zero();
+        into * (base * (ua + ub).length().max(1.))
+    } else {
+        // Edge Chamfer's Parallel: where the strip's two sides cross.
+        let cos = na.dot(nb);
+        if cos > -1. + 1e-9 {
+            (na + nb) * (base / (1. + cos))
+        } else {
+            DVec3::ZERO
+        }
+    };
+    // Where the polygon is too thin for the width (the sliver
+    // between a rounded hole corner and the old square corner),
+    // the point would land outside it and the polygon would
+    // flip. The bevel keeps its width (the polygon's other point
+    // was pushed out of the way, and its edges bend to even
+    // points), unless that point ran out of edge: then it slides
+    // toward the polygon's points off the strips, at most half
+    // way.
+    let keep = !mesh.faces[c.face]
+        .vertices
+        .iter()
+        .any(|x| stuck.contains(x));
+    let offset = if chamfer || keep || within(mesh, c.face, p(v) + offset, normal) {
+        offset
+    } else {
+        let off: Vec<DVec3> = mesh.faces[c.face]
+            .vertices
+            .iter()
+            .filter(|&&x| strips_at(x) == 0)
+            .map(|&x| p(x))
+            .collect();
+        if off.is_empty() {
+            offset * 0.5 * ray_room(mesh, c.face, v, offset, normal).min(1.)
+        } else {
+            let target = off.iter().sum::<DVec3>() / off.len() as f64;
+            let to = target - p(v);
+            to * (base / to.length().max(1e-12)).min(0.5)
+        }
+    };
+    // The offset along each edge (negative on a corner that
+    // bends the other way; zero when the edges are in line).
+    let k = ua.dot(ub);
+    let (sa, sb) = if 1. - k * k > 1e-9 {
+        (
+            (offset.dot(ua) - offset.dot(ub) * k) / (1. - k * k),
+            (offset.dot(ub) - offset.dot(ua) * k) / (1. - k * k),
+        )
+    } else {
+        (0., 0.)
+    };
+    // A corner point has no point to stop on. It passes an
+    // edge's far end when it lies beyond it both along that edge
+    // and in the edges' own frame: on a wide corner sa and sb
+    // are much longer than the distance along the edge (the
+    // tester's BevelStuck scene, 2026-11-25, refused a 158°
+    // corner at a third of the edge's length), on a sharp one
+    // shorter.
+    // Where the edge's far end is such a corner point too, in
+    // the same polygon, the two close together instead (see
+    // `collapse_rounds`).
+    let corner_too = |o: u32| {
+        corners[&o]
+            .iter()
+            .any(|d| d.face == c.face && is_sel(o, d.prev) && is_sel(o, d.next))
+    };
+    let past = |s: f64, u: DVec3, l: f64, o: u32| {
+        s.min(offset.dot(u)) >= l - 1e-9 && (chamfer || !corner_too(o))
+    };
+    if options.stop_at_edge && (past(sa, ua, la, c.prev) || past(sb, ub, lb, c.next)) {
+        return Err(past_end());
+    }
+    let id = push(out, p(v) + offset)?;
+    defs.insert(
+        id,
+        Def::Inside {
+            face: c.face,
+            v,
+            a: c.prev,
+            b: c.next,
+            ta: sa / la,
+            tb: sb / lb,
+        },
+    );
+    inside.insert((c.face, v), id);
+    Ok(())
+}
+
+/// The new points around every touched point: on its unselected edges and
+/// inside its corners between two selected edges.
+fn slid_points(facts: &Strips, build: &mut Build) -> Result<()> {
+    for &v in &facts.touched {
+        for c in &facts.corners[&v] {
             for s in [c.next, c.prev] {
-                if is_sel(v, s) || on_edge.contains_key(&(v, s)) {
-                    continue;
-                }
-                let along = p(s) - p(v);
-                let len = along.length();
-                let dir = along / len;
-                // Loop Slide off: an unbevelled edge between two bevelled
-                // ones ends where the two strips' sides meet instead of
-                // sliding along it, so the width is even and it bends.
-                // With Loop Slide on too, an edge running within 15° of its
-                // strip's edge (the tester's rounded hole: the rim's edge
-                // carries on to the old corner) gives the strip no width to
-                // slide along, so it takes the even point there.
-                let in_line = || {
-                    partner(v, s).is_some_and(|o| {
-                        let axis = (p(o) - p(v)).normalize_or_zero();
-                        dir.cross(axis).length() < 15f64.to_radians().sin()
-                    })
-                };
-                if !chamfer
-                    && (!options.loop_slide || in_line())
-                    && let Some((q, def)) = even_point(v, s)
-                {
-                    let id = push(&mut out, q)?;
-                    defs.insert(id, def);
-                    on_edge.insert((v, s), id);
-                    continue;
-                }
-                let partner = partner(v, s);
-                let distance = match partner {
-                    // Chamfer keeps the strip parallel to the selected edge
-                    // in this polygon.
-                    Some(o) if parallel => {
-                        let axis = (p(o) - p(v)).normalize_or_zero();
-                        width * weight(v) * factor_of(v, o) / dir.cross(axis).length().max(1e-9)
-                    }
-                    Some(o) => width * weight(v) * factor_of(v, o),
-                    // An Edge Bevel strip's single end whose extra edges lie
-                    // across its end profile (the cap side): decided once
-                    // the profile exists.
-                    None if !chamfer && keep_end(v) && strips_at(v) == 1 => {
-                        across.entry(v).or_default().push(s);
-                        continue;
-                    }
-                    // Sliding the end point along an edge away from the
-                    // strips is only allowed where the polygons it slides
-                    // over face the strip's way (the measured grid cases,
-                    // UVN-T-01 / EBC-B3-06; EBC-Q11). At a sharp fold the
-                    // point stays put instead (N08).
-                    None if (chamfer && !fan_ends) || keep_end(v) => {
-                        kept.insert(v);
-                        continue;
-                    }
-                    None => width * weight(v) * mean_factor(v),
-                };
-                let distance = if options.stop_at_edge && distance >= len - 1e-9 {
-                    if !options.auto_weld || touched.contains(&s) {
-                        return Err(past_end());
-                    }
-                    len
-                } else {
-                    distance
-                };
-                let id = push(&mut out, p(v) + dir * distance)?;
-                defs.insert(
-                    id,
-                    Def::Edge {
-                        v,
-                        s,
-                        t: distance / len,
-                    },
-                );
-                on_edge.insert((v, s), id);
-                if partner.is_none() {
-                    beyond.insert(id);
-                }
+                slide_edge_point(facts, build, v, s)?;
             }
-            if is_sel(v, c.prev) && is_sel(v, c.next) {
-                let (a, b) = (p(c.prev) - p(v), p(c.next) - p(v));
-                let (la, lb) = (a.length(), b.length());
-                let (ua, ub) = (a / la, b / lb);
-                let base = width * weight(v) * (factor_of(v, c.prev) + factor_of(v, c.next)) * 0.5;
-                // Edge Bevel (the tester's report, 2026-11-24: a chain that
-                // bends 45° twice narrowed and kinked): the point is where
-                // the strip's two sides cross, a full width from both
-                // edges, so the strip keeps its width through the bend
-                // (the same as before on square corners). Sliding the
-                // width along both edges left it ~70% wide at 135°. On
-                // very sharp corners it stays within three widths.
-                // The tester's rounded hole (2026-11-24): where the corner
-                // bends the other way (wider than 180° inside the polygon,
-                // as along a rounded rim seen from the top), the point goes
-                // to the polygon's side of both edges, not across them.
-                // Each side line is `base` from its edge, toward the
-                // polygon's inside (left of the edge as the polygon runs).
-                let normal = newell(mesh, c.face);
-                let (na, nb) = (ua.cross(normal), normal.cross(ub));
-                // EBC-B3-03 (measured; 2026-11-26 fix): with Loop Slide on,
-                // a corner where the polygon bends less than 180° slides the
-                // width along both edges, as measured, so the strip narrows
-                // at the bend. Loop Slide off keeps the full width (above).
-                // EBC-Q-RND1 (answered 2026-11-28): the sum is |ua + ub| =
-                // 2·cos(φ/2) Insets along the bisector for the polygon's
-                // corner angle φ, floored at one Inset, so corners wider
-                // than 120° (a many-sided cap's rim) move exactly the Inset,
-                // as the wall side does, and their profiles are round.
-                let convex = (ua + ub).dot(na + nb) > 1e-12;
-                let offset = if chamfer && !parallel {
-                    (ua + ub) * base
-                } else if !chamfer && options.loop_slide && convex {
-                    let sum = ua + ub;
-                    sum * (base * (1. / sum.length().max(1e-12)).max(1.))
-                } else {
-                    let cos = na.dot(nb);
-                    let d = if cos > -1. + 1e-9 {
-                        (na + nb) * (base / (1. + cos))
-                    } else {
-                        DVec3::ZERO
-                    };
-                    let most = 3. * base;
-                    if !chamfer && d.length() > most {
-                        d * (most / d.length())
-                    } else {
-                        d
-                    }
-                };
-                // Where the polygon is too thin for the width (the sliver
-                // between a rounded hole corner and the old square corner),
-                // the point would land outside it and the polygon would
-                // flip. It slides toward the polygon's points off the
-                // strips instead, as Loop Slide does along an edge, at most
-                // half way.
-                // With Loop Slide off the bevel keeps its width (the
-                // polygon's other point was pushed out of the way, and its
-                // edges bend to even points), unless that point ran out of
-                // edge.
-                let keep = !options.loop_slide
-                    && !mesh.faces[c.face]
-                        .vertices
-                        .iter()
-                        .any(|x| stuck.contains(x));
-                let offset = if chamfer || keep || within(mesh, c.face, p(v) + offset, normal) {
-                    offset
-                } else {
-                    let off: Vec<DVec3> = mesh.faces[c.face]
-                        .vertices
-                        .iter()
-                        .filter(|&&x| strips_at(x) == 0)
-                        .map(|&x| p(x))
-                        .collect();
-                    if off.is_empty() {
-                        offset * 0.5 * ray_room(mesh, c.face, v, offset, normal).min(1.)
-                    } else {
-                        let target = off.iter().sum::<DVec3>() / off.len() as f64;
-                        let to = target - p(v);
-                        to * (base / to.length().max(1e-12)).min(0.5)
-                    }
-                };
-                // The offset along each edge (negative on a corner that
-                // bends the other way; zero when the edges are in line).
-                let k = ua.dot(ub);
-                let (sa, sb) = if 1. - k * k > 1e-9 {
-                    (
-                        (offset.dot(ua) - offset.dot(ub) * k) / (1. - k * k),
-                        (offset.dot(ub) - offset.dot(ua) * k) / (1. - k * k),
-                    )
-                } else {
-                    (0., 0.)
-                };
-                // A corner point has no point to stop on. It passes an
-                // edge's far end when it lies beyond it both along that edge
-                // and in the edges' own frame: on a wide corner sa and sb
-                // are much longer than the distance along the edge (the
-                // tester's BevelStuck scene, 2026-11-25, refused a 158°
-                // corner at a third of the edge's length), on a sharp one
-                // shorter.
-                // Where the edge's far end is such a corner point too, in
-                // the same polygon, the two close together instead (see
-                // `collapse_rounds`).
-                let corner_too = |o: u32| {
-                    corners[&o]
-                        .iter()
-                        .any(|d| d.face == c.face && is_sel(o, d.prev) && is_sel(o, d.next))
-                };
-                let past = |s: f64, u: DVec3, l: f64, o: u32| {
-                    s.min(offset.dot(u)) >= l - 1e-9 && (chamfer || !corner_too(o))
-                };
-                if options.stop_at_edge && (past(sa, ua, la, c.prev) || past(sb, ub, lb, c.next)) {
-                    return Err(past_end());
-                }
-                let id = push(&mut out, p(v) + offset)?;
-                defs.insert(
-                    id,
-                    Def::Inside {
-                        face: c.face,
-                        v,
-                        a: c.prev,
-                        b: c.next,
-                        ta: sa / la,
-                        tb: sb / lb,
-                    },
-                );
-                inside.insert((c.face, v), id);
+            if facts.is_sel(v, c.prev) && facts.is_sel(v, c.next) {
+                inside_corner_point(facts, build, v, c)?;
             }
         }
     }
-    // Inside a small round (the tester's BevelStuck scene, 2026-11-25:
-    // rounds about 0.025 across on a hole's rim), a width past the round's
-    // radius takes the strip's side past itself: neighbouring corner points
-    // pass each other and the polygon crosses itself (it then drew over the
-    // hole). As an offset outline does, the edges whose side has turned
-    // back vanish and their neighbours' side lines meet instead: the round
-    // closes to a point.
-    // The closed rounds' points are welded into one at the end.
-    let closed = if chamfer {
-        Vec::new()
-    } else {
-        collapse_rounds(mesh, &is_sel, &inside, &mut out, &mut defs)
-    };
-    // Issue #220 (a stepped block, Round, the end face's outline and the
-    // long edges across the width all bevelled): where a polygon's inside
-    // corner turns between two strips (the end face at an inside step) and
-    // a third strip runs between them on the other side (the inside step's
-    // cove), the two strips' sides used to meet at one mitre point while
-    // their other sides stayed a cove's width apart, so each strip's end
-    // ran slantwise and the rounds pinched to a point at the corner. Here
-    // the polygon's corner opens into two points, each straight across its
-    // strip from the strip's other side, with a round between them about
-    // the old mitre point (tangent to both strips' sides, the cove's
-    // outline offset by the width): the strips sweep around the cove as
-    // one even band and the corner fills as a grid. A corner where the
-    // strips' other sides already meet (the end face's outline alone, a
-    // picture frame's mitre) or that turns outward is left as it was.
-    let mut swept: BTreeMap<(usize, u32), (u32, u32)> = BTreeMap::new();
+    Ok(())
+}
+
+/// Issue #220 (a stepped block, Round, the end face's outline and the
+/// long edges across the width all bevelled): where a polygon's inside
+/// corner turns between two strips (the end face at an inside step) and
+/// a third strip runs between them on the other side (the inside step's
+/// cove), the two strips' sides used to meet at one mitre point while
+/// their other sides stayed a cove's width apart, so each strip's end
+/// ran slantwise and the rounds pinched to a point at the corner. Here
+/// the polygon's corner opens into two points, each straight across its
+/// strip from the strip's other side, with a round between them about
+/// the old mitre point (tangent to both strips' sides, the cove's
+/// outline offset by the width): the strips sweep around the cove as
+/// one even band and the corner fills as a grid. A corner where the
+/// strips' other sides already meet (the end face's outline alone, a
+/// picture frame's mitre) or that turns outward is left as it was.
+fn sweep_coves(facts: &Strips, build: &mut Build) -> Result<()> {
+    let mesh = facts.mesh;
+    let width = facts.width;
+    let depth = facts.settings.depth;
+    let corners = &facts.corners;
+    let face_of = &facts.face_of;
+    let chamfer = facts.shape.chamfer;
+    let square = facts.shape.square;
+    let rows = facts.shape.rows;
+    let shaped = &facts.shape.shaped;
+    let is_sel = |a: u32, b: u32| facts.is_sel(a, b);
+    let p = |v: u32| facts.p(v);
+    let strips_at = |v: u32| facts.strips_at(v);
+    let push = push_point;
+    let Build {
+        ref mut out,
+        ref mut defs,
+        ref mut swept,
+        ref mut row_cache,
+        ref inside,
+        ref on_edge,
+        ..
+    } = *build;
     let mut swept_rows: Vec<((u32, u32), Vec<u32>)> = Vec::new();
     if !chamfer && !square && shaped.is_none() {
         let keys: Vec<(usize, u32)> = inside.keys().copied().collect();
@@ -1779,14 +2282,14 @@ fn general_with(
             };
             out.vertices[id as usize] = qa;
             defs.insert(id, frame(qa));
-            let id_b = push(&mut out, qb)?;
+            let id_b = push(out, qb)?;
             defs.insert(id_b, frame(qb));
             let mut ids = Vec::new();
             for (k, q) in profile(mitre, qa, qb, rows, depth, false, None)
                 .into_iter()
                 .enumerate()
             {
-                let r = push(&mut out, q)?;
+                let r = push(out, q)?;
                 defs.insert(
                     r,
                     Def::Row {
@@ -1801,35 +2304,64 @@ fn general_with(
             swept_rows.push(((id, id_b), ids));
         }
     }
-    // The point a polygon corner at a touched point uses next to `edge_to`.
-    let corner_point = |c: &Corner, v: u32, toward: u32| -> u32 {
-        if is_sel(v, c.prev) && is_sel(v, c.next) {
-            match swept.get(&(c.face, v)) {
-                Some(&(qa, _)) if toward == c.prev => qa,
-                Some(&(_, qb)) => qb,
-                None => inside[&(c.face, v)],
-            }
-        } else if is_sel(v, toward) {
-            let other = if toward == c.next { c.prev } else { c.next };
-            on_edge[&(v, other)]
-        } else {
-            on_edge[&(v, toward)]
+    row_cache.extend(swept_rows);
+    Ok(())
+}
+
+/// The point a polygon corner at a touched point uses next to `edge_to`.
+fn strip_corner_point(
+    facts: &Strips,
+    swept: &BTreeMap<(usize, u32), (u32, u32)>,
+    inside: &BTreeMap<(usize, u32), u32>,
+    on_edge: &BTreeMap<(u32, u32), u32>,
+    c: &Corner,
+    v: u32,
+    toward: u32,
+) -> u32 {
+    let is_sel = |a: u32, b: u32| facts.is_sel(a, b);
+    if is_sel(v, c.prev) && is_sel(v, c.next) {
+        match swept.get(&(c.face, v)) {
+            Some(&(qa, _)) if toward == c.prev => qa,
+            Some(&(_, qb)) => qb,
+            None => inside[&(c.face, v)],
         }
-    };
-    // Strip ends: at each end of a selected edge, the F1-side and F2-side
-    // points with the profile rows between them, shared by pair.
-    let mut row_cache: BTreeMap<(u32, u32), Vec<u32>> = swept_rows.into_iter().collect();
-    let mut ends: BTreeMap<(u32, u32, u32), Vec<u32>> = BTreeMap::new();
-    // Corner Pattern None (the tester's Maya picture, 2026-11-24): where two
-    // split lines run into a point between two strips, the outline between
-    // their two slid points is rounded around the old point, one segment
-    // per row, so the corner can be an even grid: the rows wrap across and
-    // the third strip's lines run straight up to that rounded outline. The
-    // polygon between the split lines takes the rounded points.
-    // No Mitering: the strips ending on a rounded outline end straight.
-    let mut arch_ends: BTreeSet<u32> = BTreeSet::new();
+    } else if is_sel(v, toward) {
+        let other = if toward == c.next { c.prev } else { c.next };
+        on_edge[&(v, other)]
+    } else {
+        on_edge[&(v, toward)]
+    }
+}
+
+/// Corner Pattern None (the tester's Maya picture, 2026-11-24): where two
+/// split lines run into a point between two strips, the outline between
+/// their two slid points is rounded around the old point, one segment
+/// per row, so the corner can be an even grid: the rows wrap across and
+/// the third strip's lines run straight up to that rounded outline. The
+/// polygon between the split lines takes the rounded points.
+/// No Mitering: the strips ending on a rounded outline end straight.
+fn arch_outlines(facts: &Strips, build: &mut Build) -> Result<()> {
+    let depth = facts.settings.depth;
+    let options = &facts.settings.options;
+    let touched = &facts.touched;
+    let corners = &facts.corners;
+    let chamfer = facts.shape.chamfer;
+    let square = facts.shape.square;
+    let rows = facts.shape.rows;
+    let is_sel = |a: u32, b: u32| facts.is_sel(a, b);
+    let p = |v: u32| facts.p(v);
+    let strips_at = |v: u32| facts.strips_at(v);
+    let push = push_point;
+    let Build {
+        ref mut out,
+        ref mut defs,
+        ref mut row_cache,
+        ref mut arch_ends,
+        ref on_edge,
+        ..
+    } = *build;
     if !chamfer && !square && options.corner.rounds_outline() && rows >= 2 {
-        for &v in &touched {
+        for &v in touched {
             if strips_at(v) < 2 {
                 continue;
             }
@@ -1870,7 +2402,7 @@ fn general_with(
                 let _ = depth;
                 let mut ids = Vec::new();
                 for (k, q) in arch.into_iter().enumerate() {
-                    let id = push(&mut out, q)?;
+                    let id = push(out, q)?;
                     defs.insert(
                         id,
                         Def::Row {
@@ -1886,6 +2418,38 @@ fn general_with(
             }
         }
     }
+    Ok(())
+}
+
+/// Strip ends: at each end of a selected edge, the F1-side and F2-side
+/// points with the profile rows between them, shared by pair.
+fn strip_ends(facts: &Strips, build: &mut Build) -> Result<()> {
+    let selected = facts.selected;
+    let depth = facts.settings.depth;
+    let options = &facts.settings.options;
+    let corners = &facts.corners;
+    let chamfer = facts.shape.chamfer;
+    let face_of = &facts.face_of;
+    let square = facts.shape.square;
+    let rows = facts.shape.rows;
+    let shaped = &facts.shape.shaped;
+    let is_sel = |a: u32, b: u32| facts.is_sel(a, b);
+    let p = |v: u32| facts.p(v);
+    let push = push_point;
+    let Build {
+        ref mut out,
+        ref mut defs,
+        ref mut row_cache,
+        ref mut ends,
+        ref swept,
+        ref inside,
+        ref on_edge,
+        ref arch_ends,
+        ..
+    } = *build;
+    let corner_point = |c: &Corner, v: u32, toward: u32| {
+        strip_corner_point(facts, swept, inside, on_edge, c, v, toward)
+    };
     for &(x, y) in selected {
         let f1 = face_of[&(x, y)];
         let f2 = face_of[&(y, x)];
@@ -1909,7 +2473,6 @@ fn general_with(
             } else {
                 let mut ids = Vec::new();
                 let (a, b) = (out.vertices[q1 as usize], out.vertices[q2 as usize]);
-                let corner = profile_corner(p(v), p(other), a, b, !chamfer && options.loop_slide);
                 // No Mitering (the tester's report, 2026-11-24: straight was
                 // good but flat): a strip ending on a rounded outline keeps
                 // its round, but in the upright plane through its two end
@@ -1934,17 +2497,25 @@ fn general_with(
                         Some(tp + e * (s - tp).dot(e))
                     })
                     .flatten();
-                let points = profile(
-                    upright.unwrap_or(corner),
-                    a,
-                    b,
+                let shape = RowShape {
                     rows,
                     depth,
                     square,
-                    shaped.as_deref(),
-                );
+                    shaped: shaped.as_deref(),
+                    // Edge Bevel's ends turn about the old point
+                    // (EBC-Q-RND1); where the strip turns a corner its
+                    // rows are mitred first (EB-FOLD-01).
+                    at_point: !chamfer,
+                    in_cap: false,
+                };
+                let turn = turn_partner(&corners[&v], other, |s| is_sel(v, s)).map(p);
+                let shape = RowShape {
+                    in_cap: !chamfer && turn.is_none() && end_in_cap(facts, v, (f1, f2), (a, b)),
+                    ..shape
+                };
+                let points = end_rows(p(v), p(other), turn, (a, b), upright, &shape);
                 for (k, q) in points.into_iter().enumerate() {
-                    let id = push(&mut out, q)?;
+                    let id = push(out, q)?;
                     defs.insert(
                         id,
                         Def::Row {
@@ -1964,17 +2535,33 @@ fn general_with(
             ends.insert((x, y, v), run);
         }
     }
-    // Extra edges into a strip's end (tester's report, 2026-11-24: the tip
-    // of a shape whose top was split into triangles). At an end where more
-    // polygons meet than the strip's two sides and one end polygon, the
-    // edges between them used to keep the old point (N08's kept point), so
-    // those polygons still reached it: spikes. The end's profile runs
-    // across them instead, so each such edge ends where it crosses the
-    // profile, the polygons between share the profile, and the point goes.
-    // If any of the point's extra edges misses the profile (too short, or
-    // leaving the surface), the point is kept as before.
-    let mut ext_runs: Vec<Vec<u32>> = Vec::new();
-    for (&v, edges) in &across {
+    Ok(())
+}
+
+/// Extra edges into a strip's end (tester's report, 2026-11-24: the tip
+/// of a shape whose top was split into triangles). At an end where more
+/// polygons meet than the strip's two sides and one end polygon, the
+/// edges between them used to keep the old point (N08's kept point), so
+/// those polygons still reached it: spikes. The end's profile runs
+/// across them instead, so each such edge ends where it crosses the
+/// profile, the polygons between share the profile, and the point goes.
+/// If any of the point's extra edges misses the profile (too short, or
+/// leaving the surface), the point is kept as before, unless keeping it
+/// would fold the end under a cap (`slide_under_cap`).
+fn extra_edge_crossings(facts: &Strips, build: &mut Build) -> Result<()> {
+    let p = |v: u32| facts.p(v);
+    let push = push_point;
+    let Build {
+        ref mut out,
+        ref mut defs,
+        ref mut on_edge,
+        ref mut kept,
+        ref mut ext_runs,
+        ref ends,
+        ref across,
+        ..
+    } = *build;
+    for (&v, edges) in across.iter() {
         let Some(run) = ends.iter().find(|(k, _)| k.2 == v).map(|(_, r)| r.clone()) else {
             kept.insert(v);
             continue;
@@ -1985,7 +2572,18 @@ fn general_with(
             .map(|&s| crossing(p(v), p(s), &line).map(|(seg, u, t)| (s, seg, u, t)))
             .collect();
         let Some(mut hits) = hits else {
-            kept.insert(v);
+            if slides_under_cap(facts) && folds_under(facts, out, on_edge, v, &run) {
+                slide_under_cap(facts, out, defs, on_edge, v, edges)?;
+            } else if let Some(through) = row_through_point(out, &run, p(v)) {
+                // EBS-10: Square and Sharp rows run through the original
+                // edge, so the end's middle point is the old point itself.
+                // The extra edges end on it and nothing is left to close.
+                for &s in edges {
+                    on_edge.entry((v, s)).or_insert(through);
+                }
+            } else {
+                kept.insert(v);
+            }
             continue;
         };
         hits.sort_by(|a, b| (a.1, a.2).partial_cmp(&(b.1, b.2)).unwrap());
@@ -1997,7 +2595,7 @@ fn general_with(
                 } else if u >= 1. - CROSS_SNAP {
                     run[seg + 1]
                 } else {
-                    let id = push(&mut out, p(v) + (p(s) - p(v)) * t)?;
+                    let id = push(out, p(v) + (p(s) - p(v)) * t)?;
                     defs.insert(id, Def::Edge { v, s, t });
                     ext.push(id);
                     id
@@ -2009,41 +2607,173 @@ fn general_with(
         ext.dedup();
         ext_runs.push(ext);
     }
-    // The points of an extended end profile strictly between `a` and `b`,
-    // in that order (none when no extended profile holds both).
-    let ext_between = |a: u32, b: u32| -> Vec<u32> {
-        ext_runs
+    Ok(())
+}
+
+/// Jason's report (2026-12-02) and its reference (EBS-01..06): a side edge
+/// of a box whose top was bevelled into a sloped cap. The cap's slope
+/// corner edge runs up from the strip's end point and misses the end
+/// profile. Keeping the point there and closing the gap with a polygon
+/// folds it under the cap (a flat polygon facing down, seen as a dark
+/// notch). Whether it would: the triangle from the point to the end's two
+/// side points, wound against the cap polygon holding the first side
+/// edge, faces away from the cap polygons around the point.
+fn folds_under(
+    facts: &Strips,
+    out: &Mesh,
+    on_edge: &BTreeMap<(u32, u32), u32>,
+    v: u32,
+    run: &[u32],
+) -> bool {
+    let Some(&(x, y)) = facts.selected.iter().find(|&&(a, b)| a == v || b == v) else {
+        return false;
+    };
+    let sides = [facts.face_of[&(x, y)], facts.face_of[&(y, x)]];
+    let caps = || {
+        facts.corners[&v]
             .iter()
-            .find_map(|run| {
-                let ia = run.iter().position(|&x| x == a)?;
-                let ib = run.iter().position(|&x| x == b)?;
-                Some(if ia < ib {
-                    run[ia + 1..ib].to_vec()
-                } else {
-                    run[ib + 1..ia].iter().rev().copied().collect()
-                })
-            })
-            .unwrap_or_default()
+            .filter(|c| !sides.contains(&c.face))
     };
-    // Profile between two points around a touched point, if they end a strip.
-    let between = |a: u32, b: u32| -> Vec<u32> {
-        if !profile_in_ends {
-            return Vec::new();
+    let cap: DVec3 = caps().map(|c| newell(facts.mesh, c.face)).sum();
+    // run[0] lies on side edge (v, s); a cap polygon running s → v runs
+    // run[0] → v once rebuilt, so the fill runs v → run[0].
+    let s0 = on_edge
+        .iter()
+        .find(|&(&(a, _), &id)| a == v && id == run[0])
+        .map(|(&(_, s), _)| s);
+    // Only the end's two side points set which way the gap faces (a row
+    // through the original edge, as Square's, lies on the point itself).
+    let (mut a, mut b) = (run[0], run[run.len() - 1]);
+    if !caps().any(|c| Some(c.prev) == s0) {
+        std::mem::swap(&mut a, &mut b);
+    }
+    let q = |id: u32| out.vertices[id as usize];
+    let fill = (q(a) - facts.p(v)).cross(q(b) - facts.p(v));
+    fill.dot(cap) < 0.
+}
+
+/// The point of an end profile's inner rows that sits on `at` (the old
+/// point), if one does: Square's and Sharp's middle row.
+fn row_through_point(out: &Mesh, run: &[u32], at: DVec3) -> Option<u32> {
+    let inner = run.get(1..run.len().saturating_sub(1))?;
+    inner
+        .iter()
+        .copied()
+        .find(|&id| out.vertices[id as usize].distance(at) <= ON_POINT)
+}
+
+/// How near a row point must be to the old point to count as on it (m);
+/// row points through the original edge are computed from it, so only
+/// rounding separates them.
+const ON_POINT: f64 = 1e-9;
+
+/// EBS-07: only a Round strip of one segment in Inset mode slides its end
+/// up under a cap (EBS-01..06). More segments and Width mode keep the old
+/// point and close the end with one flat polygon at the rim (EBS-08/09);
+/// Square and Sharp keep it and need no end polygon, their rows already
+/// meeting on it (EBS-10).
+fn slides_under_cap(facts: &Strips) -> bool {
+    let settings = facts.settings;
+    settings.rows == 1
+        && settings.options.shape == EdgeBevelShape::Round
+        && settings.options.mode == EdgeBevelMode::Inset
+}
+
+/// EBS-02: under a cap, each extra edge into the strip's end gets a point
+/// slid the strip's width along it (as an end point slides along its side
+/// edges), and the old point goes. The opening between the strip's end
+/// and those points is filled as usual (EBS-03: one triangle at one
+/// segment); the cap polygons take the new points (EBS-04).
+fn slide_under_cap(
+    facts: &Strips,
+    out: &mut Mesh,
+    defs: &mut BTreeMap<u32, Def>,
+    on_edge: &mut BTreeMap<(u32, u32), u32>,
+    v: u32,
+    edges: &[u32],
+) -> Result<()> {
+    let options = &facts.settings.options;
+    let distance = facts.width * facts.weight(v) * facts.mean_factor(v);
+    for &s in edges {
+        // `across` lists an edge once per cap polygon beside it.
+        if on_edge.contains_key(&(v, s)) {
+            continue;
         }
-        row_cache
-            .get(&(a, b))
-            .cloned()
-            .or_else(|| {
-                row_cache
-                    .get(&(b, a))
-                    .map(|r| r.iter().rev().copied().collect())
+        let len = facts.p(s).distance(facts.p(v));
+        let distance = if options.stop_at_edge && distance >= len - 1e-9 {
+            if !options.auto_weld || facts.touched.contains(&s) {
+                return Err(facts.past_end());
+            }
+            len
+        } else {
+            distance
+        };
+        let t = distance / len;
+        let id = push_point(out, facts.p(v) + (facts.p(s) - facts.p(v)) * t)?;
+        defs.insert(id, Def::Edge { v, s, t });
+        on_edge.insert((v, s), id);
+    }
+    Ok(())
+}
+
+/// The points of an extended end profile strictly between `a` and `b`,
+/// in that order (none when no extended profile holds both).
+fn ext_between(ext_runs: &[Vec<u32>], a: u32, b: u32) -> Vec<u32> {
+    ext_runs
+        .iter()
+        .find_map(|run| {
+            let ia = run.iter().position(|&x| x == a)?;
+            let ib = run.iter().position(|&x| x == b)?;
+            Some(if ia < ib {
+                run[ia + 1..ib].to_vec()
+            } else {
+                run[ib + 1..ia].iter().rev().copied().collect()
             })
-            .unwrap_or_else(|| ext_between(a, b))
-    };
-    // Rebuild every polygon around touched points. `from_corner` keeps, for
-    // each rebuilt polygon, the source corner each new corner came from, so
-    // corner normal maps follow.
-    let mut from_corner: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+        })
+        .unwrap_or_default()
+}
+
+/// Profile between two points around a touched point, if they end a strip.
+fn profile_between(
+    profile_in_ends: bool,
+    row_cache: &BTreeMap<(u32, u32), Vec<u32>>,
+    ext_runs: &[Vec<u32>],
+    a: u32,
+    b: u32,
+) -> Vec<u32> {
+    if !profile_in_ends {
+        return Vec::new();
+    }
+    row_cache
+        .get(&(a, b))
+        .cloned()
+        .or_else(|| {
+            row_cache
+                .get(&(b, a))
+                .map(|r| r.iter().rev().copied().collect())
+        })
+        .unwrap_or_else(|| ext_between(ext_runs, a, b))
+}
+
+/// Rebuild every polygon around touched points. `from_corner` keeps, for
+/// each rebuilt polygon, the source corner each new corner came from, so
+/// corner normal maps follow.
+fn rebuild_polygons(facts: &Strips, build: &mut Build) {
+    let mesh = facts.mesh;
+    let touched = &facts.touched;
+    let profile_in_ends = facts.shape.profile_in_ends;
+    let is_sel = |a: u32, b: u32| facts.is_sel(a, b);
+    let Build {
+        ref mut out,
+        ref mut from_corner,
+        ref on_edge,
+        ref inside,
+        ref swept,
+        ref row_cache,
+        ref ext_runs,
+        ..
+    } = *build;
+    let between = |a: u32, b: u32| profile_between(profile_in_ends, row_cache, ext_runs, a, b);
     for (fi, face) in mesh.faces.iter().enumerate() {
         let n = face.vertices.len();
         if !face.vertices.iter().any(|v| touched.contains(v)) {
@@ -2096,12 +2826,24 @@ fn general_with(
         sources.resize(cycle.len(), n - 1);
         out.faces[fi].vertices = cycle;
     }
-    // Strips, rows from the F1 side (first) to the F2 side.
-    let mut new_faces: Vec<(Vec<u32>, Vec<usize>)> = Vec::new();
-    let mut strip_edges = BTreeSet::new();
-    let mut through_corner = BTreeSet::new();
-    // Per strip polygon (the first new polygons): its edge and two sides.
-    let mut strips: Vec<(u32, u32, usize, usize)> = Vec::new();
+}
+
+/// Strips, rows from the F1 side (first) to the F2 side.
+fn strip_faces(facts: &Strips, build: &mut Build) {
+    let selected = facts.selected;
+    let face_of = &facts.face_of;
+    let square = facts.shape.square;
+    let rows = facts.shape.rows;
+    let Build {
+        ref mut new_faces,
+        ref mut strip_edges,
+        ref mut through_corner,
+        ref mut strips,
+        ref ends,
+        ref ext_runs,
+        ..
+    } = *build;
+    let ext_between = |a: u32, b: u32| ext_between(ext_runs, a, b);
     for &(x, y) in selected {
         let (f1, f2) = (face_of[&(x, y)], face_of[&(y, x)]);
         let (ra, rb) = (&ends[&(x, y, x)], &ends[&(x, y, y)]);
@@ -2122,29 +2864,47 @@ fn general_with(
             through_corner.insert(edge_key(ra[1], rb[1]));
         }
     }
-    // Close what is left open around each touched point: half-edges between
-    // its new points used once, reversed and chained.
+}
+
+/// Which touched point each new point belongs to.
+fn new_point_owners(build: &Build) -> BTreeMap<u32, u32> {
+    let Build {
+        on_edge,
+        inside,
+        swept,
+        row_cache,
+        kept,
+        ..
+    } = build;
     let mut local: BTreeMap<u32, u32> = BTreeMap::new();
-    for (&(v, _), &id) in &on_edge {
+    for (&(v, _), &id) in on_edge.iter() {
         local.insert(id, v);
     }
-    for (&(_, v), &id) in &inside {
+    for (&(_, v), &id) in inside.iter() {
         local.insert(id, v);
     }
-    for (&(_, v), &(_, id)) in &swept {
+    for (&(_, v), &(_, id)) in swept.iter() {
         local.insert(id, v);
     }
-    for (&(a, _), ids) in &row_cache {
+    for (&(a, _), ids) in row_cache.iter() {
         let v = local[&a];
         for &id in ids {
             local.insert(id, v);
         }
     }
-    for &v in &kept {
+    for &v in kept.iter() {
         local.insert(v, v);
     }
-    // Only half-edges between new points are read below, so only those
-    // are counted (a whole-mesh map here was most of a drag frame).
+    local
+}
+
+/// Only half-edges between new points are read below, so only those
+/// are counted (a whole-mesh map here was most of a drag frame).
+fn half_edge_uses(
+    out: &Mesh,
+    new_faces: &[(Vec<u32>, Vec<usize>)],
+    local: &BTreeMap<u32, u32>,
+) -> BTreeMap<(u32, u32), usize> {
     let mut used: BTreeMap<(u32, u32), usize> = BTreeMap::new();
     for f in out
         .faces
@@ -2159,18 +2919,204 @@ fn general_with(
             }
         }
     }
-    // EBC-B3-06: a point on an open border keeps its border open.
-    let on_border = |v: u32| {
-        let mut count: BTreeMap<u32, u32> = BTreeMap::new();
-        for c in &corners[&v] {
-            *count.entry(c.prev).or_default() += 1;
-            *count.entry(c.next).or_default() += 1;
+    used
+}
+
+fn is_row(defs: &BTreeMap<u32, Def>, id: &u32) -> bool {
+    matches!(defs.get(id), Some(Def::Row { .. }))
+}
+
+/// Fill a three-way corner's opening by the Corner Pattern (EBC-Q-CP1).
+fn fill_three_way(
+    facts: &Strips,
+    build: &mut Build,
+    v: u32,
+    layout_ring: &[u32],
+    n: usize,
+    homes: &[usize],
+) -> Result<()> {
+    let mesh = facts.mesh;
+    let options = &facts.settings.options;
+    let face_of = &facts.face_of;
+    let p = |v: u32| facts.p(v);
+    let Build {
+        ref mut out,
+        ref mut defs,
+        ref mut new_faces,
+        ref ends,
+        ..
+    } = *build;
+    // The pole: the strip corner across from the one strip
+    // whose edge turns the other way (the L's inner
+    // vertical edge among two outer top edges), else the
+    // first.
+    let convex: Vec<Option<bool>> = (0..3)
+        .map(|t| {
+            let (e0, e1) = (layout_ring[t * n], layout_ring[((t + 1) * n) % (3 * n)]);
+            ends.iter()
+                .find(|(key, run)| {
+                    key.2 == v
+                        && ((run[0] == e0 && run[run.len() - 1] == e1)
+                            || (run[0] == e1 && run[run.len() - 1] == e0))
+                })
+                .map(|(&(x, y, _), _)| {
+                    let f2 = &mesh.faces[face_of[&(y, x)]].vertices;
+                    let c2 = f2.iter().map(|&i| p(i)).sum::<DVec3>() / f2.len() as f64;
+                    (c2 - p(x)).dot(newell(mesh, face_of[&(x, y)])) < 0.
+                })
+        })
+        .collect();
+    let odd = (0..3).find(|&t| {
+        convex[t].is_some()
+            && (0..3)
+                .filter(|&u| u != t)
+                .all(|u| convex[u].is_some() && convex[u] != convex[t])
+    });
+    let pole = odd.map_or(0, |t| (t + 2) % 3);
+    if options.corner == CornerPattern::Patch {
+        // Maya's Patch on an inner corner: the same wide
+        // sides as Radial, filled with the measured grid.
+        if odd.is_some() && n.is_multiple_of(2) && widen_sides(layout_ring, n, pole, out, |_| 1.) {
+            corner_patch_wrapped(layout_ring, n, pole, out, defs, new_faces, homes)?;
+        } else {
+            corner_patch(layout_ring, n, None, out, defs, new_faces, homes)?;
         }
-        count.values().any(|&n| n == 1)
+    } else {
+        corner_fill(
+            layout_ring,
+            n,
+            pole,
+            odd.is_some(),
+            options.corner,
+            out,
+            defs,
+            new_faces,
+            homes,
+        )?;
+    }
+    Ok(())
+}
+
+/// Close one opening `ring` around touched point `v`: a patch of quads
+/// where strips with rows meet, a triangle fan at a fanned end, else one
+/// polygon.
+fn fill_opening(facts: &Strips, build: &mut Build, v: u32, mut ring: Vec<u32>) -> Result<()> {
+    let options = &facts.settings.options;
+    let corners = &facts.corners;
+    let chamfer = facts.shape.chamfer;
+    let square = facts.shape.square;
+    let rows = facts.shape.rows;
+    let fan_ends = facts.shape.fan_ends;
+    let push = push_point;
+    let Build {
+        ref mut out,
+        ref mut defs,
+        ref mut new_faces,
+        ref beyond,
+        ..
+    } = *build;
+    let homes: Vec<usize> = corners[&v].iter().map(|c| c.face).collect();
+    let n = rows as usize;
+    // EBC-J-05 / EBC-B3-04: where strips with two or more rows meet,
+    // a patch of quads. The opening runs strip corner, profile rows,
+    // strip corner… An unselected edge between two strips (a split
+    // line of the polygons around the point, the tester's L-shape,
+    // 2026-11-24) adds a second corner point there; such a run of
+    // corner points is laid out as one corner (their mean) and its
+    // points go back into the polygon that takes that corner.
+    // Before, such an opening was closed by one polygon whatever
+    // the Corner Pattern.
+    let layout = if n >= 2 && (!square || n == 2) {
+        corner_layout(&ring, n, |id| is_row(defs, id))
+    } else {
+        None
     };
-    let is_row =
-        |defs: &BTreeMap<u32, Def>, id: &u32| matches!(defs.get(id), Some(Def::Row { .. }));
-    for &v in &touched {
+    if let Some((ring, runs)) = layout {
+        // One stand-in point per run of corner points.
+        let mut layout_ring = ring.clone();
+        let mut stand_ins: Vec<(u32, Vec<u32>)> = Vec::new();
+        for (at, run) in runs.iter().rev() {
+            let w = 1. / run.len() as f64;
+            let comb: Comb = run.iter().map(|&id| (id, w)).collect();
+            let position = run
+                .iter()
+                .map(|&id| out.vertices[id as usize] * w)
+                .sum::<DVec3>();
+            let id = push(out, position)?;
+            defs.insert(id, Def::Blend(comb));
+            layout_ring.splice(*at..*at + run.len(), [id]);
+            stand_ins.push((id, run.clone()));
+        }
+        let first_new = new_faces.len();
+        // Corner Pattern (EBC-Q-CP1): Edge Bevel's other fills for a
+        // Round corner; Patch is the measured one below.
+        let three = layout_ring.len() == 3 * n && stand_ins.is_empty();
+        let four = layout_ring.len() == 4 * n && stand_ins.is_empty();
+        if !chamfer && !square && options.corner.rounds_outline() && four {
+            // None with its rounded outline: an even n × n grid.
+            corner_grid(&layout_ring, n, out, defs, new_faces, &homes)?;
+        } else if !chamfer
+            && !square
+            && three
+            && matches!(
+                options.corner,
+                CornerPattern::Radial
+                    | CornerPattern::Uniform
+                    | CornerPattern::Pinch
+                    | CornerPattern::Patch
+            )
+            && (options.corner != CornerPattern::Patch || stand_ins.is_empty())
+        {
+            fill_three_way(facts, build, v, &layout_ring, n, &homes)?;
+        } else {
+            // Square keeps the corner sharp: the patch meets at the
+            // original point (Depth ignored, EBS-03).
+            let center = square.then_some((v, 1.));
+            corner_patch(&layout_ring, n, center, out, defs, new_faces, &homes)?;
+            // Each stand-in's polygon takes its run's points instead,
+            // in the opening's order.
+            for (id, run) in &stand_ins {
+                for (face, _) in new_faces[first_new..].iter_mut() {
+                    let Some(i) = face.iter().position(|x| x == id) else {
+                        continue;
+                    };
+                    let before = face[(i + face.len() - 1) % face.len()];
+                    let ri = ring.iter().position(|x| *x == run[0]).unwrap_or(0);
+                    let ring_before = ring[(ri + ring.len() - 1) % ring.len()];
+                    let mut ids = run.clone();
+                    if before != ring_before {
+                        ids.reverse();
+                    }
+                    face.splice(i..=i, ids);
+                }
+            }
+        }
+        return Ok(());
+    }
+    if let Some(apex) = ring.iter().position(|id| beyond.contains(id))
+        && fan_ends
+        && ring.len() > 3
+    {
+        ring.rotate_left(apex);
+        for i in 1..ring.len() - 1 {
+            new_faces.push((vec![ring[0], ring[i], ring[i + 1]], homes.clone()));
+        }
+        return Ok(());
+    }
+    if ring.len() >= 3 && !flat_opening(out, &ring, new_faces) {
+        new_faces.push((ring, homes));
+    }
+    Ok(())
+}
+
+/// Close what is left open around each touched point: half-edges between
+/// its new points used once, reversed and chained.
+fn close_openings(facts: &Strips, build: &mut Build) -> Result<()> {
+    let what = facts.what;
+    let on_border = |v: u32| facts.on_border(v);
+    let local = new_point_owners(build);
+    let used = half_edge_uses(&build.out, &build.new_faces, &local);
+    for &v in &facts.touched {
         let mut next: BTreeMap<u32, u32> = BTreeMap::new();
         for (&(a, b), &count) in &used {
             if local.get(&a) == Some(&v)
@@ -2196,176 +3142,111 @@ fn general_with(
                     None => return Err(format!("{what} left an open gap at a point")),
                 }
             }
-            let homes: Vec<usize> = corners[&v].iter().map(|c| c.face).collect();
-            let n = rows as usize;
-            // EBC-J-05 / EBC-B3-04: where strips with two or more rows meet,
-            // a patch of quads. The opening runs strip corner, profile rows,
-            // strip corner… An unselected edge between two strips (a split
-            // line of the polygons around the point, the tester's L-shape,
-            // 2026-11-24) adds a second corner point there; such a run of
-            // corner points is laid out as one corner (their mean) and its
-            // points go back into the polygon that takes that corner.
-            // Before, such an opening was closed by one polygon whatever
-            // the Corner Pattern.
-            let layout = if n >= 2 && (!square || n == 2) {
-                corner_layout(&ring, n, |id| is_row(&defs, id))
-            } else {
-                None
-            };
-            if let Some((ring, runs)) = layout {
-                // One stand-in point per run of corner points.
-                let mut layout_ring = ring.clone();
-                let mut stand_ins: Vec<(u32, Vec<u32>)> = Vec::new();
-                for (at, run) in runs.iter().rev() {
-                    let w = 1. / run.len() as f64;
-                    let comb: Comb = run.iter().map(|&id| (id, w)).collect();
-                    let position = run
-                        .iter()
-                        .map(|&id| out.vertices[id as usize] * w)
-                        .sum::<DVec3>();
-                    let id = push(&mut out, position)?;
-                    defs.insert(id, Def::Blend(comb));
-                    layout_ring.splice(*at..*at + run.len(), [id]);
-                    stand_ins.push((id, run.clone()));
-                }
-                let first_new = new_faces.len();
-                // Corner Pattern (EBC-Q-CP1): Edge Bevel's other fills for a
-                // Round corner; Patch is the measured one below.
-                let three = layout_ring.len() == 3 * n && stand_ins.is_empty();
-                let four = layout_ring.len() == 4 * n && stand_ins.is_empty();
-                if !chamfer && !square && options.corner.rounds_outline() && four {
-                    // None with its rounded outline: an even n × n grid.
-                    corner_grid(&layout_ring, n, &mut out, &mut defs, &mut new_faces, &homes)?;
-                } else if !chamfer
-                    && !square
-                    && three
-                    && matches!(
-                        options.corner,
-                        CornerPattern::Radial
-                            | CornerPattern::Uniform
-                            | CornerPattern::Pinch
-                            | CornerPattern::Patch
-                    )
-                    && (options.corner != CornerPattern::Patch || stand_ins.is_empty())
-                {
-                    // The pole: the strip corner across from the one strip
-                    // whose edge turns the other way (the L's inner
-                    // vertical edge among two outer top edges), else the
-                    // first.
-                    let convex: Vec<Option<bool>> = (0..3)
-                        .map(|t| {
-                            let (e0, e1) =
-                                (layout_ring[t * n], layout_ring[((t + 1) * n) % (3 * n)]);
-                            ends.iter()
-                                .find(|(key, run)| {
-                                    key.2 == v
-                                        && ((run[0] == e0 && run[run.len() - 1] == e1)
-                                            || (run[0] == e1 && run[run.len() - 1] == e0))
-                                })
-                                .map(|(&(x, y, _), _)| {
-                                    let f2 = &mesh.faces[face_of[&(y, x)]].vertices;
-                                    let c2 =
-                                        f2.iter().map(|&i| p(i)).sum::<DVec3>() / f2.len() as f64;
-                                    (c2 - p(x)).dot(newell(mesh, face_of[&(x, y)])) < 0.
-                                })
-                        })
-                        .collect();
-                    let odd = (0..3).find(|&t| {
-                        convex[t].is_some()
-                            && (0..3)
-                                .filter(|&u| u != t)
-                                .all(|u| convex[u].is_some() && convex[u] != convex[t])
-                    });
-                    let pole = odd.map_or(0, |t| (t + 2) % 3);
-                    if options.corner == CornerPattern::Patch {
-                        // Maya's Patch on an inner corner: the same wide
-                        // sides as Radial, filled with the measured grid.
-                        if odd.is_some()
-                            && n.is_multiple_of(2)
-                            && widen_sides(&layout_ring, n, pole, &mut out, |_| 1.)
-                        {
-                            corner_patch_wrapped(
-                                &layout_ring,
-                                n,
-                                pole,
-                                &mut out,
-                                &mut defs,
-                                &mut new_faces,
-                                &homes,
-                            )?;
-                        } else {
-                            corner_patch(
-                                &layout_ring,
-                                n,
-                                None,
-                                &mut out,
-                                &mut defs,
-                                &mut new_faces,
-                                &homes,
-                            )?;
-                        }
-                    } else {
-                        corner_fill(
-                            &layout_ring,
-                            n,
-                            pole,
-                            odd.is_some(),
-                            options.corner,
-                            &mut out,
-                            &mut defs,
-                            &mut new_faces,
-                            &homes,
-                        )?;
-                    }
-                } else {
-                    // Square keeps the corner sharp: the patch meets at the
-                    // original point (Depth ignored, EBS-03).
-                    let center = square.then_some((v, 1.));
-                    corner_patch(
-                        &layout_ring,
-                        n,
-                        center,
-                        &mut out,
-                        &mut defs,
-                        &mut new_faces,
-                        &homes,
-                    )?;
-                    // Each stand-in's polygon takes its run's points instead,
-                    // in the opening's order.
-                    for (id, run) in &stand_ins {
-                        for (face, _) in new_faces[first_new..].iter_mut() {
-                            let Some(i) = face.iter().position(|x| x == id) else {
-                                continue;
-                            };
-                            let before = face[(i + face.len() - 1) % face.len()];
-                            let ri = ring.iter().position(|x| *x == run[0]).unwrap_or(0);
-                            let ring_before = ring[(ri + ring.len() - 1) % ring.len()];
-                            let mut ids = run.clone();
-                            if before != ring_before {
-                                ids.reverse();
-                            }
-                            face.splice(i..=i, ids);
-                        }
-                    }
-                }
-                continue;
-            }
-            if let Some(apex) = ring.iter().position(|id| beyond.contains(id))
-                && fan_ends
-                && ring.len() > 3
-            {
-                ring.rotate_left(apex);
-                for i in 1..ring.len() - 1 {
-                    new_faces.push((vec![ring[0], ring[i], ring[i + 1]], homes.clone()));
-                }
-                continue;
-            }
-            if ring.len() >= 3 && !flat_opening(&out, &ring, &mut new_faces) {
-                new_faces.push((ring, homes));
-            }
+            fill_opening(facts, build, v, ring)?;
         }
     }
-    // Append the new polygons, copying attributes from their first home.
+    Ok(())
+}
+
+/// Carry the maps over, weld, clean up and work out the selection.
+fn finish(facts: &Strips, build: Build, closed: Vec<(Vec<u32>, DVec3)>) -> Result<EdgeBevelResult> {
+    let mesh = facts.mesh;
+    let width = facts.width;
+    let what = facts.what;
+    let options = &facts.settings.options;
+    let corners = &facts.corners;
+    let chamfer = facts.shape.chamfer;
+    let rows = facts.shape.rows;
+    let touched = facts.touched.clone();
+    let Build {
+        mut out,
+        defs,
+        new_faces,
+        from_corner,
+        strips,
+        on_edge,
+        kept,
+        mut strip_edges,
+        mut through_corner,
+        ..
+    } = build;
+    let homes = append_new_faces(mesh, options, &mut out, new_faces);
+    let rebuilt = Rebuilt {
+        mesh,
+        defs: &defs,
+        homes: &homes,
+        from_corner: &from_corner,
+    };
+    carry_uvs(rebuilt, &mut out, &strips, corners, chamfer);
+    carry_maps(rebuilt, &mut out);
+    let invalid = |e: String| format!("{what} produced an invalid mesh ({e}); nothing changed");
+    let renumber = |edges: &BTreeSet<(u32, u32)>, map: &dyn Fn(u32) -> Option<u32>| {
+        edges
+            .iter()
+            .filter_map(|&(x, y)| Some((map(x)?, map(y)?)))
+            .filter(|&(x, y)| x != y)
+            .map(|(x, y)| edge_key(x, y))
+            .collect::<BTreeSet<_>>()
+    };
+    let mut touched = touched;
+    let mut groups = closed;
+    if options.auto_weld {
+        // New points that landed on another point (Stop At Edge, coincident
+        // ends) merge with it; the lower index survives. Polygons that
+        // collapse onto merged points are removed by the weld, so the mesh
+        // is checked after it.
+        weld_groups(mesh, &out, &on_edge, &touched, &kept, width, &mut groups);
+    }
+    if !groups.is_empty() {
+        // The weld keeps unused points, so the touched ones are
+        // removed below under their new numbers.
+        let (welded, remap) = crate::edge_commands::weld(&out, &groups, what)
+            .map_err(|e| format!("{what} with Auto Weld: {e}"))?;
+        let to_welded = |x: u32| remap[x as usize];
+        strip_edges = renumber(&strip_edges, &to_welded);
+        through_corner = renumber(&through_corner, &to_welded);
+        touched = touched.iter().filter_map(|&v| remap[v as usize]).collect();
+        out = welded;
+    }
+    out.validate().map_err(invalid)?;
+    let cleaned = crate::mesh_cleanup::remove_unreferenced(&out, Some(&touched))?;
+    let mut new_of_old = vec![None; out.vertices.len()];
+    for (new, &old) in cleaned.survivors.iter().enumerate() {
+        new_of_old[old] = Some(new as u32);
+    }
+    let to_cleaned = |x: u32| new_of_old[x as usize];
+    let strip_edges = renumber(&strip_edges, &to_cleaned);
+    let through_corner = renumber(&through_corner, &to_cleaned);
+    let mesh_out = cleaned.mesh;
+    let strip_edges: Vec<(u32, u32)> = strip_edges.into_iter().collect();
+    let selected_after = if !chamfer && rows == 1 {
+        // EBC-B3-03/06 (EBC-O-E3-03, EBC-O-E3-06): a one-row Edge Bevel
+        // selects every edge between two new points: the strips, the
+        // polygons closing their ends, and an end polygon's side that now
+        // runs between two new points. With more rows only the strips'
+        // outer sides are measured (EBC-O-E3-02/04), so those keep the
+        // strip edges.
+        edges_between_new(&mesh_out, &cleaned.survivors, mesh.vertices.len())
+    } else if !chamfer {
+        strip_edges.clone()
+    } else {
+        through_corner.into_iter().collect()
+    };
+    Ok(EdgeBevelResult {
+        mesh: mesh_out,
+        strip_edges,
+        selected_after,
+    })
+}
+
+/// Append the new polygons, copying attributes from their first home.
+/// Returns each new polygon's homes (the source polygons it lies on).
+fn append_new_faces(
+    mesh: &Mesh,
+    options: &crate::edge_bevel::EdgeBevelOptions,
+    out: &mut Mesh,
+    new_faces: Vec<(Vec<u32>, Vec<usize>)>,
+) -> Vec<Vec<usize>> {
     for (vertices, homes) in &new_faces {
         let template = homes[0];
         let mut face = Face {
@@ -2401,6 +3282,21 @@ fn general_with(
             }
         }
     }
+    homes
+}
+
+/// Give every polygon corner its UVs: rebuilt polygons in their own frame,
+/// strips and end polygons by the seam rules.
+fn carry_uvs(
+    rebuilt: Rebuilt,
+    out: &mut Mesh,
+    strips: &[(u32, u32, usize, usize)],
+    corners: &BTreeMap<u32, Vec<Corner>>,
+    chamfer: bool,
+) {
+    let Rebuilt {
+        mesh, defs, homes, ..
+    } = rebuilt;
     // The seam rules hold on flat surroundings, as measured (`corner_uv::flat`).
     let one_frame: Vec<bool> = strips
         .iter()
@@ -2428,76 +3324,98 @@ fn general_with(
                         // per-corner rule (its seam case is open).
                         Some(new) if new < strips.len() && one_frame[new] => {
                             let (x, y, f1, f2) = strips[new];
-                            strip_uv(mesh, rows_in, &defs, (x, y), f1, f2, id)
-                                .or_else(|| uv_on(mesh, rows_in, &defs, &homes[new], id))
+                            strip_uv(mesh, rows_in, defs, (x, y), f1, f2, id)
+                                .or_else(|| uv_on(mesh, rows_in, defs, &homes[new], id))
                         }
                         Some(new) if new >= strips.len() && !chamfer => {
-                            end_uv(mesh, rows_in, points, &defs, &corners, &flat_at, id)
-                                .unwrap_or_else(|| uv_on(mesh, rows_in, &defs, &homes[new], id))
+                            end_uv(mesh, rows_in, points, defs, corners, &flat_at, id)
+                                .unwrap_or_else(|| uv_on(mesh, rows_in, defs, &homes[new], id))
                         }
-                        Some(new) => uv_on(mesh, rows_in, &defs, &homes[new], id),
-                        None => uv_in(mesh, rows_in, &defs, fi, id),
+                        Some(new) => uv_on(mesh, rows_in, defs, &homes[new], id),
+                        None => uv_in(mesh, rows_in, defs, fi, id),
                     })
                     .collect()
             })
             .collect();
     }
-    let shape: Vec<usize> = out.faces.iter().map(|f| f.vertices.len()).collect();
-    let o = &mut out.attributes;
-    for (name, map) in o.uv_records.iter_mut() {
+    for (name, map) in out.attributes.uv_records.iter_mut() {
         *map = records_from_uvs(&out.faces, &out.uv_maps[name]);
     }
-    // Corner weight and color maps and typed maps' corner values: a rebuilt
-    // polygon's corner takes its value where it lies in that polygon, a new
-    // polygon's corner its value in the source polygon it lies on (the
-    // first of its homes), interpolated as UVs are. A corner with no value
-    // of its own reads the point's value; a polygon made only from corners
-    // with no values of their own keeps none, so the point values still
-    // apply there.
-    let faces_out = &out.faces;
-    #[allow(clippy::too_many_arguments)]
-    fn rows_of<T: CornerValue>(
-        mesh: &Mesh,
-        faces_out: &[Face],
-        homes: &[Vec<usize>],
-        defs: &BTreeMap<u32, Def>,
-        rebuilt: &BTreeMap<usize, Vec<usize>>,
-        source: &[Vec<Option<T>>],
-        get: Lookup<T>,
-        explicit: &dyn Fn(usize, usize) -> bool,
-    ) -> Vec<Vec<Option<T>>> {
-        let keeps_values = |fi: usize| {
-            let from = match fi.checked_sub(mesh.faces.len()) {
-                Some(new) => &homes[new][..],
-                None => std::slice::from_ref(&fi),
-            };
-            from.iter()
-                .any(|&f| (0..mesh.faces[f].vertices.len()).any(|c| explicit(f, c)))
+}
+
+/// What the attribute passes read once the polygons are rebuilt.
+#[derive(Clone, Copy)]
+struct Rebuilt<'a> {
+    mesh: &'a Mesh,
+    /// How each new point was made.
+    defs: &'a BTreeMap<u32, Def>,
+    /// Per new polygon, the source polygons it lies on.
+    homes: &'a [Vec<usize>],
+    /// Per rebuilt polygon, the source corner each corner came from.
+    from_corner: &'a BTreeMap<usize, Vec<usize>>,
+}
+
+// Corner weight and color maps and typed maps' corner values: a rebuilt
+// polygon's corner takes its value where it lies in that polygon, a new
+// polygon's corner its value in the source polygon it lies on (the
+// first of its homes), interpolated as UVs are. A corner with no value
+// of its own reads the point's value; a polygon made only from corners
+// with no values of their own keeps none, so the point values still
+// apply there.
+#[allow(clippy::too_many_arguments)]
+fn rows_of<T: CornerValue>(
+    mesh: &Mesh,
+    faces_out: &[Face],
+    homes: &[Vec<usize>],
+    defs: &BTreeMap<u32, Def>,
+    rebuilt: &BTreeMap<usize, Vec<usize>>,
+    source: &[Vec<Option<T>>],
+    get: Lookup<T>,
+    explicit: &dyn Fn(usize, usize) -> bool,
+) -> Vec<Vec<Option<T>>> {
+    let keeps_values = |fi: usize| {
+        let from = match fi.checked_sub(mesh.faces.len()) {
+            Some(new) => &homes[new][..],
+            None => std::slice::from_ref(&fi),
         };
-        faces_out
-            .iter()
-            .enumerate()
-            .map(|(fi, face)| {
-                let n = face.vertices.len();
-                match fi.checked_sub(mesh.faces.len()) {
-                    None if !rebuilt.contains_key(&fi) => {
-                        source.get(fi).cloned().unwrap_or_else(|| vec![None; n])
-                    }
-                    _ if !keeps_values(fi) => vec![None; n],
-                    None => face
-                        .vertices
-                        .iter()
-                        .map(|&id| value_in(get, defs, fi, id))
-                        .collect(),
-                    Some(new) => face
-                        .vertices
-                        .iter()
-                        .map(|&id| value_on(get, mesh, defs, &homes[new], id))
-                        .collect(),
+        from.iter()
+            .any(|&f| (0..mesh.faces[f].vertices.len()).any(|c| explicit(f, c)))
+    };
+    faces_out
+        .iter()
+        .enumerate()
+        .map(|(fi, face)| {
+            let n = face.vertices.len();
+            match fi.checked_sub(mesh.faces.len()) {
+                None if !rebuilt.contains_key(&fi) => {
+                    source.get(fi).cloned().unwrap_or_else(|| vec![None; n])
                 }
-            })
-            .collect()
-    }
+                _ if !keeps_values(fi) => vec![None; n],
+                None => face
+                    .vertices
+                    .iter()
+                    .map(|&id| value_in(get, defs, fi, id))
+                    .collect(),
+                Some(new) => face
+                    .vertices
+                    .iter()
+                    .map(|&id| value_on(get, mesh, defs, &homes[new], id))
+                    .collect(),
+            }
+        })
+        .collect()
+}
+
+/// Corner weight and color maps.
+fn carry_corner_values(rebuilt: Rebuilt, out: &mut Mesh) {
+    let Rebuilt {
+        mesh,
+        defs,
+        homes,
+        from_corner,
+    } = rebuilt;
+    let o = &mut out.attributes;
+    let faces_out = &out.faces;
     let corner_of = |f: usize, v: u32| mesh.faces[f].vertices.iter().position(|&x| x == v);
     for (name, rows) in o.corner_weights.iter_mut() {
         let source = &mesh.attributes.corner_weights[name];
@@ -2515,9 +3433,9 @@ fn general_with(
         *rows = rows_of(
             mesh,
             faces_out,
-            &homes,
-            &defs,
-            &from_corner,
+            homes,
+            defs,
+            from_corner,
             source,
             &get,
             &explicit,
@@ -2539,14 +3457,28 @@ fn general_with(
         *rows = rows_of(
             mesh,
             faces_out,
-            &homes,
-            &defs,
-            &from_corner,
+            homes,
+            defs,
+            from_corner,
             source,
             &get,
             &explicit,
         );
     }
+}
+
+/// Typed maps' corner values.
+fn carry_typed_corners(rebuilt: Rebuilt, out: &mut Mesh) {
+    let Rebuilt {
+        mesh,
+        defs,
+        homes,
+        from_corner,
+    } = rebuilt;
+    let shape: Vec<usize> = out.faces.iter().map(|f| f.vertices.len()).collect();
+    let o = &mut out.attributes;
+    let faces_out = &out.faces;
+    let corner_of = |f: usize, v: u32| mesh.faces[f].vertices.iter().position(|&x| x == v);
     for (name, map) in o.typed_maps.iter_mut() {
         if map.corners.is_empty() {
             continue;
@@ -2601,9 +3533,9 @@ fn general_with(
                 rows_of(
                     mesh,
                     faces_out,
-                    &homes,
-                    &defs,
-                    &from_corner,
+                    homes,
+                    defs,
+                    from_corner,
                     &source,
                     &get,
                     &explicit,
@@ -2631,9 +3563,17 @@ fn general_with(
             })
             .collect();
     }
-    // Vertex normal maps: a rebuilt polygon's corners keep the normal of the
-    // corner they came from; the new polygons' corners stay unassigned, as
-    // Add Loop leaves its new corners (provisional, EBC-Q13).
+}
+
+// Vertex normal maps: a rebuilt polygon's corners keep the normal of the
+// corner they came from; the new polygons' corners stay unassigned, as
+// Add Loop leaves its new corners (provisional, EBC-Q13).
+fn carry_corner_normals(rebuilt: Rebuilt, out: &mut Mesh) {
+    let Rebuilt {
+        mesh, from_corner, ..
+    } = rebuilt;
+    let shape: Vec<usize> = out.faces.iter().map(|f| f.vertices.len()).collect();
+    let o = &mut out.attributes;
     for (name, rows) in o.corner_normals.iter_mut() {
         let source = &mesh.attributes.corner_normals[name];
         *rows = shape
@@ -2642,18 +3582,23 @@ fn general_with(
             .map(|(fi, &n)| match (source.get(fi), from_corner.get(&fi)) {
                 (Some(old), Some(from)) => from.iter().map(|&c| old[c]).collect(),
                 (Some(old), None) => old.clone(),
-                (None, _) => vec![None; n],
+                (None, _) => crate::NormalRow::absent(n),
             })
             .collect();
     }
-    // Point maps (weights, colors, morphs, UVs' point values and typed
-    // maps' point values): each new point takes the values of the points it
-    // was made from, blended the same way, so a weight map has no holes and
-    // a morph moves the new points with their neighbours.
+}
+
+// Point maps (weights, colors, morphs, UVs' point values and typed
+// maps' point values): each new point takes the values of the points it
+// was made from, blended the same way, so a weight map has no holes and
+// a morph moves the new points with their neighbours.
+fn carry_point_maps(rebuilt: Rebuilt, out: &mut Mesh) {
+    let Rebuilt { mesh, defs, .. } = rebuilt;
+    let o = &mut out.attributes;
     let (first, end) = (mesh.vertices.len() as u32, out.vertices.len() as u32);
     for (name, map) in o.point_weights.iter_mut() {
         map.extend(new_point_values(
-            &defs,
+            defs,
             first,
             end,
             &mesh.attributes.point_weights[name],
@@ -2661,7 +3606,7 @@ fn general_with(
     }
     for (name, map) in o.point_colors.iter_mut() {
         map.extend(new_point_values(
-            &defs,
+            defs,
             first,
             end,
             &mesh.attributes.point_colors[name],
@@ -2669,7 +3614,7 @@ fn general_with(
     }
     for (name, map) in o.relative_morphs.iter_mut() {
         map.extend(new_point_values(
-            &defs,
+            defs,
             first,
             end,
             &mesh.attributes.relative_morphs[name],
@@ -2677,7 +3622,7 @@ fn general_with(
     }
     for (name, map) in o.point_uvs.iter_mut() {
         map.extend(new_point_values(
-            &defs,
+            defs,
             first,
             end,
             &mesh.attributes.point_uvs[name],
@@ -2702,7 +3647,7 @@ fn general_with(
                     .iter()
                     .filter_map(|(&v, x)| Some((v, *x.get(k)?)))
                     .collect();
-                new_point_values(&defs, first, end, &component)
+                new_point_values(defs, first, end, &component)
                     .into_iter()
                     .collect()
             })
@@ -2713,122 +3658,91 @@ fn general_with(
             }
         }
     }
+}
+
+/// Carry every corner and point map onto the rebuilt mesh, and drop creases
+/// whose edge is gone.
+fn carry_maps(rebuilt: Rebuilt, out: &mut Mesh) {
+    carry_corner_values(rebuilt, out);
+    carry_typed_corners(rebuilt, out);
+    carry_corner_normals(rebuilt, out);
+    carry_point_maps(rebuilt, out);
     if !out.attributes.creases.is_empty() {
         let edges = out.edges();
         out.attributes
             .creases
             .retain(|c| edges.binary_search(&edge_key(c.a, c.b)).is_ok());
     }
-    let invalid = |e: String| format!("{what} produced an invalid mesh ({e}); nothing changed");
-    let renumber = |edges: &BTreeSet<(u32, u32)>, map: &dyn Fn(u32) -> Option<u32>| {
-        edges
-            .iter()
-            .filter_map(|&(x, y)| Some((map(x)?, map(y)?)))
-            .filter(|&(x, y)| x != y)
-            .map(|(x, y)| edge_key(x, y))
-            .collect::<BTreeSet<_>>()
-    };
-    let mut touched = touched;
-    let mut groups = closed;
-    if options.auto_weld {
-        // New points that landed on another point (Stop At Edge, coincident
-        // ends) merge with it; the lower index survives. Polygons that
-        // collapse onto merged points are removed by the weld, so the mesh
-        // is checked after it.
-        let near: Vec<u32> = on_edge
-            .keys()
-            .map(|&(_, s)| s)
-            .filter(|s| !touched.contains(s) || kept.contains(s))
-            .chain(mesh.vertices.len() as u32..out.vertices.len() as u32)
-            .collect::<BTreeSet<u32>>()
-            .into_iter()
-            .collect();
-        let tolerance = 1e-9 * width.max(1.);
-        // Sorted by x, so each point is only compared with its neighbours
-        // along x (a drag can make thousands of new points).
-        let mut near = near;
-        let at = |v: u32| out.vertices[v as usize];
-        near.sort_by(|&a, &b| at(a).x.total_cmp(&at(b).x));
-        let mut grouped: BTreeSet<u32> = groups.iter().flat_map(|g| g.0.clone()).collect();
-        for (i, &a) in near.iter().enumerate() {
-            if grouped.contains(&a) {
-                continue;
+}
+
+/// How close two points must be for Auto Weld to merge them, per unit of
+/// width (or of 1 for narrower bevels).
+const WELD_TOLERANCE: f64 = 1e-9;
+
+/// Auto Weld: group the new points that landed on another point (Stop At
+/// Edge, coincident ends); the lower index survives.
+fn weld_groups(
+    mesh: &Mesh,
+    out: &Mesh,
+    on_edge: &BTreeMap<(u32, u32), u32>,
+    touched: &BTreeSet<u32>,
+    kept: &BTreeSet<u32>,
+    width: f64,
+    groups: &mut Vec<(Vec<u32>, DVec3)>,
+) {
+    let near: Vec<u32> = on_edge
+        .keys()
+        .map(|&(_, s)| s)
+        .filter(|s| !touched.contains(s) || kept.contains(s))
+        .chain(mesh.vertices.len() as u32..out.vertices.len() as u32)
+        .collect::<BTreeSet<u32>>()
+        .into_iter()
+        .collect();
+    let tolerance = WELD_TOLERANCE * width.max(1.);
+    // Sorted by x, so each point is only compared with its neighbours
+    // along x (a drag can make thousands of new points).
+    let mut near = near;
+    let at = |v: u32| out.vertices[v as usize];
+    near.sort_by(|&a, &b| at(a).x.total_cmp(&at(b).x));
+    let mut grouped: BTreeSet<u32> = groups.iter().flat_map(|g| g.0.clone()).collect();
+    for (i, &a) in near.iter().enumerate() {
+        if grouped.contains(&a) {
+            continue;
+        }
+        let pa = at(a);
+        let mut members = vec![a];
+        for &b in &near[i + 1..] {
+            if at(b).x - pa.x > tolerance {
+                break;
             }
-            let pa = at(a);
-            let mut members = vec![a];
-            for &b in &near[i + 1..] {
-                if at(b).x - pa.x > tolerance {
-                    break;
-                }
-                if !grouped.contains(&b) && at(b).distance(pa) <= tolerance {
-                    members.push(b);
-                }
+            if !grouped.contains(&b) && at(b).distance(pa) <= tolerance {
+                members.push(b);
             }
-            if members.len() > 1 {
-                members.sort_unstable();
-                grouped.extend(members.iter().copied());
-                let position = at(members[0]);
-                groups.push((members, position));
+        }
+        if members.len() > 1 {
+            members.sort_unstable();
+            grouped.extend(members.iter().copied());
+            let position = at(members[0]);
+            groups.push((members, position));
+        }
+    }
+}
+
+/// Every edge between two new points of the cleaned mesh.
+fn edges_between_new(mesh_out: &Mesh, survivors: &[usize], first_new: usize) -> Vec<(u32, u32)> {
+    let is_new: Vec<bool> = survivors.iter().map(|&old| old >= first_new).collect();
+    // One pass over the corners (no whole-mesh edge map per drag frame).
+    let mut between_new = BTreeSet::new();
+    for f in &mesh_out.faces {
+        let n = f.vertices.len();
+        for i in 0..n {
+            let (a, b) = (f.vertices[i], f.vertices[(i + 1) % n]);
+            if is_new[a as usize] && is_new[b as usize] {
+                between_new.insert(edge_key(a, b));
             }
         }
     }
-    if !groups.is_empty() {
-        // The weld keeps unused points, so the touched ones are
-        // removed below under their new numbers.
-        let (welded, remap) = crate::edge_commands::weld(&out, &groups, what)
-            .map_err(|e| format!("{what} with Auto Weld: {e}"))?;
-        let to_welded = |x: u32| remap[x as usize];
-        strip_edges = renumber(&strip_edges, &to_welded);
-        through_corner = renumber(&through_corner, &to_welded);
-        touched = touched.iter().filter_map(|&v| remap[v as usize]).collect();
-        out = welded;
-    }
-    out.validate().map_err(invalid)?;
-    let cleaned = crate::mesh_cleanup::remove_unreferenced(&out, Some(&touched))?;
-    let mut new_of_old = vec![None; out.vertices.len()];
-    for (new, &old) in cleaned.survivors.iter().enumerate() {
-        new_of_old[old] = Some(new as u32);
-    }
-    let to_cleaned = |x: u32| new_of_old[x as usize];
-    let strip_edges = renumber(&strip_edges, &to_cleaned);
-    let through_corner = renumber(&through_corner, &to_cleaned);
-    let mesh_out = cleaned.mesh;
-    let strip_edges: Vec<(u32, u32)> = strip_edges.into_iter().collect();
-    let selected_after = if !chamfer && rows == 1 {
-        // EBC-B3-03/06 (EBC-O-E3-03, EBC-O-E3-06): a one-row Edge Bevel
-        // selects every edge between two new points: the strips, the
-        // polygons closing their ends, and an end polygon's side that now
-        // runs between two new points. With more rows only the strips'
-        // outer sides are measured (EBC-O-E3-02/04), so those keep the
-        // strip edges.
-        let first_new = mesh.vertices.len();
-        let is_new: Vec<bool> = cleaned
-            .survivors
-            .iter()
-            .map(|&old| old >= first_new)
-            .collect();
-        // One pass over the corners (no whole-mesh edge map per drag frame).
-        let mut between_new = BTreeSet::new();
-        for f in &mesh_out.faces {
-            let n = f.vertices.len();
-            for i in 0..n {
-                let (a, b) = (f.vertices[i], f.vertices[(i + 1) % n]);
-                if is_new[a as usize] && is_new[b as usize] {
-                    between_new.insert(edge_key(a, b));
-                }
-            }
-        }
-        between_new.into_iter().collect()
-    } else if !chamfer {
-        strip_edges.clone()
-    } else {
-        through_corner.into_iter().collect()
-    };
-    Ok(EdgeBevelResult {
-        mesh: mesh_out,
-        strip_edges,
-        selected_after,
-    })
+    between_new.into_iter().collect()
 }
 
 /// An opening with no area (Edge Chamfer's kept interior point, EBC-B3-06

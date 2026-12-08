@@ -95,6 +95,14 @@ fn click(a: &mut Operandi, ctx: &Context, at: Pos2) {
     idle(a, ctx);
 }
 
+fn dock_leaf(a: &Operandi, pane: Pane) -> Rect {
+    let tiles = &a.views.main.tiles;
+    let id = tiles
+        .find_pane(&pane)
+        .unwrap_or_else(|| panic!("{pane:?} isn't in the main tree"));
+    tiles.rect(id).unwrap()
+}
+
 fn dot(a: &Operandi, d: Dot) -> Pos2 {
     a.dots.rects[&d].center()
 }
@@ -153,11 +161,14 @@ fn hover_grip_reserves_no_toolbox_or_tool_tab_space() {
     let transforms = a.toolbox_rects[Tool::Transform.label()];
     assert_eq!(transforms.top(), toolbox.top() + toolbox::DOCK_PANEL_INSET);
 
-    // TMB-06: the toolbox's own strip floats beside it, its grip on the
-    // strip itself.
-    let tabs = a.dot_panel_rect(Dot::ToolTabs).unwrap();
-    assert!((a.toolbox_rects["Category Create"].left() - tabs.left()).abs() < 0.01);
-    assert!(tabs.left() > toolbox.right());
+    // TMB-06: the toolbox's own strip sits inside it, with no pad of
+    // its own (Sylvain, 2026-12-02).
+    assert!(a.dot_panel_rect(Dot::ToolTabs).is_none());
+    assert!(
+        toolbox
+            .expand(0.5)
+            .contains_rect(a.toolbox_rects["Category Create"])
+    );
 }
 
 fn dot_fill(out: &egui::FullOutput, center: Pos2) -> Option<Color32> {
@@ -1352,49 +1363,6 @@ fn docking_beside_a_stacked_panel_splits_only_that_panel() {
     }
 }
 
-/// Jason, 2026-11-19: Tool Tabs docked to the right of the Toolbox
-/// reserved a wide column with empty space. The strip is exactly as wide
-/// as its tabs, and neither the Toolbox nor Tool Properties gets narrower.
-#[test]
-fn docking_tool_tabs_beside_the_toolbox_is_a_tab_wide_strip() {
-    use crate::layouts_tests::{data_root, launch};
-
-    let root = data_root();
-    let ctx = Context::default();
-    let mut a = launch(&root, &ctx);
-    idle(&mut a, &ctx);
-    let toolbox = a.dot_panel_rect(Dot::Side(Panel::Toolbox)).unwrap().width();
-    let props = a.dot_panel_rect(Dot::ToolProperties).unwrap().width();
-    let to = a.compass_point(Dot::Side(Panel::Toolbox), Zone::Edge(Side::Right));
-    drag_dot(&mut a, &ctx, Dot::ToolTabs, to, Modifiers::NONE);
-    idle(&mut a, &ctx);
-    assert_eq!(a.layouts.tool_tabs_horizontal, Some(false), "{}", a.status);
-    let strip = dock_leaf(&a, Pane::ToolTabs);
-    let tools = dock_leaf(&a, Pane::Toolbox);
-    assert!(
-        (strip.width() - toolbox::VERTICAL_TOOL_TABS_WIDTH).abs() < 0.01,
-        "strip width {}",
-        strip.width()
-    );
-    assert!(strip.left() >= tools.right() - 1., "to the Toolbox's right");
-    assert!(
-        tools.width() >= toolbox - 2.,
-        "Toolbox {} vs {toolbox}",
-        tools.width()
-    );
-    let kept = dock_leaf(&a, Pane::ToolProperties).width();
-    assert!(kept >= props - 1., "Tool Properties {kept} vs {props}");
-    check_reopen(&a);
-}
-
-fn dock_leaf(a: &Operandi, pane: Pane) -> Rect {
-    let tiles = &a.views.main.tiles;
-    let id = tiles
-        .find_pane(&pane)
-        .unwrap_or_else(|| panic!("{pane:?} isn't in the main tree"));
-    tiles.rect(id).unwrap()
-}
-
 #[test]
 fn docking_layout_moves_tool_properties_beside_only_the_target_view_and_reopens() {
     use crate::layouts_tests::{data_root, frames, launch};
@@ -1773,7 +1741,7 @@ fn docking_hidden_shader_tab_does_not_suppress_viewport_delete() {
     ctx.memory_mut(|m| m.request_focus(Id::new("scene-list-focus")));
     a.scene_focus_tab = Some(K::ShaderTree);
     a.editor.scene.selection.mode = Mode::Polygon;
-    a.editor.scene.selection.faces = vec![0];
+    a.editor.scene.selection.faces = vec![0].into();
     let polygons = a.editor.scene.active().unwrap().mesh.faces.len();
     let view = a.corner.areas[&0].center();
     frame(
@@ -2031,14 +1999,14 @@ fn docking_tool_tabs_legacy_layouts_keep_the_vertical_strip_and_tool_positions()
             assert!(!a.toolbox_rects.contains_key("Category UV"), "{name}");
             continue;
         }
-        assert!(a.dots.rects.contains_key(&Dot::ToolTabs), "{name}");
+        assert!(!a.dots.rects.contains_key(&Dot::ToolTabs), "{name}");
         let create = a.toolbox_rects["Category Create"];
         let select = a.toolbox_rects["Category Select"];
         assert_eq!(create.right(), select.right(), "{name}");
         assert!(create.bottom() < select.top(), "{name}");
-        // TMB-06: beside the bar, on the viewport side.
+        // TMB-06: inside the bar, under the rows every tab shares.
         assert!(
-            create.left() > a.toolbox_rects["New Mesh"].right(),
+            create.top() > a.toolbox_rects["New Mesh"].bottom(),
             "{name}"
         );
         assert!(
@@ -2053,149 +2021,24 @@ fn docking_tool_tabs_legacy_layouts_keep_the_vertical_strip_and_tool_positions()
 }
 
 #[test]
-fn docking_tool_tabs_follow_each_work_area_side_and_reopen() {
-    use operandi_layout::WindowLayout;
-
-    for (index, side) in [Side::Top, Side::Bottom, Side::Left, Side::Right]
-        .into_iter()
-        .enumerate()
-    {
-        let (mut a, ctx) = two_views();
-        let source = Dot::ToolTabs;
-        let hold = a.compass_point(Dot::View(0), Zone::Center);
-        hold_dot(&mut a, &ctx, source, hold);
-        let (target, to) = a.dock_test_strips()[index];
-        assert!(matches!(target, DockTarget::Edge(_, hit) if hit == side));
-        assert_eq!(a.dock_hit(source, to), Some(target));
-        release_dot(&mut a, &ctx, to);
-        // TMB-02: never a row along the top or bottom; the drop is refused
-        // and the toolbox keeps its own strip.
-        if matches!(side, Side::Top | Side::Bottom) {
-            assert_eq!(a.layouts.tool_tabs_horizontal, None, "{side:?}");
-            assert!(!a.views.panes().contains(&Pane::ToolTabs), "{side:?}");
-            assert!(a.status.contains("not above or below"), "{}", a.status);
-            continue;
-        }
-        let horizontal = false;
-        assert_eq!(
-            a.layouts.tool_tabs_horizontal,
-            Some(horizontal),
-            "{}",
-            a.status
-        );
-        let panel = dock_leaf(&a, Pane::ToolTabs);
-        let view = dock_leaf(&a, Pane::Viewport(0));
-        let beside = match side {
-            Side::Top => panel.bottom() < view.top(),
-            Side::Bottom => panel.top() > view.bottom(),
-            Side::Left => panel.right() < view.left(),
-            Side::Right => panel.left() > view.right(),
-        };
-        assert!(beside);
-        let create = a.toolbox_rects["Category Create"];
-        let select = a.toolbox_rects["Category Select"];
-        assert_eq!(create.top() == select.top(), horizontal);
-        assert_eq!(create.left() == select.left(), !horizontal);
-        assert!(panel.contains_rect(create));
-        // Jason, 2026-11-19: a vertical strip is exactly as wide as its
-        // tabs, with no empty band beside it.
-        assert!(
-            (panel.width() - toolbox::VERTICAL_TOOL_TABS_WIDTH).abs() < 0.01,
-            "{side:?}: strip width {}",
-            panel.width()
-        );
-
-        let saved = WindowLayout::from_json(&a.capture_layout().unwrap().to_json()).unwrap();
-        let mut reopened = box_app();
-        reopened.apply_layout_doc(&saved).unwrap();
-        idle(&mut reopened, &Context::default());
-        assert_eq!(reopened.layouts.tool_tabs_horizontal, Some(horizontal));
-        assert!(saved.same_as(&reopened.capture_layout().unwrap()));
-        assert_eq!(
-            reopened.toolbox_rects["Category Create"].size(),
-            create.size()
-        );
-    }
-}
-
-#[test]
-fn docking_tool_tabs_float_reopen_and_redock_by_title() {
-    use crate::floating::DockWindow;
-    use operandi_layout::WindowLayout;
-
-    let root = crate::layouts_tests::data_root();
-    crate::layouts_tests::install_legacy_model(&root);
-    let ctx = Context::default();
-    let mut a = crate::layouts_tests::launch(&root, &ctx);
-    a.split_view();
-    idle(&mut a, &ctx);
-    a.dot_menu_action(Dot::ToolTabs, MenuAction::Detach);
-    enter_build_mode(&mut a, &ctx);
-    let id = a
-        .views
-        .window_of(Pane::ToolTabs)
-        .expect("Tool Tabs floated");
-    assert_eq!(a.layouts.tool_tabs_horizontal, Some(false));
-    a.persist_layout_file();
-    let json = std::fs::read_to_string(a.layout_file("Model").unwrap()).unwrap();
-    let saved = WindowLayout::from_json(&json).unwrap();
-    assert_eq!(saved.windows.len(), 1);
-    let mut reopened = box_app();
-    reopened.apply_layout_doc(&saved).unwrap();
-    assert!(reopened.views.window_of(Pane::ToolTabs).is_some());
-    assert!(saved.same_as(&reopened.capture_layout().unwrap()));
-
-    assert_eq!(a.views.window_of(Pane::ToolTabs), Some(id));
-    // The floating window still has its title strip to dock it by.
-    assert!(crate::floating::dock_title_rect(&ctx, DockWindow::Tree(id)).is_positive());
-    let target = DockTarget::Compass(Dot::View(1), Zone::Edge(Side::Right));
-    a.drop_for_test(Dot::ToolTabs, Over::Dock(target));
-    idle(&mut a, &ctx);
-    assert!(a.views.windows.is_empty(), "{}", a.status);
-    assert_eq!(a.layouts.tool_tabs_horizontal, Some(false));
-    check_reopen(&a);
-}
-
-#[test]
-fn docking_toolbox_leaves_tool_tabs_in_the_original_column() {
+fn docking_toolbox_takes_its_tool_tabs_along() {
+    // Sylvain, 2026-12-02: the tabs are part of the Toolbox, like a
+    // panel's side tabs; they have no pad and go where it goes.
     let (mut a, ctx) = two_views();
+    assert!(
+        !a.dots.rects.contains_key(&Dot::ToolTabs),
+        "no pad of their own"
+    );
     let source = Dot::Side(Panel::Toolbox);
     let to = a.compass_point(Dot::View(1), Zone::Edge(Side::Bottom));
     drag_dot(&mut a, &ctx, source, to, Modifiers::NONE);
-    let tabs = dock_leaf(&a, Pane::ToolTabs);
+    assert!(a.views.main.tiles.find_pane(&Pane::ToolTabs).is_none());
     let tools = dock_leaf(&a, Pane::Toolbox);
-    assert!(tabs.right() < tools.left());
-    assert!(tabs.contains_rect(a.toolbox_rects["Category Create"]));
+    assert!(tools.contains_rect(a.toolbox_rects["Category Create"]));
     assert!(tools.contains_rect(a.toolbox_rects["Move"]));
-}
-
-#[test]
-fn docking_tool_tabs_guide_drop_changes_side_and_cancel_keeps_stock() {
-    let (mut a, ctx) = two_views();
-    let stock = a.capture_layout().unwrap();
-    let source = Dot::ToolTabs;
-    let hold = a.compass_point(Dot::View(0), Zone::Center);
-    hold_dot(&mut a, &ctx, source, hold);
-    let target = DockTarget::Compass(Dot::ToolProperties, Zone::Edge(Side::Right));
-    let to = a.compass_point(Dot::ToolProperties, Zone::Edge(Side::Right));
-    frame(&mut a, &ctx, vec![Event::PointerMoved(to)], Modifiers::NONE);
-    assert_eq!(a.dock_hit(source, to), Some(target));
-    frame(
-        &mut a,
-        &ctx,
-        vec![crate::tests::key(Key::Escape)],
-        Modifiers::NONE,
-    );
-    release_dot(&mut a, &ctx, to);
-    assert!(stock.same_as(&a.capture_layout().unwrap()));
-    assert_eq!(a.layouts.tool_tabs_horizontal, None);
-
-    hold_dot(&mut a, &ctx, source, hold);
-    release_dot(&mut a, &ctx, to);
-    assert_eq!(a.layouts.tool_tabs_horizontal, Some(false));
-    let tabs = dock_leaf(&a, Pane::ToolTabs);
-    assert!(tabs.left() > dock_leaf(&a, Pane::ToolProperties).right());
-    check_reopen(&a);
+    // Moving them on their own is refused.
+    let target = DockTarget::Compass(Dot::View(0), Zone::Edge(Side::Right));
+    assert!(a.apply_dock_target(Dot::ToolTabs, target).is_err());
 }
 
 #[test]
@@ -2352,38 +2195,29 @@ fn docking_side_column_dividers_collapse_on_double_click() {
 }
 
 /// Jason, 2026-11-19: restoring a collapsed side column must bring back
-/// exactly the width it had; a strip docked beside the Toolbox goes and
-/// comes back with its column; only one message line ever shows.
+/// exactly the width it had; the tool tabs inside the Toolbox go and
+/// come back with it; only one message line ever shows.
 #[test]
 fn docking_side_column_collapse_restores_its_width() {
     use crate::layouts_tests::{data_root, launch};
 
-    for with_strip in [false, true] {
+    {
         let root = data_root();
         let ctx = Context::default();
         let mut a = launch(&root, &ctx);
         idle(&mut a, &ctx);
-        if with_strip {
-            let to = a.compass_point(Dot::Side(Panel::Toolbox), Zone::Edge(Side::Right));
-            drag_dot(&mut a, &ctx, Dot::ToolTabs, to, Modifiers::NONE);
-            idle(&mut a, &ctx);
-            assert_eq!(a.layouts.tool_tabs_horizontal, Some(false), "{}", a.status);
-        }
         let before: Vec<Rect> = [Pane::Toolbox, Pane::ToolProperties, Pane::Items]
             .into_iter()
             .map(|p| dock_leaf(&a, p))
             .collect();
-        let strip = with_strip.then(|| dock_leaf(&a, Pane::ToolTabs));
         for cycle in 0..2 {
             a.execute("operandi.bar.collapse bar:left on:true");
             idle(&mut a, &ctx);
             assert!(a.layouts.left_collapsed);
-            if with_strip {
-                assert!(
-                    !a.toolbox_rects.contains_key("Category Create"),
-                    "the side strip collapses with its column"
-                );
-            }
+            assert!(
+                !a.toolbox_rects.contains_key("Category Create"),
+                "the tabs collapse with their column"
+            );
             // One message line: the bottom bar's row keeps it while the
             // column is collapsed, so the views don't draw a second one.
             assert!(a.layouts.mode_bar_bottom);
@@ -2399,13 +2233,10 @@ fn docking_side_column_collapse_restores_its_width() {
             for (was, now) in before.iter().zip(&after) {
                 assert!(
                     (was.width() - now.width()).abs() < 1.5,
-                    "strip {with_strip}, cycle {cycle}: width {} -> {}",
+                    "cycle {cycle}: width {} -> {}",
                     was.width(),
                     now.width()
                 );
-            }
-            if let Some(strip) = strip {
-                assert!((dock_leaf(&a, Pane::ToolTabs).width() - strip.width()).abs() < 1.5);
             }
         }
     }
@@ -3367,4 +3198,135 @@ fn floating_panel_tabs_float_out_and_floating_panels_merge() {
     a.attach_dock_columns(&mut next).unwrap();
     let items = next.dock_slot(Pane::Items).unwrap();
     assert!(next.dock_tile_in_window(items, first, usize::MAX).is_err());
+}
+
+/// GitHub #391 (astnll): the Properties tab dragged out beside the Items
+/// list (no UI build mode, as in the report) becomes a panel of its own
+/// whose header couldn't be dragged again; only Float Panel freed it.
+#[test]
+fn a_panel_docked_beside_another_can_be_moved_again() {
+    use crate::layouts_tests::{data_root, launch};
+    use crate::panel_registry::PanelKind as K;
+    let ctx = Context::default();
+    let mut a = launch(&data_root(), &ctx);
+    idle(&mut a, &ctx);
+    let i = a.lower_frame.tabs.iter().position(|&k| k == K::Properties);
+    let from = a.lower_frame.rects[i.expect("the Properties tab")].center();
+    let to = a.compass_point(Dot::Side(Panel::Items), Zone::Edge(Side::Left));
+    drag_raw(&mut a, &ctx, from, to, Modifiers::NONE);
+    let key = (a.views.dock_tabs.iter())
+        .find(|(_, slot)| slot.kind == "Properties")
+        .map(|(&key, _)| key)
+        .expect("Properties is a panel of its own");
+    let items = || dock_leaf(&a, Pane::Items);
+    let first = dock_leaf(&a, Pane::DockTab(key));
+    assert!(
+        first.right() <= items().left() + 1.,
+        "{first:?} left of the Items list"
+    );
+    // Again, by its header: below the Items list this time.
+    let inset = toolbox::DOCK_PANEL_INSET;
+    let header = first.min + vec2(inset + 30., inset + 11.);
+    let to = a.compass_point(Dot::Side(Panel::Items), Zone::Edge(Side::Bottom));
+    drag_raw(&mut a, &ctx, header, to, Modifiers::NONE);
+    let second = dock_leaf(&a, Pane::DockTab(key));
+    let items = dock_leaf(&a, Pane::Items);
+    assert!(
+        second.top() >= items.bottom() - 1.,
+        "moved again: {second:?} under {items:?} ({})",
+        a.status
+    );
+}
+
+/// #445: once a side panel is docked somewhere else, the window's room
+/// is shared out by the panel tree. A narrower window then takes the room
+/// from the view, on the very first frame at the new size, and a panel at
+/// its minimum width keeps it.
+#[test]
+fn a_redocked_side_panel_keeps_its_minimum_width_as_the_window_narrows() {
+    let (mut a, ctx) = one_view();
+    let to = a.compass_point(Dot::View(0), Zone::Edge(Side::Left));
+    drag_dot(
+        &mut a,
+        &ctx,
+        Dot::Side(Panel::Properties),
+        to,
+        Modifiers::NONE,
+    );
+    assert!(a.layouts.mixed_dock, "{}", a.status);
+    idle(&mut a, &ctx);
+    let narrow = vec2(900., 700.);
+    for frame in 0..3 {
+        crate::tests::draw(&mut a, &ctx, narrow, vec![]);
+        for pane in [Pane::Properties, Pane::Items, Pane::Toolbox] {
+            let width = dock_leaf(&a, pane).width();
+            let [min, _] = pane.dock_min_size();
+            assert!(
+                width >= min - 0.5,
+                "frame {frame}: {pane:?} is {width} wide, under its {min}"
+            );
+        }
+        let view = dock_leaf(&a, Pane::Viewport(0)).width();
+        assert!(view >= Pane::Viewport(0).min_size()[0], "view {view}");
+    }
+}
+
+/// #749 (Simone): a tab dragged over a floating Items panel (Float Panel)
+/// finds a drop target there, its tab row or anywhere on it, and joins
+/// its tabs, outside UI build mode too (UIC-156). The tab's own floating
+/// group is no target, and a group's only tab stays where it is.
+#[test]
+fn a_tab_joins_a_floating_items_panel() {
+    use crate::panel_dot::TabSource;
+    let (mut a, ctx) = one_view();
+    a.dot_menu_action(Dot::Side(Panel::Items), MenuAction::Detach);
+    idle(&mut a, &ctx);
+    assert!(a.is_floating(Panel::Items), "{}", a.status);
+    // A second tab beside Properties, as Vertex Maps is in the Model
+    // layout of the report.
+    let kind = panel_registry::PanelKind::Statistics;
+    assert!(!a.upper_frame.contains(kind));
+    a.lower_frame.add(kind);
+    idle(&mut a, &ctx);
+    let source = TabSource::Panel(Panel::Properties, kind);
+    let far = Rect::from_min_size(pos2(-500., -500.), vec2(10., 10.));
+    // Over the floating panel's tab row: a place in its tabs.
+    let tab = a.upper_frame.rects[0];
+    assert!(tab.is_positive(), "the floating Items panel drew its tabs");
+    let over = a.tab_drop_target(source, far, tab.left_center() + vec2(2., 0.));
+    assert_eq!(
+        over,
+        Over::Dock(DockTarget::PanelTabs(Dot::Side(Panel::Items), 0))
+    );
+    // Its own floating group is no target for one of its tabs.
+    let own = TabSource::Panel(Panel::Items, a.upper_frame.tabs[0]);
+    assert_eq!(a.tab_drop_target(own, far, tab.center()), Over::Nothing);
+
+    let before = a.upper_frame.tabs.len();
+    a.apply_tab_drop(source, over, tab.center(), vec2(300., 400.))
+        .unwrap();
+    idle(&mut a, &ctx);
+    assert!(a.is_floating(Panel::Items), "it still floats");
+    assert_eq!(a.upper_frame.tabs.len(), before + 1);
+    assert_eq!(a.upper_frame.tabs[0], kind, "where it was dropped");
+    assert_eq!(a.upper_frame.front(), Some(kind), "in front");
+    assert!(!a.lower_frame.contains(kind));
+
+    // The last tab of a group stays (the group would be left empty).
+    while a.lower_frame.tabs.len() > 1 {
+        let kind = a.lower_frame.tabs[0];
+        a.lower_frame.remove(kind);
+    }
+    let only = a.lower_frame.tabs[0];
+    let target = Over::Dock(DockTarget::PanelTabs(Dot::Side(Panel::Items), usize::MAX));
+    assert!(
+        a.apply_tab_drop(
+            TabSource::Panel(Panel::Properties, only),
+            target,
+            tab.center(),
+            vec2(300., 400.)
+        )
+        .is_err()
+    );
+    assert_eq!(a.lower_frame.tabs, [only]);
 }

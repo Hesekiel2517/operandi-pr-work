@@ -47,7 +47,7 @@ const INSTANCE_ARGS: [&str; 2] = ["instances", "copies"];
 pub(crate) fn command_line(path: &std::path::Path, values: &form::Values) -> String {
     let at = |list: &[&'static str], i: usize| list.get(i).copied().unwrap_or(list[0]);
     format!(
-        "{COMMAND} filename:{} upAxis:{} units:{} materials:{} cameras:{} lights:{} graphs:{} instances:{}{}",
+        "{COMMAND} filename:{} upAxis:{} units:{} materials:{} cameras:{} lights:{} graphs:{} instances:{} payloads:{}{}",
         operandi_core::command_record::quote(&path.to_string_lossy()),
         at(&UP_ARGS, values.choice("upAxis")),
         at(&UNIT_ARGS, values.choice("units")),
@@ -56,6 +56,7 @@ pub(crate) fn command_line(path: &std::path::Path, values: &form::Values) -> Str
         values.bool("lights"),
         values.bool("graphs"),
         at(&INSTANCE_ARGS, values.choice("instances")),
+        values.bool("payloads"),
         match values.text("graphsFile").trim() {
             "" => String::new(),
             file => format!(" graphsFile:{}", operandi_core::command_record::quote(file)),
@@ -86,6 +87,11 @@ pub(crate) fn rows() -> Vec<form::Row> {
         Row::check("lights", "Import Lights", true).tip(
             "Brings the file's lights in as lights with the power they had, and a dome \
              light's picture as the environment",
+        ),
+        Row::check("payloads", "Load Payloads", true).tip(
+            "On: everything the file's payloads hold comes in. Off: the file \
+             opens fast and each payload shows as a box; select it and click \
+             Load in Properties to bring it in",
         ),
         Row::check("graphs", "Use Graphs Sidecar", true).tip(
             "Blender node graphs written by tools/blender-export replace the \
@@ -129,6 +135,7 @@ pub(crate) fn options(values: &form::Values, textures: Option<PathBuf>) -> UsdIm
             .map(PathBuf::from),
         instances: values.choice("instances") == 0,
         texture_folder: textures,
+        load_payloads: values.bool("payloads"),
     }
 }
 
@@ -182,6 +189,7 @@ impl Operandi {
                 "graphs",
                 "graphsFile",
                 "instances",
+                "payloads",
             ],
         ) {
             Ok(b) => b,
@@ -222,6 +230,13 @@ impl Operandi {
             Some(v) => operandi_core::command_args::boolean(key, v),
             None => Ok(true),
         };
+        let payloads = match flag(9, "payloads") {
+            Ok(p) => p,
+            Err(e) => {
+                self.status = e;
+                return true;
+            }
+        };
         let (cameras, lights, graphs) =
             match (flag(4, "cameras"), flag(5, "lights"), flag(6, "graphs")) {
                 (Ok(c), Ok(l), Ok(g)) => (c, l, g),
@@ -245,6 +260,7 @@ impl Operandi {
         values.set("lights", form::Value::Bool(lights));
         values.set("graphs", form::Value::Bool(graphs));
         values.set("instances", form::Value::Choice(instances));
+        values.set("payloads", form::Value::Bool(payloads));
         values.set(
             "graphsFile",
             form::Value::Text(bound[7].unwrap_or_default().to_string()),
@@ -332,7 +348,7 @@ mod tests {
         assert!(
             line.starts_with("operandi.usd.import filename:")
                 && line.ends_with(
-                    "upAxis:file units:file materials:materialx cameras:true lights:true graphs:true instances:instances"
+                    "upAxis:file units:file materials:materialx cameras:true lights:true graphs:true instances:instances payloads:true"
                 ),
             "{line}"
         );

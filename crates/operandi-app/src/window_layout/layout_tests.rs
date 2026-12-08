@@ -194,7 +194,7 @@ fn m11_amendment_category_switch_preserves_task_grid_and_focus_at_both_scales() 
         theme::install(&ctx);
         ctx.data_mut(|d| d.insert_temp(Id::new("simulation-scale"), scale));
         let mut a = box_app();
-        a.editor.scene.selection.faces = vec![5];
+        a.editor.scene.selection.faces = vec![5].into();
         a.activate(Tool::Bevel);
         a.run(Command::Preview(Parameters {
             inset: 0.25,
@@ -416,7 +416,7 @@ fn par_t15_t16_category_strip_anchor_grid_hit_regions_and_live_state() {
             // The shared top row spans the panel, wider than the tab-side cells.
             assert_eq!(transform.height(), 34.);
             assert!(transform.width() >= a.toolbox_rects["Cube"].width() - 0.5);
-            assert!(a.toolbox_rects["Scale"].right() < tabs[0].left());
+            assert!(a.toolbox_rects["Scale"].bottom() < tabs[0].top());
             // The strip stops at the bottom of the tool drawer.
             let drawer_bottom = a.tool_divider_rect.center().y - tool_split::DIVIDER_HEIGHT / 2.;
             assert!(
@@ -893,7 +893,10 @@ fn toolbox_keeps_tab_strip_and_grid_at_min_and_max_width() {
         assert_eq!(a.viewport_rect.left(), panel.right());
         let tab = a.toolbox_rects["Category Polygon"];
         assert_eq!(tab.width(), 22., "the tab strip keeps its width");
-        assert!(tab.left() >= panel.right(), "TMB-08: over the view");
+        assert!(
+            tab.left() >= panel.left() && tab.right() <= panel.right() + 0.5,
+            "TMB-06: inside the bar"
+        );
         let cube = a.toolbox_rects["Cube"];
         assert!(cube.right() <= tab.left(), "tools stay left of the tabs");
         for name in ["Move", "Scale", "Mesh Cleanup", "Primitives", "Cube"] {

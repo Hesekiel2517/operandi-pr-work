@@ -556,6 +556,48 @@ pub enum OpStatus {
     Noted(Vec<crate::meshop_types::OpNote>),
 }
 
+/// The notes on an op's Select by Index rows (#19, MSS-44): numbers made
+/// on a mesh with another count may point at other elements now, and
+/// numbers past the end of the mesh below are skipped. Neither is an
+/// error: the op still runs.
+fn index_notes(
+    rows: &[SelOp],
+    input: &Mesh,
+    element: crate::meshop_types::SelElement,
+) -> Vec<crate::meshop_types::OpNote> {
+    let what = element.plural();
+    let now = element.count(input);
+    let follow =
+        "A rule-based selection (Edges by Angle, Vertex Count, Normal ...) follows changes";
+    let made_on = rows
+        .iter()
+        .filter(|r| r.counts())
+        .find_map(|r| match r.kind {
+            crate::meshop_selection::SelKind::Index { made_on, .. } => {
+                made_on.filter(|&m| m as usize != now)
+            }
+            _ => None,
+        });
+    let text = if let Some(made_on) = made_on {
+        format!(
+            "Select by Index was made on {made_on} {what}; the mesh below now has {now}, \
+             so the numbers may point at other {what}. {follow}"
+        )
+    } else if let Some((bad, now)) = crate::meshop_selection::index_past_end(rows, input, element) {
+        format!(
+            "Select by Index names number {bad}, but the mesh below has {now} {what}: numbers \
+             past the end are skipped, and the others may point at other {what}. {follow}"
+        )
+    } else {
+        return Vec::new();
+    };
+    vec![crate::meshop_types::OpNote {
+        item: 0,
+        text,
+        problem: false,
+    }]
+}
+
 /// The op on `ctx.input`, without the guard. Values are re-checked by the
 /// op because a file or script can bypass the panel (SAFE-10).
 /// `selection` is its Selection rows resolved (`None` for a row whose
@@ -603,38 +645,16 @@ fn run_op(
     } else {
         None
     };
-    // #19: captured numbers on a mesh whose count changed may now name
-    // other elements; say so on the row (they still run).
-    let mut notes = Vec::new();
-    let made_on = rows
-        .iter()
-        .filter(|r| r.counts())
-        .find_map(|r| match r.kind {
-            crate::meshop_selection::SelKind::Index { made_on, .. } => {
-                made_on.filter(|&m| m as usize != element.count(input))
-            }
-            _ => None,
-        });
-    if let Some(made_on) = made_on
-        && def.takes_selection()
-    {
-        let now = element.count(input);
-        {
-            notes.push(crate::meshop_types::OpNote {
-                item: 0,
-                text: format!(
-                    "Select by Index was made on {made_on} {what}; the mesh below now has {now}, \
-                     so the numbers may point at other {what}. A rule-based selection \
-                     (Edges by Angle, Vertex Count, Normal ...) follows changes",
-                    what = element.plural()
-                ),
-                problem: false,
-            });
-        }
-    }
+    // #19, MSS-44: captured numbers that may now name other elements, or
+    // name ones past the end, are said on the row (they still run).
+    let mut notes = if def.takes_selection() {
+        index_notes(&rows, input, element)
+    } else {
+        Vec::new()
+    };
     // A Selection input that picked nothing: nothing to do (PG-04).
     if selection.as_ref().is_some_and(Vec::is_empty) {
-        return Ok((input.clone(), Vec::new()));
+        return Ok((input.clone(), notes));
     }
     let (clean, groups) = crate::meshop_selection::split_groups(input);
     let ctx = OpContext {
@@ -1510,6 +1530,34 @@ impl Runtime {
             .clone();
         Some((shown, result.current))
     }
+    /// [`Self::level`] with the ops' named groups kept (the reserved
+    /// sets `level` strips): what a selection row above that level
+    /// resolves on, as evaluating the stack does. Select by Previous
+    /// Operation reads them (#731); the numbering is `level`'s, since
+    /// stripping only drops sets.
+    pub fn level_with_groups(
+        &self,
+        scene: &crate::Scene,
+        item: &crate::Item,
+        upto: Option<u64>,
+    ) -> Option<Shared<Mesh>> {
+        let result = self.result(scene, item)?;
+        let s = self.lock();
+        let chain = s.chains.get(&item.id)?;
+        match upto {
+            Some(op) => chain
+                .entries
+                .iter()
+                .find(|e| e.op.id == op)
+                .map(|e| e.output.clone()),
+            None => Some(
+                chain
+                    .entries
+                    .last()
+                    .map_or(result.mesh, |e| e.output.clone()),
+            ),
+        }
+    }
     /// Blocks until no evaluation is running (tests, save, Freeze from a
     /// script). The UI never calls it.
     pub fn wait(&self) {
@@ -1766,8 +1814,14 @@ mod tests {
             OpKind::new("poly.bevel.item").unwrap(),
             OpKind::new("pmodel.triangulate.item").unwrap(),
         ]);
-        // A polygon number past the end fails the bevel (SAFE-06).
-        s.ops[1].selection = vec![index("999")];
+        // A Select by Range with no step fails the bevel (SAFE-06).
+        s.ops[1].selection = vec![crate::meshop_selection_items::SelLink::inline(
+            crate::meshop_selection::SelOp::new(crate::meshop_selection::SelKind::Range {
+                start: 0,
+                end: 0,
+                step: 0,
+            }),
+        )];
         let e = evaluate_stack(&empty(), &s);
         assert!(matches!(e.statuses[1], OpStatus::Failed(_)));
         assert_eq!(e.statuses[2], OpStatus::Ok);
@@ -1787,14 +1841,20 @@ mod tests {
     }
 
     #[test]
-    fn select_by_index_out_of_range_fails_the_op() {
+    fn select_by_index_past_the_end_is_skipped_with_a_note() {
+        // MSS-44: a note on the row, not an error; the rest still run.
         let mut s = stack(vec![
             OpKind::new("prim.cube.item").unwrap(),
             OpKind::new("pmodel.triangulate.item").unwrap(),
         ]);
         s.ops[1].selection = vec![index("2,40")];
         let e = evaluate_stack(&empty(), &s);
-        assert!(matches!(&e.statuses[1], OpStatus::Failed(r) if r.contains("40")));
+        assert!(
+            matches!(&e.statuses[1], OpStatus::Noted(n) if n[0].text.contains("40") && !n[0].problem),
+            "{:?}",
+            e.statuses
+        );
+        assert_eq!(e.mesh.faces.len(), 7);
         s.ops[1].selection = vec![index("2")];
         assert_eq!(evaluate_stack(&empty(), &s).mesh.faces.len(), 7);
     }

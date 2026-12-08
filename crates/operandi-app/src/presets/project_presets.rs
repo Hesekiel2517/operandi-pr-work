@@ -80,8 +80,7 @@ impl Operandi {
                 }
                 Preset::InputMap => {
                     // The global map: a layout's own keys go with its layout file.
-                    serde_json::to_vec_pretty(&self.global_bindings)
-                        .map_err(std::io::Error::other)?
+                    input::keymap_json(&path, &self.global_keys).map_err(std::io::Error::other)?
                 }
             };
             let temp = path.with_extension(format!("json.tmp-{}", std::process::id()));
@@ -121,20 +120,19 @@ impl Operandi {
                 }
             },
             Preset::InputMap => {
-                let bindings = input::load_bindings(&path);
-                if !input::bindings_valid(&bindings) {
-                    Err("its key assignments conflict".to_string())
+                let keys = input::load_keys(&path);
+                if !input::chords_valid(&keys.actions) {
+                    Err("it has keys Operandi doesn't understand".to_string())
                 } else {
                     let own = self.environment.paths().input_map();
                     let temp = own.with_extension(format!("json.tmp-{}", std::process::id()));
-                    serde_json::to_vec_pretty(&bindings)
-                        .map_err(|e| e.to_string())
+                    input::keymap_json(&own, &keys)
                         .and_then(|b| {
                             resource_write::write_bytes(&own, &temp, &b).map_err(|e| e.to_string())
                         })
                         .map(|()| {
                             // The current layout's own keys stay on top.
-                            self.global_bindings = bindings;
+                            self.global_keys = keys;
                             self.refresh_bindings();
                         })
                 }
@@ -205,7 +203,8 @@ mod tests {
         let (mut a, ctx, root) = app_with_project("roundtrip");
         // Your settings: a custom key and opacity. (Not the old factory
         // Shift+B, which loading migrates to the measured B, KEY-01/02.)
-        a.global_bindings
+        a.global_keys
+            .actions
             .insert("Bevel".into(), "Alt+Shift+B".into());
         a.refresh_bindings();
         a.viewport_preferences.workplane_opacity = 70;
@@ -217,7 +216,9 @@ mod tests {
         }
         // Change your own settings; the project's copies are untouched and
         // nothing is applied automatically, even when the project is set again.
-        a.global_bindings.insert("Bevel".into(), "Ctrl+B".into());
+        a.global_keys
+            .actions
+            .insert("Bevel".into(), "Ctrl+B".into());
         a.refresh_bindings();
         a.viewport_preferences.workplane_opacity = 20;
         a.scene_fraction = 0.6;
@@ -241,7 +242,7 @@ mod tests {
     }
 
     #[test]
-    fn damaged_or_conflicting_project_presets_are_refused() {
+    fn damaged_or_unreadable_project_presets_are_refused() {
         let (mut a, ctx, root) = app_with_project("damaged");
         let folder = root.join("workspaces");
         a.viewport_preferences.workplane_opacity = 55;
@@ -250,17 +251,17 @@ mod tests {
         assert!(a.status.contains("damaged"), "{}", a.status);
         assert_eq!(a.viewport_preferences.workplane_opacity, 55, "yours kept");
 
+        // A key Operandi can't read is refused; a clash is not (IM-35).
         let before = a.bindings.clone();
-        let mut clash = a.bindings.clone();
-        clash.insert("Bevel".into(), "Q".into());
-        clash.insert("Extrude".into(), "Q".into());
+        let mut bad = a.bindings.clone();
+        bad.insert("Bevel".into(), "Ctrl+Nope".into());
         std::fs::write(
             folder.join("input-map.json"),
-            serde_json::to_vec(&clash).unwrap(),
+            serde_json::to_vec(&bad).unwrap(),
         )
         .unwrap();
         a.load_project_preset(&ctx, Preset::InputMap);
-        assert!(a.status.contains("conflict"), "{}", a.status);
+        assert!(a.status.contains("doesn't understand"), "{}", a.status);
         assert_eq!(a.bindings, before, "yours kept");
     }
 }

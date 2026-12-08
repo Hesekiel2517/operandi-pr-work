@@ -12,6 +12,29 @@ use operandi_layout::Pane;
 /// The bottom row shared by the mode bar and the message line.
 pub(crate) const MODE_BAR_HEIGHT: f32 = 26.;
 
+/// The message line's width at the left of the bottom row when Tool
+/// Properties isn't above it (the tool bar in Compact or Collapsed, or
+/// Tool Properties elsewhere), and the least it ever gets: about Open's
+/// default tool bar width (`toolbar_mode::OPEN_DEFAULT`).
+const MESSAGE_LINE_MIN_WIDTH: f32 = 240.;
+/// The least room the mode bar keeps at the bottom row's right.
+const MODE_BAR_MIN_WIDTH: f32 = 200.;
+
+/// Where the bottom row's message line ends and the mode bar starts:
+/// under Tool Properties' right edge when Tool Properties reaches the
+/// bottom, but never left of [`MESSAGE_LINE_MIN_WIDTH`]. #747: narrowing
+/// the tool bar used to drag the mode bar left with Tool Properties, then
+/// throw it right again when Tool Properties popped out (Compact). With
+/// the floor the mode bar stays put once the bar is narrower than that,
+/// in every mode.
+fn bottom_row_split(full: Rect, band_top: f32, props: Option<Rect>) -> f32 {
+    let floor = full.left() + MESSAGE_LINE_MIN_WIDTH;
+    props
+        .filter(|r| r.bottom() >= band_top - 2. * operandi_layout::GAP)
+        .map_or(floor, |r| r.right().max(floor))
+        .min(full.right() - MODE_BAR_MIN_WIDTH)
+}
+
 /// What a view's tab asks for while the layout draws.
 #[derive(Default)]
 struct Requests {
@@ -52,7 +75,7 @@ impl egui_tiles::Behavior<Pane> for Views<'_> {
     fn pane_ui(
         &mut self,
         ui: &mut Ui,
-        _tile: egui_tiles::TileId,
+        tile: egui_tiles::TileId,
         pane: &mut Pane,
     ) -> egui_tiles::UiResponse {
         // A viewport zone and the views beside one wear a strip of content
@@ -110,7 +133,12 @@ impl egui_tiles::Behavior<Pane> for Views<'_> {
             );
             self.app.content_arrow(ui, key, arrow);
         } else {
-            self.app.draw_docked_side(ui, *pane);
+            let at = crate::panel_dot::TabSource::Tree {
+                window: self.window,
+                row: tile,
+                tile,
+            };
+            self.app.draw_docked_side(ui, *pane, at);
         }
         egui_tiles::UiResponse::None
     }
@@ -563,39 +591,7 @@ impl Operandi {
                     egui_tiles::Tree::empty("operandi-views-drawing"),
                 );
                 if self.layouts.mixed_dock && self.layouts.mode_bar_bottom {
-                    // Jason, 2026-11-19: docked at the bottom, the mode bar
-                    // runs under the views, right of Tool Properties, with
-                    // the message line under Tool Properties on the same
-                    // row.
-                    let full = ui.max_rect();
-                    let band_top = full.bottom() - MODE_BAR_HEIGHT;
-                    let above = Rect::from_min_max(full.min, pos2(full.right(), band_top));
-                    let mut child = ui.new_child(UiBuilder::new().max_rect(above));
-                    self.draw_dock_tree(&mut child, &mut tree, &mut requests, count, maximized);
-                    let props = tree
-                        .tiles
-                        .find_pane(&Pane::ToolProperties)
-                        .filter(|&id| tree.tiles.is_visible(id))
-                        .and_then(|id| tree.tiles.rect(id));
-                    self.views.main = tree;
-                    // Under Tool Properties when it reaches the bottom;
-                    // otherwise the message takes a fixed width at the left.
-                    let split = props
-                        .filter(|r| r.bottom() >= band_top - 2. * operandi_layout::GAP)
-                        .map_or(full.left() + 240., |r| r.right())
-                        .min(full.right() - 200.);
-                    let band = Rect::from_min_max(pos2(full.left(), band_top), full.max);
-                    let message = Rect::from_min_max(band.min, pos2(split, band.bottom()));
-                    self.message_line(ui, message);
-                    let bar = Rect::from_min_max(pos2(split, band.top()), band.max);
-                    let mut child = ui.new_child(
-                        UiBuilder::new()
-                            .id_salt("mode-bar-bottom")
-                            .max_rect(bar.shrink2(vec2(4., 2.)))
-                            .layout(egui::Layout::left_to_right(egui::Align::Center)),
-                    );
-                    child.set_clip_rect(bar);
-                    self.mode_bar(&mut child);
+                    self.draw_dock_tree_over_bottom_bar(ui, tree, &mut requests, count, maximized);
                     return;
                 }
                 if self.layouts.mixed_dock {
@@ -606,6 +602,106 @@ impl Operandi {
                 self.views.main = tree;
             });
         self.dock_targets_frame(ctx);
+        let closed = self.draw_view_windows(ctx, &mut requests, count);
+        if let Some(view) = requests.tear_off.and_then(Pane::view_key) {
+            self.tear_off_view(view);
+        }
+        if let Some(view) = requests.close.and_then(Pane::view_key) {
+            self.close_view(view);
+        }
+        // Side and registry panels stay available when their window closes.
+        // View-only windows keep their existing close behaviour (LAY-52).
+        for id in closed {
+            // The Node View closes with its window (panel_close.rs).
+            if self.close_panels_with_window(id) {
+                continue;
+            }
+            if self
+                .views
+                .windows
+                .iter()
+                .any(|w| w.id == id && w.has_dock_panels())
+            {
+                if let Some(root) = self.views.main.root
+                    && let Err(error) = self.apply_window_drop(
+                        floating::DockWindow::Tree(id),
+                        crate::panel_dot::DockTarget::Edge(root, operandi_layout::Side::Right),
+                    )
+                {
+                    self.status = error;
+                }
+            } else {
+                self.discard_view_window(id);
+            }
+        }
+        for view in std::mem::take(&mut self.uv_views_to_close) {
+            self.uv_views.remove(&view);
+        }
+        self.corner_requests();
+        self.dot_requests();
+        self.layout_requests();
+        self.view_properties_frame_end();
+        // Whatever happened while drawing, `camera` is the active view's.
+        if let Some(camera) = self.cameras.get(&self.active_view) {
+            self.camera = camera.clone();
+        }
+        if let Some(display) = self.displays.get(&self.active_view) {
+            self.display = display.clone();
+        }
+        if let Some(&rect) = self.view_rects.get(&self.active_view) {
+            self.viewport_rect = rect;
+        }
+    }
+
+    /// The main window's dock tree with the mode bar docked at the
+    /// bottom: the views above, then one row with the message line and
+    /// the mode bar.
+    fn draw_dock_tree_over_bottom_bar(
+        &mut self,
+        ui: &mut Ui,
+        mut tree: egui_tiles::Tree<Pane>,
+        requests: &mut Requests,
+        count: usize,
+        maximized: Option<u32>,
+    ) {
+        // Jason, 2026-11-19: docked at the bottom, the mode bar
+        // runs under the views, right of Tool Properties, with
+        // the message line under Tool Properties on the same
+        // row.
+        let full = ui.max_rect();
+        let band_top = full.bottom() - MODE_BAR_HEIGHT;
+        let above = Rect::from_min_max(full.min, pos2(full.right(), band_top));
+        let mut child = ui.new_child(UiBuilder::new().max_rect(above));
+        self.draw_dock_tree(&mut child, &mut tree, requests, count, maximized);
+        let props = tree
+            .tiles
+            .find_pane(&Pane::ToolProperties)
+            .filter(|&id| tree.tiles.is_visible(id))
+            .and_then(|id| tree.tiles.rect(id));
+        self.views.main = tree;
+        let split = bottom_row_split(full, band_top, props);
+        let band = Rect::from_min_max(pos2(full.left(), band_top), full.max);
+        let message = Rect::from_min_max(band.min, pos2(split, band.bottom()));
+        self.message_line(ui, message);
+        let bar = Rect::from_min_max(pos2(split, band.top()), band.max);
+        let mut child = ui.new_child(
+            UiBuilder::new()
+                .id_salt("mode-bar-bottom")
+                .max_rect(bar.shrink2(vec2(4., 2.)))
+                .layout(egui::Layout::left_to_right(egui::Align::Center)),
+        );
+        child.set_clip_rect(bar);
+        self.mode_bar(&mut child);
+    }
+
+    /// The views' floating windows (torn-off views, floating panels):
+    /// each drawn in its own OS window. Returns the ones closed this frame.
+    fn draw_view_windows(
+        &mut self,
+        ctx: &Context,
+        requests: &mut Requests,
+        count: usize,
+    ) -> Vec<u32> {
         let mut closed = Vec::new();
         for index in 0..self.views.windows.len() {
             let (id, size) = (self.views.windows[index].id, self.views.windows[index].size);
@@ -660,7 +756,7 @@ impl Operandi {
                             app.draw_tree(
                                 &mut body,
                                 &mut tree,
-                                &mut requests,
+                                requests,
                                 count,
                                 Some(id),
                                 dock_tabs,
@@ -679,54 +775,7 @@ impl Operandi {
             self.views.windows[index].tree = tree;
             self.views.windows[index].size = new_size;
         }
-        if let Some(view) = requests.tear_off.and_then(Pane::view_key) {
-            self.tear_off_view(view);
-        }
-        if let Some(view) = requests.close.and_then(Pane::view_key) {
-            self.close_view(view);
-        }
-        // Side and registry panels stay available when their window closes.
-        // View-only windows keep their existing close behaviour (LAY-52).
-        for id in closed {
-            // The Node View closes with its window (panel_close.rs).
-            if self.close_panels_with_window(id) {
-                continue;
-            }
-            if self
-                .views
-                .windows
-                .iter()
-                .any(|w| w.id == id && w.has_dock_panels())
-            {
-                if let Some(root) = self.views.main.root
-                    && let Err(error) = self.apply_window_drop(
-                        floating::DockWindow::Tree(id),
-                        crate::panel_dot::DockTarget::Edge(root, operandi_layout::Side::Right),
-                    )
-                {
-                    self.status = error;
-                }
-            } else {
-                self.discard_view_window(id);
-            }
-        }
-        for view in std::mem::take(&mut self.uv_views_to_close) {
-            self.uv_views.remove(&view);
-        }
-        self.corner_requests();
-        self.dot_requests();
-        self.layout_requests();
-        self.view_properties_frame_end();
-        // Whatever happened while drawing, `camera` is the active view's.
-        if let Some(camera) = self.cameras.get(&self.active_view) {
-            self.camera = camera.clone();
-        }
-        if let Some(display) = self.displays.get(&self.active_view) {
-            self.display = display.clone();
-        }
-        if let Some(&rect) = self.view_rects.get(&self.active_view) {
-            self.viewport_rect = rect;
-        }
+        closed
     }
 
     pub(crate) fn dock_window_viewport(&self, id: u32) -> egui::ViewportId {
@@ -911,41 +960,14 @@ impl Operandi {
             self.layouts.shares_at_press = Some(shares_before.clone());
         }
         let collapsed_before = left || right;
-        // The bar's column takes its mode's width when the mode changes
-        // and keeps it (toolbar_mode.rs). For the frame, Tool Properties
-        // hides in Compact and Collapsed, and Collapsed hides the column:
-        // its strip floats over the views instead.
-        // TMB-13: the strip edge's drag, whichever mode is showing.
-        self.strip_edge_gesture(ui.ctx(), ui.max_rect().left());
-        let mode = self.toolbar_mode();
-        let bar = crate::toolbar_mode::bar_column(tree).filter(|_| {
-            !matches!(
-                self.panel_maximized,
-                Some(Pane::Toolbox | Pane::ToolProperties)
-            )
-        });
-        let mut hid = Vec::new();
-        if let Some(bar) = &bar {
-            self.lay_bar(tree, bar);
-            use crate::toolbar_mode::ToolbarMode;
-            if mode != ToolbarMode::Open && tree.tiles.is_visible(bar.props) {
-                tree.tiles.set_visible(bar.props, false);
-                hid.push(bar.props);
-            }
-            if mode == ToolbarMode::Collapsed && tree.tiles.is_visible(bar.split) {
-                tree.tiles.set_visible(bar.split, false);
-                hid.push(bar.split);
-            }
-        }
-        self.toolbar.narrow_frame = !hid.is_empty();
-        let laid = bar.is_some();
+        let (hid, laid) = self.lay_bar_for_frame(ui, tree, collapsed_bar);
         self.draw_tree(ui, tree, requests, count, None, true);
         for id in hid {
             tree.tiles.set_visible(id, true);
         }
-        // Collapsed: the strip floats over the views' left edge.
-        // (When the column couldn't be hidden, the bar's own pane shows
-        // the strip instead.)
+        // Collapsed: the strip is drawn in its own column, on its own
+        // layer so its pop-out can open over the views. (Without a laid
+        // column, the bar's own pane shows the strip instead.)
         if collapsed_bar && laid {
             self.collapsed_float(ui);
         } else if tree.tiles.find_pane(&Pane::Toolbox).is_some()
@@ -1002,7 +1024,51 @@ impl Operandi {
         }
     }
 
-    fn draw_docked_side(&mut self, ui: &mut Ui, pane: Pane) {
+    /// The bar's column for this frame (toolbar_mode.rs): it takes its
+    /// mode's width when the mode changes and keeps it, and Tool
+    /// Properties hides while the bar is narrow. TMB-13: the strip edge's
+    /// drag runs first, whichever mode is showing. Returns the tiles
+    /// hidden for the frame (shown again after drawing) and whether the
+    /// bar has a column of its own.
+    fn lay_bar_for_frame(
+        &mut self,
+        ui: &Ui,
+        tree: &mut egui_tiles::Tree<Pane>,
+        collapsed_bar: bool,
+    ) -> (Vec<egui_tiles::TileId>, bool) {
+        self.strip_edge_gesture(ui.ctx(), ui.max_rect().left());
+        let bar = crate::toolbar_mode::bar_column(tree).filter(|_| {
+            !matches!(
+                self.panel_maximized,
+                Some(Pane::Toolbox | Pane::ToolProperties)
+            )
+        });
+        let mut hid = Vec::new();
+        if let Some(bar) = &bar {
+            self.lay_bar(tree, bar, ui.available_size());
+            // Tool Properties, and any panel docked into the bar's column
+            // (#398), hide while the bar is narrow.
+            if self.bar_props_away() {
+                for id in std::iter::once(bar.props).chain(bar.extras.iter().copied()) {
+                    if tree.tiles.is_visible(id) {
+                        tree.tiles.set_visible(id, false);
+                        hid.push(id);
+                    }
+                }
+            }
+            // Collapsed keeps its column, the strip's width, so the views
+            // start after it and nothing of theirs sits under the tabs
+            // (Sylvain, 2026-12-02).
+        }
+        self.toolbar.narrow_frame = !hid.is_empty();
+        let laid = bar.is_some();
+        self.toolbar.collapsed_column = collapsed_bar && laid;
+        (hid, laid)
+    }
+
+    /// A side panel's or registry panel's pane; `at` is where it sits in
+    /// its tree, so its header can be dragged out as a tab (#391).
+    fn draw_docked_side(&mut self, ui: &mut Ui, pane: Pane, at: crate::panel_dot::TabSource) {
         let area = ui.max_rect();
         let left = matches!(pane, Pane::Toolbox | Pane::ToolProperties | Pane::ToolTabs);
         let fill = if left {
@@ -1022,7 +1088,7 @@ impl Operandi {
             Pane::Toolbox => self.toolbox(&mut child),
             Pane::ToolTabs => self.tool_tabs_panel(&mut child, area),
             Pane::ToolProperties => self.tool_properties_panel(&mut child, body, true),
-            Pane::DockTab(key) => self.draw_registry_dock_tab(&mut child, key, area, body),
+            Pane::DockTab(key) => self.draw_registry_dock_tab(&mut child, key, area, body, at),
             Pane::Items | Pane::Properties => {
                 let lower = pane == Pane::Properties;
                 let history = self.dock_source_in_main(Self::dot_for_pane(pane))
@@ -1045,7 +1111,14 @@ impl Operandi {
         }
     }
 
-    fn draw_registry_dock_tab(&mut self, ui: &mut Ui, key: u32, area: Rect, body: Rect) {
+    fn draw_registry_dock_tab(
+        &mut self,
+        ui: &mut Ui,
+        key: u32,
+        area: Rect,
+        body: Rect,
+        at: crate::panel_dot::TabSource,
+    ) {
         let pane = Pane::DockTab(key);
         let name = self.views.title_of(pane);
         let kind = layouts::kind_named(&name).unwrap_or(panel_registry::PanelKind::Missing(0));
@@ -1078,6 +1151,12 @@ impl Operandi {
             ui.ctx()
                 .data_mut(|data| data.insert_temp(Id::new(("dock-title-test", source)), header));
             self.track_dock_title(&handle, source);
+        } else {
+            // #391 (astnll): docked on its own, the header is the panel's
+            // only tab, so it drags out and docks again as any tab does
+            // (UIC-156), in or out of UI build mode.
+            let handle = ui.interact(header, Id::new(("docked-tab-handle", key)), Sense::drag());
+            self.track_tab_drag(&handle, at, header, area.size());
         }
         self.registry_tab_close(ui, kind, pane, header, area);
         self.panel_dot(
@@ -1113,6 +1192,12 @@ impl Operandi {
             .tool_tabs_horizontal
             .filter(|_| window.is_none())
             .and_then(|_| FixedToolTabs::size_row(tree, ui.available_size()));
+        // #445: a window that got narrower takes the room from the views;
+        // a panel at its minimum size keeps it. For this frame only: the
+        // splits get their own sizes back below, so a window made small
+        // and then big again has its panels as wide as they were.
+        let least = self.least_widths(tree, ui.available_size());
+        let held = operandi_layout::hold_minimums(tree, ui.available_size().into(), &least);
         let before = tree.clone();
         if dock_tabs && tree.dragged_id(ui.ctx()).is_some() {
             ui.ctx().stop_dragging();
@@ -1137,8 +1222,9 @@ impl Operandi {
         if self.layout_blocked(ui.ctx()) {
             operandi_layout::restore_dividers(&before, tree);
         } else {
-            operandi_layout::clamp_dividers(&before, tree);
+            operandi_layout::clamp_dividers(&before, tree, &least);
         }
+        operandi_layout::release_minimums(tree, held);
         if let Some(fixed) = fixed {
             fixed.restore_shares(&before, tree);
         }

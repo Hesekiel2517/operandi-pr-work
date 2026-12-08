@@ -39,10 +39,42 @@ pub fn read(path: &Path) -> R<StageData> {
 /// The description as JSON and its buffers, before parsing (the readers'
 /// comparison test reads both this way).
 pub fn read_raw(path: &Path) -> R<(J, Vec<Vec<u8>>)> {
-    let stage = usd::Stage::builder()
-        .schema_registry(openusd_schemas::schema_registry())
+    read_raw_with(path, &Compose::default())
+}
+
+/// How to compose a stage beyond the file itself (read_rs_variants.rs):
+/// a session layer of variant selections, and which payloads stay out.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Compose<'a> {
+    pub session: Option<&'a Path>,
+    /// Payload prims left unloaded.
+    pub unload: &'a [String],
+    /// Load no payload at all (Import's "Load payloads" off).
+    pub load_none: bool,
+}
+
+/// Reads `path` composed as `compose` says.
+pub fn read_composed(path: &Path, compose: &Compose) -> R<StageData> {
+    let (json, buffers) = read_raw_with(path, compose)?;
+    StageData::from_value(json, buffers)
+}
+
+fn read_raw_with(path: &Path, compose: &Compose) -> R<(J, Vec<Vec<u8>>)> {
+    let mut builder = usd::Stage::builder().schema_registry(openusd_schemas::schema_registry());
+    if let Some(session) = compose.session {
+        builder = builder.session_layer(session.to_string_lossy().into_owned());
+    }
+    if compose.load_none {
+        builder = builder.load(usd::InitialLoadSet::LoadNone);
+    }
+    let stage = builder
         .open(&path.to_string_lossy())
         .map_err(|e| format!("Couldn't open the USD file: {e}"))?;
+    for prim in compose.unload {
+        stage
+            .unload(prim.as_str())
+            .map_err(|e| format!("Can't unload {prim}: {e}"))?;
+    }
     // The C++ reader refuses these because OpenUSD crashes on them; the
     // import can't place samples without a positive rate either.
     let tcps = stage.time_codes_per_second();
@@ -59,10 +91,7 @@ pub fn read_raw(path: &Path) -> R<(J, Vec<Vec<u8>>)> {
         .and_then(|p| p.parent().map(Path::to_path_buf))
         .unwrap_or_default();
     let root = stage.prim(sdf::Path::abs_root()).map_err(err)?;
-    for child in root
-        .filtered_children(usd::PrimPredicate::DEFAULT_PROXIES)
-        .map_err(err)?
-    {
+    for child in root.filtered_children(children()).map_err(err)? {
         walker.walk(&child, -1, -1)?;
     }
     let json = walker.json()?;
@@ -1178,6 +1207,7 @@ impl Walker {
         }
         if has_payloads(prim) {
             s.insert("payload".into(), json!(true));
+            unloaded_json(prim, &mut s);
         }
         // How composition brought the prim in (the item's USD origin).
         let arcs = crate::read_rs_origin::arcs(&self.stage, prim, &self.root_dir);
@@ -1268,10 +1298,7 @@ impl Walker {
             return Ok(());
         }
         self.prims[index] = J::Object(s);
-        for child in prim
-            .filtered_children(usd::PrimPredicate::DEFAULT_PROXIES)
-            .map_err(err)?
-        {
+        for child in prim.filtered_children(children()).map_err(err)? {
             self.walk(&child, index as i64, proto_of)?;
         }
         Ok(())
@@ -1827,6 +1854,34 @@ fn graph_json(material: &usd::Prim) -> (J, String) {
 
 fn prim_name(prim: &usd::Prim) -> String {
     prim.path().name().unwrap_or_default().to_string()
+}
+
+/// The prims a walk visits below another: the default set (active,
+/// defined, not abstract, through instances), except that an unloaded
+/// payload prim is visited too, so it can stand in for what it leaves out.
+fn children() -> usd::PrimPredicate {
+    use usd::PrimStatus as S;
+    usd::PrimPredicate::new(S::ACTIVE.union(S::DEFINED), S::ABSTRACT).with_instance_proxies(true)
+}
+
+/// A payload prim left out (unloaded) says so, with what it would fill
+/// when the file says (its extentsHint).
+fn unloaded_json(prim: &usd::Prim, s: &mut Map<String, J>) {
+    if prim.is_loaded().unwrap_or(true) {
+        return;
+    }
+    s.insert("unloaded".into(), json!(true));
+    if let Ok(Some(vt::Value::Vec3fVec(hint))) = prim.attribute("extentsHint").get::<vt::Value>()
+        && let [lo, hi, ..] = hint.as_slice()
+    {
+        s.insert(
+            "extentsHint".into(),
+            json!([
+                [lo.x as f64, lo.y as f64, lo.z as f64],
+                [hi.x as f64, hi.y as f64, hi.z as f64]
+            ]),
+        );
+    }
 }
 
 /// Whether a layer authors payloads on the prim (C++ `HasAuthoredPayloads`).

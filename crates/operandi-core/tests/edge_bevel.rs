@@ -60,6 +60,28 @@ fn round_level_rows_arc_toward_the_source_edge() {
 }
 
 #[test]
+fn depth_has_no_limit_and_bulges_in_a_straight_line() {
+    // DT-21 (measured): any finite Depth is taken, negative bends inward,
+    // and the bulge past the flat chord (y + z = 0.8) grows linearly.
+    let c = cube();
+    let bulge = |depth: f64| {
+        let (out, _) = edge_bevel_geometry(&c, &[top_front(&c)], 0.2, 3, depth, false).unwrap();
+        out.validate().unwrap();
+        out.vertices
+            .iter()
+            .map(|v| v.y + v.z - 0.8)
+            .max_by(f64::total_cmp)
+            .unwrap()
+    };
+    let (full, twenty) = (bulge(100.), bulge(2000.));
+    assert!(full > 1e-6);
+    assert!((twenty - 20. * full).abs() < 1e-9, "{twenty} vs {full}");
+    let (inward, _) = edge_bevel_geometry(&c, &[top_front(&c)], 0.2, 3, -50., false).unwrap();
+    assert!(inward.vertices.iter().any(|v| v.y + v.z < 0.8 - 1e-6));
+    assert!(edge_bevel_geometry(&c, &[top_front(&c)], 0.2, 3, f64::NAN, false).is_err());
+}
+
+#[test]
 fn chamfer_offsets_in_parallel_where_bevel_slides_along_sides() {
     // A wedge: the edge meets a slanted side, so the two modes differ.
     let m = Mesh {
@@ -116,7 +138,7 @@ fn bevel_through_the_editor_is_one_step_and_refuses_shared_points() {
     e.scene.active_mut().unwrap().mesh = c.clone().into();
     e.synchronize_identities().unwrap();
     e.scene.selection.mode = Mode::Edge;
-    e.scene.selection.edges = vec![top_front(&c)];
+    e.scene.selection.edges = vec![top_front(&c)].into();
     for tool in [Tool::EdgeBevel, Tool::EdgeChamfer] {
         let before = e.scene.clone();
         e.dispatch(Command::Activate(tool)).unwrap();
@@ -190,4 +212,25 @@ fn relax_rounds_a_flat_bevel_and_widens_with_offset() {
         "{low}"
     );
     assert!(edge_relax_geometry(&flat, &rows[..1], 0.).is_err());
+}
+
+/// DT-05 (drag-tool parity v0.1): Depth past 100 % is taken (the middle
+/// drag reaches 132 % in 100 px) and bulges the round further out toward
+/// the source edge; past the top it is refused.
+#[test]
+fn depth_past_100_percent_bulges_further() {
+    let c = cube();
+    let edge = [top_front(&c)];
+    let corner = DVec3::new(0., 0.5, 0.5);
+    let nearest = |depth: f64| {
+        let (out, _) = edge_bevel_geometry(&c, &edge, 0.2, 4, depth, false).unwrap();
+        out.validate().unwrap();
+        out.vertices
+            .iter()
+            .map(|v| DVec3::new(0., v.y, v.z).distance(corner))
+            .fold(f64::MAX, f64::min)
+    };
+    assert!(nearest(132.) < nearest(100.) - 1e-6);
+    // DT-21: no upper limit.
+    assert!(edge_bevel_geometry(&c, &edge, 0.2, 4, 1001., false).is_ok());
 }

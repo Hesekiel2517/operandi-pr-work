@@ -11,8 +11,9 @@ different things (keypad = views, main row = selection modes).
 **What the patch does** (`on_keyboard_input` plus a new `operandi_keys`
 module at the end of `src/lib.rs`):
 
-- Every digit and decimal-point key event is recorded with whether its
-  scan code is the keypad's. The app drains it each frame with
+- Every digit, decimal-point and slash key event is recorded with whether
+  its scan code is the keypad's (the slash since 2026-12-02: keypad / sets
+  the Wireframe Overlay, main-row / is Turn). The app drains it each frame with
   `egui_winit::operandi_keys::take_numbers()`.
 - Keypad Enter presses are counted (`take_keypad_enters()`).
 - Keypad digits stay digits with NumLock off (where the layout would make

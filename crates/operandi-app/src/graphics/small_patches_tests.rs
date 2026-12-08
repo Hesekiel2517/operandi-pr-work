@@ -364,15 +364,19 @@ fn a_big_scene_draws_catmull_clark_meshes_as_patches_unless_edited() {
     // Its geometry is then the patches and each polygon's look: no
     // stored triangles.
     let it = item(&a, ids[0]).clone();
-    let (geometry, ..) = a.resident_cache.item_patched(
-        &it,
-        glam::DMat4::IDENTITY,
-        None,
-        None,
-        Some(&net),
-        &Default::default(),
-        false,
-    );
+    let (geometry, ..) = a
+        .resident_cache
+        .item_patched(
+            &it,
+            glam::DMat4::IDENTITY,
+            None,
+            None,
+            Some(&net),
+            &Default::default(),
+            false,
+            &|_| false,
+        )
+        .unwrap();
     assert!(geometry.fill.is_empty());
     let draw = geometry.patches.as_ref().unwrap();
     assert!(Arc::ptr_eq(&draw.net, &net));
@@ -655,11 +659,15 @@ fn a_scene_fills_in_over_frames() {
     assert_eq!((built(&a), a.gpu_memory.fill.waiting), (2, 4));
     assert_eq!(
         a.gpu_memory.fill.note().as_deref(),
-        Some("Loading: 4 items still to draw")
+        Some("Loading: 33% · 4 items still to draw")
     );
     for left in (0..4).rev() {
         crate::tests::draw(&mut a, &ctx, size, vec![]);
         assert_eq!((built(&a), a.gpu_memory.fill.waiting), (6 - left, left));
+        // How far the view has filled in, by polygons (the items are the
+        // same size): what the view's loading bar shows.
+        let filled = (left > 0).then(|| 1. - left as f32 / 6.);
+        assert_eq!(a.gpu_memory.fill.filled(), filled);
     }
     assert_eq!(a.gpu_memory.fill.note(), None);
     // Built items never wait again, whatever the time.

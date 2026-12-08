@@ -21,6 +21,8 @@ pub(crate) struct LiveP {
     pub(crate) params: Parameters,
     /// The selected camera or light's channels, in the units shown.
     pub(crate) channels: Vec<f64>,
+    uv_tear_off: bool,
+    uv_symmetry: operandi_core::uv_symmetry::UvSymmetry,
 }
 
 /// The live tool this panel serves.
@@ -50,6 +52,8 @@ impl ToolFields for LiveFields {
         let live = live_tool(app)?;
         Some(LiveP {
             params: live.params.clone(),
+            uv_tear_off: app.editor.uv_tear_off,
+            uv_symmetry: app.editor.uv_symmetry,
             channels: app
                 .channel_rows()
                 .iter()
@@ -71,10 +75,14 @@ impl ToolFields for LiveFields {
         if operandi_core::camera_light::tool_shows_item_channels(tool) {
             app.channel_fields(&mut f);
         }
-        // IT-04/05: Negative Scale lets an item's scale go below zero.
-        if matches!(tool, Tool::Scale | Tool::Transform)
-            && app.editor.scene.selection.mode == Mode::Item
-        {
+        // IT-04/05: Negative Scale lets an item's scale go below zero; on
+        // meshes (TX-04) it mirrors the points instead of stopping at 0 %.
+        if matches!(tool, Tool::Scale | Tool::Transform) && p.params.uv.is_none() {
+            let tip = if app.editor.scene.selection.mode == Mode::Item {
+                "Allow negative item scale (mirroring the item)"
+            } else {
+                "Allow scale below 0 %, mirroring the points; off, it stops at 0 %"
+            };
             f.field(
                 tf::check(
                     "negative_scale",
@@ -82,14 +90,25 @@ impl ToolFields for LiveFields {
                     |p: &LiveP| p.params.negative_scale,
                     |p, on| p.params.negative_scale = on,
                 )
-                .tip("Allow negative item scale (mirroring the item)"),
+                .tip(tip)
+                // Scale's own option greys with it (UIC-117; Jason
+                // 2026-12-05: grey switched-off parts, don't hide them).
+                .enabled_if(
+                    tool != Tool::Transform || p.params.transform_parts.scale,
+                    operandi_core::editor::transform_options::TURN_ON_SCALE,
+                ),
             );
         }
+        // Parity batch 4: switches, Slip UVs and the hands-on rows.
+        app.transform_option_rows(tool, &p.params, &mut f);
         f.separator();
         if matches!(tool, Tool::Bevel | Tool::TwistBevel | Tool::Extrude) {
             f.note(app.center_axis_note())
                 .note("Ordinary handles edit this stage. Shift-click the viewport away from handles to continue on selected caps.")
                 .buttons(vec![tf::Button::command("Continue on Caps", Command::Continue)]);
+        }
+        if app.is_uv_view(app.active_view) && operandi_core::uv_pipe::supports_tear_off(tool) {
+            uv_transform_options(app, tool, &mut f);
         }
         live_footer(app, &mut f);
         f
@@ -144,6 +163,47 @@ impl ToolFields for LiveFields {
     }
 }
 
+/// UVT-310: view-specific rows above Apply, using the shared form
+/// (UIC-110/111/115/125). In 3D these UV actions are out of scope (UIC-117).
+fn uv_transform_options(app: &Operandi, tool: Tool, form: &mut ToolForm<LiveP>) {
+    use operandi_core::uv_edit::UvAxis;
+    // UIC-04/119: the tooltip follows the editable input map.
+    let shortcut = app.shortcut(input::UV_TEAR_OFF_ACTION);
+    let modifier = if cfg!(target_os = "macos") {
+        "Cmd"
+    } else {
+        "Ctrl"
+    };
+    let key = if tool == Tool::UvBoxTransform {
+        "tearOff"
+    } else {
+        "uv_tear_off"
+    };
+    form.field(
+        tf::check(
+            key,
+            "Tear Off",
+            |p: &LiveP| p.uv_tear_off,
+            |p, on| p.uv_tear_off = on,
+        )
+        .tip(format!(
+            "Tear Off{shortcut} · Split the selected polygons' UVs from their neighbours. {modifier}+Shift-drag overrides it for one Move, Rotate, Scale or Transform drag."
+        ))
+        .command(|app, p| app.run(Command::UvTearOff(p.uv_tear_off))),
+    )
+    .field(
+        tf::choice(
+            "uv_symmetry",
+            "UV Symmetry",
+            &[(None, "Off"), (Some(UvAxis::U), "U"), (Some(UvAxis::V), "V")],
+            |p: &LiveP| p.uv_symmetry.axis,
+            |p, axis| p.uv_symmetry.axis = axis,
+        )
+        .tip("Mirror UV edits across the chosen U or V line")
+        .command(|app, p| app.run(Command::UvSymmetry(p.uv_symmetry))),
+    );
+}
+
 /// The command that hands `p` to the live `tool`.
 fn configure(tool: Tool, p: Parameters) -> Command {
     match tool {
@@ -162,18 +222,27 @@ pub(crate) fn live_title<P>(app: &Operandi, tool: Tool) -> tf::Item<P> {
     ))
 }
 
+/// Why Apply is greyed once a click has started the tool (UIC-117).
+const APPLY_STARTED: &str =
+    "Apply works before the tool starts; edits now change this result. Drop it to keep it";
+
 /// Drop Tool and Cancel, and the typing hint, under every live tool.
 pub(crate) fn live_footer<P>(app: &Operandi, f: &mut ToolForm<P>) {
     // CS-01/21: an armed tool says how to start it and offers Apply, which
     // runs it once with these values and leaves it armed (Extrude has its
-    // own Apply row).
-    if let Some(status) = app.editor.armed_status() {
-        f.note(status);
-        if app.editor.armed_tool() != Some(Tool::Extrude) {
-            f.buttons(vec![tf::Button::command("Apply", Command::Apply).tip(
-                "Run the tool once with these values; it stays ready for a click",
-            )]);
-        }
+    // own Apply row). TPN-04: once a click has started it, Apply stays in
+    // its place, greyed with the reason (UIC-117).
+    let armed = app.editor.armed_status();
+    if let Some(status) = &armed {
+        f.note(status.clone());
+    }
+    let own_apply_row = live_tool(app).is_some_and(|live| live.tool == Tool::Extrude);
+    if !own_apply_row && (armed.is_some() || app.editor.started_from_armed()) {
+        f.buttons(vec![
+            tf::Button::command("Apply", Command::Apply)
+                .tip("Run the tool once with these values; it stays ready for a click")
+                .enabled_if(armed.is_some(), APPLY_STARTED),
+        ]);
     }
     let drop = app.shortcut("Drop");
     // UIC-04: the hint describes the rollback performed by Cancel.
@@ -260,7 +329,7 @@ pub(crate) fn vec3(
 }
 
 /// Move / Rotate / Scale / Transform in UV space (UVE-1 section 2): the
-/// offsets, angle and scale in U and V, and Transform's Tear Off (UVT-41).
+/// offsets, angle and scale in U and V.
 fn uv_tool_form(tool: Tool, p: &Parameters, f: &mut Form) {
     let uv_number = |key: &str,
                      label: &str,
@@ -330,22 +399,20 @@ fn uv_tool_form(tool: Tool, p: &Parameters, f: &mut Form) {
             ));
         }
         Tool::Transform => {
-            f.field(uv_number("uv_scale_u", "Scale U", Unit::Scalar, |p| p.scale_delta.x, |p, v| p.scale_delta.x = v))
-                .field(uv_number("uv_scale_v", "Scale V", Unit::Scalar, |p| p.scale_delta.y, |p, v| p.scale_delta.y = v))
-                .field(
-                    check(
-                        "uv_tear_off",
-                        "Tear Off",
-                        |p| p.uv.as_ref().is_some_and(|s| s.tear_off),
-                        |p, on| {
-                            if let Some(s) = p.uv.as_mut() {
-                                s.tear_off = on;
-                                s.proxy = None;
-                            }
-                        },
-                    )
-                    .tip("Split the selected polygons' UVs from their neighbours first, so the piece comes away; Ctrl/Cmd+Shift-drag does it for one drag"),
-                );
+            f.field(uv_number(
+                "uv_scale_u",
+                "Scale U",
+                Unit::Scalar,
+                |p| p.scale_delta.x,
+                |p, v| p.scale_delta.x = v,
+            ))
+            .field(uv_number(
+                "uv_scale_v",
+                "Scale V",
+                Unit::Scalar,
+                |p| p.scale_delta.y,
+                |p, v| p.scale_delta.y = v,
+            ));
         }
         _ => {}
     }
@@ -527,6 +594,19 @@ pub(crate) fn vertex_material_fields(p: &Parameters, f: &mut Form) {
 /// Slide options shared by Edge Slide and Vertex Slide (tool audit Tier
 /// 1; provisional readings TA1-Q04..Q06).
 pub(crate) fn slide_extras(p: &Parameters, f: &mut Form, edges: bool) {
+    if edges {
+        f.separator();
+        crate::tools::edge_slide_panel::edge_slide_mode_rows(p, f);
+    }
+    // ESS-06: Edge Slide's tip carries "Stop at Edges", the option's
+    // other name, so searching for it finds the option. Vertex Slide's
+    // behaviour (and tip) is unmeasured and stays as it was.
+    let stop_tip = if edges {
+        "Stop at Edges: slide either way, but stop at the neighbouring edges \
+         (Percent up to 100%, Distance up to the shortest edge)"
+    } else {
+        "Keep the slide between 0 and 100%: negative amounts do nothing"
+    };
     f.separator().field(
         check(
             "slide_stop_negative",
@@ -534,36 +614,37 @@ pub(crate) fn slide_extras(p: &Parameters, f: &mut Form, edges: bool) {
             |p| p.slide_extras.stop_negative,
             |p, on| p.slide_extras.stop_negative = on,
         )
-        .tip("Keep the slide between 0 and 100%: negative amounts do nothing"),
+        .tip(stop_tip),
+    );
+    let loop_tip = if edges {
+        "Kept with the tool's settings; an edge slide comes out the same either way"
+    } else {
+        "Keep each point on its edge; off lets it carry on past the end"
+    };
+    f.field(
+        check(
+            "slide_loop",
+            "Loop Slide",
+            |p| p.slide_extras.loop_slide,
+            |p, on| p.slide_extras.loop_slide = on,
+        )
+        .tip(loop_tip),
     );
     if edges {
         f.unbuilt(
-            "Loop Slide",
-            "on",
-            "On is the measured slide (ES-05: it may pass the next loop); what Off changes isn't measured yet",
-        )
-        .unbuilt(
             "Merge Vertices",
             "on",
-            "ES-04: an edge slide always merges points that reach their neighbour",
+            "Radial always merges points that reach their neighbour; Linear never does (ES-04, SL-04)",
         );
+        crate::tools::edge_slide_panel::edge_slide_duplicate_rows(p, f);
     } else {
-        f.field(
-            check(
-                "slide_loop",
-                "Loop Slide",
-                |p| p.slide_extras.loop_slide,
-                |p, on| p.slide_extras.loop_slide = on,
-            )
-            .tip("Keep each point on its edge; off lets it carry on past the end"),
+        f.unbuilt(
+            "Duplicate",
+            "off",
+            "Not built yet for points: copying a point and filling around it is a bigger change",
         );
     }
-    f.unbuilt(
-        "Duplicate",
-        "off",
-        "Not built yet: sliding a copy joined by new polygons is a bigger change",
-    )
-    .field(
+    f.field(
         check(
             "slide_preserve_curvature",
             "Preserve Curvature",
@@ -600,6 +681,10 @@ pub(crate) fn slide_extras(p: &Parameters, f: &mut Form, edges: bool) {
         )
         .tip("Slid points take new UVs so the texture stays still (every UV map)"),
     );
+    if edges {
+        crate::tools::edge_slide_panel::edge_slide_handle_rows(f);
+        crate::tools::edge_slide_panel::edge_slide_uv_rows(p, f);
+    }
 }
 
 impl Operandi {
@@ -808,16 +893,7 @@ impl Operandi {
             }
             Tool::EdgeSlide => {
                 f.field(interpolation("edge-slide-interpolation"));
-                if p.edge_slide_distance {
-                    f.field(dist(
-                        "edge_slide_distance",
-                        "Distance",
-                        |p| p.shift,
-                        |p, v| p.shift = v,
-                    ));
-                } else {
-                    f.field(plain("shift", "Percent", |p| p.shift, |p, v| p.shift = v));
-                }
+                edge_slide_amounts(p, &mut f);
                 f.note("Along each connected edge (1 = all the way, where points merge); negative slides to the other side.");
                 slide_extras(p, &mut f, true);
                 // UVT-137 / UVT-Q16: (none) slides points in 3D; a map
@@ -870,10 +946,7 @@ impl Operandi {
                 f.field(dist("shift", "Shift", |p| p.shift, |p, v| p.shift = v))
                     .note("Each polygon moves along its own normal on new points, joined by side polygons. Nothing selected shifts every polygon.");
             }
-            Tool::EdgeRelax => {
-                f.field(dist("shift", "Offset", |p| p.shift, |p, v| p.shift = v))
-                    .note("Select a bevel's edges and one edge on either side.");
-            }
+            Tool::EdgeRelax => crate::tools::edge_relax_panel::edge_relax_form(p, &mut f),
             Tool::VertexCreate
             | Tool::VertexBevel
             | Tool::VertexExtrude
@@ -1595,6 +1668,32 @@ impl Operandi {
     }
 }
 
+/// Edge Slide's Percent and Distance rows. Both are always shown; the one
+/// Interpolation doesn't use is greyed at 0 and ignored (UIC-117, BF-05:
+/// a Distance typed in Percent mode moves nothing).
+fn edge_slide_amounts(p: &Parameters, f: &mut Form) {
+    let by_distance = p.edge_slide_distance;
+    let percent = if by_distance {
+        plain("shift", "Percent", |_| 0., |_, _| {})
+            .enabled_if(false, "Only when Interpolation is Percent")
+    } else {
+        plain("shift", "Percent", |p| p.shift, |p, v| p.shift = v)
+    };
+    let distance = if by_distance {
+        dist(
+            "edge_slide_distance",
+            "Distance",
+            |p| p.shift,
+            |p, v| p.shift = v,
+        )
+    } else {
+        dist("edge_slide_distance", "Distance", |_| 0., |_, _| {})
+            .enabled_if(false, "Only when Interpolation is Distance")
+    };
+    f.field(percent);
+    f.field(distance);
+}
+
 /// Edge Slide and Vertex Slide's Interpolation: switching resets the
 /// amount to 0.
 pub(crate) fn interpolation(key: &str) -> tf::Field<Parameters> {
@@ -1756,22 +1855,11 @@ fn edge_bevel_form(
         .tip("100% is the full round profile; lower values flatten it toward a straight chamfer"),
     );
     if bevel {
-        // A tester's request (2026-11-24), on by default: the measured
-        // result (EBC-Q-LS1, EBC-B3-03).
-        f.field(
-            check(
-                "edge_bevel_loop_slide",
-                "Loop Slide",
-                |p| p.edge_bevel.loop_slide,
-                |p, on| p.edge_bevel.loop_slide = on,
-            )
-            .tip("On: where an unbevelled edge runs between two bevelled edges, the new point slides along it, keeping the edge flow. Off: the point goes an even width from both edges and that edge bends to reach it"),
-        )
         // How corners where rounded strips meet are filled (a tester's
         // request, 2026-11-24; EBC-Q-CP1). Named Mitering Style, with No
         // Mitering as Neutral and Balanced as Default, by the tester
-        // (2026-11-25).
-        .field(
+        // (2026-11-25). (Loop Slide sat above it until 2026-12-03.)
+        f.field(
             pick(
                 "edge-bevel-corner",
                 "Mitering Style",

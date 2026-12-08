@@ -115,6 +115,11 @@ These are the rules most likely to trip a newcomer. The full set is in
 - **Fast drags.** A drag frame on a 16k-polygon mesh stays under about
   16 ms. Work near the selection; never scan the whole mesh per frame.
   `tool_speed_guard_tests.rs` catches regressions.
+- **Code style** ([CONTRIBUTING.md](../CONTRIBUTING.md#code-style)):
+  functions of at most 150 code lines, named constants instead of bare
+  numbers, one job per function. CI checks the size for everyone;
+  `scripts/function-size-allowlist.txt` lists today's long functions,
+  which may only shrink.
 - **One file per tool, one sorted line per shared list,** so parallel
   work merges cleanly.
 - **Every command has a class** (undoable, UI, side effect or quiet).
@@ -131,7 +136,8 @@ These are the rules most likely to trip a newcomer. The full set is in
 
 - While you work: `scripts/check-fast.sh` (or `scripts/check-fast.sh
   <name>` for matching tests). It runs fmt, clippy and the tests for what
-  changed.
+  changed. `python3 scripts/function-size.py --check` checks function
+  sizes in a few seconds.
 - Before a merge: the full tier in AGENTS.md "Checks". Cloud CI runs it
   on every pull request; the maintainer's Mac runs the Cycles, USD and
   GPU half.
@@ -150,6 +156,5 @@ belongs in the code's own comments and in `docs/`.
   in a private repository. The tests that read them only build when it's
   present. The code comments and tests are the public record of the
   behaviour.
-- Some very large files (`gpu_scene.rs`, `window_layout/` files,
-  `viewport/view_ui.rs`, `pointer_input.rs`) are due to be split.
-  Their READMEs are kept short until that happens.
+- Some very large files (`gpu_scene.rs`, `window_layout/` files) are
+  due to be split. Their READMEs are kept short until that happens.

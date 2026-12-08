@@ -261,6 +261,16 @@ fn every_parser_name_is_in_the_registry() {
             .map(|c| c.to_string()),
     );
     names.extend(
+        crate::files::usd_payloads_ui::COMMANDS
+            .iter()
+            .map(|c| c.to_string()),
+    );
+    names.extend(
+        crate::files::usd_variants_ui::COMMANDS
+            .iter()
+            .map(|c| c.to_string()),
+    );
+    names.extend(
         crate::presets::preset_ui::COMMANDS
             .iter()
             .map(|(c, _)| c.to_string()),
@@ -285,6 +295,12 @@ fn every_parser_name_is_in_the_registry() {
             .iter()
             .map(|(a, _)| a.to_string())
             .filter(|a| !a.starts_with("Image Viewer:") && a != mini_properties::ACTION),
+    );
+    // Extra keys run commands too.
+    names.extend(
+        crate::input_devices::keymap::default_extra_keys()
+            .into_iter()
+            .map(|b| b.command),
     );
     let missing: BTreeSet<String> = names
         .iter()
@@ -318,7 +334,11 @@ fn every_sub_parser_is_read_by_the_registry_test() {
         let from = source.find(start).unwrap();
         let to = from + source[from..].find(end).unwrap();
         for line in source[from..to].lines() {
-            if let Some(rest) = line.trim().strip_prefix("if self.")
+            // `if self.a(..)` or a further `|| self.b(..)` line of it.
+            let line = line.trim();
+            if let Some(rest) = line
+                .strip_prefix("if self.")
+                .or_else(|| line.strip_prefix("|| self."))
                 && let Some((name, _)) = rest.split_once('(')
                 && !name.contains('.')
             {
@@ -339,6 +359,8 @@ fn every_sub_parser_is_read_by_the_registry_test() {
             "file_canonical",
             "reference_canonical",
             "usd_overrides_canonical",
+            "usd_payloads_canonical",
+            "usd_variants_canonical",
             "preset_canonical",
             "selection_set_canonical",
             "run_registered",
@@ -847,7 +869,7 @@ fn tool_attr_reaches_every_tool_properties_field() {
     let mut reached = 0;
     for tool in Tool::ALL {
         let mut a = box_app();
-        a.editor.scene.selection.faces = vec![5];
+        a.editor.scene.selection.faces = vec![5].into();
         a.activate(tool);
         let Some(i) = a.command_active() else {
             continue;
@@ -1490,6 +1512,13 @@ fn control_command(context: &str, surface: &str, label: &str) -> Option<String> 
     if shading && shading_claims(label) {
         return Some("item.channel".to_owned());
     }
+    // The physics tabs' buttons and rows (physics_ui.rs).
+    if let Some(c) = surface
+        .strip_prefix("properties/")
+        .and_then(|tab| crate::physics_ui::control_command(tab, label))
+    {
+        return Some(c.into());
+    }
     // An Image Map's Browse… (#56) runs its own command.
     if surface == "properties/Texture" && label == "Browse…" {
         return Some("operandi.texture.loadImage".into());
@@ -1757,7 +1786,7 @@ fn inventory() -> Vec<Control> {
     // Tool Properties of every tool.
     for tool in Tool::ALL {
         let mut a = box_app();
-        a.editor.scene.selection.faces = vec![5];
+        a.editor.scene.selection.faces = vec![5].into();
         a.activate(tool);
         let labels: BTreeSet<String> = a.tool_attr_fields().into_iter().map(|(_, l)| l).collect();
         let context = format!("tools/{tool:?}");

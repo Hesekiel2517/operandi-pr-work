@@ -163,6 +163,9 @@ impl Operandi {
                 self.drag_meshop_handle(grab, g.start, pos, r)
             }
             input::GestureKind::FalloffDraw { origin } => self.falloff_draw_drag(*origin, pos, r),
+            input::GestureKind::RightFalloff(drag) => {
+                self.right_falloff_drag(*drag, g.start, pos, r)
+            }
             input::GestureKind::Airbrush(stroke) => self.airbrush_drag(pos, r, *stroke),
             input::GestureKind::AirbrushSize { layer, start } => {
                 self.airbrush_size_drag(*layer, *start, g.start, pos)
@@ -190,6 +193,12 @@ impl Operandi {
             }
             input::GestureKind::PolyHaul(drag) => self.poly_haul_drag(drag, g.start, pos, r),
             input::GestureKind::Handle(axis, params, tool) => {
+                // DT-06: a middle press standing in for a left drag acts
+                // only once the pointer has moved (a click stays MR-06's
+                // no-op).
+                if self.middle_drag_waiting(g, *tool, pos) {
+                    return;
+                }
                 self.update_handle(*axis, params.clone(), g.start, pos, *tool, r);
                 self.note_drag_readout(*axis, *tool);
             }
@@ -229,7 +238,11 @@ impl Operandi {
             } => self.falloff_radius_drag(*layer, *start, *metres_per_pixel, g.start, pos),
             input::GestureKind::Primitive(gesture) => self.update_primitive(gesture, g, pos, r),
             input::GestureKind::Select => {
-                if self.editor.scene.selection.mode == Mode::Item {
+                // Items paint too (the tester, 2026-11-29: a drag from empty
+                // space selects the objects it passes over). A press on an
+                // item drags the selection out to the Items list instead
+                // (#55).
+                if self.editor.scene.selection.mode == Mode::Item && self.select_press_hit {
                     return;
                 }
                 let steps = g.last.distance(pos).ceil().clamp(1., 8192.) as usize;
@@ -290,9 +303,16 @@ impl Operandi {
         if self.editor.selection_start.is_some() {
             self.run(Command::EndSelection { cancel: true });
         }
+        if self.pointer_held
+            && let Err(error) = self.editor.cancel_falloff_edit()
+        {
+            self.status = error;
+        }
+        self.lasso_outline.clear();
         self.navigation = None;
         // A stroke the pointer left keeps what it did.
         self.finish_sculpt_stroke();
+        self.finish_mesh_paint_stroke();
         #[cfg(feature = "painting")]
         self.finish_paint_stroke();
         self.sculpt.adjust_at = None;

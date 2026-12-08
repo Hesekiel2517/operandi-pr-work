@@ -94,6 +94,50 @@ impl SelectionItems {
     }
 }
 
+/// How deep groups are read (MSS-81); deeper rows are left out.
+pub const MAX_GROUP_DEPTH: usize = 16;
+
+impl SelectionItems {
+    /// `id` and every item inside it when it is a group, at any depth
+    /// (MSS-81), added to `out`.
+    pub fn reach(&self, id: u64, out: &mut BTreeSet<u64>) {
+        if !out.insert(id) {
+            return;
+        }
+        if let Some(SelKind::Group { rows, .. }) = self.get(id).map(|i| &i.kind) {
+            for l in rows {
+                self.reach(l.item, out);
+            }
+        }
+    }
+    /// Whether `group` would hold itself, directly or through another
+    /// group, with `rows` as its rows (MSS-81: refused).
+    pub fn would_loop(&self, group: u64, rows: &[SelLink]) -> bool {
+        let mut seen = BTreeSet::new();
+        rows.iter().any(|l| {
+            self.reach(l.item, &mut seen);
+            seen.contains(&group)
+        })
+    }
+    /// Group `id`'s rows, when it is a group.
+    pub fn group_rows_mut(&mut self, id: u64) -> Option<&mut Vec<SelLink>> {
+        match &mut self.get_mut(id)?.kind {
+            SelKind::Group { rows, .. } => Some(rows),
+            _ => None,
+        }
+    }
+}
+
+impl SelKind {
+    /// The kind as it is stored: a group without its read rows.
+    pub fn stored(mut self) -> Self {
+        if let SelKind::Group { resolved, .. } = &mut self {
+            resolved.clear();
+        }
+        self
+    }
+}
+
 fn yes() -> bool {
     true
 }
@@ -117,6 +161,16 @@ pub struct SelLink {
     /// Always saved: a new row's default (Add) isn't the old rows' one.
     #[serde(rename = "blendmode")]
     pub blend: Blend,
+    /// Convert from (MSS-70), the row's own like its Blend (MSS-14).
+    #[serde(
+        default,
+        rename = "convertfrom",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub convert: Option<crate::meshop_types::SelElement>,
+    /// Tight Conversion (GitHub #502), the row's own like Convert from.
+    #[serde(default, rename = "tightconvert", skip_serializing_if = "is_false")]
+    pub tight: bool,
     /// A row read from an old scene: its kind, until [`adopt_legacy`]
     /// makes it an item (`item` is 0 meanwhile). Never saved.
     #[serde(skip)]
@@ -132,6 +186,8 @@ impl SelLink {
             enable: true,
             invert: false,
             blend: Blend::Add,
+            convert: None,
+            tight: false,
             legacy: None,
         }
     }
@@ -142,6 +198,8 @@ impl SelLink {
             enable: s.enable,
             invert: s.invert,
             blend: s.blend,
+            convert: s.convert,
+            tight: s.tight,
             legacy: None,
         }
     }
@@ -158,14 +216,30 @@ impl SelLink {
     /// The row as one selection op: the item's kind (or the legacy kind)
     /// with this row's settings. `None` when the item is gone.
     pub fn view(&self, items: &SelectionItems) -> Option<SelOp> {
-        let kind = match &self.legacy {
+        self.view_at(items, 0)
+    }
+    /// [`view`](Self::view) `depth` groups down: a group's rows are read
+    /// too (MSS-80), at most [`MAX_GROUP_DEPTH`] deep, which also stops a
+    /// group that holds itself in a damaged file.
+    fn view_at(&self, items: &SelectionItems, depth: usize) -> Option<SelOp> {
+        let mut kind = match &self.legacy {
             Some(k) => (**k).clone(),
             None => items.get(self.item)?.kind.clone(),
         };
+        if let SelKind::Group { rows, resolved } = &mut kind
+            && depth < MAX_GROUP_DEPTH
+        {
+            *resolved = rows
+                .iter()
+                .filter_map(|l| l.view_at(items, depth + 1))
+                .collect();
+        }
         Some(SelOp {
             enable: self.enable,
             invert: self.invert,
             blend: self.blend,
+            convert: self.convert,
+            tight: self.tight,
             kind,
         })
     }
@@ -232,7 +306,12 @@ fn users(scene: &Scene) -> BTreeMap<u64, BTreeSet<u64>> {
     for i in &scene.items {
         for op in i.mesh_stack.iter().flat_map(|s| &s.ops) {
             for l in op.selection.iter().filter(|l| l.legacy.is_none()) {
-                out.entry(l.item).or_default().insert(i.id);
+                // Items inside a linked group are in use too (MSS-81).
+                let mut reached = BTreeSet::new();
+                scene.selection_items.reach(l.item, &mut reached);
+                for id in reached {
+                    out.entry(id).or_default().insert(i.id);
+                }
             }
         }
     }
@@ -243,6 +322,16 @@ fn users(scene: &Scene) -> BTreeMap<u64, BTreeSet<u64>> {
 /// same order, with the same settings), so each op's private selection
 /// becomes its own items.
 pub fn adopt_legacy(scene: &mut Scene) {
+    // Looked for by reading: borrowing every item mutably after every
+    // command gives the item list a new stamp and, when a scene copy
+    // shares it, a copy of its own (stamped_items.rs).
+    let any_legacy = scene.items.iter().any(|i| {
+        (i.mesh_stack.iter().flat_map(|s| &s.ops))
+            .any(|op| op.selection.iter().any(|l| l.legacy.is_some()))
+    });
+    if !any_legacy {
+        return;
+    }
     let mut kinds = Vec::new();
     for (_, l) in links_mut(scene) {
         if let Some(k) = l.legacy.take() {
@@ -292,12 +381,17 @@ pub fn settle(scene: &mut Scene, before: &Scene) {
             .filter(|id| !old_items.contains(id))
             .collect();
         for mesh in new_meshes {
-            let wanted: Vec<u64> = scene
+            let mut reached = BTreeSet::new();
+            for l in scene
                 .item(mesh)
                 .into_iter()
                 .flat_map(|i| i.mesh_stack.iter().flat_map(|s| &s.ops))
                 .flat_map(|op| &op.selection)
-                .map(|l| l.item)
+            {
+                scene.selection_items.reach(l.item, &mut reached);
+            }
+            let wanted: Vec<u64> = reached
+                .into_iter()
                 .filter(|id| shared.contains(id))
                 .collect();
             for id in wanted {
@@ -311,9 +405,23 @@ pub fn settle(scene: &mut Scene, before: &Scene) {
                 copies.insert((mesh, id), copy);
             }
         }
-        for (mesh, l) in links_mut(scene) {
-            if let Some(&copy) = copies.get(&(mesh, l.item)) {
-                l.item = copy;
+        // (Only with copies to hand out: see `adopt_legacy` on borrowing
+        // every item mutably.)
+        if !copies.is_empty() {
+            for (mesh, l) in links_mut(scene) {
+                if let Some(&copy) = copies.get(&(mesh, l.item)) {
+                    l.item = copy;
+                }
+            }
+        }
+        // A copied group's rows name that mesh's copies (MSS-81).
+        for (&(mesh, _), &copy) in &copies {
+            if let Some(rows) = scene.selection_items.group_rows_mut(copy) {
+                for l in rows {
+                    if let Some(&c) = copies.get(&(mesh, l.item)) {
+                        l.item = c;
+                    }
+                }
             }
         }
     }
@@ -340,7 +448,9 @@ pub fn settle(scene: &mut Scene, before: &Scene) {
             if ops_now.contains(&(i.id, op.id)) {
                 continue;
             }
-            lost.extend(op.selection.iter().map(|l| l.item));
+            for l in &op.selection {
+                before.selection_items.reach(l.item, &mut lost);
+            }
         }
     }
     scene.selection_items.items.retain(|item| {

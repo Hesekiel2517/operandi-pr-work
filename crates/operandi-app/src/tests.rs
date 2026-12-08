@@ -50,6 +50,7 @@ pub(super) fn draw_held(
     // and the one that keeps bound Tab chords.
     crate::numeric_tab::take_tab(ctx, &mut raw);
     a.take_tool_tab_keys(ctx, &mut raw);
+    a.take_tool_set_keys(ctx, &mut raw);
     a.hold_bound_tab(ctx, &mut raw);
     // And the one that hands puck button presses in as keys.
     a.space_mouse_take_events(&mut raw.events);
@@ -59,7 +60,7 @@ pub(super) fn draw_held(
     ctx.run(raw, |ctx| {
         a.begin_input(ctx);
         a.compose(ctx);
-        a.keyboard(ctx);
+        a.finish_keyboard_input(ctx);
     })
 }
 /// Tool Properties field `key`'s mini-slider arrows (UIC-53): just right of

@@ -28,12 +28,8 @@ if [ "${OPERANDI_USD:-0}" = 1 ]; then
     if [ "${OPERANDI_HYDRA:-1}" = 1 ]; then
         scripts/build-hydra-helper.sh >/dev/null
         HYDRA_KIT=development/hydra/kit/hydra
-        # Arnold's Hydra plug-in, only when scripts/build-hydra-arnold.sh
-        # has built it on this Mac. Only the plug-in: Arnold itself
-        # (libai) is never copied; the plug-in finds it in the user's SDK.
-        if [ -f development/arnold-usd/install/plugin/hdArnold.dylib ]; then
-            cp -R development/arnold-usd/install/plugin/. "$HYDRA_KIT/usd-plugins/"
-        fi
+        # Nothing of Arnold's goes into the app: Arnold is its own kit
+        # (operandi-kit-arnold), installed like any other.
     fi
 fi
 # Python scripting is always on (default feature `python`, Jason
@@ -68,6 +64,9 @@ if [ "${OPERANDI_PAINTING:-1}" = 0 ]; then
 elif [ -n "$NO_DEFAULT" ]; then
     FEATURES="${FEATURES:+$FEATURES,}painting"
 fi
+# Rigid-body physics is off by default until Jason has tried it
+# (2026-12-05); OPERANDI_PHYSICS=1 builds it in.
+[ "${OPERANDI_PHYSICS:-0}" = 1 ] && FEATURES="${FEATURES:+$FEATURES,}physics"
 [ -n "$FEATURES" ] && FEATURES="--features $FEATURES"
 CARGO_PROFILE="$PROFILE"
 [ "$PROFILE" = debug ] && CARGO_PROFILE=dev

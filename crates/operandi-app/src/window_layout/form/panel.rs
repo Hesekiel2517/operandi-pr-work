@@ -292,15 +292,24 @@ fn draw_row(
         .label_above(label_width)
         .then(|| layout::stacked_row(&cols, label_width, status.is_some()));
     let line = stacked.map_or(0., |s| s.field_top);
+    // A message wraps across the label and field columns and takes the
+    // lines it needs, like in dialogs, instead of spilling over its
+    // neighbours.
+    let height = if row.kind == Kind::Message {
+        let width = (cols.field_x + cols.field_width - cols.label_x).max(1.);
+        widgets::message_height(ui, &row.label, width).max(ROW_HEIGHT)
+    } else {
+        ROW_HEIGHT
+    };
     // Min/max labels sit under the field, in the row's extra height.
     let (whole, _) = ui.allocate_exact_size(
-        vec2(cols.content_width, line + ROW_HEIGHT + row.label_extra()),
+        vec2(cols.content_width, line + height + row.label_extra()),
         Sense::hover(),
     );
     // The field's line.
     let rect = Rect::from_min_size(
         pos2(whole.left(), whole.top() + line),
-        vec2(whole.width(), ROW_HEIGHT),
+        vec2(whole.width(), height),
     );
     let enabled = why.is_none();
     let mut child = ui.new_child(
@@ -360,7 +369,10 @@ fn draw_row(
         ),
     };
     let field = if row.kind == Kind::Message {
-        Rect::from_min_max(pos2(x + cols.label_x, rect.top()), field.max)
+        Rect::from_min_max(
+            pos2(x + cols.label_x, rect.top()),
+            pos2(field.max.x, rect.bottom()),
+        )
     } else {
         field
     };
@@ -564,5 +576,56 @@ mod tests {
         fn concat_rows(&self) -> Vec<Row> {
             self.iter().flat_map(|s| s.rows.clone()).collect()
         }
+    }
+}
+
+#[cfg(test)]
+mod message_tests {
+    use super::*;
+    use crate::form::Row;
+
+    /// Where the check row under `message` starts, from the panel's top.
+    fn height(message: &str) -> f32 {
+        let ctx = egui::Context::default();
+        let mut h = 0.;
+        let _ = ctx.run(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(320., 900.))),
+                ..Default::default()
+            },
+            |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    let tabs = vec![Tab::new(
+                        "Kits",
+                        vec![Section::new(
+                            "Kit",
+                            vec![Row::message(message), Row::check("on", "On", true)],
+                        )],
+                    )];
+                    let top = ui.cursor().top();
+                    let changes = show(
+                        ui,
+                        "message-test",
+                        &tabs,
+                        &mut State::default(),
+                        &mut Values::default(),
+                        &BTreeSet::new(),
+                    );
+                    h = changes.rects["on"].top() - top;
+                });
+            },
+        );
+        h
+    }
+
+    #[test]
+    fn a_long_message_takes_the_lines_it_wraps_to() {
+        // Kit Manager: "Adds …" ran over the buttons under it.
+        let short = height("Version 1.0");
+        let long = height(&"Adds plasticity_link.connect, ".repeat(20));
+        assert!(
+            long > short + 3. * ROW_HEIGHT,
+            "the rows after it move down: {short} vs {long}"
+        );
     }
 }

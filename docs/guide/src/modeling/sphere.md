@@ -1,7 +1,7 @@
 <!-- help-ids: Sphere, prim.sphere, Sphere Unit, Sphere New Unit ; template: tool ; since: 0.1.0 -->
 # Sphere
 
-**Sphere** adds a ball: rings of polygons around an axis, closed at both poles, or an evenly split ball.
+**Sphere** adds a ball: rings of polygons around an axis, closed at both poles, an evenly split ball of triangles, or a Quad Ball, a cube of quads made to subdivide into a ball.
 
 ![A sphere of radius 0.75 m, with its handles and its Tool Properties](../images/sphere.png)
 
@@ -44,15 +44,18 @@ size.
 | **Radius** | Half the sphere's size along X, Y and Z. Different values make an egg shape. | 0.5 m |
 | **Sides** | How many polygons go round the axis. | 24 |
 | **Segments** | How many rings of polygons go from pole to pole. | 12 |
-| **Sphere Mode** | **Globe**: rings round an axis. **Tessellated**: an evenly split ball. (**Quad Ball** isn't available yet.) | Globe |
-| **Subdivision Level** | How often a **Tessellated** sphere is split, 0 to 6. | 0 |
+| **Sphere Mode** | **Globe**: rings round an axis. **Tessellated**: an evenly split ball of triangles. **Quad Ball**: a cube of quads pushed out into a ball, made to subdivide. | Globe |
+| **Subdivision Level** | How finely a **Tessellated** sphere or **Quad Ball** is split, 0 to 6. A Quad Ball's sides each get (Level + 1) × (Level + 1) quads. | 0 |
 | **Polygon Type** | The kind of polygons made. | Face |
 | **Axis** | The axis the poles sit on. | Y |
 | **Make UVs** | Gives the shape a UV layout in the **Texture** UV map, for textures. | On |
+| **Distortion Compensation** | Gives U and V the same scale, so the texture keeps the shape's real proportions instead of each piece filling its own patch. The layout is then fitted to the UV square by its longer side. Grey while **Make UVs** is off. | Off |
+| **Gaps** | Shrinks the whole UV layout toward the middle so it keeps clear of the square's edges: 10% leaves a 0.1 margin on every side. Grey while **Make UVs** is off. | 0% |
+| **Flip Plane** | Which side of the work plane a shape you draw grows to. Typed values aren't affected. | Off |
 | **Handle Mode** | Side handles resize from the centre. | Resize from Center |
 | **Min**, **Max** | The sphere's lowest and highest corner. | from Position and Radius |
 
-Rows in grey aren't available yet; they show their value only. They are **Distortion Compensation**, **Gaps** and **Show Corner**.
+**Show Corner** isn't available yet; it shows its value only.
 
 - **Reset Tool Attributes** puts **Sides** and **Segments** back to their
   starting values; later uses start from them too.
@@ -60,6 +63,10 @@ Rows in grey aren't available yet; they show their value only. They are **Distor
   back the last change.
 
 ## Tips
+
+- A **Quad Ball** is a cage for subdivision, so it's a little bigger
+  than its **Radius**: subdivided, it comes out close to that size. At
+  Level 0 it's a plain cube; higher levels sit closer to the **Radius**.
 
 - To get a round ball, keep the three **Radius** values equal: hold
   **Control** while you draw, or type one value and press **Tab** to the

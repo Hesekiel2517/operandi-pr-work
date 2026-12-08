@@ -24,21 +24,24 @@ name. You can change how the buttons look in **Compact** and in
    without an icon shows its initials. **Compact** leaves the keys off
    its buttons; to show them, open the tab's form in the **Form Editor**
    and turn on **Keys in Compact**.
-3. **Tool Tabs**: a strip of tabs on the side facing the views. In
-   **Open** and **Compact** it shows while the pointer is over the tool
-   bar and floats over the edge of the view, so the view never moves. It
-   can also hide a moment after the pointer leaves the tool bar and the
-   strip, leaving a thin line at the bar's edge: turn on **Auto-Hide
-   Tool Tabs** in Preferences for that (it is off at first). The tabs start just
-   under the view's header row. On a touch
-   screen or pen tablet, tap the tool bar's edge to show the tabs for a few
-   seconds. In **Collapsed** the strip is all of the tool bar: it always shows,
-   floating over the view's left edge, and the view takes the full width.
+3. **Tool Tabs**: a strip of tabs down the right side of the tools, inside
+   the tool bar. The tabs pick which tools show, so in **Open** and
+   **Compact** they run only beside the tools: they start under the
+   **Transform** row and stop where **Tool Properties** begins, which
+   takes the tool bar's full width below them. They always show, and
+   they are part of the tool bar: in UI build mode they have no pad of
+   their own and move with the tool bar. (A layout saved with the tabs
+   moved out on their own opens with them back inside.) In
+   **Collapsed** the strip is all of the tool bar: it always shows, in a
+   narrow column of its own, and the view starts right after it, so the
+   tabs never cover the view's menus, axes or info text.
 4. **Tool Properties**: the active tool's settings. In **Open** they sit
    under the tools. In **Compact** they open as a popover when you pick a
-   tool and stay until you drop the tool. Drag its title strip to move it
-   and its bottom-right corner to resize it; it comes back where and how
-   big you left it, even after a restart. Its circle drops the tool.
+   tool and stay until you drop the tool. It opens at least as wide as the
+   tool bar is in **Open** by default, however narrow the bar is. Drag its
+   title strip to move it and its bottom-right corner to resize it; it
+   comes back where and how big you left it, even after a restart. Its
+   circle drops the tool.
    **Collapsed** uses the same popover.
 
 Stacked buttons (the ones with a small corner mark) work the same in every
@@ -46,26 +49,36 @@ mode: click to use the tool shown, hold the button or right-click it to
 pick another one, which then shows on the button. Their list closes as
 soon as the pointer leaves both the button and the list.
 
-The tabs sit right against the view's left edge in every mode and run its
-full height.
-
-The thin, darker bar down the right edge of the tabs is the tool bar's
-grip: it lightens under the pointer. Drag it to resize the tool bar in
-**Open**, or to switch between **Open**, **Compact** and **Collapsed**.
+The thin, darker bar down the tool bar's right edge, beside the tabs and
+**Tool Properties**, is the tool bar's grip: it lightens under the
+pointer. Drag it to resize the tool bar in **Open**, or to switch between
+**Open**, **Compact** and **Collapsed**. In **Collapsed** it runs down the
+right edge of the tabs.
 
 ## Common tasks
 
 ### Switch modes
 
-Drag the right edge of the tab strip; the pointer turns into a resize
-arrow over it. This edge is the tool bar's only handle: the line between
+Drag the tool bar's right edge (the right edge of the tabs in
+**Collapsed**); the pointer turns into a resize arrow over it. This edge is the tool bar's only handle: the line between
 the tool bar and the view doesn't drag. In **Open** dragging the edge
-sizes the tool bar; drag inward past its narrowest width and it snaps to
-**Compact**, and further in to **Collapsed**. Drag outward to go back.
-Each snap takes about the same travel, and one drag can go all the way
-and turn back without letting go. On the way through, the drag holds in
-**Compact** for a moment, so it's easy to stop there. **Layout > Tool
-Bar** has the three modes too.
+sizes the tool bar, smoothly, all the way down to one icon wide, where
+it becomes **Compact**. On the way the buttons adapt: rows of icons wrap
+onto more lines, names shorten with "…" and then leave just the icon
+(the name stays in the tooltip), group labels shorten, the
+**Transform** row wraps two to a row and then hides (its keys still
+work), and below about 150 points **Tool Properties** opens as a popover
+instead of under the tools. Drag further in and it snaps to
+**Collapsed**. Drag outward to go back: out of **Compact** the tool bar
+is **Open** again at once and follows the pointer. One drag can go all
+the way and turn back without letting go; on the way through, the drag
+holds in **Compact** for a moment, so it's easy to stop there. **Layout
+> Tool Bar** has the three modes too.
+
+Dragging outward stops once every button shows whole, with its full
+name and key and each row on one line: any wider would only add empty
+space. Resizing the window doesn't change the tool bar's width: the
+views take the difference.
 
 Switching keeps the tool you are using and the tab you are on. Each layout
 remembers its own mode, and layouts saved before the modes existed open in
@@ -77,8 +90,8 @@ command on its own steps to the next mode.
 
 1. Point at a tab (or click it). Its tools open right beside that tab,
    centred on it, one tool to a row with its icon and name, under the
-   same group labels as in **Open**. The pop-out is a little narrower
-   than the tool bar is in **Open**, and only as tall as its tools; a tab
+   same group labels as in **Open**. The pop-out is just wide
+   enough for the longest tool name in your tabs, and only as tall as its tools; a tab
    with more tools than fit scrolls. Hover a button for the tool's keys
    (the pop-out shows no keys on its buttons); **Shift** and **Ctrl**
    switch a button to its other versions, as in the other modes. The
@@ -121,6 +134,15 @@ with a key or a script, use **operandi.toolbox.buttons** with the mode
 (**compact** or **collapsed**) and the style (**icons**, **both** or
 **text**), for example `operandi.toolbox.buttons compact both`.
 
+### Other panels in the tool bar's column
+
+You can dock another panel (**Properties**, for example) into the tool
+bar's column, between the tools and **Tool Properties**. The tool bar
+still narrows and switches modes as usual: while it is narrow (**Compact**,
+**Collapsed**, or **Open** below about 150 points) the docked panel hides
+along with **Tool Properties**, and it comes back when the tool bar is
+wide again.
+
 ### Keep Tool Properties in a panel of its own
 
 If you'd rather have **Tool Properties** somewhere fixed, add it as a
@@ -135,12 +157,10 @@ own Tool Properties back.
 
 ### Change the timings
 
-**Preferences > Defaults > UI** has four settings for the tool bar:
+**Preferences > Defaults > UI** has two settings for the tool bar:
 
 | Setting | What it does | Default |
 | --- | --- | --- |
-| **Auto-Hide Tool Tabs** | The tabs show while the pointer is over the tool bar and hide again after it leaves. Off keeps them showing. | Off |
-| **Tool Tab Hide Delay** | How long the tabs stay after the pointer leaves the tool bar. | 0.35 s |
 | **Compact Tool Name Delay** | How soon a tool in the **Compact** tool bar shows its name. | 250 ms |
 | **Button Stack Hold Time** | How long to hold a stacked button before its list opens. | 350 ms |
 

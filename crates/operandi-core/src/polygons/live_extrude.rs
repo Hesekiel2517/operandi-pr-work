@@ -129,7 +129,7 @@ impl Editor {
             .ok_or(HistoryRefusal::NoLocalExtrudeRedo)?;
         match s.cursor {
             0 => {
-                if s.anchor != self.history.undo.len() || !self.history.redo.is_empty() {
+                if s.anchor != self.history.scene_step_count() || !self.history.redo.is_empty() {
                     return Err(HistoryRefusal::ParkedAnchor);
                 }
                 self.i2_resume_owner()?;
@@ -202,6 +202,7 @@ impl Editor {
                 applied: true,
                 action_frame: stage.frame,
                 placed_centre: None,
+                main_axis: None,
                 preview_error: None,
                 pivots: Default::default(),
             })
@@ -209,7 +210,7 @@ impl Editor {
         self.extrude_moved_caps = if cursor == 0 {
             vec![]
         } else {
-            self.scene.selection.faces.clone()
+            self.scene.selection.faces.to_vec()
         };
         Ok(())
     }
@@ -291,6 +292,7 @@ impl Editor {
             ExtrudeMode::Shift,
             ExtrudeUvs::None,
             Some("Texture"),
+            None,
         )?;
         Ok(())
     }
@@ -352,7 +354,7 @@ impl Editor {
             .clone();
         let stage = ExtrudeStage {
             key,
-            anchor: self.history.undo.len(),
+            anchor: self.history.scene_step_count(),
             base: StageImage {
                 scene: l.base.clone(),
                 identities: l.identity_base.clone().ok_or("Missing source identities")?,
@@ -604,6 +606,7 @@ impl Editor {
                 pivots: Default::default(),
                 action_frame: Some(self.pivot_request(&self.scene, Tool::Extrude).frame()?),
                 placed_centre: None,
+                main_axis: None,
             });
         }
         Ok(())
@@ -675,6 +678,7 @@ impl Editor {
                         pivots: Default::default(),
                         action_frame: s.frame,
                         placed_centre: None,
+                        main_axis: None,
                     });
                     self.i2.selected = if s.ever_parked {
                         None

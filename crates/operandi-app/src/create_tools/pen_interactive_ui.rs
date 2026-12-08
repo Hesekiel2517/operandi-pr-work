@@ -104,131 +104,194 @@ impl ToolFields for PenFields {
     }
     fn form(_: &Operandi, p: &PenP) -> ToolForm<PenP> {
         let mut f = ToolForm::new();
-        let o = p.options;
-        let show = "Viewport overlays for Pen aren't specified yet";
-        // PT-PEN-01: Type is a popup, in the pen-2026-11-05 order; Spline
-        // Patch isn't built yet.
-        let types: Vec<(Option<PenType>, &str)> = [
-            Some(PenType::Polygon),
-            Some(PenType::Vertices),
-            None,
-            Some(PenType::Subdivs),
-            Some(PenType::Polyline),
-            Some(PenType::CatmullClark),
-            Some(PenType::BSpline),
-        ]
-        .into_iter()
-        .map(|t| (t, t.map_or("Spline Patch", pen_type_label)))
-        .collect();
-        f.title("Pen");
-        // DPM-10 (D1, Jason 2026-11-13): Pen gets the curve tools' Mode.
-        f.push(crate::draw_tools::app_mode_row(
-            |m| m.pen,
-            |m, mode| m.pen = mode,
-        ));
-        f.field(
-            tf::choice(
-                "pen_type",
-                "Type",
-                &types,
-                |p: &PenP| Some(p.options.output),
-                |p, t| {
-                    if let Some(t) = t {
-                        p.options.output = t;
-                        if !t.surface() {
-                            p.options.wall = WallMode::Off;
-                        }
-                    }
-                },
-            )
-            .greyed_option(2, "Operandi has no spline patch polygons yet"),
-        );
-        if p.current.is_some() {
-            f.field(tf::number(
-                "pen_current",
-                "Current Point",
-                Unit::Count,
-                |p: &PenP| p.current.unwrap_or_default() as f64,
-                |p, v| {
-                    if v < 0. || v.fract() != 0. || v > usize::MAX as f64 {
-                        return Err("Current Point must be a captured integer index".into());
-                    }
-                    p.current = Some(v as usize);
-                    Ok(())
-                },
-            ));
-            for (axis, key, label) in [(0, "pen_x", "X"), (1, "pen_y", "Y"), (2, "pen_z", "Z")] {
-                f.field(
-                    tf::number(
-                        key,
-                        label,
-                        Unit::Distance,
-                        move |p: &PenP| p.point.unwrap_or_default()[axis],
-                        move |p, v| {
-                            let point = p.point.as_mut().ok_or("Capture a point first")?;
-                            point[axis] = v;
-                            Ok(())
-                        },
-                    )
-                    .suffix("m"),
-                );
-            }
-        } else {
-            f.field(tf::value(
-                "pen_no_point",
-                "Current Point",
-                "capture a point first",
-            ));
+        type_fields(&mut f);
+        point_fields(p, &mut f);
+        shape_fields(p, &mut f);
+        wall_fields(p, &mut f);
+        placement_fields(&mut f);
+        output_fields(p, &mut f);
+        f
+    }
+    fn publish(app: &mut Operandi, p: PenP) -> Result<()> {
+        let draft = app.editor.session.pen_draft.clone().ok_or("Pen ended")?;
+        let mut options = p.options;
+        if !options.output.surface() {
+            options.wall = WallMode::Off;
         }
-        let walls = o.wall != WallMode::Off;
-        f.field(
-            tf::check(
-                "pen_flip",
-                "Flip Polygon",
-                |p: &PenP| p.options.flip,
-                |p, on| p.options.flip = on,
-            )
-            .tip("Reverse the new polygons so they face the other way"),
+        if options.wall != WallMode::Off {
+            options.plane_normal = app.pen_plane_normal();
+        }
+        let current = draft.current();
+        let moved = p.point != current.map(|i| draft.points()[i]);
+        let picked = p.current != current;
+        if moved && picked {
+            return Err("Confirm point coordinates before changing Current Point".into());
+        }
+        // Staged on a copy, so a refused step leaves the draft as it was.
+        let mut candidate = app.editor.clone();
+        if options != draft.options() {
+            candidate.dispatch(Command::PenOptions(options))?;
+        }
+        if let (true, Some(index)) = (picked, p.current) {
+            candidate.dispatch(Command::PenSelect(index))?;
+        } else if let (true, Some(point)) = (moved, p.point) {
+            candidate.dispatch(Command::PenRefine(point))?;
+        }
+        app.editor = candidate;
+        Ok(())
+    }
+    fn published(app: &mut Operandi) {
+        app.status = "Ready".into();
+    }
+}
+
+/// Title, Mode and Type. PT-PEN-01: Type is a popup, in the
+/// pen-2026-11-05 order; Spline Patch isn't built yet.
+fn type_fields(f: &mut ToolForm<PenP>) {
+    let types: Vec<(Option<PenType>, &str)> = [
+        Some(PenType::Polygon),
+        Some(PenType::Vertices),
+        None,
+        Some(PenType::Subdivs),
+        Some(PenType::Polyline),
+        Some(PenType::CatmullClark),
+        Some(PenType::BSpline),
+    ]
+    .into_iter()
+    .map(|t| (t, t.map_or("Spline Patch", pen_type_label)))
+    .collect();
+    f.title("Pen");
+    // DPM-10 (D1, Jason 2026-11-13): Pen gets the curve tools' Mode.
+    f.push(crate::draw_tools::app_mode_row(
+        |m| m.pen,
+        |m, mode| m.pen = mode,
+    ));
+    f.field(
+        tf::choice(
+            "pen_type",
+            "Type",
+            &types,
+            |p: &PenP| Some(p.options.output),
+            |p, t| {
+                if let Some(t) = t {
+                    p.options.output = t;
+                    if !t.surface() {
+                        p.options.wall = WallMode::Off;
+                    }
+                }
+            },
         )
-        .field(
-            tf::check(
-                "pen_close",
-                "Close",
-                |p: &PenP| p.options.close,
-                |p, on| p.options.close = on,
-            )
-            .tip("Join the last point back to the first (Polyline and walls)"),
+        .greyed_option(2, "Operandi has no spline patch polygons yet"),
+    );
+}
+
+/// Current Point and its position, or a note to capture one first.
+fn point_fields(p: &PenP, f: &mut ToolForm<PenP>) {
+    if p.current.is_some() {
+        f.field(tf::number(
+            "pen_current",
+            "Current Point",
+            Unit::Count,
+            |p: &PenP| p.current.unwrap_or_default() as f64,
+            |p, v| {
+                if v < 0. || v.fract() != 0. || v > usize::MAX as f64 {
+                    return Err("Current Point must be a captured integer index".into());
+                }
+                p.current = Some(v as usize);
+                Ok(())
+            },
+        ));
+        for (axis, key, label) in [
+            (0, "pen_x", "Position X"),
+            (1, "pen_y", "Position Y"),
+            (2, "pen_z", "Position Z"),
+        ] {
+            f.field(
+                tf::number(
+                    key,
+                    label,
+                    Unit::Distance,
+                    move |p: &PenP| p.point.unwrap_or_default()[axis],
+                    move |p, v| {
+                        let point = p.point.as_mut().ok_or("Capture a point first")?;
+                        point[axis] = v;
+                        Ok(())
+                    },
+                )
+                .suffix("m"),
+            );
+        }
+    } else {
+        f.field(tf::value(
+            "pen_no_point",
+            "Current Point",
+            "capture a point first",
+        ));
+    }
+}
+
+/// Flip Polygon, Close, Merge and Make Quads.
+fn shape_fields(p: &PenP, f: &mut ToolForm<PenP>) {
+    let o = p.options;
+    let walls = o.wall != WallMode::Off;
+    f.field(
+        tf::check(
+            "pen_flip",
+            "Flip Polygon",
+            |p: &PenP| p.options.flip,
+            |p, on| p.options.flip = on,
         )
-        // Spec: PEN-R02 (only the numeric route was measured; no mouse
-        // merge distance)
-        .unbuilt(
+        .tip("Reverse the new polygons so they face the other way"),
+    )
+    .field(
+        tf::check(
+            "pen_close",
+            "Close",
+            |p: &PenP| p.options.close,
+            |p, on| p.options.close = on,
+        )
+        .tip("Join the last point back to the first (Polyline and walls)"),
+    )
+    // DT-15 (measured, drag-tool parity v0.2): a click on an existing
+    // mesh point, or within `PEN_MERGE_PX` of it, reuses that point.
+    .field(
+        tf::check(
+            "pen_merge",
             "Merge",
-            "off",
-            "Off: merging clicked points into existing ones isn't measured yet",
+            |p: &PenP| p.options.merge,
+            |p, on| p.options.merge = on,
         )
-        // SPEC-PEN-MAKE-QUADS: clicks build a strip of quads. UIC-92: greyed
-        // in place, with the reason in the tooltip (UIC-04), when it can't
-        // apply or can't change.
-        .field(
-            tf::check(
-                "pen_make_quads",
-                "Make Quads",
-                |p: &PenP| p.options.make_quads,
-                |p, on| p.options.make_quads = on,
-            )
-            .tip("Click a starting edge, then each click adds a quad; Ctrl+click ends the strip with a triangle, Shift+click starts a new strip")
-            // The last reason that applies is the one shown.
-            .enabled_if(
-                p.current.is_none(),
-                "Make Quads can't change mid-draft; Drop or Shift+click first",
-            )
-            .enabled_if(
-                !walls,
-                "Make Quads with Wall Mode isn't specified yet; set Wall Mode to Off",
-            )
-            .enabled_if(o.output.surface(), "Make Quads applies to the polygon types"),
+        .tip("A click on an existing point of the mesh, or a few pixels from it, reuses that point"),
+    )
+    // SPEC-PEN-MAKE-QUADS: clicks build a strip of quads. UIC-92: greyed
+    // in place, with the reason in the tooltip (UIC-04), when it can't
+    // apply or can't change.
+    .field(
+        tf::check(
+            "pen_make_quads",
+            "Make Quads",
+            |p: &PenP| p.options.make_quads,
+            |p, on| p.options.make_quads = on,
         )
-        .separator()
+        .tip("Click a starting edge, then each click adds a quad; Ctrl+click ends the strip with a triangle, Shift+click starts a new strip")
+        // The last reason that applies is the one shown.
+        .enabled_if(
+            p.current.is_none(),
+            "Make Quads can't change mid-draft; Drop or Shift+click first",
+        )
+        .enabled_if(
+            !walls,
+            "Make Quads with Wall Mode isn't specified yet; set Wall Mode to Off",
+        )
+        .enabled_if(o.output.surface(), "Make Quads applies to the polygon types"),
+    );
+}
+
+/// Wall Mode, Offset, Inset and Segments.
+fn wall_fields(p: &PenP, f: &mut ToolForm<PenP>) {
+    let o = p.options;
+    let walls = o.wall != WallMode::Off;
+    f.separator()
         // Draw-tools Pen walls (Jason QA 2026-11-05): the clicked path
         // becomes a strip of quads. PT-PEN-08: Wall Mode is a popup.
         .field(
@@ -301,86 +364,152 @@ impl ToolFields for PenFields {
                 |p, n| p.options.segments = n,
             )
             .enabled_if(walls, "Choose a Wall Mode first"),
+        );
+}
+
+/// Distance, the snaps, and Align, Orient, Local and Corner (PC-10,
+/// PC-12). None of them changes typed points; Distance and the snaps only
+/// act on clicked points, which aren't measured yet, so they're greyed
+/// with their reference defaults (UIC-92, UIC-117). Align, Orient, Local
+/// and Corner are stored for scripts and kept for the click session.
+fn placement_fields(f: &mut ToolForm<PenP>) {
+    let clicks = "Not measured yet: acts on clicked points only";
+    f.separator().field(
+        tf::number(
+            "pen_distance",
+            "Distance",
+            Unit::Distance,
+            |p: &PenP| p.options.distance,
+            |p, v| {
+                if v < 0. {
+                    return Err("Distance must be 0 or more".into());
+                }
+                p.options.distance = v;
+                Ok(())
+            },
         )
-        .separator()
-        // Spec: PEN-R05 (label/handle placement unresolved)
-        .unbuilt("Show Angles", "off", show)
-        .unbuilt("Show Handles", "off", show)
-        .unbuilt("Show Numbers", "off", show)
-        .field(
+        .suffix("m")
+        .enabled_if(false, clicks),
+    );
+    type Flag = (fn(&PenOptions) -> bool, fn(&mut PenOptions, bool));
+    let snaps: [(&str, &str, Flag); 3] = [
+        (
+            "pen_straight_snap",
+            "Straight Line Snap",
+            (|o| o.straight_line_snap, |o, on| o.straight_line_snap = on),
+        ),
+        (
+            "pen_world_axis_snap",
+            "World Axis Snap",
+            (|o| o.world_axis_snap, |o, on| o.world_axis_snap = on),
+        ),
+        (
+            "pen_right_angle_snap",
+            "Right Angle Snap",
+            (|o| o.right_angle_snap, |o, on| o.right_angle_snap = on),
+        ),
+    ];
+    for (key, label, (get, set)) in snaps {
+        f.field(
             tf::check(
-                "pen_select_new",
-                "Select New",
-                |p: &PenP| p.options.select_new,
-                |p, on| p.options.select_new = on,
+                key,
+                label,
+                move |p: &PenP| get(&p.options),
+                move |p, on| set(&mut p.options, on),
             )
-            .tip("Select the new element after Drop; off keeps the current selection"),
-        )
-        .separator()
-        // pen-2026-11-05 rule 7: world X and Y (Project To: Backdrop Item,
-        // with no backdrop); BD-62 with a Backdrop drawn in the view: the
-        // picture's UVs. Other projections aren't measured (Q-PEN-03).
-        .field(
+            .enabled_if(false, clicks),
+        );
+    }
+    let stored =
+        "Stored: no effect on typed points; what it does to clicked points isn't measured yet";
+    let frame: [(&str, &str, Flag); 4] = [
+        ("pen_align", "Align", (|o| o.align, |o, on| o.align = on)),
+        (
+            "pen_orient",
+            "Orient",
+            (|o| o.orient, |o, on| o.orient = on),
+        ),
+        ("pen_local", "Local", (|o| o.local, |o, on| o.local = on)),
+        (
+            "pen_corner",
+            "Corner",
+            (|o| o.corner, |o, on| o.corner = on),
+        ),
+    ];
+    for (key, label, (get, set)) in frame {
+        f.field(
             tf::check(
-                "pen_make_uvs",
-                "Make UVs",
-                |p: &PenP| p.options.make_uvs,
-                |p, on| p.options.make_uvs = on,
+                key,
+                label,
+                move |p: &PenP| get(&p.options),
+                move |p, on| set(&mut p.options, on),
             )
-            .tip("UV map Texture: each point's place on the Backdrop picture under it in the view you draw in, else its world X and Y"),
+            .tip(stored),
+        );
+    }
+}
+
+/// Overlays, Select New, Make UVs, Project To, Tool States and the buttons.
+fn output_fields(p: &PenP, f: &mut ToolForm<PenP>) {
+    let show = "Viewport overlays for Pen aren't specified yet";
+    f.separator()
+    // Spec: PEN-R05 (label/handle placement unresolved)
+    .unbuilt("Show Angles", "off", show)
+    .unbuilt("Show Handles", "off", show)
+    .unbuilt("Show Numbers", "off", show)
+    .field(
+        tf::check(
+            "pen_select_new",
+            "Select New",
+            |p: &PenP| p.options.select_new,
+            |p, on| p.options.select_new = on,
         )
-        .unbuilt(
+        .tip("Select the new element after Drop; off keeps the current selection"),
+    )
+    .separator()
+    // pen-2026-11-05 rule 7 and PC-13: planar X and Y over the drawn
+    // line's larger extent; BD-62 with a Backdrop drawn in the view: the
+    // picture's UVs.
+    .field(
+        tf::check(
+            "pen_make_uvs",
+            "Make UVs",
+            |p: &PenP| p.options.make_uvs,
+            |p, on| p.options.make_uvs = on,
+        )
+        .tip("UV map Texture, laid out as Project To says: the Backdrop picture under the points, else planar X and Y scaled by the drawn line"),
+    )
+    // PC-13: Backdrop (the picture under the points, else planar), Action
+    // Axis (planar, scaled by the drawn line) or U/V Direction (along and
+    // across a wall).
+    .field(
+        tf::choice(
+            "pen_project",
             "Project To",
-            "Backdrop Item",
-            "Action Axis and U/V Direction aren't measured yet",
+            &[
+                (PenProject::Backdrop, "Backdrop"),
+                (PenProject::ActionAxis, "Action Axis"),
+                (PenProject::UvDirection, "U/V Direction"),
+            ],
+            |p: &PenP| p.options.project,
+            |p, v| p.options.project = v,
         )
-        .separator()
-        // Spec: PEN-R06 (recall does not restore the point path)
-        .unbuilt(
-            "Tool States",
-            "(none)",
-            "Named Pen tool states aren't available yet",
-        )
-        .buttons(vec![
-            tf::Button::command("Drop", Command::Drop),
-            tf::Button::run("Cancel", |app| {
-                app.run(Command::Cancel);
-                app.clear_fields();
-            }),
-        ]);
-        f
-    }
-    fn publish(app: &mut Operandi, p: PenP) -> Result<()> {
-        let draft = app.editor.session.pen_draft.clone().ok_or("Pen ended")?;
-        let mut options = p.options;
-        if !options.output.surface() {
-            options.wall = WallMode::Off;
-        }
-        if options.wall != WallMode::Off {
-            options.plane_normal = app.pen_plane_normal();
-        }
-        let current = draft.current();
-        let moved = p.point != current.map(|i| draft.points()[i]);
-        let picked = p.current != current;
-        if moved && picked {
-            return Err("Confirm point coordinates before changing Current Point".into());
-        }
-        // Staged on a copy, so a refused step leaves the draft as it was.
-        let mut candidate = app.editor.clone();
-        if options != draft.options() {
-            candidate.dispatch(Command::PenOptions(options))?;
-        }
-        if let (true, Some(index)) = (picked, p.current) {
-            candidate.dispatch(Command::PenSelect(index))?;
-        } else if let (true, Some(point)) = (moved, p.point) {
-            candidate.dispatch(Command::PenRefine(point))?;
-        }
-        app.editor = candidate;
-        Ok(())
-    }
-    fn published(app: &mut Operandi) {
-        app.status = "Ready".into();
-    }
+        .enabled_if(p.options.make_uvs, "Turn Make UVs on first"),
+    )
+    .separator()
+    // Spec: PEN-R06 (recall does not restore the point path)
+    .unbuilt(
+        "Tool States",
+        "(none)",
+        "Named Pen tool states aren't available yet",
+    )
+    .buttons(vec![
+        tf::Button::command("Drop", Command::Drop),
+        tf::Button::run("Cancel", |app| {
+            app.run(Command::Cancel);
+            app.clear_fields();
+        }),
+    ]);
 }
 
 fn wall_label(mode: WallMode) -> &'static str {

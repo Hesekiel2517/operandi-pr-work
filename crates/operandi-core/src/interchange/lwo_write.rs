@@ -141,49 +141,35 @@ pub(super) enum Places {
     Local,
 }
 
-/// The LWO file for a scene.
-pub(super) fn write(scene: &Scene, report: &mut ExportReport, places: Places) -> Result<Vec<u8>> {
-    let turn = io_options().file_to_scene().transpose();
-    let items: Vec<&crate::Item> = scene.items.iter().filter(|i| i.is_mesh()).collect();
-    if items.iter().all(|i| i.mesh.faces.is_empty()) {
-        return Err("Nothing to export: no item has polygons".into());
-    }
-    let layer_of: BTreeMap<u64, usize> = items.iter().enumerate().map(|(n, i)| (i.id, n)).collect();
-    // Tags: surfaces first (in the order polygons use them), then parts.
-    let mut surfaces: Vec<String> = Vec::new();
-    let mut parts: Vec<String> = Vec::new();
-    // Surface name → (an item using it, any of its polygons smooth).
-    let mut users: BTreeMap<String, (u64, bool)> = BTreeMap::new();
-    for item in &items {
-        for f in item.mesh.faces.iter() {
-            let s = surface_name(&f.material);
-            if !surfaces.contains(&s) {
-                surfaces.push(s.clone());
-            }
-            let user = users.entry(s).or_insert((item.id, false));
-            user.1 |= f.smooth;
-            if let Some(p) = f.part.as_ref().filter(|p| !p.is_empty())
-                && !parts.contains(p)
-            {
-                parts.push(p.clone());
-            }
-        }
-    }
-    let tags: Vec<String> = surfaces.iter().chain(&parts).cloned().collect();
-    let tag_index = |s: &str| tags.iter().position(|t| t == s).unwrap_or(0) as u16;
-    let part_index = |s: &str| surfaces.len() + parts.iter().position(|t| t == s).unwrap_or(0);
+/// What every step of one export reads.
+struct Job<'a> {
+    scene: &'a Scene,
+    places: Places,
+    turn: DMat3,
+    /// Each mesh item's layer number.
+    layer_of: &'a BTreeMap<u64, usize>,
+    surfaces: &'a [String],
+    parts: &'a [String],
+    /// Surface name → (an item using it, any of its polygons smooth).
+    users: &'a BTreeMap<String, (u64, bool)>,
+    /// Surfaces, then parts.
+    tags: &'a [String],
+}
 
-    let mut out = W::default();
-    out.id(b"LWO2");
-    let mut t = W::default();
-    for tag in &tags {
-        t.s0(tag);
-    }
-    out.chunk(b"TAGS", t);
-
-    let mut notes = BTreeSet::new();
-    let mut baked = 0usize;
-    for (n, item) in items.iter().enumerate() {
+impl Job<'_> {
+    /// The item's LAYR chunk. Returns its points' transform and whether
+    /// that mirrors; counts items whose turn or size is baked in.
+    fn layer(
+        &self,
+        out: &mut W,
+        n: usize,
+        item: &crate::Item,
+        baked: &mut usize,
+    ) -> Result<(glam::DMat4, bool)> {
+        let scene = self.scene;
+        let places = self.places;
+        let turn = self.turn;
+        let layer_of = self.layer_of;
         let world = match places {
             Places::World => scene.world_matrix(item.id)?,
             Places::Local => glam::DMat4::IDENTITY,
@@ -192,7 +178,7 @@ pub(super) fn write(scene: &Scene, report: &mut ExportReport, places: Places) ->
         if (scale - DVec3::ONE).abs().max_element() > 1e-9
             || rotation.angle_between(glam::DQuat::IDENTITY) > 1e-9
         {
-            baked += 1;
+            *baked += 1;
         }
         let mirrored = world.determinant() < 0.;
         let pivot = to_file(world.transform_point3(DVec3::ZERO), turn);
@@ -211,8 +197,12 @@ pub(super) fn write(scene: &Scene, report: &mut ExportReport, places: Places) ->
             l.u16(*p as u16);
         }
         out.chunk(b"LAYR", l);
+        Ok((world, mirrored))
+    }
 
-        let mesh = &item.mesh;
+    /// The PNTS and BBOX chunks.
+    fn points(&self, out: &mut W, mesh: &crate::Mesh, world: glam::DMat4) {
+        let turn = self.turn;
         let points: Vec<DVec3> = mesh
             .vertices
             .iter()
@@ -230,14 +220,19 @@ pub(super) fn write(scene: &Scene, report: &mut ExportReport, places: Places) ->
             b.vec(lo).vec(hi);
             out.chunk(b"BBOX", b);
         }
+    }
 
-        // Point maps.
-        let uv_points: Vec<(&String, BTreeMap<u32, DVec2>)> = mesh
-            .uv_maps
-            .iter()
-            .map(|(name, rows)| (name, first_values(mesh, rows)))
-            .collect();
-        for (name, values) in &uv_points {
+    /// Point maps (VMAP): UVs, weights, selection sets, morphs and colours.
+    fn point_maps(
+        &self,
+        out: &mut W,
+        mesh: &crate::Mesh,
+        world: glam::DMat4,
+        uv_points: &[(&String, BTreeMap<u32, DVec2>)],
+        colour_points: &[(&String, bool, BTreeMap<u32, DVec4>)],
+    ) {
+        let turn = self.turn;
+        for (name, values) in uv_points {
             let mut v = W::default();
             v.id(b"TXUV").u16(2).s0(name);
             for (p, uv) in values {
@@ -271,16 +266,7 @@ pub(super) fn write(scene: &Scene, report: &mut ExportReport, places: Places) ->
             }
             out.chunk(b"VMAP", v);
         }
-        let colour_points: Vec<(&String, bool, BTreeMap<u32, DVec4>)> = mesh
-            .attributes
-            .corner_colors
-            .iter()
-            .map(|(name, rows)| {
-                let alpha = rows.iter().flatten().flatten().any(|c| c.w != 1.);
-                (name, alpha, first_values(mesh, rows))
-            })
-            .collect();
-        for (name, alpha, values) in &colour_points {
+        for (name, alpha, values) in colour_points {
             let mut v = W::default();
             if *alpha {
                 v.id(b"RGBA").u16(4).s0(name);
@@ -306,9 +292,24 @@ pub(super) fn write(scene: &Scene, report: &mut ExportReport, places: Places) ->
             }
             out.chunk(b"VMAP", v);
         }
+    }
 
-        // Polygons, a POLS chunk per kind, each with its tags and corner
-        // maps (their polygon numbers count within the chunk).
+    /// Polygons, a POLS chunk per kind, each with its tags and corner maps
+    /// (their polygon numbers count within the chunk). Returns how many
+    /// polygons were left out: other kinds, and too many corners.
+    fn polygons(
+        &self,
+        out: &mut W,
+        mesh: &crate::Mesh,
+        mirrored: bool,
+        uv_points: &[(&String, BTreeMap<u32, DVec2>)],
+        colour_points: &[(&String, bool, BTreeMap<u32, DVec4>)],
+    ) -> (usize, usize) {
+        let surfaces = self.surfaces;
+        let parts = self.parts;
+        let tags = self.tags;
+        let tag_index = |s: &str| tags.iter().position(|t| t == s).unwrap_or(0) as u16;
+        let part_index = |s: &str| surfaces.len() + parts.iter().position(|t| t == s).unwrap_or(0);
         let kinds: [(&[u8; 4], PolygonRepresentation); 3] = [
             (b"FACE", PolygonRepresentation::Face),
             (b"PTCH", PolygonRepresentation::Subdivs),
@@ -384,58 +385,224 @@ pub(super) fn write(scene: &Scene, report: &mut ExportReport, places: Places) ->
                 }
                 out.chunk(b"PTAG", s);
             }
-            for (name, values) in &uv_points {
-                let rows = &mesh.uv_maps[*name];
-                let mut v = W::default();
-                v.id(b"TXUV").u16(2).s0(name);
-                let mut any = false;
-                for (i, &f) in faces.iter().enumerate() {
-                    for (c, uv) in rows.get(f).into_iter().flatten().enumerate() {
-                        let point = mesh.faces[f].vertices[c];
-                        if let Some(uv) = uv
-                            && values.get(&point) != Some(uv)
-                        {
-                            v.vx(point).vx(i as u32).f32(uv.x).f32(uv.y);
-                            any = true;
-                        }
-                    }
-                }
-                if any {
-                    out.chunk(b"VMAD", v);
+            corner_maps(out, mesh, &faces, uv_points, colour_points);
+        }
+        (other, long)
+    }
+
+    /// Surfaces and the pictures they use (CLIP and SURF chunks).
+    fn surfaces(&self, out: &mut W, notes: &mut BTreeSet<String>) -> Result<()> {
+        let scene = self.scene;
+        let surfaces = self.surfaces;
+        let users = self.users;
+        let tree = scene.shading_tree();
+        let mut clips: Vec<u64> = Vec::new();
+        let mut written = Vec::new();
+        for name in surfaces {
+            let (item, smooth) = users[name];
+            let ancestors = scene.item_ancestors(item);
+            let locators = scene.locator_frames(item);
+            let tag = if name == DEFAULT_SURFACE {
+                ""
+            } else {
+                name.as_str()
+            };
+            let ctx = Context {
+                item,
+                ancestors: &ancestors,
+                material: tag,
+                part: None,
+                sets: &[],
+                locators: &locators,
+            };
+            let principled = tree.evaluate(&ctx).principled();
+            let surf = surface_values(&principled, smooth, scene, notes, name);
+            for (_, image, ..) in &surf.images {
+                if !clips.contains(image) {
+                    clips.push(*image);
                 }
             }
-            for (name, alpha, values) in &colour_points {
-                let rows = &mesh.attributes.corner_colors[*name];
+            written.push((name, surf));
+        }
+        for (n, image) in clips.iter().enumerate() {
+            let Some(img) = scene.images.iter().find(|i| i.id == *image) else {
+                continue;
+            };
+            let mut c = W::default();
+            c.u32(n as u32 + 1);
+            let mut still = W::default();
+            still.s0(&img.path);
+            c.sub(b"STIL", still)?;
+            out.chunk(b"CLIP", c);
+        }
+        for (name, s) in written {
+            let mut b = W::default();
+            b.s0(name).s0("");
+            let sub = |b: &mut W, id: &[u8; 4], value: f64| -> Result<()> {
                 let mut v = W::default();
-                if *alpha {
-                    v.id(b"RGBA").u16(4).s0(name);
-                } else {
-                    v.id(b"RGB ").u16(3).s0(name);
-                }
-                let mut any = false;
-                for (i, &f) in faces.iter().enumerate() {
-                    for (c, colour) in rows.get(f).into_iter().flatten().enumerate() {
-                        let point = mesh.faces[f].vertices[c];
-                        if let Some(colour) = colour
-                            && values.get(&point) != Some(colour)
-                        {
-                            v.vx(point)
-                                .vx(i as u32)
-                                .f32(colour.x)
-                                .f32(colour.y)
-                                .f32(colour.z);
-                            if *alpha {
-                                v.f32(colour.w);
-                            }
-                            any = true;
-                        }
-                    }
-                }
-                if any {
-                    out.chunk(b"VMAD", v);
+                v.f32(value).vx(0);
+                b.sub(id, v)
+            };
+            let mut c = W::default();
+            c.f32(s.colour[0]).f32(s.colour[1]).f32(s.colour[2]).vx(0);
+            b.sub(b"COLR", c)?;
+            sub(&mut b, b"DIFF", 1.)?;
+            sub(&mut b, b"LUMI", s.luminosity)?;
+            sub(&mut b, b"SPEC", s.specular)?;
+            sub(&mut b, b"REFL", s.reflection)?;
+            sub(&mut b, b"TRAN", s.transparency)?;
+            sub(&mut b, b"GLOS", s.glossiness)?;
+            sub(&mut b, b"RIND", s.refraction)?;
+            let mut m = W::default();
+            m.f32(s.smoothing);
+            b.sub(b"SMAN", m)?;
+            for (n, (channel, image, uv, wrap, negative)) in s.images.iter().enumerate() {
+                let Some(clip) = clips.iter().position(|c| c == image) else {
+                    continue;
+                };
+                b.sub(
+                    b"BLOK",
+                    block(n, channel, clip as u32 + 1, uv.as_deref(), *wrap, *negative)?,
+                )?;
+            }
+            out.chunk(b"SURF", b);
+        }
+        Ok(())
+    }
+}
+
+/// Corner maps (VMAD) of one POLS chunk: the UVs and colours that differ
+/// from their point's value.
+fn corner_maps(
+    out: &mut W,
+    mesh: &crate::Mesh,
+    faces: &[usize],
+    uv_points: &[(&String, BTreeMap<u32, DVec2>)],
+    colour_points: &[(&String, bool, BTreeMap<u32, DVec4>)],
+) {
+    for (name, values) in uv_points {
+        let rows = &mesh.uv_maps[*name];
+        let mut v = W::default();
+        v.id(b"TXUV").u16(2).s0(name);
+        let mut any = false;
+        for (i, &f) in faces.iter().enumerate() {
+            for (c, uv) in rows.get(f).into_iter().flatten().enumerate() {
+                let point = mesh.faces[f].vertices[c];
+                if let Some(uv) = uv
+                    && values.get(&point) != Some(uv)
+                {
+                    v.vx(point).vx(i as u32).f32(uv.x).f32(uv.y);
+                    any = true;
                 }
             }
         }
+        if any {
+            out.chunk(b"VMAD", v);
+        }
+    }
+    for (name, alpha, values) in colour_points {
+        let rows = &mesh.attributes.corner_colors[*name];
+        let mut v = W::default();
+        if *alpha {
+            v.id(b"RGBA").u16(4).s0(name);
+        } else {
+            v.id(b"RGB ").u16(3).s0(name);
+        }
+        let mut any = false;
+        for (i, &f) in faces.iter().enumerate() {
+            for (c, colour) in rows.get(f).into_iter().flatten().enumerate() {
+                let point = mesh.faces[f].vertices[c];
+                if let Some(colour) = colour
+                    && values.get(&point) != Some(colour)
+                {
+                    v.vx(point)
+                        .vx(i as u32)
+                        .f32(colour.x)
+                        .f32(colour.y)
+                        .f32(colour.z);
+                    if *alpha {
+                        v.f32(colour.w);
+                    }
+                    any = true;
+                }
+            }
+        }
+        if any {
+            out.chunk(b"VMAD", v);
+        }
+    }
+}
+
+/// The LWO file for a scene.
+pub(super) fn write(scene: &Scene, report: &mut ExportReport, places: Places) -> Result<Vec<u8>> {
+    let turn = io_options().file_to_scene().transpose();
+    let items: Vec<&crate::Item> = scene.items.iter().filter(|i| i.is_mesh()).collect();
+    if items.iter().all(|i| i.mesh.faces.is_empty()) {
+        return Err("Nothing to export: no item has polygons".into());
+    }
+    let layer_of: BTreeMap<u64, usize> = items.iter().enumerate().map(|(n, i)| (i.id, n)).collect();
+    // Tags: surfaces first (in the order polygons use them), then parts.
+    let mut surfaces: Vec<String> = Vec::new();
+    let mut parts: Vec<String> = Vec::new();
+    // Surface name → (an item using it, any of its polygons smooth).
+    let mut users: BTreeMap<String, (u64, bool)> = BTreeMap::new();
+    for item in &items {
+        for f in item.mesh.faces.iter() {
+            let s = surface_name(&f.material);
+            if !surfaces.contains(&s) {
+                surfaces.push(s.clone());
+            }
+            let user = users.entry(s).or_insert((item.id, false));
+            user.1 |= f.smooth;
+            if let Some(p) = f.part.as_ref().filter(|p| !p.is_empty())
+                && !parts.contains(p)
+            {
+                parts.push(p.clone());
+            }
+        }
+    }
+    let tags: Vec<String> = surfaces.iter().chain(&parts).cloned().collect();
+
+    let mut out = W::default();
+    out.id(b"LWO2");
+    let mut t = W::default();
+    for tag in &tags {
+        t.s0(tag);
+    }
+    out.chunk(b"TAGS", t);
+
+    let mut notes = BTreeSet::new();
+    let mut baked = 0usize;
+    let job = Job {
+        scene,
+        places,
+        turn,
+        layer_of: &layer_of,
+        surfaces: &surfaces,
+        parts: &parts,
+        users: &users,
+        tags: &tags,
+    };
+    for (n, item) in items.iter().enumerate() {
+        let (world, mirrored) = job.layer(&mut out, n, item, &mut baked)?;
+        let mesh = &item.mesh;
+        job.points(&mut out, mesh, world);
+        let uv_points: Vec<(&String, BTreeMap<u32, DVec2>)> = mesh
+            .uv_maps
+            .iter()
+            .map(|(name, rows)| (name, first_values(mesh, rows)))
+            .collect();
+        let colour_points: Vec<(&String, bool, BTreeMap<u32, DVec4>)> = mesh
+            .attributes
+            .corner_colors
+            .iter()
+            .map(|(name, rows)| {
+                let alpha = rows.iter().flatten().flatten().any(|c| c.w != 1.);
+                (name, alpha, first_values(mesh, rows))
+            })
+            .collect();
+        job.point_maps(&mut out, mesh, world, &uv_points, &colour_points);
+        let (other, long) = job.polygons(&mut out, mesh, mirrored, &uv_points, &colour_points);
         if other > 0 {
             notes.insert(format!(
                 "{}: {other} curve or patch polygon(s) not exported",
@@ -456,80 +623,7 @@ pub(super) fn write(scene: &Scene, report: &mut ExportReport, places: Places) ->
             "{baked} item(s) rotated or scaled: LightWave layers have only a pivot, so the turn and size were baked into the points"
         ));
     }
-
-    // Surfaces and the pictures they use.
-    let tree = scene.shading_tree();
-    let mut clips: Vec<u64> = Vec::new();
-    let mut written = Vec::new();
-    for name in &surfaces {
-        let (item, smooth) = users[name];
-        let ancestors = scene.item_ancestors(item);
-        let locators = scene.locator_frames(item);
-        let tag = if name == DEFAULT_SURFACE {
-            ""
-        } else {
-            name.as_str()
-        };
-        let ctx = Context {
-            item,
-            ancestors: &ancestors,
-            material: tag,
-            part: None,
-            sets: &[],
-            locators: &locators,
-        };
-        let principled = tree.evaluate(&ctx).principled();
-        let surf = surface_values(&principled, smooth, scene, &mut notes, name);
-        for (_, image, ..) in &surf.images {
-            if !clips.contains(image) {
-                clips.push(*image);
-            }
-        }
-        written.push((name, surf));
-    }
-    for (n, image) in clips.iter().enumerate() {
-        let Some(img) = scene.images.iter().find(|i| i.id == *image) else {
-            continue;
-        };
-        let mut c = W::default();
-        c.u32(n as u32 + 1);
-        let mut still = W::default();
-        still.s0(&img.path);
-        c.sub(b"STIL", still)?;
-        out.chunk(b"CLIP", c);
-    }
-    for (name, s) in written {
-        let mut b = W::default();
-        b.s0(name).s0("");
-        let sub = |b: &mut W, id: &[u8; 4], value: f64| -> Result<()> {
-            let mut v = W::default();
-            v.f32(value).vx(0);
-            b.sub(id, v)
-        };
-        let mut c = W::default();
-        c.f32(s.colour[0]).f32(s.colour[1]).f32(s.colour[2]).vx(0);
-        b.sub(b"COLR", c)?;
-        sub(&mut b, b"DIFF", 1.)?;
-        sub(&mut b, b"LUMI", s.luminosity)?;
-        sub(&mut b, b"SPEC", s.specular)?;
-        sub(&mut b, b"REFL", s.reflection)?;
-        sub(&mut b, b"TRAN", s.transparency)?;
-        sub(&mut b, b"GLOS", s.glossiness)?;
-        sub(&mut b, b"RIND", s.refraction)?;
-        let mut m = W::default();
-        m.f32(s.smoothing);
-        b.sub(b"SMAN", m)?;
-        for (n, (channel, image, uv, wrap, negative)) in s.images.iter().enumerate() {
-            let Some(clip) = clips.iter().position(|c| c == image) else {
-                continue;
-            };
-            b.sub(
-                b"BLOK",
-                block(n, channel, clip as u32 + 1, uv.as_deref(), *wrap, *negative)?,
-            )?;
-        }
-        out.chunk(b"SURF", b);
-    }
+    job.surfaces(&mut out, &mut notes)?;
 
     report.notes.extend(notes);
     let mut file = W::default();

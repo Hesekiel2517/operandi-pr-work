@@ -19,11 +19,11 @@ fn app_with_items(n: usize) -> crate::Operandi {
     let mut a = crate::Operandi::empty();
     let mut scene = operandi_core::Scene::default();
     for k in 0..n {
-        scene.new_mesh_named(Some(format!("Item {k}"))).unwrap();
+        scene.new_mesh_named(Some(format!("ItemData {k}"))).unwrap();
     }
     let ids: Vec<u64> = scene.items.iter().map(|i| i.id).collect();
     scene.selection.item = ids.last().copied();
-    scene.selection.also = ids[..ids.len() - 1].to_vec();
+    scene.selection.also = ids[..ids.len() - 1].to_vec().into();
     a.editor.scene = scene;
     a
 }
@@ -98,5 +98,55 @@ fn panel_frame_time_with_10k_items() {
         big - small < 25.,
         "10,000 items add {:.1} ms a frame",
         big - small
+    );
+}
+
+/// O10 probe: what the Items list costs a frame with a bike-sized scene
+/// (1,859 items, one selected, so Properties shows one item). Prints the
+/// median time to build the rows, to fetch them through the cache, and a
+/// whole frame with the cache kept and with it thrown away before each
+/// frame (the old behaviour), measured alternately. Opt-in, in release:
+/// `cargo test --release -p operandi-app items_list_row_cost -- --ignored --nocapture`
+#[test]
+#[ignore]
+fn items_list_row_cost() {
+    const ITEMS: usize = 1_859;
+    const RUNS: usize = 101;
+    let mut a = app_with_items(ITEMS);
+    a.editor.scene.selection.also.clear();
+    let ctx = egui::Context::default();
+    settled_frame(&mut a, &ctx);
+    let time = |f: &mut dyn FnMut()| {
+        let t = std::time::Instant::now();
+        f();
+        t.elapsed().as_secs_f64() * 1e3
+    };
+    let median = |mut v: Vec<f64>| {
+        v.sort_by(f64::total_cmp);
+        v[v.len() / 2]
+    };
+    let (mut built, mut cached, mut kept, mut thrown) = (vec![], vec![], vec![], vec![]);
+    for _ in 0..RUNS {
+        built.push(time(&mut || {
+            std::hint::black_box(a.item_rows());
+        }));
+        cached.push(time(&mut || {
+            std::hint::black_box(a.cached_item_rows().0);
+        }));
+        kept.push(time(&mut || {
+            crate::tests::draw(&mut a, &ctx, egui::vec2(1440., 900.), Vec::new());
+        }));
+        thrown.push(time(&mut || {
+            a.item_list.rows = Default::default();
+            crate::tests::draw(&mut a, &ctx, egui::vec2(1440., 900.), Vec::new());
+        }));
+    }
+    eprintln!(
+        "{ITEMS} items, medians: rows built {:.3} ms, through the cache {:.3} ms; \
+         frame with the cache {:.2} ms, rebuilding every frame {:.2} ms",
+        median(built),
+        median(cached),
+        median(kept),
+        median(thrown)
     );
 }

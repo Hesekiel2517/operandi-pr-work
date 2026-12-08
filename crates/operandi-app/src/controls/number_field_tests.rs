@@ -28,7 +28,7 @@ fn arrows(a: &Operandi, key: &str) -> Rect {
 fn moving() -> Operandi {
     let mut a = box_app();
     a.editor.scene.selection.mode = Mode::Polygon;
-    a.editor.scene.selection.faces = vec![5];
+    a.editor.scene.selection.faces = vec![5].into();
     a.activate(Tool::Move);
     a
 }
@@ -417,4 +417,155 @@ fn the_reported_steps_move_the_item_on_every_axis() {
         a.fields.get("delta2"),
         a.status
     );
+}
+
+fn key(key: Key, modifiers: Modifiers) -> Event {
+    Event::Key {
+        key,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers,
+    }
+}
+
+/// The Item Transform field (`translation0` ...) that has keyboard focus.
+fn focused_item_field(a: &Operandi, ctx: &Context) -> Option<String> {
+    let id = ctx.memory(|m| m.focused())?;
+    let rect = ctx.read_response(id)?.rect;
+    a.field_rects
+        .iter()
+        .find(|(k, r)| **r == rect && !k.ends_with("-arrows"))
+        .map(|(k, _)| k.clone())
+}
+
+/// #159, UIC-51: Tab accepts the typed value and moves to the next field;
+/// Shift+Tab accepts and moves back.
+#[test]
+fn tab_accepts_an_item_transform_field_and_moves_on() {
+    let (mut a, ctx, id) = item_app();
+    let field = a.field_rects["item-translation0"].center();
+    click(&mut a, &ctx, field, Modifiers::NONE);
+    a.item_fields.insert("translation0".into(), "2".into());
+    draw(&mut a, &ctx, SIZE, vec![key(Key::Tab, Modifiers::NONE)]);
+    settle(&mut a, &ctx);
+    assert_eq!(position(&a, id), DVec3::new(2., 0., 0.), "{}", a.status);
+    assert_eq!(
+        focused_item_field(&a, &ctx).as_deref(),
+        Some("item-translation1")
+    );
+    a.item_fields.insert("translation1".into(), "3".into());
+    draw_held(
+        &mut a,
+        &ctx,
+        SIZE,
+        vec![key(Key::Tab, Modifiers::SHIFT)],
+        Modifiers::SHIFT,
+    );
+    settle(&mut a, &ctx);
+    assert_eq!(position(&a, id), DVec3::new(2., 3., 0.), "{}", a.status);
+    assert_eq!(
+        focused_item_field(&a, &ctx).as_deref(),
+        Some("item-translation0")
+    );
+    // The field shows the committed value, and one undo step each.
+    assert_eq!(
+        a.item_fields["translation1"],
+        workspace::number_text(3., " m")
+    );
+    a.run(Command::Undo);
+    assert_eq!(position(&a, id), DVec3::new(2., 0., 0.));
+}
+
+/// #159: tabbing through a field without typing writes nothing (no
+/// rounding, no undo step); Esc drops what was typed.
+#[test]
+fn tabbing_past_or_escaping_an_item_field_changes_nothing() {
+    let (mut a, ctx, id) = item_app();
+    a.editor.scene.item_mut(id).unwrap().transform.translation.x = 1.0 / 3.0;
+    a.item_field_owner = None;
+    settle(&mut a, &ctx);
+    let undo = a.editor.history.undo.len();
+    let field = a.field_rects["item-translation0"].center();
+    click(&mut a, &ctx, field, Modifiers::NONE);
+    draw(&mut a, &ctx, SIZE, vec![key(Key::Tab, Modifiers::NONE)]);
+    settle(&mut a, &ctx);
+    assert_eq!(position(&a, id).x, 1.0 / 3.0);
+    assert_eq!(a.editor.history.undo.len(), undo);
+    a.item_fields.insert("translation1".into(), "5".into());
+    draw(&mut a, &ctx, SIZE, vec![key(Key::Escape, Modifiers::NONE)]);
+    settle(&mut a, &ctx);
+    assert_eq!(position(&a, id).y, 0.);
+    assert_eq!(
+        a.item_fields["translation1"],
+        workspace::number_text(0., " m")
+    );
+}
+
+/// #159: a click elsewhere (here another field) accepts the typed value too.
+#[test]
+fn a_click_away_accepts_an_item_transform_field() {
+    let (mut a, ctx, id) = item_app();
+    let field = a.field_rects["item-translation2"].center();
+    click(&mut a, &ctx, field, Modifiers::NONE);
+    a.item_fields.insert("translation2".into(), "4".into());
+    // Click another field (Position X). Below the rows the panel now
+    // holds the Shear rows and the Reset and Freeze buttons, so there is
+    // no reliably empty spot to click there.
+    let away = a.field_rects["item-translation0"].center();
+    click(&mut a, &ctx, away, Modifiers::NONE);
+    settle(&mut a, &ctx);
+    assert_eq!(position(&a, id), DVec3::new(0., 0., 4.), "{}", a.status);
+}
+
+/// #159, UIC-51: a click on empty space in the 3D view accepts the typed
+/// value, though the same click deselects the item and hides the field.
+#[test]
+fn a_click_that_deselects_still_accepts_an_item_transform_field() {
+    let (mut a, ctx, id) = item_app();
+    let field = a.field_rects["item-translation2"].center();
+    click(&mut a, &ctx, field, Modifiers::NONE);
+    a.item_fields.insert("translation2".into(), "4".into());
+    // Empty space in the 3D view, beside the box.
+    let away = pos2(SIZE.x * 0.4, SIZE.y * 0.5);
+    click(&mut a, &ctx, away, Modifiers::NONE);
+    settle(&mut a, &ctx);
+    assert_eq!(a.editor.scene.selection.item, None, "the click deselects");
+    assert_eq!(position(&a, id), DVec3::new(0., 0., 4.), "{}", a.status);
+}
+
+/// UIC-53: a click on Item Transform's arrows steps the channel (10 cm,
+/// 5°, 0.1; Shift ten times that), each click one undo step; a drag still
+/// changes it continuously.
+#[test]
+fn clicking_item_transform_arrows_steps_the_channel() {
+    let (mut a, ctx, id) = item_app();
+    let r = a.field_rects["item-translation1-arrows"];
+    let right = pos2(r.right() - 2., r.center().y);
+    let left = pos2(r.left() + 2., r.center().y);
+    let steps = a.editor.history.undo.len();
+    click(&mut a, &ctx, right, Modifiers::NONE);
+    assert!((position(&a, id).y - 0.1).abs() < 1e-9, "{}", a.status);
+    click(&mut a, &ctx, right, Modifiers::SHIFT);
+    assert!((position(&a, id).y - 1.1).abs() < 1e-9, "{}", a.status);
+    click(&mut a, &ctx, left, Modifiers::NONE);
+    assert!((position(&a, id).y - 1.0).abs() < 1e-9, "{}", a.status);
+    assert_eq!(position(&a, id).x, 0.);
+    assert_eq!(
+        a.editor.history.undo.len(),
+        steps + 3,
+        "one undo step per click"
+    );
+    a.execute("app.undo");
+    assert!((position(&a, id).y - 1.1).abs() < 1e-9, "{}", a.status);
+    // Rotation steps 5°.
+    let r = a.field_rects["item-rotation2-arrows"];
+    click(
+        &mut a,
+        &ctx,
+        pos2(r.right() - 2., r.center().y),
+        Modifiers::NONE,
+    );
+    let z = a.editor.scene.item(id).unwrap().transform.rotation.z;
+    assert!((z.to_degrees() - 5.).abs() < 1e-9, "{z}");
 }

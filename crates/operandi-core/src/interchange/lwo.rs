@@ -990,27 +990,12 @@ fn ancestors(scene: &Scene, mut id: u64) -> Vec<u64> {
     out
 }
 
-/// One layer's mesh, its points relative to the layer's pivot.
-fn build(
-    layer: Layer,
-    name: &str,
-    pivot: DVec3,
-    turn: DMat3,
-    surfaces: &BTreeMap<String, Surf>,
-    notes: &mut BTreeSet<String>,
-) -> Result<Option<Mesh>> {
-    if layer.points.is_empty() && layer.faces.is_empty() {
-        return Ok(None);
-    }
-    if let Some(e) = crate::mesh_too_big(layer.points.len(), layer.faces.len()) {
-        notes.insert(format!("{name}: left out. {e}"));
-        return Ok(None);
-    }
-    if layer.points.iter().any(|p| !p.is_finite()) {
-        return Err(format!("{name}: non-finite point coordinates"));
-    }
-    // Polygons Operandi keeps: repeated neighbouring corners collapse,
-    // fewer than three distinct corners are left out.
+/// A layer's kept polygons: (polygon in the file, its corners).
+type Kept = Vec<(usize, Vec<u32>)>;
+
+/// Polygons Operandi keeps: repeated neighbouring corners collapse,
+/// fewer than three distinct corners are left out.
+fn kept_faces(layer: &Layer, name: &str, notes: &mut BTreeSet<String>) -> Kept {
     let mut kept: Vec<(usize, Vec<u32>)> = Vec::new();
     let mut lines = 0usize;
     for (f, face) in layer.faces.iter().enumerate() {
@@ -1034,9 +1019,21 @@ fn build(
             "{name}: {lines} one- or two-point polygon(s) left out"
         ));
     }
-    // Only points some polygon uses, in file order.
+    kept
+}
+
+/// Only points some polygon uses, in file order: each file point's new
+/// index (`u32::MAX` when unused) and the points, relative to `pivot`.
+fn used_points(
+    layer: &Layer,
+    kept: &Kept,
+    pivot: DVec3,
+    turn: DMat3,
+    name: &str,
+    notes: &mut BTreeSet<String>,
+) -> (Vec<u32>, Vec<DVec3>) {
     let mut remap = vec![u32::MAX; layer.points.len()];
-    for (_, c) in &kept {
+    for (_, c) in kept {
         for &v in c {
             remap[v as usize] = 0;
         }
@@ -1052,6 +1049,17 @@ fn build(
     if stray > 0 {
         notes.insert(format!("{name}: {stray} point(s) no polygon uses left out"));
     }
+    (remap, points)
+}
+
+/// The mesh's points and polygons, before its maps.
+fn base_mesh(
+    layer: &Layer,
+    kept: &Kept,
+    remap: &[u32],
+    points: Vec<DVec3>,
+    surfaces: &BTreeMap<String, Surf>,
+) -> Mesh {
     let faces: Vec<Face> = kept
         .iter()
         .map(|(f, corners)| {
@@ -1087,8 +1095,31 @@ fn build(
     {
         mesh.attributes.representations = representations;
     }
-    // Per corner: the corner override, else the point's value.
-    let corner_rows = |map: &VMap| -> Vec<Vec<Option<Vec<f64>>>> {
+    mesh
+}
+
+fn kept_points<'m>(map: &'m VMap, remap: &[u32]) -> BTreeMap<u32, &'m Vec<f64>> {
+    map.points
+        .iter()
+        .filter(|(v, _)| remap[**v as usize] != u32::MAX)
+        .map(|(v, values)| (remap[*v as usize], values))
+        .collect()
+}
+
+/// What reading a layer's vertex maps needs.
+struct Maps<'a> {
+    layer: &'a Layer,
+    kept: &'a Kept,
+    remap: &'a [u32],
+    name: &'a str,
+    pivot: DVec3,
+    turn: DMat3,
+}
+
+impl Maps<'_> {
+    /// Per corner: the corner override, else the point's value.
+    fn corner_rows(&self, map: &VMap) -> Vec<Vec<Option<Vec<f64>>>> {
+        let kept = self.kept;
         kept.iter()
             .map(|(f, corners)| {
                 corners
@@ -1102,134 +1133,174 @@ fn build(
                     .collect()
             })
             .collect()
-    };
-    fn kept_points<'m>(map: &'m VMap, remap: &[u32]) -> BTreeMap<u32, &'m Vec<f64>> {
-        map.points
-            .iter()
-            .filter(|(v, _)| remap[**v as usize] != u32::MAX)
-            .map(|(v, values)| (remap[*v as usize], values))
-            .collect()
     }
-    let per_point = |map| kept_points(map, &remap);
-    let mut first_uv = None;
-    let mut dropped = BTreeSet::new();
-    for ((kind, map_name), map) in &layer.maps {
-        let label = if map_name.is_empty() {
-            id_text(kind)
-        } else {
-            map_name.clone()
-        };
-        match kind {
-            b"TXUV" if map.dim >= 2 => {
-                let rows: Vec<Vec<Option<DVec2>>> = corner_rows(map)
-                    .into_iter()
-                    .map(|r| {
-                        r.into_iter()
-                            .map(|c| c.map(|c| DVec2::new(c[0], c[1])).filter(|u| u.is_finite()))
-                            .collect()
-                    })
-                    .collect();
-                if rows.iter().flatten().any(Option::is_some) {
-                    let label = if map_name.is_empty() {
-                        UV_MAP.to_owned()
-                    } else {
-                        map_name.clone()
-                    };
-                    first_uv.get_or_insert(label.clone());
-                    mesh.uv_maps.insert(label, rows);
-                }
-            }
-            b"WGHT" | b"MNVW" if map.dim >= 1 => {
-                if !map.corners.is_empty() {
-                    notes.insert(format!(
-                        "{name}: per-polygon values of weight map '{label}' left out"
-                    ));
-                }
-                let values: BTreeMap<u32, f64> = per_point(map)
-                    .into_iter()
-                    .map(|(v, w)| (v, w[0]))
-                    .filter(|(_, w)| w.is_finite())
-                    .collect();
-                if kind == b"MNVW" {
-                    notes.insert(format!(
-                        "{name}: subpatch weight map '{label}' kept as a weight map"
-                    ));
-                }
-                mesh.attributes.point_weights.insert(label, values);
-            }
-            b"PICK" => {
-                let set: BTreeSet<u32> = per_point(map).into_keys().collect();
-                if mesh.attributes.vertex_sets.len() < 1024 {
-                    mesh.attributes.vertex_sets.insert(label, set);
-                } else {
-                    dropped.insert("selection sets past 1,024");
-                }
-            }
-            b"MORF" | b"SPOT" if map.dim >= 3 => {
-                if mesh.attributes.relative_morphs.len() >= 64 {
-                    dropped.insert("morphs past 64");
-                    continue;
-                }
-                if !map.corners.is_empty() {
-                    notes.insert(format!(
-                        "{name}: per-polygon values of morph '{label}' left out"
-                    ));
-                }
-                let mut deltas = BTreeMap::new();
-                for (v, d) in per_point(map) {
-                    let value = DVec3::new(d[0], d[1], d[2]);
-                    // A relative morph moves by the turned delta; an
-                    // absolute one is a place, so its delta is from the
-                    // point's own place.
-                    let delta = if kind == b"MORF" {
-                        point(value, turn)
-                    } else {
-                        point(value, turn) - pivot - mesh.vertices[v as usize]
-                    };
-                    if delta.is_finite() && delta != DVec3::ZERO {
-                        deltas.insert(v, delta);
+
+    /// Adds the layer's UV, weight, selection, morph and colour maps to
+    /// `mesh`, with a note for everything left out.
+    fn add(&self, mesh: &mut Mesh, notes: &mut BTreeSet<String>) {
+        let (layer, name, pivot, turn) = (self.layer, self.name, self.pivot, self.turn);
+        let corner_rows = |map: &VMap| self.corner_rows(map);
+        let per_point = |map| kept_points(map, self.remap);
+        let mut first_uv = None;
+        let mut dropped = BTreeSet::new();
+        for ((kind, map_name), map) in &layer.maps {
+            let label = if map_name.is_empty() {
+                id_text(kind)
+            } else {
+                map_name.clone()
+            };
+            match kind {
+                b"TXUV" if map.dim >= 2 => {
+                    let rows: Vec<Vec<Option<DVec2>>> = corner_rows(map)
+                        .into_iter()
+                        .map(|r| {
+                            r.into_iter()
+                                .map(|c| {
+                                    c.map(|c| DVec2::new(c[0], c[1])).filter(|u| u.is_finite())
+                                })
+                                .collect()
+                        })
+                        .collect();
+                    if rows.iter().flatten().any(Option::is_some) {
+                        let label = if map_name.is_empty() {
+                            UV_MAP.to_owned()
+                        } else {
+                            map_name.clone()
+                        };
+                        first_uv.get_or_insert(label.clone());
+                        mesh.uv_maps.insert(label, rows);
                     }
                 }
-                mesh.attributes.relative_morphs.insert(label, deltas);
-            }
-            b"RGB " | b"RGBA" if map.dim >= 3 => {
-                if mesh.attributes.corner_colors.len() >= 64 {
-                    dropped.insert("colour maps past 64");
-                    continue;
+                b"WGHT" | b"MNVW" if map.dim >= 1 => {
+                    if !map.corners.is_empty() {
+                        notes.insert(format!(
+                            "{name}: per-polygon values of weight map '{label}' left out"
+                        ));
+                    }
+                    let values: BTreeMap<u32, f64> = per_point(map)
+                        .into_iter()
+                        .map(|(v, w)| (v, w[0]))
+                        .filter(|(_, w)| w.is_finite())
+                        .collect();
+                    if kind == b"MNVW" {
+                        notes.insert(format!(
+                            "{name}: subpatch weight map '{label}' kept as a weight map"
+                        ));
+                    }
+                    mesh.attributes.point_weights.insert(label, values);
                 }
-                let rows: Vec<Vec<Option<DVec4>>> = corner_rows(map)
-                    .into_iter()
-                    .map(|r| {
-                        r.into_iter()
-                            .map(|c| {
-                                c.map(|c| {
-                                    DVec4::new(c[0], c[1], c[2], c.get(3).copied().unwrap_or(1.))
+                b"PICK" => {
+                    let set: BTreeSet<u32> = per_point(map).into_keys().collect();
+                    if mesh.attributes.vertex_sets.len() < 1024 {
+                        mesh.attributes.vertex_sets.insert(label, set);
+                    } else {
+                        dropped.insert("selection sets past 1,024");
+                    }
+                }
+                b"MORF" | b"SPOT" if map.dim >= 3 => {
+                    if mesh.attributes.relative_morphs.len() >= 64 {
+                        dropped.insert("morphs past 64");
+                        continue;
+                    }
+                    if !map.corners.is_empty() {
+                        notes.insert(format!(
+                            "{name}: per-polygon values of morph '{label}' left out"
+                        ));
+                    }
+                    let mut deltas = BTreeMap::new();
+                    for (v, d) in per_point(map) {
+                        let value = DVec3::new(d[0], d[1], d[2]);
+                        // A relative morph moves by the turned delta; an
+                        // absolute one is a place, so its delta is from the
+                        // point's own place.
+                        let delta = if kind == b"MORF" {
+                            point(value, turn)
+                        } else {
+                            point(value, turn) - pivot - mesh.vertices[v as usize]
+                        };
+                        if delta.is_finite() && delta != DVec3::ZERO {
+                            deltas.insert(v, delta);
+                        }
+                    }
+                    mesh.attributes.relative_morphs.insert(label, deltas);
+                }
+                b"RGB " | b"RGBA" if map.dim >= 3 => {
+                    if mesh.attributes.corner_colors.len() >= 64 {
+                        dropped.insert("colour maps past 64");
+                        continue;
+                    }
+                    let rows: Vec<Vec<Option<DVec4>>> = corner_rows(map)
+                        .into_iter()
+                        .map(|r| {
+                            r.into_iter()
+                                .map(|c| {
+                                    c.map(|c| {
+                                        DVec4::new(
+                                            c[0],
+                                            c[1],
+                                            c[2],
+                                            c.get(3).copied().unwrap_or(1.),
+                                        )
+                                    })
+                                    .filter(|c| c.is_finite())
                                 })
-                                .filter(|c| c.is_finite())
-                            })
-                            .collect()
-                    })
-                    .collect();
-                if rows.iter().flatten().any(Option::is_some) {
-                    mesh.attributes.corner_colors.insert(label, rows);
+                                .collect()
+                        })
+                        .collect();
+                    if rows.iter().flatten().any(Option::is_some) {
+                        mesh.attributes.corner_colors.insert(label, rows);
+                    }
                 }
-            }
-            b"NORM" => {
-                notes.insert(format!(
-                    "{name}: vertex normal map '{label}' left out (normals come from smoothing)"
-                ));
-            }
-            _ => {
-                notes.insert(format!("{name}: {} map '{label}' left out", id_text(kind)));
+                b"NORM" => {
+                    notes.insert(format!(
+                        "{name}: vertex normal map '{label}' left out (normals come from smoothing)"
+                    ));
+                }
+                _ => {
+                    notes.insert(format!("{name}: {} map '{label}' left out", id_text(kind)));
+                }
             }
         }
+        for d in dropped {
+            notes.insert(format!("{name}: {d} left out"));
+        }
+        if let Some(uv) = first_uv {
+            mesh.attributes.current_uv_map = Some(uv);
+        }
     }
-    for d in dropped {
-        notes.insert(format!("{name}: {d} left out"));
+}
+
+/// One layer's mesh, its points relative to the layer's pivot.
+fn build(
+    layer: Layer,
+    name: &str,
+    pivot: DVec3,
+    turn: DMat3,
+    surfaces: &BTreeMap<String, Surf>,
+    notes: &mut BTreeSet<String>,
+) -> Result<Option<Mesh>> {
+    if layer.points.is_empty() && layer.faces.is_empty() {
+        return Ok(None);
     }
-    if let Some(uv) = first_uv {
-        mesh.attributes.current_uv_map = Some(uv);
+    if let Some(e) = crate::mesh_too_big(layer.points.len(), layer.faces.len()) {
+        notes.insert(format!("{name}: left out. {e}"));
+        return Ok(None);
     }
+    if layer.points.iter().any(|p| !p.is_finite()) {
+        return Err(format!("{name}: non-finite point coordinates"));
+    }
+    let kept = kept_faces(&layer, name, notes);
+    let (remap, points) = used_points(&layer, &kept, pivot, turn, name, notes);
+    let mut mesh = base_mesh(&layer, &kept, &remap, points, surfaces);
+    let maps = Maps {
+        layer: &layer,
+        kept: &kept,
+        remap: &remap,
+        name,
+        pivot,
+        turn,
+    };
+    maps.add(&mut mesh, notes);
     let mut more = Vec::new();
     finish_mesh(&mut mesh, name, &mut more)?;
     notes.extend(more);

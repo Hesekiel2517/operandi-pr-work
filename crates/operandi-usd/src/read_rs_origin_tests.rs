@@ -31,6 +31,9 @@ fn each_arc_is_recorded_outermost_first() {
         file: file.clone(),
         prim: prim.into(),
         arcs,
+        selections: Default::default(),
+        payload: false,
+        unloaded: None,
     };
     assert_eq!(origin(&scene, "Floor"), at("/World/Floor", vec![]));
     assert_eq!(
@@ -52,15 +55,19 @@ fn each_arc_is_recorded_outermost_first() {
             }]
         )
     );
+    // Lamp's prim holds the payload, so its origin says so (step 6b).
     assert_eq!(
         origin(&scene, "Lamp"),
-        at(
-            "/World/Lamp",
-            vec![UsdArc::Payload {
-                asset: "./lamp.usda".into(),
-                prim: "/Lamp".into()
-            }]
-        )
+        UsdOrigin {
+            payload: true,
+            ..at(
+                "/World/Lamp",
+                vec![UsdArc::Payload {
+                    asset: "./lamp.usda".into(),
+                    prim: "/Lamp".into()
+                }]
+            )
+        }
     );
     // The variant set sits on Table, which the opened file defines; what the
     // selection brings in is below it.

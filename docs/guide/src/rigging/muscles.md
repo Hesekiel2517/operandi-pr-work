@@ -29,9 +29,11 @@ It is one undo step. Clicking it again adds nothing, but attaches any mesh you h
 
 1. Build the rig's skeleton and bind your character to it.
 2. Click **Add Body Muscles**.
-3. Each side gets eight muscles: **Bicep**, **Tricep**, **Forearm_Top**, **Forearm_Under**, **Thigh_Front**, **Thigh_Back**, **Calf** and **Pectoral**. They sit a little off the bones, are sized to the rig's height, and mirror left and right. They go in the same **Muscles** group, and every mesh bound to the rig is attached to them.
+3. Each side gets fifteen muscles. On the limbs: **Bicep**, **Tricep**, **Forearm_Top**, **Forearm_Under**, **Thigh_Front**, **Thigh_Back** and **Calf**. On the body: **Pectoral**, **Deltoid** (over the shoulder), **Trapezius** (neck to shoulder), **Lat** (back to under the arm), **Glute**, **Abs**, **Neck** (breastbone to behind the ear) and **Jaw** (cheekbone to jaw). They sit a little off the bones, are sized to the rig's height, and mirror left and right. They go in the same **Muscles** group, and every mesh bound to the rig is attached to them.
 
-**Add Body Muscles** only adds what is missing. If you ran **Add Arm Muscles** first, or reshaped a bicep by hand, those muscles are left exactly as they are. It is one undo step.
+**Add Body Muscles** only adds what is missing. If you ran **Add Arm Muscles** first, added the body muscles before the shoulder, back, neck and jaw ones existed, or reshaped a bicep by hand, those muscles are left exactly as they are and only the new ones are added. It is one undo step.
+
+Muscles made by **Add Arm Muscles** and **Add Body Muscles** have **Collide** on, so neighbours like the bicep and the pectoral flatten against each other instead of passing through.
 
 The muscles are placed from the skeleton, not from your character's shape, so check them against the skin: move a muscle's **Start** and **End** anchors (the small locators under the joints) and change its **Radius** until it sits just under the surface.
 
@@ -63,6 +65,8 @@ Select a muscle and its settings are in Properties. They are the same settings y
 | **Stiffness** | How fast the jiggle wobbles. | 50% |
 | **Damping** | How soon the jiggle settles. | 30% |
 | **Show in Renders** | Muscles stay out of renders unless this is on. | Off |
+| **Peak** | Where along the muscle it is fattest, from **Start** (0%) to **End** (100%). Set a bicep to about 60% to put its peak nearer the elbow. The skin swells most over the peak too. 10% to 90%. | 50% |
+| **Collide** | Flattens the muscle against any other muscle with **Collide** on where the two overlap, meeting about halfway. Where colliding muscles push the same bit of skin, it is pushed once, by the strongest, not by all of them added up. | Off (on for Auto Rig muscles) |
 | **Set Rest** | Measures **Rest Length** again from where **Start** and **End** are now. | |
 
 ### Muscle Push
@@ -82,6 +86,8 @@ Select a muscle and its settings are in Properties. They are the same settings y
 - With playback stopped, a muscle with **Jiggle** also wobbles in the 3D view while you drag one of its ends, or a joint that moves one, and settles about half a second after you let go. That wobble is only for looking at: it is never saved or rendered, and it doesn't happen in Setup mode.
 - Otherwise, with nothing animated, **Jiggle** does nothing. Muscles need something to react to, like the rest of us.
 - **Mirror Muscle** works from the setup pose, so you can run it on any frame.
+- **Collide** is worked out afresh on every frame from where the muscles are, so it never builds up or drifts, and frame 37 still always looks the same.
+- Muscles without **Collide** that overlap simply pass through each other, and their pushes on the skin add up. That is sometimes what you want, for a deliberately big swell.
 - A red note on the **Muscle** row means it has no **Start** or **End**, or the two sit in the same place.
 
 ## Related

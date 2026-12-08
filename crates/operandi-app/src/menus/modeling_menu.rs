@@ -27,8 +27,6 @@ pub(crate) enum Entry {
     /// The menu's Join (no "…", measured): joins at once with the Join
     /// dialog's starting options, where the Vertex panel's Join… asks.
     JoinPoints,
-    /// Unparent the selected item, keeping its world position or not.
-    Unparent(&'static str, bool),
     /// GL-04 Parent to Group Locator on the selected items.
     ParentToGroupLocator,
     /// Not in Operandi yet: shown disabled.
@@ -40,7 +38,7 @@ use Entry::*;
 impl Entry {
     pub(crate) fn label(self) -> Option<&'static str> {
         match self {
-            Action(label, _) | Missing(label) | Unparent(label, _) => Some(label),
+            Action(label, _) | Missing(label) => Some(label),
             AddLoop => Some("Add Loop"),
             ParentToGroupLocator => Some(operandi_core::locator::PARENT_TO_GROUP_LOCATOR),
             Duplicate => Some("Duplicate"),
@@ -127,7 +125,7 @@ pub(crate) fn entries(mode: Mode) -> (&'static str, &'static [Entry]) {
                 Separator,
                 Missing("Duplicate…"),
                 Duplicate,
-                Missing("Duplicate Hierarchy"),
+                Action("Duplicate Hierarchy", "Items: Duplicate Hierarchy"),
                 Action("Instance", "Instance"),
                 Missing("Instance Hierarchy"),
                 Separator,
@@ -136,11 +134,11 @@ pub(crate) fn entries(mode: Mode) -> (&'static str, &'static [Entry]) {
                 Missing("Add Mesh Operation"),
                 Missing("Merge Meshes – Selected"),
                 Separator,
-                Missing("Parent"),
-                Missing("Parent in Place"),
+                Action("Parent", "Parent"),
+                Action("Parent in Place", "Parent in Place"),
                 ParentToGroupLocator,
-                Unparent("Unparent", false),
-                Unparent("Unparent in Place", true),
+                Action("Unparent", "Unparent"),
+                Action("Unparent in Place", "Unparent in Place"),
                 Separator,
                 Missing("Create Assembly Group"),
                 Separator,
@@ -169,7 +167,7 @@ pub(crate) fn wants_menu(modifiers: Modifiers) -> bool {
 }
 
 impl Operandi {
-    /// Whether an entry can run now. Unparent needs a parented item.
+    /// Whether an entry can run now.
     #[cfg(test)]
     fn entry_enabled(&self, entry: Entry) -> bool {
         self.entry_unavailable(entry).is_none()
@@ -205,7 +203,7 @@ impl Operandi {
     }
     /// Why an entry is greyed now (`None` = it can run).
     fn entry_unavailable(&self, entry: Entry) -> Option<String> {
-        use crate::unavailable::{TOOL_ACTIVE, first, unless};
+        use crate::unavailable::unless;
         if let Some(label) = entry.label()
             && let Some(why) = self.menu_not_applicable.get(label)
         {
@@ -213,29 +211,16 @@ impl Operandi {
         }
         let mode = self.editor.scene.selection.mode;
         let live = self.editor_tool_active();
-        let idle = unless(!live, TOOL_ACTIVE);
         let why = match entry {
             Action(_, action) => return input::unavailable_reason(action, mode, live),
             // As its action would be.
             JoinPoints => return input::unavailable_reason("Vertex Join Averaged", mode, live),
             AddLoop => None,
-            Duplicate | ParentToGroupLocator => first([
-                idle,
-                unless(
-                    self.editor.scene.selection.item.is_some(),
-                    "Select an item first",
-                ),
-            ]),
-            Unparent(..) => first([
-                idle,
-                unless(
-                    self.editor
-                        .scene
-                        .active()
-                        .is_some_and(|item| item.parent.is_some()),
-                    "The item has no parent",
-                ),
-            ]),
+            // UIC-307: both run with a tool on (the Items list's rows do).
+            Duplicate | ParentToGroupLocator => unless(
+                self.editor.scene.selection.item.is_some(),
+                "Select an item first",
+            ),
             Missing(_) => Some("Not available in Operandi yet"),
             Separator => Some(""),
         };
@@ -257,15 +242,6 @@ impl Operandi {
                 options: operandi_core::MergeOptions::default(),
             }),
             ParentToGroupLocator => self.run(Command::ParentToGroupLocator),
-            Unparent(_, keep_position) => {
-                if let Some(item) = self.editor.scene.selection.item {
-                    self.run(Command::SetParent {
-                        item,
-                        parent: None,
-                        keep_position,
-                    });
-                }
-            }
             Missing(_) | Separator => {}
         }
     }
@@ -482,12 +458,12 @@ mod tests {
             }
             let (mut a, ctx, at) = app(mode);
             match mode {
-                Mode::Vertex => a.editor.scene.selection.vertices = vec![0],
+                Mode::Vertex => a.editor.scene.selection.vertices = vec![0].into(),
                 Mode::Edge => {
                     let e = a.editor.scene.active().unwrap().mesh.edges()[0];
-                    a.editor.scene.selection.edges = vec![e];
+                    a.editor.scene.selection.edges = vec![e].into();
                 }
-                _ => a.editor.scene.selection.faces = vec![0],
+                _ => a.editor.scene.selection.faces = vec![0].into(),
             }
             let (scene, history) = (a.editor.scene.clone(), a.editor.history.undo.len());
             let shown = right_click(&mut a, &ctx, at);
@@ -510,17 +486,17 @@ mod tests {
     fn join_align_and_unbevel_grey_when_they_dont_apply() {
         let mut a = box_app();
         a.run(Command::Mode(Mode::Vertex));
-        a.editor.scene.selection.vertices = vec![0];
+        a.editor.scene.selection.vertices = vec![0].into();
         let not = a.not_applicable_now();
         assert!(
             not.contains_key("Join") && not.contains_key("Align…"),
             "{not:?}"
         );
-        a.editor.scene.selection.vertices = vec![0, 1];
+        a.editor.scene.selection.vertices = vec![0, 1].into();
         assert!(a.not_applicable_now().is_empty());
         a.run(Command::Mode(Mode::Edge));
         let e = a.editor.scene.active().unwrap().mesh.edges()[0];
-        a.editor.scene.selection.edges = vec![e];
+        a.editor.scene.selection.edges = vec![e].into();
         let not = a.not_applicable_now();
         assert!(
             not.contains_key("Unbevel"),
@@ -629,14 +605,14 @@ mod tests {
         };
         let mut a = box_app();
         a.run(Command::Mode(Mode::Polygon));
-        a.editor.scene.selection.faces = vec![1];
+        a.editor.scene.selection.faces = vec![1].into();
         a.run_entry(entry(Mode::Polygon, "Triple"));
         let mesh = &a.editor.scene.active().unwrap().mesh;
         assert_eq!((mesh.vertices.len(), mesh.faces.len()), (8, 7));
 
         let mut a = box_app();
         a.run(Command::Mode(Mode::Vertex));
-        a.editor.scene.selection.vertices = vec![7];
+        a.editor.scene.selection.vertices = vec![7].into();
         a.run_entry(entry(Mode::Vertex, "Split Vertex"));
         let mesh = &a.editor.scene.active().unwrap().mesh;
         assert_eq!(
@@ -649,7 +625,7 @@ mod tests {
         let mut a = box_app();
         a.run(Command::Mode(Mode::Edge));
         let (p, q) = a.editor.scene.active().unwrap().mesh.edges()[0];
-        a.editor.scene.selection.edges = vec![(p, q)];
+        a.editor.scene.selection.edges = vec![(p, q)].into();
         a.run_entry(entry(Mode::Edge, "Collapse"));
         let mesh = &a.editor.scene.active().unwrap().mesh;
         assert_eq!(

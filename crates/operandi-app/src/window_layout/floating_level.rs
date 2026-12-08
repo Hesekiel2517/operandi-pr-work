@@ -10,6 +10,11 @@
 //! keyboard between two Operandi windows passes through a moment where
 //! neither has it, so the level drops only once no Operandi window has had
 //! it for `GRACE` seconds.
+//!
+//! A dialog in the main window (Preferences, a confirm, a form) sits under
+//! any floating window that is on top, out of reach. While one is open the
+//! floating windows are plain windows, so the main window and its dialog
+//! come up front when clicked; they go back on top once it closes.
 use crate::*;
 
 /// How long after the last Operandi window lost the keyboard the floating
@@ -37,7 +42,8 @@ impl Operandi {
             )
         });
         let was = self.floating_on_top;
-        self.floating_on_top = on_top(any, now, &mut self.floating_focused_at);
+        let dialog = ctx.memory(|m| m.top_modal_layer()).is_some();
+        self.floating_on_top = on_top(any, now, &mut self.floating_focused_at) && !dialog;
         if self.floating_on_top && !any {
             // Look again once the grace is over.
             ctx.request_repaint_after(std::time::Duration::from_secs_f64(GRACE));

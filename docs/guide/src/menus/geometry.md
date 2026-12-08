@@ -33,7 +33,7 @@ The entries of the **Geometry** menu, in order. A **▸** opens a submenu. Keys 
   - **UV Unwrap...** · `UV Unwrap`
   - **Pack UVs...** · `Pack UVs`
 - **Duplicate ▸**
-  - **Radial Sweep** · `Radial Sweep`
+  - **Radial Sweep** (**Shift+L**) · `Radial Sweep`
   - **Bridge** · `Bridge`
   - **Curve Extrude** · `Curve Extrude`
   - **Bezier Extrude** · `Bezier Extrude`
@@ -62,7 +62,7 @@ The entries of the **Geometry** menu, in order. A **▸** opens a submenu. Keys 
   - **Radial Array** · `Radial Array`
   - **Instance Radial Array** · `Instance Radial Array`
   - **Transform Radial Array** · `Transform Radial Array`
-  - **Mirror** · `Mirror`
+  - **Mirror** (**Shift+V**) · `Mirror`
   - **Instance Mirror** · `Instance Mirror`
   - **Symmetrize** · `Symmetrize`
   - **Tack Tool** · `Tack Tool`

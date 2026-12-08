@@ -27,7 +27,7 @@ fn fixture() -> Operandi {
     }
     .into();
     a.editor.scene.selection.mode = Mode::Polygon;
-    a.editor.scene.selection.faces = vec![0];
+    a.editor.scene.selection.faces = vec![0].into();
     a.category = toolbox::Category::Polygon;
     a
 }
@@ -40,7 +40,7 @@ fn expected(scene: &Scene) -> Scene {
     let mut b = f;
     b.vertices = vec![1, 2, 3, 4];
     m.faces = vec![a, b].into();
-    s.selection.faces = vec![0, 1];
+    s.selection.faces = vec![0, 1].into();
     s
 }
 fn frame(a: &mut Operandi, c: &Context, events: Vec<Event>) {

@@ -260,7 +260,6 @@ fn pct(
 pub(crate) enum Row {
     SculptMode,
     MoveMode,
-    MoveBackFaces,
     InvertedFlatten,
     OffsetMode,
     OffsetDistance,
@@ -302,63 +301,15 @@ pub(crate) fn toolbox_rows(brush: SculptBrush) -> (Vec<Row>, Vec<Row>) {
     let stroke = vec![Step, Continuous, CurveConstraint];
     let (mut rows, stroke) = match brush {
         // SI §2: one block with dividers.
-        SculptBrush::Inflate => (
-            vec![
-                SculptMode,
-                OffsetMode,
-                OffsetDistance,
-                OffsetAmount,
-                SmoothAmount,
-                SmoothMode,
-                DensityMode,
-                Divider,
-                Step,
-                Continuous,
-                CurveConstraint,
-                Divider,
-                PaintMode,
-                Divider,
-                SetColor,
-                Color,
-                Alpha,
-            ],
-            vec![],
-        ),
+        SculptBrush::Inflate => (inflate_rows(), vec![]),
         // SPM-10..21: Inflate's rows with Normal Mode, no Paint Mode.
-        SculptBrush::Push => (
-            vec![
-                SculptMode,
-                OffsetMode,
-                OffsetDistance,
-                OffsetAmount,
-                SmoothAmount,
-                SmoothMode,
-                NormalMode,
-                DensityMode,
-                Divider,
-                Step,
-                Continuous,
-                CurveConstraint,
-                Divider,
-                SetColor,
-                Color,
-                Alpha,
-            ],
-            vec![],
-        ),
+        SculptBrush::Push => (push_rows(), vec![]),
         // SPM-22..24: Smooth's short form.
         SculptBrush::Smooth => (vec![SculptMode, OffsetAmount, SoftFilter], vec![]),
         // SPM-25..30: no offset-mode, smoothing-mode, density or stroke
         // rows (Move doesn't lay dabs).
         SculptBrush::Move => (
-            vec![
-                SculptMode,
-                MoveMode,
-                MoveBackFaces,
-                OffsetAmount,
-                SmoothAmount,
-                RigidUvs,
-            ],
+            vec![SculptMode, MoveMode, OffsetAmount, SmoothAmount, RigidUvs],
             vec![],
         ),
         SculptBrush::Fold => (
@@ -459,6 +410,54 @@ pub(crate) fn toolbox_rows(brush: SculptBrush) -> (Vec<Row>, Vec<Row>) {
     (rows, stroke)
 }
 
+/// Inflate's form (SI §2): one block with dividers.
+fn inflate_rows() -> Vec<Row> {
+    use Row::*;
+    vec![
+        SculptMode,
+        OffsetMode,
+        OffsetDistance,
+        OffsetAmount,
+        SmoothAmount,
+        SmoothMode,
+        DensityMode,
+        Divider,
+        Step,
+        Continuous,
+        CurveConstraint,
+        Divider,
+        PaintMode,
+        Divider,
+        SetColor,
+        Color,
+        Alpha,
+    ]
+}
+
+/// Push's form (SPM-10..21): Inflate's rows with Normal Mode, no Paint
+/// Mode.
+fn push_rows() -> Vec<Row> {
+    use Row::*;
+    vec![
+        SculptMode,
+        OffsetMode,
+        OffsetDistance,
+        OffsetAmount,
+        SmoothAmount,
+        SmoothMode,
+        NormalMode,
+        DensityMode,
+        Divider,
+        Step,
+        Continuous,
+        CurveConstraint,
+        Divider,
+        SetColor,
+        Color,
+        Alpha,
+    ]
+}
+
 /// What a form row reads besides the brush's settings.
 struct RowCtx {
     /// A pen has come near a tablet this session (SC-62).
@@ -473,7 +472,7 @@ fn row_field(
     p: &BrushSettings,
     ctx: &RowCtx,
 ) -> Option<tf::Field<BrushSettings>> {
-    use operandi_core::sculpt::{CurveConstraint, MoveMode, SculptMode};
+    use operandi_core::sculpt::MoveMode;
     let adaptive = p.offset_mode == OffsetMode::Adaptive;
     // Attenuate relabels the shared fields (SCT-45).
     let attenuate = brush == SculptBrush::Attenuate;
@@ -488,43 +487,7 @@ fn row_field(
     );
     Some(match row {
         Row::Divider | Row::Locks => return None,
-        Row::SculptMode => {
-            // SI-10, SPM: the four foundation brushes list three choices;
-            // the toolbox brushes five (SCT §2, SI-Q2).
-            let three = foundation;
-            let modes: &[(SculptMode, &str)] = if three {
-                &[
-                    (SculptMode::Automatic, "Automatic"),
-                    (SculptMode::Mesh, "Mesh"),
-                    (SculptMode::ImageDetails, "Image Map (Details)"),
-                ]
-            } else {
-                &[
-                    (SculptMode::Automatic, "Automatic"),
-                    (SculptMode::Mesh, "Mesh"),
-                    (SculptMode::ImageFast, "Image Map (Fast)"),
-                    (SculptMode::ImageDetails, "Image Map (Details)"),
-                    (SculptMode::Curves, "Curves"),
-                ]
-            };
-            let field = tf::choice(
-                "sculpt_mode",
-                "Sculpt Mode",
-                modes,
-                |p: &BrushSettings| p.sculpt_mode,
-                |p, m| p.sculpt_mode = m,
-            )
-            .tip("What the brush sculpts. Operandi sculpts mesh points");
-            // SCT-07: image-only choices greyed with a note.
-            if three {
-                field.greyed_option(2, IMAGE_ONLY)
-            } else {
-                field
-                    .greyed_option(2, IMAGE_ONLY)
-                    .greyed_option(3, IMAGE_ONLY)
-                    .greyed_option(4, "Curve sculpting isn't in Operandi yet")
-            }
-        }
+        Row::SculptMode => sculpt_mode_field(foundation),
         Row::MoveMode => tf::choice(
             "sculpt_move_mode",
             "Move Mode",
@@ -533,13 +496,6 @@ fn row_field(
             |p, m| p.move_mode = m,
         )
         .tip("Normal: points follow the pointer. Slide: they keep to the surface"),
-        Row::MoveBackFaces => tf::check(
-            "sculpt_move_back_faces",
-            "Move Back Faces",
-            |p: &BrushSettings| p.move_back_faces,
-            |p, on| p.move_back_faces = on,
-        )
-        .tip("Also grab the points facing away inside the brush, so the far side moves too"),
         Row::InvertedFlatten => tf::check(
             "sculpt_inverted_flatten",
             "Inverted Flatten",
@@ -578,35 +534,7 @@ fn row_field(
                 "Offset Mode is Adaptive: Offset Amount sets the strength"
             },
         ),
-        Row::OffsetAmount => {
-            let label = match brush {
-                SculptBrush::Attenuate => "Amount",
-                SculptBrush::VmPaint => "Paint Value",
-                SculptBrush::VmSmooth => "Smooth Amount",
-                SculptBrush::VmScaleDown => "Scale Amount",
-                SculptBrush::VmSetValue => "Value",
-                _ => "Offset Amount",
-            };
-            let tip = match brush {
-                SculptBrush::Smooth => "How strongly each dab smooths. Ctrl: keep volume",
-                SculptBrush::Move => "How closely the grabbed points follow the pointer",
-                _ => {
-                    "Strength as a percentage of the brush size. Middle-drag in the viewport to change it"
-                }
-            };
-            let shows_mode = toolbox_rows(brush).0.contains(&Row::OffsetMode);
-            pct(
-                "sculpt_offset_amount",
-                label,
-                |p| p.offset_amount,
-                |p, v| p.offset_amount = v,
-            )
-            .tip(tip)
-            .enabled_if(
-                grab || adaptive || !shows_mode,
-                "Offset Mode is Absolute: Offset Distance sets the strength",
-            )
-        }
+        Row::OffsetAmount => offset_amount_field(brush, grab || adaptive),
         Row::NormalizeWeights => tf::check(
             "weight_normalize",
             "Normalize Weights",
@@ -623,86 +551,11 @@ fn row_field(
             |p, v| p.smooth_amount = v,
         )
         .tip("How strongly Shift (or Uniform) smooths"),
-        Row::SmoothMode => {
-            // SI-15: Shift Key, Low Pressure, Uniform.
-            let mode = tf::choice(
-                "sculpt_smooth_mode",
-                "Smooth Mode",
-                &[
-                    (SmoothMode::ShiftKey, "Shift Key"),
-                    (SmoothMode::LowPressure, "Low Pressure"),
-                    (SmoothMode::Uniform, "Uniform"),
-                ],
-                |p: &BrushSettings| p.smooth_mode,
-                |p, m| p.smooth_mode = m,
-            )
-            .tip(
-                "Shift Key: Shift smooths. Low Pressure: light pen strokes smooth, \
-                 hard ones sculpt. Uniform: every stroke smooths a little too",
-            );
-            // SC-62, SC-102 (UIC-117): Low Pressure needs a tablet; it greys
-            // until a pen has come near one this session.
-            if ctx.pen_seen {
-                mode
-            } else {
-                mode.greyed_option(
-                    1,
-                    "Needs a pen tablet: bring the pen near the tablet to use it",
-                )
-            }
+        Row::SmoothMode => smooth_mode_field(ctx),
+        Row::NormalMode => {
+            normal_mode_field(brush).enabled_if(!grab, "Move doesn't use a direction")
         }
-        Row::NormalMode => tf::choice(
-            "sculpt_normal_mode",
-            "Normal Mode",
-            &[
-                (NormalMode::BrushCenter, "Brush Center"),
-                (NormalMode::Vertex, "Vertex"),
-                (NormalMode::Average, "Average"),
-                (NormalMode::Screen, "Screen"),
-                (NormalMode::MouseDown, "Mouse Down"),
-                (NormalMode::X, "X"),
-                (NormalMode::Y, "Y"),
-                (NormalMode::Z, "Z"),
-            ],
-            |p: &BrushSettings| p.normal_mode,
-            |p, m| p.normal_mode = m,
-        )
-        .tip(match brush {
-            SculptBrush::Flatten => {
-                "The plane's direction. Mouse Down: one plane for the whole stroke"
-            }
-            SculptBrush::Spin => "The axis the brush spins around",
-            SculptBrush::Clay => "The direction Clay builds along",
-            _ => "Which way the brush pushes",
-        })
-        .enabled_if(!grab, "Move doesn't use a direction"),
-        Row::DensityMode => {
-            // SI-16: Maximum Map is image-only, listed greyed (SCT-07). It
-            // has no engine value, so it can't be picked.
-            let modes: [(Option<DensityMode>, &str); 4] = [
-                (Some(DensityMode::Additive), "Additive"),
-                (Some(DensityMode::Attenuate), "Attenuated"),
-                (Some(DensityMode::MaxStroke), "Maximum Stroke"),
-                (None, "Maximum Map"),
-            ];
-            tf::choice(
-                "sculpt_density_mode",
-                "Density Mode",
-                &modes,
-                |p: &BrushSettings| Some(p.density_mode),
-                |p, m| {
-                    if let Some(m) = m {
-                        p.density_mode = m;
-                    }
-                },
-            )
-            .tip(
-                "Additive: crossing a stroke adds more. Attenuated: stops at the full offset. \
-                 Maximum Stroke: never more than the strongest dab",
-            )
-            .greyed_option(3, IMAGE_ONLY)
-            .enabled_if(!grab, no_dabs)
-        }
+        Row::DensityMode => density_mode_field().enabled_if(!grab, no_dabs),
         Row::Step => pct(
             "sculpt_step",
             "Interpolation Step",
@@ -719,32 +572,207 @@ fn row_field(
         )
         .tip("Join the dabs into a solid line even with a large step")
         .enabled_if(!grab, no_dabs),
-        Row::CurveConstraint => tf::choice(
-            "sculpt_curve_constraint",
-            "Curve Constraint",
-            // SI-19 / SPM: 3D before 2D on the foundation brushes; SCT §2
-            // lists 2D first on the toolbox brushes.
-            if foundation {
-                &[
-                    (CurveConstraint::None, "None"),
-                    (CurveConstraint::Background3D, "Background 3D"),
-                    (CurveConstraint::Background2D, "Background 2D"),
-                ]
-            } else {
-                &[
-                    (CurveConstraint::None, "None"),
-                    (CurveConstraint::Background2D, "Background 2D"),
-                    (CurveConstraint::Background3D, "Background 3D"),
-                ]
-            },
-            |p: &BrushSettings| p.curve_constraint,
-            |p, c| p.curve_constraint = c,
+        Row::CurveConstraint => curve_constraint_field(foundation),
+        Row::SoftFilter
+        | Row::RigidUvs
+        | Row::PaintMode
+        | Row::SetColor
+        | Row::Color
+        | Row::Alpha => return unbuilt_field(row),
+    })
+}
+
+/// Sculpt Mode's choices (SI-10, SPM, SCT §2).
+fn sculpt_mode_field(foundation: bool) -> tf::Field<BrushSettings> {
+    use operandi_core::sculpt::SculptMode;
+    {
+        // SI-10, SPM: the four foundation brushes list three choices;
+        // the toolbox brushes five (SCT §2, SI-Q2).
+        let three = foundation;
+        let modes: &[(SculptMode, &str)] = if three {
+            &[
+                (SculptMode::Automatic, "Automatic"),
+                (SculptMode::Mesh, "Mesh"),
+                (SculptMode::ImageDetails, "Image Map (Details)"),
+            ]
+        } else {
+            &[
+                (SculptMode::Automatic, "Automatic"),
+                (SculptMode::Mesh, "Mesh"),
+                (SculptMode::ImageFast, "Image Map (Fast)"),
+                (SculptMode::ImageDetails, "Image Map (Details)"),
+                (SculptMode::Curves, "Curves"),
+            ]
+        };
+        let field = tf::choice(
+            "sculpt_mode",
+            "Sculpt Mode",
+            modes,
+            |p: &BrushSettings| p.sculpt_mode,
+            |p, m| p.sculpt_mode = m,
         )
-        .tip("Guide strokes along a curve")
-        .greyed_option(1, "Background constraints come in a later version")
-        .greyed_option(2, "Background constraints come in a later version"),
-        // The image- and UV-only rows: shown greyed with why (SCT-07,
-        // UIC-117, SI-Q3). They hold no setting until those features exist.
+        .tip("What the brush sculpts. Operandi sculpts mesh points");
+        // SCT-07: image-only choices greyed with a note.
+        if three {
+            field.greyed_option(2, IMAGE_ONLY)
+        } else {
+            field
+                .greyed_option(2, IMAGE_ONLY)
+                .greyed_option(3, IMAGE_ONLY)
+                .greyed_option(4, "Curve sculpting isn't in Operandi yet")
+        }
+    }
+}
+
+/// Offset Amount, relabelled per brush (SCT-45, VMT); `amount_rules`
+/// when the amount sets the strength whatever Offset Mode says (Move, or
+/// Adaptive).
+fn offset_amount_field(brush: SculptBrush, amount_rules: bool) -> tf::Field<BrushSettings> {
+    let label = match brush {
+        SculptBrush::Attenuate => "Amount",
+        SculptBrush::VmPaint => "Paint Value",
+        SculptBrush::VmSmooth => "Smooth Amount",
+        SculptBrush::VmScaleDown => "Scale Amount",
+        SculptBrush::VmSetValue => "Value",
+        _ => "Offset Amount",
+    };
+    let tip = match brush {
+        SculptBrush::Smooth => "How strongly each dab smooths. Ctrl: keep volume",
+        SculptBrush::Move => "How closely the grabbed points follow the pointer",
+        _ => "Strength as a percentage of the brush size. Middle-drag in the viewport to change it",
+    };
+    let shows_mode = toolbox_rows(brush).0.contains(&Row::OffsetMode);
+    pct(
+        "sculpt_offset_amount",
+        label,
+        |p| p.offset_amount,
+        |p, v| p.offset_amount = v,
+    )
+    .tip(tip)
+    .enabled_if(
+        amount_rules || !shows_mode,
+        "Offset Mode is Absolute: Offset Distance sets the strength",
+    )
+}
+
+/// Smooth Mode (SI-15); Low Pressure greys without a tablet.
+fn smooth_mode_field(ctx: &RowCtx) -> tf::Field<BrushSettings> {
+    // SI-15: Shift Key, Low Pressure, Uniform.
+    let mode = tf::choice(
+        "sculpt_smooth_mode",
+        "Smooth Mode",
+        &[
+            (SmoothMode::ShiftKey, "Shift Key"),
+            (SmoothMode::LowPressure, "Low Pressure"),
+            (SmoothMode::Uniform, "Uniform"),
+        ],
+        |p: &BrushSettings| p.smooth_mode,
+        |p, m| p.smooth_mode = m,
+    )
+    .tip(
+        "Shift Key: Shift smooths. Low Pressure: light pen strokes smooth, \
+             hard ones sculpt. Uniform: every stroke smooths a little too",
+    );
+    // SC-62, SC-102 (UIC-117): Low Pressure needs a tablet; it greys
+    // until a pen has come near one this session.
+    if ctx.pen_seen {
+        mode
+    } else {
+        mode.greyed_option(
+            1,
+            "Needs a pen tablet: bring the pen near the tablet to use it",
+        )
+    }
+}
+
+/// Normal Mode, with the tip for the brush.
+fn normal_mode_field(brush: SculptBrush) -> tf::Field<BrushSettings> {
+    tf::choice(
+        "sculpt_normal_mode",
+        "Normal Mode",
+        &[
+            (NormalMode::BrushCenter, "Brush Center"),
+            (NormalMode::Vertex, "Vertex"),
+            (NormalMode::Average, "Average"),
+            (NormalMode::Screen, "Screen"),
+            (NormalMode::MouseDown, "Mouse Down"),
+            (NormalMode::X, "X"),
+            (NormalMode::Y, "Y"),
+            (NormalMode::Z, "Z"),
+        ],
+        |p: &BrushSettings| p.normal_mode,
+        |p, m| p.normal_mode = m,
+    )
+    .tip(match brush {
+        SculptBrush::Flatten => "The plane's direction. Mouse Down: one plane for the whole stroke",
+        SculptBrush::Spin => "The axis the brush spins around",
+        SculptBrush::Clay => "The direction Clay builds along",
+        _ => "Which way the brush pushes",
+    })
+}
+
+/// Density Mode (SI-16).
+fn density_mode_field() -> tf::Field<BrushSettings> {
+    // SI-16: Maximum Map is image-only, listed greyed (SCT-07). It
+    // has no engine value, so it can't be picked.
+    let modes: [(Option<DensityMode>, &str); 4] = [
+        (Some(DensityMode::Additive), "Additive"),
+        (Some(DensityMode::Attenuate), "Attenuated"),
+        (Some(DensityMode::MaxStroke), "Maximum Stroke"),
+        (None, "Maximum Map"),
+    ];
+    tf::choice(
+        "sculpt_density_mode",
+        "Density Mode",
+        &modes,
+        |p: &BrushSettings| Some(p.density_mode),
+        |p, m| {
+            if let Some(m) = m {
+                p.density_mode = m;
+            }
+        },
+    )
+    .tip(
+        "Additive: crossing a stroke adds more. Attenuated: stops at the full offset. \
+             Maximum Stroke: never more than the strongest dab",
+    )
+    .greyed_option(3, IMAGE_ONLY)
+}
+
+/// Curve Constraint (SI-19, SPM, SCT §2): its choices are greyed.
+fn curve_constraint_field(foundation: bool) -> tf::Field<BrushSettings> {
+    use operandi_core::sculpt::CurveConstraint;
+    tf::choice(
+        "sculpt_curve_constraint",
+        "Curve Constraint",
+        // SI-19 / SPM: 3D before 2D on the foundation brushes; SCT §2
+        // lists 2D first on the toolbox brushes.
+        if foundation {
+            &[
+                (CurveConstraint::None, "None"),
+                (CurveConstraint::Background3D, "Background 3D"),
+                (CurveConstraint::Background2D, "Background 2D"),
+            ]
+        } else {
+            &[
+                (CurveConstraint::None, "None"),
+                (CurveConstraint::Background2D, "Background 2D"),
+                (CurveConstraint::Background3D, "Background 3D"),
+            ]
+        },
+        |p: &BrushSettings| p.curve_constraint,
+        |p, c| p.curve_constraint = c,
+    )
+    .tip("Guide strokes along a curve")
+    .greyed_option(1, "Background constraints come in a later version")
+    .greyed_option(2, "Background constraints come in a later version")
+}
+
+/// The image- and UV-only rows: shown greyed with why (SCT-07, UIC-117,
+/// SI-Q3). They hold no setting until those features exist. `None` for
+/// other rows.
+fn unbuilt_field(row: Row) -> Option<tf::Field<BrushSettings>> {
+    Some(match row {
         Row::SoftFilter => tf::check("sculpt_soft_filter", "Soft Filter", |_| false, |_, _| {})
             .tip("Smooths an image map's detail more gently")
             .enabled_if(false, IMAGE_ONLY),
@@ -769,6 +797,7 @@ fn row_field(
         Row::Alpha => pct("sculpt_alpha", "Alpha", |_| 1., |_, _| {})
             .tip("How strongly Set Color paints")
             .enabled_if(false, IMAGE_ONLY),
+        _ => return None,
     })
 }
 
@@ -1118,6 +1147,10 @@ impl Operandi {
             }
             return;
         }
+        if self.editor.spatial_falloff.as_ref().is_some_and(same) {
+            self.run(Command::SpatialFalloff(None));
+            return;
+        }
         let added: Vec<_> = self
             .editor
             .added_falloffs
@@ -1127,9 +1160,6 @@ impl Operandi {
             .collect();
         if added != self.editor.added_falloffs {
             self.run(Command::AddedFalloffs(added));
-        }
-        if self.editor.spatial_falloff.as_ref().is_some_and(same) {
-            self.run(Command::SpatialFalloff(None));
         }
     }
 
@@ -1600,7 +1630,9 @@ impl Operandi {
             live.nozzle.1 += 1;
             self.sculpt_nozzle(first, live.nozzle.0, 0, 0.)
         };
-        live.stroke.dab(first);
+        // SF-03: a press lays no dab (grab brushes capture, per-sample
+        // brushes act once); the first dab lands one spacing along.
+        live.stroke.press(first);
         if live.stroke.is_grab() && !live.stroke.grabbed() {
             self.status = format!("{}: nothing under the brush to grab", title(brush));
         } else {
@@ -1653,6 +1685,10 @@ impl Operandi {
             live.last = None;
             return;
         };
+        if live.stroke.per_sample() {
+            self.sculpt_sample(live, p, r, hit.point, hit.normal);
+            return;
+        }
         let spacing = live.stroke.setup().settings.spacing();
         // This pointer event's pen pressure; dabs blend to it from the last
         // dab's (SC-45).
@@ -1716,6 +1752,38 @@ impl Operandi {
         if live.last != old_last {
             live.pressure = to_pressure;
         }
+    }
+
+    /// A per-sample brush (Smooth, Shift smoothing, the pinches, Spin):
+    /// one application at the pointer for each pointer motion event, not
+    /// spaced dabs; holding still adds nothing (SF-15, SF-26..28).
+    fn sculpt_sample(&mut self, live: &mut LiveStroke, p: Pos2, r: Rect, at: DVec3, normal: DVec3) {
+        if live.last.is_some_and(|(q, _, _)| q == p) {
+            return;
+        }
+        let pressure = pen_pressure(p);
+        let radius = match live.fixed_radius {
+            Some(radius) => Some(radius),
+            None => self.sculpt_radius(at, r),
+        };
+        if let Some(radius) = radius {
+            let dab = Dab {
+                center: at,
+                radius: radius * live.size_factor(pressure),
+                view: self.sculpt_view(at),
+                normal,
+                pressure,
+            };
+            #[cfg(feature = "painting")]
+            let dab = {
+                let n = live.nozzle.1;
+                live.nozzle.1 += 1;
+                self.sculpt_nozzle(dab, live.nozzle.0, n, 0.)
+            };
+            live.stroke.dab(dab);
+        }
+        live.last = Some((p, at, normal));
+        live.pressure = pressure;
     }
 
     /// The release (or a lost pointer): the stroke becomes one undo step

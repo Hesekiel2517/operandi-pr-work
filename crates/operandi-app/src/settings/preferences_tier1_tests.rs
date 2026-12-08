@@ -112,10 +112,12 @@ fn backdrop_preferences_fit_and_size_new_backdrops() {
     a.camera.distance = 123.;
     a.viewport_preferences.backdrop_fitting = false;
     a.frame(false);
-    assert_eq!(a.camera.distance, 123., "nothing else to frame");
+    // Nothing else to frame: the 2 m origin box (FE-01, #607).
+    let origin_box = a.camera.distance;
+    assert_ne!(origin_box, 123.);
     a.viewport_preferences.backdrop_fitting = true;
     a.frame(false);
-    assert_ne!(a.camera.distance, 123.);
+    assert_ne!(a.camera.distance, origin_box);
     operandi_core::user_defaults::set_current(Default::default());
 }
 

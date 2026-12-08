@@ -87,9 +87,12 @@ pub struct EdgeExtendOptions {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ExtendShape {
     pub offset: DVec3,
-    /// Sideways in each source polygon's plane, away from it.
+    /// Against each source polygon's normal (measured, spec
+    /// falloff-more-tools FOM-10; the older guide-based reading had
+    /// Inset and Shift the other way round).
     pub inset: f64,
-    /// Along each source polygon's normal.
+    /// Sideways in each source polygon's plane, away from it (mitred
+    /// where two edges meet; FOM-10).
     pub shift: f64,
     /// Degrees about the action axes, applied X, then Y, then Z (as the
     /// Transform tool's Rotate).
@@ -117,6 +120,14 @@ impl ExtendShape {
             segments,
             make_uvs: ExtendUvs::Off,
         }
+    }
+    /// Every value is a finite number.
+    fn is_finite(&self) -> bool {
+        self.offset.is_finite()
+            && self.inset.is_finite()
+            && self.shift.is_finite()
+            && self.rotate.is_finite()
+            && self.scale.is_finite()
     }
     /// Nothing moves: the new edges would sit on the old ones.
     fn is_identity(&self) -> bool {
@@ -179,9 +190,10 @@ fn world_normal(mesh: &Mesh, fi: usize, world: &DMat4) -> DVec3 {
     n.normalize_or_zero()
 }
 
-/// The Local offset directions at each source point: `(inset, shift)` per
-/// unit of Inset and Shift, in world space. Inset is mitred where two
-/// edges meet so both new edges stay their Inset away from the old ones.
+/// The Local offset directions at each source point: `(outward, normal)`,
+/// in world space. Outward (Shift's direction) is mitred where two edges
+/// meet so both new edges stay their Shift away from the old ones; Inset
+/// runs against the normal (FOM-10).
 fn local_directions(mesh: &Mesh, uses: &EdgeUses, world: &DMat4) -> BTreeMap<u32, (DVec3, DVec3)> {
     let mut outs: BTreeMap<u32, (Vec<DVec3>, DVec3)> = BTreeMap::new();
     for list in uses.values() {
@@ -206,7 +218,7 @@ fn local_directions(mesh: &Mesh, uses: &EdgeUses, world: &DMat4) -> BTreeMap<u32
     }
     outs.into_iter()
         .map(|(v, (dirs, normals))| {
-            let inset = match dirs[..] {
+            let outward = match dirs[..] {
                 [a] => a,
                 [a, b] => {
                     // Mitre: (a + b) / (1 + a·b) is 1 away from both lines;
@@ -223,7 +235,7 @@ fn local_directions(mesh: &Mesh, uses: &EdgeUses, world: &DMat4) -> BTreeMap<u32
                     sum.normalize_or_zero()
                 }
             };
-            (v, (inset, normals.normalize_or_zero()))
+            (v, (outward, normals.normalize_or_zero()))
         })
         .collect()
 }
@@ -280,7 +292,22 @@ pub fn edge_extend_shaped(
     world: DMat4,
     shape: &ExtendShape,
 ) -> Result<(Mesh, Vec<(u32, u32)>)> {
-    extend(mesh, edges, world, shape, false)
+    extend(mesh, edges, world, shape, false, None)
+}
+
+/// Edge Extend under a falloff (FOM-07): each source point `v` moves by
+/// its own `offset(v)` (world space) instead of `shape.offset`; Inset,
+/// Shift, Rotate and Scale stay unweighted. `at_zero` is
+/// [`edge_extend_at_zero`]'s first click.
+pub fn edge_extend_offsets(
+    mesh: &Mesh,
+    edges: &[(u32, u32)],
+    world: DMat4,
+    shape: &ExtendShape,
+    at_zero: bool,
+    offset: &dyn Fn(u32) -> DVec3,
+) -> Result<(Mesh, Vec<(u32, u32)>)> {
+    extend(mesh, edges, world, shape, at_zero, Some(offset))
 }
 
 /// N25 (Jason, 2026-11-17): the extension made by the click that starts
@@ -293,7 +320,7 @@ pub fn edge_extend_at_zero(
     world: DMat4,
     shape: &ExtendShape,
 ) -> Result<(Mesh, Vec<(u32, u32)>)> {
-    extend(mesh, edges, world, shape, true)
+    extend(mesh, edges, world, shape, true, None)
 }
 
 fn extend(
@@ -302,15 +329,11 @@ fn extend(
     world: DMat4,
     shape: &ExtendShape,
     at_zero: bool,
+    point_offset: Option<&dyn Fn(u32) -> DVec3>,
 ) -> Result<(Mesh, Vec<(u32, u32)>)> {
     mesh.validate()?;
     let segments = shape.segments;
-    let finite = shape.offset.is_finite()
-        && shape.inset.is_finite()
-        && shape.shift.is_finite()
-        && shape.rotate.is_finite()
-        && shape.scale.is_finite();
-    if !finite {
+    if !shape.is_finite() {
         return Err("Extend values must be finite".into());
     }
     if !(1..=256).contains(&segments) {
@@ -356,9 +379,13 @@ fn extend(
         let row = rows.entry(v).or_default();
         while row.len() < k as usize {
             let t = (row.len() + 1) as f64 / segments as f64;
-            let (inset, normal) = directions.get(&v).copied().unwrap_or_default();
-            let offset = inset * shape.inset + normal * shape.shift;
+            let (outward, normal) = directions.get(&v).copied().unwrap_or_default();
+            let offset = outward * shape.shift - normal * shape.inset;
             let p = world.transform_point3(mesh.vertices[v as usize]);
+            let shape = ExtendShape {
+                offset: point_offset.map_or(shape.offset, |f| f(v)),
+                ..*shape
+            };
             let p = local.transform_point3(shape.place(p, offset, t));
             row.push(u32::try_from(out.vertices.len()).map_err(|_| "Mesh point budget exceeded")?);
             out.vertices.push(p);
@@ -431,7 +458,7 @@ fn extend(
         map.extend(std::iter::repeat_n(vec![None; 4], added));
     }
     for map in at.corner_normals.values_mut() {
-        map.extend(std::iter::repeat_n(vec![None; 4], added));
+        map.extend(std::iter::repeat_n(crate::NormalRow::absent(4), added));
     }
     for map in at.typed_maps.values_mut() {
         if !map.corners.is_empty() {

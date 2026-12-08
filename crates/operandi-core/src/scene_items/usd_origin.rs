@@ -11,7 +11,7 @@ use crate::Scene;
 use serde::{Deserialize, Serialize};
 
 /// Where an imported item came from in USD.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct UsdOrigin {
     /// The file that was opened (the stage's root layer). Saved
@@ -23,7 +23,24 @@ pub struct UsdOrigin {
     /// prim is defined in the opened file itself.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub arcs: Vec<UsdArc>,
+    /// Variant selections made in Operandi for prims of this file (step 6,
+    /// #230): prim path, then variant set, then the chosen variant. Every
+    /// item from the file holds the same map, so the file can be composed
+    /// again as it shows. Empty when the file's own selections stand.
+    #[serde(default, skip_serializing_if = "VariantSelections::is_empty")]
+    pub selections: VariantSelections,
+    /// The prim has payloads (step 6, #230): they can be unloaded.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub payload: bool,
+    /// Its payloads are left out: nothing from them is in the scene, and
+    /// the item shows this box (its own space, `[min, max]`) instead.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unloaded: Option<[glam::DVec3; 2]>,
 }
+
+/// Prim path, then variant set, then the chosen variant.
+pub type VariantSelections =
+    std::collections::BTreeMap<String, std::collections::BTreeMap<String, String>>;
 
 /// One composition arc on the way from the opened file to the prim.
 /// Asset paths are relative to the opened file's folder ("./chair.usda")
@@ -43,6 +60,13 @@ pub enum UsdArc {
 }
 
 impl UsdOrigin {
+    /// Whether the prim is `path` or lies below it.
+    pub fn at_or_below(&self, path: &str) -> bool {
+        self.prim == path
+            || (self.prim.starts_with(path)
+                && (path == "/" || self.prim[path.len()..].starts_with('/')))
+    }
+
     /// Whether `self` and `other` stand for the same prim.
     pub fn same_prim(&self, other: &UsdOrigin) -> bool {
         self.file == other.file && self.prim == other.prim
@@ -113,6 +137,9 @@ mod tests {
                 asset: "./chair.usda".into(),
                 prim: "/Chair".into(),
             }],
+            selections: Default::default(),
+            payload: false,
+            unloaded: None,
         }
     }
 

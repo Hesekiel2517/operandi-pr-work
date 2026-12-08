@@ -25,9 +25,10 @@ pub mod feel {
     /// DL-Q01 (provisional): the first this many pixels of motion pick the
     /// drag's axis; until then nothing changes.
     pub const AXIS_LOCK_PX: f32 = 4.;
-    /// DL-Q02 / LS-Q04 (provisional): a whole-number value (count, sides,
-    /// segments) changes by one per this many pixels.
-    pub const WHOLE_STEP_PX: f32 = 12.;
+    /// DT-04 (measured, drag-tool parity v0.1; answers DL-Q02): a
+    /// whole-number value (count, sides, segments) changes by one per this
+    /// many pixels of right drag, the first step at 20 px.
+    pub const WHOLE_STEP_PX: f32 = 20.;
     /// LS-Q02 (provisional): Loop Slice's left drag moves the current slice
     /// one slider-bar pixel per screen pixel, the same feel as dragging its
     /// triangle on the bar.
@@ -36,6 +37,9 @@ pub mod feel {
     /// follow the view instead (metres under one pixel at the selection,
     /// like the handle drags).
     pub const PERCENT_PER_PX: f64 = 0.5;
+    /// DT-05 (measured): Edge Bevel's middle-drag Depth goes 100 % to
+    /// 132 % over a 100 px drag.
+    pub const DEPTH_PERCENT_PER_PX: f64 = 0.32;
     pub const DEGREES_PER_PX: f64 = 0.5;
     pub const SCALAR_PER_PX: f64 = 0.01;
 }

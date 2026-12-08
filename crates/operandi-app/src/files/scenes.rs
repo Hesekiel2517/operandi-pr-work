@@ -22,6 +22,8 @@
 //! current, what is per scene, keeping a tool live in its scene,
 //! Open filling an untouched new scene, switching to an already-open file,
 //! one save prompt per unsaved scene on quit, per-scene backups.
+use crate::files::background_drop;
+use crate::files::recovery_owner;
 use crate::unavailable::Gate;
 use crate::*;
 use std::collections::BTreeSet;
@@ -53,6 +55,16 @@ pub(crate) struct OpenScenes {
     pub drop_rects: Vec<(Rect, u64, Option<u64>)>,
     /// A drop between scenes, carried out after the list is drawn.
     pub pending: Option<SceneRowAction>,
+    /// Which running copy of the app this is, for the journal names
+    /// (`recovery_owner.rs`); claimed when the journals are read at launch.
+    pub owner: crate::files::recovery_owner::RecoveryOwner,
+    /// Lets quit call off the app's running recovery journal write
+    /// (`journal_job`) while it is still encoding (journal_gate.rs).
+    pub journal_gate: crate::files::journal_gate::JournalGate,
+    /// Big recovery journals found at launch and not read yet, the read
+    /// after Recover Scene's OK, and how long journal writes take
+    /// (recovery_read.rs).
+    pub recovery: crate::files::recovery_read::Unread,
 }
 
 /// Dragging an item to another scene moves it; Option (Alt) copies it
@@ -65,8 +77,9 @@ pub(crate) struct Tab {
     /// `next_untitled`); shown while it has never been saved
     /// (1 shows as plain "Untitled").
     pub untitled: u32,
-    /// Recovery journal slot: 1 is `recovery.opscene`, N is
-    /// `recovery-N.opscene`.
+    /// Recovery journal slot: in copy 1 of the app, 1 is
+    /// `recovery.opscene` and N is `recovery-N.opscene`
+    /// (`recovery_owner::journal_name` names other copies' files).
     pub slot: u32,
     pub parked: Option<Box<SceneState>>,
 }
@@ -89,6 +102,9 @@ impl Default for OpenScenes {
             confirm_last_mesh: None,
             drop_rects: Vec::new(),
             pending: None,
+            owner: Default::default(),
+            journal_gate: Default::default(),
+            recovery: Default::default(),
         }
     }
 }
@@ -156,6 +172,27 @@ fn label(path: Option<&Path>, untitled: u32) -> String {
         Some(name) => name.to_string_lossy().into_owned(),
         None if untitled <= 1 => "Untitled".into(),
         None => format!("Untitled ({untitled})"),
+    }
+}
+
+/// Take a closed scene and its undo history out of `editor` and free them
+/// on a thread of their own. A scene of tens of millions of polygons is
+/// as many small blocks of memory, and giving them back one by one held
+/// the window for minutes on Windows (tester report, 2026-12-04). If the
+/// thread can't start, they are freed here as before.
+fn free_in_background(editor: &mut Editor) {
+    let closed = (
+        std::mem::take(&mut editor.scene),
+        std::mem::take(&mut editor.history),
+    );
+    let closed = std::sync::Mutex::new(Some(closed));
+    let closed = std::sync::Arc::new(closed);
+    let theirs = closed.clone();
+    let started = std::thread::Builder::new()
+        .name("free a closed scene".into())
+        .spawn(move || drop(theirs.lock().ok().and_then(|mut c| c.take())));
+    if started.is_err() {
+        drop(closed.lock().ok().and_then(|mut c| c.take()));
     }
 }
 
@@ -236,7 +273,11 @@ impl Operandi {
     }
     /// Where the scene being edited keeps its recovery journal.
     pub(crate) fn journal_path(&self) -> PathBuf {
-        slot_path(&self.environment, self.scenes.active_tab().slot)
+        slot_path(
+            &self.environment,
+            self.scenes.owner.copy(),
+            self.scenes.active_tab().slot,
+        )
     }
 
     /// A never-saved, unchanged scene with no history: Open fills it
@@ -319,20 +360,38 @@ impl Operandi {
         }
     }
 
+    /// Empty the view caches and memos, freeing what they held off the UI
+    /// thread (background_drop.rs). They hold the meshes they were built
+    /// from (shared, so a closed scene's polygons are freed by whichever
+    /// holder lets go last) as well as millions of blocks of their own:
+    /// the picking surface, subdivided meshes, the GPU scene's keys and
+    /// built lists (its card buffers are freed by the graphics driver
+    /// from any thread), edges and drag memos.
+    fn free_scene_caches(&mut self) {
+        use std::mem::take;
+        background_drop::drop_in_background((
+            (
+                take(&mut self.surface_cache),
+                take(&mut self.subdivision_cache),
+                take(&mut self.resident_cache),
+                take(&mut self.edge_cache),
+                take(&mut self.tweak_hover_cache),
+            ),
+            (
+                take(&mut self.edge_slide_frame_memo),
+                take(&mut self.vertex_frame_memo),
+                take(&mut self.edge_frame_memo),
+                take(&mut self.selection_normal_memo),
+                take(&mut self.twist_bevel_frame_memo),
+                take(&mut self.whole_mesh_basis_memo),
+            ),
+        ));
+    }
+
     /// Housekeeping after a different scene became the edited one.
     fn after_scene_change(&mut self) {
         // Caches are keyed by item id, and ids repeat between scenes.
-        self.surface_cache = Default::default();
-        self.subdivision_cache = Default::default();
-        self.resident_cache = Default::default();
-        self.edge_cache = Default::default();
-        self.tweak_hover_cache = Default::default();
-        self.edge_slide_frame_memo = Default::default();
-        self.vertex_frame_memo = Default::default();
-        self.edge_frame_memo = Default::default();
-        self.selection_normal_memo = Default::default();
-        self.twist_bevel_frame_memo = Default::default();
-        self.whole_mesh_basis_memo = Default::default();
+        self.free_scene_caches();
         self.editor.revision = self.editor.revision.wrapping_add(1);
         // A new scene's views start where the current ones are.
         for view in self.views.viewports() {
@@ -359,19 +418,49 @@ impl Operandi {
         self.scene_rows.clear();
     }
 
+    /// The closed scene's recovery journal goes. A write of it still
+    /// running is not waited for here: writing a scene of tens of millions
+    /// of polygons takes minutes, and Close Scene held the window for all
+    /// of them (five minutes, tester report 2026-12-04). The write finishes
+    /// in the background and its file is deleted then; until it has, no
+    /// other journal write starts (`journal_when_due`), so the file deleted
+    /// is never a newer scene's.
+    fn drop_journal_of_closed_scene(&mut self) {
+        // A blocked session keeps the earlier session's journals on disk
+        // (Recover Scene, Cancel); closing must not delete them (P7-001).
+        let path = (!self.journal_blocked).then(|| self.journal_path());
+        let remove = move || {
+            if let Some(path) = &path {
+                operandi_core::journal_parts::remove(path);
+            }
+        };
+        match self.journal_job.take() {
+            Some(job) if !job.is_finished() => {
+                self.journal_job = Some(std::thread::spawn(move || {
+                    let _ = job.join();
+                    remove();
+                    Ok(None)
+                }));
+            }
+            Some(job) => {
+                let _ = job.join();
+                remove();
+            }
+            None => remove(),
+        }
+    }
+
     /// Close the scene being edited without asking (the prompt, if any,
     /// came first). The last scene is replaced by an empty one.
     pub(crate) fn close_active_scene(&mut self) {
-        if let Some(job) = self.journal_job.take() {
-            let _ = job.join();
-        }
-        // A blocked session keeps the earlier session's journals on disk
-        // (Recover Scene, Cancel); closing must not delete them (P7-001).
-        if !self.journal_blocked {
-            let _ = std::fs::remove_file(self.journal_path());
-        }
-        self.journaled = None;
+        self.drop_journal_of_closed_scene();
+        background_drop::drop_in_background(self.journaled.take());
         if self.scenes.tabs.len() == 1 {
+            free_in_background(&mut self.editor);
+            // The caches still hold the closed scene's meshes; left to the
+            // next frame's eviction, the last of them would be freed on
+            // the UI thread (a minute for 47M polygons on Windows).
+            self.free_scene_caches();
             self.initialize_new_document();
             self.editor.revision = self.editor.revision.wrapping_add(1);
             self.scenes.tabs[0].untitled = 1;
@@ -390,11 +479,27 @@ impl Operandi {
             .take()
             .expect("an inactive tab holds its scene");
         self.exchange(&mut incoming);
-        drop(incoming);
+        free_in_background(&mut incoming.editor);
+        // The rest (saved copy, recovery copy, tool state) too.
+        background_drop::drop_in_background(incoming);
         self.scenes.tabs.remove(closing);
         self.scenes.active = if next > closing { next - 1 } else { next };
         self.after_scene_change();
         self.status = format!("Scene closed; now {}", self.scene_label());
+    }
+
+    /// On quit, after everything is saved: leave every open scene, its
+    /// history and saved copies to the operating system instead of freeing
+    /// them (background_drop.rs). App-level helpers (render kits, the
+    /// bridge) are untouched and still shut down normally.
+    pub(crate) fn forget_scenes_on_quit(&mut self) {
+        background_drop::forget_on_quit(std::mem::take(&mut self.editor.scene));
+        background_drop::forget_on_quit(std::mem::take(&mut self.editor.history));
+        background_drop::forget_on_quit(std::mem::take(&mut self.saved));
+        background_drop::forget_on_quit(self.journaled.take());
+        for tab in &mut self.scenes.tabs {
+            background_drop::forget_on_quit(tab.parked.take());
+        }
     }
 
     /// Quit, one scene at a time: after the edited scene was saved or
@@ -416,14 +521,23 @@ impl Operandi {
             return;
         }
         // Nothing left unsaved: no journal should offer recovery next time.
-        if let Some(job) = self.journal_job.take() {
+        // A write still encoding is called off, not waited for (minutes for
+        // a huge scene); only one already writing its file is finished, so
+        // the file can be deleted below (journal_gate.rs).
+        if let Some(job) = self.journal_job.take()
+            && self.scenes.journal_gate.abandon()
+        {
             let _ = job.join();
         }
         // Unless the journals on disk belong to an earlier session the
         // user chose to keep (Recover Scene, Cancel; Astra P7-001).
         if !self.journal_blocked {
             for tab in &self.scenes.tabs {
-                let _ = std::fs::remove_file(slot_path(&self.environment, tab.slot));
+                operandi_core::journal_parts::remove(&slot_path(
+                    &self.environment,
+                    self.scenes.owner.copy(),
+                    tab.slot,
+                ));
             }
         }
         self.journaled = None;
@@ -555,7 +669,7 @@ impl Operandi {
         }
         let scene = &mut self.editor.scene;
         scene.select_item(Some(rest[0]));
-        scene.selection.also = rest[1..].to_vec();
+        scene.selection.also = rest[1..].to_vec().into();
         self.delete_items_now(children.or(Some(Default::default())));
         self.status = "Kept the mesh items; deleted the other selected items".into();
     }
@@ -685,40 +799,65 @@ impl Operandi {
     }
 }
 
-/// Journal file for `slot`.
-pub(crate) fn slot_path(environment: &app_environment::AppEnvironment, slot: u32) -> PathBuf {
-    let first = environment.paths().recovery();
-    if slot <= 1 {
-        first
-    } else {
-        first.with_file_name(format!("recovery-{slot}.opscene"))
-    }
+/// Journal file for scene `slot` of running copy `copy`.
+pub(crate) fn slot_path(
+    environment: &app_environment::AppEnvironment,
+    copy: u32,
+    slot: u32,
+) -> PathBuf {
+    environment
+        .paths()
+        .recovery()
+        .with_file_name(recovery_owner::journal_name(copy, slot))
 }
 
-/// Every journal left in the data folder, first slot first.
-pub(crate) fn journal_files(environment: &app_environment::AppEnvironment) -> Vec<PathBuf> {
-    let first = environment.paths().recovery();
-    let mut found: Vec<(u32, PathBuf)> = Vec::new();
-    if first.exists() {
-        found.push((1, first.clone()));
-    }
-    if let Some(dir) = first.parent()
-        && let Ok(entries) = std::fs::read_dir(dir)
-    {
-        for entry in entries.flatten() {
-            let name = entry.file_name().to_string_lossy().into_owned();
-            if let Some(n) = name
-                .strip_prefix("recovery-")
-                .and_then(|r| r.strip_suffix(".opscene"))
-                .and_then(|n| n.parse::<u32>().ok())
-                && n > 1
-            {
-                found.push((n, entry.path()));
-            }
-        }
-    }
+/// Every journal left in the data folder, by any copy of the app, as
+/// (copy, slot, path) sorted by copy then slot.
+fn all_journals(environment: &app_environment::AppEnvironment) -> Vec<(u32, u32, PathBuf)> {
+    let Some(dir) = environment
+        .paths()
+        .recovery()
+        .parent()
+        .map(Path::to_path_buf)
+    else {
+        return Vec::new();
+    };
+    let mut found: Vec<_> = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|entry| {
+            let name = entry.file_name().into_string().ok()?;
+            let (copy, slot) = recovery_owner::parse_journal_name(&name)?;
+            Some((copy, slot, entry.path()))
+        })
+        .collect();
     found.sort();
-    found.into_iter().map(|(_, p)| p).collect()
+    found
+}
+
+/// Every journal left in the data folder, first copy and slot first.
+#[cfg(test)]
+pub(crate) fn journal_files(environment: &app_environment::AppEnvironment) -> Vec<PathBuf> {
+    all_journals(environment)
+        .into_iter()
+        .map(|(_, _, p)| p)
+        .collect()
+}
+
+/// The journals this copy may offer to recover: its own and those of
+/// copies that aren't running any more. Another running copy's journals
+/// are its live safety net and are left alone (2026-12-04).
+pub(crate) fn orphan_journals(
+    environment: &app_environment::AppEnvironment,
+    owner: &mut recovery_owner::RecoveryOwner,
+) -> Vec<PathBuf> {
+    let root = environment.paths().data_root();
+    all_journals(environment)
+        .into_iter()
+        .filter(|(copy, _, _)| owner.may_recover(root, *copy))
+        .map(|(_, _, p)| p)
+        .collect()
 }
 
 /// What a scene row in the Items list asks for; applied after the list is

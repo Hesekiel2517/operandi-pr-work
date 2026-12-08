@@ -12,6 +12,7 @@ pub(crate) mod environment_ui;
 pub(crate) mod exr_multilayer;
 pub(crate) mod light_tier2_ui;
 pub(crate) mod light_tier3_ui;
+pub(crate) mod locator_shape_ui;
 pub(crate) mod lpe_rows;
 pub(crate) mod pass_group_tree_ui;
 #[cfg(test)]
@@ -37,12 +38,17 @@ pub(crate) mod light_properties_tests;
 #[cfg(test)]
 pub(crate) mod light_view_tests;
 #[cfg(test)]
+pub(crate) mod locator_shape_ui_tests;
+#[cfg(test)]
 pub(crate) mod perspective_camera_key_tests;
 #[cfg(test)]
 pub(crate) mod picture_capture_tests;
 #[cfg(test)]
 pub(crate) mod post_effects_ui_tests;
 pub(crate) mod preview;
+pub(crate) mod preview_kit;
+#[cfg(test)]
+pub(crate) mod preview_kit_tests;
 pub(crate) mod preview_ui;
 #[cfg(test)]
 pub(crate) mod render_item_ui_tests;

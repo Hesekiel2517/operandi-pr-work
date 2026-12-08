@@ -17,6 +17,7 @@
 //! the polygon's own corner UVs, mapped affinely across the polygon. Other
 //! per-corner data is refused.
 use crate::corner_uv::records_from_uvs;
+use crate::polygons::falloff_topology::{mean_corner_weight, split_zero_weight_polygons};
 use crate::{Mesh, Result};
 use glam::{DVec2, DVec3};
 
@@ -29,10 +30,88 @@ pub struct InsetResult {
 
 /// Inset `selected` polygons (all when empty) by `inset`.
 pub fn inset_geometry(source: &Mesh, selected: &[u32], inset: f64) -> Result<InsetResult> {
-    source.validate()?;
     if !inset.is_finite() {
         return Err("Inset must be a finite distance".into());
     }
+    inset_by(source, selected, &|_| inset)
+}
+
+/// Inset with an active falloff (FOM-04): each corner is inset by `inset`
+/// times its weight, and polygons with a zero-weight corner are left out
+/// and stay selected.
+pub fn inset_weighted(
+    source: &Mesh,
+    selected: &[u32],
+    inset: f64,
+    weights: Option<&[f64]>,
+) -> Result<InsetResult> {
+    let Some(w) = weights else {
+        return inset_geometry(source, selected, inset);
+    };
+    if !inset.is_finite() {
+        return Err("Inset must be a finite distance".into());
+    }
+    weighted(source, selected, w, |kept| {
+        inset_by(source, kept, &|v| inset * w[v as usize])
+    })
+}
+
+/// Shift with an active falloff (FOM-05): each polygon moves by `shift`
+/// times the mean weight of its corners, and polygons with a zero-weight
+/// corner are left out and stay selected.
+pub fn shift_weighted(
+    source: &Mesh,
+    selected: &[u32],
+    shift: f64,
+    weights: Option<&[f64]>,
+) -> Result<InsetResult> {
+    let Some(w) = weights else {
+        return shift_geometry(source, selected, shift);
+    };
+    if !shift.is_finite() {
+        return Err("Shift must be a finite distance".into());
+    }
+    weighted(source, selected, w, |kept| {
+        shift_by(source, kept, &|f| shift * mean_corner_weight(source, f, w))
+    })
+}
+
+/// Runs `tool` on the selected polygons (all when none are) without a
+/// zero-weight corner; the others stay as they are and stay selected.
+fn weighted(
+    source: &Mesh,
+    selected: &[u32],
+    weights: &[f64],
+    tool: impl FnOnce(&[u32]) -> Result<InsetResult>,
+) -> Result<InsetResult> {
+    let all: Vec<u32> = if selected.is_empty() {
+        (0..source.faces.len() as u32).collect()
+    } else {
+        selected.to_vec()
+    };
+    if all.iter().any(|&f| f as usize >= source.faces.len()) {
+        return Err("A selected polygon no longer exists".into());
+    }
+    let (kept, left_out) = split_zero_weight_polygons(source, &all, weights);
+    if kept.is_empty() {
+        return Ok(InsetResult {
+            mesh: source.clone(),
+            selected: selected.to_vec(),
+        });
+    }
+    let mut result = tool(&kept)?;
+    if selected.is_empty() {
+        // Nothing selected stays nothing selected.
+        result.selected.clear();
+    } else {
+        result.selected.extend(left_out);
+    }
+    Ok(result)
+}
+
+/// Inset where corner point `v` moves `inset(v)` in from its edges.
+fn inset_by(source: &Mesh, selected: &[u32], inset: &dyn Fn(u32) -> f64) -> Result<InsetResult> {
+    source.validate()?;
     if crate::corner_uv::has_uncarried_corner_data(source) {
         return Err(
             "Inset can't carry corner weights, colors or normals yet; nothing changed".into(),
@@ -82,7 +161,7 @@ pub fn inset_geometry(source: &Mesh, selected: &[u32], inset: f64) -> Result<Ins
                 return Err("Inset can't offset a corner whose edges fold back".into());
             }
             // m·d0 = m·d1 = inset: where the two moved edges meet.
-            let q = p(ring[i]) + (d0 + d1) * (inset / denominator);
+            let q = p(ring[i]) + (d0 + d1) * (inset(ring[i]) / denominator);
             let id = u32::try_from(out.vertices.len()).map_err(|_| "Mesh point budget exceeded")?;
             out.vertices.push(q);
             inner.push(id);
@@ -175,6 +254,11 @@ pub fn shift_geometry(source: &Mesh, selected: &[u32], shift: f64) -> Result<Ins
     if !shift.is_finite() {
         return Err("Shift must be a finite distance".into());
     }
+    shift_by(source, selected, &|_| shift)
+}
+
+/// Shift where polygon `f` moves `shift(f)` along its normal.
+fn shift_by(source: &Mesh, selected: &[u32], shift: &dyn Fn(usize) -> f64) -> Result<InsetResult> {
     let mut result = inset_geometry(source, selected, 0.)?;
     let caps: Vec<usize> = if selected.is_empty() {
         (0..source.faces.len()).collect()
@@ -187,7 +271,7 @@ pub fn shift_geometry(source: &Mesh, selected: &[u32], shift: f64) -> Result<Ins
         // Each cap's points are its own (no sharing), so none moves twice.
         for i in 0..out.faces[f].vertices.len() {
             let v = out.faces[f].vertices[i] as usize;
-            out.vertices[v] += normal * shift;
+            out.vertices[v] += normal * shift(f);
         }
     }
     // Side quads that now have area are no longer the deliberate

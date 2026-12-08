@@ -8,7 +8,14 @@
 //! --release -p operandi-app --features usd perf_big_scene -- --ignored
 //! --nocapture` (one file per run, so peak memory is that file's).
 //! `OPERANDI_PERF_PHASE_SECS` (default 20) is each phase's budget;
-//! `OPERANDI_PERF_ONLY=orbit` repeats only the orbit, for a profiler.
+//! `OPERANDI_PERF_ONLY=orbit` repeats only the orbit, for a profiler;
+//! `OPERANDI_PERF_NO_NORMALS=1` imports an OBJ with Import Normals off.
+//!
+//! Every run starts with a `PERF machine` line (system, card, driver,
+//! backend) and prints `PERF <name>/memory` lines: this process's memory
+//! now and at its peak (commit on Windows, footprint on macOS, resident
+//! on Linux; graphics/process_memory.rs) and the card's use and budget.
+use crate::graphics::process_memory;
 use crate::*;
 use std::time::Instant;
 
@@ -16,47 +23,53 @@ fn ms(t: Instant) -> f64 {
     t.elapsed().as_secs_f64() * 1000.
 }
 
-/// Physical footprint of this process in MB, from `top` (as the
-/// watchdog reads it; includes compressed memory).
+/// What this process holds now in MB: commit on Windows, physical
+/// footprint on macOS (compressed memory included), resident on Linux
+/// (graphics/process_memory.rs).
 fn footprint_mb() -> f64 {
-    let out = std::process::Command::new("top")
-        .args([
-            "-l",
-            "1",
-            "-pid",
-            &std::process::id().to_string(),
-            "-stats",
-            "mem",
-        ])
-        .output()
-        .ok()
-        .and_then(|o| String::from_utf8(o.stdout).ok())
-        .unwrap_or_default();
-    let last = out
-        .lines()
-        .last()
-        .unwrap_or("")
-        .trim()
-        .trim_end_matches(['+', '-']);
-    let (num, unit) = last.split_at(last.len().saturating_sub(1));
-    let v: f64 = num.parse().unwrap_or(-1.);
-    match unit {
-        "G" => v * 1024.,
-        "M" => v,
-        "K" => v / 1024.,
-        _ => -1.,
-    }
+    process_memory::read().now as f64 / process_memory::MB
 }
 
-/// Resident memory of this process in MB, from `ps` (no libc here).
+/// Resident memory of this process in MB (working set on Windows).
 fn rss_mb() -> f64 {
-    std::process::Command::new("ps")
-        .args(["-o", "rss=", "-p", &std::process::id().to_string()])
-        .output()
-        .ok()
-        .and_then(|o| String::from_utf8(o.stdout).ok())
-        .and_then(|s| s.trim().parse::<f64>().ok())
-        .map_or(-1., |kb| kb / 1024.)
+    process_memory::read().resident as f64 / process_memory::MB
+}
+
+/// The machine a result comes from, printed once before every run: the
+/// same scene gives different numbers on another card, driver or system.
+fn machine_line(info: &egui_wgpu::wgpu::AdapterInfo) -> String {
+    let total = crate::free_memory::total_bytes();
+    format!(
+        "PERF machine os={} cpus={} ram_mb={:.0} memory_figure={} {}",
+        std::env::consts::OS,
+        std::thread::available_parallelism().map_or(0, std::num::NonZero::get),
+        total as f64 / process_memory::MB,
+        process_memory::NOW_NAME,
+        process_memory::card_description(info)
+    )
+}
+
+/// This process's memory now and at its peak, and the card's use and
+/// budget where the driver says (`card_mb=?` where it doesn't).
+fn memory_line(name: &str, at: &str, state: &egui_wgpu::RenderState) -> String {
+    let r = process_memory::read();
+    let card = crate::gpu_memory::sample(state).map_or_else(
+        || "card_used_mb=? card_budget_mb=?".to_string(),
+        |s| {
+            format!(
+                "card_used_mb={:.0} card_budget_mb={:.0}",
+                s.used as f64 / process_memory::MB,
+                s.budget as f64 / process_memory::MB
+            )
+        },
+    );
+    format!(
+        "PERF {name}/memory at={at} {}_mb={:.0} peak_mb={:.0} resident_mb={:.0} {card}",
+        process_memory::NOW_NAME,
+        r.now as f64 / process_memory::MB,
+        r.peak as f64 / process_memory::MB,
+        r.resident as f64 / process_memory::MB,
+    )
 }
 
 fn report(name: &str, times: &mut [f64]) {
@@ -119,9 +132,54 @@ fn import(a: &mut Operandi, path: &std::path::Path) {
             path.to_path_buf(),
             &usd_import_dialog::options(&values, None),
         );
+    } else if operandi_core::interchange::is_importable(path) {
+        // At once, not behind the progress window (background_import.rs):
+        // the probe times the import itself.
+        a.import_interchange(path.to_path_buf());
     } else {
         a.open(path.to_path_buf());
     }
+}
+
+/// OPERANDI_PERF_RESHOW: hide the largest mesh, then show it again, each
+/// frame timed, with the build counter (a re-show that still holds its
+/// geometry on the card builds nothing).
+fn hide_then_show_largest(b: &Bench, a: &mut Operandi, name: &str) {
+    let Some(largest) = a
+        .editor
+        .scene
+        .items
+        .iter()
+        .filter(|i| i.visible)
+        .max_by_key(|i| i.mesh.faces.len())
+        .map(|i| i.id)
+    else {
+        return;
+    };
+    let set = |a: &mut Operandi, visible: bool| {
+        for item in &mut a.editor.scene.items {
+            if item.id == largest {
+                item.visible = visible;
+            }
+        }
+    };
+    let builds = a.resident_cache.builds();
+    set(a, false);
+    let hide = b.frame(a, vec![]);
+    let after_hide = b.frame(a, vec![]);
+    println!(
+        "PERF {name}/reshow hide_ms {hide:.0} next_ms {after_hide:.0} parked={} footprint_mb={:.0}",
+        a.resident_cache.any_parked(),
+        footprint_mb()
+    );
+    set(a, true);
+    let show = b.frame(a, vec![]);
+    let after_show = b.frame(a, vec![]);
+    println!(
+        "PERF {name}/reshow show_ms {show:.0} next_ms {after_show:.0} builds +{} stand_ins={}",
+        a.resident_cache.builds() - builds,
+        a.gpu_memory.stand_ins.len()
+    );
 }
 
 /// Orbit frames split by whether the frame built geometry, with the
@@ -168,6 +226,36 @@ fn orbit_split(b: &Bench, a: &mut Operandi, label: &str, frames: usize) {
     );
 }
 
+/// The app's first frames after an import: items build for a time budget
+/// a frame and the rest wait as boxes (gpu_memory.rs `Fill`), so each
+/// frame's time, the boxes left and the share filled show where the wait
+/// before the first picture goes.
+fn fill_in_as_the_app_does(b: &Bench, a: &mut Operandi, name: &str) {
+    a.gpu_memory.fill.time = Some(crate::gpu_memory::FILL_TIME);
+    let t = Instant::now();
+    let mut frames = 0;
+    loop {
+        let builds = a.resident_cache.builds();
+        let ms = b.frame(a, vec![]);
+        frames += 1;
+        println!(
+            "PERF {name}/fill frame={frames} ms={ms:.0} at_s={:.1} built={} waiting={} filled={:?}",
+            t.elapsed().as_secs_f64(),
+            a.resident_cache.builds() - builds,
+            a.gpu_memory.fill.waiting,
+            a.gpu_memory.fill.filled()
+        );
+        if a.gpu_memory.fill.waiting == 0 || t.elapsed().as_secs() > 600 {
+            break;
+        }
+    }
+    println!(
+        "PERF {name}/fill_done seconds={:.1} frames={frames}",
+        t.elapsed().as_secs_f64()
+    );
+    a.gpu_memory.fill.time = None;
+}
+
 /// Instancing statistics for fix 2b: meshes shared between items, by the
 /// address of the open mesh they show (instances and copies sharing a mesh
 /// share one allocation; content stamps differ per item, so they can't
@@ -205,6 +293,22 @@ fn instancing_stats(a: &Operandi, name: &str) {
         groups.len()
     );
     println!("PERF {name}/instancing largest_groups (instances, polygons)={largest:?}");
+    // Meshes and their polygons by size: what builds on one thread
+    // (under `PARALLEL_BUILD`) and what on every core.
+    let mut buckets = [(0usize, 0usize); 6];
+    for i in &a.editor.scene.items {
+        let n = i.mesh.faces.len();
+        let b = [1_000, 16_384, 100_000, 1_000_000, 4_000_000]
+            .iter()
+            .position(|&limit| n < limit)
+            .unwrap_or(5);
+        buckets[b].0 += 1;
+        buckets[b].1 += n;
+    }
+    println!(
+        "PERF {name}/sizes (meshes, polygons) <1k {:?} <16k {:?} <100k {:?} <1M {:?} <4M {:?} 4M+ {:?}",
+        buckets[0], buckets[1], buckets[2], buckets[3], buckets[4], buckets[5]
+    );
 }
 
 #[test]
@@ -229,12 +333,33 @@ fn perf_big_scene() {
             .and_then(|s| s.parse().ok())
             .unwrap_or(20.),
     };
-    println!("PERF adapter {:?}", state.adapter.get_info().name);
+    println!("{}", machine_line(&state.adapter.get_info()));
+    let card = state.clone();
     let mut a = Operandi::empty();
+    // The memory watch as the app runs it: tests have no waits, and
+    // without them a mesh boxed on a passing reading comes back and goes
+    // again at once, which the app doesn't do.
+    a.gpu_memory.with_the_apps_waits();
     a.viewport_gpu = Some(gpu::ViewportGpu::new(state));
     a.camera.view = crate::camera::View::Perspective;
     b.frame(&mut a, vec![]);
     println!("PERF {name}/rss_before_mb {:.0}", rss_mb());
+    // OPERANDI_PERF_STATIC: an OBJ imports as Static Mesh items, kept
+    // packed (static_mesh.rs, HS-11).
+    if std::env::var_os("OPERANDI_PERF_STATIC").is_some() {
+        operandi_core::interchange::set_io_options(operandi_core::interchange::IoOptions {
+            obj_static_mesh: true,
+            ..operandi_core::interchange::io_options()
+        });
+    }
+    // OPERANDI_PERF_NO_NORMALS: an OBJ's `vn` normals are skipped (Import
+    // Normals off).
+    if std::env::var_os("OPERANDI_PERF_NO_NORMALS").is_some() {
+        operandi_core::interchange::set_io_options(operandi_core::interchange::IoOptions {
+            obj_import_normals: false,
+            ..operandi_core::interchange::io_options()
+        });
+    }
 
     let t = Instant::now();
     import(&mut a, &path);
@@ -247,6 +372,7 @@ fn perf_big_scene() {
         );
     }
     println!("PERF {name}/rss_after_import_mb {:.0}", rss_mb());
+    println!("{}", memory_line(&name, "import", &card));
     // OPERANDI_PERF_NO_SUBD: every polygon drawn plain (no subdivision).
     if std::env::var_os("OPERANDI_PERF_NO_SUBD").is_some() {
         let mut cleared = 0;
@@ -280,16 +406,112 @@ fn perf_big_scene() {
         );
         return;
     }
+    // OPERANDI_PERF_SELECT_ALL=polygon (or item): every mesh selected, in
+    // that selection mode, as after a load that selects what it brought
+    // in. Use with OPERANDI_PERF_SKIP_COMMAND, which keeps the mode.
+    if let Ok(mode) = std::env::var("OPERANDI_PERF_SELECT_ALL") {
+        let meshes: Vec<u64> = a
+            .editor
+            .scene
+            .items
+            .iter()
+            .filter(|i| i.is_mesh())
+            .map(|i| i.id)
+            .collect();
+        let scene = &mut a.editor.scene;
+        scene.select_item(meshes.first().copied());
+        scene.selection.also = meshes.iter().skip(1).copied().collect();
+        scene.selection.mode = if mode == "polygon" {
+            Mode::Polygon
+        } else {
+            Mode::Item
+        };
+        println!(
+            "PERF {name}/select_all {} meshes, {mode} mode",
+            meshes.len()
+        );
+    }
+    // OPERANDI_PERF_PICK_LARGEST=polygon (or all): the largest mesh alone
+    // selected in Polygons mode, as when a user goes to edit the biggest
+    // part; `all` selects every polygon of it too.
+    if let Ok(what) = std::env::var("OPERANDI_PERF_PICK_LARGEST") {
+        let largest = a
+            .editor
+            .scene
+            .items
+            .iter()
+            .max_by_key(|i| i.mesh.faces.len())
+            .map(|i| (i.id, i.mesh.faces.len()));
+        if let Some((id, polygons)) = largest {
+            let scene = &mut a.editor.scene;
+            scene.select_item(Some(id));
+            scene.selection.mode = Mode::Polygon;
+            if what == "all" {
+                scene.selection.faces = (0..polygons as u32).collect();
+            }
+            println!(
+                "PERF {name}/pick_largest polygons={polygons} selected={}",
+                scene.selection.faces.len()
+            );
+        }
+    }
+    // OPERANDI_PERF_HIDE: every mesh hidden but the smallest, as when a
+    // user hides all but one part to look at it.
+    if std::env::var_os("OPERANDI_PERF_HIDE").is_some() {
+        let smallest = a
+            .editor
+            .scene
+            .items
+            .iter()
+            .filter(|i| !i.mesh.faces.is_empty())
+            .min_by_key(|i| i.mesh.faces.len())
+            .map(|i| i.id);
+        for item in &mut a.editor.scene.items {
+            item.visible = Some(item.id) == smallest || item.mesh.faces.is_empty();
+        }
+        println!("PERF {name}/hide all but {smallest:?}");
+    }
+    // OPERANDI_PERF_FILL: fill in over frames as the app does (a time
+    // budget a frame, the rest as boxes), each frame's time printed.
+    if std::env::var_os("OPERANDI_PERF_FILL").is_some() {
+        fill_in_as_the_app_does(&b, &mut a, &name);
+    }
     let first = b.frame(&mut a, vec![]);
     println!("PERF {name}/first_frame_ms {first:.0}");
     let second = b.frame(&mut a, vec![]);
     println!("PERF {name}/second_frame_ms {second:.0}");
     println!("PERF {name}/rss_after_first_frame_mb {:.0}", rss_mb());
+    println!("{}", memory_line(&name, "first_frame", &card));
+    println!("PERF {name}/memory_readout {}", a.memory_readout().line());
+    let items = &a.editor.scene.items;
+    println!(
+        "PERF {name}/after_first_frame footprint_mb={:.0} static_items={} packed={}",
+        footprint_mb(),
+        items.iter().filter(|i| i.is_static_mesh()).count(),
+        items.iter().filter(|i| i.mesh.is_packed()).count(),
+    );
     println!(
         "PERF {name}/memory_watch stand_ins={} last={:?}",
         a.gpu_memory.stand_ins.len(),
         a.gpu_memory.last
     );
+    // Where the card's memory went, by list (items boxed again since
+    // count too: this is what was sent, not what is held).
+    if let Some(gpu) = &a.viewport_gpu {
+        for (list, bytes) in gpu.sent_lists() {
+            println!("PERF {name}/sent {list} bytes={bytes}");
+        }
+    }
+    let kinds = ["indexed", "left plain", "never tried"];
+    for (kind, [fills, corners, distinct]) in
+        kinds.iter().zip(crate::graphics::fill_index::tally::read())
+    {
+        println!("PERF {name}/fills {kind} fills={fills} corners={corners} distinct={distinct}");
+    }
+    let (polygons, points) = a.editor.scene.items.iter().fold((0, 0), |(f, p), i| {
+        (f + i.mesh.faces.len(), p + i.mesh.points().len())
+    });
+    println!("PERF {name}/scene polygons={polygons} points={points}");
     for (list, used, reserved) in a.resident_cache.cache_bytes() {
         println!("PERF {name}/cache {list} used={used} reserved={reserved}");
     }
@@ -395,7 +617,19 @@ fn perf_big_scene() {
     b.frame(&mut a, vec![]);
     let orbit_frames = if only == "orbit" { 100_000 } else { 120 };
     orbit_split(&b, &mut a, &format!("{name}/orbit_item_mode"), orbit_frames);
+    // OPERANDI_PERF_ZOOM=<factor>: orbit again zoomed in that many times
+    // (a close look at part of the model).
+    if let Some(zoom) = std::env::var("OPERANDI_PERF_ZOOM")
+        .ok()
+        .and_then(|z| z.parse::<f64>().ok())
+    {
+        let distance = a.camera.distance;
+        a.camera.distance = distance / zoom;
+        orbit_split(&b, &mut a, &format!("{name}/orbit_zoomed_{zoom}"), 120);
+        a.camera.distance = distance;
+    }
     println!("PERF {name}/rss_after_orbit_mb {:.0}", rss_mb());
+    println!("{}", memory_line(&name, "orbit", &card));
     // OPERANDI_PERF_SETTLE: let the memory watch give stand-ins back until
     // their count holds still (5 s, at most 3 minutes), then orbit again.
     if std::env::var_os("OPERANDI_PERF_SETTLE").is_some() {
@@ -421,6 +655,9 @@ fn perf_big_scene() {
         );
         orbit_split(&b, &mut a, &format!("{name}/orbit_after_settle"), 120);
     }
+    if std::env::var_os("OPERANDI_PERF_RESHOW").is_some() {
+        hide_then_show_largest(&b, &mut a, &name);
+    }
     if only == "orbit" {
         return;
     }
@@ -430,6 +667,8 @@ fn perf_big_scene() {
     let c = a.viewport_rect.center();
     let hover = b.frame(&mut a, vec![Event::PointerMoved(c)]);
     println!("PERF {name}/first_hover_ms {hover:.0}");
+    // The first hover builds the picking surface: its memory shows here.
+    println!("PERF {name}/rss_after_first_hover_mb {:.0}", rss_mb());
     let t = Instant::now();
     b.frame(
         &mut a,
@@ -528,4 +767,5 @@ fn perf_big_scene() {
     b.frame(&mut a, vec![]);
     println!("PERF {name}/mode_switch_item_ms {:.0}", ms(t));
     println!("PERF {name}/rss_end_mb {:.0}", rss_mb());
+    println!("{}", memory_line(&name, "end", &card));
 }

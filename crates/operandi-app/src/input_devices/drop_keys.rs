@@ -25,6 +25,48 @@
 use crate::*;
 
 impl Operandi {
+    /// For a tool the input map's Drop doesn't reach (a paint tool, the UV
+    /// Split and Sew brush): takes this frame's Drop chord, or plain Esc over
+    /// a view on the factory map (SC-078, SC-080, UIC-24), and says whether
+    /// it was pressed. A focused field, a menu or a modal dialog keeps the
+    /// key.
+    pub(crate) fn take_side_tool_drop_key(&self, ctx: &Context) -> bool {
+        if ctx.memory(|m| m.focused().is_some())
+            || egui::Popup::is_any_open(ctx)
+            || self.has_modal()
+        {
+            return false;
+        }
+        let drop_chord = self.bindings.get("Drop").cloned().unwrap_or_default();
+        let escape_drops = self.escape_is_factory_drop()
+            && ctx
+                .pointer_hover_pos()
+                .is_some_and(|p| self.viewport_rect.contains(p));
+        let hit = ctx.input(|i| {
+            i.events.iter().find_map(|event| match event {
+                Event::Key {
+                    key,
+                    pressed: true,
+                    repeat: false,
+                    modifiers,
+                    ..
+                } if (!drop_chord.is_empty()
+                    && input::matches_chord(&drop_chord, *key, *modifiers))
+                    || (escape_drops && *key == Key::Escape && modifiers.is_none()) =>
+                {
+                    Some((*modifiers, *key))
+                }
+                _ => None,
+            })
+        });
+        let Some((modifiers, key)) = hit else {
+            return false;
+        };
+        ctx.input_mut(|i| i.consume_key(modifiers, key));
+        ctx.request_repaint();
+        true
+    }
+
     /// Start of a frame, before anything draws: the Drop chord pressed in
     /// a Tool Properties number field confirms the field and hands the
     /// keyboard back, so `keyboard` drops the tool this same frame. The
@@ -104,12 +146,17 @@ impl Operandi {
     /// Cube still has its factory chord (Esc) and no other action is on
     /// Esc, available or not. Unbinding or moving Drop Cube turns it off.
     pub(crate) fn escape_drops_tool(&self) -> bool {
+        self.tool_is_armed() && self.escape_is_factory_drop()
+    }
+
+    /// The factory-map half of [`Self::escape_drops_tool`], for tools that
+    /// aren't armed editor tools (a paint tool, #488).
+    pub(crate) fn escape_is_factory_drop(&self) -> bool {
         let factory = input::ACTIONS
             .iter()
             .find(|(a, _)| *a == "Drop Cube")
             .map(|(_, c)| *c);
-        self.tool_is_armed()
-            && self.bindings.get("Drop Cube").map(String::as_str) == factory
+        self.bindings.get("Drop Cube").map(String::as_str) == factory
             && !self.bindings.iter().any(|(action, chord)| {
                 !matches!(action.as_str(), "Drop" | "Drop Cube" | "Drop Selection")
                     && input::matches_chord(chord, Key::Escape, Modifiers::NONE)

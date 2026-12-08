@@ -195,7 +195,7 @@ fn full_slide_merges_selects_and_undoes() {
     }
     .into();
     e.dispatch(Command::Mode(Mode::Edge)).unwrap();
-    e.scene.selection.edges = vec![(1, 5), (5, 9), (9, 13)];
+    e.scene.selection.edges = vec![(1, 5), (5, 9), (9, 13)].into();
     let before = e.scene.clone();
     e.dispatch(Command::Activate(Tool::EdgeSlide)).unwrap();
     let mut p = e.session.live.as_ref().unwrap().params.clone();
@@ -231,17 +231,6 @@ fn as_batch_1(o: &Value) -> Value {
     o
 }
 
-/// Operandi slides positive amounts to the chain's left side, which follows
-/// winding and point order; these cases show the reference choosing the side
-/// some other way (ES-Q01, logged), so they slide the other way here.
-const ES2_DIFFERENT: &[&str] = &[
-    "ES-O-ES2-01-keep-first-reverse",
-    "ES-O-ES2-01-reflect-X",
-    "ES-O-ES2-01-reverse-point-indices",
-    "ES-O-ES2-01-reverse-points-sorted-endpoints",
-    "ES-O-ES2-01-reverse-winding",
-];
-
 #[test]
 fn edge_slide_batch_2_cases() {
     let mut failures = Vec::new();
@@ -250,9 +239,10 @@ fn edge_slide_batch_2_cases() {
         .filter(|o| o["id"].as_str().unwrap().starts_with("ES-O-ES2-"))
     {
         let id = o["id"].as_str().unwrap();
-        let result = check(&as_batch_1(&o));
-        if result.is_ok() == ES2_DIFFERENT.contains(&id) {
-            failures.push(format!("{id}: {result:?}"));
+        // SL-02: every case, rotated and mirrored grids included, slides
+        // toward the side the measurement shows.
+        if let Err(e) = check(&as_batch_1(&o)) {
+            failures.push(format!("{id}: {e}"));
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));

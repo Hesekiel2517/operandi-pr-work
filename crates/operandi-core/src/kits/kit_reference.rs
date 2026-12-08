@@ -1192,6 +1192,8 @@ pub fn stand_in_manifest(report: &PortReport) -> crate::kit_manifest::KitManifes
             authors: Vec::new(),
             description: String::new(),
             homepage: None,
+            notice: None,
+            min_operandi: None,
         },
         importers: Vec::new(),
         commands: Vec::new(),
@@ -1202,6 +1204,9 @@ pub fn stand_in_manifest(report: &PortReport) -> crate::kit_manifest::KitManifes
         panels: Vec::new(),
         views: Vec::new(),
         renderers: Vec::new(),
+        hydra: None,
+        items: Vec::new(),
+        materials: Vec::new(),
     }
 }
 

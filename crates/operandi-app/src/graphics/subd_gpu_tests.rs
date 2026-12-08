@@ -106,7 +106,7 @@ fn a_small_mesh_draws_as_a_big_one_does() {
     type Setup = Box<dyn Fn(&mut Operandi)>;
     let select: Setup = Box::new(|a| {
         a.editor.scene.selection.mode = Mode::Polygon;
-        a.editor.scene.selection.faces = vec![100, 101, 117, 5];
+        a.editor.scene.selection.faces = vec![100, 101, 117, 5].into();
     });
     let cases: Vec<(&str, operandi_core::Mesh, Setup)> = vec![
         ("globe", globe(48, 24), Box::new(|_| {})),
@@ -182,7 +182,7 @@ fn patches_draw_the_stored_surface() {
             "polygons selected",
             Box::new(|a| {
                 a.run(Command::Mode(Mode::Polygon));
-                a.editor.scene.selection.faces = vec![100, 101, 117, 5];
+                a.editor.scene.selection.faces = vec![100, 101, 117, 5].into();
             }),
         ),
         (
@@ -399,7 +399,7 @@ fn subdivided_sphere_orbit() {
     }
     for (name, faces) in [("select", vec![10, 11, 2_000_000]), ("deselect", vec![])] {
         let t = std::time::Instant::now();
-        a.editor.scene.selection.faces = faces;
+        a.editor.scene.selection.faces = faces.into();
         b.frame(&mut a, vec![]);
         one(&format!("sphere/polygons_{name}"), ms(t));
     }
@@ -435,7 +435,7 @@ fn selecting_polygons_patches_only_their_looks() {
         crate::tests::draw(&mut a, &ctx, vec2(900., 600.), vec![]);
     }
     let builds = a.resident_cache.builds();
-    a.editor.scene.selection.faces = vec![100, 101, 117, 5];
+    a.editor.scene.selection.faces = vec![100, 101, 117, 5].into();
     for _ in 0..2 {
         crate::tests::draw(&mut a, &ctx, vec2(900., 600.), vec![]);
     }
@@ -450,7 +450,7 @@ fn selecting_polygons_patches_only_their_looks() {
         wavy(16),
         &|a| {
             a.run(Command::Mode(Mode::Polygon));
-            a.editor.scene.selection.faces = vec![100, 101, 117, 5];
+            a.editor.scene.selection.faces = vec![100, 101, 117, 5].into();
         },
         true,
     ) else {

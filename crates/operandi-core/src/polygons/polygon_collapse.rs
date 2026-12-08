@@ -67,15 +67,12 @@ pub fn collapse_face(source: &Mesh, face: u32) -> Result<CollapseOutcome> {
     collapse_faces(source, &[face])
 }
 
-/// Collapse the selected source faces of `source`. Refuses every unsupported
-/// input before producing a result; the result passes full mesh validation.
-pub fn collapse_faces(source: &Mesh, selected: &[u32]) -> Result<CollapseOutcome> {
-    source.validate()?;
-    let selected: BTreeSet<u32> = selected.iter().copied().collect();
+/// Refuses selections Collapse can't take.
+fn check_selection(source: &Mesh, selected: &BTreeSet<u32>) -> Result<()> {
     if selected.is_empty() {
         return Err("Select polygons before Collapse".into());
     }
-    for &f in &selected {
+    for &f in selected {
         if source.faces.get(f as usize).is_none() {
             return Err("Selected polygon no longer exists".into());
         }
@@ -89,8 +86,12 @@ pub fn collapse_faces(source: &Mesh, selected: &[u32]) -> Result<CollapseOutcome
     if !source.attributes.extrude_edge_uses.is_empty() {
         return Err(refuse("a mesh with exceptional edge uses"));
     }
+    Ok(())
+}
 
-    // Connected pieces of the selection, joined through shared points.
+/// Connected pieces of the selection, joined through shared points: each
+/// piece's source points ascending, pieces ordered by their lowest point.
+fn selection_pieces(source: &Mesh, selected: &BTreeSet<u32>) -> Vec<Vec<u32>> {
     let mut parent: BTreeMap<u32, u32> = BTreeMap::new();
     fn find(parent: &mut BTreeMap<u32, u32>, v: u32) -> u32 {
         let p = parent[&v];
@@ -101,7 +102,7 @@ pub fn collapse_faces(source: &Mesh, selected: &[u32]) -> Result<CollapseOutcome
         parent.insert(v, root);
         root
     }
-    for &f in &selected {
+    for &f in selected {
         let vs = &source.faces[f as usize].vertices;
         for &v in vs {
             parent.entry(v).or_insert(v);
@@ -121,6 +122,23 @@ pub fn collapse_faces(source: &Mesh, selected: &[u32]) -> Result<CollapseOutcome
     }
     let mut pieces: Vec<Vec<u32>> = by_root.into_values().collect();
     pieces.sort_by_key(|p| p[0]);
+    pieces
+}
+
+/// Where every source point goes: survivors keep source order, then one
+/// new point per piece.
+struct Layout<'a> {
+    source: &'a Mesh,
+    pieces: Vec<Vec<u32>>,
+    /// The piece each source point belongs to, if any.
+    piece_of: Vec<Option<usize>>,
+    vertex_remap: Vec<Option<u32>>,
+    vertex_sources: Vec<Option<u32>>,
+    /// Output index of each piece's new point.
+    points: Vec<u32>,
+}
+
+fn layout(source: &Mesh, pieces: Vec<Vec<u32>>) -> Layout<'_> {
     let mut piece_of: Vec<Option<usize>> = vec![None; source.vertices.len()];
     for (k, piece) in pieces.iter().enumerate() {
         for &v in piece {
@@ -128,8 +146,32 @@ pub fn collapse_faces(source: &Mesh, selected: &[u32]) -> Result<CollapseOutcome
         }
     }
     let is_source = |v: u32| piece_of[v as usize].is_some();
+    // Output points: survivors in source order, then one new point per piece.
+    let mut vertex_remap: Vec<Option<u32>> = vec![None; source.vertices.len()];
+    let mut vertex_sources = Vec::with_capacity(source.vertices.len());
+    for v in 0..source.vertices.len() as u32 {
+        if !is_source(v) {
+            vertex_remap[v as usize] = Some(vertex_sources.len() as u32);
+            vertex_sources.push(Some(v));
+        }
+    }
+    let first_new = vertex_sources.len() as u32;
+    let points: Vec<u32> = (0..pieces.len() as u32).map(|k| first_new + k).collect();
+    vertex_sources.extend(std::iter::repeat_n(None, pieces.len()));
+    Layout {
+        source,
+        pieces,
+        piece_of,
+        vertex_remap,
+        vertex_sources,
+        points,
+    }
+}
 
-    // Nothing touching a piece may be a polyline or a degenerate polygon.
+/// Nothing touching a piece may be a polyline or a degenerate polygon.
+fn check_neighbours(l: &Layout, selected: &BTreeSet<u32>) -> Result<()> {
+    let (source, piece_of) = (l.source, &l.piece_of);
+    let is_source = |v: u32| piece_of[v as usize].is_some();
     for (f, poly) in source.faces.iter().enumerate() {
         if selected.contains(&(f as u32)) || !poly.vertices.iter().any(|&v| is_source(v)) {
             continue;
@@ -141,10 +183,14 @@ pub fn collapse_faces(source: &Mesh, selected: &[u32]) -> Result<CollapseOutcome
             return Err(refuse("a selection touched by a degenerate polygon"));
         }
     }
+    Ok(())
+}
 
-    // Point payload of each piece must agree exactly; it moves, never averages.
+/// Point payload of each piece must agree exactly; it moves, never averages.
+fn check_point_data(l: &Layout) -> Result<()> {
+    let (source, pieces) = (l.source, &l.pieces);
     let attributes = &source.attributes;
-    for piece in &pieces {
+    for piece in pieces {
         for (name, map) in &attributes.typed_maps {
             same_point(&map.points, piece, &format!("typed point map {name}"))?;
         }
@@ -171,24 +217,17 @@ pub fn collapse_faces(source: &Mesh, selected: &[u32]) -> Result<CollapseOutcome
             same_point(map, piece, &format!("morph {name}"))?;
         }
     }
+    Ok(())
+}
 
-    // Output points: survivors in source order, then one new point per piece.
-    let mut vertex_remap: Vec<Option<u32>> = vec![None; source.vertices.len()];
-    let mut vertex_sources = Vec::with_capacity(source.vertices.len());
-    for v in 0..source.vertices.len() as u32 {
-        if !is_source(v) {
-            vertex_remap[v as usize] = Some(vertex_sources.len() as u32);
-            vertex_sources.push(Some(v));
-        }
-    }
-    let first_new = vertex_sources.len() as u32;
-    let points: Vec<u32> = (0..pieces.len() as u32).map(|k| first_new + k).collect();
-    vertex_sources.extend(std::iter::repeat_n(None, pieces.len()));
+/// Repaired faces and their corner correspondence: the source face of
+/// every output face, and the source corners it keeps.
+fn repaired_faces(l: &Layout, selected: &BTreeSet<u32>) -> Result<(Vec<u32>, Vec<Vec<usize>>)> {
+    let (source, piece_of) = (l.source, &l.piece_of);
+    let (vertex_remap, points) = (&l.vertex_remap, &l.points);
     let map_vertex = |v: u32| {
         vertex_remap[v as usize].unwrap_or_else(|| points[piece_of[v as usize].unwrap_or(0)])
     };
-
-    // Repaired faces and their corner correspondence.
     let mut face_sources = Vec::with_capacity(source.faces.len());
     let mut corner_sources = Vec::with_capacity(source.faces.len());
     for (f, poly) in source.faces.iter().enumerate() {
@@ -223,19 +262,33 @@ pub fn collapse_faces(source: &Mesh, selected: &[u32]) -> Result<CollapseOutcome
             "a selection whose collapse would remove the whole mesh",
         ));
     }
+    Ok((face_sources, corner_sources))
+}
 
+/// The output points and faces.
+fn out_geometry(
+    l: &Layout,
+    face_sources: &[u32],
+    corner_sources: &[Vec<usize>],
+) -> (Vec<DVec3>, Vec<Face>) {
+    let (source, pieces, piece_of) = (l.source, &l.pieces, &l.piece_of);
+    let (vertex_remap, points) = (&l.vertex_remap, &l.points);
+    let vertex_sources = &l.vertex_sources;
+    let map_vertex = |v: u32| {
+        vertex_remap[v as usize].unwrap_or_else(|| points[piece_of[v as usize].unwrap_or(0)])
+    };
     let mut vertices: Vec<DVec3> = vertex_sources
         .iter()
         .flatten()
         .map(|&v| source.vertices[v as usize])
         .collect();
-    for piece in &pieces {
+    for piece in pieces {
         let sum: DVec3 = piece.iter().map(|&v| source.vertices[v as usize]).sum();
         vertices.push(sum / piece.len() as f64);
     }
     let faces: Vec<Face> = face_sources
         .iter()
-        .zip(&corner_sources)
+        .zip(corner_sources)
         .map(|(&f, cs)| {
             let src = &source.faces[f as usize];
             Face {
@@ -248,6 +301,23 @@ pub fn collapse_faces(source: &Mesh, selected: &[u32]) -> Result<CollapseOutcome
             }
         })
         .collect();
+    (vertices, faces)
+}
+
+/// The output's attributes: point data renumbered or moved to the new
+/// points, face and corner data of the faces that remain, creases remapped.
+fn out_attributes(
+    l: &Layout,
+    faces: &[Face],
+    face_sources: &[u32],
+    corner_sources: &[Vec<usize>],
+) -> crate::Shared<crate::MeshAttributes> {
+    let (source, pieces, piece_of) = (l.source, &l.pieces, &l.piece_of);
+    let (vertex_remap, points) = (&l.vertex_remap, &l.points);
+    let map_vertex = |v: u32| {
+        vertex_remap[v as usize].unwrap_or_else(|| points[piece_of[v as usize].unwrap_or(0)])
+    };
+    let attributes = &source.attributes;
     let mut face_remap: Vec<Option<u32>> = vec![None; source.faces.len()];
     for (out, &f) in face_sources.iter().enumerate() {
         face_remap[f as usize] = Some(out as u32);
@@ -255,16 +325,16 @@ pub fn collapse_faces(source: &Mesh, selected: &[u32]) -> Result<CollapseOutcome
     let remap_face = |f: &u32| face_remap[*f as usize];
     let representatives: Vec<(u32, u32)> = pieces
         .iter()
-        .zip(&points)
+        .zip(points)
         .map(|(piece, &p)| (piece[0], p))
         .collect();
 
     let mut out_attributes = attributes.clone();
     let at = &mut out_attributes;
     for map in at.typed_maps.values_mut() {
-        map.points = move_point(&map.points, &vertex_remap, &representatives);
+        map.points = move_point(&map.points, vertex_remap, &representatives);
         if !map.corners.is_empty() {
-            map.corners = pick(&map.corners, &face_sources, &corner_sources);
+            map.corners = pick(&map.corners, face_sources, corner_sources);
         }
     }
     for set in at.vertex_sets.values_mut() {
@@ -287,34 +357,34 @@ pub fn collapse_faces(source: &Mesh, selected: &[u32]) -> Result<CollapseOutcome
         vertex_remap[v as usize].or_else(|| piece_of[v as usize].map(|p| points[p]))
     });
     for map in at.point_uvs.values_mut() {
-        *map = move_point(map, &vertex_remap, &representatives);
+        *map = move_point(map, vertex_remap, &representatives);
     }
     for map in at.point_weights.values_mut() {
-        *map = move_point(map, &vertex_remap, &representatives);
+        *map = move_point(map, vertex_remap, &representatives);
     }
     for map in at.point_colors.values_mut() {
-        *map = move_point(map, &vertex_remap, &representatives);
+        *map = move_point(map, vertex_remap, &representatives);
     }
     for map in at.relative_morphs.values_mut() {
-        *map = move_point(map, &vertex_remap, &representatives);
+        *map = move_point(map, vertex_remap, &representatives);
     }
     for map in at.corner_weights.values_mut() {
-        *map = pick(map, &face_sources, &corner_sources);
+        *map = pick(map, face_sources, corner_sources);
     }
     for map in at.corner_colors.values_mut() {
-        *map = pick(map, &face_sources, &corner_sources);
+        *map = pick(map, face_sources, corner_sources);
     }
     for map in at.corner_normals.values_mut() {
-        *map = pick(map, &face_sources, &corner_sources);
+        *map = pick(map, face_sources, corner_sources);
     }
     for records in at.uv_records.values_mut() {
-        *records = pick(records, &face_sources, &corner_sources);
+        *records = pick(records, face_sources, corner_sources);
     }
     if !at.smoothing_labels.is_empty() {
-        at.smoothing_labels = keep(&at.smoothing_labels, &face_sources);
+        at.smoothing_labels = keep(&at.smoothing_labels, face_sources);
     }
     if !at.representations.is_empty() {
-        at.representations = keep(&at.representations, &face_sources);
+        at.representations = keep(&at.representations, face_sources);
     }
     at.degenerate_faces = at.degenerate_faces.iter().filter_map(remap_face).collect();
     let out_edges: BTreeSet<(u32, u32)> = faces
@@ -341,22 +411,15 @@ pub fn collapse_faces(source: &Mesh, selected: &[u32]) -> Result<CollapseOutcome
         });
     }
     at.creases = creases;
+    out_attributes
+}
 
-    let uv_maps = source
-        .uv_maps
-        .iter()
-        .map(|(name, values)| (name.clone(), pick(values, &face_sources, &corner_sources)))
-        .collect();
-    let mesh = Mesh {
-        attributes: out_attributes,
-        vertices,
-        faces: faces.into(),
-        uv_maps,
-    };
-
-    // Repaired faces must keep area and orientation. The area floor scales
-    // with each repaired face's own neighbourhood (its source corners plus
-    // the pieces it touches), never with unrelated geometry elsewhere.
+/// Repaired faces must keep area and orientation. The area floor scales
+/// with each repaired face's own neighbourhood (its source corners plus
+/// the pieces it touches), never with unrelated geometry elsewhere.
+fn check_areas(l: &Layout, mesh: &Mesh, face_sources: &[u32]) -> Result<()> {
+    let (source, pieces, piece_of) = (l.source, &l.pieces, &l.piece_of);
+    let is_source = |v: u32| piece_of[v as usize].is_some();
     for (out, &f) in face_sources.iter().enumerate() {
         let src = &source.faces[f as usize].vertices;
         if !src.iter().any(|&v| is_source(v)) {
@@ -379,23 +442,50 @@ pub fn collapse_faces(source: &Mesh, selected: &[u32]) -> Result<CollapseOutcome
             )));
         }
     }
+    Ok(())
+}
+
+/// Collapse the selected source faces of `source`. Refuses every unsupported
+/// input before producing a result; the result passes full mesh validation.
+pub fn collapse_faces(source: &Mesh, selected: &[u32]) -> Result<CollapseOutcome> {
+    source.validate()?;
+    let selected: BTreeSet<u32> = selected.iter().copied().collect();
+    check_selection(source, &selected)?;
+    let l = layout(source, selection_pieces(source, &selected));
+    check_neighbours(&l, &selected)?;
+    check_point_data(&l)?;
+    let (face_sources, corner_sources) = repaired_faces(&l, &selected)?;
+    let (vertices, faces) = out_geometry(&l, &face_sources, &corner_sources);
+    let attributes = out_attributes(&l, &faces, &face_sources, &corner_sources);
+    let uv_maps = source
+        .uv_maps
+        .iter()
+        .map(|(name, values)| (name.clone(), pick(values, &face_sources, &corner_sources)))
+        .collect();
+    let mesh = Mesh {
+        attributes,
+        vertices,
+        faces: faces.into(),
+        uv_maps,
+    };
+    check_areas(&l, &mesh, &face_sources)?;
     mesh.validate()
         .map_err(|e| refuse(format!("an invalid result ({e})")))?;
     Ok(CollapseOutcome {
         mesh,
         correspondence: CollapseCorrespondence {
-            vertex_sources,
+            vertex_sources: l.vertex_sources,
             face_sources,
             corner_sources,
         },
-        pieces,
-        points,
+        pieces: l.pieces,
+        points: l.points,
         collapsed_faces: selected.len(),
     })
 }
 
 /// Corner-indexed values of the output faces, in output order.
-fn pick<T: Clone>(values: &[Vec<T>], faces: &[u32], corners: &[Vec<usize>]) -> Vec<Vec<T>> {
+fn pick<R: crate::CornerRow>(values: &[R], faces: &[u32], corners: &[Vec<usize>]) -> Vec<R> {
     faces
         .iter()
         .zip(corners)
@@ -520,7 +610,7 @@ impl Editor {
         if faces.iter().any(|&f| f as usize >= item.mesh.faces.len()) {
             return Err("Selected polygon no longer exists".into());
         }
-        Ok((item.id, faces.clone()))
+        Ok((item.id, faces.to_vec()))
     }
     /// One atomic edit: mesh, stable identities and selection change together
     /// or not at all. The polygon selection is cleared (COL-B01). Remembered

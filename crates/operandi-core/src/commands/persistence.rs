@@ -2,7 +2,7 @@ use crate::{Result, Scene};
 use serde::{Deserialize, Serialize};
 use std::{
     fs::File,
-    io::{BufReader, Read},
+    io::{BufReader, Read, Write},
     path::Path,
 };
 /// Largest scene file read. Writing has no limit. This was a fixed 64 MiB
@@ -15,11 +15,138 @@ use std::{
 // 4 GB are common): scenes save at any size, and Open, crash recovery and
 // the MCP bridge read whatever fits in memory. 256 GiB only stops a file
 // with a damaged size from being read whole.
-const MAX_LOAD_BYTES: u64 = 256 << 30;
+pub(super) const MAX_LOAD_BYTES: u64 = 256 << 30;
 /// Newest native version this build reads and writes.
 // Version numbers: renumber here (and in the tests that name them) when
 // branches merge in another order.
-const CURRENT_VERSION: u32 = REFERENCE_VERSION;
+const CURRENT_VERSION: u32 = PHYSICS_VERSION;
+/// Version 96: rigid-body physics (physics_items.rs): Dynamics Solver
+/// items and the body block on mesh and locator items. A v95 build would
+/// refuse the unknown fields; a scene with neither keeps its older number.
+/// (Leo's branch had 93, then 95; main took 93-95 first, 2026-12-06.)
+const PHYSICS_VERSION: u32 = 96;
+fn has_v96_physics(scene: &Scene) -> bool {
+    scene
+        .items
+        .iter()
+        .any(|i| i.is_dynamics_solver() || i.common.physics.is_some())
+}
+/// Version 95: a work plane aligned onto a slanted selection keeps its
+/// turn (`Workplane::rotation`, Work Plane spec WP-20..28). A v94 build
+/// would refuse the unknown field; a scene whose work plane lies on a
+/// major plane keeps its older number.
+const WORKPLANE_FRAME_VERSION: u32 = 95;
+/// Version 94: a scene with big mesh lists is saved with them outside its
+/// JSON, as raw blocks (block_file.rs). Not a thing a scene holds but a
+/// way its file is laid out, so it is the writer that stamps it
+/// (`write_document`), not `native_version`; a scene encoded in memory,
+/// a preset and a scene with no big mesh are plain JSON at their older
+/// number.
+const BLOCKS_VERSION: u32 = 94;
+/// Version 93: big vertex normal maps written packed (mesh_pack.rs), as
+/// points, polygons and UV maps have been since 34. A v92 build reads a
+/// normal map only as arrays and would refuse the packed form; a scene
+/// with no big normal map keeps its older number. This build reads both
+/// forms at any version.
+const PACKED_NORMALS_VERSION: u32 = 93;
+fn has_v93_packed_normals(scene: &Scene) -> bool {
+    scene
+        .items
+        .iter()
+        .any(|i| crate::mesh_pack::mesh_packs_normals(&i.mesh))
+}
+/// Version 92: Tight Conversion on Mesh Stack selection rows
+/// (`SelLink::tight`, GitHub #502). A v91 build would refuse the unknown
+/// field; a scene with no tight row keeps its older number.
+const TIGHT_CONVERT_VERSION: u32 = 92;
+fn has_v92_tight_convert(scene: &Scene) -> bool {
+    use crate::meshop_selection::SelKind;
+    let op_rows = scene
+        .items
+        .iter()
+        .flat_map(|i| &i.mesh_stack)
+        .flat_map(|s| &s.ops)
+        .flat_map(|o| &o.selection);
+    let group_rows = scene
+        .selection_items
+        .items
+        .iter()
+        .filter_map(|i| match &i.kind {
+            SelKind::Group { rows, .. } => Some(rows),
+            _ => None,
+        })
+        .flatten();
+    op_rows.chain(group_rows).any(|l| l.tight)
+}
+/// Version 91: Static Mesh items (`ItemCommon::static_mesh`,
+/// static_mesh.rs, HS-14). A v90 build would refuse the unknown field; a
+/// scene with none keeps its older number.
+const STATIC_MESH_VERSION: u32 = 91;
+fn has_v91_static_mesh(scene: &Scene) -> bool {
+    scene.items.iter().any(|i| i.is_static_mesh())
+}
+/// Version 90: plain Locators (`LocatorKind::Plain`) and locator Display
+/// Size / Shape settings (`ItemCommon::locator_shape`, locator_shape.rs,
+/// LS-08). A v89 build would refuse both; a scene with neither keeps its
+/// older number.
+const LOCATOR_SHAPE_VERSION: u32 = 90;
+fn has_v90_locator_shapes(scene: &Scene) -> bool {
+    scene
+        .items
+        .iter()
+        .any(|i| i.is_plain_locator() || i.common.locator_shape.is_some())
+}
+/// Version 89: kit materials in the Shader Tree (`LayerExtras::kit`,
+/// kit_materials.rs). A v88 build would refuse the unknown field; a scene
+/// with none keeps its older number.
+const KIT_MATERIAL_VERSION: u32 = 89;
+fn has_v89_kit_material(scene: &Scene) -> bool {
+    scene
+        .shader_tree
+        .nodes
+        .iter()
+        .any(|n| n.extras.kit.is_some())
+}
+/// Version 88: an imported LXO's records kept for kits (`Scene::lxo_kept`,
+/// lxo/kept.rs). A v87 build would refuse the unknown field; a scene
+/// without them keeps its older number.
+const LXO_KEPT_VERSION: u32 = 88;
+fn has_v88_lxo_kept(scene: &Scene) -> bool {
+    !scene.lxo_kept.is_empty()
+}
+/// Version 87: the Auto Rig's retargeting (`CharacterRig::retarget`,
+/// acs3_retarget.rs). A v86 build would refuse the unknown field; a scene
+/// with no retargeting keeps its older number.
+const RETARGET_VERSION: u32 = 87;
+fn has_v87_retarget(scene: &Scene) -> bool {
+    scene
+        .animation
+        .rig
+        .characters
+        .iter()
+        .any(|c| c.retarget.is_some())
+}
+/// Version 86: the Auto Rig's bind meshes, attachments and resolutions
+/// (`CharacterRig::bind_meshes`, `attachments`, `resolutions`; acs3_bind.rs,
+/// acs3_attach.rs). A v85 build would refuse the unknown field; a scene
+/// whose rigs have none keeps its older number.
+const BIND_MESHES_VERSION: u32 = 86;
+fn has_v86_bind_meshes(scene: &Scene) -> bool {
+    scene.animation.rig.characters.iter().any(|c| {
+        !c.bind_meshes.is_empty() || !c.attachments.is_empty() || !c.resolutions.is_empty()
+    })
+}
+/// Version 85: variant selections and payload state on items from USD
+/// (`UsdOrigin::selections`, `payload`, `unloaded`; usd_variant_switch.rs). A v84 build would
+/// refuse the unknown field; a scene with none keeps its older number.
+const USD_VARIANTS_VERSION: u32 = 85;
+fn has_v85_variant_selections(scene: &Scene) -> bool {
+    scene.items.iter().any(|i| {
+        i.usd_origin
+            .as_ref()
+            .is_some_and(|o| !o.selections.is_empty() || o.payload || o.unloaded.is_some())
+    })
+}
 /// Version 84: Reference items (`Item::reference`, reference_item.rs). A
 /// v83 build would refuse the unknown field; a scene with no Reference
 /// item keeps its older number.
@@ -779,6 +906,21 @@ struct Document {
         skip_serializing_if = "crate::materialx::saved::SavedGraphs::is_empty"
     )]
     material_graphs: crate::materialx::saved::SavedGraphs,
+    /// Set only in a recovery journal written in parts (journal_parts.rs):
+    /// the meshes kept in files of their own beside it. A scene or preset
+    /// file never has it, and builds from before it refuse a journal that
+    /// does as an unknown field.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    journal_parts: Vec<JournalPart>,
+}
+/// A mesh a recovery journal keeps in a file of its own (journal_parts.rs).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct JournalPart {
+    /// The item whose mesh it is.
+    pub item: u64,
+    /// The file's name in the journal's parts folder.
+    pub file: String,
 }
 /// Edge selection sets and selection set groups arrived in version 13.
 fn has_v13_sets(mesh: &crate::Mesh) -> bool {
@@ -795,12 +937,275 @@ fn has_cameras_lights(scene: &Scene) -> bool {
 pub fn encode(scene: &Scene) -> Result<Vec<u8>> {
     encode_document(scene, None)
 }
-fn encode_document(scene: &Scene, preset: Option<&crate::preset::PresetHeader>) -> Result<Vec<u8>> {
+/// The oldest native version that can hold everything `scene` (saved
+/// with `preset`, and material graphs when `has_graphs`) carries.
+fn native_version(
+    scene: &Scene,
+    preset: Option<&crate::preset::PresetHeader>,
+    has_graphs: bool,
+) -> u32 {
+    if has_v96_physics(scene) {
+        PHYSICS_VERSION
+    } else if scene.workplane.rotation.is_some() {
+        WORKPLANE_FRAME_VERSION
+    } else if has_v93_packed_normals(scene) {
+        PACKED_NORMALS_VERSION
+    } else if has_v92_tight_convert(scene) {
+        TIGHT_CONVERT_VERSION
+    } else if has_v91_static_mesh(scene) {
+        STATIC_MESH_VERSION
+    } else if has_v90_locator_shapes(scene) {
+        LOCATOR_SHAPE_VERSION
+    } else if has_v89_kit_material(scene) {
+        KIT_MATERIAL_VERSION
+    } else if has_v88_lxo_kept(scene) {
+        LXO_KEPT_VERSION
+    } else if has_v87_retarget(scene) {
+        RETARGET_VERSION
+    } else if has_v86_bind_meshes(scene) {
+        BIND_MESHES_VERSION
+    } else if has_v85_variant_selections(scene) {
+        USD_VARIANTS_VERSION
+    } else if has_v84_reference(scene) {
+        REFERENCE_VERSION
+    } else if has_v83_usd_origin(scene) {
+        USD_ORIGIN_VERSION
+    } else if has_v82_shear(scene) {
+        ITEM_SHEAR_VERSION
+    } else if has_v81_volume_deformers(scene) {
+        VOLUME_DEFORMERS_VERSION
+    } else if has_v80_spline_spine(scene) {
+        SPLINE_SPINE_VERSION
+    } else if has_v79_port_gaps(scene) {
+        PORT_GAPS_VERSION
+    } else if has_v78_pass_items(scene) {
+        PASS_GROUP_ITEMS_VERSION
+    } else if has_v77_renderer_settings(scene) {
+        RENDERER_SETTINGS_VERSION
+    } else if has_v76_controllers(scene) {
+        RIG_CONTROLLERS_VERSION
+    } else if has_v75_selection_items(scene) {
+        SELECTION_ITEMS_VERSION
+    } else if has_v74_falloff_rows(scene) {
+        FALLOFF_ROWS_VERSION
+    } else if has_v73_render_passes(scene) {
+        RENDER_PASSES_VERSION
+    } else if has_v72_splats(scene) {
+        SPLATS_VERSION
+    } else if has_v71_volumes(scene) {
+        VOLUME_VERSION
+    } else if has_v70_renderer(scene) {
+        RENDERER_VERSION
+    } else if has_v69_falloffs(scene) {
+        FALLOFF_ITEMS_VERSION
+    } else if has_v68_post_effects(scene) {
+        POST_EFFECTS_VERSION
+    } else if has_v67_workspaces(scene) {
+        SCHEMATIC_PAGES_VERSION
+    } else if has_v66_channel_sets(scene) {
+        CHANNEL_SETS_VERSION
+    } else if has_graphs {
+        SAVED_GRAPHS_VERSION
+    } else if has_v64_multires(scene) {
+        MULTIRES_VERSION
+    } else if has_v63_characters(scene) {
+        CHARACTER_RIG_VERSION
+    } else if has_v62_rig(scene) {
+        RIG_VERSION
+    } else if has_v61_graph(scene) {
+        GRAPH_EDITOR_VERSION
+    } else if has_v60_animation(scene) {
+        ANIMATION_VERSION
+    } else if has_v59_guides(scene) {
+        GUIDES_VERSION
+    } else if has_v58_replicators(scene) {
+        REPLICATOR_VERSION
+    } else if has_v57_patches(scene) {
+        PATCH_POLYGON_VERSION
+    } else if has_v56_node_views(scene) {
+        NODE_VIEW_VERSION
+    } else if has_v55_outputs(scene) {
+        RENDER_OUTPUTS_D_VERSION
+    } else if has_v54_materialx_graphs(scene) {
+        MATERIALX_GRAPH_VERSION
+    } else if has_v53_outputs(scene) {
+        RENDER_OUTPUTS_V2_VERSION
+    } else if has_v52_material_values(scene) {
+        MATERIAL_VALUE_OUTPUTS_VERSION
+    } else if has_v51_instances(scene) {
+        MESH_INSTANCE_VERSION
+    } else if has_v50_selops(scene) {
+        SELECTION_OPS_VERSION
+    } else if has_v49_doors(scene) {
+        DOORS_VERSION
+    } else if crate::project_paths::has_project_paths(scene) {
+        PROJECT_PATHS_VERSION
+    } else if has_v47_current_uv_map(scene) {
+        UV_MAP_CURRENT_VERSION
+    } else if has_v46_direct_caustics(scene) {
+        DIRECT_CAUSTICS_VERSION
+    } else if has_v45_solid_sketch(scene) {
+        SOLID_SKETCH_VERSION
+    } else if has_v44_xyz_first(scene) {
+        XYZ_FIRST_VERSION
+    } else if has_v43_env_locators(scene) {
+        ENV_LOCATOR_VERSION
+    } else if has_v42_from_preset(scene) {
+        FROM_PRESET_VERSION
+    } else if has_v41_openpbr(scene) {
+        OPENPBR_VERSION
+    } else if has_v40_clone_effectors(scene) {
+        CLONE_EFFECTOR_VERSION
+    } else if has_v39_mesh_stack(scene) {
+        MESH_STACK_VERSION
+    } else if has_v38_node_graphs(scene) {
+        NODE_GRAPH_VERSION
+    } else if preset.is_some_and(|p| p.source.is_some()) {
+        PRESET_CREDIT_VERSION
+    } else if has_v36_render_item(scene) {
+        RENDER_ITEM_VERSION
+    } else if has_v35_eyes(scene) {
+        EYE_HIDES_CHILDREN_VERSION
+    } else if has_v34_packed(scene) {
+        PACKED_MESH_VERSION
+    } else if has_v33_environments(scene) {
+        ENVIRONMENT_VERSION
+    } else if has_v32_shader_menu(scene) {
+        SHADER_MENU_VERSION
+    } else if has_v31_editor_colors(scene) {
+        EDITOR_COLOR_VERSION
+    } else if has_v30_locators(scene) {
+        GROUP_LOCATOR_VERSION
+    } else if has_v29_others(scene) {
+        MULTI_ACTIVE_VERSION
+    } else if has_v28_locks(scene) {
+        GEOMETRY_LOCK_VERSION
+    } else {
+        early_native_version(scene)
+    }
+}
+
+/// [`native_version`] for scenes nothing newer than version 27 needs.
+fn early_native_version(scene: &Scene) -> u32 {
+    if !scene.render.is_default() {
+        RENDER_SETTINGS_VERSION
+    } else if has_v26_gradients(scene) {
+        GRADIENT_VERSION
+    } else if has_v25_textures(scene) {
+        TEXTURES5_VERSION
+    } else if has_v24_procedurals(scene) {
+        MORE_PROCEDURALS_VERSION
+    } else if has_v23_locator_options(scene) {
+        LOCATOR_OPTIONS_VERSION
+    } else if has_v22_procedurals(scene) {
+        PROCEDURAL_VERSION
+    } else if has_v21_shaders(scene) {
+        SHADER_SETTINGS_VERSION
+    } else if has_v20_cameras(scene) {
+        CAMERA_PROPS_VERSION
+    } else if has_v19_locators(scene) {
+        TEXTURE_LOCATOR_VERSION
+    } else if has_v18_groups(scene) {
+        GROUPS_VERSION
+    } else if has_v17_materials(scene) {
+        SHADING_MODEL_VERSION
+    } else if has_v16_items(scene) {
+        ITEM_COMMON_VERSION
+    } else if !scene.shader_tree.is_default() || !scene.materials.is_empty() {
+        SPECULAR_AMOUNT_VERSION
+    } else if scene.items.iter().any(|i| has_v13_sets(&i.mesh)) || has_cameras_lights(scene) {
+        13
+    } else if scene.smoothing != crate::shading::SmoothingSettings::default() {
+        12
+    } else if !scene.images.is_empty() || scene.items.iter().any(|i| i.backdrop.is_some()) {
+        11
+    } else if scene.items.iter().any(|i| i.subdivision.is_some()) {
+        10
+    } else if scene.items.iter().any(|i| i.mesh.has_polylines()) {
+        9
+    } else if scene
+        .items
+        .iter()
+        .any(|i| !i.mesh.attributes.normal_map_order.is_empty())
+    {
+        8
+    } else if scene
+        .items
+        .iter()
+        .any(|i| i.mesh.attributes.has_typed_data())
+    {
+        7
+    } else if scene.items.iter().any(|i| {
+        !i.mesh.attributes.point_uvs.is_empty()
+            || !i.mesh.attributes.corner_weights.is_empty()
+            || !i.mesh.attributes.corner_colors.is_empty()
+            || !i.mesh.attributes.extrude_edge_uses.is_empty()
+    }) {
+        6
+    } else if scene.items.iter().any(|i| {
+        !i.mesh.attributes.relative_morphs.is_empty()
+            || !i.mesh.attributes.smoothing_labels.is_empty()
+    }) {
+        5
+    } else {
+        4
+    }
+}
+
+/// [`Document`] as it is written: the same fields in the same order, with
+/// the scene borrowed, so encoding takes no copy of it.
+#[derive(Serialize)]
+struct DocumentOut<'a> {
+    format: &'static str,
+    version: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    preset: Option<&'a crate::preset::PresetHeader>,
+    scene: &'a Scene,
+    #[serde(skip_serializing_if = "crate::materialx::saved::SavedGraphs::is_empty")]
+    material_graphs: crate::materialx::saved::SavedGraphs,
+    #[serde(skip_serializing_if = "<[JournalPart]>::is_empty")]
+    journal_parts: &'a [JournalPart],
+}
+
+/// How a scene file's JSON is laid out. Both read back the same.
+#[derive(Clone, Copy, PartialEq)]
+enum Layout {
+    /// A value a line, indented: scene and preset files, which people
+    /// compare and keep under version control.
+    Lines,
+    /// No spaces or line ends: the recovery journal, which only Operandi
+    /// reads. Under half the size of `Lines` for a mesh's long lists of
+    /// numbers, so under half the time to write.
+    Tight,
+}
+
+/// The checks a scene passes before it is written.
+pub(super) fn check_for_save(scene: &Scene) -> Result<()> {
     scene.validate()?;
     scene.render.validate()?;
     for item in &scene.items {
         item.elements.validate_locked(&item.mesh)?;
     }
+    Ok(())
+}
+
+/// Checks `scene` and gives the document to write for it.
+fn document_out<'a>(
+    scene: &'a Scene,
+    preset: Option<&'a crate::preset::PresetHeader>,
+) -> Result<DocumentOut<'a>> {
+    check_for_save(scene)?;
+    Ok(document_unchecked(scene, preset, &[]))
+}
+
+/// The document to write for `scene`, which the caller has checked
+/// (`check_for_save`), with the meshes `journal_parts` names left to
+/// their own files.
+fn document_unchecked<'a>(
+    scene: &'a Scene,
+    preset: Option<&'a crate::preset::PresetHeader>,
+    journal_parts: &'a [JournalPart],
+) -> DocumentOut<'a> {
     // Presets carry no graphs: loading one merges its layers into another
     // scene, whose own graphs then come from them.
     let material_graphs = if preset.is_none() {
@@ -808,245 +1213,280 @@ fn encode_document(scene: &Scene, preset: Option<&crate::preset::PresetHeader>) 
     } else {
         Default::default()
     };
-    let data = serde_json::to_vec_pretty(&Document {
-        format: "Operandi".into(),
-        preset: preset.cloned(),
-        version: if has_v84_reference(scene) {
-            REFERENCE_VERSION
-        } else if has_v83_usd_origin(scene) {
-            USD_ORIGIN_VERSION
-        } else if has_v82_shear(scene) {
-            ITEM_SHEAR_VERSION
-        } else if has_v81_volume_deformers(scene) {
-            VOLUME_DEFORMERS_VERSION
-        } else if has_v80_spline_spine(scene) {
-            SPLINE_SPINE_VERSION
-        } else if has_v79_port_gaps(scene) {
-            PORT_GAPS_VERSION
-        } else if has_v78_pass_items(scene) {
-            PASS_GROUP_ITEMS_VERSION
-        } else if has_v77_renderer_settings(scene) {
-            RENDERER_SETTINGS_VERSION
-        } else if has_v76_controllers(scene) {
-            RIG_CONTROLLERS_VERSION
-        } else if has_v75_selection_items(scene) {
-            SELECTION_ITEMS_VERSION
-        } else if has_v74_falloff_rows(scene) {
-            FALLOFF_ROWS_VERSION
-        } else if has_v73_render_passes(scene) {
-            RENDER_PASSES_VERSION
-        } else if has_v72_splats(scene) {
-            SPLATS_VERSION
-        } else if has_v71_volumes(scene) {
-            VOLUME_VERSION
-        } else if has_v70_renderer(scene) {
-            RENDERER_VERSION
-        } else if has_v69_falloffs(scene) {
-            FALLOFF_ITEMS_VERSION
-        } else if has_v68_post_effects(scene) {
-            POST_EFFECTS_VERSION
-        } else if has_v67_workspaces(scene) {
-            SCHEMATIC_PAGES_VERSION
-        } else if has_v66_channel_sets(scene) {
-            CHANNEL_SETS_VERSION
-        } else if !material_graphs.is_empty() {
-            SAVED_GRAPHS_VERSION
-        } else if has_v64_multires(scene) {
-            MULTIRES_VERSION
-        } else if has_v63_characters(scene) {
-            CHARACTER_RIG_VERSION
-        } else if has_v62_rig(scene) {
-            RIG_VERSION
-        } else if has_v61_graph(scene) {
-            GRAPH_EDITOR_VERSION
-        } else if has_v60_animation(scene) {
-            ANIMATION_VERSION
-        } else if has_v59_guides(scene) {
-            GUIDES_VERSION
-        } else if has_v58_replicators(scene) {
-            REPLICATOR_VERSION
-        } else if has_v57_patches(scene) {
-            PATCH_POLYGON_VERSION
-        } else if has_v56_node_views(scene) {
-            NODE_VIEW_VERSION
-        } else if has_v55_outputs(scene) {
-            RENDER_OUTPUTS_D_VERSION
-        } else if has_v54_materialx_graphs(scene) {
-            MATERIALX_GRAPH_VERSION
-        } else if has_v53_outputs(scene) {
-            RENDER_OUTPUTS_V2_VERSION
-        } else if has_v52_material_values(scene) {
-            MATERIAL_VALUE_OUTPUTS_VERSION
-        } else if has_v51_instances(scene) {
-            MESH_INSTANCE_VERSION
-        } else if has_v50_selops(scene) {
-            SELECTION_OPS_VERSION
-        } else if has_v49_doors(scene) {
-            DOORS_VERSION
-        } else if crate::project_paths::has_project_paths(scene) {
-            PROJECT_PATHS_VERSION
-        } else if has_v47_current_uv_map(scene) {
-            UV_MAP_CURRENT_VERSION
-        } else if has_v46_direct_caustics(scene) {
-            DIRECT_CAUSTICS_VERSION
-        } else if has_v45_solid_sketch(scene) {
-            SOLID_SKETCH_VERSION
-        } else if has_v44_xyz_first(scene) {
-            XYZ_FIRST_VERSION
-        } else if has_v43_env_locators(scene) {
-            ENV_LOCATOR_VERSION
-        } else if has_v42_from_preset(scene) {
-            FROM_PRESET_VERSION
-        } else if has_v41_openpbr(scene) {
-            OPENPBR_VERSION
-        } else if has_v40_clone_effectors(scene) {
-            CLONE_EFFECTOR_VERSION
-        } else if has_v39_mesh_stack(scene) {
-            MESH_STACK_VERSION
-        } else if has_v38_node_graphs(scene) {
-            NODE_GRAPH_VERSION
-        } else if preset.is_some_and(|p| p.source.is_some()) {
-            PRESET_CREDIT_VERSION
-        } else if has_v36_render_item(scene) {
-            RENDER_ITEM_VERSION
-        } else if has_v35_eyes(scene) {
-            EYE_HIDES_CHILDREN_VERSION
-        } else if has_v34_packed(scene) {
-            PACKED_MESH_VERSION
-        } else if has_v33_environments(scene) {
-            ENVIRONMENT_VERSION
-        } else if has_v32_shader_menu(scene) {
-            SHADER_MENU_VERSION
-        } else if has_v31_editor_colors(scene) {
-            EDITOR_COLOR_VERSION
-        } else if has_v30_locators(scene) {
-            GROUP_LOCATOR_VERSION
-        } else if has_v29_others(scene) {
-            MULTI_ACTIVE_VERSION
-        } else if has_v28_locks(scene) {
-            GEOMETRY_LOCK_VERSION
-        } else if !scene.render.is_default() {
-            RENDER_SETTINGS_VERSION
-        } else if has_v26_gradients(scene) {
-            GRADIENT_VERSION
-        } else if has_v25_textures(scene) {
-            TEXTURES5_VERSION
-        } else if has_v24_procedurals(scene) {
-            MORE_PROCEDURALS_VERSION
-        } else if has_v23_locator_options(scene) {
-            LOCATOR_OPTIONS_VERSION
-        } else if has_v22_procedurals(scene) {
-            PROCEDURAL_VERSION
-        } else if has_v21_shaders(scene) {
-            SHADER_SETTINGS_VERSION
-        } else if has_v20_cameras(scene) {
-            CAMERA_PROPS_VERSION
-        } else if has_v19_locators(scene) {
-            TEXTURE_LOCATOR_VERSION
-        } else if has_v18_groups(scene) {
-            GROUPS_VERSION
-        } else if has_v17_materials(scene) {
-            SHADING_MODEL_VERSION
-        } else if has_v16_items(scene) {
-            ITEM_COMMON_VERSION
-        } else if !scene.shader_tree.is_default() || !scene.materials.is_empty() {
-            SPECULAR_AMOUNT_VERSION
-        } else if scene.items.iter().any(|i| has_v13_sets(&i.mesh)) || has_cameras_lights(scene) {
-            13
-        } else if scene.smoothing != crate::shading::SmoothingSettings::default() {
-            12
-        } else if !scene.images.is_empty() || scene.items.iter().any(|i| i.backdrop.is_some()) {
-            11
-        } else if scene.items.iter().any(|i| i.subdivision.is_some()) {
-            10
-        } else if scene.items.iter().any(|i| i.mesh.has_polylines()) {
-            9
-        } else if scene
-            .items
-            .iter()
-            .any(|i| !i.mesh.attributes.normal_map_order.is_empty())
-        {
-            8
-        } else if scene
-            .items
-            .iter()
-            .any(|i| i.mesh.attributes.has_typed_data())
-        {
-            7
-        } else if scene.items.iter().any(|i| {
-            !i.mesh.attributes.point_uvs.is_empty()
-                || !i.mesh.attributes.corner_weights.is_empty()
-                || !i.mesh.attributes.corner_colors.is_empty()
-                || !i.mesh.attributes.extrude_edge_uses.is_empty()
-        }) {
-            6
-        } else if scene.items.iter().any(|i| {
-            !i.mesh.attributes.relative_morphs.is_empty()
-                || !i.mesh.attributes.smoothing_labels.is_empty()
-        }) {
-            5
-        } else {
-            4
-        },
-        scene: scene.clone(),
+    DocumentOut {
+        format: "Operandi",
+        version: native_version(scene, preset, !material_graphs.is_empty()),
+        preset,
+        scene,
         material_graphs,
+        journal_parts,
+    }
+}
+
+fn encode_document(scene: &Scene, preset: Option<&crate::preset::PresetHeader>) -> Result<Vec<u8>> {
+    serde_json::to_vec_pretty(&document_out(scene, preset)?).map_err(|e| e.to_string())
+}
+
+/// Encodes `scene` into `out` as it goes, so the encoded file never sits
+/// in memory whole (a 47-million-triangle scene's is 25 GB, on top of the
+/// scene itself).
+fn write_document(scene: &Scene, layout: Layout, out: &mut dyn Write) -> Result<()> {
+    let mut doc = document_out(scene, None)?;
+    // Big mesh lists go outside the JSON, as raw blocks (block_file.rs).
+    if has_v34_packed(scene) || has_v93_packed_normals(scene) {
+        doc.version = doc.version.max(BLOCKS_VERSION);
+        let head = super::block_file::head_line(doc.format, doc.version);
+        return super::block_file::write(out, &head, layout == Layout::Lines, &doc);
+    }
+    match layout {
+        Layout::Lines => serde_json::to_writer_pretty(out, &doc),
+        Layout::Tight => serde_json::to_writer(out, &doc),
+    }
+    .map_err(|e| e.to_string())
+}
+
+/// The format a journal's mesh file names on its first line.
+const MESH_PART_FORMAT: &str = "Operandi mesh";
+
+/// Writes one mesh of a recovery journal kept in parts (journal_parts.rs),
+/// its lists as raw blocks.
+pub(super) fn write_mesh_part(mesh: &crate::MeshSlot, out: &mut dyn Write) -> Result<()> {
+    let head = super::block_file::head_line(MESH_PART_FORMAT, CURRENT_VERSION);
+    super::block_file::write(out, &head, false, mesh)
+}
+
+/// Reads a mesh file of a recovery journal: one `write_mesh_part` wrote,
+/// or the plain JSON of the builds before it.
+pub(super) fn read_mesh_part(file: operandi_files::FileBytes) -> Result<crate::MeshSlot> {
+    super::block_file::read(std::sync::Arc::new(file), |json| {
+        serde_json::from_slice(json).map_err(|e| e.to_string())
     })
-    .map_err(|e| e.to_string())?;
-    Ok(data)
+}
+
+/// How much of a streamed save is gathered before it goes to the file
+/// and the save asks whether to go on: big enough that the disk is
+/// written in few calls, small enough that a quit is answered at once.
+const SAVE_PIECE: usize = 4 << 20;
+
+/// Passes what is written on to `file`, and stops with an error once
+/// `go_on` says no (asked before every piece that reaches the file).
+struct CalledOff<W: Write, F: Fn() -> bool> {
+    file: W,
+    go_on: F,
+    stopped: bool,
+}
+
+impl<W: Write, F: Fn() -> bool> Write for CalledOff<W, F> {
+    fn write(&mut self, piece: &[u8]) -> std::io::Result<usize> {
+        if self.stopped || !(self.go_on)() {
+            self.stopped = true;
+            return Err(std::io::Error::other("the save was called off"));
+        }
+        self.file.write(piece)
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.file.flush()
+    }
+}
+
+/// Runs `write` into the file at `temp` through a buffer; `Ok(false)`
+/// when `go_on` called it off part way (the caller removes the file).
+fn stream_into(
+    temp: &Path,
+    go_on: impl Fn() -> bool,
+    write: impl FnOnce(&mut dyn Write) -> Result<()>,
+) -> Result<bool> {
+    let file = std::fs::OpenOptions::new()
+        .write(true)
+        .truncate(true)
+        .open(temp)
+        .map_err(|e| e.to_string())?;
+    let guarded = CalledOff {
+        file,
+        go_on,
+        stopped: false,
+    };
+    let mut out = std::io::BufWriter::with_capacity(SAVE_PIECE, guarded);
+    let written = write(&mut out).and_then(|()| out.flush().map_err(|e| e.to_string()));
+    match (written, out.get_ref().stopped) {
+        (_, true) => Ok(false),
+        (written, false) => written.map(|()| true),
+    }
+}
+
+/// Writes a file at `path` atomically (the one safe file writer) from
+/// what `write` puts out, a piece at a time; `Ok(false)`, with nothing
+/// left behind, when `go_on` (asked before every piece) called it off.
+pub(super) fn stream_atomic(
+    path: &Path,
+    go_on: impl Fn() -> bool,
+    write: impl FnOnce(&mut dyn Write) -> Result<()>,
+) -> Result<bool> {
+    stream_replacing(path, go_on, write, true)
+}
+
+/// [`stream_atomic`] without waiting for the disk
+/// (`operandi_files::write_atomic_unsynced_with`): for the many mesh
+/// files of a journal, which are synced together afterwards.
+pub(super) fn stream_atomic_unsynced(
+    path: &Path,
+    go_on: impl Fn() -> bool,
+    write: impl FnOnce(&mut dyn Write) -> Result<()>,
+) -> Result<bool> {
+    stream_replacing(path, go_on, write, false)
+}
+
+fn stream_replacing(
+    path: &Path,
+    go_on: impl Fn() -> bool,
+    write: impl FnOnce(&mut dyn Write) -> Result<()>,
+    synced: bool,
+) -> Result<bool> {
+    if !go_on() {
+        return Ok(false);
+    }
+    let fill = |temp: &Path| match stream_into(temp, &go_on, write)? {
+        true => Ok(()),
+        false => Err(CALLED_OFF.into()),
+    };
+    let written = if synced {
+        operandi_files::write_atomic_with(path, fill)
+    } else {
+        operandi_files::write_atomic_unsynced_with(path, fill)
+    };
+    match written {
+        Ok(()) => Ok(true),
+        Err(e) if e == CALLED_OFF => Ok(false),
+        Err(e) => Err(e),
+    }
+}
+
+/// Writes the small file of a recovery journal kept in parts: `scene`
+/// (checked by the caller, its big meshes emptied) and the list of the
+/// files that hold those meshes.
+pub(super) fn write_journal_document(
+    scene: &Scene,
+    journal_parts: &[JournalPart],
+    out: &mut dyn Write,
+) -> Result<()> {
+    serde_json::to_writer(out, &document_unchecked(scene, None, journal_parts))
+        .map_err(|e| e.to_string())
+}
+
+/// Reads the mesh a journal part names (journal_parts.rs).
+pub(super) type PartReader<'a> = &'a (dyn Fn(&JournalPart) -> Result<crate::MeshSlot> + Sync);
+
+/// How many of a journal's mesh files are read and decoded at once. One
+/// after another, a 47-million-triangle scene's 1,301 files took 12 of the
+/// 16 s its recovery took, on one core of ten (2026-12-06). No more than a
+/// few, as for writing them (`journal_parts::PART_WRITERS`): each file
+/// being decoded holds its blobs beside the mesh they become.
+const PART_READERS: usize = 4;
+
+/// Puts the meshes a journal kept in files of their own back into the
+/// parsed document, before anything looks at it.
+fn take_journal_parts(doc: &mut Document, read: Option<PartReader>) -> Result<()> {
+    if doc.journal_parts.is_empty() {
+        return Ok(());
+    }
+    use rayon::prelude::*;
+    let read = read.ok_or("This is a recovery journal, not a scene file")?;
+    let parts = std::mem::take(&mut doc.journal_parts);
+    let pool = rayon::ThreadPoolBuilder::new()
+        .num_threads(PART_READERS)
+        .build()
+        .map_err(|e| format!("Cannot start the journal's readers: {e}"))?;
+    let meshes: Result<Vec<_>> = pool.install(|| parts.par_iter().map(read).collect());
+    for (part, mesh) in parts.iter().zip(meshes?) {
+        let item = (doc.scene.items.iter_mut())
+            .find(|i| i.id == part.item)
+            .ok_or("Invalid recovery journal: a mesh file belongs to no item")?;
+        item.mesh = mesh;
+    }
+    Ok(())
 }
 pub fn decode(bytes: &[u8]) -> Result<Scene> {
-    match decode_document(bytes, false)? {
+    match decode_document(bytes, false, None)? {
         (scene, None) => Ok(scene),
-        (_, Some(_)) => {
-            Err("This is an Operandi preset, not a scene; load it with File > Load Preset…".into())
-        }
+        (_, Some(_)) => Err(PRESET_NOT_SCENE.into()),
     }
+}
+const PRESET_NOT_SCENE: &str =
+    "This is an Operandi preset, not a scene; load it with File > Load Preset…";
+/// What to tell the user when `bytes` is an Operandi file of a version
+/// newer than this build reads; `None` for any other file.
+fn newer_file(bytes: &[u8]) -> Option<String> {
+    let (format, version) = destination_header(bytes).ok()?;
+    let version = version.filter(|&v| v > u64::from(CURRENT_VERSION))?;
+    (format.as_deref() == Some("Operandi")).then(|| {
+        format!(
+            "This scene was saved by a newer Operandi (file version {version}; this one \
+             reads up to {CURRENT_VERSION}). Update Operandi to open it"
+        )
+    })
 }
 /// A scene file or a preset file: the scene and the preset header, if any.
 fn decode_document(
     bytes: &[u8],
     keep_broken_polygons: bool,
+    journal_parts: Option<PartReader>,
 ) -> Result<(Scene, Option<crate::preset::PresetHeader>)> {
     if bytes.len() as u64 > MAX_LOAD_BYTES {
         return Err(too_big());
     }
-    let doc: Document = serde_json::from_slice(bytes).map_err(|e| format!("Invalid scene: {e}"))?;
+    super::block_file::read_borrowed(bytes, |json| {
+        decode_json(json, keep_broken_polygons, journal_parts)
+    })
+}
+/// [`decode_document`] for a file read from disk, whose bytes the lists
+/// kept in blocks are read straight out of (block_file.rs).
+fn decode_file(
+    file: operandi_files::FileBytes,
+    keep_broken_polygons: bool,
+    journal_parts: Option<PartReader>,
+) -> Result<(Scene, Option<crate::preset::PresetHeader>)> {
+    if file.len() as u64 > MAX_LOAD_BYTES {
+        return Err(too_big());
+    }
+    super::block_file::read(std::sync::Arc::new(file), |json| {
+        decode_json(json, keep_broken_polygons, journal_parts)
+    })
+}
+/// Decodes a document from its JSON (all of a plain file; the JSON part
+/// of one kept in blocks, which the caller has made readable).
+fn decode_json(
+    bytes: &[u8],
+    keep_broken_polygons: bool,
+    journal_parts: Option<PartReader>,
+) -> Result<(Scene, Option<crate::preset::PresetHeader>)> {
+    // A newer build's file usually fails to parse here (a field or a
+    // packed form this build doesn't know), so the version is looked at
+    // first on that path: "saved by a newer Operandi" is the message the
+    // user can act on, not the parser's.
+    let mut doc: Document = serde_json::from_slice(bytes)
+        .map_err(|e| newer_file(bytes).unwrap_or_else(|| format!("Invalid scene: {e}")))?;
+    if let Some(newer) = newer_file(bytes) {
+        return Err(newer);
+    }
     if doc.format != "Operandi" || !(1..=CURRENT_VERSION).contains(&doc.version) {
         return Err("Unsupported Operandi scene format/version; existing scene preserved".into());
     }
-    if doc.version < MATERIAL_VALUE_OUTPUTS_VERSION && has_v52_material_values(&doc.scene) {
-        return Err("Material-value Render Outputs require native version 52".into());
+    take_journal_parts(&mut doc, journal_parts)?;
+    check_newer_features(&doc)?;
+    check_features_from_28(&doc)?;
+    for item in &doc.scene.items {
+        item.elements.validate(&item.mesh)?;
     }
-    if doc.version < RENDER_OUTPUTS_D_VERSION && has_v55_outputs(&doc.scene) {
-        return Err("These Render Outputs require native version 55".into());
+    if doc.version < RENDER_SETTINGS_VERSION && !doc.scene.render.is_default() {
+        return Err("Render settings require native version 27".into());
     }
-    if doc.version < REFERENCE_VERSION && has_v84_reference(&doc.scene) {
-        return Err("Reference items require native version 84".into());
-    }
-    if doc.version < USD_ORIGIN_VERSION && has_v83_usd_origin(&doc.scene) {
-        return Err("USD origins require native version 83".into());
-    }
-    if doc.version < ITEM_SHEAR_VERSION && has_v82_shear(&doc.scene) {
-        return Err("Item shear requires native version 82".into());
-    }
-    if doc.version < VOLUME_DEFORMERS_VERSION && has_v81_volume_deformers(&doc.scene) {
-        return Err("Deformers on VDB Volumes require native version 81".into());
-    }
-    if doc.version < SPLINE_SPINE_VERSION && has_v80_spline_spine(&doc.scene) {
-        return Err("The Auto Rig's spline spine requires native version 80".into());
-    }
-    if doc.version < PORT_GAPS_VERSION && has_v79_port_gaps(&doc.scene) {
-        return Err("These settings require native version 79".into());
-    }
-    if doc.version < PASS_GROUP_ITEMS_VERSION && has_v78_pass_items(&doc.scene) {
-        return Err("Items in render pass groups require native version 78".into());
-    }
-    if doc.version < RENDERER_SETTINGS_VERSION && has_v77_renderer_settings(&doc.scene) {
-        return Err("Renderer settings require native version 77".into());
-    }
-    if doc.version < RIG_CONTROLLERS_VERSION && has_v76_controllers(&doc.scene) {
-        return Err("Auto Rig controllers require native version 76".into());
-    }
+    doc.scene.render.validate()?;
+    check_features_to_26(&doc)?;
+    settle_document(doc, keep_broken_polygons)
+}
+/// `decode_document`'s refusals of a file that holds what its version
+/// can't (native versions 28 and up), newest first.
+fn check_features_from_28(doc: &Document) -> Result<()> {
     if doc.version < SELECTION_ITEMS_VERSION && !doc.scene.selection_items.is_empty() {
         return Err("Mesh Stack selection items require native version 75".into());
     }
@@ -1164,13 +1604,10 @@ fn decode_document(
     if doc.version < GEOMETRY_LOCK_VERSION && has_v28_locks(&doc.scene) {
         return Err("Locked geometry requires native version 28".into());
     }
-    for item in &doc.scene.items {
-        item.elements.validate(&item.mesh)?;
-    }
-    if doc.version < RENDER_SETTINGS_VERSION && !doc.scene.render.is_default() {
-        return Err("Render settings require native version 27".into());
-    }
-    doc.scene.render.validate()?;
+    Ok(())
+}
+/// The same for native versions 26 and down.
+fn check_features_to_26(doc: &Document) -> Result<()> {
     if doc.version < GRADIENT_VERSION && has_v26_gradients(&doc.scene) {
         return Err("Gradient, Vertex Map, Variation, Process and Occlusion layers, group Scale, Render Outputs and the newer Material settings require native version 26".into());
     }
@@ -1273,6 +1710,14 @@ fn decode_document(
     {
         return Err("Relative morphs and smoothing labels require native version 5".into());
     }
+    Ok(())
+}
+/// The scene of a parsed and checked document, brought up to date from
+/// its version, checked and with its materials' saved graphs opened.
+fn settle_document(
+    doc: Document,
+    keep_broken_polygons: bool,
+) -> Result<(Scene, Option<crate::preset::PresetHeader>)> {
     let mut scene = doc.scene;
     // First, so everything below reads the angles as they were saved.
     if doc.version < XYZ_FIRST_VERSION {
@@ -1337,12 +1782,94 @@ fn decode_document(
     crate::materialx::saved::open(&mut scene, &doc.material_graphs)?;
     Ok((scene, doc.preset))
 }
+
+/// Refuses a file that says it is older than the features it holds
+/// (versions 52, 55 and 76 onwards; decode_document checks the rest).
+fn check_newer_features(doc: &Document) -> Result<()> {
+    if doc.version < MATERIAL_VALUE_OUTPUTS_VERSION && has_v52_material_values(&doc.scene) {
+        return Err("Material-value Render Outputs require native version 52".into());
+    }
+    if doc.version < RENDER_OUTPUTS_D_VERSION && has_v55_outputs(&doc.scene) {
+        return Err("These Render Outputs require native version 55".into());
+    }
+    if doc.version < PHYSICS_VERSION && has_v96_physics(&doc.scene) {
+        return Err("Physics bodies and Dynamics Solvers require native version 96".into());
+    }
+    if doc.version < TIGHT_CONVERT_VERSION && has_v92_tight_convert(&doc.scene) {
+        return Err("Tight Conversion on selection rows requires native version 92".into());
+    }
+    if doc.version < STATIC_MESH_VERSION && has_v91_static_mesh(&doc.scene) {
+        return Err("Static Mesh items require native version 91".into());
+    }
+    if doc.version < LOCATOR_SHAPE_VERSION && has_v90_locator_shapes(&doc.scene) {
+        return Err("Locators and locator shapes require native version 90".into());
+    }
+    if doc.version < LXO_KEPT_VERSION && has_v88_lxo_kept(&doc.scene) {
+        return Err("Records kept from an LXO import require native version 88".into());
+    }
+    if doc.version < RETARGET_VERSION && has_v87_retarget(&doc.scene) {
+        return Err("The Auto Rig's retargeting requires native version 87".into());
+    }
+    if doc.version < BIND_MESHES_VERSION && has_v86_bind_meshes(&doc.scene) {
+        return Err(
+            "The Auto Rig's bind meshes, attachments and resolutions require native version 86"
+                .into(),
+        );
+    }
+    if doc.version < USD_VARIANTS_VERSION && has_v85_variant_selections(&doc.scene) {
+        return Err("USD variant selections and payloads require native version 85".into());
+    }
+    if doc.version < REFERENCE_VERSION && has_v84_reference(&doc.scene) {
+        return Err("Reference items require native version 84".into());
+    }
+    if doc.version < USD_ORIGIN_VERSION && has_v83_usd_origin(&doc.scene) {
+        return Err("USD origins require native version 83".into());
+    }
+    if doc.version < ITEM_SHEAR_VERSION && has_v82_shear(&doc.scene) {
+        return Err("Item shear requires native version 82".into());
+    }
+    if doc.version < VOLUME_DEFORMERS_VERSION && has_v81_volume_deformers(&doc.scene) {
+        return Err("Deformers on VDB Volumes require native version 81".into());
+    }
+    if doc.version < SPLINE_SPINE_VERSION && has_v80_spline_spine(&doc.scene) {
+        return Err("The Auto Rig's spline spine requires native version 80".into());
+    }
+    if doc.version < PORT_GAPS_VERSION && has_v79_port_gaps(&doc.scene) {
+        return Err("These settings require native version 79".into());
+    }
+    if doc.version < PASS_GROUP_ITEMS_VERSION && has_v78_pass_items(&doc.scene) {
+        return Err("Items in render pass groups require native version 78".into());
+    }
+    if doc.version < RENDERER_SETTINGS_VERSION && has_v77_renderer_settings(&doc.scene) {
+        return Err("Renderer settings require native version 77".into());
+    }
+    if doc.version < RIG_CONTROLLERS_VERSION && has_v76_controllers(&doc.scene) {
+        return Err("Auto Rig controllers require native version 76".into());
+    }
+    Ok(())
+}
+/// Reads a recovery journal's small file at `path`, taking each mesh it
+/// keeps in a file of its own from `read` (journal_parts.rs). A journal
+/// written whole, as older builds wrote them, reads the same.
+pub(super) fn load_journal_document(path: &Path, read: PartReader) -> Result<Scene> {
+    let (mut scene, preset) = decode_file(read_limited(path)?, false, Some(read))?;
+    if preset.is_some() {
+        return Err("This is an Operandi preset, not a recovery journal".into());
+    }
+    crate::project_paths::resolve(&mut scene, path);
+    scene.pack_static();
+    Ok(scene)
+}
 /// Read a scene file. `project:` references are resolved against the
 /// project the file is in (`project_paths::resolve`), so in memory every
 /// path is absolute again.
 pub fn load(path: &Path) -> Result<Scene> {
-    let mut scene = decode(&read_limited(path)?)?;
+    let mut scene = match decode_file(read_limited(path)?, false, None)? {
+        (scene, None) => scene,
+        (_, Some(_)) => return Err(PRESET_NOT_SCENE.into()),
+    };
     crate::project_paths::resolve(&mut scene, path);
+    scene.pack_static();
     Ok(scene)
 }
 /// `load` for the MCP test bridge (BRQ-60 checks): a scene whose meshes
@@ -1350,7 +1877,7 @@ pub fn load(path: &Path) -> Result<Scene> {
 /// in their order and with their points, for Mesh Cleanup to fix
 /// (`mesh_cleanup::keep_broken_polygons`). Never used by File > Open.
 pub fn load_keeping_broken_polygons(path: &Path) -> Result<Scene> {
-    let (mut scene, preset) = decode_document(&read_limited(path)?, true)?;
+    let (mut scene, preset) = decode_file(read_limited(path)?, true, None)?;
     if preset.is_some() {
         return Err("This is an Operandi preset, not a scene".into());
     }
@@ -1362,8 +1889,13 @@ pub fn load_keeping_broken_polygons(path: &Path) -> Result<Scene> {
 pub fn load_for_bridge(path: &Path) -> Result<Scene> {
     load(path).or_else(|strict| load_keeping_broken_polygons(path).map_err(|_| strict))
 }
-fn read_limited(path: &Path) -> Result<Vec<u8>> {
-    operandi_files::read_whole(path, MAX_LOAD_BYTES)
+fn read_limited(path: &Path) -> Result<operandi_files::FileBytes> {
+    operandi_files::view_whole(path, MAX_LOAD_BYTES)
+}
+/// A file size as people read it ("5.6 GB"), for messages about scene
+/// files.
+pub fn size_text(bytes: u64) -> String {
+    operandi_files::size_text(bytes)
 }
 fn too_big() -> String {
     format!(
@@ -1419,8 +1951,7 @@ fn destination_header(reader: impl Read) -> Result<(Option<String>, Option<u64>)
 /// Read a preset file (PB-50). A scene file is refused: scenes aren't
 /// presets (PB-31 opens them as their own scene instead).
 pub fn load_preset(path: &Path) -> Result<crate::preset::Preset> {
-    let bytes = read_limited(path)?;
-    match decode_document(&bytes, false)? {
+    match decode_file(read_limited(path)?, false, None)? {
         (mut scene, Some(header)) => {
             // A picture named relative to the preset (a content pack that
             // keeps its maps next to its presets, convert.rs) is found from
@@ -1460,6 +1991,10 @@ pub fn read_preset_header(path: &Path) -> Result<crate::preset::PresetHeader> {
     file.take(PREFIX)
         .read_to_end(&mut prefix)
         .map_err(|e| e.to_string())?;
+    // Only scenes are kept in blocks, and their header isn't at the head.
+    if super::block_file::starts_as_blocks(&prefix) {
+        return Err("That's a scene file, not a preset".into());
+    }
     let marker = b"\n  \"scene\":";
     if let Some(at) = prefix.windows(marker.len()).position(|w| w == marker) {
         let mut head = prefix[..at].to_vec();
@@ -1558,11 +2093,38 @@ fn relative_preset_images(path: &Path, preset: &crate::preset::Preset) -> Option
 /// Files inside the project enclosing `path` are written project-relative
 /// (`project_paths`); the scene in memory is left as it is.
 pub fn save(path: &Path, scene: &Scene) -> Result<()> {
+    save_streamed(path, scene, Layout::Lines, || true).map(|_| ())
+}
+/// `save` for background writes a quit may call off (the app's recovery
+/// journal): `go_on` is asked before the write starts and again before
+/// every piece of it; once it says no the write stops, nothing is left
+/// behind and this returns false. The file is written without spaces or
+/// line ends ([`Layout::Tight`]); `load` reads it like any scene file.
+pub fn save_unless_called_off(
+    path: &Path,
+    scene: &Scene,
+    go_on: impl Fn() -> bool,
+) -> Result<bool> {
+    save_streamed(path, scene, Layout::Tight, go_on)
+}
+/// The error `save_streamed` hands the safe file writer to make it drop
+/// its temporary after a call-off; never shown.
+const CALLED_OFF: &str = "called off";
+
+/// Encodes `scene` straight into a temporary beside `path` and renames
+/// it over `path` when it is whole (the one safe file writer).
+fn save_streamed(
+    path: &Path,
+    scene: &Scene,
+    layout: Layout,
+    go_on: impl Fn() -> bool,
+) -> Result<bool> {
     guard_destination(path, scene)?;
+    path.file_name().ok_or("Choose a scene file path")?;
     let relative = crate::project_paths::project_root_for(path)
         .and_then(|root| crate::project_paths::to_project_relative(scene, &root));
-    let data = encode(relative.as_ref().unwrap_or(scene))?;
-    write_atomic(path, &data)
+    let scene = relative.as_ref().unwrap_or(scene);
+    stream_atomic(path, go_on, |out| write_document(scene, layout, out))
 }
 /// Tests: the next save on this thread fails before writing anything
 /// (`operandi_files::refuse_next_write_on_this_thread`).
@@ -1665,4 +2227,227 @@ fn save_guards_newer_native_destinations_even_after_large_nested_values() {
         }
     }
     std::fs::remove_dir_all(folder).unwrap();
+}
+
+#[cfg(test)]
+mod stream_tests {
+    use super::*;
+
+    fn folder(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "operandi-save-stream-{name}-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn cube_scene() -> Scene {
+        let mut scene = Scene::default();
+        scene.new_mesh().unwrap();
+        scene.items.last_mut().unwrap().mesh =
+            crate::primitives::primitive::cube_geometry(glam::DVec3::ZERO, glam::DVec3::ONE)
+                .unwrap()
+                .into();
+        scene
+    }
+
+    /// A scene of one flat grid of `n` by `n` quads, each corner with a
+    /// normal and a UV.
+    fn grid_scene(n: usize) -> Scene {
+        use crate::NormalRow;
+        let mut mesh = crate::Mesh::default();
+        for z in 0..=n {
+            for x in 0..=n {
+                mesh.vertices.push(glam::DVec3::new(x as f64, 0., z as f64));
+            }
+        }
+        let at = |x: usize, z: usize| (z * (n + 1) + x) as u32;
+        let mut faces = Vec::new();
+        for z in 0..n {
+            for x in 0..n {
+                faces.push(crate::Face {
+                    vertices: vec![at(x, z), at(x, z + 1), at(x + 1, z + 1), at(x + 1, z)],
+                    uv: None,
+                    material: "Default".into(),
+                    smooth: false,
+                    part: None,
+                    material_label: None,
+                });
+            }
+        }
+        mesh.faces = faces.into();
+        let rows = vec![NormalRow::from(vec![Some(glam::DVec3::Y); 4]); n * n];
+        let a = &mut mesh.attributes;
+        a.corner_normals.insert("normal".into(), rows);
+        let uvs = (0..n * n)
+            .map(|i| vec![Some(glam::DVec2::new(i as f64, 0.25)); 4])
+            .collect();
+        mesh.uv_maps.insert("Texture".into(), uvs);
+        let mut scene = Scene::default();
+        scene.new_mesh().unwrap();
+        scene.items.last_mut().unwrap().mesh = mesh.into();
+        scene
+    }
+
+    /// A scene with a big mesh is saved with its lists as raw blocks
+    /// (version 94): smaller than the base64 form, no blob left in the
+    /// JSON, and it reads back the same from the file and from memory,
+    /// in both layouts.
+    #[test]
+    fn a_big_scene_is_saved_in_blocks_and_reads_back() {
+        let dir = folder("blocks");
+        let scene = grid_scene(40);
+        let (lines, tight) = (dir.join("lines.opscene"), dir.join("tight.opscene"));
+        save(&lines, &scene).unwrap();
+        assert!(save_unless_called_off(&tight, &scene, || true).unwrap());
+        for path in [&lines, &tight] {
+            let bytes = std::fs::read(path).unwrap();
+            let head = format!("{{\"format\":\"Operandi\",\"version\":{BLOCKS_VERSION},");
+            assert!(bytes.starts_with(head.as_bytes()));
+            assert!(bytes.ends_with(b"OPBLOCK1"));
+            assert!(!bytes.windows(7).any(|w| w == b"\"blobs\""));
+            assert!(bytes.len() < encode(&scene).unwrap().len());
+            assert_eq!(load(path).unwrap(), scene);
+            assert_eq!(decode(&bytes).unwrap(), scene);
+            // What looks at the head of a file finds a scene of this
+            // version, and no preset.
+            let header = destination_header(&bytes[..]).unwrap();
+            assert_eq!(
+                header,
+                (Some("Operandi".into()), Some(BLOCKS_VERSION.into()))
+            );
+            assert!(read_preset_header(path).unwrap_err().contains("scene file"));
+        }
+        // Saving over a scene kept in blocks is allowed (the destination
+        // check reads its head).
+        save(&lines, &scene).unwrap();
+        // The scene encoded in memory, and a small scene's file, stay
+        // plain JSON at their older number.
+        let plain: serde_json::Value = serde_json::from_slice(&encode(&scene).unwrap()).unwrap();
+        assert_eq!(plain["version"], PACKED_NORMALS_VERSION);
+        let small = dir.join("small.opscene");
+        save(&small, &cube_scene()).unwrap();
+        assert!(std::fs::read(&small).unwrap().starts_with(b"{\n"));
+    }
+
+    /// A file kept in blocks that was cut short or changed on disk is
+    /// refused with a message, whichever part was hit.
+    #[test]
+    fn a_damaged_block_file_is_refused() {
+        let dir = folder("damaged");
+        let path = dir.join("a.opscene");
+        save(&path, &grid_scene(40)).unwrap();
+        let whole = std::fs::read(&path).unwrap();
+        let json_at = u64::from_le_bytes(whole[whole.len() - 28..][..8].try_into().unwrap());
+        // A byte of a block, a byte of the JSON, and the foot's offsets.
+        for at in [200, json_at as usize + 40, whole.len() - 28] {
+            let mut bytes = whole.clone();
+            bytes[at] ^= 0x55;
+            std::fs::write(&path, &bytes).unwrap();
+            let said = load(&path).unwrap_err();
+            assert!(
+                said.contains("damaged") || said.contains("outside the file"),
+                "{at}: {said}"
+            );
+        }
+        // Cut short: the foot is gone, so it isn't a scene at all.
+        std::fs::write(&path, &whole[..whole.len() / 2]).unwrap();
+        assert!(load(&path).is_err());
+    }
+
+    /// A save in blocks that is called off part way stops, leaves the
+    /// earlier file alone and nothing else behind.
+    #[test]
+    fn a_block_save_called_off_leaves_the_earlier_file() {
+        let dir = folder("blocks-off");
+        let path = dir.join("a.opscene");
+        save(&path, &cube_scene()).unwrap();
+        let before = std::fs::read(&path).unwrap();
+        let asked = std::sync::atomic::AtomicU32::new(0);
+        // Yes before the save starts, no at its first piece.
+        let once = || asked.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < 1;
+        assert!(!save_unless_called_off(&path, &grid_scene(40), once).unwrap());
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+    }
+
+    /// A streamed save writes the bytes `encode` gives, so files keep
+    /// their shape.
+    #[test]
+    fn a_streamed_save_is_what_encode_gives() {
+        let dir = folder("same");
+        let scene = cube_scene();
+        let path = dir.join("a.opscene");
+        save(&path, &scene).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), encode(&scene).unwrap());
+        assert_eq!(load(&path).unwrap(), scene);
+    }
+
+    /// A scene with a big vertex normal map is written at version 93 with
+    /// the map packed and reads back the same; a small one keeps its
+    /// older number and its arrays. A file from a newer build says so,
+    /// whether or not this build can parse it.
+    #[test]
+    fn big_normal_maps_are_packed_at_version_93() {
+        let scene_of = grid_scene;
+        let big = scene_of(32);
+        assert!(crate::mesh_pack::packs(32 * 32));
+        let bytes = encode(&big).unwrap();
+        let doc: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(doc["version"], PACKED_NORMALS_VERSION);
+        assert_eq!(decode(&bytes).unwrap(), big);
+        let small = scene_of(2);
+        let doc: serde_json::Value = serde_json::from_slice(&encode(&small).unwrap()).unwrap();
+        assert!(doc["version"].as_u64().unwrap() < u64::from(PACKED_NORMALS_VERSION));
+        // The same file as the build before this one wrote it, arrays
+        // throughout, still opens.
+        let mut arrays = serde_json::to_value(scene_of(2)).unwrap();
+        let rows = serde_json::to_value(vec![vec![[0.0, 1.0, 0.0]; 4]; 4]).unwrap();
+        arrays["items"][0]["mesh"]["attributes"]["corner_normals"]["normal"] = rows;
+        assert_eq!(serde_json::from_value::<Scene>(arrays).unwrap(), small);
+        // A newer build's file: parseable or not, the message is the same.
+        let mut newer = serde_json::from_slice::<serde_json::Value>(&bytes).unwrap();
+        newer["version"] = (CURRENT_VERSION + 1).into();
+        let said = decode(&serde_json::to_vec(&newer).unwrap()).unwrap_err();
+        assert!(said.contains("saved by a newer Operandi"), "{said}");
+        newer["scene"]["a_field_from_the_future"] = 1.into();
+        let said = decode(&serde_json::to_vec(&newer).unwrap()).unwrap_err();
+        assert!(said.contains("saved by a newer Operandi"), "{said}");
+    }
+
+    /// The journal's tight layout is smaller and reads back the same.
+    #[test]
+    fn a_tight_save_is_smaller_and_reads_back() {
+        let dir = folder("tight");
+        let scene = cube_scene();
+        let (lines, tight) = (dir.join("lines.opscene"), dir.join("tight.opscene"));
+        save(&lines, &scene).unwrap();
+        assert!(save_unless_called_off(&tight, &scene, || true).unwrap());
+        let size = |p: &Path| std::fs::metadata(p).unwrap().len();
+        assert!(size(&tight) < size(&lines));
+        assert_eq!(load(&tight).unwrap(), scene);
+    }
+
+    /// Called off before it starts or part way: nothing written, no
+    /// temporary left, and an earlier file is kept.
+    #[test]
+    fn a_save_called_off_leaves_nothing_behind() {
+        let dir = folder("off");
+        let scene = cube_scene();
+        let path = dir.join("j.opscene");
+        assert!(!save_unless_called_off(&path, &scene, || false).unwrap());
+        let asked = std::cell::Cell::new(0);
+        let once = || asked.replace(asked.get() + 1) == 0;
+        assert!(!save_unless_called_off(&path, &scene, once).unwrap());
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
+        save(&path, &scene).unwrap();
+        let before = std::fs::read(&path).unwrap();
+        let asked = std::cell::Cell::new(0);
+        let once = || asked.replace(asked.get() + 1) == 0;
+        assert!(!save_unless_called_off(&path, &scene, once).unwrap());
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+    }
 }

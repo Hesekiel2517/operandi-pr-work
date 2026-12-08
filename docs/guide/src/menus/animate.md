@@ -44,8 +44,8 @@ The entries of the **Animate** menu, in order. A **▸** opens a submenu. Keys i
     - **Remove Path Position** · `operandi.rig.unconstrain kind:pathPosition`
     - **Remove Path Normal** · `operandi.rig.unconstrain kind:pathNormal`
 - **Hierarchy ▸**
-  - **Parent** · `operandi.rig.parent`
-  - **Unparent** · `operandi.rig.unparent`
+  - **Parent** (**Control+P**) · `operandi.rig.parent`
+  - **Unparent** (**Control+Shift+P**) · `operandi.rig.unparent`
   - **Insert** · `operandi.rig.insert`
   - **Extract** · `operandi.rig.extract`
   - **Add Parent** · `operandi.rig.dynamicParentAdd`

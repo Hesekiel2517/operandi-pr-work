@@ -28,7 +28,7 @@ fn last(e: &Editor) -> u64 {
 fn pick(e: &mut Editor, ids: &[u64]) {
     let (primary, earlier) = ids.split_last().unwrap();
     e.scene.select_item(Some(*primary));
-    e.scene.selection.also = earlier.to_vec();
+    e.scene.selection.also = earlier.to_vec().into();
 }
 
 /// An arm along X: shoulder at (-0.3,0,0), elbow at the origin, wrist at
@@ -593,6 +593,8 @@ fn mu21_push_fades_smoothly_and_never_past_reach() {
         radius: 0.1,
         end_radius: 0.5,
         fat: 1.5,
+        peak: muscle::PEAK_MIDDLE,
+        collide: false,
     };
     let mut before = f64::MAX;
     for i in 0..=40 {
@@ -1380,7 +1382,7 @@ fn fatness_of(e: &Editor, name: &str) -> f64 {
     muscle_row(&query(e), name)["fatness"].as_f64().unwrap()
 }
 
-const BODY: [&str; 8] = [
+const BODY: [&str; 15] = [
     "Bicep",
     "Tricep",
     "Forearm_Top",
@@ -1389,7 +1391,18 @@ const BODY: [&str; 8] = [
     "Thigh_Back",
     "Calf",
     "Pectoral",
+    // MU-100 (stage 3).
+    "Deltoid",
+    "Trapezius",
+    "Lat",
+    "Glute",
+    "Abs",
+    "Neck",
+    "Jaw",
 ];
+
+/// Both sides of every muscle in [`BODY`].
+const BODY_COUNT: usize = 2 * BODY.len();
 
 #[test]
 fn mu80_add_body_muscles_on_a_bound_acs3_biped() {
@@ -1402,7 +1415,7 @@ fn mu80_add_body_muscles_on_a_bound_acs3_biped() {
     );
     assert_eq!(e.history.undo.len(), steps + 1, "one undo step");
     let q = query(&e);
-    assert_eq!(q["muscles"].as_array().unwrap().len(), 16);
+    assert_eq!(q["muscles"].as_array().unwrap().len(), BODY_COUNT);
     // MU-81: all in the rig's Muscles group, all pushing the bound mesh.
     let group = e
         .scene
@@ -1417,9 +1430,12 @@ fn mu80_add_body_muscles_on_a_bound_acs3_biped() {
         .iter()
         .filter(|i| i.parent == Some(group) && muscle::is_muscle(i))
         .count();
-    assert_eq!(in_group, 16);
+    assert_eq!(in_group, BODY_COUNT);
     assert_eq!(q["skins"][0]["item"], mesh);
-    assert_eq!(q["skins"][0]["muscles"].as_array().unwrap().len(), 16);
+    assert_eq!(
+        q["skins"][0]["muscles"].as_array().unwrap().len(),
+        BODY_COUNT
+    );
     for name in BODY {
         let (l, r) = (
             muscle_row(&q, &format!("{name}_L")),
@@ -1443,6 +1459,8 @@ fn mu80_add_body_muscles_on_a_bound_acs3_biped() {
             "{name} is off the middle"
         );
         near(l["fatness"].as_f64().unwrap(), 1.);
+        // MU-110: a rig's muscles collide.
+        assert_eq!(l["values"]["collide"], true, "{name}");
         // A sensible muscle: longer than it is fat.
         let length = point(&l["start"]).distance(point(&l["end"]));
         let radius = l["values"]["radius"].as_f64().unwrap();
@@ -1483,6 +1501,14 @@ fn mu80_add_body_muscles_on_a_bound_acs3_biped() {
         ("leg.L.shin", "Thigh_Front_L"),
         ("leg.L.foot", "Calf_L"),
         ("arm.L.arm", "Pectoral_L"),
+        // MU-103 (stage 3).
+        ("arm.L.arm", "Deltoid_L"),
+        ("shoulder.L.base", "Trapezius_L"),
+        ("arm.L.arm", "Lat_L"),
+        ("leg.L.thigh", "Glute_L"),
+        ("spine.C.chest", "Abs_L"),
+        ("head.C.base", "Neck_L"),
+        ("jaw.C.main", "Jaw_L"),
     ] {
         let (fat, ..) = most(&mut e, role, name);
         assert!(fat > 1.025, "{name} only reaches {fat} when {role} turns");
@@ -1551,7 +1577,7 @@ fn mu81_body_muscles_add_only_what_is_missing() {
         .filter(|i| muscle::is_muscle(i))
         .map(|i| (i.name.clone(), i.id))
         .collect();
-    assert_eq!(all.len(), 16);
+    assert_eq!(all.len(), BODY_COUNT);
     // The arm muscles are the ones that were there, not doubles.
     for arm in &arms {
         assert_eq!(all.iter().filter(|m| m.0 == arm.0).count(), 1);
@@ -1559,7 +1585,7 @@ fn mu81_body_muscles_add_only_what_is_missing() {
     }
     assert_eq!(
         query(&e)["skins"][0]["muscles"].as_array().unwrap().len(),
-        16
+        BODY_COUNT
     );
     // Needs an ACS3 Biped with its skeleton.
     let mut bare = Editor::default();
@@ -2052,7 +2078,7 @@ fn mu83_build_the_body_demo_scene() {
         .filter(|i| muscle::is_muscle(i))
         .map(|i| i.id)
         .collect();
-    assert_eq!(muscles.len(), 16);
+    assert_eq!(muscles.len(), BODY_COUNT);
     for &m in &muscles {
         set(
             &mut e,
@@ -2189,4 +2215,180 @@ fn mu83_demo_speed_probe() {
         ms(&play),
         ms(&drag)
     );
+}
+
+// ------------------------------------------------- stage 3: Peak (part C)
+
+#[test]
+fn mu120_peak_moves_the_fattest_part_and_old_scenes_keep_the_middle() {
+    let (mut a, m) = arm_with_muscle();
+    assert_eq!(values(&a.e, m).peak, muscle::PEAK_MIDDLE);
+    set(&mut a.e, m, MUSCLE_OP, json!({"peak": 0.75}));
+    let mesh = shown(&a.e, m);
+    // Ring 9 of 12 is three quarters of the way along: now the fattest.
+    near(ring_radius(&mesh, 12, 9), 0.035);
+    for ring in (1..=11).filter(|r| *r != 9) {
+        assert!(
+            ring_radius(&mesh, 12, ring) < 0.035,
+            "ring {ring} is as fat as the peak"
+        );
+    }
+    // The belly runs up to the peak and down again.
+    assert!(ring_radius(&mesh, 12, 3) < ring_radius(&mesh, 12, 6));
+    assert!(ring_radius(&mesh, 12, 6) < ring_radius(&mesh, 12, 9));
+    assert!(ring_radius(&mesh, 12, 11) < ring_radius(&mesh, 12, 10));
+    // Out of range is refused.
+    let mut too_far = serde_json::to_value(values(&a.e, m)).unwrap();
+    too_far["peak"] = 0.95.into();
+    assert!(muscle::parse_muscle(&too_far).is_err());
+    // A Muscle step saved before Peak and Collide reads as the middle,
+    // not colliding (MU-110, MU-120).
+    let mut old = serde_json::to_value(MuscleValues::default()).unwrap();
+    old.as_object_mut().unwrap().remove("peak");
+    old.as_object_mut().unwrap().remove("collide");
+    let read = muscle::parse_muscle(&old).unwrap();
+    assert_eq!(read, MuscleValues::default());
+    assert!(!read.collide);
+}
+
+#[test]
+fn mu121_the_skin_swells_most_over_the_peak() {
+    let (mut a, m) = arm_with_muscle();
+    // Inside the muscle, three quarters of the way along.
+    let at = DVec3::new(0.15, 0.015, 0.);
+    let skin_id = skin_mesh(&mut a, &[at], false);
+    pick(&mut a.e, &[m, skin_id]);
+    ok(&mut a.e, "operandi.muscle.attach");
+    set(&mut a.e, m, MUSCLE_OP, json!({"tension": 0.4}));
+    let middle_peak = shown(&a.e, skin_id).vertices[P].y - at.y;
+    set(&mut a.e, m, MUSCLE_OP, json!({"peak": 0.75}));
+    let there = shown(&a.e, skin_id).vertices[P].y - at.y;
+    // The whole gain of the peak's radius, more than before.
+    near(there, 0.035 * 0.4);
+    assert!(there > middle_peak + 1e-4, "{there} vs {middle_peak}");
+}
+
+// --------------------------------------------- stage 3: collisions (part B)
+
+/// A second muscle on the arm, parallel to the first and `above` it,
+/// between two locators of its own.
+fn second_muscle(a: &mut Arm, above: f64) -> u64 {
+    a.e.scene.select_item(None);
+    ok(&mut a.e, "operandi.muscle.add");
+    let m = last(&a.e);
+    let v = values(&a.e, m);
+    for (end, x) in [(v.start, -0.3), (v.end, 0.3)] {
+        a.e.scene.item_mut(end).unwrap().transform.translation = DVec3::new(x, above, 0.);
+    }
+    ok(&mut a.e, &format!("operandi.muscle.setRest items:{m}"));
+    m
+}
+
+fn highest(mesh: &Mesh) -> f64 {
+    mesh.vertices.iter().map(|p| p.y).fold(f64::MIN, f64::max)
+}
+
+fn lowest(mesh: &Mesh) -> f64 {
+    mesh.vertices.iter().map(|p| p.y).fold(f64::MAX, f64::min)
+}
+
+#[test]
+fn mu110_mu111_colliding_muscles_flatten_and_meet_halfway() {
+    let (mut a, m) = arm_with_muscle();
+    let second = second_muscle(&mut a, 0.05);
+    // MU-110: Add Muscle leaves Collide off; they pass through.
+    assert!(!values(&a.e, m).collide);
+    near(highest(&shown(&a.e, m)), 0.035);
+    near(lowest(&shown(&a.e, second)), 0.05 - 0.035);
+    // One on is not enough: it needs another colliding muscle.
+    set(&mut a.e, m, MUSCLE_OP, json!({"collide": true}));
+    near(highest(&shown(&a.e, m)), 0.035);
+    // Both on: they meet about halfway between their centre lines.
+    set(&mut a.e, second, MUSCLE_OP, json!({"collide": true}));
+    // (The points straight up and down meet exactly halfway; the ones
+    // beside them are pushed a little sideways too, so stay a touch
+    // higher or lower.)
+    let (low, high) = (shown(&a.e, m), shown(&a.e, second));
+    assert!((highest(&low) - 0.025).abs() < 0.003, "{}", highest(&low));
+    assert!((lowest(&high) - 0.025).abs() < 0.003, "{}", lowest(&high));
+    // Only where they touch: the undersides are as they were.
+    near(lowest(&low), -0.035);
+    near(highest(&high), 0.05 + 0.035);
+    // MU-113: worked out from where they are, so moving one away
+    // undoes it.
+    let v = values(&a.e, second);
+    for end in [v.start, v.end] {
+        a.e.scene.item_mut(end).unwrap().transform.translation.y = 0.5;
+    }
+    near(highest(&shown(&a.e, m)), 0.035);
+}
+
+#[test]
+fn mu111_a_muscle_is_never_flattened_past_its_middle() {
+    let thin = Shape {
+        a: DVec3::new(-1., 0., 0.),
+        b: DVec3::new(1., 0., 0.),
+        radius: 0.05,
+        end_radius: 1.,
+        fat: 1.,
+        peak: muscle::PEAK_MIDDLE,
+        collide: true,
+    };
+    // A much fatter muscle whose middle is under the thin one's: it
+    // pushes the thin one's underside up, towards its own middle.
+    let fat = Shape {
+        a: DVec3::new(-1., -0.3, 0.),
+        b: DVec3::new(1., -0.3, 0.),
+        radius: 0.6,
+        end_radius: 1.,
+        ..thin
+    };
+    let before = vec![DVec3::new(0., -0.05, 0.), DVec3::new(0.5, -0.04, 0.03)];
+    let mut after = before.clone();
+    muscle::collide::flatten(&mut after, &thin, &[fat]);
+    for (b, p) in before.iter().zip(&after) {
+        assert!(p.y > b.y, "{b} wasn't pushed up: {p}");
+        // Still below the middle: (y, z) points the same way as before.
+        let (was, now) = (DVec3::new(0., b.y, b.z), DVec3::new(0., p.y, p.z));
+        assert!(was.dot(now) > 0., "{b} went past the middle to {p}");
+    }
+}
+
+#[test]
+fn mu112_colliding_muscles_push_the_skin_once() {
+    let (mut a, m) = arm_with_muscle();
+    pick(&mut a.e, &[a.shoulder, a.wrist]);
+    ok(&mut a.e, "operandi.muscle.add");
+    let second = last(&a.e);
+    let skin_id = skin_mesh(&mut a, &[DVec3::new(0., 0.02, 0.)], false);
+    ok(
+        &mut a.e,
+        &format!("operandi.muscle.attach item:{skin_id} muscles:{m},{second}"),
+    );
+    set(
+        &mut a.e,
+        m,
+        MUSCLE_OP,
+        json!({"tension": 0.4, "collide": true}),
+    );
+    set(&mut a.e, second, MUSCLE_OP, json!({"tension": 0.2}));
+    // One colliding, one not: they still add up (MU-21).
+    near(shown(&a.e, skin_id).vertices[P].y, 0.02 + 0.035 * 0.6);
+    // Both colliding: the stronger push alone.
+    set(&mut a.e, second, MUSCLE_OP, json!({"collide": true}));
+    near(shown(&a.e, skin_id).vertices[P].y, 0.02 + 0.035 * 0.4);
+}
+
+#[test]
+fn mu112_strongest_wins_keeps_each_direction_once() {
+    use muscle::collide::strongest_wins;
+    let up = DVec3::new(0., 0.01, 0.);
+    // Same way: the longer one.
+    assert!(strongest_wins(vec![up, up * 2.]).distance(up * 2.) < 1e-12);
+    // Square to each other: both, since neither pushes the other's way.
+    let side = DVec3::new(0.01, 0., 0.);
+    assert!(strongest_wins(vec![up, side]).distance(up + side) < 1e-12);
+    // Opposite ways: they cancel as far as the weaker goes.
+    assert!(strongest_wins(vec![up * 2., -up]).distance(up) < 1e-12);
+    assert_eq!(strongest_wins(Vec::new()), DVec3::ZERO);
 }

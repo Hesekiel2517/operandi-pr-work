@@ -1,5 +1,6 @@
 //! Polygon Bevel's intrinsic contour construction. Widget frames never enter
 //! this module. Every candidate is built from an immutable stage source.
+use crate::polygon::{Boundary, Region};
 use crate::topology::edge_key;
 use crate::{Mesh, Result};
 use glam::{DVec2, DVec3};
@@ -351,38 +352,8 @@ fn bevel_draft(
     placer: Option<&dyn RingPlacer>,
 ) -> Result<BevelDraft> {
     source.require_surface_elements()?;
-    let mut validation_error = None;
-    if [
-        shift,
-        inset,
-        p.shift_range,
-        p.inset_range,
-        p.max_angle,
-        p.weld_range,
-    ]
-    .iter()
-    .any(|x| !x.is_finite())
-        || p.weld_range < 0.
-        || p.segments == 0
-        || p.segments > 4096
-        || p.material.len() > 1_048_576
-    {
-        return Err(
-            "Bevel requires finite distances/angle, nonnegative Weld Range and 1..4096 Segments (operation budget)".into(),
-        );
-    }
-    let profile_samples = profile
-        .map(|shape| crate::bevel_samples(shape, p))
-        .transpose()?;
-    let samples = if let Some(placer) = placer {
-        placer.rings().iter().map(|&t| DVec2::splat(t)).collect()
-    } else {
-        profile_samples.unwrap_or_else(|| {
-            (1..=p.segments)
-                .map(|k| DVec2::splat(k as f64 / p.segments as f64))
-                .collect()
-        })
-    };
+    check_amounts(shift, inset, p)?;
+    let samples = ring_samples(p, profile, placer)?;
     let divisions = samples.len() as u32;
     if weights.is_some_and(|w| {
         w.len() != source.vertices.len() || w.iter().any(|v| !v.is_finite() || *v < 0. || *v > 1.)
@@ -392,14 +363,252 @@ fn bevel_draft(
     // GitHub #85: grouped, a whole closed surface is one region with no
     // border; its points only shift (the box grows in every direction).
     let regions = source.polygon_regions_allowing_closed(selected, grouped)?;
-    if p.auto_weld
+    check_regions(
+        source,
+        selected,
+        &regions,
+        divisions,
+        p.auto_weld,
+        placer.is_some(),
+    )?;
+    let zero = shift == 0. && inset == 0. && p.shift_range == 0. && p.inset_range == 0.;
+    if zero && !build_zero {
+        return Ok(BevelDraft {
+            mesh: source.clone(),
+            selected: selected.to_vec(),
+            validation_error: None,
+        });
+    }
+    let incidence = source.edge_counts();
+    let mut build = BevelBuild::start(source, selected);
+    let ask = BevelAsk {
+        source,
+        selected,
+        inset,
+        grouped,
+        p,
+        weights,
+        profile,
+        placer,
+        shift,
+        samples: &samples,
+        incidence: &incidence,
+    };
+    let skin_vertices = if p.thicken {
+        add_skin_points(
+            ask,
+            &incidence,
+            &mut build.out,
+            &mut build.origins,
+            &mut build.levels,
+        )
+    } else {
+        BTreeMap::new()
+    };
+    let total_boundary: usize = regions
+        .iter()
+        .filter(|r| {
+            grouped || weights.is_none_or(|w| r.vertices.iter().all(|&v| w[v as usize] > 0.))
+        })
+        .map(|r| r.boundary.len())
+        .sum();
+    for (region_index, region) in regions.iter().enumerate() {
+        if let Some(placer) = placer {
+            if placer.skip(region_index) {
+                continue;
+            }
+            for &f in &region.faces {
+                build.cap_regions.insert(f, region_index);
+            }
+        }
+        bevel_region(
+            ask,
+            region,
+            region_index,
+            total_boundary,
+            &skin_vertices,
+            &mut build,
+        )?;
+    }
+    let BevelBuild {
+        mut out,
+        mut descendants,
+        levels,
+        uv_offsets,
+        origins,
+        donors,
+        bands,
+        band_corners,
+        weld_edge_donors,
+        welded_uv_owners,
+        owners,
+        collapsed_caps,
+        cap_regions,
+        mut validation_error,
+        ..
+    } = build;
+    let (uv_donors, uv_origins) = uv_ownership(source, &out, &donors, &origins, &welded_uv_owners);
+    transfer(
+        source,
+        &mut out,
+        &origins,
+        &uv_origins,
+        &donors,
+        &uv_donors,
+        &owners,
+    )?;
+    if p.uvs == BevelUvs::Connected {
+        connected_uvs(ask, &mut out, &uv_donors, &uv_origins, &levels, &uv_offsets);
+    } else {
+        strip_uvs(ask, &mut out, &bands, &band_corners, divisions)?;
+    }
+    check_caps(
+        ask,
+        &mut out,
+        &collapsed_caps,
+        &cap_regions,
+        &mut validation_error,
+    );
+    check_bands(ask, zero, &mut out, &mut validation_error);
+    renumber_uv_records(source, &mut out, &uv_donors)?;
+    carry_creases(source, &mut out, &origins, p.auto_weld, weld_edge_donors)?;
+    if !collapsed_caps.is_empty() {
+        out.remove_faces(&collapsed_caps)?;
+        let removed_before = |f: u32| collapsed_caps.range(..f as usize).count() as u32;
+        descendants = descendants
+            .into_iter()
+            .filter(|&f| !collapsed_caps.contains(&(f as usize)))
+            .map(|f| f - removed_before(f))
+            .collect();
+    }
+    record_edge_uses(&mut out);
+    // PB-G-01/03: the reference puts multi-face caps into the selected slots
+    // in reverse order. Operandi keeps each cap in its own polygon's slot:
+    // live identity and attribute correspondence rely on it (deliberate
+    // departure, see SPECIFICATION_QUESTIONS.md, Polygon Bevel).
+    Ok(BevelDraft {
+        mesh: out,
+        selected: descendants,
+        validation_error,
+    })
+}
+
+/// What a Bevel was asked to do: `bevel_draft`'s arguments, handed on to
+/// its steps.
+#[derive(Clone, Copy)]
+struct BevelAsk<'a> {
+    source: &'a Mesh,
+    selected: &'a [u32],
+    inset: f64,
+    grouped: bool,
+    p: &'a BevelOptions,
+    weights: Option<&'a [f64]>,
+    profile: Option<&'a crate::Profile>,
+    placer: Option<&'a dyn RingPlacer>,
+    shift: f64,
+    /// One (inset, shift) share per ring.
+    samples: &'a [DVec2],
+    incidence: &'a crate::topology_cache::EdgeCounts,
+}
+
+/// What a Bevel has built so far: the output mesh and the bookkeeping that
+/// ties every new point, corner and polygon back to the source.
+struct BevelBuild {
+    out: Mesh,
+    /// The selected polygons' descendants (the caps, and Thicken's skins).
+    descendants: Vec<u32>,
+    /// Per output point: how far along the inset it sits (Connected UVs).
+    levels: Vec<f64>,
+    /// Per map and source corner: the UV move a full inset gives it.
+    uv_offsets: BTreeMap<(String, usize, usize), DVec2>,
+    /// Per output point: the source point it came from.
+    origins: Vec<u32>,
+    /// Per output polygon corner: the source (polygon, corner) it copies.
+    donors: Vec<Vec<(usize, usize)>>,
+    bands: Vec<Band>,
+    /// Per wall polygon: which of its four built corners survived.
+    band_corners: BTreeMap<usize, Vec<usize>>,
+    weld_edge_donors: BTreeMap<(u32, u32), BTreeSet<(u32, u32)>>,
+    /// Auto Weld: the source corner a merged point takes its UV from.
+    welded_uv_owners: BTreeMap<u32, (usize, usize)>,
+    /// Per output polygon: the source polygon it belongs to.
+    owners: Vec<usize>,
+    /// Caps whose corners all welded together; removed at the end.
+    collapsed_caps: BTreeSet<usize>,
+    /// Square Corner points already made, by source point and position.
+    square_cache: BTreeMap<(u32, [u64; 3]), u32>,
+    /// Boundary edges of the regions built so far (strip UV ordinals).
+    boundary_offset: usize,
+    /// Which placed region each cap belongs to (the fold check).
+    cap_regions: BTreeMap<usize, usize>,
+    /// The first problem found that refuses the result.
+    validation_error: Option<String>,
+}
+
+impl BevelBuild {
+    /// The build before any region: the source mesh, every point, corner
+    /// and polygon its own donor.
+    fn start(source: &Mesh, selected: &[u32]) -> Self {
+        Self {
+            out: source.clone(),
+            descendants: selected.to_vec(),
+            // Each output vertex/corner has an explicit source donor, even for bands.
+            levels: vec![0.; source.vertices.len()],
+            uv_offsets: BTreeMap::new(),
+            origins: (0..source.vertices.len() as u32).collect(),
+            donors: source
+                .faces
+                .iter()
+                .enumerate()
+                .map(|(f, x)| (0..x.vertices.len()).map(|c| (f, c)).collect())
+                .collect(),
+            bands: Vec::new(),
+            band_corners: BTreeMap::new(),
+            weld_edge_donors: BTreeMap::new(),
+            welded_uv_owners: BTreeMap::new(),
+            owners: (0..source.faces.len()).collect(),
+            collapsed_caps: BTreeSet::new(),
+            square_cache: BTreeMap::new(),
+            boundary_offset: 0,
+            cap_regions: BTreeMap::new(),
+            validation_error: None,
+        }
+    }
+}
+
+/// One wall polygon of a band: its index in the output, its place along
+/// the boundary (ordinal of count), its ring level, and whether it closes
+/// the contour.
+type Band = (usize, usize, usize, u32, bool);
+
+/// The most Segments a Bevel builds (the operation budget; the error text
+/// names the same limit).
+const MAX_SEGMENTS: u32 = 4096;
+/// The longest material name Bevel accepts, in bytes (1 MiB).
+const MAX_MATERIAL_NAME_BYTES: usize = 1_048_576;
+
+/// The most cap corners (polygon corners times rings) an Auto Weld checks;
+/// the error text names the same limit.
+const MAX_WELD_CHECK_CORNERS: usize = 8_000_000;
+
+/// Refuse a Bevel whose regions are too big to build or whose map data it
+/// can't carry.
+fn check_regions(
+    source: &Mesh,
+    selected: &[u32],
+    regions: &[Region],
+    divisions: u32,
+    auto_weld: bool,
+    placed: bool,
+) -> Result<()> {
+    if auto_weld
         && regions
             .iter()
             .flat_map(|r| r.faces.iter())
             .map(|&f| source.faces[f].vertices.len())
             .sum::<usize>()
             .saturating_mul(divisions as usize)
-            > 8_000_000
+            > MAX_WELD_CHECK_CORNERS
     {
         return Err("Bevel weld exceeds 8 million cap-validation corner budget".into());
     }
@@ -413,13 +622,69 @@ fn bevel_draft(
     // Twist Bevel (a placer) they ride along (TwistBevel notes, 2026-11-25):
     // each new point copies its source point's values, each new corner its
     // donor corner's.
-    if placer.is_none()
+    if !placed
         && (!source.attributes.typed_maps.is_empty()
             || !source.attributes.relative_morphs.is_empty())
     {
         // Spec: BV-Q04
         return Err("Bevel can't keep some of this mesh's map data; nothing changed".into());
     }
+    check_bevel_budget(source, regions, divisions)
+}
+
+/// Refuse amounts no Bevel can use.
+fn check_amounts(shift: f64, inset: f64, p: &BevelOptions) -> Result<()> {
+    if [
+        shift,
+        inset,
+        p.shift_range,
+        p.inset_range,
+        p.max_angle,
+        p.weld_range,
+    ]
+    .iter()
+    .any(|x| !x.is_finite())
+        || p.weld_range < 0.
+        || p.segments == 0
+        || p.segments > MAX_SEGMENTS
+        || p.material.len() > MAX_MATERIAL_NAME_BYTES
+    {
+        return Err(
+            "Bevel requires finite distances/angle, nonnegative Weld Range and 1..4096 Segments (operation budget)".into(),
+        );
+    }
+    Ok(())
+}
+
+/// Where each ring sits between the source boundary and the cap, as
+/// (inset share, shift share): the placer's rings, the profile's samples,
+/// or even steps.
+fn ring_samples(
+    p: &BevelOptions,
+    profile: Option<&crate::Profile>,
+    placer: Option<&dyn RingPlacer>,
+) -> Result<Vec<DVec2>> {
+    let profile_samples = profile
+        .map(|shape| crate::bevel_samples(shape, p))
+        .transpose()?;
+    let samples = if let Some(placer) = placer {
+        placer.rings().iter().map(|&t| DVec2::splat(t)).collect()
+    } else {
+        profile_samples.unwrap_or_else(|| {
+            (1..=p.segments)
+                .map(|k| DVec2::splat(k as f64 / p.segments as f64))
+                .collect()
+        })
+    };
+    Ok(samples)
+}
+
+/// Refuse a Bevel that would generate more geometry than the budget allows.
+fn check_bevel_budget(
+    source: &Mesh,
+    regions: &[crate::polygon::Region],
+    divisions: u32,
+) -> Result<()> {
     let estimate: usize = regions
         .iter()
         .map(|r| r.boundary.len().saturating_mul(divisions as usize + 3))
@@ -437,34 +702,25 @@ fn bevel_draft(
         estimate.saturating_mul(4).saturating_mul(attribute_maps),
         source.vertices.len(),
     )?;
-    let zero = shift == 0. && inset == 0. && p.shift_range == 0. && p.inset_range == 0.;
-    if zero && !build_zero {
-        return Ok(BevelDraft {
-            mesh: source.clone(),
-            selected: selected.to_vec(),
-            validation_error: None,
-        });
-    }
-    let incidence = source.edge_counts();
-    let mut out = source.clone();
-    let mut descendants = selected.to_vec();
-    // Each output vertex/corner has an explicit source donor, even for bands.
-    let mut levels = vec![0.; source.vertices.len()];
-    let mut uv_offsets: BTreeMap<(String, usize, usize), DVec2> = BTreeMap::new();
-    let mut origins: Vec<u32> = (0..source.vertices.len() as u32).collect();
-    let mut donors: Vec<Vec<(usize, usize)>> = source
-        .faces
-        .iter()
-        .enumerate()
-        .map(|(f, x)| (0..x.vertices.len()).map(|c| (f, c)).collect())
-        .collect();
-    let mut bands = Vec::new();
-    let mut band_corners = BTreeMap::new();
-    let mut weld_edge_donors: BTreeMap<(u32, u32), BTreeSet<(u32, u32)>> = BTreeMap::new();
-    let mut welded_uv_owners: BTreeMap<u32, (usize, usize)> = BTreeMap::new();
-    let mut owners: Vec<usize> = (0..source.faces.len()).collect();
+    Ok(())
+}
+
+/// Thicken: every point whose polygons are all selected, and that is not on
+/// an open border, gets a twin for the inner skin. Returns source point to twin.
+fn add_skin_points(
+    ask: BevelAsk,
+    incidence: &crate::topology_cache::EdgeCounts,
+    out: &mut Mesh,
+    origins: &mut Vec<u32>,
+    levels: &mut Vec<f64>,
+) -> BTreeMap<u32, u32> {
+    let BevelAsk {
+        source,
+        selected,
+        p,
+        ..
+    } = ask;
     let mut skin_vertices = BTreeMap::new();
-    let mut collapsed_caps: BTreeSet<usize> = BTreeSet::new();
     if p.thicken {
         // Per point: its polygons, and whether it is on an open border.
         let mut point_faces = vec![Vec::new(); source.vertices.len()];
@@ -494,731 +750,1135 @@ fn bevel_draft(
             }
         }
     }
-    let mut square_cache = BTreeMap::new();
-    let total_boundary: usize = regions
-        .iter()
-        .filter(|r| {
-            grouped || weights.is_none_or(|w| r.vertices.iter().all(|&v| w[v as usize] > 0.))
-        })
-        .map(|r| r.boundary.len())
-        .sum();
-    let mut boundary_offset = 0;
-    // Which placed region each cap belongs to (the fold check below).
-    let mut cap_regions: BTreeMap<usize, usize> = BTreeMap::new();
-    for (region_index, region) in regions.into_iter().enumerate() {
-        if let Some(placer) = placer {
-            if placer.skip(region_index) {
-                continue;
-            }
-            for &f in &region.faces {
-                cap_regions.insert(f, region_index);
-            }
-        }
-        let point_weights: BTreeMap<_, _> = region
-            .vertices
-            .iter()
-            .map(|&v| (v, weights.map_or(1., |w| w[v as usize])))
-            .collect();
-        if !grouped && point_weights.values().any(|&w| w == 0.) {
-            continue;
-        }
-        let mean_weight = point_weights.values().sum::<f64>() / point_weights.len() as f64;
-        let identity = if grouped {
-            0
-        } else {
-            region.faces[0] as u64 + 1
-        };
-        let amount_shift = shift + p.shift_range * variation(identity, 0x74a92315);
-        let amount_inset = profile
-            .filter(|_| p.keep_aspect)
-            .map_or(inset, |shape| shift * crate::bevel_aspect(shape))
-            + p.inset_range * variation(identity, 0xa2e9587f);
-        let sign = if p.edges == BevelEdges::Outer {
-            -1.
-        } else {
-            1.
-        };
-        let incoming: BTreeMap<_, _> = region.boundary.iter().map(|e| (e.b, e)).collect();
-        let outgoing: BTreeMap<_, _> = region.boundary.iter().map(|e| (e.a, e)).collect();
-        let mut moves = BTreeMap::new();
-        let mut corners = BTreeMap::new();
-        let mut incoming_sides = BTreeMap::new();
-        let mut open_vertices = BTreeSet::new();
-        for e in &region.boundary {
-            if p.open_boundary && incidence[&edge_key(e.a, e.b)] == 1 {
-                open_vertices.insert(e.a);
-                open_vertices.insert(e.b);
-            }
-        }
-        for &v in &region.vertices {
-            let mut incident: Vec<_> = region
-                .faces
-                .iter()
-                .filter(|&&f| source.faces[f].vertices.contains(&v))
-                .map(|&f| {
-                    let n = source.normal(f);
-                    (
-                        n,
-                        if p.max_angle <= 0. {
-                            zero_angle_normal(source, f, n)
-                        } else {
-                            n
-                        },
-                    )
-                })
-                .collect();
-            incident.sort_by(|a, b| {
-                a.0.x
-                    .total_cmp(&b.0.x)
-                    .then(a.0.y.total_cmp(&b.0.y))
-                    .then(a.0.z.total_cmp(&b.0.z))
-            });
-            let ns: Vec<_> = incident.iter().map(|x| x.0).collect();
-            let angular: Vec<_> = incident.iter().map(|x| x.1).collect();
-            let chart = unit(ns.iter().copied().sum())?;
-            let mut direction = normal_response(&ns, &angular, p.max_angle)?;
-            if p.use_normal_map {
-                if source.attributes.corner_normals.len() > 1
-                    && source.attributes.normal_map_order.is_empty()
-                {
-                    return Err(
-                        // Spec: BV-Q04
-                        "Bevel can't handle this normal map; nothing changed".into(),
-                    );
-                }
-                let owner = source
-                    .attributes
-                    .normal_map_order
-                    .first()
-                    .and_then(|n| source.attributes.corner_normals.get(n))
-                    .or_else(|| source.attributes.corner_normals.values().next());
-                if let Some(map) = owner {
-                    let supplied: Vec<_> = region
-                        .faces
-                        .iter()
-                        .flat_map(|&f| {
-                            source.faces[f]
-                                .vertices
-                                .iter()
-                                .enumerate()
-                                .filter(move |&(_, x)| *x == v)
-                                .filter_map(move |(c, _)| {
-                                    map[f][c].filter(|n| n.length_squared() > 1e-24)
-                                })
-                        })
-                        .collect();
-                    if let Some(&n) = supplied.first() {
-                        if supplied.iter().any(|m| m.distance_squared(n) > 1e-16) {
-                            // Spec: BV-Q04
-                            return Err("Bevel: conflicting normal directions at a corner".into());
-                        }
-                        direction = unit(n)?;
-                    }
-                }
-            }
-            let mut offset = DVec3::ZERO;
-            if let Some(e) = outgoing.get(&v) {
-                let prev = incoming[&v].a;
-                let point = source.vertices[v as usize];
-                let before = point - source.vertices[prev as usize];
-                let after = source.vertices[e.b as usize] - point;
-                // Local contour frame retains the original cap depth. At smooth
-                // boundary vertices the two projected edges share that frame.
-                let project = |d: DVec3| d - chart * d.dot(chart);
-                let a = if p.open_boundary && incidence[&edge_key(prev, v)] == 1 {
-                    DVec3::ZERO
-                } else {
-                    chart.cross(unit(project(before))?)
-                };
-                let b = if p.open_boundary && incidence[&edge_key(v, e.b)] == 1 {
-                    DVec3::ZERO
-                } else {
-                    chart.cross(unit(project(after))?)
-                };
-                incoming_sides.insert(v, if a.length_squared() > 1e-20 { a } else { b });
-                let denominator = 1. + a.dot(b);
-                if denominator < 1e-12 {
-                    return Err("Bevel boundary folds back on itself".into());
-                }
-                offset = (a + b) / denominator;
-                if !p.offset_even {
-                    offset = unit(offset)?;
-                }
-                if p.edge_rail && grouped {
-                    let mut rails: Vec<_> = region
-                        .faces
-                        .iter()
-                        .flat_map(|&f| {
-                            let vs = &source.faces[f].vertices;
-                            vs.iter()
-                                .enumerate()
-                                .filter(move |&(_, x)| *x == v)
-                                .flat_map(move |(c, _)| {
-                                    [vs[(c + 1) % vs.len()], vs[(c + vs.len() - 1) % vs.len()]]
-                                })
-                        })
-                        .filter(|&x| x != prev && x != e.b)
-                        .map(|x| unit(source.vertices[x as usize] - point))
-                        .collect::<Result<Vec<_>>>()?;
-                    let target = unit(offset)?;
-                    let tangent = unit(project(after))?;
-                    rails.sort_by(|a, b| {
-                        b.dot(target)
-                            .total_cmp(&a.dot(target))
-                            .then_with(|| b.dot(tangent).total_cmp(&a.dot(tangent)))
-                    });
-                    if let Some(&rail) = rails.first() {
-                        offset = rail;
-                    }
-                }
-                // Square detail belongs only to boundary corners incident to
-                // one selected face. Smooth/shared junctions remain connected.
-                if p.square && ns.len() == 1 && before.cross(after).dot(chart) > 1e-12 {
-                    corners.insert(v, (unit(-before)?, unit(after)?));
-                }
-            }
+    skin_vertices
+}
 
-            let w = if !grouped && p.falloff == BevelFalloff::Averaged {
-                mean_weight
-            } else {
-                point_weights[&v]
-            };
-            moves.insert(
-                v,
-                (
-                    direction * (sign * amount_shift * if p.falloff_shift { w } else { 1. }),
-                    offset * (sign * amount_inset * if p.falloff_inset { w } else { 1. }),
-                ),
-            );
-        }
-        // Twist Bevel's Even Interior and Stop Before Fold (both off by
-        // default) adjust the inset part of the moves: each placed ring's
-        // inset is its unit offset times the ring's inset.
-        if p.even_interior && !p.auto_weld && !p.edge_rail {
-            even_interior(source, &region, &mut moves);
-        }
-        let fold_share = if p.stop_at_fold && amount_inset != 0. {
-            let rows: Vec<f64> = if let Some(placer) = placer {
-                (1..=divisions)
-                    .map(|level| placer.inset(region_index, level))
-                    .collect()
-            } else if profile.is_some() {
-                samples.iter().map(|s| s.x).collect()
-            } else {
-                vec![samples[samples.len() - 1].x]
-            };
-            let share = cap_fold_share(source, &region, &moves, &rows);
-            for m in moves.values_mut() {
-                m.1 *= share;
-            }
-            share
-        } else {
-            1.
-        };
-        let amount_inset = amount_inset * fold_share;
-        if (amount_inset != 0. || placer.is_some()) && !p.auto_weld {
-            let chart = region
-                .faces
+/// One region's share of a Bevel: its amounts and its outline.
+struct RegionJob<'a> {
+    region: &'a Region,
+    region_index: usize,
+    point_weights: BTreeMap<u32, f64>,
+    mean_weight: f64,
+    amount_shift: f64,
+    /// Scaled down by Stop Before Fold once the moves are known.
+    amount_inset: f64,
+    sign: f64,
+    incoming: BTreeMap<u32, &'a Boundary>,
+    outgoing: BTreeMap<u32, &'a Boundary>,
+}
+
+/// Work out a region's amounts and outline. `None` when a point's weight is
+/// zero and the region is left alone.
+fn region_job<'a>(ask: BevelAsk, region: &'a Region, region_index: usize) -> Option<RegionJob<'a>> {
+    let BevelAsk {
+        shift,
+        inset,
+        grouped,
+        p,
+        weights,
+        profile,
+        ..
+    } = ask;
+    let point_weights: BTreeMap<_, _> = region
+        .vertices
+        .iter()
+        .map(|&v| (v, weights.map_or(1., |w| w[v as usize])))
+        .collect();
+    if !grouped && point_weights.values().any(|&w| w == 0.) {
+        return None;
+    }
+    let mean_weight = point_weights.values().sum::<f64>() / point_weights.len() as f64;
+    let identity = if grouped {
+        0
+    } else {
+        region.faces[0] as u64 + 1
+    };
+    let amount_shift = shift + p.shift_range * variation(identity, 0x74a92315);
+    let amount_inset = profile
+        .filter(|_| p.keep_aspect)
+        .map_or(inset, |shape| shift * crate::bevel_aspect(shape))
+        + p.inset_range * variation(identity, 0xa2e9587f);
+    let sign = if p.edges == BevelEdges::Outer {
+        -1.
+    } else {
+        1.
+    };
+    let incoming: BTreeMap<_, _> = region.boundary.iter().map(|e| (e.b, e)).collect();
+    let outgoing: BTreeMap<_, _> = region.boundary.iter().map(|e| (e.a, e)).collect();
+    Some(RegionJob {
+        region,
+        region_index,
+        point_weights,
+        mean_weight,
+        amount_shift,
+        amount_inset,
+        sign,
+        incoming,
+        outgoing,
+    })
+}
+
+/// The normal map's direction for point `v`, when Use Normal Map has one.
+fn supplied_normal(source: &Mesh, region: &Region, v: u32) -> Result<Option<DVec3>> {
+    if source.attributes.corner_normals.len() > 1 && source.attributes.normal_map_order.is_empty() {
+        return Err(
+            // Spec: BV-Q04
+            "Bevel can't handle this normal map; nothing changed".into(),
+        );
+    }
+    let owner = source
+        .attributes
+        .normal_map_order
+        .first()
+        .and_then(|n| source.attributes.corner_normals.get(n))
+        .or_else(|| source.attributes.corner_normals.values().next());
+    let Some(map) = owner else {
+        return Ok(None);
+    };
+    let supplied: Vec<_> = region
+        .faces
+        .iter()
+        .flat_map(|&f| {
+            source.faces[f]
+                .vertices
                 .iter()
-                .map(|&f| source.normal(f))
-                .sum::<DVec3>()
-                .normalize_or_zero();
-            if chart != DVec3::ZERO
-                && region
-                    .faces
-                    .iter()
-                    .all(|&f| source.normal(f).dot(chart) > 1e-6)
-            {
-                let origin =
-                    source.vertices[*region.vertices.first().ok_or("Empty Bevel region")? as usize];
-                let span = region
-                    .vertices
-                    .iter()
-                    .map(|&v| (source.vertices[v as usize] - origin).length())
-                    .fold(1., f64::max);
-                // A profile may return to a safe endpoint after an intermediate
-                // contour crosses itself. Validate every generated profile row.
-                let rows = if profile.is_some() || placer.is_some() {
-                    samples.as_slice()
+                .enumerate()
+                .filter(move |&(_, x)| *x == v)
+                .filter_map(move |(c, _)| map[f][c].get().filter(|n| n.length_squared() > 1e-24))
+        })
+        .collect();
+    let Some(&n) = supplied.first() else {
+        return Ok(None);
+    };
+    if supplied.iter().any(|m| m.distance_squared(n) > 1e-16) {
+        // Spec: BV-Q04
+        return Err("Bevel: conflicting normal directions at a corner".into());
+    }
+    Ok(Some(n))
+}
+
+/// How far one point of a region shifts and insets at full amount. Records
+/// Square corners and the side each boundary point's inset comes from.
+fn point_move(
+    ask: BevelAsk,
+    job: &RegionJob,
+    v: u32,
+    corners: &mut BTreeMap<u32, (DVec3, DVec3)>,
+    incoming_sides: &mut BTreeMap<u32, DVec3>,
+) -> Result<(DVec3, DVec3)> {
+    let BevelAsk {
+        source,
+        grouped,
+        p,
+        incidence,
+        ..
+    } = ask;
+    let &RegionJob {
+        region,
+        mean_weight,
+        amount_shift,
+        amount_inset,
+        sign,
+        ref point_weights,
+        ref incoming,
+        ref outgoing,
+        ..
+    } = job;
+    let mut incident: Vec<_> = region
+        .faces
+        .iter()
+        .filter(|&&f| source.faces[f].vertices.contains(&v))
+        .map(|&f| {
+            let n = source.normal(f);
+            (
+                n,
+                if p.max_angle <= 0. {
+                    zero_angle_normal(source, f, n)
                 } else {
-                    &samples[samples.len() - 1..]
-                };
-                for (row, sample) in rows.iter().enumerate() {
-                    // A placed ring is checked flat, before it is moved
-                    // along the spine: only its inset can fold it.
-                    let placed = placer.map(|placer| {
-                        placer.inset(region_index, (samples.len() - rows.len() + row + 1) as u32)
-                    });
-                    let cap: BTreeMap<_, _> = region
-                        .vertices
-                        .iter()
-                        .map(|&v| {
-                            let (s, i) = moves[&v];
-                            let at = match placed {
-                                Some(amount) => source.vertices[v as usize] + i * amount,
-                                None => source.vertices[v as usize] + s * sample.y + i * sample.x,
-                            };
-                            (v, at)
-                        })
-                        .collect();
-                    // PB-C-01/04: an Inset past the centre isn't clamped or
-                    // refused; the cap may pass through itself. Only Twist
-                    // Bevel's placed rings still refuse a fold.
-                    if let Err(error) =
-                        crate::polygon::validate_cap_edges(source, &region, &cap, chart, span)
-                        && placer.is_some()
-                    {
-                        validation_error.get_or_insert(error);
-                    }
-                }
-            }
+                    n
+                },
+            )
+        })
+        .collect();
+    incident.sort_by(|a, b| {
+        a.0.x
+            .total_cmp(&b.0.x)
+            .then(a.0.y.total_cmp(&b.0.y))
+            .then(a.0.z.total_cmp(&b.0.z))
+    });
+    let ns: Vec<_> = incident.iter().map(|x| x.0).collect();
+    let angular: Vec<_> = incident.iter().map(|x| x.1).collect();
+    let chart = unit(ns.iter().copied().sum())?;
+    let mut direction = normal_response(&ns, &angular, p.max_angle)?;
+    if p.use_normal_map
+        && let Some(n) = supplied_normal(source, region, v)?
+    {
+        direction = unit(n)?;
+    }
+    let mut offset = DVec3::ZERO;
+    if let Some(e) = outgoing.get(&v) {
+        let prev = incoming[&v].a;
+        let point = source.vertices[v as usize];
+        let before = point - source.vertices[prev as usize];
+        let after = source.vertices[e.b as usize] - point;
+        // Local contour frame retains the original cap depth. At smooth
+        // boundary vertices the two projected edges share that frame.
+        let project = |d: DVec3| d - chart * d.dot(chart);
+        let a = if p.open_boundary && incidence[&edge_key(prev, v)] == 1 {
+            DVec3::ZERO
+        } else {
+            chart.cross(unit(project(before))?)
+        };
+        let b = if p.open_boundary && incidence[&edge_key(v, e.b)] == 1 {
+            DVec3::ZERO
+        } else {
+            chart.cross(unit(project(after))?)
+        };
+        incoming_sides.insert(v, if a.length_squared() > 1e-20 { a } else { b });
+        let denominator = 1. + a.dot(b);
+        if denominator < 1e-12 {
+            return Err("Bevel boundary folds back on itself".into());
         }
-        // Connected UVs use each source island's axis-aligned extent ratio,
-        // independently for every map. Missing records remain missing. Seams
-        // retain face-corner ownership rather than being averaged at a point.
-        for (name, map) in &source.uv_maps {
-            let effective = |f: usize, c: usize| {
-                map[f][c].or_else(|| {
-                    source
-                        .attributes
-                        .point_uvs
-                        .get(name)?
-                        .get(&source.faces[f].vertices[c])
-                        .copied()
-                })
-            };
-            let values: Vec<_> = region
+        offset = (a + b) / denominator;
+        if !p.offset_even {
+            offset = unit(offset)?;
+        }
+        if p.edge_rail && grouped {
+            let mut rails: Vec<_> = region
                 .faces
                 .iter()
                 .flat_map(|&f| {
-                    (0..source.faces[f].vertices.len()).filter_map(move |c| effective(f, c))
+                    let vs = &source.faces[f].vertices;
+                    vs.iter()
+                        .enumerate()
+                        .filter(move |&(_, x)| *x == v)
+                        .flat_map(move |(c, _)| {
+                            [vs[(c + 1) % vs.len()], vs[(c + vs.len() - 1) % vs.len()]]
+                        })
                 })
-                .collect();
-            if values.len()
-                != region
-                    .faces
-                    .iter()
-                    .map(|&f| source.faces[f].vertices.len())
-                    .sum::<usize>()
-            {
-                continue;
-            }
-            let lo = values
-                .iter()
-                .copied()
-                .fold(DVec2::splat(f64::INFINITY), DVec2::min);
-            let hi = values
-                .iter()
-                .copied()
-                .fold(DVec2::splat(f64::NEG_INFINITY), DVec2::max);
-            let xyz_lo = region
-                .vertices
-                .iter()
-                .map(|&v| source.vertices[v as usize])
-                .fold(DVec3::splat(f64::INFINITY), DVec3::min);
-            let xyz_hi = region
-                .vertices
-                .iter()
-                .map(|&v| source.vertices[v as usize])
-                .fold(DVec3::splat(f64::NEG_INFINITY), DVec3::max);
-            let ratio = (hi - lo).element_sum() / (xyz_hi - xyz_lo).element_sum();
-            if ratio == 0. {
-                continue;
-            }
-            for &f in &region.faces {
-                for (c, &v) in source.faces[f].vertices.iter().enumerate() {
-                    let value = effective(f, c).ok_or("Missing UV correspondence")?;
-                    let mut perpendiculars = Vec::new();
-                    for e in &region.boundary {
-                        if e.a != v && e.b != v {
-                            continue;
-                        }
-                        let cs = source.faces[e.face].vertices.len();
-                        let d = (e.corner + 1) % cs;
-                        let a = effective(e.face, e.corner).ok_or("Missing UV boundary")?;
-                        let b = effective(e.face, d).ok_or("Missing UV boundary")?;
-                        let at = if e.a == v { a } else { b };
-                        if at.distance_squared(value) > 1e-16 {
-                            continue;
-                        }
-                        let tangent = b - a;
-                        if tangent.length_squared() < 1e-24 {
-                            // Spec: BV-Q04. A zero-length UV edge gives no
-                            // direction: this corner's UV stays put (N29,
-                            // was a refusal).
-                            continue;
-                        }
-                        let area = (0..cs)
-                            .map(|k| {
-                                effective(e.face, k)
-                                    .unwrap()
-                                    .perp_dot(effective(e.face, (k + 1) % cs).unwrap())
-                            })
-                            .sum::<f64>();
-                        let n = DVec2::new(-tangent.y, tangent.x).normalize() * area.signum();
-                        perpendiculars.push(n);
-                    }
-                    let offset = match perpendiculars.as_slice() {
-                        [] => DVec2::ZERO,
-                        [a] => *a,
-                        [a, b] => {
-                            let d = 1. + a.dot(*b);
-                            // Spec: BV-Q04. Where the UV outline folds back
-                            // on itself the corner's UV stays put instead of
-                            // refusing the whole Bevel (N29, Jason
-                            // 2026-11-17: mirrored UV layouts hit this).
-                            if d < 1e-12 {
-                                DVec2::ZERO
-                            } else {
-                                (*a + *b) / d
-                            }
-                        }
-                        // Spec: BV-Q04. A branching outline: likewise kept.
-                        _ => DVec2::ZERO,
-                    };
-                    uv_offsets.insert((name.clone(), f, c), offset * (sign * amount_inset * ratio));
-                }
+                .filter(|&x| x != prev && x != e.b)
+                .map(|x| unit(source.vertices[x as usize] - point))
+                .collect::<Result<Vec<_>>>()?;
+            let target = unit(offset)?;
+            let tangent = unit(project(after))?;
+            rails.sort_by(|a, b| {
+                b.dot(target)
+                    .total_cmp(&a.dot(target))
+                    .then_with(|| b.dot(tangent).total_cmp(&a.dot(tangent)))
+            });
+            if let Some(&rail) = rails.first() {
+                offset = rail;
             }
         }
-        let mut ordinals = BTreeMap::new();
-        for start in &region.boundary {
-            let mut v = start.a;
-            while !ordinals.contains_key(&v) {
-                ordinals.insert(v, ordinals.len());
-                v = outgoing[&v].b;
-            }
+        // Square detail belongs only to boundary corners incident to
+        // one selected face. Smooth/shared junctions remain connected.
+        if p.square && ns.len() == 1 && before.cross(after).dot(chart) > 1e-12 {
+            corners.insert(v, (unit(-before)?, unit(after)?));
         }
-        let region_offset = boundary_offset;
-        boundary_offset += region.boundary.len();
-        let boundary: BTreeSet<_> = outgoing.keys().copied().collect();
-        let mut previous: BTreeMap<_, _> = region.vertices.iter().map(|&v| (v, v)).collect();
-        // Outer keeps the selected cap fixed and displaces the source-side
-        // contour; unselected neighbors keep their shared original identities.
-        let mut square_points = BTreeMap::new();
-        for (&v, &(a, b)) in &corners {
-            let mut ids = Vec::new();
-            for d in [a, b] {
-                let pos = source.vertices[v as usize] + d * amount_inset.abs();
-                let key = (v, pos.to_array().map(f64::to_bits));
-                let id = *square_cache.entry(key).or_insert_with(|| {
-                    let id = out.vertices.len() as u32;
-                    out.vertices.push(pos);
-                    origins.push(v);
-                    levels.push(0.);
-                    id
-                });
-                ids.push(id);
-            }
-            square_points.insert(v, (ids[0], ids[1]));
+    }
+
+    let w = if !grouped && p.falloff == BevelFalloff::Averaged {
+        mean_weight
+    } else {
+        point_weights[&v]
+    };
+    Ok((
+        direction * (sign * amount_shift * if p.falloff_shift { w } else { 1. }),
+        offset * (sign * amount_inset * if p.falloff_inset { w } else { 1. }),
+    ))
+}
+
+/// Every point's move for one region.
+struct RegionMoves {
+    moves: BTreeMap<u32, (DVec3, DVec3)>,
+    /// Square corners: the two directions along the boundary.
+    corners: BTreeMap<u32, (DVec3, DVec3)>,
+    incoming_sides: BTreeMap<u32, DVec3>,
+    /// How much Stop Before Fold scaled the inset (1 when it didn't).
+    fold_share: f64,
+}
+
+fn region_moves(ask: BevelAsk, job: &RegionJob) -> Result<RegionMoves> {
+    let BevelAsk {
+        source,
+        p,
+        profile,
+        placer,
+        samples,
+        ..
+    } = ask;
+    let &RegionJob {
+        region,
+        region_index,
+        amount_inset,
+        ..
+    } = job;
+    let divisions = samples.len() as u32;
+    let mut moves = BTreeMap::new();
+    let mut corners = BTreeMap::new();
+    let mut incoming_sides = BTreeMap::new();
+    for &v in &region.vertices {
+        moves.insert(
+            v,
+            point_move(ask, job, v, &mut corners, &mut incoming_sides)?,
+        );
+    }
+    // Twist Bevel's Even Interior and Stop Before Fold (both off by
+    // default) adjust the inset part of the moves: each placed ring's
+    // inset is its unit offset times the ring's inset.
+    if p.even_interior && !p.auto_weld && !p.edge_rail {
+        even_interior(source, region, &mut moves);
+    }
+    let fold_share = if p.stop_at_fold && amount_inset != 0. {
+        let rows: Vec<f64> = if let Some(placer) = placer {
+            (1..=divisions)
+                .map(|level| placer.inset(region_index, level))
+                .collect()
+        } else if profile.is_some() {
+            samples.iter().map(|s| s.x).collect()
+        } else {
+            vec![samples[samples.len() - 1].x]
+        };
+        let share = cap_fold_share(source, region, &moves, &rows);
+        for m in moves.values_mut() {
+            m.1 *= share;
         }
-        // Split the unselected neighbor's shared edge with the same source-side
-        // corner points; otherwise Square Corner would leave a T junction.
-        for e in &region.boundary {
-            let a = square_points.get(&e.a).map(|x| x.1);
-            let b = square_points.get(&e.b).map(|x| x.0);
-            if a.is_none() && b.is_none() {
-                continue;
-            }
-            for (fi, f) in source
+        share
+    } else {
+        1.
+    };
+    Ok(RegionMoves {
+        moves,
+        corners,
+        incoming_sides,
+        fold_share,
+    })
+}
+
+/// Check that a flat region's cap outline doesn't cross itself at any ring.
+fn check_cap_contour(
+    ask: BevelAsk,
+    job: &RegionJob,
+    moves: &BTreeMap<u32, (DVec3, DVec3)>,
+    validation_error: &mut Option<String>,
+) -> Result<()> {
+    let BevelAsk {
+        source,
+        p,
+        profile,
+        placer,
+        samples,
+        ..
+    } = ask;
+    let &RegionJob {
+        region,
+        region_index,
+        amount_inset,
+        ..
+    } = job;
+    if (amount_inset != 0. || placer.is_some()) && !p.auto_weld {
+        let chart = region
+            .faces
+            .iter()
+            .map(|&f| source.normal(f))
+            .sum::<DVec3>()
+            .normalize_or_zero();
+        if chart != DVec3::ZERO
+            && region
                 .faces
                 .iter()
-                .enumerate()
-                .filter(|(fi, _)| !selected.contains(&(*fi as u32)))
-            {
-                if let Some(c) =
-                    f.vertices.iter().enumerate().position(|(c, &v)| {
-                        v == e.b && f.vertices[(c + 1) % f.vertices.len()] == e.a
-                    })
-                {
-                    let at = out.faces[fi]
-                        .vertices
-                        .iter()
-                        .position(|&v| v == e.b)
-                        .ok_or("Bevel neighbor correspondence")?
-                        + 1;
-                    let mut ids = Vec::new();
-                    let mut ds = Vec::new();
-                    if let Some(b) = b {
-                        ids.push(b);
-                        ds.push((fi, c));
-                    }
-                    if let Some(a) = a {
-                        ids.push(a);
-                        ds.push((fi, (c + 1) % f.vertices.len()));
-                    }
-                    out.faces[fi].vertices.splice(at..at, ids);
-                    donors[fi].splice(at..at, ds);
-                }
-            }
-        }
-        for level in 1..=divisions {
-            let sample = samples[level as usize - 1];
-            let t = sample.x;
-            let final_level = level == divisions;
-            let mut current = BTreeMap::new();
-            let row_moves: BTreeMap<_, _> = moves
+                .all(|&f| source.normal(f).dot(chart) > 1e-6)
+        {
+            let origin =
+                source.vertices[*region.vertices.first().ok_or("Empty Bevel region")? as usize];
+            let span = region
+                .vertices
                 .iter()
-                .map(|(&v, &(s, i))| (v, (s * sample.y, i * sample.x)))
-                .collect();
-            let weld = if p.auto_weld {
-                Some(crate::bevel_weld::plan(
-                    source,
-                    &region,
-                    &row_moves,
-                    &incoming_sides,
-                    p.weld_range,
-                    p.offset_even,
-                    p.edge_rail && grouped,
-                )?)
+                .map(|&v| (source.vertices[v as usize] - origin).length())
+                .fold(1., f64::max);
+            // A profile may return to a safe endpoint after an intermediate
+            // contour crosses itself. Validate every generated profile row.
+            let rows = if profile.is_some() || placer.is_some() {
+                samples
             } else {
-                None
+                &samples[samples.len() - 1..]
             };
-            let mut row_ids = BTreeMap::new();
-            let donor = |v: u32| -> (usize, usize) {
-                region
-                    .faces
-                    .iter()
-                    .find_map(|&f| {
-                        source.faces[f]
-                            .vertices
-                            .iter()
-                            .position(|&x| x == v)
-                            .map(|c| (f, c))
-                    })
-                    .expect("Region vertices have source corners")
-            };
-            if let Some(weld) = &weld {
-                crate::bevel_weld::validate_survivors(source, &region, &weld.root)?;
-                let positions = region
+            for (row, sample) in rows.iter().enumerate() {
+                // A placed ring is checked flat, before it is moved
+                // along the spine: only its inset can fold it.
+                let placed = placer.map(|placer| {
+                    placer.inset(region_index, (samples.len() - rows.len() + row + 1) as u32)
+                });
+                let cap: BTreeMap<_, _> = region
                     .vertices
                     .iter()
                     .map(|&v| {
-                        (
-                            v,
-                            source.vertices[v as usize] + row_moves[&v].0 + weld.inset[&v],
-                        )
+                        let (s, i) = moves[&v];
+                        let at = match placed {
+                            Some(amount) => source.vertices[v as usize] + i * amount,
+                            None => source.vertices[v as usize] + s * sample.y + i * sample.x,
+                        };
+                        (v, at)
                     })
                     .collect();
+                // PB-C-01/04: an Inset past the centre isn't clamped or
+                // refused; the cap may pass through itself. Only Twist
+                // Bevel's placed rings still refuse a fold.
                 if let Err(error) =
-                    crate::bevel_weld::validate_row(source, &region, &positions, &weld.root)
+                    crate::polygon::validate_cap_edges(source, region, &cap, chart, span)
+                    && placer.is_some()
                 {
-                    validation_error.get_or_insert(format!("Auto Weld: {error}"));
+                    validation_error.get_or_insert(error);
                 }
-            }
-            for &v in &region.vertices {
-                if !final_level && !boundary.contains(&v) {
-                    continue;
-                }
-                let root = weld.as_ref().map_or(v, |w| w.root[&v]);
-                if let Some(&id) = row_ids.get(&root) {
-                    current.insert(v, id);
-                    continue;
-                }
-                let (s, i) = row_moves[&root];
-                let effective_i = weld.as_ref().map_or(i, |w| w.inset[&root]);
-                let position = match placer {
-                    Some(placer) => placer.place(
-                        region_index,
-                        level,
-                        source.vertices[root as usize],
-                        moves[&root].1,
-                    ),
-                    None => source.vertices[root as usize] + s + effective_i,
-                };
-                let reuse = (!boundary.contains(&root) && final_level)
-                    || (grouped
-                        && p.open_boundary
-                        && outgoing.get(&root).is_some_and(|e| {
-                            incidence[&edge_key(root, e.b)] == 1
-                                && incidence[&edge_key(incoming[&root].a, root)] == 1
-                        }));
-                let id = if reuse {
-                    out.vertices[root as usize] = position;
-                    root
-                } else {
-                    let id = out.vertices.len() as u32;
-                    out.vertices.push(position);
-                    origins.push(root);
-                    levels.push(0.);
-                    id
-                };
-                // Connected UVs move by the inset at this ring.
-                levels[id as usize] = placer.map_or(t, |placer| placer.inset(region_index, level));
-                if let Some(weld) = &weld {
-                    let last = weld.uv_owner[&root];
-                    if last != root {
-                        welded_uv_owners.insert(id, donor(last));
-                        if weld.metric_uv.contains(&root) && amount_inset != 0. {
-                            levels[id as usize] =
-                                weld.inset[&last].length() / amount_inset.abs() * sample.x.signum();
-                        }
-                    }
-                }
-                row_ids.insert(root, id);
-                current.insert(v, id);
-            }
-            for e in &region.boundary {
-                if p.open_boundary && incidence[&edge_key(e.a, e.b)] == 1 {
-                    continue;
-                }
-                let f = &source.faces[e.face];
-                let c = e.corner;
-                let d = (c + 1) % f.vertices.len();
-                let a = if level == 1 {
-                    square_points.get(&e.a).map_or(previous[&e.a], |x| x.1)
-                } else {
-                    previous[&e.a]
-                };
-                let b = if level == 1 {
-                    square_points.get(&e.b).map_or(previous[&e.b], |x| x.0)
-                } else {
-                    previous[&e.b]
-                };
-                let mut wall = f.clone();
-                wall.vertices = if p.edges == BevelEdges::Outer {
-                    vec![b, a, current[&e.a], current[&e.b]]
-                } else {
-                    vec![a, b, current[&e.b], current[&e.a]]
-                };
-                wall.uv = None;
-                if p.use_material {
-                    wall.material = p.material.clone();
-                    wall.material_label = Some(p.material.clone());
-                }
-                bands.push((
-                    out.faces.len(),
-                    if grouped {
-                        region_offset + ordinals[&e.a]
-                    } else {
-                        (region.boundary.len() * 2 - 2 - e.corner) % region.boundary.len()
-                    },
-                    if grouped {
-                        total_boundary
-                    } else {
-                        region.boundary.len()
-                    },
-                    level,
-                    ordinals[&e.b] <= ordinals[&e.a],
-                ));
-                let original_donors = if p.edges == BevelEdges::Outer {
-                    vec![(e.face, d), (e.face, c), (e.face, c), (e.face, d)]
-                } else {
-                    vec![(e.face, c), (e.face, d), (e.face, d), (e.face, c)]
-                };
-                let mut wall_donors = original_donors;
-                for (corner, wall_donor) in wall_donors.iter_mut().enumerate().take(4).skip(2) {
-                    let id = wall.vertices[corner];
-                    let original = source.faces[wall_donor.0].vertices[wall_donor.1];
-                    if origins[id as usize] != original {
-                        *wall_donor = donor(origins[id as usize]);
-                    }
-                }
-                let keep = crate::bevel_weld::surviving_corners(&wall.vertices, false);
-                if keep.len() < 3 {
-                    bands.pop();
-                    continue;
-                }
-                band_corners.insert(out.faces.len(), keep.clone());
-                wall.vertices = keep.iter().map(|&c| wall.vertices[c]).collect();
-                donors.push(keep.iter().map(|&c| wall_donors[c]).collect());
-                out.faces.push(wall);
-                owners.push(e.face);
-            }
-            if level == 1 {
-                for (&v, &(a, b)) in &square_points {
-                    let e = outgoing[&v];
-                    let mut f = source.faces[e.face].clone();
-                    f.vertices = vec![v, b, current[&v], a];
-                    f.uv = None;
-                    if p.use_material {
-                        f.material = p.material.clone();
-                        f.material_label = Some(p.material.clone());
-                    }
-                    out.faces.push(f);
-                    donors.push(vec![(e.face, e.corner); 4]);
-                    owners.push(e.face);
-                }
-            }
-            if p.auto_weld {
-                for &f in &region.faces {
-                    let vs = &source.faces[f].vertices;
-                    for c in 0..vs.len() {
-                        let a = vs[c];
-                        let b = vs[(c + 1) % vs.len()];
-                        let (na, nb) = (current[&a], current[&b]);
-                        if na != nb {
-                            weld_edge_donors
-                                .entry(edge_key(na, nb))
-                                .or_default()
-                                .insert(edge_key(a, b));
-                        }
-                    }
-                }
-            }
-            if final_level && p.edges == BevelEdges::Inner {
-                for &f in &region.faces {
-                    let mapped: Vec<_> = source.faces[f]
-                        .vertices
-                        .iter()
-                        .map(|v| current[v])
-                        .collect();
-                    let keep = if p.auto_weld {
-                        crate::bevel_weld::surviving_corners(&mapped, true)
-                    } else {
-                        (0..mapped.len()).collect()
-                    };
-                    // PB-C-02/03: a cap whose corners all weld together is
-                    // removed (with its selection) once the bevel is built.
-                    if p.auto_weld && keep.len() < 3 {
-                        collapsed_caps.insert(f);
-                    }
-                    out.faces[f].vertices = keep.iter().map(|&c| mapped[c]).collect();
-                    donors[f] = keep
-                        .iter()
-                        .map(|&c| {
-                            let original = source.faces[f].vertices[c];
-                            let root = origins[mapped[c] as usize];
-                            if root == original {
-                                (f, c)
-                            } else {
-                                donor(root)
-                            }
-                        })
-                        .collect();
-                }
-            }
-            previous = current;
-        }
-        if p.thicken
-            && region.vertices.iter().all(|v| {
-                !source
-                    .faces
-                    .iter()
-                    .enumerate()
-                    .any(|(f, x)| !selected.contains(&(f as u32)) && x.vertices.contains(v))
-            })
-        {
-            for &f in &region.faces {
-                let mut skin = source.faces[f].clone();
-                skin.vertices = skin
-                    .vertices
-                    .iter()
-                    .rev()
-                    .map(|v| skin_vertices.get(v).copied().unwrap_or(*v))
-                    .collect();
-                skin.uv = None;
-                descendants.push(out.faces.len() as u32);
-                out.faces.push(skin);
-                donors.push(
-                    (0..source.faces[f].vertices.len())
-                        .rev()
-                        .map(|c| (f, c))
-                        .collect(),
-                );
-                owners.push(f);
             }
         }
     }
+    Ok(())
+}
+
+/// Record how far each of a region's UV corners moves per unit of inset.
+fn region_uv_offsets(
+    ask: BevelAsk,
+    job: &RegionJob,
+    uv_offsets: &mut BTreeMap<(String, usize, usize), DVec2>,
+) -> Result<()> {
+    let source = ask.source;
+    let &RegionJob {
+        region,
+        sign,
+        amount_inset,
+        ..
+    } = job;
+    // Connected UVs use each source island's axis-aligned extent ratio,
+    // independently for every map. Missing records remain missing. Seams
+    // retain face-corner ownership rather than being averaged at a point.
+    for (name, map) in &source.uv_maps {
+        let effective = |f: usize, c: usize| {
+            map[f][c].or_else(|| {
+                source
+                    .attributes
+                    .point_uvs
+                    .get(name)?
+                    .get(&source.faces[f].vertices[c])
+                    .copied()
+            })
+        };
+        let values: Vec<_> = region
+            .faces
+            .iter()
+            .flat_map(|&f| (0..source.faces[f].vertices.len()).filter_map(move |c| effective(f, c)))
+            .collect();
+        if values.len()
+            != region
+                .faces
+                .iter()
+                .map(|&f| source.faces[f].vertices.len())
+                .sum::<usize>()
+        {
+            continue;
+        }
+        let lo = values
+            .iter()
+            .copied()
+            .fold(DVec2::splat(f64::INFINITY), DVec2::min);
+        let hi = values
+            .iter()
+            .copied()
+            .fold(DVec2::splat(f64::NEG_INFINITY), DVec2::max);
+        let xyz_lo = region
+            .vertices
+            .iter()
+            .map(|&v| source.vertices[v as usize])
+            .fold(DVec3::splat(f64::INFINITY), DVec3::min);
+        let xyz_hi = region
+            .vertices
+            .iter()
+            .map(|&v| source.vertices[v as usize])
+            .fold(DVec3::splat(f64::NEG_INFINITY), DVec3::max);
+        let ratio = (hi - lo).element_sum() / (xyz_hi - xyz_lo).element_sum();
+        if ratio == 0. {
+            continue;
+        }
+        for &f in &region.faces {
+            for (c, &v) in source.faces[f].vertices.iter().enumerate() {
+                let value = effective(f, c).ok_or("Missing UV correspondence")?;
+                let mut perpendiculars = Vec::new();
+                for e in &region.boundary {
+                    if e.a != v && e.b != v {
+                        continue;
+                    }
+                    let cs = source.faces[e.face].vertices.len();
+                    let d = (e.corner + 1) % cs;
+                    let a = effective(e.face, e.corner).ok_or("Missing UV boundary")?;
+                    let b = effective(e.face, d).ok_or("Missing UV boundary")?;
+                    let at = if e.a == v { a } else { b };
+                    if at.distance_squared(value) > 1e-16 {
+                        continue;
+                    }
+                    let tangent = b - a;
+                    if tangent.length_squared() < 1e-24 {
+                        // Spec: BV-Q04. A zero-length UV edge gives no
+                        // direction: this corner's UV stays put (N29,
+                        // was a refusal).
+                        continue;
+                    }
+                    let area = (0..cs)
+                        .map(|k| {
+                            effective(e.face, k)
+                                .unwrap()
+                                .perp_dot(effective(e.face, (k + 1) % cs).unwrap())
+                        })
+                        .sum::<f64>();
+                    let n = DVec2::new(-tangent.y, tangent.x).normalize() * area.signum();
+                    perpendiculars.push(n);
+                }
+                let offset = match perpendiculars.as_slice() {
+                    [] => DVec2::ZERO,
+                    [a] => *a,
+                    [a, b] => {
+                        let d = 1. + a.dot(*b);
+                        // Spec: BV-Q04. Where the UV outline folds back
+                        // on itself the corner's UV stays put instead of
+                        // refusing the whole Bevel (N29, Jason
+                        // 2026-11-17: mirrored UV layouts hit this).
+                        if d < 1e-12 {
+                            DVec2::ZERO
+                        } else {
+                            (*a + *b) / d
+                        }
+                    }
+                    // Spec: BV-Q04. A branching outline: likewise kept.
+                    _ => DVec2::ZERO,
+                };
+                uv_offsets.insert((name.clone(), f, c), offset * (sign * amount_inset * ratio));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Number a region's boundary points in outline order.
+fn boundary_ordinals(job: &RegionJob) -> BTreeMap<u32, usize> {
+    let &RegionJob {
+        region,
+        ref outgoing,
+        ..
+    } = job;
+    let mut ordinals = BTreeMap::new();
+    for start in &region.boundary {
+        let mut v = start.a;
+        while !ordinals.contains_key(&v) {
+            ordinals.insert(v, ordinals.len());
+            v = outgoing[&v].b;
+        }
+    }
+    ordinals
+}
+
+/// Add the two source-side points of each Square corner.
+fn square_corner_points(
+    ask: BevelAsk,
+    job: &RegionJob,
+    corners: &BTreeMap<u32, (DVec3, DVec3)>,
+    build: &mut BevelBuild,
+) -> BTreeMap<u32, (u32, u32)> {
+    let source = ask.source;
+    let amount_inset = job.amount_inset;
+    let BevelBuild {
+        out,
+        origins,
+        levels,
+        square_cache,
+        ..
+    } = build;
+    // Outer keeps the selected cap fixed and displaces the source-side
+    // contour; unselected neighbors keep their shared original identities.
+    let mut square_points = BTreeMap::new();
+    for (&v, &(a, b)) in corners {
+        let mut ids = Vec::new();
+        for d in [a, b] {
+            let pos = source.vertices[v as usize] + d * amount_inset.abs();
+            let key = (v, pos.to_array().map(f64::to_bits));
+            let id = *square_cache.entry(key).or_insert_with(|| {
+                let id = out.vertices.len() as u32;
+                out.vertices.push(pos);
+                origins.push(v);
+                levels.push(0.);
+                id
+            });
+            ids.push(id);
+        }
+        square_points.insert(v, (ids[0], ids[1]));
+    }
+    square_points
+}
+
+fn split_neighbor_edges(
+    ask: BevelAsk,
+    region: &Region,
+    square_points: &BTreeMap<u32, (u32, u32)>,
+    build: &mut BevelBuild,
+) -> Result<()> {
+    let BevelAsk {
+        source, selected, ..
+    } = ask;
+    let BevelBuild { out, donors, .. } = build;
+    // Split the unselected neighbor's shared edge with the same source-side
+    // corner points; otherwise Square Corner would leave a T junction.
+    for e in &region.boundary {
+        let a = square_points.get(&e.a).map(|x| x.1);
+        let b = square_points.get(&e.b).map(|x| x.0);
+        if a.is_none() && b.is_none() {
+            continue;
+        }
+        for (fi, f) in source
+            .faces
+            .iter()
+            .enumerate()
+            .filter(|(fi, _)| !selected.contains(&(*fi as u32)))
+        {
+            if let Some(c) = f
+                .vertices
+                .iter()
+                .enumerate()
+                .position(|(c, &v)| v == e.b && f.vertices[(c + 1) % f.vertices.len()] == e.a)
+            {
+                let at = out.faces[fi]
+                    .vertices
+                    .iter()
+                    .position(|&v| v == e.b)
+                    .ok_or("Bevel neighbor correspondence")?
+                    + 1;
+                let mut ids = Vec::new();
+                let mut ds = Vec::new();
+                if let Some(b) = b {
+                    ids.push(b);
+                    ds.push((fi, c));
+                }
+                if let Some(a) = a {
+                    ids.push(a);
+                    ds.push((fi, (c + 1) % f.vertices.len()));
+                }
+                out.faces[fi].vertices.splice(at..at, ids);
+                donors[fi].splice(at..at, ds);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// What a region's rings are built from, fixed before the first ring.
+struct RegionRings {
+    moves: BTreeMap<u32, (DVec3, DVec3)>,
+    incoming_sides: BTreeMap<u32, DVec3>,
+    ordinals: BTreeMap<u32, usize>,
+    region_offset: usize,
+    total_boundary: usize,
+    boundary: BTreeSet<u32>,
+    square_points: BTreeMap<u32, (u32, u32)>,
+}
+
+/// One ring (level) of a region: its share of the moves and its weld plan.
+struct RingRow {
+    level: u32,
+    sample: DVec2,
+    final_level: bool,
+    row_moves: BTreeMap<u32, (DVec3, DVec3)>,
+    weld: Option<crate::bevel_weld::WeldPlan>,
+}
+
+/// The source corner a region's point takes its corner data from.
+fn region_donor(source: &Mesh, region: &Region, v: u32) -> (usize, usize) {
+    region
+        .faces
+        .iter()
+        .find_map(|&f| {
+            source.faces[f]
+                .vertices
+                .iter()
+                .position(|&x| x == v)
+                .map(|c| (f, c))
+        })
+        .expect("Region vertices have source corners")
+}
+
+fn ring_row(
+    ask: BevelAsk,
+    job: &RegionJob,
+    rings: &RegionRings,
+    level: u32,
+    validation_error: &mut Option<String>,
+) -> Result<RingRow> {
+    let BevelAsk {
+        source,
+        grouped,
+        p,
+        samples,
+        ..
+    } = ask;
+    let region = job.region;
+    let RegionRings {
+        moves,
+        incoming_sides,
+        ..
+    } = rings;
+    let divisions = samples.len() as u32;
+    let sample = samples[level as usize - 1];
+    let final_level = level == divisions;
+    let row_moves: BTreeMap<_, _> = moves
+        .iter()
+        .map(|(&v, &(s, i))| (v, (s * sample.y, i * sample.x)))
+        .collect();
+    let weld = if p.auto_weld {
+        Some(crate::bevel_weld::plan(
+            source,
+            region,
+            &row_moves,
+            incoming_sides,
+            p.weld_range,
+            p.offset_even,
+            p.edge_rail && grouped,
+        )?)
+    } else {
+        None
+    };
+    if let Some(weld) = &weld {
+        crate::bevel_weld::validate_survivors(source, region, &weld.root)?;
+        let positions = region
+            .vertices
+            .iter()
+            .map(|&v| {
+                (
+                    v,
+                    source.vertices[v as usize] + row_moves[&v].0 + weld.inset[&v],
+                )
+            })
+            .collect();
+        if let Err(error) = crate::bevel_weld::validate_row(source, region, &positions, &weld.root)
+        {
+            validation_error.get_or_insert(format!("Auto Weld: {error}"));
+        }
+    }
+    Ok(RingRow {
+        level,
+        sample,
+        final_level,
+        row_moves,
+        weld,
+    })
+}
+
+/// Place one ring's points; returns each region point's id on this ring.
+fn place_ring(
+    ask: BevelAsk,
+    job: &RegionJob,
+    rings: &RegionRings,
+    row: &RingRow,
+    build: &mut BevelBuild,
+) -> BTreeMap<u32, u32> {
+    let BevelAsk {
+        source,
+        grouped,
+        p,
+        placer,
+        incidence,
+        ..
+    } = ask;
+    let &RegionJob {
+        region,
+        region_index,
+        amount_inset,
+        ref incoming,
+        ref outgoing,
+        ..
+    } = job;
+    let RegionRings {
+        moves, boundary, ..
+    } = rings;
+    let &RingRow {
+        level,
+        sample,
+        final_level,
+        ref row_moves,
+        ref weld,
+    } = row;
+    let BevelBuild {
+        out,
+        origins,
+        levels,
+        welded_uv_owners,
+        ..
+    } = build;
+    let t = sample.x;
+    let mut current = BTreeMap::new();
+    let mut row_ids = BTreeMap::new();
+    for &v in &region.vertices {
+        if !final_level && !boundary.contains(&v) {
+            continue;
+        }
+        let root = weld.as_ref().map_or(v, |w| w.root[&v]);
+        if let Some(&id) = row_ids.get(&root) {
+            current.insert(v, id);
+            continue;
+        }
+        let (s, i) = row_moves[&root];
+        let effective_i = weld.as_ref().map_or(i, |w| w.inset[&root]);
+        let position = match placer {
+            Some(placer) => placer.place(
+                region_index,
+                level,
+                source.vertices[root as usize],
+                moves[&root].1,
+            ),
+            None => source.vertices[root as usize] + s + effective_i,
+        };
+        let reuse = (!boundary.contains(&root) && final_level)
+            || (grouped
+                && p.open_boundary
+                && outgoing.get(&root).is_some_and(|e| {
+                    incidence[&edge_key(root, e.b)] == 1
+                        && incidence[&edge_key(incoming[&root].a, root)] == 1
+                }));
+        let id = if reuse {
+            out.vertices[root as usize] = position;
+            root
+        } else {
+            let id = out.vertices.len() as u32;
+            out.vertices.push(position);
+            origins.push(root);
+            levels.push(0.);
+            id
+        };
+        // Connected UVs move by the inset at this ring.
+        levels[id as usize] = placer.map_or(t, |placer| placer.inset(region_index, level));
+        if let Some(weld) = &weld {
+            let last = weld.uv_owner[&root];
+            if last != root {
+                welded_uv_owners.insert(id, region_donor(source, region, last));
+                if weld.metric_uv.contains(&root) && amount_inset != 0. {
+                    levels[id as usize] =
+                        weld.inset[&last].length() / amount_inset.abs() * sample.x.signum();
+                }
+            }
+        }
+        row_ids.insert(root, id);
+        current.insert(v, id);
+    }
+    current
+}
+
+/// Add the side polygons between the previous ring and this one.
+fn add_walls(
+    ask: BevelAsk,
+    job: &RegionJob,
+    rings: &RegionRings,
+    level: u32,
+    previous: &BTreeMap<u32, u32>,
+    current: &BTreeMap<u32, u32>,
+    build: &mut BevelBuild,
+) {
+    let BevelAsk {
+        source,
+        grouped,
+        p,
+        incidence,
+        ..
+    } = ask;
+    let region = job.region;
+    let &RegionRings {
+        region_offset,
+        total_boundary,
+        ref ordinals,
+        ref square_points,
+        ..
+    } = rings;
+    let BevelBuild {
+        out,
+        origins,
+        donors,
+        bands,
+        band_corners,
+        owners,
+        ..
+    } = build;
+    for e in &region.boundary {
+        if p.open_boundary && incidence[&edge_key(e.a, e.b)] == 1 {
+            continue;
+        }
+        let f = &source.faces[e.face];
+        let c = e.corner;
+        let d = (c + 1) % f.vertices.len();
+        let a = if level == 1 {
+            square_points.get(&e.a).map_or(previous[&e.a], |x| x.1)
+        } else {
+            previous[&e.a]
+        };
+        let b = if level == 1 {
+            square_points.get(&e.b).map_or(previous[&e.b], |x| x.0)
+        } else {
+            previous[&e.b]
+        };
+        let mut wall = f.clone();
+        wall.vertices = if p.edges == BevelEdges::Outer {
+            vec![b, a, current[&e.a], current[&e.b]]
+        } else {
+            vec![a, b, current[&e.b], current[&e.a]]
+        };
+        wall.uv = None;
+        if p.use_material {
+            wall.material = p.material.clone();
+            wall.material_label = Some(p.material.clone());
+        }
+        bands.push((
+            out.faces.len(),
+            if grouped {
+                region_offset + ordinals[&e.a]
+            } else {
+                (region.boundary.len() * 2 - 2 - e.corner) % region.boundary.len()
+            },
+            if grouped {
+                total_boundary
+            } else {
+                region.boundary.len()
+            },
+            level,
+            ordinals[&e.b] <= ordinals[&e.a],
+        ));
+        let original_donors = if p.edges == BevelEdges::Outer {
+            vec![(e.face, d), (e.face, c), (e.face, c), (e.face, d)]
+        } else {
+            vec![(e.face, c), (e.face, d), (e.face, d), (e.face, c)]
+        };
+        let mut wall_donors = original_donors;
+        for (corner, wall_donor) in wall_donors.iter_mut().enumerate().take(4).skip(2) {
+            let id = wall.vertices[corner];
+            let original = source.faces[wall_donor.0].vertices[wall_donor.1];
+            if origins[id as usize] != original {
+                *wall_donor = region_donor(source, region, origins[id as usize]);
+            }
+        }
+        let keep = crate::bevel_weld::surviving_corners(&wall.vertices, false);
+        if keep.len() < 3 {
+            bands.pop();
+            continue;
+        }
+        band_corners.insert(out.faces.len(), keep.clone());
+        wall.vertices = keep.iter().map(|&c| wall.vertices[c]).collect();
+        donors.push(keep.iter().map(|&c| wall_donors[c]).collect());
+        out.faces.push(wall);
+        owners.push(e.face);
+    }
+}
+
+/// Add each Square corner's extra polygon (first ring only).
+fn add_square_faces(
+    ask: BevelAsk,
+    job: &RegionJob,
+    rings: &RegionRings,
+    current: &BTreeMap<u32, u32>,
+    build: &mut BevelBuild,
+) {
+    let BevelAsk { source, p, .. } = ask;
+    let outgoing = &job.outgoing;
+    let square_points = &rings.square_points;
+    let BevelBuild {
+        out,
+        donors,
+        owners,
+        ..
+    } = build;
+    for (&v, &(a, b)) in square_points {
+        let e = outgoing[&v];
+        let mut f = source.faces[e.face].clone();
+        f.vertices = vec![v, b, current[&v], a];
+        f.uv = None;
+        if p.use_material {
+            f.material = p.material.clone();
+            f.material_label = Some(p.material.clone());
+        }
+        out.faces.push(f);
+        donors.push(vec![(e.face, e.corner); 4]);
+        owners.push(e.face);
+    }
+}
+
+/// Move the region's own polygons onto the last ring.
+fn remap_caps(
+    ask: BevelAsk,
+    region: &Region,
+    current: &BTreeMap<u32, u32>,
+    build: &mut BevelBuild,
+) {
+    let BevelAsk { source, p, .. } = ask;
+    let BevelBuild {
+        out,
+        origins,
+        donors,
+        collapsed_caps,
+        ..
+    } = build;
+    for &f in &region.faces {
+        let mapped: Vec<_> = source.faces[f]
+            .vertices
+            .iter()
+            .map(|v| current[v])
+            .collect();
+        let keep = if p.auto_weld {
+            crate::bevel_weld::surviving_corners(&mapped, true)
+        } else {
+            (0..mapped.len()).collect()
+        };
+        // PB-C-02/03: a cap whose corners all weld together is
+        // removed (with its selection) once the bevel is built.
+        if p.auto_weld && keep.len() < 3 {
+            collapsed_caps.insert(f);
+        }
+        out.faces[f].vertices = keep.iter().map(|&c| mapped[c]).collect();
+        donors[f] = keep
+            .iter()
+            .map(|&c| {
+                let original = source.faces[f].vertices[c];
+                let root = origins[mapped[c] as usize];
+                if root == original {
+                    (f, c)
+                } else {
+                    region_donor(source, region, root)
+                }
+            })
+            .collect();
+    }
+}
+
+/// Build a region's rings from the source outline inwards.
+fn build_rings(
+    ask: BevelAsk,
+    job: &RegionJob,
+    rings: &RegionRings,
+    build: &mut BevelBuild,
+) -> Result<()> {
+    let region = job.region;
+    let divisions = ask.samples.len() as u32;
+    let mut previous: BTreeMap<_, _> = region.vertices.iter().map(|&v| (v, v)).collect();
+    for level in 1..=divisions {
+        let row = ring_row(ask, job, rings, level, &mut build.validation_error)?;
+        let current = place_ring(ask, job, rings, &row, build);
+        add_walls(ask, job, rings, level, &previous, &current, build);
+        if level == 1 {
+            add_square_faces(ask, job, rings, &current, build);
+        }
+        if ask.p.auto_weld {
+            record_weld_edge_donors(
+                ask.source,
+                &region.faces,
+                &current,
+                &mut build.weld_edge_donors,
+            );
+        }
+        if row.final_level && ask.p.edges == BevelEdges::Inner {
+            remap_caps(ask, region, &current, build);
+        }
+        previous = current;
+    }
+    Ok(())
+}
+
+/// Thicken: add the back skin of a region none of whose points an
+/// unselected polygon uses.
+fn add_skin_faces(
+    ask: BevelAsk,
+    region: &Region,
+    skin_vertices: &BTreeMap<u32, u32>,
+    build: &mut BevelBuild,
+) {
+    let BevelAsk {
+        source,
+        selected,
+        p,
+        ..
+    } = ask;
+    let BevelBuild {
+        out,
+        descendants,
+        donors,
+        owners,
+        ..
+    } = build;
+    if p.thicken
+        && region.vertices.iter().all(|v| {
+            !source
+                .faces
+                .iter()
+                .enumerate()
+                .any(|(f, x)| !selected.contains(&(f as u32)) && x.vertices.contains(v))
+        })
+    {
+        for &f in &region.faces {
+            let mut skin = source.faces[f].clone();
+            skin.vertices = skin
+                .vertices
+                .iter()
+                .rev()
+                .map(|v| skin_vertices.get(v).copied().unwrap_or(*v))
+                .collect();
+            skin.uv = None;
+            descendants.push(out.faces.len() as u32);
+            out.faces.push(skin);
+            donors.push(
+                (0..source.faces[f].vertices.len())
+                    .rev()
+                    .map(|c| (f, c))
+                    .collect(),
+            );
+            owners.push(f);
+        }
+    }
+}
+
+/// Bevel one region into `build`.
+fn bevel_region(
+    ask: BevelAsk,
+    region: &Region,
+    region_index: usize,
+    total_boundary: usize,
+    skin_vertices: &BTreeMap<u32, u32>,
+    build: &mut BevelBuild,
+) -> Result<()> {
+    let Some(mut job) = region_job(ask, region, region_index) else {
+        return Ok(());
+    };
+    let moved = region_moves(ask, &job)?;
+    job.amount_inset *= moved.fold_share;
+    check_cap_contour(ask, &job, &moved.moves, &mut build.validation_error)?;
+    region_uv_offsets(ask, &job, &mut build.uv_offsets)?;
+    let region_offset = build.boundary_offset;
+    build.boundary_offset += region.boundary.len();
+    // Outer keeps the selected cap fixed and displaces the source-side
+    // contour; unselected neighbors keep their shared original identities.
+    let square_points = square_corner_points(ask, &job, &moved.corners, build);
+    split_neighbor_edges(ask, region, &square_points, build)?;
+    let rings = RegionRings {
+        moves: moved.moves,
+        incoming_sides: moved.incoming_sides,
+        ordinals: boundary_ordinals(&job),
+        region_offset,
+        total_boundary,
+        boundary: job.outgoing.keys().copied().collect(),
+        square_points,
+    };
+    build_rings(ask, &job, &rings, build)?;
+    add_skin_faces(ask, region, skin_vertices, build);
+    Ok(())
+}
+
+/// Which source corner and source point each output corner and point takes
+/// its UVs from: its donor, or the corner an Auto Weld merged it into.
+fn uv_ownership(
+    source: &Mesh,
+    out: &Mesh,
+    donors: &[Vec<(usize, usize)>],
+    origins: &[u32],
+    welded_uv_owners: &BTreeMap<u32, (usize, usize)>,
+) -> (Vec<Vec<(usize, usize)>>, Vec<u32>) {
     let uv_donors: Vec<Vec<_>> = donors
         .iter()
         .enumerate()
@@ -1243,15 +1903,25 @@ fn bevel_draft(
                 .map_or(origin, |&(f, c)| source.faces[f].vertices[c])
         })
         .collect();
-    transfer(
+    (uv_donors, uv_origins)
+}
+
+/// UVs: Connected. The walls stretch the source UVs by each corner's level;
+/// Keep Cap UVs leaves the caps as they were.
+fn connected_uvs(
+    ask: BevelAsk,
+    out: &mut Mesh,
+    uv_donors: &[Vec<(usize, usize)>],
+    uv_origins: &[u32],
+    levels: &[f64],
+    uv_offsets: &BTreeMap<(String, usize, usize), DVec2>,
+) {
+    let BevelAsk {
         source,
-        &mut out,
-        &origins,
-        &uv_origins,
-        &donors,
-        &uv_donors,
-        &owners,
-    )?;
+        selected,
+        p,
+        ..
+    } = ask;
     if p.uvs == BevelUvs::Connected {
         // Keep Cap UVs: the caps keep the source corners' UVs.
         let kept_caps: BTreeSet<usize> = if p.keep_cap_uvs {
@@ -1296,6 +1966,23 @@ fn bevel_draft(
             }
         }
     }
+}
+
+/// UVs: U or V. The walls get strip coordinates along the boundary.
+fn strip_uvs(
+    ask: BevelAsk,
+    out: &mut Mesh,
+    bands: &[Band],
+    band_corners: &BTreeMap<usize, Vec<usize>>,
+    divisions: u32,
+) -> Result<()> {
+    let BevelAsk {
+        source,
+        selected,
+        grouped,
+        p,
+        ..
+    } = ask;
     if p.uvs != BevelUvs::Connected {
         if source.uv_maps.is_empty() {
             return Err("Select an existing UV map for Bevel U/V".into());
@@ -1324,7 +2011,7 @@ fn bevel_draft(
                     DVec2::new(-t, fraction)
                 }
             };
-            for &(f, ordinal, count, level, wraps) in &bands {
+            for &(f, ordinal, count, level, wraps) in bands {
                 let a = ordinal as f64 / count as f64;
                 let b = (ordinal + 1) as f64 / count as f64;
                 let low = (level - 1) as f64 / divisions as f64;
@@ -1377,6 +2064,24 @@ fn bevel_draft(
             }
         }
     }
+    Ok(())
+}
+
+/// Check every cap still faces its way; a folded or inverted one is noted
+/// (placed rings) or admitted as a deliberate degenerate polygon.
+fn check_caps(
+    ask: BevelAsk,
+    out: &mut Mesh,
+    collapsed_caps: &BTreeSet<usize>,
+    cap_regions: &BTreeMap<usize, usize>,
+    validation_error: &mut Option<String>,
+) {
+    let BevelAsk {
+        source,
+        selected,
+        placer,
+        ..
+    } = ask;
     for &f in selected {
         if collapsed_caps.contains(&(f as usize)) {
             continue;
@@ -1415,6 +2120,20 @@ fn bevel_draft(
             _ => {}
         }
     }
+}
+
+/// Check every new wall polygon: zero-area ones the request allows are
+/// admitted, other invalid ones are noted.
+fn check_bands(ask: BevelAsk, zero: bool, out: &mut Mesh, validation_error: &mut Option<String>) {
+    let BevelAsk {
+        source,
+        inset,
+        p,
+        weights,
+        profile,
+        placer,
+        ..
+    } = ask;
     // The measured supplied-direction cases contain exactly zero-area bands
     // when the supplied normal lies along a boundary edge. Record those explicit
     // cage faces; other invalid bands still refuse atomically.
@@ -1457,6 +2176,14 @@ fn bevel_draft(
             });
         }
     }
+}
+
+/// Give corners that moved or changed UV new UV record identities.
+fn renumber_uv_records(
+    source: &Mesh,
+    out: &mut Mesh,
+    uv_donors: &[Vec<(usize, usize)>],
+) -> Result<()> {
     // New vertex ownership cannot reuse a source UV assignment identity.
     for (name, records) in &mut out.attributes.uv_records {
         let mut next = source.attributes.uv_records[name]
@@ -1493,6 +2220,18 @@ fn bevel_draft(
             }
         }
     }
+    Ok(())
+}
+
+/// Edge creases follow their source edges; an Auto Weld edge takes the
+/// crease its donors agree on.
+fn carry_creases(
+    source: &Mesh,
+    out: &mut Mesh,
+    origins: &[u32],
+    auto_weld: bool,
+    weld_edge_donors: BTreeMap<(u32, u32), BTreeSet<(u32, u32)>>,
+) -> Result<()> {
     let source_creases: BTreeMap<_, _> = source
         .attributes
         .creases
@@ -1508,7 +2247,7 @@ fn bevel_draft(
                 .map(|&weight| crate::MeshCrease { a, b, weight })
         })
         .collect();
-    if p.auto_weld {
+    if auto_weld {
         let mut creases: BTreeMap<_, _> = out
             .attributes
             .creases
@@ -1542,15 +2281,10 @@ fn bevel_draft(
             .map(|((a, b), weight)| crate::MeshCrease { a, b, weight })
             .collect();
     }
-    if !collapsed_caps.is_empty() {
-        out.remove_faces(&collapsed_caps)?;
-        let removed_before = |f: u32| collapsed_caps.range(..f as usize).count() as u32;
-        descendants = descendants
-            .into_iter()
-            .filter(|&f| !collapsed_caps.contains(&(f as usize)))
-            .map(|f| f - removed_before(f))
-            .collect();
-    }
+    Ok(())
+}
+
+fn record_edge_uses(out: &mut Mesh) {
     // Record only the exact incidences produced by this candidate, as the
     // existing format requires for independently thickened adjacent faces.
     let mut uses: BTreeMap<_, Vec<_>> = BTreeMap::new();
@@ -1570,15 +2304,34 @@ fn bevel_draft(
                 .insert(format!("{a}:{b}"), u);
         }
     }
-    // PB-G-01/03: the reference puts multi-face caps into the selected slots
-    // in reverse order. Operandi keeps each cap in its own polygon's slot:
-    // live identity and attribute correspondence rely on it (deliberate
-    // departure, see SPECIFICATION_QUESTIONS.md, Polygon Bevel).
-    Ok(BevelDraft {
-        mesh: out,
-        selected: descendants,
-        validation_error,
-    })
+}
+
+/// Auto Weld: remember which source edges each new ring edge came from, so
+/// welded edges keep their edge data. Inner rings place only the region's
+/// border points; an edge touching an interior point has no copy on such a
+/// ring (it gets one on the final ring), so it is skipped there. Looking it
+/// up anyway crashed Bevel with Segments above 1 (wiring sweep, 2026-12-01).
+fn record_weld_edge_donors(
+    source: &Mesh,
+    region_faces: &[usize],
+    ring: &BTreeMap<u32, u32>,
+    donors: &mut BTreeMap<(u32, u32), BTreeSet<(u32, u32)>>,
+) {
+    for &f in region_faces {
+        let vs = &source.faces[f].vertices;
+        for c in 0..vs.len() {
+            let (a, b) = (vs[c], vs[(c + 1) % vs.len()]);
+            let (Some(&na), Some(&nb)) = (ring.get(&a), ring.get(&b)) else {
+                continue;
+            };
+            if na != nb {
+                donors
+                    .entry(edge_key(na, nb))
+                    .or_default()
+                    .insert(edge_key(a, b));
+            }
+        }
+    }
 }
 
 fn transfer(

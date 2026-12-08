@@ -196,14 +196,20 @@ fn a_fresh_install_opens_model_and_writes_no_copy_until_it_changes() {
         ]
     );
     assert_eq!(a.lower_frame.front(), Some(PanelKind::Properties));
-    let tabs = a.dots.rects[&panel_dot::Dot::ToolTabs];
+    let tabs = a.toolbox_rects["Category Create"];
+    let bar = a
+        .dot_panel_rect(panel_dot::Dot::Side(floating::Panel::Toolbox))
+        .unwrap();
     let toolbox = a.dots.rects[&panel_dot::Dot::Side(floating::Panel::Toolbox)];
     let tool_properties = a.dots.rects[&panel_dot::Dot::ToolProperties];
     let items = a.dots.rects[&panel_dot::Dot::Side(floating::Panel::Items)];
     let properties = a.dots.rects[&panel_dot::Dot::Side(floating::Panel::Properties)];
     let viewport = a.view_rects[&0];
-    // TMB-02, TMB-06: the strip floats beside the toolbox, over the view.
-    assert!(tabs.left() > toolbox.right() && viewport.contains_rect(tabs));
+    // TMB-02, TMB-06: the strip sits inside the toolbox, off the view.
+    assert!(
+        bar.expand(0.5).contains_rect(tabs) && !viewport.intersects(tabs),
+        "{tabs:?} {bar:?} {viewport:?}"
+    );
     assert!(toolbox.bottom() < tool_properties.top());
     assert!(toolbox.right() < viewport.left());
     assert!(viewport.right() < items.left());
@@ -1043,12 +1049,16 @@ fn docking_layout_save_reopens_the_full_arrangement() {
         .unwrap();
     a.upper_frame.show_page(groups);
     a.execute("operandi.toolbox.set uv");
-    // Float Tool Tabs and a view in separate windows. Open a named
+    // Float Tool Properties and a view in separate windows (the tool tabs
+    // are part of the Toolbox now and don't float on their own). Open a named
     // palette as well, as it can coexist with the two dock windows.
     a.split_view();
     frames(&mut a, &ctx, 2);
     a.tear_off_view(a.active_view);
-    a.dot_menu_action(panel_dot::Dot::ToolTabs, panel_dot::MenuAction::Detach);
+    a.dot_menu_action(
+        panel_dot::Dot::ToolProperties,
+        panel_dot::MenuAction::Detach,
+    );
     assert_eq!(a.views.windows.len(), 2);
     for (index, w) in a.views.windows.iter_mut().enumerate() {
         let offset = 20. * index as f32;
@@ -1070,7 +1080,7 @@ fn docking_layout_save_reopens_the_full_arrangement() {
         saved
             .windows
             .iter()
-            .any(|w| w.frame.slots().iter().any(|s| s.kind == "Tool Tabs"))
+            .any(|w| w.frame.slots().iter().any(|s| s.kind == "Tool Properties"))
     );
     assert!(
         saved
@@ -1091,8 +1101,8 @@ fn docking_layout_save_reopens_the_full_arrangement() {
     frames(&mut reopened, &new_ctx, 3);
     assert_eq!(reopened.layouts.current, "Docked and Floating");
     assert_eq!(reopened.category, toolbox::Category::Uv);
-    // A floated strip is always vertical (TMB-02).
-    assert_eq!(reopened.layouts.tool_tabs_horizontal, Some(false));
+    // The tool tabs stay inside the Toolbox (TMB-02).
+    assert_eq!(reopened.layouts.tool_tabs_horizontal, None);
     assert_eq!(reopened.upper_frame.tabs[0], PanelKind::Groups);
     assert_eq!(reopened.upper_frame.front(), Some(PanelKind::Groups));
     assert!(saved.same_as(&reopened.capture_layout().unwrap()));

@@ -1,7 +1,7 @@
 //! Round Edge Bevel profiles are round (the forum's oval-corner report,
 //! 2026-11-27). Where the two side points of a profile sit at different
-//! places along the edge (Loop Slide sliding them along slanted edges, as
-//! at a hexagon's corners), the profile used to turn about a point level
+//! places along the edge (slid along slanted edges, as at a hexagon's
+//! corners), the profile used to turn about a point level
 //! with their midpoint, nearer one side than the other, and came out as a
 //! lopsided oval. Each profile must now be a circular arc: every row on one
 //! circle through both side points, in one plane, at equal angles.
@@ -62,16 +62,13 @@ fn rim(n: u32) -> Vec<(u32, u32)> {
     (0..n).map(|k| key(n + k, n + (k + 1) % n)).collect()
 }
 
-fn bevel(m: &Mesh, edges: &[(u32, u32)], w: f64, rows: u32, loop_slide: bool) -> EdgeBevelResult {
+fn bevel(m: &Mesh, edges: &[(u32, u32)], w: f64, rows: u32) -> EdgeBevelResult {
     let settings = EdgeBevelSettings {
         width: w,
         rows,
         depth: 100.,
         chamfer: false,
-        options: EdgeBevelOptions {
-            loop_slide,
-            ..Default::default()
-        },
+        options: EdgeBevelOptions::default(),
     };
     let r = edge_bevel_with(m, edges, &settings, None).unwrap();
     r.mesh.validate().unwrap();
@@ -158,8 +155,8 @@ fn profiles(m: &Mesh, r: &EdgeBevelResult, rows: u32) -> Vec<Vec<DVec3>> {
         .collect()
 }
 
-fn worst(m: &Mesh, edges: &[(u32, u32)], w: f64, rows: u32, loop_slide: bool) -> f64 {
-    let r = bevel(m, edges, w, rows, loop_slide);
+fn worst(m: &Mesh, edges: &[(u32, u32)], w: f64, rows: u32) -> f64 {
+    let r = bevel(m, edges, w, rows);
     profiles(m, &r, rows)
         .iter()
         .map(|p| out_of_round(p))
@@ -169,21 +166,17 @@ fn worst(m: &Mesh, edges: &[(u32, u32)], w: f64, rows: u32, loop_slide: bool) ->
 #[test]
 fn profiles_at_slanted_side_edges_are_circular() {
     // A hexagonal prism and a hexagonal frustum (slanted sides, so the
-    // top meets them at more than 90°): Loop Slide slides the side points
-    // along the 120° top edges, not straight in from the edge.
+    // top meets them at more than 90°). (A rim turns at each corner; its
+    // profiles are round seen along each edge, below.)
     let hex = frustum(&regular(6, 0.5), 1.);
     let cone = frustum(&regular(6, 0.6), 0.6);
     for rows in [3, 4, 8] {
         for (name, m, edges, w) in [
             ("hex prism top edge", &hex, vec![key(6, 7)], 0.1),
-            ("hex prism cap rim", &hex, rim(6), 0.08),
             ("hex frustum top edge", &cone, vec![key(6, 7)], 0.08),
-            ("hex frustum cap rim", &cone, rim(6), 0.08),
         ] {
-            for slide in [true, false] {
-                let e = worst(m, &edges, w, rows, slide);
-                assert!(e < 1e-6, "{name}, {rows} rows, Loop Slide {slide}: {e}");
-            }
+            let e = worst(m, &edges, w, rows);
+            assert!(e < 1e-6, "{name}, {rows} rows: {e}");
         }
     }
 }
@@ -192,35 +185,18 @@ fn profiles_at_slanted_side_edges_are_circular() {
 fn profiles_that_were_already_round_stay_round() {
     let cube = frustum(&regular(4, std::f64::consts::FRAC_1_SQRT_2), 1.);
     let wedge = frustum(&[(0., 0.), (1., 0.), (0.2, 0.6)], 1.);
-    let cylinder = frustum(&regular(24, 0.5), 1.);
     for rows in [3, 4, 8] {
-        for (name, m, edges, w, slide) in [
-            ("cube top edge", &cube, vec![key(4, 5)], 0.1, true),
-            ("cube vertical edge", &cube, vec![key(0, 4)], 0.1, true),
-            ("cube top rim, Loop Slide off", &cube, rim(4), 0.1, false),
-            (
-                "cube L, Loop Slide off",
-                &cube,
-                vec![key(4, 5), key(5, 6)],
-                0.1,
-                false,
-            ),
+        for (name, m, edges, w) in [
+            ("cube top edge", &cube, vec![key(4, 5)], 0.1),
+            ("cube vertical edge", &cube, vec![key(0, 4)], 0.1),
             (
                 "wedge vertical edges (60°-ish)",
                 &wedge,
                 vec![key(0, 3), key(1, 4), key(2, 5)],
                 0.08,
-                true,
-            ),
-            (
-                "cylinder cap rim, Loop Slide off",
-                &cylinder,
-                rim(24),
-                0.05,
-                false,
             ),
         ] {
-            let e = worst(m, &edges, w, rows, slide);
+            let e = worst(m, &edges, w, rows);
             assert!(e < 1e-6, "{name}, {rows} rows: {e}");
         }
     }
@@ -232,7 +208,7 @@ fn profile_corners_lean_only_a_little() {
     // round: on the hex prism's top edge the profile at each end turns about
     // the old corner, so its rows stay within the end's own width of it.
     let hex = frustum(&regular(6, 0.5), 1.);
-    let r = bevel(&hex, &[key(6, 7)], 0.1, 4, true);
+    let r = bevel(&hex, &[key(6, 7)], 0.1, 4);
     for p in profiles(&hex, &r, 4) {
         let old = [6usize, 7]
             .map(|i| hex.vertices[i])
@@ -246,8 +222,8 @@ fn profile_corners_lean_only_a_little() {
 }
 
 #[test]
-fn many_sided_cap_rims_are_round_with_loop_slide() {
-    // EBC-Q-RND1 (answered 2026-11-28): with Loop Slide on, the cap's side
+fn many_sided_cap_rims_are_round() {
+    // EBC-Q-RND1 (answered 2026-11-28; EB-FOLD-03, 2026-12-02): the cap's side
     // moves Inset × max(1, 2·cos(φ/2)) along the corner's bisector, so a
     // rim corner wider than 120° moves exactly the Inset, as the wall does,
     // and the profile is a circle. Before, a 24-sided cap moved only
@@ -255,7 +231,7 @@ fn many_sided_cap_rims_are_round_with_loop_slide() {
     for n in [7u32, 8, 12, 24] {
         let m = frustum(&regular(n as usize, 0.5), 1.);
         for rows in [3, 4, 8] {
-            let e = worst(&m, &rim(n), 0.04, rows, true);
+            let e = worst(&m, &rim(n), 0.04, rows);
             assert!(e < 1e-6, "{n}-sided rim, {rows} rows: {e}");
         }
     }
@@ -270,7 +246,7 @@ fn a_square_cap_rim_is_the_stretched_quarter_circle() {
     let w = 0.1;
     let rows = 6;
     let cube = frustum(&regular(4, std::f64::consts::FRAC_1_SQRT_2), 1.);
-    let r = bevel(&cube, &rim(4), w, rows, true);
+    let r = bevel(&cube, &rim(4), w, rows);
     for p in profiles(&cube, &r, rows) {
         // The old corner nearest this profile.
         let v = (4..8)
@@ -310,6 +286,65 @@ fn a_square_cap_rim_is_the_stretched_quarter_circle() {
         let step = std::f64::consts::FRAC_PI_2 / rows as f64;
         for w in angles.windows(2) {
             assert!(((w[1] - w[0]).abs() - step).abs() < 1e-9, "{angles:?}");
+        }
+    }
+}
+
+/// The profiles of a bevel along edges of the rim of `n` points (`n` to
+/// `2n - 1`) where the strip turns (both rim edges at the point selected),
+/// each seen along those two edges: the round as each straight run of the
+/// strip sees it.
+fn turns_seen_along_edges(
+    m: &Mesh,
+    r: &EdgeBevelResult,
+    edges: &[(u32, u32)],
+    n: u32,
+    rows: u32,
+) -> Vec<Vec<DVec3>> {
+    let mut seen = Vec::new();
+    for p in profiles(m, r, rows) {
+        let i = (n..2 * n)
+            .min_by(|&a, &b| {
+                let (pa, pb) = (m.vertices[a as usize], m.vertices[b as usize]);
+                pa.distance(p[0]).total_cmp(&pb.distance(p[0]))
+            })
+            .unwrap();
+        let v = m.vertices[i as usize];
+        let ends = [n + (i - n + 1) % n, n + (i - n + n - 1) % n];
+        if !ends.iter().all(|&j| edges.contains(&key(i, j))) {
+            continue;
+        }
+        for j in ends {
+            let edge = (m.vertices[j as usize] - v).normalize();
+            seen.push(p.iter().map(|&q| q - edge * (q - v).dot(edge)).collect());
+        }
+    }
+    seen
+}
+
+#[test]
+fn square_turns_are_round_along_each_edge() {
+    // Issue #220 follow-up (a tester's pleated wall, 2026-12-01): at a
+    // square turn the strip keeps its full width on both sides, so seen
+    // along either edge the round is a true quarter circle at equal steps.
+    // The corner's rows sit where its two runs' rows meet; one circle
+    // across the corner's diagonal (as before) bunched the rows seen along
+    // each run. (Gentler turns are a little narrower at the corner,
+    // EB-FOLD-03; tests/edge_bevel_folds.rs.)
+    let cube = frustum(&regular(4, std::f64::consts::FRAC_1_SQRT_2), 1.);
+    let cases = [
+        ("cube rim", &cube, rim(4), 4, 0.1),
+        ("cube L", &cube, vec![key(4, 5), key(5, 6)], 4, 0.1),
+    ];
+    for rows in [3, 4, 8] {
+        for (name, m, edges, n, w) in &cases {
+            let r = bevel(m, edges, *w, rows);
+            let seen = turns_seen_along_edges(m, &r, edges, *n, rows);
+            assert!(!seen.is_empty(), "{name}");
+            for p in seen {
+                let e = out_of_round(&p);
+                assert!(e < 1e-6, "{name}, {rows} rows: {e}");
+            }
         }
     }
 }

@@ -1,0 +1,105 @@
+# The Discord #bug-reports forum (scripts/discord-bugs.py does the work):
+#
+#   - every 15 minutes: new forum posts become GitHub issues, and the bot
+#     replies in each post with the link
+#   - when a bug is opened on GitHub, it gets a forum post; when an issue with
+#     a forum post closes, the bot says so there (fixed / duplicate / no fix)
+#   - Mondays 15:00 UTC: the Bug Hunter leaderboard (posts only when the repo
+#     variable LEADERBOARD_POST is "on"; otherwise it's printed in the log)
+#   - by hand from the Actions tab: any of the above, or "guide" to post the
+#     pinned "How to report a bug" note
+#
+# Until the secrets and variables in docs/DISCORD_BUGS.md are set, every run
+# says "Not set up yet" and does nothing, so nothing fails in the meantime.
+# Issues made by this workflow use its own token, so they never trigger it
+# again (no echo back to Discord).
+name: Discord bug reports
+run-name: >-
+  Discord bugs: ${{ github.event_name == 'issues' && format('issue {0}', github.event.action)
+  || github.event_name == 'pull_request' && 'self-test'
+  || github.event.schedule == '0 15 * * 1' && 'leaderboard'
+  || github.event_name == 'workflow_dispatch' && inputs.mode
+  || 'intake' }}
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+    - cron: "0 15 * * 1"
+  issues:
+    types: [opened, labeled, closed]
+  pull_request:
+    paths:
+      - scripts/discord-bugs.py
+      - .github/workflows/discord-bugs.yml
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: What to run
+        type: choice
+        options: [intake, leaderboard, guide]
+        default: intake
+      dry_run:
+        description: Only print what would happen
+        type: boolean
+        default: true
+
+# One at a time, in order, so a post is never filed twice.
+concurrency:
+  group: discord-bugs
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  self-test:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: |
+            scripts/discord-bugs.py
+            .github/bug-hunters.json
+          sparse-checkout-cone-mode: false
+      - run: python3 scripts/discord-bugs.py --self-test
+
+  run:
+    if: github.repository == 'operandi3d/operandi' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GITHUB_TOKEN: ${{ github.token }}
+      DISCORD_BOT_TOKEN: ${{ secrets.DISCORD_BOT_TOKEN }}
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      DISCORD_GUILD_ID: ${{ vars.DISCORD_GUILD_ID }}
+      DISCORD_BUG_FORUM_ID: ${{ vars.DISCORD_BUG_FORUM_ID }}
+      BUG_AI_MODEL: ${{ vars.BUG_AI_MODEL }}
+      LEADERBOARD_POST: ${{ vars.LEADERBOARD_POST }}
+      LEADERBOARD_SKIP: ${{ vars.LEADERBOARD_SKIP }}
+      MODE: >-
+        ${{ github.event_name == 'issues' && 'issue-event'
+        || github.event.schedule == '0 15 * * 1' && 'leaderboard'
+        || github.event_name == 'workflow_dispatch' && inputs.mode
+        || 'intake' }}
+      DRY: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && '--dry-run' || '' }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: |
+            scripts/discord-bugs.py
+            .github/bug-hunters.json
+          sparse-checkout-cone-mode: false
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      # Only the intake step uses Claude, and only when the key is set.
+      - name: Install the Anthropic SDK
+        if: env.MODE == 'intake' && env.ANTHROPIC_API_KEY != ''
+        run: python -m pip install --quiet anthropic
+
+      - run: python scripts/discord-bugs.py "$MODE" $DRY

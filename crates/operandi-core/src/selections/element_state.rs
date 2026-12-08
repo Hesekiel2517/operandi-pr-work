@@ -20,21 +20,24 @@
 //! The editor applies all of this in one place after every command
 //! (`Editor::protect_elements`), so every selection method, tool and
 //! command obeys it without its own checks.
+use super::shared_set::SharedSet;
 use crate::{Mesh, Mode, Result, Scene};
 use glam::DVec3;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 
 /// Vertices, edges (lower point first) and polygons of one mesh.
+/// Shared sets (`shared_set.rs`): a copy of the scene or of an item's
+/// state costs nothing until a set changes.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ElementMask {
-    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
-    pub vertices: BTreeSet<u32>,
-    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
-    pub edges: BTreeSet<(u32, u32)>,
-    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
-    pub faces: BTreeSet<u32>,
+    #[serde(default, skip_serializing_if = "SharedSet::is_empty")]
+    pub vertices: SharedSet<u32>,
+    #[serde(default, skip_serializing_if = "SharedSet::is_empty")]
+    pub edges: SharedSet<(u32, u32)>,
+    #[serde(default, skip_serializing_if = "SharedSet::is_empty")]
+    pub faces: SharedSet<u32>,
 }
 impl ElementMask {
     pub fn is_empty(&self) -> bool {
@@ -76,9 +79,15 @@ impl ElementState {
 
     fn validate_mask(mask: &ElementMask, mesh: &Mesh) -> Result<()> {
         let v = mesh.vertices.len() as u32;
-        if mask.vertices.iter().any(|&i| i >= v)
+        // The sets are sorted, so the largest member answers for all of
+        // them: a walk over each was a pass over every point and polygon
+        // of a mesh hidden whole, on every command.
+        if mask.vertices.last().is_some_and(|&i| i >= v)
             || mask.edges.iter().any(|&(a, b)| a >= b || b >= v)
-            || mask.faces.iter().any(|&f| f as usize >= mesh.faces.len())
+            || mask
+                .faces
+                .last()
+                .is_some_and(|&f| f as usize >= mesh.faces.len())
         {
             return Err("Locked or hidden geometry refers to missing elements".into());
         }
@@ -131,7 +140,7 @@ pub struct Protection {
     edge_locked: HashSet<(u32, u32)>,
     /// Edges of shown polygons, when anything is hidden.
     edge_shown: Option<HashSet<(u32, u32)>>,
-    hidden_edges: BTreeSet<(u32, u32)>,
+    hidden_edges: SharedSet<(u32, u32)>,
 }
 impl Protection {
     /// `None` when nothing in `state` applies.
@@ -179,18 +188,25 @@ impl Protection {
         }
         // Hide reaches up: polygons using a hidden point or edge.
         if !hidden.is_empty() {
+            // The sets as flags first: a set lookup per point of every
+            // polygon was most of this pass on a mesh hidden whole.
+            let mut point_hidden = vec![false; nv];
+            for &v in &hidden.vertices {
+                set(&mut point_hidden, v);
+            }
+            for &f in &hidden.faces {
+                set(&mut p.face_hidden, f);
+            }
+            let any_edges = !hidden.edges.is_empty();
             let mut used = vec![false; nv];
             let mut shown_used = vec![false; nv];
             let mut shown_edges = HashSet::new();
             for f in 0..nf {
                 let face = &mesh.faces[f];
-                let spans: Vec<(u32, u32)> = mesh
-                    .element_spans(f)
-                    .map(|(a, b)| (a.min(b), a.max(b)))
-                    .collect();
-                let hide = hidden.faces.contains(&(f as u32))
-                    || face.vertices.iter().any(|v| hidden.vertices.contains(v))
-                    || spans.iter().any(|e| hidden.edges.contains(e));
+                let spans = || mesh.element_spans(f).map(|(a, b)| (a.min(b), a.max(b)));
+                let hide = p.face_hidden[f]
+                    || face.vertices.iter().any(|&v| point_hidden[v as usize])
+                    || (any_edges && spans().any(|e| hidden.edges.contains(&e)));
                 p.face_hidden[f] = hide;
                 for &v in &face.vertices {
                     used[v as usize] = true;
@@ -199,12 +215,11 @@ impl Protection {
                     }
                 }
                 if !hide {
-                    shown_edges.extend(spans);
+                    shown_edges.extend(spans());
                 }
             }
             for v in 0..nv {
-                p.vertex_hidden[v] =
-                    hidden.vertices.contains(&(v as u32)) || (used[v] && !shown_used[v]);
+                p.vertex_hidden[v] = point_hidden[v] || (used[v] && !shown_used[v]);
             }
             p.edge_shown = Some(shown_edges);
             for f in (0..nf).filter(|&f| p.face_hidden[f]) {
@@ -273,9 +288,18 @@ fn all_of(mesh: &Mesh, mode: Mode) -> ElementMask {
     m
 }
 fn union(into: &mut ElementMask, add: ElementMask) {
-    into.vertices.extend(add.vertices);
-    into.edges.extend(add.edges);
-    into.faces.extend(add.faces);
+    join(&mut into.vertices, add.vertices);
+    join(&mut into.edges, add.edges);
+    join(&mut into.faces, add.faces);
+}
+/// `add` joined into `into`. An empty `into` takes `add` whole: adding a
+/// whole mesh's members one by one built the set a second time.
+fn join<T: Ord + Clone>(into: &mut SharedSet<T>, add: SharedSet<T>) {
+    if into.is_empty() {
+        *into = add;
+    } else {
+        into.extend(add);
+    }
 }
 /// `all` minus `minus`, in the kinds `all` holds.
 fn difference(all: &ElementMask, minus: &ElementMask) -> ElementMask {
@@ -418,7 +442,19 @@ impl Scene {
         let Some(item) = self.active() else {
             return;
         };
-        if item.elements.is_empty() {
+        // A Static Mesh's points, edges and polygons can't be selected
+        // (static_mesh.rs, HS-13).
+        if item.is_static_mesh() {
+            let s = &mut self.selection;
+            s.vertices.clear();
+            s.edges.clear();
+            s.faces.clear();
+            return;
+        }
+        let s = &self.selection;
+        if item.elements.is_empty()
+            || (s.vertices.is_empty() && s.edges.is_empty() && s.faces.is_empty())
+        {
             return;
         }
         let Some(p) = Protection::of(&item.mesh, &item.elements) else {
@@ -569,10 +605,18 @@ impl crate::Editor {
     /// protected elements out of the selection. Folds its own changes into
     /// the step the command just recorded, so Redo replays them.
     pub(crate) fn protect_elements(&mut self, initial: &Scene) -> Result<()> {
+        // A Static Mesh is never edited (static_mesh.rs, HS-13).
+        self.refuse_static_edits(initial)?;
         let mut changed = false;
         let mut unprotected = None;
         let mut restored = Vec::new();
-        for index in 0..self.scene.items.len() {
+        // Found first: the loop writes to the items it fixes.
+        let candidates: Vec<usize> = self
+            .scene
+            .items_changed_from(initial)
+            .map(|(index, ..)| index)
+            .collect();
+        for index in candidates {
             let item = &self.scene.items[index];
             let Some(old) = initial.item(item.id) else {
                 continue;
@@ -607,7 +651,7 @@ impl crate::Editor {
             self.scene.share_mesh_of(id);
         }
         if let Some(active) = self.scene.active()
-            && !active.elements.is_empty()
+            && (!active.elements.is_empty() || active.is_static_mesh())
         {
             let before = self.scene.selection.clone();
             self.scene.drop_protected_from_selection();
@@ -627,6 +671,9 @@ impl crate::Editor {
         {
             last.after = self.scene.clone();
         }
+        // Whatever the command opened of a Static Mesh to read it goes
+        // back (static_mesh.rs, HS-11).
+        self.scene.pack_static();
         Ok(())
     }
 }

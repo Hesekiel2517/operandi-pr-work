@@ -274,6 +274,8 @@ pub(crate) struct DragValue<'a> {
     /// What the labels need to show the limits as the box shows values.
     suffix: String,
     max_decimals: Option<usize>,
+    /// The fewest decimals shown (`fixed_decimals` sets it).
+    min_decimals: usize,
     formatter: Option<Formatter<'a>>,
 }
 
@@ -307,6 +309,7 @@ impl<'a> DragValue<'a> {
             integral: Num::INTEGRAL,
             suffix: String::new(),
             max_decimals: None,
+            min_decimals: 0,
             formatter: None,
         }
     }
@@ -343,6 +346,7 @@ impl<'a> DragValue<'a> {
     pub(crate) fn fixed_decimals(self, num_decimals: usize) -> Self {
         let mut s = self.map(|d| d.fixed_decimals(num_decimals));
         s.max_decimals = Some(num_decimals);
+        s.min_decimals = num_decimals;
         s
     }
     pub(crate) fn custom_formatter(
@@ -373,6 +377,35 @@ impl<'a> DragValue<'a> {
         };
         format!("{text}{}", self.suffix)
     }
+    /// The width egui's box needs for the value it shows now: its text
+    /// (with the decimals egui picks from the speed and aim radius) and
+    /// the button padding either side.
+    fn shown_width(&self, ui: &Ui, mixed: bool) -> f32 {
+        let text = if mixed {
+            crate::value_display::MIXED.to_owned()
+        } else {
+            let value = (self.value.borrow_mut())(None);
+            let aim = f64::from(ui.input(|i| i.aim_radius()));
+            let auto = (aim / self.speed.abs()).log10().ceil().clamp(0., 15.) as usize;
+            let max = if self.integral {
+                0
+            } else {
+                self.max_decimals.unwrap_or(auto + 2).max(self.min_decimals)
+            };
+            let decimals = auto.clamp(self.min_decimals.min(max), max)..=max;
+            match &self.formatter {
+                Some(format) => format(value, decimals),
+                None => format!(
+                    "{}{}",
+                    ui.style().number_formatter.format(value, decimals),
+                    self.suffix
+                ),
+            }
+        };
+        let font = ui.style().drag_value_text_style.resolve(ui.style());
+        let galley = ui.fonts_mut(|f| f.layout_no_wrap(text, font, egui::Color32::PLACEHOLDER));
+        galley.size().x + 2. * ui.spacing().button_padding.x
+    }
     pub(crate) fn custom_parser(self, parser: impl 'a + Fn(&str) -> Option<f64>) -> Self {
         self.map(|d| d.custom_parser(parser))
     }
@@ -397,13 +430,20 @@ pub(crate) fn parse_distance(text: &str) -> Option<f64> {
 impl Widget for DragValue<'_> {
     fn ui(self, ui: &mut Ui) -> Response {
         use crate::scrub::HANDLE_WIDTH;
-        let size = ui.spacing().interact_size;
-        let width = size.x.max(HANDLE_WIDTH + 24.);
-        let (cell, _) = ui.allocate_exact_size(egui::vec2(width, size.y), egui::Sense::hover());
-        let (arrows, field) = crate::scrub::split(cell);
         // UIC-118: the selected items disagree; typing or dragging writes
         // one value to all of them.
         let mixed = crate::value_display::take_mixed();
+        let size = ui.spacing().interact_size;
+        // #269: wide enough for the value as egui shows it, so the text
+        // never runs under the arrows (UIC-53) when the box's minimum
+        // width is too narrow for it ("100 %", "-1234.5°").
+        let text = self.shown_width(ui, mixed);
+        let width = size
+            .x
+            .max(HANDLE_WIDTH + 24.)
+            .max(text + crate::scrub::GAP + HANDLE_WIDTH);
+        let (cell, _) = ui.allocate_exact_size(egui::vec2(width, size.y), egui::Sense::hover());
+        let (arrows, field) = crate::scrub::split(cell);
         // The min/max labels' text, read before `inner` is handed to egui.
         let (lo, hi) = (*self.range.start(), *self.range.end());
         let labels = crate::range_labels::shown(lo, hi)
@@ -462,6 +502,27 @@ impl Widget for DragValue<'_> {
                     get_set(Some(new));
                     response.mark_changed();
                 }
+            }
+        }
+        // UIC-53 (the handle's tooltip): a click on the right half steps
+        // up, on the left half down; whole numbers by one, other values by
+        // ten drag steps, ten times that with Shift.
+        if drag.clicked() {
+            let up = drag
+                .interact_pointer_pos()
+                .is_none_or(|p| p.x >= arrows.center().x);
+            let whole = self.integral || self.max_decimals == Some(0);
+            let mut step = if whole { 1. } else { self.speed * 10. };
+            if ui.input(|i| i.modifiers.shift) {
+                step *= 10.;
+            }
+            let mut get_set = self.value.borrow_mut();
+            let old = get_set(None);
+            let new =
+                (old + if up { step } else { -step }).clamp(*self.range.start(), *self.range.end());
+            if new != old {
+                get_set(Some(new));
+                response.mark_changed();
             }
         }
         if drag.drag_started() || drag.drag_stopped() {
@@ -861,5 +922,56 @@ mod tests {
             offenders.is_empty(),
             "call numeric_tab::register after the TextEdit at {offenders:?}"
         );
+    }
+
+    /// #269: a value wider than the box's minimum (the Gradient's key
+    /// rows: "0.50", "100 %") ran under the arrows. The box now widens to
+    /// fit its text, and the arrows stay to its right (UIC-53).
+    #[test]
+    fn a_wide_value_never_runs_under_the_arrows() {
+        use crate::scrub::HANDLE_WIDTH;
+        use egui::accesskit::Role;
+        let ctx = Context::default();
+        ctx.enable_accesskit();
+        let cases: [(f64, &str); 4] = [(100., " %"), (0.5, ""), (12.345, " m"), (-1234.5, "°")];
+        for (mut value, suffix) in cases {
+            let mut cell = Rect::NOTHING;
+            let out = ctx.run(
+                RawInput {
+                    screen_rect: Some(Rect::from_min_size(pos2(0., 0.), vec2(400., 300.))),
+                    ..Default::default()
+                },
+                |ctx| {
+                    egui::CentralPanel::default().show(ctx, |ui| {
+                        ui.horizontal(|ui| {
+                            cell = ui
+                                .add(
+                                    DragValue::new(&mut value)
+                                        .speed(0.01)
+                                        .max_decimals(3)
+                                        .suffix(suffix),
+                                )
+                                .rect;
+                        });
+                    });
+                },
+            );
+            let nodes = out
+                .platform_output
+                .accesskit_update
+                .expect("AccessKit")
+                .nodes;
+            let b = nodes
+                .iter()
+                .find(|(_, n)| n.role() == Role::SpinButton)
+                .and_then(|(_, n)| n.bounds())
+                .expect("the value box");
+            let arrows_left = cell.max.x - HANDLE_WIDTH;
+            assert!(
+                b.x1 as f32 <= arrows_left + 0.5,
+                "{value}{suffix}: the box ends at {} but the arrows start at {arrows_left}",
+                b.x1
+            );
+        }
     }
 }

@@ -121,6 +121,20 @@ pub(crate) fn id(s: &str) -> Option<usize> {
     IDS.iter()
         .position(|(name, _)| name.eq_ignore_ascii_case(s))
 }
+impl crate::Operandi {
+    /// The label of the tool `tool.set <id> on` starts, if Operandi has
+    /// it: by the `tool.set` ids, or by a reference id Operandi starts by
+    /// phrase (UIC-165). Key map import uses it (reference_keymap.rs).
+    pub(crate) fn tool_label_for_id(tool_id: &str) -> Option<&'static str> {
+        let phrase = id(tool_id)
+            .map(|i| IDS[i].1)
+            .or_else(|| operandi_core::command_registry::tool_phrase(tool_id))?;
+        operandi_core::Tool::ALL
+            .iter()
+            .map(|t| t.label())
+            .find(|label| label.eq_ignore_ascii_case(phrase))
+    }
+}
 pub(crate) fn canonical_pen_payload(text: &str) -> Option<&str> {
     let text = text.trim_start();
     let end = text.find(char::is_whitespace)?;
@@ -424,8 +438,12 @@ impl Operandi {
         if self.reference_canonical(trimmed) {
             return true;
         }
-        // usd.exportOverrides (usd_overrides_ui.rs).
-        if self.usd_overrides_canonical(trimmed) {
+        // usd.exportOverrides (usd_overrides_ui.rs), usd.payload
+        // (usd_payloads_ui.rs), usd.setVariant (usd_variants_ui.rs).
+        if self.usd_overrides_canonical(trimmed)
+            || self.usd_payloads_canonical(trimmed)
+            || self.usd_variants_canonical(trimmed)
+        {
             return true;
         }
         // preset.save / preset.load and their help topics (preset_ui.rs).
@@ -1267,15 +1285,21 @@ impl Operandi {
     /// The active tool's panel fields (key, label), for tests.
     #[cfg(test)]
     pub(crate) fn tool_attr_fields(&self) -> Vec<(String, String)> {
+        self.tool_attr_rows()
+            .into_iter()
+            .map(|row| (row.key, row.label))
+            .collect()
+    }
+
+    /// The live tool's Tool Properties rows, whole (the wiring sweep reads
+    /// each row's kind and limits to pick a different value). For tests.
+    #[cfg(test)]
+    pub(crate) fn tool_attr_rows(&self) -> Vec<form::Row> {
         macro_rules! fields_of {
             ($($t:ty),*) => {
                 $(if let Some(p) = <$t as tool_form::ToolFields>::params(self) {
                     let form = <$t as tool_form::ToolFields>::form(self, &p);
-                    return form
-                        .fields()
-                        .iter()
-                        .map(|f| (f.row.key.clone(), f.row.label.clone()))
-                        .collect();
+                    return form.fields().iter().map(|f| f.row.clone()).collect();
                 })*
             };
         }

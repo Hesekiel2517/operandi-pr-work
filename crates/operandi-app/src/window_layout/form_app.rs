@@ -25,7 +25,9 @@ impl Operandi {
         {
             self.status = error.clone();
         }
-        ctx.request_repaint();
+        // No frame of its own here: egui draws again after any input, and
+        // asking every frame kept an idle app at ~120 fps while a dialog
+        // waited (Leo, 2026-11-29).
         outcome
     }
 
@@ -39,7 +41,6 @@ impl Operandi {
     ) -> form::Outcome {
         self.modal_owned_input = true;
         self.editor_owned_input = true;
-        ctx.request_repaint();
         form::Dialog::show_kept(ctx, title, || {
             form::Dialog::confirm(title, message).extras(extras)
         })

@@ -6,7 +6,7 @@
 //!
 //! Provisional in this slice: the Materials view and Filter on Selection
 //! show the full tree; Library, Nodes, Bake Items and FX are empty fixed
-//! rows; Lights mirrors the scene's lights by name only; nothing renders
+//! rows; Lights lists the scene's lights (a click selects one); nothing renders
 //! from the tree yet (ST-4).
 use crate::tree_list::{
     self, Cell, Column, DropAt, Heading, RowIcon, Selected, TreeEvent, TreeHooks, TreeRow, TreeSpec,
@@ -127,8 +127,9 @@ pub(crate) enum ShaderKey {
     Layer(NodeId),
     /// A texture layer's Texture Locator attribute row.
     Locator(NodeId),
-    /// A light under the Lights section, by position.
-    Light(usize),
+    /// A light under the Lights section, by item id (#279: a click
+    /// selects it).
+    Light(u64),
     /// An Environment item under Environments (ENV §6), by item id.
     Environment(u64),
     /// Its Environment Material row (by the environment's item id).
@@ -248,6 +249,8 @@ pub(crate) struct ShadingPanel {
     environments_closed: BTreeSet<u64>,
     /// The Shift-click anchor among Environment rows (§3.3).
     pub(crate) environment_anchor: Option<u64>,
+    /// The Lights rows' Shift+click anchor (UIC-31, #279).
+    pub(crate) light_anchor: Option<u64>,
     /// The list's view state (tree_list.rs): rename, drags, eye sweeps,
     /// search, column widths.
     pub(crate) tree: Box<tree_list::TreeState<ShaderKey>>,

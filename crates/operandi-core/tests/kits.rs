@@ -1,14 +1,19 @@
 //! The kit contract, version 1 (docs/KITS.md): the manifest, the Kits
 //! folder, installing, turning kits on, and importing through a kit's
 //! helper program.
+#[cfg(unix)]
 use operandi_core::interchange;
 use operandi_core::kit_folder::{self, KitState};
-use operandi_core::kit_import::{self, KitImporter};
+use operandi_core::kit_import;
+#[cfg(unix)]
+use operandi_core::kit_import::KitImporter;
 use operandi_core::kit_manifest::{KIT_API_VERSION, KitManifest, this_platform};
 use std::path::{Path, PathBuf};
+#[cfg(unix)]
 use std::sync::Mutex;
 
 /// The importer table is one per process: tests that set it take turns.
+#[cfg(unix)]
 static TABLE: Mutex<()> = Mutex::new(());
 
 fn temp_dir(tag: &str) -> PathBuf {
@@ -61,6 +66,45 @@ fn a_kit_for_a_newer_api_says_so() {
         .replace("api_version = 1", "api_version = 99\nshiny_new_field = 1");
     let e = KitManifest::parse(&text).unwrap_err();
     assert!(e.contains("needs kit API 99"), "{e}");
+}
+
+#[test]
+fn min_operandi_says_which_operandi_a_kit_needs() {
+    let with = |min: &str| {
+        manifest("toy_import", "toy", "bin/helper").replace(
+            "api_version = 1",
+            &format!("api_version = 1\nmin_operandi = {min}"),
+        )
+    };
+    // This build (or an older release) is fine; a pre-release suffix and
+    // missing numbers don't matter.
+    for ok in [r#""0.0.1""#, r#""0.1""#, r#""0.1.0-beta.2""#] {
+        let m = KitManifest::parse(&with(ok)).unwrap_or_else(|e| panic!("{ok}: {e}"));
+        assert!(m.kit.min_operandi.is_some());
+    }
+    // A later release is refused with what to do, even when the kit also
+    // uses a field this build doesn't know yet.
+    let e = KitManifest::parse(&(with(r#""99.1.0""#) + "\nshiny_new_field = 1")).unwrap_err();
+    assert!(
+        e.contains("needs Operandi 99.1.0 or newer") && e.contains("Update Operandi"),
+        "{e}"
+    );
+    for bad in ["2", r#""soon""#, r#""1.x""#] {
+        let e = KitManifest::parse(&with(bad)).unwrap_err();
+        assert!(e.contains("like \"0.2.0\""), "{bad}: {e}");
+    }
+    // Without it, nothing is checked.
+    let m = KitManifest::parse(&manifest("toy_import", "toy", "bin/helper")).unwrap();
+    assert_eq!(m.kit.min_operandi, None);
+}
+
+#[test]
+fn release_numbers_read_operandi_versions() {
+    use operandi_core::kit_manifest::release_numbers;
+    assert_eq!(release_numbers("0.2.0"), Some(vec![0, 2, 0]));
+    assert_eq!(release_numbers("1.10"), Some(vec![1, 10]));
+    assert_eq!(release_numbers("0.3.0-dev+abc"), Some(vec![0, 3, 0]));
+    assert_eq!(release_numbers("v1.0"), None);
 }
 
 #[test]
@@ -977,7 +1021,7 @@ fn polygon_groups_select_whole_cad_faces_and_their_borders() {
     e.scene.selection.item = Some(cube);
     // Nothing selected: nothing to grow.
     assert!(run(&mut e, "operandi.groups.select tag:PLFG").is_err());
-    e.scene.selection.faces = vec![3];
+    e.scene.selection.faces = vec![3].into();
     run(&mut e, "operandi.groups.select tag:PLFG").unwrap();
     assert_eq!(e.scene.selection.faces, [1, 2, 3, 4, 5]);
     run(&mut e, "operandi.groups.borders tag:PLFG").unwrap();
@@ -1063,7 +1107,7 @@ fn polygon_groups_select_faces_with_their_fillets() {
         )
         .unwrap();
     e.scene.selection.item = Some(ids[0]);
-    e.scene.selection.faces = vec![0];
+    e.scene.selection.faces = vec![0].into();
     run_line(&mut e, "operandi.groups.select tag:PLFG")
         .unwrap()
         .unwrap();
@@ -1077,7 +1121,7 @@ fn polygon_groups_select_faces_with_their_fillets() {
         "the floor and its fillet"
     );
     // A stricter bend leaves the fillet out.
-    e.scene.selection.faces = vec![0];
+    e.scene.selection.faces = vec![0].into();
     run_line(
         &mut e,
         "operandi.groups.select tag:PLFG fillets:true angle:60",

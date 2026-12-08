@@ -56,7 +56,7 @@ fn vac_t08_t13_t24_face_pick_transform_handle_origins_and_hits() {
 fn vac_t19_t20_bevel_handle_drags_edit_correct_parameters_and_cap() {
     for axis in 0..2 {
         let mut app = fixture();
-        app.editor.scene.selection.faces = vec![5];
+        app.editor.scene.selection.faces = vec![5].into();
         app.camera.view = View::Perspective;
         app.activate(Tool::Bevel);
         let rect = Rect::from_min_size(Pos2::ZERO, vec2(1000., 800.));
@@ -201,6 +201,7 @@ fn vac_t05_grid_uniform_rays_and_distant_coverage() {
                     rect,
                     grid::Display {
                         plane,
+                        turn: None,
                         center: DVec3::ZERO,
                         axes: false,
                         workplane: true,
@@ -268,6 +269,7 @@ fn grid_follows_the_view_lens_after_maximise() {
                 rect,
                 grid::Display {
                     plane,
+                    turn: None,
                     center: DVec3::ZERO,
                     axes: false,
                     workplane: false,
@@ -309,7 +311,7 @@ fn vac_t24_real_layout_projection_and_hit_regions_at_simulated_scales() {
         let ctx = Context::default();
         theme::install(&ctx);
         let mut app = fixture();
-        app.editor.scene.selection.faces = vec![5];
+        app.editor.scene.selection.faces = vec![5].into();
         app.camera.view = View::Perspective;
         app.activate(Tool::Transform);
         for _ in 0..3 {

@@ -59,7 +59,8 @@ impl TypedOp for SetVertexNormalsOp {
                         if !on.contains(&faces[f].vertices[c]) {
                             *n = before
                                 .as_ref()
-                                .and_then(|b| b.get(f)?.get(c).copied().flatten());
+                                .and_then(|b| b.get(f)?.get(c).copied())
+                                .unwrap_or_default();
                         }
                     }
                 }

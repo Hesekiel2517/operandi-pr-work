@@ -178,7 +178,7 @@ impl crate::Editor {
                 if selection.mode != Mode::Edge || selection.edges.is_empty() {
                     return Err("Seam Marker: select an edge in Edge mode to start the loop".into());
                 }
-                let seeds: Vec<(u32, u32)> = selection.edges.clone();
+                let seeds: Vec<(u32, u32)> = selection.edges.to_vec();
                 let grown = crate::select_tools::conditional_loop(
                     &mesh,
                     &seeds,

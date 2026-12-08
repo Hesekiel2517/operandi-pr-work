@@ -377,6 +377,8 @@ impl<'a> Builder<'a> {
             } else {
                 false
             };
+            // An unloaded payload prim stands in for what it leaves out.
+            let own = own || (p.unloaded && !guide);
             let below = self.children[i].iter().any(|&c| self.importable[c]);
             self.importable[i] = own || (below && !guide);
             if p.proto_of.is_some() && p.parent < 0 {
@@ -742,14 +744,8 @@ impl<'a> Builder<'a> {
             && absorbed.iter().all(|&m| {
                 !self.stage.prims[m].visible || holder.is_some_and(|h| !self.stage.prims[h].visible)
             });
-        let origin =
-            (pre.is_none() && prim.proto_of.is_none() && !self.inside_instance(p)).then(|| {
-                operandi_core::usd_origin::UsdOrigin {
-                    file: self.origin_file.clone(),
-                    prim: prim.path.clone(),
-                    arcs: prim.arcs.clone(),
-                }
-            });
+        let origin = (pre.is_none() && prim.proto_of.is_none() && !self.inside_instance(p))
+            .then(|| self.origin(prim));
         {
             // The item just added is the last one (every way above appends);
             // searching the list for it made big imports quadratic.
@@ -947,6 +943,43 @@ impl<'a> Builder<'a> {
             }
         }
         Ok(())
+    }
+
+    /// Where an imported item came from (USD_DIRECTION.md step 3).
+    fn origin(&self, prim: &Prim) -> operandi_core::usd_origin::UsdOrigin {
+        operandi_core::usd_origin::UsdOrigin {
+            file: self.origin_file.clone(),
+            prim: prim.path.clone(),
+            arcs: prim.arcs.clone(),
+            selections: Default::default(),
+            payload: prim.payload,
+            unloaded: prim.unloaded.then(|| self.placeholder(prim)),
+        }
+    }
+
+    /// The box an unloaded payload prim shows in its item's space: its
+    /// extentsHint, else a 1 m cube.
+    fn placeholder(&self, prim: &Prim) -> [DVec3; 2] {
+        let Some([lo, hi]) = prim.extents_hint else {
+            return [DVec3::splat(-0.5), DVec3::splat(0.5)];
+        };
+        let turn = DMat3::from_mat4(self.turn);
+        let (mut min, mut max) = (DVec3::splat(f64::INFINITY), DVec3::splat(f64::NEG_INFINITY));
+        for k in 0..8 {
+            let corner = DVec3::new(
+                if k & 1 == 0 { lo[0] } else { hi[0] },
+                if k & 2 == 0 { lo[1] } else { hi[1] },
+                if k & 4 == 0 { lo[2] } else { hi[2] },
+            );
+            let p = turn * corner * self.scale;
+            min = min.min(p);
+            max = max.max(p);
+        }
+        if min.is_finite() && max.is_finite() {
+            [min, max]
+        } else {
+            [DVec3::splat(-0.5), DVec3::splat(0.5)]
+        }
     }
 
     /// `m` with its translation in metres.
@@ -2002,7 +2035,10 @@ impl Accumulator {
             complete(map, &sizes);
         }
         attributes.normal_map_order = normals.keys().cloned().collect();
-        attributes.corner_normals = normals;
+        attributes.corner_normals = normals
+            .into_iter()
+            .map(|(name, rows)| (name, operandi_core::normal_rows_from_options(rows)))
+            .collect();
         extras.finish(&mut mesh);
         mesh
     }

@@ -11,6 +11,9 @@
 # OPERANDI_LIBRARY_PACK=<folder> points somewhere else. The helper shares
 # the OpenUSD libraries scripts/build-usd.sh gathers (development/usd/
 # install/lib), which this builds once when they're missing.
+# OPERANDI_HYDRA_OUT changes the build and kit folder (default
+# development/hydra), so the older-Linux container's build
+# (scripts/build-release-container.sh) sits beside the normal one.
 #
 # The kit folder holds:
 #   bin/macos-aarch64/operandi-hydra   the helper
@@ -77,7 +80,7 @@ if [ "$(uname)" = Darwin ]; then
     [ -f development/usd/install/lib/libusd_ms.dylib ] || scripts/build-usd.sh
 fi
 
-ROOT="$HERE/development/hydra"
+ROOT="$HERE/${OPERANDI_HYDRA_OUT:-development/hydra}"
 BUILD="$ROOT/build"
 KIT="$ROOT/kit/hydra"
 GENERATOR=""

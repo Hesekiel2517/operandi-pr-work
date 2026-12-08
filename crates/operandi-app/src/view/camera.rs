@@ -174,6 +174,21 @@ pub struct Camera {
     /// leave the depth buffer no precision for distant meshes: the wire
     /// then sank into its own polygons. Infinite: no scaling.
     pub near_distance: f64,
+    /// Camera and Light view: the view's own placement from before it
+    /// started looking through the item, put back on leaving (forum report
+    /// 2026-12-02: numpad "." twice left Perspective where the camera was).
+    pub own_view: Option<ViewPose>,
+}
+/// A view's own placement and lens, kept while it looks through an item.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ViewPose {
+    pub view: View,
+    pub target: DVec3,
+    pub distance: f64,
+    pub yaw: f64,
+    pub pitch: f64,
+    pub roll: f64,
+    pub lens: f64,
 }
 impl Default for Camera {
     fn default() -> Self {
@@ -194,6 +209,7 @@ impl Default for Camera {
             light: None,
             near_depth: f64::INFINITY,
             near_distance: f64::INFINITY,
+            own_view: None,
         }
     }
 }
@@ -215,6 +231,28 @@ impl Camera {
     /// from the item and navigating moves the item.
     pub fn looks_through(&self) -> bool {
         self.through || self.light.is_some()
+    }
+    /// This view's placement and lens, to put back later (`restore_pose`).
+    pub fn pose(&self) -> ViewPose {
+        ViewPose {
+            view: self.view,
+            target: self.target,
+            distance: self.distance,
+            yaw: self.yaw,
+            pitch: self.pitch,
+            roll: self.roll,
+            lens: self.lens,
+        }
+    }
+    /// Put back a placement and lens taken with `pose`.
+    pub fn restore_pose(&mut self, pose: ViewPose) {
+        self.view = pose.view;
+        self.target = pose.target;
+        self.distance = pose.distance;
+        self.yaw = pose.yaw;
+        self.pitch = pose.pitch;
+        self.roll = pose.roll;
+        self.lens = pose.lens;
     }
     /// The perspective near clip (see `NEAR_CLIP`); also where `project`
     /// stops drawing.
@@ -671,12 +709,17 @@ impl Camera {
         }
     }
     pub fn plane_point(&self, p: Pos2, r: Rect, plane: u8, center: DVec3) -> Option<DVec3> {
-        let (o, d) = self.ray(p, r);
         let n = match plane {
             1 => DVec3::X,
             2 => DVec3::Z,
             _ => DVec3::Y,
         };
+        self.normal_point(p, r, n, center)
+    }
+    /// Where the ray under `p` meets the plane through `center` with
+    /// normal `n` (any direction: a turned work plane), if in front.
+    pub fn normal_point(&self, p: Pos2, r: Rect, n: DVec3, center: DVec3) -> Option<DVec3> {
+        let (o, d) = self.ray(p, r);
         let denom = d.dot(n);
         if denom.abs() < 1e-8 {
             return None;
@@ -685,12 +728,28 @@ impl Camera {
         if t < 0. { None } else { Some(o + d * t) }
     }
 }
-pub fn triangle_hit(o: DVec3, d: DVec3, a: DVec3, b: DVec3, c: DVec3) -> Option<f64> {
+/// The least determinant (the ray's direction against the triangle's two
+/// sides, a volume) at which `triangle_hit_over` counts a world-space
+/// triangle as facing the ray rather than edge-on or facing away.
+pub const TRIANGLE_HIT_LEAST: f64 = 1e-10;
+/// Where ray `o`, `d` hits the front of triangle `a`, `b`, `c`, as a
+/// distance along `d`. `least` is the facing test: `TRIANGLE_HIT_LEAST`
+/// in world space; for a ray and triangle taken into another space
+/// (picking.rs `Place`), that scaled by the space's determinant, since
+/// the tested volume scales with it.
+pub fn triangle_hit_over(
+    o: DVec3,
+    d: DVec3,
+    a: DVec3,
+    b: DVec3,
+    c: DVec3,
+    least: f64,
+) -> Option<f64> {
     let e = b - a;
     let f = c - a;
     let h = d.cross(f);
     let det = e.dot(h);
-    if det <= 1e-10 {
+    if det <= least {
         return None;
     }
     let inv = 1. / det;

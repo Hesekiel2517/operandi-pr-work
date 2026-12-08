@@ -338,7 +338,7 @@ fn split_normals_hardens_the_edge_in_the_existing_map() {
     let soft = DVec3::new(1., 0., 1.).normalize();
     m.attributes
         .corner_normals
-        .insert("vert_normals".into(), vec![vec![Some(soft); 4]; 2]);
+        .insert("vert_normals".into(), vec![vec![Some(soft); 4].into(); 2]);
     let (out, _) = run(&m, &[(1, 4)], EdgeCommand::SplitNormals);
     let rows = &out.attributes.corner_normals["vert_normals"];
     assert_eq!(rows[0][1], Some(m.normal(0)));
@@ -354,7 +354,7 @@ fn edge_commands_through_the_editor_are_single_undo_steps() {
     e.scene.active_mut().unwrap().mesh = strip().into();
     e.synchronize_identities().unwrap();
     e.scene.selection.mode = Mode::Edge;
-    e.scene.selection.edges = vec![(1, 4)];
+    e.scene.selection.edges = vec![(1, 4)].into();
     let before = e.scene.clone();
     e.dispatch(Command::EdgeCommand(EdgeCommand::Subdivide))
         .unwrap();
@@ -379,7 +379,7 @@ fn edge_commands_through_the_editor_are_single_undo_steps() {
         before.active().unwrap().mesh
     );
     // Set Position works on edge endpoints.
-    e.scene.selection.edges = vec![(1, 4)];
+    e.scene.selection.edges = vec![(1, 4)].into();
     e.dispatch(Command::SetPosition(PositionAssignment {
         space: PositionSpace::Local,
         axis: PositionAxis::Z,

@@ -179,19 +179,21 @@ impl Operandi {
                     }
                     ui.separator();
                 }
-                self.in_window_entries(ui, ctx, &menu.entries);
+                if let Some(action) = self.in_window_entries(ui, &menu.entries) {
+                    self.menu_action(ctx, action);
+                }
             });
         }
         self.in_window_bar = false;
     }
-    /// Draws a menu's entries in the in-window bar; a click runs the entry
-    /// through `menu_action`, as the native menu does.
-    fn in_window_entries(&mut self, ui: &mut Ui, ctx: &Context, entries: &[Entry]) {
+    /// Draws form menu entries and returns the enabled action the user chose.
+    pub(crate) fn in_window_entries(&self, ui: &mut Ui, entries: &[Entry]) -> Option<Action> {
+        let mut chosen = None;
         for entry in entries {
             match entry {
                 Entry::Item(item) => {
                     // #88: the shortcut at the entry's right end, dimmed
-                    // (UIC-22); a native-only key equivalent shows too.
+                    // (UIC-315); a native-only key equivalent shows too.
                     let (title, shortcut) = crate::menu_shortcut_text::split(&item.title);
                     let shortcut = if shortcut.is_empty() {
                         self.key_equivalent_shortcut(&item.command_key)
@@ -205,7 +207,7 @@ impl Operandi {
                     };
                     let button = Button::new(label).shortcut_text(shortcut);
                     if ui.gated(item.why.as_deref(), button).clicked() {
-                        self.menu_action(ctx, item.action);
+                        chosen = Some(item.action);
                         ui.close();
                     }
                 }
@@ -213,21 +215,27 @@ impl Operandi {
                     ui.separator();
                 }
                 Entry::Submenu(menu) => {
-                    ui.menu_button(menu.title.as_str(), |ui| {
-                        self.in_window_entries(ui, ctx, &menu.entries)
-                    });
+                    if let Some(action) = ui
+                        .menu_button(menu.title.as_str(), |ui| {
+                            self.in_window_entries(ui, &menu.entries)
+                        })
+                        .inner
+                        .flatten()
+                    {
+                        chosen = Some(action);
+                        ui.close();
+                    }
                 }
             }
         }
+        chosen
     }
     /// Runs a menu entry; the lines it runs are recorded as from a menu
     /// (UIC-224).
     pub(crate) fn menu_action(&mut self, ctx: &Context, action: Action) {
         // Commands that need the window read it here (menus as forms).
         self.frame_ctx = Some(ctx.clone());
-        let source = std::mem::replace(&mut self.history.ui_source, operandi_core::Source::Menu);
         self.menu_action_inner(ctx, action);
-        self.history.ui_source = source;
     }
     fn menu_action_inner(&mut self, ctx: &Context, action: Action) {
         // What's This? on: the entry's page instead (help_mode.rs).
@@ -253,11 +261,19 @@ impl Operandi {
             Action::Close => self.request_file(FileAction::Close),
             Action::About => self.show_about = true,
             // UIC-220: every menu entry runs its registry command.
-            Action::Line(index) => {
-                if let Some(line) = action_line(index) {
-                    self.execute(&line);
-                }
-            }
+            Action::Line(index) => self.run_menu_line(ctx, index),
+        }
+    }
+
+    /// UIC-160 / UIC-224: a menu command reaches the same runner as other
+    /// controls and is recorded as a menu action.
+    pub(crate) fn run_menu_line(&mut self, ctx: &Context, index: u32) {
+        if let Some(line) = action_line(index) {
+            self.frame_ctx = Some(ctx.clone());
+            let source =
+                std::mem::replace(&mut self.history.ui_source, operandi_core::Source::Menu);
+            self.execute(&line);
+            self.history.ui_source = source;
         }
     }
 }

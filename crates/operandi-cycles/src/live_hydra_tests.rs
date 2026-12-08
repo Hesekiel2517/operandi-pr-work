@@ -196,3 +196,32 @@ fn a_live_storm_session_follows_the_camera_and_the_scene() {
     assert_eq!(s.send_scene(snapshot_of(&e)).unwrap(), Edit::None);
     drop(s);
 }
+
+#[test]
+fn a_paused_storm_session_draws_nothing_until_it_resumes() {
+    let Some(kits) = built_kit() else { return };
+    let renderer = storm(&kits);
+    assert!(renderer.live, "the Hydra kit declares live = true");
+    let e = lit_cube();
+    let mut s = LiveSession::start(&renderer).unwrap();
+    s.send_scene(snapshot_of(&e)).unwrap();
+    s.send_view(&view_from(0.));
+    frame_for(&mut s, 1, 1);
+    // Paused (the Preview's Pause): a new camera draws nothing.
+    s.set_paused(true);
+    assert!(s.send_view(&view_from(0.5)));
+    let quiet = Instant::now() + Duration::from_millis(800);
+    while Instant::now() < quiet {
+        assert!(
+            s.take_frame().is_none_or(|f| f.view_seq < 2),
+            "drew while paused"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(s.last_error().is_none(), "{:?}", s.last_error());
+    // Resumed: the newest camera draws.
+    s.set_paused(false);
+    let f = frame_for(&mut s, 2, 1);
+    assert_eq!(f.view_seq, 2);
+    assert!(s.last_error().is_none(), "{:?}", s.last_error());
+}

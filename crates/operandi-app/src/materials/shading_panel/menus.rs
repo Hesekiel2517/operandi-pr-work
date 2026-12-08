@@ -927,7 +927,14 @@ impl Operandi {
         );
         ui.gated_ui(
             crate::unavailable::unless(!locked, "Locked Library item: Unlock Preset to edit it"),
-            |ui| self.shading_layer_rows(ui, &node, &nodes),
+            |ui| {
+                // A kit's material shows the kit's values (kits/kit_material_ui.rs).
+                if node.extras.kit.is_some() {
+                    self.kit_material_rows(ui, &node);
+                } else {
+                    self.shading_layer_rows(ui, &node, &nodes);
+                }
+            },
         );
         crate::form::rows::clear_overridden();
         if let Some(label) = crate::form::rows::take_revert()

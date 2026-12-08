@@ -49,7 +49,7 @@ impl Rig {
         a.camera.target = DVec3::new(1.5, 3., 0.);
         a.camera.distance = 8.;
         a.run(Command::Mode(Mode::Edge));
-        a.editor.scene.selection.edges = vec![(12, 13), (13, 14), (14, 15)];
+        a.editor.scene.selection.edges = vec![(12, 13), (13, 14), (14, 15)].into();
         a.editor.history.undo.clear();
         let mut rig = Self { a, ctx, size };
         rig.frame(vec![]);
@@ -126,8 +126,9 @@ fn move_handles_show_by_default_and_each_set_toggles() {
     });
     let ids = rig.ids();
     assert!(ids.contains(&5), "the Z ring faces the view: {ids:?}");
-    // Shift runs along +Z, at the camera, so only Inset is drawn here.
-    assert!(ids.contains(&EXTEND_INSET_HANDLE) && !ids.contains(&EXTEND_SHIFT_HANDLE));
+    // Inset runs along -Z, away from the camera, so only Shift is drawn
+    // here (FOM-10).
+    assert!(ids.contains(&EXTEND_SHIFT_HANDLE) && !ids.contains(&EXTEND_INSET_HANDLE));
     assert!(!ids.iter().any(|&i| i < 3 || (6..9).contains(&i)));
 }
 
@@ -228,15 +229,17 @@ fn local_handles_drag_inset_and_shift() {
     let mut rig = Rig::new();
     rig.set(|p| p.edge_extend.handles.local = true);
     let (inset, shift) = rig.a.extend_local_axes().unwrap();
-    // The top edge's polygon: Inset points up (out of it), Shift along +Z.
-    assert!((inset - DVec3::Y).length() < 1e-9 && (shift - DVec3::Z).length() < 1e-9);
-    let at = rig.handle_end(EXTEND_INSET_HANDLE);
+    // The top edge's polygon faces +Z: Inset points against it, Shift up
+    // (out of the polygon, in its plane; FOM-10).
+    assert!((inset + DVec3::Z).length() < 1e-9 && (shift - DVec3::Y).length() < 1e-9);
+    // Front view: Inset faces away from the camera, so drag Shift (up).
+    let at = rig.handle_end(EXTEND_SHIFT_HANDLE);
     assert_eq!(
         rig.a.handle_hit(at, rig.a.viewport_rect),
-        Some(EXTEND_INSET_HANDLE)
+        Some(EXTEND_SHIFT_HANDLE)
     );
     rig.drag(at, vec2(0., -30.));
-    assert!(rig.params().inset > 0., "{}", rig.a.status);
+    assert!(rig.params().shift > 0., "{}", rig.a.status);
 }
 
 #[test]

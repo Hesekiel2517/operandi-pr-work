@@ -76,6 +76,10 @@ mod read_rs_origin;
 mod read_rs_origin_tests;
 #[cfg(all(test, feature = "usd-reader-rs"))]
 mod read_rs_tests;
+#[cfg(feature = "usd-reader-rs")]
+pub mod read_rs_variants;
+#[cfg(all(test, feature = "usd-reader-rs"))]
+mod read_rs_variants_tests;
 #[cfg(test)]
 mod reference_usd_tests;
 pub mod render_usd;
@@ -138,6 +142,15 @@ pub fn import(
 ) -> Result<interchange::Imported> {
     #[cfg(any(feature = "usd", feature = "usd-reader-rs"))]
     {
+        // Payloads left out: only the Rust reader can (read_rs_variants.rs).
+        #[cfg(feature = "usd-reader-rs")]
+        if !options.load_payloads {
+            let how = read_rs_variants::Composed {
+                load_none: true,
+                ..Default::default()
+            };
+            return read_rs_variants::import_with(path, &how, options);
+        }
         let stage = read_stage(path)?;
         import::build(&stage, path, options, &FileAssets)
     }

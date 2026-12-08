@@ -125,6 +125,12 @@ the switch on.
 
 - Development: any CPython 3.10+ works through PyO3:
   `PYO3_PYTHON=$(command -v python3) cargo test --workspace --features operandi-app/python`.
+  `crates/operandi-python/build.rs` makes such a build start without setup
+  (2026-12-01, after "python313.dll not found" on Windows): on Windows it
+  copies that Python's `python3XY.dll` and `python3.dll` next to the built
+  programs; on Linux operandi-app's build.rs adds libpython's folder to the
+  program's rpath. docs/SETUP.md, "Python scripting", has the user-facing
+  steps.
 - The app bundle carries its own CPython (python-build-standalone,
   relocatable). `scripts/fetch-python.sh` downloads the pinned release
   into `development/python/python` and checks its SHA-256;

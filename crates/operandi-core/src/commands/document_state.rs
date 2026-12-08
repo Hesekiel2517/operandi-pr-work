@@ -43,6 +43,11 @@ impl Editor {
         // The open tool waits in its scene for the scene's return, with its
         // own history and sessions.
         swap(&mut a.session.live, &mut b.session.live);
+        swap(&mut a.session.relax_preview, &mut b.session.relax_preview);
+        swap(
+            &mut a.session.relax_constraints,
+            &mut b.session.relax_constraints,
+        );
         swap(&mut a.session.armed, &mut b.session.armed);
         swap(
             &mut a.session.extend_from_click,
@@ -74,13 +79,17 @@ impl Editor {
             &mut b.session.gesture_partners,
         );
         swap(&mut a.symmetry_unpaired, &mut b.symmetry_unpaired);
+        swap(&mut a.history.falloff_edit, &mut b.history.falloff_edit);
         swap(&mut a.falloff_element, &mut b.falloff_element);
         swap(&mut a.falloff_stamps, &mut b.falloff_stamps);
         swap(&mut a.background_cache, &mut b.background_cache);
         swap(&mut a.mesh_stack, &mut b.mesh_stack);
+        swap(&mut a.physics, &mut b.physics);
         swap(&mut a.eval, &mut b.eval);
         swap(&mut a.base_edit, &mut b.base_edit);
         swap(&mut a.meshop_row, &mut b.meshop_row);
+        swap(&mut a.sel_row, &mut b.sel_row);
+        swap(&mut a.ghost_off, &mut b.ghost_off);
     }
 }
 
@@ -111,9 +120,12 @@ fn every_field_is_sorted(e: Editor) {
         falloff_stamps: _,
         background_cache: _,
         mesh_stack: _,
+        physics: _,
         eval: _,
         base_edit: _,
         meshop_row: _,
+        sel_row: _,
+        ghost_off: _,
         // Shared: settings and tool context that follow the user.
         action_context: _,
         rig_compensation: _,
@@ -124,6 +136,8 @@ fn every_field_is_sorted(e: Editor) {
         spatial_falloff_mix: _,
         added_falloffs: _,
         falloff_path: _,
+        falloff_outline: _,
+        falloff_image: _,
         selected_weight_map: _,
         background_constraint: _,
         background_constraint_preset: _,
@@ -150,10 +164,12 @@ fn every_field_is_sorted(e: Editor) {
         cylinder_shape: _,
         sphere_shape: _,
         primitive_uvs_off: _,
+        primitive_place: _,
         uv_island_memory: _,
         uv_texel: _,
         uv_seam_map: _,
         uv_symmetry: _,
+        uv_tear_off: _,
         // Shared: app-wide clipboards and caches matched by content.
         clipboard: _,
         uv_map_clipboard: _,
@@ -166,6 +182,7 @@ fn every_field_is_sorted(e: Editor) {
         boolean_note: _,
         drill_note: _,
         command_note: _,
+        skipped_meshes_note: _,
         stack_selection_note: _,
         transform_note: _,
     } = e;
@@ -177,6 +194,7 @@ fn every_field_is_sorted(e: Editor) {
 #[allow(dead_code)]
 fn every_history_field_is_sorted(h: crate::History) {
     let crate::History {
+        falloff_edit: _,
         // Document (swapped above).
         undo: _,
         redo: _,
@@ -202,6 +220,8 @@ fn every_session_field_is_sorted(t: crate::ToolSession) {
     let crate::ToolSession {
         // Document (swapped above).
         live: _,
+        relax_preview: _,
+        relax_constraints: _,
         armed: _,
         extend_from_click: _,
         preset: _,
@@ -221,5 +241,6 @@ fn every_session_field_is_sorted(t: crate::ToolSession) {
         last_transform_step: _,
         dispatch_depth: _,
         tweak_held: _,
+        extend_drag_return: _,
     } = t;
 }

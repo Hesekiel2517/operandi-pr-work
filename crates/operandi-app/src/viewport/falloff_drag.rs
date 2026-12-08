@@ -104,6 +104,11 @@ impl Operandi {
                 Falloff::Coplanar(f) => (f.show_vertex, f.show_edge),
                 _ => (true, false),
             };
+            // BF-02: Use World Transforms off reads the item's own space at
+            // its world position.
+            let own = operandi_core::falloff::own_space(
+                self.editor.scene.world_matrix(item.id).unwrap_or_default(),
+            );
             let weights: Vec<f32> = item
                 .mesh
                 .vertices
@@ -111,7 +116,8 @@ impl Operandi {
                 .enumerate()
                 .map(|(i, &v)| {
                     let p = self.editor.scene.world_point(item.id, v);
-                    (stack.weight_at_local(p, v, i as u32, inputs) as f32).clamp(0., 1.)
+                    let own = own.transform_point3(v);
+                    (stack.weight_at_local(p, own, i as u32, inputs) as f32).clamp(0., 1.)
                 })
                 .collect();
             if show_edge {

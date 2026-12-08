@@ -11,7 +11,8 @@
 //! [`MenuDecl`], panels, [`PanelDecl`], and views, [`ViewDecl`]), and
 //! declares what the kit reaches outside its folder ([`Permissions`]);
 //! version 3 adds outside renderers run by a helper program
-//! ([`RendererDecl`], `kit_render`); later versions add more kinds of
+//! ([`RendererDecl`], `kit_render`) and Hydra plug-ins for the bundled
+//! Hydra kit (`[hydra]`, `kit_hydra`); later versions add more kinds of
 //! parts.
 //!
 //! The manifest is strict: an unknown field is refused, so a typo shows
@@ -22,6 +23,7 @@ use crate::Result;
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::path::{Component, Path};
+use std::sync::OnceLock;
 
 /// The kit contract this build speaks. A kit names the version it was
 /// written for in `api_version`; one newer than this is refused.
@@ -34,6 +36,42 @@ use std::path::{Component, Path};
 /// `[[renderer]]` and helper protocol 2 (`kit_render`,
 /// docs/RENDER_SNAPSHOT.md). API 1 and 2 kits load as before.
 pub const KIT_API_VERSION: u32 = 3;
+
+/// The Operandi release this build is, which a kit's `min_operandi` is
+/// checked against. The app sets its own version at startup
+/// ([`set_operandi_version`]); core on its own (tests, tools) uses the core
+/// crate's version.
+static OPERANDI_VERSION: OnceLock<String> = OnceLock::new();
+
+/// Tell kit checks which Operandi release is running (the app's version,
+/// once, at startup). Later calls are ignored.
+pub fn set_operandi_version(version: &str) {
+    let _ = OPERANDI_VERSION.set(version.to_owned());
+}
+
+/// The Operandi release kits are checked against.
+pub fn operandi_version() -> &'static str {
+    OPERANDI_VERSION
+        .get()
+        .map_or(env!("CARGO_PKG_VERSION"), String::as_str)
+}
+
+/// A release version's numbers (`0.2.0` -> [0, 2, 0]); a pre-release or
+/// build suffix (`-dev`, `+abc`) is ignored. None when it isn't one.
+pub fn release_numbers(version: &str) -> Option<Vec<u64>> {
+    let core = version.trim().split(['-', '+']).next()?;
+    core.split('.').map(|n| n.parse().ok()).collect()
+}
+
+/// Whether release `have` is `need` or later (missing numbers count as 0).
+fn at_least(have: &[u64], need: &[u64]) -> bool {
+    let len = have.len().max(need.len());
+    let at = |v: &[u64], i: usize| v.get(i).copied().unwrap_or(0);
+    (0..len)
+        .map(|i| at(have, i).cmp(&at(need, i)))
+        .find(|o| o.is_ne())
+        .is_none_or(std::cmp::Ordering::is_gt)
+}
 
 /// The first kit API with `[[renderer]]`.
 pub const RENDERER_API: u32 = 3;
@@ -100,7 +138,74 @@ pub struct KitManifest {
     /// Outside renderers the kit adds (`[[renderer]]` tables, kit API 3).
     #[serde(default, rename = "renderer")]
     pub renderers: Vec<RendererDecl>,
+    /// Hydra render-delegate plug-ins for the bundled Hydra kit's helper
+    /// (`[hydra]`, kit API 3; `kit_hydra`).
+    #[serde(default)]
+    pub hydra: Option<crate::kits::kit_hydra::HydraDecl>,
+    /// Item kinds the kit adds (`[[item]]`, kit API 3; `kit_items`).
+    #[serde(default, rename = "item")]
+    pub items: Vec<ItemKindDecl>,
+    /// Material kinds the kit adds to the Shader Tree (`[[material]]`,
+    /// kit API 3; `kit_materials`).
+    #[serde(default, rename = "material")]
+    pub materials: Vec<MaterialKindDecl>,
 }
+
+/// One `[[material]]`: a material kind a kit's renderer draws (an Octane
+/// material): a name, a label, the stand-in colour Cycles shows and its
+/// values (`[[material.field]]`). `operandi.shader.create <kit>.<name>` adds one.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MaterialKindDecl {
+    /// lowerCamelCase letters and digits (`universal`).
+    pub name: String,
+    pub label: String,
+    /// The kind's data version, saved on its layers (default 1).
+    #[serde(default = "default_item_version")]
+    pub version: u32,
+    /// The stand-in Diffuse Color, linear RGB 0-1 (default mid grey).
+    #[serde(default = "default_material_color")]
+    pub color: [f64; 3],
+    /// Its values, in Properties order.
+    #[serde(default, rename = "field")]
+    pub fields: Vec<MeshOpField>,
+}
+
+fn default_material_color() -> [f64; 3] {
+    [0.5; 3]
+}
+
+/// One `[[item]]`: an item kind (an Octane light, a proxy): a name, a
+/// label, the box it draws as and its values (`[[item.field]]`, the
+/// `[[meshop.field]]` kinds). `item.create <kit>.<name>` adds one.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ItemKindDecl {
+    /// lowerCamelCase letters and digits (`light`).
+    pub name: String,
+    pub label: String,
+    /// The kind's data version, saved on its items (default 1).
+    #[serde(default = "default_item_version")]
+    pub version: u32,
+    /// The box it draws as, centred on its origin (default 1 m cube).
+    #[serde(default = "default_item_size")]
+    pub size: [f64; 3],
+    /// Its values, in Properties order.
+    #[serde(default, rename = "field")]
+    pub fields: Vec<MeshOpField>,
+}
+
+fn default_item_version() -> u32 {
+    1
+}
+
+fn default_item_size() -> [f64; 3] {
+    [1.0; 3]
+}
+
+/// The largest side a kit item's box may have, metres (the scene's
+/// coordinate range, `KitItem::validate`).
+const MAX_ITEM_SIZE: f64 = 1e6;
 
 /// One `[[view]]`: a view-area kind (the content arrow lists it, layouts
 /// keep it) that shows the picture in `image` with zoom and pan, the
@@ -520,6 +625,17 @@ pub struct KitInfo {
     pub description: String,
     #[serde(default)]
     pub homepage: Option<String>,
+    /// A known issue people should hear about before they turn the kit
+    /// on (`3Delight currently renders materials too shiny ...`): one or
+    /// two sentences the install and turn-on dialogs show. Optional, so
+    /// kits without it load unchanged; no new kit API.
+    #[serde(default)]
+    pub notice: Option<String>,
+    /// The oldest Operandi release the kit works with (`0.2.0`); an older
+    /// Operandi refuses it with "needs Operandi 0.2.0 or newer". For
+    /// features that came without a new kit API.
+    #[serde(default)]
+    pub min_operandi: Option<String>,
 }
 
 /// One `[[importer]]`: a file type the kit's helper program turns into a
@@ -593,6 +709,11 @@ pub struct RendererDecl {
     /// own name, label and outputs stand in when the list can't be read.
     #[serde(default)]
     pub discover: bool,
+    /// The helper also runs live sessions (`<helper> live <folder>`,
+    /// `kit_live`), so the Preview window can draw with this renderer
+    /// rather than Cycles.
+    #[serde(default)]
+    pub live: bool,
     /// The helper program per platform, as for `[importer.helper]`.
     pub helper: BTreeMap<String, String>,
 }
@@ -730,21 +851,43 @@ pub const FIELD_KINDS: [&str; 10] = [
     "distance", "angle", "percent", "number", "count", "choice", "check", "text", "item", "items",
 ];
 
+/// Refuse a `[kit]` table that needs a newer kit API or a newer Operandi
+/// than this build, with what to update.
+fn refuse_newer(kit: &toml::Value) -> Result<()> {
+    if let Some(v) = kit.get("api_version").and_then(toml::Value::as_integer)
+        && v > i64::from(KIT_API_VERSION)
+    {
+        return Err(format!(
+            "This kit needs kit API {v}; this Operandi has API {KIT_API_VERSION}. Update Operandi to use it."
+        ));
+    }
+    let Some(min) = kit.get("min_operandi") else {
+        return Ok(());
+    };
+    let Some(need) = min.as_str().and_then(release_numbers) else {
+        return Err(format!(
+            "min_operandi = {min} must be an Operandi version in quotes, like \"0.2.0\""
+        ));
+    };
+    let running = operandi_version();
+    match release_numbers(running) {
+        Some(have) if !at_least(&have, &need) => Err(format!(
+            "This kit needs Operandi {} or newer; this is Operandi {running}. Update Operandi to use it.",
+            min.as_str().unwrap_or_default().trim()
+        )),
+        _ => Ok(()),
+    }
+}
+
 impl KitManifest {
     /// Read and check a manifest's text.
     pub fn parse(text: &str) -> Result<Self> {
-        // Look at api_version first, so a kit for a newer contract gets
-        // "needs a newer Operandi" rather than an unknown-field error.
+        // Look at what the kit needs first, so a kit for a newer contract or
+        // a newer Operandi says so rather than giving an unknown-field error.
         if let Ok(table) = text.parse::<toml::Table>()
-            && let Some(v) = table
-                .get("kit")
-                .and_then(|k| k.get("api_version"))
-                .and_then(toml::Value::as_integer)
-            && v > i64::from(KIT_API_VERSION)
+            && let Some(kit) = table.get("kit")
         {
-            return Err(format!(
-                "This kit needs kit API {v}; this Operandi has API {KIT_API_VERSION}. Update Operandi to use it."
-            ));
+            refuse_newer(kit)?;
         }
         let manifest: KitManifest =
             toml::from_str(text).map_err(|e| format!("{MANIFEST_FILE}: {}", e.message()))?;
@@ -793,6 +936,166 @@ impl KitManifest {
         Err(format!(
             "{what}: {head} is neither one of this kit's commands nor an Operandi command"
         ))
+    }
+
+    /// `[[python.command]]`: names shaped and unique, labels given,
+    /// argument names plain.
+    fn check_python_commands(&self) -> Result<()> {
+        let py_commands = self.python.as_ref().map_or(&[][..], |p| &p.commands[..]);
+        let mut names = std::collections::BTreeSet::new();
+        for c in py_commands {
+            let shaped = !c.name.is_empty()
+                && c.name.len() <= MAX_ID_LEN
+                && c.name.starts_with(|ch: char| ch.is_ascii_lowercase())
+                && c.name.chars().all(|ch| ch.is_ascii_alphanumeric());
+            if !shaped {
+                return Err(format!(
+                    "Command \"{}\" must be 1 to {MAX_ID_LEN} letters and digits, starting lower case (liveLink)",
+                    c.name
+                ));
+            }
+            if !names.insert(c.name.as_str()) {
+                return Err(format!("Command {} is listed twice", c.name));
+            }
+            if c.label.trim().is_empty() {
+                return Err(format!("Command {} needs a label", c.name));
+            }
+            for a in &c.args {
+                if a.is_empty() || !a.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '_') {
+                    return Err(format!(
+                        "Command {}: argument \"{a}\" must be letters, digits or _",
+                        c.name
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// `[[item]]`: names shaped and unique, labels given, boxes sensible,
+    /// fields checked.
+    fn check_items(&self) -> Result<()> {
+        if !self.items.is_empty() && self.kit.api_version < 3 {
+            return Err("[[item]] needs api_version = 3".into());
+        }
+        let mut names = std::collections::BTreeSet::new();
+        for item in &self.items {
+            let shaped = !item.name.is_empty()
+                && item.name.len() <= MAX_ID_LEN
+                && item.name.starts_with(|ch: char| ch.is_ascii_lowercase())
+                && item.name.chars().all(|ch| ch.is_ascii_alphanumeric());
+            if !shaped {
+                return Err(format!(
+                    "Item kind \"{}\" must be 1 to {MAX_ID_LEN} letters and digits, starting lower case",
+                    item.name
+                ));
+            }
+            if !names.insert(item.name.as_str()) {
+                return Err(format!("Item kind {} is listed twice", item.name));
+            }
+            if item.label.trim().is_empty() {
+                return Err(format!("Item kind {} needs a label", item.name));
+            }
+            if !item
+                .size
+                .iter()
+                .all(|s| s.is_finite() && *s > 0.0 && *s <= MAX_ITEM_SIZE)
+            {
+                return Err(format!(
+                    "Item kind {}: size must be three lengths above 0 and up to {MAX_ITEM_SIZE} m",
+                    item.name
+                ));
+            }
+            check_fields(
+                &format!("Item kind {}", item.name),
+                &item.fields,
+                &FIELD_KINDS,
+            )?;
+        }
+        Ok(())
+    }
+
+    /// `[[material]]`: names shaped and unique, labels given, colours in
+    /// 0-1, fields checked.
+    fn check_materials(&self) -> Result<()> {
+        if !self.materials.is_empty() && self.kit.api_version < 3 {
+            return Err("[[material]] needs api_version = 3".into());
+        }
+        let mut names = std::collections::BTreeSet::new();
+        for m in &self.materials {
+            let shaped = !m.name.is_empty()
+                && m.name.len() <= MAX_ID_LEN
+                && m.name.starts_with(|ch: char| ch.is_ascii_lowercase())
+                && m.name.chars().all(|ch| ch.is_ascii_alphanumeric());
+            if !shaped {
+                return Err(format!(
+                    "Material kind \"{}\" must be 1 to {MAX_ID_LEN} letters and digits, starting lower case",
+                    m.name
+                ));
+            }
+            if !names.insert(m.name.as_str()) {
+                return Err(format!("Material kind {} is listed twice", m.name));
+            }
+            if m.label.trim().is_empty() {
+                return Err(format!("Material kind {} needs a label", m.name));
+            }
+            if !m.color.iter().all(|c| (0.0..=1.0).contains(c)) {
+                return Err(format!(
+                    "Material kind {}: color must be three numbers 0 to 1",
+                    m.name
+                ));
+            }
+            check_fields(
+                &format!("Material kind {}", m.name),
+                &m.fields,
+                &FIELD_KINDS,
+            )?;
+        }
+        Ok(())
+    }
+
+    /// `[[meshop]]`: a Python part to compute them, names shaped and
+    /// unique, labels and folders given, fields checked.
+    fn check_meshops(&self) -> Result<()> {
+        if !self.meshops.is_empty() && self.python.is_none() {
+            return Err("[[meshop]] needs a [python] part to compute it".into());
+        }
+        let mut op_names = std::collections::BTreeSet::new();
+        for op in &self.meshops {
+            let shaped = !op.name.is_empty()
+                && op.name.len() <= MAX_ID_LEN
+                && op.name.starts_with(|ch: char| ch.is_ascii_lowercase())
+                && op.name.chars().all(|ch| ch.is_ascii_alphanumeric());
+            if !shaped {
+                return Err(format!(
+                    "Mesh operation \"{}\" must be 1 to {MAX_ID_LEN} letters and digits, starting lower case",
+                    op.name
+                ));
+            }
+            if !op_names.insert(op.name.as_str()) {
+                return Err(format!("Mesh operation {} is listed twice", op.name));
+            }
+            if op.label.trim().is_empty() || op.folder.trim().is_empty() {
+                return Err(format!(
+                    "Mesh operation {} needs a label and a folder",
+                    op.name
+                ));
+            }
+            if let Some(f) = &op.function
+                && (f.is_empty() || !f.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'))
+            {
+                return Err(format!(
+                    "Mesh operation {}: function \"{f}\" isn't a Python name",
+                    op.name
+                ));
+            }
+            check_fields(
+                &format!("Mesh operation {}", op.name),
+                &op.fields,
+                &FIELD_KINDS,
+            )?;
+        }
+        Ok(())
     }
 
     fn check_menus(&self) -> Result<()> {
@@ -972,73 +1275,11 @@ impl KitManifest {
         if let Some(py) = &self.python {
             check_inside(&py.path)?;
         }
-        let py_commands = self.python.as_ref().map_or(&[][..], |p| &p.commands[..]);
-        let mut names = std::collections::BTreeSet::new();
-        for c in py_commands {
-            let shaped = !c.name.is_empty()
-                && c.name.len() <= MAX_ID_LEN
-                && c.name.starts_with(|ch: char| ch.is_ascii_lowercase())
-                && c.name.chars().all(|ch| ch.is_ascii_alphanumeric());
-            if !shaped {
-                return Err(format!(
-                    "Command \"{}\" must be 1 to {MAX_ID_LEN} letters and digits, starting lower case (liveLink)",
-                    c.name
-                ));
-            }
-            if !names.insert(c.name.as_str()) {
-                return Err(format!("Command {} is listed twice", c.name));
-            }
-            if c.label.trim().is_empty() {
-                return Err(format!("Command {} needs a label", c.name));
-            }
-            for a in &c.args {
-                if a.is_empty() || !a.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '_') {
-                    return Err(format!(
-                        "Command {}: argument \"{a}\" must be letters, digits or _",
-                        c.name
-                    ));
-                }
-            }
-        }
+        self.check_python_commands()?;
         self.permissions.check()?;
-        if !self.meshops.is_empty() && self.python.is_none() {
-            return Err("[[meshop]] needs a [python] part to compute it".into());
-        }
-        let mut op_names = std::collections::BTreeSet::new();
-        for op in &self.meshops {
-            let shaped = !op.name.is_empty()
-                && op.name.len() <= MAX_ID_LEN
-                && op.name.starts_with(|ch: char| ch.is_ascii_lowercase())
-                && op.name.chars().all(|ch| ch.is_ascii_alphanumeric());
-            if !shaped {
-                return Err(format!(
-                    "Mesh operation \"{}\" must be 1 to {MAX_ID_LEN} letters and digits, starting lower case",
-                    op.name
-                ));
-            }
-            if !op_names.insert(op.name.as_str()) {
-                return Err(format!("Mesh operation {} is listed twice", op.name));
-            }
-            if op.label.trim().is_empty() || op.folder.trim().is_empty() {
-                return Err(format!(
-                    "Mesh operation {} needs a label and a folder",
-                    op.name
-                ));
-            }
-            if let Some(f) = &op.function
-                && (f.is_empty() || !f.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'))
-            {
-                return Err(format!(
-                    "Mesh operation {}: function \"{f}\" isn't a Python name",
-                    op.name
-                ));
-            }
-            check_fields(
-                &format!("Mesh operation {}", op.name),
-                &op.fields,
-                &FIELD_KINDS,
-            )?;
-        }
+        self.check_meshops()?;
+        self.check_items()?;
+        self.check_materials()?;
         self.check_menus()?;
         self.check_panels()?;
         self.check_views()?;
@@ -1091,14 +1332,22 @@ impl KitManifest {
             }
             check_helpers(&imp.helper)?;
         }
+        self.check_renderers()?;
+        if let Some(hydra) = &self.hydra {
+            hydra.check(k.api_version)?;
+        }
+        crate::kit_commands::check_decls(k.api_version, &self.commands)?;
+        Ok(())
+    }
+
+    fn check_renderers(&self) -> Result<()> {
         let mut names = std::collections::BTreeSet::new();
         for r in &self.renderers {
-            r.check(k.api_version)?;
+            r.check(self.kit.api_version)?;
             if !names.insert(r.name.as_str()) {
                 return Err(format!("Two renderers are named \"{}\"", r.name));
             }
         }
-        crate::kit_commands::check_decls(k.api_version, &self.commands)?;
         Ok(())
     }
 

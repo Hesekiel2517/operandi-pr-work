@@ -147,6 +147,536 @@ pub enum ShaderTreeEdit {
     },
 }
 
+/// Applies `edit` to `candidate` and returns the undo step's name. `fold`
+/// is set to the layer a continuing edit belongs to, `unlocking` when the
+/// edit is Lock or Unlock Preset.
+fn apply_edit(
+    candidate: &mut crate::Scene,
+    next: &mut u64,
+    fold: &mut Option<u64>,
+    unlocking: &mut bool,
+    edit: ShaderTreeEdit,
+) -> crate::Result<String> {
+    Ok(match edit {
+        ShaderTreeEdit::Add { layer, selected } => add_layer(candidate, next, layer, selected)?,
+        ShaderTreeEdit::Remove(ids) => remove_layers(candidate, ids)?,
+        ShaderTreeEdit::Move { ids, drop } => move_layers(candidate, ids, drop)?,
+        ShaderTreeEdit::SetEnable { ids, enable } => {
+            for id in ids {
+                let tree = &mut candidate.shader_tree;
+                let mut node = tree.get(id).ok_or("Missing shader tree layer")?.clone();
+                node.layer.enable = enable;
+                tree.replace(node)?;
+            }
+            "Shader Layer Visibility".into()
+        }
+        ShaderTreeEdit::SetEditorColor { ids, color } => {
+            for id in ids {
+                let tree = &mut candidate.shader_tree;
+                let mut node = tree.get(id).ok_or("Missing shader tree layer")?.clone();
+                node.layer.editor_color = color;
+                tree.replace(node)?;
+            }
+            "Editor Color".into()
+        }
+        ShaderTreeEdit::Replace { node, continuing } => {
+            replace_layer(candidate, fold, node, continuing)?
+        }
+        ShaderTreeEdit::AddImageForTag { tag, image } => {
+            add_image_for_tag(candidate, next, tag, image)?
+        }
+        ShaderTreeEdit::SetImage { node, image } => set_image(candidate, node, image)?,
+        ShaderTreeEdit::SetLocator {
+            locator,
+            settings,
+            transform,
+            continuing,
+        } => set_locator(candidate, fold, locator, settings, transform, continuing)?,
+        ShaderTreeEdit::SetOutput {
+            node,
+            settings,
+            continuing,
+        } => set_output(candidate, fold, node, settings, continuing)?,
+        ShaderTreeEdit::Duplicate(ids) => {
+            candidate.duplicate_shader_layers(next, &ids)?;
+            "Duplicate Shader Layers".into()
+        }
+        ShaderTreeEdit::Paste { clip, selected } => {
+            candidate.paste_shader_layers(next, &clip, selected)?;
+            "Paste Shader Layers".into()
+        }
+        ShaderTreeEdit::PasteValues { from, targets } => {
+            candidate.shader_tree.paste_values(&from, &targets)?;
+            "Paste Values".into()
+        }
+        ShaderTreeEdit::ToLibrary(ids) => {
+            candidate.shader_tree.move_to_library(&ids)?;
+            "Add to Library".into()
+        }
+        ShaderTreeEdit::AddReference { library, drop } => {
+            candidate.shader_tree.add_reference(library, drop)?;
+            "Add Reference".into()
+        }
+        ShaderTreeEdit::DeReference(ids) => {
+            candidate.dereference(next, &ids)?;
+            "De-Reference".into()
+        }
+        ShaderTreeEdit::DeReferenceAndRemove(ids) => dereference_and_remove(candidate, next, ids)?,
+        ShaderTreeEdit::SetLocked { node, locked } => {
+            *unlocking = true;
+            candidate.shader_tree.set_locked(node, locked)?;
+            if locked {
+                "Lock Preset"
+            } else {
+                "Unlock Preset"
+            }
+            .into()
+        }
+        ShaderTreeEdit::CreateInstance(ids) => {
+            candidate.shader_tree.create_instances(&ids)?;
+            "Create Instance".into()
+        }
+        ShaderTreeEdit::RevertToSource { node, paths } => {
+            candidate
+                .shader_tree
+                .revert_overrides(node, paths.as_deref())?;
+            "Revert to Source".into()
+        }
+        ShaderTreeEdit::ChangeType { node, to } => {
+            candidate.shader_tree.change_type(node, to)?;
+            format!("Change Type to {}", to.label())
+        }
+        ShaderTreeEdit::SelectPolygons(id) => {
+            candidate.select_shader_polygons(id)?;
+            "Select Polygons".into()
+        }
+        ShaderTreeEdit::ApplyScale { group } => apply_scale(candidate, group)?,
+        ShaderTreeEdit::ImportNodeGraphs {
+            graphs,
+            images,
+            selected,
+        } => import_node_graphs(candidate, graphs, images, selected)?,
+        ShaderTreeEdit::SetNodeGraphDefault {
+            graph,
+            input,
+            value,
+            continuing,
+        } => {
+            candidate
+                .shader_tree
+                .set_node_graph_default(graph, &input, value)?;
+            if continuing {
+                *fold = Some(graph);
+            }
+            format!("Edit {input}")
+        }
+        ShaderTreeEdit::Nodes { group, edit } => node_edit(candidate, fold, group, edit)?,
+        ShaderTreeEdit::AutoSize { layer } => auto_size(candidate, layer)?,
+    })
+}
+
+/// Add Layer, with a locator of its own for a texture layer.
+fn add_layer(
+    candidate: &mut crate::Scene,
+    next: &mut u64,
+    layer: NewLayer,
+    selected: Option<NodeId>,
+) -> crate::Result<String> {
+    Ok({
+        let id = candidate.shader_tree.add(layer, selected)?;
+        // Every texture layer gets its own locator (spec §1).
+        let node = candidate.shader_tree.get(id).expect("just added").clone();
+        if let NodeKind::Texture(t) = &node.kind {
+            let settings = crate::Scene::starting_locator(&t.source);
+            let locator = candidate.add_texture_locator(next, &node.name, settings)?;
+            let i = candidate.shader_tree.index(id).expect("just added");
+            if let NodeKind::Texture(t) = &mut candidate.shader_tree.nodes[i].kind {
+                t.locator = Some(locator);
+            }
+        }
+        format!("Add {}", layer.label())
+    })
+}
+
+/// Delete: the layers, their instances and references, and the locators left unused.
+fn remove_layers(candidate: &mut crate::Scene, ids: Vec<NodeId>) -> crate::Result<String> {
+    Ok({
+        // A source takes its instances with it, a Library item its
+        // references (layer menu §3, §4).
+        let ids = candidate.shader_tree.with_references(&ids);
+        let ids = candidate.shader_tree.with_instances(&ids);
+        let before: Vec<u64> = candidate.shader_tree.locators_in(&ids);
+        candidate.shader_tree.remove(&ids)?;
+        candidate.drop_unused_locators(&before);
+        "Delete Shader Layers".into()
+    })
+}
+
+/// Drag layers to `drop`.
+fn move_layers(
+    candidate: &mut crate::Scene,
+    ids: Vec<NodeId>,
+    drop: Drop,
+) -> crate::Result<String> {
+    Ok({
+        if ids.iter().any(|&id| {
+            candidate
+                .shader_tree
+                .get(id)
+                .is_some_and(|n| n.extras.library)
+        }) {
+            return Err("Drag a Library item into the tree to drop a reference to it".into());
+        }
+        candidate.shader_tree.move_to(&ids, drop)?;
+        "Move Shader Layers".into()
+    })
+}
+
+/// Any single-layer edit; the Locator setting may only point at a Texture Locator.
+fn replace_layer(
+    candidate: &mut crate::Scene,
+    fold: &mut Option<u64>,
+    node: Node,
+    continuing: bool,
+) -> crate::Result<String> {
+    Ok({
+        let id = node.id;
+        // The Locator setting may only point at a Texture Locator.
+        let old = candidate
+            .shader_tree
+            .get(id)
+            .and_then(|n| match &n.kind {
+                NodeKind::Texture(t) => Some(t.locator),
+                _ => None,
+            })
+            .flatten();
+        let new = match &node.kind {
+            NodeKind::Texture(t) => t.locator,
+            _ => None,
+        };
+        if new != old
+            && let Some(l) = new
+            && candidate.texture_locator(l).is_none()
+        {
+            return Err("The Locator must be a Texture Locator item".into());
+        }
+        candidate.shader_tree.replace(node)?;
+        // Pointing a layer at another locator leaves the old one
+        // unused: it goes, as when the layer is deleted.
+        if new != old
+            && let Some(old) = old
+        {
+            candidate.drop_unused_locators(&[old]);
+        }
+        let label = format!(
+            "Edit {}",
+            candidate
+                .shader_tree
+                .get(id)
+                .map_or("Shader Layer", |n| n.name.as_str())
+        );
+        if continuing {
+            *fold = Some(id);
+        }
+        label
+    })
+}
+
+/// MN-07.1: a picture dropped on a surface becomes an Image Map layer.
+fn add_image_for_tag(
+    candidate: &mut crate::Scene,
+    next: &mut u64,
+    tag: String,
+    image: (String, u32, u32),
+) -> crate::Result<String> {
+    Ok({
+        let mask = TagMask::Name(tag);
+        let group = candidate
+            .shader_tree
+            .nodes
+            .iter()
+            .find(|n| {
+                n.parent.is_none()
+                    && matches!(&n.kind, NodeKind::Group(g)
+                                if g.tag_type == TagType::Material && g.tag == mask)
+            })
+            .map(|n| n.id);
+        let id = candidate.shader_tree.add(NewLayer::ImageMap, group)?;
+        let mut node = candidate.shader_tree.get(id).expect("just added").clone();
+        if let NodeKind::Texture(t) = &mut node.kind {
+            let settings = crate::Scene::starting_locator(&t.source);
+            t.locator = Some(candidate.add_texture_locator(next, &node.name, settings)?);
+            if let TextureSource::ImageMap { image: slot, .. } = &mut t.source {
+                let (path, width, height) = image;
+                *slot = Some(candidate.image_for_path(&path, width, height)?);
+            }
+        }
+        candidate.shader_tree.replace(node)?;
+        "Add Image Map".into()
+    })
+}
+
+/// An Image Map layer's Image.
+fn set_image(
+    candidate: &mut crate::Scene,
+    node: NodeId,
+    image: Option<(String, u32, u32)>,
+) -> crate::Result<String> {
+    Ok({
+        let tree = &mut candidate.shader_tree;
+        let mut layer = tree.get(node).ok_or("Missing shader tree layer")?.clone();
+        let NodeKind::Texture(TextureLayer {
+            source: TextureSource::ImageMap { image: slot, .. },
+            ..
+        }) = &mut layer.kind
+        else {
+            return Err("Only an Image Map layer has an Image".into());
+        };
+        *slot = match image {
+            Some((path, width, height)) => Some(candidate.image_for_path(&path, width, height)?),
+            None => None,
+        };
+        candidate.shader_tree.replace(layer)?;
+        "Shader Image".into()
+    })
+}
+
+/// A Texture Locator's settings and transform.
+fn set_locator(
+    candidate: &mut crate::Scene,
+    fold: &mut Option<u64>,
+    locator: u64,
+    settings: Box<crate::texture_locator::TextureLocator>,
+    transform: crate::scene::Transform,
+    continuing: bool,
+) -> crate::Result<String> {
+    Ok({
+        settings.validate()?;
+        let item = candidate
+            .items
+            .iter_mut()
+            .find(|i| i.id == locator && i.texture_locator().is_some())
+            .ok_or("Missing Texture Locator")?;
+        item.texture = Some(crate::texture_locator::TextureItem::Locator(settings));
+        item.transform = transform;
+        if continuing {
+            *fold = Some(locator);
+        }
+        format!("Edit {}", item.name)
+    })
+}
+
+/// A Render Output's settings.
+fn set_output(
+    candidate: &mut crate::Scene,
+    fold: &mut Option<u64>,
+    node: NodeId,
+    settings: Box<crate::render_outputs::OutputSettings>,
+    continuing: bool,
+) -> crate::Result<String> {
+    Ok({
+        let name = match candidate.shader_tree.get(node) {
+            Some(n) if matches!(n.kind, NodeKind::RenderOutput(_)) => n.name.clone(),
+            _ => return Err("Select a Render Output".into()),
+        };
+        if settings.is_default() {
+            candidate.shader_tree.outputs.remove(&node);
+        } else {
+            candidate.shader_tree.outputs.insert(node, *settings);
+        }
+        if continuing {
+            *fold = Some(node);
+        }
+        format!("Edit {name}")
+    })
+}
+
+/// Delete Library items after turning their references into copies.
+fn dereference_and_remove(
+    candidate: &mut crate::Scene,
+    next: &mut u64,
+    ids: Vec<NodeId>,
+) -> crate::Result<String> {
+    Ok({
+        let refs = candidate.shader_tree.references_deleted_with(&ids);
+        if !refs.is_empty() {
+            candidate.dereference(next, &refs)?;
+        }
+        let ids = candidate.shader_tree.with_instances(&ids);
+        let before: Vec<u64> = candidate.shader_tree.locators_in(&ids);
+        candidate.shader_tree.remove(&ids)?;
+        candidate.drop_unused_locators(&before);
+        "Delete Shader Layers".into()
+    })
+}
+
+/// Apply Scale: bakes a Material Group's Scale into what is inside it.
+fn apply_scale(candidate: &mut crate::Scene, group: NodeId) -> crate::Result<String> {
+    Ok({
+        let Some(NodeKind::Group(g)) = candidate.shader_tree.get(group).map(|n| n.kind.clone())
+        else {
+            return Err("Select a Material Group".into());
+        };
+        let sc = g.scale.clone();
+        if sc.scale == 1. {
+            return Err("The group's Scale is already 100%".into());
+        }
+        let inside: Vec<NodeId> = candidate
+            .shader_tree
+            .nodes
+            .iter()
+            .filter(|n| n.id != group && candidate.shader_tree.is_within(n.id, group))
+            .map(|n| n.id)
+            .collect();
+        let mut locators = std::collections::BTreeSet::new();
+        for node in &mut candidate.shader_tree.nodes {
+            if !inside.contains(&node.id) {
+                continue;
+            }
+            match &mut node.kind {
+                NodeKind::Material(m) => {
+                    let k = sc.scale;
+                    if sc.bump_amplitude {
+                        m.bump_amplitude *= k;
+                    }
+                    if sc.absorption_distance {
+                        m.absorption_distance *= k;
+                    }
+                    if sc.displacement_distance {
+                        m.displacement_distance *= k;
+                    }
+                    if sc.subsurface_distance {
+                        m.subsurface_distance *= k;
+                    }
+                }
+                NodeKind::Texture(t) if !t.ignore_scale_group => {
+                    locators.extend(t.locator);
+                }
+                _ => {}
+            }
+        }
+        // Each locator once, even when several layers share it
+        // (layers outside the group then change too; XQ-3).
+        for item in &mut candidate.items {
+            if !locators.contains(&item.id) {
+                continue;
+            }
+            let Some(crate::texture_locator::TextureItem::Locator(l)) = &mut item.texture else {
+                continue;
+            };
+            if l.reads_uvs() {
+                if sc.uv {
+                    l.repeat = l.repeat.map(|r| r / sc.scale);
+                }
+            } else if sc.size {
+                item.transform.scale *= sc.scale;
+            }
+        }
+        if let Some(NodeKind::Group(g)) = candidate
+            .shader_tree
+            .nodes
+            .iter_mut()
+            .find(|n| n.id == group)
+            .map(|n| &mut n.kind)
+        {
+            g.scale.scale = 1.;
+        }
+        "Apply Scale".into()
+    })
+}
+
+/// Import Node Material (NM-05).
+fn import_node_graphs(
+    candidate: &mut crate::Scene,
+    graphs: Vec<crate::node_graph::StoredGraph>,
+    images: Vec<(String, u32, u32)>,
+    selected: Option<NodeId>,
+) -> crate::Result<String> {
+    Ok({
+        for (path, w, h) in &images {
+            candidate.image_for_path(path, *w, *h)?;
+        }
+        let n = graphs.len();
+        candidate.shader_tree.import_node_graphs(graphs, selected)?;
+        if n == 1 {
+            "Import Node Material".into()
+        } else {
+            "Import Node Materials".into()
+        }
+    })
+}
+
+/// A node-view change in Material Group `group`.
+fn node_edit(
+    candidate: &mut crate::Scene,
+    fold: &mut Option<u64>,
+    group: NodeId,
+    edit: crate::node_view::NodeEdit,
+) -> crate::Result<String> {
+    Ok({
+        let applied = candidate.shader_tree.edit_nodes(group, edit)?;
+        if !applied.remove_layers.is_empty() {
+            // NE-06/NE-19: deleting a layer's box is Delete Shader
+            // Layers, in the same step as the rest of the edit.
+            let ids = candidate
+                .shader_tree
+                .with_references(&applied.remove_layers);
+            let ids = candidate.shader_tree.with_instances(&ids);
+            let before: Vec<u64> = candidate.shader_tree.locators_in(&ids);
+            candidate.shader_tree.remove(&ids)?;
+            candidate.drop_unused_locators(&before);
+        }
+        if applied.continuing {
+            *fold = Some(group);
+        }
+        applied.label
+    })
+}
+
+/// Auto Size: the layer's locator moves to its surfaces and takes their size.
+fn auto_size(candidate: &mut crate::Scene, layer: NodeId) -> crate::Result<String> {
+    Ok({
+        let locator = match candidate.shader_tree.get(layer).map(|n| &n.kind) {
+            Some(NodeKind::Texture(t)) => t.locator,
+            _ => return Err("Select a texture layer".into()),
+        }
+        .filter(|&l| candidate.texture_locator(l).is_some())
+        .ok_or("That layer has no Texture Locator")?;
+        let world = candidate
+            .texture_locator(locator)
+            .is_some_and(|l| l.world_coordinates);
+        let (centre, size) = candidate
+            .auto_size_box(layer, world)
+            .ok_or("The layer applies to no polygons")?;
+        // The locator's parent (the Texture Group) may be moved:
+        // place it in the parent's space.
+        let parent = candidate.item(locator).and_then(|i| i.parent);
+        let to_parent = match parent {
+            Some(p) => candidate.world_matrix(p)?.inverse(),
+            None => glam::DMat4::IDENTITY,
+        };
+        let item = candidate.item_mut(locator).expect("checked");
+        item.transform.translation = to_parent.transform_point3(centre);
+        // A uniform Size stays uniform: all three take the largest
+        // side (TL-Q19, chosen). Otherwise each axis takes its own
+        // side, and a flat side keeps its size (TL-Q03).
+        let scale = item.transform.scale;
+        if scale.x == scale.y && scale.y == scale.z {
+            let largest = size.max_element();
+            if largest > 1e-9 {
+                item.transform.scale = glam::DVec3::splat(largest);
+            }
+        } else {
+            for k in 0..3 {
+                if size[k] > 1e-9 {
+                    item.transform.scale[k] = size[k];
+                }
+            }
+        }
+        format!("Auto Size {}", item.name)
+    })
+}
+
 impl crate::Editor {
     pub(crate) fn edit_shader_tree(&mut self, edit: ShaderTreeEdit) -> crate::Result<()> {
         if self.session.pen_draft.is_some() {
@@ -164,412 +694,7 @@ impl crate::Editor {
         let mut unlocking = false;
         let mut next = self.scene.next_id.max(self.next_item_id);
         let mut fold = None;
-        let label = match edit {
-            ShaderTreeEdit::Add { layer, selected } => {
-                let id = candidate.shader_tree.add(layer, selected)?;
-                // Every texture layer gets its own locator (spec §1).
-                let node = candidate.shader_tree.get(id).expect("just added").clone();
-                if let NodeKind::Texture(t) = &node.kind {
-                    let settings = crate::Scene::starting_locator(&t.source);
-                    let locator = candidate.add_texture_locator(&mut next, &node.name, settings)?;
-                    let i = candidate.shader_tree.index(id).expect("just added");
-                    if let NodeKind::Texture(t) = &mut candidate.shader_tree.nodes[i].kind {
-                        t.locator = Some(locator);
-                    }
-                }
-                format!("Add {}", layer.label())
-            }
-            ShaderTreeEdit::Remove(ids) => {
-                // A source takes its instances with it, a Library item its
-                // references (layer menu §3, §4).
-                let ids = candidate.shader_tree.with_references(&ids);
-                let ids = candidate.shader_tree.with_instances(&ids);
-                let before: Vec<u64> = candidate.shader_tree.locators_in(&ids);
-                candidate.shader_tree.remove(&ids)?;
-                candidate.drop_unused_locators(&before);
-                "Delete Shader Layers".into()
-            }
-            ShaderTreeEdit::Move { ids, drop } => {
-                if ids.iter().any(|&id| {
-                    candidate
-                        .shader_tree
-                        .get(id)
-                        .is_some_and(|n| n.extras.library)
-                }) {
-                    return Err(
-                        "Drag a Library item into the tree to drop a reference to it".into(),
-                    );
-                }
-                candidate.shader_tree.move_to(&ids, drop)?;
-                "Move Shader Layers".into()
-            }
-            ShaderTreeEdit::SetEnable { ids, enable } => {
-                for id in ids {
-                    let tree = &mut candidate.shader_tree;
-                    let mut node = tree.get(id).ok_or("Missing shader tree layer")?.clone();
-                    node.layer.enable = enable;
-                    tree.replace(node)?;
-                }
-                "Shader Layer Visibility".into()
-            }
-            ShaderTreeEdit::SetEditorColor { ids, color } => {
-                for id in ids {
-                    let tree = &mut candidate.shader_tree;
-                    let mut node = tree.get(id).ok_or("Missing shader tree layer")?.clone();
-                    node.layer.editor_color = color;
-                    tree.replace(node)?;
-                }
-                "Editor Color".into()
-            }
-            ShaderTreeEdit::Replace { node, continuing } => {
-                let id = node.id;
-                // The Locator setting may only point at a Texture Locator.
-                let old = candidate
-                    .shader_tree
-                    .get(id)
-                    .and_then(|n| match &n.kind {
-                        NodeKind::Texture(t) => Some(t.locator),
-                        _ => None,
-                    })
-                    .flatten();
-                let new = match &node.kind {
-                    NodeKind::Texture(t) => t.locator,
-                    _ => None,
-                };
-                if new != old
-                    && let Some(l) = new
-                    && candidate.texture_locator(l).is_none()
-                {
-                    return Err("The Locator must be a Texture Locator item".into());
-                }
-                candidate.shader_tree.replace(node)?;
-                // Pointing a layer at another locator leaves the old one
-                // unused: it goes, as when the layer is deleted.
-                if new != old
-                    && let Some(old) = old
-                {
-                    candidate.drop_unused_locators(&[old]);
-                }
-                let label = format!(
-                    "Edit {}",
-                    candidate
-                        .shader_tree
-                        .get(id)
-                        .map_or("Shader Layer", |n| n.name.as_str())
-                );
-                if continuing {
-                    fold = Some(id);
-                }
-                label
-            }
-            ShaderTreeEdit::AddImageForTag { tag, image } => {
-                let mask = TagMask::Name(tag);
-                let group = candidate
-                    .shader_tree
-                    .nodes
-                    .iter()
-                    .find(|n| {
-                        n.parent.is_none()
-                            && matches!(&n.kind, NodeKind::Group(g)
-                                if g.tag_type == TagType::Material && g.tag == mask)
-                    })
-                    .map(|n| n.id);
-                let id = candidate.shader_tree.add(NewLayer::ImageMap, group)?;
-                let mut node = candidate.shader_tree.get(id).expect("just added").clone();
-                if let NodeKind::Texture(t) = &mut node.kind {
-                    let settings = crate::Scene::starting_locator(&t.source);
-                    t.locator =
-                        Some(candidate.add_texture_locator(&mut next, &node.name, settings)?);
-                    if let TextureSource::ImageMap { image: slot, .. } = &mut t.source {
-                        let (path, width, height) = image;
-                        *slot = Some(candidate.image_for_path(&path, width, height)?);
-                    }
-                }
-                candidate.shader_tree.replace(node)?;
-                "Add Image Map".into()
-            }
-            ShaderTreeEdit::SetImage { node, image } => {
-                let tree = &mut candidate.shader_tree;
-                let mut layer = tree.get(node).ok_or("Missing shader tree layer")?.clone();
-                let NodeKind::Texture(TextureLayer {
-                    source: TextureSource::ImageMap { image: slot, .. },
-                    ..
-                }) = &mut layer.kind
-                else {
-                    return Err("Only an Image Map layer has an Image".into());
-                };
-                *slot = match image {
-                    Some((path, width, height)) => {
-                        Some(candidate.image_for_path(&path, width, height)?)
-                    }
-                    None => None,
-                };
-                candidate.shader_tree.replace(layer)?;
-                "Shader Image".into()
-            }
-            ShaderTreeEdit::SetLocator {
-                locator,
-                settings,
-                transform,
-                continuing,
-            } => {
-                settings.validate()?;
-                let item = candidate
-                    .items
-                    .iter_mut()
-                    .find(|i| i.id == locator && i.texture_locator().is_some())
-                    .ok_or("Missing Texture Locator")?;
-                item.texture = Some(crate::texture_locator::TextureItem::Locator(settings));
-                item.transform = transform;
-                if continuing {
-                    fold = Some(locator);
-                }
-                format!("Edit {}", item.name)
-            }
-            ShaderTreeEdit::SetOutput {
-                node,
-                settings,
-                continuing,
-            } => {
-                let name = match candidate.shader_tree.get(node) {
-                    Some(n) if matches!(n.kind, NodeKind::RenderOutput(_)) => n.name.clone(),
-                    _ => return Err("Select a Render Output".into()),
-                };
-                if settings.is_default() {
-                    candidate.shader_tree.outputs.remove(&node);
-                } else {
-                    candidate.shader_tree.outputs.insert(node, *settings);
-                }
-                if continuing {
-                    fold = Some(node);
-                }
-                format!("Edit {name}")
-            }
-            ShaderTreeEdit::Duplicate(ids) => {
-                candidate.duplicate_shader_layers(&mut next, &ids)?;
-                "Duplicate Shader Layers".into()
-            }
-            ShaderTreeEdit::Paste { clip, selected } => {
-                candidate.paste_shader_layers(&mut next, &clip, selected)?;
-                "Paste Shader Layers".into()
-            }
-            ShaderTreeEdit::PasteValues { from, targets } => {
-                candidate.shader_tree.paste_values(&from, &targets)?;
-                "Paste Values".into()
-            }
-            ShaderTreeEdit::ToLibrary(ids) => {
-                candidate.shader_tree.move_to_library(&ids)?;
-                "Add to Library".into()
-            }
-            ShaderTreeEdit::AddReference { library, drop } => {
-                candidate.shader_tree.add_reference(library, drop)?;
-                "Add Reference".into()
-            }
-            ShaderTreeEdit::DeReference(ids) => {
-                candidate.dereference(&mut next, &ids)?;
-                "De-Reference".into()
-            }
-            ShaderTreeEdit::DeReferenceAndRemove(ids) => {
-                let refs = candidate.shader_tree.references_deleted_with(&ids);
-                if !refs.is_empty() {
-                    candidate.dereference(&mut next, &refs)?;
-                }
-                let ids = candidate.shader_tree.with_instances(&ids);
-                let before: Vec<u64> = candidate.shader_tree.locators_in(&ids);
-                candidate.shader_tree.remove(&ids)?;
-                candidate.drop_unused_locators(&before);
-                "Delete Shader Layers".into()
-            }
-            ShaderTreeEdit::SetLocked { node, locked } => {
-                unlocking = true;
-                candidate.shader_tree.set_locked(node, locked)?;
-                if locked {
-                    "Lock Preset"
-                } else {
-                    "Unlock Preset"
-                }
-                .into()
-            }
-            ShaderTreeEdit::CreateInstance(ids) => {
-                candidate.shader_tree.create_instances(&ids)?;
-                "Create Instance".into()
-            }
-            ShaderTreeEdit::RevertToSource { node, paths } => {
-                candidate
-                    .shader_tree
-                    .revert_overrides(node, paths.as_deref())?;
-                "Revert to Source".into()
-            }
-            ShaderTreeEdit::ChangeType { node, to } => {
-                candidate.shader_tree.change_type(node, to)?;
-                format!("Change Type to {}", to.label())
-            }
-            ShaderTreeEdit::SelectPolygons(id) => {
-                candidate.select_shader_polygons(id)?;
-                "Select Polygons".into()
-            }
-            ShaderTreeEdit::ApplyScale { group } => {
-                let Some(NodeKind::Group(g)) =
-                    candidate.shader_tree.get(group).map(|n| n.kind.clone())
-                else {
-                    return Err("Select a Material Group".into());
-                };
-                let sc = g.scale.clone();
-                if sc.scale == 1. {
-                    return Err("The group's Scale is already 100%".into());
-                }
-                let inside: Vec<NodeId> = candidate
-                    .shader_tree
-                    .nodes
-                    .iter()
-                    .filter(|n| n.id != group && candidate.shader_tree.is_within(n.id, group))
-                    .map(|n| n.id)
-                    .collect();
-                let mut locators = std::collections::BTreeSet::new();
-                for node in &mut candidate.shader_tree.nodes {
-                    if !inside.contains(&node.id) {
-                        continue;
-                    }
-                    match &mut node.kind {
-                        NodeKind::Material(m) => {
-                            let k = sc.scale;
-                            if sc.bump_amplitude {
-                                m.bump_amplitude *= k;
-                            }
-                            if sc.absorption_distance {
-                                m.absorption_distance *= k;
-                            }
-                            if sc.displacement_distance {
-                                m.displacement_distance *= k;
-                            }
-                            if sc.subsurface_distance {
-                                m.subsurface_distance *= k;
-                            }
-                        }
-                        NodeKind::Texture(t) if !t.ignore_scale_group => {
-                            locators.extend(t.locator);
-                        }
-                        _ => {}
-                    }
-                }
-                // Each locator once, even when several layers share it
-                // (layers outside the group then change too; XQ-3).
-                for item in &mut candidate.items {
-                    if !locators.contains(&item.id) {
-                        continue;
-                    }
-                    let Some(crate::texture_locator::TextureItem::Locator(l)) = &mut item.texture
-                    else {
-                        continue;
-                    };
-                    if l.reads_uvs() {
-                        if sc.uv {
-                            l.repeat = l.repeat.map(|r| r / sc.scale);
-                        }
-                    } else if sc.size {
-                        item.transform.scale *= sc.scale;
-                    }
-                }
-                if let Some(NodeKind::Group(g)) = candidate
-                    .shader_tree
-                    .nodes
-                    .iter_mut()
-                    .find(|n| n.id == group)
-                    .map(|n| &mut n.kind)
-                {
-                    g.scale.scale = 1.;
-                }
-                "Apply Scale".into()
-            }
-            ShaderTreeEdit::ImportNodeGraphs {
-                graphs,
-                images,
-                selected,
-            } => {
-                for (path, w, h) in &images {
-                    candidate.image_for_path(path, *w, *h)?;
-                }
-                let n = graphs.len();
-                candidate.shader_tree.import_node_graphs(graphs, selected)?;
-                if n == 1 {
-                    "Import Node Material".into()
-                } else {
-                    "Import Node Materials".into()
-                }
-            }
-            ShaderTreeEdit::SetNodeGraphDefault {
-                graph,
-                input,
-                value,
-                continuing,
-            } => {
-                candidate
-                    .shader_tree
-                    .set_node_graph_default(graph, &input, value)?;
-                if continuing {
-                    fold = Some(graph);
-                }
-                format!("Edit {input}")
-            }
-            ShaderTreeEdit::Nodes { group, edit } => {
-                let applied = candidate.shader_tree.edit_nodes(group, edit)?;
-                if !applied.remove_layers.is_empty() {
-                    // NE-06/NE-19: deleting a layer's box is Delete Shader
-                    // Layers, in the same step as the rest of the edit.
-                    let ids = candidate
-                        .shader_tree
-                        .with_references(&applied.remove_layers);
-                    let ids = candidate.shader_tree.with_instances(&ids);
-                    let before: Vec<u64> = candidate.shader_tree.locators_in(&ids);
-                    candidate.shader_tree.remove(&ids)?;
-                    candidate.drop_unused_locators(&before);
-                }
-                if applied.continuing {
-                    fold = Some(group);
-                }
-                applied.label
-            }
-            ShaderTreeEdit::AutoSize { layer } => {
-                let locator = match candidate.shader_tree.get(layer).map(|n| &n.kind) {
-                    Some(NodeKind::Texture(t)) => t.locator,
-                    _ => return Err("Select a texture layer".into()),
-                }
-                .filter(|&l| candidate.texture_locator(l).is_some())
-                .ok_or("That layer has no Texture Locator")?;
-                let world = candidate
-                    .texture_locator(locator)
-                    .is_some_and(|l| l.world_coordinates);
-                let (centre, size) = candidate
-                    .auto_size_box(layer, world)
-                    .ok_or("The layer applies to no polygons")?;
-                // The locator's parent (the Texture Group) may be moved:
-                // place it in the parent's space.
-                let parent = candidate.item(locator).and_then(|i| i.parent);
-                let to_parent = match parent {
-                    Some(p) => candidate.world_matrix(p)?.inverse(),
-                    None => glam::DMat4::IDENTITY,
-                };
-                let item = candidate.item_mut(locator).expect("checked");
-                item.transform.translation = to_parent.transform_point3(centre);
-                // A uniform Size stays uniform: all three take the largest
-                // side (TL-Q19, chosen). Otherwise each axis takes its own
-                // side, and a flat side keeps its size (TL-Q03).
-                let scale = item.transform.scale;
-                if scale.x == scale.y && scale.y == scale.z {
-                    let largest = size.max_element();
-                    if largest > 1e-9 {
-                        item.transform.scale = glam::DVec3::splat(largest);
-                    }
-                } else {
-                    for k in 0..3 {
-                        if size[k] > 1e-9 {
-                            item.transform.scale[k] = size[k];
-                        }
-                    }
-                }
-                format!("Auto Size {}", item.name)
-            }
-        };
+        let label = apply_edit(&mut candidate, &mut next, &mut fold, &mut unlocking, edit)?;
         // Instances follow their sources; edits made on an instance become
         // its overrides (layer menu §3).
         candidate.shader_tree.sync_instances(Some(&tree_before))?;

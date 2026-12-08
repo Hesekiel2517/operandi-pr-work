@@ -9,7 +9,8 @@ point outward along its own normal, like air filling a balloon.
 1. Select the mesh you want to sculpt.
 2. Click **Inflate** in the **Sculpt** tab (in the Brush tool set).
 3. Press on the mesh and drag. Curved areas swell from the inside; on a
-   flat area it lifts the surface like Push.
+   flat area it lifts the surface like Push. A click without dragging
+   changes nothing: the brush starts once the pointer has moved a little.
 4. Hold **Ctrl** while you drag to deflate (move points inward), or
    **Shift** to smooth instead.
 5. Let go to finish. Each stroke is one undo step.
@@ -25,10 +26,10 @@ change **Offset Amount**.
 | **Offset Mode** | **Adaptive**: strength is a share of the brush size. **Absolute**: a fixed distance. | Adaptive |
 | **Offset Distance** | How far a dab moves the points with **Absolute**. Greyed with **Adaptive**. | 100 mm |
 | **Offset Amount** | Strength as a percentage of the brush size, with **Adaptive**. | 30 % |
-| **Smooth Amount** | How strongly Shift (or **Uniform**) smooths. | 50 % |
+| **Smooth Amount** | How strongly **Uniform** smooths, and light pen strokes with **Low Pressure**. Shift smoothing always works at the Smooth brush's full strength. | 50 % |
 | **Smooth Mode** | **Shift Key**: Shift smooths. **Low Pressure**: light pen strokes smooth (needs a pen tablet). **Uniform**: every stroke smooths a little too. | Shift Key |
-| **Density Mode** | What crossing the same spot twice does. **Additive** adds more, **Attenuated** stops at the full offset, **Maximum Stroke** never goes past the strongest dab. **Maximum Map** is greyed. | Attenuated |
-| **Interpolation Step** | Gap between dabs, as a share of the brush size. Smaller is smoother. | 5 % |
+| **Density Mode** | What crossing the same spot twice does. **Additive** adds the same again, **Attenuated** adds less and less each time you go over a spot, **Maximum Stroke** stops at a fixed height however often you go over it. **Maximum Map** is greyed. | Attenuated |
+| **Interpolation Step** | Gap between dabs, as a share of the brush's width. A larger step lays fewer, stronger dabs and a lower line. | 5 % |
 | **Continuous Stroke** | Joins the dabs into a solid line even with a large step. | Off |
 | **Curve Constraint** | Guides strokes along a curve. Only **None** works for now. | None |
 | **Paint Mode**, **Set Color**, **Color**, **Alpha** | Greyed: they work on image maps, which Operandi doesn't sculpt yet. | |

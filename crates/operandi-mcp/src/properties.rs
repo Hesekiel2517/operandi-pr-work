@@ -175,6 +175,8 @@ pub fn item_get(e: &Editor, args: &Map<String, Value>) -> Result<Value> {
         "backdrop"
     } else if i.is_group_locator() {
         "groupLocator"
+    } else if i.is_plain_locator() {
+        "locator"
     } else {
         "mesh"
     };
@@ -317,7 +319,7 @@ pub fn camera_set(e: &mut Editor, args: &Map<String, Value>) -> Result<()> {
         .iter()
         .any(|i| i.id == id && i.camera.is_some())
     {
-        return Err(format!("Item {id} is not a camera"));
+        return Err(format!("ItemData {id} is not a camera"));
     }
     let start = e.history_mark();
     let mut edits = Vec::new();
@@ -392,7 +394,7 @@ pub fn light_set(e: &mut Editor, args: &Map<String, Value>) -> Result<()> {
         .iter()
         .any(|i| i.id == id && i.light.is_some())
     {
-        return Err(format!("Item {id} is not a light"));
+        return Err(format!("ItemData {id} is not a light"));
     }
     let start = e.history_mark();
     let mut edits = Vec::new();
@@ -827,7 +829,7 @@ pub fn backdrop_set(e: &mut Editor, args: &Map<String, Value>) -> Result<()> {
         .iter()
         .any(|i| i.id == id && i.backdrop.is_some())
     {
-        return Err(format!("Item {id} is not a backdrop"));
+        return Err(format!("ItemData {id} is not a backdrop"));
     }
     let start = e.history_mark();
     // Use Uniform Size first, so a Pixel Size in the same call applies.

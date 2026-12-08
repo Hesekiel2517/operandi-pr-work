@@ -11,6 +11,11 @@
 3. Press **Ctrl+V** (**Paste**). The copy appears where the original was,
    selected, ready to move.
 
+With nothing selected, **Cut** and **Copy** take the whole mesh, just like
+other tools treat "nothing selected" as "everything". This works in
+**Vertex**, **Edge** and **Polygon** mode. To copy whole items in **Item**
+mode, use **Duplicate**.
+
 The same commands are the **Cut**, **Copy** and **Paste** buttons in the
 **Edit** section of the **Create** tool tab.
 

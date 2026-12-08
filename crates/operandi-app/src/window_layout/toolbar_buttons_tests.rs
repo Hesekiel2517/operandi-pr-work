@@ -113,7 +113,11 @@ fn compact_draws_each_look() {
         let icon_cell = crate::toolbar_mode::compact_width();
         match look {
             BarButtons::Icons => {
-                assert!((tools.width() - icon_cell).abs() < 1.5, "{tools:?}");
+                assert!(
+                    (tools.width() - icon_cell - crate::toolbar_mode::INNER_STRIP_WIDTH).abs()
+                        < 1.5,
+                    "{tools:?}"
+                );
                 assert!(icons > 0, "the icon shows");
                 assert!(!named, "the name is only in the tooltip");
             }
@@ -130,7 +134,13 @@ fn compact_draws_each_look() {
                 // One button to a row, across the column.
                 let sphere = a.toolbox_rects["Sphere"];
                 assert!(sphere.top() >= a.toolbox_rects["Cube"].bottom() - 0.5);
-                assert!(cube.width() > fit - 2. * crate::toolbox::DOCK_PANEL_INSET - 2.);
+                assert!(
+                    cube.width()
+                        > fit
+                            - crate::toolbar_mode::INNER_STRIP_WIDTH
+                            - 2. * crate::toolbox::DOCK_PANEL_INSET
+                            - 2.
+                );
             }
         }
     }
@@ -154,7 +164,12 @@ fn compact_s_fitted_column_shows_every_name_whole() {
     a.execute("operandi.toolbox.buttons compact icons");
     idle(&mut a, &ctx);
     let tools = leaf(&a, Pane::Toolbox);
-    assert!((tools.width() - crate::toolbar_mode::compact_width()).abs() < 1.5);
+    assert!(
+        (tools.width()
+            - (crate::toolbar_mode::compact_width() + crate::toolbar_mode::INNER_STRIP_WIDTH))
+            .abs()
+            < 1.5
+    );
 }
 
 #[test]
@@ -194,8 +209,10 @@ fn the_collapsed_pop_out_draws_each_look_one_tool_per_row() {
                 assert!(icons > 0 && !named);
             }
             BarButtons::IconsText | BarButtons::Text => {
-                let share = flyout.width() / open;
-                assert!((0.7..=0.8).contains(&share), "{look:?}: {flyout:?}");
+                // Fitted to the longest name (Sylvain, 2026-12-02).
+                let fit = a.collapsed_list_width(&ctx);
+                assert!((flyout.width() - fit).abs() < 1., "{look:?}: {flyout:?}");
+                assert!(flyout.width() < open, "{look:?}: {flyout:?}");
                 assert!(named, "{look:?}: the name shows");
                 assert_eq!(icons > 0, look == BarButtons::IconsText, "{look:?}");
                 assert!(

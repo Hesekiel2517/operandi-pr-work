@@ -31,8 +31,11 @@ impl Operandi {
                     }
                 }
                 self.run(Command::EndSelection { cancel: false });
-                self.status =
-                    "Lasso selected enclosed components not hidden behind a surface".into();
+                self.status = if self.editor.scene.selection.mode == Mode::Item {
+                    "Lasso selected the items it touched".into()
+                } else {
+                    "Lasso selected enclosed components not hidden behind a surface".into()
+                };
             }
             Err(error) => {
                 self.run(Command::EndSelection { cancel: true });
@@ -48,6 +51,17 @@ impl Operandi {
     ) -> operandi_core::Result<Vec<(u64, Vec<Component>)>> {
         self.lasso_hits_with(region, middle, false, r)
     }
+    /// Every mesh shown in the view that can be picked there, selected
+    /// or not: what an Items-mode lasso can reach.
+    fn pickable_shown_meshes(&self) -> Vec<u64> {
+        let scene = &self.editor.scene;
+        scene
+            .items
+            .iter()
+            .filter(|i| i.is_mesh() && scene.shows(i) && i.is_viewport_selectable())
+            .map(|i| i.id)
+            .collect()
+    }
     /// `lasso_hits`; `through` takes what is hidden too, in any shading.
     pub(super) fn lasso_hits_with(
         &self,
@@ -61,8 +75,14 @@ impl Operandi {
         }
         // Every shown active mesh (multi_active.rs), primary first, as
         // picking sees it: a mesh with a Mesh Stack at the selected row
-        // (MSS-31).
-        let shown = self.editor.scene.shown_active_meshes();
+        // (MSS-31). Items: every mesh shown in the view that can be picked
+        // there, selected or not (the tester, 2026-11-29: with nothing
+        // selected the lasso found nothing to select).
+        let shown = if self.editor.scene.selection.mode == Mode::Item {
+            self.pickable_shown_meshes()
+        } else {
+            self.editor.scene.shown_active_meshes()
+        };
         let pick = self
             .editor
             .evaluated(operandi_core::evaluate::Purpose::Pick);
@@ -175,10 +195,23 @@ impl Operandi {
                     }
                 }
             }
+            // An item the lasso touches: any of its points or polygon centres
+            // inside it and, for the plain lasso, not hidden behind a
+            // surface (the middle-button lasso selects through).
             Mode::Item => {
-                return Err(
-                    "Item lasso is not supported by the current single-item selection state".into(),
-                );
+                let inside = |at: DVec3| {
+                    self.camera
+                        .project(at, r)
+                        .is_some_and(|p| bounds.contains(p.0) && lasso::contains(region, p.0))
+                };
+                let touched = world.iter().any(|&p| inside(p) && unhidden(p))
+                    || item.mesh.faces.iter().any(|f| {
+                        let c = center(&f.vertices);
+                        inside(c) && unhidden(c)
+                    });
+                if touched {
+                    hits.push(Component::Item);
+                }
             }
         }
         Ok(hits)

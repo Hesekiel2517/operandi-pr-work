@@ -9,6 +9,9 @@ operandi-core = { path = "../operandi-core" }
 # Big meshes' GPU vertices are built and packed on every core; MIT OR
 # Apache-2.0, already in the tree (docs/DEPENDENCIES.md).
 rayon = "1.12"
+# Reading the reference app's XML key maps (G9, reference_keymap.rs); MIT
+# OR Apache-2.0, already in the tree through core.
+roxmltree = "0.21"
 operandi-layout = { path = "../operandi-layout" }
 # MCP bridge (Window > MCP Bridge); only JSON in and out, no new third-party deps.
 operandi-mcp = { path = "../operandi-mcp" }
@@ -38,20 +41,36 @@ half = "=2.7.1"
 ab_glyph = "=0.2.32"
 image = { version = "=0.25.10", default-features = false, features = ["png", "jpeg", "exr", "tiff", "hdr", "bmp", "tga"] }
 # OpenEXR multilayer render saves (Cryptomatte); the version `image` uses.
-exr = { version = "=1.74.2", default-features = false }
+exr = { version = "=1.74.3", default-features = false }
 sysinfo = { version = "0.40.3", default-features = false, features = ["system"] }
 
 # Our patched copy (vendor/egui-winit): tells keypad digits from the main
 # row on Linux and Windows. eframe already uses it; this only names it.
 [target.'cfg(not(target_os = "macos"))'.dependencies]
 egui-winit = { version = "=0.33.3", default-features = false }
+# Reading the graphics card's memory through Vulkan (gpu_memory.rs). Already
+# in the build through wgpu, at this version.
+ash = { version = "=0.38.0", default-features = false }
 
-# Listing monitors for the main window's saved place (window_state.rs).
-# Already in the build through winit, with these features.
+# Listing monitors for the main window's saved place (window_state.rs),
+# opening links and files with the default app (files/system_open.rs), and
+# reading this process's memory (graphics/process_memory.rs). Already in
+# the build through winit; the UI and memory features are new.
 [target.'cfg(target_os = "windows")'.dependencies]
-windows-sys = { version = "0.52", features = ["Win32_Foundation", "Win32_Graphics_Gdi"] }
+windows-sys = { version = "0.52", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_System_ProcessStatus", "Win32_System_Threading", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+# The app's memory allocator on Windows (main.rs `GLOBAL`): the system's own
+# is very slow with the tens of millions of small blocks a huge mesh makes.
+# MIT (docs/DEPENDENCIES.md).
+mimalloc = { version = "0.1", default-features = false }
+# Reading the graphics card's memory through DXGI when drawing with
+# DirectX 12 (gpu_memory.rs `dx12_sample`). Already in the build through
+# wgpu, at this version.
+windows = { version = "=0.58.0", default-features = false, features = ["Win32_Graphics_Dxgi"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
+# This process's footprint and its peak (graphics/process_memory.rs).
+# Already in the build through many crates, at this version.
+libc = "=0.2.191"
 objc2 = "=0.5.3"
 objc2-app-kit = { version = "=0.2.2", default-features = false, features = ["NSApplication", "NSEvent", "NSMenu", "NSMenuItem", "NSCell", "NSColor", "NSColorPanel", "NSColorSpace", "NSPanel", "NSWindow", "NSResponder", "NSScreen", "NSAttributedString", "NSFont", "NSParagraphStyle", "NSStringDrawing", "NSText"] }
 objc2-foundation = { version = "=0.2.2", default-features = false, features = ["NSThread", "NSArray", "NSGeometry", "NSAppleEventDescriptor", "NSAppleEventManager", "NSNotification", "NSString", "NSURL", "NSAttributedString", "NSDictionary", "NSRange"] }
@@ -84,3 +103,9 @@ usd = ["operandi-usd/usd"]
 # Python); scripts/check-no-painting.sh checks that build has none of it.
 default = ["painting", "python"]
 painting = ["operandi-core/painting"]
+# Rigid-body physics (physics handoff spec): simulating, the cache bar,
+# debug drawing and Bake to Keys. Off by default until Jason has tried it
+# (his guardrail, 2026-12-05); scripts/bundle-dev.sh builds it with
+# OPERANDI_PHYSICS=1. Without it, scenes with physics bodies still open
+# and save, and the physics commands say the build has no physics.
+physics = ["operandi-core/physics"]

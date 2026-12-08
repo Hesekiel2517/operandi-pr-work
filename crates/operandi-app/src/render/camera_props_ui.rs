@@ -231,11 +231,10 @@ impl Operandi {
             return;
         };
         let id = item.id;
-        let idle = self.editor.session.live.is_none();
         let locked = item.is_locked();
         let mm = 1000.;
         let deg = 180. / std::f64::consts::PI;
-        ui.gated_ui(crate::unavailable::unless(idle, crate::unavailable::TOOL_ACTIVE), |ui| {
+        ui.scope(|ui| {
             ui.spacing_mut().item_spacing.y = 2.;
             // CP-V07 Reset is the shared Item Transform > Reset
             // (item_transform_ui.rs, transform.reset).
@@ -613,157 +612,180 @@ impl Operandi {
         let Some(c) = item.camera.clone() else {
             return;
         };
+        ui.scope(|ui| self.camera_effects_rows(ui, &item, &c));
+    }
+
+    /// The Effects tab's rows for camera item `item` (its camera `c`).
+    fn camera_effects_rows(&mut self, ui: &mut Ui, item: &operandi_core::Item, c: &CameraSettings) {
+        let id = item.id;
+        ui.spacing_mut().item_spacing.y = 2.;
+        Self::camera_section(ui, "Depth of Field", id, true, |ui| {
+            self.camera_dof_rows(ui, item, c);
+        });
+        Self::camera_section(ui, "Clipping Plane", id, true, |ui| {
+            ui.push_id((id, "clipping"), |ui| {
+                self.camera_check(ui, id, "Enable", |c| c.clipping, CameraEdit::Clipping);
+            });
+            // CP-E18: not greyed with clipping off.
+            self.camera_number(
+                ui,
+                id,
+                "near",
+                "Clipping Distance",
+                |c| c.clip_near,
+                0.0001..=1e6,
+                " m",
+                1.,
+                3,
+                CameraEdit::ClipNear,
+            );
+            self.camera_number(
+                ui,
+                id,
+                "far",
+                "Far Clip",
+                |c| c.clip_far,
+                0.001..=1e7,
+                " m",
+                1.,
+                3,
+                CameraEdit::ClipFar,
+            );
+        });
+    }
+
+    /// The Depth of Field section's rows.
+    fn camera_dof_rows(&mut self, ui: &mut Ui, item: &operandi_core::Item, c: &CameraSettings) {
         let id = item.id;
         let deg = 180. / std::f64::consts::PI;
-        ui.gated_ui(crate::unavailable::unless(self.editor.session.live.is_none(), crate::unavailable::TOOL_ACTIVE), |ui| {
-            ui.spacing_mut().item_spacing.y = 2.;
-            Self::camera_section(ui, "Depth of Field", id, true, |ui| {
-                self.camera_check(ui, id, "Enable", |c| c.dof.enable, CameraEdit::DofEnable);
-                let on = c.dof.enable;
-                let driven =
-                    c.focus_from_target && item.common.target.as_ref().is_some_and(|t| t.enable);
-                ui.gated_ui(crate::unavailable::first([crate::unavailable::unless(on, "Turn on Depth of Field first"), crate::unavailable::unless(!driven, "Set Focus Distance follows the target; turn it off to type a distance")]), |ui| {
-                    self.camera_number(
-                        ui,
-                        id,
-                        "focus",
-                        "Focus Distance",
-                        |c| c.focus_distance,
-                        0.001..=1e6,
-                        " m",
-                        1.,
-                        3,
-                        CameraEdit::FocusDistance,
-                    )
-                    .on_disabled_hover_text(if driven {
-                        "Set Focus Distance: the target's distance drives it"
-                    } else {
-                        "Turn on Depth of Field"
-                    });
-                    ui.horizontal(|ui| {
-                        crate::option_row::label(ui, "");
-                        if ui
-                            .button("Autofocus")
-                            .on_hover_text(
-                                "Focus on the surface under the centre of the camera's view",
-                            )
-                            .clicked()
-                        {
-                            self.run(Command::CameraAutofocus(id));
-                        }
-                    });
-                });
-                // CP-E04: F-Stop stays live with depth of field off.
-                self.camera_number(
-                    ui,
-                    id,
-                    "fstop",
-                    "F-Stop",
-                    |c| c.dof.f_stop,
-                    props::F_STOP_MIN..=1000.0,
-                    "",
-                    1.,
-                    2,
-                    CameraEdit::FStop,
-                )
-                .on_hover_text("Smaller: shallower focus. Doesn't change exposure");
-                let preset = crate::option_row::dropdown(
-                    ui,
-                    &format!("camera-fstop-{id}"),
-                    "F-Stop Preset",
-                    "",
-                    |ui| {
-                        let mut picked = None;
-                        for f in F_STOP_PRESETS {
-                            if ui
-                                .selectable_label((c.dof.f_stop - f).abs() < 1e-9, format!("f/{f}"))
-                                .clicked()
-                            {
-                                picked = Some(f);
-                            }
-                        }
-                        picked
-                    },
-                )
-                .inner;
-                if let Some(f) = preset {
-                    self.camera_edit(id, CameraEdit::FStop(f));
-                }
-                ui.gated_ui(crate::unavailable::unless(on, "Turn on Depth of Field first"), |ui| {
-                    let r = self.camera_number(
-                        ui,
-                        id,
-                        "blades",
-                        "Iris Blades",
-                        |c| f64::from(c.dof.iris_blades),
-                        0.0..=f64::from(props::IRIS_BLADES_MAX),
-                        "",
-                        1.,
-                        0,
-                        |v| {
-                            // 1 and 2 aren't shapes: round down to a circle.
-                            let n = v.round() as u32;
-                            CameraEdit::IrisBlades(if n < 3 { 0 } else { n })
-                        },
-                    );
-                    r.on_hover_text("0: round bokeh; 3 to 16: that many sides");
-                    self.camera_number(
-                        ui,
-                        id,
-                        "iris-rot",
-                        "Iris Rotation",
-                        |c| c.dof.iris_rotation,
-                        -36000.0..=36000.0,
-                        "°",
-                        deg,
-                        2,
-                        CameraEdit::IrisRotation,
-                    );
-                    self.camera_number(
-                        ui,
-                        id,
-                        "edge-weight",
-                        "Edge Weighting",
-                        |c| c.dof.edge_weighting,
-                        0.0..=100.0,
-                        " %",
-                        100.,
-                        1,
-                        CameraEdit::EdgeWeighting,
-                    )
-                    .on_hover_text("Stored; Cycles has no matching control (provisional)");
-                });
-                ui.weak("Renders only; views stay sharp");
-            });
-            Self::camera_section(ui, "Clipping Plane", id, true, |ui| {
-                self.camera_check(ui, id, "Enable", |c| c.clipping, CameraEdit::Clipping);
-                // CP-E18: not greyed with clipping off.
-                self.camera_number(
-                    ui,
-                    id,
-                    "near",
-                    "Clipping Distance",
-                    |c| c.clip_near,
-                    0.0001..=1e6,
-                    " m",
-                    1.,
-                    3,
-                    CameraEdit::ClipNear,
-                );
-                self.camera_number(
-                    ui,
-                    id,
-                    "far",
-                    "Far Clip",
-                    |c| c.clip_far,
-                    0.001..=1e7,
-                    " m",
-                    1.,
-                    3,
-                    CameraEdit::ClipFar,
-                );
-            });
+        // UIC-115: each "Enable" checkbox needs its own click target.
+        ui.push_id((id, "dof"), |ui| {
+            self.camera_check(ui, id, "Enable", |c| c.dof.enable, CameraEdit::DofEnable);
         });
+        let on = c.dof.enable;
+        let driven = c.focus_from_target && item.common.target.as_ref().is_some_and(|t| t.enable);
+        ui.gated_ui(
+            crate::unavailable::first([
+                crate::unavailable::unless(on, "Turn on Depth of Field first"),
+                crate::unavailable::unless(
+                    !driven,
+                    "Set Focus Distance follows the target; turn it off to type a distance",
+                ),
+            ]),
+            |ui| {
+                self.camera_number(
+                    ui,
+                    id,
+                    "focus",
+                    "Focus Distance",
+                    |c| c.focus_distance,
+                    0.001..=1e6,
+                    " m",
+                    1.,
+                    3,
+                    CameraEdit::FocusDistance,
+                )
+                .on_disabled_hover_text(if driven {
+                    "Set Focus Distance: the target's distance drives it"
+                } else {
+                    "Turn on Depth of Field"
+                });
+                ui.horizontal(|ui| {
+                    crate::option_row::label(ui, "");
+                    if ui
+                        .button("Autofocus")
+                        .on_hover_text("Focus on the surface under the centre of the camera's view")
+                        .clicked()
+                    {
+                        self.run(Command::CameraAutofocus(id));
+                    }
+                });
+            },
+        );
+        // CP-E04: F-Stop stays live with depth of field off.
+        self.camera_number(
+            ui,
+            id,
+            "fstop",
+            "F-Stop",
+            |c| c.dof.f_stop,
+            props::F_STOP_MIN..=1000.0,
+            "",
+            1.,
+            2,
+            CameraEdit::FStop,
+        )
+        .on_hover_text("Smaller: shallower focus. Doesn't change exposure");
+        let preset = crate::option_row::dropdown(
+            ui,
+            &format!("camera-fstop-{id}"),
+            "F-Stop Preset",
+            "",
+            |ui| {
+                let mut picked = None;
+                for f in F_STOP_PRESETS {
+                    if ui
+                        .selectable_label((c.dof.f_stop - f).abs() < 1e-9, format!("f/{f}"))
+                        .clicked()
+                    {
+                        picked = Some(f);
+                    }
+                }
+                picked
+            },
+        )
+        .inner;
+        if let Some(f) = preset {
+            self.camera_edit(id, CameraEdit::FStop(f));
+        }
+        ui.gated_ui(
+            crate::unavailable::unless(on, "Turn on Depth of Field first"),
+            |ui| {
+                let r = self.camera_number(
+                    ui,
+                    id,
+                    "blades",
+                    "Iris Blades",
+                    |c| f64::from(c.dof.iris_blades),
+                    0.0..=f64::from(props::IRIS_BLADES_MAX),
+                    "",
+                    1.,
+                    0,
+                    |v| {
+                        // 1 and 2 aren't shapes: round down to a circle.
+                        let n = v.round() as u32;
+                        CameraEdit::IrisBlades(if n < 3 { 0 } else { n })
+                    },
+                );
+                r.on_hover_text("0: round bokeh; 3 to 16: that many sides");
+                self.camera_number(
+                    ui,
+                    id,
+                    "iris-rot",
+                    "Iris Rotation",
+                    |c| c.dof.iris_rotation,
+                    -36000.0..=36000.0,
+                    "°",
+                    deg,
+                    2,
+                    CameraEdit::IrisRotation,
+                );
+                self.camera_number(
+                    ui,
+                    id,
+                    "edge-weight",
+                    "Edge Weighting",
+                    |c| c.dof.edge_weighting,
+                    0.0..=100.0,
+                    " %",
+                    100.,
+                    1,
+                    CameraEdit::EdgeWeighting,
+                )
+                .on_hover_text("Stored; Cycles has no matching control (provisional)");
+            },
+        );
+        ui.weak("Renders only; views stay sharp");
     }
 
     /// Display tab rows a camera adds: Size (CP-D04), Show Camera Overlay
@@ -782,36 +804,31 @@ impl Operandi {
             return;
         };
         let id = item.id;
-        ui.gated_ui(
-            crate::unavailable::unless(
-                self.editor.session.live.is_none(),
-                crate::unavailable::TOOL_ACTIVE,
-            ),
-            |ui| {
-                ui.spacing_mut().item_spacing.y = 2.;
-                ui.separator();
-                ui.gated_ui(
-                    crate::unavailable::unless(!item.is_locked(), crate::unavailable::LOCKED),
-                    |ui| {
-                        self.camera_number(
-                            ui,
-                            id,
-                            "display-size",
-                            "Size",
-                            |c| c.stored.display_size,
-                            0.0..=1e6,
-                            "",
-                            1.,
-                            3,
-                            CameraEdit::DisplaySize,
-                        )
-                        .on_hover_text("Glyph size in 3D views; 0 keeps a constant size on screen");
-                    },
-                );
-                let on = c.overlay.is_some();
-                ui.horizontal(|ui| {
-                    crate::option_row::label(ui, "");
-                    if ui
+        ui.scope(|ui| {
+            ui.spacing_mut().item_spacing.y = 2.;
+            ui.separator();
+            ui.gated_ui(
+                crate::unavailable::unless(!item.is_locked(), crate::unavailable::LOCKED),
+                |ui| {
+                    self.camera_number(
+                        ui,
+                        id,
+                        "display-size",
+                        "Size",
+                        |c| c.stored.display_size,
+                        0.0..=1e6,
+                        "",
+                        1.,
+                        3,
+                        CameraEdit::DisplaySize,
+                    )
+                    .on_hover_text("Glyph size in 3D views; 0 keeps a constant size on screen");
+                },
+            );
+            let on = c.overlay.is_some();
+            ui.horizontal(|ui| {
+                crate::option_row::label(ui, "");
+                if ui
                     .button(if on {
                         "Hide Camera Overlay"
                     } else {
@@ -827,16 +844,15 @@ impl Operandi {
                         self.properties_tab = OVERLAY_TAB.to_owned();
                     }
                 }
-                });
-                ui.horizontal(|ui| {
-                    crate::option_row::label(ui, "");
-                    ui.gated(
-                        Some("Needs stereo cameras (not built yet)"),
-                        Button::new("Show Stereo Volume"),
-                    );
-                });
-            },
-        );
+            });
+            ui.horizontal(|ui| {
+                crate::option_row::label(ui, "");
+                ui.gated(
+                    Some("Needs stereo cameras (not built yet)"),
+                    Button::new("Show Stereo Volume"),
+                );
+            });
+        });
     }
 
     /// Camera Overlay tab (CP-O01..O14, no golden-rectangle rows).
@@ -856,172 +872,156 @@ impl Operandi {
             ui.weak("Display > Show Camera Overlay adds the overlay");
             return;
         };
+        ui.scope(|ui| self.camera_overlay_rows(ui, id, &o));
+    }
+
+    /// The Camera Overlay tab's rows for camera `id` with overlay `o`.
+    fn camera_overlay_rows(
+        &mut self,
+        ui: &mut Ui,
+        id: u64,
+        o: &operandi_core::camera_props::CameraOverlay,
+    ) {
         let ov = |e: OverlayEdit| CameraEdit::Overlay(e);
-        ui.gated_ui(
-            crate::unavailable::unless(
-                self.editor.session.live.is_none(),
-                crate::unavailable::TOOL_ACTIVE,
-            ),
-            |ui| {
-                ui.spacing_mut().item_spacing.y = 2.;
-                ui.weak("Drawn when looking through this camera; never rendered");
-                self.camera_number(
-                    ui,
-                    id,
-                    "ov-opacity",
-                    "Overlay Opacity",
-                    |c| overlay_of(c).opacity,
-                    0.0..=100.0,
-                    " %",
-                    100.,
-                    1,
-                    move |v| ov(OverlayEdit::Opacity(v)),
-                );
-                Self::camera_section(ui, "Safe Areas", id, true, |ui| {
-                    self.camera_check(
-                        ui,
-                        id,
-                        "Action Safe Visible",
-                        |c| overlay_of(c).action_safe,
-                        |v| CameraEdit::Overlay(OverlayEdit::ActionSafe(v)),
-                    );
-                    ui.gated_ui(
-                        crate::unavailable::unless(
-                            o.action_safe,
-                            "Turn on Action Safe Visible first",
-                        ),
-                        |ui| {
-                            self.camera_number(
-                                ui,
-                                id,
-                                "ov-ah",
-                                "Horizontal Margin",
-                                |c| overlay_of(c).action_margin[0],
-                                0.0..=49.9,
-                                " %",
-                                100.,
-                                2,
-                                move |v| ov(OverlayEdit::ActionMargin(0, v)),
-                            );
-                            self.camera_number(
-                                ui,
-                                id,
-                                "ov-av",
-                                "Vertical Margin",
-                                |c| overlay_of(c).action_margin[1],
-                                0.0..=49.9,
-                                " %",
-                                100.,
-                                2,
-                                move |v| ov(OverlayEdit::ActionMargin(1, v)),
-                            );
-                        },
-                    );
-                    self.camera_check(
-                        ui,
-                        id,
-                        "Title Safe Visible",
-                        |c| overlay_of(c).title_safe,
-                        |v| CameraEdit::Overlay(OverlayEdit::TitleSafe(v)),
-                    );
-                    ui.gated_ui(
-                        crate::unavailable::unless(
-                            o.title_safe,
-                            "Turn on Title Safe Visible first",
-                        ),
-                        |ui| {
-                            self.camera_number(
-                                ui,
-                                id,
-                                "ov-th",
-                                "Horizontal Margin ",
-                                |c| overlay_of(c).title_margin[0],
-                                0.0..=49.9,
-                                " %",
-                                100.,
-                                2,
-                                move |v| ov(OverlayEdit::TitleMargin(0, v)),
-                            );
-                            self.camera_number(
-                                ui,
-                                id,
-                                "ov-tv",
-                                "Vertical Margin ",
-                                |c| overlay_of(c).title_margin[1],
-                                0.0..=49.9,
-                                " %",
-                                100.,
-                                2,
-                                move |v| ov(OverlayEdit::TitleMargin(1, v)),
-                            );
-                        },
-                    );
-                    self.overlay_color_row(ui, id, "Color", o.safe_color, OverlayEdit::SafeColor);
-                });
-                Self::camera_section(ui, "Grid", id, true, |ui| {
-                    let grids = OverlayGrid::ALL.map(|g| (g, g.label()));
-                    self.camera_choice(
-                        ui,
-                        id,
-                        "Grid",
-                        |c| overlay_of(c).grid,
-                        &grids,
-                        move |g| ov(OverlayEdit::Grid(g)),
-                    );
-                    self.overlay_color_row(
-                        ui,
-                        id,
-                        "Grid Color",
-                        o.grid_color,
-                        OverlayEdit::GridColor,
-                    );
-                });
-                Self::camera_section(ui, "Guides", id, true, |ui| {
-                    self.camera_check(
-                        ui,
-                        id,
-                        "Right Diagonal",
-                        |c| overlay_of(c).right_diagonal,
-                        |v| CameraEdit::Overlay(OverlayEdit::RightDiagonal(v)),
-                    );
-                    self.camera_check(
-                        ui,
-                        id,
-                        "Left Diagonal",
-                        |c| overlay_of(c).left_diagonal,
-                        |v| CameraEdit::Overlay(OverlayEdit::LeftDiagonal(v)),
-                    );
-                    self.camera_check(
-                        ui,
-                        id,
-                        "Chevron Up",
-                        |c| overlay_of(c).chevron_up,
-                        |v| CameraEdit::Overlay(OverlayEdit::ChevronUp(v)),
-                    );
-                    self.camera_check(
-                        ui,
-                        id,
-                        "Chevron Down",
-                        |c| overlay_of(c).chevron_down,
-                        |v| CameraEdit::Overlay(OverlayEdit::ChevronDown(v)),
-                    );
-                    self.camera_check(
-                        ui,
-                        id,
-                        "Horizon",
-                        |c| overlay_of(c).horizon,
-                        |v| CameraEdit::Overlay(OverlayEdit::Horizon(v)),
-                    );
-                    self.overlay_color_row(
-                        ui,
-                        id,
-                        "Line Color",
-                        o.line_color,
-                        OverlayEdit::LineColor,
-                    );
-                });
-            },
+        ui.spacing_mut().item_spacing.y = 2.;
+        ui.weak("Drawn when looking through this camera; never rendered");
+        self.camera_number(
+            ui,
+            id,
+            "ov-opacity",
+            "Overlay Opacity",
+            |c| overlay_of(c).opacity,
+            0.0..=100.0,
+            " %",
+            100.,
+            1,
+            move |v| ov(OverlayEdit::Opacity(v)),
         );
+        Self::camera_section(ui, "Safe Areas", id, true, |ui| {
+            self.camera_check(
+                ui,
+                id,
+                "Action Safe Visible",
+                |c| overlay_of(c).action_safe,
+                |v| CameraEdit::Overlay(OverlayEdit::ActionSafe(v)),
+            );
+            ui.gated_ui(
+                crate::unavailable::unless(o.action_safe, "Turn on Action Safe Visible first"),
+                |ui| {
+                    self.camera_number(
+                        ui,
+                        id,
+                        "ov-ah",
+                        "Horizontal Margin",
+                        |c| overlay_of(c).action_margin[0],
+                        0.0..=49.9,
+                        " %",
+                        100.,
+                        2,
+                        move |v| ov(OverlayEdit::ActionMargin(0, v)),
+                    );
+                    self.camera_number(
+                        ui,
+                        id,
+                        "ov-av",
+                        "Vertical Margin",
+                        |c| overlay_of(c).action_margin[1],
+                        0.0..=49.9,
+                        " %",
+                        100.,
+                        2,
+                        move |v| ov(OverlayEdit::ActionMargin(1, v)),
+                    );
+                },
+            );
+            self.camera_check(
+                ui,
+                id,
+                "Title Safe Visible",
+                |c| overlay_of(c).title_safe,
+                |v| CameraEdit::Overlay(OverlayEdit::TitleSafe(v)),
+            );
+            ui.gated_ui(
+                crate::unavailable::unless(o.title_safe, "Turn on Title Safe Visible first"),
+                |ui| {
+                    self.camera_number(
+                        ui,
+                        id,
+                        "ov-th",
+                        "Horizontal Margin ",
+                        |c| overlay_of(c).title_margin[0],
+                        0.0..=49.9,
+                        " %",
+                        100.,
+                        2,
+                        move |v| ov(OverlayEdit::TitleMargin(0, v)),
+                    );
+                    self.camera_number(
+                        ui,
+                        id,
+                        "ov-tv",
+                        "Vertical Margin ",
+                        |c| overlay_of(c).title_margin[1],
+                        0.0..=49.9,
+                        " %",
+                        100.,
+                        2,
+                        move |v| ov(OverlayEdit::TitleMargin(1, v)),
+                    );
+                },
+            );
+            self.overlay_color_row(ui, id, "Color", o.safe_color, OverlayEdit::SafeColor);
+        });
+        Self::camera_section(ui, "Grid", id, true, |ui| {
+            let grids = OverlayGrid::ALL.map(|g| (g, g.label()));
+            self.camera_choice(
+                ui,
+                id,
+                "Grid",
+                |c| overlay_of(c).grid,
+                &grids,
+                move |g| ov(OverlayEdit::Grid(g)),
+            );
+            self.overlay_color_row(ui, id, "Grid Color", o.grid_color, OverlayEdit::GridColor);
+        });
+        Self::camera_section(ui, "Guides", id, true, |ui| {
+            self.camera_check(
+                ui,
+                id,
+                "Right Diagonal",
+                |c| overlay_of(c).right_diagonal,
+                |v| CameraEdit::Overlay(OverlayEdit::RightDiagonal(v)),
+            );
+            self.camera_check(
+                ui,
+                id,
+                "Left Diagonal",
+                |c| overlay_of(c).left_diagonal,
+                |v| CameraEdit::Overlay(OverlayEdit::LeftDiagonal(v)),
+            );
+            self.camera_check(
+                ui,
+                id,
+                "Chevron Up",
+                |c| overlay_of(c).chevron_up,
+                |v| CameraEdit::Overlay(OverlayEdit::ChevronUp(v)),
+            );
+            self.camera_check(
+                ui,
+                id,
+                "Chevron Down",
+                |c| overlay_of(c).chevron_down,
+                |v| CameraEdit::Overlay(OverlayEdit::ChevronDown(v)),
+            );
+            self.camera_check(
+                ui,
+                id,
+                "Horizon",
+                |c| overlay_of(c).horizon,
+                |v| CameraEdit::Overlay(OverlayEdit::Horizon(v)),
+            );
+            self.overlay_color_row(ui, id, "Line Color", o.line_color, OverlayEdit::LineColor);
+        });
     }
 
     fn overlay_color_row(

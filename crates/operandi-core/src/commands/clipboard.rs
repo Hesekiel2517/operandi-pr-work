@@ -15,7 +15,10 @@
 //!   selected; provisional, CLP-11), not welded to anything (CLP-10), and
 //!   selects only the pasted elements, in the mode they were copied in.
 //! - Cut and Paste are one undo step each; Copy changes nothing (CLP-14).
-//! - Nothing selected: Cut and Copy say so and do nothing (provisional).
+//! - Nothing selected in Vertex, Edge or Polygon mode: Cut and Copy take
+//!   the whole active mesh, polygons and loose points alike (the shared
+//!   "nothing selected = everything" rule, Jason 2026-12-06). Hidden
+//!   geometry counts too, as for the other "nothing selected" tools.
 use crate::{Editor, Face, Mesh, Mode, PolygonRepresentation, Result};
 use glam::{DMat4, DVec3};
 use std::collections::{BTreeMap, BTreeSet};
@@ -52,6 +55,34 @@ impl Default for PastePlacement {
 pub(crate) struct KeptFace {
     pub source: usize,
     pub corners: Vec<usize>,
+}
+
+/// Per-corner rows of a [`subset`]: each kept polygon's kept corners.
+fn corners<R: crate::CornerRow>(rows: &[R], faces: &[KeptFace]) -> Vec<R> {
+    faces
+        .iter()
+        .map(|f| {
+            let row = &rows[f.source];
+            f.corners.iter().map(|&c| row[c].clone()).collect()
+        })
+        .collect()
+}
+
+/// Per-point records of a [`subset`], under each kept point's new index.
+fn points<T: Clone>(
+    m: &BTreeMap<String, BTreeMap<u32, T>>,
+    id: &impl Fn(u32) -> Option<u32>,
+) -> BTreeMap<String, BTreeMap<u32, T>> {
+    m.iter()
+        .map(|(k, map)| {
+            (
+                k.clone(),
+                map.iter()
+                    .filter_map(|(v, x)| id(*v).map(|i| (i, x.clone())))
+                    .collect(),
+            )
+        })
+        .collect()
 }
 
 /// A new mesh made of some of `source`'s polygons (or fewer of their
@@ -101,30 +132,6 @@ pub(crate) fn subset(
         if f.corners.len() == src.vertices.len() {
             whole.insert(f.source, i as u32);
         }
-    }
-    fn corners<T: Clone>(rows: &[Vec<T>], faces: &[KeptFace]) -> Vec<Vec<T>> {
-        faces
-            .iter()
-            .map(|f| {
-                let row = &rows[f.source];
-                f.corners.iter().map(|&c| row[c].clone()).collect()
-            })
-            .collect()
-    }
-    fn points<T: Clone>(
-        m: &BTreeMap<String, BTreeMap<u32, T>>,
-        id: &impl Fn(u32) -> Option<u32>,
-    ) -> BTreeMap<String, BTreeMap<u32, T>> {
-        m.iter()
-            .map(|(k, map)| {
-                (
-                    k.clone(),
-                    map.iter()
-                        .filter_map(|(v, x)| id(*v).map(|i| (i, x.clone())))
-                        .collect(),
-                )
-            })
-            .collect()
     }
     out.uv_maps = source
         .uv_maps
@@ -322,6 +329,10 @@ fn copied(mesh: &Mesh, mode: Mode, sel: &crate::scene::Selection) -> Result<Mesh
 
 /// `mesh` with the selected elements cut away (CLP-09).
 fn cut_away(mesh: &Mesh, mode: Mode, sel: &crate::scene::Selection) -> Result<Mesh> {
+    if nothing_selected(mode, sel) {
+        // Everything goes; the mesh keeps its map and set names, empty.
+        return Ok(subset(mesh, &[], &BTreeSet::new())?.0);
+    }
     let loose = loose_points(mesh);
     let faces = match mode {
         Mode::Vertex => {
@@ -394,10 +405,18 @@ impl Editor {
             .active()
             .filter(|i| i.is_mesh())
             .ok_or_else(|| format!("Select a mesh before {what}"))?;
-        if nothing_selected(mode, &self.scene.selection) {
-            return Err(format!("Select something to {}", what.to_lowercase()));
+        let mesh = if nothing_selected(mode, &self.scene.selection) {
+            // Nothing selected = everything: the whole mesh, as it is.
+            (*item.mesh).clone()
+        } else {
+            copied(&item.mesh, mode, &self.scene.selection)?
+        };
+        if mesh.vertices.is_empty() {
+            return Err(format!(
+                "The mesh is empty; nothing to {}",
+                what.to_lowercase()
+            ));
         }
-        let mesh = copied(&item.mesh, mode, &self.scene.selection)?;
         let world = self.scene.world_matrix(item.id)?;
         Ok((item.id, mode, transformed(mesh, world)))
     }
@@ -498,14 +517,13 @@ impl Editor {
         );
         let (added_points, added_faces) = (local.vertices.len() as u32, local.faces.len() as u32);
         let edges: Vec<(u32, u32)> = if clip.mode == Mode::Edge {
-            local
-                .faces
-                .iter()
-                .map(|f| {
-                    let (a, b) = (f.vertices[0] + points, f.vertices[1] + points);
-                    (a.min(b), a.max(b))
-                })
-                .collect()
+            // Every edge of what was copied: the copied lines, or every
+            // edge of a whole mesh copied with nothing selected.
+            let spans: BTreeSet<(u32, u32)> = (0..local.faces.len())
+                .flat_map(|f| local.element_spans(f).collect::<Vec<_>>())
+                .map(|(a, b)| (a.min(b) + points, a.max(b) + points))
+                .collect();
+            spans.into_iter().collect()
         } else {
             Vec::new()
         };

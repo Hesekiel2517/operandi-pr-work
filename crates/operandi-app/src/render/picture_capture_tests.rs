@@ -41,7 +41,7 @@ fn scenes() -> Vec<(&'static str, Setup)> {
         ("polygon_selected", |a| {
             a.run(Command::Mode(Mode::Polygon));
             let mid = (24 / 2) * 24 + 24 / 2;
-            a.editor.scene.selection.faces = vec![mid, mid + 1, mid + 24, 30, 31];
+            a.editor.scene.selection.faces = vec![mid, mid + 1, mid + 24, 30, 31].into();
         }),
         ("polygon_none", |a| a.run(Command::Mode(Mode::Polygon))),
         ("item_selected", |a| a.run(Command::Mode(Mode::Item))),
@@ -52,12 +52,12 @@ fn scenes() -> Vec<(&'static str, Setup)> {
         ("vertex_selected", |a| {
             a.run(Command::Mode(Mode::Vertex));
             let p = (24 / 2) * 25 + 24 / 2;
-            a.editor.scene.selection.vertices = vec![p, p + 1, p + 25, 3];
+            a.editor.scene.selection.vertices = vec![p, p + 1, p + 25, 3].into();
         }),
         ("edge_selected", |a| {
             a.run(Command::Mode(Mode::Edge));
             let p = (24 / 2) * 25 + 24 / 2;
-            a.editor.scene.selection.edges = vec![(p, p + 1), (p, p + 25)];
+            a.editor.scene.selection.edges = vec![(p, p + 1), (p, p + 25)].into();
         }),
         ("subdivided_polygon", |a| {
             a.run(Command::ToggleSubdivision(
@@ -65,7 +65,7 @@ fn scenes() -> Vec<(&'static str, Setup)> {
             ));
             a.run(Command::Mode(Mode::Polygon));
             let mid = (24 / 2) * 24 + 24 / 2;
-            a.editor.scene.selection.faces = vec![mid, mid + 1];
+            a.editor.scene.selection.faces = vec![mid, mid + 1].into();
         }),
         ("many_items", |a| {
             // 48 small grids around the first, every third selected.
@@ -82,7 +82,7 @@ fn scenes() -> Vec<(&'static str, Setup)> {
             }
             let chosen: Vec<u64> = ids.iter().copied().step_by(3).collect();
             a.editor.scene.selection.item = Some(chosen[0]);
-            a.editor.scene.selection.also = chosen[1..].to_vec();
+            a.editor.scene.selection.also = chosen[1..].to_vec().into();
         }),
         ("subdivided_item", |a| {
             a.run(Command::ToggleSubdivision(

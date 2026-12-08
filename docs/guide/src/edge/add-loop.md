@@ -11,6 +11,25 @@
 3. Hold after the click and slide to move it along the edge.
 4. Click the button again to disarm.
 
+## Options
+
+Besides the placement options (Position, Both Sides, Absolute Distance,
+Preserve Curvature), Add Loop has four more in Tool Properties:
+
+- **Keep Quads**: keeps polygons as quads where a cut turns a corner.
+  Add Loop's loops always run straight, so it changes nothing here; a
+  triangle or many-sided polygon the loop stops in takes the new point
+  either way.
+- **Split**: the mesh comes apart along the new loop, leaving two
+  separate edge loops on the same spot.
+- **Cap Sections** (with Split): when the loop runs all the way round,
+  each side is closed with one polygon.
+- **Gap** (with Split): pushes the two sides apart by this distance,
+  centred on where the loop would be.
+
+Split, Cap Sections and Gap work the same way as Loop Slice's options of
+the same names.
+
 ## Related
 
 - [Edge tab](index.md)

@@ -27,8 +27,11 @@
 //!
 //! PROVISIONAL (ACSF-Q14 in docs/SPECIFICATION_QUESTIONS.md): twist joint
 //! `i` of `n` takes min + (max − min)·i/n (the last one the maximum); the
-//! twist is the swing-twist split about the rest bone; Manual Twist isn't
-//! wired yet.
+//! twist is the swing-twist split about the rest bone. Manual Twist
+//! (`<Section>ManualTwist`, an angle) is added to the section's twist and
+//! spread the same way (minimum on the section joint, minimum to maximum
+//! along its twist joints) whether Auto Twist is on or not (leftovers
+//! batch 1, ACSF-Q49).
 use crate::Result;
 use crate::character_rig::{CharacterRig, Side};
 use crate::rig::Piece;
@@ -40,8 +43,9 @@ use glam::{DMat4, DQuat, DVec3, EulerRot};
 pub const KIND: &str = "twist";
 
 /// The Twist Constraint's channels after `enable`.
-pub const CHANNELS: [&str; 10] = [
+pub const CHANNELS: [&str; 11] = [
     "amount",
+    "add",
     "axis.X",
     "axis.Y",
     "axis.Z",
@@ -56,7 +60,7 @@ pub const CHANNELS: [&str; 10] = [
 /// A Twist Constraint channel's default.
 pub fn default_value(name: &str) -> Option<f64> {
     Some(match name {
-        "amount" => 0.,
+        "amount" | "add" => 0.,
         "axis.X" | "axis.Y" | "own.X" | "own.Y" => 0.,
         "axis.Z" | "own.Z" => 1.,
         n if n.starts_with("offset.rot.") => 0.,
@@ -84,12 +88,12 @@ pub fn constrain(p: &Piece, w: DMat4, look: &dyn Fn(u64) -> DMat4) -> DMat4 {
     let (Some(&source), Some(&reference)) = (p.targets.first(), p.refs.get("reference")) else {
         return w;
     };
-    let amount = p.num("amount");
+    let (amount, add) = (p.num("amount"), p.num("add"));
     let (axis, own) = (
         p.vec3("axis.").normalize_or_zero(),
         p.vec3("own.").normalize_or_zero(),
     );
-    if amount == 0. || axis == DVec3::ZERO || own == DVec3::ZERO {
+    if (amount == 0. && add == 0.) || axis == DVec3::ZERO || own == DVec3::ZERO {
         return w;
     }
     let r = p.vec3("offset.rot.");
@@ -99,7 +103,7 @@ pub fn constrain(p: &Piece, w: DMat4, look: &dyn Fn(u64) -> DMat4) -> DMat4 {
     let (s, q, t) = w.to_scale_rotation_translation();
     DMat4::from_scale_rotation_translation(
         s,
-        (q * DQuat::from_axis_angle(own, amount * theta)).normalize(),
+        (q * DQuat::from_axis_angle(own, amount * theta + add)).normalize(),
         t,
     )
 }
@@ -189,6 +193,17 @@ pub fn channels(module: &str) -> Vec<links::Channel> {
         out.push(links::percent(min_n, min_d, 0.));
         out.push(links::percent(max_n, max_d, max));
     }
+    out.extend(
+        SECTIONS
+            .iter()
+            .filter(|s| s.module == module)
+            .map(|s| match s.prefix {
+                "Thigh" => links::angle("ThighManualTwist", "Thigh Manual Twist"),
+                "Shin" => links::angle("ShinManualTwist", "Shin Manual Twist"),
+                "Arm" => links::angle("ArmManualTwist", "Upper Arm Manual Twist"),
+                _ => links::angle("ForearmManualTwist", "Forearm Manual Twist"),
+            }),
+    );
     out
 }
 
@@ -237,30 +252,37 @@ pub fn build(
             format!("{}MinimumTwist", s.prefix),
             format!("{}MaximumTwist", s.prefix),
         );
-        let mut items: Vec<(u64, String)> = vec![(
+        let manual = format!("{}ManualTwist", s.prefix);
+        // (item, Amount expression, Add expression)
+        let mut items: Vec<(u64, String, String)> = vec![(
             joint,
             if s.upper {
                 "a * (mn - 1)".into()
             } else {
                 "a * mn".into()
             },
+            "m * mn".into(),
         )];
         for i in 1..=n {
             if let Some(j) = rig.joint(&role(&format!("{}Twist{i}", s.piece))) {
                 // Relative to the section joint they hang from, which has
                 // the minimum already.
-                let k = i as f64 / n as f64;
-                items.push((j, format!("a * (mx - mn) * {}", number(k))));
+                let k = number(i as f64 / n as f64);
+                items.push((
+                    j,
+                    format!("a * (mx - mn) * {k}"),
+                    format!("m * (mx - mn) * {k}"),
+                ));
             }
         }
-        let items: Vec<(u64, String, DVec3)> = items
+        let items: Vec<(u64, String, String, DVec3)> = items
             .into_iter()
-            .map(|(item, expr)| {
+            .map(|(item, expr, add)| {
                 let own = rot(world(item)).inverse() * bone.normalize();
-                (item, expr, own)
+                (item, expr, add, own)
             })
             .collect();
-        for (item, expr, own) in items {
+        for (item, expr, add, own) in items {
             let id = links::new_id(scene)?;
             let mut p = Piece::new(id, KIND, item, vec![source]);
             p.refs.insert("reference".into(), reference);
@@ -289,6 +311,17 @@ pub fn build(
                 ],
                 &expr,
                 (id, "amount"),
+            )?;
+            links::expression(
+                scene,
+                tag,
+                &[
+                    ("m", panel, manual.as_str()),
+                    ("mn", panel, mn.as_str()),
+                    ("mx", panel, mx.as_str()),
+                ],
+                &add,
+                (id, "add"),
             )?;
         }
     }

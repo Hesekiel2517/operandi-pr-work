@@ -1,4 +1,4 @@
-<!-- help-ids: Interface, 3D View, operandi.help.whatsThis, viewport.split, viewport.maximize, viewport.detach, operandi.viewport.close ; template: panel ; since: 0.1.0 -->
+<!-- help-ids: Interface, 3D View, operandi.help.whatsThis, viewport.split, viewport.maximize, viewport.detach, operandi.viewport.close, operandi.workPlane.alignToGeometry, operandi.workPlane.alignToSelection, operandi.workPlane.alignToView, operandi.workPlane.offsetToSurface, operandi.workPlane.reset, operandi.workPlane.walk, operandi.workPlane.rotate, operandi.workPlane.offset, operandi.workPlane.edit ; template: panel ; since: 0.1.0 -->
 # Interface
 
 The Operandi window has the same parts every time you open it: tools on
@@ -14,11 +14,26 @@ numbers match the list below.
 
 ## Parts of the window
 
+The window's title names the build you are running, as the version and a
+short code in brackets, then the scene's file. Quote that code when you
+report a problem.
+
 1. **Logo**: shows you are in Operandi. Click it to fold the top bar away.
 2. **Tool set bar**: the set buttons (**Model**, **UV**, **Brush**,
    **Setup**, **Animation**, **Workbench**, **Game**). Click one to fill the
    **Tool Tabs** with that kind of work's tools. The rest of the window
-   stays as it is.
+   stays as it is. To switch to the next set at once, press **Option+Tab**
+   on a Mac or **Control+Page Down** on Windows and Linux. For the
+   previous set, press **Option+Shift+Tab** or **Control+Page Up**. Both
+   wrap round at the ends.
+   The **Setup** set's first tab also has **Locator** (adds a Locator,
+   **L**; the **Animation** set has it too), the **Match** buttons and a
+   **Work Plane** row. For **Match**, **Position**, **Rotation** and
+   **Scale**, select the items to change, then the item to match last:
+   the others take its world position, rotation and scale (or just the
+   one you clicked), in one undo step. **Align to Selection** and
+   **Reset** in the **Work Plane** row do what the same buttons in the
+   work plane settings do.
 3. **Tool Tabs**: a strip of tabs (**Create**, **Select**, **Deform**, …)
    beside the **Toolbox**, on the side facing the views. It shows while
    the pointer is over the tool bar, floating over the edge of the view,
@@ -43,12 +58,23 @@ numbers match the list below.
 7. **View header**: pick the view's camera (**Perspective**, **Top**,
    **Front**, …), its look, and what it shows.
 8. **Navigation buttons**: drag these to pan, turn and zoom the view, fill
-   the window with it, or open its settings (the gear).
+   the window with it, or open its settings (the gear). The settings,
+   **Viewport Properties**, also open with **O** over a view: the panel
+   then opens centred on the pointer, as tall as its tab needs, up to
+   nearly the window's height.
 9. **Toolbox**: click a tool to start using it. The buttons at the top
-   (**Mesh Cleanup...**, **New Mesh**) are always there.
+   (**Mesh Cleanup...**, **New Mesh**) are always there. **New Mesh** adds
+   an empty mesh item to the **Items list** and selects it, ready to model
+   into: just above the selected item, or at the bottom of the list when
+   nothing is selected. Press **N** anywhere to do the same; a tool in use
+   is dropped first, keeping what it did.
 10. **Items list**: every item in your scene. Click one to select it; click
     the eye to hide or show it. A new scene starts with a **Mesh**, a
-    **Camera** and a **Directional Light**.
+    **Camera** and a **Directional Light**. Right-click an item for more:
+    **Duplicate** opens a submenu with **Duplicate** (a copy in the same
+    place), **Duplicate Hierarchy** (a copy with all its children) and
+    **Instance** (a copy that shares the original's geometry). The copy
+    goes right under the original in the list, after its children.
 11. **3D view**: where you see and shape your model. Drag in empty space
     to use the active tool.
 12. **Properties**: settings for the selected item. With an item selected,
@@ -64,17 +90,36 @@ numbers match the list below.
     grid works the same way.
 15. **Work Plane**: the plane that new shapes are drawn and placed on.
     Unless you fix it, Operandi turns it to face the view; here it is the
-    upright **XY** plane. Click **Work Plane** in the **Mode bar** to lay
-    it on what you have selected: it moves to the middle of the selection
-    and turns to the main plane (XZ, YZ or XY) that faces it most, and
-    stays there until you change it. Click it with nothing selected to go
-    back to the automatic plane. The work plane can't yet tilt to a
-    slanted selection; it takes the nearest of the three. Right-click
-    **Work Plane** for its settings (**Align to Selection** and
-    **Reset / Automatic** are there too). In scripts and the Input Map
-    the same action is `operandi.workPlane.alignToSelection`. The work plane shows only while
-    **Show Work Plane** is on (in those settings, or **Preferences >
-    Display**), which is off in a new install.
+    upright **XY** plane. The **Work Plane** button in the **Mode bar**
+    is grey while the plane is automatic and lit while it is fixed.
+    Click it while it's grey to lay the plane on what you have selected:
+    it moves onto the selection and turns to face it, even when the
+    selection is slanted, and stays there while you orbit. One polygon
+    puts the plane on that polygon, with its lines along the polygon's
+    longest side; points, edges and items work too, and with nothing
+    selected it lies on the visible mesh. Click it while it's lit to go
+    back to the automatic plane. Each edit shows the grid and gives you
+    one **Work Plane** undo step. A fixed plane is saved with the scene.
+
+    Option-click or right-click **Work Plane** to open **Work Plane Settings**.
+    Use **Position and Rotation** to enter the centre and angles in world
+    coordinates. The angles apply in Y, X, Z order. Set all six fields to
+    zero to return to Automatic. In **Rotate and Offset**, choose one of
+    the plane's own axes, then enter an angle and click **Rotate**, or
+    enter a distance and click **Offset**.
+
+    | Key | Work Plane action |
+    | --- | --- |
+    | Home | Align the plane to the surface under the pointer. |
+    | Shift+Home | Align the plane to the selection, or fit the visible polygons when nothing is selected. |
+    | Control+Home | Align the plane to the view through the camera target. |
+    | End | Reset to Automatic. |
+    | Page Up / Page Down | Walk out / in by one grid step along the plane's normal. |
+    | Shift+Page Up / Shift+Page Down | Rotate 90° about the plane's X / Z axis. |
+    | Alt+O | Move the centre to the surface under the pointer and keep the orientation. |
+
+    With a tilted work plane, placement tools use the nearest major plane
+    through its centre. The grid follows the full tilt.
 16. **Axis marker**: shows which way X, Y and Z point. The line under it
     names the work plane (here **XY**, picked automatically).
 17. **Readout**: what is selected, how much the screen is drawing (**GL**),
@@ -84,7 +129,10 @@ numbers match the list below.
 19. **Message line**: short messages from Operandi, such as what just
     happened.
 20. **Mode bar**: the bar along the bottom that holds parts 21 to 23. Drag
-    its grip to dock it at the top of the window instead.
+    its grip to dock it at the top of the window instead. When the window
+    is too narrow for the whole bar, the buttons that don't fit move into
+    a **»** button at its end: click it for a menu with the rest, one
+    button per line, which work just as they do in the bar.
 21. **Selection modes**: choose what you click on in the 3D view: points
     (**Vertices**, key **1**), **Edges** (**2**) or **Polygons** (**3**).
     The button with the small arrow holds more modes.
@@ -111,16 +159,28 @@ When a tool is active, two more parts appear: the **Tool handles** in the
 leave the tool. [Bevel (polygons)](../modeling/polygon-bevel.md) shows
 both.
 
-**Rotate** and **Transform** show a closed ring for each axis. While you
-drag one ring, the other rings turn with it, so the handle shows the turn
-as it happens; when you let go, the rings line up with the axes again,
-ready for the next drag.
+**Rotate** and **Transform** show a closed ring for each axis. The half of
+each ring nearer to you is drawn thicker and brighter, and the half
+behind is thin and faint, so you can tell which way a ring is tilted in a
+perspective view. While you drag one ring, the other rings turn with it,
+and a short thick piece of the dragged ring travels round with the turn,
+so the handle shows how far you have turned as it happens; when you let
+go, the rings line up with the axes again, ready for the next drag.
+
+On **Move** and **Transform**, the small circles that move the selection
+along a plane (between two arrows) sit at the corner of the square each
+ring fills, outside the rings, so they are easy to grab without catching
+a ring.
 
 A tool stays on while you use the rest of the window. Change a value in
 **Properties**, click a button in the **Items** list or the **Mesh
 Stack**, or press **N** for a new mesh: if the tool has already changed
 something, that change is kept as its own undo step, the new command runs,
-and the tool starts again on what is selected now. Clicks in the 3D view
+and the tool starts again on what is selected now. The Render,
+environment, camera, light and backdrop settings work this way too, and so
+do an item's transform fields, parenting, **Tab**, and the Smoothing and
+Subdivision settings, the UV tab's buttons, the UV map lists and the
+**Symmetry** menu's Symmetrize rows. Clicks in the 3D view
 still don't select while a tool is on: select first, then pick the tool.
 
 ## Common tasks
@@ -153,6 +213,15 @@ A floated tab has one header, with its name and a **×**. Drag another tab
 onto the floating window and it joins it: the window then shows a tab row
 instead, and you can drag tabs along it, out of it, or right-click one for
 **Float Tab** and **Close Tab**.
+
+The same goes for a whole panel floated with **Float Panel**: drag a tab
+over its window and the window lights up; let go on its tab row to put the
+tab at that place, or anywhere else on the window to add it at the end. A
+panel's only tab stays where it is.
+
+A tab docked on its own (let go on a guide arrow) has the same header, and
+you can drag it by that header again at any time: out to float it, onto
+another arrow to dock it somewhere else, or onto a tab row.
 
 To put a floated tab back, drag it by its header (or, in a floating window
 with several, by its tab) onto the tab row it came from, onto any other tab
@@ -197,20 +266,48 @@ fill the window with the view under the pointer, and again to go back.
 
 ### Open a very big scene
 
+A big model file (an OBJ, STL, PLY, FBX and so on of 32 MB or more)
+imports behind a small window with a progress bar, which says what it is
+doing (reading the file, reading points and polygons, building the
+meshes) and how long it has taken. **Cancel** (or **Esc**) stops it and
+leaves your scene as it was. Smaller files import at once.
+
 A scene with thousands of items fills in over a few moments instead of
 holding the window still until every item is ready. Items that are not
-drawn yet show as boxes, and a line in the 3D view says **Loading: N items
-still to draw**. You can orbit, select and work while it counts down. The
-mesh you are editing is always drawn first.
+drawn yet show as boxes, and a line in the 3D view says **Loading: 40% ·
+N items still to draw**, with a thin bar under it. The percentage counts
+polygons, so one huge part weighs more than many small ones. You can
+orbit, select and work while it counts down. The mesh you are editing is
+always drawn first.
 
 If the line says **Graphics memory full: N items drawn as boxes** instead,
 the scene is larger than your graphics memory: the heaviest items stay
 boxes, and come back when there is room (hide or delete something big).
 They come back a few at a time and with a pause, so the view doesn't
-flicker between boxes and meshes.
+flicker between boxes and meshes. Operandi checks four times a second, so
+when room appears (you deselected, hid or deleted something) the boxes turn
+back into meshes on their own. Before it comes to boxes, the meshes you
+aren't editing keep their wireframe in a lighter form on the card, which
+draws the same and often makes the whole scene fit. Operandi reads how much
+graphics memory is free on macOS, and through Vulkan on Windows and Linux
+(with DirectX 12 or OpenGL it can't yet, and a scene larger than the card
+slows the view to a crawl instead).
 
-With **Fade Wireframe on Small Polygons** on (Preferences > Display), a
-smooth mesh too small on screen to show its wireframe draws none at all.
+The boxes draw in the view's Wireframe colour whatever its style or
+wireframe setting, so a scene shown as boxes never looks empty. On macOS,
+where graphics memory is the computer's memory, a scene may always use up
+to an eighth of the computer's memory for drawing, even while another
+program has filled the rest.
+
+With **Fade Wireframe on Small Polygons** on (Preferences > Display),
+wireframe edges only a few points long on screen fade out, so a dense mesh
+doesn't turn solid with lines. Its sharp edges and open borders stay, and
+a smooth mesh too small on screen to show its wireframe draws none at all.
+
+**Wireframe Opacity** (Viewport Properties, the **Active Meshes** and
+**Inactive Meshes** tabs) sets how strongly the wire shows over the
+surface, in every selection mode, **Item** mode included. In Item mode
+the wire draws only while **Show Wireframe in Item Mode** is on.
 
 ### Get help on anything
 

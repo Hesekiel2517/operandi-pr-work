@@ -54,8 +54,12 @@ pub fn render(
                 }
                 // The window shows the picture when the frame ends.
                 HelperLine::Picture(_) => {}
+                HelperLine::Partial(file) => show_partial(&out_dir.join(file), settings, control),
+                HelperLine::Tiles(tiles) => control.set_tiles(tiles.clone()),
             },
-        )?;
+        );
+        control.set_tiles(Vec::new());
+        let run = run?;
         for n in &snapshot.notes {
             control.add_note(n.clone());
         }
@@ -79,6 +83,27 @@ pub fn render(
         let _ = std::fs::remove_dir_all(&out_dir);
     }
     result
+}
+
+/// A `partial:` picture into the Render window: the rendered area of it
+/// (the region, or the whole frame). One that can't be read yet (half
+/// written, the wrong size) is skipped; the next one comes soon.
+fn show_partial(file: &Path, settings: &Settings, control: &RenderControl) {
+    let (w, h) = (settings.width, settings.height);
+    let Ok(rgba) = read_picture(file, w, h, false) else {
+        return;
+    };
+    match settings.region {
+        None => control.show_preview(&rgba),
+        Some(r) => {
+            let mut area = Vec::with_capacity(r.width as usize * r.height as usize * 4);
+            for y in r.y..r.y + r.height {
+                let row = (y * w + r.x) as usize * 4;
+                area.extend_from_slice(&rgba[row..row + r.width as usize * 4]);
+            }
+            control.show_preview(&area);
+        }
+    }
 }
 
 /// The helper's pictures as an [`Image`].
@@ -122,7 +147,7 @@ fn read_image(
         width: w,
         height: h,
         rgba,
-        device: format!("{who} (kit {})", renderer.kit_id),
+        device: kit_device(who, &renderer.kit_id),
         used_gpu: false,
         // The kit's own business: Operandi doesn't denoise its pictures.
         denoised: false,
@@ -132,6 +157,19 @@ fn read_image(
         values: Vec::new(),
         cryptomatte_manifests: Vec::new(),
     })
+}
+
+/// What a kit renderer's picture names as its device: the renderer and its
+/// kit. Operandi doesn't know whether a kit renderer ran on the CPU or the
+/// graphics card (3Delight and Arnold use the CPU, Storm the GPU), so it
+/// says neither ([`is_kit_device`]).
+pub fn kit_device(renderer: &str, kit_id: &str) -> String {
+    format!("{renderer} (kit {kit_id})")
+}
+
+/// Whether `device` is a kit renderer's ([`kit_device`]).
+pub fn is_kit_device(device: &str) -> bool {
+    device.ends_with(')') && device.contains(" (kit ")
 }
 
 /// A picture the helper wrote, as linear RGBA top row first: EXR (colour

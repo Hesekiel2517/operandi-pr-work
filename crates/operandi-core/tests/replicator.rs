@@ -694,7 +694,7 @@ fn convert_to_instancer_keeps_every_copy_in_place() {
     let expect_a = world_points(&e, a);
     let expect_b = world_points(&e, b);
     e.scene.select_item(Some(proto));
-    e.scene.selection.also = vec![a, b, m, other];
+    e.scene.selection.also = vec![a, b, m, other].into();
     e.history.undo.clear();
     e.dispatch(Command::ConvertToReplicator).unwrap();
     assert!(e.scene.item(a).is_none() && e.scene.item(b).is_none());
@@ -725,7 +725,7 @@ fn convert_to_instancer_with_no_copies_is_refused() {
         Transform::default(),
     );
     e.scene.select_item(Some(proto));
-    e.scene.selection.also = vec![other];
+    e.scene.selection.also = vec![other].into();
     let err = e.dispatch(Command::ConvertToReplicator).unwrap_err();
     assert!(err.contains("other: a different shape"), "{err}");
 }
@@ -876,4 +876,53 @@ fn variants_save_and_reopen_and_validate() {
         })
         .is_err()
     );
+}
+
+/// UIC-307: the Items list's Freeze Instancer row (select the Instancer,
+/// then freeze it) runs with Move on and dragged. The drag is kept as its
+/// own step, Move is still on afterwards, and undoing every step gives
+/// back the scene as it was before the tool.
+#[test]
+fn freeze_instancer_settles_a_dragged_item_tool() {
+    let mut e = editor();
+    run(&mut e, Tool::Array, |d| {
+        d.array.count = [3, 1, 2];
+        d.array.offset = DVec3::new(2., 1., 1.);
+    })
+    .unwrap();
+    let proto = e.scene.items[0].id;
+    e.dispatch(Command::SelectItem(Some(proto))).unwrap();
+    e.history.undo.clear();
+    let start = e.scene.clone();
+    let rest = e.scene.world_matrix(proto).unwrap();
+
+    e.dispatch(Command::Activate(Tool::Move)).unwrap();
+    let mut p = e.session.live.as_ref().unwrap().params.clone();
+    p.delta = DVec3::X;
+    e.dispatch(Command::Preview(p)).unwrap();
+    let dragged = e.scene.world_matrix(proto).unwrap();
+    assert!(!dragged.abs_diff_eq(rest, 1e-9), "the drag moved nothing");
+
+    let instancer = rep_id(&e);
+    e.dispatch(Command::SelectItem(Some(instancer))).unwrap();
+    e.dispatch(Command::FreezeReplicator).unwrap();
+    assert!(e.scene.items.iter().all(|i| i.replicator.is_none()));
+    let live = e.session.live.as_ref().map(|l| l.tool);
+    assert_eq!(live, Some(Tool::Move), "Move starts again");
+    assert!(
+        e.scene
+            .world_matrix(proto)
+            .unwrap()
+            .abs_diff_eq(dragged, 1e-9),
+        "the drag is kept"
+    );
+
+    e.dispatch(Command::Drop).unwrap();
+    let steps = e.history.undo.len();
+    assert!(steps >= 2, "the drag and the freeze are separate steps");
+    for _ in 0..steps {
+        e.dispatch(Command::Undo).unwrap();
+    }
+    assert_eq!(e.scene.items, start.items, "undo left a mark");
+    assert_eq!(e.scene.selection.item, start.selection.item);
 }

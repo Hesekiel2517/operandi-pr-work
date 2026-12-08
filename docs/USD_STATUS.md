@@ -16,6 +16,8 @@ docs/USD_CONFORMANCE.md). Code lives in `crates/operandi-usd`; paths below are r
 `node_graph_usd_tests.rs`, `render_usd_tests.rs`, `mesh_lights_tests.rs`
 and `import_variants.rs`. "untested" = the code path exists but no test reaches it.
 
+Where USD support is heading (USD-friendly, not USD-native): [USD_DIRECTION.md](USD_DIRECTION.md).
+
 D = done, P = partial, M = missing, n/a = no such thing on that side.
 
 | Item | Export | Import | Notes and evidence |
@@ -60,7 +62,7 @@ D = done, P = partial, M = missing, n/a = no such thing on that side.
 | Locators | P | D | Export: Group Locators as Xforms; other locators only when they hold exported children. Import: transforms become Group Locators |
 | Solid Sketch | P | n/a | Polygons export, sketch nodes don't (noted) |
 | Render settings | D | D | render_usd.rs: UsdRender RenderSettings `/Render/Settings` (resolution, pixel aspect 1, render camera; renderSettingsPrimPath) and RenderProduct `/Render/Products/Final` (the camera's Resolution Override), Cycles' rows as customData `operandi:render`. Import: resolution is the frame, a product of another size the camera's override, Operandi's rows exactly; other programs' renderer attributes not read; non-square pixels reported. `the_render_item_round_trips_as_render_settings`, `other_programs_render_settings_give_the_frame`, `the_render_settings_camera_becomes_the_render_camera` |
-| Variants and payloads | M | D | Export writes neither. Import: OpenUSD's composed stage (default variant selections, payloads loaded by `UsdStage::Open`), reported per prim (import_variants.rs); no variant picker. `the_default_variant_and_payloads_come_in` (fixtures/usd/variants) |
+| Variants and payloads | P | D | Step 6 of the USD-friendly roadmap (#230). Variants: Properties shows a picker per variant set of an item's prim and its ancestors (read_rs_variants.rs, Rust reader); `usd.setVariant` re-reads the file with the selections in a session layer and swaps the prim's items (core usd_variant_switch.rs, one undo step); selections saved in `UsdOrigin::selections` (native v85) and written by the override export as `variants` opinions; a full export writes the geometry shown. Payloads: Import USD's Load Payloads off leaves them unloaded (stage LoadNone); `usd.payload load: all:` loads or unloads the selected ones through the same swap (one undo step per file); an unloaded payload is a Group Locator with `UsdOrigin::unloaded` (its extentsHint box, else a 1 m cube) drawn dashed, saved (v85) and kept unloaded by the override export; a full export leaves unloaded payloads out (provisional); import reports both (import_variants.rs); `read_rs_variants_tests.rs` |
 | .usdz | D | D | `usdz_packs_the_layer_and_its_pictures`, `usd_t2_the_usdz_gives_the_same_scene` |
 | Model kinds | D | n/a | kind.rs: `/root` assembly, grouping items group, items with geometry component, nothing below a component (issue #226); `exports_carry_a_valid_model_hierarchy`. Import ignores kinds |
 | Extents | D | n/a | Every Boundable prim: meshes, curves (with widths), PointInstancers, boundable lights, SkelRoots, time-sampled where they change (`ou_author_extents`); `extents_cover_instancers_lights_and_animation` and the validator's extent rule. Import computes its own bounds |
@@ -111,8 +113,9 @@ same way as pointsTypes.usda. Not fixed yet.
 
 ## Top 3 missing for real users
 
-1. **Variants and payloads on export, and a variant picker on import.**
-   The import takes the default selections only.
+1. **Variant sets and payload arcs in a full export.** Variants and
+   payloads can be switched and loaded after import, and the override
+   export keeps them, but a full export writes only the geometry shown.
 2. **Blender graph nodes with no MaterialX counterpart** (procedural
    textures, Color Ramp, Bump) and the DomeLight picture of a Dome light
    item.

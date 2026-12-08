@@ -12,23 +12,61 @@ on the left. Every tool page in this guide lists its rows.
   Polygon**).
 - Its settings. A typed value updates the tool's result when you press
   **Return** or **Tab**, or click somewhere else; **Esc** puts the old
-  value back. Dragging a field's arrows updates it as you drag.
+  value back. Dragging a field's arrows updates it as you drag;
+  clicking the right arrow steps it up once, the left arrow down.
   Fields take expressions, such as `250 mm` or `1 m/4`.
 - Sections for the falloff and other layers the tool uses, when it has
   them. In the **3D view**, a falloff's points (a **Linear** falloff's
   start and end, a **Radial** or **Cylinder** falloff's center) snap to
   points, edges and polygons as you drag them while **Snapping** is on.
+  A **Radial** or **Cylinder** falloff's **Solid Core** keeps that share
+  of its radius at full strength; **Shape** eases over the rest (0%, the
+  default, eases from the centre).
+  While **Move**, **Rotate**, **Scale** or **Transform** is still open in
+  a component selection mode, editing the falloff updates the latest
+  transform on the mesh. You can drag a falloff handle or change a
+  setting such as **Shape** before you drop the tool. Each released
+  handle drag, committed property change, or change to the falloff stack
+  is one **Undo** step. A field scrub counts as one change. While the
+  transform stays open, **Undo** and **Redo** restore both the falloff
+  and the matching mesh preview. If you undo the last of two drags,
+  you can edit the falloff again to adjust the first drag from its
+  starting mesh. **Drop Tool** keeps the session as one step.
 - Its buttons: **Apply** (run once with these values), **Drop Tool** (keep
   the result and close the tool), **Cancel** (take the result back) and,
-  where the tool has one, **Reset**.
+  where the tool has one, **Reset**. On a tool that waits for a click or a
+  drag (the Cube, Sphere and Cylinder, Bend, Twist), **Apply** works while
+  the tool is picked and not started yet: it runs the tool once with the
+  values shown, as one undo step, and the tool stays ready for another.
+  The Cube, Sphere and Cylinder each start from the size and position
+  they finished with last time, so **Apply** makes the same one in the
+  same spot; **Reset Tool Attributes** puts back the starting size at the
+  origin. The copy tools (Mirror, Clone, Array, Radial Array, Scatter
+  Clone, Radial Sweep) make their copies once and stay ready, so
+  **Apply** again makes a second set; click in the view when you want to
+  adjust the copies live. Polygon Slice cuts once along its **Start** to
+  **End** line, which starts as the last cut you made. Once you have
+  started the tool, **Apply** turns grey.
 - Notes under the rows on how to use the tool.
 
 Rows in grey aren't available right now; rest the pointer on one to see
-why. With no tool active, the panel says so, and **Apply Last ...** runs
-the last tool again with its last values.
+why. With no tool active, the panel says so and shows nothing else.
 
 **Ctrl+D** (**Reset Tool Attributes**) puts the active tool's settings back
 to their starting values.
+
+## Fit a falloff to the selection
+
+In the falloff section, click **Auto Size X**, **Auto Size Y** or
+**Auto Size Z** to run a **Linear** falloff from one side of the
+selection to the other. An axis with no depth keeps its current fit.
+For **Radial** or **Cylinder**, click **Auto Size** to place the center
+at the middle of the selection and set each radius to half its extent.
+
+The fit uses your selected points, edges or polygons across the active
+meshes. With no components selected, or in **Item** mode, it uses the
+whole selected meshes. Auto Size fits once. Click it again after changing
+the selection, or click **Draw in View** to place the falloff by hand.
 
 ## Mini Properties
 

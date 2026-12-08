@@ -68,7 +68,7 @@ fn app(positions: &[DVec3]) -> (Operandi, Context, Vec<u64>) {
 fn copy_and_paste_buttons_add_a_selected_copy() {
     let (mut a, ctx, _) = app(&[DVec3::ZERO]);
     a.run(Command::Mode(Mode::Polygon));
-    a.editor.scene.selection.faces = vec![0];
+    a.editor.scene.selection.faces = vec![0].into();
     press_button(&mut a, &ctx, "Copy Selection");
     assert!(a.editor.clipboard.is_some(), "{}", a.status);
     let undo = a.editor.history.undo.len();
@@ -86,7 +86,7 @@ fn copy_and_paste_buttons_add_a_selected_copy() {
 fn cmd_c_then_cmd_v_in_another_mesh_pastes_there() {
     let (mut a, ctx, ids) = app(&[DVec3::ZERO, DVec3::X * 3.]);
     a.run(Command::Mode(Mode::Polygon));
-    a.editor.scene.selection.faces = vec![0, 1];
+    a.editor.scene.selection.faces = vec![0, 1].into();
     frame(&mut a, &ctx, vec![Event::Copy]);
     assert!(a.editor.clipboard.is_some(), "{}", a.status);
     a.run(Command::SelectItem(Some(ids[1])));
@@ -108,7 +108,7 @@ fn cmd_c_then_cmd_v_in_another_mesh_pastes_there() {
 fn paste_tool_adds_a_copy_where_the_viewport_is_clicked() {
     let (mut a, ctx, _) = app(&[DVec3::ZERO]);
     a.run(Command::Mode(Mode::Polygon));
-    a.editor.scene.selection.faces = vec![0];
+    a.editor.scene.selection.faces = vec![0].into();
     a.copy_selection();
     press_button(&mut a, &ctx, "Paste Tool");
     assert!(matches!(
@@ -227,6 +227,133 @@ fn ruler_end_drags_and_reads_its_length() {
     assert!(a.utility.is_none());
 }
 
+/// Forum report 2026-12-02: the Protractor's handles snap onto mesh
+/// points, as the Ruler's ends do (RUL-02).
+#[test]
+fn protractor_handles_snap_to_mesh_points() {
+    let (mut a, ctx, _) = app(&[DVec3::new(1.5, 0., 1.5)]);
+    press_button(&mut a, &ctx, "Protractor");
+    let Some(create_utility::Utility::Protractor(before)) = a.utility else {
+        panic!("Protractor off: {}", a.status);
+    };
+    let r = a.viewport_rect;
+    let eye = a.camera.basis().0;
+    // The cube corner nearest the eye: always in sight.
+    let corner = (0..8)
+        .map(|i| {
+            let s = |bit: usize| if i & bit == 0 { -0.5 } else { 0.5 };
+            DVec3::new(1.5 + s(1), s(2), 1.5 + s(4))
+        })
+        .min_by(|p, q| p.distance(eye).total_cmp(&q.distance(eye)))
+        .unwrap();
+    let drag = |a: &mut Operandi, from: DVec3, to: DVec3| {
+        let (from, _) = a.camera.project(from, r).unwrap();
+        // A few pixels off the point: the snap pulls it on.
+        let (to, _) = a.camera.project(to, r).unwrap();
+        let to = to + vec2(3., -2.);
+        frame(a, &ctx, vec![Event::PointerMoved(from)]);
+        frame(a, &ctx, vec![pointer(from, true)]);
+        frame(a, &ctx, vec![Event::PointerMoved(to)]);
+        frame(a, &ctx, vec![pointer(to, false)]);
+    };
+    drag(&mut a, before.end, corner);
+    let Some(create_utility::Utility::Protractor(arm)) = a.utility else {
+        panic!("Protractor dropped");
+    };
+    assert!((arm.end - corner).length() < 1e-9, "arm end {}", arm.end);
+    assert_eq!(arm.center, before.center);
+    // The centre snaps too, and the arms move with it.
+    let target = corner - DVec3::Y;
+    let target = if (target - eye).length() < (corner - eye).length() {
+        target
+    } else {
+        // The far corner may be hidden; use the corner beside it on the
+        // near face instead.
+        corner - DVec3::new(corner.x - 1.5, 0., 0.) * 2.
+    };
+    drag(&mut a, arm.center, target);
+    let Some(create_utility::Utility::Protractor(moved)) = a.utility else {
+        panic!("Protractor dropped");
+    };
+    assert!(
+        (moved.center - target).length() < 1e-9,
+        "centre {}",
+        moved.center
+    );
+    assert!(((moved.end - moved.center) - (arm.end - arm.center)).length() < 1e-9);
+}
+
+/// An Alt+drag orbit of `by` from the viewport's middle, through real
+/// pointer events (the Alt key held in the frame's modifiers).
+fn alt_orbit(a: &mut Operandi, ctx: &Context, by: Vec2) {
+    let from = a.viewport_rect.center() + vec2(-150., 120.);
+    let to = from + by;
+    let alt_frame = |a: &mut Operandi, events: Vec<Event>| {
+        ctx.options_mut(|o| o.max_passes = std::num::NonZeroUsize::MIN);
+        let _ = ctx.run(
+            RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1440., 2000.))),
+                focused: true,
+                modifiers: Modifiers::ALT,
+                events,
+                ..Default::default()
+            },
+            |ctx| {
+                a.begin_input(ctx);
+                a.compose(ctx);
+                a.keep_utility_exclusive();
+                a.keyboard(ctx);
+            },
+        );
+    };
+    let button = |p: Pos2, pressed: bool| Event::PointerButton {
+        pos: p,
+        pressed,
+        modifiers: Modifiers::ALT,
+        button: PointerButton::Primary,
+    };
+    alt_frame(a, vec![Event::PointerMoved(from)]);
+    alt_frame(a, vec![button(from, true)]);
+    alt_frame(a, vec![Event::PointerMoved(from + by / 2.)]);
+    alt_frame(a, vec![Event::PointerMoved(to)]);
+    alt_frame(a, vec![button(to, false)]);
+    frame(a, ctx, vec![]);
+}
+
+/// Forum report 2026-12-02 (FK-5): Orbit Selected keeps turning about the
+/// selection's centre while the Ruler is on.
+#[test]
+fn orbit_selected_works_with_the_ruler_on() {
+    for ruler in [false, true] {
+        let (mut a, ctx, ids) = app(&[DVec3::new(1.5, 0., 1.5)]);
+        a.run(Command::Mode(Mode::Item));
+        a.run(Command::SelectItem(Some(ids[0])));
+        a.display.settings.drawing.orbit_selected = true;
+        if ruler {
+            press_button(&mut a, &ctx, "Ruler");
+            assert!(
+                matches!(a.utility, Some(create_utility::Utility::Ruler(_))),
+                "Ruler off: {}",
+                a.status
+            );
+        }
+        let centre = crate::orbit_selected::selection_centre(&a.editor.scene).unwrap();
+        let r = a.viewport_rect;
+        let before = a.camera.project(centre, r).unwrap().0;
+        let yaw = a.camera.yaw;
+        alt_orbit(&mut a, &ctx, vec2(80., 30.));
+        assert!(
+            (a.camera.yaw - yaw).abs() > 1e-3,
+            "ruler {ruler}: the view didn't orbit"
+        );
+        let after = a.camera.project(centre, r).unwrap().0;
+        assert!(
+            before.distance(after) < 0.5,
+            "ruler {ruler}: selection moved on screen {before:?} -> {after:?}"
+        );
+    }
+}
+
 #[test]
 fn utility_groups_start_open_and_fold_on_click() {
     // Every Create group starts open (Jason, 2026-11-05).
@@ -305,7 +432,7 @@ fn shift_r_turns_quick_align_on() {
 fn ground_align_right_click_turns_the_selected_face_down() {
     let (mut a, ctx, ids) = app(&[DVec3::new(0., 2., 0.)]);
     a.run(Command::Mode(Mode::Polygon));
-    a.editor.scene.selection.faces = vec![0];
+    a.editor.scene.selection.faces = vec![0].into();
     let normal_before = a.editor.scene.active().unwrap().mesh.normal(0);
     assert!(
         normal_before.y > -0.999,

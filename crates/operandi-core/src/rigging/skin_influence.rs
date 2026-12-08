@@ -117,7 +117,7 @@ fn map_name(scene: &Scene, v: &SkinValues, id: u64) -> String {
     let base = scene
         .item(id)
         .map(|i| i.name.clone())
-        .unwrap_or_else(|| format!("Item {id}"));
+        .unwrap_or_else(|| format!("ItemData {id}"));
     if !v.maps.contains(&base) {
         return base;
     }

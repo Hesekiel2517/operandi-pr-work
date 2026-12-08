@@ -458,7 +458,7 @@ fn editor(m: Mesh, points: Vec<u32>) -> Editor {
     e.scene.active_mut().unwrap().mesh = m.into();
     e.synchronize_identities().unwrap();
     e.scene.selection.mode = Mode::Vertex;
-    e.scene.selection.vertices = points;
+    e.scene.selection.vertices = points.into();
     e
 }
 
@@ -486,7 +486,7 @@ fn editor_rows_are_single_undo_steps_and_refusals_change_nothing() {
         e.dispatch(Command::VertexCommand(VertexCommand::Split))
             .is_err()
     );
-    e.scene.selection.vertices = vec![0];
+    e.scene.selection.vertices = vec![0].into();
     assert!(
         e.dispatch(Command::VertexCommand(VertexCommand::Split))
             .is_err()
@@ -503,7 +503,7 @@ fn editor_rows_are_single_undo_steps_and_refusals_change_nothing() {
         before.active().unwrap().mesh
     );
     // Set Position works on selected points in Vertex mode.
-    e.scene.selection.vertices = vec![5, 6];
+    e.scene.selection.vertices = vec![5, 6].into();
     e.dispatch(Command::SetPosition(PositionAssignment {
         space: PositionSpace::Local,
         axis: PositionAxis::Z,
@@ -530,7 +530,7 @@ fn live_vertex_tools_preview_cancel_and_drop() {
         let mut e = editor(grid(), vec![5]);
         if tool == Tool::VertexTear {
             // Tear also needs the polygon whose corner is torn.
-            e.scene.selection.faces = vec![4];
+            e.scene.selection.faces = vec![4].into();
         }
         let before = e.scene.clone();
         e.dispatch(Command::Activate(tool)).unwrap();
@@ -540,11 +540,11 @@ fn live_vertex_tools_preview_cancel_and_drop() {
         p.delta = DVec3::new(0.2, 0.2, 0.);
         if tool == Tool::VertexBevel || tool == Tool::VertexMerge {
             // Bevel needs an interior closed fan; Merge needs a neighbour.
-            e.scene.selection.vertices = vec![5];
+            e.scene.selection.vertices = vec![5].into();
         }
         if tool == Tool::VertexMerge {
             e.dispatch(Command::Cancel).unwrap();
-            e.scene.selection.vertices = vec![5, 6];
+            e.scene.selection.vertices = vec![5, 6].into();
             e.dispatch(Command::Activate(tool)).unwrap();
             p.shift = 1.;
         }
@@ -567,7 +567,7 @@ fn live_vertex_tools_preview_cancel_and_drop() {
         );
         e.scene.selection = before.selection.clone();
         if tool == Tool::VertexMerge {
-            e.scene.selection.vertices = vec![5, 6];
+            e.scene.selection.vertices = vec![5, 6].into();
         }
         let history = e.history.undo.len();
         e.dispatch(Command::Activate(tool)).unwrap();
@@ -827,7 +827,7 @@ fn m3_demo_scenes_cover_every_row_and_are_current() {
         let mut e = editor(m, points);
         if name == "MV-T06-tear" {
             // Tear also needs the polygon whose corner is torn.
-            e.scene.selection.faces = vec![4];
+            e.scene.selection.faces = vec![4].into();
         }
         let before = e.scene.clone();
         act(&mut e, &a).unwrap_or_else(|err| panic!("{name}: {err}"));
@@ -859,7 +859,7 @@ fn m3_demo_scenes_cover_every_row_and_are_current() {
     e.scene.active_mut().unwrap().mesh = target.into();
     e.synchronize_identities().unwrap();
     e.scene.selection.mode = Mode::Polygon;
-    e.scene.selection.faces = vec![0, 1];
+    e.scene.selection.faces = vec![0, 1].into();
     let before = e.scene.clone();
     e.dispatch(Command::SyncVertexOrder {
         source_item: source,

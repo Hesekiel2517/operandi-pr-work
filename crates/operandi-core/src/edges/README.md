@@ -13,6 +13,8 @@ Chamfer Edit and the one-shot edge commands.
 - `edge_insert.rs`: Add Loop and Add Point.
 - `edge_extend.rs`, `edge_extrude.rs`, `edge_slide.rs`, `edge_relax.rs`,
   `edge_crease.rs`, `edge_zip.rs`, `diagonal_redirect.rs`.
+- `edge_slide_duplicate.rs`: Slide's Duplicate (a copy slid off the
+  edges, cut into the rails through `edge_insert.rs`).
 - `bridge.rs`, `bridge_editor.rs`, `bridge_commands.rs`: Bridge.
 - `chamfer.rs`: Chamfer Edit (rework an existing bevel's width and shape).
 
@@ -20,7 +22,8 @@ Chamfer Edit and the one-shot edge commands.
 
 - Many focused files: `tests/edge_bevel*.rs` (about 18 of them),
   `edge_commands.rs`, `edge_insert.rs`, `edge_extend_*.rs`,
-  `edge_slide_measured.rs`, `bridge*.rs`, `chamfer*.rs`.
+  `edge_slide_measured.rs`, `edge_slide_duplicate.rs`, `bridge*.rs`,
+  `chamfer*.rs`.
 - `cargo test --locked --workspace -- edge_bevel` runs the bevel family.
 
 ## Gotchas

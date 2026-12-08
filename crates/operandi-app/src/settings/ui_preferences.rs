@@ -160,8 +160,6 @@ impl UiPreferences {
         crate::rendered_icons::set_choice(self.rendered_icon_outline);
         ZOOM.with(|z| z.set(f32::from(self.interface_scale) / 100.));
         crate::toolbar_mode::set_timing(crate::toolbar_mode::Timing {
-            hide: (!self.tool_tabs_pinned && self.tool_tab_hide_ms != NEVER)
-                .then(|| f64::from(self.tool_tab_hide_ms) / 1000.),
             tooltip: f32::from(self.compact_tooltip_ms) / 1000.,
             hold: f64::from(self.stack_hold_ms) / 1000.,
         });
@@ -242,31 +240,9 @@ impl crate::Operandi {
                 &sizes,
                 "Icon size in the toolbox",
             );
-            // The three-mode tool bar's timings (TMB-15, TMB-32).
-            let hides: Vec<_> = TAB_HIDE_CHOICES
-                .iter()
-                .map(|&ms| (ms, format!("{} s", f32::from(ms) / 1000.)))
-                .collect();
-            let hides: Vec<_> = hides.iter().map(|(ms, l)| (*ms, l.as_str())).collect();
-            // Jason, 2026-11-29: the auto-hide switch lives here.
-            let mut auto_hide = !p.tool_tabs_pinned;
-            rows::check_d(
-                ui,
-                "Auto-Hide Tool Tabs",
-                &mut auto_hide,
-                !d.tool_tabs_pinned,
-                "The tool tabs show while the pointer is over the tool bar and hide \
-                 again a moment after it leaves. Off keeps them showing",
-            );
-            p.tool_tabs_pinned = !auto_hide;
-            rows::choice_d(
-                ui,
-                "Tool Tab Hide Delay",
-                &mut p.tool_tab_hide_ms,
-                &d.tool_tab_hide_ms,
-                &hides,
-                "How long the tool tabs stay after the pointer leaves the tool bar",
-            );
+            // The three-mode tool bar's timings (TMB-15, TMB-32). The tool
+            // tabs always show inside the bar (Sylvain, 2026-12-02), so
+            // their hide switch and delay are gone.
             rows::number_d(
                 ui,
                 "Compact Tool Name Delay",

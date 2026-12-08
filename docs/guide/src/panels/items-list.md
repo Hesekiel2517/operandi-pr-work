@@ -22,24 +22,62 @@ locators, groups) as a tree, with children under their parents. It is the
 
 - **Select an item**: click its name. **Shift**-click selects a range;
   **Control**-click (or **Cmd**-click on a Mac) adds or removes one item.
-- **Rename**: double-click the name and type.
+- **Rename**: double-click the name and type. The current scene's row renames
+  the same way, and so does its **Rename…** in the right-click menu; both
+  work while a tool is on, as does an Instancer's **Freeze Instancer**.
 - **Parent an item**: drag it onto another item; drag it to the top level
-  to unparent it.
+  to unparent it. Hold the pointer near the top or bottom of the list
+  while dragging and the list scrolls, faster the nearer the edge.
 - **Parent or sort from the 3D view**: in **Items** mode, press on an
   item in the **3D view** and drag it onto a row of the list: onto a row
   parents it there, between two rows puts it there.
-- **Hide an item**: click its eye.
+- **Hide an item**: click its eye. Drag down (or up) the eye column to
+  hide or show a run of items; hold the pointer near or past the top or
+  bottom of the list and it scrolls, so the drag can reach rows that were
+  out of sight.
 - **Choose the item to transform about**: in **Items** mode, click the
   cross next to an item. It becomes the transform target and the handle
   of **Move**, **Rotate** or **Scale** jumps to it. The other selected
   items stay selected and move with it; an item that wasn't selected is
   added to the selection.
-- **Right-click** a row for that item's menu.
+- **Keep Add Item open**: click the circle at the right of the **Add
+  Item** browser's title strip (or drag it by the strip) to pin it. A
+  pinned browser stays open while you work: with the pointer over the 3D
+  view, tool keys such as **W** for **Move** work as usual, and **Esc**
+  is the view's. Over the browser, **Enter** adds the selected entry and
+  **Esc** closes it. Click the circle again to close it. Once closed, it
+  opens unpinned beside the button next time.
+- **Press L over the list** to add a Locator, in any selection mode. Over
+  the 3D view **L** keeps its own job (**Loop** in Vertex, Edge and
+  Polygon mode). The list's key also works while the list has the focus
+  and the pointer isn't over a view. Change it in the **Input Map**: it's
+  the extra key under **Add Locator** (see
+  [The Input Map](../interface/input-map.md)).
+- **Right-click** a row for that item's menu. When the row is one of
+  several selected items, the menu's choices work on all of them:
+  **Delete Item**, **Duplicate**, **Parent To**, **Unparent**, **Lock**,
+  **Editor Color** and the rest. **Change Type** turns a mesh into a
+  [static mesh](../reference/static-meshes.md) and back. **Rename…** gives the row you edit the
+  name you type and the other selected items numbered copies of it
+  ("Bolt (2)", "Bolt (3)", ...). Right-click a row that isn't selected
+  to work on just that item.
 - **Mesh steps**: a mesh with [Mesh Stack](mesh-stack-tool-steps.md)
   steps has a small gear on its row, and its steps show under it, the
   last one on top. Click a step to see its values in **Properties**,
   click its eye to turn it off or on, and press **Delete** to remove
   that step (the mesh stays). Right-click it for the same choices.
+  Selecting another item, or nothing, lets go of the step: its handles
+  leave the view and its row is no longer marked. Selecting one of the
+  step's falloffs keeps it.
+- **Stack Helpers**: when a mesh's steps use
+  [selections](mesh-stack-selections.md) or
+  [falloffs](mesh-stack-falloffs.md), a **Stack Helpers** row follows
+  its steps, closed at first. Open it to see each selection those steps
+  use, listed once. Click one to select the mesh and bring up that
+  selection's tab in **Properties**. A selection that steps on other
+  meshes use too says **shared**. Falloffs that only this mesh's steps
+  use are listed there too, after the selections, instead of at the top
+  of the list; click one to select it and see its tab.
 
 Pressing **5** switches to Items mode, where clicks in the 3D view select
 whole items.

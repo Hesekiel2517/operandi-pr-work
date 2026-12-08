@@ -25,6 +25,9 @@ that owns the scene is in [`editor/`](../editor/README.md).
   memory budget and the routing rules.
 - `persistence.rs`: the native `.opscene` reader and writer and its
   version numbers.
+- `block_file.rs`: the layout of a scene file whose big lists lie outside
+  its JSON as raw blocks (version 94); `journal_parts.rs`: the recovery
+  journal kept as a small file plus a file per big mesh.
 - `clipboard.rs`: Cut, Copy and Paste of components.
 - `document_state.rs`, `session_ownership.rs`: which editor state belongs to
   one open scene, and who owns a running tool session.
@@ -49,7 +52,7 @@ typed line / MCP / button → command_names (resolve) → registry row
 ## Gotchas
 
 - **File versions.** `persistence.rs` keeps one constant per native
-  version (`CURRENT_VERSION`, now 82). A new saved field gets a new
+  version (`CURRENT_VERSION`, now 86). A new saved field gets a new
   version, but a scene that doesn't use the field keeps its older number
   so older builds can still open it. Each version has a `has_vNN_...`
   check. Two branches that both bump the version have to renumber when

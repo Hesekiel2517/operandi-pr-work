@@ -1,1 +1,7 @@
+# Check these out with LF line endings on every platform: tests compare
+# sources, snapshots, forms and guide pages byte for byte, and Windows'
+# default CRLF checkout broke about 20 of them (2026-12-08).
+crates/** text=auto eol=lf
+docs/guide/** text=auto eol=lf
+fixtures/** text=auto eol=lf
 docs/PROGRESS.md merge=union

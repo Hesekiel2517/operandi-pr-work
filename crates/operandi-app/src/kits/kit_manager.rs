@@ -28,6 +28,8 @@ pub(crate) struct KitManager {
     listing: Option<Vec<FoundKit>>,
     install: Option<InstallAsk>,
     ask: Option<Ask>,
+    /// Get Arnold Kit… downloads (kit_get_ui.rs).
+    pub(crate) get: crate::kits::kit_get_ui::KitGet,
 }
 
 /// The install dialog for one package.
@@ -136,17 +138,52 @@ pub(crate) fn kit_adds(m: &KitManifest) -> Vec<String> {
     adds
 }
 
+/// What kit `m` adds, counted ("24 Python commands"), for the Kit
+/// Manager's row, where [`kit_adds`]' full lists run to many lines.
+pub(crate) fn kit_adds_counted(m: &KitManifest) -> Vec<String> {
+    let count = |n: usize, one: &str, many: &str| match n {
+        0 => None,
+        1 => Some(format!("1 {one}")),
+        n => Some(format!("{n} {many}")),
+    };
+    let types: usize = m.importers.iter().map(|i| i.extensions.len()).sum();
+    let python = m.python.as_ref().map_or(0, |p| p.commands.len());
+    let mut adds: Vec<String> = [
+        count(types, "import file type", "import file types"),
+        count(m.commands.len(), "command", "commands"),
+        count(m.renderers.len(), "renderer", "renderers"),
+        count(python, "Python command", "Python commands"),
+        count(m.meshops.len(), "mesh operation", "mesh operations"),
+        count(m.menus.len(), "menu entry", "menu entries"),
+        count(m.panels.len(), "panel", "panels"),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    if m.python.is_some() {
+        adds.push("a Python part (needs Python scripting)".into());
+    }
+    adds
+}
+
 /// The lines every kit summary starts with: name, version, authors,
 /// licence, description and what it adds.
 fn summary_lines(m: &KitManifest) -> Vec<String> {
     let k = &m.kit;
     let mut lines = vec![format!("{} {}", k.name, k.version)];
+    if let Some(min) = &k.min_operandi {
+        lines.push(format!("Works with Operandi {} or newer", min.trim()));
+    }
     if !k.authors.is_empty() {
         lines.push(format!("By {}", k.authors.join(", ")));
     }
     lines.push(format!("Licence {}", k.licence));
     if !k.description.trim().is_empty() {
         lines.push(k.description.trim().to_owned());
+    }
+    // The kit's known issue, before the trust step decides (UIC-97).
+    if let Some(notice) = k.notice.as_deref().map(str::trim).filter(|n| !n.is_empty()) {
+        lines.push(format!("Note: {notice}"));
     }
     let adds = kit_adds(m);
     lines.push(if adds.is_empty() {
@@ -278,6 +315,7 @@ impl Operandi {
 
     /// One frame of the open kit dialog, if any.
     pub(crate) fn kit_manager_dialogs(&mut self, ctx: &Context) {
+        self.poll_kit_get();
         if let Some(mut ask) = self.kit_manager.install.take() {
             let outcome = self.show_form(ctx, &mut ask.dialog);
             self.kit_manager.install = Some(ask);
@@ -394,7 +432,11 @@ impl Operandi {
                     )));
                     let adds = kit_adds(m);
                     if !adds.is_empty() {
-                        rows.push(Row::message(&format!("Adds {}", adds.join("; "))));
+                        // Counts in the panel; every name in the tip.
+                        rows.push(
+                            Row::message(&format!("Adds {}", kit_adds_counted(m).join(", ")))
+                                .tip(format!("Adds {}", adds.join("; "))),
+                        );
                     }
                     if !m.permissions.is_empty() {
                         rows.push(Row::message(&format!(

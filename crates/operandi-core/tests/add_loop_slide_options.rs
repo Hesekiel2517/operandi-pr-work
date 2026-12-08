@@ -269,8 +269,9 @@ fn stop_negative_slide_clamps_to_the_rail() {
         stop_negative: true,
         ..Default::default()
     };
+    // ESS-01: a negative slide still slides, to the other side.
     let (m, _) = edge_slide_extra(&g3(), &COLUMN, -0.5, false, None, &extras).unwrap();
-    assert!(m == g3(), "a negative slide does nothing");
+    assert!(column_x(&m).iter().all(|&x| (x - 1.5).abs() < 1e-9));
     // 1.5 stops at the neighbour and merges there (ES-04 counts).
     let (m, _) = edge_slide_extra(&g3(), &COLUMN, 1.5, false, None, &extras).unwrap();
     assert_eq!((m.vertices.len(), m.faces.len()), (12, 6));
@@ -368,11 +369,84 @@ fn vertex_slide_loop_slide_off_passes_the_edge_end() {
 #[test]
 fn slide_tool_uses_the_extras_from_parameters() {
     let mut e = editor(g3());
-    e.scene.selection.edges = COLUMN.to_vec();
+    e.scene.selection.edges = COLUMN.to_vec().into();
     e.dispatch(Command::Activate(Tool::EdgeSlide)).unwrap();
     let mut p = e.session.live.as_ref().unwrap().params.clone();
-    p.shift = -0.5;
+    // Stop on: 1.5 stops at the neighbour and merges there (ESS-02).
+    p.shift = 1.5;
     p.slide_extras.stop_negative = true;
     e.dispatch(Command::Preview(p)).unwrap();
-    assert_eq!(column_x(&e.scene.active().unwrap().mesh), vec![1.; 4]);
+    assert_eq!(e.scene.active().unwrap().mesh.vertices.len(), 12);
+}
+
+/// The 5×1 strip of the FOM vertex-slide cases: points 0..5 along y = 0,
+/// 6..11 along y = 1, five quads.
+fn strip() -> Mesh {
+    let mut vertices = Vec::new();
+    for y in 0..2 {
+        for x in 0..6 {
+            vertices.push(DVec3::new(x as f64, y as f64, 0.));
+        }
+    }
+    let faces: Vec<Face> = (0..5u32).map(|x| face(&[x, x + 1, x + 7, x + 6])).collect();
+    Mesh {
+        vertices,
+        faces: faces.into(),
+        ..Default::default()
+    }
+}
+
+#[test]
+fn vertex_slide_distance_past_the_neighbour_overshoots_unless_stop() {
+    use operandi_core::vertex_commands::{SlideOptions, vertex_slide_extra};
+    let options = SlideOptions {
+        by_distance: true,
+        merge: true,
+    };
+    let top = [7, 8, 9, 10];
+    // ES-05 / FOM-vslide-merge-d2-control: Stop off (Loop Slide on, the
+    // default) doesn't clamp. Every point moves 2 toward -X; X1 passes X0
+    // and folds the end polygon; nothing merges.
+    let (m, sel) = vertex_slide_extra(
+        &strip(),
+        &top,
+        DVec3::NEG_X,
+        2.,
+        options,
+        &SlideExtras::default(),
+    )
+    .unwrap();
+    assert_eq!((m.vertices.len(), m.faces.len()), (12, 5));
+    assert_eq!(sel, top);
+    let xs: Vec<f64> = top.iter().map(|&v| m.vertices[v as usize].x).collect();
+    assert_eq!(xs, [-1., 0., 1., 2.]);
+    // The folded end quad has no area left; it's kept as a deliberate
+    // degenerate polygon.
+    assert!(m.attributes.degenerate_faces.contains(&0));
+    // Loop Slide off gives the same (SL-04).
+    let off = SlideExtras {
+        loop_slide: false,
+        ..Default::default()
+    };
+    let (same, _) = vertex_slide_extra(&strip(), &top, DVec3::NEG_X, 2., options, &off).unwrap();
+    assert!(same == m);
+    // Stop on: halts at the neighbour and merges, as Distance 1 does
+    // (FOM-vslide-merge-d1-control: 11 points, the end quad a triangle).
+    let stop = SlideExtras {
+        stop_negative: true,
+        ..Default::default()
+    };
+    let (m, _) = vertex_slide_extra(&strip(), &top, DVec3::NEG_X, 2., options, &stop).unwrap();
+    let (d1, _) = vertex_slide_extra(
+        &strip(),
+        &top,
+        DVec3::NEG_X,
+        1.,
+        options,
+        &SlideExtras::default(),
+    )
+    .unwrap();
+    assert_eq!((m.vertices.len(), m.faces.len()), (11, 5));
+    assert_eq!(m.faces[0].vertices.len(), 3);
+    assert!(m == d1);
 }

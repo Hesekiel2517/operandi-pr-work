@@ -5,11 +5,13 @@
 pub(crate) mod corner_uv;
 pub mod planar_texture;
 pub mod primitive_uv;
+pub(crate) mod slip_uvs;
 pub mod uv_atlas;
 pub mod uv_box;
 pub mod uv_charts;
 pub mod uv_edit;
 pub mod uv_export;
+pub mod uv_map_paste;
 pub mod uv_maps;
 pub mod uv_ops;
 pub mod uv_peel;

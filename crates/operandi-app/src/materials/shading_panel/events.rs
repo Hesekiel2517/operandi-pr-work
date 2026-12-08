@@ -292,20 +292,23 @@ impl Operandi {
             row.fixed = true;
             row
         };
-        let lights: Vec<String> = self
-            .editor
-            .scene
-            .items
-            .iter()
-            .filter(|i| i.light.is_some())
-            .map(|i| i.name.clone())
-            .collect();
+        let scene = &self.editor.scene;
+        let lights: Vec<&operandi_core::Item> =
+            scene.items.iter().filter(|i| i.light.is_some()).collect();
         let open = s.open_sections.contains("Lights");
         rows.push(section("Lights", (!lights.is_empty()).then_some(open)));
         if open {
-            for (i, child) in lights.into_iter().enumerate() {
-                let mut row = TreeRow::new(ShaderKey::Light(i), 1, child, COLUMNS);
+            // #279: a light row shows its light's item selection (UIC-33,
+            // UIC-34), as an Environment row does.
+            let selected = scene.selected_items();
+            for light in lights {
+                let mut row = TreeRow::new(ShaderKey::Light(light.id), 1, &light.name, COLUMNS);
                 row.fixed = true;
+                row.selected = match selected.iter().position(|&i| i == light.id) {
+                    Some(0) => Selected::Primary,
+                    Some(_) => Selected::Yes,
+                    None => Selected::No,
+                };
                 rows.push(row);
             }
         }
@@ -315,65 +318,111 @@ impl Operandi {
         }
     }
 
-    pub(super) fn shading_event(&mut self, ui: &Ui, event: TreeEvent<ShaderKey>, order: &[NodeId]) {
-        // Clicking any other row leaves the Render item (RI-02).
-        if matches!(event, TreeEvent::Click { key, .. } if key != ShaderKey::Section("Render")) {
-            self.shading.render_selected = false;
+    /// #279: a click on a light under Lights selects that light item, with
+    /// Shift (range) and Ctrl/Cmd (toggle) among the lights (UIC-30..32),
+    /// as `click_environment_row` does for environments.
+    pub(crate) fn click_light_row(&mut self, id: u64, how: tree_list::ClickHow) {
+        let scene = &self.editor.scene;
+        let order: Vec<u64> = scene
+            .items
+            .iter()
+            .filter(|i| i.light.is_some())
+            .map(|i| i.id)
+            .collect();
+        let mut selected: Vec<u64> = scene
+            .selected_items()
+            .into_iter()
+            .filter(|i| order.contains(i))
+            .collect();
+        let mut anchor = self.shading.light_anchor;
+        tree_list::click_select(&mut selected, &mut anchor, &order, id, how);
+        self.shading.light_anchor = anchor;
+        let s = &mut self.shading;
+        s.selected.clear();
+        s.anchor = None;
+        s.environment = None;
+        s.graph = None;
+        if selected.is_empty() {
+            self.run(Command::SelectItem(None));
+        } else if self.editor.scene.selected_items() != selected {
+            self.run(Command::SelectItems(selected));
         }
-        match event {
-            TreeEvent::Click {
-                key: ShaderKey::Section("Render"),
-                ..
-            } => {
+    }
+
+    /// #279: nothing of the tree's own is picked (no layer, environment,
+    /// graph or Render) and the primary item is a light, as after a click
+    /// on a Lights row: Properties shows that light's tabs, as the Items
+    /// list does.
+    pub(crate) fn shading_light_selected(&self) -> bool {
+        let s = &self.shading;
+        !s.render_selected
+            && s.selected.is_empty()
+            && s.environment.is_none()
+            && s.graph.is_none()
+            && self
+                .editor
+                .scene
+                .active()
+                .is_some_and(|i| i.light.is_some())
+    }
+
+    /// A click on a Shader Tree row: selects what the row stands for.
+    fn shading_click(
+        &mut self,
+        ui: &Ui,
+        key: ShaderKey,
+        how: tree_list::ClickHow,
+        order: &[NodeId],
+    ) {
+        match key {
+            ShaderKey::Section("Render") => {
                 self.select_render_item();
                 self.focus_scene_list(ui, crate::panel_registry::PanelKind::ShaderTree);
             }
-            TreeEvent::Click {
-                key: ShaderKey::Layer(id),
-                how,
-            } => {
+            ShaderKey::Layer(id) => {
                 let s = &mut self.shading;
                 s.environment = None;
                 s.graph = None;
                 tree_list::click_select(&mut s.selected, &mut s.anchor, order, id, how);
                 self.focus_scene_list(ui, crate::panel_registry::PanelKind::ShaderTree);
             }
-            TreeEvent::Click {
-                key: ShaderKey::Locator(layer),
-                ..
-            } => {
+            ShaderKey::Locator(layer) => {
                 // Selects the layer and shows its Texture Locator sub-tab.
                 self.shading.selected = vec![layer];
                 self.shading.anchor = Some(layer);
                 self.shading.layer_tab = LayerTab::TextureLocator;
             }
-            TreeEvent::Click {
-                key: ShaderKey::Environment(id),
-                how,
-            } => {
+            ShaderKey::Environment(id) => {
                 self.click_environment_row(id, how);
                 self.focus_scene_list(ui, crate::panel_registry::PanelKind::ShaderTree);
             }
-            TreeEvent::Click {
-                key: ShaderKey::EnvironmentMaterial(id),
-                ..
-            } => self.select_environment_row(crate::environment_ui::EnvironmentRow::Material(id)),
-            TreeEvent::Click {
-                key: ShaderKey::EnvironmentLayer(item, layer),
-                ..
-            } => self
+            ShaderKey::Light(id) => {
+                self.click_light_row(id, how);
+                self.focus_scene_list(ui, crate::panel_registry::PanelKind::ShaderTree);
+            }
+            ShaderKey::EnvironmentMaterial(id) => {
+                self.select_environment_row(crate::environment_ui::EnvironmentRow::Material(id))
+            }
+            ShaderKey::EnvironmentLayer(item, layer) => self
                 .select_environment_row(crate::environment_ui::EnvironmentRow::Layer(item, layer)),
-            TreeEvent::Click {
-                key: ShaderKey::Graph(id),
-                ..
-            } => {
+            ShaderKey::Graph(id) => {
                 let s = &mut self.shading;
                 s.environment = None;
                 s.selected.clear();
                 s.anchor = None;
                 s.graph = Some(id);
             }
-            TreeEvent::Click { .. } => {}
+            _ => {}
+        }
+    }
+
+    pub(super) fn shading_event(&mut self, ui: &Ui, event: TreeEvent<ShaderKey>, order: &[NodeId]) {
+        // Clicking any other row leaves the Render item (RI-02).
+        if matches!(event, TreeEvent::Click { key, .. } if key != ShaderKey::Section("Render")) {
+            self.shading.render_selected = false;
+        }
+        match event {
+            TreeEvent::Click { key, how } => self.shading_click(ui, key, how, order),
             // NM-15: double-click opens the graph view.
             TreeEvent::DoubleClick(ShaderKey::Graph(id)) => self.open_graph_window(id, None),
             // NE-11: a group's Nodes row opens its node view.

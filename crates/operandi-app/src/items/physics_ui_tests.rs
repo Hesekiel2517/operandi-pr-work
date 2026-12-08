@@ -1,0 +1,126 @@
+//! The physics UI in the real app (physics_ui.rs): the Physics and
+//! Dynamics Solver tabs, the per-frame refresh of simulated poses after
+//! undo, and the cache file written on save and read on open. Core
+//! behaviour is in operandi-core/tests/physics_core.rs.
+use crate::tests::draw;
+use crate::*;
+use operandi_core::physics_commands::PhysicsCommand;
+use operandi_core::physics_items::BodyRole;
+
+const SIZE: Vec2 = vec2(1440., 900.);
+
+/// A box 3 m up over a ground slab, both bodies, drawn twice.
+fn setup() -> (Operandi, Context, u64) {
+    let mut a = Operandi::empty();
+    a.run(Command::NewMesh);
+    let ground = a.editor.scene.active().unwrap().id;
+    a.editor.scene.active_mut().unwrap().mesh =
+        operandi_core::cube_geometry(DVec3::ZERO, DVec3::new(20., 1., 20.))
+            .unwrap()
+            .into();
+    a.editor.scene.active_mut().unwrap().transform.translation = DVec3::new(0., -0.5, 0.);
+    a.run(Command::Physics(PhysicsCommand::Make {
+        items: vec![ground],
+        role: BodyRole::Collider,
+    }));
+    a.run(Command::NewMesh);
+    let body = a.editor.scene.active().unwrap().id;
+    a.editor.scene.active_mut().unwrap().transform.translation = DVec3::new(0., 3., 0.);
+    a.run(Command::Physics(PhysicsCommand::Make {
+        items: vec![body],
+        role: BodyRole::Dynamic,
+    }));
+    let ctx = Context::default();
+    theme::install(&ctx);
+    for _ in 0..2 {
+        draw(&mut a, &ctx, SIZE, vec![]);
+    }
+    (a, ctx, body)
+}
+
+fn height(a: &Operandi, id: u64) -> f64 {
+    a.editor.scene.world_matrix(id).unwrap().w_axis.y
+}
+
+/// A mesh body has a Physics tab; a Dynamics Solver has its own tab.
+#[test]
+fn bodies_and_solvers_have_their_tabs() {
+    let (mut a, _ctx, body) = setup();
+    assert!(a.property_tabs().contains(&physics_ui::PHYSICS_TAB));
+    let solver = a.editor.scene.dynamics_solvers().next().unwrap().id;
+    a.editor.scene.select_item(Some(solver));
+    assert_eq!(a.property_tabs()[0], physics_ui::SOLVER_TAB);
+    a.editor.scene.select_item(Some(body));
+    assert!(a.property_tabs().contains(&physics_ui::PHYSICS_TAB));
+}
+
+/// Only bodies have a Physics tab; Animate > Dynamics makes an item one,
+/// and it shows only in a physics build (Leo, 2026-12-06).
+#[test]
+fn only_bodies_have_a_physics_tab() {
+    let mut a = Operandi::empty();
+    a.run(Command::NewMesh);
+    assert!(!a.property_tabs().contains(&physics_ui::PHYSICS_TAB));
+    let make = "operandi.physics.makeDynamic";
+    assert_eq!(a.line_enabled(make), cfg!(feature = "physics"));
+    assert_eq!(
+        a.line_enabled("operandi.physics.solver.add"),
+        cfg!(feature = "physics"),
+        "the Dynamics menu shows only in a physics build"
+    );
+    a.run_command_line(make);
+    assert!(a.property_tabs().contains(&physics_ui::PHYSICS_TAB));
+    a.run(Command::Undo);
+    assert!(!a.property_tabs().contains(&physics_ui::PHYSICS_TAB));
+    let menus = a.menu_model(&Context::default());
+    let animate = menus.iter().find(|m| m.id == "menu.animate").unwrap();
+    assert!(animate.entries.iter().any(
+        |e| matches!(e, crate::app_menu::Entry::Submenu(s) if s.id == "menu.animate.dynamics")
+    ));
+}
+
+/// Simulate, go to a frame, undo a setup edit: the shown pose follows
+/// the cache every frame without a time change.
+#[test]
+fn poses_follow_the_cache_after_undo() {
+    let (mut a, ctx, body) = setup();
+    a.run_command_line("operandi.physics.simulate");
+    a.run_command_line("operandi.time.set frame:40");
+    draw(&mut a, &ctx, SIZE, vec![]);
+    let landed = height(&a, body);
+    assert!(landed < 1.0, "landed: {landed}");
+    a.run_command_line(&format!(
+        "operandi.physics.set item:{body} attr:density value:400"
+    ));
+    a.run(Command::Undo);
+    draw(&mut a, &ctx, SIZE, vec![]);
+    assert!((height(&a, body) - landed).abs() < 1e-9);
+    assert_eq!(
+        a.editor.scene.item(body).unwrap().transform.translation.y,
+        3.0
+    );
+}
+
+/// Saving writes the cache beside the scene; opening reads it back, and
+/// simulating never marks the scene changed.
+#[test]
+fn the_cache_saves_and_opens_with_the_scene() {
+    let (mut a, ctx, body) = setup();
+    let dir = std::env::temp_dir().join(format!("operandi-physics-ui-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("drop.opscene");
+    assert!(a.save(path.clone()));
+    a.run_command_line("operandi.physics.simulate");
+    assert_eq!(
+        a.editor.scene, a.saved,
+        "simulating doesn't dirty the scene"
+    );
+    assert!(a.save(path.clone()));
+    assert!(operandi_core::physics_runtime::cache_path(&path).exists());
+    let scene = operandi_core::persistence::load(&path).unwrap();
+    a.open_loaded(path, scene);
+    a.run_command_line("operandi.time.set frame:40");
+    draw(&mut a, &ctx, SIZE, vec![]);
+    assert!(height(&a, body) < 1.0);
+    std::fs::remove_dir_all(&dir).unwrap();
+}

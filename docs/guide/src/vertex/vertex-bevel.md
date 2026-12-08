@@ -10,7 +10,9 @@
 1. Press **1** for Vertices and select the points.
 2. Press **B**, or click **Vertex Bevel**.
 3. Drag the blue scale handle, drag in the view, or type **Inset**. A right drag changes **Segments**.
-4. Press **Q**, or click **Drop Tool**, to keep the result. **Cancel** takes it back.
+4. Middle-click to bevel the new points again with the same **Inset**; a
+   middle drag then shapes the new bevel.
+5. Press **Q**, or click **Drop Tool**, to keep the result. **Cancel** takes it back.
 
 ## Properties
 

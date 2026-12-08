@@ -176,9 +176,16 @@ pub struct Prim {
     /// Its variant sets and their selections, as composed.
     #[serde(default)]
     pub variants: std::collections::BTreeMap<String, String>,
-    /// It has payloads (loaded with the stage).
+    /// It has payloads.
     #[serde(default)]
     pub payload: bool,
+    /// Its payloads are left out (unloaded; Rust reader only).
+    #[serde(default)]
+    pub unloaded: bool,
+    /// The box an unloaded payload prim would fill (its extentsHint's
+    /// first two corners), when the file says.
+    #[serde(default, rename = "extentsHint")]
+    pub extents_hint: Option<[[f64; 3]; 2]>,
     /// The composition arcs that brought the prim in, outermost first
     /// (an imported item's USD origin, usd_origin.rs). Empty when it is
     /// defined in the opened file, and from the C++ reader, which doesn't

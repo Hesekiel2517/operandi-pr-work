@@ -659,6 +659,8 @@ impl Operandi {
                         _ => None,
                     }
                 };
+                // One snap search per handle drag, built on its first move.
+                self.snap_session = Default::default();
                 hit.map(|h| input::GestureKind::Utility(UtilityDrag::Ruler(h, ruler)))
                     .or(Some(input::GestureKind::Blocked))
             }
@@ -667,6 +669,7 @@ impl Operandi {
                     .iter()
                     .position(|&q| near(self, q))
                     .map(|i| [1, 2, 0][i]);
+                self.snap_session = Default::default();
                 hit.map(|h| input::GestureKind::Utility(UtilityDrag::Protractor(h, p)))
                     .or(Some(input::GestureKind::Blocked))
             }
@@ -802,7 +805,7 @@ impl Operandi {
                         ruler.end += b - a;
                     }
                     end => {
-                        let on_point = self.snap_to_point(pos, r);
+                        let on_point = self.utility_snap(anchor + (b - a), pos, r);
                         let mut p = on_point.unwrap_or(anchor + (b - a));
                         let other = if end == 0 { base.end } else { base.start };
                         if ruler.angle_snap && on_point.is_none() {
@@ -844,11 +847,13 @@ impl Operandi {
                     ) else {
                         return;
                     };
-                    let shift = b - a;
+                    let moved = base.center + (b - a);
+                    let shift = self.utility_snap(moved, pos, r).unwrap_or(moved) - base.center;
                     p.center += shift;
                     p.start += shift;
                     p.end += shift;
                 } else if let Some(q) = plane_at(pos, base.center) {
+                    let q = self.utility_snap(q, pos, r).unwrap_or(q);
                     if handle == 1 {
                         p.start = q;
                     } else {
@@ -921,6 +926,16 @@ impl Operandi {
     fn snap_to_point(&self, pos: Pos2, r: Rect) -> Option<DVec3> {
         self.snap_scene_point(pos, crate::snap_service::Role::RulerEnd, r, &|_| false)
             .map(|h| h.hit.point)
+    }
+
+    /// Where a dragged Ruler end or Protractor handle at `point` (under the
+    /// pointer at `pos`) lands: on the nearest visible mesh point within
+    /// grabbing distance, always (RUL-02); else, with snapping on, on what
+    /// Snapping Options snap to, as other tool handles do (FK-6, forum
+    /// report 2026-12-02: the Protractor didn't snap at all).
+    fn utility_snap(&mut self, point: DVec3, pos: Pos2, r: Rect) -> Option<DVec3> {
+        self.snap_to_point(pos, r)
+            .or_else(|| self.snap_dragged_center(point, pos, r))
     }
 
     /// Dimensions: the measured box as (size, centre, axes), world space.

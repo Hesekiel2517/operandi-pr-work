@@ -15,7 +15,7 @@ fn delta(a: &Operandi) -> DVec3 {
 fn scale_handles_reach_zero_and_grow_back() {
     let mut a = box_app();
     a.run(Command::Mode(Mode::Polygon));
-    a.editor.scene.selection.faces = vec![0];
+    a.editor.scene.selection.faces = vec![0].into();
     let original = a.editor.scene.active().unwrap().mesh.clone();
     a.activate(Tool::Scale);
     let start = pos2(400., 300.);
@@ -40,8 +40,9 @@ fn scale_handles_reach_zero_and_grow_back() {
         Tool::Scale,
         rect(),
     );
+    let grown = 50. * crate::viewport::FREE_SCALE_PER_PX;
     assert!(
-        (delta(&a) - DVec3::splat(0.5)).abs().max_element() < 1e-9,
+        (delta(&a) - DVec3::splat(grown)).abs().max_element() < 1e-9,
         "{}",
         delta(&a)
     );

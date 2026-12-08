@@ -101,6 +101,8 @@ impl crate::Operandi {
             || self.utility.is_some()
             || self.edge_click.is_some()
             || self.preset_center_click
+            // MeshBlend Pick Strips (#114) takes viewport presses while on.
+            || (self.strip_pick.picking && self.strip_pick.item().is_some())
             || self.falloff_hit(pos, r).is_some()
             || self.item_handle_hit(pos, r).is_some()
         {

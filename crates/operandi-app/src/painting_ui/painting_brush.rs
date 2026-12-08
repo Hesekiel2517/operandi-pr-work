@@ -718,9 +718,48 @@ fn preset_path(
 }
 
 /// The saved brush presets' names, for Texture > Paint Tools > Brush
-/// Presets.
+/// Presets. The menus are built every frame, so the folder is listed again
+/// only when it changed (its modification time), not on each call.
 pub(crate) fn preset_names(a: &Operandi) -> Vec<String> {
-    let mut names: Vec<String> = std::fs::read_dir(brush_folder(a))
+    type Listed = Option<(
+        std::path::PathBuf,
+        Option<std::time::SystemTime>,
+        Vec<String>,
+    )>;
+    thread_local! {
+        static LISTED: std::cell::RefCell<Listed> = const { std::cell::RefCell::new(None) };
+    }
+    let folder = brush_folder(a);
+    if FORGET.with(|f| f.replace(false)) {
+        LISTED.with(|l| *l.borrow_mut() = None);
+    }
+    let changed = std::fs::metadata(&folder).and_then(|m| m.modified()).ok();
+    LISTED.with(|l| {
+        if let Some((f, t, names)) = &*l.borrow()
+            && *f == folder
+            && *t == changed
+            && changed.is_some()
+        {
+            return names.clone();
+        }
+        let names = list_presets(&folder);
+        *l.borrow_mut() = Some((folder, changed, names.clone()));
+        names
+    })
+}
+
+thread_local! {
+    static FORGET: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// The next [`preset_names`] lists the folder again (a preset was saved:
+/// a coarse file clock may not show the change).
+fn forget_preset_names() {
+    FORGET.with(|f| f.set(true));
+}
+
+fn list_presets(folder: &std::path::Path) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(folder)
         .into_iter()
         .flatten()
         .flatten()
@@ -737,6 +776,7 @@ pub(crate) fn preset_names(a: &Operandi) -> Vec<String> {
 }
 
 fn run_save_preset(a: &mut Operandi, c: &Call<'_>) {
+    forget_preset_names();
     match preset_path(a, c).and_then(|(name, path)| {
         BrushPreset::new(&name, a.active_tips())
             .save(&path)

@@ -15,7 +15,7 @@ use operandi_core::{ACTION_CENTER_MODES as MODES, AxisRule, CentreRule, NamedMod
 fn app() -> Operandi {
     let mut a = crate::tests::box_app();
     a.run(Command::Mode(Mode::Polygon));
-    a.editor.scene.selection.faces = vec![0];
+    a.editor.scene.selection.faces = vec![0].into();
     a
 }
 
@@ -258,10 +258,10 @@ fn the_preferences_start_and_remember_the_tables_rules() {
     );
 }
 
-/// ACR-Q38: with the work plane fixed to an upright plane, the handle's
-/// arrows under (none) and Automatic are that plane's; under Origin, and
-/// with Origin's axes from the Axis list, the world's. With the automatic
-/// work plane they are the world's whatever the view.
+/// ACR-Q38 and ACR-Q49: with the work plane fixed to an upright plane, the
+/// handle's arrows under (none), Automatic and Origin (and with Origin's
+/// axes from the Axis list) are that plane's. With the automatic work
+/// plane they are the world's whatever the view.
 #[test]
 fn the_handle_follows_a_work_plane_set_off_world() {
     use operandi_core::scene::Workplane;
@@ -283,6 +283,7 @@ fn the_handle_follows_a_work_plane_set_off_world() {
     for (plane, axes) in [(1, yz), (2, xy)] {
         let mut a = app();
         a.run(Command::Workplane(Workplane {
+            rotation: None,
             fixed: true,
             plane,
             center: DVec3::ZERO,
@@ -293,13 +294,14 @@ fn the_handle_follows_a_work_plane_set_off_world() {
             a.choose_pick(Pick::Mode(mode("automatic")));
             same(arrows(&mut a, tool), axes, "Automatic");
             a.choose_pick(Pick::Axis(AxisRule::Origin));
-            same(arrows(&mut a, tool), world, "Automatic + Origin axis");
+            same(arrows(&mut a, tool), axes, "Automatic + Origin axis");
             a.choose_pick(Pick::Mode(mode("origin")));
-            same(arrows(&mut a, tool), world, "Origin");
+            same(arrows(&mut a, tool), axes, "Origin");
         }
         // Back on the automatic plane: the world's, even with that plane
         // still named.
         a.run(Command::Workplane(Workplane {
+            rotation: None,
             fixed: false,
             plane,
             center: DVec3::ZERO,

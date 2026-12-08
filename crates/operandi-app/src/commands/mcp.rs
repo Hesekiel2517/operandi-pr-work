@@ -139,9 +139,17 @@ impl Operandi {
                 self.status = "MCP bridge off".into();
                 return;
             }
+            use operandi_mcp::server::{Server, default_base, socket_override};
             let wake = ctx.clone();
-            let path = operandi_mcp::server::default_socket_path();
-            match operandi_mcp::server::Server::start(&path, move || wake.request_repaint()) {
+            let wake = move || wake.request_repaint();
+            // An address named in OPERANDI_MCP_SOCKET is used as is; the
+            // default steps to the next free one (operandi-mcp-2.sock …)
+            // when another copy of the app has it (Jason, 2026-12-04).
+            let started = match socket_override() {
+                Some(path) => Server::start(&path, wake),
+                None => Server::start_next_free(&default_base(), wake),
+            };
+            match started {
                 Ok(server) => {
                     self.status = format!("MCP bridge on · {}", server.path().display());
                     self.mcp.server = Some(server);
@@ -633,6 +641,9 @@ impl Operandi {
                     scene: scene.clone(),
                     ..Default::default()
                 };
+                // A new editor starts with no simulation cache: read the
+                // file's `<scene>.opsim` again, as opening it does.
+                self.editor.physics_load_cache(&path);
                 self.saved = scene;
                 self.clear_fields();
                 self.name = self
@@ -947,8 +958,18 @@ impl Operandi {
     }
 
     /// Window title suffix while the bridge is on.
-    pub(crate) fn mcp_title(&self) -> &'static str {
-        if self.mcp.is_on() { " · MCP" } else { "" }
+    /// The window title's bridge mark: ` · MCP`, or ` · MCP 2` for a copy
+    /// on the second address, so the person can tell which copy an agent's
+    /// `--attach 2` reaches.
+    pub(crate) fn mcp_title(&self) -> String {
+        #[cfg(unix)]
+        if let Some(server) = &self.mcp.server {
+            return match server.number() {
+                1 => " · MCP".into(),
+                n => format!(" · MCP {n}"),
+            };
+        }
+        String::new()
     }
 }
 

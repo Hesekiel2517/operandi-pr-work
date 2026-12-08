@@ -796,7 +796,7 @@ impl Slots {
 
 /// A copy of `item` as the evaluated scene shows it: a Mesh Instance of
 /// what it shows (or a plain copy of a non-mesh item).
-fn virtual_copy(scene: &Scene, item: &Item, id: u64) -> Item {
+fn virtual_copy(scene: &Scene, item: &Item, id: u64) -> crate::Item {
     let mut c = item.clone();
     c.id = id;
     c.visible = true;
@@ -900,7 +900,7 @@ pub fn boxed(scene: &Scene, shaded: impl Fn(u64) -> bool) -> Option<Scene> {
 // ---------------------------------------------------------- making one
 
 /// A new empty item named `name` (a template for the three items).
-fn blank(template: &Item, id: u64, name: String) -> Item {
+fn blank(template: &Item, id: u64, name: String) -> crate::Item {
     let mut i = template.clone();
     i.id = id;
     i.name = name;
@@ -1144,7 +1144,7 @@ impl Scene {
         let name = self.free_name(INSTANCER_NAME);
         let id = self.next_id;
         self.next_id += 1;
-        self.items.push(Item {
+        self.items.push(crate::Item::from(crate::ItemData {
             id,
             name,
             visible: true,
@@ -1173,7 +1173,7 @@ impl Scene {
             multires: None,
             usd_origin: None,
             reference: None,
-        });
+        }));
         Ok(id)
     }
 }

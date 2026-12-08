@@ -17,7 +17,7 @@ use operandi_core::kit_render;
 
 /// Where kits keep their caches between renders (`OPERANDI_KIT_CACHE`):
 /// beside the Kits folder, so installing or removing a kit leaves it.
-fn kit_cache_root(kits: &std::path::Path) -> std::path::PathBuf {
+pub(crate) fn kit_cache_root(kits: &std::path::Path) -> std::path::PathBuf {
     kits.parent().unwrap_or(kits).join("Kit Caches")
 }
 
@@ -61,7 +61,7 @@ impl Operandi {
     }
 
     /// Read the Kits folder again; returns the problems found.
-    fn reload_kits(&mut self) -> Vec<String> {
+    pub(crate) fn reload_kits(&mut self) -> Vec<String> {
         self.reload_kits_restarting(&[])
     }
 
@@ -70,6 +70,9 @@ impl Operandi {
     /// `restart` start again (a new version, `operandi.kit.reload`).
     fn reload_kits_restarting(&mut self, restart: &[String]) -> Vec<String> {
         let paths = self.environment.paths();
+        operandi_core::kits::kit_hydra::set_library_folders(
+            crate::kits::kit_library_preferences::load_folders(paths),
+        );
         let found = kit_folder::discover_all(&paths.kits(), paths.bundled_kits().as_deref());
         let state = KitState::read(&paths.kit_state());
         let report = kit_import::load(&found, &state);
@@ -80,6 +83,14 @@ impl Operandi {
         operandi_cycles::kit_renderer::install();
         let renderers = kit_render::load(&found, &state, &kit_cache_root(&paths.kits()));
         kit_render::set_kit_renderers(renderers.renderers);
+        // Item kinds (`[[item]]`): item.create and the Kit Item tab.
+        operandi_core::kits::kit_items::set_kit_item_kinds(operandi_core::kits::kit_items::load(
+            &found, &state,
+        ));
+        // Material kinds (`[[material]]`): operandi.shader.create and their rows.
+        operandi_core::kits::kit_materials::set_kit_material_kinds(
+            operandi_core::kits::kit_materials::load(&found, &state),
+        );
         problems.extend(renderers.problems);
         problems.extend(self.load_kit_commands(&found, &state));
         self.sync_kit_ui(&found, &state);

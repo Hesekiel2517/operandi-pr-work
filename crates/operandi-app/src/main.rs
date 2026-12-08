@@ -8,7 +8,7 @@ use files::{
     about, app_environment, bug_report, bug_report_capture, file_chooser, file_commands,
     image_decode, image_viewer, image_viewer_ui, import, import_into, interchange_ui,
     open_documents, project_files, project_ui, recent_scenes, report_bug_dialog, resource_write,
-    scenes, update_check, update_check_ui, usd_import_dialog,
+    scenes, system_open, update_check, update_check_ui, usd_import_dialog,
 };
 #[cfg(test)]
 #[allow(unused_imports)]
@@ -40,7 +40,7 @@ mod anim;
 #[allow(unused_imports)]
 use anim::{
     anim_keys, anim_switch, anim_ui, channel_links_ui, channel_panel_ui, channel_row, clip_picker,
-    playblast_output, timeline,
+    physics_cache_bar, playblast_output, timeline,
 };
 #[cfg(test)]
 #[allow(unused_imports)]
@@ -111,9 +111,9 @@ use items::vertex_maps_ui_tests;
 #[allow(unused_imports)]
 use items::{
     create_utility, duplicate_item_rows, groups_ui, item_common_ui, item_extras_ui, item_list_ui,
-    item_transform_ui, items_tree, mesh_stack_falloff_ui, mesh_stack_ui, meshblend_ui,
-    replica_rows, replicator_ui, rich_text_editor_ui, splat_ui, statistics_ui, vertex_normal_ui,
-    volume_ui,
+    item_transform_ui, items_tree, mesh_stack_falloff_ui, mesh_stack_selection_ui, mesh_stack_ui,
+    meshblend_ui, physics_ui, replica_rows, replicator_ui, rich_text_editor_ui, splat_ui,
+    statistics_ui, vertex_normal_ui, volume_ui,
 };
 #[cfg(test)]
 #[allow(unused_imports)]
@@ -145,6 +145,14 @@ use painting_ui::{
     painting_prefs_tests, painting_sculpt_tests, painting_speed_tests, painting_starter_tests,
     painting_subd_tests, painting_tabs_tests, painting_tests, painting_uv_tests,
 };
+// Nothing calls the shared node canvas until the editors move onto it
+// (docs/ONE_SCHEMATIC_HANDOFF.md, steps 2-4). `expect` fails the build once
+// nothing in it is unused, so this line cannot outlive its reason.
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "used from One Schematic step 2")
+)]
+mod node_canvas;
 mod nodes;
 #[allow(unused_imports)]
 use nodes::{graph_editor, materialx_ui, node_edit_ui, node_material_ui, node_view_open};
@@ -178,8 +186,8 @@ use view::{
 #[allow(unused_imports)]
 use view::{
     action_center_click, camera, cursor_wrap, duplicate_view, handle_ids, handle_tips, haul_view,
-    orbit_selected, path_slice_view, path_tool_view, picking, selection_normals, slice_view,
-    snap_kinds, snap_service, snapping, snaps_panel, subdivision_view, trackball_offer,
+    orbit_selected, orbit_throw, path_slice_view, path_tool_view, picking, selection_normals,
+    slice_view, snap_kinds, snap_service, snapping, snaps_panel, subdivision_view, trackball_offer,
     view_display, view_display_ui, view_fov, view_nav, viewport_buttons, viewport_properties,
 };
 mod menus;
@@ -272,9 +280,9 @@ mod window_layout;
 use window_layout::{
     button_variants, dialog_place, floating, floating_level, form, form_app, form_editor,
     form_icons, layout, layout_keys, layouts_edit, option_row, palettes, panel_close, panel_dot,
-    panel_maximize, panel_popover, panel_registry, panels, part_center_menu, side_tabs, tool_form,
-    tool_split, tool_tab_cycle, toolbar_collapsed, toolbar_mode, toolbox, toolbox_form,
-    view_tab_presets, views, window_pie, window_state, workbench, workspace,
+    panel_maximize, panel_popover, panel_presets, panel_registry, panels, part_center_menu,
+    side_tabs, tool_form, tool_split, tool_tab_cycle, toolbar_collapsed, toolbar_mode, toolbox,
+    toolbox_form, view_tab_presets, views, window_pie, window_state, workbench, workspace,
 };
 #[cfg(test)]
 #[allow(unused_imports)]
@@ -282,9 +290,9 @@ use window_layout::{
     button_variants_tests, form_editor_pie_tests, form_editor_tests, form_icons_tests,
     layout_keys_tests, layout_tests, layouts_edit_tests, layouts_tests, palettes_tests,
     pane_border_press_tests, panel_dot_tests, panel_maximize_tests, panel_popover_tests,
-    reset_layout_dock_tests, tool_tab_cycle_tests, toolbar_buttons_tests, toolbar_collapsed_tests,
-    toolbar_mode_tests, toolbox_form_tests, toolbox_sets_tests, tooltip_names_tests,
-    window_pie_tests, workbench_tests,
+    panel_presets_tests, reset_layout_dock_tests, tool_tab_cycle_tests, toolbar_buttons_tests,
+    toolbar_collapsed_tests, toolbar_mode_tests, toolbox_form_tests, toolbox_sets_tests,
+    tooltip_names_tests, window_pie_tests, workbench_tests,
 };
 mod tools;
 #[allow(unused_imports)]
@@ -533,9 +541,9 @@ struct Operandi {
     /// FO-05: the next press off the handles draws the geometric falloff
     /// (armed when one is chosen, or by its Draw button).
     falloff_draw_armed: bool,
-    /// FO-52: the Lasso falloff's last outline, in view pixels.
+    /// FO-52: the in-progress Lasso falloff outline, in view pixels.
     lasso_outline: Vec<glam::DVec2>,
-    /// FO-54: the Image falloff's picture, by path, in grey.
+    /// FO-54: the last browsed Image falloff picture, used for the picker folder.
     falloff_image: Option<(String, std::sync::Arc<operandi_core::GrayImage>)>,
     /// FO-53: clicks in the view add Path falloff points.
     falloff_path_editing: bool,
@@ -593,7 +601,6 @@ struct Operandi {
     /// Free Cursor: the current drag's put-backs.
     cursor_wrap: cursor_wrap::Wrap,
     i2_gesture_ticket: Option<operandi_core::ExtrudeStageTicket>,
-    bindings_draft: BTreeMap<String, String>,
     rename_item: Option<u64>,
     mesh_cleanup: Option<mesh_cleanup_dialog::CleanupDialog>,
     cleanup_options: mesh_cleanup_dialog::CleanupOptions,
@@ -622,6 +629,8 @@ struct Operandi {
     unify: Option<polygon_unify_dialog::UnifyDialog>,
     /// The USD import options dialog (docs/BEHAVIOR-USD-IMPORT.md).
     usd_import: Option<usd_import_dialog::UsdImportDialog>,
+    /// The OBJ import options dialog (files/obj_import_dialog.rs).
+    obj_import: Option<files::obj_import_dialog::ObjImportDialog>,
     flip_it: Option<flip_it_dialog::FlipItDialog>,
     /// Help > Report Bug or Idea…'s capture and dialog (report_bug_dialog.rs).
     report_bug: report_bug_dialog::ReportBug,
@@ -824,9 +833,10 @@ struct Operandi {
     /// The Tool Chain falloff picked in the Mesh Stack list, with its op
     /// (mesh_stack_falloff_ui.rs): its handles show in the view.
     mesh_stack_falloff: Option<(operandi_core::mesh_stack_editor::OpRef, u64)>,
-    /// Op rows whose Tool Chain is shown the other way from the default
-    /// (open when the op has a falloff, else closed), as (item, op).
-    mesh_stack_toggled: std::collections::HashSet<(u64, u64)>,
+    /// The Mesh Stack list's input rows: which ops show their Selection and
+    /// Falloffs the other way from the default, the Add Selection
+    /// browser's op and the picked selection row (mesh_stack_selection_ui.rs).
+    mesh_stack_toggled: mesh_stack_selection_ui::StackInputs,
     /// The open text editor window for an op's long text (#160;
     /// rich_text_editor_ui.rs).
     text_editor: Option<rich_text_editor_ui::TextEditorWindow>,
@@ -921,6 +931,8 @@ struct Operandi {
     item_list: item_list_ui::ItemListUi,
     /// A viewport press on an item that may become a drop.
     drop_drag: Option<drop_action_ui::DropDrag>,
+    /// MeshBlend Pick Strips and the strip selection (#114).
+    strip_pick: crate::items::meshblend_strip_pick::StripPick,
     snapping: snapping::SnappingPreferences,
     /// Mesh Constraint's saved settings (MC-06), its popover's place while
     /// open, pinned (UIC-64) and entered (background_ui.rs).
@@ -1071,15 +1083,14 @@ struct Operandi {
     fold_serial: u64,
     recovery_warning: Option<String>,
     journal_blocked: bool,
-    /// The keys that fire in the current layout: `global_bindings` with
+    /// The keys that fire in the current layout: `global_keys.actions` with
     /// the layout's own keys on top (layout_keys.rs, LAY-20).
     bindings: BTreeMap<String, String>,
-    /// The global input map, as saved in input-map.json.
-    global_bindings: BTreeMap<String, String>,
+    /// The global input map, as saved in input-map.json: a key per
+    /// action, and extra keys (IM-32) such as the Items list's L.
+    global_keys: crate::input_devices::keymap_file::Keys,
     /// The layout keys `bindings` was last built with.
     layout_keys_applied: BTreeMap<String, String>,
-    /// The Input Map's draft of the current layout's keys.
-    layout_keys_draft: BTreeMap<String, String>,
     show_bindings: bool,
     input_map_ui: input_map_editor::State,
     lasso_style: lasso::Style,
@@ -1133,8 +1144,9 @@ struct Operandi {
     /// The locator the Shading panel's layer selection pointed at last
     /// frame: a change selects it (PD-Q02).
     layer_seen: Option<u64>,
-    /// The work-plane axis a Ctrl haul with Move/Transform locked to, once
-    /// the pointer has travelled far enough to pick it (HM-12).
+    /// The axis this press's drag locked to, once the pointer has travelled
+    /// far enough to pick it; reset per press. A Ctrl haul with
+    /// Move/Transform: the work-plane axis (HM-12).
     haul_axis: Option<DVec3>,
     /// Tab chords bound in the input map, taken out of egui's input so they
     /// don't move widget focus (SDV-02); `keyboard` runs them.
@@ -1151,8 +1163,10 @@ struct Operandi {
     /// above.
     scenes: scenes::OpenScenes,
     journaled: Option<Scene>,
-    /// A recovery journal write running in the background.
-    journal_job: Option<std::thread::JoinHandle<operandi_core::Result<Scene>>>,
+    /// A recovery journal write running in the background: the scene it
+    /// wrote, or `None` for the write of a scene closed meanwhile
+    /// (scenes.rs `close_active_scene`), whose file is gone again.
+    journal_job: Option<std::thread::JoinHandle<operandi_core::Result<Option<Scene>>>>,
     /// When the recovery journal last wrote (see `journal_when_due`).
     journal_written: Option<std::time::Instant>,
     /// A failed recovery copy or auto-save showed its dialog; later
@@ -1160,10 +1174,19 @@ struct Operandi {
     journal_error_shown: bool,
     autosave_error_shown: bool,
 }
+/// Half the size of the box Fit frames when there is nothing to frame: a
+/// 2 m box centred on the origin, (-1,-1,-1)..(1,1,1) (FE-01, #607).
+const EMPTY_FIT_HALF_SIZE: DVec3 = DVec3::splat(1.);
 /// Shortest gap between two crash-recovery journal writes, for every scene
 /// (Jason, 2026-11-09: 15 s; was 1 s, which meant ~800 MB a second while
 /// editing a 5-million-polygon scene).
 const JOURNAL_INTERVAL: std::time::Duration = std::time::Duration::from_secs(15);
+/// A journal write is followed by this many times its own length without
+/// one, so writing takes a tenth of the time at most. A scene of tens of
+/// millions of polygons is gigabytes and many seconds of every core to
+/// write; rewritten 15 s after each change, it kept the whole computer
+/// busy (a tester, 2026-12-05).
+const JOURNAL_REST: u32 = 9;
 impl Operandi {
     /// The per-frame journal step. Each write forces the file to disk, which
     /// takes ~100 ms on macOS; writing every frame of a drag made dragging
@@ -1191,14 +1214,20 @@ impl Operandi {
             }
             if let Some(last) = self.journal_written {
                 let since = last.elapsed();
-                if since < JOURNAL_INTERVAL {
-                    ctx.request_repaint_after(JOURNAL_INTERVAL - since);
+                let took = self
+                    .scenes
+                    .recovery
+                    .write_took
+                    .load(std::sync::atomic::Ordering::Relaxed);
+                let gap = journal_gap(std::time::Duration::from_millis(took));
+                if since < gap {
+                    ctx.request_repaint_after(gap - since);
                     return;
                 }
             }
         }
         if pending
-            && self.recovery.is_none()
+            && !self.recovery_asking()
             && self.recovery_warning.is_none()
             && !self.journal_blocked
         {
@@ -1208,8 +1237,15 @@ impl Operandi {
             // snapshot shares its meshes, so taking it is cheap.
             let scene = self.editor.scene.clone();
             let path = self.journal_path();
+            let gate = files::journal_gate::JournalGate::default();
+            self.scenes.journal_gate = gate.clone();
+            let took = self.scenes.recovery.write_took.clone();
             self.journal_job = Some(std::thread::spawn(move || {
-                persistence::save(&path, &scene).map(|()| scene)
+                let started = std::time::Instant::now();
+                let written = write_journal(&path, scene, &gate);
+                let ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+                took.store(ms, std::sync::atomic::Ordering::Relaxed);
+                written
             }));
             self.journal_written = Some(std::time::Instant::now());
             return;
@@ -1225,7 +1261,11 @@ impl Operandi {
             let result = job
                 .join()
                 .unwrap_or_else(|_| Err("the write stopped unexpectedly".into()));
-            let result = result.map(|scene| self.journaled = Some(scene));
+            let result = result.map(|scene| {
+                if let Some(scene) = scene {
+                    self.journaled = Some(scene);
+                }
+            });
             self.journal_result(result);
         }
     }
@@ -1242,7 +1282,11 @@ impl Operandi {
                         format!(
                             "The crash-recovery copy of this scene couldn't be written, so \
                              unsaved changes may be lost if Operandi quits unexpectedly. \
-                             Save the scene to keep your work.\n\n{e}\n\n\
+                             Save the scene to keep your work.\n\n\
+                             Operandi keeps trying in the background. If this comes back, \
+                             another program may be holding the file: often antivirus or a \
+                             sync tool (OneDrive, Dropbox), or a second Operandi window.\n\n\
+                             {e}\n\n\
                              This won't be shown again until a copy is written."
                         ),
                     );
@@ -1255,7 +1299,7 @@ impl Operandi {
         if self.allow_close {
             return;
         }
-        if self.recovery.is_some() || self.recovery_warning.is_some() || self.journal_blocked {
+        if self.recovery_asking() || self.recovery_warning.is_some() || self.journal_blocked {
             return;
         }
         if self.dirty() {
@@ -1264,14 +1308,15 @@ impl Operandi {
                 .as_ref()
                 .is_some_and(|j| same_document(j, &self.editor.scene))
             {
-                let result = persistence::save(&self.journal_path(), &self.editor.scene);
+                let path = self.journal_path();
+                let result = journal_parts::save(&path, &self.editor.scene, || true).map(|_| ());
                 if result.is_ok() {
                     self.journaled = Some(self.editor.scene.clone());
                 }
                 self.journal_result(result);
             }
         } else {
-            let _ = std::fs::remove_file(self.journal_path());
+            journal_parts::remove(&self.journal_path());
             self.journaled = None;
         }
     }
@@ -1299,7 +1344,7 @@ impl Operandi {
                 )
             })
             .unwrap_or_else(|| "GPU unavailable".into());
-        let bindings = input::load_bindings(&environment.paths().input_map());
+        let keys = input::load_keys(&environment.paths().input_map());
         let mut app = Self::with_environment(environment);
         app.click_to_start = true;
         app.native_panels = true;
@@ -1307,8 +1352,8 @@ impl Operandi {
         app.crash_prompt =
             bug_report::CrashPrompt::at_launch(&app.environment.paths().crashes(), &gpu);
         app.gpu = gpu;
-        app.global_bindings = bindings.clone();
-        app.bindings = bindings;
+        app.bindings = keys.actions.clone();
+        app.global_keys = keys;
         app.viewport_gpu = cc.wgpu_render_state.clone().map(gpu::ViewportGpu::new);
         if mcp::on_at_launch() {
             app.set_mcp(&cc.egui_ctx, true);
@@ -1460,12 +1505,42 @@ impl Operandi {
         Ok(())
     }
 
-    fn with_environment(environment: app_environment::AppEnvironment) -> Self {
-        // File > Export ▸ USD, scene.saveAs and the MCP bridge reach the
-        // USD writer through interchange (operandi-usd links OpenUSD only
-        // with the `usd` feature).
+    /// File > Export ▸ USD, scene.saveAs and the MCP bridge reach the USD
+    /// writer through interchange (operandi-usd links OpenUSD only with the
+    /// `usd` feature).
+    fn install_usd_interchange() {
         operandi_core::interchange::set_usd_exporter(operandi_usd::export);
         operandi_core::interchange::set_usd_importer(operandi_usd::import);
+    }
+    /// The upper sidebar's tabs at start-up.
+    fn upper_sidebar_tabs() -> panel_registry::PanelGroup {
+        panel_registry::PanelGroup::new(
+            "upper-sidebar-tabs",
+            &[
+                panel_registry::PanelKind::Items,
+                panel_registry::PanelKind::ShaderTree,
+                panel_registry::PanelKind::Groups,
+                // Last, so the other tabs keep their places (MO-10
+                // puts it beside the Items list; provisional).
+                panel_registry::PanelKind::MeshStack,
+            ],
+        )
+    }
+    /// The Preset Browser at start-up, its thumbnails in the temp folder.
+    fn start_preset_browser() -> Box<preset_browser::PresetBrowser> {
+        Box::new(preset_browser::PresetBrowser::new(
+            std::env::temp_dir().join("operandi-thumbs"),
+        ))
+    }
+    /// The lower sidebar's tabs at start-up.
+    fn lower_sidebar_tabs() -> panel_registry::PanelGroup {
+        panel_registry::PanelGroup::new(
+            "lower-sidebar-tabs",
+            &[panel_registry::PanelKind::Properties],
+        )
+    }
+    fn with_environment(environment: app_environment::AppEnvironment) -> Self {
+        Self::install_usd_interchange();
         Self {
             commands: command_handlers::registry(),
             kits: Default::default(),
@@ -1544,7 +1619,6 @@ impl Operandi {
             navigation: None,
             cursor_wrap: Default::default(),
             i2_gesture_ticket: None,
-            bindings_draft: BTreeMap::new(),
             rename_item: None,
             mesh_cleanup: None,
             cleanup_options: Default::default(),
@@ -1562,6 +1636,7 @@ impl Operandi {
             file_error: None,
             unify: None,
             usd_import: None,
+            obj_import: None,
             flip_it: None,
             report_bug: Default::default(),
             revealed_path: None,
@@ -1574,24 +1649,11 @@ impl Operandi {
             scene_focus_tab: None,
             visible_scene_lists: BTreeMap::new(),
             scene_available_height: 1.,
-            upper_frame: panel_registry::PanelGroup::new(
-                "upper-sidebar-tabs",
-                &[
-                    panel_registry::PanelKind::Items,
-                    panel_registry::PanelKind::ShaderTree,
-                    panel_registry::PanelKind::Groups,
-                    // Last, so the other tabs keep their places (MO-10
-                    // puts it beside the Items list; provisional).
-                    panel_registry::PanelKind::MeshStack,
-                ],
-            ),
+            upper_frame: Self::upper_sidebar_tabs(),
             shading: Default::default(),
             properties_tab: String::new(),
             properties_tab_rects: Vec::new(),
-            lower_frame: panel_registry::PanelGroup::new(
-                "lower-sidebar-tabs",
-                &[panel_registry::PanelKind::Properties],
-            ),
+            lower_frame: Self::lower_sidebar_tabs(),
             scene_rect: Rect::NOTHING,
             scene_rows: BTreeMap::new(),
             items_drawn_rows: Vec::new(),
@@ -1739,6 +1801,7 @@ impl Operandi {
             drop_action: Default::default(),
             item_list: Default::default(),
             drop_drag: None,
+            strip_pick: Default::default(),
             snapping: Default::default(),
             snapping_options: None,
             panel_popover: None,
@@ -1761,9 +1824,7 @@ impl Operandi {
             graph_window: Default::default(),
             window_pie: Default::default(),
             snaps_open: false,
-            preset_browser: Box::new(preset_browser::PresetBrowser::new(
-                std::env::temp_dir().join("operandi-thumbs"),
-            )),
+            preset_browser: Self::start_preset_browser(),
             snap_preset: None,
             planar: Default::default(),
             radius_feedback: None,
@@ -1825,9 +1886,8 @@ impl Operandi {
             recovery_warning: None,
             journal_blocked: false,
             bindings: input::default_bindings(),
-            global_bindings: input::default_bindings(),
+            global_keys: crate::input_devices::keymap_file::Keys::factory(),
             layout_keys_applied: BTreeMap::new(),
-            layout_keys_draft: BTreeMap::new(),
             show_bindings: false,
             input_map_ui: Default::default(),
             lasso_style: lasso::Style::default(),
@@ -1902,6 +1962,27 @@ impl Operandi {
     /// diagnosis first; if that copy fails, recovery writes stay off this
     /// session so nothing overwrites the original.
     fn read_recovery(&mut self) {
+        self.offer_recovery(files::recovery_read::RECOVERY_READ_MOST);
+    }
+    /// `read_recovery`, reading at launch only when the journals come to
+    /// `read_most` bytes at most.
+    fn offer_recovery(&mut self, read_most: u64) {
+        // Only journals no running copy of the app owns (recovery_owner.rs).
+        self.scenes
+            .owner
+            .claim(self.environment.paths().data_root());
+        let paths = scenes::orphan_journals(&self.environment, &mut self.scenes.owner);
+        // Big ones wait for the answer: reading a huge scene's journal took
+        // a launch minutes before its window showed (2026-12-05).
+        if files::recovery_read::bytes(&paths) > read_most {
+            self.scenes.recovery.found = paths;
+            return;
+        }
+        self.take_recovery(files::recovery_read::read(paths));
+    }
+    /// The journals as read: the scenes Recover Scene offers, and what to
+    /// say about the ones that couldn't be read.
+    fn take_recovery(&mut self, read: Vec<files::recovery_read::Journal>) {
         let mut scenes = Vec::new();
         let mut paths = Vec::new();
         let mut problems = Vec::new();
@@ -1909,8 +1990,8 @@ impl Operandi {
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_nanos())
             .unwrap_or(0);
-        for path in scenes::journal_files(&self.environment) {
-            match persistence::load(&path) {
+        for (path, scene) in read {
+            match scene {
                 Ok(scene) => {
                     scenes.push(scene);
                     paths.push(path);
@@ -1943,21 +2024,70 @@ impl Operandi {
         self.recovery = scenes.next();
         self.recovery_more = scenes.collect();
     }
+    /// Recover Scene's OK with journals not read yet: read them off the
+    /// frame, so the window stays live (`recovery_read_done`).
+    pub(crate) fn recover_unread(&mut self) {
+        let paths = std::mem::take(&mut self.scenes.recovery.found);
+        self.status = "Reading the recovery journal…".into();
+        self.scenes.recovery.reading = Some(files::recovery_read::Reading::start(paths));
+    }
+    /// The per-frame step while journals are read: once they are, the
+    /// scenes are recovered as Recover Scene's OK does (the answer was
+    /// given before the read).
+    pub(crate) fn recovery_read_done(&mut self) {
+        if !self
+            .scenes
+            .recovery
+            .reading
+            .as_ref()
+            .is_some_and(|job| job.finished())
+        {
+            return;
+        }
+        let Some(job) = self.scenes.recovery.reading.take() else {
+            return;
+        };
+        self.take_recovery(job.take());
+        if self.recovery.is_some() {
+            self.recover_journals();
+        } else {
+            self.status = "The recovery journal could not be read".into();
+        }
+    }
+    /// Whether Recover Scene is asking or reading (it owns the input).
+    pub(crate) fn recovery_asking(&self) -> bool {
+        self.recovery.is_some()
+            || !self.scenes.recovery.found.is_empty()
+            || self.scenes.recovery.reading.is_some()
+    }
     /// Recover Scene, OK: the first journal's scene replaces the new one
     /// and each further one opens in its own tab. The journals that were
-    /// read are replaced by the recovered tabs' own; the first is written
-    /// at once so the work is never only in memory.
+    /// read are replaced by the recovered tabs' own; the first stays on
+    /// disk as the open scene's, so the work is never only in memory.
     fn recover_journals(&mut self) {
         let Some(scene) = self.recovery.take() else {
             return;
         };
         let more = std::mem::take(&mut self.recovery_more);
         let first = self.journal_path();
-        for path in std::mem::take(&mut self.recovery_paths) {
+        // The journal the scene was read from becomes this scene's own:
+        // writing it out again took a huge scene minutes on the frame,
+        // straight after Recover Scene's OK.
+        // (Not with recovery writes off: a journal that couldn't be read
+        // or copied aside may be at that path.)
+        let mut paths = std::mem::take(&mut self.recovery_paths);
+        let kept = !self.journal_blocked
+            && !paths.is_empty()
+            && (paths[0] == first || journal_parts::rename(&paths[0], &first).is_ok());
+        if kept {
+            paths.remove(0);
+        }
+        for path in paths {
             if path != first {
-                let _ = std::fs::remove_file(path);
+                journal_parts::remove(&path);
             }
         }
+        self.journaled = kept.then(|| scene.clone());
         self.editor = Editor {
             scene,
             ..Default::default()
@@ -1973,7 +2103,9 @@ impl Operandi {
         self.clear_fields();
         self.status = "Recovered unsaved scene; Save As to preserve it".into();
         self.frame(false);
-        self.journal();
+        if !kept {
+            self.journal();
+        }
         if !more.is_empty() {
             let count = more.len() + 1;
             self.recover_extra_scenes(more);
@@ -1985,8 +2117,12 @@ impl Operandi {
     fn discard_journals(&mut self) {
         self.recovery = None;
         self.recovery_more.clear();
-        for path in std::mem::take(&mut self.recovery_paths) {
-            let _ = std::fs::remove_file(path);
+        let unread = std::mem::take(&mut self.scenes.recovery.found);
+        for path in std::mem::take(&mut self.recovery_paths)
+            .into_iter()
+            .chain(unread)
+        {
+            journal_parts::remove(&path);
         }
     }
     /// Recover Scene, Cancel: keeps every journal for the next launch. No
@@ -1996,6 +2132,7 @@ impl Operandi {
         self.recovery = None;
         self.recovery_more.clear();
         self.recovery_paths.clear();
+        self.scenes.recovery.found.clear();
         self.journal_blocked = true;
         self.status =
             "Recovery journal kept for the next launch; this session isn't journaled".into();
@@ -2095,7 +2232,25 @@ impl Operandi {
     /// when it was refused or failed. Use this instead of reading the status
     /// text to find out what happened.
     fn run_ok(&mut self, c: Command) -> bool {
+        let starting_uv_bend = match &c {
+            Command::Activate(Tool::Bend) => true,
+            Command::ActivatePreset(id) => id == operandi_core::tool_preset::BEND_ROW,
+            _ => false,
+        } && self.is_uv_view(self.active_view);
         let ok = self.run_ok_inner(c);
+        // Bend can preview its remembered angle as soon as it opens. Refit
+        // that starting preview here, before the view starts handling drags.
+        if ok
+            && starting_uv_bend
+            && self
+                .editor
+                .session
+                .live
+                .as_ref()
+                .is_some_and(|live| live.tool == Tool::Bend)
+        {
+            let _ = self.editor.dispatch(Command::UvToolSpace(Some(None)));
+        }
         // A refusal is the running line's outcome (Command History). The
         // click tools' "… off" ends aren't failures.
         if !ok && !self.status.ends_with(" off") {
@@ -2105,6 +2260,8 @@ impl Operandi {
     }
     fn run_ok_inner(&mut self, c: Command) -> bool {
         self.frame_action = true;
+        // #265: a Mesh Paint stroke's shown copies aren't part of the scene.
+        self.mesh_paint_set_aside();
         // A Camera view move still settling is the newest step.
         if matches!(c, Command::Undo | Command::Redo) {
             self.flush_camera_view();
@@ -2539,12 +2696,16 @@ impl Operandi {
             selected_uv_map: None,
             ..current.clone()
         };
-        self.editor = Editor {
+        let fresh = Editor {
             bevel_states: self.editor.bevel_states.clone(),
             bevel_state: self.editor.bevel_state.clone(),
             bevel_profile: self.editor.bevel_profile.clone(),
             ..Default::default()
         };
+        let old = std::mem::replace(&mut self.editor, fresh);
+        // What the scene this replaces left (Close Scene on the last
+        // scene) is freed off the UI thread (background_drop.rs).
+        files::background_drop::drop_in_background(old);
         self.editor
             .presets
             .set::<operandi_core::ConePreset>(cone_preset);
@@ -2588,7 +2749,8 @@ impl Operandi {
         }
         self.editor.next_item_id = self.editor.scene.next_id;
         self.apply_tool_defaults();
-        self.saved = self.editor.scene.clone();
+        let old_saved = std::mem::replace(&mut self.saved, self.editor.scene.clone());
+        files::background_drop::drop_in_background(old_saved);
         self.path = None;
         self.name = self
             .editor
@@ -2669,6 +2831,11 @@ impl Operandi {
             self.ask_usd_import(path);
             return;
         }
+        // So does OBJ (OI-01, files/obj_import_dialog.rs).
+        if files::obj_import_dialog::is_obj(&path) {
+            self.ask_obj_import(path, kit_import_ui::Destination::NewScene);
+            return;
+        }
         // A kit's file type asks its options and reads in the background
         // (kit_import_ui.rs).
         if kit_import_ui::kit_importer_for_path(&path).is_some() {
@@ -2676,7 +2843,12 @@ impl Operandi {
             return;
         }
         if interchange::is_importable(&path) {
-            self.import_interchange(path);
+            // A big model file reads behind the progress window.
+            if files::background_import::reads_in_background(&path) {
+                self.start_file_import(&path, kit_import_ui::Destination::NewScene);
+            } else {
+                self.import_interchange(path);
+            }
             return;
         }
         // A preset dropped on the app or picked in Open loads into the
@@ -2713,6 +2885,7 @@ impl Operandi {
         };
         self.saved = scene;
         self.remember_scene(&path);
+        self.editor.physics_load_cache(&path);
         self.path = Some(path);
         self.clear_fields();
         self.name = self
@@ -2762,8 +2935,9 @@ impl Operandi {
                 self.clear_fields();
                 self.saved = self.editor.scene.clone();
                 self.remember_scene(&path);
-                self.path = Some(path);
                 self.status = "Scene saved".into();
+                self.physics_after_save(&path);
+                self.path = Some(path);
                 #[cfg(feature = "painting")]
                 self.after_scene_save();
                 true
@@ -2911,7 +3085,7 @@ impl Operandi {
             }
         }
         if points.is_empty() {
-            self.status = "Nothing visible to frame".into();
+            self.frame_nothing(selection);
             return;
         }
         let lo = points
@@ -2922,19 +3096,42 @@ impl Operandi {
             .iter()
             .copied()
             .fold(DVec3::splat(f64::NEG_INFINITY), DVec3::max);
+        self.fit_view_to(lo, hi);
+    }
+    /// Fit with nothing to frame (#607). Shift+A with nothing selected
+    /// does what A does (FE-05); A with no visible geometry (an empty
+    /// scene, every mesh hidden; cameras and lights don't count) frames a
+    /// fixed box at the origin, keeping the view's rotation (FE-01..04).
+    fn frame_nothing(&mut self, selection: bool) {
+        if selection {
+            self.frame(false);
+            return;
+        }
+        self.fit_view_to(-EMPTY_FIT_HALF_SIZE, EMPTY_FIT_HALF_SIZE);
+    }
+    /// Frame's last step: centre the view on the box `lo`..`hi` and back
+    /// off until it fits.
+    fn fit_view_to(&mut self, lo: DVec3, hi: DVec3) {
         self.camera.target = (lo + hi) * 0.5;
         let r = self.viewport_rect;
-        let (w, h) = if r.is_finite() && r.is_positive() {
-            (r.width(), r.height())
+        // FK-2: in Camera view the box fits the render picture, at the
+        // camera's own lens, rather than the whole view.
+        let picture = (self.camera.through && r.is_finite() && r.is_positive())
+            .then(|| self.camera_view_picture(r))
+            .flatten();
+        let fit = picture.unwrap_or(r);
+        let (w, h) = if fit.is_finite() && fit.is_positive() {
+            (fit.width(), fit.height())
         } else {
             (1., 1.)
         };
         // fit_distance assumes the default lens; a view whose lens kept its
-        // world scale through Maximise frames the same way.
-        let lens = if self.camera.looks_through() {
-            1.
-        } else {
-            self.camera.lens / camera::DEFAULT_LENS
+        // world scale through Maximise frames the same way. Camera view's
+        // lens spans the whole view, the picture only part of it.
+        let lens = match picture {
+            Some(p) => self.camera.lens * f64::from(r.height() / p.height()) / camera::DEFAULT_LENS,
+            None if self.camera.looks_through() => 1.,
+            None => self.camera.lens / camera::DEFAULT_LENS,
         };
         self.camera.distance = self
             .units_preferences
@@ -2942,6 +3139,9 @@ impl Operandi {
             * lens;
         // A framed view is back at a normal distance: the fixed near clip.
         self.camera.near_depth = f64::INFINITY;
+        if picture.is_some() {
+            self.write_framed_camera();
+        }
     }
     fn shortcut(&self, name: &str) -> String {
         self.bindings
@@ -2972,6 +3172,7 @@ impl Operandi {
             (self.import_job.is_some(), "import progress"),
             (self.import_ready.is_some(), "import options"),
             (self.usd_import.is_some(), "USD import options"),
+            (self.obj_import.is_some(), "OBJ import options"),
             (self.import_message.is_some(), "import message"),
             (self.file_dialog.is_some(), "file dialog"),
             (self.project_dialog.is_some(), "project dialog"),
@@ -2989,7 +3190,7 @@ impl Operandi {
                 self.preferences_ui.confirm_reset,
                 "Reset Preferences question",
             ),
-            (self.recovery.is_some(), "auto-save recovery question"),
+            (self.recovery_asking(), "auto-save recovery question"),
             (
                 self.recovery_warning.is_some(),
                 "auto-save recovery warning",
@@ -3055,11 +3256,23 @@ impl Operandi {
         self.cancel_dot_drag(ctx);
         // Keys and hints follow the current layout's key context (LAY-20).
         self.sync_layout_keys();
+        // G13: follow the custom modifier keys held down.
+        // The Input Map records with its draft's modifiers.
+        crate::input_devices::custom_modifiers::set_designated(if self.show_bindings {
+            &self.input_map_ui.modifiers_draft
+        } else {
+            &self.global_keys.modifiers
+        });
+        ctx.input(|i| crate::input_devices::custom_modifiers::note_events(&i.events));
         // UIC-51: a Tab taken from a numeric field moves focus before
         // anything draws, so the old field accepts and the new one opens.
         numeric_tab::begin_pass(ctx);
         self.release_idle_field_over_view(ctx);
+        self.accept_item_field_on_press(ctx);
         self.drop_key_in_tool_field(ctx);
+        #[cfg(feature = "painting")]
+        self.drop_paint_keys(ctx);
+        self.drop_uv_brush_keys(ctx);
         self.frame_status = self.status.clone();
         self.frame_action = false;
         self.menu_owned_input = native_menu::tracking()
@@ -3115,6 +3328,12 @@ impl Operandi {
         });
         self.held_tab.extend(held);
     }
+    fn finish_keyboard_input(&mut self, ctx: &Context) {
+        self.keyboard(ctx);
+        // Shortcuts can activate another tool, so settle the UV brush after them.
+        self.keep_uv_brush_exclusive();
+    }
+
     fn keyboard(&mut self, ctx: &Context) {
         // MN-02: a held tool key's release, before anything can return.
         self.key_hold_frame(ctx);
@@ -3322,61 +3541,9 @@ impl Operandi {
         let mut command_keys: Vec<(String, Key)> = Vec::new();
         let mut conflict = false;
         let mut missing_physical = false;
+        let scope = self.key_scope(ctx);
+        use input_devices::key_dispatch::KeyPress;
         let mut numbers = self.native_numbers.iter();
-        let focus = Id::new("scene-list-focus");
-        if self
-            .scene_focus_tab
-            .is_some_and(|kind| !self.visible_scene_lists.contains_key(&kind))
-        {
-            ctx.memory_mut(|m| m.surrender_focus(focus));
-            self.scene_focus_tab = None;
-        }
-        let scene_focused = ctx.memory(|m| m.has_focus(focus));
-        let scene_hovered = ctx
-            .pointer_hover_pos()
-            .is_some_and(|p| self.scene_rect.contains(p));
-        let viewport_hovered = ctx
-            .pointer_hover_pos()
-            .is_some_and(|p| self.viewport_rect.contains(p));
-        // View shortcuts (Maximise, Frame All, view type, shading, zoom...)
-        // act on the view under the pointer, whichever is active (UIC-70).
-        let pointer_over_view = self.pointer_over_a_view(ctx);
-        // MN-08.2: the pointer picks the panel, not the keyboard focus.
-        let hovered_panel = (!pointer_over_view)
-            .then(|| ctx.pointer_hover_pos().and_then(|p| self.dock_panel_at(p)))
-            .flatten();
-        self.panel_target = hovered_panel;
-        let hovered_view = self.view_under_pointer(ctx);
-        // Delete / Backspace over a view delete the selection of the
-        // selection mode, with the points left unused
-        // (input::viewport_delete_action; Jason, 2026-11-21). The pointer
-        // picks the target (MN-08.2): a Shader Tree showing beside the view
-        // no longer turns the keys off there (bug 2026-11-21, from the
-        // docking change of 2026-11-19). With a list focused they delete
-        // that list's rows, as before.
-        let mode = self.editor.scene.selection.mode;
-        let viewport_delete = !scene_focused && pointer_over_view;
-        self.corner.target = Some(hovered_view);
-        self.corner.target_pointer = ctx.pointer_hover_pos().filter(|_| pointer_over_view);
-        // SS-U03: on the factory map, viewport Escape drops armed or live Smooth
-        // Shift/Thicken like Q through the default Drop Cube assignment. It is a
-        // fallback only: if any other action is bound to the key (available,
-        // filtered out or conflicting) or Drop Cube is unbound/rebound, the
-        // existing resolution below is left unchanged.
-        let smooth_shift_default_drop = (viewport_hovered
-            && self
-                .editor
-                .session
-                .live
-                .as_ref()
-                .is_some_and(|l| l.tool.is_smooth_shift()))
-        .then(|| {
-            input::ACTIONS.iter().find(|&&(action, chord)| {
-                action == "Drop Cube" && self.bindings.get(action).is_some_and(|b| b == chord)
-            })
-        })
-        .flatten();
-        let escape_drops_tool = self.escape_drops_tool();
         ctx.input(|i| {
             for event in i.events.iter().chain(&held_tab) {
                 if let Event::Key {
@@ -3387,90 +3554,23 @@ impl Operandi {
                     ..
                 } = event
                 {
-                    let digit = if *key == Key::Period {
-                        Some(10)
-                    } else {
-                        key.name().parse::<u8>().ok().filter(|&d| d <= 9)
-                    };
-                    let location = digit.and_then(|digit| {
-                        numbers
-                            .find(|n| n.digit == digit && n.pressed)
-                            .map(|n| n.keypad)
-                    });
+                    let digit = input::physical_digit(*key);
+                    let location = input::key_location(
+                        digit,
+                        digit.and_then(|digit| {
+                            numbers
+                                .find(|n| n.digit == digit && n.pressed)
+                                .map(|n| n.keypad)
+                        }),
+                    );
                     missing_physical |= digit.is_some() && location.is_none();
-                    let mut event_commands = Vec::new();
-                    for (action, binding) in &self.bindings {
-                        if (action != "Drop Cube"
-                            || self
-                                .editor
-                                .session.live
-                                .as_ref()
-                                .is_some_and(|live| live.tool == Tool::Box))
-                            && input::available(
-                                action,
-                                self.editor.scene.selection.mode,
-                                (self.editor_tool_active()
-                                    // UIC-306: Grow/Shrink re-target a live
-                                    // transform tool between drags.
-                                    && !(input::keeps_transform(action)
-                                        && self.editor.selection_keeps_tool()
-                                        && !self.pointer_held))
-                                    || self.edge_click.is_some()
-                                    || self.vertex_weld,
-                            )
-                            && !pie_menu::is_pie(action)
-                            && action != mini_properties::ACTION
-                            && !image_viewer_ui::is_viewer_action(action)
-                            && (action != "Tool Properties"
-                                || (!scene_focused
-                                    && self
-                                        .editor
-                                        .session.live
-                                        .as_ref()
-                                        .is_some_and(|l| l.tool.is_smooth_shift())))
-                            && (!action.starts_with("Delete Item")
-                                || scene_focused
-                                || viewport_delete)
-                            // SC-080 / UIC-70: Esc drops the selection of
-                            // the view under the pointer, not a panel's.
-                            && (action != "Drop Selection" || pointer_over_view)
-                            && (action != "New Mesh" || scene_hovered)
-                            && (!action.ends_with(" View") || pointer_over_view)
-                            && (!viewport_buttons::pointer_view_action(action)
-                                || pointer_over_view
-                                // MN-08: Maximise over any docked panel.
-                                || (viewport_buttons::is_maximize(action)
-                                    && hovered_panel.is_some()))
-                            && (digit.is_none() || location == Some(binding.contains("Numpad")))
-                            && input::matches_chord(binding, *key, *modifiers)
-                        {
-                            event_commands.push(
-                                if viewport_delete && action.starts_with("Delete Item") {
-                                    input::viewport_delete_action(mode).to_owned()
-                                } else {
-                                    action.clone()
-                                },
-                            );
-                        }
-                    }
-                    if let Some(&(action, chord)) = smooth_shift_default_drop
-                        && input::matches_chord(chord, *key, *modifiers)
-                        && !self.bindings.iter().any(|(other, binding)| {
-                            other != action && input::matches_chord(binding, *key, *modifiers)
-                        })
-                    {
-                        event_commands.push(action.to_owned());
-                    }
-                    // UIC-24 / UIC-66: Esc over a view drops any tool,
-                    // like Q, when nothing else in the map takes it.
-                    if event_commands.is_empty()
-                        && *key == Key::Escape
-                        && modifiers.is_none()
-                        && pointer_over_view
-                        && escape_drops_tool
-                    {
-                        event_commands.push("Drop".to_owned());
-                    }
+                    let press = KeyPress {
+                        key: *key,
+                        modifiers: *modifiers,
+                        digit: digit.is_some(),
+                        location,
+                    };
+                    let event_commands = self.key_event_commands(&scope, press);
                     conflict |= event_commands.len() > 1;
                     if event_commands.len() == 1 {
                         command_keys.push((event_commands[0].clone(), *key));
@@ -3525,8 +3625,8 @@ impl Operandi {
             }
         }
         for c in commands {
-            if pointer_over_view && viewport_buttons::hovered_view_action(&c) {
-                self.activate_view(hovered_view);
+            if scope.pointer_over_view && viewport_buttons::hovered_view_action(&c) {
+                self.activate_view(scope.hovered_view);
             }
             let before = self.editor.session.active_task();
             self.execute_from(operandi_core::Source::Key, &c);
@@ -3759,6 +3859,8 @@ impl Operandi {
         self.anim_frame(ctx);
         // A running script's calls and the Script Console (python_ui.rs).
         self.python_frame(ctx);
+        // Alt+Tab / Alt+Shift+Tab presses the raw-input hook kept.
+        self.tool_set_cycle_keys(ctx);
         self.toolbar(ctx);
         self.timeline_panel(ctx);
         // The workbench row along the top, when shown (LAY-82).
@@ -3835,6 +3937,7 @@ impl Operandi {
         self.file_error_dialog(ctx);
         self.unify_dialog(ctx);
         self.usd_import_dialog(ctx);
+        self.obj_import_dialog(ctx);
         self.flip_it_dialog(ctx);
         self.report_bug_frame(ctx);
         self.update_check_dialogs(ctx);
@@ -3863,11 +3966,21 @@ impl Operandi {
         self.preferences_window(ctx);
         self.reset_preferences_dialog(ctx);
         self.watch_gpu_memory();
+        self.wake_for_gpu_memory(ctx);
         self.layout_cursor(ctx);
         self.pie_window(ctx);
         self.workbench_frame_end(ctx);
         self.history_frame(ctx, false);
         self.help_mode_after_compose(ctx);
+        // What this frame opened of a Static Mesh to build or read it goes
+        // back to its packed form (static_mesh.rs, HS-11). Undo steps share
+        // the item list, so the copies a read opened are shed from all of
+        // them first; packing through the shared list would copy it and
+        // leave the steps holding the open meshes.
+        self.editor.shed_open_copies();
+        self.editor.scene.pack_static();
+        // Big meshes' picking parts, built ahead while nothing changes.
+        self.warm_picking(ctx);
     }
 }
 impl Operandi {
@@ -3880,7 +3993,7 @@ impl Operandi {
     fn sync_window_title(&mut self, ctx: &Context) {
         let title = format!(
             "{}{} — {}{}{}",
-            self.environment.title(),
+            bug_report::titled(self.environment.title()),
             self.project
                 .as_ref()
                 .map(|p| format!(" — {}", p.name()))
@@ -3908,6 +4021,10 @@ impl eframe::App for Operandi {
         // for the drag to end).
         self.persist_layout_on_exit();
         self.autosave_quit();
+        // Last, with everything saved: the scenes need not be freed one
+        // polygon at a time (background_drop.rs, review B5).
+        self.forget_scenes_on_quit();
+        files::out_of_memory::disarm();
     }
     fn raw_input_hook(&mut self, ctx: &Context, input: &mut RawInput) {
         self.input_preferences.options.adjust_input(input);
@@ -3918,6 +4035,8 @@ impl eframe::App for Operandi {
         numeric_tab::take_tab(ctx, input);
         // Ctrl+Tab / Ctrl+Shift+Tab page the tool tabs (tool_tab_cycle.rs).
         self.take_tool_tab_keys(ctx, input);
+        // Alt+Tab / Alt+Shift+Tab switch tool sets (tool_set_cycle.rs).
+        self.take_tool_set_keys(ctx, input);
         self.hold_bound_tab(ctx, input);
         // The drag benchmark's scripted pointer events.
         if let Some(bench) = &mut self.drag_bench {
@@ -3980,6 +4099,7 @@ impl eframe::App for Operandi {
         // Selection Fill Opacity / Selection Style for every view's drawing.
         theme::set_selection_fill(self.selection_preferences.fill_percent());
         self.sync_tag_shader_selection();
+        self.strip_pick.sync(&self.editor.scene);
         self.take_picker_color_units();
         self.poll_import();
         self.poll_choice(ctx);
@@ -4005,7 +4125,7 @@ impl eframe::App for Operandi {
         }
         self.remember_action_context();
         self.settle_topology_pen();
-        self.keep_awake_while_rendering();
+        self.apply_render_preferences();
         let dropped: Vec<_> = ctx.input(|i| {
             i.raw
                 .dropped_files
@@ -4052,6 +4172,8 @@ impl eframe::App for Operandi {
         }
         self.keep_utility_exclusive();
         self.keep_sculpt_exclusive();
+        #[cfg(feature = "painting")]
+        self.keep_paint_exclusive();
         self.keep_draw_valid();
         self.sync_symmetry_notice();
         // What the last Reset or Freeze skipped (locked items, animated
@@ -4059,7 +4181,11 @@ impl eframe::App for Operandi {
         if let Some(note) = self.editor.transform_note.take() {
             self.status = note;
         }
-        self.keyboard(ctx);
+        // The meshes a several-mesh tool left as they were, and why.
+        if let Some(note) = self.editor.skipped_meshes_note.take() {
+            self.status = note;
+        }
+        self.finish_keyboard_input(ctx);
         native_menu::sync(
             self.menu_model(ctx),
             input::preferences_key_equivalent(
@@ -4073,12 +4199,39 @@ impl eframe::App for Operandi {
         identity_audit::capture(self, ctx);
         self.sync_window_title(ctx);
         log_ring::note_status(&self.status);
+        follow_input(ctx);
         self.end_frame(ctx);
         // After the first frame, so the window is up before any prompt.
         self.launch_update_check(ctx);
+        graphics::memory_readout::note_start();
         bug_report::test_crash_after_first_frame();
     }
 }
+/// A frame that had a click, a key or typed text asks for one more.
+/// Much of what input does lands after the panels that show it were drawn
+/// (shortcuts run in `keyboard` after `compose`, a viewport click changes
+/// the selection after the item list drew), and an idle app draws only on
+/// input: without the extra frame a click showed only on the next mouse
+/// move, a small delay on every click (Leo, 2026-12-01). The next frame
+/// has no input, so the app comes to rest after it.
+pub(crate) fn follow_input(ctx: &Context) {
+    let acted = ctx.input(|i| {
+        i.events.iter().any(|e| {
+            matches!(
+                e,
+                Event::PointerButton { .. }
+                    | Event::Key { .. }
+                    | Event::Text(_)
+                    | Event::Paste(_)
+                    | Event::MouseWheel { .. }
+            )
+        })
+    });
+    if acted {
+        ctx.request_repaint();
+    }
+}
+
 /// Scene equality for unsaved-changes and recovery checks, which run
 /// several times a frame. A mesh counts as unchanged only when it is the
 /// same shared allocation: comparing a large mesh's contents polygon by
@@ -4138,11 +4291,33 @@ fn command_line_words(raw: impl Iterator<Item = std::ffi::OsString>) -> Vec<Stri
     raw.map(|a| a.to_string_lossy().into_owned()).collect()
 }
 
+/// The app's memory allocator on Windows. The system's own slows to a
+/// crawl once a scene holds tens of millions of small blocks (a huge
+/// mesh keeps one or more per polygon): a tester's 47-million-triangle
+/// OBJ took ten minutes to become usable (2026-12-05). Measured on
+/// Windows with a 25-million-triangle file: import 44 s -> 18 s, building
+/// the parts for the card 255 s -> 23 s, closing the scene 19 s -> 2 s,
+/// an orbit frame 61 ms -> 41 ms. macOS and Linux keep the system's (no
+/// such cliff there). Each is wrapped so that running out of memory
+/// leaves a note the next launch reports (files/out_of_memory.rs).
+#[cfg(target_os = "windows")]
+#[global_allocator]
+static GLOBAL: files::out_of_memory::Watched<mimalloc::MiMalloc> =
+    files::out_of_memory::Watched(mimalloc::MiMalloc);
+#[cfg(not(target_os = "windows"))]
+#[global_allocator]
+static GLOBAL: files::out_of_memory::Watched<std::alloc::System> =
+    files::out_of_memory::Watched(std::alloc::System);
+
 fn main() -> eframe::Result {
     let environment = app_environment::AppEnvironment::capture();
     // Crash files go to <data folder>/crashes (OPERANDI_DEV_DATA for QA apps).
     bug_report::install_panic_hook(environment.paths().crashes());
-    operandi_python::setup_meshops(environment.paths().data_root(), true);
+    // Last run's out-of-memory note becomes a crash file for the prompt.
+    files::out_of_memory::arm(&environment.paths().crashes());
+    // Kits' min_operandi is checked against this app's version.
+    operandi_core::kit_manifest::set_operandi_version(env!("CARGO_PKG_VERSION"));
+    operandi_python::setup_meshops(environment.paths().data_root());
     // Bulk thumbnail re-render (PB-114 look change): no window opens.
     let args = command_line_words(std::env::args_os().skip(1));
     if args.first().map(String::as_str) == Some("--rerender-thumbnails") {
@@ -4263,3 +4438,22 @@ mod bevel_gizmo_tests;
 mod handle_arrow_tests;
 #[cfg(test)]
 mod tests;
+
+/// The shortest gap from the start of one journal write to the next,
+/// after a write that took `took`: `JOURNAL_INTERVAL`, or the write and
+/// its rest (`JOURNAL_REST`) where that is longer.
+fn journal_gap(took: std::time::Duration) -> std::time::Duration {
+    JOURNAL_INTERVAL.max(took * (JOURNAL_REST + 1))
+}
+
+/// The recovery journal write's thread (`journal_when_due`): encode, then
+/// write unless quit abandoned it meanwhile (journal_gate.rs), which
+/// returns `None` like the write of a closed scene.
+fn write_journal(
+    path: &std::path::Path,
+    scene: Scene,
+    gate: &files::journal_gate::JournalGate,
+) -> operandi_core::Result<Option<Scene>> {
+    let written = journal_parts::save(path, &scene, || gate.start_writing())?;
+    Ok(written.map(|_| scene))
+}

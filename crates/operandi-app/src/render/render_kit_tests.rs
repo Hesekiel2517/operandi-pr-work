@@ -1,17 +1,24 @@
 //! Renderer kits slice A in the app: the Renderer choice's command, and a
 //! render through a kit's helper (a shell script standing in for one).
 use crate::Operandi;
+#[cfg(unix)]
 use crate::render_ui::RenderOverrides;
 use crate::tests::{box_app, draw};
 use eframe::egui::{self, Vec2};
-use operandi_core::kit_render::{self, KitRenderer};
+#[cfg(unix)]
+use operandi_core::kit_render;
+#[cfg(unix)]
+use operandi_core::kit_render::KitRenderer;
+#[cfg(unix)]
 use std::path::{Path, PathBuf};
+#[cfg(unix)]
 use std::time::Duration;
 
 /// The kit renderer table is one per process: tests that fill it take
 /// turns.
 pub(crate) static TABLE: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
+#[cfg(unix)]
 fn folder(tag: &str) -> PathBuf {
     let dir =
         std::env::temp_dir().join(format!("operandi-render-kit-{tag}-{}", std::process::id()));
@@ -22,6 +29,7 @@ fn folder(tag: &str) -> PathBuf {
 
 /// A kit renderer whose helper copies `picture` (an 8 × 6 PNG with a red
 /// left half) to combined.png, reporting as it goes.
+#[cfg(unix)]
 fn stand_in(dir: &Path) -> KitRenderer {
     let kit = dir.join("kit");
     std::fs::create_dir_all(&kit).unwrap();
@@ -59,6 +67,8 @@ fn stand_in(dir: &Path) -> KitRenderer {
         timeout: Duration::from_secs(60),
         cancel_grace: Duration::from_secs(2),
         cache_dir: dir.join("cache"),
+        env: Vec::new(),
+        live: false,
     }
 }
 
@@ -72,6 +82,7 @@ fn app() -> (Operandi, egui::Context) {
     (a, ctx)
 }
 
+#[cfg(unix)]
 fn wait(a: &mut Operandi, ctx: &egui::Context) {
     for _ in 0..12_000 {
         if !a.render.busy() {

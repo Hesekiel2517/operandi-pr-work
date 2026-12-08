@@ -16,8 +16,9 @@ use crate::mesh_stack_builtin::{check, choice, count, finite, xyz};
 use crate::meshop_types::{Field, FieldKind, OpContext, OpDef, Typed, TypedOp};
 use crate::teapot::TeapotParameters;
 use crate::{
-    CapsuleEnds, CapsuleParameters, ConeCap, ConeParameters, CubeShape, CylinderCap, CylinderShape,
-    EllipsoidParameters, Mesh, PolygonRepresentation, Result, SphereShape, TorusParameters,
+    CapsuleEnds, CapsuleParameters, ConeCap, ConeParameters, CubeRounding, CubeShape, CylinderCap,
+    CylinderShape, EllipsoidParameters, Mesh, PolygonRepresentation, PrimitiveCommon, Result,
+    SphereShape, TorusParameters,
 };
 use crate::{FalloffSample, FalloffSpacing, ShapeFalloff};
 use glam::DVec3;
@@ -153,6 +154,29 @@ fn as_weight(w: &Weigher) -> crate::primitive_shapes::Weight<'_> {
     w.as_deref().map(|f| f as &dyn Fn(DVec3) -> f64)
 }
 
+/// The op's Flip Plane, Distortion Compensation and Gaps as the shapes
+/// take them (Gaps saved as a fraction, shown in percent).
+fn common_of(flip_plane: bool, compensation: bool, gaps: f64) -> Result<PrimitiveCommon> {
+    finite(&[gaps], "Gaps")?;
+    let common = PrimitiveCommon {
+        flip_plane,
+        uv_compensation: compensation,
+        uv_gaps: gaps * 100.,
+    };
+    common.validate()?;
+    Ok(common)
+}
+macro_rules! common_options {
+    ($($op:ty),*) => {$(
+        impl $op {
+            fn common(&self) -> Result<PrimitiveCommon> {
+                common_of(self.flip_plane, self.compensation, self.gaps)
+            }
+        }
+    )*};
+}
+common_options!(CubeOp, SphereOp, CylinderOp, CapsuleOp, TorusOp);
+
 // ---- Cube ----
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -176,10 +200,31 @@ pub struct CubeOp {
     pub segments_y: u32,
     #[serde(rename = "segmentsZ")]
     pub segments_z: u32,
-    /// The spine a falloff shapes the cube along.
+    /// Rounding (RC-01). Older scenes have none: a plain box.
+    #[serde(default)]
+    pub radius: f64,
+    #[serde(rename = "segmentsR", default = "rounding_segments")]
+    pub segments_r: u32,
+    #[serde(default = "sharp_on")]
+    pub sharp: bool,
+    #[serde(default)]
+    pub bulge: f64,
+    /// The rounding axis, and the spine a falloff shapes the cube along.
     pub axis: u32,
     #[serde(rename = "makeUVs")]
     pub make_uvs: bool,
+    /// Flip Plane, Distortion Compensation and Gaps (PR-02..04). Older
+    /// scenes have none: off, off, 0.
+    #[serde(rename = "flipPlane", default)]
+    pub flip_plane: bool,
+    #[serde(default)]
+    pub compensation: bool,
+    /// Fraction (0.1 = 10%), as the Cone's.
+    #[serde(default)]
+    pub gaps: f64,
+    /// Patch (PR-05): subdivision polygons.
+    #[serde(default)]
+    pub patch: bool,
     /// What the op's falloff does (#15); see [`OpFalloff`].
     #[serde(rename = "falloffScale")]
     pub falloff_scale: f64,
@@ -209,7 +254,15 @@ impl CubeOp {
             position: vec3(self.cen_x, self.cen_y, self.cen_z, "Position")?,
             size: vec3(self.size_x, self.size_y, self.size_z, "Size")?,
             segments: [self.segments_x, self.segments_y, self.segments_z],
+            rounding: CubeRounding {
+                radius: self.radius,
+                segments: self.segments_r,
+                sharp: self.sharp,
+                bulge: self.bulge,
+            },
             make_uvs: self.make_uvs,
+            common: self.common()?,
+            patch: self.patch,
             axis: axis_of(self.axis)?,
             falloff: self.drive()?,
         })
@@ -221,9 +274,12 @@ impl From<&CubeShape> for CubeOp {
             position: p,
             size,
             segments: [sx, sy, sz],
+            rounding,
             make_uvs,
             axis,
             falloff,
+            common,
+            patch,
         } = *s;
         Self {
             cen_x: p.x,
@@ -235,8 +291,16 @@ impl From<&CubeShape> for CubeOp {
             segments_x: sx,
             segments_y: sy,
             segments_z: sz,
+            radius: rounding.radius,
+            segments_r: rounding.segments,
+            sharp: rounding.sharp,
+            bulge: rounding.bulge,
             axis: axis as u32,
             make_uvs,
+            flip_plane: common.flip_plane,
+            compensation: common.uv_compensation,
+            gaps: common.uv_gaps / 100.,
+            patch,
             falloff_scale: falloff.scale,
             falloff_offset_x: falloff.offset.x,
             falloff_offset_y: falloff.offset.y,
@@ -247,6 +311,12 @@ impl From<&CubeShape> for CubeOp {
             falloff: None,
         }
     }
+}
+fn rounding_segments() -> u32 {
+    CubeRounding::default().segments
+}
+fn sharp_on() -> bool {
+    CubeRounding::default().sharp
 }
 impl Default for CubeOp {
     fn default() -> Self {
@@ -282,12 +352,21 @@ pub struct SphereOp {
     pub sides: u32,
     pub segments: u32,
     pub axis: u32,
-    /// Sphere Mode: 0 Globe, 1 Tessellated.
+    /// Sphere Mode: 0 Globe, 1 Tessellated, 2 Quad Ball.
     pub method: u32,
-    /// Tessellated's Subdivision Level.
+    /// Tessellated's and Quad Ball's Subdivision Level.
     pub level: u32,
     #[serde(rename = "makeUVs")]
     pub make_uvs: bool,
+    /// Flip Plane, Distortion Compensation and Gaps (PR-02..04). Older
+    /// scenes have none: off, off, 0.
+    #[serde(rename = "flipPlane", default)]
+    pub flip_plane: bool,
+    #[serde(default)]
+    pub compensation: bool,
+    /// Fraction (0.1 = 10%), as the Cone's.
+    #[serde(default)]
+    pub gaps: f64,
     /// What the op's falloff does (#15); see [`OpFalloff`].
     #[serde(rename = "falloffScale")]
     pub falloff_scale: f64,
@@ -313,8 +392,8 @@ pub struct SphereOp {
 }
 impl SphereOp {
     pub fn shape(&self) -> Result<SphereShape> {
-        if self.method > 1 {
-            return Err("Sphere Mode must be 0 (Globe) or 1 (Tessellated)".into());
+        if self.method > 2 {
+            return Err("Sphere Mode must be 0 (Globe), 1 (Tessellated) or 2 (Quad Ball)".into());
         }
         Ok(SphereShape {
             position: vec3(self.cen_x, self.cen_y, self.cen_z, "Position")?,
@@ -322,8 +401,10 @@ impl SphereOp {
             sides: self.sides,
             segments: self.segments,
             axis: axis_of(self.axis)?,
-            level: (self.method == 1).then_some(self.level),
+            level: (self.method > 0).then_some(self.level),
+            quad_ball: self.method == 2,
             make_uvs: self.make_uvs,
+            common: self.common()?,
             falloff: self.drive()?,
         })
     }
@@ -337,8 +418,10 @@ impl From<&SphereShape> for SphereOp {
             segments,
             axis,
             level,
+            quad_ball,
             make_uvs,
             falloff,
+            common,
         } = *s;
         Self {
             cen_x: p.x,
@@ -350,9 +433,16 @@ impl From<&SphereShape> for SphereOp {
             sides,
             segments,
             axis: axis as u32,
-            method: u32::from(level.is_some()),
+            method: match (level, quad_ball) {
+                (None, _) => 0,
+                (Some(_), false) => 1,
+                (Some(_), true) => 2,
+            },
             level: level.unwrap_or(0),
             make_uvs,
+            flip_plane: common.flip_plane,
+            compensation: common.uv_compensation,
+            gaps: common.uv_gaps / 100.,
             falloff_scale: falloff.scale,
             falloff_offset_x: falloff.offset.x,
             falloff_offset_y: falloff.offset.y,
@@ -403,6 +493,18 @@ pub struct CylinderOp {
     pub cap_bottom: u32,
     #[serde(rename = "makeUVs")]
     pub make_uvs: bool,
+    /// Flip Plane, Distortion Compensation and Gaps (PR-02..04). Older
+    /// scenes have none: off, off, 0.
+    #[serde(rename = "flipPlane", default)]
+    pub flip_plane: bool,
+    #[serde(default)]
+    pub compensation: bool,
+    /// Fraction (0.1 = 10%), as the Cone's.
+    #[serde(default)]
+    pub gaps: f64,
+    /// Bulge (PR-06): squarer or pointier rings.
+    #[serde(default)]
+    pub bulge: f64,
     /// What the op's falloff does (#15); see [`OpFalloff`].
     #[serde(rename = "falloffScale")]
     pub falloff_scale: f64,
@@ -439,6 +541,8 @@ impl CylinderOp {
                 pick(&CylinderCap::ALL, self.cap_top, "Cap Top")?,
             ],
             make_uvs: self.make_uvs,
+            common: self.common()?,
+            bulge: self.bulge,
             falloff: self.drive()?,
         })
     }
@@ -454,6 +558,8 @@ impl From<&CylinderShape> for CylinderOp {
             caps: [bottom, top],
             make_uvs,
             falloff,
+            common,
+            bulge,
         } = *s;
         Self {
             cen_x: p.x,
@@ -468,6 +574,10 @@ impl From<&CylinderShape> for CylinderOp {
             cap_top: index_of(&CylinderCap::ALL, &top),
             cap_bottom: index_of(&CylinderCap::ALL, &bottom),
             make_uvs,
+            flip_plane: common.flip_plane,
+            compensation: common.uv_compensation,
+            gaps: common.uv_gaps / 100.,
+            bulge,
             falloff_scale: falloff.scale,
             falloff_offset_x: falloff.offset.x,
             falloff_offset_y: falloff.offset.y,
@@ -528,6 +638,12 @@ pub struct ConeOp {
     /// The UV map to write; empty = the primitive map.
     #[serde(rename = "uvMap")]
     pub uv_map: String,
+    /// Flip Plane (LO-02); older scenes have none: off.
+    #[serde(rename = "flipPlane", default)]
+    pub flip_plane: bool,
+    /// Bulge (LO-01); older scenes have none: 0, round.
+    #[serde(default)]
+    pub bulge: f64,
     /// What the op's falloff does (#35, as #15); see `op_falloff!`.
     #[serde(rename = "falloffScale")]
     pub falloff_scale: f64,
@@ -553,7 +669,10 @@ pub struct ConeOp {
 }
 impl ConeOp {
     pub fn parameters(&self) -> Result<ConeParameters> {
-        finite(&[self.edge_weight, self.gaps], "Edge Weight and Gaps")?;
+        finite(
+            &[self.edge_weight, self.gaps, self.bulge],
+            "Edge Weight, Gaps and Bulge",
+        )?;
         Ok(ConeParameters {
             falloff: self.drive()?,
             position: vec3(self.cen_x, self.cen_y, self.cen_z, "Position")?,
@@ -569,6 +688,8 @@ impl ConeOp {
             compensation: self.compensation,
             gaps: self.gaps * 100.,
             selected_uv_map: uv_map(&self.uv_map),
+            flip_plane: self.flip_plane,
+            bulge: self.bulge,
         })
     }
 }
@@ -589,6 +710,8 @@ impl From<&ConeParameters> for ConeOp {
             compensation,
             gaps,
             selected_uv_map,
+            flip_plane,
+            bulge,
         } = c;
         Self {
             falloff_scale: falloff.scale,
@@ -616,6 +739,8 @@ impl From<&ConeParameters> for ConeOp {
             compensation: *compensation,
             gaps: gaps / 100.,
             uv_map: selected_uv_map.clone().unwrap_or_default(),
+            flip_plane: *flip_plane,
+            bulge: *bulge,
         }
     }
 }
@@ -671,6 +796,15 @@ pub struct CapsuleOp {
     pub axis: u32,
     #[serde(rename = "makeUVs")]
     pub make_uvs: bool,
+    /// Flip Plane, Distortion Compensation and Gaps (PR-02..04). Older
+    /// scenes have none: off, off, 0.
+    #[serde(rename = "flipPlane", default)]
+    pub flip_plane: bool,
+    #[serde(default)]
+    pub compensation: bool,
+    /// Fraction (0.1 = 10%), as the Cone's.
+    #[serde(default)]
+    pub gaps: f64,
     /// What the op's falloff does (#35, as #15); see `op_falloff!`.
     #[serde(rename = "falloffScale")]
     pub falloff_scale: f64,
@@ -709,6 +843,7 @@ impl CapsuleOp {
             bulge: self.bulge,
             axis: axis_of(self.axis)?,
             make_uvs: self.make_uvs,
+            common: self.common()?,
         }
         .normalized())
     }
@@ -727,6 +862,7 @@ impl From<&CapsuleParameters> for CapsuleOp {
             bulge,
             axis,
             make_uvs,
+            common,
         } = *c;
         Self {
             falloff_scale: falloff.scale,
@@ -751,6 +887,9 @@ impl From<&CapsuleParameters> for CapsuleOp {
             bulge,
             axis: axis as u32,
             make_uvs,
+            flip_plane: common.flip_plane,
+            compensation: common.uv_compensation,
+            gaps: common.uv_gaps / 100.,
         }
     }
 }
@@ -766,7 +905,7 @@ impl TypedOp for CapsuleOp {
         // tool falloff.
         let w = weigher(ctx.falloff)?;
         let mesh = crate::primitive_shapes::shaped(
-            crate::capsule_geometry(&p)?,
+            crate::capsule_mesh(&p)?,
             &p.falloff,
             p.position,
             p.axis,
@@ -799,6 +938,15 @@ pub struct TorusOp {
     pub axis: u32,
     #[serde(rename = "makeUVs")]
     pub make_uvs: bool,
+    /// Flip Plane, Distortion Compensation and Gaps (PR-02..04). Older
+    /// scenes have none: off, off, 0.
+    #[serde(rename = "flipPlane", default)]
+    pub flip_plane: bool,
+    #[serde(default)]
+    pub compensation: bool,
+    /// Fraction (0.1 = 10%), as the Cone's.
+    #[serde(default)]
+    pub gaps: f64,
     /// What the op's falloff does (#35, as #15); see `op_falloff!`.
     #[serde(rename = "falloffScale")]
     pub falloff_scale: f64,
@@ -846,6 +994,7 @@ impl TorusOp {
             bulge_side: self.bulge_side,
             axis: axis_of(self.axis)?,
             make_uvs: self.make_uvs,
+            common: self.common()?,
         }
         .normalized())
     }
@@ -864,6 +1013,7 @@ impl From<&TorusParameters> for TorusOp {
             bulge_side,
             axis,
             make_uvs,
+            common,
         } = *t;
         Self {
             falloff_scale: falloff.scale,
@@ -886,6 +1036,9 @@ impl From<&TorusParameters> for TorusOp {
             bulge_side,
             axis: axis as u32,
             make_uvs,
+            flip_plane: common.flip_plane,
+            compensation: common.uv_compensation,
+            gaps: common.uv_gaps / 100.,
         }
     }
 }
@@ -901,7 +1054,7 @@ impl TypedOp for TorusOp {
         // tool falloff.
         let w = weigher(ctx.falloff)?;
         let mesh = crate::primitive_shapes::shaped(
-            crate::torus_geometry(&p)?,
+            crate::torus_mesh(&p)?,
             &p.falloff,
             p.position,
             p.axis,
@@ -943,6 +1096,12 @@ pub struct EllipsoidOp {
     pub gaps: f64,
     #[serde(rename = "uvMap")]
     pub uv_map: String,
+    /// Flip Plane (LO-02); older scenes have none: off.
+    #[serde(rename = "flipPlane", default)]
+    pub flip_plane: bool,
+    /// Hole Size (LO-03); older scenes have none: the reset value 2.
+    #[serde(rename = "holeSize", default = "default_hole_size")]
+    pub hole_size: f64,
     /// What the op's falloff does (#35, as #15); see `op_falloff!`.
     #[serde(rename = "falloffScale")]
     pub falloff_scale: f64,
@@ -969,8 +1128,8 @@ pub struct EllipsoidOp {
 impl EllipsoidOp {
     pub fn parameters(&self) -> Result<EllipsoidParameters> {
         finite(
-            &[self.bulge_top, self.bulge_side, self.gaps],
-            "Bulge and Gaps",
+            &[self.bulge_top, self.bulge_side, self.gaps, self.hole_size],
+            "Bulge, Gaps and Hole Size",
         )?;
         Ok(EllipsoidParameters {
             falloff: self.drive()?,
@@ -987,6 +1146,8 @@ impl EllipsoidOp {
             gaps: self.gaps * 100.,
             selected_uv_map: uv_map(&self.uv_map),
             symmetry_axis: None,
+            flip_plane: self.flip_plane,
+            hole_size: self.hole_size,
         }
         .normalized())
     }
@@ -1010,6 +1171,8 @@ impl From<&EllipsoidParameters> for EllipsoidOp {
             // The tool's Numeric Symmetry: the op stack has its own
             // Symmetrize op instead.
             symmetry_axis: _,
+            flip_plane,
+            hole_size,
         } = e;
         Self {
             falloff_scale: falloff.scale,
@@ -1036,8 +1199,13 @@ impl From<&EllipsoidParameters> for EllipsoidOp {
             compensation: *compensation,
             gaps: gaps / 100.,
             uv_map: selected_uv_map.clone().unwrap_or_default(),
+            flip_plane: *flip_plane,
+            hole_size: *hole_size,
         }
     }
+}
+fn default_hole_size() -> f64 {
+    crate::ellipsoid::DEFAULT_HOLE_SIZE
 }
 impl Default for EllipsoidOp {
     fn default() -> Self {
@@ -1178,6 +1346,16 @@ fn uv_rows() -> [Field; 4] {
     ]
 }
 
+/// The Cube, Sphere, Cylinder, Capsule and Torus rows after Make UVs
+/// (PR-02..04).
+fn common_rows() -> [Field; 3] {
+    [
+        check("compensation", "Distortion Compensation"),
+        Field::new("gaps", "Gaps", FieldKind::Percent),
+        check("flipPlane", "Flip Plane"),
+    ]
+}
+
 /// The primitive ops, in Add Operator order (the Create tab's order), with
 /// their tools' rows in the tools' order.
 pub(crate) fn entries() -> Vec<Arc<dyn OpDef>> {
@@ -1192,7 +1370,21 @@ pub(crate) fn entries() -> Vec<Arc<dyn OpDef>> {
         "Segments",
         FieldKind::Count { min: 1, max: BIG },
     ));
-    cube.extend([axis(), make_uvs()]);
+    cube.extend([
+        Field::new("radius", "Radius", FieldKind::Distance),
+        count(
+            "segmentsR",
+            "Radius Segments",
+            1,
+            CubeRounding::MAX_SEGMENTS,
+        ),
+        check("sharp", "Sharp"),
+        number("bulge", "Bulge"),
+        axis(),
+        check("patch", "Patch"),
+        make_uvs(),
+    ]);
+    cube.extend(common_rows());
     cube.extend(falloff_fields());
 
     let mut sphere = position().to_vec();
@@ -1200,12 +1392,16 @@ pub(crate) fn entries() -> Vec<Arc<dyn OpDef>> {
     sphere.extend([
         count("sides", "Sides", 3, BIG),
         count("segments", "Segments", 2, BIG),
-        // Quad Ball isn't built, so it's left out (UIC-117).
-        choice("method", "Sphere Mode", &["Globe", "Tessellated"]),
+        choice(
+            "method",
+            "Sphere Mode",
+            &["Globe", "Tessellated", "Quad Ball"],
+        ),
         count("level", "Subdivision Level", 0, 6),
         axis(),
         make_uvs(),
     ]);
+    sphere.extend(common_rows());
     sphere.extend(falloff_fields());
 
     let mut cylinder = position().to_vec();
@@ -1215,9 +1411,11 @@ pub(crate) fn entries() -> Vec<Arc<dyn OpDef>> {
         count("segments", "Segments", 1, BIG),
         choice("capTop", "Cap Top", &cylinder_caps),
         choice("capBottom", "Cap Bottom", &cylinder_caps),
+        number("bulge", "Bulge"),
         axis(),
         make_uvs(),
     ]);
+    cylinder.extend(common_rows());
     cylinder.extend(falloff_fields());
 
     let mut cone = position().to_vec();
@@ -1229,9 +1427,11 @@ pub(crate) fn entries() -> Vec<Arc<dyn OpDef>> {
         choice("capTop", "Top Cap", &cone_caps),
         choice("capBottom", "Bottom Cap", &cone_caps),
         Field::new("edgeWeight", "Edge Weight", FieldKind::Percent),
+        number("bulge", "Bulge"),
         axis(),
     ]);
     cone.extend(uv_rows());
+    cone.push(check("flipPlane", "Flip Plane"));
     cone.extend(falloff_fields());
 
     let mut capsule = position().to_vec();
@@ -1246,6 +1446,7 @@ pub(crate) fn entries() -> Vec<Arc<dyn OpDef>> {
         axis(),
         make_uvs(),
     ]);
+    capsule.extend(common_rows());
     capsule.extend(falloff_fields());
 
     let mut torus = position().to_vec();
@@ -1260,6 +1461,7 @@ pub(crate) fn entries() -> Vec<Arc<dyn OpDef>> {
         axis(),
         make_uvs(),
     ]);
+    torus.extend(common_rows());
     torus.extend(falloff_fields());
 
     let mut ellipsoid = position().to_vec();
@@ -1273,6 +1475,10 @@ pub(crate) fn entries() -> Vec<Arc<dyn OpDef>> {
         axis(),
     ]);
     ellipsoid.extend(uv_rows());
+    ellipsoid.extend([
+        check("flipPlane", "Flip Plane"),
+        number("holeSize", "Hole Size"),
+    ]);
     ellipsoid.extend(falloff_fields());
 
     let mut teapot = position().to_vec();
@@ -1472,6 +1678,66 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(SphereOp::from(&s).shape().unwrap(), s);
+        let s = SphereShape {
+            level: Some(2),
+            quad_ball: true,
+            ..Default::default()
+        };
+        assert_eq!(SphereOp::from(&s).shape().unwrap(), s);
+        let c = CubeShape {
+            rounding: CubeRounding {
+                radius: 0.1,
+                segments: 2,
+                sharp: false,
+                bulge: 0.3,
+            },
+            axis: 0,
+            ..Default::default()
+        };
+        assert_eq!(CubeOp::from(&c).shape().unwrap(), c);
+    }
+
+    /// A Cube op saved before rounding existed still loads, as a plain
+    /// box with the starting rounding values.
+    #[test]
+    fn cube_ops_without_rounding_still_load() {
+        let mut values = serde_json::to_value(CubeOp::default()).unwrap();
+        let map = values.as_object_mut().unwrap();
+        for key in ["radius", "segmentsR", "sharp", "bulge"] {
+            assert!(map.remove(key).is_some(), "{key}");
+        }
+        let op: CubeOp = serde_json::from_value(values).unwrap();
+        assert_eq!(op.shape().unwrap().rounding, CubeRounding::default());
+    }
+
+    #[test]
+    fn rounded_cube_and_quad_ball_ops_match_their_tools() {
+        let shape = CubeShape {
+            rounding: CubeRounding {
+                radius: 0.15,
+                ..Default::default()
+            },
+            segments: [2, 1, 3],
+            axis: 2,
+            ..Default::default()
+        };
+        let op = run(
+            "prim.cube.item",
+            serde_json::to_value(CubeOp::from(&shape)).unwrap(),
+        )
+        .unwrap();
+        same(&op, &shape.mesh().unwrap());
+        let shape = SphereShape {
+            level: Some(3),
+            quad_ball: true,
+            ..Default::default()
+        };
+        let op = run(
+            "prim.sphere.item",
+            serde_json::to_value(SphereOp::from(&shape)).unwrap(),
+        )
+        .unwrap();
+        same(&op, &shape.mesh().unwrap());
     }
 
     #[test]
@@ -1507,5 +1773,65 @@ mod tests {
             .get(&crate::meshop_selection::group_set(1, "capA"))
             .unwrap();
         assert_eq!(top.len(), 1, "one Single Polygon cap facing +X");
+    }
+
+    /// PR-02..06: the new rows reach the shapes, round-trip through the op
+    /// and an older op without them loads with them off.
+    #[test]
+    fn parity_batch_4_rows_reach_the_shared_generators() {
+        let common = PrimitiveCommon {
+            flip_plane: true,
+            uv_compensation: true,
+            uv_gaps: 12.5,
+        };
+        let cube = CubeShape {
+            patch: true,
+            common,
+            ..Default::default()
+        };
+        assert_eq!(CubeOp::from(&cube).shape().unwrap(), cube);
+        let cylinder = CylinderShape {
+            bulge: 0.75,
+            common,
+            ..Default::default()
+        };
+        assert_eq!(CylinderOp::from(&cylinder).shape().unwrap(), cylinder);
+        let sphere = SphereShape {
+            common,
+            ..Default::default()
+        };
+        assert_eq!(SphereOp::from(&sphere).shape().unwrap(), sphere);
+        let torus = TorusParameters {
+            common,
+            ..Default::default()
+        };
+        assert_eq!(TorusOp::from(&torus).parameters().unwrap().common, common);
+        let capsule = CapsuleParameters {
+            common,
+            ..Default::default()
+        };
+        assert_eq!(
+            CapsuleOp::from(&capsule).parameters().unwrap().common,
+            common
+        );
+        let op = run(
+            "prim.cylinder.item",
+            with("prim.cylinder.item", serde_json::json!({"bulge": 0.75, "gaps": 0.125, "compensation": true, "flipPlane": true})),
+        )
+        .unwrap();
+        same(&op, &cylinder.mesh().unwrap());
+        let mut old = serde_json::to_value(CubeOp::default()).unwrap();
+        for key in ["patch", "compensation", "gaps", "flipPlane"] {
+            old.as_object_mut().unwrap().remove(key);
+        }
+        let old: CubeOp = serde_json::from_value(old).unwrap();
+        assert_eq!(old.shape().unwrap(), CubeShape::default());
+        assert!(
+            run(
+                "prim.cube.item",
+                with("prim.cube.item", serde_json::json!({"gaps": 0.6}))
+            )
+            .is_err()
+        );
     }
 }

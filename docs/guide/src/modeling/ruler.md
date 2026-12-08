@@ -1,7 +1,7 @@
 <!-- help-ids: Ruler, util.ruler ; template: tool ; since: 0.1.0 -->
 # Ruler
 
-**Ruler** measures the distance between two points. Its ends snap to points of your meshes.
+**Ruler** measures the distance between two points. Its ends snap to points of your meshes, and with snapping on also to whatever the snapping options snap to.
 
 ![A ruler along the top front edge of a 2 m cube, reading 2 m, with its Tool Properties](../images/ruler.png)
 

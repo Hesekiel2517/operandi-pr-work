@@ -11,6 +11,8 @@ use operandi_core::{Command, Editor, Mesh, persistence};
 use serde_json::json;
 
 const TRI: &str = "pmodel.triangulate.item";
+/// Every edge of the cube, as a Select by Index.
+const ALL_EDGES: &str = "0,1,2,3,4,5,6,7,8,9,10,11";
 
 /// An editor with a mesh holding a Cube op (6 polygons).
 fn cube_stack() -> (Editor, u64) {
@@ -229,6 +231,107 @@ fn a_shared_item_drives_two_meshes_with_their_own_row_settings() {
     assert_eq!(back.selection_item_users(shared).len(), 2);
 }
 
+/// MSS-20/21: Existing in the Add browser links an item already in the
+/// scene on top, with a new row's settings; one undo step takes it out.
+#[test]
+fn linking_an_existing_item_shares_it() {
+    let (mut e, a) = cube_stack();
+    let first = add(&mut e, a, TRI);
+    add_row(&mut e, first, index("0-3"));
+    let second = add(&mut e, a, TRI);
+    let shared = op(&e, first).selection[0].item;
+    e.dispatch(Command::MeshOpSelOp {
+        op: second,
+        edit: SelOpEdit::Link(shared),
+    })
+    .unwrap();
+    let row = &op(&e, second).selection[0];
+    assert_eq!(row.item, shared);
+    assert_eq!(
+        (row.enable, row.invert, row.blend),
+        (true, false, Blend::Add)
+    );
+    assert_eq!(e.scene.selection_item_users(shared), [first, second]);
+    assert_eq!(e.scene.selection_items.items.len(), 1, "no copy was made");
+    e.dispatch(Command::Undo).unwrap();
+    assert!(op(&e, second).selection.is_empty());
+    // A gone item is refused.
+    assert!(
+        e.dispatch(Command::MeshOpSelOp {
+            op: second,
+            edit: SelOpEdit::Link(999),
+        })
+        .is_err()
+    );
+}
+
+/// MSS-70: Convert From picks in another kind and hands the result over
+/// in the op's kind; it belongs to the row, saves and undoes.
+#[test]
+fn convert_from_picks_in_another_kind() {
+    let m = cube_mesh();
+    let from = |s: SelOp, k: SelElement| SelOp {
+        convert: Some(k),
+        ..s
+    };
+    // MSS-110 (spec v1.2): going up needs all parts. Edge 0 alone is no
+    // polygon; all twelve edges are all six.
+    let got = resolve(
+        &[from(index("0"), SelElement::Edge)],
+        &m,
+        SelElement::Polygon,
+    )
+    .unwrap()
+    .unwrap();
+    assert!(got.is_empty(), "one edge makes no polygon");
+    let got = resolve(
+        &[from(index(ALL_EDGES), SelElement::Edge)],
+        &m,
+        SelElement::Polygon,
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(got.len(), 6);
+    // Polygon 0 as points: its four corners.
+    let got = resolve(
+        &[from(index("0"), SelElement::Polygon)],
+        &m,
+        SelElement::Point,
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(got.len(), 4);
+    // Converting from the op's own kind changes nothing.
+    let same = resolve(
+        &[from(index("2"), SelElement::Polygon)],
+        &m,
+        SelElement::Polygon,
+    );
+    assert_eq!(same.unwrap().unwrap(), [2]);
+    // Point 7 on its own covers no edge (an edge needs both its points).
+    let got = resolve(&[from(index("7"), SelElement::Point)], &m, SelElement::Edge)
+        .unwrap()
+        .unwrap();
+    assert!(got.is_empty(), "one point covers no edge");
+    // On an op: the row's own setting, saved and undone.
+    let (mut e, a) = cube_stack();
+    let tri = add(&mut e, a, TRI);
+    add_row(&mut e, tri, index("0"));
+    assert_eq!(faces(&e, a), 6 + 1);
+    e.dispatch(Command::MeshOpSelOp {
+        op: tri,
+        edit: SelOpEdit::Set(0, from(index(ALL_EDGES), SelElement::Edge)),
+    })
+    .unwrap();
+    assert_eq!(op(&e, tri).selection[0].convert, Some(SelElement::Edge));
+    assert_eq!(faces(&e, a), 6 * 2);
+    let back = persistence::decode(&persistence::encode(&e.scene).unwrap()).unwrap();
+    assert_eq!(back, e.scene);
+    e.dispatch(Command::Undo).unwrap();
+    assert_eq!(op(&e, tri).selection[0].convert, None);
+    assert_eq!(faces(&e, a), 6 + 1);
+}
+
 /// MSS-22: removing a row keeps its item; deleting the op deletes the
 /// items nothing else uses, and keeps the shared ones.
 #[test]
@@ -317,7 +420,7 @@ fn index_buttons_edit_the_select_by_index_item() {
         .unwrap();
     e.scene.selection.mode = operandi_core::Mode::Polygon;
     e.scene.selection.item = Some(id);
-    e.scene.selection.faces = vec![4];
+    e.scene.selection.faces = vec![4].into();
     e.dispatch(Command::MeshOpIndex {
         op: tri,
         edit: IndexEdit::Set,

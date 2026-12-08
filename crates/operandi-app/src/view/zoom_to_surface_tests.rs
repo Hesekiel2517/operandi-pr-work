@@ -406,10 +406,11 @@ fn ortho_zoom_at_cursor_keeps_the_point_under_the_pointer() {
     }
 }
 
-/// Leo (2026-11-28): while a view is navigated the system pointer hides
-/// and the drawn sign shows at the pointer; afterwards the pointer is back.
+/// Leo (2026-11-28): while a view is navigated the pointer shows what the
+/// drag does. It is the system pointer's shape (2026-12-01: a sign drawn in
+/// the frame trailed the mouse); afterwards the plain pointer is back.
 #[test]
-fn navigating_shows_its_sign_in_place_of_the_pointer() {
+fn navigating_shows_its_sign_as_the_system_pointer() {
     let mut a = box_app();
     let ctx = Context::default();
     theme::install(&ctx);
@@ -431,11 +432,14 @@ fn navigating_shows_its_sign_in_place_of_the_pointer() {
         let out = crate::tests::draw(&mut a, &ctx, size, vec![Event::PointerMoved(at)]);
         assert_eq!(
             out.platform_output.cursor_icon,
-            egui::CursorIcon::None,
-            "{kind:?}: the system pointer hides"
+            crate::viewport::nav_cursor::icon(kind, true),
+            "{kind:?}: the system pointer shows the drag, never hidden"
         );
     }
     a.navigation = None;
     let out = crate::tests::draw(&mut a, &ctx, size, vec![Event::PointerMoved(at)]);
-    assert_ne!(out.platform_output.cursor_icon, egui::CursorIcon::None);
+    assert!(!matches!(
+        out.platform_output.cursor_icon,
+        egui::CursorIcon::None | egui::CursorIcon::Grabbing
+    ));
 }

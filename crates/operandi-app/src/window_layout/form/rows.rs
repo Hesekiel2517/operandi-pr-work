@@ -89,6 +89,9 @@ struct State {
     /// #133: the pass in which the pointer was last over a scope with
     /// channel rows.
     over_channels_pass: Option<u64>,
+    /// Panel presets: while `Some`, every keyable row drawn adds its
+    /// channels here (`capture_channels`).
+    capture: Option<Vec<String>>,
 }
 
 /// #133: a press on a channel label dragged over the rows: the rows from
@@ -129,7 +132,35 @@ pub(crate) struct ChannelDrag {
 
 /// Marks the next row as keyable channels `row` (after `set_status`).
 pub(crate) fn anim_channel(row: AnimRow) {
-    STATE.with(|s| s.borrow_mut().anim = Some(row));
+    STATE.with(|s| {
+        let mut s = s.borrow_mut();
+        if let Some(seen) = s.capture.as_mut() {
+            for key in &row.channels {
+                if !seen.contains(key) {
+                    seen.push(key.clone());
+                }
+            }
+        }
+        s.anim = Some(row);
+    });
+}
+
+/// Panel presets: runs `draw` and returns the channels (`item:name`, every
+/// selected item's) of the keyable rows it drew, in order.
+pub(crate) fn capture_channels(draw: impl FnOnce()) -> Vec<String> {
+    let outer = STATE.with(|s| s.borrow_mut().capture.replace(Vec::new()));
+    draw();
+    STATE.with(|s| {
+        let mut s = s.borrow_mut();
+        let seen = s.capture.take().unwrap_or_default();
+        s.capture = outer;
+        seen
+    })
+}
+
+/// Whether rows are being drawn for `capture_channels`.
+pub(crate) fn capturing() -> bool {
+    STATE.with(|s| s.borrow().capture.is_some())
 }
 
 /// The lines rows asked for since the last call.
@@ -284,35 +315,7 @@ fn anim_controls(ui: &mut Ui, label: &Response, circle: Pos2, row: &AnimRow) {
     }
     for r in [&light, label] {
         r.context_menu(|ui| {
-            // #54: Copy takes the selected channels when this row is one of
-            // them, else this row's; Paste goes onto the same.
-            let picked = if row.selected {
-                String::new()
-            } else {
-                format!(" channels:{list}")
-            };
-            let entries: [(&str, String); 12] = [
-                ("Copy", format!("operandi.channel.copy{picked}")),
-                ("Paste", format!("operandi.channel.paste{picked}")),
-                ("Add Key", format!("operandi.key.set channels:{list}")),
-                ("Remove Key", format!("operandi.key.remove channels:{list}")),
-                ("Next Key", "operandi.time.go to:nextKey".into()),
-                ("Previous Key", "operandi.time.go to:prevKey".into()),
-                ("First Key", "operandi.time.go to:firstKey".into()),
-                ("Last Key", "operandi.time.go to:lastKey".into()),
-                (
-                    "Remove Animation",
-                    format!("operandi.key.removeAnimation channels:{list}"),
-                ),
-                ("Reset", format!("operandi.key.reset channels:{list}")),
-                ("Bake", format!("operandi.key.bake channels:{list}")),
-                // CP-20: into the channel panel's current set.
-                (
-                    "Add to Channel Set",
-                    format!("operandi.channelSet.add channels:{list}"),
-                ),
-            ];
-            for (text, line) in entries {
+            for (text, line) in channel_menu(&list, row.selected) {
                 if ui.button(text).clicked() {
                     // Key jumps follow this channel (UIC-119 selects it).
                     if text.ends_with("Key") && !text.contains("Add") && !text.contains("Remove") {
@@ -327,6 +330,38 @@ fn anim_controls(ui: &mut Ui, label: &Response, circle: Pos2, row: &AnimRow) {
             }
         });
     }
+}
+
+/// A channel row's right-click menu: label and line. #54, #670: when the
+/// row is one of the selected channels, every channel command acts on the
+/// whole selection (the commands' default), else on this row's channels.
+fn channel_menu(list: &str, selected: bool) -> [(&'static str, String); 12] {
+    let picked = if selected {
+        String::new()
+    } else {
+        format!(" channels:{list}")
+    };
+    [
+        ("Copy", format!("operandi.channel.copy{picked}")),
+        ("Paste", format!("operandi.channel.paste{picked}")),
+        ("Add Key", format!("operandi.key.set{picked}")),
+        ("Remove Key", format!("operandi.key.remove{picked}")),
+        ("Next Key", "operandi.time.go to:nextKey".into()),
+        ("Previous Key", "operandi.time.go to:prevKey".into()),
+        ("First Key", "operandi.time.go to:firstKey".into()),
+        ("Last Key", "operandi.time.go to:lastKey".into()),
+        (
+            "Remove Animation",
+            format!("operandi.key.removeAnimation{picked}"),
+        ),
+        ("Reset", format!("operandi.key.reset{picked}")),
+        ("Bake", format!("operandi.key.bake{picked}")),
+        // CP-20: into the channel panel's current set.
+        (
+            "Add to Channel Set",
+            format!("operandi.channelSet.add{picked}"),
+        ),
+    ]
 }
 
 /// #133: while a label sweep is on and the pointer is level with this
@@ -620,6 +655,53 @@ fn allocate(ui: &mut Ui, label_width: f32, status: bool) -> (RowRects, Id) {
     (rects, scope)
 }
 
+/// #611: the first row of a vector ("Rotation (degrees) X", UIC-114) as
+/// its name and axis letter, when the whole label is too wide for the
+/// label column.
+fn vector_head(label: &str) -> Option<(&str, &str)> {
+    let name = label.strip_suffix(" X")?;
+    (!name.trim().is_empty()).then_some((name, "X"))
+}
+
+/// Allocates the first row of a vector whose full label (`full` wide)
+/// would go above its field (UIC-319): only the name (`name` wide) goes on
+/// the line above, and the axis letter stays in the label column beside
+/// the field, so every component keeps its letter (UIC-114) and the three
+/// fields line up. The status light keeps its place beside the field.
+/// `None` when the full label fits the column.
+fn allocate_vector_head(ui: &mut Ui, full: f32, name: f32, axis: f32) -> Option<(RowRects, Rect)> {
+    let width = ui.available_width().max(0.);
+    let cap = layout::label_cap(width);
+    if full <= cap {
+        return None;
+    }
+    let (longest, _) = label_column(axis, width, cap);
+    let cols = layout::panel_layout(width, longest, false, 0.);
+    let height = LABEL_LINE + ROW_HEIGHT + take_extra();
+    let (row, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
+    let x = row.left();
+    let right = (cols.content_width - RIGHT_MARGIN).max(cols.label_x);
+    // Drawn right-aligned in a rect its own width, so it reads left-aligned.
+    let name_rect = Rect::from_min_size(
+        pos2(x + cols.label_x, row.top()),
+        vec2(name.min(right - cols.label_x), LABEL_LINE),
+    );
+    let top = row.top() + LABEL_LINE;
+    let rects = RowRects {
+        row,
+        label: Rect::from_min_size(
+            pos2(x + cols.label_x, top),
+            vec2(cols.label_width, ROW_HEIGHT),
+        ),
+        circle: pos2(x + cols.circle_x, top + ROW_HEIGHT / 2.),
+        field: Rect::from_min_size(
+            pos2(x + cols.field_x, top),
+            vec2(cols.field_width, ROW_HEIGHT),
+        ),
+    };
+    Some((rects, name_rect))
+}
+
 /// Paints the status light, if the row is a channel (UIC-110/112).
 fn paint_status(ui: &Ui, at: Pos2, status: Option<ChannelStatus>) {
     if let Some(status) = status {
@@ -632,7 +714,23 @@ fn paint_status(ui: &Ui, at: Pos2, status: Option<ChannelStatus>) {
 pub(crate) fn frame(ui: &mut Ui, label: Option<&str>, tooltip: &str) -> (RowRects, Response) {
     let status = take_status();
     let width = label.map_or(0., |l| widgets::text_width(ui, l).ceil());
-    let (rects, _) = allocate(ui, width, status.is_some());
+    // #611: a vector's first row keeps its axis letter beside its field.
+    let head = label
+        .filter(|l| !is_overridden(l))
+        .and_then(vector_head)
+        .and_then(|(name, axis)| {
+            let name_width = widgets::text_width(ui, name).ceil();
+            let axis_width = widgets::text_width(ui, axis).ceil();
+            allocate_vector_head(ui, width, name_width, axis_width)
+                .map(|(rects, name_rect)| (rects, name_rect, name, axis))
+        });
+    let (rects, label) = match head {
+        Some((rects, name_rect, name, axis)) => {
+            widgets::label(ui, name_rect, name, tooltip);
+            (rects, Some(axis))
+        }
+        None => (allocate(ui, width, status.is_some()).0, label),
+    };
     let response = match label {
         Some(text) if is_overridden(text) => {
             let tip = if tooltip.is_empty() {
@@ -854,6 +952,19 @@ pub(crate) fn button(ui: &mut Ui, label: &str) -> Response {
     field(ui, rects.field, &row, &mut v, false)
 }
 
+/// A full-width toggle button (UIC-116) that stays lit in the accent
+/// colour while `on` (UIC-23). The caller flips the state on a click.
+pub(crate) fn toggle_button(ui: &mut Ui, label: &str, on: bool) -> Response {
+    let (rects, _) = frame(ui, None, "");
+    let response = ui.interact(
+        rects.field,
+        ui.id().with(("toggle-button", label)),
+        Sense::click(),
+    );
+    widgets::paint_button_lit(ui, rects.field, &response, label, None, false, on);
+    response
+}
+
 /// A pop-up button (UIC-116, UIC-25): no left label, `shown` across the
 /// field column with ▾ at its right end; `contents` draws its list. The
 /// inner value is `contents`' result, or `R::default()` while closed.
@@ -915,6 +1026,53 @@ pub(crate) fn value(ui: &mut Ui, label: &str, text: &str) -> Response {
         field
     };
     response | field
+}
+
+/// A read-only value row that is also a list row: a click selects it
+/// (the caller reads the modifiers, UIC-30..32). Selected, it draws a
+/// darker band with its text in the accent colour (UIC-33), the primary a
+/// shade darker still (UIC-34).
+pub(crate) fn selectable_value(
+    ui: &mut Ui,
+    label: &str,
+    text: &str,
+    selected: bool,
+    primary: bool,
+    tooltip: &str,
+) -> Response {
+    // The band goes under the row, which isn't laid out yet.
+    let band = ui.painter().add(egui::Shape::Noop);
+    let (rects, label_response) = frame(ui, Some(label), tooltip);
+    if selected {
+        let fill = if primary {
+            theme::workspace::primary()
+        } else {
+            theme::workspace::selected()
+        };
+        ui.painter()
+            .set(band, egui::Shape::rect_filled(rects.row, 0., fill));
+    }
+    let colour = if !ui.is_enabled() {
+        theme::disabled_text()
+    } else if selected {
+        theme::workspace::selected_text()
+    } else {
+        theme::text()
+    };
+    let (galley, _) = widgets::fitted(ui, text, rects.field.width(), colour);
+    let at = pos2(
+        rects.field.left(),
+        rects.field.center().y - galley.size().y / 2.,
+    );
+    ui.painter().galley(at, galley, colour);
+    let row = ui
+        .interact(
+            rects.row,
+            ui.id().with(("selectable-value", label, text)),
+            Sense::click(),
+        )
+        .on_hover_text(tooltip);
+    row | label_response
 }
 
 /// A checkbox row with its status circle against `default` (UIC-110,
@@ -1159,6 +1317,23 @@ pub(crate) fn take_folds_dirty() -> bool {
 mod tests {
     use super::*;
     use eframe::egui::{Context, RawInput};
+
+    /// #670: on a selected row the channel commands take the selection,
+    /// on any other row only that row's channels.
+    #[test]
+    fn the_channel_menu_acts_on_the_selection_from_a_selected_row() {
+        let line = |selected, text| {
+            channel_menu("1:pos.X", selected)
+                .into_iter()
+                .find(|(t, _)| *t == text)
+                .unwrap()
+                .1
+        };
+        for text in ["Remove Animation", "Reset", "Bake", "Add Key", "Remove Key"] {
+            assert!(!line(true, text).contains("channels:"), "{text}");
+            assert!(line(false, text).ends_with(" channels:1:pos.X"), "{text}");
+        }
+    }
 
     /// #133: a Shift-click range runs from the anchor either way round.
     #[test]

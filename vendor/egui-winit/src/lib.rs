@@ -820,6 +820,8 @@ impl State {
                 if keypad {
                     logical_key = Some(if digit == 10 {
                         egui::Key::Period
+                    } else if digit == 11 {
+                        egui::Key::Slash
                     } else {
                         physical_key.unwrap_or(egui::Key::Num0)
                     });
@@ -1970,7 +1972,8 @@ pub mod operandi_keys {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use winit::keyboard::KeyCode;
 
-    /// A digit key event: `digit` 0-9, or 10 for the decimal point.
+    /// A digit key event: `digit` 0-9, 10 for the decimal point, 11 for
+    /// the slash (the keypad's divide).
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub struct NumberKey {
         pub digit: u8,
@@ -1994,6 +1997,8 @@ pub mod operandi_keys {
         match code {
             Period => Some((10, false)),
             NumpadDecimal => Some((10, true)),
+            Slash => Some((11, false)),
+            NumpadDivide => Some((11, true)),
             _ => main
                 .iter()
                 .position(|&k| k == code)
@@ -2042,6 +2047,8 @@ pub mod operandi_keys {
             assert_eq!(number(KeyCode::Numpad0), Some((0, true)));
             assert_eq!(number(KeyCode::Period), Some((10, false)));
             assert_eq!(number(KeyCode::NumpadDecimal), Some((10, true)));
+            assert_eq!(number(KeyCode::Slash), Some((11, false)));
+            assert_eq!(number(KeyCode::NumpadDivide), Some((11, true)));
             assert_eq!(number(KeyCode::KeyA), None);
         }
 

@@ -187,13 +187,14 @@ def set_tag(item, kind, value):
     run("item.channel", item=item, name="tag:" + kind, value=value)
 
 
-def scene_snapshot(geometry=None, time=None):
+def scene_snapshot(geometry=None, time=None, lxo=False):
     """The evaluated scene for a bridge to an outside renderer, as a dict:
     time, render size, render camera, every mesh (id, name, parent, visible,
     world, revision), materials by tag, lights, Replicators as scatters and
     the environment. geometry: mesh ids (or "all") whose points, polygons,
     tags, UVs and normals come too. time: seconds, the scene at that moment
-    (the document doesn't move)."""
+    (the document doesn't move). lxo: True adds "lxo", the records an LXO
+    import kept for kits (plug-in materials, node graphs and settings)."""
     args = {}
     if geometry is not None:
         if not isinstance(geometry, str):
@@ -201,6 +202,8 @@ def scene_snapshot(geometry=None, time=None):
         args["geometry"] = geometry
     if time is not None:
         args["time"] = float(time)
+    if lxo:
+        args["lxo"] = True
     return query("operandi.scene.snapshot", **args)
 
 

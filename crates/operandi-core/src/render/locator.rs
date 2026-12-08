@@ -1,13 +1,14 @@
-//! Locator items (GL-01..GL-08): transform-only items with no geometry.
-//! Today there is one kind, the Group Locator, an empty item used as a
-//! parent to move, rotate and scale other items together. Parenting and
+//! Locator items (GL-01..GL-08, LS-01): transform-only items with no
+//! geometry. The Group Locator is an empty item used as a parent to move,
+//! rotate and scale other items together; the plain Locator (#148) is a
+//! guide drawn as an axis cross or a custom shape (locator_shape.rs). Parenting and
 //! `Scene::world_matrix` already make children follow; this module adds
 //! the item kind, Add Item support and "Parent to Group Locator".
 //!
 //! Provisional (GL-Q1..GL-Q3 in docs/SPECIFICATION_QUESTIONS.md): where
 //! a new locator goes, its script key, and its shortcut.
 use crate::Result;
-use crate::scene::{Item, Scene, Transform};
+use crate::scene::{Scene, Transform};
 use serde::{Deserialize, Serialize};
 
 /// Which kind of locator an item is.
@@ -26,17 +27,36 @@ pub enum LocatorKind {
     /// A character rig's animation controller (acs3_controllers.rs): a
     /// shape the animator moves; joints follow it. Native version 76.
     Controller,
+    /// A plain Locator (LS-01, issue #148): a transform-only guide drawn
+    /// as an axis cross or a custom shape (locator_shape.rs). Native
+    /// version 90.
+    Plain,
+    /// A Dynamics Solver (physics_items.rs): runs the rigid-body
+    /// simulation of the bodies that belong to it; its settings are in
+    /// `ItemCommon::dynamics_solver`. Not drawn. Native version 96.
+    DynamicsSolver,
 }
 
 /// The new item's name, and the Add Item entry (GL-02).
 pub const GROUP_LOCATOR_NAME: &str = "Group Locator";
+/// A plain Locator's name and Add Item entry (LS-01).
+pub const LOCATOR_NAME: &str = "Locator";
 /// The undo step and menu entry for GL-04.
 pub const PARENT_TO_GROUP_LOCATOR: &str = "Parent to Group Locator";
 
-impl Item {
+impl crate::ItemData {
     /// A Group Locator item (no mesh, transform only).
     pub fn is_group_locator(&self) -> bool {
         self.locator == Some(LocatorKind::Group)
+    }
+    /// A plain Locator item (LS-01).
+    pub fn is_plain_locator(&self) -> bool {
+        self.locator == Some(LocatorKind::Plain)
+    }
+    /// A Group Locator or plain Locator: an empty transform the user made,
+    /// which exporters write as an empty node. Rig locators aren't.
+    pub fn is_transform_locator(&self) -> bool {
+        self.is_group_locator() || self.is_plain_locator()
     }
 }
 
@@ -48,13 +68,37 @@ impl Scene {
     }
     /// `add_group_locator`, named `name` as it is (see `new_mesh_named`).
     pub fn add_group_locator_named(&mut self, name: Option<String>) -> Result<u64> {
+        self.add_locator_item(LocatorKind::Group, name)
+    }
+    /// LS-01: add a plain Locator at the end of the item list, at the
+    /// origin with an identity transform. The selection is left alone.
+    pub fn add_locator(&mut self) -> Result<u64> {
+        self.add_locator_item(LocatorKind::Plain, None)
+    }
+    /// A Group Locator or plain Locator (`kind`), named `name` as it is or
+    /// its kind's free name.
+    fn add_locator_item(&mut self, kind: LocatorKind, name: Option<String>) -> Result<u64> {
+        let base = if kind == LocatorKind::Plain {
+            LOCATOR_NAME
+        } else {
+            GROUP_LOCATOR_NAME
+        };
+        let name = name.unwrap_or_else(|| self.free_name(base));
+        self.push_locator_kind(kind, name)
+    }
+    /// A locator of `kind` named after `base` (made free), at the end of
+    /// the item list with an identity transform.
+    pub(crate) fn add_locator_kind(&mut self, kind: LocatorKind, base: &str) -> Result<u64> {
+        let name = self.free_name(base);
+        self.push_locator_kind(kind, name)
+    }
+    fn push_locator_kind(&mut self, kind: LocatorKind, name: String) -> Result<u64> {
         if self.next_id >= u64::MAX - 1 || self.items.len() >= crate::MAX_SCENE_ITEMS {
             return Err("Scene item/identity budget exhausted".into());
         }
-        let name = name.unwrap_or_else(|| self.free_name(GROUP_LOCATOR_NAME));
         let id = self.next_id;
         self.next_id += 1;
-        self.items.push(Item {
+        self.items.push(crate::Item::from(crate::ItemData {
             id,
             name,
             visible: true,
@@ -68,7 +112,7 @@ impl Scene {
             camera: None,
             light: None,
             texture: None,
-            locator: Some(LocatorKind::Group),
+            locator: Some(kind),
             environment: None,
             common: Default::default(),
             elements: Default::default(),
@@ -83,7 +127,7 @@ impl Scene {
             multires: None,
             usd_origin: None,
             reference: None,
-        });
+        }));
         Ok(id)
     }
 

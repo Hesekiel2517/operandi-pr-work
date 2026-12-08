@@ -1,8 +1,9 @@
 #!/bin/sh
 # Smoke test for the Hydra kit's helper (scripts/build-hydra-helper.sh
 # first): renders kits/hydra/helper/tests/cube.usda with Storm to EXR and
-# PNG and checks the pictures aren't blank and the cube is red; with
-# Arnold's plug-in built, renders mesh-cube.usda with Arnold too.
+# PNG and checks the pictures aren't blank and the cube is red. With the
+# Arnold kit built (OPERANDI_ARNOLD_KIT=<its kit/arnold folder>) and
+# ARNOLD_SDK naming Arnold, renders mesh-cube.usda with Arnold too.
 #
 #   scripts/test-hydra-helper.sh
 set -eu
@@ -31,11 +32,14 @@ for ext in exr png; do
         if (!($10 > $11 * 2 && $10 > 0.05)) { print ext ": the cube in the middle isn'"'"'t red"; exit 1 }
     }'
 done
-# With Arnold's Hydra plug-in built into the kit (scripts/build-hydra-
-# arnold.sh), Arnold renders the same scene with the cube as a mesh
-# (Arnold doesn't draw USD's implicit Cube).
-if [ -f development/hydra/kit/hydra/usd-plugins/hdArnold/resources/plugInfo.json ]; then
-    OPERANDI_KIT_RENDERER=arnold "$HELPER" usd kits/hydra/helper/tests/mesh-cube.usda "$OUT/arnold.png" \
+# The Arnold kit hands the helper its plug-ins and Arnold's library the
+# way Operandi does (kit_hydra.rs); Arnold renders the same scene with the
+# cube as a mesh (Arnold doesn't draw USD's implicit Cube).
+ARNOLD_KIT="${OPERANDI_ARNOLD_KIT:-}"
+if [ -n "$ARNOLD_KIT" ] && [ -n "${ARNOLD_SDK:-}" ]; then
+    case "$(uname)" in Darwin) LIBAI=libai.dylib ;; Linux) LIBAI=libai.so ;; *) LIBAI=ai.dll ;; esac
+    OPERANDI_HYDRA_PLUGIN_PATHS="$ARNOLD_KIT/usd-plugins" OPERANDI_HYDRA_LIBRARIES="$ARNOLD_SDK/bin/$LIBAI" \
+        OPERANDI_KIT_RENDERER=arnold "$HELPER" usd kits/hydra/helper/tests/mesh-cube.usda "$OUT/arnold.png" \
         --width 160 --height 120 2>"$OUT/arnold.log" || { tail -20 "$OUT/arnold.log"; exit 1; }
     stats=$("$HELPER" stats "$OUT/arnold.png")
     echo "arnold.png: $stats"

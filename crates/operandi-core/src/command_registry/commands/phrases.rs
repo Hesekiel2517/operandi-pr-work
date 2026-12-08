@@ -20,10 +20,12 @@ pub(super) const COMMANDS: &[Entry] = &[
         .undo(),
     action("Delete Item Forward", Items, "Deletes the selection (forward delete key).")
         .operandi().undo(),
+    // KD-03: the "Items:" names are their Items-mode keys (Ctrl+D,
+    // Ctrl+Alt+D), apart from Ctrl+D's Reset Tool Attributes elsewhere.
     action("Duplicate Hierarchy", Items, "Copies each selected item with all its children, keeping the links; the copies are selected.")
-        .operandi().undo(),
+        .aliases(&["Items: Duplicate Hierarchy"]).operandi().undo(),
     action("Duplicate Item", Items, "Copies the selected item in place, named Name (2), and selects the copy.")
-        .operandi().undo(),
+        .aliases(&["Items: Duplicate"]).operandi().undo(),
     action("New Mesh", Items, "Adds an empty mesh.")
         .operandi().undo(),
     action("Merge Instance", Items, "Bakes the selected mesh's one instance back into it, placed where the instance is; the instance item goes (missing-tools-g3 MT12).")
@@ -100,6 +102,15 @@ pub(super) const COMMANDS: &[Entry] = &[
         .modo("tool.set SizeAbsolute on").tool(),
     action("Advanced Handles", Tools, "Sets the tool handle style to Advanced.")
         .modo("tool.handleStyle advanced").ui(),
+    // KD-04: the handle keys (-, =, 0, Ctrl+0).
+    action("Smaller Handles", Tools, "Makes the tool handles one step smaller (-).")
+        .operandi().ui(),
+    action("Larger Handles", Tools, "Makes the tool handles one step larger (=).")
+        .operandi().ui(),
+    action("Toggle Handle Style", Tools, "Switches the tool handles between Basic and Advanced (0).")
+        .operandi().ui(),
+    action("Toggle Handles", Tools, "Hides the tool handles, or shows them again (Ctrl+0).")
+        .operandi().ui(),
     action("Set Material", Modeling, "Opens Set Material.")
         .modo("poly.setMaterial").ui(),
     action("Unify", Modeling, "Opens Unify Polygons.")
@@ -145,6 +156,9 @@ pub(super) const COMMANDS: &[Entry] = &[
         .example("sculpt.relaxMesh iter:5 constrain:true")
         .undo(),
     action("UV Unwrap", Modeling, "Opens UV Unwrap (uv.unwrap; a dialog until the UV viewport exists).")
+        .operandi().ui(),
+    // UIC-225: the shared switch changes editor UI state.
+    action("Toggle UV Tear Off", Modeling, "Toggles the shared Tear Off setting for UV transforms.")
         .operandi().ui(),
     action("UV View", Modeling, "Shows UV space in the active view, or 3D again (UV spec v1.1 §4).")
         .operandi().ui(),

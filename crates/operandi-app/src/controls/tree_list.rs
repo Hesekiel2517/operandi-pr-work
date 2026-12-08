@@ -293,7 +293,7 @@ pub(crate) enum Cell {
     },
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) struct TreeRow<K> {
     pub key: K,
     pub depth: usize,
@@ -1074,6 +1074,8 @@ pub(crate) fn show<K: Copy + Eq + Hash + Debug + 'static>(
                 .auto_shrink([false, false])
                 .max_height(body_height)
                 .show(ui, |ui| {
+                    // A row drag, or an eye/check sweep (#535 follow-up).
+                    scroll_while_dragging(ui, state.drag.is_some() || state.sweep.is_some());
                     body(
                         ui,
                         spec,
@@ -1088,6 +1090,53 @@ pub(crate) fn show<K: Copy + Eq + Hash + Debug + 'static>(
                 });
         });
     events
+}
+
+/// How close to the list's top or bottom edge a row drag starts the list
+/// scrolling: two rows (GitHub #535).
+const DRAG_SCROLL_BAND: f32 = 2. * ROW;
+/// The fastest a row drag scrolls the list, in points a second, with the
+/// pointer on (or past) the edge; it eases in across the band.
+const DRAG_SCROLL_SPEED: f32 = 600.;
+
+/// GitHub #535: while rows are dragged, or a state column is swept (eye,
+/// check boxes), a pointer near the top or bottom of the visible rows
+/// scrolls the list that way, so a row can be dropped, or a sweep reach,
+/// anywhere in a list longer than the panel.
+fn scroll_while_dragging(ui: &mut Ui, dragging: bool) {
+    if !dragging {
+        return;
+    }
+    let Some(p) = ui.input(|i| i.pointer.hover_pos()) else {
+        return;
+    };
+    let speed = drag_scroll_speed(p.y, ui.clip_rect().y_range());
+    if speed == 0. {
+        return;
+    }
+    let dt = ui.input(|i| i.stable_dt).min(0.1);
+    // Positive moves the content down, showing rows above.
+    ui.scroll_with_delta_animation(vec2(0., speed * dt), egui::style::ScrollAnimation::none());
+    ui.ctx().request_repaint();
+}
+
+/// The drag scroll at pointer height `y` over a list showing `visible`:
+/// points a second, positive to show rows above, negative below, 0 away
+/// from the edges.
+pub(crate) fn drag_scroll_speed(y: f32, visible: Rangef) -> f32 {
+    let band = DRAG_SCROLL_BAND.min(visible.span() / 3.);
+    if band <= 0. {
+        return 0.;
+    }
+    let near_top = (visible.min + band - y) / band;
+    let near_bottom = (y - (visible.max - band)) / band;
+    if near_top > 0. {
+        DRAG_SCROLL_SPEED * near_top.min(1.)
+    } else if near_bottom > 0. {
+        -DRAG_SCROLL_SPEED * near_bottom.min(1.)
+    } else {
+        0.
+    }
 }
 
 fn header_row<K>(
@@ -1172,6 +1221,7 @@ fn header_row<K>(
     }
 }
 
+/// Draw the rows of the list and handle their clicks, drags and sweeps.
 #[allow(clippy::too_many_arguments)]
 fn body<K: Copy + Eq + Hash + Debug + 'static>(
     ui: &mut Ui,
@@ -1192,24 +1242,9 @@ fn body<K: Copy + Eq + Hash + Debug + 'static>(
     let whole = Rect::from_min_size(pos2(left, top), whole.size());
     state.body = whole;
     ui.painter().rect_filled(whole, 0., palette::list());
-    let name_col = spec.name_column();
-    let name_span = spans[name_col];
-    let links = connectors(&rows.iter().map(|r| r.depth).collect::<Vec<_>>());
-    let pointer = ui.input(|i| i.pointer.interact_pos());
-    let (mods, released, now) = ui.input(|i| (i.modifiers, i.pointer.any_released(), i.time));
-    let delay = ui.ctx().options(|o| o.input_options.max_double_click_delay);
-    let right_click = ctrl_click_is_right_click(
-        mods,
-        cfg!(target_os = "macos"),
-        crate::original_compatible::is_original(CMD_TOGGLES_ON_MAC),
-    );
+    let frame = BodyFrame::new(ui, spec, rows, spans);
     state.rects.clear();
     state.cells.clear();
-    let selected_order: Vec<K> = rows
-        .iter()
-        .filter(|r| r.selected != Selected::No)
-        .map(|r| r.key)
-        .collect();
     let mut drop = None;
     for (index, row) in rows.iter().enumerate() {
         let rect = Rect::from_min_size(
@@ -1230,333 +1265,575 @@ fn body<K: Copy + Eq + Hash + Debug + 'static>(
             }
             continue;
         }
-        let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
-        // Background: stripe, tint, selection (UIC-33/34, UIC-142).
-        let mut fill = row_fill(index);
-        match row.selected {
-            Selected::Primary => fill = palette::primary(),
-            Selected::Yes => fill = palette::selected(),
-            Selected::No => {}
-        }
-        // N15 (Jason, 2026-11-16: coloured items could stand out more):
-        // a stronger tint (was 15%), kept on selected rows too, so the
-        // colour doesn't vanish when the row is picked.
-        if let Some(tint) = row.tint {
-            let share = if row.selected == Selected::No {
-                TINT
-            } else {
-                TINT * 0.6
-            };
-            fill = fill.lerp_to_gamma(tint, share);
-        }
-        painter.rect_filled(rect, 0., fill);
-        if let Some(tint) = row.tint {
-            let bar = Rect::from_min_size(pos2(name_span.min, rect.top()), vec2(EDITOR_BAR, ROW));
-            painter.rect_filled(bar, 0., tint);
-        }
-        // The whole row: click selects, drag moves, right-click menus.
-        let response = ui.interact(
+        let parts = row_head(ui, &frame, events, index, row, rect);
+        let renaming = row_name(ui, &frame, state, editors, events, row, rect, &parts);
+        row_cells(ui, &frame, state, hooks, events, row, rect, &parts.painter);
+        let at = RowAt {
+            index,
+            row,
             rect,
-            copy_id(ui.ctx(), (spec.id, "row", row.key)),
-            Sense::click_and_drag(),
-        );
-        let name_cell = Rect::from_x_y_ranges(name_span, rect.y_range());
-        let indent = row.depth as f32 * INDENT;
-        let disclosure = Rect::from_min_size(
-            pos2(name_span.min + PAD + indent, rect.top()),
-            vec2(DISCLOSURE, ROW),
-        );
-        let icon = Rect::from_center_size(
-            pos2(disclosure.right() + ICON / 2. + 1., rect.center().y),
-            vec2(ICON, ICON),
-        );
-        // Connectors (UIC-140).
-        paint_connector(&painter, name_span.min, rect, row.depth, &links[index]);
-        if let Some(open) = row.disclosure {
-            let hit = ui.interact(
-                disclosure,
-                copy_id(ui.ctx(), (spec.id, "disclosure", row.key)),
-                Sense::click(),
-            );
-            icons::disclosure_in(
-                ui,
-                Rect::from_center_size(disclosure.center(), Vec2::splat(9.)),
-                if open { 1. } else { 0. },
-                palette::glyphs(),
-            );
-            if hit.clicked() {
-                events.push(TreeEvent::Disclosure {
-                    key: row.key,
-                    subtree: mods.shift,
-                });
-            }
-        }
-        let mut name_left = icon.right() + 3.;
-        match row.icon {
-            RowIcon::None => name_left = disclosure.right() + 2.,
-            RowIcon::Icon(i) => icons::paint(ui, icon, i),
-            RowIcon::Locator(glyph) => camera_light_ui::paint_glyph(
-                ui,
-                icon,
-                glyph,
-                if row.style.dimmed {
-                    palette::inactive()
-                } else {
-                    palette::field_text()
-                },
-            ),
-            RowIcon::Letter(l) => {
-                let tag = icon.shrink(1.);
-                painter.rect_filled(tag, 2., palette::header());
-                painter.text(
-                    tag.center(),
-                    Align2::CENTER_CENTER,
-                    l,
-                    FontId::proportional(9.),
-                    theme::text(),
-                );
-            }
-        }
-        if let Some(open) = row.attributes {
-            let toggle =
-                Rect::from_center_size(pos2(name_left + 5., rect.center().y), vec2(10., 10.));
-            let hit = ui
-                .interact(
-                    toggle,
-                    copy_id(ui.ctx(), (spec.id, "attributes", row.key)),
-                    Sense::click(),
-                )
-                .on_hover_text(if open {
-                    "Hide this row's attributes"
-                } else {
-                    "Show this row's attributes"
-                });
-            painter.rect_stroke(
-                toggle,
-                1.,
-                Stroke::new(1_f32, palette::field_text()),
-                StrokeKind::Inside,
-            );
-            painter.hline(
-                toggle.x_range().shrink(2.5),
-                toggle.center().y,
-                Stroke::new(1_f32, palette::field_text()),
-            );
-            if !open {
-                painter.vline(
-                    toggle.center().x,
-                    toggle.y_range().shrink(2.5),
-                    Stroke::new(1_f32, palette::field_text()),
-                );
-            }
-            if hit.clicked() {
-                events.push(TreeEvent::Attributes(row.key));
-            }
-            name_left = toggle.right() + 3.;
-        }
-        let text_rect = Rect::from_min_max(
-            pos2(name_left, rect.top()),
-            pos2(name_cell.right() - 2., rect.bottom()),
-        );
-        state.cells.insert((row.key, name_col), name_cell);
-        // Rename in place (UIC-39).
-        let renaming = state.rename.as_ref().is_some_and(|(k, _)| *k == row.key);
-        if renaming {
-            let (key, text) = state.rename.as_mut().expect("renaming");
-            let key = *key;
-            let edit = ui.put(
-                text_rect.shrink2(vec2(0., 0.5)),
-                TextEdit::singleline(text)
-                    .id_salt((spec.id, "rename"))
-                    .font(crate::typography::standard_font())
-                    .margin(Margin::symmetric(2, 0)),
-            );
-            editors.insert(edit.id);
-            crate::numeric_tab::register(ui, &edit, Some(text.as_str()));
-            crate::numeric_tab::focus_and_select_on_open(&edit, text, &mut state.rename_opening);
-            if ui.input(|i| i.key_pressed(Key::Escape)) {
-                state.rename = None;
-            } else if edit.lost_focus() {
-                // Enter or a click elsewhere commits.
-                let name = text.trim().to_owned();
-                state.rename = None;
-                if !name.is_empty() && name != row.name {
-                    events.push(TreeEvent::Rename { key, name });
-                }
-            }
-        } else {
-            let (drawn, cut) = paint_name(&painter, text_rect, row);
-            if cut && spec.last_fills && row.tip.is_none() {
-                response.clone().on_hover_text(row.name.as_str());
-            }
-            let color = name_color(row.selected, row.style);
-            let mut x = drawn.right() + 8.;
-            for badge in &row.badges {
-                let at = pos2(x, rect.center().y);
-                match badge {
-                    Badge::RenderCamera => {
-                        camera_light_ui::paint_render_marker(ui, at + vec2(1., 0.), color);
-                        x += 14.;
-                    }
-                    Badge::Locked => {
-                        paint_padlock(&painter, at, theme::viewport::locked());
-                        x += 12.;
-                    }
-                    #[cfg(feature = "painting")]
-                    Badge::PaintTarget => {
-                        let r = egui::Rect::from_min_size(pos2(x, at.y - 7.), vec2(14., 14.));
-                        icons::paint(ui, r, icons::Icon::PaintTarget);
-                        x += 16.;
-                    }
-                    Badge::MeshStack => {
-                        paint_gear(&painter, at + vec2(5., 0.), color);
-                        x += 13.;
-                    }
-                    Badge::MissingKit => {
-                        painter.text(
-                            at,
-                            egui::Align2::LEFT_CENTER,
-                            "?",
-                            egui::FontId::proportional(11.),
-                            theme::error(),
-                        );
-                        x += 12.;
-                    }
-                }
-            }
-        }
-        // State and value cells.
-        for (c, (column, span)) in spec.columns.iter().zip(spans).enumerate() {
-            if c == name_col {
-                continue;
-            }
-            let cell = Rect::from_x_y_ranges(*span, rect.y_range());
-            state.cells.insert((row.key, c), cell);
-            match row.cells.get(c).unwrap_or(&Cell::Empty) {
-                Cell::Empty => {}
-                Cell::Check { on, mixed, tip } => {
-                    let hit = ui.interact(
-                        cell,
-                        copy_id(ui.ctx(), (spec.id, "toggle", row.key, c)),
-                        Sense::click_and_drag(),
-                    );
-                    let (shown, shown_mixed) = match &state.sweep {
-                        Some((col, value, keys)) if *col == c && keys.contains(&row.key) => {
-                            (*value, false)
-                        }
-                        _ => (*on, *mixed),
-                    };
-                    paint_check(ui, cell, shown, shown_mixed);
-                    if hit.clicked() {
-                        events.push(TreeEvent::Toggle {
-                            key: row.key,
-                            column: c,
-                            solo: mods.alt,
-                        });
-                    } else if hit.drag_started() {
-                        state.sweep = Some((c, !on || *mixed, vec![row.key]));
-                    }
-                    if !tip.is_empty() {
-                        hit.on_hover_text(tip.as_str());
-                    }
-                }
-                Cell::Toggle { on, tip, dimmed } => {
-                    let hit = ui.interact(
-                        cell,
-                        copy_id(ui.ctx(), (spec.id, "toggle", row.key, c)),
-                        Sense::click_and_drag(),
-                    );
-                    let shown = match &state.sweep {
-                        Some((col, value, keys)) if *col == c && keys.contains(&row.key) => *value,
-                        _ => *on,
-                    };
-                    paint_toggle(ui, &painter, cell, column.heading, shown, *dimmed);
-                    if hit.clicked() {
-                        events.push(TreeEvent::Toggle {
-                            key: row.key,
-                            column: c,
-                            solo: mods.alt,
-                        });
-                    } else if hit.drag_started() {
-                        state.sweep = Some((c, !on, vec![row.key]));
-                    }
-                    if !tip.is_empty() {
-                        hit.on_hover_text(tip.as_str());
-                    }
-                }
-                Cell::Custom => hooks.cell(ui, c, row.key, cell),
-            }
-        }
-        // Sweeping: rows the pointer passes join the sweep.
-        if let (Some((_, _, keys)), Some(p)) = (&mut state.sweep, pointer)
-            && rect.y_range().contains(p.y)
-            && !keys.contains(&row.key)
-        {
-            keys.push(row.key);
-        }
-        // Name clicks: select, slow second click renames, double-click.
-        if response.clicked() && !renaming && !right_click {
-            let how = ClickHow::from_modifiers(mods);
-            let slow_again = row.selected != Selected::No
-                && how == ClickHow::Only
-                && row.renamable
-                && state
-                    .last_click
-                    .is_some_and(|(k, t)| k == row.key && now - t >= delay && now - t < 4.);
-            if slow_again {
-                state.start_rename(row.key, &row.name);
-            } else {
-                events.push(TreeEvent::Click { key: row.key, how });
-            }
-            state.last_click = Some((row.key, now));
-            if how != ClickHow::Range {
-                state.anchor = Some(row.key);
-            }
-        }
-        if response.double_clicked() {
-            state.rename = None;
-            state.last_click = None;
-            events.push(TreeEvent::DoubleClick(row.key));
-        }
-        if response.drag_started() && row.draggable && state.sweep.is_none() {
-            let keys = if row.selected != Selected::No {
-                selected_order.clone()
-            } else {
-                vec![row.key]
-            };
-            state.drag = Some(keys);
-        }
-        if let Some(tip) = &row.tip {
-            response.clone().on_hover_text(tip.as_str());
-        }
-        if hooks.has_row_menu(row.key) {
-            context_menu_with(&response, right_click, |ui| {
-                hooks.row_menu(ui, row.key, &mut || state.start_rename(row.key, &row.name));
-            });
-        }
-        // Where a drag would land on this row.
-        if let (Some(dragged), Some(p)) = (&state.drag, pointer)
-            && rect.contains(p)
-        {
-            let t = (p.y - rect.top()) / rect.height();
-            // Loops (into a dragged row's own branch) show nothing.
-            drop = drop_zone(rows, index, t, dragged).map(|(at, depth)| {
-                let x = name_cell.left() + PAD + depth as f32 * INDENT;
-                // The line runs along this row's top for "before it",
-                // else along its bottom (after it, or before its first
-                // child, the row below).
-                let y = if at == DropAt::Before(row.key) {
-                    rect.top()
-                } else {
-                    rect.bottom()
-                };
-                (at, rect, x, y)
-            });
-        }
-        // Lines down every column boundary (drawn per row; the empty space
-        // below gets them too, UIC-136).
-        let _ = response;
+            renaming,
+        };
+        row_actions(&frame, state, hooks, events, &at, &parts, &mut drop);
     }
+    body_end(
+        ui,
+        &frame,
+        state,
+        hooks,
+        events,
+        &background,
+        whole,
+        top,
+        drop,
+    );
+}
+
+/// What every row of one frame's list body shares: its layout and the
+/// frame's input.
+struct BodyFrame<'a, K> {
+    spec: &'a TreeSpec,
+    rows: &'a [TreeRow<K>],
+    spans: &'a [Rangef],
+    left: f32,
+    right: f32,
+    name_col: usize,
+    name_span: Rangef,
+    links: Vec<Connector>,
+    pointer: Option<Pos2>,
+    /// The height a sweep reads: the pointer's, held inside the visible
+    /// rows, so a pointer past the top or bottom keeps taking the rows
+    /// the list scrolls in at that edge.
+    sweep_y: Option<f32>,
+    mods: Modifiers,
+    released: bool,
+    now: f64,
+    delay: f64,
+    right_click: bool,
+    /// The selected rows, in list order (a drag of a selected row takes
+    /// them all).
+    selected_order: Vec<K>,
+}
+
+impl<'a, K: Copy> BodyFrame<'a, K> {
+    fn new(ui: &Ui, spec: &'a TreeSpec, rows: &'a [TreeRow<K>], spans: &'a [Rangef]) -> Self {
+        let name_col = spec.name_column();
+        let (pointer, (mods, released, now)) = ui.input(|i| {
+            (
+                i.pointer.interact_pos(),
+                (i.modifiers, i.pointer.any_released(), i.time),
+            )
+        });
+        Self {
+            spec,
+            rows,
+            spans,
+            left: spans.first().map_or(0., |s| s.min),
+            right: spans.last().map_or(0., |s| s.max),
+            name_col,
+            name_span: spans[name_col],
+            links: connectors(&rows.iter().map(|r| r.depth).collect::<Vec<_>>()),
+            pointer,
+            sweep_y: pointer.map(|p| sweep_height(p.y, ui.clip_rect().y_range())),
+            mods,
+            released,
+            now,
+            delay: ui.ctx().options(|o| o.input_options.max_double_click_delay),
+            right_click: ctrl_click_is_right_click(
+                mods,
+                cfg!(target_os = "macos"),
+                crate::original_compatible::is_original(CMD_TOGGLES_ON_MAC),
+            ),
+            selected_order: rows
+                .iter()
+                .filter(|r| r.selected != Selected::No)
+                .map(|r| r.key)
+                .collect(),
+        }
+    }
+}
+
+/// One drawn row's pieces that its later steps reuse.
+struct RowParts {
+    painter: Painter,
+    /// The whole row's response: click selects, drag moves, right-click menus.
+    response: Response,
+    name_cell: Rect,
+    text_rect: Rect,
+}
+
+/// Where a drag would drop and how to show it: the place, the row's
+/// rect, and the insert line's start x and height.
+type DropLine<K> = (DropAt<K>, Rect, f32, f32);
+
+/// A row's background, connector, disclosure, icon and attributes toggle.
+fn row_head<K: Copy + Eq + Hash + Debug + 'static>(
+    ui: &mut Ui,
+    frame: &BodyFrame<K>,
+    events: &mut Vec<TreeEvent<K>>,
+    index: usize,
+    row: &TreeRow<K>,
+    rect: Rect,
+) -> RowParts {
+    let (spec, name_span, mods) = (frame.spec, frame.name_span, frame.mods);
+    let links = &frame.links;
+    let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
+    // Background: stripe, tint, selection (UIC-33/34, UIC-142).
+    let mut fill = row_fill(index);
+    match row.selected {
+        Selected::Primary => fill = palette::primary(),
+        Selected::Yes => fill = palette::selected(),
+        Selected::No => {}
+    }
+    // N15 (Jason, 2026-11-16: coloured items could stand out more):
+    // a stronger tint (was 15%), kept on selected rows too, so the
+    // colour doesn't vanish when the row is picked.
+    if let Some(tint) = row.tint {
+        let share = if row.selected == Selected::No {
+            TINT
+        } else {
+            TINT * 0.6
+        };
+        fill = fill.lerp_to_gamma(tint, share);
+    }
+    painter.rect_filled(rect, 0., fill);
+    if let Some(tint) = row.tint {
+        let bar = Rect::from_min_size(pos2(name_span.min, rect.top()), vec2(EDITOR_BAR, ROW));
+        painter.rect_filled(bar, 0., tint);
+    }
+    // The whole row: click selects, drag moves, right-click menus.
+    let response = ui.interact(
+        rect,
+        copy_id(ui.ctx(), (spec.id, "row", row.key)),
+        Sense::click_and_drag(),
+    );
+    let name_cell = Rect::from_x_y_ranges(name_span, rect.y_range());
+    let indent = row.depth as f32 * INDENT;
+    let disclosure = Rect::from_min_size(
+        pos2(name_span.min + PAD + indent, rect.top()),
+        vec2(DISCLOSURE, ROW),
+    );
+    let icon = Rect::from_center_size(
+        pos2(disclosure.right() + ICON / 2. + 1., rect.center().y),
+        vec2(ICON, ICON),
+    );
+    // Connectors (UIC-140).
+    paint_connector(&painter, name_span.min, rect, row.depth, &links[index]);
+    if let Some(open) = row.disclosure {
+        let hit = ui.interact(
+            disclosure,
+            copy_id(ui.ctx(), (spec.id, "disclosure", row.key)),
+            Sense::click(),
+        );
+        icons::disclosure_in(
+            ui,
+            Rect::from_center_size(disclosure.center(), Vec2::splat(9.)),
+            if open { 1. } else { 0. },
+            palette::glyphs(),
+        );
+        if hit.clicked() {
+            events.push(TreeEvent::Disclosure {
+                key: row.key,
+                subtree: mods.shift,
+            });
+        }
+    }
+    let mut name_left = icon.right() + 3.;
+    match row.icon {
+        RowIcon::None => name_left = disclosure.right() + 2.,
+        RowIcon::Icon(i) => icons::paint(ui, icon, i),
+        RowIcon::Locator(glyph) => camera_light_ui::paint_glyph(
+            ui,
+            icon,
+            glyph,
+            if row.style.dimmed {
+                palette::inactive()
+            } else {
+                palette::field_text()
+            },
+        ),
+        RowIcon::Letter(l) => {
+            let tag = icon.shrink(1.);
+            painter.rect_filled(tag, 2., palette::header());
+            painter.text(
+                tag.center(),
+                Align2::CENTER_CENTER,
+                l,
+                FontId::proportional(9.),
+                theme::text(),
+            );
+        }
+    }
+    if let Some(open) = row.attributes {
+        let toggle = Rect::from_center_size(pos2(name_left + 5., rect.center().y), vec2(10., 10.));
+        let hit = ui
+            .interact(
+                toggle,
+                copy_id(ui.ctx(), (spec.id, "attributes", row.key)),
+                Sense::click(),
+            )
+            .on_hover_text(if open {
+                "Hide this row's attributes"
+            } else {
+                "Show this row's attributes"
+            });
+        painter.rect_stroke(
+            toggle,
+            1.,
+            Stroke::new(1_f32, palette::field_text()),
+            StrokeKind::Inside,
+        );
+        painter.hline(
+            toggle.x_range().shrink(2.5),
+            toggle.center().y,
+            Stroke::new(1_f32, palette::field_text()),
+        );
+        if !open {
+            painter.vline(
+                toggle.center().x,
+                toggle.y_range().shrink(2.5),
+                Stroke::new(1_f32, palette::field_text()),
+            );
+        }
+        if hit.clicked() {
+            events.push(TreeEvent::Attributes(row.key));
+        }
+        name_left = toggle.right() + 3.;
+    }
+    let text_rect = Rect::from_min_max(
+        pos2(name_left, rect.top()),
+        pos2(name_cell.right() - 2., rect.bottom()),
+    );
+    RowParts {
+        painter,
+        response,
+        name_cell,
+        text_rect,
+    }
+}
+
+/// A row's name: rename in place, or the name and its badges. Returns
+/// whether the row was being renamed as this frame began.
+#[allow(clippy::too_many_arguments)]
+fn row_name<K: Copy + Eq + Hash + Debug + 'static>(
+    ui: &mut Ui,
+    frame: &BodyFrame<K>,
+    state: &mut TreeState<K>,
+    editors: &mut std::collections::HashSet<Id>,
+    events: &mut Vec<TreeEvent<K>>,
+    row: &TreeRow<K>,
+    rect: Rect,
+    parts: &RowParts,
+) -> bool {
+    let (spec, name_col) = (frame.spec, frame.name_col);
+    let RowParts {
+        painter,
+        response,
+        name_cell,
+        text_rect,
+    } = parts;
+    let (name_cell, text_rect) = (*name_cell, *text_rect);
+    state.cells.insert((row.key, name_col), name_cell);
+    // Rename in place (UIC-39).
+    let renaming = state.rename.as_ref().is_some_and(|(k, _)| *k == row.key);
+    if renaming {
+        let (key, text) = state.rename.as_mut().expect("renaming");
+        let key = *key;
+        let edit = ui.put(
+            text_rect.shrink2(vec2(0., 0.5)),
+            TextEdit::singleline(text)
+                .id_salt((spec.id, "rename"))
+                .font(crate::typography::standard_font())
+                .margin(Margin::symmetric(2, 0)),
+        );
+        editors.insert(edit.id);
+        crate::numeric_tab::register(ui, &edit, Some(text.as_str()));
+        crate::numeric_tab::focus_and_select_on_open(&edit, text, &mut state.rename_opening);
+        if ui.input(|i| i.key_pressed(Key::Escape)) {
+            state.rename = None;
+        } else if edit.lost_focus() {
+            // Enter or a click elsewhere commits.
+            let name = text.trim().to_owned();
+            state.rename = None;
+            if !name.is_empty() && name != row.name {
+                events.push(TreeEvent::Rename { key, name });
+            }
+        }
+    } else {
+        let (drawn, cut) = paint_name(painter, text_rect, row);
+        if cut && spec.last_fills && row.tip.is_none() {
+            response.clone().on_hover_text(row.name.as_str());
+        }
+        let color = name_color(row.selected, row.style);
+        let mut x = drawn.right() + 8.;
+        for badge in &row.badges {
+            let at = pos2(x, rect.center().y);
+            match badge {
+                Badge::RenderCamera => {
+                    camera_light_ui::paint_render_marker(ui, at + vec2(1., 0.), color);
+                    x += 14.;
+                }
+                Badge::Locked => {
+                    paint_padlock(painter, at, theme::viewport::locked());
+                    x += 12.;
+                }
+                #[cfg(feature = "painting")]
+                Badge::PaintTarget => {
+                    let r = egui::Rect::from_min_size(pos2(x, at.y - 7.), vec2(14., 14.));
+                    icons::paint(ui, r, icons::Icon::PaintTarget);
+                    x += 16.;
+                }
+                Badge::MeshStack => {
+                    paint_gear(painter, at + vec2(5., 0.), color);
+                    x += 13.;
+                }
+                Badge::MissingKit => {
+                    painter.text(
+                        at,
+                        egui::Align2::LEFT_CENTER,
+                        "?",
+                        egui::FontId::proportional(11.),
+                        theme::error(),
+                    );
+                    x += 12.;
+                }
+            }
+        }
+    }
+    renaming
+}
+
+/// A row's state and value cells (eyes, checks, values, custom cells).
+#[allow(clippy::too_many_arguments)]
+fn row_cells<K: Copy + Eq + Hash + Debug + 'static>(
+    ui: &mut Ui,
+    frame: &BodyFrame<K>,
+    state: &mut TreeState<K>,
+    hooks: &mut dyn TreeHooks<K>,
+    events: &mut Vec<TreeEvent<K>>,
+    row: &TreeRow<K>,
+    rect: Rect,
+    painter: &Painter,
+) {
+    let (spec, spans, name_col, mods) = (frame.spec, frame.spans, frame.name_col, frame.mods);
+    // State and value cells.
+    for (c, (column, span)) in spec.columns.iter().zip(spans).enumerate() {
+        if c == name_col {
+            continue;
+        }
+        let cell = Rect::from_x_y_ranges(*span, rect.y_range());
+        state.cells.insert((row.key, c), cell);
+        match row.cells.get(c).unwrap_or(&Cell::Empty) {
+            Cell::Empty => {}
+            Cell::Check { on, mixed, tip } => {
+                let hit = ui.interact(
+                    cell,
+                    copy_id(ui.ctx(), (spec.id, "toggle", row.key, c)),
+                    Sense::click_and_drag(),
+                );
+                let (shown, shown_mixed) = match &state.sweep {
+                    Some((col, value, keys)) if *col == c && keys.contains(&row.key) => {
+                        (*value, false)
+                    }
+                    _ => (*on, *mixed),
+                };
+                paint_check(ui, cell, shown, shown_mixed);
+                if hit.clicked() {
+                    events.push(TreeEvent::Toggle {
+                        key: row.key,
+                        column: c,
+                        solo: mods.alt,
+                    });
+                } else if hit.drag_started() {
+                    state.sweep = Some((c, !on || *mixed, vec![row.key]));
+                }
+                if !tip.is_empty() {
+                    hit.on_hover_text(tip.as_str());
+                }
+            }
+            Cell::Toggle { on, tip, dimmed } => {
+                let hit = ui.interact(
+                    cell,
+                    copy_id(ui.ctx(), (spec.id, "toggle", row.key, c)),
+                    Sense::click_and_drag(),
+                );
+                let shown = match &state.sweep {
+                    Some((col, value, keys)) if *col == c && keys.contains(&row.key) => *value,
+                    _ => *on,
+                };
+                paint_toggle(ui, painter, cell, column.heading, shown, *dimmed);
+                if hit.clicked() {
+                    events.push(TreeEvent::Toggle {
+                        key: row.key,
+                        column: c,
+                        solo: mods.alt,
+                    });
+                } else if hit.drag_started() {
+                    state.sweep = Some((c, !on, vec![row.key]));
+                }
+                if !tip.is_empty() {
+                    hit.on_hover_text(tip.as_str());
+                }
+            }
+            Cell::Custom => hooks.cell(ui, c, row.key, cell),
+        }
+    }
+}
+
+/// The height a sweep reads for a pointer at `y` over a list showing
+/// `visible`: the pointer's own, or the nearest visible edge when it is
+/// past one (it is then autoscrolling the list, #535 follow-up).
+pub(crate) fn sweep_height(y: f32, visible: Rangef) -> f32 {
+    y.clamp(visible.min, visible.max.max(visible.min))
+}
+
+/// Row `index` joins the sweep, and with it every row between it and the
+/// row the sweep started on: one frame can pass several rows (a quick
+/// flick, or an autoscroll step in a slow frame), and none is skipped.
+fn join_sweep<K: Copy + Eq + Hash>(keys: &mut Vec<K>, rows: &[TreeRow<K>], index: usize) {
+    let start = keys
+        .first()
+        .and_then(|k| rows.iter().position(|r| r.key == *k))
+        .unwrap_or(index);
+    let (from, to) = (start.min(index), start.max(index));
+    let mut have: std::collections::HashSet<K> = keys.iter().copied().collect();
+    // Nearest the start first, so the keys keep the order they were passed.
+    let passed: Vec<usize> = if index >= start {
+        (from..=to).collect()
+    } else {
+        (from..=to).rev().collect()
+    };
+    for i in passed {
+        if have.insert(rows[i].key) {
+            keys.push(rows[i].key);
+        }
+    }
+}
+
+/// One row as the loop reaches it.
+struct RowAt<'a, K> {
+    index: usize,
+    row: &'a TreeRow<K>,
+    rect: Rect,
+    /// The row was being renamed as this frame began.
+    renaming: bool,
+}
+
+/// A row's sweep, clicks, drag start, tip and menu, and where a drag over
+/// it would drop (`drop`).
+#[allow(clippy::too_many_arguments)]
+fn row_actions<K: Copy + Eq + Hash + Debug + 'static>(
+    frame: &BodyFrame<K>,
+    state: &mut TreeState<K>,
+    hooks: &mut dyn TreeHooks<K>,
+    events: &mut Vec<TreeEvent<K>>,
+    at: &RowAt<K>,
+    parts: &RowParts,
+    drop: &mut Option<DropLine<K>>,
+) {
+    let RowAt {
+        index,
+        row,
+        rect,
+        renaming,
+    } = *at;
+    let (rows, pointer, mods, now, delay, right_click) = (
+        frame.rows,
+        frame.pointer,
+        frame.mods,
+        frame.now,
+        frame.delay,
+        frame.right_click,
+    );
+    let selected_order = &frame.selected_order;
+    let (response, name_cell) = (&parts.response, parts.name_cell);
+    // Sweeping: rows the pointer passes join the sweep.
+    if let (Some((_, _, keys)), Some(y)) = (&mut state.sweep, frame.sweep_y)
+        && rect.y_range().contains(y)
+    {
+        join_sweep(keys, frame.rows, index);
+    }
+    // Name clicks: select, slow second click renames, double-click.
+    if response.clicked() && !renaming && !right_click {
+        let how = ClickHow::from_modifiers(mods);
+        let slow_again = row.selected != Selected::No
+            && how == ClickHow::Only
+            && row.renamable
+            && state
+                .last_click
+                .is_some_and(|(k, t)| k == row.key && now - t >= delay && now - t < 4.);
+        if slow_again {
+            state.start_rename(row.key, &row.name);
+        } else {
+            events.push(TreeEvent::Click { key: row.key, how });
+        }
+        state.last_click = Some((row.key, now));
+        if how != ClickHow::Range {
+            state.anchor = Some(row.key);
+        }
+    }
+    if response.double_clicked() {
+        state.rename = None;
+        state.last_click = None;
+        events.push(TreeEvent::DoubleClick(row.key));
+    }
+    if response.drag_started() && row.draggable && state.sweep.is_none() {
+        let keys = if row.selected != Selected::No {
+            selected_order.clone()
+        } else {
+            vec![row.key]
+        };
+        state.drag = Some(keys);
+    }
+    if let Some(tip) = &row.tip {
+        response.clone().on_hover_text(tip.as_str());
+    }
+    if hooks.has_row_menu(row.key) {
+        context_menu_with(response, right_click, |ui| {
+            hooks.row_menu(ui, row.key, &mut || state.start_rename(row.key, &row.name));
+        });
+    }
+    // Where a drag would land on this row.
+    if let (Some(dragged), Some(p)) = (&state.drag, pointer)
+        && rect.contains(p)
+    {
+        let t = (p.y - rect.top()) / rect.height();
+        // Loops (into a dragged row's own branch) show nothing.
+        *drop = drop_zone(rows, index, t, dragged).map(|(at, depth)| {
+            let x = name_cell.left() + PAD + depth as f32 * INDENT;
+            // The line runs along this row's top for "before it",
+            // else along its bottom (after it, or before its first
+            // child, the row below).
+            let y = if at == DropAt::Before(row.key) {
+                rect.top()
+            } else {
+                rect.bottom()
+            };
+            (at, rect, x, y)
+        });
+    }
+    // Lines down every column boundary (drawn per row; the empty space
+    // below gets them too, UIC-136).
+}
+
+/// After the rows: the empty space's drop and menu, column lines, drop
+/// feedback, the drag ghost, and what a release finishes.
+#[allow(clippy::too_many_arguments)]
+fn body_end<K: Copy + Eq + Hash + Debug + 'static>(
+    ui: &mut Ui,
+    frame: &BodyFrame<K>,
+    state: &mut TreeState<K>,
+    hooks: &mut dyn TreeHooks<K>,
+    events: &mut Vec<TreeEvent<K>>,
+    background: &Response,
+    whole: Rect,
+    top: f32,
+    mut drop: Option<DropLine<K>>,
+) {
+    let (spec, rows, spans) = (frame.spec, frame.rows, frame.spans);
+    let (left, right, name_span) = (frame.left, frame.right, frame.name_span);
+    let (pointer, mods, released, right_click) =
+        (frame.pointer, frame.mods, frame.released, frame.right_click);
     // Empty space below the rows: drop at the end, the general menu.
     let used = top + rows.len() as f32 * ROW;
     let empty = Rect::from_min_max(pos2(left, used), pos2(right, whole.bottom()));
@@ -1580,7 +1857,7 @@ fn body<K: Copy + Eq + Hash + Debug + 'static>(
         ));
     }
     if hooks.has_empty_menu() && pointer.is_some_and(|p| empty.contains(p)) {
-        context_menu_with(&background, right_click, |ui| hooks.empty_menu(ui));
+        context_menu_with(background, right_click, |ui| hooks.empty_menu(ui));
     }
     // Column lines for the whole height of the panel.
     for span in &spans[..spans.len().saturating_sub(1)] {
@@ -1867,6 +2144,54 @@ mod tests {
             r.draggable = true;
         }
         rows
+    }
+
+    #[test]
+    fn a_row_drag_scrolls_near_the_edges_only() {
+        // GitHub #535: 300 points of rows showing.
+        let visible = Rangef::new(100., 400.);
+        assert_eq!(drag_scroll_speed(250., visible), 0., "the middle");
+        assert!(
+            drag_scroll_speed(105., visible) > 0.,
+            "the top shows rows above"
+        );
+        assert!(
+            drag_scroll_speed(395., visible) < 0.,
+            "the bottom shows rows below"
+        );
+        // Faster the nearer the edge, never past the top speed.
+        assert!(drag_scroll_speed(102., visible) > drag_scroll_speed(115., visible));
+        assert_eq!(drag_scroll_speed(50., visible), DRAG_SCROLL_SPEED);
+        assert_eq!(drag_scroll_speed(450., visible), -DRAG_SCROLL_SPEED);
+        // A list with no height doesn't scroll.
+        assert_eq!(drag_scroll_speed(100., Rangef::new(100., 100.)), 0.);
+    }
+
+    #[test]
+    fn a_sweep_past_the_edge_reads_the_edge_row() {
+        let visible = Rangef::new(100., 400.);
+        assert_eq!(
+            sweep_height(250., visible),
+            250.,
+            "inside: the pointer's own"
+        );
+        assert_eq!(sweep_height(20., visible), 100., "above: the top edge");
+        assert_eq!(sweep_height(900., visible), 400., "below: the bottom edge");
+    }
+
+    #[test]
+    fn a_sweep_takes_every_row_it_passes_even_in_one_frame() {
+        let rows: Vec<_> = (0..10).map(|k| row(k, 0, "r")).collect();
+        let mut keys = vec![2];
+        // Down from row 2 to row 6 in one step: 3, 4 and 5 join too.
+        join_sweep(&mut keys, &rows, 6);
+        assert_eq!(keys, vec![2, 3, 4, 5, 6]);
+        // Back up over swept rows and past the start, nearest first.
+        join_sweep(&mut keys, &rows, 0);
+        assert_eq!(keys, vec![2, 3, 4, 5, 6, 1, 0]);
+        // A row the sweep already holds adds nothing.
+        join_sweep(&mut keys, &rows, 4);
+        assert_eq!(keys.len(), 7);
     }
 
     #[test]

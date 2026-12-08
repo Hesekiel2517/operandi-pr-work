@@ -40,11 +40,21 @@ Locators** in the view's options (**O**) to see them.
 | Right-click without dragging | Open a menu: with points, edges or polygons selected it starts with **Modeling Operations**, the operations for that mode (greyed where they don't apply to the selection, the reason in the tip), then the lasso options |
 | Double-click an edge | Select its whole loop (**Shift**: add the loop) |
 | Double-click a polygon | Select the whole piece it belongs to |
+| Double-click a point, edge or polygon in a UV view | Select its whole UV island (**Shift**: add the island) |
 | **Shift+Ctrl**-click a second polygon (**Shift+Cmd** on a Mac) | Select the rectangle of polygons between the two |
 | Click empty space | Clear the selection |
 
 **Esc** with no tool active also clears the selection. Each change to the
 selection is one undo step.
+
+In **Items** mode the drags pick whole items, and they reach every item in
+the view, selected or not:
+
+- Drag from empty space across items to select each one you pass over.
+  (Pressing on an item and dragging carries the selection to the
+  **Items** list instead.)
+- Right-drag a lasso to select the items it touches that you can see.
+- Middle-drag a lasso to select the items it touches, hidden ones too.
 
 ## Lasso within the selection
 

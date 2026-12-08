@@ -63,7 +63,9 @@ Finder files (`.DS_Store`, `._*`) are left out.
 - **Where to publish**: a release on your own GitHub repository or
   website, one zip per platform. There is no in-app kit list yet.
 - **Versions**: bump `version` with every release; users see it in
-  `operandi.kit.list`. Keep `api_version` at the lowest that works.
+  `operandi.kit.list`. Keep `api_version` at the lowest that works, and set
+  `min_operandi` when the kit needs something from a later Operandi
+  release ([kit.toml reference](manifest.md#which-operandi-min_operandi)).
 
 ## Licences
 

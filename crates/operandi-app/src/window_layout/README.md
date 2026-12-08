@@ -20,7 +20,8 @@ workbenches, per-layout keys, viewport zones and the Windows pie.
 - `workspace.rs`, `views.rs`, `floating.rs`, `floating_level.rs`,
   `window_state.rs`: the main window and its views.
 - `layouts_edit.rs`, `layout_keys.rs`, `palettes.rs`, `workbench.rs`,
-  `window_pie.rs`: layouts stages 2-7.
+  `window_pie.rs`: layouts stages 2-7; `zone_toggles.rs`: the top bar's
+  buttons for the Left, Lower and Right Viewport (#809).
 - `form_editor.rs`, `form_editor_pie.rs`, `form_icons.rs`: the Form Editor.
 - `toolbar_mode.rs`, `toolbar_collapsed.rs`: the three-mode tool bar.
 

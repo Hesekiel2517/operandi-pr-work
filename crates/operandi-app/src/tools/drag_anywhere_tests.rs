@@ -6,7 +6,7 @@ use crate::tests::{draw, pointer};
 use crate::*;
 
 /// 3×3 quads in z = 0 facing +z; point `r * 4 + c` at (c, r, 0).
-fn grid() -> operandi_core::Mesh {
+pub(crate) fn grid() -> operandi_core::Mesh {
     let mut m = operandi_core::Mesh {
         vertices: (0..16)
             .map(|i| DVec3::new((i % 4) as f64, (i / 4) as f64, 0.))
@@ -29,13 +29,13 @@ fn grid() -> operandi_core::Mesh {
     m
 }
 
-struct Rig {
-    a: Operandi,
+pub(crate) struct Rig {
+    pub(crate) a: Operandi,
     ctx: Context,
     size: Vec2,
 }
 impl Rig {
-    fn new(mode: Mode) -> Self {
+    pub(crate) fn new(mode: Mode) -> Self {
         let ctx = Context::default();
         theme::install(&ctx);
         let size = vec2(1440., 900.);
@@ -45,23 +45,23 @@ impl Rig {
         a.camera.view = View::Front;
         a.run(Command::Mode(mode));
         match mode {
-            Mode::Polygon => a.editor.scene.selection.faces = vec![4],
-            Mode::Edge => a.editor.scene.selection.edges = vec![(5, 6)],
-            _ => a.editor.scene.selection.vertices = vec![5],
+            Mode::Polygon => a.editor.scene.selection.faces = vec![4].into(),
+            Mode::Edge => a.editor.scene.selection.edges = vec![(5, 6)].into(),
+            _ => a.editor.scene.selection.vertices = vec![5].into(),
         }
         a.editor.history.undo.clear();
         let mut rig = Self { a, ctx, size };
         rig.frame(vec![]);
         rig
     }
-    fn frame(&mut self, events: Vec<Event>) {
+    pub(crate) fn frame(&mut self, events: Vec<Event>) {
         draw(&mut self.a, &self.ctx, self.size, events);
     }
     /// A corner of the viewport, away from the mesh and every handle.
-    fn corner(&self) -> Pos2 {
+    pub(crate) fn corner(&self) -> Pos2 {
         self.a.viewport_rect.left_top() + vec2(80., 80.)
     }
-    fn activate(&mut self, tool: Tool) {
+    pub(crate) fn activate(&mut self, tool: Tool) {
         self.a.activate(tool);
         assert_eq!(
             self.a.editor.session.live.as_ref().map(|l| l.tool),
@@ -71,7 +71,7 @@ impl Rig {
         );
         self.frame(vec![]);
     }
-    fn drag(&mut self, from: Pos2, by: Vec2) {
+    pub(crate) fn drag(&mut self, from: Pos2, by: Vec2) {
         self.frame(vec![Event::PointerMoved(from)]);
         self.frame(vec![pointer(from, true, Modifiers::NONE)]);
         for step in 1..=4 {
@@ -79,7 +79,7 @@ impl Rig {
         }
         self.frame(vec![pointer(from + by, false, Modifiers::NONE)]);
     }
-    fn params(&self) -> Parameters {
+    pub(crate) fn params(&self) -> Parameters {
         self.a.editor.session.live.as_ref().unwrap().params.clone()
     }
 }
@@ -98,7 +98,8 @@ fn bevel_up_shifts_and_right_grows_the_cap() {
     rig.drag(corner, vec2(40., 0.));
     let right = rig.params();
     assert_eq!(right.shift, up.shift);
-    assert!(right.inset < up.inset, "out enlarges the cap");
+    // DT-02 (measured): right grows the Inset, inward.
+    assert!(right.inset > up.inset, "right insets");
     // Each drag is one step; the tool stays.
     rig.a.run(Command::Undo);
     assert_eq!(rig.params().inset, up.inset);
@@ -108,24 +109,77 @@ fn bevel_up_shifts_and_right_grows_the_cap() {
     );
 }
 
+/// Press at `from`, move through each offset, release at the last.
+fn drag_path(rig: &mut Rig, from: Pos2, path: &[Vec2]) {
+    rig.frame(vec![Event::PointerMoved(from)]);
+    rig.frame(vec![pointer(from, true, Modifiers::NONE)]);
+    for &by in path {
+        rig.frame(vec![Event::PointerMoved(from + by)]);
+    }
+    let end = from + *path.last().unwrap();
+    rig.frame(vec![pointer(end, false, Modifiers::NONE)]);
+}
+
+/// DT-Q19 (DT-01 corrected 2026-12-07): 100 px right and 30 px up in
+/// one straight line changes Inset and Shift together.
 #[test]
-fn modified_drags_off_the_handles_stay_blocked() {
+fn bevel_slanted_drag_changes_both_values() {
     let mut rig = Rig::new(Mode::Polygon);
     rig.activate(Tool::Bevel);
     let corner = rig.corner();
-    let base = rig.params();
-    rig.frame(vec![pointer(corner, true, Modifiers::CTRL)]);
-    rig.frame(vec![Event::PointerMoved(corner + vec2(0., -60.))]);
-    rig.frame(vec![pointer(
-        corner + vec2(0., -60.),
-        false,
-        Modifiers::CTRL,
-    )]);
-    assert_eq!(rig.params().shift, base.shift);
+    let path: Vec<Vec2> = (1..=10).map(|s| vec2(10., -3.) * s as f32).collect();
+    drag_path(&mut rig, corner, &path);
+    let p = rig.params();
+    let scale = rig.a.camera.distance / (rig.a.viewport_rect.height() as f64 * 0.9);
+    let rate = crate::viewport::BEVEL_HAUL_RATE * scale;
+    assert!(
+        (p.inset - rate * 100.).abs() < 1e-9,
+        "{} {}",
+        p.inset,
+        rig.a.status
+    );
+    assert!((p.shift - rate * 30.).abs() < 1e-9, "{}", p.shift);
+}
+
+/// DT-Q19: 20 px up first, then 100 px right: the Inset still follows
+/// the sideways part (no lock to the first direction).
+#[test]
+fn bevel_drag_follows_both_directions_after_it_starts() {
+    let mut rig = Rig::new(Mode::Polygon);
+    rig.activate(Tool::Bevel);
+    let corner = rig.corner();
+    let mut path: Vec<Vec2> = (1..=4).map(|s| vec2(0., -5. * s as f32)).collect();
+    path.extend((1..=10).map(|s| vec2(10. * s as f32, -20.)));
+    drag_path(&mut rig, corner, &path);
+    let p = rig.params();
+    let scale = rig.a.camera.distance / (rig.a.viewport_rect.height() as f64 * 0.9);
+    let rate = crate::viewport::BEVEL_HAUL_RATE * scale;
+    assert!(
+        (p.shift - rate * 20.).abs() < 1e-9,
+        "{} {}",
+        p.shift,
+        rig.a.status
+    );
+    assert!((p.inset - rate * 100.).abs() < 1e-9, "{}", p.inset);
+}
+
+/// DT-02 (measured): a left drag to the right insets (positive Inset);
+/// to the left it goes outward (negative).
+#[test]
+fn dt02_bevel_right_insets_and_left_goes_outward() {
+    let mut rig = Rig::new(Mode::Polygon);
+    rig.activate(Tool::Bevel);
+    let corner = rig.corner() + vec2(200., 0.);
+    rig.drag(corner, vec2(50., 0.));
+    assert!(rig.params().inset > 0., "{}", rig.a.status);
+    rig.a.run(Command::Undo);
+    rig.frame(vec![]);
+    rig.drag(corner, vec2(-50., 0.));
+    assert!(rig.params().inset < 0., "{}", rig.a.status);
 }
 
 #[test]
-fn smooth_shift_offsets_up_and_scales_right() {
+fn smooth_shift_offsets_right_and_ignores_up() {
     let mut rig = Rig::new(Mode::Polygon);
     rig.activate(Tool::SmoothShift);
     let corner = rig.corner();
@@ -136,21 +190,21 @@ fn smooth_shift_offsets_up_and_scales_right() {
         "{}",
         rig.a.status
     );
+    // DT-17: up/down drives nothing; sideways drives Shift.
     let base = rig.params();
     rig.drag(corner, vec2(0., -50.));
-    let up = rig.params();
-    assert!(up.smooth_shift.offset > base.smooth_shift.offset);
+    assert_eq!(rig.params().smooth_shift, base.smooth_shift);
     rig.drag(corner, vec2(30., 0.));
-    assert!(rig.params().smooth_shift.scale > up.smooth_shift.scale);
+    assert!(rig.params().smooth_shift.offset > base.smooth_shift.offset);
+    assert_eq!(rig.params().smooth_shift.scale, base.smooth_shift.scale);
 }
 
 #[test]
 fn edge_tools_drag_anywhere() {
-    // Extrude: up = Extrude, right = Width.
+    // Extrude: up = Extrude, right = Width, both together (DT-Q19).
     let mut rig = Rig::new(Mode::Edge);
-    // On a flat grid it needs both at once to make valid polygons.
     rig.activate(Tool::EdgeExtrude);
-    rig.drag(rig.corner(), vec2(40., -50.));
+    rig.drag(rig.corner(), vec2(40., -10.));
     assert!(rig.params().inset > 0., "{}", rig.a.status);
     assert!(rig.params().shift > 0., "{}", rig.a.status);
 
@@ -178,7 +232,7 @@ fn edge_tools_drag_anywhere() {
     rig.drag(corner, vec2(40., 0.));
     assert_ne!(rig.params().shift, 0., "{}", rig.a.status);
     let mut rig = Rig::new(Mode::Edge);
-    rig.a.editor.scene.selection.edges = vec![(0, 1)];
+    rig.a.editor.scene.selection.edges = vec![(0, 1)].into();
     rig.activate(Tool::EdgeExtend);
     rig.drag(rig.corner(), vec2(30., -30.));
     assert_ne!(rig.params().delta, DVec3::ZERO, "{}", rig.a.status);
@@ -200,7 +254,7 @@ fn vertex_tools_drag_anywhere() {
     assert!(rig.params().shift > 0., "{}", rig.a.status);
 
     let mut rig = Rig::new(Mode::Vertex);
-    rig.a.editor.scene.selection.faces = vec![4];
+    rig.a.editor.scene.selection.faces = vec![4].into();
     rig.activate(Tool::VertexTear);
     rig.drag(rig.corner(), vec2(30., -30.));
     assert_ne!(rig.params().delta, DVec3::ZERO, "{}", rig.a.status);
@@ -363,7 +417,7 @@ fn tube_clicks_add_points_and_a_press_on_one_moves_it() {
 /// The Bevel handle at `axis` (0 Shift, 1 Inset): where to press and which
 /// way it points on screen. The tests use Inset: in the Front view the
 /// Shift handle points at the camera.
-fn bevel_handle(rig: &Rig, axis: usize) -> (Pos2, Vec2) {
+pub(crate) fn bevel_handle(rig: &Rig, axis: usize) -> (Pos2, Vec2) {
     let (_, start, end, _) = rig
         .a
         .handles(rig.a.viewport_rect)
@@ -373,13 +427,13 @@ fn bevel_handle(rig: &Rig, axis: usize) -> (Pos2, Vec2) {
     (start + (end - start) * 0.8, (end - start).normalized())
 }
 
-fn counts(rig: &Rig) -> (usize, usize) {
+pub(crate) fn counts(rig: &Rig) -> (usize, usize) {
     let m = &rig.a.editor.scene.active().unwrap().mesh;
     (m.vertices.len(), m.faces.len())
 }
 
 impl Rig {
-    fn drag_with(&mut self, from: Pos2, by: Vec2, modifiers: Modifiers) {
+    pub(crate) fn drag_with(&mut self, from: Pos2, by: Vec2, modifiers: Modifiers) {
         self.frame(vec![Event::PointerMoved(from)]);
         self.frame(vec![pointer(from, true, modifiers)]);
         for step in 1..=4 {
@@ -388,22 +442,22 @@ impl Rig {
         self.frame(vec![pointer(from + by, false, modifiers)]);
     }
     /// Polygon 0's centre on screen: a face away from the handles.
-    fn face_0(&self) -> Pos2 {
+    pub(crate) fn face_0(&self) -> Pos2 {
         self.a
             .camera
             .project(DVec3::new(0.5, 0.5, 0.), self.a.viewport_rect)
             .unwrap()
             .0
     }
-    fn tool(&self) -> Option<Tool> {
+    pub(crate) fn tool(&self) -> Option<Tool> {
         self.a.editor.session.live.as_ref().map(|l| l.tool)
     }
 }
 
 /// One bevel on the 3×3 grid's middle quad: 16 + 4 points, 9 + 4 polygons.
-const ONE: (usize, usize) = (20, 13);
+pub(crate) const ONE: (usize, usize) = (20, 13);
 /// A second bevel stacked on its cap.
-const TWO: (usize, usize) = (24, 17);
+pub(crate) const TWO: (usize, usize) = (24, 17);
 
 /// Jason, 2026-11-09: a second handle drag keeps adjusting the same bevel.
 /// With `bevel_redrag_stacks` on (the old bevel-drag G2) it stacks instead.
@@ -547,6 +601,8 @@ fn every_press_moves_the_move_widget_to_the_press() {
         assert_eq!(rig.a.handle_hit(at, r), None);
         rig.drag(at, vec2(0., 0.));
         let widget = rig.a.transform_handle_center();
+        // The placed centre is stored on the 5 mm step (RBQ-3, step 7).
+        let target = operandi_core::on_placed_step(target);
         assert!((widget - target).length() < 1e-4, "{widget} at {target}");
     }
     // The drag in the same press still moves the selection.
@@ -560,4 +616,26 @@ fn every_press_moves_the_move_widget_to_the_press() {
     assert_eq!(rig.a.handle_hit(on_face, r), None);
     rig.drag(on_face, vec2(0., -40.));
     assert!(face_4_center(&rig).y > moved.y + 0.01);
+}
+
+/// DT-Q10 (measured): a fresh Extrude's first left drag, away from the
+/// handles, makes the extrusion and moves it 1:1 with the pointer in the
+/// view plane; a click alone still makes it at zero distance.
+#[test]
+fn fresh_extrude_first_left_drag_moves_the_extrusion() {
+    let mut rig = Rig::new(Mode::Polygon);
+    rig.activate(Tool::Extrude);
+    let corner = rig.corner();
+    rig.drag(corner, vec2(100., 0.));
+    assert_eq!(counts(&rig), ONE, "{}", rig.a.status);
+    let r = rig.a.viewport_rect;
+    let per_px = rig.a.camera.distance / (r.height() as f64 * 0.9);
+    let x = rig.params().extent.x;
+    assert!((x - 100. * per_px).abs() < 1e-6, "{x} vs {}", 100. * per_px);
+
+    let mut rig = Rig::new(Mode::Polygon);
+    rig.activate(Tool::Extrude);
+    rig.drag(corner, vec2(0., 0.));
+    assert_eq!(counts(&rig), ONE, "{}", rig.a.status);
+    assert_eq!(rig.params().extent, DVec3::ZERO);
 }

@@ -131,6 +131,49 @@ fn select_by_falloff_round_trips_and_is_in_the_menu() {
     );
 }
 
+/// The Add Selection menu keeps its order and labels (split check for
+/// `SelKind::menu`, 2026-12-05): every label is its kind's own label.
+#[test]
+fn the_selection_menu_keeps_its_order() {
+    let want = [
+        "Select by Index",
+        "Select by Range",
+        "Select by Pattern",
+        "Select by Previous Operation",
+        "Select by Selection Set",
+        "Select Randomly",
+        "Select N Randomly",
+        "Select Random Parts",
+        "Select Triangles",
+        "Select Quads",
+        "Select N-gons",
+        "Select Polygons by Vertex Count",
+        "Select Polygons by Area",
+        "Select Edges by Angle",
+        "Select Edges by Length",
+        "Select Border",
+        "Select Edges by UV Seam",
+        "Select Vertices by Edge Count",
+        "Select by Normal",
+        "Select by Plane",
+        "Select by Distance",
+        "Select Symmetric",
+        "Select Connected",
+        "Select by Polygon Tag",
+        "Select Coplanar Polygons",
+        "Select by Hard Edges",
+        "Select Vertex Map Value",
+        "Select by Falloff",
+        "Select Conditional Loop",
+        "Grow / Shrink",
+        "Boundary Edges",
+    ];
+    let menu = SelKind::menu();
+    let got: Vec<&str> = menu.iter().map(|(l, _)| *l).collect();
+    assert_eq!(got, want);
+    assert!(menu.iter().all(|(l, k)| k.label() == *l));
+}
+
 // ---- Select Conditional Loop
 
 /// Edge number of the pair (a, b).

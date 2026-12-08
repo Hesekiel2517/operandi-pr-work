@@ -12,7 +12,10 @@
    mesh.
 3. Click **Mesh Paint** in the **Measure** section of the **Create** tool tab.
 4. Click, or drag, on the selected mesh. Copies of the background mesh land
-   on its surface.
+   on its surface. They show from the moment you press: in **Slide** the
+   copy follows the pointer, in **Strokes** they build up as you drag, and
+   the line, grid and ring modes show their copies as you size them. Letting
+   go places them.
 5. Press **Q**, or click **Drop**, to close the tool.
 
 **Alt**-click **Mesh Paint** for **Mesh Paint Instance**, which places

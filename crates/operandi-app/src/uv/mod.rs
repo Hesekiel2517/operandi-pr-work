@@ -3,6 +3,7 @@
 //! `crate::<module>` paths still work.
 
 pub(crate) mod planar_texture_ui;
+pub(crate) mod uv_brush_drop;
 pub(crate) mod uv_checker;
 pub(crate) mod uv_dialogs;
 #[cfg(test)]

@@ -1622,9 +1622,6 @@ impl Operandi {
         };
         let mut next = self.views.clone();
         self.attach_dock_columns(&mut next)?;
-        if source == Pane::Toolbox {
-            Self::materialize_tool_tabs(&mut next)?;
-        }
         match zone {
             Zone::Center => next.swap(source, target)?,
             Zone::Edge(side) => {

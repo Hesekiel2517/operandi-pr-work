@@ -46,7 +46,7 @@ pub(crate) fn flip_winding(scene: &Scene) -> Result<Scene> {
             .filter(|&f| !mesh.is_polyline(f as usize))
             .collect()
     } else {
-        scene.selection.faces.clone()
+        scene.selection.faces.to_vec()
     };
     let selected: BTreeSet<usize> = chosen.iter().map(|&f| f as usize).collect();
     if selected.len() != chosen.len() || selected.iter().any(|&f| f >= mesh.faces.len()) {
@@ -65,7 +65,7 @@ pub(crate) fn flip_winding(scene: &Scene) -> Result<Scene> {
             .attributes
             .corner_normals
             .values()
-            .any(|map| map[fi].iter().any(Option::is_some))
+            .any(|map| map[fi].iter().any(|n| n.is_some()))
             || mesh.attributes.typed_maps.values().any(|map| {
                 map.kind == "normal3"
                     && ((!map.corners.is_empty() && map.corners[fi].iter().any(Option::is_some))

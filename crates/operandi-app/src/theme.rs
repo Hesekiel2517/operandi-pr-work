@@ -345,6 +345,9 @@ pub mod viewport {
     pub const UV_BACKGROUND: Color32 = Color32::from_gray(0x43);
     pub const UV_GRID: Color32 = Color32::BLACK;
     pub const UV_WIREFRAME: Color32 = Color32::from_rgb(0xB0, 0xB2, 0xB2);
+    /// UVT-343: lavender for discontinuities, brighter for the partner (UVT-Q32).
+    pub const UV_DISCONTINUITY: Color32 = swatch([0.6, 0.6, 1.0]);
+    pub const UV_SEAM_PARTNER: Color32 = swatch([0.8, 0.8, 1.0]);
     pub const UV_AXES: [Color32; 2] = [
         Color32::from_rgb(0xB2, 0x99, 0x1A),
         Color32::from_rgb(0x1A, 0x99, 0xB2),
@@ -396,6 +399,13 @@ pub mod viewport {
         swatch([0.49, 0.67, 1.]),
     ];
     pub const ROLLOVER: Color32 = swatch([0.77, 0.86, 0.90]);
+    /// MSS-90: what a picked Mesh Stack selection row selects, bright
+    /// green (the reference's default, RGB 0.0, 1.0, 0.256).
+    pub const SELECTION_OPS: Color32 = swatch([0.0, 1.0, 0.256]);
+    /// MSS-104: a Mesh Stack's ghosted full result, light blue (the
+    /// reference's default, RGB 0.39, 0.58, 0.93); its opacity is a
+    /// preference.
+    pub const GHOST_MESH: Color32 = swatch([0.39, 0.58, 0.93]);
     /// Falloff weight colours, weak to strong. Provisional (Operandi's own
     /// values): a cool blue rising to the selection orange.
     pub const FALLOFF_COOL: Color32 = Color32::from_rgb(70, 120, 235);
@@ -549,6 +559,12 @@ pub mod viewport {
             ViewScheme::Uv => ColorId::UvWireframe,
         })
     }
+    pub fn uv_discontinuity() -> Color32 {
+        color(ColorId::UvDiscontinuity)
+    }
+    pub fn uv_seam_partner() -> Color32 {
+        color(ColorId::UvSeamPartner)
+    }
     pub fn inactive_wireframe() -> Color32 {
         color(ColorId::InactiveWireframe)
     }
@@ -573,6 +589,14 @@ pub mod viewport {
     }
     pub fn rollover() -> Color32 {
         color(ColorId::Rollover)
+    }
+    /// MSS-104: a Mesh Stack's ghosted result, before its opacity.
+    pub fn ghost_mesh() -> Color32 {
+        color(ColorId::GhostMesh)
+    }
+    /// MSS-90: a picked Mesh Stack selection row's result.
+    pub fn selection_ops() -> Color32 {
+        color(ColorId::SelectionOps)
     }
     /// A whole item's rollover fill in Item mode (the Face rollover).
     pub fn rollover_face() -> Color32 {
@@ -910,6 +934,9 @@ colors! {
         UvBackground "viewport.uv.background" "Background" = viewport::UV_BACKGROUND;
         UvGrid "viewport.uv.grid" "Grid" = viewport::UV_GRID;
         UvWireframe "viewport.uv.wireframe" "Wireframe" = viewport::UV_WIREFRAME;
+        // UIC-01, UIC-58/59: separate from selection and use the standard colour fields.
+        UvDiscontinuity "viewport.uv.discontinuity" "UV Discontinuity" = viewport::UV_DISCONTINUITY;
+        UvSeamPartner "viewport.uv.seam_partner" "Seam Partner" = viewport::UV_SEAM_PARTNER;
         UvAxisU "viewport.uv.axis_u" "U Axis" = viewport::UV_AXES[0];
         UvAxisV "viewport.uv.axis_v" "V Axis" = viewport::UV_AXES[1];
     }
@@ -966,6 +993,8 @@ colors! {
         UvSeam "viewport.uv_seam" "UV Seam" = viewport::UV_SEAM;
         EdgeWeight "viewport.edge_weight" "Edge Weight" = viewport::EDGE_WEIGHT;
         SnapTarget "viewport.snap_target" "Snapped" = viewport::SNAP_TARGET;
+        GhostMesh "viewport.ghost_mesh" "Ghosted Mesh" = viewport::GHOST_MESH;
+        SelectionOps "viewport.selection_ops" "Selection Operations" = viewport::SELECTION_OPS;
         SnapUnsnapped "viewport.snap_unsnapped" "Unsnapped" = viewport::SNAP_UNSNAPPED;
         SliceBar "viewport.slice_bar" "Slice Bar and Line" = viewport::SLICE_BAR;
         SlicePoint "viewport.slice_point" "Slice Points" = viewport::SLICE_POINT;

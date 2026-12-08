@@ -102,7 +102,14 @@ struct RenderRequest {
     std::function<bool()> cancelled;
     // 0..1 as passes are drawn.
     std::function<void(float)> progress;
+    // The colour picture so far, about every kPartialSeconds while a
+    // progressive renderer (Arnold) refines; never for one that finishes
+    // in a pass (Storm).
+    std::function<void(const Picture&)> partial;
 };
+
+// Seconds between in-progress pictures (`partial:` lines).
+constexpr double kPartialSeconds = 0.5;
 
 // What a render made: `combined` and the other outputs asked for, by ORS
 // output name.

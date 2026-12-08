@@ -7,7 +7,11 @@ pub(crate) mod ac_item_press_tests;
 #[cfg(test)]
 pub(crate) mod ac_local_walls_tests;
 #[cfg(test)]
+pub(crate) mod ac_placement_tests;
+#[cfg(test)]
 pub(crate) mod ac_press_tests;
+#[cfg(test)]
+pub(crate) mod ac_right_press_tests;
 #[cfg(test)]
 pub(crate) mod ac_rules_step1_tests;
 #[cfg(test)]
@@ -28,6 +32,8 @@ pub(crate) mod duplicate_view;
 #[cfg(test)]
 pub(crate) mod extend_handles_tests;
 #[cfg(test)]
+pub(crate) mod fit_empty_scene_tests;
+#[cfg(test)]
 pub(crate) mod frame_selection_tests;
 #[cfg(test)]
 pub(crate) mod gizmo_grab_tests;
@@ -37,6 +43,9 @@ pub(crate) mod handle_tips;
 pub(crate) mod handle_tips_tests;
 pub(crate) mod haul_view;
 pub(crate) mod orbit_selected;
+pub(crate) mod orbit_throw;
+#[cfg(test)]
+pub(crate) mod orbit_throw_tests;
 pub(crate) mod path_slice_view;
 pub(crate) mod path_tool_view;
 #[cfg(test)]
@@ -46,6 +55,8 @@ pub(crate) mod picking;
 pub(crate) mod placement_snap_tests;
 #[cfg(test)]
 pub(crate) mod plane_handles_tests;
+#[cfg(test)]
+pub(crate) mod ring_depth_tests;
 #[cfg(test)]
 pub(crate) mod rotate_ring_tests;
 pub(crate) mod selection_normals;

@@ -14,6 +14,8 @@
 // Segment colour).
 #include "helper.h"
 
+#include <chrono>
+
 #include <pxr/base/gf/camera.h>
 #include <pxr/base/gf/frustum.h>
 #include <pxr/base/gf/half.h>
@@ -134,6 +136,18 @@ Picture blank(int width, int height) {
     p.height = height;
     p.rgba.assign(size_t(width) * height * 4, 0.0f);
     return p;
+}
+
+// The colour AOV as an RGBA picture (alpha 1 where the buffer has none).
+Picture colour_picture(const Buffer& colour) {
+    Picture c = blank(colour.width, colour.height);
+    const size_t pixels = size_t(c.width) * c.height;
+    for (size_t p = 0; p < pixels; ++p) {
+        for (size_t k = 0; k < 4; ++k) {
+            c.rgba[p * 4 + k] = k < colour.components ? colour.values[p * colour.components + k] : 1.0f;
+        }
+    }
+    return c;
 }
 
 // A request's setting as the type the delegate declares for it.
@@ -284,6 +298,13 @@ bool render_with_hydra(const RenderRequest& r, RenderResult* out, std::string* e
         engine.SetRenderBufferSize(GfVec2i(r.width, r.height));
         engine.SetFraming(CameraUtilFraming(GfRect2i(GfVec2i(0, 0), r.width, r.height)));
         engine.SetRendererSetting(TfToken("domeLightCameraVisibility"), VtValue(r.dome_visible));
+        // 3Delight (HydraNSI) adds a camera headlight to a scene with no
+        // lights; Cycles, the source of truth, renders such a scene by
+        // its world alone (black without one). Only a `usd` preview asks
+        // for a light when the stage has none.
+        if (!r.camera_light_if_unlit) {
+            engine.SetRendererSetting(TfToken("cameraLightIntensity"), VtValue(0.0f));
+        }
         if (storm_shadows && !engine.enable_shadows(true)) {
             storm_shadows = false;
             set_shadow_options(ShadowOptions{});
@@ -350,11 +371,18 @@ bool render_with_hydra(const RenderRequest& r, RenderResult* out, std::string* e
         // shaders can take a few more while they load. Path tracers run
         // until they converge (or the render is cancelled).
         const int max_passes = storm ? 200 : 1000000;
+        auto last_partial = std::chrono::steady_clock::now();
         for (int pass = 0; pass < max_passes; ++pass) {
             engine.Render(r.stage->GetPseudoRoot(), render);
             if (r.progress) r.progress(std::min(1.0f, float(pass + 1) / 4.0f));
             if (engine.IsConverged()) break;
             if (r.cancelled && r.cancelled()) break;
+            const auto now = std::chrono::steady_clock::now();
+            if (r.partial && std::chrono::duration<double>(now - last_partial).count() >= kPartialSeconds) {
+                last_partial = now;
+                Buffer so_far;
+                if (read_buffer(engine, HdAovTokens->color, &so_far)) r.partial(colour_picture(so_far));
+            }
         }
 
         Buffer colour;
@@ -363,14 +391,8 @@ bool render_with_hydra(const RenderRequest& r, RenderResult* out, std::string* e
             return false;
         }
         Picture& c = out->combined;
-        c = blank(colour.width, colour.height);
+        c = colour_picture(colour);
         const size_t pixels = size_t(c.width) * c.height;
-        for (size_t p = 0; p < pixels; ++p) {
-            for (size_t k = 0; k < 4; ++k) {
-                c.rgba[p * 4 + k] =
-                    k < colour.components ? colour.values[p * colour.components + k] : 1.0f;
-            }
-        }
         auto same_size = [&](const Buffer& b) { return b.width == c.width && b.height == c.height; };
         bool wants_segment = false;
         for (const std::string& name : outputs) {

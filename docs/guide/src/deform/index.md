@@ -19,6 +19,26 @@ blends smoothly into place.
 - Falloffs also shape the [Cube](../modeling/cube.md),
   [Sphere](../modeling/sphere.md) and [Cylinder](../modeling/cylinder.md)
   while you make them.
+- The tools that build new geometry follow the falloff too:
+  - **Extrude** raises each point by its weight's share of the distance.
+    A polygon with a corner at zero weight isn't extruded and stays
+    selected.
+  - **Inset** insets each corner by its weight's share. **Shift** moves
+    each polygon by the average weight of its corners. Both skip polygons
+    with a zero-weight corner.
+  - **Smooth Shift** and **Thicken** weigh the shift distance only;
+    **Scale** ignores the falloff.
+  - **Extend** weighs Offset at each end point; Inset and Shift aren't
+    weighed. An edge whose two ends are both at zero weight isn't
+    extended.
+  - **Edge Extrude** weighs Width and Extrude at each end point. An edge
+    whose two ends are both at zero weight isn't extruded and stays
+    selected.
+  - **Vertex Slide** slides each point its weight's share of the
+    distance (with Merge on, a point that reaches its neighbour still
+    merges), and **Edge Relax** weighs Offset point by point.
+  - Smart Inset, Chamfer Edit, Poly Haul, Merge and Tear don't take a
+    falloff yet: with one active they say so and change nothing.
 - Each drag is one undo step. With nothing selected, a tool works on the
   whole mesh.
 

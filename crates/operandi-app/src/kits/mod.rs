@@ -8,9 +8,14 @@ pub(crate) mod kit_command_run_tests;
 pub(crate) mod kit_commands;
 #[cfg(test)]
 pub(crate) mod kit_commands_tests;
+pub(crate) mod kit_get_ui;
+#[cfg(test)]
+pub(crate) mod kit_get_ui_tests;
+pub(crate) mod kit_library_preferences;
 pub(crate) mod kit_manager;
 #[cfg(test)]
 pub(crate) mod kit_manager_tests;
+pub(crate) mod kit_material_ui;
 pub(crate) mod kit_picture;
 #[cfg(test)]
 pub(crate) mod kit_reference_tests;

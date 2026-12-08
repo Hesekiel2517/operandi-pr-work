@@ -14,12 +14,16 @@ possible.
 - `component_modes.rs`: vertex, edge, polygon, item modes.
 - `mesh_attributes.rs`: sparse authored attributes (missing entries stay
   missing, never zero).
+- `normal_rows.rs`: compact vertex normal maps (`NormalRow`, 12 bytes a
+  corner, no heap block for a triangle or quad) and `CornerRow`, the trait
+  the corner-map helpers share.
 - `topology_cache.rs`: the per-topology memo of `edges`, `edge_counts` and
   `validate`. Drag frames depend on it.
 - `shared.rs`: copy-on-write sharing of big payloads between undo steps,
   live-tool bases and instances.
 - `packed_mesh.rs`, `mesh_pack.rs`, `mesh_slot.rs`: compact storage of big
-  meshes, in memory and in scene files.
+  meshes, in memory and in scene files. `packed_mesh/builder.rs`
+  (`PackedBuilder`) builds a packed mesh directly, for importers.
 - `slice_cut.rs`: the shared cutting engine of the Slice tools.
 - `heat_geodesic.rs`, `fxhash.rs`, `topology.rs`: helpers.
 

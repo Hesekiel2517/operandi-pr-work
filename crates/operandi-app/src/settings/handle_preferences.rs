@@ -282,8 +282,8 @@ impl crate::Operandi {
         }
         rows::note(
             ui,
-            "Not built: Auto-Haul Display and the - and = handle size keys. Basic and \
-             Advanced draw alike (Operandi's tools have one level of handles).",
+            "Not built: Auto-Haul Display. The - and = keys step Handle Scale: Standard. \
+             Basic and Advanced draw alike (Operandi's tools have one level of handles).",
         );
         if self.handle_preferences != before
             && let Err(error) = self

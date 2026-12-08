@@ -29,6 +29,9 @@ pub(crate) mod layouts_edit;
 pub(crate) mod layouts_edit_tests;
 #[cfg(test)]
 pub(crate) mod layouts_tests;
+pub(crate) mod mode_bar_overflow;
+#[cfg(test)]
+pub(crate) mod narrow_window_tests;
 pub(crate) mod option_row;
 pub(crate) mod palettes;
 #[cfg(test)]
@@ -45,6 +48,9 @@ pub(crate) mod panel_maximize_tests;
 pub(crate) mod panel_popover;
 #[cfg(test)]
 pub(crate) mod panel_popover_tests;
+pub(crate) mod panel_presets;
+#[cfg(test)]
+pub(crate) mod panel_presets_tests;
 pub(crate) mod panel_registry;
 pub(crate) mod panels;
 pub(crate) mod part_center_menu;
@@ -52,6 +58,9 @@ pub(crate) mod part_center_menu;
 pub(crate) mod reset_layout_dock_tests;
 pub(crate) mod side_tabs;
 pub(crate) mod tool_form;
+pub(crate) mod tool_set_cycle;
+#[cfg(test)]
+pub(crate) mod tool_set_cycle_tests;
 pub(crate) mod tool_split;
 pub(crate) mod tool_tab_cycle;
 #[cfg(test)]
@@ -64,6 +73,8 @@ pub(crate) mod toolbar_collapsed_tests;
 pub(crate) mod toolbar_mode;
 #[cfg(test)]
 pub(crate) mod toolbar_mode_tests;
+#[cfg(test)]
+pub(crate) mod toolbar_width_tests;
 pub(crate) mod toolbox;
 pub(crate) mod toolbox_form;
 #[cfg(test)]
@@ -82,3 +93,6 @@ pub(crate) mod workbench;
 #[cfg(test)]
 pub(crate) mod workbench_tests;
 pub(crate) mod workspace;
+pub(crate) mod zone_toggles;
+#[cfg(test)]
+pub(crate) mod zone_toggles_tests;

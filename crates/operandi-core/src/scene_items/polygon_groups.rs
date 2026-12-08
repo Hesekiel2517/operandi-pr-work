@@ -256,7 +256,7 @@ pub fn run(e: &mut Editor, name: &str, a: &Args) -> Out {
     match name {
         "operandi.groups.select" => {
             let selected: Vec<u32> = if e.scene.selection.item == Some(id) {
-                e.scene.selection.faces.clone()
+                e.scene.selection.faces.to_vec()
             } else {
                 Vec::new()
             };
@@ -300,7 +300,7 @@ pub fn run(e: &mut Editor, name: &str, a: &Args) -> Out {
                 let s = &mut e.scene.selection;
                 s.item = Some(id);
                 s.mode = Mode::Polygon;
-                s.faces = faces;
+                s.faces = faces.into();
                 Ok(true)
             })?;
         }
@@ -314,7 +314,7 @@ pub fn run(e: &mut Editor, name: &str, a: &Args) -> Out {
                 let s = &mut e.scene.selection;
                 s.item = Some(id);
                 s.mode = Mode::Edge;
-                s.edges = edges;
+                s.edges = edges.into();
                 Ok(true)
             })?;
         }

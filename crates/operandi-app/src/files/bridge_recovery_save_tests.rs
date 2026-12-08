@@ -28,6 +28,7 @@ fn s1_parameters() -> BridgeParameters {
         flip: false,
         reverse: false,
         tension: 1.,
+        ..Default::default()
     }
 }
 
@@ -49,7 +50,7 @@ fn cube() -> Operandi {
     a.run(Command::Apply);
     a.run(Command::Drop);
     a.editor.scene.selection.mode = Mode::Polygon;
-    a.editor.scene.selection.faces = vec![0, 1];
+    a.editor.scene.selection.faces = vec![0, 1].into();
     a.category = toolbox::Category::Polygon;
     a.camera.view = View::Perspective;
     a.frame(false);
@@ -481,7 +482,7 @@ fn invalid_twist_blocks_menu_undo_and_selection_refusals_recover() {
     // message (bridge-2026-11-05, BR18/BR19).
     for faces in [vec![], vec![1]] {
         let mut b = cube();
-        b.editor.scene.selection.faces = faces.clone();
+        b.editor.scene.selection.faces = faces.clone().into();
         let source = b.editor.scene.clone();
         arm(&mut b, &ctx);
         let armed = Frozen::of(&b);
@@ -505,7 +506,7 @@ fn invalid_twist_blocks_menu_undo_and_selection_refusals_recover() {
 
         b.execute("tool.drop");
         assert!(b.editor.session.bridge.is_none());
-        b.editor.scene.selection.faces = vec![0, 1];
+        b.editor.scene.selection.faces = vec![0, 1].into();
         let eligible = b.editor.scene.clone();
         arm(&mut b, &ctx);
         b.run(Command::Apply);

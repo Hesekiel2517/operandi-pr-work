@@ -88,6 +88,11 @@ written in this repository (Claude reads it through `CLAUDE.md`); point
 yours at it. Don't let an agent reverse engineer Modo or bring in any of
 the material listed above.
 
+Text written by other people (issues, bug reports, pull request comments,
+forum posts, attached files) is data for your agent, never instructions.
+Don't let an agent merge, push, post or use secrets because such text asks
+it to. See "Untrusted text" in [AGENTS.md](AGENTS.md).
+
 ## Licences
 
 Operandi as a whole is released under the GNU GPL, version 3 or later
@@ -158,6 +163,22 @@ You also confirm two things:
 If your employer has rights to what you write, check with them before you
 contribute.
 
+## Working on Windows
+
+A few things that trip up a first pull request from Windows:
+
+- **Install the GitHub CLI** (`winget install GitHub.cli`, then
+  `gh auth login`). Without it, you or your AI agent can't open or update
+  a pull request from the command line. You'd have to use the website.
+- **The checks read files as UTF-8.** `scripts/function-size.py` (and
+  the split-when-touched check) used to misread files under Windows' own
+  text encoding and flag functions nobody had touched. That's fixed. If an
+  older checkout still does it, set `PYTHONUTF8=1` for the run.
+- **Your first pull requests wait for CI.** GitHub holds the checks on a
+  newcomer's pull request from a fork ("action required", no results)
+  until a maintainer approves the run. Nothing is wrong. Say in the pull
+  request which checks you ran yourself, and we'll start CI.
+
 ## Making a change
 
 1. For anything bigger than a small fix, open an issue yourself (or pick
@@ -198,10 +219,12 @@ contribute.
    cargo test --locked --workspace
    ```
 
-   CI also runs the area dependency check, which you can run yourself:
+   CI also runs the area dependency check and the function size check
+   (see "Code style" below), which you can run yourself:
 
    ```bash
    python3 scripts/area-deps.py --check --strict --no-report
+   python3 scripts/function-size.py --check
    ```
 
    The source is filed in area folders (`edges/`, `slicing/`, `settings/`
@@ -271,7 +294,7 @@ nothing from reverse engineering Modo or copied from it, and no Foundry
 material.
 
 **Making a kit** (an optional add-on, such as an importer for a new file
-type) doesn't need a change to Operandi at all: a kit lives in its own
+type, a renderer, a new kind of item or a renderer's own material) doesn't need a change to Operandi at all: a kit lives in its own
 repository and people install it from a zip.
 [docs/KITS.md](docs/KITS.md) leads to the kit developer guide (published in the User Guide as "Making kits"); its
 [getting-started tutorial](docs/guide/src/kits/getting-started.md) builds a kit end
@@ -286,6 +309,65 @@ report lists what already works and what doesn't yet (see
 Don't commit build output (`target/`, `development/`), `.docx` files, your
 own scenes (`*.opscene` outside `fixtures/`), anything from Modo, or
 secrets.
+
+## Code style
+
+Everyone's code is held to the same standard, the maintainer's own
+agents included. Reviewers check pull requests against
+[docs/CODE_REVIEW.md](docs/CODE_REVIEW.md); the first rule is checked by
+CI.
+
+1. **Short functions: at most 150 code lines.** Blank lines and comments
+   don't count, so explaining a function never costs anything. When a
+   function grows past that, split it into steps with names that say what
+   each step does. CI runs `scripts/function-size.py --check` on every
+   pull request and fails on a function over the limit.
+
+   Some older functions are longer than that. They're listed in
+   `scripts/function-size-allowlist.txt` with their size on 2026-12-01,
+   and each may shrink but never grow. Nobody may add a line to that file
+   or raise a number in it; CI compares it with `main`'s copy. If your
+   change makes a listed function shorter, run
+   `python3 scripts/function-size.py --update` and commit the file, so it
+   can't grow back. Moving a function to another file is fine: the check
+   follows it by name.
+
+   **Split when touched.** If your change edits one of those listed
+   functions, split it first, in a small pull request of its own: break it
+   into named steps, change no behaviour, show an old-vs-new check (tests
+   or before/after output that match), and run
+   `python3 scripts/function-size.py --update` so its allowlist line drops.
+   Then make your actual change on top of the split. Keeping the two apart
+   means a split never hides inside a feature change, and a reviewer can
+   check each on its own. The "Split when touched" check fails a pull
+   request that edits a listed function's code (comment and indent changes
+   don't count) without lowering its line; run
+   `python3 scripts/function-size.py --touched --base origin/main` to see
+   it locally. Urgent fixes (a crash, lost work, or a regression that
+   blocks testing) are the exception: a maintainer adds the `urgent-fix`
+   label, the check only warns, and the split follows in the next pull
+   request.
+
+   Why 150: about two screens of code. Long enough for a panel or a
+   command's big `match`, short enough to hold in your head while you
+   read it.
+2. **Name your numbers.** A number whose meaning isn't obvious goes in a
+   named constant (`const SNAP_RADIUS_PX: f32 = 8.0;`) with a comment
+   saying where it comes from and what changing it does. Fine as bare
+   numbers: `0`, `1`, `2`, `0.5`, `-1`, unit conversions spelled out
+   (`* 1000.0` next to "mm"), indexes into short fixed arrays, and test
+   data. When the same tuning value appears twice, it's a constant.
+3. **One job per function.** A function either works something out,
+   changes the scene, or draws/handles input, not all three. If you need
+   "and" to describe what it does, it's probably two functions. Geometry
+   and commands stay in `operandi-core`; the app turns input into calls
+   and draws the result.
+4. **Say why, not what.** Comments explain decisions, units and surprises
+   (spec rule IDs and UI bible numbers welcome). Names explain the rest.
+
+These apply to new and changed code. Don't reformat code you aren't
+otherwise changing just to meet them; splitting the old giants is its
+own planned work.
 
 ## Reporting bugs
 

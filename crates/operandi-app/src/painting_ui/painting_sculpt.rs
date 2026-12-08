@@ -288,7 +288,7 @@ fn run_geometry_to_brush(a: &mut Operandi, c: &Call<'_>) {
     let faces = if s.mode == operandi_core::Mode::Polygon && s.item == Some(id) {
         s.faces.clone()
     } else {
-        Vec::new()
+        Default::default()
     };
     let px = match geometry_to_brush(&item.mesh.to_owned_value(), &faces, &o) {
         Ok(px) => px,
@@ -621,7 +621,9 @@ impl Operandi {
         let view = self.paint_view(r);
         let painter = painter.with_clip_rect(r);
         for item in &self.editor.scene.items {
-            let lent_map = item.mesh.attributes.point_weights.get(MASK_MAP);
+            // (Read without opening a Static Mesh's packed form.)
+            let read = item.mesh.read();
+            let lent_map = read.as_read().attributes().point_weights.get(MASK_MAP);
             let stored = self.editor.scene.paint.masks.get(&item.id);
             if lent_map.is_none() && stored.is_none() {
                 continue;

@@ -60,7 +60,7 @@ fn extrude_offset_is_mirrored_for_the_other_cap() {
     );
     let mut e = editor(m, Symmetry::x());
     e.dispatch(Command::Mode(Mode::Polygon)).unwrap();
-    e.scene.selection.faces = vec![right, left];
+    e.scene.selection.faces = vec![right, left].into();
     let before = e.scene.clone();
     extrude(&mut e, dvec3(0.5, 0., 0.));
     let out = mesh(&e);
@@ -75,7 +75,7 @@ fn extrude_offset_is_mirrored_for_the_other_cap() {
     let m = long_box();
     let mut e = editor(m, Symmetry::OFF);
     e.dispatch(Command::Mode(Mode::Polygon)).unwrap();
-    e.scene.selection.faces = vec![right, left];
+    e.scene.selection.faces = vec![right, left].into();
     extrude(&mut e, dvec3(0.5, 0., 0.));
     assert!(mesh(&e).vertices.iter().any(|p| (p.x + 1.5).abs() < 1e-12));
 
@@ -83,7 +83,7 @@ fn extrude_offset_is_mirrored_for_the_other_cap() {
     let m = long_box();
     let mut e = editor(m, Symmetry::x());
     e.dispatch(Command::Mode(Mode::Polygon)).unwrap();
-    e.scene.selection.faces = vec![left];
+    e.scene.selection.faces = vec![left].into();
     extrude(&mut e, dvec3(0.5, 0., 0.));
     assert!(mesh(&e).vertices.iter().any(|p| (p.x + 1.5).abs() < 1e-12));
 }
@@ -106,7 +106,7 @@ fn edge_extend_offset_is_mirrored() {
     let edges = vec![edge(2.), edge(-2.)];
     let mut e = editor(m, Symmetry::x());
     e.dispatch(Command::Mode(Mode::Edge)).unwrap();
-    e.scene.selection.edges = edges;
+    e.scene.selection.edges = edges.into();
     e.dispatch(Command::Activate(Tool::EdgeExtend)).unwrap();
     let mut p = e.session.live.as_ref().unwrap().params.clone();
     p.delta = dvec3(1., 0., 0.);
@@ -136,7 +136,7 @@ fn edge_and_vertex_slide_stay_symmetric() {
     edges.extend(ring(-1.));
     let mut e = editor(m.clone(), Symmetry::x());
     e.dispatch(Command::Mode(Mode::Edge)).unwrap();
-    e.scene.selection.edges = edges;
+    e.scene.selection.edges = edges.into();
     e.dispatch(Command::Activate(Tool::EdgeSlide)).unwrap();
     let mut p = e.session.live.as_ref().unwrap().params.clone();
     p.shift = 0.5;
@@ -152,7 +152,7 @@ fn edge_and_vertex_slide_stay_symmetric() {
         .collect();
     let mut e = editor(m.clone(), Symmetry::x());
     e.dispatch(Command::Mode(Mode::Vertex)).unwrap();
-    e.scene.selection.vertices = points;
+    e.scene.selection.vertices = points.into();
     e.dispatch(Command::Activate(Tool::VertexSlide)).unwrap();
     let mut p = e.session.live.as_ref().unwrap().params.clone();
     p.delta = dvec3(1., 0., 0.);

@@ -422,16 +422,16 @@ mod callback_tests {
         a.editor.scene.select_item(Some(1));
         a.editor.scene.selection.mode = Mode::Item;
         a.editor.scene.selection.vertices = if interleaved {
-            vec![4, 1, 0]
+            vec![4, 1, 0].into()
         } else {
-            vec![0, 4]
+            vec![0, 4].into()
         };
         a.editor.scene.selection.edges = if interleaved {
-            vec![(0, 2), (3, 4)]
+            vec![(0, 2), (3, 4)].into()
         } else {
-            vec![(0, 1), (2, 3)]
+            vec![(0, 1), (2, 3)].into()
         };
-        a.editor.scene.selection.faces = vec![0];
+        a.editor.scene.selection.faces = vec![0].into();
         a.editor.scene.validate().unwrap();
         a.editor.synchronize_identities().unwrap();
         let mut expected = a.editor.scene.clone();
@@ -469,10 +469,10 @@ mod callback_tests {
             mesh.attributes
                 .vertex_sets
                 .insert("Mixed".into(), BTreeSet::from([2]));
-            expected.selection.vertices = vec![3, 0];
-            expected.selection.edges = vec![(0, 1), (2, 3)];
+            expected.selection.vertices = vec![3, 0].into();
+            expected.selection.edges = vec![(0, 1), (2, 3)].into();
         } else {
-            expected.selection.vertices = vec![0];
+            expected.selection.vertices = vec![0].into();
         }
         (a, expected)
     }
@@ -724,8 +724,11 @@ mod callback_tests {
     }
 
     #[test]
-    fn new_mesh_routes_resolve_smooth_shift_stage_against_ss_o_001() {
-        for route in ["row", "menu", "callable"] {
+    fn new_mesh_from_the_menu_resolves_smooth_shift_stage_against_ss_o_001() {
+        // The Add Item menu keeps the stage; the button and N drop the tool
+        // first (`new_mesh_drops_the_tool_and_goes_above_the_selection`).
+        let route = "menu";
+        {
             let mut a = app();
             a.editor.scene.new_mesh().unwrap();
             let mesh = &mut a.editor.scene.active_mut().unwrap().mesh;
@@ -749,7 +752,7 @@ mod callback_tests {
             }
             .into();
             a.editor.scene.selection.mode = Mode::Polygon;
-            a.editor.scene.selection.faces = vec![0];
+            a.editor.scene.selection.faces = vec![0].into();
             a.editor.synchronize_identities().unwrap();
             let source = a.editor.scene.clone();
             a.run(Command::Activate(Tool::SmoothShift));
@@ -790,8 +793,8 @@ mod callback_tests {
             let id = stage.next_id;
             assert_eq!(result.next_id, id + 1);
             assert_eq!(
-                result.active().unwrap(),
-                &operandi_core::scene::Item {
+                &**result.active().unwrap(),
+                &operandi_core::scene::ItemData {
                     id,
                     // "Mesh", or "Mesh (n)" when taken (new-mesh NM06).
                     name: result.active().unwrap().name.clone(),
@@ -841,5 +844,108 @@ mod callback_tests {
             assert_eq!(a.editor.scene, stage, "{route}");
             assert_eq!(a.editor.identities.current, stage_ids, "{route}");
         }
+    }
+    /// N and the New Mesh button (the tester, 2026-11-27), anywhere: a tool
+    /// in use is dropped first, as Q does, keeping its result; the new empty
+    /// mesh goes just above the selected item and is selected; Undo takes
+    /// it away again.
+    #[test]
+    fn new_mesh_drops_the_tool_and_goes_above_the_selection() {
+        for route in ["row", "callable", "n", "n over a view"] {
+            let mut a = app();
+            a.editor.scene.new_mesh().unwrap();
+            *a.editor.scene.active_mut().unwrap().mesh = Mesh {
+                vertices: vec![
+                    DVec3::new(-1., -0.5, 0.),
+                    DVec3::new(1., -0.5, 0.),
+                    DVec3::new(1., 0.5, 0.),
+                    DVec3::new(-1., 0.5, 0.),
+                ],
+                faces: vec![Face {
+                    vertices: vec![0, 1, 2, 3],
+                    uv: None,
+                    material: "".into(),
+                    smooth: false,
+                    part: None,
+                    material_label: None,
+                }]
+                .into(),
+                ..Default::default()
+            };
+            a.editor.scene.selection.mode = Mode::Polygon;
+            a.editor.scene.selection.faces = vec![0].into();
+            a.editor.synchronize_identities().unwrap();
+            let source = a.editor.scene.active().unwrap().id;
+            let at = a.editor.scene.item_index(source).unwrap();
+            a.run(Command::Activate(Tool::SmoothShift));
+            a.run(Command::ConfigureSmoothShift(SmoothShiftParameters {
+                offset: 0.2,
+                ..Default::default()
+            }));
+            let params = a.editor.session.live.as_ref().unwrap().params.clone();
+            a.run(Command::Preview(params));
+            let shifted = a.editor.scene.active().unwrap().mesh.clone();
+            let count = a.editor.scene.items.len();
+            match route {
+                "n over a view" => {
+                    let ctx = context();
+                    draw(&mut a, &ctx, SIZE, vec![]);
+                    let pos = a.viewport_rect.center();
+                    draw(
+                        &mut a,
+                        &ctx,
+                        SIZE,
+                        vec![Event::PointerMoved(pos), key(Key::N)],
+                    );
+                }
+                r => invoke_new_mesh(&mut a, r),
+            }
+            assert!(
+                a.editor.session.live.is_none(),
+                "{route}: the tool is dropped"
+            );
+            let scene = &a.editor.scene;
+            assert_eq!(scene.items.len(), count + 1, "{route}");
+            let new = scene.active().unwrap();
+            assert!(new.mesh.vertices.is_empty(), "{route}");
+            assert_eq!(scene.selection.item, Some(new.id), "{route}");
+            assert_eq!(scene.item_index(new.id), Some(at), "{route}: above");
+            assert_eq!(scene.item_index(source), Some(at + 1), "{route}");
+            assert_eq!(scene.item(source).unwrap().mesh, shifted, "{route}: kept");
+            assert_eq!(a.editor.history.undo.last().unwrap().label, "New Mesh");
+            let with = a.editor.scene.clone();
+            a.run(Command::Undo);
+            assert_eq!(a.editor.scene.items.len(), count, "{route}");
+            assert!(
+                a.editor
+                    .scene
+                    .item(new_id(&with, &a.editor.scene))
+                    .is_none()
+            );
+        }
+    }
+
+    /// The id in `with` that `without` lacks.
+    fn new_id(with: &operandi_core::Scene, without: &operandi_core::Scene) -> u64 {
+        with.items
+            .iter()
+            .find(|i| without.item(i.id).is_none())
+            .unwrap()
+            .id
+    }
+
+    /// With nothing selected, N adds the new mesh at the bottom of the list.
+    #[test]
+    fn new_mesh_with_nothing_selected_goes_last() {
+        let mut a = app();
+        a.run(Command::SelectItem(None));
+        assert_eq!(a.editor.scene.selection.item, None);
+        let count = a.editor.scene.items.len();
+        invoke_new_mesh(&mut a, "n");
+        let scene = &a.editor.scene;
+        assert_eq!(scene.items.len(), count + 1);
+        let new = scene.active().unwrap().id;
+        assert_eq!(scene.selection.item, Some(new));
+        assert_eq!(scene.items.last().unwrap().id, new);
     }
 }

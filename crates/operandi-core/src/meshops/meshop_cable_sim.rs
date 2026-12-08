@@ -450,23 +450,59 @@ pub fn simulate(scene: &Scene, item: u64, op: u64, check_only: bool) -> Result<S
     simulate_watched(scene, item, op, check_only, None)
 }
 
-/// [`simulate`], stoppable and reporting its progress through `watch`.
-pub fn simulate_watched(
+/// The step's settings, clamped to what the simulation accepts.
+#[derive(Clone, Copy)]
+struct Tuning {
+    n: usize,
+    quality: &'static str,
+    seg_factor: f64,
+    spacing_factor: f64,
+    sim_scale: f64,
+    radius: f64,
+    tolerance: f64,
+    preset: (&'static str, f64, f64, f64),
+    stiffness: f64,
+}
+
+impl Tuning {
+    fn of(v: &CableSimOp) -> Self {
+        let n = v.samples.clamp(4, 500) as usize;
+        let quality = if v.quality == 0 { "fine" } else { "normal" };
+        let (seg_factor, spacing_factor) = quality_lengths(quality);
+        let sim_scale = v.sim_scale.clamp(0.25, 10.);
+        let radius = v.radius.max(1e-5);
+        let tolerance = v.pin_tolerance.max(0.);
+        let preset = PRESETS[(v.preset as usize).min(3)];
+        let stiffness = v.stiffness.max(1e-4);
+        Tuning {
+            n,
+            quality,
+            seg_factor,
+            spacing_factor,
+            sim_scale,
+            radius,
+            tolerance,
+            preset,
+            stiffness,
+        }
+    }
+}
+
+/// The bake's sample times, the driver's range if one drives the bake, and
+/// the sample that sits on the Rest Frame.
+struct SampleTimes {
+    times: Vec<f64>,
+    driver: Option<(f64, f64)>,
+    kr: usize,
+    t_rest: f64,
+}
+
+fn sample_times(
     scene: &Scene,
-    item: u64,
-    op: u64,
-    check_only: bool,
-    watch: Option<&BakeWatch>,
-) -> Result<SimReport> {
-    let it = scene.item(item).ok_or("Cable Sim: the item is gone")?;
-    let stack = it
-        .mesh_stack
-        .as_ref()
-        .ok_or("Cable Sim: the item has no Mesh Stack")?;
-    let index = stack.index_of(op).ok_or("Cable Sim: the step is gone")?;
-    let v: CableSimOp = serde_json::from_value(stack.ops[index].kind.values())
-        .map_err(|e| format!("Cable Sim: {e}"))?;
-    let mut lines = Vec::new();
+    v: &CableSimOp,
+    n: usize,
+    lines: &mut Vec<String>,
+) -> Result<SampleTimes> {
     let rate = scene.time.rate;
     let fps = rate.as_f64();
     let (f_start, f_end, f_rest) = (
@@ -480,14 +516,6 @@ pub fn simulate_watched(
     if !(f_start.min(f_end)..=f_start.max(f_end)).contains(&f_rest) {
         return Err("Cable Sim: the Rest Frame must lie between Start Frame and End Frame".into());
     }
-    let n = v.samples.clamp(4, 500) as usize;
-    let quality = if v.quality == 0 { "fine" } else { "normal" };
-    let (seg_factor, spacing_factor) = quality_lengths(quality);
-    let sim_scale = v.sim_scale.clamp(0.25, 10.);
-    let radius = v.radius.max(1e-5);
-    let tolerance = v.pin_tolerance.max(0.);
-    let preset = PRESETS[(v.preset as usize).min(3)];
-    let stiffness = v.stiffness.max(1e-4);
     let mut times: Vec<f64> = (0..=n)
         .map(|k| (f_start + (f_end - f_start) * k as f64 / n as f64) / fps)
         .collect();
@@ -534,40 +562,41 @@ pub fn simulate_watched(
         })
         .unwrap_or(0);
     times[kr] = t_rest;
-    let tick = |t: f64| crate::time_tick::Tick::from_seconds(t);
+    Ok(SampleTimes {
+        times,
+        driver,
+        kr,
+        t_rest,
+    })
+}
 
-    // The step's input, the stack evaluated up to (not including) it, at
-    // the Rest Frame.
-    let runtime = crate::mesh_stack::Runtime::default();
-    let at_rest = crate::animation::evaluate_at(scene, tick(t_rest));
-    let input: Mesh = {
-        let mut below = at_rest.as_ref().clone();
-        let cut = below.item_mut(item).ok_or("Cable Sim: the item is gone")?;
-        if let Some(s) = cut.mesh_stack.as_mut() {
-            s.ops.truncate(index);
-        }
-        let cut = below.item(item).ok_or("Cable Sim: the item is gone")?;
-        shown_mesh(&runtime, &below, cut)
-    };
-    let drawn = drawn_curves(&input);
-    if drawn.is_empty() {
-        return Err(format!("Cable Sim: there is no curve in '{}'", it.name));
-    }
+/// The drawn curves, resampled, in world space at the Rest Frame.
+struct Curves {
+    world: Vec<Vec<DVec3>>,
+    radii: Vec<Vec<f64>>,
+    factors: Vec<f64>,
+    deltas: Vec<Option<Vec<DVec3>>>,
+}
 
-    // 1) The curves, resampled, in world space at the Rest Frame.
-    if sim_scale != 1. {
-        lines.push(format!(
-            "Sim Radius Scale {:.0} %: baking with {sim_scale:.1} x the radius, the output carries the real radius.",
-            100. * sim_scale
-        ));
-    }
-    let m_rest = at_rest.world_matrix(item)?;
+fn rest_curves(
+    input: &Mesh,
+    drawn: &[Drawn],
+    v: &CableSimOp,
+    m_rest: DMat4,
+    tune: &Tuning,
+) -> Curves {
+    let Tuning {
+        radius,
+        sim_scale,
+        seg_factor,
+        ..
+    } = *tune;
     let mut world = Vec::new();
     let mut radii = Vec::new();
     let mut factors = Vec::new();
     let mut deltas: Vec<Option<Vec<DVec3>>> = Vec::new();
-    for d in &drawn {
-        let r = mean_positive(&input, RADIUS_IN, &d.vertices).map_or(radius, |mm| mm / 1000.)
+    for d in drawn {
+        let r = mean_positive(input, RADIUS_IN, &d.vertices).map_or(radius, |mm| mm / 1000.)
             * sim_scale;
         let pts = resample(d, 64);
         let segs = ((length(&pts) / (seg_factor * r)).round() as usize).clamp(8, 400);
@@ -581,12 +610,46 @@ pub fn simulate_watched(
         deltas.push(if v.goal_mode == 0 {
             None
         } else {
-            goal_offsets(&input, d, segs + 1)
+            goal_offsets(input, d, segs + 1)
                 .map(|o| o.into_iter().map(|d| m_rest.transform_vector3(d)).collect())
         });
-        factors.push(mean_positive(&input, STIFFNESS_IN, &d.vertices).unwrap_or(1.));
+        factors.push(mean_positive(input, STIFFNESS_IN, &d.vertices).unwrap_or(1.));
     }
-    let bent = break_symmetry(&mut world, &radii, 0.1, 1e-3);
+    Curves {
+        world,
+        radii,
+        factors,
+        deltas,
+    }
+}
+
+/// The rod system built from the curves, with its radius range.
+struct Built {
+    s: RodSystem,
+    r_lo: f64,
+    r_hi: f64,
+    junction_tol: f64,
+}
+
+fn build_system(
+    curves: &mut Curves,
+    v: &CableSimOp,
+    tune: &Tuning,
+    lines: &mut Vec<String>,
+) -> Result<Built> {
+    let Tuning {
+        tolerance,
+        preset,
+        stiffness,
+        ..
+    } = *tune;
+    let Curves {
+        world,
+        radii,
+        factors,
+        ..
+    } = curves;
+    let bent = break_symmetry(world, radii, 0.1, 1e-3);
     if bent > 0 {
         lines.push(format!("{bent} curve(s) lie exactly in a plane: rest shape bulged by 0.1 radius out of the plane so the cable does not snap across."));
     }
@@ -603,16 +666,30 @@ pub fn simulate_watched(
         rest_shape: v.rest_shape.clamp(0., 1.),
         merge_tol: 1e-6,
         junction_tol,
-        factors: Some(factors),
+        factors: Some(std::mem::take(factors)),
     };
-    let mut s = build(&world, &radii, &bs)?;
-    // Goal offset per particle (world), from the nearest drawn point: the
-    // build may reverse and split rods and snap ends.
+    let s = build(world, radii, &bs)?;
+    Ok(Built {
+        s,
+        r_lo,
+        r_hi,
+        junction_tol,
+    })
+}
+
+/// Goal offset per particle (world), from the nearest drawn point: the
+/// build may reverse and split rods and snap ends.
+fn goal_deltas(
+    s: &RodSystem,
+    world: &[Vec<DVec3>],
+    deltas: &[Option<Vec<DVec3>>],
+    junction_tol: f64,
+) -> Vec<DVec3> {
     let mut delta_w = vec![DVec3::ZERO; s.x.len()];
     if deltas.iter().any(Option::is_some) {
         let pts: Vec<(DVec3, DVec3)> = world
             .iter()
-            .zip(&deltas)
+            .zip(deltas)
             .filter_map(|(w, d)| d.as_ref().map(|d| w.iter().copied().zip(d.iter().copied())))
             .flatten()
             .collect();
@@ -627,6 +704,22 @@ pub fn simulate_watched(
             }
         }
     }
+    delta_w
+}
+
+/// Each particle's segment count and the cable's total length, with the
+/// report lines about junctions and size.
+fn describe_system(
+    s: &RodSystem,
+    world: &[Vec<DVec3>],
+    junction_tol: f64,
+    r_lo: f64,
+    tune: &Tuning,
+    lines: &mut Vec<String>,
+) -> (Vec<usize>, f64) {
+    let Tuning {
+        preset, sim_scale, ..
+    } = *tune;
     let mut valence = vec![0usize; s.x.len()];
     for g in &s.seg {
         valence[g[0]] += 1;
@@ -656,9 +749,27 @@ pub fn simulate_watched(
         preset.0,
         1e3 * r_lo / sim_scale
     ));
+    (valence, total_length)
+}
 
-    // 2) Pins: every free end. Candidates are the listed items, or every
-    // other shown mesh.
+type TriMeshes = BTreeMap<u64, (Vec<DVec3>, Vec<[usize; 3]>)>;
+
+/// The parts an end may be pinned to, the colliders, and their meshes.
+struct PinParts {
+    cands: Vec<Candidate>,
+    collider_ids: Vec<u64>,
+    meshes: TriMeshes,
+    auto_pins: bool,
+}
+
+/// Candidates are the listed items, or every other shown mesh.
+fn pin_candidates(
+    at_rest: &Scene,
+    runtime: &crate::mesh_stack::Runtime,
+    item: u64,
+    v: &CableSimOp,
+    lines: &mut Vec<String>,
+) -> Result<PinParts> {
     let mut cands = Vec::new();
     let auto_pins = v.pin_items.is_empty();
     let mut wanted: Vec<u64> = if auto_pins {
@@ -700,7 +811,7 @@ pub fn simulate_watched(
             continue;
         };
         let m = if other.is_mesh() {
-            shown_mesh(&runtime, &at_rest, other)
+            shown_mesh(runtime, at_rest, other)
         } else {
             Mesh::default()
         };
@@ -740,6 +851,24 @@ pub fn simulate_watched(
             flat.join(", ")
         ));
     }
+    Ok(PinParts {
+        cands,
+        collider_ids,
+        meshes,
+        auto_pins,
+    })
+}
+
+/// A pin for every free end that has a part in reach.
+fn pin_ends(
+    s: &RodSystem,
+    valence: &[usize],
+    cands: &[Candidate],
+    tolerance: f64,
+    auto_pins: bool,
+    total_length: f64,
+    lines: &mut Vec<String>,
+) -> Vec<Pin> {
     let mut pins: Vec<Pin> = Vec::new();
     for ids in s.rods.clone() {
         let rod_len = length(&ids.iter().map(|&i| s.x[i]).collect::<Vec<_>>());
@@ -752,7 +881,7 @@ pub fn simulate_watched(
                 &s.x,
                 s.radius[order[0]],
                 rod_len,
-                &cands,
+                cands,
                 tolerance,
                 !auto_pins,
                 total_length,
@@ -774,218 +903,379 @@ pub fn simulate_watched(
             }
         }
     }
-    if check_only {
-        lines.push(format!(
-            "Check Pins: {} end(s) pinned. Nothing simulated, nothing written.",
-            pins.len()
-        ));
-        return Ok(SimReport {
-            cache: None,
-            driver,
-            lines,
-        });
-    }
-    if pins.is_empty() {
-        return Err("Cable Sim: not a single end is pinned, the cable would just fall. Draw the ends into the clamp geometry or increase Pin Tolerance.".into());
-    }
+    pins
+}
 
-    // 3) Poses of the cable item, the pin parts and the colliders per sample.
-    let mut tracked: BTreeSet<u64> = pins.iter().map(|p| cands[p.candidate].item).collect();
-    tracked.insert(item);
-    if v.collide {
-        tracked.extend(&collider_ids);
-    }
+/// The world matrix of every tracked item at every sample time.
+fn sample_poses(
+    scene: &Scene,
+    times: &[f64],
+    tracked: &BTreeSet<u64>,
+    n: usize,
+) -> BTreeMap<u64, Vec<DMat4>> {
+    let tick = |t: f64| crate::time_tick::Tick::from_seconds(t);
     let mut per_item: BTreeMap<u64, Vec<DMat4>> = tracked
         .iter()
         .map(|&id| (id, Vec::with_capacity(n + 1)))
         .collect();
-    for &t in &times {
+    for &t in times {
         let posed = crate::animation::evaluate_at(scene, tick(t));
         for (&id, list) in per_item.iter_mut() {
             list.push(posed.world_matrix(id).unwrap_or(DMat4::IDENTITY));
         }
     }
-    let poses_by_pin: Vec<Vec<DMat4>> = pins
-        .iter()
-        .map(|p| per_item[&cands[p.candidate].item].clone())
-        .collect();
+    per_item
+}
 
-    // 3b) Colliders: every collider mesh's triangles near the cable's
-    // reach, sampled at half a radius. A pin part stays its own collider;
-    // the pinned end ignores contact with it.
-    let mut scene_c = None;
-    let (mut ignore_p, mut ignore_m) = (None, None);
-    if v.collide {
-        let rod_max = s
-            .rods
-            .iter()
-            .map(|ids| length(&ids.iter().map(|&i| s.x[i]).collect::<Vec<_>>()))
-            .fold(0., f64::max);
-        let mut pts_all: Vec<DVec3> = pins
-            .iter()
-            .flat_map(|p| p.particles.iter().map(|&i| s.x[i]))
-            .collect();
-        for (i, pin) in pins.iter().enumerate() {
-            for m in poses_by_pin[i].iter().step_by((n / 8).max(1)) {
-                pts_all.extend(pin.local_points.iter().map(|&l| m.transform_point3(l)));
-            }
-        }
-        let pinned: BTreeSet<usize> = pins
-            .iter()
-            .flat_map(|p| p.particles.iter().copied())
-            .collect();
-        let free_end = s.rods.iter().any(|ids| {
-            let (a, b) = (ids[0], ids[ids.len() - 1]);
-            (valence[a] == 1 && !pinned.contains(&a)) || (valence[b] == 1 && !pinned.contains(&b))
-        });
-        let grow = if free_end { rod_max } else { 0.5 * rod_max } + 4. * r_hi;
-        let (lo, hi) = bounds(&pts_all);
-        let (reach_lo, reach_hi) = (lo - grow, hi + grow);
-        let reach_c = corners(reach_lo, reach_hi);
-        let spacing = spacing_factor * r_lo;
-        let mut cols = Vec::new();
-        let mut motion = Vec::new();
-        let mut col_item = Vec::new();
-        for &id in &collider_ids {
-            let Some((pts, tris)) = meshes.get(&id) else {
-                continue;
-            };
-            if tris.is_empty() {
-                continue;
-            }
-            let list = &per_item[&id];
-            if list.iter().any(|&m| is_degenerate(m)) {
-                continue;
-            }
-            let (blo, bhi) = bounds(pts);
-            let box_c = corners(blo, bhi);
-            let mut near = false;
-            let (mut loc_lo, mut loc_hi) =
-                (DVec3::splat(f64::INFINITY), DVec3::splat(f64::NEG_INFINITY));
-            for m in list
-                .iter()
-                .step_by((n / 4).max(1))
-                .chain(std::iter::once(&list[kr]))
-                .chain(list.last())
-            {
-                let (wlo, whi) = bounds(&box_c.map(|c| m.transform_point3(c)));
-                if whi.cmpge(reach_lo).all() && wlo.cmple(reach_hi).all() {
-                    near = true;
-                }
-                let inv = safe_inv(*m);
-                let (rlo, rhi) = bounds(&reach_c.map(|c| inv.transform_point3(c)));
-                loc_lo = loc_lo.min(rlo);
-                loc_hi = loc_hi.max(rhi);
-            }
-            if !near {
-                continue;
-            }
-            let inside: Vec<[usize; 3]> = tris
-                .iter()
-                .filter(|t| {
-                    let (tlo, thi) = bounds(&[pts[t[0]], pts[t[1]], pts[t[2]]]);
-                    thi.cmpge(loc_lo).all() && tlo.cmple(loc_hi).all()
-                })
-                .copied()
-                .collect();
-            if inside.is_empty() {
-                continue;
-            }
-            let (samples, used) = sample_triangles(pts, &inside, spacing, 3_000_000);
-            let m_o = list[kr];
-            let cloud: Vec<DVec3> = samples
-                .into_iter()
-                .filter(|p| p.cmpge(loc_lo).all() && p.cmple(loc_hi).all())
-                .map(|p| m_o.transform_point3(p))
-                .collect();
-            if cloud.is_empty() {
-                continue;
-            }
-            let inv_o = safe_inv(m_o);
-            motion.push(list.iter().map(|&m| m * inv_o).collect::<Vec<_>>());
-            let name = at_rest
-                .item(id)
-                .map_or_else(String::new, |i| i.name.clone());
-            let still = motion.last().is_some_and(|l: &Vec<DMat4>| {
-                l.iter().all(|m| m.abs_diff_eq(DMat4::IDENTITY, 1e-9))
-            });
-            lines.push(format!(
-                "Collider {name}: {} points, {}",
-                cloud.len(),
-                if still { "static" } else { "moving" }
-            ));
-            cols.push(PointCollider::new(
-                name,
-                cloud,
-                3. * r_hi,
-                used.max(spacing),
-            ));
-            col_item.push(id);
-        }
-        if cols.is_empty() {
-            lines.push("No part comes within reach of the cable: baking without collision.".into());
-        } else {
-            // A pinned end sits inside its part: there and on the next six
-            // particles, contact with exactly that part doesn't count. A
-            // locator pin also owns the collider that moves exactly like it
-            // and lies at the end (a connector built of parts).
-            let mut ip: Vec<Option<Vec<bool>>> = vec![None; cols.len()];
-            for (pi, pin) in pins.iter().enumerate() {
-                let c = &cands[pin.candidate];
-                for ci in 0..cols.len() {
-                    let mut owns = col_item[ci] == c.item;
-                    if !owns && c.is_locator {
-                        let l = &poses_by_pin[pi];
-                        let inv_l = safe_inv(l[kr]);
-                        let same = motion[ci]
-                            .iter()
-                            .zip(l)
-                            .all(|(a, m)| a.abs_diff_eq(*m * inv_l, 1e-5));
-                        let gap = cols[ci]
-                            .points
-                            .iter()
-                            .map(|p| (*p - s.x[pin.particles[0]]).length())
-                            .fold(f64::INFINITY, f64::min);
-                        owns = same && gap <= (10. * s.radius[pin.particles[0]]).max(tolerance);
-                        if owns {
-                            lines.push(format!("Collider {} moves like pin part {} and lies at the cable end: contact there does not count.", cols[ci].name, c.name));
-                        }
-                    }
-                    if !owns {
-                        continue;
-                    }
-                    let rod = s
-                        .rods
-                        .iter()
-                        .find(|r| r[0] == pin.particles[0] || r[r.len() - 1] == pin.particles[0])
-                        .cloned()
-                        .unwrap_or_default();
-                    let order: Vec<usize> = if rod.first() == Some(&pin.particles[0]) {
-                        rod
-                    } else {
-                        rod.into_iter().rev().collect()
-                    };
-                    let mask = ip[ci].get_or_insert_with(|| vec![false; s.x.len()]);
-                    for &i in order.iter().take(pin.particles.len() + 6) {
-                        mask[i] = true;
-                    }
-                }
-            }
-            let im: Vec<Option<Vec<bool>>> = ip
-                .iter()
-                .map(|m| {
-                    m.as_ref()
-                        .map(|m| s.seg.iter().map(|g| m[g[0]] || m[g[1]]).collect())
-                })
-                .collect();
-            ignore_p = Some(ip);
-            ignore_m = Some(im);
-            scene_c = Some(ColliderScene::new(cols, motion, v.skin.max(0.), kr));
+/// The pinned system and its poses, as the collider steps read them.
+#[derive(Clone, Copy)]
+struct Posed<'a> {
+    s: &'a RodSystem,
+    pins: &'a [Pin],
+    cands: &'a [Candidate],
+    poses_by_pin: &'a [Vec<DMat4>],
+    per_item: &'a BTreeMap<u64, Vec<DMat4>>,
+    valence: &'a [usize],
+    at_rest: &'a Scene,
+    n: usize,
+    kr: usize,
+    r_lo: f64,
+    r_hi: f64,
+}
+
+/// The box colliders are looked for in, and how finely they are sampled.
+#[derive(Clone, Copy)]
+struct Reach {
+    lo: DVec3,
+    hi: DVec3,
+    corners: [DVec3; 8],
+    spacing: f64,
+}
+
+fn collider_reach(p: &Posed, spacing_factor: f64) -> Reach {
+    let Posed {
+        s,
+        pins,
+        poses_by_pin,
+        valence,
+        n,
+        r_lo,
+        r_hi,
+        ..
+    } = *p;
+    let rod_max = s
+        .rods
+        .iter()
+        .map(|ids| length(&ids.iter().map(|&i| s.x[i]).collect::<Vec<_>>()))
+        .fold(0., f64::max);
+    let mut pts_all: Vec<DVec3> = pins
+        .iter()
+        .flat_map(|p| p.particles.iter().map(|&i| s.x[i]))
+        .collect();
+    for (i, pin) in pins.iter().enumerate() {
+        for m in poses_by_pin[i].iter().step_by((n / 8).max(1)) {
+            pts_all.extend(pin.local_points.iter().map(|&l| m.transform_point3(l)));
         }
     }
+    let pinned: BTreeSet<usize> = pins
+        .iter()
+        .flat_map(|p| p.particles.iter().copied())
+        .collect();
+    let free_end = s.rods.iter().any(|ids| {
+        let (a, b) = (ids[0], ids[ids.len() - 1]);
+        (valence[a] == 1 && !pinned.contains(&a)) || (valence[b] == 1 && !pinned.contains(&b))
+    });
+    let grow = if free_end { rod_max } else { 0.5 * rod_max } + 4. * r_hi;
+    let (lo, hi) = bounds(&pts_all);
+    let (reach_lo, reach_hi) = (lo - grow, hi + grow);
+    let reach_c = corners(reach_lo, reach_hi);
+    let spacing = spacing_factor * r_lo;
+    Reach {
+        lo: reach_lo,
+        hi: reach_hi,
+        corners: reach_c,
+        spacing,
+    }
+}
 
-    // 4) Bake.
-    let segs = apply_pins(&mut s, &pins);
+/// The colliders found so far: each one's points, its motion over the
+/// samples and its item.
+#[derive(Default)]
+struct Clouds {
+    cols: Vec<PointCollider>,
+    motion: Vec<Vec<DMat4>>,
+    col_item: Vec<u64>,
+}
+
+/// One collider mesh's triangles near the cable's reach, sampled, if any
+/// come near.
+fn add_collider(
+    p: &Posed,
+    id: u64,
+    mesh: &(Vec<DVec3>, Vec<[usize; 3]>),
+    reach: &Reach,
+    clouds: &mut Clouds,
+    lines: &mut Vec<String>,
+) {
+    let Posed {
+        per_item,
+        n,
+        kr,
+        r_hi,
+        at_rest,
+        ..
+    } = *p;
+    let Reach {
+        lo: reach_lo,
+        hi: reach_hi,
+        corners: reach_c,
+        spacing,
+    } = *reach;
+    let Clouds {
+        cols,
+        motion,
+        col_item,
+    } = clouds;
+    let (pts, tris) = mesh;
+    if tris.is_empty() {
+        return;
+    }
+    let list = &per_item[&id];
+    if list.iter().any(|&m| is_degenerate(m)) {
+        return;
+    }
+    let (blo, bhi) = bounds(pts);
+    let box_c = corners(blo, bhi);
+    let mut near = false;
+    let (mut loc_lo, mut loc_hi) = (DVec3::splat(f64::INFINITY), DVec3::splat(f64::NEG_INFINITY));
+    for m in list
+        .iter()
+        .step_by((n / 4).max(1))
+        .chain(std::iter::once(&list[kr]))
+        .chain(list.last())
+    {
+        let (wlo, whi) = bounds(&box_c.map(|c| m.transform_point3(c)));
+        if whi.cmpge(reach_lo).all() && wlo.cmple(reach_hi).all() {
+            near = true;
+        }
+        let inv = safe_inv(*m);
+        let (rlo, rhi) = bounds(&reach_c.map(|c| inv.transform_point3(c)));
+        loc_lo = loc_lo.min(rlo);
+        loc_hi = loc_hi.max(rhi);
+    }
+    if !near {
+        return;
+    }
+    let inside: Vec<[usize; 3]> = tris
+        .iter()
+        .filter(|t| {
+            let (tlo, thi) = bounds(&[pts[t[0]], pts[t[1]], pts[t[2]]]);
+            thi.cmpge(loc_lo).all() && tlo.cmple(loc_hi).all()
+        })
+        .copied()
+        .collect();
+    if inside.is_empty() {
+        return;
+    }
+    let (samples, used) = sample_triangles(pts, &inside, spacing, 3_000_000);
+    let m_o = list[kr];
+    let cloud: Vec<DVec3> = samples
+        .into_iter()
+        .filter(|p| p.cmpge(loc_lo).all() && p.cmple(loc_hi).all())
+        .map(|p| m_o.transform_point3(p))
+        .collect();
+    if cloud.is_empty() {
+        return;
+    }
+    let inv_o = safe_inv(m_o);
+    motion.push(list.iter().map(|&m| m * inv_o).collect::<Vec<_>>());
+    let name = at_rest
+        .item(id)
+        .map_or_else(String::new, |i| i.name.clone());
+    let still = motion
+        .last()
+        .is_some_and(|l: &Vec<DMat4>| l.iter().all(|m| m.abs_diff_eq(DMat4::IDENTITY, 1e-9)));
+    lines.push(format!(
+        "Collider {name}: {} points, {}",
+        cloud.len(),
+        if still { "static" } else { "moving" }
+    ));
+    cols.push(PointCollider::new(
+        name,
+        cloud,
+        3. * r_hi,
+        used.max(spacing),
+    ));
+    col_item.push(id);
+}
+
+type Ignore = Option<Vec<Option<Vec<bool>>>>;
+
+/// A pinned end sits inside its part: there and on the next six
+/// particles, contact with exactly that part doesn't count. A
+/// locator pin also owns the collider that moves exactly like it
+/// and lies at the end (a connector built of parts).
+fn pin_contact_masks(
+    p: &Posed,
+    clouds: &Clouds,
+    tolerance: f64,
+    lines: &mut Vec<String>,
+) -> (Ignore, Ignore) {
+    let Posed {
+        s,
+        pins,
+        cands,
+        poses_by_pin,
+        kr,
+        ..
+    } = *p;
+    let Clouds {
+        cols,
+        motion,
+        col_item,
+    } = clouds;
+    let mut ip: Vec<Option<Vec<bool>>> = vec![None; cols.len()];
+    for (pi, pin) in pins.iter().enumerate() {
+        let c = &cands[pin.candidate];
+        for ci in 0..cols.len() {
+            let mut owns = col_item[ci] == c.item;
+            if !owns && c.is_locator {
+                let l = &poses_by_pin[pi];
+                let inv_l = safe_inv(l[kr]);
+                let same = motion[ci]
+                    .iter()
+                    .zip(l)
+                    .all(|(a, m)| a.abs_diff_eq(*m * inv_l, 1e-5));
+                let gap = cols[ci]
+                    .points
+                    .iter()
+                    .map(|p| (*p - s.x[pin.particles[0]]).length())
+                    .fold(f64::INFINITY, f64::min);
+                owns = same && gap <= (10. * s.radius[pin.particles[0]]).max(tolerance);
+                if owns {
+                    lines.push(format!("Collider {} moves like pin part {} and lies at the cable end: contact there does not count.", cols[ci].name, c.name));
+                }
+            }
+            if !owns {
+                continue;
+            }
+            let rod = s
+                .rods
+                .iter()
+                .find(|r| r[0] == pin.particles[0] || r[r.len() - 1] == pin.particles[0])
+                .cloned()
+                .unwrap_or_default();
+            let order: Vec<usize> = if rod.first() == Some(&pin.particles[0]) {
+                rod
+            } else {
+                rod.into_iter().rev().collect()
+            };
+            let mask = ip[ci].get_or_insert_with(|| vec![false; s.x.len()]);
+            for &i in order.iter().take(pin.particles.len() + 6) {
+                mask[i] = true;
+            }
+        }
+    }
+    let im: Vec<Option<Vec<bool>>> = ip
+        .iter()
+        .map(|m| {
+            m.as_ref()
+                .map(|m| s.seg.iter().map(|g| m[g[0]] || m[g[1]]).collect())
+        })
+        .collect();
+    (Some(ip), Some(im))
+}
+
+/// What the bake collides with, and where contact doesn't count.
+struct Contact {
+    scene_c: Option<ColliderScene>,
+    ignore_p: Ignore,
+    ignore_m: Ignore,
+}
+
+/// Colliders: every collider mesh's triangles near the cable's
+/// reach, sampled at half a radius. A pin part stays its own collider;
+/// the pinned end ignores contact with it.
+fn colliders(
+    p: &Posed,
+    v: &CableSimOp,
+    collider_ids: &[u64],
+    meshes: &TriMeshes,
+    tune: &Tuning,
+    lines: &mut Vec<String>,
+) -> Contact {
+    let mut contact = Contact {
+        scene_c: None,
+        ignore_p: None,
+        ignore_m: None,
+    };
+    if !v.collide {
+        return contact;
+    }
+    let reach = collider_reach(p, tune.spacing_factor);
+    let mut clouds = Clouds::default();
+    for &id in collider_ids {
+        if let Some(mesh) = meshes.get(&id) {
+            add_collider(p, id, mesh, &reach, &mut clouds, lines);
+        }
+    }
+    if clouds.cols.is_empty() {
+        lines.push("No part comes within reach of the cable: baking without collision.".into());
+    } else {
+        let (ignore_p, ignore_m) = pin_contact_masks(p, &clouds, tune.tolerance, lines);
+        contact.ignore_p = ignore_p;
+        contact.ignore_m = ignore_m;
+        contact.scene_c = Some(ColliderScene::new(
+            clouds.cols,
+            clouds.motion,
+            v.skin.max(0.),
+            p.kr,
+        ));
+    }
+    contact
+}
+
+/// What the bake needs besides the rod system.
+#[derive(Clone, Copy)]
+struct BakeJob<'a> {
+    pins: &'a [Pin],
+    poses_by_pin: &'a [Vec<DMat4>],
+    delta_w: &'a [DVec3],
+    r_lo: f64,
+    kr: usize,
+    watch: Option<&'a BakeWatch>,
+}
+
+/// Pin the ends and bake every sample.
+fn bake_cable(
+    s: &mut RodSystem,
+    v: &CableSimOp,
+    tune: &Tuning,
+    job: &BakeJob,
+    contact: Contact,
+    lines: &mut Vec<String>,
+) -> Result<bake::Baked> {
+    let BakeJob {
+        pins,
+        poses_by_pin,
+        delta_w,
+        r_lo,
+        kr,
+        watch,
+    } = *job;
+    let Tuning {
+        n,
+        quality,
+        preset,
+        stiffness,
+        ..
+    } = *tune;
+    let Contact {
+        mut scene_c,
+        ignore_p,
+        ignore_m,
+    } = contact;
+    let segs = apply_pins(s, pins);
     let e_mod = preset.1 * stiffness;
     let mut cfg = settings_for(quality);
     if let Some(w) = watch {
@@ -997,7 +1287,7 @@ pub fn simulate_watched(
         .zip(&s.w)
         .map(|(d, &w)| d.length() > 0.05 * r_lo && w > 0.)
         .collect();
-    let targets = goal_targets(&s, &pins, &poses_by_pin, kr, &delta_w);
+    let targets = goal_targets(s, pins, poses_by_pin, kr, delta_w);
     let goal = (v.goal_mode != 0 && goal_mask.iter().any(|&m| m)).then(|| {
         // The goal acts at the end of the range farther from the Rest Frame.
         let end_index = if kr >= n - kr { 0 } else { n };
@@ -1031,10 +1321,9 @@ pub fn simulate_watched(
     if !s.joint.is_empty() && !s.joint.iter().all(|j| j[1] == j[0] + 1) {
         lines.push(format!("Branched system ({} segments): dense solver, slower for long harnesses; raise Sim Radius Scale if it takes too long.", s.seg.len()));
     }
-    let mut pose =
-        |sys: &mut RodSystem, k: f64| place_pins(sys, &pins, &segs, &poses_by_pin, kr, k);
+    let mut pose = |sys: &mut RodSystem, k: f64| place_pins(sys, pins, &segs, poses_by_pin, kr, k);
     let result = bake::bake(
-        &mut s,
+        s,
         e_axial,
         &mut cfg,
         BakeInput {
@@ -1052,9 +1341,37 @@ pub fn simulate_watched(
     let Some((poses_w, frames_w, notes)) = result else {
         return Err("Cable Sim: the bake was stopped; the previous one stays".into());
     };
+    Ok((poses_w, frames_w, notes))
+}
 
-    // 5) Into the cable item's local space, per sample.
-    let cable = &per_item[&item];
+/// The step's input: the stack evaluated up to (not including) it.
+fn step_input(
+    at_rest: &Scene,
+    runtime: &crate::mesh_stack::Runtime,
+    item: u64,
+    index: usize,
+) -> Result<Mesh> {
+    let mut below = at_rest.clone();
+    let cut = below.item_mut(item).ok_or("Cable Sim: the item is gone")?;
+    if let Some(s) = cut.mesh_stack.as_mut() {
+        s.ops.truncate(index);
+    }
+    let cut = below.item(item).ok_or("Cable Sim: the item is gone")?;
+    Ok(shown_mesh(runtime, &below, cut))
+}
+
+/// The baked poses in the cable item's local space, per sample, packed
+/// with the notes; warns when the cable stretched.
+fn pack_bake(
+    cable: &[DMat4],
+    baked: bake::Baked,
+    s: &RodSystem,
+    curves: u32,
+    times: Vec<f64>,
+    tune: &Tuning,
+) -> (SimCache, Vec<String>) {
+    let Tuning { n, sim_scale, .. } = *tune;
+    let (poses_w, frames_w, notes) = baked;
     let mut worst: f64 = 0.;
     let mut poses_l = Vec::with_capacity(n + 1);
     let mut frames_l = Vec::with_capacity(n + 1);
@@ -1085,12 +1402,154 @@ pub fn simulate_watched(
     let cache = SimCache::pack(
         &s.rods,
         s.rod_source.iter().map(|&i| i as u32).collect(),
-        drawn.len() as u32,
+        curves,
         times,
         &real_radius,
         &poses_l,
         &frames_l,
         out_lines.join("\n"),
+    );
+    (cache, out_lines)
+}
+
+/// [`simulate`], stoppable and reporting its progress through `watch`.
+pub fn simulate_watched(
+    scene: &Scene,
+    item: u64,
+    op: u64,
+    check_only: bool,
+    watch: Option<&BakeWatch>,
+) -> Result<SimReport> {
+    let it = scene.item(item).ok_or("Cable Sim: the item is gone")?;
+    let stack = it
+        .mesh_stack
+        .as_ref()
+        .ok_or("Cable Sim: the item has no Mesh Stack")?;
+    let index = stack.index_of(op).ok_or("Cable Sim: the step is gone")?;
+    let v: CableSimOp = serde_json::from_value(stack.ops[index].kind.values())
+        .map_err(|e| format!("Cable Sim: {e}"))?;
+    let mut lines = Vec::new();
+    let tune = Tuning::of(&v);
+    let Tuning {
+        n,
+        sim_scale,
+        tolerance,
+        ..
+    } = tune;
+    let SampleTimes {
+        times,
+        driver,
+        kr,
+        t_rest,
+    } = sample_times(scene, &v, n, &mut lines)?;
+    let tick = |t: f64| crate::time_tick::Tick::from_seconds(t);
+
+    // The step's input, the stack evaluated up to (not including) it, at
+    // the Rest Frame.
+    let runtime = crate::mesh_stack::Runtime::default();
+    let at_rest = crate::animation::evaluate_at(scene, tick(t_rest));
+    let input = step_input(&at_rest, &runtime, item, index)?;
+    let drawn = drawn_curves(&input);
+    if drawn.is_empty() {
+        return Err(format!("Cable Sim: there is no curve in '{}'", it.name));
+    }
+
+    // 1) The curves, resampled, in world space at the Rest Frame.
+    if sim_scale != 1. {
+        lines.push(format!(
+            "Sim Radius Scale {:.0} %: baking with {sim_scale:.1} x the radius, the output carries the real radius.",
+            100. * sim_scale
+        ));
+    }
+    let m_rest = at_rest.world_matrix(item)?;
+    let mut curves = rest_curves(&input, &drawn, &v, m_rest, &tune);
+    let Built {
+        mut s,
+        r_lo,
+        r_hi,
+        junction_tol,
+    } = build_system(&mut curves, &v, &tune, &mut lines)?;
+    let delta_w = goal_deltas(&s, &curves.world, &curves.deltas, junction_tol);
+    let (valence, total_length) =
+        describe_system(&s, &curves.world, junction_tol, r_lo, &tune, &mut lines);
+
+    // 2) Pins: every free end.
+    let PinParts {
+        cands,
+        collider_ids,
+        meshes,
+        auto_pins,
+    } = pin_candidates(&at_rest, &runtime, item, &v, &mut lines)?;
+    let pins = pin_ends(
+        &s,
+        &valence,
+        &cands,
+        tolerance,
+        auto_pins,
+        total_length,
+        &mut lines,
+    );
+    if check_only {
+        lines.push(format!(
+            "Check Pins: {} end(s) pinned. Nothing simulated, nothing written.",
+            pins.len()
+        ));
+        return Ok(SimReport {
+            cache: None,
+            driver,
+            lines,
+        });
+    }
+    if pins.is_empty() {
+        return Err("Cable Sim: not a single end is pinned, the cable would just fall. Draw the ends into the clamp geometry or increase Pin Tolerance.".into());
+    }
+
+    // 3) Poses of the cable item, the pin parts and the colliders per sample.
+    let mut tracked: BTreeSet<u64> = pins.iter().map(|p| cands[p.candidate].item).collect();
+    tracked.insert(item);
+    if v.collide {
+        tracked.extend(&collider_ids);
+    }
+    let per_item = sample_poses(scene, &times, &tracked, n);
+    let poses_by_pin: Vec<Vec<DMat4>> = pins
+        .iter()
+        .map(|p| per_item[&cands[p.candidate].item].clone())
+        .collect();
+
+    let posed = Posed {
+        s: &s,
+        pins: &pins,
+        cands: &cands,
+        poses_by_pin: &poses_by_pin,
+        per_item: &per_item,
+        valence: &valence,
+        at_rest: &at_rest,
+        n,
+        kr,
+        r_lo,
+        r_hi,
+    };
+    let contact = colliders(&posed, &v, &collider_ids, &meshes, &tune, &mut lines);
+
+    // 4) Bake.
+    let job = BakeJob {
+        pins: &pins,
+        poses_by_pin: &poses_by_pin,
+        delta_w: &delta_w,
+        r_lo,
+        kr,
+        watch,
+    };
+    let baked = bake_cable(&mut s, &v, &tune, &job, contact, &mut lines)?;
+
+    // 5) Into the cable item's local space, per sample.
+    let (cache, out_lines) = pack_bake(
+        &per_item[&item],
+        baked,
+        &s,
+        drawn.len() as u32,
+        times,
+        &tune,
     );
     lines.extend(out_lines);
     lines.push(format!("Baked {} samples.", n + 1));
