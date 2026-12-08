@@ -617,6 +617,23 @@ fn insert_items(
         copy.parent = item.parent.and_then(|p| ids.get(&p).copied());
         // An instance of an item that didn't come along shows its own copy.
         copy.instance_of = item.instance_of.and_then(|p| ids.get(&p).copied());
+        if let Some(rep) = copy.replicator.as_mut() {
+            rep.point_source = ids.get(&rep.point_source).copied().unwrap_or_default();
+            rep.prototype = ids.get(&rep.prototype).copied().unwrap_or_default();
+            rep.members = rep
+                .members
+                .iter()
+                .filter_map(|id| ids.get(id).copied())
+                .collect();
+            rep.variants.retain_mut(|variant| {
+                if let Some(&id) = ids.get(&variant.item) {
+                    variant.item = id;
+                    true
+                } else {
+                    false
+                }
+            });
+        }
         if copy.texture_locator().is_some() {
             copy.parent = texture_group;
         } else if matches!(copy.texture, Some(TextureItem::Group)) {

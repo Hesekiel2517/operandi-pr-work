@@ -142,6 +142,21 @@ pub(crate) fn field_row(
             }
             r
         }
+        "color" => {
+            let default = serde_json::from_value::<[f64; 3]>(default).unwrap_or([0.8; 3]);
+            let mut rgb = serde_json::from_value(value).unwrap_or(default);
+            // UIC-58/59: kit materials use the same linear HDR swatch as scene materials.
+            let options =
+                crate::colour_field::Options::scene().with_default(default, rgb != default);
+            let field = crate::option_row::field_row(ui, label, |ui| {
+                crate::colour_field::show(ui, &mut rgb, options)
+            })
+            .inner;
+            if field.changed {
+                out = Some(json!(rgb));
+            }
+            field.response.on_hover_text(tip.clone())
+        }
         "items" => rows::value(ui, label, &items_text(&value, items))
             .on_hover_text(format!("Set with item.channel {} <ids> (1,2,3)", f.key)),
         _ => {

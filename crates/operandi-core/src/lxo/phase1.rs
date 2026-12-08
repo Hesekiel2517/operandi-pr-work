@@ -731,9 +731,88 @@ fn pivot_note(mesh: &str, pivot: DVec3) -> Option<String> {
 /// locators become Group Locators, Operandi's one transform-only item
 /// (provisional, LXO-AN-Q01); a mesh instance becomes a Mesh Instance.
 pub(super) fn scene_kind(kind: &str) -> bool {
-    matches!(kind, "mesh" | "locator" | "groupLocator" | "meshInst")
-        || kind == "camera"
+    matches!(
+        kind,
+        "mesh" | "locator" | "groupLocator" | "meshInst" | "replicator"
+    ) || kind == "camera"
         || super::cameras_lights::light_kind(kind).is_some()
+}
+
+/// Resolve particle links against the items actually imported. The point
+/// source links to the Replicator, while the Replicator links to its prototype.
+fn resolve_replicators(scene: &mut Scene, items: &BTreeMap<u32, RawItem>, report: &mut Report) {
+    if !scene.items.iter().any(|i| i.replicator.is_some()) {
+        return;
+    }
+    let mut meshes = BTreeSet::new();
+    let mut mesh_parents = BTreeSet::new();
+    for item in &scene.items {
+        let Some(raw) = item.source_id else { continue };
+        if items[&raw].kind == "mesh" || item.instance_of.is_some() {
+            meshes.insert(raw);
+            mesh_parents.extend(item.parent);
+        }
+    }
+    let mut prototypes = meshes.clone();
+    prototypes.extend(scene.items.iter().filter_map(|item| {
+        (item.locator == Some(crate::locator::LocatorKind::Group)
+            && mesh_parents.contains(&item.id))
+        .then_some(item.source_id)
+        .flatten()
+    }));
+    let mut incoming = BTreeMap::<u32, Vec<u32>>::new();
+    for (&source, raw) in items {
+        for (graph, target, _) in &raw.links {
+            if graph == "particle" && items.get(target).is_some_and(|i| i.kind == "replicator") {
+                incoming.entry(*target).or_default().push(source);
+            }
+        }
+    }
+    for item in &mut scene.items {
+        let Some(raw) = item.source_id else { continue };
+        let Some(rep) = item.replicator.as_mut() else {
+            continue;
+        };
+        rep.point_source = replicator_endpoint(
+            incoming.get(&raw).into_iter().flatten().copied(),
+            &meshes,
+            "point source",
+            report,
+        );
+        let targets = items[&raw]
+            .links
+            .iter()
+            .filter(|(graph, _, _)| graph == "particle" || graph == "source")
+            .map(|(_, target, _)| *target);
+        rep.prototype = replicator_endpoint(targets, &prototypes, "prototype", report);
+    }
+}
+
+/// Multiple distinct usable endpoints are ambiguous. Zero is the native
+/// Instancer's unset link, so the user can reconnect an incomplete import.
+fn replicator_endpoint(
+    links: impl Iterator<Item = u32>,
+    eligible: &BTreeSet<u32>,
+    role: &str,
+    report: &mut Report,
+) -> u64 {
+    let mut found = None;
+    let mut ambiguous = false;
+    for id in links {
+        if !eligible.contains(&id) {
+            report.omit(format!("unsupported Replicator {role} links"));
+        } else if found.replace(id).is_some_and(|previous| previous != id) {
+            ambiguous = true;
+        }
+    }
+    if ambiguous {
+        report.omit(format!("ambiguous Replicator {role}"));
+    } else if let Some(id) = found {
+        return u64::from(id) + 1;
+    } else {
+        report.omit(format!("Replicators without a usable {role}"));
+    }
+    0
 }
 
 /// The imported id of the mesh a Mesh Instance shows (its `source` link).
@@ -1038,6 +1117,7 @@ fn scene(
         out.locator = locator;
         out.hides_children = hides_children;
         out.instance_of = instance_of;
+        out.replicator = (item.kind == "replicator").then(Default::default);
         out.visible = visible;
         out.parent = parent;
         out.transform = transform;
@@ -1081,6 +1161,7 @@ fn scene(
         }
     }
     scene.next_id = scene.items.iter().map(|i| i.id).max().unwrap_or(0) + 1;
+    resolve_replicators(&mut scene, &items, &mut report);
     scene.render_camera = super::import_extras::render_camera(&items, &scene);
     // Rig pieces, then keys and the scene's time (they key piece channels
     // too), then what needs the setup pose (spec lxo-import-anim-rig).
