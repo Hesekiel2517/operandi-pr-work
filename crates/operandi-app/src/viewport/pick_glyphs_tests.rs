@@ -162,3 +162,39 @@ fn select_no_and_other_modes_pass_glyphs_over() {
     });
     assert_eq!(a.pick_component(p, r), None);
 }
+
+#[test]
+fn empty_mesh_origin_picks_and_moves_in_item_mode() {
+    let (mut a, mesh, r) = scene();
+    assert!(
+        a.glyph_marks(a.editor.scene.item(mesh).unwrap(), r)
+            .is_some()
+    );
+    let origin = DVec3::new(4., 0., 0.);
+    let empty = add(&mut a, Command::NewMesh, origin);
+    let p = on_glyph(&a, empty, r);
+    a.display.settings.drawing.locators = false;
+    assert_eq!(a.pick_glyph(p, r), None);
+    a.display.settings.drawing.locators = true;
+    a.editor.scene.item_mut(empty).unwrap().visible = false;
+    assert_eq!(a.pick_glyph(p, r), None);
+    a.editor.scene.item_mut(empty).unwrap().visible = true;
+    assert!(a.select_at(p, r, Modifiers::NONE));
+    assert_eq!(selected(&a), [empty]);
+
+    a.activate(Tool::Move);
+    let mut params = a.editor.session.live.as_ref().unwrap().params.clone();
+    params.delta = DVec3::X;
+    assert!(a.run_ok(Command::Preview(params)), "{}", a.status);
+    assert!(a.run_ok(Command::Drop), "{}", a.status);
+
+    let item = a.editor.scene.item(empty).unwrap();
+    assert!(item.mesh.vertices.is_empty());
+    assert_eq!(item.transform.translation, origin + DVec3::X);
+    assert_eq!(a.pick_glyph(on_glyph(&a, empty, r), r), Some(empty));
+    a.run(Command::Undo);
+    assert_eq!(
+        a.editor.scene.item(empty).unwrap().transform.translation,
+        origin
+    );
+}

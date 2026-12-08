@@ -120,6 +120,12 @@ Under **Local** each cluster keeps its own center, and a cluster on the other si
 
 When the cluster you selected last is on the other side, the handle sits on it and shows the mirror image of its twin's axes. Each arrow points the way its value moves the cluster under the handle, and a ring turns that cluster the way you drag. Its twin on the **+** side does the mirror image, and typed values still read as they apply to the **+** side.
 
+### Read a Linear falloff in the viewport
+
+The width of the Linear falloff outline shows its strength between
+**Start** and **End**. Changing **Shape** updates the outline to match
+the ramp, including **Ease-In**, **Ease-Out** and **Custom**.
+
 ### A falloff with Symmetry
 
 A falloff fades the two sides as mirror images of each other. Operandi reads the falloff on the **+** side of the mirror plane: a point on the other side takes the strength found at its mirror position. So set the falloff up over the **+** side of your model, even when you drag from the other side.
