@@ -3,13 +3,21 @@
 //! nothing about rigs or materials; levels hand it a model and act on
 //! what it reports.
 
+pub(crate) mod canvas;
+#[cfg(test)]
+pub(crate) mod canvas_tests;
+pub(crate) mod events;
 pub(crate) mod geometry;
 #[cfg(test)]
 pub(crate) mod geometry_tests;
+pub(crate) mod gesture;
+#[cfg(test)]
+pub(crate) mod gesture_tests;
 pub(crate) mod model;
 pub(crate) mod nav;
 #[cfg(test)]
 pub(crate) mod nav_tests;
+pub(crate) mod paint;
 pub(crate) mod style;
 pub(crate) mod view;
 #[cfg(test)]

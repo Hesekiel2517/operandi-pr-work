@@ -4,6 +4,7 @@
 //! to its code (`rigging/`, `nodes/`), so their look doesn't change when
 //! they move. The canvas itself names no editor. `Default` is a neutral
 //! style for tests and new canvases.
+use eframe::egui::Color32;
 
 /// Smallest and largest zoom.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -78,6 +79,75 @@ pub(crate) enum StubStyle {
     Tail { length: f32 },
 }
 
+/// When the Delete and Backspace keys reach the canvas.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum KeyFocus {
+    /// Only while the pointer is over it (the Node View).
+    Hovered,
+    /// While the pointer is over it or it has keyboard focus (the
+    /// Schematic, which takes focus when clicked).
+    HoveredOrFocused,
+}
+
+impl KeyFocus {
+    /// Whether keys reach the canvas this frame.
+    pub(crate) fn applies(self, hovered: bool, focused: bool) -> bool {
+        match self {
+            Self::Hovered => hovered,
+            Self::HoveredOrFocused => hovered || focused,
+        }
+    }
+}
+
+/// How wide a wire is drawn, in points.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum WireWidth {
+    Fixed(f32),
+    /// `base * zoom`, but at least `min`.
+    Scaled {
+        base: f32,
+        min: f32,
+    },
+}
+
+impl WireWidth {
+    pub(crate) fn at(self, zoom: f32) -> f32 {
+        match self {
+            Self::Fixed(w) => w,
+            Self::Scaled { base, min } => (base * zoom).max(min),
+        }
+    }
+}
+
+/// Colours and sizes the canvas draws with. Boxes, ports and wires bring
+/// their own colours in the model; these are the canvas's own.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct PaintStyle {
+    /// `None` leaves the panel's own background.
+    pub background: Option<Color32>,
+    pub wire_width: WireWidth,
+    /// Selected wires and boxes, and the wire being drawn.
+    pub accent: Color32,
+    /// The wire being drawn while it is over a port that refuses it.
+    pub refused: Color32,
+    /// Stub rings and tails.
+    pub stub: Color32,
+    /// Port dots: `port_radius * zoom` points, at least `port_min`.
+    pub port_radius: f32,
+    pub port_min: f32,
+    /// Port labels are left out below this zoom.
+    pub label_min_zoom: f32,
+    /// Title and label text size in page units, and the smallest size in
+    /// points drawn at all.
+    pub text_size: f32,
+    pub text_min: f32,
+    /// Box corner rounding in page units.
+    pub corner: f32,
+    /// The wire being drawn is a curve like a finished wire (true) or a
+    /// straight line (false).
+    pub drag_curve: bool,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct CanvasStyle {
     /// Wheel, pinch and drag zoom stay inside these.
@@ -93,6 +163,15 @@ pub(crate) struct CanvasStyle {
     pub wire_hit: f32,
     pub stub: StubStyle,
     pub stub_hit: HitRadius,
+    pub keys: KeyFocus,
+    /// Escape cancels a drag. Off for every editor today; turning it on
+    /// is a behaviour change that waits for the maintainer.
+    pub escape_cancels: bool,
+    /// While a box is dragged the canvas draws it (and its wires) where
+    /// the pointer has taken it, so the level may apply the move only on
+    /// `MoveEnded`.
+    pub preview_move: bool,
+    pub paint: PaintStyle,
 }
 
 /// Zoom range every editor uses today (SC-65 and the Node View's own).
@@ -110,6 +189,21 @@ const WIRE_SPREAD: f32 = 30.;
 const WIRE_HIT: f32 = 6.;
 /// The Node View's stub hover radius, in points.
 const STUB_HIT: f32 = 8.;
+/// A neutral dark look for tests and new canvases.
+const PAINT: PaintStyle = PaintStyle {
+    background: Some(Color32::from_gray(32)),
+    wire_width: WireWidth::Fixed(2.),
+    accent: Color32::from_rgb(240, 170, 40),
+    refused: Color32::from_rgb(220, 70, 60),
+    stub: Color32::from_gray(160),
+    port_radius: 4.,
+    port_min: 2.,
+    label_min_zoom: 0.5,
+    text_size: 12.,
+    text_min: 6.,
+    corner: 4.,
+    drag_curve: true,
+};
 
 impl Default for CanvasStyle {
     fn default() -> Self {
@@ -123,6 +217,10 @@ impl Default for CanvasStyle {
             wire_hit: WIRE_HIT,
             stub: StubStyle::Ring,
             stub_hit: HitRadius::Screen(STUB_HIT),
+            keys: KeyFocus::Hovered,
+            escape_cancels: false,
+            preview_move: false,
+            paint: PAINT,
         }
     }
 }

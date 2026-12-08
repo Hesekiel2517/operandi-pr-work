@@ -1,0 +1,92 @@
+//! What a canvas tells its level each frame. The canvas changes nothing
+//! but its view: moves, wiring, deleting and menus are the level's to do
+//! (as commands, so undo works as it does today, NE-15/16).
+use super::geometry::Hits;
+use super::model::{BoxId, PortRef};
+use eframe::egui::Pos2;
+
+/// Why a gesture ended without finishing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum CancelReason {
+    /// The user pressed Escape (only with style `escape_cancels`).
+    Escape,
+    /// The canvas lost the pointer mid-drag (it wasn't drawn for a frame,
+    /// or another widget took the drag).
+    LostCapture,
+    /// What the gesture was acting on left the model.
+    ModelChanged,
+    /// The level asked (`CanvasState::cancel`).
+    Caller,
+}
+
+/// Where a wire being drawn was let go.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum WireDrop {
+    /// On a port the level's `accepts` allows (NE-08).
+    Compatible {
+        to: PortRef,
+    },
+    /// On a port `accepts` refuses; the level may say why.
+    Incompatible {
+        to: PortRef,
+    },
+    /// On no port. For a lifted wire this means "disconnect" (SC-41).
+    Empty,
+    /// Back on the port it came from: nothing to do.
+    Unchanged,
+    Cancelled(CancelReason),
+}
+
+/// How a box move ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum MoveEnd {
+    Finished,
+    /// The level puts the box back at `from`.
+    Cancelled(CancelReason),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum CanvasEvent {
+    /// A drag began on a movable box at page position `from` (its
+    /// top-left corner).
+    MoveStarted {
+        id: BoxId,
+        from: [f32; 2],
+    },
+    /// The dragged box's top-left corner is now at `to`; sent only when it
+    /// changed.
+    BoxMoved {
+        id: BoxId,
+        to: [f32; 2],
+    },
+    /// The move is over. Every `MoveStarted` gets exactly one.
+    MoveEnded {
+        id: BoxId,
+        from: [f32; 2],
+        to: [f32; 2],
+        end: MoveEnd,
+    },
+    /// A wire drag ended. `from` is the fixed end; `lifted` is the port a
+    /// picked-up wire was taken from (SC-30).
+    WireDropped {
+        from: PortRef,
+        lifted: Option<PortRef>,
+        drop: WireDrop,
+    },
+    /// A primary click (no drag) and everything under it.
+    Clicked(Hits),
+    DoubleClicked(Hits),
+    /// A secondary click: the level opens its menu at `screen`.
+    ContextMenu {
+        hits: Hits,
+        page: Pos2,
+        screen: Pos2,
+    },
+    /// Delete or Backspace reached the canvas (style `keys`).
+    DeleteKey {
+        backspace: bool,
+    },
+    /// A drag started on a port that refuses it (NE-05); the message is
+    /// the port's.
+    Refused(String),
+}
