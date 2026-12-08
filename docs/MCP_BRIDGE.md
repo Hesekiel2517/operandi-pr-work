@@ -1650,7 +1650,7 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `channels` (string): item:name,... all selected, none toggled (a Shift-click range or label sweep, #133).
   - `add` (boolean): Toggle channel: in the selection, or add channels: to it (default false: replace).
 - **`operandi.key.select`** — Selects keys in the track row (TL-41).
-  - `keys` (string): Keys as item:name@frame,....
+  - `keys` (string): Comma-separated keys as item:name@frame or item:name@123t for exact ticks.
   - `mode` (string): replace, add, remove, all or clear (default replace).
 - **`operandi.marker.select`** — Selects markers (TL-52).
   - `ids` (string): Marker ids, comma separated.

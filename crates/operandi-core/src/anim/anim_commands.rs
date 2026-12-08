@@ -107,6 +107,10 @@ fn keys_arg(e: &Editor, a: &Args) -> Result<Vec<(ChannelKey, Tick)>, String> {
             let (k, f) = s
                 .rsplit_once('@')
                 .ok_or_else(|| format!("A key is item:name@frame, not \"{s}\""))?;
+            if let Some(ticks) = f.trim().strip_suffix('t') {
+                let tick = ticks.parse().map_err(|_| format!("Bad tick in \"{s}\""))?;
+                return Ok((ChannelKey::parse(k)?, Tick(tick)));
+            }
             let f: f64 = f
                 .trim()
                 .parse()

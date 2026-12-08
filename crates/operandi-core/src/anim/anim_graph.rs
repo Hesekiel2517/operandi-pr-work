@@ -8,6 +8,11 @@ use crate::anim_curve::{Behavior, Curve, Key, Slope};
 use crate::animation::{self, AnimChannel, ChannelKey};
 use crate::time_tick::{FrameRate, Tick};
 use crate::{Editor, Result};
+use std::collections::BTreeMap;
+
+/// GE-50/53 limits for a weighted tangent, in thirds of its segment.
+pub const MIN_HANDLE_WEIGHT: f64 = 0.01;
+pub const MAX_HANDLE_WEIGHT: f64 = 3.;
 
 /// GE-71 Set Value: how the typed value applies.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -76,27 +81,28 @@ impl Editor {
         label: &str,
         edit: impl Fn(&ChannelKey, &mut Key) -> Result<()>,
     ) -> Result<()> {
-        let selected = self.live_selected_keys();
-        if selected.is_empty() {
+        let targets = self.offset_targets(false);
+        self.edit_target_keys(label, &targets, |k, key, _| edit(k, key))
+    }
+
+    fn edit_target_keys(
+        &mut self,
+        label: &str,
+        targets: &BTreeMap<ChannelKey, BTreeMap<Tick, bool>>,
+        edit: impl Fn(&ChannelKey, &mut Key, bool) -> Result<()>,
+    ) -> Result<()> {
+        if targets.is_empty() {
             return Err("Select keys first".into());
         }
         let mut moved = Vec::new();
         self.anim_step(label, |e| {
             let mut changed = false;
-            // Per channel: take every selected key out first, edit them,
-            // then put them back, so a key moved onto another selected
-            // key's time never gets edited twice.
-            let mut by_channel: std::collections::BTreeMap<ChannelKey, Vec<Tick>> =
-                Default::default();
-            for (k, t) in &selected {
-                by_channel.entry(k.clone()).or_default().push(*t);
-            }
-            for (k, times) in by_channel {
-                let Some(c) = e.scene.animation.channels.get_mut(&k) else {
+            for (k, times) in targets {
+                let Some(c) = e.scene.animation.channels.get_mut(k) else {
                     continue;
                 };
                 let (edited, new_times) =
-                    edit_curve_keys(&mut c.curve, &times, |key| edit(&k, key))?;
+                    edit_curve_keys(&mut c.curve, times, |key, own| edit(k, key, own))?;
                 changed |= edited;
                 moved.extend(new_times.into_iter().map(|t| (k.clone(), t)));
             }
@@ -121,19 +127,9 @@ impl Editor {
             return Err("Give a number".into());
         }
         let targets = self.offset_targets(linked);
-        let own: std::collections::BTreeSet<(ChannelKey, Tick)> = targets
-            .iter()
-            .filter(|(_, _, with_value)| *with_value)
-            .map(|(k, t, _)| (k.clone(), *t))
-            .collect();
-        // The linked keys join the selection, so it follows them.
-        for (k, t, _) in targets {
-            self.anim.selected_keys.insert((k, t));
-        }
         let snap = self.scene.animation.settings.snap;
         let rate = self.scene.time.rate;
-        self.edit_selected_keys("Move Keys", |k, key| {
-            let with_value = own.contains(&(k.clone(), key.time));
+        self.edit_target_keys("Move Keys", &targets, |_, key, with_value| {
             offset_key(key, dt, dv, with_value, snap, rate);
             Ok(())
         })
@@ -142,25 +138,23 @@ impl Editor {
     /// The keys [`Self::offset_keys`] moves: each selected key (moving in
     /// time and value: `true`) and, with `linked` (GE-42), the related
     /// channels' keys at the same times (in time only: `false`).
-    pub fn offset_targets(&self, linked: bool) -> Vec<(ChannelKey, Tick, bool)> {
-        let own: std::collections::BTreeSet<(ChannelKey, Tick)> =
-            self.live_selected_keys().into_iter().collect();
-        let mut out: Vec<(ChannelKey, Tick, bool)> =
-            own.iter().map(|(k, t)| (k.clone(), *t, true)).collect();
-        if linked {
-            for (k, t) in &own {
-                for sib in related(k) {
-                    let keyed = self
+    pub fn offset_targets(&self, linked: bool) -> BTreeMap<ChannelKey, BTreeMap<Tick, bool>> {
+        let mut out = BTreeMap::<ChannelKey, BTreeMap<Tick, bool>>::new();
+        for (k, t) in self.live_selected_keys() {
+            if linked {
+                for sib in related(&k) {
+                    if self
                         .scene
                         .animation
                         .channels
                         .get(&sib)
-                        .is_some_and(|c| c.curve.key_at(*t).is_some());
-                    if keyed && !own.contains(&(sib.clone(), *t)) {
-                        out.push((sib, *t, false));
+                        .is_some_and(|c| c.curve.key_at(t).is_some())
+                    {
+                        out.entry(sib).or_default().entry(t).or_insert(false);
                     }
                 }
             }
+            out.entry(k).or_default().insert(t, true);
         }
         out
     }
@@ -227,9 +221,7 @@ impl Editor {
         slope: Option<f64>,
         weight: Option<f64>,
     ) -> Result<()> {
-        if slope.is_some_and(|s| !s.is_finite())
-            || weight.is_some_and(|w| !(0.01..=3.).contains(&w))
-        {
+        if !valid_handle(slope, weight) {
             return Err("A handle's weight is 0.01 to 3, its slope a number".into());
         }
         let label = if incoming { "In Handle" } else { "Out Handle" };
@@ -810,25 +802,32 @@ impl Editor {
 /// edited twice. Returns whether any key changed and the keys' new times.
 fn edit_curve_keys(
     curve: &mut Curve,
-    times: &[Tick],
-    mut edit: impl FnMut(&mut Key) -> Result<()>,
+    times: &BTreeMap<Tick, bool>,
+    mut edit: impl FnMut(&mut Key, bool) -> Result<()>,
 ) -> Result<(bool, Vec<Tick>)> {
-    let (taken, kept): (Vec<Key>, Vec<Key>) = curve
-        .keys
-        .drain(..)
-        .partition(|key| times.contains(&key.time));
-    curve.keys = kept;
+    let mut edited = BTreeMap::new();
+    let mut moved = Vec::with_capacity(times.len());
     let mut changed = false;
-    let mut moved = Vec::with_capacity(taken.len());
-    for mut key in taken {
-        let before = key.clone();
-        edit(&mut key)?;
-        if !key.value.is_finite() {
-            return Err("That gives a value that isn't a number".into());
+    for (&time, &own) in times {
+        if let Some(i) = curve.key_at(time) {
+            let before = &curve.keys[i];
+            let mut key = before.clone();
+            edit(&mut key, own)?;
+            if !key.value.is_finite() {
+                return Err("That gives a value that isn't a number".into());
+            }
+            changed |= key != *before;
+            moved.push(key.time);
+            // Later selected keys win when multiple keys land at one time.
+            edited.insert(key.time, key);
         }
-        changed |= key != before;
-        moved.push(key.time);
-        curve.put(key);
+    }
+    if changed {
+        curve
+            .keys
+            .retain(|k| !times.contains_key(&k.time) && !edited.contains_key(&k.time));
+        curve.keys.extend(edited.into_values());
+        curve.keys.sort_unstable_by_key(|k| k.time);
     }
     Ok((changed, moved))
 }
@@ -845,6 +844,11 @@ fn offset_key(key: &mut Key, dt: Tick, dv: f64, with_value: bool, snap: bool, ra
     if with_value {
         key.value += dv;
     }
+}
+
+fn valid_handle(slope: Option<f64>, weight: Option<f64>) -> bool {
+    slope.is_none_or(f64::is_finite)
+        && weight.is_none_or(|w| (MIN_HANDLE_WEIGHT..=MAX_HANDLE_WEIGHT).contains(&w))
 }
 
 /// GE-50/53: one key's `incoming` (else out) handle given `slope` (value
@@ -892,26 +896,22 @@ fn set_key_handle(
 /// returns the moved keys' new times (they are selected after the drop).
 pub fn offset_preview(
     curve: &Curve,
-    keys: &[(Tick, bool)],
+    keys: &BTreeMap<Tick, bool>,
     frames: f64,
     dv: f64,
     snap: bool,
     rate: FrameRate,
-) -> (Curve, Vec<Tick>) {
+) -> Result<(Curve, Vec<Tick>)> {
+    if !frames.is_finite() || !dv.is_finite() {
+        return Err("Give a number".into());
+    }
     let dt = crate::anim_commands::frames_tick(rate, frames);
-    let times: Vec<Tick> = keys.iter().map(|(t, _)| *t).collect();
     let mut out = curve.clone();
-    let moved = edit_curve_keys(&mut out, &times, |key| {
-        let with_value = keys.iter().any(|(t, v)| *t == key.time && *v);
+    let (_, moved) = edit_curve_keys(&mut out, keys, |key, with_value| {
         offset_key(key, dt, dv, with_value, snap, rate);
         Ok(())
-    });
-    match moved {
-        Ok((_, moved)) => (out, moved),
-        // A move that would give a value that isn't a number: the drop's
-        // command refuses it, so the curve stays as it is.
-        Err(_) => (curve.clone(), times),
-    }
+    })?;
+    Ok((out, moved))
 }
 
 /// #716: `curve` as `operandi.key.handle side:<in|out> slope:<slope>
@@ -926,17 +926,13 @@ pub fn handle_preview(
     weight: Option<f64>,
     rate: FrameRate,
 ) -> Curve {
-    let now = curve
-        .key_at(time)
-        .map_or((0., 0.), |i| (curve.slope(i, true), curve.slope(i, false)));
     let mut out = curve.clone();
-    let slope = slope * rate.as_f64();
-    let edited = edit_curve_keys(&mut out, &[time], |key| {
-        set_key_handle(key, incoming, Some(slope), weight, now);
-        Ok(())
-    });
-    if edited.is_err() {
-        return curve.clone();
+    let slope = Some(slope * rate.as_f64());
+    if valid_handle(slope, weight)
+        && let Some(i) = curve.key_at(time)
+    {
+        let now = (curve.slope(i, true), curve.slope(i, false));
+        set_key_handle(&mut out.keys[i], incoming, slope, weight, now);
     }
     out
 }

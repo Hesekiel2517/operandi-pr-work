@@ -10,15 +10,15 @@ const SIZE: egui::Vec2 = egui::vec2(1200., 340.);
 
 /// One frame of the Graph Editor's own window (as on a desktop, where it
 /// is a native window of its own), with `events`.
-fn draw(a: &mut Operandi, ctx: &Context, events: Vec<Event>) {
+fn draw(a: &mut Operandi, ctx: &Context, events: Vec<Event>) -> egui::FullOutput {
     let raw = egui::RawInput {
         screen_rect: Some(Rect::from_min_size(Pos2::ZERO, SIZE)),
         events,
         ..Default::default()
     };
-    let _ = ctx.run(raw, |ctx| {
+    ctx.run(raw, |ctx| {
         egui::CentralPanel::default().show(ctx, |ui| a.graph_editor_ui(ui));
-    });
+    })
 }
 
 fn frames(a: &mut Operandi, ctx: &Context, n: usize) {
@@ -158,9 +158,7 @@ fn dragging_a_retime_marker_stretches_the_timing() {
     assert!(key_value(&a, &y, 9.).is_some(), "key moved to 9");
 }
 
-/// Press at `from` and move to `to` in `steps` frames, without letting
-/// go, then one more frame held still: the graph draws before it reads a
-/// frame's pointer, so what it shows is a frame behind the last move.
+/// Press and move without giving the painter an extra idle frame.
 fn press_and_move(a: &mut Operandi, ctx: &Context, from: Pos2, to: Pos2, steps: usize) {
     draw(a, ctx, vec![Event::PointerMoved(from)]);
     draw(a, ctx, vec![pointer(from, true, Modifiers::NONE)]);
@@ -168,7 +166,6 @@ fn press_and_move(a: &mut Operandi, ctx: &Context, from: Pos2, to: Pos2, steps: 
         let p = from + (to - from) * (k as f32 / steps as f32);
         draw(a, ctx, vec![Event::PointerMoved(p)]);
     }
-    frames(a, ctx, 1);
 }
 
 /// The curve the graph drew for `k` this frame: the drag's preview if
@@ -220,6 +217,18 @@ fn a_normalised_drag_previews_no_value_change() {
     let p = a.graph_key_screen_pos(&y, 12.).unwrap();
     press_and_move(&mut a, &ctx, p, p + vec2(0., -40.), 4);
     assert_eq!(drawn_curve(&a, &y), before);
+    assert_eq!(
+        a.editor.live_selected_keys().len(),
+        1,
+        "the pointer hit the key"
+    );
+    let to = p + vec2(50., -40.);
+    draw(&mut a, &ctx, vec![Event::PointerMoved(to)]);
+    let moved = drawn_curve(&a, &y);
+    assert_ne!(moved.keys[1].time, before.keys[1].time);
+    assert_eq!(moved.keys[1].value, before.keys[1].value);
+    draw(&mut a, &ctx, vec![pointer(to, false, Modifiers::NONE)]);
+    assert_eq!(a.editor.scene.animation.channels[&y].curve, moved);
 }
 
 /// #714/#716: a selected key's slope handle drags (GE-50), the curve
@@ -270,4 +279,226 @@ fn a_handle_drag_that_changes_the_weight_keeps_the_drawn_curve() {
         "status {}",
         a.status
     );
+}
+
+#[test]
+fn dragging_either_handle_can_match_the_opposite_weight() {
+    for incoming in [true, false] {
+        let (mut a, ctx, y) = bounce_app();
+        let p = a.graph_key_screen_pos(&y, 12.).unwrap();
+        click(&mut a, &ctx, p);
+        let side = if incoming { "in" } else { "out" };
+        a.execute(&format!("operandi.key.handle side:{side} weight:0.5"));
+        let end = a.graph_handle_screen_pos(&y, 12., incoming).unwrap();
+        let to = end + vec2(end.x - p.x, -12.);
+        press_and_move(&mut a, &ctx, end, to, 2);
+        let preview = drawn_curve(&a, &y);
+        let key = &preview.keys[1];
+        assert_eq!((key.weight_in, key.weight_out), (1., 1.));
+        draw(&mut a, &ctx, vec![pointer(to, false, Modifiers::NONE)]);
+        assert_eq!(a.editor.scene.animation.channels[&y].curve, preview);
+    }
+}
+
+#[test]
+fn a_subframe_handle_drop_survives_undo_redo_and_reopen() {
+    let (mut a, ctx, y) = bounce_app();
+    let rate = a.editor.scene.time.rate;
+    let frame = 12.12345678;
+    let tick = animation::at_frames(rate, frame);
+    a.editor
+        .scene
+        .animation
+        .channels
+        .get_mut(&y)
+        .unwrap()
+        .curve
+        .keys[1]
+        .time = tick;
+    frames(&mut a, &ctx, 1);
+    let p = a.graph_key_screen_pos(&y, frame).unwrap();
+    click(&mut a, &ctx, p);
+    assert_eq!(a.editor.live_selected_keys(), [(y.clone(), tick)]);
+    let before = drawn_curve(&a, &y);
+    let steps = a.editor.history.undo.len();
+    let end = a.graph_handle_screen_pos(&y, frame, true).unwrap();
+    let to = end + vec2(5., -25.);
+    press_and_move(&mut a, &ctx, end, to, 2);
+    let preview = drawn_curve(&a, &y);
+    assert_ne!(preview, before);
+    draw(&mut a, &ctx, vec![pointer(to, false, Modifiers::NONE)]);
+    assert_eq!(drawn_curve(&a, &y), preview);
+    assert_eq!(a.editor.history.undo.len(), steps + 1);
+    a.run(Command::Undo);
+    assert_eq!(drawn_curve(&a, &y), before);
+    a.run(Command::Redo);
+    assert_eq!(drawn_curve(&a, &y), preview);
+    let path = std::env::temp_dir().join(format!(
+        "operandi-subframe-handle-{}.opscene",
+        std::process::id()
+    ));
+    operandi_core::persistence::save(&path, &a.editor.scene).unwrap();
+    let reopened = operandi_core::persistence::load(&path).unwrap();
+    std::fs::remove_file(path).unwrap();
+    assert_eq!(reopened.animation.channels[&y].curve, preview);
+}
+
+#[test]
+fn a_key_drag_draws_the_current_move_and_commits_the_release_position() {
+    let (mut a, ctx, y) = bounce_app();
+    let p = a.graph_key_screen_pos(&y, 12.).unwrap();
+    let q = a.graph_key_screen_pos(&y, 24.).unwrap();
+    let step = vec2((q.x - p.x) / 4., 0.);
+    press_and_move(&mut a, &ctx, p, p + step, 1);
+    let rate = a.editor.scene.time.rate;
+    assert_eq!(
+        drawn_curve(&a, &y).keys[1].time,
+        animation::at_frames(rate, 15.)
+    );
+    let end = p + step * 2.;
+    draw(&mut a, &ctx, vec![pointer(end, false, Modifiers::NONE)]);
+    assert!(a.graph.preview.is_empty());
+    assert!(key_value(&a, &y, 18.).is_some());
+}
+
+#[test]
+fn escape_discards_key_and_handle_previews() {
+    for handle in [false, true] {
+        let (mut a, ctx, y) = bounce_app();
+        let p = a.graph_key_screen_pos(&y, 12.).unwrap();
+        click(&mut a, &ctx, p);
+        let from = if handle {
+            a.graph_handle_screen_pos(&y, 12., false).unwrap()
+        } else {
+            p
+        };
+        let to = from + vec2(0., -32.);
+        let before = drawn_curve(&a, &y);
+        let steps = a.editor.history.undo.len();
+        press_and_move(&mut a, &ctx, from, to, 3);
+        assert_ne!(drawn_curve(&a, &y), before);
+        draw(&mut a, &ctx, vec![crate::tests::key(Key::Escape)]);
+        assert!(a.graph.preview.is_empty());
+        draw(&mut a, &ctx, vec![pointer(to, false, Modifiers::NONE)]);
+        assert_eq!(a.editor.scene.animation.channels[&y].curve, before);
+        assert_eq!(a.editor.history.undo.len(), steps);
+    }
+}
+
+fn speed_line(a: &mut Operandi, ctx: &Context) -> Vec<Pos2> {
+    let output = draw(a, ctx, vec![]);
+    output
+        .shapes
+        .into_iter()
+        .find_map(|s| match s.shape {
+            egui::Shape::Path(p)
+                if p.stroke == egui::epaint::PathStroke::new(1.2_f32, theme::cyan()) =>
+            {
+                Some(p.points)
+            }
+            _ => None,
+        })
+        .expect("painted Speed curve")
+}
+
+#[test]
+fn speed_previews_a_linked_drag_including_hidden_position_channels() {
+    let (mut a, ctx, y) = bounce_app();
+    let x = ChannelKey::new(y.item, "pos.X");
+    for (f, v) in [(0, 0), (12, 20), (24, 0)] {
+        a.execute(&format!(
+            "operandi.key.add channel:{} frame:{f} value:{v}",
+            x.text()
+        ));
+    }
+    a.execute(&format!("operandi.channel.select channel:{}", y.text()));
+    a.execute("operandi.key.select mode:clear");
+    // Freeze the axes so the sampled screen positions compare across the drop.
+    a.execute("operandi.graph.view fit:all");
+    a.graph.speed = true;
+    a.graph.link = true;
+    let before = speed_line(&mut a, &ctx);
+    let p = a.graph_key_screen_pos(&y, 12.).unwrap();
+    let q = a.graph_key_screen_pos(&y, 24.).unwrap();
+    let to = p + vec2((q.x - p.x) / 4., -20.);
+    press_and_move(&mut a, &ctx, p, to, 3);
+    let during = speed_line(&mut a, &ctx);
+    assert_ne!(during, before);
+    let hidden = drawn_curve(&a, &x);
+    assert_eq!(hidden.keys[1].value, 20.);
+    assert_ne!(
+        hidden.keys[1].time,
+        a.editor.scene.animation.channels[&x].curve.keys[1].time
+    );
+    draw(&mut a, &ctx, vec![pointer(to, false, Modifiers::NONE)]);
+    assert_eq!(a.editor.scene.animation.channels[&x].curve, hidden);
+    assert_eq!(speed_line(&mut a, &ctx), during);
+}
+
+#[test]
+fn dragged_keys_replace_collisions_in_original_order() {
+    let (mut a, ctx, y) = bounce_app();
+    let p = a.graph_key_screen_pos(&y, 0.).unwrap();
+    let q = a.graph_key_screen_pos(&y, 12.).unwrap();
+    a.execute(&format!(
+        "operandi.key.select keys:{}@0,{}@12",
+        y.text(),
+        y.text()
+    ));
+    let to = pos2(q.x, p.y);
+    press_and_move(&mut a, &ctx, p, to, 4);
+    let preview = drawn_curve(&a, &y);
+    assert_eq!(preview.keys.len(), 2);
+    assert_eq!(preview.keys[0].value, 2.);
+    assert_eq!(preview.keys[1].value, 0.);
+    draw(&mut a, &ctx, vec![pointer(to, false, Modifiers::NONE)]);
+    assert_eq!(a.editor.scene.animation.channels[&y].curve, preview);
+    assert_eq!(a.editor.live_selected_keys().len(), 2);
+}
+
+#[test]
+fn a_late_subframe_key_keeps_its_exact_tick_when_picked() {
+    let (mut a, ctx, y) = bounce_app();
+    let rate = a.editor.scene.time.rate;
+    let epoch = operandi_core::time_tick::Tick(1_i64 << 57);
+    let curve = &mut a.editor.scene.animation.channels.get_mut(&y).unwrap().curve;
+    for k in &mut curve.keys {
+        k.time = k.time + epoch + operandi_core::time_tick::Tick(1);
+    }
+    let tick = curve.keys[1].time;
+    let frame = animation::frames(rate, tick);
+    assert_ne!(animation::at_frames(rate, frame), tick);
+    frames(&mut a, &ctx, 1);
+    let p = a.graph_key_screen_pos(&y, frame).unwrap();
+    click(&mut a, &ctx, p);
+    assert_eq!(a.editor.live_selected_keys(), [(y, tick)]);
+}
+
+#[test]
+fn a_rejected_hidden_key_move_discards_every_preview() {
+    let (mut a, ctx, y) = bounce_app();
+    let z = ChannelKey::new(y.item, "pos.Z");
+    a.execute(&format!(
+        "operandi.key.add channel:{} frame:12 value:0",
+        z.text()
+    ));
+    a.execute(&format!("operandi.channel.select channel:{}", y.text()));
+    a.execute(&format!(
+        "operandi.key.select keys:{}@12,{}@12",
+        y.text(),
+        z.text()
+    ));
+    let channels = &mut a.editor.scene.animation.channels;
+    channels.get_mut(&z).unwrap().curve.keys[0].value = f64::MAX;
+    // A finite drag on the visible Y curve overflows the hidden Z key.
+    channels.get_mut(&y).unwrap().curve.keys[0].value = 1e300;
+    let before = channels.clone();
+    frames(&mut a, &ctx, 1);
+    let p = a.graph_key_screen_pos(&y, 12.).unwrap();
+    let to = p + vec2(0., -40.);
+    press_and_move(&mut a, &ctx, p, to, 3);
+    assert!(a.graph.preview.is_empty());
+    draw(&mut a, &ctx, vec![pointer(to, false, Modifiers::NONE)]);
+    assert_eq!(a.editor.scene.animation.channels, before);
+    assert!(a.status.contains("isn't a number"), "{}", a.status);
 }
