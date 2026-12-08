@@ -23,7 +23,9 @@ Map...** to change keys, and sets up a pen tablet.
 
 On the **Display** page, **Items Over Card Memory** chooses whether
 meshes that exceed the viewport's memory budget appear as boxes or are
-hidden. **Limit Card Memory** lets you test a smaller budget in GB.
+hidden. **Limit Card Memory** sets the total card size to simulate, in GB.
+The viewport compares Operandi’s GPU memory use with the smaller of this
+limit and the driver’s budget.
 Set it to **0 GB** to use the driver's budget again. See [Large scenes
 in the viewport](../interface/window.md) for how items return.
 

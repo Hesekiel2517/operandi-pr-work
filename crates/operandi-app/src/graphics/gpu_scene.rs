@@ -4755,10 +4755,8 @@ impl Resident {
         self.releases
     }
 
-    /// Bytes the cached geometry takes in all (each shared copy once): the
-    /// memory watch counts it with the card's (gpu_memory.rs), since on
-    /// Apple silicon both come out of the same memory. One pass over the
-    /// items, read every quarter second.
+    /// CPU-side drawing lists in the process memory readout, counted once
+    /// per shared geometry. The card budget uses the driver's GPU reading.
     pub fn bytes(&self) -> u64 {
         let mut seen = std::collections::HashSet::new();
         self.items

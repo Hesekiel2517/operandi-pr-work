@@ -1086,6 +1086,39 @@ impl Culling {
 }
 
 impl PatchGpu {
+    /// Allocations that go away with this placement. Count a small shared
+    /// control net once among its owners. Pipeline index buffers live on.
+    pub(super) fn mesh_bytes(&self, count_net: impl FnOnce(usize, usize) -> bool) -> u64 {
+        let info = self.info.size();
+        if let Some(shared) = &self.shared {
+            let key = Arc::as_ptr(shared) as usize;
+            let net = if count_net(key, Arc::strong_count(shared)) {
+                self.controls.buffer.size()
+            } else {
+                0
+            };
+            // Looks and UVs occupy one packed allocation on this path.
+            return info + self.looks.buffer.size() + net;
+        }
+        let lists = self.controls.size
+            + self.ids.size
+            + self.owner.size
+            + self.wire.size
+            + self.sides.size
+            + self.looks.size
+            + self.uvs.size;
+        let culling = self.culling.as_ref().map_or(0, |c| {
+            c.fill_shown.size()
+                + c.wire_shown.size()
+                + c.fill_args.size()
+                + c.wire_args.size()
+                + c.cull.size()
+                + c.fill_clusters.size()
+                + c.wire_clusters.size()
+        });
+        info + lists + culling
+    }
+
     /// Upload `draw`, built at `model`. Returns the bytes sent too. Bind
     /// it to its placements with `bind_placement` before drawing.
     pub fn new(

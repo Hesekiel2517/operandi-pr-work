@@ -1687,28 +1687,39 @@ impl ViewportGpu {
             .map(|(id, b)| (b.generation, *id))
             .collect()
     }
-    /// Bytes of items' lists the card holds, by our own count: what each
-    /// took when sent, shared lists (`ItemGeometry::shared`) counted once
-    /// however many items draw them. The driver's reading holds everything
-    /// else too (pictures, the views' own buffers, other programs), so it
-    /// can't price a triangle; this can (gpu_memory.rs `MemoryWatch::own`,
-    /// review item O2). Subdivision patches aren't counted.
+    /// Viewport mesh bytes held on the card. Both shared draw lists and
+    /// subdivision control nets count once across their placements.
     pub fn held_bytes(&self) -> u64 {
-        let mut shared = operandi_core::fxhash::FxHashSet::default();
+        let mut lists = operandi_core::fxhash::FxHashSet::default();
+        let mut nets = operandi_core::fxhash::FxHashSet::default();
         self.resident
             .values()
-            .filter(|b| !b.shared || shared.insert(b.generation))
-            .map(|b| b.bytes)
+            .map(|b| {
+                let geometry = if !b.shared || lists.insert(b.generation) {
+                    b.bytes
+                } else {
+                    0
+                };
+                geometry
+                    + b.patches
+                        .as_ref()
+                        .map_or(0, |p| p.mesh_bytes(|key, _| nets.insert(key)))
+            })
             .sum()
     }
-    /// Actual allocation for a single mesh. Shared generations are priced
-    /// by the planner's share-weighted triangle count.
+
+    /// Last individually owned mesh allocation. Shared draw lists use the
+    /// planner's share-weighted triangle estimate.
     pub(super) fn mesh_bytes(&self, id: u64) -> Option<u64> {
         let b = self.resident.get(&id)?;
-        ((!b.shared || std::sync::Arc::strong_count(&b.fill) == 1)
-            && b.patches.is_none()
-            && b.bytes > 0)
-            .then_some(b.bytes)
+        if b.shared && b.bytes > 0 && std::sync::Arc::strong_count(&b.fill) > 1 {
+            return None;
+        }
+        let bytes = b.bytes
+            + b.patches
+                .as_ref()
+                .map_or(0, |p| p.mesh_bytes(|_, owners| owners == 1));
+        (bytes > 0).then_some(bytes)
     }
 
     pub(crate) fn begin_budget_frame(&mut self, frame: u64, meshes_shown: bool) {

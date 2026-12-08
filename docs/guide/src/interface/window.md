@@ -290,16 +290,20 @@ Operandi gives up off-screen meshes first, followed by meshes hidden behind
 surfaces in every view, then small meshes on screen. Within each group the
 heaviest go first. The mesh you are editing stays available. Turning the view
 gives newly visible parts priority. When memory becomes available, the view
-brings meshes back automatically, even with the pointer still. A renderer
-running on the same card can reduce the available budget.
+brings meshes back automatically, even with the pointer still. During a final render that may use the same card,
+visible meshes stay on screen. Off-screen and fully occluded meshes can still
+give up their memory. After the render releases its memory, meshes return in
+batches with room left for uploads.
 
 To try a smaller card, set **Limit Card Memory** in the same preferences to a
 size in GB, for example **12 GB**. The cap applies as you work. **0 GB** turns
 it off. If you also set `OPERANDI_GPU_BUDGET_MB`, the lower cap applies.
-Operandi reads the driver's budget on Metal, Vulkan and DirectX 12. OpenGL
-provides no budget reading. On macOS the viewport can use up to an eighth of
-system memory even when other applications leave little free, subject to the
-card budget and any cap you set. Meshes outside the edit can use a compact
+Operandi uses the smaller of the driver's budget and your cap. Usage is the
+memory the driver reports for Operandi on that card, including viewport buffers,
+textures and in-process rendering allocations. On Apple silicon, ordinary scene
+data and undo history also use system RAM, but only GPU allocations count toward
+the card limit. Metal, Vulkan and DirectX 12 report a budget. OpenGL provides
+no budget reading. Meshes outside the edit can use a compact
 wireframe representation that draws the same edges.
 
 With **Fade Wireframe on Small Polygons** on (Preferences > Display),

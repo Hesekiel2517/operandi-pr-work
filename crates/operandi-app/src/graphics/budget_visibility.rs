@@ -28,6 +28,14 @@ impl Visibility {
         self.history.get(&id).map_or(Class::Visible, |v| v.0)
     }
 
+    /// Protect a newly visible part immediately, even during the three
+    /// observations needed to reorder it for ordinary eviction.
+    pub(super) fn hidden_in_all_views(&self, id: u64) -> bool {
+        self.history.get(&id).is_some_and(|&(stable, current, _)| {
+            stable <= Class::Occluded && current <= Class::Occluded
+        })
+    }
+
     pub(super) fn observe(&mut self, id: u64, class: Class) -> bool {
         let (stable, candidate, count) = self.history.entry(id).or_insert((class, class, 0));
         let previous = *stable;

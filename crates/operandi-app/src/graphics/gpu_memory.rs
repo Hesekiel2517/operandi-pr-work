@@ -22,9 +22,9 @@ const HIGH: f64 = 0.85;
 const LOW: f64 = 0.70;
 /// Without a viewport byte count, returns use this more conservative ceiling.
 const RETURN: f64 = 0.75;
-/// When our mesh byte counter is available, leave one extra percent of
-/// the budget below the eviction threshold for rounding and staging.
-const MEASURED_RETURN: f64 = HIGH - 0.01;
+/// Leave five percent of the budget between measured admissions and eviction
+/// for upload staging, allocator overhead and delayed driver readings.
+const MEASURED_RETURN: f64 = 0.80;
 /// How often the card is asked (cheap, but not every frame).
 const EVERY: Duration = Duration::from_millis(250);
 /// After a reading that made stand-ins, none come back for this long at
@@ -270,6 +270,23 @@ pub struct Sample {
     pub budget: u64,
 }
 
+/// Prices for one reading, in bytes per triangle. A mesh with a known
+/// allocation uses its own price in preference to these averages.
+#[derive(Clone, Copy)]
+struct MeshPrices {
+    built: f64,
+    unbuilt: f64,
+    returning: f64,
+    trusted: bool,
+}
+
+#[derive(Clone, Copy)]
+struct Admission {
+    sample: Sample,
+    non_mesh: u64,
+    estimated: f64,
+}
+
 /// Which items are stand-ins, and the last reading.
 pub struct MemoryWatch {
     pub stand_ins: BTreeSet<u64>,
@@ -277,11 +294,18 @@ pub struct MemoryWatch {
     /// Bytes of the items' lists on the card by the app's own count
     /// (gpu.rs `held_bytes`), when it has one: what prices a triangle.
     /// The driver's reading says how full the card is, but holds much
-    /// that no triangle pays for (`idle`, other programs, buffers a
+    /// that no triangle pays for (`idle`, a render, buffers a
     /// driver hasn't given back), so a price worked out from it was a
     /// guess (review item O2).
     pub own: Option<u64>,
     visibility: Visibility,
+    /// Non-mesh bytes and the last time a final render held or released them.
+    render_pressure: Option<(u64, Instant)>,
+    /// Sample and mesh bytes used to admit the last batch.
+    return_sample: Option<Admission>,
+    /// Driver charge of a mesh whose return crossed HIGH, and its measured
+    /// mesh identity if available. Other items can still use their own prices.
+    rebound_prices: FxHashMap<u64, (Option<usize>, f64)>,
     /// Last measured unshared geometry, valid while the same mesh is boxed.
     prices: FxHashMap<u64, (usize, u64)>,
     pub(crate) restoring: BTreeSet<u64>,
@@ -350,6 +374,9 @@ impl Default for MemoryWatch {
             last: None,
             own: None,
             visibility: Default::default(),
+            render_pressure: None,
+            return_sample: None,
+            rebound_prices: Default::default(),
             prices: Default::default(),
             restoring: Default::default(),
             parked_pending: false,
@@ -418,11 +445,13 @@ impl MemoryWatch {
     /// just opened, or items just shown). Those count at the bytes per
     /// triangle measured from the built ones (`PRIOR_PER_TRIANGLE` while
     /// none are), so the heaviest become stand-ins before they are built.
+    #[cfg(test)]
     pub fn plan(&mut self, sample: Sample, items: &[(u64, u64, bool)], keep: &BTreeSet<u64>) {
         self.plan_at(sample, items, keep, Instant::now());
     }
 
     /// `plan`, read at `now`.
+    #[cfg(test)]
     pub(crate) fn plan_at(
         &mut self,
         sample: Sample,
@@ -430,6 +459,18 @@ impl MemoryWatch {
         keep: &BTreeSet<u64>,
         now: Instant,
     ) {
+        self.plan_reading(sample, items, keep, false, now);
+    }
+
+    fn plan_reading(
+        &mut self,
+        sample: Sample,
+        items: &[(u64, u64, bool)],
+        keep: &BTreeSet<u64>,
+        rendering: bool,
+        now: Instant,
+    ) {
+        let protect_render = self.render_owns_memory(rendering, sample, now);
         let previous = self.last.replace(sample);
         let present: BTreeSet<u64> = items.iter().map(|&(id, _, _)| id).collect();
         self.stand_ins
@@ -440,16 +481,22 @@ impl MemoryWatch {
             self.stand_ins.clear();
             return;
         }
+        self.rebound_prices.retain(|id, _| {
+            present.contains(id) && (self.stand_ins.contains(id) || self.back.contains(id))
+        });
         let budget = sample.budget as f64;
         let used = sample.used as f64;
-        let drawn = |built: bool| -> u64 {
-            items
-                .iter()
-                .filter(|&&(id, _, b)| b == built && !self.stand_ins.contains(&id))
-                .map(|&(_, t, _)| t)
-                .sum()
-        };
-        let (held, pending) = (drawn(true), drawn(false));
+        let (mut held, mut pending) = (0, 0);
+        for &(id, triangles, built) in items {
+            if self.stand_ins.contains(&id) {
+                continue;
+            }
+            if built {
+                held += triangles;
+            } else {
+                pending += triangles;
+            }
+        }
         // Bytes per triangle, from what the card holds; before anything is
         // held, the prior.
         if held == 0 && self.stand_ins.is_empty() {
@@ -486,7 +533,22 @@ impl MemoryWatch {
                 self.cost = if held > 0 { per } else { UNBUILT_PER_TRIANGLE };
             }
         }
-        let used = used + pending as f64 * unbuilt;
+        let mut prices = MeshPrices {
+            built: per,
+            unbuilt,
+            returning: self.return_price(per, trusted),
+            trusted,
+        };
+        let pending_bytes = if pending == 0 {
+            0.
+        } else {
+            items
+                .iter()
+                .filter(|(id, _, built)| !built && !self.stand_ins.contains(id))
+                .map(|&(id, t, _)| self.planned_bytes(id, t, false, prices))
+                .sum()
+        };
+        let used = used + pending_bytes;
         let over = used > HIGH * budget && per > 0.;
         // A fully resident scene can exceed the limit solely because the driver
         // lowered its budget (for example when a renderer takes the card).
@@ -506,70 +568,175 @@ impl MemoryWatch {
             return;
         }
         if over {
-            let mut heaviest: Vec<(u64, u64, bool)> = items
-                .iter()
-                .copied()
-                .filter(|(id, t, _)| *t > 0 && !self.stand_ins.contains(id) && !keep.contains(id))
-                .collect();
-            heaviest.sort_unstable_by_key(|&(id, t, built)| {
-                let bytes = self.bytes_for(id, t, if built { per } else { unbuilt });
-                (
-                    self.visibility.class(id),
-                    std::cmp::Reverse(bytes as u64),
-                    std::cmp::Reverse(t),
-                    id,
-                )
-            });
-            // Items going again soon after some came back: wait longer
-            // before the next ones come back.
-            if self
+            self.evict(items, keep, sample, prices, protect_render, now);
+        } else if !protect_render
+            && !self.stand_ins.is_empty()
+            && self
                 .returned_at
-                .is_some_and(|t| now.saturating_duration_since(t) < RECENT)
-            {
-                self.calm = (self.calm * 2).min(CALM_MOST);
-                self.returned_at = None;
-                // What those that came back added is what they cost.
-                if let Some((before, triangles)) = self.returned.take()
-                    && triangles > 0
-                {
-                    self.cost = self.cost.max((read - before) / triangles as f64);
-                }
-            }
-            self.returned = None;
-            self.back.clear();
-            self.boxed_at = Some(now);
-            if trusted {
-                self.cost = self.cost.max(per);
-            }
-            let mut estimate = used;
-            for (id, triangles, built) in heaviest {
-                if estimate <= LOW * budget {
-                    break;
-                }
-                self.letting_go |= built;
-                self.restoring.remove(&id);
-                self.stand_ins.insert(id);
-                estimate -= self.bytes_for(id, triangles, if built { per } else { unbuilt });
-            }
-        } else if !self.stand_ins.is_empty()
+                .is_none_or(|t| now.saturating_duration_since(t) >= self.calm.min(EVERY))
             && self
                 .boxed_at
                 .is_none_or(|t| now.saturating_duration_since(t) >= self.calm)
         {
             self.learn_from_the_return(read, items);
-            let price = self.return_price(per, trusted);
-            // With viewport accounting, a mesh may return anywhere below
-            // the eviction threshold. Leave one percent for rounding/staging.
+            // Let the driver account for the last batch before admitting more.
+            if self.own.is_some()
+                && items
+                    .iter()
+                    .any(|(id, _, built)| !built && self.back.contains(id))
+            {
+                return;
+            }
             let ceiling = if self.own.is_some() {
                 MEASURED_RETURN
             } else {
                 RETURN
             };
-            let room = ceiling * budget - used;
+            // A late driver reading can still exclude the previous batch even
+            // after the viewport has uploaded it. Carry its non-mesh baseline
+            // forward and debit the mesh bytes we already know are held.
+            let accounted = self.admission_usage(sample, now);
+            let room = ceiling * budget - accounted as f64 - pending_bytes;
             if self.own.is_some() || used < LOW * budget {
-                self.bring_back(items, keep, price, room, read, now);
+                prices.returning = self.return_price(per, trusted);
+                self.bring_back(items, keep, prices, room, accounted, now);
             }
         }
+    }
+
+    /// Final render allocations can outlive the worker. Preserve the visible
+    /// model until the non-mesh part of the reading stops falling.
+    fn render_owns_memory(&mut self, active: bool, sample: Sample, now: Instant) -> bool {
+        let other = sample.used.saturating_sub(self.own.unwrap_or(0));
+        if active {
+            self.render_pressure = Some((other, now));
+            // A render changes the driver baseline independently of uploads.
+            self.return_sample = None;
+            self.returned_at = None;
+            return true;
+        }
+        if let Some((last, since)) = &mut self.render_pressure {
+            if other < *last {
+                *last = other;
+                *since = now;
+            }
+            if now.saturating_duration_since(*since) < SETTLE {
+                return true;
+            }
+        }
+        self.render_pressure = None;
+        false
+    }
+
+    fn admission_usage(&self, sample: Sample, now: Instant) -> u64 {
+        if let (Some(held), Some(last)) = (self.own, self.return_sample)
+            && self
+                .returned_at
+                .is_some_and(|at| now.saturating_duration_since(at) < RECENT)
+        {
+            sample.used.max(last.non_mesh.saturating_add(held))
+        } else {
+            sample.used
+        }
+    }
+
+    fn planned_bytes(&self, id: u64, t: u64, built: bool, prices: MeshPrices) -> f64 {
+        if built {
+            self.bytes_for(id, t, prices.built)
+        } else if self.restoring.contains(&id) {
+            self.return_bytes(id, t, prices.returning)
+        } else {
+            t as f64 * prices.unbuilt
+        }
+    }
+
+    fn evict(
+        &mut self,
+        items: &[(u64, u64, bool)],
+        keep: &BTreeSet<u64>,
+        sample: Sample,
+        prices: MeshPrices,
+        protect_render: bool,
+        now: Instant,
+    ) {
+        let low = LOW * sample.budget as f64;
+        let mut estimate = sample.used as f64;
+        let mut candidates: Vec<_> = items
+            .iter()
+            .filter(|(id, t, _)| *t > 0 && !self.stand_ins.contains(id))
+            .filter_map(|&(id, t, built)| {
+                let bytes = self.planned_bytes(id, t, built, prices);
+                if !built {
+                    estimate += bytes;
+                }
+                let releasable = !built || self.own != Some(0);
+                (releasable && !keep.contains(&id) && bytes > 0.).then_some((id, t, built, bytes))
+            })
+            .collect();
+        let held: f64 = candidates.iter().filter(|i| i.2).map(|i| i.3).sum();
+        let avoidable: f64 = candidates.iter().filter(|i| !i.2).map(|i| i.3).sum();
+        // The driver also counts the renderer, images and buffers still in
+        // flight. Evicting visible meshes cannot pay another owner's bill.
+        let freeable = self.own.map_or(held, |bytes| held.min(bytes as f64));
+        let external_pressure = estimate - freeable - avoidable >= low;
+        if protect_render || external_pressure {
+            candidates.retain(|i| self.visibility.hidden_in_all_views(i.0));
+        }
+        candidates.sort_unstable_by_key(|&(id, t, _, bytes)| {
+            (
+                self.visibility.class(id),
+                std::cmp::Reverse(bytes as u64),
+                std::cmp::Reverse(t),
+                id,
+            )
+        });
+        if candidates.is_empty() {
+            return;
+        }
+        let read = self.own.unwrap_or(sample.used) as f64;
+        let mut rebound = 1.;
+        if self
+            .returned_at
+            .take()
+            .is_some_and(|t| now.saturating_duration_since(t) < RECENT)
+        {
+            self.calm = (self.calm * 2).min(CALM_MOST);
+            if let Some((before, triangles)) = self.returned
+                && triangles > 0
+            {
+                self.cost = self.cost.max((read - before) / triangles as f64);
+            }
+            if let Some(last) = self.return_sample
+                && last.sample.budget == sample.budget
+                && last.estimated > 0.
+                && self.own.is_some()
+                && !protect_render
+                && !external_pressure
+            {
+                rebound = sample.used.saturating_sub(last.sample.used) as f64 / last.estimated;
+            }
+        }
+        self.returned = None;
+        self.return_sample = None;
+        self.boxed_at = Some(now);
+        if prices.trusted {
+            self.cost = self.cost.max(prices.built);
+        }
+        for (id, triangles, built, bytes) in candidates {
+            if estimate <= low {
+                break;
+            }
+            if built && rebound > 1. && self.back.contains(&id) {
+                let charge = self.return_bytes(id, triangles, prices.returning) * rebound;
+                let mesh = self.prices.get(&id).map(|p| p.0);
+                self.rebound_prices.insert(id, (mesh, charge));
+            }
+            self.letting_go |= built;
+            self.restoring.remove(&id);
+            self.stand_ins.insert(id);
+            estimate -= bytes;
+        }
+        self.back.clear();
     }
 
     fn bytes_for(&self, id: u64, triangles: u64, per: f64) -> f64 {
@@ -578,13 +745,23 @@ impl MemoryWatch {
             .map_or(triangles as f64 * per, |p| p.1 as f64)
     }
 
+    fn return_bytes(&self, id: u64, triangles: u64, per: f64) -> f64 {
+        let bytes = self.bytes_for(id, triangles, per);
+        match self.rebound_prices.get(&id) {
+            Some(&(mesh, observed)) if mesh == self.prices.get(&id).map(|p| p.0) => {
+                bytes.max(observed)
+            }
+            _ => bytes,
+        }
+    }
+
     fn bring_back(
         &mut self,
         items: &[(u64, u64, bool)],
         keep: &BTreeSet<u64>,
-        price: f64,
+        prices: MeshPrices,
         room: f64,
-        read: f64,
+        accounted: u64,
         now: Instant,
     ) {
         use std::cmp::Reverse;
@@ -601,17 +778,21 @@ impl MemoryWatch {
             let cheapest = waiting
                 .iter()
                 .take_while(|i| self.visibility.class(i.0) == class)
-                .map(|i| self.bytes_for(i.0, i.1, price))
+                .map(|i| self.return_bytes(i.0, i.1, prices.returning))
                 .fold(f64::INFINITY, f64::min);
-            if cheapest >= room && self.make_room_for(items, keep, class, price, cheapest - room) {
+            if cheapest > room
+                && self.make_room_for(items, keep, class, prices.built, cheapest - room)
+            {
                 return;
             }
         }
+        // Back off both time and batch size after a recent return was reboxed.
+        let batch_room = room / (2. * self.calm.div_duration_f64(CALM).max(1.));
         let mut added = 0.;
         let mut returned = 0;
         for (id, triangles, _) in waiting {
-            let bytes = self.bytes_for(id, triangles, price);
-            if added + bytes >= if returned == 0 { room } else { room / 2. } {
+            let bytes = self.return_bytes(id, triangles, prices.returning);
+            if added + bytes > if returned == 0 { room } else { batch_room } {
                 continue;
             }
             if returned == 0 {
@@ -628,7 +809,15 @@ impl MemoryWatch {
             // even if filling had finished before the items were evicted.
             self.fill.pending = true;
             self.returned_at = Some(now);
-            self.returned = Some((read, returned));
+            self.return_sample = self.last.map(|sample| Admission {
+                sample: Sample {
+                    used: accounted,
+                    ..sample
+                },
+                estimated: added,
+                non_mesh: accounted.saturating_sub(self.own.unwrap_or(0)),
+            });
+            self.returned = Some((self.own.unwrap_or(accounted) as f64, returned));
         }
     }
 
@@ -643,6 +832,10 @@ impl MemoryWatch {
         if class == Class::Outside {
             return false;
         }
+        let protect_visible = self
+            .last
+            .zip(self.own)
+            .is_some_and(|(s, held)| s.used.saturating_sub(held) as f64 >= LOW * s.budget as f64);
         let mut donors: Vec<_> = items
             .iter()
             .copied()
@@ -652,6 +845,7 @@ impl MemoryWatch {
                     && !keep.contains(&id)
                     && !self.stand_ins.contains(&id)
                     && self.visibility.class(id) < class
+                    && (!protect_visible || self.visibility.hidden_in_all_views(id))
             })
             .collect();
         donors.sort_unstable_by_key(|&(id, t, _)| {
@@ -665,7 +859,7 @@ impl MemoryWatch {
         let mut freed = 0.;
         for (index, &(id, t, _)) in donors.iter().enumerate() {
             freed += self.bytes_for(id, t, price);
-            if freed > shortfall {
+            if freed >= shortfall && self.own.is_none_or(|held| held as f64 >= shortfall) {
                 for &(id, _, _) in &donors[..=index] {
                     self.restoring.remove(&id);
                     self.stand_ins.insert(id);
@@ -712,7 +906,8 @@ impl MemoryWatch {
         if triangles > 0 && built && read > before {
             self.cost = (read - before) / triangles as f64;
             self.returned = None;
-            self.back.clear();
+            // Keep the batch IDs until the next admission. A late driver
+            // reading can still rebox one after its mesh upload completes.
         }
     }
 
@@ -777,7 +972,8 @@ impl MemoryWatch {
     /// happening: stand-ins that may come back, or a high reading being
     /// watched (`settling`).
     pub fn waiting(&self) -> bool {
-        self.wire_pending
+        self.render_pressure.is_some()
+            || self.wire_pending
             || self.parked_pending
             || !self.stand_ins.is_empty()
             || !self.restoring.is_empty()
@@ -966,63 +1162,6 @@ fn card_sample(heaps: &[Heap], own: bool) -> Option<Sample> {
     })
 }
 
-/// On Apple silicon the card's memory is the computer's: count the
-/// viewport's own copy of the geometry too (gpu_scene.rs `bytes`,
-/// `resident`), and keep the budget to half the computer's memory, and to
-/// what the geometry holds now plus what is still available: the scene
-/// itself, undo, the system and other apps need the rest (a 100,000-item
-/// scene held 19 GB before its first frame, and the card's own budget
-/// alone let the app pass 70 GB on a 64 GB Mac, big-scene-perf
-/// 2026-11-28).
-#[cfg(target_os = "macos")]
-fn shared_with_the_computer(sample: Sample, resident: u64) -> Sample {
-    let used = sample.used + resident;
-    // Not all of what is free is the geometry's to take: each item costs
-    // memory that isn't counted here too (on a million-item set about as
-    // much again, which took the last of the computer's memory while the
-    // budget still showed room). An eighth of the computer's memory stays
-    // free, or half of what the geometry holds where that is less, so a
-    // small scene on a full computer isn't boxed for it.
-    Sample {
-        used,
-        budget: shared_budget(
-            sample.budget,
-            half_the_memory(),
-            used,
-            crate::free_memory::free_bytes(),
-        ),
-    }
-}
-
-/// The share of half the computer's memory the geometry may always hold
-/// where the card's memory is the computer's, however little is free: a
-/// quarter of the half, an eighth of the whole. Without it the budget was
-/// only what the geometry held plus what was free, so another program
-/// filling the computer's memory left a budget of nothing, and a scene
-/// that took a tenth of the memory was drawn as boxes, every item of it
-/// (a 47-million-triangle scene on a 64 GB computer while a test filled
-/// the rest, 2026-12-04).
-const ALWAYS: u64 = 4;
-
-/// The budget where the card's memory is the computer's
-/// (`shared_with_the_computer`): the `card`'s own, `half` the computer's
-/// memory, and what the geometry holds (`used`) plus what is `free`,
-/// whichever is least, but never under `half / ALWAYS`.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-fn shared_budget(card: u64, half: u64, used: u64, free: u64) -> u64 {
-    let reserve = (half / 4).min(used / 2);
-    let free = free.saturating_sub(reserve);
-    card.min(half)
-        .min(used.saturating_add(free).max(half / ALWAYS))
-}
-
-/// Elsewhere the driver's reading is the card's own memory, which the
-/// computer's memory neither adds to nor takes from: it stands as read.
-#[cfg(not(target_os = "macos"))]
-fn shared_with_the_computer(sample: Sample, _resident: u64) -> Sample {
-    sample
-}
-
 /// `BUDGET_ENV`'s value as bytes; `None` unless it is a whole number of
 /// megabytes above zero.
 fn pretend_budget(value: Option<&str>) -> Option<u64> {
@@ -1065,7 +1204,6 @@ impl Operandi {
             }
             return;
         };
-        let sample = shared_with_the_computer(sample, self.resident_cache.bytes());
         let sample = capped(
             sample,
             pretend_budget(std::env::var(BUDGET_ENV).ok().as_deref()),
@@ -1123,22 +1261,31 @@ impl Operandi {
             if watch
                 .visibility
                 .sample(scene, &items, &keep, &views, &watch.stand_ins)
+                && watch.calm <= CALM
             {
+                // Orbit priority can skip the ordinary wait, but a recent
+                // failed return must still observe its longer backoff.
                 watch.boxed_at = None;
             }
         } else {
             watch.visibility.clear();
             watch.prices.clear();
         }
-        watch.plan(sample, &items, &keep);
+        watch.plan_reading(
+            sample,
+            &items,
+            &keep,
+            self.render.may_be_using_card(),
+            Instant::now(),
+        );
         if let Some(line) = self.gpu_memory.log_line(Some(sample), &backend) {
             // The driver also sees staging and non-mesh allocations. Report the
             // viewport's own counters alongside it to distinguish rebuilds.
             crate::log_ring::log_line!(
-                "{line} (mesh lists {} MiB held, {} MiB uploaded total, final render active {})",
+                "{line} (mesh lists {} MiB held, {} MiB uploaded total, final render may use card {})",
                 held >> 20,
                 gpu.uploaded_bytes() >> 20,
-                self.render.busy()
+                self.render.may_be_using_card()
             );
         }
     }
@@ -1804,24 +1951,6 @@ mod tests {
             watch.plan(Sample { used: GB, budget }, &items, &none());
             assert!(!watch.stand_ins.is_empty());
         }
-    }
-
-    /// A 64 GB computer whose card would allow 48 GB.
-    #[test]
-    fn a_full_computer_still_leaves_the_geometry_an_eighth_of_its_memory() {
-        let (card, half) = (48 * GB, 32 * GB);
-        // Room to spare: half the computer's memory.
-        assert_eq!(shared_budget(card, half, 4 * GB, 50 * GB), half);
-        // Getting full: what the geometry holds and what is free, less the
-        // reserve (half of what it holds here).
-        assert_eq!(shared_budget(card, half, 10 * GB, 7 * GB), 12 * GB);
-        // Another program took everything: an eighth of the memory still,
-        // so a 4 GB scene is nowhere near the mark that makes boxes.
-        let full = shared_budget(card, half, 4 * GB, 0);
-        assert_eq!(full, 8 * GB);
-        assert!((4 * GB) as f64 <= LOW * full as f64);
-        // A small card's own budget still stands.
-        assert_eq!(shared_budget(2 * GB, half, 4 * GB, 0), 2 * GB);
     }
 
     /// The tester's scene (2026-12-04): everything a box but one small

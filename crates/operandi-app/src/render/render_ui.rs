@@ -142,6 +142,8 @@ pub(crate) struct RenderState {
     pub(crate) drag_from: Option<[u32; 2]>,
     pub(crate) texture: Option<TextureHandle>,
     pub(crate) texture_stale: bool,
+    // Captured at launch. The worker reports its actual adapter only on completion.
+    may_use_card: bool,
     renderer: Renderer,
     /// Where pictures are saved; ~/Pictures/Operandi Renders when `None`.
     folder: Option<PathBuf>,
@@ -182,6 +184,7 @@ impl Default for RenderState {
             drag_from: None,
             texture: None,
             texture_stale: false,
+            may_use_card: false,
             renderer: operandi_cycles::render_live,
             folder: None,
             // The app points this at Recent Frames when it starts.
@@ -204,6 +207,10 @@ impl Default for RenderState {
 impl RenderState {
     pub fn busy(&self) -> bool {
         self.job.is_some()
+    }
+
+    pub(crate) fn may_be_using_card(&self) -> bool {
+        self.busy() && self.may_use_card
     }
 
     /// The running render's slot and how many previews it has shown.
@@ -468,6 +475,9 @@ impl Operandi {
         match self.prepare_render(pixels_per_point, region) {
             Ok(note) => {
                 let id = &self.editor.scene.render.renderer;
+                self.render.may_use_card = !operandi_core::kit_render::is_built_in(id)
+                    || self.render_preferences.render_device
+                        != crate::render_preferences::RenderDevice::Cpu;
                 let label = operandi_core::kit_render::label_of(id);
                 self.status = if self.render.job.as_ref().is_some_and(|j| j.region.is_some()) {
                     format!("Rendering the region with {label}…")
@@ -1126,8 +1136,14 @@ mod tests {
     fn a_region_render_repaints_only_the_region_and_saves_the_picture() {
         let (mut a, ctx, folder) = app("region");
         a.start_render(&ctx);
-        assert!(a.render.open && a.render.busy());
+        assert!(a.render.open && a.render.may_be_using_card());
+        a.render_preferences.render_device = crate::render_preferences::RenderDevice::Cpu;
+        assert!(
+            a.render.may_be_using_card(),
+            "device choice belongs to the running job"
+        );
         wait(&mut a, &ctx);
+        assert!(!a.render.may_be_using_card());
         assert!(a.status.starts_with("Rendered in"), "{}", a.status);
         let p = a.render.picture.as_ref().unwrap();
         let (w, h) = (p.width, p.height);
@@ -1146,6 +1162,10 @@ mod tests {
         };
         a.render.region = Some(r);
         a.begin_render(1.0, true);
+        assert!(
+            a.render.busy() && !a.render.may_be_using_card(),
+            "CPU-only job"
+        );
         wait(&mut a, &ctx);
         assert!(a.status.starts_with("Region rendered"), "{}", a.status);
         let p = a.render.picture.as_ref().unwrap();

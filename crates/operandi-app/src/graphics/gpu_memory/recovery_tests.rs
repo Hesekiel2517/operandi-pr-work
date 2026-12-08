@@ -284,7 +284,18 @@ fn cap_changes_apply_immediately_and_only_reduce_the_driver_budget() {
         budget: 24 * GB,
     };
     assert_eq!(capped(reading, None, 0), reading);
-    assert_eq!(capped(reading, None, 12).budget, 12 * GB);
+    assert_eq!(
+        capped(reading, None, 12),
+        Sample {
+            used: reading.used,
+            budget: 12 * GB
+        }
+    );
+    let over = Sample {
+        used: 13 * GB,
+        ..reading
+    };
+    assert_eq!(capped(over, None, 12).used, 13 * GB);
     assert_eq!(capped(reading, Some(6 * GB), 12).budget, 6 * GB);
     assert_eq!(capped(reading, None, 48), reading);
     let mut watch = MemoryWatch::default();
@@ -292,4 +303,236 @@ fn cap_changes_apply_immediately_and_only_reduce_the_driver_budget() {
     assert!(!watch.due(0));
     assert!(watch.due(12));
     assert!(watch.due(0));
+}
+
+#[test]
+fn pressure_outside_the_meshes_cannot_evict_visible_geometry() {
+    let mut watch = MemoryWatch {
+        own: Some(GB),
+        ..Default::default()
+    };
+    let items = [
+        (1, 1_000_000, true),
+        (2, 1_000_000, true),
+        (3, 1_000_000, true),
+    ];
+    watch.visibility.observe(1, Class::Outside);
+    watch.visibility.observe(2, Class::Tiny);
+    watch.plan(
+        Sample {
+            used: 5 * GB,
+            budget: 4 * GB,
+        },
+        &items,
+        &BTreeSet::new(),
+    );
+    assert_eq!(watch.stand_ins, BTreeSet::from([1]));
+}
+
+/// Generated equal-sized parts; the driver sees uploads two readings late
+/// and charges four more bytes per triangle than the viewport's mesh lists.
+#[test]
+fn heavy_scene_final_render_releases_in_stages_and_returns_settle() {
+    replay_final_render(false);
+}
+
+#[test]
+fn render_during_uploads_keeps_every_reading_under_high() {
+    replay_final_render(true);
+}
+
+fn replay_final_render(during_uploads: bool) {
+    const COUNT: usize = 1_850;
+    const TRIANGLES: u64 = 25_400;
+    const LIST: u64 = TRIANGLES * 96;
+    const CHARGE: u64 = TRIANGLES * 100;
+    const BASE: u64 = GB / 4;
+
+    let mut watch = MemoryWatch::default();
+    watch.with_the_apps_waits();
+    let start = Instant::now();
+    let class = |id: u64| match id {
+        0..750 => Class::Outside,
+        750..1550 => Class::Occluded,
+        1550..1650 => Class::Tiny,
+        _ => Class::Visible,
+    };
+    let mut items: Vec<_> = (0..COUNT as u64).map(|id| (id, TRIANGLES, false)).collect();
+    for &(id, _, _) in &items {
+        watch.visibility.observe(id, class(id));
+    }
+    // The same geometry at both limits. At 12 GiB even the first-frame
+    // estimate fits, then the raw driver charge is 4.63 GiB fully drawn.
+    let keep = BTreeSet::new();
+    let driver = Sample {
+        used: BASE,
+        budget: 48 * GB,
+    };
+    watch.plan_reading(capped(driver, None, 12), &items, &keep, false, start);
+    assert!(watch.stand_ins.is_empty());
+    let full = Sample {
+        used: BASE + COUNT as u64 * CHARGE,
+        ..driver
+    };
+    watch.own = Some(COUNT as u64 * LIST);
+    let loaded: Vec<_> = items.iter().map(|i| (i.0, i.1, true)).collect();
+    watch.plan_reading(capped(full, None, 12), &loaded, &keep, false, start);
+    assert!(watch.stand_ins.is_empty());
+    let mut history = [0; 2];
+    let mut before_render = 0;
+    let mut after_render = 0;
+    let mut last_change = 0;
+    let mut max_return_used = 0;
+    for tick in 0..240 {
+        let active = (80..100).contains(&tick);
+        let render_bytes = match tick {
+            // If the render starts during the initial upload it takes
+            // the available space before the pending meshes are built.
+            80..102 if during_uploads => 12 * GB / 5,
+            80..84 => GB,
+            84..102 => 3 * GB,
+            102..106 => 2 * GB,
+            106..110 => GB,
+            110..114 => GB / 2,
+            _ => 0,
+        };
+        let held = items.iter().filter(|i| i.2).count() as u64;
+        watch.own = Some(held * LIST);
+        let used = BASE + render_bytes + history[0] * CHARGE;
+        history = [history[1], held];
+        let before = watch.stand_ins.clone();
+        let sample = capped(
+            Sample {
+                used,
+                budget: 48 * GB,
+            },
+            None,
+            4,
+        );
+        watch.plan_reading(sample, &items, &keep, active, start + EVERY * tick);
+        if tick == 79 {
+            before_render = before.len();
+            assert!((1..COUNT).contains(&before_render));
+        }
+        if active || (100..114).contains(&tick) {
+            assert!(
+                watch
+                    .stand_ins
+                    .difference(&before)
+                    .all(|&id| class(id) <= Class::Occluded)
+            );
+            assert!(
+                before.is_subset(&watch.stand_ins),
+                "premature return at {tick}"
+            );
+        }
+        if tick == 114 {
+            after_render = before.len();
+            assert!(after_render > before_render);
+        }
+        if tick >= 114 {
+            assert!(
+                watch.stand_ins.is_subset(&before),
+                "reboxed after release at {tick}"
+            );
+        }
+        if during_uploads || !(80..114).contains(&tick) {
+            // Includes delayed readings and the bytes already uploaded.
+            let actual = BASE + render_bytes + held * CHARGE;
+            max_return_used = max_return_used.max(used.max(actual));
+            assert!(
+                (used.max(actual) as f64) <= HIGH * sample.budget as f64,
+                "tick {tick}"
+            );
+        }
+        if before != watch.stand_ins {
+            last_change = tick;
+        }
+        // At every step a boxed higher-priority part implies all parts
+        // below that class are already boxed.
+        let first_kept = items
+            .iter()
+            .filter(|i| !watch.stand_ins.contains(&i.0))
+            .map(|i| class(i.0))
+            .min()
+            .unwrap();
+        assert!(watch.stand_ins.iter().all(|&id| class(id) <= first_kept));
+        for (id, _, built) in &mut items {
+            let waiting_for_upload = during_uploads && tick < 80 && class(*id) <= Class::Occluded;
+            *built = !waiting_for_upload && !watch.stand_ins.contains(id);
+            if *built {
+                watch.prices.insert(*id, (0, LIST));
+                watch.restoring.remove(id);
+            }
+        }
+    }
+    let final_held = (COUNT - watch.stand_ins.len()) as u64;
+    let used = BASE + final_held * CHARGE;
+    assert!(watch.stand_ins.len() < after_render);
+    assert!(
+        (used + LIST) as f64 > MEASURED_RETURN * (4 * GB) as f64,
+        "room remains for another mesh"
+    );
+    assert!(
+        last_change <= 174,
+        "boxes still changing 15 s after release"
+    );
+    println!(
+        "render during uploads={during_uploads}, generated {} triangles; boxed before/during/after = {before_render}/{after_render}/{}; final bytes {used}, peak outside render {max_return_used}, last change {:.2} s after release",
+        COUNT as u64 * TRIANGLES,
+        watch.stand_ins.len(),
+        (last_change - 114) as f64 * EVERY.as_secs_f64()
+    );
+}
+
+/// An underestimated mesh cannot oscillate forever as a one-item batch:
+/// even after waiting, the last admission must pay its observed charge.
+#[test]
+fn an_underpriced_measured_return_backs_off_and_waits_for_room() {
+    let mut w = MemoryWatch {
+        stand_ins: BTreeSet::from([2]),
+        ..Default::default()
+    };
+    w.with_the_apps_waits();
+    let start = Instant::now();
+    let items = [(1, 400, true), (2, 290, true)];
+    w.prices.extend([(1, (0, 400)), (2, (0, 290))]);
+    let keep = BTreeSet::from([1]);
+    let read = |w: &mut MemoryWatch, sec, used, held, budget| {
+        w.own = Some(held);
+        w.plan_at(
+            Sample { used, budget },
+            &items,
+            &keep,
+            start + Duration::from_secs(sec),
+        );
+    };
+    read(&mut w, 0, 500, 400, 1000);
+    assert!(w.stand_ins.is_empty());
+    read(&mut w, 1, 880, 690, 1000);
+    read(&mut w, 3, 880, 690, 1000);
+    assert_eq!(w.stand_ins, BTreeSet::from([2]));
+    assert_eq!(w.calm, CALM * 2);
+    for second in 4..30 {
+        read(&mut w, second, 500, 400, 1000);
+        assert!(
+            w.stand_ins.contains(&2),
+            "overshooting mesh retried at {second}"
+        );
+    }
+    // A different 280-byte mesh still fits the original headroom.
+    w.stand_ins.insert(3);
+    w.prices.insert(3, (0, 280));
+    w.plan_at(
+        Sample {
+            used: 500,
+            budget: 1000,
+        },
+        &[(1, 400, true), (2, 290, false), (3, 280, false)],
+        &keep,
+        start + Duration::from_secs(30),
+    );
+    assert_eq!(w.stand_ins, BTreeSet::from([2]));
+    read(&mut w, 31, 500, 400, 1200);
+    assert!(w.stand_ins.is_empty());
 }

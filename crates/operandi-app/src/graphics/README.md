@@ -22,7 +22,10 @@ watching.
   splitting big buffers, and the graphics memory watch. Under pressure
   `budget_depth.rs` reads one coarse level of each viewport's depth
   asynchronously. `budget_visibility.rs` combines views for eviction and
-  readmission. The edited meshes stay resident. A return is complete when
+  readmission. The driver reports process usage. The viewport counts its
+  resident meshes separately to estimate what boxing can release. Final GPU
+  renders protect on-screen meshes while their allocations settle. The edited
+  meshes stay resident. A return is complete when
   the view has drawn it, which can be a frame after the planner admits it.
 - `draw_calls.rs`: counts mesh draw calls for speed probes (test builds
   only; `ViewportGpu::draw_calls`).
