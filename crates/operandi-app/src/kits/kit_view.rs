@@ -28,8 +28,6 @@ pub(crate) struct ViewState {
     pub region: Option<egui::Rect>,
     /// The pick button held down: a click on the picture runs its command.
     pub pick: Option<usize>,
-    /// Height of the tool row last drawn (more than one line when it wraps).
-    pub tools_height: f32,
 }
 
 impl Default for ViewState {
@@ -41,7 +39,6 @@ impl Default for ViewState {
             drag_from: None,
             region: None,
             pick: None,
-            tools_height: 0.,
         }
     }
 }
@@ -232,21 +229,86 @@ impl Operandi {
     fn kit_view_body(&mut self, ui: &mut egui::Ui, key: u32, view: &KitView, body: egui::Rect) {
         let mut state = state_of(key);
         let mut run: Vec<String> = Vec::new();
-        // The tool row: the kit's buttons, then the view's own. It wraps
-        // onto more lines when the view is too narrow for all of them.
-        let room = egui::Rect::from_min_max(body.min, body.max).shrink2(egui::vec2(6., 2.));
-        let mut child = ui.new_child(
-            egui::UiBuilder::new()
-                .max_rect(room)
-                .layout(egui::Layout::left_to_right(egui::Align::Min).with_main_wrap(true)),
-        );
+        let image_path = operandi_core::kit_manifest::expand_folder(&view.decl.image);
+        let info = info_line(view);
+        let info_h = if info.is_some() {
+            INFO_HEIGHT.min(body.height().max(0.))
+        } else {
+            0.
+        };
+        let content = egui::Rect::from_min_max(body.min, body.max - egui::vec2(0., info_h));
+        let bottom = toolbar_bottom(ui, key, content, |child| {
+            self.kit_view_controls(
+                child,
+                key,
+                view,
+                image_path.as_deref(),
+                &mut state,
+                &mut run,
+            );
+        });
+        let area = egui::Rect::from_min_max(egui::pos2(body.left(), bottom), content.max);
+        if let Some(text) = &info {
+            let status =
+                egui::Rect::from_min_max(egui::pos2(body.left(), content.bottom()), body.max);
+            ui.painter_at(status).text(
+                egui::pos2(body.left() + 8., body.bottom() - info_h / 2.),
+                egui::Align2::LEFT_CENTER,
+                text,
+                crate::typography::standard_font(),
+                theme::disabled_text(),
+            );
+        }
+        if area.is_positive() {
+            let (texture, problem) = match &image_path {
+                Some(path) => crate::kit_ui::picture(ui.ctx(), path),
+                None => (
+                    None,
+                    Some(format!(
+                        "{} isn't a folder on this computer",
+                        view.decl.image
+                    )),
+                ),
+            };
+            let response = ui.interact(
+                area,
+                egui::Id::new(("kit-view", key)),
+                egui::Sense::click_and_drag(),
+            );
+            if let Some(tex) = texture {
+                interact_with_picture(ui, response, area, &tex, view, &mut state, &mut run);
+            } else {
+                ui.painter_at(area).text(
+                    area.center(),
+                    egui::Align2::CENTER_CENTER,
+                    problem.unwrap_or_else(|| "No picture yet".into()),
+                    crate::typography::standard_font(),
+                    theme::disabled_text(),
+                );
+            }
+        }
+        set_state(key, state);
+        for line in run {
+            self.execute(&line);
+        }
+    }
+
+    fn kit_view_controls(
+        &mut self,
+        child: &mut egui::Ui,
+        key: u32,
+        view: &KitView,
+        image_path: Option<&std::path::Path>,
+        state: &mut ViewState,
+        run: &mut Vec<String>,
+    ) {
         let info_doc = info_doc(view);
         for (i, b) in view.decl.buttons.iter().enumerate() {
             let on = b.pick && state.pick == Some(i)
                 || b.on
                     .as_deref()
                     .is_some_and(|k| info_true(info_doc.as_ref(), k));
-            if crate::kit_ui::kit_button(&mut child, b, b.icon.is_some(), on).clicked() {
+            if crate::kit_ui::kit_button(child, b, b.icon.is_some(), on).clicked() {
                 if b.pick {
                     state.pick = (state.pick != Some(i)).then_some(i);
                     state.region_mode = false;
@@ -263,7 +325,7 @@ impl Operandi {
                 .map_or_else(|| c.label.clone(), |(l, _)| l.clone());
             egui::ComboBox::from_id_salt(("kit-view-choice", key, i))
                 .selected_text(shown)
-                .show_ui(&mut child, |ui| {
+                .show_ui(child, |ui| {
                     for (label, value) in &items {
                         if ui
                             .selectable_label(Some(value) == current.as_ref(), label)
@@ -276,7 +338,7 @@ impl Operandi {
                 .response
                 .on_hover_text(&c.label);
         }
-        child.add_space(10.);
+        child.add_space(child.spacing().item_spacing.x);
         if child
             .button("Fit")
             .on_hover_text("Fit the picture (F)")
@@ -290,11 +352,10 @@ impl Operandi {
             .on_hover_text("One picture pixel per screen pixel")
             .clicked()
         {
-            state.zoom = Some(1.0 / ui.ctx().pixels_per_point());
+            state.zoom = Some(1.0 / child.ctx().pixels_per_point());
             state.pan = egui::Vec2::ZERO;
         }
-        let image_path = operandi_core::kit_manifest::expand_folder(&view.decl.image);
-        if let Some(path) = &image_path
+        if let Some(path) = image_path
             && child
                 .button("To Render Window")
                 .on_hover_text("Keep this frame in the Render window, to save or compare it")
@@ -318,65 +379,47 @@ impl Operandi {
                 run.push(region_line(cmd, None));
             }
         }
-        let row = egui::Rect::from_min_max(
-            body.min,
-            egui::pos2(
-                body.right(),
-                (child.min_rect().bottom() + 2.).max(body.top() + 26.),
-            ),
-        );
-        state.tools_height = row.height();
-        // The info line at the bottom.
-        let info = info_line(view);
-        let info_h = if info.is_some() { 20. } else { 0. };
-        let area = egui::Rect::from_min_max(
-            egui::pos2(body.left(), row.bottom()),
-            egui::pos2(body.right(), body.bottom() - info_h),
-        );
-        if let Some(text) = &info {
-            ui.painter().text(
-                egui::pos2(body.left() + 8., body.bottom() - info_h / 2.),
-                egui::Align2::LEFT_CENTER,
-                text,
-                crate::typography::standard_font(),
-                theme::disabled_text(),
-            );
-        }
-        let (texture, problem) = match &image_path {
-            Some(path) => crate::kit_ui::picture(ui.ctx(), path),
-            None => (
-                None,
-                Some(format!(
-                    "{} isn't a folder on this computer",
-                    view.decl.image
-                )),
-            ),
-        };
-        let response = ui.interact(
-            area,
-            egui::Id::new(("kit-view", key)),
-            egui::Sense::click_and_drag(),
-        );
-        let Some(tex) = texture else {
-            ui.painter().text(
-                area.center(),
-                egui::Align2::CENTER_CENTER,
-                problem.unwrap_or_else(|| "No picture yet".into()),
-                crate::typography::standard_font(),
-                theme::disabled_text(),
-            );
-            set_state(key, state);
-            for line in run {
-                self.execute(&line);
-            }
-            return;
-        };
-        interact_with_picture(ui, response, area, &tex, view, &mut state, &mut run);
-        set_state(key, state);
-        for line in run {
-            self.execute(&line);
-        }
     }
+}
+
+// Keep the existing single-row footprint and the inset used by kit view controls.
+const TOOL_ROW_HEIGHT: f32 = 26.;
+const TOOL_INSET: egui::Vec2 = egui::vec2(6., 2.);
+// Reserve a single text line for the kit's status below the picture.
+const INFO_HEIGHT: f32 = 20.;
+
+fn toolbar_bottom(
+    ui: &mut egui::Ui,
+    key: u32,
+    content: egui::Rect,
+    controls: impl FnOnce(&mut egui::Ui),
+) -> f32 {
+    if !content.is_positive() {
+        return content.bottom();
+    }
+    // Even with many buttons, leave half of a short pane available for the picture.
+    let max_height = (content.height() * 0.5)
+        .max(TOOL_ROW_HEIGHT)
+        .min(content.height());
+    let toolbar = egui::Rect::from_min_size(content.min, egui::vec2(content.width(), max_height));
+    let room = toolbar.shrink2(TOOL_INSET);
+    if !room.is_positive() {
+        return toolbar.bottom();
+    }
+    let mut child = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(room)
+            .layout(egui::Layout::top_down(egui::Align::Min)),
+    );
+    child.shrink_clip_rect(toolbar);
+    egui::ScrollArea::vertical()
+        .id_salt(("kit-view-controls", key))
+        .min_scrolled_height(0.)
+        .max_height(room.height())
+        .show(&mut child, |ui| ui.horizontal_wrapped(controls));
+    (child.min_rect().bottom() + TOOL_INSET.y)
+        .max(content.top() + TOOL_ROW_HEIGHT)
+        .min(toolbar.bottom())
 }
 
 /// Pan, zoom, pick and draw the region within the picture area.

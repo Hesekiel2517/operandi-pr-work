@@ -549,36 +549,15 @@ fn camera(scene: &crate::Scene, id: u64, size: [u32; 2]) -> Option<Value> {
 /// direction and light, the daylight's settings); `null` with none.
 fn environment(scene: &crate::Scene) -> Value {
     use crate::environment::EnvironmentType;
-    use crate::shader_tree::{NodeKind, TextureEffect, TextureSource};
-    for item in scene.environments().filter(|i| i.visible) {
-        let Some(env) = item.environment.as_ref() else {
-            continue;
-        };
-        for node in env.layers.iter().rev() {
-            let NodeKind::Texture(t) = &node.kind else {
-                continue;
-            };
-            if !node.layer.enable || t.effect != TextureEffect::EnvironmentColor {
-                continue;
-            }
-            if let TextureSource::ImageMap {
-                image: Some(image), ..
-            } = &t.source
-                && let Some(img) = scene.image(*image)
-                && !img.path.is_empty()
-            {
-                return json!({"image": img.path, "intensity": env.intensity});
-            }
-        }
-    }
-    // No image: the Environment Material of the first shown environment.
-    let Some(env) = scene
-        .environments()
-        .filter(|i| i.visible)
-        .find_map(|i| i.environment.as_ref())
-    else {
+    let Some(item) = scene.environments().find(|i| i.visible) else {
         return Value::Null;
     };
+    let Some(env) = item.environment.as_ref() else {
+        return Value::Null;
+    };
+    if let Some(sky) = scene.environment_sky_for_item(item) {
+        return json!({"image": sky.path, "intensity": env.intensity});
+    }
     let m = &env.material.settings;
     let kind = match m.kind {
         EnvironmentType::Constant => "constant",
@@ -607,7 +586,9 @@ fn environment(scene: &crate::Scene) -> Value {
         "sun": sun,
         "sun_light": m.daylight.sun_light,
         "haze": m.daylight.haze,
+        "clamp_sky_brightness": m.daylight.clamp_sky_brightness,
         "disc_size": m.daylight.disc_size,
+        "disc_in_scatter": m.daylight.disc_in_scatter,
         "disc_color": m.daylight.disc_color,
         "sky_gamma": m.daylight.sky_gamma,
         "ground_albedo": m.daylight.ground_albedo,
@@ -784,5 +765,66 @@ mod tests {
         assert!(env["disc_size"].as_f64().is_some());
         assert_eq!(env["ground_albedo"].as_array().unwrap().len(), 3);
         assert!(env.get("sun_light").is_some());
+    }
+
+    #[test]
+    fn a_newer_daylight_takes_precedence_over_an_older_environment_image() {
+        use crate::camera_light::{LightKind, LightSettings};
+        use crate::environment::{EnvironmentEdit, EnvironmentType};
+        let mut e = editor_with_cube();
+        e.dispatch(crate::Command::SetEnvironmentImage {
+            item: None,
+            path: "/hdri/studio.exr".into(),
+            width: 64,
+            height: 32,
+        })
+        .unwrap();
+        let image = ask(&e, json!({}))["environment"].clone();
+        assert_eq!(image["image"], "/hdri/studio.exr");
+        let id = e.scene.add_environment().unwrap();
+        let sun = e
+            .scene
+            .add_light(
+                LightSettings::new(LightKind::Directional),
+                Default::default(),
+            )
+            .unwrap();
+        for edit in [
+            EnvironmentEdit::Kind(EnvironmentType::Physical),
+            EnvironmentEdit::SunLight(Some(sun)),
+            EnvironmentEdit::SkyExponent(1.2),
+            EnvironmentEdit::GroundExponent(2.4),
+            EnvironmentEdit::Haze(3.1),
+            EnvironmentEdit::DiscSize(1.5),
+            EnvironmentEdit::DiscColor([0.8, 0.6, 0.4]),
+            EnvironmentEdit::SkyGamma(1.7),
+            EnvironmentEdit::GroundAlbedo([0.2, 0.3, 0.4]),
+            EnvironmentEdit::ClampSkyBrightness(false),
+            EnvironmentEdit::DiscInScatter(0.3),
+        ] {
+            e.dispatch(crate::Command::EditEnvironment { item: id, edit })
+                .unwrap();
+        }
+        let sky = &ask(&e, json!({}))["environment"];
+        assert!(sky.get("image").is_none());
+        for (key, value) in json!({
+            "kind": "physical", "sun_light": sun, "sky_exponent": 1.2, "ground_exponent": 2.4,
+            "haze": 3.1, "disc_size": 1.5, "disc_color": [0.8,0.6,0.4], "sky_gamma": 1.7,
+            "ground_albedo": [0.2,0.3,0.4], "clamp_sky_brightness": false, "disc_in_scatter": 0.3,
+        })
+        .as_object()
+        .unwrap()
+        {
+            assert_eq!(&sky[key], value, "{key}");
+        }
+        e.dispatch(crate::Command::Undo).unwrap();
+        assert_eq!(ask(&e, json!({}))["environment"]["disc_in_scatter"], 0.0);
+        e.dispatch(crate::Command::Redo).unwrap();
+        assert_eq!(ask(&e, json!({}))["environment"], *sky);
+        let bytes = crate::persistence::encode(&e.scene).unwrap();
+        let reopened = crate::persistence::decode(&bytes).unwrap();
+        assert_eq!(environment(&reopened), *sky);
+        e.scene.item_mut(id).unwrap().visible = false;
+        assert_eq!(ask(&e, json!({}))["environment"], image);
     }
 }
