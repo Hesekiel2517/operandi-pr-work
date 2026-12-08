@@ -869,6 +869,9 @@ pub enum GeometryInput {
     /// From the frame's centre (0) to its corners (1): the distance in
     /// pixels over half the frame's diagonal.
     ScreenR,
+    /// The rendered object's random number, 0..1: each Instancer copy has
+    /// its own, an ordinary mesh 0 (Variation Texture, Particle; RP2-Q12).
+    ObjectRandom,
 }
 impl GeometryInput {
     /// `OC_GEOMETRY_*` in the C bridge.
@@ -881,6 +884,7 @@ impl GeometryInput {
             GeometryInput::ScreenX => 4,
             GeometryInput::ScreenY => 5,
             GeometryInput::ScreenR => 6,
+            GeometryInput::ObjectRandom => 7,
         }
     }
 }

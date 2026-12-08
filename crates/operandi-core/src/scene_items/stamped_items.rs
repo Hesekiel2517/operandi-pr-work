@@ -35,6 +35,7 @@
 //! lazily opened copy has the same contents), so nothing changes the items
 //! without going through `&mut`.
 use crate::Item;
+use crate::fxhash::FxHashMap;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -47,10 +48,15 @@ fn next_stamp() -> u64 {
     NEXT_STAMP.fetch_add(1, Ordering::Relaxed)
 }
 
+/// An evaluated copy's root instance ID (absent for a child) and shading random.
+pub(crate) type ReplicaIdentities = FxHashMap<u64, (Option<u64>, u32)>;
+
 /// The scene's items (`Scene::items`). Reads and edits go through the
 /// `Vec<Item>` it derefs to; saved files see the plain list.
 pub struct StampedItems {
     items: Arc<Vec<Item>>,
+    // Computed only on expansion and shared with the evaluated snapshot.
+    replica_identities: Option<Arc<ReplicaIdentities>>,
     stamp: u64,
     /// The stamp of the state the trail starts from. That state had as
     /// many items as this one, equal to these at every index the trail
@@ -81,6 +87,14 @@ impl StampedItems {
     /// The content stamp: equal stamps mean equal items (module comment).
     pub fn stamp(&self) -> u64 {
         self.stamp
+    }
+
+    pub(crate) fn attach_replica_identities(&mut self, identities: ReplicaIdentities) {
+        self.replica_identities = Some(Arc::new(identities));
+    }
+
+    pub(crate) fn replica_identity(&self, id: u64) -> Option<(Option<u64>, u32)> {
+        self.replica_identities.as_ref()?.get(&id).copied()
     }
 
     /// `Vec::push`, taking an item or the data for one (`ItemData`), so
@@ -193,6 +207,7 @@ impl Clone for StampedItems {
     fn clone(&self) -> Self {
         Self {
             items: self.items.clone(),
+            replica_identities: self.replica_identities.clone(),
             stamp: self.stamp,
             base: self.base,
             trail: self.trail.clone(),
@@ -238,6 +253,7 @@ impl From<Vec<Item>> for StampedItems {
         let stamp = next_stamp();
         Self {
             items: Arc::new(items),
+            replica_identities: None,
             stamp,
             base: stamp,
             trail: Some(Vec::new()),

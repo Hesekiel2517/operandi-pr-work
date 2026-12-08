@@ -239,7 +239,7 @@ fn headless_entries_carry_their_arguments() {
     // scenes into their materials), eight Set to Work Plane commands
     // including the explicit item, center and pivot variants (#858), and
     // operandi.material.rename (#299).
-    assert_eq!(crate::command_exec::specs().count(), 499);
+    assert_eq!(crate::command_exec::specs().count(), 503);
 }
 
 #[test]

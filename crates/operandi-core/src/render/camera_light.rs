@@ -1685,6 +1685,8 @@ impl crate::ItemData {
             && self.volume.is_none()
             && self.splats.is_none()
             && self.replicator.is_none()
+            && self.generator.is_none()
+            && self.push_apart.is_none()
             && self.falloff.is_none()
     }
 }
@@ -1816,6 +1818,8 @@ impl Scene {
             multires: None,
             usd_origin: None,
             reference: None,
+            generator: None,
+            push_apart: None,
         }));
         Ok(id)
     }

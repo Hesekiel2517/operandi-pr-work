@@ -8,7 +8,7 @@ impl Operandi {
             self.modeling_menu_requested = true;
         }
         if button == PointerButton::Primary && self.drop_drag.is_some() {
-            self.drop_release(pos, r);
+            self.drop_release(ui.ctx(), pos, r);
             ui.ctx().request_repaint();
             return;
         }

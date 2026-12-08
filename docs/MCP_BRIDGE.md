@@ -866,6 +866,18 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `axis` (string): "off" (default), "x", "y" or "z".
   - `offset` (number): Symmetry plane offset along the axis, metres; default 0.
 - **`select.symmetrical`** — Add the symmetrical counterparts of the selection. No arguments.
+- **`operandi.generator.set`** — Sets kind (surface or curve, matching the item), source mesh ID, spacing in metres, seed and align.
+  - `item` (integer, required): The item ID.
+  - `settings` (object, required): Settings in scene-file JSON format. Omitted fields take their defaults. In a typed line, enclose the JSON object in another pair of braces.
+- **`operandi.pushApart.set`** — Sets input item ID, shape, mode, padding in metres, iterations and remove_leftovers.
+  - `item` (integer, required): The item ID.
+  - `settings` (object, required): Settings in scene-file JSON format. Omitted fields take their defaults. In a typed line, enclose the JSON object in another pair of braces.
+- **`operandi.replicator.detach`** — Detaches the given instance IDs at Display Density and selects the new roots.
+  - `item` (integer, required): The item ID.
+  - `ids` (array of integers, required): Picked instance IDs, distinct from item IDs.
+- **`operandi.replicator.set`** — Sets the Instancer's Properties in scene-file units, including point_source and prototype item IDs, density and display_density in percent, and overrides by instance ID.
+  - `item` (integer, required): The item ID.
+  - `settings` (object, required): Settings in scene-file JSON format. Omitted fields take their defaults. In a typed line, enclose the JSON object in another pair of braces.
 - **`operandi.anim.query`** — Read animation state as JSON: current frame, fps, scene and current range, time display, Auto Key, snap, real time, end behavior, key time, playing, pending edits, markers, and each animated channel's keys (frame, value, slopes), value now and values at frames.
   - `channels` (string): Only these channels, item:name,...
   - `item` (integer): Only this item's channels.

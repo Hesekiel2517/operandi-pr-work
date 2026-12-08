@@ -804,6 +804,7 @@ fn build() -> Commands {
     phrases(&mut r);
     crate::commands::default_key_commands::register(&mut r);
     crate::commands::work_plane_commands::register(&mut r);
+    crate::items::replicator_ui::register(&mut r);
     key_commands(&mut r);
     crate::window_layout::tool_set_cycle::register(&mut r);
     crate::window_layout::tool_tab_order::register(&mut r);
