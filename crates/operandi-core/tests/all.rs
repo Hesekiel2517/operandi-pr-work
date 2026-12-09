@@ -1084,6 +1084,8 @@ mod stab01_history_policy;
 mod stab02_ownership;
 #[path = "stab02c_activation.rs"]
 mod stab02c_activation;
+#[path = "stack_falloff_drag_probe.rs"]
+mod stack_falloff_drag_probe;
 #[path = "static_mesh.rs"]
 mod static_mesh;
 #[path = "statistics.rs"]

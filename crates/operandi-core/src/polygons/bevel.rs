@@ -2287,21 +2287,24 @@ fn carry_creases(
 fn record_edge_uses(out: &mut Mesh) {
     // Record only the exact incidences produced by this candidate, as the
     // existing format requires for independently thickened adjacent faces.
-    let mut uses: BTreeMap<_, Vec<_>> = BTreeMap::new();
+    // Sorted by edge, then polygon, then corner: each edge's uses sit
+    // together in polygon order without a map entry per edge.
+    let mut uses: Vec<((u32, u32), [u32; 3])> = Vec::new();
     for (fi, f) in out.faces.iter().enumerate() {
         for c in 0..f.vertices.len() {
             let a = f.vertices[c];
             let b = f.vertices[(c + 1) % f.vertices.len()];
-            uses.entry(edge_key(a, b))
-                .or_default()
-                .push([fi as u32, a, b]);
+            uses.push((edge_key(a, b), [fi as u32, a, b]));
         }
     }
-    for ((a, b), u) in uses {
-        if u.len() > 2 || (u.len() == 2 && u[0][1..] == u[1][1..]) {
+    // Stable: one polygon's corners keep their order.
+    uses.sort_by_key(|&(edge, u)| (edge, u[0]));
+    for u in uses.chunk_by(|x, y| x.0 == y.0) {
+        if u.len() > 2 || (u.len() == 2 && u[0].1[1..] == u[1].1[1..]) {
+            let (a, b) = u[0].0;
             out.attributes
                 .extrude_edge_uses
-                .insert(format!("{a}:{b}"), u);
+                .insert(format!("{a}:{b}"), u.iter().map(|x| x.1).collect());
         }
     }
 }
