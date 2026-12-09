@@ -163,7 +163,13 @@ impl Editor {
     ) {
         let scene_changed = falloff.is_none() || before != self.scene;
         if scene_changed {
-            self.settle_recorded_scene(&before);
+            let explicit_kit_plan = self
+                .history
+                .pending_records
+                .0
+                .last()
+                .is_some_and(|record| record.resolved_kit_edit.is_some());
+            self.settle_recorded_scene(&before, !explicit_kit_plan);
         }
         // One gesture, one step: a later edit of the same gesture replaces
         // the previous step's result when nothing came in between.
@@ -210,10 +216,10 @@ impl Editor {
         }
         self.history.history_serial = self.history.history_serial.wrapping_add(1);
     }
-    fn settle_recorded_scene(&mut self, before: &Scene) {
+    fn settle_recorded_scene(&mut self, before: &Scene, capture_channel_changes: bool) {
         // Rec adds the channels this step changed to its pass group; an
         // edit of an active pass's channel goes into that pass.
-        if let Some(group) = self.anim.pass_recording {
+        if capture_channel_changes && let Some(group) = self.anim.pass_recording {
             self.anim.pass_recorded +=
                 crate::render_passes::record_changes(before, &mut self.scene, group);
         }
@@ -221,7 +227,9 @@ impl Editor {
         // ACS-31: guide symmetry, and rigs drop deleted parts.
         crate::character_rig::sync(&mut self.scene, before);
         // TK-30/31: auto key, in the same step as the edit.
-        self.auto_key_from(before);
+        if capture_channel_changes {
+            self.auto_key_from(before);
+        }
         // Mesh Instances share their sources' meshes again (an edit made
         // on an instance reaches its source and the other instances).
         self.scene.sync_instances(Some(before));
