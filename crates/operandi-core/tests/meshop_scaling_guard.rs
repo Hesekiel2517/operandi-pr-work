@@ -13,6 +13,7 @@
 //!
 //! The survey of every op (times and growth):
 //! `cargo test --release --locked --workspace --test all -- meshop_scaling_guard::survey --ignored --nocapture`
+//! (`OPERANDI_SCALING_OP=<part of an id>` surveys only matching ops.)
 use glam::DVec3;
 use operandi_core::mesh_stack::{MeshOp, MeshStack, OpKind, OpStatus, evaluate_stack};
 use operandi_core::meshop_types::{FieldKind, OpDef, op_defs};
@@ -36,18 +37,11 @@ const RUNS: usize = 3;
 /// measured (2026-12-09, 1,600 -> 6,400 polygons; linear is x4). Shrink
 /// only.
 const KNOWN: &[&str] = &[
-    "edge.extrude.item",      // x18
-    "meshcleanup.tool.item",  // x15
-    "pmodel.edge.subdivide",  // x12
-    "pmodel.splitEdges.item", // x14
     // Grouped with an Inset: the inset outline's self-crossing check
     // compares every pair of the region's edges (508 ms at 1,600
     // polygons), and past 16 million pairs it refuses, so the dense grid
     // falls back to an ungrouped bevel and looks faster.
     "poly.bevel.item",
-    "vert.bevel.item",   // x23
-    "vert.extrude.item", // x28
-    "vert.merge.item",   // x14
 ];
 /// Below this an op's time on the dense grid is too small to judge.
 const LEAST_MS: f64 = 2.;
@@ -215,7 +209,15 @@ fn the_known_list_names_real_ops_in_order() {
 #[ignore = "survey of every op's growth; see the file header"]
 fn survey() {
     let (mut ran, mut skipped) = (Vec::new(), Vec::new());
+    // `OPERANDI_SCALING_OP=<part of an id>` surveys only matching ops.
+    let only = std::env::var("OPERANDI_SCALING_OP").ok();
     for def in own_ops() {
+        if only
+            .as_ref()
+            .is_some_and(|part| !def.id().contains(part.as_str()))
+        {
+            continue;
+        }
         match measured(&def, RUNS) {
             Ok(m) => ran.push(m),
             Err(why) => skipped.push((def.id().to_string(), why)),

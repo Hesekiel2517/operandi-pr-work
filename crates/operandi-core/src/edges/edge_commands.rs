@@ -237,12 +237,15 @@ fn checked_edges(mesh: &Mesh, edges: &[(u32, u32)], what: &str) -> Result<Vec<(u
     }
     let existing: BTreeSet<(u32, u32)> = mesh.edges().into_iter().collect();
     let mut ordered = Vec::new();
+    // A set, not a walk of `ordered` for every edge: every edge command
+    // comes through here, and a whole-mesh selection made it quadratic.
+    let mut taken = BTreeSet::new();
     for &(a, b) in edges {
         let k = edge_key(a, b);
         if !existing.contains(&k) {
             return Err("A selected edge no longer exists".into());
         }
-        if !ordered.iter().any(|&(x, y)| edge_key(x, y) == k) {
+        if taken.insert(k) {
             ordered.push((a, b));
         }
     }
@@ -1224,11 +1227,18 @@ fn split(mesh: &Mesh, edges: &[(u32, u32)]) -> Result<(Mesh, Vec<(u32, u32)>)> {
     let mut vertices = mesh.vertices.clone();
     let mut faces: Vec<Vec<u32>> = mesh.faces.iter().map(|f| f.vertices.clone()).collect();
     let mut copies = Vec::new();
+    let point_faces = mesh.point_faces();
     for &v in &points {
         // Polygons around v stay together across unselected edges.
-        let around: Vec<usize> = (0..mesh.faces.len())
-            .filter(|&f| !mesh.is_polyline(f) && mesh.faces[f].vertices.contains(&v))
+        // (From the mesh's point lookup: scanning every polygon for every
+        // point made a whole-mesh selection quadratic.)
+        let mut around: Vec<usize> = point_faces
+            .of(v)
+            .iter()
+            .map(|&f| f as usize)
+            .filter(|&f| !mesh.is_polyline(f))
             .collect();
+        around.dedup();
         let mut group: Vec<usize> = (0..around.len()).collect();
         fn root(g: &mut [usize], mut i: usize) -> usize {
             while g[i] != i {
@@ -1279,9 +1289,14 @@ fn split(mesh: &Mesh, edges: &[(u32, u32)]) -> Result<(Mesh, Vec<(u32, u32)>)> {
     let out = finish(out, "Split")?;
     // PF-10: split all round a closed loop, the cut is two loops and
     // nothing stays selected. Open runs keep what still exists.
-    let closed = points
-        .iter()
-        .all(|&v| chosen.iter().filter(|&&(a, b)| a == v || b == v).count() == 2);
+    let mut chosen_at: BTreeMap<u32, usize> = BTreeMap::new();
+    for &(a, b) in &chosen {
+        *chosen_at.entry(a).or_default() += 1;
+        if b != a {
+            *chosen_at.entry(b).or_default() += 1;
+        }
+    }
+    let closed = points.iter().all(|v| chosen_at.get(v) == Some(&2));
     if closed {
         return Ok((out, Vec::new()));
     }
