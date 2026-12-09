@@ -1,7 +1,9 @@
 //! The saved package and channel driver inventory for the Display tab.
+use eframe::egui::Ui;
+use operandi_core::editor::kit_edit::{DriverMix, DriverOutput};
 use operandi_core::item_common::ItemCommon;
 
-pub(super) fn saved_kit_behavior(ui: &mut egui::Ui, common: &ItemCommon) {
+pub(super) fn saved_kit_behavior(ui: &mut Ui, common: &ItemCommon) {
     if common.kit_packages.is_empty() && common.kit_drivers.is_empty() {
         return;
     }
@@ -18,7 +20,22 @@ pub(super) fn saved_kit_behavior(ui: &mut egui::Ui, common: &ItemCommon) {
                 "Channel Driver",
                 &format!("{} (v{})", driver.kind, driver.version),
             )
-            .on_hover_text("Saved channel drivers are listed in their evaluation order");
+            .on_hover_text(
+                driver
+                    .outputs
+                    .iter()
+                    .map(driver_output)
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+            );
         }
     });
+}
+
+fn driver_output(output: &DriverOutput) -> String {
+    let mode = match output.mix {
+        DriverMix::Override => "Override".to_owned(),
+        DriverMix::Blend { weight } => format!("Blend ({:.0}%)", weight * 100.0),
+    };
+    format!("{} · {mode}", output.channel)
 }

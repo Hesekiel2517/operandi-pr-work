@@ -26,7 +26,8 @@ The user guide's page for people installing kits is
 The installed-kit loader supports API 1, 2 and 3 kits. API 4 is reserved
 for the worker contract. The SDK can check an API 4 manifest and negotiate
 capabilities in tests. The app continues to install and run API 1–3 kits.
-See the [API 4 contract guide](guide/src/kits/api4-contract.md), including [headless document edits and saved behavior](guide/src/kits/api4-contract.md#try-a-document-edit).
+See the [API 4 contract guide](guide/src/kits/api4-contract.md).
+[Try a headless document edit](guide/src/kits/api4-contract.md#try-a-document-edit) to see how packages are saved.
 
 A kit that needs something from a later Operandi release without a new
 kit API (a command, a panel feature) says so with `min_operandi = "0.2.0"`
