@@ -5,6 +5,7 @@ mod input;
 #[cfg(test)]
 mod tests;
 
+use crate::unavailable::{self, Gate};
 use eframe::egui::{Id, Key, Ui, ViewportId};
 use operandi_core::Editor;
 use operandi_kit_api::fixture::{ChannelEdit, Reply, Request, Response, Target};
@@ -163,7 +164,7 @@ impl Host {
         ui: &mut Ui,
         surface: Surface,
         id: &str,
-        enabled: bool,
+        unavailable: Option<&str>,
         editor: &mut Editor,
         text_editors: &mut std::collections::HashSet<Id>,
     ) -> Option<Result<(), String>> {
@@ -203,7 +204,7 @@ impl Host {
             }
         });
         instance.seen = true;
-        Some(instance.show(ui, ui_id, registration, enabled, editor, text_editors))
+        Some(instance.show(ui, ui_id, registration, unavailable, editor, text_editors))
     }
 
     fn finish_frame(&mut self) {
@@ -229,7 +230,7 @@ impl Instance {
         ui: &mut Ui,
         id: Id,
         registration: &mut Registration,
-        enabled: bool,
+        unavailable: Option<&str>,
         editor: &mut Editor,
         text_editors: &mut std::collections::HashSet<Id>,
     ) -> Result<(), String> {
@@ -260,12 +261,16 @@ impl Instance {
             self.preview_until = None;
             self.content = self.settled.clone();
         }
-        let enabled = enabled
+        // UIC-117: every unavailable widget shows why it is greyed.
+        let why = unavailable.or(unavailable::unless(
+            basis.is_some(),
+            "Open a document to use this widget",
+        ));
+        let enabled = why.is_none()
             && ui.is_enabled()
-            && basis.is_some()
             && ui.input(|i| i.focused && !i.viewport().close_requested());
         let result = ui
-            .add_enabled_ui(enabled, |ui| {
+            .gated_ui(why, |ui| {
                 let focus_lost = self.capture.is_none()
                     && self.focus.is_some_and(|id| !ui.memory(|m| m.has_focus(id)));
                 if !enabled || focus_lost {
@@ -454,11 +459,22 @@ fn release_focus(ui: &Ui, id: Option<Id>) {
 impl crate::Operandi {
     pub(crate) fn kit_widget_ui(&mut self, ui: &mut Ui, surface: Surface, id: &str) -> bool {
         // UIC-71: layout management owns pointer and keyboard in build mode.
+        let unavailable = unavailable::first([
+            unavailable::unless(
+                !self.dots.build_mode,
+                "Exit UI Build Mode to use this widget",
+            ),
+            unavailable::unless(!self.menu_owned_input, "Close the menu to use this widget"),
+            unavailable::unless(
+                !self.modal_owned_input,
+                "Close the dialog to use this widget",
+            ),
+        ]);
         match self.kit_ui.widgets.show(
             ui,
             surface,
             id,
-            !self.dots.build_mode && !self.menu_owned_input && !self.modal_owned_input,
+            unavailable,
             &mut self.editor,
             &mut self.text_editors,
         ) {
