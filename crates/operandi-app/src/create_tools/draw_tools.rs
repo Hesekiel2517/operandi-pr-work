@@ -194,8 +194,8 @@ pub struct DrawTool {
     pub item: Option<u64>,
     /// The curve polygon being edited, once it has two points.
     pub face: Option<u32>,
-    /// A new curve's first point, until the second click.
-    pub pending: Option<DVec3>,
+    /// A new curve's first point (and both Bezier handles), until the second click.
+    pub pending: Vec<DVec3>,
     /// Current point (Curve/B-Spline) or anchor (Bezier).
     pub current: Option<usize>,
     pub closed: bool,
@@ -310,6 +310,10 @@ pub struct DrawDrag {
 }
 
 const GRAB: f32 = 8.;
+/// A screen pixel of tolerance absorbs projection roundoff on overlapping grips.
+const GRIP_OVERLAP: f32 = 1.;
+/// Leave room between the anchor square and the displaced handle dot.
+const GRIP_SPACING: f32 = GRAB * 1.5;
 
 pub(crate) fn plane_axes(plane: u8) -> [DVec3; 2] {
     match plane {
@@ -326,7 +330,7 @@ impl DrawTool {
             mode: DrawMode::Add,
             item: None,
             face: None,
-            pending: None,
+            pending: Vec::new(),
             current: None,
             closed: false,
             reopened: false,
@@ -599,21 +603,21 @@ impl Operandi {
                 })
                 .collect();
         }
-        match (tool.kind, tool.pending) {
-            (DrawKind::Bezier, Some(p)) => vec![p],
-            (_, Some(p)) => vec![p],
-            _ => Vec::new(),
-        }
+        tool.pending
+            .get(usize::from(tool.kind == DrawKind::Bezier))
+            .copied()
+            .into_iter()
+            .collect()
     }
 
     /// Editable points: Curve/B-Spline points, or Bezier anchors flattened
     /// as (in, anchor, out).
     fn editable(&self, tool: &DrawTool) -> Vec<DVec3> {
+        if !tool.pending.is_empty() && self.valid_face(tool).is_none() {
+            return tool.pending.clone();
+        }
         let points = self.curve_points(tool);
         if tool.kind == DrawKind::Bezier {
-            if points.len() == 1 {
-                return vec![points[0]; 3];
-            }
             bezier_anchors(&points, tool.closed)
                 .into_iter()
                 .flatten()
@@ -661,8 +665,8 @@ impl Operandi {
             if let Some(t) = self.draw.as_mut() {
                 t.face = None;
                 t.fill_face = None;
-                t.pending = editable.get(per / 2).copied();
-                t.current = t.pending.map(|_| 0);
+                t.current = (!editable.is_empty()).then_some(0);
+                t.pending = editable;
             }
             return;
         }
@@ -685,38 +689,73 @@ impl Operandi {
             t.face = Some(last);
             // The fill polygon goes in just before the curve.
             t.fill_face = tool.curve_fill().filled.then(|| last - 1);
-            t.pending = None;
+            t.pending.clear();
         }
     }
 
-    /// Screen hits: (grab, distance), nearest first.
-    fn draw_hit(&self, tool: &DrawTool, pos: Pos2, r: Rect) -> Option<DrawGrab> {
-        let e = self.editable(tool);
-        let mut best: Option<(f32, DrawGrab)> = None;
-        let mut consider = |p: DVec3, grab: DrawGrab| {
-            if let Some((q, _)) = self.camera.project(p, r) {
-                let d = q.distance(pos);
-                if d <= GRAB && best.is_none_or(|(b, _)| d < b) {
-                    best = Some((d, grab));
+    /// Project the grips once for both drawing and hit testing. Coincident
+    /// Bezier grips keep distinct targets without changing the curve.
+    fn draw_grips(&self, kind: DrawKind, points: &[DVec3], r: Rect) -> Vec<(DrawGrab, Pos2)> {
+        let mut grips = Vec::with_capacity(points.len());
+        let mut occupied = std::collections::HashMap::<(i32, i32), (Pos2, u32)>::new();
+        let mut add = |grab, point| {
+            if let Some((mut q, _)) = self.camera.project(point, r)
+                && r.expand(GRAB).contains(q)
+            {
+                if kind == DrawKind::Bezier {
+                    let pixel = (q.x.floor() as i32, q.y.floor() as i32);
+                    let cluster = (-1..=1)
+                        .flat_map(|x| (-1..=1).map(move |y| (pixel.0 + x, pixel.1 + y)))
+                        .find(|key| {
+                            occupied.get(key).is_some_and(|(first, _)| {
+                                let delta = (*first - q).abs();
+                                delta.x <= GRIP_OVERLAP && delta.y <= GRIP_OVERLAP
+                            })
+                        })
+                        .unwrap_or(pixel);
+                    let (first, count) = occupied.entry(cluster).or_insert((q, 0));
+                    if *count > 0 {
+                        let offset = *count as f32 * GRIP_SPACING;
+                        let dx = if first.x + offset <= r.right() - GRAB {
+                            offset
+                        } else {
+                            -offset
+                        };
+                        q = *first + vec2(dx, 0.);
+                    }
+                    *count += 1;
                 }
+                grips.push((grab, q));
             }
         };
-        if tool.kind == DrawKind::Bezier {
-            for (i, c) in e.as_chunks::<3>().0.iter().enumerate() {
-                consider(c[1], DrawGrab::Point(i));
-                if (c[0] - c[1]).length() > 1e-9 {
-                    consider(c[0], DrawGrab::Handle(i, 0));
-                }
-                if (c[2] - c[1]).length() > 1e-9 {
-                    consider(c[2], DrawGrab::Handle(i, 2));
+        if kind == DrawKind::Bezier {
+            // The square stays at the anchor when a different grip lands on it.
+            for (i, c) in points.as_chunks::<3>().0.iter().enumerate() {
+                add(DrawGrab::Point(i), c[1]);
+            }
+            for (i, c) in points.as_chunks::<3>().0.iter().enumerate() {
+                for side in [0, 2] {
+                    if c[side] != c[1] {
+                        add(DrawGrab::Handle(i, side), c[side]);
+                    }
                 }
             }
         } else {
-            for (i, p) in e.iter().enumerate() {
-                consider(*p, DrawGrab::Point(i));
+            for (i, &p) in points.iter().enumerate() {
+                add(DrawGrab::Point(i), p);
             }
         }
-        best.map(|(_, g)| g)
+        grips
+    }
+
+    /// Screen hit nearest the pointer.
+    fn draw_hit(grips: &[(DrawGrab, Pos2)], pos: Pos2) -> Option<DrawGrab> {
+        grips
+            .iter()
+            .map(|&(grab, at)| (grab, at.distance_sq(pos)))
+            .filter(|&(_, distance)| distance <= GRAB * GRAB)
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(grab, _)| grab)
     }
 
     /// The nearest visible mesh point within grabbing distance, other than
@@ -797,9 +836,9 @@ impl Operandi {
             DrawKind::Patch => return self.patch_press(pos, r, button),
             _ => {}
         }
-        let hit = self.draw_hit(&tool, pos, r);
         let per = if tool.kind == DrawKind::Bezier { 3 } else { 1 };
         let mut e = self.editable(&tool);
+        let hit = Self::draw_hit(&self.draw_grips(tool.kind, &e, r), pos);
         let label = format!("{} Point", tool.kind.label());
         match button {
             // Right-click the first point closes (DRW-05); repeating
@@ -847,7 +886,9 @@ impl Operandi {
                 }
                 return Some(input::GestureKind::Blocked);
             }
-            if let (DrawGrab::Point(i), Some(t)) = (grab, self.draw.as_mut()) {
+            if let (DrawGrab::Point(i) | DrawGrab::Handle(i, _), Some(t)) =
+                (grab, self.draw.as_mut())
+            {
                 t.current = Some(i);
             }
             let origin = match grab {
@@ -895,7 +936,7 @@ impl Operandi {
         if modifiers.shift {
             if let Some(t) = self.draw.as_mut() {
                 t.face = None;
-                t.pending = None;
+                t.pending.clear();
                 t.current = None;
                 t.reopened = false;
             }
@@ -926,25 +967,40 @@ impl Operandi {
             self.status = "View is parallel to the construction plane".into();
             return Some(input::GestureKind::Blocked);
         };
+        Some(self.begin_draw_point(&tool, e, p, per))
+    }
+
+    fn begin_draw_point(
+        &mut self,
+        tool: &DrawTool,
+        mut e: Vec<DVec3>,
+        p: DVec3,
+        per: usize,
+    ) -> input::GestureKind {
         // DRW-04: a new point goes right after the current one.
         let count = e.len() / per;
         let at = tool.current.map_or(count, |c| (c + 1).min(count));
+        if tool.kind == DrawKind::Bezier && !tool.closed && count >= 2 && at == count {
+            // The former endpoint now has a following span. Continue its
+            // drawn tangent using the in handle stored on the open curve.
+            let end = &mut e[(count - 1) * per..];
+            end[2] = 2. * end[1] - end[0];
+        }
         let fresh: Vec<DVec3> = vec![p; per];
         e.splice(at * per..at * per, fresh);
         if let Some(t) = self.draw.as_mut() {
             t.current = Some(at);
             t.draft = Some(e.clone());
         }
-        let base = e;
         // Bezier: dragging on from the press pulls out the new anchor's
         // handles; others: the new point follows the drag.
-        Some(input::GestureKind::Draw(DrawDrag {
+        input::GestureKind::Draw(DrawDrag {
             grab: if tool.kind == DrawKind::Bezier {
                 DrawGrab::NewHandles(at)
             } else {
                 DrawGrab::Point(at)
             },
-            base,
+            base: e,
             origin: p,
             press: p,
             constrained: false,
@@ -952,7 +1008,7 @@ impl Operandi {
             axis: None,
             shift: false,
             new_point: true,
-        }))
+        })
     }
 
     fn dragged(&mut self, d: &mut DrawDrag, start: Pos2, pos: Pos2, r: Rect) -> Vec<DVec3> {
@@ -1123,6 +1179,7 @@ impl Operandi {
 
     /// What a press at `hover` would grab, for the hover highlight. None
     /// while a drag is under way: the dragged point is the current one.
+    #[cfg(test)]
     pub(crate) fn draw_hover(
         &self,
         tool: &DrawTool,
@@ -1132,12 +1189,13 @@ impl Operandi {
         if tool.draft.is_some() || !tool.kind.edits_points() {
             return None;
         }
-        self.draw_hit(tool, hover?, r)
+        Self::draw_hit(&self.draw_grips(tool.kind, &self.editable(tool), r), hover?)
     }
 
     /// Fill and outline of each point (Bezier: anchor) of the curve being
     /// drawn. The current point and the one under the pointer are Active
     /// (yellow); the rest are Handle (blue). Only the current one is filled.
+    #[cfg(test)]
     pub(crate) fn curve_point_looks(
         &self,
         hover: Option<Pos2>,
@@ -1153,22 +1211,24 @@ impl Operandi {
             .map_or_else(|| self.editable(tool).len(), Vec::len)
             / per;
         let hovered = self.draw_hover(tool, hover, r);
-        let (active, idle) = (theme::viewport::handle_active(), theme::viewport::handle());
         (0..count)
-            .map(|i| {
-                // DPM-12: in Delete mode the point a click would remove
-                // shows in the warning colour.
-                if tool.mode == DrawMode::Delete && hovered == Some(DrawGrab::Point(i)) {
-                    (Color32::TRANSPARENT, theme::error())
-                } else if tool.current == Some(i) {
-                    (active, active)
-                } else if hovered == Some(DrawGrab::Point(i)) {
-                    (Color32::TRANSPARENT, active)
-                } else {
-                    (Color32::TRANSPARENT, idle)
-                }
-            })
+            .map(|i| Self::point_look(tool, i, hovered))
             .collect()
+    }
+
+    fn point_look(tool: &DrawTool, i: usize, hovered: Option<DrawGrab>) -> (Color32, Color32) {
+        let active = theme::viewport::handle_active();
+        let hovered = hovered == Some(DrawGrab::Point(i));
+        // DPM-12: in Delete mode the point a click would remove shows in warning colour.
+        if tool.mode == DrawMode::Delete && hovered {
+            (Color32::TRANSPARENT, theme::error())
+        } else if tool.current == Some(i) {
+            (active, active)
+        } else if hovered {
+            (Color32::TRANSPARENT, active)
+        } else {
+            (Color32::TRANSPARENT, theme::viewport::handle())
+        }
     }
 
     /// CV-14: the curve line is grey while a new curve is drawn, and the
@@ -1214,40 +1274,44 @@ impl Operandi {
             line,
             Stroke::new(2f32, self.curve_line_colour()),
         ));
-        // Control cage, thin.
-        if tool.kind != DrawKind::Curve || tool.start_control || tool.end_control {
+        // Bezier uses tangent arms below for its two handles per anchor.
+        if tool.kind == DrawKind::BSpline || tool.start_control || tool.end_control {
             let cage_points: Vec<Pos2> = stored.iter().filter_map(|p| project(*p)).collect();
             for pair in cage_points.windows(2) {
                 painter.line_segment([pair[0], pair[1]], Stroke::new(1f32, cage));
             }
         }
-        let looks = self.curve_point_looks(hover, r);
-        let hovered = self.draw_hover(tool, hover, r);
+        let grips = self.draw_grips(tool.kind, &e, r);
+        let hovered = hover
+            .filter(|_| tool.draft.is_none())
+            .and_then(|pos| Self::draw_hit(&grips, pos));
         let idle = theme::viewport::handle();
-        for (i, chunk) in e.chunks_exact(per).enumerate() {
-            let anchor = chunk[per / 2];
-            let Some(q) = project(anchor) else { continue };
-            let (fill, outline) = looks
-                .get(i)
-                .copied()
-                .unwrap_or((Color32::TRANSPARENT, idle));
-            painter.rect(
-                Rect::from_center_size(q, vec2(7., 7.)),
-                0.,
-                fill,
-                Stroke::new(1.5f32, outline),
-                egui::StrokeKind::Middle,
-            );
-            if per == 3 {
-                for (side, h) in [(0, chunk[0]), (2, chunk[2])] {
-                    if (h - anchor).length() > 1e-9
-                        && let Some(hq) = project(h)
+        for (grab, q) in grips {
+            match grab {
+                DrawGrab::Point(i) => {
+                    let (fill, outline) = Self::point_look(tool, i, hovered);
+                    let anchor = e[i * per + per / 2];
+                    if let Some(at) = project(anchor)
+                        && at != q
                     {
-                        painter.line_segment([q, hq], Stroke::new(1f32, cage));
-                        let lit = hovered == Some(DrawGrab::Handle(i, side));
-                        painter.circle_filled(hq, 3.5, if lit { accent } else { idle });
+                        painter.line_segment([at, q], Stroke::new(1f32, cage));
                     }
+                    painter.rect(
+                        Rect::from_center_size(q, vec2(7., 7.)),
+                        0.,
+                        fill,
+                        Stroke::new(1.5f32, outline),
+                        egui::StrokeKind::Middle,
+                    );
                 }
+                DrawGrab::Handle(i, _) => {
+                    if let Some(anchor) = project(e[i * 3 + 1]) {
+                        painter.line_segment([anchor, q], Stroke::new(1f32, cage));
+                    }
+                    let lit = hovered == Some(grab);
+                    painter.circle_filled(q, 3.5, if lit { accent } else { idle });
+                }
+                _ => {}
             }
         }
     }

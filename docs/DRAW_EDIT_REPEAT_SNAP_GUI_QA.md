@@ -27,3 +27,9 @@ QA build from branch `draw-edit-repeat-snap`.
     ~24 px, before release. Same for a Bezier handle end, a Pen point and
     a Tube point. Ctrl-drag stays on its axis. Hold X during a drag to flip
     snapping for that drag only.
+
+## Bezier handles
+
+- Click-drag the first point, then click to add a sharp point. Drop the
+  tool and click the drawn curve in Polygons mode. Drag the first point's
+  handle onto the other point. Both grips remain available in Edit mode.

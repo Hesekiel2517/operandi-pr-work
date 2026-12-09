@@ -20,7 +20,6 @@ fn live_cylinder(e: &mut Editor) {
         segments: 6,
     });
     p.make_uvs = false;
-    p.shape_falloff.scale = 0.;
     e.dispatch(Command::Preview(p)).unwrap();
 }
 fn top_radius(e: &Editor) -> f64 {
@@ -30,6 +29,22 @@ fn top_radius(e: &Editor) -> f64 {
         .filter(|v| (v.y - 0.75).abs() < 1e-9)
         .map(|v| v.x.hypot(v.z))
         .fold(0., f64::max)
+}
+
+fn assert_fitted_cylinder_profile(mesh: &Mesh, zero_weight_scale: f64) {
+    for ring in 0..=6 {
+        let weight = f64::from(ring) / 6.;
+        let y = -0.75 + 1.5 * weight;
+        let radius = mesh
+            .vertices
+            .iter()
+            .filter(|v| (v.y - y).abs() < 1e-9)
+            .map(|v| v.x.hypot(v.z))
+            .reduce(f64::max)
+            .unwrap_or_else(|| panic!("missing ring at Y = {y}"));
+        let expected = (0.5 * zero_weight_scale) * (1. - weight) + 0.5 * weight;
+        assert!((radius - expected).abs() < 1e-9, "ring {ring}: {radius}");
+    }
 }
 fn ramp(top: f64) -> Falloff {
     Falloff::Linear(LinearFalloff {
@@ -48,14 +63,15 @@ fn the_falloff_can_be_turned_on_moved_and_off_without_dropping_the_tool() {
     e.dispatch(Command::SpatialFalloff(Some(ramp(0.75))))
         .unwrap();
     assert!(e.session.live.is_some(), "the tool stays live");
-    assert!(top_radius(&e) < 1e-9, "Scale 0% at the full end: a point");
+    assert!((top_radius(&e) - 0.5).abs() < 1e-9, "full end unchanged");
+    assert_fitted_cylinder_profile(&e.scene.active().unwrap().mesh, 0.);
 
     // Moving the falloff's Start (its handle) re-shapes the live preview.
     e.dispatch(Command::SpatialFalloff(Some(ramp(1.5))))
         .unwrap();
     // The top is two thirds of the way from End to Start.
     assert!(
-        (top_radius(&e) - 0.5 / 3.).abs() < 1e-9,
+        (top_radius(&e) - 0.5 * (2. / 3.)).abs() < 1e-9,
         "two-thirds weight at the top"
     );
 
@@ -122,12 +138,52 @@ fn falloffs_that_need_existing_points_leave_the_shape_alone_and_say_why() {
 }
 
 #[test]
-fn fit_falloff_to_shape_ramps_from_base_to_top() {
+fn fitted_cylinder_falloff_profiles_the_direct_tool() {
     let mut e = editor();
     live_cylinder(&mut e);
     let f = e.primitive_fit_falloff().unwrap();
     e.dispatch(Command::SpatialFalloff(Some(f))).unwrap();
-    assert!(top_radius(&e) < 1e-9, "full at the top");
+    assert_fitted_cylinder_profile(&e.scene.active().unwrap().mesh, 0.);
+}
+
+#[test]
+fn fitted_cylinder_falloff_profiles_the_mesh_stack_op() {
+    use crate::mesh_stack_tools::{add, ok, with_base};
+    use operandi_core::meshop_tool_chain::{FalloffEdit, FalloffKind};
+    let (mut e, id) = with_base(Mesh::default());
+    let op = add(
+        &mut e,
+        id,
+        "prim.cylinder.item",
+        serde_json::json!({"sides": 12, "segments": 6}),
+    );
+    e.dispatch(Command::MeshOpFalloff(Box::new(FalloffEdit::Add {
+        op,
+        kind: FalloffKind::Linear,
+    })))
+    .unwrap();
+    assert_fitted_cylinder_profile(&ok(&e, id), 0.);
+
+    for scale in [0.5, 1.] {
+        e.dispatch(Command::MeshOpSet {
+            op,
+            values: [("falloffScale".into(), scale.into())]
+                .into_iter()
+                .collect(),
+        })
+        .unwrap();
+        assert_fitted_cylinder_profile(&ok(&e, id), scale);
+    }
+
+    e.dispatch(Command::Undo).unwrap();
+    let bytes = persistence::encode(&e.scene).unwrap();
+    let reopened = persistence::decode(&bytes).unwrap();
+    let result = mesh_stack::Runtime::default()
+        .current(&reopened, reopened.item(id).unwrap())
+        .unwrap();
+    assert_fitted_cylinder_profile(&result.mesh, 0.5);
+    e.dispatch(Command::Redo).unwrap();
+    assert_fitted_cylinder_profile(&ok(&e, id), 1.);
 }
 
 #[test]

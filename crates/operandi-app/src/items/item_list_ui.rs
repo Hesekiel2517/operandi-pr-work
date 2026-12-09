@@ -40,6 +40,12 @@ pub(crate) fn item_catalog() -> crate::add_browser::Catalog {
             // Placeholder icon: tree-environment (Gaussian Splats).
             AddItemKind::Splats => "tree-environment",
             AddItemKind::Replicator => "replica-clone",
+            // Placeholder icon: replica-scatter (Surface Generator).
+            AddItemKind::SurfaceGenerator => "replica-scatter",
+            // Placeholder icon: curve-replica (Curve Generator).
+            AddItemKind::CurveGenerator => "curve-replica",
+            // Placeholder icon: replica-array (Push Apart).
+            AddItemKind::PushApart => "replica-array",
         }),
     };
     let items = vec!["Items".to_string()];
@@ -104,7 +110,15 @@ pub(crate) const CATEGORIES: [(&str, &[Entry]); 5] = [
     ),
     // Issue #134: an empty Instancer (Replicator), as in Modo's Add Item.
     // The category is provisional (IL-Q5).
-    ("Particles", &[("Instancer", AddItemKind::Replicator)]),
+    (
+        "Particles",
+        &[
+            ("Curve Generator", AddItemKind::CurveGenerator),
+            ("Instancer", AddItemKind::Replicator),
+            ("Push Apart", AddItemKind::PushApart),
+            ("Surface Generator", AddItemKind::SurfaceGenerator),
+        ],
+    ),
     (
         "Volumes",
         &[

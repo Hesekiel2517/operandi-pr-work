@@ -10,6 +10,7 @@ mod edges_vertices;
 mod files;
 mod general;
 mod graph_editor;
+mod instancer;
 mod item_transforms;
 mod items;
 mod kits;
@@ -58,6 +59,9 @@ const ITEM_TYPES: ArgType = ArgType::Choice(&[
     "light.portal",
     "light.spot",
     "replicator",
+    "generator.curve",
+    "generator.surface",
+    "operator.pushApart",
 ]);
 const CLEANUP_ARGS: &[Arg] = &[
     arg("floatingVertex", BOOL, N),
@@ -103,6 +107,7 @@ const SECTIONS: &[&[Entry]] = &[
     edges_vertices::COMMANDS,
     viewport_options::COMMANDS,
     items::COMMANDS,
+    instancer::COMMANDS,
     animation::COMMANDS,
     physics::COMMANDS,
     rigs::COMMANDS,

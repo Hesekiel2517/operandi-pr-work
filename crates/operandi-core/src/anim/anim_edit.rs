@@ -77,6 +77,11 @@ pub fn tool_channels(tool: Tool) -> &'static [&'static str] {
     }
 }
 
+enum EditKind {
+    Animation,
+    ChannelValues,
+}
+
 impl Editor {
     // ------------------------------------------------------------ steps
 
@@ -104,35 +109,39 @@ impl Editor {
         label: &str,
         edit: impl FnOnce(&mut Editor) -> Result<bool>,
     ) -> Result<()> {
+        self.edit_step(label, EditKind::Animation, edit)
+    }
+
+    fn edit_step(
+        &mut self,
+        label: &str,
+        kind: EditKind,
+        edit: impl FnOnce(&mut Editor) -> Result<bool>,
+    ) -> Result<()> {
         let tool = self.settle_tool();
         let before = self.scene.clone();
-        self.anim.quiet = true;
-        let result = edit(self);
-        match result {
-            Ok(true) => {
-                // Setup mode: what the step changed becomes setup values.
-                if self.scene.animation.setup {
+        let was_quiet = self.anim.quiet;
+        // Editing animation can pose the scene. Only ordinary value edits
+        // should let record() auto-key those changes (TK-30/31).
+        self.anim.quiet |= matches!(kind, EditKind::Animation);
+        let result = edit(self).and_then(|changed| {
+            if changed {
+                // A quiet step skips the setup-value update in auto_key_from.
+                if self.anim.quiet && self.scene.animation.setup {
                     crate::animation::setup_edit(&before, &mut self.scene);
                 }
-                if let Err(e) = self.scene.validate() {
-                    self.scene = before;
-                    self.anim.quiet = false;
-                    self.resume_tool(tool);
-                    return Err(e);
-                }
-                self.record(label.into(), before);
+                self.scene.validate()?;
             }
+            Ok(changed)
+        });
+        match result {
+            Ok(true) => self.record(label.into(), before),
             Ok(false) => {}
-            Err(e) => {
-                self.scene = before;
-                self.anim.quiet = false;
-                self.resume_tool(tool);
-                return Err(e);
-            }
+            Err(_) => self.scene = before,
         }
-        self.anim.quiet = false;
+        self.anim.quiet = was_quiet;
         self.resume_tool(tool);
-        Ok(())
+        result.map(|_| ())
     }
 
     // ------------------------------------------------------------ time
@@ -577,7 +586,7 @@ impl Editor {
         label: &str,
         pairs: Vec<(ChannelKey, f64)>,
     ) -> Result<()> {
-        self.anim_step(label, move |e| {
+        self.edit_step(label, EditKind::ChannelValues, move |e| {
             let mut changed = false;
             for (k, v) in &pairs {
                 let before = animation::read(&e.scene, k)

@@ -25,6 +25,11 @@ pub enum SelectionOperation {
     /// Step the selected loop to the parallel loop beside it.
     NextLoop,
     PreviousLoop,
+    /// Keep the selection and add the next loop outward on the Next side
+    /// of the first selected loop (GitHub #886).
+    AddNextLoop,
+    /// The same on the Previous side.
+    AddPreviousLoop,
 }
 impl SelectionOperation {
     pub fn label(self) -> &'static str {
@@ -49,6 +54,8 @@ impl SelectionOperation {
             Self::Between => "Select Between",
             Self::NextLoop => "Next Loop",
             Self::PreviousLoop => "Previous Loop",
+            Self::AddNextLoop => "Add Next Loop",
+            Self::AddPreviousLoop => "Add Previous Loop",
         }
     }
 }
@@ -144,6 +151,9 @@ impl Scene {
         if mode.is_item_selection() {
             return Err("This selection command requires a component context".into());
         }
+        if let SelectionOperation::AddNextLoop | SelectionOperation::AddPreviousLoop = operation {
+            return self.add_neighbour_loop(operation == SelectionOperation::AddNextLoop);
+        }
         // All and Invert need no neighbours: answered straight from the
         // counts, without the per-component lists the others read.
         if matches!(
@@ -233,7 +243,10 @@ impl Scene {
             SelectionOperation::Loop | SelectionOperation::Ring => {
                 self.loop_or_ring(&p, operation)?
             }
-            SelectionOperation::All | SelectionOperation::Invert => {
+            SelectionOperation::All
+            | SelectionOperation::Invert
+            | SelectionOperation::AddNextLoop
+            | SelectionOperation::AddPreviousLoop => {
                 unreachable!("answered above")
             }
             SelectionOperation::Connected | SelectionOperation::InvertConnected => {
@@ -627,7 +640,7 @@ fn edge_loop(p: &Picked, incidence: &LoopIncidence) -> Result<Picks> {
         // Spec: SEL-U05
         return Err("Edge Loop needs a selected edge".into());
     }
-    let walk = |seed: usize| LoopWalk { incidence, edges }.walk(seed);
+    let walk = |seed| incidence.walk_edge(edges, seed);
     Ok(if selected.len() == 1 {
         let Some(reached) = walk(ordered[0]) else {
             // Spec: SEL-U05
@@ -1125,7 +1138,7 @@ pub(crate) struct LoopIncidence {
     vertex_edges: Vec<Vec<usize>>,
 }
 impl LoopIncidence {
-    fn new(mesh: &crate::Mesh, edges: &[(u32, u32)]) -> Self {
+    pub(crate) fn new(mesh: &crate::Mesh, edges: &[(u32, u32)]) -> Self {
         let mut edge_faces = vec![Vec::new(); edges.len()];
         let mut vertex_edges = vec![Vec::new(); mesh.vertices.len()];
         for (i, &(a, b)) in edges.iter().enumerate() {
@@ -1152,6 +1165,15 @@ impl LoopIncidence {
             edge_faces,
             vertex_edges,
         }
+    }
+
+    /// The Loop walk of one edge, in the same index order as the Loop command.
+    pub(crate) fn walk_edge(&self, edges: &[(u32, u32)], seed: usize) -> Option<BTreeSet<usize>> {
+        LoopWalk {
+            incidence: self,
+            edges,
+        }
+        .walk(seed)
     }
 
     /// The polygon on the other side of `edge` from `face`, when exactly two

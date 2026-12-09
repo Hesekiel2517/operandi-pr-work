@@ -10,6 +10,7 @@ mod falloff_drag;
 mod gesture;
 mod handle_drag;
 mod handles;
+pub(crate) mod instance_batches;
 mod item_frame_markers;
 mod lasso_select;
 pub(crate) mod nav_cursor;
@@ -24,11 +25,13 @@ mod pointer_press;
 mod pointer_press_gesture;
 mod pointer_release;
 pub(crate) mod precision_handles;
+pub(crate) mod replica_boxes;
 mod select_click;
 mod sketch_pen;
 mod stack_ghost;
 mod view_components;
 mod view_grids;
+mod view_item_sets;
 mod view_overlays;
 mod view_pen_draft;
 mod view_projected;
@@ -39,7 +42,7 @@ mod within_lasso;
 mod work_plane;
 mod work_plane_moves;
 pub(crate) use crate::picking::PickCandidates;
-pub(crate) use base_memo::{BaseMemo, SymmetryMemo};
+pub(crate) use base_memo::{BaseMemo, SymmetryMemo, VertexDragMemo};
 use dense_box::{
     DENSE_BOX_POLYGONS, box_colour, box_corner_strokes, box_strokes, muscle_wire_color,
     too_dense_for_wire, wire_strokes,

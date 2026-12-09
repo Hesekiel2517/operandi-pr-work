@@ -725,6 +725,9 @@ fn sweep_group(
     let attached = boundary
         .iter()
         .any(|&(a, b, _)| counts.get(&(a.min(b), a.max(b))).is_some_and(|&n| n > 1));
+    // A closed sweep uses its seam twice. Sharing that seam with the
+    // source's neighbours would make those edges nonmanifold (EC-Q901).
+    let detached_ring = attached && b.ring;
     let mut points: Vec<u32> = group
         .iter()
         .flat_map(|&f| mesh.faces[f as usize].vertices.iter().copied())
@@ -750,8 +753,10 @@ fn sweep_group(
     }
     // ring[k][point] for k = 1..=last; a ring's last joins its first.
     let mut rings: Vec<BTreeMap<u32, u32>> = vec![BTreeMap::new(); path.len()];
-    rings[0] = points.iter().map(|&v| (v, v)).collect();
-    for k in 1..=last {
+    if !detached_ring {
+        rings[0] = points.iter().map(|&v| (v, v)).collect();
+    }
+    for k in usize::from(!detached_ring)..=last {
         if b.ring && k == last {
             rings[k] = rings[0].clone();
             continue;
@@ -792,7 +797,8 @@ fn sweep_group(
     }
     // The walls and end cap follow the polygons' winding. Invert on (the
     // presets) keeps that; off reverses a free-standing group (CX-Q5).
-    let flip = !attached && reverses_walls(&tool.sweep, normal.dot(path[0].tangent) < 0.);
+    let flip = (!attached || detached_ring)
+        && reverses_walls(&tool.sweep, normal.dot(path[0].tangent) < 0.);
     if flip {
         b.reversed.extend(first_new..b.out.faces.len());
     }
@@ -805,7 +811,7 @@ fn sweep_group(
         // Every cap made is selected afterwards (2026-11-20): the start cap
         // with the end cap (CX-15).
         b.end_caps.extend(group.iter().copied());
-    } else {
+    } else if !detached_ring {
         b.removed.extend(group.iter().map(|&f| f as usize));
     }
     Ok(())

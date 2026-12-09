@@ -85,6 +85,7 @@ impl Editor {
             params,
             applied: false,
             preview_error: None,
+            point_copy_drag: false,
             pivots: Default::default(),
             // The action-centre layer: tools that work about a frame
             // capture it now.

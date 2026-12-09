@@ -73,11 +73,11 @@ fn preview(e: &Editor) -> Mesh {
         .or_else(|| e.session.shape.as_ref().and_then(|s| s.preview.clone()))
         .expect("the tool shows a preview")
 }
-/// The widest point's distance from the Y axis, among points above y.
-fn widest_above(m: &Mesh, y: f64) -> f64 {
+/// The widest point's distance from the Y axis, among points below y.
+fn widest_below(m: &Mesh, y: f64) -> f64 {
     m.vertices
         .iter()
-        .filter(|v| v.y > y)
+        .filter(|v| v.y < y)
         .map(|v| v.x.hypot(v.z))
         .fold(0., f64::max)
 }
@@ -101,10 +101,10 @@ fn the_falloff_shapes_each_preview_and_can_be_moved_and_turned_off() {
             plain.faces.len(),
             "{kind}: same polygons"
         );
-        // Scale 0% toward the full (top) end: the upper part narrows.
+        // At Scale 0%, the lower part narrows toward the zero-weight end.
         assert!(
-            widest_above(&shaped, 0.05) < widest_above(&plain, 0.05) - 1e-6,
-            "{kind}: the top narrows"
+            widest_below(&shaped, -0.05) < widest_below(&plain, -0.05) - 1e-6,
+            "{kind}: the lower part narrows"
         );
         // Moving the falloff rebuilds the preview again.
         e.dispatch(Command::SpatialFalloff(Some(ramp(3.)))).unwrap();

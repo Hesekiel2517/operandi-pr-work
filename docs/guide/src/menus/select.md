@@ -38,6 +38,8 @@ The entries of the **Select** menu, in order. A **▸** opens a submenu. Keys in
 - **Ring** (**Alt+L**) · `Ring`
 - **Next Loop** (**Right Arrow**) · `Next Loop`
 - **Previous Loop** (**Left Arrow**) · `Previous Loop`
+- **Add Next Loop** (**Shift+Right Arrow**) · `Add Next Loop`
+- **Add Previous Loop** (**Shift+Left Arrow**) · `Add Previous Loop`
 - **Select All** (**Alt+Shift+A**) · `Select All`
 - **Invert** (**[**) · `Invert`
 - **Connected** (**]**) · `Connected`

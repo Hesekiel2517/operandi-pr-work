@@ -240,7 +240,8 @@ fn headless_entries_carry_their_arguments() {
     // including the explicit item, center and pivot variants (#858), and
     // operandi.material.rename (#299).
     // Center and Pivot modes plus five frame placement commands (#844).
-    assert_eq!(crate::command_exec::specs().count(), 506);
+    // Four additional headless commands for Replicators 2.0 (#896).
+    assert_eq!(crate::command_exec::specs().count(), 510);
 }
 
 #[test]
