@@ -5,6 +5,10 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
+- Keys while a tool is on: Shift+W, Shift+E, S, Shift+S, the status
+  lights and the Animate ▸ Key entries now key while Move, Rotate, Scale
+  or Transform is on, instead of asking you to drop the tool first. The
+  tool stays on.
 - Properties presets: Presets, One Tab and All Tabs menus at the top of
   the Properties panel save the settings of the tab on show, or of every
   (or chosen) tab, for the kind of thing selected (mesh, light, camera,

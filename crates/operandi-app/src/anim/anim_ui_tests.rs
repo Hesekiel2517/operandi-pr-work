@@ -1161,3 +1161,46 @@ fn transparent_playblast_reads_the_views_own_alpha() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Releases `key` (a tap: the tool stays on, MN-02.3).
+fn release(a: &mut Operandi, ctx: &Context, key: Key) {
+    let events = vec![Event::Key {
+        key,
+        physical_key: None,
+        pressed: false,
+        repeat: false,
+        modifiers: Modifiers::NONE,
+    }];
+    let _ = draw(a, ctx, SIZE, events);
+}
+
+/// Creating keys is always possible: Shift+W, Shift+E and a typed key line
+/// key the item while Move or Rotate is live, and the tool stays on.
+#[test]
+fn keys_are_made_while_a_transform_tool_is_live() {
+    let ctx = Context::default();
+    let (mut a, id) = items_app();
+    frames(&mut a, &ctx, 2);
+    let animated = |a: &Operandi, channel: &str| {
+        a.editor
+            .scene
+            .animation
+            .is_animated(&ChannelKey::new(id, channel))
+    };
+    let live = |a: &Operandi| a.editor.session.live.as_ref().map(|l| l.tool);
+    key(&mut a, &ctx, Key::W, Modifiers::NONE);
+    release(&mut a, &ctx, Key::W);
+    assert_eq!(live(&a), Some(Tool::Move));
+    key(&mut a, &ctx, Key::W, Modifiers::SHIFT);
+    assert!(animated(&a, "pos.X"), "{}", a.status);
+    assert_eq!(live(&a), Some(Tool::Move), "the tool stays on");
+    key(&mut a, &ctx, Key::E, Modifiers::NONE);
+    release(&mut a, &ctx, Key::E);
+    assert_eq!(live(&a), Some(Tool::Rotate));
+    key(&mut a, &ctx, Key::E, Modifiers::SHIFT);
+    assert!(animated(&a, "rot.X"), "{}", a.status);
+    assert_eq!(live(&a), Some(Tool::Rotate));
+    a.execute("operandi.key.transforms type:scale");
+    assert!(animated(&a, "scl.X"), "{}", a.status);
+    assert_eq!(live(&a), Some(Tool::Rotate));
+}
