@@ -269,13 +269,14 @@ fn proximity(
                 0.
             };
             let close = a_screen + span * t;
-            Some((
-                close.distance(point),
-                crate::picking::span_world_parameter(camera, t, a_depth, b_depth)
-                    * (b_depth - a_depth)
-                    + a_depth,
-                close,
-            ))
+            let depth = match draw.space {
+                Space::LogicalPoints => 0.,
+                Space::WorldMetres => {
+                    let along = crate::picking::span_world_parameter(camera, t, a_depth, b_depth);
+                    a_depth + along * (b_depth - a_depth)
+                }
+            };
+            Some((close.distance(point), depth, close))
         })
-        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)))
 }

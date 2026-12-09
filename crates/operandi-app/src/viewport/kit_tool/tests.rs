@@ -348,7 +348,8 @@ fn loom_coalesces_motion_preserves_release_and_times_out() {
 fn loom_overlay_paints_in_view_and_rejects_nonfinite_coordinates() {
     use operandi_kit_api::interaction::{DrawPrimitive, Space, ThemeRole};
 
-    let (camera, rect) = view();
+    let (mut camera, rect) = view();
+    camera.view = View::Perspective;
     let entries = vec![
         DrawPrimitive {
             space: Space::LogicalPoints,
@@ -358,6 +359,15 @@ fn loom_overlay_paints_in_view_and_rejects_nonfinite_coordinates() {
             primitive: Primitive::Line {
                 start: [0., 50., 0.],
                 end: [220., 50., 0.],
+            },
+        },
+        DrawPrimitive {
+            space: Space::LogicalPoints,
+            depth: Depth::Overlay,
+            role: ThemeRole::Handle,
+            handle: Some(HandleId(2)),
+            primitive: Primitive::Point {
+                position: [55., 50., 0.],
             },
         },
         DrawPrimitive {
@@ -371,7 +381,12 @@ fn loom_overlay_paints_in_view_and_rejects_nonfinite_coordinates() {
             },
         },
     ];
-    let overlay = KitDraw::validate(entries.clone(), &[HandleId(1)]).unwrap();
+    let handles = &[HandleId(1), HandleId(2)];
+    let overlay = KitDraw::validate(entries.clone(), handles).unwrap();
+    assert_eq!(
+        overlay.handle_at(&camera, rect, rect.min + egui::vec2(55., 50.), |_, _| true),
+        Some(HandleId(1))
+    );
     let ctx = egui::Context::default();
     let out = ctx.run(egui::RawInput::default(), |ctx| {
         overlay.paint(
@@ -391,7 +406,7 @@ fn loom_overlay_paints_in_view_and_rejects_nonfinite_coordinates() {
     malformed[0].primitive = Primitive::Point {
         position: [f64::NAN, 0., 0.],
     };
-    assert!(KitDraw::validate(malformed, &[HandleId(1)]).is_err());
+    assert!(KitDraw::validate(malformed, handles).is_err());
 }
 
 #[test]
