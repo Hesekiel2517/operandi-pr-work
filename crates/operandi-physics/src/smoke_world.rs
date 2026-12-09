@@ -16,10 +16,13 @@
 //! 7. the pressure projection makes the air incompressible
 //!    (`smoke_pressure.rs`).
 //!
-//! The velocity left at the end of a step is divergence-free. Everything
-//! runs on one thread in a fixed order, so the same input gives the same
-//! bits. A domain's whole state (the dense grids) goes into every solver
+//! Each step runs only in a box around the smoke (`smoke_window.rs`). The
+//! velocity left at the end of a step is divergence-free inside it.
+//! The heavy passes run on every core in fixed blocks, so the same input
+//! gives the same bits on any machine. A domain's whole state (the dense grids) goes into every solver
 //! checkpoint, so a resumed run gives exactly the frames of a straight one.
+
+use std::sync::Mutex;
 
 use rapier3d::math::{Pose as RPose, Vector};
 use rapier3d::parry::query::PointQuery;
@@ -35,8 +38,9 @@ use crate::results::FrameState;
 use crate::setup::{BodyId, IDENTITY_QUAT, Pose, SimSetup};
 use crate::shape_cache::ShapeCache;
 use crate::smoke::{MAX_SUBSTEPS, SmokeDesc, SmokeFrame, SmokeShape, SmokeSource};
-use crate::smoke_advect::{Dims, Velocity, advect};
+use crate::smoke_advect::{Dims, Velocity, advect, par_map};
 use crate::smoke_pressure::{Boundary, for_each_face, project};
+use crate::smoke_window::{MARGIN, Window, busy_range, cut_grid, paste_grid, still_outside, union};
 
 /// Density or fuel below this is nothing, so the active box stays tight.
 const AMOUNT_CUTOFF: f32 = 1.0e-5;
@@ -94,9 +98,23 @@ pub(crate) struct SmokeRun {
 
 pub(crate) struct SmokeWorld {
     pub(crate) runs: Vec<SmokeRun>,
+    /// Per domain, the box its last step worked in (`smoke_window.rs`);
+    /// `None` before the first step here (a fresh or a resumed run).
+    windows: Mutex<Vec<Option<Window>>>,
     colliders: Vec<SmokeCollider>,
     forces: ForceField,
     frame_seconds: f32,
+}
+
+/// Where in time a step ends: the bodies at the frames before and now,
+/// the frame, the share `t` of the way to it and the step's length `h`.
+#[derive(Clone, Copy)]
+struct Moment<'a> {
+    before: &'a FrameState,
+    now: &'a FrameState,
+    frame: i32,
+    t: f32,
+    h: f32,
 }
 
 /// Solid voxels and their velocity for one step.
@@ -137,6 +155,7 @@ impl SmokeWorld {
             })
             .collect::<Result<Vec<_>>>()?;
         Ok(Some(SmokeWorld {
+            windows: Mutex::new(vec![None; runs.len()]),
             runs,
             colliders,
             forces: ForceField::new(
@@ -182,13 +201,14 @@ impl SmokeWorld {
     /// Steps every domain from the frame before into `frame`. `before` and
     /// `now` are the bodies at those frames.
     pub fn step(&self, grids: &mut [SmokeGrid], before: &FrameState, now: &FrameState, frame: i32) {
-        for (run, grid) in self.runs.iter().zip(grids.iter_mut()) {
-            self.step_run(run, grid, before, now, frame);
+        for (index, (run, grid)) in self.runs.iter().zip(grids.iter_mut()).enumerate() {
+            self.step_run(index, run, grid, before, now, frame);
         }
     }
 
     fn step_run(
         &self,
+        index: usize,
         run: &SmokeRun,
         grid: &mut SmokeGrid,
         before: &FrameState,
@@ -198,54 +218,140 @@ impl SmokeWorld {
         let d = &run.d;
         let steps = steps_for(run, grid, self.frame_seconds);
         let h = self.frame_seconds / steps as f32;
+        let mut windows = match self.windows.lock() {
+            Ok(w) => w,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        let mut last = windows.get(index).copied().flatten();
+        for k in 0..steps {
+            let at = Moment {
+                before,
+                now,
+                frame,
+                t: (k + 1) as f32 / steps as f32,
+                h,
+            };
+            let window = self.window(run, grid, last.as_ref(), frame, at.t);
+            still_outside(d, last.as_ref(), &window, grid);
+            if window.is_whole(d) {
+                self.step_box(run, d, run.desc.closed_walls, grid, &at);
+            } else if window.cells() > 0 {
+                let wd = window.dims(d);
+                let mut part = cut_grid(d, &window, grid);
+                let closed = window.closed(d, run.desc.closed_walls);
+                self.step_box(run, &wd, closed, &mut part, &at);
+                paste_grid(d, &window, &part, grid);
+            }
+            last = Some(window);
+        }
+        if let Some(slot) = windows.get_mut(index) {
+            *slot = last;
+        }
+    }
+
+    /// The box domain `index`'s last step worked in.
+    #[cfg(test)]
+    pub(crate) fn last_window(&self, index: usize) -> Option<Window> {
+        let windows = match self.windows.lock() {
+            Ok(w) => w,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        windows.get(index).copied().flatten()
+    }
+
+    /// The box this step works in (see `smoke_window.rs`): around what
+    /// has anything in it (inside the box before, outside of which all is
+    /// empty) and the sources that are on. Empty when there's nothing.
+    fn window(
+        &self,
+        run: &SmokeRun,
+        grid: &SmokeGrid,
+        last: Option<&Window>,
+        frame: i32,
+        t: f32,
+    ) -> Window {
+        let d = &run.d;
+        let whole = Window::whole(d);
+        if run.desc.cfl <= 0.0 {
+            return whole;
+        }
+        let mut busy = busy_range(d, last.unwrap_or(&whole), grid);
+        for source in &run.desc.sources {
+            busy = union(busy, source_range(d, source, frame, t));
+        }
+        let Some((lo, hi)) = busy else {
+            return Window {
+                lo: [0; 3],
+                n: [0; 3],
+            };
+        };
+        let grow = MARGIN + run.desc.cfl.ceil() as usize;
+        Window::around(d, lo, hi, grow)
+    }
+
+    /// One step on grid `d` (the domain or a box of it) with walls
+    /// `closed`.
+    fn step_box(
+        &self,
+        run: &SmokeRun,
+        d: &Dims,
+        closed: [bool; 6],
+        grid: &mut SmokeGrid,
+        at: &Moment,
+    ) {
+        let Moment {
+            before,
+            now,
+            frame,
+            t,
+            h,
+        } = *at;
         let mut solids = Solids {
             solid: vec![false; d.cells()],
             velocity: vec![[0.0; 3]; d.cells()],
         };
-        for k in 0..steps {
-            let t = (k + 1) as f32 / steps as f32;
-            advect_grid(d, grid, h);
-            if run.desc.collide && !self.colliders.is_empty() {
-                mark_solids(&self.colliders, d, before, now, t, &mut solids);
-                for (c, _) in solids.solid.iter().enumerate().filter(|(_, s)| **s) {
-                    grid.density[c] = 0.0;
-                    grid.temperature[c] = 0.0;
-                    grid.fuel[c] = 0.0;
-                }
+        advect_grid(d, grid, h);
+        if run.desc.collide && !self.colliders.is_empty() {
+            mark_solids(&self.colliders, d, before, now, t, &mut solids);
+            for (c, _) in solids.solid.iter().enumerate().filter(|(_, s)| **s) {
+                grid.density[c] = 0.0;
+                grid.temperature[c] = 0.0;
+                grid.fuel[c] = 0.0;
             }
-            for source in &run.desc.sources {
-                emit(d, source, grid, &solids.solid, frame, t, h);
-            }
-            burn(run, grid, h);
-            fade(run, grid, h);
-            self.add_forces(run, grid, &solids.solid, frame, t, h);
-            let boundary = Boundary {
-                solid: &solids.solid,
-                solid_velocity: &solids.velocity,
-                closed: run.desc.closed_walls,
-                liquid: None,
-            };
-            project(
-                d,
-                [&mut grid.u, &mut grid.v, &mut grid.w],
-                &boundary,
-                run.desc.pressure_iterations,
-                run.desc.pressure_tolerance,
-            );
         }
+        for source in &run.desc.sources {
+            emit(d, source, grid, &solids.solid, frame, t, h);
+        }
+        burn(run, grid, h);
+        fade(run, grid, h);
+        self.add_forces(run, d, grid, &solids.solid, frame, t, h);
+        let boundary = Boundary {
+            solid: &solids.solid,
+            solid_velocity: &solids.velocity,
+            closed,
+            liquid: None,
+        };
+        project(
+            d,
+            [&mut grid.u, &mut grid.v, &mut grid.w],
+            &boundary,
+            run.desc.pressure_iterations,
+            run.desc.pressure_tolerance,
+        );
     }
 
     /// Buoyancy, vorticity confinement and the setup's forces.
+    #[allow(clippy::too_many_arguments)]
     fn add_forces(
         &self,
         run: &SmokeRun,
+        d: &Dims,
         grid: &mut SmokeGrid,
         solid: &[bool],
         frame: i32,
         t: f32,
         h: f32,
     ) {
-        let d = &run.d;
         let desc = &run.desc;
         let mut dv = vec![[0.0f32; 3]; d.cells()];
         for (c, change) in dv.iter_mut().enumerate() {
@@ -264,7 +370,7 @@ impl SmokeWorld {
             add_confinement(d, &centres, solid, desc.vorticity * d.dx * h, &mut dv);
         }
         if !self.forces.is_empty() {
-            self.add_field_forces(run, &centres, solid, frame, t, h, &mut dv);
+            self.add_field_forces(run, d, &centres, solid, frame, t, h, &mut dv);
         }
         // Each face gets the mean of the voxels on either side.
         let fields = [&mut grid.u, &mut grid.v, &mut grid.w];
@@ -286,6 +392,7 @@ impl SmokeWorld {
     fn add_field_forces(
         &self,
         run: &SmokeRun,
+        d: &Dims,
         centres: &[[f32; 3]],
         solid: &[bool],
         frame: i32,
@@ -293,7 +400,6 @@ impl SmokeWorld {
         h: f32,
         dv: &mut [[f32; 3]],
     ) {
-        let d = &run.d;
         let mass = AIR_DENSITY * d.dx * d.dx * d.dx;
         let mut cells = Vec::new();
         let mut probes = Vec::new();
@@ -547,6 +653,21 @@ fn covered(d: &Dims, shape: &SmokeShape, pose: &RPose) -> Vec<usize> {
     cells
 }
 
+/// The voxel ranges (`lo..hi`) a source fills at `t` through the step
+/// into `frame`; `None` when it is off or misses the domain.
+fn source_range(d: &Dims, s: &SmokeSource, frame: i32, t: f32) -> Option<([usize; 3], [usize; 3])> {
+    if frame < s.start || frame > s.end {
+        return None;
+    }
+    let cells = covered(d, &s.shape, &source_pose(s, frame, t));
+    let mut range: Option<([usize; 3], [usize; 3])> = None;
+    for c in cells {
+        let ijk = d.ijk(c);
+        range = union(range, Some((ijk, ijk.map(|v| v + 1))));
+    }
+    range
+}
+
 /// Hot enough fuel burns into heat, smoke and flame.
 fn burn(run: &SmokeRun, grid: &mut SmokeGrid, h: f32) {
     let Some(fire) = run.desc.fire else {
@@ -592,22 +713,16 @@ fn fade(run: &SmokeRun, grid: &mut SmokeGrid, h: f32) {
 /// The velocity at each voxel's centre: the mean of its two faces per axis.
 pub(crate) fn cell_velocities(d: &Dims, grid: &SmokeGrid) -> Vec<[f32; 3]> {
     let n = d.n;
-    let mut out = vec![[0.0f32; 3]; d.cells()];
-    for k in 0..n[2] {
-        for j in 0..n[1] {
-            for i in 0..n[0] {
-                let c = d.cell(i, j, k);
-                let u = i + (n[0] + 1) * (j + n[1] * k);
-                let v = i + n[0] * (j + (n[1] + 1) * k);
-                out[c] = [
-                    0.5 * (grid.u[u] + grid.u[u + 1]),
-                    0.5 * (grid.v[v] + grid.v[v + n[0]]),
-                    0.5 * (grid.w[c] + grid.w[c + n[0] * n[1]]),
-                ];
-            }
-        }
-    }
-    out
+    par_map(d.cells(), |c| {
+        let [i, j, k] = d.ijk(c);
+        let u = i + (n[0] + 1) * (j + n[1] * k);
+        let v = i + n[0] * (j + (n[1] + 1) * k);
+        [
+            0.5 * (grid.u[u] + grid.u[u + 1]),
+            0.5 * (grid.v[v] + grid.v[v + n[0]]),
+            0.5 * (grid.w[c] + grid.w[c + n[0] * n[1]]),
+        ]
+    })
 }
 
 /// The change of `get` along `axis` at voxel `(i, j, k)` per metre, by
@@ -634,45 +749,41 @@ fn add_confinement(
     scale: f32,
     dv: &mut [[f32; 3]],
 ) {
-    let n = d.n;
-    let mut curl = vec![[0.0f32; 3]; d.cells()];
-    for k in 0..n[2] {
-        for j in 0..n[1] {
-            for i in 0..n[0] {
-                let ijk = [i, j, k];
-                let g = |axis: usize, comp: usize| {
-                    gradient_along(d, ijk, axis, &|c: usize| centres[c][comp])
-                };
-                curl[d.cell(i, j, k)] = [g(1, 2) - g(2, 1), g(2, 0) - g(0, 2), g(0, 1) - g(1, 0)];
-            }
-        }
-    }
+    // Each voxel's curl and push depend only on the fields before, so
+    // they are worked out in parallel (`par_map` keeps the bits the same
+    // on any thread count).
+    let curl = par_map(d.cells(), |c| {
+        let ijk = d.ijk(c);
+        let g =
+            |axis: usize, comp: usize| gradient_along(d, ijk, axis, &|c: usize| centres[c][comp]);
+        [g(1, 2) - g(2, 1), g(2, 0) - g(0, 2), g(0, 1) - g(1, 0)]
+    });
     let size: Vec<f32> = curl
         .iter()
         .map(|w| (w[0] * w[0] + w[1] * w[1] + w[2] * w[2]).sqrt())
         .collect();
-    for k in 0..n[2] {
-        for j in 0..n[1] {
-            for i in 0..n[0] {
-                let c = d.cell(i, j, k);
-                if solid[c] {
-                    continue;
-                }
-                let grad = [0, 1, 2].map(|a| gradient_along(d, [i, j, k], a, &|c| size[c]));
-                let len = (grad[0] * grad[0] + grad[1] * grad[1] + grad[2] * grad[2]).sqrt();
-                if len <= TINY {
-                    continue;
-                }
-                let nn = grad.map(|g| g / len);
-                let w = curl[c];
-                let push = [
-                    nn[1] * w[2] - nn[2] * w[1],
-                    nn[2] * w[0] - nn[0] * w[2],
-                    nn[0] * w[1] - nn[1] * w[0],
-                ];
-                for a in 0..3 {
-                    dv[c][a] += scale * push[a];
-                }
+    let pushes = par_map(d.cells(), |c| {
+        if solid[c] {
+            return None;
+        }
+        let ijk = d.ijk(c);
+        let grad = [0, 1, 2].map(|a| gradient_along(d, ijk, a, &|c| size[c]));
+        let len = (grad[0] * grad[0] + grad[1] * grad[1] + grad[2] * grad[2]).sqrt();
+        if len <= TINY {
+            return None;
+        }
+        let nn = grad.map(|g| g / len);
+        let w = curl[c];
+        Some([
+            nn[1] * w[2] - nn[2] * w[1],
+            nn[2] * w[0] - nn[0] * w[2],
+            nn[0] * w[1] - nn[1] * w[0],
+        ])
+    });
+    for (change, push) in dv.iter_mut().zip(pushes) {
+        if let Some(push) = push {
+            for a in 0..3 {
+                change[a] += scale * push[a];
             }
         }
     }

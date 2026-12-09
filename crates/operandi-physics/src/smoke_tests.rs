@@ -9,7 +9,8 @@ use crate::opsim_tests::scratch;
 use crate::results::BodyState;
 use crate::shape_cache::ShapeCache;
 use crate::smoke_advect::Dims;
-use crate::smoke_pressure::outflow;
+use crate::smoke_multigrid::Multigrid;
+use crate::smoke_pressure::{Boundary, outflow, project};
 use crate::smoke_world::{SmokeGrid, SmokeWorld};
 use crate::test_scenes::*;
 use crate::*;
@@ -197,7 +198,14 @@ fn projected_velocity_is_divergence_free() {
         .collect();
     assert!(solid.iter().any(|&s| s));
     let flow = outflow(&d, [&g.u, &g.v, &g.w], &solid);
-    let worst = flow.iter().fold(0.0f32, |m, v| m.max(v.abs()));
+    // The last step worked in a box around the smoke (smoke_window.rs):
+    // its air is divergence-free; air leaving it through its open walls
+    // is gone.
+    let window = world.last_window(0).unwrap();
+    assert!(window.cells() > 0);
+    let worst = (0..d.cells())
+        .filter(|&c| window.holds(d.ijk(c)))
+        .fold(0.0f32, |m, c| m.max(flow[c].abs()));
     assert!(worst < 1.0e-3 * fastest, "{worst} against {fastest}");
 }
 
@@ -374,6 +382,185 @@ fn saved_and_resumed_runs_match_a_straight_run() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// A cheap, fixed sequence of numbers in -1..1 for test fields.
+fn noise(count: usize, seed: u64) -> Vec<f32> {
+    let mut x = seed;
+    (0..count)
+        .map(|_| {
+            x = x
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            ((x >> 40) as f32 / (1u64 << 24) as f32) * 2.0 - 1.0
+        })
+        .collect()
+}
+
+/// Projects a random velocity on an `n`³ grid with a solid block in the
+/// middle and a closed floor; returns the iterations and the worst
+/// leftover outflow against the fastest air.
+fn project_noise(n: usize, closed: [bool; 6]) -> (u32, f32) {
+    let d = Dims {
+        n: [n; 3],
+        dx: 1.0 / n as f32,
+        origin: [0.0; 3],
+    };
+    let faces = |a: usize| d.face_size(a).iter().product::<usize>();
+    let (mut u, mut v, mut w) = (noise(faces(0), 1), noise(faces(1), 2), noise(faces(2), 3));
+    let solid: Vec<bool> = (0..d.cells())
+        .map(|c| d.ijk(c).iter().all(|&i| i >= n / 3 && i < n / 2))
+        .collect();
+    let still = vec![[0.0f32; 3]; d.cells()];
+    let boundary = Boundary {
+        solid: &solid,
+        solid_velocity: &still,
+        closed,
+        liquid: None,
+    };
+    let taken = project(&d, [&mut u, &mut v, &mut w], &boundary, 500, 1.0e-6);
+    let fastest = [&u, &v, &w]
+        .iter()
+        .flat_map(|f| f.iter())
+        .fold(0.0f32, |m, x| m.max(x.abs()));
+    let flow = outflow(&d, [&u, &v, &w], &solid);
+    let worst = flow.iter().fold(0.0f32, |m, x| m.max(x.abs()));
+    (taken, worst / fastest)
+}
+
+#[test]
+fn the_pressure_solve_needs_few_iterations_on_any_grid() {
+    // Open walls but the floor, and a closed box (pressure free up to a
+    // constant): multigrid-preconditioned CG converges in a handful of
+    // iterations, and twice the voxels per side hardly adds any.
+    for closed in [[false, false, true, false, false, false], [true; 6]] {
+        let (small, small_left) = project_noise(12, closed);
+        let (big, big_left) = project_noise(24, closed);
+        assert!(
+            small_left < 1.0e-4 && big_left < 1.0e-4,
+            "{small_left} {big_left}"
+        );
+        assert!(small <= 25 && big <= 25, "{small} and {big} iterations");
+        assert!(big <= small + 6, "{small} then {big} iterations");
+    }
+}
+
+#[test]
+fn the_multigrid_preconditioner_is_symmetric_and_positive() {
+    // CG needs M⁻¹ symmetric positive: xᵀ M⁻¹ y = yᵀ M⁻¹ x and xᵀ M⁻¹ x > 0.
+    let n = 10usize;
+    let cells = n * n * n;
+    let rows: Vec<[f32; 4]> = (0..cells)
+        .map(|c| {
+            let ijk = [c % n, (c / n) % n, c / (n * n)];
+            let link = |a: usize| if ijk[a] + 1 < n { 1.0 } else { 0.0 };
+            // A Dirichlet wall at y = 0 keeps the matrix definite.
+            let diag = (0..3)
+                .map(|a| f32::from(ijk[a] > 0) + f32::from(ijk[a] + 1 < n))
+                .sum::<f32>()
+                + f32::from(ijk[1] == 0);
+            [diag, link(0), link(1), link(2)]
+        })
+        .collect();
+    let mut mg = Multigrid::new([n; 3], rows);
+    let x: Vec<f64> = noise(cells, 7).into_iter().map(f64::from).collect();
+    let y: Vec<f64> = noise(cells, 8).into_iter().map(f64::from).collect();
+    let (mut mx, mut my) = (vec![0.0; cells], vec![0.0; cells]);
+    mg.apply(&x, &mut mx);
+    mg.apply(&y, &mut my);
+    let dot = |a: &[f64], b: &[f64]| a.iter().zip(b).map(|(a, b)| a * b).sum::<f64>();
+    let (xy, yx) = (dot(&x, &my), dot(&y, &mx));
+    // The cycle runs in f32.
+    assert!(
+        (xy - yx).abs() <= 1.0e-4 * xy.abs().max(yx.abs()),
+        "{xy} {yx}"
+    );
+    assert!(dot(&x, &mx) > 0.0 && dot(&y, &my) > 0.0);
+}
+
+/// A small fire low in a 4 × 3 × 4 m domain.
+fn small_fire_big_domain() -> SimSetup {
+    let mut source = hot_source();
+    source.fuel = 3.0;
+    let mut desc = domain(source);
+    desc.domain_min = [-2.0, 0.0, -2.0];
+    desc.domain_max = [2.0, 3.0, 2.0];
+    desc.voxel_size = 0.1;
+    desc.fire = Some(FireSettings::default());
+    let mut setup = scene(desc, 12);
+    setup.settings.checkpoint_interval = 4;
+    setup
+}
+
+#[test]
+fn a_small_plume_in_a_big_domain_works_in_a_box_around_it() {
+    let setup = small_fire_big_domain();
+    let (world, grids) = step_world(&setup, 12);
+    let d = world.runs[0].d;
+    let window = world.last_window(0).unwrap();
+    assert!(
+        window.cells() * 3 < d.cells(),
+        "{:?} of {:?}",
+        window.n,
+        d.n
+    );
+    // Nothing outside the box: no smoke, no moving air.
+    let g = &grids[0];
+    for c in (0..d.cells()).filter(|&c| !window.holds(d.ijk(c))) {
+        assert_eq!(g.density[c], 0.0);
+        assert_eq!(g.temperature[c], 0.0);
+    }
+    for (axis, field) in [&g.u, &g.v, &g.w].into_iter().enumerate() {
+        let size = d.face_size(axis);
+        for (f, &value) in field.iter().enumerate() {
+            let ijk = [
+                f % size[0],
+                (f / size[0]) % size[1],
+                f / (size[0] * size[1]),
+            ];
+            let mut inside = ijk;
+            inside[axis] = inside[axis].min(d.n[axis] - 1);
+            let on_box = window.holds(inside)
+                || (ijk[axis] > 0 && {
+                    let mut below = ijk;
+                    below[axis] -= 1;
+                    window.holds(below)
+                });
+            if !on_box {
+                assert_eq!(value, 0.0, "face {ijk:?} across {axis}");
+            }
+        }
+    }
+    // And the plume still rises.
+    let sim = run(small_fire_big_domain(), 12);
+    let f = smoke(&sim, 12);
+    assert!(centroid(&f)[1] > 0.4, "{:?}", centroid(&f));
+}
+
+#[test]
+fn a_boxed_plume_resumes_bit_for_bit() {
+    let straight = run(small_fire_big_domain(), 12);
+    let dir = scratch("smoke-window-resume");
+    let path = dir.join("smoke.opsim");
+    let first = run(small_fire_big_domain(), 7);
+    first.save(&path, 1).unwrap();
+    let mut loaded = Simulation::load(&path, 1, small_fire_big_domain()).unwrap();
+    loaded
+        .advance_to(12, &AtomicBool::new(false), |_| {})
+        .unwrap();
+    assert_eq!(bytes(&loaded, 1..=12), bytes(&straight, 1..=12));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn smoke_is_the_same_on_one_thread() {
+    let many = run(busy(), 6);
+    let pool = rayon::ThreadPoolBuilder::new()
+        .num_threads(1)
+        .build()
+        .unwrap();
+    let one = pool.install(|| run(busy(), 6));
+    assert_eq!(bytes(&one, 1..=6), bytes(&many, 1..=6));
+}
+
 /// Per-frame cost on bigger grids. Opt-in:
 /// `cargo test --release -p operandi-physics smoke_speed_probe -- --ignored --nocapture`
 #[test]
@@ -397,6 +584,42 @@ fn smoke_speed_probe() {
             "{n}³: {ms:.1} ms a frame; active box {:?}, {} voxels",
             f.active_dims(),
             f.active_len()
+        );
+    }
+}
+
+/// A small fire in a tall, wide domain: what a user sets up when they
+/// want room for the plume. Opt-in:
+/// `cargo test --release -p operandi-physics smoke_big_domain_probe -- --ignored --nocapture`
+#[test]
+#[ignore = "timing probe; run with --release --ignored"]
+fn smoke_big_domain_probe() {
+    // OPERANDI_SMOKE_PROBE="64:24" runs one size for that many frames.
+    let only = std::env::var("OPERANDI_SMOKE_PROBE").ok();
+    let runs: Vec<(u32, i32)> = match only.as_deref().and_then(|s| s.split_once(':')) {
+        Some((n, f)) => vec![(n.parse().unwrap(), f.parse().unwrap())],
+        None => vec![(32, 48), (64, 48)],
+    };
+    for (n, frames) in runs {
+        let mut source = hot_source();
+        source.fuel = 3.0;
+        let mut desc = domain(source);
+        desc.domain_min = [-1.0, 0.0, -1.0];
+        desc.domain_max = [1.0, 3.0, 1.0];
+        desc.voxel_size = 1.0 / n as f32;
+        desc.fire = Some(FireSettings::default());
+        let setup = scene(desc, frames);
+        let mut sim = Simulation::new(setup).unwrap();
+        let t = std::time::Instant::now();
+        sim.advance_to(frames, &AtomicBool::new(false), |_| {})
+            .unwrap();
+        let ms = t.elapsed().as_secs_f64() * 1000.0 / f64::from(frames - 1);
+        let f = smoke(&sim, frames);
+        let c = centroid(&f);
+        println!(
+            "{n} per m, domain {:?}: {ms:.1} ms a frame; active box {:?}, centroid {c:?}",
+            f.dims,
+            f.active_dims(),
         );
     }
 }

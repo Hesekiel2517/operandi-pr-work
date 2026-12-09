@@ -5,6 +5,13 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
+- Smoke and fire simulate much faster: the solver now works only in a box
+  around the smoke that grows as it spreads, the air's pressure is solved
+  with multigrid, and every step uses all cores. A small fire in a big
+  domain went from 26.6 s to 0.95 s a frame in our test; smoke filling
+  its whole domain is about twice as fast. Results look the same but
+  are not bit for bit the old ones; a cache already made keeps its
+  frames until you simulate again.
 - Properties presets: Presets, One Tab and All Tabs menus at the top of
   the Properties panel save the settings of the tab on show, or of every
   (or chosen) tab, for the kind of thing selected (mesh, light, camera,

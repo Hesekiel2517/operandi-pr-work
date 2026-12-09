@@ -13,7 +13,7 @@
 //! 4. gravity and the setup's forces change the velocity;
 //! 5. the pressure projection makes the liquid incompressible, with zero
 //!    pressure in the air (the free surface) and the bodies' velocity at
-//!    their faces (`smoke_pressure.rs`, MIC(0) conjugate gradients);
+//!    their faces (`smoke_pressure.rs`, multigrid-preconditioned CG);
 //! 6. the new velocity is extended into the air again;
 //! 7. each particle takes the grid's change since the copy (FLIP) blended
 //!    with the grid's velocity (PIC) by `flip_ratio`, and moves through
