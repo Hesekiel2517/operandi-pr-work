@@ -355,11 +355,7 @@ fn bevel_draft(
     check_amounts(shift, inset, p)?;
     let samples = ring_samples(p, profile, placer)?;
     let divisions = samples.len() as u32;
-    if weights.is_some_and(|w| {
-        w.len() != source.vertices.len() || w.iter().any(|v| !v.is_finite() || *v < 0. || *v > 1.)
-    }) {
-        return Err("Bevel spatial weights must be finite source-point weights in 0..1".into());
-    }
+    check_weights(source, weights)?;
     // GitHub #85: grouped, a whole closed surface is one region with no
     // border; its points only shift (the box grows in every direction).
     let regions = source.polygon_regions_allowing_closed(selected, grouped)?;
@@ -496,6 +492,16 @@ fn bevel_draft(
         selected: descendants,
         validation_error,
     })
+}
+
+/// A falloff's weights must be one per source point, each in 0..1.
+fn check_weights(source: &Mesh, weights: Option<&[f64]>) -> Result<()> {
+    if weights.is_some_and(|w| {
+        w.len() != source.vertices.len() || w.iter().any(|v| !v.is_finite() || *v < 0. || *v > 1.)
+    }) {
+        return Err("Bevel spatial weights must be finite source-point weights in 0..1".into());
+    }
+    Ok(())
 }
 
 /// `BevelAsk::is_selected` and, when `outside` is asked for,
