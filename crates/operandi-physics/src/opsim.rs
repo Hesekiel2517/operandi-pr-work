@@ -10,10 +10,16 @@ use std::io::Read;
 use std::path::Path;
 
 use crate::cache::{CachedFrame, SimCache};
+use crate::cloth::ClothFrame;
+use crate::constraint::ConstraintId;
 use crate::error::{PhysicsError, Result};
+use crate::flip::FlipFrame;
+use crate::mpm::MpmFrame;
+use crate::particles::ParticleFrame;
 use crate::results::{BodyState, Contact, FrameState};
 use crate::setup::{BodyId, FrameRate, Pose, SimSetup, Velocity};
 use crate::simulation::Simulation;
+use crate::smoke::SmokeFrame;
 use crate::solver::{ComputePath, SolvedFrame};
 
 /// Catches text-mode mangling (the CR LF) and `type`-ing the file (the ^Z).
@@ -30,6 +36,31 @@ const TAG_CHECKPOINT: [u8; 4] = *b"CHKP";
 /// Which path made the frames: a byte (0 CPU, 1 GPU), then for a GPU the
 /// device and driver names. A file without it was made on the CPU.
 const TAG_MADE_BY: [u8; 4] = *b"MADE";
+/// Which constraints are broken at which frames (stage 2); only written
+/// when one is.
+const TAG_BROKEN: [u8; 4] = *b"BRKN";
+/// Every frame's particles (stage 4): a format byte, then the frames and
+/// their systems in postcard form; only written when there are particles.
+const TAG_PARTICLES: [u8; 4] = *b"PRTC";
+/// Every frame's FLIP liquid particles (stage 10), laid out like the
+/// particles; only written when there is liquid. They are the liquid's
+/// whole state, so a resume needs nothing else.
+const TAG_FLIPS: [u8; 4] = *b"FLIP";
+const FLIPS_FORMAT: u8 = 1;
+const PARTICLES_FORMAT: u8 = 1;
+/// Every frame's cloth (stage 6), laid out like the particles; only
+/// written when there is cloth.
+const TAG_CLOTHS: [u8; 4] = *b"CLTH";
+const CLOTHS_FORMAT: u8 = 1;
+/// Every frame's material points (stage 8), laid out like the particles;
+/// only written when there are material bodies.
+const TAG_MPMS: [u8; 4] = *b"MPMS";
+const MPMS_FORMAT: u8 = 1;
+/// Every frame's smoke voxels (stage 9), laid out like the particles;
+/// only written when there is smoke. The smoke's full state (velocity
+/// included) rides in the checkpoints.
+const TAG_SMOKES: [u8; 4] = *b"SMOK";
+const SMOKES_FORMAT: u8 = 1;
 const PATH_CPU: u8 = 0;
 const PATH_GPU: u8 = 1;
 const CODEC_STORED: u8 = 0;
@@ -148,9 +179,41 @@ fn write_block(out: &mut Vec<u8>, key: u64, sim: &Simulation) -> Result<()> {
     put_i32(out, s.frame_end);
     put_u32(out, s.frame_rate.num);
     put_u32(out, s.frame_rate.den);
-    put_u32(out, 2 + sim.cache.checkpoints.len() as u32);
+    let broken = encode_broken(&sim.cache);
+    let particles = encode_particles(&sim.cache)?;
+    let cloths = encode_cloths(&sim.cache)?;
+    let flips = encode_flips(&sim.cache)?;
+    let mpms = encode_mpms(&sim.cache)?;
+    let smokes = encode_smokes(&sim.cache)?;
+    let chunks = 2
+        + u32::from(broken.is_some())
+        + u32::from(particles.is_some())
+        + u32::from(cloths.is_some())
+        + u32::from(flips.is_some())
+        + u32::from(mpms.is_some())
+        + u32::from(smokes.is_some())
+        + sim.cache.checkpoints.len() as u32;
+    put_u32(out, chunks);
     put_chunk(out, TAG_MADE_BY, &encode_made_by(&sim.compute_path()))?;
     put_chunk(out, TAG_FRAMES, &encode_frames(&sim.cache))?;
+    if let Some(raw) = broken {
+        put_chunk(out, TAG_BROKEN, &raw)?;
+    }
+    if let Some(raw) = particles {
+        put_chunk(out, TAG_PARTICLES, &raw)?;
+    }
+    if let Some(raw) = cloths {
+        put_chunk(out, TAG_CLOTHS, &raw)?;
+    }
+    if let Some(raw) = flips {
+        put_chunk(out, TAG_FLIPS, &raw)?;
+    }
+    if let Some(raw) = mpms {
+        put_chunk(out, TAG_MPMS, &raw)?;
+    }
+    if let Some(raw) = smokes {
+        put_chunk(out, TAG_SMOKES, &raw)?;
+    }
     for (&frame, snapshot) in &sim.cache.checkpoints {
         let mut raw = Vec::with_capacity(snapshot.len() + 4);
         put_i32(&mut raw, frame);
@@ -174,11 +237,23 @@ fn read_block(r: &mut Reader) -> Result<SolverBlock> {
     };
     let mut cache = SimCache::default();
     let mut made_by = ComputePath::Cpu;
+    let mut broken = None;
+    let mut particles = None;
+    let mut cloths = None;
+    let mut flips = None;
+    let mut mpms = None;
+    let mut smokes = None;
     for _ in 0..r.u32()? {
         let (tag, raw) = read_chunk(r)?;
         match tag {
             TAG_MADE_BY => made_by = decode_made_by(&raw)?,
             TAG_FRAMES => decode_frames(&raw, &mut cache)?,
+            TAG_BROKEN => broken = Some(raw),
+            TAG_PARTICLES => particles = Some(raw),
+            TAG_CLOTHS => cloths = Some(raw),
+            TAG_FLIPS => flips = Some(raw),
+            TAG_MPMS => mpms = Some(raw),
+            TAG_SMOKES => smokes = Some(raw),
             TAG_CHECKPOINT => {
                 let mut c = Reader::new(&raw);
                 let frame = c.i32()?;
@@ -186,6 +261,25 @@ fn read_block(r: &mut Reader) -> Result<SolverBlock> {
             }
             _ => {} // a later kind of chunk
         }
+    }
+    // The broken lists belong to frames, so they go on once all are read.
+    if let Some(raw) = broken {
+        decode_broken(&raw, &mut cache)?;
+    }
+    if let Some(raw) = particles {
+        decode_particles(&raw, &mut cache)?;
+    }
+    if let Some(raw) = cloths {
+        decode_cloths(&raw, &mut cache)?;
+    }
+    if let Some(raw) = flips {
+        decode_flips(&raw, &mut cache)?;
+    }
+    if let Some(raw) = mpms {
+        decode_mpms(&raw, &mut cache)?;
+    }
+    if let Some(raw) = smokes {
+        decode_smokes(&raw, &mut cache)?;
     }
     Ok(SolverBlock {
         key,
@@ -312,10 +406,247 @@ fn decode_frames(raw: &[u8], cache: &mut SimCache) -> Result<()> {
             .map(|_| read_contact(&mut r))
             .collect::<Result<Vec<_>>>()?;
         let solved = SolvedFrame {
-            state: FrameState { frame, bodies },
+            state: FrameState {
+                frame,
+                bodies,
+                broken: Vec::new(),
+                flips: Vec::new(),
+                particles: Vec::new(),
+                cloths: Vec::new(),
+                mpms: Vec::new(),
+                smokes: Vec::new(),
+            },
             contacts,
         };
         cache.frames.insert(frame, CachedFrame { solved, stale });
+    }
+    Ok(())
+}
+
+/// Per frame with broken constraints: frame `i32`, count `u32`, ids `u64`.
+fn encode_broken(cache: &SimCache) -> Option<Vec<u8>> {
+    let frames: Vec<(&i32, &CachedFrame)> = cache
+        .frames
+        .iter()
+        .filter(|(_, f)| !f.solved.state.broken.is_empty())
+        .collect();
+    if frames.is_empty() {
+        return None;
+    }
+    let mut out = Vec::new();
+    put_u32(&mut out, frames.len() as u32);
+    for (&frame, cached) in frames {
+        let broken = &cached.solved.state.broken;
+        put_i32(&mut out, frame);
+        put_u32(&mut out, broken.len() as u32);
+        for id in broken {
+            put_u64(&mut out, id.0);
+        }
+    }
+    Some(out)
+}
+
+fn decode_broken(raw: &[u8], cache: &mut SimCache) -> Result<()> {
+    let mut r = Reader::new(raw);
+    for _ in 0..r.u32()? {
+        let frame = r.i32()?;
+        let ids = (0..r.u32()?)
+            .map(|_| r.u64().map(ConstraintId))
+            .collect::<Result<Vec<_>>>()?;
+        if let Some(cached) = cache.frames.get_mut(&frame) {
+            cached.solved.state.broken = ids;
+        }
+    }
+    Ok(())
+}
+
+/// Frames with particles: `(frame, systems)` pairs, after a format byte.
+fn encode_particles(cache: &SimCache) -> Result<Option<Vec<u8>>> {
+    let frames: Vec<(i32, &Vec<ParticleFrame>)> = cache
+        .frames
+        .iter()
+        .filter(|(_, f)| !f.solved.state.particles.is_empty())
+        .map(|(&frame, f)| (frame, &f.solved.state.particles))
+        .collect();
+    if frames.is_empty() {
+        return Ok(None);
+    }
+    let mut out = vec![PARTICLES_FORMAT];
+    let body = postcard::to_stdvec(&frames)
+        .map_err(|e| PhysicsError::Format(format!("particles: {e}")))?;
+    out.extend_from_slice(&body);
+    Ok(Some(out))
+}
+
+fn decode_particles(raw: &[u8], cache: &mut SimCache) -> Result<()> {
+    let Some((&format, body)) = raw.split_first() else {
+        return format_error("empty particle chunk");
+    };
+    if format != PARTICLES_FORMAT {
+        return Ok(()); // a later format: the frames come in without particles
+    }
+    let frames: Vec<(i32, Vec<ParticleFrame>)> =
+        postcard::from_bytes(body).map_err(|e| PhysicsError::Format(format!("particles: {e}")))?;
+    for (frame, systems) in frames {
+        if systems.iter().any(|s| !s.is_consistent()) {
+            return format_error("a particle frame's lists differ in length");
+        }
+        if let Some(cached) = cache.frames.get_mut(&frame) {
+            cached.solved.state.particles = systems;
+        }
+    }
+    Ok(())
+}
+
+/// Frames with cloth: `(frame, cloths)` pairs, after a format byte.
+fn encode_cloths(cache: &SimCache) -> Result<Option<Vec<u8>>> {
+    let frames: Vec<(i32, &Vec<ClothFrame>)> = cache
+        .frames
+        .iter()
+        .filter(|(_, f)| !f.solved.state.cloths.is_empty())
+        .map(|(&frame, f)| (frame, &f.solved.state.cloths))
+        .collect();
+    if frames.is_empty() {
+        return Ok(None);
+    }
+    let mut out = vec![CLOTHS_FORMAT];
+    let body =
+        postcard::to_stdvec(&frames).map_err(|e| PhysicsError::Format(format!("cloth: {e}")))?;
+    out.extend_from_slice(&body);
+    Ok(Some(out))
+}
+
+fn decode_cloths(raw: &[u8], cache: &mut SimCache) -> Result<()> {
+    let Some((&format, body)) = raw.split_first() else {
+        return format_error("empty cloth chunk");
+    };
+    if format != CLOTHS_FORMAT {
+        return Ok(()); // a later format: the frames come in without cloth
+    }
+    let frames: Vec<(i32, Vec<ClothFrame>)> =
+        postcard::from_bytes(body).map_err(|e| PhysicsError::Format(format!("cloth: {e}")))?;
+    for (frame, cloths) in frames {
+        if cloths.iter().any(|c| !c.is_consistent()) {
+            return format_error("a cloth frame's lists differ in length");
+        }
+        if let Some(cached) = cache.frames.get_mut(&frame) {
+            cached.solved.state.cloths = cloths;
+        }
+    }
+    Ok(())
+}
+
+/// Frames with liquid: `(frame, domains)` pairs, after a format byte.
+fn encode_flips(cache: &SimCache) -> Result<Option<Vec<u8>>> {
+    let frames: Vec<(i32, &Vec<FlipFrame>)> = cache
+        .frames
+        .iter()
+        .filter(|(_, f)| !f.solved.state.flips.is_empty())
+        .map(|(&frame, f)| (frame, &f.solved.state.flips))
+        .collect();
+    if frames.is_empty() {
+        return Ok(None);
+    }
+    let mut out = vec![FLIPS_FORMAT];
+    let body =
+        postcard::to_stdvec(&frames).map_err(|e| PhysicsError::Format(format!("liquid: {e}")))?;
+    out.extend_from_slice(&body);
+    Ok(Some(out))
+}
+
+fn decode_flips(raw: &[u8], cache: &mut SimCache) -> Result<()> {
+    let Some((&format, body)) = raw.split_first() else {
+        return format_error("empty liquid chunk");
+    };
+    if format != FLIPS_FORMAT {
+        return Ok(()); // a later format: the frames come in without liquid
+    }
+    let frames: Vec<(i32, Vec<FlipFrame>)> =
+        postcard::from_bytes(body).map_err(|e| PhysicsError::Format(format!("liquid: {e}")))?;
+    for (frame, flips) in frames {
+        if flips.iter().any(|f| !f.is_consistent()) {
+            return format_error("a liquid frame's lists differ in length");
+        }
+        if let Some(cached) = cache.frames.get_mut(&frame) {
+            cached.solved.state.flips = flips;
+        }
+    }
+    Ok(())
+}
+
+/// Frames with material points: `(frame, bodies)` pairs, after a format
+/// byte.
+fn encode_mpms(cache: &SimCache) -> Result<Option<Vec<u8>>> {
+    let frames: Vec<(i32, &Vec<MpmFrame>)> = cache
+        .frames
+        .iter()
+        .filter(|(_, f)| !f.solved.state.mpms.is_empty())
+        .map(|(&frame, f)| (frame, &f.solved.state.mpms))
+        .collect();
+    if frames.is_empty() {
+        return Ok(None);
+    }
+    let mut out = vec![MPMS_FORMAT];
+    let body = postcard::to_stdvec(&frames)
+        .map_err(|e| PhysicsError::Format(format!("material points: {e}")))?;
+    out.extend_from_slice(&body);
+    Ok(Some(out))
+}
+
+fn decode_mpms(raw: &[u8], cache: &mut SimCache) -> Result<()> {
+    let Some((&format, body)) = raw.split_first() else {
+        return format_error("empty material point chunk");
+    };
+    if format != MPMS_FORMAT {
+        return Ok(()); // a later format: the frames come in without them
+    }
+    let frames: Vec<(i32, Vec<MpmFrame>)> = postcard::from_bytes(body)
+        .map_err(|e| PhysicsError::Format(format!("material points: {e}")))?;
+    for (frame, mpms) in frames {
+        if mpms.iter().any(|m| !m.is_consistent()) {
+            return format_error("a material point frame's lists differ in length");
+        }
+        if let Some(cached) = cache.frames.get_mut(&frame) {
+            cached.solved.state.mpms = mpms;
+        }
+    }
+    Ok(())
+}
+
+/// Frames with smoke: `(frame, domains)` pairs, after a format byte.
+fn encode_smokes(cache: &SimCache) -> Result<Option<Vec<u8>>> {
+    let frames: Vec<(i32, &Vec<SmokeFrame>)> = cache
+        .frames
+        .iter()
+        .filter(|(_, f)| !f.solved.state.smokes.is_empty())
+        .map(|(&frame, f)| (frame, &f.solved.state.smokes))
+        .collect();
+    if frames.is_empty() {
+        return Ok(None);
+    }
+    let mut out = vec![SMOKES_FORMAT];
+    let body =
+        postcard::to_stdvec(&frames).map_err(|e| PhysicsError::Format(format!("smoke: {e}")))?;
+    out.extend_from_slice(&body);
+    Ok(Some(out))
+}
+
+fn decode_smokes(raw: &[u8], cache: &mut SimCache) -> Result<()> {
+    let Some((&format, body)) = raw.split_first() else {
+        return format_error("empty smoke chunk");
+    };
+    if format != SMOKES_FORMAT {
+        return Ok(()); // a later format: the frames come in without smoke
+    }
+    let frames: Vec<(i32, Vec<SmokeFrame>)> =
+        postcard::from_bytes(body).map_err(|e| PhysicsError::Format(format!("smoke: {e}")))?;
+    for (frame, smokes) in frames {
+        if smokes.iter().any(|s| !s.is_consistent()) {
+            return format_error("a smoke frame's channels don't fit its box");
+        }
+        if let Some(cached) = cache.frames.get_mut(&frame) {
+            cached.solved.state.smokes = smokes;
+        }
     }
     Ok(())
 }

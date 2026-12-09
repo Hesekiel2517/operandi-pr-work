@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "id": "menu.animate.dynamics.shatter",
+  "label": "Shatter Preset",
+  "style": "menu",
+  "controls": [
+    { "command": "operandi.physics.shatter preset:glass", "label": "Glass" },
+    { "command": "operandi.physics.shatter preset:ceramic", "label": "Ceramic" },
+    { "command": "operandi.physics.shatter preset:ice", "label": "Ice" },
+    { "command": "operandi.physics.shatter preset:concrete", "label": "Concrete" },
+    { "command": "operandi.physics.shatter preset:stone", "label": "Stone" }
+  ]
+}

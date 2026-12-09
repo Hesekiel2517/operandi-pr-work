@@ -134,10 +134,10 @@ pub struct ItemCommon {
     /// constructor stays as it is. Native version 91.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub static_mesh: bool,
-    /// The physics a body or Dynamics Solver carries (physics_items.rs):
+    /// The physics a body, Dynamics Solver or Dynamics Constraint carries:
     /// one box for every kind, so an item without physics pays one
     /// pointer. Kept here so every item kind's constructor stays as it is.
-    /// Native version 96.
+    /// Native version 96 for bodies and solvers, 97 for constraints.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub physics: Option<Box<crate::physics_items::PhysicsData>>,
 }

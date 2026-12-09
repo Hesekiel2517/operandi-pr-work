@@ -380,6 +380,7 @@ fn pie_phrase_choices_match_the_registry() {
     for (entry, start, end) in [
         ("View", "fn view_named", "_ => return None"),
         ("Shading", "fn style_named", "_ => return None"),
+        ("Inactive Shading", "fn style_named", "_ => return None"),
         ("Toggle", "fn toggle_state", "_ => return None"),
     ] {
         let ArgType::Choice(choices) = registry::find(entry).unwrap().args[0].ty else {

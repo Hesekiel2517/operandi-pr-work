@@ -1,0 +1,430 @@
+//! FLIP liquid (stage 10): plain-data descriptions of a liquid domain, its
+//! starting liquid and emitters, and the per-frame particles that come
+//! back.
+//!
+//! A FLIP domain is a box cut into cubic voxels, holding liquid as
+//! particles (about eight per voxel). Each step the particles hand their
+//! velocity to the voxel grid, the grid makes it incompressible (with a
+//! free surface where the liquid meets air), and the particles take back
+//! the grid's change (FLIP) blended with a little of its velocity (PIC),
+//! after Zhu and Bridson 2005 ("Animating Sand as a Fluid") and Bridson's
+//! "Fluid Simulation for Computer Graphics". The solver is in
+//! `flip_world.rs`, `flip_grid.rs` and `flip_seed.rs`.
+//!
+//! Units: metres, seconds; the liquid is water (1000 kg/m³) where a force
+//! needs a mass. Names and defaults are provisional.
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+
+use crate::error::{PhysicsError, Result};
+use crate::setup::{Pose, Vec3};
+
+/// A FLIP domain's identity: core derives it from the item, in the same
+/// number space as bodies, particle systems, cloth and smoke.
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+)]
+#[serde(transparent)]
+pub struct FlipId(pub u64);
+
+/// The most voxels one domain may have: 16 777 216 (256³), as for smoke.
+pub const MAX_FLIP_VOXELS: u64 = 1 << 24;
+/// The most particles a domain may hold (and the default cap): 4 million
+/// particles are 128 MB a frame in the cache.
+pub const MAX_FLIP_PARTICLES: u32 = 4_000_000;
+/// The most particles per voxel a domain may ask for.
+pub const MAX_PARTICLES_PER_CELL: u32 = 64;
+/// The most steps the solver may take for one frame.
+pub const MAX_FLIP_SUBSTEPS: u32 = 64;
+/// The most pressure iterations a step may ask for.
+pub const MAX_FLIP_PRESSURE_ITERATIONS: u32 = 10_000;
+
+/// The shape of a starting liquid, in its frame's space.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", tag = "type")]
+#[non_exhaustive]
+pub enum FlipShape {
+    /// Half sizes.
+    Box {
+        half_extents: Vec3,
+    },
+    Sphere {
+        radius: f32,
+    },
+    /// The inside of a closed triangle mesh (every edge shared by an even
+    /// number of triangles), found by ray parity.
+    Mesh {
+        triangles: Vec<[Vec3; 3]>,
+    },
+    /// One particle at each point, as given (no filling); for liquid
+    /// handed over from another simulation.
+    Points {
+        points: Vec<Vec3>,
+    },
+}
+
+/// Liquid that is there at the start frame.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct FlipFill {
+    pub shape: FlipShape,
+    /// Where the shape sits, in world space.
+    pub frame: Pose,
+    /// m/s in world space that the liquid starts with.
+    #[serde(default, skip_serializing_if = "is_zero_vec")]
+    pub velocity: Vec3,
+}
+
+/// Where an emitter puts new liquid, in its frame's space.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", tag = "type")]
+#[non_exhaustive]
+pub enum FlipEmitterShape {
+    Sphere {
+        radius: f32,
+    },
+    /// Half sizes.
+    Box {
+        half_extents: Vec3,
+    },
+}
+
+/// A source that adds liquid while it runs.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct FlipEmitter {
+    pub shape: FlipEmitterShape,
+    /// Its frame in world space at the start frame.
+    pub frame: Pose,
+    /// Its frame per whole frame from `track_first_frame`, when animated.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub track: Vec<Pose>,
+    #[serde(default)]
+    pub track_first_frame: i32,
+    /// m³ of liquid added per second.
+    pub rate: f32,
+    /// m/s in the frame's space that new liquid starts with.
+    #[serde(default, skip_serializing_if = "is_zero_vec")]
+    pub velocity: Vec3,
+    /// It emits during the steps into frames `start..=end`.
+    pub start: i32,
+    pub end: i32,
+}
+
+impl FlipEmitter {
+    /// An emitter of this shape at `frame`, 1 litre a second, still,
+    /// emitting into every frame.
+    pub fn new(shape: FlipEmitterShape, frame: Pose) -> FlipEmitter {
+        FlipEmitter {
+            shape,
+            frame,
+            track: Vec::new(),
+            track_first_frame: 0,
+            rate: 0.001,
+            velocity: [0.0; 3],
+            start: i32::MIN,
+            end: i32::MAX,
+        }
+    }
+}
+
+/// One FLIP liquid domain: an axis-aligned box of voxels in world space.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct FlipDesc {
+    pub id: FlipId,
+    /// The domain's corners in world space. The far corner is moved out to
+    /// a whole number of voxels.
+    pub domain_min: Vec3,
+    pub domain_max: Vec3,
+    /// Metres along each voxel's side.
+    pub voxel_size: f32,
+    /// Particles seeded per voxel of starting or emitted liquid (jittered
+    /// from the setup's seed).
+    pub particles_per_cell: u32,
+    /// The liquid at the start frame.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fills: Vec<FlipFill>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub emitters: Vec<FlipEmitter>,
+    /// 1 is pure FLIP (lively, noisy), 0 pure PIC (calm, viscous-looking).
+    pub flip_ratio: f32,
+    /// Times the setup's gravity.
+    pub gravity_scale: f32,
+    /// Rigid bodies block the liquid (one way: it doesn't push them).
+    pub collide: bool,
+    /// Liquid sticks to bodies (no-slip) instead of sliding along them.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub no_slip: bool,
+    /// Which domain walls are closed, in the order −X, +X, −Y, +Y, −Z, +Z;
+    /// liquid leaving through an open wall is gone.
+    pub closed_walls: [bool; 6],
+    /// The fewest steps per frame.
+    pub substeps: u32,
+    /// More steps when the liquid moves fast: a step moves nothing further
+    /// than this many voxels (the CFL number); 0 keeps `substeps`.
+    pub cfl: f32,
+    /// The pressure solve stops after this many iterations, or once its
+    /// residual is below `pressure_tolerance` of where it started.
+    pub pressure_iterations: u32,
+    pub pressure_tolerance: f32,
+    /// No more particles are seeded or emitted past this many.
+    pub max_particles: u32,
+}
+
+impl FlipDesc {
+    /// A domain from `min` to `max` with voxels of `voxel_size` and the
+    /// provisional defaults: a closed tank, 8 particles per voxel, 95%
+    /// FLIP, colliding with bodies.
+    pub fn new(id: FlipId, min: Vec3, max: Vec3, voxel_size: f32) -> FlipDesc {
+        FlipDesc {
+            id,
+            domain_min: min,
+            domain_max: max,
+            voxel_size,
+            particles_per_cell: 8,
+            fills: Vec::new(),
+            emitters: Vec::new(),
+            flip_ratio: 0.95,
+            gravity_scale: 1.0,
+            collide: true,
+            no_slip: false,
+            closed_walls: [true; 6],
+            substeps: 1,
+            cfl: 2.0,
+            pressure_iterations: 300,
+            pressure_tolerance: 1.0e-4,
+            max_particles: MAX_FLIP_PARTICLES,
+        }
+    }
+
+    /// Voxels along x, y and z, or `None` when the domain is empty, the
+    /// voxel size isn't positive, or the grid is past [`MAX_FLIP_VOXELS`].
+    pub fn dims(&self) -> Option<[usize; 3]> {
+        let size = self.voxel_size;
+        if !(size > 0.0 && size.is_finite()) {
+            return None;
+        }
+        let mut dims = [0usize; 3];
+        let mut total: u64 = 1;
+        for (a, dim) in dims.iter_mut().enumerate() {
+            let span = self.domain_max[a] - self.domain_min[a];
+            if !(span > 0.0 && span.is_finite()) || !self.domain_min[a].is_finite() {
+                return None;
+            }
+            let n = (span / size).ceil().max(1.0);
+            if n > MAX_FLIP_VOXELS as f32 {
+                return None;
+            }
+            *dim = n as usize;
+            total = total.checked_mul(n as u64)?;
+        }
+        (total <= MAX_FLIP_VOXELS).then_some(dims)
+    }
+
+    /// m³ of liquid each particle stands for.
+    pub fn particle_volume(&self) -> f32 {
+        self.voxel_size.powi(3) / self.particles_per_cell.max(1) as f32
+    }
+}
+
+fn is_zero_vec(v: &Vec3) -> bool {
+    *v == [0.0; 3]
+}
+
+fn is_false(v: &bool) -> bool {
+    !*v
+}
+
+/// A FLIP domain's particles at the end of one frame, in id order. This is
+/// the domain's whole state: the grid is rebuilt from it every step.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct FlipFrame {
+    pub flip: FlipId,
+    pub ids: Vec<u64>,
+    /// World space.
+    pub positions: Vec<Vec3>,
+    /// m/s.
+    pub velocities: Vec<Vec3>,
+    /// The id the next new particle gets.
+    pub next_id: u64,
+    /// m³ of liquid each particle stands for (voxel volume over particles
+    /// per voxel); a mesher can take a radius from it.
+    pub particle_volume: f32,
+    /// The domain's voxel size.
+    pub voxel_size: f32,
+}
+
+impl FlipFrame {
+    pub fn len(&self) -> usize {
+        self.ids.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.ids.is_empty()
+    }
+
+    /// m³ of liquid: particles times the volume of one.
+    pub fn volume(&self) -> f64 {
+        self.len() as f64 * f64::from(self.particle_volume)
+    }
+
+    /// Whether every list has one entry per particle.
+    pub(crate) fn is_consistent(&self) -> bool {
+        self.positions.len() == self.ids.len() && self.velocities.len() == self.ids.len()
+    }
+
+    /// Keeps the particles `keep` says yes to, in order.
+    pub(crate) fn retain(&mut self, keep: &[bool]) {
+        fn go<T>(v: &mut Vec<T>, keep: &[bool]) {
+            let mut i = 0;
+            v.retain(|_| {
+                i += 1;
+                keep[i - 1]
+            });
+        }
+        go(&mut self.ids, keep);
+        go(&mut self.positions, keep);
+        go(&mut self.velocities, keep);
+    }
+}
+
+fn bad<T>(message: String) -> Result<T> {
+    Err(PhysicsError::InvalidSetup(message))
+}
+
+/// Checks a FLIP domain.
+pub(crate) fn validate_flip(f: &FlipDesc, pose_ok: impl Fn(&Pose) -> bool) -> Result<()> {
+    let id = f.id.0;
+    if !(f.voxel_size > 0.0 && f.voxel_size.is_finite()) {
+        return bad(format!("liquid {id}: the voxel size must be above 0"));
+    }
+    let corners_ok = (0..3).all(|a| {
+        f.domain_min[a].is_finite()
+            && f.domain_max[a].is_finite()
+            && f.domain_max[a] > f.domain_min[a]
+    });
+    if !corners_ok {
+        return bad(format!("liquid {id}: the domain is empty or not finite"));
+    }
+    if f.dims().is_none() {
+        return bad(format!(
+            "liquid {id}: the domain has more than {MAX_FLIP_VOXELS} voxels; use bigger voxels"
+        ));
+    }
+    if f.particles_per_cell == 0 || f.particles_per_cell > MAX_PARTICLES_PER_CELL {
+        return bad(format!(
+            "liquid {id}: particles per voxel are 1 to {MAX_PARTICLES_PER_CELL}"
+        ));
+    }
+    let ratio_ok = (0.0..=1.0).contains(&f.flip_ratio);
+    let numbers_ok = f.gravity_scale.is_finite()
+        && f.cfl.is_finite()
+        && f.cfl >= 0.0
+        && f.pressure_tolerance.is_finite()
+        && f.pressure_tolerance > 0.0;
+    if !ratio_ok || !numbers_ok {
+        return bad(format!("liquid {id} has a setting out of range"));
+    }
+    if f.substeps == 0 || f.substeps > MAX_FLIP_SUBSTEPS {
+        return bad(format!(
+            "liquid {id}: substeps are 1 to {MAX_FLIP_SUBSTEPS}"
+        ));
+    }
+    if f.pressure_iterations == 0 || f.pressure_iterations > MAX_FLIP_PRESSURE_ITERATIONS {
+        return bad(format!(
+            "liquid {id}: pressure iterations are 1 to {MAX_FLIP_PRESSURE_ITERATIONS}"
+        ));
+    }
+    if f.max_particles == 0 || f.max_particles > MAX_FLIP_PARTICLES {
+        return bad(format!(
+            "liquid {id}: the particle cap is 1 to {MAX_FLIP_PARTICLES}"
+        ));
+    }
+    for (n, fill) in f.fills.iter().enumerate() {
+        validate_fill(id, n, fill, &pose_ok)?;
+    }
+    for (n, emitter) in f.emitters.iter().enumerate() {
+        validate_emitter(id, n, emitter, &pose_ok)?;
+    }
+    Ok(())
+}
+
+fn positive(v: f32) -> bool {
+    v > 0.0 && v.is_finite()
+}
+
+fn validate_fill(
+    id: u64,
+    n: usize,
+    fill: &FlipFill,
+    pose_ok: &impl Fn(&Pose) -> bool,
+) -> Result<()> {
+    let shape_ok = match &fill.shape {
+        FlipShape::Box { half_extents } => half_extents.iter().all(|&h| positive(h)),
+        FlipShape::Sphere { radius } => positive(*radius),
+        FlipShape::Mesh { triangles } => {
+            !triangles.is_empty() && triangles.iter().flatten().flatten().all(|v| v.is_finite())
+        }
+        FlipShape::Points { points } => {
+            !points.is_empty() && points.iter().flatten().all(|v| v.is_finite())
+        }
+    };
+    if !shape_ok {
+        return bad(format!("liquid {id}, fill {n}: its shape is empty or bad"));
+    }
+    if let FlipShape::Mesh { triangles } = &fill.shape
+        && !is_closed(triangles)
+    {
+        return bad(format!(
+            "liquid {id}, fill {n}: the mesh isn't closed, so it has no inside"
+        ));
+    }
+    if !pose_ok(&fill.frame) || !fill.velocity.iter().all(|v| v.is_finite()) {
+        return bad(format!("liquid {id}, fill {n} has a bad frame or velocity"));
+    }
+    Ok(())
+}
+
+/// Every edge (between exactly equal corners) is used by an even number of
+/// triangles.
+fn is_closed(triangles: &[[Vec3; 3]]) -> bool {
+    let key = |p: Vec3| p.map(f32::to_bits);
+    let mut edges: BTreeMap<([u32; 3], [u32; 3]), u32> = BTreeMap::new();
+    for tri in triangles {
+        for e in 0..3 {
+            let (a, b) = (key(tri[e]), key(tri[(e + 1) % 3]));
+            let edge = if a <= b { (a, b) } else { (b, a) };
+            *edges.entry(edge).or_default() += 1;
+        }
+    }
+    edges.values().all(|&count| count % 2 == 0)
+}
+
+fn validate_emitter(
+    id: u64,
+    n: usize,
+    e: &FlipEmitter,
+    pose_ok: &impl Fn(&Pose) -> bool,
+) -> Result<()> {
+    let shape_ok = match &e.shape {
+        FlipEmitterShape::Sphere { radius } => positive(*radius),
+        FlipEmitterShape::Box { half_extents } => half_extents.iter().all(|&h| positive(h)),
+    };
+    if !shape_ok {
+        return bad(format!(
+            "liquid {id}, emitter {n}: its shape is empty or bad"
+        ));
+    }
+    if !pose_ok(&e.frame) || e.track.iter().any(|p| !pose_ok(p)) {
+        return bad(format!("liquid {id}, emitter {n} has a bad frame"));
+    }
+    if !(e.rate.is_finite() && e.rate >= 0.0) || !e.velocity.iter().all(|v| v.is_finite()) {
+        return bad(format!(
+            "liquid {id}, emitter {n}: the rate is 0 or more, all finite"
+        ));
+    }
+    if e.end < e.start {
+        return bad(format!("liquid {id}, emitter {n} ends before it starts"));
+    }
+    Ok(())
+}

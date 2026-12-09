@@ -798,8 +798,44 @@ mod pen_walls;
 mod perf_snapshot;
 #[path = "performance_invariants.rs"]
 mod performance_invariants;
+#[path = "physics_activation.rs"]
+mod physics_activation;
+#[path = "physics_bond_strength.rs"]
+mod physics_bond_strength;
+#[path = "physics_cloth.rs"]
+mod physics_cloth;
+#[path = "physics_constraints.rs"]
+mod physics_constraints;
+#[path = "physics_continua.rs"]
+mod physics_continua;
+#[path = "physics_continua_ground.rs"]
+mod physics_continua_ground;
 #[path = "physics_core.rs"]
 mod physics_core;
+#[path = "physics_forces.rs"]
+mod physics_forces;
+#[path = "physics_gpu.rs"]
+mod physics_gpu;
+#[path = "physics_grinder.rs"]
+mod physics_grinder;
+#[path = "physics_particles.rs"]
+mod physics_particles;
+#[path = "physics_replicas.rs"]
+mod physics_replicas;
+#[path = "physics_rope.rs"]
+mod physics_rope;
+#[path = "physics_shatter.rs"]
+mod physics_shatter;
+#[path = "physics_shatter_crumbs.rs"]
+mod physics_shatter_crumbs;
+#[path = "physics_shatter_hit.rs"]
+mod physics_shatter_hit;
+#[path = "physics_shatter_levels.rs"]
+mod physics_shatter_levels;
+#[path = "physics_shatter_look.rs"]
+mod physics_shatter_look;
+#[path = "physics_smoke.rs"]
+mod physics_smoke;
 #[path = "pick_order.rs"]
 mod pick_order;
 #[cfg(operandi_specs)]
@@ -1161,6 +1197,8 @@ mod uv_transform_pipe;
 mod vdb_deformers;
 #[path = "vdb_volumes.rs"]
 mod vdb_volumes;
+#[path = "vdb_write.rs"]
+mod vdb_write;
 #[path = "vertex_bevel_round.rs"]
 mod vertex_bevel_round;
 #[path = "vertex_join_shared_polygon.rs"]

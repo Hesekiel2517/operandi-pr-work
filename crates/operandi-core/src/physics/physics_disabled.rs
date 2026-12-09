@@ -65,6 +65,15 @@ impl Editor {
     pub fn physics_cache_bars(&self) -> Vec<CacheBar> {
         Vec::new()
     }
+    pub fn physics_ready_at(&self, _frame: i64) -> bool {
+        true
+    }
+    pub fn physics_broken_constraints(&self) -> Vec<u64> {
+        Vec::new()
+    }
+    pub fn physics_events(&self, _min_impulse: f64) -> Vec<crate::physics_forces::PhysicsEvent> {
+        Vec::new()
+    }
     pub fn physics_problems(&self, _solver: u64) -> Vec<String> {
         vec![NO_PHYSICS.into()]
     }
@@ -78,6 +87,9 @@ impl Editor {
         Err(NO_PHYSICS.into())
     }
     pub(crate) fn physics_clear_cache(&mut self) -> Result<()> {
+        Err(NO_PHYSICS.into())
+    }
+    pub fn physics_export_smoke(&mut self, _folder: &Path, _items: &[u64]) -> Result<usize> {
         Err(NO_PHYSICS.into())
     }
     pub fn physics_save_cache(&self, _scene_path: &Path) -> Result<Option<String>> {

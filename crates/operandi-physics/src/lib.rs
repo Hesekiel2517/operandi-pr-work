@@ -7,41 +7,114 @@
 //!
 //! All names are provisional until the Dynamics behaviour spec lands.
 
+mod avbd_contacts;
+mod avbd_joints;
+mod avbd_math;
+mod avbd_restitution;
+mod avbd_solver;
 pub mod bake;
 mod cache;
+mod cloth;
+mod cloth_world;
 mod collider_mesh;
+mod constraint;
 mod debug_draw;
 mod error;
+mod events;
 pub mod fit;
+mod flip;
+mod flip_grid;
+mod flip_seed;
+mod flip_world;
+mod forces;
+pub mod hooks;
+mod mpm;
+mod mpm_fill;
+mod mpm_material;
+mod mpm_world;
 pub mod opsim;
+#[cfg(feature = "gpu")]
+mod particle_gpu;
+mod particle_world;
+mod particles;
+mod rapier_bonds;
+mod rapier_joints;
 mod rapier_solver;
 mod results;
 pub mod runner;
 mod setup;
 mod shape_cache;
 mod simulation;
+mod smoke;
+mod smoke_advect;
+mod smoke_pressure;
+mod smoke_world;
 pub mod solver;
 mod usd_samples;
 
+pub use cloth::{ClothDesc, ClothFrame, ClothId};
+pub use constraint::{ConstraintDesc, ConstraintId, ConstraintKind, Motor, touching_pairs};
 pub use error::{PhysicsError, Result};
+pub use events::{SimEvent, events_between};
+pub use flip::{
+    FlipDesc, FlipEmitter, FlipEmitterShape, FlipFill, FlipFrame, FlipId, FlipShape,
+    MAX_FLIP_PARTICLES, MAX_FLIP_VOXELS,
+};
+pub use forces::{
+    FalloffCurve, FalloffRegion, ForceDesc, ForceFalloff, ForceId, ForceKind, ForceTrack, GoalDesc,
+};
+pub use mpm::{
+    MAX_MPM_GRID_NODES, MAX_MPM_POINTS, MpmDesc, MpmFrame, MpmId, MpmMaterial, MpmSource,
+};
+pub use particles::{
+    EmitterDesc, EmitterId, EmitterSource, ParticleFrame, ParticleSystemDesc, ParticleSystemId,
+};
 pub use results::{
     BodyState, CacheStatus, Contact, DebugArrow, DebugDraw, DebugDrawOptions, DebugKind, DebugLine,
     DebugPoint, FrameState, FrameStatus, Outcome, Progress,
 };
 pub use setup::{
-    BodyDesc, BodyId, BodyKind, ColliderDesc, ColliderShape, CollisionGroup, FrameRate,
-    IDENTITY_QUAT, KinematicTrack, MassSpec, Pose, Quat, SimSetup, SolverSettings, Vec3, Velocity,
+    BodyDesc, BodyId, BodyKind, ColliderDesc, ColliderShape, CollisionGroup, Compute, FrameRate,
+    IDENTITY_QUAT, KinematicTrack, MassSpec, Pose, Quat, SimSetup, SolverMethod, SolverSettings,
+    Vec3, Velocity,
 };
 pub use simulation::{FrameView, Simulation};
+pub use smoke::{
+    FireSettings, MAX_VOXELS, SmokeChannel, SmokeDesc, SmokeFrame, SmokeId, SmokeShape, SmokeSource,
+};
 
+#[cfg(test)]
+mod avbd_tests;
+#[cfg(test)]
+mod bond_tests;
+#[cfg(test)]
+mod cloth_contact_tests;
+#[cfg(test)]
+mod cloth_tests;
+#[cfg(test)]
+mod constraint_tests;
+#[cfg(test)]
+mod flip_tests;
+#[cfg(test)]
+mod forces_tests;
+#[cfg(test)]
+mod mpm_tests;
 #[cfg(test)]
 mod opsim_tests;
 #[cfg(test)]
 mod output_tests;
+#[cfg(all(test, feature = "gpu"))]
+mod particle_gpu_tests;
+#[cfg(test)]
+mod particle_tests;
+#[cfg(test)]
+mod rope_tests;
 #[cfg(test)]
 mod setup_tests;
 #[cfg(test)]
 mod simulation_tests;
+#[cfg(test)]
+mod smoke_tests;
 #[cfg(test)]
 mod speed_probe;
 #[cfg(test)]

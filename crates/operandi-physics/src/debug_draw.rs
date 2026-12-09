@@ -6,8 +6,10 @@
 use std::f32::consts::{PI, TAU};
 
 use crate::collider_mesh::{shape_mesh, unique_edges};
+use crate::constraint::{ConstraintDesc, ConstraintKind};
 use crate::results::{
     BodyState, Contact, DebugArrow, DebugDraw, DebugDrawOptions, DebugKind, DebugLine, DebugPoint,
+    FrameState,
 };
 use crate::setup::{BodyDesc, BodyId, BodyKind, ColliderDesc, ColliderShape, Pose, Quat, Vec3};
 use crate::simulation::Simulation;
@@ -20,6 +22,8 @@ const CONTACT_NORMAL_LENGTH: f32 = 0.2;
 const VELOCITY_ARROW_SECONDS: f32 = 0.1;
 /// Slower than this (m/s) gets no velocity arrow.
 const VELOCITY_ARROW_MIN_SPEED: f32 = 1.0e-3;
+/// Length of a hinge's or slider's axis line, metres.
+const CONSTRAINT_AXIS_LENGTH: f32 = 0.5;
 
 impl Simulation {
     /// The debug drawing of a cached frame (valid or stale); `None` when the
@@ -57,7 +61,59 @@ impl Simulation {
                 contact_marks(&mut draw, contact);
             }
         }
+        if options.constraints {
+            for c in &self.setup.constraints {
+                if view.state.broken.binary_search(&c.id).is_err() {
+                    self.constraint_lines(&mut draw, c, view.state);
+                }
+            }
+        }
         Some(draw)
+    }
+
+    /// A line from each body to its end of the joint, and a hinge's or
+    /// slider's axis.
+    fn constraint_lines(&self, draw: &mut DebugDraw, c: &ConstraintDesc, state: &FrameState) {
+        // Where a point fixed to `body` at the start is now.
+        let follow = |body: BodyId, p: Vec3| -> Option<(Vec3, Vec3, Quat)> {
+            let start = self.body_desc(body)?.start_pose;
+            let now = state.body(body)?.pose;
+            let local = rotate(conjugate(start.rotation), sub(p, start.position));
+            let turn = quat_mul(now.rotation, conjugate(start.rotation));
+            Some((transform(now, local), now.position, turn))
+        };
+        let Some((anchor_a, origin_a, turn_a)) = follow(c.body_a, c.frame.position) else {
+            return;
+        };
+        let line = |draw: &mut DebugDraw, from: Vec3, to: Vec3, body: BodyId| {
+            draw.lines.push(DebugLine {
+                from,
+                to,
+                kind: DebugKind::Constraint,
+                body,
+            });
+        };
+        line(draw, origin_a, anchor_a, c.body_a);
+        let end_b = match c.kind {
+            ConstraintKind::Spring { anchor_b, .. } => anchor_b,
+            _ => c.frame.position,
+        };
+        if let Some(b) = c.body_b
+            && let Some((anchor_b, origin_b, _)) = follow(b, end_b)
+        {
+            line(draw, origin_b, anchor_b, b);
+            if matches!(c.kind, ConstraintKind::Spring { .. }) {
+                line(draw, anchor_a, anchor_b, c.body_a);
+            }
+        }
+        if matches!(
+            c.kind,
+            ConstraintKind::Hinge { .. } | ConstraintKind::Slider { .. }
+        ) {
+            let axis = rotate(quat_mul(turn_a, c.frame.rotation), X);
+            let half = scale(axis, CONSTRAINT_AXIS_LENGTH * 0.5);
+            line(draw, sub(anchor_a, half), add(anchor_a, half), c.body_a);
+        }
     }
 
     fn body_desc(&self, id: BodyId) -> Option<&BodyDesc> {
@@ -206,6 +262,14 @@ fn arc(out: &mut Vec<Segment>, centre: Vec3, u: Vec3, v: Vec3, radius: f32, from
 
 fn add(a: Vec3, b: Vec3) -> Vec3 {
     [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
+}
+
+fn sub(a: Vec3, b: Vec3) -> Vec3 {
+    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+
+fn conjugate(q: Quat) -> Quat {
+    [-q[0], -q[1], -q[2], q[3]]
 }
 
 fn scale(a: Vec3, s: f32) -> Vec3 {

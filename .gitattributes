@@ -4,4 +4,8 @@
 crates/** text=auto eol=lf
 docs/guide/** text=auto eol=lf
 fixtures/** text=auto eol=lf
+# Docs hold expected save bytes and tables the tests parse; generated icons
+# are compared as text.
+docs/** text=auto eol=lf
+tools/operandi-icons/generated/** text=auto eol=lf
 docs/PROGRESS.md merge=union
