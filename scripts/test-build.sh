@@ -25,7 +25,8 @@
 # It builds what is on GitHub, never a local-only commit, so each file's
 # source is public (the GPL). The Mac app is a QA build
 # (scripts/bundle-dev.sh with Cycles), not signed or notarized. All
-# three are built for the "test" update channel. The build
+# three include physics (maintainer, 2026-12-09) and are built for the
+# "test" update channel. The build
 # happens in its own worktree, ~/Developer/Operandi-test-build, so it
 # never switches branches in your main checkout. It never touches real
 # releases such as v0.1.0, only the `test-build` tag and its release.
@@ -335,7 +336,10 @@ fi
 if [ "$WANT_MAC" = 1 ]; then
     say
     say "== macOS (scripts/bundle-dev.sh with Cycles; log: $OUT/mac.log)"
-    if ! (cd "$TREE" && OPERANDI_CYCLES=1 OPERANDI_DEV_NAME="Operandi Test Build" OPERANDI_DEFAULT_UPDATE_CHANNEL=test sh scripts/bundle-dev.sh) > "$OUT/mac.log" 2>&1; then
+    if ! (cd "$TREE" &&
+        OPERANDI_CYCLES=1 OPERANDI_PHYSICS=1 OPERANDI_DEV_NAME="Operandi Test Build" \
+            OPERANDI_DEFAULT_UPDATE_CHANNEL=test sh scripts/bundle-dev.sh
+    ) > "$OUT/mac.log" 2>&1; then
         tail -30 "$OUT/mac.log" >&2
         stop "The Mac build failed (above; whole log: $OUT/mac.log). If it's about Cycles or USD, rebuild them in the main checkout (scripts/build-cycles.sh, scripts/build-usd.sh) and run this again."
     fi

@@ -31,3 +31,5 @@ menu pages are checked against the menu model too
 - Menu and pie JSON order is what users see. Never sort it.
 - A menu change usually needs a snapshot update and a guide page update in
   the same branch.
+- Both Help links send the build's Cargo features to the Guide. Add new
+  feature names used by Guide page markers in `help_menu.rs`.

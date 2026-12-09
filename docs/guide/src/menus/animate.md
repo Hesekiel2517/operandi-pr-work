@@ -51,6 +51,8 @@ The entries of the **Animate** menu, in order. A **▸** opens a submenu. Keys i
   - **Add Parent** · `operandi.rig.dynamicParentAdd`
   - **Remove Dynamic Parent** · `operandi.rig.dynamicParentRemove`
   - **Compensation** · `operandi.rig.compensation`
+- **Dynamics ▸**
+  - [Rigid-body physics](../animation/rigid-body-physics.md)
 - **Channel Links** · `operandi.rig.links`
 - **Schematic** · `operandi.rig.schematicView`
 - **Timeline** · `operandi.anim.timeline`

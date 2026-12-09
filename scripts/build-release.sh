@@ -82,7 +82,8 @@ fi
 # Releases carry 3D painting (in the first release, Jason 2026-11-19);
 # OPERANDI_PAINTING=0 leaves it out. USD is macOS only for now.
 # Name Python explicitly so it ships even in builds without painting.
-FEATURES=cycles,python
+# Rigid-body physics ships by default since 2026-12-09 (maintainer).
+FEATURES=cycles,python,physics
 set -- --no-default-features
 if [ "${OPERANDI_PAINTING:-1}" = 1 ]; then
     FEATURES="$FEATURES,painting"

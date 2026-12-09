@@ -1,4 +1,5 @@
 <!-- Operandi User Guide: Cloth, ropes and soft bodies (physics stages 6 and 6b). Provisional names: PHYS-Q15, PHYS-Q17. -->
+<!-- requires-feature: physics -->
 # Cloth
 
 **Cloth** turns a mesh into fabric the physics solver moves: a tablecloth that falls over a table, a curtain hanging from a rail, a flag that trails behind its pole, a cushion that keeps its puff. The mesh's polygons stretch a little, bend freely, fall with gravity, rest on rigid bodies and are pushed by forces.

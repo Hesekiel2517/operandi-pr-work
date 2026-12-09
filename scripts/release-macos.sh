@@ -71,7 +71,8 @@ fi
 # Jason 2026-11-30), like the dev build `OPERANDI_CYCLES=1
 # scripts/bundle-dev.sh`. Every feature is named, so the default features
 # don't decide.
-FEATURES=cycles
+# Rigid-body physics ships by default since 2026-12-09 (maintainer).
+FEATURES=cycles,physics
 set -- --no-default-features
 if [ "${OPERANDI_PAINTING:-1}" = 1 ]; then
     FEATURES="$FEATURES,painting"

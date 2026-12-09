@@ -97,6 +97,10 @@ jobs:
         if: runner.os == 'Linux'
         run: cargo fmt --check
 
+      - name: Guide availability
+        if: runner.os == 'Linux'
+        run: node --test tools/guide_theme_tests.cjs
+
       # Python scripting is a default feature (always on, 2026-11-30): link
       # the same pinned CPython the app bundles (scripts/fetch-python.sh),
       # not whatever Python the runner has. Linux finds its libpython
@@ -141,8 +145,8 @@ jobs:
           OPERANDI_TEST_GPU: ${{ runner.os == 'Linux' && runner.environment == 'self-hosted' && 'off' || '' }}
         run: cargo test --locked --workspace
 
-  # Windows on GitHub's machine, with painting and the same pinned
-  # Python as the release build. No Cycles or USD. Advisory for now
+  # Windows on GitHub's machine, with painting, physics and the same
+  # pinned Python as the release build. No Cycles or USD. Advisory for now
   # (continue-on-error): some tests are known to fail on Windows at main;
   # it becomes a gate once they're fixed or marked. No GPU, so GPU tests
   # skip as on Linux.
