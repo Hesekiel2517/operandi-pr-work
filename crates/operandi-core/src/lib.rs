@@ -50,7 +50,8 @@ pub use physics::{
     physics_constraint_commands, physics_constraints, physics_continua, physics_continua_commands,
     physics_force_commands, physics_forces, physics_items, physics_particle_commands,
     physics_particles, physics_replicas, physics_runtime, physics_shatter, physics_shatter_presets,
-    physics_smoke, physics_smoke_commands,
+    physics_smoke, physics_smoke_commands, physics_surface, physics_surface_commands,
+    physics_surface_mesh,
 };
 mod splats;
 #[allow(unused_imports)]

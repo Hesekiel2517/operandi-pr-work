@@ -5,6 +5,12 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
+- Particle Surface: wrap simulated liquid, sand or a particle system in one
+  smooth, closed mesh that follows it every frame, so water renders as
+  water instead of dots. Add it with **Add Particle Surface** on the
+  Particles or Material Body tab (or Animate > Dynamics); set Particle
+  Radius, Voxel Size, Reach and Smoothing on its tab, and Freeze it into
+  an ordinary mesh. New guide page: Particle Surface.
 - Properties presets: Presets, One Tab and All Tabs menus at the top of
   the Properties panel save the settings of the tab on show, or of every
   (or chosen) tab, for the kind of thing selected (mesh, light, camera,

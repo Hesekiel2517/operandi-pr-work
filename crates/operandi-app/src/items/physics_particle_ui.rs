@@ -97,6 +97,7 @@ impl Operandi {
         {
             self.run_command_line(&format!("operandi.physics.emitter.add system:{}", item.id));
         }
+        self.add_particle_surface_button(ui);
         self.particle_problems(ui, &item);
     }
 

@@ -607,6 +607,9 @@ pub enum PhysicsData {
     /// A smoke source's settings (a mesh item or locator,
     /// physics_smoke.rs). Native version 104.
     SmokeSource(crate::physics_smoke::SmokeSource),
+    /// A Particle Surface's settings (a mesh item, physics_surface.rs).
+    /// Native version 113.
+    ParticleSurface(crate::physics::physics_surface::ParticleSurface),
 }
 
 impl Item {

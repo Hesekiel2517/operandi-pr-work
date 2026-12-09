@@ -588,6 +588,14 @@ impl Operandi {
         if self.editor.scene.active().is_some_and(|i| i.is_continuum()) {
             tabs.push(crate::physics_continua_ui::MATERIAL_TAB);
         }
+        if self
+            .editor
+            .scene
+            .active()
+            .is_some_and(|i| i.is_particle_surface())
+        {
+            tabs.push(crate::items::physics_surface_ui::SURFACE_TAB);
+        }
         if let Some(i) = self.editor.scene.active() {
             if i.smoke_domain().is_some() {
                 tabs.push(crate::physics_smoke_ui::DOMAIN_TAB);
@@ -1113,6 +1121,10 @@ impl Operandi {
         }
         if tab == crate::physics_continua_ui::MATERIAL_TAB {
             self.physics_continuum_tab(ui);
+            return;
+        }
+        if tab == crate::items::physics_surface_ui::SURFACE_TAB {
+            self.particle_surface_tab(ui);
             return;
         }
         if tab == crate::physics_smoke_ui::DOMAIN_TAB {
