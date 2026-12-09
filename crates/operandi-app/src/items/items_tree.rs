@@ -4,6 +4,7 @@
 //! it, filtered and sorted by the core's `item_list::list_rows`, and the
 //! other scenes' items under theirs. This file only builds rows and turns
 //! the list's events into the same commands as before.
+use crate::app_menu::{Action, Entry, action_line, line_action};
 use crate::tree_list::{
     self, Badge, Cell, ClickHow, Column, DropAt, Heading, NameStyle, RowIcon, Selected, TreeEvent,
     TreeHooks, TreeRow, TreeSpec,
@@ -1153,6 +1154,68 @@ impl Operandi {
         items.sort_by_key(|id| (*id != clicked, scene.item_index(*id)));
         items
     }
+    // UIC-144 / UIC-210: the clicked mesh supplies the form's residency
+    // state. UIC-03: both labels describe an immediate action. UIC-315:
+    // the form's tab separator puts the eye gesture in the shortcut column.
+    fn mesh_row_menu_entries(&self, id: u64) -> Vec<Entry> {
+        if !self
+            .editor
+            .scene
+            .item(id)
+            .is_some_and(|item| item.is_mesh())
+        {
+            return Vec::new();
+        }
+        let hidden_state = if self.gpu_memory.unloaded(id) {
+            "operandi.item.gpuUnload state:true"
+        } else {
+            "operandi.item.gpuUnload state:false"
+        };
+        let hidden = line_action(hidden_state);
+        self.context_menu_entries("menu.items.row")
+            .into_iter()
+            .filter(|entry| !matches!(entry, Entry::Item(item) if item.action == hidden))
+            .collect()
+    }
+
+    fn run_mesh_row_menu_action(&mut self, ctx: &Context, id: u64, action: Action) {
+        if self.help_mode_takes_menu(&action) {
+            return;
+        }
+        let Action::Line(index) = action else {
+            return;
+        };
+        let Some(line) = action_line(index) else {
+            return;
+        };
+        let unload = match line.as_str() {
+            "operandi.item.gpuUnload state:true" => true,
+            "operandi.item.gpuUnload state:false" => false,
+            _ => return self.run_menu_line(ctx, index),
+        };
+        let targets: Vec<_> = self
+            .menu_targets(id)
+            .into_iter()
+            .filter(|id| {
+                self.editor
+                    .scene
+                    .item(*id)
+                    .is_some_and(|item| item.is_mesh())
+            })
+            .collect();
+        // Match the command's edit guard before changing any of the targets.
+        if unload && self.scene_busy() {
+            let active = self.editor.scene.shown_active_meshes();
+            if let Some(id) = targets.iter().find(|id| active.contains(id)) {
+                self.execute_from(operandi_core::Source::Menu, &format!("{line} item:{id}"));
+                return;
+            }
+        }
+        for id in targets {
+            self.execute_from(operandi_core::Source::Menu, &format!("{line} item:{id}"));
+        }
+    }
+
     /// The right-click menu of one of the current scene's items.
     fn item_row_menu(&mut self, ui: &mut Ui, id: u64) {
         let Some(item) = self.editor.scene.item(id).cloned() else {
@@ -1170,6 +1233,10 @@ impl Operandi {
         // HS-14.
         if self.editor.session.live.is_none() {
             self.change_type_menu(ui, &item);
+        }
+        let entries = self.mesh_row_menu_entries(item.id);
+        if let Some(action) = self.in_window_entries(ui, &entries) {
+            self.run_mesh_row_menu_action(ui.ctx(), item.id, action);
         }
         ui.separator();
         // LCK-01: every selected item when the clicked one is selected,
@@ -1401,6 +1468,24 @@ fn parked_rows(s: &scenes::SceneState) -> Vec<ParkedRow> {
     out
 }
 
+fn paint_unloaded_glyph(ui: &Ui, rect: Rect, dimmed: bool) {
+    use crate::icons::Icon;
+
+    static BOX: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    let show_box =
+        *BOX.get_or_init(|| std::env::var("OPERANDI_UNLOADED_GLYPH").as_deref() == Ok("box"));
+    if show_box {
+        let tint = if dimmed {
+            theme::error().gamma_multiply(0.4)
+        } else {
+            theme::error()
+        };
+        crate::icons::paint_in(ui, rect, Icon::BoundingBoxEye, tint);
+    } else {
+        theme::list_eye_tinted(ui, rect, false, dimmed, theme::error());
+    }
+}
+
 /// The list's callbacks: row menus.
 struct ItemsHooks<'a> {
     app: &'a mut Operandi,
@@ -1432,7 +1517,7 @@ impl TreeHooks<ItemKey> for ItemsHooks<'_> {
                 .execute(&format!("operandi.item.gpuUnload item:{id} state:{unload}"));
         }
         if let Some(tip) = tip {
-            theme::list_eye_tinted(ui, hit.rect.shrink(1.), false, dimmed, theme::error());
+            paint_unloaded_glyph(ui, hit.rect.shrink(1.), dimmed);
             hit.clone().on_hover_text(tip);
         }
         tip.is_some()

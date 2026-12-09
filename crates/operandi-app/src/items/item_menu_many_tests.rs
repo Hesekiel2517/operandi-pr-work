@@ -58,3 +58,59 @@ fn menu_rename_on_a_multi_selection_renames_them_all() {
     assert_eq!(names(&a)[..2], ["Bolt (2)", "Bolt"]);
     assert_eq!(names(&a)[2], "Nut");
 }
+
+fn choose_residency_entry(app: &mut Operandi, item: u64, title: &str) {
+    let entries = app.mesh_row_menu_entries(item);
+    let [Entry::Item(entry)] = entries.as_slice() else {
+        panic!("expected one residency entry, got {entries:?}");
+    };
+    assert_eq!(entry.title, format!("{title}\tMiddle-click Eye"));
+    assert!(entry.enabled);
+    app.run_mesh_row_menu_action(&Context::default(), item, entry.action);
+    assert!(app.last_failure.is_none(), "{}", app.status);
+}
+
+#[test]
+fn mesh_row_menu_unloads_and_loads_an_unselected_mesh() {
+    let (mut app, [mesh, selected, _]) = three();
+    app.run(Command::SelectItems(vec![selected]));
+
+    choose_residency_entry(&mut app, mesh, "Show as Bounding Box");
+    assert!(app.gpu_memory.manual_unloads.contains(&mesh));
+    assert!(!app.gpu_memory.unloaded(selected));
+    assert!(app.editor.scene.item(mesh).unwrap().visible);
+
+    choose_residency_entry(&mut app, mesh, "Load into Viewport");
+    assert!(!app.gpu_memory.unloaded(mesh));
+    assert_eq!(app.editor.scene.selected_items(), vec![selected]);
+}
+
+#[test]
+fn mesh_row_menu_applies_to_selected_meshes_in_a_mixed_selection() {
+    let (mut app, [first, second, unselected]) = three();
+    app.run(Command::NewCamera);
+    let camera = app.editor.scene.active().unwrap().id;
+    app.run(Command::SelectItems(vec![first, second, camera]));
+    assert!(app.mesh_row_menu_entries(camera).is_empty());
+
+    // Start with one box and one loaded mesh. The clicked row supplies the action.
+    app.gpu_memory.stand_ins.insert(first);
+    choose_residency_entry(&mut app, second, "Show as Bounding Box");
+    assert!(app.gpu_memory.manual_unloads.contains(&first));
+    assert!(app.gpu_memory.manual_unloads.contains(&second));
+    assert!(!app.gpu_memory.unloaded(unselected));
+    assert!(!app.gpu_memory.unloaded(camera));
+
+    choose_residency_entry(&mut app, first, "Load into Viewport");
+    assert!(app.gpu_memory.manual_unloads.is_empty());
+    assert!(app.gpu_memory.stand_ins.is_empty());
+    assert_eq!(app.editor.scene.selected_items().len(), 3);
+}
+
+#[test]
+fn mesh_row_menu_loads_an_automatic_bounding_box() {
+    let (mut app, [mesh, _, _]) = three();
+    app.gpu_memory.stand_ins.insert(mesh);
+    choose_residency_entry(&mut app, mesh, "Load into Viewport");
+    assert!(!app.gpu_memory.unloaded(mesh));
+}
