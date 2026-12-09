@@ -34,7 +34,9 @@ name. You can change how the buttons look in **Compact** and in
    moved out on their own opens with them back inside.) In
    **Collapsed** the strip is all of the tool bar: it always shows, in a
    narrow column of its own, and the view starts right after it, so the
-   tabs never cover the view's menus, axes or info text.
+   tabs never cover the view's menus, axes or info text. The tabs start
+   below the view's header row, level with the top of a tab's pop-out,
+   leaving the corner beside the header empty.
 4. **Tool Properties**: the active tool's settings. In **Open** they sit
    under the tools. In **Compact** they open as a popover when you pick a
    tool and stay until you drop the tool. It opens at least as wide as the
