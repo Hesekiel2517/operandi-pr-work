@@ -156,6 +156,7 @@ fn reach() -> Vec<Reach> {
                 "pub struct KitMaterialKind",
             ),
         ),
+        include!("kit_reach/worker_runtime.rs"),
         r(
             "API 4 worker callbacks",
             Planned,

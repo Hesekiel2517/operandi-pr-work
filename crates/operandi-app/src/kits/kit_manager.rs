@@ -17,6 +17,8 @@
 use crate::*;
 use operandi_core::kit_folder::{self, FoundKit, KitState, Package};
 use operandi_core::kit_manifest::KitManifest;
+use operandi_core::kits::kit_worker_package::{WorkerPackage, is_worker_folder};
+use operandi_kit_worker::api::MANIFEST_API;
 
 /// The Kit Manager palette's hash (`layout.window hash:kitManager`).
 pub(crate) const WINDOW_HASH: &str = "kitManager";
@@ -38,6 +40,7 @@ struct InstallAsk {
     id: String,
     /// The id is installed already: installing replaces it.
     replaces: bool,
+    worker: bool,
     dialog: form::Dialog,
 }
 
@@ -45,6 +48,7 @@ struct InstallAsk {
 enum Ask {
     /// Turn kit `0` on: its trust summary (UIC-97).
     TurnOn(String, form::Dialog),
+    TurnOnWorker(String, String, form::Dialog),
     /// Remove kit `0`: deletes its folder.
     Remove(String, form::Dialog),
     /// A package that can't be installed, and why.
@@ -71,9 +75,9 @@ impl KitManager {
     #[cfg(test)]
     pub(crate) fn ask_message(&self) -> Option<&str> {
         match &self.ask {
-            Some(Ask::TurnOn(_, d) | Ask::Remove(_, d) | Ask::Notice(d)) => {
-                Some(d.rows[0].label.as_str())
-            }
+            Some(
+                Ask::TurnOn(_, d) | Ask::TurnOnWorker(_, _, d) | Ask::Remove(_, d) | Ask::Notice(d),
+            ) => Some(d.rows[0].label.as_str()),
             None => None,
         }
     }
@@ -272,14 +276,20 @@ impl Operandi {
                 let installed = kit_folder::installed(&kits_dir, package.id());
                 let replaces = kits_dir.join(package.id()).exists();
                 let message = install_message(&package.manifest, installed.as_ref());
-                let dialog = form::Dialog::confirm(title, &message)
-                    .ok_label("Install and Turn On")
-                    .extras(&["Install Only"]);
+                let worker = package.manifest.kit.api_version == MANIFEST_API;
+                let dialog = if worker {
+                    form::Dialog::confirm(title, &message).ok_label("Install")
+                } else {
+                    form::Dialog::confirm(title, &message)
+                        .ok_label("Install and Turn On")
+                        .extras(&["Install Only"])
+                };
                 self.status = format!("Install kit {}?", package.manifest.kit.name);
                 self.kit_manager.install = Some(InstallAsk {
                     path: path.to_owned(),
                     id: package.id().to_owned(),
                     replaces,
+                    worker,
                     dialog,
                 });
             }
@@ -308,7 +318,7 @@ impl Operandi {
             // whatever an earlier version left there.
             return;
         }
-        if on {
+        if on && !ask.worker {
             self.execute(&format!("operandi.kit.enable id:{}", ask.id));
         }
     }
@@ -316,6 +326,7 @@ impl Operandi {
     /// One frame of the open kit dialog, if any.
     pub(crate) fn kit_manager_dialogs(&mut self, ctx: &Context) {
         self.poll_kit_get();
+        self.kit_pythons.workers.poll(ctx);
         if let Some(mut ask) = self.kit_manager.install.take() {
             let outcome = self.show_form(ctx, &mut ask.dialog);
             self.kit_manager.install = Some(ask);
@@ -339,6 +350,13 @@ impl Operandi {
                 form::Outcome::Open => self.kit_manager.ask = Some(Ask::TurnOn(id, d)),
                 _ => self.status = format!("Kit {id} stays off"),
             },
+            Ask::TurnOnWorker(id, digest, mut d) => match self.show_form(ctx, &mut d) {
+                form::Outcome::Ok => self.enable_reviewed_worker(id, digest),
+                form::Outcome::Open => {
+                    self.kit_manager.ask = Some(Ask::TurnOnWorker(id, digest, d))
+                }
+                _ => self.status = format!("Kit {id} stays off"),
+            },
             Ask::Remove(id, mut d) => match self.show_form(ctx, &mut d) {
                 form::Outcome::Ok => self.execute(&format!("operandi.kit.remove id:{id}")),
                 form::Outcome::Open => self.kit_manager.ask = Some(Ask::Remove(id, d)),
@@ -355,6 +373,11 @@ impl Operandi {
     /// Ask before turning kit `id` on from the Kit Manager.
     pub(crate) fn ask_turn_on_kit(&mut self, id: &str) {
         let kits_dir = self.environment.paths().kits();
+        let folder = kits_dir.join(id);
+        if is_worker_folder(&folder) {
+            self.ask_turn_on_worker(id, &folder);
+            return;
+        }
         match kit_folder::installed(&kits_dir, id) {
             Some(m) => {
                 let d =
@@ -363,6 +386,27 @@ impl Operandi {
             }
             None => self.execute(&format!("operandi.kit.enable id:{id}")),
         }
+    }
+
+    /// UIC-97/98: review the exact installed bytes and their declared access.
+    fn ask_turn_on_worker(&mut self, id: &str, folder: &std::path::Path) {
+        let title = "Turn On Kit";
+        self.kit_manager.ask = Some(match WorkerPackage::read(folder) {
+            Ok(package) => {
+                let mut message = turn_on_message(&package.manifest);
+                let files = package.payload_paths().collect::<Vec<_>>();
+                if !files.is_empty() {
+                    message.push_str(&format!("\nRuntime files: {}", files.join(", ")));
+                }
+                message.push_str(
+                    "\nThe worker runs with your account's file, program and network access.",
+                );
+                message.push_str(&format!("\nInstalled SHA-256: {}", package.digest));
+                let dialog = form::Dialog::confirm(title, &message).ok_label("Turn On");
+                Ask::TurnOnWorker(id.into(), package.digest, dialog)
+            }
+            Err(error) => Ask::Notice(form::Dialog::notice(title, &error)),
+        });
     }
 
     /// Ask before removing kit `id` (its folder is deleted).
@@ -411,7 +455,12 @@ impl Operandi {
                     format!("{id} (can't load)")
                 }
                 Ok(m) => {
-                    let on = state.enabled.contains(&id);
+                    let worker = m.kit.api_version == MANIFEST_API;
+                    let (on, worker_status) = if worker {
+                        self.kit_pythons.workers.status(&id)
+                    } else {
+                        (state.enabled.contains(&id), "")
+                    };
                     if state.is_new(&id) {
                         rows.push(Row::message(
                             "New: copied into the Kits folder, not turned on yet.",
@@ -430,6 +479,9 @@ impl Operandi {
                         "Version {} · Licence {}",
                         m.kit.version, m.kit.licence
                     )));
+                    if worker {
+                        rows.push(Row::message(worker_status));
+                    }
                     let adds = kit_adds(m);
                     if !adds.is_empty() {
                         // Counts in the panel; every name in the tip.

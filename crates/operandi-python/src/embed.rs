@@ -127,8 +127,13 @@ pub(crate) fn bundled_home() -> Option<PathBuf> {
 /// Starts CPython isolated from the user's environment (no PYTHONPATH,
 /// no user site-packages, no signal handlers) with `home`'s library.
 fn initialize() -> Result<(), String> {
-    use pyo3::ffi;
     pyo3::append_to_inittab!(_operandi);
+    initialize_interpreter(true)
+}
+
+/// Called once in either the script thread or a dedicated kit subprocess.
+pub(super) fn initialize_interpreter(site_import: bool) -> Result<(), String> {
+    use pyo3::ffi;
     let home = home()
         .map(CString::new)
         .transpose()
@@ -142,6 +147,7 @@ fn initialize() -> Result<(), String> {
     unsafe {
         let mut config = std::mem::MaybeUninit::<ffi::PyConfig>::zeroed().assume_init();
         ffi::PyConfig_InitIsolatedConfig(&mut config);
+        config.site_import = i32::from(site_import);
         let status_text = |s: ffi::PyStatus| {
             if s.err_msg.is_null() {
                 "Python failed to start".to_owned()

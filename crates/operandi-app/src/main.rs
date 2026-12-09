@@ -4329,6 +4329,7 @@ static GLOBAL: files::out_of_memory::Watched<std::alloc::System> =
 
 fn main() -> eframe::Result {
     let args = command_line_words(std::env::args_os().skip(1));
+    crate::kits::kit_worker::run_child_if_requested(&args);
     if args.first().map(String::as_str) == Some("--check-bundled-python") {
         match operandi_python::check_bundled() {
             Ok(output) => print!("{output}"),

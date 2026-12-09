@@ -3256,6 +3256,7 @@ dependencies = [
  "objc2-foundation 0.2.2",
  "operandi-core",
  "operandi-cycles",
+ "operandi-kit-worker",
  "operandi-layout",
  "operandi-mcp",
  "operandi-python",
@@ -3305,11 +3306,13 @@ dependencies = [
  "serde_json",
  "spade",
  "stl_io",
+ "tempfile",
  "toml",
  "ttf-parser",
  "ufbx",
  "usvg",
  "vdb-rs",
+ "zip",
 ]
 
 [[package]]
@@ -3347,6 +3350,16 @@ dependencies = [
 name = "operandi-kit-api"
 version = "0.1.0"
 dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "operandi-kit-worker"
+version = "0.1.0"
+dependencies = [
+ "libloading",
+ "operandi-kit-api",
  "serde",
  "serde_json",
 ]
@@ -3413,6 +3426,7 @@ version = "0.1.0"
 dependencies = [
  "glam 0.30.10",
  "operandi-core",
+ "operandi-kit-api",
  "pyo3",
  "pyo3-build-config",
  "serde_json",
