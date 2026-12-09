@@ -29,3 +29,16 @@ with a few meshes, a textured material and a light.
 4. Switch to **Top**, then back to **Perspective**. Look for the fallback
    message in Top and a fresh preview in Perspective.
 5. Choose a regular shading style. Check that the Cycles picture disappears.
+
+## Live viewport quality
+
+- In a Perspective view, choose **Cycles** from **Display**. Turn the
+  active mesh's wire off in **Viewport Properties**. Change inactive wire
+  colour and opacity, then toggle **Show Wireframe in Item Mode** and
+  compare the result with a regular shaded view.
+- Open **Display > Cycles Viewport Settings…**. Switch between **Fast** and
+  **Full**, then edit **Samples** and check that the preset reads **Custom**.
+  Pick **1/16** for navigation, orbit, and check full resolution returns
+  when the camera stops. Reopen the app and check the settings persist.
+- Type `operandi.view.cyclesSettings preset:fast shadows:false`, then
+  `operandi.view.cyclesSettings` to open the window and see those values.

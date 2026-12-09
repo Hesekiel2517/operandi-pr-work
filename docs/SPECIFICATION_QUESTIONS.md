@@ -11187,3 +11187,16 @@ The menu provisionally runs Flip U, Rotate Polygons and Mirror about U = 0.5.
 - **CP-51 (provisional).** After editing a pivot on a rotated item, save and
   reopen through LXO. The explicit commands use the existing native rig pivot.
   LXO round-trip support for the manual workflow is pending #844.
+
+## Cycles viewport quality
+
+- **CVP-D01 (maintainer approved, 2026-12-09).** Display > Cycles Viewport
+  Settings… opens a live floating palette with Fast, Full and editable
+  quality fields (UIC-180/183/189, UIC-110/113/115/119). This is an Operandi
+  design. The UI bible has no rule for the preset names, values or Custom
+  state. Full uses the previous factory Preview quality and the scene's
+  ray depths, with caustics off by default. Fast's tuning is a starting
+  point. The viewport keeps its own versioned preferences and the scene's
+  preview convergence and time limit. The texture cap uses Cycles' image
+  limit (bridge ABI 32). The existing bindings expose no light-tree or
+  ambient-occlusion bounce speed controls.

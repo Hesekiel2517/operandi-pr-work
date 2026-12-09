@@ -191,6 +191,7 @@ fn build_snapshots(
 pub(crate) struct LiveViews {
     views: BTreeMap<u32, StormView>,
     pub(crate) cycles: Option<super::cycles_view::CyclesView>,
+    pub(crate) cycles_settings_open: bool,
 }
 
 impl LiveViews {

@@ -1,4 +1,4 @@
-<!-- help-ids: operandi.view.cycles ; template: concept ; since: 0.1.1 -->
+<!-- help-ids: operandi.view.cycles, operandi.view.cyclesSettings ; template: concept ; since: 0.1.1 -->
 # Cycles in the viewport
 
 Use Cycles to see your scene's materials and lighting while you model in a
@@ -10,12 +10,16 @@ Use Cycles to see your scene's materials and lighting while you model in a
    Hydra kit is available.
 3. Choose a shading style from the same menu to return to the regular view.
 
-The first picture is coarse. It sharpens as Cycles gathers samples and uses
-**Denoise** if it is enabled in **Preview Settings**. Mesh wire, selection
-outlines, tool handles and readouts remain available over the picture.
+The first picture is coarse. It sharpens as Cycles gathers samples. Mesh
+wire uses the **Active Meshes** and **Inactive Meshes** settings in
+**Viewport Properties**, including wire colours and opacity. The view
+also follows **Show Wireframe in Item Mode** and **Fade Wireframe on Small
+Polygons**. Selection outlines, tool handles and readouts remain available
+over the picture.
 
 As you move the view, Cycles traces a fresh picture with larger pixels.
-Pixel size adjusts to how quickly Cycles can render. If you move again
+With **Navigation Resolution** set to **Auto**, pixel size adjusts to how
+quickly Cycles can render. If you move again
 before a picture is ready, you see the viewport background and overlays
 until Cycles catches up. When you stop, the picture sharpens at full
 resolution and uses your **Denoise** setting again.
@@ -27,6 +31,29 @@ A final render takes priority and the viewport preview resumes afterwards.
 One view at a time can use Cycles. Orthographic and scene-camera views use
 regular shading and show a note. **Cycles** appears in builds that include the
 renderer.
+
+## Adjust speed and quality
+
+1. Open **Display > Cycles Viewport Settings…**.
+2. Choose **Fast** for fewer samples, fewer bounces and simpler assets, or
+   **Full** for the viewport defaults.
+3. Adjust any field to make the preset **Custom**. Changes apply live and
+   are saved in your preferences.
+
+| Setting | What it does |
+|---|---|
+| **Samples** | Caps samples per pixel once the view settles. The scene's **Convergence Target** and **Max Render Time** can stop the render sooner. |
+| **Noise Threshold** | Higher values let Cycles stop sampling sooner and can leave more grain. Zero disables adaptive sampling. |
+| **Denoise** | Removes grain once the view settles. |
+| **Shadows** | Toggles shadows from light items. |
+| **Reflections** and **Refraction** | Toggle indirect glossy and transmission rays. |
+| **Total Bounces**, **Diffuse Bounces**, **Glossy Bounces** and **Transmission Bounces** | Limit the number of ray bounces. **Full** uses the scene's render depths until you edit a limit. |
+| **Caustics** | Traces light focused by reflective or refractive surfaces. Off by default. |
+| **Navigation Resolution** | Choose **Auto** or a fixed fraction between **1/2** and **1/16** while moving. The view refines at full resolution once you stop. |
+| **Subdivision Cap** and **Texture Size Cap** | Limit smooth mesh subdivision and the largest dimension of textures Cycles loads for the viewport. |
+
+These settings belong to the Cycles viewport. The Preview window and final
+renders have their own controls.
 
 ## Related
 

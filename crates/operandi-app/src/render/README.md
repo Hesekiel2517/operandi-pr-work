@@ -25,7 +25,9 @@ renderer: [`operandi-cycles`](../../../operandi-cycles/README.md).
   Texture.
 - `cycles_view.rs`: live Cycles in one Perspective view, using the Preview
   worker and raster depth. Camera changes reuse the prepared mesh export and
-  render at adaptive resolution until the view settles.
+  render at reduced resolution until the view settles.
+- `cycles_view_settings.rs`: the viewport's saved quality controls and
+  Fast/Full presets. Texture-cap changes reload textures in the Cycles session.
 - `storm_view.rs`: Storm shading mode (only offered with the Hydra kit).
 
 ## Testing

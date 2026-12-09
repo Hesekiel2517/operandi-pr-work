@@ -2112,6 +2112,8 @@ pub struct Settings {
     /// Displaced surfaces are diced into pieces about this many pixels
     /// across (provisional fixed rate, ST-Q20).
     pub dicing_rate: f32,
+    /// Maximum texture dimension in pixels. Zero keeps source resolution.
+    pub texture_size_limit: u32,
     /// The world lights diffuse surfaces (on for every render; off only
     /// for calibration renders that isolate reflection).
     pub world_lights_diffuse: bool,
@@ -2441,6 +2443,7 @@ impl Settings {
             threads: 0,
             transparent: false,
             dicing_rate: 1.0,
+            texture_size_limit: 0,
             world_lights_diffuse: true,
             world_lightgroup: None,
             lamps_only: false,
@@ -3873,7 +3876,8 @@ mod abi {
     /// the manifest callback, the UV / Segment / cryptomatte passes.
     /// v31 (render device): OcSettings.use_gpu takes OC_DEVICE_CPU / AUTO /
     /// GPU, and Auto picks the best graphics card, not the first.
-    pub const OC_ABI_VERSION: u32 = 31;
+    /// v32 adds the per-session texture size limit.
+    pub const OC_ABI_VERSION: u32 = 32;
 
     /// One shared struct: its name, its size here and its size in the library.
     pub struct StructSize {
@@ -4223,6 +4227,7 @@ mod ffi {
         max_glossy_bounces: i32,
         max_transmission_bounces: i32,
         no_shadows: u32,
+        texture_size_limit: u32,
         adaptive_threshold: f32,
         threads: u32,
         transparent_film: u32,
@@ -5080,6 +5085,7 @@ mod ffi {
             max_glossy_bounces: bounces[1],
             max_transmission_bounces: bounces[2],
             no_shadows: !s.light_paths.shadows as u32,
+            texture_size_limit: s.texture_size_limit,
             adaptive_threshold: s.adaptive_threshold.max(0.0),
             threads: s.threads,
             transparent_film: s.transparent as u32,

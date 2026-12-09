@@ -52,7 +52,7 @@ extern "C" {
  * when it splits a big picture into tiles. NULL = not told, as in v29. */
 /* v31 (render device): OcSettings.use_gpu takes OC_DEVICE_CPU / AUTO / GPU,
  * and Auto picks the best graphics card instead of the first one found. */
-#define OC_ABI_VERSION 31
+#define OC_ABI_VERSION 32
 
 /* OcSettings.use_gpu: which device renders. */
 enum {
@@ -614,6 +614,8 @@ typedef struct OcSettings {
   int32_t max_transmission_bounces;
   /* 1 = no light casts shadows (the Preview's Shadows option off). */
   uint32_t no_shadows;
+  /* Maximum texture dimension in pixels; 0 keeps source resolution. */
+  uint32_t texture_size_limit;
   /* Adaptive sampling noise threshold; 0 = adaptive sampling off. */
   float adaptive_threshold;
   /* CPU render threads; 0 = all cores. GPU devices ignore it. */
