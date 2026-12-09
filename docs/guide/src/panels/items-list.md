@@ -28,6 +28,10 @@ locators, groups) as a tree, with children under their parents. It is the
 - **Parent an item**: drag it onto another item; drag it to the top level
   to unparent it. Hold the pointer near the top or bottom of the list
   while dragging and the list scrolls, faster the nearer the edge.
+- **Sort items**: drag an item between two rows to put it there, at that
+  row's level. This works while **Move**, **Rotate**, **Scale** or
+  **Transform** is on, as do parenting drags: the tool stays on, as it
+  does when you click another item.
 - **Parent or sort from the 3D view**: in **Items** mode, press on an
   item in the **3D view** and drag it onto a row of the list: onto a row
   parents it there, between two rows puts it there.
