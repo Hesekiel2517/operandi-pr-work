@@ -35,7 +35,10 @@ int main(int argc, char **argv) {
 #ifdef _WIN32
     const auto library = LoadLibraryA(argv[1]);
     assert(library);
-    const auto open = reinterpret_cast<decltype(&op_kit_open)>(GetProcAddress(library, "op_kit_open"));
+    const auto symbol = GetProcAddress(library, "op_kit_open");
+    decltype(&op_kit_open) open = nullptr;
+    static_assert(sizeof(open) == sizeof(symbol), "function address size");
+    std::memcpy(&open, &symbol, sizeof(open));
 #else
     const auto library = dlopen(argv[1], RTLD_NOW | RTLD_LOCAL);
     assert(library);
@@ -48,6 +51,11 @@ int main(int argc, char **argv) {
     assert(kit.previous.header.byte_size == sizeof(OpKitV4));
     assert(kit.previous.header.api_minor == 0 && kit.appended == 0);
     assert(!op_v4_supports(kit.previous.header, 1, OP_FIELD_END(FutureKit, appended)));
+
+    constexpr uint64_t canary = UINT64_C(0xa55a5aa5a55a5aa5);
+    kit.appended = canary;
+    assert(open(&host.previous, &kit.previous) == OP_OK);
+    assert(kit.appended == canary);
 
     kit.previous.header = { sizeof(FutureKit), OP_API_MAJOR, 1 };
     host.previous.header.byte_size = sizeof(OpTableHeader);

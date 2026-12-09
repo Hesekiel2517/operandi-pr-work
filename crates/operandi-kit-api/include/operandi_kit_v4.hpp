@@ -5,7 +5,7 @@
 
 namespace operandi {
 inline OpQueryCapability capability_query(const OpHostV4 &host) noexcept {
-    if (!op_v4_supports(host.header, OP_API_MINOR, OP_FIELD_END(OpHostV4, capability))) {
+    if (!op_v4_supports(host.header, OP_CAPABILITY_INTRODUCED_IN, OP_FIELD_END(OpHostV4, capability))) {
         return nullptr;
     }
     return host.capability;

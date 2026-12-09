@@ -68,6 +68,12 @@ pub struct Capability {
 /// Offer only capabilities whose required slots and local implementations are present.
 pub type Catalog = BTreeMap<Requirement, Capability>;
 
+/// Resolve the exact major in the negotiated catalog for a binding's runtime query.
+pub fn query(catalog: &Catalog, name: &str, major: u32) -> Option<Capability> {
+    let requirement = format!("{name}@{major}").parse().ok()?;
+    catalog.get(&requirement).cloned()
+}
+
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct Requirements {
     entries: BTreeMap<Requirement, bool>,

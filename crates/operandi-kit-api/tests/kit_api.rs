@@ -1,5 +1,5 @@
 use operandi_kit_api::abi::*;
-use operandi_kit_api::capability::{Capability, Catalog, Requirement, Requirements};
+use operandi_kit_api::capability::{self, Capability, Catalog, Requirement, Requirements};
 use operandi_kit_api::fixture::{Recording, Reply, SCHEMA};
 use std::mem::{offset_of, size_of};
 
@@ -26,6 +26,14 @@ fn api4_capabilities_require_the_exact_major_and_resolve_as_a_unit() {
         negotiated,
         Catalog::from([(key, capability), (echo, Capability::default())])
     );
+    assert_eq!(
+        capability::query(&negotiated, "tool.input", 1)
+            .unwrap()
+            .minor,
+        3
+    );
+    assert!(capability::query(&negotiated, "tool.input", 2).is_none());
+    assert!(capability::query(&negotiated, "scene.raycast", 1).is_none());
     assert!(requirements.negotiate(&Catalog::new()).is_err());
     assert!(
         Requirements::parse(&required, &required)
@@ -60,6 +68,15 @@ fn api4_abi_short_prefix_never_reads_a_missing_slot() {
     assert_eq!(size_of::<HostV4>(), HostV4::CAPABILITY_END);
     assert_eq!(size_of::<KitV4>(), size_of::<TableHeader>());
     assert_eq!(size_of::<Status>(), 4);
+    #[cfg(target_pointer_width = "64")]
+    {
+        assert_eq!(size_of::<Text>(), 16);
+        assert_eq!(size_of::<Limit>(), 24);
+        assert_eq!(size_of::<Buffer<Limit>>(), 16);
+        assert_eq!(size_of::<CapabilityInfo>(), 8);
+        assert_eq!(offset_of!(TaggedValue, payload), 8);
+        assert_eq!(size_of::<TaggedValue>(), 24);
+    }
 
     let short = TableHeader {
         byte_size: size_of::<TableHeader>() as u32,

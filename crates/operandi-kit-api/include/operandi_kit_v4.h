@@ -10,6 +10,7 @@ extern "C" {
 
 #define OP_API_MAJOR UINT16_C(4)
 #define OP_API_MINOR UINT16_C(0)
+#define OP_CAPABILITY_INTRODUCED_IN UINT16_C(0)
 #define OP_FIELD_END(Table, field) (offsetof(Table, field) + sizeof(((Table *)0)->field))
 
 typedef uint32_t OpStatus;

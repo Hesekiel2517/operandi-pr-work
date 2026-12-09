@@ -4,6 +4,7 @@ use std::mem::{offset_of, size_of};
 
 pub const MAJOR: u16 = 4;
 pub const MINOR: u16 = 0;
+pub const CAPABILITY_INTRODUCED_IN: u16 = 0;
 
 /// An integer status can safely carry a code added in a later minor.
 #[repr(transparent)]
@@ -54,7 +55,7 @@ pub struct Buffer<T> {
     pub capacity: u64,
 }
 
-/// Values are tagged on the wire. Consumers check the tag before reading the payload.
+/// Values are tagged at the native boundary. Consumers check the tag before reading the payload.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub union ValuePayload {
@@ -112,7 +113,7 @@ impl HostV4 {
     pub unsafe fn capability_at(host: *const Self) -> Option<QueryCapability> {
         // SAFETY: only read the header until size and version cover the slot.
         let header = unsafe { (&raw const (*host).header).read() };
-        if !header.supports(MINOR, Self::CAPABILITY_END) {
+        if !header.supports(CAPABILITY_INTRODUCED_IN, Self::CAPABILITY_END) {
             return None;
         }
         // SAFETY: the checked prefix covers the initialized nullable function pointer.

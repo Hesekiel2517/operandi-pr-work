@@ -7,6 +7,7 @@ license = "GPL-3.0-or-later"
 autotests = false
 
 [dependencies]
+operandi-kit-api = { path = "../operandi-kit-api" }
 # Rigid-body physics (physics/), behind the `physics` feature.
 operandi-physics = { path = "../operandi-physics", optional = true }
 # The one safe file writer (fsync, then rename; Astra P9-003).

@@ -2,6 +2,7 @@
 
 pub mod abi;
 pub mod capability;
+pub mod event;
 pub mod fixture;
 pub mod identity;
 pub mod interaction;

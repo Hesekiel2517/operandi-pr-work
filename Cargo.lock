@@ -3291,6 +3291,7 @@ dependencies = [
  "manifold-csg",
  "operandi-alembic",
  "operandi-files",
+ "operandi-kit-api",
  "operandi-paint",
  "operandi-physics",
  "operandi-remesh",
