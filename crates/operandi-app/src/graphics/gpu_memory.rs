@@ -1602,11 +1602,14 @@ impl Operandi {
             .gpu_memory
             .reflection_test_budget
             .map_or(reading, |extra| {
-                let base = gpu.held_bytes();
+                // Keep a normal card capacity so this probe does not
+                // separately trigger the compact-wire budget.
+                let budget = 64 * GIB;
+                let used = (LOW * budget as f64) as u64 - extra / 2;
                 Some(Reading {
                     sample: Sample {
-                        used: base + gpu.reflection_bytes(),
-                        budget: ((base + extra / 2) as f64 / LOW) as u64,
+                        used: used + gpu.reflection_bytes(),
+                        budget,
                     },
                     capacity: None,
                 })
