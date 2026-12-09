@@ -1,5 +1,34 @@
 # Kit API phase 2
 
+## Phase 2 in plain English
+
+Kits are add-ons for Operandi. This plan lets authors build tools you can
+drag in the 3D view, draw guides, and add panels with their own controls.
+Kits can also shape meshes, select parts of a model, make textures, drive
+animation, run simulations, and bring in or save out more file formats.
+Operandi still handles the scene, playback, undo and saving. You can cancel
+a live edit or undo an accepted edit after disabling the kit.
+
+Installing a kit puts its files on disk. Enabling it lets it run. Operandi
+shows what access the kit asks for and asks again if it needs more. Each kit
+using the new rules runs separately, so a crash can cancel its preview
+without closing the editor. Limits on file and network access depend on the
+operating system.
+A scene cannot enable or download a kit. It keeps the kit's settings when
+the kit is missing, and existing kits keep working as before.
+
+The work starts with lanes A–E, which cover shared rules and compatibility,
+installation and safe running, scene edits and animation settings, 3D tools
+and picking, and interactive panels. Next come G and H for Mesh Stack steps,
+deformers and controls that drive animation. Then F and I–M can overlap.
+These cover physics (F), falloffs and selection (I), textures (J), file
+formats (K), menus and shortcuts (L), and particles and sources for copies (M).
+The particle work in M follows the physics work it needs from F.
+
+Building starts after the feature freeze. An example kit will place and
+adjust a cable to test the basic workflow. Each lane will prove its features
+in normal use, and outside physics must meet the built-in speed test.
+
 **Proposed 9 December 2026.** Phase 2 is approved for design. Reserve `api_version = 4` for the new contract. API 2 already names a shipped manifest format.
 
 A kit author should be able to place a cable on a model, drag its radius and attach a keyed profile to an ordinary light. A native kit should be able to run dynamics at built-in speed. **Core stays animation, undo, selection, scene and viewport.** These are host responsibilities across the core and app crates. Kits supply algorithms and data. The host publishes, draws, records and saves the results.
@@ -293,6 +322,31 @@ Keep a released major's names, signatures, units, defaults, ordering and saved m
 | Simulation, particles and instancing | Add Simulation evaluators (`[[simulation]]`), Particle emitters (`[[particle_emitter]]`), Particle operations (`[[particle_op]]`) and Replicator sources (`[[replicator_source]]`). State physics-feature requirements. |
 | Kit UI resources | Update the planned menus, pies and toolbars row to cover Form Editor-visible `[[form]]` resources and slots. Update Key bindings with `[[keymap]]`. Default mappings use the existing clash rules. |
 | Queries, hooks and dependencies | A raycast is a service consumed by kits. Cover it in the capability guide and behavioral tests. List event subscriptions as a runtime contribution with no manifest table if registered at enable. Add a Yes row for the proposed `[runtime]` table with its native entry and dependency lock. Treat nested fields separately from the top-level scanner. |
+
+## Reference kits
+
+Steve (SteveAHill) is the author of these reference kits. Leonard’s kits
+are covered by the lanes already listed in this design.
+
+- **Tex.** Lane J is done when a kit like Tex can create textures from
+  settings and use them in the Shader Tree.
+- **Selma.** Lanes G and I are done for Selma when a kit like it can add a
+  Mesh Stack step that selects parts of a mesh for later steps to use.
+- **Selene.** Lane I is done when a kit like Selene can add tools for
+  selecting parts of a model in the 3D view.
+- **Emmy.** Lane M is done for Emmy when a kit like it can emit particles.
+  Lane I must let it shape effects with falloffs. Lane F must let it apply
+  forces and use probes to inspect the running simulation.
+- **Polly.** Lane G is done when a kit like Polly can add a range of
+  mesh-editing steps to the Mesh Stack.
+- **Victor.** Lane I is done for Victor when a kit like it can add more
+  falloff shapes. Lane H must let it make gradients, work with directions
+  and lengths, and use a formula in a schematic box to drive a value.
+- **Harry and Patty (GAP).** Harry works on lists of values. Patty uses
+  written patterns such as `0,1,1,0`. Both need a schematic that can pass
+  different kinds of values between boxes, including lists and text.
+  This work falls outside lanes A–M and this design. It belongs on the
+  schematic roadmap, which is parked until after the feature freeze.
 
 ## Open questions
 
