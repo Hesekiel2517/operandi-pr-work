@@ -7,6 +7,11 @@ fn needs_card(peak: u64, held: u64, sample: Sample) -> bool {
         && sample.used.max(peak.saturating_add(held)) as f64 > HIGH * sample.budget as f64
 }
 
+fn render_probe_enabled() -> bool {
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ENABLED.get_or_init(|| std::env::var_os("OPERANDI_RENDER_CARD_PROBE").is_some())
+}
+
 impl Operandi {
     pub(crate) fn sync_render_card(&mut self) {
         let request = self
@@ -33,7 +38,53 @@ impl Operandi {
             }
         }
         self.apply_render_pressure();
+        self.sample_render_probe();
         // Dropping the request releases the worker after any copies and queue drain.
+    }
+
+    /// Optional live readings, including frames where the normal watch is frozen.
+    pub(crate) fn log_render_card(&self, phase: &str) {
+        if !render_probe_enabled() {
+            return;
+        }
+        if let Some(gpu) = &self.viewport_gpu
+            && let Some(reading) = sample(&gpu.state)
+        {
+            let reading = capped(
+                reading,
+                pretend_budget(std::env::var(BUDGET_ENV).ok().as_deref()),
+                self.viewport_preferences.limit_card_memory_gb,
+            );
+            crate::log_ring::log_line!(
+                "Render card ({:?}) {phase}: {} MiB used / {} MiB budget, {} MiB mesh lists, {} boxed, frozen {}, result window open {}",
+                gpu.state.adapter.get_info().backend,
+                reading.used >> 20,
+                reading.budget >> 20,
+                gpu.held_bytes() >> 20,
+                self.gpu_memory.stand_ins.len(),
+                self.gpu_memory.frozen,
+                self.render.open
+            );
+        }
+    }
+
+    fn sample_render_probe(&mut self) {
+        if !render_probe_enabled() {
+            return;
+        }
+        if self.render.busy() {
+            let now = Instant::now();
+            if self
+                .gpu_memory
+                .last_probe
+                .is_none_or(|last| now.duration_since(last) >= EVERY)
+            {
+                self.log_render_card("during final render");
+                self.gpu_memory.last_probe = Some(now);
+            }
+        } else if self.gpu_memory.last_probe.take().is_some() {
+            self.log_render_card("after final render");
+        }
     }
 
     fn apply_render_pressure(&mut self) {
@@ -101,6 +152,11 @@ impl Operandi {
             .map(|i| i.id)
             .collect();
         watch.frozen = false;
+        watch.priority_swap = PrioritySwap::Idle;
+        // The freeze-start reading can be minutes old and lower than the
+        // result window alone. Start the settle interval at the first fresh
+        // reading, then extend it as the driver reports staged releases.
+        watch.render_pressure = Some((u64::MAX, Instant::now()));
         watch.returning_after_render = true;
         watch
             .stand_ins
@@ -280,6 +336,179 @@ mod tests {
             gpu.held_bytes(),
             time
         );
+    }
+
+    #[test]
+    fn long_freeze_waits_for_fresh_readings_after_the_session_ends() {
+        let mut app = box_app();
+        let mut sample = Sample {
+            used: GIB / 4,
+            budget: 3 * GIB,
+        };
+        app.pause_render_views(sample);
+        app.resume_render_views();
+        let items = app.item_triangles();
+        let watch = &mut app.gpu_memory;
+        let boxed = watch.stand_ins.clone();
+        assert!(!boxed.is_empty());
+        let end = Instant::now() + Duration::from_secs(60);
+        sample.used = GIB;
+        watch.plan_at(sample, &items, &BTreeSet::new(), end);
+        assert_eq!(watch.stand_ins, boxed);
+        sample.used -= GIB / 4;
+        watch.plan_at(sample, &items, &BTreeSet::new(), end + EVERY);
+        watch.plan_at(sample, &items, &BTreeSet::new(), end + SETTLE);
+        assert_eq!(watch.stand_ins, boxed, "driver freed another batch late");
+        watch.plan_at(sample, &items, &BTreeSet::new(), end + EVERY + SETTLE);
+        assert!(watch.stand_ins.is_empty());
+    }
+
+    /// Replay a driver which retains its heap pages after mesh lists are freed.
+    /// Only the samples and allocation sizes are synthetic. Freeze and resume
+    /// enumerate the same generated scene as the viewport.
+    #[test]
+    fn flat_post_render_reading_does_not_keep_boxing_meshes() {
+        const MIB: u64 = 1 << 20;
+        const LIST: u64 = 5 * MIB;
+        const BASE: u64 = 1824 * MIB;
+        const COUNT: usize = 120;
+        use crate::render_ui::{RenderOverrides, tests as render_tests};
+        let (mut app, ctx, folder) = render_tests::app("flat-card-reading");
+        let grid = crate::graphics::shared_geometry_tests::wavy_grid(80);
+        let mesh = operandi_core::MeshSlot::from(grid);
+        app.editor.scene.active_mut().unwrap().mesh = mesh.clone();
+        for _ in 1..COUNT {
+            app.editor.scene.new_mesh().unwrap();
+            app.editor.scene.active_mut().unwrap().mesh = mesh.clone();
+        }
+        let reading = |used| {
+            capped(
+                Sample {
+                    used,
+                    budget: 12 * GIB,
+                },
+                None,
+                3,
+            )
+        };
+        let mut items = app.item_triangles();
+        items.retain(|i| i.1 > 0);
+        assert_eq!(items.len(), COUNT);
+        let total_triangles: u64 = items.iter().map(|i| i.1).sum();
+        let keep = BTreeSet::new();
+        app.gpu_memory.with_the_apps_waits();
+        let full = COUNT as u64 * LIST;
+        let start = Instant::now();
+        let before = reading(BASE + full);
+        for item in &mut items {
+            item.2 = true;
+            app.gpu_memory
+                .prices
+                .insert(item.0, (mesh.cache_id(), LIST));
+        }
+        app.gpu_memory.own = Some(full);
+        app.gpu_memory
+            .plan_reading(before, &items, &keep, false, start);
+        assert!(app.gpu_memory.stand_ins.is_empty());
+        app.render.overrides = Some(RenderOverrides {
+            size: Some([16, 16]),
+            samples: Some(100), // the fake renderer waits for finish()
+            path: Some(folder.join("grid.png")),
+            ..Default::default()
+        });
+        app.start_render(&ctx);
+        assert!(app.render.busy() && app.render.open);
+        app.render.shared_card_peak = Some(0); // same device, live pressure triggers the freeze
+        let during = reading(3500 * MIB);
+        app.gpu_memory.last = Some(during);
+        app.sync_render_card();
+        assert!(app.gpu_memory.frozen);
+        assert_eq!(app.gpu_memory.own, Some(0));
+        app.render.control().unwrap().finish();
+        render_tests::wait(&mut app, &ctx);
+        app.sync_render_card();
+        assert!(app.render.last.as_ref().unwrap().is_ok() && app.render.open);
+        assert!(app.render.shared_card_peak.is_none());
+        assert!(!app.gpu_memory.frozen);
+        let held_bytes = |watch: &MemoryWatch| (COUNT - watch.stand_ins.len()) as u64 * LIST;
+        let mut frame = |app: &mut Operandi, used, tick| {
+            let watch = &mut app.gpu_memory;
+            for item in &mut items {
+                item.2 = !watch.stand_ins.contains(&item.0);
+                if item.2 {
+                    watch.restoring.remove(&item.0);
+                }
+            }
+            watch.own = Some(held_bytes(watch));
+            watch.plan_reading(
+                reading(used),
+                &items,
+                &keep,
+                app.render.may_be_using_card(),
+                start + EVERY * tick,
+            );
+        };
+        // The first returns fit. Remaining render/view allocations then
+        // leave the driver at the reported 2.5 GiB for a long time.
+        for tick in 1..=16 {
+            let used = 2048 * MIB + held_bytes(&app.gpu_memory);
+            frame(&mut app, used, tick);
+        }
+        let initial = app.gpu_memory.stand_ins.clone();
+        assert!((1..COUNT).contains(&initial.len()));
+        for &id in app.gpu_memory.prices.keys() {
+            app.gpu_memory.visibility.observe(
+                id,
+                if initial.contains(&id) {
+                    Class::Visible
+                } else {
+                    Class::Outside
+                },
+            );
+        }
+        let initial_held = held_bytes(&app.gpu_memory);
+        for tick in 17..=216 {
+            frame(&mut app, 2560 * MIB, tick);
+            assert_eq!(
+                app.gpu_memory.stand_ins, initial,
+                "flat reading at tick {tick}"
+            );
+        }
+        println!(
+            "generated {total_triangles} triangles; 3072 MiB limit; before {} MiB, frozen {} MiB, result open 2560 MiB for 200 readings; boxes {} -> {}, held {} -> {} MiB",
+            before.used / MIB,
+            during.used / MIB,
+            initial.len(),
+            app.gpu_memory.stand_ins.len(),
+            initial_held / MIB,
+            held_bytes(&app.gpu_memory) / MIB
+        );
+        app.close_render_window();
+        assert!(!app.render.open);
+        for tick in 217..=416 {
+            // The driver keeps the result pages for another four samples.
+            if tick < 221 {
+                frame(&mut app, 2560 * MIB, tick);
+                assert_eq!(app.gpu_memory.stand_ins, initial);
+                continue;
+            }
+            let previous = app.gpu_memory.stand_ins.clone();
+            let used = BASE + held_bytes(&app.gpu_memory);
+            frame(&mut app, used, tick);
+            assert!(app.gpu_memory.stand_ins.is_subset(&previous));
+            assert!(
+                (BASE + held_bytes(&app.gpu_memory)) as f64
+                    <= MEASURED_RETURN * before.budget as f64
+            );
+        }
+        let held = held_bytes(&app.gpu_memory);
+        assert!(app.gpu_memory.stand_ins.is_empty());
+        println!(
+            "result closed, {} MiB used, {} MiB held, 0 boxed",
+            (BASE + held) / MIB,
+            held / MIB
+        );
+        let _ = std::fs::remove_dir_all(folder);
     }
 
     #[test]
