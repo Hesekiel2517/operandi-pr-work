@@ -21,7 +21,15 @@ pub(super) const MAX_LOAD_BYTES: u64 = 256 << 30;
 // branches merge in another order. The physics stack (#698 to #862) took
 // 97 to 106 on its branch and became 101 to 109 when it merged after
 // main's 97 (stack rows), 99 (generators) and 100.
-const CURRENT_VERSION: u32 = ACTIVATION_VERSION;
+const CURRENT_VERSION: u32 = FALLOFF_ITEM_SPACE_VERSION;
+/// Version 110: Mesh Stack falloffs are read in the mesh item's own space,
+/// their transforms as item-space placements (FLS-01/02). Nothing new is
+/// stored; the same numbers mean something else, so a scene that a v109
+/// build, reading falloffs in the world, would shape differently is
+/// stamped 110, and an older one has its falloffs placed so they act as
+/// they did (meshop_falloff_item_space.rs, FLS-Q-OLD). A scene where both
+/// readings agree keeps its older number.
+const FALLOFF_ITEM_SPACE_VERSION: u32 = 110;
 /// Version 109: bodies that start asleep until hit (`start_asleep`,
 /// physics_items.rs); a v108 build would drop the setting.
 const ACTIVATION_VERSION: u32 = 109;
@@ -1123,7 +1131,7 @@ fn native_version(
     preset: Option<&crate::preset::PresetHeader>,
     has_graphs: bool,
 ) -> u32 {
-    if let Some(version) = physics_native_version(scene) {
+    if let Some(version) = native_version_from_96(scene) {
         version
     } else if has_stack_row_properties(scene) {
         STACK_ROW_PROPERTIES_VERSION
@@ -1271,10 +1279,14 @@ fn native_version(
 /// Whether a scene holds something a native version introduced.
 type VersionCheck = fn(&Scene) -> bool;
 
-/// The version the newest physics data in `scene` needs (96 and later),
-/// or `None` without physics.
-fn physics_native_version(scene: &Scene) -> Option<u32> {
-    let checks: [(VersionCheck, u32); 12] = [
+/// The version the newest physics data or falloff placement in `scene`
+/// needs (96 and later), or `None` without either.
+fn native_version_from_96(scene: &Scene) -> Option<u32> {
+    let checks: [(VersionCheck, u32); 13] = [
+        (
+            crate::meshops::meshop_falloff_item_space::reads_differently_in_the_world,
+            FALLOFF_ITEM_SPACE_VERSION,
+        ),
         (has_v109_activation, ACTIVATION_VERSION),
         (has_v108_breaks, BREAKS_VERSION),
         (has_v107_smoke, SMOKE_VERSION),
@@ -1976,6 +1988,12 @@ fn settle_document(
     // A file whose op links loop opens with the closing ops turned off
     // (SAFE-07).
     crate::mesh_stack::break_loops(&mut scene);
+    // FLS-Q-OLD: falloffs read in the world before 110 keep their effect.
+    // Before the Falloff steps below become falloff items, which are made
+    // in item space already.
+    if doc.version < FALLOFF_ITEM_SPACE_VERSION {
+        crate::meshops::meshop_falloff_item_space::place_in_item_space(&mut scene);
+    }
     // MSF-01: Falloff steps become falloff items in their ops' Tool Chains.
     crate::meshop_tool_chain::retire_falloff_steps(&mut scene)?;
     scene.drop_falloff_links();
