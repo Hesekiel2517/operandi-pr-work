@@ -25,6 +25,8 @@ use operandi_core::uv_tools::target_uv_map;
 #[cfg(test)]
 mod drag_cache_tests;
 #[cfg(test)]
+mod input_tests;
+#[cfg(test)]
 mod seam_tests;
 #[cfg(test)]
 pub(crate) mod speed_tests;
@@ -837,270 +839,23 @@ impl Operandi {
                 .input(|i| i.pointer.press_origin())
                 .filter(|p| r.contains(*p))
                 .unwrap_or(press);
-            uv.drag = Some(if mods.alt && !self.uv_tool_live() {
-                if mods.command || mods.ctrl {
-                    Drag::Zoom {
-                        last: at,
-                        anchor: uv.to_uv(r, at),
-                    }
-                } else {
-                    Drag::Pan { last: at }
-                }
-            } else if self.uv_tool_is(Tool::Tweak) {
-                // UVT-131: press on a UV element and drag it; a press on a
-                // clicked element's handles drags that one (UVT-Q13).
-                let handle = self.uv_tweak_handle_at(r, uv, at);
-                match handle.or_else(|| self.uv_tweak_pick(r, uv, at).map(|g| (g, None))) {
-                    Some((grab, axis)) => {
-                        if handle.is_none() {
-                            uv.tweak_clicked = None;
-                        }
-                        let base = self
-                            .editor
-                            .session
-                            .live
-                            .as_ref()
-                            .expect("UV tool")
-                            .params
-                            .clone();
-                        self.hold_pointer();
-                        self.clear_fields();
-                        Drag::Tweak {
-                            grab,
-                            start: at,
-                            base: Box::new(base),
-                            axis,
-                        }
-                    }
-                    None => {
-                        self.status = "Element Move: press on a UV point, edge or polygon".into();
-                        Drag::Nothing
-                    }
-                }
-            } else if let Some(drag) = self.uv_pin_press(r, uv, at, mods) {
-                self.hold_pointer();
-                drag
-            } else if self.uv_brush.is_some() && self.editor.session.live.is_none() {
-                let mut points = std::collections::BTreeSet::new();
-                self.uv_brush_collect(r, uv, at, &mut points);
-                Drag::Brush {
-                    points,
-                    flip: mods.shift,
-                }
-            } else if let Some(drag) = self.uv_box_press(r, uv, at, false) {
-                self.hold_pointer();
-                drag
-            } else if self.uv_haul_tool() {
-                let base = self
-                    .editor
-                    .session
-                    .live
-                    .as_ref()
-                    .expect("UV tool")
-                    .params
-                    .clone();
-                self.hold_pointer();
-                Drag::Haul {
-                    start: at,
-                    base: Box::new(base),
-                }
-            } else if let Some(pivot) = self.uv_tool_pivot() {
-                // Soft Drag: the press centres its circle first (FO-43).
-                if mods.is_none() {
-                    self.uv_soft_drag_press(r, uv, at);
-                }
-                // UVE-1 section 2: a drag drives the UV tool. Ctrl/Cmd+Shift
-                // tears the selection off for this drag (UVT-41); Ctrl alone
-                // constrains Move to one axis and steps Rotate.
-                let handle = self.uv_handle_at(r, uv, pivot, at);
-                let mut params = self
-                    .editor
-                    .session
-                    .live
-                    .as_ref()
-                    .expect("UV tool")
-                    .params
-                    .clone();
-                let tear = (mods.command || mods.ctrl) && mods.shift;
-                if let Some(space) = params.uv.as_mut()
-                    && tear
-                    && !space.tear_off
-                {
-                    space.tear_off = true;
-                    space.proxy = None;
-                }
-                self.hold_pointer();
-                Drag::Tool {
-                    handle,
-                    start: at,
-                    params: Box::new(params),
-                    pivot,
-                    constrain: (mods.command || mods.ctrl) && !tear,
-                    step: mods.command || mods.ctrl,
-                }
-            } else if mods.alt {
-                Drag::Pan { last: at }
-            } else {
-                // Paint selection: plain starts over, Shift adds, Ctrl removes.
-                self.run(Command::BeginSelection);
-                let remove = mods.ctrl || mods.command;
-                if !mods.shift && !remove {
-                    self.run(Command::ClearSelection);
-                }
-                self.uv_paint_at(r, uv, at, remove);
-                Drag::Paint { remove }
-            });
+            uv.drag = Some(self.uv_begin_primary_drag(r, uv, at, mods));
         }
         if response.drag_started_by(egui::PointerButton::Secondary) && !mods.alt {
             let at = ui
                 .input(|i| i.pointer.press_origin())
                 .filter(|p| r.contains(*p))
                 .unwrap_or(press);
-            let soft = self
-                .screen_layer()
-                .filter(|_| self.soft_drag_open() && self.uv_tool_live());
-            let boxed = self.uv_box_press(r, uv, at, true);
-            if boxed.is_some() {
-                self.hold_pointer();
-            }
-            uv.drag = Some(if let Some(drag) = boxed {
-                drag
-            } else if let Some(b) = self.uv_brush.filter(|_| self.editor.session.live.is_none()) {
-                Drag::BrushSize {
-                    start: b.size,
-                    from: at,
-                }
-            } else if self.uv_tool_is(Tool::Tweak) {
-                // TWR-06: Element Move's right-drag sizes Range.
-                Drag::TweakRange {
-                    last: at,
-                    center: at,
-                }
-            } else if let Some((_, Falloff::Screen(s))) = soft {
-                Drag::SoftSize {
-                    start: s.size,
-                    from: at,
-                }
-            } else {
-                Drag::Lasso { path: vec![at] }
-            });
+            uv.drag = Some(self.uv_begin_secondary_drag(r, uv, at));
         }
+        // Apply the release position before committing the drag.
         if (response.dragged() || response.drag_stopped())
             && let Some(p) = response.interact_pointer_pos()
         {
-            match uv.drag.clone() {
-                Some(Drag::Pan { last }) => {
-                    let d = p - last;
-                    uv.center -= DVec2::new(d.x as f64, -d.y as f64) / uv.zoom;
-                    uv.drag = Some(Drag::Pan { last: p });
-                }
-                Some(Drag::Zoom { last, anchor }) => {
-                    // Left to right zooms in (the Zoom Drag Axis default).
-                    let d = (p.x - last.x) as f64;
-                    uv.zoom_about((d / 150.).exp(), anchor);
-                    uv.drag = Some(Drag::Zoom { last: p, anchor });
-                }
-                Some(Drag::Tool {
-                    handle,
-                    start,
-                    params,
-                    pivot,
-                    constrain,
-                    step,
-                }) => {
-                    let constrain = constrain
-                        || ui.input(|i| i.modifiers.command || i.modifiers.ctrl)
-                            && !ui.input(|i| i.modifiers.shift);
-                    let p = self
-                        .uv_drag_params(r, uv, handle, start, p, &params, pivot, constrain, step);
-                    if let Some(p) = p {
-                        self.run(Command::Preview(p));
-                    }
-                }
-                Some(Drag::Paint { remove }) => self.uv_paint_at(r, uv, p, remove),
-                Some(Drag::Tweak {
-                    grab,
-                    start,
-                    base,
-                    axis,
-                }) => self.uv_tweak_drag(r, uv, grab, &base, start, p, axis),
-                Some(Drag::TweakRange { last, center }) => {
-                    self.uv_tweak_range_drag(uv, last, p);
-                    uv.drag = Some(Drag::TweakRange { last: p, center });
-                }
-                Some(Drag::Haul { start, base }) => self.uv_haul_drag(uv, &base, start, p),
-                Some(Drag::SoftSize { start, from }) => {
-                    self.uv_soft_size_drag(r, uv, start, from, p)
-                }
-                Some(Drag::Pin { index, base, start }) => {
-                    let mut params = (*base).clone();
-                    let d = uv.to_uv(r, p) - uv.to_uv(r, start);
-                    if let Some(pin) = params.uv_relax.pins.get_mut(index) {
-                        pin.to += d;
-                    }
-                    self.run(Command::Preview(params));
-                    self.clear_fields();
-                }
-                Some(Drag::Brush { mut points, flip }) => {
-                    self.uv_brush_collect(r, uv, p, &mut points);
-                    uv.drag = Some(Drag::Brush { points, flip });
-                }
-                Some(Drag::BrushSize { start, from }) => {
-                    if let Some(b) = self.uv_brush.as_mut() {
-                        b.size = (start + (p.x - from.x)).max(2.);
-                        self.status = format!("Brush size: {:.0} px", b.size);
-                    }
-                }
-                Some(Drag::Boxed {
-                    grab,
-                    start,
-                    base,
-                    bounds,
-                }) => {
-                    let mods = ui.input(|i| i.modifiers);
-                    self.uv_box_drag(r, uv, grab, start, p, &base, bounds, mods);
-                }
-                Some(Drag::Lasso { mut path }) => {
-                    if path.last().is_none_or(|l| l.distance(p) > 1.) {
-                        path.push(p);
-                    }
-                    uv.drag = Some(Drag::Lasso { path });
-                }
-                Some(Drag::Nothing) | None => {}
-            }
+            self.uv_update_drag(ui, r, uv, p);
         }
         if response.drag_stopped() {
-            match uv.drag.take() {
-                Some(Drag::Tool { .. } | Drag::Tweak { .. }) => {
-                    // As in 3D, each Move / Rotate / Scale / Transform /
-                    // Element Move drag ends a step of the session: the
-                    // tool's start scene becomes the result, so the UV
-                    // proxy that picks, centres and falloffs read is made
-                    // again from the moved UVs, and the next drag starts
-                    // from them.
-                    if self
-                        .editor
-                        .session
-                        .live
-                        .as_ref()
-                        .is_some_and(|l| l.tool.is_transform())
-                    {
-                        self.run(Command::CommitTransformStep);
-                    }
-                    self.release_pointer()
-                }
-                Some(Drag::Haul { .. }) | Some(Drag::Pin { .. }) => self.release_pointer(),
-                Some(Drag::Brush { points, flip }) => {
-                    self.uv_brush_stroke(points.into_iter().collect(), flip)
-                }
-                Some(Drag::Boxed { .. }) => {
-                    self.run(Command::CommitTransformStep);
-                    self.release_pointer();
-                }
-                Some(Drag::Paint { .. }) => self.run(Command::EndSelection { cancel: false }),
-                Some(Drag::Lasso { path }) => self.uv_lasso(r, uv, &path, mods),
-                _ => {}
-            }
+            self.uv_finish_drag(r, uv, mods);
         }
         uv.box_now = self.uv_box_now().map(|(c, p, _)| (c, p));
         // TWK-02: what a press would grab, outlined.
@@ -1112,6 +867,278 @@ impl Operandi {
         } else {
             None
         };
+        self.uv_click_input(response, r, uv, mods);
+    }
+
+    fn uv_begin_primary_drag(
+        &mut self,
+        r: Rect,
+        uv: &mut UvView,
+        at: Pos2,
+        mods: Modifiers,
+    ) -> Drag {
+        if mods.alt && !self.uv_tool_live() {
+            if mods.command || mods.ctrl {
+                Drag::Zoom {
+                    last: at,
+                    anchor: uv.to_uv(r, at),
+                }
+            } else {
+                Drag::Pan { last: at }
+            }
+        } else if self.uv_tool_is(Tool::Tweak) {
+            // UVT-131: press on a UV element and drag it; a press on a
+            // clicked element's handles drags that one (UVT-Q13).
+            let handle = self.uv_tweak_handle_at(r, uv, at);
+            match handle.or_else(|| self.uv_tweak_pick(r, uv, at).map(|g| (g, None))) {
+                Some((grab, axis)) => {
+                    if handle.is_none() {
+                        uv.tweak_clicked = None;
+                    }
+                    let base = self
+                        .editor
+                        .session
+                        .live
+                        .as_ref()
+                        .expect("UV tool")
+                        .params
+                        .clone();
+                    self.hold_pointer();
+                    self.clear_fields();
+                    Drag::Tweak {
+                        grab,
+                        start: at,
+                        base: Box::new(base),
+                        axis,
+                    }
+                }
+                None => {
+                    self.status = "Element Move: press on a UV point, edge or polygon".into();
+                    Drag::Nothing
+                }
+            }
+        } else if let Some(drag) = self.uv_pin_press(r, uv, at, mods) {
+            self.hold_pointer();
+            drag
+        } else if self.uv_brush.is_some() && self.editor.session.live.is_none() {
+            let mut points = std::collections::BTreeSet::new();
+            self.uv_brush_collect(r, uv, at, &mut points);
+            Drag::Brush {
+                points,
+                flip: mods.shift,
+            }
+        } else if let Some(drag) = self.uv_box_press(r, uv, at, false) {
+            self.hold_pointer();
+            drag
+        } else if self.uv_haul_tool() {
+            let base = self
+                .editor
+                .session
+                .live
+                .as_ref()
+                .expect("UV tool")
+                .params
+                .clone();
+            self.hold_pointer();
+            Drag::Haul {
+                start: at,
+                base: Box::new(base),
+            }
+        } else if let Some(pivot) = self.uv_tool_pivot() {
+            // Soft Drag: the press centres its circle first (FO-43).
+            if mods.is_none() {
+                self.uv_soft_drag_press(r, uv, at);
+            }
+            // UVE-1 section 2: a drag drives the UV tool. Ctrl/Cmd+Shift
+            // tears the selection off for this drag (UVT-41); Ctrl alone
+            // constrains Move to one axis and steps Rotate.
+            let handle = self.uv_handle_at(r, uv, pivot, at);
+            let mut params = self
+                .editor
+                .session
+                .live
+                .as_ref()
+                .expect("UV tool")
+                .params
+                .clone();
+            let tear = (mods.command || mods.ctrl) && mods.shift;
+            if let Some(space) = params.uv.as_mut()
+                && tear
+                && !space.tear_off
+            {
+                space.tear_off = true;
+                space.proxy = None;
+            }
+            self.hold_pointer();
+            Drag::Tool {
+                handle,
+                start: at,
+                params: Box::new(params),
+                pivot,
+                constrain: (mods.command || mods.ctrl) && !tear,
+                step: mods.command || mods.ctrl,
+            }
+        } else if mods.alt {
+            Drag::Pan { last: at }
+        } else {
+            // Paint selection: plain starts over, Shift adds, Ctrl removes.
+            self.run(Command::BeginSelection);
+            let remove = mods.ctrl || mods.command;
+            if !mods.shift && !remove {
+                self.run(Command::ClearSelection);
+            }
+            self.uv_paint_at(r, uv, at, remove);
+            Drag::Paint { remove }
+        }
+    }
+
+    fn uv_begin_secondary_drag(&mut self, r: Rect, uv: &UvView, at: Pos2) -> Drag {
+        let soft = self
+            .screen_layer()
+            .filter(|_| self.soft_drag_open() && self.uv_tool_live());
+        let boxed = self.uv_box_press(r, uv, at, true);
+        if boxed.is_some() {
+            self.hold_pointer();
+        }
+        if let Some(drag) = boxed {
+            drag
+        } else if let Some(b) = self.uv_brush.filter(|_| self.editor.session.live.is_none()) {
+            Drag::BrushSize {
+                start: b.size,
+                from: at,
+            }
+        } else if self.uv_tool_is(Tool::Tweak) {
+            // TWR-06: Element Move's right-drag sizes Range.
+            Drag::TweakRange {
+                last: at,
+                center: at,
+            }
+        } else if let Some((_, Falloff::Screen(s))) = soft {
+            Drag::SoftSize {
+                start: s.size,
+                from: at,
+            }
+        } else {
+            Drag::Lasso { path: vec![at] }
+        }
+    }
+
+    fn uv_update_drag(&mut self, ui: &Ui, r: Rect, uv: &mut UvView, p: Pos2) {
+        match uv.drag.clone() {
+            Some(Drag::Pan { last }) => {
+                let d = p - last;
+                uv.center -= DVec2::new(d.x as f64, -d.y as f64) / uv.zoom;
+                uv.drag = Some(Drag::Pan { last: p });
+            }
+            Some(Drag::Zoom { last, anchor }) => {
+                // Left to right zooms in (the Zoom Drag Axis default).
+                let d = (p.x - last.x) as f64;
+                uv.zoom_about((d / 150.).exp(), anchor);
+                uv.drag = Some(Drag::Zoom { last: p, anchor });
+            }
+            Some(Drag::Tool {
+                handle,
+                start,
+                params,
+                pivot,
+                constrain,
+                step,
+            }) => {
+                let constrain = constrain
+                    || ui.input(|i| i.modifiers.command || i.modifiers.ctrl)
+                        && !ui.input(|i| i.modifiers.shift);
+                let p =
+                    self.uv_drag_params(r, uv, handle, start, p, &params, pivot, constrain, step);
+                if let Some(p) = p {
+                    self.run(Command::Preview(p));
+                }
+            }
+            Some(Drag::Paint { remove }) => self.uv_paint_at(r, uv, p, remove),
+            Some(Drag::Tweak {
+                grab,
+                start,
+                base,
+                axis,
+            }) => self.uv_tweak_drag(r, uv, grab, &base, start, p, axis),
+            Some(Drag::TweakRange { last, center }) => {
+                self.uv_tweak_range_drag(uv, last, p);
+                uv.drag = Some(Drag::TweakRange { last: p, center });
+            }
+            Some(Drag::Haul { start, base }) => self.uv_haul_drag(uv, &base, start, p),
+            Some(Drag::SoftSize { start, from }) => self.uv_soft_size_drag(r, uv, start, from, p),
+            Some(Drag::Pin { index, base, start }) => {
+                let mut params = (*base).clone();
+                let d = uv.to_uv(r, p) - uv.to_uv(r, start);
+                if let Some(pin) = params.uv_relax.pins.get_mut(index) {
+                    pin.to += d;
+                }
+                self.run(Command::Preview(params));
+                self.clear_fields();
+            }
+            Some(Drag::Brush { mut points, flip }) => {
+                self.uv_brush_collect(r, uv, p, &mut points);
+                uv.drag = Some(Drag::Brush { points, flip });
+            }
+            Some(Drag::BrushSize { start, from }) => {
+                if let Some(b) = self.uv_brush.as_mut() {
+                    b.size = (start + (p.x - from.x)).max(2.);
+                    self.status = format!("Brush size: {:.0} px", b.size);
+                }
+            }
+            Some(Drag::Boxed {
+                grab,
+                start,
+                base,
+                bounds,
+            }) => {
+                let mods = ui.input(|i| i.modifiers);
+                self.uv_box_drag(r, uv, grab, start, p, &base, bounds, mods);
+            }
+            Some(Drag::Lasso { mut path }) => {
+                if path.last().is_none_or(|l| l.distance(p) > 1.) {
+                    path.push(p);
+                }
+                uv.drag = Some(Drag::Lasso { path });
+            }
+            Some(Drag::Nothing) | None => {}
+        }
+    }
+
+    fn uv_finish_drag(&mut self, r: Rect, uv: &mut UvView, mods: Modifiers) {
+        match uv.drag.take() {
+            Some(Drag::Tool { .. } | Drag::Tweak { .. }) => {
+                // As in 3D, each Move / Rotate / Scale / Transform /
+                // Element Move drag ends a step of the session: the
+                // tool's start scene becomes the result, so the UV
+                // proxy that picks, centres and falloffs read is made
+                // again from the moved UVs, and the next drag starts
+                // from them.
+                if self
+                    .editor
+                    .session
+                    .live
+                    .as_ref()
+                    .is_some_and(|l| l.tool.is_transform())
+                {
+                    self.run(Command::CommitTransformStep);
+                }
+                self.release_pointer()
+            }
+            Some(Drag::Haul { .. }) | Some(Drag::Pin { .. }) => self.release_pointer(),
+            Some(Drag::Brush { points, flip }) => {
+                self.uv_brush_stroke(points.into_iter().collect(), flip)
+            }
+            Some(Drag::Boxed { .. }) => {
+                self.run(Command::CommitTransformStep);
+                self.release_pointer();
+            }
+            Some(Drag::Paint { .. }) => self.run(Command::EndSelection { cancel: false }),
+            Some(Drag::Lasso { path }) => self.uv_lasso(r, uv, &path, mods),
+            _ => {}
+        }
+    }
+
+    fn uv_click_input(&mut self, response: &Response, r: Rect, uv: &mut UvView, mods: Modifiers) {
         if response.clicked()
             && let Some(p) = response.interact_pointer_pos()
             && self.uv_place_element_center(r, uv, p)
