@@ -121,6 +121,10 @@ pub(crate) struct SmokeRun {
 
 pub(crate) struct SmokeWorld {
     pub(crate) runs: Vec<SmokeRun>,
+    /// Advection runs on the graphics card (Compute = GPU and a card that
+    /// can compute; `smoke_gpu.rs`).
+    #[cfg(feature = "gpu")]
+    gpu: Option<std::sync::Arc<crate::smoke_gpu::SmokeGpu>>,
     colliders: Vec<SmokeCollider>,
     forces: ForceField,
     frame_seconds: f32,
@@ -175,6 +179,10 @@ impl SmokeWorld {
             })
             .collect::<Result<Vec<_>>>()?;
         Ok(Some(SmokeWorld {
+            #[cfg(feature = "gpu")]
+            gpu: (s.compute == crate::setup::Compute::Gpu)
+                .then(crate::smoke_gpu::smoke_gpu)
+                .flatten(),
             runs,
             colliders,
             forces: ForceField::new(
@@ -193,6 +201,12 @@ impl SmokeWorld {
             .iter()
             .map(|_| SmokeGrid::empty(Window::default()))
             .collect()
+    }
+
+    /// The graphics card's path, when smoke runs on it.
+    #[cfg(feature = "gpu")]
+    pub fn compute_path(&self) -> Option<crate::solver::ComputePath> {
+        self.gpu.as_ref().map(|g| g.path())
     }
 
     /// What core sees of each domain.
@@ -283,7 +297,16 @@ impl SmokeWorld {
             solid: vec![false; d.cells()],
             velocity: vec![[0.0; 3]; d.cells()],
         };
-        advect_grid(d, grid, h);
+        #[cfg(feature = "gpu")]
+        let on_card = self
+            .gpu
+            .as_ref()
+            .is_some_and(|gpu| advect_grid_gpu(gpu, d, grid, h));
+        #[cfg(not(feature = "gpu"))]
+        let on_card = false;
+        if !on_card {
+            advect_grid(d, grid, h);
+        }
         if run.desc.collide && !self.colliders.is_empty() {
             mark_solids(&self.colliders, d, before, now, t, &mut solids);
             for (c, _) in solids.solid.iter().enumerate().filter(|(_, s)| **s) {
@@ -500,6 +523,63 @@ fn advect_grid(d: &Dims, grid: &mut SmokeGrid, h: f32) {
     grid.u = u;
     grid.v = v;
     grid.w = w;
+}
+
+/// [`advect_grid`] on the graphics card; false (nothing changed) when the
+/// card can't, so the CPU does it.
+#[cfg(feature = "gpu")]
+fn advect_grid_gpu(
+    gpu: &crate::smoke_gpu::SmokeGpu,
+    d: &Dims,
+    grid: &mut SmokeGrid,
+    h: f32,
+) -> bool {
+    use crate::smoke_gpu::GpuField;
+    let still = [&grid.u, &grid.v, &grid.w]
+        .iter()
+        .all(|f| f.iter().all(|&v| v == 0.0));
+    if still {
+        return true;
+    }
+    let vel = [grid.u.as_slice(), grid.v.as_slice(), grid.w.as_slice()];
+    let mut fields: Vec<GpuField> = (0..3)
+        .map(|a| GpuField {
+            data: vel[a],
+            size: d.face_size(a),
+            offset: Dims::node_offset(Some(a)),
+        })
+        .collect();
+    // Only channels with something in them need moving.
+    let channels = [&grid.density, &grid.temperature, &grid.fuel];
+    let moving: Vec<usize> = (0..3)
+        .filter(|&k| channels[k].iter().any(|&v| v != 0.0))
+        .collect();
+    for &k in &moving {
+        fields.push(GpuField {
+            data: channels[k],
+            size: d.n,
+            offset: Dims::node_offset(None),
+        });
+    }
+    let Some(mut moved) = gpu.advect(d, vel, &fields, h) else {
+        return false;
+    };
+    let mut channel_values = moved.split_off(3);
+    for (&k, values) in moving.iter().zip(channel_values.drain(..)) {
+        match k {
+            0 => grid.density = values,
+            1 => grid.temperature = values,
+            _ => grid.fuel = values,
+        }
+    }
+    let [u, v, w]: [Vec<f32>; 3] = match moved.try_into() {
+        Ok(faces) => faces,
+        Err(_) => return false,
+    };
+    grid.u = u;
+    grid.v = v;
+    grid.w = w;
+    true
 }
 
 /// A source's frame `t` through the step into `frame`.

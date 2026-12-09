@@ -47,6 +47,8 @@ mod shape_cache;
 mod simulation;
 mod smoke;
 mod smoke_advect;
+#[cfg(feature = "gpu")]
+mod smoke_gpu;
 mod smoke_multigrid;
 mod smoke_pressure;
 mod smoke_window;
@@ -115,6 +117,8 @@ mod rope_tests;
 mod setup_tests;
 #[cfg(test)]
 mod simulation_tests;
+#[cfg(all(test, feature = "gpu"))]
+mod smoke_gpu_tests;
 #[cfg(test)]
 mod smoke_tests;
 #[cfg(test)]

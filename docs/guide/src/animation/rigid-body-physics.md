@@ -54,7 +54,7 @@ The item's scale is part of its shape: a box scaled up twice is twice as big to 
 |---|---|
 | **Enable** | A disabled solver moves nothing. |
 | **Method** | How the solver works out contacts. **Rapier**, the default, suits most scenes. **AVBD** keeps tall stacks and a heavy body on a light one steady. Switching makes the cache out of date. |
-| **Compute** | Where particles are worked out. **CPU**, the default, gives the same result on every machine. **Graphics Card** is much faster for many particles and lands within a millimetre or so of the CPU's result, the same every time on the same machine. A particle system that a force pushes, or that hits a body with a Convex Hull or Mesh shape, stays on the CPU; bodies and cloth always do. Without a graphics card that can compute, it all runs on the CPU. Switching makes the cache out of date. |
+| **Compute** | Where particles and the motion of smoke are worked out. **CPU**, the default, gives the same result on every machine. **Graphics Card** is much faster for many particles and lands within a millimetre or so of the CPU's result, the same every time on the same machine. A particle system that a force pushes, or that hits a body with a Convex Hull or Mesh shape, stays on the CPU; bodies and cloth always do. For smoke, the card moves the smoke and air each step and the rest stays on the CPU. Without a graphics card that can compute, it all runs on the CPU. Switching makes the cache out of date. |
 | **Start Frame**, **End Frame** | The frames it covers. **Scene Range** follows the scene's time range. |
 | **Substeps** | Steps per frame. Raise it for fast or small bodies that pass through each other. |
 | **Iterations** | Contact passes per step. Raise it when tall stacks wobble. |
