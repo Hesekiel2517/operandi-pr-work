@@ -359,10 +359,12 @@ impl Operandi {
         };
         // Move's values are along the handle's axes (Local's cluster
         // frame under Local), the circle's own two among them.
-        let basis = self
-            .transform_handle_frame()
-            .map_or(frame.basis, |f| f.basis);
-        let mut along = basis.transpose() * (to - from);
+        let basis = self.move_axes(
+            tool,
+            self.transform_handle_frame()
+                .map_or(frame.basis, |f| f.basis),
+        );
+        let mut along = basis.inverse() * (to - from);
         // Exactly in the circle's plane: no rounding creeps off it.
         along[normal] = 0.;
         params.delta += along;

@@ -1045,14 +1045,16 @@ impl crate::Operandi {
             self.snap_reticle = None;
             return params;
         };
-        let handle = frame.center + frame.basis * params.delta;
+        // #917: a lone child's values are along its parent's world axes.
+        let basis = self.move_axes(tool, frame.basis);
+        let handle = frame.center + basis * params.delta;
         // SN2-30b/43b: on an axis arrow the reticle roams off the line,
         // following the pointer from where the handle started, and the
         // handle takes the target's position along the line. Constraint
         // Snapping on or off, it works the same way (Operandi choice, Q-14).
         let hunt = match line {
             Some(drag) => {
-                let start = frame.center + frame.basis * drag.base_delta;
+                let start = frame.center + basis * drag.base_delta;
                 self.camera
                     .project(start, r)
                     .and_then(|(q, _)| view_plane_point(&self.camera, start, q + drag.moved, r))
@@ -1061,7 +1063,7 @@ impl crate::Operandi {
             None => handle,
         };
         if let Some(point) = self.snap_point(hunt, None, r) {
-            let local = frame.basis.inverse() * (point - handle);
+            let local = basis.inverse() * (point - handle);
             if local.is_finite() {
                 match line {
                     Some(drag) => params.delta[drag.axis] += local[drag.axis],

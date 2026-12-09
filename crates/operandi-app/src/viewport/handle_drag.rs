@@ -4,6 +4,27 @@
 use super::*;
 
 impl Operandi {
+    /// The axes a Move's values are along: `basis` (the handle's square
+    /// axes), or in Item mode, when a lone child takes the values in its
+    /// channels, its parent's world axes at their world length. A world
+    /// drag goes into the values through the inverse, so the item stays
+    /// under the pointer under a scaled parent (#917).
+    pub(crate) fn move_axes(&self, tool: Tool, basis: glam::DMat3) -> glam::DMat3 {
+        if matches!(tool, Tool::Move | Tool::Transform) {
+            self.editor.handle_channel_axes().unwrap_or(basis)
+        } else {
+            basis
+        }
+    }
+    /// How far one unit of `axis`'s Move value carries the item in the
+    /// world along its arrow: the parent axis's world length for a lone
+    /// child's channels (#917), else 1.
+    fn channel_axis_length(&self, tool: Tool, axis: usize) -> f64 {
+        match self.editor.handle_channel_axes() {
+            Some(axes) if tool == Tool::Move && axis < 3 => axes.col(axis).length(),
+            _ => 1.,
+        }
+    }
     /// The least a Scale handle goes: 0 % for components (GitHub #24),
     /// 0.1 % for items, whose scale can't be zero (IT-04).
     pub(crate) fn scale_floor(&self) -> f64 {
@@ -59,7 +80,8 @@ impl Operandi {
             .filter(|_| direction.length() > 1e-9)
             .and_then(|origin| self.camera.axis_drag(origin, direction, start, p, r))
             .map(|t| t / direction.length())
-            .unwrap_or(pixels as f64 * self.camera.distance / (r.height() as f64 * 0.9));
+            .unwrap_or(pixels as f64 * self.camera.distance / (r.height() as f64 * 0.9))
+            / self.channel_axis_length(tool, axis);
         let mut params = base;
         let saved_delta = params.delta;
         if combined {
@@ -595,7 +617,7 @@ impl Operandi {
                     .axis_drag(self.transform_handle_center(), axis, start, p, r)
                     .unwrap_or(pixels as f64 * scale);
                 let world = axis.normalize_or_zero() * along;
-                params.delta += frame.basis.transpose() * world;
+                params.delta += self.move_axes(tool, frame.basis).inverse() * world;
             }
             Tool::Move | Tool::Transform => {
                 // #40: on the view-facing plane through the handle, so the
@@ -605,7 +627,7 @@ impl Operandi {
                     .camera
                     .view_plane_drag(self.transform_handle_center(), start, p, r)
                     .unwrap_or_else(|| (right * d.x as f64 - up * d.y as f64) * scale);
-                params.delta += frame.basis.transpose() * world;
+                params.delta += self.move_axes(tool, frame.basis).inverse() * world;
             }
             Tool::Rotate => {
                 let (step, turned) = self.free_rotate_step(frame.basis, d);

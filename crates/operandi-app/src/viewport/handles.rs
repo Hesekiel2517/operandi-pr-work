@@ -801,7 +801,9 @@ impl Operandi {
             .map(|frame| {
                 frame.center
                     + if matches!(l.tool, Tool::Move | Tool::Transform | Tool::EdgeExtend) {
-                        frame.basis * l.params.delta
+                        // #917: a lone child's values are along its
+                        // parent's world axes, so the handle rides with it.
+                        self.move_axes(l.tool, frame.basis) * l.params.delta
                     } else {
                         DVec3::ZERO
                     }

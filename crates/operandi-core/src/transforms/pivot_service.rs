@@ -930,6 +930,20 @@ impl crate::Editor {
         Some(self.live_pivots()?.ok()?.handle)
     }
 
+    /// The live Move's channel axes in Item mode
+    /// ([`crate::item_pivots::channel_axes`]): the parent's world axes at
+    /// their world length when a lone child takes the values in its
+    /// channels. A world drag goes into the values through their inverse.
+    pub fn handle_channel_axes(&self) -> Option<DMat3> {
+        let live = self.session.live.as_ref()?;
+        if live.base.selection.mode != Mode::Item || live.params.uv.is_some() {
+            return None;
+        }
+        crate::item_pivots::channel_axes(self.action_context, &live.base, live.placed_centre)
+            .ok()
+            .flatten()
+    }
+
     /// The pivot service's request for `tool` on `scene` with the current
     /// Action Center and Symmetry.
     pub fn pivot_request<'a>(&self, scene: &'a Scene, tool: Tool) -> PivotRequest<'a> {
