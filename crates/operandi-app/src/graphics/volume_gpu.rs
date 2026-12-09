@@ -132,11 +132,12 @@ struct Out { @builtin(position) position: vec4<f32>, @location(0) box_pos: vec3<
   return out;
 }
 
-// Per-pixel ray offset: hides the slice banding fixed steps make.
-fn hash12(p: vec2<f32>) -> f32 {
-  var p3 = fract(vec3<f32>(p.x, p.y, p.x) * 0.1031);
-  p3 = p3 + dot(p3, p3.yzx + 33.33);
-  return fract((p3.x + p3.y) * p3.z);
+// Per-pixel ray offset (0-1): hides the slice banding fixed steps make.
+// Interleaved gradient noise (Jimenez 2014): neighbouring pixels get
+// evenly spread offsets, so the screen shows a fine, even pattern instead
+// of white noise's clumps (#977).
+fn ray_offset(p: vec2<f32>) -> f32 {
+  return fract(52.9829189 * fract(dot(floor(p), vec2<f32>(0.06711056, 0.00583715))));
 }
 
 // (density, temperature) at box-space point `p` (in texels); density -1
@@ -192,12 +193,14 @@ fn inside(p: vec3<f32>) -> bool {
 }
 
 // Light reaching box-space point `p` through the volume toward the light.
-fn shadow_at(p: vec3<f32>) -> f32 {
+// `offset` (0-1) staggers the first sample like the view ray's, so the
+// shadow's few steps don't show as bands.
+fn shadow_at(p: vec3<f32>, offset: f32) -> f32 {
   if (vol.shadow.x <= 0.001) { return 1.0; }
   let n = max(i32(vol.shadow.y), 1);
   let dv = vol.shadow.z / f32(n);
   let step = vol.light_dir.xyz * dv;
-  var q = p + step * 0.5;
+  var q = p + step * offset;
   var tau = 0.0;
   for (var i = 0; i < 32; i = i + 1) {
     if (i >= n || !inside(q)) { break; }
@@ -267,8 +270,16 @@ fn scene_distance(pixel: vec2<i32>, dir: vec3<f32>) -> f32 {
   // A whole brick, for skipping empty ones (less where a deformation
   // squeezes the bricks).
   let brick_step = BRICK * vol.field.w / per_unit;
-  var t = t_min;
-  if (vol.target_size.z > 0.5) { t = t + hash12(frag.xy) * step; }
+  // Samples sit on fixed distances from the eye (whole steps plus the
+  // pixel's offset), not counted from where the ray enters the box: a
+  // simulated domain's box changes size every frame, and starting from
+  // it moved every sample, which flickered during playback (#977).
+  var offset = 0.5;
+  if (vol.target_size.z > 0.5) { offset = ray_offset(frag.xy); }
+  var t = (floor(t_min / step) + offset) * step;
+  if (t < t_min) { t = t + step; }
+  // Whole steps per empty-brick jump, so jumps keep the samples' places.
+  let skip = max(floor(brick_step * 0.5 / step), 1.0) * step;
   var acc = vec3<f32>(0.0);
   var trans = 1.0;
   for (var i = 0; i < 1024; i = i + 1) {
@@ -277,7 +288,7 @@ fn scene_distance(pixel: vec2<i32>, dir: vec3<f32>) -> f32 {
     let s = sample_at(p);
     if (s.x < 0.0) {
       // Empty brick: jump to the next one along the ray.
-      t = t + max(brick_step * 0.5, step);
+      t = t + skip;
       continue;
     }
     // Raw density times the artist's scale, not divided by the frame's
@@ -286,7 +297,7 @@ fn scene_distance(pixel: vec2<i32>, dir: vec3<f32>) -> f32 {
     let sigma = s.x * vol.march.y;
     if (sigma > 1e-7) {
       let a = 1.0 - exp(-sigma * step_vox);
-      let sh = shadow_at(p);
+      let sh = shadow_at(p, offset);
       let lit = vol.smoke.rgb * (vol.shadow.w + (1.0 - vol.shadow.w) * sh) * vol.light_color.rgb;
       acc = acc + trans * lit * a;
       trans = trans * (1.0 - a);

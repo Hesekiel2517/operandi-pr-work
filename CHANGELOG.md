@@ -12,6 +12,13 @@ Notable changes, newest first. The day-to-day build log is
   its whole domain is about twice as fast. Results look the same but
   are not bit for bit the old ones; a cache already made keeps its
   frames until you simulate again.
+- Smoke and fire no longer flicker during playback: the viewport places
+  its ray samples at fixed distances from the camera instead of from the
+  edge of the smoke's box, which changes every frame, and a simulated
+  domain colours its fire by one heat range across its frames instead of
+  each frame's own. The grain is finer and more even, and sources fade in
+  over one voxel at their edge, so there is no hard white rim around a
+  fire source any more (#977).
 - Properties presets: Presets, One Tab and All Tabs menus at the top of
   the Properties panel save the settings of the tab on show, or of every
   (or chosen) tab, for the kind of thing selected (mesh, light, camera,

@@ -617,21 +617,22 @@ fn emit(
         return;
     }
     let pose = source_pose(s, frame, t);
-    let cells: Vec<usize> = covered(d, &s.shape, &pose)
+    let cells: Vec<(usize, f32)> = covered(d, &s.shape, &pose)
         .into_iter()
-        .filter(|&c| !solid[c])
+        .filter(|&(c, _)| !solid[c])
         .collect();
-    for &c in &cells {
-        grid.density[c] += s.density * h;
-        grid.fuel[c] += s.fuel * h;
-        grid.temperature[c] = grid.temperature[c].max(s.temperature);
+    for &(c, w) in &cells {
+        grid.density[c] += s.density * h * w;
+        grid.fuel[c] += s.fuel * h * w;
+        grid.temperature[c] = grid.temperature[c].max(s.temperature * w);
     }
     if s.velocity == [0.0; 3] {
         return;
     }
     let blow = array(pose.rotation * vector(s.velocity));
     let n = d.n;
-    for &c in &cells {
+    // The push stays on the voxels whose centres the shape holds.
+    for c in cells.iter().filter(|c| c.1 >= 0.5).map(|c| c.0) {
         let (i, j, k) = (c % n[0], (c / n[0]) % n[1], c / (n[0] * n[1]));
         let u = i + (n[0] + 1) * (j + n[1] * k);
         grid.u[u] = blow[0];
@@ -644,26 +645,35 @@ fn emit(
     }
 }
 
-/// The voxels whose centres a source's shape covers, in voxel order.
-fn covered(d: &Dims, shape: &SmokeShape, pose: &RPose) -> Vec<usize> {
+/// The voxels a source's shape reaches, in voxel order, each with how much
+/// of it the shape fills (0–1): a voxel whose centre lies on the shape's
+/// edge is half filled, one a voxel further in fully. The soft rim keeps a
+/// source from stamping a hard, blocky edge into the heat (#977).
+pub(crate) fn covered(d: &Dims, shape: &SmokeShape, pose: &RPose) -> Vec<(usize, f32)> {
     let mut cells = Vec::new();
     let centre = pose.translation;
-    match shape {
-        SmokeShape::Sphere { radius } => {
-            let r = *radius;
-            let c = array(centre);
-            if let Some(range) = cell_range(d, c.map(|v| v - r), c.map(|v| v + r)) {
-                for_cells(d, range, |cell, p| {
-                    if (vector(p) - centre).length() <= r {
-                        cells.push(cell);
-                    }
-                });
-            }
+    // How far inside the shape (m) to filled: half a voxel either side of
+    // the edge.
+    let half = 0.5 * d.dx;
+    let fill = |depth: f32| ((depth + half) / d.dx).clamp(0.0, 1.0);
+    let ball = |cells: &mut Vec<(usize, f32)>, at: Vector, r: f32| {
+        let c = array(at);
+        let reach = r + half;
+        if let Some(range) = cell_range(d, c.map(|v| v - reach), c.map(|v| v + reach)) {
+            for_cells(d, range, |cell, p| {
+                let w = fill(r - (vector(p) - at).length());
+                if w > 0.0 {
+                    cells.push((cell, w));
+                }
+            });
         }
+    };
+    match shape {
+        SmokeShape::Sphere { radius } => ball(&mut cells, centre, *radius),
         SmokeShape::Box { half_extents: h } => {
             let axes = [Vector::X, Vector::Y, Vector::Z].map(|a| pose.rotation * a);
             let reach: [f32; 3] =
-                [0, 1, 2].map(|w| (0..3).map(|a| (axes[a][w] * h[a]).abs()).sum());
+                [0, 1, 2].map(|w| (0..3).map(|a| (axes[a][w] * h[a]).abs()).sum::<f32>() + half);
             let c = array(centre);
             let lo = [0, 1, 2].map(|a| c[a] - reach[a]);
             let hi = [0, 1, 2].map(|a| c[a] + reach[a]);
@@ -671,24 +681,17 @@ fn covered(d: &Dims, shape: &SmokeShape, pose: &RPose) -> Vec<usize> {
             if let Some(range) = cell_range(d, lo, hi) {
                 for_cells(d, range, |cell, p| {
                     let local = unturn * (vector(p) - centre);
-                    if (0..3).all(|a| local[a].abs() <= h[a]) {
-                        cells.push(cell);
+                    let depth = (0..3).map(|a| h[a] - local[a].abs()).fold(f32::MAX, f32::min);
+                    let w = fill(depth);
+                    if w > 0.0 {
+                        cells.push((cell, w));
                     }
                 });
             }
         }
         SmokeShape::Points { points, radius } => {
             for point in points {
-                let at = *pose * vector(*point);
-                let c = array(at);
-                let r = *radius;
-                if let Some(range) = cell_range(d, c.map(|v| v - r), c.map(|v| v + r)) {
-                    for_cells(d, range, |cell, p| {
-                        if (vector(p) - at).length() <= r {
-                            cells.push(cell);
-                        }
-                    });
-                }
+                ball(&mut cells, *pose * vector(*point), *radius);
             }
         }
         SmokeShape::Surface {
@@ -697,21 +700,23 @@ fn covered(d: &Dims, shape: &SmokeShape, pose: &RPose) -> Vec<usize> {
         } => {
             for tri in triangles {
                 let [a, b, c] = tri.map(|p| *pose * vector(p));
-                let lo = array(a.min(b).min(c)).map(|v| v - thickness);
-                let hi = array(a.max(b).max(c)).map(|v| v + thickness);
+                let lo = array(a.min(b).min(c)).map(|v| v - thickness - half);
+                let hi = array(a.max(b).max(c)).map(|v| v + thickness + half);
                 let triangle = Triangle::new(a, b, c);
                 if let Some(range) = cell_range(d, lo, hi) {
                     for_cells(d, range, |cell, p| {
-                        if triangle.distance_to_local_point(vector(p), true) <= *thickness {
-                            cells.push(cell);
+                        let w = fill(*thickness - triangle.distance_to_local_point(vector(p), true));
+                        if w > 0.0 {
+                            cells.push((cell, w));
                         }
                     });
                 }
             }
         }
     }
-    cells.sort_unstable();
-    cells.dedup();
+    // Where shapes overlap, the fuller wins.
+    cells.sort_unstable_by(|a, b| a.0.cmp(&b.0).then(b.1.total_cmp(&a.1)));
+    cells.dedup_by_key(|c| c.0);
     cells
 }
 
@@ -723,7 +728,7 @@ fn source_range(d: &Dims, s: &SmokeSource, frame: i32, t: f32) -> Option<([usize
     }
     let cells = covered(d, &s.shape, &source_pose(s, frame, t));
     let mut range: Option<([usize; 3], [usize; 3])> = None;
-    for c in cells {
+    for (c, _) in cells {
         let ijk = d.ijk(c);
         range = union(range, Some((ijk, ijk.map(|v| v + 1))));
     }

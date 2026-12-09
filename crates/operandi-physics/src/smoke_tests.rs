@@ -513,10 +513,12 @@ fn a_small_plume_in_a_big_domain_works_in_a_box_around_it() {
             "axis {a}: {lo} in {window:?}"
         );
     }
-    // And the plume still rises.
+    // And the plume still rises, well above the source at 0.2 m (the
+    // source's soft rim fills voxels under it too, which pulls the mean
+    // down a little).
     let sim = run(small_fire_big_domain(), 12);
     let f = smoke(&sim, 12);
-    assert!(centroid(&f)[1] > 0.4, "{:?}", centroid(&f));
+    assert!(centroid(&f)[1] > 0.35, "{:?}", centroid(&f));
 }
 
 #[test]
@@ -606,4 +608,32 @@ fn smoke_big_domain_probe() {
             f.active_dims(),
         );
     }
+}
+
+#[test]
+fn a_source_fades_in_over_one_voxel_at_its_edge() {
+    let d = Dims {
+        n: [20, 20, 20],
+        dx: 0.1,
+        origin: [-1.0, -1.0, -1.0],
+    };
+    let shape = SmokeShape::Sphere { radius: 0.42 };
+    let cells = crate::smoke_world::covered(&d, &shape, &crate::rapier_solver::rapier_pose(Pose::at([0.0; 3])));
+    let mut rim = 0;
+    for &(c, w) in &cells {
+        let [i, j, k] = d.ijk(c);
+        let p = d.cell_centre(i, j, k);
+        let r = (p[0] * p[0] + p[1] * p[1] + p[2] * p[2]).sqrt();
+        // Half filled on the edge, full a half voxel in, empty a half out.
+        let want = ((0.42 - r + 0.05) / 0.1).clamp(0.0, 1.0);
+        assert!((w - want).abs() < 1e-4, "{r}: {w} vs {want}");
+        if w < 0.99 {
+            rim += 1;
+        }
+    }
+    assert!(rim > 0);
+    // About the ball's volume in voxels, not more or fewer.
+    let filled: f32 = cells.iter().map(|c| c.1).sum::<f32>() * 0.001;
+    let ball = 4.0 / 3.0 * std::f32::consts::PI * 0.42f32.powi(3);
+    assert!((filled / ball - 1.0).abs() < 0.05, "{filled} vs {ball}");
 }
