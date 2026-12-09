@@ -545,7 +545,7 @@ const CLONE_GROUPS: &[(&str, &str)] = &[
 /// Operandi's own op types, in Add Operator order. Ids are the reference
 /// tool ids (registry thread, MESHOPS-NAMES rev 3): what files store and
 /// `meshop.create` takes.
-pub(crate) fn builtin() -> Vec<Arc<dyn OpDef>> {
+fn initial_entries() -> Vec<Arc<dyn OpDef>> {
     let mut mirror = vec![choice("axis", "Axis", &["X", "Y", "Z"])];
     mirror.extend(xyz("cen", "Position", FieldKind::Distance));
     mirror.extend([
@@ -645,6 +645,11 @@ pub(crate) fn builtin() -> Vec<Arc<dyn OpDef>> {
                 .with_groups(CLONE_GROUPS),
         ),
     ]);
+    table
+}
+
+pub(crate) fn builtin() -> Vec<Arc<dyn OpDef>> {
+    let mut table = initial_entries();
     table.extend(crate::meshop_text::entries());
     table.extend(crate::typeop_op::entries());
     table.extend(crate::typeop_effect::entries());
