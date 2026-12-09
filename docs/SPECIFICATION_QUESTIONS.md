@@ -5619,6 +5619,11 @@ Operandi built while they're open, plus its own gaps.
   "centre on the cursor" would take it), and the U/V-only pans and box zoom
   aren't built. A click selects (Shift adds, Ctrl or Cmd removes; an empty
   plain click clears); no paint or lasso selection in the UV view yet.
+- **UV navigation presets (#953, UVS-1 §4).** Open a UV view, choose a
+  different Mouse Navigation preset or edit the Custom map, then drag.
+  Pan and Zoom follow the chosen bindings. What should the tumble gesture
+  do in a flat view? It leaves the view and UVs alone with these presets.
+  The native preset keeps the gestures in UV-Q27. *Provisional.*
 - Not built yet, greyed or refused with a reason: Symmetrize, the UV Seam
   Map source (Operandi has no seam maps), Pack Regions Nearest, Polygon Tag
   and By Item, Background Constraint, Pack UVs to New Map, Unwrap & Relax,

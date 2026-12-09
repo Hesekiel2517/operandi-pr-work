@@ -42,6 +42,12 @@ impl Operandi {
         // secondary gesture is a click or belongs to the UV lasso.
         let open = response.secondary_clicked()
             && !response.drag_stopped_by(PointerButton::Secondary)
+            && self
+                .uv_remapped_navigation(
+                    PointerButton::Secondary,
+                    response.ctx.input(|i| i.modifiers),
+                )
+                .is_none()
             && !self.modal_owned_input
             && !Popup::is_any_open(ctx);
         if !open && !Popup::is_id_open(ctx, id) {
