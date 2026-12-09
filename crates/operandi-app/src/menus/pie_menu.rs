@@ -43,11 +43,15 @@ pub const MODELING: &str = "pie.modeling";
 /// Opens panels as popovers, beside the docked ones: Graph Editor, Items,
 /// Properties, Timeline, Toolbox (Jason, 2026-11-27/28).
 pub const PANELS: &str = "pie.panels";
+/// How this view draws its inactive meshes (Ctrl+6): Invisible, Same as
+/// Active, Wireframe, Flat Shaded and Show Weightmaps (Leonard,
+/// 2026-12-09).
+pub const INACTIVE: &str = "pie.inactive";
 /// The Layouts pie (layouts stage 2, UIC-18): its slots are the layouts,
 /// so it has no file (`Operandi::layouts_pie`).
 pub const LAYOUTS: &str = "pie.layouts";
 #[cfg(test)]
-pub const ALL: [&str; 8] = [
+pub const ALL: [&str; 9] = [
     VIEW,
     SELECTION,
     SHADING,
@@ -56,6 +60,7 @@ pub const ALL: [&str; 8] = [
     ACTION_CENTERS,
     MODELING,
     PANELS,
+    INACTIVE,
 ];
 
 /// The command that opens a pie by id (UIC-311).
@@ -70,12 +75,13 @@ pub const FALLOFFS_LINE: &str = "operandi.pie.open pie.falloffs";
 pub const ACTION_CENTERS_LINE: &str = "operandi.pie.open pie.actionCenters";
 pub const MODELING_LINE: &str = "operandi.pie.open pie.modeling";
 pub const PANELS_LINE: &str = "operandi.pie.open pie.panels";
+pub const INACTIVE_LINE: &str = "operandi.pie.open pie.inactive";
 pub const LAYOUTS_LINE: &str = "operandi.pie.open pie.layouts";
 
 /// The shipped pies before they were forms: their old Input Map action
 /// (still a command, and what a saved input map or layout key names),
 /// their id and their Input Map line.
-pub const OLD_ACTIONS: [(&str, &str, &str); 9] = [
+pub const OLD_ACTIONS: [(&str, &str, &str); 10] = [
     ("Pie: View Direction", VIEW, VIEW_LINE),
     ("Pie: Selection & Transforms", SELECTION, SELECTION_LINE),
     ("Pie: Shading Style", SHADING, SHADING_LINE),
@@ -85,6 +91,7 @@ pub const OLD_ACTIONS: [(&str, &str, &str); 9] = [
     ("Pie: Modeling", MODELING, MODELING_LINE),
     // Shipped after the pies became forms, but named the same way.
     ("Pie: Panels", PANELS, PANELS_LINE),
+    ("Pie: Inactive Meshes", INACTIVE, INACTIVE_LINE),
     ("Pie: Layouts", LAYOUTS, LAYOUTS_LINE),
 ];
 
@@ -655,6 +662,12 @@ impl Operandi {
                 Mark::Choice(self.display.settings.active.style == style),
             );
         }
+        if let Some(style) = lowered
+            .strip_prefix("inactive shading ")
+            .and_then(style_named)
+        {
+            return (None, Mark::Choice(self.inactive_style_is(style)));
+        }
         if let Some(on) = lowered
             .strip_prefix("toggle ")
             .and_then(|t| self.toggle_state(t))
@@ -777,6 +790,9 @@ impl Operandi {
             "show verts" => d.show_verts,
             "grid" => d.grid,
             "background gradient" => d.background == view_display::Background::Gradient,
+            "inactive invisible" => d.inactive_invisible,
+            "inactive same as active" => d.inactive_same_as_active,
+            "show weightmaps" => d.weights,
             _ => return None,
         })
     }
@@ -815,6 +831,13 @@ impl Operandi {
             self.status = format!("Active meshes: {}", style.label());
             return true;
         }
+        if let Some(style) = lowered
+            .strip_prefix("inactive shading ")
+            .and_then(style_named)
+        {
+            self.set_inactive_style(style);
+            return true;
+        }
         if let Some(rest) = lowered.strip_prefix("toggle ")
             && let Some(on) = self.toggle_state(rest)
         {
@@ -834,6 +857,9 @@ impl Operandi {
                 }
                 "show verts" => d.show_verts = !on,
                 "grid" => d.grid = !on,
+                "inactive invisible" => d.inactive_invisible = !on,
+                "inactive same as active" => d.inactive_same_as_active = !on,
+                "show weightmaps" => d.weights = !on,
                 _ => {
                     d.background = if on {
                         view_display::Background::None

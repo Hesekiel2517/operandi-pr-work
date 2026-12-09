@@ -17,8 +17,8 @@ use crate::unavailable::Gate;
 use crate::*;
 use operandi_core::physics_commands::PhysicsCommand;
 use operandi_core::physics_items::{
-    BodyEdit, BodyRole, ColliderChoice, DynamicsSolver, MassMode, PhysicsBody, SolverEdit,
-    solver_range,
+    BodyEdit, BodyRole, ColliderChoice, DynamicsSolver, MassMode, PhysicsBody, SolverCompute,
+    SolverEdit, SolverMethod, solver_range,
 };
 use operandi_core::physics_runtime::{FrameStatus, JobProgress};
 
@@ -48,6 +48,16 @@ pub(crate) fn control_command(tab: &str, label: &str) -> Option<&'static str> {
         "Simulate" => Some("operandi.physics.simulate"),
         "Clear Cache" => Some("operandi.physics.clearCache"),
         "Bake to Keys" => Some("operandi.physics.bake"),
+        "Freeze Simulation" if tab == crate::physics_cloth_ui::CLOTH_TAB => {
+            Some("operandi.physics.cloth.freeze")
+        }
+        "Freeze Simulation" => Some("operandi.physics.replicas.freeze"),
+        "Make Cloth" => Some("operandi.physics.cloth.make"),
+        "Remove Cloth" => Some("operandi.physics.cloth.remove"),
+        "Pin Selected Points" | "Unpin Selected Points" => Some("operandi.physics.cloth.pin"),
+        "Remove Material" => Some("operandi.physics.continuum.remove"),
+        "Remove Smoke" => Some("operandi.physics.smoke.remove"),
+        "Export VDB Sequence…" => Some("operandi.physics.smoke.export"),
         "Add Dynamics Solver" => Some("operandi.physics.solver.add"),
         _ => None,
     };
@@ -55,6 +65,20 @@ pub(crate) fn control_command(tab: &str, label: &str) -> Option<&'static str> {
         _ if button.is_some() => button,
         PHYSICS_TAB if label != "Name" => Some("operandi.physics.set"),
         SOLVER_TAB if label != "Name" => Some("operandi.physics.solver.set"),
+        crate::physics_constraint_ui::CONSTRAINT_TAB if label != "Name" => {
+            Some("operandi.physics.constraint.set")
+        }
+        crate::physics_force_ui::FORCE_TAB if label != "Name" => Some("operandi.physics.force.set"),
+        crate::physics_cloth_ui::CLOTH_TAB if label != "Name" => Some("operandi.physics.cloth.set"),
+        crate::physics_continua_ui::MATERIAL_TAB if label != "Name" => {
+            Some("operandi.physics.continuum.set")
+        }
+        crate::physics_smoke_ui::DOMAIN_TAB if label != "Name" => {
+            Some("operandi.physics.smoke.set")
+        }
+        crate::physics_smoke_ui::SOURCE_TAB if label != "Name" => {
+            Some("operandi.physics.smoke.sourceSet")
+        }
         _ => None,
     }
 }
@@ -98,7 +122,11 @@ pub(crate) fn physics_answers(r: &mut crate::command_handlers::Commands) {
     ];
     for line in makes {
         r.answer(line, |a, _| {
-            state(picked(a, |i| i.can_be_body(), "Select a mesh or locator"))
+            state(picked(
+                a,
+                |i| i.can_be_body(),
+                "Select a mesh, locator or Instancer",
+            ))
         })
         .unwrap_or_else(|e| panic!("{e}"));
     }
@@ -107,6 +135,85 @@ pub(crate) fn physics_answers(r: &mut crate::command_handlers::Commands) {
             a,
             |i| i.physics_body().is_some(),
             "Select a physics body",
+        ))
+    })
+    .unwrap_or_else(|e| panic!("{e}"));
+    r.answer("operandi.physics.replicas.freeze", |a, _| {
+        state(picked(
+            a,
+            |i| i.replicator.is_some() && i.physics_body().is_some(),
+            "Select an Instancer that is a physics body",
+        ))
+    })
+    .unwrap_or_else(|e| panic!("{e}"));
+    r.answer("operandi.physics.cloth.make", |a, _| {
+        state(picked(
+            a,
+            // polygon_count: a menu state must not open a packed mesh.
+            |i| i.can_be_cloth() && !i.is_cloth() && i.mesh.polygon_count() > 0,
+            "Select a mesh with polygons or lines",
+        ))
+    })
+    .unwrap_or_else(|e| panic!("{e}"));
+    for line in [
+        "operandi.physics.cloth.remove",
+        "operandi.physics.cloth.freeze",
+    ] {
+        r.answer(line, |a, _| {
+            state(picked(a, |i| i.is_cloth(), "Select a cloth mesh"))
+        })
+        .unwrap_or_else(|e| panic!("{e}"));
+    }
+    r.answer("operandi.physics.continuum.make", |a, _| {
+        state(picked(
+            a,
+            // polygon_count: a menu state must not open a packed mesh.
+            |i| {
+                i.can_be_cloth()
+                    && (i.common.physics.is_none() || i.is_continuum())
+                    && i.mesh.polygon_count() > 0
+            },
+            "Select a closed mesh without other physics",
+        ))
+    })
+    .unwrap_or_else(|e| panic!("{e}"));
+    r.answer("operandi.physics.continuum.remove", |a, _| {
+        state(picked(
+            a,
+            |i| i.is_continuum(),
+            "Select a sand, snow, soil or liquid mesh",
+        ))
+    })
+    .unwrap_or_else(|e| panic!("{e}"));
+    r.answer("operandi.physics.smoke.source", |a, _| {
+        state(picked(
+            a,
+            |i| i.can_be_smoke_source() || i.smoke_source().is_some(),
+            "Select a mesh or locator without other physics",
+        ))
+    })
+    .unwrap_or_else(|e| panic!("{e}"));
+    r.answer("operandi.physics.smoke.remove", |a, _| {
+        state(picked(
+            a,
+            |i| i.smoke_domain().is_some() || i.smoke_source().is_some(),
+            "Select a Smoke Domain or a smoke source",
+        ))
+    })
+    .unwrap_or_else(|e| panic!("{e}"));
+    r.answer("operandi.physics.smoke.add", |_, _| state(built()))
+        .unwrap_or_else(|e| panic!("{e}"));
+    r.answer("operandi.physics.shatter", |a, _| {
+        state(picked(
+            a,
+            // polygon_count: a menu state must not open a packed mesh.
+            |i| {
+                i.is_mesh()
+                    && !i.is_particles()
+                    && i.replicator.is_none()
+                    && i.mesh.polygon_count() > 0
+            },
+            "Select a closed mesh",
         ))
     })
     .unwrap_or_else(|e| panic!("{e}"));
@@ -221,6 +328,20 @@ impl Operandi {
         crate::form::rows::section(ui, "Start Motion", false, |ui| {
             motion_rows(ui, &mut next, item.can_be_body() && !item.is_mesh());
         });
+        let goals: Vec<(Option<u64>, String)> = self
+            .editor
+            .scene
+            .items
+            .iter()
+            .filter(|i| i.can_be_body())
+            .map(|i| (Some(i.id), i.name.clone()))
+            .collect();
+        // An Instancer's copies have no goal (stage 5): each would need its own.
+        if item.replicator.is_none() {
+            crate::form::rows::section(ui, "Goal", false, |ui| {
+                crate::physics_force_ui::goal_rows(ui, item.id, &mut next, &goals);
+            });
+        }
         let solvers: Vec<(Option<u64>, String)> = std::iter::once((None, "First Solver".into()))
             .chain(
                 self.editor
@@ -240,6 +361,18 @@ impl Operandi {
         )
         .response
         .on_hover_text("The Dynamics Solver that simulates this body");
+        if item.replicator.is_some()
+            && crate::option_row::button(ui, "Freeze Simulation")
+                .on_hover_text(
+                    "Write where the copies are now into the Point Source and stop simulating them",
+                )
+                .clicked()
+        {
+            self.run(Command::Physics(PhysicsCommand::FreezeReplicas {
+                items: self.editor.scene.picked_items(),
+            }));
+            return;
+        }
         if crate::option_row::button(ui, "Remove Physics").clicked() {
             self.run(Command::Physics(PhysicsCommand::Remove {
                 items: self.editor.scene.picked_items(),
@@ -354,6 +487,23 @@ impl Operandi {
         {
             self.run_command_line("operandi.physics.bake");
         }
+    }
+
+    /// Live play: whether playback should hold before `frame` because a
+    /// solver hasn't simulated it yet. Simulates on a worker (started here
+    /// when none runs) instead of on the window's thread, so a heavy
+    /// solver slows playback down but never freezes the window. Plays on
+    /// when the worker can't start (it then has nothing to wait for).
+    pub(crate) fn physics_hold_playback(&mut self, ctx: &Context, frame: i64) -> bool {
+        if self.editor.scene.dynamics_solvers().next().is_none()
+            || self.editor.physics_ready_at(frame)
+        {
+            return false;
+        }
+        if running_job(ctx).is_none() {
+            self.start_physics_job(ctx);
+        }
+        running_job(ctx).is_some()
     }
 
     /// Starts Simulate on a worker thread.
@@ -493,6 +643,8 @@ fn motion_rows(ui: &mut Ui, next: &mut PhysicsBody, locator: bool) {
         );
         crate::option_row::check(ui, "Allow Sleep", &mut next.may_sleep)
             .on_hover_text("A body at rest stops being simulated until something touches it");
+        crate::option_row::check(ui, "Start Asleep", &mut next.start_asleep)
+            .on_hover_text("It stays where it is, even in the air, until something hits it");
     });
     ui.gated_ui((!locator).then_some(LOCATOR_ONLY), |ui| {
         crate::option_row::field_row(ui, "Collider Size", |ui| {
@@ -507,11 +659,41 @@ fn motion_rows(ui: &mut Ui, next: &mut PhysicsBody, locator: bool) {
     });
 }
 
-/// Enable, Start/End Frame (Auto follows the scene), Substeps,
+/// Enable, Method, Compute, Start/End Frame (Auto follows the scene), Substeps,
 /// Iterations, Gravity, Seed, Checkpoint Every.
 fn solver_rows(ui: &mut Ui, next: &mut DynamicsSolver, (start, end): (i64, i64)) {
     crate::option_row::check(ui, "Enable", &mut next.enabled)
         .on_hover_text("A disabled solver moves nothing");
+    let methods: Vec<(SolverMethod, &str)> = SolverMethod::ALL
+        .into_iter()
+        .map(|m| (m, m.label()))
+        .collect();
+    crate::option_row::choice(
+        ui,
+        "physics-solver-method",
+        "Method",
+        &mut next.method,
+        &methods,
+    )
+    .response
+    .on_hover_text("Rapier, or AVBD: steadier tall stacks and heavy bodies on light ones");
+    let computes: Vec<(SolverCompute, &str)> = SolverCompute::ALL
+        .into_iter()
+        .map(|c| (c, c.label()))
+        .collect();
+    crate::option_row::choice(
+        ui,
+        "physics-solver-compute",
+        "Compute",
+        &mut next.compute,
+        &computes,
+    )
+    .response
+    .on_hover_text(
+        "Where particles are computed. The graphics card is faster for many particles and \
+         stays within a small tolerance of the CPU; a system a force reaches, or that hits a \
+         hull or mesh collider, stays on the CPU",
+    );
     for (label, value, shown) in [
         ("Start Frame", &mut next.start, start),
         ("End Frame", &mut next.end, end),
@@ -598,8 +780,14 @@ fn body_change(old: &PhysicsBody, new: &PhysicsBody) -> Option<BodyEdit> {
         (old.velocity != new.velocity).then_some(BodyEdit::Velocity(new.velocity)),
         (old.spin != new.spin).then_some(BodyEdit::Spin(new.spin)),
         (old.may_sleep != new.may_sleep).then_some(BodyEdit::MaySleep(new.may_sleep)),
+        (old.start_asleep != new.start_asleep).then_some(BodyEdit::StartAsleep(new.start_asleep)),
         (old.size != new.size).then_some(BodyEdit::Size(new.size)),
         (old.solver != new.solver).then_some(BodyEdit::Solver(new.solver)),
+        (old.goal != new.goal).then_some(BodyEdit::Goal(new.goal)),
+        (old.goal_stiffness != new.goal_stiffness)
+            .then_some(BodyEdit::GoalStiffness(new.goal_stiffness)),
+        (old.goal_damping != new.goal_damping).then_some(BodyEdit::GoalDamping(new.goal_damping)),
+        (old.goal_turn != new.goal_turn).then_some(BodyEdit::GoalTurn(new.goal_turn)),
     ];
     edits.into_iter().flatten().next()
 }
@@ -615,6 +803,8 @@ fn solver_change(old: &DynamicsSolver, new: &DynamicsSolver) -> Option<SolverEdi
         (old.seed != new.seed).then_some(SolverEdit::Seed(new.seed)),
         (old.checkpoint_interval != new.checkpoint_interval)
             .then_some(SolverEdit::CheckpointInterval(new.checkpoint_interval)),
+        (old.method != new.method).then_some(SolverEdit::Method(new.method)),
+        (old.compute != new.compute).then_some(SolverEdit::Compute(new.compute)),
     ];
     edits.into_iter().flatten().next()
 }

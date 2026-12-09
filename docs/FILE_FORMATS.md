@@ -283,7 +283,7 @@ physics-core, behind the `physics` feature). Little-endian throughout.
   of solver blocks `u32`.
 - **Solver block**: key `u64` (core's key for the Dynamics Solver item),
   setup hash `u64` (`SimSetup::setup_hash`; another hash means every frame
-  is stale), solver name (`u16` length + UTF-8, e.g. `rapier`), first and
+  is stale), solver name (`u16` length + UTF-8: `rapier` or `avbd`), first and
   last frame `i32`, frame rate numerator and denominator `u32`, number of
   chunks `u32`, then the chunks.
 - **Chunk**: tag (4 ASCII bytes), codec `u8` (0 stored, 1 zstd) and 3 zero
@@ -300,6 +300,22 @@ physics-core, behind the `physics` feature). Little-endian throughout.
   same result on every machine on the CPU path. GPU paths give the same
   result on the same machine and driver, and stay within a stated tolerance
   across machines. To share a result, share the cache (Jason, 2026-12-05).
+- `BRKN` (stage 2, only when a constraint broke): count `u32` of frames
+  with broken constraints; per frame: frame `i32`, count `u32`, constraint
+  ids `u64` (every constraint broken by the end of that frame). Read after
+  `FRMS`, whatever the chunk order.
+- `PRTC` (stage 4, only when the solver has particles): format `u8` (1),
+  then in postcard form every frame that has particles as
+  `(frame i32, [ParticleFrame])`: per system its id, and per particle id,
+  position, velocity, orientation, spin, scale, age, lifetime and
+  prototype, plus the emitters' carry-over and the frame's hit and death
+  points. A reader skips a format it doesn't know (the frames then come
+  in without particles).
+- `CLTH` (stage 6, only when the solver has cloth): format `u8` (1), then
+  in postcard form every frame that has cloth as `(frame i32,
+  [ClothFrame])`: per cloth its id and per point its world position and
+  velocity. A reader skips a format it doesn't know (the frames then come
+  in without cloth).
 - `CHKP` (one per checkpoint): frame `i32`, then the solver's snapshot
   (for Rapier: its whole world in postcard form; read back only by the same
   solver with the same setup).

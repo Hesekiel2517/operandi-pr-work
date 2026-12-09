@@ -100,34 +100,37 @@ fn drop_one(shape: ColliderShape, frame_end: i32) -> SimSetup {
     setup
 }
 
-#[test]
-fn a_hull_body_falls_and_rests() {
-    let shape = ColliderShape::ConvexHull {
-        points: box_points([0.5; 3]),
-    };
-    let sim = run(drop_one(shape, 72), 72);
-    let y = y_of(&sim, 72, 100);
-    assert!((y - 0.5).abs() < REST_TOLERANCE, "hull cube rests at {y}");
+both_solvers! {
+    fn a_hull_body_falls_and_rests() {
+        let shape = ColliderShape::ConvexHull {
+            points: box_points([0.5; 3]),
+        };
+        let sim = run(drop_one(shape, 72), 72);
+        let y = y_of(&sim, 72, 100);
+        assert!((y - 0.5).abs() < REST_TOLERANCE, "hull cube rests at {y}");
+    }
 }
 
-#[test]
-fn a_hull_takes_its_share_of_the_mass() {
-    let hull = ColliderShape::ConvexHull {
-        points: box_points([0.5; 3]),
-    };
-    let mut setup = drop_one(hull, 10);
-    setup.bodies[1].mass = MassSpec::Mass(5.0);
-    setup.validate().unwrap();
-    run(setup, 10);
+both_solvers! {
+    fn a_hull_takes_its_share_of_the_mass() {
+        let hull = ColliderShape::ConvexHull {
+            points: box_points([0.5; 3]),
+        };
+        let mut setup = drop_one(hull, 10);
+        setup.bodies[1].mass = MassSpec::Mass(5.0);
+        setup.validate().unwrap();
+        run(setup, 10);
+    }
 }
 
-#[test]
-fn a_flat_hull_is_refused_with_a_reason() {
-    let flat = ColliderShape::ConvexHull {
-        points: vec![[0.0; 3], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [1.0, 0.0, 1.0]],
-    };
-    let error = Simulation::new(drop_one(flat, 10)).err().unwrap();
-    assert!(error.to_string().contains("no volume"), "{error}");
+both_solvers! {
+    fn a_flat_hull_is_refused_with_a_reason() {
+        let flat = ColliderShape::ConvexHull {
+            points: vec![[0.0; 3], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [1.0, 0.0, 1.0]],
+        };
+        let error = Simulation::new(drop_one(flat, 10)).err().unwrap();
+        assert!(error.to_string().contains("no volume"), "{error}");
+    }
 }
 
 #[test]
@@ -143,74 +146,79 @@ fn bad_mesh_points_are_refused() {
     assert!(drop_one(out_of_range, 10).validate().is_err());
 }
 
-#[test]
-fn a_triangle_mesh_ground_holds_a_cube() {
-    let mut setup = falling_cubes(1, 72);
-    setup.colliders[0].shape = ColliderShape::TriMesh {
-        points: vec![
-            [-10.0, 0.5, -10.0],
-            [10.0, 0.5, -10.0],
-            [10.0, 0.5, 10.0],
-            [-10.0, 0.5, 10.0],
-        ],
-        triangles: vec![[0, 2, 1], [0, 3, 2]],
-    };
-    // The ground body sits at y = -0.5, so the mesh surface is at y = 0.
-    let sim = run(setup, 72);
-    let y = y_of(&sim, 72, 100);
-    assert!((y - 0.5).abs() < REST_TOLERANCE, "cube rests at {y}");
-}
-
-#[test]
-fn a_triangle_mesh_on_a_dynamic_body_is_refused() {
-    let mesh = ColliderShape::TriMesh {
-        points: box_points([0.5; 3]),
-        triangles: box_triangles(),
-    };
-    let error = drop_one(mesh, 10).validate().unwrap_err();
-    assert!(error.to_string().contains("hull or a decomposition"));
-}
-
-#[test]
-fn a_decomposed_body_falls_and_rests() {
-    let shape = ColliderShape::ConvexDecomposition {
-        points: box_points([0.5; 3]),
-        triangles: box_triangles(),
-    };
-    let sim = run(drop_one(shape, 72), 72);
-    let y = y_of(&sim, 72, 100);
-    assert!((y - 0.5).abs() < DECOMPOSITION_TOLERANCE, "rests at {y}");
-}
-
-#[test]
-fn mesh_shapes_resume_exactly_from_a_checkpoint() {
-    let hull = ColliderShape::ConvexHull {
-        points: box_points([0.4, 0.5, 0.3]),
-    };
-    let straight = run(drop_one(hull.clone(), 40), 40);
-    let mut sim = run(drop_one(hull.clone(), 40), 20);
-    let path = crate::opsim_tests::scratch("mesh-resume").join("s.opsim");
-    sim.save(&path, 1).unwrap();
-    sim = Simulation::load(&path, 1, drop_one(hull, 40)).unwrap();
-    sim.advance_to(40, &AtomicBool::new(false), |_| {}).unwrap();
-    for f in 1..=40 {
-        assert_eq!(
-            sim.frame(f).unwrap().state,
-            straight.frame(f).unwrap().state
-        );
+both_solvers! {
+    fn a_triangle_mesh_ground_holds_a_cube() {
+        let mut setup = falling_cubes(1, 72);
+        setup.colliders[0].shape = ColliderShape::TriMesh {
+            points: vec![
+                [-10.0, 0.5, -10.0],
+                [10.0, 0.5, -10.0],
+                [10.0, 0.5, 10.0],
+                [-10.0, 0.5, 10.0],
+            ],
+            triangles: vec![[0, 2, 1], [0, 3, 2]],
+        };
+        // The ground body sits at y = -0.5, so the mesh surface is at y = 0.
+        let sim = run(setup, 72);
+        let y = y_of(&sim, 72, 100);
+        assert!((y - 0.5).abs() < REST_TOLERANCE, "cube rests at {y}");
     }
 }
 
-#[test]
-fn mesh_colliders_draw_their_edges() {
-    let hull = ColliderShape::ConvexHull {
-        points: box_points([0.5; 3]),
-    };
-    let sim = run(drop_one(hull, 5), 1);
-    let draw = sim.debug_draw(1, DebugDrawOptions::ALL).unwrap();
-    let edges = draw.lines.iter().filter(|l| l.body == BodyId(100)).count();
-    assert_eq!(edges, 18, "a triangulated cube: 12 sides and 6 diagonals");
-    assert!(sim.to_usda().contains("def Mesh"));
+both_solvers! {
+    fn a_triangle_mesh_on_a_dynamic_body_is_refused() {
+        let mesh = ColliderShape::TriMesh {
+            points: box_points([0.5; 3]),
+            triangles: box_triangles(),
+        };
+        let error = drop_one(mesh, 10).validate().unwrap_err();
+        assert!(error.to_string().contains("hull or a decomposition"));
+    }
+}
+
+both_solvers! {
+    fn a_decomposed_body_falls_and_rests() {
+        let shape = ColliderShape::ConvexDecomposition {
+            points: box_points([0.5; 3]),
+            triangles: box_triangles(),
+        };
+        let sim = run(drop_one(shape, 72), 72);
+        let y = y_of(&sim, 72, 100);
+        assert!((y - 0.5).abs() < DECOMPOSITION_TOLERANCE, "rests at {y}");
+    }
+}
+
+both_solvers! {
+    fn mesh_shapes_resume_exactly_from_a_checkpoint() {
+        let hull = ColliderShape::ConvexHull {
+            points: box_points([0.4, 0.5, 0.3]),
+        };
+        let straight = run(drop_one(hull.clone(), 40), 40);
+        let mut sim = run(drop_one(hull.clone(), 40), 20);
+        let path = crate::opsim_tests::scratch("mesh-resume").join("s.opsim");
+        sim.save(&path, 1).unwrap();
+        sim = Simulation::load(&path, 1, drop_one(hull, 40)).unwrap();
+        sim.advance_to(40, &AtomicBool::new(false), |_| {}).unwrap();
+        for f in 1..=40 {
+            assert_eq!(
+                sim.frame(f).unwrap().state,
+                straight.frame(f).unwrap().state
+            );
+        }
+    }
+}
+
+both_solvers! {
+    fn mesh_colliders_draw_their_edges() {
+        let hull = ColliderShape::ConvexHull {
+            points: box_points([0.5; 3]),
+        };
+        let sim = run(drop_one(hull, 5), 1);
+        let draw = sim.debug_draw(1, DebugDrawOptions::ALL).unwrap();
+        let edges = draw.lines.iter().filter(|l| l.body == BodyId(100)).count();
+        assert_eq!(edges, 18, "a triangulated cube: 12 sides and 6 diagonals");
+        assert!(sim.to_usda().contains("def Mesh"));
+    }
 }
 
 #[test]
@@ -238,6 +246,19 @@ fn a_uv_sphere_is_recognised_as_a_sphere() {
     };
     assert!((radius - 0.7).abs() < 1e-3);
     assert!((pose.position[1] - 2.0).abs() < 1e-3);
+}
+
+#[test]
+fn a_flat_square_is_no_sphere() {
+    // Its four corners are equally far from the centre, but it is a plane
+    // (a ground made a collider once became a ball 4 m high).
+    let square = vec![
+        [-3.0, 0.0, -3.0],
+        [-3.0, 0.0, 3.0],
+        [3.0, 0.0, 3.0],
+        [3.0, 0.0, -3.0],
+    ];
+    assert_eq!(fit_primitive(&square, DEFAULT_FIT_TOLERANCE), None);
 }
 
 #[test]
@@ -382,35 +403,37 @@ fn ball_into_cup(frame_end: i32) -> SimSetup {
     setup
 }
 
-#[test]
-fn a_ball_falls_into_a_decomposed_cup() {
-    let sim = run(ball_into_cup(96), 96);
-    let cup_y = y_of(&sim, 96, 100);
-    assert!(
-        (cup_y - 0.5).abs() < DECOMPOSITION_TOLERANCE,
-        "cup at {cup_y}"
-    );
-    // In the pit the ball rests on the floor (y = 0.2) at about 0.4; on a
-    // hull it would rest on the rim's plane at 1.2.
-    let ball_y = y_of(&sim, 96, 101);
-    assert!(ball_y < 0.6, "ball rests at {ball_y}, not in the pit");
+both_solvers! {
+    fn a_ball_falls_into_a_decomposed_cup() {
+        let sim = run(ball_into_cup(96), 96);
+        let cup_y = y_of(&sim, 96, 100);
+        assert!(
+            (cup_y - 0.5).abs() < DECOMPOSITION_TOLERANCE,
+            "cup at {cup_y}"
+        );
+        // In the pit the ball rests on the floor (y = 0.2) at about 0.4; on a
+        // hull it would rest on the rim's plane at 1.2.
+        let ball_y = y_of(&sim, 96, 101);
+        assert!(ball_y < 0.6, "ball rests at {ball_y}, not in the pit");
+    }
 }
 
-#[test]
-fn built_mesh_shapes_are_kept_for_the_next_start() {
-    let mut sim = Simulation::new(ball_into_cup(20)).unwrap();
-    assert_eq!(sim.kept_shapes(), 1, "the cup; primitives aren't kept");
-    // Moving the ball restarts the solver; the cup is reused, not rebuilt.
-    let mut moved = ball_into_cup(20);
-    moved.bodies[2].start_pose.position[0] = 0.1;
-    sim.update_setup(moved.clone(), 1).unwrap();
-    assert_eq!(sim.kept_shapes(), 1);
-    // A cup that is now a box is forgotten.
-    moved.colliders[1].shape = ColliderShape::Box {
-        half_extents: [1.0, 0.5, 1.0],
-    };
-    sim.update_setup(moved, 1).unwrap();
-    assert_eq!(sim.kept_shapes(), 0);
+both_solvers! {
+    fn built_mesh_shapes_are_kept_for_the_next_start() {
+        let mut sim = Simulation::new(ball_into_cup(20)).unwrap();
+        assert_eq!(sim.kept_shapes(), 1, "the cup; primitives aren't kept");
+        // Moving the ball restarts the solver; the cup is reused, not rebuilt.
+        let mut moved = ball_into_cup(20);
+        moved.bodies[2].start_pose.position[0] = 0.1;
+        sim.update_setup(moved.clone(), 1).unwrap();
+        assert_eq!(sim.kept_shapes(), 1);
+        // A cup that is now a box is forgotten.
+        moved.colliders[1].shape = ColliderShape::Box {
+            half_extents: [1.0, 0.5, 1.0],
+        };
+        sim.update_setup(moved, 1).unwrap();
+        assert_eq!(sim.kept_shapes(), 0);
+    }
 }
 
 #[test]
@@ -457,20 +480,36 @@ fn quaternions_stay_on_one_side() {
     assert!(q.iter().all(|q| q[3] > 0.0), "{q:?}");
 }
 
+both_solvers! {
+    fn outlines_follow_a_setup_change() {
+        let mut sim = Simulation::new(ball_into_cup(5)).unwrap();
+        let lines_of = |sim: &Simulation, id: u64| {
+            let draw = sim.debug_draw(1, DebugDrawOptions::ALL).unwrap();
+            draw.lines.iter().filter(|l| l.body == BodyId(id)).count()
+        };
+        let cup_lines = lines_of(&sim, 100);
+        assert!(cup_lines > 12, "the cup's mesh edges: {cup_lines}");
+        let mut boxed = ball_into_cup(5);
+        boxed.colliders[1].shape = ColliderShape::Box {
+            half_extents: [1.0, 0.5, 1.0],
+        };
+        sim.update_setup(boxed, 1).unwrap();
+        assert_eq!(lines_of(&sim, 100), 12, "a box now");
+        assert_eq!(lines_of(&sim, 101), 3 * 24, "the ball keeps its circles");
+    }
+}
+
+/// The hull's corners: a subdivided cube's 98 points come down to its 8
+/// corners; too few points come back as given.
 #[test]
-fn outlines_follow_a_setup_change() {
-    let mut sim = Simulation::new(ball_into_cup(5)).unwrap();
-    let lines_of = |sim: &Simulation, id: u64| {
-        let draw = sim.debug_draw(1, DebugDrawOptions::ALL).unwrap();
-        draw.lines.iter().filter(|l| l.body == BodyId(id)).count()
-    };
-    let cup_lines = lines_of(&sim, 100);
-    assert!(cup_lines > 12, "the cup's mesh edges: {cup_lines}");
-    let mut boxed = ball_into_cup(5);
-    boxed.colliders[1].shape = ColliderShape::Box {
-        half_extents: [1.0, 0.5, 1.0],
-    };
-    sim.update_setup(boxed, 1).unwrap();
-    assert_eq!(lines_of(&sim, 100), 12, "a box now");
-    assert_eq!(lines_of(&sim, 101), 3 * 24, "the ball keeps its circles");
+fn hull_points_keep_only_the_corners() {
+    let corners = crate::fit::hull_points(&subdivided_cube(0.5, 4));
+    assert_eq!(corners.len(), 8);
+    assert!(
+        corners
+            .iter()
+            .all(|p| p.iter().all(|v| (v.abs() - 0.5).abs() < 1e-6))
+    );
+    let few = vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0]];
+    assert_eq!(crate::fit::hull_points(&few), few);
 }

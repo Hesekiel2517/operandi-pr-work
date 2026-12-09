@@ -1,11 +1,11 @@
 //! The solver interface. Core never sees it: it talks to
 //! [`crate::Simulation`], which drives a solver frame by frame and keeps
-//! the cache. Rapier is the solver through stage 1; AVBD and others come
-//! later behind the same trait.
+//! the cache. Rapier was the solver through stage 1; AVBD joins it behind
+//! the same trait (`SolverSettings::method`), and later solvers follow.
 
 use crate::error::Result;
 use crate::results::{Contact, FrameState};
-use crate::setup::SimSetup;
+use crate::setup::{SimSetup, SolverMethod};
 use crate::shape_cache::ShapeCache;
 
 /// Which code made a simulation's frames. The CPU path is the reference:
@@ -50,13 +50,15 @@ pub trait Solver: Send {
     fn step_frame(&mut self, frame: i32) -> Result<SolvedFrame>;
     /// The state as it is now, labelled `frame`.
     fn current(&self, frame: i32) -> SolvedFrame;
+    /// Attaches (or takes away) the user's step hook (hooks.rs).
+    fn set_hook(&mut self, hook: Option<std::sync::Arc<dyn crate::hooks::StepHook>>);
     /// Everything needed to carry on later from exactly here.
     fn snapshot(&self) -> Result<Vec<u8>>;
     /// Goes back to a snapshot this solver (with the same setup) made.
     fn restore(&mut self, snapshot: &[u8]) -> Result<()>;
 }
 
-/// The solver for a setup at its start frame. One choice in stage 0.
+/// The solver the setup asks for, at its start frame.
 pub fn new_solver(setup: &SimSetup) -> Result<Box<dyn Solver>> {
     new_solver_reusing(setup, &mut ShapeCache::default())
 }
@@ -67,6 +69,8 @@ pub(crate) fn new_solver_reusing(
     setup: &SimSetup,
     shapes: &mut ShapeCache,
 ) -> Result<Box<dyn Solver>> {
-    let solver = crate::rapier_solver::RapierSolver::new(setup, shapes)?;
-    Ok(Box::new(solver))
+    Ok(match setup.settings.method {
+        SolverMethod::Avbd => Box::new(crate::avbd_solver::AvbdSolver::new(setup, shapes)?),
+        _ => Box::new(crate::rapier_solver::RapierSolver::new(setup, shapes)?),
+    })
 }

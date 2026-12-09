@@ -1,0 +1,284 @@
+//! Bonds (stage 8b): bonded pieces move as one compound, a hit breaks the
+//! bonds near it and splits the compound, gentle contact breaks nothing,
+//! bonds to the world hold like glue, and a resumed run carries on
+//! exactly.
+
+use std::sync::atomic::AtomicBool;
+
+use crate::opsim_tests::scratch;
+use crate::test_scenes::*;
+use crate::*;
+
+/// The first piece's id; pieces count up from it.
+const FIRST: u64 = 10;
+const BALL: u64 = 2;
+/// Half a piece's edge, m.
+const HALF: f32 = 0.125;
+
+fn run(setup: SimSetup, to: i32) -> Simulation {
+    let mut sim = Simulation::new(setup).unwrap();
+    sim.advance_to(to, &AtomicBool::new(false), |_| {}).unwrap();
+    sim
+}
+
+fn position(sim: &Simulation, frame: i32, id: u64) -> Vec3 {
+    sim.frame(frame)
+        .unwrap()
+        .state
+        .body(BodyId(id))
+        .unwrap()
+        .pose
+        .position
+}
+
+fn distance(a: Vec3, b: Vec3) -> f32 {
+    ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt()
+}
+
+fn broken(sim: &Simulation, frame: i32) -> Vec<ConstraintId> {
+    sim.frame(frame).unwrap().state.broken.clone()
+}
+
+/// A bar of `count` cubes along X starting at `start`, each bonded to the
+/// next (bond ids 1, 2, ...), with `break_force`.
+fn bar(count: u64, start: Vec3, break_force: Option<f32>) -> SimSetup {
+    let mut bodies = Vec::new();
+    let mut colliders = Vec::new();
+    let mut constraints = Vec::new();
+    for i in 0..count {
+        let at = [start[0] + 2.0 * HALF * i as f32, start[1], start[2]];
+        bodies.push(body(FIRST + i, BodyKind::Dynamic, at));
+        let shape = ColliderShape::Box {
+            half_extents: [HALF; 3],
+        };
+        colliders.push(collider(BodyId(FIRST + i), shape));
+        if i > 0 {
+            constraints.push(ConstraintDesc {
+                id: ConstraintId(i),
+                body_a: BodyId(FIRST + i),
+                body_b: Some(BodyId(FIRST + i - 1)),
+                frame: Pose::at([at[0] - HALF, at[1], at[2]]),
+                kind: ConstraintKind::Bond,
+                break_force,
+                break_torque: None,
+                collide_connected: false,
+            });
+        }
+    }
+    SimSetup {
+        settings: settings(48),
+        bodies,
+        colliders,
+        kinematic_tracks: Vec::new(),
+        constraints,
+        flips: Vec::new(),
+        forces: Vec::new(),
+        goals: Vec::new(),
+        hook_key: None,
+        particles: Vec::new(),
+        cloths: Vec::new(),
+        mpms: Vec::new(),
+        smokes: Vec::new(),
+    }
+}
+
+fn with_ground(mut setup: SimSetup) -> SimSetup {
+    let (g, c) = ground();
+    setup.bodies.insert(0, g);
+    setup.colliders.insert(0, c);
+    setup
+}
+
+/// Pieces whose distance to their neighbour changed from the start.
+fn torn(sim: &Simulation, count: u64, frame: i32) -> Vec<u64> {
+    (1..count)
+        .filter(|&i| {
+            let now = distance(
+                position(sim, frame, FIRST + i),
+                position(sim, frame, FIRST + i - 1),
+            );
+            (now - 2.0 * HALF).abs() > 1.0e-2
+        })
+        .collect()
+}
+
+both_solvers! {
+    fn a_bonded_bar_falls_and_turns_as_one_body() {
+        // Thrown up, no ground: nothing touches it.
+        let mut setup = bar(4, [0.0, 3.0, 0.0], Some(1.0));
+        for b in &mut setup.bodies {
+            b.start_velocity.linear = [1.0, 3.0, 0.0];
+        }
+        let sim = run(setup, 24);
+        assert!(broken(&sim, 24).is_empty());
+        assert!(torn(&sim, 4, 24).is_empty(), "{:?}", torn(&sim, 4, 24));
+        assert!(position(&sim, 24, FIRST)[1] < 3.0, "it falls");
+    }
+
+    fn a_bar_resting_on_the_ground_keeps_its_bonds() {
+        let sim = run(with_ground(bar(6, [0.0, HALF, 0.0], Some(50.0))), 48);
+        assert!(broken(&sim, 48).is_empty(), "{:?}", broken(&sim, 48));
+        assert!(torn(&sim, 6, 48).is_empty());
+    }
+
+    fn bonds_to_the_world_hold_like_glue() {
+        let mut setup = bar(3, [0.0, 2.0, 0.0], None);
+        setup.constraints.push(ConstraintDesc {
+            id: ConstraintId(9),
+            body_a: BodyId(FIRST),
+            body_b: None,
+            frame: Pose::at([-HALF, 2.0, 0.0]),
+            kind: ConstraintKind::Bond,
+            break_force: None,
+            break_torque: None,
+            collide_connected: false,
+        });
+        let sim = run(setup, 24);
+        assert!(distance(position(&sim, 24, FIRST), [0.0, 2.0, 0.0]) < 0.05);
+        assert!(torn(&sim, 3, 24).is_empty());
+    }
+}
+
+/// Turns every body of `setup` by `angle` about Z through `centre`.
+fn tilted(mut setup: SimSetup, centre: Vec3, angle: f32) -> SimSetup {
+    let (sin, cos) = angle.sin_cos();
+    let (half_sin, half_cos) = (angle / 2.0).sin_cos();
+    for b in &mut setup.bodies {
+        let [x, y, z] = b.start_pose.position;
+        let (dx, dy) = (x - centre[0], y - centre[1]);
+        b.start_pose = Pose {
+            position: [
+                centre[0] + cos * dx - sin * dy,
+                centre[1] + sin * dx + cos * dy,
+                z,
+            ],
+            rotation: [0.0, 0.0, half_sin, half_cos],
+        };
+    }
+    setup
+}
+
+/// Drops a 4-piece bar, one end first, about 2 m onto the ground.
+fn dropped(break_force: f32) -> Simulation {
+    let bar = tilted(
+        bar(4, [0.0, 2.0, 0.0], Some(break_force)),
+        [0.375, 2.0, 0.0],
+        0.4,
+    );
+    run(with_ground(bar), 36)
+}
+
+#[test]
+fn a_hard_landing_breaks_the_bonds_and_the_pieces_part() {
+    let sim = dropped(500.0);
+    assert_eq!(broken(&sim, 36).len(), 3, "{:?}", broken(&sim, 36));
+    assert!(!torn(&sim, 4, 36).is_empty(), "the pieces come apart");
+    for i in 0..4 {
+        assert!(
+            position(&sim, 36, FIRST + i)[1] > 0.0,
+            "nothing falls through"
+        );
+    }
+}
+
+#[test]
+fn strong_bonds_survive_the_same_landing() {
+    let sim = dropped(1.0e9);
+    assert!(broken(&sim, 36).is_empty());
+    assert!(torn(&sim, 4, 36).is_empty());
+}
+
+/// A ball hits the first piece of a floating 8-piece bar end on.
+fn hit_bar() -> SimSetup {
+    let mut setup = bar(8, [0.0, 0.0, 0.0], Some(2000.0));
+    setup.settings.gravity = [0.0; 3];
+    let mut ball = body(BALL, BodyKind::Dynamic, [-1.0, 0.0, 0.0]);
+    ball.start_velocity.linear = [10.0, 0.0, 0.0];
+    setup.bodies.insert(0, ball);
+    let shape = ColliderShape::Sphere { radius: 0.2 };
+    setup.colliders.insert(0, collider(BodyId(BALL), shape));
+    setup
+}
+
+#[test]
+fn a_hit_breaks_the_bonds_near_it_and_not_the_far_ones() {
+    let sim = run(hit_bar(), 24);
+    let broken = broken(&sim, 24);
+    assert!(broken.contains(&ConstraintId(1)), "{broken:?}");
+    // REACH pieces past the hit, the load ends: the far bonds hold.
+    for far in 5..8 {
+        assert!(!broken.contains(&ConstraintId(far)), "{broken:?}");
+    }
+    // The broken-off end flies on; the rest moves less.
+    assert!(position(&sim, 24, FIRST)[0] > 0.0);
+    assert!(torn(&sim, 8, 24).iter().all(|&i| i <= 4));
+}
+
+#[test]
+fn a_broken_bar_resumes_exactly() {
+    let setup = with_ground(bar(4, [0.0, 2.0, 0.0], Some(500.0)));
+    let straight = run(setup.clone(), 36);
+    let mut half = Simulation::new(setup.clone()).unwrap();
+    // Past the landing (about frame 16): the compound has split.
+    half.advance_to(24, &AtomicBool::new(false), |_| {})
+        .unwrap();
+    assert!(!broken(&half, 24).is_empty());
+    let path = scratch("bond-resume").join("b.opsim");
+    half.save(&path, 1).unwrap();
+    let mut resumed = Simulation::load(&path, 1, setup).unwrap();
+    resumed
+        .advance_to(36, &AtomicBool::new(false), |_| {})
+        .unwrap();
+    for frame in [30, 36] {
+        assert_eq!(
+            straight.frame(frame).unwrap().state,
+            resumed.frame(frame).unwrap().state
+        );
+    }
+}
+
+/// A joint on a piece that breaks off its compound goes with it (review
+/// of #862): the far end of the hit bar is pinned to the world by a ball
+/// joint; the hit knocks the near end off, and the pinned rest of the bar
+/// (now a body of its own) stays where the joint holds it.
+#[test]
+fn a_joint_follows_its_piece_off_the_compound() {
+    let mut setup = hit_bar();
+    let last = FIRST + 7;
+    let at = setup
+        .bodies
+        .iter()
+        .find(|b| b.id == BodyId(last))
+        .unwrap()
+        .start_pose
+        .position;
+    setup.constraints.push(ConstraintDesc {
+        id: ConstraintId(20),
+        body_a: BodyId(last),
+        body_b: None,
+        frame: Pose::at(at),
+        kind: ConstraintKind::Ball,
+        break_force: None,
+        break_torque: None,
+        collide_connected: false,
+    });
+    let sim = run(setup.clone(), 24);
+    assert!(broken(&sim, 24).contains(&ConstraintId(1)));
+    let held = distance(position(&sim, 24, last), at);
+    assert!(held < 0.05, "the pinned piece drifted {held} m");
+
+    // A resumed run carries the moved joint on exactly.
+    let mut half = Simulation::new(setup.clone()).unwrap();
+    half.advance_to(12, &AtomicBool::new(false), |_| {})
+        .unwrap();
+    let path = scratch("bond-joint-resume").join("b.opsim");
+    half.save(&path, 1).unwrap();
+    let mut resumed = Simulation::load(&path, 1, setup).unwrap();
+    resumed
+        .advance_to(24, &AtomicBool::new(false), |_| {})
+        .unwrap();
+    assert_eq!(
+        sim.frame(24).unwrap().state,
+        resumed.frame(24).unwrap().state
+    );
+}

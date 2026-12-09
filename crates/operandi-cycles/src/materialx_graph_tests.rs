@@ -163,16 +163,22 @@ fn a_materialx_graph_s_simple_inputs_reach_the_snapshot_s_flat_form() {
     let Some(Param::Image(base)) = m.openpbr.get("base_color") else {
         panic!("base_color isn't an image read: {:?}", m.openpbr)
     };
-    assert_eq!(base.image, "/textures/leather_bc.png");
+    // A rooted path gets the current drive's letter on Windows.
+    if cfg!(windows) {
+        let image = base.image.replace('\\', "/");
+        assert!(image.ends_with(":/textures/leather_bc.png"), "{image}");
+    } else {
+        assert_eq!(base.image, "/textures/leather_bc.png");
+    }
     assert_eq!(
         (base.channel.as_str(), base.colour_space.as_str()),
         ("rgb", "srgb")
     );
-    assert!(
-        s.images
-            .iter()
-            .any(|i| i.path == "/textures/leather_bc.png")
-    );
+    assert!(s.images.iter().any(|i| {
+        i.path
+            .replace('\\', "/")
+            .ends_with("/textures/leather_bc.png")
+    }));
     assert_eq!(m.openpbr.get("base_metalness"), Some(&Param::Number(0.25)));
     // The noise has no flat form: a number, and the material approximate.
     assert!(matches!(

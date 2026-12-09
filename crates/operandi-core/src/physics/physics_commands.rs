@@ -11,7 +11,7 @@ use serde_json::{Map, Value, json};
 
 use crate::physics_items::{
     BodyEdit, BodyRole, ColliderChoice, MassMode, PhysicsBody, PhysicsData, SolverEdit,
-    solver_range,
+    SolverMethod, solver_range,
 };
 use crate::{Command, Editor, Result, Scene};
 
@@ -43,6 +43,31 @@ pub enum PhysicsCommand {
     /// empty) into transform keys, one undo step (physics_bake.rs).
     Bake {
         items: Vec<u64>,
+    },
+    /// Adds, edits or glues constraints (physics_constraint_commands.rs).
+    Constraint(crate::physics_constraint_commands::ConstraintCommand),
+    /// Adds or edits forces (physics_force_commands.rs).
+    Force(crate::physics_force_commands::ForceCommand),
+    /// Adds or edits particle systems and emitters, or puts a Replicator
+    /// on particles (physics_particle_commands.rs).
+    Particles(crate::physics_particle_commands::ParticleCommand),
+    /// Writes simulated Instancer copies into their Point Sources and
+    /// ends the Instancers' physics (physics_replicas.rs).
+    FreezeReplicas {
+        items: Vec<u64>,
+    },
+    /// Makes, edits, pins or freezes cloth (physics_cloth_commands.rs).
+    Cloth(crate::physics_cloth_commands::ClothCommand),
+    /// Makes or edits sand, snow, soil and liquids
+    /// (physics_continua_commands.rs).
+    Continuum(crate::physics_continua_commands::ContinuumCommand),
+    /// Adds Smoke Domains, makes or edits smoke and fire sources
+    /// (physics_smoke_commands.rs).
+    Smoke(crate::physics_smoke_commands::SmokeCommand),
+    /// Breaks a mesh into glued pieces (physics_shatter.rs).
+    Shatter {
+        item: u64,
+        options: crate::physics_shatter::ShatterOptions,
     },
 }
 
@@ -117,6 +142,14 @@ impl Editor {
                 Ok(())
             }
             PhysicsCommand::Bake { items } => self.physics_bake(&items),
+            PhysicsCommand::Constraint(c) => self.physics_constraint(c),
+            PhysicsCommand::Force(c) => self.physics_force(c),
+            PhysicsCommand::Particles(c) => self.physics_particles(c),
+            PhysicsCommand::FreezeReplicas { items } => self.physics_freeze_replicas(&items),
+            PhysicsCommand::Cloth(c) => self.physics_cloth(c),
+            PhysicsCommand::Continuum(c) => self.physics_continuum(c),
+            PhysicsCommand::Smoke(c) => self.physics_smoke(c),
+            PhysicsCommand::Shatter { item, options } => self.physics_shatter(item, options),
         }
     }
 
@@ -233,7 +266,7 @@ fn whole_arg(a: &Args, name: &str) -> Result<Option<i64>> {
 }
 
 /// An item id argument; `None` when not given.
-fn id_arg(a: &Args, name: &str) -> Result<Option<u64>> {
+pub(crate) fn id_arg(a: &Args, name: &str) -> Result<Option<u64>> {
     whole_arg(a, name)?
         .map(|id| u64::try_from(id).map_err(|_| format!("{name} is an item id")))
         .transpose()
@@ -254,7 +287,7 @@ fn solver_arg(e: &Editor, a: &Args) -> Result<u64> {
         .ok_or_else(|| "The scene has no Dynamics Solver".into())
 }
 
-fn number(a: &Args) -> Result<f64> {
+pub(crate) fn number(a: &Args) -> Result<f64> {
     match a.get("value") {
         Some(Value::Number(n)) => n.as_f64().ok_or_else(|| "value is a number".into()),
         Some(Value::String(s)) => s.trim().parse().map_err(|_| "value is a number".into()),
@@ -262,7 +295,7 @@ fn number(a: &Args) -> Result<f64> {
     }
 }
 
-fn boolean(a: &Args) -> Result<bool> {
+pub(crate) fn boolean(a: &Args) -> Result<bool> {
     match a.get("value") {
         Some(Value::Bool(b)) => Ok(*b),
         Some(Value::Number(n)) => Ok(n.as_f64().unwrap_or(0.0) != 0.0),
@@ -275,7 +308,7 @@ fn boolean(a: &Args) -> Result<bool> {
     }
 }
 
-fn vector(a: &Args) -> Result<DVec3> {
+pub(crate) fn vector(a: &Args) -> Result<DVec3> {
     let bad = || "value is [x, y, z]".to_string();
     let list: Vec<f64> = match a.get("value") {
         Some(Value::Array(v)) => v
@@ -296,7 +329,7 @@ fn vector(a: &Args) -> Result<DVec3> {
     }
 }
 
-fn text(a: &Args) -> Result<String> {
+pub(crate) fn text(a: &Args) -> Result<String> {
     match a.get("value") {
         Some(Value::String(s)) => Ok(s.trim().to_string()),
         Some(v) => Ok(v.to_string()),
@@ -339,6 +372,7 @@ fn body_edit(a: &Args) -> Result<BodyEdit> {
         "velocity" => BodyEdit::Velocity(vector(a)?),
         "spin" => BodyEdit::Spin(vector(a)?),
         "sleep" => BodyEdit::MaySleep(boolean(a)?),
+        "asleep" => BodyEdit::StartAsleep(boolean(a)?),
         "group" => BodyEdit::Group(whole(a)?),
         "filter" => BodyEdit::Filter(whole(a)?),
         "size" => BodyEdit::Size(number(a)?),
@@ -346,6 +380,20 @@ fn body_edit(a: &Args) -> Result<BodyEdit> {
             0 => None,
             id => Some(id),
         }),
+        "goal" => BodyEdit::Goal(
+            if text(a).is_ok_and(|t| ["none", "off", ""].contains(&t.to_ascii_lowercase().as_str()))
+            {
+                None
+            } else {
+                match whole::<u64>(a)? {
+                    0 => None,
+                    id => Some(id),
+                }
+            },
+        ),
+        "goalStrength" => BodyEdit::GoalStiffness(number(a)?),
+        "goalDamping" => BodyEdit::GoalDamping(number(a)?),
+        "goalTurn" => BodyEdit::GoalTurn(boolean(a)?),
         other => return Err(format!("Unknown body setting {other}")),
     })
 }
@@ -372,6 +420,13 @@ fn solver_edit(a: &Args) -> Result<SolverEdit> {
         "gravity" => SolverEdit::Gravity(vector(a)?),
         "seed" => SolverEdit::Seed(whole(a)?),
         "checkpoint" => SolverEdit::CheckpointInterval(whole(a)?),
+        "method" => SolverEdit::Method(
+            SolverMethod::from_word(&text(a)?).ok_or("method is rapier or avbd")?,
+        ),
+        "compute" => SolverEdit::Compute(
+            crate::physics_items::SolverCompute::from_word(&text(a)?)
+                .ok_or("compute is cpu or gpu")?,
+        ),
         other => return Err(format!("Unknown solver setting {other}")),
     })
 }
@@ -418,13 +473,44 @@ pub fn run(e: &mut Editor, name: &str, a: &Args) -> Result<Option<Command>> {
             e.physics_clear_cache()?;
             Ok(None)
         }
-        "operandi.physics.query" => Ok(None),
+        "operandi.physics.query" | "operandi.physics.events" => Ok(None),
+        "operandi.physics.shatter" => crate::physics_shatter::run(e, a),
+        "operandi.physics.replicas.freeze" => {
+            Ok(Some(Command::Physics(PhysicsCommand::FreezeReplicas {
+                items: items_arg(e, a)?,
+            })))
+        }
+        _ if name.starts_with("operandi.physics.particles.")
+            || name.starts_with("operandi.physics.emitter.") =>
+        {
+            crate::physics_particle_commands::run(e, name, a)
+        }
+        _ if name.starts_with("operandi.physics.cloth.") => {
+            crate::physics_cloth_commands::run(e, name, a)
+        }
+        _ if name.starts_with("operandi.physics.continuum.") => {
+            crate::physics_continua_commands::run(e, name, a)
+        }
+        _ if name.starts_with("operandi.physics.smoke.") => {
+            crate::physics_smoke_commands::run(e, name, a)
+        }
+        _ if name.starts_with("operandi.physics.force.") => {
+            crate::physics_force_commands::run(e, name, a)
+        }
+        _ if name.starts_with("operandi.physics.constraint.")
+            || name == "operandi.physics.glue" =>
+        {
+            crate::physics_constraint_commands::run(e, name, a)
+        }
         _ => Err(format!("Unknown physics command {name}")),
     }
 }
 
 /// `operandi.physics.query`: every solver and body, with the cache's state.
-pub fn answer(e: &Editor, name: &str, _a: &Args) -> Option<Result<String>> {
+pub fn answer(e: &Editor, name: &str, a: &Args) -> Option<Result<String>> {
+    if name == "operandi.physics.events" {
+        return Some(crate::physics_force_commands::events_answer(e, a));
+    }
     if name != "operandi.physics.query" {
         return None;
     }
@@ -446,6 +532,8 @@ pub fn answer(e: &Editor, name: &str, _a: &Args) -> Option<Result<String>> {
                 "gravity": [s.gravity.x, s.gravity.y, s.gravity.z],
                 "seed": s.seed,
                 "checkpoint": s.checkpoint_interval,
+                "method": s.method.word(),
+                "compute": s.compute.word(),
                 "output": s.output().word(),
                 "cache": cache,
             })
@@ -471,14 +559,33 @@ pub fn answer(e: &Editor, name: &str, _a: &Args) -> Option<Result<String>> {
                 "velocity": [b.velocity.x, b.velocity.y, b.velocity.z],
                 "spin": [b.spin.x, b.spin.y, b.spin.z],
                 "sleep": b.may_sleep,
+                "asleep": b.start_asleep,
                 "group": b.group,
                 "filter": b.filter,
                 "size": b.size,
                 "solver": e.scene.solver_of(item),
+                "goal": b.goal,
+                "goalStrength": b.goal_stiffness,
+                "goalDamping": b.goal_damping,
+                "goalTurn": b.goal_turn,
             }))
         })
         .collect();
-    Some(Ok(
-        json!({ "solvers": solvers, "bodies": bodies }).to_string()
-    ))
+    let constraints = crate::physics_constraint_commands::query(e);
+    let forces = crate::physics_force_commands::query(e);
+    let (particles, emitters) = crate::physics_particle_commands::query(e);
+    let (smoke_domains, smoke_sources) = crate::physics_smoke_commands::query(e);
+    Some(Ok(json!({
+        "solvers": solvers,
+        "bodies": bodies,
+        "constraints": constraints,
+        "forces": forces,
+        "particles": particles,
+        "emitters": emitters,
+        "cloths": crate::physics_cloth_commands::query(e),
+        "continua": crate::physics_continua_commands::query(e),
+        "smokeDomains": smoke_domains,
+        "smokeSources": smoke_sources,
+    })
+    .to_string()))
 }

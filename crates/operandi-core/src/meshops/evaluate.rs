@@ -88,9 +88,26 @@ fn before_replicators(
         Purpose::Pick => None,
     };
     let shown = shown.or(referenced).or(rigged);
-    match purpose {
+    let shown = match purpose {
         Purpose::Pick => shown,
         _ => with_patches(shown.as_ref().unwrap_or(scene)).or(shown),
+    };
+    // Simulated particles (physics stage 4) as their items' points, before
+    // Replicators so one on a Particles item copies onto every particle.
+    let shown = match purpose {
+        Purpose::Pick => shown,
+        _ => crate::physics_particles::with_particles(shown.as_ref().unwrap_or(scene)).or(shown),
+    };
+    // Simulated smoke (physics stage 9): each domain's volume reads its
+    // current frame's file.
+    let shown = match purpose {
+        Purpose::Pick => shown,
+        _ => crate::physics_smoke::with_smoke(shown.as_ref().unwrap_or(scene)).or(shown),
+    };
+    // Simulated cloth (physics stage 6) as its meshes' points.
+    match purpose {
+        Purpose::Pick => shown,
+        _ => crate::physics_cloth::with_cloth(shown.as_ref().unwrap_or(scene)).or(shown),
     }
 }
 

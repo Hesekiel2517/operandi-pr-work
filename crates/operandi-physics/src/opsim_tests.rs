@@ -8,9 +8,14 @@ use crate::opsim::{self, MAGIC, VERSION};
 use crate::test_scenes::*;
 use crate::*;
 
-/// A fresh scratch folder for one test.
+/// A fresh scratch folder for one test (on one solver: the two runs of a
+/// `both_solvers` test go at the same time).
 pub(crate) fn scratch(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("operandi-physics-{name}-{}", std::process::id()));
+    let method = settings(1).method;
+    let dir = std::env::temp_dir().join(format!(
+        "operandi-physics-{name}-{method:?}-{}",
+        std::process::id()
+    ));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir
@@ -30,55 +35,58 @@ fn frames(sim: &Simulation) -> Vec<(FrameState, Vec<Contact>, FrameStatus)> {
         .collect()
 }
 
-#[test]
-fn frames_and_checkpoints_round_trip_exactly() {
-    let dir = scratch("round-trip");
-    let path = dir.join("scene.opsim");
-    let sim = run(falling_cubes(3, 40), 30);
-    let report = sim.save(&path, 7).unwrap();
-    assert!(!report.size_warning);
-    assert_eq!(report.bytes, std::fs::metadata(&path).unwrap().len());
+both_solvers! {
+    fn frames_and_checkpoints_round_trip_exactly() {
+        let dir = scratch("round-trip");
+        let path = dir.join("scene.opsim");
+        let sim = run(falling_cubes(3, 40), 30);
+        let report = sim.save(&path, 7).unwrap();
+        assert!(!report.size_warning);
+        assert_eq!(report.bytes, std::fs::metadata(&path).unwrap().len());
 
-    let back = Simulation::load(&path, 7, falling_cubes(3, 40)).unwrap();
-    assert_eq!(frames(&back), frames(&sim));
-    assert_eq!(back.cache.checkpoints, sim.cache.checkpoints);
-    assert!(
-        frames(&back)
-            .iter()
-            .any(|(_, contacts, _)| !contacts.is_empty()),
-        "contacts are kept"
-    );
+        let back = Simulation::load(&path, 7, falling_cubes(3, 40)).unwrap();
+        assert_eq!(frames(&back), frames(&sim));
+        assert_eq!(back.cache.checkpoints, sim.cache.checkpoints);
+        assert!(
+            frames(&back)
+                .iter()
+                .any(|(_, contacts, _)| !contacts.is_empty()),
+            "contacts are kept"
+        );
+    }
 }
 
-#[test]
-fn a_loaded_cache_carries_on_like_a_straight_run() {
-    let dir = scratch("carry-on");
-    let path = dir.join("scene.opsim");
-    run(falling_cubes(3, 50), 25).save(&path, 1).unwrap();
-    let mut back = Simulation::load(&path, 1, falling_cubes(3, 50)).unwrap();
-    let p = back
-        .advance_to(50, &AtomicBool::new(false), |_| {})
-        .unwrap();
-    assert_eq!(p.done, 29, "resumed from the checkpoint at frame 21");
-    assert_eq!(frames(&back), frames(&run(falling_cubes(3, 50), 50)));
+both_solvers! {
+    fn a_loaded_cache_carries_on_like_a_straight_run() {
+        let dir = scratch("carry-on");
+        let path = dir.join("scene.opsim");
+        run(falling_cubes(3, 50), 25).save(&path, 1).unwrap();
+        let mut back = Simulation::load(&path, 1, falling_cubes(3, 50)).unwrap();
+        let p = back
+            .advance_to(50, &AtomicBool::new(false), |_| {})
+            .unwrap();
+        assert_eq!(p.done, 29, "resumed from the checkpoint at frame 21");
+        assert_eq!(frames(&back), frames(&run(falling_cubes(3, 50), 50)));
+    }
 }
 
-#[test]
-fn another_setup_makes_every_loaded_frame_stale() {
-    let dir = scratch("stale");
-    let path = dir.join("scene.opsim");
-    run(falling_cubes(2, 30), 30).save(&path, 1).unwrap();
-    let mut changed = falling_cubes(2, 30);
-    changed.settings.gravity = [0.0, -1.62, 0.0];
-    let back = Simulation::load(&path, 1, changed).unwrap();
-    let status = back.cache_status();
-    assert_eq!(
-        status.at(1),
-        FrameStatus::Valid,
-        "the start comes from the setup"
-    );
-    assert!((2..=30).all(|f| status.at(f) == FrameStatus::Stale));
-    assert_eq!(back.cache.checkpoints.len(), 1);
+both_solvers! {
+    fn another_setup_makes_every_loaded_frame_stale() {
+        let dir = scratch("stale");
+        let path = dir.join("scene.opsim");
+        run(falling_cubes(2, 30), 30).save(&path, 1).unwrap();
+        let mut changed = falling_cubes(2, 30);
+        changed.settings.gravity = [0.0, -1.62, 0.0];
+        let back = Simulation::load(&path, 1, changed).unwrap();
+        let status = back.cache_status();
+        assert_eq!(
+            status.at(1),
+            FrameStatus::Valid,
+            "the start comes from the setup"
+        );
+        assert!((2..=30).all(|f| status.at(f) == FrameStatus::Stale));
+        assert_eq!(back.cache.checkpoints.len(), 1);
+    }
 }
 
 #[test]
@@ -86,15 +94,25 @@ fn several_solvers_share_one_file() {
     let dir = scratch("several");
     let path = dir.join("scene.opsim");
     let a = run(falling_cubes(1, 20), 20);
-    let b = run(mixed_shapes(20), 10);
+    // The second solver item uses the other solver.
+    let mut avbd = mixed_shapes(20);
+    avbd.settings.method = SolverMethod::Avbd;
+    let b = run(avbd.clone(), 10);
     opsim::write_all(&path, &[(11, &a), (22, &b)]).unwrap();
     let blocks = opsim::read_all(&path).unwrap();
     assert_eq!(blocks.len(), 2);
     assert_eq!(blocks[0].solver_name, "rapier");
+    assert_eq!(blocks[1].solver_name, "avbd");
     assert_eq!(blocks[1].frame_count(), 10);
-    let back_b = Simulation::load(&path, 22, mixed_shapes(20)).unwrap();
+    let back_b = Simulation::load(&path, 22, avbd.clone()).unwrap();
     assert_eq!(frames(&back_b), frames(&b));
-    let none = Simulation::load(&path, 33, mixed_shapes(20)).unwrap();
+    let other = Simulation::load(&path, 22, mixed_shapes(20)).unwrap();
+    let status = other.cache_status();
+    assert!(
+        (2..=10).all(|f| status.at(f) == FrameStatus::Stale),
+        "the same scene on the other solver is another setup"
+    );
+    let none = Simulation::load(&path, 33, avbd).unwrap();
     assert_eq!(
         none.cache_status().valid_count(),
         1,
@@ -156,20 +174,21 @@ fn unknown_chunks_are_skipped() {
     assert_eq!(frames(&back), frames(&sim));
 }
 
-#[test]
-fn resting_bodies_compress_well() {
-    let dir = scratch("compress");
-    let path = dir.join("scene.opsim");
-    let sim = run(falling_cubes(20, 240), 240);
-    let report = sim.save(&path, 1).unwrap();
-    // 21 bodies x 240 frames x 61 bytes is about 300 kB uncompressed.
-    let raw_frames = 21 * 240 * 61;
-    let checkpoints: usize = sim.cache.checkpoints.values().map(Vec::len).sum();
-    assert!(
-        (report.bytes as usize) < raw_frames + checkpoints,
-        "{} bytes",
-        report.bytes
-    );
+both_solvers! {
+    fn resting_bodies_compress_well() {
+        let dir = scratch("compress");
+        let path = dir.join("scene.opsim");
+        let sim = run(falling_cubes(20, 240), 240);
+        let report = sim.save(&path, 1).unwrap();
+        // 21 bodies x 240 frames x 61 bytes is about 300 kB uncompressed.
+        let raw_frames = 21 * 240 * 61;
+        let checkpoints: usize = sim.cache.checkpoints.values().map(Vec::len).sum();
+        assert!(
+            (report.bytes as usize) < raw_frames + checkpoints,
+            "{} bytes",
+            report.bytes
+        );
+    }
 }
 
 /// The file says which path made the frames (Jason's determinism

@@ -1,4 +1,4 @@
-<!-- help-ids: operandi.physics.makeDynamic, operandi.physics.makeKinematic, operandi.physics.makeCollider, operandi.physics.remove, operandi.physics.set, operandi.physics.solver.add, operandi.physics.solver.set, operandi.physics.simulate, operandi.physics.clearCache, operandi.physics.bake, operandi.physics.query ; template: concept ; since: 0.1.0 -->
+<!-- help-ids: operandi.physics.makeDynamic, operandi.physics.makeKinematic, operandi.physics.makeCollider, operandi.physics.remove, operandi.physics.set, operandi.physics.solver.add, operandi.physics.solver.set, operandi.physics.simulate, operandi.physics.clearCache, operandi.physics.bake, operandi.physics.query, operandi.physics.constraint.add, operandi.physics.constraint.set, operandi.physics.glue, operandi.physics.force.add, operandi.physics.force.set, operandi.physics.events ; template: concept ; since: 0.1.0 -->
 # Rigid-body physics
 
 Physics drops, stacks and knocks over meshes and locators for you. A **Dynamics Solver** works out how they move frame by frame, and the timeline plays the result back like any other animation.
@@ -22,7 +22,7 @@ The first body you make also adds a **Dynamics Solver** item to the scene. A bod
 
 ## Play and simulate
 
-Press play on the timeline: the solver works out each new frame as playback reaches it. Dragging the current time only shows frames that are already worked out.
+Press play on the timeline: the solver works out each new frame as playback reaches it, in the background. When a frame takes long (a big smoke or sand domain), playback waits for it while the window stays usable. Dragging the current time only shows frames that are already worked out.
 
 To work out the whole range at once, select the **Dynamics Solver** and click **Simulate**. The frames count up as they're done; **Cancel** stops and keeps them.
 
@@ -41,6 +41,7 @@ The item's own position and rotation are where it starts. Physics never changes 
 | **Bounce** | 0 stops dead; 1 bounces back fully. |
 | **Start Velocity**, **Start Spin** | How fast it moves and turns at the first frame. |
 | **Allow Sleep** | A body at rest stops being worked out until something touches it, which saves time. |
+| **Start Asleep** | The body stays exactly where it is, even in the air, until something hits it; then it moves like any body. Use it for a wall or a stack that should stand until struck, or for [shattered](shatter.md) pieces that should wait for the hit. Script: `operandi.physics.set attr:asleep value:on`. |
 | **Collider Size** | A locator body's size. A mesh's shape comes from its points. |
 | **Solver** | Which Dynamics Solver moves it, when the scene has more than one. |
 
@@ -51,6 +52,8 @@ The item's scale is part of its shape: a box scaled up twice is twice as big to 
 | Row | What it does |
 |---|---|
 | **Enable** | A disabled solver moves nothing. |
+| **Method** | How the solver works out contacts. **Rapier**, the default, suits most scenes. **AVBD** keeps tall stacks and a heavy body on a light one steady. Switching makes the cache out of date. |
+| **Compute** | Where particles are worked out. **CPU**, the default, gives the same result on every machine. **Graphics Card** is much faster for many particles and lands within a millimetre or so of the CPU's result, the same every time on the same machine. A particle system that a force pushes, or that hits a body with a Convex Hull or Mesh shape, stays on the CPU; bodies and cloth always do. Without a graphics card that can compute, it all runs on the CPU. Switching makes the cache out of date. |
 | **Start Frame**, **End Frame** | The frames it covers. **Scene Range** follows the scene's time range. |
 | **Substeps** | Steps per frame. Raise it for fast or small bodies that pass through each other. |
 | **Iterations** | Contact passes per step. Raise it when tall stacks wobble. |
@@ -58,6 +61,84 @@ The item's scale is part of its shape: a box scaled up twice is twice as big to 
 | **Checkpoint Every** | How often the solver keeps its full state, so a change late in the range doesn't start over from the first frame. |
 
 With several solvers, each frame is worked out solver by solver in the order they are in the Items list.
+
+## Simulate an Instancer's copies
+
+An [Instancer](../duplicate/index.md) can be a body too: select it and choose **Make Dynamic** (or **Make Collider**). Each of its copies then becomes a body of its own, shaped like the mesh it copies at the copy's own size, turn and scale: stones that tumble down a slope and pile up, or a field of rocks other bodies bounce off.
+
+- The Physics tab's settings (shape, density, friction, bounce, start velocity) apply to every copy. **Collision Shape** can be Automatic, Box, Sphere, Capsule or Convex Hull; a copy's hull is worked out once per mesh and sized for each copy.
+- The copies start where the Instancer puts them at the solver's first frame, with its random offsets. Only copies drawn at full **Density** are simulated, up to 50,000.
+- A [force](#push-bodies-with-forces) whose body list names the Instancer pushes all its copies.
+- **Freeze Simulation** (on the Physics tab, or Animate > Dynamics) writes where the copies are at the current frame into the Instancer's Point Source and stops simulating them, so a settled pile stays put. One undo step.
+- Copies can't be Kinematic, have no goal and aren't baked by **Bake to Keys**: freeze them instead.
+
+## Join bodies with constraints
+
+A **constraint** holds two bodies together, or one body to the world, in a chosen way: a door on a hinge, a drawer on a slider, a lamp on a ball joint, a weight on a spring.
+
+1. Select one body to hold it to the world, or two bodies to join them. The first one you select is **Body A**, the one that moves against the other.
+2. Choose **Animate > Dynamics > Add Hinge Constraint** (or Fixed, Ball, Slider or Spring).
+3. A **Constraint** item appears between the bodies, drawn as a small axis cross with dotted lines to them. Move and rotate it to where the joint should be: a hinge turns about the item's **X axis** (drawn long) and a slider slides along it.
+
+To glue a pile of bodies, select them and choose **Glue Touching Bodies**: every two that touch get a fixed constraint, named Glue. Pairs glued already are skipped.
+
+| Type | What it holds |
+|---|---|
+| **Fixed (Glue)** | The two bodies move as one. |
+| **Ball** | One point; the bodies turn freely about it. |
+| **Hinge** | Turns about the item's X axis only. |
+| **Slider** | Slides along the item's X axis only, without turning. |
+| **Spring** | Pulls the item's point (on Body A) towards **Spring End** (on Body B) like a spring; nothing else is held. |
+
+The constraint's tab in **Properties** has its settings:
+
+| Row | What it does |
+|---|---|
+| **Body A**, **Body B** | The joined bodies; Body B **World** holds Body A in place. |
+| **Collide Connected** | Whether the two joined bodies still bump into each other. Off by default. |
+| **Limits**, **Lower**, **Upper** | How far a hinge turns (degrees) or a slider travels (metres) from where it starts. |
+| **Motor**, **Motor Speed**, **Motor Strength** | Drives a hinge or slider at a speed, pushing with at most this much torque or force. A weak motor can't lift a heavy load. |
+| **Spring End**, **Rest Length**, **Stiffness**, **Damping** | A spring's far end, the length it rests at (the start distance unless you set one), how hard it pulls and how quickly it settles. |
+| **Break Force**, **Break Torque** | Switch one on and the constraint breaks for good when it is pulled or twisted harder than this. The tab says when it is broken at the current frame. |
+
+A constraint rides along with Body A while the simulation plays. Like bodies, its own position is where it starts. Both solver methods run every constraint type.
+
+## Push bodies with forces
+
+A **force** pushes dynamic bodies without touching them: wind across a table, a magnet's pull, a whirlpool, a gust that tumbles them at random.
+
+1. Choose **Animate > Dynamics > Add Wind Force** (or another type). The **Force** item appears at the middle of what is selected, or at the origin.
+2. Move and rotate it. Most forces push along the item's **Y axis**, drawn as an arrow; a vortex turns around it.
+3. Simulate. Animate the force item, and its push moves with it.
+
+| Type | What it does |
+|---|---|
+| **Directional** | A steady push along Y, like a second gravity. |
+| **Wind** | Air moving along Y at **Speed**: it pulls slower bodies up to that speed and leaves faster ones alone. |
+| **Radial** | Pushes away from the item; a negative strength pulls in. |
+| **Newton** | Pulls towards the item, weaker with distance, like gravity between planets. **Softening** keeps it from getting endless right at the centre. |
+| **Drag** | Slows every body's motion, and its spin with **Spin Drag**. |
+| **Vortex** | Turns bodies around the Y axis; **Inward** also pulls them towards it. |
+| **Turbulence** | A smooth random push that changes from place to place. **Frequency** sets how small the swirls are, **Octaves** adds finer ones, **Seed** picks another pattern and **Drift Speed** moves it along Y. |
+
+The force's tab in **Properties** has its settings:
+
+| Row | What it does |
+|---|---|
+| **Enable** | Off keeps the force in the scene without pushing. |
+| **Strength** | How hard it pushes. With **Ignore Mass** on (the default) a light and a heavy body get the same push, in m/s²; off, it is a force in newtons and heavy bodies move less. |
+| **Falloff**, **Size**, **Curve**, **Invert** | Where the force reaches: everywhere (None), inside a sphere, box or cylinder, or along Y. It fades towards the edge along the **Curve**; **Invert** pushes outside instead. The shape is drawn dotted, and scaling the item scales it. |
+| **All Dynamic Bodies** | Off, only the bodies switched on below are pushed. |
+
+## Pull a body towards a goal
+
+A **goal** makes a dynamic body follow another item, as if a spring tied it there: a ball that chases an animated locator, a piece that settles back into place after a hit.
+
+In the body's **Physics** tab, pick the item in **Goal**. **Goal Strength** sets how hard it pulls, **Goal Damping** how quickly it calms down, and **Goal Turns** also turns the body to the goal's rotation. The goal can be animated; the body still collides on its way.
+
+## See what happened
+
+Short marks just above the cache bar show what happened at each frame: a light mark where bodies hit each other hard (an impact of at least 1 N·s), a red one where a constraint broke. Scripts can read the same list, with the bodies, the place and how hard, with `operandi.physics.events`.
 
 ## Keep the result
 
@@ -69,5 +150,7 @@ Changing a body or the solver makes the cache out of date. Changing a kinematic 
 
 ## Related
 
+- [Particles](particles.md)
+- [Cloth](cloth.md)
 - [Time settings](time-settings.md)
 - [Channel panel](channel-panel.md)

@@ -177,6 +177,10 @@ On Windows and Linux, the top row also has two parts that a Mac keeps
 elsewhere:
 
 - **Menu bar**: every command in Operandi lives somewhere in these menus.
+  On Windows and Linux, click a title to open its menu, then click an item.
+  You can also press and hold a title, drag to an item, and release to
+  choose it. Move over a submenu to open it or over another title to
+  switch menus. Click the open title or outside the menu to close it.
   On a Mac they are in the macOS menu bar at the top of the screen.
 - **Save, Undo and Redo**: save your scene, or step back and forward
   through your changes. **Undo** names the change it will take back. On a

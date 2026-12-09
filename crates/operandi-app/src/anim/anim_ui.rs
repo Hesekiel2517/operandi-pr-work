@@ -597,9 +597,13 @@ impl Operandi {
             let s = &self.editor.scene;
             let start = self.editor.anim.play_start.unwrap_or(s.time.current);
             let (t, stop) = animation::playback_step(s, s.time.current, start, step, backwards);
-            let _ = self.editor.set_current_time(t, true);
-            if stop {
-                self.editor.anim.playing = None;
+            let frame = s.time.rate.frame_at(t);
+            // Simulations step on a worker; play waits for their frames.
+            if backwards || !self.physics_hold_playback(ctx, frame) {
+                let _ = self.editor.set_current_time(t, true);
+                if stop {
+                    self.editor.anim.playing = None;
+                }
             }
         }
         if self.editor.anim.playing.is_some() {
