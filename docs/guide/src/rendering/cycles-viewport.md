@@ -19,10 +19,9 @@ over the picture.
 
 As you move the view, Cycles traces a fresh picture with larger pixels.
 With **Navigation Resolution** set to **Auto**, pixel size adjusts to how
-quickly Cycles can render. If you move again
-before a picture is ready, you see the viewport background and overlays
-until Cycles catches up. When you stop, the picture sharpens at full
-resolution and uses your **Denoise** setting again.
+quickly Cycles can render. The viewport keeps showing the last rendered
+picture while Cycles finishes the next one. When you stop, the picture
+sharpens at full resolution and uses your **Denoise** setting again.
 
 Quick edits can also update live. During edits that take longer to prepare,
 the view uses regular shading and resumes Cycles when the edit settles.

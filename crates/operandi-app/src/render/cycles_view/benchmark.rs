@@ -71,10 +71,11 @@ fn navigation_frame(app: &mut Operandi, ctx: &egui::Context, divider: u32) -> Du
     app.storm_views.cycles.as_mut().unwrap().divider = divider;
     app.camera.yaw += ORBIT_STEP;
     wait_for_frame(app, ctx, |cycles| {
-        cycles
-            .picture
-            .as_ref()
-            .is_some_and(|picture| [picture.width, picture.height] == SIZE.map(|n| n / divider))
+        cycles.picture_current
+            && cycles
+                .picture
+                .as_ref()
+                .is_some_and(|picture| [picture.width, picture.height] == SIZE.map(|n| n / divider))
     })
 }
 

@@ -66,6 +66,14 @@ struct ViewRequest {
 }
 
 impl ViewRequest {
+    fn picture_compatible_with(&self, next: &Self) -> bool {
+        self.preview.scene_serial == next.preview.scene_serial
+            && self.preview.width == next.preview.width
+            && self.preview.height == next.preview.height
+            // Other projection types suspend Cycles before making a request.
+            && self.preview.view.half_height_tan == next.preview.view.half_height_tan
+    }
+
     fn settings(&self, scene: &Scene, coarse: bool) -> operandi_cycles::Settings {
         let mut settings = if coarse {
             self.preview.coarse(scene)
@@ -180,13 +188,15 @@ pub(crate) struct CyclesView {
     last_scene: Option<Scene>,
     scene_serial: u64,
     wanted: Option<(ViewRequest, Instant)>,
+    // Whether the latest wanted request has started. A superseded navigation
+    // render can still be in flight, tracked by motion_start.
     started: bool,
     motion: bool,
     cover: bool,
     divider: u32,
     motion_start: Option<Instant>,
-    missing_since: Option<Instant>,
     picture: Option<ViewportPicture>,
+    picture_current: bool,
     next_key: u64,
     background: ViewportPicture,
     note: Option<&'static str>,
@@ -209,8 +219,8 @@ impl CyclesView {
             cover: false,
             divider: INITIAL_DIVIDER,
             motion_start: None,
-            missing_since: None,
             picture: None,
+            picture_current: false,
             next_key: 0,
             // Replace raster fill while waiting for the current camera.
             // Transparent colour reveals the regular viewport background.
@@ -232,6 +242,7 @@ impl CyclesView {
         self.preview.picture = None;
         self.preview.texture_stale = false;
         self.preview.error = None;
+        self.preview.finished = false;
         self.started = false;
         self.motion_start = None;
     }
@@ -239,9 +250,9 @@ impl CyclesView {
     fn suspend(&mut self, note: &'static str) {
         self.cancel();
         self.picture = None;
+        self.picture_current = false;
         self.cover = false;
         self.motion = false;
-        self.missing_since = None;
         self.wanted = None;
         self.note = Some(note);
     }
@@ -259,54 +270,52 @@ impl CyclesView {
         self.scene_serial
     }
 
-    /// Invalidate before polling. A camera change clears both the presented
-    /// image and its receiver, including frames queued by the old worker.
+    /// Update before polling so frames from an invalidated scene or projection
+    /// are discarded even if the worker already queued them.
     fn update_request(&mut self, request: ViewRequest, now: Instant) {
         self.note = None;
-        if let Some((old, since)) = &self.wanted {
+        if let Some((old, _)) = &self.wanted {
             if *old == request {
-                if self.motion
-                    && now.duration_since(*since) >= SETTLE
-                    && (self.motion_start.is_none() || self.preview.error.is_some())
-                {
-                    // Keep the current pose's navigation image while the
-                    // coarse and full passes start for that same pose.
-                    self.cancel();
-                    self.motion = false;
-                    self.missing_since = None;
-                }
                 return;
             }
             let edited = old.preview.scene_serial != request.preview.scene_serial;
-            self.motion = if edited {
+            let compatible = old.picture_compatible_with(&request);
+            let camera_changed = old.preview.view != request.preview.view;
+            let moving = if edited {
                 self.export_fast.load(Ordering::Relaxed)
             } else {
-                old.preview.view != request.preview.view
+                compatible && camera_changed
             };
-        }
-        self.cancel();
-        self.picture = None;
-        self.cover = self.motion;
-        let adaptive = request.quality.navigation == Navigation::Auto;
-        self.wanted = Some((request, now));
-        // If input repeatedly outruns completion, there are no delivered
-        // timings to learn from. Try larger pixels after a missed window.
-        if self.motion && adaptive {
-            let since = self.missing_since.get_or_insert(now);
-            if now.duration_since(*since) > SLOW_FRAME {
-                self.divider = navigation_divider(self.divider, now.duration_since(*since));
-                *since = now;
+            if !(self.motion && moving && compatible && old.quality == request.quality) {
+                // A new orbit interrupts refinement. Subsequent pose updates
+                // only replace the queued request, leaving navigation running.
+                self.cancel();
             }
-        } else {
-            self.missing_since = None;
+            if !compatible {
+                self.picture = None;
+            }
+            self.motion = moving;
+            self.cover = moving;
         }
+        self.started = false;
+        self.picture_current = false;
+        self.wanted = Some((request, now));
     }
 
     fn ready(&mut self, now: Instant, ctx: &egui::Context) -> Option<(ViewRequest, bool)> {
-        let (request, since) = self.wanted.as_ref()?;
+        let (_, since) = self.wanted.as_ref()?;
         let remaining = SETTLE.saturating_sub(now.duration_since(*since));
         if !remaining.is_zero() {
             ctx.request_repaint_after(remaining);
+        }
+        if self.motion_start.is_some() {
+            return None;
+        }
+        if self.motion && remaining.is_zero() {
+            // Once the active navigation job has delivered, go straight to
+            // refinement for the latest pose if motion has already stopped.
+            self.cancel();
+            self.motion = false;
         }
         if self.started || (!self.motion && !remaining.is_zero()) {
             return None;
@@ -322,7 +331,7 @@ impl CyclesView {
             return None;
         }
         self.started = true;
-        let mut request = request.clone();
+        let mut request = self.wanted.as_ref()?.0.clone();
         if self.motion {
             let divider = request.quality.navigation.divider(self.divider);
             request.preview = navigation_request(request.preview, divider);
@@ -370,13 +379,18 @@ impl CyclesView {
 
     fn take_picture(&mut self, ctx: &egui::Context, now: Instant) -> Option<ViewportPicture> {
         self.preview.take_cycles_pictures(ctx, now);
+        if self.preview.error.is_some() && self.motion_start.take().is_some() {
+            ctx.request_repaint();
+        }
         if std::mem::take(&mut self.preview.texture_stale)
             && let Some(picture) = self.preview.picture.take()
             // The settle pass can start coarser than the current pose's
             // image. Keep the sharper picture until refinement catches up.
-            && self.picture.as_ref().is_none_or(|current| {
-                picture.width >= current.width && picture.height >= current.height
-            })
+            && (self.motion
+                || !self.picture_current
+                || self.picture.as_ref().is_none_or(|current| {
+                    picture.width >= current.width && picture.height >= current.height
+                }))
         {
             if let Some(start) = self.motion_start.take() {
                 if self
@@ -386,10 +400,10 @@ impl CyclesView {
                 {
                     self.divider = navigation_divider(self.divider, now.duration_since(start));
                 }
-                self.missing_since = None;
                 ctx.request_repaint();
             }
             self.next_key += 1;
+            self.picture_current = self.started;
             self.picture = Some(ViewportPicture {
                 key: self.next_key,
                 width: picture.width,
@@ -529,10 +543,10 @@ impl Operandi {
             },
         };
         cycles.update_request(request, now);
+        cycles.take_picture(ctx, now);
         if let Some((request, motion)) = cycles.ready(now, ctx) {
             cycles.start(&self.editor, request, motion, ctx);
         }
-        cycles.take_picture(ctx, now);
         cycles.displayed_picture()
     }
 
@@ -719,7 +733,7 @@ mod tests {
     }
 
     #[test]
-    fn cycles_view_camera_changes_cancel_and_reject_stale_frames_without_raster_fallback() {
+    fn cycles_view_camera_changes_cancel_settle_and_keep_the_last_picture() {
         let mut app = app();
         enable_test_view(&mut app);
         let view = app.active_view;
@@ -731,27 +745,147 @@ mod tests {
             let _ = blocked.recv();
         }));
 
-        for _ in 0..8 {
-            let old = requested(&app);
-            let cycles = app.storm_views.cycles.as_mut().unwrap();
-            cycles.preview.drop_job();
-            assert!(cycles.preview.test_picture_sender()(flat_image()));
-            assert!(cycles.take_picture(&ctx, Instant::now()).is_some());
-            let send_late = cycles.preview.test_picture_sender();
-            let control = cycles.preview.test_control();
-            assert!(send_late(flat_image())); // Queued for the old camera.
+        let old = requested(&app);
+        let cycles = app.storm_views.cycles.as_mut().unwrap();
+        assert!(cycles.preview.test_picture_sender()(flat_image()));
+        let delivered = cycles.take_picture(&ctx, Instant::now()).unwrap().key;
+        let send_late = cycles.preview.test_picture_sender();
+        let control = cycles.preview.test_control();
+        assert!(send_late(flat_image())); // Queued by the interrupted settle pass.
 
-            app.camera.yaw += 0.3;
-            let frame = app
-                .cycles_frame(&ctx, view, PIXELS)
-                .expect("Cycles colour layer");
-            assert_eq!(frame.key, 0, "displayed a frame from an older camera");
-            assert_ne!(requested(&app).preview.view, old.preview.view);
-            assert!(app.cycles_on(view));
-            assert!(control.cancelled());
-            assert!(!send_late(flat_image()));
-        }
+        app.camera.yaw += 0.3;
+        let frame = app
+            .cycles_frame(&ctx, view, PIXELS)
+            .expect("Cycles colour layer");
+        assert_eq!(frame.key, delivered);
+        assert_ne!(requested(&app).preview.view, old.preview.view);
+        assert!(app.cycles_on(view));
+        assert!(control.cancelled());
+        assert!(!send_late(flat_image()));
         drop(release);
+    }
+
+    #[test]
+    fn cycles_view_continuous_motion_keeps_delivering_pictures() {
+        let mut app = app();
+        enable_test_view(&mut app);
+        let ctx = egui::Context::default();
+        app.cycles_frame(&ctx, app.active_view, PIXELS);
+        let mut request = requested(&app);
+        let cycles = app.storm_views.cycles.as_mut().unwrap();
+        let start = Instant::now();
+        let render_time = Duration::from_millis(40);
+        request.preview.view.position.x += 1.;
+        cycles.update_request(request.clone(), start);
+        assert!(cycles.ready(start, &ctx).unwrap().1);
+        let mut job = Some((start + render_time, cycles.preview.test_picture_sender()));
+        let mut deliveries = 0;
+
+        for frame in 1..15 {
+            let now = start + Duration::from_millis(16 * frame);
+            if let Some((due, send)) = job.take() {
+                if now >= due {
+                    // A cancelled receiver drops the picture, as a real job
+                    // would when it finishes after a cancellation.
+                    let _ = send(flat_image());
+                    deliveries += 1;
+                } else {
+                    job = Some((due, send));
+                }
+            }
+            request.preview.view.position.x += 1.;
+            cycles.update_request(request.clone(), now);
+            cycles.take_picture(&ctx, now);
+            if frame >= 3 {
+                assert_eq!(cycles.displayed_picture().unwrap().key, deliveries);
+            }
+            // Mirror the real worker slot while the simulated job is busy.
+            if job.is_none()
+                && let Some((next, motion)) = cycles.ready(now, &ctx)
+            {
+                assert!(motion);
+                assert_eq!(next.preview.view, request.preview.view);
+                job = Some((now + render_time, cycles.preview.test_picture_sender()));
+            }
+        }
+        assert!(deliveries >= 4);
+    }
+
+    #[test]
+    fn cycles_view_slow_navigation_keeps_the_picture_and_accepts_larger_pixels() {
+        let mut app = app();
+        enable_test_view(&mut app);
+        let ctx = egui::Context::default();
+        app.cycles_frame(&ctx, app.active_view, PIXELS);
+        let mut request = requested(&app);
+        let cycles = app.storm_views.cycles.as_mut().unwrap();
+        let now = Instant::now();
+        request.preview.view.position.x += 1.;
+        cycles.update_request(request.clone(), now);
+        cycles.divider = COARSEST_DIVIDER / 2;
+        assert!(cycles.ready(now, &ctx).unwrap().1);
+        assert!(cycles.preview.test_picture_sender()(flat_image()));
+        let slow = now + Duration::from_millis(300);
+        let first = cycles.take_picture(&ctx, slow).unwrap();
+        assert_eq!(cycles.divider, COARSEST_DIVIDER);
+
+        request.preview.view.position.x += 1.;
+        cycles.update_request(request.clone(), slow);
+        let (coarsest, motion) = cycles.ready(slow, &ctx).unwrap();
+        assert!(motion);
+        assert_eq!(coarsest.preview.width, PIXELS[0] / COARSEST_DIVIDER);
+        let send = cycles.preview.test_picture_sender();
+        let later = slow + Duration::from_millis(300);
+        request.preview.view.position.x += 1.;
+        cycles.update_request(request.clone(), later);
+        assert!(cycles.ready(later, &ctx).is_none());
+        assert_eq!(cycles.displayed_picture().unwrap().key, first.key);
+
+        let mut smaller = flat_image();
+        smaller.width = 1;
+        smaller.height = 1;
+        smaller.rgba.truncate(4);
+        assert!(send(smaller));
+        let settled = later + SETTLE;
+        cycles.update_request(request.clone(), settled);
+        let second = cycles.take_picture(&ctx, settled).unwrap();
+        assert!(second.key > first.key);
+        assert_eq!(second.width, 1);
+        assert_eq!(cycles.divider, COARSEST_DIVIDER);
+        assert_eq!(cycles.ready(settled, &ctx), Some((request, false)));
+    }
+
+    #[test]
+    fn cycles_view_scene_size_and_projection_changes_discard_navigation_pictures() {
+        let mut app = app();
+        let ctx = egui::Context::default();
+        enable_test_view(&mut app);
+        app.cycles_frame(&ctx, app.active_view, PIXELS);
+        let request = requested(&app);
+        let changes: [fn(&mut ViewRequest); 3] = [
+            |request| request.preview.scene_serial += 1,
+            |request| request.preview.width += 1,
+            |request| request.preview.view.half_height_tan *= 2.,
+        ];
+        for change in changes {
+            let mut cycles = CyclesView::new(app.active_view);
+            let now = Instant::now();
+            cycles.update_request(request.clone(), now);
+            let mut moving = request.clone();
+            moving.preview.view.position.x += 1.;
+            cycles.update_request(moving.clone(), now);
+            assert!(cycles.ready(now, &ctx).unwrap().1);
+            assert!(cycles.preview.test_picture_sender()(flat_image()));
+            assert!(cycles.take_picture(&ctx, now + FAST_FRAME).is_some());
+            let send = cycles.preview.test_picture_sender();
+            let control = cycles.preview.test_control();
+            assert!(send(flat_image()));
+            change(&mut moving);
+            cycles.update_request(moving, now + FAST_FRAME);
+            assert!(cycles.take_picture(&ctx, now + FAST_FRAME).is_none());
+            assert!(cycles.displayed_picture().is_none());
+            assert!(control.cancelled());
+        }
     }
 
     #[test]
