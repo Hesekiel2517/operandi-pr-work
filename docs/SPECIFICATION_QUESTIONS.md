@@ -625,6 +625,9 @@ Not built:
   4.x mesh item; curve gradients and their envelopes are skipped silently.
 - LEG-04, 20-byte rest: "0004 in place of either middle 0002" is read as
   0004 in any one of the three 0002 positions.
+- **LEG-Q05** (owner, 2026-12-09). Import the base cage and omit sculpt and
+  multiresolution levels with a report warning. Full sculpt import is
+  deferred until after the freeze (#959).
 - Unknown item kinds in 4.x files are omitted with a note. A non-modelling
   item linking to a mesh or its transforms (other than as a parent target)
   refuses that mesh (LEG-10/12).
@@ -6711,8 +6714,8 @@ Built as an Operandi improvement (Jason, 2026-11-14), not a reference match.
     names the file's format (`[LXO format 2.1]`).
   - LEG-OLD-02: their LAYR settings after the item id (subdivision level,
     curve angle, tail length) aren't checked, since they don't change the
-    polygon cage; the layer matrix must still be identity and sculpt data
-    still refuses the mesh.
+    polygon cage. The layer matrix must still be identity. See LEG-Q05 for
+    sculpt data.
   - ITEM.CHNL (a scalar channel named by a string, no CHNM index) reads
     like CHAN.
   - LEG-OLD-03: an ITEM repeated with the same id, kind and name (common

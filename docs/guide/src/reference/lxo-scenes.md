@@ -23,6 +23,7 @@
 
 The import report lists everything it didn't bring in, by kind. The common ones:
 
+- Sculpt and multiresolution levels. The base mesh comes in, and the report names the layers whose sculpt levels were left out.
 - Animated morph amounts (the shapes come in, still).
 - Deformers other than skins, most rig modifiers (including matrix blends, and Math's remainder and average), physics, particles and baked point caches.
 - Texture layers, selection-set material masks, and keys on materials and shader layers.

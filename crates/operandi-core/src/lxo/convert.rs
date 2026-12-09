@@ -216,15 +216,16 @@ fn read_legacy_layer_tail(
     if tail.len() < 50 {
         return Err(r.error("truncated_payload", "LAYR shorter than its fixed fields"));
     }
-    if tail.len() > 50 + 70 {
-        bad.push(format!("{name}: sculpt or multiresolution layer data"));
+    let settings = &tail[50..];
+    if settings.len() > super::MAX_LAYER_SETTINGS_BYTES {
+        report.note_sculpt_layer(name);
     } else if old {
         // LEG-OLD-02 (provisional): formats 2.x and 3.x write other
         // subdivision, curve and display settings after the item id.
         // They don't change the polygon cage Operandi imports, so they
         // aren't checked; the transform matrix still is (below).
         report.omit("layer subdivision/display settings not read (older format)");
-    } else if !legacy_rest_allowed(&tail[50..])
+    } else if !legacy_rest_allowed(settings)
         || !matches!(&tail[2..6], [0x40, 0, 0, 0] | [0x40, 0xa0, 0, 0])
     {
         bad.push(format!("{name}: unsupported layer settings profile"));
@@ -2844,12 +2845,10 @@ mod layer_tests {
 
         tail.resize(121, 0);
         let (oversized, report) = convert_layr(true, true, &tail, 0.0);
+        assert_eq!(oversized.unwrap().bad, ["Layer: unsupported layer matrix"]);
         assert_eq!(
-            oversized.unwrap().bad,
-            [
-                "Layer: sculpt or multiresolution layer data",
-                "Layer: unsupported layer matrix"
-            ]
+            report.notes,
+            ["Layer: sculpt/multiresolution levels not imported (base mesh only)"]
         );
         assert!(report.omissions.is_empty());
     }
