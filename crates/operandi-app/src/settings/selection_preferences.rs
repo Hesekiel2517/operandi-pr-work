@@ -493,7 +493,9 @@ impl crate::Operandi {
     /// Show Selections as the views draw it now: the selected tint,
     /// outline, edges and points. Off while a brush hides it.
     pub(crate) fn shows_selections(&self) -> bool {
-        self.display.settings.drawing.selections && !self.brush_hides_selection()
+        self.display.settings.drawing.selections
+            && !self.brush_hides_selection()
+            && !self.advanced_widgets_hidden()
     }
     /// Painting builds: whether element highlighting is hidden now (the
     /// rule is [`brush_hides_selection`]). The wire and the brush ring

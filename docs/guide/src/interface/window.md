@@ -342,6 +342,9 @@ a smooth mesh too small on screen to show its wireframe draws none at all.
 surface, in every selection mode, **Item** mode included. In Item mode
 the wire draws only while **Show Wireframe in Item Mode** is on.
 
+See [Advanced viewport shading](viewport-shading.md) for per-view lighting,
+material detail and shadow controls.
+
 ### Get help on anything
 
 1. Press **F1**, or choose **Help > What's This?**. The pointer turns into

@@ -11240,3 +11240,35 @@ The menu provisionally runs Flip U, Rotate Polygons and Mirror about U = 0.5.
 
 - **ABC-Q-TREE** Alembic import builds items from the transform hierarchy. A node holding one mesh and no other inheriting node becomes one mesh item named after the node. Identity groups stay as Group Locators. Nodes that ignore their parent become top-level items. Shear is kept. A flattened axis uses a 1e-6 scale. Open: face sets as material tags, cameras, hierarchy on export, and separately editable rotation/scale pivots (first-sample placement kept, node origin editable). *Decided (Jason, 2026-12-09): merged items keep the node's name; no name-joining option for now.*
 - **ABC-Q-PIVOTS** A node origin becomes the item center. For files with separate rotation and scale pivot operations, import preserves their first-sample placement. Should import also expose those pivots for editing, and how should distinct pivots map to Operandi's single item pivot?
+
+## advanced-viewport-2026-12-08
+
+- **§0, §1.** In Advanced with layered materials, switch between Simple,
+  Basic and Full. Simple keeps base colour and uses flat camera lighting.
+  Basic provisionally uses Lambert and Blinn–Phong with environment lighting
+  and relief maps. Full keeps the existing shading layers and glass path.
+  Confirm which material effects and transparency participate in Basic.
+  The name map has no entries for the new choices, so the commands use
+  `operandi.view3d.advanced*`. Existing mapped shadow and ambient commands
+  still apply.
+- **§1.** With texture-driven transparency or displacement, turn off Use
+  Textures. Image and procedural layers in the Shader Tree are removed from
+  the Advanced surface evaluation. Node graph image inputs evaluate without
+  image samples, so a graph can produce a different fallback from its
+  equivalent Shader Tree. Displacement is disabled and shadow casters are
+  treated as opaque. Confirm the intended fallback for those cases.
+- **§2, §3.** With both a scene light and an environment, switch between the
+  five lighting sources. The scene contribution uses the first eligible light
+  and keeps the existing projection. Default Viewport also adds the view
+  light. Older views with Show Scene Lighting enabled retain the scene-key
+  fallback until a source is explicitly picked. The normal default is Default
+  + Environment. Only the primary direct light casts a shadow.
+- **§10.** With Advanced active next to a wireframe-only group, enable Without
+  Wireframe or Without Wireframe and Widgets. The override applies to the
+  viewport. Without Wireframe removes mesh lines in both groups. Without
+  Wireframe and Widgets also suppresses view overlays, with the header kept
+  available. Confirm which editing aids should remain visible.
+- **§11.** The presets apply the implemented options. Simplified Modelling
+  retains today's ambient default and uses Default Viewport lighting. Group
+  flattening, shadow cascades, configurable AA, transparency depth, SSR,
+  OCIO, curvature and SSAO are outside this batch.

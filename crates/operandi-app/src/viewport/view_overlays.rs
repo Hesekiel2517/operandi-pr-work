@@ -213,6 +213,9 @@ impl Operandi {
         grid_label: &str,
         display_scene: &operandi_core::Scene,
     ) {
+        if self.advanced_widgets_hidden() {
+            return;
+        }
         // Show View Information (off by default) shows this text, and
         // Show Viewport Controls and Information off hides it too.
         if self.display.settings.drawing.controls && self.display.settings.drawing.info {
@@ -287,6 +290,9 @@ impl Operandi {
     /// The work plane widget in the view's corner: the plane's square, the
     /// three axes and which plane it is.
     pub(super) fn draw_plane_widget(&self, painter: &Painter, r: Rect, plane: u8) {
+        if self.advanced_widgets_hidden() {
+            return;
+        }
         if self.plane_widget {
             let origin = r.left_bottom() + vec2(43., -48.);
             let (_, right, up, _) = self.camera.basis();
@@ -353,6 +359,9 @@ impl Operandi {
         response: &Response,
         r: Rect,
     ) {
+        if self.advanced_widgets_hidden() {
+            return;
+        }
         // TWK-02: with Tweak live, what a press would grab.
         if self.navigation.is_none()
             && self
@@ -425,6 +434,9 @@ impl Operandi {
     /// (TL-71): locators, labels, item handles, the camera and render
     /// frames, and the frame time.
     pub(super) fn draw_view_hud(&self, ui: &mut Ui, ctx: &Context, painter: &Painter, r: Rect) {
+        if self.advanced_widgets_hidden() {
+            return;
+        }
         self.draw_backdrop_outline(painter, r);
         self.draw_locators(painter, r);
         self.draw_selection_normals(painter, r);
@@ -485,6 +497,9 @@ impl Operandi {
         response: &Response,
         r: Rect,
     ) {
+        if self.advanced_widgets_hidden() {
+            return;
+        }
         self.draw_stack_ghost(painter, r);
         self.draw_item_frame_markers(painter, r, response.hover_pos());
         self.draw_tool_hint_line(painter, r);
@@ -567,6 +582,9 @@ impl Operandi {
 
     /// The flat base's height handle (session_draw): drag it up.
     pub(super) fn draw_height_handle(&self, painter: &Painter, r: Rect) {
+        if self.advanced_widgets_hidden() {
+            return;
+        }
         // The flat base's height handle (session_draw): drag it up.
         if let Some(handle) = self.session_height_handle(r) {
             painter.rect_filled(

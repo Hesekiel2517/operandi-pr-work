@@ -178,6 +178,7 @@ impl Programs {
             let instance = self.add(Made {
                 program: None,
                 params: Some(params),
+                untextured: None,
                 list: None,
                 clear: None,
                 cut: 0.,

@@ -204,6 +204,17 @@ fn answers(r: &mut Commands) {
     selection_answers(r);
     deform_answers(r);
     toggle_answers(r);
+    r.answer("operandi.view3d.advancedDetail", |a, call| {
+        use crate::view::advanced_view::Detail;
+        let current = a.display.settings.drawing.advanced.detail;
+        let value = call.rest.strip_prefix("value:").unwrap_or(call.rest);
+        CommandState::lit(
+            Detail::CHOICES
+                .iter()
+                .any(|(detail, label)| *detail == current && label.eq_ignore_ascii_case(value)),
+        )
+    })
+    .expect("Advanced material detail is registered");
     polygon_answers(r);
     crate::physics_ui::physics_answers(r);
 }

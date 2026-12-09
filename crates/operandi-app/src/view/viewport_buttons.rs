@@ -413,6 +413,7 @@ impl Operandi {
                 if fits(ui, 90.) {
                     hits.push(self.display_menu(ui));
                 }
+                self.advanced_detail_buttons(ui, &mut hits);
                 // N17/HT-1..3: the Transparency button, a small separator
                 // and the three view toggles, right after the Display menu
                 // and a little apart from it; they drop out together, before
@@ -463,6 +464,33 @@ impl Operandi {
             },
         );
         self.corner.header_hits.insert(view, hits);
+    }
+
+    fn advanced_detail_buttons(&mut self, ui: &mut Ui, hits: &mut Vec<Rect>) {
+        use crate::view::advanced_view::{self, Detail};
+        // Three compact text toggles in the header, with the same command
+        // and help as the panel choice (UIC-04/06/165/223).
+        const DETAIL_BUTTON_WIDTH: f32 = 48.;
+        const DETAIL_COMMAND: &str = "operandi.view3d.advancedDetail";
+        if !advanced_view::visible(&self.display.settings)
+            || ui.available_width() < (DETAIL_BUTTON_WIDTH + ui.spacing().item_spacing.x) * 3.
+        {
+            return;
+        }
+        for (_, label) in Detail::CHOICES {
+            let line = format!("{DETAIL_COMMAND} {label}");
+            let state = self.line_state(&line).unwrap_or_default();
+            let response = ui.add_sized(
+                [DETAIL_BUTTON_WIDTH, BUTTON],
+                egui::Button::selectable(state.on, *label),
+            );
+            hits.push(response.rect);
+            self.help_region(response.rect, DETAIL_COMMAND);
+            let tip = format!("{label} materials{}", hint(&self.bindings, &[&line]));
+            if response.on_hover_text(tip).clicked() {
+                self.execute(&line);
+            }
+        }
     }
 
     /// The view menu's Light sub-menu (UIC-10): (Current Selection), then
