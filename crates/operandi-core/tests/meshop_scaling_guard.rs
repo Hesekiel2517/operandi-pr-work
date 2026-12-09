@@ -1,0 +1,249 @@
+//! Scaling guard for Mesh Stack operations (the maintainer, 2026-12-09:
+//! fix the underlying habit, not single cases). An op whose time grows
+//! much faster than its input has a "walk everything again per element"
+//! loop in it: fine on a cube, unusable live on a dense mesh. Every op
+//! type runs here on a grid and on one four times as dense; the time may
+//! grow about fourfold, not sixteenfold.
+//!
+//! [`KNOWN`] lists the ops that fail today. It may only shrink: fix an
+//! op, then take its line out. A new op type is checked the day it lands.
+//! Ops that need more than a bare grid (a driver mesh, a weight map, an
+//! edge selection) refuse to run here and are not judged yet; the survey
+//! lists them.
+//!
+//! The survey of every op (times and growth):
+//! `cargo test --release --locked --workspace --test all -- meshop_scaling_guard::survey --ignored --nocapture`
+use glam::DVec3;
+use operandi_core::mesh_stack::{MeshOp, MeshStack, OpKind, OpStatus, evaluate_stack};
+use operandi_core::meshop_types::{FieldKind, OpDef, op_defs};
+use operandi_core::*;
+use std::sync::Arc;
+use std::time::Instant;
+
+/// The small grid's side in polygons; the dense one has twice the side,
+/// so four times the polygons.
+const SIDE: u32 = 40;
+/// Growth of a linear op when the input grows fourfold.
+const LINEAR: f64 = 4.;
+/// Growth above this fails: between n log n (about 4.7 here) and
+/// quadratic (16), with room for timing noise.
+const MOST_GROWTH: f64 = 9.;
+/// Runs per size when an op is judged or surveyed; the fastest counts
+/// (the least disturbed). The guard first runs each op once and only
+/// measures the suspicious ones again.
+const RUNS: usize = 3;
+/// Ops that grow too steeply today, with the growth the first survey
+/// measured (2026-12-09, 1,600 -> 6,400 polygons; linear is x4). Shrink
+/// only.
+const KNOWN: &[&str] = &[
+    "edge.extrude.item",      // x18
+    "meshcleanup.tool.item",  // x15
+    "pmodel.edge.subdivide",  // x12
+    "pmodel.splitEdges.item", // x14
+    // Grouped with an Inset: the inset outline's self-crossing check
+    // compares every pair of the region's edges (508 ms at 1,600
+    // polygons), and past 16 million pairs it refuses, so the dense grid
+    // falls back to an ungrouped bevel and looks faster.
+    "poly.bevel.item",
+    "vert.bevel.item",   // x23
+    "vert.extrude.item", // x28
+    "vert.merge.item",   // x14
+];
+/// Below this an op's time on the dense grid is too small to judge.
+const LEAST_MS: f64 = 2.;
+
+fn grid(n: u32) -> Mesh {
+    let mut mesh = Mesh::default();
+    for j in 0..=n {
+        for i in 0..=n {
+            mesh.vertices
+                .push(DVec3::new(i as f64 * 0.1, 0., j as f64 * 0.1));
+        }
+    }
+    for j in 0..n {
+        for i in 0..n {
+            let a = j * (n + 1) + i;
+            mesh.faces.push(Face {
+                vertices: vec![a, a + n + 1, a + n + 2, a + 1],
+                uv: None,
+                material: String::new(),
+                smooth: false,
+                part: None,
+                material_label: None,
+            });
+        }
+    }
+    mesh
+}
+
+/// The op's defaults with every amount that defaults to zero nudged, so
+/// an op that does nothing by default does its work.
+fn working_values(def: &Arc<dyn OpDef>) -> serde_json::Value {
+    let mut values = def.defaults();
+    for field in def.fields() {
+        let nudge = match field.kind {
+            FieldKind::Distance => 0.02,
+            FieldKind::Angle => 0.2,
+            FieldKind::Percent | FieldKind::Number => 0.5,
+            _ => continue,
+        };
+        if let Some(v) = values.get_mut(&*field.key)
+            && v.as_f64() == Some(0.)
+        {
+            *v = nudge.into();
+        }
+    }
+    values
+}
+
+/// The op on a `side` x `side` grid: its fastest time in ms, or why it
+/// didn't run (it needs a linked item, a curve, ...).
+fn timed(def: &Arc<dyn OpDef>, values: &serde_json::Value, side: u32, runs: usize) -> Result<f64> {
+    let base = Shared::new(grid(side));
+    let stack = MeshStack {
+        ops: vec![MeshOp {
+            name: None,
+            id: 1,
+            enabled: true,
+            kind: OpKind::from_raw(def.id(), def.version(), values.clone()),
+            selection: Vec::new(),
+            falloffs: Vec::new(),
+        }],
+        next_id: 2,
+    };
+    let mut best = f64::INFINITY;
+    for _ in 0..runs {
+        let t = Instant::now();
+        let out = evaluate_stack(&base, &stack);
+        best = best.min(t.elapsed().as_secs_f64() * 1e3);
+        match &out.statuses[0] {
+            OpStatus::Failed(why) => return Err(why.clone()),
+            OpStatus::Off => return Err("off".into()),
+            _ => {}
+        }
+    }
+    Ok(best)
+}
+
+struct Measured {
+    id: String,
+    small: f64,
+    dense: f64,
+}
+impl Measured {
+    fn growth(&self) -> f64 {
+        self.dense / self.small.max(1e-6)
+    }
+    fn too_steep(&self) -> bool {
+        self.dense >= LEAST_MS && self.growth() > MOST_GROWTH
+    }
+    /// The dense grid ran faster than the small one: the op took another
+    /// path there (a size limit, a fallback), which hides its real cost.
+    fn uneven(&self) -> bool {
+        self.small >= LEAST_MS && self.dense < self.small
+    }
+    fn suspicious(&self) -> bool {
+        self.too_steep() || self.uneven()
+    }
+}
+
+/// Op type `def` at both sizes, or why it didn't run.
+fn measured(def: &Arc<dyn OpDef>, runs: usize) -> Result<Measured> {
+    let values = working_values(def);
+    let small = timed(def, &values, SIDE, runs)?;
+    let dense = timed(def, &values, SIDE * 2, runs)?;
+    Ok(Measured {
+        id: def.id().into(),
+        small,
+        dense,
+    })
+}
+
+/// Operandi's own op types: other tests register `test.` types in the
+/// shared table.
+fn own_ops() -> Vec<Arc<dyn OpDef>> {
+    op_defs()
+        .into_iter()
+        .filter(|d| !d.id().starts_with("test."))
+        .collect()
+}
+
+#[test]
+fn no_op_grows_far_faster_than_its_input() {
+    let mut steep = Vec::new();
+    for def in own_ops().iter().filter(|d| !KNOWN.contains(&d.id())) {
+        // Once, and again with care only when that looks wrong.
+        let Ok(first) = measured(def, 1) else {
+            continue;
+        };
+        if first.suspicious()
+            && let Ok(m) = measured(def, RUNS)
+            && m.suspicious()
+        {
+            steep.push(format!(
+                "{}: {:.1} ms on {} polygons, {:.1} ms on {} (x{:.1}; linear is x{LINEAR})",
+                m.id,
+                m.small,
+                SIDE * SIDE,
+                m.dense,
+                4 * SIDE * SIDE,
+                m.growth()
+            ));
+        }
+    }
+    assert!(
+        steep.is_empty(),
+        "these Mesh Stack ops take far longer than their input grew (look for a loop that walks \
+         the whole mesh or selection once per element):\n{}",
+        steep.join("\n")
+    );
+}
+
+#[test]
+fn the_known_list_names_real_ops_in_order() {
+    let ids: Vec<String> = own_ops().iter().map(|d| d.id().to_string()).collect();
+    for known in KNOWN {
+        assert!(
+            ids.iter().any(|id| id == known),
+            "{known} is not an op type"
+        );
+    }
+    assert!(KNOWN.is_sorted(), "keep KNOWN sorted");
+}
+
+#[test]
+#[ignore = "survey of every op's growth; see the file header"]
+fn survey() {
+    let (mut ran, mut skipped) = (Vec::new(), Vec::new());
+    for def in own_ops() {
+        match measured(&def, RUNS) {
+            Ok(m) => ran.push(m),
+            Err(why) => skipped.push((def.id().to_string(), why)),
+        }
+    }
+    ran.sort_by(|a, b| b.growth().total_cmp(&a.growth()));
+    println!(
+        "SCALING: {} -> {} polygons; linear growth is x{LINEAR}",
+        SIDE * SIDE,
+        4 * SIDE * SIDE
+    );
+    for m in &ran {
+        println!(
+            "SCALING {:<34} {:>9.3} ms -> {:>10.3} ms  x{:.1}{}",
+            m.id,
+            m.small,
+            m.dense,
+            m.growth(),
+            if m.too_steep() {
+                "  TOO STEEP"
+            } else if m.uneven() {
+                "  UNEVEN"
+            } else {
+                ""
+            }
+        );
+    }
+    for (id, why) in &skipped {
+        println!("SCALING skipped {id}: {why}");
+    }
+}
