@@ -14,7 +14,7 @@ locators, groups) as a tree, with children under their parents. It is the
 | **Add Item ▾** | Adds a new item; the arrow lists every kind (mesh, camera, light, locator, group, Instancer and more). |
 | **Select**, **Filter**, **Sel** | Select items by type, show only some kinds of item, and show only the selected items. |
 | **Notes**, **F** | Show the items' notes column; **F** is a filter field to find items by name. |
-| Eye column | Click to hide or show an item. Drag down the column to change several. A red glyph marks a mesh unloaded from graphics memory (it still renders). |
+| Eye column | Click to hide or show an item. Drag down the column to change several. A red box in place of the eye marks a mesh unloaded from graphics memory (it still renders). |
 | Target column | Next to the eye. In **Vertices**, **Edges** and **Polygons** mode it shows four squares on each mesh: the orange one is the active mesh, the one component tools work on. In **Items** mode it shows a cross on every item: the orange one is the transform target, the item the tools put their handle on and turn about. Click another to change it. |
 | Name column | The items, as a tree. The scene itself is the top row. |
 
@@ -36,9 +36,9 @@ locators, groups) as a tree, with children under their parents. It is the
   bottom of the list and it scrolls, so the drag can reach rows that were
   out of sight.
 - **Free graphics memory** by right-clicking a mesh and choosing
-  **Show as Bounding Box**, or by middle-clicking its open eye. A red
-  glyph marks the unloaded mesh. To restore it, right-click and choose
-  **Load into Viewport**, or click or middle-click the red glyph. When
+  **Show as Bounding Box**, or by middle-clicking its open eye. A red box
+  replaces the eye of the unloaded mesh. To restore it, right-click and choose
+  **Load into Viewport**, or click or middle-click the red box. When
   you right-click a selected mesh, the menu action applies to all
   selected meshes. The meshes still appear in renders and render
   previews. A manual unload stays in effect for that open scene until

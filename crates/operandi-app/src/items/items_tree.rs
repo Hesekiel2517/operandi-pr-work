@@ -1469,21 +1469,14 @@ fn parked_rows(s: &scenes::SceneState) -> Vec<ParkedRow> {
 }
 
 fn paint_unloaded_glyph(ui: &Ui, rect: Rect, dimmed: bool) {
-    use crate::icons::Icon;
-
-    static BOX: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    let show_box =
-        *BOX.get_or_init(|| std::env::var("OPERANDI_UNLOADED_GLYPH").as_deref() == Ok("box"));
-    if show_box {
-        let tint = if dimmed {
-            theme::error().gamma_multiply(0.4)
-        } else {
-            theme::error()
-        };
-        crate::icons::paint_in(ui, rect, Icon::BoundingBoxEye, tint);
+    // UIC-138: a red box, not a closed eye, so it can't be mistaken for
+    // hidden (the maintainer picked it, 2026-12-09).
+    let tint = if dimmed {
+        theme::error().gamma_multiply(0.4)
     } else {
-        theme::list_eye_tinted(ui, rect, false, dimmed, theme::error());
-    }
+        theme::error()
+    };
+    crate::icons::paint_in(ui, rect, crate::icons::Icon::BoundingBoxEye, tint);
 }
 
 /// The list's callbacks: row menus.
@@ -1493,7 +1486,7 @@ struct ItemsHooks<'a> {
 }
 
 impl TreeHooks<ItemKey> for ItemsHooks<'_> {
-    // UIC-138 / UIC-325: card residency adds a gesture and a red closed eye (the maintainer, 2026-12-09).
+    // UIC-138 / UIC-325: card residency adds a gesture and a red box glyph (the maintainer, 2026-12-09).
     fn toggle_cell(
         &mut self,
         ui: &Ui,
