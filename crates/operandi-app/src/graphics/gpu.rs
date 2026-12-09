@@ -2571,34 +2571,37 @@ impl ViewportGpu {
         {
             self.outline_mask_pass(world, view, outline, &views.dv, &mut encoder);
         }
-        if world.is_none_or(|w| w.display_override != DisplayOverride::NoWidgets) {
+        let draw_widgets = world.is_none_or(|w| w.display_override != DisplayOverride::NoWidgets);
+        if needs_wire_pass(draw_widgets, views.mv.is_some()) {
             let mut pass = Self::wire_pass(&mut encoder, &views, self.read_only_depth);
-            // Cached wireframes first, so this frame's component highlights
-            // and the rollover land on top.
-            if let Some(world) = world {
-                let outlined = outlining.and(target.outline.as_ref());
-                self.draw_wires(&mut pass, world, view, outlined);
-            }
-            pass.set_pipeline(&self.outlines);
-            eb.draw(&mut pass, 0..edges.len() as u32);
-            if let (Some(world), Some(buffer)) = (world, &overlay_edge_buffer)
-                && world.display_override == DisplayOverride::None
-            {
-                pass.set_bind_group(0, &self.cameras[&view].1, &[]);
-                pass.set_bind_group(1, &self.looks[&view][0].1, &[]);
-                pass.set_bind_group(2, &self.scene_group, &[]);
-                pass.set_bind_group(3, &self.identity.group, &[]);
-                pass.set_pipeline(&self.world_edges);
-                buffer.draw(&mut pass, 0..world.overlay.edges.len() as u32);
-            }
-            self.draw_replica_boxes(&mut pass, world, view);
-            self.draw_dots(&mut pass, world, view);
-            // Selection x-ray: where a surface hides the selection, it
-            // shows through at the preference's opacity.
-            if let Some(world) = world
-                && world.camera[23] > 0.
-            {
-                self.draw_xray(&mut pass, world, view, &xray_edge_buffer);
+            if draw_widgets {
+                // Cached wireframes first, so this frame's component highlights
+                // and the rollover land on top.
+                if let Some(world) = world {
+                    let outlined = outlining.and(target.outline.as_ref());
+                    self.draw_wires(&mut pass, world, view, outlined);
+                }
+                pass.set_pipeline(&self.outlines);
+                eb.draw(&mut pass, 0..edges.len() as u32);
+                if let (Some(world), Some(buffer)) = (world, &overlay_edge_buffer)
+                    && world.display_override == DisplayOverride::None
+                {
+                    pass.set_bind_group(0, &self.cameras[&view].1, &[]);
+                    pass.set_bind_group(1, &self.looks[&view][0].1, &[]);
+                    pass.set_bind_group(2, &self.scene_group, &[]);
+                    pass.set_bind_group(3, &self.identity.group, &[]);
+                    pass.set_pipeline(&self.world_edges);
+                    buffer.draw(&mut pass, 0..world.overlay.edges.len() as u32);
+                }
+                self.draw_replica_boxes(&mut pass, world, view);
+                self.draw_dots(&mut pass, world, view);
+                // Selection x-ray: where a surface hides the selection, it
+                // shows through at the preference's opacity.
+                if let Some(world) = world
+                    && world.camera[23] > 0.
+                {
+                    self.draw_xray(&mut pass, world, view, &xray_edge_buffer);
+                }
             }
         }
         self.state.queue.submit([encoder.finish()]);
@@ -2623,6 +2626,11 @@ struct TargetViews {
     cv: wgpu::TextureView,
     dv: wgpu::TextureView,
     mv: Option<wgpu::TextureView>,
+}
+
+/// The final pass resolves the color texture even with no widgets to draw.
+fn needs_wire_pass(draw_widgets: bool, multisampled: bool) -> bool {
+    draw_widgets || multisampled
 }
 
 /// What draws under the meshes this frame: grids, backdrops, the
@@ -6597,6 +6605,13 @@ mod tests {
         assert!(!super::wire_gone(&camera, at(1_000.), None));
     }
     use super::Look;
+
+    #[test]
+    fn advanced_hidden_widgets_still_resolve_multisampled_color() {
+        assert!(super::needs_wire_pass(false, true));
+        assert!(!super::needs_wire_pass(false, false));
+        assert!(super::needs_wire_pass(true, false));
+    }
 
     /// #445: `OPERANDI_FRAME_LATENCY` picks 1-3 queued frames; anything
     /// else keeps the platform default.

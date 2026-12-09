@@ -294,17 +294,21 @@ fn advanced_offscreen_presets_change_the_picture() {
     let filtered = picture(&mut app, &ctx);
     set(&mut app, "advancedShadowFilter", "false");
     assert_ne!(picture(&mut app, &ctx), filtered);
-    app.display.settings.drawing.grid = true;
+    // The sample hides the grid. Hide the ground axes too so the comparison
+    // below only toggles widgets painted outside the GPU picture.
+    app.display.settings.drawing.grid_axes = false;
     let fill_with_wire = picture(&mut app, &ctx);
     set(&mut app, "advancedDisplay", "{Without Wireframe}");
     let with_widgets = picture(&mut app, &ctx);
     assert_ne!(with_widgets, fill_with_wire);
+    assert!(!app.advanced_widgets_hidden());
     set(
         &mut app,
         "advancedDisplay",
         "{Without Wireframe and Widgets}",
     );
-    assert_ne!(picture(&mut app, &ctx), with_widgets);
+    assert!(app.advanced_widgets_hidden());
+    assert_eq!(picture(&mut app, &ctx), with_widgets);
     set(&mut app, "advancedDetail", "Simple");
     let flat = picture(&mut app, &ctx);
     app.execute("view3d.showGnzShadows false");
