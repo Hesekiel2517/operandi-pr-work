@@ -185,6 +185,9 @@ struct Look {
   glass: vec4<f32>,
   // A slim fill corner's vertex-map colour (gpu.rs Look, fill_slim.rs).
   plain_map: vec4<f32>,
+  // Advanced: (material detail, textures, normal maps, bump maps) and
+  // (ordered dither, shadow filter, extra built-in light, unused).
+  advanced: vec4<f32>, advanced_effects: vec4<f32>,
 };
 @group(1) @binding(0) var<uniform> look: Look;
 // A view-space direction in world space (display_shading.rs ViewBasis).
@@ -229,6 +232,47 @@ fn env_reflected(d: vec3<f32>) -> vec3<f32> {
 fn op_decode(c: vec3<f32>) -> vec3<f32> {
   return select(pow((c + 0.055) / 1.055, vec3<f32>(2.4)), c / 12.92, c <= vec3<f32>(0.04045));
 }
+// Basic uses a Lambert term and a Blinn-Phong highlight. The material's
+// roughness broadens the highlight, and the same fields drive its IBL.
+fn basic_direct(base: vec3<f32>, s: OpSurface, n: vec3<f32>, v: vec3<f32>, key: vec3<f32>) -> vec3<f32> {
+  let nl = max(dot(n, key), 0.0);
+  let half_vector = normalize(v + key + n * 0.0001);
+  let gloss = mix(96.0, 4.0, clamp(s.roughness, 0.0, 1.0));
+  let tint = mix(s.tint * op_f0_from_ior(s.ior) * s.level, base, clamp(s.metallic, 0.0, 1.0));
+  return (base * (1.0 - s.metallic) + tint * pow(max(dot(n, half_vector), 0.0), gloss)) * nl;
+}
+
+fn advanced_shade(c: vec3<f32>, n: vec3<f32>, to_eye: vec3<f32>, head: vec3<f32>, key: vec3<f32>, lit: f32, s: OpSurface) -> vec3<f32> {
+  if (look.advanced.x < 0.5) {
+    return c * (0.72 + 0.28 * max(dot(n, head), 0.0));
+  }
+  let g = vec3<f32>({grey});
+  var ambient = op_decode(look.ambient.rgb * g) / op_decode(g);
+  var reflected = ambient;
+  if (look.env_on.x > 0.5) {
+    ambient = env_irradiance(n);
+    reflected = env_reflected(reflect(-to_eye, n));
+  }
+  let has_key = length(key) > 0.5;
+  let primary = select(head, key, has_key);
+  let strength = select(0.0, {advanced_key}, has_key);
+  let add_head = look.advanced_effects.z > 0.5;
+  let base = op_decode(c) * s.base_scale;
+  if (look.advanced.x < 1.5) {
+    var light = base * (1.0 - s.metallic) * ambient;
+    light += reflected * mix(s.tint * op_f0_from_ior(s.ior) * s.level, base, clamp(s.metallic, 0.0, 1.0));
+    light += basic_direct(base, s, n, to_eye, primary) * strength * lit;
+    if (add_head) { light += basic_direct(base, s, n, to_eye, head) * {advanced_key}; }
+    return op_encode(max(light, vec3<f32>(0.0)));
+  }
+  var light = op_principled_lit(base, s, n, to_eye, primary, lit, ambient, reflected, strength);
+  if (add_head) {
+    var direct_surface = s;
+    direct_surface.emission = vec3<f32>(0.0);
+    light += op_principled_lit(base, direct_surface, n, to_eye, head, 1.0, vec3<f32>(0.0), vec3<f32>(0.0), {advanced_key});
+  }
+  return op_encode(max(light, vec3<f32>(0.0)));
+}
 // The plain fill's surface.
 fn shade(style: i32, c: vec3<f32>, map: vec3<f32>, n: vec3<f32>, to_eye: vec3<f32>, key: vec3<f32>, lit: f32) -> vec3<f32> {
   return shade_s(style, c, map, n, to_eye, key, lit, op_default_surface());
@@ -253,19 +297,7 @@ fn shade_s(style: i32, c: vec3<f32>, map: vec3<f32>, n: vec3<f32>, to_eye: vec3<
   } else if (style == 8) {
     rgb = c * ({default_a} + {default_d} * l);
   } else if (style == 9) {
-    // Advanced's ambient is the view's Advanced Options setting, in
-    // linear light (display_shading.rs advanced_ambient).
-    let g = vec3<f32>({grey});
-    let ambient = op_decode(look.ambient.rgb * g) / op_decode(g);
-    let base = op_decode(c) * s.base_scale;
-    var lin = vec3<f32>(0.0);
-    if (look.env_on.x > 0.5) {
-      // HDRI stage 3: the environment picture lights it.
-      lin = op_principled_lit(base, s, n, to_eye, key, lit, env_irradiance(n), env_reflected(reflect(-to_eye, n)), {advanced_key});
-    } else {
-      lin = op_principled(base, s, n, to_eye, key, lit, ambient, {advanced_key});
-    }
-    rgb = op_encode(max(lin, vec3<f32>(0.0)));
+    rgb = advanced_shade(c, n, to_eye, head, key, lit, s);
   } else if (style == 4) {
     // Gooch: cool to warm by |N·L|, the light fixed to the view.
     let t = abs(dot(n, view_to_world(vec3<f32>({gooch_l}))));
@@ -357,11 +389,15 @@ pub fn key_light(
     scene_lighting: bool,
     view: crate::gpu::KeyLight,
 ) -> (crate::gpu::KeyLight, bool) {
+    if scene_lighting && let Some(key) = scene_key_light(scene) {
+        return key;
+    }
+    (view, true)
+}
+
+fn scene_key_light(scene: &operandi_core::Scene) -> Option<(crate::gpu::KeyLight, bool)> {
     use crate::gpu::KeyLight;
     use operandi_core::camera_light::{LightKind, ShadowType};
-    if !scene_lighting {
-        return (view, true);
-    }
     for item in &scene.items {
         let Some(light) = &item.light else { continue };
         // LP-10: Render No never lights, Yes always, Default with the eye.
@@ -393,9 +429,35 @@ pub fn key_light(
                     .to_array(),
             ),
         };
-        return (key, light.shadow != ShadowType::None);
+        return Some((key, light.shadow != ShadowType::None));
     }
-    (view, true)
+    None
+}
+
+/// Primary key, shadow eligibility, and whether to add the built-in headlight.
+pub(crate) fn advanced_lights(
+    scene: &operandi_core::Scene,
+    source: Option<crate::view::advanced_view::Lighting>,
+    legacy_scene: bool,
+    view: crate::gpu::KeyLight,
+) -> (crate::gpu::KeyLight, bool, bool) {
+    use crate::gpu::KeyLight;
+    use crate::view::advanced_view::Lighting;
+    match source {
+        None => {
+            let (key, casts) = key_light(scene, legacy_scene, view);
+            (key, casts, false)
+        }
+        Some(Lighting::DefaultEnvironment) => (view, true, false),
+        Some(Lighting::Environment) => (KeyLight::None, false, false),
+        Some(Lighting::Scene | Lighting::SceneEnvironment) => {
+            let (key, casts) = scene_key_light(scene).unwrap_or((KeyLight::None, false));
+            (key, casts, false)
+        }
+        Some(Lighting::DefaultViewport) => {
+            scene_key_light(scene).map_or((view, true, false), |(key, casts)| (key, casts, true))
+        }
+    }
 }
 
 /// The colour `style` gives a surface of base colour `c` (0–1) with vertex

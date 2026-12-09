@@ -24,6 +24,7 @@ pub mod live_extrude;
 pub mod loop_subdivide;
 pub mod mesh_cleanup;
 pub mod mesh_cleanup_ops;
+pub(crate) mod point_cells;
 pub mod polygon;
 pub(crate) mod polygon_align;
 pub mod polygon_collapse;

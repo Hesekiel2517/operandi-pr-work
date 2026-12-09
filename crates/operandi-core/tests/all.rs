@@ -665,6 +665,8 @@ mod meshop_python;
 mod meshop_radial_sweep;
 #[path = "meshop_row_picks.rs"]
 mod meshop_row_picks;
+#[path = "meshop_scaling_guard.rs"]
+mod meshop_scaling_guard;
 #[path = "meshop_screw.rs"]
 mod meshop_screw;
 #[path = "meshop_select_on_stack.rs"]

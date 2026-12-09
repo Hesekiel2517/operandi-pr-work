@@ -3,6 +3,7 @@ use super::*;
 
 #[derive(Clone, Copy)]
 pub(super) enum Glyph {
+    Label(&'static str),
     Pan,
     Rotate,
     Zoom,
@@ -69,6 +70,15 @@ pub(super) fn paint_button(
 pub(super) fn paint_glyph(painter: &Painter, c: Pos2, glyph: Glyph, color: Color32) {
     let stroke = Stroke::new(1.3_f32, color);
     match glyph {
+        Glyph::Label(label) => {
+            painter.text(
+                c,
+                egui::Align2::CENTER_CENTER,
+                label,
+                egui::TextStyle::Button.resolve(&painter.ctx().style()),
+                color,
+            );
+        }
         Glyph::Pan => {
             // Four arrows out from the centre.
             for dir in [vec2(1., 0.), vec2(-1., 0.), vec2(0., 1.), vec2(0., -1.)] {

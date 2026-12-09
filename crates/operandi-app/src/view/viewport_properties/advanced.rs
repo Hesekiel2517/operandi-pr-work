@@ -1,0 +1,227 @@
+//! The Advanced section and its command-backed controls.
+use super::*;
+use crate::view::advanced_view::{
+    self, Anisotropic, Detail, DisplayOverride, Dither, Lighting, Options, Preset, ShadowResolution,
+};
+
+const ANISOTROPIC: &str = "advanced_anisotropic";
+const BUMP: &str = "advanced_bump";
+const DETAIL: &str = "advanced_detail";
+const DISPLAY: &str = "advanced_display";
+const DITHER: &str = "advanced_dither";
+const FILTER: &str = "advanced_shadow_filter";
+const LIGHTING: &str = "advanced_lighting";
+const NORMAL: &str = "advanced_normal";
+const RESOLUTION: &str = "advanced_shadow_resolution";
+const TEXTURES: &str = "advanced_textures";
+
+pub(super) const COMMANDS: &[(&str, &str)] = &[
+    ("operandi.view3d.advancedAnisotropic", ANISOTROPIC),
+    ("operandi.view3d.advancedBumpMaps", BUMP),
+    ("operandi.view3d.advancedDetail", DETAIL),
+    ("operandi.view3d.advancedDisplay", DISPLAY),
+    ("operandi.view3d.advancedDither", DITHER),
+    ("operandi.view3d.advancedLighting", LIGHTING),
+    ("operandi.view3d.advancedNormalMaps", NORMAL),
+    ("operandi.view3d.advancedShadowFilter", FILTER),
+    ("operandi.view3d.advancedShadowResolution", RESOLUTION),
+    ("operandi.view3d.advancedTextures", TEXTURES),
+];
+
+pub(super) const PRESET_COMMAND: &str = "operandi.view3d.advancedPreset";
+
+pub(super) fn apply(drawing: &mut view_display::Drawing, values: &Values, k: &str) {
+    let opt = &mut drawing.advanced;
+    let choice = values.choice(k);
+    match k {
+        ANISOTROPIC => opt.anisotropic = Anisotropic::CHOICES[choice].0,
+        BUMP => opt.bump_maps = values.bool(k),
+        DETAIL => opt.detail = Detail::CHOICES[choice].0,
+        DISPLAY => opt.display_override = DisplayOverride::CHOICES[choice].0,
+        DITHER => opt.dither = Dither::CHOICES[choice].0,
+        FILTER => opt.shadow_filter = values.bool(k),
+        LIGHTING => {
+            let source = Lighting::CHOICES[choice].0;
+            opt.lighting = Some(source);
+            drawing.scene_lighting = source.scene();
+        }
+        NORMAL => opt.normal_maps = values.bool(k),
+        RESOLUTION => opt.shadow_resolution = ShadowResolution::CHOICES[choice].0,
+        TEXTURES => opt.textures = values.bool(k),
+        // Keep legacy scripts and the Visibility checkbox effective. The
+        // Advanced dropdown then exposes the same source the old view used.
+        key::SCENE_LIGHTING => opt.lighting = None,
+        _ => {}
+    }
+}
+
+pub(super) fn values(v: &mut Values, drawing: &view_display::Drawing) {
+    let o = drawing.advanced;
+    let lighting = o
+        .lighting
+        .unwrap_or_else(|| Lighting::legacy(drawing.scene_lighting));
+    for (key, value) in [
+        (ANISOTROPIC, o.anisotropic.index()),
+        (DETAIL, o.detail.index()),
+        (DISPLAY, o.display_override.index()),
+        (DITHER, o.dither.index()),
+        (LIGHTING, lighting.index()),
+        (RESOLUTION, o.shadow_resolution.index()),
+    ] {
+        v.set(key, Value::Choice(value));
+    }
+    for (key, value) in [
+        (BUMP, o.bump_maps),
+        (FILTER, o.shadow_filter),
+        (NORMAL, o.normal_maps),
+        (TEXTURES, o.textures),
+    ] {
+        v.set(key, Value::Bool(value));
+    }
+}
+
+pub(super) fn extend_tabs(tabs: &mut [panel::Tab], show: bool) {
+    let sections = &mut tabs[Tab::Advanced.index()].sections;
+    if !show {
+        sections.remove(0);
+        return;
+    }
+    // UIC-105/113/115/117/125. The section applies to Advanced views;
+    // its dependent controls stay in place when disabled.
+    let section = &mut sections[0];
+    section.name = Some("Advanced".into());
+    let rows = &mut section.rows;
+    if let Some(shadows) = rows.iter_mut().find(|r| r.key == key::SHADOWS) {
+        *shadows = Row::check(key::SHADOWS, "Show Shadows", true)
+            .tip("Draw shadows from this view's direct light in Basic and Full")
+            .when(When::ChoiceIn(
+                DETAIL,
+                vec![Detail::Basic.index(), Detail::Full.index()],
+            ))
+            .not_channel();
+    }
+    let o = Options::default();
+    let relief = When::All(vec![
+        When::ChoiceIn(DETAIL, vec![Detail::Basic.index(), Detail::Full.index()]),
+        When::Checked(TEXTURES),
+    ]);
+    let shadow_controls = When::All(vec![
+        When::ChoiceIn(DETAIL, vec![Detail::Basic.index(), Detail::Full.index()]),
+        When::Checked(key::SHADOWS),
+    ]);
+    rows.extend([
+        choice(
+            DETAIL,
+            "Materials",
+            Detail::CHOICES,
+            o.detail.index(),
+            "Simple for base colour, Basic for diffuse and specular, Full for material layers",
+        ),
+        choice(
+            LIGHTING,
+            "Lighting Source",
+            Lighting::CHOICES,
+            Lighting::DefaultEnvironment.index(),
+            "Which lights contribute to Advanced shading",
+        ),
+        Row::check(TEXTURES, "Use Textures", o.textures)
+            .tip("Show material textures in this view")
+            .not_channel(),
+        Row::check(NORMAL, "Use Normal Maps", o.normal_maps)
+            .tip("Apply normal maps in this view")
+            .when(relief.clone())
+            .not_channel(),
+        Row::check(BUMP, "Use Bump Maps", o.bump_maps)
+            .tip("Apply bump maps in this view")
+            .when(relief)
+            .not_channel(),
+        choice(
+            RESOLUTION,
+            "Shadow Resolution",
+            ShadowResolution::CHOICES,
+            o.shadow_resolution.index(),
+            "Shadow map size. Higher values use more graphics memory",
+        )
+        .when(shadow_controls.clone()),
+        Row::check(FILTER, "Filter Shadows", o.shadow_filter)
+            .tip("Smooth shadow map edges")
+            .when(shadow_controls)
+            .not_channel(),
+        choice(
+            DITHER,
+            "Dither",
+            Dither::CHOICES,
+            o.dither.index(),
+            "Ordered dithering reduces banding in smooth shading",
+        ),
+        choice(
+            ANISOTROPIC,
+            "Anisotropic Filtering",
+            Anisotropic::CHOICES,
+            o.anisotropic.index(),
+            "GPU Max sharpens textures seen at shallow angles",
+        )
+        .when(When::Checked(TEXTURES)),
+        choice(
+            DISPLAY,
+            "Display Override",
+            DisplayOverride::CHOICES,
+            o.display_override.index(),
+            "Hide wireframe or hide wireframe and viewport widgets",
+        ),
+    ]);
+}
+
+fn choice<T>(
+    key: &str,
+    label: &str,
+    choices: &[(T, &'static str)],
+    default: usize,
+    tip: &str,
+) -> Row {
+    Row::choice(key, label, &names(choices), default)
+        .tip(tip)
+        .not_channel()
+}
+
+impl Operandi {
+    pub(super) fn advanced_preset_command(&mut self, text: &str) -> bool {
+        let Ok(tokens) = command::tokens(text) else {
+            return false;
+        };
+        if !tokens
+            .first()
+            .is_some_and(|name| name.eq_ignore_ascii_case(PRESET_COMMAND))
+        {
+            return false;
+        }
+        self.status = match tokens.as_slice() {
+            [_, name] => match operandi_core::command_args::choice(
+                "Preset",
+                name.strip_prefix("name:").unwrap_or(name),
+                &names(Preset::CHOICES),
+            ) {
+                Ok(index) => {
+                    let (preset, label) = Preset::CHOICES[index];
+                    preset.apply(&mut self.display.settings.drawing);
+                    format!("Viewport preset: {label}")
+                }
+                Err(error) => error,
+            },
+            _ => format!("Use {PRESET_COMMAND} <name>"),
+        };
+        true
+    }
+
+    pub(super) fn advanced_presets(&mut self, ui: &mut Ui) {
+        if advanced_view::visible(&self.display.settings) {
+            for (_, label) in Preset::CHOICES {
+                if ui.button(*label).clicked() {
+                    self.execute(&format!("{PRESET_COMMAND} {{{label}}}"));
+                    ui.close();
+                }
+            }
+            ui.separator();
+        }
+    }
+}

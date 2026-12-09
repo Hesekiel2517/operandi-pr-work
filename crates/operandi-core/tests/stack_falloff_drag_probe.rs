@@ -2,7 +2,8 @@
 //! Stack re-runs a Polygon Bevel on a dense grid under that falloff (a
 //! tester's scene, 2026-12-09). Run:
 //! `cargo test --release --locked --workspace -- stack_falloff_drag_probe:: --ignored --nocapture`
-//! `OPERANDI_PROBE_GRID` sets the grid's side in polygons (default 100).
+//! `OPERANDI_PROBE_GRID` sets the grid's side in polygons (default 100);
+//! `OPERANDI_PROBE_GROUP=1` turns Group Polygons on (one big region).
 use crate::mesh_stack_tools::{add, add_falloff, with_base};
 use glam::DVec3;
 use operandi_core::meshop_tool_chain::FalloffEdit;
@@ -59,12 +60,13 @@ fn bevel_under_a_dragged_falloff() {
         .ok()
         .and_then(|v| v.parse().ok())
         .unwrap_or(100);
+    let group = std::env::var_os("OPERANDI_PROBE_GROUP").is_some();
     let (mut e, item) = with_base(grid(n));
     let op = add(
         &mut e,
         item,
         "poly.bevel.item",
-        json!({ "shift": 0.52, "group": false }),
+        json!({ "shift": 0.52, "group": group }),
     );
     let falloff = add_falloff(&mut e, op, ball(n, 0));
     let result = |e: &Editor| {
@@ -98,7 +100,7 @@ fn bevel_under_a_dragged_falloff() {
     }
     let k = STEPS as f64;
     println!(
-        "STACK DRAG: {} polygons in, {} out: command {:.2} ms, stack run {:.2} ms, display scene {:.2} ms per step",
+        "STACK DRAG: group {group}, {} polygons in, {} out: command {:.2} ms, stack run {:.2} ms, display scene {:.2} ms per step",
         n * n,
         first.mesh.faces.len(),
         command / k,

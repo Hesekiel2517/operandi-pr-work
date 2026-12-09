@@ -148,6 +148,10 @@ pub fn copy_tab(tab: Tab, from: &Settings, to: &mut Settings) {
             t.selected_filling = f.selected_filling;
         }
         Tab::Advanced => {
+            t.advanced = f.advanced;
+            if let Some(source) = t.advanced.lighting {
+                t.scene_lighting = source.scene();
+            }
             t.shadows = f.shadows;
             t.ambient_intensity = f.ambient_intensity;
             t.ambient_color = f.ambient_color;

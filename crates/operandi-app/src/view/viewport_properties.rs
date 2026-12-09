@@ -476,7 +476,11 @@ impl Operandi {
             .filter(|i| i.camera.is_some())
             .map(|i| (i.id, i.name.clone()))
             .unzip();
-        let tabs = panel_tabs(camera, &camera_names);
+        let mut tabs = panel_tabs(camera, &camera_names);
+        advanced::extend_tabs(
+            &mut tabs,
+            super::advanced_view::visible(&self.display.settings),
+        );
         let rows = all_rows(&tabs);
         let view = (!self.camera.through).then_some(self.camera.view);
         let mut values = panel_values(&rows, &self.display.settings, view, camera);
@@ -508,6 +512,11 @@ impl Operandi {
             &BTreeSet::new(),
         );
         self.text_editors.extend(changes.text_ids.iter().copied());
+        for &(command, key) in advanced::COMMANDS {
+            if let Some(&rect) = changes.rects.get(key) {
+                self.help_region(rect, command);
+            }
+        }
         let p = &mut self.corner.properties;
         p.rows.extend(changes.rects);
         p.tab = Tab::ALL.get(state.tab).copied().unwrap_or_default();
@@ -562,6 +571,7 @@ impl Operandi {
                 let presets = self.header_menu(ui, "Presets ⏷", |a, ui| {
                     // VP-90: the saved viewport presets (the Display menu's),
                     // then saving and reverting.
+                    a.advanced_presets(ui);
                     let saved = a.view_presets.all();
                     for preset in &saved {
                         if ui.button(&preset.name).clicked() {
@@ -845,6 +855,8 @@ impl Operandi {
 }
 
 // ------------------------------------------------- view3d.* commands
+
+mod advanced;
 
 #[path = "viewport_properties/rows.rs"]
 mod rows;

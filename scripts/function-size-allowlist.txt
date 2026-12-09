@@ -75,7 +75,6 @@
 227 crates/operandi-app/src/tools/live_fields.rs edge_bevel_form
 426 crates/operandi-app/src/tools/live_fields.rs live_body
 216 crates/operandi-app/src/topology_tools/topology_pen_ui.rs pen_form
-321 crates/operandi-app/src/uv_view.rs uv_view_input
 188 crates/operandi-app/src/view/duplicate_view.rs duplicate_drag
 350 crates/operandi-app/src/view/snapping.rs snapping_popover_ui
 161 crates/operandi-app/src/view/view_display_ui.rs display_menu
