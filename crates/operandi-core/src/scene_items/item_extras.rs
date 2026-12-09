@@ -14,7 +14,7 @@ use crate::drop_action::DropAction;
 use crate::item_common::{Choice, ItemCommon};
 use serde::{Deserialize, Serialize};
 
-/// CP-D07 Wireframe: where the item's wire colour comes from.
+/// CP-D07 Wireframe and Fill: where the drawing colour comes from.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum WireColor {
     #[default]
@@ -31,7 +31,7 @@ impl WireColor {
         WireColor::BackgroundLight,
         WireColor::BackgroundDark,
     ];
-    pub fn label(self) -> &'static str {
+    pub const fn label(self) -> &'static str {
         match self {
             WireColor::Default => "Default",
             WireColor::User => "User",
@@ -41,7 +41,7 @@ impl WireColor {
     }
 }
 
-/// CP-D07 Draw Options (Enable, Wireframe, Wireframe Color).
+/// CP-D07 Draw Options. The fill rows apply to solid locator shapes.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct DrawOptions {
@@ -49,6 +49,21 @@ pub struct DrawOptions {
     pub wireframe: WireColor,
     /// Linear-ish display RGB 0..1, used when Wireframe is User.
     pub wire_color: [f64; 3],
+    #[serde(skip_serializing_if = "is_default_draw_mode")]
+    pub fill: WireColor,
+    /// Display RGB 0..1, used when Fill is User.
+    #[serde(skip_serializing_if = "is_default_fill_color")]
+    pub fill_color: [f64; 3],
+}
+
+const DEFAULT_FILL_COLOR: [f64; 3] = [1.0; 3];
+
+fn is_default_draw_mode(value: &WireColor) -> bool {
+    *value == WireColor::Default
+}
+
+fn is_default_fill_color(value: &[f64; 3]) -> bool {
+    *value == DEFAULT_FILL_COLOR
 }
 
 impl Default for DrawOptions {
@@ -57,8 +72,21 @@ impl Default for DrawOptions {
             enable: true,
             wireframe: WireColor::Default,
             wire_color: [1.0, 1.0, 1.0],
+            fill: WireColor::Default,
+            fill_color: DEFAULT_FILL_COLOR,
         }
     }
+}
+
+impl DrawOptions {
+    /// A scene with a stored fill setting needs the locator-fill file version.
+    pub(crate) fn has_fill_settings(&self) -> bool {
+        !is_default_draw_mode(&self.fill) || !is_default_fill_color(&self.fill_color)
+    }
+}
+
+fn valid_draw_color(rgb: &[f64; 3]) -> bool {
+    rgb.iter().all(|v| (0.0..=1.0).contains(v))
 }
 
 /// CP-D08 Visibility.
@@ -351,6 +379,8 @@ pub enum ExtraEdit {
     DrawEnable(bool),
     Wireframe(WireColor),
     WireColor([f64; 3]),
+    Fill(WireColor),
+    FillColor([f64; 3]),
     Dimensions(bool),
     DimensionsShow(DimensionsShow),
     DimensionsOpacity(f64),
@@ -381,6 +411,8 @@ impl ExtraEdit {
             ExtraEdit::DrawEnable(_) => "Draw Options Enable",
             ExtraEdit::Wireframe(_) => "Wireframe",
             ExtraEdit::WireColor(_) => "Wireframe Color",
+            ExtraEdit::Fill(_) => "Fill",
+            ExtraEdit::FillColor(_) => "Fill Color",
             ExtraEdit::Dimensions(true) => "Add Dimensions",
             ExtraEdit::Dimensions(false) => "Remove Dimensions",
             ExtraEdit::DimensionsShow(_) => "Dimensions Visibility",
@@ -437,27 +469,11 @@ impl ItemCommon {
             ExtraEdit::DrawOptions(add) => {
                 x.draw_options = add.then(|| x.draw_options.clone().unwrap_or_default())
             }
-            ExtraEdit::DrawEnable(on) => {
-                x.draw_options
-                    .as_mut()
-                    .ok_or_else(|| missing("Draw Options"))?
-                    .enable = *on
-            }
-            ExtraEdit::Wireframe(w) => {
-                x.draw_options
-                    .as_mut()
-                    .ok_or_else(|| missing("Draw Options"))?
-                    .wireframe = *w
-            }
-            ExtraEdit::WireColor(c) => {
-                if !c.iter().all(|v| v.is_finite() && (0.0..=1.0).contains(v)) {
-                    return Err("Colour out of range".into());
-                }
-                x.draw_options
-                    .as_mut()
-                    .ok_or_else(|| missing("Draw Options"))?
-                    .wire_color = *c
-            }
+            ExtraEdit::DrawEnable(on) => x.draw_options_mut()?.enable = *on,
+            ExtraEdit::Wireframe(mode) => x.draw_options_mut()?.wireframe = *mode,
+            ExtraEdit::Fill(mode) => x.draw_options_mut()?.fill = *mode,
+            ExtraEdit::WireColor(c) => x.draw_options_mut()?.wire_color = checked_draw_color(*c)?,
+            ExtraEdit::FillColor(c) => x.draw_options_mut()?.fill_color = checked_draw_color(*c)?,
             ExtraEdit::Dimensions(add) => {
                 x.dimensions = add.then(|| x.dimensions.clone().unwrap_or_default())
             }
@@ -631,6 +647,12 @@ impl crate::scene::Scene {
 }
 
 impl ItemExtras {
+    fn draw_options_mut(&mut self) -> Result<&mut DrawOptions> {
+        self.draw_options
+            .as_mut()
+            .ok_or_else(|| "Add Draw Options first".into())
+    }
+
     pub(crate) fn validate(&self) -> Result<()> {
         for ch in &self.channels {
             ch.validate()?;
@@ -646,9 +668,7 @@ impl ItemExtras {
                 .as_ref()
                 .is_some_and(|n| n.lines.len() > NOTE_LINES)
             || self.draw_options.as_ref().is_some_and(|d| {
-                !d.wire_color
-                    .iter()
-                    .all(|v| v.is_finite() && (0.0..=1.0).contains(v))
+                !valid_draw_color(&d.wire_color) || !valid_draw_color(&d.fill_color)
             })
             || self
                 .dimensions
@@ -659,4 +679,11 @@ impl ItemExtras {
         }
         Ok(())
     }
+}
+
+fn checked_draw_color(rgb: [f64; 3]) -> Result<[f64; 3]> {
+    if !valid_draw_color(&rgb) {
+        return Err("Colour out of range".into());
+    }
+    Ok(rgb)
 }
