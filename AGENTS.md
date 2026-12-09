@@ -190,6 +190,14 @@ replaces the files on the `test-build` pre-release. If the Windows machine
 is off, ask before building only some platforms
 (`--platforms mac,linux`). Report the commit it built and the release link.
 
+Only these public test releases go on GitHub Releases (the maintainer,
+2026-12-09). A build of a branch the maintainer wants to try first
+stays local: `scripts/test-build.sh <branch> --platforms mac,windows
+--no-upload`, then put the Mac app in the build output folder next to
+the checkout and unzip the Windows build into a folder on the Windows
+machine (both named after the branch and commit), and give the
+maintainer the two paths.
+
 ## Clean-room boundary
 
 This repo is the implementation side. Modo is studied in a separate, private
