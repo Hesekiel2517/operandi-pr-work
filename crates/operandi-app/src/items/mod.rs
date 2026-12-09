@@ -22,6 +22,8 @@ pub(crate) mod items_rows_cache;
 pub(crate) mod items_tree;
 pub(crate) mod kit_item_ui;
 #[cfg(test)]
+pub(crate) mod label_offset_arrows_tests;
+#[cfg(test)]
 pub(crate) mod mesh_stack_falloff_groups_tests;
 pub(crate) mod mesh_stack_falloff_groups_ui;
 #[cfg(test)]
