@@ -300,6 +300,7 @@ Version 1, 2026-11-07. Behaviour only. Open questions and exceptions are tracked
 
 ## 7. Viewports, windows, drag and drop
 
+- **UIC-325** Items that don't fit in the graphics card's memory follow the Viewport preference **Items Over Card Memory**: **Show as Boxes** (default) draws each as its bounding box; **Don't Show** leaves them out. Whenever any item is drawn as a box or left out for this reason, the viewport shows a note, e.g. "39 items shown as boxes: not enough card memory" or "39 items hidden: not enough card memory", until they are back. (the maintainer, 2026-12-08)
 - **UIC-70** Maximise: with the pointer over a viewport (or any panel,
   lists included) press keypad 0. It fills the group it lives in; keypad 0
   again over it restores the layout. The key acts on the panel under the
@@ -1434,3 +1435,5 @@ UIC-20..27 · 4 Lists/trees UIC-30..42 · 5 Fields UIC-50..59, UIC-324 · 6 Popo
 UIC-60..66 · 7 Viewports/windows UIC-70..78 · 8 Dialogs UIC-80..99 · 9 Property
 panels UIC-100..126 · 10 Tree lists UIC-130..157 · 11 Commands UIC-160..165 · 12 Rendering UIC-170..174 · 13 Popovers vs floating windows UIC-180..189 · 14 Layouts UIC-190..219 · 15 Command history and macros UIC-220..239 · 16 Future doors UIC-240..259 · 18 User Guide UIC-300..305. Gaps in numbering are left for
 later rules in the same topic; never renumber an existing rule.
+
+UIC-325 · 7 Viewports · Items Over Card Memory.

@@ -55,7 +55,8 @@ extern "C" {
 /* v32 (Instancer shading, RP2-Q12): OcMesh.random_id at its end and
  * OC_GEOMETRY_OBJECT_RANDOM, the object's random number (Variation
  * Texture, Particle). random_id 0 renders as in v31. */
-#define OC_ABI_VERSION 32
+/* v33: notify the viewport before allocating on the chosen render device. */
+#define OC_ABI_VERSION 33
 
 /* OcSettings.use_gpu: which device renders. */
 enum {
@@ -774,6 +775,9 @@ typedef struct OcControl {
    * big picture): x, y, width, height in pixels from the whole picture's
    * top-left. width 0: no tile (it finished, or the picture is one tile). */
   void (*on_tile)(void *user, uint32_t x, uint32_t y, uint32_t width, uint32_t height);
+  /* CPU (NULL name), or a GPU with working kernels before the bulk scene upload. */
+  void (*on_device)(void *user, const char *gpu_name, const char *device_id,
+                    uint64_t metal_registry_id, uint64_t estimated_peak);
 } OcControl;
 
 /* Renders and fills rgba_out (width * height * 4 linear floats,

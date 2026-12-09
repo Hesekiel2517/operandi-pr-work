@@ -24,7 +24,7 @@ use crate::{Camera, Operandi};
 use eframe::egui::{self, Align2, Color32, FontId, Rect, Ui, vec2};
 use operandi_core::kit_live::{LiveSession, LiveState, LiveView};
 use operandi_core::kit_render::{self, KitRenderer};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
@@ -61,6 +61,7 @@ fn restart_id(view: u32) -> egui::Id {
 
 /// What a snapshot is built from: the evaluated scene seen from the view.
 struct Job {
+    stand_ins: Arc<BTreeSet<u64>>,
     scene: operandi_core::Scene,
     view: operandi_cycles::View,
     size: [u32; 2],
@@ -81,6 +82,7 @@ pub(crate) struct StormView {
     build_error: Arc<Mutex<Option<String>>>,
     /// The scene last sent, to see what changed.
     last_scene: Option<operandi_core::Scene>,
+    last_stand_ins: Arc<BTreeSet<u64>>,
     last_check: Option<Instant>,
     /// The picture shown, and the view and scene it was drawn from.
     picture: Option<StormDraw>,
@@ -103,6 +105,7 @@ impl StormView {
             jobs: None,
             build_error: Default::default(),
             last_scene: None,
+            last_stand_ins: Default::default(),
             last_check: None,
             picture: None,
             started: Instant::now(),
@@ -174,6 +177,7 @@ fn build_snapshots(
         while let Ok(newer) = jobs.try_recv() {
             job = newer;
         }
+        omit_memory_stand_ins(&mut job.scene, &job.stand_ins);
         let built = operandi_cycles::snapshot::live(&job.scene, job.view, job.size[0], job.size[1]);
         let result = built.and_then(|snapshot| {
             session
@@ -183,6 +187,18 @@ fn build_snapshots(
                 .map(|_| ())
         });
         *errors.lock().unwrap_or_else(|e| e.into_inner()) = result.err();
+    }
+}
+
+/// UIC-325: the viewport supplies the boxes and the helper supplies the
+/// underlying colour and depth. Only the worker's scene copy is changed.
+pub(super) fn omit_memory_stand_ins(scene: &mut operandi_core::Scene, ids: &BTreeSet<u64>) {
+    if ids.is_empty() {
+        return;
+    }
+    for item in scene.items.iter_mut().filter(|i| ids.contains(&i.id)) {
+        item.visible = false;
+        item.hides_children = false;
     }
 }
 
@@ -421,9 +437,18 @@ impl Operandi {
                 .last_scene
                 .as_ref()
                 .is_none_or(|old| crate::preview::renders_differently(old, &scene));
-            if changed && let Some(jobs) = &v.jobs {
+            let boxes_changed = *v.last_stand_ins != self.gpu_memory.stand_ins;
+            if (changed || boxes_changed)
+                && let Some(jobs) = &v.jobs
+            {
+                let stand_ins = if boxes_changed {
+                    Arc::new(self.gpu_memory.stand_ins.clone())
+                } else {
+                    v.last_stand_ins.clone()
+                };
                 let (eye, right, up, forward) = camera.basis();
                 let job = Job {
+                    stand_ins: stand_ins.clone(),
                     scene: scene.clone(),
                     view: operandi_cycles::View::perspective(eye, right, up, forward, 0.5),
                     size: pixels,
@@ -431,6 +456,7 @@ impl Operandi {
                 if jobs.send(job).is_ok() {
                     v.last_activity = now;
                     v.last_scene = Some(scene);
+                    v.last_stand_ins = stand_ins;
                 }
             }
         }

@@ -585,7 +585,10 @@ impl crate::Operandi {
             });
         }
         // Always shown: some items are graphics memory stand-ins.
-        lines.extend(self.gpu_memory.note());
+        lines.extend(
+            self.gpu_memory
+                .note(self.viewport_preferences.items_over_card_memory),
+        );
         // ...and some are still to be built (a big scene fills in).
         lines.extend(self.gpu_memory.fill.note());
         lines

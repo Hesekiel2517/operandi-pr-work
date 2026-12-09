@@ -1952,6 +1952,23 @@ mod tests {
     }
 
     #[test]
+    fn a_running_preview_cannot_freeze_the_views_on_a_high_reading() {
+        let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        let (mut app, ctx) = app();
+        app.open_preview();
+        app.poll_preview(&ctx);
+        app.preview_status_click();
+        assert_eq!(app.preview.status(), Status::Rendering);
+        app.gpu_memory.last = Some(crate::gpu_memory::Sample {
+            used: 11 << 30,
+            budget: 12 << 30,
+        });
+        app.sync_render_card();
+        assert!(!app.gpu_memory.frozen);
+        app.close_preview();
+    }
+
+    #[test]
     fn f9_holds_the_preview_and_resumes_it() {
         let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
         SLOW.store(true, std::sync::atomic::Ordering::SeqCst);

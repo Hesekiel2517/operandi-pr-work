@@ -13,6 +13,7 @@ use operandi_core::Result;
 pub mod kit_outputs;
 pub mod kit_renderer;
 mod outputs;
+pub mod render_card;
 pub mod render_device;
 pub mod snapshot;
 mod surface_export;
@@ -2249,6 +2250,7 @@ pub struct Progress {
 /// thread that calls [`render_live`].
 #[derive(Default)]
 pub struct RenderControl {
+    card_watch: std::sync::OnceLock<Option<std::sync::mpsc::Sender<render_card::DeviceRequest>>>,
     /// 0 run, 1 pause, 2 finish, 3 cancel (`OC_*` in operandi_cycles.h).
     command: std::sync::atomic::AtomicU32,
     live: std::sync::Mutex<Live>,
@@ -3811,7 +3813,9 @@ mod abi {
     /// the manifest callback, the UV / Segment / cryptomatte passes.
     /// v31 (render device): OcSettings.use_gpu takes OC_DEVICE_CPU / AUTO /
     /// GPU, and Auto picks the best graphics card, not the first.
-    pub const OC_ABI_VERSION: u32 = 32;
+    /// v32: Instancer object random IDs.
+    /// v33: render-device notification before allocating.
+    pub const OC_ABI_VERSION: u32 = 33;
 
     /// One shared struct: its name, its size here and its size in the library.
     pub struct StructSize {
@@ -4223,6 +4227,8 @@ mod ffi {
         on_progress: Option<unsafe extern "C" fn(*mut c_void, u32, u32, u32)>,
         on_preview: Option<unsafe extern "C" fn(*mut c_void, *const f32, u32, u32)>,
         on_tile: Option<unsafe extern "C" fn(*mut c_void, u32, u32, u32, u32)>,
+        on_device:
+            Option<unsafe extern "C" fn(*mut c_void, *const c_char, *const c_char, u64, u64)>,
     }
 
     impl OcControl {
@@ -4234,8 +4240,29 @@ mod ffi {
                 on_progress: Some(on_progress),
                 on_preview: Some(on_preview),
                 on_tile: Some(on_tile),
+                on_device: control
+                    .card_watch
+                    .get()
+                    .and_then(Option::as_ref)
+                    .map(|_| on_device as _),
             }
         }
+    }
+
+    unsafe extern "C" fn on_device(
+        user: *mut c_void,
+        name: *const c_char,
+        device_id: *const c_char,
+        metal_registry_id: u64,
+        peak: u64,
+    ) {
+        // SAFETY: for_render passes a live RenderControl. The bridge keeps
+        // the device description alive for the duration of this callback.
+        let control = unsafe { &*(user as *const RenderControl) };
+        let name = (!name.is_null()).then(|| unsafe { CStr::from_ptr(name) }.to_string_lossy());
+        // SAFETY: device.id.c_str() is non-null and lives through the call.
+        let id = unsafe { CStr::from_ptr(device_id) }.to_string_lossy();
+        control.report_render_device(name.as_deref(), &id, metal_registry_id, peak);
     }
 
     unsafe extern "C" fn on_tile(user: *mut c_void, x: u32, y: u32, width: u32, height: u32) {
@@ -7469,6 +7496,71 @@ mod tests {
         assert_eq!(ffi::check_abi(), Ok(()));
         let message = ffi::check_abi_against(abi::OC_ABI_VERSION + 1).unwrap_err();
         assert!(message.contains("out of date"), "{message}");
+    }
+
+    #[cfg(feature = "cycles")]
+    #[test]
+    fn final_freeze_handoff_reports_actual_cpu_and_waits_before_rendering() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let control = std::sync::Arc::new(RenderControl::default());
+        control.set_card_watch(Some(tx));
+        let mut settings = Settings::studio(8, 8, view());
+        settings.gpu = false;
+        settings.denoise = false;
+        settings.samples = 1;
+        let worker =
+            std::thread::spawn(move || render_card::render_final(&[], &settings, None, &control));
+        let request = rx
+            .recv_timeout(std::time::Duration::from_secs(20))
+            .expect("Cycles selected a device");
+        assert!(request.gpu.is_none());
+        assert_eq!(request.estimated_peak, 0);
+        assert!(!worker.is_finished());
+        drop(request);
+        assert!(!worker.join().unwrap().unwrap().used_gpu);
+    }
+
+    #[cfg(feature = "cycles")]
+    #[test]
+    fn final_freeze_handoff_cannot_reserve_a_gpu_before_its_kernels_load() {
+        use std::time::{Duration, Instant};
+        let control = std::sync::Arc::new(RenderControl::default());
+        let (tx, rx) = std::sync::mpsc::channel();
+        control.set_card_watch(Some(tx));
+        // Cycles reports its first progress from "Waiting for render to start",
+        // before it has tried any render kernel. Cancel at precisely that point.
+        control.pause();
+        let worker_control = control.clone();
+        let worker = std::thread::spawn(move || {
+            let mut settings = Settings::studio(16, 16, view());
+            settings.samples = 1;
+            settings.denoise = false;
+            render_card::render_final(&[], &settings, None, &worker_control)
+        });
+        let deadline = Instant::now() + Duration::from_secs(30);
+        let mut reservations = Vec::new();
+        while !control.progress().paused && !worker.is_finished() && Instant::now() < deadline {
+            if let Ok(request) = rx.recv_timeout(Duration::from_millis(10))
+                && let Some(gpu) = request.gpu
+            {
+                reservations.push((gpu, request.estimated_peak));
+            }
+        }
+        let paused = control.progress().paused;
+        control.cancel();
+        drop(control);
+        // Also acknowledge any callback racing the cancel.
+        for request in rx {
+            if let Some(gpu) = request.gpu {
+                reservations.push((gpu, request.estimated_peak));
+            }
+        }
+        assert!(worker.join().unwrap().is_err());
+        assert!(paused, "render never reached its first progress callback");
+        assert!(
+            reservations.is_empty(),
+            "premature reservation: {reservations:?}"
+        );
     }
 
     #[test]

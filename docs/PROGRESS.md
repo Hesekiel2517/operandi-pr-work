@@ -1,5 +1,6 @@
 # Milestone progress ledger
 
+- **Viewport card memory (UIC-325, 2026-12-08).** Under memory pressure the viewport gives up off-screen, occluded and tiny meshes first. Display preferences control boxes or hiding and a live card-memory cap. The cap uses driver-reported process GPU memory. A final Cycles render on the viewport card pauses the 3D views when the combined estimate or a live reading crosses 85%. Each view keeps a still while its mesh buffers are released. Returns favor edited and visible meshes and reserve upload headroom. Generated 47-million-triangle replays cover delayed readings and render cleanup alongside the orbit-priority tests. The GPU depth readback still needs timing on a graphics device.
 - **Falloff Curve (#28).** Tool and Mesh Stack falloffs can use an editable shape that starts as Linear and saves with the scene. The provisional editor uses two to eight keys, with bounded cubic spans and right-click removal. Guide: interface/action-centers.md and panels/mesh-stack-falloffs.md.
 
 - **Locator Draw Options (#954, CP-D07).** Wireframe recolours locator glyphs and wire shapes. Fill and Fill Color set the base colour of lit solid locator shapes, with selection colour taking priority. Optional Fill settings save in native version 111. Mesh fill remains provisional under LPROP-Q29. Guide: rigging/locators.md.
