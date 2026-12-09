@@ -1635,14 +1635,16 @@ impl crate::Editor {
         let selection = &self.scene.selection;
         let component_count = selection.component_count();
         let all_visible = match selection.mode {
-            crate::Mode::Item => selection.item.is_none() && selection.also.is_empty(),
+            crate::Mode::Item | crate::Mode::Center | crate::Mode::Pivot => {
+                selection.item.is_none() && selection.also.is_empty()
+            }
             mode => {
                 component_count == 0
                     && !selection.on_stack.as_ref().is_some_and(|stack| match mode {
                         crate::Mode::Vertex => !stack.vertices.is_empty(),
                         crate::Mode::Edge => !stack.edges.is_empty(),
                         crate::Mode::Polygon => !stack.faces.is_empty(),
-                        crate::Mode::Item => false,
+                        crate::Mode::Item | crate::Mode::Center | crate::Mode::Pivot => false,
                     })
             }
         };

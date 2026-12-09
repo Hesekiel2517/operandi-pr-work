@@ -33,3 +33,5 @@ live tool like any tool; preview, history and targeting belong to the
 
 - A primitive's tool and its Mesh Stack op must share one generator, so
   they can't drift apart.
+- A primitive's falloff profiles its radius. Scale sets the retained
+  radius at zero weight, while full weight keeps the original radius.

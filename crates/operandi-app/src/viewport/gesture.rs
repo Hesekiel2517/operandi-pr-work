@@ -252,10 +252,9 @@ impl Operandi {
                 let candidates = self.pick_candidates(g.last, pos, r);
                 for step in 1..=steps {
                     let sample = g.last + (pos - g.last) * (step as f32 / steps as f32);
-                    let mut mods = g.modifiers;
-                    if !mods.ctrl {
-                        mods.shift = true;
-                    }
+                    // The editable Remove from Selection chord was translated
+                    // at press time (UIC-161); keep that mode for the stroke.
+                    let remove = g.modifiers.ctrl;
                     // Painting samples every pixel along the pointer's path;
                     // most land on a component already painted. Skip those
                     // instead of running a selection command each (that was
@@ -267,11 +266,11 @@ impl Operandi {
                         _ => self.pick_component_on(sample, r, &surface),
                     };
                     if let Some((item, hit)) = hit
-                        && self.paint_changes(item, hit, mods.ctrl)
+                        && self.paint_changes(item, hit, remove)
                     {
                         self.click_select(Click {
                             hit: Some((item, hit)),
-                            how: if mods.ctrl {
+                            how: if remove {
                                 ClickHow::Remove
                             } else {
                                 ClickHow::Add

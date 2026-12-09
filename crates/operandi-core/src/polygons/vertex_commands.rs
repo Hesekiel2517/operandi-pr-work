@@ -2159,6 +2159,25 @@ pub fn vertex_slide_handle_edges(
     symmetry: crate::Symmetry,
     pick: crate::HandlePick,
 ) -> Option<SlideHandleEdges> {
+    let frame = vertex_slide_handle_frame(base, symmetry, pick)?;
+    let edges = frame.edges.into_iter().map(|(_, dir, len)| (dir, len));
+    Some((frame.position, frame.normal, edges.collect()))
+}
+
+/// The display frame and the vertex indices that identify its arrows.
+pub struct VertexSlideHandleFrame {
+    pub vertex: u32,
+    pub position: DVec3,
+    pub normal: Option<DVec3>,
+    /// Each neighbour index, world unit direction and world length.
+    pub edges: Vec<(u32, DVec3, f64)>,
+}
+
+pub fn vertex_slide_handle_frame(
+    base: &crate::Scene,
+    symmetry: crate::Symmetry,
+    pick: crate::HandlePick,
+) -> Option<VertexSlideHandleFrame> {
     let item = base.active()?;
     let v = crate::handle_vertex(base, symmetry, pick)?;
     let world = base.world_matrix(item.id).ok()?;
@@ -2183,11 +2202,16 @@ pub fn vertex_slide_handle_edges(
         .filter_map(|w| {
             let along = world.transform_point3(*mesh.vertices.get(w as usize)?) - at;
             let length = along.length();
-            (length > f64::EPSILON).then(|| (along / length, length))
+            (length > f64::EPSILON).then(|| (w, along / length, length))
         })
         .collect();
     let normal = point_normal(mesh, v).and_then(|n| world.transform_vector3(n).try_normalize());
-    Some((at, normal, edges))
+    Some(VertexSlideHandleFrame {
+        vertex: v,
+        position: at,
+        normal,
+        edges,
+    })
 }
 
 /// The normal of point `v`: the sum of its polygons' normals, made unit

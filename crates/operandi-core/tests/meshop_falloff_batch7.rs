@@ -302,6 +302,7 @@ fn an_old_falloff_step_opens_as_a_linked_falloff_item() {
     stack.ops.insert(
         0,
         mesh_stack::MeshOp {
+            name: None,
             id: step_id,
             enabled: true,
             kind: mesh_stack::OpKind::Op {
@@ -436,5 +437,59 @@ fn a_deformers_falloff_weights_its_move_times_strength() {
     for (p, was) in ok(&e, id).vertices.iter().zip(&c.vertices) {
         let want = if was.y > 0. { 0.5 } else { 0. };
         assert!((p.y - was.y - want).abs() < 1e-9, "{was} -> {p}");
+    }
+}
+
+#[test]
+fn polygon_bevel_shift_and_inset_falloffs_are_independent() {
+    let base = cube();
+    let (mut e, item) = with_base(base.clone());
+    let op = add(
+        &mut e,
+        item,
+        "poly.bevel.item",
+        json!({ "shift": 0.2, "inset": 0.1 }),
+    );
+    let bottom = (0..base.faces.len())
+        .find(|&f| base.normal(f).y < -0.99)
+        .unwrap() as u32;
+    crate::mesh_stack_tools::only(&mut e, op, &bottom.to_string());
+    let falloff = add_falloff(&mut e, op, ramp());
+    let chain = operandi_core::meshop_tool_chain::resolve(
+        &e.scene,
+        item,
+        &[operandi_core::meshop_tool_chain::ChainLink::new(falloff)],
+    );
+    let weigh = chain.weigher();
+    let weights: Vec<_> = base.vertices.iter().copied().map(weigh).collect();
+    let mut meshes = Vec::new();
+    for (shift, inset) in [(true, true), (false, true), (true, false), (false, false)] {
+        let values = json!({ "falloffShift": shift, "falloffInset": inset });
+        e.dispatch(Command::MeshOpSet {
+            op,
+            values: values.as_object().unwrap().clone(),
+        })
+        .unwrap();
+        let options = BevelOptions {
+            falloff_shift: shift,
+            falloff_inset: inset,
+            ..Default::default()
+        };
+        let direct = bevel_geometry_applied(
+            &base,
+            &[bottom],
+            0.2,
+            0.1,
+            true,
+            &options,
+            Some(&weights),
+            None,
+        )
+        .unwrap()
+        .mesh;
+        let stack = ok(&e, item);
+        assert_eq!(stack, direct);
+        assert!(meshes.iter().all(|old| old != &stack));
+        meshes.push(stack);
     }
 }

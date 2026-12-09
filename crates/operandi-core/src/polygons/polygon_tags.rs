@@ -97,7 +97,7 @@ pub fn faces_with_tag(mesh: &Mesh, kind: PolygonTagKind, name: &str) -> Vec<u32>
 pub fn tag_target_faces_in(mesh: &Mesh, selection: &crate::Selection) -> Vec<u32> {
     match selection.mode {
         crate::Mode::Polygon => tag_target_faces(mesh, &selection.faces),
-        crate::Mode::Item => tag_target_faces(mesh, &[]),
+        crate::Mode::Item | crate::Mode::Center | crate::Mode::Pivot => tag_target_faces(mesh, &[]),
         crate::Mode::Vertex if !selection.vertices.is_empty() => Vec::new(),
         crate::Mode::Edge if !selection.edges.is_empty() => Vec::new(),
         _ => tag_target_faces(mesh, &[]),

@@ -62,6 +62,12 @@ Version 1, 2026-11-07. Behaviour only. Open questions and exceptions are tracked
 - **UIC-10** The menu bar's menus drop down, with sub-menus. They are built
   from the same form data as panels, so users can customise them the same
   way [ref]. (Form editor is future work [OP].)
+  On Windows and Linux the menu bar looks like the system's own: plain
+  titles on a flat bar, a flat highlight on hover and while open, no
+  button frames; macOS uses the system menu bar. [Owner-approved, 2026-12-09]
+  On Windows and Linux, you can press a title, drag to an item and release
+  to run it, or click a title and then click an item, with hover switching
+  between titles and opening submenus in either mode. [Owner-approved, 2026-12-09]
 - **UIC-315** A menu entry's shortcut sits at the entry's right end, in
   a dimmer colour than its label, with no brackets (#88). On a Mac it is
   written the Mac way: ⌃⌥⇧⌘ then the key (⇧⌘S), as Apple's menu
@@ -175,6 +181,7 @@ Version 1, 2026-11-07. Behaviour only. Open questions and exceptions are tracked
   label turns into an edit field. Enter commits. [ref] Esc cancels and a
   click elsewhere commits [OP]. Two clicks inside the system double-click
   time are a double-click (UIC-38), never a rename. [OP]
+  Exception (the maintainer, 2026-12-09): Mesh Stack and selection operation rows also open rename on double-click.
 - **UIC-40** List search: a small "F" toggle at the list's top right shows
   a filter field. Typing filters the list live. Toggling F off restores the
   full list and keeps whatever you selected meanwhile. Options: a mode
@@ -570,6 +577,7 @@ small header row at the top holds the preset pop-ups.
   90° and read top to bottom. They are full names, never shortened. The
   active tab's name is in accent (UIC-01); the others are plain grey.
   Click a tab to show it. [ref]
+  The active tab also shows the same thin accent line that other selected tabs use (the maintainer, 2026-12-08); its background is not filled.
 - **UIC-101** Which tabs appear depends on what's selected: item
   properties show one tab per aspect of the selected item(s) (e.g. the
   item itself, its surface, display, tags). Tabs never switch by

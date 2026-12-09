@@ -10,6 +10,9 @@
 //! 5. Freeze Replicator: N − 1 instances in the group at the same places,
 //!    the Replicator and cloud gone.
 //! 6. Nothing to copy is refused with "Select an item to instance".
+//! 7. The copies are kept between evaluations of an unchanged scene (the
+//!    same item list, stamp and all) and made again after any change to
+//!    the items or the time; the selection is always the scene's own.
 use glam::{DMat4, DVec3};
 use operandi_core::evaluate::Purpose;
 use operandi_core::replicator::{self, Replicator};
@@ -925,4 +928,97 @@ fn freeze_instancer_settles_a_dragged_item_tool() {
     }
     assert_eq!(e.scene.items, start.items, "undo left a mark");
     assert_eq!(e.scene.selection.item, start.selection.item);
+}
+
+#[test]
+fn copies_are_kept_until_the_scene_changes() {
+    let mut e = editor();
+    run(&mut e, Tool::Array, |d| {
+        d.array.count = [3, 1, 1];
+        d.array.offset = DVec3::new(2., 0., 0.);
+    })
+    .unwrap();
+    let display = Purpose::Display { base_edit: None };
+    let first = e.evaluated(display).items.stamp();
+    assert_eq!(e.evaluated(display).items.stamp(), first, "kept");
+    // The selection is the scene's own, kept copies or not.
+    e.dispatch(Command::SelectItem(None)).unwrap();
+    let shown = e.evaluated(display);
+    assert_eq!(shown.selection, e.scene.selection);
+    drop(shown);
+    // Another prototype mesh: the copies show it.
+    let proto = e.scene.items.iter().find(|i| i.name == "proto").unwrap().id;
+    let before = shown_copies(&e, display);
+    e.scene.item_mut(proto).unwrap().mesh =
+        Mesh::box_mesh(DVec3::ZERO, DVec3::ONE, 0).unwrap().into();
+    let right_side = |e: &Editor| {
+        e.evaluated(display)
+            .items
+            .iter()
+            .filter(|i| replicator::copy_replicator(i.id).is_some())
+            .map(|i| i.mesh.bounds().unwrap().1.x)
+            .collect::<Vec<_>>()
+    };
+    assert!(right_side(&e).iter().all(|x| (x - 0.5).abs() < 1e-9));
+    // The cloud moved: the copies move with it.
+    let cloud = cloud(&e).id;
+    e.scene.item_mut(cloud).unwrap().transform.translation.y = 3.;
+    let after = shown_copies(&e, display);
+    assert_eq!(after.len(), before.len());
+    for (a, b) in after.iter().zip(&before) {
+        assert!((a.w_axis.y - b.w_axis.y - 3.).abs() < 1e-9);
+    }
+    // Another time: made again (and the same copies, nothing animates).
+    let stamp = e.evaluated(display).items.stamp();
+    e.scene.time.current = e.scene.time.rate.tick_of(5);
+    assert_ne!(e.evaluated(display).items.stamp(), stamp);
+    assert_eq!(shown_copies(&e, display), after);
+}
+
+#[test]
+fn instancer_display_follows_pivots_and_simulation_at_the_same_time() {
+    use operandi_core::{physics_items::PhysicsPoses, rig::Pivot};
+
+    // Adapted from the solver invalidation regression in #802.
+    let mut e = editor();
+    run(&mut e, Tool::Array, |d| {
+        d.array.count = [2, 1, 1];
+        d.array.offset = DVec3::X;
+    })
+    .unwrap();
+    let cloud = cloud(&e).id;
+    let copy = replicator::copy_id(rep_id(&e), 0);
+    let cloud_item = e.scene.item_mut(cloud).unwrap();
+    cloud_item.transform.scale = DVec3::splat(2.);
+    cloud_item.mesh.vertices[0] = DVec3::ZERO;
+    let position = |editor: &Editor, purpose| {
+        editor
+            .evaluated(purpose)
+            .item(copy)
+            .unwrap()
+            .transform
+            .translation
+    };
+    for purpose in [Purpose::Display { base_edit: None }, Purpose::Final] {
+        assert_eq!(position(&e, purpose), DVec3::ZERO);
+    }
+    e.scene.animation.rig.pivots.insert(
+        cloud,
+        Pivot {
+            position: DVec3::X,
+            ..Default::default()
+        },
+    );
+
+    for purpose in [Purpose::Display { base_edit: None }, Purpose::Final] {
+        assert_eq!(position(&e, purpose), DVec3::NEG_X);
+        for x in [2., 3.] {
+            let target = DVec3::X * x;
+            e.scene.physics_poses =
+                PhysicsPoses::new([(cloud, DMat4::from_translation(target))].into());
+            assert_eq!(position(&e, purpose), target);
+        }
+        e.scene.physics_poses = PhysicsPoses::default();
+        assert_eq!(position(&e, purpose), DVec3::NEG_X);
+    }
 }

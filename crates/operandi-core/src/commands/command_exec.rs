@@ -526,6 +526,10 @@ fn built_in_scene_items(
                     .ok_or(format!("Unknown children mode {key}; use delete or root"))?,
             ),
         },
+        "item.name" if opt_str(a, "item")?.is_some() => Command::MeshOpRename {
+            target: crate::meshops::meshop_rename::OpNameTarget::parse(req_str(a, "item")?)?,
+            name: req_str(a, "name")?.into(),
+        },
         "item.name" => match opt_u64(a, "layer")? {
             None => Command::Rename(req_str(a, "name")?.into()),
             // A shader-tree layer (environment layers too).
@@ -583,11 +587,18 @@ fn drop_action_command(e: &Editor, a: &Map<String, Value>) -> Result<Command> {
     let action =
         crate::DropAction::from_key(action).ok_or(format!("Unknown drop action {action}"))?;
     let sel = &e.scene.selection;
-    let mut selected: Vec<u64> = sel
-        .item
-        .into_iter()
-        .chain(sel.also.iter().copied())
-        .collect();
+    let mut selected: Vec<u64> = if sel.mode.edits_item_frame()
+        && matches!(
+            action,
+            crate::DropAction::MatchPosition | crate::DropAction::MatchRotation
+        ) {
+        e.scene.picked_items()
+    } else {
+        sel.item
+            .into_iter()
+            .chain(sel.also.iter().copied())
+            .collect()
+    };
     let destination = match opt_u64(a, "destination")? {
         Some(id) => id,
         None => {
@@ -1066,6 +1077,7 @@ fn built_in_vertices(
             Mode::Vertex | Mode::Edge | Mode::Polygon => Command::DeleteComponents,
             // N10: every selected item (children move to the root).
             Mode::Item => Command::DeleteItems(Default::default()),
+            Mode::Center | Mode::Pivot => return Err("Switch to Item mode to delete items".into()),
         },
         "vert.align" => {
             let axes = match a.get("axes") {

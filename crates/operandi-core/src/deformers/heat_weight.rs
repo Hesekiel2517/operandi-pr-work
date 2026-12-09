@@ -106,7 +106,7 @@ pub fn selection_points(mesh: &Mesh, selection: &crate::Selection) -> Vec<u32> {
             .filter_map(|&f| mesh.faces.get(f as usize))
             .flat_map(|f| f.vertices.iter().copied())
             .collect(),
-        Mode::Item => Vec::new(),
+        Mode::Item | Mode::Center | Mode::Pivot => Vec::new(),
     };
     points.retain(|&v| (v as usize) < mesh.vertices.len());
     points.sort_unstable();

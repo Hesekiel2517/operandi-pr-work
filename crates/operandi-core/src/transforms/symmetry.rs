@@ -859,7 +859,7 @@ impl Scene {
                 }
                 self.selection.faces = out;
             }
-            Mode::Item => {
+            Mode::Item | Mode::Center | Mode::Pivot => {
                 return Err("Select Symmetrical works on vertices, edges or polygons".into());
             }
         }

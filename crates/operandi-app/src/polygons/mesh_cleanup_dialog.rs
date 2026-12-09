@@ -824,6 +824,8 @@ mod callback_tests {
                     multires: None,
                     usd_origin: None,
                     reference: None,
+                    generator: None,
+                    push_apart: None,
                 }
             );
             assert_eq!(

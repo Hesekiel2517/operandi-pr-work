@@ -59,7 +59,7 @@ impl Operandi {
                     .iter()
                     .map(|&f| Component::Polygon(f))
                     .collect(),
-                Mode::Item => Vec::new(),
+                Mode::Item | Mode::Center | Mode::Pivot => Vec::new(),
             };
             drop.extend(
                 selected

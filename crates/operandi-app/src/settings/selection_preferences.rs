@@ -274,6 +274,8 @@ fn mode_label(mode: Mode) -> &'static str {
         Mode::Edge => "Edges",
         Mode::Polygon => "Polygons",
         Mode::Item => "Items",
+        Mode::Center => "Center",
+        Mode::Pivot => "Pivot",
     }
 }
 

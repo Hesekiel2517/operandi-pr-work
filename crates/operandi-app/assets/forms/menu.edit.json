@@ -32,6 +32,12 @@
       "form": "menu.edit.centerSelected"
     },
     {
+      "form": "menu.edit.centerToBounds"
+    },
+    {
+      "form": "menu.edit.pivotToBounds"
+    },
+    {
       "divider": ""
     },
     {

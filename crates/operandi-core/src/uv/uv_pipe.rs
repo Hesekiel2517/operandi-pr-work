@@ -544,7 +544,7 @@ fn map_selection(
         Mode::Polygon => !s.faces.is_empty(),
         Mode::Vertex => !s.vertices.is_empty(),
         Mode::Edge => !s.edges.is_empty(),
-        Mode::Item => false,
+        Mode::Item | Mode::Center | Mode::Pivot => false,
     };
     match s.mode {
         Mode::Polygon => {
@@ -571,7 +571,7 @@ fn map_selection(
             }
             out.edges = edges.into_iter().collect();
         }
-        Mode::Item => {}
+        Mode::Item | Mode::Center | Mode::Pivot => {}
     }
     let left = !(out.faces.is_empty() && out.vertices.is_empty() && out.edges.is_empty());
     if had && !left {

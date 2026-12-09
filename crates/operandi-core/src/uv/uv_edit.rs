@@ -129,7 +129,7 @@ pub fn plan(
         Mode::Polygon => selection.faces.is_empty(),
         Mode::Vertex => selection.vertices.is_empty(),
         Mode::Edge => selection.edges.is_empty(),
-        Mode::Item => true,
+        Mode::Item | Mode::Center | Mode::Pivot => true,
     };
     let take = target_corner_mask(
         mesh,
@@ -220,7 +220,7 @@ fn target_corner_mask(
             Mode::Polygon => polygon_corner_seeds(mesh, &selection.faces, usable),
             Mode::Vertex => vertex_corner_seeds(mesh, &selection.vertices, usable),
             Mode::Edge => edge_corner_seeds(mesh, &selection.edges, usable),
-            Mode::Item => Vec::new(),
+            Mode::Item | Mode::Center | Mode::Pivot => Vec::new(),
         };
         let expand = !(tear_off && selection.mode == Mode::Polygon);
         for (f, c) in seeds {

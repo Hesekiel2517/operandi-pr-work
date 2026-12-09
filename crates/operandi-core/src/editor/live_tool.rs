@@ -135,7 +135,7 @@ impl Editor {
         if let Some(error) = &live.preview_error {
             return Err(format!("Correct the current transform first: {error}"));
         }
-        if !keep_zero_weight_step && live.base == self.scene {
+        if !keep_zero_weight_step && live.base == self.scene && !live.point_copy_drag {
             return Ok(());
         }
         self.scene.validate()?;
@@ -148,6 +148,7 @@ impl Editor {
             main_axis: live.main_axis,
             identity_base: live.identity_base.clone(),
             applied: live.applied,
+            point_copy_drag: live.point_copy_drag,
             after: self.scene.clone(),
         }));
         let mut next = live.clone();
@@ -160,7 +161,7 @@ impl Editor {
         // items where they now are (section 4), so Origin stays the
         // origin and a placed centre stays where it was put; an item's
         // own pivot has moved with it.
-        if self.scene.selection.mode == Mode::Item
+        if self.scene.selection.mode.is_item_selection()
             && live.tool.transforms_items()
             && live.action_frame.is_some()
             && let Ok(frame) = (crate::pivot_service::PivotRequest {
@@ -199,6 +200,7 @@ impl Editor {
         self.auto_key_from(&base);
         next.base = self.scene.clone();
         next.applied = false;
+        next.point_copy_drag = false;
         // The drag stays a tweak of the session (Jason, 2026-11-04; this
         // replaces TWK-24's step per Tweak drag); Drop records the session
         // as one step.

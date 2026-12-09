@@ -25,6 +25,16 @@
       "shortcut": "Items"
     },
     {
+      "command": "Center",
+      "label": "Center",
+      "shortcut": "Center"
+    },
+    {
+      "command": "Pivot",
+      "label": "Pivot",
+      "shortcut": "Pivot"
+    },
+    {
       "command": "Materials",
       "label": "Materials",
       "shortcut": "Materials"
@@ -75,6 +85,16 @@
       "command": "Previous Loop",
       "label": "Previous Loop",
       "shortcut": "Previous Loop"
+    },
+    {
+      "command": "Add Next Loop",
+      "label": "Add Next Loop",
+      "shortcut": "Add Next Loop"
+    },
+    {
+      "command": "Add Previous Loop",
+      "label": "Add Previous Loop",
+      "shortcut": "Add Previous Loop"
     },
     {
       "command": "Select All",

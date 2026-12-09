@@ -2,9 +2,8 @@
 //!
 //! Since 2026-12-08 (Sylvain, provisional: MK-Q-CHAIN) a chain of connected
 //! edges comes first: P makes one polygon through the chain's points
-//! (`edge_chain`), so two edges sharing a point make a triangle and the
-//! shared-point quad below is reached only through `make_target`. Two
-//! separate edges still make the quad.
+//! (`edge_chain`) when there are three or more of them. Two edges, joined or
+//! not, still make the quad below (the reference does: Jason, 2026-12-09).
 //!
 //! Make creates a quadrangle from two selected edges: it
 //! works out where the missing corner of the two edges goes, builds the new
@@ -385,7 +384,7 @@ impl Editor {
             return self.make_polygon_from_vertices_as(points.to_vec(), kind, close);
         }
         // A chain of connected edges, closed (rule 7) or open (Sylvain,
-        // 2026-12-08: [a,b] + [b,c] makes the triangle a, b, c), makes one
+        // 2026-12-08: [a,b] + [b,c] + [c,d] makes a, b, c, d), makes one
         // polygon through its points, wound like its neighbours.
         // Several separate chains each make their own polygon, in one step
         // (Sylvain, 2026-12-08).
@@ -506,7 +505,7 @@ fn edges_on_one_surface_piece(mesh: &Mesh, edges: &[(u32, u32)]) -> bool {
 const ONE_EDGE: &str = "Make needs two or more connected edges; one edge has only two points";
 
 /// Make in Edges mode with edges that aren't all chains.
-const NOT_CHAINS: &str = "Make needs each group of selected edges to join end to end, two or more edges per group, without branches";
+const NOT_CHAINS: &str = "Make needs each group of selected edges to join end to end, three or more edges per group, without branches";
 
 /// Each group of connected `edges` as its chain's points (`edge_chain`), in
 /// the order the groups were first picked; `None` unless every group is a
@@ -547,11 +546,11 @@ fn edge_chains(edges: &[(u32, u32)]) -> Option<Vec<Vec<u32>>> {
 }
 
 /// The points of `edges` in order along them when they form one chain of
-/// two or more edges: closed (a loop of three or more) or open. An open
+/// three or more edges (two edges sharing a point keep MK-C01's quad): closed (a loop of three or more) or open. An open
 /// chain starts at its end on the first selected edge, else at its end on
 /// the lower point. `None` for branches, separate pieces or one edge.
 fn edge_chain(edges: &[(u32, u32)]) -> Option<Vec<u32>> {
-    if edges.len() < 2 {
+    if edges.len() < 3 {
         return None;
     }
     let mut next: BTreeMap<u32, Vec<u32>> = BTreeMap::new();

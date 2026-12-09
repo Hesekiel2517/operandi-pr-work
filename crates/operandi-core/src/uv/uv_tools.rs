@@ -1178,7 +1178,7 @@ impl crate::Editor {
                 crate::Mode::Edge => {
                     (0..v.len()).any(|i| edges.contains(&edge_key(v[i], v[(i + 1) % v.len()])))
                 }
-                crate::Mode::Item => false,
+                crate::Mode::Item | crate::Mode::Center | crate::Mode::Pivot => false,
             };
             if touches {
                 hit[ids[k]] = true;
@@ -1216,7 +1216,9 @@ impl crate::Editor {
                 }
                 sel.edges = all.into_iter().collect();
             }
-            crate::Mode::Item => return Err("Select Connected needs a component mode".into()),
+            crate::Mode::Item | crate::Mode::Center | crate::Mode::Pivot => {
+                return Err("Select Connected needs a component mode".into());
+            }
         }
         if self.scene != before {
             self.record_selection("Select Connected".into(), before);

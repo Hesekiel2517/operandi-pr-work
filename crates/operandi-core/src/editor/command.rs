@@ -145,6 +145,22 @@ pub enum Command {
         item: u64,
         settings: Box<crate::replicator::Replicator>,
     },
+    /// A Surface or Curve Generator's settings (Properties, generator.rs).
+    SetGenerator {
+        item: u64,
+        settings: Box<crate::duplication::generator::Generator>,
+    },
+    /// Detach Selected: an Instancer's copies (instance ids) become real
+    /// items (instance_override.rs).
+    DetachInstances {
+        item: u64,
+        ids: Vec<u64>,
+    },
+    /// A Push Apart's settings (Properties, push_apart.rs).
+    SetPushApart {
+        item: u64,
+        settings: Box<crate::duplication::push_apart::PushApart>,
+    },
     /// Vertex Normal Tools (vertex_normals.rs, G9 VN-1..VN-10).
     VertexNormals(Box<crate::vertex_normals::NormalCommand>),
     /// The scene's Guides (guides.rs, G9 GD-1..GD-3).
@@ -240,6 +256,8 @@ pub enum Command {
     /// selection covers into the same mesh and select the copy, so a
     /// transform tool then moves the copy and leaves the original.
     DuplicateSelectedPolygons,
+    /// Start a live transform tweak with duplicated loose points selected.
+    BeginPointCopyDrag,
     /// Set the shared Symmetry axis and offset.
     Symmetry(crate::Symmetry),
     /// Symmetry on/off with one key (symmetry-2026-11-13 section 8, Q2):
@@ -708,6 +726,7 @@ pub enum Command {
     /// nothing is selected (SP-05).
     SetPart(crate::PartAssignment),
     SetPosition(crate::PositionAssignment),
+    EditCenterPivot(crate::scene_items::center_pivot_edit::Edit),
     /// One Absolute Scaling button press (absolute_scaling.rs).
     AbsoluteScale(crate::AbsoluteScale),
     SetMaterial(crate::MaterialAssignment),
@@ -926,6 +945,10 @@ pub enum Command {
     },
     /// Select a row of the Mesh Operations list (`select.item <op>`).
     MeshOpSelect(Option<crate::mesh_stack_editor::OpRow>),
+    MeshOpRename {
+        target: crate::meshops::meshop_rename::OpNameTarget,
+        name: String,
+    },
     /// Select by Index Set/Clear/Add/Remove (`selop.selection`).
     MeshOpIndex {
         op: crate::mesh_stack_editor::OpRef,

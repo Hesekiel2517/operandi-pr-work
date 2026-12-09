@@ -61,6 +61,7 @@ fn new_op(stack: &mut MeshStack, at: usize, type_id: &str, values: Value) -> u64
     stack.ops.insert(
         at.min(stack.ops.len()),
         MeshOp {
+            name: None,
             id,
             enabled: true,
             kind: OpKind::Op {

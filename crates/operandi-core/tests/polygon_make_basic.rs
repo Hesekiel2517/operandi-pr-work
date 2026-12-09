@@ -32,10 +32,8 @@ fn make_editor(points: &[(f64, f64)], loops: &[&[u32]], edges: Vec<(u32, u32)>) 
 }
 
 #[test]
-fn two_connected_edges_make_a_triangle_through_their_points() {
-    // An L of three quads; the inner corner's two edges [5,4] + [4,7]
-    // make the triangle 5, 4, 7 (Sylvain, 2026-12-08; it used to complete
-    // a parallelogram with a new point).
+fn make_completes_a_missing_corner_with_a_new_point() {
+    // An L of three quads; the inner corner's two edges get a fourth point.
     let points = [
         (0., 0.),
         (1., 0.),
@@ -54,12 +52,19 @@ fn two_connected_edges_make_a_triangle_through_their_points() {
     e.dispatch(Command::MakePolygon).unwrap();
     let m = &e.scene.active().unwrap().mesh;
     m.validate().unwrap();
-    assert_eq!(m.vertices.len(), 8, "no new point");
-    assert_eq!(sorted(&m.faces.last().unwrap().vertices), vec![4, 5, 7]);
+    assert_eq!(m.vertices.len(), 9);
+    assert_eq!(m.vertices[8], DVec3::new(2., 2., 0.));
+    let made = m.faces.last().unwrap();
+    assert_eq!(made.vertices.len(), 4);
+    assert_eq!(
+        made.material_label.as_deref(),
+        Some("Grid"),
+        "tags from the first edge's polygon"
+    );
     // Consistent with its neighbours: no exceptional edge uses.
     assert!(m.attributes.extrude_edge_uses.is_empty());
     e.dispatch(Command::Undo).unwrap();
-    assert_eq!(e.scene.active().unwrap().mesh.faces.len(), 3);
+    assert_eq!(e.scene.active().unwrap().mesh.vertices.len(), 8);
 }
 
 /// A 2 x 2 grid of quads (point `y * 3 + x`), wound counter-clockwise.
@@ -163,9 +168,10 @@ fn make_refuses_two_separate_edges() {
 
 #[test]
 fn each_group_of_connected_edges_makes_its_own_polygon() {
-    // Two corners of the grid, picked interleaved: [5,8] + [8,7] at the
-    // top right and [1,0] + [0,3] at the bottom left.
-    let mut e = grid_with(vec![(5, 8), (0, 1), (7, 8), (0, 3)]);
+    // Two corners of the grid, picked interleaved: [2,5] + [5,8] + [8,7]
+    // up the right and along the top, [1,0] + [0,3] + [3,6] along the
+    // bottom and up the left.
+    let mut e = grid_with(vec![(5, 8), (0, 1), (2, 5), (0, 3), (7, 8), (3, 6)]);
     e.dispatch(Command::MakePolygon).unwrap();
     let m = &e.scene.active().unwrap().mesh;
     m.validate().unwrap();
@@ -173,10 +179,10 @@ fn each_group_of_connected_edges_makes_its_own_polygon() {
     assert_eq!(m.vertices.len(), 9, "no new point");
     assert_eq!(
         sorted(&m.faces[4].vertices),
-        vec![5, 7, 8],
+        vec![2, 5, 7, 8],
         "first group first"
     );
-    assert_eq!(sorted(&m.faces[5].vertices), vec![0, 1, 3]);
+    assert_eq!(sorted(&m.faces[5].vertices), vec![0, 1, 3, 6]);
     assert!(
         m.attributes.extrude_edge_uses.is_empty(),
         "wound like its neighbours"
@@ -197,8 +203,8 @@ fn each_group_of_connected_edges_makes_its_own_polygon() {
 
 #[test]
 fn a_group_of_one_edge_beside_a_chain_makes_nothing() {
-    let mut e = grid_with(vec![(5, 8), (7, 8), (0, 1)]);
+    let mut e = grid_with(vec![(2, 5), (5, 8), (7, 8), (0, 1)]);
     let error = e.dispatch(Command::MakePolygon).unwrap_err().to_string();
-    assert!(error.contains("two or more edges per group"), "{error}");
+    assert!(error.contains("three or more edges per group"), "{error}");
     assert_eq!(e.scene.active().unwrap().mesh.faces.len(), 4);
 }

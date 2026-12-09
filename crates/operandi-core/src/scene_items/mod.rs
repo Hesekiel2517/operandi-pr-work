@@ -3,6 +3,8 @@
 //! `crate::<module>` paths still work.
 
 pub mod background_constraint;
+pub mod center_pivot;
+pub mod center_pivot_edit;
 pub mod guides;
 pub mod identity;
 pub mod identity_block;

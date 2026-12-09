@@ -7,7 +7,7 @@
 
 1. Press **1** for Vertices and select the points.
 2. Press **S**, or click **Vertex Slide**.
-3. A blue arrow shows along each edge of the first selected point. Press the arrow of the edge you want and drag. The point slides along that edge whichever way you drag, by how far the drag goes along the arrow. Press an arrow again for another slide from where the point is now.
+3. A blue arrow shows along each edge of the first selected point. Press the arrow of the edge you want and drag. The point slides along that edge whichever way you drag, by how far the drag goes along the arrow. The arrows move with the point as it slides, and stay on it while you turn the view. Press an arrow again for another slide from where the point is now.
    The green arrow along the point's normal moves the points straight out from (or into) the surface instead, each along its own normal, by the distance you drag; **Interpolation** switches to Distance.
 4. Press **Q**, or click **Drop Tool**, to keep the result. **Cancel** takes it back.
 

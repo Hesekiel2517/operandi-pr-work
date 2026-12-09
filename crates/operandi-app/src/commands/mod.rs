@@ -2,6 +2,7 @@
 //! from the crate root with `#[path]`; the root re-exports them, so
 //! `crate::<module>` paths still work.
 
+pub(crate) mod center_pivot_commands;
 pub(crate) mod command;
 #[cfg(test)]
 pub(crate) mod command_contract_tests;

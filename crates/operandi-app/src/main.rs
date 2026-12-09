@@ -489,7 +489,7 @@ struct Operandi {
     tweak_hover_cache: std::cell::RefCell<Option<viewport::tweak_view::HoverCache>>,
     /// Live tool handle frames, computed once per drag (see `BaseMemo`).
     edge_slide_frame_memo: viewport::SymmetryMemo<Option<(DVec3, DVec3, f64)>>,
-    vertex_frame_memo: viewport::SymmetryMemo<Option<(DVec3, DVec3, DVec3, f64)>>,
+    vertex_frame_memo: viewport::VertexFrameMemo,
     edge_frame_memo: viewport::SymmetryMemo<Option<(DVec3, DVec3, DVec3)>>,
     /// The Bevels' gizmo direction: the selection's average normal, once
     /// per drag (`operandi_core::selection_normal`).
@@ -608,7 +608,7 @@ struct Operandi {
     /// The last name Set Part applied this run (original-compatible A6).
     last_set_part: Option<String>,
     selection_set: Option<selection_set_dialog::SelectionSetDialog>,
-    set_position: Option<set_position_dialog::SetPositionDialog>,
+    set_position: Option<set_position_dialog::PositionDialog>,
     scale_offset: Option<scale_offset_dialog::ScaleOffsetDialog>,
     /// Solid Sketch's pick-up question (solid_sketch_ui.rs).
     solid_sketch_ask: Option<solid_sketch_ui::SketchAsk>,
@@ -2967,6 +2967,10 @@ impl Operandi {
         }
     }
     fn frame(&mut self, selection: bool) {
+        if self.schematic.frame_target {
+            self.schematic.fit = Some(selection);
+            return;
+        }
         // A and Shift+A in a UV view frame its UVs (UVV-05).
         if self.uv_view_frame(selection) {
             return;
@@ -3039,7 +3043,9 @@ impl Operandi {
                     // An item with no points (a camera, light or
                     // locator) frames by its position.
                     Mode::Item if i.mesh.vertices.is_empty() => points.push(place(DVec3::ZERO)),
-                    Mode::Item => points.extend(i.mesh.vertices.iter().map(|&v| place(v))),
+                    Mode::Item | Mode::Center | Mode::Pivot => {
+                        points.extend(i.mesh.vertices.iter().map(|&v| place(v)))
+                    }
                 }
             } else {
                 points.extend(i.mesh.vertices.iter().map(|&v| place(v)));
