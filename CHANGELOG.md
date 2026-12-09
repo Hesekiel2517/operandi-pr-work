@@ -5,6 +5,12 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
+- Falloff items' values are channels: Start, End, Center, Size, Shape,
+  Symmetric, Axis, Solid Core, the Custom shape's In and Out, and Noise
+  Scale hold keys like any other channel (key lights on the falloff's
+  Properties rows, the Channels list, `item.channel`). Every Mesh Stack
+  operation the falloff is linked into, on any mesh, follows the
+  animation.
 - Properties presets: Presets, One Tab and All Tabs menus at the top of
   the Properties panel save the settings of the tab on show, or of every
   (or chosen) tab, for the kind of thing selected (mesh, light, camera,

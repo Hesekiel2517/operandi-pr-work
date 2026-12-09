@@ -117,11 +117,14 @@ pub(crate) fn picked_edit(id: &str, op: OpRef) -> Option<FalloffEdit> {
 
 /// A falloff's rows: its type, then that type's values. Changing the type
 /// starts a new falloff fitted to `fit` (an op's values, MSF-20, Operandi's
-/// own). Returns the changed layers, if any.
+/// own). Returns the changed layers, if any. `light` gives the next row
+/// the key light of the falloff channels it shows
+/// (meshop_falloff_channels.rs, UIC-112).
 pub(crate) fn falloff_layer_rows(
     ui: &mut egui::Ui,
     kept: &operandi_core::ShapeWeights,
     fit: &serde_json::Value,
+    light: &dyn Fn(&str),
 ) -> Option<operandi_core::ShapeWeights> {
     use crate::form::{Unit, rows};
     use operandi_core::{Falloff, FalloffShape, FalloffSymmetric};
@@ -161,15 +164,18 @@ pub(crate) fn falloff_layer_rows(
         .enumerate()
         .map(|(i, shape)| (Some(i), shape.label()))
         .collect();
-    let vector = |ui: &mut egui::Ui, label: &str, v: &mut glam::DVec3, tip: &str| {
+    // `channel`: the channels' stem (`start` → startX, startY, startZ).
+    let vector = |ui: &mut egui::Ui, label: &str, channel: &str, v: &mut glam::DVec3, tip: &str| {
         let first = format!("{label} X");
         for (a, l) in [(0, first.as_str()), (1, "Y"), (2, "Z")] {
+            light(&format!("{channel}{}", ["X", "Y", "Z"][a]));
             rows::number_d(ui, l, &mut v[a], 0., Unit::Distance, -1e9..=1e9, tip);
         }
     };
     // Solid Core (GitHub #214), shown as a percentage of the radius.
     let core_row = |ui: &mut egui::Ui, core: &mut f64| {
         let mut shown = *core * 100.;
+        light("solidCore");
         rows::number_d(
             ui,
             "Solid Core",
@@ -184,6 +190,7 @@ pub(crate) fn falloff_layer_rows(
     let shape_row = |ui: &mut egui::Ui, s: &mut FalloffShape| {
         let previous = shapes.iter().position(|shape| shape.label() == s.label());
         let mut pick = previous;
+        light("shape");
         rows::choice_d(
             ui,
             "Shape",
@@ -200,9 +207,16 @@ pub(crate) fn falloff_layer_rows(
     };
     match &mut first {
         Falloff::Linear(f) => {
-            vector(ui, "Start", &mut f.start, "Where the weight is full");
-            vector(ui, "End", &mut f.end, "Where the weight is none");
+            vector(
+                ui,
+                "Start",
+                "start",
+                &mut f.start,
+                "Where the weight is full",
+            );
+            vector(ui, "End", "end", &mut f.end, "Where the weight is none");
             // FAL-L-04, UIC-88/113: the same choices as the Linear Falloff tool.
+            light("symmetric");
             rows::choice_d(
                 ui,
                 "Symmetric",
@@ -218,10 +232,17 @@ pub(crate) fn falloff_layer_rows(
             shape_row(ui, &mut f.shape);
         }
         Falloff::Radial(f) => {
-            vector(ui, "Center", &mut f.center, "Where the weight is full");
+            vector(
+                ui,
+                "Center",
+                "cen",
+                &mut f.center,
+                "Where the weight is full",
+            );
             vector(
                 ui,
                 "Size",
+                "size",
                 &mut f.size,
                 "How far it reaches along X, Y and Z",
             );
@@ -229,8 +250,15 @@ pub(crate) fn falloff_layer_rows(
             core_row(ui, &mut f.solid_core);
         }
         Falloff::Cylinder(f) => {
-            vector(ui, "Center", &mut f.center, "A point on the tube's axis");
-            vector(ui, "Size", &mut f.size, "The tube's radii");
+            vector(
+                ui,
+                "Center",
+                "cen",
+                &mut f.center,
+                "A point on the tube's axis",
+            );
+            vector(ui, "Size", "size", &mut f.size, "The tube's radii");
+            light("axis");
             rows::choice_d(
                 ui,
                 "Axis",
@@ -243,6 +271,7 @@ pub(crate) fn falloff_layer_rows(
             core_row(ui, &mut f.solid_core);
         }
         Falloff::Noise(f) => {
+            light("noiseScale");
             rows::number_d(
                 ui,
                 "Noise Scale",
@@ -549,7 +578,15 @@ impl Operandi {
             if item.falloff.as_ref().is_some_and(|f| f.is_group()) {
                 rows::note(ui, GROUP_NOTE);
             } else {
-                next = falloff_layer_rows(ui, &layers, &fit);
+                // Each value row's key light (UIC-112): the falloff item's
+                // own channels, whichever item is selected.
+                let light = |channel: &str| {
+                    let keys = [operandi_core::animation::ChannelKey::new(falloff, channel)];
+                    if let Some(light) = self.row_light(&keys) {
+                        light.apply(false);
+                    }
+                };
+                next = falloff_layer_rows(ui, &layers, &fit, &light);
                 if let Some(operandi_core::FalloffShape::Curve(curve)) = layers.first.shape() {
                     ui.push_id(falloff, |ui| {
                         curve_edit = falloff_curve_ui::edit(ui, "falloff-item-curve", curve);

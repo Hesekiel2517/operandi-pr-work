@@ -47,6 +47,7 @@ pub(crate) mod meshop_cutter_common;
 pub(crate) mod meshop_deformer_common;
 pub(crate) mod meshop_edge_slide;
 pub(crate) mod meshop_edges_to_curves;
+pub mod meshop_falloff_channels;
 pub(crate) mod meshop_falloff_groups;
 pub(crate) mod meshop_falloff_helpers;
 pub(crate) mod meshop_falloff_item_space;
