@@ -8,6 +8,7 @@ pub(crate) mod create_utility;
 #[cfg(test)]
 pub(crate) mod create_utility_tests;
 pub(crate) mod duplicate_item_rows;
+pub(crate) mod generator_ui;
 #[cfg(test)]
 pub(crate) mod group_eye_tests;
 pub(crate) mod groups_ui;
@@ -50,6 +51,7 @@ pub(crate) mod meshblend_ui;
 pub(crate) mod physics_ui;
 #[cfg(all(test, feature = "physics"))]
 pub(crate) mod physics_ui_tests;
+pub(crate) mod push_apart_ui;
 pub(crate) mod python_meshop_ui;
 pub(crate) mod replica_rows;
 #[cfg(test)]

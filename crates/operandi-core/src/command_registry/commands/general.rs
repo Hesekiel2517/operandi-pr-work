@@ -64,7 +64,7 @@ pub(super) const COMMANDS: &[Entry] = &[
         .tool()
         .query()
         .example("tool.set prim.cube ?"),
-    script("tool.attr", Tools, "Sets or queries (?) one setting of the live tool (Spike, Smooth Shift, Bridge, Edge Bevel/Chamfer, Polygon Reduction).")
+    script("tool.attr", Tools, "Sets or queries (?) one setting of the live tool. For a live transform in Vertex mode, duplicateSelection true starts a copy of the selected loose points.")
         .args(&[arg("tool", TEXT, N), arg("attr", TEXT, N), arg("value", TEXT, N)])
         .query()
         .example("tool.attr poly.spikey factor ?").undo(),

@@ -227,7 +227,8 @@ skipped.
 Groups can hold groups. You can share a group from **Existing**, like
 any other selection. A group can't hold itself, either directly or
 through another group. Click a row inside a group to see its settings
-in the **Group Row** section of the tab. Drag rows to reorder them
+in the **Group Row** section of the tab. The picked row and its containing
+groups are highlighted in the Mesh Stack. Drag rows to reorder them
 within their group.
 
 ### Grouping rows you already have

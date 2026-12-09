@@ -61,7 +61,8 @@ report a problem.
    the window with it, or open its settings (the gear). The settings,
    **Viewport Properties**, also open with **O** over a view: the panel
    then opens centred on the pointer, as tall as its tab needs, up to
-   nearly the window's height.
+   nearly the window's height. The active tab has an accent-coloured name
+   and a thin accent line on its right edge.
 9. **Toolbox**: click a tool to start using it. The buttons at the top
    (**Mesh Cleanup...**, **New Mesh**) are always there. **New Mesh** adds
    an empty mesh item to the **Items list** and selects it, ready to model

@@ -21,9 +21,12 @@ pub(super) const MAX_LOAD_BYTES: u64 = 256 << 30;
 // branches merge in another order.
 const CURRENT_VERSION: u32 = STACK_ROW_PROPERTIES_VERSION;
 
-/// Version 97: operation names and geometric selection coordinate spaces.
-const STACK_ROW_PROPERTIES_VERSION: u32 = 97;
-fn has_v97_stack_row_properties(scene: &Scene) -> bool {
+/// Version 100: operation names and geometric selection coordinate spaces.
+const STACK_ROW_PROPERTIES_VERSION: u32 = 100;
+// The parity branch originally wrote these same fields as version 97.
+const FIRST_STACK_ROW_PROPERTIES_VERSION: u32 = 97;
+
+fn has_stack_row_properties(scene: &Scene) -> bool {
     let ops = scene
         .items
         .iter()
@@ -42,6 +45,21 @@ fn has_v97_stack_row_properties(scene: &Scene) -> bool {
             .flat_map(|op| &op.selection)
             .chain(groups.flatten())
             .any(|row| row.space.is_some())
+}
+
+/// Version 99: Surface and Curve Generator items (`Item::generator`) and
+/// Push Apart items (`Item::push_apart`), and Instancers with Any Item
+/// Type on, per-instance time, copy overrides or viewport detail. An
+/// older build would refuse the unknown field; a scene without one keeps
+/// its older number.
+const GENERATOR_VERSION: u32 = 99;
+fn has_v99_generators(scene: &Scene) -> bool {
+    scene.items.iter().any(|i| {
+        i.makes_points()
+            || i.replicator.as_ref().is_some_and(|r| {
+                r.any_item || !r.time.is_default() || !r.overrides.is_empty() || !r.lod.is_default()
+            })
+    })
 }
 /// Version 96: rigid-body physics (physics_items.rs): Dynamics Solver
 /// items and the body block on mesh and locator items. A v95 build would
@@ -967,8 +985,10 @@ fn native_version(
     preset: Option<&crate::preset::PresetHeader>,
     has_graphs: bool,
 ) -> u32 {
-    if has_v97_stack_row_properties(scene) {
+    if has_stack_row_properties(scene) {
         STACK_ROW_PROPERTIES_VERSION
+    } else if has_v99_generators(scene) {
+        GENERATOR_VERSION
     } else if has_v96_physics(scene) {
         PHYSICS_VERSION
     } else if scene.workplane.rotation.is_some() {
@@ -1811,7 +1831,7 @@ fn settle_document(
 /// Refuses a file that says it is older than the features it holds
 /// (versions 52, 55 and 76 onwards; decode_document checks the rest).
 fn check_newer_features(doc: &Document) -> Result<()> {
-    if doc.version < STACK_ROW_PROPERTIES_VERSION && has_v97_stack_row_properties(&doc.scene) {
+    if doc.version < FIRST_STACK_ROW_PROPERTIES_VERSION && has_stack_row_properties(&doc.scene) {
         return Err("Mesh Stack names and selection spaces require native version 97".into());
     }
     if doc.version < MATERIAL_VALUE_OUTPUTS_VERSION && has_v52_material_values(&doc.scene) {

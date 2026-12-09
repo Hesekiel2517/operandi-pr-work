@@ -1011,6 +1011,25 @@ fn face_run(
         if hidden[fi] {
             continue;
         }
+        if let Some(operandi_core::PolygonRepresentation::Polyline {
+            closed,
+            curve: operandi_core::CurveKind::Bezier,
+        }) = item.mesh.attributes.representations.get(fi)
+        {
+            // Pick the displayed cubic, not the straight cage between its handles.
+            use operandi_core::curves::{CurveKind, FREEZE_STEPS, sample};
+            let points: Vec<_> = face.vertices.iter().map(|&v| world[v as usize]).collect();
+            let mut samples = sample(&points, CurveKind::Bezier, *closed, FREEZE_STEPS);
+            if *closed && let Some(&first) = samples.first() {
+                samples.push(first);
+            }
+            lines.extend(
+                samples
+                    .windows(2)
+                    .map(|pair| (fi as u32, [pair[0], pair[1]])),
+            );
+            continue;
+        }
         if item.mesh.is_polyline(fi) {
             lines.extend(
                 item.mesh

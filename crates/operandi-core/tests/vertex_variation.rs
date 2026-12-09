@@ -157,12 +157,13 @@ fn a_colour_map_is_used_as_it_is() {
 
 #[test]
 fn variation_reads_a_number_per_element() {
-    // Particle (the start): r = 0 everywhere, so a flat curve value.
+    // Texture Particle: r = 0 everywhere, so a flat curve value.
     let mut tree = ShaderTree::default();
     let id = on_top(
         &mut tree,
         TextureEffect::Roughness,
         TextureSource::Variation(Box::new(Variation {
+            source: VariationSource::TextureParticle,
             value: Curve {
                 keys: vec![
                     Key {
@@ -181,6 +182,17 @@ fn variation_reads_a_number_per_element() {
         })),
     );
     assert_eq!(tree.evaluate(&ctx()).get(Ch::Roughness), &Expr::scalar(0.2));
+    // Particle (the start): each Instancer copy's random number (RP2-Q12).
+    for n in &mut tree.nodes {
+        if n.id == id
+            && let NodeKind::Texture(t) = &mut n.kind
+            && let TextureSource::Variation(v) = &mut t.source
+        {
+            v.source = VariationSource::Particle;
+        }
+    }
+    let particle = format!("{:?}", tree.evaluate(&ctx()).get(Ch::Roughness));
+    assert!(particle.contains("ObjectRandom"), "{particle}");
     // Item: a ramp over the item's number.
     for n in &mut tree.nodes {
         if n.id == id

@@ -305,6 +305,8 @@ pub(crate) struct TreeRow<K> {
     pub name: String,
     pub style: NameStyle,
     pub selected: Selected,
+    /// Highlight a selected row's ancestor without including it in a drag.
+    pub ancestor_highlight: bool,
     /// A user-chosen editor colour (UIC-142, note 10 IC-B1): a faint tint
     /// behind the row and a narrow bar at the Name column's left edge,
     /// which stays visible on selected rows.
@@ -343,6 +345,7 @@ impl<K> TreeRow<K> {
             name: name.into(),
             style: NameStyle::default(),
             selected: Selected::No,
+            ancestor_highlight: false,
             tint: None,
             badges: Vec::new(),
             cells: vec![Cell::Empty; columns],
@@ -353,6 +356,14 @@ impl<K> TreeRow<K> {
             double_click_renames: false,
             tip: None,
             fixed: false,
+        }
+    }
+
+    fn painted_selection(&self) -> Selected {
+        if self.ancestor_highlight && self.selected == Selected::No {
+            Selected::Yes
+        } else {
+            self.selected
         }
     }
 }
@@ -1390,7 +1401,8 @@ fn row_head<K: Copy + Eq + Hash + Debug + 'static>(
     let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
     // Background: stripe, tint, selection (UIC-33/34, UIC-142).
     let mut fill = row_fill(index);
-    match row.selected {
+    let painted_selection = row.painted_selection();
+    match painted_selection {
         Selected::Primary => fill = palette::primary(),
         Selected::Yes => fill = palette::selected(),
         Selected::No => {}
@@ -1399,7 +1411,7 @@ fn row_head<K: Copy + Eq + Hash + Debug + 'static>(
     // a stronger tint (was 15%), kept on selected rows too, so the
     // colour doesn't vanish when the row is picked.
     if let Some(tint) = row.tint {
-        let share = if row.selected == Selected::No {
+        let share = if painted_selection == Selected::No {
             TINT
         } else {
             TINT * 0.6
@@ -1574,7 +1586,7 @@ fn row_name<K: Copy + Eq + Hash + Debug + 'static>(
         if cut && spec.last_fills && row.tip.is_none() {
             response.clone().on_hover_text(row.name.as_str());
         }
-        let color = name_color(row.selected, row.style);
+        let color = name_color(row.painted_selection(), row.style);
         let mut x = drawn.right() + 8.;
         for badge in &row.badges {
             let at = pos2(x, rect.center().y);
@@ -2066,7 +2078,7 @@ pub(crate) fn name_color(row_selected: Selected, style: NameStyle) -> Color32 {
 /// Draws the name; returns where it went.
 /// Returns the drawn rect and whether the name was cut off.
 fn paint_name<K>(painter: &Painter, rect: Rect, row: &TreeRow<K>) -> (Rect, bool) {
-    let color = name_color(row.selected, row.style);
+    let color = name_color(row.painted_selection(), row.style);
     let mut text = row.name.clone();
     if row.style.unsaved {
         text.push_str(" *");

@@ -751,7 +751,8 @@ impl Operandi {
         )
         .enabled_if(
             self.editor.scene.selection.mode == Mode::Item,
-            "Ctrl+Shift in Vertex, Edge or Polygon mode copies the selected polygons",
+            // UIC-92: keep the field visible and explain when it applies.
+            "Duplicate Mode only applies in Items mode. Control+Shift in component modes uses the selected geometry.",
         )
         .tip("What Ctrl+Shift dragging a handle makes before it moves: Duplicate copies the selected items, Instance makes Mesh Instances of the selected meshes. The originals stay where they are.")
     }

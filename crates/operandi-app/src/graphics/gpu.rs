@@ -343,6 +343,14 @@ pub struct WorldDraw {
     /// first dot vertex that is a selected point for the x-ray; selected
     /// dots come last, `u32::MAX` for none).
     pub dots: Vec<WorldDots>,
+    /// Instancer copies drawn as boxes: (list, key, strokes in world
+    /// space) per Instancer (viewport/replica_boxes.rs).
+    pub replica_boxes: Vec<crate::viewport::replica_boxes::BoxList>,
+    /// Instancer copies drawn by instancing (instance_draw.rs): per batch,
+    /// its copies' placements. The batch's geometry is the item of the
+    /// same id in `items`, there in `LookGroup::Hidden` so that only the
+    /// instanced draws (in the inactive look) show it.
+    pub instances: Vec<crate::graphics::instance_draw::InstanceList>,
     /// Show UV Seam: (item, generation, strokes, matrix) per shown item.
     pub seams: Vec<(
         u64,
@@ -548,6 +556,7 @@ struct Placement {
     /// What the shader draws in place of the cached colours
     /// (`Selected`); written after the matrices.
     selected: Selected,
+    diffuse_slot: u32,
 }
 /// A whole selected item, drawn from geometry built unselected: the fill
 /// takes the selection fill (as `gpu_scene::Source::base` gives every
@@ -595,8 +604,9 @@ impl Selected {
     }
 }
 impl Placement {
-    /// Four matrices, then `Selected`'s three rows.
-    const SIZE: u64 = 256 + 48;
+    /// Four matrices, then `Selected`'s three rows and the batch material.
+    const DIFFUSE_OFFSET: u64 = 256 + 48;
+    const SIZE: u64 = Self::DIFFUSE_OFFSET + 16;
     fn new(device: &wgpu::Device, queue: &wgpu::Queue, layout: &wgpu::BindGroupLayout) -> Self {
         let buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("Operandi item placement"),
@@ -618,11 +628,19 @@ impl Placement {
             matrix: glam::Mat4::NAN,
             built: glam::DMat4::IDENTITY,
             selected: Selected::NONE,
+            diffuse_slot: 0,
         };
         let mut placement = placement;
         placement.set(queue, glam::Mat4::IDENTITY, glam::DMat4::IDENTITY);
         queue.write_buffer(&placement.buffer, 256, &Selected::NONE.bytes());
         placement
+    }
+    /// Instanced fills use the same material for every copy in the batch.
+    fn set_diffuse_slot(&mut self, queue: &wgpu::Queue, slot: u32) {
+        if self.diffuse_slot != slot {
+            self.diffuse_slot = slot;
+            queue.write_buffer(&self.buffer, Self::DIFFUSE_OFFSET, &slot.to_le_bytes());
+        }
     }
     /// Write `selected` when it changed.
     fn select(&mut self, queue: &wgpu::Queue, selected: Selected) {
@@ -1169,7 +1187,9 @@ pub struct ViewportGpu {
     outline_mask: [wgpu::RenderPipeline; 2],
     item_outline: crate::item_outline_gpu::OutlinePipeline,
     /// The shadow map's depth pass, for full then slim fills.
-    shadow_pass: [wgpu::RenderPipeline; 2],
+    /// Full and slim fills, then the same for Instancer copies drawn by
+    /// instancing.
+    shadow_pass: [wgpu::RenderPipeline; 4],
     /// See-through casters' lighter shadows (`shadow_clear_pipeline`).
     shadow_clear_pass: wgpu::RenderPipeline,
     shadow_clear_layout: wgpu::BindGroupLayout,
@@ -1204,9 +1224,17 @@ pub struct ViewportGpu {
     slim_fill_arena: Arena,
     /// The pipelines that draw slim fills.
     slim: SlimPipelines,
+    /// The pipelines that draw Instancer copies by instancing.
+    instanced: InstancedPipelines,
+    /// Their copies' placements on the card, by batch
+    /// (`WorldDraw::instances`).
+    instance_lists:
+        operandi_core::fxhash::FxHashMap<u64, crate::graphics::instance_draw::Instances>,
     edge_arena: Arena,
     /// UV seam strokes per item, the same way.
     seam_buffers: operandi_core::fxhash::FxHashMap<u64, Strokes>,
+    /// Instancer box lists (`WorldDraw::replica_boxes`).
+    box_buffers: operandi_core::fxhash::FxHashMap<u64, Strokes>,
     placement_layout: wgpu::BindGroupLayout,
     /// The identity placement, for this frame's overlays (built at the
     /// item's current placement).
@@ -1373,6 +1401,7 @@ impl ViewportGpu {
             glass: world_glass,
             outline_mask,
             slim,
+            instanced,
             layout: world_layout,
         } = world_pipelines(
             device,
@@ -1384,13 +1413,7 @@ impl ViewportGpu {
         let identity = Placement::new(device, &state.queue, &placement_layout);
         let item_outline = crate::item_outline_gpu::OutlinePipeline::new(device, samples);
 
-        let shadow_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("Operandi shadow compare"),
-            mag_filter: wgpu::FilterMode::Linear,
-            min_filter: wgpu::FilterMode::Linear,
-            compare: Some(wgpu::CompareFunction::LessEqual),
-            ..Default::default()
-        });
+        let shadow_sampler = shadow_sampler(device);
         // A 1×1 map until a view first draws shadows.
         let shadow = ShadowMap::new(device, 1, &shadow_pass_layout);
         let materials = crate::material_gpu::MaterialGpu::new(device, &state.queue);
@@ -1473,8 +1496,11 @@ impl ViewportGpu {
                 crate::graphics::fill_slim::SLIM_STRIDE,
             ),
             slim,
+            instanced,
+            instance_lists: Default::default(),
             edge_arena: Arena::new("Operandi shared wire", EDGE_STRIDE),
             seam_buffers: Default::default(),
+            box_buffers: Default::default(),
             placement_layout,
             identity,
             shared: Default::default(),
@@ -1551,46 +1577,72 @@ impl ViewportGpu {
     /// The views' last pictures, RGBA8 rows, by view (tests compare them).
     #[cfg(test)]
     pub fn read_views(&self) -> Vec<(u32, [u32; 2], Vec<u8>)> {
+        self.targets
+            .keys()
+            .map(|&view| {
+                let (size, rgba) = self.read_view(view).expect("test view readback");
+                (view, size, rgba)
+            })
+            .collect()
+    }
+
+    /// `view`'s last picture, in premultiplied RGBA8 rows. Waits for the GPU.
+    pub fn read_view(&self, view: u32) -> Result<([u32; 2], Vec<u8>), String> {
+        let target = self
+            .targets
+            .get(&view)
+            .ok_or("the view has no picture yet")?;
         let device = &self.state.device;
-        let mut out = Vec::new();
-        for (&view, target) in &self.targets {
-            let [w, h] = target.size;
-            let padded = (w * 4).div_ceil(256) * 256;
-            let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("Operandi view readback"),
-                size: u64::from(padded) * u64::from(h),
-                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-                mapped_at_creation: false,
+        let [w, h] = target.size;
+        let row_bytes = w * 4;
+        let alignment = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
+        let padded = row_bytes.div_ceil(alignment) * alignment;
+        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("Operandi view readback"),
+            size: u64::from(padded) * u64::from(h),
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let mut encoder = device.create_command_encoder(&Default::default());
+        encoder.copy_texture_to_buffer(
+            target.color.as_image_copy(),
+            wgpu::TexelCopyBufferInfo {
+                buffer: &buffer,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(padded),
+                    rows_per_image: None,
+                },
+            },
+            wgpu::Extent3d {
+                width: w,
+                height: h,
+                depth_or_array_layers: 1,
+            },
+        );
+        let submission = self.state.queue.submit([encoder.finish()]);
+        let (send, receive) = std::sync::mpsc::channel();
+        buffer
+            .slice(..)
+            .map_async(wgpu::MapMode::Read, move |result| {
+                let _ = send.send(result);
             });
-            let mut encoder = device.create_command_encoder(&Default::default());
-            encoder.copy_texture_to_buffer(
-                target.color.as_image_copy(),
-                wgpu::TexelCopyBufferInfo {
-                    buffer: &buffer,
-                    layout: wgpu::TexelCopyBufferLayout {
-                        offset: 0,
-                        bytes_per_row: Some(padded),
-                        rows_per_image: None,
-                    },
-                },
-                wgpu::Extent3d {
-                    width: w,
-                    height: h,
-                    depth_or_array_layers: 1,
-                },
-            );
-            self.state.queue.submit([encoder.finish()]);
-            buffer.slice(..).map_async(wgpu::MapMode::Read, |_| {});
-            let _ = device.poll(wgpu::PollType::wait_indefinitely());
-            let mapped = buffer.slice(..).get_mapped_range();
-            let mut rgba = Vec::with_capacity((w * h * 4) as usize);
-            for row in mapped.chunks(padded as usize) {
-                rgba.extend_from_slice(&row[..(w * 4) as usize]);
-            }
-            drop(mapped);
-            out.push((view, [w, h], rgba));
+        device
+            .poll(wgpu::PollType::Wait {
+                submission_index: Some(submission),
+                timeout: None,
+            })
+            .map_err(|e| format!("could not wait for the view's picture: {e}"))?;
+        receive
+            .try_recv()
+            .map_err(|e| format!("could not read the view's picture: {e}"))?
+            .map_err(|e| format!("could not map the view's picture: {e}"))?;
+        let mapped = buffer.slice(..).get_mapped_range();
+        let mut rgba = Vec::with_capacity((row_bytes * h) as usize);
+        for row in mapped.chunks_exact(padded as usize) {
+            rgba.extend_from_slice(&row[..row_bytes as usize]);
         }
-        out
+        Ok(([w, h], rgba))
     }
     /// The bytes sent for items' lists so far, by list: where a scene's
     /// graphics memory goes (the big-scene probe prints it).
@@ -2040,6 +2092,11 @@ impl ViewportGpu {
         self.state.queue.submit(std::iter::empty());
     }
     /// Whether the card holds `item`'s geometry at `generation`.
+    /// Whether a wire kept per stroke is drawn from its point table here
+    /// (wire_pull.rs), as an Instancer batch's must be.
+    pub fn pulls_wire(&self) -> bool {
+        self.pull_pipelines.is_some() && crate::graphics::wire_pull::wanted()
+    }
     pub fn holds(&self, item: u64, generation: u64) -> bool {
         self.resident
             .get(&item)
@@ -2077,6 +2134,25 @@ impl ViewportGpu {
                 dot_bytes(dots)
             });
         }
+        for list in &world.instances {
+            let old = self.instance_lists.remove(&list.id);
+            let (now, bytes) = crate::graphics::instance_draw::Instances::sync(device, list, old);
+            sent += bytes;
+            self.instance_lists.insert(list.id, now);
+        }
+        for (id, generation, strokes) in &world.replica_boxes {
+            let list = StrokeList {
+                id: *id,
+                generation: *generation,
+                count: strokes.len(),
+                matrix: glam::Mat4::IDENTITY,
+                stride: EDGE_STRIDE,
+                label: "Operandi Instancer boxes",
+            };
+            sent += list.sync(device, queue, layout, &mut self.box_buffers, &|| {
+                edge_bytes(strokes)
+            });
+        }
         for (id, generation, seams, matrix) in &world.seams {
             let list = StrokeList {
                 id: *id,
@@ -2099,18 +2175,26 @@ impl ViewportGpu {
         let device = &self.state.device;
         let queue = &self.state.queue;
         let layout = &self.placement_layout;
-        for (id, ..) in &world.items {
+        for (id, _, geometry, _, group, _) in &world.items {
             let Some(b) = self.resident.get_mut(id) else {
                 continue;
             };
             let selected = world.whole_selected.contains(id);
             b.rollover = !selected && world.whole_rollover.contains(id);
             b.whole = selected || b.rollover;
-            if b.programs {
+            // Batches are uploaded as hidden items and drawn separately.
+            let slot = if *group == LookGroup::Hidden && self.instance_lists.contains_key(id) {
+                world.diffuse_slot(geometry)
+            } else {
+                0
+            };
+            if b.programs || slot != 0 || b.placement.as_ref().is_some_and(|p| p.diffuse_slot != 0)
+            {
                 let p = b
                     .placement
                     .get_or_insert_with(|| Placement::new(device, queue, layout));
                 p.set(queue, b.matrix, b.built);
+                p.set_diffuse_slot(queue, slot);
                 p.select(
                     queue,
                     if b.rollover {
@@ -2203,7 +2287,7 @@ impl ViewportGpu {
     /// can join one draw call; else its own.
     fn fill_placement<'a>(&'a self, b: &'a ResidentBuffers) -> &'a wgpu::BindGroup {
         match &b.placement {
-            Some(own) if b.programs => &own.group,
+            Some(own) if b.programs || own.diffuse_slot != 0 => &own.group,
             _ if b.whole => self.shared_placement(b, b.fill_kind()),
             _ => self.wire_placement(b),
         }
@@ -2245,6 +2329,38 @@ impl ViewportGpu {
         }
         self.dot_buffers.retain(|id, _| items.contains(id));
         self.seam_buffers.retain(|id, _| items.contains(id));
+    }
+    /// Keep only these Instancer batches' copy lists
+    /// (`InstanceBatches::ids`).
+    pub fn retain_instance_lists(&mut self, ids: &std::collections::BTreeSet<u64>) {
+        self.instance_lists.retain(|id, _| ids.contains(id));
+    }
+    /// The Instancer batches this frame draws by instancing, with their
+    /// geometry and copies on the card.
+    fn instanced_batches<'a>(
+        &'a self,
+        world: &'a WorldDraw,
+    ) -> impl Iterator<
+        Item = (
+            &'a ResidentBuffers,
+            &'a crate::graphics::instance_draw::InstanceBuffer,
+        ),
+    > + 'a {
+        world
+            .instances
+            .iter()
+            .filter_map(|list| {
+                let b = self.resident.get(&list.id)?;
+                let copies = self.instance_lists.get(&list.id)?;
+                (copies.key == list.key).then_some((b, copies))
+            })
+            .flat_map(|(geometry, copies)| {
+                copies.buffers.iter().map(move |copies| (geometry, copies))
+            })
+    }
+    /// Keep only these Instancer box lists (`ReplicaBoxes::ids`).
+    pub fn retain_replica_boxes(&mut self, ids: &std::collections::BTreeSet<u64>) {
+        self.box_buffers.retain(|id, _| ids.contains(id));
     }
     /// Keep only these Backdrop pictures' textures (the loaded ones).
     /// Keep only the environment pictures still drawn (by key).
@@ -2422,6 +2538,7 @@ impl ViewportGpu {
                 pass.set_pipeline(&self.world_edges);
                 buffer.draw(&mut pass, 0..world.overlay.edges.len() as u32);
             }
+            self.draw_replica_boxes(&mut pass, world, view);
             self.draw_dots(&mut pass, world, view);
             // Selection x-ray: where a surface hides the selection, it
             // shows through at the preference's opacity.
@@ -2922,6 +3039,33 @@ impl ViewportGpu {
             pass.set_pipeline(pipeline);
             runs.draw(pass, 1, 3);
         }
+        // Instancer copies drawn by instancing, in the inactive look
+        // (instance_draw.rs): one call per batch.
+        let look = &world.looks[1];
+        if look.fills() && !look.see_through() {
+            for (b, copies) in self.instanced_batches(world) {
+                if b.fill_count == 0 {
+                    continue;
+                }
+                let mut runs = Runs::default();
+                runs.push(
+                    self.fill_arena_of(b),
+                    &b.fill,
+                    0..b.fill_count,
+                    Some(&looks[1].1),
+                    self.fill_placement(b),
+                );
+                pass.set_pipeline(if b.slim {
+                    &self.instanced.slim_fill
+                } else {
+                    self.materials
+                        .pipeline()
+                        .map_or(&self.instanced.fill, |set| &set.fill_inst)
+                });
+                pass.set_vertex_buffer(1, copies.buffer.slice(..));
+                runs.draw_instances(pass, 1, 3, 0..copies.count);
+            }
+        }
         // Subdivision patches (subd_gpu.rs). Provisional: only in
         // solid groups (no see-through override or shadows yet).
         pass.set_pipeline(self.patch_pipelines().fill());
@@ -3201,6 +3345,7 @@ impl ViewportGpu {
             }
             runs.draw(pass, 1, 3);
         }
+        self.draw_instanced_wires(pass, world, view);
         pass.set_pipeline(&self.world_edges);
         pass.set_pipeline(&self.patch_pipelines().edges);
         pass.set_bind_group(2, &self.patch_scene_group, &[]);
@@ -3290,6 +3435,69 @@ impl ViewportGpu {
             pass.set_bind_group(0, &self.cameras[&view].1, &[]);
         }
     }
+    fn draw_replica_boxes(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        world: Option<&WorldDraw>,
+        view: u32,
+    ) {
+        // Instancer copies as boxes: lists kept on the card, each in
+        // world space (viewport/replica_boxes.rs).
+        if let Some(world) = world
+            && !world.replica_boxes.is_empty()
+        {
+            pass.set_bind_group(0, &self.cameras[&view].1, &[]);
+            pass.set_bind_group(1, &self.looks[&view][0].1, &[]);
+            pass.set_bind_group(2, &self.scene_group, &[]);
+            pass.set_pipeline(&self.world_edges);
+            for (id, ..) in &world.replica_boxes {
+                if let Some(b) = self.box_buffers.get(id)
+                    && b.count > 0
+                {
+                    pass.set_bind_group(3, &b.placement.group, &[]);
+                    b.buffer.draw(pass, 0..b.count);
+                }
+            }
+        }
+    }
+
+    fn draw_instanced_wires(&self, pass: &mut wgpu::RenderPass<'_>, world: &WorldDraw, view: u32) {
+        let looks = &self.looks[&view];
+        // Instancer copies drawn by instancing: their plain wire in the
+        // inactive look, one call per batch (instance_draw.rs).
+        if world.looks[1].wire() {
+            for (b, copies) in self.instanced_batches(world) {
+                if b.edge_count == 0 {
+                    continue;
+                }
+                pass.set_bind_group(1, &looks[1].1, &[]);
+                pass.set_bind_group(3, self.wire_placement(b), &[]);
+                if b.per_stroke {
+                    // (A batch is only made with a wire drawn from its
+                    // points; viewport/instance_batches.rs.)
+                    if let (Some(pulled), Some(pull)) = (&b.pulled, &self.pull_pipelines) {
+                        pass.set_pipeline(&pull.plain_inst);
+                        pass.set_vertex_buffer(0, copies.buffer.slice(..));
+                        pulled.draw_instanced(pass, 0..b.edge_count, 0..copies.count);
+                        pass.set_bind_group(2, &self.scene_group, &[]);
+                    }
+                    continue;
+                }
+                let mut runs = Runs::default();
+                runs.push(
+                    &self.edge_arena,
+                    &b.edges,
+                    0..b.edge_count,
+                    Some(&looks[1].1),
+                    self.wire_placement(b),
+                );
+                pass.set_pipeline(&self.instanced.edges);
+                pass.set_vertex_buffer(1, copies.buffer.slice(..));
+                runs.draw_instances(pass, 1, 3, 0..copies.count);
+            }
+        }
+    }
+
     fn draw_dots(&self, pass: &mut wgpu::RenderPass<'_>, world: Option<&WorldDraw>, view: u32) {
         for (id, ..) in world.map_or(&[][..], |w| &w.dots[..]) {
             let Some(b) = self.dot_buffers.get(id).filter(|b| b.count > 0) else {
@@ -3623,6 +3831,25 @@ impl ViewportGpu {
             }
         }
     }
+    fn draw_instanced_shadows(&self, pass: &mut wgpu::RenderPass<'_>, world: &WorldDraw) {
+        for (b, copies) in self.instanced_batches(world) {
+            if b.fill_count == 0 {
+                continue;
+            }
+            let mut runs = Runs::default();
+            runs.push(
+                self.fill_arena_of(b),
+                &b.fill,
+                0..b.fill_count,
+                None,
+                self.wire_placement(b),
+            );
+            pass.set_pipeline(&self.shadow_pass[2 + usize::from(b.slim)]);
+            pass.set_vertex_buffer(1, copies.buffer.slice(..));
+            runs.draw_instances(pass, 2, 1, 0..copies.count);
+        }
+    }
+
     /// Write this view's shadow uniform and, when it draws shadows, render
     /// the shown meshes' depth from the key light into the shadow map.
     fn shadow_pass(&mut self, world: &WorldDraw, encoder: &mut wgpu::CommandEncoder) {
@@ -3650,6 +3877,21 @@ impl ViewportGpu {
                 .and_then(|p| moved_bounds(p.bounds(), b.built.as_mat4()));
             union(acc, moved_bounds(union(b.bounds, patches), b.matrix))
         });
+        // Instancer copies drawn by instancing cast from where they are.
+        let instanced_cast = world.looks[1].fills();
+        let bounds = if instanced_cast {
+            world
+                .instances
+                .iter()
+                .filter_map(|list| {
+                    let copies = self.instance_lists.get(&list.id)?;
+                    (copies.key == list.key && self.resident.contains_key(&list.id))
+                        .then_some(copies.bounds)
+                })
+                .fold(bounds, union)
+        } else {
+            bounds
+        };
         let (lo, hi) = bounds.unwrap_or(([-1.; 3], [1.; 3]));
         let (matrix, toward) = shadow_matrix(world.key_light, lo, hi);
         let on = world.shadows && bounds.is_some();
@@ -3692,20 +3934,7 @@ impl ViewportGpu {
             return;
         }
         let view = self.shadow.texture.create_view(&Default::default());
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("Operandi shadow map"),
-            color_attachments: &[],
-            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                view: &view,
-                depth_ops: Some(wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(1.),
-                    store: wgpu::StoreOp::Store,
-                }),
-                stencil_ops: None,
-            }),
-            timestamp_writes: None,
-            occlusion_query_set: None,
-        });
+        let mut pass = begin_shadow_pass(encoder, &view);
         pass.set_bind_group(0, &self.shadow.pass_group, &[]);
         let mut runs = [Runs::default(), Runs::default()];
         for (b, _) in casters
@@ -3723,6 +3952,9 @@ impl ViewportGpu {
         for (runs, pipeline) in runs.into_iter().zip(&self.shadow_pass) {
             pass.set_pipeline(pipeline);
             runs.draw(&mut pass, 2, 1);
+        }
+        if instanced_cast {
+            self.draw_instanced_shadows(&mut pass, world);
         }
         // Subdivision polygons drawn as patches cast from their patches
         // (subd_gpu.rs `PATCH_SHADOW_SHADER`).
@@ -3785,6 +4017,36 @@ impl ViewportGpu {
     }
 }
 
+fn begin_shadow_pass<'a>(
+    encoder: &'a mut wgpu::CommandEncoder,
+    view: &wgpu::TextureView,
+) -> wgpu::RenderPass<'a> {
+    encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        label: Some("Operandi shadow map"),
+        color_attachments: &[],
+        depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+            view,
+            depth_ops: Some(wgpu::Operations {
+                load: wgpu::LoadOp::Clear(1.),
+                store: wgpu::StoreOp::Store,
+            }),
+            stencil_ops: None,
+        }),
+        timestamp_writes: None,
+        occlusion_query_set: None,
+    })
+}
+
+fn shadow_sampler(device: &wgpu::Device) -> wgpu::Sampler {
+    device.create_sampler(&wgpu::SamplerDescriptor {
+        label: Some("Operandi shadow compare"),
+        mag_filter: wgpu::FilterMode::Linear,
+        min_filter: wgpu::FilterMode::Linear,
+        compare: Some(wgpu::CompareFunction::LessEqual),
+        ..Default::default()
+    })
+}
+
 /// The shadow map's depth-only pipeline and the two bind group layouts:
 /// the fill shader's (uniform, map, compare sampler) and the pass's
 /// (uniform only).
@@ -3795,7 +4057,7 @@ fn shadow_pipeline(
     wgpu::BindGroupLayout,
     wgpu::BindGroupLayout,
     wgpu::BindGroupLayout,
-    [wgpu::RenderPipeline; 2],
+    [wgpu::RenderPipeline; 4],
 ) {
     let uniform_entry = wgpu::BindGroupLayoutEntry {
         binding: 0,
@@ -3887,7 +4149,7 @@ fn shadow_pipeline(
     });
     let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("Operandi shadow pass"),
-        source: wgpu::ShaderSource::Wgsl(SHADOW_PASS_SHADER.into()),
+        source: wgpu::ShaderSource::Wgsl(shadow_pass_shader().into()),
     });
     let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("Operandi shadow pass"),
@@ -3896,15 +4158,15 @@ fn shadow_pipeline(
     });
     // `vs_shadow` reads only the position, which both corner forms
     // start with: one pipeline per form (`FillForms`).
-    let pipeline = |buffer: wgpu::VertexBufferLayout<'_>| {
+    let pipeline = |entry: &str, buffers: &[wgpu::VertexBufferLayout<'_>]| {
         device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("Operandi shadow pass"),
             layout: Some(&layout),
             vertex: wgpu::VertexState {
                 module: &shader,
-                entry_point: Some("vs_shadow"),
+                entry_point: Some(entry),
                 compilation_options: Default::default(),
-                buffers: &[buffer],
+                buffers,
             },
             fragment: None,
             primitive: wgpu::PrimitiveState {
@@ -3929,7 +4191,14 @@ fn shadow_pipeline(
             cache: None,
         })
     };
-    let pipelines = [pipeline(FULL_FILL), pipeline(SLIM_FILL)];
+    // Then Instancer copies drawn by instancing (instance_draw.rs).
+    let copies = crate::graphics::instance_draw::INSTANCE_LAYOUT;
+    let pipelines = [
+        pipeline("vs_shadow", &[FULL_FILL]),
+        pipeline("vs_shadow", &[SLIM_FILL]),
+        pipeline("vs_shadow_inst", &[FULL_FILL, copies.clone()]),
+        pipeline("vs_shadow_inst", &[SLIM_FILL, copies]),
+    ];
     let patch_layout = patch_scene_layout(device, &scene_entries);
     (sample_layout, patch_layout, pass_layout, pipelines)
 }
@@ -3962,13 +4231,23 @@ fn patch_scene_layout(
         entries: &patch_entries,
     })
 }
+/// The shadow pass's shader, with `vs_shadow_inst` for Instancer copies
+/// drawn by instancing (instance_draw.rs).
+fn shadow_pass_shader() -> String {
+    let source = SHADOW_PASS_SHADER.replace(
+        "//{instance}",
+        crate::graphics::instance_draw::INSTANCE_WGSL,
+    );
+    crate::graphics::instance_draw::with_instanced_entries(&source, &["vs_shadow"])
+}
 const SHADOW_PASS_SHADER: &str = r#"
 struct Shadow { light: mat4x4<f32>, key: vec4<f32>, params: vec4<f32> };
 @group(0) @binding(0) var<uniform> sh: Shadow;
 struct Placement { m: mat4x4<f32>, n: mat4x4<f32> };
 @group(1) @binding(0) var<uniform> place: Placement;
+//{instance}
 @vertex fn vs_shadow(@location(0) p: vec3<f32>) -> @builtin(position) vec4<f32> {
-  return sh.light * place.m * vec4<f32>(p, 1.0);
+  return sh.light * place.m * inst_m * vec4<f32>(p, 1.0);
 }
 // See-through casters (viewport transparency, VT-Q07): per material
 // instance, (tint, share that shows through), as the fill shader's op_clear.
@@ -4013,7 +4292,7 @@ fn shadow_clear_pipeline(
     });
     let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("Operandi see-through shadows"),
-        source: wgpu::ShaderSource::Wgsl(SHADOW_PASS_SHADER.into()),
+        source: wgpu::ShaderSource::Wgsl(shadow_pass_shader().into()),
     });
     let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("Operandi see-through shadows"),
@@ -4564,16 +4843,26 @@ fn world_shader(materials: &str) -> String {
     ]
     .iter()
     .fold(fill, |s, (k, v)| s.replace(k, &format!("{v:?}")));
-    fill.replace(
-        "//{display_shading}",
-        &(crate::display_shading::wgsl()
-            + &crate::uv_checker::wgsl()
-            + &crate::gpu_scene::tint_wgsl()
-            + crate::graphics::fill_slim::SLIM_NORMAL_WGSL),
-    )
-    .replace(
-        "//{materials}",
-        &(crate::material_gpu::bindings() + materials),
+    let shader = fill
+        .replace(
+            "//{display_shading}",
+            &(crate::display_shading::wgsl()
+                + &crate::uv_checker::wgsl()
+                + &crate::gpu_scene::tint_wgsl()
+                + crate::graphics::fill_slim::SLIM_NORMAL_WGSL),
+        )
+        .replace(
+            "//{materials}",
+            &(crate::material_gpu::bindings() + materials),
+        )
+        .replace(
+            "//{instance}",
+            crate::graphics::instance_draw::INSTANCE_WGSL,
+        );
+    // Instancer copies drawn by instancing (instance_draw.rs).
+    crate::graphics::instance_draw::with_instanced_entries(
+        &shader,
+        &["vs_fill", "vs_fill_slim", "vs_edge", "vs_pull"],
     )
 }
 #[cfg(test)]
@@ -4616,15 +4905,18 @@ struct Shadow { light: mat4x4<f32>, key: vec4<f32>, params: vec4<f32> };
 // its selection highlight, z = mesh wire (the wire fade applies), w = how
 // much of sel_fill covers the polygon's own colour; sel_fill and sel_wire
 // are those colours.
-struct Placement { m: mat4x4<f32>, n: mat4x4<f32>, local: mat4x4<f32>, ln: mat4x4<f32>, sel: vec4<f32>, sel_fill: vec4<f32>, sel_wire: vec4<f32> };
+struct Placement { m: mat4x4<f32>, n: mat4x4<f32>, local: mat4x4<f32>, ln: mat4x4<f32>, sel: vec4<f32>, sel_fill: vec4<f32>, sel_wire: vec4<f32>, diffuse_slot: u32 };
 @group(3) @binding(0) var<uniform> place: Placement;
+//{instance}
 //{materials}
 // Viewport transparency (gpu.rs CLEAR_BINDING): per material instance,
 // (Transparent Color as a tint, how much shows through); row 0 opaque.
 @group(2) @binding({clear_binding}) var<storage, read> op_clear: array<vec4<f32>>;
 // The view as it was before see-through surfaces drew (BehindGpu).
 @group(2) @binding({behind_binding}) var op_behind: texture_2d<f32>;
-fn placed(p: vec3<f32>) -> vec3<f32> { return (place.m * vec4<f32>(p, 1.0)).xyz; }
+// An Instancer copy drawn by instancing goes through its own matrix
+// first (instance_draw.rs; the identity otherwise).
+fn placed(p: vec3<f32>) -> vec3<f32> { return (place.m * (inst_m * vec4<f32>(p, 1.0))).xyz; }
 // 1 lit, 0 in shadow: a 3×3 filtered lookup.
 fn visibility(p: vec3<f32>, n: vec3<f32>) -> f32 {
   if (sh.key.w < 0.5) { return 1.0; }
@@ -4661,6 +4953,12 @@ struct FillOut {
   // and the shading speckled (Knut, 12-05). Near the eye this is small,
   // so its float steps are fine.
   @location(9) rel: vec3<f32>,
+  // An Instancer copy drawn by instancing: the rows of its matrix
+  // (instance_draw.rs), so material programs read their normals in the
+  // copy's own space. All zero from shaders that don't set them.
+  @location(10) @interpolate(flat) inst_r0: vec4<f32>,
+  @location(11) @interpolate(flat) inst_r1: vec4<f32>,
+  @location(12) @interpolate(flat) inst_r2: vec4<f32>,
 };
 // Where an edge running behind the near clip is cut, as a multiple of the
 // near distance (camera.rs NEAR_KEEP).
@@ -4748,7 +5046,7 @@ fn displaced(p0: vec3<f32>, n: vec3<f32>, c: vec4<f32>, uv: vec2<f32>, program: 
   let code = ins.w >> 1u;
   if (code == 0u) { return p0; }
   let local = (place.local * vec4<f32>(p0, 1.0)).xyz;
-  let ln = normalize((place.ln * vec4<f32>(normalize(n), 0.0)).xyz);
+  let ln = normalize((transpose(inst_m) * place.ln * vec4<f32>(normalize(n), 0.0)).xyz);
   let s = OpSp(local, uv, ln, c.rgb, 0.0);
   let l = op_list(code, s, s, s, ins.z + {surface_rows}u);
   if (l[{displaced}].x < 0.5) { return p0; }
@@ -4763,8 +5061,9 @@ fn fill_vertex(p0: vec3<f32>, n: vec3<f32>, c: vec4<f32>, m: vec4<f32>, uv: vec2
   let p = displaced(p0, n, c, uv, program);
   let w = placed(p);
   var out: FillOut; out.position = project(w); out.color = c; out.world = w; out.rel = eye_relative(w);
-  out.normal = (place.n * vec4<f32>(n, 0.0)).xyz; out.map = m;
+  out.normal = (place.n * inst_n * vec4<f32>(n, 0.0)).xyz; out.map = m;
   out.local = (place.local * vec4<f32>(p, 1.0)).xyz; out.uv = uv; out.program = program;
+  let inst_t = transpose(inst_m); out.inst_r0 = inst_t[0]; out.inst_r1 = inst_t[1]; out.inst_r2 = inst_t[2];
   // A whole selected item: every polygon in the selection fill, marked as
   // a highlight, without its material program (gpu_scene.rs Source::base).
   if (place.sel.x > 0.5) { out.color = mix(c, place.sel_fill, place.sel.w); out.map = vec4<f32>(m.rgb, 0.0); out.program = 0u; }
@@ -4796,7 +5095,10 @@ fn op_points(in: FillOut, flat: vec3<f32>, dlx: vec3<f32>, dly: vec3<f32>, dux: 
     if (dot(s, flat) < 0.0) { s = -s; }
     sn = s;
   }
-  let ln = (place.ln * vec4<f32>(sn, 0.0)).xyz;
+  var ln = (place.ln * vec4<f32>(sn, 0.0)).xyz;
+  if (dot(in.inst_r0, in.inst_r0) > 0.0) {
+    ln = (mat4x4<f32>(in.inst_r0, in.inst_r1, in.inst_r2, vec4<f32>(0.0, 0.0, 0.0, 1.0)) * vec4<f32>(ln, 0.0)).xyz;
+  }
   // Incidence (degrees): 0 facing the eye, 90 edge-on, as the renderer.
   let to_eye = to_eye_of(in.rel);
   let inc = degrees(acos(clamp(dot(sn, to_eye), 0.0, 1.0)));
@@ -5061,11 +5363,11 @@ fn edge_topo_main(a: vec3<f32>, b: vec3<f32>, q: vec4<u32>, c_in: vec4<f32>, s1:
     var any = false;
     if (dot(s1.xyz, s1.xyz) >= 0.25) {
       any = true;
-      front = front || dot((place.n * vec4<f32>(s1.xyz, 0.0)).xyz, to_eye) > 0.0;
+      front = front || dot((place.n * inst_n * vec4<f32>(s1.xyz, 0.0)).xyz, to_eye) > 0.0;
     }
     if (dot(s2.xyz, s2.xyz) >= 0.25) {
       any = true;
-      front = front || dot((place.n * vec4<f32>(s2.xyz, 0.0)).xyz, to_eye) > 0.0;
+      front = front || dot((place.n * inst_n * vec4<f32>(s2.xyz, 0.0)).xyz, to_eye) > 0.0;
     }
     if (any && !front) { out.color = vec4<f32>(look.inactive.rgb, out.color.a); }
   }
@@ -5091,8 +5393,8 @@ fn edge_out(a: vec3<f32>, b: vec3<f32>, k: vec3<f32>, c: vec4<f32>) -> Out {
 // big meshes send only them (gpu_scene.rs `WireCull`).
 fn kept(a: vec3<f32>, b: vec3<f32>, s1: vec4<f32>, s2: vec4<f32>) -> bool {
   if (s1.w > 0.5 || dot(s1.xyz, s1.xyz) < 0.25 || dot(s2.xyz, s2.xyz) < 0.25) { return true; }
-  let n1 = normalize((place.n * vec4<f32>(s1.xyz, 0.0)).xyz);
-  let n2 = normalize((place.n * vec4<f32>(s2.xyz, 0.0)).xyz);
+  let n1 = normalize((place.n * inst_n * vec4<f32>(s1.xyz, 0.0)).xyz);
+  let n2 = normalize((place.n * inst_n * vec4<f32>(s2.xyz, 0.0)).xyz);
   return dot(n1, n2) < look.wire_fade.w;
 }
 // `fades`: Fade Wireframe on Small Polygons applies (gpu.rs WIRE_FADE_*):
@@ -5206,17 +5508,26 @@ pub(crate) fn resident_pipeline(
 ) -> wgpu::RenderPipeline {
     let (device, layout, shader, samples) =
         (parts.device, parts.layout, parts.shader, parts.samples);
-    let buffer = [wgpu::VertexBufferLayout {
+    // An `_inst` entry draws Instancer copies by instancing: their list
+    // follows (instance_draw.rs). Otherwise it is its plain entry's twin.
+    let instanced = entry.ends_with("_inst");
+    let plain = entry.trim_end_matches("_inst");
+    let buffer = wgpu::VertexBufferLayout {
         array_stride: stride,
         // A giant mesh's wire: one record per stroke, six corners
         // an instance (`vs_stroke*`).
-        step_mode: if entry.starts_with("vs_stroke") {
+        step_mode: if plain.starts_with("vs_stroke") {
             wgpu::VertexStepMode::Instance
         } else {
             wgpu::VertexStepMode::Vertex
         },
         attributes,
-    }];
+    };
+    let buffers: Vec<wgpu::VertexBufferLayout<'_>> = (!attributes.is_empty())
+        .then_some(buffer)
+        .into_iter()
+        .chain(instanced.then_some(crate::graphics::instance_draw::INSTANCE_LAYOUT))
+        .collect();
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("Operandi resident mesh"),
         layout: Some(layout),
@@ -5224,11 +5535,11 @@ pub(crate) fn resident_pipeline(
             module: shader,
             entry_point: Some(entry),
             compilation_options: Default::default(),
-            buffers: if attributes.is_empty() { &[] } else { &buffer },
+            buffers: &buffers,
         },
         fragment: Some(wgpu::FragmentState {
             module: shader,
-            entry_point: Some(match entry {
+            entry_point: Some(match plain {
                 "vs_dot" if xray => "fs_dot_xray",
                 "vs_dot" => "fs_dot",
                 "vs_fill" => "fs_fill",
@@ -5238,7 +5549,7 @@ pub(crate) fn resident_pipeline(
             targets: &[Some(wgpu::ColorTargetState {
                 format: wgpu::TextureFormat::Rgba8Unorm,
                 // The overlay's opacity blends the wire over the fill.
-                blend: (matches!(entry, "vs_edge" | "vs_stroke" | "vs_pull") || xray || always)
+                blend: (matches!(plain, "vs_edge" | "vs_stroke" | "vs_pull") || xray || always)
                     .then_some(wgpu::BlendState::ALPHA_BLENDING),
                 write_mask: wgpu::ColorWrites::ALL,
             })],
@@ -5456,7 +5767,9 @@ fn world_pipelines(
     let mask = |entry, buffer| {
         crate::item_outline_gpu::mask_pipelines(device, &layout, samples, &shader, entry, &[buffer])
     };
+    let instanced = instanced_pipelines(&parts, &edge_attributes);
     WorldPipelines {
+        instanced,
         camera_layout,
         look_layout,
         fill,
@@ -5485,6 +5798,39 @@ fn world_pipelines(
             outline_mask: mask("vs_fill_slim", SLIM_FILL),
         },
         layout,
+    }
+}
+
+fn instanced_pipelines(
+    parts: &PipelineParts<'_>,
+    edge_attributes: &[wgpu::VertexAttribute],
+) -> InstancedPipelines {
+    InstancedPipelines {
+        fill: fill_pipeline_with(
+            parts.device,
+            parts.layout,
+            parts.samples,
+            parts.shader,
+            "vs_fill_inst",
+            &[FULL_FILL, crate::graphics::instance_draw::INSTANCE_LAYOUT],
+        ),
+        slim_fill: fill_pipeline_with(
+            parts.device,
+            parts.layout,
+            parts.samples,
+            parts.shader,
+            "vs_fill_slim_inst",
+            &[SLIM_FILL, crate::graphics::instance_draw::INSTANCE_LAYOUT],
+        ),
+        edges: resident_pipeline(
+            parts,
+            "vs_edge_inst",
+            (EDGE_STRIDE, edge_attributes),
+            false,
+            false,
+            false,
+            false,
+        ),
     }
 }
 
@@ -5607,6 +5953,24 @@ fn fill_pipeline(
 ) -> wgpu::RenderPipeline {
     fill_pipeline_for(device, layout, samples, shader, ("vs_fill", FULL_FILL))
 }
+/// `fill_pipeline` for Instancer copies drawn by instancing
+/// (instance_draw.rs).
+fn fill_inst_pipeline(
+    device: &wgpu::Device,
+    layout: &wgpu::PipelineLayout,
+    samples: u32,
+    shader: &wgpu::ShaderModule,
+) -> wgpu::RenderPipeline {
+    let copies = crate::graphics::instance_draw::INSTANCE_LAYOUT;
+    fill_pipeline_with(
+        device,
+        layout,
+        samples,
+        shader,
+        "vs_fill_inst",
+        &[FULL_FILL, copies],
+    )
+}
 /// `fill_pipeline` for corners laid out as `buffer`, read by `entry`.
 fn fill_pipeline_for(
     device: &wgpu::Device,
@@ -5615,6 +5979,18 @@ fn fill_pipeline_for(
     shader: &wgpu::ShaderModule,
     (entry, buffer): (&str, wgpu::VertexBufferLayout<'_>),
 ) -> wgpu::RenderPipeline {
+    fill_pipeline_with(device, layout, samples, shader, entry, &[buffer])
+}
+/// `fill_pipeline_for` with vertex lists `buffers` (an instanced fill
+/// adds its copies' list, instance_draw.rs).
+fn fill_pipeline_with(
+    device: &wgpu::Device,
+    layout: &wgpu::PipelineLayout,
+    samples: u32,
+    shader: &wgpu::ShaderModule,
+    entry: &str,
+    buffers: &[wgpu::VertexBufferLayout<'_>],
+) -> wgpu::RenderPipeline {
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("Operandi resident fill"),
         layout: Some(layout),
@@ -5622,7 +5998,7 @@ fn fill_pipeline_for(
             module: shader,
             entry_point: Some(entry),
             compilation_options: Default::default(),
-            buffers: &[buffer],
+            buffers,
         },
         fragment: Some(wgpu::FragmentState {
             module: shader,
@@ -5908,6 +6284,7 @@ impl ViewportGpu {
                 source: wgpu::ShaderSource::Wgsl(source.into()),
             });
             Some(crate::material_gpu::FillSet {
+                fill_inst: fill_inst_pipeline(device, layout, samples, &shader),
                 fill: fill_pipeline(device, layout, samples, &shader),
                 glass: glass_pipelines(device, layout, samples, &shader),
             })
@@ -5932,6 +6309,7 @@ impl ViewportGpu {
                             source: wgpu::ShaderSource::Wgsl(source.into()),
                         });
                         Some(crate::material_gpu::FillSet {
+                            fill_inst: fill_inst_pipeline(&device, &layout, samples, &shader),
                             fill: fill_pipeline(&device, &layout, samples, &shader),
                             glass: glass_pipelines(&device, &layout, samples, &shader),
                         })
@@ -6000,7 +6378,19 @@ struct WorldPipelines {
     glass: [wgpu::RenderPipeline; GLASS_PASSES],
     outline_mask: [wgpu::RenderPipeline; 2],
     slim: SlimPipelines,
+    /// Instancer copies drawn by instancing (instance_draw.rs).
+    instanced: InstancedPipelines,
     layout: wgpu::PipelineLayout,
+}
+/// The pipelines that draw an Instancer batch's copies in one call each
+/// (instance_draw.rs): its full or slim fill and its six-corner wire. A
+/// wire kept per stroke draws with the pull pipelines' `plain_inst`, the
+/// shadow pass with `shadow_pass[2]` and `[3]`, image layers with
+/// `FillSet::fill_inst`.
+struct InstancedPipelines {
+    fill: wgpu::RenderPipeline,
+    slim_fill: wgpu::RenderPipeline,
+    edges: wgpu::RenderPipeline,
 }
 /// The resident shader's pipelines for slim fills (fill_slim.rs): from
 /// the plain shader only, as a slim corner has no material program. Glass
@@ -6435,7 +6825,7 @@ mod tests {
     #[test]
     fn shadow_pass_shader_validates() {
         use egui_wgpu::wgpu::naga;
-        let module = naga::front::wgsl::parse_str(super::SHADOW_PASS_SHADER).unwrap();
+        let module = naga::front::wgsl::parse_str(&super::shadow_pass_shader()).unwrap();
         naga::valid::Validator::new(
             naga::valid::ValidationFlags::all(),
             naga::valid::Capabilities::empty(),

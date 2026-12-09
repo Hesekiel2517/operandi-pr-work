@@ -329,3 +329,10 @@ Undo, redo and reopen the saved scene to check the same shape.
 6. Rename a Mesh Stack row through its menu and a selection row by
    double-click. Repeat a name to check the suffix, press Escape to
    cancel a rename, then save and reopen. Type should still be visible.
+
+## Selection Group properties
+
+- Put Select by Pattern inside a Selection Group under Polygon Bevel.
+  Click Select by Pattern. The child and group are both highlighted.
+  Under Group Row, change Blend Mode and Convert From. Each field keeps
+  its chosen value when you leave and return to the tab.

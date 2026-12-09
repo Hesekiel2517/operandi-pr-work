@@ -204,6 +204,7 @@ impl Editor {
                 placed_centre: None,
                 main_axis: None,
                 preview_error: None,
+                point_copy_drag: false,
                 pivots: Default::default(),
             })
         };
@@ -603,6 +604,7 @@ impl Editor {
                 params: p,
                 applied: false,
                 preview_error: None,
+                point_copy_drag: false,
                 pivots: Default::default(),
                 action_frame: Some(self.pivot_request(&self.scene, Tool::Extrude).frame()?),
                 placed_centre: None,
@@ -611,6 +613,28 @@ impl Editor {
         }
         Ok(())
     }
+    fn i2_restore_armed_tool(
+        &mut self,
+        base: StageImage,
+        params: Parameters,
+        frame: Option<ActionFrame>,
+    ) {
+        self.session.live = Some(Live {
+            tool: Tool::Extrude,
+            base: base.scene,
+            identity_base: Some(base.identities),
+            identity_preview: None,
+            params,
+            applied: false,
+            preview_error: None,
+            point_copy_drag: false,
+            pivots: Default::default(),
+            action_frame: frame,
+            placed_centre: None,
+            main_axis: None,
+        });
+    }
+
     /// Returns false only when the existing command owner must handle the route.
     pub(crate) fn i2_dispatch(
         &mut self,
@@ -667,19 +691,7 @@ impl Editor {
                 Command::Cancel => {
                     let s = self.i2.selected.take().unwrap();
                     self.i2_restore(&s, 0)?;
-                    self.session.live = Some(Live {
-                        tool: Tool::Extrude,
-                        base: s.base.scene,
-                        identity_base: Some(s.base.identities),
-                        identity_preview: None,
-                        params: s.armed_params,
-                        applied: false,
-                        preview_error: None,
-                        pivots: Default::default(),
-                        action_frame: s.frame,
-                        placed_centre: None,
-                        main_axis: None,
-                    });
+                    self.i2_restore_armed_tool(s.base, s.armed_params, s.frame);
                     self.i2.selected = if s.ever_parked {
                         None
                     } else {

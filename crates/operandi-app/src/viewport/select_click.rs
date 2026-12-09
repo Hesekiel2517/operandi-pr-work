@@ -226,11 +226,34 @@ impl Operandi {
     }
     /// Picks at `p` and applies the click; true when it hit a component.
     pub(crate) fn select_at(&mut self, p: Pos2, r: Rect, mods: Modifiers) -> bool {
+        self.click_at(None, p, r, mods)
+    }
+    /// `select_at` for a click in a view: it also keeps the Instancer copy
+    /// it hit for the Picked Copies rows (in `ctx`'s memory).
+    pub(crate) fn click_at(
+        &mut self,
+        ctx: Option<&egui::Context>,
+        p: Pos2,
+        r: Rect,
+        mods: Modifiers,
+    ) -> bool {
+        let mut copy_hit = None;
         let hit = self.pick_component(p, r).or_else(|| {
-            self.pick_replica_copy(p, r)
+            copy_hit = self.pick_replica_copy(p, r);
+            copy_hit
+                .map(|(rep, _)| rep)
                 .or_else(|| self.pick_reference_member(p, r))
                 .map(|rep| (rep, Component::Item))
         });
+        if let Some(ctx) = ctx {
+            let copy = copy_hit.and_then(|(rep, i)| i.map(|i| (rep, i)));
+            crate::items::replicator_ui::remember_picked_copy(
+                ctx,
+                self.scenes.active_tab().id,
+                copy,
+                mods.shift,
+            );
+        }
         let how = ClickHow::from_keys(mods.shift, mods.ctrl);
         // Only a plain click on nothing needs to know what it missed.
         let over_skipped_mesh =

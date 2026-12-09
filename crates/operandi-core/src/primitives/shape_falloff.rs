@@ -1,16 +1,17 @@
 //! Falloffs on primitives (GitHub #15, Steve Hill's idea; Jason's go on the
 //! revised proposal, 2026-11-25). The global falloff (Linear, Radial,
 //! Cylinder, Noise) weights a primitive's points while it is made, and the
-//! Falloff section says what the weight drives: each ring is scaled, moved
-//! and turned in full at weight 1. Sampled once per ring on the spine, rings
-//! stay round; sampled per point, a Noise or Radial falloff dents them.
+//! weight profiles the radius (#863): zero weight gives the configured
+//! zero-weight scale, and full weight keeps the original radius. Offset
+//! and Twist reach their full values at weight 1. Sampled once per ring on
+//! the spine, rings stay round; sampled per point, the falloff can dent them.
 //! Follow Falloff spacing moves the Segment rings to where the weight
 //! changes fastest, so Segments shape the profile.
 //!
 //! It runs inside the shapes' one generator (primitive_shapes.rs), after the
 //! plain shape is built, so the tools' previews, Drop, undo and the
-//! primitive MeshOps give the same mesh. A MeshOp keeps its own copy of the
-//! falloff layers ([`ShapeWeights`]): the tool falloff isn't scene data.
+//! primitive MeshOps give the same mesh. A MeshOp reads its linked falloffs
+//! from the scene; the direct tool reads its active falloff layers.
 use crate::falloff::PointInputs;
 use crate::{ActiveFalloff, Falloff, Mesh, MixMode, Result};
 use glam::{DQuat, DVec3};
@@ -55,13 +56,11 @@ impl FalloffSpacing {
     }
 }
 
-/// What the weight drives: the Falloff section's values. Scale starts at
-/// 50% so turning a falloff on visibly tapers the shape (Jason's QA,
-/// 2026-11-25: neutral defaults looked like no effect). With Falloff None
-/// nothing changes.
+/// What the weight drives: the Falloff section's values. The default scale
+/// of 0% makes the radius follow the weight directly.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ShapeFalloff {
-    /// The rings' size at weight 1 (1.0 = 100%, unchanged).
+    /// The fraction of each ring's original radius at weight 0.
     pub scale: f64,
     /// How far the rings move at weight 1, metres.
     pub offset: DVec3,
@@ -73,7 +72,7 @@ pub struct ShapeFalloff {
 impl Default for ShapeFalloff {
     fn default() -> Self {
         Self {
-            scale: 0.5,
+            scale: 0.,
             offset: DVec3::ZERO,
             twist: 0.,
             sample: FalloffSample::Spine,
@@ -207,7 +206,7 @@ impl ShapeFalloff {
             let w = if w.is_finite() { w } else { 0. };
             let across = *v - on_spine;
             let turn = DQuat::from_axis_angle(spine, (self.twist * w).to_radians());
-            let size = (1. + (self.scale - 1.) * w).max(0.);
+            let size = (w + self.scale * (1. - w)).max(0.);
             *v = on_spine + turn * (across * size) + self.offset * w;
         }
         // A ring scaled to 0 leaves zero-area polygons: keep them as
@@ -312,7 +311,8 @@ mod tests {
     #[test]
     fn the_defaults_taper_visibly() {
         let mesh = shaped(ShapeFalloff::default(), tall_cylinder(4), &ramp());
-        assert!((radius_at(&mesh, 0.75) - 0.25).abs() < 1e-9);
+        assert!((radius_at(&mesh, 0.75) - 0.5).abs() < 1e-9);
+        assert!(radius_at(&mesh, -0.75) < 1e-9);
     }
 
     #[test]
@@ -322,12 +322,9 @@ mod tests {
             ..Default::default()
         };
         let mesh = shaped(f, tall_cylinder(4), &ramp());
-        assert!(
-            (radius_at(&mesh, -0.75) - 0.5).abs() < 1e-9,
-            "base unchanged"
-        );
+        assert!((radius_at(&mesh, -0.75) - 0.25).abs() < 1e-9, "base at 50%");
         assert!((radius_at(&mesh, 0.) - 0.375).abs() < 1e-9, "half way");
-        assert!((radius_at(&mesh, 0.75) - 0.25).abs() < 1e-9, "top at 50%");
+        assert!((radius_at(&mesh, 0.75) - 0.5).abs() < 1e-9, "top unchanged");
     }
 
     #[test]
@@ -384,8 +381,8 @@ mod tests {
         let a = shaped(even, tall_cylinder(8), &weights);
         let b = shaped(follow, tall_cylinder(8), &weights);
         assert!(rings_above_zero(&b) > rings_above_zero(&a));
-        assert!((radius_at(&b, -0.75) - 0.5).abs() < 1e-9, "ends stay");
-        assert!((radius_at(&b, 0.75) - 0.1).abs() < 1e-9);
+        assert!((radius_at(&b, -0.75) - 0.1).abs() < 1e-9, "ends stay");
+        assert!((radius_at(&b, 0.75) - 0.5).abs() < 1e-9);
     }
 
     #[test]
@@ -438,7 +435,7 @@ mod tests {
             ..Default::default()
         };
         let mesh = shaped(f, tall_cylinder(3), &ramp());
-        assert!(radius_at(&mesh, 0.75) < 1e-12);
+        assert!(radius_at(&mesh, -0.75) < 1e-12);
         assert!(!mesh.attributes.degenerate_faces.is_empty());
     }
 

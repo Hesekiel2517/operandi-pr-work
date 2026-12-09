@@ -548,6 +548,29 @@ fn operation_names_suffix_clashes_and_shared_selection_keeps_its_type() {
         assert!(run_line(&mut e, line).unwrap().is_err());
     }
     assert_eq!(e.scene, before);
+
+    let bytes = persistence::encode(&e.scene).unwrap();
+    let mut doc: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(doc["version"], 100);
+    assert_eq!(persistence::decode(&bytes).unwrap(), e.scene);
+
+    // The parity branch wrote the same stack fields at version 97.
+    doc["version"] = json!(97);
+    assert_eq!(
+        persistence::decode(&serde_json::to_vec(&doc).unwrap()).unwrap(),
+        e.scene
+    );
+    doc["version"] = json!(96);
+    assert!(persistence::decode(&serde_json::to_vec(&doc).unwrap()).is_err());
+
+    e.dispatch(Command::AddItem(
+        operandi_core::item_list::AddItemKind::SurfaceGenerator,
+    ))
+    .unwrap();
+    let bytes = persistence::encode(&e.scene).unwrap();
+    let doc: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(doc["version"], 100);
+    assert_eq!(persistence::decode(&bytes).unwrap(), e.scene);
 }
 
 #[test]

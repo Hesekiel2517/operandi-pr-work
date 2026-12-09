@@ -18,8 +18,12 @@ drag), mesh instances and Replicators.
   makes.
 - `mesh_instance.rs`: an item whose `instance_of` names a mesh item and
   shares its storage.
-- `replicator.rs`: copies of a prototype on a point cloud without one item
-  per copy.
+- `replicator.rs`: virtual copies of a prototype and the shared viewport
+  and render expansion path.
+- `generator.rs`, `push_apart.rs`: generated point sources and overlap
+  removal before placement.
+- `instance_override.rs`, `instancer_commands.rs`: per-copy edits, Detach
+  Selected and the headless command arguments.
 - `best_fit.rs`, `merge_instance.rs`: Convert to Instancer support and
   Merge Instance.
 - `radial.rs`: analytic face primitives used by the radial tools.

@@ -27,6 +27,18 @@ fn group_links(scene: &operandi_core::Scene, id: u64) -> Option<&[SelLink]> {
     }
 }
 
+fn contains_group(scene: &operandi_core::Scene, root: u64, group: u64) -> bool {
+    if root == group {
+        return true;
+    }
+    if group_links(scene, root).is_none() {
+        return false;
+    }
+    let mut reached = std::collections::BTreeSet::new();
+    scene.selection_items.reach(root, &mut reached);
+    reached.contains(&group)
+}
+
 impl Operandi {
     /// The rows inside group `id` under op `r` at `depth`, when it is an
     /// open group (MSS-82): its rows top to bottom, each open group's own
@@ -36,6 +48,7 @@ impl Operandi {
         r: OpRef,
         id: u64,
         depth: usize,
+        selected: Option<(u64, usize)>,
         rows: &mut Vec<TreeRow<OpKey>>,
     ) {
         let scene = &self.editor.scene;
@@ -46,20 +59,19 @@ impl Operandi {
         if self.mesh_stack_toggled.closed_groups.contains(&id) || depth > MAX_GROUP_DEPTH + 2 {
             return;
         }
-        let op_picked = self.editor.meshop_row
-            == Some(OpRow {
-                item: r.item,
-                op: Some(r.op),
-            });
         for (n, link) in links.iter().enumerate().rev() {
             let name = scene
                 .selection_items
                 .get(link.item)
                 .map_or_else(|| "(missing selection)".to_owned(), |i| i.name.clone());
-            let picked = op_picked && self.mesh_stack_toggled.group_row == Some((id, n));
+            let picked = selected == Some((id, n));
+            let child_selected =
+                selected.filter(|&(group, _)| contains_group(scene, link.item, group));
             let key = OpKey::GroupSel(r.item, r.op, id, n);
-            rows.push(self.link_row(key, depth, name, link, picked));
-            self.group_rows(r, link.item, depth + 1, rows);
+            let mut row = self.link_row(key, depth, name, link, picked);
+            row.ancestor_highlight = !picked && child_selected.is_some();
+            rows.push(row);
+            self.group_rows(r, link.item, depth + 1, child_selected, rows);
         }
         let mut add = TreeRow::new(
             OpKey::AddGroupSel(r.item, r.op, id),
@@ -89,13 +101,11 @@ impl Operandi {
     /// Selects op `op` and row `n` of group `group`, on the tab of the
     /// op's row that holds the group.
     pub(crate) fn pick_group_row(&mut self, op: OpRef, group: u64, n: usize) {
-        let items = &self.editor.scene.selection_items;
+        let scene = &self.editor.scene;
         let top = self.stack_op_selection(op).and_then(|links| {
-            links.iter().position(|l| {
-                let mut reached = std::collections::BTreeSet::new();
-                items.reach(l.item, &mut reached);
-                reached.contains(&group)
-            })
+            links
+                .iter()
+                .position(|l| contains_group(scene, l.item, group))
         });
         let Some(top) = top else {
             return;
@@ -253,9 +263,7 @@ impl Operandi {
         let Some((group, n)) = self.mesh_stack_toggled.group_row else {
             return;
         };
-        let mut reached = std::collections::BTreeSet::new();
-        self.editor.scene.selection_items.reach(top, &mut reached);
-        if !reached.contains(&group) {
+        if !contains_group(&self.editor.scene, top, group) {
             return;
         }
         let Some(current) = self.group_row_view(group, n) else {
@@ -282,8 +290,12 @@ impl Operandi {
         rows::scope(ui, "mesh-op-group-row", |ui| {
             rows::section(ui, "Group Row", false, |ui| {
                 rows::value(ui, "Type", current.kind.label());
-                crate::mesh_stack_selection_ui::row_settings(ui, &mut next);
-                crate::mesh_stack_selection_ui::selection_space_row(ui, &mut next);
+                // UIC-113: the parent and child show the same field labels.
+                // Give the child settings their own popup IDs.
+                ui.push_id((op.item, op.op, group, n), |ui| {
+                    crate::mesh_stack_selection_ui::row_settings(ui, &mut next);
+                    crate::mesh_stack_selection_ui::selection_space_row(ui, &mut next);
+                });
                 crate::mesh_stack_ui::selop_kind_rows(
                     ui,
                     &mut next.kind,
