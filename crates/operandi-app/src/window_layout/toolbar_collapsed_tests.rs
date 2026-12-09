@@ -71,8 +71,9 @@ fn collapsed_is_only_the_strip_and_the_view_starts_after_it() {
     let create = a.toolbox_rects["Category Create"];
     assert!(tools.contains_rect(create), "{create:?} in {tools:?}");
     assert!(!view.intersects(create), "off the view");
-    // From the column's top, an inset below it.
-    let header = tools.top();
+    // Below the views' header row, an inset lower (TMB-08; the
+    // maintainer, 2026-12-09).
+    let header = view.top() + crate::viewport_buttons::HEADER_CLEARANCE;
     let inset = crate::toolbox::DOCK_PANEL_INSET;
     assert!(
         (create.top() - (header + inset)).abs() < 1.5,
@@ -1030,4 +1031,29 @@ fn cut_text_is_added_to_a_tooltip_that_does_not_name_it() {
             assert_eq!(crate::ui_text::with_cut_text(&r, "Picks"), "Picks");
         });
     });
+}
+
+#[test]
+fn the_top_tab_lines_up_with_the_top_of_its_pop_out_s_first_header() {
+    // The maintainer, 2026-12-09 (TMB-08): in its own column the strip
+    // starts below the views' header row, so the Create tab's top is
+    // level with the top of the pop-out's first group header
+    // (Primitives), just under the view's Perspective row; the corner
+    // beside that row stays empty.
+    let (mut a, ctx) = collapsed();
+    assert!(a.toolbar.collapsed_column, "the default Collapsed layout");
+    let create = a.toolbox_rects["Category Create"];
+    hover(&mut a, &ctx, create.center());
+    idle(&mut a, &ctx);
+    assert_eq!(a.toolbar.flyout, Some(Category::Create));
+    let list = a.toolbox_rects["Collapsed flyout tools"];
+    let view = leaf(&a, Pane::Viewport(a.active_view));
+    assert!(
+        (create.top() - list.top()).abs() < 1.,
+        "Create {create:?} vs the pop-out's first header {list:?}"
+    );
+    assert!(
+        create.top() >= view.top() + crate::viewport_buttons::HEADER_HEIGHT,
+        "below the view's header row: {create:?} vs {view:?}"
+    );
 }
