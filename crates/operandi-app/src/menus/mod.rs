@@ -15,6 +15,9 @@ pub(crate) mod native_menu;
 #[cfg(test)]
 pub(crate) mod pie_engine_tests;
 pub(crate) mod pie_forms;
+pub(crate) mod pie_inactive;
+#[cfg(test)]
+pub(crate) mod pie_inactive_tests;
 pub(crate) mod pie_menu;
 #[cfg(test)]
 pub(crate) mod pie_menu_tests;

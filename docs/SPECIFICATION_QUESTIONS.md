@@ -11240,3 +11240,7 @@ The menu provisionally runs Flip U, Rotate Polygons and Mirror about U = 0.5.
 
 - **ABC-Q-TREE** Alembic import builds items from the transform hierarchy. A node holding one mesh and no other inheriting node becomes one mesh item named after the node. Identity groups stay as Group Locators. Nodes that ignore their parent become top-level items. Shear is kept. A flattened axis uses a 1e-6 scale. Open: face sets as material tags, cameras, hierarchy on export, and separately editable rotation/scale pivots (first-sample placement kept, node origin editable). *Decided (Jason, 2026-12-09): merged items keep the node's name; no name-joining option for now.*
 - **ABC-Q-PIVOTS** A node origin becomes the item center. For files with separate rotation and scale pivot operations, import preserves their first-sample placement. Should import also expose those pivots for editing, and how should distinct pivots map to Operandi's single item pivot?
+
+## Inactive Meshes pie (Ctrl+6, 2026-12-09, provisional)
+
+- **PIE-INACTIVE-Q1** Ctrl+6 opens a pie for the view's inactive meshes: Invisible (N), Wireframe (E), Flat Shaded (SE), Show Weightmaps (S), Same as Active (W). Provisional: Flat Shaded draws with the Solid style (flat, unlit); Wireframe and Flat Shaded turn Make Inactive Invisible and Inactive Same As Active off so the pick shows; Invisible and Same as Active are independent toggles. Open: should the style slots restore the previous state when picked again, and does Flat Shaded mean Solid or lit Shaded?
