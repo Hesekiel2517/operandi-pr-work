@@ -64,11 +64,9 @@ impl Operandi {
         // selected row while selecting on it (MSS-31). A Static Mesh has
         // no points or edges to show (HS-13), and reading them would open
         // its packed form every frame.
-        for item in display_scene
-            .items
-            .iter()
-            .filter(|i| shown_active.contains(&i.id) && !i.is_static_mesh())
-        {
+        for item in display_scene.items.iter().filter(|i| {
+            shown_active.contains(&i.id) && !i.is_static_mesh() && !self.gpu_memory.unloaded(i.id)
+        }) {
             self.draw_loose_points(frame, item, hovered_component);
             self.draw_hovered_edge(frame, item, hovered_component);
             if display_scene.selection.mode == Mode::Edge {

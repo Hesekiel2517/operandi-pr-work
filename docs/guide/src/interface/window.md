@@ -313,7 +313,10 @@ When meshes exceed the graphics card's memory budget, **Preferences > Display >
 Items Over Card Memory** controls how they appear. **Show as Boxes** draws
 each item's bounding box in the view's wireframe colour. **Don't Show** hides
 those items from the viewport. A note such as **39 items hidden: not enough
-card memory** stays until they return. Both choices keep your scene intact.
+card memory** stays until they return. An unloaded mesh has a red open eye
+in the [Items list](../panels/items-list.md). It still appears in final
+renders, Cycles Preview, and rendered viewports. Click the red eye to
+request the mesh again if it fits.
 
 Operandi gives up off-screen meshes first, followed by meshes hidden behind
 surfaces in every view, then small meshes on screen. Within each group the

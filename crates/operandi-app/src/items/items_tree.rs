@@ -747,6 +747,10 @@ impl Operandi {
                     self.run(Command::SelectItem(Some(id)));
                 } else if solo {
                     self.item_solo(id);
+                } else if self.gpu_memory.unloaded(id)
+                    && self.editor.scene.item(id).is_some_and(|item| item.visible)
+                {
+                    self.execute(&format!("operandi.item.gpuUnload item:{id} state:false"));
                 } else {
                     // GV-01..04, 06: any item's eye; Ctrl/Cmd+click is the
                     // same as a plain click. With Auto Hide Child Items on,
@@ -1404,6 +1408,36 @@ struct ItemsHooks<'a> {
 }
 
 impl TreeHooks<ItemKey> for ItemsHooks<'_> {
+    // UIC-138 / UIC-325: card residency adds a gesture and a red open eye.
+    fn toggle_cell(
+        &mut self,
+        ui: &Ui,
+        column: usize,
+        key: ItemKey,
+        hit: &egui::Response,
+        on: bool,
+        dimmed: bool,
+    ) -> bool {
+        let ItemKey::Item(scene, id) = key else {
+            return false;
+        };
+        if column != EYE || scene != self.app.scenes.active_tab().id {
+            return false;
+        }
+        let tip = self.app.gpu_memory.unload_eye_tip(id, on);
+        if on && hit.middle_clicked() && self.app.editor.scene.item(id).is_some_and(|i| i.is_mesh())
+        {
+            let unload = !self.app.gpu_memory.unloaded(id);
+            self.app
+                .execute(&format!("operandi.item.gpuUnload item:{id} state:{unload}"));
+        }
+        if let Some(tip) = tip {
+            theme::list_eye_tinted(ui, hit.rect.shrink(1.), true, dimmed, theme::error());
+            hit.clone().on_hover_text(tip);
+        }
+        tip.is_some()
+    }
+
     fn has_row_menu(&self, key: ItemKey) -> bool {
         !matches!(key, ItemKey::NewScene)
     }

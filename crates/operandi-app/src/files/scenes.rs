@@ -148,6 +148,7 @@ pub(crate) struct SceneState {
     cameras: BTreeMap<u32, Camera>,
     pub(crate) collapsed_items: BTreeSet<u64>,
     pub(crate) scene_collapsed: bool,
+    pub(crate) manual_gpu_unloads: BTreeSet<u64>,
     journaled: Option<Scene>,
     autosave: undo_autosave::Autosave,
     fields: BTreeMap<String, String>,
@@ -210,6 +211,10 @@ impl Operandi {
         swap(&mut self.cameras, &mut s.cameras);
         swap(&mut self.collapsed_items, &mut s.collapsed_items);
         swap(&mut self.scene_collapsed, &mut s.scene_collapsed);
+        swap(
+            &mut self.gpu_memory.manual_unloads,
+            &mut s.manual_gpu_unloads,
+        );
         swap(&mut self.journaled, &mut s.journaled);
         swap(&mut self.autosave, &mut s.autosave);
         swap(&mut self.fields, &mut s.fields);
@@ -299,6 +304,9 @@ impl Operandi {
             let untitled = self.next_untitled();
             self.scenes.add(at, untitled);
             self.switch_scene_now(at);
+        } else {
+            self.gpu_memory.clear_automatic_unloads();
+            self.gpu_memory.manual_unloads.clear();
         }
     }
 
@@ -392,6 +400,7 @@ impl Operandi {
     fn after_scene_change(&mut self) {
         // Caches are keyed by item id, and ids repeat between scenes.
         self.free_scene_caches();
+        self.gpu_memory.clear_automatic_unloads();
         self.editor.revision = self.editor.revision.wrapping_add(1);
         // A new scene's views start where the current ones are.
         for view in self.views.viewports() {
@@ -461,6 +470,8 @@ impl Operandi {
             // next frame's eviction, the last of them would be freed on
             // the UI thread (a minute for 47M polygons on Windows).
             self.free_scene_caches();
+            self.gpu_memory.clear_automatic_unloads();
+            self.gpu_memory.manual_unloads.clear();
             self.initialize_new_document();
             self.editor.revision = self.editor.revision.wrapping_add(1);
             self.scenes.tabs[0].untitled = 1;
