@@ -11187,3 +11187,7 @@ The menu provisionally runs Flip U, Rotate Polygons and Mirror about U = 0.5.
 - **CP-51 (provisional).** After editing a pivot on a rotated item, save and
   reopen through LXO. The explicit commands use the existing native rig pivot.
   LXO round-trip support for the manual workflow is pending #844.
+
+## Alembic import hierarchy (#916, 2026-12-09, provisional)
+
+- **ABC-Q-TREE** Alembic import builds items from the transform hierarchy, as glTF import does. Calls made without the maintainer: a node holding one mesh and no other node becomes one mesh item named after the node; identity grouping nodes are kept as Group Locators; an axis a transform flattens to zero keeps a 1e-6 scale (items refuse zero); face sets, cameras and shear are left out for now. Open: face sets as material tags; cameras; whether export should write the hierarchy too; an import option that names a merged item from both the node and the mesh name (Sylvain, 2026-12-09; on or off by default, how the names join).

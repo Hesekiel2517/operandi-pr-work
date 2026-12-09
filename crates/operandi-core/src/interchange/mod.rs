@@ -539,9 +539,14 @@ pub fn import_watched(path: &Path, usd: &UsdImportOptions, steps: Steps) -> Resu
         "ply" => scaled(ply::read(&bytes, &stem, &mut notes)?, FileUnit::Meters),
         // ufbx has already converted the file to Y-up metres.
         "fbx" => scaled(fbx::read(&bytes, &stem, &mut notes)?, FileUnit::Meters),
-        // The Alembic library reads the file itself; no unit, metres.
-        // Its `N` normals turn with the points, as OBJ `vn` do.
-        "abc" => obj_normals(scaled(abc::read(path, &stem)?, FileUnit::Meters), &options),
+        // Alembic keeps its transform hierarchy (#916, abc.rs): items with
+        // their own transforms, so it builds its own scene. The library
+        // reads the file itself; no unit, metres.
+        "abc" => {
+            drop(bytes);
+            let scene = abc::import(path, &stem, turn, &mut notes, steps)?;
+            return Ok(Imported { scene, notes });
+        }
         // The reader has applied the file's unit and turned it Y-up.
         "3mf" => {
             let mut materials = BTreeMap::new();

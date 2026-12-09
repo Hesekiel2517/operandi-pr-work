@@ -134,9 +134,11 @@ Each mesh holds at most 100 million points and 100 million polygons
   LWO reader, nulls, lights, cameras, parents, pivots, the first motion key
   (ZXY order: LightWave's HPB mirrored), frame rate and range. Provisional:
   LWS-Q01..Q06.
-- Alembic (Ogawa) reads polygon and subdivision meshes at their first
-  sample with transforms baked and `uv` as Texture; it writes one polygon
-  mesh per visible item with UVs. Alembic's clockwise winding is reversed
+- Alembic (Ogawa) reads the transform hierarchy as items with their own
+  transforms (Group Locators for nulls and groups, #916) and polygon and
+  subdivision meshes at their first sample in their own space, `uv` as
+  Texture; it writes one polygon mesh per visible item, world space, with
+  UVs. Alembic's clockwise winding is reversed
   both ways.
 - Materials (Set Material dialog): native scenes and glTF keep the settings.
   glTF writes what the renderer shades with (since stage 1 the Color as
