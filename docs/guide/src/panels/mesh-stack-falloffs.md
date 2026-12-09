@@ -172,6 +172,12 @@ now set the radius at zero weight.
 Scenes saved before falloffs could be stacked open with each falloff
 turned on, not inverted, and blending as it did, so they look the same.
 
+Scenes saved before falloffs followed their mesh item open with each
+falloff's Position, Rotation and Scale changed so it shapes its mesh as it
+did. A falloff that sat on a moved mesh ends up with no transform of its
+own. A falloff shared by meshes in different places matches the first of
+them in the **Items** list.
+
 ## Scripts
 
 - `meshop.falloffAdd type:linear` adds a new falloff to the selected step

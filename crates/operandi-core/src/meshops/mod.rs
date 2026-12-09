@@ -48,6 +48,7 @@ pub(crate) mod meshop_edge_slide;
 pub(crate) mod meshop_edges_to_curves;
 pub(crate) mod meshop_falloff_groups;
 pub(crate) mod meshop_falloff_helpers;
+pub(crate) mod meshop_falloff_item_space;
 pub(crate) mod meshop_flood_weight;
 pub(crate) mod meshop_geodesic_weight;
 pub(crate) mod meshop_group_rows;
