@@ -5,6 +5,12 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
+- Mesh Stacks update live while you drag a falloff, a handle or a value,
+  even when the stack takes longer to run than the pointer moves: each
+  result shows as soon as it is ready and the newest drag step follows.
+  Before, a slow stack only updated on mouse-up (#980). Preferences >
+  Defaults > Mesh Items > Defer Mesh Stacks During Interaction brings
+  back waiting for the mouse-up.
 - Properties presets: Presets, One Tab and All Tabs menus at the top of
   the Properties panel save the settings of the tab on show, or of every
   (or chosen) tab, for the kind of thing selected (mesh, light, camera,

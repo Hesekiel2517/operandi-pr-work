@@ -4101,6 +4101,15 @@ impl eframe::App for Operandi {
             let ctx = ctx.clone();
             std::sync::Arc::new(move || ctx.request_repaint())
         });
+        // #980: a drag lets a slow stack's running evaluation land (live),
+        // or holds every stack until the mouse-up with Defer Mesh Stacks
+        // During Interaction.
+        self.editor
+            .mesh_stack
+            .set_interaction(operandi_core::mesh_stack::Interaction {
+                dragging: ctx.input(|i| i.pointer.any_down()),
+                defer: self.mesh_items_preferences.defer_mesh_stacks,
+            });
         // MSS-32: a selection made on a stack's geometry is cleared once a
         // background result shows its level changed.
         self.editor.settle_stack_selection();
