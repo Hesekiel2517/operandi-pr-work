@@ -226,7 +226,7 @@ library when it starts; the build arranges that for you:
   `scripts/fetch-python.sh`) works without `LD_LIBRARY_PATH`.
 - **macOS:** nothing to do.
 
-To link the same pinned Python the app bundle and CI use (macOS and Linux):
+To link the same pinned Python that the releases and CI use:
 
 ```bash
 scripts/fetch-python.sh
@@ -235,6 +235,10 @@ scripts/fetch-python.sh
 ```bash
 PYO3_CONFIG_FILE="$PWD/development/python/pyo3-config.txt" cargo run --locked -p operandi-app
 ```
+
+In Git Bash on Windows, use
+`PYO3_CONFIG_FILE="$(cygpath -am development/python/pyo3-config.txt)"`
+and put `development/python/python` on PATH for the development run.
 
 To build without Python at all, leave out the default features and name
 the ones you want, for example

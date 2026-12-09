@@ -1227,8 +1227,9 @@ python-build-standalone (BSD-3-Clause build scripts; the interpreter and
 standard library keep CPython's PSF licence and the licences of the
 libraries it links, such as OpenSSL (Apache-2.0), zlib, libffi, SQLite
 (public domain), XZ and bzip2). `scripts/fetch-python.sh` records the exact
-release; its licence files are copied into the bundle's
-`Resources/licenses/python`.
+release. Licence and release information ship in
+`Contents/Resources/licenses/python` on macOS, `licenses/python` on
+Windows, and `usr/share/licenses/operandi/python` in the Linux AppImage.
 
 Unsafe Rust: `operandi-python/src/embed.rs` starts the interpreter with an
 isolated `PyConfig` and uses `PyThreadState_SetAsyncExc` for Stop; each

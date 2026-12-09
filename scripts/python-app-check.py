@@ -14,5 +14,25 @@ for n in names:
         missing.append(f'{n}: {err}')
 import pydoc, operandi
 text = pydoc.render_doc(operandi, renderer=pydoc.plaintext)
+has_help = 'mesh_get' in text and 'undo_group' in text
 print('missing', missing)
-print('help', 'mesh_get' in text and 'undo_group' in text)
+print('help', has_help)
+
+# The headless package check also verifies where the interpreter looked.
+if 'expected_home' in globals():
+    import pathlib
+    import site
+    import sys
+
+    home = pathlib.Path(expected_home).resolve()
+    assert pathlib.Path(sys.prefix).resolve() == home, (
+        f"Python home is {sys.prefix}, expected {home}"
+    )
+    assert not missing, missing
+    assert has_help, "operandi help is incomplete"
+    paths = {pathlib.Path(p).resolve() for p in sys.path}
+    packages = [pathlib.Path(p).resolve() for p in site.getsitepackages([str(home)])]
+    assert any(p.name == 'site-packages' and p.is_dir() and p in paths for p in packages), (
+        "Bundled site-packages is missing from sys.path"
+    )
+    print(f"Bundled Python {sys.version.split()[0]} OK ({home})")

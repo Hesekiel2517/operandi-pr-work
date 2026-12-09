@@ -4327,6 +4327,17 @@ static GLOBAL: files::out_of_memory::Watched<std::alloc::System> =
     files::out_of_memory::Watched(std::alloc::System);
 
 fn main() -> eframe::Result {
+    let args = command_line_words(std::env::args_os().skip(1));
+    if args.first().map(String::as_str) == Some("--check-bundled-python") {
+        match operandi_python::check_bundled() {
+            Ok(output) => print!("{output}"),
+            Err(error) => {
+                eprintln!("Bundled Python check failed: {error}");
+                std::process::exit(1);
+            }
+        }
+        return Ok(());
+    }
     let environment = app_environment::AppEnvironment::capture();
     // Crash files go to <data folder>/crashes (OPERANDI_DEV_DATA for QA apps).
     bug_report::install_panic_hook(environment.paths().crashes());
@@ -4336,7 +4347,6 @@ fn main() -> eframe::Result {
     operandi_core::kit_manifest::set_operandi_version(env!("CARGO_PKG_VERSION"));
     operandi_python::setup_meshops(environment.paths().data_root());
     // Bulk thumbnail re-render (PB-114 look change): no window opens.
-    let args = command_line_words(std::env::args_os().skip(1));
     if args.first().map(String::as_str) == Some("--rerender-thumbnails") {
         std::process::exit(preset_thumbs::rerender_command(&args[1..]));
     }
