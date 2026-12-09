@@ -26,3 +26,12 @@ meshes the same shading. Each viewport keeps its choices in its layout.
 Choose **Quality** from **Presets** for Full materials, filtered High shadows
 and both kinds of surface detail. Choose **Simplified Modelling** for Basic
 materials with shadows, normal maps and bump maps switched off.
+
+### Compare environment reflections
+
+These captures use the same camera, lighting and materials. The left sphere
+has low roughness and the right sphere has high roughness.
+
+| Standard reflections | Roughness-Aware Reflections |
+| --- | --- |
+| ![Both spheres reflect the same soft-edged light pattern](../images/rough-reflections-before.png) | ![Sharp reflections on the left sphere and a soft glow on the right](../images/rough-reflections-after.png) |
