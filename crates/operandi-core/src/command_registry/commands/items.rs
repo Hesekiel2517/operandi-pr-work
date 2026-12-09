@@ -113,7 +113,7 @@ pub(super) const COMMANDS: &[Entry] = &[
         .example("operandi.item.list tag:PLID"),
     script("operandi.scene.snapshot", Items, "Reads the evaluated scene for a bridge to an outside renderer as JSON: render size, render camera, shown meshes with world matrix and revision, materials by tag, environment, lights, Replicators as scatters, Render Outputs; geometry: adds points, polygons, tags, UVs and normals.")
         .on_editor(
-            "Read the evaluated scene as JSON (kit API 2, docs/KITS.md): time {current, fps, start, end} (seconds), render {width, height, samples}, camera {world rows, fov (horizontal degrees), projection, lens_shift, focus_distance, dof, aperture_radius}, materials {tag: values, image files and OSL texture shaders (albedo_osl, roughness_osl, metallic_osl, specular_osl, opacity_osl, bump_osl) for inputs that change across a surface}, environment {image, intensity} or {kind, zenith, sky, ground, nadir, horizon, sun, haze, intensity} or null, lights [{id, name, kind, world, intensity, color, shadows, sizes and angles}], scatters [{id, replicator, source, matrices}], outputs [{id, name, effect, max_depth, occlusion_range, cryptomatte, filename, format}], meshes [{id, name, parent, visible, world, revision, instance_of, render {camera, shadows, reflection, refraction}}]. It reads the scene renders read (mesh stacks, animation at the current time). geometry adds points, polygons, tags, uvs and normals (per polygon corner) for those meshes. lxo:true adds the records an LXO import kept for kits.",
+            "Read the evaluated scene as JSON (kit API 2, docs/KITS.md): time {current, fps, start, end} (seconds), render {width, height, samples}, camera {world rows, fov (horizontal degrees), projection, lens_shift, focus_distance, dof, aperture_radius}, materials {tag: values, image files and OSL texture shaders (albedo_osl, roughness_osl, metallic_osl, specular_osl, opacity_osl, bump_osl) for inputs that change across a surface}, environment {image, intensity} or {kind, zenith, sky, ground, nadir, horizon, sky_exponent, ground_exponent, sun, sun_light, haze, disc_size, disc_color, disc_in_scatter, sky_gamma, clamp_sky_brightness, ground_albedo, intensity, visible_to_camera} or null, lights [{id, name, kind, world, intensity, color, shadows, sizes and angles}], scatters [{id, replicator, source, matrices}], outputs [{id, name, effect, max_depth, occlusion_range, cryptomatte, filename, format}], meshes [{id, name, parent, visible, world, revision, instance_of, render {camera, shadows, reflection, refraction}}]. It reads the scene renders read (mesh stacks, animation at the current time). geometry adds points, polygons, tags, uvs and normals (per polygon corner) for those meshes. lxo:true adds the records an LXO import kept for kits.",
             &[
                 jopt("geometry", "string", "Mesh item ids, comma-separated, or all: their evaluated geometry too."),
                 jopt("time", "number", "Seconds: the scene at that moment (posed and evaluated) rather than the current time; the document doesn't move."),
@@ -246,7 +246,7 @@ pub(super) const COMMANDS: &[Entry] = &[
     script("item.name", Items, "Renames the active item.")
         .undo()
         .headless(
-            "Rename the active item, or a shader-tree layer with layer.",
+            "Rename the active item, a shader-tree layer, or a Mesh Stack or selection operation.",
             &[
             jreq("name", "string", "New name, 1–1024 bytes."),
             jopt(
@@ -254,6 +254,7 @@ pub(super) const COMMANDS: &[Entry] = &[
                 "integer",
                 "A shader-tree layer id to rename instead (Operandi's own argument).",
             ),
+            jopt("item", "string", "A mesh operation op:<item>:<op> or selection operation selop:<id>."),
         ],
         )
         .example("item.name Base"),
@@ -708,11 +709,12 @@ pub(super) const COMMANDS: &[Entry] = &[
             "Change values of, or remove, a mesh operation's selection operation (0 = bottom).",
             &[
                 jreq("index", "integer", "Which selection operation, from the bottom (0)."),
-                jopt("values", "object", "Values to set: enable, invert, blendmode (override, add, subtract, multiply), convertfrom, tightconvert, and the kind's own (index, start, end, step, pattern, source, name)."),
+                jopt("values", "object", "Values to set: enable, invert, blendmode (override, add, subtract, multiply), convertfrom, tightconvert, space (model or world on geometric rules), and the kind's own (index, start, end, step, pattern, source, name)."),
                 jopt("remove", "boolean", "Remove it instead."),
                 jopt("position", "integer", "Move it to this place instead, 0 = bottom."),
                 jopt("item", "string", "The op, op:<item>:<op>; default the selected one."),
                 jopt("group", "integer", "A selection group's item id: work on that group's rows instead of the op's own."),
+                jopt("space", "string", "Geometric measurement space: model or world."),
             ],
         ),
     script("selop.group", Selection, "Puts selection rows of a mesh operation in a new selection group, in place.")

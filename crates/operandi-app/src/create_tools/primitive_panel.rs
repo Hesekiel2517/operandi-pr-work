@@ -664,7 +664,9 @@ pub(crate) fn shape_falloff_section<P: 'static>(
                 Ok(())
             },
         )
-        .tip("The rings' size where the falloff is full (starts at 50%); 100% leaves them as they are"),
+        .tip(
+            "Radius retained at zero weight. 0% follows the falloff profile. 100% disables taper.",
+        ),
     ];
     items.extend(tf::vector(
         "falloff_offset",

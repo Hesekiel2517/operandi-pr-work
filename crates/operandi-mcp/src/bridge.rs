@@ -1138,6 +1138,8 @@ fn mode_name(m: Mode) -> &'static str {
         Mode::Edge => "edge",
         Mode::Polygon => "polygon",
         Mode::Item => "item",
+        Mode::Center => "center",
+        Mode::Pivot => "pivot",
     }
 }
 
@@ -1147,6 +1149,8 @@ fn parse_mode(s: &str) -> Result<Mode> {
         "edge" => Mode::Edge,
         "polygon" => Mode::Polygon,
         "item" => Mode::Item,
+        "center" => Mode::Center,
+        "pivot" => Mode::Pivot,
         _ => return Err(format!("Unknown mode {s}")),
     })
 }
@@ -1165,7 +1169,7 @@ fn select(e: &mut Editor, args: &Map<String, Value>) -> Result<()> {
         Some(id) => id,
         None => e.scene.selection.item.ok_or("No active item; pass item")?,
     };
-    if mode == Mode::Item {
+    if mode.is_item_selection() {
         // add: the item joins the selection as the newest pick (and the
         // primary), so pick-order commands read it last (rig-pick-order).
         if opt_bool(args, "add")?.unwrap_or(false) {

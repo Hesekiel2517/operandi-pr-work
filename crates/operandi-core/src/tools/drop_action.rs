@@ -207,14 +207,51 @@ impl Scene {
     /// transform under its current parent (rotation kept in the item's own
     /// rotation order). A lean goes into its shear (item_shear.rs).
     pub fn set_world_matrix(&mut self, id: u64, world: DMat4) -> Result<()> {
+        self.set_world_transform(id, world, false)
+    }
+
+    /// Set an item's evaluated world placement, including its rig pivot.
+    pub(crate) fn set_matched_world(&mut self, id: u64, world: DMat4) -> Result<()> {
+        self.set_world_transform(id, world, true)
+    }
+
+    fn set_world_transform(&mut self, id: u64, world: DMat4, include_pivot: bool) -> Result<()> {
         self.refuse_locked(&[id])?;
         let parent = parent_world(self, id)?;
         if parent.determinant().abs() < 1e-12 {
             return Err("The parent's transform can't be inverted".into());
         }
-        let local = parent.inverse() * world;
+        let mut local = parent.inverse() * world;
+        if include_pivot {
+            let (offset, axes) = self.item_pivot_offset(id);
+            if offset != DVec3::ZERO || axes != glam::DMat3::IDENTITY {
+                let linear = glam::DMat3::from_mat4(local);
+                // Invert Pivot::apply to recover the transform channels.
+                let translation = local.transform_point3(offset) - offset;
+                local = crate::item_shear::placed(axes.transpose() * linear * axes, translation);
+            }
+        }
         let index = self.item_index(id).ok_or_else(|| format!("No item {id}"))?;
         let old = self.items[index].transform.clone();
+        let tolerance = 1e-9
+            * local
+                .abs()
+                .to_cols_array()
+                .iter()
+                .fold(1., |a: f64, &b| a.max(b));
+        // Only the translation channels need to change when the linear
+        // transform already matches, including flattened or mirrored items.
+        let moved = Transform {
+            translation: local.w_axis.truncate(),
+            ..old.clone()
+        };
+        if include_pivot && local.is_finite() && moved.matrix().abs_diff_eq(local, tolerance) {
+            if old.translation.abs_diff_eq(moved.translation, tolerance) {
+                return Ok(());
+            }
+            self.items[index].transform = moved;
+            return Ok(());
+        }
         let (scale, rotation, translation) = local.to_scale_rotation_translation();
         let transform = Transform {
             translation,
@@ -222,20 +259,10 @@ impl Scene {
             scale,
             ..old
         };
-        let tolerance = 1e-9
-            * local
-                .abs()
-                .to_cols_array()
-                .iter()
-                .fold(1., |a: f64, &b| a.max(b));
         if !transform.matrix().is_finite() {
             return Err("The item's new place isn't finite".into());
         }
         // A leaning item that only moves keeps its other channels exactly.
-        let moved = Transform {
-            translation,
-            ..self.items[index].transform.clone()
-        };
         let transform = if transform.matrix().abs_diff_eq(local, tolerance) {
             transform
         } else if moved.matrix().abs_diff_eq(local, tolerance) {
@@ -337,21 +364,7 @@ impl Scene {
     /// DA-14..17, DA-26..28: world-space match; the source's parent stays.
     fn drop_match(&mut self, action: DropAction, source: u64, destination: u64) -> Result<()> {
         let (s_world, d_world) = (self.world_matrix(source)?, self.world_matrix(destination)?);
-        if let Some(world) = leaning_match(action, s_world, d_world) {
-            return self.set_world_matrix(source, world);
-        }
-        let (s_scale, s_rot, s_pos) = s_world.to_scale_rotation_translation();
-        let (d_scale, d_rot, d_pos) = d_world.to_scale_rotation_translation();
-        let (scale, rotation, position) = match action {
-            DropAction::Match => (d_scale, d_rot, d_pos),
-            DropAction::MatchPosition => (s_scale, s_rot, d_pos),
-            DropAction::MatchRotation => (s_scale, d_rot, s_pos),
-            _ => (d_scale, s_rot, s_pos),
-        };
-        self.set_world_matrix(
-            source,
-            DMat4::from_scale_rotation_translation(scale, rotation, position),
-        )
+        self.set_matched_world(source, matched_world(action, s_world, d_world))
     }
 
     /// DA-18..20, DA-23..25: splice `source` between `destination` and its
@@ -421,6 +434,30 @@ impl Scene {
             DMat4::from_scale_rotation_translation(scale, rotation, point),
         )
     }
+}
+
+/// DA-14..17: position, rotation and shape are chosen independently in world space.
+pub(crate) fn matched_world(action: DropAction, source: DMat4, destination: DMat4) -> DMat4 {
+    if action == DropAction::MatchPosition {
+        // Keeping the original columns also preserves any shear or mirror.
+        return DMat4::from_cols(
+            source.x_axis,
+            source.y_axis,
+            source.z_axis,
+            destination.w_axis,
+        );
+    }
+    if let Some(world) = leaning_match(action, source, destination) {
+        return world;
+    }
+    let (s_scale, s_rot, s_pos) = source.to_scale_rotation_translation();
+    let (d_scale, d_rot, d_pos) = destination.to_scale_rotation_translation();
+    let (scale, rotation, position) = match action {
+        DropAction::Match => (d_scale, d_rot, d_pos),
+        DropAction::MatchRotation => (s_scale, d_rot, s_pos),
+        _ => (d_scale, s_rot, s_pos),
+    };
+    DMat4::from_scale_rotation_translation(scale, rotation, position)
 }
 
 /// A matrix's turn and its shape (`item_shear::turn_and_shape`).

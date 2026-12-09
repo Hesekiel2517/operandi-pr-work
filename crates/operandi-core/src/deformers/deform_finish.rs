@@ -389,7 +389,7 @@ pub fn align_runs(mesh: &Mesh, scene_selection: &crate::Selection) -> (Vec<Run>,
             let inner = inside.difference(&on_border).copied().collect();
             (runs, inner)
         }
-        Mode::Item => (Vec::new(), Vec::new()),
+        Mode::Item | Mode::Center | Mode::Pivot => (Vec::new(), Vec::new()),
     }
 }
 

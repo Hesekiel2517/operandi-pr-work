@@ -305,6 +305,8 @@ pub(crate) struct TreeRow<K> {
     pub name: String,
     pub style: NameStyle,
     pub selected: Selected,
+    /// Highlight a selected row's ancestor without including it in a drag.
+    pub ancestor_highlight: bool,
     /// A user-chosen editor colour (UIC-142, note 10 IC-B1): a faint tint
     /// behind the row and a narrow bar at the Name column's left edge,
     /// which stays visible on selected rows.
@@ -318,6 +320,10 @@ pub(crate) struct TreeRow<K> {
     /// Can it be dragged, renamed, selected?
     pub draggable: bool,
     pub renamable: bool,
+    /// The editable name when the displayed label also carries a status.
+    pub rename_text: Option<String>,
+    /// Operation rows requested in #903 also open UIC-39's editor on double-click.
+    pub double_click_renames: bool,
     pub tip: Option<String>,
     /// An attribute row (UIC-36) or other fixed row: no connector of its
     /// own children, never a drop target between rows.
@@ -325,6 +331,10 @@ pub(crate) struct TreeRow<K> {
 }
 
 impl<K> TreeRow<K> {
+    fn editable_name(&self) -> &str {
+        self.rename_text.as_deref().unwrap_or(&self.name)
+    }
+
     pub(crate) fn new(key: K, depth: usize, name: impl Into<String>, columns: usize) -> Self {
         Self {
             key,
@@ -335,14 +345,25 @@ impl<K> TreeRow<K> {
             name: name.into(),
             style: NameStyle::default(),
             selected: Selected::No,
+            ancestor_highlight: false,
             tint: None,
             badges: Vec::new(),
             cells: vec![Cell::Empty; columns],
             accepts_children: false,
             draggable: false,
             renamable: false,
+            rename_text: None,
+            double_click_renames: false,
             tip: None,
             fixed: false,
+        }
+    }
+
+    fn painted_selection(&self) -> Selected {
+        if self.ancestor_highlight && self.selected == Selected::No {
+            Selected::Yes
+        } else {
+            self.selected
         }
     }
 }
@@ -1380,7 +1401,8 @@ fn row_head<K: Copy + Eq + Hash + Debug + 'static>(
     let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
     // Background: stripe, tint, selection (UIC-33/34, UIC-142).
     let mut fill = row_fill(index);
-    match row.selected {
+    let painted_selection = row.painted_selection();
+    match painted_selection {
         Selected::Primary => fill = palette::primary(),
         Selected::Yes => fill = palette::selected(),
         Selected::No => {}
@@ -1389,7 +1411,7 @@ fn row_head<K: Copy + Eq + Hash + Debug + 'static>(
     // a stronger tint (was 15%), kept on selected rows too, so the
     // colour doesn't vanish when the row is picked.
     if let Some(tint) = row.tint {
-        let share = if row.selected == Selected::No {
+        let share = if painted_selection == Selected::No {
             TINT
         } else {
             TINT * 0.6
@@ -1555,7 +1577,7 @@ fn row_name<K: Copy + Eq + Hash + Debug + 'static>(
             // Enter or a click elsewhere commits.
             let name = text.trim().to_owned();
             state.rename = None;
-            if !name.is_empty() && name != row.name {
+            if !name.is_empty() && name != row.editable_name() {
                 events.push(TreeEvent::Rename { key, name });
             }
         }
@@ -1564,7 +1586,7 @@ fn row_name<K: Copy + Eq + Hash + Debug + 'static>(
         if cut && spec.last_fills && row.tip.is_none() {
             response.clone().on_hover_text(row.name.as_str());
         }
-        let color = name_color(row.selected, row.style);
+        let color = name_color(row.painted_selection(), row.style);
         let mut x = drawn.right() + 8.;
         for badge in &row.badges {
             let at = pos2(x, rect.center().y);
@@ -1763,7 +1785,7 @@ fn row_actions<K: Copy + Eq + Hash + Debug + 'static>(
                 .last_click
                 .is_some_and(|(k, t)| k == row.key && now - t >= delay && now - t < 4.);
         if slow_again {
-            state.start_rename(row.key, &row.name);
+            state.start_rename(row.key, row.editable_name());
         } else {
             events.push(TreeEvent::Click { key: row.key, how });
         }
@@ -1775,7 +1797,14 @@ fn row_actions<K: Copy + Eq + Hash + Debug + 'static>(
     if response.double_clicked() {
         state.rename = None;
         state.last_click = None;
-        events.push(TreeEvent::DoubleClick(row.key));
+        if row.renamable
+            && row.double_click_renames
+            && ClickHow::from_modifiers(mods) == ClickHow::Only
+        {
+            state.start_rename(row.key, row.editable_name());
+        } else {
+            events.push(TreeEvent::DoubleClick(row.key));
+        }
     }
     if response.drag_started() && row.draggable && state.sweep.is_none() {
         let keys = if row.selected != Selected::No {
@@ -1790,7 +1819,9 @@ fn row_actions<K: Copy + Eq + Hash + Debug + 'static>(
     }
     if hooks.has_row_menu(row.key) {
         context_menu_with(response, right_click, |ui| {
-            hooks.row_menu(ui, row.key, &mut || state.start_rename(row.key, &row.name));
+            hooks.row_menu(ui, row.key, &mut || {
+                state.start_rename(row.key, row.editable_name())
+            });
         });
     }
     // Where a drag would land on this row.
@@ -2047,7 +2078,7 @@ pub(crate) fn name_color(row_selected: Selected, style: NameStyle) -> Color32 {
 /// Draws the name; returns where it went.
 /// Returns the drawn rect and whether the name was cut off.
 fn paint_name<K>(painter: &Painter, rect: Rect, row: &TreeRow<K>) -> (Rect, bool) {
-    let color = name_color(row.selected, row.style);
+    let color = name_color(row.painted_selection(), row.style);
     let mut text = row.name.clone();
     if row.style.unsaved {
         text.push_str(" *");

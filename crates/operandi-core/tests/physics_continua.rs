@@ -228,7 +228,7 @@ fn materials_save_reopen_and_keep_their_cache() {
     let (mut e, block) = simulated("soil");
     let bytes = persistence::encode(&e.scene).unwrap();
     let doc: Value = serde_json::from_slice(&bytes).unwrap();
-    assert_eq!(doc["version"], 103);
+    assert_eq!(doc["version"], 106);
     let back = persistence::decode(&bytes).unwrap();
     assert_eq!(
         back.item(block).unwrap().continuum(),

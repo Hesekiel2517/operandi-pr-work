@@ -120,6 +120,14 @@ Under **Local** each cluster keeps its own center, and a cluster on the other si
 
 When the cluster you selected last is on the other side, the handle sits on it and shows the mirror image of its twin's axes. Each arrow points the way its value moves the cluster under the handle, and a ring turns that cluster the way you drag. Its twin on the **+** side does the mirror image, and typed values still read as they apply to the **+** side.
 
+### Read a Linear falloff in the viewport
+
+The width of the Linear falloff outline shows its strength between
+**Start** and **End**. The outline faces the view and takes its width from
+the falloff's length in the scene, with a minimum width for readability.
+Changing **Shape** updates the outline to match
+the ramp, including **Ease-In**, **Ease-Out** and **Custom**.
+
 ### A falloff with Symmetry
 
 A falloff fades the two sides as mirror images of each other. Operandi reads the falloff on the **+** side of the mirror plane: a point on the other side takes the strength found at its mirror position. So set the falloff up over the **+** side of your model, even when you drag from the other side.
@@ -154,7 +162,7 @@ A press in the view works as it does on a mesh. Under **(none)** and **Automatic
 
 ### (none) in Items mode
 
-With **(none)**, the values you drag or type go straight into the item's own **Position**, **Rotation** and **Scale**: **Rotate** adds to the three rotation angles and **Scale** multiplies the item's own scale. With one item selected, **Move** adds to its position, so a child item moves along its parent's directions, and its handle's arrows point that way too. Several selected items each turn and scale about their own pivot and move together.
+With **(none)**, the values you drag or type go straight into the item's own **Position**, **Rotation** and **Scale**: **Rotate** adds to the three rotation angles and **Scale** multiplies the item's own scale. With one item selected, **Move** adds to its position, so a child item moves along its parent's directions, and its handle's arrows point that way too. Dragging a **Move** or **Transform** arrow keeps the item under the pointer even when its parent is scaled. Under a parent scaled ×2, a 1 m drag adds 0.5 to **Position**. A value you type is added to **Position** as entered. If the parent's hierarchy combines turns and uneven scaling so its directions lean, the arrows follow those directions. A plane circle moves along the two arrows it sits between. Several selected items each turn and scale about their own pivot and move together.
 
 Under **(none)** the three **Rotate** rings (and the rings of **Transform**) are the item's own rotation rings, one for each rotation angle: each ring is drawn around the axis that angle turns the item about right now, so the item always turns the way you drag the ring. They follow the item's **Rotation Order**. The ring of the angle applied last stays on the parent's axis (a world axis for an item with no parent), the ring of the angle applied first follows the item's own axis, and the one in between is carried round by the last. On a rotated item the rings are therefore not at right angles to each other, and when the middle angle reaches 90° two of them line up. With several items selected the rings are those of the item you selected last, and every selected item takes the same angle. The **Scale** handles and **Move** arrows do not tilt with the item; they stay on its parent's directions.
 

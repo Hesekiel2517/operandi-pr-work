@@ -438,3 +438,179 @@ fn the_first_op_can_be_a_previous_operation_source() {
     );
     read.validate().unwrap();
 }
+
+#[test]
+fn geometric_selection_space_tracks_world_and_preserves_legacy_results() {
+    use glam::DVec3;
+    use operandi_core::meshop_selection::SelectionSpace;
+
+    let (mut e, id) = editor();
+    add(&mut e, id, "prim.cube.item", json!({}));
+    let tri = add(&mut e, id, TRI, json!({}));
+    let row = SelOp::new(SelKind::Distance {
+        x: 0.,
+        y: 0.,
+        z: 0.,
+        min: 0.,
+        max: 2.,
+    });
+    assert_eq!(row.space, Some(SelectionSpace::Model));
+    selop(&mut e, tri, row.clone()).unwrap();
+    let picked_faces = faces(&e, id);
+    assert!(picked_faces > 6);
+    let host = &mut e.scene.item_mut(id).unwrap().transform;
+    host.translation = DVec3::splat(10.);
+    host.rotation = DVec3::new(0., 0., 0.7);
+    host.scale = DVec3::new(2., 3., 4.);
+    assert_eq!(faces(&e, id), picked_faces);
+
+    let before = persistence::encode(&e.scene).unwrap();
+    let line = format!("selop.edit item:{} index:0 space:world", tri.text());
+    operandi_core::command_line::run_line(&mut e, &line)
+        .expect("registered")
+        .unwrap();
+    assert_eq!(faces(&e, id), 6);
+    let after = persistence::encode(&e.scene).unwrap();
+    assert_eq!(
+        persistence::encode(&persistence::decode(&after).unwrap()).unwrap(),
+        after
+    );
+    e.dispatch(Command::Undo).unwrap();
+    assert_eq!(persistence::encode(&e.scene).unwrap(), before);
+    assert_eq!(faces(&e, id), picked_faces);
+    e.dispatch(Command::Redo).unwrap();
+    assert_eq!(persistence::encode(&e.scene).unwrap(), after);
+    assert_eq!(faces(&e, id), 6);
+
+    // An older saved row has no field and the original evaluator measured
+    // local points, even for a translated, rotated and scaled host.
+    e.dispatch(Command::MeshOpSelOp {
+        op: tri,
+        edit: SelOpEdit::Set(0, SelOp { space: None, ..row }),
+    })
+    .unwrap();
+    e.scene = persistence::decode(&persistence::encode(&e.scene).unwrap()).unwrap();
+    assert_eq!(faces(&e, id), picked_faces);
+}
+
+#[test]
+fn operation_names_suffix_clashes_and_shared_selection_keeps_its_type() {
+    use operandi_core::{command_line::run_line, mesh_stack::op_labels};
+
+    let (mut e, id) = editor();
+    let cube = add(&mut e, id, "prim.cube.item", json!({}));
+    let tri = add(&mut e, id, TRI, json!({}));
+    for _ in 0..2 {
+        selop(&mut e, tri, SelOp::new(SelKind::Border {})).unwrap();
+    }
+    let stack = |e: &Editor| {
+        e.scene
+            .item(id)
+            .unwrap()
+            .mesh_stack
+            .as_ref()
+            .unwrap()
+            .clone()
+    };
+    let first = stack(&e).ops[1].selection[0].item;
+    let second = stack(&e).ops[1].selection[1].item;
+    e.dispatch(Command::MeshOpSelOp {
+        op: tri,
+        edit: SelOpEdit::Link(first),
+    })
+    .unwrap();
+
+    for (target, name) in [
+        (cube.text(), "Pass"),
+        (tri.text(), "Pass"),
+        (format!("selop:{first}"), "Rim"),
+        (format!("selop:{second}"), "Rim"),
+    ] {
+        run_line(&mut e, &format!("item.name {name} item:{target}"))
+            .unwrap()
+            .unwrap();
+    }
+    let renamed = stack(&e);
+    assert_eq!(op_labels(&renamed.ops), ["Pass", "Pass 2"]);
+    assert_eq!(renamed.ops[0].kind.label(), "Cube");
+    assert_eq!(renamed.ops[1].kind.label(), "Triangulate");
+    let items = &e.scene.selection_items;
+    assert_eq!(items.get(first).unwrap().name, "Rim");
+    assert_eq!(items.get(second).unwrap().name, "Rim 2");
+    assert_eq!(renamed.ops[1].selection[2].item, first);
+    assert!(matches!(
+        items.get(first).unwrap().kind,
+        SelKind::Border { .. }
+    ));
+
+    let before = e.scene.clone();
+    for line in ["item.name { } item:selop:1", "item.name Rim item:selop:999"] {
+        assert!(run_line(&mut e, line).unwrap().is_err());
+    }
+    assert_eq!(e.scene, before);
+
+    let bytes = persistence::encode(&e.scene).unwrap();
+    let mut doc: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(doc["version"], 100);
+    assert_eq!(persistence::decode(&bytes).unwrap(), e.scene);
+
+    // The parity branch wrote the same stack fields at version 97.
+    doc["version"] = json!(97);
+    assert_eq!(
+        persistence::decode(&serde_json::to_vec(&doc).unwrap()).unwrap(),
+        e.scene
+    );
+    doc["version"] = json!(96);
+    assert!(persistence::decode(&serde_json::to_vec(&doc).unwrap()).is_err());
+
+    e.dispatch(Command::AddItem(
+        operandi_core::item_list::AddItemKind::SurfaceGenerator,
+    ))
+    .unwrap();
+    let bytes = persistence::encode(&e.scene).unwrap();
+    let doc: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(doc["version"], 100);
+    assert_eq!(persistence::decode(&bytes).unwrap(), e.scene);
+}
+
+#[test]
+fn geometric_space_inside_a_group_uses_the_parent_transform_before_conversion() {
+    use glam::DVec3;
+    use operandi_core::meshop_selection::SelectionSpace;
+    use operandi_core::meshop_types::SelElement;
+
+    let (mut e, host) = editor();
+    add(&mut e, host, "prim.cube.item", json!({}));
+    let tri = add(&mut e, host, TRI, json!({}));
+    selop(
+        &mut e,
+        tri,
+        SelOp::new(SelKind::Group {
+            rows: Vec::new(),
+            resolved: Vec::new(),
+        }),
+    )
+    .unwrap();
+    let group = e.scene.item(host).unwrap().mesh_stack.as_ref().unwrap().ops[1].selection[0].item;
+    let mut rule = SelOp::new(SelKind::Distance {
+        x: 0.,
+        y: 0.,
+        z: 0.,
+        min: 0.,
+        max: 2.,
+    });
+    rule.convert = Some(SelElement::Edge);
+    rule.space = Some(SelectionSpace::World);
+    e.dispatch(Command::MeshOpSelOp {
+        op: tri,
+        edit: SelOpEdit::InGroup(group, Box::new(SelOpEdit::Add(rule))),
+    })
+    .unwrap();
+
+    e.scene.new_mesh().unwrap();
+    let parent = e.scene.items.last().unwrap().id;
+    e.scene.item_mut(host).unwrap().parent = Some(parent);
+    assert!(faces(&e, host) > 6);
+    e.scene.item_mut(parent).unwrap().transform.translation = DVec3::splat(10.);
+    assert_eq!(faces(&e, host), 6);
+}

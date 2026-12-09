@@ -21,7 +21,7 @@ pub(crate) fn finite(values: &[f64], what: &str) -> Result<()> {
 /// Bevel-like results: `front` = the moved polygons, `sides` = the new
 /// polygons around them (provisional, MOQ-22: new polygons past the
 /// input's count that aren't fronts).
-fn front_and_sides(ctx: &OpContext, mut mesh: Mesh, front: &[u32]) -> Mesh {
+pub(crate) fn front_and_sides(ctx: &OpContext, mut mesh: Mesh, front: &[u32]) -> Mesh {
     let n = ctx.input.faces.len() as u32;
     let sides: Vec<u32> = (n..mesh.faces.len() as u32)
         .filter(|f| !front.contains(f))
@@ -56,24 +56,6 @@ fn clones(ctx: &OpContext, mut mesh: Mesh, new_faces: usize, per_copy: usize) ->
 // ports. Distances in metres, angles in radians, percents as fractions
 // (1.0 = 100%). Only the attributes Operandi builds are stored; an
 // unknown name is refused.
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct BevelOp {
-    pub shift: f64,
-    pub inset: f64,
-    /// Group Polygons: bevel touching polygons as one region.
-    pub group: bool,
-}
-impl Default for BevelOp {
-    fn default() -> Self {
-        Self {
-            shift: 0.,
-            inset: 0.,
-            group: true,
-        }
-    }
-}
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
@@ -209,142 +191,6 @@ pub struct TriangulateOp {}
 
 // ---- running ----
 
-impl TypedOp for BevelOp {
-    fn run(&self, ctx: &OpContext) -> Result<Mesh> {
-        let o = self;
-        finite(&[o.shift, o.inset], "Shift and Inset")?;
-        let whole = ctx.chosen()?.is_empty();
-        let faces = ctx.chosen_or_all()?;
-        let options = crate::BevelOptions::default();
-        // #43: the Falloff below weighs the shift and inset, as the tool's.
-        let weights = ctx.point_weights();
-        let bevel = |group: bool| {
-            crate::bevel_geometry_applied(
-                ctx.input,
-                &faces,
-                o.shift,
-                o.inset,
-                group,
-                &options,
-                weights.as_deref(),
-                None,
-            )
-        };
-        let r = match bevel(o.group) {
-            Ok(r) => r,
-            // A whole closed mesh has no region edge to group by; bevel
-            // each polygon instead (MOQ-11, provisional).
-            Err(_) if whole && o.group => bevel(false)?,
-            // GitHub #25/#29: a rule or random selection often picks
-            // regions a grouped bevel can't take in one go (islands
-            // touching at a corner, a whole closed part). Bevel each
-            // region on its own instead of failing (MOQ-31, provisional).
-            Err(e) if o.group => {
-                match bevel_by_region(ctx.input, &faces, o, &options, weights.as_deref()) {
-                    Some(r) => r,
-                    None => return Err(e),
-                }
-            }
-            Err(e) => return Err(e),
-        };
-        Ok(front_and_sides(ctx, r.mesh, &r.selected))
-    }
-}
-
-/// Polygon Bevel with Group Polygons on, one edge-connected region at a
-/// time (MOQ-31): each region is bevelled as a group, and a region a
-/// grouped bevel refuses (a whole closed part, a pinched outline) is
-/// bevelled polygon by polygon. Bevel keeps the input's polygon numbers
-/// and adds the new polygons after them, so the regions still to go keep
-/// their numbers; `None` when that doesn't hold or a region still fails.
-fn bevel_by_region(
-    input: &Mesh,
-    faces: &[u32],
-    o: &BevelOp,
-    options: &crate::BevelOptions,
-    weights: Option<&[f64]>,
-) -> Option<crate::BevelResult> {
-    let regions = edge_connected_regions(input, faces);
-    let mut mesh = input.clone();
-    let mut fronts = Vec::new();
-    for region in regions {
-        // Bevel keeps the input's points first, so the weights still line
-        // up with them; points an earlier region added get full weight.
-        let run = |m: &Mesh, group: bool| {
-            let w = weights.map(|w| {
-                let mut w = w.to_vec();
-                w.resize(m.vertices.len(), 1.);
-                w
-            });
-            crate::bevel_geometry_applied(
-                m,
-                &region,
-                o.shift,
-                o.inset,
-                group,
-                options,
-                w.as_deref(),
-                None,
-            )
-        };
-        let r = run(&mesh, true).or_else(|_| run(&mesh, false)).ok()?;
-        let mut kept = r.selected.clone();
-        kept.sort_unstable();
-        let mut want = region.clone();
-        want.sort_unstable();
-        if kept != want || r.mesh.faces.len() < mesh.faces.len() {
-            return None;
-        }
-        fronts.extend(r.selected);
-        mesh = r.mesh;
-    }
-    Some(crate::BevelResult {
-        mesh,
-        selected: fronts,
-    })
-}
-
-/// `faces` split into groups joined by shared edges, each in `faces`'
-/// order.
-fn edge_connected_regions(mesh: &Mesh, faces: &[u32]) -> Vec<Vec<u32>> {
-    use std::collections::HashMap;
-    let mut by_edge: HashMap<(u32, u32), Vec<usize>> = HashMap::new();
-    for (i, &f) in faces.iter().enumerate() {
-        let v = &mesh.faces[f as usize].vertices;
-        for c in 0..v.len() {
-            let (a, b) = (v[c], v[(c + 1) % v.len()]);
-            by_edge.entry((a.min(b), a.max(b))).or_default().push(i);
-        }
-    }
-    // Union-find over positions in `faces`.
-    let mut parent: Vec<usize> = (0..faces.len()).collect();
-    fn root(parent: &mut [usize], mut i: usize) -> usize {
-        while parent[i] != i {
-            parent[i] = parent[parent[i]];
-            i = parent[i];
-        }
-        i
-    }
-    for users in by_edge.values() {
-        for w in users.windows(2) {
-            let (a, b) = (root(&mut parent, w[0]), root(&mut parent, w[1]));
-            parent[a.max(b)] = a.min(b);
-        }
-    }
-    let mut order: Vec<usize> = Vec::new();
-    let mut groups: HashMap<usize, Vec<u32>> = HashMap::new();
-    for (i, &f) in faces.iter().enumerate() {
-        let r = root(&mut parent, i);
-        if !groups.contains_key(&r) {
-            order.push(r);
-        }
-        groups.entry(r).or_default().push(f);
-    }
-    order
-        .into_iter()
-        .filter_map(|r| groups.remove(&r))
-        .collect()
-}
 impl TypedOp for SmoothShiftOp {
     fn run(&self, ctx: &OpContext) -> Result<Mesh> {
         let o = self;
@@ -529,7 +375,7 @@ pub(crate) fn choice(key: &'static str, label: &'static str, names: &[&'static s
         FieldKind::Choice(names.iter().map(|n| (*n).into()).collect()),
     )
 }
-const FRONT_SIDES: &[(&str, &str)] = &[("front", "Front"), ("sides", "Sides")];
+pub(crate) const FRONT_SIDES: &[(&str, &str)] = &[("front", "Front"), ("sides", "Sides")];
 const CLONE_GROUPS: &[(&str, &str)] = &[
     ("clone", "Cloned Polygons"),
     ("clone1", "Clone 1"),
@@ -545,7 +391,7 @@ const CLONE_GROUPS: &[(&str, &str)] = &[
 /// Operandi's own op types, in Add Operator order. Ids are the reference
 /// tool ids (registry thread, MESHOPS-NAMES rev 3): what files store and
 /// `meshop.create` takes.
-pub(crate) fn builtin() -> Vec<Arc<dyn OpDef>> {
+fn initial_entries() -> Vec<Arc<dyn OpDef>> {
     let mut mirror = vec![choice("axis", "Axis", &["X", "Y", "Z"])];
     mirror.extend(xyz("cen", "Position", FieldKind::Distance));
     mirror.extend([
@@ -570,20 +416,7 @@ pub(crate) fn builtin() -> Vec<Arc<dyn OpDef>> {
     // The primitives, each through its tool's one generator (primitive_ops.rs).
     let mut table: Vec<Arc<dyn OpDef>> = crate::primitive_ops::entries();
     table.extend::<Vec<Arc<dyn OpDef>>>(vec![
-        Arc::new(
-            Typed::<BevelOp>::new(
-                "poly.bevel.item",
-                "Polygon Bevel",
-                "Polygon",
-                true,
-                vec![
-                    distance("shift", "Shift"),
-                    distance("inset", "Inset"),
-                    check("group", "Group Polygons"),
-                ],
-            )
-            .with_groups(FRONT_SIDES),
-        ),
+        crate::meshops::meshop_polygon_bevel::entry(),
         Arc::new(
             Typed::<SmoothShiftOp>::new(
                 "poly.smshift.item",
@@ -645,6 +478,11 @@ pub(crate) fn builtin() -> Vec<Arc<dyn OpDef>> {
                 .with_groups(CLONE_GROUPS),
         ),
     ]);
+    table
+}
+
+pub(crate) fn builtin() -> Vec<Arc<dyn OpDef>> {
+    let mut table = initial_entries();
     table.extend(crate::meshop_text::entries());
     table.extend(crate::typeop_op::entries());
     table.extend(crate::typeop_effect::entries());

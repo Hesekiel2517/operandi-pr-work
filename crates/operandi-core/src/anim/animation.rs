@@ -1250,6 +1250,9 @@ pub enum AnimRequest {
         step: u32,
         /// Burn each frame's number into the movie's picture.
         burn_in: bool,
+        /// A transparent background (#807): the frames carry alpha, and a
+        /// .mov is ProRes 4444. Not with `Mp4`, which has no alpha.
+        alpha: bool,
     },
     /// Stop the running job.
     Cancel,

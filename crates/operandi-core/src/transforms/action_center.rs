@@ -277,7 +277,7 @@ pub fn transform_vertices(scene: &Scene) -> Result<BTreeSet<u32>> {
                 );
             }
         }
-        Mode::Item => return Err("Component scope required".into()),
+        Mode::Item | Mode::Center | Mode::Pivot => return Err("Component scope required".into()),
     }
     if vertices.is_empty() {
         vertices.extend(0..item.mesh.vertices.len() as u32);
@@ -301,7 +301,7 @@ pub fn transform_vertices(scene: &Scene) -> Result<BTreeSet<u32>> {
 /// Only Item mode, which has no component selection, is turned away.
 pub fn selection_basis(scene: &Scene) -> Result<DMat3> {
     let item = scene.active().ok_or("Select a visible mesh")?;
-    if scene.selection.mode == Mode::Item {
+    if scene.selection.mode.is_item_selection() {
         return Err("Selection axes need a component selection; use World or Work Plane".into());
     }
     Ok(crate::selection_axes::selection_axes(
@@ -316,7 +316,7 @@ impl ActionContext {
         let item = scene
             .active()
             .ok_or("Select a mesh; empty item selection targets nothing")?;
-        if scene.selection.mode == Mode::Item {
+        if scene.selection.mode.is_item_selection() {
             // Item mode takes every Action Center (AC-RULES v6, section
             // 4): the frame of the primary item, from its own pivot, its
             // parent or a fixed point (`item_pivots.rs`).
@@ -443,7 +443,7 @@ pub fn local_clusters(
         Mode::Polygon => selection.faces.is_empty(),
         Mode::Edge => selection.edges.is_empty(),
         Mode::Vertex => selection.vertices.is_empty(),
-        Mode::Item => true,
+        Mode::Item | Mode::Center | Mode::Pivot => true,
     };
     if nothing_selected {
         for (f, face) in mesh.faces.iter().enumerate() {

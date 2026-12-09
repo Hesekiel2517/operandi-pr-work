@@ -171,6 +171,8 @@ pub struct SelLink {
     /// Tight Conversion (GitHub #502), the row's own like Convert from.
     #[serde(default, rename = "tightconvert", skip_serializing_if = "is_false")]
     pub tight: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub space: Option<crate::meshop_selection::SelectionSpace>,
     /// A row read from an old scene: its kind, until [`adopt_legacy`]
     /// makes it an item (`item` is 0 meanwhile). Never saved.
     #[serde(skip)]
@@ -188,6 +190,7 @@ impl SelLink {
             blend: Blend::Add,
             convert: None,
             tight: false,
+            space: None,
             legacy: None,
         }
     }
@@ -200,6 +203,7 @@ impl SelLink {
             blend: s.blend,
             convert: s.convert,
             tight: s.tight,
+            space: s.space,
             legacy: None,
         }
     }
@@ -240,6 +244,7 @@ impl SelLink {
             blend: self.blend,
             convert: self.convert,
             tight: self.tight,
+            space: self.space,
             kind,
         })
     }

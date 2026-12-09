@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "id": "menu.edit.centerToBounds",
+  "label": "Center to Bounding Box",
+  "style": "menu",
+  "controls": [
+    {
+      "command": "operandi.center.toBounds side:center",
+      "label": "Center"
+    },
+    {
+      "command": "operandi.center.toBounds side:top",
+      "label": "Top"
+    },
+    {
+      "command": "operandi.center.toBounds side:bottom",
+      "label": "Bottom"
+    },
+    {
+      "command": "operandi.center.toBounds side:left",
+      "label": "Left"
+    },
+    {
+      "command": "operandi.center.toBounds side:right",
+      "label": "Right"
+    },
+    {
+      "command": "operandi.center.toBounds side:front",
+      "label": "Front"
+    },
+    {
+      "command": "operandi.center.toBounds side:back",
+      "label": "Back"
+    }
+  ]
+}

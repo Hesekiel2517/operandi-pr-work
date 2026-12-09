@@ -84,3 +84,11 @@ icon = "duplicate-item"     # optional: a built-in icon, by its icon-grid name
 
 A kit command can run `operandi.kit.panelSet` among its lines to show a
 result on its panel's status line.
+
+## Picture views
+
+Open the content arrow in a view area and choose the kit's view. Its buttons
+and choices sit above the picture. When you narrow the view, the controls
+wrap onto more rows. If the pane is also short, scroll over the controls to
+reach the last row. Scroll over the picture to zoom, or click **Fit** to
+show the whole picture again.

@@ -1,7 +1,7 @@
 //! Breaks on Impact (physics stage 8d): a whole mesh body flies as one
 //! and breaks into pieces where it hits, with no Shatter beforehand and no
 //! items added. A Break Force it never reaches keeps it whole. Saves as
-//! version 107. Provisional (PHYS-Q18d).
+//! version 110. Provisional (PHYS-Q18d).
 #![cfg(feature = "physics")]
 use glam::{DVec3, dvec3};
 use operandi_core::evaluate::Purpose;
@@ -100,7 +100,7 @@ fn at_the_start_frame_it_is_the_mesh_itself() {
 }
 
 #[test]
-fn breaks_on_impact_saves_as_version_107_and_undoes() {
+fn breaks_on_impact_saves_as_version_110_and_undoes() {
     let (mut e, cube) = dropped(800.0);
     ok(
         &mut e,
@@ -108,7 +108,7 @@ fn breaks_on_impact_saves_as_version_107_and_undoes() {
     );
     let bytes = persistence::encode(&e.scene).unwrap();
     let doc: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
-    assert_eq!(doc["version"], 107);
+    assert_eq!(doc["version"], 110);
     let back = persistence::decode(&bytes).unwrap();
     let body = back.item(cube).unwrap().physics_body().unwrap().clone();
     assert!(body.breaks);

@@ -66,14 +66,13 @@ fn rig_step(scene: &Scene, eval: &crate::eval_state::EvalState, purpose: Purpose
     crate::rig_eval::apply(scene, &eval.rig(scene), keep)
 }
 
-/// Everything after the rig: Mesh Stack results on the rigged scene,
-/// live patches, Replicators.
-fn shown_from<'a>(
-    scene: &'a Scene,
+/// Everything after the rig, up to the inputs Instancers read.
+fn before_replicators(
+    scene: &Scene,
     rigged: Option<Scene>,
     mesh_stack: &crate::mesh_stack::Runtime,
     purpose: Purpose,
-) -> Cow<'a, Scene> {
+) -> Option<Scene> {
     let base = rigged.as_ref().unwrap_or(scene);
     // Reference items' files (reference_item.rs) under them, before the
     // later steps so those treat the files' items like any other.
@@ -111,11 +110,20 @@ fn shown_from<'a>(
         _ => crate::physics_cloth::with_cloth(shown.as_ref().unwrap_or(scene)).or(shown),
     };
     // Meshes that break on impact (physics stage 8d) as their pieces.
-    let shown = match purpose {
+    match purpose {
         Purpose::Pick => shown,
         _ => crate::physics::physics_breakable::with_breakables(shown.as_ref().unwrap_or(scene))
             .or(shown),
-    };
+    }
+}
+
+fn shown_from<'a>(
+    scene: &'a Scene,
+    rigged: Option<Scene>,
+    mesh_stack: &crate::mesh_stack::Runtime,
+    purpose: Purpose,
+) -> Cow<'a, Scene> {
+    let shown = before_replicators(scene, rigged, mesh_stack, purpose);
     // Replicators (G8 RP-1): each copy shows as a Mesh Instance of its
     // prototype, Display Density's share in the viewport and Density's in
     // renders and exports. Picking keeps the document's items.
@@ -183,6 +191,14 @@ impl crate::Editor {
             None => shown,
         }
     }
+    /// The shown scene just before copy expansion. Picking reads the same
+    /// point sources as the viewport, and destructive edits use current results.
+    pub fn before_replicators(&self, purpose: Purpose) -> Cow<'_, Scene> {
+        let rigged = rig_step(&self.scene, &self.eval, purpose);
+        before_replicators(&self.scene, rigged, &self.mesh_stack, purpose)
+            .map_or(Cow::Borrowed(&self.scene), Cow::Owned)
+    }
+
     /// The scene Mesh Stacks evaluate on for the view and renders: the
     /// document with the rig applied (constrained and skinned items'
     /// joints where they are posed now). Panels and selection that ask
@@ -209,6 +225,20 @@ impl crate::Editor {
     }
     /// What the viewport draws: `None` when it is the document scene.
     pub fn evaluated_display(&self) -> Option<Scene> {
+        if let Some(base) = self.unchanged_frame_edit_display() {
+            return Some(
+                evaluate(
+                    base,
+                    &self.mesh_stack,
+                    &self.eval,
+                    base.time.current,
+                    Purpose::Display {
+                        base_edit: self.base_edit,
+                    },
+                )
+                .into_owned(),
+            );
+        }
         match self.evaluated(Purpose::Display {
             base_edit: self.base_edit,
         }) {

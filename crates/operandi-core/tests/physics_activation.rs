@@ -1,6 +1,6 @@
 //! Activation (physics stage 8c): a body set to Start Asleep stays where
 //! it is, even in the air, until something hits it; then it moves like
-//! any body. On both solvers. Saves as version 106. Provisional
+//! any body. On both solvers. Saves as version 109. Provisional
 //! (PHYS-Q18c).
 #![cfg(feature = "physics")]
 use glam::{DVec3, dvec3};
@@ -79,7 +79,7 @@ fn start_asleep_saves_as_version_106_and_undoes() {
     );
     let bytes = persistence::encode(&e.scene).unwrap();
     let doc: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
-    assert_eq!(doc["version"], 106);
+    assert_eq!(doc["version"], 109);
     let back = persistence::decode(&bytes).unwrap();
     assert!(back.item(b).unwrap().physics_body().unwrap().start_asleep);
     e.dispatch(Command::Undo).unwrap();

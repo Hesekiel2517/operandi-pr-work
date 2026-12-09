@@ -73,6 +73,57 @@ fn components_scale_to_zero_and_undo() {
 }
 
 #[test]
+fn vertices_scaled_to_zero_keep_cube_topology() {
+    let mut e = cube();
+    e.dispatch(Command::Mode(Mode::Vertex)).unwrap();
+    let id = e.scene.active().unwrap().id;
+    let before = mesh(&e);
+    let points = &before.faces[0].vertices[..3];
+    for (index, &point) in points.iter().enumerate() {
+        e.dispatch(Command::Select {
+            item: id,
+            hit: Component::Vertex(point),
+            replace: index == 0,
+            remove: false,
+        })
+        .unwrap();
+    }
+    e.dispatch(Command::ActionContext(ActionContext {
+        center: CenterMode::Selection,
+        axis: AxisOrientation::World,
+    }))
+    .unwrap();
+    e.dispatch(Command::Activate(Tool::Scale)).unwrap();
+    let live = e.session.live.as_ref().unwrap();
+    let center = live.action_frame.unwrap().center;
+    e.dispatch(Command::Preview(Parameters {
+        delta: DVec3::ZERO,
+        ..live.params.clone()
+    }))
+    .unwrap();
+    let preview = mesh(&e);
+    e.dispatch(Command::Drop).unwrap();
+    let after = mesh(&e);
+    assert_eq!(after.vertices.len(), before.vertices.len(), "point count");
+    assert_eq!(
+        after.faces, before.faces,
+        "polygons and their point indices"
+    );
+    assert_eq!(after, preview);
+    assert_eq!(e.scene.selection.vertices.as_slice(), points);
+    for &point in points {
+        assert!(after.vertices[point as usize].distance(center) < 1e-12);
+    }
+    e.dispatch(Command::Undo).unwrap();
+    assert_eq!(mesh(&e), before);
+    e.dispatch(Command::Redo).unwrap();
+    assert_eq!(mesh(&e), after);
+    let reopened = persistence::decode(&persistence::encode(&e.scene).unwrap()).unwrap();
+    assert_eq!(reopened.active().unwrap().mesh.vertices, after.vertices);
+    assert_eq!(reopened.active().unwrap().mesh.faces, after.faces);
+}
+
+#[test]
 fn an_item_scale_stays_above_zero() {
     // A zero item scale has no inverse (IT-04): still refused, the item
     // untouched, while a tiny one works and undoes.

@@ -213,29 +213,22 @@ fn settings_are_checked_and_particles_are_not_bodies() {
 }
 
 /// Simulated particles show as the item's points: none at the start
-/// frame, more as the emitter runs, and with a Replicator on them each
-/// carries its rotation and id maps (and member map with several prototypes). With no
-/// floor they fall below the emitter.
+/// frame, more as the emitter runs, and each carries the Replicator's
+/// rotation and id maps (and member map with several prototypes) once a
+/// Replicator reads them. With no floor they fall below the emitter.
 #[test]
 fn simulated_particles_show_as_points_with_replicator_maps() {
     let (mut e, s, _) = emitting(dvec3(0., 5., 0.), false);
-    ok(
-        &mut e,
-        &format!("operandi.physics.particles.set item:{s} attr:prototypes value:3"),
-    );
-    ok(&mut e, "operandi.physics.simulate frame:24");
-    go_to(&mut e, 24);
-    let bare = e.evaluated(Purpose::Final);
-    assert!(
-        bare.item(s).unwrap().mesh.attributes.typed_maps.is_empty(),
-        "no Replicator reads the points, so they carry no maps"
-    );
-    // The maps come with a Replicator on the particles.
-    let protos: Vec<u64> = (0..3)
-        .map(|k| add_box(&mut e, &format!("Rock {k}"), DVec3::ZERO, DVec3::splat(0.1)))
+    // Only a Replicator reads the per-point maps (review of #862), so one
+    // with three prototypes reads these.
+    let prototypes: Vec<u64> = ["A", "B", "C"]
+        .iter()
+        .map(|name| add_box(&mut e, name, DVec3::ZERO, DVec3::splat(0.1)))
         .collect();
-    select(&mut e, &[s, protos[0], protos[1], protos[2]]);
+    select(&mut e, &[&[s][..], &prototypes].concat());
     ok(&mut e, "operandi.physics.particles.replicate");
+    assert_eq!(e.scene.item(s).unwrap().particles().unwrap().prototypes, 3);
+    ok(&mut e, "operandi.physics.simulate frame:24");
     go_to(&mut e, 0);
     assert!(points(&e, s).is_empty(), "nothing at the start frame");
     go_to(&mut e, 24);
@@ -393,7 +386,7 @@ fn a_surface_emitter_emits_from_its_mesh() {
 }
 
 /// Particles and emitters save and reopen with every setting, as native
-/// version 100; the cache file brings the simulated particles back.
+/// version 103; the cache file brings the simulated particles back.
 #[test]
 fn particles_save_reopen_and_keep_their_cache() {
     let (mut e, s, m) = emitting(dvec3(0., 2., 0.), false);
@@ -407,7 +400,7 @@ fn particles_save_reopen_and_keep_their_cache() {
     );
     let bytes = persistence::encode(&e.scene).unwrap();
     let doc: Value = serde_json::from_slice(&bytes).unwrap();
-    assert_eq!(doc["version"], 100);
+    assert_eq!(doc["version"], 103);
     let back = persistence::decode(&bytes).unwrap();
     assert_eq!(
         back.item(s).unwrap().particles(),

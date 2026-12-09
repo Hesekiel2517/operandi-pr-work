@@ -247,7 +247,13 @@ impl Editor {
             }
             Command::CommitTransformStep => self.commit_transform_step()?,
             Command::ContinueTransformStep => self.continue_transform_step()?,
-            Command::DuplicateSelectedPolygons => self.duplicate_selected_polygons()?,
+            Command::DuplicateSelectedPolygons => {
+                self.require_idle()?;
+                let (scene, label) = self.component_copy_scene()?;
+                let before = std::mem::replace(&mut self.scene, scene);
+                self.record(label.into(), before);
+            }
+            Command::BeginPointCopyDrag => self.begin_point_copy_drag()?,
             Command::ConfigureChamfer(parameters) => {
                 let live = self
                     .session
@@ -596,6 +602,7 @@ impl Editor {
             | Command::MeshOpMove { .. }
             | Command::MeshOpEnable { .. }
             | Command::MeshOpSet { .. }
+            | Command::MeshOpRename { .. }
             | Command::MeshOpSelect(_)
             | Command::MeshOpIndex { .. }
             | Command::MeshOpSelOp { .. }

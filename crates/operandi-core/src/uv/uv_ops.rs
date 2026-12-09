@@ -352,7 +352,7 @@ impl<'a> Uvs<'a> {
                     Mode::Vertex => v.iter().any(|p| on_points.contains(p)),
                     Mode::Edge => (0..v.len())
                         .any(|i| on_edges.contains(&edge_key(v[i], v[(i + 1) % v.len()]))),
-                    Mode::Item => false,
+                    Mode::Item | Mode::Center | Mode::Pivot => false,
                 }
             })
             .collect();
@@ -360,7 +360,7 @@ impl<'a> Uvs<'a> {
             Mode::Polygon => !s.faces.is_empty(),
             Mode::Vertex => !s.vertices.is_empty(),
             Mode::Edge => !s.edges.is_empty(),
-            Mode::Item => false,
+            Mode::Item | Mode::Center | Mode::Pivot => false,
         };
         if had {
             picked
@@ -509,7 +509,7 @@ fn split(u: &Uvs<'_>, s: &Selection, distance: f64, out: &mut Rows) -> usize {
             Mode::Edge => cut_edges.contains(&e),
             Mode::Polygon => selected.contains(&fa) != selected.contains(&fb),
             Mode::Vertex => cut_points.contains(&point),
-            Mode::Item => false,
+            Mode::Item | Mode::Center | Mode::Pivot => false,
         }
     };
     let edge_faces = mesh.edge_faces();
@@ -628,7 +628,7 @@ fn seam_edges(u: &Uvs<'_>, s: &Selection) -> Vec<SeamEdge> {
             // A polygon selection's border edges.
             true
         }
-        Mode::Item => false,
+        Mode::Item | Mode::Center | Mode::Pivot => false,
     };
     let mut sides: BTreeMap<(u32, u32), Vec<SideCorners>> = BTreeMap::new();
     for f in 0..mesh.faces.len() {

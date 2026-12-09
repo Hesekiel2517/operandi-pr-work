@@ -1,4 +1,4 @@
-//! The component selection modes (vertex, edge, polygon, item) and the
+//! The selection modes and the
 //! names of selection sets stored in a mesh's attributes. The mesh, the
 //! scene and every tool read them, so they live in the base layer
 //! (docs/AREA_DEPENDENCIES.md).
@@ -11,6 +11,20 @@ pub enum Mode {
     #[default]
     Polygon,
     Item,
+    Center,
+    Pivot,
+}
+
+impl Mode {
+    /// These modes select items and share their selection order.
+    pub fn is_item_selection(self) -> bool {
+        matches!(self, Self::Item | Self::Center | Self::Pivot)
+    }
+
+    /// Transforms in these modes edit a center or pivot.
+    pub fn edits_item_frame(self) -> bool {
+        matches!(self, Self::Center | Self::Pivot)
+    }
 }
 
 /// Which components a selection set holds.
@@ -27,7 +41,7 @@ impl SetKind {
             Mode::Vertex => Some(Self::Vertex),
             Mode::Edge => Some(Self::Edge),
             Mode::Polygon => Some(Self::Polygon),
-            Mode::Item => None,
+            Mode::Item | Mode::Center | Mode::Pivot => None,
         }
     }
     pub fn label(self) -> &'static str {

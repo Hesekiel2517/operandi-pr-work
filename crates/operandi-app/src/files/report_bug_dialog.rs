@@ -158,6 +158,8 @@ fn mode_name(mode: Mode) -> &'static str {
         Mode::Edge => "Edges",
         Mode::Polygon => "Polygons",
         Mode::Item => "Items",
+        Mode::Center => "Center",
+        Mode::Pivot => "Pivot",
     }
 }
 
@@ -324,7 +326,9 @@ impl Operandi {
             Mode::Polygon => {
                 sel.faces.len() + sel.others.values().map(|c| c.faces.len()).sum::<usize>()
             }
-            Mode::Item => usize::from(sel.item.is_some()) + sel.also.len(),
+            Mode::Item | Mode::Center | Mode::Pivot => {
+                usize::from(sel.item.is_some()) + sel.also.len()
+            }
         };
         let mut s = capture::ToolState {
             tool,

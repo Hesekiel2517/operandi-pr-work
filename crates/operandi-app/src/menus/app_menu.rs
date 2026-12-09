@@ -117,6 +117,165 @@ impl Menu {
             .collect()
     }
 }
+/// UIC-10: eight logical pixels on either side of a menu title.
+const MENU_TITLE_PADDING: f32 = 8.0;
+
+/// UIC-10: a press that starts on a title can choose an entry on release.
+/// Use the event positions so a release is hit-tested where it happened.
+#[derive(Default)]
+struct MenuBarPointer {
+    press: Option<Pos2>,
+    release: Option<Pos2>,
+    position: Option<Pos2>,
+    moving: bool,
+    held: bool,
+}
+
+impl MenuBarPointer {
+    fn read(ctx: &Context) -> Self {
+        ctx.input(|input| {
+            let mut pointer = Self {
+                position: input.pointer.hover_pos(),
+                moving: input.pointer.delta() != Vec2::ZERO,
+                held: input.focused && input.pointer.primary_down(),
+                ..Default::default()
+            };
+            for event in &input.events {
+                match event {
+                    Event::PointerMoved(_) => pointer.moving = true,
+                    Event::PointerButton {
+                        pos,
+                        button: PointerButton::Primary,
+                        pressed: true,
+                        ..
+                    } => pointer.press = Some(*pos),
+                    Event::PointerButton {
+                        pos,
+                        button: PointerButton::Primary,
+                        pressed: false,
+                        ..
+                    } => pointer.release = Some(*pos),
+                    _ => {}
+                }
+            }
+            pointer
+        })
+    }
+}
+
+#[derive(Clone, Copy)]
+struct MenuBarPress {
+    /// A second click on the open title closes it if the pointer stays there.
+    toggle: Option<Id>,
+}
+
+fn menu_hit(response: &Response, pos: Pos2) -> bool {
+    response.interact_rect.contains(pos) && response.ctx.layer_id_at(pos) == Some(response.layer_id)
+}
+
+fn menu_item_chosen(response: &Response, drag_release: Option<Pos2>) -> bool {
+    match drag_release {
+        Some(pos) => response.enabled() && menu_hit(response, pos),
+        None => response.clicked(),
+    }
+}
+
+fn popup_id(response: &Response) -> Id {
+    Popup::default_response_id(response)
+}
+
+fn update_menu_bar(
+    ctx: &Context,
+    titles: &[(Response, egui::layers::ShapeIdx)],
+    pointer: &MenuBarPointer,
+) -> Option<MenuBarPress> {
+    let drag_id = Id::new("in_window_menu_bar_drag");
+    let mut open = titles
+        .iter()
+        .map(|(response, _)| popup_id(response))
+        .find(|&id| Popup::is_id_open(ctx, id));
+    let mut press = open.and_then(|_| ctx.data(|data| data.get_temp::<MenuBarPress>(drag_id)));
+    let pressed = titles.iter().find(|(response, _)| {
+        pointer.press.is_some_and(|pos| menu_hit(response, pos)) && response.enabled()
+    });
+    if let Some((response, _)) = pressed {
+        let id = popup_id(response);
+        press = Some(MenuBarPress {
+            toggle: (open == Some(id)).then_some(id),
+        });
+        Popup::open_id(ctx, id);
+        open = Some(id);
+    } else if pointer.release.is_none()
+        && let Some((response, _)) = titles.iter().find(|(response, _)| response.clicked())
+    {
+        // Keyboard and accessibility activation use the usual button toggle.
+        Popup::toggle_id(ctx, popup_id(response));
+        return None;
+    }
+
+    let at_pointer = |pos| {
+        titles
+            .iter()
+            .find(|(response, _)| menu_hit(response, pos))
+            .map(|(response, _)| popup_id(response))
+    };
+    let target = pointer.release.or(pointer.position).and_then(at_pointer);
+    if open.is_some()
+        && pointer.moving
+        && let Some(id) = target
+        && open != Some(id)
+    {
+        Popup::open_id(ctx, id);
+    }
+
+    if let Some(press) = &mut press
+        && let Some(id) = press.toggle
+    {
+        if target != Some(id) {
+            press.toggle = None;
+        } else if pointer.release.is_some() {
+            Popup::close_id(ctx, id);
+        }
+    }
+    ctx.data_mut(|data| {
+        data.remove::<MenuBarPress>(drag_id);
+        if let Some(press) = press
+            && pointer.held
+        {
+            data.insert_temp(drag_id, press);
+        }
+    });
+    press
+}
+
+fn menu_bar_title(ui: &mut Ui, menu: &Menu, index: usize) -> (Response, egui::layers::ShapeIdx) {
+    let color = ui.visuals().text_color();
+    let title = ui.painter().layout_no_wrap(
+        menu.title.clone(),
+        TextStyle::Button.resolve(ui.style()),
+        color,
+    );
+    let (_, rect) = ui.allocate_space(vec2(
+        title.size().x + 2.0 * MENU_TITLE_PADDING,
+        ui.spacing().interact_size.y,
+    ));
+    let id = ui.make_persistent_id((index, &menu.id));
+    let response = ui.interact(rect, id, Sense::click());
+    response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, ui.is_enabled(), &menu.title));
+
+    // Reserve space under the text until all titles have handled input.
+    let background = ui.painter().add(Shape::Noop);
+    ui.painter().galley(
+        pos2(
+            rect.left() + MENU_TITLE_PADDING,
+            rect.center().y - title.size().y / 2.0,
+        ),
+        title,
+        color,
+    );
+    (response, background)
+}
+
 impl Operandi {
     /// The menu bar: the form `menu.bar` and its menus (menu_forms.rs).
     pub(crate) fn menu_model(&self, ctx: &Context) -> Vec<Menu> {
@@ -157,37 +316,101 @@ impl Operandi {
         self.kit_menus(&mut menus, &item);
         menus
     }
-    /// The in-window menu bar (Windows, Linux): every menu of
-    /// `menu_model`, so it shows what the macOS menu bar shows (menus as
-    /// forms). About Operandi heads Help, as macOS has it in the app menu.
     /// Whether File…Help (and Save/Undo/Redo beside them) live in the system
     /// menu bar, so the window's top row leaves them out: the installed Mac
     /// menu, or the offscreen QA harness standing in for it.
     pub(crate) fn menus_in_system_bar(&self) -> bool {
         self.menus_in_system_bar || native_menu::installed()
     }
+
+    /// UIC-10: Windows and Linux use flat titles above the form menus.
     pub(crate) fn in_window_menu_bar(&mut self, ui: &mut Ui, ctx: &Context) {
         self.in_window_bar = true;
         let model = self.menu_model(ctx);
-        for menu in model {
-            ui.menu_button(menu.title.as_str(), |ui| {
-                self.menu_owned_input = true;
-                if menu.id == "menu.help" {
-                    if ui.button("About Operandi").clicked() {
-                        self.menu_action(ctx, Action::About);
-                        ui.close();
-                    }
-                    ui.separator();
+        ui.spacing_mut().item_spacing.x = 0.0;
+        let titles: Vec<_> = model
+            .iter()
+            .enumerate()
+            .map(|(index, menu)| menu_bar_title(ui, menu, index))
+            .collect();
+
+        // Resolve the gesture across all titles before drawing the active menu.
+        let pointer = MenuBarPointer::read(ctx);
+        let dragging = update_menu_bar(ctx, &titles, &pointer).is_some();
+        let drag_release = pointer.release.filter(|_| dragging);
+        let release_on_title = drag_release
+            .is_some_and(|pos| titles.iter().any(|(response, _)| menu_hit(response, pos)));
+
+        for (menu, (response, background)) in model.iter().zip(titles) {
+            let id = popup_id(&response);
+            if Popup::is_id_open(ctx, id) {
+                Popup::menu(&response)
+                    .open_memory(None)
+                    .align_alternatives(&[RectAlign::BOTTOM_END])
+                    .close_behavior(if dragging {
+                        PopupCloseBehavior::IgnoreClicks
+                    } else {
+                        PopupCloseBehavior::CloseOnClickOutside
+                    })
+                    .show(|ui| {
+                        // Keep long menus below the bar so every title can
+                        // still receive pointer input in a short window.
+                        let frame_height = Frame::popup(ui.style()).total_margin().sum().y;
+                        let available_height =
+                            ctx.content_rect().bottom() - response.rect.bottom() - frame_height;
+                        ScrollArea::vertical()
+                            .max_height(available_height.max(0.0))
+                            .show(ui, |ui| {
+                                self.show_in_window_menu(ui, ctx, menu, drag_release)
+                            });
+                    });
+                if dragging && !pointer.held && !release_on_title {
+                    Popup::close_id(ctx, id);
                 }
-                if let Some(action) = self.in_window_entries(ui, &menu.entries) {
-                    self.menu_action(ctx, action);
-                }
-            });
+            }
+            if response.hovered() || Popup::is_id_open(ctx, id) {
+                ui.painter().set(
+                    background,
+                    Shape::rect_filled(response.rect, CornerRadius::ZERO, theme::hover()),
+                );
+            }
         }
         self.in_window_bar = false;
     }
+
+    fn show_in_window_menu(
+        &mut self,
+        ui: &mut Ui,
+        ctx: &Context,
+        menu: &Menu,
+        drag_release: Option<Pos2>,
+    ) {
+        self.menu_owned_input = true;
+        // About heads Help in the window and lives in the app menu on macOS.
+        if menu.id == "menu.help" {
+            if menu_item_chosen(&ui.button("About Operandi"), drag_release) {
+                self.menu_action(ctx, Action::About);
+                ui.close();
+                return;
+            }
+            ui.separator();
+        }
+        if let Some(action) = self.draw_menu_entries(ui, &menu.entries, drag_release) {
+            self.menu_action(ctx, action);
+        }
+    }
+
     /// Draws form menu entries and returns the enabled action the user chose.
     pub(crate) fn in_window_entries(&self, ui: &mut Ui, entries: &[Entry]) -> Option<Action> {
+        self.draw_menu_entries(ui, entries, None)
+    }
+
+    fn draw_menu_entries(
+        &self,
+        ui: &mut Ui,
+        entries: &[Entry],
+        drag_release: Option<Pos2>,
+    ) -> Option<Action> {
         let mut chosen = None;
         for entry in entries {
             match entry {
@@ -206,7 +429,7 @@ impl Operandi {
                         title.to_owned()
                     };
                     let button = Button::new(label).shortcut_text(shortcut);
-                    if ui.gated(item.why.as_deref(), button).clicked() {
+                    if menu_item_chosen(&ui.gated(item.why.as_deref(), button), drag_release) {
                         chosen = Some(item.action);
                         ui.close();
                     }
@@ -217,7 +440,7 @@ impl Operandi {
                 Entry::Submenu(menu) => {
                     if let Some(action) = ui
                         .menu_button(menu.title.as_str(), |ui| {
-                            self.in_window_entries(ui, &menu.entries)
+                            self.draw_menu_entries(ui, &menu.entries, drag_release)
                         })
                         .inner
                         .flatten()
@@ -288,6 +511,8 @@ mod tests {
             Mode::Edge => "Edges",
             Mode::Polygon => "Polygons",
             Mode::Item => "Items",
+            Mode::Center => "Center",
+            Mode::Pivot => "Pivot",
         })
     }
     fn find(a: &Operandi, ctx: &Context, action: Action) -> Item {

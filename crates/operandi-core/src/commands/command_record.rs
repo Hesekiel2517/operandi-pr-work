@@ -262,6 +262,7 @@ pub fn canonical_line(line: &str) -> String {
                     &bound,
                     |_| false,
                     |i| spec.args[i].kind == "object",
+                    |i| spec.args[i].kind == "string",
                 );
             }
         }
@@ -277,6 +278,7 @@ pub fn canonical_line(line: &str) -> String {
                 matches!(name, "tool.set" | "tool.attr") || entry.args[i].ty == ArgType::Json
             },
             |_| false,
+            |i| entry.args[i].ty == ArgType::Text,
         ),
         Err(_) => format!("{name} {}", quote_all(&words)),
     }
@@ -288,6 +290,7 @@ fn written_out(
     bound: &[Option<&str>],
     positional: impl Fn(usize) -> bool,
     object: impl Fn(usize) -> bool,
+    text: impl Fn(usize) -> bool,
 ) -> String {
     let mut out = name.to_owned();
     for (i, value) in bound.iter().enumerate() {
@@ -302,6 +305,8 @@ fn written_out(
             out.push('{');
             out.push_str(value);
             out.push('}');
+        } else if text(i) {
+            out.push_str(&quote_text(value));
         } else {
             out.push_str(&quote(value));
         }
@@ -311,6 +316,17 @@ fn written_out(
 
 fn quote_all(words: &[String]) -> String {
     words.iter().map(|w| quote(w)).collect::<Vec<_>>().join(" ")
+}
+
+/// Quotes a literal text argument, including the grouping characters used
+/// by the command tokenizer. Inside quotes, braces are literal. A literal
+/// quote is a separate brace-group within the same token.
+pub fn quote_text(value: &str) -> String {
+    if value.contains(['{', '}', '"']) {
+        format!(r#""{}""#, value.replace('"', r#""{"}""#))
+    } else {
+        quote(value)
+    }
 }
 
 /// A value as a line holds it: quoted when it has spaces (JSON in braces

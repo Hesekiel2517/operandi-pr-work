@@ -14,6 +14,7 @@ use operandi_core::command_registry::{self as table, Area};
 use operandi_core::command_runtime::Call;
 use std::time::Instant;
 
+use super::playblast_alpha::AlphaCapture;
 use crate::anim_keys::ACTIONS;
 
 fn run_action(a: &mut Operandi, c: &Call<'_>) {
@@ -176,6 +177,14 @@ impl AnimDialog {
             return line;
         };
         for arg in &self.args {
+            // UIC-92: greyed options don't apply to the submitted command.
+            if form
+                .rows
+                .iter()
+                .any(|r| r.key == *arg && !r.when.holds(&form.values))
+            {
+                continue;
+            }
             let v = match form.values.get(arg) {
                 Some(form::Value::Text(t)) => t.trim().to_owned(),
                 Some(form::Value::Bool(b)) => b.to_string(),
@@ -258,6 +267,10 @@ pub(crate) struct Job {
     pub(crate) step: u32,
     /// Playblast: burn the frame numbers into the movie (Playblast+).
     pub(crate) burn_in: bool,
+    /// Playblast: a transparent background (#807): each frame is the
+    /// view's own picture, read from the graphics card
+    /// (playblast_alpha.rs).
+    pub(super) alpha: Option<AlphaCapture>,
 }
 
 impl Job {
@@ -369,6 +382,13 @@ impl Operandi {
                 let (size_labels, sizes) = pair(PLAYBLAST_SIZES);
                 choices.push(("scale", sizes));
                 let (format_labels, formats) = pair(PLAYBLAST_FORMATS);
+                // UIC-92/93: only MOV and PNG carry alpha. Use the same
+                // choices as command submission so reordering stays safe.
+                let alpha_formats = formats
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, format)| (format != "mp4").then_some(i))
+                    .collect();
                 choices.push(("format", formats));
                 (
                     "Playblast",
@@ -380,6 +400,10 @@ impl Operandi {
                             .tip("The picture's size: the view's, or the camera's render size, times this"),
                         Row::choice("format", "Format", &format_labels, 0)
                             .tip("A movie needs ffmpeg; without it the PNG images are kept"),
+                        // UIC-87: the shared form lays out the checkbox.
+                        Row::check("alpha", "Transparent Background", false)
+                            .when(When::ChoiceIn("format", alpha_formats))
+                            .tip("Leave out the background and the grid: the frames carry alpha, for laying the playblast over other footage. MOV or PNG only"),
                         Row::number("step", "Frame Step", Unit::Count, 1.)
                             .range(1., 100.)
                             .tip("Record every nth frame"),
@@ -601,11 +625,7 @@ impl Operandi {
         let (playblast, start, end, folder, name) = match &request {
             AnimRequest::Cancel => {
                 if let Some(mut job) = self.anim_ui.job.take() {
-                    let _ = self.editor.set_current_time(job.restore, false);
-                    if let Some(c) = job.restore_camera.take() {
-                        self.camera = c;
-                    }
-                    self.editor.anim.progress = None;
+                    self.restore_job_view(&mut job);
                     self.status = format!("Stopped after {} frames", job.next);
                 }
                 return;
@@ -631,6 +651,12 @@ impl Operandi {
         }
         if !playblast && self.render.busy() {
             self.status = "A render is already running".into();
+            return;
+        }
+        if matches!(request, AnimRequest::Playblast { alpha: true, .. })
+            && let Err(e) = self.alpha_view_gpu(self.active_view)
+        {
+            self.status = format!("Playblast: {e}");
             return;
         }
         let folder = match self.job_folder(folder) {
@@ -670,6 +696,7 @@ impl Operandi {
             shot_size: None,
             step: 1,
             burn_in: false,
+            alpha: None,
         };
         match request {
             AnimRequest::RenderRange {
@@ -691,16 +718,22 @@ impl Operandi {
                 keep,
                 step,
                 burn_in,
+                alpha,
                 ..
             } => {
                 job.frames = (start..=end).step_by(step.max(1) as usize).collect();
                 job.fps = fps / f64::from(step.max(1));
                 job.step = step.max(1);
                 job.burn_in = burn_in;
+                job.alpha = alpha.then_some(AlphaCapture {
+                    view: self.active_view,
+                    drawn: None,
+                });
                 job.scale = scale;
                 job.open = open;
                 job.keep = keep;
                 if let Err(e) = self.prepare_playblast(&mut job, format, camera, size) {
+                    self.restore_job_view(&mut job);
                     self.status = format!("Playblast: {e}");
                     return;
                 }
@@ -790,8 +823,7 @@ impl Operandi {
         } else {
             job.folder.join(format!("{base}_frames"))
         };
-        let _ = std::fs::remove_dir_all(&frames);
-        std::fs::create_dir_all(&frames).map_err(|e| format!("{}: {e}", frames.display()))?;
+        std::fs::create_dir(&frames).map_err(|e| format!("{}: {e}", frames.display()))?;
         job.folder = frames;
         job.name = base;
         Ok(())
@@ -804,18 +836,18 @@ impl Operandi {
         };
         ctx.request_repaint();
         if job.playblast {
-            self.playblast_step(ctx, &mut job);
+            if let Err(e) = self.playblast_step(ctx, &mut job) {
+                self.restore_job_view(&mut job);
+                self.status = format!("Playblast: {e}");
+                return;
+            }
         } else {
             self.render_step(&mut job);
         }
         self.editor.anim.progress =
             Some((job.next, job.frames.len(), job.folder.display().to_string()));
         if job.next >= job.frames.len() {
-            let _ = self.editor.set_current_time(job.restore, false);
-            if let Some(c) = job.restore_camera.take() {
-                self.camera = c;
-            }
-            self.editor.anim.progress = None;
+            self.restore_job_view(&mut job);
             self.status = format!(
                 "{} {} frames to {}",
                 if job.playblast {
@@ -838,6 +870,7 @@ impl Operandi {
                         first: job.frames.first().copied().unwrap_or_default(),
                         step: job.step,
                     }),
+                    alpha: job.alpha.is_some(),
                 };
                 self.status = format!("Playblast: writing {}…", movie.display());
                 self.anim_ui.encoding = Some((
@@ -859,6 +892,21 @@ impl Operandi {
             return;
         }
         self.anim_ui.job = Some(job);
+    }
+
+    fn restore_job_view(&mut self, job: &mut Job) {
+        let _ = self.editor.set_current_time(job.restore, false);
+        if let Some(camera) = job.restore_camera.take() {
+            match &job.alpha {
+                Some(capture) if capture.view != self.active_view => {
+                    if let Some(saved) = self.cameras.get_mut(&capture.view) {
+                        *saved = camera;
+                    }
+                }
+                _ => self.camera = camera,
+            }
+        }
+        self.editor.anim.progress = None;
     }
 
     /// TL-71: a playblast is drawing its frames (the view hides its
@@ -932,61 +980,52 @@ impl Operandi {
         job.started = Some(before);
     }
 
-    fn playblast_step(&mut self, ctx: &Context, job: &mut Job) {
-        // The screenshot of the frame drawn last time.
-        let shot: Option<std::sync::Arc<egui::ColorImage>> = ctx.input(|i| {
-            i.raw.events.iter().find_map(|e| match e {
-                Event::Screenshot {
-                    user_data, image, ..
-                } => user_data
-                    .data
-                    .as_ref()
-                    .and_then(|d| d.downcast_ref::<PlayblastShot>())
-                    .filter(|s| Some(s.0) == job.shot)
-                    .map(|_| image.clone()),
-                _ => None,
-            })
-        });
-        if let Some(image) = shot {
-            let frame = job.shot.take().unwrap_or_default();
-            let path = job.path(job.next, frame);
-            let rect = match job.aspect {
-                Some(aspect) => crate::camera_props_ui::frame_rect_for(self.viewport_rect, aspect),
-                None => self.viewport_rect,
+    fn playblast_step(&mut self, ctx: &Context, job: &mut Job) -> std::result::Result<(), String> {
+        if let Some(frame) = job.shot {
+            let picture = if let Some(capture) = &mut job.alpha {
+                let (image, rect, ppp) = self.playblast_view_picture(capture)?;
+                Some((std::sync::Arc::new(image), rect, ppp))
+            } else {
+                playblast_screenshot(ctx, frame)
+                    .map(|image| (image, self.viewport_rect, ctx.pixels_per_point()))
             };
-            match save_view(
-                &image,
-                rect,
-                ctx.pixels_per_point(),
-                job.scale,
-                job.target,
-                &path,
-            ) {
-                Ok(size) => {
-                    job.shot_size.get_or_insert(size);
-                    job.written.push(path);
-                }
-                Err(e) => {
-                    self.status = format!("Playblast: {e}");
-                    job.next = job.frames.len();
-                    return;
-                }
+            if let Some((image, view, ppp)) = picture {
+                let path = job.path(job.next, frame);
+                let rect = job.aspect.map_or(view, |aspect| {
+                    crate::camera_props_ui::frame_rect_for(view, aspect)
+                });
+                let size = save_view(
+                    &image,
+                    job.alpha.is_some(),
+                    rect,
+                    ppp,
+                    job.scale,
+                    job.target,
+                    &path,
+                )?;
+                job.shot_size.get_or_insert(size);
+                job.written.push(path);
+                job.shot = None;
+                job.next += 1;
             }
-            job.next += 1;
-            return;
+            return Ok(());
         }
-        if job.shot.is_some() || job.next >= job.frames.len() {
-            return;
-        }
-        // Pose this frame; the screenshot is taken of the next drawn frame.
-        let frame = job.frames[job.next];
+        let Some(&frame) = job.frames.get(job.next) else {
+            return Ok(());
+        };
+        // Pose this frame for the next viewport draw.
         let t = self.editor.scene.time.rate.tick_of(frame);
-        let _ = self.editor.set_current_time(t, true);
+        self.editor.set_current_time(t, true)?;
         job.shot = Some(frame);
-        ctx.send_viewport_cmd_to(
-            egui::ViewportId::ROOT,
-            ViewportCommand::Screenshot(egui::UserData::new(PlayblastShot(frame))),
-        );
+        if let Some(capture) = &mut job.alpha {
+            capture.drawn = None;
+        } else {
+            ctx.send_viewport_cmd_to(
+                egui::ViewportId::ROOT,
+                ViewportCommand::Screenshot(egui::UserData::new(PlayblastShot(frame))),
+            );
+        }
+        Ok(())
     }
 
     /// Gives the next property row the status light of `channel` on the
@@ -1126,9 +1165,28 @@ impl RowLight {
     }
 }
 
-/// The view's pixels from a window screenshot, scaled, as a PNG.
+fn playblast_screenshot(ctx: &Context, frame: i64) -> Option<std::sync::Arc<egui::ColorImage>> {
+    ctx.input(|i| {
+        i.raw.events.iter().find_map(|e| match e {
+            Event::Screenshot {
+                user_data, image, ..
+            } => user_data
+                .data
+                .as_ref()
+                .and_then(|data| data.downcast_ref::<PlayblastShot>())
+                .filter(|shot| shot.0 == frame)
+                .map(|_| image.clone()),
+            _ => None,
+        })
+    })
+}
+
+/// The view's pixels from a window screenshot, scaled, as a PNG. With
+/// `alpha`, `image` is the view's own picture (premultiplied) and the PNG
+/// keeps its alpha (#807, playblast_alpha.rs).
 pub(crate) fn save_view(
     image: &egui::ColorImage,
+    alpha: bool,
     rect: Rect,
     ppp: f32,
     scale: f32,
@@ -1147,7 +1205,8 @@ pub(crate) fn save_view(
     let mut rgba = Vec::with_capacity(w * h * 4);
     for y in y0..y1 {
         for p in &image.pixels[y * iw + x0..y * iw + x1] {
-            rgba.extend_from_slice(&[p.r(), p.g(), p.b(), 255]);
+            let a = if alpha { p.a() } else { 255 };
+            rgba.extend_from_slice(&[p.r(), p.g(), p.b(), a]);
         }
     }
     let picture = image::RgbaImage::from_raw(w as u32, h as u32, rgba).ok_or("Wrong size")?;
@@ -1167,6 +1226,12 @@ pub(crate) fn save_view(
     } else {
         picture
     };
+    // Scaled while premultiplied, so no dark fringe creeps in from the
+    // empty pixels around an edge.
+    let mut picture = picture;
+    if alpha {
+        crate::anim::playblast_alpha::unpremultiply(&mut picture);
+    }
     picture
         .save_with_format(path, image::ImageFormat::Png)
         .map_err(|e| format!("{}: {e}", path.display()))?;

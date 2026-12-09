@@ -123,9 +123,21 @@ pub const SPECULAR_F0_AT_HALF: f64 = 0.04;
 /// Reflectance at Specular Amount 100 %.
 pub const SPECULAR_F0_AT_FULL: f64 = 0.9;
 
+/// The command's name, as scripts and the Shader Tree menu run it.
+pub const RENAME_MATERIAL: &str = "operandi.material.rename";
+
 /// True for the names that mean the default material.
 pub fn is_default_name(name: &str) -> bool {
     name.is_empty() || name == DEFAULT_MATERIAL
+}
+
+/// Material table keys in the scene format are limited to 1024 UTF-8 bytes.
+const MAX_MATERIAL_NAME_BYTES: usize = 1024;
+
+pub(crate) fn valid_material_name(name: &str) -> bool {
+    !name.trim().is_empty()
+        && name.len() <= MAX_MATERIAL_NAME_BYTES
+        && !name.chars().any(char::is_control)
 }
 
 const MAX_MATERIALS: usize = 1_000_000;
@@ -143,7 +155,7 @@ fn check_material_count(count: usize) -> crate::Result<()> {
 pub(crate) fn validate_materials(materials: &BTreeMap<String, Material>) -> crate::Result<()> {
     check_material_count(materials.len())?;
     for (name, m) in materials {
-        if name.trim().is_empty() || name.len() > 1024 || name.chars().any(char::is_control) {
+        if !valid_material_name(name) {
             return Err("Invalid material name".into());
         }
         m.validate().map_err(|e| format!("{name}: {e}"))?;

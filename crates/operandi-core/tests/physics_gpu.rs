@@ -83,9 +83,9 @@ fn compute_is_a_solver_setting_that_undoes_and_saves() {
     .unwrap();
     assert_eq!(query["solvers"][0]["compute"], "gpu");
     let bytes = persistence::encode(&e.scene).unwrap();
-    // A v101 build would drop the setting: it needs 102 (review of #862).
+    // A v104 build would drop the setting: it needs 105 (review of #862).
     let doc: Value = serde_json::from_slice(&bytes).unwrap();
-    assert_eq!(doc["version"], 102);
+    assert_eq!(doc["version"], 105);
     let back = persistence::decode(&bytes).unwrap();
     assert_eq!(
         back.dynamics_solvers()

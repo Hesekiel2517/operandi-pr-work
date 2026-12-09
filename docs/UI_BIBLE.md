@@ -62,6 +62,12 @@ Version 1, 2026-11-07. Behaviour only. Open questions and exceptions are tracked
 - **UIC-10** The menu bar's menus drop down, with sub-menus. They are built
   from the same form data as panels, so users can customise them the same
   way [ref]. (Form editor is future work [OP].)
+  On Windows and Linux the menu bar looks like the system's own: plain
+  titles on a flat bar, a flat highlight on hover and while open, no
+  button frames; macOS uses the system menu bar. [Owner-approved, 2026-12-09]
+  On Windows and Linux, you can press a title, drag to an item and release
+  to run it, or click a title and then click an item, with hover switching
+  between titles and opening submenus in either mode. [Owner-approved, 2026-12-09]
 - **UIC-315** A menu entry's shortcut sits at the entry's right end, in
   a dimmer colour than its label, with no brackets (#88). On a Mac it is
   written the Mac way: ⌃⌥⇧⌘ then the key (⇧⌘S), as Apple's menu
@@ -175,6 +181,7 @@ Version 1, 2026-11-07. Behaviour only. Open questions and exceptions are tracked
   label turns into an edit field. Enter commits. [ref] Esc cancels and a
   click elsewhere commits [OP]. Two clicks inside the system double-click
   time are a double-click (UIC-38), never a rename. [OP]
+  Exception (the maintainer, 2026-12-09): Mesh Stack and selection operation rows also open rename on double-click.
 - **UIC-40** List search: a small "F" toggle at the list's top right shows
   a filter field. Typing filters the list live. Toggling F off restores the
   full list and keeps whatever you selected meanwhile. Options: a mode
@@ -248,6 +255,10 @@ Version 1, 2026-11-07. Behaviour only. Open questions and exceptions are tracked
   addition (an exception to UIC-51).
 - **UIC-59** One preference sets colour units everywhere colours are shown
   or typed: 0–1 decimals (default), percent, 0–255 integers, or hex. [ref]
+- **UIC-324** When a shared Add browser search contains text, show a small
+  × at the right edge of the field with the tooltip **Clear Search**.
+  Clicking it clears the query, keeps the current folder and search scope,
+  and returns keyboard focus to the field. (the maintainer, 2026-12-08)
 
 ## 6. Context menus and popovers
 
@@ -566,6 +577,7 @@ small header row at the top holds the preset pop-ups.
   90° and read top to bottom. They are full names, never shortened. The
   active tab's name is in accent (UIC-01); the others are plain grey.
   Click a tab to show it. [ref]
+  The active tab also shows the same thin accent line that other selected tabs use (the maintainer, 2026-12-08); its background is not filled.
 - **UIC-101** Which tabs appear depends on what's selected: item
   properties show one tab per aspect of the selected item(s) (e.g. the
   item itself, its surface, display, tags). Tabs never switch by
@@ -852,8 +864,8 @@ type icons and names; the selected rows darker with names in accent.
   Change (the maintainer, 2026-11-23): dragging a tab sideways **within its
   own tab row** reorders it at any time, outside UI build mode. Dragging a
   tab **out** of its row (to dock or float it) still needs UI build mode,
-  like every other panel move. Tool tabs (Create, Select…) are not
-  reorderable.
+  like every other panel move. Tool tabs (Create, Select…) reorder within their own
+  vertical strip under TMB-41.
   Change (the maintainer, 2026-11-29; may be revisited): tabs can leave
   their panel **outside UI build mode**. Dragging a tab out of its tab row
   and releasing it outside the panel floats that tab as its own window. A
@@ -1228,7 +1240,11 @@ TMB-32, TMB-43..45.
   the popover is skipped. Picking a tool never switches tabs to bring it
   forward.
 - TMB-41 (step 3) replaces the 2026-11-23 rule that tool tabs keep a fixed
-  order.
+  order. Built (#208, provisional where the build spec wasn't at hand):
+  drag a tab along the strip, in or out of UI build mode, and a line
+  marks where it lands; a plain click still opens it. The order is kept
+  per tool set, app-wide (the layouts' state file, not each layout), and
+  Ctrl+Tab follows it. A tab's menu has Reset Tab Order.
 
 ### Builder rule where the reference is silent
 - **UIC-209** A missing panel kind shows an empty named panel; an unknown
@@ -1414,7 +1430,7 @@ Added 2026-11-23. *Applies from: when the guide skeleton merges.*
 ## Rule index
 
 1 General UIC-01..07 · 2 Menus/layouts UIC-10..19 · 3 Tabs/buttons
-UIC-20..27 · 4 Lists/trees UIC-30..42 · 5 Fields UIC-50..59 · 6 Popovers
+UIC-20..27 · 4 Lists/trees UIC-30..42 · 5 Fields UIC-50..59, UIC-324 · 6 Popovers
 UIC-60..66 · 7 Viewports/windows UIC-70..78 · 8 Dialogs UIC-80..99 · 9 Property
 panels UIC-100..126 · 10 Tree lists UIC-130..157 · 11 Commands UIC-160..165 · 12 Rendering UIC-170..174 · 13 Popovers vs floating windows UIC-180..189 · 14 Layouts UIC-190..219 · 15 Command history and macros UIC-220..239 · 16 Future doors UIC-240..259 · 18 User Guide UIC-300..305. Gaps in numbering are left for
 later rules in the same topic; never renumber an existing rule.

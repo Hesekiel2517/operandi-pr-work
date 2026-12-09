@@ -4711,6 +4711,12 @@ impl Resident {
         self.items.contains_key(&item)
     }
 
+    /// Tests: how many items have been built.
+    #[cfg(test)]
+    pub fn held_count(&self) -> usize {
+        self.items.len()
+    }
+
     /// The generation of `item`'s geometry if its lists were given back:
     /// the graphics card must hold it (else `forget`).
     pub fn released(&self, item: u64) -> Option<u64> {

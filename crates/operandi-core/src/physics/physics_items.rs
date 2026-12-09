@@ -194,7 +194,7 @@ pub struct PhysicsBody {
     pub start_asleep: bool,
     /// Breaks on Impact (stage 8d, physics_breakable.rs): a whole mesh
     /// that breaks into `break_pieces` bonded pieces where a hit's force
-    /// passes `break_force`. Native version 107.
+    /// passes `break_force`. Native version 110.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub breaks: bool,
     #[serde(skip_serializing_if = "is_default_break_pieces")]
@@ -258,7 +258,7 @@ fn is_default_goal_damping(v: &f64) -> bool {
 }
 
 impl PhysicsBody {
-    /// Whether it uses anything from native version 107.
+    /// Whether it uses anything from native version 110.
     pub fn has_break_settings(&self) -> bool {
         self.breaks
             || self.break_pieces != DEFAULT_BREAK_PIECES
@@ -762,6 +762,11 @@ impl PhysicsPoses {
     pub fn new(poses: std::collections::BTreeMap<u64, glam::DMat4>) -> Self {
         Self(std::sync::Arc::new(poses))
     }
+    /// Cache identity. Scene equality deliberately ignores these poses.
+    pub(crate) fn same_snapshot(&self, other: &Self) -> bool {
+        std::sync::Arc::ptr_eq(&self.0, &other.0) || (self.is_empty() && other.is_empty())
+    }
+
     pub fn get(&self, id: u64) -> Option<glam::DMat4> {
         self.0.get(&id).copied()
     }

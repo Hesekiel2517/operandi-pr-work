@@ -87,6 +87,7 @@ run is in [importers](importers.md).
 | `output` | text | yes | What the helper writes: `glb`, `gltf`, `ply`, `fbx`, `usd`, `usda`, `usdc` or `usdz`. |
 | `timeout_seconds` | integer | no | Default 600; 1 to 86400 (a day). A helper still running after this is stopped and the import fails. |
 | `structure` | true/false | no | The helper also answers `structure`, and File > Import lets the person pick parts first ([Choosing parts](importers.md#choosing-parts)). API 2. |
+| `structure_option` | option key | no | A `check` or `choice` option that decides whether the parts are picked: the panel opens when it is on or past its first choice ([Choosing parts](importers.md#choosing-parts)). Needs `structure = true`. API 2. |
 | `[[importer.option]]` | tables | no | Values the Import dialog asks for ([Import options](importers.md#import-options)): `key`, `label`, `kind`, optional `default`, `hint`, `min`/`max` (count), `choices` (choice). API 2. |
 | `[importer.helper]` | table | yes | The helper program per platform; see below. |
 

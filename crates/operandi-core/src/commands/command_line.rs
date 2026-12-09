@@ -92,6 +92,10 @@ fn value(name: &str, kind: &str, text: &str) -> Result<Value> {
     };
     Ok(match kind {
         "integer" => integer(text)?,
+        "item reference" if crate::mesh_stack_editor::OpRef::parse(text).is_some() => {
+            Value::String(text.to_owned())
+        }
+        "item reference" => integer(text)?,
         "number" => number(text)?,
         "boolean" => boolean(text)?,
         "[x, y, z]" => {

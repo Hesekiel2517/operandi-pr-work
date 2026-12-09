@@ -226,6 +226,12 @@ fn selection_answers(r: &mut Commands) {
         r.answer(name, selection_state)
             .unwrap_or_else(|e| panic!("{e}"));
     }
+    // UIC-223/307: the menu shares the shortcut's component context and
+    // the editor's rules for running a selection command with a tool on.
+    for name in ["Add Next Loop", "Add Previous Loop"] {
+        r.answer(name, loop_band_state)
+            .unwrap_or_else(|e| panic!("{e}"));
+    }
     // Symmetrical also needs Symmetry on, like the Symmetry menu's entry.
     let symmetrical = r
         .find_line("Select Symmetrical")
@@ -251,6 +257,19 @@ fn selection_answers(r: &mut Commands) {
     ];
     for (name, state) in sets {
         r.answer(name, state).unwrap_or_else(|e| panic!("{e}"));
+    }
+}
+
+fn loop_band_state(a: &Operandi, c: &Call<'_>) -> CommandState {
+    if !crate::input::available(c.entry.name, a.editor.scene.selection.mode, false) {
+        return CommandState::unless(Some("Switch to Polygons or Edges mode first"));
+    }
+    if a.editor.selection_keeps_tool() {
+        return CommandState::unless(None);
+    }
+    CommandState {
+        unavailable: a.editor.require_idle().err(),
+        ..CommandState::default()
     }
 }
 
@@ -294,7 +313,7 @@ fn deform_answers(r: &mut Commands) {
                 Mode::Vertex => s.vertices.len() >= 2,
                 Mode::Edge => !s.edges.is_empty(),
                 Mode::Polygon => !s.faces.is_empty(),
-                Mode::Item => false,
+                Mode::Item | Mode::Center | Mode::Pivot => false,
             };
             CommandState {
                 unavailable: (!live && !usable).then(|| {
@@ -532,6 +551,8 @@ fn mode_is(a: &Operandi, modes: &str) -> bool {
     modes.split_whitespace().any(|w| {
         let named = match w.to_ascii_lowercase().as_str() {
             "item" => Some(Mode::Item),
+            "center" => Some(Mode::Center),
+            "pivot" => Some(Mode::Pivot),
             "vertex" => Some(Mode::Vertex),
             "edge" => Some(Mode::Edge),
             "polygon" => Some(Mode::Polygon),
@@ -598,7 +619,12 @@ fn edit_answers(r: &mut Commands) {
         }
     })
     .unwrap_or_else(|e| panic!("{e}"));
-    let open: [(&str, StateHandler); 7] = [
+    let open: [(&str, StateHandler); 8] = [
+        ("poly.cdt", |a, _| CommandState {
+            unavailable: a.editor.cdt_target().err(),
+            on: a.kit_dialog.as_ref().is_some_and(|d| d.is_cdt()),
+            title: None,
+        }),
         ("Subdivide Options", |a, _| CommandState {
             unavailable: idle(a).map(str::to_owned),
             on: a.subdivide_ui.options.is_some(),
@@ -802,8 +828,11 @@ fn build() -> Commands {
     phrases(&mut r);
     crate::commands::default_key_commands::register(&mut r);
     crate::commands::work_plane_commands::register(&mut r);
+    super::center_pivot_commands::register(&mut r);
+    crate::items::replicator_ui::register(&mut r);
     key_commands(&mut r);
     crate::window_layout::tool_set_cycle::register(&mut r);
+    crate::window_layout::tool_tab_order::register(&mut r);
     on_words(&mut r, &["operandi.channel.applyPreset"], |a, c| {
         a.apply_panel_preset_line(c.line)
     });
@@ -1490,11 +1519,13 @@ fn select_answers(r: &mut Commands) {
     fn mode(a: &Operandi, mode: Mode) -> CommandState {
         CommandState::lit(a.editor.scene.selection.mode == mode && !a.tag_mode_active())
     }
-    let modes: [(&str, StateHandler); 4] = [
+    let modes: [(&str, StateHandler); 6] = [
         ("Vertices", |a, _| mode(a, Mode::Vertex)),
         ("Edges", |a, _| mode(a, Mode::Edge)),
         ("Polygons", |a, _| mode(a, Mode::Polygon)),
         ("Items", |a, _| mode(a, Mode::Item)),
+        ("Center", |a, _| mode(a, Mode::Center)),
+        ("Pivot", |a, _| mode(a, Mode::Pivot)),
     ];
     for (name, state) in modes {
         r.answer(name, state).unwrap_or_else(|e| panic!("{e}"));
@@ -1872,6 +1903,12 @@ fn selection_phrases(r: &mut Commands) {
     on(r, &["previous loop"], |a, _| {
         a.run(Command::Selection(SelectionOperation::PreviousLoop))
     });
+    on(r, &["add next loop"], |a, _| {
+        a.run(Command::Selection(SelectionOperation::AddNextLoop))
+    });
+    on(r, &["add previous loop"], |a, _| {
+        a.run(Command::Selection(SelectionOperation::AddPreviousLoop))
+    });
     on(r, &["select through"], |a, _| {
         a.status =
             "Select Through is unavailable. Middle-drag the lasso to include hidden components."
@@ -2150,6 +2187,9 @@ fn retopo_and_polygon_phrases(r: &mut Commands) {
     });
     on_words(r, &["operandi.autoPart"], |a, c| {
         a.kit_dialog_line(taz_kits_dialog::KitDialogKind::AutoPart, c.rest)
+    });
+    on_words(r, &["poly.cdt"], |a, c| {
+        a.kit_dialog_line(taz_kits_dialog::KitDialogKind::Triangulate, c.rest)
     });
     on_words(r, &["poly.skeleton"], |a, c| {
         a.kit_dialog_line(taz_kits_dialog::KitDialogKind::Skeleton, c.rest)

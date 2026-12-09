@@ -274,3 +274,63 @@ fn channels_dropped_on_the_schematic_become_ports() {
         );
     }
 }
+
+#[test]
+fn schematic_uses_the_editable_frame_bindings_without_moving_the_camera() {
+    use crate::input_devices::key_dispatch::{KeyPress, note_schematic_rect};
+    let ctx = Context::default();
+    let mut a = box_app();
+    let rect = Rect::from_min_size(pos2(10., 10.), vec2(300., 250.));
+    a.bindings.insert("Frame All".into(), "H".into());
+    let before = a.camera.clone();
+    let history = a.editor.history.undo.len();
+    let _ = ctx.run(
+        egui::RawInput {
+            screen_rect: Some(rect.expand(20.)),
+            events: vec![Event::PointerMoved(rect.center())],
+            ..Default::default()
+        },
+        |ctx| {
+            note_schematic_rect(ctx, rect);
+            let scope = a.key_scope(ctx);
+            for (key, modifiers, selected) in [
+                (Key::H, Modifiers::NONE, false),
+                (Key::A, Modifiers::SHIFT, true),
+            ] {
+                let lines = a.key_event_commands(
+                    &scope,
+                    KeyPress {
+                        key,
+                        modifiers,
+                        digit: false,
+                        location: None,
+                    },
+                );
+                assert_eq!(
+                    lines,
+                    [format!("operandi.rig.schematicFit selected:{selected}")]
+                );
+                a.execute(&lines[0]);
+                assert_eq!(a.schematic.fit, Some(selected));
+            }
+            assert!(
+                a.key_event_commands(
+                    &scope,
+                    KeyPress {
+                        key: Key::A,
+                        modifiers: Modifiers::NONE,
+                        digit: false,
+                        location: None,
+                    }
+                )
+                .iter()
+                .all(|line| !line.starts_with("operandi.rig.schematicFit"))
+            );
+            a.execute("Frame All");
+            assert_eq!(a.schematic.fit, Some(false));
+        },
+    );
+    assert_eq!(a.camera.target, before.target);
+    assert_eq!(a.camera.distance, before.distance);
+    assert_eq!(a.editor.history.undo.len(), history);
+}

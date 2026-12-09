@@ -195,6 +195,23 @@ impl Operandi {
         {
             return true;
         }
+        // UIC-161: paint uses the selection commands at the displayed stack level.
+        if hit != Component::Item
+            && s.item == Some(item)
+            && let Some(level) = self.editor.stack_level(item)
+        {
+            let stack = s
+                .on_stack
+                .as_deref()
+                .filter(|st| st.item == item && st.level == level);
+            let selected = stack.is_some_and(|st| match hit {
+                Component::Vertex(v) => st.vertices.contains(&v),
+                Component::Edge(a, b) => st.edges.contains(&(a.min(b), a.max(b))),
+                Component::Polygon(f) => st.faces.contains(&f),
+                Component::Item => false,
+            });
+            return selected == remove;
+        }
         let selected = |c: Component| match c {
             Component::Vertex(v) => s.vertices_of(item).contains(&v),
             Component::Edge(a, b) => s.edges_of(item).contains(&(a.min(b), a.max(b))),
@@ -209,11 +226,34 @@ impl Operandi {
     }
     /// Picks at `p` and applies the click; true when it hit a component.
     pub(crate) fn select_at(&mut self, p: Pos2, r: Rect, mods: Modifiers) -> bool {
+        self.click_at(None, p, r, mods)
+    }
+    /// `select_at` for a click in a view: it also keeps the Instancer copy
+    /// it hit for the Picked Copies rows (in `ctx`'s memory).
+    pub(crate) fn click_at(
+        &mut self,
+        ctx: Option<&egui::Context>,
+        p: Pos2,
+        r: Rect,
+        mods: Modifiers,
+    ) -> bool {
+        let mut copy_hit = None;
         let hit = self.pick_component(p, r).or_else(|| {
-            self.pick_replica_copy(p, r)
+            copy_hit = self.pick_replica_copy(p, r);
+            copy_hit
+                .map(|(rep, _)| rep)
                 .or_else(|| self.pick_reference_member(p, r))
                 .map(|rep| (rep, Component::Item))
         });
+        if let Some(ctx) = ctx {
+            let copy = copy_hit.and_then(|(rep, i)| i.map(|i| (rep, i)));
+            crate::items::replicator_ui::remember_picked_copy(
+                ctx,
+                self.scenes.active_tab().id,
+                copy,
+                mods.shift,
+            );
+        }
         let how = ClickHow::from_keys(mods.shift, mods.ctrl);
         // Only a plain click on nothing needs to know what it missed.
         let over_skipped_mesh =
@@ -279,7 +319,7 @@ impl Operandi {
                             _ => st.faces.len(),
                         })
                 }
-                Mode::Item => usize::from(s.item.is_some()),
+                Mode::Item | Mode::Center | Mode::Pivot => usize::from(s.item.is_some()),
             },
             s.mode
         );

@@ -209,3 +209,36 @@ fn a_selection_row_dropped_on_the_slot_goes_to_the_top() {
     let after = links(&a, op);
     assert_eq!(after, [before[1], before[0]]);
 }
+
+#[test]
+fn double_click_renames_a_selection_in_place_enter_commits_escape_cancels() {
+    let (mut a, ctx, op) = stacked();
+    add(&mut a, op, "new:Select by Normal");
+    draw(&mut a, &ctx, SIZE, vec![]);
+    let row = OpKey::Sel(op.item, op.op, 0);
+    let id = links(&a, op)[0].0;
+    let point = rect_of(&a, row).center();
+    click(&mut a, &ctx, point);
+    click(&mut a, &ctx, point);
+    assert_eq!(
+        a.mesh_stack_tree.rename.as_ref(),
+        Some(&(row, "Select by Normal".to_owned())),
+    );
+    draw(&mut a, &ctx, SIZE, vec![Event::Text("Upward Faces".into())]);
+    draw(&mut a, &ctx, SIZE, vec![crate::tests::key(Key::Enter)]);
+    assert_eq!(
+        a.editor.scene.selection_items.get(id).unwrap().name,
+        "Upward Faces"
+    );
+    assert_eq!(a.mesh_op_tabs(), ["Upward Faces"]);
+
+    a.mesh_stack_tree.start_rename(row, "Upward Faces");
+    draw(&mut a, &ctx, SIZE, vec![]);
+    draw(&mut a, &ctx, SIZE, vec![Event::Text("Discard this".into())]);
+    draw(&mut a, &ctx, SIZE, vec![crate::tests::key(Key::Escape)]);
+    assert!(a.mesh_stack_tree.rename.is_none());
+    assert_eq!(
+        a.editor.scene.selection_items.get(id).unwrap().name,
+        "Upward Faces"
+    );
+}

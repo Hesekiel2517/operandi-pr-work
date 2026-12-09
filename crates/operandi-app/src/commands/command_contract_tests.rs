@@ -596,3 +596,23 @@ fn a_known_line_does_not_hide_a_different_failure() {
         Verdict::Broken(_)
     ));
 }
+
+#[test]
+fn stack_property_and_name_edits_obey_the_command_contract() {
+    for line in [
+        "item.name {Main Shaft} item:op:1:2",
+        "item.name {Near Origin} item:selop:1",
+        "item.channel segments 3 item:op:1:2",
+        "selop.edit item:op:1:2 index:0 space:world",
+    ] {
+        let mut a = Operandi::empty();
+        a.run(Command::NewMesh);
+        a.execute("meshop.create type:prim.cube.item");
+        a.execute("meshop.create type:poly.bevel.item");
+        a.execute("selop.create type:operandi.distance.selop");
+        assert!(
+            check_with_app(line, a).unwrap_or_else(|e| panic!("{line}: {e}")),
+            "{line} made no change"
+        );
+    }
+}

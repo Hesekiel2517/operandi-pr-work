@@ -128,3 +128,40 @@ fn a_click_picks_the_op_and_its_eye_and_delete_act_on_the_op() {
     );
     assert_eq!(a.rig_row, None);
 }
+
+#[test]
+fn clicking_the_host_item_leaves_operation_properties() {
+    use operandi_core::mesh_stack_editor::{OpRef, SelOpEdit};
+    use operandi_core::meshop_selection::{SelKind, SelOp};
+
+    let (mut a, item, _, _) = stacked();
+    a.run(Command::MeshOpCreate("poly.bevel.item".into()));
+    let op = a.editor.meshop_row.unwrap().op.unwrap();
+    let r = OpRef { item, op };
+    a.run(Command::MeshOpSelOp {
+        op: r,
+        edit: SelOpEdit::Add(SelOp::new(SelKind::Border {})),
+    });
+    let s = a.scenes.active_tab().id;
+    for with_op in [false, true] {
+        a.editor.meshop_select_row(Some((r, 0)), with_op).unwrap();
+        let undo = a.editor.history.undo.len();
+        event(
+            &mut a,
+            TreeEvent::Click {
+                key: ItemKey::Item(s, item),
+                how: ClickHow::Only,
+            },
+        );
+        assert_eq!(a.editor.scene.selection.item, Some(item));
+        assert!(a.editor.meshop_row.is_none());
+        assert!(a.editor.picked_sel_row().is_none());
+        assert!(!a.mesh_op_tab());
+        assert_eq!(a.editor.history.undo.len(), undo);
+    }
+    a.editor.meshop_select_row(Some((r, 0)), false).unwrap();
+    a.run(Command::SelectItem(None));
+    assert!(a.editor.picked_sel_row().is_none());
+    a.run(Command::SelectItem(Some(item)));
+    assert!(!a.mesh_op_tab());
+}

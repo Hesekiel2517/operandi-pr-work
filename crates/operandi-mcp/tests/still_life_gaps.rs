@@ -178,7 +178,7 @@ fn command_help_documents_every_command() {
         .as_str()
         .unwrap()
         .to_string();
-    assert!(d.contains("item.name {name, layer?}"), "{d}");
+    assert!(d.contains("item.name {name, layer?, item?}"), "{d}");
 }
 
 /// 3: primitive_add's schema requires and lists shape, takes any case, and

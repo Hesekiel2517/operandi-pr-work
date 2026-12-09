@@ -128,6 +128,25 @@ pub(crate) fn picked_selection(id: &str) -> Option<SelOpEdit> {
 }
 
 /// A row's tooltip summary: "Add", "Subtract, inverted", "Off: skipped".
+pub(crate) fn selection_space_row(ui: &mut egui::Ui, op: &mut SelOp) {
+    use operandi_core::meshop_selection::SelectionSpace::{Model, World};
+    if op.kind.measures_geometry() {
+        // UIC-113: match the existing Properties choice rows.
+        let mut options = vec![(Some(Model), "Model"), (Some(World), "World")];
+        if op.space.is_none() {
+            options.push((None, "World (Legacy)"));
+        }
+        crate::form::rows::choice_d(
+            ui,
+            "Space",
+            &mut op.space,
+            &Some(Model),
+            &options,
+            "Model follows the mesh's own coordinates. World measures the transformed mesh. World (Legacy) preserves older picks.",
+        );
+    }
+}
+
 fn row_summary(link: &SelLink) -> String {
     if !link.enable {
         return "Off: skipped".into();
@@ -231,10 +250,13 @@ impl Operandi {
         // Top to bottom as they stack: the last row is evaluated first.
         for (n, link) in op.selection.iter().enumerate().rev() {
             let key = OpKey::Sel(item, op.id, n);
-            // MSS-94: picked on its own, apart from its op's row.
-            let picked = picked_row == Some((r, n)) && self.mesh_stack_toggled.group_row.is_none();
-            rows.push(self.link_row(key, 2, names[n].clone(), link, picked));
-            self.group_rows(r, link.item, 3, rows);
+            let picked = picked_row == Some((r, n));
+            let nested = self.mesh_stack_toggled.group_row.filter(|_| picked);
+            let mut row = self.link_row(key, 2, names[n].clone(), link, picked && nested.is_none());
+            // UIC-141: keep the containing group highlighted with its child.
+            row.ancestor_highlight = nested.is_some();
+            rows.push(row);
+            self.group_rows(r, link.item, 3, nested, rows);
         }
         let mut add = TreeRow::new(OpKey::AddSel(item, op.id), 2, ADD_SELECTION_ROW, 2);
         add.style.dimmed = true;
@@ -261,12 +283,17 @@ impl Operandi {
             .selection_items
             .get(link.item)
             .is_some_and(|i| matches!(i.kind, SelKind::Group { .. }));
+        let rename_text = scene
+            .selection_items
+            .get(link.item)
+            .map(|item| item.name.clone());
         let name = if users > 1 {
             format!("{name} · shared by {users}")
         } else {
             name
         };
         let mut row = TreeRow::new(key, depth, name, 2);
+        row.rename_text = rename_text;
         row.icon = RowIcon::Icon(if group {
             crate::icons::Icon::TreeGroup
         } else {
@@ -274,6 +301,8 @@ impl Operandi {
         });
         row.disclosure = group.then(|| !self.mesh_stack_toggled.closed_groups.contains(&link.item));
         row.fixed = true;
+        row.renamable = row.rename_text.is_some();
+        row.double_click_renames = true;
         row.draggable = true;
         row.cells[0] = Cell::Toggle {
             on: link.enable,
@@ -519,6 +548,7 @@ impl Operandi {
         rows::scope(ui, "mesh-op-selection-row", |ui| {
             rows::section(ui, "Selection Row", false, |ui| {
                 row_settings(ui, &mut next);
+                selection_space_row(ui, &mut next);
                 remove = rows::button(ui, "Remove Selection")
                     .on_hover_text("Unlink this selection; nothing else changes")
                     .clicked();
@@ -554,11 +584,39 @@ impl Operandi {
         if remove {
             self.remove_selection_row(op, n);
             return;
-        } else if next != current {
+        } else if next != current && !self.run_space_change(op, None, n, &current, &next) {
             self.run_folded(ui, op, SelOpEdit::Set(n, next));
         }
         // MSS-82: a row picked inside this row's group.
         self.group_row_section(ui, op, top);
+    }
+
+    /// UIC-160: a Space dropdown edit takes the same route as a typed command.
+    pub(crate) fn run_space_change(
+        &mut self,
+        op: OpRef,
+        group: Option<u64>,
+        n: usize,
+        current: &SelOp,
+        next: &SelOp,
+    ) -> bool {
+        use operandi_core::meshop_selection::SelectionSpace::{Model, World};
+        let space = match next.space {
+            Some(Model) => "model",
+            Some(World) => "world",
+            None => return false,
+        };
+        let mut only_space = current.clone();
+        only_space.space = next.space;
+        if current.space == next.space || only_space != *next {
+            return false;
+        }
+        let group = group.map_or_else(String::new, |id| format!(" group:{id}"));
+        self.execute(&format!(
+            "selop.edit item:{} index:{n} space:{space}{group}",
+            op.text()
+        ));
+        true
     }
 
     /// Runs a selection edit from a Properties field: one undo step per

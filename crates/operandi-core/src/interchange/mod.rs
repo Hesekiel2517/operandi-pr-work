@@ -539,8 +539,14 @@ pub fn import_watched(path: &Path, usd: &UsdImportOptions, steps: Steps) -> Resu
         "ply" => scaled(ply::read(&bytes, &stem, &mut notes)?, FileUnit::Meters),
         // ufbx has already converted the file to Y-up metres.
         "fbx" => scaled(fbx::read(&bytes, &stem, &mut notes)?, FileUnit::Meters),
-        // The Alembic library reads the file itself; no unit, metres.
-        "abc" => scaled(abc::read(path, &stem)?, FileUnit::Meters),
+        // Alembic keeps its transform hierarchy (#916, abc.rs): items with
+        // their own transforms, so it builds its own scene. The library
+        // reads the file itself; no unit, metres.
+        "abc" => {
+            drop(bytes);
+            let scene = abc::import(path, &stem, turn, &mut notes, steps)?;
+            return Ok(Imported { scene, notes });
+        }
         // The reader has applied the file's unit and turned it Y-up.
         "3mf" => {
             let mut materials = BTreeMap::new();
@@ -1012,7 +1018,7 @@ fn export_lxo(path: &Path, scene: &Scene) -> Result<ExportReport> {
         notes.push(format!("{skipped} Backdrop(s) not exported"));
     }
     let scene = &model;
-    let data = crate::lxo::export::write(scene, &mut notes)?;
+    let data = crate::lxo::center_pivot::write(scene, &mut notes)?;
     write_atomic(path, &data)?;
     Ok(ExportReport {
         items: scene
@@ -1389,9 +1395,8 @@ fn kept_corner_normals(vertices: &[u32], normals: &[crate::CornerNormal]) -> Cor
     kept.into_iter().map(|c| c.1).collect()
 }
 
-/// #540 (OI-14..20): OBJ normals are always kept (there is no option);
-/// they turn with the points to the scene's up axis. Units don't stretch a
-/// direction, and a turn keeps each normal's length as written.
+/// OBJ normals follow the scene's up axis. Unit conversion
+/// affects positions only, so authored normal lengths survive this rotation.
 fn obj_normals(mut meshes: Vec<RawMesh>, options: &IoOptions) -> Vec<RawMesh> {
     let turn = options.file_to_scene();
     for m in &mut meshes {

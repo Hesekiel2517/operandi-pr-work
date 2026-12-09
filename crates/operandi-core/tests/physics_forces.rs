@@ -160,7 +160,7 @@ fn force_settings_edit_check_undo_and_query() {
 }
 
 /// A force and a goal save and reopen with every setting, as native
-/// version 98.
+/// version 102.
 #[test]
 fn forces_and_goals_save_and_reopen() {
     let (mut e, b) = floating(DVec3::ZERO);
@@ -186,7 +186,7 @@ fn forces_and_goals_save_and_reopen() {
     );
     let bytes = persistence::encode(&e.scene).unwrap();
     let doc: Value = serde_json::from_slice(&bytes).unwrap();
-    assert_eq!(doc["version"], 98);
+    assert_eq!(doc["version"], 102);
     let back = persistence::decode(&bytes).unwrap();
     assert_eq!(
         back.item(id).unwrap().physics_force(),

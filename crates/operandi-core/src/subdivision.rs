@@ -1594,21 +1594,29 @@ impl crate::Editor {
     /// Refuse to show a subdivided surface that needs more memory than is
     /// free (Jason, 2026-11-13: Tab had no check). Without a free-memory
     /// source (`Editor::free_memory`) nothing is checked.
-    fn check_display_memory(
+    fn check_display_memory<'a>(
         &self,
-        mesh: &Mesh,
-        settings: &SubdivisionSettings,
+        surfaces: impl IntoIterator<Item = (&'a Mesh, Option<&'a SubdivisionSettings>)>,
         what: &str,
     ) -> Result<()> {
         let crate::FreeMemory(Some(free_memory)) = self.free_memory else {
             return Ok(());
         };
-        let bytes = display_bytes(mesh, settings);
+        let defaults = SubdivisionSettings::default();
+        let (bytes, pieces) = surfaces
+            .into_iter()
+            .fold((0u64, 0u64), |total, (mesh, settings)| {
+                let settings = settings.unwrap_or(&defaults);
+                (
+                    total.0.saturating_add(display_bytes(mesh, settings)),
+                    total.1.saturating_add(display_pieces(mesh, settings)),
+                )
+            });
         let free = free_memory();
         if bytes > free {
             return Err(format!(
                 "{what}: showing {} subdivided polygons needs about {} of memory, but only {} is free; nothing changed",
-                crate::polygon_subdivide::group_thousands(display_pieces(mesh, settings)),
+                crate::polygon_subdivide::group_thousands(pieces),
                 crate::polygon_subdivide::gigabytes(bytes),
                 crate::polygon_subdivide::gigabytes(free)
             ));
@@ -1616,29 +1624,94 @@ impl crate::Editor {
         Ok(())
     }
 
-    /// SDV-01/02. In Polygon mode the selected polygons change; with none
-    /// selected, or in another mode, every polygon of the active mesh does.
+    /// SDV-01/02: flip the selected polygons, or all visible meshes when
+    /// the current mode has no selection (#845). UIC-226: one undo step.
     pub(crate) fn toggle_subdivision(&mut self, which: Toggle) -> Result<()> {
         let label = match which {
             Toggle::Subdivision => "Toggle Subdivision",
             Toggle::CatmullClark => "Toggle Catmull-Clark",
         };
         self.subdivision_ready(label)?;
-        let selected = if self.scene.selection.mode == crate::Mode::Polygon {
-            self.scene.selection.faces.clone()
-        } else {
-            Default::default()
+        let selection = &self.scene.selection;
+        let component_count = selection.component_count();
+        let all_visible = match selection.mode {
+            crate::Mode::Item | crate::Mode::Center | crate::Mode::Pivot => {
+                selection.item.is_none() && selection.also.is_empty()
+            }
+            mode => {
+                component_count == 0
+                    && !selection.on_stack.as_ref().is_some_and(|stack| match mode {
+                        crate::Mode::Vertex => !stack.vertices.is_empty(),
+                        crate::Mode::Edge => !stack.edges.is_empty(),
+                        crate::Mode::Polygon => !stack.faces.is_empty(),
+                        crate::Mode::Item | crate::Mode::Center | crate::Mode::Pivot => false,
+                    })
+            }
         };
-        let item = self
-            .scene
-            .active()
-            .filter(|i| self.scene.shows(i))
-            .ok_or("Select a visible mesh to subdivide")?;
-        let mesh = toggle(&item.mesh, &selected, which)?;
-        let settings = item.subdivision.clone().unwrap_or_default();
-        self.check_display_memory(&mesh, &settings, label)?;
+        let items = if all_visible {
+            self.scene
+                .items
+                .iter()
+                .filter(|item| {
+                    item.is_mesh()
+                        && self.scene.drawn_in_viewport(item.id, true)
+                        // SAFE-05: stack results are not editable cages.
+                        && (item.mesh_stack.is_none() || self.base_edit == Some(item.id))
+                })
+                .map(|item| item.id)
+                .collect()
+        } else if selection.mode == crate::Mode::Polygon && component_count != 0 {
+            self.scene
+                .active_meshes()
+                .into_iter()
+                .filter(|&id| !selection.faces_of(id).is_empty())
+                .collect()
+        } else {
+            vec![
+                self.scene
+                    .active()
+                    .filter(|item| item.is_mesh() && self.scene.shows(item))
+                    .ok_or("Select a visible mesh to subdivide")?
+                    .id,
+            ]
+        };
         let mut candidate = self.scene.clone();
-        candidate.active_mut().ok_or("Missing mesh")?.mesh = mesh.into();
+        let mut changed = Vec::new();
+        for id in items {
+            let item = self.scene.item(id).ok_or("Missing mesh")?;
+            let mesh = &item.mesh;
+            let polygons;
+            let faces = if all_visible && (0..mesh.faces.len()).any(|f| mesh.is_polyline(f)) {
+                // A scene-wide toggle leaves line elements alone.
+                polygons = (0..mesh.faces.len())
+                    .filter(|&f| !mesh.is_polyline(f))
+                    .map(|f| f as u32)
+                    .collect::<Vec<_>>();
+                if polygons.is_empty() {
+                    continue;
+                }
+                &polygons[..]
+            } else if all_visible && mesh.faces.is_empty() {
+                continue;
+            } else if selection.mode == crate::Mode::Polygon {
+                selection.faces_of(id)
+            } else {
+                &[]
+            };
+            let next = toggle(mesh, faces, which)?;
+            candidate.item_mut(id).ok_or("Missing mesh")?.mesh = next.into();
+            changed.push(id);
+        }
+        if changed.is_empty() {
+            return Ok(());
+        }
+        self.check_display_memory(
+            changed
+                .iter()
+                .filter_map(|&id| candidate.item(id))
+                .map(|item| (&*item.mesh, item.subdivision.as_ref())),
+            label,
+        )?;
         candidate.validate()?;
         let before = std::mem::replace(&mut self.scene, candidate);
         self.record(label.into(), before);
@@ -1659,7 +1732,7 @@ impl crate::Editor {
         if item.subdivision.clone().unwrap_or_default() == settings {
             return Ok(());
         }
-        self.check_display_memory(&item.mesh, &settings, "Subdivision Settings")?;
+        self.check_display_memory([(&*item.mesh, Some(&settings))], "Subdivision Settings")?;
         let mut candidate = self.scene.clone();
         candidate.active_mut().ok_or("Missing mesh")?.subdivision =
             (settings != SubdivisionSettings::default()).then_some(settings);

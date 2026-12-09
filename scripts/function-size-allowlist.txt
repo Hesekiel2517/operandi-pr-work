@@ -26,20 +26,17 @@
 240 crates/operandi-app/src/items/create_utility.rs form
 165 crates/operandi-app/src/items/groups_ui.rs groups_section
 194 crates/operandi-app/src/items/meshblend_ui.rs sections
-249 crates/operandi-app/src/items/replicator_ui.rs replicator_properties
 203 crates/operandi-app/src/items/rich_text_editor_ui.rs text_editor_window
 320 crates/operandi-app/src/items/splat_ui.rs splat_properties
 361 crates/operandi-app/src/items/statistics_ui.rs stats_lines
 183 crates/operandi-app/src/items/vertex_normal_ui.rs smoothing_tab
 410 crates/operandi-app/src/items/volume_ui.rs volume_properties
 175 crates/operandi-app/src/kits/kit_commands.rs kit_command_result
-224 crates/operandi-app/src/kits/kit_view.rs kit_view_body
 178 crates/operandi-app/src/layouts.rs apply_layout_doc
 157 crates/operandi-app/src/main.rs execute_line
 273 crates/operandi-app/src/main.rs keyboard
 298 crates/operandi-app/src/main.rs run_ok_inner
 384 crates/operandi-app/src/main.rs with_environment
-211 crates/operandi-app/src/materials/shading_panel/events.rs shading_event
 447 crates/operandi-app/src/materials/shading_panel/layer_rows.rs shading_layer_rows
 332 crates/operandi-app/src/materials/shading_panel/layer_rows.rs texture_locator_properties
 253 crates/operandi-app/src/materials/shading_panel/menus.rs layer_menu
@@ -56,7 +53,6 @@
 207 crates/operandi-app/src/painting_ui/painting_brush.rs tool_rows
 256 crates/operandi-app/src/painting_ui/painting_inks.rs ink_rows
 296 crates/operandi-app/src/polygons/edit_panel.rs loop_slice_form
-176 crates/operandi-app/src/presets/add_browser.rs body
 257 crates/operandi-app/src/presets/preset_browser.rs browser_load
 196 crates/operandi-app/src/presets/preset_browser.rs preset_browser_canonical
 191 crates/operandi-app/src/presets/preset_browser_ui.rs preset_browser_questions
@@ -86,7 +82,7 @@
 266 crates/operandi-app/src/view/viewport_properties/rows.rs panel_tabs
 353 crates/operandi-app/src/viewport/handles.rs all_handles
 159 crates/operandi-app/src/viewport/handles.rs handle_axis
-345 crates/operandi-app/src/viewport/view_ui.rs view_ui
+334 crates/operandi-app/src/viewport/view_ui.rs view_ui
 154 crates/operandi-app/src/window_layout/form/command_form.rs add_form
 164 crates/operandi-app/src/window_layout/form/dialog.rs contents
 164 crates/operandi-app/src/window_layout/form_editor.rs form_properties
@@ -149,7 +145,6 @@
 155 crates/operandi-core/src/meshblend/corpus/mod.rs all
 173 crates/operandi-core/src/meshblend/evaluate.rs evaluate
 203 crates/operandi-core/src/meshops/generator_ops.rs uv_rectangle
-182 crates/operandi-core/src/meshops/mesh_stack_builtin.rs builtin
 346 crates/operandi-core/src/meshops/meshop_cable_geometry.rs run
 235 crates/operandi-core/src/meshops/meshop_cable_grow.rs run
 172 crates/operandi-core/src/meshops/meshop_lace.rs run
@@ -204,7 +199,6 @@
 162 crates/operandi-core/src/scene_items/statistics.rs build_topology
 169 crates/operandi-core/src/scene_items/statistics.rs count_mesh
 166 crates/operandi-core/src/scene_items/volume_bricks.rs bake
-168 crates/operandi-core/src/selections/select_conditional.rs matched
 222 crates/operandi-core/src/selections/selection_polygon_loop.rs polygon_loops
 159 crates/operandi-core/src/slicing/boolean.rs drive_gather
 157 crates/operandi-core/src/slicing/boolean.rs preflight
@@ -217,7 +211,6 @@
 154 crates/operandi-core/src/subdivision/patches.rs new
 232 crates/operandi-core/src/tools/tool_card.rs card
 194 crates/operandi-core/src/uv/uv_charts.rs charts
-171 crates/operandi-core/src/uv/uv_edit.rs plan
 189 crates/operandi-core/src/uv/uv_ops.rs script_command
 163 crates/operandi-core/src/uv/uv_peel.rs peel_mesh
 204 crates/operandi-core/src/uv/uv_relax.rs relax_mesh
