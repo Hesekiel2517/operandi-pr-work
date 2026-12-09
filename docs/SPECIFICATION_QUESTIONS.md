@@ -11235,6 +11235,7 @@ The menu provisionally runs Flip U, Rotate Polygons and Mirror about U = 0.5.
 - **UIC-10 (provisional).** Alt focus, mnemonics and arrow navigation are
   deferred. Several menu letters already have Alt bindings in the input
   map, and Alt also starts viewport navigation gestures.
+
 ## Alembic import hierarchy (#916, 2026-12-09, provisional)
 
 - **ABC-Q-TREE** Alembic import builds items from the transform hierarchy. A node holding one mesh and no other inheriting node becomes one mesh item named after the node. Identity groups stay as Group Locators. Nodes that ignore their parent become top-level items. Shear is kept. A flattened axis uses a 1e-6 scale. Open: face sets as material tags, cameras, hierarchy on export, and separately editable rotation/scale pivots (first-sample placement kept, node origin editable). *Decided (Jason, 2026-12-09): merged items keep the node's name; no name-joining option for now.*
