@@ -1,4 +1,4 @@
-<!-- help-ids: view3d.shadingStyle, view3d.showGnzShadows, operandi.view3d.advancedAnisotropic, operandi.view3d.advancedBumpMaps, operandi.view3d.advancedDetail, operandi.view3d.advancedDisplay, operandi.view3d.advancedDither, operandi.view3d.advancedLighting, operandi.view3d.advancedNormalMaps, operandi.view3d.advancedPreset, operandi.view3d.advancedShadowFilter, operandi.view3d.advancedShadowResolution, operandi.view3d.advancedTextures ; template: panel ; since: 0.1.0 -->
+<!-- help-ids: view3d.shadingStyle, view3d.showGnzShadows, operandi.view3d.advancedAnisotropic, operandi.view3d.advancedBumpMaps, operandi.view3d.advancedDetail, operandi.view3d.advancedDisplay, operandi.view3d.advancedDither, operandi.view3d.advancedEnvironmentReflections, operandi.view3d.advancedLighting, operandi.view3d.advancedNormalMaps, operandi.view3d.advancedPreset, operandi.view3d.advancedShadowFilter, operandi.view3d.advancedShadowResolution, operandi.view3d.advancedTextures ; template: panel ; since: 0.1.0 -->
 # Advanced viewport shading
 
 Advanced shading shows materials and lighting as you work in a 3D view.
@@ -16,6 +16,7 @@ meshes the same shading. Each viewport keeps its choices in its layout.
 | **Use Textures** | Switches material textures on or off in Advanced shading. |
 | **Use Normal Maps**, **Use Bump Maps** | Control each kind of surface detail independently in Basic and Full. |
 | **Lighting Source** | **Default Viewport** combines the built-in light, a scene light and the environment. **Scene** uses a scene light. **Environment** uses the environment. **Scene + Environment** combines those two sources. **Default + Environment** combines the built-in light with the environment. The scene contribution uses the first eligible light. |
+| **Roughness-Aware Reflections** | In Basic and Full, rough materials show softer environment reflections and smooth materials show sharper reflections. Off by default. When graphics memory runs low, the viewport returns to its standard reflection blur. |
 | **Show Shadows** | Draws shadows from the direct light in Basic and Full. |
 | **Shadow Resolution**, **Filter Shadows** | Low, Mid and High use shadow maps up to 1024, 2048 and 4096 pixels square. Higher resolutions use more graphics memory. Filtering smooths the edges. |
 | **Dither** | **Ordered** reduces banding across smooth surfaces. |

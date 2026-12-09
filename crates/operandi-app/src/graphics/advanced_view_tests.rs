@@ -9,6 +9,7 @@ const OPTIONS: &[(&str, &str)] = &[
     ("advancedNormalMaps", "false"),
     ("advancedBumpMaps", "false"),
     ("advancedTextures", "false"),
+    ("advancedEnvironmentReflections", "true"),
     ("advancedDetail", "Basic"),
     ("advancedLighting", "{Scene + Environment}"),
     ("advancedShadowResolution", "Low"),
@@ -42,6 +43,7 @@ fn advanced_options_roundtrip_the_layout_and_keep_older_views() {
         lighting: Some(Lighting::SceneEnvironment),
         shadow_resolution: ShadowResolution::Low,
         shadow_filter: false,
+        rough_reflections: true,
         dither: Dither::Off,
         anisotropic: Anisotropic::GpuMax,
         display_override: DisplayOverride::NoWidgets,
@@ -392,4 +394,109 @@ fn advanced_texture_and_relief_switches_change_pixels_without_repacking_geometry
     assert_ne!(picture(&mut app, &ctx), without_bump);
     assert!(!app.viewport_gpu.as_ref().unwrap().anisotropic_enabled());
     assert_eq!(app.resident_cache.builds(), built);
+}
+
+fn reflection_materials(app: &mut Operandi, roughness: [f64; 2]) {
+    use operandi_core::{Material, shader_tree::NodeKind};
+    let tree = &mut app.editor.scene.shader_tree;
+    for (tag, roughness) in ["Copper", "Blue"].into_iter().zip(roughness) {
+        let material = Material {
+            color: [0.8; 3],
+            ..Default::default()
+        };
+        let id = tree.ensure_material(tag, &material).unwrap();
+        let mut node = tree.get(id).unwrap().clone();
+        let NodeKind::Material(channels) = &mut node.kind else {
+            panic!("expected a material node");
+        };
+        channels.roughness = roughness;
+        channels.metallic = 1.;
+        tree.replace(node).unwrap();
+    }
+}
+
+fn reflection_scene(app: &mut Operandi) {
+    sample_scene(app);
+    reflection_materials(app, [0.07, 0.9]);
+    let path = app
+        .environment
+        .paths()
+        .data_root()
+        .join("reflection-studio.png");
+    image::RgbImage::from_fn(256, 128, |x, y| {
+        // Bright vertical cards and a dark floor give the spheres edges to reflect.
+        let card = y < 90 && (x % 64 < 12 || (x + 18) % 91 < 7);
+        image::Rgb(if card { [250, 222, 178] } else { [22, 35, 51] })
+    })
+    .save(&path)
+    .unwrap();
+    app.run(Command::SetEnvironmentImage {
+        path: path.to_string_lossy().into_owned(),
+        width: 256,
+        height: 128,
+        item: None,
+    });
+    app.editor.scene.select_item(None);
+    app.display.settings.drawing.grid_axes = false;
+    app.execute("view3d.showGnzShadows false");
+    set(app, "advancedLighting", "Environment");
+    set(app, "advancedDetail", "Basic");
+    set(app, "advancedDither", "Off");
+    set(app, "advancedDisplay", "{Without Wireframe and Widgets}");
+}
+
+#[test]
+fn advanced_rough_reflection_pixels_and_memory_fallback() {
+    let Some(state) = crate::performance_tests::headless_gpu() else {
+        eprintln!("Reflection capture skipped because no graphics adapter is available");
+        return;
+    };
+    let ctx = Context::default();
+    crate::theme::install(&ctx);
+    let mut app = Operandi::empty();
+    app.viewport_gpu = Some(crate::gpu::ViewportGpu::new(state));
+    reflection_scene(&mut app);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while app.env_light(&ctx).is_none() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "generated environment did not load"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let before = picture(&mut app, &ctx);
+    assert_eq!(app.viewport_gpu.as_ref().unwrap().reflection_bytes(), 0);
+    set(&mut app, "advancedEnvironmentReflections", "true");
+    let after = picture(&mut app, &ctx);
+    let changed = before
+        .pixels()
+        .zip(after.pixels())
+        .filter(|(a, b)| a != b)
+        .count();
+    assert!(changed > 100, "only {changed} pixels changed");
+    assert_eq!(
+        app.viewport_gpu.as_ref().unwrap().reflection_bytes(),
+        crate::environment_gpu::reflection_bytes()
+    );
+
+    reflection_materials(&mut app, [0.9, 0.07]);
+    assert_ne!(picture(&mut app, &ctx), after);
+    reflection_materials(&mut app, [0.07, 0.9]);
+
+    let meshes = app.viewport_gpu.as_ref().unwrap().held_bytes();
+    assert!(meshes > 0);
+    app.gpu_memory.test_reflection_pressure();
+    let fallback = picture(&mut app, &ctx);
+    assert_eq!(fallback, before);
+    let gpu = app.viewport_gpu.as_ref().unwrap();
+    assert_eq!(gpu.reflection_bytes(), 0);
+    assert_eq!(gpu.held_bytes(), meshes);
+
+    if let Some(folder) = std::env::var_os("OPERANDI_AVP_CAPTURE_DIR") {
+        for (label, pixels) in [("before", before), ("after", after)] {
+            pixels
+                .save(std::path::Path::new(&folder).join(format!("reflections-{label}.png")))
+                .unwrap();
+        }
+    }
 }
