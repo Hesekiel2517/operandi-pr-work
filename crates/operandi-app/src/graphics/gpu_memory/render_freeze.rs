@@ -53,8 +53,6 @@ impl Operandi {
                 .viewport_gpu
                 .as_ref()
                 .is_some_and(|gpu| gpu.matches_render_device(request));
-            self.render.may_use_card = shared;
-            self.render.shared_card_peak = shared.then_some(request.estimated_peak);
             if shared && let Some(gpu) = &self.viewport_gpu {
                 self.gpu_memory.last = sample(&gpu.state).map(|s| {
                     capped(
@@ -65,10 +63,32 @@ impl Operandi {
                 });
                 self.gpu_memory.own = Some(gpu.held_bytes());
             }
+            self.render_device_ready(request, shared);
+        } else {
+            self.apply_render_pressure(false);
         }
-        self.apply_render_pressure(request.is_some());
         self.sample_render_probe();
         // Dropping the request releases the worker after the evicted buffers retire.
+    }
+
+    fn render_device_ready(
+        &mut self,
+        request: &operandi_cycles::render_card::DeviceRequest,
+        shared: bool,
+    ) {
+        self.render.may_use_card = shared;
+        self.render.shared_card_peak = shared.then_some(request.estimated_peak);
+        if !shared {
+            let reason = match request.gpu.as_deref() {
+                None => "CPU keep",
+                Some(_) => "GPU keep (no confirmed match to viewport adapter)",
+            };
+            crate::log_ring::log_line!(
+                "Render card start: {reason} ({}), released 0 items",
+                request.device_id
+            );
+        }
+        self.apply_render_pressure(true);
     }
 
     /// Optional live readings, including frames where the normal watch is frozen.
@@ -127,16 +147,34 @@ impl Operandi {
                     // Driver counters can lag the last viewport upload.
                     sample.used = sample.used.max(self.gpu_memory.own.unwrap_or(0));
                     let needed = render_shortfall(peak, sample, starting);
-                    if needed > 0 {
-                        self.pause_render_views(sample, needed);
+                    let released = if needed > 0 {
+                        self.pause_render_views(sample, needed)
+                    } else {
+                        0
+                    };
+                    if starting || needed > 0 {
+                        let phase = if starting { "start" } else { "pressure" };
+                        crate::log_ring::log_line!(
+                            "Render card {phase}: GPU reserve {} MiB, {} MiB used of {} MiB, {} MiB shortfall at 85%, released {released} items",
+                            peak >> 20,
+                            sample.used >> 20,
+                            sample.budget >> 20,
+                            needed >> 20
+                        );
                     }
+                } else if starting {
+                    crate::log_ring::log_line!(
+                        "Render card start: GPU reserve {} MiB, no card reading, released 0 items",
+                        peak >> 20
+                    );
                 }
             }
             _ => {}
         }
     }
 
-    fn pause_render_views(&mut self, reading: Sample, needed: u64) {
+    fn pause_render_views(&mut self, reading: Sample, needed: u64) -> usize {
+        let mut released = 0;
         let edited: BTreeSet<_> = self.edited_for_memory().into_iter().collect();
         if let Some(gpu) = self.viewport_gpu.as_mut() {
             let watch = &mut self.gpu_memory;
@@ -150,6 +188,7 @@ impl Operandi {
                 }
             }
             watch.release_for_render(donors, needed, |id| {
+                released += 1;
                 self.resident_cache.forget(id);
                 gpu.release_render_mesh(id)
             });
@@ -176,6 +215,7 @@ impl Operandi {
         watch.render_owns_memory(true, reading, Instant::now());
         watch.back.clear();
         watch.returned = None;
+        released
     }
 
     fn resume_render_views(&mut self) {
@@ -295,6 +335,118 @@ mod tests {
                 &geometry,
                 &app.resident_cache.geometry(id).unwrap()
             ));
+        }
+        let _ = std::fs::remove_dir_all(folder);
+    }
+
+    /// The RX 6800 XT report. Model the driver heaps and list sizes so this
+    /// exercises F9 and the budget watch even without a test GPU.
+    #[test]
+    fn render_start_keeps_all_1856_meshes_with_room_on_an_8_gib_card() {
+        use crate::render_preferences::RenderDevice;
+        use crate::render_ui::{RenderOverrides, tests as render_tests};
+        use operandi_cycles::RenderControl;
+        const MIB: u64 = 1 << 20;
+        const HELD: u64 = 2421 * MIB;
+        let reading = |used| {
+            let heap = Heap {
+                on_card: true,
+                used,
+                budget: 16 * GIB,
+            };
+            capped(card_sample(&[heap], true).unwrap(), None, 8)
+        };
+        let before = reading(47 * GIB / 10);
+        let headroom = (HIGH * before.budget as f64) as u64 - before.used;
+        let (mut app, ctx, folder) = render_tests::app("render-start-8gib");
+        app.force_resident = true;
+        let mesh = app.editor.scene.active().unwrap().mesh.clone();
+        for index in 1..1856 {
+            app.editor
+                .scene
+                .new_mesh_named(Some(format!("Part {index}")))
+                .unwrap();
+            app.editor.scene.active_mut().unwrap().mesh = mesh.clone();
+        }
+        app.viewport_preferences.limit_card_memory_gb = 8;
+        draw(&mut app, &ctx, vec2(1000., 700.), vec![]);
+        let meshes: Vec<_> = app
+            .item_triangles()
+            .into_iter()
+            .filter(|i| i.1 > 0)
+            .map(|(id, _, built)| {
+                assert!(built);
+                (id, app.resident_cache.geometry(id).unwrap())
+            })
+            .collect();
+        assert_eq!(meshes.len(), 1856);
+        for (case, device, name, shared, peak) in [
+            ("cpu", RenderDevice::Cpu, None, false, 0),
+            (
+                "unknown",
+                RenderDevice::Automatic,
+                Some("Unknown AMD device"),
+                false,
+                8 * GIB,
+            ),
+            (
+                "gpu",
+                RenderDevice::GraphicsCard,
+                Some("AMD Radeon RX 6800 XT"),
+                true,
+                headroom,
+            ),
+        ] {
+            app.render_preferences.render_device = device;
+            app.gpu_memory.own = Some(HELD);
+            let start = Instant::now();
+            let check = |app: &mut Operandi, sample, now| {
+                let render = RenderBudget::current(&app.render);
+                let items = app.item_triangles();
+                app.gpu_memory
+                    .plan_reading(sample, &items, &BTreeSet::new(), render, now);
+                draw(app, &ctx, vec2(1000., 700.), vec![]);
+                for (id, original) in &meshes {
+                    assert!(std::sync::Arc::ptr_eq(
+                        original,
+                        &app.resident_cache.geometry(*id).unwrap()
+                    ));
+                }
+                assert!(
+                    app.gpu_memory.stand_ins.is_empty(),
+                    "{case}: mesh was boxed"
+                );
+                assert!(!app.gpu_memory.frozen, "{case}: viewport paused");
+                assert_eq!(app.gpu_memory.own, Some(HELD));
+            };
+            check(&mut app, before, start);
+            app.render.overrides = Some(RenderOverrides {
+                samples: Some(100),
+                size: Some([16, 16]),
+                path: Some(folder.join("frame.png")),
+                ..Default::default()
+            });
+            app.render_key();
+            assert!(app.render.busy() && app.render.open);
+            app.sync_render_card(); // device has not reported yet
+            check(&mut app, before, start + EVERY);
+
+            // Deliver the blocking worker notification. Only its physical adapter
+            // match is supplied here in place of querying the host test adapter.
+            let control = RenderControl::default();
+            let (tx, rx) = std::sync::mpsc::channel();
+            control.set_card_watch(Some(tx));
+            std::thread::scope(|scope| {
+                scope.spawn(|| control.report_render_device(name, case, 0, peak));
+                let request = rx.recv_timeout(Duration::from_secs(5)).unwrap();
+                app.render_device_ready(&request, shared);
+            });
+            check(&mut app, before, start + EVERY * 2);
+            app.render.control().unwrap().finish();
+            render_tests::wait(&mut app, &ctx);
+            app.sync_render_card();
+            assert!(app.render.last.as_ref().unwrap().is_ok());
+            check(&mut app, reading(55 * GIB / 10), start + SETTLE);
         }
         let _ = std::fs::remove_dir_all(folder);
     }

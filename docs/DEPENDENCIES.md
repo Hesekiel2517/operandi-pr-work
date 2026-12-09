@@ -837,7 +837,8 @@ at commit `3eb35f85996baa6c1b2e19bf297b22745c85e321` (2026-10-26, 5.3.0
 alpha), pinned in `scripts/build-cycles.sh`, with Operandi's changes in
 `crates/operandi-cycles/cycles/patches/` (each file says what it changes
 and why; Apache-2.0 §4(b): changed files carry an "Operandi:" comment).
-Today that is one: caustics-only lights (Direct Caustics, 2026-11-13). `crates/operandi-cycles`
+These include caustics-only lights and the viewport memory reservation after GPU kernels load.
+`crates/operandi-cycles`
 links it only when built with `--features cycles`; default builds contain
 none of it. Its licence, contributor list and the licences of the parts
 inside it (MikkTSpace, sky model, OSL shader code) are in

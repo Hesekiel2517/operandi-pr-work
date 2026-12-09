@@ -491,6 +491,11 @@ impl Operandi {
                     || self.render_preferences.render_device
                         != crate::render_preferences::RenderDevice::Cpu;
                 let label = operandi_core::kit_render::label_of(id);
+                if !cycles && self.viewport_gpu.is_some() {
+                    crate::log_ring::log_line!(
+                        "Render card start: {label} device unknown, no reservation, released 0 items"
+                    );
+                }
                 self.status = if self.render.job.as_ref().is_some_and(|j| j.region.is_some()) {
                     format!("Rendering the region with {label}…")
                 } else if operandi_core::kit_render::is_built_in(id) {

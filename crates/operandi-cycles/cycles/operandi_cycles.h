@@ -775,7 +775,7 @@ typedef struct OcControl {
    * big picture): x, y, width, height in pixels from the whole picture's
    * top-left. width 0: no tile (it finished, or the picture is one tile). */
   void (*on_tile)(void *user, uint32_t x, uint32_t y, uint32_t width, uint32_t height);
-  /* Before each attempt, including a retry on CPU (NULL name). */
+  /* CPU (NULL name), or a GPU with working kernels before the bulk scene upload. */
   void (*on_device)(void *user, const char *gpu_name, const char *device_id,
                     uint64_t metal_registry_id, uint64_t estimated_peak);
 } OcControl;

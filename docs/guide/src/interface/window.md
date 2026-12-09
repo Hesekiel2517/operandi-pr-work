@@ -326,7 +326,8 @@ gives newly visible parts priority. When memory becomes available, the view
 brings meshes back automatically, even with the pointer still.
 
 CPU renders and renders on another card keep your loaded viewport meshes in place.
-When a final Cycles render shares the viewport’s card, it first uses the space
+Operandi keeps the meshes loaded while Cycles checks its device and loads its
+render kernels. Once a final render is ready to use the viewport’s card, it uses the space
 available below 85% of the card budget. If its estimated peak needs more room,
 each 3D view holds its last picture while Operandi releases enough mesh buffers
 to cover the shortfall. A later high reading can also pause the view. Meshes

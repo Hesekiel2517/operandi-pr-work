@@ -24,8 +24,8 @@ watching.
   asynchronously. `budget_visibility.rs` combines views for eviction and
   readmission. The driver reports process usage. The viewport counts its
   resident meshes separately to estimate what boxing can release. A final
-  Cycles render announces its actual adapter before allocating. If it shares
-  the viewport card, the render reserves its estimated peak against the
+  Cycles render announces its GPU after its kernels load and before it uploads
+  the scene. If it shares the viewport card, it reserves its estimated peak against the
   headroom below the 85% render reservation mark. Each paused view keeps its last color
   texture and releases mesh lists only to cover the shortfall (`gpu/render_stills.rs`). On resume
   the current edit bypasses the queue. Visible parts and other meshes edited
