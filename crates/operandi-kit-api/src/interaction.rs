@@ -1,0 +1,155 @@
+//! Owned input and drawing data shared by tool and widget fixtures.
+use crate::identity::{Element, HandleId, ItemId};
+use crate::value::Value;
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Modifiers {
+    pub shift: bool,
+    pub control: bool,
+    pub alt: bool,
+    pub command: bool,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Button {
+    Primary,
+    Secondary,
+    Middle,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WheelUnit {
+    Point,
+    Line,
+    Page,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Input {
+    Press {
+        point: [f64; 2],
+        button: Button,
+    },
+    Motion {
+        point: [f64; 2],
+    },
+    Release {
+        point: [f64; 2],
+        button: Button,
+    },
+    Wheel {
+        point: [f64; 2],
+        delta: [f64; 2],
+        unit: WheelUnit,
+    },
+    Key {
+        key: String,
+        pressed: bool,
+    },
+    Text {
+        text: String,
+    },
+    Property {
+        key: String,
+        value: Value,
+    },
+    FocusLost,
+    CaptureLost,
+    Cancel,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Space {
+    WorldMetres,
+    LogicalPoints,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Depth {
+    Tested,
+    Overlay,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Primitive {
+    Line {
+        start: [f64; 3],
+        end: [f64; 3],
+    },
+    Ring {
+        center: [f64; 3],
+        normal: [f64; 3],
+        radius: f64,
+    },
+    Point {
+        position: [f64; 3],
+    },
+    Label {
+        position: [f64; 3],
+        text: String,
+    },
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ThemeRole {
+    Guide,
+    Handle,
+    Active,
+    Text,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DrawPrimitive {
+    pub space: Space,
+    pub depth: Depth,
+    pub role: ThemeRole,
+    pub handle: Option<HandleId>,
+    pub primitive: Primitive,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Pick {
+    Miss,
+    Pending,
+    Hit {
+        position: [f64; 3],
+        normal: [f64; 3],
+        distance: f64,
+        item: ItemId,
+        element: Option<Element>,
+        source: Option<Element>,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum FormControl {
+    Label {
+        text: String,
+    },
+    Button {
+        id: HandleId,
+        label: String,
+    },
+    Field {
+        id: HandleId,
+        label: String,
+        value: Value,
+    },
+    HitRegion {
+        id: HandleId,
+        label: String,
+        bounds: [f64; 4],
+    },
+}
