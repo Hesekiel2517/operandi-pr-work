@@ -85,9 +85,19 @@ With the step selected, drag a falloff point or its coloured axis line in
 the view. You can grab these handles where they overlap the mesh. In
 **Item** mode, the handle takes the press before an item drag can start.
 
-A falloff is read in its item's own space. To move, turn or scale it as a
-whole, click **Select Falloff Item** and change its **Position**,
-**Rotation** and **Scale** like any other item.
+A falloff works in the mesh item's own space: its values (and its item's
+**Position**, **Rotation** and **Scale**) are measured from the mesh
+item, not from the world. Moving, turning or scaling the mesh item never
+changes what the falloff does to it, and the view draws the falloff
+where it acts, carried along with the mesh item. Values typed in the
+falloff's tab are in the mesh item's space; dragging a handle in the view
+puts it under the cursor. To move, turn or scale the falloff as a whole,
+click **Select Falloff Item** and change its **Position**, **Rotation**
+and **Scale**.
+
+A falloff shared by several mesh items still works in each item's own
+space. The view draws it with the selected item that uses it, or, when
+none is selected, with the first item in the list that uses it.
 
 ## Share one falloff between steps
 

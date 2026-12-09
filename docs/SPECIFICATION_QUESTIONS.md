@@ -11269,3 +11269,9 @@ The menu provisionally runs Flip U, Rotate Polygons and Mirror about U = 0.5.
   refused. Several separate chains make one polygon each, in one undo step.
   Open: what a branching selection, or a lone edge beside a chain, should make
   (both are refused for now).
+
+## Mesh Stack falloffs in item space (FLS-01..09, 2026-12-09, provisional)
+
+- **FLS-Q-PLACE** A falloff item's placement is its own Position / Rotation / Scale (about its rig pivot), read in the mesh item's space; its parents are ignored. New falloff items now start with no transform (they used to copy the mesh's), so their values read as typed. Open: should a falloff parented to a locator follow that locator (in the mesh's space)?
+- **FLS-Q-OLD** Saved scenes keep their numbers (no file version step). A scene whose falloff item copied a moved mesh's transform (made before this change) now has that offset applied twice: the falloff lands one mesh-transform further away. Items at the origin are unchanged.
+- **FLS-Q-ITEM** Selecting the falloff item itself and moving it in Item mode still shows the item gizmo at its own transform as a world placement, not carried by its mesh. Only the Mesh Stack step's falloff handles follow the mesh (FLS-06/07).
