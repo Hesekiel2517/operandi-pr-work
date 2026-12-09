@@ -42,7 +42,7 @@ mod within_lasso;
 mod work_plane;
 mod work_plane_moves;
 pub(crate) use crate::picking::PickCandidates;
-pub(crate) use base_memo::{BaseMemo, SymmetryMemo, VertexDragMemo};
+pub(crate) use base_memo::{BaseMemo, SymmetryMemo, VertexFrameMemo};
 use dense_box::{
     DENSE_BOX_POLYGONS, box_colour, box_corner_strokes, box_strokes, muscle_wire_color,
     too_dense_for_wire, wire_strokes,
