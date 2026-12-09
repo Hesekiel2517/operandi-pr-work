@@ -1622,8 +1622,6 @@ impl Operandi {
         let c = &mut self.camera;
         c.distance = settings.target_distance;
         c.target = frame.position + frame.forward * settings.target_distance;
-        (c.yaw, c.pitch) = crate::camera::Camera::yaw_pitch_of(toward);
-        c.roll = 0.;
         match settings.projection {
             // Panoramas render only; the view shows them as Perspective.
             Projection::Perspective
@@ -1639,6 +1637,10 @@ impl Operandi {
                 c.lens = 0.5 * c.distance / (settings.orthographic_half_size(aspect).1 * grow);
             }
         }
+        // After the projection is set: the roll applies only in a
+        // Perspective or Orthographic view. The camera's own roll (a turn
+        // about its Z axis) shows, as in the Preview and the render (#943).
+        c.set_orientation(toward, frame.up);
         c.synced = Some(c.placement());
         c.settling = None;
     }
@@ -1750,9 +1752,9 @@ impl Operandi {
             };
         }
         c.target = frame.position + frame.forward * c.distance;
-        (c.yaw, c.pitch) = crate::camera::Camera::yaw_pitch_of(-frame.forward);
-        c.roll = 0.;
         c.view = View::Perspective;
+        // The light's own roll shows too (#943).
+        c.set_orientation(-frame.forward, frame.up);
         c.lens = light_view_lens(&light, r);
         c.synced = Some(c.placement());
         c.settling = None;
@@ -2696,6 +2698,36 @@ mod tests {
         assert!((a.camera.distance - 4.0).abs() < 1e-12);
         let f = item_frame(&a.editor.scene, before.id).unwrap();
         assert!((a.camera.target - (f.position + f.forward * 4.0)).length() < 1e-9);
+    }
+
+    /// #943: a camera turned about its own Z axis (roll) shows that roll
+    /// in Camera view, as the Preview and the render do; navigating the
+    /// view then writes the camera back with its roll kept.
+    #[test]
+    fn camera_view_shows_the_cameras_roll() {
+        let mut a = app();
+        let r = Rect::from_min_size(Pos2::ZERO, vec2(900., 600.));
+        let id = camera_item(&a).id;
+        let mut transform = camera_item(&a).transform.clone();
+        transform.rotation.z += 30f64.to_radians();
+        a.run(Command::ItemTransform {
+            item: id,
+            transform,
+        });
+        a.enter_camera_view();
+        a.sync_camera_view(r);
+        let frame = item_frame(&a.editor.scene, id).unwrap();
+        let (eye, right, up, forward) = a.camera.basis();
+        assert!((eye - frame.position).length() < 1e-9);
+        assert!((forward - frame.forward).length() < 1e-9);
+        assert!((up - frame.up).length() < 1e-9, "{up:?} vs {:?}", frame.up);
+        assert!((right - frame.right).length() < 1e-9);
+        // A dolly in the view moves the camera and keeps its roll.
+        a.camera.distance *= 0.8;
+        a.sync_camera_view(r);
+        let moved = item_frame(&a.editor.scene, id).unwrap();
+        assert!((moved.up - frame.up).length() < 1e-9, "{:?}", moved.up);
+        assert!((moved.forward - frame.forward).length() < 1e-9);
     }
 
     #[test]

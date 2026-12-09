@@ -493,8 +493,9 @@ impl Camera {
         self.set_orientation(toward, up);
     }
     /// Set yaw, pitch and roll so the eye sits along `toward` from the
-    /// target with `up` at the top of the view.
-    fn set_orientation(&mut self, toward: DVec3, up: DVec3) {
+    /// target with `up` at the top of the view. Camera and Light view use
+    /// it to take the item's own roll (#943).
+    pub(crate) fn set_orientation(&mut self, toward: DVec3, up: DVec3) {
         // Work in the Y-up frame; `basis` turns it back.
         let back = up_frame().transpose();
         let (toward, up) = (back * toward, back * up);
