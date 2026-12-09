@@ -6,6 +6,7 @@ pub mod eval_build;
 pub mod eval_graph;
 pub mod eval_state;
 pub mod evaluate;
+pub(crate) mod falloff_curve_commands;
 pub mod generator_ops;
 pub mod mesh_stack;
 pub(crate) mod mesh_stack_builtin;

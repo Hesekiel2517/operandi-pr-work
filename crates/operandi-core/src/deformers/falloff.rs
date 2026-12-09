@@ -1,6 +1,7 @@
 //! Falloff (specifications/falloff-2026-11-01): one active weight field that
 //! scales each point's share of a transform or a Bevel. Weights are sampled
 //! at world positions. Tool context, not scene data.
+use super::falloff_curve::FalloffCurve;
 use crate::transforms::pivot_service::MirrorMap;
 use crate::{Mesh, Mode, Result, Scene, Selection, Symmetry};
 use glam::DVec3;
@@ -20,13 +21,15 @@ pub enum FalloffShape {
         ease_in: f64,
         ease_out: f64,
     },
+    Curve(FalloffCurve),
 }
 impl FalloffShape {
-    pub fn weight(self, t: f64) -> f64 {
+    pub fn weight(&self, t: f64) -> f64 {
         let t = t.clamp(0., 1.);
         let s = 1. - t;
         match self {
             Self::Linear => s,
+            Self::Curve(curve) => curve.weight(t),
             Self::EaseIn => 1. - t * t,
             Self::EaseOut => s * s,
             Self::Smooth => 1. - (3. * t * t - 2. * t * t * t),
@@ -38,6 +41,7 @@ impl FalloffShape {
     pub fn label(self) -> &'static str {
         match self {
             Self::Linear => "Linear",
+            Self::Curve(_) => "Curve",
             Self::EaseIn => "Ease-In",
             Self::EaseOut => "Ease-Out",
             Self::Smooth => "Smooth",
@@ -112,7 +116,7 @@ impl LinearFalloff {
         self.shape.validate()
     }
     /// FAL-L-01/02/04: weight from the projection onto Start→End only.
-    pub fn weight(self, point: DVec3) -> f64 {
+    pub fn weight(&self, point: DVec3) -> f64 {
         let d = self.end - self.start;
         let mut t = (point - self.start).dot(d) / d.length_squared();
         match self.symmetric {
@@ -168,7 +172,7 @@ impl RadialFalloff {
         self.shape.validate()
     }
     /// FAL-R-01; a zero Size axis doesn't limit the weight (FAL-B2-05).
-    pub fn weight(self, point: DVec3) -> f64 {
+    pub fn weight(&self, point: DVec3) -> f64 {
         let mut sum = 0.;
         for axis in 0..3 {
             let offset = point[axis] - self.center[axis];
@@ -178,7 +182,7 @@ impl RadialFalloff {
                 sum += (offset / size).powi(2);
             }
         }
-        cored_weight(self.shape, self.solid_core, sum.sqrt())
+        cored_weight(&self.shape, self.solid_core, sum.sqrt())
     }
 }
 
@@ -225,7 +229,7 @@ impl CylinderFalloff {
     }
     /// d = length of the two non-Axis components of (p − Center) / Size;
     /// Shape(d), 0 from d = 1 on. A zero Size axis is ignored, as Radial's.
-    pub fn weight(self, point: DVec3) -> f64 {
+    pub fn weight(&self, point: DVec3) -> f64 {
         let mut sum = 0.;
         for axis in (0..3).filter(|&a| a != self.axis) {
             let size = self.size[axis].abs();
@@ -233,7 +237,7 @@ impl CylinderFalloff {
                 sum += ((point[axis] - self.center[axis]) / size).powi(2);
             }
         }
-        cored_weight(self.shape, self.solid_core, sum.sqrt())
+        cored_weight(&self.shape, self.solid_core, sum.sqrt())
     }
 }
 
@@ -241,7 +245,7 @@ impl CylinderFalloff {
 /// with a Solid Core (GitHub #214): full weight out to `core`, then
 /// `shape` eases over what is left of the radius, 0 from the edge on.
 /// A core of 0 is the plain shape.
-fn cored_weight(shape: FalloffShape, core: f64, d: f64) -> f64 {
+fn cored_weight(shape: &FalloffShape, core: f64, d: f64) -> f64 {
     if d >= 1. {
         return 0.;
     }
@@ -346,7 +350,7 @@ impl SelectionFalloff {
         self.shape.validate()
     }
     /// The weight of a point `ring` rings in from the selection's border.
-    pub fn weight(self, ring: u32) -> f64 {
+    pub fn weight(&self, ring: u32) -> f64 {
         match ring {
             RING_OUTSIDE => 0.,
             RING_INNER => 1.,
@@ -693,7 +697,7 @@ impl ActiveFalloff {
         inputs: PointInputs<'_>,
     ) -> f64 {
         let at = |on: bool| if on { world } else { local };
-        let layer = |i: usize, f: Falloff| -> f64 {
+        let layer = |i: usize, f: &Falloff| -> f64 {
             match f {
                 Falloff::Linear(f) => f.weight(at(f.world)),
                 Falloff::Radial(f) => f.weight(at(f.world)),
@@ -733,12 +737,12 @@ impl ActiveFalloff {
             }
         };
         let invert = |w: f64| 1. - w.clamp(0., 1.);
-        let mut w = match self.first {
+        let mut w = match &self.first {
             // An Invert on its own inverts "no falloff" (1).
             Falloff::Invert => invert(1.),
             f => layer(0, f),
         };
-        for (i, &(f, mix)) in self.added.iter().enumerate() {
+        for (i, (f, mix)) in self.added.iter().enumerate() {
             w = match f {
                 Falloff::Invert => invert(w),
                 f => mix.mix(w, layer(i + 1, f)),
@@ -910,7 +914,7 @@ impl Falloff {
     /// The weight from position alone. Vertex Map and Invert need the
     /// point and the stack (`ActiveFalloff::weight_at`), and so do the
     /// selection- and pick-driven falloffs; here they give 1.
-    pub fn weight(self, point: DVec3) -> f64 {
+    pub fn weight(&self, point: DVec3) -> f64 {
         match self {
             Self::Linear(f) => f.weight(point),
             Self::Radial(f) => f.weight(point),

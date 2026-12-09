@@ -481,6 +481,9 @@ pub struct Scene {
     pub next_id: u64,
     pub selection: Selection,
     pub workplane: Workplane,
+    /// The active tool falloff stack when it contains an editable Curve.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool_curve_stack: Option<crate::meshops::falloff_curve_commands::ToolCurveStack>,
     #[serde(default)]
     pub import_source: Option<ImportSource>,
     /// Still images the scene's Backdrops refer to (BD-03).
@@ -610,6 +613,7 @@ impl Default for Scene {
             next_id: 1,
             selection: Selection::default(),
             workplane: Workplane::default(),
+            tool_curve_stack: None,
             import_source: None,
             images: Vec::new(),
             #[cfg(feature = "painting")]
@@ -750,6 +754,9 @@ impl Scene {
         self.guides.validate()?;
         self.selection_items.validate()?;
         self.animation.validate()?;
+        if let Some(curves) = &self.tool_curve_stack {
+            curves.validate()?;
+        }
         self.validate_with_range_marker(&mut false)
     }
     /// Every selected item, the primary (last picked) first, then the

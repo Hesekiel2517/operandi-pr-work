@@ -1,4 +1,4 @@
-<!-- help-ids: Action Center ; template: concept ; since: 0.1.0 -->
+<!-- help-ids: Action Center, operandi.falloff.setCurve, operandi.falloff.getCurve ; template: concept ; since: 0.1.0 -->
 # Action Centers
 
 An Action Center decides two things for **Move**, **Rotate**, **Scale** and **Transform**: where the handle sits (the center the tool turns and scales about) and which way its three arrows point (the axes your values are measured along). You choose one from the **Action Center** button in the row of modeling aids under the viewport.
@@ -127,6 +127,29 @@ The width of the Linear falloff outline shows its strength between
 the falloff's length in the scene, with a minimum width for readability.
 Changing **Shape** updates the outline to match
 the ramp, including **Ease-In**, **Ease-Out** and **Custom**.
+
+### Draw a custom falloff curve
+
+In **Tool Properties**, choose **Curve** in a falloff's **Shape** menu. The
+graph starts as a straight line, with full weight on the left and zero on the
+right. The horizontal axis is position along the falloff and the vertical axis
+is weight.
+
+- Click the line to add a key. A curve can have up to eight keys.
+- Drag a key to change its position and weight. The first and last keys stay
+  at the ends, but you can drag them up or down.
+- Right-click an inside key to remove it. Undo reverses an add, a removal, or a
+  whole drag.
+
+Weights stay between 0 and 1, and the smooth curve stays between the weights
+of neighbouring keys. A Radial or Cylinder falloff still ends at its outer
+boundary. An open transform updates while you drag, and the active Curve
+falloff saves with the scene.
+
+To set the first active layer from a script or the command field, run
+`operandi.falloff.setCurve keys:{[[0,1],[0.5,0.8],[1,0]]}`. Use `layer:1` for
+the first added layer. `operandi.falloff.getCurve` reads the keys. To edit or
+read a Mesh Stack falloff instead, add `falloff:<item ID>`.
 
 ### A falloff with Symmetry
 

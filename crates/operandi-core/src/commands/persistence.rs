@@ -21,7 +21,9 @@ pub(super) const MAX_LOAD_BYTES: u64 = 256 << 30;
 // branches merge in another order. The physics stack (#698 to #862) took
 // 97 to 106 on its branch and became 101 to 109 when it merged after
 // main's 97 (stack rows), 99 (generators) and 100.
-const CURRENT_VERSION: u32 = FALLOFF_ITEM_SPACE_VERSION;
+const CURRENT_VERSION: u32 = FALLOFF_CURVE_VERSION;
+/// Version 111: editable falloff curves, in tool context and falloff items.
+const FALLOFF_CURVE_VERSION: u32 = 111;
 /// Version 110: Mesh Stack falloffs are read in the mesh item's own space,
 /// their transforms as item-space placements (FLS-01/02). Nothing new is
 /// stored; the same numbers mean something else, so a scene that a v109
@@ -1282,7 +1284,11 @@ type VersionCheck = fn(&Scene) -> bool;
 /// The version the newest physics data or falloff placement in `scene`
 /// needs (96 and later), or `None` without either.
 fn native_version_from_96(scene: &Scene) -> Option<u32> {
-    let checks: [(VersionCheck, u32); 13] = [
+    let checks: [(VersionCheck, u32); 14] = [
+        (
+            crate::meshops::falloff_curve_commands::scene_has_curves,
+            FALLOFF_CURVE_VERSION,
+        ),
         (
             crate::meshops::meshop_falloff_item_space::reads_differently_in_the_world,
             FALLOFF_ITEM_SPACE_VERSION,
@@ -2013,6 +2019,11 @@ fn settle_document(
 /// Refuses a file that says it is older than the features it holds
 /// (versions 52, 55 and 76 onwards; decode_document checks the rest).
 fn check_newer_features(doc: &Document) -> Result<()> {
+    if doc.version < FALLOFF_CURVE_VERSION
+        && crate::meshops::falloff_curve_commands::scene_has_curves(&doc.scene)
+    {
+        return Err("Falloff Curve requires native version 111".into());
+    }
     if doc.version < FIRST_STACK_ROW_PROPERTIES_VERSION && has_stack_row_properties(&doc.scene) {
         return Err("Mesh Stack names and selection spaces require native version 97".into());
     }

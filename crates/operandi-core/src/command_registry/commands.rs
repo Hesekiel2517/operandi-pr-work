@@ -7,6 +7,7 @@ mod app_history;
 mod center_pivot;
 mod curves;
 mod edges_vertices;
+mod falloff_curve;
 mod files;
 mod general;
 mod graph_editor;
@@ -128,6 +129,7 @@ const SECTIONS: &[&[Entry]] = &[
     tool_starters::COMMANDS,
     phrases::COMMANDS,
     selection::COMMANDS,
+    falloff_curve::COMMANDS,
     view::COMMANDS,
     render_app::COMMANDS,
     render_passes::COMMANDS,

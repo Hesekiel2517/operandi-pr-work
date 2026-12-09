@@ -2233,6 +2233,7 @@ impl Operandi {
     /// when it was refused or failed. Use this instead of reading the status
     /// text to find out what happened.
     fn run_ok(&mut self, c: Command) -> bool {
+        self.cancel_mesh_curve_preview();
         let starting_uv_bend = match &c {
             Command::Activate(Tool::Bend) => true,
             Command::ActivatePreset(id) => id == operandi_core::tool_preset::BEND_ROW,
@@ -2884,6 +2885,7 @@ impl Operandi {
             scene: scene.clone(),
             ..Default::default()
         };
+        self.editor.restore_tool_curves();
         self.saved = scene;
         self.remember_scene(&path);
         self.editor.physics_load_cache(&path);
@@ -2924,6 +2926,8 @@ impl Operandi {
         self.confirm_fields()
     }
     fn save(&mut self, path: PathBuf) -> bool {
+        self.cancel_mesh_curve_preview();
+        self.cancel_tool_curve_preview();
         let before = self.editor.clone();
         let fields = self.fields.clone();
         let confirmed = self.confirmed_fields.clone();
@@ -4177,6 +4181,7 @@ impl eframe::App for Operandi {
             self.lasso_partial_held = false;
         }
         self.compose(ctx);
+        self.settle_curve_previews(ctx);
         self.save_section_folds();
         self.mcp_after_compose();
         if let Some(status) = self.crash_prompt.ui(ctx) {

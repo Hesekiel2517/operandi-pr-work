@@ -644,6 +644,7 @@ impl Operandi {
                 // A new editor starts with no simulation cache: read the
                 // file's `<scene>.opsim` again, as opening it does.
                 self.editor.physics_load_cache(&path);
+                self.editor.restore_tool_curves();
                 self.saved = scene;
                 self.clear_fields();
                 self.name = self

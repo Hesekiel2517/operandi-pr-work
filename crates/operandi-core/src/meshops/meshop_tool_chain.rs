@@ -655,6 +655,24 @@ impl Scene {
         Ok(id)
     }
 
+    pub(crate) fn replace_falloff_layers(
+        &mut self,
+        falloff: u64,
+        layers: ShapeWeights,
+    ) -> Result<Option<String>> {
+        layers.validate()?;
+        let item = self
+            .item_mut(falloff)
+            .filter(|item| item.is_falloff())
+            .ok_or("That item isn't a falloff")?;
+        let field = item.falloff.as_mut().expect("checked");
+        if field.layers == layers {
+            return Ok(None);
+        }
+        field.layers = layers;
+        Ok(Some(format!("{} Values", item.name)))
+    }
+
     /// MSF-23: the Tool Chain links to items that are gone are dropped.
     pub(crate) fn drop_falloff_links(&mut self) {
         let falloffs: std::collections::BTreeSet<u64> = self
@@ -935,18 +953,10 @@ impl Editor {
                 "Remove Falloff".into()
             }
             FalloffEdit::Set { falloff, layers } => {
-                layers.validate()?;
-                let item = self
-                    .scene
-                    .item_mut(falloff)
-                    .filter(|i| i.is_falloff())
-                    .ok_or("That item isn't a falloff")?;
-                let f = item.falloff.as_mut().expect("checked");
-                if f.layers == layers {
+                let Some(label) = self.scene.replace_falloff_layers(falloff, layers)? else {
                     return Ok(());
-                }
-                f.layers = layers;
-                format!("{} Values", item.name)
+                };
+                label
             }
             FalloffEdit::SetRow {
                 op,

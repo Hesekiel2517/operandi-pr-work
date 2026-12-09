@@ -14,13 +14,16 @@ use operandi_core::{
     SoftSelectionFalloff, TweakConnect, TweakMode, VertexMapFalloff, VertexMapMode,
 };
 
+use operandi_core::deformers::falloff_curve::FalloffCurve;
+
 /// FO-30: the Shape choices, in menu order.
-const SHAPES: [FalloffShape; 5] = [
+const SHAPES: [FalloffShape; 6] = [
     FalloffShape::Linear,
     FalloffShape::EaseIn,
     FalloffShape::EaseOut,
     FalloffShape::Smooth,
     FalloffShape::CUSTOM,
+    FalloffShape::Curve(FalloffCurve::LINEAR),
 ];
 
 /// Why In and Out are greyed (FO-12, UIC-117).
@@ -118,6 +121,19 @@ pub(crate) fn shape_fields<P: 'static>(
             .enabled_if(custom, IN_OUT_UNUSED),
         );
     }
+    if let FalloffShape::Curve(curve) = shown {
+        fields.insert(
+            1,
+            tf::curve(
+                &format!("{key}_curve"),
+                move |p| match get(p) {
+                    FalloffShape::Curve(curve) => curve,
+                    _ => curve,
+                },
+                move |p, curve| set(p, FalloffShape::Curve(curve)),
+            ),
+        );
+    }
     fields
 }
 
@@ -170,45 +186,12 @@ fn layer_mut(p: &mut FalloffP, i: usize) -> Option<&mut Falloff> {
 }
 
 fn shape_of(f: Falloff) -> FalloffShape {
-    match f {
-        Falloff::Linear(l) => l.shape,
-        Falloff::Radial(r) => r.shape,
-        Falloff::Cylinder(c) => c.shape,
-        Falloff::Selection(s) => s.shape,
-        Falloff::SoftSelection(s) => s.shape,
-        Falloff::Element(e) => e.shape,
-        Falloff::Coplanar(c) => c.shape,
-        Falloff::VertexMap(_)
-        | Falloff::Invert
-        | Falloff::Screen(_)
-        | Falloff::Lasso(_)
-        | Falloff::Airbrush(_)
-        | Falloff::Noise(_)
-        | Falloff::Image(_)
-        | Falloff::Path(_)
-        | Falloff::Curvature(_)
-        | Falloff::Random(_) => FalloffShape::default(),
-    }
+    f.shape().unwrap_or_default()
 }
+
 fn set_shape_of(f: &mut Falloff, shape: FalloffShape) {
-    match f {
-        Falloff::Linear(l) => l.shape = shape,
-        Falloff::Radial(r) => r.shape = shape,
-        Falloff::Cylinder(c) => c.shape = shape,
-        Falloff::Selection(s) => s.shape = shape,
-        Falloff::SoftSelection(s) => s.shape = shape,
-        Falloff::Element(e) => e.shape = shape,
-        Falloff::Coplanar(c) => c.shape = shape,
-        Falloff::VertexMap(_)
-        | Falloff::Invert
-        | Falloff::Screen(_)
-        | Falloff::Lasso(_)
-        | Falloff::Airbrush(_)
-        | Falloff::Noise(_)
-        | Falloff::Image(_)
-        | Falloff::Path(_)
-        | Falloff::Curvature(_)
-        | Falloff::Random(_) => {}
+    if let Some(current) = f.shape_mut() {
+        *current = shape;
     }
 }
 
@@ -239,7 +222,7 @@ fn layer_vector(
 
 /// Layer `i`'s shape rows.
 fn layer_shape(i: usize, label: &str, shown: FalloffShape) -> Vec<tf::Field<FalloffP>> {
-    shape_fields(
+    let mut fields = shape_fields(
         &format!("falloff{i}_shape"),
         label,
         shown,
@@ -249,7 +232,13 @@ fn layer_shape(i: usize, label: &str, shown: FalloffShape) -> Vec<tf::Field<Fall
                 set_shape_of(f, s);
             }
         },
-    )
+    );
+    for field in &mut fields {
+        if let tf::Bind::Curve { layer, .. } = &mut field.bind {
+            *layer = Some(i);
+        }
+    }
+    fields
 }
 
 /// Show Vertex and Show Edge of a Soft Selection or Coplanar layer

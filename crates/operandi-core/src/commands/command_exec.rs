@@ -405,6 +405,9 @@ pub fn command_for(
 /// command `name` (current spelling, arguments already checked) on `e`.
 /// `Ok(None)` when it already ran the command.
 pub fn built_in(e: &mut Editor, name: &str, a: &Map<String, Value>) -> Result<Option<Command>> {
+    if let Some(cmd) = crate::meshops::falloff_curve_commands::script_command(e, name, a)? {
+        return Ok(Some(cmd));
+    }
     if let Some(cmd) = crate::meshblend::commands::parse(name, a)? {
         return Ok(Some(Command::MeshBlend(cmd)));
     }
@@ -1884,6 +1887,9 @@ pub fn answer(e: &Editor, given: &str, given_args: &Map<String, Value>) -> Optio
         return Some(answer);
     }
     let (name, a) = resolve_command(given, given_args);
+    if let Some(answer) = crate::meshops::falloff_curve_commands::answer(e, &name, &a) {
+        return Some(answer);
+    }
     // A reference-style kit's port report (kit_reference.rs).
     if let Some(answer) = crate::kit_reference::answer(e, &name, &a) {
         return Some(answer);
