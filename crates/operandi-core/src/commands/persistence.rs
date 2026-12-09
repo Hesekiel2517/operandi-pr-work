@@ -21,7 +21,28 @@ pub(super) const MAX_LOAD_BYTES: u64 = 256 << 30;
 // branches merge in another order. The physics stack (#698 to #862) took
 // 97 to 106 on its branch and became 101 to 109 when it merged after
 // main's 97 (stack rows), 99 (generators) and 100.
-const CURRENT_VERSION: u32 = ACTIVATION_VERSION;
+const CURRENT_VERSION: u32 = FALLOFF_CURVE_VERSION;
+/// Version 112: editable falloff curves, in tool context and falloff items.
+const FALLOFF_CURVE_VERSION: u32 = 112;
+/// Version 111 adds optional Fill and Fill Color to locator Draw Options.
+const LOCATOR_FILL_VERSION: u32 = 111;
+fn has_locator_fill_settings(scene: &Scene) -> bool {
+    scene.items.iter().any(|item| {
+        item.common
+            .extras
+            .draw_options
+            .as_ref()
+            .is_some_and(crate::item_extras::DrawOptions::has_fill_settings)
+    })
+}
+/// Version 110: Mesh Stack falloffs are read in the mesh item's own space,
+/// their transforms as item-space placements (FLS-01/02). Nothing new is
+/// stored; the same numbers mean something else, so a scene that a v109
+/// build, reading falloffs in the world, would shape differently is
+/// stamped 110, and an older one has its falloffs placed so they act as
+/// they did (meshop_falloff_item_space.rs, FLS-Q-OLD). A scene where both
+/// readings agree keeps its older number.
+const FALLOFF_ITEM_SPACE_VERSION: u32 = 110;
 /// Version 109: bodies that start asleep until hit (`start_asleep`,
 /// physics_items.rs); a v108 build would drop the setting.
 const ACTIVATION_VERSION: u32 = 109;
@@ -1123,7 +1144,7 @@ fn native_version(
     preset: Option<&crate::preset::PresetHeader>,
     has_graphs: bool,
 ) -> u32 {
-    if let Some(version) = physics_native_version(scene) {
+    if let Some(version) = native_version_from_96(scene) {
         version
     } else if has_stack_row_properties(scene) {
         STACK_ROW_PROPERTIES_VERSION
@@ -1271,10 +1292,18 @@ fn native_version(
 /// Whether a scene holds something a native version introduced.
 type VersionCheck = fn(&Scene) -> bool;
 
-/// The version the newest physics data in `scene` needs (96 and later),
-/// or `None` without physics.
-fn physics_native_version(scene: &Scene) -> Option<u32> {
-    let checks: [(VersionCheck, u32); 12] = [
+/// The newest version `scene` needs among these features (96 and later).
+fn native_version_from_96(scene: &Scene) -> Option<u32> {
+    let checks: [(VersionCheck, u32); 15] = [
+        (
+            crate::meshops::falloff_curve_commands::scene_has_curves,
+            FALLOFF_CURVE_VERSION,
+        ),
+        (has_locator_fill_settings, LOCATOR_FILL_VERSION),
+        (
+            crate::meshops::meshop_falloff_item_space::reads_differently_in_the_world,
+            FALLOFF_ITEM_SPACE_VERSION,
+        ),
         (has_v109_activation, ACTIVATION_VERSION),
         (has_v108_breaks, BREAKS_VERSION),
         (has_v107_smoke, SMOKE_VERSION),
@@ -1976,6 +2005,12 @@ fn settle_document(
     // A file whose op links loop opens with the closing ops turned off
     // (SAFE-07).
     crate::mesh_stack::break_loops(&mut scene);
+    // FLS-Q-OLD: falloffs read in the world before 110 keep their effect.
+    // Before the Falloff steps below become falloff items, which are made
+    // in item space already.
+    if doc.version < FALLOFF_ITEM_SPACE_VERSION {
+        crate::meshops::meshop_falloff_item_space::place_in_item_space(&mut scene);
+    }
     // MSF-01: Falloff steps become falloff items in their ops' Tool Chains.
     crate::meshop_tool_chain::retire_falloff_steps(&mut scene)?;
     scene.drop_falloff_links();
@@ -1995,6 +2030,18 @@ fn settle_document(
 /// Refuses a file that says it is older than the features it holds
 /// (versions 52, 55 and 76 onwards; decode_document checks the rest).
 fn check_newer_features(doc: &Document) -> Result<()> {
+    if doc.version < FALLOFF_CURVE_VERSION
+        && crate::meshops::falloff_curve_commands::scene_has_curves(&doc.scene)
+    {
+        return Err(format!(
+            "Falloff Curve requires native version {FALLOFF_CURVE_VERSION}"
+        ));
+    }
+    if doc.version < LOCATOR_FILL_VERSION && has_locator_fill_settings(&doc.scene) {
+        return Err(format!(
+            "Locator fill settings require native version {LOCATOR_FILL_VERSION}"
+        ));
+    }
     if doc.version < FIRST_STACK_ROW_PROPERTIES_VERSION && has_stack_row_properties(&doc.scene) {
         return Err("Mesh Stack names and selection spaces require native version 97".into());
     }

@@ -58,6 +58,11 @@ map commands; unchanged), toolbox config (labels only).
 
 ## Commands
 
+**Falloff Curve (#28).** Operandi's extension uses `operandi.falloff.setCurve`
+with `keys` as ordered JSON `[position, weight]` pairs and
+`operandi.falloff.getCurve` to read them. Both accept a zero-based `layer`
+(default 0) and an optional Mesh Stack `falloff` item ID.
+
 **Set to Work Plane (#858).** The available name map has no entries for
 MWP-53. Provisional command IDs use the existing `operandi.workPlane`
 namespace. `matchPosition` and `matchRotation` follow selection mode,

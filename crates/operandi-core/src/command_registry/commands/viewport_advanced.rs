@@ -1,0 +1,114 @@
+//! Advanced view options. The name map has no entries for these settings.
+use super::*;
+
+pub(super) const COMMANDS: &[Entry] = &[
+    script(
+        "operandi.view3d.advancedAnisotropic",
+        ViewportOptions,
+        "Set Advanced texture filtering to Off or GPU Max.",
+    )
+    .args(&[arg("value", TEXT, N)])
+    .query()
+    .operandi()
+    .ui()
+    .example("operandi.view3d.advancedAnisotropic ?"),
+    script(
+        "operandi.view3d.advancedBumpMaps",
+        ViewportOptions,
+        "Show bump maps in the active Advanced view.",
+    )
+    .args(&[arg("state", BOOL, N)])
+    .query()
+    .operandi()
+    .ui()
+    .example("operandi.view3d.advancedBumpMaps ?"),
+    script(
+        "operandi.view3d.advancedDetail",
+        ViewportOptions,
+        "Set Advanced materials to Simple, Basic or Full.",
+    )
+    .args(&[arg("value", TEXT, N)])
+    .query()
+    .operandi()
+    .ui()
+    .example("operandi.view3d.advancedDetail ?"),
+    script(
+        "operandi.view3d.advancedDisplay",
+        ViewportOptions,
+        "Choose which Advanced view overlays to hide.",
+    )
+    .args(&[arg("value", TEXT, N)])
+    .query()
+    .operandi()
+    .ui()
+    .example("operandi.view3d.advancedDisplay ?"),
+    script(
+        "operandi.view3d.advancedDither",
+        ViewportOptions,
+        "Set Advanced dithering to Off or Ordered.",
+    )
+    .args(&[arg("value", TEXT, N)])
+    .query()
+    .operandi()
+    .ui()
+    .example("operandi.view3d.advancedDither ?"),
+    script(
+        "operandi.view3d.advancedLighting",
+        ViewportOptions,
+        "Choose the Advanced view lighting source.",
+    )
+    .args(&[arg("value", TEXT, N)])
+    .query()
+    .operandi()
+    .ui()
+    .example("operandi.view3d.advancedLighting ?"),
+    script(
+        "operandi.view3d.advancedNormalMaps",
+        ViewportOptions,
+        "Show normal maps in the active Advanced view.",
+    )
+    .args(&[arg("state", BOOL, N)])
+    .query()
+    .operandi()
+    .ui()
+    .example("operandi.view3d.advancedNormalMaps ?"),
+    script(
+        "operandi.view3d.advancedPreset",
+        ViewportOptions,
+        "Apply Quality or Simplified Modelling to the active view.",
+    )
+    .args(&[arg("name", TEXT, N)])
+    .operandi()
+    .ui()
+    .example("operandi.view3d.advancedPreset Quality"),
+    script(
+        "operandi.view3d.advancedShadowFilter",
+        ViewportOptions,
+        "Filter the active Advanced view shadow map.",
+    )
+    .args(&[arg("state", BOOL, N)])
+    .query()
+    .operandi()
+    .ui()
+    .example("operandi.view3d.advancedShadowFilter ?"),
+    script(
+        "operandi.view3d.advancedShadowResolution",
+        ViewportOptions,
+        "Set Advanced shadow resolution to Low, Mid or High.",
+    )
+    .args(&[arg("value", TEXT, N)])
+    .query()
+    .operandi()
+    .ui()
+    .example("operandi.view3d.advancedShadowResolution ?"),
+    script(
+        "operandi.view3d.advancedTextures",
+        ViewportOptions,
+        "Show textures in the active Advanced view.",
+    )
+    .args(&[arg("state", BOOL, N)])
+    .query()
+    .operandi()
+    .ui()
+    .example("operandi.view3d.advancedTextures ?"),
+];

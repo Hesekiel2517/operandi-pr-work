@@ -514,6 +514,7 @@ pub(super) fn panel_values(
 ) -> Values {
     let mut v = Values::defaults(rows);
     let d = &settings.drawing;
+    advanced::values(&mut v, d);
     let kinds = view_kinds(camera);
     v.set(key::VIEW_TYPE, Value::Choice(index_of(&kinds, &view)));
     for (k, on) in [
@@ -696,6 +697,7 @@ pub(super) fn apply_value(
     camera: bool,
 ) -> Option<Option<View>> {
     let d = &mut settings.drawing;
+    advanced::apply(d, values, k);
     let flag = |v: &Values| v.bool(k);
     match k {
         key::VIEW_TYPE => {

@@ -335,6 +335,8 @@ mod eye_hides_children;
 mod falloff;
 #[path = "falloff_batch3.rs"]
 mod falloff_batch3;
+#[path = "falloff_curve.rs"]
+mod falloff_curve;
 #[path = "falloff_more_tools.rs"]
 mod falloff_more_tools;
 #[path = "falloff_path.rs"]
@@ -633,6 +635,10 @@ mod meshop_falloff_batch7;
 mod meshop_falloff_groups;
 #[path = "meshop_falloff_helpers.rs"]
 mod meshop_falloff_helpers;
+#[path = "meshop_falloff_local_space.rs"]
+mod meshop_falloff_local_space;
+#[path = "meshop_falloff_old_scenes.rs"]
+mod meshop_falloff_old_scenes;
 #[path = "meshop_falloff_stack.rs"]
 mod meshop_falloff_stack;
 #[path = "meshop_ghost_view.rs"]
@@ -659,6 +665,8 @@ mod meshop_python;
 mod meshop_radial_sweep;
 #[path = "meshop_row_picks.rs"]
 mod meshop_row_picks;
+#[path = "meshop_scaling_guard.rs"]
+mod meshop_scaling_guard;
 #[path = "meshop_screw.rs"]
 mod meshop_screw;
 #[path = "meshop_select_on_stack.rs"]
@@ -1080,6 +1088,8 @@ mod stab01_history_policy;
 mod stab02_ownership;
 #[path = "stab02c_activation.rs"]
 mod stab02c_activation;
+#[path = "stack_falloff_drag_probe.rs"]
+mod stack_falloff_drag_probe;
 #[path = "static_mesh.rs"]
 mod static_mesh;
 #[path = "statistics.rs"]

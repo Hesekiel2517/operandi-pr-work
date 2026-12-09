@@ -1193,6 +1193,11 @@ impl MemoryWatch {
     }
 }
 
+/// One shared Depth32Float shadow map, with no mip levels or MSAA.
+pub(crate) fn shadow_map_bytes(size: u32) -> u64 {
+    u64::from(size).pow(2) * u64::from(std::mem::size_of::<f32>() as u32)
+}
+
 /// Whether a reading is past the low mark of its budget.
 fn over_low(s: Sample) -> bool {
     s.budget > 0 && s.used as f64 > LOW * s.budget as f64
@@ -1477,10 +1482,20 @@ impl Operandi {
         let Some(gpu) = &self.viewport_gpu else {
             return;
         };
-        if !self
-            .gpu_memory
-            .due(self.viewport_preferences.limit_card_memory_gb)
+        // The driver already counts the resident map. Reserve only the
+        // extra bytes for an imminent resize before planning mesh residency.
+        let drawing = self.display.settings.drawing;
+        let requested = if crate::view::advanced_view::visible(&self.display.settings)
+            && drawing.shadows
+            && drawing.advanced.detail.shadows()
+            && drawing.advanced.lighting != Some(crate::view::advanced_view::Lighting::Environment)
         {
+            gpu.unallocated_shadow_bytes(drawing.advanced.shadow_resolution.pixels())
+        } else {
+            0
+        };
+        let limit = self.viewport_preferences.limit_card_memory_gb;
+        if !self.gpu_memory.due(limit) && requested == 0 {
             return;
         }
         let backend = format!("{:?}", gpu.state.adapter.get_info().backend);
@@ -1492,7 +1507,11 @@ impl Operandi {
             }
             return;
         };
-        let sample = reading.effective(self.viewport_preferences.limit_card_memory_gb);
+        let sample = reading.effective(limit);
+        let sample = Sample {
+            used: sample.used.saturating_add(requested),
+            ..sample
+        };
         let limited_wire = self.resident_cache.budget_limits_wire();
         self.resident_cache.set_card_budget(sample.budget);
         if self.gpu_memory.stand_ins.is_empty() {

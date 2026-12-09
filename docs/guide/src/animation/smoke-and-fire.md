@@ -1,4 +1,5 @@
 <!-- Operandi User Guide: Smoke and fire (physics stage 9). Provisional names and defaults: PHYS-Q21. -->
+<!-- requires-feature: physics -->
 # Smoke and fire
 
 Operandi simulates smoke and fire in a box of air called a **Smoke Domain**. **Smoke sources** put smoke and heat into it, and **fire sources** add fuel that burns once it is hot enough. Hot air rises, swirls and flows around rigid bodies. Every simulated frame is written as an OpenVDB (`.vdb`) file, the format most other programs use for smoke, and the domain shows it in the viewport.
@@ -48,7 +49,7 @@ The **Smoke Source** tab of a source sets:
 
 While you play or scrub, each simulated frame is written into a temporary folder the first time it is shown, and the domain's volume reads it. Nothing is saved in the scene.
 
-**Export VDB Sequence…** on the Smoke Domain tab writes every simulated frame into a folder you pick, as `<domain>/<domain>.0001.vdb` and so on. Each file has `density`, `temperature`, `flame` and `fuel` grids. Blender, Houdini, EmberGen and other programs read them, and so does a VDB Volume item with **Sequence** on.
+**Export VDB Sequence…** on the Smoke Domain tab writes every simulated frame into a folder you pick, as `<domain>/<domain>.0001.vdb` and so on. Each file has `density`, `temperature`, `flame` and `fuel` grids. You can open the files in other programs that support OpenVDB or in a VDB Volume item with **Sequence** on.
 
 ## Scripts
 

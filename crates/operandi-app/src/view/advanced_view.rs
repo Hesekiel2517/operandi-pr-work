@@ -1,0 +1,186 @@
+//! Per-view Advanced shading settings, shared by the controls and renderer.
+use super::view_display::{Drawing, Settings, Style};
+use serde::{Deserialize, Serialize};
+
+macro_rules! choices {
+    ($name:ident, $($variant:ident => $label:literal),+ $(,)?) => {
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+        pub(crate) enum $name { $($variant),+ }
+        impl $name {
+            pub const CHOICES: &'static [(Self, &'static str)] = &[$((Self::$variant, $label)),+];
+
+            pub fn index(self) -> usize {
+                Self::CHOICES.iter().position(|(value, _)| *value == self).unwrap()
+            }
+        }
+    };
+}
+
+choices!(Detail, Simple => "Simple", Basic => "Basic", Full => "Full");
+choices!(Lighting, DefaultViewport => "Default Viewport", Scene => "Scene",
+    Environment => "Environment", SceneEnvironment => "Scene + Environment",
+    DefaultEnvironment => "Default + Environment");
+choices!(ShadowResolution, Low => "Low", Mid => "Mid", High => "High");
+choices!(Dither, Off => "Off", Ordered => "Ordered");
+choices!(Anisotropic, Off => "Off", GpuMax => "GPU Max");
+choices!(DisplayOverride, None => "None", NoWire => "Without Wireframe",
+    NoWidgets => "Without Wireframe and Widgets");
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Preset {
+    Quality,
+    Simplified,
+}
+
+impl Detail {
+    pub fn shadows(self) -> bool {
+        self != Self::Simple
+    }
+}
+
+impl Lighting {
+    // Before this setting existed, Show Scene Lighting chose the key and
+    // the environment contributed whenever a lighting image was present.
+    pub fn legacy(scene_lighting: bool) -> Self {
+        if scene_lighting {
+            Self::DefaultViewport
+        } else {
+            Self::DefaultEnvironment
+        }
+    }
+
+    pub fn scene(self) -> bool {
+        matches!(
+            self,
+            Self::DefaultViewport | Self::Scene | Self::SceneEnvironment
+        )
+    }
+
+    pub fn environment(self) -> bool {
+        self != Self::Scene
+    }
+}
+
+impl ShadowResolution {
+    pub fn pixels(self) -> u32 {
+        match self {
+            Self::Low => 1024,
+            Self::Mid => 2048,
+            Self::High => 4096,
+        }
+    }
+}
+
+impl Anisotropic {
+    pub fn clamp(self) -> u16 {
+        match self {
+            Self::Off => 1,
+            // wgpu caps anisotropy at 16 and falls back to 1 on unsupported adapters.
+            Self::GpuMax => 16,
+        }
+    }
+}
+
+/// Missing Advanced settings in older layouts inherit these defaults.
+/// The nested record carries its own version so it can evolve independently.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub(crate) struct Options {
+    pub normal_maps: bool,
+    pub bump_maps: bool,
+    pub textures: bool,
+    pub detail: Detail,
+    pub lighting: Option<Lighting>,
+    pub shadow_resolution: ShadowResolution,
+    pub shadow_filter: bool,
+    pub dither: Dither,
+    pub anisotropic: Anisotropic,
+    pub display_override: DisplayOverride,
+}
+
+pub(crate) mod saved {
+    use super::Options;
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    #[derive(Serialize, Deserialize)]
+    #[serde(tag = "version")]
+    enum Saved {
+        #[serde(rename = "1")]
+        V1(Options),
+    }
+
+    pub fn serialize<S: Serializer>(options: &Options, serializer: S) -> Result<S::Ok, S::Error> {
+        Saved::V1(*options).serialize(serializer)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Options, D::Error> {
+        let Saved::V1(options) = Saved::deserialize(deserializer)?;
+        Ok(options)
+    }
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Self {
+            normal_maps: true,
+            bump_maps: true,
+            textures: true,
+            detail: Detail::Full,
+            lighting: None,
+            shadow_resolution: ShadowResolution::High,
+            shadow_filter: true,
+            dither: Dither::Ordered,
+            anisotropic: Anisotropic::Off,
+            display_override: DisplayOverride::None,
+        }
+    }
+}
+
+impl Preset {
+    pub const CHOICES: &'static [(Self, &'static str)] = &[
+        (Self::Quality, "Quality"),
+        (Self::Simplified, "Simplified Modelling"),
+    ];
+
+    pub fn apply(self, drawing: &mut Drawing) {
+        let mut options = Options::default();
+        drawing.shadows = self == Self::Quality;
+        match self {
+            Self::Quality => {
+                drawing.ambient_intensity = 15;
+                drawing.ambient_color = [255; 3];
+                options.lighting = Some(Lighting::DefaultEnvironment);
+            }
+            Self::Simplified => {
+                drawing.ambient_intensity = 44;
+                drawing.ambient_color = [255; 3];
+                options.detail = Detail::Basic;
+                options.lighting = Some(Lighting::DefaultViewport);
+                options.normal_maps = false;
+                options.bump_maps = false;
+            }
+        }
+        drawing.scene_lighting = options.lighting.is_some_and(Lighting::scene);
+        drawing.advanced = options;
+    }
+}
+
+impl crate::Operandi {
+    pub(crate) fn advanced_widgets_hidden(&self) -> bool {
+        display_override(&self.display.settings) == DisplayOverride::NoWidgets
+    }
+}
+
+pub(crate) fn display_override(settings: &Settings) -> DisplayOverride {
+    if visible(settings) {
+        settings.drawing.advanced.display_override
+    } else {
+        DisplayOverride::None
+    }
+}
+
+pub(crate) fn visible(settings: &Settings) -> bool {
+    settings.active.style == Style::Advanced
+        || (!settings.drawing.inactive_invisible
+            && !settings.drawing.inactive_same_as_active
+            && settings.inactive.style == Style::Advanced)
+}

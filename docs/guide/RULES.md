@@ -52,6 +52,15 @@ Templates (in docs/guide/_templates/):
 Help > User Guide opens operandi3d.org/guide/<running version>/ (test builds: /guide/test/). F1 or Help > What's This? enters help mode (UIC-06); the next click opens that control's page.
 A version not published yet (no release tag) falls back to the same page in /guide/latest/, or /guide/test/ before the first release (the site's guide/404.html).
 Help id = the command-registry name of the tool/command/panel/preference. Pages list the help ids they cover; the build makes a redirect per id at /guide/<version>/go/<help-id>. The app only opens that URL. Missing id: lands on search with the name filled in, and the coverage report flags it. Tooltips (UIC-04) remain the first line of help.
+
+If a page covers a feature that can be compiled out, put
+`<!-- requires-feature: physics -->` on its own line before the title, using
+the app's Cargo feature name. Keep the help-id header on the first line.
+For a new feature name, also add it to the feature list the app sends from
+`crates/operandi-app/src/menus/help_menu.rs`. When Help opens the Guide,
+pages that require a feature missing from that build show **Not in this build
+yet**. The Guide remembers the build's features as you browse in that tab.
+
 Offline copy bundled in the app: later.
 
 ## 6. Licence

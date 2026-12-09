@@ -19,8 +19,8 @@ page.
 
 ## Where scripting lives
 
-The **System** menu has **Script Console** and **Run Script…**. There is
-nothing to turn on: every build of Operandi includes Python.
+The **System** menu has **Script Console** and **Run Script…**. Operandi
+for macOS, Windows and Linux comes with its own Python ready to use.
 
 A build made by hand without Python says *Python isn't in this build* when you
 try to run a script.
@@ -312,7 +312,6 @@ These are the edges of scripting today:
   not command lines; put a script on a menu or button instead.
 - **No panels or events.** Scripts run when you start them; they can't add
   a panel or react when the scene changes.
-- **macOS first.** The Windows and Linux builds don't carry Python yet.
 
 ## Related
 

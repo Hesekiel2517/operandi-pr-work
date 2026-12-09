@@ -28,3 +28,10 @@ Build: `Operandi falloff-panel <commit>.app` in `~/Developer/Operandi-Builds`.
     choose **Start**. The outline widens again past **End**. Choose **End**.
     A second tip appears past **Start**. Drag either original handle and
     the mirrored outline follows. Choose **None** to return to one wedge.
+12. Choose **Shape → Curve** on a Linear falloff. With Move previewing, click
+    the curve to add a key and drag it. Check the mesh while dragging, then Undo
+    and Redo once. Right-click the inside key to remove it. Check that the
+    endpoint keys move only vertically.
+13. Repeat on a Mesh Stack falloff linked to Push. Save and reopen both scenes
+    and check the keys. In the command field try
+    `operandi.falloff.setCurve keys:{[[0,1],[0.5,0.8],[1,0]]}`.

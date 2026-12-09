@@ -11,6 +11,7 @@
 //! - Select "No" only stops Item-mode picks in 3D views; component modes on
 //!   the active mesh still pick (LPROP-Q04).
 use crate::Result;
+use crate::item_extras::ExtraEdit;
 use crate::scene::{Item, Scene};
 use serde::{Deserialize, Serialize};
 
@@ -441,6 +442,13 @@ impl Scene {
         let mut next = Vec::with_capacity(ids.len());
         for id in ids {
             let index = self.item_index(*id).ok_or("Missing item")?;
+            if matches!(
+                edit,
+                ItemCommonEdit::Extra(ExtraEdit::Fill(_) | ExtraEdit::FillColor(_))
+            ) && !self.items[index].has_locator_shape()
+            {
+                return Err("Select a Locator or Group Locator".into());
+            }
             let mut common = self.items[index].common.clone();
             common.apply(edit)?;
             next.push((index, common));

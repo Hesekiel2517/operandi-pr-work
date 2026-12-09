@@ -339,7 +339,18 @@ impl Report {
     fn omit(&mut self, kind: impl Into<String>) {
         *self.omissions.entry(kind.into()).or_default() += 1;
     }
+
+    fn note_sculpt_layer(&mut self, name: &str) {
+        self.notes.push(format!(
+            "{name}: sculpt/multiresolution levels not imported (base mesh only)"
+        ));
+    }
 }
+
+// LEG-04: the longest known settings block after the LAYR item id is 70 bytes.
+// A larger tail is treated as opaque sculpt/multiresolution data (LEG-Q05).
+const MAX_LAYER_SETTINGS_BYTES: usize = 70;
+
 fn sample(names: &[String]) -> String {
     let text = names
         .iter()

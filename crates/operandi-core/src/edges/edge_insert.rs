@@ -233,7 +233,14 @@ fn check_position(t: f64) -> Result<()> {
 }
 
 fn require_edge(mesh: &Mesh, a: u32, b: u32) -> Result<()> {
-    if a == b || !mesh.edges().contains(&edge_key(a, b)) {
+    require_edge_among(mesh, &mesh.edges(), a, b)
+}
+
+/// [`require_edge`] for a caller checking many edges: `edges` is
+/// `mesh.edges()` (sorted), fetched once and searched, not copied and
+/// walked for every edge.
+fn require_edge_among(mesh: &Mesh, edges: &[(u32, u32)], a: u32, b: u32) -> Result<()> {
+    if a == b || edges.binary_search(&edge_key(a, b)).is_err() {
         return Err("The target edge does not exist".into());
     }
     if mesh
@@ -516,6 +523,7 @@ pub fn split_edges(
     mesh.validate()?;
     let mut seen = BTreeSet::new();
     let mut all = Vec::with_capacity(edges.len() * cuts.len());
+    let mesh_edges = mesh.edges();
     for &(a, b) in edges {
         let (a, b) = (a.min(b), a.max(b));
         // Split once already: one at a time, a repeat named an edge that
@@ -523,7 +531,7 @@ pub fn split_edges(
         if !seen.insert((a, b)) {
             return Err("The target edge does not exist".into());
         }
-        require_edge(mesh, a, b)?;
+        require_edge_among(mesh, &mesh_edges, a, b)?;
         for &t in cuts {
             check_position(t)?;
             all.push(Cut { a, b, t, at: None });
@@ -547,8 +555,9 @@ pub(crate) fn cut_rails(
     splits: &[(usize, [usize; 2])],
 ) -> Result<(Mesh, Vec<u32>)> {
     let mut cuts = Vec::with_capacity(rails.len());
+    let mesh_edges = mesh.edges();
     for &(a, b, t, at) in rails {
-        require_edge(mesh, a, b)?;
+        require_edge_among(mesh, &mesh_edges, a, b)?;
         check_position(t)?;
         cuts.push(Cut { a, b, t, at });
     }

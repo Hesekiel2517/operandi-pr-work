@@ -60,6 +60,13 @@ else in the stack changes. Add a test file in `tests/` and a guide page.
   placeholder that keeps its data, and runs once a kit registers it. Never
   drop unknown ops' data.
 - A deformer op only moves points; it never changes topology.
+- Tool Chain falloffs are read in the mesh item's own space, falloff
+  item placement included (FLS-01/02): never feed the mesh's world
+  matrix into a falloff, or moving the item re-runs its stack. The
+  viewport draws them through `Scene::falloff_to_world`. Scenes older
+  than native version 110 read them in the world; opening one re-places
+  each linked falloff (`meshop_falloff_item_space.rs`, before the Falloff
+  steps are retired). Never make that run on version 110 scenes.
 - Saved type ids follow the reference name map (TYPE-IDS); ids marked
   "Operandi's own id" are ours. Never rename a saved id without a
   file-version step.

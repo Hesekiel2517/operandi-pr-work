@@ -2,6 +2,8 @@
 //! from the crate root with `#[path]`; the root re-exports them, so
 //! `crate::<module>` paths still work.
 
+#[cfg(test)]
+pub(crate) mod advanced_view_tests;
 pub(crate) mod backdrop_gpu;
 pub(crate) mod budget_depth;
 pub(crate) mod budget_visibility;

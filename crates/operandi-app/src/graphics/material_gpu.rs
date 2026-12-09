@@ -107,7 +107,8 @@ pub struct MaterialGpu {
     /// Per instance, how much light its shadow lets through
     /// (`GpuMaterials::shadow`), for the lighter-shadow pass.
     shadow: wgpu::Buffer,
-    samplers: Vec<wgpu::Sampler>,
+    samplers: [Vec<wgpu::Sampler>; 3],
+    sampler_set: usize,
     /// Empty slots read this.
     blank: wgpu::TextureView,
     /// Uploaded images by `ImageData::key`.
@@ -150,36 +151,49 @@ struct Painted {
     levels: Vec<(u32, u32, Vec<u8>)>,
 }
 
+// The sampler the other shading styles used before Advanced exposed a choice.
+const LEGACY_ANISOTROPY: u16 = 8;
+
+fn image_samplers(device: &wgpu::Device, anisotropy: u16) -> Vec<wgpu::Sampler> {
+    SAMPLERS
+        .iter()
+        .map(|name| {
+            let linear = name.starts_with('l');
+            let address = match &name[2..] {
+                "r" => wgpu::AddressMode::Repeat,
+                "m" => wgpu::AddressMode::MirrorRepeat,
+                _ => wgpu::AddressMode::ClampToEdge,
+            };
+            let filter = if linear {
+                wgpu::FilterMode::Linear
+            } else {
+                wgpu::FilterMode::Nearest
+            };
+            device.create_sampler(&wgpu::SamplerDescriptor {
+                label: Some("Operandi image layer"),
+                address_mode_u: address,
+                address_mode_v: address,
+                address_mode_w: address,
+                mag_filter: filter,
+                min_filter: filter,
+                // Mipmaps either way, so distant surfaces don't shimmer.
+                mipmap_filter: filter,
+                anisotropy_clamp: if linear { anisotropy } else { 1 },
+                ..Default::default()
+            })
+        })
+        .collect()
+}
+
 impl MaterialGpu {
     pub fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Self {
-        let samplers = SAMPLERS
-            .iter()
-            .map(|name| {
-                let linear = name.starts_with('l');
-                let address = match &name[2..] {
-                    "r" => wgpu::AddressMode::Repeat,
-                    "m" => wgpu::AddressMode::MirrorRepeat,
-                    _ => wgpu::AddressMode::ClampToEdge,
-                };
-                let filter = if linear {
-                    wgpu::FilterMode::Linear
-                } else {
-                    wgpu::FilterMode::Nearest
-                };
-                device.create_sampler(&wgpu::SamplerDescriptor {
-                    label: Some("Operandi image layer"),
-                    address_mode_u: address,
-                    address_mode_v: address,
-                    address_mode_w: address,
-                    mag_filter: filter,
-                    min_filter: filter,
-                    // Mipmaps either way, so distant surfaces don't shimmer.
-                    mipmap_filter: filter,
-                    anisotropy_clamp: if linear { 8 } else { 1 },
-                    ..Default::default()
-                })
-            })
-            .collect();
+        use crate::view::advanced_view::Anisotropic;
+        let samplers = [
+            LEGACY_ANISOTROPY,
+            Anisotropic::Off.clamp(),
+            Anisotropic::GpuMax.clamp(),
+        ]
+        .map(|clamp| image_samplers(device, clamp));
         let blank = upload(device, queue, &ImageData::unreadable());
         Self {
             snapshot: None,
@@ -197,6 +211,7 @@ impl MaterialGpu {
                 &clear_bytes(&[crate::gpu_scene::OPAQUE]),
             ),
             samplers,
+            sampler_set: 0,
             blank,
             textures: HashMap::new(),
             slots: Vec::new(),
@@ -547,6 +562,24 @@ impl MaterialGpu {
         true
     }
 
+    pub(crate) fn set_anisotropic(
+        &mut self,
+        mode: Option<crate::view::advanced_view::Anisotropic>,
+    ) -> bool {
+        use crate::view::advanced_view::Anisotropic;
+        let set = match mode {
+            None => 0,
+            Some(Anisotropic::Off) => 1,
+            Some(Anisotropic::GpuMax) => 2,
+        };
+        std::mem::replace(&mut self.sampler_set, set) != set
+    }
+
+    #[cfg(test)]
+    pub(crate) fn anisotropic_enabled(&self) -> bool {
+        self.sampler_set == 2
+    }
+
     /// The material entries of the scene bind group.
     pub fn entries(&self) -> Vec<wgpu::BindGroupEntry<'_>> {
         let mut out = vec![
@@ -560,7 +593,7 @@ impl MaterialGpu {
             },
         ];
         out.extend(
-            self.samplers
+            self.samplers[self.sampler_set]
                 .iter()
                 .enumerate()
                 .map(|(k, s)| wgpu::BindGroupEntry {

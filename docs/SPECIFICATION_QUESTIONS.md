@@ -625,6 +625,9 @@ Not built:
   4.x mesh item; curve gradients and their envelopes are skipped silently.
 - LEG-04, 20-byte rest: "0004 in place of either middle 0002" is read as
   0004 in any one of the three 0002 positions.
+- **LEG-Q05** (owner, 2026-12-09). Import the base cage and omit sculpt and
+  multiresolution levels with a report warning. Full sculpt import is
+  deferred until after the freeze (#959).
 - Unknown item kinds in 4.x files are omitted with a note. A non-modelling
   item linking to a mesh or its transforms (other than as a parent target)
   refuses that mesh (LEG-10/12).
@@ -976,7 +979,6 @@ Operandi's earlier behaviour and is provisional (SEL-P-Q1, HND-P-Q1).
   Rotation Snap Angle (Operandi has no snapping or Ctrl-constrained
   rotation yet).
 
-
 ## Multiple open scenes — 2026-11-04 (provisional readings)
 
 Spec: MULTI-SCENE.md v0.1 (settled: File > Current, "Untitled (2)" names,
@@ -1084,7 +1086,6 @@ all-off defaults is upgraded once.
   proficiency, icon size, tool properties layout), Use OS Color Picker,
   Reset "In the future…" Messages, Text Encoding, Sync Display Refresh, Max
   GL Polygon Count.
-
 
 ## Backdrop items — 2026-11-04 (provisional readings)
 
@@ -1371,7 +1372,6 @@ From the spec-side replay of 2026-11-03 (behaviour note), rerun in
   one other polygon holding both side edges. Elsewhere (more polygons
   around the end, or a border) the old corner stays with a quad cap
   (*provisional*). What does the reference do there?
-
 
 ## Selection Sets (2026-11-04, provisional readings)
 
@@ -1779,7 +1779,6 @@ guesses, not Jason's, so they are listed here too.
   remembered lettering at once.
 - The Create layout follows the hand-off except Merge has its own group
   (the README also lists Unmerge/Merge as a row under Edit).
-
 
 ## Snapping (snapping-2026-11-05), provisional
 
@@ -2295,7 +2294,6 @@ keeps its own Show Verts toggle.
   Show Viewport Controls and Information only). A new field, so every
   saved view and preset loads with it off.
 
-
 ## Panel corner dot (panel-corner-dot, 2026-11-06), provisional
 
 Built from the coordinator's summary of PANEL-DOT v1 (the spec file isn't in
@@ -2611,6 +2609,11 @@ Linking (LP-30..32) is **not built**: Operandi has no item groups yet
   colour: a per-item wire colour needs the GPU wire shader to take one per
   item (not built). Background Light / Dark use the view's light and dark
   line colours.
+- **LPROP-Q29, #954 Fill scope (provisional).** On a Locator or Group Locator,
+  set Shape to Custom, turn Solid on and choose a Fill mode in Display >
+  Draw Options. Fill colours the lit faces and selection uses the selection
+  accent. CP-D07 leaves mesh fill unspecified. Should the same rows also
+  override shaded mesh faces, and in which viewport shading modes?
 - **LPROP-Q30 Dimensions.** v1 rows only: Visibility (Off / On / Selected),
   Opacity, Show X/Y/Z. The readout is the world bounding box's size per
   axis, as dashed edges with their lengths. Min/max warning sizes and
@@ -3802,7 +3805,6 @@ was pressed. Rates are unchanged (Pan 3x, Rotate and Zoom as in-view).
   release or Esc, then returned to the press; Windows and Linux keep the
   put-back.
 
-
 ## Shared tree list and panel groups (UI bible section 10, 2026-11-08)
 
 Items, Shader Tree and Groups are drawn by one tree-list component
@@ -4542,7 +4544,6 @@ own components, as one undo step (`multi_tools.rs`). Provisional readings:
   the Subdivide settings file (UIC-95). It runs in any mode (whole mesh
   outside Polygon mode, DT-11) and in Polygon mode selects the quads and
   leftover triangles (DT-26), even when nothing was selected.
-
 
 ## Shader layer menu (shader layer menu v0.1, 2026-11-09)
 
@@ -5314,7 +5315,6 @@ The spec's VM-Q01..Q12 stand; these are the builds chosen.
   falloff at the point's own value, not its positive-side mirror's
   (FAL-B2-04 samples Linear / Radial at the mirror) [provisional].
 
-
 ## Mesh Stack v1 (specifications/meshops-2026-11-11)
 
 - **MOQ-01 Auto-capture (MO-20).** Polygons selected on the mesh become the
@@ -5518,7 +5518,6 @@ Built from the coordinator's brief "Step 1: Layers lane + CC0 starter pack"
   way as the browser's fix on main (20c52bee): only the packed AO multiply
   goes above the colour; its roughness and metal stay below. The browser now
   loads sets through that module (its copy in library.rs is gone).
-
 
 ## Viewport split and tear-off v1 — 2026-11-11 (branch viewport-split-tearoff, spec viewport-split-tearoff-2026-11-11)
 
@@ -6711,8 +6710,8 @@ Built as an Operandi improvement (Jason, 2026-11-14), not a reference match.
     names the file's format (`[LXO format 2.1]`).
   - LEG-OLD-02: their LAYR settings after the item id (subdivision level,
     curve angle, tail length) aren't checked, since they don't change the
-    polygon cage; the layer matrix must still be identity and sculpt data
-    still refuses the mesh.
+    polygon cage. The layer matrix must still be identity. See LEG-Q05 for
+    sculpt data.
   - ITEM.CHNL (a scalar channel named by a string, no CHNM index) reads
     like CHAN.
   - LEG-OLD-03: an ITEM repeated with the same id, kind and name (common
@@ -6888,7 +6887,6 @@ inferred elements) are built as the spec gives them. Operandi readings:
 - **SI-B06 Empty selection message.** A tool that refuses an empty set in
   its own mode refuses it from another mode with its own-mode message
   ("Vertex Bevel needs selected points in Vertex mode").
-
 
 ## Bridge in Edge mode — 2026-11-15
 
@@ -7083,7 +7081,6 @@ Spec: falloff-2026-11-15 v1.1, batch 6 (G19 Path, G21 Curvature).
   match "low Scale favours concave, high Scale convex"; it needs the
   reference's formula or measured cases.
 
-
 ## Join with Symmetry — 2026-11-15
 
 From Jason's report (cartoon kid tutorial: edge Join with Symmetry on
@@ -7143,7 +7140,6 @@ credit line is used as written. Build readings of our own, all provisional:
   degrees. Field keys follow the spec's names: shift, inset, segments,
   group, rotation, rotationAxis, profile, profileBias, segmentSpacing,
   centerBias, bend, bendDirection.
-
 
 ## Selection action centre in Edge and Vertex mode (2026-11-15)
 
@@ -7343,7 +7339,6 @@ Builder's provisional readings; the spec's own questions are in
   positions; Current, the bar's highlighted triangle and the middle-drag
   stepping follow the order the slices were added. Uniform and Symmetry
   still place theirs left to right.
-
 
 ## Bend v2 handles (bend-handles-2026-11-15, branch `bend-v2`, 2026-11-16)
 
@@ -9979,8 +9974,6 @@ each question holds back are in `tests/ac_symmetry_rulebook.rs`
   (built). PF-09: chord-weighted Hermite tangents with mirrored open ends
   (built).
 
-
-
 - **Q-CE-05 (chamfer-edit-2026-11-05 CE12), 2026-11-20.** Start: the
   2-segment round chamfer (polygons 1, 2 selected), Source Segments 2,
   Segments 4. The reference's six new points sit off the box's end caps
@@ -9997,7 +9990,6 @@ each question holds back are in `tests/ac_symmetry_rulebook.rs`
   2026-11-20.** PF-08: Newell normal through the bounding-box centre
   (built). PF-09: chord-weighted Hermite tangents with mirrored open ends
   (built).
-
 
 ### Service holdouts (2026-11-20, branch service-holdouts)
 
@@ -10548,7 +10540,6 @@ Spec schematic-2026-11-24 (BEHAVIOR-SCHEMATIC, LXO-SCHEMATIC-FORMAT). Readings w
   file as format 16.0. The app's budget is half the free memory (at least
   1 GiB), so T7 opens on any machine with about 2.2 GiB free.
 
-
 ## Action Center rule sheet v6, step 1 (2026-11-27, branch ac-rewrite-1, provisional)
 
 Built: A-SEL (Selection axes = principal axes of the moved points),
@@ -10820,7 +10811,6 @@ Built from the public LWSC version 3 scene document; nothing here claims Modo pa
 - LWS-Q04 **Light colour.** Written and read as sRGB 0..1 (version 3); older files' 0..255 are divided by 255. *Provisional.*
 - LWS-Q05 **Spotlight cone.** `ConeAngle` is the half angle and `EdgeAngle` the soft edge, both degrees. Linear falloff (1) comes in as inverse distance. *Provisional.*
 - LWS-Q06 **Animation.** Export keys every frame of the scene range with linear spans; import keeps only the first key of each channel, with a note. *Provisional.*
-
 
 ## Hydra kit, Storm shadows (2026-11-29, branch hydra-h2, provisional)
 
@@ -11203,7 +11193,6 @@ Emboss press (SF-25). 75 of the 146 reference cases match
 - **UVP-I1** A selection change that doesn't work by copy (Select All, Grow, mode change, mesh edits) turns copy picks into whole points; 3D clicks keep the other points' copy picks. Copy picks are not saved. *Provisional.*
 - **UVP-I2** Not built yet: UVP-12 (UV edge pick on one side of a seam) and the UV island/Set Value commands that read the selection outside the proxy (`uv_edit::plan`, allowlisted, needs a split first); they still treat a copy-picked point as whole. Follow-up.
 
-
 - **UVT-310, Stretch.** With a mapped mesh in a UV view, activate Stretch.
   Which existing tool or preset does this name refer to? Scale's U/V
   controls cover axis stretching in the meantime.
@@ -11254,6 +11243,38 @@ The menu provisionally runs Flip U, Rotate Polygons and Mirror about U = 0.5.
 - **ABC-Q-TREE** Alembic import builds items from the transform hierarchy. A node holding one mesh and no other inheriting node becomes one mesh item named after the node. Identity groups stay as Group Locators. Nodes that ignore their parent become top-level items. Shear is kept. A flattened axis uses a 1e-6 scale. Open: face sets as material tags, cameras, hierarchy on export, and separately editable rotation/scale pivots (first-sample placement kept, node origin editable). *Decided (Jason, 2026-12-09): merged items keep the node's name; no name-joining option for now.*
 - **ABC-Q-PIVOTS** A node origin becomes the item center. For files with separate rotation and scale pivot operations, import preserves their first-sample placement. Should import also expose those pivots for editing, and how should distinct pivots map to Operandi's single item pivot?
 
+## advanced-viewport-2026-12-08
+
+- **§0, §1.** In Advanced with layered materials, switch between Simple,
+  Basic and Full. Simple keeps base colour and uses flat camera lighting.
+  Basic provisionally uses Lambert and Blinn–Phong with environment lighting
+  and relief maps. Full keeps the existing shading layers and glass path.
+  Confirm which material effects and transparency participate in Basic.
+  The name map has no entries for the new choices, so the commands use
+  `operandi.view3d.advanced*`. Existing mapped shadow and ambient commands
+  still apply.
+- **§1.** With texture-driven transparency or displacement, turn off Use
+  Textures. Image and procedural layers in the Shader Tree are removed from
+  the Advanced surface evaluation. Node graph image inputs evaluate without
+  image samples, so a graph can produce a different fallback from its
+  equivalent Shader Tree. Displacement is disabled and shadow casters are
+  treated as opaque. Confirm the intended fallback for those cases.
+- **§2, §3.** With both a scene light and an environment, switch between the
+  five lighting sources. The scene contribution uses the first eligible light
+  and keeps the existing projection. Default Viewport also adds the view
+  light. Older views with Show Scene Lighting enabled retain the scene-key
+  fallback until a source is explicitly picked. The normal default is Default
+  + Environment. Only the primary direct light casts a shadow.
+- **§10.** With Advanced active next to a wireframe-only group, enable Without
+  Wireframe or Without Wireframe and Widgets. The override applies to the
+  viewport. Without Wireframe removes mesh lines in both groups. Without
+  Wireframe and Widgets also suppresses view overlays, with the header kept
+  available. Confirm which editing aids should remain visible.
+- **§11.** The presets apply the implemented options. Simplified Modelling
+  retains today's ambient default and uses Default Viewport lighting. Group
+  flattening, shadow cascades, configurable AA, transparency depth, SSR,
+  OCIO, curvature and SSAO are outside this batch.
+
 ## Inactive Meshes pie (Ctrl+6, 2026-12-09, provisional)
 
 - **PIE-INACTIVE-Q1** Ctrl+6 opens a pie for the view's inactive meshes: Invisible (N), Wireframe (E), Flat Shaded (SE), Show Weightmaps (S), Same as Active (W). Provisional: Flat Shaded draws with the Solid style (flat, unlit); Wireframe and Flat Shaded turn Make Inactive Invisible and Inactive Same As Active off so the pick shows; Invisible and Same as Active are independent toggles. Open: should the style slots restore the previous state when picked again, and does Flat Shaded mean Solid or lit Shaded?
@@ -11269,3 +11290,9 @@ The menu provisionally runs Flip U, Rotate Polygons and Mirror about U = 0.5.
   refused. Several separate chains make one polygon each, in one undo step.
   Open: what a branching selection, or a lone edge beside a chain, should make
   (both are refused for now).
+
+## Mesh Stack falloffs in item space (FLS-01..09, 2026-12-09, provisional)
+
+- **FLS-Q-PLACE** A falloff item's placement is its own Position / Rotation / Scale (about its rig pivot), read in the mesh item's space; its parents are ignored. New falloff items now start with no transform (they used to copy the mesh's), so their values read as typed. Open: should a falloff parented to a locator follow that locator (in the mesh's space)?
+- **FLS-Q-OLD** Answered (Jason 2026-12-09: fix old scenes on open). Native version 110: a scene that the old world-space reading would shape differently saves as 110 (one where both agree keeps its older number); opening an older one gives each linked falloff the transform `mesh_world⁻¹ · falloff_world` (its old world-space meaning for its mesh), so it looks as before; a falloff that copied its mesh's transform ends up untransformed. Provisional: a falloff shared by meshes with different transforms matches the first user in the item order (not the selection); keyed falloff channels keep their keys; a falloff whose result is squashed flat is left as it was. Falloffs no op links are untouched.
+- **FLS-Q-ITEM** Selecting the falloff item itself and moving it in Item mode still shows the item gizmo at its own transform as a world placement, not carried by its mesh. Only the Mesh Stack step's falloff handles follow the mesh (FLS-06/07).

@@ -60,6 +60,14 @@ html.coal, html.navy, html.ayu { color-scheme: dark; }
     color: var(--icons);
 }
 
+.guide-build-notice {
+    background: var(--quote-bg);
+    border-inline-start: 4px solid var(--links);
+    padding: 0.75em 1em;
+    margin-block: 1em;
+    font-weight: bold;
+}
+
 /* The footer the guide adds under every page (operandi.js). */
 .guide-footer {
     margin-top: 3em;

@@ -2041,6 +2041,13 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`hide.unsel`** — Hide the elements of the active mesh that aren't selected, one undo step. No arguments.
 - **`hide.invert`** — Swap which elements of the active mesh are hidden, one undo step. No arguments.
 - **`unhide`** — Show every hidden element of the selected meshes (every mesh when none is selected), one undo step. No arguments.
+- **`operandi.falloff.setCurve`** — Choose Shape Curve and replace its keys in one undo step.
+  - `keys` (array, required): Ordered [position, weight] pairs from position 0 to 1.
+  - `layer` (integer): Layer index. 0 is the first layer and the default.
+  - `falloff` (integer): Mesh Stack falloff item ID. Omit for a tool falloff.
+- **`operandi.falloff.getCurve`** — Read the Curve's keys as ordered [position, weight] pairs.
+  - `layer` (integer): Layer index. 0 is the first layer and the default.
+  - `falloff` (integer): Mesh Stack falloff item ID. Omit for a tool falloff.
 - **`operandi.render.addPerLightOutputs`** — Add one Light Path Expressions Render Output per renderable light, skipping lights that already have one. No arguments.
 - **`operandi.render.renderer`** — Set the scene's renderer to name (cycles, or a kit renderer's full id <kit>.<name>); name ? reads it.
   - `name` (string, required): The renderer id, or ? to read it.

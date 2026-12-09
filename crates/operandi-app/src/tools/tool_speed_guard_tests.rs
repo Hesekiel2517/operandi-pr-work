@@ -435,6 +435,11 @@ fn flare_drag_stays_on_the_fast_path() {
         .collect();
     crate::tests::draw(&mut a, &ctx, size, vec![]);
     a.activate_preset("Flare");
+    a.run_command_line("operandi.falloff.setCurve keys:{[[0,1],[0.5,0.8],[1,0]]}");
+    assert!(matches!(
+        a.editor.spatial_falloff.and_then(|field| field.shape()),
+        Some(operandi_core::FalloffShape::Curve(_))
+    ));
     let base = a
         .editor
         .session

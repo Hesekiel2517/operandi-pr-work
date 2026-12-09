@@ -249,6 +249,7 @@ impl Key {
             seams,
             key_light,
             shadows,
+            display_override,
             xray_items,
             xray_edges,
             outline,
@@ -306,6 +307,7 @@ impl Key {
             self.matrix(matrix);
         }
         match key_light {
+            KeyLight::None => self.word(2),
             KeyLight::Toward(direction) => {
                 self.flag(false);
                 self.floats(direction);
@@ -316,6 +318,7 @@ impl Key {
             }
         }
         self.flag(*shadows);
+        self.count(display_override.index());
         self.count(xray_items.len());
         for id in xray_items {
             self.word(*id);
@@ -367,6 +370,7 @@ mod tests {
             seams: Vec::new(),
             key_light: KeyLight::default(),
             shadows: false,
+            display_override: crate::view::advanced_view::DisplayOverride::None,
             xray_items: Vec::new(),
             xray_edges: Vec::new(),
             outline: false,

@@ -18,6 +18,7 @@
     - [Preferences](panels/preferences.md)
     - [The Input Map](interface/input-map.md)
     - [Pie menus](interface/pie-menus.md)
+    - [Advanced viewport shading](interface/viewport-shading.md)
     - [Viewport zones](interface/windows-pie.md)
     - [Menus](menus/index.md)
         - [File menu](menus/file.md)

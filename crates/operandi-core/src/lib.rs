@@ -224,7 +224,7 @@ pub(crate) use polygons::{
     polygon_quadruple, polygon_scale_offset, polygon_spin, polygon_split, reduction_editor,
     reduction_qem, smooth_shift_editor, spike_editor,
 };
-mod deformers;
+pub mod deformers;
 #[allow(unused_imports)]
 pub use deformers::{
     bend, deform, deform_finish, falloff, falloff_path, falloff_pattern, falloff_random,

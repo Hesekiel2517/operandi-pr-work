@@ -1,9 +1,10 @@
 <!-- help-ids: operandi.physics.makeDynamic, operandi.physics.makeKinematic, operandi.physics.makeCollider, operandi.physics.remove, operandi.physics.set, operandi.physics.solver.add, operandi.physics.solver.set, operandi.physics.simulate, operandi.physics.clearCache, operandi.physics.bake, operandi.physics.query, operandi.physics.constraint.add, operandi.physics.constraint.set, operandi.physics.glue, operandi.physics.force.add, operandi.physics.force.set, operandi.physics.events ; template: concept ; since: 0.1.0 -->
+<!-- requires-feature: physics -->
 # Rigid-body physics
 
 Physics drops, stacks and knocks over meshes and locators for you. A **Dynamics Solver** works out how they move frame by frame, and the timeline plays the result back like any other animation.
 
-**Preview:** physics is only in builds made with it switched on, and its names and defaults may still change.
+**Preview:** physics is included in standard builds. Its names and defaults may still change.
 
 ## Make bodies
 

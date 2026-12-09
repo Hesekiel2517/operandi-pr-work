@@ -341,10 +341,11 @@ pub struct Drawing {
     /// G8 RP-3 Replicators: which copies draw shaded rather than as boxes.
     #[serde(default)]
     pub replicators: ReplicatorDisplay,
-    /// Advanced: Show Shadows (on by default). Off draws Advanced as
-    /// Default.
+    /// Advanced: Show Shadows (on by default) in Basic and Full.
     #[serde(default = "shown")]
     pub shadows: bool,
+    #[serde(default, with = "super::advanced_view::saved")]
+    pub(crate) advanced: super::advanced_view::Options,
     /// Show Viewport Controls and Information (Viewport Properties): off
     /// hides the header's corner buttons and the view's information text.
     /// O still opens Viewport Properties.
@@ -526,6 +527,7 @@ impl Default for Drawing {
             locators: true,
             replicators: ReplicatorDisplay::None,
             shadows: true,
+            advanced: Default::default(),
             controls: true,
             info: false,
             background: Background::None,

@@ -24,9 +24,29 @@ pub fn guide_url_for(version: &str, channel: Channel) -> String {
     }
 }
 
+/// Give the Guide the running build's features (UIC-302). An empty list
+/// still identifies an app build and replaces any earlier build's list.
+pub(crate) fn with_build_features(url: &str) -> String {
+    let features = [
+        ("cycles", cfg!(feature = "cycles")),
+        ("painting", cfg!(feature = "painting")),
+        ("physics", cfg!(feature = "physics")),
+        ("python", cfg!(feature = "python")),
+        ("usd", cfg!(feature = "usd")),
+    ];
+    let enabled: Vec<_> = features
+        .into_iter()
+        .filter_map(|(name, enabled)| enabled.then_some(name))
+        .collect();
+    format!("{url}?app-features={}", enabled.join(","))
+}
+
 /// Help > User Guide's address for this build.
 pub fn guide_url() -> String {
-    guide_url_for(env!("CARGO_PKG_VERSION"), Channel::build_default())
+    with_build_features(&guide_url_for(
+        env!("CARGO_PKG_VERSION"),
+        Channel::build_default(),
+    ))
 }
 
 impl Operandi {
@@ -114,6 +134,15 @@ mod tests {
             guide_url_for("0.2.0", Channel::Test),
             "https://operandi3d.org/guide/test/"
         );
-        assert!(guide_url().starts_with(GUIDE_SITE) && guide_url().ends_with('/'));
+        let url = guide_url();
+        let (base, features) = url.split_once("?app-features=").unwrap();
+        assert_eq!(
+            base,
+            guide_url_for(env!("CARGO_PKG_VERSION"), Channel::build_default())
+        );
+        assert_eq!(
+            features.split(',').any(|name| name == "physics"),
+            cfg!(feature = "physics")
+        );
     }
 }

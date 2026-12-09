@@ -5,7 +5,43 @@
     var m = location.pathname.match(/^(.*\/)go\/([^\/]+)\/?(?:index\.html)?$/);
     if (!m) return;
     var id = decodeURIComponent(m[2]);
-    location.replace(m[1] + "?search=" + encodeURIComponent(id));
+    var query = new URLSearchParams(location.search);
+    query.set("search", id);
+    location.replace(m[1] + "?" + query.toString());
+})();
+
+// Both Help entry points send the enabled features. Keep them for links and
+// search within this tab. Web visitors without a build list see the full Guide.
+(function () {
+    var key = "app-features";
+    var enabled = new URLSearchParams(location.search).get(key);
+    try {
+        if (enabled === null) {
+            enabled = sessionStorage.getItem(key);
+        } else {
+            sessionStorage.setItem(key, enabled);
+        }
+    } catch {
+        // A direct Help link still works when storage is blocked.
+    }
+    if (enabled === null) return;
+
+    var main = document.querySelector("main");
+    if (!main) return;
+    var comments = document.createTreeWalker(main, NodeFilter.SHOW_COMMENT);
+    while (comments.nextNode()) {
+        var marker = comments.currentNode.data.trim().match(/^requires-feature:\s+(\S+)$/);
+        if (!marker) continue;
+        if (enabled.split(",").includes(marker[1])) return;
+
+        var banner = document.createElement("aside");
+        banner.className = "guide-build-notice";
+        banner.textContent = "Not in this build yet";
+        var heading = main.querySelector("h1");
+        if (heading) heading.after(banner);
+        else main.prepend(banner);
+        return;
+    }
 })();
 
 // Operandi User Guide footer: "Something wrong? Report it" (a new GitHub

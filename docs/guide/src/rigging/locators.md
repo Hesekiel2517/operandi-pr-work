@@ -64,6 +64,19 @@ Every shape is drawn in the locator's own space, centred on it plus **Offset**, 
 
 The custom rows stay greyed while **Shape** is **Default**.
 
+## Set viewport colours
+
+1. Select a Locator or Group Locator and open the **Display** tab in Properties.
+2. Click **Add Draw Options**.
+3. Set **Wireframe** to colour the default drawing, a wire custom shape, or a Point.
+4. Set **Fill** to colour the lit faces of a custom shape with **Solid** on.
+
+Both menus offer **Default** for the usual drawing, **User** for your own RGB colour, and **Background Light** or **Background Dark** for the theme's light or dark line colours. Choose **User** to edit **Wireframe Color** or **Fill Color**. Clear **Enable** to use the usual colours while keeping your settings.
+
+For a solid custom shape with **Style** set to **Add**, **Wireframe** colours the default glyph and **Fill** colours the faces. The selected locator uses the selection colour. These settings save with the scene.
+
+Scripts can add Draw Options with `item.channel drawOptions true item:<id>` and set the solid colour with `item.channel fill User item:<id>` and `item.channel fillColor 0.2,0.6,1 item:<id>`.
+
 ## Tips
 
 - Click any line of a locator's shape, or a face of a solid one, to select it in Item mode.

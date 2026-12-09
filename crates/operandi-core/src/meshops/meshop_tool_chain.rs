@@ -1,6 +1,11 @@
 //! Falloffs on Mesh Stack operations (BEHAVIOR-MESHOP-FALLOFFS MSF-01..23,
 //! GitHub #43). A falloff is a scene item of its own (MSF-03): a place
-//! (the item's transform) and its layers. Each operation that takes one
+//! (the item's transform) and its layers. Both are read in the space of
+//! the mesh item whose op it shapes, before that item's transform
+//! (FLS-01/02, falloff-local-space-2026-12-09), so moving the mesh item
+//! never changes its result; the viewport draws and drags the falloff
+//! through its primary user's world transform ([`Scene::falloff_to_world`],
+//! FLS-06..08). Each operation that takes one
 //! has a **Tool Chain** input, an ordered list of falloff item ids
 //! (`MeshOp::falloffs`, MSF-02/05): links from the falloff items into
 //! the op, so one falloff can feed several ops (MSF-21) and an op can take
@@ -503,18 +508,35 @@ impl ToolChain {
     }
 }
 
-/// `links` resolved for the mesh item `reading` in `scene`: the falloff
-/// items the rows that are on name, each with the map from the mesh's
-/// space to its own. Rows that are off are left out, so with none on the
+/// `links` resolved for a mesh item's stack in `scene`: the falloff items
+/// the rows that are on name, each with the map from the mesh's own space
+/// to the falloff's. Rows that are off are left out, so with none on the
 /// chain is empty and the op isn't shaped, as with no falloff (F-5).
-pub fn resolve(scene: &Scene, reading: u64, links: &[ChainLink]) -> ToolChain {
+///
+/// FLS-01/02: a falloff is read in the mesh item's own (item) space, and
+/// its placement is an item-space placement, so the reading mesh's
+/// transform plays no part: moving, turning or scaling the item leaves
+/// its result (and its cached op results, FLS-09) as they were. `_reading`
+/// is kept so callers still say whose stack reads the chain.
+pub fn resolve(scene: &Scene, _reading: u64, links: &[ChainLink]) -> ToolChain {
     let mut out = ToolChain::default();
     if !links.iter().any(|l| l.enable) {
         return out;
     }
-    let mesh_world = scene.world_matrix(reading).unwrap_or(DMat4::IDENTITY);
-    out.falloffs = resolve_rows(scene, mesh_world, links, 0, &mut out.missing);
+    out.falloffs = resolve_rows(scene, links, 0, &mut out.missing);
     out
+}
+
+/// Below this |determinant| a falloff's placement squashes space flat
+/// (a zero scale) and has no inverse; such a falloff weighs nothing.
+const FLAT_PLACEMENT: f64 = 1e-18;
+
+/// A falloff item's placement in the space of the mesh it acts on
+/// (FLS-02): its own transform channels (position, rotation, scale, read
+/// about its rig pivot), never its parents' or the mesh's. The falloff
+/// item's own space → the mesh item's space.
+pub fn falloff_placement(scene: &Scene, falloff: &Item) -> DMat4 {
+    scene.local_matrix(falloff)
 }
 
 /// `links`' rows that are on, resolved (groups too, at most
@@ -522,7 +544,6 @@ pub fn resolve(scene: &Scene, reading: u64, links: &[ChainLink]) -> ToolChain {
 /// falloff. A group with no row on is left out (MSS-82).
 fn resolve_rows(
     scene: &Scene,
-    mesh_world: DMat4,
     links: &[ChainLink],
     depth: usize,
     missing: &mut usize,
@@ -530,7 +551,10 @@ fn resolve_rows(
     let mut out = Vec::new();
     for link in links.iter().filter(|l| l.enable) {
         let id = link.falloff;
-        let Some(f) = scene.item(id).and_then(|i| i.falloff.as_deref()) else {
+        let Some((item, f)) = scene
+            .item(id)
+            .and_then(|i| Some((i, i.falloff.as_deref()?)))
+        else {
             *missing += 1;
             continue;
         };
@@ -538,7 +562,7 @@ fn resolve_rows(
             if depth >= MAX_FALLOFF_GROUP_DEPTH {
                 continue;
             }
-            let group = resolve_rows(scene, mesh_world, rows, depth + 1, missing);
+            let group = resolve_rows(scene, rows, depth + 1, missing);
             if !group.is_empty() {
                 out.push(ChainFalloff {
                     item: id,
@@ -551,11 +575,8 @@ fn resolve_rows(
             }
             continue;
         }
-        let Ok(world) = scene.world_matrix(id) else {
-            *missing += 1;
-            continue;
-        };
-        if world.determinant().abs() < 1e-18 {
+        let placement = falloff_placement(scene, item);
+        if placement.determinant().abs() < FLAT_PLACEMENT {
             // A falloff scaled to nothing weighs nothing.
             continue;
         }
@@ -564,7 +585,7 @@ fn resolve_rows(
             blend: link.blend,
             invert: link.invert,
             layers: f.layers.clone(),
-            to_falloff: world.inverse() * mesh_world,
+            to_falloff: placement.inverse(),
             group: Vec::new(),
         });
     }
@@ -582,18 +603,17 @@ impl crate::ItemData {
 }
 
 impl Scene {
-    /// Adds a falloff item named after its kind ("Linear Falloff"), placed
-    /// where mesh item `mesh` is (same parent and transform), so `layers`
-    /// read in that mesh's own space. Returns its id.
+    /// Adds a falloff item named after its kind ("Linear Falloff"), next
+    /// to mesh item `mesh` (same parent) with no transform of its own, so
+    /// `layers` read as they are in that mesh's own space (FLS-02: the
+    /// falloff's placement is an item-space placement). Returns its id.
     pub fn add_falloff_item(&mut self, mesh: Option<u64>, layers: ShapeWeights) -> Result<u64> {
         layers.validate()?;
         if self.next_id >= u64::MAX - 1 || self.items.len() >= crate::MAX_SCENE_ITEMS {
             return Err("Scene item/identity budget exhausted".into());
         }
-        let (transform, parent) = mesh
-            .and_then(|m| self.item(m))
-            .map(|m| (m.transform.clone(), m.parent))
-            .unwrap_or_default();
+        let transform = crate::Transform::default();
+        let parent = mesh.and_then(|m| self.item(m)).and_then(|m| m.parent);
         let name = self.free_name(&format!("{} Falloff", layers.first.label()));
         let id = self.next_id;
         self.next_id += 1;
@@ -635,6 +655,24 @@ impl Scene {
         Ok(id)
     }
 
+    pub(crate) fn replace_falloff_layers(
+        &mut self,
+        falloff: u64,
+        layers: ShapeWeights,
+    ) -> Result<Option<String>> {
+        layers.validate()?;
+        let item = self
+            .item_mut(falloff)
+            .filter(|item| item.is_falloff())
+            .ok_or("That item isn't a falloff")?;
+        let field = item.falloff.as_mut().expect("checked");
+        if field.layers == layers {
+            return Ok(None);
+        }
+        field.layers = layers;
+        Ok(Some(format!("{} Values", item.name)))
+    }
+
     /// MSF-23: the Tool Chain links to items that are gone are dropped.
     pub(crate) fn drop_falloff_links(&mut self) {
         let falloffs: std::collections::BTreeSet<u64> = self
@@ -652,6 +690,40 @@ impl Scene {
                 rows.retain(|l| falloffs.contains(&l.falloff));
             }
         }
+    }
+
+    /// FLS-08: the mesh item whose transform a falloff shared by several
+    /// items draws and drags with: the active or earliest-picked selected
+    /// item that uses it, else the first item in the item order that uses
+    /// it. `None` when no op links it. Each user still evaluates it in its
+    /// own space (FLS-01).
+    pub fn falloff_primary_user(&self, id: u64) -> Option<u64> {
+        let uses = |item: &Item| {
+            item.mesh_stack
+                .iter()
+                .flat_map(|s| &s.ops)
+                .any(|op| op.falloffs.iter().any(|l| l.falloff == id))
+        };
+        let selected = self
+            .selected_items()
+            .into_iter()
+            .find(|&s| self.item(s).is_some_and(uses));
+        selected.or_else(|| self.items.iter().find(|i| uses(i)).map(|i| i.id))
+    }
+
+    /// FLS-06/07: falloff `id`'s own space → world, as drawn and dragged:
+    /// its item-space placement carried by its primary user's current
+    /// world transform ([`Scene::falloff_primary_user`]), so the drawing
+    /// sits where the falloff acts. A falloff no op uses sits in the world
+    /// at its own placement. Drags map world points back through the
+    /// inverse. `None` for a missing item or a broken hierarchy.
+    pub fn falloff_to_world(&self, id: u64) -> Option<DMat4> {
+        let placement = falloff_placement(self, self.item(id)?);
+        let user = match self.falloff_primary_user(id) {
+            Some(user) => self.world_matrix(user).ok()?,
+            None => DMat4::IDENTITY,
+        };
+        Some(user * placement)
     }
 
     /// The ops (as mesh item, op) whose Tool Chain links falloff `id`.
@@ -881,18 +953,10 @@ impl Editor {
                 "Remove Falloff".into()
             }
             FalloffEdit::Set { falloff, layers } => {
-                layers.validate()?;
-                let item = self
-                    .scene
-                    .item_mut(falloff)
-                    .filter(|i| i.is_falloff())
-                    .ok_or("That item isn't a falloff")?;
-                let f = item.falloff.as_mut().expect("checked");
-                if f.layers == layers {
+                let Some(label) = self.scene.replace_falloff_layers(falloff, layers)? else {
                     return Ok(());
-                }
-                f.layers = layers;
-                format!("{} Values", item.name)
+                };
+                label
             }
             FalloffEdit::SetRow {
                 op,

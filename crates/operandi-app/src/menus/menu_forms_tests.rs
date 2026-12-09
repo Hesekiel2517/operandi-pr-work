@@ -341,6 +341,17 @@ fn snapshot_entries(entries: &[Entry], depth: usize, out: &mut String) {
     }
 }
 
+#[test]
+fn dynamics_menu_follows_the_physics_feature() {
+    let menu = find_menu(&Operandi::empty(), &Context::default(), "menu.animate");
+    assert_eq!(
+        menu.entries
+            .iter()
+            .any(|e| matches!(e, Entry::Submenu(s) if s.id == "menu.animate.dynamics")),
+        cfg!(feature = "physics")
+    );
+}
+
 /// Menu `id`'s snapshot in every state.
 pub(crate) fn snapshot(id: &str) -> String {
     // #88: a Mac writes shortcuts its own way (⇧⌘Z); the snapshots keep
@@ -349,8 +360,7 @@ pub(crate) fn snapshot(id: &str) -> String {
     let ctx = Context::default();
     let mut out = String::new();
     for (state, a) in snapshot_states() {
-        // The snapshots are of default builds: a painting build's own
-        // entries are checked in painting_tests.rs.
+        // Painting's menu entries are checked in painting_tests.rs.
         #[cfg(feature = "painting")]
         let a = {
             let mut a = a;
@@ -360,7 +370,7 @@ pub(crate) fn snapshot(id: &str) -> String {
         #[cfg_attr(not(feature = "physics"), allow(unused_mut))]
         let mut menu = find_menu(&a, &ctx, id);
         // Animate > Dynamics shows only in a physics build; it is checked
-        // in physics_ui_tests.rs.
+        // separately above.
         #[cfg(feature = "physics")]
         menu.entries
             .retain(|e| !matches!(e, Entry::Submenu(s) if s.id == "menu.animate.dynamics"));
