@@ -43,17 +43,19 @@ fn main() {
     }
 }
 
-/// Linux development builds with Python scripting: lets the program find
-/// the libpython it linked (operandi-python's build.rs names the folder)
-/// without LD_LIBRARY_PATH. Packaged Linux builds leave Python out
-/// (scripts/build-release.sh), so no build-machine path ships.
+/// Find libpython in the AppImage or the development Python installation.
 fn find_linux_libpython() {
     println!("cargo:rerun-if-env-changed=DEP_OPERANDI_PYTHON_LIB_DIR");
+    println!("cargo:rerun-if-env-changed=OPERANDI_MILESTONE1_PACKAGE");
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("linux") {
         return;
     }
     if let Ok(dir) = std::env::var("DEP_OPERANDI_PYTHON_LIB_DIR") {
-        println!("cargo:rustc-link-arg=-Wl,-rpath,{dir}");
+        if std::env::var("OPERANDI_MILESTONE1_PACKAGE").as_deref() == Ok("1") {
+            println!("cargo:rustc-link-arg=-Wl,-rpath,$ORIGIN/../lib/operandi/python/lib");
+        } else {
+            println!("cargo:rustc-link-arg=-Wl,-rpath,{dir}");
+        }
     }
 }
 

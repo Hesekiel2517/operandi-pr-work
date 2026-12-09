@@ -12,9 +12,9 @@ and by hand from the repo's Actions tab.
   hosted macOS machines can queue for an hour. USD conformance, the
   sign-off check and split-when-touched still gate. merge-check.sh's last
   lines say which is which.
-- **Windows** (2026-12-08) runs on GitHub's `windows-latest` with the
-  features the Windows job can test without extra libraries: painting and
-  physics. Python, Cycles and USD stay off in this job.
+- **Windows** runs on GitHub's `windows-latest` with painting, physics and
+  Python. It links the same pinned x86_64 MSVC CPython as the Windows
+  release. Cycles and USD are off in the CI build.
   No GPU, so GPU tests skip. Some tests are known to fail on Windows at
   `main`. The job stays advisory (`continue-on-error`) until they're fixed
   or marked, then it becomes a gate. Jason's WinDev machine is kept for
@@ -44,7 +44,7 @@ and by hand from the repo's Actions tab.
   is unavailable.
 - Cycles and USD aren't built; their features stay off. They're the Mac
   merge check's job (below).
-- Python scripting is a default feature (always on, 2026-11-30), so both
+- Python scripting is a default feature, so all three
   jobs build and test it, with the same pinned CPython the app bundles
   (`scripts/fetch-python.sh`). The separate "macOS + Python" job
   (2026-11-29) is gone.
@@ -71,7 +71,7 @@ Since 2026-11-29 a merge needs two green results for the same commit:
 
 | Where | What | Why there |
 |---|---|---|
-| Cloud CI (this file's jobs) | fmt, area dependencies, clippy and every test of the default build, Python included (Mac and Linux) | Needs nothing of Jason's; runs in parallel with other PRs |
+| Cloud CI (this file's jobs) | fmt, area dependencies, clippy and tests of the default build, with Python on macOS, Linux and Windows | Needs nothing of Jason's; runs in parallel with other PRs |
 | `scripts/merge-check.sh` on Jason's Mac | fmt, area dependencies, then clippy and every test with Cycles and USD on (Python too, a default feature) | Cycles and USD libraries, the private spec tests and the real Apple GPU are only there |
 | Nightly (`scripts/nightly.sh`) | Cycles alone and USD alone, each with every test; monkey sessions | Catches a feature that only breaks on its own, within a day |
 

@@ -49,6 +49,26 @@ INSTALL="${OPERANDI_CYCLES_OUT:-development/cycles}/install"
 TARGET="${CARGO_TARGET_DIR:-target}"
 HYDRA_KIT="${OPERANDI_HYDRA_OUT:-development/hydra}/kit/hydra"
 
+echo "== Python"
+scripts/fetch-python.sh
+PYTHON_INSTALL="$PWD/development/python/python"
+PYO3_CONFIG_FILE="$PWD/development/python/pyo3-config.txt"
+PY_MINOR=$(sed -n 's/^version=//p' "$PYO3_CONFIG_FILE")
+PY_LIB_NAME=$(sed -n 's/^lib_name=//p' "$PYO3_CONFIG_FILE")
+OPERANDI_PYTHON_BUILD_HOME="$PYTHON_INSTALL"
+if [ "$PLATFORM" = Windows ]; then
+    PYO3_CONFIG_FILE=$(cygpath -am "$PYO3_CONFIG_FILE")
+    OPERANDI_PYTHON_BUILD_HOME=$(cygpath -am "$OPERANDI_PYTHON_BUILD_HOME")
+fi
+export PYO3_CONFIG_FILE OPERANDI_PYTHON_BUILD_HOME
+
+require_python_file() {
+    if [ ! -s "$1" ]; then
+        echo "Packaged Python file is missing or empty: $1" >&2
+        exit 1
+    fi
+}
+
 echo "== Cycles"
 scripts/build-cycles.sh
 
@@ -60,12 +80,10 @@ if [ -n "${OPERANDI_CYCLES_OUT:-}" ]; then
     export OPERANDI_CYCLES_LIB_DIR
 fi
 # Releases carry 3D painting (in the first release, Jason 2026-11-19);
-# OPERANDI_PAINTING=0 leaves it out. USD is macOS only for now, and so is
-# Python scripting (no pinned CPython is carried on Windows and Linux yet,
-# docs/PYTHON_SCRIPTING.md), so every feature is named and the default
-# features don't decide.
+# OPERANDI_PAINTING=0 leaves it out. USD is macOS only for now.
+# Name Python explicitly so it ships even in builds without painting.
 # Rigid-body physics ships by default since 2026-12-09 (maintainer).
-FEATURES=cycles,physics
+FEATURES=cycles,python,physics
 set -- --no-default-features
 if [ "${OPERANDI_PAINTING:-1}" = 1 ]; then
     FEATURES="$FEATURES,painting"
@@ -82,6 +100,8 @@ mkdir -p "$LICENSES"
 cp LICENSE docs/DEPENDENCIES.md "$LICENSES/"
 cp -R docs/licenses/. "$LICENSES/"
 cp -R "$INSTALL/share/cycles/license" "$LICENSES/cycles-build"
+mkdir -p "$LICENSES/python"
+cp development/python/RELEASE "$LICENSES/python/"
 
 if [ "$PLATFORM" = Windows ]; then
     cp "$TARGET"/release/operandi-app.exe "$STAGE/Operandi.exe"
@@ -91,14 +111,29 @@ if [ "$PLATFORM" = Windows ]; then
     # Cycles' GPU kernels and kernel sources, found next to Operandi.exe
     # (operandi_cycles::resource_path).
     cp -R "$INSTALL/share/cycles" "$STAGE/cycles"
+    cp "$PYTHON_INSTALL"/*.dll "$STAGE/"
     # The Microsoft C++ runtime, so the PC doesn't need the Visual C++
-    # Redistributable installed (Microsoft allows shipping these files).
+    # Redistributable installed. Use the build machine's CRT where it
+    # overlaps with the copy in the Python distribution.
     VSWHERE="/c/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe"
     VS="$("$VSWHERE" -latest -products '*' -property installationPath | tr -d '\r')"
     VS="$(cygpath -u "$VS")"
     CRT="$(ls -d "$VS"/VC/Redist/MSVC/*/x64/Microsoft.VC14*.CRT 2>/dev/null | sort | tail -1)"
     [ -n "$CRT" ] || { echo "Visual C++ runtime folder not found under $VS/VC/Redist"; exit 1; }
     cp "$CRT"/*.dll "$STAGE/"
+    # CPython's home is the executable folder. Keep the distribution's
+    # layout so the Windows loader finds the runtime and Python finds its
+    # native modules and their dependencies.
+    cp -R "$PYTHON_INSTALL/Lib" "$PYTHON_INSTALL/DLLs" "$PYTHON_INSTALL/tcl" "$STAGE/"
+    rm -rf "$STAGE/Lib/test" "$STAGE/Lib/site-packages"
+    mkdir -p "$STAGE/Lib/site-packages"
+    cp "$PYTHON_INSTALL/LICENSE.txt" "$LICENSES/python/"
+    require_python_file "$STAGE/$PY_LIB_NAME.dll"
+    require_python_file "$STAGE/python3.dll"
+    require_python_file "$STAGE/Lib/encodings/__init__.py"
+    env -u OPERANDI_PYTHON_HOME "$STAGE/Operandi.exe" --check-bundled-python
+    # Leave out bytecode caches written while checking the staging folder.
+    find "$STAGE/Lib" -name __pycache__ -type d -prune -exec rm -rf {} +
     # The bundled Hydra renderer kit (Storm). Its helper is a separate
     # Apache-2.0 program with its own OpenUSD DLLs beside it. The kit
     # build starts from an empty folder, so Mesa's software OpenGL (a
@@ -127,6 +162,17 @@ fi
 mkdir -p "$STAGE/usr/bin" "$STAGE/usr/lib"
 cp "$TARGET"/release/operandi-app "$STAGE/usr/bin/operandi"
 cp -P "$INSTALL"/lib/*.so* "$STAGE/usr/lib/"
+PY_RUNTIME="$STAGE/usr/lib/operandi/python/lib"
+mkdir -p "$PY_RUNTIME"
+# Keep libpython and lib-dynload in their original relative layout.
+cp -P "$PYTHON_INSTALL"/lib/libpython*.so* "$PY_RUNTIME/"
+cp -R "$PYTHON_INSTALL/lib/python$PY_MINOR" "$PY_RUNTIME/"
+PY_STDLIB="$PY_RUNTIME/python$PY_MINOR"
+rm -rf "$PY_STDLIB/test" "$PY_STDLIB/site-packages"
+mkdir -p "$PY_STDLIB/site-packages"
+cp "$PY_STDLIB/LICENSE.txt" "$LICENSES/python/"
+require_python_file "$PY_RUNTIME/lib$PY_LIB_NAME.so.1.0"
+require_python_file "$PY_STDLIB/encodings/__init__.py"
 # Cycles' GPU kernels and kernel sources, found from usr/bin as
 # ../share/cycles (operandi_cycles::resource_path).
 mkdir -p "$STAGE/usr/share"
@@ -148,6 +194,8 @@ export OPERANDI_DEV_TITLE="\${OPERANDI_DEV_TITLE:-$NAME}"
 exec "\$HERE/usr/bin/operandi" "\$@"
 EOF
 chmod +x "$STAGE/AppRun"
+env -u LD_LIBRARY_PATH -u OPERANDI_PYTHON_HOME "$STAGE/AppRun" --check-bundled-python
+find "$PY_STDLIB" -name __pycache__ -type d -prune -exec rm -rf {} +
 cat > "$STAGE/operandi.desktop" <<'EOF'
 [Desktop Entry]
 Type=Application

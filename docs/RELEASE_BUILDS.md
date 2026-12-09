@@ -53,6 +53,7 @@ Install once:
 2. **Git for Windows** (git-scm.com), defaults. It includes Git LFS and
    Git Bash.
 3. **Python 3** (python.org). Tick "Add python.exe to PATH".
+   The Cycles and Hydra build tools use this copy.
 4. **Rust** (rustup.rs, `rustup-init.exe`), default options (MSVC).
 
 Then in **Git Bash**:
@@ -73,6 +74,46 @@ The result is `~/Developer/Operandi-Builds/Operandi <branch> <commit> Windows.zi
 (in `C:\Users\<you>\Developer\Operandi-Builds`). Unzip it anywhere and run
 `Operandi.exe`. The build isn't signed, so Windows SmartScreen asks first
 (More info > Run anyway).
+
+## Verify bundled Python
+
+The Windows ZIP and Linux AppImage use the same pinned CPython as macOS.
+`scripts/build-release.sh` fetches and checks it, links Operandi through
+`PYO3_CONFIG_FILE`, checks the required files, and starts the embedded
+interpreter before packaging. The check prints `Bundled Python 3.13.18 OK`
+followed by the package's Python home.
+
+On Windows, run from the checkout under test in Git Bash:
+
+```bash
+out=$(mktemp -d)
+system_path="$(cygpath -u "${SystemRoot:-C:/Windows}")/System32"
+OPERANDI_RELEASE_OUTPUT="$out" scripts/build-release.sh &&
+  mkdir "$out/unpacked" &&
+  /c/Windows/System32/tar.exe -xf "$(cygpath -w "$out"/*.zip)" -C "$(cygpath -w "$out/unpacked")" &&
+  (cd "$out/unpacked"/* &&
+    env -u OPERANDI_PYTHON_HOME PATH="$system_path" ./Operandi.exe --check-bundled-python)
+```
+
+The reported home should be the folder with `Operandi.exe`, `python313.dll`,
+`python3.dll`, `Lib`, `DLLs` and `Lib/site-packages`. Open that executable
+and run `import ssl, sqlite3, operandi; print(ssl.OPENSSL_VERSION)` in
+**System > Script Console**. Then enable the Python kit you want to check
+and run one of its commands.
+
+On Linux, build with `scripts/build-release-container.sh` or use its CI
+artifact. From the folder with the AppImage, substitute its filename:
+
+```bash
+image="./Operandi Linux.AppImage"
+chmod +x "$image"
+env -u LD_LIBRARY_PATH -u OPERANDI_PYTHON_HOME "$image" --check-bundled-python
+```
+
+On a machine without FUSE, run `"$image" --appimage-extract` and pass
+`--check-bundled-python` to `./squashfs-root/AppRun` with the same
+environment. CI runs this extracted check before uploading the artifact.
+The Python home is under `usr/lib/operandi/python` in the image.
 
 ## Notes
 
@@ -135,4 +176,4 @@ Not built yet: HIP RT (AMD hardware ray tracing) and oneAPI (Intel Arc).
 Animation always shows, for new and existing users (there is no
 preference for it any more; developers can hide it with
 `OPERANDI_ANIMATION=0`, see SETUP.md, "Animation (always on)"). Python
-scripting is always on too (2026-11-30).
+scripting is built into the macOS, Windows and Linux test builds.

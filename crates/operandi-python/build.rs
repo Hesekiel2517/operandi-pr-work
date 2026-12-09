@@ -3,8 +3,7 @@
 //!
 //! - Records where that Python keeps its standard library
 //!   (`sys.base_prefix`), so the build finds it without a bundled copy.
-//!   The app bundle's own copy (Contents/Resources/python) wins at run time
-//!   (embed.rs).
+//!   The shipped app's own copy wins at run time (embed.rs).
 //! - Windows: copies that Python's DLLs (`python313.dll`, `python3.dll`)
 //!   next to the programs Cargo builds. Windows looks for a program's DLLs
 //!   beside it and on PATH, and the Python installer leaves its folder off

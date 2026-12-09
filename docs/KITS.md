@@ -173,8 +173,9 @@ Scene files never carry runnable code (D5).
 ## Kit API 2: a Python part
 
 `api_version = 2` lets a kit carry Python that Operandi runs while the
-kit is on. It needs Python scripting (Preferences > Defaults >
-Application > Experimental); without it the kit reports that.
+kit is on. Operandi's macOS, Windows and Linux packages include the
+interpreter. Any native Python dependencies a kit ships must support the
+platform, architecture and bundled CPython version.
 
 ```toml
 [kit]
