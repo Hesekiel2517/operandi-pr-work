@@ -2967,6 +2967,10 @@ impl Operandi {
         }
     }
     fn frame(&mut self, selection: bool) {
+        if self.schematic.frame_target {
+            self.schematic.fit = Some(selection);
+            return;
+        }
         // A and Shift+A in a UV view frame its UVs (UVV-05).
         if self.uv_view_frame(selection) {
             return;

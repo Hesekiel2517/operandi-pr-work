@@ -56,6 +56,7 @@ fn arm(w: f64, interpolation: u32) -> Arm {
     item.mesh = m.into();
     item.mesh_stack = Some(MeshStack {
         ops: vec![MeshOp {
+            name: None,
             id: 0,
             enabled: true,
             kind: OpKind::Op {
@@ -266,6 +267,7 @@ fn sk52_skinning_fifty_thousand_points_on_sixty_joints() {
     item.mesh = m.into();
     item.mesh_stack = Some(MeshStack {
         ops: vec![MeshOp {
+            name: None,
             id: 0,
             enabled: true,
             kind: OpKind::Op {

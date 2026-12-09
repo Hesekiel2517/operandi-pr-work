@@ -320,6 +320,10 @@ pub(crate) struct TreeRow<K> {
     /// Can it be dragged, renamed, selected?
     pub draggable: bool,
     pub renamable: bool,
+    /// The editable name when the displayed label also carries a status.
+    pub rename_text: Option<String>,
+    /// Operation rows requested in #903 also open UIC-39's editor on double-click.
+    pub double_click_renames: bool,
     pub tip: Option<String>,
     /// An attribute row (UIC-36) or other fixed row: no connector of its
     /// own children, never a drop target between rows.
@@ -327,6 +331,10 @@ pub(crate) struct TreeRow<K> {
 }
 
 impl<K> TreeRow<K> {
+    fn editable_name(&self) -> &str {
+        self.rename_text.as_deref().unwrap_or(&self.name)
+    }
+
     pub(crate) fn new(key: K, depth: usize, name: impl Into<String>, columns: usize) -> Self {
         Self {
             key,
@@ -344,6 +352,8 @@ impl<K> TreeRow<K> {
             accepts_children: false,
             draggable: false,
             renamable: false,
+            rename_text: None,
+            double_click_renames: false,
             tip: None,
             fixed: false,
         }
@@ -1567,7 +1577,7 @@ fn row_name<K: Copy + Eq + Hash + Debug + 'static>(
             // Enter or a click elsewhere commits.
             let name = text.trim().to_owned();
             state.rename = None;
-            if !name.is_empty() && name != row.name {
+            if !name.is_empty() && name != row.editable_name() {
                 events.push(TreeEvent::Rename { key, name });
             }
         }
@@ -1775,7 +1785,7 @@ fn row_actions<K: Copy + Eq + Hash + Debug + 'static>(
                 .last_click
                 .is_some_and(|(k, t)| k == row.key && now - t >= delay && now - t < 4.);
         if slow_again {
-            state.start_rename(row.key, &row.name);
+            state.start_rename(row.key, row.editable_name());
         } else {
             events.push(TreeEvent::Click { key: row.key, how });
         }
@@ -1787,7 +1797,14 @@ fn row_actions<K: Copy + Eq + Hash + Debug + 'static>(
     if response.double_clicked() {
         state.rename = None;
         state.last_click = None;
-        events.push(TreeEvent::DoubleClick(row.key));
+        if row.renamable
+            && row.double_click_renames
+            && ClickHow::from_modifiers(mods) == ClickHow::Only
+        {
+            state.start_rename(row.key, row.editable_name());
+        } else {
+            events.push(TreeEvent::DoubleClick(row.key));
+        }
     }
     if response.drag_started() && row.draggable && state.sweep.is_none() {
         let keys = if row.selected != Selected::No {
@@ -1802,7 +1819,9 @@ fn row_actions<K: Copy + Eq + Hash + Debug + 'static>(
     }
     if hooks.has_row_menu(row.key) {
         context_menu_with(response, right_click, |ui| {
-            hooks.row_menu(ui, row.key, &mut || state.start_rename(row.key, &row.name));
+            hooks.row_menu(ui, row.key, &mut || {
+                state.start_rename(row.key, row.editable_name())
+            });
         });
     }
     // Where a drag would land on this row.

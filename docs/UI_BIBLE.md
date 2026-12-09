@@ -175,6 +175,7 @@ Version 1, 2026-11-07. Behaviour only. Open questions and exceptions are tracked
   label turns into an edit field. Enter commits. [ref] Esc cancels and a
   click elsewhere commits [OP]. Two clicks inside the system double-click
   time are a double-click (UIC-38), never a rename. [OP]
+  Exception (the maintainer, 2026-12-09): Mesh Stack and selection operation rows also open rename on double-click.
 - **UIC-40** List search: a small "F" toggle at the list's top right shows
   a filter field. Typing filters the list live. Toggling F off restores the
   full list and keeps whatever you selected meanwhile. Options: a mode

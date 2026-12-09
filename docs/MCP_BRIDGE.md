@@ -703,9 +703,10 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`item.delete`** — Delete the active item; with `children`, every selected item.
   - `children` (string): "delete" deletes their child items too; "root" moves them to the scene root in place (default).
   - `item` (string): A mesh operation to delete instead, written op:<item>:<op> (Mesh Stack).
-- **`item.name`** — Rename the active item, or a shader-tree layer with layer.
+- **`item.name`** — Rename the active item, a shader-tree layer, or a Mesh Stack or selection operation.
   - `name` (string, required): New name, 1–1024 bytes.
   - `layer` (integer): A shader-tree layer id to rename instead (Operandi's own argument).
+  - `item` (string): A mesh operation op:<item>:<op> or selection operation selop:<id>.
 - **`item.visibility`** — Toggle an item's visibility.
   - `item` (integer): Item id; default the active item.
 - **`item.parent`** — Parent an item to another (or to the scene root).
@@ -837,11 +838,12 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `group` (integer): A selection group's item id: work on that group's rows instead of the op's own.
 - **`selop.edit`** — Change values of, or remove, a mesh operation's selection operation (0 = bottom).
   - `index` (integer, required): Which selection operation, from the bottom (0).
-  - `values` (object): Values to set: enable, invert, blendmode (override, add, subtract, multiply), convertfrom, tightconvert, and the kind's own (index, start, end, step, pattern, source, name).
+  - `values` (object): Values to set: enable, invert, blendmode (override, add, subtract, multiply), convertfrom, tightconvert, space (model or world on geometric rules), and the kind's own (index, start, end, step, pattern, source, name).
   - `remove` (boolean): Remove it instead.
   - `position` (integer): Move it to this place instead, 0 = bottom.
   - `item` (string): The op, op:<item>:<op>; default the selected one.
   - `group` (integer): A selection group's item id: work on that group's rows instead of the op's own.
+  - `space` (string): Geometric measurement space: model or world.
 - **`selop.group`** — Wrap selection rows in a new selection group where the lowest of them was, as the row menu's Group does. The rows keep their order and settings; the group row gets a new row's settings.
   - `rows` (array of integers, required): The rows, counted from the bottom (0).
   - `item` (string): The op, op:<item>:<op>; default the selected one.
@@ -1806,7 +1808,7 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `name` (string, required): Channel name, e.g. intensity, color (color.r for one part), opacity.
   - `value` (any, required): The value: number, true/false, text, r,g,b, an item id or none; "?" reads it. Percents 0–1, distances metres, angles radians.
   - `mode` (integer): Not supported yet (the map's mode); leave it out.
-  - `item` (integer): Item id; default the active item.
+  - `item` (item reference): Item id (default the active item) or mesh operation op:<item>:<op>.
   - `layer` (integer): A shader-tree layer id instead of an item (Operandi's own argument).
   - `scene` (boolean): true: the scene's own time channels fps, start, end, time (seconds) instead of an item (Operandi's own argument).
 - **`environment.light`** — Set Physical Sun: the directional light whose direction places the sun of a Physically-based Daylight environment (environments-2026-11-09 §3). One undo step.

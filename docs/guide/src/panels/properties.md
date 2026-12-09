@@ -6,6 +6,9 @@ an item selected, tabs down its right side switch between pages of
 settings. The active tab has an accent-coloured name and a thin accent
 line on its right edge.
 
+To return from a Mesh Stack step's or selection step's Properties to its
+mesh's own tabs, click the mesh in **Items** again.
+
 ![The Properties panel for a selected mesh item](../images/panel-properties.png)
 
 ## Pages (for a mesh item)

@@ -246,7 +246,7 @@ pub(super) const COMMANDS: &[Entry] = &[
     script("item.name", Items, "Renames the active item.")
         .undo()
         .headless(
-            "Rename the active item, or a shader-tree layer with layer.",
+            "Rename the active item, a shader-tree layer, or a Mesh Stack or selection operation.",
             &[
             jreq("name", "string", "New name, 1–1024 bytes."),
             jopt(
@@ -254,6 +254,7 @@ pub(super) const COMMANDS: &[Entry] = &[
                 "integer",
                 "A shader-tree layer id to rename instead (Operandi's own argument).",
             ),
+            jopt("item", "string", "A mesh operation op:<item>:<op> or selection operation selop:<id>."),
         ],
         )
         .example("item.name Base"),
@@ -708,11 +709,12 @@ pub(super) const COMMANDS: &[Entry] = &[
             "Change values of, or remove, a mesh operation's selection operation (0 = bottom).",
             &[
                 jreq("index", "integer", "Which selection operation, from the bottom (0)."),
-                jopt("values", "object", "Values to set: enable, invert, blendmode (override, add, subtract, multiply), convertfrom, tightconvert, and the kind's own (index, start, end, step, pattern, source, name)."),
+                jopt("values", "object", "Values to set: enable, invert, blendmode (override, add, subtract, multiply), convertfrom, tightconvert, space (model or world on geometric rules), and the kind's own (index, start, end, step, pattern, source, name)."),
                 jopt("remove", "boolean", "Remove it instead."),
                 jopt("position", "integer", "Move it to this place instead, 0 = bottom."),
                 jopt("item", "string", "The op, op:<item>:<op>; default the selected one."),
                 jopt("group", "integer", "A selection group's item id: work on that group's rows instead of the op's own."),
+                jopt("space", "string", "Geometric measurement space: model or world."),
             ],
         ),
     script("selop.group", Selection, "Puts selection rows of a mesh operation in a new selection group, in place.")

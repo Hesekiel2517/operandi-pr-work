@@ -36,6 +36,7 @@ Locators** in the view's options (**O**) to see them.
 | **Shift**-click | Add to the selection |
 | **Control**-click | Take it out of the selection |
 | Drag across the mesh | Select everything the pointer passes over |
+| Ctrl-click or Ctrl-drag | Remove the vertex, edge or polygon under the pointer, or across the drag path. Change the chord under **Preferences > Input > Mouse Actions > Remove from Selection**. Undo restores the whole stroke. |
 | Right-drag | Draw a lasso; what is inside and in front is selected |
 | Middle-drag | Draw a lasso that also selects what is hidden behind |
 | Right- or middle-drag with **Select > Lasso Style > Within Selection** on | Keep only the selected elements inside the lasso, in front and behind (see below) |

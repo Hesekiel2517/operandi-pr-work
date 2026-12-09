@@ -19,7 +19,34 @@ pub(super) const MAX_LOAD_BYTES: u64 = 256 << 30;
 /// Newest native version this build reads and writes.
 // Version numbers: renumber here (and in the tests that name them) when
 // branches merge in another order.
-const CURRENT_VERSION: u32 = GENERATOR_VERSION;
+const CURRENT_VERSION: u32 = STACK_ROW_PROPERTIES_VERSION;
+
+/// Version 100: operation names and geometric selection coordinate spaces.
+const STACK_ROW_PROPERTIES_VERSION: u32 = 100;
+// The parity branch originally wrote these same fields as version 97.
+const FIRST_STACK_ROW_PROPERTIES_VERSION: u32 = 97;
+
+fn has_stack_row_properties(scene: &Scene) -> bool {
+    let ops = scene
+        .items
+        .iter()
+        .flat_map(|i| &i.mesh_stack)
+        .flat_map(|s| &s.ops);
+    let groups = scene
+        .selection_items
+        .items
+        .iter()
+        .filter_map(|i| match &i.kind {
+            crate::meshop_selection::SelKind::Group { rows, .. } => Some(rows),
+            _ => None,
+        });
+    ops.clone().any(|op| op.name.is_some())
+        || ops
+            .flat_map(|op| &op.selection)
+            .chain(groups.flatten())
+            .any(|row| row.space.is_some())
+}
+
 /// Version 99: Surface and Curve Generator items (`Item::generator`) and
 /// Push Apart items (`Item::push_apart`), and Instancers with Any Item
 /// Type on, per-instance time, copy overrides or viewport detail. An
@@ -958,7 +985,9 @@ fn native_version(
     preset: Option<&crate::preset::PresetHeader>,
     has_graphs: bool,
 ) -> u32 {
-    if has_v99_generators(scene) {
+    if has_stack_row_properties(scene) {
+        STACK_ROW_PROPERTIES_VERSION
+    } else if has_v99_generators(scene) {
         GENERATOR_VERSION
     } else if has_v96_physics(scene) {
         PHYSICS_VERSION
@@ -1802,6 +1831,9 @@ fn settle_document(
 /// Refuses a file that says it is older than the features it holds
 /// (versions 52, 55 and 76 onwards; decode_document checks the rest).
 fn check_newer_features(doc: &Document) -> Result<()> {
+    if doc.version < FIRST_STACK_ROW_PROPERTIES_VERSION && has_stack_row_properties(&doc.scene) {
+        return Err("Mesh Stack names and selection spaces require native version 97".into());
+    }
     if doc.version < MATERIAL_VALUE_OUTPUTS_VERSION && has_v52_material_values(&doc.scene) {
         return Err("Material-value Render Outputs require native version 52".into());
     }

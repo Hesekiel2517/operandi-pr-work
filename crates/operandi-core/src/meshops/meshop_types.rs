@@ -381,6 +381,11 @@ pub fn field_links(fields: &[Field], values: &serde_json::Value) -> Vec<u64> {
 
 /// An op written as a value struct (serde names = saved names).
 pub trait TypedOp: Serialize + DeserializeOwned + Default + Send + Sync + 'static {
+    /// Older versions remain readable through serde defaults and aliases.
+    const VERSION: u32 = 1;
+    fn validate(&self) -> Result<()> {
+        Ok(())
+    }
     /// UIC-117: explain why a saved option is inactive in the current mode.
     fn field_unavailable(_key: &str, _values: &serde_json::Value) -> Option<String> {
         None
@@ -425,7 +430,9 @@ impl<T: TypedOp> Typed<T> {
         self
     }
     fn parse(values: &serde_json::Value) -> Result<T> {
-        serde_json::from_value(values.clone()).map_err(|e| e.to_string())
+        let typed: T = serde_json::from_value(values.clone()).map_err(|e| e.to_string())?;
+        typed.validate()?;
+        Ok(typed)
     }
 }
 impl<T: TypedOp> OpDef for Typed<T> {
@@ -447,8 +454,11 @@ impl<T: TypedOp> OpDef for Typed<T> {
     fn defaults(&self) -> serde_json::Value {
         serde_json::to_value(T::default()).unwrap_or(serde_json::Value::Null)
     }
+    fn version(&self) -> u32 {
+        T::VERSION
+    }
     fn read(&self, version: u32, values: &serde_json::Value) -> Result<serde_json::Value> {
-        if version != self.version() {
+        if !(1..=self.version()).contains(&version) {
             return Err(format!(
                 "Saved by a newer Operandi (version {version} of this operation)"
             ));

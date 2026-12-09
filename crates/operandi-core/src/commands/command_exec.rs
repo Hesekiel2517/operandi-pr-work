@@ -526,6 +526,10 @@ fn built_in_scene_items(
                     .ok_or(format!("Unknown children mode {key}; use delete or root"))?,
             ),
         },
+        "item.name" if opt_str(a, "item")?.is_some() => Command::MeshOpRename {
+            target: crate::meshops::meshop_rename::OpNameTarget::parse(req_str(a, "item")?)?,
+            name: req_str(a, "name")?.into(),
+        },
         "item.name" => match opt_u64(a, "layer")? {
             None => Command::Rename(req_str(a, "name")?.into()),
             // A shader-tree layer (environment layers too).

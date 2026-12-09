@@ -31,6 +31,7 @@ use crate::meshop_types::{Linked, OpContext, OpDef, Source, op_def};
 pub use crate::meshop_types::{op_defs, register};
 use crate::time_tick::Tick;
 use crate::{Mesh, Result, Shared};
+use glam::DMat4;
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
 use std::collections::HashMap;
@@ -101,6 +102,7 @@ impl From<SavedStack> for MeshStack {
 /// One operation in a stack.
 #[derive(Clone, Debug, PartialEq)]
 pub struct MeshOp {
+    pub name: Option<String>,
     pub id: u64,
     /// The row's eye (MO-12). Off passes the input straight through.
     pub enabled: bool,
@@ -346,6 +348,8 @@ impl OpKind {
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawOp {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    name: Option<String>,
     #[serde(rename = "type")]
     type_id: String,
     version: u32,
@@ -460,6 +464,7 @@ impl Serialize for MeshOp {
     fn serialize<S: serde::Serializer>(&self, s: S) -> std::result::Result<S::Ok, S::Error> {
         let (type_id, values) = saved_form(&self.kind);
         RawOp {
+            name: self.name.clone(),
             type_id,
             version: self.kind.version(),
             id: self.id,
@@ -498,6 +503,7 @@ impl<'de> Deserialize<'de> for MeshOp {
         }
         selection.extend(raw.selection);
         Ok(Self {
+            name: raw.name,
             id: raw.id,
             enabled: raw.enabled,
             kind: read_saved(&raw.type_id, raw.version, raw.values),
@@ -611,6 +617,7 @@ fn run_op(
     input: &Mesh,
     pipe: &crate::meshop_tool_pipe::Pipe,
     chain: &crate::meshop_tool_chain::ToolChain,
+    selection_world: DMat4,
     selection: &[Option<SelOp>],
 ) -> Result<(Mesh, Vec<crate::meshop_types::OpNote>)> {
     let kind = op.kind.revived();
@@ -638,7 +645,7 @@ fn run_op(
     let rows: Vec<SelOp> = selection.iter().flatten().cloned().collect();
     let selection_len = selection.len();
     let selection = if def.takes_selection() {
-        crate::meshop_selection::resolve(&rows, input, element)?
+        crate::meshop_selection::resolve_in(&rows, input, element, selection_world)?
             // A Symmetry step below adds the picked elements' mirror
             // partners (meshop_tool_pipe.rs).
             .map(|s| pipe.mirrored(input, element, s))
@@ -782,10 +789,21 @@ fn run_guarded(
     limits: Limits,
     pipe: &crate::meshop_tool_pipe::Pipe,
     chain: &crate::meshop_tool_chain::ToolChain,
+    selection_world: DMat4,
     selection: &[Option<SelOp>],
 ) -> std::result::Result<(Mesh, Vec<crate::meshop_types::OpNote>), String> {
     let (out, notes) = match catch_unwind(AssertUnwindSafe(|| {
-        run_op(op, links, reads, time, input, pipe, chain, selection)
+        run_op(
+            op,
+            links,
+            reads,
+            time,
+            input,
+            pipe,
+            chain,
+            selection_world,
+            selection,
+        )
     })) {
         Ok(Ok(done)) => done,
         Ok(Err(e)) => return Err(e),
@@ -819,7 +837,16 @@ pub fn guarded_op(
     selection: &[Option<SelOp>],
 ) -> std::result::Result<(Mesh, Vec<crate::meshop_types::OpNote>), String> {
     let (out, notes) = run_guarded(
-        input, op, links, reads, time, limits, pipe, chain, selection,
+        input,
+        op,
+        links,
+        reads,
+        time,
+        limits,
+        pipe,
+        chain,
+        DMat4::IDENTITY,
+        selection,
     )?;
     match catch_unwind(AssertUnwindSafe(|| out.validate())) {
         Ok(Ok(())) => Ok((out, notes)),
@@ -844,10 +871,20 @@ fn guarded_shared_op(
     limits: Limits,
     pipe: &crate::meshop_tool_pipe::Pipe,
     chain: &crate::meshop_tool_chain::ToolChain,
+    selection_world: DMat4,
     selection: &[Option<SelOp>],
 ) -> std::result::Result<(Shared<Mesh>, Vec<crate::meshop_types::OpNote>), String> {
     let (out, notes) = run_guarded(
-        input, op, links, reads, time, limits, pipe, chain, selection,
+        input,
+        op,
+        links,
+        reads,
+        time,
+        limits,
+        pipe,
+        chain,
+        selection_world,
+        selection,
     )?;
     let out = Shared::new(out);
     // Either way the result is marked checked: later readers skip the walk.
@@ -939,19 +976,29 @@ pub fn break_loops(scene: &mut crate::Scene) -> Vec<String> {
 /// Each op's shown name, bottom to top: its type's label, numbered when
 /// the stack has more than one of that type ("Polygon Bevel",
 /// "Polygon Bevel 2", ...), so rows and Select by Previous Operation tell
-/// them apart (Steve Hill, 2026-11-25). The numbers follow the order from
-/// the bottom; a slice of the stack's lower ops numbers them the same.
+/// them apart. Explicit names reserve their spelling, then automatic
+/// labels are allocated from the bottom of the stack.
 pub fn op_labels(ops: &[MeshOp]) -> Vec<String> {
-    let mut seen: HashMap<String, usize> = HashMap::new();
+    let mut names: std::collections::HashSet<String> =
+        ops.iter().filter_map(|op| op.name.clone()).collect();
+    let mut next = HashMap::new();
     ops.iter()
-        .map(|o| {
-            let label = o.kind.label();
-            let n = seen.entry(label.clone()).or_insert(0);
-            *n += 1;
-            if *n == 1 {
-                label
-            } else {
-                format!("{label} {n}")
+        .map(|op| {
+            if let Some(name) = &op.name {
+                return name.clone();
+            }
+            let label = op.kind.label();
+            let n = next.entry(label.clone()).or_insert(1);
+            loop {
+                let name = if *n == 1 {
+                    label.clone()
+                } else {
+                    format!("{label} {n}")
+                };
+                *n += 1;
+                if names.insert(name.clone()) {
+                    break name;
+                }
             }
         })
         .collect()
@@ -973,6 +1020,7 @@ struct OpInputs {
     /// The Selection rows resolved: each link's item kind with the row's
     /// settings, `None` for a gone item (meshop_selection_items.rs).
     selection: Vec<Option<SelOp>>,
+    selection_world: DMat4,
     /// The scene time, only for ops whose result depends on it.
     time: Option<Tick>,
     /// What the op measured in the scene ([`OpDef::scene_reads`]).
@@ -989,6 +1037,7 @@ impl OpInputs {
                 .zip(&other.reads)
                 .all(|(a, b)| a.to_bits() == b.to_bits())
             && self.falloffs == other.falloffs
+            && self.selection_world == other.selection_world
             && self.selection == other.selection
             && Linked::same(&self.links, &other.links)
     }
@@ -1083,6 +1132,7 @@ fn run_chain(
                 limits,
                 &pipe,
                 &op_inputs.falloffs,
+                op_inputs.selection_world,
                 &op_inputs.selection,
             ) {
                 Ok((mesh, notes)) => {
@@ -1153,6 +1203,7 @@ pub fn evaluate_stack_with(
             time: None,
             falloffs: Default::default(),
             selection: op.selection_rows(items),
+            selection_world: DMat4::IDENTITY,
             reads: op.kind.revived().scene_reads(&no_scene, 0),
         })
         .collect();
@@ -1357,11 +1408,18 @@ impl Runtime {
             } else {
                 Default::default()
             };
+            let selection = op.selection_rows(&scene.selection_items);
+            let selection_world = if crate::meshop_selection::uses_world(&selection) {
+                scene.world_matrix(item.id).unwrap_or(DMat4::IDENTITY)
+            } else {
+                DMat4::IDENTITY
+            };
             out.push(OpInputs {
                 links,
                 time,
                 falloffs,
-                selection: op.selection_rows(&scene.selection_items),
+                selection,
+                selection_world,
                 reads: kind.scene_reads(scene, item.id),
             });
         }
@@ -1709,6 +1767,7 @@ mod tests {
 
     fn op(id: u64, kind: OpKind) -> MeshOp {
         MeshOp {
+            name: None,
             id,
             enabled: true,
             kind,
@@ -2005,6 +2064,7 @@ mod op_label_tests {
     #[test]
     fn same_type_ops_are_numbered_from_the_bottom() {
         let op = |id, t: &str| MeshOp {
+            name: None,
             id,
             enabled: true,
             kind: OpKind::new(t).unwrap(),

@@ -276,6 +276,9 @@ impl Editor {
         cmd: Command,
         report: &mut Option<crate::history_completion::HistoryReport>,
     ) -> Result<()> {
+        if let Command::MeshOpRename { target, name } = cmd {
+            return self.rename_operation(target, &name);
+        }
         if let Command::Physics(c) = cmd {
             return self.physics(c);
         }

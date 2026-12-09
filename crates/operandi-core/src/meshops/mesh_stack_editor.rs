@@ -279,6 +279,7 @@ impl Editor {
         stack.ops.insert(
             at,
             MeshOp {
+                name: None,
                 id: op,
                 enabled: true,
                 kind,
@@ -480,7 +481,9 @@ impl Editor {
         // #731: with the lower ops' named groups, as the stack resolves
         // the rows, or Select by Previous Operation finds none.
         let mesh = self.stack_level_mesh_with_groups(r.item, level)?;
-        let picked = crate::meshop_selection::resolve(&rows, &mesh, element).ok()?;
+        let scene = self.stack_scene();
+        let world = scene.world_matrix(r.item).ok()?;
+        let picked = crate::meshop_selection::resolve_in(&rows, &mesh, element, world).ok()?;
         Some((r.item, element, picked.unwrap_or_default()))
     }
 
@@ -704,6 +707,7 @@ impl Editor {
                 link.blend = s.blend;
                 link.convert = s.convert;
                 link.tight = s.tight;
+                link.space = s.space;
                 match link.legacy.as_deref_mut() {
                     Some(k) => *k = s.kind.stored(),
                     None => {

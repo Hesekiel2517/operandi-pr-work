@@ -36,7 +36,8 @@ The Schematic moves like an orthographic 3D view, with the same keys from your n
 - The wheel or a pinch zooms about the pointer.
 - The preset's pan and zoom drags work here. With the Operandi preset, Alt+Shift+drag pans and Alt+Ctrl+drag zooms. The orbit drag pans too, since a page can't turn.
 - Dragging empty space or middle-dragging also pans.
-- **Fit** frames every node on the page. Shift-click it to frame only the node you clicked last.
+- With the pointer over the Schematic, **A** runs **Frame All** and **Shift+A** runs **Frame Selection**. These are the same editable Input Map actions as in the 3D views.
+- **Fit** frames every node on the page. Shift-click it to frame the selected nodes.
 
 ## Work with nodes and wires
 
