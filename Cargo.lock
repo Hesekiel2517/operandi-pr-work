@@ -3287,6 +3287,7 @@ dependencies = [
  "gltf",
  "half",
  "image",
+ "libc",
  "manifold-csg",
  "operandi-alembic",
  "operandi-files",

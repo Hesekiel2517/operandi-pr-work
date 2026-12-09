@@ -13,9 +13,16 @@
 //! UVs and Remove Disco Weight Values change nothing (not observed,
 //! Q-MC-04).
 use crate::polygon_triple::{FaceSplitOrigin, remap_mesh};
+use crate::polygons::point_cells::PointCells;
 use crate::{Mesh, Result};
 use glam::DVec3;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+
+/// How far past an edge's ends and sides Fix Gaps looks for points on it,
+/// as a share of the edge's length. Far wider than the test itself (a
+/// point counts within a billionth of the length), so the search never
+/// decides what is on the edge.
+const GAP_SEARCH_MARGIN: f64 = 1e-6;
 
 /// Option indices into the twelve flags.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -141,6 +148,8 @@ impl Cleanup<'_> {
         let in_scope = |f: usize| self.scope.is_none_or(|s| s.contains(&f));
         if on(CleanupOption::UnifyPolygons) {
             let mut seen: Vec<(Vec<u32>, String)> = Vec::new();
+            // Kept polygons (indices into `seen`) by their sorted points.
+            let mut same_points: HashMap<Vec<u32>, Vec<usize>> = HashMap::new();
             work.retain(|(f, corners)| {
                 if !in_scope(*f) || source.is_polyline(*f) {
                     return true;
@@ -158,10 +167,18 @@ impl Cleanup<'_> {
                             || (0..n).all(|i| other[i] == reversed[(i + r) % n])
                     })
                 };
-                let duplicate = seen.iter().any(|(other, material)| {
+                // Only polygons on the same set of points can match, so each
+                // one is compared with those alone, not with every polygon
+                // kept so far.
+                let mut points = cycle.clone();
+                points.sort_unstable();
+                let alike = same_points.entry(points).or_default();
+                let duplicate = alike.iter().any(|&i| {
+                    let (other, material) = &seen[i];
                     same(other) && (on(CleanupOption::ForceUnify) || *material == face.material)
                 });
                 if !duplicate {
+                    alike.push(seen.len());
                     seen.push((cycle, face.material.clone()));
                 }
                 !duplicate
@@ -187,6 +204,8 @@ impl Cleanup<'_> {
                     .collect()
             };
             let in_scope_out: Vec<bool> = work.iter().map(|(f, _)| in_scope(*f)).collect();
+            let cells = PointCells::new(used.iter().map(|&v| mesh.vertices[v as usize]), 0.);
+            let (mut found, mut near_points) = (Vec::new(), Vec::new());
             for fi in 0..mesh.faces.len() {
                 if !in_scope_out[fi] || mesh.is_polyline(fi) {
                     continue;
@@ -200,7 +219,24 @@ impl Cleanup<'_> {
                     let (pa, pb) = (mesh.vertices[a as usize], mesh.vertices[b as usize]);
                     let d = pb - pa;
                     let length2 = d.length_squared();
-                    let mut on_edge: Vec<(f64, u32)> = used
+                    // Only points in the cells the edge passes can lie on
+                    // it (a long edge spanning more cells than there are
+                    // points looks at every point, as before).
+                    let reach = DVec3::splat(d.length() * GAP_SEARCH_MARGIN);
+                    let near = cells.as_ref().is_some_and(|c| {
+                        c.in_box(
+                            pa.min(pb) - reach,
+                            pa.max(pb) + reach,
+                            used.len(),
+                            &mut found,
+                        )
+                    });
+                    if near {
+                        near_points.clear();
+                        near_points.extend(found.iter().map(|&i| used[i]));
+                    }
+                    let candidates = if near { &near_points } else { &used };
+                    let mut on_edge: Vec<(f64, u32)> = candidates
                         .iter()
                         .copied()
                         .filter(|v| !ring.contains(v))
