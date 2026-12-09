@@ -11,6 +11,9 @@ mod dispatch_routes;
 pub(crate) mod falloff_history;
 mod finish;
 mod history;
+pub mod kit_edit;
+pub mod kit_events;
+pub mod kit_request;
 mod live_tool;
 mod parameters;
 mod point_copy_drag;
@@ -180,6 +183,8 @@ pub struct Editor {
 
     pub spike_strength: f64,
     pub scene: Scene,
+    #[doc(hidden)]
+    pub kit_observers: Option<Box<kit_events::Observers>>,
     pub action_context: crate::ActionContext,
     /// Shared Symmetry setting (SYM-ST-01); tool context, not scene data.
     pub symmetry: crate::Symmetry,

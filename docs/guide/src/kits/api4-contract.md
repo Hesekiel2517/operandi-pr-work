@@ -1,4 +1,4 @@
-<!-- help-ids: ; template: concept ; since: 0.1.0 -->
+<!-- help-ids: operandi.kit.edit ; template: concept ; since: 0.1.0 -->
 # API 4 contract preview
 
 The API 4 SDK defines the types and capability checks shared by kit authors
@@ -100,6 +100,68 @@ space, theme role and depth mode. Use zero for the unused Z coordinate
 of a logical-point primitive. Widget hit bounds are `[x, y, width, height]`
 in logical points. A channel edit names an item, a qualified channel key
 and a tagged value, with the snapshot basis it was prepared against.
+
+## Try a document edit
+
+The editor host can replay a resolved edit on a scene with no kit running.
+For example, create a Point Light with **Items > Add Item** and use its ID
+in the following bridge call. The example uses item 1.
+
+```json
+{
+  "command": "operandi.kit.edit",
+  "args": {
+    "plan": {
+      "operations": [
+        {
+          "kind": "attach",
+          "item": 1,
+          "package": "loom.profile",
+          "record": {
+            "version": 1,
+            "data": {"gain": 0.5, "profile_hint": {"shape": "round"}}
+          }
+        }
+      ]
+    }
+  }
+}
+```
+
+Pass this object to `command_run`. Open the light's **Properties > Display**
+tab to see the saved package under **Kit Behavior**. You can undo or redo
+the whole plan in one step. Save and reopen the scene to see the same
+package and light. Use `item.channel` with `name:loom.profile.gain` and
+`value:?` to read the saved or sampled gain. Opening the scene preserves
+unknown settings such as
+`profile_hint` and leaves the light's built-in controls available.
+
+Each operation names an explicit item ID. A failed operation leaves the
+entire plan unapplied. The host records the complete plan so replay and
+redo work on a matching scene with the kit disabled. Attachments and
+driver setup use native scene version 113 when present.
+
+### Integrate with the editor host
+
+- `editor::kit_request::EditRequest` captures an immutable snapshot. Pass
+  its stamp and basis to a tool or widget callback. Use the current
+  generation's `EditGrant` to resolve and apply the reply. Drop or cancel
+  a preview to leave the authored scene and undo stack as they were.
+- `editor::kit_edit::list` and `describe` read scalar channels at the
+  snapshot's time. Resolved plans can set supported values or keys.
+  Use exact scene ticks for key times. Use metres, radians and
+  fractions for the matching built-in units.
+- `editor::kit_events` delivers batches after publication with read
+  access to the corresponding scene. On resync, refresh from the
+  supplied scene. Close subscriptions on disable, and post edits only
+  from a later user action.
+- Driver records retain named inputs and ordered outputs with their
+  blend or override modes. A scheduler can read a stack and call
+  `editor::kit_edit::combine` with one result vector per driver. Skipping an
+  unavailable driver leaves the incoming sampled values in place.
+
+These entry points are available to the Rust host. Runtime activation,
+worker calls and driver scheduling are separate integrations.
 
 ## Schematic driver preview
 
