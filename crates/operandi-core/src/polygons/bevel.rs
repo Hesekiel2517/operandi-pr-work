@@ -355,11 +355,7 @@ fn bevel_draft(
     check_amounts(shift, inset, p)?;
     let samples = ring_samples(p, profile, placer)?;
     let divisions = samples.len() as u32;
-    if weights.is_some_and(|w| {
-        w.len() != source.vertices.len() || w.iter().any(|v| !v.is_finite() || *v < 0. || *v > 1.)
-    }) {
-        return Err("Bevel spatial weights must be finite source-point weights in 0..1".into());
-    }
+    check_weights(source, weights)?;
     // GitHub #85: grouped, a whole closed surface is one region with no
     // border; its points only shift (the box grows in every direction).
     let regions = source.polygon_regions_allowing_closed(selected, grouped)?;
@@ -380,6 +376,7 @@ fn bevel_draft(
         });
     }
     let incidence = source.edge_counts();
+    let point_faces = source.point_faces();
     let (is_selected, outside_points) = selection_flags(source, selected, p.thicken);
     let mut build = BevelBuild::start(source, selected);
     let ask = BevelAsk {
@@ -394,6 +391,7 @@ fn bevel_draft(
         shift,
         samples: &samples,
         incidence: &incidence,
+        point_faces: &point_faces,
         is_selected: &is_selected,
         outside_points: &outside_points,
     };
@@ -496,6 +494,16 @@ fn bevel_draft(
     })
 }
 
+/// A falloff's weights must be one per source point, each in 0..1.
+fn check_weights(source: &Mesh, weights: Option<&[f64]>) -> Result<()> {
+    if weights.is_some_and(|w| {
+        w.len() != source.vertices.len() || w.iter().any(|v| !v.is_finite() || *v < 0. || *v > 1.)
+    }) {
+        return Err("Bevel spatial weights must be finite source-point weights in 0..1".into());
+    }
+    Ok(())
+}
+
 /// `BevelAsk::is_selected` and, when `outside` is asked for,
 /// `BevelAsk::outside_points`.
 fn selection_flags(source: &Mesh, selected: &[u32], outside: bool) -> (Vec<bool>, Vec<bool>) {
@@ -537,6 +545,8 @@ struct BevelAsk<'a> {
     incidence: &'a crate::topology_cache::EdgeCounts,
     /// Per source polygon: whether it is in `selected` (a flag lookup; a
     /// walk of `selected` per polygon is quadratic on a dense selection).
+    /// The source's polygons at each point.
+    point_faces: &'a crate::topology_cache::PointFaces,
     is_selected: &'a [bool],
     /// Per source point: whether an unselected polygon uses it. Only
     /// filled for Thicken, which alone reads it.
@@ -794,6 +804,57 @@ struct RegionJob<'a> {
     sign: f64,
     incoming: BTreeMap<u32, &'a Boundary>,
     outgoing: BTreeMap<u32, &'a Boundary>,
+    /// Each polygon's place in `region.faces`, for a region too big to
+    /// walk per point ([`RegionJob::faces_at`]).
+    places: Option<std::collections::HashMap<usize, usize>>,
+}
+
+/// From this many polygons on, a region looks its polygons at a point up
+/// in the mesh's point table instead of walking its own list: the walk
+/// is cheapest for the small regions of an ungrouped Bevel, and quadratic
+/// for one big grouped region.
+const WALKED_REGION_POLYGONS: usize = 16;
+
+impl RegionJob<'_> {
+    /// The region's polygons that use point `v`, in the region's order.
+    fn faces_at(
+        &self,
+        source: &Mesh,
+        point_faces: &crate::topology_cache::PointFaces,
+        v: u32,
+    ) -> Vec<usize> {
+        match &self.places {
+            None => walked_faces_at(&self.region.faces, source, v),
+            Some(places) => looked_up_faces_at(places, point_faces, v),
+        }
+    }
+}
+
+/// [`RegionJob::faces_at`] by walking the region's own polygons.
+fn walked_faces_at(region_faces: &[usize], source: &Mesh, v: u32) -> Vec<usize> {
+    region_faces
+        .iter()
+        .copied()
+        .filter(|&f| source.faces[f].vertices.contains(&v))
+        .collect()
+}
+
+/// [`RegionJob::faces_at`] from the mesh's point table: the same polygons
+/// in the same order as [`walked_faces_at`].
+fn looked_up_faces_at(
+    places: &std::collections::HashMap<usize, usize>,
+    point_faces: &crate::topology_cache::PointFaces,
+    v: u32,
+) -> Vec<usize> {
+    let mut found: Vec<(usize, usize)> = point_faces
+        .of(v)
+        .iter()
+        .filter_map(|&f| places.get(&(f as usize)).map(|&place| (place, f as usize)))
+        .collect();
+    found.sort_unstable();
+    // A polygon using the point twice is listed twice there.
+    found.dedup();
+    found.into_iter().map(|(_, f)| f).collect()
 }
 
 /// Work out a region's amounts and outline. `None` when a point's weight is
@@ -834,6 +895,14 @@ fn region_job<'a>(ask: BevelAsk, region: &'a Region, region_index: usize) -> Opt
     };
     let incoming: BTreeMap<_, _> = region.boundary.iter().map(|e| (e.b, e)).collect();
     let outgoing: BTreeMap<_, _> = region.boundary.iter().map(|e| (e.a, e)).collect();
+    let places = (region.faces.len() >= WALKED_REGION_POLYGONS).then(|| {
+        region
+            .faces
+            .iter()
+            .enumerate()
+            .map(|(i, &f)| (f, i))
+            .collect()
+    });
     Some(RegionJob {
         region,
         region_index,
@@ -844,6 +913,7 @@ fn region_job<'a>(ask: BevelAsk, region: &'a Region, region_index: usize) -> Opt
         sign,
         incoming,
         outgoing,
+        places,
     })
 }
 
@@ -913,10 +983,9 @@ fn point_move(
         ref outgoing,
         ..
     } = job;
-    let mut incident: Vec<_> = region
-        .faces
+    let at_point = job.faces_at(source, ask.point_faces, v);
+    let mut incident: Vec<_> = at_point
         .iter()
-        .filter(|&&f| source.faces[f].vertices.contains(&v))
         .map(|&f| {
             let n = source.normal(f);
             (
@@ -973,8 +1042,7 @@ fn point_move(
             offset = unit(offset)?;
         }
         if p.edge_rail && grouped {
-            let mut rails: Vec<_> = region
-                .faces
+            let mut rails: Vec<_> = at_point
                 .iter()
                 .flat_map(|&f| {
                     let vs = &source.faces[f].vertices;
@@ -2630,6 +2698,48 @@ fn cap_fold_share(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A big region's polygons at a point come from the mesh's point
+    /// table; they must be the ones a walk of the region finds, in the
+    /// region's order.
+    #[test]
+    fn a_regions_polygons_at_a_point_match_the_walk() {
+        let n = 5u32;
+        let mut mesh = Mesh::default();
+        for j in 0..=n {
+            for i in 0..=n {
+                mesh.vertices.push(DVec3::new(i as f64, 0., j as f64));
+            }
+        }
+        for j in 0..n {
+            for i in 0..n {
+                let a = j * (n + 1) + i;
+                mesh.faces.push(crate::Face {
+                    vertices: vec![a, a + n + 1, a + n + 2, a + 1],
+                    uv: None,
+                    material: String::new(),
+                    smooth: false,
+                    part: None,
+                    material_label: None,
+                });
+            }
+        }
+        // Out of polygon order, and not every polygon.
+        let region_faces: Vec<usize> = (0..(n * n) as usize).rev().filter(|f| f % 7 != 3).collect();
+        let places = region_faces
+            .iter()
+            .enumerate()
+            .map(|(i, &f)| (f, i))
+            .collect();
+        let point_faces = mesh.point_faces();
+        for v in 0..mesh.vertices.len() as u32 {
+            assert_eq!(
+                looked_up_faces_at(&places, &point_faces, v),
+                walked_faces_at(&region_faces, &mesh, v),
+                "point {v}"
+            );
+        }
+    }
 
     #[test]
     fn generated_attribute_entry_budget_boundary() {
