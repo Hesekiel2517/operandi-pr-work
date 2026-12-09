@@ -2,6 +2,11 @@
 //! in the shared form dialog (UIC-80..99).
 use crate::*;
 
+pub(crate) enum PositionDialog {
+    Components(Box<SetPositionDialog>),
+    Frame(super::center_pivot_ui::FrameDialog),
+}
+
 pub(crate) struct SetPositionDialog {
     target: PositionTarget,
     form: form::Dialog,
@@ -29,10 +34,10 @@ impl Operandi {
         }
         match self.editor.set_position_target() {
             Ok(target) => {
-                self.set_position = Some(SetPositionDialog {
+                self.set_position = Some(PositionDialog::Components(Box::new(SetPositionDialog {
                     target,
                     form: self.form_dialog("Set Position", rows()).focus("value"),
-                })
+                })))
             }
             Err(error) => self.status = error,
         }
@@ -52,8 +57,10 @@ impl Operandi {
         }))
     }
     pub(crate) fn set_position_dialog(&mut self, ctx: &Context) {
-        let Some(mut dialog) = self.set_position.take() else {
-            return;
+        let mut dialog = match self.set_position.take() {
+            Some(PositionDialog::Components(dialog)) => dialog,
+            Some(PositionDialog::Frame(dialog)) => return self.show_frame_dialog(ctx, dialog),
+            None => return,
         };
         if self.has_modal() {
             self.status = "Set Position closed; nothing changed".into();
@@ -71,17 +78,17 @@ impl Operandi {
                             self.remember_form(&dialog.form);
                         } else {
                             dialog.form.error = Some(self.status.clone());
-                            self.set_position = Some(dialog);
+                            self.set_position = Some(PositionDialog::Components(dialog));
                         }
                     }
                     Err(error) => {
                         self.status = error.clone();
                         dialog.form.error = Some(error);
-                        self.set_position = Some(dialog);
+                        self.set_position = Some(PositionDialog::Components(dialog));
                     }
                 }
             }
-            _ => self.set_position = Some(dialog),
+            _ => self.set_position = Some(PositionDialog::Components(dialog)),
         }
     }
 }

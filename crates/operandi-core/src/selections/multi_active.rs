@@ -33,7 +33,7 @@ impl ComponentSelection {
             Mode::Vertex => self.vertices.len(),
             Mode::Edge => self.edges.len(),
             Mode::Polygon => self.faces.len(),
-            Mode::Item => 0,
+            Mode::Item | Mode::Center | Mode::Pivot => 0,
         }
     }
     fn clear(&mut self, mode: Mode) {
@@ -41,7 +41,7 @@ impl ComponentSelection {
             Mode::Vertex => self.vertices.clear(),
             Mode::Edge => self.edges.clear(),
             Mode::Polygon => self.faces.clear(),
-            Mode::Item => {}
+            Mode::Item | Mode::Center | Mode::Pivot => {}
         }
     }
 }
@@ -445,7 +445,7 @@ impl crate::Editor {
             Mode::Vertex => s.vertices.len(),
             Mode::Edge => s.edges.len(),
             Mode::Polygon => s.faces.len(),
-            Mode::Item => 0,
+            Mode::Item | Mode::Center | Mode::Pivot => 0,
         };
         if primary_count > 0 || s.others.values().all(|c| c.count(s.mode) == 0) {
             return Ok(());

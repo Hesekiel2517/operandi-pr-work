@@ -428,7 +428,7 @@ impl Selection {
                 .filter_map(|&f| mesh.faces.get(f as usize))
                 .flat_map(|f| f.vertices.iter().copied())
                 .collect(),
-            crate::Mode::Item => BTreeSet::new(),
+            crate::Mode::Item | crate::Mode::Center | crate::Mode::Pivot => BTreeSet::new(),
         }
     }
     /// Whether item `id` is selected (the primary item or one of `also`).
@@ -1156,7 +1156,7 @@ impl Scene {
                     tag.regions.clear();
                 }
             }
-            Mode::Item => self.select_item(None),
+            Mode::Item | Mode::Center | Mode::Pivot => self.select_item(None),
         }
     }
 }

@@ -50,7 +50,7 @@ pub(crate) const NAME: usize = 2;
 /// transform target (#146): a cross on every item, lit on the one the
 /// tools move and turn about.
 pub(crate) fn spec(mode: Mode) -> TreeSpec {
-    let target = if mode == Mode::Item {
+    let target = if mode.is_item_selection() {
         Column::state(
             Heading::Cross,
             "Transform target: the item the tools move and turn about. \
@@ -351,7 +351,7 @@ impl Operandi {
                 dimmed: under_hidden,
             };
             // #146: in Items mode any item can be the transform target.
-            if s.mode == Mode::Item {
+            if s.mode.is_item_selection() {
                 row.cells[EDIT] = Cell::Toggle {
                     on: s.item == Some(id),
                     tip: "The transform target".into(),
@@ -721,7 +721,7 @@ impl Operandi {
                 column,
                 solo,
             } if s == here => {
-                if column == EDIT && self.editor.scene.selection.mode == Mode::Item {
+                if column == EDIT && self.editor.scene.selection.mode.is_item_selection() {
                     self.make_transform_target(id);
                 } else if column == EDIT {
                     self.run(Command::SelectItem(Some(id)));

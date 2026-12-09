@@ -260,7 +260,7 @@ impl Editor {
                 Mode::Vertex => !scene.selection.vertices_of(id).is_empty(),
                 Mode::Edge => !scene.selection.edges_of(id).is_empty(),
                 Mode::Polygon => !scene.selection.faces_of(id).is_empty(),
-                Mode::Item => false,
+                Mode::Item | Mode::Center | Mode::Pivot => false,
             };
             let points: Vec<u32> = if selected {
                 scene.mesh_transform_vertices(id)?.into_iter().collect()

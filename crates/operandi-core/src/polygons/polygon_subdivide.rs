@@ -2029,7 +2029,7 @@ impl crate::Editor {
         let item = self.edge_insert_target(what)?;
         match self.scene.selection.mode {
             Mode::Polygon => Ok((item, self.scene.selection.faces.to_vec())),
-            Mode::Item => Ok((item, Vec::new())),
+            Mode::Item | Mode::Center | Mode::Pivot => Ok((item, Vec::new())),
             Mode::Vertex | Mode::Edge => Err(NO_POLYGONS_SELECTED.into()),
         }
     }
@@ -2266,7 +2266,7 @@ impl crate::Editor {
         let item = self.edge_insert_target("Center")?;
         let selection = &self.scene.selection;
         let points: Vec<u32> = match selection.mode {
-            Mode::Item => {
+            Mode::Item | Mode::Center | Mode::Pivot => {
                 return Err(
                     "Center works on vertices, edges or polygons; switch to a component mode"
                         .into(),

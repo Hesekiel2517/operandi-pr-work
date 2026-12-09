@@ -160,7 +160,9 @@ impl Operandi {
     pub(crate) fn selected_count(&self) -> usize {
         let selection = &self.editor.scene.selection;
         match selection.mode {
-            Mode::Item => usize::from(selection.item.is_some()) + selection.also.len(),
+            Mode::Item | Mode::Center | Mode::Pivot => {
+                usize::from(selection.item.is_some()) + selection.also.len()
+            }
             mode => {
                 let primary = match mode {
                     Mode::Vertex => selection.vertices.len(),

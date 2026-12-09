@@ -9,7 +9,7 @@ fn form_id(mode: Mode) -> Option<&'static str> {
         Mode::Edge => Some("menu.uv.edges"),
         // Flip, Rotate and Mirror defaults are provisional (UVT-340).
         Mode::Polygon => Some("menu.uv.polygons"),
-        Mode::Item => None,
+        Mode::Item | Mode::Center | Mode::Pivot => None,
     }
 }
 

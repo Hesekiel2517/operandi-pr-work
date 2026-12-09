@@ -699,12 +699,19 @@ fn item_transform_drags_stay_on_the_fast_path() {
     let size = vec2(800., 600.);
     let mut failures = Vec::new();
     // In Item mode each tool reads `delta`: metres, degrees, factors.
-    let steps: [(Tool, Step); 3] = [
+    let steps: [(Tool, Step); 4] = [
         (Tool::Move, |p, k| p.delta.z = 0.01 * k),
         (Tool::Rotate, |p, k| p.delta.z = 5. * k),
         (Tool::Scale, |p, k| p.delta = DVec3::splat(1. + 0.05 * k)),
+        (Tool::Transform, |p, k| {
+            p.delta.z = 0.01 * k;
+            p.rotation_delta.y = 5. * k;
+        }),
     ];
-    for (tool, step) in steps {
+    let cases = [Mode::Item, Mode::Center, Mode::Pivot]
+        .into_iter()
+        .flat_map(|mode| steps.map(|(tool, step)| (mode, tool, step)));
+    for (mode, tool, step) in cases {
         let mut a = Operandi::empty();
         a.run(Command::NewMesh);
         a.editor.scene.active_mut().unwrap().mesh = grid(n).into();
@@ -714,14 +721,14 @@ fn item_transform_drags_stay_on_the_fast_path() {
         a.force_resident = true;
         a.camera.view = crate::camera::View::Perspective;
         a.frame(false);
-        a.run(Command::Mode(Mode::Item));
+        a.run(Command::Mode(mode));
         crate::tests::draw(&mut a, &ctx, size, vec![]);
         a.activate(tool);
         let Some(base) = a.editor.session.live.as_ref().map(|l| l.params.clone()) else {
             failures.push(format!("{tool:?}: didn't activate ({})", a.status));
             continue;
         };
-        let placement = a.editor.scene.active().unwrap().transform.clone();
+        let placement = a.editor.scene.clone();
         let frame = |a: &mut Operandi, k: f64| {
             let mut p = base.clone();
             step(&mut p, k);
@@ -749,8 +756,9 @@ fn item_transform_drags_stay_on_the_fast_path() {
             }
         }
         let after = counts(&a);
-        if a.editor.scene.active().unwrap().transform == placement {
-            failures.push(format!("{tool:?}: the item didn't move"));
+        let should_change = tool != Tool::Scale || mode == Mode::Item;
+        if (a.editor.scene != placement) != should_change {
+            failures.push(format!("{tool:?} ({mode:?}): unexpected edited scene"));
         }
         for (i, what) in [
             "subdivision surface evaluated in full",
@@ -763,7 +771,7 @@ fn item_transform_drags_stay_on_the_fast_path() {
         {
             if after[i] != before[i] {
                 failures.push(format!(
-                    "{tool:?} (Item mode): {what} {} times in 4 drag frames",
+                    "{tool:?} ({mode:?}): {what} {} times in 4 drag frames",
                     after[i] - before[i]
                 ));
             }

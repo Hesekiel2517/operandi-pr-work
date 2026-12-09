@@ -345,7 +345,7 @@ fn random_matches(mesh: &Mesh, mode: Mode, seed: u32, percentage: f64) -> Result
                 .filter(|&f| pick(f as u64))
                 .collect(),
         ),
-        Mode::Item => {
+        Mode::Item | Mode::Center | Mode::Pivot => {
             return Err("Random Selection works on points, edges or polygons".into());
         }
     })

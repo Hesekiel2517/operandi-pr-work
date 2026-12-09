@@ -308,7 +308,9 @@ pub fn shortest_path(mesh: &Mesh, selection: &crate::Selection) -> Result<Picked
                 ..Default::default()
             })
         }
-        Mode::Item => Err("Shortest Path works on vertices, edges or polygons".into()),
+        Mode::Item | Mode::Center | Mode::Pivot => {
+            Err("Shortest Path works on vertices, edges or polygons".into())
+        }
     }
 }
 const TWO: &str = "Shortest Path needs two selected elements: select a start and an end";

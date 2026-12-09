@@ -11204,20 +11204,18 @@ The menu provisionally runs Flip U, Rotate Polygons and Mirror about U = 0.5.
 - **MWP-04 (provisional).** With the plane in Automatic, orbit to a tilted
   perspective view and match an item. Use the world origin and axes for now.
 - **MWP-40 / CP-50 (provisional, product decision).** With several subjects
-  selected, one click is one undo step. A future Center/Pivot drag follows
-  the usual one-step drag rule.
+  selected, one click or one completed Center/Pivot drag is one undo step.
 - **MWP-53 (provisional names).** The behavior spec describes separate commands
   but the available name map has no IDs. Use the existing `operandi.workPlane`
   namespace until the command IDs are measured.
 - **CP-30/32 (provisional).** In Pivot mode, move and rotate a pivot with the
   normal transform tools; the item should hold its world placement, and Scale
-  is ignored until measured. Manual mode and drag are pending #844.
+  is ignored until measured.
 - **CP-Q4 (provisional).** Select several centers and rotate them. Use the
-  normal Item action-center behavior for the eventual drag pending a measurement
-  of whether the default rotates the centers individually or as a group.
-- **CP-51 (provisional).** After editing a pivot on a rotated item, save and
-  reopen through LXO. The explicit commands use the existing native rig pivot.
-  LXO round-trip support for the manual workflow is pending #844.
+  normal Item action-center behavior pending a measurement of whether the
+  default rotates the centers individually or as a group.
+- **CP-51 (provisional).** Operandi round-trips edited pivots through LXO via
+  optional metadata. The reference file representation still needs confirmation.
 
 ## Loop band growth and Symmetry in command history (#891, 2026-12-08, provisional)
 

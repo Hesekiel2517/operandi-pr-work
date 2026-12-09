@@ -59,7 +59,7 @@ impl Modes {
             Mode::Vertex => 1,
             Mode::Edge => 2,
             Mode::Polygon => 4,
-            Mode::Item => 8,
+            Mode::Item | Mode::Center | Mode::Pivot => 8,
         };
         self.0 & bit != 0
     }

@@ -234,7 +234,7 @@ impl PivotRequest<'_> {
     /// each in its own space, MAM-Q09).
     pub fn mesh_symmetry(&self) -> Option<Symmetry> {
         self.symmetry.axis?;
-        if self.scene.selection.mode == Mode::Item
+        if self.scene.selection.mode.is_item_selection()
             || self.scene.component_transform_meshes().is_some()
         {
             return None;
@@ -376,7 +376,7 @@ impl PivotRequest<'_> {
                 .copied(),
             Mode::Edge => Some(selection.edges.last()?.0),
             Mode::Vertex => selection.vertices.last().copied(),
-            Mode::Item => None,
+            Mode::Item | Mode::Center | Mode::Pivot => None,
         }
     }
 
@@ -424,7 +424,7 @@ impl PivotRequest<'_> {
             items: Vec::new(),
             item_targets: Vec::new(),
         };
-        if scene.selection.mode == Mode::Item {
+        if scene.selection.mode.is_item_selection() {
             // The "points" are the selected items' pivots; Symmetry never
             // applies.
             resolved.item_targets = self.item_targets()?;

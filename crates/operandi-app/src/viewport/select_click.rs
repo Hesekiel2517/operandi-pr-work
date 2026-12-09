@@ -302,7 +302,7 @@ impl Operandi {
                             _ => st.faces.len(),
                         })
                 }
-                Mode::Item => usize::from(s.item.is_some()),
+                Mode::Item | Mode::Center | Mode::Pivot => usize::from(s.item.is_some()),
             },
             s.mode
         );

@@ -1013,7 +1013,7 @@ fn export_lxo(path: &Path, scene: &Scene) -> Result<ExportReport> {
         notes.push(format!("{skipped} Backdrop(s) not exported"));
     }
     let scene = &model;
-    let data = crate::lxo::export::write(scene, &mut notes)?;
+    let data = crate::lxo::center_pivot::write(scene, &mut notes)?;
     write_atomic(path, &data)?;
     Ok(ExportReport {
         items: scene

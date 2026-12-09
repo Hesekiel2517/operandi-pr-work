@@ -129,6 +129,19 @@ and their Rotation counterparts available for binding (UIC-162).
 | item.transform | no counterpart | Operandi-only (registry-2), typed and MCP; on the live item tool's Texture Locator it takes transform.channel's in-tool route | item, translation, rotation, scale |
 | MCP only: select.symmetrical | same | already matches | – |
 
+## Center and Pivot editing (#844)
+
+The supplied name map covers `item.drop` for Match Position and Match Rotation. In Center and Pivot modes those actions use the selected frames. The map has no IDs for the frame modes, bounding-box commands or Set dialogs.
+
+| Command | Arguments |
+| --- | --- |
+| `Center`, `Pivot` | Switch selection mode. |
+| `operandi.center.toBounds`, `operandi.pivot.toBounds` | `side` accepts center, top, bottom, left, right, front or back. |
+| `operandi.center.toPivot` | Move the center onto its pivot in Item mode. |
+| `operandi.transform.setPosition`, `operandi.transform.setRotation` | `mode` is local or world. `x`, `y` and `z` are metres or radians, respectively. |
+
+Center and Pivot modes also work with the Set to Work Plane commands above.
+
 ## Units (Jason, 2026-11-07: scripts use the map's units)
 
 Command and script arguments take the map's units; panels keep showing %

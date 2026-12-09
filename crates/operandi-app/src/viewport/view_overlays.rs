@@ -236,7 +236,7 @@ impl Operandi {
             let selection = &display_scene.selection;
             let count = match selection.mode {
                 Mode::Vertex | Mode::Edge | Mode::Polygon => selection.component_count(),
-                Mode::Item => usize::from(selection.item.is_some()),
+                Mode::Item | Mode::Center | Mode::Pivot => usize::from(selection.item.is_some()),
             };
             painter.text(
                 r.left_top() + vec2(10., 28. + viewport_buttons::HEADER_CLEARANCE),
@@ -486,6 +486,7 @@ impl Operandi {
         r: Rect,
     ) {
         self.draw_stack_ghost(painter, r);
+        self.draw_item_frame_markers(painter, r, response.hover_pos());
         self.draw_tool_hint_line(painter, r);
         self.draw_falloff(painter, r);
         self.draw_meshop_handles(painter, r);

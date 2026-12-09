@@ -4,6 +4,7 @@ use super::*;
 
 mod animation;
 mod app_history;
+mod center_pivot;
 mod curves;
 mod edges_vertices;
 mod files;
@@ -112,6 +113,7 @@ const SECTIONS: &[&[Entry]] = &[
     rigs::COMMANDS,
     graph_editor::COMMANDS,
     item_transforms::COMMANDS,
+    center_pivot::COMMANDS,
     workplane_match::COMMANDS,
     nodes::COMMANDS,
     presets_layouts::COMMANDS,

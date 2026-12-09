@@ -148,7 +148,7 @@ pub fn star_tool(name: &str, mode: Mode) -> std::result::Result<Option<&'static 
         Mode::Vertex => 0,
         Mode::Edge => 1,
         Mode::Polygon => 2,
-        Mode::Item => 3,
+        Mode::Item | Mode::Center | Mode::Pivot => 3,
     };
     variants[slot]
         .map(Some)

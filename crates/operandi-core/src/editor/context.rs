@@ -357,7 +357,7 @@ impl Editor {
     ) -> Result<crate::ActionFrame> {
         // Parent and Pivot centres come from the item hierarchy (ACS
         // table), before the world transform is baked in below.
-        if scene.selection.mode != Mode::Item
+        if !scene.selection.mode.is_item_selection()
             && let Some(frame) = crate::pivot_service::item_pivot_frame(context, scene)
         {
             return frame;
@@ -366,7 +366,10 @@ impl Editor {
         // (`item_pivots.rs`); every component tool resolves its frame
         // against world-space positions.
         let transform = tool.transforms_items();
-        if scene.selection.mode == Mode::Item && tool != Tool::Extrude && !tool.is_smooth_shift() {
+        if scene.selection.mode.is_item_selection()
+            && tool != Tool::Extrude
+            && !tool.is_smooth_shift()
+        {
             // The handle sits where rigged items show (RG-01), not at
             // their own unconstrained place.
             let rigged = (!scene.animation.rig.pieces.is_empty())

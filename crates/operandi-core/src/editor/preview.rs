@@ -43,7 +43,7 @@ impl Editor {
         let p = &live.params;
         if !p.slip_uvs
             || p.uv.is_some()
-            || self.scene.selection.mode == Mode::Item
+            || self.scene.selection.mode.is_item_selection()
             || !crate::transforms::transform_options::slips_uvs(live.tool)
         {
             return;

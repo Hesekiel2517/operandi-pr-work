@@ -726,6 +726,7 @@ pub enum Command {
     /// nothing is selected (SP-05).
     SetPart(crate::PartAssignment),
     SetPosition(crate::PositionAssignment),
+    EditCenterPivot(crate::scene_items::center_pivot_edit::Edit),
     /// One Absolute Scaling button press (absolute_scaling.rs).
     AbsoluteScale(crate::AbsoluteScale),
     SetMaterial(crate::MaterialAssignment),
