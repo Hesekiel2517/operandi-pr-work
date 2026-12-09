@@ -2450,7 +2450,7 @@ impl ViewportGpu {
             self.cull_patches(world, &mut encoder);
         }
         let size = self.targets[&view].size;
-        let refract = self.refraction(world, size);
+        let refract = !cycles_colour && self.refraction(world, size);
         // Item mode's silhouette (UIC-316): the view's mask, made the
         // first time it outlines something, and this frame's colours.
         let outlining =
@@ -2480,22 +2480,21 @@ impl ViewportGpu {
             self.draw_colour_and_grid(&mut pass, &under, grid_after_solids);
             if let Some(world) = world {
                 self.bind_world_fills(&mut pass, view);
-                self.draw_overrides(&mut pass, world, view);
-                // Viewport transparency (VT-01..05): see-through polygons
-                // after every solid one, the farthest item first and each
-                // item's far side before its near side; each side dims and
-                // tints what is behind it, then adds its own light. No
-                // depth is written, so what lies behind keeps its wire and
-                // selection (drawn in the next pass).
-                if refract {
-                    // End the pass (resolving it), keep the picture so far,
-                    // and go on drawing over it.
-                    drop(pass);
-                    pass = self.see_through_pass(&mut encoder, target, size, &views);
-                    pass.set_bind_group(0, &self.cameras[&view].1, &[]);
-                    pass.set_bind_group(2, &self.scene_group, &[]);
+                // UIC-170: Cycles supplies surface colour, including transparency.
+                if !cycles_colour {
+                    self.draw_overrides(&mut pass, world, view);
+                    // Viewport transparency (VT-01..05): draw glass back to
+                    // front without writing depth, so it keeps the wire
+                    // and selection behind it visible in the next pass.
+                    if refract {
+                        // Resolve and keep the opaque picture for refraction.
+                        drop(pass);
+                        pass = self.see_through_pass(&mut encoder, target, size, &views);
+                        pass.set_bind_group(0, &self.cameras[&view].1, &[]);
+                        pass.set_bind_group(2, &self.scene_group, &[]);
+                    }
+                    self.draw_glass(&mut pass, world, view);
                 }
-                self.draw_glass(&mut pass, world, view);
                 self.draw_overlay_fill(&mut pass, world, view, &overlay_fill_buffer);
             }
         }

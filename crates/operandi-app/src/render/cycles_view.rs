@@ -255,7 +255,7 @@ impl CyclesView {
             // Transparent colour reveals the regular viewport background.
             background: ViewportPicture {
                 pixel_size: 1,
-                hide_overlays: false,
+                hide_overlays: true,
                 key: 0,
                 width: 1,
                 height: 1,
@@ -465,9 +465,13 @@ impl CyclesView {
     }
 
     fn hide_overlays(&self) -> bool {
-        // Hold them off throughout a gesture to avoid flicker between deliveries.
-        // A late navigation frame may also outlive the settle timer.
-        self.picture.is_some() && (self.motion || !self.picture_current)
+        // Raster depth is at the current pose and full resolution. The
+        // enlarged colour blocks can still cross its silhouette after settle.
+        self.picture
+            .as_ref()
+            .map_or(self.cover && self.preview.error.is_none(), |frame| {
+                self.motion || !self.picture_current || frame.pixel_size != 1
+            })
     }
 
     fn displayed_picture(&self) -> Option<ViewportPicture> {
@@ -499,11 +503,13 @@ fn perspective(camera: &Camera) -> Option<operandi_cycles::View> {
 }
 
 fn cycles_raster_look(look: &mut crate::gpu::Look) {
-    // Preserve the effective fade before switching a wire-only look to a
-    // depth-writing style. The wire pass reads the same overlay and opacity.
-    look.fade_small_wire = look.fades_small_wire();
-    look.style = crate::view_display::Style::Solid;
-    look.transparency = Default::default();
+    // Cycles adds a surface even in a wire-only view. Shaded looks already
+    // describe the normal occluders, including displacement and transparency.
+    use crate::view_display::Style;
+    if look.style == Style::Wireframe {
+        look.fade_small_wire = false;
+        look.style = Style::Solid;
+    }
 }
 
 impl Operandi {
@@ -727,14 +733,15 @@ mod tests {
     }
 
     #[test]
-    fn cycles_view_keeps_mesh_wire_settings() {
-        use crate::view_display::{Overlay, Style};
+    fn cycles_view_keeps_shaded_depth_and_mesh_wire_settings() {
+        use crate::view_display::{Overlay, Style, TransparencyMode};
         let mut app = app();
         app.display.settings.active.overlay = Overlay::None;
         app.display.settings.inactive.style = Style::Advanced;
         app.display.settings.inactive.overlay = Overlay::Colored;
         app.display.settings.inactive.opacity = 40;
         app.display.settings.inactive.wire_color = Some([15, 80, 180]);
+        app.display.settings.inactive.transparency.mode = TransparencyMode::Ghost;
         for mode in [operandi_core::Mode::Polygon, operandi_core::Mode::Item] {
             let looks = crate::gpu::Look::pair(&app.display, mode).map(|mut look| {
                 look.fade_small_wire = true;
@@ -748,6 +755,8 @@ mod tests {
                 assert_eq!(cycles.plain_wire, normal.plain_wire);
                 assert_eq!(cycles.colored, normal.colored);
                 assert_eq!(cycles.fades_small_wire(), normal.fades_small_wire());
+                assert_eq!(cycles.style, normal.style);
+                assert_eq!(cycles.transparency, normal.transparency);
             }
         }
     }
@@ -993,13 +1002,16 @@ mod tests {
         cycles.update_request(request.clone(), settled);
         assert_eq!(cycles.ready(settled, &ctx), Some((request, false)));
         assert_eq!(cycles.displayed_picture().unwrap().key, key);
-        assert!(!cycles.displayed_picture().unwrap().hide_overlays);
+        assert!(cycles.displayed_picture().unwrap().hide_overlays);
         let mut coarser = flat_image();
         coarser.width = 1;
         coarser.height = 1;
         coarser.rgba.truncate(4);
         assert!(cycles.preview.test_picture_sender()(coarser));
         assert_eq!(cycles.take_picture(&ctx, settled).unwrap().key, key);
+        assert!(cycles.preview.test_picture_sender()(flat_image()));
+        cycles.take_picture(&ctx, settled);
+        assert!(!cycles.displayed_picture().unwrap().hide_overlays);
     }
 
     #[test]
@@ -1246,6 +1258,78 @@ mod tests {
             let y = pixel as u32 / size[0];
             assert_eq!(*value, colour(x / d, y / d), "viewport pixel ({x}, {y})");
         }
+    }
+
+    #[test]
+    fn cycles_view_grid_matches_shaded_occlusion() {
+        let Some(gpu) = crate::performance_tests::headless_gpu() else {
+            eprintln!("Skipped grid readback: no graphics adapter");
+            return;
+        };
+        let mut app = app();
+        let ctx = egui::Context::default();
+        let size = vec2(800., 600.);
+        app.viewport_gpu = Some(crate::gpu::ViewportGpu::new(gpu));
+        app.camera.yaw = 0.3;
+        app.camera.pitch = 0.6;
+        app.camera.distance = 6.;
+        app.display.settings.active.style = crate::view_display::Style::Solid;
+        app.display.settings.inactive.style = crate::view_display::Style::Solid;
+        app.display.settings.active.overlay = crate::view_display::Overlay::None;
+        app.display.settings.inactive.overlay = crate::view_display::Overlay::None;
+        app.display.settings.drawing.grid = false;
+        app.display.settings.drawing.faded_grid = false;
+        let capture = |app: &mut Operandi| {
+            draw(app, &ctx, size, vec![]);
+            app.viewport_gpu
+                .as_ref()
+                .unwrap()
+                .read_view(app.active_view)
+                .unwrap()
+                .1
+        };
+        let shaded = capture(&mut app);
+        app.display.settings.drawing.grid = true;
+        let shaded_grid = capture(&mut app);
+
+        enable_test_view(&mut app);
+        draw(&mut app, &ctx, size, vec![]);
+        let cycles = app.storm_views.cycles.as_mut().unwrap();
+        cycles.started = true;
+        assert!(cycles.preview.test_picture_sender()(flat_image()));
+        let cycles_grid = capture(&mut app);
+        app.display.settings.drawing.grid = false;
+        let cycles = capture(&mut app);
+        assert!(cycles.as_chunks::<4>().0.contains(&[0, 255, 0, 255]));
+
+        let mut hidden = 0;
+        let mut visible = 0;
+        for ((shaded, shaded_grid), (cycles, cycles_grid)) in shaded
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(shaded_grid.as_chunks::<4>().0)
+            .zip(
+                cycles
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .zip(cycles_grid.as_chunks::<4>().0),
+            )
+        {
+            if shaded[3] != 255 {
+                continue;
+            }
+            let changed =
+                |a: &[u8; 4], b: &[u8; 4]| a.iter().zip(b).any(|(a, b)| a.abs_diff(*b) > 2);
+            if shaded == shaded_grid {
+                assert!(!changed(cycles, cycles_grid), "grid behind the box");
+                hidden += 1;
+            } else if changed(shaded, shaded_grid) && changed(cycles, cycles_grid) {
+                visible += 1;
+            }
+        }
+        assert!(hidden > 0 && visible > 0, "grid crosses the box");
     }
 
     #[test]
