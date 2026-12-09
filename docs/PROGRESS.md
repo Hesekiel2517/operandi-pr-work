@@ -5494,3 +5494,6 @@ Provisional material, lighting and overlay choices are recorded under
 ## 2026-12-09 — Label Offset arrows drag again (branch label-offset-arrows)
 
 - #948: in an item's Display tab, a drag on the Label Offset X / Y arrows now moves the label by the whole drag (one undo step), as other number fields do (UIC-53). Before, each frame restarted from the stored offset, so a drag ended where it began. No guide change: the arrows already work as the guide describes.
+## 2026-12-09 — Camera view shows the camera's roll (branch camera-view-roll)
+
+- #943: Camera view (and Light view) now takes the item's roll, its turn about its own aim, as the Preview and the render do. Before, the view always stood upright, and navigating in Camera view wrote the camera back without its roll. Guide: interface/window.md.
