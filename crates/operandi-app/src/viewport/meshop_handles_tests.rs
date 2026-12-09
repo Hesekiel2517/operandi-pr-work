@@ -425,3 +425,51 @@ fn falloff_regression_mesh_stack_axis_press_wins_over_geometry() {
     a.run(Command::Undo);
     assert_eq!(layers(&a, falloff), before);
 }
+
+/// FLS-06/07: on a moved, turned and non-uniformly scaled mesh item the
+/// op's falloff handles sit where the item carries them, and a drag moves
+/// the handle in the world exactly as on an item left at the origin (the
+/// world drag goes back into the item's space before it's stored).
+#[test]
+fn an_ops_falloff_handles_follow_a_moved_item_and_drag_in_world() {
+    let start = DVec3::new(0., 0.75, 0.);
+    let dragged = |moved: bool| {
+        let (mut a, f) = falloff_step();
+        let (r, _) = a.selected_primitive_op().unwrap();
+        set_layers(
+            &mut a,
+            f,
+            serde_json::json!({"first": {"Linear": {"start": [0., 0.75, 0.], "end": [0., -0.75, 0.]}}}),
+        );
+        if moved {
+            let t = &mut a.editor.scene.item_mut(r.item).unwrap().transform;
+            t.translation = DVec3::new(0.5, 0., -0.25);
+            t.rotation = DVec3::new(0., std::f64::consts::FRAC_PI_4, 0.);
+            t.scale = DVec3::new(2., 1., 0.5);
+        }
+        let world = a.editor.scene.world_matrix(r.item).unwrap();
+        let rr = rect();
+        let at = |a: &Operandi| {
+            a.meshop_handles(rr)
+                .into_iter()
+                .find(|(_, h)| *h == OpHandle::Falloff(FalloffHandle::Point(0)))
+                .expect("the Start handle")
+                .0
+        };
+        let before = at(&a);
+        assert!(before.distance(world.transform_point3(start)) < 1e-9);
+        let q = a.camera.project(before, rr).unwrap().0;
+        let grab = crate::viewport::meshop_handles::OpGrab {
+            op: r,
+            handle: OpHandle::Falloff(FalloffHandle::Point(0)),
+            start: op_values(&a),
+            gesture: crate::colour_field::next_gesture(),
+            falloff: a.op_falloff(r),
+        };
+        a.drag_meshop_handle(&grab, q, q + vec2(40., -25.), rr);
+        at(&a) - before
+    };
+    let plain = dragged(false);
+    assert!(plain.length() > 1e-3, "the drag moved the handle");
+    assert!(dragged(true).distance(plain) < 1e-9);
+}
