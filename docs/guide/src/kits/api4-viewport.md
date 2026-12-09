@@ -5,7 +5,7 @@ The Loom recording exercises the viewport's face picking and overlay drawing
 with a saved tool reply. Run it from a source checkout.
 
 ```sh
-scripts/check-fast.sh loom_
+cargo test --locked --workspace -- loom_
 ```
 
 The test creates two blocks and sends a viewport press to the adapter. Operandi
