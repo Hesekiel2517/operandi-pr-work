@@ -68,14 +68,19 @@ fn converged(cycles: &CyclesView) -> bool {
 }
 
 fn navigation_frame(app: &mut Operandi, ctx: &egui::Context, divider: u32) -> Duration {
-    app.storm_views.cycles.as_mut().unwrap().divider = divider;
+    app.render_preferences.cycles_viewport.quality.navigation = match divider {
+        2 => Navigation::Half,
+        4 => Navigation::Quarter,
+        8 => Navigation::Eighth,
+        16 => Navigation::Sixteenth,
+        _ => unreachable!(),
+    };
     app.camera.yaw += ORBIT_STEP;
     wait_for_frame(app, ctx, |cycles| {
         cycles.picture_current
-            && cycles
-                .picture
-                .as_ref()
-                .is_some_and(|picture| [picture.width, picture.height] == SIZE.map(|n| n / divider))
+            && cycles.picture.as_ref().is_some_and(|picture| {
+                [picture.width, picture.height] == SIZE.map(|n| n.div_ceil(divider))
+            })
     })
 }
 

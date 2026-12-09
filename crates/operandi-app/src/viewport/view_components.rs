@@ -35,6 +35,9 @@ pub(super) struct ComponentOverlay<'a> {
 impl Operandi {
     /// Every shown active mesh's points and edges (multi_active.rs).
     pub(super) fn draw_component_overlays(&self, frame: &ComponentOverlay) {
+        if self.cycles_hides_overlays() {
+            return;
+        }
         let ComponentOverlay {
             r,
             display_scene,

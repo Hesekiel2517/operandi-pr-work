@@ -14,14 +14,16 @@ The first picture is coarse. It sharpens as Cycles gathers samples. Mesh
 wire uses the **Active Meshes** and **Inactive Meshes** settings in
 **Viewport Properties**, including wire colours and opacity. The view
 also follows **Show Wireframe in Item Mode** and **Fade Wireframe on Small
-Polygons**. Selection outlines, tool handles and readouts remain available
-over the picture.
+Polygons**. Selection outlines and tool handles appear over the settled picture.
 
-As you move the view, Cycles traces a fresh picture with larger pixels.
-With **Navigation Resolution** set to **Auto**, pixel size adjusts to how
-quickly Cycles can render. The viewport keeps showing the last rendered
-picture while Cycles finishes the next one. When you stop, the picture
-sharpens at full resolution and uses your **Denoise** setting again.
+When you orbit, pan or zoom, Cycles keeps the last picture visible while it
+renders the latest view with one sample per block. **Auto** starts with
+32-pixel blocks and adjusts to the time each picture takes to arrive. On a
+slow frame it can use blocks up to 64 pixels across.
+
+Wire, grid and tool handles hide during navigation. They return when the view
+settles and the picture matches the camera. Cycles then refines the image at
+full resolution with your **Denoise** setting.
 
 Quick edits can also update live. During edits that take longer to prepare,
 the view uses regular shading and resumes Cycles when the edit settles.

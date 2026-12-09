@@ -443,6 +443,8 @@ impl Operandi {
             v.last_activity = now;
             v.picture = Some(ViewportPicture {
                 key: frame.sequence,
+                pixel_size: 1,
+                hide_overlays: false,
                 width: frame.width,
                 height: frame.height,
                 rgba: Arc::new(frame.rgba),

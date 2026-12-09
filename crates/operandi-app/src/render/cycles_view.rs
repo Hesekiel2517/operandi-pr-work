@@ -26,32 +26,58 @@ const STATUS_INSET: f32 = 10.;
 const STATUS_FONT_SIZE: f32 = 12.;
 // Match the largest viewport texture the graphics path allocates.
 const MAX_RENDER_SIZE: u32 = 8192;
-// Powers of two keep big pixels inexpensive to upload and give the renderer
-// room to trade image detail for latency on both fast and slow devices.
-const INITIAL_DIVIDER: u32 = 4;
+// Start an orbit coarse enough to deliver its first pose quickly.
+const INITIAL_DIVIDER: u32 = 32;
 const FINEST_DIVIDER: u32 = 2;
-const COARSEST_DIVIDER: u32 = 16;
-const SLOW_FRAME: Duration = Duration::from_millis(60);
+const COARSEST_DIVIDER: u32 = 64;
+// Target 30–60 Hz. Leave room above a 16.7 ms refresh to add detail on
+// fast cards, and allow the fractional millisecond in a 30 Hz refresh.
+const TARGET_FRAME: Duration = Duration::from_millis(24);
+const SLOW_FRAME: Duration = Duration::from_millis(34);
 const FAST_FRAME: Duration = Duration::from_millis(20);
 // Only try a live edit when the preceding export fits the motion budget.
-const LIVE_EXPORT_BUDGET: Duration = FAST_FRAME;
+const LIVE_EXPORT_BUDGET: Duration = Duration::from_millis(20);
 // Cancellation is asynchronous. Check again soon if Cycles is still stopping.
 const CANCEL_POLL: Duration = Duration::from_millis(4);
 
 fn navigation_divider(divider: u32, elapsed: Duration) -> u32 {
-    if elapsed > SLOW_FRAME {
-        (divider * 2).min(COARSEST_DIVIDER)
-    } else if elapsed < FAST_FRAME {
-        (divider / 2).max(FINEST_DIVIDER)
-    } else {
-        divider
+    if (FAST_FRAME..=SLOW_FRAME).contains(&elapsed) {
+        return divider;
     }
+    // Cost scales with the number of traced pixels. Both axes change, so
+    // use the square root and an integer block size to avoid oscillating
+    // between two power-of-two sizes on either side of the budget.
+    let ratio = (elapsed.as_secs_f64() / TARGET_FRAME.as_secs_f64()).sqrt();
+    let next = f64::from(divider) * ratio;
+    let next = if elapsed > SLOW_FRAME {
+        next.ceil()
+    } else {
+        next.floor()
+    };
+    (next as u32).clamp(FINEST_DIVIDER, COARSEST_DIVIDER)
+}
+
+// Render complete square blocks. Extend the frustum to the right and bottom
+// so cropping the partial edge blocks leaves the visible camera rays in place.
+fn block_request(mut request: Request, divider: u32) -> Request {
+    let [width, height] = [request.width, request.height];
+    request.width = width.div_ceil(divider);
+    request.height = height.div_ceil(divider);
+    let padded_width = f64::from(request.width * divider);
+    let padded_height = f64::from(request.height * divider);
+    let x = f64::from(width) / padded_width;
+    let y = f64::from(height) / padded_height;
+    request.view.half_height_tan /= y;
+    request.view.shift = [
+        request.view.shift[0] * x + (1. - x),
+        request.view.shift[1] * y - (1. - y),
+    ];
+    request
 }
 
 // UIC-170: trade sampling and resolution for latency with the same lighting.
-fn navigation_request(mut request: Request, divider: u32) -> Request {
-    request.width = (request.width / divider).max(1);
-    request.height = (request.height / divider).max(1);
+fn navigation_request(request: Request, divider: u32) -> Request {
+    let mut request = block_request(request, divider);
     request.samples = 1;
     request.threshold = 0.;
     request.denoise = false;
@@ -70,13 +96,14 @@ impl ViewRequest {
         self.preview.scene_serial == next.preview.scene_serial
             && self.preview.width == next.preview.width
             && self.preview.height == next.preview.height
-            // Other projection types suspend Cycles before making a request.
-            && self.preview.view.half_height_tan == next.preview.view.half_height_tan
     }
 
     fn settings(&self, scene: &Scene, coarse: bool) -> operandi_cycles::Settings {
         let mut settings = if coarse {
-            self.preview.coarse(scene)
+            let mut coarse = block_request(self.preview.clone(), preview::COARSE_DIVIDER);
+            coarse.samples = 1;
+            coarse.threshold = 0.;
+            coarse.settings(scene)
         } else {
             self.preview.settings(scene)
         };
@@ -195,6 +222,7 @@ pub(crate) struct CyclesView {
     cover: bool,
     divider: u32,
     motion_start: Option<Instant>,
+    job_pixel_size: u32,
     picture: Option<ViewportPicture>,
     picture_current: bool,
     next_key: u64,
@@ -219,12 +247,15 @@ impl CyclesView {
             cover: false,
             divider: INITIAL_DIVIDER,
             motion_start: None,
+            job_pixel_size: 1,
             picture: None,
             picture_current: false,
             next_key: 0,
             // Replace raster fill while waiting for the current camera.
             // Transparent colour reveals the regular viewport background.
             background: ViewportPicture {
+                pixel_size: 1,
+                hide_overlays: false,
                 key: 0,
                 width: 1,
                 height: 1,
@@ -294,6 +325,9 @@ impl CyclesView {
             if !compatible {
                 self.picture = None;
             }
+            if moving && !self.motion {
+                self.divider = INITIAL_DIVIDER;
+            }
             self.motion = moving;
             self.cover = moving;
         }
@@ -303,8 +337,8 @@ impl CyclesView {
     }
 
     fn ready(&mut self, now: Instant, ctx: &egui::Context) -> Option<(ViewRequest, bool)> {
-        let (_, since) = self.wanted.as_ref()?;
-        let remaining = SETTLE.saturating_sub(now.duration_since(*since));
+        let pose_time = self.wanted.as_ref()?.1;
+        let remaining = SETTLE.saturating_sub(now.duration_since(pose_time));
         if !remaining.is_zero() {
             ctx.request_repaint_after(remaining);
         }
@@ -332,10 +366,13 @@ impl CyclesView {
         }
         self.started = true;
         let mut request = self.wanted.as_ref()?.0.clone();
+        self.job_pixel_size = 1;
         if self.motion {
             let divider = request.quality.navigation.divider(self.divider);
+            self.job_pixel_size = divider;
             request.preview = navigation_request(request.preview, divider);
-            self.motion_start = Some(now);
+            // Include time spent waiting for the preceding worker to yield.
+            self.motion_start = Some(pose_time);
         }
         Some((request, self.motion))
     }
@@ -405,6 +442,12 @@ impl CyclesView {
             self.next_key += 1;
             self.picture_current = self.started;
             self.picture = Some(ViewportPicture {
+                pixel_size: if picture.coarse {
+                    preview::COARSE_DIVIDER
+                } else {
+                    self.job_pixel_size
+                },
+                hide_overlays: false,
                 key: self.next_key,
                 width: picture.width,
                 height: picture.height,
@@ -421,10 +464,19 @@ impl CyclesView {
         self.picture.clone()
     }
 
+    fn hide_overlays(&self) -> bool {
+        // Hold them off throughout a gesture to avoid flicker between deliveries.
+        // A late navigation frame may also outlive the settle timer.
+        self.picture.is_some() && (self.motion || !self.picture_current)
+    }
+
     fn displayed_picture(&self) -> Option<ViewportPicture> {
-        self.picture.clone().or_else(|| {
+        if let Some(mut frame) = self.picture.clone() {
+            frame.hide_overlays = self.hide_overlays();
+            Some(frame)
+        } else {
             (self.cover && self.preview.error.is_none()).then(|| self.background.clone())
-        })
+        }
     }
 }
 
@@ -455,6 +507,13 @@ fn cycles_raster_look(look: &mut crate::gpu::Look) {
 }
 
 impl Operandi {
+    pub(crate) fn cycles_hides_overlays(&self) -> bool {
+        self.storm_views
+            .cycles
+            .as_ref()
+            .is_some_and(|cycles| cycles.view == self.drawing_view && cycles.hide_overlays())
+    }
+
     pub(crate) fn cycles_on(&self, view: u32) -> bool {
         self.storm_views
             .cycles
@@ -723,13 +782,23 @@ mod tests {
 
     #[test]
     fn cycles_view_adapts_navigation_resolution_to_frame_time() {
-        assert_eq!(navigation_divider(4, Duration::from_millis(19)), 2);
-        assert_eq!(navigation_divider(2, Duration::from_millis(19)), 2);
-        assert_eq!(navigation_divider(4, FAST_FRAME), 4);
-        assert_eq!(navigation_divider(4, SLOW_FRAME), 4);
-        assert_eq!(navigation_divider(4, Duration::from_millis(61)), 8);
-        assert_eq!(navigation_divider(8, Duration::from_millis(61)), 16);
-        assert_eq!(navigation_divider(16, Duration::from_millis(61)), 16);
+        assert_eq!(navigation_divider(4, Duration::from_millis(12)), 2);
+        assert_eq!(navigation_divider(2, Duration::from_millis(12)), 2);
+        assert!(navigation_divider(32, Duration::from_micros(16_667)) < 32);
+        for millis in [20, 24, 33] {
+            assert_eq!(navigation_divider(8, Duration::from_millis(millis)), 8);
+        }
+        assert_eq!(navigation_divider(16, Duration::from_millis(96)), 32);
+        assert_eq!(navigation_divider(32, Duration::from_millis(96)), 64);
+        assert_eq!(navigation_divider(64, Duration::from_millis(80)), 64);
+
+        // A scene with 4 ms fixed cost and a variable cost per traced pixel.
+        let delivered = |d: u32| Duration::from_secs_f64(0.004 + 1. / f64::from(d * d));
+        let mut d = INITIAL_DIVIDER;
+        for _ in 0..5 {
+            d = navigation_divider(d, delivered(d));
+        }
+        assert!((FAST_FRAME..=SLOW_FRAME).contains(&delivered(d)));
     }
 
     #[test]
@@ -758,6 +827,7 @@ mod tests {
             .cycles_frame(&ctx, view, PIXELS)
             .expect("Cycles colour layer");
         assert_eq!(frame.key, delivered);
+        assert!(frame.hide_overlays && app.cycles_hides_overlays());
         assert_ne!(requested(&app).preview.view, old.preview.view);
         assert!(app.cycles_on(view));
         assert!(control.cancelled());
@@ -797,14 +867,19 @@ mod tests {
             cycles.update_request(request.clone(), now);
             cycles.take_picture(&ctx, now);
             if frame >= 3 {
-                assert_eq!(cycles.displayed_picture().unwrap().key, deliveries);
+                let held = cycles.displayed_picture().unwrap();
+                assert_eq!(held.key, deliveries);
+                assert!(
+                    held.hide_overlays,
+                    "40 ms worker delivered an obsolete orbit pose"
+                );
             }
             // Mirror the real worker slot while the simulated job is busy.
             if job.is_none()
                 && let Some((next, motion)) = cycles.ready(now, &ctx)
             {
                 assert!(motion);
-                assert_eq!(next.preview.view, request.preview.view);
+                assert_eq!(next.preview.view.position, request.preview.view.position);
                 job = Some((now + render_time, cycles.preview.test_picture_sender()));
             }
         }
@@ -833,7 +908,7 @@ mod tests {
         cycles.update_request(request.clone(), slow);
         let (coarsest, motion) = cycles.ready(slow, &ctx).unwrap();
         assert!(motion);
-        assert_eq!(coarsest.preview.width, PIXELS[0] / COARSEST_DIVIDER);
+        assert_eq!(coarsest.preview.width, PIXELS[0].div_ceil(COARSEST_DIVIDER));
         let send = cycles.preview.test_picture_sender();
         let later = slow + Duration::from_millis(300);
         request.preview.view.position.x += 1.;
@@ -853,19 +928,22 @@ mod tests {
         assert_eq!(second.width, 1);
         assert_eq!(cycles.divider, COARSEST_DIVIDER);
         assert_eq!(cycles.ready(settled, &ctx), Some((request, false)));
+        assert!(cycles.displayed_picture().unwrap().hide_overlays);
+        assert!(cycles.preview.test_picture_sender()(flat_image()));
+        cycles.take_picture(&ctx, settled);
+        assert!(!cycles.displayed_picture().unwrap().hide_overlays);
     }
 
     #[test]
-    fn cycles_view_scene_size_and_projection_changes_discard_navigation_pictures() {
+    fn cycles_view_scene_and_size_changes_discard_navigation_pictures() {
         let mut app = app();
         let ctx = egui::Context::default();
         enable_test_view(&mut app);
         app.cycles_frame(&ctx, app.active_view, PIXELS);
         let request = requested(&app);
-        let changes: [fn(&mut ViewRequest); 3] = [
+        let changes: [fn(&mut ViewRequest); 2] = [
             |request| request.preview.scene_serial += 1,
             |request| request.preview.width += 1,
-            |request| request.preview.view.half_height_tan *= 2.,
         ];
         for change in changes {
             let mut cycles = CyclesView::new(app.active_view);
@@ -898,12 +976,13 @@ mod tests {
         request.preview.view.position.x += 1.;
         let cycles = app.storm_views.cycles.as_mut().unwrap();
         let now = Instant::now();
+        cycles.divider = FINEST_DIVIDER; // Left over from a fast previous orbit.
         cycles.update_request(request.clone(), now);
         let (small, motion) = cycles.ready(now, &ctx).unwrap();
         assert!(motion);
         assert_eq!(
             [small.preview.width, small.preview.height],
-            PIXELS.map(|n| n / 4)
+            PIXELS.map(|n| n.div_ceil(32))
         );
         assert_eq!(small.preview.samples, 1);
         assert!(!small.preview.denoise);
@@ -914,12 +993,54 @@ mod tests {
         cycles.update_request(request.clone(), settled);
         assert_eq!(cycles.ready(settled, &ctx), Some((request, false)));
         assert_eq!(cycles.displayed_picture().unwrap().key, key);
+        assert!(!cycles.displayed_picture().unwrap().hide_overlays);
         let mut coarser = flat_image();
         coarser.width = 1;
         coarser.height = 1;
         coarser.rgba.truncate(4);
         assert!(cycles.preview.test_picture_sender()(coarser));
         assert_eq!(cycles.take_picture(&ctx, settled).unwrap().key, key);
+    }
+
+    #[test]
+    fn cycles_view_split_pane_starts_on_a_physical_pixel() {
+        let mut app = app();
+        app.split_view();
+        enable_test_view(&mut app);
+        let ctx = egui::Context::default();
+        ctx.data_mut(|data| data.insert_temp(egui::Id::new("simulation-scale"), 2_f32));
+        draw(&mut app, &ctx, vec2(981.375, 705.75), vec![]);
+        let rect = app.view_rects[&app.active_view];
+        assert!(rect.is_positive());
+        for point in [rect.left(), rect.top(), rect.right(), rect.bottom()] {
+            let physical = point * ctx.pixels_per_point();
+            assert_eq!(physical, physical.round());
+        }
+    }
+
+    #[test]
+    fn cycles_view_partial_blocks_preserve_the_camera_ray_at_every_pixel() {
+        let mut app = app();
+        enable_test_view(&mut app);
+        let [w, h] = [13_u32, 9_u32];
+        app.cycles_frame(&egui::Context::default(), app.active_view, [w, h]);
+        let original = requested(&app).preview;
+        let d = 4;
+        let low = navigation_request(original.clone(), d);
+        let aspect = f64::from(low.width) / f64::from(low.height);
+        let tan = original.view.half_height_tan;
+        for y in 0..h {
+            for x in 0..w {
+                // Follow the ray through this display pixel's centre onto
+                // the actual (padded and shifted) low-resolution camera film.
+                let ray_x = (2. * (f64::from(x) + 0.5) - f64::from(w)) * tan / f64::from(h);
+                let ray_y = (f64::from(h) - 2. * (f64::from(y) + 0.5)) * tan / f64::from(h);
+                let u = (1. + ray_x / (low.view.half_height_tan * aspect) - low.view.shift[0]) / 2.;
+                let v = (1. - ray_y / low.view.half_height_tan + low.view.shift[1]) / 2.;
+                assert_eq!((u * f64::from(low.width)) as u32, x / d);
+                assert_eq!((v * f64::from(low.height)) as u32, y / d);
+            }
+        }
     }
 
     #[test]
@@ -953,7 +1074,7 @@ mod tests {
         cycles.update_request(edit, now);
         let (small, motion) = cycles.ready(now, &ctx).unwrap();
         assert!(motion);
-        assert_eq!(small.preview.width, PIXELS[0] / INITIAL_DIVIDER);
+        assert_eq!(small.preview.width, PIXELS[0].div_ceil(INITIAL_DIVIDER));
     }
 
     #[test]
@@ -1081,6 +1202,49 @@ mod tests {
                 "Cycles viewport worker timed out"
             );
             std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    #[test]
+    fn cycles_view_gpu_upscales_blocks_and_hides_every_scene_layer_during_orbit() {
+        let Some(gpu) = crate::performance_tests::headless_gpu() else {
+            eprintln!("Skipped block readback: no graphics adapter");
+            return;
+        };
+        let mut app = app();
+        app.viewport_gpu = Some(crate::gpu::ViewportGpu::new(gpu));
+        enable_test_view(&mut app);
+        let ctx = egui::Context::default();
+        let window = vec2(813., 609.);
+        draw(&mut app, &ctx, window, vec![]);
+        let view = app.active_view;
+        let req = requested(&app).preview;
+        let size = [req.width, req.height];
+        let d = 32;
+        assert!(size.iter().any(|n| n % d != 0));
+        let [w, h] = size.map(|n| n.div_ceil(d));
+        let colour = |x: u32, y: u32| [x as u8, y as u8, 200, 255];
+        let rgba = (0..h)
+            .flat_map(|y| (0..w).flat_map(move |x| colour(x, y)))
+            .collect();
+        let cycles = app.storm_views.cycles.as_mut().unwrap();
+        cycles.picture = Some(ViewportPicture {
+            pixel_size: d,
+            width: w,
+            height: h,
+            key: 1,
+            rgba: Arc::new(rgba),
+            ..cycles.background.clone()
+        });
+        app.camera.yaw += 0.1;
+        draw(&mut app, &ctx, window, vec![]);
+        assert!(app.cycles_hides_overlays());
+        let (drawn, bytes) = app.viewport_gpu.as_ref().unwrap().read_view(view).unwrap();
+        assert_eq!(drawn, size);
+        for (pixel, value) in bytes.as_chunks::<4>().0.iter().enumerate() {
+            let x = pixel as u32 % size[0];
+            let y = pixel as u32 / size[0];
+            assert_eq!(*value, colour(x / d, y / d), "viewport pixel ({x}, {y})");
         }
     }
 

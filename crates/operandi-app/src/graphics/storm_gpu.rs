@@ -19,6 +19,10 @@ use std::sync::Arc;
 pub struct ViewportPicture {
     /// The picture's sequence number: a new one is uploaded.
     pub key: u64,
+    /// Physical pixels per Cycles texel, anchored at the viewport origin.
+    pub pixel_size: u32,
+    /// Display only the picture while the live camera is moving.
+    pub hide_overlays: bool,
     pub width: u32,
     pub height: u32,
     /// Premultiplied sRGB RGBA, top row first.
@@ -49,7 +53,9 @@ fn pixel(uv: vec2<f32>) -> vec2<i32> {
   return vec2<i32>(clamp(uv * size, vec2<f32>(0.0), size - 1.0));
 }
 @fragment fn fs_colour(in: Out) -> @location(0) vec4<f32> {
-  return textureLoad(colour_tex, pixel(in.uv), 0);
+  // Fragment positions are physical pixel centres in this view's own target.
+  let texel = vec2<u32>(in.pos.xy) / u32(p.mode.z);
+  return textureLoad(colour_tex, min(texel, textureDimensions(colour_tex) - 1u), 0);
 }
 struct Frag { @location(0) colour: vec4<f32>, @builtin(frag_depth) depth: f32 };
 @fragment fn fs(in: Out) -> Frag {
@@ -298,7 +304,7 @@ impl Renderer {
         let params: Vec<u8> = [
             if frame.perspective { 1f32 } else { 0. },
             frame.near_or_range.max(1e-9),
-            0.,
+            frame.pixel_size as f32,
             0.,
         ]
         .iter()

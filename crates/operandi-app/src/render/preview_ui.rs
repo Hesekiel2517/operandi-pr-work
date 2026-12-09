@@ -60,7 +60,7 @@ pub(super) struct Picture {
     pub(super) height: u32,
     pub(super) rgba: Vec<f32>,
     /// Coarse pixels are drawn as big squares (nearest filtering).
-    coarse: bool,
+    pub(super) coarse: bool,
 }
 
 /// Lock: what the picture keeps while locked.

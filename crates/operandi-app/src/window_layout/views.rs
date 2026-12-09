@@ -1304,8 +1304,18 @@ impl Operandi {
             self.activate_view(view);
         }
         self.drawing_view = view;
+        let mut pane = UiBuilder::new().id_salt(("view", view));
+        if self.cycles_on(view) {
+            use egui::emath::GuiRounding;
+            // A splitter can land between physical pixels. Anchor the final
+            // egui blit on the same pixel grid as the offscreen Cycles texture.
+            pane = pane.max_rect(
+                ui.available_rect_before_wrap()
+                    .round_to_pixels(ui.pixels_per_point()),
+            );
+        }
         if view == self.active_view {
-            ui.push_id(("view", view), |ui| {
+            ui.scope_builder(pane, |ui| {
                 if self.is_uv_view(view) {
                     self.uv_view_ui(ui, view, true);
                 } else {
@@ -1333,7 +1343,7 @@ impl Operandi {
                 .unwrap_or_else(|| self.new_view_display());
             let saved_display = std::mem::replace(&mut self.display, display);
             self.view_passive = true;
-            ui.push_id(("view", view), |ui| {
+            ui.scope_builder(pane, |ui| {
                 if self.is_uv_view(view) {
                     self.uv_view_ui(ui, view, false);
                 } else {

@@ -11,6 +11,7 @@ pub struct Vertex {
     pub color: Color32,
 }
 struct Target {
+    filter: wgpu::FilterMode,
     size: [u32; 2],
     color: wgpu::Texture,
     depth: wgpu::Texture,
@@ -2408,6 +2409,11 @@ impl ViewportGpu {
     ) -> TextureId {
         // A projected numeric tool preview replaces the resident scene.
         let picture = picture.filter(|frame| frame.depth.is_some() || world.is_some());
+        let (world, triangles, edges, grids) = if picture.is_some_and(|p| p.hide_overlays) {
+            (None, &[][..], &[][..], &[][..])
+        } else {
+            (world, triangles, edges, grids)
+        };
         let size = size.map(|x| x.clamp(1, 8192));
         // GitHub #510: nothing this view draws has changed since its last
         // picture (the pointer moved over another panel, say): show that
@@ -2430,34 +2436,9 @@ impl ViewportGpu {
         }
         let (overlay_fill_buffer, overlay_edge_buffer, xray_edge_buffer) =
             self.overlay_buffers(world);
-        self.ensure_target(view, size);
-        let grids: Vec<_> = grids
-            .iter()
-            .map(|g| self.grid.prepare(&self.state.device, g))
-            .collect();
-        let backdrops_camera = backdrops.camera;
         let cycles_colour = picture.is_some_and(|frame| frame.depth.is_none());
-        let backdrops = if cycles_colour {
-            None
-        } else {
-            self.backdrops
-                .prepare(&self.state.device, &self.state.queue, backdrops)
-        };
-        // HDRI stage 2: the environment picture behind everything.
-        let sky = sky.filter(|_| picture.is_none()).map(|s| {
-            self.sky
-                .prepare(&self.state.device, &self.state.queue, &backdrops_camera, s)
-        });
-        let picture = picture.map(|s| {
-            self.storm
-                .prepare(&self.state.device, &self.state.queue, view, s)
-        });
-        let under = UnderLayers {
-            grids,
-            backdrops,
-            sky,
-            picture,
-        };
+        self.ensure_target(view, size, cycles_colour);
+        let under = self.prepare_under_layers(view, grids, backdrops, sky, picture);
         let tb = self.snapshot_buffer(triangles);
         let eb = self.snapshot_buffer(edges);
         let mut encoder = self
@@ -2592,6 +2573,43 @@ struct UnderLayers {
 
 /// The steps of `draw`, in the order it runs them.
 impl ViewportGpu {
+    fn prepare_under_layers(
+        &mut self,
+        view: u32,
+        grids: &[crate::grid::PlaneGrid],
+        backdrops: &crate::backdrop_gpu::Frame,
+        sky: Option<&crate::environment_gpu::SkyDraw>,
+        picture: Option<&crate::storm_gpu::ViewportPicture>,
+    ) -> UnderLayers {
+        let cycles_colour = picture.is_some_and(|frame| frame.depth.is_none());
+        let grids: Vec<_> = grids
+            .iter()
+            .map(|g| self.grid.prepare(&self.state.device, g))
+            .collect();
+        let backdrops_camera = backdrops.camera;
+        let backdrops = if cycles_colour {
+            None
+        } else {
+            self.backdrops
+                .prepare(&self.state.device, &self.state.queue, backdrops)
+        };
+        // HDRI stage 2: the environment picture behind everything.
+        let sky = sky.filter(|_| picture.is_none()).map(|s| {
+            self.sky
+                .prepare(&self.state.device, &self.state.queue, &backdrops_camera, s)
+        });
+        let picture = picture.map(|s| {
+            self.storm
+                .prepare(&self.state.device, &self.state.queue, view, s)
+        });
+        UnderLayers {
+            grids,
+            backdrops,
+            sky,
+            picture,
+        }
+    }
+
     /// The key of the picture `inputs` would draw (frame_key.rs), or
     /// `None` when it has to be drawn whatever the view holds: a material
     /// shader is still compiling in the background, so the same inputs
@@ -2737,8 +2755,18 @@ impl ViewportGpu {
         (overlay_fill_buffer, overlay_edge_buffer, xray_edge_buffer)
     }
     /// The view's render target, made again when its size changes.
-    fn ensure_target(&mut self, view: u32, size: [u32; 2]) {
-        if self.targets.get(&view).is_none_or(|t| t.size != size) {
+    fn ensure_target(&mut self, view: u32, size: [u32; 2], cycles_colour: bool) {
+        // Keep the integer Cycles block edges sharp in the final egui blit too.
+        let filter = if cycles_colour {
+            wgpu::FilterMode::Nearest
+        } else {
+            wgpu::FilterMode::Linear
+        };
+        if self
+            .targets
+            .get(&view)
+            .is_none_or(|t| t.size != size || t.filter != filter)
+        {
             if let Some(old) = self.targets.remove(&view) {
                 self.state.renderer.write().free_texture(&old.id);
             }
@@ -2781,11 +2809,12 @@ impl ViewportGpu {
             let id = self.state.renderer.write().register_native_texture(
                 &self.state.device,
                 &color.create_view(&Default::default()),
-                wgpu::FilterMode::Linear,
+                filter,
             );
             self.targets.insert(
                 view,
                 Target {
+                    filter,
                     size,
                     color,
                     depth,
