@@ -199,6 +199,8 @@ fn free_in_background(editor: &mut Editor) {
 impl Operandi {
     /// Swap the per-scene state between the app and `s`.
     fn exchange(&mut self, s: &mut SceneState) {
+        self.cancel_mesh_curve_preview();
+        self.cancel_tool_curve_preview();
         use std::mem::swap;
         // Every editor field is sorted into document or shared state in
         // core (document_state.rs, Astra P2-001).

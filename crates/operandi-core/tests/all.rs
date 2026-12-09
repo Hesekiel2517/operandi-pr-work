@@ -335,6 +335,8 @@ mod eye_hides_children;
 mod falloff;
 #[path = "falloff_batch3.rs"]
 mod falloff_batch3;
+#[path = "falloff_curve.rs"]
+mod falloff_curve;
 #[path = "falloff_more_tools.rs"]
 mod falloff_more_tools;
 #[path = "falloff_path.rs"]

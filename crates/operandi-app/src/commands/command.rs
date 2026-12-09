@@ -344,7 +344,15 @@ impl Operandi {
             && self.open_dialog().is_none()
             && self.navigation.is_none()
             && self.editor.selection_start.is_none();
-        if !only_the_tool && let Some(refusal) = self.mcp_refusal("command_run") {
+        let route = if matches!(
+            entry.name,
+            "operandi.falloff.setCurve" | "operandi.falloff.getCurve"
+        ) {
+            "app_command"
+        } else {
+            "command_run"
+        };
+        if !only_the_tool && let Some(refusal) = self.mcp_refusal(route) {
             fail(self, &refusal);
             return true;
         }

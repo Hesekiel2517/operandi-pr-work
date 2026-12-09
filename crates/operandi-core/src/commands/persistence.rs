@@ -21,7 +21,9 @@ pub(super) const MAX_LOAD_BYTES: u64 = 256 << 30;
 // branches merge in another order. The physics stack (#698 to #862) took
 // 97 to 106 on its branch and became 101 to 109 when it merged after
 // main's 97 (stack rows), 99 (generators) and 100.
-const CURRENT_VERSION: u32 = LOCATOR_FILL_VERSION;
+const CURRENT_VERSION: u32 = FALLOFF_CURVE_VERSION;
+/// Version 112: editable falloff curves, in tool context and falloff items.
+const FALLOFF_CURVE_VERSION: u32 = 112;
 /// Version 111 adds optional Fill and Fill Color to locator Draw Options.
 const LOCATOR_FILL_VERSION: u32 = 111;
 fn has_locator_fill_settings(scene: &Scene) -> bool {
@@ -1292,7 +1294,11 @@ type VersionCheck = fn(&Scene) -> bool;
 
 /// The newest version `scene` needs among these features (96 and later).
 fn native_version_from_96(scene: &Scene) -> Option<u32> {
-    let checks: [(VersionCheck, u32); 14] = [
+    let checks: [(VersionCheck, u32); 15] = [
+        (
+            crate::meshops::falloff_curve_commands::scene_has_curves,
+            FALLOFF_CURVE_VERSION,
+        ),
         (has_locator_fill_settings, LOCATOR_FILL_VERSION),
         (
             crate::meshops::meshop_falloff_item_space::reads_differently_in_the_world,
@@ -2024,6 +2030,13 @@ fn settle_document(
 /// Refuses a file that says it is older than the features it holds
 /// (versions 52, 55 and 76 onwards; decode_document checks the rest).
 fn check_newer_features(doc: &Document) -> Result<()> {
+    if doc.version < FALLOFF_CURVE_VERSION
+        && crate::meshops::falloff_curve_commands::scene_has_curves(&doc.scene)
+    {
+        return Err(format!(
+            "Falloff Curve requires native version {FALLOFF_CURVE_VERSION}"
+        ));
+    }
     if doc.version < LOCATOR_FILL_VERSION && has_locator_fill_settings(&doc.scene) {
         return Err(format!(
             "Locator fill settings require native version {LOCATOR_FILL_VERSION}"
