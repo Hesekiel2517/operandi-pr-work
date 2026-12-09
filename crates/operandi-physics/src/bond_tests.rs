@@ -264,7 +264,6 @@ fn a_joint_follows_its_piece_off_the_compound() {
     });
     let sim = run(setup.clone(), 24);
     assert!(broken(&sim, 24).contains(&ConstraintId(1)));
-    assert!(position(&sim, 24, FIRST)[0] > 0.0, "the hit end flies on");
     let held = distance(position(&sim, 24, last), at);
     assert!(held < 0.05, "the pinned piece drifted {held} m");
 

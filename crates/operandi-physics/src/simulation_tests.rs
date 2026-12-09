@@ -361,8 +361,8 @@ fn an_unreadable_checkpoint_resumes_from_an_earlier_one() {
     sim.cache = cache;
     sim.advance_to(40, &no_cancel(), |_| {}).unwrap();
     assert_eq!(states(&sim, 40), states(&whole, 40));
-    let start_only: Vec<i32> = (sim.cache.checkpoints.keys().copied())
-        .filter(|&f| f <= 20)
-        .collect();
-    assert_eq!(start_only, vec![start], "the unreadable ones are gone");
+    assert!(
+        sim.cache.checkpoints.values().all(|c| c != &vec![1, 2, 3]),
+        "the unreadable ones are gone (stepping again wrote new ones)"
+    );
 }

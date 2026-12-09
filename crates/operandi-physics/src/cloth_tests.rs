@@ -366,7 +366,8 @@ fn the_same_cloth_gives_the_same_frames_and_a_resume_matches() {
 fn a_damaged_cloth_cache_is_refused_on_resume() {
     let setup = scene(curtain(), SECOND);
     let mut half = Simulation::new(setup.clone()).unwrap();
-    half.advance_to(10, &AtomicBool::new(false), |_| {})
+    // Past the checkpoint at frame 11, so a resume restores from it.
+    half.advance_to(15, &AtomicBool::new(false), |_| {})
         .unwrap();
     let mut damaged = Simulation::new(setup).unwrap();
     damaged.cache = half.cache.clone();
