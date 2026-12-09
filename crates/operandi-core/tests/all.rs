@@ -846,6 +846,8 @@ mod physics_shatter_look;
 mod physics_smoke;
 #[path = "physics_surface.rs"]
 mod physics_surface;
+#[path = "physics_surface_cache.rs"]
+mod physics_surface_cache;
 #[path = "pick_order.rs"]
 mod pick_order;
 #[cfg(operandi_specs)]

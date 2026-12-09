@@ -5,6 +5,10 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
+- Particle Surface plays smoothly: every frame's surface is kept once
+  built (up to about 1 GB), frames after the current one are built in
+  the background, the mesher is about twice as fast, and a hidden
+  surface is no longer built for the viewport.
 - Particle Surface: wrap simulated liquid, sand or a particle system in one
   smooth, closed mesh that follows it every frame, so water renders as
   water instead of dots. Add it with **Add Particle Surface** on the

@@ -150,6 +150,25 @@ impl PhysicsRuntime {
     pub fn revision(&self) -> u64 {
         self.revision.load(Ordering::Relaxed)
     }
+    /// The simulated particles of `frame` from the caches, as
+    /// `Editor::physics_show_current` would show them (each with its
+    /// item's world matrix in `scene`); `None` while a worker holds the
+    /// solvers or nothing is simulated. Particle Surface workers build
+    /// frames ahead with it.
+    pub fn points_at_frame(&self, scene: &Scene, frame: i64) -> Option<ParticlePoints> {
+        let state = self.try_lock()?;
+        if state.runs.is_empty() {
+            return None;
+        }
+        let mut points = points_at(&state, frame);
+        continua_at(&state, frame, &mut points);
+        drop(state);
+        let points = points
+            .into_iter()
+            .filter_map(|(id, data)| Some((id, (data, scene.world_matrix(id).ok()?))))
+            .collect();
+        Some(ParticlePoints::new(points))
+    }
     /// Forgets every simulation (a new or opened scene).
     pub fn reset(&self) {
         *self.lock() = State::default();
@@ -536,6 +555,13 @@ impl Editor {
         self.scene.cloth_points = crate::physics_cloth::ClothPoints::new(cloth);
         self.scene.smoke_files = crate::physics_smoke::SmokeFiles::new(smoke);
         self.revision = self.revision.wrapping_add(1);
+    }
+
+    /// The simulated particles of `frame` from the caches, as
+    /// `physics_show_current` would show them; see
+    /// [`PhysicsRuntime::points_at_frame`].
+    pub fn physics_points_at(&self, frame: i64) -> Option<ParticlePoints> {
+        self.physics.points_at_frame(&self.scene, frame)
     }
 
     /// The constraint items broken by the current frame, from the caches

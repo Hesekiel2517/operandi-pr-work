@@ -37,7 +37,9 @@ Hide the source if you only want to see the surface. The source keeps simulating
 
 - Water looks flat on top when the radius is a little more than the distance between particles. If the surface looks like a heap of balls, raise **Particle Radius** or **Reach**.
 - If thin streams break into drops, lower **Voxel Size**.
-- The surface is rebuilt only when the particles or the settings change, so scrubbing back to a frame you have seen is quick.
+- Every frame's surface is kept once it is built, so scrubbing or playing over frames you have seen only fetches the finished mesh. While Operandi is otherwise idle it builds the frames after the current one in the background, so playback gets smoother the longer the scene sits. The kept surfaces use up to about 1 GB of memory; past that, the ones shown longest ago are dropped and built again when needed.
+- A hidden surface (its eye off, or hidden in the 3D views) isn't built for the viewport at all. Renders and exports still build it.
+- If playback still skips frames on a heavy surface, turn off **Play Real Time** in the timeline's options: then every frame is shown, only more slowly.
 
 ## Scripts
 

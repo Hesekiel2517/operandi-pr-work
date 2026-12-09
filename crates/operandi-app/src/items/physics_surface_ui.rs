@@ -73,7 +73,7 @@ impl Operandi {
                 },
             )));
         }
-        if let Some(Err(why)) = self.editor.scene.particle_surface_mesh(item.id) {
+        if let Some(why) = self.editor.scene.particle_surface_problem(item.id) {
             ui.colored_label(ui.visuals().error_fg_color, why);
         }
     }

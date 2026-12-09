@@ -17,15 +17,15 @@
 //! Scene data only, like `physics_continua.rs`. Every name, default and
 //! range here is Operandi's own and *provisional* (PHYS-Q22 in
 //! docs/SPECIFICATION_QUESTIONS.md).
-use std::hash::Hasher;
-use std::sync::{Arc, Mutex};
-
 use glam::{DMat4, DVec3};
 use serde::{Deserialize, Serialize};
 
-use crate::fxhash::{FxHashMap, FxHasher};
-use crate::physics::physics_surface_mesh::{SurfaceMesh, SurfaceParams, mesh_particles};
+use crate::MeshSlot;
+use crate::fxhash::FxHashMap;
+use crate::physics::physics_surface_cache::SurfaceJob;
+use crate::physics::physics_surface_mesh::{SurfaceMesh, SurfaceParams};
 use crate::physics_items::PhysicsData;
+use crate::physics_particles::ParticlePoints;
 use crate::scene::{Item, Scene};
 use crate::{Face, Mesh, Result};
 
@@ -47,8 +47,6 @@ pub const RADIUS_PER_RESOLUTION: f64 = 0.6;
 pub const SIZE_RANGE: (f64, f64) = (1.0e-4, 100.0);
 pub const REACH_RANGE: (f64, f64) = (1.0, 8.0);
 pub const SMOOTHING_LIMIT: u32 = 50;
-/// Surfaces whose meshes are kept for the next frame drawn (the cache).
-const CACHE_ITEMS: usize = 32;
 
 /// A Particle Surface's settings (`PhysicsData::ParticleSurface` on a
 /// mesh item). SI units.
@@ -106,7 +104,7 @@ impl ParticleSurface {
             ..Self::default()
         }
     }
-    fn params(&self) -> SurfaceParams {
+    pub(crate) fn params(&self) -> SurfaceParams {
         SurfaceParams {
             radius: self.radius,
             voxel_size: self.voxel_size,
@@ -240,10 +238,15 @@ impl Scene {
     }
 
     /// The source's particles in world space and their sizes (empty when
-    /// they don't scale): the simulated ones when shown, else its points.
-    fn surface_points(&self, s: &ParticleSurface) -> Option<(Vec<DVec3>, Vec<f64>)> {
+    /// they don't scale): the simulated ones in `shown` when there are
+    /// any, else its points.
+    fn surface_points(
+        &self,
+        s: &ParticleSurface,
+        shown: &ParticlePoints,
+    ) -> Option<(Vec<DVec3>, Vec<f64>)> {
         let id = s.source?;
-        if let Some(shown) = self.particle_points.get(id) {
+        if let Some(shown) = shown.get(id) {
             let sizes = if s.use_sizes {
                 shown.data.sizes.clone()
             } else {
@@ -266,43 +269,71 @@ impl Scene {
         Some((points.collect(), Vec::new()))
     }
 
+    /// Surface `id`'s job for the particles in `shown`; `None` when it
+    /// isn't an enabled surface with a source.
+    pub(crate) fn particle_surface_job(
+        &self,
+        id: u64,
+        shown: &ParticlePoints,
+    ) -> Option<Result<SurfaceJob>> {
+        let item = self.item(id)?;
+        let s = item.particle_surface().filter(|s| s.enabled)?;
+        let (points, sizes) = self.surface_points(s, shown)?;
+        Some(
+            self.world_matrix(id)
+                .map(|world| SurfaceJob::new(points, sizes, s, world)),
+        )
+    }
+
     /// The surface item `id` shows now, in its own space; `None` when it
     /// isn't an enabled surface with a source.
     pub fn particle_surface_mesh(&self, id: u64) -> Option<Result<Mesh>> {
-        let item = self.item(id)?;
-        let s = item.particle_surface().filter(|s| s.enabled)?;
-        let (points, sizes) = self.surface_points(s)?;
-        let world = match self.world_matrix(id) {
-            Ok(w) => w,
-            Err(e) => return Some(Err(e)),
-        };
-        Some(cached_surface(id, &points, &sizes, s).and_then(|m| surface_to_mesh(&m, world, s)))
+        let slot = self.particle_surface_slot(id)?;
+        Some(slot.map(|s| Mesh::clone(&s)))
+    }
+
+    /// Why surface `id` can't be built now, if it can't (its panel shows
+    /// it). Built once and cached like any shown frame.
+    pub fn particle_surface_problem(&self, id: u64) -> Option<String> {
+        self.particle_surface_slot(id)?.err()
+    }
+
+    /// [`Scene::particle_surface_mesh`] as the cached slot (the same slot
+    /// each time the same frame is shown).
+    fn particle_surface_slot(&self, id: u64) -> Option<Result<MeshSlot>> {
+        let job = self.particle_surface_job(id, &self.particle_points)?;
+        Some(job.and_then(|j| j.run()))
     }
 }
 
 /// The scene with every Particle Surface showing its surface; `None` when
 /// the scene has none (`meshops/evaluate.rs`). A surface that can't be
-/// built (Voxel Size too fine) keeps its own mesh.
-pub fn with_particle_surfaces(scene: &Scene) -> Option<Scene> {
-    let ids: Vec<u64> = scene.particle_surfaces().map(|i| i.id).collect();
-    let built: Vec<(u64, Mesh)> = ids
+/// built (Voxel Size too fine) keeps its own mesh. For the viewport
+/// (`display`), a surface hidden there isn't built at all.
+pub fn with_particle_surfaces(scene: &Scene, display: bool) -> Option<Scene> {
+    let ids: Vec<u64> = scene
+        .particle_surfaces()
+        .filter(|i| !display || (scene.shows(i) && !scene.is_display_hidden(i.id)))
+        .map(|i| i.id)
+        .collect();
+    let built: Vec<(u64, MeshSlot)> = ids
         .into_iter()
-        .filter_map(|id| Some((id, scene.particle_surface_mesh(id)?.ok()?)))
+        .filter_map(|id| Some((id, scene.particle_surface_slot(id)?.ok()?)))
         .collect();
     if built.is_empty() {
         return None;
     }
     let mut out = scene.clone();
-    for (id, mesh) in built {
+    for (id, slot) in built {
         if let Some(item) = out.item_mut(id) {
-            item.mesh = mesh.into();
+            item.mesh = slot;
         }
     }
     Some(out)
 }
 
 /// The finished surface in the item's space (`world` is its world matrix).
-fn surface_to_mesh(m: &SurfaceMesh, world: DMat4, s: &ParticleSurface) -> Result<Mesh> {
+pub(crate) fn surface_to_mesh(m: &SurfaceMesh, world: DMat4, s: &ParticleSurface) -> Result<Mesh> {
     if let Some(why) = crate::mesh::mesh_too_big(m.points.len(), m.quads.len()) {
         return Err(why);
     }
@@ -329,55 +360,4 @@ fn surface_to_mesh(m: &SurfaceMesh, world: DMat4, s: &ParticleSurface) -> Result
         faces: faces.into(),
         uv_maps: Default::default(),
     })
-}
-
-/// The last surface built per item, by what it was built from: drawing
-/// the same frame again (every redraw, every scene copy) reuses it.
-type SurfaceCache = FxHashMap<u64, (u64, Arc<SurfaceMesh>)>;
-static CACHE: Mutex<Option<SurfaceCache>> = Mutex::new(None);
-
-fn cached_surface(
-    id: u64,
-    points: &[DVec3],
-    sizes: &[f64],
-    s: &ParticleSurface,
-) -> Result<Arc<SurfaceMesh>> {
-    let key = input_key(points, sizes, &s.params());
-    if let Some((k, m)) = CACHE
-        .lock()
-        .ok()
-        .and_then(|c| c.as_ref()?.get(&id).cloned())
-        && k == key
-    {
-        return Ok(m);
-    }
-    let mesh = Arc::new(mesh_particles(points, sizes, &s.params())?);
-    if let Ok(mut cache) = CACHE.lock() {
-        let cache = cache.get_or_insert_with(FxHashMap::default);
-        if cache.len() >= CACHE_ITEMS && !cache.contains_key(&id) {
-            cache.clear();
-        }
-        cache.insert(id, (key, mesh.clone()));
-    }
-    Ok(mesh)
-}
-
-/// A hash of everything the surface is built from.
-fn input_key(points: &[DVec3], sizes: &[f64], p: &SurfaceParams) -> u64 {
-    let mut h = FxHasher::default();
-    h.write_usize(points.len());
-    for q in points {
-        for c in q.to_array() {
-            h.write_u64(c.to_bits());
-        }
-    }
-    h.write_usize(sizes.len());
-    for s in sizes {
-        h.write_u64(s.to_bits());
-    }
-    for v in [p.radius, p.voxel_size, p.reach] {
-        h.write_u64(v.to_bits());
-    }
-    h.write_u32(p.smoothing);
-    h.finish()
 }

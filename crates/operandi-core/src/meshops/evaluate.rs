@@ -112,10 +112,11 @@ fn before_replicators(
     // Particle Surfaces (physics stage 11) around the particles above.
     match purpose {
         Purpose::Pick => shown,
-        _ => {
-            crate::physics::physics_surface::with_particle_surfaces(shown.as_ref().unwrap_or(scene))
-                .or(shown)
-        }
+        _ => crate::physics::physics_surface::with_particle_surfaces(
+            shown.as_ref().unwrap_or(scene),
+            matches!(purpose, Purpose::Display { .. }),
+        )
+        .or(shown),
     }
 }
 
