@@ -178,9 +178,31 @@ if [ ! -f "$TREE/Cargo.toml" ]; then
     git -C "$TREE" branch -q -d test-build 2>/dev/null || true
 fi
 git -C "$TREE" checkout --quiet --force --detach "$COMMIT"
-# The Cycles and USD libraries are built once, in the main checkout.
+# The Cycles interface version a header asks for, and the one a built
+# library reports (0 when it can't be loaded).
+header_abi() {
+    sed -n 's/^#define OC_ABI_VERSION \([0-9]*\).*/\1/p' "$1/crates/operandi-cycles/cycles/operandi_cycles.h"
+}
+lib_abi() {
+    DYLD_LIBRARY_PATH="$(dirname "$1")" python3 -c 'import ctypes,sys; print(ctypes.CDLL(sys.argv[1]).oc_abi_version())' "$1" 2>/dev/null || echo 0
+}
+WANT_ABI="$(header_abi "$TREE")"
+# The Cycles and USD libraries are built once, in the main checkout. A
+# commit whose Cycles interface differs from that build (a branch that
+# bumped OC_ABI_VERSION, or a main checkout not rebuilt since a bump) gets
+# its own Cycles build in the test-build checkout instead, so the app never
+# ships a library it refuses to load.
 for lib in cycles usd; do
     [ -d "$REPO/development/$lib/install" ] || continue
+    if [ "$lib" = cycles ] && [ "$WANT_ABI" != "$(lib_abi "$REPO/development/cycles/install/lib/liboperandi_cycles.dylib")" ]; then
+        [ -L "$TREE/development/cycles" ] && rm "$TREE/development/cycles"
+        if [ "$WANT_ABI" != "$(lib_abi "$TREE/development/cycles/install/lib/liboperandi_cycles.dylib")" ]; then
+            say "== Building Cycles for interface v$WANT_ABI (the main checkout's is different; log: $OUT/cycles.log)"
+            mkdir -p "$OUT"
+            (cd "$TREE" && scripts/build-cycles.sh) > "$OUT/cycles.log" 2>&1 || { tail -20 "$OUT/cycles.log" >&2; stop "The Cycles build failed (log: $OUT/cycles.log)."; }
+        fi
+        continue
+    fi
     [ -L "$TREE/development/$lib" ] && continue
     mkdir -p "$TREE/development"
     rm -rf "$TREE/development/$lib"
@@ -319,6 +341,12 @@ if [ "$WANT_MAC" = 1 ]; then
     fi
     APP="$(tail -1 "$OUT/mac.log")"
     case "$APP" in *.app) [ -d "$APP" ] ;; *) false ;; esac || stop "The Mac build finished but left no app (log: $OUT/mac.log)."
+    # The bundled Cycles library must be the interface this commit expects.
+    BUNDLED="$(find "$APP" -name liboperandi_cycles.dylib | head -1)"
+    [ -n "$BUNDLED" ] || stop "The Mac app has no Cycles library (log: $OUT/mac.log)."
+    GOT_ABI="$(lib_abi "$BUNDLED")"
+    [ "$GOT_ABI" = "$WANT_ABI" ] || stop "The Mac app bundles Cycles interface v$GOT_ABI but this commit needs v$WANT_ABI. Nothing was uploaded."
+    say "   Cycles interface v$GOT_ABI (matches)"
     BAD="$(find "$APP" | grep -iE "$FORBIDDEN" || true)"
     [ -z "$BAD" ] || { say "$BAD" >&2; stop "The Mac app has files that must not be shared (above). Nothing was uploaded."; }
     ditto -c -k --sequesterRsrc --keepParent "$APP" "$OUT/upload/$MAC_FILE"
