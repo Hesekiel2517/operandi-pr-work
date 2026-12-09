@@ -267,7 +267,7 @@ impl Operandi {
                             PopPanel::Kind(kind) => {
                                 (panel_registry::panel_type(kind).draw)(self, ui, body)
                             }
-                            PopPanel::Toolbox => self.toolbox(ui),
+                            PopPanel::Toolbox => self.draw_toolbox(ui),
                             PopPanel::Timeline => self.timeline_ui(ui),
                             PopPanel::GraphEditor => self.graph_editor_ui(ui),
                         })

@@ -160,7 +160,7 @@ impl Operandi {
                         app.dock_window_title(ui, DockWindow::Sidebar(panel), panel.label());
                         let area = ui.available_rect_before_wrap();
                         match panel {
-                            Panel::Toolbox => app.toolbox(ui),
+                            Panel::Toolbox => app.draw_toolbox(ui),
                             Panel::Items => app.items_section(ui, area),
                             Panel::Properties => app.properties_section(ui, area),
                         }

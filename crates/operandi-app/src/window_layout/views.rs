@@ -1085,7 +1085,7 @@ impl Operandi {
         child.set_clip_rect(child.clip_rect().intersect(area));
         let body = child.max_rect();
         match pane {
-            Pane::Toolbox => self.toolbox(&mut child),
+            Pane::Toolbox => self.draw_toolbox(&mut child),
             Pane::ToolTabs => self.tool_tabs_panel(&mut child, area),
             Pane::ToolProperties => self.tool_properties_panel(&mut child, body, true),
             Pane::DockTab(key) => self.draw_registry_dock_tab(&mut child, key, area, body, at),

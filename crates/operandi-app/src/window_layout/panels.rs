@@ -885,7 +885,7 @@ impl Operandi {
                     .inner_margin(4.),
             )
             .show(ctx, |ui| {
-                self.toolbox(ui);
+                self.draw_toolbox(ui);
             });
         self.right_sidebar(ctx);
     }

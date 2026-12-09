@@ -866,6 +866,17 @@ impl Operandi {
         response
     }
 
+    pub(crate) fn draw_toolbox(&mut self, ui: &mut Ui) {
+        if self.toolbar_mode() == crate::toolbar_mode::ToolbarMode::Compact {
+            // TMB-06..08: align the tabs with the tool area. Keep the normal
+            // Open tool area's start in Compact, where TMB-28 hides the shared rows.
+            let shared_height =
+                cell_height() + ui.spacing().item_spacing.y + TEXT_ROW_HEIGHT + DOCK_PANEL_INSET;
+            ui.add_space(shared_height.min(ui.available_height()));
+        }
+        self.toolbox(ui);
+    }
+
     pub(crate) fn toolbox(&mut self, ui: &mut Ui) {
         chrome::apply(ui);
         self.help_region(ui.max_rect(), crate::help_mode::TOOLBOX);

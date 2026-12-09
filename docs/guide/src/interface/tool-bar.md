@@ -27,8 +27,9 @@ name. You can change how the buttons look in **Compact** and in
 3. **Tool Tabs**: a strip of tabs down the right side of the tools, inside
    the tool bar. The tabs pick which tools show, so in **Open** and
    **Compact** they run only beside the tools: they start under the
-   **Transform** row and stop where **Tool Properties** begins, which
-   takes the tool bar's full width below them. They always show, and
+   shared rows in **Open** and at the same height in **Compact**, beside
+   the first group of tools. In **Open** they stop where **Tool Properties**
+   begins, which takes the tool bar's full width below them. They always show, and
    they are part of the tool bar: in UI build mode they have no pad of
    their own and move with the tool bar. (A layout saved with the tabs
    moved out on their own opens with them back inside.) In
