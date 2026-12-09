@@ -116,9 +116,9 @@ pub fn add_muscle(scene: &mut Scene, name: &str, mut values: MuscleValues) -> Re
     // colour, an ordinary Draw Options colour the user can change
     // (Display tab, CP-D07).
     item.common.extras.draw_options = Some(crate::item_extras::DrawOptions {
-        enable: true,
         wireframe: crate::item_extras::WireColor::User,
         wire_color: MUSCLE_WIRE,
+        ..Default::default()
     });
     let mut stack = MeshStack::default();
     new_op(&mut stack, 0, MUSCLE_OP, values);

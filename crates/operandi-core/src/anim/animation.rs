@@ -578,6 +578,21 @@ pub fn keyable(scene: &Scene, id: u64, name: &str) -> bool {
 /// The commands posing writes straight into the scene.
 fn posable(c: &crate::Command) -> bool {
     use crate::Command;
+    use crate::item_common::ItemCommonEdit;
+    use crate::item_extras::ExtraEdit;
+    // Draw Options are viewport settings. Posing must not create or
+    // remove their block or change a locator's display colours.
+    if matches!(
+        c,
+        Command::EditItemCommon {
+            edit: ItemCommonEdit::Extra(
+                ExtraEdit::DrawOptions(_) | ExtraEdit::Fill(_) | ExtraEdit::FillColor(_)
+            ),
+            ..
+        }
+    ) {
+        return false;
+    }
     matches!(
         c,
         Command::ItemTransform { .. }

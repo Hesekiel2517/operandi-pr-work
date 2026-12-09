@@ -2606,6 +2606,11 @@ Linking (LP-30..32) is **not built**: Operandi has no item groups yet
   colour: a per-item wire colour needs the GPU wire shader to take one per
   item (not built). Background Light / Dark use the view's light and dark
   line colours.
+- **LPROP-Q29, #954 Fill scope (provisional).** On a Locator or Group Locator,
+  set Shape to Custom, turn Solid on and choose a Fill mode in Display >
+  Draw Options. Fill colours the lit faces and selection uses the selection
+  accent. CP-D07 leaves mesh fill unspecified. Should the same rows also
+  override shaded mesh faces, and in which viewport shading modes?
 - **LPROP-Q30 Dimensions.** v1 rows only: Visibility (Off / On / Selected),
   Opacity, Show X/Y/Z. The readout is the world bounding box's size per
   axis, as dashed edges with their lengths. Min/max warning sizes and

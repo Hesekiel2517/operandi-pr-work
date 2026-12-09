@@ -1,7 +1,7 @@
 //! The shared item tabs' Tier 3 rows (operandi_core::item_extras): more of
 //! the Display and Assembly tabs, the User Channels and Tags tabs, and what
 //! they do in 3D views (Pivot / Center markers, Dimensions, Notes, Tooltip,
-//! Draw Options on camera and light glyphs, Redirect, Pick Walk).
+//! Draw Options on viewport glyphs, Redirect, Pick Walk).
 //!
 //! Every row edits all selected items at once as one undo step (IC-1/2);
 //! rows show the primary item's value.
@@ -157,22 +157,25 @@ impl Operandi {
         ui.gated_ui(None, |ui| {
             ui.spacing_mut().item_spacing.y = 2.;
             let options = Choice::ALL.map(|v| (v, v.label()));
-            ui.gated_ui(crate::unavailable::unless(!item.is_locked(), crate::unavailable::LOCKED), |ui| {
-                let mut pivot = x.pivot;
-                crate::option_row::choice(ui, "item-pivot", "Pivot", &mut pivot, &options)
-                    .response
-                    .on_hover_text("Yes: draw the item's pivot marker in 3D views");
-                if pivot != x.pivot {
-                    self.run_extra(ExtraEdit::Pivot(pivot));
-                }
-                let mut center = x.center;
-                crate::option_row::choice(ui, "item-center", "Center", &mut center, &options)
-                    .response
-                    .on_hover_text("Yes: draw the item's centre marker in 3D views");
-                if center != x.center {
-                    self.run_extra(ExtraEdit::Center(center));
-                }
-            });
+            ui.gated_ui(
+                crate::unavailable::unless(!item.is_locked(), crate::unavailable::LOCKED),
+                |ui| {
+                    let mut pivot = x.pivot;
+                    crate::option_row::choice(ui, "item-pivot", "Pivot", &mut pivot, &options)
+                        .response
+                        .on_hover_text("Yes: draw the item's pivot marker in 3D views");
+                    if pivot != x.pivot {
+                        self.run_extra(ExtraEdit::Pivot(pivot));
+                    }
+                    let mut center = x.center;
+                    crate::option_row::choice(ui, "item-center", "Center", &mut center, &options)
+                        .response
+                        .on_hover_text("Yes: draw the item's centre marker in 3D views");
+                    if center != x.center {
+                        self.run_extra(ExtraEdit::Center(center));
+                    }
+                },
+            );
             ui.separator();
             // CP-D07 Draw Options.
             let toggle = |ui: &mut Ui, on: bool, add: &str, remove: &str| {
@@ -182,7 +185,12 @@ impl Operandi {
                 })
                 .inner
             };
-            if toggle(ui, x.draw_options.is_some(), "Add Draw Options", "Remove Draw Options") {
+            if toggle(
+                ui,
+                x.draw_options.is_some(),
+                "Add Draw Options",
+                "Remove Draw Options",
+            ) {
                 self.run_extra(ExtraEdit::DrawOptions(x.draw_options.is_none()));
             }
             if let Some(d) = &x.draw_options {
@@ -194,34 +202,46 @@ impl Operandi {
                 let mut w = d.wireframe;
                 crate::option_row::choice(ui, "item-wireframe", "Wireframe", &mut w, &wires)
                     .response
-                    .on_hover_text(
-                        "Camera and light glyphs use it now; meshes keep the view's wire colour (provisional)",
-                    );
+                    .on_hover_text("Sets the wire colour for locators, cameras and lights");
                 if w != d.wireframe {
                     self.run_extra(ExtraEdit::Wireframe(w));
                 }
-                ui.gated_ui(crate::unavailable::unless(d.wireframe == WireColor::User, "Set Wireframe to User first"), |ui| {
-                    ui.horizontal(|ui| {
-                        crate::option_row::label(ui, "Wireframe Color");
-                        crate::option_row::fill(ui, |ui| {
-                            let mut rgb = d.wire_color;
-                            if crate::colour_field::show(
-                                ui,
-                                &mut rgb,
-                                crate::colour_field::Options::ui(),
-                            )
-                            .changed()
-                            {
-                                self.run_extra(ExtraEdit::WireColor(rgb));
-                            }
-                        })
-                    });
-                });
+                ui.gated_ui(
+                    crate::unavailable::unless(
+                        d.wireframe == WireColor::User,
+                        "Set Wireframe to User first",
+                    ),
+                    |ui| {
+                        ui.horizontal(|ui| {
+                            crate::option_row::label(ui, "Wireframe Color");
+                            crate::option_row::fill(ui, |ui| {
+                                let mut rgb = d.wire_color;
+                                if crate::colour_field::show(
+                                    ui,
+                                    &mut rgb,
+                                    crate::colour_field::Options::ui(),
+                                )
+                                .changed()
+                                {
+                                    self.run_extra(ExtraEdit::WireColor(rgb));
+                                }
+                            })
+                        });
+                    },
+                );
+                if item.has_locator_shape() {
+                    self.locator_fill_rows(ui, d);
+                }
             }
             ui.separator();
             // CP-D08 Dimensions (meshes).
             if item.is_mesh() {
-                if toggle(ui, x.dimensions.is_some(), "Add Dimensions", "Remove Dimensions") {
+                if toggle(
+                    ui,
+                    x.dimensions.is_some(),
+                    "Add Dimensions",
+                    "Remove Dimensions",
+                ) {
                     self.run_extra(ExtraEdit::Dimensions(x.dimensions.is_none()));
                 }
                 if let Some(d) = &x.dimensions {
@@ -233,10 +253,16 @@ impl Operandi {
                     }
                     let mut opacity = d.opacity * 100.0;
                     let r = crate::option_row::row(ui, "Opacity", |ui| {
-                        ui.add(crate::numeric_tab::DragValue::new(&mut opacity).range(0.0..=100.0).suffix(" %"))
+                        ui.add(
+                            crate::numeric_tab::DragValue::new(&mut opacity)
+                                .range(0.0..=100.0)
+                                .suffix(" %"),
+                        )
                     })
                     .inner;
-                    if (r.drag_stopped() || r.lost_focus()) && (opacity / 100.0 - d.opacity).abs() > 1e-9 {
+                    if (r.drag_stopped() || r.lost_focus())
+                        && (opacity / 100.0 - d.opacity).abs() > 1e-9
+                    {
                         self.run_extra(ExtraEdit::DimensionsOpacity(opacity / 100.0));
                     }
                     for (axis, name) in ["Show X", "Show Y", "Show Z"].iter().enumerate() {
@@ -252,15 +278,87 @@ impl Operandi {
                 self.run_extra(ExtraEdit::Notes(x.notes.is_none()));
             }
             if let Some(n) = &x.notes {
-                self.extra_text_row(ui, "notes-title", "Title", &n.title, false, ExtraEdit::NotesTitle);
+                self.extra_text_row(
+                    ui,
+                    "notes-title",
+                    "Title",
+                    &n.title,
+                    false,
+                    ExtraEdit::NotesTitle,
+                );
                 for i in 0..NOTE_LINES {
                     let line = n.lines.get(i).cloned().unwrap_or_default();
                     let key = format!("note-{i}");
-                    self.extra_text_row(ui, &key, &format!("Line {}", i + 1), &line, false, move |t| {
-                        ExtraEdit::NoteLine(i, t)
-                    });
+                    self.extra_text_row(
+                        ui,
+                        &key,
+                        &format!("Line {}", i + 1),
+                        &line,
+                        false,
+                        move |t| ExtraEdit::NoteLine(i, t),
+                    );
                 }
             }
+        });
+    }
+
+    /// CP-D07: Fill comes after the wire rows. Both settings share the
+    /// property-row layout and write through item.channel (UIC-110/113/164).
+    fn locator_fill_rows(&mut self, ui: &mut Ui, primary: &DrawOptions) {
+        let (items, options): (Vec<_>, Vec<_>) = self
+            .common_targets()
+            .into_iter()
+            .filter_map(|id| {
+                let item = self
+                    .editor
+                    .scene
+                    .item(id)
+                    .filter(|i| i.has_locator_shape())?;
+                Some((id, item.common.extras.draw_options.clone()?))
+            })
+            .unzip();
+        let mut fill = primary.fill;
+        let mixed = options.iter().any(|d| d.fill != fill);
+        crate::form::rows::mixed(mixed);
+        let modes = WireColor::ALL.map(|mode| (mode, mode.label()));
+        let choice = crate::option_row::choice(ui, "item-fill", "Fill", &mut fill, &modes);
+        choice
+            .response
+            .on_hover_text("Sets the colour of solid custom locator shapes");
+        if choice.inner {
+            self.run_common_on(items.clone(), ItemCommonEdit::Extra(ExtraEdit::Fill(fill)));
+        }
+
+        // UIC-58/117/118: the shared colour field stays in place, dimmed
+        // until Fill is User, with mixed values marked until edited.
+        let mixed_rgb = options.iter().any(|d| d.fill_color != primary.fill_color);
+        let mut rgb = primary.fill_color;
+        let why = crate::unavailable::unless(
+            fill == WireColor::User && (!mixed || choice.inner),
+            "Set Fill to User first",
+        );
+        ui.gated_ui(why, |ui| {
+            crate::option_row::field_row(ui, "Fill Color", |ui| {
+                let field =
+                    crate::colour_field::show(ui, &mut rgb, crate::colour_field::Options::theme());
+                if mixed_rgb && !field.changed() {
+                    let rect = field.response.rect;
+                    ui.painter()
+                        .rect_filled(rect.shrink(1.), 2., ui.visuals().extreme_bg_color);
+                    ui.painter().text(
+                        rect.center(),
+                        egui::Align2::CENTER_CENTER,
+                        crate::form::rows::MIXED,
+                        egui::TextStyle::Body.resolve(ui.style()),
+                        ui.visuals().text_color(),
+                    );
+                }
+                if field.changed() {
+                    self.run_common_on(items, ItemCommonEdit::Extra(ExtraEdit::FillColor(rgb)));
+                }
+            })
+            .response
+            .on_hover_text("The RGB colour used when Fill is User");
         });
     }
 
@@ -747,19 +845,32 @@ impl Operandi {
     }
 }
 
-/// CP-D07 for camera and light glyphs: the colour Draw Options gives
+/// CP-D07 for viewport glyphs: the colour Draw Options gives
 /// `item`'s lines, or `None` for the view's usual colour.
 pub(crate) fn draw_options_color(item: &operandi_core::Item) -> Option<Color32> {
-    let d = item
-        .common
+    let d = enabled_draw_options(item)?;
+    draw_color(d.wireframe, d.wire_color)
+}
+
+/// CP-D07 fill applies to the lit faces of custom locator shapes.
+pub(crate) fn draw_options_fill_color(item: &operandi_core::Item) -> Option<Color32> {
+    let d = enabled_draw_options(item)?;
+    draw_color(d.fill, d.fill_color)
+}
+
+fn enabled_draw_options(item: &operandi_core::Item) -> Option<&DrawOptions> {
+    item.common
         .extras
         .draw_options
         .as_ref()
-        .filter(|d| d.enable)?;
-    match d.wireframe {
+        .filter(|d| d.enable)
+}
+
+fn draw_color(mode: WireColor, rgb: [f64; 3]) -> Option<Color32> {
+    match mode {
         WireColor::Default => None,
         WireColor::User => {
-            let [r, g, b] = d.wire_color.map(|c| (c.clamp(0.0, 1.0) * 255.0) as u8);
+            let [r, g, b] = rgb.map(|c| (c.clamp(0.0, 1.0) * 255.0) as u8);
             Some(Color32::from_rgb(r, g, b))
         }
         WireColor::BackgroundLight => Some(theme::viewport::locator()),

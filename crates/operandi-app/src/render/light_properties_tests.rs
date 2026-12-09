@@ -634,6 +634,32 @@ fn draw_options_recolour_glyphs() {
     assert_eq!(crate::item_extras_ui::draw_options_color(&item(&a)), None);
 }
 
+#[test]
+fn fill_rows_follow_wire_rows_on_locators_only() {
+    use operandi_core::item_extras::ExtraEdit;
+    use operandi_core::item_list::AddItemKind;
+    let mut a = box_app();
+    for kind in [AddItemKind::Locator, AddItemKind::GroupLocator] {
+        a.run(Command::AddItem(kind));
+        let id = a.editor.scene.selection.item.unwrap();
+        extra(&mut a, vec![id], ExtraEdit::DrawOptions(true));
+        a.properties_tab = "Display".into();
+        let text = properties_texts(&mut a);
+        assert!(y_of(&text, "Wireframe Color") < y_of(&text, "Fill"));
+        assert!(y_of(&text, "Fill") < y_of(&text, "Fill Color"));
+    }
+    let light = new_light(&mut a, LightKind::Point);
+    extra(&mut a, vec![light], ExtraEdit::DrawOptions(true));
+    a.properties_tab = "Display".into();
+    let text = properties_texts(&mut a);
+    y_of(&text, "Wireframe Color");
+    assert!(
+        !text
+            .iter()
+            .any(|(label, _)| matches!(label.as_str(), "Fill" | "Fill Color"))
+    );
+}
+
 // --- Item groups and Light Linking -----------------------------------------
 
 #[test]
