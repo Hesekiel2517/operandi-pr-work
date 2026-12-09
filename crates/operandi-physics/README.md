@@ -68,7 +68,8 @@ by conjugate gradients preconditioned with a multigrid V-cycle (McAdams,
 Sifakis and Teran 2010; aggregation coarsening, red-black Gauss-Seidel,
 f32). Each step works only in a box around the busy voxels and the
 sources that are on, grown by a margin (`smoke_window.rs`); outside it the
-air is still and empty, and the box's inner walls are open. Advection,
+air is still and empty, and the box's inner walls are open. Only the box
+is stored, so memory too follows the plume (`OPSMOKE2` checkpoints). Advection,
 forces and the pressure solve run on every core in fixed blocks, so
 reruns, resumes and thread counts give the same bits. The `.opsim` file
 keeps the frames' voxels in a `SMOK` chunk; the dense state is appended
@@ -77,8 +78,8 @@ Per frame on `smoke_tests::smoke_big_domain_probe` (a small fire in a
 2 × 3 × 2 m domain, 48 frames, 4-core cloud machine): 32 voxels a metre
 (393k voxels) 2.0 s before 2026-12-09, now 0.34 s. On
 `smoke_speed_probe` (smoke filling a 1 m box, 64³) 1.6 s, now 0.67 s.
-Not there yet: true sparse grids (memory is still dense; the box only
-saves time), the graphics card, upres or turbulence detail, smoke
+Not there yet: tiles only where smoke is inside the box (OpenVDB-style
+sparse grids), the graphics card, upres or turbulence detail, smoke
 pushing bodies or particles, a moving domain, and writing VDB (core's
 job).
 

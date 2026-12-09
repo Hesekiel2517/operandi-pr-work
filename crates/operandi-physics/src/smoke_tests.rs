@@ -181,8 +181,11 @@ fn projected_velocity_is_divergence_free() {
     desc.closed_walls = [true, true, true, false, true, true];
     let setup = with_block(scene(desc, 8), [0.0, 0.55, 0.0]);
     let (world, grids) = step_world(&setup, 8);
-    let d: Dims = world.runs[0].d;
     let g = &grids[0];
+    // The last step worked in a box around the smoke (smoke_window.rs),
+    // which is all that is kept: its air is divergence-free.
+    let d: Dims = g.window.dims(&world.runs[0].d);
+    assert!(g.window.cells() > 0);
     let fastest = [&g.u, &g.v, &g.w]
         .iter()
         .flat_map(|f| f.iter())
@@ -191,21 +194,14 @@ fn projected_velocity_is_divergence_free() {
     // Solid voxels are left out of the flow (their faces carry the body).
     let solid: Vec<bool> = (0..d.cells())
         .map(|c| {
-            let (i, j, k) = (c % d.n[0], (c / d.n[0]) % d.n[1], c / (d.n[0] * d.n[1]));
+            let [i, j, k] = d.ijk(c);
             let p = d.cell_centre(i, j, k);
             (0..3).all(|a| (p[a] - [0.0, 0.55, 0.0][a]).abs() <= 0.15)
         })
         .collect();
     assert!(solid.iter().any(|&s| s));
     let flow = outflow(&d, [&g.u, &g.v, &g.w], &solid);
-    // The last step worked in a box around the smoke (smoke_window.rs):
-    // its air is divergence-free; air leaving it through its open walls
-    // is gone.
-    let window = world.last_window(0).unwrap();
-    assert!(window.cells() > 0);
-    let worst = (0..d.cells())
-        .filter(|&c| window.holds(d.ijk(c)))
-        .fold(0.0f32, |m, c| m.max(flow[c].abs()));
+    let worst = flow.iter().fold(0.0f32, |m, v| m.max(v.abs()));
     assert!(worst < 1.0e-3 * fastest, "{worst} against {fastest}");
 }
 
@@ -495,39 +491,27 @@ fn a_small_plume_in_a_big_domain_works_in_a_box_around_it() {
     let setup = small_fire_big_domain();
     let (world, grids) = step_world(&setup, 12);
     let d = world.runs[0].d;
-    let window = world.last_window(0).unwrap();
+    let g = &grids[0];
+    let window = g.window;
     assert!(
-        window.cells() * 3 < d.cells(),
+        window.cells() > 0 && window.cells() * 3 < d.cells(),
         "{:?} of {:?}",
         window.n,
         d.n
     );
-    // Nothing outside the box: no smoke, no moving air.
-    let g = &grids[0];
-    for c in (0..d.cells()).filter(|&c| !window.holds(d.ijk(c))) {
-        assert_eq!(g.density[c], 0.0);
-        assert_eq!(g.temperature[c], 0.0);
-    }
-    for (axis, field) in [&g.u, &g.v, &g.w].into_iter().enumerate() {
-        let size = d.face_size(axis);
-        for (f, &value) in field.iter().enumerate() {
-            let ijk = [
-                f % size[0],
-                (f / size[0]) % size[1],
-                f / (size[0] * size[1]),
-            ];
-            let mut inside = ijk;
-            inside[axis] = inside[axis].min(d.n[axis] - 1);
-            let on_box = window.holds(inside)
-                || (ijk[axis] > 0 && {
-                    let mut below = ijk;
-                    below[axis] -= 1;
-                    window.holds(below)
-                });
-            if !on_box {
-                assert_eq!(value, 0.0, "face {ijk:?} across {axis}");
-            }
-        }
+    // Only the box is kept.
+    assert_eq!(g.density.len(), window.cells());
+    assert_eq!(g.u.len(), (window.n[0] + 1) * window.n[1] * window.n[2]);
+    // The box takes in all the smoke, with room around it.
+    let f = &world.frames(&grids)[0];
+    for a in 0..3 {
+        let lo = f.active_min[a] as usize;
+        let hi = f.active_max[a] as usize;
+        assert!(lo >= window.lo[a] && hi <= window.lo[a] + window.n[a]);
+        assert!(
+            window.lo[a] == 0 || lo >= window.lo[a] + 4,
+            "axis {a}: {lo} in {window:?}"
+        );
     }
     // And the plume still rises.
     let sim = run(small_fire_big_domain(), 12);
