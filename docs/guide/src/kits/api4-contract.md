@@ -80,6 +80,7 @@ and a widget input. Use `operandi_kit_api::fixture::Recording` in Rust
 or run `python3 fixtures/kit-api/v1/check.py` to check the example's
 structure with Python. The JSON recording is test data for bindings and
 mock replies.
+To exercise the tool reply in the viewport host, run the [recorded viewport tool](api4-viewport.md) example.
 
 | Field | Contract |
 |---|---|
