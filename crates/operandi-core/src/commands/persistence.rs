@@ -21,7 +21,18 @@ pub(super) const MAX_LOAD_BYTES: u64 = 256 << 30;
 // branches merge in another order. The physics stack (#698 to #862) took
 // 97 to 106 on its branch and became 101 to 109 when it merged after
 // main's 97 (stack rows), 99 (generators) and 100.
-const CURRENT_VERSION: u32 = FALLOFF_CURVE_VERSION;
+const CURRENT_VERSION: u32 = MATERIAL_VALUES_VERSION;
+/// Version 115: the finer material settings of sand, snow, soil and
+/// slurry (Poisson's ratio, snow's critical compression, stretch and
+/// hardening, slurry's bulk modulus; physics_continua.rs). A v112 build
+/// would drop them and simulate the type's own values. 113 and 114 are
+/// taken by branches in flight; renumber when they merge.
+const MATERIAL_VALUES_VERSION: u32 = 115;
+fn has_v115_material_values(scene: &Scene) -> bool {
+    (scene.items.iter())
+        .filter_map(|i| i.continuum())
+        .any(|c| c.has_fine_material_settings())
+}
 /// Version 112: editable falloff curves, in tool context and falloff items.
 const FALLOFF_CURVE_VERSION: u32 = 112;
 /// Version 111 adds optional Fill and Fill Color to locator Draw Options.
@@ -1294,7 +1305,8 @@ type VersionCheck = fn(&Scene) -> bool;
 
 /// The newest version `scene` needs among these features (96 and later).
 fn native_version_from_96(scene: &Scene) -> Option<u32> {
-    let checks: [(VersionCheck, u32); 15] = [
+    let checks: [(VersionCheck, u32); 16] = [
+        (has_v115_material_values, MATERIAL_VALUES_VERSION),
         (
             crate::meshops::falloff_curve_commands::scene_has_curves,
             FALLOFF_CURVE_VERSION,

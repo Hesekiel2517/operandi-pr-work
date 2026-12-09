@@ -5,6 +5,13 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
+- Sand, snow, soil and slurry: the Material Body tab has a new Material
+  Values section with every number the material law uses (Density,
+  Stiffness, Poisson's Ratio, Friction Angle, Cohesion, snow's Critical
+  Compression, Critical Stretch and Hardening, slurry's Bulk Modulus and
+  Viscosity), and a Preset menu (Dry Sand, Gravel, Packed Snow, Powder
+  Snow, Wet Sand, Clay, Mud, Honey and more) that fills them in as a
+  starting point. Older scenes simulate as before.
 - Properties presets: Presets, One Tab and All Tabs menus at the top of
   the Properties panel save the settings of the tab on show, or of every
   (or chosen) tab, for the kind of thing selected (mesh, light, camera,

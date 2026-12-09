@@ -39,27 +39,47 @@ For Liquid, **Open Top** lets liquid that leaves through the box's top disappear
 **Material**
 - **Enable**: off leaves the mesh as it is.
 - **Solver**: the Dynamics Solver it belongs to.
-- **Type**: Sand, Snow, Soil, Slurry or Liquid.
+- **Type**: Sand, Snow, Soil, Slurry or Liquid. The type picks how the material behaves (its material law); the numbers that tune it are under Material Values.
+- **Preset**: fills in the type and every material value for a common material, as a starting point. It shows the preset's name while the values match it, and **Custom** once you change one.
 - **Resolution**: the distance between grains, or the voxel size for Liquid. Smaller is finer and much slower: half the distance makes eight times the points.
 - **Start Velocity**: how fast the material moves at the start, in m/s.
 - **Gravity Scale**.
 
 **Domain**: Automatic, Margin, or Min and Max.
 
+**Material Values**. Rows the type doesn't use are greyed, and hovering tells you why. Until you change a value, the row shows the type's own.
+- **Density** (all but Liquid): mass per cubic metre, in kg/m³.
+- **Stiffness** (sand, snow, soil): Young's modulus in Pa, how hard the material springs back. Stiffer material takes more small steps per frame, so it simulates more slowly.
+- **Poisson's Ratio** (sand, snow, soil): how much it bulges sideways when squeezed, from 0 to 0.49.
+- **Friction Angle** (sand and soil): how steep a pile can stand, in degrees.
+- **Cohesion** (soil): how much it holds together, in Pa.
+- **Critical Compression** and **Critical Stretch** (snow): how far snow can be squeezed or pulled, as a share of its size, before it packs or breaks for good. Smaller values make it crumble sooner.
+- **Hardening** (snow): how much harder snow gets where it was packed. Low values make it mushy, high values make it hold its clumps.
+- **Bulk Modulus** (slurry): how hard it resists being squeezed, in Pa. Higher keeps its volume better and simulates more slowly.
+- **Viscosity** (slurry): how thick it is, in Pa·s.
+
 **Behaviour**. Rows that don't apply to the type are greyed, and hovering tells you why.
 - **Collide**: rigid bodies push the material aside. They aren't pushed back yet.
 - **Friction**: against walls and bodies.
-- **Friction Angle** (sand and soil): how steep a pile can stand, in degrees.
-- **Cohesion** (soil): how much it holds together, in Pa.
-- **Stiffness** and **Density**: 0 uses the type's own values.
-- **Viscosity** (slurry): how thick it is, in Pa·s.
 - **Splashiness**, **Sticky Walls** (Liquid): 1 is lively and splashy, 0 calm. Sticky walls make the liquid cling to bodies instead of sliding along them.
+
+### Presets
+
+| Type | Presets |
+|---|---|
+| Sand | Dry Sand, Gravel, Fine Sand |
+| Snow | Packed Snow, Powder Snow, Wet Snow, Crusty Snow |
+| Soil | Damp Soil, Wet Sand, Clay |
+| Slurry | Slurry, Mud, Honey |
+| Liquid | Water |
+
+The first preset of each type holds the type's own values. Changing the type alone keeps values you set yourself and uses the new type's own values for the rest.
 
 **Remove Material** takes the material off and leaves the mesh.
 
 ## Scripts
 
-`operandi.physics.continuum.make type:sand` (or snow, soil, slurry, liquid), `operandi.physics.continuum.set attr:<setting> value:<v>` and `operandi.physics.continuum.remove`. `operandi.physics.query` lists the material bodies under `continua`.
+`operandi.physics.continuum.make type:sand` (or snow, soil, slurry, liquid), `operandi.physics.continuum.set attr:<setting> value:<v>` and `operandi.physics.continuum.remove`. `attr:preset value:wetSnow` applies a preset; `poissonRatio`, `criticalCompression`, `criticalStretch`, `hardening` and `bulkModulus` take `value:own` to go back to the type's own value. `operandi.physics.query` lists the material bodies under `continua`.
 
 ## Good to know
 
