@@ -227,6 +227,54 @@ fn a_dropped_box_lands_on_the_ground() {
     );
 }
 
+/// The solver's Method picks AVBD: set by command, one undo step, saved
+/// with the scene (left out while it is Rapier), and the box lands the
+/// same way; a changed method makes the cache stale.
+#[test]
+fn the_avbd_method_drops_the_box_too() {
+    use operandi_core::physics_items::SolverMethod;
+    let Drop { mut e, body, .. } = drop_scene();
+    let s = solver(&e);
+    let plain = persistence::encode(&e.scene).unwrap();
+    assert!(!String::from_utf8_lossy(&plain).contains("avbd"));
+    ok(&mut e, "operandi.physics.simulate");
+    ok(&mut e, "operandi.physics.solver.set attr:method value:avbd");
+    e.physics_sync();
+    assert_eq!(
+        status(&e, 10),
+        FrameStatus::Stale,
+        "another solver, other frames"
+    );
+    let method = |e: &Editor| e.scene.item(s).unwrap().dynamics_solver().unwrap().method;
+    assert_eq!(method(&e), SolverMethod::Avbd);
+    let bytes = persistence::encode(&e.scene).unwrap();
+    let version =
+        |b: &[u8]| serde_json::from_slice::<serde_json::Value>(b).unwrap()["version"].clone();
+    // A v96 build would drop the method: it needs 101 (review of #862).
+    assert_eq!((version(&plain), version(&bytes)), (96.into(), 101.into()));
+    let back = persistence::decode(&bytes).unwrap();
+    assert_eq!(
+        back.item(s).unwrap().dynamics_solver().unwrap().method,
+        SolverMethod::Avbd
+    );
+    assert!(
+        !err(
+            &mut e,
+            "operandi.physics.solver.set attr:method value:euler"
+        )
+        .is_empty()
+    );
+    ok(&mut e, "operandi.physics.simulate");
+    go_to(&mut e, 100);
+    let resting = height(&e, body);
+    assert!(
+        (resting - 0.5).abs() < 0.05,
+        "resting on the ground: {resting}"
+    );
+    e.dispatch(Command::Undo).unwrap();
+    assert_eq!(method(&e), SolverMethod::Rapier);
+}
+
 /// Scale is baked into the collider: a box scaled up 2x rests 1 m up.
 #[test]
 fn item_scale_is_baked_into_the_shape() {

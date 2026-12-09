@@ -314,6 +314,7 @@ core/commands -> core/materialx
 core/commands -> core/meshblend
 core/commands -> core/meshops
 core/commands -> core/nodes
+core/commands -> core/physics
 core/commands -> core/polygons
 core/commands -> core/preset
 core/commands -> core/render
@@ -354,6 +355,7 @@ core/duplication -> core/edges
 core/duplication -> core/editor
 core/duplication -> core/geometry
 core/duplication -> core/meshops
+core/duplication -> core/physics
 core/duplication -> core/polygons
 core/duplication -> core/primitives
 core/duplication -> core/render

@@ -286,6 +286,10 @@ impl Operandi {
         self.ruler(ui, ruler, scale);
         let bars = self.editor.physics_cache_bars();
         crate::physics_cache_bar::paint_cache_bars(&painter, ruler, &bars, |f| scale.x(f));
+        let events = self
+            .editor
+            .physics_events(operandi_core::physics_force_commands::DEFAULT_EVENT_IMPULSE);
+        crate::physics_cache_bar::paint_event_ticks(&painter, ruler, &events, |f| scale.x(f));
         self.range_bar(ui, range, scale);
         if let Some(r) = track_rect {
             self.track_rows(ui, r, scale);

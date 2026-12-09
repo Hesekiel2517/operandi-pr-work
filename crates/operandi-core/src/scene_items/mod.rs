@@ -43,6 +43,7 @@ pub mod static_mesh;
 pub mod statistics;
 pub mod statistics_edit;
 pub mod usd_origin;
+pub mod vdb_write;
 pub mod volume;
 pub mod volume_bricks;
 pub(crate) mod volume_channels;

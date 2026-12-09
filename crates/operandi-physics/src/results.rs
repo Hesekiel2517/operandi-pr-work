@@ -6,6 +6,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::constraint::ConstraintId;
 use crate::setup::{BodyId, Pose, Vec3, Velocity};
 
 /// One body at the end of a frame.
@@ -22,6 +23,30 @@ pub struct BodyState {
 pub struct FrameState {
     pub frame: i32,
     pub bodies: Vec<BodyState>,
+    /// Constraints broken by the end of this frame, in id order. Once
+    /// broken, a constraint stays broken.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub broken: Vec<ConstraintId>,
+    /// Every FLIP liquid at the end of this frame (stage 10), in id
+    /// order; empty without liquid.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub flips: Vec<crate::flip::FlipFrame>,
+    /// Every particle system at the end of this frame (stage 4), in id
+    /// order; empty without particles.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub particles: Vec<crate::particles::ParticleFrame>,
+    /// Every cloth at the end of this frame (stage 6), in id order; empty
+    /// without cloth.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cloths: Vec<crate::cloth::ClothFrame>,
+    /// Every material body at the end of this frame (stage 8), in id
+    /// order; empty without any.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mpms: Vec<crate::mpm::MpmFrame>,
+    /// Every smoke domain at the end of this frame (stage 9), in id
+    /// order; empty without smoke.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub smokes: Vec<crate::smoke::SmokeFrame>,
 }
 
 impl FrameState {
@@ -120,6 +145,8 @@ pub enum DebugKind {
     Velocity,
     /// Markers on sleeping bodies.
     Sleep,
+    /// Constraints: lines from each body to the joint, and its axis.
+    Constraint,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -163,6 +190,13 @@ pub struct DebugDrawOptions {
     pub contacts: bool,
     pub velocities: bool,
     pub sleep: bool,
+    /// Left out of older option sets: on.
+    #[serde(default = "yes")]
+    pub constraints: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 impl DebugDrawOptions {
@@ -171,5 +205,6 @@ impl DebugDrawOptions {
         contacts: true,
         velocities: true,
         sleep: true,
+        constraints: true,
     };
 }

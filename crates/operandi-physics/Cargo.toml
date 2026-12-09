@@ -21,3 +21,16 @@ postcard = { version = "1", default-features = false, features = ["use-std"] }
 # .opsim chunk compression (BSD-3-Clause; the bundled zstd C library is
 # BSD-3-Clause / BSD-2-Clause).
 zstd = { version = "0.13", default-features = false }
+# Material bodies step on every core (MIT OR Apache-2.0; already used by
+# core and the app, same version).
+rayon = "1.12"
+# Particles on the graphics card (stage 7), behind the `gpu` feature:
+# wgpu (MIT OR Apache-2.0; already in the app through egui-wgpu, same
+# version) and pollster to wait for it (MIT OR Apache-2.0).
+wgpu = { version = "27.0.1", optional = true }
+pollster = { version = "0.4", optional = true }
+
+[features]
+# Compute = Gpu runs particles on the graphics card; without this feature
+# that setting falls back to the CPU.
+gpu = ["dep:wgpu", "dep:pollster"]

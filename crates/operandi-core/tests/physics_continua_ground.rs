@@ -1,0 +1,88 @@
+//! Sand lands on the ground (issue: grains stopped well above a ground
+//! plane). A flat one-polygon collider has no inside the grid can see, and
+//! the automatic domain's floor sat a margin below the mesh, above a lower
+//! ground; both left the material resting on air.
+#![cfg(feature = "physics")]
+use glam::{DVec3, dvec3};
+use operandi_core::evaluate::Purpose;
+use operandi_core::*;
+
+fn ok(e: &mut Editor, text: &str) {
+    if let Err(err) = command_line::run_line(e, text).expect("headless") {
+        panic!("{text}: {err}");
+    }
+}
+
+/// A flat 6 × 6 m one-polygon ground at height `y`, made a collider.
+fn add_ground(e: &mut Editor, y: f64) -> u64 {
+    e.dispatch(Command::NewMesh).unwrap();
+    let item = e.scene.active_mut().unwrap();
+    item.name = "Ground".into();
+    let vertices = vec![
+        dvec3(-3., 0., -3.),
+        dvec3(-3., 0., 3.),
+        dvec3(3., 0., 3.),
+        dvec3(3., 0., -3.),
+    ];
+    let faces = vec![Face {
+        vertices: vec![0, 1, 2, 3],
+        uv: None,
+        material: "Default".into(),
+        smooth: false,
+        part: None,
+        material_label: None,
+    }];
+    item.mesh = Mesh {
+        vertices,
+        faces: faces.into(),
+        ..Default::default()
+    }
+    .into();
+    item.transform.translation = dvec3(0., y, 0.);
+    let id = item.id;
+    ok(e, &format!("operandi.physics.makeCollider item:{id}"));
+    id
+}
+
+/// A 0.4 m sand cube centred at height `y`, run to frame `frames`; the
+/// lowest grain's height then.
+fn lowest_grain(ground: f64, y: f64, frames: i64) -> f64 {
+    let mut e = Editor::default();
+    add_ground(&mut e, ground);
+    e.dispatch(Command::NewMesh).unwrap();
+    let item = e.scene.active_mut().unwrap();
+    item.mesh = cube_geometry(DVec3::ZERO, DVec3::splat(0.4))
+        .unwrap()
+        .into();
+    item.transform.translation = dvec3(0., y, 0.);
+    let block = item.id;
+    ok(
+        &mut e,
+        &format!("operandi.physics.continuum.make item:{block} type:sand"),
+    );
+    ok(&mut e, &format!("operandi.physics.simulate frame:{frames}"));
+    let t = e.scene.time.rate.tick_of(frames);
+    e.set_current_time(t, false).unwrap();
+    let scene = e.evaluated(Purpose::Final);
+    let world = scene.world_matrix(block).unwrap();
+    scene
+        .item(block)
+        .unwrap()
+        .mesh
+        .vertices
+        .iter()
+        .map(|p| world.transform_point3(*p).y)
+        .fold(f64::INFINITY, f64::min)
+}
+
+#[test]
+fn sand_lands_on_a_flat_ground_inside_the_domain() {
+    let low = lowest_grain(0.0, 0.5, 30);
+    assert!(low > -0.02 && low < 0.08, "on the ground: {low}");
+}
+
+#[test]
+fn sand_falls_to_a_ground_below_the_automatic_domain() {
+    let low = lowest_grain(0.0, 2.0, 40);
+    assert!(low > -0.02 && low < 0.08, "on the ground: {low}");
+}

@@ -1,0 +1,783 @@
+//! Stepping granular and continuum materials (stage 8): MLS-MPM with APIC
+//! transfers (Hu et al. 2018) on quadratic B-spline weights. See
+//! `src/mpm.rs` for the materials and the papers.
+//!
+//! [`crate::Simulation`] runs it after the rigid solver, the particles
+//! and the cloth have stepped a frame. Each substep:
+//! 1. points hand mass, momentum and stress to the 27 grid nodes around
+//!    them (P2G);
+//! 2. the grid nodes move: gravity, the domain walls (slip with Coulomb
+//!    friction) and the rigid bodies, posed between the frame before and
+//!    now, whose surface velocity a node may not move into (again with
+//!    friction);
+//! 3. points read their velocity and velocity gradient back (G2P), move,
+//!    update their deformation and plasticity, and are put back on the
+//!    surface of any body they ended up in.
+//!
+//! Coupling is one way: bodies push the material, the material doesn't
+//! push bodies. Forces (`src/forces.rs`) act on every point as on
+//! particles, naming the material body's id.
+//!
+//! The grid is dense over the domain box (at most
+//! [`crate::mpm::MAX_MPM_GRID_NODES`] nodes, 16 bytes each), allocated
+//! while a frame steps; each substep clears and visits only the box of
+//! nodes the points touch. Single threaded, every loop in a fixed order,
+//! so a run is the same bit for bit every time, and a frame resumed from
+//! the cache (which holds every point's whole state) gives the same
+//! result as a straight run.
+
+use parry3d::math::{Matrix, Vector};
+use rapier3d::math::Pose as RPose;
+use rapier3d::parry::bounding_volume::{Aabb, BoundingVolume};
+use rapier3d::parry::query::PointQueryWithLocation;
+use rapier3d::prelude::{SharedShape, TriMeshFlags};
+use rayon::prelude::*;
+
+use crate::error::{PhysicsError, Result};
+use crate::forces::{ForceField, Probe};
+use crate::mpm::{MAX_MPM_POINTS, MAX_MPM_SUBSTEPS, MpmDesc, MpmFrame, MpmSource};
+use crate::mpm_fill::{fill_mesh, mix};
+use crate::mpm_material::Law;
+use crate::particle_world::blend;
+use crate::rapier_solver::{rapier_pose, shared_shape};
+use crate::results::FrameState;
+use crate::setup::{BodyId, ColliderShape, IDENTITY_QUAT, SimSetup};
+use crate::shape_cache::ShapeCache;
+
+/// Points one task of the parallel passes takes at least: fewer cost
+/// more to hand out than to step.
+const POINTS_PER_TASK: usize = 1024;
+/// Nodes this close to a face of the domain (in cells) are walls.
+const WALL_CELLS: usize = 2;
+/// Shorter than this a distance counts as zero, metres.
+const TINY: f32 = 1.0e-9;
+
+/// One body collider as the material sees it.
+struct MpmCollider {
+    body: BodyId,
+    shape: SharedShape,
+    offset: RPose,
+    /// A triangle mesh: a surface, not a solid. Nodes collide with it in a
+    /// band around its triangles (`surface_normal`), so a one-polygon
+    /// ground plane holds the material up while far-off nodes behind an
+    /// open mesh are left alone.
+    thin: bool,
+}
+
+/// How deep behind a surface collider (in cells) a node still counts as
+/// inside it. Material moves less than a cell per substep, so it never
+/// gets further before it is turned back.
+const THIN_DEPTH_CELLS: f32 = 4.0;
+
+/// A collider posed for one substep: its pose, its body's origin, linear
+/// and angular velocity, and its bounding box.
+struct Posed {
+    collider: usize,
+    pose: RPose,
+    origin: Vector,
+    linear: Vector,
+    angular: Vector,
+    aabb: Aabb,
+}
+
+impl Posed {
+    /// The body's surface velocity at `p`.
+    fn velocity_at(&self, p: Vector) -> Vector {
+        self.linear + self.angular.cross(p - self.origin)
+    }
+}
+
+/// A material body and what is worked out once from its description.
+struct MpmRun {
+    desc: MpmDesc,
+    law: Law,
+    /// The points at the start frame.
+    start: MpmFrame,
+    /// Each point's mass and volume at the start.
+    mass: f32,
+    volume: f32,
+}
+
+pub(crate) struct MpmWorld {
+    runs: Vec<MpmRun>,
+    colliders: Vec<MpmCollider>,
+    forces: ForceField,
+    gravity: Vector,
+    frame_seconds: f32,
+}
+
+impl MpmWorld {
+    /// `None` when the setup has no material bodies. Fills meshes with
+    /// points, which can fail (nothing inside, too many points).
+    pub fn new(setup: &SimSetup, shapes: &mut ShapeCache) -> Result<Option<MpmWorld>> {
+        if setup.mpms.is_empty() {
+            return Ok(None);
+        }
+        let mut descs = setup.mpms.clone();
+        descs.sort_by_key(|m| m.id);
+        let colliders = setup
+            .colliders
+            .iter()
+            .filter_map(|c| {
+                let (shape, thin) = match &c.shape {
+                    ColliderShape::TriMesh { points, triangles } => {
+                        (oriented_trimesh(points, triangles)?, true)
+                    }
+                    _ => (
+                        shapes.get_or_build(&c.shape, || shared_shape(&c.shape))?,
+                        false,
+                    ),
+                };
+                Some(MpmCollider {
+                    body: c.body,
+                    shape,
+                    offset: rapier_pose(c.offset),
+                    thin,
+                })
+            })
+            .collect();
+        let s = &setup.settings;
+        let runs = descs
+            .into_iter()
+            .map(|d| prepare(d, s.seed))
+            .collect::<Result<Vec<_>>>()?;
+        Ok(Some(MpmWorld {
+            runs,
+            colliders,
+            forces: ForceField::new(
+                &setup.forces,
+                &[],
+                s.frame_rate.frame_seconds(),
+                s.frame_start,
+            ),
+            gravity: vector(s.gravity),
+            frame_seconds: s.frame_rate.frame_seconds() as f32,
+        }))
+    }
+
+    /// Every material body at the start frame.
+    pub fn start(&self) -> Vec<MpmFrame> {
+        self.runs.iter().map(|r| r.start.clone()).collect()
+    }
+
+    /// Steps every material body from the frame before into `frame`.
+    /// `before` and `now` are the bodies at those frames.
+    pub fn step(&self, state: &mut [MpmFrame], before: &FrameState, now: &FrameState, frame: i32) {
+        for (run, points) in self.runs.iter().zip(state.iter_mut()) {
+            self.step_run(run, points, before, now, frame);
+        }
+    }
+
+    /// Substeps for this frame: fixed, or from the CFL number, the
+    /// material's wave speed and the fastest point at the frame's start.
+    fn substeps(&self, run: &MpmRun, points: &MpmFrame, gravity: Vector) -> u32 {
+        let d = &run.desc;
+        if d.substeps > 0 {
+            return d.substeps;
+        }
+        let fastest = points
+            .velocities
+            .iter()
+            .map(|v| vector(*v).length())
+            .fold(0.0f32, f32::max);
+        let plastic_min = points.plastic.iter().copied().fold(f32::INFINITY, f32::min);
+        let wave = run.law.wave_speed_sq(d.density, plastic_min).sqrt();
+        let speed = wave + fastest + gravity.length() * self.frame_seconds;
+        let mut dt = d.cfl * d.cell_size / speed.max(TINY);
+        let viscosity = run.law.viscosity();
+        if viscosity > 0.0 {
+            // Explicit viscosity's own limit.
+            dt = dt.min(d.density * d.cell_size * d.cell_size / (8.0 * viscosity));
+        }
+        ((self.frame_seconds / dt).ceil() as u32).clamp(1, MAX_MPM_SUBSTEPS)
+    }
+
+    fn step_run(
+        &self,
+        run: &MpmRun,
+        points: &mut MpmFrame,
+        before: &FrameState,
+        now: &FrameState,
+        frame: i32,
+    ) {
+        let d = &run.desc;
+        let gravity = self.gravity * d.gravity_scale;
+        let substeps = self.substeps(run, points, gravity);
+        let dt = self.frame_seconds / substeps as f32;
+        let mut s = State::from_frame(points, &run.law);
+        let mut grid = Grid::new(d);
+        let mut posed = Vec::new();
+        for k in 0..substeps {
+            let t = (k + 1) as f32 / substeps as f32;
+            if !self.forces.is_empty() {
+                self.push_with_forces(run, &mut s, frame, t, dt);
+            }
+            posed.clear();
+            if d.collide {
+                self.pose_colliders(before, now, t, &mut posed);
+            }
+            let area = grid.clear_around(&s.x);
+            grid.scatter(run, &s, dt);
+            grid.update(area, gravity * dt, d.friction, &posed, &self.colliders);
+            grid.gather(run, &mut s, dt);
+            self.keep_out_of_bodies(run, &mut s, &posed);
+            grid.keep_inside(&mut s.x);
+        }
+        s.write_to(points, &run.law);
+    }
+
+    /// Forces as velocity changes on every point.
+    fn push_with_forces(&self, run: &MpmRun, s: &mut State, frame: i32, t: f32, dt: f32) {
+        let probes: Vec<Probe> = (0..s.x.len())
+            .map(|i| Probe {
+                id: BodyId(run.desc.id.0),
+                com: array(s.x[i]),
+                origin: array(s.x[i]),
+                rotation: IDENTITY_QUAT,
+                linear: array(s.v[i]),
+                angular: [0.0; 3],
+                mass: run.mass,
+            })
+            .collect();
+        for (v, push) in
+            s.v.iter_mut()
+                .zip(self.forces.pushes_on_points(&probes, frame, t, dt))
+        {
+            *v += vector(push.linear);
+        }
+    }
+
+    /// Every collider at `t` through the frame, with its body's velocity
+    /// over the frame (from the poses) and its spin now.
+    fn pose_colliders(&self, before: &FrameState, now: &FrameState, t: f32, out: &mut Vec<Posed>) {
+        for (i, c) in self.colliders.iter().enumerate() {
+            let Some(b) = now.body(c.body) else {
+                continue;
+            };
+            let a = before.body(c.body).unwrap_or(b);
+            let body_pose = blend(a, b, t);
+            let pose = body_pose * c.offset;
+            let linear = (vector(b.pose.position) - vector(a.pose.position)) / self.frame_seconds;
+            out.push(Posed {
+                collider: i,
+                aabb: c.shape.compute_aabb(&pose),
+                pose,
+                origin: body_pose.translation,
+                linear,
+                angular: vector(b.velocity.angular),
+            });
+        }
+    }
+
+    /// Puts points that ended up inside a body back on its surface, without
+    /// velocity into it.
+    fn keep_out_of_bodies(&self, run: &MpmRun, s: &mut State, posed: &[Posed]) {
+        for i in 0..s.x.len() {
+            for p in posed {
+                if !p.aabb.contains_local_point(s.x[i]) {
+                    continue;
+                }
+                let collider = &self.colliders[p.collider];
+                let proj = collider.shape.project_point(&p.pose, s.x[i], false);
+                if !proj.is_inside {
+                    continue;
+                }
+                let out = proj.point - s.x[i];
+                let depth = out.length();
+                // Behind a surface collider only its contact band counts.
+                let too_deep = collider.thin && depth > THIN_DEPTH_CELLS * run.desc.cell_size;
+                if depth <= TINY || too_deep {
+                    continue;
+                }
+                let normal = out / depth;
+                s.x[i] = proj.point;
+                s.v[i] = coulomb(s.v[i], p.velocity_at(proj.point), normal, run.desc.friction);
+            }
+        }
+    }
+}
+
+/// Every point's state as vectors and matrices while a frame steps, with
+/// its stress for the next transfer.
+struct State {
+    x: Vec<Vector>,
+    v: Vec<Vector>,
+    c: Vec<Matrix>,
+    f: Vec<Matrix>,
+    plastic: Vec<f32>,
+    tau: Vec<Matrix>,
+}
+
+impl State {
+    /// From a frame; the stress is worked out from the state alone, so a
+    /// resumed frame starts exactly like a straight run.
+    fn from_frame(p: &MpmFrame, law: &Law) -> State {
+        let n = p.positions.len();
+        let c: Vec<Matrix> = p.affine.iter().map(Matrix::from_cols_array).collect();
+        let f: Vec<Matrix> = if p.deformation.is_empty() {
+            vec![Matrix::IDENTITY; n]
+        } else {
+            p.deformation.iter().map(Matrix::from_cols_array).collect()
+        };
+        let tau = (0..n)
+            .map(|i| law.stress(f[i], p.plastic[i], c[i]))
+            .collect();
+        State {
+            x: p.positions.iter().map(|&v| vector(v)).collect(),
+            v: p.velocities.iter().map(|&v| vector(v)).collect(),
+            c,
+            f,
+            plastic: p.plastic.clone(),
+            tau,
+        }
+    }
+
+    fn write_to(self, p: &mut MpmFrame, law: &Law) {
+        p.positions = self.x.iter().map(|&v| array(v)).collect();
+        p.velocities = self.v.iter().map(|&v| array(v)).collect();
+        p.affine = self.c.iter().map(Matrix::to_cols_array).collect();
+        p.deformation = if law.keeps_deformation() {
+            self.f.iter().map(Matrix::to_cols_array).collect()
+        } else {
+            Vec::new()
+        };
+        p.plastic = self.plastic;
+    }
+}
+
+/// The background grid of one material body: per node momentum (then
+/// velocity) and mass.
+struct Grid {
+    dims: [usize; 3],
+    origin: Vector,
+    dx: f32,
+    nodes: Vec<[f32; 4]>,
+}
+
+/// A box of nodes, first and last (inclusive) along each axis.
+type Area = ([usize; 3], [usize; 3]);
+
+/// The node a point's stencil starts at and its quadratic B-spline weights
+/// per axis, with the point's place in cells from that node.
+fn stencil(grid: &Grid, x: Vector) -> ([usize; 3], [[f32; 3]; 3], Vector) {
+    stencil_in(&grid.lattice(), x)
+}
+
+/// [`stencil`] on a grid's lattice.
+fn stencil_in(grid: &Lattice, x: Vector) -> ([usize; 3], [[f32; 3]; 3], Vector) {
+    let cells = (x - grid.origin) / grid.dx;
+    let mut base = [0usize; 3];
+    let mut w = [[0.0f32; 3]; 3];
+    let mut fx = Vector::ZERO;
+    for a in 0..3 {
+        let b = ((cells[a] - 0.5).floor().max(0.0) as usize).min(grid.dims[a] - 3);
+        let f = cells[a] - b as f32;
+        base[a] = b;
+        fx[a] = f;
+        w[a] = [
+            0.5 * (1.5 - f) * (1.5 - f),
+            0.75 - (f - 1.0) * (f - 1.0),
+            0.5 * (f - 0.5) * (f - 0.5),
+        ];
+    }
+    (base, w, fx)
+}
+
+impl Grid {
+    fn new(d: &MpmDesc) -> Grid {
+        let dims = d.grid_dims();
+        Grid {
+            dims,
+            origin: vector(d.domain_min),
+            dx: d.cell_size,
+            nodes: vec![[0.0; 4]; dims[0] * dims[1] * dims[2]],
+        }
+    }
+
+    fn index(&self, i: usize, j: usize, k: usize) -> usize {
+        (k * self.dims[1] + j) * self.dims[0] + i
+    }
+
+    /// Clears the nodes the points' stencils reach and returns their box.
+    fn clear_around(&mut self, x: &[Vector]) -> Area {
+        let mut lo = [usize::MAX; 3];
+        let mut hi = [0usize; 3];
+        for &p in x {
+            let (base, _, _) = stencil(self, p);
+            for a in 0..3 {
+                lo[a] = lo[a].min(base[a]);
+                hi[a] = hi[a].max(base[a] + 2);
+            }
+        }
+        for k in lo[2]..=hi[2] {
+            for j in lo[1]..=hi[1] {
+                let row = self.index(lo[0], j, k);
+                self.nodes[row..=row + hi[0] - lo[0]].fill([0.0; 4]);
+            }
+        }
+        (lo, hi)
+    }
+
+    /// P2G: every point's mass and momentum, with its stress and APIC
+    /// affine velocity folded in (MLS-MPM). Plain arrays in the inner
+    /// loops: they run 27 times a point a substep.
+    fn scatter(&mut self, run: &MpmRun, s: &State, dt: f32) {
+        let inv_dx = 1.0 / self.dx;
+        let stress_scale = -dt * run.volume * 4.0 * inv_dx * inv_dx;
+        let (nx, nxy) = (self.dims[0], self.dims[0] * self.dims[1]);
+        // Points by the z layer their stencil starts at. A stencil covers
+        // three layers, so layers three apart never share a node: each of
+        // three passes spreads the groups `pass`, `pass + 3`, … over the
+        // cores. Every node sums its points in the same order however many
+        // cores there are, so the result stays exactly the same.
+        let mut layers: Vec<Vec<u32>> = vec![Vec::new(); self.dims[2]];
+        for (p, &x) in s.x.iter().enumerate() {
+            layers[stencil(self, x).0[2]].push(p as u32);
+        }
+        let lattice = self.lattice();
+        for pass in 0..STENCIL_LAYERS {
+            let start = pass * nxy;
+            if start >= self.nodes.len() {
+                break;
+            }
+            self.nodes[start..]
+                .par_chunks_mut(STENCIL_LAYERS * nxy)
+                .enumerate()
+                .for_each(|(m, slab)| {
+                    let k = pass + STENCIL_LAYERS * m;
+                    for &p in &layers[k] {
+                        let p = p as usize;
+                        let (base, w, fx) = stencil_in(&lattice, s.x[p]);
+                        let affine = s.tau[p] * stress_scale + s.c[p] * run.mass;
+                        // momentum + affine·(d − fx)·dx, split along the
+                        // stencil's axes.
+                        let start = (s.v[p] * run.mass - affine * fx * lattice.dx).to_array();
+                        let cols = [affine.x_axis, affine.y_axis, affine.z_axis]
+                            .map(|c| (c * lattice.dx).to_array());
+                        let first = base[1] * nx + base[0];
+                        for (dk, wz) in w[2].iter().enumerate() {
+                            for (dj, wy) in w[1].iter().enumerate() {
+                                let wyz = wy * wz;
+                                let row = first + dk * nxy + dj * nx;
+                                let (fj, fk) = (dj as f32, dk as f32);
+                                let m: [f32; 3] = std::array::from_fn(|a| {
+                                    start[a] + cols[1][a] * fj + cols[2][a] * fk
+                                });
+                                for (di, wx) in w[0].iter().enumerate() {
+                                    let weight = wx * wyz;
+                                    let fi = di as f32;
+                                    let node = &mut slab[row + di];
+                                    node[0] += (m[0] + cols[0][0] * fi) * weight;
+                                    node[1] += (m[1] + cols[0][1] * fi) * weight;
+                                    node[2] += (m[2] + cols[0][2] * fi) * weight;
+                                    node[3] += weight * run.mass;
+                                }
+                            }
+                        }
+                    }
+                });
+        }
+    }
+
+    /// Momentum to velocity, plus gravity, walls and bodies.
+    fn update(
+        &mut self,
+        (lo, hi): Area,
+        dv: Vector,
+        friction: f32,
+        posed: &[Posed],
+        colliders: &[MpmCollider],
+    ) {
+        let lattice = self.lattice();
+        let nxy = self.dims[0] * self.dims[1];
+        // Each z layer on its own core: nodes don't read each other.
+        self.nodes[lo[2] * nxy..(hi[2] + 1) * nxy]
+            .par_chunks_mut(nxy)
+            .enumerate()
+            .for_each(|(dk, layer)| {
+                let k = lo[2] + dk;
+                for j in lo[1]..=hi[1] {
+                    for i in lo[0]..=hi[0] {
+                        let n = j * lattice.dims[0] + i;
+                        let node = layer[n];
+                        if node[3] <= 0.0 {
+                            continue;
+                        }
+                        let mut v = Vector::new(node[0], node[1], node[2]) / node[3] + dv;
+                        v = lattice.walls([i, j, k], v, friction);
+                        if !posed.is_empty() {
+                            v = lattice.collide_node(
+                                lattice.position(i, j, k),
+                                v,
+                                friction,
+                                posed,
+                                colliders,
+                            );
+                        }
+                        layer[n] = [v.x, v.y, v.z, node[3]];
+                    }
+                }
+            });
+    }
+
+    fn lattice(&self) -> Lattice {
+        Lattice {
+            dims: self.dims,
+            origin: self.origin,
+            dx: self.dx,
+        }
+    }
+}
+
+/// Where a grid's nodes are: what the passes that run on several cores
+/// read while the nodes themselves are being written.
+#[derive(Clone, Copy)]
+struct Lattice {
+    dims: [usize; 3],
+    origin: Vector,
+    dx: f32,
+}
+
+/// How many z layers one point's stencil covers.
+const STENCIL_LAYERS: usize = 3;
+
+impl Lattice {
+    fn position(&self, i: usize, j: usize, k: usize) -> Vector {
+        self.origin + Vector::new(i as f32, j as f32, k as f32) * self.dx
+    }
+
+    /// The domain's faces: a node near one may not move out through it.
+    fn walls(&self, at: [usize; 3], mut v: Vector, friction: f32) -> Vector {
+        for (a, &at) in at.iter().enumerate() {
+            let mut normal = Vector::ZERO;
+            if at < WALL_CELLS && v[a] < 0.0 {
+                normal[a] = 1.0;
+            } else if at + WALL_CELLS >= self.dims[a] && v[a] > 0.0 {
+                normal[a] = -1.0;
+            }
+            if normal != Vector::ZERO {
+                v = coulomb(v, Vector::ZERO, normal, friction);
+            }
+        }
+        v
+    }
+
+    /// A node inside (or on) a body may not move into it.
+    fn collide_node(
+        &self,
+        at: Vector,
+        mut v: Vector,
+        friction: f32,
+        posed: &[Posed],
+        colliders: &[MpmCollider],
+    ) -> Vector {
+        for p in posed {
+            if !p.aabb.loosened(self.dx).contains_local_point(at) {
+                continue;
+            }
+            let collider = &colliders[p.collider];
+            let normal = if collider.thin {
+                match surface_normal(collider, &p.pose, at, self.dx) {
+                    Some(n) => n,
+                    None => continue,
+                }
+            } else {
+                let proj = collider.shape.project_point(&p.pose, at, false);
+                let offset = proj.point - at;
+                let distance = offset.length();
+                if distance <= TINY || !proj.is_inside {
+                    continue;
+                }
+                offset / distance
+            };
+            v = coulomb(v, p.velocity_at(at), normal, friction);
+        }
+        v
+    }
+}
+
+impl Grid {
+    /// G2P: every point's velocity and velocity gradient from the grid;
+    /// then it moves and its material advances.
+    fn gather(&self, run: &MpmRun, s: &mut State, dt: f32) {
+        let scale = 4.0 / self.dx;
+        let (nx, nxy) = (self.dims[0], self.dims[0] * self.dims[1]);
+        // Every point reads the grid and writes only itself: all cores.
+        (
+            &mut s.x[..],
+            &mut s.v[..],
+            &mut s.c[..],
+            &mut s.f[..],
+            &mut s.plastic[..],
+            &mut s.tau[..],
+        )
+            .into_par_iter()
+            .with_min_len(POINTS_PER_TASK)
+            .for_each(|(x, vel, c, f, plastic, tau)| {
+                let (base, w, fx) = stencil(self, *x);
+                let first = base[2] * nxy + base[1] * nx + base[0];
+                let mut v = [0.0f32; 3];
+                // Per stencil axis: Σ weight × node velocity × offset in cells.
+                let mut along = [[0.0f32; 3]; 3];
+                for (dk, wz) in w[2].iter().enumerate() {
+                    for (dj, wy) in w[1].iter().enumerate() {
+                        let wyz = wy * wz;
+                        let row = first + dk * nxy + dj * nx;
+                        for (di, wx) in w[0].iter().enumerate() {
+                            let weight = wx * wyz;
+                            let node = &self.nodes[row + di];
+                            let offsets = [di as f32, dj as f32, dk as f32];
+                            for c in 0..3 {
+                                let gv = node[c] * weight;
+                                v[c] += gv;
+                                for (a, o) in offsets.iter().enumerate() {
+                                    along[a][c] += gv * o;
+                                }
+                            }
+                        }
+                    }
+                }
+                let v = Vector::from_array(v);
+                // C = 4/dx² Σ w v (d − fx)ᵀ dx.
+                let column = |a: usize| (Vector::from_array(along[a]) - v * fx[a]) * scale;
+                let affine = Matrix::from_cols(column(0), column(1), column(2));
+                *vel = v;
+                *c = affine;
+                *x += v * dt;
+                let (next_f, next_plastic, next_tau) = run.law.advance(*f, *plastic, affine, dt);
+                *f = next_f;
+                *plastic = next_plastic;
+                *tau = next_tau;
+            });
+    }
+
+    /// Keeps points a cell inside the domain, so their stencils stay on
+    /// the grid whatever a step does.
+    fn keep_inside(&self, x: &mut [Vector]) {
+        let (lo, hi) = safe_box(self.origin, self.dims, self.dx);
+        for p in x {
+            *p = p.clamp(lo, hi);
+        }
+    }
+}
+
+/// Where points may be: a cell inside the domain box.
+fn safe_box(origin: Vector, dims: [usize; 3], dx: f32) -> (Vector, Vector) {
+    let last = Vector::new(
+        (dims[0] - 2) as f32,
+        (dims[1] - 2) as f32,
+        (dims[2] - 2) as f32,
+    );
+    (origin + Vector::splat(dx), origin + last * dx)
+}
+
+/// A velocity that may not move into a surface (normal `n`, moving at
+/// `surface`): the part into it goes, and Coulomb friction takes
+/// `friction` × that much off the slide along it.
+fn coulomb(v: Vector, surface: Vector, n: Vector, friction: f32) -> Vector {
+    let relative = v - surface;
+    let into = relative.dot(n);
+    if into >= 0.0 {
+        return v;
+    }
+    let slide = relative - n * into;
+    let slide_len = slide.length();
+    let kept = if slide_len <= -friction * into || slide_len <= TINY {
+        Vector::ZERO
+    } else {
+        slide * (1.0 + friction * into / slide_len)
+    };
+    surface + kept
+}
+
+/// The outward normal of surface collider `c` (posed at `pose`) when node
+/// `at` lies in its contact band: at most half a cell in front of a
+/// triangle or up to `THIN_DEPTH_CELLS` behind it, over the triangle
+/// rather than past the mesh's edge. A node exactly on the surface counts
+/// too, which a solid's inside test can't see.
+fn surface_normal(c: &MpmCollider, pose: &RPose, at: Vector, dx: f32) -> Option<Vector> {
+    let mesh = c.shape.as_trimesh()?;
+    let local = pose.inverse_transform_point(at);
+    let (proj, (triangle, _)) = mesh.project_local_point_and_get_location(local, false);
+    let n = mesh.triangle(triangle).normal()?;
+    let offset = local - proj.point;
+    let signed = offset.dot(n);
+    if signed > 0.5 * dx || signed < -THIN_DEPTH_CELLS * dx {
+        return None;
+    }
+    if (offset - n * signed).length() > 0.5 * dx {
+        return None;
+    }
+    Some(pose.rotation * n)
+}
+
+/// A surface collider for the grid: the triangles with duplicate points
+/// merged and Parry's pseudo-normals (`ORIENTED`); a mesh Parry can't
+/// orient collides as given.
+fn oriented_trimesh(points: &[crate::setup::Vec3], triangles: &[[u32; 3]]) -> Option<SharedShape> {
+    let vertices: Vec<Vector> = points
+        .iter()
+        .map(|p| Vector::new(p[0], p[1], p[2]))
+        .collect();
+    let flags = TriMeshFlags::ORIENTED | TriMeshFlags::MERGE_DUPLICATE_VERTICES;
+    SharedShape::trimesh_with_flags(vertices.clone(), triangles.to_vec(), flags)
+        .or_else(|_| SharedShape::trimesh(vertices, triangles.to_vec()))
+        .ok()
+}
+
+/// The start points of a material body.
+fn prepare(desc: MpmDesc, seed: u64) -> Result<MpmRun> {
+    let id = desc.id.0;
+    let positions = match &desc.source {
+        MpmSource::Points { points } => points.clone(),
+        MpmSource::Mesh { points, triangles } => {
+            fill_mesh(points, triangles, desc.spacing, desc.jitter, seed ^ mix(id))?
+        }
+    };
+    if positions.is_empty() {
+        return Err(PhysicsError::InvalidSetup(format!(
+            "material body {id}: the source mesh holds no points at this spacing (is it closed?)"
+        )));
+    }
+    if positions.len() > MAX_MPM_POINTS {
+        return Err(PhysicsError::InvalidSetup(format!(
+            "material body {id}: filling the mesh makes more than {MAX_MPM_POINTS} points"
+        )));
+    }
+    let (lo, hi) = safe_box(vector(desc.domain_min), desc.grid_dims(), desc.cell_size);
+    let positions: Vec<_> = positions
+        .iter()
+        .map(|&p| array(vector(p).clamp(lo, hi)))
+        .collect();
+    let law = Law::new(&desc);
+    let n = positions.len();
+    let volume = desc.spacing * desc.spacing * desc.spacing;
+    let start = MpmFrame {
+        mpm: desc.id,
+        ids: (0..n as u32).collect(),
+        positions,
+        velocities: vec![desc.initial_velocity; n],
+        affine: vec![[0.0; 9]; n],
+        deformation: if law.keeps_deformation() {
+            vec![Matrix::IDENTITY.to_cols_array(); n]
+        } else {
+            Vec::new()
+        },
+        plastic: vec![1.0; n],
+    };
+    Ok(MpmRun {
+        mass: desc.density * volume,
+        volume,
+        law,
+        start,
+        desc,
+    })
+}
+
+fn vector(v: [f32; 3]) -> Vector {
+    Vector::new(v[0], v[1], v[2])
+}
+
+fn array(v: Vector) -> [f32; 3] {
+    [v.x, v.y, v.z]
+}

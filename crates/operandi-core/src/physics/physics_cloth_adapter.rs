@@ -1,0 +1,133 @@
+//! Turns cloth items into the physics crate's cloth (physics stage 6,
+//! core side). Part of the adapter (`physics_adapter.rs`): read at the
+//! solver's start frame, with the item's own animation sampled once per
+//! frame for its pinned points.
+use std::collections::BTreeMap;
+
+use operandi_physics as op;
+
+use crate::physics_adapter::{SolverSetup, pose};
+use crate::physics_cloth::{ClothSettings, pinned_points};
+use crate::physics_force_adapter::frame_parts;
+use crate::{Item, Result, Scene};
+
+/// Adds every enabled cloth of solver `solver_id`. `start` is the scene
+/// at the start frame; `scene` the scene to animate pins from.
+pub(crate) fn add_cloths(
+    start: &Scene,
+    scene: &Scene,
+    solver_id: u64,
+    out: &mut SolverSetup,
+) -> Result<()> {
+    let mut moving = Vec::new();
+    for item in start.cloths() {
+        let c = item.cloth().expect("filtered");
+        if !c.enabled || start.solver_of_cloth(item) != Some(solver_id) {
+            continue;
+        }
+        match cloth_desc(start, item, c, &out.setup.settings) {
+            Ok(desc) => {
+                if !desc.pinned.is_empty() {
+                    moving.push(item.id);
+                }
+                out.setup.cloths.push(desc);
+            }
+            Err(e) => out.problems.push(format!("{}: {e}", item.name)),
+        }
+    }
+    add_pin_tracks(scene, out, &moving)
+}
+
+fn cloth_desc(
+    scene: &Scene,
+    item: &Item,
+    c: &ClothSettings,
+    settings: &op::SolverSettings,
+) -> Result<op::ClothDesc> {
+    let world = scene.world_matrix(item.id)?;
+    let mesh = &item.mesh;
+    let points: Vec<op::Vec3> = mesh
+        .vertices
+        .iter()
+        .map(|p| world.transform_point3(*p).as_vec3().to_array())
+        .collect();
+    if !points.iter().flatten().all(|v| v.is_finite()) {
+        return Err("a point isn't finite".into());
+    }
+    let mut triangles = Vec::new();
+    // Polylines and two-point polygons are ropes; each span once.
+    let mut lines = std::collections::BTreeSet::new();
+    for (f, face) in mesh.faces.iter().enumerate() {
+        if mesh.is_polyline(f) || face.vertices.len() == 2 {
+            for (a, b) in mesh.element_spans(f) {
+                if a != b {
+                    lines.insert([a.min(b), a.max(b)]);
+                }
+            }
+            continue;
+        }
+        if face.vertices.len() < 3 {
+            continue;
+        }
+        let first = face.vertices[0];
+        for pair in face.vertices[1..].windows(2) {
+            if first != pair[0] && pair[0] != pair[1] && first != pair[1] {
+                triangles.push([first, pair[0], pair[1]]);
+            }
+        }
+    }
+    if triangles.is_empty() && lines.is_empty() {
+        return Err("a cloth needs polygons or lines".into());
+    }
+    let (_, rotation, position) = frame_parts(scene, item.id)?;
+    let mut d = op::ClothDesc::new(op::ClothId(item.id), points, triangles);
+    d.pinned = pinned_points(mesh);
+    d.frame = pose(position, rotation);
+    d.track_first_frame = settings.frame_start;
+    d.mass_per_area = c.mass_per_area as f32;
+    d.stretch_compliance = c.stretch as f32;
+    d.bend_compliance = c.bend as f32;
+    d.strain_limit = (c.strain_limit > 0.0).then_some(c.strain_limit as f32);
+    d.tethers = c.tethers;
+    d.pressure = (c.pressure > 0.0).then_some(c.pressure as f32);
+    d.drag_normal = c.drag as f32;
+    d.drag_tangent = c.drag_along as f32;
+    d.damping = c.damping as f32;
+    d.gravity_scale = c.gravity_scale as f32;
+    d.collide = c.collide;
+    d.thickness = c.thickness as f32;
+    d.friction = c.friction as f32;
+    d.self_collide = c.self_collide;
+    d.substeps = c.substeps;
+    d.lines = lines.into_iter().collect();
+    d.mass_per_length = c.mass_per_length as f32;
+    d.shape_stiffness = c.shape as f32;
+    Ok(d)
+}
+
+/// Samples each pinned cloth's item once per frame and gives the ones
+/// that move a track. Nothing to do when the scene has no animation.
+fn add_pin_tracks(scene: &Scene, out: &mut SolverSetup, items: &[u64]) -> Result<()> {
+    if items.is_empty() || scene.animation.channels.is_empty() {
+        return Ok(());
+    }
+    let settings = &out.setup.settings;
+    let rate = scene.time.rate;
+    let mut poses: BTreeMap<u64, Vec<op::Pose>> = BTreeMap::new();
+    for frame in settings.frame_start..=settings.frame_end {
+        let posed = crate::animation::evaluate_at(scene, rate.tick_of(frame.into()));
+        for &id in items {
+            let (_, rotation, position) = frame_parts(&posed, id)?;
+            poses.entry(id).or_default().push(pose(position, rotation));
+        }
+    }
+    for cloth in &mut out.setup.cloths {
+        if let Some(track) = poses
+            .get(&cloth.id.0)
+            .filter(|t| t.windows(2).any(|w| w[0] != w[1]))
+        {
+            cloth.track = track.clone();
+        }
+    }
+    Ok(())
+}

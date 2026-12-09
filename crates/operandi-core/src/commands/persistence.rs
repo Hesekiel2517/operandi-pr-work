@@ -18,9 +18,147 @@ use std::{
 pub(super) const MAX_LOAD_BYTES: u64 = 256 << 30;
 /// Newest native version this build reads and writes.
 // Version numbers: renumber here (and in the tests that name them) when
-// branches merge in another order.
-const CURRENT_VERSION: u32 = STACK_ROW_PROPERTIES_VERSION;
-
+// branches merge in another order. The physics stack (#698 to #862) took
+// 97 to 106 on its branch and became 101 to 109 when it merged after
+// main's 97 (stack rows), 99 (generators) and 100.
+const CURRENT_VERSION: u32 = ACTIVATION_VERSION;
+/// Version 109: bodies that start asleep until hit (`start_asleep`,
+/// physics_items.rs); a v108 build would drop the setting.
+const ACTIVATION_VERSION: u32 = 109;
+fn has_v109_activation(scene: &Scene) -> bool {
+    scene.items.iter().any(|i| {
+        matches!(
+            i.common.physics.as_deref(),
+            Some(crate::physics_items::PhysicsData::Body(b)) if b.start_asleep
+        )
+    })
+}
+/// Version 108: Bond Breaks particle emitters (physics_particles.rs,
+/// stage 8c), a new emitter type a v107 build would refuse; a scene
+/// without one keeps its number.
+const BREAKS_VERSION: u32 = 108;
+fn has_v108_breaks(scene: &Scene) -> bool {
+    scene.items.iter().any(|i| {
+        matches!(
+            i.common.physics.as_deref(),
+            Some(crate::physics_items::PhysicsData::Emitter(e))
+                if e.shape == crate::physics_particles::EmitterShape::Breaks
+        )
+    })
+}
+/// Version 107: Smoke Domains and smoke sources (physics_smoke.rs, stage
+/// 9), two more kinds of physics block. A v106 build would refuse the
+/// unknown variants; a scene without them keeps its number.
+const SMOKE_VERSION: u32 = 107;
+fn has_v107_smoke(scene: &Scene) -> bool {
+    scene.items.iter().any(|i| {
+        matches!(
+            i.common.physics.as_deref(),
+            Some(
+                crate::physics_items::PhysicsData::SmokeDomain(_)
+                    | crate::physics_items::PhysicsData::SmokeSource(_)
+            )
+        )
+    })
+}
+/// Version 106: material bodies, sand, snow, soil and liquids
+/// (physics_continua.rs, stages 8 and 10), one more kind of physics block.
+/// A v105 build would refuse the unknown variant; a scene without them
+/// keeps its number.
+const CONTINUUM_VERSION: u32 = 106;
+fn has_v106_continua(scene: &Scene) -> bool {
+    scene.items.iter().any(|i| {
+        matches!(
+            i.common.physics.as_deref(),
+            Some(crate::physics_items::PhysicsData::Continuum(_))
+        )
+    })
+}
+/// Version 105: the Bond constraint type (physics_constraints.rs, stage
+/// 8b). A v104 build would refuse the unknown type; a scene without bonds
+/// keeps its number.
+const BOND_VERSION: u32 = 105;
+fn has_v105_bonds(scene: &Scene) -> bool {
+    scene.items.iter().any(|i| {
+        matches!(
+            i.common.physics.as_deref(),
+            Some(crate::physics_items::PhysicsData::Constraint(c))
+                if c.kind == crate::physics_constraints::ConstraintType::Bond
+        )
+    })
+}
+/// A solver computing on the graphics card (`DynamicsSolver::compute`,
+/// physics stage 7) came between cloth (104) and bonds (105): a v104
+/// build would drop the setting, so it needs 105 (review of #862).
+fn has_v105_gpu_compute(scene: &Scene) -> bool {
+    (scene.items.iter())
+        .filter_map(|i| i.dynamics_solver())
+        .any(|s| s.compute != crate::physics_items::SolverCompute::Cpu)
+}
+/// Version 104: cloth (physics_cloth.rs), one more kind of physics block.
+/// A v103 build would refuse the unknown variant; a scene without cloth
+/// keeps its number.
+const CLOTH_VERSION: u32 = 104;
+fn has_v104_cloth(scene: &Scene) -> bool {
+    scene.items.iter().any(|i| {
+        matches!(
+            i.common.physics.as_deref(),
+            Some(crate::physics_items::PhysicsData::Cloth(_))
+        )
+    })
+}
+/// Version 103: Particles items and Particle Emitters
+/// (physics_particles.rs), two more kinds of physics block. A v102 build
+/// would refuse the unknown variants; a scene without them keeps its
+/// number.
+const PARTICLE_VERSION: u32 = 103;
+fn has_v103_particles(scene: &Scene) -> bool {
+    scene.items.iter().any(|i| {
+        i.is_particle_emitter()
+            || matches!(
+                i.common.physics.as_deref(),
+                Some(
+                    crate::physics_items::PhysicsData::Particles(_)
+                        | crate::physics_items::PhysicsData::Emitter(_)
+                )
+            )
+    })
+}
+/// Version 102: Dynamics Force items (physics_forces.rs) and body goals.
+/// A v101 build would refuse the new data. Scenes without forces or goals
+/// keep their older number.
+const FORCE_VERSION: u32 = 102;
+fn has_v102_forces(scene: &Scene) -> bool {
+    scene.items.iter().any(|i| {
+        i.is_physics_force()
+            || match i.common.physics.as_deref() {
+                Some(crate::physics_items::PhysicsData::Force(_)) => true,
+                Some(crate::physics_items::PhysicsData::Body(b)) => b.has_goal_settings(),
+                _ => false,
+            }
+    })
+}
+/// Version 101: Dynamics Constraint items (physics_constraints.rs). A v100
+/// build would refuse the unknown kind. Scenes without constraints keep
+/// their older number.
+const CONSTRAINT_VERSION: u32 = 101;
+fn has_v101_constraints(scene: &Scene) -> bool {
+    scene.items.iter().any(|i| {
+        i.is_physics_constraint()
+            || matches!(
+                i.common.physics.as_deref(),
+                Some(crate::physics_items::PhysicsData::Constraint(_))
+            )
+    })
+}
+/// The AVBD solver (`DynamicsSolver::method`) came after version 96 and
+/// before constraints: an older build would drop the setting, so it
+/// needs 101 (review of #862).
+fn has_v101_avbd(scene: &Scene) -> bool {
+    (scene.items.iter())
+        .filter_map(|i| i.dynamics_solver())
+        .any(|s| s.method != crate::physics_items::SolverMethod::Rapier)
+}
 /// Version 100: operation names and geometric selection coordinate spaces.
 const STACK_ROW_PROPERTIES_VERSION: u32 = 100;
 // The parity branch originally wrote these same fields as version 97.
@@ -985,12 +1123,12 @@ fn native_version(
     preset: Option<&crate::preset::PresetHeader>,
     has_graphs: bool,
 ) -> u32 {
-    if has_stack_row_properties(scene) {
+    if let Some(version) = physics_native_version(scene) {
+        version
+    } else if has_stack_row_properties(scene) {
         STACK_ROW_PROPERTIES_VERSION
     } else if has_v99_generators(scene) {
         GENERATOR_VERSION
-    } else if has_v96_physics(scene) {
-        PHYSICS_VERSION
     } else if scene.workplane.rotation.is_some() {
         WORKPLANE_FRAME_VERSION
     } else if has_v93_packed_normals(scene) {
@@ -1128,6 +1266,32 @@ fn native_version(
     } else {
         early_native_version(scene)
     }
+}
+
+/// Whether a scene holds something a native version introduced.
+type VersionCheck = fn(&Scene) -> bool;
+
+/// The version the newest physics data in `scene` needs (96 and later),
+/// or `None` without physics.
+fn physics_native_version(scene: &Scene) -> Option<u32> {
+    let checks: [(VersionCheck, u32); 12] = [
+        (has_v109_activation, ACTIVATION_VERSION),
+        (has_v108_breaks, BREAKS_VERSION),
+        (has_v107_smoke, SMOKE_VERSION),
+        (has_v106_continua, CONTINUUM_VERSION),
+        (has_v105_bonds, BOND_VERSION),
+        (has_v105_gpu_compute, BOND_VERSION),
+        (has_v104_cloth, CLOTH_VERSION),
+        (has_v103_particles, PARTICLE_VERSION),
+        (has_v102_forces, FORCE_VERSION),
+        (has_v101_constraints, CONSTRAINT_VERSION),
+        (has_v101_avbd, CONSTRAINT_VERSION),
+        (has_v96_physics, PHYSICS_VERSION),
+    ];
+    checks
+        .into_iter()
+        .find(|(has, _)| has(scene))
+        .map(|(_, version)| version)
 }
 
 /// [`native_version`] for scenes nothing newer than version 27 needs.
@@ -1839,6 +2003,33 @@ fn check_newer_features(doc: &Document) -> Result<()> {
     }
     if doc.version < RENDER_OUTPUTS_D_VERSION && has_v55_outputs(&doc.scene) {
         return Err("These Render Outputs require native version 55".into());
+    }
+    if doc.version < ACTIVATION_VERSION && has_v109_activation(&doc.scene) {
+        return Err("Bodies that start asleep require native version 109".into());
+    }
+    if doc.version < BREAKS_VERSION && has_v108_breaks(&doc.scene) {
+        return Err("Bond Breaks particle emitters require native version 108".into());
+    }
+    if doc.version < SMOKE_VERSION && has_v107_smoke(&doc.scene) {
+        return Err("Smoke Domains and smoke sources require native version 107".into());
+    }
+    if doc.version < CONTINUUM_VERSION && has_v106_continua(&doc.scene) {
+        return Err("Sand, snow, soil and liquids require native version 106".into());
+    }
+    if doc.version < BOND_VERSION && has_v105_bonds(&doc.scene) {
+        return Err("Bond constraints require native version 105".into());
+    }
+    if doc.version < CLOTH_VERSION && has_v104_cloth(&doc.scene) {
+        return Err("Cloth requires native version 104".into());
+    }
+    if doc.version < PARTICLE_VERSION && has_v103_particles(&doc.scene) {
+        return Err("Particles and Particle Emitters require native version 103".into());
+    }
+    if doc.version < FORCE_VERSION && has_v102_forces(&doc.scene) {
+        return Err("Dynamics Forces and goals require native version 102".into());
+    }
+    if doc.version < CONSTRAINT_VERSION && has_v101_constraints(&doc.scene) {
+        return Err("Dynamics Constraints require native version 101".into());
     }
     if doc.version < PHYSICS_VERSION && has_v96_physics(&doc.scene) {
         return Err("Physics bodies and Dynamics Solvers require native version 96".into());

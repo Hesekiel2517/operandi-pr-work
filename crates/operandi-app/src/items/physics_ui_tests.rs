@@ -124,3 +124,83 @@ fn the_cache_saves_and_opens_with_the_scene() {
     assert!(height(&a, body) < 1.0);
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// A Dynamics Force from Animate > Dynamics has its own tab and draws an
+/// arrow (or ring) for every type, with its falloff outline (physics
+/// stage 3; the push itself is tested in core).
+#[test]
+fn a_force_has_its_tab_and_marks_and_pushes() {
+    use operandi_core::physics_forces::{FalloffKind, ForceType};
+    let (mut a, ctx, body) = setup();
+    a.run_command_line("operandi.physics.force.add type:wind position:[0,3,0]");
+    let force = a.editor.scene.active().unwrap().id;
+    assert!(a.editor.scene.item(force).unwrap().is_physics_force());
+    assert_eq!(a.property_tabs()[0], physics_force_ui::FORCE_TAB);
+    draw(&mut a, &ctx, SIZE, vec![]);
+    let r = Rect::from_min_size(Pos2::ZERO, SIZE);
+    for kind in ForceType::ALL {
+        a.run_command_line(&format!(
+            "operandi.physics.force.set attr:type value:{}",
+            kind.word()
+        ));
+        let item = a.editor.scene.item(force).unwrap().clone();
+        let marks = a.physics_force_marks(&item, r, 1.0).unwrap();
+        assert!(!marks.is_empty(), "{kind:?} draws something");
+    }
+    a.run_command_line("operandi.physics.force.set attr:falloff value:box");
+    let item = a.editor.scene.item(force).unwrap().clone();
+    assert_eq!(item.physics_force().unwrap().falloff, FalloffKind::Box);
+    let with_box = a.physics_force_marks(&item, r, 1.0).unwrap().len();
+    a.run_command_line("operandi.physics.force.set attr:falloff value:none");
+    let item = a.editor.scene.item(force).unwrap().clone();
+    assert_eq!(
+        a.physics_force_marks(&item, r, 1.0).unwrap().len() + 12,
+        with_box,
+        "a box falloff adds its 12 edges"
+    );
+    // Its tab edits go through one undo step each.
+    a.run(Command::Undo);
+    let item = a.editor.scene.item(force).unwrap();
+    assert_eq!(item.physics_force().unwrap().falloff, FalloffKind::Box);
+    assert!(a.editor.scene.item(body).is_some());
+}
+
+/// The Goal rows: picking a goal goes through the body edit and one undo
+/// takes it back; a collider's goal rows are greyed (stage 3).
+#[test]
+fn a_goal_is_a_body_edit() {
+    let (mut a, _ctx, body) = setup();
+    let target = a.editor.scene.add_locator().unwrap();
+    a.editor.scene.select_item(Some(body));
+    a.run_command_line(&format!("operandi.physics.set attr:goal value:{target}"));
+    let goal = |a: &Operandi| {
+        a.editor
+            .scene
+            .item(body)
+            .unwrap()
+            .physics_body()
+            .unwrap()
+            .goal
+    };
+    assert_eq!(goal(&a), Some(target));
+    a.run(Command::Undo);
+    assert_eq!(goal(&a), None);
+}
+
+/// An Instancer becomes a body from Animate > Dynamics (stage 5): it gets
+/// the Physics tab, and Freeze Simulation is offered only once it is one.
+#[test]
+fn an_instancer_gets_the_physics_tab_and_freeze() {
+    let mut a = Operandi::empty();
+    let rep = a.editor.scene.add_replicator().unwrap();
+    a.editor.scene.select_item(Some(rep));
+    assert!(!a.property_tabs().contains(&physics_ui::PHYSICS_TAB));
+    let freeze = "operandi.physics.replicas.freeze";
+    assert!(!a.line_enabled(freeze));
+    a.run_command_line("operandi.physics.makeDynamic");
+    if !cfg!(feature = "physics") {
+        return;
+    }
+    assert!(a.property_tabs().contains(&physics_ui::PHYSICS_TAB));
+    assert!(a.line_enabled(freeze));
+}

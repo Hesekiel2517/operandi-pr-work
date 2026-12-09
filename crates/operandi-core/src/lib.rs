@@ -39,9 +39,19 @@ pub(crate) use selections::{
 mod physics;
 #[cfg(feature = "physics")]
 #[allow(unused_imports)]
-pub(crate) use physics::{physics_adapter, physics_bake};
+pub(crate) use physics::{
+    physics_adapter, physics_bake, physics_cloth_adapter, physics_continua_adapter,
+    physics_force_adapter, physics_particle_adapter, physics_replica_adapter,
+    physics_smoke_adapter, physics_smoke_output,
+};
 #[allow(unused_imports)]
-pub use physics::{physics_commands, physics_items, physics_runtime};
+pub use physics::{
+    physics_bond_strength, physics_cloth, physics_cloth_commands, physics_commands,
+    physics_constraint_commands, physics_constraints, physics_continua, physics_continua_commands,
+    physics_force_commands, physics_forces, physics_items, physics_particle_commands,
+    physics_particles, physics_replicas, physics_runtime, physics_shatter, physics_shatter_presets,
+    physics_smoke, physics_smoke_commands,
+};
 mod splats;
 #[allow(unused_imports)]
 pub use splats::{splat_cloud, splat_deform, splat_filter, splat_sort};
@@ -139,7 +149,7 @@ pub use scene_items::{
     item_reference, item_shear, item_target, item_transform_ops, kept_records, kit_item, last_mesh,
     polygon_groups, profile, profile_preset, project, project_paths, scene, scene_index,
     scene_time, splat_bake_sequence, splat_item, static_mesh, statistics, statistics_edit,
-    usd_origin, volume, volume_bricks, volume_sequence,
+    usd_origin, vdb_write, volume, volume_bricks, volume_sequence,
 };
 #[allow(unused_imports)]
 pub(crate) use scene_items::{identity_editor, splat_channels, volume_channels};

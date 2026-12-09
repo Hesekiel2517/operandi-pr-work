@@ -32,3 +32,129 @@ For Jason or Codex (Claude can't click in Operandi). QA build:
    greyed. Start Velocity is greyed unless Type is Dynamic.
 10. Add Dynamics Solver (solver tab), set the second cube's Solver to it:
     both solvers simulate; the timeline shows two bars on top of each other.
+11. Solver Method AVBD: the cache turns amber; Simulate drops the cubes as
+    with Rapier, a stack of eight cubes stands, and undo puts Rapier back.
+12. Constraints (stage 2). Two dynamic cubes side by side at 3 m and a
+    collider ceiling just above them. Select the left cube, then the right
+    one, Animate > Dynamics > Add Hinge Constraint: a Constraint item sits
+    between them with an axis cross, a long red X axis and dotted lines to
+    both cubes; the Dynamics Constraint tab shows Body A Left, Body B Right.
+    Ctrl+Z removes it.
+13. Select one cube, Add Ball Constraint, move the constraint 1 m to the
+    side: Simulate, the cube swings about it and the constraint rides with
+    it. Switch the solver Method to AVBD: it swings the same way.
+14. Select both cubes and the ceiling, Glue Touching Bodies: three Glue
+    items; Simulate: the cubes hang. Turn Break Force on at 5 N on one
+    glue: it breaks, the tab says "Broken at this frame", the cube falls.
+15. A hinge with Motor on (90 °/s, 1000 N·m) to the world: the cube turns
+    about the item's X axis; Limits on at -45° / 45°: it stops there.
+    Save, reopen: the constraint and its settings come back.
+16. Forces (stage 3). Four dynamic cubes on a collider floor. Animate >
+    Dynamics > Add Wind Force: a Force item with an arrow along Y and two
+    dotted lines; its Dynamics Force tab shows Type Wind, Strength 2 1/s,
+    Speed 5 m/s. Rotate it 90° about Z: Simulate, the cubes slide sideways.
+    Ctrl+Z removes the force.
+17. Type Vortex: the arrow becomes a ring with a green axis; Simulate: the
+    cubes turn around the item. Falloff Sphere, Size X 1 m: a dotted
+    sphere; only cubes inside move. Invert: only the ones outside move.
+18. All Dynamic Bodies off: the first cube's switch is on, only it moves.
+    Type Turbulence, Seed 3: Simulate twice, the same motion both times.
+19. Goal: a locator animated from 0 to 3 m on X over 48 frames; a cube's
+    Physics tab Goal = that locator: Simulate, the cube follows it and
+    bumps into the others. Goal Turns on and the locator rotated: the cube
+    turns too. Goal on a Collider body: the Goal rows are greyed.
+20. Events: drop a cube from 3 m onto the floor: a light tick appears above
+    the cache bar where it lands. A breaking glue (step 14) gives a red
+    tick. Save, reopen: force, goal and their settings come back.
+21. Particles (stage 4). A collider floor. Animate > Dynamics > Add
+    Particles (Point Emitter): a Particles item and a Particle Emitter at
+    the origin with an arrow up. Lift the emitter 2 m and play: dots
+    rise, fall and bounce on the floor; the Particles tab counts them.
+    Ctrl+Z removes both items.
+22. Emitter Type Sphere, Size X 0.5 m: a dotted sphere; particles start
+    inside it. Disc: a dotted circle. Spread 180: they spray every way.
+    Rate 500, Max Particles 200: never more than 200.
+23. Add a Wind Force along X: the particles drift sideways. Gravity Scale
+    0: they float. Die on Hit on: they vanish on the floor.
+24. Select the floor, Add Particles (Surface Emitter): particles leave the
+    floor's polygons upward. Drop a cube onto the floor with an Add
+    Particles (Impact Emitter): a puff where it lands.
+25. Select the Particles item and two small meshes, Replicate on
+    Particles: an Instancer shows a mesh on every particle, tumbling and
+    mixed between the two; the dots are gone. Save, reopen: particles,
+    emitters and the Instancer come back, and so does the cached motion.
+26. Dynamic Replicator (stage 5). A collider floor, a small rock mesh and
+    an Instancer with a Point Source of about 200 points 2 m up and the
+    rock as Prototype, Random Rotation 180°. Select the Instancer,
+    Animate > Dynamics > Make Dynamic: it gets a Physics tab (no Goal
+    section). Play: the rocks fall, tumble and pile up on the floor.
+27. Random Scale 50 %: Simulate again; big rocks rest higher than small
+    ones and keep their size. Collision Shape Sphere: they roll away.
+    Make Kinematic: the Physics tab shows a red problem and the rocks stay.
+28. A Directional Force whose Bodies lists the Instancer: all rocks are
+    pushed; a plain dynamic cube that isn't listed isn't.
+29. At the last frame, Freeze Simulation: the rocks stay where they lie,
+    the Physics tab is gone, the Point Source's points moved. Ctrl+Z puts
+    the points and the Physics tab back. Save, reopen: the frozen pile.
+30. Cloth (stage 6). A collider box 0.5 m high, and above it a plane
+    1.5 m wide with about 30 × 30 segments at y = 1. Select the plane,
+    Animate > Dynamics > Make Cloth: it gets a Cloth tab. Play: it falls,
+    drapes over the box with folds at the corners and stops; nothing
+    pokes through. Scrub back to the start: the flat plane.
+31. A vertical plane; in Vertex mode select its top row, Pin Selected
+    Points: the tab says how many are pinned. Play: it hangs. Key the
+    plane moving 2 m along X over a second: the top row follows exactly,
+    the bottom trails and swings. Tethers on, Stretch 0.01: it sags less.
+32. A closed subdivided cube made cloth, Gravity Scale 0, Pressure 1.5:
+    it puffs up round. Self Collision on a cloth falling onto itself in
+    folds: the layers stay apart. A Wind Force listing the cloth in
+    Bodies: it flutters.
+33. At the last frame, Freeze Simulation on the Cloth tab: the draped
+    shape stays and the Cloth tab is gone; Ctrl+Z brings both back.
+    Save, reopen, open the cache: the same cloth at the same frame.
+34. Particles on the graphics card (stage 7). A fountain of about
+    5000 particles a second over a collider box and a collider sphere.
+    Simulate and note how long it takes. On the Dynamics Solver's tab set
+    Compute to Graphics Card: the cache turns out of date; Simulate again:
+    faster, and the particles bounce, roll and pile up as before (side by
+    side with the CPU run they look the same). Add a Directional Force:
+    it still works (that system runs on the CPU again). Save, reopen: the
+    setting and the cache come back.
+35. Ropes and soft bodies (stage 6b). Draw a polyline of about 20 points
+    with the Pen (Type Polyline), Make Cloth, pin its first point and
+    play: it swings down and hangs at its length. Drop a second rope
+    across a collider sphere: it drapes over it. A closed cube with a few
+    subdivisions, Animate > Dynamics > Make Soft Body, dropped onto the
+    corner of a collider box: it lands, wobbles and tumbles off keeping
+    its shape; Keep Shape 0 on the Cloth tab: the same cube slumps. Save,
+    reopen: Keep Shape and Mass per Length come back.
+36. Shatter (stage 8). A 1 m cube at y = 3 over a collider floor;
+    Animate > Dynamics > Shatter: it gets a "Pieces" group with 20 piece
+    meshes and a Bonds group, the cube itself hides. Play: it lands and
+    breaks apart. Select the Bonds' constraints and set Break Force to
+    100000: it lands whole. Shatter (Impact) on a sphere: small pieces in
+    its middle. Ctrl+Z: the cube is back and alone.
+37. Bonds and presets (stage 8b). Shatter a 1 m cube resting on a
+    collider floor (y = 0.5) with the default settings: it stays whole when
+    simulated. Drop the same cube from y = 3: it bursts where it lands, the top
+    stays in bigger chunks. Shatter Preset > Glass on a sphere: many small
+    pieces around its middle, light bonds. Switch the solver to AVBD: the
+    pieces still hold until the landing.38. Sand, snow, soil and liquids (stages 8 and 10). A 0.5 m cube at y = 1
+    over a collider floor; Animate > Dynamics > Make Sand: it gets a
+    Material Body tab. Play: past the start frame the cube turns into
+    points that fall and settle into a pile; frame 0 shows the cube again.
+    Type Soil: the pile stands steeper. Type Liquid: the points spread flat
+    across the domain and splash against its walls. Turn Automatic off on
+    the Domain section: Min and Max rows show the box it had. Add a
+    Replicator with a small sphere on the cube: a sphere on every grain.
+    Save, reopen: the type and settings come back, and so does the cache.
+39. Smoke and fire (stage 9). A 0.3 m box at y = 0.3; Animate > Dynamics >
+    Make Fire Source: a Smoke Domain appears around it and the box gets a
+    Smoke Source tab. Play: flames rise from the box and turn to smoke
+    above them; frame 0 shows an empty domain. Put a collider sphere
+    above the box: the smoke flows around it. Make Smoke Source on a
+    Locator instead: grey smoke from a ball. Voxel Size 0.02 on the
+    domain: the tab refuses it past 256³. Export VDB Sequence… into an
+    empty folder: one .vdb per simulated frame; load one into a new VDB
+    Volume item: the same smoke. Save, reopen: domain and source settings
+    come back.
