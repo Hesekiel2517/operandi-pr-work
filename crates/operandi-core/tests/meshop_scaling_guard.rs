@@ -47,16 +47,10 @@ const RUNS: usize = 3;
 /// (2026-12-09); a real offender reads x12 or more every time.
 const CONFIRM_ROUNDS: usize = 8;
 const CONFIRM_PAUSE: std::time::Duration = std::time::Duration::from_millis(250);
-/// Ops that grow too steeply today, with the growth the first survey
-/// measured (2026-12-09, 1,600 -> 6,400 polygons; linear is x4). Shrink
-/// only.
-const KNOWN: &[&str] = &[
-    // Grouped with an Inset: the inset outline's self-crossing check
-    // compares every pair of the region's edges (508 ms at 1,600
-    // polygons), and past 16 million pairs it refuses, so the dense grid
-    // falls back to an ungrouped bevel and looks faster.
-    "poly.bevel.item",
-];
+/// Ops that grow too steeply today (sorted ids, each with the growth
+/// measured). Shrink only. Empty since 2026-12-09: the eight the first
+/// survey found (x12 to x28; linear is x4) are fixed. Keep it empty.
+const KNOWN: &[&str] = &[];
 /// Below this an op's time on the dense grid is too small to judge.
 const LEAST_MS: f64 = 2.;
 

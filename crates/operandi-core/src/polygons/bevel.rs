@@ -1221,9 +1221,10 @@ fn check_cap_contour(
                 // PB-C-01/04: an Inset past the centre isn't clamped or
                 // refused; the cap may pass through itself. Only Twist
                 // Bevel's placed rings still refuse a fold.
-                if let Err(error) =
-                    crate::polygon::validate_cap_edges(source, region, &cap, chart, span)
-                    && placer.is_some()
+                // (So the check is only run when its answer is used.)
+                if placer.is_some()
+                    && let Err(error) =
+                        crate::polygon::validate_cap_edges(source, region, &cap, chart, span)
                 {
                     validation_error.get_or_insert(error);
                 }
