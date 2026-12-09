@@ -319,7 +319,7 @@ each item's bounding box in the view's wireframe colour. **Don't Show** hides
 those items from the viewport. A note such as **39 items hidden: not enough
 card memory** stays until they return. An unloaded mesh shows a red box in place of its eye
 in the [Items list](../panels/items-list.md). It still appears in final
-renders, Cycles Preview, and rendered viewports. Click the red eye to
+renders, Cycles Preview, and rendered viewports. Click the red box to
 request the mesh again if it fits.
 
 Operandi gives up off-screen meshes first, followed by meshes hidden behind
