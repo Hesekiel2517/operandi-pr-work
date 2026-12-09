@@ -1,0 +1,391 @@
+//! Surface Generator items feeding an Instancer (RP-Q3, provisional).
+//! Acceptance criteria:
+//!
+//! 1. Add Item > Surface Generator makes an empty generator (one undo
+//!    step); with two 2 x 2 m quads as Source at Spacing 0.1 m, an
+//!    Instancer reading it shows about 800 copies, every one on a quad, its
+//!    Y axis along the normal (Align to Normal on).
+//! 2. Random Rotation Y still spins copies on the surface; Align to Normal
+//!    off keeps the source mesh's own axes.
+//! 3. A smaller Spacing keeps every copy already there and adds more.
+//! 4. Moving one polygon's points leaves the copies on the other polygon
+//!    as they were, also their ids in the evaluated scene.
+//! 5. Settings save, reopen, undo and redo; a scene without a generator
+//!    keeps its older file version.
+//! 6. A Spacing below the minimum or not a number, a Source that is the
+//!    generator itself or no mesh, or a change of kind, is refused.
+//! 7. No Source, or a Source without polygons: no copies.
+//! 8. One generator feeds two Instancers; freezing one leaves the
+//!    generator for the other.
+use glam::{DMat4, DVec3};
+use operandi_core::duplication::generator::{self, Generator};
+use operandi_core::evaluate::Purpose;
+use operandi_core::replicator::{self, Replicator};
+use operandi_core::*;
+use std::collections::BTreeMap;
+
+fn face(v: &[u32]) -> Face {
+    Face {
+        vertices: v.to_vec(),
+        uv: None,
+        material: "Default".into(),
+        smooth: false,
+        part: None,
+        material_label: None,
+    }
+}
+
+/// Two 2 x 2 m quads on the ground, side by side along X: A from x 0 to 2,
+/// B from 2 to 4 (points 4 and 5 are B's alone).
+fn ground() -> Mesh {
+    Mesh {
+        vertices: vec![
+            DVec3::new(0., 0., 0.),
+            DVec3::new(0., 0., 2.),
+            DVec3::new(2., 0., 2.),
+            DVec3::new(2., 0., 0.),
+            DVec3::new(4., 0., 2.),
+            DVec3::new(4., 0., 0.),
+        ],
+        faces: vec![face(&[0, 1, 2, 3]), face(&[3, 2, 4, 5])].into(),
+        ..Default::default()
+    }
+}
+
+struct Ids {
+    proto: u64,
+    ground: u64,
+    generator: u64,
+    rep: u64,
+}
+
+fn add(e: &mut Editor, kind: item_list::AddItemKind) -> u64 {
+    e.dispatch(Command::AddItem(kind)).unwrap();
+    e.scene.selection.item.unwrap()
+}
+
+/// A prototype box, the ground, a Surface Generator on it and an Instancer
+/// reading the generator.
+fn scene() -> (Editor, Ids) {
+    let mut e = Editor::default();
+    e.dispatch(Command::NewMesh).unwrap();
+    let proto = e.scene.active().unwrap().id;
+    e.scene.item_mut(proto).unwrap().mesh = Mesh::box_mesh(DVec3::ZERO, DVec3::splat(0.05), 0)
+        .unwrap()
+        .into();
+    e.dispatch(Command::NewMesh).unwrap();
+    let ground_id = e.scene.active().unwrap().id;
+    e.scene.item_mut(ground_id).unwrap().mesh = ground().into();
+    let generator = add(&mut e, item_list::AddItemKind::SurfaceGenerator);
+    set_generator(
+        &mut e,
+        generator,
+        Generator {
+            source: ground_id,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let rep = add(&mut e, item_list::AddItemKind::Replicator);
+    set(
+        &mut e,
+        rep,
+        Replicator {
+            point_source: generator,
+            prototype: proto,
+            ..Default::default()
+        },
+    );
+    e.history.undo.clear();
+    (
+        e,
+        Ids {
+            proto,
+            ground: ground_id,
+            generator,
+            rep,
+        },
+    )
+}
+
+fn generator(e: &Editor, id: u64) -> Generator {
+    (**e.scene.item(id).unwrap().generator.as_ref().unwrap()).clone()
+}
+
+fn set_generator(e: &mut Editor, id: u64, s: Generator) -> Result<()> {
+    e.dispatch(Command::SetGenerator {
+        item: id,
+        settings: Box::new(s),
+    })
+}
+
+fn set(e: &mut Editor, rep: u64, s: Replicator) {
+    e.dispatch(Command::SetReplicator {
+        item: rep,
+        settings: Box::new(s),
+    })
+    .unwrap();
+}
+
+fn settings(e: &Editor, rep: u64) -> Replicator {
+    (**e.scene.item(rep).unwrap().replicator.as_ref().unwrap()).clone()
+}
+
+fn by_id(e: &Editor, rep: u64) -> BTreeMap<u64, DMat4> {
+    replicator::copies(&e.scene, rep, false)
+        .into_iter()
+        .map(|c| (c.id, c.world))
+        .collect()
+}
+
+#[test]
+fn add_item_makes_an_empty_generator_in_one_undo_step() {
+    let mut e = Editor::default();
+    let before = e.scene.items.len();
+    let id = add(&mut e, item_list::AddItemKind::SurfaceGenerator);
+    let item = e.scene.item(id).unwrap();
+    assert_eq!(item.name, "Surface Generator");
+    assert!(!item.is_mesh());
+    assert_eq!(item.generator.as_deref(), Some(&Generator::default()));
+    assert_eq!(generator::generated_count(&e.scene, id), 0);
+    e.dispatch(Command::Undo).unwrap();
+    assert_eq!(e.scene.items.len(), before);
+    e.dispatch(Command::Redo).unwrap();
+    assert!(e.scene.item(id).is_some());
+    assert_eq!(
+        item_list::AddItemKind::from_key("generator.surface"),
+        Some(item_list::AddItemKind::SurfaceGenerator)
+    );
+}
+
+#[test]
+fn copies_spread_over_the_sources_polygons() {
+    let (e, ids) = scene();
+    let made = replicator::copies(&e.scene, ids.rep, false);
+    assert!(made.iter().all(|c| c.source == ids.proto));
+    let copies = by_id(&e, ids.rep);
+    // 8 m² at one copy per 0.01 m².
+    assert!(
+        (740..=860).contains(&copies.len()),
+        "{} copies for 8 m² at 0.1 m",
+        copies.len()
+    );
+    let normal = ground().normal(0).normalize();
+    for m in copies.values() {
+        let p = m.w_axis.truncate();
+        assert!(p.y.abs() < 1e-9, "on the ground: {p}");
+        assert!(
+            (0.0..=4.).contains(&p.x) && (0.0..=2.).contains(&p.z),
+            "{p}"
+        );
+        let y = m.y_axis.truncate().normalize();
+        assert!(y.dot(normal) > 1. - 1e-9, "Y along the normal: {y}");
+    }
+    let on_a = copies.values().filter(|m| m.w_axis.x < 2.).count();
+    assert!((330..=470).contains(&on_a), "{on_a} on A");
+    assert!(replicator::has_stable_ids(&e.scene, ids.rep));
+    assert_eq!(
+        generator::generated_count(&e.scene, ids.generator) as usize,
+        copies.len()
+    );
+    assert_eq!(replicator::copies_left_out(&e.scene, ids.rep), 0);
+}
+
+#[test]
+fn random_rotation_spins_copies_about_the_normal() {
+    let (mut e, ids) = scene();
+    let mut s = settings(&e, ids.rep);
+    s.random_rotation = DVec3::new(0., 180., 0.);
+    set(&mut e, ids.rep, s);
+    let normal = ground().normal(0).normalize();
+    let mut x_axes = std::collections::BTreeSet::new();
+    for m in by_id(&e, ids.rep).values() {
+        assert!(m.y_axis.truncate().normalize().dot(normal) > 1. - 1e-9);
+        let x = m.x_axis.truncate();
+        x_axes.insert(((x.x * 100.).round() as i64, (x.z * 100.).round() as i64));
+    }
+    assert!(x_axes.len() > 50, "copies face many ways on the surface");
+}
+
+#[test]
+fn align_off_keeps_the_sources_axes() {
+    let (mut e, ids) = scene();
+    // Tip the ground on its side: aligned copies follow its normal.
+    e.scene.item_mut(ids.ground).unwrap().transform.rotation =
+        DVec3::new(0., 0., 90f64.to_radians());
+    let world = e.scene.world_matrix(ids.ground).unwrap();
+    let tipped_normal = world.transform_vector3(ground().normal(0)).normalize();
+    let aligned = by_id(&e, ids.rep);
+    assert!(
+        aligned
+            .values()
+            .all(|m| m.y_axis.truncate().normalize().dot(tipped_normal) > 1. - 1e-9)
+    );
+    let mut g = generator(&e, ids.generator);
+    g.align = false;
+    set_generator(&mut e, ids.generator, g).unwrap();
+    let plain = by_id(&e, ids.rep);
+    assert_eq!(
+        plain.keys().collect::<Vec<_>>(),
+        aligned.keys().collect::<Vec<_>>(),
+        "same places"
+    );
+    for (id, m) in &plain {
+        assert!(m.w_axis.abs_diff_eq(aligned[id].w_axis, 1e-9));
+        let expect = world.transform_vector3(DVec3::Y);
+        assert!(m.y_axis.truncate().abs_diff_eq(expect, 1e-9));
+    }
+}
+
+#[test]
+fn a_smaller_spacing_keeps_the_copies_already_there() {
+    let (mut e, ids) = scene();
+    let mut s = settings(&e, ids.rep);
+    s.random_scale = DVec3::splat(30.);
+    set(&mut e, ids.rep, s);
+    let mut g = generator(&e, ids.generator);
+    g.spacing = 0.2;
+    set_generator(&mut e, ids.generator, g.clone()).unwrap();
+    let coarse = by_id(&e, ids.rep);
+    g.spacing = 0.1;
+    set_generator(&mut e, ids.generator, g).unwrap();
+    let fine = by_id(&e, ids.rep);
+    assert!(fine.len() > coarse.len() * 3);
+    for (id, m) in &coarse {
+        assert_eq!(fine.get(id), Some(m), "copy {id} kept");
+    }
+}
+
+#[test]
+fn editing_one_polygon_leaves_the_other_polygons_copies() {
+    let (mut e, ids) = scene();
+    let rep = ids.rep;
+    let shown = |e: &Editor| -> BTreeMap<u64, DMat4> {
+        let s = e.evaluated(Purpose::Final);
+        s.items
+            .iter()
+            .filter(|i| replicator::copy_replicator(i.id) == Some(rep))
+            .map(|i| (i.id, s.world_matrix(i.id).unwrap()))
+            .collect()
+    };
+    let before = by_id(&e, rep);
+    let shown_before = shown(&e);
+    assert_eq!(shown_before.len(), before.len());
+    // Lift B's own two points.
+    let mut mesh = ground();
+    mesh.vertices[4].y = 1.;
+    mesh.vertices[5].y = 1.;
+    e.scene.item_mut(ids.ground).unwrap().mesh = mesh.into();
+    let after = by_id(&e, rep);
+    let on_a: Vec<_> = before.iter().filter(|(_, m)| m.w_axis.x < 2.).collect();
+    assert!(!on_a.is_empty());
+    for (id, m) in &on_a {
+        assert_eq!(after.get(*id), Some(*m), "A's copy {id} as it was");
+    }
+    let shown_after = shown(&e);
+    let a_shown: Vec<_> = shown_before
+        .iter()
+        .filter(|(_, m)| m.w_axis.x < 2.)
+        .collect();
+    assert_eq!(a_shown.len(), on_a.len());
+    for (id, m) in a_shown {
+        assert_eq!(shown_after.get(id), Some(m), "evaluated copy {id}");
+    }
+}
+
+#[test]
+fn settings_save_reopen_undo_and_redo() {
+    let (mut e, ids) = scene();
+    let mut g = generator(&e, ids.generator);
+    g.spacing = 0.25;
+    g.seed = 7;
+    g.align = false;
+    set_generator(&mut e, ids.generator, g.clone()).unwrap();
+    let bytes = persistence::encode(&e.scene).unwrap();
+    let doc: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(doc["version"], 99);
+    let back = persistence::decode(&bytes).unwrap();
+    assert_eq!(back, e.scene);
+    e.dispatch(Command::Undo).unwrap();
+    assert_eq!(generator(&e, ids.generator).spacing, 0.1);
+    e.dispatch(Command::Redo).unwrap();
+    assert_eq!(generator(&e, ids.generator), g);
+
+    // Without a generator the file keeps its older number.
+    let mut plain = Editor::default();
+    plain.dispatch(Command::NewMesh).unwrap();
+    let bytes = persistence::encode(&plain.scene).unwrap();
+    let doc: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    assert!(doc["version"].as_u64().unwrap() < 99);
+    assert!(!String::from_utf8_lossy(&bytes).contains("\"generator\""));
+}
+
+#[test]
+fn bad_settings_are_refused() {
+    let (mut e, ids) = scene();
+    let before = generator(&e, ids.generator);
+    for bad in [0., -1., 0.0005, f64::NAN, f64::INFINITY] {
+        let mut g = before.clone();
+        g.spacing = bad;
+        assert!(set_generator(&mut e, ids.generator, g).is_err(), "{bad}");
+    }
+    for source in [ids.generator, ids.rep, 987_654] {
+        let mut g = before.clone();
+        g.source = source;
+        assert!(
+            set_generator(&mut e, ids.generator, g).is_err(),
+            "source {source}"
+        );
+    }
+    assert!(
+        set_generator(&mut e, ids.rep, before.clone()).is_err(),
+        "not a generator"
+    );
+    let mut g = before.clone();
+    g.kind = generator::GeneratorKind::Curve;
+    assert!(
+        set_generator(&mut e, ids.generator, g).is_err(),
+        "a Surface Generator stays one"
+    );
+    assert_eq!(generator(&e, ids.generator), before);
+}
+
+#[test]
+fn no_source_or_no_polygons_makes_no_copies() {
+    let (mut e, ids) = scene();
+    let points = Mesh {
+        vertices: ground().vertices,
+        ..Default::default()
+    };
+    e.scene.item_mut(ids.ground).unwrap().mesh = points.into();
+    assert!(by_id(&e, ids.rep).is_empty());
+    assert_eq!(replicator::copies_left_out(&e.scene, ids.rep), 0);
+    e.scene.item_mut(ids.ground).unwrap().mesh = ground().into();
+    assert!(!by_id(&e, ids.rep).is_empty());
+    let mut g = generator(&e, ids.generator);
+    g.source = 0;
+    set_generator(&mut e, ids.generator, g).unwrap();
+    assert!(by_id(&e, ids.rep).is_empty());
+    assert!(
+        e.evaluated(Purpose::Final)
+            .items
+            .iter()
+            .all(|i| replicator::copy_replicator(i.id).is_none())
+    );
+}
+
+#[test]
+fn one_generator_feeds_two_instancers_and_survives_a_freeze() {
+    let (mut e, ids) = scene();
+    let second = add(&mut e, item_list::AddItemKind::Replicator);
+    let mut s = settings(&e, ids.rep);
+    s.seed = 9;
+    set(&mut e, second, s);
+    let n = by_id(&e, ids.rep).len();
+    assert_eq!(by_id(&e, second).len(), n, "same points");
+    e.dispatch(Command::SelectItem(Some(ids.rep))).unwrap();
+    e.dispatch(Command::FreezeReplicator).unwrap();
+    assert!(e.scene.item(ids.rep).is_none(), "the frozen one is gone");
+    assert!(e.scene.item(ids.generator).is_some(), "the generator stays");
+    assert_eq!(by_id(&e, second).len(), n);
+}

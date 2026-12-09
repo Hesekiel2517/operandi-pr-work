@@ -1,7 +1,8 @@
 //! Modifier extras for the transform tools (HM rules, Jason 2026-11-07):
 //! Shift-drag continues the drag just committed (HM-02), middle-drag starts
 //! from the previous drag's values (HM-04), and Ctrl+Shift in a component
-//! mode drags a copy of the selected polygons (HM-06).
+//! mode drags a copy of the selected polygons (HM-06), or of selected loose
+//! points (#799).
 use crate::*;
 use std::collections::BTreeSet;
 
@@ -20,6 +21,7 @@ pub struct TransformStep {
     pub main_axis: Option<u8>,
     pub identity_base: Option<IdentityScene>,
     pub applied: bool,
+    pub(crate) point_copy_drag: bool,
     /// The step applies while its result matches the visible scene, including
     /// when in-tool Undo or Redo restores both.
     pub after: Scene,
@@ -36,6 +38,7 @@ impl TransformStep {
         next.identity_base = self.identity_base.clone();
         next.identity_preview = None;
         next.applied = self.applied;
+        next.point_copy_drag = self.point_copy_drag;
         next
     }
 }
@@ -103,12 +106,46 @@ impl Editor {
         Ok(params)
     }
 
-    /// HM-06 in a component mode: copy the whole polygons the selection
-    /// covers into the same mesh, as one undo step, and select the copy in
-    /// the current mode. Vertex and Edge mode copy the polygons whose points
-    /// or edges are all selected.
-    pub(crate) fn duplicate_selected_polygons(&mut self) -> Result<()> {
-        self.require_idle()?;
+    /// #799: a Move keeps DT-23 if any selected vertex has edges.
+    pub fn only_loose_points_selected(&self) -> bool {
+        self.point_copy_selection()
+            .is_some_and(|(loose, attached)| loose && !attached)
+    }
+
+    pub fn has_loose_points_selected(&self) -> bool {
+        self.point_copy_selection().is_some_and(|(loose, _)| loose)
+    }
+
+    fn point_copy_selection(&self) -> Option<(bool, bool)> {
+        let selection = &self.scene.selection;
+        if selection.mode != Mode::Vertex {
+            return None;
+        }
+        let mut loose = false;
+        let mut attached = false;
+        for id in self.scene.active_meshes() {
+            let item = self.scene.item(id)?;
+            let points = selection.vertices_of(id);
+            if points.is_empty() {
+                continue;
+            }
+            let used = item.mesh.used_points();
+            for &point in points {
+                match used.get(point as usize) {
+                    Some(false) => loose = true,
+                    Some(true) => attached = true,
+                    None => return None,
+                }
+            }
+        }
+        Some((loose, attached))
+    }
+
+    /// HM-06 / #799: copy whole selected polygons and, in Vertex mode,
+    /// loose points with their vertex maps. Return the result for the
+    /// editor to publish, along with whether
+    /// the edit includes a point-cloud copy.
+    pub(crate) fn duplicated_polygons(&self) -> Result<(Scene, &'static str, bool)> {
         let sel = &self.scene.selection;
         let mode = sel.mode;
         let item = self
@@ -117,6 +154,17 @@ impl Editor {
             .filter(|i| i.is_mesh() && self.scene.shows(i))
             .ok_or("Select a visible mesh to copy polygons from")?;
         let mesh = &item.mesh;
+        // #799: loose points (a point cloud's) are copied on their own.
+        let loose: BTreeSet<u32> = if mode == Mode::Vertex {
+            let used = mesh.used_points();
+            sel.vertices
+                .iter()
+                .copied()
+                .filter(|&v| used.get(v as usize) == Some(&false))
+                .collect()
+        } else {
+            BTreeSet::new()
+        };
         let faces: BTreeSet<usize> = match mode {
             Mode::Item => {
                 return Err(
@@ -151,14 +199,14 @@ impl Editor {
                     .collect()
             }
         };
-        if faces.is_empty() {
+        if faces.is_empty() && loose.is_empty() {
             return Err(
-                "Nothing whole to copy: Ctrl+Shift-drag copies complete polygons, so select every point or edge of at least one polygon"
+                "Nothing whole to copy: select loose points or all points or edges of a polygon"
                     .into(),
             );
         }
         let kept = crate::clipboard::whole_faces(mesh, |f| faces.contains(&f));
-        let (copy, _) = crate::clipboard::subset(mesh, &kept, &BTreeSet::new())?;
+        let (copy, _) = crate::clipboard::subset(mesh, &kept, &loose)?;
         let (point_start, face_start) = (mesh.vertices.len() as u32, mesh.faces.len() as u32);
         let copy_faces: Vec<Vec<u32>> = copy
             .faces
@@ -190,8 +238,11 @@ impl Editor {
             }
         }
         scene.validate()?;
-        let before = std::mem::replace(&mut self.scene, scene);
-        self.record("Duplicate Polygons".into(), before);
-        Ok(())
+        let label = if copy_faces.is_empty() {
+            "Duplicate Points"
+        } else {
+            "Duplicate Polygons"
+        };
+        Ok((scene, label, !loose.is_empty()))
     }
 }

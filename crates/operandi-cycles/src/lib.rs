@@ -72,6 +72,9 @@ pub struct RenderMesh {
     /// The Segment ID output's colour for this piece
     /// (`render_outputs::segment_color`).
     pub segment_color: [f32; 3],
+    /// The object's random id (Variation Texture, Particle): each
+    /// Instancer copy's own, 0 otherwise (`replicator::shading_random`).
+    pub random_id: u32,
     /// The item it comes from (a light's glowing surface: the light).
     /// Cycles doesn't read it; render snapshots name items by it.
     pub item_id: u64,
@@ -1003,7 +1006,7 @@ impl RenderShader {
                     ShaderOp::BIAS_GAIN => earlier(i, o.a),
                     ShaderOp::CHANNEL => earlier(i, o.a) && o.mode < 3,
                     ShaderOp::MIX => earlier(i, o.a) && earlier(i, o.b) && earlier(i, o.fac),
-                    ShaderOp::GEOMETRY => o.mode < 7,
+                    ShaderOp::GEOMETRY => o.mode < 8,
                     ShaderOp::DISTANCE | ShaderOp::LOCATOR_INCIDENCE => true,
                     ShaderOp::HSV => earlier(i, o.a),
                     ShaderOp::OCCLUSION => o.mode < 16 && (1..=1024).contains(&o.image),
@@ -1736,7 +1739,7 @@ pub fn light_volumes(scene: &Scene) -> Result<Vec<RenderMesh>> {
                 values: [-1; MaterialValue::COUNT],
             }),
             // No UVs, light links, attributes, normals, placement (world
-            // space already) or surface for render snapshots.
+            // space already), random id or surface for render snapshots.
             ..Default::default()
         });
     }
@@ -2989,6 +2992,7 @@ pub fn light_meshes(scene: &Scene, render_level: bool) -> Result<Vec<RenderMesh>
                     asset_name: item.name.clone(),
                     material_name: item.name.clone(),
                     segment_color: operandi_core::render_outputs::segment_color(item.id, ""),
+                    random_id: 0,
                     item_id: item.id,
                     principled: None,
                 });
@@ -3205,6 +3209,8 @@ fn scene_meshes_of(
             item.id
         };
         let replica_key = (item.mesh.stamp(), shade_id);
+        // RP2-Q12: each copy's own random number (0 for other meshes).
+        let random_id = operandi_core::replicator::shading_random(scene, item.id);
         if replica && let Some(range) = replicas.get(&replica_key).cloned() {
             for n in range {
                 let mut r = out[n].clone();
@@ -3213,6 +3219,7 @@ fn scene_meshes_of(
                 r.asset_name = item.name.clone();
                 r.segment_color =
                     operandi_core::render_outputs::segment_color(item.id, &r.material_name);
+                r.random_id = random_id;
                 r.item_id = item.id;
                 out.push(r);
             }
@@ -3231,6 +3238,7 @@ fn scene_meshes_of(
                         .map(|p| ShaderLightRule::of(&p.shader, scene))
                         .unwrap_or_default();
                     r.light_set = links.set_for(item.id, &rule);
+                    r.random_id = random_id;
                     r
                 })
                 .filter(|r| !r.triangles.is_empty()),
@@ -3876,8 +3884,9 @@ mod abi {
     /// the manifest callback, the UV / Segment / cryptomatte passes.
     /// v31 (render device): OcSettings.use_gpu takes OC_DEVICE_CPU / AUTO /
     /// GPU, and Auto picks the best graphics card, not the first.
-    /// v32 adds the per-session texture size limit.
-    pub const OC_ABI_VERSION: u32 = 32;
+    /// v32 adds OcMesh.random_id and the Object Random geometry expression.
+    /// v33 adds the per-session texture size limit.
+    pub const OC_ABI_VERSION: u32 = 33;
 
     /// One shared struct: its name, its size here and its size in the library.
     pub struct StructSize {
@@ -3957,6 +3966,7 @@ mod ffi {
         asset_name: *const c_char,
         material_name: *const c_char,
         segment_color: [f32; 3],
+        random_id: u32,
     }
 
     #[repr(C)]
@@ -4703,6 +4713,7 @@ mod ffi {
                 asset_name: names[1].as_ptr(),
                 material_name: names[2].as_ptr(),
                 segment_color: m.segment_color,
+                random_id: m.random_id,
                 positions: m.positions.as_ptr().cast(),
                 vertex_count: m.positions.len() as u32,
                 triangles: m.triangles.as_ptr().cast(),
@@ -9060,6 +9071,9 @@ mod openpbr_tests;
 
 #[cfg(test)]
 mod patch_render_tests;
+
+#[cfg(test)]
+mod instance_shading_tests;
 
 #[cfg(test)]
 mod replica_render_tests;

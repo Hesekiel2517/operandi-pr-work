@@ -11,12 +11,12 @@
 2. Click **Bezier** in the **Draw** section of the **Create** tool tab.
 3. In the **3D view**:
    
-   - Click to add a point after the current one.
+   - Click to add a sharp point after the current one. Click and drag to add a point with handles.
    - Drag a point to move it; **Control**+drag keeps it on one axis.
    - Right-click the first point to close the curve.
    - Middle-click a point to delete it.
    - **Shift**-click to start a new curve.
-4. Drag a point's handles to change how the curve bends through it.
+4. Drag a round handle to change how the curve bends through its square point. When grips land on top of each other, the tool draws them slightly apart so you can still grab each one.
 5. Press **Q**, or click **Drop**, to keep it and close the tool.
 
 **Mode** has an extra choice here, **Insert**, which adds a point on the
@@ -38,6 +38,7 @@ curve between two others.
 
 ## Tips
 
+- On an open curve, the first point has an outgoing handle and the last has an incoming handle. Adding another point continues the previous endpoint's tangent into the new span.
 - In Polygons mode, clicking a curve of this kind turns this tool on in **Edit** mode with its points ready to drag. Click past the points to go back to selecting. **Preferences > Selection: Selecting a Curve Opens Its Tool** turns this off.
 
 ## Related

@@ -410,7 +410,8 @@ fn mesh_stack_falloff_axis_press_wins_over_geometry() {
         press_time: 0.,
         double_click_delay: 0.3,
     };
-    let kind = a.primary_press_gesture(press(pos), false, false);
+    let ctx = egui::Context::default();
+    let kind = a.primary_press_gesture(&ctx, press(pos), false, false);
     let input::GestureKind::MeshOpHandle(grab) = kind else {
         panic!("the visible falloff axis should claim the press");
     };

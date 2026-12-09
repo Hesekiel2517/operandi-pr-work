@@ -872,7 +872,7 @@ impl crate::Editor {
         };
         // A falloff that reaches past the selection also moves the points
         // its own settings choose (FO-45/47/48).
-        let reaching = falloff.filter(|f| f.reaches());
+        let reaching = falloff.filter(|f| f.reaches() && !live.point_copy_drag);
         if let Some(cached) = live
             .pivots
             .get()

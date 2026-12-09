@@ -26,7 +26,6 @@
 240 crates/operandi-app/src/items/create_utility.rs form
 165 crates/operandi-app/src/items/groups_ui.rs groups_section
 194 crates/operandi-app/src/items/meshblend_ui.rs sections
-249 crates/operandi-app/src/items/replicator_ui.rs replicator_properties
 203 crates/operandi-app/src/items/rich_text_editor_ui.rs text_editor_window
 320 crates/operandi-app/src/items/splat_ui.rs splat_properties
 361 crates/operandi-app/src/items/statistics_ui.rs stats_lines
@@ -82,7 +81,7 @@
 266 crates/operandi-app/src/view/viewport_properties/rows.rs panel_tabs
 353 crates/operandi-app/src/viewport/handles.rs all_handles
 159 crates/operandi-app/src/viewport/handles.rs handle_axis
-326 crates/operandi-app/src/viewport/view_ui.rs view_ui
+315 crates/operandi-app/src/viewport/view_ui.rs view_ui
 154 crates/operandi-app/src/window_layout/form/command_form.rs add_form
 164 crates/operandi-app/src/window_layout/form/dialog.rs contents
 164 crates/operandi-app/src/window_layout/form_editor.rs form_properties
@@ -108,7 +107,6 @@
 195 crates/operandi-core/src/commands/history_policy.rs history_eligibility
 267 crates/operandi-core/src/curve_tools/pen_interactive.rs interactive_pen_command
 168 crates/operandi-core/src/duplication/duplicate.rs weld_new
-172 crates/operandi-core/src/duplication/replicator.rs copies
 179 crates/operandi-core/src/edges/diagonal_redirect.rs diagonal_redirect_geometry
 219 crates/operandi-core/src/edges/edge_bevel_junctions.rs corner_patch_wrapped
 257 crates/operandi-core/src/editor/dispatch.rs dispatch_inner

@@ -279,6 +279,8 @@ pub struct Pipelines {
     /// Group 2: the point table and a piece of stroke records.
     layout: wgpu::BindGroupLayout,
     pub plain: wgpu::RenderPipeline,
+    /// `plain` for Instancer copies drawn by instancing (instance_draw.rs).
+    pub plain_inst: wgpu::RenderPipeline,
     pub xray: wgpu::RenderPipeline,
     pub topology: wgpu::RenderPipeline,
 }
@@ -321,6 +323,7 @@ pub fn pipelines(
     };
     Pipelines {
         plain: make("vs_pull", false, false),
+        plain_inst: make("vs_pull_inst", false, false),
         xray: make("vs_pull_xray", true, false),
         topology: make("vs_pull_topo", false, true),
         layout,
@@ -371,14 +374,17 @@ impl PullList {
     }
     /// Draws strokes `range` (clamped to the list), with a `Pipelines`
     /// pipeline and groups 0, 1 and 3 set. Sets group 2.
-    fn draw(&self, pass: &mut wgpu::RenderPass<'_>, range: Range<u32>) {
+    fn draw(&self, pass: &mut wgpu::RenderPass<'_>, range: Range<u32>, instances: Range<u32>) {
         for (group, r) in &self.parts {
             let (a, b) = (range.start.max(r.start), range.end.min(r.end));
             if a >= b {
                 continue;
             }
             pass.set_bind_group(2, group, &[]);
-            pass.draw((a - r.start) * CORNERS..(b - r.start) * CORNERS, 0..1);
+            pass.draw(
+                (a - r.start) * CORNERS..(b - r.start) * CORNERS,
+                instances.clone(),
+            );
             crate::graphics::draw_calls::count();
         }
     }
@@ -436,12 +442,22 @@ impl PullWire {
     /// Draws strokes `range`; see `PullList::draw`. The caller sets the
     /// scene's group 2 back for what it draws next.
     pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>, range: Range<u32>) {
-        self.strokes.draw(pass, range);
+        self.strokes.draw(pass, range, 0..1);
+    }
+    /// `draw`, drawing `instances` (Instancer copies drawn by instancing,
+    /// their list in vertex slot 0; instance_draw.rs).
+    pub fn draw_instanced(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        range: Range<u32>,
+        instances: Range<u32>,
+    ) {
+        self.strokes.draw(pass, range, instances);
     }
     /// Draws entries `range` of the features.
     pub fn draw_features(&self, pass: &mut wgpu::RenderPass<'_>, range: Range<u32>) {
         if let Some(features) = &self.features {
-            features.draw(pass, range);
+            features.draw(pass, range, 0..1);
         }
     }
 }

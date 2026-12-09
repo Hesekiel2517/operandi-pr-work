@@ -16,8 +16,8 @@
 //! open-border edge gives the whole border loop, in walk order starting
 //! there (SEL-LP-03).
 //!
-//! Points, the Shift "add" variants, and where the direction rules hold
-//! beyond the measured grid are open (SEL-Q-LOOP-02). Everything here reads
+//! Where the direction rules hold beyond the measured grid is open
+//! (SEL-Q-LOOP-02). Everything here reads
 //! only the selection's neighbourhood through the cached point → polygons
 //! map.
 use crate::topology_cache::PointFaces;
@@ -136,6 +136,15 @@ fn polygon_walk(mesh: &Mesh, faces: &PointFaces, ordered: &[usize]) -> Result<(V
 
 /// Polygon Next (`next`) or Previous Loop.
 pub(crate) fn polygons(mesh: &Mesh, ordered: &[usize], next: bool) -> Result<Vec<usize>> {
+    polygon_step(mesh, ordered, next, true)
+}
+
+/// Extend a band outward. At a border there is no parallel loop on this side.
+pub(crate) fn outward_polygons(mesh: &Mesh, ordered: &[usize], next: bool) -> Result<Vec<usize>> {
+    polygon_step(mesh, ordered, next, false)
+}
+
+fn polygon_step(mesh: &Mesh, ordered: &[usize], next: bool, bounce: bool) -> Result<Vec<usize>> {
     let faces = mesh.point_faces();
     let (walk, closed) = polygon_walk(mesh, &faces, ordered)?;
     // For each polygon: the side it is left through (towards the next one
@@ -165,6 +174,11 @@ pub(crate) fn polygons(mesh: &Mesh, ordered: &[usize], next: bool) -> Result<Vec
     let mut result = step(next);
     let mut bounced = false;
     if result.iter().all(Option::is_none) {
+        if !bounce {
+            return Err(
+                "Every loop on that side is already selected (reached an open border)".into(),
+            );
+        }
         result = step(!next);
         bounced = true;
     }

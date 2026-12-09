@@ -124,3 +124,31 @@ pub(super) fn pen_command(kind: &str, flag: bool) -> String {
         serde_json::json!({"positions_m":[[-2.,-1.,0.],[4.,0.,0.],[3.,2.,0.],[-1.,1.,0.]],"type":kind,"flip":kind=="polygon"&&flag,"close":kind=="polyline"&&flag,"select_new":true})
     )
 }
+
+/// Click a field and then the text of one of its popup choices.
+pub(crate) fn choose_popup(a: &mut Operandi, ctx: &Context, size: Vec2, field: Pos2, choice: &str) {
+    fn find(shape: &egui::Shape, choice: &str) -> Option<Pos2> {
+        match shape {
+            egui::Shape::Text(t) if t.galley.text() == choice => {
+                Some(t.pos + t.galley.rect.center().to_vec2())
+            }
+            egui::Shape::Vec(shapes) => shapes.iter().find_map(|s| find(s, choice)),
+            _ => None,
+        }
+    }
+
+    let mut click = |at| {
+        draw(a, ctx, size, vec![Event::PointerMoved(at)]);
+        draw(a, ctx, size, vec![pointer(at, true, Modifiers::NONE)]);
+        draw(a, ctx, size, vec![pointer(at, false, Modifiers::NONE)]);
+        draw(a, ctx, size, vec![])
+    };
+    let popup = click(field);
+    let at = popup
+        .shapes
+        .iter()
+        .rev()
+        .find_map(|s| find(&s.shape, choice))
+        .unwrap_or_else(|| panic!("choice {choice:?} missing from popup at {field:?}"));
+    click(at);
+}

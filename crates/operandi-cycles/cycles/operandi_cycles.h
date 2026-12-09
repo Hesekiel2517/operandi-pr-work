@@ -52,7 +52,11 @@ extern "C" {
  * when it splits a big picture into tiles. NULL = not told, as in v29. */
 /* v31 (render device): OcSettings.use_gpu takes OC_DEVICE_CPU / AUTO / GPU,
  * and Auto picks the best graphics card instead of the first one found. */
-#define OC_ABI_VERSION 32
+/* v32 (Instancer shading, RP2-Q12): OcMesh.random_id at its end and
+ * OC_GEOMETRY_OBJECT_RANDOM, the object's random number (Variation
+ * Texture, Particle). random_id 0 renders as in v31. */
+/* v33 (viewport quality): OcSettings.texture_size_limit caps uploaded images. */
+#define OC_ABI_VERSION 33
 
 /* OcSettings.use_gpu: which device renders. */
 enum {
@@ -150,6 +154,7 @@ enum {
   OC_GEOMETRY_SCREEN_X = 4,        /* 0 at the frame's left edge, 1 at its right */
   OC_GEOMETRY_SCREEN_Y = 5,        /* 0 at the frame's bottom edge, 1 at its top */
   OC_GEOMETRY_SCREEN_R = 6,        /* 0 at the frame's centre, 1 at its corners */
+  OC_GEOMETRY_OBJECT_RANDOM = 7,   /* the object's random number, 0..1 (OcMesh.random_id) */
 };
 
 /* Tiling and image extension (OcSurface.image_extensions, OC_EXPR_TILE).
@@ -444,6 +449,10 @@ typedef struct OcMesh {
   const char *material_name;
   /* The Segment ID pass's colour for this mesh (linear RGB). */
   float segment_color[3];
+  /* The object's random id: Object Info Random is random_id / 0xFFFFFFFF
+   * (0 for an ordinary mesh). An Instancer gives each copy its own
+   * (RP2-Q12). */
+  uint32_t random_id;
 } OcMesh;
 
 /* One scene light. kind: 0 sun, 1 point, 2 spot, 3 area, 4 portal (an

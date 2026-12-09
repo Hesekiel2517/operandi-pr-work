@@ -1804,6 +1804,10 @@ Shader *build_surface(Scene *scene, const OcSurface &src, const OcSettings &s)
           graph->connect(coords->output("Window"), xyz->input("Vector"));
           outs[i] = xyz->output(e.mode == OC_GEOMETRY_SCREEN_X ? "X" : "Y");
         }
+        else if (e.mode == OC_GEOMETRY_OBJECT_RANDOM) {
+          ObjectInfoNode *info = graph->create_node<ObjectInfoNode>();
+          outs[i] = info->output("Random");
+        }
         else if (e.mode == OC_GEOMETRY_SCREEN_R) {
           /* Pixels from the centre over half the diagonal: with aspect
            * a = width / height, |((2x - 1) a, 2y - 1)| / sqrt(a^2 + 1). */
@@ -3359,6 +3363,8 @@ void sync_meshes(Kept &kept, Scene *scene, const OcMesh *meshes, uint32_t mesh_c
     }
     object->set_asset_name(ustring(src.asset_name != nullptr ? src.asset_name : ""));
     object->set_color(f3(src.segment_color));
+    /* Always set: a kept object may have had another mesh's id. */
+    object->set_random_id(src.random_id);
     if (surface != scene->default_surface && src.material_name != nullptr) {
       surface->name = ustring(src.material_name);
     }

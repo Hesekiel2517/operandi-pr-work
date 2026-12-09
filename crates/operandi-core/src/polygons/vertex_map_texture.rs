@@ -32,7 +32,8 @@ pub enum VariationSource {
     MeshPart,
     /// Each item.
     Item,
-    /// [measured] the starting value. Operandi has no particles: r = 0.
+    /// [measured] the starting value. Each Instancer copy's own random
+    /// number; 0 on an ordinary mesh (RP2-Q12).
     #[default]
     Particle,
     TextureParticle,
@@ -52,12 +53,9 @@ impl VariationSource {
             VariationSource::TextureParticle => "Texture Particle",
         }
     }
-    /// Sources that render as r = 0 until Operandi has particles.
+    /// Sources that render as r = 0 (Operandi has no texture particles).
     pub fn is_stored_only(self) -> bool {
-        matches!(
-            self,
-            VariationSource::Particle | VariationSource::TextureParticle
-        )
+        matches!(self, VariationSource::TextureParticle)
     }
 }
 

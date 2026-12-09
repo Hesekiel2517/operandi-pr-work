@@ -102,6 +102,37 @@ fn a_resolved_preset_undoes_small_edits_and_rejects_a_missing_target_atomically(
 }
 
 #[test]
+fn applying_a_preset_to_a_keyed_channel_survives_reopening() {
+    let mut e = Editor::default();
+    e.dispatch(Command::NewMesh).unwrap();
+    let key = ChannelKey::new(1, "pos.X");
+    command_line::run_line(&mut e, "operandi.key.toggle channels:1:pos.X")
+        .unwrap()
+        .unwrap();
+    let before = e.scene.clone();
+    let preset =
+        r#"operandi.channel.applyPreset preset:{{"name":"Moved","channels":[["1:pos.X",0.5]]}}"#;
+    command_line::run_line(&mut e, preset).unwrap().unwrap();
+    assert_eq!(animation::read(&e.scene, &key), Some(0.5));
+
+    let saved = persistence::encode(&e.scene).unwrap();
+    let reopened = persistence::decode(&saved).unwrap();
+    assert_eq!(animation::read(&reopened, &key), Some(0.5));
+    assert_eq!(persistence::encode(&reopened).unwrap(), saved);
+    assert_eq!(
+        e.scene.animation.channels[&key]
+            .curve
+            .value_at(e.scene.time.current),
+        0.5
+    );
+
+    e.dispatch(Command::Undo).unwrap();
+    assert_eq!(e.scene, before);
+    e.dispatch(Command::Redo).unwrap();
+    assert_eq!(persistence::encode(&e.scene).unwrap(), saved);
+}
+
+#[test]
 fn a_resolved_preset_can_target_a_shader_layer_through_script_arguments() {
     use serde_json::json;
     let mut e = Editor::default();

@@ -255,6 +255,77 @@ fn bezier_press_drag_pulls_out_handles_as_one_step() {
     let c = &curves(&a)[0].0;
     assert_eq!(c.len(), 7);
     assert!((c[5] - c[6]).length() < 1e-9);
+    assert!(
+        c[4].abs_diff_eq(2. * c[3] - c[2], 1e-9),
+        "out handle continues the tangent"
+    );
+}
+
+#[test]
+fn bug_899_first_bezier_drag_survives_and_the_drawn_curve_reopens() {
+    let (mut a, ctx) = app(DrawKind::Bezier);
+    let first = spot(&a, -150., 0.);
+    drag(&mut a, &ctx, first, first + vec2(0., -140.));
+    let second = spot(&a, 150., 0.);
+    click(&mut a, &ctx, second);
+    let c = &curves(&a)[0];
+    assert_eq!(c.2, CurveKind::Bezier);
+    assert_eq!(c.0.len(), 4);
+    assert!(c.0[0].distance(c.0[1]) > 1e-3, "first out handle lost");
+    assert_eq!(c.0[2], c.0[3], "the second anchor is sharp");
+
+    let midpoint = (c.0[0] + 3. * c.0[1] + 3. * c.0[2] + c.0[3]) / 8.;
+    let handle = c.0[1];
+    a.drop_draw();
+    a.run(Command::Mode(Mode::Polygon));
+    let at = screen(&a, midpoint);
+    click(&mut a, &ctx, at);
+    assert_eq!(
+        a.draw.as_ref().unwrap().mode,
+        crate::draw_tools::DrawMode::Edit
+    );
+    let at = screen(&a, handle);
+    drag(&mut a, &ctx, at, at + vec2(-30., -20.));
+    let changed = curves(&a)[0].0.clone();
+    assert!(changed[1].distance(handle) > 1e-3);
+    a.run(Command::Undo);
+    assert_eq!(curves(&a)[0].0[1], handle);
+    a.run(Command::Redo);
+    assert_eq!(curves(&a)[0].0, changed);
+}
+
+#[test]
+fn bug_899_a_handle_at_another_anchor_can_still_be_dragged() {
+    use crate::draw_tools::DrawGrab;
+    let (mut a, ctx) = app(DrawKind::Bezier);
+    let first = spot(&a, -150., 0.);
+    drag(&mut a, &ctx, first, first + vec2(0., -60.));
+    let second = spot(&a, 150., 0.);
+    click(&mut a, &ctx, second);
+    let before = curves(&a)[0].0.clone();
+    assert_eq!(before.len(), 4);
+    let handle = screen(&a, before[1]);
+    let anchor = screen(&a, before[3]);
+    drag(&mut a, &ctx, handle, anchor);
+
+    let coincident = curves(&a)[0].0.clone();
+    assert!(coincident[1].abs_diff_eq(coincident[3], 1e-5));
+    let mesh = &a.editor.scene.active().unwrap().mesh;
+    assert_ne!(mesh.faces[0].vertices[1], mesh.faces[0].vertices[3]);
+    let tool = a.draw.as_ref().unwrap();
+    let r = a.viewport_rect;
+    assert_eq!(
+        a.draw_hover(tool, Some(anchor), r),
+        Some(DrawGrab::Point(1))
+    );
+    let handle = (1..20)
+        .map(|x| anchor + vec2(x as f32, 0.))
+        .find(|&at| a.draw_hover(tool, Some(at), r) == Some(DrawGrab::Handle(0, 2)))
+        .expect("the overlapping handle has its own hit target");
+    drag(&mut a, &ctx, handle, handle + vec2(30., -40.));
+    let after = &curves(&a)[0].0;
+    assert!(after[1].distance(coincident[1]) > 1e-3);
+    assert_eq!(after[3], before[3]);
 }
 
 #[test]
