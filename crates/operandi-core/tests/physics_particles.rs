@@ -213,8 +213,8 @@ fn settings_are_checked_and_particles_are_not_bodies() {
 }
 
 /// Simulated particles show as the item's points: none at the start
-/// frame, more as the emitter runs, and each carries the Replicator's
-/// rotation and id maps (and member map with several prototypes). With no
+/// frame, more as the emitter runs, and with a Replicator on them each
+/// carries its rotation and id maps (and member map with several prototypes). With no
 /// floor they fall below the emitter.
 #[test]
 fn simulated_particles_show_as_points_with_replicator_maps() {
@@ -224,6 +224,18 @@ fn simulated_particles_show_as_points_with_replicator_maps() {
         &format!("operandi.physics.particles.set item:{s} attr:prototypes value:3"),
     );
     ok(&mut e, "operandi.physics.simulate frame:24");
+    go_to(&mut e, 24);
+    let bare = e.evaluated(Purpose::Final);
+    assert!(
+        bare.item(s).unwrap().mesh.attributes.typed_maps.is_empty(),
+        "no Replicator reads the points, so they carry no maps"
+    );
+    // The maps come with a Replicator on the particles.
+    let protos: Vec<u64> = (0..3)
+        .map(|k| add_box(&mut e, &format!("Rock {k}"), DVec3::ZERO, DVec3::splat(0.1)))
+        .collect();
+    select(&mut e, &[s, protos[0], protos[1], protos[2]]);
+    ok(&mut e, "operandi.physics.particles.replicate");
     go_to(&mut e, 0);
     assert!(points(&e, s).is_empty(), "nothing at the start frame");
     go_to(&mut e, 24);
