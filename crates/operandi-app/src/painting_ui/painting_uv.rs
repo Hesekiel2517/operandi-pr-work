@@ -34,7 +34,11 @@ impl Operandi {
             }
             return true;
         }
-        if mods.alt {
+        if mods.alt
+            || self
+                .uv_remapped_navigation(egui::PointerButton::Primary, mods)
+                .is_some()
+        {
             return false;
         }
         // Ctrl+click sets Clone's source here too (PNT-95).
