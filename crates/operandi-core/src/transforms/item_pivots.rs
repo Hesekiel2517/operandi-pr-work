@@ -229,6 +229,39 @@ pub fn handle_frame(
     Ok(frame)
 }
 
+/// The parent's linear map for a lone child's Move channels (IT-07).
+pub(super) fn channel_axes(scene: &Scene, targets: &[ItemTarget]) -> Result<Option<DMat3>> {
+    let [target] = targets else {
+        return Ok(None);
+    };
+    let Some(parent) = scene.item(target.item).and_then(|item| item.parent) else {
+        return Ok(None);
+    };
+    if target.edit != ItemEdit::Channels {
+        return Ok(None);
+    }
+
+    let axes = DMat3::from_mat4(scene.world_matrix(parent)?);
+    let Some(x) = axes.x_axis.try_normalize() else {
+        return Ok(None);
+    };
+    let Some(y) = axes.y_axis.try_normalize() else {
+        return Ok(None);
+    };
+    let Some(z) = axes.z_axis.try_normalize() else {
+        return Ok(None);
+    };
+    // The unit axes expose near-coplanarity regardless of the parent scale.
+    let volume = x.dot(y.cross(z)).abs();
+    let determinant = axes.determinant();
+    let invertible = determinant.is_finite() && determinant != 0. && axes.inverse().is_finite();
+    Ok((volume > CHANNEL_AXIS_VOLUME_FLOOR && invertible).then_some(axes))
+}
+
+/// Below this relative volume, converting a free drag amplifies rounding
+/// enough to make its channel values unreliable.
+const CHANNEL_AXIS_VOLUME_FLOOR: f64 = 1e-12;
+
 /// How the items take the tool's values under `context`. (none) writes
 /// straight into the channels (ACR-Q31) while its axes are the World's;
 /// with the work plane set off world its axes are the work plane's

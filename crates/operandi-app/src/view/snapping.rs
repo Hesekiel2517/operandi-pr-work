@@ -462,14 +462,17 @@ pub fn grid_crossing(
     Some(out)
 }
 
-/// An axis-arrow drag (SN2-30b): which frame axis it is held to, the
-/// move when it started, and how far the pointer has moved since the
-/// press.
+/// Geometry a snapped translation must stay on.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct AxisDrag {
-    pub axis: usize,
-    pub base_delta: DVec3,
-    pub moved: egui::Vec2,
+pub(crate) enum MoveConstraint {
+    /// SN2-30b: hunt from the pointer, then stop at the closest point on the arrow.
+    Axis {
+        axis: usize,
+        base_delta: DVec3,
+        moved: egui::Vec2,
+    },
+    /// PH-20: keep the plane circle's omitted channel fixed.
+    Plane { axis: usize, normal: DVec3 },
 }
 
 /// Hold X to flip snapping for one drag (SN-02): the toggle action flips
@@ -1021,14 +1024,13 @@ impl crate::Operandi {
     /// SN-08..SN-12: snap a Move (or Transform's move) drag. `params` is
     /// the unsnapped sample; returns it with the handle moved onto the
     /// nearest active target in range, and sets the pre-highlight marker.
-    /// `line` is the action frame axis an axis-arrow drag is held to
-    /// (SN2-30b): with Constraint Snapping on the handle stays on that line
-    /// at the point nearest the target; off, it doesn't snap to geometry.
+    /// A constrained handle stops at the point on its line or plane nearest
+    /// the target.
     pub(crate) fn snap_move(
         &mut self,
         tool: operandi_core::Tool,
         mut params: operandi_core::Parameters,
-        line: Option<AxisDrag>,
+        constraint: Option<MoveConstraint>,
         r: egui::Rect,
     ) -> operandi_core::Parameters {
         // The snapping layer: only tools whose card snaps their handle.
@@ -1045,28 +1047,41 @@ impl crate::Operandi {
             self.snap_reticle = None;
             return params;
         };
-        let handle = frame.center + frame.basis * params.delta;
+        // #917: a lone child's values are along its parent's world axes.
+        let basis = self.move_axes(tool, frame.basis);
+        let handle = frame.center + basis * params.delta;
         // SN2-30b/43b: on an axis arrow the reticle roams off the line,
         // following the pointer from where the handle started, and the
         // handle takes the target's position along the line. Constraint
         // Snapping on or off, it works the same way (Operandi choice, Q-14).
-        let hunt = match line {
-            Some(drag) => {
-                let start = frame.center + frame.basis * drag.base_delta;
+        let hunt = match constraint {
+            Some(MoveConstraint::Axis {
+                base_delta, moved, ..
+            }) => {
+                let start = frame.center + basis * base_delta;
                 self.camera
                     .project(start, r)
-                    .and_then(|(q, _)| view_plane_point(&self.camera, start, q + drag.moved, r))
+                    .and_then(|(q, _)| view_plane_point(&self.camera, start, q + moved, r))
                     .unwrap_or(handle)
             }
-            None => handle,
+            _ => handle,
         };
         if let Some(point) = self.snap_point(hunt, None, r) {
-            let local = frame.basis.inverse() * (point - handle);
-            if local.is_finite() {
-                match line {
-                    Some(drag) => params.delta[drag.axis] += local[drag.axis],
-                    None => params.delta += local,
+            let offset = point - handle;
+            let correction = match constraint {
+                Some(MoveConstraint::Axis { axis, .. }) => {
+                    let arrow = basis.col(axis);
+                    DVec3::AXES[axis] * (arrow.dot(offset) / arrow.length_squared())
                 }
+                Some(MoveConstraint::Plane { axis, normal }) => {
+                    let mut local = basis.inverse() * offset.reject_from(normal);
+                    local[axis] = 0.;
+                    local
+                }
+                None => basis.inverse() * offset,
+            };
+            if correction.is_finite() {
+                params.delta += correction;
             }
         }
         params
