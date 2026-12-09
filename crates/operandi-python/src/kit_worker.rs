@@ -83,8 +83,9 @@ mod binding_impl {
         sys.setattr("dont_write_bytecode", true)?;
         let paths = sys.getattr("path")?.cast_into::<PyList>()?;
         install_runtime(py, catalog, wheels)?;
-        paths.append(root)?;
-        paths.append(dependencies)?;
+        // Python's import machinery only uses strings in sys.path.
+        paths.append(root.as_os_str())?;
+        paths.append(dependencies.as_os_str())?;
         let error = |e: std::ffi::NulError| pyo3::exceptions::PyValueError::new_err(e.to_string());
         let source = CString::new(source).map_err(error)?;
         let path = root.join(path);
