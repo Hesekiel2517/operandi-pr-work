@@ -174,10 +174,11 @@ fn a_materialx_graph_s_simple_inputs_reach_the_snapshot_s_flat_form() {
         (base.channel.as_str(), base.colour_space.as_str()),
         ("rgb", "srgb")
     );
-    assert!(s.images.iter().any(|i| i
-        .path
-        .replace('\\', "/")
-        .ends_with("/textures/leather_bc.png")));
+    assert!(s.images.iter().any(|i| {
+        i.path
+            .replace('\\', "/")
+            .ends_with("/textures/leather_bc.png")
+    }));
     assert_eq!(m.openpbr.get("base_metalness"), Some(&Param::Number(0.25)));
     // The noise has no flat form: a number, and the material approximate.
     assert!(matches!(
