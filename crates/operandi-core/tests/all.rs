@@ -194,6 +194,8 @@ mod curve_edit;
 mod curve_extrude_carry;
 #[path = "curve_fill_uvs.rs"]
 mod curve_fill_uvs;
+#[path = "curve_generator.rs"]
+mod curve_generator;
 #[path = "cylinder_quad_grid.rs"]
 mod cylinder_quad_grid;
 #[path = "deform_finish.rs"]
@@ -222,6 +224,8 @@ mod drop_action;
 mod duplicate_hierarchy;
 #[path = "duplicate_instances.rs"]
 mod duplicate_instances;
+#[path = "duplicate_points.rs"]
+mod duplicate_points;
 #[path = "duplicate_tools.rs"]
 mod duplicate_tools;
 #[path = "duplicate_transform.rs"]
@@ -412,6 +416,12 @@ mod incidence_effects;
 mod inset_clean_spec;
 #[path = "inset_shift_tools.rs"]
 mod inset_shift_tools;
+#[path = "instance_lod.rs"]
+mod instance_lod;
+#[path = "instance_override.rs"]
+mod instance_override;
+#[path = "instance_time.rs"]
+mod instance_time;
 #[path = "item_gimbal_rings.rs"]
 mod item_gimbal_rings;
 #[path = "item_groups.rs"]
@@ -874,6 +884,8 @@ mod profile_library;
 mod project;
 #[path = "project_paths.rs"]
 mod project_paths;
+#[path = "push_apart.rs"]
+mod push_apart;
 #[cfg(operandi_specs)]
 #[path = "quadruple_clean_spec.rs"]
 mod quadruple_clean_spec;
@@ -891,6 +903,8 @@ mod render_outputs_d;
 mod render_passes;
 #[path = "replicator.rs"]
 mod replicator;
+#[path = "replicator_any_item.rs"]
+mod replicator_any_item;
 #[path = "rig_bake.rs"]
 mod rig_bake;
 #[path = "rig_expression.rs"]
@@ -950,6 +964,8 @@ mod selection_falloff;
 mod selection_inference;
 #[path = "selection_lists_shared.rs"]
 mod selection_lists_shared;
+#[path = "selection_loop_extend.rs"]
+mod selection_loop_extend;
 #[path = "selection_m15.rs"]
 mod selection_m15;
 #[path = "selection_measured.rs"]
@@ -1034,6 +1050,8 @@ mod straight_skeleton;
 mod subdivide_loop;
 #[path = "subdivision_commands.rs"]
 mod subdivision_commands;
+#[path = "surface_generator.rs"]
+mod surface_generator;
 #[path = "symmetrize_tool.rs"]
 mod symmetrize_tool;
 #[path = "symmetry.rs"]

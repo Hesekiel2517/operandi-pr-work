@@ -165,7 +165,7 @@ impl crate::Operandi {
     }
     /// The release: a click selects as usual; a release on another item
     /// applies the action; empty space or the source does nothing (DA-6).
-    pub(crate) fn drop_release(&mut self, pos: Pos2, r: Rect) {
+    pub(crate) fn drop_release(&mut self, ctx: &egui::Context, pos: Pos2, r: Rect) {
         let Some(drag) = self.drop_drag else {
             return;
         };
@@ -198,7 +198,7 @@ impl crate::Operandi {
         if pos.distance(drag.start) < CLICK_SLOP {
             // An ordinary click: select just this item.
             self.run(Command::BeginSelection);
-            self.select_at(drag.start, r, Modifiers::NONE);
+            self.click_at(Some(ctx), drag.start, r, Modifiers::NONE);
             self.run(Command::EndSelection { cancel: false });
             return;
         }

@@ -23,6 +23,8 @@ pub(crate) struct VertexFrameMemo {
     pub(super) slide: SymmetryMemo<
         Option<std::sync::Arc<operandi_core::vertex_commands::VertexSlideHandleFrame>>,
     >,
+    /// DT-23: the connected point's rays, resolved on press.
+    pub(super) edge_move_rays: Vec<DVec3>,
 }
 
 pub(super) struct BaseKey {

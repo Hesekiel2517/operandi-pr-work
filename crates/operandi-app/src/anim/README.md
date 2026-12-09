@@ -17,6 +17,8 @@ are in core's [`anim/`](../../../operandi-core/src/anim/README.md).
   value field.
 - `channel_links_ui.rs`: Channel Links (driven and driver).
 - `clip_picker.rs`, `playblast_output.rs`, `anim_switch.rs`.
+- `playblast_alpha.rs`: transparent Playblast reads the posed 3D view's
+  GPU target. The recorded view must draw each pose before readback.
 
 ## Testing
 
