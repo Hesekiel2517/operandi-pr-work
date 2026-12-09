@@ -49,7 +49,23 @@ A pie can never hold itself, not even through one of its sub-pies.
 | Action Centers | none |
 | Modeling | none |
 | Panels (pops out the Graph Editor, Items, Properties, Timeline or Toolbox) | **Control+3** |
+| Inactive Meshes (how this view draws the meshes that aren't active) | **Control+6** |
 | Layouts (one slot per layout) | **Control+` (backtick)** |
+
+### The Inactive Meshes pie
+
+**Control+6** sets how the view under the pointer draws the meshes that
+aren't active:
+
+- **Invisible** (top) hides them; pick it again to show them.
+- **Same as Active** (left) draws them like the active meshes.
+- **Wireframe** (right) and **Flat Shaded** (lower right) draw them as a
+  wire or with a flat, unlit fill. Picking either also turns **Invisible**
+  and **Same as Active** off, so you see the result straight away.
+- **Show Weightmaps** (bottom) tints meshes by the selected weight map.
+
+These are the same settings as in **Viewport Properties**, and like them
+they aren't undo steps.
 
 ## Editing a pie
 

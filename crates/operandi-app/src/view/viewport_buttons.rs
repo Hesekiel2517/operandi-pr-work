@@ -701,10 +701,14 @@ pub fn hovered_view_action(action: &str) -> bool {
 /// Pies whose entries change one view: opened by key over a view, they
 /// act on that view.
 pub fn hovered_view_pie(pie: &str) -> bool {
-    // The Windows pie too: its 3D View and UV View slots act on the view.
+    // The Windows pie too: its 3D View and UV View slots act on the view;
+    // and the Inactive Meshes pie, which sets the view's inactive drawing.
     matches!(
         pie,
-        crate::pie_menu::VIEW | crate::pie_menu::SHADING | crate::window_pie::PIE
+        crate::pie_menu::VIEW
+            | crate::pie_menu::SHADING
+            | crate::pie_menu::INACTIVE
+            | crate::window_pie::PIE
     )
 }
 

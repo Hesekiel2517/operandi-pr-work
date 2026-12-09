@@ -152,6 +152,28 @@ pub(super) const COMMANDS: &[Entry] = &[
         )])
         .ui()
         .example("shading shaded"),
+    // The Inactive Meshes pie (Ctrl+6, pie_inactive.rs): the same styles,
+    // for this view's inactive meshes.
+    action("Inactive Shading", ViewportOptions, "Sets this view's inactive meshes' drawing style, turning Make Inactive Invisible and Inactive Same As Active off.")
+        .operandi()
+        .args(&[arg(
+            "style",
+            ArgType::Choice(&[
+                "wireframe",
+                "shaded",
+                "advanced",
+                "texture",
+                "default",
+                "gooch",
+                "vertex map",
+                "reflection",
+                "solid",
+                "cel",
+            ]),
+            N,
+        )])
+        .ui()
+        .example("inactive shading wireframe"),
     action("Toggle", ViewportOptions, "Toggles a viewport display option.")
         .operandi()
         .args(&[arg(
@@ -163,6 +185,9 @@ pub(super) const COMMANDS: &[Entry] = &[
                 "show verts",
                 "grid",
                 "background gradient",
+                "inactive invisible",
+                "inactive same as active",
+                "show weightmaps",
             ]),
             N,
         )])
@@ -201,6 +226,8 @@ pub(super) const COMMANDS: &[Entry] = &[
     action("Pie: Modeling", Tools, "Opens the Modeling pie.")
         .operandi().ui(),
     action("Pie: Panels", View, "Opens the Panels pie: pops out the Graph Editor, Items, Properties, the Timeline or the Toolbox on its own as a popover (Ctrl+3).")
+        .operandi().ui(),
+    action("Pie: Inactive Meshes", ViewportOptions, "Opens the Inactive Meshes pie: how this view draws the meshes that aren't active, Invisible, Same as Active, Wireframe, Flat Shaded or Show Weightmaps (Ctrl+6).")
         .operandi().ui(),
     // Layouts stage 2 (UIC-18, LAY-32): the real Ctrl key on a Mac.
     action("Pie: Layouts", View, "Opens the Layouts pie: each slot shows a layout (Ctrl+`).")

@@ -1,0 +1,38 @@
+{
+  "version": 1,
+  "id": "pie.inactive",
+  "label": "Inactive Meshes",
+  "style": "pie",
+  "icons": "text",
+  "controls": [
+    {
+      "command": "Toggle Inactive Invisible",
+      "label": "Invisible"
+    },
+    {
+      "space": 0
+    },
+    {
+      "command": "Inactive Shading Wireframe",
+      "label": "Wireframe"
+    },
+    {
+      "command": "Inactive Shading Solid",
+      "label": "Flat Shaded"
+    },
+    {
+      "command": "Toggle Show Weightmaps",
+      "label": "Show Weightmaps"
+    },
+    {
+      "space": 0
+    },
+    {
+      "command": "Toggle Inactive Same As Active",
+      "label": "Same as Active"
+    },
+    {
+      "space": 0
+    }
+  ]
+}
