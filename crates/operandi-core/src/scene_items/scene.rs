@@ -562,6 +562,10 @@ pub struct Scene {
     /// item's points (physics_cloth.rs). Never saved and never compared.
     #[serde(skip)]
     pub cloth_points: crate::physics_cloth::ClothPoints,
+    /// The pieces of meshes that Breaks on Impact (physics stage 8d), set
+    /// with the poses. Never saved and never compared.
+    #[serde(skip)]
+    pub breakable_pieces: crate::physics::physics_breakable::BreakablePieces,
     /// The written `.vdb` file of each simulated Smoke Domain at the
     /// current time (physics_smoke.rs). Never saved and never compared.
     #[serde(skip)]
@@ -616,6 +620,7 @@ impl Default for Scene {
             physics_poses: Default::default(),
             particle_points: Default::default(),
             cloth_points: Default::default(),
+            breakable_pieces: Default::default(),
             smoke_files: Default::default(),
             material_pins: Default::default(),
             lxo_kept: Default::default(),

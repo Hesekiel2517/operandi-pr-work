@@ -110,6 +110,12 @@ fn shown_from<'a>(
         Purpose::Pick => shown,
         _ => crate::physics_cloth::with_cloth(shown.as_ref().unwrap_or(scene)).or(shown),
     };
+    // Meshes that break on impact (physics stage 8d) as their pieces.
+    let shown = match purpose {
+        Purpose::Pick => shown,
+        _ => crate::physics::physics_breakable::with_breakables(shown.as_ref().unwrap_or(scene))
+            .or(shown),
+    };
     // Replicators (G8 RP-1): each copy shows as a Mesh Instance of its
     // prototype, Display Density's share in the viewport and Density's in
     // renders and exports. Picking keeps the document's items.

@@ -41,6 +41,8 @@ struct SolverRun {
     moved: Vec<u64>,
     /// Constraint items that ride on a moved body A (adapter `followers`).
     followers: Vec<(u64, u64, DMat4)>,
+    /// The pieces of meshes that break on impact (adapter `breakables`).
+    breakables: BTreeMap<u64, Arc<crate::physics::physics_breakable::Breakable>>,
     /// Particles items it simulates (stage 4), shown as points.
     systems: Vec<u64>,
     problems: Vec<String>,
@@ -198,6 +200,7 @@ fn sync_solver(state: &mut State, scene: &Scene, solver: u64) {
             run.scales = built.scales;
             run.moved = moved;
             run.followers = built.followers;
+            run.breakables = built.breakables;
             run.systems = systems;
             run.problems = built.problems;
             state.failed.remove(&solver);
@@ -211,6 +214,7 @@ fn sync_solver(state: &mut State, scene: &Scene, solver: u64) {
                     run.scales = built.scales;
                     run.moved = moved;
                     run.followers = built.followers;
+                    run.breakables = built.breakables;
                     run.systems = systems;
                     run.problems = built.problems;
                     state.failed.remove(&solver);
@@ -237,6 +241,7 @@ fn sync_solver(state: &mut State, scene: &Scene, solver: u64) {
                             scales: built.scales,
                             moved,
                             followers: built.followers,
+                            breakables: built.breakables,
                             systems,
                             problems: built.problems,
                         },
@@ -521,11 +526,18 @@ impl Editor {
         continua_at(&state, frame, &mut points);
         let cloth = cloth_at(&state, frame);
         let smoke = smoke_at(&mut state, &self.scene, frame);
+        let breakables = state
+            .runs
+            .values()
+            .flat_map(|run| run.breakables.iter().map(|(&id, b)| (id, b.clone())))
+            .collect();
         drop(state);
         if step {
             runtime.bump();
         }
         self.scene.physics_poses = PhysicsPoses::new(poses);
+        self.scene.breakable_pieces =
+            crate::physics::physics_breakable::BreakablePieces::new(breakables);
         // Each system's points in its item's space, for the world matrix
         // it has now (bodies already in their simulated place).
         let points = points
@@ -874,6 +886,7 @@ impl Editor {
         shown.physics_poses = Default::default();
         shown.particle_points = Default::default();
         shown.cloth_points = Default::default();
+        shown.breakable_pieces = Default::default();
         shown.smoke_files = Default::default();
         for (id, track) in &tracks {
             crate::physics_bake::bake_track(&mut shown, *id, track)?;

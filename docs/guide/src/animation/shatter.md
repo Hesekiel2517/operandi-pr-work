@@ -41,6 +41,16 @@ After shattering, each bond has its own **Break Force** on its tab, so you can m
 
 The hit is found once, when you shatter. If you change what strikes the mesh later, Undo and Shatter again to move the cracks.
 
+## Break on impact, without Shatter
+
+You don't have to shatter a mesh before simulating it. Turn on **Breaks on Impact** in a dynamic mesh body's Physics tab (or run `operandi.physics.set attr:breaks value:on`), and the mesh flies whole until it hits something hard enough. Then it breaks into pieces where the hit lands, and the rest stays together. Nothing is added to your scene: the mesh shows as its pieces while the simulation plays, and as itself at the start frame.
+
+- **Break Pieces** (2 to 500, default 20): how many pieces the mesh is cut into.
+- **Break Force** (default 500 N): how hard a hit at a seam, beyond the body's own weight, has to be to break it there.
+- **Break Seed**: another seed cuts other pieces.
+
+The mesh needs to be closed, as for Shatter, and only a dynamic body breaks. A force or goal that names the mesh pushes all its pieces. To work with the pieces themselves (their own settings, Secondary Shatter, crumbs or bond strength), use Shatter instead.
+
 ## Secondary Shatter
 
 With **levels** 2 or 3 every piece is itself broken again into smaller pieces, which are bonded to each other. Choose **Animate > Dynamics > Shatter (Secondary)** for two levels, or run for example `operandi.physics.shatter pieces:10 levels:2 subPieces:6`.

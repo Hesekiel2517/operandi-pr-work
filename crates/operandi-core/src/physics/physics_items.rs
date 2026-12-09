@@ -192,6 +192,18 @@ pub struct PhysicsBody {
     /// version 106.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub start_asleep: bool,
+    /// Breaks on Impact (stage 8d, physics_breakable.rs): a whole mesh
+    /// that breaks into `break_pieces` bonded pieces where a hit's force
+    /// passes `break_force`. Native version 107.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub breaks: bool,
+    #[serde(skip_serializing_if = "is_default_break_pieces")]
+    pub break_pieces: u32,
+    /// Newtons of impact at a bond past the body's weight.
+    #[serde(skip_serializing_if = "is_default_break_force")]
+    pub break_force: f64,
+    #[serde(skip_serializing_if = "is_default_break_seed")]
+    pub break_seed: u32,
     /// The collision groups it is in (bits) and those it hits.
     pub group: u32,
     pub filter: u32,
@@ -222,6 +234,22 @@ pub const DEFAULT_GOAL_DAMPING: f64 = 20.0;
 /// Goal stiffness and damping, 1/s² and 1/s.
 pub const GOAL_RANGE: std::ops::RangeInclusive<f64> = 0.0..=1.0e6;
 
+/// Breaks on Impact's pieces, Break Force (N) and seed until they are set.
+pub const DEFAULT_BREAK_PIECES: u32 = 20;
+pub const DEFAULT_BREAK_FORCE: f64 = 500.0;
+pub const DEFAULT_BREAK_SEED: u32 = 1;
+/// Breaks on Impact's Break Force, newtons.
+pub const BREAK_FORCE_RANGE: std::ops::RangeInclusive<f64> = 0.0..=1.0e9;
+
+fn is_default_break_pieces(v: &u32) -> bool {
+    *v == DEFAULT_BREAK_PIECES
+}
+fn is_default_break_force(v: &f64) -> bool {
+    *v == DEFAULT_BREAK_FORCE
+}
+fn is_default_break_seed(v: &u32) -> bool {
+    *v == DEFAULT_BREAK_SEED
+}
 fn is_default_goal_stiffness(v: &f64) -> bool {
     *v == DEFAULT_GOAL_STIFFNESS
 }
@@ -230,6 +258,14 @@ fn is_default_goal_damping(v: &f64) -> bool {
 }
 
 impl PhysicsBody {
+    /// Whether it uses anything from native version 107.
+    pub fn has_break_settings(&self) -> bool {
+        self.breaks
+            || self.break_pieces != DEFAULT_BREAK_PIECES
+            || self.break_force != DEFAULT_BREAK_FORCE
+            || self.break_seed != DEFAULT_BREAK_SEED
+    }
+
     /// Whether it uses anything from native version 98.
     pub fn has_goal_settings(&self) -> bool {
         self.goal.is_some()
@@ -254,6 +290,10 @@ impl Default for PhysicsBody {
             spin: DVec3::ZERO,
             may_sleep: true,
             start_asleep: false,
+            breaks: false,
+            break_pieces: DEFAULT_BREAK_PIECES,
+            break_force: DEFAULT_BREAK_FORCE,
+            break_seed: DEFAULT_BREAK_SEED,
             group: u32::MAX,
             filter: u32::MAX,
             size: DEFAULT_LOCATOR_SIZE,
@@ -396,6 +436,10 @@ pub enum BodyEdit {
     Spin(DVec3),
     MaySleep(bool),
     StartAsleep(bool),
+    Breaks(bool),
+    BreakPieces(u32),
+    BreakForce(f64),
+    BreakSeed(u32),
     Group(u32),
     Filter(u32),
     Size(f64),
@@ -422,6 +466,10 @@ impl BodyEdit {
             BodyEdit::Spin(_) => "Start Spin",
             BodyEdit::MaySleep(_) => "Allow Sleep",
             BodyEdit::StartAsleep(_) => "Start Asleep",
+            BodyEdit::Breaks(_) => "Breaks on Impact",
+            BodyEdit::BreakPieces(_) => "Break Pieces",
+            BodyEdit::BreakForce(_) => "Break Force",
+            BodyEdit::BreakSeed(_) => "Break Seed",
             BodyEdit::Group(_) => "Collision Group",
             BodyEdit::Filter(_) => "Collides With",
             BodyEdit::Size(_) => "Collider Size",
@@ -466,6 +514,15 @@ impl BodyEdit {
             BodyEdit::Spin(v) => speed("Start Spin", *v),
             BodyEdit::GoalStiffness(v) => range("Goal Strength", *v, &GOAL_RANGE),
             BodyEdit::GoalDamping(v) => range("Goal Damping", *v, &GOAL_RANGE),
+            BodyEdit::BreakForce(v) => range("Break Force", *v, &BREAK_FORCE_RANGE),
+            BodyEdit::BreakPieces(v) => {
+                let max = crate::physics::physics_shatter::MAX_PIECES;
+                if (2..=max).contains(v) {
+                    Ok(())
+                } else {
+                    Err(format!("Break Pieces must be between 2 and {max}"))
+                }
+            }
             _ => Ok(()),
         }
     }
@@ -484,6 +541,10 @@ impl BodyEdit {
             BodyEdit::Spin(v) => body.spin = v,
             BodyEdit::MaySleep(v) => body.may_sleep = v,
             BodyEdit::StartAsleep(v) => body.start_asleep = v,
+            BodyEdit::Breaks(v) => body.breaks = v,
+            BodyEdit::BreakPieces(v) => body.break_pieces = v,
+            BodyEdit::BreakForce(v) => body.break_force = v,
+            BodyEdit::BreakSeed(v) => body.break_seed = v,
             BodyEdit::Group(v) => body.group = v,
             BodyEdit::Filter(v) => body.filter = v,
             BodyEdit::Size(v) => body.size = v,

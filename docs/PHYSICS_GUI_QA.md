@@ -158,3 +158,10 @@ For Jason or Codex (Claude can't click in Operandi). QA build:
     empty folder: one .vdb per simulated frame; load one into a new VDB
     Volume item: the same smoke. Save, reopen: domain and source settings
     come back.
+40. Breaks on Impact (stage 8d). A 1 m cube at y = 3 over a collider
+    floor, made Dynamic; tick Breaks on Impact on its Physics tab (Break
+    Pieces, Break Force and Break Seed come alive). Play: the cube falls
+    whole and breaks into pieces where it lands; the Items list gains
+    nothing. Go to the first frame: the plain cube. Break Force 1e9: it
+    lands whole. Make it Kinematic: the rows grey out and the solver tab
+    names the problem. Save, reopen: the settings come back.

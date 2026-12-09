@@ -34,6 +34,8 @@ const JOB_REPAINT: std::time::Duration = std::time::Duration::from_millis(100);
 const MASS_MODE_ONLY: &str = "Only used when Mass Mode says so";
 const LOCATOR_ONLY: &str = "Only used by locators: a mesh's shape comes from its points";
 const DYNAMIC_ONLY: &str = "Only used by dynamic bodies";
+const BREAKS_ONLY: &str = "Only a dynamic mesh body breaks on impact";
+const BREAKS_OFF: &str = "Turn on Breaks on Impact first";
 
 /// The registered command a physics tab's button or row runs (UIC-164):
 /// buttons their own, the body rows `operandi.physics.set` and the solver
@@ -625,7 +627,8 @@ fn mass_rows(ui: &mut Ui, id: u64, next: &mut PhysicsBody) {
     });
 }
 
-/// Start Velocity, Start Spin, Allow Sleep, Collider Size.
+/// Start Velocity, Start Spin, Allow Sleep, Start Asleep, Collider Size,
+/// then the Breaks on Impact rows.
 fn motion_rows(ui: &mut Ui, next: &mut PhysicsBody, locator: bool) {
     let dynamic = next.role == BodyRole::Dynamic;
     ui.gated_ui((!dynamic).then_some(DYNAMIC_ONLY), |ui| {
@@ -655,6 +658,40 @@ fn motion_rows(ui: &mut Ui, next: &mut PhysicsBody, locator: bool) {
                     .distance(),
             )
             .on_hover_text("A locator body's size: the box's side or the sphere's diameter");
+        });
+    });
+    break_rows(ui, next, dynamic && !locator);
+}
+
+/// Breaks on Impact and its Pieces, Break Force and Seed (stage 8d):
+/// only a dynamic mesh body breaks.
+fn break_rows(ui: &mut Ui, next: &mut PhysicsBody, breakable: bool) {
+    ui.gated_ui((!breakable).then_some(BREAKS_ONLY), |ui| {
+        crate::option_row::check(ui, "Breaks on Impact", &mut next.breaks).on_hover_text(
+            "The mesh flies whole and breaks into pieces where a hard hit lands, without Shatter",
+        );
+        ui.gated_ui((!next.breaks).then_some(BREAKS_OFF), |ui| {
+            crate::option_row::field_row(ui, "Break Pieces", |ui| {
+                ui.add(
+                    crate::numeric_tab::DragValue::new(&mut next.break_pieces)
+                        .range(2..=operandi_core::physics_shatter::MAX_PIECES),
+                )
+                .on_hover_text("How many pieces the mesh is cut into");
+            });
+            crate::option_row::field_row(ui, "Break Force", |ui| {
+                ui.add(
+                    crate::numeric_tab::DragValue::new(&mut next.break_force)
+                        .speed(10.0)
+                        .range(operandi_core::physics_items::BREAK_FORCE_RANGE),
+                )
+                .on_hover_text(
+                    "Newtons of impact at a seam, past the body's weight, that break it",
+                );
+            });
+            crate::option_row::field_row(ui, "Break Seed", |ui| {
+                ui.add(crate::numeric_tab::DragValue::new(&mut next.break_seed))
+                    .on_hover_text("Another seed cuts other pieces");
+            });
         });
     });
 }
@@ -781,6 +818,10 @@ fn body_change(old: &PhysicsBody, new: &PhysicsBody) -> Option<BodyEdit> {
         (old.spin != new.spin).then_some(BodyEdit::Spin(new.spin)),
         (old.may_sleep != new.may_sleep).then_some(BodyEdit::MaySleep(new.may_sleep)),
         (old.start_asleep != new.start_asleep).then_some(BodyEdit::StartAsleep(new.start_asleep)),
+        (old.breaks != new.breaks).then_some(BodyEdit::Breaks(new.breaks)),
+        (old.break_pieces != new.break_pieces).then_some(BodyEdit::BreakPieces(new.break_pieces)),
+        (old.break_force != new.break_force).then_some(BodyEdit::BreakForce(new.break_force)),
+        (old.break_seed != new.break_seed).then_some(BodyEdit::BreakSeed(new.break_seed)),
         (old.size != new.size).then_some(BodyEdit::Size(new.size)),
         (old.solver != new.solver).then_some(BodyEdit::Solver(new.solver)),
         (old.goal != new.goal).then_some(BodyEdit::Goal(new.goal)),

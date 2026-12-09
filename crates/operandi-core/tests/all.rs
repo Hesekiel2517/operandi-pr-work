@@ -782,6 +782,8 @@ mod performance_invariants;
 mod physics_activation;
 #[path = "physics_bond_strength.rs"]
 mod physics_bond_strength;
+#[path = "physics_breakable.rs"]
+mod physics_breakable;
 #[path = "physics_cloth.rs"]
 mod physics_cloth;
 #[path = "physics_constraints.rs"]

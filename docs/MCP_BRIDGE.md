@@ -1243,7 +1243,7 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.physics.remove`** — Remove the physics body from the selected (or given) items; they are ordinary items again. One undo step.
   - `item` (integer): The item; default the selected items.
 - **`operandi.physics.set`** — Set one setting of the selected (or given) physics bodies. One undo step.
-  - `attr` (string, required): type, shape, massMode, density, mass, friction, bounce, margin, velocity, spin, sleep, asleep (start asleep until hit), group, filter, size or solver.
+  - `attr` (string, required): type, shape, massMode, density, mass, friction, bounce, margin, velocity, spin, sleep, asleep (start asleep until hit), breaks (break where hit), breakPieces, breakForce, breakSeed, group, filter, size or solver.
   - `value` (any, required): The new value: a word, a number, on/off, or [x, y, z] for velocity and spin. SI units (kg/m³, kg, m, m/s, rad/s); solver 0 is the scene's first solver.
   - `item` (integer): The item; default the selected items.
 - **`operandi.physics.solver.add`** — Add a Dynamics Solver item and select it. One undo step. No arguments.

@@ -41,6 +41,9 @@ pub struct SolverSetup {
     /// The bodies an Instancer's copies became (stage 5), by Instancer
     /// item: a force whose body list names the Instancer pushes them all.
     pub replicas: BTreeMap<u64, Vec<u64>>,
+    /// The pieces of each mesh that Breaks on Impact (stage 8d), by item:
+    /// the shown scene draws the item as them.
+    pub breakables: BTreeMap<u64, std::sync::Arc<crate::physics::physics_breakable::Breakable>>,
 }
 
 /// The setup of Dynamics Solver `solver_id`; `None` when it is off or not
@@ -84,6 +87,7 @@ pub fn build_setup(scene: &Scene, solver_id: u64) -> Result<Option<SolverSetup>>
         problems: Vec::new(),
         followers: Vec::new(),
         replicas: BTreeMap::new(),
+        breakables: BTreeMap::new(),
     };
     let mut kinematic = Vec::new();
     for item in &start.items {
@@ -97,6 +101,15 @@ pub fn build_setup(scene: &Scene, solver_id: u64) -> Result<Option<SolverSetup>>
             // An Instancer: each of its copies is a body (stage 5).
             if let Err(e) =
                 crate::physics_replica_adapter::add_replicas(&start, item, body, &mut out)
+            {
+                out.problems.push(format!("{}: {e}", item.name));
+            }
+            continue;
+        }
+        if body.breaks {
+            // A whole mesh that breaks where it is hit (stage 8d).
+            if let Err(e) =
+                crate::physics::physics_breakable::add_breakable(&start, item, body, &mut out)
             {
                 out.problems.push(format!("{}: {e}", item.name));
             }
