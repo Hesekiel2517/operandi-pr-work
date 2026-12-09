@@ -53,12 +53,14 @@ impl Instance {
             {
                 release_focus(ui, self.focus);
                 self.cancel(backend, Input::Cancel);
+                ui.ctx().request_repaint();
                 consumed.push(index);
                 continue;
             }
             if matches!(event, Event::PointerGone) && self.capture.is_some() {
                 release_focus(ui, self.focus);
                 self.cancel(backend, Input::CaptureLost);
+                ui.ctx().request_repaint();
                 continue;
             }
             if let Some(input) = self.translate(event, canvas, gestures, pointer) {
@@ -123,8 +125,14 @@ impl Instance {
                     })
                 } else if !pressed && self.capture == Some(button) {
                     self.capture = None;
-                    if canvas.response.ctx.dragged_id() == self.focus {
-                        canvas.response.ctx.stop_dragging();
+                    if let Some(id) = self.focus {
+                        let ctx = &canvas.response.ctx;
+                        if ctx.dragged_id() == Some(id) {
+                            ctx.stop_dragging();
+                        }
+                        // The completed drag still owns keyboard focus when
+                        // the release is outside its original hit rectangle.
+                        ctx.memory_mut(|memory| memory.request_focus(id));
                     }
                     Some(Input::Release {
                         point: local(*pos),

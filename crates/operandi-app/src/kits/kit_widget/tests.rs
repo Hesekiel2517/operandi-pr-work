@@ -486,6 +486,10 @@ fn kit_widget_rejects_a_stale_release_and_expires_a_stalled_callback() {
     proof.frame(&panel, vec![], true);
     proof.trace.borrow_mut().blocked = true;
     proof.frame(&panel, vec![proof.button(false, 110.)], true);
+    assert!(matches!(
+        proof.trace.borrow().requests.last().unwrap().input,
+        Input::Release { .. }
+    ));
     proof.trace.borrow_mut().revision += 1;
     proof.trace.borrow_mut().blocked = false;
     proof.frame(&panel, vec![], true);

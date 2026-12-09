@@ -246,6 +246,7 @@ impl Instance {
             if document_changed
                 || editing && basis.is_some_and(|current| current.revision != previous.revision)
             {
+                release_focus(ui, self.focus);
                 self.cancel(backend, Input::Cancel);
             }
             if document_changed {
@@ -265,17 +266,19 @@ impl Instance {
             && ui.input(|i| i.focused && !i.viewport().close_requested());
         let result = ui
             .add_enabled_ui(enabled, |ui| {
-                let canvas = self.content.draw(ui, id);
-                if !enabled || self.focus.is_some_and(|id| !ui.memory(|m| m.has_focus(id))) {
+                let focus_lost = self.capture.is_none()
+                    && self.focus.is_some_and(|id| !ui.memory(|m| m.has_focus(id)));
+                if !enabled || focus_lost {
                     release_focus(ui, self.focus);
                     if self.capture.is_some() || self.focus.is_some() {
                         self.cancel(backend, Input::FocusLost);
                     }
                 }
+                if !enabled && (self.pending.is_some() || !self.queued.is_empty()) {
+                    self.cancel(backend, Input::CaptureLost);
+                }
+                let canvas = self.content.draw(ui, id);
                 if !enabled {
-                    if self.pending.is_some() || !self.queued.is_empty() {
-                        self.cancel(backend, Input::CaptureLost);
-                    }
                     self.content
                         .controls(ui, id, text_editors, &mut self.field_drafts);
                     return Ok(());
@@ -300,6 +303,7 @@ impl Instance {
         if result.is_err() {
             release_focus(ui, self.focus);
             self.cancel(backend, Input::CaptureLost);
+            ui.ctx().request_repaint();
         }
         if self.focus.is_none() {
             release_focus(ui, prior_focus);
