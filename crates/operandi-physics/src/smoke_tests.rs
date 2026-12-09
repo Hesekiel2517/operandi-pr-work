@@ -618,7 +618,11 @@ fn a_source_fades_in_over_one_voxel_at_its_edge() {
         origin: [-1.0, -1.0, -1.0],
     };
     let shape = SmokeShape::Sphere { radius: 0.42 };
-    let cells = crate::smoke_world::covered(&d, &shape, &crate::rapier_solver::rapier_pose(Pose::at([0.0; 3])));
+    let cells = crate::smoke_world::covered(
+        &d,
+        &shape,
+        &crate::rapier_solver::rapier_pose(Pose::at([0.0; 3])),
+    );
     let mut rim = 0;
     for &(c, w) in &cells {
         let [i, j, k] = d.ijk(c);
@@ -636,4 +640,46 @@ fn a_source_fades_in_over_one_voxel_at_its_edge() {
     let filled: f32 = cells.iter().map(|c| c.1).sum::<f32>() * 0.001;
     let ball = 4.0 / 3.0 * std::f32::consts::PI * 0.42f32.powi(3);
     assert!((filled / ball - 1.0).abs() < 0.05, "{filled} vs {ball}");
+}
+
+#[test]
+fn air_drawn_in_through_an_open_side_is_clean() {
+    // Smoke against the −x side, with the air flowing in through it.
+    let d = Dims {
+        n: [8, 4, 4],
+        dx: 0.1,
+        origin: [0.0; 3],
+    };
+    let u = vec![2.0f32; 9 * 4 * 4];
+    let (v, w) = (vec![0.0f32; 8 * 5 * 4], vec![0.0f32; 8 * 4 * 5]);
+    let vel = crate::smoke_advect::Velocity {
+        u: &u,
+        v: &v,
+        w: &w,
+        d,
+    };
+    let density = vec![1.0f32; d.cells()];
+    let step = |ambient| {
+        crate::smoke_advect::advect(
+            &[&density],
+            d.n,
+            Dims::node_offset(None),
+            &vel,
+            0.1,
+            ambient,
+        )
+        .pop()
+        .unwrap()
+    };
+    // Closed (or clamped): the edge's smoke comes back in.
+    let held = step(None);
+    assert!(held.iter().all(|&x| (x - 1.0).abs() < 1e-6));
+    // Open: the air moved 2 voxels, so the first two columns' came from
+    // outside and are clean; the rest still full.
+    let open = step(Some(crate::smoke_advect::Ambient::open([false; 6])));
+    for (c, &x) in open.iter().enumerate() {
+        let [i, ..] = d.ijk(c);
+        let want = if i < 2 { 0.0 } else { 1.0 };
+        assert!((x - want).abs() < 1e-6, "{i}: {x}");
+    }
 }

@@ -18,7 +18,10 @@ Notable changes, newest first. The day-to-day build log is
   domain colours its fire by one heat range across its frames instead of
   each frame's own. The grain is finer and more even, and sources fade in
   over one voxel at their edge, so there is no hard white rim around a
-  fire source any more (#977).
+  fire source any more. Volumes no longer show the seams and blocky
+  edges of the 8-voxel blocks they are drawn from, and air a simulation
+  draws in through an open side of its domain comes in clean instead of
+  carrying in the smoke at that side (#977).
 - Properties presets: Presets, One Tab and All Tabs menus at the top of
   the Properties panel save the settings of the tab on show, or of every
   (or chosen) tab, for the kind of thing selected (mesh, light, camera,

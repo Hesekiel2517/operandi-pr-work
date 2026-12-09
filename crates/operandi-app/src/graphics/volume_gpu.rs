@@ -140,6 +140,19 @@ fn ray_offset(p: vec2<f32>) -> f32 {
   return fract(52.9829189 * fract(dot(floor(p), vec2<f32>(0.06711056, 0.00583715))));
 }
 
+// (density, temperature) of voxel `v` (rest texels), 0 in an empty brick
+// or outside.
+fn voxel(v: vec3<i32>) -> vec2<f32> {
+  let slots = vec3<i32>(vol.rest_dims.xyz / BRICK);
+  let b = vec3<i32>(floor(vec3<f32>(v) / BRICK));
+  if (any(b < vec3<i32>(0)) || any(b >= slots)) { return vec2<f32>(0.0); }
+  let slot = textureLoad(indirection, b, 0).r;
+  if (slot == EMPTY) { return vec2<f32>(0.0); }
+  let ab = vec3<u32>(vol.atlas.xyz);
+  let at = vec3<i32>(i32(slot % ab.x), i32((slot / ab.x) % ab.y), i32(slot / (ab.x * ab.y)));
+  return textureLoad(atlas, at * 8 + (v - b * 8), 0).rg;
+}
+
 // (density, temperature) at box-space point `p` (in texels); density -1
 // is an empty brick.
 fn sample_volume(p: vec3<f32>) -> vec2<f32> {
@@ -148,11 +161,26 @@ fn sample_volume(p: vec3<f32>) -> vec2<f32> {
   if (any(b < vec3<i32>(0)) || any(b >= slots)) { return vec2<f32>(-1.0, 0.0); }
   let slot = textureLoad(indirection, b, 0).r;
   if (slot == EMPTY) { return vec2<f32>(-1.0, 0.0); }
+  let local = p - vec3<f32>(b) * BRICK;
+  if (any(local < vec3<f32>(0.5)) || any(local > vec3<f32>(BRICK - 0.5))) {
+    // Within half a voxel of the brick's face the eight voxels to blend
+    // lie in more than one brick, and the atlas's neighbour is unrelated
+    // data: blend them here, an empty brick's as 0. Holding the edge
+    // voxel's value instead showed every brick's faces as seams and
+    // blocky edges (#977).
+    let q = p - vec3<f32>(0.5);
+    let i0 = vec3<i32>(floor(q));
+    let f = q - floor(q);
+    var sum = vec2<f32>(0.0);
+    for (var c = 0; c < 8; c = c + 1) {
+      let d = vec3<i32>(c & 1, (c >> 1u) & 1, (c >> 2u) & 1);
+      let w3 = mix(vec3<f32>(1.0) - f, f, vec3<f32>(d));
+      sum = sum + voxel(i0 + d) * (w3.x * w3.y * w3.z);
+    }
+    return sum;
+  }
   let ab = vec3<u32>(vol.atlas.xyz);
   let at = vec3<f32>(f32(slot % ab.x), f32((slot / ab.x) % ab.y), f32(slot / (ab.x * ab.y)));
-  // Half a voxel in from the brick's faces: the neighbour in the atlas is
-  // unrelated data, so linear filtering must not reach it.
-  let local = clamp(p - vec3<f32>(b) * BRICK, vec3<f32>(0.5), vec3<f32>(BRICK - 0.5));
   let uvw = (at * BRICK + local) / (vol.atlas.xyz * BRICK);
   return textureSampleLevel(atlas, smooth_sampler, uvw, 0.0).rg;
 }

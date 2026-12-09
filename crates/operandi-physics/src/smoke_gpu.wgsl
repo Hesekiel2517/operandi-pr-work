@@ -6,7 +6,9 @@
 // one's result at other nodes.
 
 struct Params {
-    // The box's voxels along x, y, z, and the field's nodes.
+    // The box's voxels along x, y, z (w: the sides clean air comes in
+    // through, bit s for side s = -x, +x, -y, +y, -z, +z; 0 for velocity),
+    // and the field's nodes.
     n: vec4<u32>,
     size: vec4<u32>,
     // Where node 0 sits, in voxels; w: the step in seconds.
@@ -121,12 +123,28 @@ fn index(id: vec3<u32>) -> u32 {
     return id.x + id.y * 65535u * 64u;
 }
 
+// Whether `g` (voxels from the box's corner) lies past an open side, where
+// the air is clean (smoke_advect.rs `Ambient`).
+fn past_open_side(g: vec3<f32>) -> bool {
+    let n = vec3<f32>(p.n.xyz);
+    for (var a = 0u; a < 3u; a++) {
+        if ((p.n.w & (1u << (2u * a))) != 0u && g[a] < 0.0) { return true; }
+        if ((p.n.w & (1u << (2u * a + 1u))) != 0u && g[a] > n[a]) { return true; }
+    }
+    return false;
+}
+
 @compute @workgroup_size(64)
 fn forward_pass(@builtin(global_invocation_id) id: vec3<u32>) {
     let i = index(id);
     if (i >= u32(p.extra.y)) { return; }
     let g = node_of(i);
     let back = trace_from(g, velocity(g), p.offset.w);
+    if (past_open_side(back)) {
+        forward[i] = 0.0;
+        range[i] = vec2<f32>(0.0, 0.0);
+        return;
+    }
     let s = stencil(p.size.xyz, p.offset.xyz, back);
     let c = corners_src(s);
     var lo = c[0];

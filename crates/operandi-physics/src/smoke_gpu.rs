@@ -131,14 +131,16 @@ impl SmokeGpu {
     }
 
     /// Moves `fields` with the air (`u`, `v`, `w` on the faces of box `d`)
-    /// for `dt` seconds. `None` when the card can't (the caller then moves
-    /// them on the CPU).
+    /// for `dt` seconds; cell-centred ones take clean air in through
+    /// `ambient`'s open sides. `None` when the card can't (the caller then
+    /// moves them on the CPU).
     pub fn advect(
         &self,
         d: &Dims,
         vel: [&[f32]; 3],
         fields: &[GpuField],
         dt: f32,
+        ambient: crate::smoke_advect::Ambient,
     ) -> Option<Vec<Vec<f32>>> {
         let device = self.gpu.device();
         let queue = self.gpu.queue();
@@ -194,7 +196,8 @@ impl SmokeGpu {
         let mut encoder = device.create_command_encoder(&Default::default());
         for (k, f) in fields.iter().enumerate() {
             let params = &buffers[7 + 2 * k];
-            queue.write_buffer(params, 0, &params_bytes(d, f, dt));
+            let open = if f.size == d.n { ambient.bits() } else { 0 };
+            queue.write_buffer(params, 0, &params_bytes(d, f, dt, open));
             let src = match (&own[k], vel.iter().position(|v| std::ptr::eq(*v, f.data))) {
                 (Some(b), _) => b,
                 (None, Some(a)) => &buffers[a],
@@ -262,11 +265,12 @@ fn f32_bytes(data: &[f32]) -> Vec<u8> {
     data.iter().flat_map(|v| v.to_le_bytes()).collect()
 }
 
-/// The shader's `Params` block for one field.
-fn params_bytes(d: &Dims, f: &GpuField, dt: f32) -> Vec<u8> {
+/// The shader's `Params` block for one field; `open`: the sides clean
+/// air comes in through, as bits (`Ambient::bits`).
+fn params_bytes(d: &Dims, f: &GpuField, dt: f32, open: u32) -> Vec<u8> {
     let mut words: Vec<u32> = Vec::with_capacity(16);
     words.extend(d.n.map(|v| v as u32));
-    words.push(0);
+    words.push(open);
     words.extend(f.size.map(|v| v as u32));
     words.push(0);
     words.extend(f.offset.map(f32::to_bits));

@@ -36,7 +36,7 @@ use crate::results::FrameState;
 use crate::setup::{BodyId, IDENTITY_QUAT, Pose, SimSetup};
 use crate::shape_cache::ShapeCache;
 use crate::smoke::{MAX_SUBSTEPS, SmokeDesc, SmokeFrame, SmokeShape, SmokeSource};
-use crate::smoke_advect::{Dims, Velocity, advect, par_map};
+use crate::smoke_advect::{Ambient, Dims, Velocity, advect, par_map};
 use crate::smoke_pressure::{Boundary, for_each_face, project};
 use crate::smoke_window::{MARGIN, Window, busy_range, resize, union};
 
@@ -301,11 +301,11 @@ impl SmokeWorld {
         let on_card = self
             .gpu
             .as_ref()
-            .is_some_and(|gpu| advect_grid_gpu(gpu, d, grid, h));
+            .is_some_and(|gpu| advect_grid_gpu(gpu, d, closed, grid, h));
         #[cfg(not(feature = "gpu"))]
         let on_card = false;
         if !on_card {
-            advect_grid(d, grid, h);
+            advect_grid(d, closed, grid, h);
         }
         if run.desc.collide && !self.colliders.is_empty() {
             mark_solids(&self.colliders, d, before, now, t, &mut solids);
@@ -494,7 +494,7 @@ fn steps_for(run: &SmokeRun, grid: &SmokeGrid, frame_seconds: f32) -> u32 {
 }
 
 /// Moves every channel and the velocity with the air for `h` seconds.
-fn advect_grid(d: &Dims, grid: &mut SmokeGrid, h: f32) {
+fn advect_grid(d: &Dims, closed: [bool; 6], grid: &mut SmokeGrid, h: f32) {
     let vel = Velocity {
         u: &grid.u,
         v: &grid.v,
@@ -513,7 +513,7 @@ fn advect_grid(d: &Dims, grid: &mut SmokeGrid, h: f32) {
         .map(|(a, field)| {
             let size = d.face_size(a);
             let offset = Dims::node_offset(Some(a));
-            advect(&[field.as_slice()], size, offset, &vel, h)
+            advect(&[field.as_slice()], size, offset, &vel, h, None)
                 .pop()
                 .unwrap_or_default()
         })
@@ -524,7 +524,14 @@ fn advect_grid(d: &Dims, grid: &mut SmokeGrid, h: f32) {
         .filter(|f| f.iter().any(|&v| v != 0.0))
         .collect();
     let sources: Vec<&[f32]> = moving.iter().map(|f| f.as_slice()).collect();
-    let moved = advect(&sources, d.n, Dims::node_offset(None), &vel, h);
+    let moved = advect(
+        &sources,
+        d.n,
+        Dims::node_offset(None),
+        &vel,
+        h,
+        Some(Ambient::open(closed)),
+    );
     for (field, values) in moving.iter_mut().zip(moved) {
         **field = values;
     }
@@ -540,6 +547,7 @@ fn advect_grid(d: &Dims, grid: &mut SmokeGrid, h: f32) {
 fn advect_grid_gpu(
     gpu: &crate::smoke_gpu::SmokeGpu,
     d: &Dims,
+    closed: [bool; 6],
     grid: &mut SmokeGrid,
     h: f32,
 ) -> bool {
@@ -570,7 +578,8 @@ fn advect_grid_gpu(
             offset: Dims::node_offset(None),
         });
     }
-    let Some(mut moved) = gpu.advect(d, vel, &fields, h) else {
+    let ambient = crate::smoke_advect::Ambient::open(closed);
+    let Some(mut moved) = gpu.advect(d, vel, &fields, h, ambient) else {
         return false;
     };
     let mut channel_values = moved.split_off(3);
@@ -681,7 +690,9 @@ pub(crate) fn covered(d: &Dims, shape: &SmokeShape, pose: &RPose) -> Vec<(usize,
             if let Some(range) = cell_range(d, lo, hi) {
                 for_cells(d, range, |cell, p| {
                     let local = unturn * (vector(p) - centre);
-                    let depth = (0..3).map(|a| h[a] - local[a].abs()).fold(f32::MAX, f32::min);
+                    let depth = (0..3)
+                        .map(|a| h[a] - local[a].abs())
+                        .fold(f32::MAX, f32::min);
                     let w = fill(depth);
                     if w > 0.0 {
                         cells.push((cell, w));
@@ -705,7 +716,8 @@ pub(crate) fn covered(d: &Dims, shape: &SmokeShape, pose: &RPose) -> Vec<(usize,
                 let triangle = Triangle::new(a, b, c);
                 if let Some(range) = cell_range(d, lo, hi) {
                     for_cells(d, range, |cell, p| {
-                        let w = fill(*thickness - triangle.distance_to_local_point(vector(p), true));
+                        let w =
+                            fill(*thickness - triangle.distance_to_local_point(vector(p), true));
                         if w > 0.0 {
                             cells.push((cell, w));
                         }

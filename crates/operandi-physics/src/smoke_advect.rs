@@ -235,15 +235,51 @@ pub(crate) fn par_map<T: Send>(count: usize, f: impl Fn(usize) -> T + Sync) -> V
     })
 }
 
+/// The grid's open sides (−x, +x, −y, +y, −z, +z), past which lies clean,
+/// still air: a value traced back from beyond one is 0, not the edge
+/// voxel's. Clamping there let air drawn in through an open side carry
+/// the edge's smoke and heat in with it, so a plume that reached a side
+/// fed itself and filled the domain (#977).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct Ambient {
+    pub open: [bool; 6],
+}
+
+impl Ambient {
+    /// None closed: past every side is clean air.
+    pub fn open(closed: [bool; 6]) -> Ambient {
+        Ambient {
+            open: closed.map(|c| !c),
+        }
+    }
+
+    /// The sides as bits (bit `s` for side `s`), for the graphics card.
+    pub fn bits(&self) -> u32 {
+        (0..6).filter(|&s| self.open[s]).map(|s| 1 << s).sum()
+    }
+
+    /// Whether `g` (in voxels from the grid's corner) lies past an open
+    /// side of a grid of `n` voxels.
+    #[inline(always)]
+    fn outside(&self, n: [usize; 3], g: [f32; 3]) -> bool {
+        (0..3).any(|a| {
+            (self.open[2 * a] && g[a] < 0.0) || (self.open[2 * a + 1] && g[a] > n[a] as f32)
+        })
+    }
+}
+
 /// Moves fields that share their nodes (all cell-centred, or all on the
 /// faces of one axis) with the air for `dt` seconds, MacCormack-corrected
-/// and clamped. `size` and `offset` say where the nodes are.
+/// and clamped. `size` and `offset` say where the nodes are; `ambient`,
+/// for cell-centred amounts (smoke, heat, fuel), which sides clean air
+/// comes in through (velocity just carries on past every side).
 pub(crate) fn advect(
     fields: &[&[f32]],
     size: [usize; 3],
     offset: [f32; 3],
     vel: &Velocity,
     dt: f32,
+    ambient: Option<Ambient>,
 ) -> Vec<Vec<f32>> {
     let count = size[0] * size[1] * size[2];
     let node = |n: usize| {
@@ -269,7 +305,13 @@ pub(crate) fn advect(
         .map(|&data| {
             let field = Field { data, size, offset };
             // Forward: the plain semi-Lagrangian step, with the range it read.
-            let forward = par_map(count, |n| sample_range(&field, traces[n].0));
+            let forward = par_map(count, |n| {
+                let back = traces[n].0;
+                match ambient {
+                    Some(a) if a.outside(vel.d.n, back) => (0.0, 0.0, 0.0),
+                    _ => sample_range(&field, back),
+                }
+            });
             let values: Vec<f32> = forward.iter().map(|f| f.0).collect();
             // Back again, and half the round trip's error added on.
             let there = Field {
