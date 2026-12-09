@@ -23,8 +23,11 @@ The user guide's page for people installing kits is
 | 3 | add item kinds with their own values, edited in Properties and listed in the scene snapshot (`[[item]]`) | [Item kinds](guide/src/kits/items.md) |
 | 3 | add materials to the Shader Tree that their renderer draws, with a stand-in look in Cycles (`[[material]]`) | [Kit materials](guide/src/kits/materials.md) |
 
-Kits written for an older API keep working unchanged: an
-`api_version = 1` or `2` kit loads and behaves exactly as it always did.
+The installed-kit loader supports API 1, 2 and 3 kits. API 4 is reserved
+for the worker contract. The SDK can check an API 4 manifest and negotiate
+capabilities in tests. The app continues to install and run API 1–3 kits.
+See the [API 4 contract guide](guide/src/kits/api4-contract.md).
+
 A kit that needs something from a later Operandi release without a new
 kit API (a command, a panel feature) says so with `min_operandi = "0.2.0"`
 in `[kit]`; an older Operandi refuses it with "needs Operandi 0.2.0 or
@@ -54,6 +57,7 @@ when it has a command: kit commands and Python run any command line.
 | Hydra render-delegate plug-ins | Yes | `[hydra]` | `kits/kit_hydra.rs` |
 | Item kinds | Yes | `[[item]]` | `kits/kit_items.rs` |
 | Shader Tree materials | Yes | `[[material]]` | `kits/kit_materials.rs` |
+| API 4 worker callbacks | Planned | - | `kits/kit_contract.rs` |
 | File exporters | Planned | - | `interchange/mod.rs` |
 | Entries in Operandi's own menus, pies and toolbars | Planned | - | app `window_layout/form/command_form.rs` |
 | Key bindings | Planned | - | app `window_layout/layout_keys.rs` |
@@ -105,6 +109,27 @@ Modo "the reference app", as the whole User Guide does.
 | [`examples/kits/snapshot_preview`](../examples/kits/snapshot_preview) | A renderer: a Rust helper that reads the render snapshot and writes EXR (API 3). |
 | [`kits/hydra`](../kits/hydra) | The bundled Hydra renderer (Storm): a C++ helper on OpenUSD, Apache-2.0, built by `scripts/build-hydra-helper.sh` (API 3). |
 | [`fixtures/kits/reference_demo`](../fixtures/kits/reference_demo) | A hand-written Modo-style kit for `operandi.kit.check`. |
+
+## Kit API compatibility checks
+
+`kit_compatibility.rs` installs the checked-in API 1–3 examples, discovers
+bundled Hydra and runs the command macro. For a release check, build the
+unchanged OFF and Snapshot Preview helpers with the `build-kit.sh` in each
+example.
+Run `OPERANDI_REQUIRE_KIT_EXAMPLE_HELPERS=1 scripts/test-all.sh kit_compatibility`
+after building them.
+
+The test runs helper protocol 1 against the OFF cube, checks that import preserves
+selection, and checks the protocol 2 renderer's EXR outputs from an ORS v1
+snapshot. The bundled Hydra manifest and registration are checked even on a
+build without the optional Hydra helper.
+
+Run `scripts/check-kit-api-native.sh` on each SDK target with a supported
+shell, or use the MSVC commands in the [contract guide](guide/src/kits/api4-contract.md#use-the-native-bootstrap).
+The native fixture is built from its frozen header and opened by a host
+compiled against the current SDK. Existing tests also cover the embedded
+Python kit runtime, declarative views, Mesh Stack callbacks, saved kit
+items and materials.
 
 ## Where the old sections went
 
