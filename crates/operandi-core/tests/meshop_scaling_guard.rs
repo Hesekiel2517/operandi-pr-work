@@ -33,6 +33,12 @@ const MOST_GROWTH: f64 = 9.;
 /// (the least disturbed). The guard first runs each op once and only
 /// measures the suspicious ones again.
 const RUNS: usize = 3;
+/// How many times a suspicious op is measured again before it fails, and
+/// the wait between those rounds. Six ops that are linear on a quiet
+/// machine read x9 to x21 once on the Mac under the full suite
+/// (2026-12-09); a real offender reads x12 or more every time.
+const CONFIRM_ROUNDS: usize = 8;
+const CONFIRM_PAUSE: std::time::Duration = std::time::Duration::from_millis(250);
 /// Ops that grow too steeply today, with the growth the first survey
 /// measured (2026-12-09, 1,600 -> 6,400 polygons; linear is x4). Shrink
 /// only.
@@ -162,19 +168,49 @@ fn own_ops() -> Vec<Arc<dyn OpDef>> {
         .collect()
 }
 
+/// A suspect measured again and again, keeping the fastest time seen at
+/// each size, until it looks fine (None) or the rounds run out (Some: it
+/// really is steep). The suite runs many tests at once, and a busy machine
+/// can make any single timing several times too long; only the fastest of
+/// many says what the op costs.
+fn confirmed(def: &Arc<dyn OpDef>) -> Option<Measured> {
+    let mut best: Option<Measured> = None;
+    for round in 0..CONFIRM_ROUNDS {
+        if round > 0 {
+            std::thread::sleep(CONFIRM_PAUSE);
+        }
+        let m = measured(def, RUNS).ok()?;
+        let so_far = match best.take() {
+            Some(b) => Measured {
+                id: m.id,
+                small: b.small.min(m.small),
+                dense: b.dense.min(m.dense),
+            },
+            None => m,
+        };
+        if !so_far.suspicious() {
+            return None;
+        }
+        best = Some(so_far);
+    }
+    best
+}
+
 #[test]
 fn no_op_grows_far_faster_than_its_input() {
-    let mut steep = Vec::new();
-    for def in own_ops().iter().filter(|d| !KNOWN.contains(&d.id())) {
-        // Once, and again with care only when that looks wrong.
-        let Ok(first) = measured(def, 1) else {
-            continue;
-        };
-        if first.suspicious()
-            && let Ok(m) = measured(def, RUNS)
-            && m.suspicious()
-        {
-            steep.push(format!(
+    // Once each first; only what looks wrong is measured with care, and
+    // only after every other op has had its turn (a burst of other work
+    // on the machine has likely passed by then).
+    let suspects: Vec<Arc<dyn OpDef>> = own_ops()
+        .into_iter()
+        .filter(|d| !KNOWN.contains(&d.id()))
+        .filter(|d| measured(d, 1).is_ok_and(|m| m.suspicious()))
+        .collect();
+    let steep: Vec<String> = suspects
+        .iter()
+        .filter_map(confirmed)
+        .map(|m| {
+            format!(
                 "{}: {:.1} ms on {} polygons, {:.1} ms on {} (x{:.1}; linear is x{LINEAR})",
                 m.id,
                 m.small,
@@ -182,9 +218,9 @@ fn no_op_grows_far_faster_than_its_input() {
                 m.dense,
                 4 * SIDE * SIDE,
                 m.growth()
-            ));
-        }
-    }
+            )
+        })
+        .collect();
     assert!(
         steep.is_empty(),
         "these Mesh Stack ops take far longer than their input grew (look for a loop that walks \
