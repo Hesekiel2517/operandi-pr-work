@@ -14,9 +14,15 @@ The first picture is coarse. It sharpens as Cycles gathers samples and uses
 **Denoise** if it is enabled in **Preview Settings**. Mesh wire, selection
 outlines, tool handles and readouts remain available over the picture.
 
-The viewport uses regular shading while you navigate or edit and starts a
-fresh picture after the view settles. A final render takes priority and the
-viewport preview resumes afterwards.
+As you move the view, Cycles traces a fresh picture with larger pixels.
+Pixel size adjusts to how quickly Cycles can render. If you move again
+before a picture is ready, you see the viewport background and overlays
+until Cycles catches up. When you stop, the picture sharpens at full
+resolution and uses your **Denoise** setting again.
+
+Quick edits can also update live. During edits that take longer to prepare,
+the view uses regular shading and resumes Cycles when the edit settles.
+A final render takes priority and the viewport preview resumes afterwards.
 
 One view at a time can use Cycles. Orthographic and scene-camera views use
 regular shading and show a note. **Cycles** appears in builds that include the

@@ -26,7 +26,7 @@ use eframe::egui::{
 use glam::DVec3;
 use operandi_core::kit_render::KitRenderer;
 use operandi_cycles::{Image, RenderControl, RenderMesh, Settings};
-use std::sync::{Arc, Mutex, mpsc};
+use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
 /// The renderer the preview calls; tests swap in a stand-in.
@@ -93,7 +93,7 @@ pub(crate) struct PreviewState {
     texture: Option<TextureHandle>,
     pub(super) texture_stale: bool,
     /// The last render ran to its sample target.
-    finished: bool,
+    pub(super) finished: bool,
     /// What the job (or the finished picture) is for.
     request: Option<Request>,
     /// A wanted request differing from `request`, and since when.
@@ -255,58 +255,53 @@ impl PreviewState {
         self.saved_changed = Some(Instant::now());
     }
 
-    /// The two passes and progressive pictures shared by Preview and the 3D view.
-    pub(super) fn start_cycles(
+    fn start_cycles(&mut self, scene: operandi_core::Scene, request: Request) {
+        let renderer = self.renderer;
+        let work = request.clone();
+        self.start_cycles_job(request, None, move |control, publish_coarse| {
+            let meshes = operandi_cycles::scene_meshes_at(&scene, work.render_subdivision)?;
+            let coarse = renderer(&meshes, &work.coarse(&scene), None, control)?;
+            if !publish_coarse(coarse) {
+                return Err("Cancelled".into());
+            }
+            renderer(&meshes, &work.settings(&scene), None, control)
+        });
+    }
+
+    /// A cancellable worker with one optional coarse pass and progressive
+    /// pictures. The viewport wakes on completion instead of waiting for
+    /// Preview's periodic progress poll.
+    pub(super) fn start_cycles_job(
         &mut self,
-        scene: operandi_core::Scene,
         request: Request,
-        session: Option<Arc<Mutex<operandi_cycles::Session>>>,
-    ) {
-        self.request = Some(request.clone());
+        repaint: Option<egui::Context>,
+        render: impl FnOnce(&RenderControl, &dyn Fn(Image) -> bool) -> operandi_core::Result<Image>
+        + Send
+        + 'static,
+    ) -> Option<std::thread::JoinHandle<()>> {
+        self.request = Some(request);
         self.finished = false;
         self.error = None;
         let control = Arc::new(RenderControl::default());
         let (tx, rx) = mpsc::channel();
-        let renderer = self.renderer;
         let thread_control = Arc::clone(&control);
         let spawned = std::thread::Builder::new()
             .name("cycles-preview".into())
             .spawn(move || {
-                let mut session = session
-                    .as_ref()
-                    .map(|s| s.lock().unwrap_or_else(|e| e.into_inner()));
-                if thread_control.cancelled() {
-                    return;
-                }
-                let meshes =
-                    match operandi_cycles::scene_meshes_at(&scene, request.render_subdivision) {
-                        Ok(m) => m,
-                        Err(e) => {
-                            let _ = tx.send(Message::Done(Err(e)));
-                            return;
-                        }
-                    };
-                let mut render = |settings: &Settings| match session.as_deref_mut() {
-                    Some(session) => session.render(&meshes, settings, None, &thread_control),
-                    None => renderer(&meshes, settings, None, &thread_control),
+                let publish = |message| {
+                    let sent = tx.send(message).is_ok();
+                    if let Some(ctx) = &repaint {
+                        ctx.request_repaint();
+                    }
+                    sent
                 };
-                // Render fix F6: no polygons still shows the environment.
-                match render(&request.coarse(&scene)) {
-                    Ok(image) => {
-                        if tx.send(Message::Coarse(image)).is_err() {
-                            return;
-                        }
-                    }
-                    Err(e) => {
-                        let _ = tx.send(Message::Done(Err(e)));
-                        return;
-                    }
+                if !thread_control.cancelled() {
+                    let result = render(&thread_control, &|image| publish(Message::Coarse(image)));
+                    publish(Message::Done(result));
                 }
-                let result = render(&request.settings(&scene));
-                let _ = tx.send(Message::Done(result));
             });
         match spawned {
-            Ok(_) => {
+            Ok(worker) => {
                 self.job = Some(Job {
                     control,
                     rx,
@@ -314,8 +309,12 @@ impl PreviewState {
                     seen: 0,
                 });
                 self.elapsed.run(Instant::now());
+                Some(worker)
             }
-            Err(e) => self.error = Some(e.to_string()),
+            Err(e) => {
+                self.error = Some(e.to_string());
+                None
+            }
         }
     }
 
@@ -405,6 +404,11 @@ impl PreviewState {
             seen: 0,
         });
         move |image| tx.send(Message::Done(Ok(image))).is_ok()
+    }
+
+    #[cfg(test)]
+    pub(super) fn test_control(&self) -> Arc<RenderControl> {
+        Arc::clone(&self.job.as_ref().unwrap().control)
     }
 
     /// Stop the render thread (it finishes on its own) and forget it.
@@ -782,7 +786,7 @@ impl Operandi {
                 .evaluated(operandi_core::evaluate::Purpose::Final),
             &self.preview.options,
         );
-        self.preview.start_cycles(scene, request, None);
+        self.preview.start_cycles(scene, request);
     }
 
     /// The Status button (and Pause Render's tick): pause, resume or

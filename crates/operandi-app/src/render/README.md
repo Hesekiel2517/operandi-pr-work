@@ -24,7 +24,8 @@ renderer: [`operandi-cycles`](../../../operandi-cycles/README.md).
 - `bake_dialogs.rs`: Atlas Unwrap, Bake Curvature, Bake Thickness, Pad
   Texture.
 - `cycles_view.rs`: live Cycles in one Perspective view, using the Preview
-  worker and raster depth.
+  worker and raster depth. Camera changes reuse the prepared mesh export and
+  render at adaptive resolution until the view settles.
 - `storm_view.rs`: Storm shading mode (only offered with the Hydra kit).
 
 ## Testing

@@ -8,8 +8,14 @@ use eframe::egui::{self, Align2, FontId, Pos2, Rect, Ui, vec2};
 use operandi_core::Scene;
 use operandi_core::command_runtime::CommandState;
 use operandi_core::evaluate::Purpose;
+use operandi_cycles::{Image, PreparedMeshes, RenderControl, Session};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+
+#[cfg(all(test, feature = "cycles"))]
+mod benchmark;
 
 pub(crate) const COMMAND: &str = "operandi.view.cycles";
 const UNAVAILABLE: &str = "This build of Operandi doesn't include the Cycles renderer";
@@ -19,6 +25,80 @@ const STATUS_INSET: f32 = 10.;
 const STATUS_FONT_SIZE: f32 = 12.;
 // Match the largest viewport texture the graphics path allocates.
 const MAX_RENDER_SIZE: u32 = 8192;
+// Powers of two keep big pixels inexpensive to upload and give the renderer
+// room to trade image detail for latency on both fast and slow devices.
+const INITIAL_DIVIDER: u32 = 4;
+const FINEST_DIVIDER: u32 = 2;
+const COARSEST_DIVIDER: u32 = 16;
+const SLOW_FRAME: Duration = Duration::from_millis(60);
+const FAST_FRAME: Duration = Duration::from_millis(20);
+// Only try a live edit when the preceding export fits the motion budget.
+const LIVE_EXPORT_BUDGET: Duration = FAST_FRAME;
+// Cancellation is asynchronous. Check again soon if Cycles is still stopping.
+const CANCEL_POLL: Duration = Duration::from_millis(4);
+
+fn navigation_divider(divider: u32, elapsed: Duration) -> u32 {
+    if elapsed > SLOW_FRAME {
+        (divider * 2).min(COARSEST_DIVIDER)
+    } else if elapsed < FAST_FRAME {
+        (divider / 2).max(FINEST_DIVIDER)
+    } else {
+        divider
+    }
+}
+
+// UIC-170: trade sampling and resolution for latency with the same lighting.
+fn navigation_request(mut request: Request, divider: u32) -> Request {
+    request.width = (request.width / divider).max(1);
+    request.height = (request.height / divider).max(1);
+    request.samples = 1;
+    request.threshold = 0.;
+    request.denoise = false;
+    request.time_limit = 0.;
+    request
+}
+
+#[derive(Default)]
+struct RenderCache {
+    session: Session,
+    meshes: Option<((u64, bool), PreparedMeshes)>,
+}
+
+impl RenderCache {
+    fn render(
+        &mut self,
+        scene: &Scene,
+        request: &Request,
+        motion: bool,
+        export: (&AtomicBool, Duration),
+        control: &RenderControl,
+        publish_coarse: &dyn Fn(Image) -> bool,
+    ) -> operandi_core::Result<Image> {
+        let key = (request.scene_serial, request.render_subdivision);
+        if self.meshes.as_ref().is_none_or(|(old, _)| *old != key) {
+            let start = Instant::now();
+            // Release the old export before allocating the new one.
+            self.meshes = None;
+            let meshes = operandi_cycles::scene_meshes_at(scene, request.render_subdivision)?;
+            self.meshes = Some((key, PreparedMeshes::new(meshes)?));
+            export.0.store(
+                export.1 + start.elapsed() <= LIVE_EXPORT_BUDGET,
+                Ordering::Relaxed,
+            );
+        }
+        let meshes = &self.meshes.as_ref().expect("exported above").1;
+        if !motion {
+            let coarse = self
+                .session
+                .render_prepared(meshes, &request.coarse(scene), control)?;
+            if !publish_coarse(coarse) {
+                return Err("Cancelled".into());
+            }
+        }
+        self.session
+            .render_prepared(meshes, &request.settings(scene), control)
+    }
+}
 
 pub(crate) fn register(registry: &mut Commands) {
     on_words(registry, &[COMMAND], |app, call| match on_word(call.rest) {
@@ -39,13 +119,22 @@ pub(crate) fn register(registry: &mut Commands) {
 pub(crate) struct CyclesView {
     pub(crate) view: u32,
     preview: PreviewState,
-    session: Arc<Mutex<operandi_cycles::Session>>,
+    cache: Arc<Mutex<RenderCache>>,
+    worker: Option<JoinHandle<()>>,
+    export_fast: Arc<AtomicBool>,
+    evaluated: Option<(u64, Scene, Duration)>,
     last_scene: Option<Scene>,
     scene_serial: u64,
     wanted: Option<(Request, Instant)>,
     started: bool,
+    motion: bool,
+    cover: bool,
+    divider: u32,
+    motion_start: Option<Instant>,
+    missing_since: Option<Instant>,
     picture: Option<ViewportPicture>,
     next_key: u64,
+    background: ViewportPicture,
     note: Option<&'static str>,
 }
 
@@ -54,28 +143,51 @@ impl CyclesView {
         Self {
             view,
             preview: PreviewState::default(),
-            session: Default::default(),
+            cache: Default::default(),
+            worker: None,
+            export_fast: Default::default(),
+            evaluated: None,
             last_scene: None,
             scene_serial: 0,
             wanted: None,
             started: false,
+            motion: false,
+            cover: false,
+            divider: INITIAL_DIVIDER,
+            motion_start: None,
+            missing_since: None,
             picture: None,
             next_key: 0,
+            // Replace raster fill while waiting for the current camera.
+            // Transparent colour reveals the regular viewport background.
+            background: ViewportPicture {
+                key: 0,
+                width: 1,
+                height: 1,
+                rgba: Arc::new(vec![0; 4]),
+                depth: None,
+                perspective: true,
+                near_or_range: 0.,
+            },
             note: None,
         }
     }
 
-    fn discard(&mut self) {
+    fn cancel(&mut self) {
         self.preview.drop_job();
         self.preview.picture = None;
         self.preview.texture_stale = false;
         self.preview.error = None;
-        self.picture = None;
         self.started = false;
+        self.motion_start = None;
     }
 
     fn suspend(&mut self, note: &'static str) {
-        self.discard();
+        self.cancel();
+        self.picture = None;
+        self.cover = false;
+        self.motion = false;
+        self.missing_since = None;
         self.wanted = None;
         self.note = Some(note);
     }
@@ -93,32 +205,129 @@ impl CyclesView {
         self.scene_serial
     }
 
-    /// Drop the old receiver before polling again. Even a late full or coarse
-    /// frame can only reach the receiver belonging to the request that made it.
-    fn ready(&mut self, request: Request, now: Instant, ctx: &egui::Context) -> bool {
+    /// Invalidate before polling. A camera change clears both the presented
+    /// image and its receiver, including frames queued by the old worker.
+    fn update_request(&mut self, request: Request, now: Instant) {
         self.note = None;
-        if self.wanted.as_ref().is_none_or(|(old, _)| *old != request) {
-            self.discard();
-            self.wanted = Some((request, now));
+        if let Some((old, since)) = &self.wanted {
+            if *old == request {
+                if self.motion
+                    && now.duration_since(*since) >= SETTLE
+                    && (self.motion_start.is_none() || self.preview.error.is_some())
+                {
+                    // Keep the current pose's navigation image while the
+                    // coarse and full passes start for that same pose.
+                    self.cancel();
+                    self.motion = false;
+                    self.missing_since = None;
+                }
+                return;
+            }
+            let edited = old.scene_serial != request.scene_serial
+                || old.render_subdivision != request.render_subdivision;
+            self.motion = if edited {
+                self.export_fast.load(Ordering::Relaxed)
+            } else {
+                old.view != request.view
+            };
         }
-        if self.started {
-            return false;
+        self.cancel();
+        self.picture = None;
+        self.cover = self.motion;
+        self.wanted = Some((request, now));
+        // If input repeatedly outruns completion, there are no delivered
+        // timings to learn from. Try larger pixels after a missed window.
+        if self.motion {
+            let since = self.missing_since.get_or_insert(now);
+            if now.duration_since(*since) > SLOW_FRAME {
+                self.divider = navigation_divider(self.divider, now.duration_since(*since));
+                *since = now;
+            }
+        } else {
+            self.missing_since = None;
         }
-        let (_, since) = self.wanted.as_ref().expect("viewport request set above");
-        let elapsed = now.duration_since(*since);
-        if elapsed < SETTLE {
-            ctx.request_repaint_after(SETTLE - elapsed);
-            return false;
+    }
+
+    fn ready(&mut self, now: Instant, ctx: &egui::Context) -> Option<(Request, bool)> {
+        let (request, since) = self.wanted.as_ref()?;
+        let remaining = SETTLE.saturating_sub(now.duration_since(*since));
+        if !remaining.is_zero() {
+            ctx.request_repaint_after(remaining);
+        }
+        if self.started || (!self.motion && !remaining.is_zero()) {
+            return None;
+        }
+        // Only the latest request can start when cancellation clears the
+        // worker. This also bounds the queue during expensive mesh exports.
+        if self
+            .worker
+            .as_ref()
+            .is_some_and(|worker| !worker.is_finished())
+        {
+            ctx.request_repaint_after(CANCEL_POLL);
+            return None;
         }
         self.started = true;
-        true
+        let mut request = request.clone();
+        if self.motion {
+            request = navigation_request(request, self.divider);
+            self.motion_start = Some(now);
+        }
+        Some((request, self.motion))
+    }
+
+    fn start(
+        &mut self,
+        editor: &operandi_core::Editor,
+        request: Request,
+        motion: bool,
+        ctx: &egui::Context,
+    ) {
+        if self
+            .evaluated
+            .as_ref()
+            .is_none_or(|(serial, ..)| *serial != request.scene_serial)
+        {
+            let start = Instant::now();
+            let scene = editor.evaluated(Purpose::Final).into_owned();
+            self.evaluated = Some((request.scene_serial, scene, start.elapsed()));
+        }
+        let (_, scene, evaluate_time) = self.evaluated.as_ref().expect("evaluated above").clone();
+        let work = request.clone();
+        let cache = Arc::clone(&self.cache);
+        let export_fast = Arc::clone(&self.export_fast);
+        self.worker = self.preview.start_cycles_job(
+            request,
+            Some(ctx.clone()),
+            move |control, publish_coarse| {
+                let mut cache = cache.lock().unwrap_or_else(|error| error.into_inner());
+                cache.render(
+                    &scene,
+                    &work,
+                    motion,
+                    (&export_fast, evaluate_time),
+                    control,
+                    publish_coarse,
+                )
+            },
+        );
     }
 
     fn take_picture(&mut self, ctx: &egui::Context, now: Instant) -> Option<ViewportPicture> {
         self.preview.take_cycles_pictures(ctx, now);
         if std::mem::take(&mut self.preview.texture_stale)
             && let Some(picture) = self.preview.picture.take()
+            // The settle pass can start coarser than the current pose's
+            // image. Keep the sharper picture until refinement catches up.
+            && self.picture.as_ref().is_none_or(|current| {
+                picture.width >= current.width && picture.height >= current.height
+            })
         {
+            if let Some(start) = self.motion_start.take() {
+                self.divider = navigation_divider(self.divider, now.duration_since(start));
+                self.missing_since = None;
+                ctx.request_repaint();
+            }
             self.next_key += 1;
             self.picture = Some(ViewportPicture {
                 key: self.next_key,
@@ -135,6 +344,12 @@ impl CyclesView {
             });
         }
         self.picture.clone()
+    }
+
+    fn displayed_picture(&self) -> Option<ViewportPicture> {
+        self.picture.clone().or_else(|| {
+            (self.cover && self.preview.error.is_none()).then(|| self.background.clone())
+        })
     }
 }
 
@@ -244,13 +459,12 @@ impl Operandi {
             only_visible: true,
             scene_serial: cycles.scene_serial(scene),
         };
-        if cycles.ready(request.clone(), now, ctx) {
-            let scene = self.editor.evaluated(Purpose::Final).into_owned();
-            cycles
-                .preview
-                .start_cycles(scene, request, Some(Arc::clone(&cycles.session)));
+        cycles.update_request(request, now);
+        if let Some((request, motion)) = cycles.ready(now, ctx) {
+            cycles.start(&self.editor, request, motion, ctx);
         }
-        cycles.take_picture(ctx, now)
+        cycles.take_picture(ctx, now);
+        cycles.displayed_picture()
     }
 
     pub(crate) fn live_view_picture(
@@ -335,13 +549,13 @@ mod tests {
 
     const PIXELS: [u32; 2] = [400, 240];
 
-    fn app() -> Operandi {
+    pub(super) fn app() -> Operandi {
         let mut app = box_app();
         app.camera.view = View::Perspective;
         app
     }
 
-    fn enable_test_view(app: &mut Operandi) {
+    pub(super) fn enable_test_view(app: &mut Operandi) {
         app.storm_views.cycles = Some(CyclesView::new(app.active_view));
     }
 
@@ -402,34 +616,85 @@ mod tests {
     }
 
     #[test]
-    fn cycles_view_camera_change_discards_the_picture_and_disconnects_the_old_worker() {
+    fn cycles_view_adapts_navigation_resolution_to_frame_time() {
+        assert_eq!(navigation_divider(4, Duration::from_millis(19)), 2);
+        assert_eq!(navigation_divider(2, Duration::from_millis(19)), 2);
+        assert_eq!(navigation_divider(4, FAST_FRAME), 4);
+        assert_eq!(navigation_divider(4, SLOW_FRAME), 4);
+        assert_eq!(navigation_divider(4, Duration::from_millis(61)), 8);
+        assert_eq!(navigation_divider(8, Duration::from_millis(61)), 16);
+        assert_eq!(navigation_divider(16, Duration::from_millis(61)), 16);
+    }
+
+    #[test]
+    fn cycles_view_camera_changes_cancel_and_reject_stale_frames_without_raster_fallback() {
         let mut app = app();
         enable_test_view(&mut app);
         let view = app.active_view;
         let ctx = egui::Context::default();
         assert!(app.cycles_frame(&ctx, view, PIXELS).is_none());
-        let first = requested(&app);
+        // Hold the worker slot so no real frame can race the assertions.
+        let (release, blocked) = std::sync::mpsc::channel::<()>();
+        app.storm_views.cycles.as_mut().unwrap().worker = Some(std::thread::spawn(move || {
+            let _ = blocked.recv();
+        }));
 
-        let cycles = app.storm_views.cycles.as_mut().unwrap();
-        let send = cycles.preview.test_picture_sender();
-        assert!(send(flat_image()));
-        assert!(cycles.take_picture(&ctx, Instant::now()).is_some());
-        let send_late = cycles.preview.test_picture_sender();
-        assert!(send_late(flat_image())); // queued, but not yet displayed
+        for _ in 0..8 {
+            let old = requested(&app);
+            let cycles = app.storm_views.cycles.as_mut().unwrap();
+            cycles.preview.drop_job();
+            assert!(cycles.preview.test_picture_sender()(flat_image()));
+            assert!(cycles.take_picture(&ctx, Instant::now()).is_some());
+            let send_late = cycles.preview.test_picture_sender();
+            let control = cycles.preview.test_control();
+            assert!(send_late(flat_image())); // Queued for the old camera.
 
-        app.camera.yaw += 0.3;
-        assert!(app.cycles_frame(&ctx, view, PIXELS).is_none());
-        assert_ne!(requested(&app).view, first.view);
-        assert!(!send_late(flat_image()));
-
-        let cycles = app.storm_views.cycles.as_mut().unwrap();
-        let (want, since) = cycles.wanted.clone().unwrap();
-        assert!(!cycles.ready(want.clone(), since, &ctx));
-        assert!(cycles.ready(want, since + SETTLE, &ctx));
+            app.camera.yaw += 0.3;
+            let frame = app
+                .cycles_frame(&ctx, view, PIXELS)
+                .expect("Cycles colour layer");
+            assert_eq!(frame.key, 0, "displayed a frame from an older camera");
+            assert_ne!(requested(&app).view, old.view);
+            assert!(app.cycles_on(view));
+            assert!(control.cancelled());
+            assert!(!send_late(flat_image()));
+        }
+        drop(release);
     }
 
     #[test]
-    fn cycles_view_edit_restarts_after_settling_but_selection_does_not() {
+    fn cycles_view_navigation_starts_small_then_refines_the_same_pose() {
+        let mut app = app();
+        enable_test_view(&mut app);
+        let ctx = egui::Context::default();
+        app.cycles_frame(&ctx, app.active_view, PIXELS);
+        let mut request = requested(&app);
+        request.view.position.x += 1.;
+        let cycles = app.storm_views.cycles.as_mut().unwrap();
+        let now = Instant::now();
+        cycles.update_request(request.clone(), now);
+        let (small, motion) = cycles.ready(now, &ctx).unwrap();
+        assert!(motion);
+        assert_eq!([small.width, small.height], PIXELS.map(|n| n / 4));
+        assert_eq!(small.samples, 1);
+        assert!(!small.denoise);
+        assert!(cycles.preview.test_picture_sender()(flat_image()));
+        let key = cycles.take_picture(&ctx, now + FAST_FRAME).unwrap().key;
+
+        let settled = now + SETTLE;
+        cycles.update_request(request.clone(), settled);
+        assert_eq!(cycles.ready(settled, &ctx), Some((request, false)));
+        assert_eq!(cycles.displayed_picture().unwrap().key, key);
+        let mut coarser = flat_image();
+        coarser.width = 1;
+        coarser.height = 1;
+        coarser.rgba.truncate(4);
+        assert!(cycles.preview.test_picture_sender()(coarser));
+        assert_eq!(cycles.take_picture(&ctx, settled).unwrap().key, key);
+    }
+
+    #[test]
+    fn cycles_view_fast_edits_render_live_and_slow_edits_wait() {
         let mut app = app();
         enable_test_view(&mut app);
         let view = app.active_view;
@@ -441,13 +706,25 @@ mod tests {
         assert_eq!(requested(&app), first);
 
         app.editor.scene.items[0].transform.translation.x += 0.5;
-        app.cycles_frame(&ctx, view, PIXELS);
+        assert!(app.cycles_frame(&ctx, view, PIXELS).is_none());
         let cycles = app.storm_views.cycles.as_mut().unwrap();
         let (want, since) = cycles.wanted.clone().unwrap();
         assert_ne!(want.scene_serial, first.scene_serial);
         assert_eq!(want.view, first.view);
-        assert!(!cycles.ready(want.clone(), since, &ctx));
-        assert!(cycles.ready(want, since + SETTLE, &ctx));
+        assert!(cycles.ready(since, &ctx).is_none());
+        assert_eq!(
+            cycles.ready(since + SETTLE, &ctx),
+            Some((want.clone(), false))
+        );
+
+        cycles.export_fast.store(true, Ordering::Relaxed);
+        let mut edit = want;
+        edit.scene_serial += 1;
+        let now = since + SETTLE;
+        cycles.update_request(edit, now);
+        let (small, motion) = cycles.ready(now, &ctx).unwrap();
+        assert!(motion);
+        assert_eq!(small.width, PIXELS[0] / INITIAL_DIVIDER);
     }
 
     #[test]
