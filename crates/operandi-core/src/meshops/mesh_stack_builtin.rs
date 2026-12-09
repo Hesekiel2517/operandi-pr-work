@@ -23,8 +23,16 @@ pub(crate) fn finite(values: &[f64], what: &str) -> Result<()> {
 /// input's count that aren't fronts).
 pub(crate) fn front_and_sides(ctx: &OpContext, mut mesh: Mesh, front: &[u32]) -> Mesh {
     let n = ctx.input.faces.len() as u32;
+    // A flag per polygon: scanning `front` for each new polygon is
+    // quadratic on a dense mesh.
+    let mut is_front = vec![false; mesh.faces.len()];
+    for &f in front {
+        if let Some(flag) = is_front.get_mut(f as usize) {
+            *flag = true;
+        }
+    }
     let sides: Vec<u32> = (n..mesh.faces.len() as u32)
-        .filter(|f| !front.contains(f))
+        .filter(|&f| !is_front[f as usize])
         .collect();
     ctx.tag(&mut mesh, "front", front.iter().copied());
     ctx.tag(&mut mesh, "sides", sides);

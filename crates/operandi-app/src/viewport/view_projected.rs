@@ -346,6 +346,11 @@ impl Operandi {
         self.projected_memory_boxes(items, &mut outlines);
         self.flat_radial_preview(items.r, &mut triangles);
         self.base_mesh_ghost(items.display_scene, items.r, &mut outlines);
+        if crate::view::advanced_view::display_override(&self.display.settings)
+            != crate::view::advanced_view::DisplayOverride::None
+        {
+            outlines = outline::Outlines::with_capacity(0);
+        }
         (triangles, outlines)
     }
 

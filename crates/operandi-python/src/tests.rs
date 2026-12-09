@@ -262,8 +262,6 @@ except operandi.CommandError as err:
 
 /// The standard library a script can count on (help(), inspect, json...),
 /// and help(operandi) itself (pydoc reads every function's text).
-pub(crate) const STDLIB_PROBE: &str = include_str!("../../../scripts/python-app-check.py");
-
 #[test]
 fn the_standard_library_and_help_work() {
     let mut e = Editor::default();

@@ -12,11 +12,17 @@
 use crate::channels::{Channel, ChannelType, ChannelValue, Result, Target};
 use crate::drop_action::DropAction;
 use crate::item_common::{Choice, DisplayVisible, ItemCommon, ItemCommonEdit};
-use crate::item_extras::{DROP_SLOTS, ExtraEdit, Walk};
+use crate::item_extras::{DROP_SLOTS, DrawOptions, ExtraEdit, Walk, WireColor};
 use crate::{Command, Scene};
 
 const VISIBLE: &[&str] = &["Default", "Yes", "No", "No (Hide Children)"];
 const CHOICES: &[&str] = &["Default", "Yes", "No"];
+const DRAW_MODES: &[&str] = &[
+    WireColor::Default.label(),
+    WireColor::User.label(),
+    WireColor::BackgroundLight.label(),
+    WireColor::BackgroundDark.label(),
+];
 /// "(none)" (the top bar's Drop Action), then every action.
 const DROPS: &[&str] = &[
     "(none)",
@@ -42,6 +48,14 @@ fn common(scene: &Scene, target: Target) -> Option<&ItemCommon> {
 
 fn is_item(scene: &Scene, target: Target) -> bool {
     common(scene, target).is_some()
+}
+
+fn locator_draw_options(scene: &Scene, target: Target) -> Option<&DrawOptions> {
+    let Target::Item(id) = target else {
+        return None;
+    };
+    let item = scene.item(id).filter(|i| i.has_locator_shape())?;
+    item.common.extras.draw_options.as_ref()
 }
 
 fn edit(target: Target, edit: ItemCommonEdit) -> Result<Command> {
@@ -207,6 +221,40 @@ pub static ITEM: &[Channel] = &[
         set: |_, t, v| edit(t, ItemCommonEdit::Extra(ExtraEdit::Center(choice(v)?))),
     },
     Channel {
+        name: "drawOptions",
+        ty: ChannelType::Bool,
+        applies: is_item,
+        get: |s, t| common(s, t).map(|c| ChannelValue::Bool(c.extras.draw_options.is_some())),
+        set: |_, t, v| match v {
+            ChannelValue::Bool(on) => edit(t, ItemCommonEdit::Extra(ExtraEdit::DrawOptions(on))),
+            _ => Err("Expected an on/off value".into()),
+        },
+    },
+    Channel {
+        name: "fill",
+        ty: ChannelType::Enum(DRAW_MODES),
+        applies: |s, t| locator_draw_options(s, t).is_some(),
+        get: |s, t| {
+            locator_draw_options(s, t).map(|d| ChannelValue::Enum(index(&WireColor::ALL, &d.fill)))
+        },
+        set: |_, t, v| match v {
+            ChannelValue::Enum(i) if i < WireColor::ALL.len() => {
+                edit(t, ItemCommonEdit::Extra(ExtraEdit::Fill(WireColor::ALL[i])))
+            }
+            _ => Err("Unknown Fill mode".into()),
+        },
+    },
+    Channel {
+        name: "fillColor",
+        ty: ChannelType::Colour,
+        applies: |s, t| locator_draw_options(s, t).is_some(),
+        get: |s, t| locator_draw_options(s, t).map(|d| ChannelValue::Colour(d.fill_color)),
+        set: |_, t, v| match v {
+            ChannelValue::Colour(rgb) => edit(t, ItemCommonEdit::Extra(ExtraEdit::FillColor(rgb))),
+            _ => Err("Expected RGB components".into()),
+        },
+    },
+    Channel {
         name: "select",
         ty: ChannelType::Enum(CHOICES),
         applies: is_item,
@@ -261,7 +309,7 @@ pub static ITEM: &[Channel] = &[
 ];
 
 /// The item.channel line that makes `edit` on item `item` (UIC-164), or
-/// `None` for rows no channel covers (Draw Options, Notes, User Channels…).
+/// `None` for rows no channel covers (Notes, User Channels…).
 pub fn common_line(item: u64, edit: &ItemCommonEdit) -> Option<String> {
     let brace = |t: &str| format!("{{{t}}}");
     let id = |i: &Option<u64>| i.map_or_else(|| "none".to_owned(), |i| i.to_string());
@@ -279,6 +327,9 @@ pub fn common_line(item: u64, edit: &ItemCommonEdit) -> Option<String> {
         ItemCommonEdit::Extra(x) => match x {
             ExtraEdit::Pivot(c) => ("pivot", c.label().to_owned()),
             ExtraEdit::Center(c) => ("center", c.label().to_owned()),
+            ExtraEdit::DrawOptions(on) => ("drawOptions", on.to_string()),
+            ExtraEdit::Fill(mode) => ("fill", brace(mode.label())),
+            ExtraEdit::FillColor([r, g, b]) => ("fillColor", format!("{r},{g},{b}")),
             ExtraEdit::Redirect(t) => ("redirect", id(t)),
             ExtraEdit::PickWalk(w, t) => (
                 [

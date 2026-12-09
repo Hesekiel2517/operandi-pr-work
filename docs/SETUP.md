@@ -226,7 +226,7 @@ library when it starts; the build arranges that for you:
   `scripts/fetch-python.sh`) works without `LD_LIBRARY_PATH`.
 - **macOS:** nothing to do.
 
-To link the same pinned Python the app bundle and CI use (macOS and Linux):
+To link the same pinned Python that the releases and CI use:
 
 ```bash
 scripts/fetch-python.sh
@@ -236,9 +236,20 @@ scripts/fetch-python.sh
 PYO3_CONFIG_FILE="$PWD/development/python/pyo3-config.txt" cargo run --locked -p operandi-app
 ```
 
+In Git Bash on Windows, use
+`PYO3_CONFIG_FILE="$(cygpath -am development/python/pyo3-config.txt)"`
+and put `development/python/python` on PATH for the development run.
+
 To build without Python at all, leave out the default features and name
 the ones you want, for example
-`cargo run --locked -p operandi-app --no-default-features --features painting`.
+`cargo run --locked -p operandi-app --no-default-features --features painting,physics`.
+
+### Rigid-body physics (on by default)
+
+The app includes **Animate > Dynamics** by default since 2026-12-09
+(maintainer). To leave physics out of a macOS QA bundle, set
+`OPERANDI_PHYSICS=0`. In a Cargo build with `--no-default-features`,
+add `--features physics` to include it.
 
 ### Animation (always on)
 

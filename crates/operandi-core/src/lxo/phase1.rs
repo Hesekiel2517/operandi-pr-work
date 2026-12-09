@@ -19,7 +19,7 @@
 //! (Q-LX-05); `visible` values other than `default` and `off` import as
 //! visible and are reported (Q-LX-06).
 use super::wire::{Chunk, Reader};
-use super::{Candidate, Control, Error, Report, Result};
+use super::{Candidate, Control, Error, MAX_LAYER_SETTINGS_BYTES, Report, Result};
 use crate::{
     Face,
     Mesh,
@@ -376,6 +376,9 @@ fn gather(chunks: &[Chunk<'_>], c: &mut Control<'_>) -> Result<Gathered> {
                 // Scale pivot and six unused values.
                 r.take(9 * 4)?;
                 let item = r.u32()?;
+                if r.data.len() - r.pos > MAX_LAYER_SETTINGS_BYTES {
+                    report.note_sculpt_layer(&name);
+                }
                 layers.push(Layer {
                     item: Some(item),
                     name,

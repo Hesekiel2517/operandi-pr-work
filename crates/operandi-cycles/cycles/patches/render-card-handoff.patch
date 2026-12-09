@@ -1,0 +1,38 @@
+Let the viewport reserve memory only after the render device has working kernels.
+
+--- a/src/scene/scene.cpp
++++ b/src/scene/scene.cpp
+@@ -248,6 +248,12 @@
+     if (!scene_updated_while_loading_kernels) {
+       break;
+     }
++  }
++
++  /* Operandi: wait for the viewport reservation before the bulk uploads. */
++  if (before_scene_upload) {
++    before_scene_upload();
++    before_scene_upload = nullptr;
+   }
+ 
+   /* Upload shaders to GPU and compile OSL kernels, after kernels have been loaded. */
+--- a/src/scene/scene.h
++++ b/src/scene/scene.h
+@@ -3,6 +3,8 @@
+  * SPDX-License-Identifier: Apache-2.0 */
+ 
+ #pragma once
++
++#include <functional>
+ 
+ #include "bvh/params.h"
+ 
+@@ -193,6 +195,9 @@
+   thread_mutex mutex;
+   bool scene_updated_while_loading_kernels = false;
+ 
++  /* Operandi: one-shot handoff after kernel startup, before bulk scene allocations. */
++  std::function<void()> before_scene_upload;
++
+   /* scene update statistics */
+   unique_ptr<SceneUpdateStats> update_stats;
+ 

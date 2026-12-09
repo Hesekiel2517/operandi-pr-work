@@ -102,6 +102,10 @@ fn entries(
                     out.push_str(&format!(
                         "{pad}  - the open scenes, recent scenes or recent projects, one entry each\n"
                     ));
+                } else if menu.id == "menu.animate.dynamics" {
+                    out.push_str(&format!(
+                        "{pad}  - [Rigid-body physics](../animation/rigid-body-physics.md)\n"
+                    ));
                 } else {
                     entries(&menu.entries, depth + 1, keys, out);
                 }
@@ -177,11 +181,12 @@ fn pages() -> Vec<(String, String)> {
     out
 }
 
-// The menu pages describe the shipping build. A `physics` build (off by
-// default; the Mac merge check turns it on) adds Animate > Dynamics, which
-// the physics guide page covers, so the comparison is skipped there.
+// The menu pages describe the shipping build, including Paint and Dynamics.
 #[test]
-#[cfg_attr(feature = "physics", ignore = "menu pages describe the default build")]
+#[cfg_attr(
+    not(all(feature = "painting", feature = "physics")),
+    ignore = "menu pages describe the shipping build"
+)]
 fn guide_menu_pages_match_the_menus() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(DIR);
     let bless = std::env::var_os("OPERANDI_BLESS_GUIDE").is_some();

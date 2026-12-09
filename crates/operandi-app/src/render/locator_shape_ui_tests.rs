@@ -12,6 +12,8 @@
 use crate::camera_light_ui::Mark;
 use crate::tests::box_app;
 use crate::*;
+use operandi_core::item_common::ItemCommonEdit;
+use operandi_core::item_extras::{ExtraEdit, WireColor};
 use operandi_core::item_list::AddItemKind;
 use operandi_core::locator_shape::{CustomShape, DrawShape, LocatorShape, ShapeStyle};
 
@@ -64,6 +66,126 @@ fn solids(marks: &[Mark]) -> Vec<Vec<DVec3>> {
             _ => None,
         })
         .collect()
+}
+
+fn edit_draw(a: &mut Operandi, id: u64, edit: ExtraEdit) {
+    a.editor
+        .dispatch(Command::EditItemCommon {
+            items: vec![id],
+            edit: ItemCommonEdit::Extra(edit),
+        })
+        .unwrap();
+}
+
+fn painted_colors(a: &Operandi) -> (Vec<Color32>, Vec<Color32>) {
+    let ctx = Context::default();
+    let frame = ctx.run(
+        egui::RawInput {
+            screen_rect: Some(view_rect()),
+            ..Default::default()
+        },
+        |ctx| {
+            let painter = ctx.layer_painter(egui::LayerId::background());
+            a.draw_locators(&painter, view_rect());
+        },
+    );
+    let (mut lines, mut fills) = (Vec::new(), Vec::new());
+    for shape in frame.shapes {
+        match shape.shape {
+            egui::Shape::LineSegment { stroke, .. } => lines.push(stroke.color),
+            egui::Shape::Mesh(mesh) => fills.extend(mesh.vertices.iter().map(|v| v.color)),
+            _ => {}
+        }
+    }
+    (lines, fills)
+}
+
+#[test]
+fn locator_draw_options_recolor_glyphs_and_wire_shapes() {
+    for kind in [AddItemKind::Locator, AddItemKind::GroupLocator] {
+        let (mut a, id) = app(kind);
+        a.editor.scene.items[0].visible = false; // Exclude the box's origin cross.
+        let default_glyph = painted_colors(&a).0;
+        edit_draw(&mut a, id, ExtraEdit::DrawOptions(true));
+        edit_draw(&mut a, id, ExtraEdit::WireColor([1., 0., 1.]));
+        for custom in [false, true] {
+            set(&mut a, id, |s| {
+                s.draw_shape = if custom {
+                    DrawShape::Custom
+                } else {
+                    DrawShape::Default
+                };
+                s.solid = false;
+            });
+            for (mode, color) in [
+                (WireColor::Default, theme::viewport::locator()),
+                (WireColor::User, Color32::MAGENTA),
+                (WireColor::BackgroundLight, theme::viewport::locator()),
+                (WireColor::BackgroundDark, theme::viewport::colored_wire()),
+            ] {
+                edit_draw(&mut a, id, ExtraEdit::Wireframe(mode));
+                let (wires, fills) = painted_colors(&a);
+                assert!(fills.is_empty() && !wires.is_empty());
+                if !custom && mode == WireColor::Default {
+                    assert_eq!(wires, default_glyph);
+                } else {
+                    assert!(wires.iter().all(|c| *c == color), "{kind:?} {mode:?}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn solid_locator_fill_is_independent_and_selection_color_wins() {
+    let (mut a, id) = app(AddItemKind::Locator);
+    a.editor.scene.items[0].visible = false;
+    set(&mut a, id, |s| {
+        s.draw_shape = DrawShape::Custom;
+        s.shape = CustomShape::Plane;
+        s.style = ShapeStyle::Add;
+        s.align = true;
+    });
+    let (default_wires, default_fill) = painted_colors(&a);
+    assert!(!default_wires.is_empty() && !default_fill.is_empty());
+    edit_draw(&mut a, id, ExtraEdit::DrawOptions(true));
+    edit_draw(&mut a, id, ExtraEdit::Wireframe(WireColor::User));
+    edit_draw(&mut a, id, ExtraEdit::WireColor([1., 0., 1.]));
+    edit_draw(&mut a, id, ExtraEdit::FillColor([0., 1., 0.]));
+    for (mode, base) in [
+        (WireColor::Default, theme::viewport::solid()),
+        (WireColor::User, Color32::GREEN),
+        (WireColor::BackgroundLight, theme::viewport::locator()),
+        (WireColor::BackgroundDark, theme::viewport::colored_wire()),
+    ] {
+        edit_draw(&mut a, id, ExtraEdit::Fill(mode));
+        let (wires, fill) = painted_colors(&a);
+        assert!(!wires.is_empty() && wires.iter().all(|c| *c == Color32::MAGENTA));
+        assert_facing_fill(&fill, base);
+    }
+    a.run(Command::SelectItem(Some(id)));
+    let (wires, fill) = painted_colors(&a);
+    let accent = theme::viewport::selection();
+    assert!(!wires.is_empty() && wires.iter().all(|c| *c == accent));
+    assert_facing_fill(&fill, accent);
+    a.run(Command::ClearSelection);
+    edit_draw(&mut a, id, ExtraEdit::DrawEnable(false));
+    assert_eq!(painted_colors(&a), (default_wires, default_fill));
+}
+
+fn assert_facing_fill(fill: &[Color32], base: Color32) {
+    assert!(!fill.is_empty());
+    for color in fill {
+        // The aligned face receives full light, up to byte rounding.
+        assert!(
+            color
+                .to_array()
+                .into_iter()
+                .zip(base.to_array())
+                .all(|(a, b)| a.abs_diff(b) <= 1),
+            "painted {color:?}, expected {base:?}",
+        );
+    }
 }
 
 #[test]
@@ -227,7 +349,8 @@ fn solid_cone_and_sphere_faces_have_no_see_through_edges() {
         let look = MarkLook {
             color: Color32::WHITE,
             stroke: Stroke::NONE,
-            selected: false,
+            axis_colors: true,
+            solid_color: None,
             forward: a.camera.basis().3,
         };
         let mut tessellator = Tessellator::new(2.0, TessellationOptions::default(), [1, 1], vec![]);

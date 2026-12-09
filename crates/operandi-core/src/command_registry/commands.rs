@@ -7,6 +7,7 @@ mod app_history;
 mod center_pivot;
 mod curves;
 mod edges_vertices;
+mod falloff_curve;
 mod files;
 mod general;
 mod graph_editor;
@@ -33,6 +34,7 @@ mod statistics;
 mod tool_starters;
 mod tool_tab_order;
 mod view;
+mod viewport_advanced;
 mod viewport_options;
 mod workplane_match;
 
@@ -105,6 +107,7 @@ const SECTIONS: &[&[Entry]] = &[
     remesh_bake::COMMANDS,
     curves::COMMANDS,
     edges_vertices::COMMANDS,
+    viewport_advanced::COMMANDS,
     viewport_options::COMMANDS,
     items::COMMANDS,
     instancer::COMMANDS,
@@ -128,6 +131,7 @@ const SECTIONS: &[&[Entry]] = &[
     tool_starters::COMMANDS,
     phrases::COMMANDS,
     selection::COMMANDS,
+    falloff_curve::COMMANDS,
     view::COMMANDS,
     render_app::COMMANDS,
     render_passes::COMMANDS,

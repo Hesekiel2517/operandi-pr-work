@@ -2,9 +2,38 @@
 //! measured admission policy as ordinary memory stand-ins.
 use super::*;
 
-fn needs_card(peak: u64, held: u64, sample: Sample) -> bool {
-    sample.budget != 0
-        && sample.used.max(peak.saturating_add(held)) as f64 > HIGH * sample.budget as f64
+/// Before the worker allocates, reserve the part of its peak that doesn't
+/// fit. Subsequent readings already include the render's allocations.
+fn render_shortfall(peak: u64, sample: Sample, starting: bool) -> u64 {
+    if sample.budget == 0 {
+        return 0;
+    }
+    let ceiling = (HIGH * sample.budget as f64) as u64;
+    if starting {
+        peak.saturating_sub(ceiling.saturating_sub(sample.used))
+    } else {
+        sample.used.saturating_sub(ceiling).min(peak)
+    }
+}
+
+impl MemoryWatch {
+    /// Stop at the first whole mesh that covers the remaining reservation.
+    fn release_for_render(
+        &mut self,
+        donors: Vec<u64>,
+        mut needed: u64,
+        mut release: impl FnMut(u64) -> u64,
+    ) {
+        for id in donors {
+            if needed == 0 {
+                break;
+            }
+            let bytes = release(id);
+            needed = needed.saturating_sub(bytes);
+            self.restoring.remove(&id);
+            self.stand_ins.insert(id);
+        }
+    }
 }
 
 fn render_probe_enabled() -> bool {
@@ -24,22 +53,39 @@ impl Operandi {
                 .viewport_gpu
                 .as_ref()
                 .is_some_and(|gpu| gpu.matches_render_device(request));
-            self.render.may_use_card = shared;
-            self.render.shared_card_peak = shared.then_some(request.estimated_peak);
             if shared && let Some(gpu) = &self.viewport_gpu {
-                self.gpu_memory.last = sample(&gpu.state).map(|s| {
-                    capped(
-                        s,
-                        pretend_budget(std::env::var(BUDGET_ENV).ok().as_deref()),
-                        self.viewport_preferences.limit_card_memory_gb,
-                    )
-                });
+                let reading = read_card(&gpu.state);
+                self.gpu_memory.auto_limit_bytes = reading.and_then(Reading::auto_limit);
+                self.gpu_memory.last =
+                    reading.map(|r| r.effective(self.viewport_preferences.limit_card_memory_gb));
                 self.gpu_memory.own = Some(gpu.held_bytes());
             }
+            self.render_device_ready(request, shared);
+        } else {
+            self.apply_render_pressure(false);
         }
-        self.apply_render_pressure();
         self.sample_render_probe();
-        // Dropping the request releases the worker after any copies and queue drain.
+        // Dropping the request releases the worker after the evicted buffers retire.
+    }
+
+    fn render_device_ready(
+        &mut self,
+        request: &operandi_cycles::render_card::DeviceRequest,
+        shared: bool,
+    ) {
+        self.render.may_use_card = shared;
+        self.render.shared_card_peak = shared.then_some(request.estimated_peak);
+        if !shared {
+            let reason = match request.gpu.as_deref() {
+                None => "CPU keep",
+                Some(_) => "GPU keep (no confirmed match to viewport adapter)",
+            };
+            crate::log_ring::log_line!(
+                "Render card start: {reason} ({}), released 0 items",
+                request.device_id
+            );
+        }
+        self.apply_render_pressure(true);
     }
 
     /// Optional live readings, including frames where the normal watch is frozen.
@@ -48,13 +94,9 @@ impl Operandi {
             return;
         }
         if let Some(gpu) = &self.viewport_gpu
-            && let Some(reading) = sample(&gpu.state)
+            && let Some(reading) = read_card(&gpu.state)
         {
-            let reading = capped(
-                reading,
-                pretend_budget(std::env::var(BUDGET_ENV).ok().as_deref()),
-                self.viewport_preferences.limit_card_memory_gb,
-            );
+            let reading = reading.effective(self.viewport_preferences.limit_card_memory_gb);
             crate::log_ring::log_line!(
                 "Render card ({:?}) {phase}: {} MiB used / {} MiB budget, {} MiB mesh lists, {} boxed, frozen {}, result window open {}",
                 gpu.state.adapter.get_info().backend,
@@ -87,37 +129,71 @@ impl Operandi {
         }
     }
 
-    fn apply_render_pressure(&mut self) {
+    pub(crate) fn apply_render_pressure(&mut self, starting: bool) {
         if !self.render.busy() {
             self.render.shared_card_peak = None;
         }
         match self.render.shared_card_peak {
             None if self.gpu_memory.frozen => self.resume_render_views(),
             Some(peak) if !self.gpu_memory.frozen => {
-                if let Some(sample) = self.gpu_memory.last
-                    && needs_card(peak, self.gpu_memory.own.unwrap_or(0), sample)
-                {
-                    self.pause_render_views(sample);
+                if let Some(mut sample) = self.gpu_memory.last {
+                    // Driver counters can lag the last viewport upload.
+                    sample.used = sample.used.max(self.gpu_memory.own.unwrap_or(0));
+                    let needed = render_shortfall(peak, sample, starting);
+                    let released = if needed > 0 {
+                        self.pause_render_views(sample, needed)
+                    } else {
+                        0
+                    };
+                    if starting || needed > 0 {
+                        let phase = if starting { "start" } else { "pressure" };
+                        crate::log_ring::log_line!(
+                            "Render card {phase}: GPU reserve {} MiB, {} MiB used of {} MiB, {} MiB shortfall at 85%, released {released} items",
+                            peak >> 20,
+                            sample.used >> 20,
+                            sample.budget >> 20,
+                            needed >> 20
+                        );
+                    }
+                } else if starting {
+                    crate::log_ring::log_line!(
+                        "Render card start: GPU reserve {} MiB, no card reading, released 0 items",
+                        peak >> 20
+                    );
                 }
             }
             _ => {}
         }
     }
 
-    fn pause_render_views(&mut self, reading: Sample) {
+    fn pause_render_views(&mut self, reading: Sample, needed: u64) -> usize {
+        let mut released = 0;
+        let edited: BTreeSet<_> = self.edited_for_memory().into_iter().collect();
         if let Some(gpu) = self.viewport_gpu.as_mut() {
-            for item in &self.editor.scene.items {
-                if let Some(bytes) = gpu.mesh_bytes(item.id) {
-                    self.gpu_memory
-                        .prices
-                        .insert(item.id, (item.mesh.cache_id(), bytes));
+            let watch = &mut self.gpu_memory;
+            let donors = gpu.render_donors(|id| (edited.contains(&id), watch.visibility.class(id)));
+            // Save prices before shared allocations start losing their owners.
+            for &id in &donors {
+                if let Some(bytes) = gpu.mesh_bytes(id)
+                    && let Some(item) = self.editor.scene.item(id)
+                {
+                    watch.prices.insert(id, (item.mesh.cache_id(), bytes));
                 }
             }
-            gpu.freeze_views();
+            watch.release_for_render(donors, needed, |id| {
+                released += 1;
+                self.resident_cache.forget(id);
+                gpu.release_render_mesh(id)
+            });
+            watch.own = Some(gpu.held_bytes());
+            // Retire in-flight viewport commands before unblocking Cycles.
+            let _ = gpu
+                .state
+                .device
+                .poll(egui_wgpu::wgpu::PollType::wait_indefinitely());
         }
         self.end_gesture();
         self.drop_drag = None;
-        self.resident_cache.forget_card_geometry();
         let watch = &mut self.gpu_memory;
         watch.before_render = self
             .editor
@@ -129,18 +205,13 @@ impl Operandi {
             .collect();
         watch.frozen = true;
         watch.last = Some(reading);
-        watch.own = Some(0);
         watch.render_owns_memory(true, reading, Instant::now());
         watch.back.clear();
         watch.returned = None;
+        released
     }
 
     fn resume_render_views(&mut self) {
-        if let Some(gpu) = &mut self.viewport_gpu {
-            gpu.release_stills();
-        }
-        let evaluated = self.memory_display();
-        let items = self.triangles_in(evaluated.as_ref().unwrap_or(&self.editor.scene));
         let watch = &mut self.gpu_memory;
         let before = std::mem::take(&mut watch.before_render);
         watch.edited_during_render = self
@@ -156,12 +227,12 @@ impl Operandi {
         // The freeze-start reading can be minutes old and lower than the
         // result window alone. Start the settle interval at the first fresh
         // reading, then extend it as the driver reports staged releases.
-        watch.render_pressure = Some((u64::MAX, Instant::now()));
+        watch.render_pressure = Some(RenderPressure {
+            non_mesh: u64::MAX,
+            quiet_since: Instant::now(),
+            first_idle: None,
+        });
         watch.returning_after_render = true;
-        watch
-            .stand_ins
-            .extend(items.iter().filter(|i| i.1 > 0).map(|i| i.0));
-        watch.restoring.clear();
         watch.visibility.clear();
         watch.asked = None;
         // Time spent displaying the still is not a slow draw for Fill to budget against.
@@ -179,30 +250,257 @@ mod tests {
     const GIB: u64 = 1 << 30;
 
     #[test]
-    fn freeze_requires_a_peak_or_reading_over_the_box_mark() {
-        for budget in [8 * GIB, 12 * GIB] {
-            let mark = budget * 85 / 100;
-            let held = budget / 4;
-            let reading = Sample { used: held, budget };
-            assert!(!needs_card(mark - held, held, reading));
-            assert!(needs_card(mark - held + 1, held, reading));
-            assert!(needs_card(
-                0,
-                held,
-                Sample {
-                    used: mark + 1,
-                    budget
-                }
-            ));
-            assert!(!needs_card(
-                u64::MAX,
-                held,
-                Sample {
-                    used: held,
-                    budget: 0
-                }
+    fn cpu_final_render_preserves_loaded_meshes_and_upload_count() {
+        use crate::render_ui::{RenderOverrides, tests as render_tests};
+        const MIB: u64 = 1 << 20;
+        let (mut app, ctx, folder) = render_tests::app("cpu-render-residency");
+        app.force_resident = true;
+        app.viewport_gpu =
+            crate::performance_tests::headless_gpu().map(crate::gpu::ViewportGpu::new);
+        app.render_preferences.render_device = crate::render_preferences::RenderDevice::Cpu;
+        let mesh = app.editor.scene.active().unwrap().mesh.clone();
+        let boxed = app.editor.scene.active().unwrap().id;
+        for _ in 0..5 {
+            app.editor.scene.new_mesh().unwrap();
+            app.editor.scene.active_mut().unwrap().mesh = mesh.clone();
+        }
+        let frame = |app: &mut Operandi| {
+            // Replay the driver's samples below, independently of the test adapter.
+            app.viewport_preferences.limit_card_memory_gb = Some(3);
+            app.gpu_memory.cap_gb = Some(3);
+            app.gpu_memory.asked = Some(Instant::now());
+            draw(app, &ctx, vec2(1000., 700.), vec![]);
+        };
+        app.gpu_memory.stand_ins.insert(boxed);
+        frame(&mut app);
+        let resident: Vec<_> = app
+            .item_triangles()
+            .into_iter()
+            .filter(|i| i.1 > 0 && i.2)
+            .map(|i| (i.0, app.resident_cache.geometry(i.0).unwrap()))
+            .collect();
+        assert_eq!(resident.len(), 5);
+        let counters = |app: &Operandi| {
+            app.viewport_gpu
+                .as_ref()
+                .map(|g| (g.held_bytes(), g.uploaded_bytes()))
+        };
+        let before = counters(&app);
+        let reading = |used| Sample {
+            used: used * MIB,
+            budget: 3 * GIB,
+        };
+        app.gpu_memory.own = Some(1670 * MIB);
+        app.gpu_memory.last = Some(reading(2355));
+        // The one part that was already boxed cannot fit in the spare room.
+        app.gpu_memory.prices.insert(boxed, (mesh.cache_id(), GIB));
+        app.render.overrides = Some(RenderOverrides {
+            samples: Some(100),
+            size: Some([16, 16]),
+            path: Some(folder.join("cpu.png")),
+            ..Default::default()
+        });
+        app.start_render(&ctx);
+        assert!(app.render.busy() && !app.render.may_be_using_card());
+        let check_frame = |app: &mut Operandi, used| {
+            app.sync_render_card();
+            let items = app.item_triangles();
+            let keep = app.edited_for_memory().into_iter().collect();
+            let render = RenderBudget::current(&app.render);
+            app.gpu_memory
+                .plan_reading(reading(used), &items, &keep, render, Instant::now());
+            frame(app);
+            assert_eq!(app.gpu_memory.stand_ins, BTreeSet::from([boxed]));
+            assert_eq!(counters(app), before);
+        };
+        // Also exercise a transient above the ordinary eviction mark.
+        for used in [2355, 2048, 2750, 2048] {
+            check_frame(&mut app, used);
+        }
+        app.render.control().unwrap().finish();
+        render_tests::wait(&mut app, &ctx);
+        check_frame(&mut app, 2048);
+        assert!(!app.gpu_memory.frozen && !app.render.busy());
+        assert_eq!(app.gpu_memory.stand_ins, BTreeSet::from([boxed]));
+        assert_eq!(counters(&app), before);
+        for (id, geometry) in resident {
+            assert!(std::sync::Arc::ptr_eq(
+                &geometry,
+                &app.resident_cache.geometry(id).unwrap()
             ));
         }
+        let _ = std::fs::remove_dir_all(folder);
+    }
+
+    /// The RX 6800 XT report. Model the driver heaps and list sizes so this
+    /// exercises F9 and the budget watch even without a test GPU.
+    #[test]
+    fn render_start_keeps_all_1856_meshes_with_room_on_an_8_gib_card() {
+        use crate::render_preferences::RenderDevice;
+        use crate::render_ui::{RenderOverrides, tests as render_tests};
+        use operandi_cycles::RenderControl;
+        const MIB: u64 = 1 << 20;
+        const HELD: u64 = 2421 * MIB;
+        let reading = |used| {
+            let heap = Heap {
+                on_card: true,
+                used,
+                budget: 16 * GIB,
+            };
+            capped(card_sample(&[heap], true).unwrap(), None, 8)
+        };
+        let before = reading(47 * GIB / 10);
+        let headroom = (HIGH * before.budget as f64) as u64 - before.used;
+        let (mut app, ctx, folder) = render_tests::app("render-start-8gib");
+        app.force_resident = true;
+        let mesh = app.editor.scene.active().unwrap().mesh.clone();
+        for index in 1..1856 {
+            app.editor
+                .scene
+                .new_mesh_named(Some(format!("Part {index}")))
+                .unwrap();
+            app.editor.scene.active_mut().unwrap().mesh = mesh.clone();
+        }
+        app.viewport_preferences.limit_card_memory_gb = Some(8);
+        draw(&mut app, &ctx, vec2(1000., 700.), vec![]);
+        let meshes: Vec<_> = app
+            .item_triangles()
+            .into_iter()
+            .filter(|i| i.1 > 0)
+            .map(|(id, _, built)| {
+                assert!(built);
+                (id, app.resident_cache.geometry(id).unwrap())
+            })
+            .collect();
+        assert_eq!(meshes.len(), 1856);
+        for (case, device, name, shared, peak) in [
+            ("cpu", RenderDevice::Cpu, None, false, 0),
+            (
+                "unknown",
+                RenderDevice::Automatic,
+                Some("Unknown AMD device"),
+                false,
+                8 * GIB,
+            ),
+            (
+                "gpu",
+                RenderDevice::GraphicsCard,
+                Some("AMD Radeon RX 6800 XT"),
+                true,
+                headroom,
+            ),
+        ] {
+            app.render_preferences.render_device = device;
+            app.gpu_memory.own = Some(HELD);
+            let start = Instant::now();
+            let check = |app: &mut Operandi, sample, now| {
+                let render = RenderBudget::current(&app.render);
+                let items = app.item_triangles();
+                app.gpu_memory
+                    .plan_reading(sample, &items, &BTreeSet::new(), render, now);
+                draw(app, &ctx, vec2(1000., 700.), vec![]);
+                for (id, original) in &meshes {
+                    assert!(std::sync::Arc::ptr_eq(
+                        original,
+                        &app.resident_cache.geometry(*id).unwrap()
+                    ));
+                }
+                assert!(
+                    app.gpu_memory.stand_ins.is_empty(),
+                    "{case}: mesh was boxed"
+                );
+                assert!(!app.gpu_memory.frozen, "{case}: viewport paused");
+                assert_eq!(app.gpu_memory.own, Some(HELD));
+            };
+            check(&mut app, before, start);
+            app.render.overrides = Some(RenderOverrides {
+                samples: Some(100),
+                size: Some([16, 16]),
+                path: Some(folder.join("frame.png")),
+                ..Default::default()
+            });
+            app.render_key();
+            assert!(app.render.busy() && app.render.open);
+            app.sync_render_card(); // device has not reported yet
+            check(&mut app, before, start + EVERY);
+
+            // Deliver the blocking worker notification. Only its physical adapter
+            // match is supplied here in place of querying the host test adapter.
+            let control = RenderControl::default();
+            let (tx, rx) = std::sync::mpsc::channel();
+            control.set_card_watch(Some(tx));
+            std::thread::scope(|scope| {
+                scope.spawn(|| control.report_render_device(name, case, 0, peak));
+                let request = rx.recv_timeout(Duration::from_secs(5)).unwrap();
+                app.render_device_ready(&request, shared);
+            });
+            check(&mut app, before, start + EVERY * 2);
+            app.render.control().unwrap().finish();
+            render_tests::wait(&mut app, &ctx);
+            app.sync_render_card();
+            assert!(app.render.last.as_ref().unwrap().is_ok());
+            check(&mut app, reading(55 * GIB / 10), start + SETTLE);
+        }
+        let _ = std::fs::remove_dir_all(folder);
+    }
+
+    #[test]
+    fn gpu_render_releases_only_the_peak_that_exceeds_headroom() {
+        const MIB: u64 = 1 << 20;
+        const LIST: u64 = 32 * MIB;
+        let reading = Sample {
+            used: 2355 * MIB,
+            budget: 3 * GIB,
+        };
+        let headroom = (HIGH * reading.budget as f64) as u64 - reading.used;
+        let peak = headroom + 2 * LIST;
+        let mut app = box_app();
+        app.gpu_memory.stand_ins.insert(8);
+        let mut resident: BTreeSet<_> = (1..8).collect();
+        let mut reserve = |app: &mut Operandi, peak| {
+            app.gpu_memory.release_for_render(
+                resident.iter().copied().collect(),
+                render_shortfall(peak, reading, true),
+                |id| {
+                    assert!(resident.remove(&id));
+                    LIST
+                },
+            );
+        };
+        reserve(&mut app, headroom);
+        assert_eq!(app.gpu_memory.stand_ins, BTreeSet::from([8]));
+        reserve(&mut app, peak);
+        assert_eq!(app.gpu_memory.stand_ins, BTreeSet::from([1, 2, 8]));
+        assert_eq!(resident, (3..8).collect());
+        app.resume_render_views();
+        assert_eq!(app.gpu_memory.stand_ins, BTreeSet::from([1, 2, 8]));
+        assert_eq!(
+            render_shortfall(peak, reading, false),
+            0,
+            "no second reservation"
+        );
+        assert_eq!(
+            render_shortfall(
+                peak,
+                Sample {
+                    used: u64::MAX,
+                    ..reading
+                },
+                true
+            ),
+            peak
+        );
+        assert_eq!(
+            render_shortfall(
+                peak,
+                Sample {
+                    budget: 0,
+                    ..reading
+                },
+                true
+            ),
+            0
+        );
     }
 
     #[test]
@@ -223,10 +521,13 @@ mod tests {
             .map(|h| h.2)
             .unwrap_or(app.viewport_rect.center());
         let end = start + vec2(40., 30.);
-        app.pause_render_views(Sample {
-            used: 11 * GIB,
-            budget: 12 * GIB,
-        });
+        app.pause_render_views(
+            Sample {
+                used: 11 * GIB,
+                budget: 12 * GIB,
+            },
+            GIB,
+        );
         let drag = |app: &mut Operandi, mods| {
             draw(
                 app,
@@ -282,7 +583,7 @@ mod tests {
     }
 
     #[test]
-    fn freeze_copies_each_view_and_releases_the_mesh_buffers() {
+    fn freeze_keeps_each_view_and_releases_only_the_requested_mesh_bytes() {
         let Some(state) = crate::performance_tests::headless_gpu() else {
             println!("freeze texture and held-byte measurement skipped: no graphics adapter");
             return;
@@ -291,6 +592,10 @@ mod tests {
         app.viewport_gpu = Some(crate::gpu::ViewportGpu::new(state));
         app.editor.scene.active_mut().unwrap().mesh =
             crate::graphics::shared_geometry_tests::wavy_grid(64).into();
+        let donor = app.editor.scene.active().unwrap().id;
+        app.editor.scene.new_mesh().unwrap();
+        app.editor.scene.active_mut().unwrap().mesh =
+            crate::graphics::shared_geometry_tests::wavy_grid(16).into();
         let ctx = Context::default();
         let frame = |app: &mut Operandi| draw(app, &ctx, vec2(1100., 750.), vec![]);
         frame(&mut app);
@@ -301,17 +606,24 @@ mod tests {
         let before = gpu.read_views();
         assert_eq!(before.len(), 2);
         let held = gpu.held_bytes();
-        assert!(held > 0);
-        let now = Instant::now();
-        app.pause_render_views(Sample {
-            used: 11 * GIB,
-            budget: 12 * GIB,
-        });
-        let time = now.elapsed();
+        let released = gpu.mesh_bytes(donor).unwrap();
+        assert!(held > released);
+        let uploaded = gpu.uploaded_bytes();
+        let reading = Sample {
+            used: 2 * GIB,
+            budget: 3 * GIB,
+        };
+        let headroom = (HIGH * reading.budget as f64) as u64 - reading.used;
+        app.pause_render_views(
+            reading,
+            render_shortfall(headroom + released, reading, true),
+        );
         app.camera.yaw += 0.8;
         frame(&mut app);
         let gpu = app.viewport_gpu.as_ref().unwrap();
-        assert_eq!(gpu.held_bytes(), 0);
+        assert_eq!(gpu.held_bytes(), held - released);
+        assert_eq!(gpu.uploaded_bytes(), uploaded);
+        assert_eq!(app.gpu_memory.stand_ins, BTreeSet::from([donor]));
         assert_eq!(gpu.read_views(), before);
         app.resume_render_views();
         // The first resumed draw can still contain stand-ins while the
@@ -319,7 +631,13 @@ mod tests {
         let deadline = Instant::now() + Duration::from_secs(12);
         loop {
             frame(&mut app);
-            if app.viewport_gpu.as_ref().unwrap().held_bytes() > 0 {
+            if app
+                .viewport_gpu
+                .as_ref()
+                .unwrap()
+                .mesh_bytes(donor)
+                .is_some()
+            {
                 break;
             }
             assert!(
@@ -331,11 +649,6 @@ mod tests {
         let gpu = app.viewport_gpu.as_ref().unwrap();
         assert!(gpu.held_bytes() > 0);
         assert_ne!(gpu.read_views(), before);
-        println!(
-            "generated 4096 quads, 2 views, 12 GiB budget: {held} mesh bytes -> 0 -> {}, freeze {:?}",
-            gpu.held_bytes(),
-            time
-        );
     }
 
     #[test]
@@ -345,7 +658,10 @@ mod tests {
             used: GIB / 4,
             budget: 3 * GIB,
         };
-        app.pause_render_views(sample);
+        app.gpu_memory
+            .stand_ins
+            .insert(app.editor.scene.active().unwrap().id);
+        app.pause_render_views(sample, GIB);
         app.resume_render_views();
         let items = app.item_triangles();
         let watch = &mut app.gpu_memory;
@@ -408,7 +724,7 @@ mod tests {
         }
         app.gpu_memory.own = Some(full);
         app.gpu_memory
-            .plan_reading(before, &items, &keep, false, start);
+            .plan_reading(before, &items, &keep, RenderBudget::Idle, start);
         assert!(app.gpu_memory.stand_ins.is_empty());
         app.render.overrides = Some(RenderOverrides {
             size: Some([16, 16]),
@@ -418,12 +734,18 @@ mod tests {
         });
         app.start_render(&ctx);
         assert!(app.render.busy() && app.render.open);
-        app.render.shared_card_peak = Some(0); // same device, live pressure triggers the freeze
+        app.render.shared_card_peak = Some(full); // same device, live pressure triggers the freeze
         let during = reading(3500 * MIB);
         app.gpu_memory.last = Some(during);
         app.sync_render_card();
         assert!(app.gpu_memory.frozen);
-        assert_eq!(app.gpu_memory.own, Some(0));
+        // Supply the measured list releases for this driver-only replay.
+        app.gpu_memory.release_for_render(
+            items.iter().map(|i| i.0).collect(),
+            render_shortfall(full, during, false),
+            |_| LIST,
+        );
+        app.gpu_memory.own = Some(full - app.gpu_memory.stand_ins.len() as u64 * LIST);
         app.render.control().unwrap().finish();
         render_tests::wait(&mut app, &ctx);
         app.sync_render_card();
@@ -432,6 +754,7 @@ mod tests {
         assert!(!app.gpu_memory.frozen);
         let held_bytes = |watch: &MemoryWatch| (COUNT - watch.stand_ins.len()) as u64 * LIST;
         let mut frame = |app: &mut Operandi, used, tick| {
+            let render = RenderBudget::current(&app.render);
             let watch = &mut app.gpu_memory;
             for item in &mut items {
                 item.2 = !watch.stand_ins.contains(&item.0);
@@ -440,18 +763,12 @@ mod tests {
                 }
             }
             watch.own = Some(held_bytes(watch));
-            watch.plan_reading(
-                reading(used),
-                &items,
-                &keep,
-                app.render.may_be_using_card(),
-                start + EVERY * tick,
-            );
+            watch.plan_reading(reading(used), &items, &keep, render, start + EVERY * tick);
         };
         // The first returns fit. Remaining render/view allocations then
-        // leave the driver at the reported 2.5 GiB for a long time.
+        // leave the driver at 2.8 GiB (above the return mark) for a long time.
         for tick in 1..=16 {
-            let used = 2048 * MIB + held_bytes(&app.gpu_memory);
+            let used = 2400 * MIB + held_bytes(&app.gpu_memory);
             frame(&mut app, used, tick);
         }
         let initial = app.gpu_memory.stand_ins.clone();
@@ -468,14 +785,14 @@ mod tests {
         }
         let initial_held = held_bytes(&app.gpu_memory);
         for tick in 17..=216 {
-            frame(&mut app, 2560 * MIB, tick);
+            frame(&mut app, 2880 * MIB, tick);
             assert_eq!(
                 app.gpu_memory.stand_ins, initial,
                 "flat reading at tick {tick}"
             );
         }
         println!(
-            "generated {total_triangles} triangles; 3072 MiB limit; before {} MiB, frozen {} MiB, result open 2560 MiB for 200 readings; boxes {} -> {}, held {} -> {} MiB",
+            "generated {total_triangles} triangles; 3072 MiB limit; before {} MiB, frozen {} MiB, result open 2880 MiB for 200 readings; boxes {} -> {}, held {} -> {} MiB",
             before.used / MIB,
             during.used / MIB,
             initial.len(),
@@ -488,7 +805,7 @@ mod tests {
         for tick in 217..=416 {
             // The driver keeps the result pages for another four samples.
             if tick < 221 {
-                frame(&mut app, 2560 * MIB, tick);
+                frame(&mut app, 2880 * MIB, tick);
                 assert_eq!(app.gpu_memory.stand_ins, initial);
                 continue;
             }

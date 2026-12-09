@@ -64,8 +64,7 @@ fn item_layer() -> ([u8; 4], Vec<u8>) {
 /// LAYR. For formats 2.x/3.x, settings after the item id that the format
 /// 4.x profile doesn't allow (subdivision level, curve angle, tail length);
 /// for 4.x, the observed profile.
-fn layer(body: &mut Vec<u8>, name: &str, owner: u32, major: u32) {
-    let v4 = major == 4;
+fn layer(name: &str, owner: u32, major: u32) -> Vec<u8> {
     let mut d = Vec::new();
     u16(&mut d, 0);
     u16(&mut d, 0);
@@ -74,7 +73,7 @@ fn layer(body: &mut Vec<u8>, name: &str, owner: u32, major: u32) {
     }
     text(&mut d, name);
     u16(&mut d, 0xffff);
-    if v4 {
+    if major >= 4 {
         d.extend_from_slice(&[0x40, 0, 0, 0, 0x3d, 0xb2, 0xb8, 0xc2]);
     } else {
         f32(&mut d, 3.);
@@ -84,12 +83,12 @@ fn layer(body: &mut Vec<u8>, name: &str, owner: u32, major: u32) {
         f32(&mut d, v);
     }
     u32(&mut d, owner);
-    if v4 {
-        d.extend_from_slice(&[0, 0x10, 0, 0, 0, 0, 0, 0, 0, 1, 0, 2, 0, 2, 0, 2, 0, 1]);
-    } else {
-        d.extend_from_slice(&[0, 7, 0, 0, 0, 1]);
-    }
-    chunk(body, b"LAYR", &d);
+    d.extend_from_slice(match major {
+        4 => &[0, 0x10, 0, 0, 0, 0, 0, 0, 0, 1, 0, 2, 0, 2, 0, 2, 0, 1],
+        2 | 3 => &[0, 7, 0, 0, 0, 1],
+        _ => &[0; 8],
+    });
+    d
 }
 fn points(body: &mut Vec<u8>, p: &[[f32; 3]]) {
     let mut d = Vec::new();
@@ -206,7 +205,7 @@ fn file(o: &Options) -> Vec<u8> {
     chunk(&mut body, b"ACTN", &d);
     // The mesh's layer: a two-point line first, then the quad, so the
     // quad's tags and corner UV count it as stored polygon 1.
-    layer(&mut body, "CrateLayer", 5, o.major);
+    chunk(&mut body, b"LAYR", &layer("CrateLayer", 5, o.major));
     points(
         &mut body,
         &[[0., 0., 0.], [1., 0., 0.], [1., 1., 0.], [0., 1., 0.]],
@@ -239,7 +238,7 @@ fn file(o: &Options) -> Vec<u8> {
     f32(&mut d, 0.75);
     chunk(&mut body, b"VMAD", &d);
     // A layer with no mesh item: a mesh of its own in a preset.
-    layer(&mut body, "Loose", 0xffff_ffff, o.major);
+    chunk(&mut body, b"LAYR", &layer("Loose", 0xffff_ffff, o.major));
     points(&mut body, &[[0., 0., 0.], [1., 0., 0.], [0., 0., 1.]]);
     polygons(&mut body, &[&[0, 1, 2]]);
     let mut out = b"FORM".to_vec();
@@ -273,6 +272,90 @@ fn parse(bytes: &[u8]) -> lxo::Result<lxo::Candidate> {
 
 fn note(report: &lxo::Report, text: &str) -> bool {
     report.omissions.keys().any(|k| k.contains(text))
+}
+
+fn sculpt_scene(major: u32, edit_layer: impl FnOnce(&mut Vec<u8>)) -> Vec<u8> {
+    let mut body = Vec::new();
+    let mut version = Vec::new();
+    u32(&mut version, major);
+    u32(&mut version, 0);
+    text(&mut version, "Synthetic");
+    chunk(&mut body, b"VRSN", &version);
+    chunk(&mut body, b"TAGS", b"Wood\0\0");
+
+    let mut layer = layer("Sculpt", 5, major);
+    edit_layer(&mut layer);
+    chunk(&mut body, b"LAYR", &layer);
+    points(
+        &mut body,
+        &[[0., 0., 0.], [1., 0., 0.], [1., 1., 0.], [0., 1., 0.]],
+    );
+    polygons(&mut body, &[&[0, 1, 2, 3]]);
+    chunk(&mut body, b"PTAG", b"MATR\0\0\0\0");
+    let mut uv = b"TXUV".to_vec();
+    u16(&mut uv, 2);
+    text(&mut uv, "Texture");
+    u16(&mut uv, 0);
+    f32(&mut uv, 0.25);
+    f32(&mut uv, 0.75);
+    chunk(&mut body, b"VMAP", &uv);
+    item(&mut body, "mesh", "Sculpt", 5, &[item_layer()]);
+    let mut pos = Vec::new();
+    text(&mut pos, "pos");
+    u16(&mut pos, 2);
+    u16(&mut pos, 1);
+    text(&mut pos, "X");
+    f32(&mut pos, 2.);
+    item(
+        &mut body,
+        "translation",
+        "",
+        9,
+        &[(*b"CHNV", pos), link("xfrmCore", 5, 2)],
+    );
+    let mut out = b"FORM".to_vec();
+    u32(&mut out, body.len() as u32 + 4);
+    out.extend_from_slice(b"LXOB");
+    out.extend(body);
+    out
+}
+
+fn pad_sculpt_tail(layer: &mut Vec<u8>) {
+    layer.resize(layer.len() + 64 * 1024, 0xa5);
+}
+
+#[test]
+fn sculpt_layer_imports_its_base_mesh_with_a_warning() {
+    let warning = "Sculpt: sculpt/multiresolution levels not imported (base mesh only)";
+    for major in [3, 4, 16] {
+        let ordinary = parse(&sculpt_scene(major, |_| {})).unwrap();
+        assert!(!ordinary.report.summary().contains(warning));
+
+        let sculpt = parse(&sculpt_scene(major, pad_sculpt_tail))
+            .and_then(lxo::Candidate::strict)
+            .unwrap_or_else(|e| panic!("format {major}: {e}"));
+        assert_eq!(sculpt.scene.items.len(), 1);
+        let item = &sculpt.scene.items[0];
+        assert_eq!((item.mesh.vertices.len(), item.mesh.faces.len()), (4, 1));
+        assert_eq!(item.mesh, ordinary.scene.items[0].mesh);
+        assert_eq!(item.mesh.faces[0].material_label.as_deref(), Some("Wood"));
+        assert!(item.mesh.uv_maps.contains_key("Texture"));
+        assert_eq!(item.transform.translation, glam::DVec3::new(2., 0., 0.));
+        assert!(sculpt.report.summary().contains(warning));
+    }
+}
+
+#[test]
+fn sculpt_layer_still_rejects_an_unsupported_legacy_matrix() {
+    let bytes = sculpt_scene(4, |layer| {
+        // Index, flags and pivot (16 bytes), name, parent and two floats.
+        let matrix = 16 + b"Sculpt\0\0".len() + 10;
+        layer[matrix..matrix + 4].copy_from_slice(&2f32.to_be_bytes());
+        pad_sculpt_tail(layer);
+    });
+    let e = parse(&bytes).unwrap_err();
+    assert_eq!(e.category, "unsupported_modeling_group");
+    assert!(e.detail.contains("unsupported layer settings profile"));
 }
 
 #[test]

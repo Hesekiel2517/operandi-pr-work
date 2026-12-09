@@ -24,6 +24,10 @@ impl Editor {
     pub fn swap_document_state(&mut self, other: &mut Editor) {
         let (a, b) = (self, other);
         swap(&mut a.scene, &mut b.scene);
+        if a.scene.tool_curve_stack.is_some() || b.scene.tool_curve_stack.is_some() {
+            a.clear_tool_curves();
+            a.restore_tool_curves();
+        }
         swap(&mut a.history.undo, &mut b.history.undo);
         swap(&mut a.history.redo, &mut b.history.redo);
         swap(&mut a.history.history_serial, &mut b.history.history_serial);

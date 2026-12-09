@@ -221,7 +221,20 @@ impl Scene {
         if parent.determinant().abs() < 1e-12 {
             return Err("The parent's transform can't be inverted".into());
         }
-        let mut local = parent.inverse() * world;
+        self.set_local_transform(id, parent.inverse() * world, include_pivot)
+    }
+
+    /// Give item `id` the local matrix `local` (its parent's space → its
+    /// own) by solving its transform channels, rotation kept in its own
+    /// rotation order and a lean put into its shear (item_shear.rs). With
+    /// `include_pivot`, `local` is the matrix [`Scene::local_matrix`]
+    /// gives, rig pivot included. Doesn't check locks.
+    pub(crate) fn set_local_transform(
+        &mut self,
+        id: u64,
+        mut local: DMat4,
+        include_pivot: bool,
+    ) -> Result<()> {
         if include_pivot {
             let (offset, axes) = self.item_pivot_offset(id);
             if offset != DVec3::ZERO || axes != glam::DMat3::IDENTITY {

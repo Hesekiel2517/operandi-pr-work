@@ -3,13 +3,14 @@
 //! ownership survive source replacement; triangulation never enters topology.
 use crate::{Mesh, Result};
 use glam::DVec3;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// Per-operation allocation guards, not reference-product limits. Existing mesh
 /// limits still apply. Bounds are checked before allocating generated geometry.
 const GENERATED_VERTICES: usize = 1_000_000;
 const GENERATED_FACES: usize = 1_000_000;
-const SELECTED_CORNERS: usize = 100_000;
+/// Marks a polygon outside every region in `polygon_regions_with`.
+const NO_REGION: u32 = u32::MAX;
 
 #[derive(Clone, Copy)]
 pub enum PolygonEdit {
@@ -67,19 +68,14 @@ impl Mesh {
         if selection.len() != selected.len() {
             return Err("Duplicate selected polygon".into());
         }
-        let mut corners = 0usize;
-        let mut edges: BTreeMap<(u32, u32), Vec<(usize, usize)>> = BTreeMap::new();
+        // Looked up by key only (the regions below don't depend on the
+        // order the edges are walked in), so a hash map does.
+        let mut edges: HashMap<(u32, u32), Vec<(usize, usize)>> = HashMap::new();
         for &fi in selected {
             let f = self
                 .faces
                 .get(fi as usize)
                 .ok_or("Invalid selected polygon")?;
-            corners = corners
-                .checked_add(f.vertices.len())
-                .ok_or("Corner budget")?;
-            if corners > SELECTED_CORNERS {
-                return Err("Selected region exceeds 100,000-corner operation budget".into());
-            }
             self.surface_triangles(fi as usize)
                 .map_err(|e| format!("Polygon {fi}: {e}"))?;
             for (ci, &a) in f.vertices.iter().enumerate() {
@@ -90,38 +86,47 @@ impl Mesh {
                     .push((fi as usize, ci));
             }
         }
-        let mut adjacency: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
-        for uses in edges.values() {
+        // Only grouped regions grow across shared edges.
+        let mut adjacency: HashMap<usize, Vec<usize>> = HashMap::new();
+        for uses in edges.values().filter(|_| grouped) {
             if uses.len() == 2 {
                 adjacency.entry(uses[0].0).or_default().push(uses[1].0);
                 adjacency.entry(uses[1].0).or_default().push(uses[0].0);
             }
         }
-        let mut visited = BTreeSet::new();
-        let mut regions = Vec::new();
-        let mut region_vertices: BTreeSet<u32> = BTreeSet::new();
+        // Which region each selected polygon is in, numbered in the order
+        // the selection first reaches them. One pass over the selection
+        // then lists every region's polygons in the selection's order
+        // (a walk of the whole selection per region is quadratic when
+        // each polygon is its own region).
+        let mut region_of: Vec<u32> = vec![NO_REGION; self.faces.len()];
+        let mut count = 0u32;
         for &start in selected {
-            if !visited.insert(start as usize) {
+            if region_of[start as usize] != NO_REGION {
                 continue;
             }
-            let mut members = BTreeSet::from([start as usize]);
+            region_of[start as usize] = count;
             let mut stack = vec![start as usize];
             if grouped {
                 while let Some(f) = stack.pop() {
                     for &next in adjacency.get(&f).into_iter().flatten() {
-                        if visited.insert(next) {
-                            members.insert(next);
+                        if region_of[next] == NO_REGION {
+                            region_of[next] = count;
                             stack.push(next);
                         }
                     }
                 }
             }
-            // Keep the ordered source selection, independently of graph traversal.
-            let faces: Vec<_> = selected
-                .iter()
-                .map(|&f| f as usize)
-                .filter(|f| members.contains(f))
-                .collect();
+            count += 1;
+        }
+        let mut region_faces: Vec<Vec<usize>> = vec![Vec::new(); count as usize];
+        for &f in selected {
+            region_faces[region_of[f as usize] as usize].push(f as usize);
+        }
+        let mut regions = Vec::new();
+        let mut region_vertices: BTreeSet<u32> = BTreeSet::new();
+        for (region, faces) in region_faces.into_iter().enumerate() {
+            let in_region = |f: &usize| region_of[*f] == region as u32;
             let vertices: BTreeSet<_> = faces
                 .iter()
                 .flat_map(|&f| self.faces[f].vertices.iter().copied())
@@ -141,7 +146,7 @@ impl Mesh {
                     let b = f.vertices[(ci + 1) % f.vertices.len()];
                     if edges[&(a.min(b), a.max(b))]
                         .iter()
-                        .filter(|(f, _)| members.contains(f))
+                        .filter(|(f, _)| in_region(f))
                         .count()
                         == 1
                     {
@@ -533,5 +538,114 @@ impl Mesh {
         }
         out.validate()?;
         Ok(out)
+    }
+}
+
+#[cfg(test)]
+mod region_order_tests {
+    use super::*;
+    use crate::Face;
+
+    /// A flat `n` x `n` grid of quads.
+    fn grid(n: u32) -> Mesh {
+        let mut mesh = Mesh::default();
+        for j in 0..=n {
+            for i in 0..=n {
+                mesh.vertices.push(DVec3::new(i as f64, 0., j as f64));
+            }
+        }
+        for j in 0..n {
+            for i in 0..n {
+                let a = j * (n + 1) + i;
+                mesh.faces.push(Face {
+                    vertices: vec![a, a + n + 1, a + n + 2, a + 1],
+                    uv: None,
+                    material: String::new(),
+                    smooth: false,
+                    part: None,
+                    material_label: None,
+                });
+            }
+        }
+        mesh
+    }
+
+    /// The regions the plain way: grow each from the first polygon of the
+    /// selection not yet taken, across edges shared with other selected
+    /// polygons, then list its polygons in the selection's order.
+    fn plain(mesh: &Mesh, selected: &[u32], grouped: bool) -> Vec<Vec<usize>> {
+        let shares_edge = |a: u32, b: u32| {
+            let (a, b) = (
+                &mesh.faces[a as usize].vertices,
+                &mesh.faces[b as usize].vertices,
+            );
+            a.iter().filter(|v| b.contains(v)).count() == 2
+        };
+        let mut taken: Vec<u32> = Vec::new();
+        let mut regions = Vec::new();
+        for &start in selected {
+            if taken.contains(&start) {
+                continue;
+            }
+            let mut members = vec![start];
+            let mut next = 0;
+            while grouped && next < members.len() {
+                let f = members[next];
+                next += 1;
+                for &g in selected {
+                    if !members.contains(&g) && shares_edge(f, g) {
+                        members.push(g);
+                    }
+                }
+            }
+            taken.extend(&members);
+            regions.push(
+                selected
+                    .iter()
+                    .filter(|f| members.contains(f))
+                    .map(|&f| f as usize)
+                    .collect(),
+            );
+        }
+        regions
+    }
+
+    #[test]
+    fn regions_keep_the_selection_order() {
+        let mesh = grid(6);
+        // Two islands and a lone polygon, picked out of order; an L that
+        // touches itself only at a corner; everything, backwards.
+        let selections: [Vec<u32>; 4] = [
+            vec![14, 0, 35, 1, 7, 8, 13, 34],
+            vec![21, 3, 9, 15, 20],
+            vec![5, 10],
+            (0..36).rev().collect(),
+        ];
+        for selected in &selections {
+            for grouped in [false, true] {
+                let faces: Vec<Vec<usize>> = mesh
+                    .polygon_regions_allowing_closed(selected, grouped)
+                    .unwrap()
+                    .into_iter()
+                    .map(|r| r.faces)
+                    .collect();
+                assert_eq!(
+                    faces,
+                    plain(&mesh, selected, grouped),
+                    "{selected:?} {grouped}"
+                );
+            }
+        }
+    }
+    /// The old fixed budget refused more than 100,000 selected corners
+    /// (25,000 quads); the selection's size is no reason to refuse.
+    #[test]
+    fn a_selection_past_the_old_corner_budget_is_taken() {
+        let side = 160;
+        let mesh = grid(side);
+        let selected: Vec<u32> = (0..side * side).collect();
+        let regions = mesh.polygon_regions(&selected, false).unwrap();
+        assert_eq!(regions.len(), selected.len());
+        assert_eq!(mesh.polygon_regions(&selected, true).unwrap().len(), 1);
     }
 }

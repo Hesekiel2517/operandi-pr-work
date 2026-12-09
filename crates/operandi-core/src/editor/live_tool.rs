@@ -502,6 +502,7 @@ impl Editor {
         }
         let mut staged = self.clone();
         staged.dispatch(Command::Drop)?;
+        staged.remember_tool_curves();
         if let Err(e) = crate::persistence::save(path, &staged.scene) {
             return Err(format!("Save {}: {e}", path.display()));
         }

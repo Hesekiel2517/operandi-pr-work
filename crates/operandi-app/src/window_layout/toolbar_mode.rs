@@ -1401,9 +1401,14 @@ impl Operandi {
         &mut self,
         ui: &mut Ui,
         categories: &toolbox::CategoryTabs,
-        strip: Rect,
+        mut strip: Rect,
         column: Rect,
     ) {
+        if self.toolbar_mode() == ToolbarMode::Compact {
+            // TMB-08: leave room beside the viewport header above the tabs.
+            strip.min.y =
+                (strip.top() + crate::viewport_buttons::HEADER_HEIGHT).min(strip.bottom());
+        }
         self.toolbar.strip_rect = Some(strip);
         let tabs = tabs_of(strip);
         let mut child = ui.new_child(UiBuilder::new().id_salt("toolbox-tab-strip").max_rect(tabs));

@@ -145,23 +145,14 @@ the switch on.
   renders help(operandi) and runs the lines above. `scripts/bundle-dev.sh`
   runs the link check every time and the live one with
   `OPERANDI_PYTHON_CHECK=1`.
-- Cloud CI's "macOS + Python" job (`.github/workflows/ci.yml`) runs
-  clippy and every test with Python on, with the bundled CPython from
-  `scripts/fetch-python.sh`. (Until 2026-11-29 the Mac merge check ran
-  them; it now runs only what needs the Mac.)
-
-Not done yet:
-
-- **Releases** (`scripts/release-macos.sh`): the extension modules
-  (`lib-dynload/*.so`) and libpython need Developer ID signing and
-  hardened-runtime entitlements for notarization; the QA bundle signs them
-  ad hoc.
-- **Windows**: python-build-standalone ships `x86_64-pc-windows-msvc`
-  builds; Operandi's Windows builds are mingw (`x86_64-pc-windows-gnu`),
-  so PyO3 needs a `python3.dll` import library made for mingw (or the
-  abi3 route), and `python313.dll` plus the `Lib` folder go next to
-  `Operandi.exe`.
-- **Linux**: the `x86_64-unknown-linux-gnu` install_only build works the
-  same way; `libpython3.13.so` goes in the AppImage's `lib` (rpath
-  `$ORIGIN/../lib` is already set) and the standard library under
-  `usr/share/operandi/python`, with `home()` taught that place.
+- Cloud CI runs clippy and tests with the pinned CPython on macOS, Linux
+  and Windows.
+- Windows releases and test builds link the x86_64 MSVC import library
+  and ship the Python DLLs, `Lib` and `DLLs` beside `Operandi.exe`.
+- Linux releases and test builds link the x86_64 GNU build and keep
+  libpython and the standard library together under
+  `usr/lib/operandi/python` in the AppImage. The executable finds
+  libpython through a relative rpath.
+- `--check-bundled-python` runs the embedded interpreter headlessly to
+  check the standard library, including native modules, `operandi` help
+  and the bundled `site-packages` path. See [Release builds](RELEASE_BUILDS.md#verify-bundled-python).

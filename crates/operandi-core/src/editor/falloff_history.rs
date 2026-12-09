@@ -47,6 +47,7 @@ impl FalloffState {
         editor.falloff_image = self.image.clone();
         editor.linear_falloff_preset = self.linear;
         editor.radial_falloff_preset = self.radial;
+        editor.remember_tool_curves();
     }
 }
 
@@ -141,6 +142,7 @@ impl Editor {
         if reweight {
             self.reapply_transform_falloff()?;
         }
+        self.remember_tool_curves();
         if started && !self.session.tweak_held {
             self.finish_falloff_edit();
         }

@@ -250,8 +250,8 @@ fn headless_entries_carry_their_arguments() {
     // operandi.physics.smoke.add / source / set / sourceSet / remove /
     // export (stage 9). operandi.physics.constraint.strength (bond
     // strength by falloff, stage 8c). operandi.physics.asleep (Start
-    // Asleep).
-    assert_eq!(crate::command_exec::specs().count(), 538);
+    // Asleep). Falloff Curve adds its setter and query (#28).
+    assert_eq!(crate::command_exec::specs().count(), 540);
 }
 
 #[test]

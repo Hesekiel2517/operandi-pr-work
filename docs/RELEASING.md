@@ -73,7 +73,8 @@ The files are named `Operandi-<version>-macOS.dmg`,
 `Operandi-<version>-Linux-x86_64.AppImage`, and a copy stays in
 `~/Developer/Operandi-Builds/release-<version>/upload`.
 
-All three include Cycles rendering and 3D painting. USD import/export is in
+All three include Cycles rendering, 3D painting and rigid-body physics.
+Physics is on by default since 2026-12-09 (maintainer). USD import/export is in
 the Mac version only for now (it isn't built for Windows or Linux yet).
 `OPERANDI_PAINTING=0` leaves painting out of a build.
 

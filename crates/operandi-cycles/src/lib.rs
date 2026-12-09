@@ -7520,6 +7520,49 @@ mod tests {
         assert!(!worker.join().unwrap().unwrap().used_gpu);
     }
 
+    #[cfg(feature = "cycles")]
+    #[test]
+    fn final_freeze_handoff_cannot_reserve_a_gpu_before_its_kernels_load() {
+        use std::time::{Duration, Instant};
+        let control = std::sync::Arc::new(RenderControl::default());
+        let (tx, rx) = std::sync::mpsc::channel();
+        control.set_card_watch(Some(tx));
+        // Cycles reports its first progress from "Waiting for render to start",
+        // before it has tried any render kernel. Cancel at precisely that point.
+        control.pause();
+        let worker_control = control.clone();
+        let worker = std::thread::spawn(move || {
+            let mut settings = Settings::studio(16, 16, view());
+            settings.samples = 1;
+            settings.denoise = false;
+            render_card::render_final(&[], &settings, None, &worker_control)
+        });
+        let deadline = Instant::now() + Duration::from_secs(30);
+        let mut reservations = Vec::new();
+        while !control.progress().paused && !worker.is_finished() && Instant::now() < deadline {
+            if let Ok(request) = rx.recv_timeout(Duration::from_millis(10))
+                && let Some(gpu) = request.gpu
+            {
+                reservations.push((gpu, request.estimated_peak));
+            }
+        }
+        let paused = control.progress().paused;
+        control.cancel();
+        drop(control);
+        // Also acknowledge any callback racing the cancel.
+        for request in rx {
+            if let Some(gpu) = request.gpu {
+                reservations.push((gpu, request.estimated_peak));
+            }
+        }
+        assert!(worker.join().unwrap().is_err());
+        assert!(paused, "render never reached its first progress callback");
+        assert!(
+            reservations.is_empty(),
+            "premature reservation: {reservations:?}"
+        );
+    }
+
     #[test]
     fn previews_arrive_newest_first_and_only_once() {
         let c = RenderControl::default();

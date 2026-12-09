@@ -40,7 +40,7 @@ draws the Deform tab and falloff handles.
 
 ## Gotchas
 
-- Tool falloff settings are runtime context. Their undo snapshots live
+- Tool falloff settings are runtime context. A stack with Shape Curve is also saved so its keys can be reopened. Their undo snapshots live
   in `editor/falloff_history.rs`. Mesh Stack falloffs are stored with the
   scene and use ordinary scene history.
 

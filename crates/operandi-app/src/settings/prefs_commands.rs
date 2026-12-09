@@ -609,7 +609,7 @@ pub(crate) fn ranges() -> Vec<(&'static str, &'static str, f64, f64)> {
         r!("units", "preferred_bias", 0..=100),
         r!("units", "locked_offset", -1e6..=1e6),
         r!("display", "workplane_opacity", 0..=100),
-        r!("display", "limit_card_memory_gb", 0..=u32::MAX),
+        r!("display", "limit_card_memory_gb", v::CARD_MEMORY_RANGE),
         r!("display", "flatness", v::FLATNESS_RANGE),
         r!("display", "topology_opacity", 0..=100),
         r!("display", "ghost_opacity", 0..=100),
@@ -822,6 +822,8 @@ impl Operandi {
                 self.status = map_text(&key, leaf);
                 return true;
             }
+            // The card cap is a whole-number field even when Auto stores null.
+            let integer = leaf.is_u64() || leaf.is_i64() || key == "display.limit_card_memory_gb";
             // Map units in (percent 0–1, radians; 50% and 30deg too), else
             // JSON (numbers, booleans, lists), else the text itself.
             let tries: Vec<serde_json::Value> = match stored_leaf(&key, value, leaf) {
@@ -834,9 +836,7 @@ impl Operandi {
                     .ok()
                     // "20.0" for a whole-number field is 20.
                     .map(|v| match v.as_f64() {
-                        Some(f) if (leaf.is_u64() || leaf.is_i64()) && f.fract() == 0. => {
-                            serde_json::Value::from(f as i64)
-                        }
+                        Some(f) if integer && f.fract() == 0. => serde_json::Value::from(f as i64),
                         _ => v,
                     })
                     .into_iter()
