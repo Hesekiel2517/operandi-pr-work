@@ -114,3 +114,195 @@ fn an_unparented_item_keeps_its_world_arrows_and_drag() {
     let moved = pivot(&a, quad) - before;
     assert!(moved.distance(DVec3::X * DRAG) < 2e-3, "{moved}");
 }
+
+fn project(a: &Operandi, p: DVec3, r: Rect) -> Pos2 {
+    a.camera.project(p, r).unwrap().0
+}
+
+#[test]
+fn transform_arrow_uses_a_fixed_origin_for_perspective_samples() {
+    let (mut a, quad) = rig();
+    a.activate(Tool::Transform);
+    let r = Rect::from_min_size(Pos2::ZERO, SIZE);
+    let axis = 0;
+    let arrow = a.handle_axis(axis);
+    let before = pivot(&a, quad);
+    let base = a.editor.session.live.as_ref().unwrap().params.clone();
+    // Grab the arrow away from its origin, then sample the same drag at two distances.
+    let grab = before + arrow * 0.5;
+    let start = project(&a, grab, r);
+    for distance in [DRAG, DRAG * 2.] {
+        let end = project(&a, grab + arrow * distance, r);
+        a.update_handle(axis, base.clone(), start, end, Tool::Transform, r);
+        assert!(pivot(&a, quad).distance(before + arrow * distance) < 2e-3);
+    }
+}
+
+#[test]
+fn free_move_stays_at_the_pointer_across_preview_samples() {
+    let (mut a, quad) = rig();
+    let r = Rect::from_min_size(Pos2::ZERO, SIZE);
+    let before = pivot(&a, quad);
+    let start = project(&a, before, r);
+    let base = a.editor.session.live.as_ref().unwrap().params.clone();
+    for offset in [vec2(70., 36.), vec2(-95., 62.)] {
+        let end = start + offset;
+        a.update_handle(
+            viewport::FREE_HANDLE,
+            base.clone(),
+            start,
+            end,
+            Tool::Move,
+            r,
+        );
+        assert!(project(&a, pivot(&a, quad), r).distance(end) < 0.01);
+    }
+}
+
+#[test]
+fn plane_circle_moves_in_its_two_leaning_arrows_across_samples() {
+    use viewport::plane_handles::PLANE_HANDLE_BASE;
+
+    let (mut a, quad) = rig();
+    let r = Rect::from_min_size(Pos2::ZERO, SIZE);
+    let before = pivot(&a, quad);
+    let base = a.editor.session.live.as_ref().unwrap().params.clone();
+    let (x, y) = (a.handle_axis(0), a.handle_axis(1));
+    let normal = x.cross(y).normalize();
+    let grab = before + 0.6 * (x + y);
+    let start = project(&a, grab, r);
+    let id = PLANE_HANDLE_BASE + 2;
+    for shift in [x * 1.4 + y * 0.6, x * 0.3 - y * 0.9] {
+        let end = project(&a, grab + shift, r);
+        a.update_handle(id, base.clone(), start, end, Tool::Move, r);
+        let moved = pivot(&a, quad) - before;
+        assert!(moved.distance(shift) < 2e-3, "{moved} != {shift}");
+        assert!(moved.dot(normal).abs() < 1e-9);
+        assert_eq!(
+            a.editor.session.live.as_ref().unwrap().params.delta.z,
+            base.delta.z
+        );
+    }
+}
+
+fn add_snap_target(a: &mut Operandi, child: u64, target: DVec3) {
+    use crate::snapping::{SnappingPreferences, Targets};
+
+    a.run(Command::Drop);
+    a.run(Command::NewMesh);
+    a.editor.scene.active_mut().unwrap().mesh = operandi_core::Mesh {
+        vertices: vec![target],
+        ..Default::default()
+    }
+    .into();
+    a.run(Command::SelectItems(vec![child]));
+    a.snapping = SnappingPreferences {
+        enabled: true,
+        global: Targets {
+            vertex: true,
+            ..Targets::NONE
+        },
+        ..Default::default()
+    };
+    a.activate(Tool::Move);
+}
+
+#[test]
+fn a_skewed_arrow_snaps_to_the_nearest_point_along_its_line() {
+    let (mut a, quad) = rig();
+    let r = Rect::from_min_size(Pos2::ZERO, SIZE);
+    let origin = pivot(&a, quad);
+    let (x, y) = (a.handle_axis(0), a.handle_axis(1));
+    let target = origin + x * DRAG + y * 0.5;
+    add_snap_target(&mut a, quad, target);
+    let start = project(&a, origin, r);
+    let end = project(&a, target, r);
+    let base = a.editor.session.live.as_ref().unwrap().params.clone();
+    a.update_handle(0, base, start, end, Tool::Move, r);
+    let expected = origin + x * (target - origin).dot(x);
+    assert!(a.snap_marker.is_some());
+    assert!(pivot(&a, quad).distance(expected) < 1e-9);
+}
+
+#[test]
+fn snapping_a_plane_drag_keeps_the_third_position_channel_fixed() {
+    use viewport::plane_handles::PLANE_HANDLE_BASE;
+
+    let (mut a, quad) = rig();
+    let r = Rect::from_min_size(Pos2::ZERO, SIZE);
+    let origin = pivot(&a, quad);
+    let axes = a.editor.handle_channel_axes().unwrap();
+    let normal = axes.x_axis.cross(axes.y_axis).normalize();
+    let in_plane = origin + axes.x_axis * 0.3 + axes.y_axis * 0.2;
+    add_snap_target(&mut a, quad, in_plane + normal * 0.01);
+    let start = project(&a, origin, r);
+    let end = project(&a, in_plane, r);
+    let base = a.editor.session.live.as_ref().unwrap().params.clone();
+    a.update_handle(PLANE_HANDLE_BASE + 2, base, start, end, Tool::Move, r);
+    assert!(a.snap_marker.is_some());
+    assert!(pivot(&a, quad).distance(in_plane) < 1e-9);
+    assert_eq!(a.editor.session.live.as_ref().unwrap().params.delta.z, 0.);
+}
+
+#[test]
+fn scale_keeps_its_square_handles_and_rotate_keeps_its_gimbal() {
+    let (mut a, quad) = rig();
+    a.run(Command::Drop);
+    let parent = a.editor.scene.item(quad).unwrap().parent.unwrap();
+    a.editor.scene.item_mut(parent).unwrap().transform.scale.z *= -1.;
+    let world = a.editor.scene.world_matrix(parent).unwrap();
+    let square = operandi_core::item_pivots::own_axes(world);
+    a.activate(Tool::Scale);
+    assert_eq!(a.editor.handle_channel_axes(), None);
+    assert_eq!(a.editor.handle_frame().unwrap().basis, square);
+    assert!((0..3).all(|axis| a.handle_axis(axis) == square.col(axis)));
+
+    a.activate(Tool::Rotate);
+    let rings = a.editor.item_ring_axes().unwrap();
+    let handedness = a.handle_handedness();
+    a.activate(Tool::Transform);
+    assert!(a.editor.handle_frame().unwrap().basis.determinant() < 0.);
+    assert_eq!(a.editor.item_ring_axes().unwrap(), rings);
+    assert_eq!(a.handle_handedness(), handedness);
+}
+
+#[test]
+fn a_scaled_parent_move_cancels_undoes_redoes_and_reopens() {
+    let (mut a, quad) = rig();
+    let before = pivot(&a, quad);
+    drag_arrow(&mut a, 0);
+    let preview = pivot(&a, quad);
+    assert_ne!(preview, before);
+    a.run(Command::Cancel);
+    assert_eq!(pivot(&a, quad), before);
+
+    a.activate(Tool::Move);
+    drag_arrow(&mut a, 0);
+    a.run(Command::Drop);
+    assert_eq!(pivot(&a, quad), preview);
+    a.run(Command::Undo);
+    assert_eq!(pivot(&a, quad), before);
+    a.run(Command::Redo);
+    assert_eq!(pivot(&a, quad), preview);
+    let bytes = persistence::encode(&a.editor.scene).unwrap();
+    let reopened = persistence::decode(&bytes).unwrap();
+    assert_eq!(reopened.item_pivot(quad).unwrap(), preview);
+}
+
+#[test]
+fn nearly_coplanar_parent_axes_keep_the_finite_legacy_handle() {
+    let (mut a, quad) = rig();
+    a.run(Command::Drop);
+    let parent = a.editor.scene.item(quad).unwrap().parent.unwrap();
+    let outer = a.editor.scene.item(parent).unwrap().parent.unwrap();
+    let root = a.editor.scene.add_group_locator().unwrap();
+    // Stack two valid scales so the turned parent's axes are nearly coplanar.
+    for group in [outer, root] {
+        a.editor.scene.item_mut(group).unwrap().transform.scale.z = 1e-7;
+    }
+    a.editor.scene.set_parent(outer, Some(root), false).unwrap();
+    a.run(Command::SelectItems(vec![quad]));
+    assert!(a.run_ok(Command::Activate(Tool::Move)), "{}", a.status);
+    assert_eq!(a.editor.handle_channel_axes(), None);
+    assert!(a.editor.handle_frame().unwrap().basis.is_finite());
+}

@@ -219,47 +219,47 @@ pub fn handle_frame(
     // (IT-07). Its arrows point along the parent's axes to match;
     // with World arrows a child of a turned parent slid off the arrow
     // while dragged.
-    // #917: along the parent's real axes, not squared up, so under a
-    // parent that leans (uneven scale under a turn) each arrow still
-    // points where its channel moves the item.
-    if let Some(axes) = channel_axes(context, scene, placed)? {
-        frame.basis = DMat3::from_cols(
-            axes.x_axis.normalize(),
-            axes.y_axis.normalize(),
-            axes.z_axis.normalize(),
-        );
+    let several = scene.item_transform_targets().is_some();
+    if item_edit(context, scene, placed, several) == ItemEdit::Channels
+        && let Some(parent) = scene.item(primary).and_then(|item| item.parent)
+    {
+        frame.basis = own_axes(scene.world_matrix(parent)?);
     }
     Ok(frame)
 }
 
-/// The world axes, at their world length, along which a lone item's Move
-/// values go when they go straight into its channels (one item under the
-/// default Action Center, IT-07): its parent's. A drag measured in the
-/// world divides by these lengths so the item stays under the pointer
-/// (#917). `None` when the values don't go into the channels, for an item
-/// without a parent, or when the parent's axes are too flat to measure.
-pub fn channel_axes(
-    context: ActionContext,
-    scene: &Scene,
-    placed: Option<DVec3>,
-) -> Result<Option<DMat3>> {
-    let primary = primary_item(scene)?;
-    let several = scene.item_transform_targets().is_some();
-    let parent = scene.item(primary).and_then(|item| item.parent);
-    let (ItemEdit::Channels, Some(parent)) = (item_edit(context, scene, placed, several), parent)
-    else {
+/// The parent's linear map for a lone child's Move channels (IT-07).
+pub(super) fn channel_axes(scene: &Scene, targets: &[ItemTarget]) -> Result<Option<DMat3>> {
+    let [target] = targets else {
         return Ok(None);
     };
+    let Some(parent) = scene.item(target.item).and_then(|item| item.parent) else {
+        return Ok(None);
+    };
+    if target.edit != ItemEdit::Channels {
+        return Ok(None);
+    }
+
     let axes = DMat3::from_mat4(scene.world_matrix(parent)?);
-    let measurable = [axes.x_axis, axes.y_axis, axes.z_axis]
-        .iter()
-        .all(|a| a.length() > CHANNEL_AXIS_FLOOR)
-        && axes.determinant().abs() > CHANNEL_AXIS_FLOOR.powi(3);
-    Ok(measurable.then_some(axes))
+    let Some(x) = axes.x_axis.try_normalize() else {
+        return Ok(None);
+    };
+    let Some(y) = axes.y_axis.try_normalize() else {
+        return Ok(None);
+    };
+    let Some(z) = axes.z_axis.try_normalize() else {
+        return Ok(None);
+    };
+    // The unit axes expose near-coplanarity regardless of the parent scale.
+    let volume = x.dot(y.cross(z)).abs();
+    let determinant = axes.determinant();
+    let invertible = determinant.is_finite() && determinant != 0. && axes.inverse().is_finite();
+    Ok((volume > CHANNEL_AXIS_VOLUME_FLOOR && invertible).then_some(axes))
 }
 
-/// Shorter parent axes than this fall back to the squared-up arrows.
-const CHANNEL_AXIS_FLOOR: f64 = 1e-12;
+/// Below this relative volume, converting a free drag amplifies rounding
+/// enough to make its channel values unreliable.
+const CHANNEL_AXIS_VOLUME_FLOOR: f64 = 1e-12;
 
 /// How the items take the tool's values under `context`. (none) writes
 /// straight into the channels (ACR-Q31) while its axes are the World's;

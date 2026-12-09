@@ -781,6 +781,11 @@ impl Operandi {
     /// that cluster the same way; its twin on the primary side, which
     /// takes the angle as entered, turns the other way.
     pub(crate) fn handle_handedness(&self) -> f64 {
+        // Mirrored Position channels can flip an arrow while the gimbal
+        // still turns in the original right-handed rotation frame (UIC-321).
+        if self.editor.handle_channel_axes().is_some() {
+            return 1.;
+        }
         match self.transform_handle_frame() {
             Some(frame) if frame.basis.determinant() < 0. => -1.,
             _ => 1.,

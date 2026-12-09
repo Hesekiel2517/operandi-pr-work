@@ -153,7 +153,7 @@ impl Operandi {
         let axes = [0, 1, 2].map(|k| self.handle_axis(k));
         let unit = axes.iter().all(|v| (v.length() - 1.).abs() < 1e-6);
         let square = (0..3).all(|k| axes[k].dot(axes[(k + 1) % 3]).abs() < 1e-6);
-        if unit && square {
+        if unit && (square || self.editor.handle_channel_axes().is_some()) {
             axes
         } else {
             [0, 1, 2].map(world_axis)
@@ -180,9 +180,12 @@ impl Operandi {
     /// two arrows, lying flat in its arrows' plane (PH-21). `None` when the plane is
     /// nearly edge-on to the view (PH-11) or an axis is out of view.
     pub(crate) fn plane_ellipse(&self, id: usize, r: Rect) -> Option<PlaneEllipse> {
-        let (normal, a, b) = plane_axes_of(id);
+        let (_, a, b) = plane_axes_of(id);
         let axes = self.plane_axes();
-        if axes[normal].dot(self.camera.basis().3).abs() < PLANE_HANDLE_EDGE_ON {
+        // The two translation arrows span the circle even when they lean
+        // under a scaled parent (UIC-322).
+        let normal = axes[a].cross(axes[b]).try_normalize()?;
+        if normal.dot(self.camera.basis().3).abs() < PLANE_HANDLE_EDGE_ON {
             return None;
         }
         let center = self.transform_handle_center();
@@ -346,8 +349,13 @@ impl Operandi {
         else {
             return;
         };
-        let center = self.transform_handle_center();
-        let plane_normal = self.plane_axes()[normal];
+        let center = self
+            .move_drag_origin(tool, params.delta)
+            .unwrap_or(frame.center);
+        let axes = self.plane_axes();
+        let Some(plane_normal) = axes[a].cross(axes[b]).try_normalize() else {
+            return;
+        };
         let hit = |q: Pos2| {
             let (origin, direction) = self.camera.ray(q, r);
             let along = direction.dot(plane_normal);
@@ -368,7 +376,15 @@ impl Operandi {
         // Exactly in the circle's plane: no rounding creeps off it.
         along[normal] = 0.;
         params.delta += along;
-        let params = self.snap_move(tool, params, None, r);
+        let params = self.snap_move(
+            tool,
+            params,
+            Some(crate::snapping::MoveConstraint::Plane {
+                axis: normal,
+                normal: plane_normal,
+            }),
+            r,
+        );
         self.publish_handle_params(tool, params);
     }
 }

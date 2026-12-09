@@ -179,9 +179,9 @@ use view::rotate_ring_tests;
 use view::{
     ac_item_press_tests, ac_local_walls_tests, ac_press_tests, ac_rules_step1_tests,
     ac_rules_step3_tests, active_mesh_pick_tests, camera_view_settle_tests, extend_handles_tests,
-    gizmo_grab_tests, handle_tips_tests, item_move_parent_scale_tests, perf_view_tests,
-    placement_snap_tests, plane_handles_tests, snap_occluder_tests, snap_service_tests,
-    snapping_tests, snaps_panel_tests, viewport_center_tests, zoom_to_surface_tests,
+    gizmo_grab_tests, handle_tips_tests, perf_view_tests, placement_snap_tests,
+    plane_handles_tests, snap_occluder_tests, snap_service_tests, snapping_tests,
+    snaps_panel_tests, viewport_center_tests, zoom_to_surface_tests,
 };
 #[allow(unused_imports)]
 use view::{

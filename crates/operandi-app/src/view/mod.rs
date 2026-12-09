@@ -43,7 +43,7 @@ pub(crate) mod handle_tips;
 pub(crate) mod handle_tips_tests;
 pub(crate) mod haul_view;
 #[cfg(test)]
-pub(crate) mod item_move_parent_scale_tests;
+mod item_move_parent_scale_tests;
 pub(crate) mod orbit_selected;
 pub(crate) mod orbit_throw;
 #[cfg(test)]
