@@ -11257,3 +11257,15 @@ The menu provisionally runs Flip U, Rotate Polygons and Mirror about U = 0.5.
 ## Inactive Meshes pie (Ctrl+6, 2026-12-09, provisional)
 
 - **PIE-INACTIVE-Q1** Ctrl+6 opens a pie for the view's inactive meshes: Invisible (N), Wireframe (E), Flat Shaded (SE), Show Weightmaps (S), Same as Active (W). Provisional: Flat Shaded draws with the Solid style (flat, unlit); Wireframe and Flat Shaded turn Make Inactive Invisible and Inactive Same As Active off so the pick shows; Invisible and Same as Active are independent toggles. Open: should the style slots restore the previous state when picked again, and does Flat Shaded mean Solid or lit Shaded?
+
+## Make Polygon from a chain of edges — 2026-12-08 (Sylvain, provisional)
+
+- MK-Q-CHAIN: in Edges mode, P makes one polygon through a chain of three or
+  more connected edges, open or closed, in chain order. Two edges sharing a
+  point keep MK-C01 (a quad: the existing corner point, or a new one). The
+  reference makes a quad there (checked by Jason 2026-12-09), so the first
+  version's triangle was dropped; a Quad / Triangle setting could be added
+  if testers want the triangle. Two separate edges keep the quad; one edge is
+  refused. Several separate chains make one polygon each, in one undo step.
+  Open: what a branching selection, or a lone edge beside a chain, should make
+  (both are refused for now).
