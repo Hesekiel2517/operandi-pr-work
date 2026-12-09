@@ -468,8 +468,8 @@ impl Operandi {
 
     fn advanced_detail_buttons(&mut self, ui: &mut Ui, hits: &mut Vec<Rect>) {
         use crate::view::advanced_view::{self, Detail};
-        // Three compact text toggles in the header, with the same command
-        // and help as the panel choice (UIC-04/06/165/223).
+        // UIC-23: use the header toggles' accent foreground for the active label.
+        // The command and help match the panel choice (UIC-04/06/165/223).
         const DETAIL_BUTTON_WIDTH: f32 = 48.;
         const DETAIL_COMMAND: &str = "operandi.view3d.advancedDetail";
         if !advanced_view::visible(&self.display.settings)
@@ -480,12 +480,14 @@ impl Operandi {
         for (_, label) in Detail::CHOICES {
             let line = format!("{DETAIL_COMMAND} {label}");
             let state = self.line_state(&line).unwrap_or_default();
-            let response = ui.add_sized(
-                [DETAIL_BUTTON_WIDTH, BUTTON],
-                egui::Button::selectable(state.on, *label),
-            );
-            hits.push(response.rect);
-            self.help_region(response.rect, DETAIL_COMMAND);
+            let (rect, response) =
+                ui.allocate_exact_size(vec2(DETAIL_BUTTON_WIDTH, BUTTON), Sense::click());
+            paint_button(ui, rect, Glyph::Label(label), &response, state.on, true);
+            response.widget_info(|| {
+                egui::WidgetInfo::selected(egui::WidgetType::Button, true, state.on, *label)
+            });
+            hits.push(rect);
+            self.help_region(rect, DETAIL_COMMAND);
             let tip = format!("{label} materials{}", hint(&self.bindings, &[&line]));
             if response.on_hover_text(tip).clicked() {
                 self.execute(&line);
