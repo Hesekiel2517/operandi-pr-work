@@ -308,6 +308,7 @@ const ADDED_LATER: &[&str] = &[
     crate::pie_menu::SELECTION_LINE,
     crate::pie_menu::SHADING_LINE,
     crate::pie_menu::TOGGLES_LINE,
+    crate::pie_menu::INACTIVE_LINE,
     "Action Center Automatic",
     "Action Center Origin",
     "Action Center Selection",
@@ -743,6 +744,9 @@ pub const ACTIONS: &[(&str, &str)] = &[
     (crate::pie_menu::MODELING_LINE, ""),
     // Jason, 2026-11-27: its own key; Alt+Space stays for UIC-63.
     (crate::pie_menu::PANELS_LINE, "Ctrl+3"),
+    // The Inactive Meshes pie (Leonard, 2026-12-09): Ctrl+6 is free in
+    // the factory map and every shipped layout's keys.
+    (crate::pie_menu::INACTIVE_LINE, "Ctrl+6"),
     // Layouts stage 2 (UIC-18, LAY-32): "Ctrl" is the real Control key on
     // macOS (Cmd+Shift+Tab and Cmd+` are the system's).
     (crate::pie_menu::LAYOUTS_LINE, "Ctrl+`"),

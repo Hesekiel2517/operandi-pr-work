@@ -551,6 +551,12 @@ impl Operandi {
             Some(i) if i.is_group_locator() => vec![GROUP_LOCATOR_TAB],
             Some(i) if i.is_plain_locator() => vec![crate::render::locator_shape_ui::LOCATOR_TAB],
             Some(i) if i.is_dynamics_solver() => vec![crate::physics_ui::SOLVER_TAB],
+            Some(i) if i.is_physics_constraint() => {
+                vec![crate::physics_constraint_ui::CONSTRAINT_TAB]
+            }
+            Some(i) if i.is_physics_force() => vec![crate::physics_force_ui::FORCE_TAB],
+            Some(i) if i.is_particle_emitter() => vec![crate::physics_particle_ui::EMITTER_TAB],
+            Some(i) if i.is_particles() => vec![crate::physics_particle_ui::PARTICLES_TAB],
             Some(i) if i.replicator.is_some() => vec![crate::replicator_ui::REPLICATOR_TAB],
             Some(i) if i.generator.is_some() => i.generator.iter().map(|g| g.kind.name()).collect(),
             Some(i) if i.push_apart.is_some() => vec![crate::items::push_apart_ui::PUSH_APART_TAB],
@@ -575,6 +581,20 @@ impl Operandi {
             && i.physics_body().is_some()
         {
             tabs.push(crate::physics_ui::PHYSICS_TAB);
+        }
+        if self.editor.scene.active().is_some_and(|i| i.is_cloth()) {
+            tabs.push(crate::physics_cloth_ui::CLOTH_TAB);
+        }
+        if self.editor.scene.active().is_some_and(|i| i.is_continuum()) {
+            tabs.push(crate::physics_continua_ui::MATERIAL_TAB);
+        }
+        if let Some(i) = self.editor.scene.active() {
+            if i.smoke_domain().is_some() {
+                tabs.push(crate::physics_smoke_ui::DOMAIN_TAB);
+            }
+            if i.smoke_source().is_some() {
+                tabs.push(crate::physics_smoke_ui::SOURCE_TAB);
+            }
         }
         tabs.extend(shared);
         tabs
@@ -1087,8 +1107,40 @@ impl Operandi {
             self.physics_body_tab(ui);
             return;
         }
+        if tab == crate::physics_cloth_ui::CLOTH_TAB {
+            self.physics_cloth_tab(ui);
+            return;
+        }
+        if tab == crate::physics_continua_ui::MATERIAL_TAB {
+            self.physics_continuum_tab(ui);
+            return;
+        }
+        if tab == crate::physics_smoke_ui::DOMAIN_TAB {
+            self.smoke_domain_tab(ui);
+            return;
+        }
+        if tab == crate::physics_smoke_ui::SOURCE_TAB {
+            self.smoke_source_tab(ui);
+            return;
+        }
         if tab == crate::physics_ui::SOLVER_TAB {
             self.dynamics_solver_tab(ui);
+            return;
+        }
+        if tab == crate::physics_constraint_ui::CONSTRAINT_TAB {
+            self.physics_constraint_tab(ui);
+            return;
+        }
+        if tab == crate::physics_force_ui::FORCE_TAB {
+            self.physics_force_tab(ui);
+            return;
+        }
+        if tab == crate::physics_particle_ui::PARTICLES_TAB {
+            self.physics_particles_tab(ui);
+            return;
+        }
+        if tab == crate::physics_particle_ui::EMITTER_TAB {
+            self.physics_emitter_tab(ui);
             return;
         }
         let Some(item) = self.editor.scene.active().cloned() else {

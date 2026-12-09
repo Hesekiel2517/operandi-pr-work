@@ -13,7 +13,10 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::constraint::{ConstraintDesc, ConstraintId, validate_constraint};
 use crate::error::{PhysicsError, Result};
+use crate::forces::{ForceDesc, ForceId, GoalDesc, validate_force, validate_goal};
+use crate::particles::{ParticleSystemDesc, ParticleSystemId, validate_system};
 
 /// A point or direction in metres, metres per second or radians per second.
 pub type Vec3 = [f32; 3];
@@ -107,6 +110,57 @@ pub struct SolverSettings {
     pub seed: u64,
     /// A full solver checkpoint every this many frames (resume points).
     pub checkpoint_interval: u32,
+    /// Which solver steps the bodies. Left out of the serialised form (and
+    /// so of the setup hash) while it is the default, so setups and caches
+    /// made before the choice existed keep their hash.
+    #[serde(default, skip_serializing_if = "SolverMethod::is_default")]
+    pub method: SolverMethod,
+    /// Where particles are computed (stage 7). Left out while it is the
+    /// CPU, like `method`.
+    #[serde(default, skip_serializing_if = "Compute::is_default")]
+    pub compute: Compute,
+}
+
+/// Where a simulation computes what it can. The CPU is the reference; the
+/// graphics card gives the same result on the same machine and driver and
+/// stays within a small tolerance of the CPU elsewhere, so a cache records
+/// which made it (`solver::ComputePath`). Without a usable card, or in a
+/// build without the `gpu` feature, everything runs on the CPU.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Compute {
+    #[default]
+    Cpu,
+    /// Particles on the graphics card; bodies and cloth stay on the CPU.
+    Gpu,
+}
+
+impl Compute {
+    fn is_default(&self) -> bool {
+        *self == Compute::default()
+    }
+}
+
+/// The rigid-body solver a simulation uses. Both have an exact CPU path and
+/// pass the same tests; Rapier stays as the comparison and fallback
+/// (Jason, 2026-12-06, decision 3).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum SolverMethod {
+    /// Rapier's impulse solver (stages 0-1).
+    #[default]
+    Rapier,
+    /// Augmented Vertex Block Descent (Giles, Diaz and Yuksel, 2025):
+    /// body by body, with contacts as stiff springs whose stiffness ramps
+    /// up until they hold. Stable for tall stacks and heavy-on-light piles.
+    Avbd,
+}
+
+impl SolverMethod {
+    fn is_default(&self) -> bool {
+        *self == SolverMethod::default()
+    }
 }
 
 /// How a body moves.
@@ -143,6 +197,10 @@ pub struct BodyDesc {
     pub start_velocity: Velocity,
     /// Whether the solver may put the body to sleep when it comes to rest.
     pub may_sleep: bool,
+    /// Activation: a dynamic body that starts asleep stays where it is
+    /// (gravity doesn't move it) until something hits it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub start_asleep: bool,
 }
 
 /// A collision shape in the collider's own space, centred on its origin.
@@ -273,6 +331,43 @@ pub struct SimSetup {
     pub colliders: Vec<ColliderDesc>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub kinematic_tracks: Vec<KinematicTrack>,
+    /// Joints between bodies (stage 2). Left out of the serialised form
+    /// (and so of the setup hash) while empty, so setups and caches made
+    /// before constraints existed keep their hash.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub constraints: Vec<ConstraintDesc>,
+    /// FLIP liquid domains (stage 10), stepped after the smoke each frame.
+    /// Left out while empty.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub flips: Vec<crate::flip::FlipDesc>,
+    /// Force fields (stage 3), applied in id order. Left out while empty,
+    /// like constraints.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub forces: Vec<ForceDesc>,
+    /// Goal poses that pull bodies (stage 3), at most one per body.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub goals: Vec<GoalDesc>,
+    /// The key of the step hook this setup runs with (hooks.rs), so a
+    /// changed hook makes the cache stale. A simulation with a key needs
+    /// the hook attached before it steps.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hook_key: Option<u64>,
+    /// Particle systems (stage 4), stepped after the bodies each frame.
+    /// Left out while empty, like constraints.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub particles: Vec<ParticleSystemDesc>,
+    /// Cloth pieces (stage 6), stepped after the particles each frame.
+    /// Left out while empty.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cloths: Vec<crate::cloth::ClothDesc>,
+    /// Sand, snow, soil and liquid bodies (stage 8), stepped after the
+    /// cloth each frame. Left out while empty.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mpms: Vec<crate::mpm::MpmDesc>,
+    /// Smoke and fire domains (stage 9), stepped after the cloth each
+    /// frame. Left out while empty.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub smokes: Vec<crate::smoke::SmokeDesc>,
 }
 
 impl SimSetup {
@@ -283,6 +378,17 @@ impl SimSetup {
         self.bodies.sort_by_key(|b| b.id);
         self.colliders.sort_by_key(|c| c.body);
         self.kinematic_tracks.sort_by_key(|t| t.body);
+        self.constraints.sort_by_key(|c| c.id);
+        self.flips.sort_by_key(|f| f.id);
+        self.forces.sort_by_key(|f| f.id);
+        self.goals.sort_by_key(|g| g.body);
+        self.particles.sort_by_key(|p| p.id);
+        for p in &mut self.particles {
+            p.emitters.sort_by_key(|e| e.id);
+        }
+        self.cloths.sort_by_key(|c| c.id);
+        self.mpms.sort_by_key(|m| m.id);
+        self.smokes.sort_by_key(|s| s.id);
         self
     }
 
@@ -341,6 +447,214 @@ impl SimSetup {
             if track.poses.iter().any(|p| !pose_ok(p)) {
                 return invalid(format!("track for body {} has a bad pose", track.body.0));
             }
+        }
+        let mut constraint_ids: Vec<ConstraintId> = self.constraints.iter().map(|c| c.id).collect();
+        constraint_ids.sort();
+        if let Some(pair) = constraint_ids.windows(2).find(|w| w[0] == w[1]) {
+            return invalid(format!("constraint {} appears twice", pair[0].0));
+        }
+        for constraint in &self.constraints {
+            validate_constraint(constraint, |b| ids.binary_search(&b).is_ok(), pose_ok)?;
+        }
+        self.validate_forces(&ids, &kinds)?;
+        self.validate_particles(&ids)?;
+        self.validate_cloths(&ids)?;
+        self.validate_flips(&ids)?;
+        self.validate_mpms(&ids)?;
+        self.validate_smokes(&ids)
+    }
+
+    fn flip_ids(&self) -> Vec<crate::flip::FlipId> {
+        let mut ids: Vec<crate::flip::FlipId> = self.flips.iter().map(|f| f.id).collect();
+        ids.sort();
+        ids
+    }
+
+    fn validate_flips(&self, bodies: &[BodyId]) -> Result<()> {
+        let ids = self.flip_ids();
+        if let Some(pair) = ids.windows(2).find(|w| w[0] == w[1]) {
+            return invalid(format!("liquid {} appears twice", pair[0].0));
+        }
+        let (systems, cloths, smokes) = (self.particle_ids(), self.cloth_ids(), self.smoke_ids());
+        let mpms = self.mpm_ids();
+        if let Some(id) = ids.iter().find(|f| {
+            bodies.binary_search(&BodyId(f.0)).is_ok()
+                || systems.binary_search(&ParticleSystemId(f.0)).is_ok()
+                || cloths.binary_search(&crate::cloth::ClothId(f.0)).is_ok()
+                || mpms.binary_search(&crate::mpm::MpmId(f.0)).is_ok()
+                || smokes.binary_search(&crate::smoke::SmokeId(f.0)).is_ok()
+        }) {
+            return invalid(format!(
+                "{} is a liquid and also a body, particle system, cloth, material body or smoke",
+                id.0
+            ));
+        }
+        for flip in &self.flips {
+            crate::flip::validate_flip(flip, pose_ok)?;
+        }
+        Ok(())
+    }
+
+    fn mpm_ids(&self) -> Vec<crate::mpm::MpmId> {
+        let mut ids: Vec<crate::mpm::MpmId> = self.mpms.iter().map(|m| m.id).collect();
+        ids.sort();
+        ids
+    }
+
+    fn validate_mpms(&self, bodies: &[BodyId]) -> Result<()> {
+        let ids = self.mpm_ids();
+        if let Some(pair) = ids.windows(2).find(|w| w[0] == w[1]) {
+            return invalid(format!("material body {} appears twice", pair[0].0));
+        }
+        let systems = self.particle_ids();
+        let cloths = self.cloth_ids();
+        if let Some(id) = ids.iter().find(|m| {
+            bodies.binary_search(&BodyId(m.0)).is_ok()
+                || systems.binary_search(&ParticleSystemId(m.0)).is_ok()
+                || cloths.binary_search(&crate::cloth::ClothId(m.0)).is_ok()
+        }) {
+            return invalid(format!(
+                "{} is a material body and also a body, particle system or cloth",
+                id.0
+            ));
+        }
+        for mpm in &self.mpms {
+            crate::mpm::validate_mpm(mpm)?;
+        }
+        Ok(())
+    }
+
+    fn smoke_ids(&self) -> Vec<crate::smoke::SmokeId> {
+        let mut ids: Vec<crate::smoke::SmokeId> = self.smokes.iter().map(|s| s.id).collect();
+        ids.sort();
+        ids
+    }
+
+    fn validate_smokes(&self, bodies: &[BodyId]) -> Result<()> {
+        let ids = self.smoke_ids();
+        if let Some(pair) = ids.windows(2).find(|w| w[0] == w[1]) {
+            return invalid(format!("smoke {} appears twice", pair[0].0));
+        }
+        let (systems, cloths) = (self.particle_ids(), self.cloth_ids());
+        if let Some(id) = ids.iter().find(|s| {
+            bodies.binary_search(&BodyId(s.0)).is_ok()
+                || systems.binary_search(&ParticleSystemId(s.0)).is_ok()
+                || cloths.binary_search(&crate::cloth::ClothId(s.0)).is_ok()
+        }) {
+            return invalid(format!(
+                "{} is a smoke domain and also a body, particle system or cloth",
+                id.0
+            ));
+        }
+        let mpms = self.mpm_ids();
+        if let Some(id) = ids
+            .iter()
+            .find(|s| mpms.binary_search(&crate::mpm::MpmId(s.0)).is_ok())
+        {
+            return invalid(format!(
+                "{} is a smoke domain and also a material body",
+                id.0
+            ));
+        }
+        for smoke in &self.smokes {
+            crate::smoke::validate_smoke(smoke, pose_ok)?;
+        }
+        Ok(())
+    }
+
+    fn cloth_ids(&self) -> Vec<crate::cloth::ClothId> {
+        let mut ids: Vec<crate::cloth::ClothId> = self.cloths.iter().map(|c| c.id).collect();
+        ids.sort();
+        ids
+    }
+
+    fn validate_cloths(&self, bodies: &[BodyId]) -> Result<()> {
+        let ids = self.cloth_ids();
+        if let Some(pair) = ids.windows(2).find(|w| w[0] == w[1]) {
+            return invalid(format!("cloth {} appears twice", pair[0].0));
+        }
+        let systems = self.particle_ids();
+        if let Some(id) = ids.iter().find(|c| {
+            bodies.binary_search(&BodyId(c.0)).is_ok()
+                || systems.binary_search(&ParticleSystemId(c.0)).is_ok()
+        }) {
+            return invalid(format!(
+                "{} is a cloth and also a body or particle system",
+                id.0
+            ));
+        }
+        for cloth in &self.cloths {
+            crate::cloth::validate_cloth(cloth, pose_ok)?;
+        }
+        Ok(())
+    }
+
+    fn particle_ids(&self) -> Vec<ParticleSystemId> {
+        let mut ids: Vec<ParticleSystemId> = self.particles.iter().map(|p| p.id).collect();
+        ids.sort();
+        ids
+    }
+
+    fn validate_particles(&self, bodies: &[BodyId]) -> Result<()> {
+        let ids = self.particle_ids();
+        if let Some(pair) = ids.windows(2).find(|w| w[0] == w[1]) {
+            return invalid(format!("particle system {} appears twice", pair[0].0));
+        }
+        if let Some(id) = ids
+            .iter()
+            .find(|p| bodies.binary_search(&BodyId(p.0)).is_ok())
+        {
+            return invalid(format!("{} is both a body and a particle system", id.0));
+        }
+        for system in &self.particles {
+            validate_system(system, |s| ids.binary_search(&s).is_ok(), pose_ok)?;
+        }
+        Ok(())
+    }
+
+    fn validate_forces(
+        &self,
+        ids: &[BodyId],
+        kinds: &std::collections::HashMap<BodyId, BodyKind>,
+    ) -> Result<()> {
+        let mut force_ids: Vec<ForceId> = self.forces.iter().map(|f| f.id).collect();
+        force_ids.sort();
+        if let Some(pair) = force_ids.windows(2).find(|w| w[0] == w[1]) {
+            return invalid(format!("force {} appears twice", pair[0].0));
+        }
+        for force in &self.forces {
+            if !pose_ok(&force.frame)
+                || force
+                    .track
+                    .as_ref()
+                    .is_some_and(|t| t.frames.iter().any(|p| !pose_ok(p)))
+            {
+                return invalid(format!("force {} has a bad frame", force.id.0));
+            }
+            let systems = self.particle_ids();
+            let cloths = self.cloth_ids();
+            let flips = self.flip_ids();
+            let mpms = self.mpm_ids();
+            let smokes = self.smoke_ids();
+            validate_force(force, |b| {
+                ids.binary_search(&b).is_ok()
+                    || systems.binary_search(&ParticleSystemId(b.0)).is_ok()
+                    || cloths.binary_search(&crate::cloth::ClothId(b.0)).is_ok()
+                    || flips.binary_search(&crate::flip::FlipId(b.0)).is_ok()
+                    || mpms.binary_search(&crate::mpm::MpmId(b.0)).is_ok()
+                    || smokes.binary_search(&crate::smoke::SmokeId(b.0)).is_ok()
+            })?;
+        }
+        let mut goal_bodies: Vec<BodyId> = self.goals.iter().map(|g| g.body).collect();
+        goal_bodies.sort();
+        if let Some(pair) = goal_bodies.windows(2).find(|w| w[0] == w[1]) {
+            return invalid(format!("body {} has two goals", pair[0].0));
+        }
+        for goal in &self.goals {
+            if goal.poses.iter().any(|p| !pose_ok(p)) {
+                return invalid(format!("the goal of body {} has a bad pose", goal.body.0));
+            }
+            validate_goal(goal, |b| kinds.get(&b) == Some(&BodyKind::Dynamic))?;
         }
         Ok(())
     }

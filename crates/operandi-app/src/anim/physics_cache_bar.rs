@@ -50,3 +50,37 @@ pub(crate) fn paint_cache_bars(
         }
     }
 }
+
+/// Event ticks over the cache bar (physics stage 3).
+const EVENT_TICK_HEIGHT: f32 = 4.0;
+/// An impact (provisional colour, PHYS-Q12).
+const IMPACT_COLOR: Color32 = Color32::from_rgb(210, 210, 220);
+/// A constraint that broke (provisional colour).
+const BROKE_COLOR: Color32 = Color32::from_rgb(220, 80, 70);
+
+/// The solvers' events as short ticks just above the cache bar: one per
+/// frame with an impact, red where a constraint broke.
+pub(crate) fn paint_event_ticks(
+    painter: &egui::Painter,
+    ruler: Rect,
+    events: &[operandi_core::physics_forces::PhysicsEvent],
+    x_of: impl Fn(f64) -> f32,
+) {
+    use operandi_core::physics_forces::EventKind;
+    let y1 = ruler.max.y - CACHE_BAR_HEIGHT;
+    let y0 = y1 - EVENT_TICK_HEIGHT;
+    // One tick per frame; a break wins over an impact.
+    let mut frames: std::collections::BTreeMap<i64, bool> = std::collections::BTreeMap::new();
+    for e in events {
+        let broke = matches!(e.kind, EventKind::Broke { .. });
+        *frames.entry(e.frame).or_default() |= broke;
+    }
+    for (frame, broke) in frames {
+        let x = x_of(frame as f64);
+        if !(ruler.min.x..=ruler.max.x).contains(&x) {
+            continue;
+        }
+        let color = if broke { BROKE_COLOR } else { IMPACT_COLOR };
+        painter.line_segment([pos2(x, y0), pos2(x, y1)], Stroke::new(1.5f32, color));
+    }
+}

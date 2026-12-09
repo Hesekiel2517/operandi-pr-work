@@ -28,6 +28,15 @@ fn cube_block(shape: &ColliderShape) -> SimSetup {
         bodies: vec![ground],
         colliders: vec![ground_collider],
         kinematic_tracks: Vec::new(),
+        constraints: Vec::new(),
+        flips: Vec::new(),
+        forces: Vec::new(),
+        goals: Vec::new(),
+        hook_key: None,
+        particles: Vec::new(),
+        cloths: Vec::new(),
+        mpms: Vec::new(),
+        smokes: Vec::new(),
     };
     for i in 0..PROBE_CUBES {
         let (x, z, layer) = (i % GRID, (i / GRID) % GRID, i / (GRID * GRID));
@@ -56,7 +65,17 @@ fn four_hundred_cubes_per_frame() {
     let cube = ColliderShape::Box {
         half_extents: [0.5; 3],
     };
-    probe("box", &cube);
+    probe("box", &cube, SolverMethod::Rapier);
+}
+
+/// The same pile on the AVBD solver.
+#[test]
+#[ignore = "speed probe: run in release with --ignored --nocapture"]
+fn four_hundred_cubes_per_frame_avbd() {
+    let cube = ColliderShape::Box {
+        half_extents: [0.5; 3],
+    };
+    probe("AVBD box", &cube, SolverMethod::Avbd);
 }
 
 /// The same pile as hulls over the 8 corners: what a cube costs when it
@@ -67,11 +86,17 @@ fn four_hundred_hull_cubes_per_frame() {
     let corners = (0..8)
         .map(|i| [0, 1, 2].map(|axis| if i & (1 << axis) != 0 { 0.5 } else { -0.5 }))
         .collect();
-    probe("hull", &ColliderShape::ConvexHull { points: corners });
+    probe(
+        "hull",
+        &ColliderShape::ConvexHull { points: corners },
+        SolverMethod::Rapier,
+    );
 }
 
-fn probe(label: &str, shape: &ColliderShape) {
-    let mut sim = Simulation::new(cube_block(shape)).unwrap();
+fn probe(label: &str, shape: &ColliderShape, method: SolverMethod) {
+    let mut setup = cube_block(shape);
+    setup.settings.method = method;
+    let mut sim = Simulation::new(setup).unwrap();
     let cancel = AtomicBool::new(false);
     let mut worst_ms: f64 = 0.0;
     let started = Instant::now();
@@ -95,4 +120,64 @@ fn probe(label: &str, shape: &ColliderShape) {
         "{PROBE_CUBES} {label} cubes: mean {mean_ms:.2} ms, worst {worst_ms:.2} ms per frame \
          (target {TARGET_FRAME_MS} ms); checkpoint {snapshot_bytes} bytes"
     );
+}
+
+/// Particles alive at once in the particle probe.
+const PROBE_PARTICLES: u32 = 100_000;
+
+/// 100k particles from a disc over the ground, with a turbulence force,
+/// bouncing and rolling (stage 4). Prints the per-frame cost once all are
+/// alive.
+#[test]
+#[ignore = "speed probe: run in release with --ignored --nocapture"]
+fn a_hundred_thousand_particles_per_frame() {
+    let (ground, ground_collider) = ground();
+    let mut emitter = EmitterDesc::new(EmitterId(2), Pose::at([0.0, 3.0, 0.0]), 2, PROBE_FRAMES);
+    emitter.source = EmitterSource::Disc { radius: 4.0 };
+    emitter.rate = 0.0;
+    emitter.burst = PROBE_PARTICLES;
+    emitter.lifetime = 0.0;
+    let mut system = ParticleSystemDesc::new(ParticleSystemId(3));
+    system.max_particles = PROBE_PARTICLES;
+    system.emitters.push(emitter);
+    let setup = SimSetup {
+        settings: settings(PROBE_FRAMES),
+        bodies: vec![ground],
+        colliders: vec![ground_collider],
+        kinematic_tracks: Vec::new(),
+        constraints: Vec::new(),
+        flips: Vec::new(),
+        forces: vec![ForceDesc {
+            id: ForceId(4),
+            kind: ForceKind::Turbulence {
+                frequency: 0.5,
+                octaves: 2,
+                seed: 1,
+                speed: 1.0,
+            },
+            frame: Pose::IDENTITY,
+            strength: 5.0,
+            per_mass: true,
+            falloff: None,
+            bodies: None,
+            track: None,
+        }],
+        goals: Vec::new(),
+        hook_key: None,
+        particles: vec![system],
+        cloths: Vec::new(),
+        mpms: Vec::new(),
+        smokes: Vec::new(),
+    };
+    let mut sim = Simulation::new(setup).unwrap();
+    let cancel = AtomicBool::new(false);
+    let mut worst_ms: f64 = 0.0;
+    let started = Instant::now();
+    for frame in 2..=PROBE_FRAMES {
+        let t = Instant::now();
+        sim.advance_to(frame, &cancel, |_| {}).unwrap();
+        worst_ms = worst_ms.max(t.elapsed().as_secs_f64() * 1000.0);
+    }
+    let mean_ms = started.elapsed().as_secs_f64() * 1000.0 / f64::from(PROBE_FRAMES - 1);
+    println!("{PROBE_PARTICLES} particles: mean {mean_ms:.2} ms, worst {worst_ms:.2} ms per frame");
 }

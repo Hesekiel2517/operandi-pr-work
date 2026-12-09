@@ -241,7 +241,17 @@ fn headless_entries_carry_their_arguments() {
     // operandi.material.rename (#299).
     // Center and Pivot modes plus five frame placement commands (#844).
     // Four additional headless commands for Replicators 2.0 (#896).
-    assert_eq!(crate::command_exec::specs().count(), 510);
+    // operandi.physics.constraint.add / constraint.set / glue (stage 2).
+    // operandi.physics.force.add / force.set / events (stage 3).
+    // operandi.physics.particles.add / set / replicate, emitter.add / set
+    // (stage 4). operandi.physics.replicas.freeze (stage 5).
+    // operandi.physics.cloth.make / remove / set / pin / freeze (stage 6).
+    // operandi.physics.continuum.make / remove / set (stages 8 and 10).
+    // operandi.physics.smoke.add / source / set / sourceSet / remove /
+    // export (stage 9). operandi.physics.constraint.strength (bond
+    // strength by falloff, stage 8c). operandi.physics.asleep (Start
+    // Asleep).
+    assert_eq!(crate::command_exec::specs().count(), 538);
 }
 
 #[test]

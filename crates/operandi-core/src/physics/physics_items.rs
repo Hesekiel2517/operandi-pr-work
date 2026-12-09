@@ -187,6 +187,11 @@ pub struct PhysicsBody {
     pub spin: DVec3,
     /// May the solver put it to sleep once it rests.
     pub may_sleep: bool,
+    /// Activation: it starts asleep and stays where it is until something
+    /// hits it (a wall that stands until a ball strikes it). Native
+    /// version 106.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub start_asleep: bool,
     /// The collision groups it is in (bits) and those it hits.
     pub group: u32,
     pub filter: u32,
@@ -195,6 +200,43 @@ pub struct PhysicsBody {
     /// The Dynamics Solver it belongs to; `None` is the scene's first one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub solver: Option<u64>,
+    /// A goal (stage 3): the item whose animated pose pulls this dynamic
+    /// body like a damped spring. Native version 98.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub goal: Option<u64>,
+    /// How hard the goal pulls (1/s²) and how much it calms (1/s); the
+    /// same for light and heavy bodies.
+    #[serde(skip_serializing_if = "is_default_goal_stiffness")]
+    pub goal_stiffness: f64,
+    #[serde(skip_serializing_if = "is_default_goal_damping")]
+    pub goal_damping: f64,
+    /// Whether the goal turns the body too.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub goal_turn: bool,
+}
+
+/// A goal's pull until it is set, 1/s² (about a 1.6 Hz spring).
+pub const DEFAULT_GOAL_STIFFNESS: f64 = 100.0;
+/// A goal's calming until it is set, 1/s (close to critical at 100).
+pub const DEFAULT_GOAL_DAMPING: f64 = 20.0;
+/// Goal stiffness and damping, 1/s² and 1/s.
+pub const GOAL_RANGE: std::ops::RangeInclusive<f64> = 0.0..=1.0e6;
+
+fn is_default_goal_stiffness(v: &f64) -> bool {
+    *v == DEFAULT_GOAL_STIFFNESS
+}
+fn is_default_goal_damping(v: &f64) -> bool {
+    *v == DEFAULT_GOAL_DAMPING
+}
+
+impl PhysicsBody {
+    /// Whether it uses anything from native version 98.
+    pub fn has_goal_settings(&self) -> bool {
+        self.goal.is_some()
+            || self.goal_stiffness != DEFAULT_GOAL_STIFFNESS
+            || self.goal_damping != DEFAULT_GOAL_DAMPING
+            || self.goal_turn
+    }
 }
 
 impl Default for PhysicsBody {
@@ -211,11 +253,88 @@ impl Default for PhysicsBody {
             velocity: DVec3::ZERO,
             spin: DVec3::ZERO,
             may_sleep: true,
+            start_asleep: false,
             group: u32::MAX,
             filter: u32::MAX,
             size: DEFAULT_LOCATOR_SIZE,
             solver: None,
+            goal: None,
+            goal_stiffness: DEFAULT_GOAL_STIFFNESS,
+            goal_damping: DEFAULT_GOAL_DAMPING,
+            goal_turn: false,
         }
+    }
+}
+
+/// Which rigid-body solver a Dynamics Solver runs (provisional names,
+/// PHYS-Q10). Rapier is the default and the fallback; AVBD holds tall
+/// stacks and heavy-on-light piles better (Jason, 2026-12-06, decision 3).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SolverMethod {
+    #[default]
+    Rapier,
+    Avbd,
+}
+
+impl SolverMethod {
+    pub const ALL: [SolverMethod; 2] = [SolverMethod::Rapier, SolverMethod::Avbd];
+    pub fn word(self) -> &'static str {
+        match self {
+            SolverMethod::Rapier => "rapier",
+            SolverMethod::Avbd => "avbd",
+        }
+    }
+    pub fn label(self) -> &'static str {
+        match self {
+            SolverMethod::Rapier => "Rapier",
+            SolverMethod::Avbd => "AVBD",
+        }
+    }
+    pub fn from_word(word: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|m| m.word().eq_ignore_ascii_case(word))
+    }
+    fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+/// Where a solver computes particles (physics stage 7): the CPU, the
+/// reference, or the graphics card, which gives the same result on the
+/// same machine and stays within a small tolerance elsewhere. Bodies and
+/// cloth always step on the CPU; a particle system a force reaches, or
+/// that meets a hull or mesh collider, does too.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SolverCompute {
+    #[default]
+    Cpu,
+    Gpu,
+}
+
+impl SolverCompute {
+    pub const ALL: [SolverCompute; 2] = [SolverCompute::Cpu, SolverCompute::Gpu];
+    pub fn word(self) -> &'static str {
+        match self {
+            SolverCompute::Cpu => "cpu",
+            SolverCompute::Gpu => "gpu",
+        }
+    }
+    pub fn label(self) -> &'static str {
+        match self {
+            SolverCompute::Cpu => "CPU",
+            SolverCompute::Gpu => "Graphics Card",
+        }
+    }
+    pub fn from_word(word: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|m| m.word().eq_ignore_ascii_case(word))
+    }
+    fn is_default(&self) -> bool {
+        *self == Self::default()
     }
 }
 
@@ -236,6 +355,13 @@ pub struct DynamicsSolver {
     pub gravity: DVec3,
     pub seed: u64,
     pub checkpoint_interval: u32,
+    /// Left out of the scene file while it is Rapier, so scenes saved
+    /// before the choice existed are unchanged.
+    #[serde(skip_serializing_if = "SolverMethod::is_default")]
+    pub method: SolverMethod,
+    /// Left out of the scene file while it is the CPU.
+    #[serde(skip_serializing_if = "SolverCompute::is_default")]
+    pub compute: SolverCompute,
 }
 
 impl Default for DynamicsSolver {
@@ -249,6 +375,8 @@ impl Default for DynamicsSolver {
             gravity: DVec3::new(0.0, -EARTH_GRAVITY, 0.0),
             seed: 1,
             checkpoint_interval: DEFAULT_CHECKPOINT_INTERVAL,
+            method: SolverMethod::Rapier,
+            compute: SolverCompute::Cpu,
         }
     }
 }
@@ -267,10 +395,15 @@ pub enum BodyEdit {
     Velocity(DVec3),
     Spin(DVec3),
     MaySleep(bool),
+    StartAsleep(bool),
     Group(u32),
     Filter(u32),
     Size(f64),
     Solver(Option<u64>),
+    Goal(Option<u64>),
+    GoalStiffness(f64),
+    GoalDamping(f64),
+    GoalTurn(bool),
 }
 
 impl BodyEdit {
@@ -288,10 +421,15 @@ impl BodyEdit {
             BodyEdit::Velocity(_) => "Start Velocity",
             BodyEdit::Spin(_) => "Start Spin",
             BodyEdit::MaySleep(_) => "Allow Sleep",
+            BodyEdit::StartAsleep(_) => "Start Asleep",
             BodyEdit::Group(_) => "Collision Group",
             BodyEdit::Filter(_) => "Collides With",
             BodyEdit::Size(_) => "Collider Size",
             BodyEdit::Solver(_) => "Solver",
+            BodyEdit::Goal(_) => "Goal",
+            BodyEdit::GoalStiffness(_) => "Goal Strength",
+            BodyEdit::GoalDamping(_) => "Goal Damping",
+            BodyEdit::GoalTurn(_) => "Goal Turns",
         }
     }
 
@@ -326,6 +464,8 @@ impl BodyEdit {
             BodyEdit::Size(v) => range("Collider Size", *v, &SIZE_RANGE),
             BodyEdit::Velocity(v) => speed("Start Velocity", *v),
             BodyEdit::Spin(v) => speed("Start Spin", *v),
+            BodyEdit::GoalStiffness(v) => range("Goal Strength", *v, &GOAL_RANGE),
+            BodyEdit::GoalDamping(v) => range("Goal Damping", *v, &GOAL_RANGE),
             _ => Ok(()),
         }
     }
@@ -343,10 +483,15 @@ impl BodyEdit {
             BodyEdit::Velocity(v) => body.velocity = v,
             BodyEdit::Spin(v) => body.spin = v,
             BodyEdit::MaySleep(v) => body.may_sleep = v,
+            BodyEdit::StartAsleep(v) => body.start_asleep = v,
             BodyEdit::Group(v) => body.group = v,
             BodyEdit::Filter(v) => body.filter = v,
             BodyEdit::Size(v) => body.size = v,
             BodyEdit::Solver(v) => body.solver = v,
+            BodyEdit::Goal(v) => body.goal = v,
+            BodyEdit::GoalStiffness(v) => body.goal_stiffness = v,
+            BodyEdit::GoalDamping(v) => body.goal_damping = v,
+            BodyEdit::GoalTurn(v) => body.goal_turn = v,
         }
     }
 }
@@ -362,6 +507,8 @@ pub enum SolverEdit {
     Gravity(DVec3),
     Seed(u64),
     CheckpointInterval(u32),
+    Method(SolverMethod),
+    Compute(SolverCompute),
 }
 
 impl SolverEdit {
@@ -375,6 +522,8 @@ impl SolverEdit {
             SolverEdit::Gravity(_) => "Gravity",
             SolverEdit::Seed(_) => "Seed",
             SolverEdit::CheckpointInterval(_) => "Checkpoint Interval",
+            SolverEdit::Method(_) => "Solver Method",
+            SolverEdit::Compute(_) => "Solver Compute",
         }
     }
 
@@ -420,6 +569,8 @@ impl SolverEdit {
             SolverEdit::Gravity(v) => solver.gravity = v,
             SolverEdit::Seed(v) => solver.seed = v,
             SolverEdit::CheckpointInterval(v) => solver.checkpoint_interval = v,
+            SolverEdit::Method(v) => solver.method = v,
+            SolverEdit::Compute(v) => solver.compute = v,
         }
     }
 }
@@ -433,6 +584,29 @@ pub enum PhysicsData {
     Body(PhysicsBody),
     /// A Dynamics Solver's settings (a `DynamicsSolver` locator).
     Solver(DynamicsSolver),
+    /// The joint settings of a Dynamics Constraint locator.
+    Constraint(crate::physics_constraints::PhysicsConstraint),
+    /// A Dynamics Force's settings (a `DynamicsForce` locator,
+    /// physics_forces.rs). Native version 98.
+    Force(crate::physics_forces::PhysicsForce),
+    /// A particle system's settings (a Particles mesh item,
+    /// physics_particles.rs). Native version 100.
+    Particles(crate::physics_particles::ParticleSystem),
+    /// A Particle Emitter's settings (a `ParticleEmitter` locator,
+    /// physics_particles.rs). Native version 100.
+    Emitter(crate::physics_particles::ParticleEmitter),
+    /// A cloth's settings (a mesh item, physics_cloth.rs). Native version
+    /// 101.
+    Cloth(crate::physics_cloth::ClothSettings),
+    /// A material body's settings: sand, snow, soil or a liquid (a mesh
+    /// item, physics_continua.rs). Native version 103.
+    Continuum(crate::physics_continua::ContinuumSettings),
+    /// A Smoke Domain's settings (a VDB Volume item, physics_smoke.rs).
+    /// Native version 104.
+    SmokeDomain(crate::physics_smoke::SmokeDomain),
+    /// A smoke source's settings (a mesh item or locator,
+    /// physics_smoke.rs). Native version 104.
+    SmokeSource(crate::physics_smoke::SmokeSource),
 }
 
 impl Item {
@@ -477,8 +651,12 @@ impl Item {
     /// Whether this item can carry a physics block: a mesh item (not a
     /// Static Mesh's edit rule matters here: placing it is allowed) or a
     /// transform locator.
+    /// An Instancer can be one too: each of its copies becomes a body
+    /// (stage 5, physics_replica_adapter.rs).
     pub fn can_be_body(&self) -> bool {
-        self.is_mesh() || self.is_transform_locator()
+        (self.is_mesh() && !self.is_particles())
+            || self.is_transform_locator()
+            || self.replicator.is_some()
     }
 }
 

@@ -400,6 +400,9 @@ pub struct ReplicaOptions {
 const COPY_BASE: u64 = 1 << 62;
 /// Copies per Replicator in the id space.
 const COPY_BITS: u32 = 24;
+/// The highest instance id a copy can keep as its own evaluated id (a
+/// simulated copy's body is named by it).
+pub const MAX_REPLICA_ID: u64 = (1 << COPY_BITS) - 1;
 
 /// The evaluated scene's id of copy `k` of Replicator `replicator`.
 pub fn copy_id(replicator: u64, k: usize) -> u64 {
@@ -579,6 +582,11 @@ pub struct Copy {
     pub source: u64,
     /// The copy's world matrix.
     pub world: DMat4,
+    /// The copy's own offset from its point: its single-copy override,
+    /// the Replicator's random position, rotation and scale and the
+    /// prototype's own turn and size (`world` = cloud × point × `offset`,
+    /// before any simulation).
+    pub offset: DMat4,
 }
 
 /// The rotation and scale of `m` without its translation.
@@ -592,10 +600,17 @@ pub fn copies(scene: &Scene, id: u64, display: bool) -> Vec<Copy> {
     let Some((cloud_world, placed)) = place(scene, id, Some(display), None) else {
         return Vec::new();
     };
+    // A simulated copy (physics stage 5) is where its body is.
+    let simulated = !scene.physics_poses.is_empty();
+    let pose = |c: &Copy| {
+        (simulated && c.id <= MAX_REPLICA_ID)
+            .then(|| scene.physics_poses.get(copy_id(id, c.id as usize)))
+            .flatten()
+    };
     placed
         .into_iter()
         .map(|(_, c)| Copy {
-            world: cloud_world * c.world,
+            world: pose(&c).unwrap_or(cloud_world * c.world),
             ..c
         })
         .filter(|c| c.world.is_finite())
@@ -744,7 +759,6 @@ fn place(
             .filter(|m| members.contains(m))
             .unwrap_or(member);
         let tweak = tweak.map_or(DMat4::IDENTITY, |o| o.matrix());
-        let random = random_transform(rep, k);
         let own = if rep.use_source_transforms {
             scene
                 .world_matrix(member)
@@ -752,12 +766,14 @@ fn place(
         } else {
             DMat4::IDENTITY
         };
+        let offset = tweak * random_transform(rep, k) * own;
         out.push((
             v,
             Copy {
                 id,
                 source: member,
-                world: set.local(v) * tweak * random * own,
+                world: set.local(v) * offset,
+                offset,
             },
         ));
     }

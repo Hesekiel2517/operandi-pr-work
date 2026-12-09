@@ -976,7 +976,6 @@ Operandi's earlier behaviour and is provisional (SEL-P-Q1, HND-P-Q1).
   Rotation Snap Angle (Operandi has no snapping or Ctrl-constrained
   rotation yet).
 
-
 ## Multiple open scenes — 2026-11-04 (provisional readings)
 
 Spec: MULTI-SCENE.md v0.1 (settled: File > Current, "Untitled (2)" names,
@@ -1084,7 +1083,6 @@ all-off defaults is upgraded once.
   proficiency, icon size, tool properties layout), Use OS Color Picker,
   Reset "In the future…" Messages, Text Encoding, Sync Display Refresh, Max
   GL Polygon Count.
-
 
 ## Backdrop items — 2026-11-04 (provisional readings)
 
@@ -1371,7 +1369,6 @@ From the spec-side replay of 2026-11-03 (behaviour note), rerun in
   one other polygon holding both side edges. Elsewhere (more polygons
   around the end, or a border) the old corner stays with a quad cap
   (*provisional*). What does the reference do there?
-
 
 ## Selection Sets (2026-11-04, provisional readings)
 
@@ -1779,7 +1776,6 @@ guesses, not Jason's, so they are listed here too.
   remembered lettering at once.
 - The Create layout follows the hand-off except Merge has its own group
   (the README also lists Unmerge/Merge as a row under Edit).
-
 
 ## Snapping (snapping-2026-11-05), provisional
 
@@ -2294,7 +2290,6 @@ keeps its own Show Verts toggle.
   top-left lines; off by default. No toggle existed before (they followed
   Show Viewport Controls and Information only). A new field, so every
   saved view and preset loads with it off.
-
 
 ## Panel corner dot (panel-corner-dot, 2026-11-06), provisional
 
@@ -3802,7 +3797,6 @@ was pressed. Rates are unchanged (Pan 3x, Rotate and Zoom as in-view).
   release or Esc, then returned to the press; Windows and Linux keep the
   put-back.
 
-
 ## Shared tree list and panel groups (UI bible section 10, 2026-11-08)
 
 Items, Shader Tree and Groups are drawn by one tree-list component
@@ -4542,7 +4536,6 @@ own components, as one undo step (`multi_tools.rs`). Provisional readings:
   the Subdivide settings file (UIC-95). It runs in any mode (whole mesh
   outside Polygon mode, DT-11) and in Polygon mode selects the quads and
   leftover triangles (DT-26), even when nothing was selected.
-
 
 ## Shader layer menu (shader layer menu v0.1, 2026-11-09)
 
@@ -5314,7 +5307,6 @@ The spec's VM-Q01..Q12 stand; these are the builds chosen.
   falloff at the point's own value, not its positive-side mirror's
   (FAL-B2-04 samples Linear / Radial at the mirror) [provisional].
 
-
 ## Mesh Stack v1 (specifications/meshops-2026-11-11)
 
 - **MOQ-01 Auto-capture (MO-20).** Polygons selected on the mesh become the
@@ -5518,7 +5510,6 @@ Built from the coordinator's brief "Step 1: Layers lane + CC0 starter pack"
   way as the browser's fix on main (20c52bee): only the packed AO multiply
   goes above the colour; its roughness and metal stay below. The browser now
   loads sets through that module (its copy in library.rs is gone).
-
 
 ## Viewport split and tear-off v1 — 2026-11-11 (branch viewport-split-tearoff, spec viewport-split-tearoff-2026-11-11)
 
@@ -6889,7 +6880,6 @@ inferred elements) are built as the spec gives them. Operandi readings:
   its own mode refuses it from another mode with its own-mode message
   ("Vertex Bevel needs selected points in Vertex mode").
 
-
 ## Bridge in Edge mode — 2026-11-15
 
 From Jason's report (two open border edges, Apply greyed). Spec:
@@ -7083,7 +7073,6 @@ Spec: falloff-2026-11-15 v1.1, batch 6 (G19 Path, G21 Curvature).
   match "low Scale favours concave, high Scale convex"; it needs the
   reference's formula or measured cases.
 
-
 ## Join with Symmetry — 2026-11-15
 
 From Jason's report (cartoon kid tutorial: edge Join with Symmetry on
@@ -7143,7 +7132,6 @@ credit line is used as written. Build readings of our own, all provisional:
   degrees. Field keys follow the spec's names: shift, inset, segments,
   group, rotation, rotationAxis, profile, profileBias, segmentSpacing,
   centerBias, bend, bendDirection.
-
 
 ## Selection action centre in Edge and Vertex mode (2026-11-15)
 
@@ -7343,7 +7331,6 @@ Builder's provisional readings; the spec's own questions are in
   positions; Current, the bar's highlighted triangle and the middle-drag
   stepping follow the order the slices were added. Uniform and Symmetry
   still place theirs left to right.
-
 
 ## Bend v2 handles (bend-handles-2026-11-15, branch `bend-v2`, 2026-11-16)
 
@@ -9979,8 +9966,6 @@ each question holds back are in `tests/ac_symmetry_rulebook.rs`
   (built). PF-09: chord-weighted Hermite tangents with mirrored open ends
   (built).
 
-
-
 - **Q-CE-05 (chamfer-edit-2026-11-05 CE12), 2026-11-20.** Start: the
   2-segment round chamfer (polygons 1, 2 selected), Source Segments 2,
   Segments 4. The reference's six new points sit off the box's end caps
@@ -9997,7 +9982,6 @@ each question holds back are in `tests/ac_symmetry_rulebook.rs`
   2026-11-20.** PF-08: Newell normal through the bounding-box centre
   (built). PF-09: chord-weighted Hermite tangents with mirrored open ends
   (built).
-
 
 ### Service holdouts (2026-11-20, branch service-holdouts)
 
@@ -10548,7 +10532,6 @@ Spec schematic-2026-11-24 (BEHAVIOR-SCHEMATIC, LXO-SCHEMATIC-FORMAT). Readings w
   file as format 16.0. The app's budget is half the free memory (at least
   1 GiB), so T7 opens on any machine with about 2.2 GiB free.
 
-
 ## Action Center rule sheet v6, step 1 (2026-11-27, branch ac-rewrite-1, provisional)
 
 Built: A-SEL (Selection axes = principal axes of the moved points),
@@ -10820,7 +10803,6 @@ Built from the public LWSC version 3 scene document; nothing here claims Modo pa
 - LWS-Q04 **Light colour.** Written and read as sRGB 0..1 (version 3); older files' 0..255 are divided by 255. *Provisional.*
 - LWS-Q05 **Spotlight cone.** `ConeAngle` is the half angle and `EdgeAngle` the soft edge, both degrees. Linear falloff (1) comes in as inverse distance. *Provisional.*
 - LWS-Q06 **Animation.** Export keys every frame of the scene range with linear spans; import keeps only the first key of each channel, with a note. *Provisional.*
-
 
 ## Hydra kit, Storm shadows (2026-11-29, branch hydra-h2, provisional)
 
@@ -11159,6 +11141,19 @@ Emboss press (SF-25). 75 of the 146 reference cases match
 - **PHYS-Q07** Editing a body at a frame other than the solver start edits its setup pose (the item's own transform), never the simulated pose shown. *Provisional.*
 - **PHYS-Q08** App side: the Physics tab follows the kind's own tab and shows only on bodies; Animate > Dynamics (Make Dynamic / Kinematic / Collider, Remove Physics, Add Dynamics Solver, Simulate, Clear Cache, Bake to Keys) makes them, and shows only in a physics build (Leo, 2026-12-06, #668); the cache bar is a 3-point strip under the ruler, green simulated, amber out of date (colours not in the theme yet); Simulate, Clear Cache and Bake to Keys sit on the solver's tab. Labels (Type, Collision Shape, Collider Size, Checkpoint Every ...) are Operandi's own. *Provisional* (UI bible review).
 - **PHYS-Q09** A second solver comes from the solver tab's Add Dynamics Solver button and `operandi.physics.solver.add`; Add Item has no Dynamics Solver entry yet, and the solver has no Items glyph or viewport drawing. *Provisional.*
+- **PHYS-Q10** The Dynamics Solver gets a **Method** row (Rapier, AVBD; command argument `method`, words `rapier` / `avbd`), Rapier by default; left out of the file and the setup hash when it is Rapier. AVBD has no joints yet; its bounce is a velocity pass after each substep (average of both colliders' Bounce, none below the speed gravity adds in two substeps). Names and bounce rule *provisional*.
+- **PHYS-Q11** Stage 2 constraints: a Dynamics Constraint locator item (native version 97) whose place and turn are the joint frame; hinge and slider use its X axis; angles, limits and motors measure Body A against Body B (first pick A, second B; one pick holds A to the world). Types Fixed (Glue), Ball, Hinge, Slider, Spring; Glue joins selected bodies whose boxes are 1 mm apart or closer. New constraints sit between the bodies' box centres with world axes; Collide Connected off; break force/torque off; spring 1000 N/m, 10 N·s/m, rest at the start distance; motor 1 rad/s, 1000 N·m. Commands `operandi.physics.constraint.add/set`, `operandi.physics.glue`. Rapier reads a joint's force from its last solver pass, so a short knock may not break it where AVBD would. All names and defaults *provisional*.
+- **PHYS-Q12** Stage 3 forces, goals and events: a Dynamics Force locator item (native version 98); its Y axis is the direction (vortex axis), its place the centre, its scale stretches the falloff. Types Directional, Wind, Radial, Newton, Drag, Vortex, Turbulence; strength in m/s² with Ignore Mass on (default), N off; wind and drag in 1/s. Falloff None, Sphere, Box, Cylinder, Linear with Linear, Ease In, Ease Out, Smooth curves and Invert. A force is applied as a velocity change before each substep at the body's centre of mass (no torque except drag's spin). Goals are implicit damped springs on the body's origin (100 1/s², 20 1/s), position only unless Goal Turns. Events are impacts of at least 1 N·s (summed per body pair and frame) and broken constraints, read from the cache. A step hook API exists in the physics crate; the Python bridge for it is not built. All names and defaults *provisional*.
+- **PHYS-Q21** Stage 9 in the scene: a Smoke Domain is a VDB Volume item with `PhysicsData::SmokeDomain` (box Size X×Z around the item, Y up from it; Size times the item's scale, rotation ignored, smoke shown unscaled (#860); voxel 0.05 m, 2×3×2 m; closed floor, other walls open). Smoke and fire sources (`PhysicsData::SmokeSource`) are meshes (a shell of Thickness around the surface) or plain Locators (a ball of Radius); fire = fuel, and a domain burns when any of its sources has fuel. Each shown frame is written as a .vdb (density, temperature, flame, fuel) into a temporary folder per setup and the evaluated volume reads it; Export VDB Sequence writes all frames. Commands `operandi.physics.smoke.*`, tabs Smoke Domain and Smoke Source, native version 104. Not in Cycles yet. Our own model, names and values, *provisional*.
+- **PHYS-Q20** Stages 8 and 10 in the scene: a closed mesh item gets `PhysicsData::Continuum` (sand, snow, soil, slurry on MLS-MPM; liquid on FLIP). Its inside fills at the solver's start frame; from the first stepped frame the shown scene replaces the mesh with one point per grain (particle maps, so a Replicator instances them). Domain: mesh bounds + 1 m margin, reaching down to the highest Collider/Kinematic body below the material (#859), or explicit corners; walls on every side, Liquid can open its top. Defaults: resolution 0.05 m, friction angle 30° (soil 35°), cohesion 2 kPa, slurry viscosity 1 Pa·s, splashiness 0.95. Commands `operandi.physics.continuum.*`, tab Material Body, native version 103. One-way coupling, no surfacing. Our own model, names and values, *provisional*.
+- **PHYS-Q19** Stage 8b bonds (`ConstraintKind::Bond`, constraint type Bond, made by Shatter): on Rapier, dynamic bodies joined by bonds are one compound body until bonds break. After every substep each piece's contact force (contact impulse / substep) is scaled by the share of its body's total contact force past the body's weight (mass × |g|), so resting never breaks; a piece shares its force evenly over its living bonds, and the load reaches 3 pieces further, halving per piece. A bond breaks for good past its Break Force (Break Torque ignored). An island that falls away keeps the velocity its points had. Bonds to a non-dynamic body or the world, and every bond on AVBD, are fixed joints with joint-force breaking. Other constraints on a piece stay on the compound's original body after a split. Shatter presets (`physics_shatter_presets.rs`): glass, ceramic, ice, concrete, stone (pieces, pattern, break force, density). Our own model and values, *provisional*.
+- **PHYS-Q18** Stage 8 fracture, Shatter (`operandi.physics.shatter`, Animate > Dynamics > Shatter and Shatter (Impact)): Voronoi pieces of a closed mesh, seeds from a fixed SplitMix64 sequence placed inside it (uniform, or impact: random directions at reach × u³ from the impact point), each cell the mesh trimmed by every seed's half-way plane that still crosses it (Manifold), islands split into pieces, pieces under minVolume × volume dropped. Pieces are triangle mesh items centred on their middle under "<name> Pieces", Dynamic with the automatic (convex) shape; pieces of neighbouring cells with overlapping faces on their plane get a Fixed constraint (collide off) under "Bonds" with Break Force 500 N; cut faces get material "Shatter Inside"; the source is hidden and loses its body. Defaults pieces 20, seed 1. Not yet: breaking on impact (procedural mode), compound bodies with a bond graph, pieces breaking again, UVs on pieces, merged polygons, Replicator shatter, presets. Names and defaults *provisional*.
+- **PHYS-Q18c** Secondary Shatter (`levels` 1-3, `subPieces` 2-50, default 1/6; Animate > Dynamics > Shatter (Secondary) = levels:2): each piece re-shattered uniform with a seed from seed/level/piece index; inner bonds Break Force × 2 per level; parent bonds handed down to child pairs whose faces overlap on the parent cut (else the two children nearest the old bond); a piece that can't break stays whole; about pieces × subPieces^(levels-1) capped at 2000. Operandi's own; strength factor and limits *provisional*. `impact:hit` (Shatter (Impact) menu): a scratch copy of the scene, the mesh made one Dynamic body, is simulated over the frame range; the earliest new contact on it at least half as hard as the hardest gives the impact point, carried back to the current pose. Not yet: fracture while simulating (bodies added mid-run). `crumbs` (0-1000, default 0): a "<name> Crumbs" Particles item (radius 0.12 × cube root of the mean piece volume, clamped 2-50 mm; mass from the pieces' density, default 1000 kg/m³; bounce 0.1, friction 0.8) and a Bond Breaks emitter (new emitter type, native version 105; rate = crumbs per broken constraint at its joint point carried by body A, velocity of A at that point × Inherit 1, spread 180°, speed 0.5 m/s, lifetime until the end). Beyond Modo (fracture to grains): Jason to confirm. Not yet: pieces turning wholly into grains. Start Asleep (`asleep`, native version 106): a dynamic body starts asleep on both solvers and wakes on contact (Rapier's own wake; AVBD wakes on a fast contact); Leo counts it as an improvement of Modo's activation. Bond strength (`operandi.physics.constraint.strength factor:`, 0.001-1000; Animate > Dynamics > Weaken/Strengthen Bonds (Falloff) = 0.5/2): break force and torque × lerp(1, factor, w), w the active falloff at the bond (position-only layers: Linear, Radial, Cylinder, Noise, Invert; no falloff w = 1); targets bonds among, under or joined to the selection. Bond view: bonds coloured red (weakest of their group) to blue (strongest), log scale, only when strengths differ; broken bonds hidden unless selected. Operandi's own; *provisional*. Not yet: weight maps on the source mesh.
+- **PHYS-Q17** Stage 6b ropes and soft bodies, in the cloth solver: a cloth mesh's polylines and two-point polygons are ropes (each span keeps its length, a bend joins each point that two spans share, **Mass per Length** default 0.05 kg/m split to the span's ends). **Keep Shape** (0 to 1, default 0) pulls the points toward their start shape after every small step by shape matching (Müller 2005, rotation by Müller 2016's iteration), the share per step chosen so a frame matches the setting at any substep count. **Make Soft Body** (`operandi.physics.cloth.make preset:softBody`) is cloth with Keep Shape 0.5, bend 1, stretch 0.001, 1 kg/m². Both fields stay out of the file at their defaults (no version bump). No volume tetrahedra (a soft body is its surface), no rope twist or thickness. Stage 6c: after the points, each triangle and rope span is pushed out of bodies it comes closer to than Thickness (parry contact, the push shared by barycentric weight and inverse mass, friction like a point's), so thin bodies can't pass between points. Names, labels and defaults *provisional*.
+- **PHYS-Q16** Stage 7 GPU: the Dynamics Solver's **Compute** (CPU, Graphics Card; `operandi.physics.solver.set attr:compute value:cpu|gpu`, left out of the file while CPU) runs particles on the graphics card through wgpu: one compute dispatch per system and frame, one thread per particle through every substep. The CPU still emits, applies the particle limit and orders hits and deaths, so the same particles live and die; positions stay within about 2 mm of the CPU path over a second of bouncing, and the result is the same on the same machine. Systems a force reaches, or that meet a hull or mesh collider, stay on the CPU (forces and hull/mesh distance on the card come later); bodies and cloth always run on the CPU. The `.opsim` cache records the card and driver. Name and label *provisional*.
+- **PHYS-Q15** Stage 6 cloth: a mesh item becomes cloth with a cloth block (`PhysicsData::Cloth`, native version 101). Its polygons, split into triangles, and its points in world space at the solver's start frame are the cloth and its rest shape; points with weight above 0.5 in the weight map **Pin** follow the item's own animation (`operandi.physics.cloth.pin` writes weight 1). XPBD small steps ported from aisPhysics: stretch on every edge, bend between the two points across each inner edge, optional tethers to the nearest pin along the cloth, strain limit, pressure on the closed volume, air drag across and along each triangle, point self-collision by spatial hash. Defaults: 0.2 kg/m², stretch 0, bend 0.01 m/N, damping 0.1/s, drag 0.2 and 0.02, collide on, thickness 1 cm, friction 0.3, 20 substeps. Collisions with bodies are one way (cloth doesn't push them) and point against shape, not edge or triangle against shape; the Mesh Stack is ignored (the base mesh is simulated). The shown scene replaces the mesh's points at simulated frames; Freeze Simulation (`operandi.physics.cloth.freeze`) writes them into the mesh and takes the cloth block off. Forces push cloth, and a force's body list may name it. Commands `operandi.physics.cloth.make/remove/set/pin/freeze`. All names and defaults *provisional*.
+- **PHYS-Q14** Stage 5 Dynamic Replicator: an Instancer made Dynamic or Collider (the ordinary body block on the Instancer item, no new file version) simulates each copy drawn at render Density as a body, up to 50,000, named by its stable instance id (ids above 2^24−1 are left out). A copy collides as the hull corners of the mesh it copies, scaled by the copy's own scale; Automatic, Box, Sphere, Capsule and Convex Hull work, Mesh and Convex Decomposition don't; Kinematic copies are refused. A force body list naming the Instancer reaches all its copies. Freeze Simulation (`operandi.physics.replicas.freeze`) writes each simulated copy's place and turn into its point as cloud⁻¹ × copy × offset⁻¹ (the Instancer's randoms stay), adds a Rotation map (and a Scale map only when a point's scale isn't 1), and takes the body off the Instancer; a Point Source made by a Mesh Stack or a Particles item is refused. Copies aren't baked to keys and have no goals. All names and rules *provisional*.
+- **PHYS-Q13** Stage 4 particles: a **Particles** item (a mesh item whose shown mesh is its particles' points; native version 100) and a **Particle Emitter** locator item. Emitters: Point, Sphere, Box, Disc (about Y), Surface (a mesh's polygons, along their normals), Body Impacts, Particle Hits, Particle Deaths; they emit along their Y axis. Defaults: radius 5 cm, mass 0.1 kg, drag 0.1 1/s, gravity scale 1, collide on, bounce 0.3, friction 0.5, at most 100,000 alive; rate 50/s (event emitters 5 per event, spread 60°, lifetime 1 s), speed 2 m/s ±20%, spread 15°, lifetime 3 s ±20%, random rotation on. Particles collide with bodies but not with each other, and don't push bodies. Every force pushes particles; a force's body list may name a Particles item. The points carry rotation, scale (when not 1), id and, with more than one prototype, a member index, so an Instancer turns, scales and picks per particle (**Replicate on Particles**). A Surface emitter reads its mesh at the start frame (moves with the item, not a deforming mesh). Commands `operandi.physics.particles.add/set/replicate`, `operandi.physics.emitter.add/set`. All names and defaults *provisional*.
 
 ## Item Rotate rings as a gimbal (research spec item-rotate-scale-2026-12-06 IRS-01..22, GitHub #610, branch item-gimbal-rings-610)
 
@@ -11189,7 +11184,6 @@ Emboss press (SF-25). 75 of the 146 reference cases match
 - **UVP-09** A pick takes every copy of the point drawn on the same spot. *Provisional.*
 - **UVP-I1** A selection change that doesn't work by copy (Select All, Grow, mode change, mesh edits) turns copy picks into whole points; 3D clicks keep the other points' copy picks. Copy picks are not saved. *Provisional.*
 - **UVP-I2** Not built yet: UVP-12 (UV edge pick on one side of a seam) and the UV island/Set Value commands that read the selection outside the proxy (`uv_edit::plan`, allowlisted, needs a split first); they still treat a copy-picked point as whole. Follow-up.
-
 
 - **UVT-310, Stretch.** With a mapped mesh in a UV view, activate Stretch.
   Which existing tool or preset does this name refer to? Scale's U/V
@@ -11272,3 +11266,19 @@ The menu provisionally runs Flip U, Rotate Polygons and Mirror about U = 0.5.
   retains today's ambient default and uses Default Viewport lighting. Group
   flattening, shadow cascades, configurable AA, transparency depth, SSR,
   OCIO, curvature and SSAO are outside this batch.
+
+## Inactive Meshes pie (Ctrl+6, 2026-12-09, provisional)
+
+- **PIE-INACTIVE-Q1** Ctrl+6 opens a pie for the view's inactive meshes: Invisible (N), Wireframe (E), Flat Shaded (SE), Show Weightmaps (S), Same as Active (W). Provisional: Flat Shaded draws with the Solid style (flat, unlit); Wireframe and Flat Shaded turn Make Inactive Invisible and Inactive Same As Active off so the pick shows; Invisible and Same as Active are independent toggles. Open: should the style slots restore the previous state when picked again, and does Flat Shaded mean Solid or lit Shaded?
+
+## Make Polygon from a chain of edges — 2026-12-08 (Sylvain, provisional)
+
+- MK-Q-CHAIN: in Edges mode, P makes one polygon through a chain of three or
+  more connected edges, open or closed, in chain order. Two edges sharing a
+  point keep MK-C01 (a quad: the existing corner point, or a new one). The
+  reference makes a quad there (checked by Jason 2026-12-09), so the first
+  version's triangle was dropped; a Quad / Triangle setting could be added
+  if testers want the triangle. Two separate edges keep the quad; one edge is
+  refused. Several separate chains make one polygon each, in one undo step.
+  Open: what a branching selection, or a lone edge beside a chain, should make
+  (both are refused for now).

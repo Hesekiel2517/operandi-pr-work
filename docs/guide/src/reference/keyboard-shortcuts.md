@@ -182,6 +182,7 @@ These are the keys Operandi starts with. You can change any of them in the **Inp
 | Action Center Local | **Alt+X** |
 | Action Center Element | **Alt+Z** |
 | Pie: Panels | **Control+3** |
+| Pie: Inactive Meshes | **Control+6** |
 | Pie: Layouts | **Control+` (backtick)** |
 | operandi.pie.open pie.windows | **Alt+Space** |
 | Next Tool Tab | **Control+Tab** |

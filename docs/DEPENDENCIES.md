@@ -1536,7 +1536,39 @@ checkpoints and the stop that leaves a resume point (`live.py`, FrameStepper
 and LiveSession.stop) into `simulation.rs`, the result cache with
 nearest-checkpoint lookup (`cache.py`, SimCache) into `cache.rs`, the
 box / sphere detection (`solver_bullet.py`, `_primitive_from_verts`) into
-`fit.rs`, and the key thinning (`keythin.py`, simplify) into `bake.rs`. Not
+`fit.rs`, and the key thinning (`keythin.py`, simplify) into `bake.rs`.
+Later stages ported more: the cloth model (`cloth.py`, XPBDCloth with its
+long-range attachments, strain limit, pressure, aerodynamics and
+self-collision) into `cloth.rs` and `cloth_world.rs` (physics stage 6),
+and the touching pairs Glue joins (`constraints.py`, `neighbor_pairs`)
+into `constraint.rs` (`touching_pairs`, stage 2); the per-substep step
+hook (`hooks.rs`, stage 3) follows `hooks.py`. Not
 ported: its pybullet solver, its Modo glue (`lx`, `lxifc`, `lxserv/`), its
 Modo channel names and `psample.py`. The cache file format is new
 (`.opsim`, docs/FILE_FORMATS.md), not the kit's JSON.
+
+## AVBD solver (2026-12-06, `crates/operandi-physics`, branch physics-avbd)
+
+No new crate. **avbd-demo3d** (github.com/savant117/avbd-demo3d, commit
+`7701bd427d55ca5d03ea1fdf331912ded9169f4b`; Copyright (c) 2025-2026 Chris
+Giles; MIT, and the source files carry a permissive notice of their own;
+both texts in `LICENSES/MIT-avbd-demo3d.txt`, named in NOTICE): the
+reference code of the Augmented Vertex Block Descent paper (Giles, Diaz,
+Yuksel, SIGGRAPH 2025). `avbd_solver.rs`, `avbd_contacts.rs` and
+`avbd_math.rs` port its body solve, contact force update and maths to Rust;
+contacts come from Parry instead of its own box collision. Stage 2 added
+`avbd_joints.rs`, whose joint model (the eased start error, the stiffness
+ramp, a ball joint's geometric stiffness, breaking on force) is ported
+from its `joint.cpp` and `spring.cpp`; hinge and slider rows, limits,
+motors, spring damping, joints to the world and break torque are
+Operandi's own.
+
+## Physics stage 7, particles on the graphics card (2026-12-07, `crates/operandi-physics`, branch physics-gpu)
+
+No new crate. The physics crate's `gpu` feature (on with core's `physics`
+feature) names two crates the app already builds, at the same versions:
+**wgpu 27.0.1** (MIT OR Apache-2.0) for the compute kernel and
+**pollster 0.4.0** (Apache-2.0/MIT) to wait for the card. The kernel
+(`particle_gpu.wgsl`) is Operandi's own port of `particle_world.rs`; its
+inside-box and capsule projections follow parry3d's (Apache-2.0) behaviour,
+written fresh.

@@ -321,6 +321,41 @@ fn ik_goal_size(scene: &operandi_core::Scene, goal: u64) -> f64 {
         .unwrap_or(0.1)
 }
 
+/// The colour an item's viewport glyph draws in: the selection colour when
+/// selected, else Draw Options' wire colour (CP-D07), with IK goals by
+/// their side of X (IK-02), guides and controllers by theirs, and broken
+/// or weakened bonds shaded (#865).
+fn glyph_color(
+    scene: &operandi_core::Scene,
+    item: &operandi_core::Item,
+    selected: bool,
+    bond_shades: &std::cell::OnceCell<crate::physics_constraint_ui::BondShades>,
+) -> Color32 {
+    if selected {
+        return theme::viewport::selection();
+    }
+    let color =
+        crate::item_extras_ui::draw_options_color(item).unwrap_or_else(theme::viewport::locator);
+    if item.locator == Some(operandi_core::locator::LocatorKind::IkGoal) {
+        ik_goal_color(scene, item.id)
+    } else if matches!(
+        item.locator,
+        Some(
+            operandi_core::locator::LocatorKind::Guide
+                | operandi_core::locator::LocatorKind::Controller
+        )
+    ) {
+        crate::character_rig_ui::guide_color(scene, item.id)
+    } else if item.is_physics_constraint() {
+        bond_shades
+            .get()
+            .and_then(|b| b.color(item))
+            .unwrap_or(color)
+    } else {
+        color
+    }
+}
+
 /// IK-02 colours: +X green, −X red, on the centre line blue (the axis
 /// colours).
 fn ik_goal_color(scene: &operandi_core::Scene, goal: u64) -> Color32 {
@@ -1291,6 +1326,9 @@ impl Operandi {
                 }
                 marks
             }
+            _ if item.is_physics_constraint() => self.physics_constraint_marks(item, r, grow)?,
+            _ if item.is_physics_force() => self.physics_force_marks(item, r, grow)?,
+            _ if item.is_particle_emitter() => self.particle_emitter_marks(item, r, grow)?,
             // GL-10 / LS-05 / LS-06: Display Size and Shape.
             _ if item.has_locator_shape() => self.locator_shape_marks(item, r, grow)?,
             _ => return None,
@@ -1331,6 +1369,7 @@ impl Operandi {
         let shown_locators = self.layer_shown_locators();
         // The rig is evaluated once, at the first controller drawn (ACS3 port).
         let posed = std::cell::OnceCell::new();
+        let bond_shades = std::cell::OnceCell::new();
         let mut mesh_crosses = operandi_core::fxhash::FxHashSet::default();
         for item in scene.items.iter().filter(|i| scene.shows(i)) {
             if item.texture_locator().is_some() {
@@ -1421,6 +1460,15 @@ impl Operandi {
                 continue;
             }
             let selected = scene.selection.item == Some(item.id);
+            // #865: a bond broken at this frame is gone unless selected.
+            if !selected
+                && item.is_physics_constraint()
+                && bond_shades
+                    .get_or_init(|| crate::physics_constraint_ui::BondShades::new(&self.editor))
+                    .is_broken(item.id)
+            {
+                continue;
+            }
             let Some(marks) = self.glyph_marks_posed(item, r, &posed) else {
                 continue;
             };
@@ -1432,30 +1480,7 @@ impl Operandi {
                 let [r, g, b] = light.color.map(|v| (v.clamp(0.0, 1.0) * 255.0) as u8);
                 painter.circle_filled(c, 2.5, Color32::from_rgb(r, g, b));
             }
-            let color = if selected {
-                theme::viewport::selection()
-            } else {
-                // CP-D07: Draw Options' wire colour.
-                crate::item_extras_ui::draw_options_color(item)
-                    .unwrap_or_else(theme::viewport::locator)
-            };
-            // IK-02: a goal is coloured by its side of X.
-            let color =
-                if !selected && item.locator == Some(operandi_core::locator::LocatorKind::IkGoal) {
-                    ik_goal_color(scene, item.id)
-                } else if !selected
-                    && matches!(
-                        item.locator,
-                        Some(
-                            operandi_core::locator::LocatorKind::Guide
-                                | operandi_core::locator::LocatorKind::Controller
-                        )
-                    )
-                {
-                    crate::character_rig_ui::guide_color(scene, item.id)
-                } else {
-                    color
-                };
+            let color = glyph_color(scene, item, selected, &bond_shades);
             let stroke = Stroke::new(if selected { 1.5f32 } else { 1.0 }, color);
             let look = MarkLook {
                 color,

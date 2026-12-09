@@ -1054,6 +1054,17 @@ impl Projector {
             t
         }
     }
+    /// Pixels a metre covers at depth `z` (the second value `project`
+    /// returns): the on-screen size of something that far away.
+    pub fn pixels_per_metre(&self, z: f64) -> f64 {
+        self.r.height() as f64 * self.lens
+            / if self.perspective {
+                z.max(self.near)
+            } else {
+                self.distance
+            }
+    }
+
     pub fn project(&self, p: DVec3) -> Option<(Pos2, f64)> {
         let d = p - self.eye;
         let z = d.dot(self.forward);

@@ -1,0 +1,69 @@
+<!-- Operandi User Guide: Smoke and fire (physics stage 9). Provisional names and defaults: PHYS-Q21. -->
+# Smoke and fire
+
+Operandi simulates smoke and fire in a box of air called a **Smoke Domain**. **Smoke sources** put smoke and heat into it, and **fire sources** add fuel that burns once it is hot enough. Hot air rises, swirls and flows around rigid bodies. Every simulated frame is written as an OpenVDB (`.vdb`) file, the format most other programs use for smoke, and the domain shows it in the viewport.
+
+Smoke belongs to a Dynamics Solver, like [rigid bodies](rigid-body-physics.md), [particles](particles.md), [cloth](cloth.md) and [sand, snow and liquids](sand-snow-liquids.md). The solver simulates and caches it with everything else.
+
+## Make a fire
+
+1. Model the burner, for example a small box or a log, or add a plain Locator.
+2. Select it and choose **Animate > Dynamics > Make Fire Source** (or **Make Smoke Source** for smoke without flames). If the scene has no Smoke Domain yet, one is added around it, a little below it.
+3. Play, or click **Simulate**. Before the solver's start frame the domain is empty; after it, the smoke and flames show in the domain.
+
+A mesh source emits from a thin shell around its surface (**Thickness**). A locator emits from a ball (**Radius**). A source can move: animate it and the smoke trails behind.
+
+## The Smoke Domain
+
+**Animate > Dynamics > Add Smoke Domain** adds one under the selected item, or at the origin. The domain is a **VDB Volume** item, so its **Volume** tab sets how the smoke looks (Density Scale, Self Shadow, Emission for fire, colours). Its **Smoke Domain** tab sets how the smoke moves:
+
+**Domain**
+- **Voxel Size**: smaller is finer and much slower. Half the size is eight times the voxels. The tab shows how many voxels the box has; a domain may have at most 256 × 256 × 256.
+- **Size**: the box is X and Z wide around the item, and Y high upward from it. Move the item to move the box. Scaling the item makes the box bigger too (Size times the scale) without stretching the smoke; turning the item doesn't turn the box.
+- **Substeps**: the fewest steps per frame. The solver takes more on its own when the air moves fast.
+
+**Air**
+- **Buoyancy**: how fast hot air rises.
+- **Weight**: how much thick smoke sinks.
+- **Fade** and **Cooling**: how much smoke and heat are lost per second.
+- **Swirl**: how many small curls are kept.
+- **Collide**: rigid bodies block the smoke.
+- **Closed Floor**: the floor is a wall the smoke spreads along. The other sides are open, and smoke that leaves the box is gone.
+
+**Fire**
+- **Ignition**: fuel this much hotter than the air catches fire.
+- **Burn Rate**, **Flame Heat** and **Flame Smoke**: how fast fuel burns, how much heat it makes, and how much smoke it leaves.
+
+## Smoke sources
+
+The **Smoke Source** tab of a source sets:
+- **Domain**: the domain it fills (Every Domain by default).
+- **Density** and **Fuel**: smoke and fuel added per second.
+- **Temperature**: how much hotter than the air it makes it.
+- **Velocity**: the speed it blows at, in the item's own axes.
+- **Thickness** (meshes) or **Radius** (locators).
+- **Start** and **End**: the frames it emits during, or Auto.
+
+## VDB files
+
+While you play or scrub, each simulated frame is written into a temporary folder the first time it is shown, and the domain's volume reads it. Nothing is saved in the scene.
+
+**Export VDB Sequence…** on the Smoke Domain tab writes every simulated frame into a folder you pick, as `<domain>/<domain>.0001.vdb` and so on. Each file has `density`, `temperature`, `flame` and `fuel` grids. Blender, Houdini, EmberGen and other programs read them, and so does a VDB Volume item with **Sequence** on.
+
+## Scripts
+
+- `operandi.physics.smoke.add`
+- `operandi.physics.smoke.source type:smoke` (or `type:fire`)
+- `operandi.physics.smoke.set attr:<setting> value:<v>` for domains
+- `operandi.physics.smoke.sourceSet attr:<setting> value:<v>` for sources
+- `operandi.physics.smoke.remove`
+- `operandi.physics.smoke.export folder:<folder>`
+
+`operandi.physics.query` lists them under `smokeDomains` and `smokeSources`.
+
+## Good to know
+
+- Smoke runs on the CPU and gives the same result every time.
+- Smoke doesn't push rigid bodies, and particles and cloth don't feel the air yet.
+- Final renders in Cycles don't include the smoke yet. Export the VDB sequence and render it in another program for now.
+- Names, defaults and ranges are Operandi's own and may still change.

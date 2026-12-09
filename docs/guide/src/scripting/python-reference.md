@@ -115,6 +115,7 @@ These commands answer a question and change nothing. Ask them with `operandi.que
 | `operandi.kit.panelGet` | Reads a kit panel's values as JSON (panel:&lt;kit>.&lt;panel>, key: for one value; status is its status line). | `operandi.kit.panelGet panel:command_macro.pair key:status` |
 | `operandi.multires.query` | Reads the active mesh's multiresolution levels as JSON. | `operandi.multires.query` |
 | `operandi.muscle.query` | Reads the scene's muscles and the meshes that ride them as JSON: values, length, fatness and radius now. | `operandi.muscle.query` |
+| `operandi.physics.events` | Reads what happened in the simulated frames: impacts and broken constraints, as JSON. | `operandi.physics.events minImpulse:50` |
 | `operandi.physics.query` | Reads every Dynamics Solver and physics body, with the cache's state, as JSON. | `operandi.physics.query` |
 | `operandi.render.renderers` | Lists the renderers the Renderer choice offers as JSON: id, label, kit, available on this computer, missing, outputs. | `operandi.render.renderers` |
 | `operandi.render.snapshot` | Writes the render snapshot (ORS) the scene's renderer would read for the current frame (or frame:) into a folder, without rendering; for kit authors (docs/guide/src/kits/ors.md). Needs a render camera. | `operandi.render.snapshot path:/nonexistent/snapshot` |

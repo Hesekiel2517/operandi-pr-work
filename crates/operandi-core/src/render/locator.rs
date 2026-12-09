@@ -35,6 +35,20 @@ pub enum LocatorKind {
     /// simulation of the bodies that belong to it; its settings are in
     /// `ItemCommon::dynamics_solver`. Not drawn. Native version 96.
     DynamicsSolver,
+    /// A Dynamics Constraint (physics_constraints.rs): a joint between two
+    /// bodies, or a body and the world, whose frame is the item's place
+    /// and turn; its settings are in `PhysicsData::Constraint`.
+    /// Drawn as an axis cross with lines to its bodies. Native version 97.
+    DynamicsConstraint,
+    /// A Dynamics Force (physics_forces.rs): a force field that pushes
+    /// dynamic bodies; its frame is the item's place and turn, its axis
+    /// the item's Y axis. Drawn as an arrow or rings by kind, with its
+    /// falloff. Native version 98.
+    DynamicsForce,
+    /// A Particle Emitter (physics_particles.rs): where new particles of a
+    /// Particles item start and which way they leave (its Y axis); its
+    /// settings are in `ItemCommon::physics`. Native version 100.
+    ParticleEmitter,
 }
 
 /// The new item's name, and the Add Item entry (GL-02).
