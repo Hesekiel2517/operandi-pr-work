@@ -4739,19 +4739,10 @@ impl Resident {
             .map(|e| e.generation)
     }
 
-    /// Invalidate GPU residency without losing image files, material state
-    /// or cached triangle counts needed to plan the first returning frame.
-    pub(crate) fn forget_card_geometry(&mut self) {
-        self.parked.clear();
-        self.retain(&BTreeSet::new());
-        self.by_mesh.clear();
-        self.readied = None;
-        self.pending = 0;
-    }
-
     /// Drops `item`'s cached geometry: built again when next drawn (the
     /// graphics card lost the copy its lists were given back for).
     pub fn forget(&mut self, item: u64) {
+        self.parked.remove(&item);
         if let Some(old) = self.items.remove(&item) {
             leave(&mut self.pool_users, old.pool);
         }

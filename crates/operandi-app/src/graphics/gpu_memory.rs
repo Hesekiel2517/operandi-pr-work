@@ -304,6 +304,34 @@ enum PrioritySwap {
     WaitingFor(u64),
 }
 
+/// Cycles reserves its own shortfall when it announces the device. A kit
+/// without that handshake still relies on the ordinary pressure readings.
+#[derive(Clone, Copy, PartialEq)]
+enum RenderBudget {
+    Idle,
+    Cycles,
+    Uncoordinated,
+}
+
+impl RenderBudget {
+    fn current(render: &crate::render_ui::RenderState) -> Self {
+        if !render.busy() {
+            Self::Idle
+        } else if render.card_requests.is_some() {
+            Self::Cycles
+        } else {
+            Self::Uncoordinated
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Donors {
+    Any,
+    Hidden,
+    Unbuilt,
+}
+
 /// Which items are stand-ins, and the last reading.
 pub struct MemoryWatch {
     /// One visibility promotion may trade already drawn meshes for a newly
@@ -491,7 +519,7 @@ impl MemoryWatch {
         keep: &BTreeSet<u64>,
         now: Instant,
     ) {
-        self.plan_reading(sample, items, keep, false, now);
+        self.plan_reading(sample, items, keep, RenderBudget::Idle, now);
     }
 
     fn plan_reading(
@@ -499,10 +527,11 @@ impl MemoryWatch {
         sample: Sample,
         items: &[(u64, u64, bool)],
         keep: &BTreeSet<u64>,
-        rendering: bool,
+        render: RenderBudget,
         now: Instant,
     ) {
-        let protect_render = self.render_owns_memory(rendering, sample, now);
+        let protect_render =
+            self.render_owns_memory(render == RenderBudget::Uncoordinated, sample, now);
         let previous = self.last.replace(sample);
         let present: BTreeSet<u64> = items.iter().map(|&(id, _, _)| id).collect();
         self.stand_ins
@@ -602,8 +631,16 @@ impl MemoryWatch {
             return;
         }
         if limit_meshes {
-            self.evict(items, keep, sample, prices, protect_render, now);
-        } else if !protect_render
+            let donors = if render == RenderBudget::Cycles {
+                Donors::Unbuilt
+            } else if protect_render {
+                Donors::Hidden
+            } else {
+                Donors::Any
+            };
+            self.evict(items, keep, sample, prices, donors, now);
+        } else if render == RenderBudget::Idle
+            && !protect_render
             && !self.stand_ins.is_empty()
             && self
                 .returned_at
@@ -690,7 +727,7 @@ impl MemoryWatch {
         keep: &BTreeSet<u64>,
         sample: Sample,
         prices: MeshPrices,
-        protect_render: bool,
+        donors: Donors,
         now: Instant,
     ) {
         let low = LOW * sample.budget as f64;
@@ -713,12 +750,12 @@ impl MemoryWatch {
         // flight. Evicting visible meshes cannot pay another owner's bill.
         let freeable = self.own.map_or(held, |bytes| held.min(bytes as f64));
         let external_pressure = estimate - freeable - avoidable >= low;
-        if protect_render || external_pressure {
+        if donors == Donors::Hidden || external_pressure {
             candidates.retain(|i| self.visibility.hidden_in_all_views(i.0));
         }
         // Forecasts reserve space by postponing uploads. Only the driver
         // reading printed as "used" can evict already resident geometry.
-        if sample.used as f64 <= HIGH * sample.budget as f64 {
+        if donors == Donors::Unbuilt || sample.used as f64 <= HIGH * sample.budget as f64 {
             candidates.retain(|i| !i.2);
         }
         candidates.sort_unstable_by_key(|&(id, t, _, bytes)| {
@@ -749,7 +786,7 @@ impl MemoryWatch {
                 && last.sample.budget == sample.budget
                 && last.estimated > 0.
                 && self.own.is_some()
-                && !protect_render
+                && donors == Donors::Any
                 && !external_pressure
             {
                 rebound = sample.used.saturating_sub(last.sample.used) as f64 / last.estimated;
@@ -1324,6 +1361,7 @@ impl Operandi {
             .into_iter()
             .chain(self.resident_cache.parked_items())
             .collect();
+        let render = RenderBudget::current(&self.render);
         let gpu = self
             .viewport_gpu
             .as_mut()
@@ -1364,13 +1402,7 @@ impl Operandi {
             watch.visibility.clear();
             watch.prices.clear();
         }
-        watch.plan_reading(
-            sample,
-            &items,
-            &keep,
-            self.render.may_be_using_card(),
-            Instant::now(),
-        );
+        watch.plan_reading(sample, &items, &keep, render, Instant::now());
         if let Some(line) = self.gpu_memory.log_line(Some(sample), &backend) {
             // The driver also sees staging and non-mesh allocations. Report the
             // viewport's own counters alongside it to distinguish rebuilds.

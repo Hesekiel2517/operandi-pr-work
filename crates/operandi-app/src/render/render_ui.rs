@@ -479,14 +479,15 @@ impl Operandi {
         self.hold_preview_for_final();
         match self.prepare_render(pixels_per_point, region) {
             Ok(note) => {
+                let id = &self.editor.scene.render.renderer;
+                let cycles = operandi_core::kit_render::is_built_in(id);
                 let (tx, rx) = mpsc::channel();
                 self.render.shared_card_peak = None;
-                self.render.card_requests = Some(rx);
+                self.render.card_requests = cycles.then_some(rx);
                 if let Some(control) = self.render.control() {
-                    control.set_card_watch(self.viewport_gpu.is_some().then_some(tx));
+                    control.set_card_watch((cycles && self.viewport_gpu.is_some()).then_some(tx));
                 }
-                let id = &self.editor.scene.render.renderer;
-                self.render.may_use_card = !operandi_core::kit_render::is_built_in(id)
+                self.render.may_use_card = !cycles
                     || self.render_preferences.render_device
                         != crate::render_preferences::RenderDevice::Cpu;
                 let label = operandi_core::kit_render::label_of(id);
@@ -1205,7 +1206,7 @@ pub(crate) mod tests {
             app.gpu_memory.last.as_mut().unwrap().used = 2 * GIB;
             if outcome == "finished" {
                 app.render.shared_card_peak = Some(9 * GIB);
-                app.sync_render_card();
+                app.apply_render_pressure(true);
                 assert!(app.gpu_memory.frozen, "estimated peak plus held bytes");
             } else {
                 app.render.shared_card_peak = Some(4 * GIB);

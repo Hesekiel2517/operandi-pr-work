@@ -1267,7 +1267,6 @@ pub struct ViewportGpu {
     budget_depth: super::budget_depth::Sampler,
     /// One render target per view (views.rs), by view key.
     targets: std::collections::BTreeMap<u32, Target>,
-    stills: std::collections::BTreeMap<u32, (TextureId, wgpu::Texture)>,
     /// Bytes of cached mesh geometry sent to the graphics card so far
     /// (Window > Frame Time).
     uploaded: u64,
@@ -1513,7 +1512,6 @@ impl ViewportGpu {
             resident: Default::default(),
             samples,
             targets: Default::default(),
-            stills: Default::default(),
             budget_depth: Default::default(),
             uploaded: 0,
             changes: 0,
@@ -1584,7 +1582,6 @@ impl ViewportGpu {
         self.targets
             .iter()
             .map(|(view, target)| (view, &target.color))
-            .chain(self.stills.iter().map(|(view, (_, color))| (view, color)))
             .map(|(&view, color)| {
                 let (size, rgba) = self.read_view_color(color).expect("test view readback");
                 (view, size, rgba)
@@ -1768,10 +1765,12 @@ impl ViewportGpu {
     /// planner's share-weighted triangle estimate.
     pub(super) fn mesh_bytes(&self, id: u64) -> Option<u64> {
         let b = self.resident.get(&id)?;
-        if b.shared && b.bytes > 0 && std::sync::Arc::strong_count(&b.fill) > 1 {
-            return None;
-        }
-        let bytes = b.bytes
+        let geometry = if b.shared && std::sync::Arc::strong_count(&b.fill) > 1 {
+            0
+        } else {
+            b.bytes
+        };
+        let bytes = geometry
             + b.patches
                 .as_ref()
                 .map_or(0, |p| p.mesh_bytes(|_, owners| owners == 1));
@@ -2441,9 +2440,6 @@ impl ViewportGpu {
     }
     /// Free a closed view's render target.
     pub fn forget(&mut self, view: u32) {
-        if let Some((id, _)) = self.stills.remove(&view) {
-            self.state.renderer.write().free_texture(&id);
-        }
         if let Some(old) = self.targets.remove(&view) {
             self.state.renderer.write().free_texture(&old.id);
         }

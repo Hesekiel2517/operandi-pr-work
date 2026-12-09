@@ -325,10 +325,12 @@ heaviest go first. The mesh you are editing stays available. Turning the view
 gives newly visible parts priority. When memory becomes available, the view
 brings meshes back automatically, even with the pointer still.
 
-When a final Cycles render uses the viewport’s card, Operandi compares its
-estimated peak plus the viewport mesh buffers with 85% of the card budget.
-If that estimate or a live reading crosses the mark, each 3D view holds its
-last picture and releases its mesh buffers. A note appears in the view.
+CPU renders and renders on another card keep your loaded viewport meshes in place.
+When a final Cycles render shares the viewport’s card, it first uses the space
+available below 85% of the card budget. If its estimated peak needs more room,
+each 3D view holds its last picture while Operandi releases enough mesh buffers
+to cover the shortfall. A later high reading can also pause the view. Meshes
+that stay on the card are ready to draw as soon as the render ends.
 Orbit, pan and zoom set the camera you’ll see when drawing resumes. Picking
 and dragging tools in the view wait. You can still edit values in panels and
 undo those edits. The render uses the scene and camera it started with.
@@ -337,8 +339,7 @@ When the render finishes, fails or is cancelled, the mesh you’re editing and
 the parts visible from the current views have priority. The rest fill in as
 memory becomes available. You can leave the result window open. After a
 freeze, the viewport waits for the card reading to settle and leaves room
-for upload buffers as it brings meshes back. Preview, CPU renders and renders on another card
-keep the viewport live.
+for upload buffers as it brings meshes back. Preview keeps the viewport live.
 
 To try a smaller card, set **Limit Card Memory** in the same preferences to a
 size in GB, for example **12 GB**. The cap applies as you work. **0 GB** turns

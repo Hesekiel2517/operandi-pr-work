@@ -377,7 +377,13 @@ fn replay_final_render(during_uploads: bool) {
         used: BASE,
         budget: 48 * GB,
     };
-    watch.plan_reading(capped(driver, None, 12), &items, &keep, false, start);
+    watch.plan_reading(
+        capped(driver, None, 12),
+        &items,
+        &keep,
+        RenderBudget::Idle,
+        start,
+    );
     assert!(watch.stand_ins.is_empty());
     let full = Sample {
         used: BASE + COUNT as u64 * CHARGE,
@@ -385,7 +391,13 @@ fn replay_final_render(during_uploads: bool) {
     };
     watch.own = Some(COUNT as u64 * LIST);
     let loaded: Vec<_> = items.iter().map(|i| (i.0, i.1, true)).collect();
-    watch.plan_reading(capped(full, None, 12), &loaded, &keep, false, start);
+    watch.plan_reading(
+        capped(full, None, 12),
+        &loaded,
+        &keep,
+        RenderBudget::Idle,
+        start,
+    );
     assert!(watch.stand_ins.is_empty());
     let mut history = [0; 2];
     let mut before_render = 0;
@@ -418,7 +430,17 @@ fn replay_final_render(during_uploads: bool) {
             None,
             4,
         );
-        watch.plan_reading(sample, &items, &keep, active, start + EVERY * tick);
+        watch.plan_reading(
+            sample,
+            &items,
+            &keep,
+            if active {
+                RenderBudget::Uncoordinated
+            } else {
+                RenderBudget::Idle
+            },
+            start + EVERY * tick,
+        );
         if tick == 79 {
             before_render = before.len();
             assert!((1..COUNT).contains(&before_render));
