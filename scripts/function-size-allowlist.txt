@@ -123,7 +123,6 @@
 186 crates/operandi-core/src/interchange/ply.rs read
 204 crates/operandi-core/src/interchange/step.rs write
 223 crates/operandi-core/src/interchange/threemf.rs read
-587 crates/operandi-core/src/lxo/convert.rs layer
 232 crates/operandi-core/src/lxo/export.rs write
 179 crates/operandi-core/src/lxo/lxe.rs geometry
 192 crates/operandi-core/src/lxo/phase1.rs geometry
