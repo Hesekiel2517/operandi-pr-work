@@ -78,8 +78,12 @@ Per frame on `smoke_tests::smoke_big_domain_probe` (a small fire in a
 2 × 3 × 2 m domain, 48 frames, 4-core cloud machine): 32 voxels a metre
 (393k voxels) 2.0 s before 2026-12-09, now 0.34 s. On
 `smoke_speed_probe` (smoke filling a 1 m box, 64³) 1.6 s, now 0.67 s.
+With the `gpu` feature and Compute = GPU, advection (`smoke_gpu.rs`) and
+the multigrid-preconditioned pressure solve (`smoke_gpu_pressure.rs`) run
+on the graphics card in f32; sources, burning, forces and the boundary
+setup stay on the CPU, and the fields go up and down each step.
 Not there yet: tiles only where smoke is inside the box (OpenVDB-style
-sparse grids), the graphics card, upres or turbulence detail, smoke
+sparse grids), keeping the fields on the card between steps, upres or turbulence detail, smoke
 pushing bodies or particles, a moving domain, and writing VDB (core's
 job).
 

@@ -412,7 +412,7 @@ fn project_noise(n: usize, closed: [bool; 6]) -> (u32, f32) {
         closed,
         liquid: None,
     };
-    let taken = project(&d, [&mut u, &mut v, &mut w], &boundary, 500, 1.0e-6);
+    let taken = project(&d, [&mut u, &mut v, &mut w], &boundary, 500, 1.0e-6, None);
     let fastest = [&u, &v, &w]
         .iter()
         .flat_map(|f| f.iter())

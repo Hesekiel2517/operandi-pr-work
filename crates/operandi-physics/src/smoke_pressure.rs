@@ -27,6 +27,13 @@ use rayon::prelude::*;
 use crate::smoke_advect::{Dims, par_map};
 use crate::smoke_multigrid::Multigrid;
 
+/// The graphics card to solve on, when Compute is GPU (`smoke_gpu.rs`).
+#[cfg(feature = "gpu")]
+pub(crate) type Card<'a> = Option<&'a crate::smoke_gpu::SmokeGpu>;
+/// Without the `gpu` feature there is never a card.
+#[cfg(not(feature = "gpu"))]
+pub(crate) type Card<'a> = Option<&'a std::convert::Infallible>;
+
 /// Voxels per block of a sum.
 const SUM_BLOCK: usize = 4096;
 
@@ -266,6 +273,7 @@ fn solve(
     p: &mut [f64],
     iterations: u32,
     tolerance: f64,
+    card: Card,
 ) -> u32 {
     let n = b.len();
     let start = max_abs(b);
@@ -273,6 +281,15 @@ fn solve(
         return 0;
     }
     let mut mg = sys.multigrid(dims);
+    #[cfg(feature = "gpu")]
+    if let Some(gpu) = card
+        && let Some((solved, taken)) = gpu.solve_pressure(&mg, b, iterations, tolerance)
+    {
+        p.copy_from_slice(&solved);
+        return taken;
+    }
+    #[cfg(not(feature = "gpu"))]
+    let _ = card;
     let mut r = b.to_vec();
     let mut z = vec![0.0; n];
     mg.apply(&r, &mut z);
@@ -315,6 +332,7 @@ pub(crate) fn project(
     b: &Boundary,
     iterations: u32,
     tolerance: f32,
+    card: Card,
 ) -> u32 {
     let [u, v, w] = vel;
     enforce(d, [&mut *u, &mut *v, &mut *w], b);
@@ -338,7 +356,15 @@ pub(crate) fn project(
         }
     }
     let mut p = vec![0.0f64; d.cells()];
-    let taken = solve(&sys, d.n, &rhs, &mut p, iterations, f64::from(tolerance));
+    let taken = solve(
+        &sys,
+        d.n,
+        &rhs,
+        &mut p,
+        iterations,
+        f64::from(tolerance),
+        card,
+    );
     for (axis, field) in [u, v, w].into_iter().enumerate() {
         for_each_face(d, axis, |face, lower, upper| {
             let side = |c: Option<usize>, wall: usize| match c {

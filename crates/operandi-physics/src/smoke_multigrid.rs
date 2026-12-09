@@ -36,9 +36,9 @@ const COARSE_SCALE: f32 = 0.5;
 /// Stop coarsening once a grid has at most this many voxels.
 const COARSEST_CELLS: usize = 512;
 /// Red-black sweeps before and after the coarse correction.
-const SMOOTHING: usize = 2;
+pub(crate) const SMOOTHING: usize = 2;
 /// Symmetric sweep pairs on the coarsest grid.
-const COARSEST_SWEEPS: usize = 20;
+pub(crate) const COARSEST_SWEEPS: usize = 20;
 /// Grids smaller than this run on one thread: handing out the layers
 /// would cost more than the work.
 const PARALLEL_FROM: usize = 32 * 1024;
@@ -328,6 +328,14 @@ impl Multigrid {
             })
             .collect();
         Multigrid { levels, scratch }
+    }
+
+    /// Each level's voxels and rows (diagonal, then the weights to the
+    /// next voxel along x, y and z), finest first; the graphics card runs
+    /// the same cycle on them (`smoke_gpu_pressure.rs`).
+    #[cfg(feature = "gpu")]
+    pub fn levels(&self) -> impl Iterator<Item = ([usize; 3], &[[f32; 4]])> {
+        self.levels.iter().map(|l| (l.n, l.rows.as_slice()))
     }
 
     /// `z = M⁻¹ r`: one V-cycle from zero.

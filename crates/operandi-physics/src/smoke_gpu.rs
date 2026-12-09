@@ -27,6 +27,8 @@ pub(crate) struct SmokeGpu {
     forward: wgpu::ComputePipeline,
     correct: wgpu::ComputePipeline,
     pool: Mutex<Vec<wgpu::Buffer>>,
+    /// The pressure solve's kernels (`smoke_gpu_pressure.rs`).
+    pressure: Option<crate::smoke_gpu_pressure::PressureKernels>,
 }
 
 static SMOKE_GPU: OnceLock<Option<Arc<SmokeGpu>>> = OnceLock::new();
@@ -98,13 +100,30 @@ impl SmokeGpu {
         };
         let forward = pipeline("forward_pass");
         let correct = pipeline("correct_pass");
+        let pressure = crate::smoke_gpu_pressure::PressureKernels::new(device);
         SmokeGpu {
+            pressure,
             gpu,
             layout,
             forward,
             correct,
             pool: Mutex::new(Vec::new()),
         }
+    }
+
+    /// Solves the pressure on the card (`smoke_gpu_pressure.rs`): the
+    /// pressure and the iterations, or `None` when the card can't.
+    pub fn solve_pressure(
+        &self,
+        mg: &crate::smoke_multigrid::Multigrid,
+        b: &[f64],
+        iterations: u32,
+        tolerance: f64,
+    ) -> Option<(Vec<f64>, u32)> {
+        let kernels = self.pressure.as_ref()?;
+        // One solve at a time on the card.
+        let _turn = self.pool.lock().ok()?;
+        crate::smoke_gpu_pressure::solve(&self.gpu, kernels, mg, b, iterations, tolerance)
     }
 
     pub fn path(&self) -> crate::solver::ComputePath {

@@ -333,7 +333,16 @@ impl SmokeWorld {
             &boundary,
             run.desc.pressure_iterations,
             run.desc.pressure_tolerance,
+            self.card(),
         );
+    }
+
+    /// The graphics card, when the smoke runs on it.
+    fn card(&self) -> crate::smoke_pressure::Card<'_> {
+        #[cfg(feature = "gpu")]
+        return self.gpu.as_deref();
+        #[cfg(not(feature = "gpu"))]
+        None
     }
 
     /// Buoyancy, vorticity confinement and the setup's forces.

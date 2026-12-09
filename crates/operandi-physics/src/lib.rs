@@ -49,6 +49,8 @@ mod smoke;
 mod smoke_advect;
 #[cfg(feature = "gpu")]
 mod smoke_gpu;
+#[cfg(feature = "gpu")]
+mod smoke_gpu_pressure;
 mod smoke_multigrid;
 mod smoke_pressure;
 mod smoke_window;

@@ -278,6 +278,7 @@ impl FlipWorld {
                 &boundary,
                 run.desc.pressure_iterations,
                 run.desc.pressure_tolerance,
+                None,
             );
         }
         let mut known = liquid_faces(d, &liquid);
