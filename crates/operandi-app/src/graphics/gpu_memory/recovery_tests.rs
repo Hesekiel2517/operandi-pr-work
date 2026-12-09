@@ -201,11 +201,11 @@ fn inside_out_eviction_and_orbit_return_on_a_full_card() {
     ];
     let items = [
         (0, 4, true),
-        (1, 26, true),
+        (1, 34, true),
         (2, 12, true),
         (3, 15, true),
         (4, 30, true),
-        (5, 13, true),
+        (5, 5, true),
     ];
     for (i, c) in classes.into_iter().enumerate() {
         for _ in 0..3 {
@@ -216,10 +216,10 @@ fn inside_out_eviction_and_orbit_return_on_a_full_card() {
     // Each triangle represents one byte. Vary the target to see the
     // eviction order, including the tie between two off-screen parts.
     for (budget, expected) in [
-        (125, vec![1]),
-        (116, vec![0, 1]),
-        (103, vec![0, 1, 2]),
-        (90, vec![0, 1, 2, 3]),
+        (112, vec![1]),
+        (106, vec![0, 1]),
+        (97, vec![0, 1, 2]),
+        (84, vec![0, 1, 2, 3]),
     ] {
         w.stand_ins.clear();
         w.letting_go = false;
@@ -472,7 +472,7 @@ fn replay_final_render(during_uploads: bool) {
             let actual = BASE + render_bytes + held * CHARGE;
             max_return_used = max_return_used.max(used.max(actual));
             assert!(
-                (used.max(actual) as f64) <= HIGH * sample.budget as f64,
+                (used.max(actual) as f64) <= MEASURED_HIGH * sample.budget as f64,
                 "tick {tick}"
             );
         }
@@ -540,8 +540,8 @@ fn an_underpriced_measured_return_backs_off_and_waits_for_room() {
     };
     read(&mut w, 0, 500, 400, 1000);
     assert!(w.stand_ins.is_empty());
-    read(&mut w, 1, 880, 690, 1000);
-    read(&mut w, 3, 880, 690, 1000);
+    read(&mut w, 1, 988, 690, 1000);
+    read(&mut w, 3, 988, 690, 1000);
     assert_eq!(w.stand_ins, BTreeSet::from([2]));
     assert_eq!(w.calm, CALM * 2);
     for second in 4..30 {
@@ -641,7 +641,7 @@ fn freeze_return_on_eight_and_twelve_gib_cards_settles_without_reboxing() {
             }
             peak = peak.max(GB / 4 + items.iter().filter(|i| i.2).count() as u64 * DRIVER);
         }
-        assert!((peak as f64) < HIGH * budget as f64);
+        assert!((peak as f64) < MEASURED_HIGH * budget as f64);
         assert!(first_visible.unwrap() < complete.unwrap());
         println!(
             "freeze replay: {} GiB, {} triangles, {} held mesh bytes -> 0 -> {}, visible at {:?}, complete at {:?}, peak driver bytes {peak}, zero reboxings",
@@ -667,4 +667,298 @@ fn pending_uploads_can_wait_without_evicting_a_resident_mesh() {
     };
     watch.plan(reading, &items, &BTreeSet::new());
     assert_eq!(watch.stand_ins, BTreeSet::from([2]));
+}
+
+/// Vulkan reports device-local heaps separately from host-visible system memory.
+fn vulkan_reading(used: u64, cap_gb: u32) -> Sample {
+    let heaps = [
+        Heap {
+            on_card: true,
+            used,
+            budget: 12 * GB,
+        },
+        Heap {
+            on_card: false,
+            used: 8 * GB,
+            budget: 16 * GB,
+        },
+    ];
+    capped(card_sample(&heaps, true).unwrap(), None, cap_gb)
+}
+
+#[test]
+fn vulkan_idle_after_cpu_render_draws_the_boxed_mesh_with_result_open() {
+    replay_cpu_render(96 << 20, false);
+}
+
+#[test]
+fn vulkan_raising_limit_after_cpu_render_draws_the_mesh_on_the_next_frame() {
+    replay_cpu_render(GB, true);
+}
+
+fn replay_cpu_render(price: u64, raise_limit: bool) {
+    use crate::render_ui::{RenderOverrides, tests as render_tests};
+    use eframe::egui::vec2;
+    let (mut app, ctx, folder) = render_tests::app(&format!("idle-vulkan-restore-{price}"));
+    app.force_resident = true;
+    let source = app.editor.scene.active().unwrap().clone();
+    app.editor.scene.new_mesh().unwrap();
+    app.editor.scene.active_mut().unwrap().mesh = source.mesh.clone();
+    let id = source.id;
+    app.gpu_memory.with_the_apps_waits();
+    app.gpu_memory.stand_ins.insert(id);
+    app.gpu_memory
+        .prices
+        .insert(id, (source.mesh.cache_id(), price));
+    app.viewport_preferences.limit_card_memory_gb = 3;
+    let frame = |app: &mut Operandi| crate::tests::draw(app, &ctx, vec2(900., 600.), vec![]);
+    frame(&mut app);
+    assert!(!app.resident_cache.holds(id));
+    app.render_preferences.render_device = crate::render_preferences::RenderDevice::Cpu;
+    app.render.overrides = Some(RenderOverrides {
+        samples: Some(100),
+        size: Some([16, 16]),
+        path: Some(folder.join("result.png")),
+        ..Default::default()
+    });
+    app.start_render(&ctx);
+    let read = |app: &mut Operandi, now, used| {
+        app.sync_render_card();
+        let items = app.item_triangles();
+        let keep = app.edited_for_memory().into_iter().collect();
+        app.gpu_memory.own = Some(342 << 20);
+        app.gpu_memory.plan_reading(
+            vulkan_reading(used, app.viewport_preferences.limit_card_memory_gb),
+            &items,
+            &keep,
+            RenderBudget::current(&app.render),
+            now,
+        );
+    };
+    let start = Instant::now();
+    read(&mut app, start, 2458 << 20);
+    assert!(app.render.busy() && app.gpu_memory.stand_ins.contains(&id));
+    app.render.control().unwrap().finish();
+    render_tests::wait(&mut app, &ctx);
+    assert!(app.render.open && !app.render.busy());
+    let ticks = if raise_limit {
+        assert!(app.gpu_memory.due(3));
+        read(&mut app, start + EVERY, 2458 << 20);
+        frame(&mut app);
+        assert!(app.gpu_memory.stand_ins.contains(&id));
+        app.viewport_preferences.limit_card_memory_gb = 8;
+        assert!(
+            app.gpu_memory
+                .due(app.viewport_preferences.limit_card_memory_gb)
+        );
+        2..=2
+    } else {
+        1..=16
+    };
+    for tick in ticks {
+        if app.resident_cache.holds(id) {
+            break;
+        }
+        let delay = ctx
+            .run(Default::default(), |ctx| app.wake_for_gpu_memory(ctx))
+            .viewport_output[&eframe::egui::ViewportId::ROOT]
+            .repaint_delay;
+        assert!(delay <= EVERY);
+        read(&mut app, start + tick * EVERY, 2458 << 20);
+        frame(&mut app);
+    }
+    assert!(
+        app.resident_cache.holds(id),
+        "idle viewport never rebuilt the box"
+    );
+    assert!(app.gpu_memory.note(ItemsOverMemory::ShowAsBoxes).is_none());
+    let _ = std::fs::remove_dir_all(folder);
+}
+
+#[test]
+fn vulkan_raising_limit_restores_visible_mesh_with_an_unbuilt_batch_member() {
+    let mut watch = MemoryWatch {
+        own: Some(342 << 20),
+        stand_ins: BTreeSet::from([1, 2]),
+        ..Default::default()
+    };
+    watch.with_the_apps_waits();
+    let items = [(1, 100_000, false), (2, 200_000, false)];
+    watch.prices.extend([(1, (0, 20 << 20)), (2, (1, GB))]);
+    let start = Instant::now();
+    let read = |watch: &mut MemoryWatch, tick, cap| {
+        watch.plan_at(
+            vulkan_reading(2360 << 20, cap),
+            &items,
+            &BTreeSet::new(),
+            start + EVERY * tick,
+        );
+    };
+    assert!(watch.due(3));
+    read(&mut watch, 0, 3);
+    assert_eq!(watch.stand_ins, BTreeSet::from([2]));
+    // The first item is admitted but still has no individual resident list.
+    // Its reserved price still counts. It must not hold up the visible mesh.
+    watch.visibility.observe(1, Class::Outside);
+    assert!(watch.due(8));
+    read(&mut watch, 1, 8);
+    assert!(
+        watch.stand_ins.is_empty(),
+        "raising the cap left the visible mesh boxed"
+    );
+}
+
+#[test]
+fn vulkan_post_render_batches_fill_ninety_to_ninety_five_percent_without_flipping() {
+    // Replay the reported 716 boxes at 2.4 GiB with 342 MiB of resident lists.
+    const PARTS: u64 = 716;
+    const PART_BYTES: u64 = 4 << 20; // generated equal-sized parts
+    const RESIDENT: u64 = 342 << 20;
+    const OTHER: u64 = (2458 << 20) - RESIDENT;
+    let mut watch = MemoryWatch {
+        stand_ins: (0..PARTS).collect(),
+        own: Some(RESIDENT),
+        ..Default::default()
+    };
+    watch.with_the_apps_waits();
+    let mut items: Vec<_> = (0..PARTS).map(|id| (id, 100_000, false)).collect();
+    for &(id, _, _) in &items {
+        watch.prices.insert(id, (id as usize, PART_BYTES));
+        watch.visibility.observe(
+            id,
+            if id >= PARTS / 2 {
+                Class::Visible
+            } else {
+                Class::Outside
+            },
+        );
+    }
+    items.push((PARTS, 4_000_000, true)); // the geometry already drawn
+    let start = Instant::now();
+    let keep = BTreeSet::new();
+    watch.plan_reading(
+        vulkan_reading(3 * GB, 3),
+        &items,
+        &keep,
+        RenderBudget::Uncoordinated,
+        start,
+    );
+    let mut lag = [0; 2];
+    let mut frame = |watch: &mut MemoryWatch, tick, cap| {
+        let before = watch.stand_ins.clone();
+        let built = PARTS - before.len() as u64;
+        let reading = vulkan_reading(OTHER + RESIDENT + lag[0] * PART_BYTES, cap);
+        lag = [lag[1], built];
+        watch.own = Some(RESIDENT + built * PART_BYTES);
+        watch.plan_at(reading, &items, &keep, start + tick * EVERY);
+        assert!(watch.stand_ins.is_subset(&before), "reboxed at tick {tick}");
+        if before != watch.stand_ins {
+            for item in &mut items {
+                item.2 = !watch.stand_ins.contains(&item.0);
+                if item.2 {
+                    watch.restoring.remove(&item.0);
+                }
+            }
+        }
+        before != watch.stand_ins
+    };
+    let changes: Vec<_> = (1..=120)
+        .filter(|&tick| frame(&mut watch, tick, 3))
+        .collect();
+    let fraction = watch.last.unwrap().used as f64 / (3 * GB) as f64;
+    assert!(
+        (0.90..=0.95).contains(&fraction),
+        "stopped at fraction {fraction}"
+    );
+    assert!(
+        (0..PARTS / 2).all(|id| watch.stand_ins.contains(&id))
+            && !watch.stand_ins.contains(&(PARTS / 2))
+    );
+    assert!(
+        changes.len() > 1 && changes.windows(2).all(|w| w[1] - w[0] >= 3),
+        "another batch was admitted before the previous charge reached the driver: {changes:?}"
+    );
+    assert!(changes.last().unwrap() < &100);
+    let boxed = watch.stand_ins.len();
+    assert!(watch.due(8));
+    assert!(
+        frame(&mut watch, 121, 8),
+        "the higher limit must admit a batch immediately"
+    );
+    for tick in 122..=130 {
+        frame(&mut watch, tick, 8);
+    }
+    assert!(watch.stand_ins.is_empty());
+    println!(
+        "Vulkan heap replay: {PARTS} boxes -> {boxed} at {:.2}% of 3 GiB -> 0 at 8 GiB",
+        fraction * 100.
+    );
+}
+
+#[test]
+fn vulkan_falling_post_render_heap_cannot_restart_the_settle_wait_forever() {
+    let mut watch = MemoryWatch {
+        stand_ins: BTreeSet::from([7]),
+        own: Some(0),
+        ..Default::default()
+    };
+    watch.with_the_apps_waits();
+    let start = Instant::now();
+    let items = [(7, 100_000, false)];
+    let keep = BTreeSet::new();
+    watch.plan_reading(
+        vulkan_reading(2 * GB, 3),
+        &items,
+        &keep,
+        RenderBudget::Uncoordinated,
+        start,
+    );
+    for tick in 1..=28 {
+        let used = 2 * GB - u64::from(tick) * (2 << 20);
+        watch.plan_at(vulkan_reading(used, 3), &items, &keep, start + EVERY * tick);
+    }
+    assert!(watch.stand_ins.is_empty());
+}
+
+#[test]
+fn nearer_visible_part_gets_the_remaining_headroom() {
+    use crate::graphics::budget_visibility::View;
+    let mut app = crate::tests::box_app();
+    let scene = &mut app.editor.scene;
+    let far = scene.active().unwrap().id;
+    let mesh = scene.active().unwrap().mesh.clone();
+    scene.item_mut(far).unwrap().transform.translation.z = 8.;
+    scene.new_mesh().unwrap();
+    let near = scene.active().unwrap().id;
+    scene.item_mut(near).unwrap().mesh = mesh;
+    scene.item_mut(near).unwrap().transform.translation.z = 3.;
+    let items = [(far, 100_000, false), (near, 100_000, false)];
+    let mut camera = [0.; 24];
+    camera[4] = 1.;
+    camera[9] = 1.;
+    camera[14] = 1.;
+    camera[16] = 1.;
+    camera[17] = 1.;
+    camera[19] = 10.;
+    let views = [View {
+        camera: &camera,
+        size: [800, 600],
+        depth: None,
+    }];
+    let keep = BTreeSet::new();
+    let mut watch = MemoryWatch {
+        own: Some(0),
+        stand_ins: BTreeSet::from([far, near]),
+        ..Default::default()
+    };
+    watch
+        .visibility
+        .sample(scene, &items, &keep, &views, &watch.stand_ins);
+    assert_eq!(watch.visibility.class(far), Class::Visible);
+    assert_eq!(watch.visibility.class(near), Class::Visible);
+    watch
+        .prices
+        .extend([(far, (0, 20 << 20)), (near, (0, 20 << 20))]);
+    watch.plan(vulkan_reading(2800 << 20, 3), &items, &keep);
+    assert_eq!(watch.stand_ins, BTreeSet::from([far]));
 }

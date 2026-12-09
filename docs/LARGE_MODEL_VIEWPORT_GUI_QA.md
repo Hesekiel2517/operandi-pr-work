@@ -106,3 +106,7 @@ Branch `faster-indexed-fill`. A heavy mesh (25,000 polygons or more).
 4. Cancel the render. Check the new camera angle and the edited mesh as
    drawing resumes. Repeat with a render that finishes. Run Preview and a
    CPU final render to check that the 3D views stay interactive.
+5. On Vulkan, leave the CPU render result open with some items boxed under a
+   3 GB limit. Keep the camera still. Check that visible, nearby meshes return
+   in batches towards 92% usage. Raise the limit to 8 GB and check that any
+   remaining meshes that fit return without moving the pointer.

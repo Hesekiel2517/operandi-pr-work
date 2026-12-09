@@ -2,6 +2,7 @@
 //! conservative test: even one uncovered sample keeps the mesh visible.
 use glam::{DMat4, DVec3};
 use operandi_core::fxhash::FxHashMap;
+use std::cmp::Reverse;
 
 pub(super) const TILES: usize = 32;
 /// A part spanning at most four device pixels contributes little to the picture.
@@ -20,34 +21,60 @@ pub(super) enum Class {
 
 #[derive(Default)]
 pub(super) struct Visibility {
-    history: FxHashMap<u64, (Class, Class, u8)>,
+    history: FxHashMap<u64, Observation>,
+}
+
+#[derive(Clone, Copy)]
+struct Observation {
+    stable: Class,
+    current: Class,
+    count: u8,
+    distance_key: u64,
 }
 
 impl Visibility {
     pub(super) fn class(&self, id: u64) -> Class {
-        self.history.get(&id).map_or(Class::Visible, |v| v.0)
+        self.history.get(&id).map_or(Class::Visible, |v| v.stable)
+    }
+
+    /// Nonnegative IEEE distances sort in the same order as their bits.
+    pub(super) fn distance_key(&self, id: u64) -> u64 {
+        self.history
+            .get(&id)
+            .map_or(f64::INFINITY.to_bits(), |v| v.distance_key)
     }
 
     /// Protect a newly visible part immediately, even during the three
     /// observations needed to reorder it for ordinary eviction.
     pub(super) fn hidden_in_all_views(&self, id: u64) -> bool {
-        self.history.get(&id).is_some_and(|&(stable, current, _)| {
-            stable <= Class::Occluded && current <= Class::Occluded
-        })
+        self.history
+            .get(&id)
+            .is_some_and(|v| v.stable <= Class::Occluded && v.current <= Class::Occluded)
     }
 
+    #[cfg(test)]
     pub(super) fn observe(&mut self, id: u64, class: Class) -> bool {
-        let (stable, candidate, count) = self.history.entry(id).or_insert((class, class, 0));
-        let previous = *stable;
-        if *candidate != class {
-            *candidate = class;
-            *count = 0;
+        self.observe_at(id, class, f64::INFINITY.to_bits())
+    }
+
+    fn observe_at(&mut self, id: u64, class: Class, distance: u64) -> bool {
+        let v = self.history.entry(id).or_insert(Observation {
+            stable: class,
+            current: class,
+            count: 0,
+            distance_key: distance,
+        });
+        v.distance_key = distance;
+        let previous = v.stable;
+        if v.current != class {
+            v.current = class;
+            v.count = 0;
         }
-        *count = count.saturating_add(1);
-        if *count >= STABLE {
-            *stable = class;
+        v.count = v.count.saturating_add(1);
+        if v.count >= STABLE {
+            v.stable = class;
         }
-        *stable > previous
+        v.stable > previous
     }
 
     pub(super) fn clear(&mut self) {
@@ -72,15 +99,24 @@ impl Visibility {
             if triangles == 0 || keep.contains(&id) {
                 continue;
             }
-            let class = scene
+            let (class, Reverse(distance)) = scene
                 .item(id)
                 .and_then(|i| i.mesh.bounds())
                 .and_then(|bounds| {
                     let matrix = scene.world_matrix(id).ok()?;
-                    views.iter().map(|view| view.classify(bounds, matrix)).max()
+                    let center = matrix.transform_point3((bounds.0 + bounds.1) * 0.5);
+                    views
+                        .iter()
+                        .map(|view| {
+                            let c = view.camera;
+                            let eye = DVec3::new(c[0].into(), c[1].into(), c[2].into());
+                            let distance = eye.distance_squared(center);
+                            (view.classify(bounds, matrix), Reverse(distance.to_bits()))
+                        })
+                        .max()
                 })
-                .unwrap_or(Class::Visible);
-            if self.observe(id, class) && boxed.contains(&id) {
+                .unwrap_or((Class::Visible, Reverse(f64::INFINITY.to_bits())));
+            if self.observe_at(id, class, distance) && boxed.contains(&id) {
                 // One trade per reading. Prefer the most visible newly exposed
                 // part, then the lighter one when several enter view together.
                 let rank = (class, std::cmp::Reverse(triangles), std::cmp::Reverse(id));

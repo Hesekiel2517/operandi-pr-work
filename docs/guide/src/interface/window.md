@@ -336,13 +336,14 @@ and dragging tools in the view wait. You can still edit values in panels and
 undo those edits. The render uses the scene and camera it started with.
 
 When the render finishes, fails or is cancelled, the mesh you’re editing and
-the parts visible from the current views have priority. The rest fill in as
-memory becomes available. You can leave the result window open. After a
-freeze, the viewport waits for the card reading to settle and leaves room
-for upload buffers as it brings meshes back. Preview keeps the viewport live.
+the parts visible from the current views have priority. Among equally visible
+parts, nearer ones return first. You can leave the result window open. The
+viewport restores meshes in batches and gives the driver time to account for
+each upload. It aims to fill up to 92% of the effective limit when it can measure
+mesh memory. Eviction of resident meshes starts above 97%. Preview keeps the viewport live.
 
 To try a smaller card, set **Limit Card Memory** in the same preferences to a
-size in GB, for example **12 GB**. The cap applies as you work. **0 GB** turns
+size in GB, for example **12 GB**. Raising the cap immediately rechecks which boxed meshes fit. **0 GB** turns
 it off. If you also set `OPERANDI_GPU_BUDGET_MB`, the lower cap applies.
 Operandi uses the smaller of the driver's budget and your cap. Usage is the
 memory the driver reports for Operandi on that card, including viewport buffers,

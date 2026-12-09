@@ -25,15 +25,20 @@ pub enum ItemsOverMemory {
     DontShow,
 }
 
-/// Over this share of the budget, low-visibility items become stand-ins...
+/// Conservative pressure mark for forecasts without mesh measurements and for render reservations.
 const HIGH: f64 = 0.85;
-/// ...until the estimate is back under this one.
+/// Evict down to this share to give a pressured card breathing room.
 const LOW: f64 = 0.70;
 /// Without a viewport byte count, returns use this more conservative ceiling.
 const RETURN: f64 = 0.75;
-/// Leave five percent of the budget between measured admissions and eviction
-/// for upload staging, allocator overhead and delayed driver readings.
-const MEASURED_RETURN: f64 = 0.80;
+/// With measured mesh bytes, reserve 8% for uploads and other driver allocations.
+const MEASURED_RETURN: f64 = 0.92;
+/// Allow five more percentage points of driver/staging variation before eviction.
+const MEASURED_HIGH: f64 = 0.97;
+/// Vulkan heap charges can arrive two samples after the viewport holds the lists.
+const BATCH_LAG: Duration = Duration::from_millis(750);
+/// Ignore sub-MiB allocator noise when checking whether a batch or render has settled.
+const READING_NOISE: u64 = 1 << 20;
 /// How often the card is asked (cheap, but not every frame).
 const EVERY: Duration = Duration::from_millis(250);
 /// After a reading that made stand-ins, none come back for this long at
@@ -55,6 +60,9 @@ const BOXED_INTERVAL: Duration = Duration::from_millis(80);
 /// as a box, and came back and went every few frames, six seconds a time
 /// (Apple GPU, 11.8 GB budget, 2026-12-04).
 const SETTLE: Duration = Duration::from_secs(2);
+/// Give staged render cleanup three settling windows. After that, budget
+/// against the bytes still charged even if the allocator continues to drift.
+const RENDER_SETTLE_MOST: Duration = SETTLE.saturating_mul(3);
 /// Bytes one drawn triangle is expected to take before any are held to
 /// measure from: the card's copy of the fill and wire, about 0.8 KB a
 /// plain quad (three 52-byte fill corners a triangle, and a 240-byte
@@ -290,10 +298,19 @@ struct MeshPrices {
 }
 
 #[derive(Clone, Copy)]
+struct RenderPressure {
+    non_mesh: u64,
+    quiet_since: Instant,
+    first_idle: Option<Instant>,
+}
+
+#[derive(Clone, Copy)]
 struct Admission {
     sample: Sample,
     non_mesh: u64,
     estimated: f64,
+    observed: u64,
+    changed_at: Instant,
 }
 
 #[derive(Default)]
@@ -354,10 +371,10 @@ pub struct MemoryWatch {
     pub own: Option<u64>,
     visibility: Visibility,
     /// Non-mesh bytes and the last time a final render held or released them.
-    render_pressure: Option<(u64, Instant)>,
+    render_pressure: Option<RenderPressure>,
     /// Sample and mesh bytes used to admit the last batch.
     return_sample: Option<Admission>,
-    /// Driver charge of a mesh whose return crossed HIGH, and its measured
+    /// Driver charge of a mesh whose return crossed the eviction mark, and its measured
     /// mesh identity if available. Other items can still use their own prices.
     rebound_prices: FxHashMap<u64, (Option<usize>, f64)>,
     /// Last measured unshared geometry, valid while the same mesh is boxed.
@@ -530,6 +547,16 @@ impl MemoryWatch {
         render: RenderBudget,
         now: Instant,
     ) {
+        // A preference change takes effect on this reading. For the driver's
+        // fluctuating budget alone, bypass backoff only for a material gain.
+        let raised = self.last.is_some_and(|s| {
+            sample.budget > s.budget
+                && (sample.budget == u64::from(self.cap_gb) << 30
+                    || sample.budget - s.budget > s.budget / 10)
+        });
+        if raised && render == RenderBudget::Idle {
+            self.render_pressure = None;
+        }
         let protect_render =
             self.render_owns_memory(render == RenderBudget::Uncoordinated, sample, now);
         let previous = self.last.replace(sample);
@@ -585,7 +612,7 @@ impl MemoryWatch {
         // Use the same counter on both sides of a mesh return. External
         // renderer allocations must never become a learned mesh price.
         let read = self.own.map_or(used, |bytes| bytes as f64);
-        if previous.is_some_and(|s| sample.budget.saturating_sub(s.budget) > s.budget / 10) {
+        if raised {
             self.calm = self.calm.min(CALM);
             self.boxed_at = None;
             if self.own.is_some() {
@@ -610,16 +637,25 @@ impl MemoryWatch {
                 .sum()
         };
         let projected = used + pending_bytes;
-        let pressure = used > HIGH * budget;
-        let defer_uploads = pending_bytes > 0. && projected > HIGH * budget;
+        let high = self.eviction_mark() * budget;
+        let pressure = used > high;
+        // Keep the conservative forecast while initially filling the scene.
+        // Batches returning to a measured card have their own upload reserve.
+        let upload_mark = if self.stand_ins.is_empty() && self.restoring.is_empty() {
+            HIGH * budget
+        } else {
+            high
+        };
+        let defer_uploads = pending_bytes > 0. && projected > upload_mark;
         let limit_meshes = (pressure || defer_uploads) && per > 0.;
         // A fully resident scene can exceed the limit solely because the driver
         // lowered its budget (for example when a renderer takes the card).
         // Confirm that shortfall at the next reading before releasing buffers.
         let first_dip = pending == 0
             && self.strained_at.is_none()
-            && previous
-                .is_some_and(|old| budget < old.budget as f64 && used <= HIGH * old.budget as f64);
+            && previous.is_some_and(|old| {
+                budget < old.budget as f64 && used <= self.eviction_mark() * old.budget as f64
+            });
         if limit_meshes && self.settling(projected > budget && !first_dip, now) {
             return;
         }
@@ -642,20 +678,18 @@ impl MemoryWatch {
         } else if render == RenderBudget::Idle
             && !protect_render
             && !self.stand_ins.is_empty()
-            && self
-                .returned_at
-                .is_none_or(|t| now.saturating_duration_since(t) >= self.calm.min(EVERY))
+            && (raised
+                || self
+                    .returned_at
+                    .is_none_or(|t| now.saturating_duration_since(t) >= self.calm.min(EVERY)))
             && self
                 .boxed_at
                 .is_none_or(|t| now.saturating_duration_since(t) >= self.calm)
         {
             self.learn_from_the_return(read, items);
-            // Let the driver account for the last batch before admitting more.
-            if self.own.is_some()
-                && items
-                    .iter()
-                    .any(|(id, _, built)| !built && self.back.contains(id))
-            {
+            // Pending meshes are already reserved below. Some (such as instanced
+            // copies) never acquire a resident list of their own.
+            if !raised && self.batch_settling(sample, now) {
                 return;
             }
             let ceiling = if self.own.is_some() {
@@ -675,23 +709,57 @@ impl MemoryWatch {
         }
     }
 
+    fn eviction_mark(&self) -> f64 {
+        if self.own.is_some() {
+            MEASURED_HIGH
+        } else {
+            HIGH
+        }
+    }
+
+    /// Wait for delayed heap charges and at least one quiet reading. A busy
+    /// allocator cannot hold the queue forever: after SETTLE the current
+    /// reading, held bytes and reserved uploads still bound the next batch.
+    fn batch_settling(&mut self, sample: Sample, now: Instant) -> bool {
+        let (Some(last), Some(at), Some(_)) = (&mut self.return_sample, self.returned_at, self.own)
+        else {
+            return false;
+        };
+        let elapsed = now.saturating_duration_since(at);
+        if elapsed >= self.settle {
+            return false;
+        }
+        if sample.used.abs_diff(last.observed) > READING_NOISE {
+            last.changed_at = now;
+            last.observed = sample.used;
+        }
+        elapsed < BATCH_LAG || now.saturating_duration_since(last.changed_at) < EVERY
+    }
+
     /// Final render allocations can outlive the worker. Preserve the visible
     /// model until the non-mesh part of the reading stops falling.
     fn render_owns_memory(&mut self, active: bool, sample: Sample, now: Instant) -> bool {
         let other = sample.used.saturating_sub(self.own.unwrap_or(0));
         if active {
-            self.render_pressure = Some((other, now));
+            self.render_pressure = Some(RenderPressure {
+                non_mesh: other,
+                quiet_since: now,
+                first_idle: None,
+            });
             // A render changes the driver baseline independently of uploads.
             self.return_sample = None;
             self.returned_at = None;
             return true;
         }
-        if let Some((last, since)) = &mut self.render_pressure {
-            if other < *last {
-                *last = other;
-                *since = now;
+        if let Some(pressure) = &mut self.render_pressure {
+            let first_idle = *pressure.first_idle.get_or_insert(now);
+            if pressure.non_mesh.saturating_sub(other) > READING_NOISE {
+                pressure.non_mesh = other;
+                pressure.quiet_since = now;
             }
-            if now.saturating_duration_since(*since) < SETTLE {
+            if now.saturating_duration_since(pressure.quiet_since) < SETTLE
+                && now.saturating_duration_since(first_idle) < RENDER_SETTLE_MOST
+            {
                 return true;
             }
         }
@@ -707,7 +775,7 @@ impl MemoryWatch {
         {
             sample.used.max(last.non_mesh.saturating_add(held))
         } else {
-            sample.used
+            sample.used.max(self.own.unwrap_or(0))
         }
     }
 
@@ -755,7 +823,9 @@ impl MemoryWatch {
         }
         // Forecasts reserve space by postponing uploads. Only the driver
         // reading printed as "used" can evict already resident geometry.
-        if donors == Donors::Unbuilt || sample.used as f64 <= HIGH * sample.budget as f64 {
+        if donors == Donors::Unbuilt
+            || sample.used as f64 <= self.eviction_mark() * sample.budget as f64
+        {
             candidates.retain(|i| !i.2);
         }
         candidates.sort_unstable_by_key(|&(id, t, _, bytes)| {
@@ -866,10 +936,17 @@ impl MemoryWatch {
         use std::cmp::Reverse;
         let mut waiting: Vec<_> = items
             .iter()
-            .copied()
             .filter(|(id, _, _)| self.stand_ins.contains(id))
+            .map(|&(id, triangles, _)| {
+                (
+                    Reverse(self.return_class(id)),
+                    self.visibility.distance_key(id),
+                    triangles,
+                    id,
+                )
+            })
             .collect();
-        waiting.sort_unstable_by_key(|&(id, t, _)| (Reverse(self.return_class(id)), t, id));
+        waiting.sort_unstable();
         // Reserve room for the highest priority class before filling spare
         // bytes with less visible parts. Recheck the driver after releasing.
         if let PrioritySwap::WaitingFor(id) = self.priority_swap
@@ -879,7 +956,7 @@ impl MemoryWatch {
         }
         if let PrioritySwap::Requested(id) = self.priority_swap {
             self.priority_swap = PrioritySwap::Idle;
-            if let Some(&(_, triangles, _)) = waiting.iter().find(|i| i.0 == id) {
+            if let Some(&(_, _, triangles, _)) = waiting.iter().find(|i| i.3 == id) {
                 let bytes = self.return_bytes(id, triangles, prices.returning);
                 if bytes > room
                     && self.make_room_for(
@@ -901,8 +978,7 @@ impl MemoryWatch {
         let mut added = 0.;
         let mut returned = 0;
         let mut admitted_class = None;
-        for (id, triangles, _) in waiting {
-            let class = self.return_class(id);
+        for (Reverse(class), _, triangles, id) in waiting {
             // Fill walks scene order. Start a lower visibility class on a
             // later reading, after the higher class has actually uploaded.
             if self.returning_after_render
@@ -935,6 +1011,8 @@ impl MemoryWatch {
                     ..sample
                 },
                 estimated: added,
+                observed: sample.used,
+                changed_at: now,
                 non_mesh: accounted.saturating_sub(self.own.unwrap_or(0)),
             });
             self.returned = Some((self.own.unwrap_or(accounted) as f64, returned));
@@ -1386,11 +1464,8 @@ impl Operandi {
                 }
             }
             let views = gpu.budget_views();
-            if watch.returning_after_render && views.is_empty() {
-                // Wait for the first resumed draw: its cameras may have moved
-                // during the still. Edited items already bypass the queue.
-                return;
-            }
+            // Some views have no recent depth target. Unknown visibility has
+            // visible priority, so recovery can start on an idle viewport.
             if let Some(promoted) =
                 watch
                     .visibility
@@ -1407,8 +1482,9 @@ impl Operandi {
             // The driver also sees staging and non-mesh allocations. Report the
             // viewport's own counters alongside it to distinguish rebuilds.
             crate::log_ring::log_line!(
-                "{line} (mesh lists {} MiB held, {} MiB uploaded total, final render may use card {})",
+                "{line} (mesh lists {} MiB held, other {:.1} GB, {} MiB uploaded total, final render may use card {})",
                 held >> 20,
+                sample.used.saturating_sub(held) as f64 / (1_u64 << 30) as f64,
                 gpu.uploaded_bytes() >> 20,
                 self.render.may_be_using_card()
             );

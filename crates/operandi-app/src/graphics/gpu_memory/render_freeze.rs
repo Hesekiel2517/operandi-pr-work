@@ -194,7 +194,11 @@ impl Operandi {
         // The freeze-start reading can be minutes old and lower than the
         // result window alone. Start the settle interval at the first fresh
         // reading, then extend it as the driver reports staged releases.
-        watch.render_pressure = Some((u64::MAX, Instant::now()));
+        watch.render_pressure = Some(RenderPressure {
+            non_mesh: u64::MAX,
+            quiet_since: Instant::now(),
+            first_idle: None,
+        });
         watch.returning_after_render = true;
         watch.visibility.clear();
         watch.asked = None;
@@ -617,9 +621,9 @@ mod tests {
             watch.plan_reading(reading(used), &items, &keep, render, start + EVERY * tick);
         };
         // The first returns fit. Remaining render/view allocations then
-        // leave the driver at the reported 2.5 GiB for a long time.
+        // leave the driver at 2.8 GiB (above the return mark) for a long time.
         for tick in 1..=16 {
-            let used = 2048 * MIB + held_bytes(&app.gpu_memory);
+            let used = 2400 * MIB + held_bytes(&app.gpu_memory);
             frame(&mut app, used, tick);
         }
         let initial = app.gpu_memory.stand_ins.clone();
@@ -636,14 +640,14 @@ mod tests {
         }
         let initial_held = held_bytes(&app.gpu_memory);
         for tick in 17..=216 {
-            frame(&mut app, 2560 * MIB, tick);
+            frame(&mut app, 2880 * MIB, tick);
             assert_eq!(
                 app.gpu_memory.stand_ins, initial,
                 "flat reading at tick {tick}"
             );
         }
         println!(
-            "generated {total_triangles} triangles; 3072 MiB limit; before {} MiB, frozen {} MiB, result open 2560 MiB for 200 readings; boxes {} -> {}, held {} -> {} MiB",
+            "generated {total_triangles} triangles; 3072 MiB limit; before {} MiB, frozen {} MiB, result open 2880 MiB for 200 readings; boxes {} -> {}, held {} -> {} MiB",
             before.used / MIB,
             during.used / MIB,
             initial.len(),
@@ -656,7 +660,7 @@ mod tests {
         for tick in 217..=416 {
             // The driver keeps the result pages for another four samples.
             if tick < 221 {
-                frame(&mut app, 2560 * MIB, tick);
+                frame(&mut app, 2880 * MIB, tick);
                 assert_eq!(app.gpu_memory.stand_ins, initial);
                 continue;
             }
