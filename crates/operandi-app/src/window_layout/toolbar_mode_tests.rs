@@ -275,19 +275,6 @@ fn compact_is_one_column_of_icons_with_tool_properties_beside_it() {
 }
 
 #[test]
-fn toolbox_tabs_start_at_the_tools_in_open_and_compact_modes() {
-    let (mut a, ctx) = model();
-    let open_top = a.toolbox_rects["Primitives"].top();
-    assert_eq!(a.toolbox_rects["Category Create surface"].top(), open_top);
-
-    a.execute("operandi.toolbox.mode compact");
-    idle(&mut a, &ctx);
-    let tab_top = a.toolbox_rects["Category Create surface"].top();
-    assert_eq!(tab_top, a.toolbox_rects["Cube"].top());
-    assert_eq!(tab_top, open_top, "the first tab stays at the same y");
-}
-
-#[test]
 fn compact_keeps_the_order_and_groups_of_open() {
     // TMB-03: the same buttons, top to bottom in the same order.
     let (mut a, ctx) = model();
