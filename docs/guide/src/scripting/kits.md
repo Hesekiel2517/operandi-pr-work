@@ -8,6 +8,9 @@ runs, entries in a **Kits** menu and panels. This page shows how to
 install, turn on and manage kits, how to use their commands, what else you
 can extend today, and what isn't there yet.
 
+Kits with a Python part use the interpreter included with Operandi on
+macOS, Windows and Linux.
+
 ## Install a kit
 
 Kits come as an `.opkit` package (some as a `.zip`), one per kind of
@@ -324,11 +327,10 @@ This version has none of the following:
 - a list of kits to download from inside Operandi;
 - kit panels docked into a layout (they open as their own windows);
 - live previews from a kit's renderer in the Preview pane;
-- kits that export, add mesh operations, or draw and edit kit items;
+- kits that export or draw and edit kit items;
 - any part of a kit written for the reference app working (the check
   report lists what will);
 - dialogs for kit commands (give their values on the command line);
-- commands, panels or mesh operations written in Python;
 - compiled modules loaded while Operandi runs.
 
 Until then, Python scripts and forms are the other way to extend Operandi

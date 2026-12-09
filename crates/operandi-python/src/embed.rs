@@ -7,6 +7,7 @@ use pyo3::prelude::*;
 use pyo3::types::PyDict;
 use std::cell::RefCell;
 use std::ffi::{CString, c_long};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Mutex, OnceLock};
@@ -98,16 +99,29 @@ fn home() -> Option<String> {
     if let Ok(h) = std::env::var("OPERANDI_PYTHON_HOME") {
         return Some(h);
     }
-    if let Ok(exe) = std::env::current_exe()
-        && let Some(dir) = exe.parent()
-    {
-        for bundled in [dir.join("../Resources/python"), dir.join("python")] {
-            if bundled.join("lib").is_dir() {
-                return Some(bundled.to_string_lossy().into_owned());
-            }
-        }
+    if let Some(bundled) = bundled_home() {
+        return Some(bundled.to_string_lossy().into_owned());
     }
     option_env!("OPERANDI_PYTHON_BUILD_HOME").map(str::to_owned)
+}
+
+pub(crate) fn bundled_home() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let dir = exe.parent()?;
+    // The Windows ZIP uses CPython's native layout beside Operandi.exe.
+    // Linux and macOS keep the runtime in their package's resource tree.
+    let bundled = match std::env::consts::OS {
+        "windows" => dir.to_path_buf(),
+        "linux" => dir.join("../lib/operandi/python"),
+        "macos" => dir.join("../Resources/python"),
+        _ => dir.join("python"),
+    };
+    let lib = if cfg!(windows) { "Lib" } else { "lib" };
+    if bundled.join(lib).is_dir() {
+        return Some(bundled);
+    }
+    let sibling = dir.join("python");
+    sibling.join("lib").is_dir().then_some(sibling)
 }
 
 /// Starts CPython isolated from the user's environment (no PYTHONPATH,

@@ -228,6 +228,31 @@ pub fn available() -> Result<(), String> {
     }
 }
 
+#[cfg(feature = "python")]
+const STDLIB_PROBE: &str = include_str!("../../../scripts/python-app-check.py");
+
+/// Exercise the interpreter in a shipped package without opening a window.
+pub fn check_bundled() -> Result<String, String> {
+    #[cfg(feature = "python")]
+    {
+        let home = embed::bundled_home().ok_or("Bundled Python home is missing")?;
+        let expected = serde_json::to_string(home.to_string_lossy().as_ref())
+            .map_err(|err| err.to_string())?;
+        let source = format!("expected_home = {expected}\n{STDLIB_PROBE}");
+        let outcome = run_blocking(
+            &mut EditorHost(&mut Editor::default()),
+            Source::file_text(source, "<bundled Python check>"),
+        );
+        if outcome.ok {
+            Ok(outcome.output)
+        } else {
+            Err(outcome.error.unwrap_or(outcome.output))
+        }
+    }
+    #[cfg(not(feature = "python"))]
+    Err(NOT_BUILT.into())
+}
+
 /// Console lines to try (the Script Console shows them when empty, and
 /// docs/PYTHON_SCRIPTING.md lists them); a test runs every one.
 pub const TRY_THESE: &[&str] = &[

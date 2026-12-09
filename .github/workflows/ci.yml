@@ -141,9 +141,8 @@ jobs:
           OPERANDI_TEST_GPU: ${{ runner.os == 'Linux' && runner.environment == 'self-hosted' && 'off' || '' }}
         run: cargo test --locked --workspace
 
-  # Windows on GitHub's machine, with the features the Windows release
-  # builds (scripts/build-release.sh): painting, no Python (no pinned
-  # CPython for Windows yet), no Cycles or USD. Advisory for now
+  # Windows on GitHub's machine, with painting and the same pinned
+  # Python as the release build. No Cycles or USD. Advisory for now
   # (continue-on-error): some tests are known to fail on Windows at main;
   # it becomes a gate once they're fixed or marked. No GPU, so GPU tests
   # skip as on Linux.
@@ -165,10 +164,17 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Fetch the bundled Python
+        run: scripts/fetch-python.sh
+      - name: Python settings
+        run: |
+          echo "PYO3_CONFIG_FILE=$(cygpath -am development/python/pyo3-config.txt)" >> "$GITHUB_ENV"
+          echo "OPERANDI_PYTHON_BUILD_HOME=$(cygpath -am development/python/python)" >> "$GITHUB_ENV"
+          cygpath -am development/python/python >> "$GITHUB_PATH"
       - name: Clippy
-        run: cargo clippy --locked --workspace --all-targets --no-default-features --features operandi-app/painting -- -D warnings
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - name: Test
-        run: cargo test --locked --workspace --no-fail-fast --no-default-features --features operandi-app/painting
+        run: cargo test --locked --workspace --no-fail-fast
 
   # Issue #226: the committed sample exports (fixtures/usd/conformance) pass
   # OpenUSD's validators and the extent rule, checked with pip's usd-core

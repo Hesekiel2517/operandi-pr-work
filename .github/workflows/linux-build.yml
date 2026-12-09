@@ -121,13 +121,14 @@ jobs:
 
       # The list of files inside the AppImage, for test-build.sh's check
       # that nothing private (Foundry content, a test model) slipped in.
-      - name: List the files inside
+      - name: Check the extracted AppImage and list its files
         run: |
           set -eu
           F="$(ls "$RUNNER_TEMP"/release-out/*.AppImage | head -1)"
           cd "$RUNNER_TEMP"
           chmod +x "$F"
           "$F" --appimage-extract >/dev/null
+          env -u LD_LIBRARY_PATH -u OPERANDI_PYTHON_HOME ./squashfs-root/AppRun --check-bundled-python
           find squashfs-root > "$RUNNER_TEMP/contents.list"
           rm -rf squashfs-root
           wc -l "$RUNNER_TEMP/contents.list"
