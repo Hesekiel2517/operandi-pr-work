@@ -1408,7 +1408,7 @@ struct ItemsHooks<'a> {
 }
 
 impl TreeHooks<ItemKey> for ItemsHooks<'_> {
-    // UIC-138 / UIC-325: card residency adds a gesture and a red open eye.
+    // UIC-138 / UIC-325: card residency adds a gesture and a red closed eye (the maintainer, 2026-12-09).
     fn toggle_cell(
         &mut self,
         ui: &Ui,
@@ -1432,7 +1432,7 @@ impl TreeHooks<ItemKey> for ItemsHooks<'_> {
                 .execute(&format!("operandi.item.gpuUnload item:{id} state:{unload}"));
         }
         if let Some(tip) = tip {
-            theme::list_eye_tinted(ui, hit.rect.shrink(1.), true, dimmed, theme::error());
+            theme::list_eye_tinted(ui, hit.rect.shrink(1.), false, dimmed, theme::error());
             hit.clone().on_hover_text(tip);
         }
         tip.is_some()
