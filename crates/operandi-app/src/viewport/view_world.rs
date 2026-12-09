@@ -257,6 +257,7 @@ impl WorldFrame<'_> {
             items: Vec::new(),
             overlay: Default::default(),
             overlay_look: crate::gpu::LookGroup::Active,
+            polygon_hover: None,
             dots: Vec::new(),
             replica_boxes: Vec::new(),
             instances: Vec::new(),
@@ -1038,11 +1039,15 @@ impl WorldFrame<'_> {
             && polygon_rollovers
         {
             draw.overlay_look = group;
+            let face = f as usize;
+            let colour = crate::theme::viewport::polygon_rollover(&item.mesh, face);
+            let tint_in_surface = draw.tint_hovered_face(item.id, face, colour);
             crate::gpu_scene::rollover(
                 item,
                 matrix,
-                f as usize,
+                face,
                 on_surface(self.subdivision_cache).as_deref(),
+                !tint_in_surface,
                 &mut draw.overlay,
             );
         }
@@ -1058,6 +1063,7 @@ impl WorldFrame<'_> {
                     f,
                     smooth.as_deref(),
                     color,
+                    Some(color),
                     &mut draw.overlay,
                 );
             }
@@ -1084,7 +1090,14 @@ impl WorldFrame<'_> {
             draw.overlay_look = group;
             let smooth = on_surface(self.subdivision_cache);
             for &f in &drop.faces {
-                crate::gpu_scene::rollover(item, matrix, f, smooth.as_deref(), &mut draw.overlay);
+                crate::gpu_scene::rollover(
+                    item,
+                    matrix,
+                    f,
+                    smooth.as_deref(),
+                    true,
+                    &mut draw.overlay,
+                );
             }
         }
     }

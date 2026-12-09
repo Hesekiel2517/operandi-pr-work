@@ -169,6 +169,7 @@ const WGSL: &str = r#"
 struct Look {
   mode: vec4<f32>, wire: vec4<f32>,
   cool: vec4<f32>, warm: vec4<f32>,
+  hover_tint: vec4<f32>,
   plain: vec4<f32>, inactive: vec4<f32>,
   ambient: vec4<f32>,
   t_front: vec4<f32>, t_back: vec4<f32>, t_mode: vec4<f32>,

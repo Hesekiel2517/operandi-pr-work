@@ -7508,6 +7508,9 @@ fn patch_in_parallel(
     Some(normals?.into_iter().sum())
 }
 
+/// Keep three quarters of the shaded material visible under a pointer hover.
+pub const POLYGON_HOVER_OPACITY: f32 = 0.25;
+
 /// The rollover overlay for polygon `face` of an item: its fill (or its
 /// smooth pieces) in the rollover color and its edges, highlighted.
 pub fn rollover(
@@ -7515,26 +7518,29 @@ pub fn rollover(
     matrix: DMat4,
     face: usize,
     smooth: Option<&crate::subdivision_view::Evaluated>,
+    fill: bool,
     out: &mut ItemGeometry,
 ) {
     // The rollover colour for this polygon's kind (Face, Subdivision or
     // Catmull-Clark).
     let color = palette::polygon_rollover(&item.mesh, face);
-    highlight(item, matrix, face, smooth, color, out);
+    let tint = fill.then(|| color.gamma_multiply(POLYGON_HOVER_OPACITY));
+    highlight(item, matrix, face, smooth, color, tint, out);
 }
 
-/// Polygon `face` of `item` drawn over the mesh in `color`, as the rollover
-/// is: MeshBlend strips (#114) show hovered and selected this way.
+/// Add polygon edges and an optional fill. MeshBlend uses its strip colour
+/// for both. A rollover can supply the tint through the material draw.
 pub fn highlight(
     item: &Item,
     matrix: DMat4,
     face: usize,
     smooth: Option<&crate::subdivision_view::Evaluated>,
     color: Color32,
+    fill: Option<Color32>,
     out: &mut ItemGeometry,
 ) {
     let start = out.fill.len();
-    rollover_pieces(item, matrix, face, smooth, color, out);
+    rollover_pieces(item, matrix, face, smooth, color, fill, out);
     // Mirroring placement: keep the overlay's triangles facing outward.
     if matrix.determinant() < 0. {
         for t in out.fill[start..].as_chunks_mut::<3>().0 {
@@ -7603,6 +7609,7 @@ fn rollover_pieces(
     face: usize,
     smooth: Option<&crate::subdivision_view::Evaluated>,
     color: Color32,
+    fill: Option<Color32>,
     out: &mut ItemGeometry,
 ) {
     let mesh = &item.mesh;
@@ -7624,9 +7631,11 @@ fn rollover_pieces(
                 .iter()
                 .map(|&i| matrix.transform_point3(surface.mesh.vertices[i as usize]))
                 .collect();
-            for i in 1..points.len().saturating_sub(1) {
-                for j in [0, i, i + 1] {
-                    out.fill.push(rollover_corner(points[j], color));
+            if let Some(fill) = fill {
+                for i in 1..points.len().saturating_sub(1) {
+                    for j in [0, i, i + 1] {
+                        out.fill.push(rollover_corner(points[j], fill));
+                    }
                 }
             }
             let n = v.len();
@@ -7641,9 +7650,11 @@ fn rollover_pieces(
         .iter()
         .map(|&v| matrix.transform_point3(mesh.vertices[v as usize]))
         .collect();
-    for t in corners(mesh, face) {
-        for c in t {
-            out.fill.push(rollover_corner(points[c], color));
+    if let Some(fill) = fill {
+        for t in corners(mesh, face) {
+            for c in t {
+                out.fill.push(rollover_corner(points[c], fill));
+            }
         }
     }
     let n = points.len();
@@ -8415,7 +8426,7 @@ mod tests {
                 &SmoothingSettings::default(),
             );
             let mut out = (*g).clone();
-            rollover(&item, DMat4::IDENTITY, face as usize, None, &mut out);
+            rollover(&item, DMat4::IDENTITY, face as usize, None, true, &mut out);
         }
     }
 
@@ -8503,7 +8514,7 @@ mod tests {
         assert!(face(2).iter().all(|v| v.map.a() == 255));
         // The rollover overlay is a highlight too.
         let mut out = ItemGeometry::default();
-        rollover(&scene.items[0], DMat4::IDENTITY, 0, None, &mut out);
+        rollover(&scene.items[0], DMat4::IDENTITY, 0, None, true, &mut out);
         assert!(!out.fill.is_empty() && out.fill.iter().all(|v| v.map.a() == 0));
     }
 
