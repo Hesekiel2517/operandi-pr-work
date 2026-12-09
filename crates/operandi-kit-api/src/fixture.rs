@@ -1,0 +1,91 @@
+//! Versioned, owned recordings for testing without a live worker or viewport.
+use crate::identity::{HandleId, RequestStamp, SnapshotBasis, ToolSession, ViewInstance, WidgetId};
+use crate::interaction::{DrawPrimitive, FormControl, Input, Modifiers, Pick};
+use crate::value::{ChannelAddress, Value};
+use serde::{Deserialize, Deserializer, Serialize};
+
+pub const SCHEMA: u32 = 1;
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Recording {
+    #[serde(deserialize_with = "schema_v1")]
+    pub schema: u32,
+    pub exchanges: Vec<Exchange>,
+}
+
+fn schema_v1<'de, D: Deserializer<'de>>(deserializer: D) -> Result<u32, D::Error> {
+    let schema = u32::deserialize(deserializer)?;
+    if schema != SCHEMA {
+        return Err(serde::de::Error::custom(format!(
+            "unsupported fixture schema {schema}"
+        )));
+    }
+    Ok(schema)
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Exchange {
+    pub request: Request,
+    pub reply: Response,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Request {
+    pub stamp: RequestStamp,
+    pub basis: SnapshotBasis,
+    pub target: Target,
+    pub modifiers: Modifiers,
+    pub input: Input,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Target {
+    Echo,
+    Tool {
+        session: ToolSession,
+        view: ViewInstance,
+        handle: Option<HandleId>,
+    },
+    Widget {
+        view: ViewInstance,
+        widget: WidgetId,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Response {
+    pub stamp: RequestStamp,
+    pub body: Reply,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Reply {
+    Echo {
+        value: Request,
+    },
+    Tool {
+        pick: Pick,
+        draw: Vec<DrawPrimitive>,
+        edit: Option<ChannelEdit>,
+    },
+    Widget {
+        form: Vec<FormControl>,
+        draw: Vec<DrawPrimitive>,
+        edit: Option<ChannelEdit>,
+    },
+}
+
+/// One typed edit in the fixture vocabulary. The editor owns validation and publication.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ChannelEdit {
+    pub basis: SnapshotBasis,
+    pub channel: ChannelAddress,
+    pub value: Value,
+}

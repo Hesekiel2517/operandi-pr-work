@@ -3291,6 +3291,7 @@ dependencies = [
  "manifold-csg",
  "operandi-alembic",
  "operandi-files",
+ "operandi-kit-api",
  "operandi-paint",
  "operandi-physics",
  "operandi-remesh",
@@ -3340,6 +3341,14 @@ dependencies = [
  "image",
  "operandi-core",
  "operandi-cycles",
+]
+
+[[package]]
+name = "operandi-kit-api"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

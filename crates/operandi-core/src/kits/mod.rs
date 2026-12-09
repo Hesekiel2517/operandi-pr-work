@@ -3,6 +3,7 @@
 //! `crate::<module>` paths still work.
 
 pub mod kit_commands;
+pub mod kit_contract;
 pub mod kit_fields;
 pub mod kit_folder;
 pub mod kit_get;

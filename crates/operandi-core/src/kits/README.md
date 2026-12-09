@@ -41,3 +41,6 @@ The app side (commands, Kit Manager, Kits menu, panels) is in
 
 [KITS.md](../../../../docs/KITS.md) (the contract) and the user guide's
 `kits/` pages.
+
+API 4 worker manifest preflight lives in `kit_contract.rs`. The installed-kit
+loader still uses `kit_manifest.rs` for API 1–3.

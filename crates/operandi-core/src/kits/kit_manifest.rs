@@ -638,6 +638,25 @@ pub struct KitInfo {
     pub min_operandi: Option<String>,
 }
 
+impl KitInfo {
+    pub(super) fn check_metadata(&self) -> Result<()> {
+        check_id(&self.id)?;
+        if self.api_version == 0 {
+            return Err("api_version starts at 1".into());
+        }
+        for (field, value) in [
+            ("name", &self.name),
+            ("version", &self.version),
+            ("licence", &self.licence),
+        ] {
+            if value.trim().is_empty() {
+                return Err(format!("[kit] needs a {field}"));
+            }
+        }
+        Ok(())
+    }
+}
+
 /// One `[[importer]]`: a file type the kit's helper program turns into a
 /// file Operandi reads itself.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -866,12 +885,12 @@ pub const MATERIAL_FIELD_KINDS: [&str; 11] = [
 
 /// Refuse a `[kit]` table that needs a newer kit API or a newer Operandi
 /// than this build, with what to update.
-fn refuse_newer(kit: &toml::Value) -> Result<()> {
+pub(super) fn refuse_newer(kit: &toml::Value, supported_api: u32) -> Result<()> {
     if let Some(v) = kit.get("api_version").and_then(toml::Value::as_integer)
-        && v > i64::from(KIT_API_VERSION)
+        && v > i64::from(supported_api)
     {
         return Err(format!(
-            "This kit needs kit API {v}; this Operandi has API {KIT_API_VERSION}. Update Operandi to use it."
+            "This kit needs kit API {v}; this Operandi has API {supported_api}. Update Operandi to use it."
         ));
     }
     let Some(min) = kit.get("min_operandi") else {
@@ -900,7 +919,7 @@ impl KitManifest {
         if let Ok(table) = text.parse::<toml::Table>()
             && let Some(kit) = table.get("kit")
         {
-            refuse_newer(kit)?;
+            refuse_newer(kit, KIT_API_VERSION)?;
         }
         let manifest: KitManifest =
             toml::from_str(text).map_err(|e| format!("{MANIFEST_FILE}: {}", e.message()))?;
@@ -1260,19 +1279,7 @@ impl KitManifest {
 
     fn check(&self) -> Result<()> {
         let k = &self.kit;
-        check_id(&k.id)?;
-        if k.api_version == 0 {
-            return Err("api_version starts at 1".into());
-        }
-        for (field, value) in [
-            ("name", &k.name),
-            ("version", &k.version),
-            ("licence", &k.licence),
-        ] {
-            if value.trim().is_empty() {
-                return Err(format!("[kit] needs a {field}"));
-            }
-        }
+        k.check_metadata()?;
         let api2 = self.python.is_some()
             || !self.meshops.is_empty()
             || !self.menus.is_empty()

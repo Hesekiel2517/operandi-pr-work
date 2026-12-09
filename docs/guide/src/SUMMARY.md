@@ -222,6 +222,7 @@
     - [Making kits](kits/README.md)
         - [Getting started](kits/getting-started.md)
         - [kit.toml reference](kits/manifest.md)
+        - [API 4 contract preview](kits/api4-contract.md)
         - [Importers](kits/importers.md)
         - [Kit commands](kits/commands.md)
         - [Kit menus and panels](kits/ui.md)
