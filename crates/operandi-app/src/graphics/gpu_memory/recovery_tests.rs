@@ -308,10 +308,10 @@ fn cap_changes_apply_immediately_and_only_reduce_the_driver_budget() {
     assert_eq!(capped(reading, Some(6 * GB), 12).budget, 6 * GB);
     assert_eq!(capped(reading, None, 48), reading);
     let mut watch = MemoryWatch::default();
-    assert!(watch.due(0));
-    assert!(!watch.due(0));
-    assert!(watch.due(12));
-    assert!(watch.due(0));
+    assert!(watch.due(Some(0)));
+    assert!(!watch.due(Some(0)));
+    assert!(watch.due(Some(12)));
+    assert!(watch.due(Some(0)));
 }
 
 #[test]
@@ -710,7 +710,7 @@ fn replay_cpu_render(price: u64, raise_limit: bool) {
     app.gpu_memory
         .prices
         .insert(id, (source.mesh.cache_id(), price));
-    app.viewport_preferences.limit_card_memory_gb = 3;
+    app.viewport_preferences.limit_card_memory_gb = Some(3);
     let frame = |app: &mut Operandi| crate::tests::draw(app, &ctx, vec2(900., 600.), vec![]);
     frame(&mut app);
     assert!(!app.resident_cache.holds(id));
@@ -728,7 +728,7 @@ fn replay_cpu_render(price: u64, raise_limit: bool) {
         let keep = app.edited_for_memory().into_iter().collect();
         app.gpu_memory.own = Some(342 << 20);
         app.gpu_memory.plan_reading(
-            vulkan_reading(used, app.viewport_preferences.limit_card_memory_gb),
+            vulkan_reading(used, app.viewport_preferences.limit_card_memory_gb.unwrap()),
             &items,
             &keep,
             RenderBudget::current(&app.render),
@@ -742,11 +742,11 @@ fn replay_cpu_render(price: u64, raise_limit: bool) {
     render_tests::wait(&mut app, &ctx);
     assert!(app.render.open && !app.render.busy());
     let ticks = if raise_limit {
-        assert!(app.gpu_memory.due(3));
+        assert!(app.gpu_memory.due(Some(3)));
         read(&mut app, start + EVERY, 2458 << 20);
         frame(&mut app);
         assert!(app.gpu_memory.stand_ins.contains(&id));
-        app.viewport_preferences.limit_card_memory_gb = 8;
+        app.viewport_preferences.limit_card_memory_gb = Some(8);
         assert!(
             app.gpu_memory
                 .due(app.viewport_preferences.limit_card_memory_gb)
@@ -794,13 +794,13 @@ fn vulkan_raising_limit_restores_visible_mesh_with_an_unbuilt_batch_member() {
             start + EVERY * tick,
         );
     };
-    assert!(watch.due(3));
+    assert!(watch.due(Some(3)));
     read(&mut watch, 0, 3);
     assert_eq!(watch.stand_ins, BTreeSet::from([2]));
     // The first item is admitted but still has no individual resident list.
     // Its reserved price still counts. It must not hold up the visible mesh.
     watch.visibility.observe(1, Class::Outside);
-    assert!(watch.due(8));
+    assert!(watch.due(Some(8)));
     read(&mut watch, 1, 8);
     assert!(
         watch.stand_ins.is_empty(),
@@ -880,7 +880,7 @@ fn vulkan_post_render_batches_fill_ninety_to_ninety_five_percent_without_flippin
     );
     assert!(changes.last().unwrap() < &100);
     let boxed = watch.stand_ins.len();
-    assert!(watch.due(8));
+    assert!(watch.due(Some(8)));
     assert!(
         frame(&mut watch, 121, 8),
         "the higher limit must admit a batch immediately"

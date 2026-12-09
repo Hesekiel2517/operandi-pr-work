@@ -343,16 +343,28 @@ viewport restores meshes in batches and gives the driver time to account for
 each upload. It aims to fill up to 92% of the effective limit when it can measure
 mesh memory. Eviction of resident meshes starts above 97%. Preview keeps the viewport live.
 
-To try a smaller card, set **Limit Card Memory** in the same preferences to a
-size in GB, for example **12 GB**. Raising the cap immediately rechecks which boxed meshes fit. **0 GB** turns
-it off. If you also set `OPERANDI_GPU_BUDGET_MB`, the lower cap applies.
-Operandi uses the smaller of the driver's budget and your cap. Usage is the
-memory the driver reports for Operandi on that card, including viewport buffers,
-textures and in-process rendering allocations. On Apple silicon, ordinary scene
-data and undo history also use system RAM, but only GPU allocations count toward
-the card limit. Metal, Vulkan and DirectX 12 report a budget. OpenGL provides
-no budget reading. Meshes outside the edit can use a compact
-wireframe representation that draws the same edges.
+**Limit Card Memory** defaults to **Auto**. Auto leaves the larger of
+1.5 GB or 20% of the GPU's memory allowance free for renders and other apps,
+up to half the allowance on small GPUs. It uses the lower of the remaining
+space and the driver's budget. For a discrete Vulkan or DirectX 12 GPU,
+the allowance is its dedicated memory. Metal uses the recommended working
+set, including on Macs with unified memory. Other shared-memory GPUs use
+the driver's budget as the allowance. If the allowance is unavailable,
+Operandi uses the driver budget as before. Metal, Vulkan with memory budget
+support and DirectX 12 report a budget. OpenGL provides no budget reading.
+
+To set your own cap, go to **Preferences > Display > Advanced**, choose
+**Manual** under **Limit Card Memory**, and enter a **Card Memory Limit**
+such as **12 GB**. Use **0 GB** to use the driver's budget. Raising the cap
+immediately rechecks which boxed meshes fit. If you also set
+`OPERANDI_GPU_BUDGET_MB`, the lower cap applies. Hover over **Limit Card Memory**
+to see the Auto limit in GB when available.
+
+Usage is the memory the driver reports for Operandi on that card,
+including viewport buffers, textures and in-process rendering allocations.
+On Apple silicon, ordinary scene data and undo history also use system RAM.
+Only GPU allocations count toward the card limit. Meshes outside the edit
+can use a compact wireframe representation that draws the same edges.
 
 With **Fade Wireframe on Small Polygons** on (Preferences > Display),
 wireframe edges only a few points long on screen fade out, so a dense mesh

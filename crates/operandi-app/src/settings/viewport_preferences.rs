@@ -97,7 +97,8 @@ pub struct ViewportPreferences {
     pub max_gl_polygons: u64,
     pub box_threshold: BoxThreshold,
     pub items_over_card_memory: ItemsOverMemory,
-    pub limit_card_memory_gb: u32,
+    /// None uses Auto. Some(0) keeps the driver budget with no extra cap.
+    pub limit_card_memory_gb: Option<u32>,
     /// Fade Wireframe on Small Polygons: where polygons are only a few
     /// points across on screen, their plain wire fades out (gpu.rs
     /// WIRE_FADE_*). On by default (Jason, 2026-11-13).
@@ -140,7 +141,7 @@ fn shown() -> bool {
 impl Default for ViewportPreferences {
     fn default() -> Self {
         Self {
-            version: 1,
+            version: 2,
             workplane_opacity: 25,
             workplane_display: false,
             grid_visibility: true,
@@ -152,7 +153,7 @@ impl Default for ViewportPreferences {
             max_gl_polygons: 5_000_000,
             box_threshold: BoxThreshold::None,
             items_over_card_memory: ItemsOverMemory::ShowAsBoxes,
-            limit_card_memory_gb: 0,
+            limit_card_memory_gb: None,
             fade_small_wire: true,
             material_transparency: true,
             show_asymmetries: true,
@@ -167,7 +168,7 @@ impl Default for ViewportPreferences {
 impl crate::prefs_file::PrefsFile for ViewportPreferences {
     const INVALID: &'static str = "Invalid viewport display preference";
     fn valid(&self) -> bool {
-        self.version == 1
+        matches!(self.version, 1 | 2)
             && self.workplane_opacity <= 100
             && FLATNESS_RANGE.contains(&self.flatness)
             && operandi_core::scene::ITEM_DRAW_SIZE_RANGE.contains(&self.item_draw_size)
@@ -175,6 +176,15 @@ impl crate::prefs_file::PrefsFile for ViewportPreferences {
             && MAX_GL_RANGE.contains(&self.max_gl_polygons)
             && self.topology_opacity <= 100
             && self.ghost_opacity <= 100
+    }
+
+    fn upgrade(mut self) -> Self {
+        if self.version == 1 {
+            // Version 1 wrote 0 even when the user never edited the cap.
+            self.limit_card_memory_gb = self.limit_card_memory_gb.filter(|&gb| gb > 0);
+            self.version = 2;
+        }
+        self
     }
 }
 
@@ -240,6 +250,7 @@ impl crate::Operandi {
     pub(crate) fn display_page(&mut self, ui: &mut eframe::egui::Ui) {
         let before = self.viewport_preferences;
         let draw_size_before = self.editor.scene.item_draw_size;
+        let auto_limit = self.gpu_memory.auto_limit_bytes;
         let v = &mut self.viewport_preferences;
         let d = ViewportPreferences::default();
         use crate::form::{Unit, rows};
@@ -363,6 +374,10 @@ impl crate::Operandi {
         rows::section(ui, "Ghosted Mesh Drawing", false, |ui| {
             ghost_rows(ui, v, &d)
         });
+        // UIC-105/106: keep the rarely used override in a folded section.
+        rows::section(ui, "Advanced", true, |ui| {
+            card_memory_limit_rows(ui, &mut v.limit_card_memory_gb, auto_limit);
+        });
         if self.editor.scene.item_draw_size != draw_size_before {
             ui.ctx().request_repaint();
         }
@@ -383,7 +398,7 @@ impl crate::Operandi {
 }
 
 fn card_memory_rows(ui: &mut eframe::egui::Ui, v: &mut ViewportPreferences) {
-    use crate::form::{Unit, rows};
+    use crate::form::rows;
     use ItemsOverMemory::{DontShow, ShowAsBoxes};
     rows::choice_d(
         ui,
@@ -392,15 +407,6 @@ fn card_memory_rows(ui: &mut eframe::egui::Ui, v: &mut ViewportPreferences) {
         &ShowAsBoxes,
         &[(ShowAsBoxes, "Show as Boxes"), (DontShow, "Don't Show")],
         "How to draw items while their meshes do not fit on the graphics card",
-    );
-    rows::number_d(
-        ui,
-        "Limit Card Memory",
-        &mut v.limit_card_memory_gb,
-        0,
-        Unit::Suffix(" GB"),
-        0..=u32::MAX,
-        "Try a smaller card memory budget. Set to 0 to turn off the limit.",
     );
     let thresholds: Vec<_> = BoxThreshold::ALL.iter().map(|&t| (t, t.label())).collect();
     rows::choice_d(
@@ -411,6 +417,44 @@ fn card_memory_rows(ui: &mut eframe::egui::Ui, v: &mut ViewportPreferences) {
         &thresholds,
         "Near the graphics card's memory budget, these items draw as boxes while navigating",
     );
+}
+
+pub(crate) const CARD_MEMORY_RANGE: std::ops::RangeInclusive<u32> = 0..=u32::MAX;
+
+fn card_memory_limit_rows(ui: &mut eframe::egui::Ui, limit: &mut Option<u32>, auto: Option<u64>) {
+    use crate::form::{Unit, rows};
+    use crate::graphics::gpu_memory::GIB;
+
+    let mut manual = limit.is_some();
+    let auto_tip = match auto {
+        Some(bytes) => format!(
+            "Auto limits GPU memory to {:.1} GB.",
+            bytes as f64 / GIB as f64
+        ),
+        None => "Auto uses the driver budget when available.".into(),
+    };
+    rows::choice_d(
+        ui,
+        "Limit Card Memory",
+        &mut manual,
+        &false,
+        &[(false, "Auto"), (true, "Manual")],
+        &auto_tip,
+    );
+    if manual {
+        let gb = limit.get_or_insert(0);
+        rows::number_d(
+            ui,
+            "Card Memory Limit",
+            gb,
+            0,
+            Unit::Suffix(" GB"),
+            CARD_MEMORY_RANGE,
+            "Cap GPU memory in GB. Set to 0 to use the driver budget.",
+        );
+    } else {
+        *limit = None;
+    }
 }
 
 /// Preferences > Display > Ghosted Mesh Drawing (MSS-104): how a Mesh
@@ -486,13 +530,80 @@ mod tests {
         fs::write(&path, r#"{"version":1}"#).unwrap();
         let mut prefs = ViewportPreferences::load(&path);
         assert_eq!(prefs.items_over_card_memory, ItemsOverMemory::ShowAsBoxes);
-        assert_eq!(prefs.limit_card_memory_gb, 0);
+        assert_eq!(prefs.limit_card_memory_gb, None);
+        fs::write(&path, r#"{"version":1,"limit_card_memory_gb":0}"#).unwrap();
+        assert_eq!(ViewportPreferences::load(&path).limit_card_memory_gb, None);
+        fs::write(&path, r#"{"version":1,"limit_card_memory_gb":12}"#).unwrap();
+        prefs = ViewportPreferences::load(&path);
+        assert_eq!(prefs.limit_card_memory_gb, Some(12));
+        assert_eq!(prefs.version, 2);
         prefs.items_over_card_memory = ItemsOverMemory::DontShow;
-        prefs.limit_card_memory_gb = 12;
-        prefs.save(&path).unwrap();
-        assert_eq!(ViewportPreferences::load(&path), prefs);
+        for gb in [Some(12), Some(0), None] {
+            prefs.limit_card_memory_gb = gb;
+            prefs.save(&path).unwrap();
+            assert_eq!(ViewportPreferences::load(&path), prefs);
+        }
         fs::remove_dir_all(dir).unwrap();
     }
+    #[test]
+    fn card_memory_mode_and_manual_cap_are_scriptable() {
+        let mut app = crate::Operandi::empty();
+        for (value, expected) in [("12.0", Some(12)), ("0", Some(0)), ("null", None)] {
+            app.execute(&format!("pref.value display.limit_card_memory_gb {value}"));
+            assert_eq!(app.viewport_preferences.limit_card_memory_gb, expected);
+            app.execute("pref.value display.limit_card_memory_gb ?");
+            assert_eq!(app.status, value.trim_end_matches(".0"));
+        }
+    }
+
+    #[test]
+    fn manual_card_memory_row_only_appears_in_advanced() {
+        use crate::form::rows;
+        use eframe::egui::{self, epaint::Shape};
+
+        fn collect_text(shape: &Shape, labels: &mut Vec<String>) {
+            match shape {
+                Shape::Text(text) => labels.push(text.galley.text().into()),
+                Shape::Vec(shapes) => shapes.iter().for_each(|shape| collect_text(shape, labels)),
+                _ => {}
+            }
+        }
+
+        let mut app = crate::Operandi::empty();
+        let ctx = egui::Context::default();
+        let saved = rows::folds();
+        for (open, limit) in [(false, Some(12)), (true, None), (true, Some(12))] {
+            rows::set_folds(open.then(|| "Advanced".to_owned()).into_iter().collect());
+            app.viewport_preferences.limit_card_memory_gb = limit;
+            let output = ctx.run(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(900., 720.),
+                    )),
+                    ..Default::default()
+                },
+                |ctx| {
+                    egui::CentralPanel::default().show(ctx, |ui| app.display_page(ui));
+                },
+            );
+            let mut labels = Vec::new();
+            for shape in output.shapes {
+                collect_text(&shape.shape, &mut labels);
+            }
+            let index = |label: &str| labels.iter().position(|text| text == label);
+            let advanced = index("Advanced").unwrap();
+            assert!(index("Items Over Card Memory").unwrap() < advanced);
+            assert_eq!(index("Limit Card Memory").is_some(), open);
+            let number = index("Card Memory Limit");
+            assert_eq!(number.is_some(), open && limit.is_some());
+            if let Some(number) = number {
+                assert!(number > advanced);
+            }
+        }
+        rows::set_folds(saved);
+    }
+
     use std::fs;
     #[test]
     fn opacity_roundtrip_rejects_invalid_preferences_and_preserves_files_on_failure() {

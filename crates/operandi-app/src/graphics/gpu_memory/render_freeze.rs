@@ -54,13 +54,10 @@ impl Operandi {
                 .as_ref()
                 .is_some_and(|gpu| gpu.matches_render_device(request));
             if shared && let Some(gpu) = &self.viewport_gpu {
-                self.gpu_memory.last = sample(&gpu.state).map(|s| {
-                    capped(
-                        s,
-                        pretend_budget(std::env::var(BUDGET_ENV).ok().as_deref()),
-                        self.viewport_preferences.limit_card_memory_gb,
-                    )
-                });
+                let reading = read_card(&gpu.state);
+                self.gpu_memory.auto_limit_bytes = reading.and_then(Reading::auto_limit);
+                self.gpu_memory.last =
+                    reading.map(|r| r.effective(self.viewport_preferences.limit_card_memory_gb));
                 self.gpu_memory.own = Some(gpu.held_bytes());
             }
             self.render_device_ready(request, shared);
@@ -97,13 +94,9 @@ impl Operandi {
             return;
         }
         if let Some(gpu) = &self.viewport_gpu
-            && let Some(reading) = sample(&gpu.state)
+            && let Some(reading) = read_card(&gpu.state)
         {
-            let reading = capped(
-                reading,
-                pretend_budget(std::env::var(BUDGET_ENV).ok().as_deref()),
-                self.viewport_preferences.limit_card_memory_gb,
-            );
+            let reading = reading.effective(self.viewport_preferences.limit_card_memory_gb);
             crate::log_ring::log_line!(
                 "Render card ({:?}) {phase}: {} MiB used / {} MiB budget, {} MiB mesh lists, {} boxed, frozen {}, result window open {}",
                 gpu.state.adapter.get_info().backend,
@@ -273,8 +266,8 @@ mod tests {
         }
         let frame = |app: &mut Operandi| {
             // Replay the driver's samples below, independently of the test adapter.
-            app.viewport_preferences.limit_card_memory_gb = 3;
-            app.gpu_memory.cap_gb = 3;
+            app.viewport_preferences.limit_card_memory_gb = Some(3);
+            app.gpu_memory.cap_gb = Some(3);
             app.gpu_memory.asked = Some(Instant::now());
             draw(app, &ctx, vec2(1000., 700.), vec![]);
         };
@@ -368,7 +361,7 @@ mod tests {
                 .unwrap();
             app.editor.scene.active_mut().unwrap().mesh = mesh.clone();
         }
-        app.viewport_preferences.limit_card_memory_gb = 8;
+        app.viewport_preferences.limit_card_memory_gb = Some(8);
         draw(&mut app, &ctx, vec2(1000., 700.), vec![]);
         let meshes: Vec<_> = app
             .item_triangles()

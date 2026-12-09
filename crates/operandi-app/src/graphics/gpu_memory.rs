@@ -27,6 +27,12 @@ pub enum ItemsOverMemory {
 
 /// Conservative pressure mark for forecasts without mesh measurements and for render reservations.
 const HIGH: f64 = 0.85;
+pub(crate) const GIB: u64 = 1 << 30;
+/// Provisional Auto headroom (2026-12-09): leave room for GPU renders and
+/// other apps, scaling up on large cards while keeping small cards usable.
+const AUTO_MIN_HEADROOM: u64 = GIB + GIB / 2;
+const AUTO_HEADROOM_DIVISOR: u64 = 5; // One fifth of the adapter allowance.
+const AUTO_MAX_HEADROOM_DIVISOR: u64 = 2; // Keep at least half for the viewport.
 /// Evict down to this share to give a pressured card breathing room.
 const LOW: f64 = 0.70;
 /// Without a viewport byte count, returns use this more conservative ceiling.
@@ -382,7 +388,8 @@ pub struct MemoryWatch {
     pub(crate) restoring: BTreeSet<u64>,
     parked_pending: bool,
     wire_pending: bool,
-    cap_gb: u32,
+    cap_gb: Option<u32>,
+    pub(crate) auto_limit_bytes: Option<u64>,
     asked: Option<Instant>,
     /// Items not built yet come in over frames.
     pub fill: Fill,
@@ -458,7 +465,8 @@ impl Default for MemoryWatch {
             restoring: Default::default(),
             parked_pending: false,
             wire_pending: false,
-            cap_gb: 0,
+            cap_gb: None,
+            auto_limit_bytes: None,
             asked: None,
             fill: Fill::default(),
             calm: if cfg!(test) { Duration::ZERO } else { CALM },
@@ -551,7 +559,7 @@ impl MemoryWatch {
         // fluctuating budget alone, bypass backoff only for a material gain.
         let raised = self.last.is_some_and(|s| {
             sample.budget > s.budget
-                && (sample.budget == u64::from(self.cap_gb) << 30
+                && (manual_cap(self.cap_gb) == Some(sample.budget)
                     || sample.budget - s.budget > s.budget / 10)
         });
         if raised && render == RenderBudget::Idle {
@@ -1140,7 +1148,7 @@ impl MemoryWatch {
         }
     }
 
-    fn due(&mut self, cap_gb: u32) -> bool {
+    fn due(&mut self, cap_gb: Option<u32>) -> bool {
         let now = Instant::now();
         if cap_gb == self.cap_gb
             && self
@@ -1190,9 +1198,47 @@ fn over_low(s: Sample) -> bool {
     s.budget > 0 && s.used as f64 > LOW * s.budget as f64
 }
 
+/// A driver sample and the capacity used to calculate Auto headroom.
+#[derive(Clone, Copy, Debug)]
+struct Reading {
+    sample: Sample,
+    capacity: Option<u64>,
+}
+
+impl Reading {
+    fn auto_limit(self) -> Option<u64> {
+        let capacity = self.capacity.filter(|&bytes| bytes > 0)?;
+        let headroom = AUTO_MIN_HEADROOM
+            .max(capacity / AUTO_HEADROOM_DIVISOR)
+            .min(capacity / AUTO_MAX_HEADROOM_DIVISOR);
+        Some((capacity - headroom).min(self.sample.budget))
+    }
+
+    fn limited(self, gb: Option<u32>, env: Option<u64>) -> Sample {
+        let cap = match gb {
+            None => self.auto_limit(),
+            Some(_) => manual_cap(gb),
+        };
+        Sample {
+            budget: env
+                .into_iter()
+                .chain(cap)
+                .fold(self.sample.budget, u64::min),
+            ..self.sample
+        }
+    }
+
+    fn effective(self, gb: Option<u32>) -> Sample {
+        self.limited(
+            gb,
+            pretend_budget(std::env::var(BUDGET_ENV).ok().as_deref()),
+        )
+    }
+}
+
 /// The card's memory use and budget, where the platform says.
 #[cfg(target_os = "macos")]
-pub fn sample(state: &egui_wgpu::RenderState) -> Option<Sample> {
+fn read_card(state: &egui_wgpu::RenderState) -> Option<Reading> {
     use egui_wgpu::wgpu::hal::api::Metal;
     let device = &state.device;
     // SAFETY: `as_hal` lends the Metal device wgpu owns for this call only.
@@ -1200,10 +1246,21 @@ pub fn sample(state: &egui_wgpu::RenderState) -> Option<Sample> {
     // and change no state, so wgpu's own use of the device is unaffected.
     let hal = unsafe { device.as_hal::<Metal>() }?;
     let raw = hal.raw_device().lock();
-    Some(Sample {
-        used: raw.current_allocated_size(),
-        budget: raw.recommended_max_working_set_size(),
+    let budget = raw.recommended_max_working_set_size();
+    Some(Reading {
+        sample: Sample {
+            used: raw.current_allocated_size(),
+            budget,
+        },
+        // On unified memory this is the GPU allowance, independent of total RAM.
+        capacity: Some(budget),
     })
+}
+
+/// Raw driver counters for the test and performance probes.
+#[cfg(test)]
+pub fn sample(state: &egui_wgpu::RenderState) -> Option<Sample> {
+    read_card(state).map(|reading| reading.sample)
 }
 
 /// Half the computer's memory (read once); no limit when unknown.
@@ -1233,7 +1290,7 @@ pub fn list_budget() -> u64 {
 /// computer's memory, and each frame took minutes (a 47-million-triangle
 /// scene, about 20 GB, on a 12 GB card; 2026-12-04).
 #[cfg(not(target_os = "macos"))]
-pub fn sample(state: &egui_wgpu::RenderState) -> Option<Sample> {
+fn read_card(state: &egui_wgpu::RenderState) -> Option<Reading> {
     // Drawing through DirectX 12 instead (huge-scene B5): Windows asks
     // DXGI. Without a reading, a scene bigger than the card was never
     // boxed there either.
@@ -1247,10 +1304,10 @@ pub fn sample(state: &egui_wgpu::RenderState) -> Option<Sample> {
     }
 }
 
-/// The reading through Vulkan (`sample`); `None` when wgpu draws with
+/// The reading through Vulkan (`read_card`); `None` when wgpu draws with
 /// another backend or the driver lacks the budget extension.
 #[cfg(not(target_os = "macos"))]
-fn vulkan_sample(state: &egui_wgpu::RenderState) -> Option<Sample> {
+fn vulkan_sample(state: &egui_wgpu::RenderState) -> Option<Reading> {
     use ash::vk;
     use egui_wgpu::wgpu::hal::api::Vulkan;
     let device = &state.device;
@@ -1295,7 +1352,20 @@ fn vulkan_sample(state: &egui_wgpu::RenderState) -> Option<Sample> {
     // the processor draws from the computer's memory whatever its pools
     // are called (some name a small one "the card's").
     let own = state.adapter.get_info().device_type == egui_wgpu::wgpu::DeviceType::DiscreteGpu;
-    card_sample(&heaps, own)
+    let sample = card_sample(&heaps, own)?;
+    let capacity = if own {
+        memory.memory_heaps[..memory.memory_heap_count as usize]
+            .iter()
+            .filter(|heap| heap.flags.contains(vk::MemoryHeapFlags::DEVICE_LOCAL))
+            .map(|heap| heap.size)
+            .sum()
+    } else {
+        sample.budget
+    };
+    Some(Reading {
+        sample,
+        capacity: Some(capacity),
+    })
 }
 
 /// The reading through DXGI when wgpu draws with DirectX 12: the adapter
@@ -1304,7 +1374,7 @@ fn vulkan_sample(state: &egui_wgpu::RenderState) -> Option<Sample> {
 /// card's) and non-local memory (the computer's, lent to it). Held to the
 /// same rule as Vulkan's pools (`card_sample`).
 #[cfg(target_os = "windows")]
-fn dx12_sample(state: &egui_wgpu::RenderState) -> Option<Sample> {
+fn dx12_sample(state: &egui_wgpu::RenderState) -> Option<Reading> {
     use egui_wgpu::wgpu::hal::api::Dx12;
     use windows::Win32::Graphics::Dxgi::{
         DXGI_MEMORY_SEGMENT_GROUP_LOCAL, DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL,
@@ -1329,7 +1399,17 @@ fn dx12_sample(state: &egui_wgpu::RenderState) -> Option<Sample> {
     })
     .collect();
     let own = state.adapter.get_info().device_type == egui_wgpu::wgpu::DeviceType::DiscreteGpu;
-    card_sample(&heaps, own)
+    let sample = card_sample(&heaps, own)?;
+    let capacity = if own {
+        // SAFETY: `adapter` is the live DXGI adapter borrowed from wgpu.
+        // GetDesc1 only reads its description.
+        unsafe { adapter.GetDesc1() }
+            .ok()
+            .map(|desc| desc.DedicatedVideoMemory as u64)
+    } else {
+        Some(sample.budget)
+    };
+    Some(Reading { sample, capacity })
 }
 
 /// One of the driver's memory pools, as `VK_EXT_memory_budget` (or DXGI)
@@ -1367,12 +1447,17 @@ fn pretend_budget(value: Option<&str>) -> Option<u64> {
     (megabytes > 0).then(|| megabytes.saturating_mul(1 << 20))
 }
 
+fn manual_cap(gb: Option<u32>) -> Option<u64> {
+    gb.filter(|&gb| gb > 0).map(|gb| u64::from(gb) * GIB)
+}
+
+#[cfg(test)]
 fn capped(sample: Sample, env: Option<u64>, gb: u32) -> Sample {
-    let cap = (gb > 0).then(|| u64::from(gb) << 30);
-    Sample {
-        budget: env.into_iter().chain(cap).fold(sample.budget, u64::min),
-        ..sample
+    Reading {
+        sample,
+        capacity: None,
     }
+    .limited(Some(gb), env)
 }
 
 impl Operandi {
@@ -1399,17 +1484,15 @@ impl Operandi {
             return;
         }
         let backend = format!("{:?}", gpu.state.adapter.get_info().backend);
-        let Some(sample) = sample(&gpu.state) else {
+        let reading = read_card(&gpu.state);
+        self.gpu_memory.auto_limit_bytes = reading.and_then(Reading::auto_limit);
+        let Some(reading) = reading else {
             if let Some(line) = self.gpu_memory.log_line(None, &backend) {
                 crate::log_ring::log_line!("{line}");
             }
             return;
         };
-        let sample = capped(
-            sample,
-            pretend_budget(std::env::var(BUDGET_ENV).ok().as_deref()),
-            self.viewport_preferences.limit_card_memory_gb,
-        );
+        let sample = reading.effective(self.viewport_preferences.limit_card_memory_gb);
         let limited_wire = self.resident_cache.budget_limits_wire();
         self.resident_cache.set_card_budget(sample.budget);
         if self.gpu_memory.stand_ins.is_empty() {
@@ -1608,13 +1691,57 @@ mod tests {
             "B5 {:?} on {:?}: {:?}",
             info.backend,
             info.name,
-            super::sample(&state)
+            super::read_card(&state)
         );
     }
 
     use super::*;
 
     const GB: u64 = 1 << 30;
+
+    fn reading_with_capacity(capacity: Option<u64>, budget: u64) -> Reading {
+        Reading {
+            sample: Sample { used: GB, budget },
+            capacity,
+        }
+    }
+
+    #[test]
+    fn auto_reserves_headroom_and_respects_the_driver_budget() {
+        for (capacity, budget, expected) in [
+            (4 * GB, 4 * GB, 5 * GB / 2),
+            (20 * GB, 19 * GB, 16 * GB),
+            (20 * GB, 12 * GB, 12 * GB),
+            // A very small card keeps half its allowance for the viewport.
+            (GB, GB, GB / 2),
+            // Metal uses the recommended working set for both inputs.
+            (10 * GB, 10 * GB, 8 * GB),
+        ] {
+            let reading = reading_with_capacity(Some(capacity), budget);
+            assert_eq!(reading.auto_limit(), Some(expected));
+            assert_eq!(
+                reading.limited(None, None),
+                Sample {
+                    used: GB,
+                    budget: expected
+                }
+            );
+        }
+    }
+
+    #[test]
+    fn auto_without_capacity_falls_back_to_the_driver_budget() {
+        for capacity in [None, Some(0)] {
+            let reading = reading_with_capacity(capacity, 12 * GB);
+            assert_eq!(reading.auto_limit(), None);
+            assert_eq!(reading.limited(None, None), reading.sample);
+            assert_eq!(reading.limited(None, Some(4 * GB)).budget, 4 * GB);
+        }
+        let reading = reading_with_capacity(Some(12 * GB), 12 * GB);
+        assert_eq!(reading.limited(Some(0), None), reading.sample);
+        assert_eq!(reading.limited(Some(8), None).budget, 8 * GB);
+        assert_eq!(reading.limited(None, Some(4 * GB)).budget, 4 * GB);
+    }
 
     fn none() -> BTreeSet<u64> {
         BTreeSet::new()
