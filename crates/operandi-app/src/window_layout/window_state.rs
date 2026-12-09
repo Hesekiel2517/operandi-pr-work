@@ -292,6 +292,11 @@ pub fn reopen_place(
 /// The screens' usable areas (menu bar, Dock and taskbar left out) in the
 /// points the window position uses, or `None` where they can't be listed.
 pub fn screens(pixels_per_point: f32) -> Option<Vec<Rect>> {
+    // Tests never ask the machine: a CI runner's one virtual monitor would
+    // clamp the windows the layout tests place (they list no screens).
+    if cfg!(test) {
+        return None;
+    }
     let screens = platform::screens(pixels_per_point)?;
     (!screens.is_empty()).then_some(screens)
 }
