@@ -61,13 +61,13 @@ impl Visibility {
         keep: &std::collections::BTreeSet<u64>,
         views: &[View<'_>],
         boxed: &std::collections::BTreeSet<u64>,
-    ) -> bool {
+    ) -> Option<u64> {
         self.history.retain(|id, _| scene.item(*id).is_some());
         if views.is_empty() {
             self.clear();
-            return false;
+            return None;
         }
-        let mut promoted = false;
+        let mut promoted = None;
         for &(id, triangles, _) in items {
             if triangles == 0 || keep.contains(&id) {
                 continue;
@@ -80,9 +80,14 @@ impl Visibility {
                     views.iter().map(|view| view.classify(bounds, matrix)).max()
                 })
                 .unwrap_or(Class::Visible);
-            promoted |= self.observe(id, class) && boxed.contains(&id);
+            if self.observe(id, class) && boxed.contains(&id) {
+                // One trade per reading. Prefer the most visible newly exposed
+                // part, then the lighter one when several enter view together.
+                let rank = (class, std::cmp::Reverse(triangles), std::cmp::Reverse(id));
+                promoted = promoted.max(Some(rank));
+            }
         }
-        promoted
+        promoted.map(|(_, _, id)| id.0)
     }
 }
 

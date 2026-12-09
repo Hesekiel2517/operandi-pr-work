@@ -473,6 +473,7 @@ impl Operandi {
         if self.render.busy() {
             return;
         }
+        self.log_render_card("before final render");
         self.render.open = true;
         // RP-Q9: never two Cycles renders flat out; the Preview waits.
         self.hold_preview_for_final();
@@ -1069,13 +1070,14 @@ impl Operandi {
             c.cancel();
         }
         self.render.open = false;
+        self.log_render_card("result window closed");
         self.render.drag_from = None;
         self.save_render_window();
     }
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::tests::{box_app, draw};
 
@@ -1116,7 +1118,7 @@ mod tests {
         })
     }
 
-    fn app(name: &str) -> (Operandi, egui::Context, PathBuf) {
+    pub(crate) fn app(name: &str) -> (Operandi, egui::Context, PathBuf) {
         let folder =
             std::env::temp_dir().join(format!("operandi-render-ui-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&folder);
@@ -1130,7 +1132,7 @@ mod tests {
         (a, ctx, folder)
     }
 
-    fn wait(a: &mut Operandi, ctx: &egui::Context) {
+    pub(crate) fn wait(a: &mut Operandi, ctx: &egui::Context) {
         // Generous: writing the cache's EXR files is slow in debug builds.
         for _ in 0..12_000 {
             if !a.render.busy() {

@@ -230,6 +230,7 @@ fn inside_out_eviction_and_orbit_return_on_a_full_card() {
         assert_eq!(w.stand_ins, expected.into_iter().collect());
     }
     w.stand_ins = BTreeSet::from([4]);
+    w.prioritize_promoted(4); // the orbit promoted item 4
     w.own = Some(70);
     let reading = Sample {
         used: 83,
@@ -247,6 +248,14 @@ fn inside_out_eviction_and_orbit_return_on_a_full_card() {
         .map(|i| i.1)
         .sum();
     w.own = Some(held);
+    // The same heap reading can persist even after the donor list is gone.
+    // Further observations must wait for the original trade to pay for itself.
+    let after_trade = w.stand_ins.clone();
+    for _ in 0..20 {
+        w.prioritize_promoted(4);
+        w.plan(reading, &items, &keep);
+        assert_eq!(w.stand_ins, after_trade);
+    }
     w.plan(
         Sample {
             used: held + 13,
@@ -622,4 +631,18 @@ fn freeze_return_on_eight_and_twelve_gib_cards_settles_without_reboxing() {
             EVERY * complete.unwrap()
         );
     }
+}
+
+#[test]
+fn pending_uploads_can_wait_without_evicting_a_resident_mesh() {
+    let mut watch = MemoryWatch::default();
+    let items = [(1, 4_000_000, true), (2, 1_000_000, false)];
+    watch.own = Some(512 << 20);
+    watch.visibility.observe(1, Class::Outside);
+    let reading = Sample {
+        used: 5 * GB / 2,
+        budget: 3 * GB,
+    };
+    watch.plan(reading, &items, &BTreeSet::new());
+    assert_eq!(watch.stand_ins, BTreeSet::from([2]));
 }

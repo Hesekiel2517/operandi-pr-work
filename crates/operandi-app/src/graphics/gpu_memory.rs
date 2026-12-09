@@ -296,9 +296,21 @@ struct Admission {
     estimated: f64,
 }
 
+#[derive(Default)]
+enum PrioritySwap {
+    #[default]
+    Idle,
+    Requested(u64),
+    WaitingFor(u64),
+}
+
 /// Which items are stand-ins, and the last reading.
 pub struct MemoryWatch {
+    /// One visibility promotion may trade already drawn meshes for a newly
+    /// visible one. An unchanged view never spends the same headroom twice.
+    priority_swap: PrioritySwap,
     pub(crate) frozen: bool,
+    last_probe: Option<Instant>,
     returning_after_render: bool,
     // Content stamps only: retaining meshes here would pin old scene data.
     before_render: FxHashMap<u64, u64>,
@@ -384,7 +396,9 @@ struct Logged {
 impl Default for MemoryWatch {
     fn default() -> Self {
         Self {
+            priority_swap: PrioritySwap::Idle,
             frozen: false,
+            last_probe: None,
             returning_after_render: false,
             before_render: Default::default(),
             edited_during_render: Default::default(),
@@ -566,8 +580,10 @@ impl MemoryWatch {
                 .map(|&(id, t, _)| self.planned_bytes(id, t, false, prices))
                 .sum()
         };
-        let used = used + pending_bytes;
-        let over = used > HIGH * budget && per > 0.;
+        let projected = used + pending_bytes;
+        let pressure = used > HIGH * budget;
+        let defer_uploads = pending_bytes > 0. && projected > HIGH * budget;
+        let limit_meshes = (pressure || defer_uploads) && per > 0.;
         // A fully resident scene can exceed the limit solely because the driver
         // lowered its budget (for example when a renderer takes the card).
         // Confirm that shortfall at the next reading before releasing buffers.
@@ -575,17 +591,17 @@ impl MemoryWatch {
             && self.strained_at.is_none()
             && previous
                 .is_some_and(|old| budget < old.budget as f64 && used <= HIGH * old.budget as f64);
-        if over && self.settling(used > budget && !first_dip, now) {
+        if limit_meshes && self.settling(projected > budget && !first_dip, now) {
             return;
         }
-        if !over {
+        if !limit_meshes {
             self.strained_at = None;
             self.letting_go = false;
         }
-        if over && std::mem::take(&mut self.letting_go) {
+        if pressure && std::mem::take(&mut self.letting_go) {
             return;
         }
-        if over {
+        if limit_meshes {
             self.evict(items, keep, sample, prices, protect_render, now);
         } else if !protect_render
             && !self.stand_ins.is_empty()
@@ -615,7 +631,7 @@ impl MemoryWatch {
             // forward and debit the mesh bytes we already know are held.
             let accounted = self.admission_usage(sample, now);
             let room = ceiling * budget - accounted as f64 - pending_bytes;
-            if self.own.is_some() || used < LOW * budget {
+            if self.own.is_some() || projected < LOW * budget {
                 prices.returning = self.return_price(per, trusted);
                 self.bring_back(items, keep, prices, room, accounted, now);
             }
@@ -700,6 +716,11 @@ impl MemoryWatch {
         if protect_render || external_pressure {
             candidates.retain(|i| self.visibility.hidden_in_all_views(i.0));
         }
+        // Forecasts reserve space by postponing uploads. Only the driver
+        // reading printed as "used" can evict already resident geometry.
+        if sample.used as f64 <= HIGH * sample.budget as f64 {
+            candidates.retain(|i| !i.2);
+        }
         candidates.sort_unstable_by_key(|&(id, t, _, bytes)| {
             (
                 self.visibility.class(id),
@@ -781,6 +802,21 @@ impl MemoryWatch {
         }
     }
 
+    fn prioritize_promoted(&mut self, promoted: u64) {
+        if let PrioritySwap::WaitingFor(id) = self.priority_swap
+            && self.stand_ins.contains(&id)
+            && self.return_class(id) >= self.return_class(promoted)
+        {
+            return;
+        }
+        self.priority_swap = PrioritySwap::Requested(promoted);
+        // Orbit can skip the ordinary wait. Keep the post-render settle and
+        // any backoff earned by a failed return.
+        if !self.returning_after_render && self.calm <= CALM {
+            self.boxed_at = None;
+        }
+    }
+
     fn bring_back(
         &mut self,
         items: &[(u64, u64, bool)],
@@ -799,17 +835,28 @@ impl MemoryWatch {
         waiting.sort_unstable_by_key(|&(id, t, _)| (Reverse(self.return_class(id)), t, id));
         // Reserve room for the highest priority class before filling spare
         // bytes with less visible parts. Recheck the driver after releasing.
-        if let Some(first) = waiting.first() {
-            let class = self.return_class(first.0);
-            let cheapest = waiting
-                .iter()
-                .take_while(|i| self.return_class(i.0) == class)
-                .map(|i| self.return_bytes(i.0, i.1, prices.returning))
-                .fold(f64::INFINITY, f64::min);
-            if cheapest > room
-                && self.make_room_for(items, keep, class, prices.built, cheapest - room)
-            {
-                return;
+        if let PrioritySwap::WaitingFor(id) = self.priority_swap
+            && !self.stand_ins.contains(&id)
+        {
+            self.priority_swap = PrioritySwap::Idle;
+        }
+        if let PrioritySwap::Requested(id) = self.priority_swap {
+            self.priority_swap = PrioritySwap::Idle;
+            if let Some(&(_, triangles, _)) = waiting.iter().find(|i| i.0 == id) {
+                let bytes = self.return_bytes(id, triangles, prices.returning);
+                if bytes > room
+                    && self.make_room_for(
+                        items,
+                        keep,
+                        self.return_class(id),
+                        prices.built,
+                        bytes - room,
+                    )
+                {
+                    self.priority_swap = PrioritySwap::WaitingFor(id);
+                    self.boxed_at = Some(now);
+                    return;
+                }
             }
         }
         // Back off both time and batch size after a recent return was reboxed.
@@ -1306,14 +1353,12 @@ impl Operandi {
                 // during the still. Edited items already bypass the queue.
                 return;
             }
-            if watch
-                .visibility
-                .sample(scene, &items, &keep, &views, &watch.stand_ins)
-                && watch.calm <= CALM
+            if let Some(promoted) =
+                watch
+                    .visibility
+                    .sample(scene, &items, &keep, &views, &watch.stand_ins)
             {
-                // Orbit priority can skip the ordinary wait, but a recent
-                // failed return must still observe its longer backoff.
-                watch.boxed_at = None;
+                watch.prioritize_promoted(promoted);
             }
         } else {
             watch.visibility.clear();

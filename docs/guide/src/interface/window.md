@@ -331,7 +331,9 @@ undo those edits. The render uses the scene and camera it started with.
 
 When the render finishes, fails or is cancelled, the mesh you’re editing and
 the parts visible from the current views have priority. The rest fill in as
-memory becomes available. Preview, CPU renders and renders on another card
+memory becomes available. You can leave the result window open. After a
+freeze, the viewport waits for the card reading to settle and leaves room
+for upload buffers as it brings meshes back. Preview, CPU renders and renders on another card
 keep the viewport live.
 
 To try a smaller card, set **Limit Card Memory** in the same preferences to a
