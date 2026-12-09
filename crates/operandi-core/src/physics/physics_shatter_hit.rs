@@ -49,7 +49,9 @@ impl Editor {
         let hardest = hits.iter().map(|h| h.1).fold(0.0, f64::max);
         let (frame, _, at) = hits
             .into_iter()
-            .filter(|h| h.1 > 0.0 && h.1 >= hardest * HIT_SHARE)
+            // A first touch can report no impulse yet (the contact's force
+            // comes a step later); with nothing harder, it is the hit.
+            .filter(|h| (h.1 > 0.0 || hardest == 0.0) && h.1 >= hardest * HIT_SHARE)
             .min_by(|a, b| a.0.cmp(&b.0).then(b.1.total_cmp(&a.1)))
             .ok_or(
                 "Nothing hits the mesh in the simulated frames: give impact:[x, y, z] instead",

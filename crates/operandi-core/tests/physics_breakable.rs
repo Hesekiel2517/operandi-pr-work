@@ -82,7 +82,7 @@ fn a_break_force_it_never_reaches_keeps_it_whole() {
     let (mut e, cube) = dropped(1.0e9);
     ok(&mut e, "operandi.physics.simulate frame:90");
     let (points, size) = shown_at(&mut e, cube, 90);
-    assert!(points > 8, "it still shows its pieces");
+    assert_eq!(points, 8, "it still shows as the whole mesh");
     assert!(
         (size - DVec3::ONE).abs().max_element() < 0.05,
         "the pieces stay together as the cube: {size}"
@@ -139,4 +139,58 @@ fn a_kinematic_body_doesnt_break() {
         problems.iter().any(|p| p.contains("Dynamic")),
         "{problems:?}"
     );
+}
+
+#[test]
+fn it_flies_whole_until_it_hits() {
+    let (mut e, cube) = dropped(500.0);
+    ok(&mut e, "operandi.physics.simulate frame:40");
+    for frame in [1, 5, 10, 15] {
+        let (points, size) = shown_at(&mut e, cube, frame);
+        assert_eq!(points, 8, "frame {frame}: the cube itself, not its pieces");
+        assert!((size - DVec3::ONE).abs().max_element() < 1e-6, "{size}");
+    }
+    let (points, _) = shown_at(&mut e, cube, 40);
+    assert!(points > 8, "broken after the hit");
+}
+
+#[test]
+fn the_small_pieces_are_where_it_lands() {
+    // A cube tipped onto one corner lands on that corner.
+    let (mut e, cube) = dropped(500.0);
+    e.scene.item_mut(cube).unwrap().transform.rotation = dvec3(0.6, 0.0, 0.785);
+    ok(&mut e, "operandi.physics.simulate frame:10");
+    shown_at(&mut e, cube, 10);
+    let lowest = {
+        let world = e.scene.world_matrix(cube).unwrap();
+        let item = e.scene.item(cube).unwrap();
+        item.mesh
+            .vertices
+            .iter()
+            .map(|p| world.transform_point3(*p))
+            .min_by(|a, b| a.y.total_cmp(&b.y))
+            .unwrap()
+    };
+    let broken = e.scene.breakable_pieces.get(cube).expect("cut").clone();
+    // Each piece's size and how far its middle is from the corner it lands on.
+    let mut pieces: Vec<(f64, f64)> = broken
+        .pieces
+        .iter()
+        .zip(&broken.middles)
+        .map(|((_, range), middle)| {
+            let points = &broken.mesh.vertices[range.clone()];
+            let (lo, hi) = points
+                .iter()
+                .fold((DVec3::INFINITY, DVec3::NEG_INFINITY), |(lo, hi), p| {
+                    (lo.min(*p), hi.max(*p))
+                });
+            (middle.distance(lowest), (hi - lo).length())
+        })
+        .collect();
+    pieces.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mean = |s: &[(f64, f64)]| s.iter().map(|p| p.1).sum::<f64>() / s.len() as f64;
+    let third = (pieces.len() / 3).max(1);
+    let near = mean(&pieces[..third]);
+    let far = mean(&pieces[pieces.len() - third..]);
+    assert!(near < far * 0.8, "small near the hit: {near} vs {far}");
 }

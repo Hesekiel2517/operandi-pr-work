@@ -108,9 +108,9 @@ pub fn build_setup(scene: &Scene, solver_id: u64) -> Result<Option<SolverSetup>>
         }
         if body.breaks {
             // A whole mesh that breaks where it is hit (stage 8d).
-            if let Err(e) =
-                crate::physics::physics_breakable::add_breakable(&start, item, body, &mut out)
-            {
+            if let Err(e) = crate::physics::physics_breakable::add_breakable(
+                &start, scene, item, body, &mut out,
+            ) {
                 out.problems.push(format!("{}: {e}", item.name));
             }
             continue;

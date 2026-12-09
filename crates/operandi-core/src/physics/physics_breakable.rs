@@ -23,6 +23,8 @@ use std::collections::BTreeMap;
 use std::ops::Range;
 use std::sync::Arc;
 
+use glam::{DMat4, DVec3};
+
 use crate::{Mesh, Scene};
 
 #[cfg(feature = "physics")]
@@ -53,6 +55,34 @@ pub struct Breakable {
     pub mesh: Mesh,
     /// Per piece, its body id and its points' range in `mesh`.
     pub pieces: Vec<(u64, Range<usize>)>,
+    /// Per piece, its middle at the start frame (world; the solver starts
+    /// it there unturned).
+    pub middles: Vec<DVec3>,
+    /// The item's world placement at the start frame.
+    pub start_world: DMat4,
+}
+
+/// Pieces this close (metres, and in the turn's quaternion) to where the
+/// first piece carries them are still together.
+const TOGETHER: f64 = 1.0e-4;
+
+impl Breakable {
+    /// While no bond has broken, how the whole mesh moved since the start
+    /// frame (world); `None` once its pieces have parted or one isn't shown.
+    fn moved_whole(&self, poses: &crate::physics_items::PhysicsPoses) -> Option<DMat4> {
+        let first = poses.get(self.pieces.first()?.0)?;
+        let moved = first * DMat4::from_translation(-*self.middles.first()?);
+        let (_, turn, _) = moved.to_scale_rotation_translation();
+        for ((piece, _), middle) in self.pieces.iter().zip(&self.middles) {
+            let at = poses.get(*piece)?;
+            let (_, t, p) = at.to_scale_rotation_translation();
+            let expected = moved.transform_point3(*middle);
+            if p.distance(expected) > TOGETHER || t.dot(turn).abs() < 1.0 - TOGETHER {
+                return None;
+            }
+        }
+        Some(moved)
+    }
 }
 
 /// Each breaking item's pieces, by item (`Scene::breakable_pieces`).
@@ -88,8 +118,9 @@ impl std::fmt::Debug for BreakablePieces {
     }
 }
 
-/// The scene with every breaking item drawn as its simulated pieces;
-/// `None` when no piece is simulated at this frame (`meshops/evaluate.rs`).
+/// The scene with every breaking item drawn as its simulated pieces, or
+/// as the whole mesh carried along while no bond has broken; `None` when
+/// no piece is simulated at this frame (`meshops/evaluate.rs`).
 pub fn with_breakables(scene: &Scene) -> Option<Scene> {
     if scene.breakable_pieces.is_empty() || scene.physics_poses.is_empty() {
         return None;
@@ -106,6 +137,19 @@ pub fn with_breakables(scene: &Scene) -> Option<Scene> {
             continue;
         };
         let into_item = world.inverse();
+        if let Some(moved) = broken.moved_whole(&scene.physics_poses) {
+            // Still whole: the mesh itself, smooth across the cuts.
+            let to_item = into_item * moved * broken.start_world;
+            let s = out.get_or_insert_with(|| scene.clone());
+            if let Some(item) = s.items.iter_mut().find(|i| i.id == id) {
+                let mut mesh = (*item.mesh).clone();
+                for p in &mut mesh.vertices {
+                    *p = to_item.transform_point3(*p);
+                }
+                item.mesh = mesh.into();
+            }
+            continue;
+        }
         let mut mesh = broken.mesh.clone();
         for (piece, range) in &broken.pieces {
             let Some(at) = scene.physics_poses.get(*piece) else {
@@ -133,14 +177,16 @@ mod with_solver {
     use operandi_physics as op;
 
     use super::{BOND_BASE, Breakable, PIECE_BITS, piece_id};
-    use crate::physics::physics_shatter::{ShatterOptions, piece_mesh, shatter_mesh};
+    use crate::physics::physics_shatter::{
+        ShatterOptions, ShatterPattern, piece_mesh, shatter_mesh,
+    };
     use crate::physics_adapter::{SolverSetup, pose, push_body, shape_from_points};
     use crate::physics_items::{BodyRole, ColliderChoice, PhysicsBody};
-    use crate::{Item, Mesh, Result, Scene};
+    use crate::{Editor, Item, Mesh, Result, Scene};
 
     /// The highest item id whose pieces get ids.
     const MAX_ITEM: u64 = (1 << (60 - PIECE_BITS)) - 1;
-    /// Broken meshes kept in the memo; the oldest go first.
+    /// Broken meshes and hits kept in the memos; the oldest go first.
     const MEMO_SIZE: usize = 16;
 
     fn bond_id(item: u64, k: usize) -> u64 {
@@ -157,9 +203,11 @@ mod with_solver {
     }
 
     /// Adds the pieces of breaking item `item` (a Dynamic mesh body) and the
-    /// bonds between them. `scene` is the scene at the solver's start frame.
+    /// bonds between them. `scene` is the scene at the solver's start
+    /// frame, `document` the scene itself (simulated whole for the hit).
     pub(crate) fn add_breakable(
         scene: &Scene,
+        document: &Scene,
         item: &Item,
         body: &PhysicsBody,
         out: &mut SolverSetup,
@@ -174,7 +222,8 @@ mod with_solver {
             return Err("its id is too large to break it into pieces".into());
         }
         let world = scene.world_matrix(item.id)?;
-        let cut = cut_of(item, world, body)?;
+        let hit = hit_of(document, item.id);
+        let cut = cut_of(item, world, body, hit)?;
         let mut ids = Vec::with_capacity(cut.middles.len());
         for (k, (middle, hull)) in cut.middles.iter().zip(&cut.hulls).enumerate() {
             let (shape, offset) =
@@ -204,9 +253,14 @@ mod with_solver {
 
     /// The cut of `item`'s mesh at `world` for `body`'s settings, from the
     /// memo when it was cut the same way before.
-    fn cut_of(item: &Item, world: DMat4, body: &PhysicsBody) -> Result<Arc<Cut>> {
+    fn cut_of(
+        item: &Item,
+        world: DMat4,
+        body: &PhysicsBody,
+        hit: Option<DVec3>,
+    ) -> Result<Arc<Cut>> {
         static MEMO: Mutex<Vec<(u64, Arc<Cut>)>> = Mutex::new(Vec::new());
-        let key = key_of(&item.mesh, world, body);
+        let key = key_of(item, world, body, hit);
         if let Some((_, cut)) = MEMO
             .lock()
             .ok()
@@ -217,6 +271,15 @@ mod with_solver {
         let options = ShatterOptions {
             pieces: body.break_pieces,
             seed: body.break_seed,
+            // Small pieces where it is hit, large ones away from it.
+            pattern: if hit.is_some() {
+                ShatterPattern::Impact
+            } else {
+                ShatterPattern::Uniform
+            },
+            impact: hit,
+            // Squared: smaller pieces near the hit without slivers there.
+            crowding: 2,
             ..ShatterOptions::default()
         };
         let shattered = shatter_mesh(&item.mesh, world, &options)?;
@@ -238,12 +301,14 @@ mod with_solver {
             pieces.push((piece_id(item.id, k), from..shown.vertices.len()));
         }
         let cut = Arc::new(Cut {
-            middles,
+            middles: middles.clone(),
             hulls,
             bonds: shattered.bonds,
             shown: Arc::new(Breakable {
                 mesh: shown,
                 pieces,
+                middles,
+                start_world: world,
             }),
         });
         if let Ok(mut memo) = MEMO.lock() {
@@ -255,10 +320,54 @@ mod with_solver {
         Ok(cut)
     }
 
-    /// What a cut depends on, hashed: the item (its pieces' ids), the mesh,
-    /// where it is and the break settings.
-    fn key_of(mesh: &Mesh, world: DMat4, body: &PhysicsBody) -> u64 {
+    /// Where item `item` is first hit hard (world, where it is in
+    /// `scene`, the document):
+    /// a scratch copy of the scene with every mesh whole is simulated
+    /// (Shatter's `impact:hit`, physics_shatter_hit.rs). Memoised by that
+    /// copy's setup, so it is simulated again only when what moves or hits
+    /// the mesh changes; `None` when nothing hits it.
+    fn hit_of(scene: &Scene, item: u64) -> Option<DVec3> {
+        static MEMO: Mutex<Vec<(u64, Option<DVec3>)>> = Mutex::new(Vec::new());
+        let mut whole = scene.clone();
+        whole.physics_poses = Default::default();
+        for i in &mut whole.items {
+            if let Some(b) = i.physics_body_mut() {
+                b.breaks = false;
+            }
+        }
+        let solver = whole.solver_of(whole.item(item)?)?;
+        let setup = crate::physics_adapter::build_setup(&whole, solver).ok()??;
         let mut h = std::collections::hash_map::DefaultHasher::new();
+        (item, setup.setup.setup_hash()).hash(&mut h);
+        let key = h.finish();
+        if let Some((_, hit)) = MEMO
+            .lock()
+            .ok()
+            .and_then(|m| m.iter().find(|(k, _)| *k == key).cloned())
+        {
+            return hit;
+        }
+        let probe = Editor {
+            scene: whole,
+            ..Editor::default()
+        };
+        let hit = probe.physics_shatter_hit(item).ok();
+        if let Ok(mut memo) = MEMO.lock() {
+            if memo.len() >= MEMO_SIZE {
+                memo.remove(0);
+            }
+            memo.push((key, hit));
+        }
+        hit
+    }
+
+    /// What a cut depends on, hashed: the item (its pieces' ids), the mesh,
+    /// where it is, the break settings and the hit.
+    fn key_of(item: &Item, world: DMat4, body: &PhysicsBody, hit: Option<DVec3>) -> u64 {
+        let mesh = &item.mesh;
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        item.id.hash(&mut h);
+        hit.map(|p| p.to_array().map(f64::to_bits)).hash(&mut h);
         for p in &mesh.vertices {
             p.to_array().map(f64::to_bits).hash(&mut h);
         }

@@ -43,7 +43,7 @@ The hit is found once, when you shatter. If you change what strikes the mesh lat
 
 ## Break on impact, without Shatter
 
-You don't have to shatter a mesh before simulating it. Turn on **Breaks on Impact** in a dynamic mesh body's Physics tab (or run `operandi.physics.set attr:breaks value:on`), and the mesh flies whole until it hits something hard enough. Then it breaks into pieces where the hit lands, and the rest stays together. Nothing is added to your scene: the mesh shows as its pieces while the simulation plays, and as itself at the start frame.
+You don't have to shatter a mesh before simulating it. Turn on **Breaks on Impact** in a dynamic mesh body's Physics tab (or run `operandi.physics.set attr:breaks value:on`), and the mesh flies whole until it hits something hard enough. Then it breaks where the hit lands: small pieces there, larger ones further away, and the rest stays together. Operandi finds where the mesh is first hit by simulating your scene once with the mesh whole, and cuts the pieces around that spot; when you change what hits it, the cut moves along. Nothing is added to your scene: the mesh shows as its pieces while the simulation plays, and as itself at the start frame.
 
 - **Break Pieces** (2 to 500, default 20): how many pieces the mesh is cut into.
 - **Break Force** (default 500 N): how hard a hit at a seam, beyond the body's own weight, has to be to break it there.

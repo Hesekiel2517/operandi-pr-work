@@ -84,6 +84,10 @@ pub struct ShatterOptions {
     /// Where the Impact pattern crowds its seeds (world space); the mesh's
     /// middle when `None`.
     pub impact: Option<DVec3>,
+    /// How tightly the Impact pattern crowds its seeds: the seed's distance
+    /// is the reach times a random share to this power (3 by default;
+    /// lower spreads them further).
+    pub crowding: i32,
     /// Aim the Impact pattern where the mesh is first hit hard in the
     /// simulation (physics_shatter_hit.rs); wins over `impact`.
     pub at_hit: bool,
@@ -114,6 +118,7 @@ impl Default for ShatterOptions {
             seed: 1,
             pattern: ShatterPattern::Uniform,
             impact: None,
+            crowding: 3,
             at_hit: false,
             glue: true,
             break_force: Some(500.0),
@@ -309,8 +314,8 @@ fn seeds(soup: &[([DVec3; 3], Look)], o: &ShatterOptions) -> Vec<DVec3> {
                 let turn = std::f64::consts::TAU * random.next();
                 let r = (1.0 - z * z).sqrt();
                 let along = DVec3::new(r * turn.cos(), z, r * turn.sin());
-                // Cubed: most seeds close to the impact.
-                impact + along * reach * random.next().powi(3)
+                // Cubed by default: most seeds close to the impact.
+                impact + along * reach * random.next().powi(o.crowding)
             }
         };
         if inside(soup, p) && out.iter().all(|q: &DVec3| q.distance(p) > reach * SEED_GAP) {
