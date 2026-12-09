@@ -11222,3 +11222,9 @@ The menu provisionally runs Flip U, Rotate Polygons and Mirror about U = 0.5.
 ## Loop band growth and Symmetry in command history (#891, 2026-12-08, provisional)
 
 - **SEL-LOOP-SYM** Add Next / Add Previous Loop (`select.loop next|prev additive:true`) follow the session's Symmetry, like the other loop and grow selections. Command history records no Symmetry argument for selection commands, so replaying one after Symmetry changed can select differently. Shared by every symmetry-aware selection command; to be settled for all of them at once (record Symmetry as an argument, or record the resulting selection).
+
+## Windows and Linux menu bar — 2026-12-09
+
+- **UIC-10 (provisional).** Alt focus, mnemonics and arrow navigation are
+  deferred. Several menu letters already have Alt bindings in the input
+  map, and Alt also starts viewport navigation gestures.

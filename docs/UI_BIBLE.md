@@ -62,6 +62,12 @@ Version 1, 2026-11-07. Behaviour only. Open questions and exceptions are tracked
 - **UIC-10** The menu bar's menus drop down, with sub-menus. They are built
   from the same form data as panels, so users can customise them the same
   way [ref]. (Form editor is future work [OP].)
+  On Windows and Linux the menu bar looks like the system's own: plain
+  titles on a flat bar, a flat highlight on hover and while open, no
+  button frames; macOS uses the system menu bar. [Owner-approved, 2026-12-09]
+  On Windows and Linux, you can press a title, drag to an item and release
+  to run it, or click a title and then click an item, with hover switching
+  between titles and opening submenus in either mode. [Owner-approved, 2026-12-09]
 - **UIC-315** A menu entry's shortcut sits at the entry's right end, in
   a dimmer colour than its label, with no brackets (#88). On a Mac it is
   written the Mac way: ⌃⌥⇧⌘ then the key (⇧⌘S), as Apple's menu
