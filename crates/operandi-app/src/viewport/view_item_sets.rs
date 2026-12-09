@@ -22,13 +22,12 @@ impl Operandi {
                 self.navigation.as_ref().map(|g| &g.kind),
                 Some(input::GestureKind::Navigate(_))
             );
-        let stand_ins = &self.gpu_memory.stand_ins;
         scene
             .items
             .iter()
             .map(|i| i.id)
             .filter(|id| {
-                stand_ins.contains(id)
+                self.gpu_memory.unloaded(*id)
                     || (over_cap && self.draws_as_box(*id, true))
                     // A boxed copy's mesh is already the box's twelve
                     // lines (`boxed_replicas`), which the graphics card's

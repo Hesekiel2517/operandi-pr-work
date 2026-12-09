@@ -20,7 +20,7 @@ fn big_mesh() -> Mesh {
 }
 
 /// A wavy grid of `n` by `n` quads.
-fn wavy_grid(n: u32) -> Mesh {
+pub(super) fn wavy_grid(n: u32) -> Mesh {
     let mut mesh = Mesh::default();
     for j in 0..=n {
         for i in 0..=n {
@@ -1944,6 +1944,31 @@ fn instances_of_an_edited_mesh_are_built_ahead() {
     assert!(!ahead.mesh_changed(&c) && !ahead.mesh_changed(&d));
     ahead.prebuild(&[(&c, at), (&d, at)], &s);
     assert_eq!(ahead.prebuilt_waiting(), 0);
+}
+
+#[test]
+fn an_idle_edited_mesh_changes_wire_only_when_the_budget_changes_its_format() {
+    let mut scene = operandi_core::Scene::default();
+    scene.new_mesh().unwrap();
+    let item = scene.active_mut().unwrap();
+    item.mesh = wavy_grid(64).into();
+    let mut cache = Resident::default();
+    begin(&mut cache, &[item], item.id, &[item.id]);
+    let draw = |r: &mut Resident| {
+        r.item(item, DMat4::IDENTITY, None, None, &Default::default())
+            .0
+    };
+    let full = draw(&mut cache);
+    assert!(!full.edges.is_empty());
+    cache.set_card_budget(2 << 20);
+    let small = draw(&mut cache);
+    assert!(cache.budget_limits_wire());
+    assert_eq!(small.strokes.len() * 6, full.edges.len());
+    cache.set_card_budget(12 << 30);
+    let back = draw(&mut cache);
+    assert!(!cache.budget_limits_wire());
+    assert_eq!(back.edges, full.edges);
+    assert_eq!(back.fill, full.fill);
 }
 
 /// Items built ahead take the light wire, as the ones built in turn do

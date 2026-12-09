@@ -15,6 +15,7 @@
 //! show it, and it takes falloff items only.
 use crate::tree_list::{Cell, RowIcon, TreeRow};
 use crate::unavailable::Gate;
+use crate::window_layout::falloff_curve_ui;
 use crate::*;
 use operandi_core::mesh_stack_editor::OpRef;
 use operandi_core::meshop_tool_chain::{ChainLink, FalloffBlend, FalloffEdit, FalloffKind};
@@ -149,11 +150,17 @@ pub(crate) fn falloff_layer_rows(
     }
     let mut first = kept.first;
     let shapes = [
-        (FalloffShape::Linear, "Linear"),
-        (FalloffShape::EaseIn, "Ease-In"),
-        (FalloffShape::EaseOut, "Ease-Out"),
-        (FalloffShape::Smooth, "Smooth"),
+        FalloffShape::Linear,
+        FalloffShape::EaseIn,
+        FalloffShape::EaseOut,
+        FalloffShape::Smooth,
+        FalloffShape::Curve(Default::default()),
     ];
+    let choices: Vec<_> = shapes
+        .iter()
+        .enumerate()
+        .map(|(i, shape)| (Some(i), shape.label()))
+        .collect();
     let vector = |ui: &mut egui::Ui, label: &str, v: &mut glam::DVec3, tip: &str| {
         let first = format!("{label} X");
         for (a, l) in [(0, first.as_str()), (1, "Y"), (2, "Z")] {
@@ -175,14 +182,21 @@ pub(crate) fn falloff_layer_rows(
         *core = (shown / 100.).clamp(0., 1.);
     };
     let shape_row = |ui: &mut egui::Ui, s: &mut FalloffShape| {
+        let previous = shapes.iter().position(|shape| shape.label() == s.label());
+        let mut pick = previous;
         rows::choice_d(
             ui,
             "Shape",
-            s,
-            &FalloffShape::Linear,
-            &shapes,
+            &mut pick,
+            &Some(0),
+            &choices,
             "How the weight fades",
         );
+        if pick != previous
+            && let Some(i) = pick
+        {
+            *s = shapes[i];
+        }
     };
     match &mut first {
         Falloff::Linear(f) => {
@@ -524,6 +538,7 @@ impl Operandi {
             });
         }
         let mut next = None;
+        let mut curve_edit = None;
         let mut unlink = false;
         let mut select = false;
         rows::section(ui, "Falloff", false, |ui| {
@@ -535,6 +550,11 @@ impl Operandi {
                 rows::note(ui, GROUP_NOTE);
             } else {
                 next = falloff_layer_rows(ui, &layers, &fit);
+                if let Some(operandi_core::FalloffShape::Curve(curve)) = layers.first.shape() {
+                    ui.push_id(falloff, |ui| {
+                        curve_edit = falloff_curve_ui::edit(ui, "falloff-item-curve", curve);
+                    });
+                }
             }
             rows::value(
                 ui,
@@ -569,6 +589,9 @@ impl Operandi {
         });
         if let Some(next) = next {
             self.apply_falloff_layers(ui, falloff, &layers, next);
+        }
+        if let Some(edit) = curve_edit {
+            self.edit_mesh_falloff_curve(ui, falloff, edit);
         }
         if let Some(edit) = row_edit {
             self.run(Command::MeshOpFalloff(Box::new(edit)));

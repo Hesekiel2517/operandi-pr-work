@@ -52,3 +52,9 @@ SPECIFICATION_QUESTIONS.md).
 13. Select two parents (Ctrl+click) → Delete → the dialog says "Some of
     the selected items have child items. …"; the answer applies to both.
 14. A childless item deletes at once, no dialog.
+15. In a Locator or Group Locator's Display tab, add Draw Options. Set
+    Wireframe to User and pick a colour. Set Shape to Custom, Style to
+    Add, and Solid on. Use `item.channel fill {Background Dark}` to set
+    Fill. Select another item to see the glyph and faces in their separate
+    colours. Select the locator again to see both use the selection
+    accent. Undo the Fill edit, redo it, then save and reopen to check it.

@@ -1,0 +1,15 @@
+Operandi probes optional Cycles devices. A missing NVIDIA driver is normal
+on machines with other graphics cards. Keep other loader failures visible.
+
+--- a/src/device/cuda/device.cpp
++++ b/src/device/cuda/device.cpp
+@@ -49,6 +49,9 @@
+       LOG_INFO << "Neither precompiled kernels nor CUDA compiler was found,"
+                << " unable to use CUDA";
+     }
++  }
++  else if (cuew_result == CUEW_ERROR_OPEN_FAILED) {
++    LOG_INFO << "CUDA driver library unavailable";
+   }
+   else {
+     LOG_WARNING << "CUEW initialization failed: "

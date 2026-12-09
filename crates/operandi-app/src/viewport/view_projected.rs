@@ -227,7 +227,7 @@ impl Operandi {
         for item in display_scene
             .items
             .iter()
-            .filter(|i| shown(i) && !resident.contains(&i.id))
+            .filter(|i| shown(i) && !resident.contains(&i.id) && !self.gpu_memory.unloaded(i.id))
         {
             // This view's look for the item (view_display.rs); the
             // projected path colours each face the way the shader would
@@ -343,9 +343,65 @@ impl Operandi {
         self.flat_faces(items, faces, marks, &mut triangles, &mut outlines);
         self.smooth_faces(items, marks, &mut triangles, &mut outlines);
         self.line_elements(items, marks, &mut outlines);
+        self.projected_memory_boxes(items, &mut outlines);
         self.flat_radial_preview(items.r, &mut triangles);
         self.base_mesh_ghost(items.display_scene, items.r, &mut outlines);
+        if crate::view::advanced_view::display_override(&self.display.settings)
+            != crate::view::advanced_view::DisplayOverride::None
+        {
+            outlines = outline::Outlines::with_capacity(0);
+        }
         (triangles, outlines)
+    }
+
+    /// Tool previews can temporarily use projected geometry instead of the
+    /// resident draw path. Apply the same memory policy to those meshes.
+    fn projected_memory_boxes(&self, items: &ProjectedItems, outlines: &mut outline::Outlines) {
+        let watch = &self.gpu_memory;
+        let automatic_boxes = self.viewport_preferences.items_over_card_memory
+            == crate::viewport_preferences::ItemsOverMemory::ShowAsBoxes;
+        let ids = watch
+            .manual_unloads
+            .iter()
+            .chain(watch.stand_ins.iter().filter(|_| automatic_boxes));
+        for &id in ids {
+            let Some(item) = items.display_scene.item(id) else {
+                continue;
+            };
+            if items.resident.contains(&id)
+                || items.display_hidden.contains(&id)
+                || !item.visible
+                || self.show_meshes_hides(item)
+                || crate::gpu_scene::hidden_whole(item)
+            {
+                continue;
+            }
+            let (Some(bounds), Ok(matrix)) =
+                (item.mesh.bounds(), items.display_scene.world_matrix(id))
+            else {
+                continue;
+            };
+            let color = box_colour(self.plain_wire_as(items.active_now.contains(&id)));
+            let projector = self.camera.projector(items.r);
+            for (i, [a, b]) in super::dense_box::box_edges(bounds, matrix)
+                .into_iter()
+                .enumerate()
+            {
+                if let (Some(a), Some(b)) = (projector.project(a), projector.project(b)) {
+                    outlines.insert(
+                        id,
+                        i as u32 * 2,
+                        i as u32 * 2 + 1,
+                        outline::Edge {
+                            ends: [a, b],
+                            gradient: Vec2::ZERO,
+                            color,
+                            priority: 0,
+                        },
+                    );
+                }
+            }
+        }
     }
 
     /// This frame's shading for projected faces.
@@ -555,6 +611,7 @@ impl Operandi {
         for item in display_scene.items.iter().filter(|i| {
             shown(i)
                 && !resident.contains(&i.id)
+                && !self.gpu_memory.unloaded(i.id)
                 && operandi_core::subdivision::slot_has_smooth(&i.mesh)
         }) {
             let Some(look) = self.item_look_as(item.id, active_now.contains(&item.id)) else {
@@ -699,6 +756,7 @@ impl Operandi {
         let mut synthetic: u32 = FIRST_SYNTHETIC_KEY;
         for item in display_scene.items.iter().filter(|i| {
             shown(i)
+                && !self.gpu_memory.unloaded(i.id)
                 && self
                     .item_look_as(i.id, active_now.contains(&i.id))
                     .is_some()

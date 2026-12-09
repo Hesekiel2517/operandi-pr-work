@@ -65,7 +65,7 @@ mimalloc = { version = "0.1", default-features = false }
 # Reading the graphics card's memory through DXGI when drawing with
 # DirectX 12 (gpu_memory.rs `dx12_sample`). Already in the build through
 # wgpu, at this version.
-windows = { version = "=0.58.0", default-features = false, features = ["Win32_Graphics_Dxgi"] }
+windows = { version = "=0.58.0", default-features = false, features = ["Win32_Graphics_Dxgi", "Wdk_Graphics_Direct3D"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # This process's footprint and its peak (graphics/process_memory.rs).
@@ -99,13 +99,11 @@ python = ["operandi-python/python", "operandi-mcp/python", "operandi-usd/python"
 usd = ["operandi-usd/usd"]
 # 3D painting (PNT): New Image, paint textures, image commands, PSD/PSB.
 # On by default (the maintainer, 2026-11-19), so dev, release and CI builds
-# carry it. `--no-default-features` builds without it (and without
-# Python); scripts/check-no-painting.sh checks that build has none of it.
-default = ["painting", "python"]
+# carry it. scripts/check-no-painting.sh checks a build with defaults off.
+default = ["painting", "physics", "python"]
 painting = ["operandi-core/painting"]
 # Rigid-body physics (physics handoff spec): simulating, the cache bar,
-# debug drawing and Bake to Keys. Off by default until Jason has tried it
-# (his guardrail, 2026-12-05); scripts/bundle-dev.sh builds it with
-# OPERANDI_PHYSICS=1. Without it, scenes with physics bodies still open
-# and save, and the physics commands say the build has no physics.
+# debug drawing and Bake to Keys. On by default since 2026-12-09 (maintainer).
+# Without it, scenes with physics bodies still open and save, and the
+# physics commands say the build has no physics.
 physics = ["operandi-core/physics"]

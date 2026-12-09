@@ -177,6 +177,7 @@ impl Operandi {
             self.execute_line(text);
             return Ok(());
         }
+        self.cancel_mesh_curve_preview();
         // Values changed by the panel or a drag since the last record go
         // before this line (the reference's order).
         self.record_tool_values(true);

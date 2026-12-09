@@ -639,6 +639,25 @@ fn items_showing_one_mesh_send_its_patches_to_the_card_once() {
     assert!(dragged != after);
 }
 
+/// Every placement owns its looks and uniforms. Only the last placement
+/// frees the control net used by all the generated sheets.
+#[test]
+fn boxing_the_last_patch_instance_releases_the_shared_net() {
+    let Some((mut app, ctx, ids)) = staged() else {
+        return;
+    };
+    drawn(&mut app, &ctx);
+    let gpu = app.viewport_gpu.as_mut().unwrap();
+    let mut releases = Vec::new();
+    for id in ids {
+        let before = gpu.held_bytes();
+        gpu.release_mesh_buffers(id);
+        releases.push(before - gpu.held_bytes());
+    }
+    assert!(releases[0] > 0);
+    assert!(releases.last().unwrap() > &releases[0]);
+}
+
 /// A scene fills in over frames (gpu_memory.rs `Fill`): each frame builds
 /// the items not built yet for a bounded time and leaves the rest as
 /// boxes, the mesh being edited always built.

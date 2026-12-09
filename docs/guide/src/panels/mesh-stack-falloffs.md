@@ -19,6 +19,14 @@ this mesh's steps use it, the **Items** list shows it under the mesh's
 **Stack Helpers** row; once steps on another mesh use it too, it is
 listed at the top level like any other item.
 
+## Use a custom curve
+
+On the falloff item's **Falloff** tab, choose **Shape → Curve** for a Linear,
+Radial or Cylinder falloff. The graph starts with the same fade as Linear.
+[Add, drag or remove keys](../interface/action-centers.md#draw-a-custom-falloff-curve)
+to change how the linked steps fade. A drag previews the operation and takes
+one Undo step. The keys save with the falloff item.
+
 ## Stack several falloffs on one step
 
 Click **(Add Falloff)** again to add another falloff. Each new falloff

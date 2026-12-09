@@ -25,7 +25,9 @@
 //! they draw nothing (UIC-117) and stay as the record of what exists.
 use crate::form::{Kind, Row, Unit, When};
 use crate::unavailable::Gate;
+use crate::window_layout::falloff_curve_ui::{self, Edit as CurveEdit};
 use crate::*;
+use operandi_core::deformers::falloff_curve::FalloffCurve;
 use operandi_core::numeric::Quantity;
 use std::rc::Rc;
 
@@ -56,6 +58,11 @@ pub(crate) enum Bind<P> {
     Choice {
         get: Get<P, usize>,
         set: Put<P, usize>,
+    },
+    Curve {
+        get: Get<P, FalloffCurve>,
+        set: Put<P, FalloffCurve>,
+        layer: Option<usize>,
     },
     /// Read-only text.
     Value(String),
@@ -562,6 +569,14 @@ fn lift_field<P: 'static, Q: 'static>(f: Field<P>, (get, get_mut): Lens<Q, P>) -
             let (get, set) = lens!(g, s);
             Bind::Choice { get, set }
         }
+        Bind::Curve {
+            get: g,
+            set: s,
+            layer,
+        } => {
+            let (get, set) = lens!(g, s);
+            Bind::Curve { get, set, layer }
+        }
         Bind::Value(t) => Bind::Value(t),
         Bind::Draft { default } => Bind::Draft { default },
     };
@@ -750,6 +765,23 @@ pub(crate) fn text<P>(
     )
 }
 
+/// An editable falloff curve with a scriptable key list.
+pub(crate) fn curve<P>(
+    key: &str,
+    get: impl Fn(&P) -> FalloffCurve + 'static,
+    set: impl Fn(&mut P, FalloffCurve) + 'static,
+) -> Field<P> {
+    Field::new(
+        Row::text(key, "Curve", ""),
+        Bind::Curve {
+            get: Rc::new(get),
+            set: Rc::new(set),
+            layer: None,
+        },
+    )
+    .tip(falloff_curve_ui::TIP)
+}
+
 /// Read-only text.
 pub(crate) fn value<P>(key: &str, label: &str, text: impl Into<String>) -> Field<P> {
     Field::new(Row::text(key, label, ""), Bind::Value(text.into()))
@@ -860,6 +892,7 @@ type PickedOption<P> = (Put<P, ()>, Option<OwnCommand<P>>);
 struct Outcome<P> {
     options: Vec<PickedOption<P>>,
     actions: Vec<Act>,
+    curves: Vec<(CurveEdit, Put<P, FalloffCurve>, Option<usize>)>,
 }
 
 impl<P> Default for Outcome<P> {
@@ -867,6 +900,7 @@ impl<P> Default for Outcome<P> {
         Self {
             options: Vec::new(),
             actions: Vec::new(),
+            curves: Vec::new(),
         }
     }
 }
@@ -985,6 +1019,10 @@ impl Operandi {
             }
             .and_then(|v| set(&mut p, v)),
             Bind::Text { set, .. } => set(&mut p, value.to_owned()),
+            Bind::Curve { set, .. } => serde_json::from_str::<Vec<[f32; 2]>>(value)
+                .map_err(|_| "Curve needs JSON [position, weight] pairs".to_owned())
+                .and_then(|keys| FalloffCurve::new(&keys))
+                .map(|curve| set(&mut p, curve)),
             Bind::Check { set, .. } => {
                 operandi_core::command_args::boolean(&label, value).map(|b| set(&mut p, b))
             }
@@ -1204,12 +1242,7 @@ impl Operandi {
         keep(T::form(self, &p).items, &mut items);
         let mut out = Outcome::default();
         self.draw_items(ui, &items, &p, &mut out);
-        for (change, command) in out.options {
-            self.form_option::<T>(change, command);
-        }
-        for action in out.actions {
-            action(self);
-        }
+        self.apply_form_outcome::<T>(ui.ctx(), out);
     }
 
     pub(crate) fn tool_panel<T: ToolFields>(&mut self, ui: &mut Ui) {
@@ -1224,8 +1257,30 @@ impl Operandi {
         let form = T::form(self, &p);
         let mut out = Outcome::default();
         self.draw_items(ui, &form.items, &p, &mut out);
+        self.apply_form_outcome::<T>(ui.ctx(), out);
+    }
+
+    fn apply_form_outcome<T: ToolFields>(&mut self, ctx: &Context, out: Outcome<T::P>) {
         for (change, command) in out.options {
             self.form_option::<T>(change, command);
+        }
+        for (edit, set, layer) in out.curves {
+            if let Some(layer) = layer {
+                self.edit_tool_falloff_curve(ctx, layer, edit);
+                continue;
+            }
+            let value = match edit {
+                CurveEdit::Click(value) | CurveEdit::Finish { value, .. } => value,
+                CurveEdit::Drag { value, .. } => {
+                    self.editor.session.tweak_held = true;
+                    value
+                }
+                CurveEdit::Cancel { original, .. } => original,
+            };
+            self.form_option::<T>(Rc::new(move |p, ()| set(p, value)), None);
+            if matches!(edit, CurveEdit::Finish { .. } | CurveEdit::Cancel { .. }) {
+                self.editor.end_tweak();
+            }
         }
         for action in out.actions {
             action(self);
@@ -1414,6 +1469,11 @@ impl Operandi {
                     picked = Some(Rc::new(move |p: &mut P, ()| set(p, i)));
                 }
             }
+            (Bind::Curve { get, set, layer }, _) => {
+                if let Some(edit) = falloff_curve_ui::edit(ui, key, get(p)) {
+                    out.curves.push((edit, set.clone(), *layer));
+                }
+            }
             (Bind::Value(text), _) => {
                 option_row::value(ui, label, text);
             }
@@ -1457,6 +1517,7 @@ fn script_value<P>(field: &Field<P>, p: &P) -> String {
                 _ => i.to_string(),
             }
         }
+        Bind::Curve { get, .. } => serde_json::json!(get(p).keys()).to_string(),
         Bind::Value(text) => text.clone(),
         Bind::Draft { default } => default.clone(),
     }

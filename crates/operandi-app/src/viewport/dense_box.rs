@@ -106,9 +106,15 @@ pub(super) fn box_strokes(
     color: Color32,
     out: &mut Vec<crate::gpu_scene::EdgeVertex>,
 ) {
-    let Some((lo, hi)) = bounds else {
-        return;
-    };
+    for [a, b] in bounds
+        .into_iter()
+        .flat_map(|bounds| box_edges(bounds, matrix))
+    {
+        crate::gpu_scene::stroke_width(out, a, b, BOX_WIDTH, color);
+    }
+}
+
+pub(super) fn box_edges((lo, hi): (DVec3, DVec3), matrix: glam::DMat4) -> [[DVec3; 2]; 12] {
     let corner = |i: usize| {
         matrix.transform_point3(DVec3::new(
             if i & 1 == 0 { lo.x } else { hi.x },
@@ -116,7 +122,7 @@ pub(super) fn box_strokes(
             if i & 4 == 0 { lo.z } else { hi.z },
         ))
     };
-    for (a, b) in [
+    [
         (0, 1),
         (2, 3),
         (4, 5),
@@ -129,9 +135,8 @@ pub(super) fn box_strokes(
         (1, 5),
         (2, 6),
         (3, 7),
-    ] {
-        crate::gpu_scene::stroke_width(out, corner(a), corner(b), BOX_WIDTH, color);
-    }
+    ]
+    .map(|(a, b)| [corner(a), corner(b)])
 }
 
 /// A muscle's wire colour: its own Draw Options colour whether or not

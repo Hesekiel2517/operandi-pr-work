@@ -47,6 +47,10 @@
 
 using namespace ccl;
 
+#if defined(__APPLE__)
+uint64_t operandi_metal_registry_id(int device_index);
+#endif
+
 namespace {
 
 void set_error(char *error, size_t error_len, const std::string &message)
@@ -3528,6 +3532,10 @@ DeviceInfo pick_device(const OcSettings &s)
                                                               DEVICE_MASK_ONEAPI);
     const DeviceInfo *best = nullptr;
     for (const DeviceInfo &gpu : gpus) {
+      /* Cycles also enumerates devices with an incompatible driver for its device list. */
+      if (!gpu.meets_driver_requirement) {
+        continue;
+      }
       /* Auto leaves built-in cards to the CPU; Graphics Card takes them. */
       if (s.use_gpu == OC_DEVICE_AUTO && traits_of(gpu).integrated) {
         continue;
@@ -3569,6 +3577,36 @@ struct OcSession {
 
 namespace {
 
+/* A working-set estimate from the actual render snapshot. Count resident
+ * triangle data and BVH build scratch, plus float film and denoising passes.
+ * Image maps and backend-specific allocations are covered by live readings. */
+uint64_t estimated_card_peak(const OcMesh *meshes, uint32_t count, const OcSettings &s,
+                             uint32_t width, uint32_t height)
+{
+  constexpr uint64_t rgba = 4 * sizeof(float);
+  constexpr uint64_t bvh_and_scratch = 2 * (6 * sizeof(float) + 2 * sizeof(uint32_t));
+  constexpr uint64_t denoise_passes = 3;  /* albedo, normal, output */
+  uint64_t passes = 1ull + s.pass_count + s.value_count + s.light_group_count;
+  uint64_t bytes = uint64_t(width) * height * rgba * (passes + (s.denoise ? denoise_passes : 0));
+  set<std::pair<uint64_t, uint64_t>> seen;
+  for (uint32_t i = 0; i < count; ++i) {
+    const OcMesh &mesh = meshes[i];
+    // Displaced placements each get their own mesh in sync_meshes.
+    const bool displaced = mesh.surface && mesh.surface->displacement >= 0;
+    if (!displaced && mesh.geometry_key && !seen.insert({mesh.geometry_key, mesh.surface_key}).second) {
+      continue;
+    }
+    const uint64_t corners = 3ull * mesh.triangle_count;
+    bytes += uint64_t(mesh.vertex_count) * rgba + mesh.triangle_count * bvh_and_scratch;
+    bytes += corners * (sizeof(uint32_t) + (mesh.uvs ? 2 * sizeof(float) : 0) +
+                        (mesh.normals ? 3 * sizeof(float) : 0));
+    if (mesh.attribute_values && mesh.surface) {
+      bytes += corners * rgba * mesh.surface->attribute_count;
+    }
+  }
+  return bytes;
+}
+
 int render(OcSession &state,
            const OcMesh *meshes,
            uint32_t mesh_count,
@@ -3598,6 +3636,9 @@ int render(OcSession &state,
     return 1;
   }
   const bool on_gpu = device.type != DEVICE_CPU;
+  if (!on_gpu && control && control->on_device) {
+    control->on_device(control->user, nullptr, device.id.c_str(), 0, 0);
+  }
   const DeviceInfo denoiser = pick_denoise_device(device);
   const bool denoise = s.denoise && denoiser.denoisers != 0;
 
@@ -3650,7 +3691,6 @@ int render(OcSession &state,
   Session &session = *state.session;
   BufferOutputDriver *driver_ptr = state.driver;
   driver_ptr->retarget(rgba_out, int(s.width), int(rx), int(ry), int(rw), int(rh), control);
-  session.progress.reset();
   /* A failed or cancelled render leaves Cycles in an unknown state: start
    * afresh next time. */
   struct DropOnFailure {
@@ -3666,6 +3706,13 @@ int render(OcSession &state,
     }
   } drop_on_failure{state};
 
+  /* A failed device constructor sets the session error. Check it before resetting
+   * progress or making a reservation on an adapter the CPU retry won't use. */
+  if (session.progress.get_error()) {
+    set_error(error, error_len, "Cycles: " + session.progress.get_error_message());
+    return 1;
+  }
+  session.progress.reset();
   Scene *scene = session.scene.get();
   {
     const thread_scoped_lock scene_lock(scene->mutex);
@@ -3846,12 +3893,26 @@ int render(OcSession &state,
   /* The callbacks borrow these locals: drop them before the locals go. */
   struct DropCallbacks {
     Progress &progress;
+    Scene &scene;
     ~DropCallbacks()
     {
+      scene.before_scene_upload = nullptr;
       progress.set_update_callback(nullptr);
       progress.set_cancel_callback(nullptr);
     }
-  } drop_callbacks{session.progress};
+  } drop_callbacks{session.progress, *scene};
+  if (on_gpu && control && control->on_device) {
+    scene->before_scene_upload = [&]() {
+      uint64_t registry_id = 0;
+#if defined(__APPLE__)
+      if (device.type == DEVICE_METAL) {
+        registry_id = operandi_metal_registry_id(device.num);
+      }
+#endif
+      control->on_device(control->user, device.description.c_str(), device.id.c_str(), registry_id,
+                         estimated_card_peak(meshes, mesh_count, s, rw, rh));
+    };
+  }
   if (control != nullptr) {
     session.progress.set_cancel_callback(cancel_if_asked);
     session.progress.set_update_callback([&]() {

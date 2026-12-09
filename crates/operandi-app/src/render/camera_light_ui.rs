@@ -329,13 +329,14 @@ fn glyph_color(
     scene: &operandi_core::Scene,
     item: &operandi_core::Item,
     selected: bool,
+    wire: Option<Color32>,
     bond_shades: &std::cell::OnceCell<crate::physics_constraint_ui::BondShades>,
 ) -> Color32 {
     if selected {
+        // UIC-01 and LS-07: the selection accent wins over per-item colour.
         return theme::viewport::selection();
     }
-    let color =
-        crate::item_extras_ui::draw_options_color(item).unwrap_or_else(theme::viewport::locator);
+    let color = wire.unwrap_or_else(theme::viewport::locator);
     if item.locator == Some(operandi_core::locator::LocatorKind::IkGoal) {
         ik_goal_color(scene, item.id)
     } else if matches!(
@@ -684,12 +685,13 @@ fn fill_shapes(points: Vec<Pos2>, color: Color32, stroke: Stroke) -> Vec<egui::S
 
 /// How `paint_marks` colours one item's glyph.
 pub(crate) struct MarkLook {
-    /// Lines and fills (the selection colour while selected).
+    /// Lines, dots and flat glyph marks (the selection colour while selected).
     pub(crate) color: Color32,
     pub(crate) stroke: Stroke,
-    /// Selected items keep every line in `color` (LS-07), so axis lines
-    /// lose their axis colours.
-    pub(crate) selected: bool,
+    /// Default axes keep their axis colours unless selected or recoloured.
+    pub(crate) axis_colors: bool,
+    /// Solid locator face colour before lighting, or the theme default.
+    pub(crate) solid_color: Option<Color32>,
     /// The view's forward direction, for lighting solid faces.
     pub(crate) forward: DVec3,
 }
@@ -727,7 +729,7 @@ fn paint_marks(
             Mark::Axis([a, b], axis) => {
                 if let Some(seg) = project(a, b) {
                     let mut stroke = stroke;
-                    if !look.selected {
+                    if look.axis_colors {
                         stroke.color = axes[axis.min(2)];
                     }
                     painter.line_segment(seg, stroke);
@@ -816,11 +818,7 @@ pub(crate) fn solid_face(
         .find(|n| n.length_squared() > 1e-24)?
         .normalize();
     let facing = normal.dot(look.forward).abs() as f32;
-    let base = if look.selected {
-        look.color
-    } else {
-        theme::viewport::solid()
-    };
+    let base = look.solid_color.unwrap_or_else(theme::viewport::solid);
     let light = SOLID_AMBIENT + SOLID_DIFFUSE * facing;
     let lit = Color32::from_rgb(
         (f32::from(base.r()) * light).min(255.0) as u8,
@@ -1480,12 +1478,19 @@ impl Operandi {
                 let [r, g, b] = light.color.map(|v| (v.clamp(0.0, 1.0) * 255.0) as u8);
                 painter.circle_filled(c, 2.5, Color32::from_rgb(r, g, b));
             }
-            let color = glyph_color(scene, item, selected, &bond_shades);
+            let wire = crate::item_extras_ui::draw_options_color(item);
+            let color = glyph_color(scene, item, selected, wire, &bond_shades);
             let stroke = Stroke::new(if selected { 1.5f32 } else { 1.0 }, color);
+            let solid_color = if selected {
+                Some(color)
+            } else {
+                crate::item_extras_ui::draw_options_fill_color(item)
+            };
             let look = MarkLook {
                 color,
                 stroke,
-                selected,
+                axis_colors: !(selected || item.has_locator_shape() && wire.is_some()),
+                solid_color,
                 forward: self.camera.basis().3,
             };
             if item.is_mesh()

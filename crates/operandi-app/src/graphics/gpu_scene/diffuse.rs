@@ -1,20 +1,16 @@
 //! Single-tag fills share one material instance. RGB in its opaque transparency
 //! row is free, and both fill vertex shaders already have access to that table.
 use super::*;
-use operandi_core::shader_eval::{Ch, Expr, Surface};
 use operandi_core::shader_tree::{ItemMask, NodeKind, TagMask, TagType};
 
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Diffuse {
-    /// All folded inputs except diffuse colour. Changing any of these takes
-    /// the normal rebuild path, even when the two colours happen to match.
-    shape: Arc<Surface>,
     colour: Color32,
     pub(super) slot: u32,
 }
 
 impl MaterialLooks {
-    pub(super) fn prepare_diffuse(&mut self, old: &Self) {
+    pub(super) fn prepare_diffuse(&mut self) {
         self.diffuse.clear();
         let Some(solid) = self.solid else { return };
         // Keep the untouched scene's tree absent in MaterialLooks: the mesh
@@ -25,8 +21,7 @@ impl MaterialLooks {
         });
         let tags = self.diffuse_tags();
         for tag in tags {
-            let Some(mut surface) = default.as_ref().unwrap_or(self).surface(0, &tag, None, 0)
-            else {
+            let Some(surface) = default.as_ref().unwrap_or(self).surface(0, &tag, None, 0) else {
                 continue;
             };
             if surface.node.is_some()
@@ -50,16 +45,9 @@ impl MaterialLooks {
                 .programs
                 .lock()
                 .diffuse_slot(&tag, colour.unwrap_or(solid), params);
-            surface.channels[Ch::DiffuseColor as usize] = Expr::scalar(0.);
-            let shape = old
-                .diffuse
-                .get(&tag)
-                .filter(|d| *d.shape == surface)
-                .map_or_else(|| Arc::new(surface), |d| Arc::clone(&d.shape));
             self.diffuse.insert(
                 tag,
                 Diffuse {
-                    shape,
                     slot,
                     colour: colour.unwrap_or(solid),
                 },
@@ -156,12 +144,15 @@ impl MaterialLooks {
         let tinted = selected.as_ref().is_some_and(|(whole, faces, mirrors)| {
             *whole || !faces.is_empty() || !mirrors.is_empty()
         });
+        // Both entries passed the uniform opaque surface checks above. Their
+        // parameters live in the row selected by tag at draw time. Only the
+        // normals and a baked highlight can still depend on the material.
         self.flat(tag) == old.flat(tag)
             && self
                 .diffuse
                 .get(tag)
                 .zip(old.diffuse.get(tag))
-                .is_some_and(|(a, b)| a.shape == b.shape && (!tinted || a.colour == b.colour))
+                .is_some_and(|(a, b)| !tinted || a.colour == b.colour)
     }
 }
 
@@ -178,6 +169,7 @@ impl Programs {
             let instance = self.add(Made {
                 program: None,
                 params: Some(params),
+                untextured: None,
                 list: None,
                 clear: None,
                 cut: 0.,

@@ -19,7 +19,22 @@ watching.
   ([SUBD_GPU_DESIGN.md](../../../../docs/SUBD_GPU_DESIGN.md)).
 - `material_gpu.rs`: image layers per pixel, from the shader tree's WGSL.
 - `gpu_arena.rs`, `gpu_chunks.rs`, `gpu_memory.rs`: packing small items,
-  splitting big buffers, and the graphics memory watch.
+  splitting big buffers, and the graphics memory watch. Under pressure
+  `budget_depth.rs` reads one coarse level of each viewport's depth
+  asynchronously. `budget_visibility.rs` combines views for eviction and
+  readmission. The driver reports process usage. The viewport counts its
+  resident meshes separately to estimate what boxing can release. A final
+  Cycles render announces its GPU after its kernels load and before it uploads
+  the scene. If it shares the viewport card, it reserves its estimated peak against the
+  headroom below the 85% render reservation mark. Each paused view keeps its last color
+  texture and releases mesh lists only to cover the shortfall (`gpu/render_stills.rs`). On resume
+  the current edit bypasses the queue. Visible parts and other meshes edited
+  during the pause have priority. A return is complete when the view has
+  drawn the mesh, which can be a frame after the planner admits it. Pending
+  uploads reserve their estimated bytes. A batch member without an individual
+  draw list cannot block later batches. The log’s “other” figure is the
+  driver reading minus held mesh lists. Vulkan reports heap totals, so that
+  remainder has no per-resource breakdown.
 - `draw_calls.rs`: counts mesh draw calls for speed probes (test builds
   only; `ViewportGpu::draw_calls`).
 - `display_shading` lives in [`materials/`](../materials/README.md); the

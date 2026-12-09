@@ -72,7 +72,7 @@ def test_release_painting():
                     )
                     assert result.returncode == 73, result.stdout + result.stderr
                     actual = args_path.read_text().splitlines()
-                    features = ["cycles"]
+                    features = ["cycles", "physics"]
                     if painting != "0":
                         features.append("painting")
                     if script == "release-macos.sh":
@@ -90,8 +90,12 @@ def test_release_painting():
                         cwd=ROOT,
                         text=True,
                     )
-                    has_painting = any(line.startswith("operandi-paint v") for line in graph.splitlines())
+                    packages = graph.splitlines()
+                    has_painting = any(line.startswith("operandi-paint v") for line in packages)
                     assert has_painting == (painting != "0"), (platform, usd, painting)
+                    assert any(line.startswith("operandi-physics v") for line in packages), (
+                        platform, usd, painting
+                    )
 
 
 if __name__ == "__main__":

@@ -1,8 +1,8 @@
 # Physics GUI checklist (stages 0 and 1, branch physics-core)
 
 For Jason or Codex (Claude can't click in Operandi). QA build:
-`OPERANDI_PHYSICS=1 OPERANDI_USD=0 OPERANDI_HYDRA=0 scripts/bundle-dev.sh`
-(physics is off by default).
+`OPERANDI_USD=0 OPERANDI_HYDRA=0 scripts/bundle-dev.sh`
+(physics is on by default since 2026-12-09, maintainer).
 
 1. New scene, Add a Cube, move it to Y 3 m. Add a second cube, scale it to
    10 × 0.2 × 10 at Y 0. Properties of the first: no **Physics** tab.

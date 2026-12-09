@@ -313,24 +313,61 @@ polygons, so one huge part weighs more than many small ones. You can
 orbit, select and work while it counts down. The mesh you are editing is
 always drawn first.
 
-If the line says **Graphics memory full: N items drawn as boxes** instead,
-the scene is larger than your graphics memory: the heaviest items stay
-boxes, and come back when there is room (hide or delete something big).
-They come back a few at a time and with a pause, so the view doesn't
-flicker between boxes and meshes. Operandi checks four times a second, so
-when room appears (you deselected, hid or deleted something) the boxes turn
-back into meshes on their own. Before it comes to boxes, the meshes you
-aren't editing keep their wireframe in a lighter form on the card, which
-draws the same and often makes the whole scene fit. Operandi reads how much
-graphics memory is free on macOS, and through Vulkan on Windows and Linux
-(with DirectX 12 or OpenGL it can't yet, and a scene larger than the card
-slows the view to a crawl instead).
+When meshes exceed the graphics card's memory budget, **Preferences > Display >
+Items Over Card Memory** controls how they appear. **Show as Boxes** draws
+each item's bounding box in the view's wireframe colour. **Don't Show** hides
+those items from the viewport. A note such as **39 items hidden: not enough
+card memory** stays until they return. An unloaded mesh shows a red box in place of its eye
+in the [Items list](../panels/items-list.md). It still appears in final
+renders, Cycles Preview, and rendered viewports. Click the red eye to
+request the mesh again if it fits.
 
-The boxes draw in the view's Wireframe colour whatever its style or
-wireframe setting, so a scene shown as boxes never looks empty. On macOS,
-where graphics memory is the computer's memory, a scene may always use up
-to an eighth of the computer's memory for drawing, even while another
-program has filled the rest.
+Operandi gives up off-screen meshes first, followed by meshes hidden behind
+surfaces in every view, then small meshes on screen. Within each group the
+heaviest go first. The mesh you are editing stays available. Turning the view
+gives newly visible parts priority. When memory becomes available, the view
+brings meshes back automatically, even with the pointer still.
+
+CPU renders and renders on another card keep your loaded viewport meshes in place.
+Operandi keeps the meshes loaded while Cycles checks its device and loads its
+render kernels. Once a final render is ready to use the viewport’s card, it uses the space
+available below 85% of the card budget. If its estimated peak needs more room,
+each 3D view holds its last picture while Operandi releases enough mesh buffers
+to cover the shortfall. A later high reading can also pause the view. Meshes
+that stay on the card are ready to draw as soon as the render ends.
+Orbit, pan and zoom set the camera you’ll see when drawing resumes. Picking
+and dragging tools in the view wait. You can still edit values in panels and
+undo those edits. The render uses the scene and camera it started with.
+
+When the render finishes, fails or is cancelled, the mesh you’re editing and
+the parts visible from the current views have priority. Among equally visible
+parts, nearer ones return first. You can leave the result window open. The
+viewport restores meshes in batches and gives the driver time to account for
+each upload. It aims to fill up to 92% of the effective limit when it can measure
+mesh memory. Eviction of resident meshes starts above 97%. Preview keeps the viewport live.
+
+**Limit Card Memory** defaults to **Auto**. Auto leaves the larger of
+1.5 GB or 20% of the GPU's memory allowance free for renders and other apps,
+up to half the allowance on small GPUs. It uses the lower of the remaining
+space and the driver's budget. For a discrete Vulkan or DirectX 12 GPU,
+the allowance is its dedicated memory. Metal uses the recommended working
+set, including on Macs with unified memory. Other shared-memory GPUs use
+the driver's budget as the allowance. If the allowance is unavailable,
+Operandi uses the driver budget as before. Metal, Vulkan with memory budget
+support and DirectX 12 report a budget. OpenGL provides no budget reading.
+
+To set your own cap, go to **Preferences > Display > Advanced**, choose
+**Manual** under **Limit Card Memory**, and enter a **Card Memory Limit**
+such as **12 GB**. Use **0 GB** to use the driver's budget. Raising the cap
+immediately rechecks which boxed meshes fit. If you also set
+`OPERANDI_GPU_BUDGET_MB`, the lower cap applies. Hover over **Limit Card Memory**
+to see the Auto limit in GB when available.
+
+Usage is the memory the driver reports for Operandi on that card,
+including viewport buffers, textures and in-process rendering allocations.
+On Apple silicon, ordinary scene data and undo history also use system RAM.
+Only GPU allocations count toward the card limit. Meshes outside the edit
+can use a compact wireframe representation that draws the same edges.
 
 With **Fade Wireframe on Small Polygons** on (Preferences > Display),
 wireframe edges only a few points long on screen fade out, so a dense mesh
@@ -341,6 +378,9 @@ a smooth mesh too small on screen to show its wireframe draws none at all.
 **Inactive Meshes** tabs) sets how strongly the wire shows over the
 surface, in every selection mode, **Item** mode included. In Item mode
 the wire draws only while **Show Wireframe in Item Mode** is on.
+
+See [Advanced viewport shading](viewport-shading.md) for per-view lighting,
+material detail and shadow controls.
 
 ### Get help on anything
 

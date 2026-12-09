@@ -1454,7 +1454,9 @@ impl Operandi {
         };
         // Only a point over a 3D view targets anything (not one over the
         // browser itself, docked in the main window)...
-        let at = pointer.filter(|p| self.corner.areas.values().any(|a| a.contains(*p)));
+        let at = pointer.filter(|p| {
+            !self.gpu_memory.frozen && self.corner.areas.values().any(|a| a.contains(*p))
+        });
         // ...or a material over a shader tree group row (item 7).
         let tree_drop = pointer
             .filter(|_| crate::preset_browser::drops_material(&drag.entry))
@@ -1488,7 +1490,9 @@ impl Operandi {
     /// Drops of Item List / Shader Tree rows onto a browser folder (PB-120)
     /// and loads deferred to the main window's frame.
     fn preset_browser_drops(&mut self, ctx: &Context) {
-        if let Some((entry, at)) = self.preset_browser.deferred_drop.take() {
+        if let Some((entry, at)) = self.preset_browser.deferred_drop.take()
+            && !self.gpu_memory.frozen
+        {
             self.browser_load(&entry, Target::Drop(at));
         }
         if let Some((entry, group)) = self.preset_browser.deferred_tree_drop.take() {

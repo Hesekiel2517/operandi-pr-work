@@ -6,6 +6,7 @@ pub mod bend;
 pub mod deform;
 pub mod deform_finish;
 pub mod falloff;
+pub mod falloff_curve;
 pub mod falloff_path;
 pub mod falloff_pattern;
 pub mod falloff_random;

@@ -119,413 +119,34 @@ fn layer(
     report: &mut Report,
     c: &mut Control<'_>,
 ) -> Result<Layer> {
-    let ch = chunks[0];
-    let mut r = Reader::new(ch.data, ch.offset);
-    r.u16()?;
-    r.u16()?;
-    let pivot = [r.f32()?, r.f32()?, r.f32()?];
-    let name = r.name(c)?;
-    let mut bad = Vec::new();
-    let tail = if legacy {
-        // LEG-04: same fields up to the item id; the rest varies. A far
-        // longer record carries sculpt/multiresolution data.
-        let tail = r.take(ch.data.len() - r.pos)?;
-        if tail.len() < 50 {
-            return Err(r.error("truncated_payload", "LAYR shorter than its fixed fields"));
-        }
-        if tail.len() > 50 + 70 {
-            bad.push(format!("{name}: sculpt or multiresolution layer data"));
-        } else if old {
-            // LEG-OLD-02 (provisional): formats 2.x and 3.x write other
-            // subdivision, curve and display settings after the item id.
-            // They don't change the polygon cage Operandi imports, so they
-            // aren't checked; the transform matrix still is (below).
-            report.omit("layer subdivision/display settings not read (older format)");
-        } else if !legacy_rest_allowed(&tail[50..])
-            || !matches!(&tail[2..6], [0x40, 0, 0, 0] | [0x40, 0xa0, 0, 0])
-        {
-            bad.push(format!("{name}: unsupported layer settings profile"));
-        }
-        tail
-    } else {
-        let tail = r.take(72)?;
-        r.end()?;
-        tail
+    let mut layer = read_layer_header(chunks[0], legacy, old, report, c)?;
+    let name = &layer.name;
+    let mut geometry = LayerGeometry {
+        legacy,
+        name,
+        mesh: &mut layer.mesh,
+        has_points: false,
+        has_polygons: false,
+        maps: Vec::new(),
+        identities: BTreeSet::new(),
+        polygon_tags: Vec::new(),
+        poly_base: Some(0),
+        stored_faces: Vec::new(),
+        short_polygons: 0,
+        representations: Vec::new(),
     };
-    let id = u32::from_be_bytes(tail[46..50].try_into().unwrap());
-    if pivot != [0.; 3] && !legacy {
-        let [x, y, z] = pivot;
-        bad.push(format!(
-            "{name}: unsupported offset pivot (layer '{name}', pivot {x}, {y}, {z})"
-        ));
-    }
-    if old {
-        if tail[10..46]
-            != hex("3f8000000000000000000000000000003f8000000000000000000000000000003f800000")
-        {
-            bad.push(format!("{name}: unsupported layer matrix"));
-        }
-    } else if legacy {
-        if tail[6..10] != hex("3db2b8c2")
-            || tail[10..46]
-                != hex("3f8000000000000000000000000000003f8000000000000000000000000000003f800000")
-        {
-            bad.push(format!("{name}: unsupported layer settings profile"));
-        }
-    } else if tail[2..10] != hex("400000003db2b8c2")
-        || tail[10..46]
-            != hex("3f8000000000000000000000000000003f8000000000000000000000000000003f800000")
-        || tail[50..] != hex("00100000000000000001000200020002000100010000")
-    {
-        bad.push(format!("{name}: unsupported layer settings profile"));
-    }
-    let mut mesh = Mesh::default();
-    let mut points = false;
-    let mut polys = false;
-    let mut maps = Vec::new();
-    let mut identities = BTreeSet::new();
-    let mut ptag = Vec::new();
-    // Format 4.x layers can hold several POLS blocks (one per polygon type);
-    // PTAG and VMAD polygon indices count within the latest block. `None`
-    // while the latest block was skipped (curves), so its records are too.
-    let mut poly_base: Option<u32> = Some(0);
-    // Legacy: stored polygon index (as PTAG/VMAD count them) to the face it
-    // became; `None` for a polygon left out (fewer than 3 corners).
-    let mut stored: Vec<Option<u32>> = Vec::new();
-    let mut short = 0usize;
-    let mut reps: Vec<crate::PolygonRepresentation> = Vec::new();
-    for ch in &chunks[1..] {
-        c.check("geometry decoding")?;
-        c.at = Some((ch.id, ch.offset));
-        let mut r = Reader::new(ch.data, ch.offset);
-        match &ch.id {
-            b"BBOX" => {
-                r.take(24)?;
-                r.end()?;
-                report.omit("cached layer bounds");
-            }
-            b"VMPA" => {
-                if ch.data != [0, 0, 0, 1, 0, 0, 0, 6] {
-                    bad.push(format!("{name}: unsupported VMPA qualifier"));
-                }
-            }
-            b"PNTS" => {
-                if points {
-                    return Err(r.error("unsupported_repeated_geometry_block", "Repeated PNTS"));
-                }
-                points = true;
-                if ch.data.len() % 12 != 0 {
-                    return Err(r.error(
-                        "invalid_point_payload_size",
-                        "PNTS must contain F32 triples",
-                    ));
-                }
-                let n = ch.data.len() / 12;
-                counts.points += n;
-                if counts.points > super::MAX_FILE_POINTS {
-                    return Err(r.error("point_count_limit", "Global point budget"));
-                }
-                // OLD-06: the same per-point and per-polygon charges as the
-                // format 16/17 reader (phase1.rs), which reads the same data.
-                c.charge(n * 48)?;
-                mesh.vertices
-                    .try_reserve_exact(n)
-                    .map_err(|_| r.error("allocation_failure", "Point allocation"))?;
-                while !r.done() {
-                    c.check("point decoding")?;
-                    let mut coordinate = || {
-                        r.f32().map_err(|mut e| {
-                            if e.category == "nonfinite_modeling_value" {
-                                e.category = "nonfinite_geometry";
-                            }
-                            e
-                        })
-                    };
-                    mesh.vertices
-                        .push(DVec3::new(coordinate()?, coordinate()?, -coordinate()?));
-                }
-            }
-            b"POLS" => {
-                if polys && !legacy {
-                    return Err(r.error("unsupported_repeated_geometry_block", "Repeated POLS"));
-                }
-                polys = true;
-                let kind = r.id()?;
-                if legacy && !matches!(&kind, b"FACE" | b"SUBD" | b"PSUB") {
-                    // Curves and other polygon types aren't imported yet.
-                    report.omit(format!(
-                        "{} polygon block(s) not imported (curves)",
-                        String::from_utf8_lossy(&kind)
-                    ));
-                    poly_base = None;
-                    continue;
-                }
-                poly_base = Some(if legacy {
-                    stored.len() as u32
-                } else {
-                    mesh.faces.len() as u32
-                });
-                if !matches!(&kind, b"FACE" | b"SUBD" | b"PSUB") {
-                    return Err(r.error(
-                        "unsupported_face_type",
-                        &format!(
-                            "{} unparsed, declared payload {} bytes",
-                            String::from_utf8_lossy(&kind),
-                            ch.data.len()
-                        ),
-                    ));
-                }
-                // LEG-06 (Jason, 2026-11-03): SUBD and PSUB share FACE's
-                // record layout and import as their control cage; the type is
-                // kept per polygon for a later subdivision feature.
-                let representation = match &kind {
-                    b"SUBD" => Some(crate::PolygonRepresentation::Subdivs),
-                    b"PSUB" => Some(crate::PolygonRepresentation::CatmullClark),
-                    _ => None,
-                };
-                // LEG-05: format 4.x counts use 11 bits; the rest must be zero.
-                let mask: u16 = if legacy { 2047 } else { 1023 };
-                while !r.done() {
-                    c.check("polygon decoding")?;
-                    let word = r.u16()?;
-                    let n = (word & mask) as usize;
-                    if word & !mask != 0 {
-                        return Err(r.error("unsupported_face_flags", "Nonzero polygon flags"));
-                    }
-                    if n < 3 && legacy {
-                        // LEG-OLD-06 (provisional): one- and two-point
-                        // polygons (points and lines) aren't faces; left
-                        // out with a count, their tags and UVs with them.
-                        for _ in 0..n {
-                            r.vx()?;
-                        }
-                        stored.push(None);
-                        short += 1;
-                        continue;
-                    }
-                    if n < 3 {
-                        return Err(r.error(
-                            "unsupported_or_invalid_face",
-                            "A polygon needs at least 3 corners",
-                        ));
-                    }
-                    if representation.is_some() {
-                        counts.subdivision += 1;
-                    }
-                    counts.polys += 1;
-                    counts.corners += n;
-                    if counts.polys > super::MAX_FILE_POINTS
-                        || counts.corners > super::MAX_FILE_CORNERS
-                    {
-                        return Err(r.error("resource_limit", "Polygon/corner budget"));
-                    }
-                    c.charge(256 + n * 64)?;
-                    let mut vertices = Vec::new();
-                    vertices
-                        .try_reserve_exact(n)
-                        .map_err(|_| r.error("allocation_failure", "Polygon allocation"))?;
-                    for corner in 0..n {
-                        let at = r.base + r.pos;
-                        let point = r.vx()?;
-                        // With PNTS already decoded, refuse at the index itself.
-                        if points && point as usize >= mesh.vertices.len() {
-                            return Err(Error::new(
-                                "invalid_point_reference",
-                                at,
-                                &point_reference(&name, mesh.faces.len(), corner, point, &mesh),
-                            ));
-                        }
-                        vertices.push(point);
-                    }
-                    vertices[1..].reverse();
-                    if legacy {
-                        stored.push(Some(mesh.faces.len() as u32));
-                    }
-                    reps.push(representation.unwrap_or_default());
-                    mesh.faces.push(Face {
-                        vertices,
-                        uv: None,
-                        material: String::new(),
-                        smooth: false,
-                        part: None,
-                        material_label: None,
-                    });
-                }
-            }
-            b"VMAP" | b"VMAD" | b"VMED" => {
-                let kind = r.id()?;
-                let dimension = r.u16()?;
-                let map_name = r.name(c)?;
-                // Format 4.x: only UV maps are imported; any other map, an
-                // odd UV map or a repeat is left out with a note, never the
-                // mesh (weights, morphs, colors, selection sets, ...).
-                if legacy
-                    && (kind != *b"TXUV"
-                        || dimension != 2
-                        || ch.id == *b"VMED"
-                        || (ch.id == *b"VMAD" && poly_base.is_none())
-                        || !identities.insert((ch.id, kind, map_name.clone())))
-                {
-                    report.omit(format!(
-                        "{} map not imported",
-                        String::from_utf8_lossy(&kind).trim()
-                    ));
-                    continue;
-                }
-                if dimension > 4 {
-                    return Err(r.error("unsupported_map_dimension", "Map dimension exceeds four"));
-                }
-                let expected = match &kind {
-                    b"TXUV" => 2,
-                    b"BSPL" | b"WGHT" | b"SUBV" => 1,
-                    b"NORM" | b"RGB " | b"MORF" | b"SPOT" => 3,
-                    b"RGBA" => 4,
-                    b"PICK" | b"EPCK" => 0,
-                    _ => {
-                        return Err(r.error(
-                            "unsupported_modeling_map",
-                            &format!(
-                                "{map_name}: unknown {} unparsed, declared payload {} bytes",
-                                String::from_utf8_lossy(&kind),
-                                ch.data.len()
-                            ),
-                        ));
-                    }
-                };
-                if dimension != expected {
-                    return Err(r.error("unsupported_map_dimension", &map_name));
-                }
-                if !legacy && !identities.insert((ch.id, kind, map_name.clone())) {
-                    return Err(r.error("duplicate_map_ownership", "Repeated map block"));
-                }
-                let mut entries = Vec::new();
-                let mut keys = BTreeSet::new();
-                let mut repeated = false;
-                while !r.done() {
-                    c.check("map decoding")?;
-                    // OLD-02: map entries are geometry, not metadata.
-                    counts.maps += 1;
-                    if counts.maps > super::MAX_FILE_CORNERS {
-                        return Err(r.error("resource_limit", "Map entry budget"));
-                    }
-                    c.charge(512)?;
-                    let a = r.vx()?;
-                    let b = if ch.id == *b"VMAP" {
-                        None
-                    } else {
-                        Some(r.vx()? + poly_base.unwrap_or(0))
-                    };
-                    let mut values = Vec::new();
-                    for _ in 0..dimension {
-                        values.push(r.f32()?);
-                    }
-                    if !keys.insert((a, b)) {
-                        // Legacy: a UV map giving one corner two values is
-                        // left out whole, not the mesh.
-                        if legacy {
-                            repeated = true;
-                            continue;
-                        }
-                        return Err(r.error("duplicate_map_ownership", &map_name));
-                    }
-                    entries.push((a, b, values));
-                }
-                if repeated {
-                    report.omit(format!(
-                        "{name}: UV map '{map_name}' with repeated entries not imported"
-                    ));
-                    continue;
-                }
-                maps.push(Map {
-                    kind,
-                    name: map_name,
-                    domain: ch.id,
-                    dimension,
-                    entries,
-                });
-            }
-            b"PTAG" => {
-                let kind = r.id()?;
-                if legacy && (!matches!(&kind, b"MATR" | b"PART") || poly_base.is_none()) {
-                    report.omit(format!(
-                        "{} polygon tags not imported",
-                        String::from_utf8_lossy(&kind)
-                    ));
-                    continue;
-                }
-                if !matches!(&kind, b"MATR" | b"PART") {
-                    return Err(r.error(
-                        "unsupported_polygon_membership",
-                        "Unknown PTAG classification",
-                    ));
-                }
-                while !r.done() {
-                    c.check("tag decoding")?;
-                    c.charge(128)?;
-                    ptag.push((kind, r.vx()? + poly_base.unwrap_or(0), r.u16()?));
-                }
-            }
-            _ if legacy => report.omit(format!(
-                "{} layer chunk not imported",
-                String::from_utf8_lossy(&ch.id)
-            )),
-            _ => return Err(r.error("unknown_dependencies", "Unknown geometry chunk")),
-        }
-    }
+    geometry.read_chunks(&chunks[1..], counts, &mut layer.bad, report, c)?;
     if legacy {
-        // Stored polygon indices to face indices. An index past the last
-        // stored polygon stays out of range, so it is still caught below.
-        let face = |i: u32| match stored.get(i as usize) {
-            Some(Some(f)) => Some(*f),
-            Some(None) => None,
-            None => Some(u32::MAX),
-        };
-        ptag = ptag
-            .into_iter()
-            .filter_map(|(kind, i, tag)| face(i).map(|f| (kind, f, tag)))
-            .collect();
-        for map in &mut maps {
-            if map.domain == *b"VMAD" {
-                map.entries = std::mem::take(&mut map.entries)
-                    .into_iter()
-                    .filter_map(|(a, b, v)| match b {
-                        Some(i) => face(i).map(|f| (a, Some(f), v)),
-                        None => Some((a, b, v)),
-                    })
-                    .collect();
-            }
-        }
-        if short > 0 {
-            report.omit(format!(
-                "{name}: {short} one- or two-point polygon(s) not imported"
-            ));
-        }
+        geometry.remap_legacy_polygon_indices(report);
     }
-    if reps
-        .iter()
-        .any(|r| *r != crate::PolygonRepresentation::Face)
-    {
-        mesh.attributes.representations = reps;
-    }
-    // Format 4.x: points without polygons are kept as they are.
-    if points != polys && !(legacy && !polys) {
-        return Err(err("missing_required_mesh_data", "PNTS/POLS pair missing"));
-    }
-    // POLS may precede PNTS in a layer; check those indices once points are
-    // known. No byte location is kept for this path, so the offset is 0.
-    for (polygon, face) in mesh.faces.iter().enumerate() {
-        let n = face.vertices.len();
-        for (stored, &point) in face.vertices.iter().enumerate() {
-            if point as usize >= mesh.vertices.len() {
-                // Stored loops keep corner 0 and reverse the rest.
-                let corner = if stored == 0 { 0 } else { n - stored };
-                return Err(err(
-                    "invalid_point_reference",
-                    &point_reference(&name, polygon, corner, point, &mesh),
-                ));
-            }
-        }
-    }
+    geometry.finish_polygon_blocks()?;
+    let LayerGeometry {
+        mesh,
+        mut maps,
+        polygon_tags,
+        ..
+    } = geometry;
+    check_layer_point_references(mesh, name)?;
     // No keyhole polygons (Jason 2026-11-29): a polygon that repeats a
     // point is held as degenerate until the mesh is complete, then split
     // into ordinary polygons below.
@@ -536,16 +157,552 @@ fn layer(
     mesh.attributes.degenerate_faces.extend(&keyholes);
     // LEG-14: in format 4.x, bad geometry refuses this mesh only, with its
     // counts; nothing is repaired.
-    if legacy && let Some(reason) = legacy_geometry_problems(&mesh) {
-        bad.push(format!("Mesh '{name}' skipped: {reason}"));
-        return Ok(Layer {
-            id,
-            name,
-            mesh,
-            bad,
-            pivot: legacy.then_some(pivot),
-        });
+    if legacy && let Some(reason) = legacy_geometry_problems(mesh) {
+        layer.bad.push(format!("Mesh '{name}' skipped: {reason}"));
+        return Ok(layer);
     }
+    validate_layer_topology(mesh, name, legacy, &keyholes, report)?;
+    validate_layer_maps(mesh, &mut maps, name, legacy, &mut layer.bad, report, c)?;
+    apply_layer_uvs(mesh, &maps, c)?;
+    apply_layer_tags(mesh, polygon_tags, tags, name, legacy, report)?;
+    if !keyholes.is_empty() {
+        let (split, done) = crate::split_keyholes(mesh)
+            .map_err(|e| err("invalid_or_unsupported_topology", &format!("{name}: {e}")))?;
+        *mesh = split;
+        if let Some(note) = done.note(name) {
+            report.omit(note);
+        }
+    }
+    Ok(layer)
+}
+
+fn read_layer_header(
+    ch: Chunk<'_>,
+    legacy: bool,
+    old: bool,
+    report: &mut Report,
+    c: &mut Control<'_>,
+) -> Result<Layer> {
+    let mut r = Reader::new(ch.data, ch.offset);
+    r.u16()?;
+    r.u16()?;
+    let pivot = [r.f32()?, r.f32()?, r.f32()?];
+    let name = r.name(c)?;
+    let mut bad = Vec::new();
+    let id = if legacy {
+        read_legacy_layer_tail(&mut r, &name, old, &mut bad, report)?
+    } else {
+        read_modern_layer_tail(&mut r, &name, pivot, old, &mut bad)?
+    };
+    Ok(Layer {
+        id,
+        name,
+        mesh: Mesh::default(),
+        bad,
+        pivot: legacy.then_some(pivot),
+    })
+}
+
+fn read_legacy_layer_tail(
+    r: &mut Reader<'_>,
+    name: &str,
+    old: bool,
+    bad: &mut Vec<String>,
+    report: &mut Report,
+) -> Result<u32> {
+    // LEG-04: same fields up to the item id; the rest varies. A far
+    // longer record carries sculpt/multiresolution data.
+    let tail = r.take(r.data.len() - r.pos)?;
+    if tail.len() < 50 {
+        return Err(r.error("truncated_payload", "LAYR shorter than its fixed fields"));
+    }
+    let settings = &tail[50..];
+    if settings.len() > super::MAX_LAYER_SETTINGS_BYTES {
+        report.note_sculpt_layer(name);
+    } else if old {
+        // LEG-OLD-02 (provisional): formats 2.x and 3.x write other
+        // subdivision, curve and display settings after the item id.
+        // They don't change the polygon cage Operandi imports, so they
+        // aren't checked; the transform matrix still is (below).
+        report.omit("layer subdivision/display settings not read (older format)");
+    } else if !legacy_rest_allowed(settings)
+        || !matches!(&tail[2..6], [0x40, 0, 0, 0] | [0x40, 0xa0, 0, 0])
+    {
+        bad.push(format!("{name}: unsupported layer settings profile"));
+    }
+    let id = u32::from_be_bytes(tail[46..50].try_into().unwrap());
+    if old {
+        check_old_layer_matrix(tail, name, bad);
+    } else if tail[6..10] != hex("3db2b8c2") || !layer_matrix_is_identity(tail) {
+        bad.push(format!("{name}: unsupported layer settings profile"));
+    }
+    Ok(id)
+}
+
+fn read_modern_layer_tail(
+    r: &mut Reader<'_>,
+    name: &str,
+    pivot: [f64; 3],
+    old: bool,
+    bad: &mut Vec<String>,
+) -> Result<u32> {
+    let tail = r.take(72)?;
+    r.end()?;
+    let id = u32::from_be_bytes(tail[46..50].try_into().unwrap());
+    if pivot != [0.; 3] {
+        let [x, y, z] = pivot;
+        bad.push(format!(
+            "{name}: unsupported offset pivot (layer '{name}', pivot {x}, {y}, {z})"
+        ));
+    }
+    if old {
+        check_old_layer_matrix(tail, name, bad);
+    } else if tail[2..10] != hex("400000003db2b8c2")
+        || !layer_matrix_is_identity(tail)
+        || tail[50..] != hex("00100000000000000001000200020002000100010000")
+    {
+        bad.push(format!("{name}: unsupported layer settings profile"));
+    }
+    Ok(id)
+}
+
+fn check_old_layer_matrix(tail: &[u8], name: &str, bad: &mut Vec<String>) {
+    if !layer_matrix_is_identity(tail) {
+        bad.push(format!("{name}: unsupported layer matrix"));
+    }
+}
+
+fn layer_matrix_is_identity(tail: &[u8]) -> bool {
+    tail[10..46] == hex("3f8000000000000000000000000000003f8000000000000000000000000000003f800000")
+}
+
+type PolygonTag = ([u8; 4], u32, u16);
+type MapIdentity = ([u8; 4], [u8; 4], String);
+
+struct LayerGeometry<'a> {
+    legacy: bool,
+    name: &'a str,
+    mesh: &'a mut Mesh,
+    has_points: bool,
+    has_polygons: bool,
+    maps: Vec<Map>,
+    identities: BTreeSet<MapIdentity>,
+    polygon_tags: Vec<PolygonTag>,
+    // Format 4.x layers can hold several POLS blocks (one per polygon type);
+    // PTAG and VMAD polygon indices count within the latest block. `None`
+    // while the latest block was skipped (curves), so its records are too.
+    poly_base: Option<u32>,
+    // Legacy: stored polygon index (as PTAG/VMAD count them) to the face it
+    // became; `None` for a polygon left out (fewer than 3 corners).
+    stored_faces: Vec<Option<u32>>,
+    short_polygons: usize,
+    representations: Vec<crate::PolygonRepresentation>,
+}
+
+impl LayerGeometry<'_> {
+    fn read_chunks(
+        &mut self,
+        chunks: &[Chunk<'_>],
+        counts: &mut Counts,
+        bad: &mut Vec<String>,
+        report: &mut Report,
+        c: &mut Control<'_>,
+    ) -> Result<()> {
+        let name = self.name;
+        for ch in chunks {
+            c.check("geometry decoding")?;
+            c.at = Some((ch.id, ch.offset));
+            let mut r = Reader::new(ch.data, ch.offset);
+            match &ch.id {
+                b"BBOX" => {
+                    r.take(24)?;
+                    r.end()?;
+                    report.omit("cached layer bounds");
+                }
+                b"VMPA" => {
+                    if ch.data != [0, 0, 0, 1, 0, 0, 0, 6] {
+                        bad.push(format!("{name}: unsupported VMPA qualifier"));
+                    }
+                }
+                b"PNTS" => self.read_points(&mut r, counts, c)?,
+                b"POLS" => self.read_polygons(&mut r, counts, report, c)?,
+                b"VMAP" | b"VMAD" | b"VMED" => self.read_map(ch.id, &mut r, counts, report, c)?,
+                b"PTAG" => self.read_tags(&mut r, report, c)?,
+                _ if self.legacy => report.omit(format!(
+                    "{} layer chunk not imported",
+                    String::from_utf8_lossy(&ch.id)
+                )),
+                _ => return Err(r.error("unknown_dependencies", "Unknown geometry chunk")),
+            }
+        }
+        Ok(())
+    }
+
+    fn read_points(
+        &mut self,
+        r: &mut Reader<'_>,
+        counts: &mut Counts,
+        c: &mut Control<'_>,
+    ) -> Result<()> {
+        if self.has_points {
+            return Err(r.error("unsupported_repeated_geometry_block", "Repeated PNTS"));
+        }
+        self.has_points = true;
+        if !r.data.len().is_multiple_of(12) {
+            return Err(r.error(
+                "invalid_point_payload_size",
+                "PNTS must contain F32 triples",
+            ));
+        }
+        let n = r.data.len() / 12;
+        counts.points += n;
+        if counts.points > super::MAX_FILE_POINTS {
+            return Err(r.error("point_count_limit", "Global point budget"));
+        }
+        // OLD-06: the same per-point and per-polygon charges as the
+        // format 16/17 reader (phase1.rs), which reads the same data.
+        c.charge(n * 48)?;
+        self.mesh
+            .vertices
+            .try_reserve_exact(n)
+            .map_err(|_| r.error("allocation_failure", "Point allocation"))?;
+        while !r.done() {
+            c.check("point decoding")?;
+            let mut coordinate = || {
+                r.f32().map_err(|mut e| {
+                    if e.category == "nonfinite_modeling_value" {
+                        e.category = "nonfinite_geometry";
+                    }
+                    e
+                })
+            };
+            self.mesh
+                .vertices
+                .push(DVec3::new(coordinate()?, coordinate()?, -coordinate()?));
+        }
+        Ok(())
+    }
+
+    fn read_polygons(
+        &mut self,
+        r: &mut Reader<'_>,
+        counts: &mut Counts,
+        report: &mut Report,
+        c: &mut Control<'_>,
+    ) -> Result<()> {
+        let name = self.name;
+        if self.has_polygons && !self.legacy {
+            return Err(r.error("unsupported_repeated_geometry_block", "Repeated POLS"));
+        }
+        self.has_polygons = true;
+        let kind = r.id()?;
+        if self.legacy && !matches!(&kind, b"FACE" | b"SUBD" | b"PSUB") {
+            // Curves and other polygon types aren't imported yet.
+            report.omit(format!(
+                "{} polygon block(s) not imported (curves)",
+                String::from_utf8_lossy(&kind)
+            ));
+            self.poly_base = None;
+            return Ok(());
+        }
+        self.poly_base = Some(if self.legacy {
+            self.stored_faces.len() as u32
+        } else {
+            self.mesh.faces.len() as u32
+        });
+        if !matches!(&kind, b"FACE" | b"SUBD" | b"PSUB") {
+            return Err(r.error(
+                "unsupported_face_type",
+                &format!(
+                    "{} unparsed, declared payload {} bytes",
+                    String::from_utf8_lossy(&kind),
+                    r.data.len()
+                ),
+            ));
+        }
+        // LEG-06 (Jason, 2026-11-03): SUBD and PSUB share FACE's
+        // record layout and import as their control cage; the type is
+        // kept per polygon for a later subdivision feature.
+        let representation = match &kind {
+            b"SUBD" => Some(crate::PolygonRepresentation::Subdivs),
+            b"PSUB" => Some(crate::PolygonRepresentation::CatmullClark),
+            _ => None,
+        };
+        // LEG-05: format 4.x counts use 11 bits; the rest must be zero.
+        let mask: u16 = if self.legacy { 2047 } else { 1023 };
+        while !r.done() {
+            c.check("polygon decoding")?;
+            let word = r.u16()?;
+            let n = (word & mask) as usize;
+            if word & !mask != 0 {
+                return Err(r.error("unsupported_face_flags", "Nonzero polygon flags"));
+            }
+            if n < 3 && self.legacy {
+                // LEG-OLD-06 (provisional): one- and two-point
+                // polygons (points and lines) aren't faces; left
+                // out with a count, their tags and UVs with them.
+                for _ in 0..n {
+                    r.vx()?;
+                }
+                self.stored_faces.push(None);
+                self.short_polygons += 1;
+                continue;
+            }
+            if n < 3 {
+                return Err(r.error(
+                    "unsupported_or_invalid_face",
+                    "A polygon needs at least 3 corners",
+                ));
+            }
+            if representation.is_some() {
+                counts.subdivision += 1;
+            }
+            counts.polys += 1;
+            counts.corners += n;
+            if counts.polys > super::MAX_FILE_POINTS || counts.corners > super::MAX_FILE_CORNERS {
+                return Err(r.error("resource_limit", "Polygon/corner budget"));
+            }
+            c.charge(256 + n * 64)?;
+            let mut vertices = Vec::new();
+            vertices
+                .try_reserve_exact(n)
+                .map_err(|_| r.error("allocation_failure", "Polygon allocation"))?;
+            for corner in 0..n {
+                let at = r.base + r.pos;
+                let point = r.vx()?;
+                // With PNTS already decoded, refuse at the index itself.
+                if self.has_points && point as usize >= self.mesh.vertices.len() {
+                    return Err(Error::new(
+                        "invalid_point_reference",
+                        at,
+                        &point_reference(name, self.mesh.faces.len(), corner, point, self.mesh),
+                    ));
+                }
+                vertices.push(point);
+            }
+            vertices[1..].reverse();
+            if self.legacy {
+                self.stored_faces.push(Some(self.mesh.faces.len() as u32));
+            }
+            self.representations
+                .push(representation.unwrap_or_default());
+            self.mesh.faces.push(Face {
+                vertices,
+                uv: None,
+                material: String::new(),
+                smooth: false,
+                part: None,
+                material_label: None,
+            });
+        }
+        Ok(())
+    }
+
+    fn read_map(
+        &mut self,
+        domain: [u8; 4],
+        r: &mut Reader<'_>,
+        counts: &mut Counts,
+        report: &mut Report,
+        c: &mut Control<'_>,
+    ) -> Result<()> {
+        let name = self.name;
+        let kind = r.id()?;
+        let dimension = r.u16()?;
+        let map_name = r.name(c)?;
+        // Format 4.x: only UV maps are imported; any other map, an
+        // odd UV map or a repeat is left out with a note, never the
+        // mesh (weights, morphs, colors, selection sets, ...).
+        if self.legacy
+            && (kind != *b"TXUV"
+                || dimension != 2
+                || domain == *b"VMED"
+                || (domain == *b"VMAD" && self.poly_base.is_none())
+                || !self.identities.insert((domain, kind, map_name.clone())))
+        {
+            report.omit(format!(
+                "{} map not imported",
+                String::from_utf8_lossy(&kind).trim()
+            ));
+            return Ok(());
+        }
+        if dimension > 4 {
+            return Err(r.error("unsupported_map_dimension", "Map dimension exceeds four"));
+        }
+        let expected = match &kind {
+            b"TXUV" => 2,
+            b"BSPL" | b"WGHT" | b"SUBV" => 1,
+            b"NORM" | b"RGB " | b"MORF" | b"SPOT" => 3,
+            b"RGBA" => 4,
+            b"PICK" | b"EPCK" => 0,
+            _ => {
+                return Err(r.error(
+                    "unsupported_modeling_map",
+                    &format!(
+                        "{map_name}: unknown {} unparsed, declared payload {} bytes",
+                        String::from_utf8_lossy(&kind),
+                        r.data.len()
+                    ),
+                ));
+            }
+        };
+        if dimension != expected {
+            return Err(r.error("unsupported_map_dimension", &map_name));
+        }
+        if !self.legacy && !self.identities.insert((domain, kind, map_name.clone())) {
+            return Err(r.error("duplicate_map_ownership", "Repeated map block"));
+        }
+        let mut entries = Vec::new();
+        let mut keys = BTreeSet::new();
+        let mut repeated = false;
+        while !r.done() {
+            c.check("map decoding")?;
+            // OLD-02: map entries are geometry, not metadata.
+            counts.maps += 1;
+            if counts.maps > super::MAX_FILE_CORNERS {
+                return Err(r.error("resource_limit", "Map entry budget"));
+            }
+            c.charge(512)?;
+            let a = r.vx()?;
+            let b = if domain == *b"VMAP" {
+                None
+            } else {
+                Some(r.vx()? + self.poly_base.unwrap_or(0))
+            };
+            let mut values = Vec::new();
+            for _ in 0..dimension {
+                values.push(r.f32()?);
+            }
+            if !keys.insert((a, b)) {
+                // Legacy: a UV map giving one corner two values is
+                // left out whole, not the mesh.
+                if self.legacy {
+                    repeated = true;
+                    continue;
+                }
+                return Err(r.error("duplicate_map_ownership", &map_name));
+            }
+            entries.push((a, b, values));
+        }
+        if repeated {
+            report.omit(format!(
+                "{name}: UV map '{map_name}' with repeated entries not imported"
+            ));
+            return Ok(());
+        }
+        self.maps.push(Map {
+            kind,
+            name: map_name,
+            domain,
+            dimension,
+            entries,
+        });
+        Ok(())
+    }
+
+    fn read_tags(
+        &mut self,
+        r: &mut Reader<'_>,
+        report: &mut Report,
+        c: &mut Control<'_>,
+    ) -> Result<()> {
+        let kind = r.id()?;
+        if self.legacy && (!matches!(&kind, b"MATR" | b"PART") || self.poly_base.is_none()) {
+            report.omit(format!(
+                "{} polygon tags not imported",
+                String::from_utf8_lossy(&kind)
+            ));
+            return Ok(());
+        }
+        if !matches!(&kind, b"MATR" | b"PART") {
+            return Err(r.error(
+                "unsupported_polygon_membership",
+                "Unknown PTAG classification",
+            ));
+        }
+        while !r.done() {
+            c.check("tag decoding")?;
+            c.charge(128)?;
+            self.polygon_tags
+                .push((kind, r.vx()? + self.poly_base.unwrap_or(0), r.u16()?));
+        }
+        Ok(())
+    }
+
+    fn remap_legacy_polygon_indices(&mut self, report: &mut Report) {
+        let name = self.name;
+        let short_polygons = self.short_polygons;
+        // Stored polygon indices to face indices. An index past the last
+        // stored polygon stays out of range, so it is still caught below.
+        let face = |i: u32| match self.stored_faces.get(i as usize) {
+            Some(Some(f)) => Some(*f),
+            Some(None) => None,
+            None => Some(u32::MAX),
+        };
+        self.polygon_tags = std::mem::take(&mut self.polygon_tags)
+            .into_iter()
+            .filter_map(|(kind, i, tag)| face(i).map(|f| (kind, f, tag)))
+            .collect();
+        for map in &mut self.maps {
+            if map.domain == *b"VMAD" {
+                map.entries = std::mem::take(&mut map.entries)
+                    .into_iter()
+                    .filter_map(|(a, b, v)| match b {
+                        Some(i) => face(i).map(|f| (a, Some(f), v)),
+                        None => Some((a, b, v)),
+                    })
+                    .collect();
+            }
+        }
+        if short_polygons > 0 {
+            report.omit(format!(
+                "{name}: {short_polygons} one- or two-point polygon(s) not imported"
+            ));
+        }
+    }
+
+    fn finish_polygon_blocks(&mut self) -> Result<()> {
+        if self
+            .representations
+            .iter()
+            .any(|r| *r != crate::PolygonRepresentation::Face)
+        {
+            self.mesh.attributes.representations = std::mem::take(&mut self.representations);
+        }
+        // Format 4.x: points without polygons are kept as they are.
+        if self.has_points != self.has_polygons && !(self.legacy && !self.has_polygons) {
+            return Err(err("missing_required_mesh_data", "PNTS/POLS pair missing"));
+        }
+        Ok(())
+    }
+}
+
+fn check_layer_point_references(mesh: &Mesh, name: &str) -> Result<()> {
+    // POLS may precede PNTS in a layer; check those indices once points are
+    // known. No byte location is kept for this path, so the offset is 0.
+    for (polygon, face) in mesh.faces.iter().enumerate() {
+        let n = face.vertices.len();
+        for (stored, &point) in face.vertices.iter().enumerate() {
+            if point as usize >= mesh.vertices.len() {
+                // Stored loops keep corner 0 and reverse the rest.
+                let corner = if stored == 0 { 0 } else { n - stored };
+                return Err(err(
+                    "invalid_point_reference",
+                    &point_reference(name, polygon, corner, point, mesh),
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn validate_layer_topology(
+    mesh: &Mesh,
+    name: &str,
+    legacy: bool,
+    keyholes: &BTreeSet<u32>,
+    report: &mut Report,
+) -> Result<()> {
     // A face with distinct corners but no area is degenerate geometry, not a
     // topology error. This is the mesh's own exact zero-normal test, no
     // tolerance; repeated corners stay with topology validation below.
@@ -587,6 +744,18 @@ fn layer(
             "{name}: {crossing} polygon(s) with a self-crossing or very thin outline kept as they are (drawn approximately)"
         ));
     }
+    Ok(())
+}
+
+fn validate_layer_maps(
+    mesh: &Mesh,
+    maps: &mut Vec<Map>,
+    name: &str,
+    legacy: bool,
+    bad: &mut Vec<String>,
+    report: &mut Report,
+    c: &mut Control<'_>,
+) -> Result<()> {
     let map_names = maps
         .iter()
         .map(|m| (m.kind, m.name.as_str()))
@@ -613,7 +782,7 @@ fn layer(
             ));
         }
     }
-    for map in &maps {
+    for map in maps {
         c.check("map reference resolution")?;
         for (a, b, _) in &map.entries {
             if *a as usize >= mesh.vertices.len() {
@@ -652,7 +821,11 @@ fn layer(
             bad.push(format!("{name}: unsupported TXUV edge domain"));
         }
     }
-    for map in &maps {
+    Ok(())
+}
+
+fn apply_layer_uvs(mesh: &mut Mesh, maps: &[Map], c: &mut Control<'_>) -> Result<()> {
+    for map in maps {
         if map.kind == *b"TXUV" && !mesh.uv_maps.contains_key(&map.name) {
             c.charge(mesh.faces.iter().map(|f| 64 + f.vertices.len() * 48).sum())?;
             mesh.uv_maps.insert(
@@ -666,7 +839,7 @@ fn layer(
     }
     // Continuous point values first, corner overrides second, independent of file order.
     for domain in [*b"VMAP", *b"VMAD"] {
-        for map in &maps {
+        for map in maps {
             if map.kind == *b"TXUV" && map.domain == domain {
                 let values = mesh.uv_maps.get_mut(&map.name).unwrap();
                 let keyed = map
@@ -693,9 +866,20 @@ fn layer(
             }
         }
     }
+    Ok(())
+}
+
+fn apply_layer_tags(
+    mesh: &mut Mesh,
+    polygon_tags: Vec<PolygonTag>,
+    tags: &[String],
+    name: &str,
+    legacy: bool,
+    report: &mut Report,
+) -> Result<()> {
     let mut assigned = BTreeSet::new();
     let mut broken_tags = 0;
-    for (kind, face, tag) in ptag {
+    for (kind, face, tag) in polygon_tags {
         // Format 4.x: a tag pointing nowhere, or a second tag for the same
         // polygon, is left out rather than refusing the mesh.
         if legacy
@@ -734,21 +918,7 @@ fn layer(
             "{name}: {broken_tags} broken or repeated polygon tag(s) not imported"
         ));
     }
-    if !keyholes.is_empty() {
-        let (split, done) = crate::split_keyholes(&mesh)
-            .map_err(|e| err("invalid_or_unsupported_topology", &format!("{name}: {e}")))?;
-        mesh = split;
-        if let Some(note) = done.note(&name) {
-            report.omit(note);
-        }
-    }
-    Ok(Layer {
-        id,
-        name,
-        mesh,
-        bad,
-        pivot: legacy.then_some(pivot),
-    })
+    Ok(())
 }
 
 /// `preset`: the file is a mesh preset (`LXPM`): layers with no mesh item
@@ -2604,6 +2774,114 @@ mod legacy_relax_tests {
         assert_eq!(
             e.to_string(),
             "This file uses procedural modelling (Curve Fill, Matrix Compose, Push, pmodel.someNewOp), which Operandi can't import yet."
+        );
+    }
+}
+
+#[cfg(test)]
+mod layer_tests {
+    use super::*;
+
+    fn layr(tail: &[u8], pivot_x: f32) -> Vec<u8> {
+        let mut data = vec![0; 4];
+        data.extend(pivot_x.to_be_bytes());
+        data.extend([0; 8]);
+        data.extend(b"Layer\0");
+        data.extend(tail);
+        data
+    }
+
+    fn convert_layr(legacy: bool, old: bool, tail: &[u8], pivot_x: f32) -> (Result<Layer>, Report) {
+        let data = layr(tail, pivot_x);
+        let chunks = [Chunk {
+            id: *b"LAYR",
+            data: &data,
+            offset: 8,
+        }];
+        let mut report = Report::default();
+        let result = layer(
+            legacy,
+            old,
+            &chunks,
+            &[],
+            &mut Counts::default(),
+            &mut report,
+            &mut Control::new(&mut |_| true),
+        );
+        (result, report)
+    }
+
+    #[test]
+    fn legacy_tail_refusals_and_older_format_omissions() {
+        let mut tail = hex(
+            "ffff400000003db2b8c23f8000000000000000000000000000003f8000000000000000000000000000003f80000000000001",
+        );
+        let (short, _) = convert_layr(true, false, &tail[..49], 0.0);
+        assert_eq!(
+            short.err().unwrap(),
+            Error::new(
+                "truncated_payload",
+                8 + 22 + 49,
+                "LAYR shorter than its fixed fields"
+            )
+        );
+
+        let (unknown, _) = convert_layr(true, false, &tail, 0.0);
+        assert_eq!(
+            unknown.unwrap().bad,
+            ["Layer: unsupported layer settings profile"]
+        );
+
+        tail[10] = 0;
+        let (older, report) = convert_layr(true, true, &tail, 0.0);
+        assert_eq!(older.unwrap().bad, ["Layer: unsupported layer matrix"]);
+        assert_eq!(
+            report.omissions,
+            BTreeMap::from([(
+                "layer subdivision/display settings not read (older format)".into(),
+                1
+            )])
+        );
+
+        tail.resize(121, 0);
+        let (oversized, report) = convert_layr(true, true, &tail, 0.0);
+        assert_eq!(oversized.unwrap().bad, ["Layer: unsupported layer matrix"]);
+        assert_eq!(
+            report.notes,
+            ["Layer: sculpt/multiresolution levels not imported (base mesh only)"]
+        );
+        assert!(report.omissions.is_empty());
+    }
+
+    #[test]
+    fn modern_tail_requires_an_exact_payload_before_checking_settings() {
+        let mut tail = hex(
+            "ffff400000003db2b8c23f8000000000000000000000000000003f8000000000000000000000000000003f8000000000000100100000000000000001000200020002000100010000",
+        );
+        let (valid, _) = convert_layr(false, false, &tail, 0.0);
+        let valid = valid.unwrap();
+        assert_eq!(valid.id, 1);
+        assert!(valid.bad.is_empty());
+
+        tail[71] = 1;
+        let (bad, _) = convert_layr(false, false, &tail, 1.0);
+        assert_eq!(
+            bad.unwrap().bad,
+            [
+                "Layer: unsupported offset pivot (layer 'Layer', pivot 1, 0, 0)",
+                "Layer: unsupported layer settings profile"
+            ]
+        );
+
+        tail.push(0);
+        let (extra, _) = convert_layr(false, false, &tail, 1.0);
+        assert_eq!(
+            extra.err().unwrap(),
+            Error::new(
+                "unexpected_payload",
+                8 + 22 + 72,
+                "Payload was not consumed exactly"
+            )
         );
     }
 }

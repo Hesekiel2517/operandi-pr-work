@@ -1,4 +1,5 @@
 <!-- Operandi User Guide: Shatter (physics stages 8, 8b and 8c, fracture). Provisional names: PHYS-Q18, PHYS-Q19. -->
+<!-- requires-feature: physics -->
 # Shatter
 
 **Shatter** breaks a closed mesh into pieces that hold together until something hits them hard enough: a vase that bursts on the floor, a wall a ball smashes through, a column that cracks where it is struck.

@@ -19,7 +19,7 @@ impl Operandi {
             return None;
         }
         let item = self.editor.scene.selection.item?;
-        if !self.editor.stack_ghosted(item) {
+        if self.gpu_memory.unloaded(item) || !self.editor.stack_ghosted(item) {
             return None;
         }
         Some((item, self.editor.stack_result(item)?.mesh))

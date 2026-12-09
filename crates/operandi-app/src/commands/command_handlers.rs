@@ -204,6 +204,17 @@ fn answers(r: &mut Commands) {
     selection_answers(r);
     deform_answers(r);
     toggle_answers(r);
+    r.answer("operandi.view3d.advancedDetail", |a, call| {
+        use crate::view::advanced_view::Detail;
+        let current = a.display.settings.drawing.advanced.detail;
+        let value = call.rest.strip_prefix("value:").unwrap_or(call.rest);
+        CommandState::lit(
+            Detail::CHOICES
+                .iter()
+                .any(|(detail, label)| *detail == current && label.eq_ignore_ascii_case(value)),
+        )
+    })
+    .expect("Advanced material detail is registered");
     polygon_answers(r);
     crate::physics_constraint_ui::constraint_answers(r);
     crate::physics_force_ui::force_answers(r);
@@ -830,6 +841,9 @@ fn build() -> Commands {
     crate::commands::work_plane_commands::register(&mut r);
     super::center_pivot_commands::register(&mut r);
     crate::items::replicator_ui::register(&mut r);
+    on_words(&mut r, &["operandi.item.gpuUnload"], |a, c| {
+        a.gpu_unload_command(c.rest)
+    });
     key_commands(&mut r);
     crate::window_layout::tool_set_cycle::register(&mut r);
     crate::window_layout::tool_tab_order::register(&mut r);

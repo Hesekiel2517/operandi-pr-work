@@ -143,6 +143,12 @@ impl WorldFrame<'_> {
             }
             None => &display_scene.selection,
         };
+        if let Some(gpu) = self.viewport_gpu.as_mut() {
+            gpu.begin_budget_frame(
+                self.ctx.cumulative_pass_nr(),
+                self.display.settings.drawing.meshes,
+            );
+        }
         self.park_unshown();
         let mut draw = self.start_draw(selection.mode);
         let pass = self.begin_items(&draw);
@@ -155,6 +161,9 @@ impl WorldFrame<'_> {
         self.add_edge_mode_edges(&mut draw, selection, &pass);
         self.add_tag_outline(&mut draw, selection);
         self.resident_cache.retain(self.held);
+        self.gpu_memory
+            .restoring
+            .retain(|id| !self.resident_cache.holds(*id));
         if self.resident_cache.deferred() {
             self.ctx.request_repaint();
         }
@@ -181,6 +190,10 @@ impl WorldFrame<'_> {
         let display_scene = self.display_scene;
         let r = self.r;
         let ctx = self.ctx;
+        use crate::view::advanced_view::{self, DisplayOverride};
+        let drawing = &self.display.settings.drawing;
+        let advanced = drawing.advanced;
+        let display_override = advanced_view::display_override(&self.display.settings);
         let env_light = self.env_light;
         let selections_drawn = self.selections_drawn;
         let wide_wire = self.wide_wire;
@@ -204,7 +217,7 @@ impl WorldFrame<'_> {
         }
         // The view's own light (camera-fixed, VS-2); scene lights
         // only with Show Scene Lighting on.
-        let (key_light, shadows) = {
+        let (key_light, shadows, extra_headlight) = {
             let (_, right, up, forward) = self.camera.basis();
             let head = crate::display_shading::ViewBasis::new(
                 right.as_vec3(),
@@ -212,12 +225,16 @@ impl WorldFrame<'_> {
                 forward.as_vec3(),
             )
             .headlight();
-            crate::display_shading::key_light(
+            crate::display_shading::advanced_lights(
                 display_scene,
-                self.display.settings.drawing.scene_lighting,
+                advanced.lighting,
+                drawing.scene_lighting,
                 crate::gpu::KeyLight::Toward(head.to_array()),
             )
         };
+        for look in &mut looks {
+            look.extra_headlight = extra_headlight;
+        }
         let mut draw = crate::gpu::WorldDraw {
             camera: {
                 let mut camera = crate::gpu_scene::camera_uniform(self.camera, r, wide_wire);
@@ -233,8 +250,10 @@ impl WorldFrame<'_> {
             instances: Vec::new(),
             seams: Vec::new(),
             key_light,
+            display_override,
             shadows: shadows
-                && self.display.settings.drawing.shadows
+                && drawing.shadows
+                && advanced.detail.shadows()
                 && looks.iter().any(|l| l.style.shadows()),
             xray_items: self.editor.scene.shown_active_meshes(),
             xray_edges: Vec::new(),
@@ -271,7 +290,9 @@ impl WorldFrame<'_> {
         }
         // Selection x-ray opacity (0 = off) rides in the camera
         // uniform's spare slot.
-        draw.camera[23] = self.selection_preferences.xray_opacity();
+        if display_override == DisplayOverride::None {
+            draw.camera[23] = self.selection_preferences.xray_opacity();
+        }
         draw
     }
 
@@ -717,12 +738,14 @@ impl WorldFrame<'_> {
         item: &operandi_core::Item,
         matrix: glam::DMat4,
     ) {
-        box_strokes(
-            item.mesh.bounds(),
-            matrix,
-            box_colour(self.waiting_wire),
-            &mut draw.overlay.edges,
-        );
+        if !self.hide_restoring(item.id) {
+            box_strokes(
+                item.mesh.bounds(),
+                matrix,
+                box_colour(self.waiting_wire),
+                &mut draw.overlay.edges,
+            );
+        }
         self.gpu_memory.fill.behind(item.mesh.polygon_count());
     }
 
@@ -783,6 +806,12 @@ impl WorldFrame<'_> {
         tiny
     }
 
+    fn hide_restoring(&self, id: u64) -> bool {
+        self.viewport_preferences.items_over_card_memory
+            == crate::viewport_preferences::ItemsOverMemory::DontShow
+            && self.gpu_memory.restoring.contains(&id)
+    }
+
     /// Items that draw as wire instead of being built: boxed ones,
     /// muscles, and ones waiting their turn. True when `item` was one.
     fn draws_stand_in(
@@ -797,15 +826,19 @@ impl WorldFrame<'_> {
         let waiting_wire = self.waiting_wire;
         let muscle_wire = self.muscle_wire;
         let &ItemPass { remembered, .. } = pass;
-        if boxed.contains(&item.id)
-            && let Some(rep) = operandi_core::replicator::copy_replicator(item.id)
-        {
-            let color = box_colour(box_wire[&item.id]);
-            self.replica_boxes
-                .add(rep, item.mesh.bounds(), matrix, color);
-            return true;
-        }
         if boxed.contains(&item.id) {
+            if self.viewport_preferences.items_over_card_memory
+                == crate::viewport_preferences::ItemsOverMemory::DontShow
+                && self.gpu_memory.stand_ins.contains(&item.id)
+            {
+                return true;
+            }
+            if let Some(rep) = operandi_core::replicator::copy_replicator(item.id) {
+                let color = box_colour(box_wire[&item.id]);
+                self.replica_boxes
+                    .add(rep, item.mesh.bounds(), matrix, color);
+                return true;
+            }
             box_strokes(
                 item.mesh.bounds(),
                 matrix,
@@ -829,7 +862,7 @@ impl WorldFrame<'_> {
             && !self.gpu_memory.fill.admit();
         // How far the view has filled in (its loading bar).
         self.gpu_memory.fill.count(item.mesh.polygon_count(), waits);
-        if waits {
+        if waits && !self.hide_restoring(item.id) {
             box_strokes(
                 item.mesh.bounds(),
                 matrix,
@@ -1073,7 +1106,10 @@ impl WorldFrame<'_> {
             // A Static Mesh has no points to show or select (HS-13), and
             // reading them would open its packed form every frame.
             .filter(|i| {
-                active_ids.contains(&i.id) && resident.contains(&i.id) && !i.is_static_mesh()
+                active_ids.contains(&i.id)
+                    && resident.contains(&i.id)
+                    && !self.gpu_memory.unloaded(i.id)
+                    && !i.is_static_mesh()
             })
         {
             let Ok(matrix) = display_scene.world_matrix(item.id) else {
@@ -1157,7 +1193,10 @@ impl WorldFrame<'_> {
         // changes every frame). The pre-highlighted edge stays on
         // the CPU path below.
         for item in display_scene.items.iter().filter(|i| {
-            selection.mode == Mode::Edge && active_ids.contains(&i.id) && resident.contains(&i.id)
+            selection.mode == Mode::Edge
+                && active_ids.contains(&i.id)
+                && resident.contains(&i.id)
+                && !self.gpu_memory.unloaded(i.id)
         }) {
             let Ok(matrix) = display_scene.world_matrix(item.id) else {
                 continue;
@@ -1280,10 +1319,11 @@ impl WorldFrame<'_> {
         let resident = self.resident;
         if selection.tag.is_some()
             && selection.mode == Mode::Polygon
-            && let Some(item) = display_scene
-                .items
-                .iter()
-                .find(|i| Some(i.id) == selection.item && resident.contains(&i.id))
+            && let Some(item) = display_scene.items.iter().find(|i| {
+                Some(i.id) == selection.item
+                    && resident.contains(&i.id)
+                    && !self.gpu_memory.unloaded(i.id)
+            })
             && let Ok(matrix) = display_scene.world_matrix(item.id)
         {
             let (item, matrix) = self.placed(item, matrix);

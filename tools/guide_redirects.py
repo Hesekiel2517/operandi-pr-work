@@ -67,9 +67,9 @@ REDIRECT = """<!DOCTYPE html>
 <meta charset="utf-8">
 <title>{title}</title>
 <meta name="robots" content="noindex">
+<script>location.replace("{target_js}" + location.search + location.hash);</script>
 <meta http-equiv="refresh" content="0; url={target}">
 <link rel="canonical" href="{target}">
-<script>location.replace("{target_js}" + location.hash);</script>
 </head>
 <body><p>This help page has moved to <a href="{target}">{title}</a>.</p></body>
 </html>

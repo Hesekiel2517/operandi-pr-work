@@ -45,6 +45,10 @@ fn particles(sim: &Simulation, frame: i32, system: u64) -> ParticleFrame {
 /// Whether this machine has a card that computes; prints why a test does
 /// nothing when it hasn't.
 fn have_gpu() -> bool {
+    if std::env::var_os("OPERANDI_TEST_GPU").is_some_and(|value| value == "off") {
+        println!("GPU tests disabled by OPERANDI_TEST_GPU");
+        return false;
+    }
     let ok = crate::particle_gpu::gpu().is_some();
     if !ok {
         println!("no graphics card that can compute; nothing to compare");

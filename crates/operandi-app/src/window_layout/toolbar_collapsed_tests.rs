@@ -847,10 +847,7 @@ fn compact_s_tabs_sit_inside_the_bar_beside_the_icons_with_a_grip() {
 }
 
 #[test]
-fn the_tabs_run_as_tall_as_the_tools_they_switch() {
-    // Sylvain, 2026-12-02: in Open and Compact the strip runs down the
-    // tools only (Open's Tool Properties sits below it); Collapsed's
-    // strip is the bar and runs the view's full height (2026-11-30).
+fn the_tab_strip_starts_at_the_right_height_for_each_mode() {
     let (mut a, ctx) = collapsed();
     for mode in ["open", "compact", "collapsed"] {
         a.execute(&format!("operandi.toolbox.mode {mode}"));
@@ -865,11 +862,17 @@ fn the_tabs_run_as_tall_as_the_tools_they_switch() {
         } else {
             let strip = a.toolbar.strip_rect.expect("the strip");
             let drawer = a.toolbox_rects[crate::tool_tab_cycle::DRAWER];
-            assert!(
-                (strip.bottom() - drawer.bottom()).abs() < 0.5
-                    && (strip.top() - drawer.top()).abs() < 0.5,
-                "{mode}: {strip:?} vs {drawer:?}"
-            );
+            assert_eq!(strip.bottom(), drawer.bottom(), "{mode}");
+            if mode == "compact" {
+                let toolbox_top = leaf(&a, Pane::Toolbox).top() + crate::toolbox::DOCK_PANEL_INSET;
+                assert_eq!(
+                    strip.top(),
+                    toolbox_top + crate::viewport_buttons::HEADER_HEIGHT
+                );
+                assert_eq!(drawer.top(), toolbox_top);
+            } else {
+                assert_eq!(strip.top(), drawer.top(), "{mode}");
+            }
         }
     }
 }

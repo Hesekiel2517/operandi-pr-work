@@ -471,6 +471,7 @@ impl Bridge {
             scene: scene.clone(),
             ..Default::default()
         };
+        self.editor.restore_tool_curves();
         // Its simulation cache, `<scene>.opsim`, as File > Open reads it.
         self.editor.physics_load_cache(std::path::Path::new(path));
         self.document = Document {

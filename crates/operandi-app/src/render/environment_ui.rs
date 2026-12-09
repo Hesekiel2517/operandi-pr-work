@@ -1765,6 +1765,18 @@ impl Operandi {
         crate::gpu::EnvLook,
         std::sync::Arc<crate::environment_gpu::SkyPicture>,
     )> {
+        use crate::view::advanced_view::{self, Detail, Lighting};
+        let settings = &self.display.settings;
+        if !advanced_view::visible(settings)
+            || settings.drawing.advanced.detail == Detail::Simple
+            || !settings
+                .drawing
+                .advanced
+                .lighting
+                .is_none_or(Lighting::environment)
+        {
+            return None;
+        }
         let Some(sky) = self
             .editor
             .scene

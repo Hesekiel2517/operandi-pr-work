@@ -55,18 +55,16 @@ case "${OPERANDI_PYTHON_BUILD:-1}" in
         export PYO3_CONFIG_FILE OPERANDI_PYTHON_BUILD_HOME
         ;;
 esac
-# 3D painting is on by default (the maintainer, 2026-11-19);
-# OPERANDI_PAINTING=0 builds without it. Either switch off means
-# --no-default-features with the other one named.
-if [ "${OPERANDI_PAINTING:-1}" = 0 ]; then
+# Painting, Python and physics are on by default. Physics joined the
+# defaults on 2026-12-09 (maintainer). If any is disabled, name the others.
+if [ "${OPERANDI_PAINTING:-1}" = 0 ] || [ "${OPERANDI_PHYSICS:-1}" = 0 ]; then
     NO_DEFAULT="--no-default-features"
-    [ "${OPERANDI_PYTHON_BUILD:-1}" != 0 ] && FEATURES="${FEATURES:+$FEATURES,}python"
-elif [ -n "$NO_DEFAULT" ]; then
-    FEATURES="${FEATURES:+$FEATURES,}painting"
 fi
-# Rigid-body physics is off by default until Jason has tried it
-# (2026-12-05); OPERANDI_PHYSICS=1 builds it in.
-[ "${OPERANDI_PHYSICS:-0}" = 1 ] && FEATURES="${FEATURES:+$FEATURES,}physics"
+if [ -n "$NO_DEFAULT" ]; then
+    [ "${OPERANDI_PAINTING:-1}" != 0 ] && FEATURES="${FEATURES:+$FEATURES,}painting"
+    [ "${OPERANDI_PHYSICS:-1}" != 0 ] && FEATURES="${FEATURES:+$FEATURES,}physics"
+    [ "${OPERANDI_PYTHON_BUILD:-1}" != 0 ] && FEATURES="${FEATURES:+$FEATURES,}python"
+fi
 [ -n "$FEATURES" ] && FEATURES="--features $FEATURES"
 CARGO_PROFILE="$PROFILE"
 [ "$PROFILE" = debug ] && CARGO_PROFILE=dev

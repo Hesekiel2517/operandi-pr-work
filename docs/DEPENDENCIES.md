@@ -837,7 +837,8 @@ at commit `3eb35f85996baa6c1b2e19bf297b22745c85e321` (2026-10-26, 5.3.0
 alpha), pinned in `scripts/build-cycles.sh`, with Operandi's changes in
 `crates/operandi-cycles/cycles/patches/` (each file says what it changes
 and why; Apache-2.0 §4(b): changed files carry an "Operandi:" comment).
-Today that is one: caustics-only lights (Direct Caustics, 2026-11-13). `crates/operandi-cycles`
+These include caustics-only lights and the viewport memory reservation after GPU kernels load.
+`crates/operandi-cycles`
 links it only when built with `--features cycles`; default builds contain
 none of it. Its licence, contributor list and the licences of the parts
 inside it (MikkTSpace, sky model, OSL shader code) are in
@@ -1227,8 +1228,9 @@ python-build-standalone (BSD-3-Clause build scripts; the interpreter and
 standard library keep CPython's PSF licence and the licences of the
 libraries it links, such as OpenSSL (Apache-2.0), zlib, libffi, SQLite
 (public domain), XZ and bzip2). `scripts/fetch-python.sh` records the exact
-release; its licence files are copied into the bundle's
-`Resources/licenses/python`.
+release. Licence and release information ship in
+`Contents/Resources/licenses/python` on macOS, `licenses/python` on
+Windows, and `usr/share/licenses/operandi/python` in the Linux AppImage.
 
 Unsafe Rust: `operandi-python/src/embed.rs` starts the interpreter with an
 isolated `PyConfig` and uses `PyThreadState_SetAsyncExc` for Stop; each

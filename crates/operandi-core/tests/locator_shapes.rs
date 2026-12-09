@@ -16,6 +16,8 @@
 //!    version with a Locator is refused.
 //! 6. Scripts reach the settings by their LS-03 names (`item.channel`).
 use glam::DVec3;
+use operandi_core::item_common::ItemCommonEdit;
+use operandi_core::item_extras::{DrawOptions, ExtraEdit, WireColor};
 use operandi_core::item_list::AddItemKind;
 use operandi_core::locator_shape::{CustomShape, DrawShape, LocatorShape, ShapeStyle};
 use operandi_core::*;
@@ -38,6 +40,127 @@ fn set(e: &mut Editor, id: u64, s: LocatorShape) -> Result<()> {
 
 fn line(e: &mut Editor, text: &str) -> Result<Option<String>> {
     command_line::run_line(e, text).expect("a command line")
+}
+
+fn draw_options(scene: &Scene, id: u64) -> Option<&DrawOptions> {
+    scene.item(id).unwrap().common.extras.draw_options.as_ref()
+}
+
+fn edit_draw(e: &mut Editor, items: Vec<u64>, edit: ExtraEdit) -> Result<()> {
+    e.dispatch(Command::EditItemCommon {
+        items,
+        edit: ItemCommonEdit::Extra(edit),
+    })
+}
+
+#[test]
+fn locator_fill_channels_edit_query_and_undo() {
+    let mut e = Editor::default();
+    let id = add(&mut e, AddItemKind::Locator);
+    line(&mut e, &format!("item.channel drawOptions true item:{id}")).unwrap();
+    assert_eq!(draw_options(&e.scene, id), Some(&DrawOptions::default()));
+    for channel in ["drawOptions", "fill", "fillColor.r"] {
+        assert!(!animation::keyable(&e.scene, id, channel));
+    }
+
+    for mode in WireColor::ALL {
+        let label = mode.label();
+        line(&mut e, &format!("item.channel fill {{{label}}} item:{id}")).unwrap();
+        assert_eq!(draw_options(&e.scene, id).unwrap().fill, mode);
+    }
+    line(
+        &mut e,
+        &format!("item.channel fillColor 0.25,0.5,0.75 item:{id}"),
+    )
+    .unwrap();
+    assert_eq!(
+        draw_options(&e.scene, id).unwrap().fill_color,
+        [0.25, 0.5, 0.75]
+    );
+    let query = line(&mut e, &format!("item.channel fillColor ? item:{id}")).unwrap();
+    assert_eq!(query.as_deref(), Some("0.25,0.5,0.75"));
+
+    e.dispatch(Command::Undo).unwrap();
+    assert_eq!(draw_options(&e.scene, id).unwrap().fill_color, [1.; 3]);
+    e.dispatch(Command::Redo).unwrap();
+    assert_eq!(
+        draw_options(&e.scene, id).unwrap().fill_color,
+        [0.25, 0.5, 0.75]
+    );
+    line(&mut e, &format!("item.channel drawOptions false item:{id}")).unwrap();
+    assert!(draw_options(&e.scene, id).is_none());
+    e.dispatch(Command::Undo).unwrap();
+    assert_eq!(
+        draw_options(&e.scene, id).unwrap().fill,
+        WireColor::BackgroundDark
+    );
+    assert_eq!(
+        draw_options(&e.scene, id).unwrap().fill_color,
+        [0.25, 0.5, 0.75]
+    );
+}
+
+#[test]
+fn locator_fill_multi_edit_is_atomic_and_undoable() {
+    let mut e = Editor::default();
+    let locator = add(&mut e, AddItemKind::Locator);
+    let group = add(&mut e, AddItemKind::GroupLocator);
+    e.dispatch(Command::NewMesh).unwrap();
+    let mesh = e.scene.selection.item.unwrap();
+    edit_draw(&mut e, vec![locator, mesh], ExtraEdit::DrawOptions(true)).unwrap();
+    let before = e.scene.clone();
+    for (items, edit) in [
+        (vec![], ExtraEdit::Fill(WireColor::User)),
+        (vec![locator, group], ExtraEdit::Fill(WireColor::User)),
+        (vec![locator, mesh], ExtraEdit::Fill(WireColor::User)),
+        (vec![locator], ExtraEdit::FillColor([0., 0., 1.1])),
+    ] {
+        assert!(edit_draw(&mut e, items, edit).is_err());
+        assert_eq!(e.scene, before);
+    }
+    edit_draw(&mut e, vec![group], ExtraEdit::DrawOptions(true)).unwrap();
+    edit_draw(
+        &mut e,
+        vec![locator, group],
+        ExtraEdit::Fill(WireColor::User),
+    )
+    .unwrap();
+    for id in [locator, group] {
+        assert_eq!(draw_options(&e.scene, id).unwrap().fill, WireColor::User);
+    }
+    e.dispatch(Command::Undo).unwrap();
+    for id in [locator, group] {
+        assert_eq!(draw_options(&e.scene, id).unwrap().fill, WireColor::Default);
+    }
+}
+
+#[test]
+fn locator_fill_settings_are_optional_and_versioned() {
+    let mut e = Editor::default();
+    let id = add(&mut e, AddItemKind::GroupLocator);
+    edit_draw(&mut e, vec![id], ExtraEdit::DrawOptions(true)).unwrap();
+    edit_draw(
+        &mut e,
+        vec![id],
+        ExtraEdit::Wireframe(WireColor::BackgroundDark),
+    )
+    .unwrap();
+    let old = String::from_utf8(persistence::encode(&e.scene).unwrap()).unwrap();
+    assert!(!old.contains("\"version\": 111"));
+    assert!(!old.contains("\"fill\"") && !old.contains("\"fill_color\""));
+    let reopened = persistence::decode(old.as_bytes()).unwrap();
+    assert_eq!(draw_options(&reopened, id), draw_options(&e.scene, id));
+
+    edit_draw(&mut e, vec![id], ExtraEdit::FillColor([0.25, 0.5, 0.75])).unwrap();
+    // Keep a custom RGB even while the current mode leaves it unused.
+    let saved = String::from_utf8(persistence::encode(&e.scene).unwrap()).unwrap();
+    assert!(saved.contains("\"version\": 111"));
+    assert_eq!(persistence::decode(saved.as_bytes()).unwrap(), e.scene);
+    edit_draw(&mut e, vec![id], ExtraEdit::Fill(WireColor::User)).unwrap();
+    let saved = String::from_utf8(persistence::encode(&e.scene).unwrap()).unwrap();
+    assert_eq!(persistence::decode(saved.as_bytes()).unwrap(), e.scene);
+    let mislabeled = saved.replacen("\"version\": 111", "\"version\": 110", 1);
+    assert!(persistence::decode(mislabeled.as_bytes()).is_err());
 }
 
 #[test]

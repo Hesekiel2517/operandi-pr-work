@@ -60,10 +60,18 @@ fn restart_id(view: u32) -> egui::Id {
 }
 
 /// What a snapshot is built from: the evaluated scene seen from the view.
-struct Job {
-    scene: operandi_core::Scene,
-    view: operandi_cycles::View,
-    size: [u32; 2],
+pub(super) struct Job {
+    pub(super) scene: operandi_core::Scene,
+    pub(super) view: operandi_cycles::View,
+    pub(super) size: [u32; 2],
+}
+
+impl Job {
+    pub(super) fn snapshot(
+        &self,
+    ) -> operandi_core::Result<operandi_core::render_snapshot::Snapshot> {
+        operandi_cycles::snapshot::live(&self.scene, self.view, self.size[0], self.size[1])
+    }
 }
 
 /// One view in the Storm mode.
@@ -174,7 +182,7 @@ fn build_snapshots(
         while let Ok(newer) = jobs.try_recv() {
             job = newer;
         }
-        let built = operandi_cycles::snapshot::live(&job.scene, job.view, job.size[0], job.size[1]);
+        let built = job.snapshot();
         let result = built.and_then(|snapshot| {
             session
                 .lock()

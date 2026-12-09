@@ -7,6 +7,7 @@ mod ctrl_shift_drags;
 mod dense_box;
 mod extend_handles;
 mod falloff_drag;
+mod frozen_view;
 mod gesture;
 mod handle_drag;
 mod handles;

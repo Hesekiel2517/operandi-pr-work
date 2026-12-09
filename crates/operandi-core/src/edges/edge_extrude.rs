@@ -40,7 +40,7 @@ use crate::corner_uv::{UvRows, corner_uv, lerp, records_from_uvs};
 use crate::topology::edge_key;
 use crate::{Face, Mesh, Result};
 use glam::{DVec2, DVec3};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// Where a new point comes from, for its UVs.
 #[derive(Clone, Copy)]
@@ -314,18 +314,21 @@ fn ridge_points(
 ) -> Result<BTreeMap<u32, u32>> {
     let p = |v: u32| mesh.vertices[v as usize];
     let mut ridge: BTreeMap<u32, u32> = BTreeMap::new();
+    // Each end's polygons, gathered in one pass (in rising polygon order,
+    // as `moved` is sorted by polygon first) instead of once per end.
+    let mut faces_at: HashMap<u32, Vec<usize>> = HashMap::new();
+    for &(f, w) in moved.keys() {
+        faces_at.entry(w).or_default().push(f);
+    }
     for &v in ends {
         if stays(v) {
             ridge.insert(v, v);
             continue;
         }
-        let faces: BTreeSet<usize> = moved
-            .keys()
-            .filter(|&&(_, w)| w == v)
-            .map(|&(f, _)| f)
-            .collect();
-        let n = faces
-            .iter()
+        let n = faces_at
+            .get(&v)
+            .into_iter()
+            .flatten()
             .map(|&f| mesh.normal(f))
             .sum::<DVec3>()
             .normalize_or_zero();

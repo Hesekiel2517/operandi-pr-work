@@ -131,11 +131,14 @@ fn ordered(mesh: &Mesh, selected: &[u32], what: &str) -> Result<Vec<u32>> {
         return Err(format!("{what} needs consistent winding; use Align first"));
     }
     let mut out = Vec::new();
+    // Flags, not a walk of `out` for every point: every vertex command
+    // comes through here, and a whole-mesh selection made it quadratic.
+    let mut taken = vec![false; mesh.vertices.len()];
     for &v in selected {
-        if v as usize >= mesh.vertices.len() {
+        let Some(seen) = taken.get_mut(v as usize) else {
             return Err("A selected point no longer exists".into());
-        }
-        if !out.contains(&v) {
+        };
+        if !std::mem::replace(seen, true) {
             out.push(v);
         }
     }
@@ -390,11 +393,21 @@ fn merge_groups(
                     .values()
                     .all(|m| (p(i) + delta(m, i)).distance(p(j) + delta(m, j)) <= distance))
     };
-    for i in 0..n {
-        for j in i + 1..n {
-            if close(i, j) {
-                let (a, b) = (root(&mut parent, i), root(&mut parent, j));
-                parent[a] = b;
+    let mut join = |i: usize, j: usize| {
+        if close(i, j) {
+            let (a, b) = (root(&mut parent, i), root(&mut parent, j));
+            parent[a] = b;
+        }
+    };
+    let points = sel.iter().map(|&v| mesh.vertices[v as usize]);
+    match crate::polygons::point_cells::PointCells::new(points, distance) {
+        // Only points in the same or a touching cell can be close enough.
+        Some(cells) => cells.near_pairs(&mut join),
+        None => {
+            for i in 0..n {
+                for j in i + 1..n {
+                    join(i, j);
+                }
             }
         }
     }
@@ -403,16 +416,16 @@ fn merge_groups(
         let r = root(&mut parent, i);
         groups.entry(r).or_default().push(i);
     }
-    let mut out: Vec<(Vec<u32>, DVec3)> = groups
-        .into_values()
-        .filter(|g| g.len() > 1)
+    // Groups in the order of their first point in the selection.
+    let mut groups: Vec<Vec<usize>> = groups.into_values().filter(|g| g.len() > 1).collect();
+    groups.sort_by_key(|g| g[0]);
+    groups
+        .into_iter()
         .map(|g| {
             let centre = g.iter().map(|&i| p(i)).sum::<DVec3>() / g.len() as f64;
             (g.iter().map(|&i| sel[i]).collect(), centre)
         })
-        .collect();
-    out.sort_by_key(|(m, _)| sel.iter().position(|v| *v == m[0]));
-    out
+        .collect()
 }
 
 /// Merge (tool and command): groups of points within `distance` weld at
@@ -445,12 +458,25 @@ fn merge(
 /// Returns `(face slot, corner)` pairs and whether the fan is closed.
 /// Walking face `f` then `g` means `g` is across the edge from `f`'s
 /// previous point to `v`, so the fan runs against each polygon's winding.
-fn fan(faces: &[OutFace], v: u32, what: &str) -> Result<(Vec<(usize, usize)>, bool)> {
-    let incident: Vec<(usize, usize)> = faces
+///
+/// `candidates` are the face slots that may use `v`, in rising order: every
+/// slot that does use it must be among them. Looking only there keeps a
+/// whole-mesh selection from scanning every polygon once per point.
+fn fan(
+    faces: &[OutFace],
+    candidates: &[u32],
+    v: u32,
+    what: &str,
+) -> Result<(Vec<(usize, usize)>, bool)> {
+    let mut incident: Vec<(usize, usize)> = candidates
         .iter()
-        .enumerate()
-        .filter_map(|(fi, f)| f.vertices.iter().position(|&x| x == v).map(|c| (fi, c)))
+        .filter_map(|&fi| {
+            let at = faces[fi as usize].vertices.iter().position(|&x| x == v);
+            at.map(|c| (fi as usize, c))
+        })
         .collect();
+    // A polygon using the point twice is listed twice in the lookup.
+    incident.dedup();
     let around = |&(fi, c): &(usize, usize)| {
         let vs = &faces[fi].vertices;
         let n = vs.len();
@@ -507,6 +533,25 @@ fn fan(faces: &[OutFace], v: u32, what: &str) -> Result<(Vec<(usize, usize)>, bo
         ));
     }
     Ok((order, closed))
+}
+
+/// Debug builds check the lookup against a scan of every polygon, on meshes
+/// small enough that the scan costs nothing.
+#[cfg(debug_assertions)]
+fn check_fan_against_a_full_scan(
+    faces: &[OutFace],
+    v: u32,
+    what: &str,
+    order: &[(usize, usize)],
+    closed: bool,
+) {
+    const MOST_FACES_SCANNED: usize = 512;
+    if faces.len() > MOST_FACES_SCANNED {
+        return;
+    }
+    let every: Vec<u32> = (0..faces.len() as u32).collect();
+    let scanned = fan(faces, &every, v, what).expect("the lookup found a fan the scan refuses");
+    assert_eq!((order, closed), (&scanned.0[..], scanned.1));
 }
 
 fn source_faces(mesh: &Mesh, what: &str) -> Result<Vec<OutFace>> {
@@ -1072,8 +1117,15 @@ fn corner_cut_full(
     let mut cuts = Vec::new();
     // Cut point → the selected point it was cut from.
     let mut cut_origin: BTreeMap<u32, u32> = BTreeMap::new();
+    // `faces` starts as the mesh's polygons slot for slot, and until a
+    // selected point's turn comes nothing takes it out of a polygon or puts
+    // it into one (cuts and caps only add new points), so the mesh's own
+    // point-to-polygons lookup stays right for it.
+    let point_faces = mesh.point_faces();
     for &v in sel {
-        let (order, closed) = fan(&faces, v, what)?;
+        let (order, closed) = fan(&faces, point_faces.of(v), v, what)?;
+        #[cfg(debug_assertions)]
+        check_fan_against_a_full_scan(&faces, v, what, &order, closed);
         if closed && order.len() < 3 {
             return Err(format!(
                 "{what} needs three or more polygons around an interior point"
@@ -1834,12 +1886,15 @@ pub fn vertex_extrude_weighted(
     if width == 0. {
         return Ok((mesh.clone(), [unweighted, sel].concat()));
     }
+    let point_faces = mesh.point_faces();
     let normals: BTreeMap<u32, DVec3> = sel
         .iter()
         .map(|&v| {
-            let n = (0..mesh.faces.len())
-                .filter(|&f| mesh.faces[f].vertices.contains(&v))
-                .map(|f| mesh.normal(f))
+            let mut around = point_faces.of(v).to_vec();
+            around.dedup();
+            let n = around
+                .iter()
+                .map(|&f| mesh.normal(f as usize))
                 .sum::<DVec3>();
             (v, n.normalize_or_zero())
         })
