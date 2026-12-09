@@ -97,3 +97,15 @@ the left view to Top.
     it draws over meshes in front of it. Flat Shaded: no lighting. The
     rows grey while the mode is Normal or the style is Wireframe; the
     Inactive tab has the same rows (no Overlay).
+
+## Advanced shading
+
+1. In one of the split views, choose **Advanced** for both mesh groups.
+   Open **Advanced Options** and confirm the **Advanced** section appears
+   only in that view.
+2. Click **Simple**, **Basic**, and **Full** in the header. Check that the
+   selection follows **Materials**, and that the shadow controls grey in
+   Simple. In a narrow view, change **Materials** through the panel.
+3. Apply **Quality** and **Simplified Modelling** from **Presets**. Check the
+   relief maps, shadows and materials, then quit and reopen the layout.
+   The settings of each view should return independently.

@@ -1282,6 +1282,8 @@ pub struct MaterialLooks {
     /// `None`: an untouched tree and no stored materials, plain fill
     /// everywhere without folding anything.
     tree: Option<operandi_core::shader_tree::ShaderTree>,
+    /// The same tree with texture layers disabled, shared by all views.
+    untextured_tree: Option<operandi_core::shader_tree::ShaderTree>,
     /// The tree was never edited (`Scene::stored_materials_tree`): a tag
     /// with no stored material keeps the plain fill, as renders give it
     /// default values.
@@ -1343,6 +1345,26 @@ impl PartialEq for GraphFlats {
         true
     }
 }
+fn untextured_tree(
+    tree: &operandi_core::shader_tree::ShaderTree,
+) -> Option<operandi_core::shader_tree::ShaderTree> {
+    use operandi_core::shader_tree::NodeKind;
+    if !tree
+        .nodes
+        .iter()
+        .any(|n| matches!(n.kind, NodeKind::Texture(_) | NodeKind::NodeMaterial(_)))
+    {
+        return None;
+    }
+    let mut tree = tree.clone();
+    for node in &mut tree.nodes {
+        if matches!(node.kind, NodeKind::Texture(_)) {
+            node.layer.enable = false;
+        }
+    }
+    Some(tree)
+}
+
 impl MaterialLooks {
     /// The looks of `scene`; images count as unreadable. The viewport uses
     /// `Resident::sync_materials`, which also averages image files.
@@ -1374,6 +1396,7 @@ impl MaterialLooks {
             _ => scene.shader_tree.resolved().into_owned(),
         });
         looks.mapped &= untouched;
+        looks.untextured_tree = looks.tree.as_ref().and_then(untextured_tree);
         looks.set_names = looks
             .tree
             .as_ref()
@@ -1506,8 +1529,17 @@ impl MaterialLooks {
         part: Option<&str>,
         sets: SetMask,
     ) -> Option<operandi_core::shader_eval::Surface> {
-        use operandi_core::shader_eval::Context;
-        let tree = self.tree.as_ref()?;
+        self.surface_in(self.tree.as_ref()?, item, material, part, sets)
+    }
+
+    fn surface_in(
+        &self,
+        tree: &operandi_core::shader_tree::ShaderTree,
+        item: u64,
+        material: &str,
+        part: Option<&str>,
+        sets: SetMask,
+    ) -> Option<operandi_core::shader_eval::Surface> {
         if self.mapped
             && !operandi_core::material::is_default_name(material)
             && !self.stored.contains(material)
@@ -1526,7 +1558,7 @@ impl MaterialLooks {
         // The masked selection sets this polygon is in (G-01), as renders
         // fold them (#264).
         let sets: Vec<&str> = self.set_names_in(sets).collect();
-        let surface = tree.evaluate(&Context {
+        let surface = tree.evaluate(&operandi_core::shader_eval::Context {
             item,
             ancestors: &ancestors,
             material,
@@ -1670,20 +1702,63 @@ impl MaterialLooks {
                 .filter(|p| p.per_pixel())
         };
         let clear = self.clear_of(&surface, textures);
+        let untextured = textures
+            .then(|| self.untextured_values(item, material, part, sets))
+            .flatten()
+            .filter(|alternate| {
+                // Keep plain geometry slim where this context sees no
+                // textures, even if another material in the scene has them.
+                program.is_some()
+                    || base.varies_by_pattern()
+                    || alternate.params != params.unwrap_or_default()
+                    || alternate.clear != clear
+                    || alternate.base
+                        != base
+                            .eval(&|id, _| self.image_average(id, true))
+                            .map(|v| v.clamp(0., 1.) as f32)
+            });
         let cut = if textures {
             self.cut_share(&surface)
         } else {
             0.
         };
-        (program.is_some() || params.is_some() || list.is_some() || clear.is_some() || cut > 0.)
-            .then_some(Made {
-                program,
-                params,
-                list,
-                clear,
-                cut,
-            })
+        (program.is_some()
+            || params.is_some()
+            || list.is_some()
+            || clear.is_some()
+            || cut > 0.
+            || untextured.is_some())
+        .then_some(Made {
+            program,
+            params,
+            untextured,
+            list,
+            clear,
+            cut,
+        })
     }
+    fn untextured_values(
+        &self,
+        item: u64,
+        material: &str,
+        part: Option<&str>,
+        sets: SetMask,
+    ) -> Option<Untextured> {
+        let surface =
+            self.surface_in(self.untextured_tree.as_ref()?, item, material, part, sets)?;
+        let (base, _) = Self::base_of(&surface);
+        let value = base.eval(&|_, _| [0.; 4]);
+        let plain = self.colour_of(value).is_none();
+        let params = self
+            .principled_of(&surface, false, plain)
+            .unwrap_or_default();
+        Some(Untextured {
+            base: value.map(|v| v.clamp(0., 1.) as f32),
+            params,
+            clear: self.clear_of(&surface, false),
+        })
+    }
+
     /// How much of a surface its cut-outs remove, on average (images as
     /// their average): Stencil's and an RGBA layer's cut value. Only for
     /// lighter shadows (VM-Q10): the Advanced style cuts per pixel.
@@ -1857,8 +1932,11 @@ impl MaterialLooks {
             .materials
             .iter()
             .all(|tag| self.flat(tag) == old.flat(tag))
-            && Self::contexts(&summary)
-                .all(|(tag, part)| self.surface(id, tag, part, 0) == old.surface(id, tag, part, 0))
+            && Self::contexts(&summary).all(|(tag, part)| {
+                self.surface(id, tag, part, 0) == old.surface(id, tag, part, 0)
+                    && self.untextured_values(id, tag, part, 0)
+                        == old.untextured_values(id, tag, part, 0)
+            })
     }
     /// After `same_surfaces`: `item`'s contexts keep the instances `old`
     /// gave them, so a later build of the item (a patched edit) writes
@@ -2482,12 +2560,20 @@ type ContextKey = (u64, String, Option<String>, SetMask);
 struct Made {
     program: Option<operandi_core::shader_wgsl::Program>,
     params: Option<operandi_core::blender_principled::Params>,
+    untextured: Option<Untextured>,
     list: Option<operandi_core::shader_wgsl::Program>,
     /// See-through: (tint, how much shows through).
     clear: Option<[f32; 4]>,
     /// The average share its cut-outs remove (shadows only).
     cut: f32,
 }
+#[derive(PartialEq)]
+struct Untextured {
+    base: [f32; 3],
+    params: operandi_core::blender_principled::Params,
+    clear: Option<[f32; 4]>,
+}
+
 /// An opaque instance's `Programs::clear` row.
 pub const OPAQUE: [f32; 4] = [1., 1., 1., 0.];
 #[derive(Default)]
@@ -2532,6 +2618,7 @@ impl Programs {
         let Made {
             program: p,
             params: surface,
+            untextured,
             list,
             clear,
             cut,
@@ -2542,8 +2629,19 @@ impl Programs {
             self.shadow.push(OPAQUE);
         }
         let mut entry = [0u32; 4];
-        let surface = surface.or(list.as_ref().map(|_| Default::default()));
+        let alternate_clear = untextured.as_ref().is_some_and(|u| u.clear.is_some());
+        let surface =
+            surface.or_else(|| (list.is_some() || untextured.is_some()).then(Default::default));
         if let Some(rows) = surface.map(|s: operandi_core::blender_principled::Params| s.rows()) {
+            // The alternate surface, when present, precedes the base colour
+            // flag and the regular surface. Per-view toggles keep instance
+            // IDs, geometry and textures shared across all views.
+            let base = untextured.map_or([0.; 4], |u| {
+                self.params.extend(u.params.rows());
+                self.params.push(u.clear.unwrap_or(OPAQUE));
+                [u.base[0], u.base[1], u.base[2], 1.]
+            });
+            self.params.push(base);
             entry[2] = self.params.len() as u32;
             entry[3] = 1;
             self.params.extend(rows);
@@ -2590,7 +2688,7 @@ impl Programs {
             uv_map,
             slot,
             coloured,
-            clear: clear.is_some(),
+            clear: clear.is_some() || alternate_clear,
             cut: cut > 0.,
         })
     }

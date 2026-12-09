@@ -181,6 +181,10 @@ impl WorldFrame<'_> {
         let display_scene = self.display_scene;
         let r = self.r;
         let ctx = self.ctx;
+        use crate::view::advanced_view::{self, DisplayOverride};
+        let drawing = &self.display.settings.drawing;
+        let advanced = drawing.advanced;
+        let display_override = advanced_view::display_override(&self.display.settings);
         let env_light = self.env_light;
         let selections_drawn = self.selections_drawn;
         let wide_wire = self.wide_wire;
@@ -204,7 +208,7 @@ impl WorldFrame<'_> {
         }
         // The view's own light (camera-fixed, VS-2); scene lights
         // only with Show Scene Lighting on.
-        let (key_light, shadows) = {
+        let (key_light, shadows, extra_headlight) = {
             let (_, right, up, forward) = self.camera.basis();
             let head = crate::display_shading::ViewBasis::new(
                 right.as_vec3(),
@@ -212,12 +216,16 @@ impl WorldFrame<'_> {
                 forward.as_vec3(),
             )
             .headlight();
-            crate::display_shading::key_light(
+            crate::display_shading::advanced_lights(
                 display_scene,
-                self.display.settings.drawing.scene_lighting,
+                advanced.lighting,
+                drawing.scene_lighting,
                 crate::gpu::KeyLight::Toward(head.to_array()),
             )
         };
+        for look in &mut looks {
+            look.extra_headlight = extra_headlight;
+        }
         let mut draw = crate::gpu::WorldDraw {
             camera: {
                 let mut camera = crate::gpu_scene::camera_uniform(self.camera, r, wide_wire);
@@ -233,8 +241,10 @@ impl WorldFrame<'_> {
             instances: Vec::new(),
             seams: Vec::new(),
             key_light,
+            display_override,
             shadows: shadows
-                && self.display.settings.drawing.shadows
+                && drawing.shadows
+                && advanced.detail.shadows()
                 && looks.iter().any(|l| l.style.shadows()),
             xray_items: self.editor.scene.shown_active_meshes(),
             xray_edges: Vec::new(),
@@ -271,7 +281,9 @@ impl WorldFrame<'_> {
         }
         // Selection x-ray opacity (0 = off) rides in the camera
         // uniform's spare slot.
-        draw.camera[23] = self.selection_preferences.xray_opacity();
+        if display_override == DisplayOverride::None {
+            draw.camera[23] = self.selection_preferences.xray_opacity();
+        }
         draw
     }
 

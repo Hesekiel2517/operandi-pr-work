@@ -103,13 +103,16 @@ fn view3d_command(k: &str) -> Option<(&'static str, bool)> {
     };
     VIEW3D
         .iter()
+        .chain(advanced::COMMANDS)
         .find(|(_, row)| *row == name)
         .map(|(c, _)| (*c, inactive))
 }
 
 /// The Viewport Properties rows (every tab, a camera listed).
 fn view3d_rows() -> Vec<Row> {
-    all_rows(&panel_tabs(true, &[]))
+    let mut tabs = panel_tabs(true, &[]);
+    advanced::extend_tabs(&mut tabs, true);
+    all_rows(&tabs)
 }
 
 /// The command a Viewport Properties row label runs, for the UIC-164 test.
@@ -385,7 +388,7 @@ impl Operandi {
     /// one. `view3d.showVertices` is the Vertex panel's (vertex_panel.rs).
     pub(crate) fn view3d_canonical(&mut self, text: &str) -> bool {
         // The Matcap style's command (an Operandi extra).
-        if self.view3d_matcap(text) {
+        if self.advanced_preset_command(text) || self.view3d_matcap(text) {
             return true;
         }
         let Ok(args) = command::tokens(text) else {
@@ -394,7 +397,10 @@ impl Operandi {
         let Some(first) = args.first() else {
             return false;
         };
-        let Some(&(command, row_name)) = VIEW3D.iter().find(|(c, _)| c.eq_ignore_ascii_case(first))
+        let Some(&(command, row_name)) = VIEW3D
+            .iter()
+            .chain(advanced::COMMANDS)
+            .find(|(c, _)| c.eq_ignore_ascii_case(first))
         else {
             return false;
         };

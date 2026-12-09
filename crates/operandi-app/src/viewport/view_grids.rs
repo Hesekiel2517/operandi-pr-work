@@ -15,7 +15,7 @@ impl Operandi {
     ) -> (Vec<grid::PlaneGrid>, String) {
         let mut grids = Vec::new();
         // #807: a transparent playblast leaves the grid out.
-        if self.playblast_clear() {
+        if self.playblast_clear() || self.advanced_widgets_hidden() {
             return (grids, String::new());
         }
         // Show Grid / Show Work Plane (Viewport Properties > Visibility):
