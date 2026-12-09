@@ -5479,3 +5479,7 @@ Beyond Modo, after the idea of Taz's triangulate kit (docs/DEPENDENCIES.md).
 - Mesh Stack op CDT Triangulation (`poly.cdt.meshop.item`, Polygon group) with the same fields.
 - New points: UVs blended inside their polygon, point weights, morphs, colours, point UVs and typed point maps blended, vertex sets kept when every source point is in them. Corner weights/colours on new interior corners are refused (as Straight Skeleton); the cut edges' corner data interpolate as Add Point.
 - Provisional: the kit's edge-length bound is kept through an area bound (√3/4 · size²) plus even cuts on the edges, so an edge can come out somewhat longer than Size; 200,000 new points at most per run. Not ported: the kit's interactive tool (tool pipe) and its keyhole handling (Operandi has no keyholes). GUI check pending: docs/TAZ_TRIANGULATE_GUI_QA.md.
+
+## 2026-12-09 — Label Offset arrows drag again (branch label-offset-arrows)
+
+- #948: in an item's Display tab, a drag on the Label Offset X / Y arrows now moves the label by the whole drag (one undo step), as other number fields do (UIC-53). Before, each frame restarted from the stored offset, so a drag ended where it began. No guide change: the arrows already work as the guide describes.
