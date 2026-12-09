@@ -7,7 +7,8 @@
 //! 1. Per-corner `N` normals land on the matching corners of the imported
 //!    polygon, as written, in the "Surface Normal" map shading reads.
 //! 2. A file without `N` gets no normal map.
-//! 3. A Z-up scene turns the normals with the points.
+//! 3. A Z-up scene turns the normals with the points: through the top
+//!    item's transform since #916, the mesh keeping the file's own space.
 use glam::DVec3;
 use operandi_core::interchange::{self, IMPORTED_NORMAL_MAP, IoOptions};
 use operandi_core::shading::{SmoothingSettings, mesh_corner_normals};
@@ -20,6 +21,13 @@ const NORMALS: [[f32; 3]; 4] = [[-1., 2., -1.], [1., 2., -1.], [0., 5., 0.], [-1
 /// The quad written as an Alembic file, with or without its normals,
 /// imported with `options`; its mesh.
 fn import(name: &str, with_normals: bool, options: IoOptions) -> Mesh {
+    let scene = import_scene(name, with_normals, options);
+    let item = scene.items.iter().find(|i| !i.mesh.faces.is_empty());
+    (*item.expect("a mesh").mesh).clone()
+}
+
+/// [`import`]'s whole scene.
+fn import_scene(name: &str, with_normals: bool, options: IoOptions) -> Scene {
     let dir = std::env::temp_dir().join(format!("operandi-abc-normals-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join(name);
@@ -30,14 +38,13 @@ fn import(name: &str, with_normals: bool, options: IoOptions) -> Mesh {
         indices: vec![0, 1, 2, 3],
         uvs: None,
         normals: with_normals.then(|| NORMALS.to_vec()),
+        node: None,
     };
-    operandi_alembic::write(&path, &[quad]).unwrap();
+    operandi_alembic::write(&path, &[], &[quad]).unwrap();
     interchange::set_io_options(options);
     let imported = interchange::import(&path);
     interchange::set_io_options(IoOptions::default());
-    let scene = imported.unwrap().scene;
-    let item = scene.items.iter().find(|i| !i.mesh.faces.is_empty());
-    (*item.expect("a mesh").mesh).clone()
+    imported.unwrap().scene
 }
 
 /// The written normal of the point the polygon's corner `c` uses, turned
@@ -79,19 +86,41 @@ fn an_abc_file_without_normals_gets_no_normal_map() {
 }
 
 #[test]
-fn a_z_up_scene_turns_the_abc_normals_with_the_points() {
+fn a_z_up_scene_turns_the_abc_item_and_its_normals_with_it() {
+    // Since #916 the mesh keeps the file's own space; the top item's
+    // transform makes the turn, for the points and the normals alike.
     let options = IoOptions {
         up_axis: 2,
         ..IoOptions::default()
     };
     let turn = options.file_to_scene();
-    let mesh = import("z-up.abc", true, options);
+    let scene = import_scene("z-up.abc", true, options);
+    let item = scene
+        .items
+        .iter()
+        .find(|i| !i.mesh.faces.is_empty())
+        .unwrap();
+    let world = scene.world_matrix(item.id).unwrap();
+    let mesh = &item.mesh;
     let corners = &mesh.attributes.corner_normals[IMPORTED_NORMAL_MAP][0];
     for (c, got) in corners.iter().enumerate() {
-        let want = written_at(&mesh, c, |v| turn * v);
+        let want = written_at(mesh, c, |v| v);
         assert!(
             got.get().unwrap().distance(want) < 1e-6,
             "{got:?} vs {want}"
+        );
+        let point = mesh.vertices[mesh.faces[0].vertices[c] as usize];
+        let turned = world.transform_point3(point);
+        assert!(
+            turned.distance(turn * point) < 1e-9,
+            "{turned} vs {}",
+            turn * point
+        );
+        let normal = world.transform_vector3(want);
+        assert!(
+            normal.distance(turn * want) < 1e-9,
+            "{normal} vs {}",
+            turn * want
         );
     }
 }
@@ -127,22 +156,51 @@ fn indexed_and_unindexed_scopes_assign_normals_to_the_matching_corners() {
     assert_eq!(fixture_normals(&scene, "Seam"), [a, b, a, a, b, b]);
 }
 
-#[test]
-fn a_mirrored_nonuniform_scale_uses_the_inverse_transpose() {
-    let scene = fixture_scene();
-    let mesh = fixture_mesh(&scene, "Scaled");
-    assert_eq!(mesh.faces[0].vertices.as_slice(), [0, 2, 1]);
-    assert_eq!(mesh.vertices[1], DVec3::new(-2., 0., 0.));
-    assert_eq!(fixture_normals(&scene, "Scaled"), [[-1., 1., 3.]; 6]);
+fn fixture_item<'a>(scene: &'a Scene, name: &str) -> &'a Item {
+    scene.items.iter().find(|i| i.name == name).unwrap()
 }
 
 #[test]
-fn a_singular_transform_leaves_the_baked_mesh_to_compute_its_normals() {
+fn a_mirrored_nonuniform_scale_stays_on_the_item_and_shades_as_before() {
+    // The "Mirror" node and its one mesh are one item (#916): the mesh
+    // keeps the file's points and normals, the item the mirroring scale.
     let scene = fixture_scene();
-    let mesh = fixture_mesh(&scene, "Collapsed");
-    assert!(mesh.attributes.corner_normals.is_empty());
-    let shaded = mesh_corner_normals(mesh, &SmoothingSettings::default());
-    assert_eq!(shaded[0][0], DVec3::Z);
+    let item = fixture_item(&scene, "Mirror");
+    assert_eq!(item.transform.scale.abs(), DVec3::new(2., 4., 1.));
+    let world = scene.world_matrix(item.id).unwrap();
+    assert!(world.determinant() < 0., "still mirrored");
+    let mesh = &item.mesh;
+    assert_eq!(mesh.vertices[1], DVec3::new(1., 0., 0.));
+    assert!(
+        world
+            .transform_point3(mesh.vertices[1])
+            .distance(DVec3::new(-2., 0., 0.))
+            < 1e-9
+    );
+    assert_eq!(fixture_normals(&scene, "Mirror"), [[2., 4., 3.]; 6]);
+    // Placed by the item, the written normal turns as the baked import
+    // turned it: by the inverse transpose, to (-1, 1, 3).
+    let turned = world
+        .inverse()
+        .transpose()
+        .transform_vector3(DVec3::new(2., 4., 3.));
+    assert!(turned.distance(DVec3::new(-1., 1., 3.)) < 1e-9, "{turned}");
+}
+
+#[test]
+fn a_flattening_transform_keeps_a_sliver_of_scale_and_the_mesh_its_normals() {
+    let path =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/alembic/normals.abc");
+    let imported = interchange::import(&path).unwrap();
+    let item = fixture_item(&imported.scene, "Flat");
+    assert_eq!(item.transform.scale, DVec3::new(1., 1., 1e-6));
+    assert!(
+        imported
+            .notes
+            .iter()
+            .any(|n| n.contains("flattened an axis"))
+    );
+    assert_eq!(fixture_normals(&imported.scene, "Flat"), [[1., 2., 3.]; 6]);
 }
 
 #[test]

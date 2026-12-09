@@ -22,6 +22,8 @@
 mod a31_combined;
 #[path = "a37_combined.rs"]
 mod a37_combined;
+#[path = "abc_hierarchy.rs"]
+mod abc_hierarchy;
 #[path = "abc_normals.rs"]
 mod abc_normals;
 #[cfg(operandi_specs)]
@@ -146,6 +148,8 @@ mod camera_properties;
 mod capsule_drawn_height;
 #[path = "cdt_triangulate.rs"]
 mod cdt_triangulate;
+#[path = "center_pivot.rs"]
+mod center_pivot;
 #[path = "chamfer_basic.rs"]
 mod chamfer_basic;
 #[cfg(operandi_specs)]

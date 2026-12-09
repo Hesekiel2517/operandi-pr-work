@@ -656,3 +656,53 @@ fn bevel_ops_saved_with_round_level_load_as_segments() {
     let op: VertexBevelOp = serde_json::from_value(old).unwrap();
     assert_eq!(op.segments, 1);
 }
+
+#[test]
+fn polygon_stack_bevel_options_share_the_direct_result_and_read_v1() {
+    let base = cube();
+    let (mut e, id) = with_base(base.clone());
+    let op = add(
+        &mut e,
+        id,
+        "poly.bevel.item",
+        json!({
+            "shift": 0.4, "inset": 0.1, "segments": 3, "autoWeld": true,
+            "weldRange": 0.0002, "falloffShift": false, "falloffInset": false
+        }),
+    );
+    only(&mut e, op, "0");
+    let options = operandi_core::BevelOptions {
+        segments: 3,
+        auto_weld: true,
+        weld_range: 0.0002,
+        falloff_shift: false,
+        falloff_inset: false,
+        ..Default::default()
+    };
+    let want =
+        operandi_core::bevel_geometry_applied(&base, &[0], 0.4, 0.1, true, &options, None, None)
+            .unwrap()
+            .mesh;
+    assert_eq!(ok(&e, id), want);
+
+    let old = operandi_core::mesh_stack::OpKind::from_raw(
+        "poly.bevel.item",
+        1,
+        json!({"shift": 0.4, "inset": 0.1, "group": true}),
+    );
+    assert_eq!(old.def().unwrap().version(), 2);
+    assert_eq!(old.values()["segments"], 1);
+    assert_eq!(old.values()["autoWeld"], false);
+    assert_eq!(old.values()["falloffShift"], true);
+    assert_eq!(old.values()["falloffInset"], true);
+    let before = e.scene.clone();
+    let invalid = json!({"segments": 0}).as_object().unwrap().clone();
+    assert!(
+        e.dispatch(Command::MeshOpSet {
+            op,
+            values: invalid
+        })
+        .is_err()
+    );
+    assert_eq!(e.scene, before);
+}

@@ -134,7 +134,7 @@ fn selected_points(mesh: &Mesh, selection: &Selection) -> Option<Vec<bool>> {
         }
     };
     match selection.mode {
-        Mode::Item => return None,
+        Mode::Item | Mode::Center | Mode::Pivot => return None,
         Mode::Vertex => selection.vertices.iter().for_each(|&v| mark(v)),
         Mode::Edge => selection.edges.iter().for_each(|&(a, b)| {
             mark(a);

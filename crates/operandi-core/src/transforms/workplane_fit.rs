@@ -149,7 +149,7 @@ fn fit_components(scene: &Scene, fallback: DMat3) -> Option<(DVec3, DMat3)> {
                 fallback,
             )
         }
-        Mode::Item => None,
+        Mode::Item | Mode::Center | Mode::Pivot => None,
     };
     fitted.or_else(|| {
         // WP-27: nothing (usable) selected: the visible polygons.

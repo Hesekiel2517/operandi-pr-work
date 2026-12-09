@@ -280,7 +280,7 @@ fn all_of(mesh: &Mesh, mode: Mode) -> ElementMask {
         Mode::Vertex => m.vertices = (0..mesh.vertices.len() as u32).collect(),
         Mode::Edge => m.edges = mesh.edges().into_iter().collect(),
         Mode::Polygon => m.faces = (0..mesh.faces.len() as u32).collect(),
-        Mode::Item => {
+        Mode::Item | Mode::Center | Mode::Pivot => {
             m.vertices = (0..mesh.vertices.len() as u32).collect();
             m.faces = (0..mesh.faces.len() as u32).collect();
         }
@@ -315,7 +315,7 @@ fn replace_kind(mask: &mut ElementMask, mode: Mode, with: ElementMask) {
         Mode::Vertex => mask.vertices = with.vertices,
         Mode::Edge => mask.edges = with.edges,
         Mode::Polygon => mask.faces = with.faces,
-        Mode::Item => {
+        Mode::Item | Mode::Center | Mode::Pivot => {
             mask.vertices = with.vertices;
             mask.faces = with.faces;
             mask.edges.clear();
@@ -328,7 +328,7 @@ fn kind_of(mask: &ElementMask, mode: Mode) -> ElementMask {
         Mode::Vertex => m.vertices = mask.vertices.clone(),
         Mode::Edge => m.edges = mask.edges.clone(),
         Mode::Polygon => m.faces = mask.faces.clone(),
-        Mode::Item => {
+        Mode::Item | Mode::Center | Mode::Pivot => {
             m.vertices = mask.vertices.clone();
             m.faces = mask.faces.clone();
         }

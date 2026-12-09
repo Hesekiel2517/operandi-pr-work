@@ -65,6 +65,24 @@ Index**, works on the whole mesh. A rule that picks nothing (a tag no
 polygon has, say) picks nothing, and the step then leaves the mesh as it
 is.
 
+## Name a step or selection
+
+Double-click a row, or right-click it and choose **Rename…**. Enter or
+clicking elsewhere commits the name. Escape cancels. If the name is taken,
+a number is added. The **Type** in Properties still shows what the step
+does. Renaming a shared selection updates its name everywhere it is used.
+
+## Space
+
+Geometric rules have a **Space** choice in Properties. **Model** measures
+the points, directions, lengths and areas in the mesh's own coordinates.
+Moving, rotating or scaling its item leaves those picks alone. **World**
+measures after the item's scene transform. New rows start in **Model**.
+
+Older rows show **World (Legacy)** and keep the picks they made before
+this option was added. Choose **World** to measure using the item's scene
+transform, or **Model** to measure in the mesh's coordinates.
+
 ## Selecting on the stack's result
 
 You don't need **Edit Base Mesh** to pick elements for a step. Select

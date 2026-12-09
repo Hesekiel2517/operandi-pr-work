@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "id": "menu.edit.pivotToBounds",
+  "label": "Pivot to Bounding Box",
+  "style": "menu",
+  "controls": [
+    {
+      "command": "operandi.pivot.toBounds side:center",
+      "label": "Center"
+    },
+    {
+      "command": "operandi.pivot.toBounds side:top",
+      "label": "Top"
+    },
+    {
+      "command": "operandi.pivot.toBounds side:bottom",
+      "label": "Bottom"
+    },
+    {
+      "command": "operandi.pivot.toBounds side:left",
+      "label": "Left"
+    },
+    {
+      "command": "operandi.pivot.toBounds side:right",
+      "label": "Right"
+    },
+    {
+      "command": "operandi.pivot.toBounds side:front",
+      "label": "Front"
+    },
+    {
+      "command": "operandi.pivot.toBounds side:back",
+      "label": "Back"
+    }
+  ]
+}

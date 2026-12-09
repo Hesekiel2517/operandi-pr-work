@@ -161,7 +161,7 @@ impl Editor {
         // items where they now are (section 4), so Origin stays the
         // origin and a placed centre stays where it was put; an item's
         // own pivot has moved with it.
-        if self.scene.selection.mode == Mode::Item
+        if self.scene.selection.mode.is_item_selection()
             && live.tool.transforms_items()
             && live.action_frame.is_some()
             && let Ok(frame) = (crate::pivot_service::PivotRequest {

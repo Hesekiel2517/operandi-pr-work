@@ -46,6 +46,8 @@ pub struct Resolved {
     /// twin's frame (S-09), which is left-handed. In Item mode the primary
     /// item's frame.
     pub handle: ActionFrame,
+    /// World displacement per unit of a lone child's Move channels.
+    channel_axes: Option<DMat3>,
     /// The primary side under Symmetry (Positive or Negative, never
     /// Plane); `None` with Symmetry off or not applying (Item mode,
     /// several active meshes).
@@ -234,7 +236,7 @@ impl PivotRequest<'_> {
     /// each in its own space, MAM-Q09).
     pub fn mesh_symmetry(&self) -> Option<Symmetry> {
         self.symmetry.axis?;
-        if self.scene.selection.mode == Mode::Item
+        if self.scene.selection.mode.is_item_selection()
             || self.scene.component_transform_meshes().is_some()
         {
             return None;
@@ -376,7 +378,7 @@ impl PivotRequest<'_> {
                 .copied(),
             Mode::Edge => Some(selection.edges.last()?.0),
             Mode::Vertex => selection.vertices.last().copied(),
-            Mode::Item => None,
+            Mode::Item | Mode::Center | Mode::Pivot => None,
         }
     }
 
@@ -418,16 +420,29 @@ impl PivotRequest<'_> {
         let scene = self.scene;
         let mut resolved = Resolved {
             handle: primary,
+            channel_axes: None,
             primary: self
                 .mesh_symmetry()
                 .map(|s| side_of_world(scene, s, primary.center)),
             items: Vec::new(),
             item_targets: Vec::new(),
         };
-        if scene.selection.mode == Mode::Item {
+        if scene.selection.mode.is_item_selection() {
             // The "points" are the selected items' pivots; Symmetry never
             // applies.
             resolved.item_targets = self.item_targets()?;
+            if matches!(self.tool, Tool::Move | Tool::Transform) {
+                resolved.channel_axes =
+                    super::item_pivots::channel_axes(scene, &resolved.item_targets)?;
+                if let Some(axes) = resolved.channel_axes {
+                    // IT-07: each arrow follows the direction of its Position channel.
+                    resolved.handle.basis = DMat3::from_cols(
+                        axes.x_axis.normalize(),
+                        axes.y_axis.normalize(),
+                        axes.z_axis.normalize(),
+                    );
+                }
+            }
             return Ok(resolved);
         }
         // Every active mesh with a selection moves about the one shared
@@ -928,6 +943,18 @@ impl crate::Editor {
             return None;
         }
         Some(self.live_pivots()?.ok()?.handle)
+    }
+
+    /// The live translation handle's parent-space channels in Item mode.
+    pub fn handle_channel_axes(&self) -> Option<DMat3> {
+        let live = self.session.live.as_ref()?;
+        if live.base.selection.mode != Mode::Item
+            || live.params.uv.is_some()
+            || !matches!(live.tool, Tool::Move | Tool::Transform)
+        {
+            return None;
+        }
+        self.live_pivots()?.ok()?.channel_axes
     }
 
     /// The pivot service's request for `tool` on `scene` with the current

@@ -116,7 +116,7 @@ pub fn selection_axes(
         Mode::Vertex => selection.vertices.is_empty(),
         Mode::Edge => selection.edges.is_empty(),
         Mode::Polygon => selection.faces.is_empty(),
-        Mode::Item => true,
+        Mode::Item | Mode::Center | Mode::Pivot => true,
     };
     let keeps = |v: u32| {
         mesh.vertices

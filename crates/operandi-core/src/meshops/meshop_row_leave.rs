@@ -10,10 +10,16 @@ impl Editor {
     /// its falloff item and keeps the op picked, MSF-04). The Base Mesh
     /// row (no op) stays: Base Mesh editing has its own way out.
     pub(crate) fn leave_op_row_of_deselected_mesh(&mut self) {
-        let Some(row) = self.meshop_row else {
-            return;
-        };
-        if row.op.is_some() && !keeps_op_row(&self.scene, row.item) {
+        if self
+            .sel_row
+            .is_some_and(|(row, _)| !keeps_op_row(&self.scene, row.item))
+        {
+            self.sel_row = None;
+        }
+        if self
+            .meshop_row
+            .is_some_and(|row| row.op.is_some() && !keeps_op_row(&self.scene, row.item))
+        {
             self.meshop_row = None;
         }
     }

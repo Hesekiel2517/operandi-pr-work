@@ -290,7 +290,7 @@ impl Operandi {
             }
         }
         let mode = l.params.transform_duplicate;
-        let component = self.editor.scene.selection.mode != Mode::Item;
+        let component = !self.editor.scene.selection.mode.is_item_selection();
         self.run(Command::Drop);
         let copied = if component {
             self.run_ok(Command::DuplicateSelectedPolygons)

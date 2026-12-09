@@ -726,6 +726,7 @@ pub enum Command {
     /// nothing is selected (SP-05).
     SetPart(crate::PartAssignment),
     SetPosition(crate::PositionAssignment),
+    EditCenterPivot(crate::scene_items::center_pivot_edit::Edit),
     /// One Absolute Scaling button press (absolute_scaling.rs).
     AbsoluteScale(crate::AbsoluteScale),
     SetMaterial(crate::MaterialAssignment),
@@ -944,6 +945,10 @@ pub enum Command {
     },
     /// Select a row of the Mesh Operations list (`select.item <op>`).
     MeshOpSelect(Option<crate::mesh_stack_editor::OpRow>),
+    MeshOpRename {
+        target: crate::meshops::meshop_rename::OpNameTarget,
+        name: String,
+    },
     /// Select by Index Set/Clear/Add/Remove (`selop.selection`).
     MeshOpIndex {
         op: crate::mesh_stack_editor::OpRef,

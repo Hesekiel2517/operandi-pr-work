@@ -49,7 +49,10 @@ impl Scene {
         operation: SelectionOperation,
         symmetry: Symmetry,
     ) -> Result<()> {
-        if symmetry.axis.is_none() || !reads_seeds(operation) || self.selection.mode == Mode::Item {
+        if symmetry.axis.is_none()
+            || !reads_seeds(operation)
+            || self.selection.mode.is_item_selection()
+        {
             return self.selection_operation(operation);
         }
         symmetry.validate()?;
@@ -114,7 +117,7 @@ impl Scene {
                     .collect();
                 probe.selection.faces = counted(&s.faces, |f| partner.get(f).copied()).into();
             }
-            Mode::Item => unreachable!(),
+            Mode::Item | Mode::Center | Mode::Pivot => unreachable!(),
         }
         probe.selection_operation(operation)?;
         probe.select_symmetrical(symmetry)?;

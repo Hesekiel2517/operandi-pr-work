@@ -1,5 +1,8 @@
 # Specification questions and deferred combinations
 
+- **#884, Mesh Stack geometric selection space.** Open an older scene with a transformed host and a geometric selection row. The previous evaluator measured local points. **World (Legacy)** provisionally keeps those picks, while explicit **World** measures transformed points. Should older rows instead be labeled **Model**?
+- **#903, UIC-39.** Double-click a Mesh Stack or selection operation row to open inline rename, as requested. UIC-39 reserves double-click for a distinct action and uses a paused second click to rename. Both triggers work on these rows. *Decided (Jason, 2026-12-09): keep double-click rename on these rows; UIC-39 notes the exception.*
+
 Open questions and product decisions, oldest first. Entries from before
 2026-11-05 that quoted specs since removed were taken
 out on 2026-11-20; the tools they covered were re-checked against the clean
@@ -114,6 +117,12 @@ FAL-Q01..Q09. Operandi's readings:
   Symmetric mode to Start or End. The weights specify which endpoint is
   reflected. Should the reflected endpoint also have a draggable handle?
   Operandi draws its outline and keeps the two original handles for editing.
+- **#920, FAL-M-04/06 and FO-04 (provisional fit).** With Symmetry on,
+  Auto Size in component mode fits the positive-side sample positions
+  used by the falloff (ACR-Q41). Auto Size under Symmetry was not measured.
+- **#921, FAL-L-03/04 (provisional display).** The Linear outline faces
+  the view, with nominal width derived from the world-space span and a
+  minimum screen width for readability.
 - FAL-M-02 for Rotate/Scale: only Move was measured. Rotate scales its
   angles by the weight; Scale moves its factor toward 1 by the weight.
 - With Symmetry on, a point's weight is taken at its own position before
@@ -11204,20 +11213,18 @@ The menu provisionally runs Flip U, Rotate Polygons and Mirror about U = 0.5.
 - **MWP-04 (provisional).** With the plane in Automatic, orbit to a tilted
   perspective view and match an item. Use the world origin and axes for now.
 - **MWP-40 / CP-50 (provisional, product decision).** With several subjects
-  selected, one click is one undo step. A future Center/Pivot drag follows
-  the usual one-step drag rule.
+  selected, one click or one completed Center/Pivot drag is one undo step.
 - **MWP-53 (provisional names).** The behavior spec describes separate commands
   but the available name map has no IDs. Use the existing `operandi.workPlane`
   namespace until the command IDs are measured.
 - **CP-30/32 (provisional).** In Pivot mode, move and rotate a pivot with the
   normal transform tools; the item should hold its world placement, and Scale
-  is ignored until measured. Manual mode and drag are pending #844.
+  is ignored until measured.
 - **CP-Q4 (provisional).** Select several centers and rotate them. Use the
-  normal Item action-center behavior for the eventual drag pending a measurement
-  of whether the default rotates the centers individually or as a group.
-- **CP-51 (provisional).** After editing a pivot on a rotated item, save and
-  reopen through LXO. The explicit commands use the existing native rig pivot.
-  LXO round-trip support for the manual workflow is pending #844.
+  normal Item action-center behavior pending a measurement of whether the
+  default rotates the centers individually or as a group.
+- **CP-51 (provisional).** Operandi round-trips edited pivots through LXO via
+  optional metadata. The reference file representation still needs confirmation.
 
 ## Loop band growth and Symmetry in command history (#891, 2026-12-08, provisional)
 
@@ -11228,3 +11235,7 @@ The menu provisionally runs Flip U, Rotate Polygons and Mirror about U = 0.5.
 - **UIC-10 (provisional).** Alt focus, mnemonics and arrow navigation are
   deferred. Several menu letters already have Alt bindings in the input
   map, and Alt also starts viewport navigation gestures.
+## Alembic import hierarchy (#916, 2026-12-09, provisional)
+
+- **ABC-Q-TREE** Alembic import builds items from the transform hierarchy. A node holding one mesh and no other inheriting node becomes one mesh item named after the node. Identity groups stay as Group Locators. Nodes that ignore their parent become top-level items. Shear is kept. A flattened axis uses a 1e-6 scale. Open: face sets as material tags, cameras, hierarchy on export, and separately editable rotation/scale pivots (first-sample placement kept, node origin editable). *Decided (Jason, 2026-12-09): merged items keep the node's name; no name-joining option for now.*
+- **ABC-Q-PIVOTS** A node origin becomes the item center. For files with separate rotation and scale pivot operations, import preserves their first-sample placement. Should import also expose those pivots for editing, and how should distinct pivots map to Operandi's single item pivot?

@@ -166,7 +166,7 @@ impl Editor {
             BTreeSet::new()
         };
         let faces: BTreeSet<usize> = match mode {
-            Mode::Item => {
+            Mode::Item | Mode::Center | Mode::Pivot => {
                 return Err(
                     "Ctrl+Shift-drag copies polygons in Vertex, Edge or Polygon mode".into(),
                 );

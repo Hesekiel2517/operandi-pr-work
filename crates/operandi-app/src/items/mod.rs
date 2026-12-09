@@ -33,6 +33,7 @@ pub(crate) mod mesh_stack_group_rows_ui;
 #[cfg(test)]
 pub(crate) mod mesh_stack_helpers_tests;
 pub(crate) mod mesh_stack_helpers_ui;
+pub(crate) mod mesh_stack_rename_ui;
 #[cfg(test)]
 pub(crate) mod mesh_stack_selection_groups_tests;
 pub(crate) mod mesh_stack_selection_groups_ui;

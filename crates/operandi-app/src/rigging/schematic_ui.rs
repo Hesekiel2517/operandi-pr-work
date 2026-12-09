@@ -128,6 +128,7 @@ pub(crate) struct SchematicView {
     pub(crate) after_save: Vec<String>,
     /// Fit on the next frame: all nodes, or only the selected (SC-66).
     pub(crate) fit: Option<bool>,
+    pub(crate) frame_target: bool,
     /// View navigation in progress: what the press started (from the
     /// user's navigation preset, as in the 3D views) and where it began.
     nav: Option<(crate::input::NavigationKind, Pos2)>,
@@ -177,7 +178,7 @@ pub(crate) fn register(r: &mut Commands) {
         table::script(
             "operandi.rig.schematicFit",
             Area::Items,
-            "Frames the Schematic page's nodes (SC-66): all of them, or with selected:true only the selected node.",
+            "Frames the Schematic page's nodes (SC-66): all of them, or with selected:true only the selected nodes.",
         )
         .args(FIT_ARGS)
         .operandi()
@@ -440,6 +441,10 @@ impl Operandi {
         let view = page.map(|p| self.schematic_page(p)).unwrap_or_default();
         self.schematic_toolbar(ui, &pages, page, &view, &mut lines);
         let (rect, response) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
+        crate::input_devices::key_dispatch::note_schematic_rect(ui.ctx(), rect);
+        if ui.ctx().viewport_id() != egui::ViewportId::ROOT && response.hovered() {
+            self.schematic_floating_frame_keys(ui.ctx());
+        }
         let painter = ui.painter_at(rect);
         painter.rect_filled(rect, 0., ui.visuals().extreme_bg_color);
         let canvas = CanvasArea {
@@ -451,10 +456,72 @@ impl Operandi {
         if let Some(page) = page {
             self.schematic_canvas(ui, &canvas, page, &view, &mut lines);
         } else {
+            self.schematic.fit = None;
             self.schematic_empty(ui, &canvas, &mut lines);
         }
         self.schematic_popups(ui, &view, page, &mut lines);
         self.schematic_run(lines);
+    }
+
+    fn schematic_frame_hint(&self, action: &str) -> String {
+        match self.bindings.get(action).filter(|key| !key.is_empty()) {
+            Some(chord) => format!("{action} · {chord}"),
+            None => action.to_owned(),
+        }
+    }
+
+    /// UIC-70/160: the floating canvas shares the docked canvas's key map.
+    fn schematic_floating_frame_keys(&mut self, ctx: &Context) {
+        if self.text_editor_focused(ctx) || egui::Popup::is_any_open(ctx) {
+            return;
+        }
+        let targets = (
+            self.schematic.frame_target,
+            self.panel_target,
+            self.corner.target,
+            self.corner.target_pointer,
+        );
+        let scope = self.key_scope(ctx);
+        (
+            self.schematic.frame_target,
+            self.panel_target,
+            self.corner.target,
+            self.corner.target_pointer,
+        ) = targets;
+        let lines = ctx.input(|i| {
+            i.events
+                .iter()
+                .filter_map(|event| {
+                    let egui::Event::Key {
+                        key,
+                        modifiers,
+                        pressed: true,
+                        repeat: false,
+                        ..
+                    } = event
+                    else {
+                        return None;
+                    };
+                    let digit = crate::input_devices::input::physical_digit(*key);
+                    let press = crate::input_devices::key_dispatch::KeyPress {
+                        key: *key,
+                        modifiers: *modifiers,
+                        digit: digit.is_some(),
+                        location: crate::input_devices::input::key_location(digit, None),
+                    };
+                    let commands = self.key_event_commands(&scope, press);
+                    match commands.as_slice() {
+                        [line] if line.starts_with("operandi.rig.schematicFit ") => {
+                            Some(line.clone())
+                        }
+                        _ => None,
+                    }
+                })
+                .collect::<Vec<_>>()
+        });
+        for line in lines {
+            self.execute_from(operandi_core::Source::Key, &line);
+        }
     }
 
     fn schematic_toolbar(
@@ -562,7 +629,11 @@ impl Operandi {
             }
             if ui
                 .button("Fit")
-                .on_hover_text("Frame every node on the page; Shift: only the selected node (SC-66)\noperandi.rig.schematicFit")
+                .on_hover_text(format!(
+                    "{}\n{}\noperandi.rig.schematicFit",
+                    self.schematic_frame_hint("Frame All"),
+                    self.schematic_frame_hint("Frame Selection"),
+                ))
                 .clicked()
             {
                 let only = ui.input(|i| i.modifiers.shift);
@@ -683,10 +754,17 @@ impl Operandi {
 
         // Fit (SC-66): frame all nodes, or the selected one.
         if let Some(only) = self.schematic.fit.take() {
+            let selected_items = self.editor.scene.selected_items();
             let keys: Vec<&String> = view
                 .positions
                 .keys()
-                .filter(|k| !only || self.schematic.selected_node.as_ref() == Some(*k))
+                .filter(|k| {
+                    !only
+                        || self.schematic.selected_node.as_ref() == Some(*k)
+                        || k.strip_prefix("item:")
+                            .and_then(|id| id.parse().ok())
+                            .is_some_and(|id| selected_items.contains(&id))
+                })
                 .collect();
             let mut bounds = Rect::NOTHING;
             for k in keys {

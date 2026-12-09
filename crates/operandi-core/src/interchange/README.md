@@ -44,5 +44,7 @@ folder):
   degenerate polygons and odd edges as notes, and validates the mesh.
 - FBX import is converted to Y-up metres by ufbx; other formats convert
   units themselves.
+- Alembic keeps mesh points and normals in local space. Its transform
+  nodes become items, with non-inheriting branches at the scene root.
 - Never copy code from other apps' exporters unless the licence fits and
   is recorded in [DEPENDENCIES.md](../../../../docs/DEPENDENCIES.md).

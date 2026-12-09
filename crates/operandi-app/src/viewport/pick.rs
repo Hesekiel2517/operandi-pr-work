@@ -75,7 +75,7 @@ impl Operandi {
     }
     pub(crate) fn closest_rollovers(&self) -> bool {
         self.selection_preferences.rollovers == crate::selection_preferences::Rollovers::Closest
-            && self.editor.scene.selection.mode != Mode::Item
+            && !self.editor.scene.selection.mode.is_item_selection()
     }
     pub(crate) fn pick_component(&self, p: Pos2, r: Rect) -> Option<(u64, Component)> {
         self.pick_component_on(p, r, &self.pick_surface())
@@ -87,18 +87,23 @@ impl Operandi {
         surface: &picking::Surface,
     ) -> Option<(u64, Component)> {
         let mode = self.editor.scene.selection.mode;
+        if mode.edits_item_frame()
+            && let Some(id) = self.pick_item_frame_marker(p, r)
+        {
+            return Some((id, Component::Item));
+        }
         // #130: a camera, light or locator glyph under the pointer is
         // picked first in Item mode; glyphs draw over the meshes.
-        if mode == Mode::Item
+        if mode.is_item_selection()
             && let Some(id) = self.pick_glyph(p, r)
         {
             return Some((id, Component::Item));
         }
-        if matches!(mode, Mode::Polygon | Mode::Item) {
+        if mode == Mode::Polygon || mode.is_item_selection() {
             let hit = surface.pick_in(&self.camera, p, r, crate::picking::limit(&self.pick_only()));
             // CP-A01: Select No can't be picked as an item in 3D views
             // (still selectable in the Items list).
-            if mode == Mode::Item
+            if mode.is_item_selection()
                 && hit.is_some_and(|(id, _, _)| {
                     self.editor
                         .scene
@@ -112,7 +117,7 @@ impl Operandi {
             return hit.map(|(id, f, _)| {
                 (
                     id,
-                    if mode == Mode::Item {
+                    if mode.is_item_selection() {
                         Component::Item
                     } else {
                         Component::Polygon(f)

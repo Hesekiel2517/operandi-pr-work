@@ -294,6 +294,7 @@ impl Operandi {
                 // Give the child settings their own popup IDs.
                 ui.push_id((op.item, op.op, group, n), |ui| {
                     crate::mesh_stack_selection_ui::row_settings(ui, &mut next);
+                    crate::mesh_stack_selection_ui::selection_space_row(ui, &mut next);
                 });
                 crate::mesh_stack_ui::selop_kind_rows(
                     ui,
@@ -309,7 +310,7 @@ impl Operandi {
         });
         if remove {
             self.remove_group_row(op, group, n);
-        } else if next != current {
+        } else if next != current && !self.run_space_change(op, Some(group), n, &current, &next) {
             self.run_folded(
                 ui,
                 op,

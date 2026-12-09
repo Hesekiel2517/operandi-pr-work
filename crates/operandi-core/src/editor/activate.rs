@@ -57,7 +57,7 @@ impl Editor {
         // Cameras and lights too: they are edited in Item mode only (CL-1).
         if self.scene.active().is_some_and(|i| !i.is_mesh())
             && t.transforms_items()
-            && self.scene.selection.mode != Mode::Item
+            && !self.scene.selection.mode.is_item_selection()
         {
             self.dispatch(Command::Mode(Mode::Item))?;
         }
@@ -65,7 +65,10 @@ impl Editor {
             .scene
             .active()
             .ok_or("Select a mesh; use New Mesh before creating a primitive")?;
-        let item_transform = self.scene.selection.mode == Mode::Item && t.transforms_items();
+        let item_transform = self.scene.selection.mode.is_item_selection() && t.transforms_items();
+        if self.scene.selection.mode.edits_item_frame() && !item_transform {
+            return Err("Use Move, Rotate, Scale or Transform in Center and Pivot modes".into());
+        }
         self.check_start_item(t, item, item_transform)?;
         self.check_start_polygons(t, item)?;
         let (params, bend_frame) = self.start_parameters(t)?;
@@ -227,7 +230,7 @@ impl Editor {
             return Err("Turn Symmetry on (X, Y or Z) to use the Symmetry Tool".into());
         }
         if t.card().family == crate::tool_card::Family::Deform
-            && self.scene.selection.mode == Mode::Item
+            && self.scene.selection.mode.is_item_selection()
         {
             return Err(format!(
                 "{} works on points, edges or polygons; pick a component mode first",

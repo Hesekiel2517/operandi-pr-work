@@ -82,7 +82,7 @@ pub fn points_from(
                 .filter_map(|&f| mesh.faces.get(f as usize))
                 .flat_map(|f| f.vertices.iter().copied()),
         ),
-        Mode::Item => Box::new(std::iter::empty()),
+        Mode::Item | Mode::Center | Mode::Pivot => Box::new(std::iter::empty()),
     };
     let mut seen = vec![false; mesh.vertices.len()];
     listed
@@ -130,7 +130,7 @@ pub fn edges_from(
                 (outline, false)
             }
         }
-        Mode::Item => (Vec::new(), false),
+        Mode::Item | Mode::Center | Mode::Pivot => (Vec::new(), false),
     };
     (
         edges.into_iter().filter(|&e| shown(e)).collect(),
@@ -311,7 +311,7 @@ impl Editor {
                         .filter(|&v| (v as usize) < mesh.vertices.len())
                         .collect();
                 }
-                Mode::Item => {}
+                Mode::Item | Mode::Center | Mode::Pivot => {}
             }
             self.scene.selection.put_components(id, now);
         }

@@ -6,7 +6,7 @@
 2. Position matches the fixed plane origin and preserves world rotation and scale. Rotation matches the full plane frame and preserves world position and scale. Automatic uses the world origin and axes (MWP-01/02/04).
 3. Vertex, Edge and Polygon mode target the items that own the selected components and move whole items. An empty selection makes no edit or undo step (MWP-13/14). Invalid or locked targets leave the entire edit unapplied.
 4. Multiple items match independently in world space, including selected parents and children. Unselected children follow ordinary item transforms (MWP-30–33).
-5. An explicit Center or Pivot command matches that part of the selected item while keeping the mesh and children in place (MWP-11/12/53). The mode-based path awaits the selection modes in #844.
+5. In Center or Pivot mode, the buttons match that frame while keeping mesh points and children in place. The explicit commands match the same frame in any mode (MWP-11/12/53).
 6. One click is one undo step for all targets. Undo, redo and native save/reopen agree. Auto Key follows normal transform-channel rules (MWP-40/41).
 
 ## GUI pass

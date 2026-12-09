@@ -168,7 +168,7 @@ fn modeling_workloads() {
                     app.editor.scene.selection.vertices = (0..mesh.vertices.len() as u32).collect()
                 }
                 Mode::Edge => app.editor.scene.selection.edges = edges.clone().into(),
-                Mode::Item => unreachable!(),
+                Mode::Item | Mode::Center | Mode::Pivot => unreachable!(),
             }
             measure(&format!("{label}/cpu_frame_{mode:?}_all"), || {
                 black_box(tests::draw(

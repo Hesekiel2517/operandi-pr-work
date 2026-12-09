@@ -82,7 +82,8 @@ constant middle and a soft edge over the outer half. At 0% (the default)
 the shape runs from the centre; at 100% the falloff has a hard edge.
 
 With the step selected, drag a falloff point or its coloured axis line in
-the view. You can grab these handles where they overlap the mesh.
+the view. You can grab these handles where they overlap the mesh. In
+**Item** mode, the handle takes the press before an item drag can start.
 
 A falloff is read in its item's own space. To move, turn or scale it as a
 whole, click **Select Falloff Item** and change its **Position**,

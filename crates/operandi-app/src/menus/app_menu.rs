@@ -511,6 +511,8 @@ mod tests {
             Mode::Edge => "Edges",
             Mode::Polygon => "Polygons",
             Mode::Item => "Items",
+            Mode::Center => "Center",
+            Mode::Pivot => "Pivot",
         })
     }
     fn find(a: &Operandi, ctx: &Context, action: Action) -> Item {
