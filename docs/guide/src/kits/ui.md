@@ -92,3 +92,27 @@ and choices sit above the picture. When you narrow the view, the controls
 wrap onto more rows. If the pane is also short, scroll over the controls to
 reach the last row. Scroll over the picture to zoom, or click **Fit** to
 show the whole picture again.
+
+## Loom widget proof
+
+The API 4 widget host draws a profile from a kit's form and overlay data.
+The Loom test uses the same draw entry points as a kit palette and a
+docked kit view, with a test callback in place of the installed worker.
+Run it from the source checkout.
+
+```sh
+scripts/check-fast.sh kit_widget
+```
+
+The proof drags **Profile Knot** in a palette and moves it with the Up
+Arrow after giving the knot focus. Each completed change in the proof
+edits a light through the command registry and takes one undo step.
+Wheel over one docked view to zoom its profile. A second view keeps its
+own zoom. Losing focus or closing the surface cancels pending work.
+After disabling Loom, the saved view slot shows the kit-off placeholder.
+
+The widget uses logical points measured from the top left of its canvas.
+Wheel input retains its point, line or page units and modifier state.
+The host draws guides and hit regions inside the canvas clip. Kit
+callbacks receive only the gestures declared for that widget. The
+layout's grips and UI Build Mode remain host controls.

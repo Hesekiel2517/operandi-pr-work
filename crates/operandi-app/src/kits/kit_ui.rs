@@ -33,6 +33,7 @@ pub(crate) fn palette_hash(panel_id: &str) -> String {
 /// table's revision last drawn.
 #[derive(Default)]
 pub(crate) struct KitUi {
+    pub(crate) widgets: super::kit_widget::Host,
     pub(crate) menus: Vec<KitMenu>,
     pub(crate) panel_revision: u64,
     /// The kits whose panels this app put in the (process-wide) panel
@@ -377,6 +378,7 @@ impl Operandi {
             self.kit_ui.panel_revision = kit_panel::revision();
             ui.ctx().request_repaint();
         }
+        self.kit_widget_ui(ui, super::kit_widget::Surface::Panel, panel_id);
         let (sections, mut values) = panel_sections(&p);
         let tabs = vec![form::panel::Tab::new(&p.decl.label, sections)];
         // Folded sections stay folded across restarts (UIC-106).
