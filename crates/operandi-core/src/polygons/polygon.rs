@@ -9,7 +9,6 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 /// limits still apply. Bounds are checked before allocating generated geometry.
 const GENERATED_VERTICES: usize = 1_000_000;
 const GENERATED_FACES: usize = 1_000_000;
-const SELECTED_CORNERS: usize = 100_000;
 /// Marks a polygon outside every region in `polygon_regions_with`.
 const NO_REGION: u32 = u32::MAX;
 
@@ -69,7 +68,6 @@ impl Mesh {
         if selection.len() != selected.len() {
             return Err("Duplicate selected polygon".into());
         }
-        let mut corners = 0usize;
         // Looked up by key only (the regions below don't depend on the
         // order the edges are walked in), so a hash map does.
         let mut edges: HashMap<(u32, u32), Vec<(usize, usize)>> = HashMap::new();
@@ -78,12 +76,6 @@ impl Mesh {
                 .faces
                 .get(fi as usize)
                 .ok_or("Invalid selected polygon")?;
-            corners = corners
-                .checked_add(f.vertices.len())
-                .ok_or("Corner budget")?;
-            if corners > SELECTED_CORNERS {
-                return Err("Selected region exceeds 100,000-corner operation budget".into());
-            }
             self.surface_triangles(fi as usize)
                 .map_err(|e| format!("Polygon {fi}: {e}"))?;
             for (ci, &a) in f.vertices.iter().enumerate() {
@@ -644,5 +636,16 @@ mod region_order_tests {
                 );
             }
         }
+    }
+    /// The old fixed budget refused more than 100,000 selected corners
+    /// (25,000 quads); the selection's size is no reason to refuse.
+    #[test]
+    fn a_selection_past_the_old_corner_budget_is_taken() {
+        let side = 160;
+        let mesh = grid(side);
+        let selected: Vec<u32> = (0..side * side).collect();
+        let regions = mesh.polygon_regions(&selected, false).unwrap();
+        assert_eq!(regions.len(), selected.len());
+        assert_eq!(mesh.polygon_regions(&selected, true).unwrap().len(), 1);
     }
 }

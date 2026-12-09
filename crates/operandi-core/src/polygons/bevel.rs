@@ -380,6 +380,7 @@ fn bevel_draft(
         });
     }
     let incidence = source.edge_counts();
+    let (is_selected, outside_points) = selection_flags(source, selected, p.thicken);
     let mut build = BevelBuild::start(source, selected);
     let ask = BevelAsk {
         source,
@@ -393,6 +394,8 @@ fn bevel_draft(
         shift,
         samples: &samples,
         incidence: &incidence,
+        is_selected: &is_selected,
+        outside_points: &outside_points,
     };
     let skin_vertices = if p.thicken {
         add_skin_points(
@@ -493,6 +496,29 @@ fn bevel_draft(
     })
 }
 
+/// `BevelAsk::is_selected` and, when `outside` is asked for,
+/// `BevelAsk::outside_points`.
+fn selection_flags(source: &Mesh, selected: &[u32], outside: bool) -> (Vec<bool>, Vec<bool>) {
+    let mut is_selected = vec![false; source.faces.len()];
+    for &f in selected {
+        if let Some(flag) = is_selected.get_mut(f as usize) {
+            *flag = true;
+        }
+    }
+    let mut outside_points = Vec::new();
+    if outside {
+        outside_points = vec![false; source.vertices.len()];
+        for (f, face) in source.faces.iter().enumerate() {
+            if !is_selected[f] {
+                for &v in &face.vertices {
+                    outside_points[v as usize] = true;
+                }
+            }
+        }
+    }
+    (is_selected, outside_points)
+}
+
 /// What a Bevel was asked to do: `bevel_draft`'s arguments, handed on to
 /// its steps.
 #[derive(Clone, Copy)]
@@ -509,6 +535,12 @@ struct BevelAsk<'a> {
     /// One (inset, shift) share per ring.
     samples: &'a [DVec2],
     incidence: &'a crate::topology_cache::EdgeCounts,
+    /// Per source polygon: whether it is in `selected` (a flag lookup; a
+    /// walk of `selected` per polygon is quadratic on a dense selection).
+    is_selected: &'a [bool],
+    /// Per source point: whether an unselected polygon uses it. Only
+    /// filled for Thicken, which alone reads it.
+    outside_points: &'a [bool],
 }
 
 /// What a Bevel has built so far: the output mesh and the bookkeeping that
@@ -716,7 +748,7 @@ fn add_skin_points(
 ) -> BTreeMap<u32, u32> {
     let BevelAsk {
         source,
-        selected,
+        is_selected,
         p,
         ..
     } = ask;
@@ -738,10 +770,7 @@ fn add_skin_points(
         }
         for v in 0..source.vertices.len() as u32 {
             let fs = &point_faces[v as usize];
-            if !fs.is_empty()
-                && fs.iter().all(|&f| selected.contains(&(f as u32)))
-                && !on_border[v as usize]
-            {
+            if !fs.is_empty() && fs.iter().all(|&f| is_selected[f]) && !on_border[v as usize] {
                 let id = out.vertices.len() as u32;
                 out.vertices.push(source.vertices[v as usize]);
                 origins.push(v);
@@ -1320,7 +1349,9 @@ fn split_neighbor_edges(
     build: &mut BevelBuild,
 ) -> Result<()> {
     let BevelAsk {
-        source, selected, ..
+        source,
+        is_selected,
+        ..
     } = ask;
     let BevelBuild { out, donors, .. } = build;
     // Split the unselected neighbor's shared edge with the same source-side
@@ -1335,7 +1366,7 @@ fn split_neighbor_edges(
             .faces
             .iter()
             .enumerate()
-            .filter(|(fi, _)| !selected.contains(&(*fi as u32)))
+            .filter(|(fi, _)| !is_selected[*fi])
         {
             if let Some(c) = f
                 .vertices
@@ -1792,7 +1823,7 @@ fn add_skin_faces(
 ) {
     let BevelAsk {
         source,
-        selected,
+        outside_points,
         p,
         ..
     } = ask;
@@ -1803,15 +1834,7 @@ fn add_skin_faces(
         owners,
         ..
     } = build;
-    if p.thicken
-        && region.vertices.iter().all(|v| {
-            !source
-                .faces
-                .iter()
-                .enumerate()
-                .any(|(f, x)| !selected.contains(&(f as u32)) && x.vertices.contains(v))
-        })
-    {
+    if p.thicken && region.vertices.iter().all(|v| !outside_points[*v as usize]) {
         for &f in &region.faces {
             let mut skin = source.faces[f].clone();
             skin.vertices = skin
