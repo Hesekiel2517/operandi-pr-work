@@ -669,6 +669,18 @@ pub(crate) enum TreeEvent<K> {
 pub(crate) trait TreeHooks<K> {
     /// Draw a [`Cell::Custom`] cell.
     fn cell(&mut self, _ui: &mut Ui, _column: usize, _key: K, _rect: Rect) {}
+    /// Override a toggle cell’s appearance or handle an additional gesture.
+    fn toggle_cell(
+        &mut self,
+        _ui: &Ui,
+        _column: usize,
+        _key: K,
+        _hit: &Response,
+        _on: bool,
+        _dimmed: bool,
+    ) -> bool {
+        false
+    }
     /// Whether a row has a right-click menu (UIC-07: never an empty one).
     fn has_row_menu(&self, _key: K) -> bool {
         false
@@ -1683,7 +1695,10 @@ fn row_cells<K: Copy + Eq + Hash + Debug + 'static>(
                     Some((col, value, keys)) if *col == c && keys.contains(&row.key) => *value,
                     _ => *on,
                 };
-                paint_toggle(ui, painter, cell, column.heading, shown, *dimmed);
+                let custom = hooks.toggle_cell(ui, c, row.key, &hit, shown, *dimmed);
+                if !custom {
+                    paint_toggle(ui, painter, cell, column.heading, shown, *dimmed);
+                }
                 if hit.clicked() {
                     events.push(TreeEvent::Toggle {
                         key: row.key,
@@ -1693,7 +1708,7 @@ fn row_cells<K: Copy + Eq + Hash + Debug + 'static>(
                 } else if hit.drag_started() {
                     state.sweep = Some((c, !on, vec![row.key]));
                 }
-                if !tip.is_empty() {
+                if !custom && !tip.is_empty() {
                     hit.on_hover_text(tip.as_str());
                 }
             }

@@ -393,18 +393,60 @@ fn storm_orbit_frame_time() {
 }
 
 #[test]
-fn a_memory_box_in_storm_keeps_its_visible_children_and_the_source_scene() {
-    let mut scene = operandi_core::Scene::default();
-    scene.new_mesh().unwrap();
-    let parent = scene.active().unwrap().id;
-    scene.active_mut().unwrap().hides_children = true;
-    scene.new_mesh().unwrap();
-    let child = scene.active().unwrap().id;
-    scene.active_mut().unwrap().parent = Some(parent);
-    let mut snapshot = scene.clone();
-    super::storm_view::omit_memory_stand_ins(&mut snapshot, &[parent].into());
-    assert!(!snapshot.item(parent).unwrap().visible);
-    assert!(!snapshot.display_hidden().contains(&child));
-    assert!(snapshot.item(child).unwrap().visible);
-    assert!(scene.item(parent).unwrap().visible);
+fn render_exports_include_automatic_and_manual_card_memory_unloads() {
+    let (mut app, _) = app();
+    let manual = app.editor.scene.active().unwrap().id;
+    app.execute("Duplicate Item");
+    let auto = app.editor.scene.active().unwrap().id;
+    assert_ne!(manual, auto, "{}", app.status);
+    app.execute(&format!("operandi.item.gpuUnload item:{manual} state:true"));
+    app.gpu_memory.stand_ins.insert(auto);
+    assert!(
+        app.gpu_memory.manual_unloads.contains(&manual),
+        "{}",
+        app.status
+    );
+    assert!(app.gpu_memory.unloaded(auto));
+
+    let scene = app
+        .editor
+        .evaluated(operandi_core::evaluate::Purpose::Final);
+    let final_meshes = operandi_cycles::scene_meshes(&scene).unwrap();
+    let preview_meshes = operandi_cycles::scene_meshes_at(&scene, false).unwrap();
+    let (eye, right, up, forward) = app.camera.basis();
+    let hydra = super::storm_view::Job {
+        scene: app
+            .editor
+            .evaluated(operandi_core::evaluate::Purpose::Display {
+                base_edit: app.editor.base_edit,
+            })
+            .into_owned(),
+        view: operandi_cycles::View::perspective(eye, right, up, forward, 0.5),
+        size: [64, 64],
+    }
+    .snapshot()
+    .unwrap();
+    for id in [auto, manual] {
+        assert!(
+            final_meshes
+                .iter()
+                .any(|m| m.item_id == id && !m.triangles.is_empty())
+        );
+        assert!(
+            preview_meshes
+                .iter()
+                .any(|m| m.item_id == id && !m.triangles.is_empty())
+        );
+        // The duplicate can share its prototype in the Hydra export.
+        let prototype = hydra
+            .instances
+            .iter()
+            .find(|group| group.ids.contains(&id))
+            .map(|group| &hydra.meshes[group.prototype]);
+        let mesh = hydra.meshes.iter().find(|mesh| mesh.id == id).or(prototype);
+        assert!(
+            mesh.is_some_and(|mesh| mesh.visibility.camera && !mesh.triangles.0.is_empty()),
+            "Hydra snapshot is missing renderable geometry for item {id}"
+        );
+    }
 }

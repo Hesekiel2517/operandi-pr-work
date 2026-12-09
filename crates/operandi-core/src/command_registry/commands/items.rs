@@ -98,6 +98,11 @@ pub(super) const COMMANDS: &[Entry] = &[
         .undo()
         .operandi()
         .example("operandi.groups.sets tag:PLFG"),
+    script("operandi.item.gpuUnload", Items, "Unloads a mesh from the modeling viewport’s graphics memory (state:true) or loads it again (state:false). The mesh still renders.")
+        .args(&[arg("item", INT, N), arg("state", BOOL, N)])
+        .example("operandi.item.gpuUnload item:1 state:true")
+        .operandi()
+        .ui(),
     script("operandi.item.list", Items, "Reads every item (id, name, kind, parent, visible, selected, tags) as JSON (UIC-163); tag: (and value:) keep only the items with that tag.")
         .on_editor(
             "Read the items as JSON: id, name, kind (mesh, groupLocator, locator, camera, light, backdrop, environment, kit), parent, visible, tags {type: value} and groups (the item groups it is in, by name), in Items-list order. tag keeps the items that have a tag of that type; value also its value.",

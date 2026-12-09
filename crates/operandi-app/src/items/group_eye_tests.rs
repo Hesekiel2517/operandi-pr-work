@@ -47,10 +47,20 @@ fn eye_at(a: &Operandi, id: u64) -> Pos2 {
 
 /// Click item `id`'s eye with `modifiers` held.
 fn click_eye(a: &mut Operandi, ctx: &Context, id: u64, modifiers: Modifiers) {
+    click_eye_with(a, ctx, id, modifiers, PointerButton::Primary);
+}
+
+fn click_eye_with(
+    a: &mut Operandi,
+    ctx: &Context,
+    id: u64,
+    modifiers: Modifiers,
+    mouse: PointerButton,
+) {
     let at = eye_at(a, id);
     let button = |pressed| Event::PointerButton {
         pos: at,
-        button: PointerButton::Primary,
+        button: mouse,
         pressed,
         modifiers,
     };
@@ -240,4 +250,61 @@ fn an_eye_sweep_past_the_list_bottom_scrolls_and_takes_every_row() {
     let still_shown: Vec<u64> = ids.iter().copied().filter(|&id| shown(&a, id)).collect();
     assert!(still_shown.is_empty(), "{still_shown:?} {}", a.status);
     assert_eq!(a.editor.history.undo.len(), steps + 1, "one undo step");
+}
+
+#[test]
+fn an_automatic_card_memory_box_paints_a_red_open_eye_and_plain_click_loads_it() {
+    let (mut app, ctx, parent, _) = family();
+    let before = app.editor.scene.clone();
+    app.gpu_memory.stand_ins.insert(parent);
+    let output = draw(&mut app, &ctx, SIZE, vec![]);
+    let eye = eye_at(&app, parent);
+    let red_mesh = ctx
+        .tessellate(output.shapes, output.pixels_per_point)
+        .into_iter()
+        .any(|primitive| match primitive.primitive {
+            egui::epaint::Primitive::Mesh(mesh) => mesh
+                .vertices
+                .iter()
+                .any(|v| v.color == theme::error() && v.pos.distance(eye) < 16.),
+            _ => false,
+        });
+    assert!(red_mesh, "the eye cell paints the theme's error tint");
+    assert_eq!(
+        app.gpu_memory.unload_eye_tip(parent, true),
+        Some("Not drawn in viewport to save graphics memory; still renders")
+    );
+    assert_eq!(app.gpu_memory.unload_eye_tip(parent, false), None);
+    click_eye(&mut app, &ctx, parent, Modifiers::NONE);
+    assert!(!app.gpu_memory.unloaded(parent));
+    assert!(app.editor.scene == before);
+}
+
+#[test]
+fn middle_click_unloads_and_either_button_loads_the_mesh_again() {
+    let (mut app, ctx, _, child) = family();
+    let before = app.editor.scene.clone();
+    let steps = app.editor.history.undo.len();
+    let middle = |app: &mut Operandi| {
+        click_eye_with(app, &ctx, child, Modifiers::NONE, PointerButton::Middle);
+    };
+    middle(&mut app);
+    assert!(
+        app.gpu_memory.manual_unloads.contains(&child),
+        "{}",
+        app.status
+    );
+    assert_eq!(
+        app.gpu_memory.unload_eye_tip(child, true),
+        Some(
+            "Not drawn in viewport to save graphics memory; still renders. Middle-click to load again"
+        )
+    );
+    middle(&mut app);
+    assert!(!app.gpu_memory.unloaded(child));
+    middle(&mut app);
+    click_eye(&mut app, &ctx, child, Modifiers::NONE);
+    assert!(!app.gpu_memory.unloaded(child));
+    assert!(app.editor.scene == before);
+    assert_eq!(app.editor.history.undo.len(), steps);
 }

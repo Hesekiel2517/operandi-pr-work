@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "id": "menu.items.row",
+  "label": "Items Row Context Menu",
+  "style": "menu",
+  "controls": [
+    {
+      "command": "operandi.item.gpuUnload state:true",
+      "label": "Show as Bounding Box\tMiddle-click Eye"
+    },
+    {
+      "command": "operandi.item.gpuUnload state:false",
+      "label": "Load into Viewport\tMiddle-click Eye"
+    }
+  ]
+}

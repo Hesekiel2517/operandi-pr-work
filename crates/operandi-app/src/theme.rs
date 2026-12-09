@@ -178,7 +178,10 @@ fn apply_visuals(visuals: &mut Visuals) {
 /// A tree list's eye (N16): open, or closed when hidden (N19), in the list
 /// glyph colour; faded for an item hidden by a parent.
 pub fn list_eye(ui: &Ui, r: Rect, visible: bool, faded: bool) {
-    let tint = workspace::glyphs();
+    list_eye_tinted(ui, r, visible, faded, workspace::glyphs());
+}
+
+pub(crate) fn list_eye_tinted(ui: &Ui, r: Rect, visible: bool, faded: bool, tint: Color32) {
     let (tint, white) = if faded {
         (tint.gamma_multiply(0.4), Color32::from_white_alpha(100))
     } else {

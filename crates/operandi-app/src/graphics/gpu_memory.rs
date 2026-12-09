@@ -9,6 +9,7 @@
 //! on Windows and Linux what the Vulkan driver reports for the card's own
 //! memory (`VK_EXT_memory_budget`). DirectX 12 reads DXGI on Windows.
 //! OpenGL has no budget reading.
+mod item_unload;
 mod render_freeze;
 
 use super::budget_visibility::{Class, Visibility};
@@ -367,6 +368,7 @@ pub struct MemoryWatch {
     before_render: FxHashMap<u64, u64>,
     edited_during_render: BTreeSet<u64>,
     pub stand_ins: BTreeSet<u64>,
+    pub(crate) manual_unloads: BTreeSet<u64>,
     pub last: Option<Sample>,
     /// Bytes of the items' lists on the card by the app's own count
     /// (gpu.rs `held_bytes`), when it has one: what prices a triangle.
@@ -455,6 +457,7 @@ impl Default for MemoryWatch {
             before_render: Default::default(),
             edited_during_render: Default::default(),
             stand_ins: BTreeSet::new(),
+            manual_unloads: BTreeSet::new(),
             last: None,
             own: None,
             visibility: Default::default(),
@@ -1653,11 +1656,12 @@ impl Operandi {
         let hidden = scene.display_hidden();
         let shown = || {
             scene.items.iter().filter(|i| {
-                (i.visible
-                    && !hidden.contains(&i.id)
-                    && !crate::gpu_scene::hidden_whole(i)
-                    && !operandi_core::muscle::is_muscle(i))
-                    || self.resident_cache.parked(i.id)
+                !self.gpu_memory.manual_unloads.contains(&i.id)
+                    && ((i.visible
+                        && !hidden.contains(&i.id)
+                        && !crate::gpu_scene::hidden_whole(i)
+                        && !operandi_core::muscle::is_muscle(i))
+                        || self.resident_cache.parked(i.id))
             })
         };
         // This view's meshes not being edited draw see-through, from stored

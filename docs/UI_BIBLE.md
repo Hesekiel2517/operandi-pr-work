@@ -793,6 +793,16 @@ type icons and names; the selected rows darker with names in accent.
   Alt+click shows only this one (click again to bring the rest back). [ref]
   Other state-column icons work the same way: click to toggle, and the
   icon is in accent when on. [ref]
+  A visible mesh unloaded from viewport graphics memory (UIC-325) shows a
+  **red box** (the studio box icon in the theme's error colour) in place
+  of its eye, never a closed eye, which means hidden. Tooltip: "Not drawn
+  in viewport to save graphics memory; still renders" (manual unloads add
+  "Middle-click to load again"). Unload a mesh by hand with its row menu's
+  **Show as Bounding Box** (applies to the selection) or by middle-clicking
+  its eye; load it back with **Load into Viewport** or by clicking or
+  middle-clicking the red box. Manually unloaded meshes stay unloaded
+  during automatic recovery. Final renders, Cycles Preview and rendered
+  viewports still use the scene geometry. [Owner-approved, 2026-12-09]
 
 ### Tree body
 - **UIC-139** Rows are about 17 px tall: the compact list height, a bit

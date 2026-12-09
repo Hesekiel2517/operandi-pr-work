@@ -38,6 +38,7 @@ bezier-instance BezierInstance
 bezier-replica BezierReplica
 bezier-tangent BezierTangent
 biped-rig BipedRig
+bounding-box-eye BoundingBoxEye
 box-scale BoxScale
 break-tangents BreakTangents
 bspline-instance BsplineInstance

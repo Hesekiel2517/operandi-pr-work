@@ -841,6 +841,9 @@ fn build() -> Commands {
     crate::commands::work_plane_commands::register(&mut r);
     super::center_pivot_commands::register(&mut r);
     crate::items::replicator_ui::register(&mut r);
+    on_words(&mut r, &["operandi.item.gpuUnload"], |a, c| {
+        a.gpu_unload_command(c.rest)
+    });
     key_commands(&mut r);
     crate::window_layout::tool_set_cycle::register(&mut r);
     crate::window_layout::tool_tab_order::register(&mut r);

@@ -1106,7 +1106,10 @@ impl WorldFrame<'_> {
             // A Static Mesh has no points to show or select (HS-13), and
             // reading them would open its packed form every frame.
             .filter(|i| {
-                active_ids.contains(&i.id) && resident.contains(&i.id) && !i.is_static_mesh()
+                active_ids.contains(&i.id)
+                    && resident.contains(&i.id)
+                    && !self.gpu_memory.unloaded(i.id)
+                    && !i.is_static_mesh()
             })
         {
             let Ok(matrix) = display_scene.world_matrix(item.id) else {
@@ -1190,7 +1193,10 @@ impl WorldFrame<'_> {
         // changes every frame). The pre-highlighted edge stays on
         // the CPU path below.
         for item in display_scene.items.iter().filter(|i| {
-            selection.mode == Mode::Edge && active_ids.contains(&i.id) && resident.contains(&i.id)
+            selection.mode == Mode::Edge
+                && active_ids.contains(&i.id)
+                && resident.contains(&i.id)
+                && !self.gpu_memory.unloaded(i.id)
         }) {
             let Ok(matrix) = display_scene.world_matrix(item.id) else {
                 continue;
@@ -1313,10 +1319,11 @@ impl WorldFrame<'_> {
         let resident = self.resident;
         if selection.tag.is_some()
             && selection.mode == Mode::Polygon
-            && let Some(item) = display_scene
-                .items
-                .iter()
-                .find(|i| Some(i.id) == selection.item && resident.contains(&i.id))
+            && let Some(item) = display_scene.items.iter().find(|i| {
+                Some(i.id) == selection.item
+                    && resident.contains(&i.id)
+                    && !self.gpu_memory.unloaded(i.id)
+            })
             && let Ok(matrix) = display_scene.world_matrix(item.id)
         {
             let (item, matrix) = self.placed(item, matrix);

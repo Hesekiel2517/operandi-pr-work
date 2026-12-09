@@ -198,6 +198,7 @@ pub enum Icon {
     EyeMono,
     EyeMonoLight,
     EyeClosedMono,
+    BoundingBoxEye,
     DisclosureMono,
     MeshEditMono,
     // 3D painting (batch 20, Jason approved 2026-11-18): painting builds.
@@ -1013,6 +1014,7 @@ icon_files! {
     UvMoveSew => "uv-move-sew.svg",
     UvSelectBorder => "uv-select-border.svg",
     ; rendered only:
+    BoundingBoxEye => "bounding-box-eye",
     LinkCopy => "link-copy",
     LinkIndependent => "link-independent",
     LinkProportional => "link-proportional",
