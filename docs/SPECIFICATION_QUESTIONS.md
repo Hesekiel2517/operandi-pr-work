@@ -114,6 +114,12 @@ FAL-Q01..Q09. Operandi's readings:
   Symmetric mode to Start or End. The weights specify which endpoint is
   reflected. Should the reflected endpoint also have a draggable handle?
   Operandi draws its outline and keeps the two original handles for editing.
+- **#920, FAL-M-04/06 and FO-04 (provisional fit).** With Symmetry on,
+  Auto Size in component mode fits the positive-side sample positions
+  used by the falloff (ACR-Q41). Auto Size under Symmetry was not measured.
+- **#921, FAL-L-03/04 (provisional display).** The Linear outline faces
+  the view, with nominal width derived from the world-space span and a
+  minimum screen width for readability.
 - FAL-M-02 for Rotate/Scale: only Move was measured. Rotate scales its
   angles by the weight; Scale moves its factor toward 1 by the weight.
 - With Symmetry on, a point's weight is taken at its own position before

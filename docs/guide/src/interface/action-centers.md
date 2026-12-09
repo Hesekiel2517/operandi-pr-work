@@ -123,7 +123,9 @@ When the cluster you selected last is on the other side, the handle sits on it a
 ### Read a Linear falloff in the viewport
 
 The width of the Linear falloff outline shows its strength between
-**Start** and **End**. Changing **Shape** updates the outline to match
+**Start** and **End**. The outline faces the view and takes its width from
+the falloff's length in the scene, with a minimum width for readability.
+Changing **Shape** updates the outline to match
 the ramp, including **Ease-In**, **Ease-Out** and **Custom**.
 
 ### A falloff with Symmetry

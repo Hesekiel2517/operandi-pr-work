@@ -381,7 +381,7 @@ fn moving_the_text_op_sets_its_position() {
 }
 
 #[test]
-fn mesh_stack_falloff_axis_press_wins_over_geometry() {
+fn falloff_regression_mesh_stack_axis_press_wins_over_geometry() {
     use super::pointer_press::Press;
 
     let mut a = crate::tests::box_app();
@@ -411,14 +411,17 @@ fn mesh_stack_falloff_axis_press_wins_over_geometry() {
         double_click_delay: 0.3,
     };
     let ctx = egui::Context::default();
-    let kind = a.primary_press_gesture(&ctx, press(pos), false, false);
-    let input::GestureKind::MeshOpHandle(grab) = kind else {
+    let _ = ctx.run(egui::RawInput::default(), |ctx| {
+        egui::CentralPanel::default().show(ctx, |ui| a.primary_press(ui, press(pos)));
+    });
+    let Some(input::GestureKind::MeshOpHandle(grab)) = a.navigation.take().map(|g| g.kind) else {
         panic!("the visible falloff axis should claim the press");
     };
     assert_eq!(grab.handle, OpHandle::Falloff(axis));
     let before = layers(&a, falloff);
     a.drag_meshop_handle(&grab, pos, pos + vec2(20., 0.), r);
     assert_ne!(layers(&a, falloff), before);
+    a.release_pointer();
     a.run(Command::Undo);
     assert_eq!(layers(&a, falloff), before);
 }

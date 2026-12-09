@@ -65,8 +65,11 @@ at the middle of the selection and set each radius to half its extent.
 
 The fit uses your selected points, edges or polygons across the active
 meshes. With no components selected, or in **Item** mode, it uses the
-whole selected meshes. Auto Size fits once. Click it again after changing
-the selection, or click **Draw in View** to place the falloff by hand.
+whole selected meshes. In component mode with **Symmetry** on, Auto Size
+fits where the falloff reads its weights, reflecting points on the **−**
+side of the plane onto the **+** side. Auto Size fits once. Click it again
+after changing the selection, or click **Draw in View** to place the
+falloff by hand.
 
 ## Mini Properties
 
