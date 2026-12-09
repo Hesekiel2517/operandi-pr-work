@@ -32,7 +32,7 @@ impl Operandi {
             return;
         }
         if self.pointer_held
-            && self.editor.falloff_edit_pending()
+            && (self.editor.falloff_edit_pending() || self.editor.selection_start.is_some())
             && ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape))
         {
             self.end_gesture();

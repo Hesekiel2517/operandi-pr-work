@@ -357,10 +357,17 @@ fn auto_size_layer(app: &mut Operandi, i: usize, axis: Option<usize>) {
         return;
     };
     let scene = &app.editor.scene;
+    let symmetry = app.editor.active_symmetry();
     let fitted = match (*field, axis) {
-        (Falloff::Linear(l), Some(a)) => l.auto_size(scene, a).map(Falloff::Linear),
-        (Falloff::Radial(r), None) => r.auto_size(scene).map(Falloff::Radial),
-        (Falloff::Cylinder(c), None) => c.auto_size(scene).map(Falloff::Cylinder),
+        (Falloff::Linear(l), Some(a)) => l
+            .auto_size_with_symmetry(scene, a, symmetry)
+            .map(Falloff::Linear),
+        (Falloff::Radial(r), None) => r
+            .auto_size_with_symmetry(scene, symmetry)
+            .map(Falloff::Radial),
+        (Falloff::Cylinder(c), None) => c
+            .auto_size_with_symmetry(scene, symmetry)
+            .map(Falloff::Cylinder),
         _ => return,
     };
     match fitted {
@@ -1539,9 +1546,9 @@ pub(crate) fn set_selection_steps(app: &mut Operandi, i: usize, steps: u32) {
 /// bounding box (Linear and Radial keep their last settings, FAL-M-03).
 pub(crate) fn fitted_on_choose(editor: &operandi_core::Editor, f: Falloff) -> Falloff {
     match f {
-        Falloff::Cylinder(c) if editor.session.live.is_some() => {
-            c.auto_size(&editor.scene).map_or(f, Falloff::Cylinder)
-        }
+        Falloff::Cylinder(c) if editor.session.live.is_some() => c
+            .auto_size_with_symmetry(&editor.scene, editor.active_symmetry())
+            .map_or(f, Falloff::Cylinder),
         _ => f,
     }
 }

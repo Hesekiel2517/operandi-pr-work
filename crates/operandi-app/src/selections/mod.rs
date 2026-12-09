@@ -6,6 +6,8 @@ pub(crate) mod lasso;
 #[cfg(test)]
 pub(crate) mod lasso_ui_tests;
 #[cfg(test)]
+pub(crate) mod loop_extend_tests;
+#[cfg(test)]
 pub(crate) mod multi_active_tests;
 pub(crate) mod select_panel;
 #[cfg(test)]

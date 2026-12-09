@@ -321,7 +321,7 @@ fn copied(mesh: &Mesh, mode: Mode, sel: &crate::scene::Selection) -> Result<Mesh
             )?
             .0)
         }
-        Mode::Item => {
+        Mode::Item | Mode::Center | Mode::Pivot => {
             Err("Cut and Copy work on vertices, edges or polygons; use Duplicate for items".into())
         }
     }
@@ -367,7 +367,9 @@ fn cut_away(mesh: &Mesh, mode: Mode, sel: &crate::scene::Selection) -> Result<Me
             let gone: BTreeSet<u32> = sel.faces.iter().copied().collect();
             whole_faces(mesh, |f| !gone.contains(&(f as u32)))
         }
-        Mode::Item => return Err("Cut works on vertices, edges or polygons".into()),
+        Mode::Item | Mode::Center | Mode::Pivot => {
+            return Err("Cut works on vertices, edges or polygons".into());
+        }
     };
     let keep_loose: BTreeSet<u32> = match mode {
         Mode::Vertex => loose
@@ -384,7 +386,7 @@ fn nothing_selected(mode: Mode, sel: &crate::scene::Selection) -> bool {
         Mode::Vertex => sel.vertices.is_empty(),
         Mode::Edge => sel.edges.is_empty(),
         Mode::Polygon => sel.faces.is_empty(),
-        Mode::Item => false,
+        Mode::Item | Mode::Center | Mode::Pivot => false,
     }
 }
 

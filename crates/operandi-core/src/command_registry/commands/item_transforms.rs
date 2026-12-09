@@ -230,7 +230,11 @@ pub(super) const COMMANDS: &[Entry] = &[
                 "integer",
                 "Not supported yet (the map's mode); leave it out.",
             ),
-            JSON_ITEM,
+            jopt(
+                "item",
+                "item reference",
+                "Item id (default the active item) or mesh operation op:<item>:<op>.",
+            ),
             jopt(
                 "layer",
                 "integer",

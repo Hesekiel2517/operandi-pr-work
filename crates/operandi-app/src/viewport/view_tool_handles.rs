@@ -32,7 +32,12 @@ impl Operandi {
                 response.clone().on_hover_text(text);
             }
             let dragging = self.navigation.as_ref().is_some_and(|g| match &g.kind {
-                input::GestureKind::Handle(id, _, _) => *id == axis,
+                input::GestureKind::Handle(id, _, tool) => {
+                    *id == axis
+                        && (*tool != Tool::VertexSlide
+                            || !super::vertex_slide_drag::is_vertex_slide_edge_handle(axis)
+                            || self.vertex_slide_edge_still_grabbed(axis))
+                }
                 input::GestureKind::SessionHandle { id, .. } => *id == axis,
                 input::GestureKind::Primitive(primitive_input::Gesture::RadialSide(
                     a,

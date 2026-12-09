@@ -109,7 +109,7 @@ fn chosen_edges(mesh: &Mesh, s: &crate::Selection) -> Vec<(u32, u32)> {
                 (0..v.len()).map(move |i| edge_key(v[i], v[(i + 1) % v.len()]))
             })
             .collect(),
-        Mode::Item => BTreeSet::new(),
+        Mode::Item | Mode::Center | Mode::Pivot => BTreeSet::new(),
     };
     if picked.is_empty() {
         all.to_vec()

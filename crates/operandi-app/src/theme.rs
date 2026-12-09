@@ -215,6 +215,21 @@ pub mod chrome {
     pub fn active() -> Color32 {
         color(ColorId::ToolboxActive)
     }
+    /// UIC-100. The panel-group tab marker rotated onto the right edge.
+    pub(crate) fn vertical_tab_accent(ui: &Ui, tab: Rect) {
+        // Match the thickness and corner radius of the Items tab row.
+        const THICKNESS: f32 = 2.;
+        const RADIUS: u8 = 3;
+        ui.painter().rect_filled(
+            Rect::from_min_max(pos2(tab.right() - THICKNESS, tab.top()), tab.max),
+            CornerRadius {
+                ne: RADIUS,
+                se: RADIUS,
+                ..CornerRadius::ZERO
+            },
+            active(),
+        );
+    }
     pub fn active_text() -> Color32 {
         color(ColorId::ToolboxActiveText)
     }

@@ -16,6 +16,19 @@ impl Editor {
         live: &Live,
         p: &mut Parameters,
     ) -> Result<()> {
+        // UIC-76: the ordinary tools drive Center and Pivot, sharing
+        // their handles, action frame, snapping and live undo.
+        if scene.selection.mode.edits_item_frame() {
+            p.transform_parts.check_preview(live.tool, p)?;
+            let pivots = self.live_pivots().ok_or("Missing action frame")??;
+            return crate::item_pivots::transform_frames(
+                scene,
+                &live.base,
+                &pivots.item_targets,
+                live.tool,
+                p,
+            );
+        }
         let item_mode = scene.selection.mode == Mode::Item;
         // TX-03: a switched-off Rotate or Scale refuses values; a move with
         // Translate off is an off-handle haul and goes through (TX-Q6).

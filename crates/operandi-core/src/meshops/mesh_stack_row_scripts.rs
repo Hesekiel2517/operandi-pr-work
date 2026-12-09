@@ -286,14 +286,30 @@ fn selop_edit(e: &Editor, a: &Args, op: OpRef, n: usize) -> Result<SelOpEdit> {
         // #19: `selop.edit index:<n> position:<m>` reorders.
         return Ok(SelOpEdit::Move(n, to as usize));
     }
-    let current = selop_row(e, a, op, n)?;
+    let mut current = selop_row(e, a, op, n)?;
+    if let Some(space) = crate::command_exec::opt_str(a, "space")? {
+        if !current.kind.measures_geometry() {
+            return Err("Only geometric selection operations have a Space".into());
+        }
+        use crate::meshop_selection::SelectionSpace;
+        current.space = Some(match space.to_ascii_lowercase().as_str() {
+            "model" => SelectionSpace::Model,
+            "world" => SelectionSpace::World,
+            _ => return Err("Space must be Model or World".into()),
+        });
+        if a.get("values").is_none_or(serde_json::Value::is_null) {
+            return Ok(SelOpEdit::Set(n, current));
+        }
+    }
     let mut v = serde_json::to_value(&current).map_err(|e| e.to_string())?;
     let changes = a
         .get("values")
         .and_then(|v| v.as_object())
         .ok_or("values must be an object of selection-op values")?;
     for (k, x) in changes {
-        let known = v.get(k).is_some() || ROW_ONLY_VALUES.contains(&k.as_str());
+        let known = v.get(k).is_some()
+            || ROW_ONLY_VALUES.contains(&k.as_str())
+            || (k == "space" && current.kind.measures_geometry());
         if k == "type" || !known {
             return Err(format!("The selection operation has no value “{k}”"));
         }

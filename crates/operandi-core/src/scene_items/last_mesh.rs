@@ -145,7 +145,7 @@ impl crate::Editor {
                 | Command::EndSelection { .. }
         ) || item_level(cmd)
             || self.scene.selection.item.is_some()
-            || self.scene.selection.mode == crate::Mode::Item
+            || self.scene.selection.mode.is_item_selection()
         {
             return None;
         }
@@ -222,6 +222,7 @@ fn item_level(cmd: &Command) -> bool {
             | Command::CameraBackgroundLoad { .. }
             | Command::SyncCameraToView { .. }
             | Command::ResetTransform { .. }
+            | Command::MatchWorkplane(_)
             | Command::FreezeTransform { .. }
             | Command::EditLight { .. }
             | Command::EditItemCommon { .. }
@@ -263,6 +264,7 @@ fn item_level(cmd: &Command) -> bool {
             | Command::ApplyEnvironmentPreset { .. }
             | Command::ApplyMaterialPreset { .. }
             | Command::DropAction { .. }
+            | Command::EditCenterPivot(_)
             | Command::ActionContext { .. }
             | Command::SetActionCenter { .. }
             | Command::SetActionMainAxis { .. }

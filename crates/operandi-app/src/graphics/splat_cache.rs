@@ -432,6 +432,7 @@ mod tests {
 
     fn moved_up() -> SplatDrive {
         let op = operandi_core::mesh_stack::MeshOp {
+            name: None,
             id: 1,
             enabled: true,
             kind: operandi_core::mesh_stack::OpKind::new("deform.transform.item")

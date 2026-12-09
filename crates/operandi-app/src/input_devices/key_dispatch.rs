@@ -19,6 +19,8 @@ use eframe::egui::{Context, Event, Id, Key, Modifiers, Rect};
 const ITEMS_LIST_RECTS: &str = "items-list-key-rects";
 /// Where the Mesh Stack panel was drawn, and in which pass.
 const MESH_STACK_RECTS: &str = "mesh-stack-key-rects";
+/// Schematic framing follows the pointer, including in a floating window.
+const SCHEMATIC_RECTS: &str = "schematic-key-rects";
 /// UV clipboard shortcuts follow the pointer, including in a torn-off view.
 const UV_VIEW_RECTS: &str = "uv-view-key-rects";
 
@@ -38,11 +40,13 @@ pub(crate) fn note_uv_view_rect(ctx: &Context, rect: Rect) {
     note_rect(ctx, UV_VIEW_RECTS, rect);
 }
 
-/// The UV view rects are kept per window, so a torn-off UV view and the
-/// main window don't read each other's rects. The Items list and Mesh
-/// Stack keep their one shared entry, as before.
+pub(crate) fn note_schematic_rect(ctx: &Context, rect: Rect) {
+    note_rect(ctx, SCHEMATIC_RECTS, rect);
+}
+
+/// Floating views and the main window each read their own canvas rects.
 fn rect_id(ctx: &Context, which: &str) -> Id {
-    if which == UV_VIEW_RECTS {
+    if matches!(which, UV_VIEW_RECTS | SCHEMATIC_RECTS) {
         Id::new(which).with(ctx.viewport_id())
     } else {
         Id::new(which)
@@ -86,6 +90,7 @@ pub(crate) struct KeyScope {
     pub(crate) viewport_delete: bool,
     pub(crate) pointer_over_view: bool,
     pub(crate) pointer_over_uv: bool,
+    schematic: bool,
     /// The docked panel under the pointer, when it isn't over a view.
     pub(crate) over_panel: bool,
     pub(crate) hovered_view: u32,
@@ -173,6 +178,8 @@ impl Operandi {
             })
         })
         .flatten();
+        let schematic = pointer_over(ctx, SCHEMATIC_RECTS, 0);
+        self.schematic.frame_target = schematic;
         KeyScope {
             mode,
             scene_focused,
@@ -185,6 +192,7 @@ impl Operandi {
                 // (per window, see rect_id).
                 pointer_over(ctx, UV_VIEW_RECTS, 1)
             },
+            schematic,
             over_panel: hovered_panel.is_some(),
             hovered_view,
             uv_clipboard,
@@ -214,7 +222,8 @@ impl Operandi {
     /// tool counts as live depends on the command, UIC-306).
     fn key_here<'a>(&'a self, scope: &KeyScope, command: &str) -> Here<'a> {
         Here {
-            panel: if scope.pointer_over_view
+            panel: if (scope.schematic && schematic_frame_line(command).is_some())
+                || scope.pointer_over_view
                 || scope.pointer_over_uv
                 || (scope.uv_clipboard && uv_clipboard_line(command).is_some())
             {
@@ -288,6 +297,11 @@ impl Operandi {
                         && !self.editor.scene.selection.faces.is_empty();
                     return selected.then(|| line.to_owned());
                 }
+                if scope.schematic
+                    && let Some(line) = schematic_frame_line(&b.command)
+                {
+                    return Some(line.into());
+                }
                 Some(b.command.clone())
             })
             .collect();
@@ -311,6 +325,16 @@ impl Operandi {
             event_commands.push("Drop".to_owned());
         }
         event_commands
+    }
+}
+
+fn schematic_frame_line(command: &str) -> Option<&'static str> {
+    if command.eq_ignore_ascii_case("Frame All") {
+        Some("operandi.rig.schematicFit selected:false")
+    } else if command.eq_ignore_ascii_case("Frame Selection") {
+        Some("operandi.rig.schematicFit selected:true")
+    } else {
+        None
     }
 }
 

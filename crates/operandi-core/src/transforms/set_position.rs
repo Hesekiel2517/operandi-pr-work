@@ -88,7 +88,7 @@ impl Editor {
         let selection = &self.scene.selection;
         let vertices: Vec<u32> = match mode {
             // Item mode: every point of the selected mesh (ST16).
-            Mode::Item => every_point(),
+            Mode::Item | Mode::Center | Mode::Pivot => every_point(),
             // Nothing selected: every point (ST04).
             Mode::Vertex if selection.vertices.is_empty() => every_point(),
             Mode::Vertex => {

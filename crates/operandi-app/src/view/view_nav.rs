@@ -194,7 +194,7 @@ impl Operandi {
         let s = &scene.selection;
         let faces: Vec<usize> = match s.mode {
             Mode::Polygon => s.faces.iter().map(|&f| f as usize).collect(),
-            Mode::Item => (0..mesh.faces.len()).collect(),
+            Mode::Item | Mode::Center | Mode::Pivot => (0..mesh.faces.len()).collect(),
             Mode::Vertex | Mode::Edge => {
                 let points: std::collections::BTreeSet<u32> = s
                     .vertices

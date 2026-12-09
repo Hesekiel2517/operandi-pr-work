@@ -17,6 +17,9 @@ impl Editor {
         if let Command::ResetTransform { items, part } = cmd {
             return self.reset_transform(items, part).map(|()| None);
         }
+        if let Command::MatchWorkplane(edit) = cmd {
+            return self.match_workplane(edit).map(|()| None);
+        }
         if let Command::ApplyChannelPreset(preset) = cmd {
             return self.apply_channel_preset(preset).map(|()| None);
         }
@@ -221,6 +224,23 @@ impl Editor {
         {
             let tool = live.tool;
             return self.retarget_transform(tool, cmd).map(|()| None);
+        }
+        // UIC-307: Setup edits settle a live drag and restart the same
+        // transform with its handle on the edited frame.
+        let edits_frame = matches!(&cmd, Command::EditCenterPivot(_))
+            || self.scene.selection.mode.edits_item_frame()
+                && matches!(
+                    &cmd,
+                    Command::DropAction {
+                        action: crate::DropAction::MatchPosition | crate::DropAction::MatchRotation,
+                        ..
+                    }
+                );
+        if edits_frame
+            && self.selection_keeps_tool()
+            && let Some(live) = self.session.live.as_ref()
+        {
+            return self.retarget_transform(live.tool, cmd).map(|()| None);
         }
         // Grow and Shrink (Shift+Up/Down) re-target a live transform tool
         // the same way in component modes (UIC-306, Jason 2026-11-27), and

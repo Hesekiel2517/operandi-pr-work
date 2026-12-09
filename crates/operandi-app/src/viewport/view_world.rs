@@ -24,6 +24,14 @@ pub(super) struct WorldFrame<'a> {
     pub volumes: &'a mut volume_cache::VolumeCache,
     pub splat_clouds: &'a mut splat_cache::SplatCache,
     pub resident_cache: &'a mut gpu_scene::Resident,
+    /// Instancer copies drawn as boxes, built once per change.
+    pub replica_boxes: &'a mut super::replica_boxes::ReplicaBoxes,
+    /// Instancer copies drawn by instancing (instance_batches.rs): the
+    /// batches, and the copies they draw, which the item walk leaves out.
+    pub instanced: &'a super::instance_batches::Gathered,
+    /// Batches found unfit for instancing (their copies draw one by one
+    /// from the next frame on).
+    pub instance_refused: &'a mut operandi_core::fxhash::FxHashSet<u64>,
     pub gpu_memory: &'a mut gpu_memory::MemoryWatch,
     pub viewport_gpu: &'a mut Option<gpu::ViewportGpu>,
     pub subdivision_cache: &'a subdivision_view::SubdivisionCache,
@@ -145,6 +153,10 @@ impl WorldFrame<'_> {
         let mut draw = self.start_draw(selection.mode);
         let pass = self.begin_items(&draw);
         self.add_items(&mut draw, selection, &pass);
+        self.add_instanced(&mut draw, &pass);
+        // Image layers the items' polygons asked for, drawn per pixel.
+        draw.materials = self.resident_cache.gpu_materials();
+        draw.replica_boxes = self.replica_boxes.finish();
         self.add_point_dots(&mut draw, selection, &pass);
         self.add_edge_mode_edges(&mut draw, selection, &pass);
         self.add_tag_outline(&mut draw, selection);
@@ -226,6 +238,8 @@ impl WorldFrame<'_> {
             overlay: Default::default(),
             overlay_look: crate::gpu::LookGroup::Active,
             dots: Vec::new(),
+            replica_boxes: Vec::new(),
+            instances: Vec::new(),
             seams: Vec::new(),
             key_light,
             shadows: shadows
@@ -512,6 +526,22 @@ impl WorldFrame<'_> {
             .iter()
             .filter(|i| resident.contains(&i.id) && !crate::gpu_scene::hidden_whole(i))
         {
+            if self.instanced.members.contains(&item.id) {
+                // Drawn by its batch (`add_instanced`); only a polygon
+                // rollover over it is drawn here.
+                if self.hover.is_some_and(|h| h.0 == item.id)
+                    && let Ok(matrix) = display_scene.world_matrix(item.id)
+                {
+                    self.add_item_rollovers(
+                        draw,
+                        crate::gpu::LookGroup::Inactive,
+                        item,
+                        matrix,
+                        &None,
+                    );
+                }
+                continue;
+            }
             let Ok(matrix) = display_scene.world_matrix(item.id) else {
                 continue;
             };
@@ -632,8 +662,59 @@ impl WorldFrame<'_> {
             ctx.request_repaint_after(BEHIND_LOOK);
         }
         self.gpu_memory.fill.end(view_started.elapsed());
-        // Image layers the items' polygons asked for, drawn per pixel.
-        draw.materials = self.resident_cache.gpu_materials();
+    }
+
+    /// The Instancer batches (instance_batches.rs): each prototype's
+    /// geometry built once at the origin, kept on the card as a hidden
+    /// item, and drawn through its copies' placements
+    /// (graphics/instance_draw.rs). A batch whose geometry the instanced
+    /// pipelines can't draw is refused; its copies draw one by one from
+    /// the next frame.
+    fn add_instanced(&mut self, draw: &mut crate::gpu::WorldDraw, pass: &ItemPass) {
+        let pulls = self
+            .viewport_gpu
+            .as_ref()
+            .is_some_and(|gpu| gpu.pulls_wire());
+        for batch in &self.instanced.batches {
+            let item = &batch.item;
+            if let Some(generation) = self.resident_cache.released(item.id)
+                && !self
+                    .viewport_gpu
+                    .as_ref()
+                    .is_some_and(|gpu| gpu.holds(item.id, generation))
+            {
+                self.resident_cache.forget(item.id);
+            }
+            let gpu = self.viewport_gpu.as_ref();
+            let drawn = self.resident_cache.item_patched(
+                item,
+                glam::DMat4::IDENTITY,
+                None,
+                None,
+                None,
+                &self.display_scene.smoothing,
+                pass.live,
+                &|generation| gpu.is_some_and(|gpu| gpu.holds_shared(generation)),
+            );
+            let Some((geometry, generation, patch, placement)) = drawn else {
+                continue;
+            };
+            let per_stroke = !geometry.strokes.is_empty();
+            if geometry.clear || geometry.cut || (per_stroke && !pulls) {
+                self.instance_refused.insert(item.id);
+                self.ctx.request_repaint();
+                continue;
+            }
+            draw.items.push((
+                item.id,
+                generation,
+                geometry,
+                patch,
+                crate::gpu::LookGroup::Hidden,
+                placement,
+            ));
+            draw.instances.push(batch.list.clone());
+        }
     }
 
     /// `item` is being built behind the frames and has nothing to show
@@ -738,6 +819,12 @@ impl WorldFrame<'_> {
                 == crate::viewport_preferences::ItemsOverMemory::DontShow
                 && self.gpu_memory.stand_ins.contains(&item.id)
             {
+                return true;
+            }
+            if let Some(rep) = operandi_core::replicator::copy_replicator(item.id) {
+                let color = box_colour(box_wire[&item.id]);
+                self.replica_boxes
+                    .add(rep, item.mesh.bounds(), matrix, color);
                 return true;
             }
             box_strokes(

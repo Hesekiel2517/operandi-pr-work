@@ -554,6 +554,32 @@ impl SelKind {
     }
 }
 
+/// The coordinate system a geometric rule measures (#884).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SelectionSpace {
+    Model,
+    World,
+}
+
+impl SelKind {
+    pub fn measures_geometry(&self) -> bool {
+        matches!(
+            self,
+            Self::EdgeAngle { .. }
+                | Self::Area { .. }
+                | Self::EdgeLength { .. }
+                | Self::Normal { .. }
+                | Self::Plane { .. }
+                | Self::Distance { .. }
+                | Self::Symmetric { .. }
+                | Self::Coplanar { .. }
+                | Self::Falloff { .. }
+                | Self::ConditionalLoop(_)
+        )
+    }
+}
+
 /// One selection op (MO-51 common settings + its kind).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SelOp {
@@ -573,6 +599,9 @@ pub struct SelOp {
     /// keep only what the picks fully enclose (see [`Elements::tight`]).
     #[serde(default, rename = "tightconvert", skip_serializing_if = "is_false")]
     pub tight: bool,
+    /// Absent for legacy rows, whose measurements used unchanged input points.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub space: Option<SelectionSpace>,
     #[serde(flatten)]
     pub kind: SelKind,
 }
@@ -592,6 +621,7 @@ impl SelOp {
             blend: kind.default_blend(),
             convert: None,
             tight: false,
+            space: kind.measures_geometry().then_some(SelectionSpace::Model),
             kind,
         }
     }
@@ -886,7 +916,7 @@ fn finite(values: &[f64], what: &str) -> Result<()> {
 impl SelOp {
     /// The elements of `mesh` this op picks, before Invert and Blend;
     /// `below` is the selection so far (Symmetric mirrors it).
-    fn picks(&self, el: &Elements, below: &[bool]) -> Result<Vec<bool>> {
+    fn picks(&self, el: &Elements, below: &[bool], space: &MeasureSpace) -> Result<Vec<bool>> {
         match &self.kind {
             SelKind::Index { .. }
             | SelKind::Range { .. }
@@ -926,7 +956,7 @@ impl SelOp {
                 below,
             )),
             // MSS-80: the group's rows fold into one result.
-            SelKind::Group { resolved, .. } => fold(resolved, el),
+            SelKind::Group { resolved, .. } => fold(resolved, el, space),
         }
     }
 
@@ -1526,11 +1556,25 @@ pub(crate) fn index_past_end(
 ///   (MSS-11). A result with nothing in it is nothing (MSS-15), never the
 ///   whole mesh.
 pub fn resolve(rows: &[SelOp], mesh: &Mesh, element: SelElement) -> Result<Option<Vec<u32>>> {
+    resolve_in(rows, mesh, element, glam::DMat4::IDENTITY)
+}
+
+pub(crate) fn resolve_in(
+    rows: &[SelOp],
+    mesh: &Mesh,
+    element: SelElement,
+    world: glam::DMat4,
+) -> Result<Option<Vec<u32>>> {
     if !rows.iter().any(SelOp::counts) {
         return Ok(None);
     }
     let el = Elements::new(mesh, element);
-    let sel = fold(rows, &el)?;
+    let space = MeasureSpace {
+        local: mesh,
+        world,
+        transformed: Default::default(),
+    };
+    let sel = fold(rows, &el, &space)?;
     Ok(Some(
         sel.iter()
             .enumerate()
@@ -1540,32 +1584,70 @@ pub fn resolve(rows: &[SelOp], mesh: &Mesh, element: SelElement) -> Result<Optio
     ))
 }
 
+/// Model and World rows use the same indices. Build the World points at most
+/// once per input mesh, including across groups and converted element kinds.
+struct MeasureSpace<'a> {
+    local: &'a Mesh,
+    world: glam::DMat4,
+    transformed: std::cell::OnceCell<Mesh>,
+}
+
+impl MeasureSpace<'_> {
+    fn mesh(&self, row: &SelOp) -> &Mesh {
+        if row.space != Some(SelectionSpace::World)
+            || !row.kind.measures_geometry()
+            || self.world == glam::DMat4::IDENTITY
+        {
+            return self.local;
+        }
+        self.transformed.get_or_init(|| {
+            let mut mesh = self.local.clone();
+            for point in mesh.vertices.iter_mut() {
+                *point = self.world.transform_point3(*point);
+            }
+            mesh
+        })
+    }
+}
+
+pub(crate) fn uses_world(rows: &[Option<SelOp>]) -> bool {
+    rows.iter().flatten().any(row_uses_world)
+}
+
+fn row_uses_world(row: &SelOp) -> bool {
+    row.enable
+        && (row.space == Some(SelectionSpace::World) && row.kind.measures_geometry()
+            || matches!(&row.kind, SelKind::Group { resolved, .. } if resolved.iter().any(row_uses_world)))
+}
+
 /// Folds `rows` on `el`'s elements from an empty set, bottom first: each
 /// row's picks, then Invert, then its Blend Mode with the result so far
 /// (MSS-11). Rows that don't count are skipped.
-fn fold(rows: &[SelOp], el: &Elements) -> Result<Vec<bool>> {
+fn fold(rows: &[SelOp], el: &Elements, space: &MeasureSpace) -> Result<Vec<bool>> {
     let mut sel = vec![false; el.count()];
     for s in rows.iter().filter(|s| s.counts()) {
         // MSS-44: numbers past the end are skipped, not an error (the
         // row says so, mesh_stack.rs).
         // #502: this row's own conversions (its picks' kind to the op's)
         // can be tight; handing the selection so far over never is.
-        let row_el = el.with_tight(s.tight);
+        let mut row_el = el.with_tight(s.tight);
+        row_el.mesh = space.mesh(s);
         let mut mine = match s.convert.filter(|&from| from != el.element) {
             None => {
                 let within = within_count(s, el.count());
-                within.as_ref().unwrap_or(s).picks(&row_el, &sel)?
+                within.as_ref().unwrap_or(s).picks(&row_el, &sel, space)?
             }
             // MSS-70: picks in its own kind (the selection so far handed
             // over to it), then handed back in the op's kind.
             Some(from) => {
-                let src = Elements::new(el.mesh, from);
+                let src = Elements::new(row_el.mesh, from);
                 let below = src.converted(el, &sel);
                 let within = within_count(s, src.count());
-                let picked = within
-                    .as_ref()
-                    .unwrap_or(s)
-                    .picks(&src.with_tight(s.tight), &below)?;
+                let picked =
+                    within
+                        .as_ref()
+                        .unwrap_or(s)
+                        .picks(&src.with_tight(s.tight), &below, space)?;
                 row_el.converted(&src, &picked)
             }
         };

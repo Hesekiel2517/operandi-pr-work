@@ -50,7 +50,7 @@ pub(crate) const NAME: usize = 2;
 /// transform target (#146): a cross on every item, lit on the one the
 /// tools move and turn about.
 pub(crate) fn spec(mode: Mode) -> TreeSpec {
-    let target = if mode == Mode::Item {
+    let target = if mode.is_item_selection() {
         Column::state(
             Heading::Cross,
             "Transform target: the item the tools move and turn about. \
@@ -351,7 +351,7 @@ impl Operandi {
                 dimmed: under_hidden,
             };
             // #146: in Items mode any item can be the transform target.
-            if s.mode == Mode::Item {
+            if s.mode.is_item_selection() {
                 row.cells[EDIT] = Cell::Toggle {
                     on: s.item == Some(id),
                     tip: "The transform target".into(),
@@ -420,6 +420,9 @@ impl Operandi {
                 Selected::No
             };
             row.fixed = true;
+            row.renamable =
+                scene == self.scenes.active_tab().id && self.editor.session.live.is_none();
+            row.double_click_renames = true;
             row.tip = Some("A mesh operation: its values show in Properties".into());
             rows.push(row);
         }
@@ -576,6 +579,12 @@ impl Operandi {
                 key: ItemKey::Scene(s),
                 name,
             } if s == here => self.rename_scene(&name),
+            TreeEvent::Rename {
+                key: ItemKey::MeshOp(s, item, op),
+                name,
+            } if s == here => {
+                self.rename_operation(&format!("op:{item}:{op}"), &name);
+            }
             TreeEvent::Rename { key, name } => {
                 if let ItemKey::Item(s, id) = key
                     && s == here
@@ -677,7 +686,18 @@ impl Operandi {
                 }
                 self.rig_row = None;
                 match how {
-                    ClickHow::Only => self.run(Command::SelectItem(Some(id))),
+                    ClickHow::Only => {
+                        self.run(Command::SelectItem(Some(id)));
+                        // UIC-30/101: the item row takes Properties back from
+                        // either kind of operation row, even on the same mesh.
+                        if self.editor.scene.selection.item == Some(id)
+                            && (self.editor.meshop_row.is_some_and(|row| row.op.is_some())
+                                || self.editor.picked_sel_row().is_some())
+                        {
+                            self.mesh_stack_falloff = None;
+                            self.run(Command::MeshOpSelect(None));
+                        }
+                    }
                     ClickHow::Toggle => self.run(Command::ToggleItemSelection(id)),
                     ClickHow::Range => {
                         let mut selected = self.editor.scene.selected_items();
@@ -721,7 +741,7 @@ impl Operandi {
                 column,
                 solo,
             } if s == here => {
-                if column == EDIT && self.editor.scene.selection.mode == Mode::Item {
+                if column == EDIT && self.editor.scene.selection.mode.is_item_selection() {
                     self.make_transform_target(id);
                 } else if column == EDIT {
                     self.run(Command::SelectItem(Some(id)));
@@ -1432,7 +1452,13 @@ impl TreeHooks<ItemKey> for ItemsHooks<'_> {
             ItemKey::Rig(_, piece) => self.app.rig_piece_menu(ui, piece, _rename),
             ItemKey::Skin(_, item, op) => self.app.skin_row_menu(ui, item, op),
             ItemKey::Influence(_, item, joint) => self.app.influence_menu(ui, item, joint),
-            ItemKey::MeshOp(_, item, op) => self.app.mesh_op_row_menu(ui, item, op),
+            ItemKey::MeshOp(s, item, op) => {
+                if s == here && ui.button("Rename…").clicked() {
+                    _rename();
+                    ui.close();
+                }
+                self.app.mesh_op_row_menu(ui, item, op);
+            }
             ItemKey::Helpers(..) | ItemKey::Helper(..) | ItemKey::HelperFalloff(..) => {
                 ui.label("Pick a selection or falloff to see its values in Properties");
             }

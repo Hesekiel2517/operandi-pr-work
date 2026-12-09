@@ -710,7 +710,7 @@ impl Operandi {
                                 )
                         }
                         Mode::Edge => sel.edges.iter().any(|&(a, b)| a == *p || b == *p),
-                        Mode::Item => true,
+                        Mode::Item | Mode::Center | Mode::Pivot => true,
                     };
                 if take {
                     lo = lo.min(*q);
@@ -1379,7 +1379,7 @@ impl Operandi {
         let geometry = &data.geometry;
         let at = uv.to_uv(r, p);
         match self.editor.scene.selection.mode {
-            Mode::Polygon | Mode::Item => geometry
+            Mode::Polygon | Mode::Item | Mode::Center | Mode::Pivot => geometry
                 .polygons
                 .iter()
                 .rev()
@@ -1587,7 +1587,7 @@ impl Operandi {
                     }
                 }
             }
-            Mode::Item => {
+            Mode::Item | Mode::Center | Mode::Pivot => {
                 self.status = "Pick Vertices, Edges or Polygons to lasso in the UV view".into();
                 return;
             }

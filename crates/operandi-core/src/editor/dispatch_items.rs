@@ -196,6 +196,17 @@ impl Editor {
                     AddItemKind::Replicator => {
                         self.scene.add_replicator()?;
                     }
+                    AddItemKind::SurfaceGenerator => {
+                        self.scene
+                            .add_generator(crate::duplication::generator::GeneratorKind::Surface)?;
+                    }
+                    AddItemKind::CurveGenerator => {
+                        self.scene
+                            .add_generator(crate::duplication::generator::GeneratorKind::Curve)?;
+                    }
+                    AddItemKind::PushApart => {
+                        self.scene.add_push_apart()?;
+                    }
                 }
                 let id = self.scene.items.last().map(|i| i.id);
                 // A muscle stays at the end, after the locators it
@@ -218,6 +229,9 @@ impl Editor {
                     AddItemKind::Splats => "New Gaussian Splats",
                     AddItemKind::Muscle => "Add Muscle",
                     AddItemKind::Replicator => "New Instancer",
+                    AddItemKind::SurfaceGenerator => "New Surface Generator",
+                    AddItemKind::CurveGenerator => "New Curve Generator",
+                    AddItemKind::PushApart => "New Push Apart",
                 }
             }
             Command::ItemPattern { query, action } => {
@@ -848,13 +862,23 @@ impl Editor {
                     "Reorder"
                 }
             }
+            Command::EditCenterPivot(edit) => {
+                edit.apply(&mut self.scene)?;
+                edit.label()
+            }
             Command::DropAction {
                 action,
                 sources,
                 destination,
                 ray,
             } => {
-                self.scene.drop_action(action, &sources, destination, ray)?;
+                crate::scene_items::center_pivot_edit::drop_action(
+                    &mut self.scene,
+                    action,
+                    &sources,
+                    destination,
+                    ray,
+                )?;
                 action.label()
             }
             Command::EditElements { kind, op } => {

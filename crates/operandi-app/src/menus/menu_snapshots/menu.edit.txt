@@ -19,6 +19,22 @@ Reset Tool Attributes	Ctrl+D (greyed: No tool is active, so there is nothing to 
   XY
   YZ
   ZX
+> Center to Bounding Box
+  Center
+  Top
+  Bottom
+  Left
+  Right
+  Front
+  Back
+> Pivot to Bounding Box
+  Center
+  Top
+  Bottom
+  Left
+  Right
+  Front
+  Back
 ---
 Lock Selected	J
 Lock Unselected	Shift+J
@@ -49,6 +65,22 @@ Reset Tool Attributes	Ctrl+D (greyed: No tool is active, so there is nothing to 
   XY
   YZ
   ZX
+> Center to Bounding Box
+  Center
+  Top
+  Bottom
+  Left
+  Right
+  Front
+  Back
+> Pivot to Bounding Box
+  Center
+  Top
+  Bottom
+  Left
+  Right
+  Front
+  Back
 ---
 Lock Selected	J
 Lock Unselected	Shift+J
@@ -79,6 +111,22 @@ Reset Tool Attributes	Ctrl+D (greyed: No tool is active, so there is nothing to 
   XY
   YZ
   ZX
+> Center to Bounding Box
+  Center
+  Top
+  Bottom
+  Left
+  Right
+  Front
+  Back
+> Pivot to Bounding Box
+  Center
+  Top
+  Bottom
+  Left
+  Right
+  Front
+  Back
 ---
 Lock Selected	J
 Lock Unselected	Shift+J
@@ -109,6 +157,22 @@ Reset Tool Attributes	Ctrl+D
   XY
   YZ
   ZX
+> Center to Bounding Box
+  Center
+  Top
+  Bottom
+  Left
+  Right
+  Front
+  Back
+> Pivot to Bounding Box
+  Center
+  Top
+  Bottom
+  Left
+  Right
+  Front
+  Back
 ---
 Lock Selected	J
 Lock Unselected	Shift+J
@@ -139,6 +203,22 @@ Reset Tool Attributes	Ctrl+D (greyed: No tool is active, so there is nothing to 
   XY (greyed: Center works on vertices, edges or polygons; switch to a component mode)
   YZ (greyed: Center works on vertices, edges or polygons; switch to a component mode)
   ZX (greyed: Center works on vertices, edges or polygons; switch to a component mode)
+> Center to Bounding Box
+  Center
+  Top
+  Bottom
+  Left
+  Right
+  Front
+  Back
+> Pivot to Bounding Box
+  Center
+  Top
+  Bottom
+  Left
+  Right
+  Front
+  Back
 ---
 Lock Selected	J
 Lock Unselected	Shift+J
@@ -169,6 +249,22 @@ Reset Tool Attributes	Ctrl+D
   XY (greyed: Drop or Cancel the active tool first)
   YZ (greyed: Drop or Cancel the active tool first)
   ZX (greyed: Drop or Cancel the active tool first)
+> Center to Bounding Box
+  Center
+  Top
+  Bottom
+  Left
+  Right
+  Front
+  Back
+> Pivot to Bounding Box
+  Center
+  Top
+  Bottom
+  Left
+  Right
+  Front
+  Back
 ---
 Lock Selected	J (greyed: Drop or Cancel the active tool first)
 Lock Unselected	Shift+J (greyed: Drop or Cancel the active tool first)
@@ -199,6 +295,22 @@ Reset Tool Attributes	Ctrl+D (greyed: Finish the open dialog, menu or drag first
   XY (greyed: Finish the open dialog, menu or drag first)
   YZ (greyed: Finish the open dialog, menu or drag first)
   ZX (greyed: Finish the open dialog, menu or drag first)
+> Center to Bounding Box
+  Center (greyed: Finish the open dialog, menu or drag first)
+  Top (greyed: Finish the open dialog, menu or drag first)
+  Bottom (greyed: Finish the open dialog, menu or drag first)
+  Left (greyed: Finish the open dialog, menu or drag first)
+  Right (greyed: Finish the open dialog, menu or drag first)
+  Front (greyed: Finish the open dialog, menu or drag first)
+  Back (greyed: Finish the open dialog, menu or drag first)
+> Pivot to Bounding Box
+  Center (greyed: Finish the open dialog, menu or drag first)
+  Top (greyed: Finish the open dialog, menu or drag first)
+  Bottom (greyed: Finish the open dialog, menu or drag first)
+  Left (greyed: Finish the open dialog, menu or drag first)
+  Right (greyed: Finish the open dialog, menu or drag first)
+  Front (greyed: Finish the open dialog, menu or drag first)
+  Back (greyed: Finish the open dialog, menu or drag first)
 ---
 Lock Selected	J (greyed: Finish the open dialog, menu or drag first)
 Lock Unselected	Shift+J (greyed: Finish the open dialog, menu or drag first)
@@ -229,6 +341,22 @@ Reset Tool Attributes	Ctrl+D (greyed: No tool is active, so there is nothing to 
   XY
   YZ
   ZX
+> Center to Bounding Box
+  Center
+  Top
+  Bottom
+  Left
+  Right
+  Front
+  Back
+> Pivot to Bounding Box
+  Center
+  Top
+  Bottom
+  Left
+  Right
+  Front
+  Back
 ---
 Lock Selected	J
 Lock Unselected	Shift+J

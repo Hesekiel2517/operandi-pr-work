@@ -410,6 +410,26 @@ fn run_button(app: &mut Operandi, layer: usize, label: &str) {
 }
 
 #[test]
+fn falloff_regression_auto_size_fits_the_positive_symmetry_samples() {
+    let mut app = box_app();
+    app.run(Command::Mode(Mode::Vertex));
+    app.execute("symmetry x");
+    app.editor.scene.selection.vertices = vec![0].into();
+    app.execute("falloff radial");
+    let corner = app.editor.scene.active().unwrap().mesh.vertices[0];
+    assert!(corner.x < 0.);
+
+    run_button(&mut app, 0, "Auto Size");
+
+    let Some(Falloff::Radial(fitted)) = app.editor.spatial_falloff else {
+        panic!("{}", app.status);
+    };
+    assert_eq!(fitted.center, DVec3::new(-corner.x, corner.y, corner.z));
+    assert_eq!(fitted.size, DVec3::ZERO);
+    assert_eq!(app.editor.scene.selection.vertices, vec![0]);
+}
+
+#[test]
 fn auto_size_fits_a_selected_mesh_item() {
     let mut app = box_app();
     app.run(Command::Mode(Mode::Item));

@@ -31,7 +31,7 @@ impl Operandi {
                     }
                 }
                 self.run(Command::EndSelection { cancel: false });
-                self.status = if self.editor.scene.selection.mode == Mode::Item {
+                self.status = if self.editor.scene.selection.mode.is_item_selection() {
                     "Lasso selected the items it touched".into()
                 } else {
                     "Lasso selected enclosed components not hidden behind a surface".into()
@@ -78,7 +78,7 @@ impl Operandi {
         // (MSS-31). Items: every mesh shown in the view that can be picked
         // there, selected or not (the tester, 2026-11-29: with nothing
         // selected the lasso found nothing to select).
-        let shown = if self.editor.scene.selection.mode == Mode::Item {
+        let shown = if self.editor.scene.selection.mode.is_item_selection() {
             self.pickable_shown_meshes()
         } else {
             self.editor.scene.shown_active_meshes()
@@ -198,7 +198,7 @@ impl Operandi {
             // An item the lasso touches: any of its points or polygon centres
             // inside it and, for the plain lasso, not hidden behind a
             // surface (the middle-button lasso selects through).
-            Mode::Item => {
+            Mode::Item | Mode::Center | Mode::Pivot => {
                 let inside = |at: DVec3| {
                     self.camera
                         .project(at, r)

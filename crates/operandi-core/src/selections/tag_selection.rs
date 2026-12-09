@@ -149,7 +149,7 @@ impl Scene {
         let all = || (0..mesh.faces.len() as u32).collect::<Vec<_>>();
         match s.mode {
             Mode::Polygon => s.faces.to_vec(),
-            Mode::Item => all(),
+            Mode::Item | Mode::Center | Mode::Pivot => all(),
             Mode::Vertex => {
                 let points: BTreeSet<u32> = s.vertices.iter().copied().collect();
                 all()

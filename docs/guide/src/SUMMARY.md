@@ -43,6 +43,7 @@
     - [Conditional selection](selection/select-conditional.md)
     - [Selection sets](selection/selection-sets.md)
 - [Modeling]()
+    - [Centers and Pivots](modeling/center-pivot.md)
     - [Create tab]()
         - [Cube](modeling/cube.md)
         - [Sphere](modeling/sphere.md)

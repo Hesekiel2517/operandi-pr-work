@@ -62,7 +62,7 @@ impl PasteScope {
                     Self::Points(points)
                 }
             }
-            Mode::Item => Self::Whole,
+            Mode::Item | Mode::Center | Mode::Pivot => Self::Whole,
         }
     }
 }

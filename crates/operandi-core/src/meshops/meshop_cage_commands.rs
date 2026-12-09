@@ -85,6 +85,7 @@ pub fn add(scene: &mut Scene, item: u64, cage: u64) -> Result<OpRef> {
     let op = stack.next_id;
     stack.next_id += 1;
     stack.ops.push(MeshOp {
+        name: None,
         id: op,
         enabled: true,
         kind: OpKind::Op {

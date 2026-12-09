@@ -1312,6 +1312,9 @@ impl Operandi {
                     // An untouched transform tool goes back to 3D here.
                     self.sync_uv_tool_space(false);
                     self.model_view_ui(ui);
+                    if !self.gpu_memory.frozen {
+                        self.note_playblast_view_drawn(ui.ctx(), self.viewport_rect);
+                    }
                     self.view_properties_popover(ui, view);
                     // The one-time Trackball Rotation offer, in the view
                     // just orbited (trackball_offer.rs).
@@ -1337,6 +1340,9 @@ impl Operandi {
                     self.uv_view_ui(ui, view, false);
                 } else {
                     self.model_view_ui(ui);
+                    if !self.gpu_memory.frozen {
+                        self.note_playblast_view_drawn(ui.ctx(), self.viewport_rect);
+                    }
                     self.view_properties_popover(ui, view);
                 }
             });

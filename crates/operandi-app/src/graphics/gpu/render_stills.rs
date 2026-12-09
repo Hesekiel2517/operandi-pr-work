@@ -42,6 +42,8 @@ impl ViewportGpu {
         self.targets.clear();
         self.parked.clear();
         self.resident.clear();
+        self.instance_lists.clear();
+        self.box_buffers.clear();
         self.dot_buffers.clear();
         self.seam_buffers.clear();
         self.fill_arena.clear();

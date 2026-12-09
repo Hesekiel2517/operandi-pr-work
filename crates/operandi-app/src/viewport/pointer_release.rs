@@ -8,7 +8,7 @@ impl Operandi {
             self.modeling_menu_requested = true;
         }
         if button == PointerButton::Primary && self.drop_drag.is_some() {
-            self.drop_release(pos, r);
+            self.drop_release(ui.ctx(), pos, r);
             ui.ctx().request_repaint();
             return;
         }
@@ -187,6 +187,14 @@ impl Operandi {
         if let input::GestureKind::Handle(_, _, tool) = g.kind
             && tool.is_transform()
         {
+            if g.modifiers.ctrl
+                && g.modifiers.shift
+                && self.editor.scene.selection.mode == Mode::Vertex
+            {
+                // UIC-224: the release's final sample can change the copy's
+                // transform after the frame's initial history sample.
+                self.record_tool_values(true);
+            }
             self.run(Command::CommitTransformStep);
         }
         if matches!(g.kind, input::GestureKind::Handle(..)) {

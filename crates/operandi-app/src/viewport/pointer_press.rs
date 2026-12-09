@@ -579,7 +579,7 @@ impl Operandi {
         if modifiers.is_none() {
             self.soft_drag_press(pos, r);
         }
-        let kind = self.primary_press_gesture(press, continues, screen_rule);
+        let kind = self.primary_press_gesture(ui.ctx(), press, continues, screen_rule);
         ui.ctx().request_repaint();
         self.navigation = Some(input::Navigation {
             kind,
