@@ -1,4 +1,5 @@
 <!-- Operandi User Guide: Particles (physics stage 4). Provisional names: PHYS-Q13. -->
+<!-- requires-feature: physics -->
 # Particles
 
 **Particles** are thousands of small points the physics solver moves: sparks, debris, rain, gravel spilling off a truck. They fall with gravity, bounce off rigid bodies, are pushed by forces and live for a set time. An [Instancer](../duplicate/index.md) can put a copy of a mesh on every particle, which turns them into stones, leaves or bolts that tumble as they fly.

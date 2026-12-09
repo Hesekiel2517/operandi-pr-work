@@ -64,7 +64,8 @@ fi
 # Python scripting (no pinned CPython is carried on Windows and Linux yet,
 # docs/PYTHON_SCRIPTING.md), so every feature is named and the default
 # features don't decide.
-FEATURES=cycles
+# Rigid-body physics ships by default since 2026-12-09 (maintainer).
+FEATURES=cycles,physics
 set -- --no-default-features
 if [ "${OPERANDI_PAINTING:-1}" = 1 ]; then
     FEATURES="$FEATURES,painting"

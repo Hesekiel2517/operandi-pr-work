@@ -75,8 +75,8 @@ painting = ["dep:operandi-paint"]
 # Rigid-body physics (physics handoff spec): the scene adapter, the
 # simulation runtime and Bake to Keys link the operandi-physics crate. The
 # scene data (bodies, Dynamics Solvers) loads and saves without it. The
-# app's own `physics` feature turns it on; it is off by default (see
-# crates/operandi-app/Cargo.toml).
+# app's `physics` feature turns it on by default since 2026-12-09
+# (maintainer). It stays optional for standalone users of core.
 physics = ["dep:operandi-physics", "operandi-physics/gpu"]
 
 # All of tests/*.rs is one test program (see tests/all.rs); these keep

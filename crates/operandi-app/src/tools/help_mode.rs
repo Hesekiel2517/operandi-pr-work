@@ -175,11 +175,11 @@ fn encode(id: &str) -> String {
 
 /// The page for help id `id` in a build of `version` on `channel`.
 pub(crate) fn help_url_for(version: &str, channel: Channel, id: &str) -> String {
-    format!(
+    help_menu::with_build_features(&format!(
         "{}go/{}/",
         help_menu::guide_url_for(version, channel),
         encode(id)
-    )
+    ))
 }
 
 /// The page for `id` in this build's guide.

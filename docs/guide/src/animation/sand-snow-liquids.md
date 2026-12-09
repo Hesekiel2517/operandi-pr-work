@@ -1,4 +1,5 @@
 <!-- Operandi User Guide: Sand, snow, soil and liquids (physics stages 8 and 10). Provisional names and defaults: PHYS-Q20. -->
+<!-- requires-feature: physics -->
 # Sand, snow, soil and liquids
 
 A closed mesh can become a body of **material** that the physics solver fills with grains or liquid. Use it for a sandcastle that collapses, snow that drops off a roof, a pile of earth, mud that oozes, or a block of water that splashes into a tank.

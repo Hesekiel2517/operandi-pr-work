@@ -7,7 +7,7 @@ solvers, two rigid-body solvers (Rapier and AVBD), the stepper with checkpoints,
 The crate knows nothing of Operandi's scene. Core turns the scene into a
 `SimSetup`, hands it over, and turns the answers back into poses, keys and
 overlays. Core links it behind its `physics` feature, which the app turns on with
-its own `physics` feature (off by default until Jason has tried it), and
+its own `physics` feature (on by default since 2026-12-09, maintainer), and
 builds its half (items, commands, timeline, files, the scene adapter).
 
 Built from Jason's physics handoff spec (2 Dec 2026): stage 0 and Leo's

@@ -65,19 +65,27 @@ fn app() -> (Operandi, Context, Rect) {
 
 #[test]
 fn help_urls_go_through_the_guides_go_redirects() {
+    let split = |url: String| {
+        let (path, features) = url.split_once("?app-features=").unwrap();
+        assert_eq!(
+            features.split(',').any(|name| name == "physics"),
+            cfg!(feature = "physics")
+        );
+        path.to_owned()
+    };
     assert_eq!(
-        help_url_for("0.2.0", Channel::Release, "poly.bevel"),
+        split(help_url_for("0.2.0", Channel::Release, "poly.bevel")),
         "https://operandi3d.org/guide/0.2.0/go/poly.bevel/"
     );
     assert_eq!(
-        help_url_for("0.2.0", Channel::Test, "Items List"),
+        split(help_url_for("0.2.0", Channel::Test, "Items List")),
         "https://operandi3d.org/guide/test/go/Items%20List/"
     );
     assert_eq!(
-        help_url_for("0.2.0", Channel::Test, "What's This?"),
+        split(help_url_for("0.2.0", Channel::Test, "What's This?")),
         "https://operandi3d.org/guide/test/go/What%27s%20This%3F/"
     );
-    assert!(help_url("Cube").starts_with(&help_menu::guide_url()));
+    assert!(split(help_url("Cube")).starts_with(help_menu::GUIDE_SITE));
 }
 
 #[test]

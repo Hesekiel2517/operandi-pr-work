@@ -7,7 +7,7 @@
 //! Every edit goes through `Command::Physics` or an `operandi.physics.*`
 //! line, the same operations scripts and the MCP bridge use (UIC-225).
 //! Labels and defaults are provisional (PHYS-Q01, PHYS-Q02). Physics is
-//! off by default until Jason has tried it: without the `physics`
+//! on by default since 2026-12-09 (maintainer). Without the `physics`
 //! feature a body or solver still shows its settings, and Simulate says
 //! the build has none.
 use std::sync::atomic::{AtomicBool, Ordering};

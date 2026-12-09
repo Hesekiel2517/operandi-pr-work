@@ -13,7 +13,8 @@ and by hand from the repo's Actions tab.
   sign-off check and split-when-touched still gate. merge-check.sh's last
   lines say which is which.
 - **Windows** (2026-12-08) runs on GitHub's `windows-latest` with the
-  features the Windows release builds: painting, no Python, Cycles or USD.
+  features the Windows job can test without extra libraries: painting and
+  physics. Python, Cycles and USD stay off in this job.
   No GPU, so GPU tests skip. Some tests are known to fail on Windows at
   `main`. The job stays advisory (`continue-on-error`) until they're fixed
   or marked, then it becomes a gate. Jason's WinDev machine is kept for
@@ -37,6 +38,10 @@ and by hand from the repo's Actions tab.
 - Only runs Jason starts himself (his pushes and pull requests) use his
   machines. A push or pull request by anyone else runs on GitHub's machines
   (Mac at 10x minutes), so contributors' code never runs on Jason's.
+- Physics is on by default since 2026-12-09 (maintainer). All three CI
+  jobs and all test and release packages include it. Particle compute uses
+  wgpu (Metal, Vulkan or DX12) and falls back to the CPU when the GPU path
+  is unavailable.
 - Cycles and USD aren't built; their features stay off. They're the Mac
   merge check's job (below).
 - Python scripting is a default feature (always on, 2026-11-30), so both
