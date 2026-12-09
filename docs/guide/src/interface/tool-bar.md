@@ -25,12 +25,12 @@ name. You can change how the buttons look in **Compact** and in
    its buttons; to show them, open the tab's form in the **Form Editor**
    and turn on **Keys in Compact**.
 3. **Tool Tabs**: a strip of tabs down the right side of the tools, inside
-   the tool bar. The tabs pick which tools show, so in **Open** and
-   **Compact** they run only beside the tools: they start under the
-   **Transform** row and stop where **Tool Properties** begins, which
-   takes the tool bar's full width below them. They always show, and
-   they are part of the tool bar: in UI build mode they have no pad of
-   their own and move with the tool bar. (A layout saved with the tabs
+   the tool bar. The tabs pick which tools show. In **Open** they start
+   under the shared rows and stop where **Tool Properties** begins,
+   which takes the tool bar's full width below them. In **Compact** the
+   tabs start below the viewport header, beside the tool icons. They
+   always show and move with the tool bar. In UI build mode they have no
+   pad of their own. (A layout saved with the tabs
    moved out on their own opens with them back inside.) In
    **Collapsed** the strip is all of the tool bar: it always shows, in a
    narrow column of its own, and the view starts right after it, so the
