@@ -1455,6 +1455,8 @@ fn layer_items(
             multires: None,
             usd_origin: None,
             reference: None,
+            generator: None,
+            push_apart: None,
             visible: source.channels.get("visible").and_then(Value::text) != Some("off"),
             parent: parents.get(&id).map(|p| u64::from(*p) + 1),
             transform: tr,
@@ -1515,6 +1517,8 @@ fn loose_items(
             multires: None,
             usd_origin: None,
             reference: None,
+            generator: None,
+            push_apart: None,
             visible: true,
             parent: None,
             transform: Transform {

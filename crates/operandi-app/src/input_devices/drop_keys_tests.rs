@@ -257,7 +257,7 @@ fn escape_with_no_tool_drops_the_selection_in_every_mode() {
             Mode::Vertex => a.editor.scene.selection.component_count() > 0,
             Mode::Edge => a.editor.scene.selection.component_count() > 0,
             Mode::Polygon => !a.editor.scene.selection.faces.is_empty(),
-            Mode::Item => a.editor.scene.selection.item.is_some(),
+            Mode::Item | Mode::Center | Mode::Pivot => a.editor.scene.selection.item.is_some(),
         };
         assert!(has(&a), "{mode:?} starts with a selection");
         let at = over_view(&a);

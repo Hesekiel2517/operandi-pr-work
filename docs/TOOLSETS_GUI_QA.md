@@ -25,3 +25,7 @@
        says panels move in UI build mode.
 9. [ ] Position/Rotation/Scale rows: a moved item shows no filled dot; a
        keyed channel still lights.
+10. [ ] In Open, Compact and Collapsed, drag a Model tab up and down its
+        strip. Check the insertion line, the order after release and Ctrl+Tab.
+        Drop outside the strip and check that the order stays put. Restart,
+        then right-click a Model tab and choose **Reset Tab Order**.

@@ -679,7 +679,7 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.item.list`** — Read the items as JSON: id, name, kind (mesh, groupLocator, locator, camera, light, backdrop, environment, kit), parent, visible, tags {type: value} and groups (the item groups it is in, by name), in Items-list order. tag keeps the items that have a tag of that type; value also its value.
   - `tag` (string): Only items with a tag of this type.
   - `value` (string): With tag: only items whose tag has this value.
-- **`operandi.scene.snapshot`** — Read the evaluated scene as JSON (kit API 2, docs/KITS.md): time {current, fps, start, end} (seconds), render {width, height, samples}, camera {world rows, fov (horizontal degrees), projection, lens_shift, focus_distance, dof, aperture_radius}, materials {tag: values, image files and OSL texture shaders (albedo_osl, roughness_osl, metallic_osl, specular_osl, opacity_osl, bump_osl) for inputs that change across a surface}, environment {image, intensity} or {kind, zenith, sky, ground, nadir, horizon, sun, haze, intensity} or null, lights [{id, name, kind, world, intensity, color, shadows, sizes and angles}], scatters [{id, replicator, source, matrices}], outputs [{id, name, effect, max_depth, occlusion_range, cryptomatte, filename, format}], meshes [{id, name, parent, visible, world, revision, instance_of, render {camera, shadows, reflection, refraction}}]. It reads the scene renders read (mesh stacks, animation at the current time). geometry adds points, polygons, tags, uvs and normals (per polygon corner) for those meshes. lxo:true adds the records an LXO import kept for kits.
+- **`operandi.scene.snapshot`** — Read the evaluated scene as JSON (kit API 2, docs/KITS.md): time {current, fps, start, end} (seconds), render {width, height, samples}, camera {world rows, fov (horizontal degrees), projection, lens_shift, focus_distance, dof, aperture_radius}, materials {tag: values, image files and OSL texture shaders (albedo_osl, roughness_osl, metallic_osl, specular_osl, opacity_osl, bump_osl) for inputs that change across a surface}, environment {image, intensity} or {kind, zenith, sky, ground, nadir, horizon, sky_exponent, ground_exponent, sun, sun_light, haze, disc_size, disc_color, disc_in_scatter, sky_gamma, clamp_sky_brightness, ground_albedo, intensity, visible_to_camera} or null, lights [{id, name, kind, world, intensity, color, shadows, sizes and angles}], scatters [{id, replicator, source, matrices}], outputs [{id, name, effect, max_depth, occlusion_range, cryptomatte, filename, format}], meshes [{id, name, parent, visible, world, revision, instance_of, render {camera, shadows, reflection, refraction}}]. It reads the scene renders read (mesh stacks, animation at the current time). geometry adds points, polygons, tags, uvs and normals (per polygon corner) for those meshes. lxo:true adds the records an LXO import kept for kits.
   - `geometry` (string): Mesh item ids, comma-separated, or all: their evaluated geometry too.
   - `time` (number): Seconds: the scene at that moment (posed and evaluated) rather than the current time; the document doesn't move.
   - `lxo` (boolean): Also the records an LXO import kept for kits (plug-in materials, node graphs and settings): lxo {source, items [{id, kind, name, item, channels, links, channel_links, gradients, keys}]}.
@@ -703,9 +703,10 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`item.delete`** — Delete the active item; with `children`, every selected item.
   - `children` (string): "delete" deletes their child items too; "root" moves them to the scene root in place (default).
   - `item` (string): A mesh operation to delete instead, written op:<item>:<op> (Mesh Stack).
-- **`item.name`** — Rename the active item, or a shader-tree layer with layer.
+- **`item.name`** — Rename the active item, a shader-tree layer, or a Mesh Stack or selection operation.
   - `name` (string, required): New name, 1–1024 bytes.
   - `layer` (integer): A shader-tree layer id to rename instead (Operandi's own argument).
+  - `item` (string): A mesh operation op:<item>:<op> or selection operation selop:<id>.
 - **`item.visibility`** — Toggle an item's visibility.
   - `item` (integer): Item id; default the active item.
 - **`item.parent`** — Parent an item to another (or to the scene root).
@@ -837,11 +838,12 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `group` (integer): A selection group's item id: work on that group's rows instead of the op's own.
 - **`selop.edit`** — Change values of, or remove, a mesh operation's selection operation (0 = bottom).
   - `index` (integer, required): Which selection operation, from the bottom (0).
-  - `values` (object): Values to set: enable, invert, blendmode (override, add, subtract, multiply), convertfrom, tightconvert, and the kind's own (index, start, end, step, pattern, source, name).
+  - `values` (object): Values to set: enable, invert, blendmode (override, add, subtract, multiply), convertfrom, tightconvert, space (model or world on geometric rules), and the kind's own (index, start, end, step, pattern, source, name).
   - `remove` (boolean): Remove it instead.
   - `position` (integer): Move it to this place instead, 0 = bottom.
   - `item` (string): The op, op:<item>:<op>; default the selected one.
   - `group` (integer): A selection group's item id: work on that group's rows instead of the op's own.
+  - `space` (string): Geometric measurement space: model or world.
 - **`selop.group`** — Wrap selection rows in a new selection group where the lowest of them was, as the row menu's Group does. The rows keep their order and settings; the group row gets a new row's settings.
   - `rows` (array of integers, required): The rows, counted from the bottom (0).
   - `item` (string): The op, op:<item>:<op>; default the selected one.
@@ -866,6 +868,18 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `axis` (string): "off" (default), "x", "y" or "z".
   - `offset` (number): Symmetry plane offset along the axis, metres; default 0.
 - **`select.symmetrical`** — Add the symmetrical counterparts of the selection. No arguments.
+- **`operandi.generator.set`** — Sets kind (surface or curve, matching the item), source mesh ID, spacing in metres, seed and align.
+  - `item` (integer, required): The item ID.
+  - `settings` (object, required): Settings in scene-file JSON format. Omitted fields take their defaults. In a typed line, enclose the JSON object in another pair of braces.
+- **`operandi.pushApart.set`** — Sets input item ID, shape, mode, padding in metres, iterations and remove_leftovers.
+  - `item` (integer, required): The item ID.
+  - `settings` (object, required): Settings in scene-file JSON format. Omitted fields take their defaults. In a typed line, enclose the JSON object in another pair of braces.
+- **`operandi.replicator.detach`** — Detaches the given instance IDs at Display Density and selects the new roots.
+  - `item` (integer, required): The item ID.
+  - `ids` (array of integers, required): Picked instance IDs, distinct from item IDs.
+- **`operandi.replicator.set`** — Sets the Instancer's Properties in scene-file units, including point_source and prototype item IDs, density and display_density in percent, and overrides by instance ID.
+  - `item` (integer, required): The item ID.
+  - `settings` (object, required): Settings in scene-file JSON format. Omitted fields take their defaults. In a typed line, enclose the JSON object in another pair of braces.
 - **`operandi.anim.query`** — Read animation state as JSON: current frame, fps, scene and current range, time display, Auto Key, snap, real time, end behavior, key time, playing, pending edits, markers, and each animated channel's keys (frame, value, slopes), value now and values at frames.
   - `channels` (string): Only these channels, item:name,...
   - `item` (integer): Only this item's channels.
@@ -1660,6 +1674,7 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `format` (string): mp4 (default; also movie), mov (ProRes) or images (a PNG sequence). A movie needs ffmpeg; without it the images are kept.
   - `keep` (boolean): Keep the frames in <name>_frames beside the movie (default false).
   - `step` (number): Record every step-th frame, 1 to 100 (default 1); the movie plays at the scene rate divided by it.
+  - `alpha` (boolean): Transparent background (default false). Use mov or images and a GPU-backed 3D view with a built-in shading style. MOV uses ProRes 4444 when available.
   - `burnIn` (boolean): Burn the frame number into the movie's lower left corner (default false; needs ffmpeg's drawtext, skipped with a note when it has none).
 - **`operandi.key.offset`** — Move the selected keys by frames in time and by value, one undo step (GE-40/45).
   - `frames` (number): Frames to move by (default 0).
@@ -1757,7 +1772,7 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `channels` (string): item:name,... all selected, none toggled (a Shift-click range or label sweep, #133).
   - `add` (boolean): Toggle channel: in the selection, or add channels: to it (default false: replace).
 - **`operandi.key.select`** — Selects keys in the track row (TL-41).
-  - `keys` (string): Keys as item:name@frame,....
+  - `keys` (string): Comma-separated keys as item:name@frame or item:name@123t for exact ticks.
   - `mode` (string): replace, add, remove, all or clear (default replace).
 - **`operandi.marker.select`** — Selects markers (TL-52).
   - `ids` (string): Marker ids, comma separated.
@@ -1863,6 +1878,9 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `image` (string, required): Scene image name or file path, or "none".
   - `name` (string): Not supported yet (the map's name); leave it out.
   - `layer` (integer, required): The Image Map layer's id.
+- **`operandi.material.rename`** — Rename a material tag on polygons, masks, stored settings and its Material layer in one undo step.
+  - `old` (string, required): The material's current name.
+  - `new` (string, required): The new name.
 - **`operandi.shader.addGroup`** — Add a Material Group masking a polygon tag to the Shader Tree.
   - `tag` (string, required): The polygon tag the group masks.
   - `type` (string): Material (default), Part or Selection Set.
@@ -1888,7 +1906,7 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `name` (string, required): Channel name, e.g. intensity, color (color.r for one part), opacity.
   - `value` (any, required): The value: number, true/false, text, r,g,b, an item id or none; "?" reads it. Percents 0–1, distances metres, angles radians.
   - `mode` (integer): Not supported yet (the map's mode); leave it out.
-  - `item` (integer): Item id; default the active item.
+  - `item` (item reference): Item id (default the active item) or mesh operation op:<item>:<op>.
   - `layer` (integer): A shader-tree layer id instead of an item (Operandi's own argument).
   - `scene` (boolean): true: the scene's own time channels fps, start, end, time (seconds) instead of an item (Operandi's own argument).
 - **`environment.light`** — Set Physical Sun: the directional light whose direction places the sun of a Physically-based Daylight environment (environments-2026-11-09 §3). One undo step.
@@ -1900,6 +1918,31 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `crease_by_angle` (boolean): Off blends every connected polygon (creases only from groups); default true.
   - `groups` (string): Smoothing groups: "off", "crease" (default) or "force".
 - **`operandi.shader.tree`** — Read the Shader Tree as JSON: layers [{layer, parent, depth, name, type, enable, library, tag_type and tag (Material Groups), kit (a kit's material kind)}], top row first. The ids work with layer: arguments (operandi.shader.create, operandi.shader.addGroup, item.channel, mask.setPTag). No arguments.
+- **`Center`** — Center selection mode. No arguments.
+- **`Pivot`** — Pivot selection mode. No arguments.
+- **`operandi.center.toBounds`** — Move centers to a point on each mesh's world bounding box.
+  - `side` (string): center (default), top, bottom, left, right, front, or back
+- **`operandi.pivot.toBounds`** — Move pivots to a point on each mesh's world bounding box.
+  - `side` (string): center (default), top, bottom, left, right, front, or back
+- **`operandi.center.toPivot`** — Move the center onto the pivot. No arguments.
+- **`operandi.transform.setPosition`** — Set the selected item, center or pivot position.
+  - `mode` (string): local (default) or world
+  - `x` (number): X value (default 0)
+  - `y` (number): Y value (default 0)
+  - `z` (number): Z value (default 0)
+- **`operandi.transform.setRotation`** — Set the selected item, center or pivot rotation (radians).
+  - `mode` (string): local (default) or world
+  - `x` (number): X value (default 0)
+  - `y` (number): Y value (default 0)
+  - `z` (number): Z value (default 0)
+- **`operandi.workPlane.matchPosition`** — Move to the Work Plane origin. No arguments.
+- **`operandi.workPlane.matchRotation`** — Turn to the Work Plane axes. No arguments.
+- **`operandi.workPlane.matchItemPosition`** — Move the selected items to the Work Plane origin. No arguments.
+- **`operandi.workPlane.matchItemRotation`** — Turn the selected items to the Work Plane axes. No arguments.
+- **`operandi.workPlane.matchCenterPosition`** — Move the selected items' centers to the Work Plane origin. No arguments.
+- **`operandi.workPlane.matchCenterRotation`** — Turn the selected items' centers to the Work Plane axes. No arguments.
+- **`operandi.workPlane.matchPivotPosition`** — Move the selected items' pivots to the Work Plane origin. No arguments.
+- **`operandi.workPlane.matchPivotRotation`** — Turn the selected items' pivots to the Work Plane axes. No arguments.
 - **`operandi.nodeMaterial.import`** — Import a node graph file (JSON) as Node Material layers, placed as Add Layer places one; all or nothing per material. One undo step.
   - `filename` (string, required): The node graph file.
   - `layer` (integer): A shader-tree layer the new layers go next to; default as Add Layer with nothing selected.

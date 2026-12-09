@@ -293,7 +293,7 @@ fn bonds_save_as_version_102_and_come_back() {
     );
     let bytes = persistence::encode(&e.scene).unwrap();
     let doc: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
-    assert_eq!(doc["version"], 102);
+    assert_eq!(doc["version"], 105);
     let back = persistence::decode(&bytes).unwrap();
     let kinds = |s: &Scene| {
         s.items
@@ -307,7 +307,7 @@ fn bonds_save_as_version_102_and_come_back() {
     assert!(!kinds(&back).is_empty());
     assert_eq!(kinds(&back), kinds(&e.scene));
     let mut old = doc.clone();
-    old["version"] = 101.into();
+    old["version"] = 104.into();
     let old = serde_json::to_vec(&old).unwrap();
     assert!(
         persistence::decode(&old).is_err(),

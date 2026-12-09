@@ -236,7 +236,11 @@ fn headless_entries_carry_their_arguments() {
     // operandi.physics.* (11, physics handoff stages 0 and 1),
     // operandi.channel.applyPreset (Properties presets), and
     // operandi.shader.addGroup and operandi.shader.tree (kits converting
-    // scenes into their materials).
+    // scenes into their materials), eight Set to Work Plane commands
+    // including the explicit item, center and pivot variants (#858), and
+    // operandi.material.rename (#299).
+    // Center and Pivot modes plus five frame placement commands (#844).
+    // Four additional headless commands for Replicators 2.0 (#896).
     // operandi.physics.constraint.add / constraint.set / glue (stage 2).
     // operandi.physics.force.add / force.set / events (stage 3).
     // operandi.physics.particles.add / set / replicate, emitter.add / set
@@ -247,7 +251,7 @@ fn headless_entries_carry_their_arguments() {
     // export (stage 9). operandi.physics.constraint.strength (bond
     // strength by falloff, stage 8c). operandi.physics.asleep (Start
     // Asleep).
-    assert_eq!(crate::command_exec::specs().count(), 518);
+    assert_eq!(crate::command_exec::specs().count(), 538);
 }
 
 #[test]

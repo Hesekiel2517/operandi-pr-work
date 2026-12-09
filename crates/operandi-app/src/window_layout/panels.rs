@@ -193,7 +193,12 @@ impl Operandi {
         }
         let tool = self.editor.session.live.as_ref().map(|l| l.tool);
         let kind = scrub::Kind::for_field(key, unit, tool);
-        let parse = |t: &String| numeric::parse_quantity(t, kind.quantity()).ok();
+        let quantity = if crate::live_fields::scale_factor_field(self, key) {
+            numeric::Quantity::ScaleFactor
+        } else {
+            kind.quantity()
+        };
+        let parse = |t: &String| numeric::parse_quantity(t, quantity).ok();
         let Some(typed) = self.fields.get(key).and_then(parse) else {
             return;
         };
@@ -577,9 +582,14 @@ impl Operandi {
         // Shown first, so it sits above "top". It stays when the tool set
         // bar is collapsed (UIC-16): a Windows menu bar doesn't hide.
         if !self.menus_in_system_bar() {
-            let panel = TopBottomPanel::top("menu-bar").show(ctx, |ui| {
-                ui.horizontal(|ui| self.in_window_menu_bar(ui, ctx));
-            });
+            // UIC-10: a flat bar whose titles fill the standard control height.
+            let panel = TopBottomPanel::top("menu-bar")
+                .frame(Frame::NONE.fill(ctx.style().visuals.panel_fill))
+                .show_separator_line(false)
+                .exact_height(ctx.style().spacing.interact_size.y)
+                .show(ctx, |ui| {
+                    ui.horizontal(|ui| self.in_window_menu_bar(ui, ctx));
+                });
             #[cfg(test)]
             {
                 self.layouts.menu_bar_rect = Some(panel.response.rect);
@@ -1208,7 +1218,15 @@ mod history_widget_tests {
         time: f64,
         events: Vec<Event>,
     ) -> Vec<(String, Pos2)> {
-        let output = ctx.run(
+        texts(&toolbar_frame(a, ctx, time, events))
+    }
+    fn toolbar_frame(
+        a: &mut Operandi,
+        ctx: &Context,
+        time: f64,
+        events: Vec<Event>,
+    ) -> egui::FullOutput {
+        ctx.run(
             RawInput {
                 screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1800., 600.))),
                 focused: true,
@@ -1217,8 +1235,7 @@ mod history_widget_tests {
                 ..Default::default()
             },
             |ctx| a.toolbar(ctx),
-        );
-        texts(&output)
+        )
     }
     fn local() -> Operandi {
         let mut a = app();
@@ -1284,6 +1301,271 @@ mod history_widget_tests {
         assert!(mac.layouts.menu_bar_rect.is_none());
         assert!(!texts.iter().any(|(t, _)| t == "File"));
     }
+    fn menu_title_rects(output: &egui::FullOutput, bar: Rect) -> Vec<&egui::epaint::RectShape> {
+        output
+            .shapes
+            .iter()
+            .filter_map(|shape| match &shape.shape {
+                Shape::Rect(rect) if rect.rect != bar && bar.contains_rect(rect.rect) => Some(rect),
+                _ => None,
+            })
+            .collect()
+    }
+
+    struct MenuBarTest {
+        app: Operandi,
+        ctx: Context,
+        time: f64,
+        labels: Vec<(String, Pos2)>,
+    }
+
+    impl MenuBarTest {
+        fn new() -> Self {
+            let mut test = Self {
+                app: app(),
+                ctx: context(),
+                time: 0.0,
+                labels: Vec::new(),
+            };
+            test.frame(vec![]);
+            test
+        }
+
+        fn frame(&mut self, events: Vec<Event>) {
+            self.time += 0.1;
+            self.labels = toolbar(&mut self.app, &self.ctx, self.time, events);
+        }
+
+        fn label(&self, name: &str) -> Pos2 {
+            self.labels
+                .iter()
+                .find(|(label, _)| label == name)
+                .unwrap_or_else(|| panic!("missing menu label {name:?}"))
+                .1
+        }
+
+        fn move_to(&mut self, pos: Pos2) {
+            self.frame(vec![Event::PointerMoved(pos)]);
+        }
+
+        fn button(&mut self, pos: Pos2, pressed: bool) {
+            self.frame(vec![Event::PointerButton {
+                pos,
+                button: PointerButton::Primary,
+                pressed,
+                modifiers: Modifiers::NONE,
+            }]);
+        }
+
+        fn click(&mut self, pos: Pos2) {
+            self.button(pos, true);
+            self.button(pos, false);
+        }
+
+        fn assert_runs(&self, line: &str, count: usize) {
+            let records = &self.app.history.log.records;
+            assert_eq!(
+                records
+                    .iter()
+                    .filter(|record| record.line == line
+                        && record.source == operandi_core::Source::Menu)
+                    .count(),
+                count,
+                "{records:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn in_window_menu_bar_press_drag_release_runs_item_once() {
+        let mut test = MenuBarTest::new();
+        test.button(test.label("File"), true);
+        assert!(Popup::is_any_open(&test.ctx));
+        test.frame(vec![]);
+        let new = test.label("New");
+        test.move_to(new);
+        test.assert_runs("scene.new", 0);
+        test.button(new, false);
+        assert!(!Popup::is_any_open(&test.ctx));
+        test.frame(vec![]);
+        test.assert_runs("scene.new", 1);
+    }
+
+    #[test]
+    fn in_window_menu_bar_click_move_click_runs_item_once() {
+        let mut test = MenuBarTest::new();
+        test.click(test.label("File"));
+        let new = test.label("New");
+        test.move_to(new);
+        test.button(new, true);
+        test.assert_runs("scene.new", 0);
+        test.button(new, false);
+        assert!(!Popup::is_any_open(&test.ctx));
+        test.frame(vec![]);
+        test.assert_runs("scene.new", 1);
+    }
+
+    #[test]
+    fn in_window_menu_bar_release_on_title_keeps_menu_open_until_clicked_again() {
+        let mut test = MenuBarTest::new();
+        let file = test.label("File");
+        test.button(file, true);
+        test.frame(vec![]);
+        test.move_to(test.label("New"));
+        test.move_to(file);
+        test.button(file, false);
+        assert!(Popup::is_any_open(&test.ctx));
+        test.click(file);
+        assert!(!Popup::is_any_open(&test.ctx));
+        test.assert_runs("scene.new", 0);
+    }
+
+    #[test]
+    fn in_window_menu_bar_release_or_click_outside_dismisses_without_running_an_item() {
+        for dragging in [true, false] {
+            let mut test = MenuBarTest::new();
+            let file = test.label("File");
+            test.button(file, true);
+            if !dragging {
+                test.button(file, false);
+            }
+            let outside = pos2(1600.0, 400.0);
+            test.move_to(outside);
+            assert!(Popup::is_any_open(&test.ctx));
+            if !dragging {
+                test.button(outside, true);
+            }
+            test.button(outside, false);
+            assert!(!Popup::is_any_open(&test.ctx));
+            test.assert_runs("scene.new", 0);
+        }
+    }
+
+    #[test]
+    fn in_window_menu_bar_sliding_across_titles_switches_in_both_modes() {
+        for dragging in [true, false] {
+            let mut test = MenuBarTest::new();
+            let file = test.label("File");
+            let edit = test.label("Edit");
+            test.button(file, true);
+            if !dragging {
+                test.button(file, false);
+            }
+            test.move_to(edit);
+            test.frame(vec![]);
+            test.label("Reset Tool Attributes");
+            assert!(!test.labels.iter().any(|(label, _)| label == "New"));
+            test.move_to(file);
+            test.frame(vec![]);
+            let new = test.label("New");
+            test.move_to(new);
+            if !dragging {
+                test.button(new, true);
+            }
+            test.button(new, false);
+            assert!(!Popup::is_any_open(&test.ctx));
+            test.assert_runs("scene.new", 1);
+        }
+    }
+
+    #[test]
+    fn in_window_menu_bar_hover_submenu_and_run_item_in_both_modes() {
+        for dragging in [true, false] {
+            let mut test = MenuBarTest::new();
+            test.app.run(Command::Mode(Mode::Item));
+            let item = test.label("Item");
+            test.button(item, true);
+            if !dragging {
+                test.button(item, false);
+            }
+            test.frame(vec![]);
+            test.move_to(test.label("Transform"));
+            test.frame(vec![]);
+            let reset = test.label("Reset Position");
+            test.move_to(reset);
+            if !dragging {
+                test.button(reset, true);
+            }
+            test.button(reset, false);
+            assert!(!Popup::is_any_open(&test.ctx));
+            test.assert_runs("transform.reset type:translation", 1);
+        }
+    }
+
+    #[test]
+    fn in_window_menu_bar_paints_only_hovered_and_open_titles() {
+        let mut app = app();
+        let ctx = context();
+        let rest = toolbar_frame(&mut app, &ctx, 0.0, vec![]);
+        let bar = app.layouts.menu_bar_rect.unwrap();
+        assert_eq!(bar.height(), ctx.style().spacing.interact_size.y);
+        assert!(menu_title_rects(&rest, bar).is_empty());
+
+        let titles = texts(&rest);
+        let title = |name| titles.iter().find(|(text, _)| text == name).unwrap().1;
+        let file = title("File");
+        let edit = title("Edit");
+        let assert_highlight = |output: &egui::FullOutput, position, step| {
+            let rects = menu_title_rects(output, bar);
+            let [highlight] = rects.as_slice() else {
+                panic!("{step}: expected one highlight, got {rects:?}");
+            };
+            assert!(
+                highlight.rect.contains(position),
+                "{step}: {position:?} outside {:?}",
+                highlight.rect
+            );
+            assert_eq!(highlight.rect.height(), bar.height());
+            assert_eq!(highlight.corner_radius, CornerRadius::ZERO);
+            assert_eq!(highlight.stroke, Stroke::NONE);
+            assert_eq!(highlight.fill, theme::hover());
+        };
+
+        let hover = toolbar_frame(&mut app, &ctx, 0.1, vec![Event::PointerMoved(file)]);
+        assert_highlight(&hover, file, "hover");
+        assert!(!Popup::is_any_open(&ctx));
+
+        let click = |pressed| Event::PointerButton {
+            pos: file,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        toolbar_frame(&mut app, &ctx, 0.2, vec![click(true)]);
+        toolbar_frame(&mut app, &ctx, 0.3, vec![click(false)]);
+        let away = pos2(bar.right() - 1.0, bar.center().y);
+        let open = toolbar_frame(&mut app, &ctx, 0.4, vec![Event::PointerMoved(away)]);
+        assert_highlight(&open, file, "open");
+        assert!(texts(&open).iter().any(|(text, _)| text == "New"));
+
+        let switched = toolbar_frame(&mut app, &ctx, 0.5, vec![Event::PointerMoved(edit)]);
+        assert_highlight(&switched, edit, "switched");
+        assert!(!texts(&switched).iter().any(|(text, _)| text == "New"));
+
+        let settled = toolbar_frame(&mut app, &ctx, 0.6, vec![]);
+        assert_highlight(&settled, edit, "settled");
+        assert!(
+            texts(&settled)
+                .iter()
+                .any(|(text, _)| text == "Reset Tool Attributes")
+        );
+
+        let switched_back = toolbar_frame(&mut app, &ctx, 0.7, vec![Event::PointerMoved(file)]);
+        assert_highlight(&switched_back, file, "switched_back");
+        assert!(texts(&switched_back).iter().any(|(text, _)| text == "New"));
+
+        let escape = Event::Key {
+            key: Key::Escape,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        };
+        let closed = toolbar_frame(&mut app, &ctx, 0.8, vec![Event::PointerMoved(away), escape]);
+        assert!(!Popup::is_any_open(&ctx));
+        assert!(menu_title_rects(&closed, bar).is_empty());
+    }
+
     #[test]
     fn hw_c01_armed_surface_widget_agrees_with_authoritative_undo() {
         let mut a = app();

@@ -64,3 +64,10 @@ permissive notice (both in LICENSES/MIT-avbd-demo3d.txt). The AVBD solver
 (crates/operandi-physics/src/avbd_solver.rs, avbd_contacts.rs, avbd_math.rs)
 is ported from its solver.cpp, manifold.cpp and maths.h, and the AVBD
 joints (avbd_joints.rs) from its joint.cpp and spring.cpp.
+
+PolyPartition (https://github.com/ivanfratric/polypartition), commit b000a4a
+Copyright (c) 2011-2021 Ivan Fratric and contributors. MIT licence
+(LICENSES/MIT-polypartition.txt). The optimal convex partition behind CDT
+Triangulation's Convex Partitioning
+(crates/operandi-core/src/polygons/convex_partition.rs) is ported from its
+ConvexPartition_OPT.

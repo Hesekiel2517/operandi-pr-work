@@ -385,3 +385,15 @@ fn render_threads_reach_the_final_render_settings() {
     let p = crate::render_ui::numbered_path(Some(&temp("renders")), "Render", "jpg").unwrap();
     assert_eq!(p.extension().unwrap(), "jpg");
 }
+
+#[test]
+fn extended_instancer_preference_is_off_by_default_and_saves() {
+    let a = Operandi::empty();
+    assert!(!a.mesh_items_preferences.extended_instancer);
+    let path = temp("mesh-items-extended.json");
+    let mut p = a.mesh_items_preferences.clone();
+    p.extended_instancer = true;
+    p.save(&path).unwrap();
+    let back = crate::mesh_items_preferences::MeshItemsPreferences::load(&path);
+    assert!(back.extended_instancer);
+}

@@ -233,6 +233,21 @@ pub fn channel(name: &str) -> Option<usize> {
         .position(|c| c.eq_ignore_ascii_case(name.trim()))
 }
 
+/// An item's own axes in the world, from its world matrix: X along its X,
+/// Y its Y made square to that, Z = X × Y. (A parent scaled unevenly can
+/// lean them; a mirrored item's Z is flipped so the frame stays
+/// right-handed.) World for a flattened item.
+pub fn own_axes(world: DMat4) -> DMat3 {
+    let m = DMat3::from_mat4(world);
+    let Some(x) = m.x_axis.try_normalize() else {
+        return DMat3::IDENTITY;
+    };
+    let Some(y) = (m.y_axis - x * m.y_axis.dot(x)).try_normalize() else {
+        return DMat3::IDENTITY;
+    };
+    DMat3::from_cols(x, y, x.cross(y))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

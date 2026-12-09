@@ -12,11 +12,8 @@
 //! The point also has a green arrow along its normal (VS-EDGE-12); its
 //! drag moves each point along its own normal in Distance (VS-EDGE-16).
 use super::*;
-
-/// The handle point (world), its world normal, and each of its edges as a
-/// world unit direction and world length
-/// (`operandi_core::vertex_commands::vertex_slide_handle_edges`).
-pub(crate) type SlideEdges = operandi_core::vertex_commands::SlideHandleEdges;
+use operandi_core::vertex_commands::{VertexSlideHandleFrame, vertex_slide_handle_frame};
+use std::sync::Arc;
 
 /// The normal arrow's handle id (VS-EDGE-12), listed before the edge
 /// arrows so a press on the point itself takes it.
@@ -45,41 +42,44 @@ pub(crate) fn is_vertex_slide_edge_handle(id: usize) -> bool {
 }
 
 impl Operandi {
-    /// Vertex Slide's handle point and its edges (`None` for other
-    /// tools): from where the points are now, so after a slide the arrows
-    /// start from the moved point (VS-EDGE-15); from the drag's base while
-    /// a drag runs, so its edge holds still. Cheap per frame: the point's
-    /// polygons come from the mesh's per-topology memo.
-    pub(crate) fn vertex_slide_edges(&self) -> Option<SlideEdges> {
-        let l = self.editor.session.live.as_ref()?;
-        let scene = if self.navigation.is_some() {
-            &l.base
-        } else {
-            &self.editor.scene
-        };
-        self.vertex_slide_edges_in(scene)
-    }
-
-    /// Vertex Slide's handle point and its edges in `scene`.
-    fn vertex_slide_edges_in(&self, scene: &Scene) -> Option<SlideEdges> {
+    pub(super) fn vertex_slide_frame_in(&self, scene: &Scene) -> Option<VertexSlideHandleFrame> {
         let l = self.editor.session.live.as_ref()?;
         if l.tool != Tool::VertexSlide {
             return None;
         }
         let symmetry = self.editor.active_symmetry();
         let pick = operandi_core::handle_pick(l.tool);
-        operandi_core::vertex_commands::vertex_slide_handle_edges(scene, symmetry, pick)
+        vertex_slide_handle_frame(scene, symmetry, pick)
+    }
+
+    fn vertex_slide_base_frame(
+        &self,
+        live: &operandi_core::Live,
+    ) -> Option<Arc<VertexSlideHandleFrame>> {
+        if live.tool != Tool::VertexSlide {
+            return None;
+        }
+        let symmetry = self.editor.active_symmetry();
+        let pick = operandi_core::handle_pick(Tool::VertexSlide);
+        self.vertex_frame_memo
+            .slide
+            .get_with(&live.base, (symmetry, pick), || {
+                vertex_slide_handle_frame(&live.base, symmetry, pick).map(Arc::new)
+            })
     }
 
     /// The normal arrow and edge arrows (id, from, tip, label) of the
     /// first-selected point (VS-EDGE-11/12, VS-EDGE-18). Arrows seen
     /// end-on are left out.
     pub(super) fn vertex_slide_edge_handles(&self, r: Rect) -> Vec<(usize, Pos2, Pos2, String)> {
-        let Some((at, normal, edges)) = self.vertex_slide_edges() else {
+        // UIC-77, VS-EDGE-15: live handles follow the displayed point during a drag or orbit.
+        let Some(frame) = self.vertex_slide_frame_in(&self.editor.scene) else {
             return Vec::new();
         };
+        let at = frame.position;
         let pixels = EDGE_ARROW_POINTS * self.handle_scale_at(at);
-        let normal = normal
+        let normal = frame
+            .normal
             .and_then(|n| self.handle_arrow(at, n, pixels, r))
             .map(|(from, arrow)| {
                 (
@@ -89,11 +89,12 @@ impl Operandi {
                     "Normal".to_string(),
                 )
             });
-        let edges = edges
+        let edges = frame
+            .edges
             .into_iter()
             .take(MOST_EDGE_ARROWS)
             .enumerate()
-            .filter_map(|(i, (direction, length))| {
+            .filter_map(|(i, (_, direction, length))| {
                 let (from, arrow) = self.handle_arrow(at, direction, pixels, r)?;
                 let (end, _) = self.camera.project(at + direction * length, r)?;
                 let most = (end - from).length() * EDGE_ARROW_MOST_SHARE;
@@ -110,6 +111,31 @@ impl Operandi {
                 ))
             });
         normal.into_iter().chain(edges).collect()
+    }
+
+    /// An edge slot can be reused when an edge collapses or a point welds.
+    /// Highlight it during a drag only while it still identifies the pressed edge.
+    pub(super) fn vertex_slide_edge_still_grabbed(&self, id: usize) -> bool {
+        let Some(live) = self.editor.session.live.as_ref() else {
+            return false;
+        };
+        let (Some(base), Some(preview)) = (live.base.active(), self.editor.scene.active()) else {
+            return false;
+        };
+        if base.id != preview.id || base.mesh.vertices.len() != preview.mesh.vertices.len() {
+            return false; // Welding can renumber all vertex indices.
+        }
+        let edge_at = |frame: &VertexSlideHandleFrame| {
+            let &(neighbour, _, _) = frame.edges.get(id.checked_sub(VERTEX_SLIDE_EDGE_HANDLE)?)?;
+            Some((frame.vertex, neighbour))
+        };
+        self.vertex_slide_base_frame(live)
+            .and_then(|base| edge_at(&base))
+            .is_some_and(|pressed| {
+                self.vertex_slide_frame_in(&self.editor.scene)
+                    .and_then(|preview| edge_at(&preview))
+                    == Some(pressed)
+            })
     }
 
     /// The press on an arrow, before the drag: a slide already made
@@ -135,17 +161,25 @@ impl Operandi {
     ) {
         // The edges as they were when the drag began (the press made
         // that the base).
-        let edges =
-            (self.editor.session.live.as_ref()).and_then(|l| self.vertex_slide_edges_in(&l.base));
-        let Some((at, normal, edges)) = edges else {
+        let frame = self
+            .editor
+            .session
+            .live
+            .as_ref()
+            .and_then(|l| self.vertex_slide_base_frame(l));
+        let Some(frame) = frame else {
             return;
         };
         let along_normal = id == VERTEX_SLIDE_NORMAL_HANDLE;
         let picked = if along_normal {
-            normal.map(|n| (n, 1.))
+            frame.normal.map(|n| (n, 1.))
         } else {
-            id.checked_sub(VERTEX_SLIDE_EDGE_HANDLE)
-                .and_then(|i| edges.get(i).copied())
+            id.checked_sub(VERTEX_SLIDE_EDGE_HANDLE).and_then(|i| {
+                frame
+                    .edges
+                    .get(i)
+                    .map(|&(_, direction, length)| (direction, length))
+            })
         };
         let Some((direction, length)) = picked else {
             return;
@@ -155,7 +189,7 @@ impl Operandi {
         // runs into the view.
         let amount = self
             .camera
-            .axis_drag(at, direction, start, p, r)
+            .axis_drag(frame.position, direction, start, p, r)
             .unwrap_or_else(|| {
                 let (_, right, up, _) = self.camera.basis();
                 let screen = vec2(direction.dot(right) as f32, -direction.dot(up) as f32);

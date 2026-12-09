@@ -1,10 +1,9 @@
 <!-- help-ids: meshop.falloffAdd, meshop.falloffLink, meshop.falloffLinkSet, meshop.falloffMove, meshop.falloffUnlink, meshop.falloffSet, meshop.falloffGroup, meshop.falloffUngroup, Falloffs, Add Falloff, Falloff Row ; template: concept ; since: 0.1.2 -->
 # Falloffs in the Mesh Stack
 
-A falloff fades a Mesh Stack step in and out across the mesh: full
-strength where the falloff is 100%, nothing where it's 0%. Each step that
-can use one has its own **Falloffs** row, so a falloff shapes only the
-steps it's plugged into.
+A falloff sets the strength of a Mesh Stack edit across the mesh or
+defines the profile of a primitive. Each step that can use one has its
+own **Falloffs** row, so a falloff shapes only the steps it's plugged into.
 
 ## Add a falloff to a step
 
@@ -82,7 +81,9 @@ then eases the weight over the rest of the radius, so 50% gives a
 constant middle and a soft edge over the outer half. At 0% (the default)
 the shape runs from the centre; at 100% the falloff has a hard edge.
 
-With the step selected you can also drag the falloff's points in the view.
+With the step selected, drag a falloff point or its coloured axis line in
+the view. You can grab these handles where they overlap the mesh. In
+**Item** mode, the handle takes the press before an item drag can start.
 
 A falloff is read in its item's own space. To move, turn or scale it as a
 whole, click **Select Falloff Item** and change its **Position**,
@@ -133,9 +134,16 @@ that used it.
   **Strength**.
 - **Polygon Bevel** and **Smooth Shift** weigh their shift and inset by
   it, as their tools do.
-- The primitives (**Cube**, **Sphere**, **Cylinder**, **Cone**,
-  **Capsule**, **Ellipsoid**, **Torus**) are built with it through their
-  own **Falloff Scale**, **Offset** and **Twist** rows.
+- Primitives (**Cube**, **Sphere**, **Cylinder**, **Cone**, **Capsule**,
+  **Ellipsoid**, **Torus**) use the weight as a shape profile, just like
+  their direct modelling tools. At the default **Falloff Scale** of 0%,
+  each radius is multiplied by the weight. With a fitted Linear falloff,
+  a cylinder keeps its original radius at the thick end, tapers to half
+  its radius halfway along, and comes to a point at the thin end.
+  **Falloff Scale** sets the percentage of the original radius to keep
+  at zero weight. Set it to 100% to turn off the radius taper.
+  **Falloff Offset** and **Falloff Twist** still reach their full values
+  at full weight.
 - A step that adds or removes points, such as **Subdivide**, and the UV
   and vertex map steps aren't shaped yet: their row says "Not shaped by
   falloffs yet".
@@ -148,7 +156,8 @@ don't.
 
 Scenes saved with a **Falloff** step open with that step turned into a
 falloff item, plugged into each step above it that has a **Falloffs** row,
-so they look as they did.
+so those steps can still use it. Saved primitive **Falloff Scale** values
+now set the radius at zero weight.
 
 Scenes saved before falloffs could be stacked open with each falloff
 turned on, not inverted, and blending as it did, so they look the same.

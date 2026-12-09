@@ -161,6 +161,8 @@ These are the keys Operandi starts with. You can change any of them in the **Inp
 | Select Between | **Shift+G** |
 | Previous Loop | **Left Arrow** |
 | Next Loop | **Right Arrow** |
+| Add Previous Loop | **Shift+Left Arrow** |
+| Add Next Loop | **Shift+Right Arrow** |
 | Loop Slice | **Alt+C** |
 | Edge Slice | **G** |
 | Polygon Slice | **Shift+C** |

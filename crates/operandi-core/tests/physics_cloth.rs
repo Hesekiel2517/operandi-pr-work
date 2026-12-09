@@ -345,7 +345,7 @@ fn cloth_saves_reopens_and_keeps_its_cache() {
     );
     let bytes = persistence::encode(&e.scene).unwrap();
     let doc: Value = serde_json::from_slice(&bytes).unwrap();
-    assert_eq!(doc["version"], 101);
+    assert_eq!(doc["version"], 104);
     let back = persistence::decode(&bytes).unwrap();
     assert_eq!(
         back.item(sheet).unwrap().cloth(),

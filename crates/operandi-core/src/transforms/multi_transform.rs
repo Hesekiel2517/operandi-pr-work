@@ -19,7 +19,7 @@ impl Scene {
     /// active mesh (all its points, as with one mesh).
     pub fn component_transform_meshes(&self) -> Option<Vec<u64>> {
         let mode = self.selection.mode;
-        if mode == Mode::Item {
+        if mode.is_item_selection() {
             return None;
         }
         let active = self.active_meshes();
@@ -27,7 +27,7 @@ impl Scene {
             Mode::Vertex => self.selection.vertices_of(id).len(),
             Mode::Edge => self.selection.edges_of(id).len(),
             Mode::Polygon => self.selection.faces_of(id).len(),
-            Mode::Item => 0,
+            Mode::Item | Mode::Center | Mode::Pivot => 0,
         };
         let any = active.iter().any(|&id| count(id) > 0);
         let targets: Vec<u64> = active
@@ -111,6 +111,17 @@ impl Scene {
         let selected = self.selected_items();
         if selected.len() < 2 {
             return None;
+        }
+        if self.selection.mode.edits_item_frame() {
+            let mut targets: Vec<_> = selected
+                .into_iter()
+                .filter(|&id| {
+                    self.item(id)
+                        .is_some_and(|i| !i.is_locked() && i.environment.is_none())
+                })
+                .collect();
+            targets.sort_by_key(|&id| crate::item_transform_ops::depth(self, id));
+            return Some(targets);
         }
         let chosen: crate::fxhash::FxHashSet<u64> = selected.iter().copied().collect();
         let below_selected = |id: u64| {

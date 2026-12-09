@@ -3,6 +3,8 @@ Vertices	1
 Edges	2
 [x] Polygons	3
 Items	5
+Center
+Pivot
 Materials	4
 > Polygon Tag Type
   [x] Material
@@ -32,6 +34,8 @@ Loop	L
 Ring	Alt+L
 Next Loop	ArrowRight
 Previous Loop	ArrowLeft
+Add Next Loop	Shift+ArrowRight
+Add Previous Loop	Shift+ArrowLeft
 Select All	Alt+Shift+A
 Invert	[
 Connected	]
@@ -48,6 +52,8 @@ Vertices	1
 Edges	2
 [x] Polygons	3
 Items	5
+Center
+Pivot
 Materials	4
 > Polygon Tag Type
   [x] Material
@@ -77,6 +83,8 @@ Loop	L
 Ring	Alt+L
 Next Loop	ArrowRight
 Previous Loop	ArrowLeft
+Add Next Loop	Shift+ArrowRight
+Add Previous Loop	Shift+ArrowLeft
 Select All	Alt+Shift+A
 Invert	[
 Connected	]
@@ -93,6 +101,8 @@ Vertices	1
 Edges	2
 [x] Polygons	3
 Items	5
+Center
+Pivot
 Materials	4
 > Polygon Tag Type
   [x] Material
@@ -122,6 +132,8 @@ Loop	L
 Ring	Alt+L
 Next Loop	ArrowRight
 Previous Loop	ArrowLeft
+Add Next Loop	Shift+ArrowRight
+Add Previous Loop	Shift+ArrowLeft
 Select All	Alt+Shift+A
 Invert	[
 Connected	]
@@ -138,6 +150,8 @@ Vertices	1
 Edges	2
 [x] Polygons	3
 Items	5
+Center
+Pivot
 Materials	4
 > Polygon Tag Type
   [x] Material
@@ -167,6 +181,8 @@ Loop	L
 Ring	Alt+L
 Next Loop	ArrowRight
 Previous Loop	ArrowLeft
+Add Next Loop	Shift+ArrowRight
+Add Previous Loop	Shift+ArrowLeft
 Select All	Alt+Shift+A
 Invert	[
 Connected	]
@@ -183,6 +199,8 @@ Vertices	1
 Edges	2
 Polygons	3
 [x] Items	5
+Center
+Pivot
 Materials	4
 > Polygon Tag Type
   [x] Material
@@ -212,6 +230,8 @@ Loop	L
 Ring	Alt+L
 Next Loop	ArrowRight
 Previous Loop	ArrowLeft
+Add Next Loop	Shift+ArrowRight (greyed: Switch to Polygons or Edges mode first)
+Add Previous Loop	Shift+ArrowLeft (greyed: Switch to Polygons or Edges mode first)
 Select All	Alt+Shift+A
 Invert	[
 Connected	]
@@ -228,6 +248,8 @@ Vertices	1
 Edges	2
 [x] Polygons	3
 Items	5
+Center
+Pivot
 Materials	4
 > Polygon Tag Type
   [x] Material
@@ -257,6 +279,8 @@ Loop	L (greyed: Drop or Cancel the active tool first)
 Ring	Alt+L (greyed: Drop or Cancel the active tool first)
 Next Loop	ArrowRight (greyed: Drop or Cancel the active tool first)
 Previous Loop	ArrowLeft (greyed: Drop or Cancel the active tool first)
+Add Next Loop	Shift+ArrowRight (greyed: Drop or Cancel the active tool first)
+Add Previous Loop	Shift+ArrowLeft (greyed: Drop or Cancel the active tool first)
 Select All	Alt+Shift+A (greyed: Drop or Cancel the active tool first)
 Invert	[ (greyed: Drop or Cancel the active tool first)
 Connected	] (greyed: Drop or Cancel the active tool first)
@@ -273,6 +297,8 @@ Vertices	1 (greyed: Finish the open dialog, menu or drag first)
 Edges	2 (greyed: Finish the open dialog, menu or drag first)
 [x] Polygons	3 (greyed: Finish the open dialog, menu or drag first)
 Items	5 (greyed: Finish the open dialog, menu or drag first)
+Center (greyed: Finish the open dialog, menu or drag first)
+Pivot (greyed: Finish the open dialog, menu or drag first)
 Materials	4 (greyed: Finish the open dialog, menu or drag first)
 > Polygon Tag Type
   [x] Material (greyed: Finish the open dialog, menu or drag first)
@@ -302,6 +328,8 @@ Loop	L (greyed: Finish the open dialog, menu or drag first)
 Ring	Alt+L (greyed: Finish the open dialog, menu or drag first)
 Next Loop	ArrowRight (greyed: Finish the open dialog, menu or drag first)
 Previous Loop	ArrowLeft (greyed: Finish the open dialog, menu or drag first)
+Add Next Loop	Shift+ArrowRight (greyed: Finish the open dialog, menu or drag first)
+Add Previous Loop	Shift+ArrowLeft (greyed: Finish the open dialog, menu or drag first)
 Select All	Alt+Shift+A (greyed: Finish the open dialog, menu or drag first)
 Invert	[ (greyed: Finish the open dialog, menu or drag first)
 Connected	] (greyed: Finish the open dialog, menu or drag first)
@@ -318,6 +346,8 @@ Vertices	1
 Edges	Ctrl+2
 [x] Polygons	3
 Items	5
+Center
+Pivot
 Materials	4
 > Polygon Tag Type
   [x] Material
@@ -347,6 +377,8 @@ Loop	L
 Ring	Alt+L
 Next Loop	ArrowRight
 Previous Loop	ArrowLeft
+Add Next Loop	Shift+ArrowRight
+Add Previous Loop	Shift+ArrowLeft
 Select All	Alt+Shift+A
 Invert	[
 Connected	]

@@ -15,6 +15,9 @@ helpers.
 - Biggest and busiest: `bevel.rs` (+ `bevel_editor.rs`, `bevel_weld.rs`,
   `bevel_profile.rs`), `polygon_subdivide.rs`, `vertex_commands.rs`,
   `smooth_shift.rs`, `extrude.rs` / `live_extrude.rs`.
+- `cdt_triangulate.rs` plans shared edge cuts and face replacements for the
+  CDT command and Mesh Stack operator. `convex_partition.rs` computes its
+  convex pieces.
 - `keyholes.rs`: `split_keyholes` and the "no keyholes" rule.
   `polygon_merge.rs` has `hole_free_pieces`, which splits a polygon with
   a hole into ordinary polygons.

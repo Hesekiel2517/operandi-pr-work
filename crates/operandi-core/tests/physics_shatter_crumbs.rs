@@ -1,7 +1,7 @@
 //! Crumbs (physics stage 8c): Shatter's `crumbs` adds a Particles item
 //! with a Bond Breaks emitter; bonds that crack on landing throw off
 //! grains that stay with the pieces, nothing is thrown before anything
-//! breaks, and the scene saves as version 105. Provisional (PHYS-Q18c).
+//! breaks, and the scene saves as version 108. Provisional (PHYS-Q18c).
 #![cfg(feature = "physics")]
 use glam::{DVec3, dvec3};
 use operandi_core::evaluate::Purpose;
@@ -74,7 +74,7 @@ fn shatter_adds_crumbs_fed_by_breaking_bonds() {
     assert_eq!(emitter.rate, 10.0);
     let bytes = persistence::encode(&e.scene).unwrap();
     let doc: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
-    assert_eq!(doc["version"], 105);
+    assert_eq!(doc["version"], 108);
     let back = persistence::decode(&bytes).unwrap();
     assert_eq!(back.items.len(), e.scene.items.len());
 }

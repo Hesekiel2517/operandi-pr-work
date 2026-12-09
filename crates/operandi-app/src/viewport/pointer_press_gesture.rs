@@ -10,6 +10,7 @@ impl Operandi {
     /// `screen_rule`: the Screen falloff's fresh-edit rule is on (MN-03.3).
     pub(super) fn primary_press_gesture(
         &mut self,
+        ctx: &egui::Context,
         press: Press,
         continues: bool,
         screen_rule: bool,
@@ -128,7 +129,7 @@ impl Operandi {
                 self.last_component_press = Some((press_time, pos));
             }
             self.run(Command::BeginSelection);
-            let hit = self.select_at(pos, r, modifiers);
+            let hit = self.click_at(Some(ctx), pos, r, modifiers);
             self.select_press_hit = hit;
             // A possible first press of a Shift+double-click on
             // empty space (Expand Selection, empty_expand.rs).
@@ -195,6 +196,10 @@ impl Operandi {
                 self.status = "Sketch Extrude cannot initialize its camera-facing plane".into();
                 input::GestureKind::Blocked
             }
+        } else if l.tool == Tool::PolyHaul && modifiers.shift_only() {
+            // As with Extrude, keep this stage. The next haul starts at
+            // zero on its result, with its own press and drag.
+            self.continue_on_press()
         } else if l.tool == Tool::PolyHaul && modifiers.is_none() {
             // Selection modes: a drag anywhere (Jason,
             // 2026-11-04; DRAG-Q01). Element modes: the
@@ -252,7 +257,8 @@ impl Operandi {
     /// mode copies the faces and moves the copy 1:1 with the pointer).
     /// Duplicate Mode (#184) picks plain copies or Mesh Instances in Item
     /// mode; in Vertex/Edge/Polygon mode the whole selected polygons are
-    /// copied into the same mesh.
+    /// copied into the same mesh, and in Vertex mode also the selected
+    /// points no polygon uses (#799, point clouds).
     fn copy_drag_press(
         &mut self,
         l: &operandi_core::Live,
@@ -270,11 +276,21 @@ impl Operandi {
         {
             return self.edge_extend_drag_press(tool, axis);
         }
-        if selection_mode == Mode::Vertex && tool == Tool::Move {
-            return self.vertex_edge_move_press();
+        // #799: points no polygon uses (a point cloud's) have no edges to
+        // slide along; Ctrl+Shift copies them, as with Rotate and Scale.
+        if selection_mode == Mode::Vertex {
+            if tool == Tool::Move {
+                if !self.editor.only_loose_points_selected() {
+                    return self.vertex_edge_move_press();
+                }
+                return self.point_copy_drag_press(tool, axis);
+            }
+            if self.editor.has_loose_points_selected() {
+                return self.point_copy_drag_press(tool, axis);
+            }
         }
         let mode = l.params.transform_duplicate;
-        let component = self.editor.scene.selection.mode != Mode::Item;
+        let component = !self.editor.scene.selection.mode.is_item_selection();
         self.run(Command::Drop);
         let copied = if component {
             self.run_ok(Command::DuplicateSelectedPolygons)
@@ -301,6 +317,33 @@ impl Operandi {
             };
             return self.live_transform_press(&live, plain, false, screen_rule);
         };
+        self.capture_copy_handle(tool, axis)
+    }
+
+    /// UIC-161 / UIC-224: the transform records the copy and its final
+    /// values, so the same edit can run through the command line.
+    fn point_copy_drag_press(&mut self, tool: Tool, axis: Option<usize>) -> input::GestureKind {
+        let Some(owner) = self.history_tool() else {
+            return input::GestureKind::Blocked;
+        };
+        let attr = crate::commands::command::DUPLICATE_SELECTION_ATTR;
+        let line = format!("tool.attr {owner} {attr} true");
+        if self
+            .execute_reporting(operandi_core::command_record::Source::Button, &line)
+            .is_err()
+        {
+            return input::GestureKind::Blocked;
+        }
+        // The chord asks for a copy. That copy follows the chosen handle,
+        // or follows the pointer in the view plane for an off-handle Move.
+        self.handle_constrain = false;
+        let Some(axis) = axis else {
+            return self.free_transform_drag(tool);
+        };
+        self.capture_copy_handle(tool, axis)
+    }
+
+    fn capture_copy_handle(&mut self, tool: Tool, axis: usize) -> input::GestureKind {
         match i2_route::capture(&mut self.editor, axis, false) {
             Ok((params, ticket)) => {
                 self.i2_gesture_ticket = ticket;
@@ -349,6 +392,7 @@ impl Operandi {
     /// DT-23 (measured): Ctrl+Shift drag with Move in Vertex mode copies
     /// nothing; the points slide along an edge (`update_vertex_edge_move`).
     fn vertex_edge_move_press(&mut self) -> input::GestureKind {
+        self.capture_vertex_edge_rays();
         let axis = ctrl_shift_drags::VERTEX_EDGE_MOVE;
         match i2_route::capture(&mut self.editor, axis, false) {
             Ok((params, ticket)) => {
@@ -510,13 +554,16 @@ impl Operandi {
             && !modifiers.command
             && !modifiers.mac_cmd
         {
-            self.run(Command::Continue);
-            // No unreviewed off-handle displacement law is invented.
-            // Capture the press so release cannot select/repeat again.
-            input::GestureKind::Blocked
+            self.continue_on_press()
         } else {
             self.live_transform_press(l, press, continues, screen_rule)
         }
+    }
+
+    /// Keep the current stage without applying displacement on this press.
+    fn continue_on_press(&mut self) -> input::GestureKind {
+        self.run(Command::Continue);
+        input::GestureKind::Blocked
     }
 
     /// A press off the handles with a transform tool live.

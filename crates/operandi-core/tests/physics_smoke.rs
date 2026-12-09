@@ -232,7 +232,7 @@ fn smoke_saves_and_reopens() {
     let (e, d, source) = simulated("fire");
     let bytes = persistence::encode(&e.scene).unwrap();
     let doc: Value = serde_json::from_slice(&bytes).unwrap();
-    assert_eq!(doc["version"], 104);
+    assert_eq!(doc["version"], 107);
     let back = persistence::decode(&bytes).unwrap();
     assert_eq!(
         back.item(d).unwrap().smoke_domain(),

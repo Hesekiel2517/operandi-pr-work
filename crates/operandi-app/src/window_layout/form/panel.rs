@@ -1,10 +1,11 @@
 //! Panel mode of the form component (UIC-100..124, UIC-125).
 //!
 //! Tabs → sections → rows. Several tabs show as a vertical strip on the
-//! right with each tab's full name rotated, the active one filled with the
-//! accent (UIC-100); the scroll bar sits between the content and the strip
-//! (UIC-102). Sections are darker foldable bars with a triangle, and their
-//! fold state is kept across restarts by the caller (UIC-105..107). Each
+//! right with each tab's full name rotated. The active tab has an accent
+//! name and right edge (UIC-100). The scroll bar sits between the content
+//! and the strip (UIC-102). Sections are darker foldable bars with a
+//! triangle. The caller keeps their fold state across restarts
+//! (UIC-105..107). Each
 //! row is label | status light | field (UIC-110..112): the light is a
 //! plain ring at the default and "Constant" (filled) once changed; rows
 //! that are not channels leave its space empty so every field edge lines
@@ -394,8 +395,7 @@ fn draw_row(
     (out.changed, rect)
 }
 
-/// The vertical tab strip: full names rotated, the active tab filled with
-/// the accent (UIC-100). Returns a newly clicked tab.
+/// The vertical tab strip (UIC-100). Returns a newly clicked tab.
 fn tab_strip(
     ui: &mut Ui,
     strip: Rect,
@@ -418,7 +418,7 @@ fn tab_strip(
         let response = ui.interact(rect, id.with(("tab", i)), Sense::click());
         rects.insert(format!("tab {}", tab.name), rect);
         let on = i == active;
-        // UIC-100: the active tab's name in the accent, the rest grey.
+        // UIC-100: the same background across tabs, with a hover colour.
         let fill = if response.hovered() && !on {
             theme::hover()
         } else {
@@ -432,6 +432,9 @@ fn tab_strip(
             Stroke::new(1.0f32, theme::border()),
             StrokeKind::Inside,
         );
+        if on {
+            theme::chrome::vertical_tab_accent(ui, rect);
+        }
         let color = if on {
             theme::orange()
         } else {
@@ -538,6 +541,33 @@ mod tests {
             channel_status(&Row::button("b", "B"), &Value::None, false),
             None
         );
+    }
+
+    #[test]
+    fn only_the_active_vertical_tab_has_an_accent_edge() {
+        let ctx = Context::default();
+        let mut state = State::default();
+        let mut values = Values::defaults(&tabs()[0].sections.concat_rows());
+        for (active, name) in ["Mesh", "Other"].into_iter().enumerate() {
+            state.tab = active;
+            let (changes, out) = frame(&ctx, &mut state, &mut values, vec![]);
+            let tab = changes.rects[&format!("tab {name}")];
+            let tabs = changes.rects["tab Mesh"].union(changes.rects["tab Other"]);
+            let accent_rects: Vec<_> = out
+                .shapes
+                .iter()
+                .filter_map(|s| match &s.shape {
+                    egui::Shape::Rect(r)
+                        if r.fill == theme::chrome::active() && tabs.contains_rect(r.rect) =>
+                    {
+                        Some(r.rect)
+                    }
+                    _ => None,
+                })
+                .collect();
+            let edge = Rect::from_min_max(pos2(tab.right() - 2., tab.top()), tab.max);
+            assert_eq!(accent_rects, [edge], "active tab: {name}");
+        }
     }
 
     #[test]

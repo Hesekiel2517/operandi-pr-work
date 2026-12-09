@@ -382,6 +382,7 @@ impl TypedOp for DeleteOp {
 pub(crate) fn polygon_entries() -> Vec<Arc<dyn OpDef>> {
     const FRONT_SIDES: &[(&str, &str)] = &[("front", "Front"), ("sides", "Sides")];
     vec![
+        crate::meshops::meshop_cdt::entry(),
         Arc::new(
             Typed::<ExtrudeOp>::new(
                 "poly.extrude.item",

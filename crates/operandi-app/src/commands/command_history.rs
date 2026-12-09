@@ -81,7 +81,7 @@ pub struct CommandHistory {
     current: Option<CommandRecord>,
     /// A bare line opened its dialog: the line the dialog then runs is
     /// recorded with this source (CMD-14).
-    dialog_source: Option<Source>,
+    pub(crate) dialog_source: Option<Source>,
     tool_values: Option<ToolValues>,
     started: Instant,
     // ---- the panel
@@ -135,6 +135,16 @@ fn moves_undo_pointer(line: &str) -> bool {
 }
 
 impl Operandi {
+    /// The dialog has been taken out of app state by the time OK runs.
+    pub(crate) fn execute_dialog_line(&mut self, line: &str) -> std::result::Result<(), String> {
+        let source = self.history.dialog_source.take().unwrap_or(Source::Button);
+        let result = self.execute_reporting(source, line);
+        if result.is_err() {
+            self.history.dialog_source = Some(source);
+        }
+        result
+    }
+
     /// Runs `text` as a line from `source` and records it (UIC-224).
     pub(crate) fn execute_from(&mut self, source: Source, text: &str) {
         let _ = self.execute_reporting(source, text);
@@ -181,7 +191,14 @@ impl Operandi {
         let serial = self.editor.history.history_serial;
         let modal_before = self.has_modal();
         let status_before = self.status.clone();
-        if record.class == CommandClass::Undoable && !pointer {
+        let mut words = record.line.split_whitespace();
+        let starts_point_copy = words.next() == Some("tool.attr")
+            && words
+                .nth(1)
+                .is_some_and(|word| word.eq_ignore_ascii_case(command::DUPLICATE_SELECTION_ATTR));
+        // UIC-226: the copy opens a tweak. Its before snapshot must
+        // contain only the lines that preceded the copy.
+        if record.class == CommandClass::Undoable && !pointer && !starts_point_copy {
             self.editor.history.pending_records.0.push(record.clone());
         }
         self.last_failure = None;
@@ -212,6 +229,9 @@ impl Operandi {
             // No session open: lines that made no step have nowhere to go.
             self.editor.history.pending_records.0.clear();
         } else if !stepped {
+            if starts_point_copy && record.ok {
+                self.editor.history.pending_records.0.push(record.clone());
+            }
             // A refused line inside a session isn't part of it.
             if !record.ok {
                 let time = record.time;
@@ -247,6 +267,43 @@ impl Operandi {
         match failure {
             Some(e) => Err(e),
             None => Ok(()),
+        }
+    }
+
+    /// A held Instancer field updates live. Keep one replay line with the
+    /// gesture's newest settings in History and in its existing undo step.
+    pub(crate) fn execute_instancer_edit(&mut self, prefix: &str, line: &str) {
+        let serial = self.editor.history.history_serial;
+        let earlier = self.editor.history.undo_fold.and_then(|fold| {
+            let step = self.editor.history.undo.last()?;
+            (step.fold == Some(fold) && step.after == self.editor.scene)
+                .then_some(step.records.0.last())
+                .flatten()
+                .filter(|record| record.line.starts_with(prefix))
+                .cloned()
+        });
+        if self
+            .execute_reporting(self.history.ui_source, line)
+            .is_err()
+            || self.editor.history.history_serial == serial
+        {
+            return;
+        }
+        if let Some(earlier) = earlier
+            && let Some(final_record) = self.history.log.records.back().cloned()
+            && let Some(step) = self
+                .editor
+                .history
+                .undo
+                .last_mut()
+                .map(std::sync::Arc::make_mut)
+            && step.fold == self.editor.history.undo_fold
+        {
+            step.records
+                .0
+                .retain(|record| record != &earlier && record != &final_record);
+            step.records.0.push(final_record);
+            self.history.log.records.retain(|record| record != &earlier);
         }
     }
 
@@ -290,6 +347,11 @@ impl Operandi {
     pub(crate) fn bridge_record(&self, tool: &str, args: &serde_json::Value) -> CommandRecord {
         let line = match (tool, args.get("command").and_then(|c| c.as_str())) {
             ("command_run", Some(command)) => {
+                if let Some(line) = args.get("arguments").and_then(|args| {
+                    crate::items::replicator_ui::instancer_bridge_line(command, args)
+                }) {
+                    return CommandRecord::of_line(&line, Source::Bridge, self.history.now());
+                }
                 let rest = args
                     .get("arguments")
                     .filter(|a| a.as_object().is_some_and(|m| !m.is_empty()))

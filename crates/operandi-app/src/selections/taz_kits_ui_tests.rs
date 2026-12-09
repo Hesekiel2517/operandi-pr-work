@@ -1,5 +1,6 @@
 //! Taz' kits in the app: the Select > Conditional menu, Heat Weight...,
-//! Auto Part by Distance... and the Smart Inset tool, by their command
+//! Auto Part by Distance..., CDT Triangulation... and the Smart Inset
+//! tool, by their command
 //! lines and dialogs.
 use crate::tests::{box_app, draw};
 use crate::*;
@@ -82,6 +83,31 @@ fn straight_skeleton_runs_from_its_command_line() {
     assert_eq!(a.editor.scene.selection.faces.len(), 4);
     a.execute("poly.skeleton mode:sideways");
     assert!(a.status.contains("mode is one of"), "{}", a.status);
+}
+
+#[test]
+fn cdt_triangulation_runs_from_its_command_line() {
+    let mut a = box_app();
+    a.execute("CDT Triangulation...");
+    assert!(a.kit_dialog.is_some(), "{}", a.status);
+    a.kit_dialog = None;
+    a.editor.scene.selection.mode = Mode::Polygon;
+    a.editor.scene.selection.faces = vec![0].into();
+    let before = a.editor.scene.active().unwrap().mesh.faces.len();
+    // The kit's own argument names and values.
+    a.execute("poly.cdt type:constraint quad:shortest");
+    let mesh = &a.editor.scene.active().unwrap().mesh;
+    assert_eq!(mesh.faces.len(), before + 1, "{}", a.status);
+    assert_eq!(a.editor.scene.selection.faces.len(), 2);
+    assert!(a.status.contains("CDT Triangulation"), "{}", a.status);
+    a.execute("poly.cdt type:conforming edge:length edgeSize:0.5 angle:25");
+    assert!(
+        a.editor.scene.active().unwrap().mesh.vertices.len() > 8,
+        "{}",
+        a.status
+    );
+    a.execute("poly.cdt type:sideways");
+    assert!(a.status.contains("type is one of"), "{}", a.status);
 }
 
 #[test]

@@ -602,7 +602,7 @@ impl Operandi {
             Mode::Vertex => s.vertices.is_empty(),
             Mode::Edge => s.edges.is_empty(),
             Mode::Polygon => s.faces.is_empty(),
-            Mode::Item => true,
+            Mode::Item | Mode::Center | Mode::Pivot => true,
         }
     }
 

@@ -1,6 +1,6 @@
 //! Vertical tabs on a panel's right edge (UIC-100): full names rotated,
-//! every tab drawn alike, the active tab's name in the accent colour and
-//! the others' grey. The same look as the form's own tab strip.
+//! accent on the active tab's name and right edge. The same look as the
+//! form's own tab strip.
 use crate::*;
 use theme::chrome;
 
@@ -41,8 +41,7 @@ pub(crate) fn show(
             WidgetInfo::selected(WidgetType::SelectableLabel, true, is_active, *label)
         });
         chrome::own_activation(ui, &response);
-        // UIC-100: every tab draws alike; the active one is told apart by
-        // its name in the accent colour, the others' names plain grey.
+        // UIC-100: the same background across tabs, with a hover colour.
         let rect = hit;
         let fill = if response.hovered() && !is_active {
             chrome::hover()
@@ -64,6 +63,9 @@ pub(crate) fn show(
         ui.painter().line_segment([pos2(l, t), pos2(r, t)], stroke);
         ui.painter().line_segment([pos2(r, t), pos2(r, b)], stroke);
         ui.painter().line_segment([pos2(r, b), pos2(l, b)], stroke);
+        if is_active {
+            chrome::vertical_tab_accent(ui, rect);
+        }
         let color = if is_active {
             crate::theme::orange()
         } else {

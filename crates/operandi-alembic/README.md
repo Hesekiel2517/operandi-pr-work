@@ -1,14 +1,17 @@
 # operandi-alembic
 
 Safe Rust over a small C shim (`shim/`) to the vendored Alembic library
-(`vendor/`, BSD-3-Clause). Reads polygon and subdivision meshes at their
-first sample, in world space; writes polygon meshes. Ogawa archives only
-(HDF5 is not built in).
+(`vendor/`, BSD-3-Clause). Reads each node's matrix and whether it
+inherits its parent's transform. Reads each polygon and subdivision mesh
+at its first sample in its own space. Writes transform nodes and polygon
+meshes. Ogawa archives only (HDF5 is not built in).
 
-- API: `read(path)` and `write(path, meshes)` in `src/lib.rs`.
+- API: `read(path) -> Archive { nodes, meshes }` and
+  `write(path, nodes, meshes)` in `src/lib.rs`. Matrices are Alembic's
+  row-vector layout, which is what `glam::DMat4::from_cols_array` reads.
 - Used by: `operandi-core/src/interchange/abc.rs`.
 - Built by `build.rs` with the C++ compiler; no extra setup.
-- Tests: core's `interchange/tests.rs` writes and reads archives
-  (`cargo test --locked --workspace -- interchange::`).
+- Tests: this crate's own (`write_then_read_*`), and core's
+  `tests/abc_hierarchy.rs` and `tests/abc_normals.rs`.
 - Changing the shim means changing both `shim/` and the `extern` block in
   `lib.rs`; keep every C++ exception inside the shim.

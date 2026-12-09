@@ -201,7 +201,7 @@ fn selection_layers(
             Mode::Polygon => SelectedComponents::Faces(sel.faces.clone()),
             Mode::Edge => SelectedComponents::Edges(sel.edges.clone()),
             Mode::Vertex => SelectedComponents::Points(sel.vertices.clone()),
-            Mode::Item => SelectedComponents::Item,
+            Mode::Item | Mode::Center | Mode::Pivot => SelectedComponents::Item,
         },
         colours: [
             palette::selection_fill(),

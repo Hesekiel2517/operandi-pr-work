@@ -47,7 +47,8 @@ caching all read the table.
 - **Guarded (SAFE-04).** A panic, an error, an invalid or over-limit result
   fails only that op; it passes its input through and its row turns red.
 - **Cached (MO-03).** An op re-runs only when its values, the mesh below,
-  its linked items' results or their placement change. Ops that say
+  its linked items' results or their placement change. A World-space
+  selection rule also reads the host's world transform. Ops that say
   `uses_time()` also re-run when the scene time changes.
 - **Item links (SAFE-07..09).** An op's linked items are evaluated first
   (their own stacks included) and handed over with the matrix into this

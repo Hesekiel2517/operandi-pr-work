@@ -34,6 +34,21 @@ pub(crate) fn live_tool(app: &Operandi) -> Option<&Live> {
         .filter(|l| !l.tool.is_primitive() && !l.tool.is_smooth_shift())
 }
 
+/// Component Scale Factor fields accept ratios and percentages (UIC-51/52).
+pub(crate) fn scale_factor_field(app: &Operandi, key: &str) -> bool {
+    let Some(live) = live_tool(app) else {
+        return false;
+    };
+    if app.editor.scene.selection.mode == Mode::Item || live.params.uv.is_some() {
+        return false;
+    }
+    match live.tool {
+        Tool::Scale => matches!(key, "delta0" | "delta1" | "delta2"),
+        Tool::Transform => matches!(key, "scale_delta0" | "scale_delta1" | "scale_delta2"),
+        _ => false,
+    }
+}
+
 fn params(p: &LiveP) -> &Parameters {
     &p.params
 }
@@ -736,7 +751,8 @@ impl Operandi {
         )
         .enabled_if(
             self.editor.scene.selection.mode == Mode::Item,
-            "Ctrl+Shift in Vertex, Edge or Polygon mode copies the selected polygons",
+            // UIC-92: keep the field visible and explain when it applies.
+            "Duplicate Mode only applies in Items mode. Control+Shift in component modes uses the selected geometry.",
         )
         .tip("What Ctrl+Shift dragging a handle makes before it moves: Duplicate copies the selected items, Instance makes Mesh Instances of the selected meshes. The originals stay where they are.")
     }

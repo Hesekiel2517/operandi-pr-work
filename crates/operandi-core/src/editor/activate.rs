@@ -57,7 +57,7 @@ impl Editor {
         // Cameras and lights too: they are edited in Item mode only (CL-1).
         if self.scene.active().is_some_and(|i| !i.is_mesh())
             && t.transforms_items()
-            && self.scene.selection.mode != Mode::Item
+            && !self.scene.selection.mode.is_item_selection()
         {
             self.dispatch(Command::Mode(Mode::Item))?;
         }
@@ -65,7 +65,10 @@ impl Editor {
             .scene
             .active()
             .ok_or("Select a mesh; use New Mesh before creating a primitive")?;
-        let item_transform = self.scene.selection.mode == Mode::Item && t.transforms_items();
+        let item_transform = self.scene.selection.mode.is_item_selection() && t.transforms_items();
+        if self.scene.selection.mode.edits_item_frame() && !item_transform {
+            return Err("Use Move, Rotate, Scale or Transform in Center and Pivot modes".into());
+        }
         self.check_start_item(t, item, item_transform)?;
         self.check_start_polygons(t, item)?;
         let (params, bend_frame) = self.start_parameters(t)?;
@@ -82,6 +85,7 @@ impl Editor {
             params,
             applied: false,
             preview_error: None,
+            point_copy_drag: false,
             pivots: Default::default(),
             // The action-centre layer: tools that work about a frame
             // capture it now.
@@ -226,7 +230,7 @@ impl Editor {
             return Err("Turn Symmetry on (X, Y or Z) to use the Symmetry Tool".into());
         }
         if t.card().family == crate::tool_card::Family::Deform
-            && self.scene.selection.mode == Mode::Item
+            && self.scene.selection.mode.is_item_selection()
         {
             return Err(format!(
                 "{} works on points, edges or polygons; pick a component mode first",
@@ -644,6 +648,12 @@ impl Editor {
             .live
             .as_ref()
             .ok_or("Activate Bevel or Extrude first")?;
+        // UIC-78: Poly Haul stages continue after an edit. A fresh haul
+        // still needs a drag (and, in element modes, a new target).
+        let haul = live.tool == Tool::PolyHaul;
+        if haul && (!live.applied || live.base == self.scene) {
+            return Err("Make a Poly Haul edit before starting another".into());
+        }
         // The middle-click repeat (MR-03) continues the creation tools
         // that don't continue on Shift too.
         // #586 (VS-EDGE-15): each new press on a Vertex Slide edge arrow
@@ -651,6 +661,7 @@ impl Editor {
         if !live.tool.card().continues
             && !live.tool.repeats_on_middle()
             && live.tool != Tool::VertexSlide
+            && !haul
         {
             return Err(format!(
                 "{} can't continue on its result",
@@ -686,6 +697,11 @@ impl Editor {
         if next.tool.is_smooth_shift() {
             next.params.smooth_shift.offset = 0.;
             next.params.smooth_shift.scale = 1.;
+        }
+        if haul {
+            next.params.poly_haul_offset = 0.;
+            next.params.poly_haul_amount = Default::default();
+            next.params.poly_haul_target = crate::HaulTarget::None;
         }
         next.params.shift = 0.;
         next.params.inset = 0.;

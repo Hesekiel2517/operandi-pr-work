@@ -13,6 +13,7 @@ mod finish;
 mod history;
 mod live_tool;
 mod parameters;
+mod point_copy_drag;
 mod preview;
 mod preview_deform;
 mod preview_edges;
@@ -47,6 +48,8 @@ pub struct Live {
     /// (`SetActionMainAxis`); it goes when the placed centre goes.
     pub main_axis: Option<u8>,
     pub preview_error: Option<String>,
+    /// Point-copy drags keep falloff weights on the copies without reaching originals.
+    pub(crate) point_copy_drag: bool,
     /// The pivot service's answer for this tool on `base`, kept so a drag
     /// resolves it once (`Editor::live_pivots`). Derived; not compared.
     pub pivots: crate::pivot_service::PivotCache,

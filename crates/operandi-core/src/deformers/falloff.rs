@@ -1,7 +1,8 @@
 //! Falloff (specifications/falloff-2026-11-01): one active weight field that
 //! scales each point's share of a transform or a Bevel. Weights are sampled
 //! at world positions. Tool context, not scene data.
-use crate::{Mesh, Mode, Result, Scene, Selection};
+use crate::transforms::pivot_service::MirrorMap;
+use crate::{Mesh, Mode, Result, Scene, Selection, Symmetry};
 use glam::DVec3;
 use serde::{Deserialize, Serialize};
 
@@ -371,7 +372,7 @@ pub fn selection_rings(mesh: &Mesh, selection: &Selection) -> Vec<u32> {
     let mut selected_face = crate::fxhash::FxHashMap::default();
     let mut points: Vec<u32> = Vec::new();
     match selection.mode {
-        Mode::Item => return vec![RING_INNER; n],
+        Mode::Item | Mode::Center | Mode::Pivot => return vec![RING_INNER; n],
         Mode::Vertex => points.extend(selection.vertices.iter().copied()),
         Mode::Edge => points.extend(selection.edges.iter().flat_map(|&(a, b)| [a, b])),
         Mode::Polygon => {
@@ -1024,12 +1025,16 @@ pub fn selection_bounds(scene: &Scene) -> Result<(DVec3, DVec3)> {
     if scene.selection.mode == Mode::Item {
         return Err("Auto Size works on a component selection".into());
     }
-    bounds_of_meshes(scene, &[item.id], true)
+    bounds_of_meshes(scene, &[item.id], true, Symmetry::OFF)
 }
 
 /// Fit the geometric falloff in the same space where it weighs each mesh
 /// (FO-35). Selected components take precedence over whole meshes.
 pub fn selection_bounds_in(scene: &Scene, world_space: bool) -> Result<(DVec3, DVec3)> {
+    fit_bounds(scene, world_space, Symmetry::OFF)
+}
+
+fn fit_bounds(scene: &Scene, world_space: bool, symmetry: Symmetry) -> Result<(DVec3, DVec3)> {
     let targets = scene.mesh_edit_targets().unwrap_or_else(|| {
         // The single-target path is the primary visible mesh, if any.
         scene.active_meshes().into_iter().take(1).collect()
@@ -1037,24 +1042,37 @@ pub fn selection_bounds_in(scene: &Scene, world_space: bool) -> Result<(DVec3, D
     if targets.is_empty() {
         return Err("Select a mesh for Auto Size".into());
     }
-    bounds_of_meshes(scene, &targets, world_space)
+    bounds_of_meshes(scene, &targets, world_space, symmetry)
 }
 
-fn bounds_of_meshes(scene: &Scene, targets: &[u64], world_space: bool) -> Result<(DVec3, DVec3)> {
+fn bounds_of_meshes(
+    scene: &Scene,
+    targets: &[u64],
+    world_space: bool,
+    symmetry: Symmetry,
+) -> Result<(DVec3, DVec3)> {
     let mut lo = DVec3::splat(f64::INFINITY);
     let mut hi = DVec3::splat(f64::NEG_INFINITY);
     for &id in targets {
         let item = scene.item(id).ok_or("Select a mesh for Auto Size")?;
         let world = scene.world_matrix(id)?;
         let space = if world_space { world } else { own_space(world) };
+        // ACR-Q41 / FAL-B2-04: spatial weights are read on the + side
+        // of each mesh's symmetry plane. Fit those same sample positions.
+        let mirror = if symmetry.axis.is_some() && scene.selection.mode != Mode::Item {
+            Some(MirrorMap::new(scene, id, symmetry, DVec3::ZERO)?)
+        } else {
+            None
+        };
         let mut include = |p| {
-            let p = space.transform_point3(p);
+            let sample = mirror.as_ref().map_or(p, |map| map.falloff_sample(p));
+            let p = space.transform_point3(sample);
             lo = lo.min(p);
             hi = hi.max(p);
         };
         let selection = &scene.selection;
         let whole_mesh = match selection.mode {
-            Mode::Item => true,
+            Mode::Item | Mode::Center | Mode::Pivot => true,
             Mode::Vertex => selection.vertices_of(id).is_empty(),
             Mode::Edge => selection.edges_of(id).is_empty(),
             Mode::Polygon => selection.faces_of(id).is_empty(),
@@ -1078,10 +1096,19 @@ impl LinearFalloff {
     /// the other two coordinates at the box center. A box with no extent
     /// along `axis` leaves the falloff unchanged.
     pub fn auto_size(self, scene: &Scene, axis: usize) -> Result<Self> {
+        self.auto_size_with_symmetry(scene, axis, Symmetry::OFF)
+    }
+
+    pub fn auto_size_with_symmetry(
+        self,
+        scene: &Scene,
+        axis: usize,
+        symmetry: Symmetry,
+    ) -> Result<Self> {
         if axis > 2 {
             return Err("Auto Size axis must be X, Y or Z".into());
         }
-        let (lo, hi) = selection_bounds_in(scene, self.world)?;
+        let (lo, hi) = fit_bounds(scene, self.world, symmetry)?;
         if hi[axis] - lo[axis] <= 0. {
             return Ok(self);
         }
@@ -1095,7 +1122,11 @@ impl LinearFalloff {
 impl RadialFalloff {
     /// FAL-M-06: Center at the box center, Size half the box extents.
     pub fn auto_size(self, scene: &Scene) -> Result<Self> {
-        let (lo, hi) = selection_bounds_in(scene, self.world)?;
+        self.auto_size_with_symmetry(scene, Symmetry::OFF)
+    }
+
+    pub fn auto_size_with_symmetry(self, scene: &Scene, symmetry: Symmetry) -> Result<Self> {
+        let (lo, hi) = fit_bounds(scene, self.world, symmetry)?;
         Ok(Self {
             center: (lo + hi) / 2.,
             size: (hi - lo) / 2.,
@@ -1106,7 +1137,11 @@ impl RadialFalloff {
 impl CylinderFalloff {
     /// FO-04: Center at the box center, Size half the box extents.
     pub fn auto_size(self, scene: &Scene) -> Result<Self> {
-        let (lo, hi) = selection_bounds_in(scene, self.world)?;
+        self.auto_size_with_symmetry(scene, Symmetry::OFF)
+    }
+
+    pub fn auto_size_with_symmetry(self, scene: &Scene, symmetry: Symmetry) -> Result<Self> {
+        let (lo, hi) = fit_bounds(scene, self.world, symmetry)?;
         Ok(Self {
             center: (lo + hi) / 2.,
             size: (hi - lo) / 2.,

@@ -389,6 +389,8 @@ fn lay83_drag_in_the_tree_reorders() {
     let root = data_root();
     let (mut a, ctx) = app(&root);
     a.execute("operandi.form.select form:menu.help index:0");
+    // Keep the test's rows visible as the catalog gains more forms.
+    a.form_editor.search = "menu.help".into();
     frames(&mut a, &ctx, 3);
     let from = a.form_editor.rects["menu.help#0"].center();
     let to = a.form_editor.rects["menu.help#1"].center();

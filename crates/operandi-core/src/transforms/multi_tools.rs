@@ -276,7 +276,7 @@ impl Editor {
     /// The meshes a live tool works on, from its base scene, or `None`
     /// for the single-mesh path.
     pub(crate) fn tool_mesh_targets(tool: Tool, base: &Scene) -> Option<Vec<u64>> {
-        if !tool_runs_on_each_mesh(tool) {
+        if base.selection.mode.edits_item_frame() || !tool_runs_on_each_mesh(tool) {
             return None;
         }
         base.mesh_edit_targets()

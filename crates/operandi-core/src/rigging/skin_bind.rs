@@ -875,6 +875,7 @@ pub fn insert_skin(scene: &mut Scene, m: u64, values: &SkinValues) -> Result<()>
     stack.ops.insert(
         0,
         MeshOp {
+            name: None,
             id,
             enabled: true,
             kind: OpKind::Op {

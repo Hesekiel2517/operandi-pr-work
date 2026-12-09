@@ -107,6 +107,10 @@ fn keys_arg(e: &Editor, a: &Args) -> Result<Vec<(ChannelKey, Tick)>, String> {
             let (k, f) = s
                 .rsplit_once('@')
                 .ok_or_else(|| format!("A key is item:name@frame, not \"{s}\""))?;
+            if let Some(ticks) = f.trim().strip_suffix('t') {
+                let tick = ticks.parse().map_err(|_| format!("Bad tick in \"{s}\""))?;
+                return Ok((ChannelKey::parse(k)?, Tick(tick)));
+            }
             let f: f64 = f
                 .trim()
                 .parse()
@@ -116,7 +120,7 @@ fn keys_arg(e: &Editor, a: &Args) -> Result<Vec<(ChannelKey, Tick)>, String> {
         .collect()
 }
 
-fn frames_tick(rate: FrameRate, f: f64) -> Tick {
+pub(crate) fn frames_tick(rate: FrameRate, f: f64) -> Tick {
     let t = animation::at_frames(rate, f.abs());
     if f < 0. { Tick(-t.0) } else { t }
 }
@@ -598,6 +602,20 @@ fn render_range_commands(e: &mut Editor, name: &str, a: &Args) -> Result<bool, S
                         Some(animation::PlayblastCamera::Item(id))
                     }
                 };
+                let format = match text(a, "format").unwrap_or("movie") {
+                    "movie" | "mp4" => animation::PlayblastFormat::Mp4,
+                    "mov" | "prores" => animation::PlayblastFormat::Mov,
+                    "images" | "png" => animation::PlayblastFormat::Images,
+                    other => {
+                        return Err(format!("format is mp4, mov or images, not {other}"));
+                    }
+                };
+                let alpha = flag(a, "alpha")?.unwrap_or(false);
+                if alpha && format == animation::PlayblastFormat::Mp4 {
+                    return Err(
+                        "An MP4 movie has no alpha channel: use format mov or images".into(),
+                    );
+                }
                 e.anim.requests.push(animation::AnimRequest::Playblast {
                     start,
                     end,
@@ -605,14 +623,7 @@ fn render_range_commands(e: &mut Editor, name: &str, a: &Args) -> Result<bool, S
                     folder,
                     name: text(a, "name").unwrap_or_default().to_owned(),
                     open: flag(a, "open")?.unwrap_or(true),
-                    format: match text(a, "format").unwrap_or("movie") {
-                        "movie" | "mp4" => animation::PlayblastFormat::Mp4,
-                        "mov" | "prores" => animation::PlayblastFormat::Mov,
-                        "images" | "png" => animation::PlayblastFormat::Images,
-                        other => {
-                            return Err(format!("format is mp4, mov or images, not {other}"));
-                        }
-                    },
+                    format,
                     camera,
                     size,
                     keep: flag(a, "keep")?.unwrap_or(false),
@@ -622,6 +633,7 @@ fn render_range_commands(e: &mut Editor, name: &str, a: &Args) -> Result<bool, S
                         Some(_) => return Err("step is a whole number from 1 to 100".into()),
                     },
                     burn_in: flag(a, "burnIn")?.unwrap_or(false),
+                    alpha,
                 });
             }
         }

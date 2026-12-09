@@ -3,7 +3,11 @@
 
 The **Properties** panel shows the settings of the selected item. With
 an item selected, tabs down its right side switch between pages of
-settings.
+settings. The active tab has an accent-coloured name and a thin accent
+line on its right edge.
+
+To return from a Mesh Stack step's or selection step's Properties to its
+mesh's own tabs, click the mesh in **Items** again.
 
 ![The Properties panel for a selected mesh item](../images/panel-properties.png)
 
@@ -92,7 +96,9 @@ You can use either effect on its own or both together. Press **F9** to render.
   item or shader layer is selected. Pick a saved preset from **One Tab**, **All
   Tabs** or **Presets** (every preset for this kind) to load it onto the
   selected items: each value goes onto the setting of the same name, and
-  one **Undo** takes it back. **(rename)** and **(delete)** tidy the list.
+  one **Undo** takes it back. Pasting values and loading a preset both follow
+  your **Auto Key** setting. With **Animated**, either action updates the
+  keys on channels you already animate. **(rename)** and **(delete)** tidy the list.
   Presets are yours, not the scene's: they stay after a restart and work
   in every scene. They hold the settings that have a status dot; text
   fields and links to other items aren't saved yet.

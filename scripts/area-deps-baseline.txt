@@ -355,6 +355,7 @@ core/duplication -> core/edges
 core/duplication -> core/editor
 core/duplication -> core/geometry
 core/duplication -> core/meshops
+core/duplication -> core/physics
 core/duplication -> core/polygons
 core/duplication -> core/primitives
 core/duplication -> core/render

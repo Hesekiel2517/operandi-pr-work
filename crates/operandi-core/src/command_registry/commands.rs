@@ -4,15 +4,18 @@ use super::*;
 
 mod animation;
 mod app_history;
+mod center_pivot;
 mod curves;
 mod edges_vertices;
 mod files;
 mod general;
 mod graph_editor;
+mod instancer;
 mod item_transforms;
 mod items;
 mod kits;
 mod libraries;
+mod material_rename;
 mod nodes;
 mod phrases;
 mod physics;
@@ -28,8 +31,10 @@ mod selection;
 mod selection_sets;
 mod statistics;
 mod tool_starters;
+mod tool_tab_order;
 mod view;
 mod viewport_options;
+mod workplane_match;
 
 /// scene.saveAs export formats (Operandi's own values: the map names no
 /// format strings).
@@ -54,6 +59,9 @@ const ITEM_TYPES: ArgType = ArgType::Choice(&[
     "light.portal",
     "light.spot",
     "replicator",
+    "generator.curve",
+    "generator.surface",
+    "operator.pushApart",
 ]);
 const CLEANUP_ARGS: &[Arg] = &[
     arg("floatingVertex", BOOL, N),
@@ -99,11 +107,14 @@ const SECTIONS: &[&[Entry]] = &[
     edges_vertices::COMMANDS,
     viewport_options::COMMANDS,
     items::COMMANDS,
+    instancer::COMMANDS,
     animation::COMMANDS,
     physics::COMMANDS,
     rigs::COMMANDS,
     graph_editor::COMMANDS,
     item_transforms::COMMANDS,
+    center_pivot::COMMANDS,
+    workplane_match::COMMANDS,
     nodes::COMMANDS,
     presets_layouts::COMMANDS,
     pies::COMMANDS,

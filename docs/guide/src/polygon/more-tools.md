@@ -15,3 +15,10 @@ Three more interactive polygon tools.
 
 - [Polygon tab](index.md)
 - [Selection modes](../selection/selection-modes.md)
+
+
+## Haul again from the current result
+
+With **Poly Haul** active, **Shift**-click in the viewport to keep the
+current result as its own undo step. Drag again to haul from that result.
+In **Extrude** mode, the next drag extrudes the caps from the previous haul.

@@ -701,6 +701,11 @@ impl PhysicsPoses {
     pub fn new(poses: std::collections::BTreeMap<u64, glam::DMat4>) -> Self {
         Self(std::sync::Arc::new(poses))
     }
+    /// Cache identity. Scene equality deliberately ignores these poses.
+    pub(crate) fn same_snapshot(&self, other: &Self) -> bool {
+        std::sync::Arc::ptr_eq(&self.0, &other.0) || (self.is_empty() && other.is_empty())
+    }
+
     pub fn get(&self, id: u64) -> Option<glam::DMat4> {
         self.0.get(&id).copied()
     }

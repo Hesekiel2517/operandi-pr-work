@@ -201,6 +201,7 @@ impl Operandi {
                     let response = self.component_button(ui, button);
                     self.variant_click(ui, button, &response);
                 }
+                self.item_frame_mode_buttons(ui);
             }
             ModeBarPart::Tags => self.tag_mode_controls(ui),
             ModeBarPart::ActionCenter => self.action_center_button(ui),

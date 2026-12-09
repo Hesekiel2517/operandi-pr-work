@@ -321,6 +321,41 @@ fn ik_goal_size(scene: &operandi_core::Scene, goal: u64) -> f64 {
         .unwrap_or(0.1)
 }
 
+/// The colour an item's viewport glyph draws in: the selection colour when
+/// selected, else Draw Options' wire colour (CP-D07), with IK goals by
+/// their side of X (IK-02), guides and controllers by theirs, and broken
+/// or weakened bonds shaded (#865).
+fn glyph_color(
+    scene: &operandi_core::Scene,
+    item: &operandi_core::Item,
+    selected: bool,
+    bond_shades: &std::cell::OnceCell<crate::physics_constraint_ui::BondShades>,
+) -> Color32 {
+    if selected {
+        return theme::viewport::selection();
+    }
+    let color =
+        crate::item_extras_ui::draw_options_color(item).unwrap_or_else(theme::viewport::locator);
+    if item.locator == Some(operandi_core::locator::LocatorKind::IkGoal) {
+        ik_goal_color(scene, item.id)
+    } else if matches!(
+        item.locator,
+        Some(
+            operandi_core::locator::LocatorKind::Guide
+                | operandi_core::locator::LocatorKind::Controller
+        )
+    ) {
+        crate::character_rig_ui::guide_color(scene, item.id)
+    } else if item.is_physics_constraint() {
+        bond_shades
+            .get()
+            .and_then(|b| b.color(item))
+            .unwrap_or(color)
+    } else {
+        color
+    }
+}
+
 /// IK-02 colours: +X green, −X red, on the centre line blue (the axis
 /// colours).
 fn ik_goal_color(scene: &operandi_core::Scene, goal: u64) -> Color32 {
@@ -726,6 +761,23 @@ fn paint_marks(
     }
 }
 
+/// Identical crosses can share ink. A mesh pile often has a common
+/// origin, so emitting every copy would draw thousands of the same lines.
+fn mesh_cross_points(marks: &[Mark]) -> Option<[[u64; 3]; 4]> {
+    let [
+        Mark::Axis([origin, x], _),
+        _,
+        Mark::Axis([_, y], _),
+        _,
+        Mark::Axis([_, z], _),
+        _,
+    ] = marks
+    else {
+        return None;
+    };
+    Some([origin, x, y, z].map(|p| p.to_array().map(f64::to_bits)))
+}
+
 /// One solid locator face on screen, lit, or `None` when it faces away
 /// (a closed shape's back) or isn't in front of the view. A plain
 /// triangle fan with no anti-aliased fringe (#490): egui feathers a
@@ -1124,6 +1176,32 @@ impl Operandi {
         );
     }
 
+    /// UIC-316: the mesh's origin can still be seen and picked with no
+    /// polygons. Use the same cross and visibility control as locators.
+    fn mesh_locator_marks(&self, item: &operandi_core::Item, r: Rect) -> Option<Vec<Mark>> {
+        let scene = &self.editor.scene;
+        if item
+            .usd_origin
+            .as_ref()
+            .is_some_and(|o| o.unloaded.is_some())
+            || !scene.drawn_in_viewport(item.id, self.display.settings.drawing.locators)
+        {
+            return None;
+        }
+        let world = scene.world_matrix(item.id).ok()?;
+        let at = world.w_axis.truncate();
+        let mpp = self.camera.metres_per_pixel(at, r)?;
+        // Reuse the Group Locator's screen width for the whole cross.
+        let half = mpp * defaults::GROUP_LOCATOR_GLYPH_POINTS * 0.5 * scene.item_draw_size;
+        let frame = glam::DMat4::from_cols(
+            world.x_axis.normalize_or_zero(),
+            world.y_axis.normalize_or_zero(),
+            world.z_axis.normalize_or_zero(),
+            world.w_axis,
+        );
+        Some(super::locator_shape_ui::axis_cross_marks(frame, half))
+    }
+
     /// The lines a camera, light or locator item draws in this view (`r`)
     /// as world-space marks, or `None` when it draws none here: not a
     /// glyph item, its Show option or Visible setting hides it, or the view
@@ -1145,6 +1223,9 @@ impl Operandi {
         let scene = &self.editor.scene;
         if !scene.shows(item) {
             return None;
+        }
+        if item.is_mesh() {
+            return self.mesh_locator_marks(item, r);
         }
         let drawing = &self.display.settings.drawing;
         let through = self.camera.through.then(|| self.through_camera()).flatten();
@@ -1289,6 +1370,7 @@ impl Operandi {
         // The rig is evaluated once, at the first controller drawn (ACS3 port).
         let posed = std::cell::OnceCell::new();
         let bond_shades = std::cell::OnceCell::new();
+        let mut mesh_crosses = operandi_core::fxhash::FxHashSet::default();
         for item in scene.items.iter().filter(|i| scene.shows(i)) {
             if item.texture_locator().is_some() {
                 self.draw_texture_locator(painter, &projector, item, &shown_locators);
@@ -1377,9 +1459,6 @@ impl Operandi {
                 }
                 continue;
             }
-            if item.camera.is_none() && item.light.is_none() && item.locator.is_none() {
-                continue;
-            }
             let selected = scene.selection.item == Some(item.id);
             // #865: a bond broken at this frame is gone unless selected.
             if !selected
@@ -1401,35 +1480,7 @@ impl Operandi {
                 let [r, g, b] = light.color.map(|v| (v.clamp(0.0, 1.0) * 255.0) as u8);
                 painter.circle_filled(c, 2.5, Color32::from_rgb(r, g, b));
             }
-            let color = if selected {
-                theme::viewport::selection()
-            } else {
-                // CP-D07: Draw Options' wire colour.
-                crate::item_extras_ui::draw_options_color(item)
-                    .unwrap_or_else(theme::viewport::locator)
-            };
-            // IK-02: a goal is coloured by its side of X.
-            let color =
-                if !selected && item.locator == Some(operandi_core::locator::LocatorKind::IkGoal) {
-                    ik_goal_color(scene, item.id)
-                } else if !selected
-                    && matches!(
-                        item.locator,
-                        Some(
-                            operandi_core::locator::LocatorKind::Guide
-                                | operandi_core::locator::LocatorKind::Controller
-                        )
-                    )
-                {
-                    crate::character_rig_ui::guide_color(scene, item.id)
-                } else if !selected && item.is_physics_constraint() {
-                    bond_shades
-                        .get()
-                        .and_then(|b: &crate::physics_constraint_ui::BondShades| b.color(item))
-                        .unwrap_or(color)
-                } else {
-                    color
-                };
+            let color = glyph_color(scene, item, selected, &bond_shades);
             let stroke = Stroke::new(if selected { 1.5f32 } else { 1.0 }, color);
             let look = MarkLook {
                 color,
@@ -1437,6 +1488,12 @@ impl Operandi {
                 selected,
                 forward: self.camera.basis().3,
             };
+            if item.is_mesh()
+                && let Some(points) = mesh_cross_points(&marks)
+                && !mesh_crosses.insert((points, color, selected))
+            {
+                continue;
+            }
             paint_marks(painter, &projector, marks, &look);
         }
     }
