@@ -19,11 +19,19 @@ use operandi_core::mesh_stack::{MeshOp, MeshStack, OpKind, OpStatus, evaluate_st
 use operandi_core::meshop_types::{FieldKind, OpDef, op_defs};
 use operandi_core::*;
 use std::sync::Arc;
-use std::time::Instant;
 
 /// The small grid's side in polygons; the dense one has twice the side,
 /// so four times the polygons.
 const SIDE: u32 = 40;
+/// The side in use: `OPERANDI_SCALING_SIDE=<n>` surveys a bigger pair of
+/// grids (n and 2n), where a loop that is still cheap at 6,400 polygons
+/// shows.
+fn side() -> u32 {
+    std::env::var("OPERANDI_SCALING_SIDE")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(SIDE)
+}
 /// Growth of a linear op when the input grows fourfold.
 const LINEAR: f64 = 4.;
 /// Growth above this fails: between n log n (about 4.7 here) and
@@ -113,9 +121,9 @@ fn timed(def: &Arc<dyn OpDef>, values: &serde_json::Value, side: u32, runs: usiz
     };
     let mut best = f64::INFINITY;
     for _ in 0..runs {
-        let t = Instant::now();
+        let t = work_ms();
         let out = evaluate_stack(&base, &stack);
-        best = best.min(t.elapsed().as_secs_f64() * 1e3);
+        best = best.min(work_ms() - t);
         match &out.statuses[0] {
             OpStatus::Failed(why) => return Err(why.clone()),
             OpStatus::Off => return Err("off".into()),
@@ -123,6 +131,38 @@ fn timed(def: &Arc<dyn OpDef>, values: &serde_json::Value, side: u32, runs: usiz
         }
     }
     Ok(best)
+}
+
+/// Milliseconds this thread has spent working (its CPU time), from an
+/// arbitrary start. Not the wall clock: with the whole suite running there
+/// are more busy threads than cores, a short run fits between
+/// interruptions and a long one does not, so the dense grid read x11 to
+/// x51 on the Mac for ops that are linear (2026-12-09). Time the thread
+/// spends set aside doesn't count here. Work an op hands to other threads
+/// doesn't either; the loops this guard is after run on this one.
+#[cfg(unix)]
+fn work_ms() -> f64 {
+    let mut now = libc::timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    // SAFETY: `now` is a valid, writable timespec for the call to fill,
+    // and CLOCK_THREAD_CPUTIME_ID is a clock id every supported Unix has.
+    let failed = unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut now) } != 0;
+    assert!(!failed, "this thread's CPU clock could not be read");
+    now.tv_sec as f64 * 1e3 + now.tv_nsec as f64 / 1e6
+}
+
+/// Elsewhere (Windows), the wall clock since the first call; the
+/// confirming rounds are the only defence against a busy machine there.
+#[cfg(not(unix))]
+fn work_ms() -> f64 {
+    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    START
+        .get_or_init(std::time::Instant::now)
+        .elapsed()
+        .as_secs_f64()
+        * 1e3
 }
 
 struct Measured {
@@ -150,8 +190,8 @@ impl Measured {
 /// Op type `def` at both sizes, or why it didn't run.
 fn measured(def: &Arc<dyn OpDef>, runs: usize) -> Result<Measured> {
     let values = working_values(def);
-    let small = timed(def, &values, SIDE, runs)?;
-    let dense = timed(def, &values, SIDE * 2, runs)?;
+    let small = timed(def, &values, side(), runs)?;
+    let dense = timed(def, &values, side() * 2, runs)?;
     Ok(Measured {
         id: def.id().into(),
         small,
@@ -214,9 +254,9 @@ fn no_op_grows_far_faster_than_its_input() {
                 "{}: {:.1} ms on {} polygons, {:.1} ms on {} (x{:.1}; linear is x{LINEAR})",
                 m.id,
                 m.small,
-                SIDE * SIDE,
+                side() * side(),
                 m.dense,
-                4 * SIDE * SIDE,
+                4 * side() * side(),
                 m.growth()
             )
         })
@@ -262,8 +302,8 @@ fn survey() {
     ran.sort_by(|a, b| b.growth().total_cmp(&a.growth()));
     println!(
         "SCALING: {} -> {} polygons; linear growth is x{LINEAR}",
-        SIDE * SIDE,
-        4 * SIDE * SIDE
+        side() * side(),
+        4 * side() * side()
     );
     for m in &ran {
         println!(

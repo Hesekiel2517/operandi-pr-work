@@ -67,6 +67,12 @@ spade = "2.15"
 # 3D painting's images (PNT stage 1); only with the `painting` feature.
 operandi-paint = { path = "../operandi-paint", optional = true }
 
+[target.'cfg(unix)'.dev-dependencies]
+# This thread's CPU time, for tests/meshop_scaling_guard.rs (a wall clock
+# misreads on a machine busy with the rest of the suite). Already in the
+# build through many crates, at this version.
+libc = "=0.2.191"
+
 [features]
 # 3D painting, stage 1 (PNT-01..39, PNT-300..309): paintable images in the
 # scene and the image commands. Off by default: release and tester builds

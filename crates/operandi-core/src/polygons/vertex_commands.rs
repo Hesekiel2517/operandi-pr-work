@@ -131,11 +131,14 @@ fn ordered(mesh: &Mesh, selected: &[u32], what: &str) -> Result<Vec<u32>> {
         return Err(format!("{what} needs consistent winding; use Align first"));
     }
     let mut out = Vec::new();
+    // Flags, not a walk of `out` for every point: every vertex command
+    // comes through here, and a whole-mesh selection made it quadratic.
+    let mut taken = vec![false; mesh.vertices.len()];
     for &v in selected {
-        if v as usize >= mesh.vertices.len() {
+        let Some(seen) = taken.get_mut(v as usize) else {
             return Err("A selected point no longer exists".into());
-        }
-        if !out.contains(&v) {
+        };
+        if !std::mem::replace(seen, true) {
             out.push(v);
         }
     }
