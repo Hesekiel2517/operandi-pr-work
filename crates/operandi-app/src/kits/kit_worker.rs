@@ -47,14 +47,25 @@ enum State {
 }
 
 impl Workers {
-    pub(crate) fn status(&self, id: &str) -> (bool, &str) {
+    /// The callback adapter owns submission and polling for this worker.
+    /// Kit Manager only checks the connection while no request is in flight.
+    pub(crate) fn running(&mut self, id: &str) -> Option<&mut Worker> {
+        match &mut self.kits.get_mut(id)?.state {
+            State::Running(worker) => Some(worker),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn status(&mut self, id: &str) -> (bool, &str) {
+        if self.running(id).is_some() {
+            return (true, "Worker on");
+        }
         match self.kits.get(id).map(|kit| &kit.state) {
-            Some(State::Running(_)) => (true, "Worker on"),
             Some(State::Starting(_) | State::Loading(_) | State::Probing(_)) => {
                 (true, "Starting worker…")
             }
             Some(State::Failed(reason)) => (false, reason),
-            None => (false, "Worker off"),
+            _ => (false, "Worker off"),
         }
     }
 
@@ -115,7 +126,7 @@ impl Workers {
                     Err(error) => Some(State::Failed(error.to_string())),
                 },
                 State::Running(worker) => worker
-                    .poll(None)
+                    .poll_idle()
                     .err()
                     .map(|error| State::Failed(error.to_string())),
                 State::Failed(_) => None,

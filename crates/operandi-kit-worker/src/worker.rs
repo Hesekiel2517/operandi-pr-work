@@ -195,6 +195,14 @@ impl Worker {
         Ok(())
     }
 
+    /// Monitor an idle connection without consuming a callback owner's reply.
+    pub fn poll_idle(&mut self) -> Result<(), WorkerError> {
+        if self.starting.is_none() && self.pending.is_none() {
+            self.poll(None)?;
+        }
+        Ok(())
+    }
+
     /// Only the caller knows which snapshot is still current. Pass a current
     /// basis to accept a reply, or None when its document no longer exists.
     pub fn poll(&mut self, current: Option<SnapshotBasis>) -> Result<Option<Event>, WorkerError> {

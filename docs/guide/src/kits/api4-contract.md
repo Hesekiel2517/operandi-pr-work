@@ -81,6 +81,8 @@ Use `operandi_kit_worker::Worker` from Rust. Set the request stamp from
 `Worker::generation()` and an increasing sequence. Submit one request at a
 time and poll with the current snapshot basis. On timeout or protocol
 failure the worker revokes leases and stops. Start a new worker to retry.
+In the app, `Workers::running(id)` gives an adapter the enabled worker.
+The adapter polls its own requests with the current document basis.
 
 Use `Worker::pages()` and `submit_bulk` to send a byte range in one call.
 The worker copies bytes across the pipe with a separate length prefix.

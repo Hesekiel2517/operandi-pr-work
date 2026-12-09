@@ -319,10 +319,8 @@ fn validate_entries(files: &[Entry]) -> Result<()> {
         {
             return Err(format!("File blocks a worker package directory: {path}"));
         }
-        if path.ends_with(".whl") || path.ends_with(".pth") {
-            return Err(format!(
-                "{path}: wheel and path-hook installation is unavailable"
-            ));
+        if path.ends_with(".pth") {
+            return Err(format!("{path}: Python path hooks are unavailable"));
         }
     }
     Ok(())

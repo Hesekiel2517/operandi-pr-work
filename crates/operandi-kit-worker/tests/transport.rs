@@ -185,6 +185,7 @@ fn kit_worker_transfers_bulk_bytes_and_revokes_the_lease_after_stop() {
         .submit_bulk(request.clone(), Some(range), WAIT)
         .unwrap();
     worker.pages().release(page);
+    worker.poll_idle().unwrap();
     let Event::BulkReply(reply, result) = wait(&mut worker, Some(request.basis)).unwrap() else {
         panic!("expected a bulk reply");
     };
