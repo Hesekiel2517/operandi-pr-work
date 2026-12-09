@@ -1,11 +1,10 @@
 # operandi-alembic
 
 Safe Rust over a small C shim (`shim/`) to the vendored Alembic library
-(`vendor/`, BSD-3-Clause). Reads the transform hierarchy (each node's
-matrix relative to its parent) and every polygon and subdivision mesh at
-its first sample, each mesh in its own space under its node; writes
-transform nodes and polygon meshes. Ogawa archives only (HDF5 is not
-built in).
+(`vendor/`, BSD-3-Clause). Reads each node's matrix and whether it
+inherits its parent's transform. Reads each polygon and subdivision mesh
+at its first sample in its own space. Writes transform nodes and polygon
+meshes. Ogawa archives only (HDF5 is not built in).
 
 - API: `read(path) -> Archive { nodes, meshes }` and
   `write(path, nodes, meshes)` in `src/lib.rs`. Matrices are Alembic's

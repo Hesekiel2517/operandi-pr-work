@@ -86,6 +86,7 @@ pub(crate) fn is_tweak_command(cmd: &Command) -> bool {
             | Command::ResetToolAttributes
             // HM-02: taking up the last drag joins the Shift-drag's tweak.
             | Command::ContinueTransformStep
+            | Command::BeginPointCopyDrag
             | Command::ConfigureBevel(_)
             | Command::ConfigureChamfer(_)
             | Command::ConfigureSmoothShift(_)

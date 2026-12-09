@@ -244,6 +244,8 @@ impl Key {
             overlay,
             overlay_look,
             dots,
+            replica_boxes,
+            instances,
             seams,
             key_light,
             shadows,
@@ -286,6 +288,16 @@ impl Key {
             self.word(*generation);
             self.matrix(matrix);
             self.0.write_u32(*first_selected);
+        }
+        self.count(replica_boxes.len());
+        for (id, generation, _strokes) in replica_boxes {
+            self.word(*id);
+            self.word(*generation);
+        }
+        self.count(instances.len());
+        for list in instances {
+            self.word(list.id);
+            self.word(list.key);
         }
         self.count(seams.len());
         for (id, generation, _strokes, matrix) in seams {
@@ -350,6 +362,8 @@ mod tests {
             overlay: ItemGeometry::default(),
             overlay_look: crate::gpu::LookGroup::Active,
             dots: Vec::new(),
+            replica_boxes: Vec::new(),
+            instances: Vec::new(),
             seams: Vec::new(),
             key_light: KeyLight::default(),
             shadows: false,

@@ -420,7 +420,11 @@ fn driven_zones(
 fn variation_value(v: &crate::vertex_map_texture::Variation, color: bool) -> (Expr, Expr) {
     let input = match crate::vertex_map_texture::variation_attribute(v.source) {
         Some(name) => Expr::channel(attribute(name.into(), false), 0),
-        // Particles: r = 0 until Operandi has them.
+        // Particle: each Instancer copy's own random number (RP2-Q12).
+        None if v.source == crate::vertex_map_texture::VariationSource::Particle => {
+            Expr::Geometry(GeometryInput::ObjectRandom)
+        }
+        // Texture Particle: r = 0 (Operandi has no texture particles).
         None => Expr::scalar(0.),
     };
     curve_value(input, &v.value, &v.color, color)

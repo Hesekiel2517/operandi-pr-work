@@ -25,6 +25,8 @@ pub const FIRST_IMAGE: u32 = FIRST_SAMPLER + SAMPLERS.len() as u32;
 /// far side tint, far side light, near side tint, near side light).
 pub struct FillSet {
     pub fill: wgpu::RenderPipeline,
+    /// `fill` for Instancer copies drawn by instancing (instance_draw.rs).
+    pub fill_inst: wgpu::RenderPipeline,
     pub glass: [wgpu::RenderPipeline; crate::gpu::GLASS_PASSES],
 }
 

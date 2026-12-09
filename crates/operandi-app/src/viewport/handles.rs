@@ -1132,6 +1132,7 @@ impl Operandi {
         let symmetry = self.editor.active_symmetry();
         let pick = operandi_core::handle_pick(l.tool);
         self.vertex_frame_memo
+            .frame
             .get_with(&l.base, (symmetry, pick), || {
                 operandi_core::vertex_handle_frame(&l.base, symmetry, pick)
             })

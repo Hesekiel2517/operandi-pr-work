@@ -15,12 +15,14 @@ use glam::{DMat4, DVec3};
 use operandi_alembic::{Mesh as AbcMesh, Node};
 use operandi_core::interchange::{self, IoOptions};
 use operandi_core::*;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 fn node(name: &str, parent: Option<usize>, at: DVec3) -> Node {
     Node {
         name: name.into(),
         parent,
         matrix: DMat4::from_translation(at).to_cols_array(),
+        inherits: true,
     }
 }
 
@@ -80,6 +82,181 @@ fn parent_name(scene: &Scene, name: &str) -> Option<String> {
     Some(scene.items.iter().find(|i| i.id == parent)?.name.clone())
 }
 
+fn read_archive(
+    name: &str,
+    nodes: &[Node],
+    meshes: &[AbcMesh],
+    steps: interchange::Steps<'_>,
+) -> Result<interchange::Imported> {
+    let path = std::env::temp_dir().join(format!("operandi-abc-{}-{name}.abc", std::process::id()));
+    operandi_alembic::write(&path, nodes, meshes).unwrap();
+    let imported = interchange::import_watched(&path, &Default::default(), steps);
+    std::fs::remove_file(path).unwrap();
+    imported
+}
+
+fn import_archive(name: &str, nodes: &[Node], meshes: &[AbcMesh]) -> interchange::Imported {
+    read_archive(name, nodes, meshes, interchange::Steps::none()).unwrap()
+}
+
+#[test]
+fn cancel_during_a_locator_only_import_stops_before_scene_validation() {
+    #[derive(Default)]
+    struct Watch {
+        building: AtomicBool,
+        polls: AtomicUsize,
+    }
+    impl interchange::Progress for Watch {
+        fn report(&self, _: f32, text: &str) {
+            if text == "Building the meshes" {
+                self.building.store(true, Ordering::Relaxed);
+            }
+            assert_ne!(text, "Checking the scene");
+        }
+
+        fn canceled(&self) -> bool {
+            self.building.load(Ordering::Relaxed) && self.polls.fetch_add(1, Ordering::Relaxed) >= 1
+        }
+    }
+    let watch = Watch::default();
+    let nodes = [
+        node("Root", None, DVec3::ZERO),
+        node("Marker", Some(0), DVec3::ZERO),
+    ];
+    let error = read_archive("cancel", &nodes, &[], interchange::Steps::new(&watch))
+        .expect_err("the import was canceled");
+    assert_eq!(error, interchange::CANCELED);
+}
+
+#[test]
+fn a_non_finite_node_transform_reports_an_import_error() {
+    let mut invalid = node("Invalid", None, DVec3::ZERO);
+    invalid.matrix[0] = f64::NAN;
+    let error = read_archive("nonfinite", &[invalid], &[], interchange::Steps::none())
+        .expect_err("an invalid transform must fail");
+    assert!(error.contains("non-finite transform"), "{error}");
+}
+
+#[test]
+fn a_non_inheriting_node_keeps_its_world_placement_under_a_singular_parent() {
+    let mut parent = node("Parent", None, DVec3::ZERO);
+    parent.matrix = (DMat4::from_translation(DVec3::X * 2.)
+        * DMat4::from_scale(DVec3::new(0., 1., 1.)))
+    .to_cols_array();
+    let mut independent = node("Independent", Some(0), DVec3::X * 4.);
+    independent.inherits = false;
+    let child = node("Child", Some(1), DVec3::Y);
+    let mut imported = import_archive(
+        "non-inheriting",
+        &[parent, independent, child],
+        &[triangle("Shape", Some(2), DVec3::ZERO)],
+    );
+    let scene = &mut imported.scene;
+    assert_eq!(parent_name(scene, "Independent"), None);
+    assert_eq!(parent_name(scene, "Child").as_deref(), Some("Independent"));
+    let id = item(scene, "Child").id;
+    let expected = DVec3::new(4., 1., 0.);
+    assert_eq!(scene.world_matrix(id).unwrap().w_axis.truncate(), expected);
+    let former_parent = item(scene, "Parent").id;
+    scene.item_mut(former_parent).unwrap().transform.translation = DVec3::ZERO;
+    assert_eq!(scene.world_matrix(id).unwrap().w_axis.truncate(), expected);
+    assert!(
+        imported
+            .notes
+            .iter()
+            .any(|note| note.contains("ignore their parent"))
+    );
+}
+
+#[test]
+fn flattening_keeps_the_surviving_axes_and_valid_small_scales() {
+    let rotation = DMat4::from_rotation_y(0.8) * DMat4::from_rotation_z(0.4);
+    let mut nodes = Vec::new();
+    for (name, scale) in [
+        ("Flat X", DVec3::new(0., 2., 3.)),
+        ("Flat Y", DVec3::new(1., 0., 3.)),
+        ("Flat Z", DVec3::new(1., 2., 0.)),
+        ("One Axis", DVec3::new(0., 0., 3.)),
+        ("No Axes", DVec3::ZERO),
+        ("Thin", DVec3::new(1., 1e-7, 1.)),
+    ] {
+        let mut node = node(name, None, DVec3::ZERO);
+        node.matrix = (rotation * DMat4::from_scale(scale)).to_cols_array();
+        nodes.push(node);
+    }
+    let imported = import_archive("flattening", &nodes, &[]);
+    for node in nodes {
+        let item = item(&imported.scene, &node.name);
+        let original = DMat4::from_cols_array(&node.matrix);
+        for axis in [DVec3::X, DVec3::Y, DVec3::Z] {
+            let expected = original.transform_vector3(axis);
+            let actual = item.transform.matrix().transform_vector3(axis);
+            if expected == DVec3::ZERO {
+                assert!((actual.length() - 1e-6).abs() < 1e-12, "{}", node.name);
+            } else {
+                assert!(actual.abs_diff_eq(expected, 1e-10), "{}", node.name);
+            }
+        }
+    }
+    assert_eq!(
+        imported
+            .notes
+            .iter()
+            .filter(|n| n.contains("flattened an axis"))
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn an_authored_shear_keeps_mesh_points_in_place_through_native_save() {
+    let mut parent = node("Leaning", None, DVec3::ZERO);
+    let matrix = DMat4::from_cols(
+        DVec3::X.extend(0.),
+        DVec3::new(0.5, 1., 0.).extend(0.),
+        DVec3::new(0., 0.25, 1.).extend(0.),
+        DVec3::Y.extend(1.),
+    );
+    parent.matrix = matrix.to_cols_array();
+    let child = node("Part", Some(0), DVec3::Y);
+    let imported = import_archive(
+        "shear",
+        &[parent, child],
+        &[triangle("Shape", Some(1), DVec3::ZERO)],
+    );
+    let path =
+        std::env::temp_dir().join(format!("operandi-abc-{}-shear.opscene", std::process::id()));
+    persistence::save(&path, &imported.scene).unwrap();
+    let scene = persistence::load(&path).unwrap();
+    std::fs::remove_file(path).unwrap();
+    let part = item(&scene, "Part");
+    let world = scene.world_matrix(part.id).unwrap();
+    for &point in &part.mesh.vertices {
+        assert!(
+            world
+                .transform_point3(point)
+                .abs_diff_eq(matrix.transform_point3(point + DVec3::Y), 1e-10,)
+        );
+    }
+}
+
+#[test]
+fn an_authored_small_rotation_still_places_large_points_correctly() {
+    let mut turned = node("Turned", None, DVec3::ZERO);
+    let rotation = DMat4::from_rotation_y(1e-8);
+    turned.matrix = rotation.to_cols_array();
+    let imported = import_archive("small-rotation", &[turned], &[]);
+    let id = item(&imported.scene, "Turned").id;
+    let point = DVec3::X * 1e7;
+    let expected = rotation.transform_point3(point);
+    let actual = imported
+        .scene
+        .world_matrix(id)
+        .unwrap()
+        .transform_point3(point);
+    assert!(actual.abs_diff_eq(expected, 1e-9), "{actual} vs {expected}");
+}
+
 #[test]
 fn the_node_tree_comes_in_with_nulls_as_group_locators() {
     let scene = import("tree.abc", IoOptions::default());
@@ -113,6 +290,12 @@ fn the_node_tree_comes_in_with_nulls_as_group_locators() {
         "the shape is merged into its node"
     );
     assert_eq!(scene.items.len(), 8);
+}
+
+#[test]
+fn opening_selects_the_first_mesh_in_archive_order() {
+    let scene = import("open-order.abc", IoOptions::default());
+    assert_eq!(scene.selected_items(), [item(&scene, "Door").id]);
 }
 
 #[test]
@@ -168,6 +351,7 @@ fn importing_the_tree_is_one_undo_step_and_survives_save_and_reopen() {
     let scene = import("undo.abc", IoOptions::default());
     let mut editor = Editor::default();
     let before = editor.scene.items.clone();
+    let selection = editor.scene.selection.clone();
     editor
         .dispatch(Command::ImportScene {
             scene: Box::new(scene),
@@ -175,6 +359,11 @@ fn importing_the_tree_is_one_undo_step_and_survives_save_and_reopen() {
         .unwrap();
     let after = editor.scene.items.clone();
     assert!(after.len() > before.len());
+    assert_eq!(editor.scene.selection, selection);
+    assert_eq!(
+        parent_name(&editor.scene, "Door").as_deref(),
+        Some("Door_grp")
+    );
     editor.dispatch(Command::Undo).unwrap();
     assert_eq!(editor.scene.items, before);
     editor.dispatch(Command::Redo).unwrap();

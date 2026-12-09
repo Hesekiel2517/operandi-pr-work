@@ -309,3 +309,10 @@ and End inside the cube so there are points beyond both ends of the ramp.
 On the falloff's Properties tab choose **Symmetric > Start**. The push
 rises again past End. Choose **End** and it fades again before Start.
 Undo, redo and reopen the saved scene to check the same shape.
+
+## Selection Group properties
+
+- Put Select by Pattern inside a Selection Group under Polygon Bevel.
+  Click Select by Pattern. The child and group are both highlighted.
+  Under Group Row, change Blend Mode and Convert From. Each field keeps
+  its chosen value when you leave and return to the tab.

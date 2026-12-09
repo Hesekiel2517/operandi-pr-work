@@ -175,36 +175,22 @@ void emit(Reader &reader, const std::string &name, int64_t node, P3fArraySampleP
     reader.on_mesh(reader.context, &mesh);
 }
 
-// A transform node's matrix relative to its parent node. One that doesn't
-// inherit holds its world matrix; it is taken back to the parent's space
-// (a collapsed parent keeps the world matrix as it is).
-M44d local_matrix(const XformSample &sample, const M44d &parent_world) {
-    if (sample.getInheritsXforms()) return sample.getMatrix();
-    try {
-        return sample.getMatrix() * parent_world.inverse(true);
-    } catch (const std::invalid_argument &) {
-        return sample.getMatrix();
-    }
-}
-
-// `node`: the nearest transform node above `object` (-1: none), whose
-// world matrix is `world`.
-void walk(Reader &reader, const IObject &object, int64_t node, const M44d &world) {
+// `node`: the nearest transform node above `object` (-1: none).
+void walk(Reader &reader, const IObject &object, int64_t node) {
     int64_t holder = node;
-    M44d below = world;
     const MetaData &meta = object.getMetaData();
     if (IXform::matches(meta)) {
         IXform xform(object, kWrapExisting);
         XformSample sample;
         xform.getSchema().get(sample, ISampleSelector());
-        const M44d local = local_matrix(sample, world);
-        below = local * world;
+        const M44d matrix = sample.getMatrix();
         OaNode out;
         const std::string name = object.getName();
         out.name = name.c_str();
         out.parent = node;
+        out.inherits = sample.getInheritsXforms();
         for (int r = 0; r < 4; ++r)
-            for (int c = 0; c < 4; ++c) out.matrix[4 * r + c] = local[r][c];
+            for (int c = 0; c < 4; ++c) out.matrix[4 * r + c] = matrix[r][c];
         holder = reader.nodes++;
         reader.on_node(reader.context, &out);
     } else if (IPolyMesh::matches(meta)) {
@@ -238,7 +224,7 @@ void walk(Reader &reader, const IObject &object, int64_t node, const M44d &world
              sample.getFaceIndices(), std::move(uvs), {});
     }
     for (size_t i = 0; i < object.getNumChildren(); ++i)
-        walk(reader, object.getChild(i), holder, below);
+        walk(reader, object.getChild(i), holder);
 }
 
 } // namespace
@@ -252,9 +238,7 @@ extern "C" int oa_read(const char *path, void *context, OaNodeFn on_node, OaMesh
             return 1;
         }
         Reader reader{context, on_node, on_mesh};
-        M44d identity;
-        identity.makeIdentity();
-        walk(reader, archive.getTop(), -1, identity);
+        walk(reader, archive.getTop(), -1);
         return 0;
     } catch (const std::exception &e) {
         set_error(error, error_len, e.what());
@@ -283,6 +267,7 @@ extern "C" int oa_write(const char *path, const OaNode *nodes, size_t node_count
                 for (int c = 0; c < 4; ++c) matrix[r][c] = node.matrix[4 * r + c];
             XformSample sample;
             sample.setMatrix(matrix);
+            sample.setInheritsXforms(node.inherits != 0);
             xforms.back().getSchema().set(sample);
         }
         for (size_t m = 0; m < count; ++m) {

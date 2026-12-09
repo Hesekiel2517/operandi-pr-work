@@ -180,3 +180,70 @@ fn stack_helpers_list_a_group_and_its_rows() {
     a.stack_helper_click(crate::items_tree::ItemKey::Helper(s, op.item, held));
     assert_eq!(a.mesh_stack_toggled.group_row, Some((group, 0)));
 }
+
+#[test]
+fn bug_898_picked_nested_selection_highlights_its_row_and_groups() {
+    use crate::tree_list::Selected;
+    let (mut a, _ctx, op, outer) = grouped();
+    add_in(&mut a, op, outer, &format!("new:{GROUP_LABEL}"));
+    let inner = group_items(&a, outer)[0];
+    add_in(&mut a, op, inner, "new:Select by Pattern");
+    event(
+        &mut a,
+        TreeEvent::Click {
+            key: OpKey::GroupSel(op.item, op.op, inner, 0),
+            how: crate::tree_list::ClickHow::Only,
+        },
+    );
+    let stack = a
+        .editor
+        .scene
+        .item(op.item)
+        .unwrap()
+        .mesh_stack
+        .as_ref()
+        .unwrap();
+    let mut rows = Vec::new();
+    a.selection_slot_rows(op.item, &stack.ops[0], &mut rows);
+    let row = |key| rows.iter().find(|r| r.key == key).unwrap();
+    assert_eq!(
+        row(OpKey::GroupSel(op.item, op.op, inner, 0)).selected,
+        Selected::Primary
+    );
+    for key in [
+        OpKey::GroupSel(op.item, op.op, outer, 0),
+        OpKey::Sel(op.item, op.op, 0),
+    ] {
+        assert!(row(key).ancestor_highlight);
+        assert_eq!(
+            row(key).selected,
+            Selected::No,
+            "group stays out of child drags"
+        );
+    }
+}
+
+#[test]
+fn bug_898_group_row_dropdowns_edit_the_child_link() {
+    use operandi_core::meshop_selection::Blend;
+    use operandi_core::meshop_types::SelElement;
+    let (mut a, ctx, op, group) = grouped();
+    add_in(&mut a, op, group, "new:Select by Pattern");
+    // Keep both the parent properties and the Group Row inside the panel.
+    let size = vec2(SIZE.x, 1200.);
+    for _ in 0..3 {
+        draw(&mut a, &ctx, size, vec![]);
+    }
+    for (field, choice) in [("Blend Mode", "Subtract"), ("Convert From", "Edges")] {
+        crate::ui_inventory::take_rects();
+        draw(&mut a, &ctx, size, vec![]);
+        let at = crate::ui_inventory::take_rects()[field].center();
+        crate::tests::choose_popup(&mut a, &ctx, size, at, choice);
+    }
+    let SelKind::Group { rows, .. } = &a.editor.scene.selection_items.get(group).unwrap().kind
+    else {
+        panic!("expected a group");
+    };
+    assert_eq!(rows[0].blend, Blend::Subtract, "{}", a.status);
+    assert_eq!(rows[0].convert, Some(SelElement::Edge), "{}", a.status);
+}

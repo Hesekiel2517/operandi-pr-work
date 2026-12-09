@@ -85,7 +85,7 @@ pub const MIXES: [(Mix, &str); 13] = [
     (Mix::SoftLight, "soft_light"),
 ];
 
-const GEOMETRY: [(GeometryInput, &str); 7] = [
+const GEOMETRY: [(GeometryInput, &str); 8] = [
     (GeometryInput::Incidence, "incidence"),
     (GeometryInput::Slope, "slope"),
     (GeometryInput::CameraDistance, "camera_distance"),
@@ -93,6 +93,7 @@ const GEOMETRY: [(GeometryInput, &str); 7] = [
     (GeometryInput::ScreenX, "screen_x"),
     (GeometryInput::ScreenY, "screen_y"),
     (GeometryInput::ScreenR, "screen_r"),
+    (GeometryInput::ObjectRandom, "object_random"),
 ];
 
 const TOWARD: [(AoToward, &str); 4] = [

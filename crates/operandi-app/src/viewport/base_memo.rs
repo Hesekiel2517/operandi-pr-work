@@ -17,6 +17,13 @@ pub(crate) type SymmetryMemo<T> = BaseMemo<(HandleMemoKey, T)>;
 
 pub(crate) type HandleMemoKey = (operandi_core::Symmetry, operandi_core::HandlePick);
 
+#[derive(Default)]
+pub(crate) struct VertexDragMemo {
+    pub(super) frame: SymmetryMemo<Option<(DVec3, DVec3, DVec3, f64)>>,
+    /// DT-23: the connected point's rays, resolved on press.
+    pub(super) edge_move_rays: Vec<DVec3>,
+}
+
 pub(super) struct BaseKey {
     mesh: Option<operandi_core::Shared<operandi_core::Mesh>>,
     world: Option<glam::DMat4>,

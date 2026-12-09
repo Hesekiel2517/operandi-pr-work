@@ -31,6 +31,10 @@ pub(super) const COMMANDS: &[Entry] = &[
         .modo("select.loop next").undo(),
     action("Previous Loop", Selection, "Selects the previous loop.")
         .modo("select.loop prev").undo(),
+    action("Add Next Loop", Selection, "Grows the loop band on the Next side, or takes back the Previous side's outermost loop first.")
+        .modo("select.loop next additive:true").undo(),
+    action("Add Previous Loop", Selection, "Grows the loop band on the Previous side, or takes back the Next side's outermost loop first.")
+        .modo("select.loop prev additive:true").undo(),
     script("select.shortestPath", Selection, "Adds the shortest path between the first and last selected elements.")
         .spelled("Shortest Path").undo(),
     action("Shortest Path Mode", Selection, "Toggles Shortest Path Mode: Shift+click adds the element and the path to it.")
@@ -96,6 +100,10 @@ pub(super) const COMMANDS: &[Entry] = &[
     script("select.contract", Selection, "Shrinks the selection.")
         .spelled("Shrink").undo(),
     script("select.loop", Selection, "Selects loops.")
+        .args(&[
+            opt("direction", ArgType::Choice(&["next", "prev"]), N, None),
+            opt("additive", ArgType::Bool, N, Some("false")),
+        ])
         .spelled("Loop").undo(),
     script("select.ring", Selection, "Selects rings.")
         .spelled("Ring").undo(),

@@ -101,28 +101,45 @@ impl Operandi {
         self.publish_handle_params(Tool::Move, params);
     }
 
-    /// The world direction (unit) of the lead point's edge that goes the
-    /// drag's way on screen (DT-23); else the edge seen end-on, else the
-    /// first edge (provisional, DT-Q3). The lead point is the last one
-    /// selected.
-    fn vertex_edge_direction(&self, drag: Vec2) -> Option<DVec3> {
+    /// DT-23 / #799: the last selected point with an edge supplies the
+    /// world-space rays. Cache them at press so mixed selections need
+    /// only one search for a connected point.
+    pub(super) fn capture_vertex_edge_rays(&mut self) {
         let scene = self
             .editor
             .session
             .live
             .as_ref()
             .map_or(&self.editor.scene, |l| &l.base);
-        let item = scene.active()?;
-        let world = scene.world_matrix(item.id).ok()?;
-        let lead = *scene.selection.vertices.last()?;
-        let mesh = &item.mesh;
-        let at = world.transform_point3(*mesh.vertices.get(lead as usize)?);
-        let rays: Vec<DVec3> = point_neighbours(mesh, lead)
+        self.vertex_frame_memo.edge_move_rays = scene
+            .active_meshes()
             .into_iter()
-            .filter_map(|n| mesh.vertices.get(n as usize))
-            .map(|&q| (world.transform_point3(q) - at).normalize_or_zero())
-            .filter(|ray| *ray != DVec3::ZERO)
-            .collect();
+            .find_map(|id| {
+                let mesh = &scene.item(id)?.mesh;
+                let world = scene.world_matrix(id).ok()?;
+                scene
+                    .selection
+                    .vertices_of(id)
+                    .iter()
+                    .rev()
+                    .find_map(|&lead| {
+                        let at = world.transform_point3(*mesh.vertices.get(lead as usize)?);
+                        let rays: Vec<_> = point_neighbours(mesh, lead)
+                            .into_iter()
+                            .filter_map(|n| mesh.vertices.get(n as usize))
+                            .map(|&q| (world.transform_point3(q) - at).normalize_or_zero())
+                            .filter(|ray| *ray != DVec3::ZERO)
+                            .collect();
+                        (!rays.is_empty()).then_some(rays)
+                    })
+            })
+            .unwrap_or_default();
+    }
+
+    /// Prefer the visible ray closest to the drag, then an end-on ray,
+    /// then the first ray (DT-Q3).
+    fn vertex_edge_direction(&self, drag: Vec2) -> Option<DVec3> {
+        let rays = &self.vertex_frame_memo.edge_move_rays;
         let (_, right, up, _) = self.camera.basis();
         let screen = |ray: DVec3| glam::DVec2::new(ray.dot(right), -ray.dot(up));
         let drag = glam::DVec2::new(drag.x as f64, drag.y as f64).normalize_or_zero();

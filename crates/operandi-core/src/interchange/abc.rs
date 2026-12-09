@@ -10,6 +10,7 @@
 //!   node, with the mesh's points in its own space;
 //! - any other transform node becomes a Group Locator, its meshes mesh
 //!   items under it;
+//! - transforms that ignore their parent become top-level items;
 //! - only the top items turn to the scene's up axis.
 //!
 //! Each mesh is read at its first sample, the `uv` parameter as Texture and
@@ -18,17 +19,16 @@
 //! UVs. Ogawa archives only; Alembic has no unit, so numbers are metres, Y
 //! up. Animation, curves, points, cameras, face sets and materials are not
 //! read or written.
-use super::gltf_scene::transform;
 use super::import_steps::{BUILDING_MESHES, CANCELED, CHECKING, Steps};
 use super::{RawFace, RawMesh, WorldMesh, add_mesh_item, built_mesh, checked_scene};
-use crate::{Result, Scene};
-use glam::{DMat3, DMat4, DVec2, DVec3};
+use crate::{Result, Scene, Transform, item_shear};
+use glam::{DMat3, DMat4, DQuat, DVec2, DVec3};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-/// The scale an item keeps on an axis the file's transform flattens to
-/// (almost) nothing: well above the 1e-8 `Scene::validate` refuses, and
-/// still flat to the eye at any size Operandi works in.
+/// The minimum scale allowed by `Scene::validate` is exclusive.
+const MIN_ITEM_SCALE: f64 = 1e-8;
+/// The scale to use on a flattened axis, above the scene's minimum.
 const FLATTENED_SCALE: f64 = 1e-6;
 
 /// The archive at `path` as a new scene; `turn` takes the file's axes to
@@ -61,7 +61,7 @@ pub(super) fn import(
     notes.extend(std::mem::take(&mut builder.notes));
     checked_scene(
         builder.scene,
-        builder.first,
+        builder.first.map(|(_, id)| id),
         notes,
         builder.untriangulated,
         steps,
@@ -72,11 +72,11 @@ pub(super) fn import(
 struct Builder<'a> {
     scene: Scene,
     turn: DMat4,
-    /// Notes, each once (the shear note would repeat per node).
+    /// Report a transform limitation once even if many nodes share it.
     notes: BTreeSet<String>,
     untriangulated: usize,
-    /// The first mesh item, selected at the end.
-    first: Option<u64>,
+    /// Archive index and item ID of the first surviving mesh, selected on Open.
+    first: Option<(usize, u64)>,
     /// Polygons in the file, and built so far, for the progress bar.
     total: usize,
     built: usize,
@@ -87,22 +87,31 @@ impl Builder<'_> {
     fn build(&mut self, archive: operandi_alembic::Archive, stem: &str) -> Result<()> {
         let operandi_alembic::Archive { nodes, meshes } = archive;
         // Each node's meshes, and how many nodes each node holds.
-        let mut held: BTreeMap<Option<usize>, Vec<operandi_alembic::Mesh>> = BTreeMap::new();
-        for mesh in meshes {
-            held.entry(mesh.node).or_default().push(mesh);
+        let mut held: BTreeMap<_, Vec<_>> = BTreeMap::new();
+        for (index, mesh) in meshes.into_iter().enumerate() {
+            held.entry(mesh.node).or_default().push((index, mesh));
         }
         let mut child_nodes = vec![0usize; nodes.len()];
         for node in &nodes {
-            if let Some(p) = node.parent {
-                child_nodes[p] += 1;
+            if let Some(parent) = node.parent.filter(|_| node.inherits) {
+                child_nodes[parent] += 1;
             }
         }
-        for mesh in held.remove(&None).unwrap_or_default() {
-            self.mesh_item(mesh, None, stem, self.turn)?;
+        for (index, mesh) in held.remove(&None).unwrap_or_default() {
+            self.mesh_item(index, mesh, None, stem, self.turn)?;
         }
         let mut ids: Vec<u64> = Vec::with_capacity(nodes.len());
         for (i, node) in nodes.into_iter().enumerate() {
-            let parent = match node.parent {
+            if self.steps.canceled() {
+                return Err(CANCELED.into());
+            }
+            if node.parent.is_some() && !node.inherits {
+                self.notes.insert(
+                    "Alembic transforms that ignore their parent were imported at the top level"
+                        .into(),
+                );
+            }
+            let parent = match node.parent.filter(|_| node.inherits) {
                 Some(p) => Some(
                     *ids.get(p)
                         .ok_or("Alembic: a node comes before its parent")?,
@@ -117,25 +126,25 @@ impl Builder<'_> {
             };
             let mut mine = held.remove(&Some(i)).unwrap_or_default();
             // `part` → `part_Shape`: the node and its one mesh are one item.
-            let merged = if child_nodes[i] == 0 && mine.len() == 1 {
-                let mut mesh = mine.pop().expect("one mesh");
+            let merged = if child_nodes[i] == 0
+                && mine.len() == 1
+                && let Some((index, mut mesh)) = mine.pop()
+            {
                 mesh.name.clone_from(&node.name);
-                self.mesh_item(mesh, parent, stem, matrix)?
+                self.mesh_item(index, mesh, parent, stem, matrix)?
             } else {
                 None
             };
             let id = match merged {
                 Some(id) => id,
                 None => {
-                    let id = self
-                        .scene
-                        .add_group_locator_named(Some(node.name.clone()))?;
-                    self.place(id, parent, matrix);
+                    let id = self.scene.add_group_locator_named(Some(node.name))?;
+                    self.place(id, parent, matrix)?;
                     id
                 }
             };
-            for mesh in mine {
-                self.mesh_item(mesh, Some(id), stem, DMat4::IDENTITY)?;
+            for (index, mesh) in mine {
+                self.mesh_item(index, mesh, Some(id), stem, DMat4::IDENTITY)?;
             }
             ids.push(id);
         }
@@ -147,6 +156,7 @@ impl Builder<'_> {
     /// polygons to keep.
     fn mesh_item(
         &mut self,
+        index: usize,
         mesh: operandi_alembic::Mesh,
         parent: Option<u64>,
         fallback: &str,
@@ -165,32 +175,89 @@ impl Builder<'_> {
             return Ok(None);
         };
         let id = add_mesh_item(&mut self.scene, name, built, false)?;
-        self.first.get_or_insert(id);
-        self.place(id, parent, matrix);
+        if self.first.is_none_or(|(first, _)| index < first) {
+            self.first = Some((index, id));
+        }
+        self.place(id, parent, matrix)?;
         let done = self.built as f32 / self.total as f32;
         self.steps
             .within(BUILDING_MESHES, CHECKING, done, "Building the meshes")?;
         Ok(Some(id))
     }
 
-    fn place(&mut self, id: u64, parent: Option<u64>, matrix: DMat4) {
-        let mut t = transform(matrix, "Alembic", &mut self.notes);
-        // An item can't scale an axis to nothing (Scene::validate refuses
-        // 1e-8 or less): a node that flattens one keeps a sliver of it.
-        let flat = t.scale.abs().cmplt(DVec3::splat(FLATTENED_SCALE));
-        if flat.any() {
-            let sign = t.scale.signum();
-            t.scale = DVec3::select(flat, sign * FLATTENED_SCALE, t.scale);
-            self.notes.insert(format!(
-                "Some Alembic transforms flattened an axis; they keep a scale of {FLATTENED_SCALE} on it"
-            ));
-        }
+    fn place(&mut self, id: u64, parent: Option<u64>, matrix: DMat4) -> Result<()> {
+        let transform = item_transform(matrix, &mut self.notes)?;
         // The item was just added: look from the end, so a file of 100,000
         // parts doesn't search the whole list for each (huge-scene B1).
         if let Some(item) = self.scene.items.iter_mut().rev().find(|i| i.id == id) {
             item.parent = parent;
-            item.transform = t;
+            item.transform = transform;
         }
+        Ok(())
+    }
+}
+
+fn item_transform(matrix: DMat4, notes: &mut BTreeSet<String>) -> Result<Transform> {
+    if !matrix.is_finite() {
+        return Err("Alembic: non-finite transform".into());
+    }
+    let linear = DMat3::from_mat4(matrix);
+    let parts = item_shear::split(linear, DVec3::ONE)
+        .filter(|parts| parts.scale.abs().min_element() > MIN_ITEM_SCALE)
+        .unwrap_or_else(|| flattened_parts(linear, notes));
+    Ok(Transform {
+        translation: matrix.w_axis.truncate(),
+        rotation: crate::scene::RotationOrder::Xyz
+            .angles(DQuat::from_mat3(&parts.rotation).normalize()),
+        scale: parts.scale,
+        shear: parts.shear,
+        ..Transform::default()
+    })
+}
+
+/// Complete the rotation frame from the surviving axes. The projections
+/// onto that frame keep the surviving scale and shear, even if a column
+/// is wholly in the span of earlier columns.
+fn flattened_parts(linear: DMat3, notes: &mut BTreeSet<String>) -> item_shear::Parts {
+    let [a, b, c] = linear.to_cols_array_2d().map(DVec3::from_array);
+    let x = a.try_normalize().unwrap_or_else(|| {
+        let normal = b.cross(c);
+        if normal.length() > MIN_ITEM_SCALE * b.length().max(c.length()) {
+            normal.normalize()
+        } else if let Some(axis) = b.try_normalize().or_else(|| c.try_normalize()) {
+            axis.any_orthonormal_vector()
+        } else {
+            DVec3::X
+        }
+    });
+    let y = b - x * x.dot(b);
+    let y = if y.length() > MIN_ITEM_SCALE {
+        y.normalize()
+    } else {
+        c.cross(x)
+            .try_normalize()
+            .unwrap_or_else(|| x.any_orthonormal_vector())
+    };
+    let z = x.cross(y).normalize();
+    let y = z.cross(x);
+    let scale = DVec3::new(x.dot(a), y.dot(b), z.dot(c));
+    let flattened = scale.abs().cmple(DVec3::splat(MIN_ITEM_SCALE));
+    if flattened.any() {
+        notes.insert(format!(
+            "Some Alembic transforms flattened an axis; they keep a scale of {FLATTENED_SCALE} on it"
+        ));
+    }
+    let scale = DVec3::select(flattened, FLATTENED_SCALE * scale.signum(), scale);
+    item_shear::Parts {
+        rotation: DMat3::from_cols(x, y, z),
+        scale,
+        shear: DVec3::new(x.dot(b) / scale.y, x.dot(c) / scale.z, y.dot(c) / scale.z).map(|v| {
+            if v.abs() < item_shear::NONE_BELOW {
+                0.
+            } else {
+                v
+            }
+        }),
     }
 }
 

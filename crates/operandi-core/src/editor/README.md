@@ -23,6 +23,8 @@ tool) and `Checkpoint` (undo step) structs.
 - `tool.rs`: `enum Tool`, the tool list, with ids, names and families.
 - `activate.rs`: starting a tool (`handle_activate`) and continuing one.
 - `live_tool.rs`: the session between activate and drop.
+- `point_copy_drag.rs`: loose-point copies start a live transform tweak so
+  copying and dragging share Undo and Cancel.
 - `preview.rs`: `preview` and `preview_one`, which recompute the result
   from the tool's start scene on every drag frame. `preview_one` is a
   table: one line per tool, calling that tool's function in

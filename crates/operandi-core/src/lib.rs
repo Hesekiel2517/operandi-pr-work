@@ -265,7 +265,7 @@ pub use edges::{
 };
 #[allow(unused_imports)]
 pub(crate) use edges::{bridge_commands, bridge_editor, edge_bevel_junctions};
-mod duplication;
+pub mod duplication;
 #[allow(unused_imports)]
 pub use duplication::best_fit;
 #[allow(unused_imports)]

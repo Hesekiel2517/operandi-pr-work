@@ -154,13 +154,8 @@ impl Operandi {
     /// list comes from the tool's base scene, so the preview's own Create
     /// Curve Polygon never shows up in it (UIC-88 dropdown).
     fn follow_curve_row(&self, get_mut: GetMut, t: &PathTool) -> tf::Field<Parameters> {
-        let base = self
-            .editor
-            .session
-            .live
-            .as_ref()
-            .map_or(&self.editor.scene, |l| &l.base);
-        let curves = std::rc::Rc::new(operandi_core::path_tools::from_curve::scene_curves(base));
+        let scene = self.path_curve_scene();
+        let curves = std::rc::Rc::new(operandi_core::path_tools::from_curve::scene_curves(&scene));
         // 0 = the path drawn in the view; i + 1 = curve i.
         let now = curves
             .iter()
@@ -512,4 +507,53 @@ fn clone_rows(
         move |p, v| get_mut(p).clone.pivot = v,
     ));
     f.items
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tests::{box_app, choose_popup, draw};
+
+    #[test]
+    fn bug_901_follow_curve_can_pick_a_curve_generated_by_the_mesh_stack() {
+        let mut app = box_app();
+        let source = app.editor.scene.active().unwrap().id;
+        let before = app.editor.scene.active().unwrap().mesh.to_owned_value();
+        app.run(Command::NewMesh);
+        let path = app.editor.scene.active().unwrap().id;
+        app.run(Command::MeshOpCreate("curve.circle.item".into()));
+        let curve_name = format!("{}: Curve 1", app.editor.scene.item(path).unwrap().name);
+        assert!(app.editor.scene.item(path).unwrap().mesh.faces.is_empty());
+
+        app.editor.scene.select_item(Some(source));
+        app.run(Command::Mode(Mode::Polygon));
+        app.editor.scene.selection.faces = vec![0].into();
+        app.activate(Tool::CurveExtrude);
+        let ctx = Context::default();
+        theme::install(&ctx);
+        let size = vec2(1440., 1200.);
+        crate::ui_inventory::take_rects();
+        for _ in 0..3 {
+            draw(&mut app, &ctx, size, vec![]);
+        }
+        let at = crate::ui_inventory::take_rects()["Follow Curve"].center();
+        choose_popup(&mut app, &ctx, size, at, &curve_name);
+        let p = app.slice_params().unwrap();
+        assert!(p.duplicate.curve_extrude.has_path(), "{}", app.status);
+        assert!(p.duplicate.curve_extrude.curve.closed);
+        let swept = &app.editor.scene.active().unwrap().mesh;
+        assert!(swept.faces.len() > before.faces.len());
+        assert_eq!(&swept.faces[..before.faces.len()], &before.faces);
+        assert!(swept.faces[before.faces.len()..].iter().all(|face| {
+            face.vertices
+                .iter()
+                .all(|&v| v as usize >= before.vertices.len())
+        }));
+        app.run(Command::Cancel);
+        assert_eq!(app.editor.scene.active().unwrap().id, source);
+        assert_eq!(
+            app.editor.scene.active().unwrap().mesh.to_owned_value(),
+            before
+        );
+    }
 }

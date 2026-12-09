@@ -28,13 +28,15 @@ typedef struct OaMesh {
 } OaMesh;
 
 /* One transform node (Alembic Xform): its name, its parent node's index
- * (-1 at the top), and its matrix relative to that parent, 16 doubles,
+ * (-1 at the top), and its matrix, 16 doubles,
  * row-vector convention (translation in the last four). Nodes arrive in
- * order, each before its children and its meshes; indices count from 0. */
+ * order, each before its children and its meshes; indices count from 0.
+ * inherits is zero if the matrix is independent of the parent's. */
 typedef struct OaNode {
     const char *name;
     int64_t parent;
     double matrix[16];
+    uint8_t inherits;
 } OaNode;
 
 /* Called once per transform node read; valid only during the call. */

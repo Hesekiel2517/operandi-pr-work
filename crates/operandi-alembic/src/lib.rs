@@ -24,6 +24,7 @@ struct OaNode {
     name: *const c_char,
     parent: i64,
     matrix: [f64; 16],
+    inherits: u8,
 }
 
 type OaMeshFn = unsafe extern "C" fn(*mut c_void, *const OaMesh);
@@ -65,13 +66,15 @@ pub struct Mesh {
 }
 
 /// A transform node (Alembic Xform): what places its child nodes and its
-/// meshes. `matrix` is relative to `parent`, as `glam::DMat4::from_cols_array`
-/// reads it (Alembic's row-vector layout: translation in the last four).
+/// meshes. `matrix` is relative to `parent` when `inherits` is true, and
+/// absolute otherwise. It uses Alembic's row-vector layout (translation
+/// in the last four), as `glam::DMat4::from_cols_array` reads it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Node {
     pub name: String,
     pub parent: Option<usize>,
     pub matrix: [f64; 16],
+    pub inherits: bool,
 }
 
 /// What [`read`] finds: the transform nodes, each after its parent, and
@@ -110,6 +113,7 @@ unsafe extern "C" fn collect_node(context: *mut c_void, node: *const OaNode) {
             name: CStr::from_ptr(n.name).to_string_lossy().into_owned(),
             parent: index(n.parent),
             matrix: n.matrix,
+            inherits: n.inherits != 0,
         });
     }
 }
@@ -192,23 +196,31 @@ pub fn read(path: &Path) -> Result<Archive, String> {
 /// non-empty and unique among one parent's children; every index must name
 /// a point and every count be at least 3.
 pub fn write(path: &Path, nodes: &[Node], meshes: &[Mesh]) -> Result<(), String> {
+    let node_names = nodes
+        .iter()
+        .map(|node| object_name(&node.name))
+        .collect::<Result<Vec<_>, _>>()?;
+    let mesh_names = meshes
+        .iter()
+        .map(|mesh| object_name(&mesh.name))
+        .collect::<Result<Vec<_>, _>>()?;
     let mut names = std::collections::BTreeSet::new();
-    for (i, n) in nodes.iter().enumerate() {
+    for (i, (n, name)) in nodes.iter().zip(&node_names).enumerate() {
         if n.parent.is_some_and(|p| p >= i) {
             return Err(format!(
                 "{}: a transform node comes before its parent",
                 n.name
             ));
         }
-        if n.name.is_empty() || !names.insert((n.parent, n.name.as_str())) {
+        if !names.insert((n.parent, name)) {
             return Err(format!("Alembic object names must be unique: {:?}", n.name));
         }
     }
-    for m in meshes {
+    for (m, name) in meshes.iter().zip(&mesh_names) {
         if m.node.is_some_and(|n| n >= nodes.len()) {
             return Err(format!("{}: names a missing transform node", m.name));
         }
-        if m.name.is_empty() || !names.insert((m.node, m.name.as_str())) {
+        if !names.insert((m.node, name)) {
             return Err(format!("Alembic object names must be unique: {:?}", m.name));
         }
         let corners: i64 = m.face_counts.iter().map(|&c| c as i64).sum();
@@ -226,9 +238,6 @@ pub fn write(path: &Path, nodes: &[Node], meshes: &[Mesh]) -> Result<(), String>
         }
     }
     let path = c_path(path)?;
-    let c_name = |name: &str| CString::new(name.replace('\0', "")).expect("NUL removed");
-    let names: Vec<CString> = meshes.iter().map(|m| c_name(&m.name)).collect();
-    let node_names: Vec<CString> = nodes.iter().map(|n| c_name(&n.name)).collect();
     let raw_nodes: Vec<OaNode> = nodes
         .iter()
         .zip(&node_names)
@@ -236,11 +245,12 @@ pub fn write(path: &Path, nodes: &[Node], meshes: &[Mesh]) -> Result<(), String>
             name: name.as_ptr(),
             parent: n.parent.map_or(-1, |p| p as i64),
             matrix: n.matrix,
+            inherits: u8::from(n.inherits),
         })
         .collect();
     let raw: Vec<OaMesh> = meshes
         .iter()
-        .zip(&names)
+        .zip(&mesh_names)
         .map(|(m, name)| OaMesh {
             name: name.as_ptr(),
             points: m.points.as_ptr() as *const f64,
@@ -281,6 +291,16 @@ pub fn write(path: &Path, nodes: &[Node], meshes: &[Mesh]) -> Result<(), String>
         return Err(message(&error));
     }
     Ok(())
+}
+
+fn object_name(name: &str) -> Result<CString, String> {
+    // Keep the writer's existing NUL removal. Validate the name the
+    // archive will actually store before opening the output file.
+    let written = CString::new(name.replace('\0', "")).map_err(|error| error.to_string())?;
+    if written.as_bytes().is_empty() {
+        return Err("Alembic object names must be non-empty".into());
+    }
+    Ok(written)
 }
 
 #[cfg(test)]
@@ -353,16 +373,19 @@ mod tests {
                 name: "Group".into(),
                 parent: None,
                 matrix: moved(2.),
+                inherits: true,
             },
             Node {
                 name: "Part".into(),
                 parent: Some(0),
                 matrix: moved(-1.),
+                inherits: true,
             },
             Node {
                 name: "Empty".into(),
                 parent: Some(0),
                 matrix,
+                inherits: false,
             },
         ];
         let tri = |name: &str, node| Mesh {
@@ -391,6 +414,7 @@ mod tests {
             name: "N".into(),
             parent,
             matrix: [0.; 16],
+            inherits: true,
         };
         assert!(write(&dir.join("a.abc"), &[node(Some(0))], &[]).is_err());
         let lost = Mesh {
@@ -400,6 +424,25 @@ mod tests {
         };
         assert!(write(&dir.join("b.abc"), &[], &[lost]).is_err());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn names_that_collide_after_nul_removal_are_rejected_before_writing() {
+        let path =
+            std::env::temp_dir().join(format!("operandi-alembic-name-{}.abc", std::process::id()));
+        let nodes = [Node {
+            name: "Named".into(),
+            parent: None,
+            matrix: [0.; 16],
+            inherits: true,
+        }];
+        let mesh = Mesh {
+            name: "Na\0med".into(),
+            ..Default::default()
+        };
+        let error = write(&path, &nodes, &[mesh]).unwrap_err();
+        assert!(error.contains("names must be unique"), "{error}");
+        assert!(!path.exists());
     }
 
     #[test]

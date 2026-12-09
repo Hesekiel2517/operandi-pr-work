@@ -490,6 +490,27 @@ impl<'a> Runs<'a> {
     }
     /// Make the draw calls, with the pipeline and the other groups set.
     pub fn draw(self, pass: &mut wgpu::RenderPass<'_>, look_slot: u32, placement_slot: u32) {
+        self.draw_runs(pass, look_slot, placement_slot, None);
+    }
+    /// `draw`, each call drawing `instances` (Instancer copies drawn by
+    /// instancing, their list in vertex slot 1; instance_draw.rs).
+    pub fn draw_instances(
+        self,
+        pass: &mut wgpu::RenderPass<'_>,
+        look_slot: u32,
+        placement_slot: u32,
+        instances: Range<u32>,
+    ) {
+        self.draw_runs(pass, look_slot, placement_slot, Some(instances));
+    }
+
+    fn draw_runs(
+        self,
+        pass: &mut wgpu::RenderPass<'_>,
+        look_slot: u32,
+        placement_slot: u32,
+        instances: Option<Range<u32>>,
+    ) {
         let mut bound: Option<u32> = None;
         let mut numbers_bound: Option<u32> = None;
         let mut look_bound: Option<&wgpu::BindGroup> = None;
@@ -505,7 +526,7 @@ impl<'a> Runs<'a> {
                 pass.set_bind_group(placement_slot, run.placement, &[]);
                 placement_bound = Some(run.placement);
             }
-            let instance = run.instance..run.instance + 1;
+            let instance = instances.clone().unwrap_or(run.instance..run.instance + 1);
             match run.source {
                 Source::Shared(chunk, buffer) => {
                     if bound != Some(chunk) {

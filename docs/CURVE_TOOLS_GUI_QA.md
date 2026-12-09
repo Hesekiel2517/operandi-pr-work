@@ -87,3 +87,9 @@ should come back with one Cmd+Z after the tool drops.
     to Normal on a flat quad and a curve lying along the ground: the quad
     stands up facing along the curve. A closed curve: a ring, no caps;
     Slide moves the seam round.
+
+## Follow Curve
+
+- Add a Curve Circle operator on a second mesh. Select one face of a cube,
+  activate Curve Extrude, and pick the circle from Follow Curve. Cancel
+  restores the cube.

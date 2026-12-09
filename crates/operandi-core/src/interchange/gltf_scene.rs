@@ -433,7 +433,7 @@ impl Reader<'_> {
     fn place(&mut self, id: u64, parent: Option<u64>, m: DMat4) {
         if let Some(item) = self.scene.items.iter_mut().rev().find(|i| i.id == id) {
             item.parent = parent;
-            item.transform = transform(m, "glTF", &mut self.notes);
+            item.transform = transform(m, &mut self.notes);
         }
     }
 
@@ -1197,16 +1197,12 @@ fn node_matrix(node: &gltf::Node) -> DMat4 {
 
 /// A local matrix as an item transform (XYZ rotation order); shear is
 /// left out with a note.
-/// A node matrix as an item transform (XYZ rotation order). Shear can't be
-/// kept: it is left out, with one note naming the `format`.
-pub(super) fn transform(m: DMat4, format: &str, notes: &mut BTreeSet<String>) -> Transform {
+fn transform(m: DMat4, notes: &mut BTreeSet<String>) -> Transform {
     let (scale, rotation, translation) = m.to_scale_rotation_translation();
     let rebuilt = DMat4::from_scale_rotation_translation(scale, rotation, translation);
     let size = m.to_cols_array().iter().fold(1.0f64, |a, v| a.max(v.abs()));
     if !rebuilt.abs_diff_eq(m, 1e-6 * size) {
-        notes.insert(format!(
-            "Some {format} node matrices had shear, which was left out"
-        ));
+        notes.insert("Some glTF node matrices had shear, which was left out".into());
     }
     let mut t = Transform::default();
     let order = RotationOrder::Xyz;
