@@ -2,7 +2,9 @@
 //! 2026-11-25): with a primitive op's row selected in the Mesh Stack and
 //! no tool on, the view shows its centre and one size square per axis.
 //! Any selected op with a falloff in its Tool Chain (meshop_tool_chain.rs)
-//! shows that falloff's points, read in the falloff item's own space.
+//! shows that falloff's points, read in the falloff item's own space and
+//! carried by its primary user's current world transform (FLS-06/08), so
+//! they sit where the falloff acts on a moved, turned or scaled item.
 //! Dragging one edits the op's values (or the falloff item) live, one
 //! undo step per drag (SAFE-13, as the op's fields do).
 //!
@@ -53,7 +55,10 @@ pub(crate) struct OpGrab {
 pub(crate) struct OpFalloff {
     pub(crate) item: u64,
     pub(crate) layers: ShapeWeights,
-    /// The falloff item's own space → world.
+    /// The falloff item's own space → world: its item-space placement
+    /// through its primary user's world transform
+    /// (`Scene::falloff_to_world`, FLS-06/08). Drags map back through
+    /// its inverse (FLS-07).
     pub(crate) world: glam::DMat4,
 }
 
@@ -141,7 +146,7 @@ impl Operandi {
         Some(OpFalloff {
             item: id,
             layers,
-            world: scene.world_matrix(id).ok()?,
+            world: scene.falloff_to_world(id)?,
         })
     }
 
@@ -356,7 +361,9 @@ impl Operandi {
                     return;
                 };
                 // In the falloff item's own space, by the tool falloff's
-                // own rule (falloff_view::moved_falloff).
+                // own rule (falloff_view::moved_falloff): the world drag
+                // goes back through the primary user's transform, so the
+                // handle stays under the cursor (FLS-07).
                 let delta = f.world.inverse().transform_vector3(world_delta);
                 let Some(next) = falloff_view::moved_falloff(f.layers.first, h, delta) else {
                     return;

@@ -633,6 +633,10 @@ mod meshop_falloff_batch7;
 mod meshop_falloff_groups;
 #[path = "meshop_falloff_helpers.rs"]
 mod meshop_falloff_helpers;
+#[path = "meshop_falloff_local_space.rs"]
+mod meshop_falloff_local_space;
+#[path = "meshop_falloff_old_scenes.rs"]
+mod meshop_falloff_old_scenes;
 #[path = "meshop_falloff_stack.rs"]
 mod meshop_falloff_stack;
 #[path = "meshop_ghost_view.rs"]
