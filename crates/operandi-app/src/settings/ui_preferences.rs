@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 /// Popover Dismissal Behavior for simple popovers (Viewport Properties).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Dismissal {
-    /// Each popover's own rule (measured default).
+    /// Keep the popover open until an outside click.
     #[default]
     Default,
     /// Stays until a click elsewhere.
@@ -164,10 +164,9 @@ impl UiPreferences {
             hold: f64::from(self.stack_hold_ms) / 1000.,
         });
     }
-    /// Force Click-Off: the popover stays until a click outside it
-    /// (Default and Force Roll-Off close it when the pointer leaves).
+    /// Only an explicit Force Roll-Off dismisses on pointer movement.
     pub fn click_off(&self) -> bool {
-        self.dismissal == Dismissal::ClickOff
+        self.dismissal != Dismissal::RollOff
     }
 }
 fn scale_label(percent: u16) -> String {
@@ -229,7 +228,7 @@ impl crate::Operandi {
                 &mut p.dismissal,
                 &d.dismissal,
                 &dismissals,
-                "When the Viewport Properties popover closes",
+                "When unpinned setting and panel popovers close",
             );
             let sizes: Vec<_> = IconSize::ALL.iter().map(|&x| (x, x.label())).collect();
             rows::choice_d(
@@ -320,7 +319,7 @@ mod tests {
         assert!(crate::theme::popup_fill().a() < crate::theme::window().a());
         assert!(!p.click_off());
         let d = UiPreferences::default();
-        assert!(!d.click_off());
+        assert!(d.click_off());
         // The original-compatible switch and min/max labels ship off.
         assert!(!d.original_compatible);
         assert!(!d.slider_min_max_labels);

@@ -465,19 +465,20 @@ impl Operandi {
             self.close_view_properties();
             return;
         }
-        let clicked_outside = ctx
-            .input(|i| i.pointer.any_click() && i.pointer.interact_pos().is_some_and(|q| !near(q)));
-        // Popover Dismissal Behavior: Force Click-Off keeps it until a
-        // click outside; otherwise rolling off closes it (VP-10..19), with no
-        // click. A button held (a field drag) never rolls it off.
+        let clicked_outside = ctx.input(|i| {
+            i.pointer.any_click()
+                && i.pointer
+                    .interact_pos()
+                    .is_some_and(|q| !rect.contains(q) && !(from_gear && anchor.contains(q)))
+        });
+        // UIC-181: only Force Roll-Off also closes on pointer movement.
+        // A held button keeps field drags from rolling it off.
         let entered = self.corner.properties.entered;
         let rolled_off = !self.ui_preferences.click_off()
             && entered
             && !ctx.input(|i| i.pointer.any_down())
             && hover.is_some_and(|q| !near(q));
-        let close =
-            rolled_off || ((self.ui_preferences.click_off() || !entered) && clicked_outside);
-        if close {
+        if rolled_off || clicked_outside {
             self.close_view_properties();
         }
     }

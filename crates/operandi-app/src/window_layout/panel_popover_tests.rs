@@ -1,9 +1,9 @@
 //! Panel popovers (panel_popover.rs; the Panels pie, Jason 2026-11-28):
 //! one panel on its own near the pointer, beside the docked one, closing
-//! when the pointer rolls off unless pinned.
+//! on outside clicks unless pinned.
 use crate::panel_popover::{PopPanel, line_panel};
 use crate::panel_registry::PanelKind;
-use crate::tests::{box_app, draw};
+use crate::tests::{box_app, draw, pointer};
 use crate::*;
 
 const SIZE: Vec2 = vec2(1400., 900.);
@@ -65,10 +65,9 @@ fn items_pops_out_alone_beside_the_docked_panels() {
     assert!(a.panel_popovers.active.is_some());
 }
 
-/// Rolling off closes an unpinned one (once the pointer has been over
-/// it); the circle pins it, and a pinned one stays.
+/// The same outside click dismisses an unpinned panel and leaves a pinned one open.
 #[test]
-fn rolling_off_closes_it_unless_pinned() {
+fn outside_click_closes_it_unless_pinned() {
     let mut a = box_app();
     let ctx = Context::default();
     let at = pos2(600., 400.);
@@ -78,22 +77,33 @@ fn rolling_off_closes_it_unless_pinned() {
     frame(&mut a, &ctx, vec![Event::PointerMoved(at + vec2(4., 4.))]);
     assert!(a.panel_popovers.active.is_some(), "still over it");
     let rect = a.panel_popovers.active.as_ref().unwrap().rect.unwrap();
-    frame(
-        &mut a,
-        &ctx,
-        vec![Event::PointerMoved(pos2(
-            rect.right() + 60.,
-            rect.center().y,
-        ))],
+    let outside = pos2(rect.right() + 60., rect.center().y);
+    frame(&mut a, &ctx, vec![Event::PointerMoved(outside)]);
+    assert!(
+        a.panel_popovers.active.is_some(),
+        "hovering outside stays open"
     );
-    assert!(a.panel_popovers.active.is_none(), "rolled off");
+    for pressed in [true, false] {
+        frame(
+            &mut a,
+            &ctx,
+            vec![pointer(outside, pressed, Modifiers::NONE)],
+        );
+    }
+    assert!(a.panel_popovers.active.is_none(), "outside click closes");
     // Pinned, it stays.
     frame(&mut a, &ctx, vec![Event::PointerMoved(at)]);
     a.execute("operandi.panel.popover panel:toolbox");
     frame(&mut a, &ctx, vec![]);
     a.panel_popovers.active.as_mut().unwrap().pinned = true;
-    frame(&mut a, &ctx, vec![Event::PointerMoved(pos2(20., 880.))]);
-    frame(&mut a, &ctx, vec![]);
+    frame(&mut a, &ctx, vec![Event::PointerMoved(outside)]);
+    for pressed in [true, false] {
+        frame(
+            &mut a,
+            &ctx,
+            vec![pointer(outside, pressed, Modifiers::NONE)],
+        );
+    }
     assert!(a.panel_popovers.active.is_some(), "pinned stays");
     // Esc closes an unpinned one; running its line again closes any.
     a.execute("operandi.panel.popover panel:toolbox");
@@ -201,11 +211,19 @@ fn kit_panels_pop_over_and_pinned_ones_stay() {
     assert!(a.panel_popover_open(&PopPanel::Toolbox));
     assert_eq!(a.panel_popovers.pinned.len(), 1);
     assert!(a.panel_popovers.pinned[0].rect.is_some(), "drawn");
-    // Rolling off closes the unpinned one only.
+    // Clicking outside closes the unpinned one only.
     frame(&mut a, &ctx, vec![Event::PointerMoved(at + vec2(4., 4.))]);
-    frame(&mut a, &ctx, vec![Event::PointerMoved(pos2(20., 880.))]);
-    frame(&mut a, &ctx, vec![]);
+    let outside = pos2(20., 880.);
+    frame(&mut a, &ctx, vec![Event::PointerMoved(outside)]);
+    for pressed in [true, false] {
+        frame(
+            &mut a,
+            &ctx,
+            vec![pointer(outside, pressed, Modifiers::NONE)],
+        );
+    }
     assert!(a.panel_popover_open(&kernel));
+    assert!(!a.panel_popover_open(&PopPanel::Toolbox));
     // Its line closes it.
     a.execute(&kernel.line());
     assert!(!a.panel_popover_open(&kernel));

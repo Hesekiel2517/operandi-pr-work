@@ -58,8 +58,7 @@ icon = "duplicate-item"     # optional: a built-in icon, by its icon-grid name
   Windows/Palettes** as `kit.<kit id>.<panel id>` while its kit is on. It
   can't be docked into a layout yet.
 - `operandi.panel.popover panel:kit.<kit id>.<panel id>` opens the panel
-  as a popover near the pointer instead. It closes when the pointer
-  leaves it. Click the circle in its title strip to pin it. A pinned
+  as a popover near the pointer instead. Click outside it to close it. Click the circle in its title strip to pin it. A pinned
   popover stays open when you open another one, so several can float
   side by side. Run the line again to close it.
 - A button runs its line, adding `key:value` for each panel value whose key

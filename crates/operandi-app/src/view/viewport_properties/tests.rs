@@ -297,7 +297,7 @@ fn the_panel_is_as_tall_wherever_o_opens_it() {
 }
 
 #[test]
-fn o_opens_centred_on_the_pointer_titled_for_its_view_and_leaving_closes_it() {
+fn o_opens_centred_and_stays_until_an_outside_click() {
     // VP-10..19, VP-10..19, VP-10..19.
     let (mut a, ctx) = two_views();
     let over = a.corner.areas[&0].center();
@@ -312,7 +312,7 @@ fn o_opens_centred_on_the_pointer_titled_for_its_view_and_leaving_closes_it() {
         (panel.center().x - over.x).abs() < 1.,
         "{panel:?} centred on {over:?}"
     );
-    // Within the 8-point margin it stays; further out it closes, no click.
+    // Hovering outside never dismisses the default popover.
     let edge = pos2(panel.right() + 5., panel.center().y);
     draw(&mut a, &ctx, SIZE, vec![Event::PointerMoved(edge)]);
     draw(&mut a, &ctx, SIZE, vec![]);
@@ -320,6 +320,8 @@ fn o_opens_centred_on_the_pointer_titled_for_its_view_and_leaving_closes_it() {
     let away = pos2(panel.right() + 40., panel.center().y);
     draw(&mut a, &ctx, SIZE, vec![Event::PointerMoved(away)]);
     draw(&mut a, &ctx, SIZE, vec![]);
+    assert_eq!(a.corner.properties.view, Some(0));
+    click(&mut a, &ctx, edge);
     assert_eq!(a.corner.properties.view, None);
 }
 
