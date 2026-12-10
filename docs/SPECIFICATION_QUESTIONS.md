@@ -11235,6 +11235,19 @@ The menu provisionally runs Flip U, Rotate Polygons and Mirror about U = 0.5.
 - **CP-51 (provisional).** Operandi round-trips edited pivots through LXO via
   optional metadata. The reference file representation still needs confirmation.
 
+## Cycles viewport quality
+
+- **CVP-D01 (maintainer approved, 2026-12-09).** Display > Cycles Viewport
+  Settings… opens a live floating palette with Fast, Full and editable
+  quality fields (UIC-180/183/189, UIC-110/113/115/119). This is an Operandi
+  design. The UI bible has no rule for the preset names, values or Custom
+  state. Full uses the previous factory Preview quality and the scene's
+  ray depths, with caustics off by default. Fast's tuning is a starting
+  point. The viewport keeps its own versioned preferences and the scene's
+  preview convergence and time limit. The texture cap uses Cycles' image
+  limit (bridge ABI 33). The existing bindings expose no light-tree or
+  ambient-occlusion bounce speed controls.
+
 ## Loop band growth and Symmetry in command history (#891, 2026-12-08, provisional)
 
 - **SEL-LOOP-SYM** Add Next / Add Previous Loop (`select.loop next|prev additive:true`) follow the session's Symmetry, like the other loop and grow selections. Command history records no Symmetry argument for selection commands, so replaying one after Symmetry changed can select differently. Shared by every symmetry-aware selection command; to be settled for all of them at once (record Symmetry as an argument, or record the resulting selection).

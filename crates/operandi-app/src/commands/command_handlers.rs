@@ -840,6 +840,7 @@ fn build() -> Commands {
     crate::commands::default_key_commands::register(&mut r);
     crate::commands::work_plane_commands::register(&mut r);
     super::center_pivot_commands::register(&mut r);
+    crate::render::cycles_view::register(&mut r);
     crate::items::replicator_ui::register(&mut r);
     on_words(&mut r, &["operandi.item.gpuUnload"], |a, c| {
         a.gpu_unload_command(c.rest)
@@ -1006,7 +1007,7 @@ fn menu_answers(r: &mut Commands) {
 }
 
 /// An `on:` argument (`true`, `false`; missing toggles).
-fn on_word(rest: &str) -> std::result::Result<Option<bool>, String> {
+pub(crate) fn on_word(rest: &str) -> std::result::Result<Option<bool>, String> {
     crate::workbench::on_arg(named_word(rest, "on", 0).as_deref())
 }
 
