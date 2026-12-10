@@ -348,7 +348,9 @@ so a bridge polling with `operandi.every` asks again only when a
 `revision` changed. `transforms:true` (Python `transforms=True`) answers
 only where things are, without evaluating materials, geometry or the
 environment: the camera, the lights and each mesh's id, visible and world
-matrix, cheap enough for a bridge that sends moves on every tick.
+matrix, cheap enough for a bridge that sends moves on every tick. It always
+reads the current document and ignores the full-snapshot arguments `time`,
+`geometry`, `matrices` and `lxo`.
 `time:<seconds>` (Python `time=`) reads the scene
 at another moment, posed and evaluated, without moving the document's
 time; the answer's `time` gives current, fps, start and end. `lxo:true`
