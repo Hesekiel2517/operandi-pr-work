@@ -434,6 +434,7 @@ fn orbit_from(view: &operandi_cycles::View, distance: f64) -> Camera {
         synced: None,
         settling: None,
         through_item: None,
+        through_render: false,
         light: None,
         near_depth: f64::INFINITY,
         near_distance: f64::INFINITY,

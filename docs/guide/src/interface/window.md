@@ -57,9 +57,12 @@ report a problem.
    window. Right-click it for the view's frame menu.
 7. **View header**: pick the view's camera (**Perspective**, **Top**,
    **Front**, …), its look, and what it shows. **Camera** looks through
-   the scene's camera as it renders, turned the same way: a camera
-   rotated about its own aim shows the view tilted to match. A light's
-   view does the same.
+   a camera as it renders, turned the same way: a camera rotated about
+   its own aim shows the view tilted to match. Its sub-menu picks the
+   camera: **(Current Selection)** follows the selected camera,
+   **(Render Camera)** follows the scene's render camera even when
+   another camera becomes it, and below them every camera is listed by
+   name. **Light** looks through a light the same way.
 8. **Navigation buttons**: drag these to pan, turn and zoom the view, fill
    the window with it, or open its settings (the gear). The settings,
    **Viewport Properties**, also open with **O** over a view: the panel

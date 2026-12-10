@@ -159,6 +159,10 @@ pub struct Camera {
     /// Camera view through this camera item rather than the active or
     /// newest one (MCP `view_set` / `viewport_capture` camera).
     pub through_item: Option<u64>,
+    /// Camera view through the scene's render camera (the view menu's
+    /// "(Render Camera)"), following it when another camera becomes the
+    /// render camera. Takes precedence over `through_item`.
+    pub through_render: bool,
     /// Light view: this view looks through a light (`view` is then
     /// Perspective), and navigating moves the light, as Camera view moves
     /// its camera. `None` in every other view, Camera view included.
@@ -206,6 +210,7 @@ impl Default for Camera {
             synced: None,
             settling: None,
             through_item: None,
+            through_render: false,
             light: None,
             near_depth: f64::INFINITY,
             near_distance: f64::INFINITY,

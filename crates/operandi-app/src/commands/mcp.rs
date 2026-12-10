@@ -719,11 +719,7 @@ impl Operandi {
             return format!("light {id}");
         }
         if self.camera.through {
-            let id = self
-                .camera
-                .through_item
-                .or_else(|| crate::camera_light_ui::view_camera(&self.editor.scene));
-            return match id {
+            return match self.through_camera() {
                 Some(id) => format!("camera {id}"),
                 None => "camera".into(),
             };

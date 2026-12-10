@@ -1065,6 +1065,14 @@ pub(crate) fn view_camera(scene: &operandi_core::Scene) -> Option<u64> {
         .max()
 }
 
+/// The selected camera, if the primary selected item is one.
+pub(crate) fn selected_camera(scene: &operandi_core::Scene) -> Option<u64> {
+    scene
+        .selection
+        .item
+        .filter(|&id| scene.item(id).is_some_and(|i| i.camera.is_some()))
+}
+
 /// The selected light, if the primary selected item is one.
 pub(crate) fn selected_light(scene: &operandi_core::Scene) -> Option<u64> {
     scene
@@ -1101,11 +1109,17 @@ pub(crate) fn paint_render_marker(ui: &Ui, centre: Pos2, color: Color32) {
 }
 
 impl Operandi {
-    /// The camera this view looks through in Camera view: the one chosen
-    /// for it (Camera Item, or a script's `view_set`), else the selected or
-    /// newest camera.
+    /// The camera this view looks through in Camera view: the render
+    /// camera after the view menu's "(Render Camera)", else the one chosen
+    /// for it (Camera Item, the view menu, or a script's `view_set`), else
+    /// the selected or newest camera.
     pub(crate) fn through_camera(&self) -> Option<u64> {
         let scene = &self.editor.scene;
+        if self.camera.through_render
+            && let Some(id) = scene.render_camera()
+        {
+            return Some(id);
+        }
         self.camera
             .through_item
             .filter(|id| {
@@ -1833,6 +1847,7 @@ impl Operandi {
         self.camera.through = false;
         self.camera.synced = None;
         self.camera.through_item = None;
+        self.camera.through_render = false;
         self.camera.light = None;
         self.camera.own_view = None;
         if self.camera.view == View::Orthographic {
@@ -1878,6 +1893,7 @@ impl Operandi {
         self.camera.through = true;
         self.camera.synced = None;
         self.camera.through_item = None;
+        self.camera.through_render = false;
     }
 
     /// The light this view looks through in Light view: the one picked
@@ -1949,6 +1965,7 @@ impl Operandi {
         self.camera.through = true;
         self.camera.synced = None;
         self.camera.through_item = Some(id);
+        self.camera.through_render = false;
         Ok(())
     }
 
