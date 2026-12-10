@@ -19,6 +19,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use crate::error::{PhysicsError, Result};
+use crate::rest::RestLayers;
 use crate::setup::{Pose, Vec3};
 
 /// A FLIP domain's identity: core derives it from the item, in the same
@@ -167,6 +168,10 @@ pub struct FlipDesc {
     /// FLIP (the default, blended by `flip_ratio`) or APIC.
     #[serde(default, skip_serializing_if = "is_flip")]
     pub transfer: FlipTransfer,
+    /// Rest positions for textures that stay on the liquid
+    /// (`rest.rs`); none when unset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rest: Option<RestLayers>,
     /// Times the setup's gravity.
     pub gravity_scale: f32,
     /// Rigid bodies block the liquid (one way: it doesn't push them).
@@ -205,6 +210,7 @@ impl FlipDesc {
             emitters: Vec::new(),
             flip_ratio: 0.95,
             transfer: FlipTransfer::Flip,
+            rest: None,
             gravity_scale: 1.0,
             collide: true,
             no_slip: false,
@@ -274,6 +280,15 @@ pub struct FlipFrame {
     /// changes along axis `b`); empty with FLIP.
     #[serde(default)]
     pub affine: Vec<[f32; 9]>,
+    /// With [`FlipDesc::rest`], each particle's rest positions, one per
+    /// layer, particle by particle (`layers * len()` entries); empty
+    /// without.
+    #[serde(default)]
+    pub rest: Vec<Vec3>,
+    /// Each rest layer's distortion since it was anchored, in the same
+    /// order: [`crate::rest_weight`] turns it into the layer's weight.
+    #[serde(default)]
+    pub rest_distortion: Vec<f32>,
     /// The id the next new particle gets.
     pub next_id: u64,
     /// m³ of liquid each particle stands for (voxel volume over particles
@@ -302,6 +317,8 @@ impl FlipFrame {
         self.positions.len() == self.ids.len()
             && self.velocities.len() == self.ids.len()
             && (self.affine.is_empty() || self.affine.len() == self.ids.len())
+            && self.rest.len() == self.rest_distortion.len()
+            && (self.ids.is_empty() || self.rest.len().is_multiple_of(self.ids.len()))
     }
 
     /// Keeps the particles `keep` says yes to, in order.
@@ -321,6 +338,23 @@ impl FlipFrame {
         } else {
             self.affine.clear();
         }
+        let layers = self.rest.len() / keep.len().max(1);
+        if layers > 0 && self.rest.len() == layers * keep.len() {
+            let wide: Vec<bool> = keep
+                .iter()
+                .flat_map(|&k| std::iter::repeat_n(k, layers))
+                .collect();
+            go(&mut self.rest, &wide);
+            go(&mut self.rest_distortion, &wide);
+        } else {
+            self.rest.clear();
+            self.rest_distortion.clear();
+        }
+    }
+
+    /// Rest layers per particle (0 without rest positions).
+    pub fn rest_layers(&self) -> usize {
+        self.rest.len() / self.ids.len().max(1)
     }
 }
 
@@ -375,6 +409,9 @@ pub(crate) fn validate_flip(f: &FlipDesc, pose_ok: impl Fn(&Pose) -> bool) -> Re
         return bad(format!(
             "liquid {id}: the particle cap is 1 to {MAX_FLIP_PARTICLES}"
         ));
+    }
+    if let Some(rest) = &f.rest {
+        rest.validate(&format!("liquid {id}"))?;
     }
     for (n, fill) in f.fills.iter().enumerate() {
         validate_fill(id, n, fill, &pose_ok)?;

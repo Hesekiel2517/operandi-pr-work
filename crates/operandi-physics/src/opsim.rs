@@ -45,10 +45,12 @@ const TAG_PARTICLES: [u8; 4] = *b"PRTC";
 /// Every frame's FLIP liquid particles (stage 10), laid out like the
 /// particles; only written when there is liquid. They are the liquid's
 /// whole state, so a resume needs nothing else. Format 2 added the APIC
-/// gradients (`FlipFrame::affine`); format 1 files still read.
+/// gradients (`FlipFrame::affine`), format 3 the rest layers
+/// (`FlipFrame::rest`); older files still read.
 const TAG_FLIPS: [u8; 4] = *b"FLIP";
-const FLIPS_FORMAT: u8 = 2;
+const FLIPS_FORMAT: u8 = 3;
 pub(crate) const FLIPS_FORMAT_NO_AFFINE: u8 = 1;
+pub(crate) const FLIPS_FORMAT_NO_REST: u8 = 2;
 const PARTICLES_FORMAT: u8 = 1;
 /// Every frame's cloth (stage 6), laid out like the particles; only
 /// written when there is cloth.
@@ -583,15 +585,52 @@ pub(crate) fn flip_frames(format: u8, body: &[u8]) -> Result<Option<FlipFrames>>
     let error = |e: postcard::Error| PhysicsError::Format(format!("liquid: {e}"));
     Ok(Some(match format {
         FLIPS_FORMAT => postcard::from_bytes(body).map_err(error)?,
-        FLIPS_FORMAT_NO_AFFINE => {
-            let old: Vec<(i32, Vec<FlipFrameNoAffine>)> =
-                postcard::from_bytes(body).map_err(error)?;
-            old.into_iter()
-                .map(|(frame, flips)| (frame, flips.into_iter().map(FlipFrame::from).collect()))
-                .collect()
-        }
+        FLIPS_FORMAT_NO_AFFINE => upgrade::<FlipFrameNoAffine>(body).map_err(error)?,
+        FLIPS_FORMAT_NO_REST => upgrade::<FlipFrameNoRest>(body).map_err(error)?,
         _ => return Ok(None),
     }))
+}
+
+/// Reads a liquid chunk's body written in an older layout `T`.
+fn upgrade<T>(body: &[u8]) -> std::result::Result<FlipFrames, postcard::Error>
+where
+    T: serde::de::DeserializeOwned + Into<FlipFrame>,
+{
+    let old: Vec<(i32, Vec<T>)> = postcard::from_bytes(body)?;
+    Ok(old
+        .into_iter()
+        .map(|(frame, flips)| (frame, flips.into_iter().map(Into::into).collect()))
+        .collect())
+}
+
+/// A liquid frame as format 2 wrote it, before rest layers.
+#[derive(serde::Deserialize)]
+struct FlipFrameNoRest {
+    flip: crate::flip::FlipId,
+    ids: Vec<u64>,
+    positions: Vec<[f32; 3]>,
+    velocities: Vec<[f32; 3]>,
+    affine: Vec<[f32; 9]>,
+    next_id: u64,
+    particle_volume: f32,
+    voxel_size: f32,
+}
+
+impl From<FlipFrameNoRest> for FlipFrame {
+    fn from(f: FlipFrameNoRest) -> FlipFrame {
+        FlipFrame {
+            flip: f.flip,
+            ids: f.ids,
+            positions: f.positions,
+            velocities: f.velocities,
+            affine: f.affine,
+            rest: Vec::new(),
+            rest_distortion: Vec::new(),
+            next_id: f.next_id,
+            particle_volume: f.particle_volume,
+            voxel_size: f.voxel_size,
+        }
+    }
 }
 
 /// A liquid frame as format 1 wrote it, before APIC.
@@ -614,6 +653,8 @@ impl From<FlipFrameNoAffine> for FlipFrame {
             positions: f.positions,
             velocities: f.velocities,
             affine: Vec::new(),
+            rest: Vec::new(),
+            rest_distortion: Vec::new(),
             next_id: f.next_id,
             particle_volume: f.particle_volume,
             voxel_size: f.voxel_size,

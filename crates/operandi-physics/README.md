@@ -95,6 +95,14 @@ PIC's damping (a spinning ball keeps about as much spin as 95% FLIP, PIC
 loses nearly all of it). The gradients ride in `FlipFrame::affine`, so a
 resume stays exact; `.opsim` writes them in format 2 of the `FLIP` chunk
 and still reads format 1.
+`FlipDesc::rest` gives each particle rest layers for textures that stay
+on the liquid (`rest.rs`, after Neyret 2003): each layer keeps a rest
+position and how much the liquid around the particle has been distorted
+since (strain rate times time). A layer that reaches `max_distortion` is
+anchored again where the particle is; the layers start spread over that
+limit, so a shader can blend them with `rest_weight` and never shows a
+layer jumping. Moving and turning are not distortion. They ride in
+`FlipFrame::rest` and `rest_distortion` (format 3 of the `FLIP` chunk).
 Not there yet: surfacing (a mesh or SDF from the particles; core's job
 or a later stage), ghost-fluid free surface and fractional (cut-cell)
 solid boundaries, density correction or reseeding, spray, foam and

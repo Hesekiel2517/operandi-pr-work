@@ -227,6 +227,8 @@ fn format_1_liquid_chunks_still_read() {
         positions: vec![[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]],
         velocities: vec![[0.5; 3], [-0.5; 3]],
         affine: Vec::new(),
+        rest: Vec::new(),
+        rest_distortion: Vec::new(),
         next_id: 2,
         particle_volume: 0.25,
         voxel_size: 0.5,

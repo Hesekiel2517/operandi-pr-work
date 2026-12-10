@@ -39,6 +39,7 @@ use crate::flip_grid::{
 use crate::flip_seed::{PlacedCollider, StepTime, emit, fill};
 use crate::forces::{ForceField, Probe};
 use crate::particle_world::blend;
+use crate::rest::{self, RestLayers};
 use crate::results::FrameState;
 use crate::setup::{BodyId, IDENTITY_QUAT, SimSetup};
 use crate::shape_cache::ShapeCache;
@@ -129,7 +130,19 @@ impl FlipWorld {
                 } else {
                     Vec::new()
                 };
-                fill(&run.desc, &run.d, self.seed, &placed)
+                let mut particles = fill(&run.desc, &run.d, self.seed, &placed);
+                if let Some(settings) = &run.desc.rest {
+                    for i in 0..particles.len() {
+                        let p = particles.positions[i];
+                        rest::start(
+                            settings,
+                            p,
+                            &mut particles.rest,
+                            &mut particles.rest_distortion,
+                        );
+                    }
+                }
+                particles
             })
             .collect()
     }
@@ -306,6 +319,9 @@ impl FlipWorld {
             Vec::new()
         };
         self.move_particles(run, particles, &vel, &old, &placed, m.h);
+        if let Some(settings) = &run.desc.rest {
+            advance_rest(d, settings, particles, &vel, m.h);
+        }
         (vel, liquid)
     }
 
@@ -407,6 +423,41 @@ impl FlipWorld {
                 }
             });
         }
+    }
+}
+
+/// Rest layers for particles that have none yet (new ones, or all when
+/// the layer count changed), then one step of every particle's layers
+/// with the grid's velocity gradient where it now is (`rest.rs`).
+fn advance_rest(d: &Dims, settings: &RestLayers, particles: &mut FlipFrame, vel: &Faces, h: f32) {
+    let layers = settings.layers as usize;
+    let have = particles.rest.len();
+    if !have.is_multiple_of(layers) || have / layers > particles.len() {
+        particles.rest.clear();
+        particles.rest_distortion.clear();
+    }
+    for i in particles.rest.len() / layers..particles.len() {
+        let p = particles.positions[i];
+        rest::start(
+            settings,
+            p,
+            &mut particles.rest,
+            &mut particles.rest_distortion,
+        );
+    }
+    let gradients = par_map(particles.len(), |i| {
+        affine_at(d, vel, grid_point(d, particles.positions[i]))
+    });
+    for (i, c) in gradients.iter().enumerate() {
+        let span = i * layers..(i + 1) * layers;
+        rest::advance(
+            settings,
+            &mut particles.rest[span.clone()],
+            &mut particles.rest_distortion[span],
+            particles.positions[i],
+            c,
+            h,
+        );
     }
 }
 

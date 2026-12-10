@@ -41,6 +41,7 @@ mod particles;
 mod rapier_bonds;
 mod rapier_joints;
 mod rapier_solver;
+mod rest;
 mod results;
 pub mod runner;
 mod setup;
@@ -70,6 +71,7 @@ pub use mpm::{
 pub use particles::{
     EmitterDesc, EmitterId, EmitterSource, ParticleFrame, ParticleSystemDesc, ParticleSystemId,
 };
+pub use rest::{MAX_REST_LAYERS, RestLayers, rest_weight};
 pub use results::{
     BodyState, CacheStatus, Contact, DebugArrow, DebugDraw, DebugDrawOptions, DebugKind, DebugLine,
     DebugPoint, FrameState, FrameStatus, Outcome, Progress,
@@ -96,6 +98,8 @@ mod cloth_tests;
 mod constraint_tests;
 #[cfg(test)]
 mod flip_apic_tests;
+#[cfg(test)]
+mod flip_rest_tests;
 #[cfg(test)]
 mod flip_tests;
 #[cfg(test)]
