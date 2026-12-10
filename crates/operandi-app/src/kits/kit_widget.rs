@@ -93,7 +93,6 @@ struct Instance {
 impl Host {
     /// Activation supplies one validated initial form per panel or view.
     /// API 1–3 registrations never call this path.
-    #[allow(dead_code, reason = "Called by lane B's API 4 activation adapter")]
     pub(crate) fn register(
         &mut self,
         panel: bool,
@@ -129,7 +128,6 @@ impl Host {
         Ok(())
     }
 
-    #[allow(dead_code, reason = "Called by lane B on generation revocation")]
     pub(crate) fn revoke(&mut self, kit: &str, generation: KitGeneration) {
         let owns = |id: &str| id.split_once('.').is_some_and(|(owner, _)| owner == kit);
         self.instances.retain(|_, instance| {

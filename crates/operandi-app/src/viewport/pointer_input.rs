@@ -27,6 +27,7 @@ impl Operandi {
 
     pub(super) fn viewport_input(&mut self, ui: &Ui, response: &Response, r: Rect) {
         if self.viewport_pointer_blocked(ui) {
+            self.cancel_kit_view_capture();
             self.end_gesture();
             self.drop_drag = None;
             return;
@@ -48,6 +49,7 @@ impl Operandi {
             |pos| r.contains(pos),
             &mut events,
         );
+        self.kit_view_tool_input(ui, r, &mut events);
         // Screen Axis searches along the view the tool is used in: note it
         // on each press here (Constrain to Background).
         if self.editor.background_constraint.is_some()

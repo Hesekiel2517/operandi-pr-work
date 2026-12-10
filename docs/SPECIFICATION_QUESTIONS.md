@@ -11316,3 +11316,12 @@ The menu provisionally runs Flip U, Rotate Polygons and Mirror about U = 0.5.
 - **FLS-Q-PLACE** A falloff item's placement is its own Position / Rotation / Scale (about its rig pivot), read in the mesh item's space; its parents are ignored. New falloff items now start with no transform (they used to copy the mesh's), so their values read as typed. Open: should a falloff parented to a locator follow that locator (in the mesh's space)?
 - **FLS-Q-OLD** Answered (Jason 2026-12-09: fix old scenes on open). Native version 110: a scene that the old world-space reading would shape differently saves as 110 (one where both agree keeps its older number); opening an older one gives each linked falloff the transform `mesh_world⁻¹ · falloff_world` (its old world-space meaning for its mesh), so it looks as before; a falloff that copied its mesh's transform ends up untransformed. Provisional: a falloff shared by meshes with different transforms matches the first user in the item order (not the selection); keyed falloff channels keep their keys; a falloff whose result is squashed flat is left as it was. Falloffs no op links are untouched.
 - **FLS-Q-ITEM** Selecting the falloff item itself and moving it in Item mode still shows the item gizmo at its own transform as a world placement, not carried by its mesh. Only the Mesh Stack step's falloff handles follow the mesh (FLS-06/07).
+
+## Kit API 4 initial live callbacks
+
+- **Kit API phase 2, sections 1, 4 and 6.** The first installed Python
+  workflow declares one tool and one widget in `[interaction]`. It
+  previews with guides and commits channel edits on release. Tool kinds,
+  typed package grants, explicit Apply, and native interactive callbacks
+  still need their public declarations and acceptance checks. Which
+  manifest shapes should replace this provisional single-tool profile?

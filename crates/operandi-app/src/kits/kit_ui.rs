@@ -298,7 +298,10 @@ impl Operandi {
         // several apps at once).
         let panels: Vec<KitPanel> = kit_panel::panels()
             .into_iter()
-            .filter(|p| self.kit_ui.panel_kits.contains(&p.kit))
+            .filter(|p| {
+                self.kit_ui.panel_kits.contains(&p.kit)
+                    || self.kit_pythons.workers.has_widget(&p.kit)
+            })
             .collect();
         let wanted: Vec<crate::palettes::Palette> = panels
             .iter()

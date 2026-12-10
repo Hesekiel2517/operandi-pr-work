@@ -1,11 +1,16 @@
 //! Kit Manager activation of one supervised API 4 process per kit.
 
+mod callbacks;
+mod surfaces;
+mod tool;
+
 use crate::{Operandi, Result, command};
+use callbacks::CallbackHost;
 use eframe::egui;
 use operandi_core::kits::kit_folder::KitState;
 use operandi_core::kits::kit_manifest::check_id;
 use operandi_core::kits::kit_worker_package::{
-    ECHO_CAPABILITY, EntryPoint, WorkerPackage, WorkerStage, is_worker_folder,
+    ECHO_CAPABILITY, EntryPoint, Interaction, WorkerPackage, WorkerStage, is_worker_folder,
 };
 use operandi_kit_worker::api::capability::{Capability, Catalog};
 use operandi_kit_worker::api::fixture::{Request, Target};
@@ -31,10 +36,15 @@ const IDLE_POLL: Duration = Duration::from_millis(100);
 pub(crate) struct Workers {
     kits: BTreeMap<String, Activation>,
     reviewed: Option<(String, String)>,
+    surfaces: BTreeMap<String, surfaces::Attached>,
+    tool: Option<tool::LiveTool>,
+    document: Option<Document>,
 }
 
 struct Activation {
     digest: String,
+    interaction: Interaction,
+    writes_channels: bool,
     state: State,
 }
 
@@ -42,16 +52,26 @@ enum State {
     Loading(Receiver<Result<WorkerStage>>),
     Starting(Worker),
     Probing(Worker),
-    Running(Worker),
+    Running(Worker, CallbackHost),
     Failed(String),
 }
 
 impl Workers {
+    pub(super) fn tool_label(&self, id: &str) -> Option<&str> {
+        let activation = self.kits.get(id)?;
+        matches!(activation.state, State::Running(..)).then_some(())?;
+        activation.interaction.tool.as_deref()
+    }
+
+    pub(super) fn has_widget(&self, id: &str) -> bool {
+        self.surfaces.get(id).is_some_and(|surface| surface.widget)
+    }
+
     /// The callback adapter owns submission and polling for this worker.
     /// Kit Manager only checks the connection while no request is in flight.
     pub(crate) fn running(&mut self, id: &str) -> Option<&mut Worker> {
         match &mut self.kits.get_mut(id)?.state {
-            State::Running(worker) => Some(worker),
+            State::Running(worker, _) => Some(worker),
             _ => None,
         }
     }
@@ -71,6 +91,10 @@ impl Workers {
 
     fn activate(&mut self, package: WorkerPackage) -> Result<String> {
         let id = package.manifest.kit.id.clone();
+        let catalog = catalog(&package)?;
+        let interaction = package.interaction.clone();
+        check_interaction(&interaction, &catalog)?;
+        let writes_channels = has(&catalog, "scene.channels.edit");
         if self.kits.get(&id).is_some_and(|kit| {
             kit.digest == package.digest && !matches!(kit.state, State::Failed(_))
         }) {
@@ -88,6 +112,8 @@ impl Workers {
             id.clone(),
             Activation {
                 digest,
+                interaction,
+                writes_channels,
                 state: State::Loading(receive),
             },
         );
@@ -96,6 +122,7 @@ impl Workers {
 
     pub(crate) fn poll(&mut self, ctx: &egui::Context) {
         for kit in self.kits.values_mut() {
+            let mut active = false;
             let next = match &mut kit.state {
                 State::Loading(receiver) => match receiver.try_recv() {
                     Ok(Ok(stage)) => Some(match start(stage) {
@@ -120,15 +147,20 @@ impl Workers {
                     Err(error) => Some(State::Failed(error.to_string())),
                 },
                 State::Probing(worker) => match worker.poll(Some(probe_basis())) {
-                    Ok(Some(Event::Reply(_))) => transition(&mut kit.state, State::Running),
+                    Ok(Some(Event::Reply(_))) => transition(&mut kit.state, |worker| {
+                        State::Running(worker, CallbackHost::default())
+                    }),
                     Ok(Some(_)) => Some(State::Failed("Unexpected worker probe reply".into())),
                     Ok(None) => None,
                     Err(error) => Some(State::Failed(error.to_string())),
                 },
-                State::Running(worker) => worker
-                    .poll_idle()
-                    .err()
-                    .map(|error| State::Failed(error.to_string())),
+                State::Running(worker, callbacks) => match callbacks.poll(worker) {
+                    Ok(pending) => {
+                        active = pending;
+                        None
+                    }
+                    Err(error) => Some(State::Failed(error)),
+                },
                 State::Failed(_) => None,
             };
             if let Some(next) = next {
@@ -136,7 +168,8 @@ impl Workers {
             }
             match kit.state {
                 State::Failed(_) => {}
-                State::Running(_) => ctx.request_repaint_after(IDLE_POLL),
+                State::Running(..) if active => ctx.request_repaint_after(POLL),
+                State::Running(..) => ctx.request_repaint_after(IDLE_POLL),
                 _ => ctx.request_repaint_after(POLL),
             }
         }
@@ -151,6 +184,94 @@ fn transition(state: &mut State, next: fn(Worker) -> State) -> Option<State> {
 }
 
 impl Operandi {
+    /// A contribution becomes live only after the installed worker has passed its probe.
+    pub(crate) fn kit_worker_frame(&mut self, ctx: &egui::Context) {
+        self.kit_pythons.workers.poll(ctx);
+        let mut attached = std::mem::take(&mut self.kit_pythons.workers.surfaces);
+        let active: Vec<_> = self
+            .kit_pythons
+            .workers
+            .kits
+            .iter()
+            .filter_map(|(id, activation)| {
+                let State::Running(worker, callbacks) = &activation.state else {
+                    return None;
+                };
+                Some((
+                    id.clone(),
+                    worker.generation(),
+                    activation.interaction.clone(),
+                    activation.writes_channels,
+                    callbacks.port(),
+                ))
+            })
+            .collect();
+        let mut changed = false;
+        if !active.is_empty()
+            && self.editor.kit_callback_basis().document == Document(0)
+            && let Err(problem) = self.editor.synchronize_identities()
+        {
+            self.status = problem;
+        }
+        let document = self.editor.kit_callback_basis().document;
+        let document_changed = self
+            .kit_pythons
+            .workers
+            .document
+            .replace(document)
+            .is_some_and(|previous| previous != document);
+        if document_changed {
+            self.cancel_kit_view_tool();
+        }
+        let retired: Vec<_> = attached
+            .iter()
+            .filter(|(id, registered)| {
+                document_changed
+                    || !active.iter().any(|(active_id, generation, ..)| {
+                        active_id == *id && *generation == registered.generation
+                    })
+            })
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in retired {
+            if let Some(previous) = attached.remove(&id) {
+                changed |= previous.widget;
+                previous.detach(self, &id);
+            }
+        }
+        for (id, generation, interaction, writes_channels, port) in active {
+            if !attached.contains_key(&id) {
+                match surfaces::Attached::new(
+                    self,
+                    &id,
+                    &interaction,
+                    generation,
+                    port,
+                    writes_channels,
+                ) {
+                    Ok(next) => {
+                        changed |= next.widget;
+                        attached.insert(id.clone(), next);
+                    }
+                    Err(error) => self.status = error,
+                }
+            }
+        }
+        if document_changed && !attached.is_empty() {
+            self.editor.kit_scene_loaded();
+        }
+        for registered in attached.values_mut() {
+            if let Err(error) = registered.tick(&mut self.editor) {
+                self.status = error;
+            }
+        }
+        self.kit_pythons.workers.surfaces = attached;
+        if changed {
+            self.sync_kit_palettes();
+            self.kit_manager.stale();
+        }
+    }
+
     pub(super) fn enable_reviewed_worker(&mut self, id: String, digest: String) {
         let line = format!("operandi.kit.enable id:{id}");
         self.kit_pythons.workers.reviewed = Some((id, digest));
@@ -161,6 +282,9 @@ impl Operandi {
     /// API 4 grants are tied to the reviewed bytes and live in this session.
     /// The old command implementation retains API 1–3 behaviours.
     pub(super) fn worker_kit_command(&mut self, name: &str, rest: &str) -> Option<Result<String>> {
+        if name == "operandi.kit.tool" {
+            return Some(self.start_kit_view_tool(rest));
+        }
         if name == "operandi.kit.reload" {
             self.restart_worker_kits();
             return None;
@@ -214,6 +338,42 @@ impl Operandi {
         Some(result)
     }
 
+    fn start_kit_view_tool(&mut self, rest: &str) -> Result<String> {
+        let tokens = command::tokens(rest)?;
+        let args = operandi_core::command_args::bind("operandi.kit.tool", &tokens, &["id"])?;
+        let id = args[0].ok_or("Select a kit tool")?;
+        let activation = self.kit_pythons.workers.kits.get(id).ok_or("Kit is off")?;
+        let State::Running(worker, callbacks) = &activation.state else {
+            return Err("Kit is off".into());
+        };
+        let label = activation
+            .interaction
+            .tool
+            .as_ref()
+            .ok_or("Kit has no viewport tool")?
+            .clone();
+        let port = callbacks.port();
+        let grant = surfaces::grant(worker.generation(), activation.writes_channels);
+        if self
+            .kit_pythons
+            .workers
+            .tool
+            .as_ref()
+            .is_some_and(|tool| tool.belongs_to(id))
+        {
+            self.cancel_kit_view_tool();
+            return Ok(format!("{label} dropped"));
+        }
+        if self.editor.session.has_active_task() {
+            return Err("Drop the active tool before opening a kit tool".into());
+        }
+        self.cancel_kit_view_tool();
+        self.editor.synchronize_identities()?;
+        self.kit_pythons.workers.tool =
+            Some(tool::LiveTool::new(self, id.to_owned(), port, grant)?);
+        Ok(format!("{label}: click or drag on an editable mesh"))
+    }
+
     pub(super) fn reconcile_worker_kits(&mut self) {
         let kits = self.environment.paths().kits();
         for (id, activation) in &mut self.kit_pythons.workers.kits {
@@ -246,6 +406,8 @@ impl Operandi {
                     id.clone(),
                     Activation {
                         digest: kit.digest.clone(),
+                        interaction: Default::default(),
+                        writes_channels: false,
                         state: State::Failed(error),
                     },
                 );
@@ -303,12 +465,7 @@ pub(crate) fn run_child_if_requested(args: &[String]) {
 fn initialize(stage: &Path) -> Result<operandi_python::kit_worker::Callback> {
     let root = stage.join("kit");
     let package = WorkerPackage::read(&root)?;
-    let offered: Catalog = [(
-        ECHO_CAPABILITY.parse().expect("valid echo capability"),
-        Capability::default(),
-    )]
-    .into();
-    let catalog = package.negotiate(&offered)?;
+    let catalog = catalog(&package)?;
     match &package.entry {
         EntryPoint::Echo => Ok(Box::new(|request, packet| {
             echo(request).map(|reply| (reply, packet))
@@ -334,4 +491,63 @@ fn initialize(stage: &Path) -> Result<operandi_python::kit_worker::Callback> {
             }))
         }
     }
+}
+
+fn catalog(package: &WorkerPackage) -> Result<Catalog> {
+    let mut offered = Catalog::new();
+    let mut offer = |name: &str| {
+        offered.insert(
+            name.parse().expect("built-in capability"),
+            Capability::default(),
+        );
+    };
+    offer(ECHO_CAPABILITY);
+    if matches!(package.entry, EntryPoint::Python { .. }) {
+        for name in [
+            "tool.input@1",
+            "ui.widget@1",
+            "scene.events@1",
+            "scene.channels.edit@1",
+        ] {
+            offer(name);
+        }
+    }
+    package.negotiate(&offered)
+}
+
+fn has(catalog: &Catalog, name: &str) -> bool {
+    operandi_kit_worker::api::capability::query(catalog, name, 1).is_some()
+}
+
+pub(super) fn interaction_review(package: &WorkerPackage) -> Result<Vec<String>> {
+    let catalog = catalog(package)?;
+    let declared = &package.interaction;
+    check_interaction(declared, &catalog)?;
+    let mut details = Vec::new();
+    if let Some(tool) = &declared.tool {
+        details.push(format!("Viewport tool: {tool}"));
+    }
+    if let Some(widget) = &declared.widget {
+        details.push(format!("Panel and layout view: {widget}"));
+    }
+    if declared.events {
+        details.push("Receives document events while enabled.".into());
+    }
+    if has(&catalog, "scene.channels.edit") {
+        details.push("Can propose built-in item channel edits through its callbacks.".into());
+    }
+    Ok(details)
+}
+
+fn check_interaction(interaction: &Interaction, catalog: &Catalog) -> Result<()> {
+    for (declared, name) in [
+        (interaction.tool.is_some(), "tool.input"),
+        (interaction.widget.is_some(), "ui.widget"),
+        (interaction.events, "scene.events"),
+    ] {
+        if declared && !has(catalog, name) {
+            return Err(format!("Kit interaction needs the {name}@1 capability"));
+        }
+    }
+    Ok(())
 }

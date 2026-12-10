@@ -250,3 +250,24 @@ driver setup use native scene version 113 when present.
 
 These entry points are available to the Rust host. Runtime activation,
 worker calls and driver scheduling are separate integrations.
+
+## Try a live tool and panel
+
+The Loom worker sample in `examples/kits/loom/worker` uses a viewport tool and
+a host-drawn panel to change a mesh item's Y position. Build an installable
+folder by running `python3 package.py loom-worker-kit` from the sample folder.
+Use the same Python major and minor version that Operandi bundles.
+
+Open **System > Kits**, install the generated folder, then review it and turn
+it on. Add a mesh with a polygon surface, choose **Pick Mesh for Loom** in Kit
+Manager, and drag on the mesh in a 3D view. The host checks the picked source
+and applies the worker's channel edit on release as one undo step. Escape
+cancels the pending interaction. Open **Loom Height** in **Layout >
+Windows/Palettes**, or choose it in a layout view's content menu. Drag in the
+panel after picking a mesh to adjust its height. The worker clears its pick
+when the document is replaced or the item list loses an item.
+
+The Python worker requests `tool.input@1`, `ui.widget@1`, `scene.events@1`
+and `scene.channels.edit@1` in its manifest. The host still verifies the
+request's document, generation and revision. The edit capability permits
+built-in item channel edits. Event replies are read-only acknowledgements.

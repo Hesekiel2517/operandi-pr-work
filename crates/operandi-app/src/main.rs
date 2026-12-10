@@ -3874,6 +3874,7 @@ impl Operandi {
         self.anim_frame(ctx);
         // A running script's calls and the Script Console (python_ui.rs).
         self.python_frame(ctx);
+        self.kit_worker_frame(ctx);
         // Alt+Tab / Alt+Shift+Tab presses the raw-input hook kept.
         self.tool_set_cycle_keys(ctx);
         self.toolbar(ctx);

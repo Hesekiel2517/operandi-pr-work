@@ -53,10 +53,34 @@ struct LockedFile {
     licence: String,
 }
 
+/// Initial interactive contributions supplied by a reviewed Python worker.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Interaction {
+    pub tool: Option<String>,
+    pub widget: Option<String>,
+    #[serde(default)]
+    pub events: bool,
+}
+
+impl Interaction {
+    fn check(&self) -> Result<()> {
+        for label in [&self.tool, &self.widget].into_iter().flatten() {
+            if label.trim().is_empty() || label.len() > 128 || label.chars().any(char::is_control) {
+                return Err(
+                    "Kit interaction labels must contain 1–128 bytes of display text".into(),
+                );
+            }
+        }
+        Ok(())
+    }
+}
+
 pub struct WorkerPackage {
     pub manifest: KitManifest,
     pub entry: EntryPoint,
     pub digest: String,
+    pub interaction: Interaction,
     contract: KitContract,
     files: Vec<Entry>,
     wheels: Vec<wheel::Wheel>,
@@ -104,6 +128,8 @@ impl WorkerPackage {
         }
         let mut table: toml::Table = toml::from_str(manifest_text).map_err(|e| e.to_string())?;
         let runtime: Option<Runtime> = take(&mut table, "runtime")?;
+        let interaction: Interaction = take(&mut table, "interaction")?.unwrap_or_default();
+        interaction.check()?;
         let permissions: Permissions = take(&mut table, "permissions")?.unwrap_or_default();
         let contract = KitContract::parse(&toml::to_string(&table).map_err(|e| e.to_string())?)?;
         let (entry, wheels) = entry_point(runtime, &files)?;
@@ -113,6 +139,7 @@ impl WorkerPackage {
             manifest,
             entry,
             digest,
+            interaction,
             contract,
             files,
             wheels,

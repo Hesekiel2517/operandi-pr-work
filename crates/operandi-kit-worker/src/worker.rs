@@ -299,6 +299,10 @@ fn validate_reply(request: &Request, reply: &Response) -> Result<(), WorkerError
     }
     let correct = match (&request.target, &reply.body) {
         (Target::Echo, Reply::Echo { value }) => value == request,
+        (Target::Observe, Reply::Observed) => matches!(
+            request.input,
+            operandi_kit_api::interaction::Input::Events { .. }
+        ),
         (Target::Tool { .. }, Reply::Tool { edit, .. })
         | (Target::Widget { .. }, Reply::Widget { edit, .. }) => {
             edit.as_ref().is_none_or(|edit| edit.basis == request.basis)

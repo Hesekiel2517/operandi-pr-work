@@ -213,3 +213,196 @@ fn kit_worker_native_child_loads_lane_a_frozen_binary() {
     .unwrap();
     expect_echo(&mut start(WorkerPackage::read(&root.0).unwrap()), 1, None);
 }
+
+#[cfg(feature = "python")]
+mod live_sample {
+    use super::*;
+    use operandi_core::editor::kit_edit::{Unit, describe};
+    use operandi_core::editor::kit_events::EventKind;
+    use operandi_core::editor::kit_request::{EditGrant, EditRequest};
+    use operandi_core::{Command as EditCommand, Editor, persistence};
+    use operandi_kit_api::fixture::{Request, Response, Target};
+    use operandi_kit_api::identity::{
+        Element, ElementBasis, ElementKind, ItemId, RequestStamp, SurfaceId, ToolSession,
+        TopologyGeneration, ViewInstance, WidgetId,
+    };
+    use operandi_kit_api::interaction::{Button, Input, Modifiers, Pick};
+    use operandi_kit_api::value::{ChannelAddress, Value};
+
+    const ENTRY: &str = include_str!("../../../examples/kits/loom/worker/entry.py");
+    const MANIFEST: &str = include_str!("../../../examples/kits/loom/worker/kit.toml");
+
+    fn install(root: &std::path::Path) -> WorkerPackage {
+        let source = root.join("source");
+        fs::create_dir(&source).unwrap();
+        fs::write(source.join("kit.toml"), MANIFEST).unwrap();
+        fs::write(source.join("entry.py"), ENTRY).unwrap();
+        let python = operandi_python::version().unwrap();
+        let minor = python.split('.').nth(1).unwrap();
+        let lock = format!(
+            "target = {:?}\npython_tag = \"cpython-3{minor}\"\n{}",
+            this_platform(),
+            lock_entry("entry.py", ENTRY.as_bytes(), "0.1.0"),
+        );
+        fs::write(source.join(LOCK_FILE), lock).unwrap();
+        let kits = root.join("installed");
+        kit_folder::install(&source, &kits, false).unwrap();
+        WorkerPackage::read(&kits.join("loom_worker")).unwrap()
+    }
+
+    fn exchange(
+        worker: &mut Worker,
+        basis: SnapshotBasis,
+        sequence: u64,
+        target: Target,
+        input: Input,
+    ) -> (Request, Response) {
+        let request = Request {
+            stamp: RequestStamp {
+                generation: worker.generation(),
+                document: basis.document,
+                sequence: Sequence(sequence),
+            },
+            basis,
+            target,
+            modifiers: Modifiers::default(),
+            input,
+        };
+        worker.submit(request.clone(), WAIT).unwrap();
+        let Event::Reply(response) = wait(worker, Some(basis)) else {
+            panic!("worker must return a regular callback reply");
+        };
+        (request, *response)
+    }
+
+    fn apply(editor: &mut Editor, request: &Request, response: Response, grant: &EditGrant) {
+        let edit = EditRequest::from_callback(editor, request).unwrap();
+        let plan = edit.resolve(response, grant).unwrap().unwrap();
+        edit.commit(editor, grant, plan).unwrap();
+    }
+
+    fn height(editor: &Editor, id: ItemId) -> f64 {
+        let channel = describe(
+            &editor.scene,
+            ChannelAddress {
+                item: id,
+                key: "pos.Y".into(),
+            },
+        )
+        .unwrap();
+        assert_eq!(channel.unit, Unit::Metres);
+        let Value::Number(value) = channel.value else {
+            panic!("expected numeric height")
+        };
+        value
+    }
+
+    #[test]
+    fn kit_worker_live_sample_edits_notifies_undoes_and_reopens() {
+        let root = Scratch::new("live-sample");
+        let package = install(&root.0);
+        assert!(package.interaction.events);
+        let mut worker = start(package);
+        let grant = EditGrant {
+            generation: worker.generation(),
+            packages: Default::default(),
+            package_fields: Default::default(),
+            builtin_channels: true,
+        };
+        let mut editor = Editor::default();
+        let sub = editor
+            .subscribe_kit_events(worker.generation(), &[EventKind::SceneLoaded])
+            .unwrap();
+        editor.kit_scene_loaded();
+        let event = editor
+            .take_kit_events(worker.generation(), sub)
+            .unwrap()
+            .batch;
+        let (_, reply) = exchange(
+            &mut worker,
+            editor.kit_callback_basis(),
+            1,
+            Target::Observe,
+            Input::Events { batch: event },
+        );
+        assert_eq!(reply.body, Reply::Observed);
+        editor.dispatch(EditCommand::NewMesh).unwrap();
+        let item = editor.scene.active().unwrap();
+        let id = ItemId(item.id);
+        let element = Element {
+            basis: ElementBasis {
+                item: id,
+                surface: SurfaceId(1),
+                topology: TopologyGeneration(item.mesh.stamp()),
+            },
+            kind: ElementKind::Polygon,
+            index: 0,
+        };
+        let tool = Target::Tool {
+            session: ToolSession(1),
+            view: ViewInstance(1),
+            handle: None,
+        };
+        let press = Input::PickedPress {
+            point: [0.0, 120.0],
+            button: Button::Primary,
+            pick: Pick::Hit {
+                position: [0.0; 3],
+                normal: [0.0, 1.0, 0.0],
+                distance: 2.0,
+                item: id,
+                element: Some(element),
+                source: Some(element),
+            },
+        };
+        let (_, reply) = exchange(
+            &mut worker,
+            editor.kit_callback_basis(),
+            2,
+            tool.clone(),
+            press,
+        );
+        assert!(matches!(reply.body, Reply::Tool { ref draw, edit: None, .. } if !draw.is_empty()));
+        let release = |y| Input::Release {
+            point: [0.0, y],
+            button: Button::Primary,
+        };
+        let (request, response) = exchange(
+            &mut worker,
+            editor.kit_callback_basis(),
+            3,
+            tool,
+            release(60.0),
+        );
+        apply(&mut editor, &request, response, &grant);
+        assert_eq!(height(&editor, id), 0.5);
+
+        let widget = Target::Widget {
+            view: ViewInstance(2),
+            widget: WidgetId(1),
+        };
+        let (request, response) = exchange(
+            &mut worker,
+            editor.kit_callback_basis(),
+            4,
+            widget,
+            release(0.0),
+        );
+        apply(&mut editor, &request, response, &grant);
+        assert_eq!(height(&editor, id), 1.0);
+        assert!(EditRequest::from_callback(&mut editor, &request).is_err());
+        editor.dispatch(EditCommand::Undo).unwrap();
+        assert_eq!(height(&editor, id), 0.5);
+        editor.dispatch(EditCommand::Redo).unwrap();
+        assert_eq!(height(&editor, id), 1.0);
+
+        let scene_file = root.0.join("live.opscene");
+        persistence::save(&scene_file, &editor.scene).unwrap();
+        drop(worker);
+        let reopened = Editor {
+            scene: persistence::load(&scene_file).unwrap(),
+            ..Default::default()
+        };
+        assert_eq!(height(&reopened, id), 1.0);
+    }
+}

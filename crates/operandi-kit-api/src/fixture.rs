@@ -45,6 +45,7 @@ pub struct Request {
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Target {
     Echo,
+    Observe,
     Tool {
         session: ToolSession,
         view: ViewInstance,
@@ -66,6 +67,7 @@ pub struct Response {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Reply {
+    Observed,
     Echo {
         value: Request,
     },

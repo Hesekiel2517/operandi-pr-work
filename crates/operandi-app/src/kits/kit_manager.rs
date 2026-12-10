@@ -326,7 +326,6 @@ impl Operandi {
     /// One frame of the open kit dialog, if any.
     pub(crate) fn kit_manager_dialogs(&mut self, ctx: &Context) {
         self.poll_kit_get();
-        self.kit_pythons.workers.poll(ctx);
         if let Some(mut ask) = self.kit_manager.install.take() {
             let outcome = self.show_form(ctx, &mut ask.dialog);
             self.kit_manager.install = Some(ask);
@@ -394,6 +393,19 @@ impl Operandi {
         self.kit_manager.ask = Some(match WorkerPackage::read(folder) {
             Ok(package) => {
                 let mut message = turn_on_message(&package.manifest);
+                match super::kit_worker::interaction_review(&package) {
+                    Ok(details) => {
+                        for detail in details {
+                            message.push('\n');
+                            message.push_str(&detail);
+                        }
+                    }
+                    Err(error) => {
+                        self.kit_manager.ask =
+                            Some(Ask::Notice(form::Dialog::notice(title, &error)));
+                        return;
+                    }
+                }
                 let files = package.payload_paths().collect::<Vec<_>>();
                 if !files.is_empty() {
                     message.push_str(&format!("\nRuntime files: {}", files.join(", ")));
@@ -481,6 +493,9 @@ impl Operandi {
                     )));
                     if worker {
                         rows.push(Row::message(worker_status));
+                        if let Some(label) = self.kit_pythons.workers.tool_label(&id) {
+                            rows.push(Row::button(&format!("{id}.tool"), label));
+                        }
                     }
                     let adds = kit_adds(m);
                     if !adds.is_empty() {
@@ -565,6 +580,7 @@ impl Operandi {
                     "on" if values.bool(key) => self.ask_turn_on_kit(id),
                     "on" => self.execute(&format!("operandi.kit.disable id:{id}")),
                     "turnOn" => self.ask_turn_on_kit(id),
+                    "tool" => self.execute(&format!("operandi.kit.tool id:{id}")),
                     "remove" => self.ask_remove_kit(id),
                     "show" => {
                         let dir = self.environment.paths().kits().join(id);

@@ -32,14 +32,47 @@ pub struct EditPreview {
     scene: Scene,
 }
 
+impl Editor {
+    /// A live UI callback stays on the same basis until the editor publishes
+    /// another change. Geometry identities are checked again before committing.
+    pub fn kit_callback_basis(&self) -> SnapshotBasis {
+        SnapshotBasis {
+            document: Document(self.identities.epoch),
+            snapshot: Snapshot(self.identities.publication),
+            revision: Revision(self.revision),
+        }
+    }
+}
+
 impl EditRequest {
+    /// Bind an already queued live callback to the current editor state.
+    pub fn from_callback(
+        editor: &mut Editor,
+        request: &operandi_kit_api::fixture::Request,
+    ) -> Result<Self> {
+        editor.synchronize_identities()?;
+        if !matches!(request.target, Target::Tool { .. } | Target::Widget { .. })
+            || request.stamp.document != request.basis.document
+            || request.basis != editor.kit_callback_basis()
+        {
+            return Err("Kit edit snapshot is stale or has no edit rights".into());
+        }
+        Ok(Self {
+            stamp: request.stamp,
+            basis: request.basis,
+            target: request.target.clone(),
+            scene: editor.scene.clone(),
+            identity_publication: editor.identities.publication,
+        })
+    }
+
     pub fn begin(
         editor: &mut Editor,
         generation: KitGeneration,
         sequence: Sequence,
         target: Target,
     ) -> Result<Self> {
-        if matches!(target, Target::Echo) {
+        if matches!(target, Target::Echo | Target::Observe) {
             return Err("This callback has no document edit rights".into());
         }
         let ticket = editor.identity_ticket()?;
