@@ -5,7 +5,7 @@ use super::*;
 use crate::view::advanced_view::{
     self, Anisotropic, CurvatureDisplay, CurvatureMode, Detail, DisplayOverride, Dither, Lighting,
     MAX_CURVATURE_INTENSITY, MsaaSamples, Options, Preset, ShadowCascades, ShadowResolution,
-    SurfaceAa,
+    SurfaceAa, WireframeAa,
 };
 
 use advanced_view::{
@@ -36,6 +36,7 @@ const RESOLUTION: &str = "advanced_shadow_resolution";
 const SCREEN_REFLECTIONS: &str = "advanced_screen_reflections";
 const SURFACE_AA: &str = "advanced_surface_aa";
 const TEXTURES: &str = "advanced_textures";
+const WIREFRAME_AA: &str = "advanced_wireframe_aa";
 
 pub(super) const COMMANDS: &[(&str, &str)] = &[
     ("operandi.view3d.advancedAmbientOcclusion", AO),
@@ -74,6 +75,7 @@ pub(super) const COMMANDS: &[(&str, &str)] = &[
     ("operandi.view3d.advancedShadowResolution", RESOLUTION),
     ("operandi.view3d.advancedSurfaceAa", SURFACE_AA),
     ("operandi.view3d.advancedTextures", TEXTURES),
+    ("operandi.view3d.advancedWireframeAa", WIREFRAME_AA),
     transparency::COMMANDS[0],
     transparency::COMMANDS[1],
     transparency::COMMANDS[2],
@@ -137,6 +139,7 @@ pub(super) fn apply(drawing: &mut view_display::Drawing, values: &Values, k: &st
         RESOLUTION => opt.shadow_resolution = ShadowResolution::CHOICES[choice].0,
         SURFACE_AA => opt.surface_aa = SurfaceAa::CHOICES[choice].0,
         MSAA_SAMPLES => opt.msaa_samples = MsaaSamples::CHOICES[choice].0,
+        WIREFRAME_AA => opt.wireframe_aa = WireframeAa::CHOICES[choice].0,
         TEXTURES => opt.textures = values.bool(k),
         // Keep legacy scripts and the Visibility checkbox effective. The
         // Advanced dropdown then exposes the same source the old view used.
@@ -172,6 +175,7 @@ pub(super) fn values(v: &mut Values, drawing: &view_display::Drawing) {
         (SCREEN_REFLECTIONS, o.screen_reflections.index()),
         (SURFACE_AA, o.surface_aa.index()),
         (MSAA_SAMPLES, o.msaa_samples.index()),
+        (WIREFRAME_AA, o.wireframe_aa.index()),
     ] {
         v.set(key, Value::Choice(value));
     }
@@ -336,6 +340,14 @@ pub(super) fn extend_tabs(tabs: &mut [panel::Tab], show: bool) {
         .tip("Refine edges while the view is still. Set to 1 to turn off")
         .not_channel(),
     );
+    // UIC-113/125: the three wire modes use the shared dropdown.
+    rows.push(choice(
+        WIREFRAME_AA,
+        "Wireframe Anti-Aliasing",
+        WireframeAa::CHOICES,
+        o.wireframe_aa.index(),
+        "Off uses hard edges, System uses raster coverage, and Full smooths strokes in the shader",
+    ));
     rows.extend(transparency::rows(o.transparency));
     rows.extend(curvature_rows(o));
 }

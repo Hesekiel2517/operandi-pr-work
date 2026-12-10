@@ -85,6 +85,7 @@ pub struct Look {
     pub(crate) advanced: advanced_view::Options,
     pub(crate) ssao_receiver: bool,
     pub(crate) curvature_receiver: bool,
+    pub(crate) wire_pixel_size: f32,
 }
 /// Fade Wireframe on Small Polygons: an edge drawn shorter than
 /// `WIRE_FADE_GONE` points has no wire, one longer than `WIRE_FADE_FULL`
@@ -195,6 +196,7 @@ impl Look {
             advanced: Default::default(),
             ssao_receiver: false,
             curvature_receiver: false,
+            wire_pixel_size: 1.,
         }
     }
     /// Whether see-through materials show through in this look (viewport
@@ -219,6 +221,10 @@ impl Look {
         display: &crate::view_display::ViewDisplay,
         mode: operandi_core::Mode,
     ) -> [Self; 2] {
+        let mut advanced = display.settings.drawing.advanced;
+        if !advanced_view::visible(&display.settings) {
+            advanced.wireframe_aa = advanced_view::WireframeAa::System;
+        }
         [true, false].map(|active| {
             let group = display.group(active).unwrap_or(display.settings.inactive);
             Self {
@@ -230,7 +236,7 @@ impl Look {
                     }),
                 ambient: display.settings.drawing.ambient(),
                 matcap: display.settings.drawing.matcap,
-                advanced: display.settings.drawing.advanced,
+                advanced,
                 ..Self::of(display.effective(group, mode))
             }
         })
@@ -339,8 +345,8 @@ impl Look {
             } else {
                 0.
             },
-            0.,
-            0.,
+            self.advanced.wireframe_aa.index() as f32,
+            self.wire_pixel_size,
         ])
         .chain(self.advanced_uniform())
         .flat_map(|f| f.to_le_bytes())
@@ -2837,6 +2843,7 @@ impl ViewportGpu {
             self.looks.insert(view, [make(), make()]);
         }
         for (k, mut look) in world.looks.into_iter().enumerate() {
+            look.wire_pixel_size = world.camera[21] / size[1] as f32;
             look.ssao_receiver =
                 effects.is_some_and(|effects| effects.occlusion.is_some()) && look.style.shadows();
             look.curvature_receiver = effects.is_some_and(|effects| effects.curvature.is_some())
@@ -4990,7 +4997,11 @@ struct Placement { m: mat4x4<f32>, n: mat4x4<f32>, local: mat4x4<f32>, ln: mat4x
 // An Instancer copy drawn by instancing goes through its own matrix
 // first (instance_draw.rs; the identity otherwise).
 fn placed(p: vec3<f32>) -> vec3<f32> { return (place.m * (inst_m * vec4<f32>(p, 1.0))).xyz; }
-struct Out { @builtin(position) position: vec4<f32>, @location(0) color: vec4<f32> };
+struct Out {
+  @builtin(position) position: vec4<f32>,
+  @location(0) color: vec4<f32>,
+  @location(1) @interpolate(linear, center) stroke: vec2<f32>,
+};
 struct FillOut {
   @builtin(position) position: vec4<f32>,
   @location(0) color: vec4<f32>,
@@ -5572,12 +5583,34 @@ fn edge_out_fading(a: vec3<f32>, b: vec3<f32>, k: vec3<f32>, c: vec4<f32>, fades
   // k.z: 0 for the plain edge width, otherwise the width in points.
   let width = select(cam.view.z, k.z, k.z > 0.0);
   var clip = select(ca, cb, k.x > 0.5);
-  let offset = normal * k.y * width * 0.5 / half;
+  out.stroke = wire_distance(width, k.y);
+  let offset = normal * out.stroke.x / half;
   clip = vec4<f32>(clip.xy + offset * clip.w, clip.z, clip.w);
   // Sit just in front of the edge's own surface (`pulled`).
   out.position = pulled(clip, 0.002, EDGE_PULL); return out;
 }
-@fragment fn fs(in: Out) -> @location(0) vec4<f32> { return in.color; }
+// Give analytic coverage a physical pixel on either side so the rasterizer
+// does not clip the filter. System uses the original stroke geometry.
+fn wire_distance(width: f32, side: f32) -> vec2<f32> {
+  let half_width = width * 0.5;
+  let margin = select(look.curvature.w, 0.0, look.curvature.z == 1.0);
+  return vec2<f32>(side * (half_width + margin), half_width);
+}
+@fragment fn fs(in: Out) -> @location(0) vec4<f32> {
+  let mode = look.curvature.z;
+  let distance = in.stroke.x;
+  let half_width = in.stroke.y;
+  if (mode == 1.0) { return in.color; }
+  if (mode == 0.0) {
+    if (distance < -half_width || distance >= half_width) { discard; }
+    return in.color;
+  }
+  // The overlap of a one-pixel footprint with the unexpanded stroke.
+  let pixel = look.curvature.w;
+  let lo = max(distance - 0.5 * pixel, -half_width);
+  let hi = min(distance + 0.5 * pixel, half_width);
+  return vec4<f32>(in.color.rgb, in.color.a * clamp((hi - lo) / pixel, 0.0, 1.0));
+}
 // Selection x-ray: only highlighted strokes (selection, k.z > 0), faded by
 // the x-ray opacity in cam.view.w; drawn where the depth test fails.
 @vertex fn vs_edge_xray(@location(0) a: vec3<f32>, @location(1) b: vec3<f32>, @location(2) q: vec4<u32>, @location(3) c_in: vec4<f32>, @location(5) s1: vec4<f32>, @location(6) s2: vec4<f32>) -> Out { return edge_xray_main(a, b, q, c_in, s1, s2); }

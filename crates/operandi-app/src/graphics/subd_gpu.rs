@@ -249,7 +249,8 @@ fn p_slope(a: vec3<f32>, m: vec3<f32>, b: vec3<f32>, t: f32) -> vec3<f32> {
   dir = normalize(dir);
   let normal = vec2<f32>(-dir.y, dir.x);
   let width = select(cam.view.z, k.z, k.z > 0.0);
-  let offset = normal * side * width * 0.5 / half;
+  out.stroke = wire_distance(width, side);
+  let offset = normal * out.stroke.x / half;
   var clip = vec4<f32>(cp.xy + offset * cp.w, cp.z, cp.w);
   out.position = pulled(clip, 0.002, EDGE_PULL);
   return out;

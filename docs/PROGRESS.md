@@ -5530,3 +5530,5 @@ Provisional material, lighting and overlay choices are recorded under
 - Advanced viewport **Surface Anti-Aliasing** lets each view use System,
   Off or an explicit MSAA count. System retains the prior behavior. Quality
   uses Off, and 4x requires support for both color and depth targets.
+- Advanced viewport **Wireframe Anti-Aliasing** adds Off and shader-smoothed
+  Full alongside the existing System coverage. Quality uses Full.

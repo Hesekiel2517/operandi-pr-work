@@ -27,6 +27,7 @@ choices!(ShadowResolution, Low => "Low", Mid => "Mid", High => "High");
 choices!(Dither, Off => "Off", Ordered => "Ordered");
 choices!(SurfaceAa, System => "System", Off => "Off", Msaa => "MSAA");
 choices!(MsaaSamples, One => "1x", Four => "4x");
+choices!(WireframeAa, Off => "Off", System => "System", Full => "Full");
 choices!(Anisotropic, Off => "Off", GpuMax => "GPU Max");
 choices!(DisplayOverride, None => "None", NoWire => "Without Wireframe",
     NoWidgets => "Without Wireframe and Widgets");
@@ -202,6 +203,8 @@ pub(crate) struct Options {
     pub surface_aa: SurfaceAa,
     #[serde(skip_serializing_if = "MsaaSamples::is_one")]
     pub msaa_samples: MsaaSamples,
+    #[serde(skip_serializing_if = "WireframeAa::is_system")]
+    pub wireframe_aa: WireframeAa,
     pub normal_maps: bool,
     pub bump_maps: bool,
     pub textures: bool,
@@ -260,6 +263,12 @@ impl SurfaceAa {
     }
 }
 
+impl WireframeAa {
+    fn is_system(&self) -> bool {
+        *self == Self::System
+    }
+}
+
 impl MsaaSamples {
     fn is_one(&self) -> bool {
         *self == Self::One
@@ -281,6 +290,7 @@ impl Default for Options {
             progressive_aa: PROGRESSIVE_AA_OFF,
             surface_aa: SurfaceAa::System,
             msaa_samples: MsaaSamples::One,
+            wireframe_aa: WireframeAa::System,
             normal_maps: true,
             bump_maps: true,
             textures: true,
@@ -359,6 +369,7 @@ impl Preset {
                 options.lighting = Some(Lighting::DefaultEnvironment);
                 options.shadow_cascades = ShadowCascades::X2;
                 options.surface_aa = SurfaceAa::Off;
+                options.wireframe_aa = WireframeAa::Full;
             }
             Self::Simplified => {
                 drawing.ambient_intensity = 44;

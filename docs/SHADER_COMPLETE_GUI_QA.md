@@ -66,6 +66,11 @@ style unless a step says otherwise.
     lumpy like the render. Drag a point with Move: the lumps follow
     smoothly while dragging. Other styles show the plain sphere.
 
+14d. **Wireframe Anti-Aliasing.** Orbit a mesh with long diagonal edges
+    and show its Advanced wireframe overlay. Compare Off, System and Full
+    under Advanced Options. Full softens stepped edges, and switching
+    modes leaves the surface shading alone. Repeat with a subdivision cage.
+
 14e. **Surface Anti-Aliasing.** Split an Advanced view of a mesh with
     diagonal silhouettes. Under Advanced Options set one view to Off and
     the other to MSAA with Multisample Count at 4x. On supported hardware

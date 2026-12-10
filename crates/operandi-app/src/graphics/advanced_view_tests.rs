@@ -2,6 +2,7 @@
 use crate::view::advanced_view::{
     Anisotropic, CurvatureDisplay, CurvatureMode, Detail, DisplayOverride, Dither, Lighting,
     MsaaSamples, Options, ScreenReflections, ShadowCascades, ShadowResolution, SurfaceAa,
+    WireframeAa,
 };
 use crate::view_display::Style;
 use crate::*;
@@ -9,11 +10,13 @@ use crate::*;
 mod lighting;
 mod raster_aa;
 mod transparency;
+mod wireframe_aa;
 
 const OPTIONS: &[(&str, &str)] = &[
     ("advancedNormalMaps", "false"),
     ("advancedSurfaceAa", "MSAA"),
     ("advancedMultisampleCount", "4x"),
+    ("advancedWireframeAa", "Off"),
     ("advancedProgressiveAa", "16"),
     ("advancedBumpMaps", "false"),
     ("advancedTextures", "false"),
@@ -53,6 +56,7 @@ fn advanced_options_roundtrip_the_layout_and_keep_older_views() {
         progressive_aa: 16,
         surface_aa: SurfaceAa::Msaa,
         msaa_samples: MsaaSamples::Four,
+        wireframe_aa: WireframeAa::Off,
         normal_maps: false,
         bump_maps: false,
         textures: false,
@@ -146,6 +150,7 @@ fn advanced_presets_update_only_the_advanced_settings_of_the_view() {
             lighting: Some(Lighting::DefaultEnvironment),
             shadow_cascades: ShadowCascades::X2,
             surface_aa: SurfaceAa::Off,
+            wireframe_aa: WireframeAa::Full,
             ..Options::default()
         }
     );
