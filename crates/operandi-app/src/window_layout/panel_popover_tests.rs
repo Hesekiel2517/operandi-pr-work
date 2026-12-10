@@ -30,7 +30,7 @@ fn every_panel_has_a_line() {
     let mut a = box_app();
     a.execute("operandi.panel.popover panel:nothing");
     assert!(a.status.contains("no panel nothing"), "{}", a.status);
-    assert!(a.panel_popover.is_none());
+    assert!(a.panel_popovers.active.is_none());
 }
 
 /// Items opens on its own, near the pointer, and the docked panels stay
@@ -45,7 +45,8 @@ fn items_pops_out_alone_beside_the_docked_panels() {
     a.execute("operandi.panel.popover panel:items");
     frame(&mut a, &ctx, vec![]);
     let rect = a
-        .panel_popover
+        .panel_popovers
+        .active
         .as_ref()
         .and_then(|p| p.rect)
         .expect("drawn");
@@ -60,7 +61,7 @@ fn items_pops_out_alone_beside_the_docked_panels() {
     assert!(!a.panel_popover_open(PopPanel::Kind(PanelKind::Items)));
     frame(&mut a, &ctx, vec![]);
     frame(&mut a, &ctx, vec![Event::PointerMoved(at + vec2(4., 4.))]);
-    assert!(a.panel_popover.is_some());
+    assert!(a.panel_popovers.active.is_some());
 }
 
 /// Rolling off closes an unpinned one (once the pointer has been over
@@ -74,8 +75,8 @@ fn rolling_off_closes_it_unless_pinned() {
     a.execute("operandi.panel.popover panel:toolbox");
     frame(&mut a, &ctx, vec![]);
     frame(&mut a, &ctx, vec![Event::PointerMoved(at + vec2(4., 4.))]);
-    assert!(a.panel_popover.is_some(), "still over it");
-    let rect = a.panel_popover.as_ref().unwrap().rect.unwrap();
+    assert!(a.panel_popovers.active.is_some(), "still over it");
+    let rect = a.panel_popovers.active.as_ref().unwrap().rect.unwrap();
     frame(
         &mut a,
         &ctx,
@@ -84,18 +85,18 @@ fn rolling_off_closes_it_unless_pinned() {
             rect.center().y,
         ))],
     );
-    assert!(a.panel_popover.is_none(), "rolled off");
+    assert!(a.panel_popovers.active.is_none(), "rolled off");
     // Pinned, it stays.
     frame(&mut a, &ctx, vec![Event::PointerMoved(at)]);
     a.execute("operandi.panel.popover panel:toolbox");
     frame(&mut a, &ctx, vec![]);
-    a.panel_popover.as_mut().unwrap().pinned = true;
+    a.panel_popovers.active.as_mut().unwrap().pinned = true;
     frame(&mut a, &ctx, vec![Event::PointerMoved(pos2(20., 880.))]);
     frame(&mut a, &ctx, vec![]);
-    assert!(a.panel_popover.is_some(), "pinned stays");
+    assert!(a.panel_popovers.active.is_some(), "pinned stays");
     // Esc closes an unpinned one; running its line again closes any.
     a.execute("operandi.panel.popover panel:toolbox");
-    assert!(a.panel_popover.is_none());
+    assert!(a.panel_popovers.active.is_none());
 }
 
 /// The Timeline and Graph Editor pop out too, drawing their usual
@@ -108,7 +109,7 @@ fn timeline_and_graph_editor_pop_out() {
     for id in ["timeline", "graphEditor"] {
         a.execute(&format!("operandi.panel.popover panel:{id}"));
         frame(&mut a, &ctx, vec![]);
-        let p = a.panel_popover.as_ref().expect(id);
+        let p = a.panel_popovers.active.as_ref().expect(id);
         assert_eq!(p.panel.id(), id);
         assert!(
             p.rect.is_some_and(|r| r.width() > 600.),
@@ -141,27 +142,27 @@ fn the_docked_copy_stays_live_beside_the_popover() {
     assert!(docked_rows.values().all(|r| r.left() >= column));
     a.execute("operandi.panel.popover panel:items");
     frame(&mut a, &ctx, vec![]);
-    let rect = a.panel_popover.as_ref().unwrap().rect.unwrap();
+    let rect = a.panel_popovers.active.as_ref().unwrap().rect.unwrap();
     assert!(
         a.scene_rows.values().all(|r| rect.contains(r.center())),
         "over the popover, its rows are the ones picked: {:?}",
         a.scene_rows
     );
     // Pinned, with the pointer back over the docked list: its rows again.
-    a.panel_popover.as_mut().unwrap().pinned = true;
+    a.panel_popovers.active.as_mut().unwrap().pinned = true;
     let over = docked_rows.values().next().unwrap().center();
     frame(&mut a, &ctx, vec![Event::PointerMoved(over)]);
     frame(&mut a, &ctx, vec![]);
-    assert!(a.panel_popover.is_some());
+    assert!(a.panel_popovers.active.is_some());
     assert_eq!(a.scene_rows, docked_rows, "the docked list is live");
-    a.panel_popover = None;
+    a.panel_popovers.active = None;
     for id in ["toolbox", "timeline"] {
         a.timeline.open = true;
         frame(&mut a, &ctx, vec![Event::PointerMoved(at)]);
         a.execute(&format!("operandi.panel.popover panel:{id}"));
         frame(&mut a, &ctx, vec![]);
         frame(&mut a, &ctx, vec![]);
-        assert!(a.panel_popover.is_some(), "{id}");
-        a.panel_popover = None;
+        assert!(a.panel_popovers.active.is_some(), "{id}");
+        a.panel_popovers.active = None;
     }
 }

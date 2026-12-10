@@ -188,17 +188,18 @@ impl Operandi {
     /// the one open. UIC-181: one unpinned popover at a time.
     pub(crate) fn toggle_panel_popover(&mut self, panel: PopPanel) {
         if self
-            .panel_popover
+            .panel_popovers
+            .active
             .as_ref()
             .is_some_and(|p| p.panel == panel)
         {
-            self.panel_popover = None;
+            self.panel_popovers.active = None;
             return;
         }
         if !self.corner.properties.pinned {
             self.close_view_properties();
         }
-        self.panel_popover = Some(PanelPopover {
+        self.panel_popovers.active = Some(PanelPopover {
             panel,
             at: None,
             pinned: false,
@@ -226,7 +227,8 @@ impl Operandi {
 
     /// Whether `panel`'s popover is open (a pie slot's tick).
     pub(crate) fn panel_popover_open(&self, panel: PopPanel) -> bool {
-        self.panel_popover
+        self.panel_popovers
+            .active
             .as_ref()
             .is_some_and(|p| p.panel == panel)
     }
@@ -234,7 +236,7 @@ impl Operandi {
     /// Each frame: draw the open popover and close it when the pointer
     /// rolls off. Returns where it is, so the views leave its clicks alone.
     pub(crate) fn panel_popover_frame(&mut self, ctx: &Context) -> Option<Rect> {
-        let open = self.panel_popover.clone()?;
+        let open = self.panel_popovers.active.clone()?;
         let screen = ctx.content_rect();
         let size = open.panel.size().min(screen.size() - vec2(16., 16.));
         let at = open.at.unwrap_or_else(|| {
@@ -275,7 +277,7 @@ impl Operandi {
                 });
             });
         let rect = shown.response.rect;
-        let Some(p) = self.panel_popover.as_mut() else {
+        let Some(p) = self.panel_popovers.active.as_mut() else {
             // Its contents closed it (a command run from inside).
             return Some(rect);
         };
@@ -283,7 +285,7 @@ impl Operandi {
         p.at = Some(rect.min);
         match title {
             crate::popup_title::TitleAction::Circle if p.pinned => {
-                self.panel_popover = None;
+                self.panel_popovers.active = None;
                 return Some(rect);
             }
             crate::popup_title::TitleAction::Circle => p.pinned = true,
@@ -309,7 +311,7 @@ impl Operandi {
         }
         let entered = p.entered;
         if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
-            self.panel_popover = None;
+            self.panel_popovers.active = None;
             return Some(rect);
         }
         let clicked_outside = ctx
@@ -322,7 +324,7 @@ impl Operandi {
             && !ctx.input(|i| i.pointer.any_down())
             && hover.is_some_and(|q| !near(q));
         if rolled_off || ((self.ui_preferences.click_off() || !entered) && clicked_outside) {
-            self.panel_popover = None;
+            self.panel_popovers.active = None;
         }
         Some(rect)
     }

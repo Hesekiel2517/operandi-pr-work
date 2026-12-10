@@ -224,7 +224,9 @@ impl Operandi {
         if self.snapping_options.is_some() && !self.snapping_pinned {
             self.close_snapping_options();
         }
-        if self.mesh_constraint_popover.is_some() && !self.mesh_constraint_pinned {
+        if self.panel_popovers.mesh_constraint.is_some()
+            && !self.panel_popovers.mesh_constraint_pinned
+        {
             self.close_mesh_constraint_popover();
         }
         let p = &mut self.corner.properties;
