@@ -1556,8 +1556,8 @@ pub(crate) struct PopoverState {
 /// One frame of a popover (Snapping, Mesh Constraint): in the app, above
 /// everything, first placed at the pointer. The circle pins it where it
 /// is (UIC-64); pinned, the circle closes it and the header strip moves it
-/// inside the main window only (UIC-185/187). Unpinned, leaving it by
-/// Esc and an outside click close it. Force Roll-Off also closes it after the
+/// inside the main window only (UIC-185/187). Esc and an outside click
+/// close an unpinned popover. Force Roll-Off also closes it after the
 /// pointer leaves by more than 8 px (UIC-62).
 /// `body` draws the rows under the header and returns what the header
 /// asked for. Returns the next state, or `None` when it closes.
