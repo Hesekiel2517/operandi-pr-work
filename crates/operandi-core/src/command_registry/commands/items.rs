@@ -15,6 +15,7 @@ pub(super) const COMMANDS: &[Entry] = &[
         .args(&[arg("type", ITEM_TYPES, N)])
         .undo()
         .example("item.create mesh"),
+    crate::commands::kit_plan_command::ENTRY,
     script("item.pattern", Items, "Selects, unselects or hides items whose names match a pattern.")
         .operandi()
         .headless(

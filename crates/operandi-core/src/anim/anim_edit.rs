@@ -163,6 +163,7 @@ impl Editor {
         if !keep_key_time {
             self.anim.key_time = None;
         }
+        let changed = self.scene.time.current != t;
         self.scene.time.current = t;
         animation::pose(&mut self.scene, t);
         if let Some(live) = self.session.live.as_mut() {
@@ -173,6 +174,10 @@ impl Editor {
         let playing_forward = self.anim.playing == Some(false);
         self.physics_show_current(playing_forward);
         self.revision = self.revision.wrapping_add(1);
+        if changed && self.session.dispatch_depth == 0 && self.kit_observers.is_some() {
+            use operandi_kit_api::event::{Cause, Event};
+            self.publish_kit_events(Cause::Time, vec![Event::TimeChanged]);
+        }
         Ok(())
     }
 
