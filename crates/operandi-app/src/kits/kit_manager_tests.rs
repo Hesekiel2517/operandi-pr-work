@@ -457,6 +457,32 @@ fn kit_view_places_the_picture_and_reads_its_values() {
     assert_eq!(region_line("kit.region", None), "kit.region");
 }
 
+/// The info file's `click` makes the picture a button, for the kit's own
+/// commands only (Leo, 2026-12-10: click the play symbol to start).
+#[test]
+fn a_view_picture_click_runs_only_the_kits_own_command() {
+    use crate::kit_view::click_line;
+    let text = manifest("click_toy", "1.0.0").replace(
+        "network = [\"localhost:9100\"]",
+        "network = [\"localhost:9100\"]\nfolders = [\"{temp}/kc\"]",
+    ) + "\n[[view]]\nid = \"pic\"\nlabel = \"Picture\"\nimage = \"{temp}/kc/a.png\"\n";
+    let m = operandi_core::kit_manifest::KitManifest::parse(&text).unwrap();
+    let view = operandi_core::kit_panel::KitView {
+        kit: "click_toy".into(),
+        kit_name: "Click Toy".into(),
+        decl: m.views[0].clone(),
+    };
+    let doc = |line: &str| serde_json::json!({ "click": line });
+    assert_eq!(
+        click_line(&view, Some(&doc("click_toy.live on:true"))).as_deref(),
+        Some("click_toy.live on:true")
+    );
+    assert_eq!(click_line(&view, Some(&doc("operandi.file.quit"))), None);
+    assert_eq!(click_line(&view, Some(&doc("click_toyx.live"))), None);
+    assert_eq!(click_line(&view, Some(&serde_json::json!({}))), None);
+    assert_eq!(click_line(&view, None), None);
+}
+
 /// A view's tool row: switch states from the info file, drop-down entries
 /// fixed or from the kit's file, and a pick button's line.
 #[test]
@@ -475,6 +501,7 @@ fn kit_view_tool_row_reads_states_and_choices() {
         items: vec![["Half".into(), "0.5".into()], ["Full".into(), "1".into()]],
         file: None,
         current: Some("scale".into()),
+        tabs: false,
     };
     let (items, current) = choice_items(&fixed, Some(&doc));
     assert_eq!(items[0], ("Half".to_string(), "0.5".to_string()));
@@ -493,6 +520,7 @@ fn kit_view_tool_row_reads_states_and_choices() {
         items: Vec::new(),
         file: Some("{temp}/operandi-kit-choice-test/passes.json".into()),
         current: None,
+        tabs: true,
     };
     let (items, current) = choice_items(&from_file, None);
     assert_eq!(
@@ -503,6 +531,11 @@ fn kit_view_tool_row_reads_states_and_choices() {
         ]
     );
     assert_eq!(current.as_deref(), Some("1003"));
+    // A bare list of [label, value] pairs reads too.
+    std::fs::write(&file, r#"[["Beauty", "Beauty"], ["Z-Depth", "Z-Depth"]]"#).unwrap();
+    let (items, current) = choice_items(&from_file, None);
+    assert_eq!(items[1], ("Z-Depth".to_string(), "Z-Depth".to_string()));
+    assert_eq!(current, None);
     assert_eq!(
         pick_line("kit.pick ", egui::pos2(0.25, 0.5)),
         "kit.pick x:0.2500 y:0.5000"
@@ -553,6 +586,55 @@ fn a_view_area_slot_shows_a_kit_view() {
     assert_eq!(a.views.title_of(pane), "Kit View kv_toy.pic");
     assert!(a.set_panel_kind("Kit View kv_toy.nope", None).is_err());
     operandi_core::kit_panel::forget_kit_views("kv_toy");
+}
+
+/// `settings_below`: the drop-downs and Fit … To Render Window sit in a
+/// row under the picture; the top row keeps the buttons (Leo, 2026-12-10).
+#[test]
+fn a_kit_views_settings_can_sit_below_the_picture() {
+    let text = manifest("kv_below", "1.0.0").replace(
+        "network = [\"localhost:9100\"]",
+        "network = [\"localhost:9100\"]\nfolders = [\"{temp}/kvb\"]",
+    ) + "\n[[view]]\nid = \"pic\"\nlabel = \"Picture\"\nimage = \"{temp}/kvb/a.png\"\nsettings_below = true\n\n[[view.button]]\nlabel = \"Live\"\ncommand = \"operandi.kit.manager\"\n\n[[view.choice]]\nlabel = \"Size\"\ncommand = \"operandi.kit.manager\"\nitems = [[\"Small\", \"s\"], [\"Large\", \"l\"]]\n";
+    let m = operandi_core::kit_manifest::KitManifest::parse(&text).unwrap();
+    assert!(m.views[0].settings_below);
+    operandi_core::kit_panel::set_kit_views("kv_below", "KV Below", &m.views);
+    let root = temp("kit-view-below");
+    let (mut a, _) = app(&root);
+    let ctx = egui::Context::default();
+    let key = 778u32;
+    let size = egui::vec2(1200., 500.);
+    let input = egui::RawInput {
+        screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+        ..Default::default()
+    };
+    let mut picture = egui::Rect::NOTHING;
+    let output = ctx.run(input, |ctx| {
+        egui::CentralPanel::default().show(ctx, |ui| {
+            a.kit_view_pane(ui, key, "kv_below.pic");
+            picture = ctx
+                .read_response(egui::Id::new(("kit-view", key)))
+                .expect("picture interaction")
+                .rect;
+        });
+    });
+    let text_at = |label: &str| {
+        output.shapes.iter().find_map(|s| match &s.shape {
+            egui::Shape::Text(t) if t.galley.text() == label => Some(t.visual_bounding_rect()),
+            _ => None,
+        })
+    };
+    let live = text_at("Live").expect("the button");
+    let fit = text_at("Fit").expect("Fit");
+    assert!(
+        live.bottom() <= picture.top(),
+        "the button stays above: {live:?} {picture:?}"
+    );
+    assert!(
+        fit.top() >= picture.bottom(),
+        "Fit goes below: {fit:?} {picture:?}"
+    );
+    operandi_core::kit_panel::forget_kit_views("kv_below");
 }
 
 /// A tool row wider than its view wraps onto more lines instead of being

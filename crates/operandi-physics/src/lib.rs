@@ -23,8 +23,14 @@ mod error;
 mod events;
 pub mod fit;
 mod flip;
+mod flip_apic;
+mod flip_band;
 mod flip_grid;
+mod flip_level;
+mod flip_pressure;
+mod flip_reseed;
 mod flip_seed;
+mod flip_sheet;
 mod flip_world;
 mod forces;
 pub mod hooks;
@@ -40,6 +46,7 @@ mod particles;
 mod rapier_bonds;
 mod rapier_joints;
 mod rapier_solver;
+mod rest;
 mod results;
 pub mod runner;
 mod setup;
@@ -57,8 +64,8 @@ pub use constraint::{ConstraintDesc, ConstraintId, ConstraintKind, Motor, touchi
 pub use error::{PhysicsError, Result};
 pub use events::{SimEvent, events_between};
 pub use flip::{
-    FlipDesc, FlipEmitter, FlipEmitterShape, FlipFill, FlipFrame, FlipId, FlipShape,
-    MAX_FLIP_PARTICLES, MAX_FLIP_VOXELS,
+    FlipDesc, FlipEmitter, FlipEmitterShape, FlipFill, FlipFrame, FlipId, FlipShape, FlipTransfer,
+    InteriorCell, MAX_FLIP_PARTICLES, MAX_FLIP_VOXELS, MAX_NARROW_BAND,
 };
 pub use forces::{
     FalloffCurve, FalloffRegion, ForceDesc, ForceFalloff, ForceId, ForceKind, ForceTrack, GoalDesc,
@@ -69,6 +76,7 @@ pub use mpm::{
 pub use particles::{
     EmitterDesc, EmitterId, EmitterSource, ParticleFrame, ParticleSystemDesc, ParticleSystemId,
 };
+pub use rest::{MAX_REST_LAYERS, RestLayers, rest_weight};
 pub use results::{
     BodyState, CacheStatus, Contact, DebugArrow, DebugDraw, DebugDrawOptions, DebugKind, DebugLine,
     DebugPoint, FrameState, FrameStatus, Outcome, Progress,
@@ -94,9 +102,17 @@ mod cloth_tests;
 #[cfg(test)]
 mod constraint_tests;
 #[cfg(test)]
+mod flip_apic_tests;
+#[cfg(test)]
+mod flip_quality_tests;
+#[cfg(test)]
+mod flip_rest_tests;
+#[cfg(test)]
 mod flip_tests;
 #[cfg(test)]
 mod forces_tests;
+#[cfg(test)]
+mod mpm_rest_tests;
 #[cfg(test)]
 mod mpm_tests;
 #[cfg(test)]

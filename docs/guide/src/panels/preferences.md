@@ -238,6 +238,14 @@ See [Rendering with Storm (Hydra)](../rendering/hydra.md#arnold).
 download from its maker. See [Rendering with Storm
 (Hydra)](../rendering/hydra.md#3delight).
 
+## Mesh Stack updates during drags
+
+Mesh Stacks update as results are ready while you drag a falloff, a handle,
+or a stack value. On a heavy stack, each completed result is shown and then
+Operandi evaluates the latest drag position. To wait until you release
+the pointer, enable **Preferences > Defaults > Mesh Items > Defer Mesh
+Stacks During Interaction**.
+
 ## Common tasks
 
 - **Change a setting**: pick a page on the left and change the row. It

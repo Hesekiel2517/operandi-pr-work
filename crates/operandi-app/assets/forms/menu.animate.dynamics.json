@@ -51,6 +51,7 @@
     { "command": "operandi.physics.continuum.make type:slurry", "label": "Make Slurry" },
     { "command": "operandi.physics.continuum.make type:liquid", "label": "Make Liquid" },
     { "command": "operandi.physics.continuum.remove", "label": "Remove Material" },
+    { "command": "operandi.physics.surface.add", "label": "Add Particle Surface" },
     { "divider": "" },
     { "command": "operandi.physics.smoke.add", "label": "Add Smoke Domain" },
     { "command": "operandi.physics.smoke.source", "label": "Make Smoke Source" },
@@ -62,6 +63,7 @@
     { "command": "operandi.physics.clearCache", "label": "Clear Cache" },
     { "command": "operandi.physics.bake", "label": "Bake to Keys" },
     { "command": "operandi.physics.replicas.freeze", "label": "Freeze Simulation" },
-    { "command": "operandi.physics.cloth.freeze", "label": "Freeze Cloth" }
+    { "command": "operandi.physics.cloth.freeze", "label": "Freeze Cloth" },
+    { "command": "operandi.physics.surface.freeze", "label": "Freeze Particle Surface" }
   ]
 }

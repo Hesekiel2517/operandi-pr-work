@@ -1,0 +1,57 @@
+<!-- Operandi User Guide: Particle Surface (physics stage 11). Help ids: operandi.physics.surface.add, operandi.physics.surface.set, operandi.physics.surface.freeze. Provisional names and defaults: PHYS-Q22. -->
+<!-- requires-feature: physics -->
+# Particle Surface
+
+A **Particle Surface** wraps particles in one smooth, closed mesh at every frame. Use it to render simulated water as a body of water instead of a cloud of dots, to turn a sand pile into one solid heap, or to make a blob of goo from a particle system.
+
+The surface is a mesh item of its own. It follows its source frame by frame, and it renders, exports and freezes like any other mesh.
+
+## Add a surface
+
+1. Simulate some [liquid, sand, snow or soil](sand-snow-liquids.md), or a [Particles](particles.md) item.
+2. Select it and click **Add Particle Surface** on its tab, or choose **Animate > Dynamics > Add Particle Surface**.
+
+A new mesh item named after the source (for example "Water Surface") appears and is selected. Its polygons take the source mesh's material, so it renders straight away. Before the simulation starts there are no particles, so the surface is empty there.
+
+The source can also be any mesh: then its points are wrapped, which turns a point cloud into a closed mesh.
+
+Hide the source if you only want to see the surface. The source keeps simulating while it is hidden.
+
+## The Particle Surface tab
+
+**Surface**
+- **Enable**: off shows the item's own mesh (usually empty) instead of the surface.
+- **Source**: the item whose particles are wrapped. Simulated items are listed first.
+- **Material**: the material the surface's polygons get.
+
+**Shape**
+- **Particle Radius**: how big one particle's ball is. It starts at the particles' own radius, or a bit more than half of a liquid's **Resolution**, which closes the gaps between its particles.
+- **Use Particle Size**: each particle's own size scales its radius.
+- **Voxel Size**: the grid the surface is built on. Smaller is finer and slower: half the size is about eight times the work. Half the radius is a good start.
+- **Reach**: how far each particle pulls the surface, times its radius. More joins particles that are farther apart into one sheet; less keeps single drops round.
+- **Smoothing**: smoothing passes over the finished surface. They round off the grid's stair steps without shrinking the body.
+
+**Freeze Surface** turns the surface at the current frame into the item's own polygons. The item then stops following the particles, and you can edit it like any mesh. It is one undo step. If the current frame isn't simulated yet, Freeze simulates up to it first.
+
+## Tips
+
+- Water looks flat on top when the radius is a little more than the distance between particles. If the surface looks like a heap of balls, raise **Particle Radius** or **Reach**.
+- If thin streams break into drops, lower **Voxel Size**.
+- Every frame's surface is kept once it is built, so scrubbing or playing over frames you have seen only fetches the finished mesh. While Operandi is otherwise idle it builds the frames after the current one in the background, so playback gets smoother the longer the scene sits. The kept surfaces use up to about 1 GB of memory; past that, the ones shown longest ago are dropped and built again when needed.
+- A hidden surface (its eye off, or hidden in the 3D views) isn't built for the viewport at all. Renders and exports still build it.
+- If playback still skips frames on a heavy surface, turn off **Play Real Time** in the timeline's options: then every frame is shown, only more slowly.
+
+## Scripts
+
+`operandi.physics.surface.add` (on the selected source), `operandi.physics.surface.set attr:<setting> value:<v>` (enable, source, radius, voxelSize, reach, smoothing, useSizes, material) and `operandi.physics.surface.freeze`. `operandi.physics.query` lists the surfaces under `particleSurfaces`.
+
+## Good to know
+
+- The surface has no UVs and no velocity for motion blur yet.
+- Very large splashes far from the main body cost only the grid around them, but a very small **Voxel Size** over a wide spread is refused with a message.
+- Names, defaults and ranges are Operandi's own and may still change.
+
+## Related
+
+- [Sand, snow, soil and liquids](sand-snow-liquids.md)
+- [Particles](particles.md)
