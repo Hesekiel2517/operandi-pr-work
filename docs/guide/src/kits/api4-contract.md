@@ -277,8 +277,8 @@ built-in item channel edits. Event replies are read-only acknowledgements.
 
 The headless Lift fixture ports the API 2 Toy Ops step to a batch of
 positions. It keeps the saved type ID `toy_ops.lift.item` and the
-`height` field in metres. The API 4 declaration uses `callback = "lift"`
-and `effect = "positions"` in its existing `[[meshop]]` table.
+`height` field in metres. The installable API 4 kit declares `callback = "lift_worker"` and
+`effect = "positions"` in its `[[meshop]]` table.
 
 - The step uses the same **Add Operator** entry, Properties fields, and
   **Selection** and **Falloffs** rows as other Mesh Stack operators.
@@ -294,21 +294,9 @@ and `effect = "positions"` in its existing `[[meshop]]` table.
   same fields return to Properties. Freeze bakes a resolved result that
   you can use with the kit off.
 
-This preview exercises position-only callbacks through a headless
-binding. Installing and enabling a callback in Kit Manager requires
-the worker binding. The Lift example's byte layout belongs to the
-test harness. The API 2 Python Mesh Stack path continues to use
-`function(mesh, values, time)`.
-
-To run the Python and C fixtures against the same Mesh Stack on macOS
-or Linux, build the native fixture and set its path for the test.
-
-```sh
-lift_dir=$(mktemp -d)
-cc -std=c11 -Wall -Wextra -Werror fixtures/kit-api/lift/lift.c -o "$lift_dir/lift"
-OPERANDI_LIFT_NATIVE_FIXTURE="$lift_dir/lift" cargo test --locked --workspace -- kit_meshop_bulk
-rm -r "$lift_dir"
-```
+Existing API 2 Python kits keep using `function(mesh, values, time)`.
+To exercise both installed API 4 callbacks on macOS or Linux, run
+`cargo test --locked -p operandi-app --test kit_worker -- mesh_positions_callback`.
 
 ### Try the Lift worker in Operandi
 
