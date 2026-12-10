@@ -208,6 +208,38 @@ fn smoke_rises_and_shows_through_the_domains_volume() {
 }
 
 #[test]
+fn warm_smoke_does_not_emit_as_fire_with_the_automatic_grid() {
+    let (mut e, d, _) = simulated("smoke");
+    go_to(&mut e, 10);
+    let view = physics_smoke::with_smoke(&e.scene).unwrap();
+    let volume = view.item(d).unwrap().volume.as_deref().unwrap();
+    assert_eq!(volume.temperature_grid, "flame");
+    let opts = volume_bricks::LoadOptions::of(&volume.source_key());
+    let bricks = volume_bricks::load(std::path::Path::new(&volume.file), &opts).unwrap();
+    assert!(bricks.bricks > 0);
+    assert!(
+        bricks.atlas.iter().all(|voxel| voxel[1] == 0),
+        "no fuel is burning"
+    );
+
+    let authored = e.scene.item_mut(d).unwrap().volume.as_deref_mut().unwrap();
+    assert!(
+        authored.temperature_grid.is_empty(),
+        "the setting is still automatic"
+    );
+    authored.temperature_grid = "temperature".into();
+    let view = physics_smoke::with_smoke(&e.scene).unwrap();
+    let override_volume = view.item(d).unwrap().volume.as_deref().unwrap();
+    assert_eq!(override_volume.temperature_grid, "temperature");
+    let opts = volume_bricks::LoadOptions::of(&override_volume.source_key());
+    let bricks = volume_bricks::load(std::path::Path::new(&override_volume.file), &opts).unwrap();
+    assert!(
+        bricks.atlas.iter().any(|voxel| voxel[1] != 0),
+        "warm gas can still emit if chosen explicitly"
+    );
+}
+
+#[test]
 fn fire_burns_and_exports_a_sequence() {
     let (mut e, d, _) = simulated("fire");
     let dir = std::env::temp_dir().join(format!("operandi-smoke-export-{}", std::process::id()));

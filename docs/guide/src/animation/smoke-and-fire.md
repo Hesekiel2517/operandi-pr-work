@@ -47,7 +47,9 @@ The **Smoke Source** tab of a source sets:
 
 ## VDB files
 
-While you play or scrub, each simulated frame is written into a temporary folder the first time it is shown, and the domain's volume reads it. Nothing is saved in the scene.
+While you play or scrub, each simulated frame is written into a temporary folder the first time it is shown. The viewport keeps the last loaded frame visible while it reads a new one from the same simulation. Nothing is saved in the scene.
+
+In the domain's **VDB Volume** tab, the automatic **Temperature Grid** uses the simulation's `flame` grid, so only burning fuel emits light. Choose `temperature` explicitly if you want hot smoke to glow too.
 
 **Export VDB Sequence…** on the Smoke Domain tab writes every simulated frame into a folder you pick, as `<domain>/<domain>.0001.vdb` and so on. Each file has `density`, `temperature`, `flame` and `fuel` grids. You can open the files in other programs that support OpenVDB or in a VDB Volume item with **Sequence** on.
 

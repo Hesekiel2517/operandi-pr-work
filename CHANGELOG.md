@@ -43,16 +43,12 @@ Notable changes, newest first. The day-to-day build log is
   its whole domain is about twice as fast. Results look the same but
   are not bit for bit the old ones; a cache already made keeps its
   frames until you simulate again.
-- Smoke and fire no longer flicker during playback: the viewport places
-  its ray samples at fixed distances from the camera instead of from the
-  edge of the smoke's box, which changes every frame, and a simulated
-  domain colours its fire by one heat range across its frames instead of
-  each frame's own. The grain is finer and more even, and sources fade in
-  over one voxel at their edge, so there is no hard white rim around a
-  fire source any more. Volumes no longer show the seams and blocky
-  edges of the 8-voxel blocks they are drawn from, and air a simulation
-  draws in through an open side of its domain comes in clean instead of
-  carrying in the smoke at that side (#977).
+- Smoke and fire keep the last loaded frame visible while the viewport
+  reads the next one. Ray samples stay anchored to the camera, which
+  reduces playback shimmer, and fire's heat range is shared across
+  frames. Simulated volumes use the flame grid by default, so warm smoke
+  does not glow just because it is hot. The viewport blends samples
+  across brick edges, and open domain walls draw in clean air (#977).
 - Dynamics Solver tab: its settings are split into Solver (what every
   simulation reads), Rigid Bodies (Method, Iterations, Substeps) and
   Particles (Compute). A part is greyed while the solver has nothing it

@@ -37,7 +37,16 @@ pub(crate) fn volume_draws(
         if volume.plays_sequence() {
             keep += volume.cache_frames as usize;
         }
-        let Some(VolumeState::Ready(bricks)) = cache.shown(volume, frame) else {
+        let state = if scene
+            .smoke_files
+            .get(item.id)
+            .is_some_and(|file| file == std::path::Path::new(&volume.file))
+        {
+            cache.shown_simulated(volume)
+        } else {
+            cache.shown(volume, frame)
+        };
+        let Some(VolumeState::Ready(bricks)) = state else {
             continue;
         };
         // Its proxy and deformer steps (VDB-Q2), worked out in the

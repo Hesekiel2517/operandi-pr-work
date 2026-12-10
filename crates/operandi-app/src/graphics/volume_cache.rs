@@ -16,23 +16,34 @@ use operandi_core::volume::{Volume, VolumeSource};
 use operandi_core::volume_bricks::{Bricks, LoadOptions};
 use operandi_core::volume_sequence::SequenceName;
 
-/// Widens the hot range of the sequence `file` belongs to by `bricks`'.
-fn widen_hot(hot: &mut BTreeMap<String, [f32; 2]>, file: &str, bricks: &Bricks) {
-    let Some(name) = SequenceName::split(file) else {
+/// Frames share a heat range only when read with the same settings.
+fn heat_key(source: &VolumeSource) -> Option<VolumeSource> {
+    let key = SequenceName::split(&source.file)?.key();
+    Some(VolumeSource {
+        file: key,
+        ..source.clone()
+    })
+}
+
+/// Widens the heat range of the sequence `source` belongs to.
+fn widen_hot(hot: &mut BTreeMap<VolumeSource, [f32; 2]>, source: &VolumeSource, bricks: &Bricks) {
+    let Some(key) = heat_key(source) else {
         return;
     };
-    if bricks.temperature_grid.is_none() {
+    let [lo, hi] = bricks.temperature_range;
+    // A cold frame carries the renderer's fallback range, not measured heat.
+    if [lo, hi] == [0.0, 1.0] {
         return;
     }
-    let [lo, hi] = bricks.temperature_range;
     if !(lo.is_finite() && hi.is_finite()) {
         return;
     }
-    hot.entry(name.key())
+    hot.entry(key)
         .and_modify(|r| *r = [r[0].min(lo), r[1].max(hi)])
         .or_insert([lo, hi]);
 }
 use std::collections::BTreeMap;
+use std::path::Path;
 use std::sync::{Arc, mpsc};
 
 /// Volumes kept read but unused before the oldest is let go (more while
@@ -65,9 +76,8 @@ pub struct VolumeCache {
     /// Each sequence's frames on disk, by its picked file (scanned once;
     /// Reload File scans again). `None`: the file has no run on disk.
     ranges: BTreeMap<String, Option<(i64, i64)>>,
-    /// Each sequence's hot range over the frames read so far, by
-    /// `SequenceName::key`.
-    hot: BTreeMap<String, [f32; 2]>,
+    /// Each sequence's heat range for the frames read with these settings.
+    hot: BTreeMap<VolumeSource, [f32; 2]>,
     /// Extra unused entries kept for playing sequences (their Cache
     /// Frames), set each frame by `keep_for`.
     extra_keep: usize,
@@ -88,7 +98,7 @@ impl VolumeCache {
                             Err(e) => VolumeState::Failed(e),
                         };
                         if let VolumeState::Ready(b) = &entry.state {
-                            widen_hot(&mut self.hot, &source.file, b);
+                            widen_hot(&mut self.hot, source, b);
                         }
                         entry.pending = None;
                         changed = true;
@@ -170,7 +180,7 @@ impl VolumeCache {
             let key = name.key();
             self.entries
                 .retain(|s, _| SequenceName::split(&s.file).is_none_or(|n| n.key() != key));
-            self.hot.remove(&key);
+            self.hot.retain(|source, _| source.file != key);
         }
         self.ranges.remove(volume.file.trim());
     }
@@ -222,6 +232,35 @@ impl VolumeCache {
         }
     }
 
+    /// A simulation publishes the exact file for the current frame. Hold
+    /// the last read frame of this domain and setup while its replacement
+    /// loads, without applying an imported sequence's frame offset.
+    pub fn shown_simulated(&mut self, volume: &Volume) -> Option<VolumeState> {
+        let source = volume.source_key();
+        let state = self.get(&source);
+        if !matches!(state, Some(VolumeState::Loading)) {
+            return state;
+        }
+        let folder = Path::new(&source.file).parent()?;
+        let ready = self
+            .entries
+            .iter_mut()
+            .filter(|(key, entry)| {
+                matches!(entry.state, VolumeState::Ready(_))
+                    && Path::new(&key.file).parent() == Some(folder)
+                    && key.density_grid == source.density_grid
+                    && key.temperature_grid == source.temperature_grid
+                    && key.cutoff_bits == source.cutoff_bits
+                    && key.max_memory == source.max_memory
+            })
+            .max_by_key(|(_, entry)| entry.used);
+        if let Some((_, entry)) = ready {
+            entry.used = self.frame;
+            return Some(entry.state.clone());
+        }
+        state
+    }
+
     /// `shown` without starting any read (outlines, the HUD).
     pub fn peek_shown(&self, volume: &Volume, frame: i64) -> Option<VolumeState> {
         let range = self.known_range(volume);
@@ -258,8 +297,7 @@ impl VolumeCache {
     /// written `smoke.NNNN.vdb` at a time: a range of its own per frame
     /// made the fire's colour jump between frames (#977).
     pub fn hot_range(&self, volume: &Volume) -> Option<[f32; 2]> {
-        let name = SequenceName::split(&volume.file)?;
-        self.hot.get(&name.key()).copied()
+        self.hot.get(&heat_key(&volume.source_key())?).copied()
     }
 
     /// Keep `frames` more unused entries this frame (the Cache Frames of
@@ -378,6 +416,12 @@ mod tests {
         cache.shown(&volume, 2);
         wait(&mut cache);
         assert_eq!(cache.hot_range(&volume), Some(range));
+        volume.temperature_grid = "flame".into();
+        assert_eq!(
+            cache.hot_range(&volume),
+            None,
+            "a different grid has its own range"
+        );
         let _ = std::fs::remove_dir_all(first.parent().unwrap());
     }
 

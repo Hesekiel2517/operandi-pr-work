@@ -97,6 +97,47 @@ fn smoke_on_the_card_matches_the_cpu() {
 }
 
 #[test]
+fn an_open_fire_keeps_a_finite_plume_through_late_frames() {
+    const LAST: i32 = 120;
+    let mut modes = vec![Compute::Cpu];
+    if on_gpu() {
+        modes.push(Compute::Gpu);
+    }
+    for compute in modes {
+        let mut setup = scene(compute);
+        setup.settings.frame_end = LAST;
+        setup.smokes[0].output_velocity = true;
+        let mut sim = Simulation::new(setup).unwrap();
+        sim.advance_to(LAST, &AtomicBool::new(false), |_| {})
+            .unwrap();
+        if compute == Compute::Gpu {
+            assert!(matches!(sim.compute_path(), ComputePath::Gpu { .. }));
+        }
+        let mut previous = 0.0;
+        for frame in 2..=LAST {
+            let view = sim.frame(frame).unwrap();
+            let smoke = &view.state.smokes[0];
+            assert!(
+                smoke
+                    .density
+                    .iter()
+                    .chain(&smoke.temperature)
+                    .chain(&smoke.flame)
+                    .chain(smoke.velocity.iter().flatten())
+                    .all(|v| v.is_finite()),
+                "{compute:?}, frame {frame}: non-finite smoke"
+            );
+            let (_, mass) = centre_and_total(smoke);
+            assert!(
+                mass > 0.0 && mass >= previous * 0.5,
+                "{compute:?}, frame {frame}: smoke fell from {previous} to {mass}"
+            );
+            previous = mass;
+        }
+    }
+}
+
+#[test]
 fn smoke_on_the_card_is_the_same_twice() {
     if !on_gpu() {
         return;
