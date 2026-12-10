@@ -49,6 +49,19 @@ Notable changes, newest first. The day-to-day build log is
   lights and the Animate ▸ Key entries now key while Move, Rotate, Scale
   or Transform is on, instead of asking you to drop the tool first. The
   tool stays on.
+- Smoke and fire simulate much faster: the solver now works only in a box
+  around the smoke that grows as it spreads, the air's pressure is solved
+  with multigrid, and every step uses all cores. A small fire in a big
+  domain went from 26.6 s to 0.95 s a frame in our test; smoke filling
+  its whole domain is about twice as fast. Results look the same but
+  are not bit for bit the old ones; a cache already made keeps its
+  frames until you simulate again.
+- Smoke and fire keep the last loaded frame visible while the viewport
+  reads the next one. Ray samples stay anchored to the camera, which
+  reduces playback shimmer, and fire's heat range is shared across
+  frames. Simulated volumes use the flame grid by default, so warm smoke
+  does not glow just because it is hot. The viewport blends samples
+  across brick edges, and open domain walls draw in clean air (#977).
 - Dynamics Solver tab: its settings are split into Solver (what every
   simulation reads), Rigid Bodies (Method, Iterations, Substeps) and
   Particles (Compute). A part is greyed while the solver has nothing it

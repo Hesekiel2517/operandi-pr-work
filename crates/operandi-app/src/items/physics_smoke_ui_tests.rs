@@ -82,3 +82,56 @@ fn simulated_smoke_reaches_the_drawn_volume() {
         .clone();
     assert!(std::path::Path::new(&file).exists(), "{file}");
 }
+
+#[test]
+fn simulated_smoke_stays_visible_while_the_next_playback_frame_loads() {
+    let (mut app, _, _, domain) = app_with_fire();
+    app.run_command_line("operandi.physics.simulate frame:9");
+    app.run_command_line("operandi.time.set frame:8");
+    app.editor.physics_show_current(false);
+    let first = app
+        .editor
+        .evaluated(operandi_core::evaluate::Purpose::Final);
+    let first_volume = first.item(domain).unwrap().volume.as_deref().unwrap();
+    let mut cache = crate::volume_cache::VolumeCache::default();
+    let Some(crate::volume_cache::VolumeState::Ready(bricks)) =
+        cache.get_blocking(&first_volume.source_key())
+    else {
+        panic!("frame 8 did not load");
+    };
+    assert!(bricks.bricks > 0, "frame 8 contains smoke");
+    drop(first);
+
+    app.run_command_line("operandi.time.set frame:9");
+    app.editor.physics_show_current(false);
+    let shown = app
+        .editor
+        .evaluated(operandi_core::evaluate::Purpose::Final);
+    let pending = shown.item(domain).unwrap().volume.as_deref().unwrap();
+    assert!(pending.file.ends_with("smoke.0009.vdb"), "{}", pending.file);
+
+    // Until the render loop polls the worker, frame 9 is still pending.
+    // The current render pass should continue drawing frame 8.
+    let drawn_bricks = |cache: &mut crate::volume_cache::VolumeCache| {
+        crate::volume_ui::volume_draws(cache, &shown, &app.editor.scene, &app.editor.mesh_stack)
+            .into_iter()
+            .find(|draw| draw.item == domain)
+            .and_then(|draw| {
+                draw.payload
+                    .downcast_ref::<crate::volume_gpu::Payload>()
+                    .map(|p| p.bricks.clone())
+            })
+    };
+    let held = drawn_bricks(&mut cache).expect("loading frame 9 dropped the plume");
+    assert!(std::sync::Arc::ptr_eq(&held, &bricks));
+
+    let Some(crate::volume_cache::VolumeState::Ready(current)) =
+        cache.get_blocking(&pending.source_key())
+    else {
+        panic!("frame 9 did not load");
+    };
+    assert!(current.bricks > 0, "frame 9 contains smoke");
+    assert!(!std::sync::Arc::ptr_eq(&held, &current));
+    let drawn = drawn_bricks(&mut cache).expect("ready frame 9 must be visible");
+    assert!(std::sync::Arc::ptr_eq(&drawn, &current));
+}
