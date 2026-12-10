@@ -8,7 +8,7 @@
 //! Every set is one `Command::MeshOpFalloff(FalloffEdit::Set)`, the edit
 //! the falloff's Properties rows and viewport handles already make, so
 //! one undo step; posing writes the same layers straight into the item
-//! (no undo, [`pose_layers`]). Every op the falloff is linked into, on
+//! (no undo). Every op the falloff is linked into, on
 //! any mesh, then reads the animated value: one falloff, many users
 //! (MSF-21).
 //!
@@ -23,7 +23,6 @@
 //! way: a table whose `applies` checks the item's kind.
 use crate::channels::{Channel, ChannelType, ChannelValue, Result, Target};
 use crate::falloff::{Falloff, FalloffShape, FalloffSymmetric};
-use crate::meshop_tool_chain::FalloffEdit;
 use crate::{Command, Scene, ShapeWeights};
 
 /// The Shape choices, as the falloff's Shape row lists them, plus Custom.
@@ -299,10 +298,7 @@ fn set(n: usize, scene: &Scene, target: Target, value: ChannelValue) -> Result<C
         return Err("Not a falloff".into());
     };
     let now = layers(scene, target).ok_or("Not a falloff (a group has no values)")?;
-    Ok(Command::MeshOpFalloff(Box::new(FalloffEdit::Set {
-        falloff,
-        layers: with(n, now, value)?,
-    })))
+    Ok(Command::falloff_values(falloff, with(n, now, value)?))
 }
 
 macro_rules! channel {
@@ -339,12 +335,6 @@ pub static ITEM: &[Channel] = &[
     channel!(17),
     channel!(18),
 ];
-
-/// Posing (animation.rs): writes `layers` into falloff item `falloff`
-/// with no undo step. Refuses layers that don't validate.
-pub fn pose_layers(scene: &mut Scene, falloff: u64, layers: ShapeWeights) -> Result<()> {
-    scene.replace_falloff_layers(falloff, layers).map(|_| ())
-}
 
 #[cfg(test)]
 mod tests {

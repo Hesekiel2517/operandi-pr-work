@@ -601,8 +601,7 @@ fn posable(c: &crate::Command) -> bool {
             | Command::EditItemCommon { .. }
     ) || crate::layer_channels::posable(c)
         || muscle_values(c)
-        || matches!(c, Command::MeshOpFalloff(edit)
-            if matches!(**edit, crate::meshop_tool_chain::FalloffEdit::Set { .. }))
+        || c.sets_falloff_values()
 }
 
 /// MU-14, MU-70: one keyable value of a Muscle step (Tension or Bulge).
@@ -890,13 +889,7 @@ fn apply_quietly(scene: &mut Scene, command: crate::Command) -> Result<()> {
             .apply(edit),
         Command::EditItemCommon { items, edit } => scene.apply_item_common(&items, &edit),
         Command::MeshOpSet { op, values } => crate::muscle::pose_values(scene, op, &values),
-        // A falloff item's values (meshop_falloff_channels.rs).
-        Command::MeshOpFalloff(edit) => match *edit {
-            crate::meshop_tool_chain::FalloffEdit::Set { falloff, layers } => {
-                crate::meshops::meshop_falloff_channels::pose_layers(scene, falloff, layers)
-            }
-            _ => Err("Posing only sets a falloff's values".into()),
-        },
+        edit @ Command::MeshOpFalloff(_) => edit.pose_falloff_values(scene),
         other => crate::layer_channels::apply_quietly(scene, other),
     }
 }

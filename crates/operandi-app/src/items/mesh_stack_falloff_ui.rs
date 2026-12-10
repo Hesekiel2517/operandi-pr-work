@@ -119,7 +119,7 @@ pub(crate) fn picked_edit(id: &str, op: OpRef) -> Option<FalloffEdit> {
 /// starts a new falloff fitted to `fit` (an op's values, MSF-20, Operandi's
 /// own). Returns the changed layers, if any. `light` gives the next row
 /// the key light of the falloff channels it shows
-/// (meshop_falloff_channels.rs, UIC-112).
+/// (falloff_channels.rs, UIC-112).
 pub(crate) fn falloff_layer_rows(
     ui: &mut egui::Ui,
     kept: &operandi_core::ShapeWeights,

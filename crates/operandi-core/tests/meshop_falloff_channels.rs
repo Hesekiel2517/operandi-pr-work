@@ -1,4 +1,4 @@
-//! A falloff item's values as channels (meshop_falloff_channels.rs): they
+//! A falloff item's values as channels (falloff_channels.rs): they
 //! read and set by name, hold keys, and every op the falloff is linked
 //! into, on any mesh, follows the animated value.
 use crate::mesh_stack_tools::{add, add_falloff, cube, ok, with_base};

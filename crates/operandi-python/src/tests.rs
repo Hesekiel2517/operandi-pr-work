@@ -411,6 +411,49 @@ print(len(builtins.lost_ticks) > 0)",
     while kit_jobs::next().is_some() {}
 }
 
+#[test]
+fn retried_timer_job_cannot_take_another_callback() {
+    let _kits = KITS.lock().unwrap_or_else(|p| p.into_inner());
+    let mut e = Editor::default();
+    ok(
+        &mut e,
+        "import builtins, operandi
+builtins.timer_calls = []
+builtins.retry_timer = operandi.every(60, lambda: builtins.timer_calls.append('tick'), 'Timer', kit='retry_kit')
+builtins.retry_timer._post_due(0)
+builtins.retry_timer._post_due(600)",
+    );
+    let original = kit_jobs::next().unwrap();
+    let retry = kit_jobs::next().unwrap();
+    assert_eq!(original, retry);
+    kit_jobs::push(original);
+    assert!(run_kit_jobs(&mut e).iter().all(|o| o.ok));
+    ok(
+        &mut e,
+        "import builtins, operandi
+operandi.post(lambda: builtins.timer_calls.append('ordinary'), 'Ordinary', kit='retry_kit')
+builtins.retry_timer._post_due(601)",
+    );
+    let ordinary = kit_jobs::next().unwrap();
+    let next_tick = kit_jobs::next().unwrap();
+    kit_jobs::push(retry);
+    assert!(run_kit_jobs(&mut e).iter().all(|o| o.ok));
+    assert_eq!(
+        ok(&mut e, "import builtins; print(builtins.timer_calls)"),
+        "['tick']\n"
+    );
+    kit_jobs::push(ordinary);
+    kit_jobs::push(next_tick);
+    assert!(run_kit_jobs(&mut e).iter().all(|o| o.ok));
+    assert_eq!(
+        ok(
+            &mut e,
+            "import builtins; builtins.retry_timer.stop(); print(builtins.timer_calls)",
+        ),
+        "['tick', 'ordinary', 'tick']\n"
+    );
+}
+
 /// Kit tests share the one job queue.
 static KITS: Mutex<()> = Mutex::new(());
 

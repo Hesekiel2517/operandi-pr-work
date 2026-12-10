@@ -84,7 +84,7 @@ Runs fn() on Operandi's turn, as its own undo step named label. Any thread may p
 
 ### `operandi.every(seconds, fn, label="Kit", kit=None)`
 
-Calls fn() every `seconds` (at least 0.05) on Operandi's turn, each call its own undo step named label. Returns a Timer; a kit's timers stop when it is turned off.
+Calls fn() every `seconds` (at least 0.05) on Operandi's turn, each call its own undo step named label. Returns a Timer; a kit's timers stop when it is turned off. If a queued tick is lost, the timer retries that tick without running another callback in its place.
 
 ### `operandi.panel_set(panel, key, value)`
 
