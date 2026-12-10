@@ -6,7 +6,7 @@ const NORMAL_FIT: i32 = 4;
 // Depth steps much larger than the sample's projected span are silhouettes.
 const MAX_SCREEN_SLOPE: f32 = 3.0;
 const GEOMETRIC_GAIN: f32 = 7.0;
-const NORMAL_GAIN: f32 = 5.0;
+const NORMAL_GAIN: f32 = 2.0;
 
 fn curvature_delta(p: vec2<i32>, center: vec3<f32>) -> vec4<f32> {
     let d = nearest_depth(p);
