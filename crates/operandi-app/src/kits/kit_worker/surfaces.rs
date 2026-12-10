@@ -290,6 +290,7 @@ fn register_widget(
             id: WIDGET_ID.into(),
             label: label.into(),
             image: String::new(),
+            stack: None,
             info: None,
             info_keys: Vec::new(),
             region: None,

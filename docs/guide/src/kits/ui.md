@@ -93,6 +93,18 @@ wrap onto more rows. If the pane is also short, scroll over the controls to
 reach the last row. Scroll over the picture to zoom, or click **Fit** to
 show the whole picture again.
 
+## Stack views
+
+Some kits show a stack of layers instead of a picture, such as a
+renderer's compositor. Comps or groups sit as tabs on top. Each row is a
+layer with switches, a name and drop-downs; click a row to choose it,
+click the triangle to show or hide the rows under it, and drag a row
+onto another to put it above or below. Drag a number to change it, or
+click it and type. With a time range, a ruler sits right of the columns:
+click or drag it to set the time. Each layer has a bar for the frames it
+is on: drag its ends to trim it, or its middle to move it. Diamonds mark
+its keys.
+
 ## Loom widget proof
 
 The API 4 widget host draws a profile from a kit's form and overlay data.

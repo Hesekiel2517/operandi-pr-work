@@ -336,6 +336,25 @@ command = "ui_toy.push"
         "{cache}/Other/frame.png",
         "[permissions] folders",
     );
+    // a stack view: a stack file in place of the picture, from the same folders
+    let stack = text.replacen(
+        "image = \"{cache}/Bridge/frame.png\"",
+        "stack = \"{cache}/Bridge/stack.json\"",
+        1,
+    );
+    let m = KitManifest::parse(&stack).unwrap();
+    assert_eq!(
+        m.views[0].stack.as_deref(),
+        Some("{cache}/Bridge/stack.json")
+    );
+    assert!(m.views[0].image.is_empty());
+    let e =
+        KitManifest::parse(&stack.replacen("{cache}/Bridge/stack.json", "{cache}/Other/s.json", 1))
+            .unwrap_err();
+    assert!(e.contains("[permissions] folders"), "{e}");
+    let e = KitManifest::parse(&stack.replacen("stack = \"{cache}/Bridge/stack.json\"", "", 1))
+        .unwrap_err();
+    assert!(e.contains("needs an image or a stack"), "{e}");
     bad(
         "{cache}/Bridge/status.json",
         "/etc/passwd",

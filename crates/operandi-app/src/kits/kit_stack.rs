@@ -1,0 +1,850 @@
+//! Stack views (`stack` in a `[[view]]`, docs/KITS.md "Stack views"): a
+//! kit's layer stack drawn by Operandi from a JSON file the kit writes,
+//! like a compositor's in After Effects. Tabs on top, a row per layer
+//! with the kit's columns (switches, names, drop-downs, numbers), rows
+//! that fold open, rows dragged to a new place, and with a time range a
+//! timeline track per row: the row's bar and its keys, dragged in time.
+//! Operandi keeps nothing: every change runs the file's command (one of
+//! the kit's own), the kit changes its data and writes the file again.
+use crate::*;
+use operandi_core::kit_panel::KitView;
+use serde::Deserialize;
+use serde_json::Value;
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::time::SystemTime;
+
+/// The stack file (format 1).
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub(crate) struct Stack {
+    /// The kit command every change runs, with `action:` and its values.
+    pub command: String,
+    pub tabs: Vec<Tab>,
+    /// The id of the tab shown.
+    pub tab: Option<String>,
+    pub columns: Vec<Column>,
+    /// Top first, as a stack reads; a row's children follow it with a
+    /// greater depth.
+    pub rows: Vec<Row>,
+    /// Frames shown in the timeline; none leaves the timeline out.
+    pub time: Option<Time>,
+    /// Shown when there are no rows.
+    pub empty: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub(crate) struct Tab {
+    pub id: String,
+    pub label: String,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum ColumnKind {
+    /// A switch (the eye, solo).
+    Check,
+    /// Text that selects the row on a click, and drags it to a new place.
+    #[default]
+    Label,
+    /// A drop-down of `choices`.
+    Choice,
+    /// A number dragged or typed, between `min` and `max`.
+    Number,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub(crate) struct Column {
+    pub key: String,
+    pub label: String,
+    pub kind: ColumnKind,
+    /// Points; 0 takes a default for the kind.
+    pub width: f32,
+    pub choices: Vec<String>,
+    pub min: Option<f64>,
+    pub max: Option<f64>,
+    pub suffix: Option<String>,
+    pub decimals: Option<usize>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub(crate) struct Row {
+    pub id: String,
+    pub depth: u32,
+    /// The values by column key. A missing or null cell stays empty; a
+    /// choice cell may hold `{"value", "choices"}` for its own list.
+    pub cells: serde_json::Map<String, Value>,
+    /// Some when the row has children: whether they show.
+    pub open: Option<bool>,
+    pub selected: bool,
+    /// Drawn faded (a hidden matte layer, a layer that is off).
+    pub dim: bool,
+    /// A short note after the label column (`track matte of Beauty`).
+    pub note: Option<String>,
+    /// Its bar in the timeline: first and last frame.
+    pub bar: Option<[f64; 2]>,
+    /// Frames with keys.
+    pub keys: Vec<f64>,
+    /// Whether it can be dragged to another place (default yes).
+    pub fixed: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub(crate) struct Time {
+    pub start: f64,
+    pub end: f64,
+    pub now: f64,
+}
+
+/// Reads a stack file; None while it is missing or doesn't read.
+pub(crate) fn parse(text: &str) -> Option<Stack> {
+    serde_json::from_str(text).ok()
+}
+
+/// The command lines run, only when the file's command is one of the
+/// kit's own (`<kit>.<name>`), so a file can't run anything else.
+pub(crate) fn own_command<'a>(view: &KitView, stack: &'a Stack) -> Option<&'a str> {
+    let head = stack.command.split_whitespace().next()?;
+    let (kit, name) = head.split_once('.')?;
+    (kit == view.kit && !name.is_empty()).then_some(stack.command.trim())
+}
+
+/// `<command> action:<action> id:{<id>} key:{value} ...`
+pub(crate) fn line(command: &str, action: &str, id: &str, values: &[(&str, String)]) -> String {
+    let mut out = format!("{command} action:{action} id:{{{id}}}");
+    for (k, v) in values {
+        out.push_str(&format!(" {k}:{{{v}}}"));
+    }
+    out
+}
+
+/// A number as a command value: whole numbers without a point.
+pub(crate) fn num(v: f64) -> String {
+    if v.fract() == 0.0 && v.abs() < 1e15 {
+        format!("{}", v as i64)
+    } else {
+        format!("{v:.4}")
+    }
+}
+
+/// The rows shown: a closed row hides the rows under it.
+pub(crate) fn visible(rows: &[Row]) -> Vec<&Row> {
+    let mut out = Vec::new();
+    let mut hide_below: Option<u32> = None;
+    for r in rows {
+        if let Some(d) = hide_below {
+            if r.depth > d {
+                continue;
+            }
+            hide_below = None;
+        }
+        if r.open == Some(false) {
+            hide_below = Some(r.depth);
+        }
+        out.push(r);
+    }
+    out
+}
+
+/// Frame <-> x within the timeline's track area.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct TimeMap {
+    pub left: f32,
+    pub width: f32,
+    pub start: f64,
+    pub end: f64,
+}
+
+impl TimeMap {
+    pub(crate) fn x(&self, frame: f64) -> f32 {
+        let span = (self.end - self.start).max(1e-6);
+        self.left + ((frame - self.start) / span) as f32 * self.width
+    }
+    pub(crate) fn frame(&self, x: f32) -> f64 {
+        let span = (self.end - self.start).max(1e-6);
+        (self.start + f64::from((x - self.left) / self.width.max(1.)) * span).round()
+    }
+}
+
+/// Which part of a bar a drag holds.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Grip {
+    Start,
+    End,
+    Both,
+}
+
+/// What the pointer is dragging in a stack view.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Drag {
+    Row {
+        id: String,
+    },
+    Bar {
+        id: String,
+        grip: Grip,
+        bar: [f64; 2],
+        from: f32,
+    },
+    Key {
+        id: String,
+        frame: f64,
+        from: f32,
+    },
+}
+
+/// The bar while it is dragged `dx` points with `grip` (frames).
+pub(crate) fn dragged_bar(
+    map: &TimeMap,
+    bar: [f64; 2],
+    grip: Grip,
+    from: f32,
+    to: f32,
+) -> [f64; 2] {
+    let d = map.frame(to) - map.frame(from);
+    match grip {
+        Grip::Start => [(bar[0] + d).min(bar[1]), bar[1]],
+        Grip::End => [bar[0], (bar[1] + d).max(bar[0])],
+        Grip::Both => [bar[0] + d, bar[1] + d],
+    }
+}
+
+/// The line a finished row drag runs: dropped on `target`, above it when
+/// the pointer is in its upper half.
+pub(crate) fn move_line(command: &str, id: &str, target: &str, above: bool) -> Option<String> {
+    (id != target).then(|| {
+        line(
+            command,
+            "move",
+            id,
+            &[
+                ("to", target.to_owned()),
+                ("place", if above { "above" } else { "below" }.to_owned()),
+            ],
+        )
+    })
+}
+
+#[derive(Clone, Debug, Default)]
+struct StackState {
+    drag: Option<Drag>,
+    /// A number while it is dragged: (row, column) -> value.
+    drafts: HashMap<(String, String), f64>,
+}
+
+thread_local! {
+    static STATES: RefCell<HashMap<u32, StackState>> = RefCell::default();
+    static FILES: RefCell<HashMap<PathBuf, (SystemTime, Option<Stack>)>> = RefCell::default();
+}
+
+/// The stack file, read again when it changed.
+fn load(path: &Path) -> Option<Stack> {
+    let modified = std::fs::metadata(path).and_then(|m| m.modified()).ok()?;
+    FILES.with(|f| {
+        let mut f = f.borrow_mut();
+        if let Some((t, s)) = f.get(path)
+            && *t == modified
+        {
+            return s.clone();
+        }
+        let stack = std::fs::read_to_string(path).ok().and_then(|t| parse(&t));
+        f.insert(path.to_owned(), (modified, stack.clone()));
+        stack
+    })
+}
+
+const ROW_HEIGHT: f32 = 22.;
+const INDENT: f32 = 14.;
+const TRACK_MIN: f32 = 160.;
+const BAR_GRIP: f32 = 5.;
+/// The ruler's frame numbers: a size under the standard text.
+const SMALL_TEXT: f32 = 10.;
+/// The time line and ruler ticks.
+const LINE: f32 = 1.;
+/// Where a dragged row would land.
+const DROP_LINE: f32 = 2.;
+
+fn column_width(c: &Column) -> f32 {
+    if c.width > 0. {
+        return c.width;
+    }
+    match c.kind {
+        ColumnKind::Check => 22.,
+        ColumnKind::Label => 160.,
+        ColumnKind::Choice => 110.,
+        ColumnKind::Number => 64.,
+    }
+}
+
+fn cell_text(v: Option<&Value>) -> String {
+    match v {
+        Some(Value::String(s)) => s.clone(),
+        Some(Value::Null) | None => String::new(),
+        Some(Value::Object(o)) => o
+            .get("value")
+            .map(|v| cell_text(Some(v)))
+            .unwrap_or_default(),
+        Some(other) => other.to_string(),
+    }
+}
+
+impl Operandi {
+    /// Draws the stack of `view` in `area`; changes go to `run`.
+    pub(crate) fn kit_stack(
+        &mut self,
+        ui: &mut egui::Ui,
+        key: u32,
+        view: &KitView,
+        area: egui::Rect,
+        run: &mut Vec<String>,
+    ) {
+        let path = view
+            .decl
+            .stack
+            .as_deref()
+            .and_then(operandi_core::kit_manifest::expand_folder);
+        let stack = path.as_deref().and_then(load);
+        let Some(stack) = stack else {
+            ui.painter_at(area).text(
+                area.center(),
+                egui::Align2::CENTER_CENTER,
+                "No stack yet",
+                crate::typography::standard_font(),
+                theme::disabled_text(),
+            );
+            return;
+        };
+        let command = own_command(view, &stack).map(str::to_owned);
+        let mut state = STATES.with(|s| s.borrow().get(&key).cloned().unwrap_or_default());
+        let mut child = ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(area.shrink2(egui::vec2(6., 2.)))
+                .layout(egui::Layout::top_down(egui::Align::Min)),
+        );
+        child.shrink_clip_rect(area);
+        let cmd = command.as_deref().unwrap_or("");
+        stack_tabs(&mut child, &stack, cmd, run);
+        let table_w: f32 = stack.columns.iter().map(column_width).sum::<f32>() + INDENT * 2.;
+        let map = stack.time.map(|t| TimeMap {
+            left: child.max_rect().left() + table_w + 8.,
+            width: (child.max_rect().width() - table_w - 12.).max(TRACK_MIN),
+            start: t.start,
+            end: t.end,
+        });
+        stack_header(&mut child, &stack, map, run);
+        let rows_top = child.cursor().top();
+        egui::ScrollArea::vertical()
+            .id_salt(("kit-stack", key))
+            .auto_shrink([false, false])
+            .show(&mut child, |ui| {
+                if stack.rows.is_empty() {
+                    ui.label(stack.empty.as_deref().unwrap_or("Nothing here yet"));
+                }
+                for row in visible(&stack.rows) {
+                    stack_row(ui, &stack, row, map, cmd, &mut state, run);
+                }
+            });
+        if let Some(t) = stack.time
+            && let Some(m) = map
+        {
+            let x = m.x(t.now);
+            let bottom = child.max_rect().bottom();
+            child.painter().line_segment(
+                [egui::pos2(x, rows_top - ROW_HEIGHT), egui::pos2(x, bottom)],
+                egui::Stroke::new(LINE, theme::orange()),
+            );
+        }
+        if ui.input(|i| i.pointer.any_released()) {
+            // a drop over no row, or a drag that ended: nothing is held
+            state.drag = None;
+        }
+        if command.is_none() {
+            run.retain(|l| l.starts_with("operandi.time.set "));
+        }
+        STATES.with(|s| s.borrow_mut().insert(key, state));
+    }
+}
+
+/// The tabs: a click runs `action:tab`.
+fn stack_tabs(ui: &mut egui::Ui, stack: &Stack, cmd: &str, run: &mut Vec<String>) {
+    if stack.tabs.is_empty() {
+        return;
+    }
+    ui.horizontal(|ui| {
+        for t in &stack.tabs {
+            let on = stack.tab.as_deref() == Some(t.id.as_str());
+            if ui.selectable_label(on, &t.label).clicked() && !on {
+                run.push(line(cmd, "tab", &t.id, &[]));
+            }
+        }
+    });
+    ui.separator();
+}
+
+/// The column titles, and over the tracks a ruler that sets the time.
+fn stack_header(ui: &mut egui::Ui, stack: &Stack, map: Option<TimeMap>, run: &mut Vec<String>) {
+    let (rect, _) = ui.allocate_exact_size(
+        egui::vec2(ui.available_width(), ROW_HEIGHT),
+        egui::Sense::hover(),
+    );
+    let painter = ui.painter_at(rect);
+    let mut x = rect.left() + INDENT * 2.;
+    for c in &stack.columns {
+        painter.text(
+            egui::pos2(x + 2., rect.center().y),
+            egui::Align2::LEFT_CENTER,
+            &c.label,
+            crate::typography::standard_font(),
+            theme::weak_text(),
+        );
+        x += column_width(c);
+    }
+    let Some(m) = map else { return };
+    let ruler = egui::Rect::from_x_y_ranges(m.left..=m.left + m.width, rect.y_range());
+    let response = ui.interact(
+        ruler,
+        ui.id().with("kit-stack-ruler"),
+        egui::Sense::click_and_drag(),
+    );
+    painter.rect_filled(ruler, 2., theme::field());
+    let span = (m.end - m.start).max(1.);
+    let step = [1., 5., 10., 25., 50., 100., 250., 500., 1000.]
+        .into_iter()
+        .find(|s| m.width / (span / s) as f32 >= 40.)
+        .unwrap_or(1000.);
+    let mut f = (m.start / step).ceil() * step;
+    while f <= m.end {
+        let fx = m.x(f);
+        painter.line_segment(
+            [
+                egui::pos2(fx, ruler.bottom() - 5.),
+                egui::pos2(fx, ruler.bottom()),
+            ],
+            egui::Stroke::new(LINE, theme::weak_text()),
+        );
+        painter.text(
+            egui::pos2(fx + 2., ruler.center().y - 2.),
+            egui::Align2::LEFT_CENTER,
+            num(f),
+            egui::FontId::proportional(SMALL_TEXT),
+            theme::weak_text(),
+        );
+        f += step;
+    }
+    if let Some(p) = response.interact_pointer_pos()
+        && (response.clicked() || response.dragged())
+    {
+        let frame = m.frame(p.x).clamp(m.start, m.end);
+        run.push(format!("operandi.time.set frame:{}", num(frame)));
+    }
+}
+
+/// One row: its cells, then its track.
+fn stack_row(
+    ui: &mut egui::Ui,
+    stack: &Stack,
+    row: &Row,
+    map: Option<TimeMap>,
+    cmd: &str,
+    state: &mut StackState,
+    run: &mut Vec<String>,
+) {
+    let (rect, response) = ui.allocate_exact_size(
+        egui::vec2(ui.available_width(), ROW_HEIGHT),
+        egui::Sense::click_and_drag(),
+    );
+    if row.selected {
+        ui.painter().rect_filled(rect, 0., theme::hover());
+    }
+    let mut x = rect.left() + INDENT * row.depth as f32;
+    if let Some(open) = row.open {
+        let arrow =
+            egui::Rect::from_min_size(egui::pos2(x, rect.top()), egui::vec2(INDENT, ROW_HEIGHT));
+        let r = ui.interact(
+            arrow,
+            ui.id().with(("kit-stack-open", &row.id)),
+            egui::Sense::click(),
+        );
+        ui.painter().text(
+            arrow.center(),
+            egui::Align2::CENTER_CENTER,
+            if open { "▾" } else { "▸" },
+            crate::typography::standard_font(),
+            theme::text(),
+        );
+        if r.clicked() {
+            run.push(line(
+                cmd,
+                "open",
+                &row.id,
+                &[("value", (!open).to_string())],
+            ));
+        }
+    }
+    x = rect.left() + INDENT * 2. + INDENT * row.depth as f32;
+    for c in &stack.columns {
+        let w = column_width(c)
+            - if c.kind == ColumnKind::Label {
+                INDENT * row.depth as f32
+            } else {
+                0.
+            };
+        let cell =
+            egui::Rect::from_min_size(egui::pos2(x, rect.top()), egui::vec2(w.max(8.), ROW_HEIGHT));
+        stack_cell(ui, row, c, cell, cmd, state, run);
+        x += w;
+    }
+    row_select_and_move(ui, row, rect, &response, cmd, state, run);
+    if let Some(m) = map {
+        stack_track(ui, row, rect, m, cmd, state, run);
+    }
+}
+
+/// A click on a row selects it; a drag drops it on another row.
+#[allow(clippy::too_many_arguments)]
+fn row_select_and_move(
+    ui: &egui::Ui,
+    row: &Row,
+    rect: egui::Rect,
+    response: &egui::Response,
+    cmd: &str,
+    state: &mut StackState,
+    run: &mut Vec<String>,
+) {
+    if response.clicked() && !row.selected {
+        run.push(line(cmd, "select", &row.id, &[]));
+    }
+    if response.drag_started() && !row.fixed {
+        state.drag = Some(Drag::Row { id: row.id.clone() });
+    }
+    let Some(Drag::Row { id }) = state.drag.clone() else {
+        return;
+    };
+    let Some(p) = ui.ctx().pointer_latest_pos() else {
+        return;
+    };
+    if rect.contains(p) && id != row.id {
+        let above = p.y < rect.center().y;
+        let y = if above { rect.top() } else { rect.bottom() };
+        ui.painter().line_segment(
+            [egui::pos2(rect.left(), y), egui::pos2(rect.right(), y)],
+            egui::Stroke::new(DROP_LINE, theme::orange()),
+        );
+        if ui.input(|i| i.pointer.any_released()) {
+            run.extend(move_line(cmd, &id, &row.id, above));
+            state.drag = None;
+        }
+    }
+}
+
+/// One cell; a change runs `action:set id key value`.
+fn stack_cell(
+    ui: &mut egui::Ui,
+    row: &Row,
+    c: &Column,
+    cell: egui::Rect,
+    cmd: &str,
+    state: &mut StackState,
+    run: &mut Vec<String>,
+) {
+    let value = row.cells.get(&c.key);
+    if value.is_none_or(Value::is_null) {
+        return;
+    }
+    let set = |run: &mut Vec<String>, v: String| {
+        run.push(line(
+            cmd,
+            "set",
+            &row.id,
+            &[("key", c.key.clone()), ("value", v)],
+        ))
+    };
+    let text_color = if row.dim {
+        theme::disabled_text()
+    } else {
+        theme::text()
+    };
+    let mut child = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(cell.shrink2(egui::vec2(1., 1.)))
+            .layout(egui::Layout::left_to_right(egui::Align::Center)),
+    );
+    match c.kind {
+        ColumnKind::Check => {
+            let mut on = value.and_then(Value::as_bool).unwrap_or(false);
+            if child
+                .checkbox(&mut on, "")
+                .on_hover_text(&c.label)
+                .changed()
+            {
+                set(run, on.to_string());
+            }
+        }
+        ColumnKind::Label => {
+            let mut text = egui::RichText::new(cell_text(value)).color(text_color);
+            if row.selected {
+                text = text.strong();
+            }
+            child.add(egui::Label::new(text).truncate().selectable(false));
+            if let Some(note) = &row.note {
+                child.label(egui::RichText::new(note).small().color(theme::weak_text()));
+            }
+        }
+        ColumnKind::Choice => {
+            let own: Vec<String> = value
+                .and_then(|v| v.get("choices"))
+                .and_then(Value::as_array)
+                .map(|a| a.iter().map(|x| cell_text(Some(x))).collect())
+                .unwrap_or_default();
+            let choices = if own.is_empty() { &c.choices } else { &own };
+            let current = cell_text(value);
+            egui::ComboBox::from_id_salt(("kit-stack-choice", &row.id, &c.key))
+                .width(cell.width() - 8.)
+                .selected_text(egui::RichText::new(&current).color(text_color))
+                .show_ui(&mut child, |ui| {
+                    for choice in choices {
+                        if ui.selectable_label(*choice == current, choice).clicked()
+                            && *choice != current
+                        {
+                            set(run, choice.clone());
+                        }
+                    }
+                });
+        }
+        ColumnKind::Number => {
+            let k = (row.id.clone(), c.key.clone());
+            let base = value.and_then(Value::as_f64).unwrap_or(0.);
+            let mut v = state.drafts.get(&k).copied().unwrap_or(base);
+            let mut drag = egui::DragValue::new(&mut v).max_decimals(c.decimals.unwrap_or(1));
+            if let (Some(lo), Some(hi)) = (c.min, c.max) {
+                drag = drag.range(lo..=hi);
+            }
+            if let Some(s) = &c.suffix {
+                drag = drag.suffix(s.clone());
+            }
+            let r = child.add_sized(cell.size() - egui::vec2(2., 2.), drag);
+            if r.dragged() {
+                state.drafts.insert(k.clone(), v);
+            }
+            if r.drag_stopped() || (r.changed() && !r.dragged()) {
+                state.drafts.remove(&k);
+                set(run, num(v));
+            }
+        }
+    }
+}
+
+/// The row's bar and keys in the timeline; dragging the bar's ends or
+/// middle runs `action:range`, dragging a key `action:key`.
+fn stack_track(
+    ui: &mut egui::Ui,
+    row: &Row,
+    rect: egui::Rect,
+    m: TimeMap,
+    cmd: &str,
+    state: &mut StackState,
+    run: &mut Vec<String>,
+) {
+    let track = egui::Rect::from_x_y_ranges(m.left..=m.left + m.width, rect.y_range());
+    let painter = ui.painter_at(track);
+    let pointer = ui.ctx().pointer_latest_pos().unwrap_or_default();
+    if let Some(bar) = row.bar {
+        let shown = match &state.drag {
+            Some(Drag::Bar {
+                id,
+                grip,
+                bar: b,
+                from,
+            }) if *id == row.id => dragged_bar(&m, *b, *grip, *from, pointer.x),
+            _ => bar,
+        };
+        let r = egui::Rect::from_x_y_ranges(
+            m.x(shown[0])..=m.x(shown[1] + 1.),
+            rect.shrink(4.).y_range(),
+        );
+        let fill = if row.dim {
+            theme::control()
+        } else {
+            theme::cyan().gamma_multiply(0.45)
+        };
+        painter.rect_filled(r, 3., fill);
+        let response = ui.interact(
+            r,
+            ui.id().with(("kit-stack-bar", &row.id)),
+            egui::Sense::drag(),
+        );
+        if response.drag_started() {
+            let p = response.interact_pointer_pos().unwrap_or(pointer);
+            let grip = if (p.x - r.left()).abs() < BAR_GRIP {
+                Grip::Start
+            } else if (p.x - r.right()).abs() < BAR_GRIP {
+                Grip::End
+            } else {
+                Grip::Both
+            };
+            state.drag = Some(Drag::Bar {
+                id: row.id.clone(),
+                grip,
+                bar,
+                from: p.x,
+            });
+        }
+        if response.drag_stopped() {
+            run.push(line(
+                cmd,
+                "range",
+                &row.id,
+                &[("start", num(shown[0])), ("end", num(shown[1]))],
+            ));
+            state.drag = None;
+        }
+    }
+    for &k in &row.keys {
+        let shown = match &state.drag {
+            Some(Drag::Key { id, frame, from }) if *id == row.id && *frame == k => {
+                k + m.frame(pointer.x) - m.frame(*from)
+            }
+            _ => k,
+        };
+        let c = egui::pos2(m.x(shown), rect.center().y);
+        let d = 5.;
+        painter.add(egui::Shape::convex_polygon(
+            vec![
+                c + egui::vec2(0., -d),
+                c + egui::vec2(d, 0.),
+                c + egui::vec2(0., d),
+                c + egui::vec2(-d, 0.),
+            ],
+            theme::text(),
+            egui::Stroke::NONE,
+        ));
+        let hit = egui::Rect::from_center_size(c, egui::vec2(2. * d + 2., 2. * d + 2.));
+        let response = ui.interact(
+            hit,
+            ui.id().with(("kit-stack-key", &row.id, k.to_bits())),
+            egui::Sense::drag(),
+        );
+        if response.drag_started() {
+            state.drag = Some(Drag::Key {
+                id: row.id.clone(),
+                frame: k,
+                from: pointer.x,
+            });
+        }
+        if response.drag_stopped() {
+            if shown != k {
+                run.push(line(
+                    cmd,
+                    "key",
+                    &row.id,
+                    &[("from", num(k)), ("to", num(shown))],
+                ));
+            }
+            state.drag = None;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn view() -> KitView {
+        KitView {
+            kit: "octane_bridge".into(),
+            kit_name: "Octane".into(),
+            decl: serde_json::from_str(
+                r#"{"id": "compositor", "label": "Compositor", "stack": "x"}"#,
+            )
+            .expect("a view"),
+        }
+    }
+
+    const FILE: &str = r#"{
+        "command": "octane_bridge.compStack",
+        "tabs": [{"id": "c1", "label": "Grade"}], "tab": "c1",
+        "columns": [{"key": "on", "kind": "check"}, {"key": "name", "label": "Layer"},
+                    {"key": "mode", "kind": "choice", "choices": ["Normal", "Add"]}],
+        "rows": [
+            {"id": "c1l2", "cells": {"on": true, "name": "Bloom", "mode": "Add"}, "open": false,
+             "bar": [0, 48], "keys": [12]},
+            {"id": "c1l2e1", "depth": 1, "cells": {"name": "fx Blur"}},
+            {"id": "c1l1", "cells": {"name": "Beauty"}, "open": true},
+            {"id": "c1l1m1", "depth": 1, "cells": {"name": "mask Ellipse"}}
+        ],
+        "time": {"start": 0, "end": 100, "now": 24}
+    }"#;
+
+    #[test]
+    fn a_stack_file_reads_and_folded_rows_hide_their_children() {
+        let stack = parse(FILE).expect("reads");
+        assert_eq!(stack.columns[1].kind, ColumnKind::Label);
+        assert_eq!(stack.columns[2].kind, ColumnKind::Choice);
+        let shown: Vec<&str> = visible(&stack.rows).iter().map(|r| r.id.as_str()).collect();
+        assert_eq!(shown, ["c1l2", "c1l1", "c1l1m1"]);
+        assert_eq!(stack.time.map(|t| t.now), Some(24.));
+        assert!(parse("not json").is_none());
+    }
+
+    #[test]
+    fn only_the_kits_own_command_runs() {
+        let mut stack = parse(FILE).expect("reads");
+        assert_eq!(
+            own_command(&view(), &stack),
+            Some("octane_bridge.compStack")
+        );
+        stack.command = "file.close".into();
+        assert_eq!(own_command(&view(), &stack), None);
+        stack.command = "octane_bridgeX.compStack".into();
+        assert_eq!(own_command(&view(), &stack), None);
+    }
+
+    #[test]
+    fn lines_carry_the_row_and_its_values() {
+        assert_eq!(
+            line(
+                "k.c",
+                "set",
+                "c1l2",
+                &[("key", "mode".into()), ("value", "Linear Light".into())]
+            ),
+            "k.c action:set id:{c1l2} key:{mode} value:{Linear Light}"
+        );
+        assert_eq!(num(12.0), "12");
+        assert_eq!(num(0.5), "0.5000");
+        assert_eq!(
+            move_line("k.c", "c1l1", "c1l2", true).as_deref(),
+            Some("k.c action:move id:{c1l1} to:{c1l2} place:{above}")
+        );
+        assert_eq!(move_line("k.c", "c1l1", "c1l1", true), None);
+    }
+
+    #[test]
+    fn bars_drag_by_whole_frames() {
+        let map = TimeMap {
+            left: 100.,
+            width: 200.,
+            start: 0.,
+            end: 100.,
+        };
+        assert_eq!(map.x(50.), 200.);
+        assert_eq!(map.frame(200.), 50.);
+        assert_eq!(
+            dragged_bar(&map, [10., 40.], Grip::Both, 120., 130.),
+            [15., 45.]
+        );
+        assert_eq!(
+            dragged_bar(&map, [10., 40.], Grip::Start, 120., 200.),
+            [40., 40.]
+        );
+        assert_eq!(
+            dragged_bar(&map, [10., 40.], Grip::End, 120., 100.),
+            [10., 30.]
+        );
+    }
+}

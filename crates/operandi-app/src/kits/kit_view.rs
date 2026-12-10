@@ -313,7 +313,9 @@ impl Operandi {
                 theme::disabled_text(),
             );
         }
-        if area.is_positive() {
+        if area.is_positive() && view.decl.stack.is_some() {
+            self.kit_stack(ui, key, view, area, &mut run);
+        } else if area.is_positive() {
             let (texture, problem) = match &image_path {
                 Some(path) => crate::kit_ui::picture(ui.ctx(), path),
                 None => (
