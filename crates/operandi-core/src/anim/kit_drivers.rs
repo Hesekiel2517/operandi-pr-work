@@ -1,10 +1,8 @@
 //! Validation and combination of saved kit driver batches. The graph
 //! scheduler supplies compatible results in the saved stack order.
-use crate::animation::ChannelKey;
 use crate::{Result, Scene};
 use operandi_kit_api::identity::ItemId;
 use operandi_kit_api::value::{ChannelAddress, Value};
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 pub use crate::scene_items::kit_driver::{DriverMix, DriverOutput, DriverRecord, DriverStack};
 
@@ -37,49 +35,6 @@ pub(crate) fn replace(scene: &mut Scene, item: ItemId, drivers: DriverStack) -> 
         .ok_or("Missing driver item")?
         .common
         .kit_drivers = drivers;
-    validate_cycles(scene)
-}
-
-fn validate_cycles(scene: &Scene) -> Result<()> {
-    let mut graph = BTreeMap::<ChannelKey, BTreeSet<ChannelKey>>::new();
-    for item in &scene.items {
-        for driver in item.common.kit_drivers.records() {
-            for output in &driver.outputs {
-                let target = ChannelKey::new(item.id, &output.channel);
-                for input in &driver.inputs {
-                    graph
-                        .entry(ChannelKey::new(input.item.0, &input.key))
-                        .or_default()
-                        .insert(target.clone());
-                }
-            }
-        }
-    }
-    let mut degrees = BTreeMap::<&ChannelKey, usize>::new();
-    for (source, targets) in &graph {
-        degrees.entry(source).or_default();
-        for target in targets {
-            *degrees.entry(target).or_default() += 1;
-        }
-    }
-    let mut ready: VecDeque<_> = degrees
-        .iter()
-        .filter_map(|(&key, &degree)| (degree == 0).then_some(key))
-        .collect();
-    while let Some(key) = ready.pop_front() {
-        if let Some(targets) = graph.get(key) {
-            for target in targets {
-                let degree = degrees.get_mut(target).expect("all endpoints counted");
-                *degree -= 1;
-                if *degree == 0 {
-                    ready.push_back(target);
-                }
-            }
-        }
-    }
-    if let Some((key, _)) = degrees.into_iter().find(|(_, degree)| *degree != 0) {
-        return Err(format!("Kit driver dependency cycle at {}", key.text()));
-    }
     Ok(())
 }
 

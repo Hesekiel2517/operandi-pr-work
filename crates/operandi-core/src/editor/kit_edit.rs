@@ -132,6 +132,13 @@ impl Editor {
         for operation in &plan.operations {
             operation.apply(&mut self.scene)?;
         }
+        if plan
+            .operations
+            .iter()
+            .any(|edit| matches!(edit, Edit::SetDrivers { .. }))
+        {
+            crate::meshops::eval_driver_records::resolve(&self.scene, &Default::default())?;
+        }
         if before != self.scene {
             // UIC-225/226: one undoable command, with an owned replay payload
             // independent of the capped command-history display.
