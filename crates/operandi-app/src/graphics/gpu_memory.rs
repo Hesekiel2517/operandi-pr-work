@@ -358,6 +358,11 @@ enum Donors {
 
 /// Which items are stand-ins, and the last reading.
 pub struct MemoryWatch {
+    reflections_requested: bool,
+    #[cfg(test)]
+    reflection_test_budget: Option<u64>,
+    #[cfg(test)]
+    replaying_readings: bool,
     /// One visibility promotion may trade already drawn meshes for a newly
     /// visible one. An unchanged view never spends the same headroom twice.
     priority_swap: PrioritySwap,
@@ -450,6 +455,11 @@ struct Logged {
 impl Default for MemoryWatch {
     fn default() -> Self {
         Self {
+            reflections_requested: false,
+            #[cfg(test)]
+            reflection_test_budget: None,
+            #[cfg(test)]
+            replaying_readings: false,
             priority_swap: PrioritySwap::Idle,
             frozen: false,
             last_probe: None,
@@ -1151,6 +1161,31 @@ impl MemoryWatch {
         }
     }
 
+    fn budget_reflections(
+        &mut self,
+        gpu: &mut crate::gpu::ViewportGpu,
+        sample: Sample,
+        pending: u64,
+        requested: bool,
+    ) -> Option<Sample> {
+        let (allowed, sample) =
+            reflection_budget(sample, pending, gpu.reflection_bytes(), requested);
+        if gpu.allow_reflections(allowed) {
+            // Recheck before planning boxes from a reading that counted this texture.
+            self.asked = None;
+            return None;
+        }
+        Some(sample)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn test_reflection_pressure(&mut self) {
+        // Leave room for meshes and all ordinary allocations. The extra
+        // texture alone crosses the budget's low watermark.
+        self.reflection_test_budget = Some(crate::environment_gpu::reflection_bytes());
+        self.asked = None;
+    }
+
     fn due(&mut self, cap_gb: Option<u32>) -> bool {
         let now = Instant::now();
         if cap_gb == self.cap_gb
@@ -1199,6 +1234,50 @@ impl MemoryWatch {
 /// One shared Depth32Float shadow map, with no mip levels or MSAA.
 pub(crate) fn shadow_map_bytes(size: u32) -> u64 {
     u64::from(size).pow(2) * u64::from(std::mem::size_of::<f32>() as u32)
+}
+
+/// Reserve optional reflection storage only when the mesh estimate fits first.
+fn reflection_budget(
+    sample: Sample,
+    pending: u64,
+    resident: u64,
+    requested: bool,
+) -> (bool, Sample) {
+    let extra = crate::environment_gpu::reflection_bytes().saturating_sub(resident);
+    let projected = Sample {
+        used: sample
+            .used
+            .saturating_add((pending as f64 * UNBUILT_PER_TRIANGLE) as u64)
+            .saturating_add(extra),
+        ..sample
+    };
+    let allowed = requested && !over_low(projected);
+    let reserved = if allowed { extra } else { 0 };
+    (
+        allowed,
+        Sample {
+            used: sample.used.saturating_add(reserved),
+            ..sample
+        },
+    )
+}
+
+#[test]
+fn reflection_budget_reserves_only_new_bytes_and_yields_to_meshes() {
+    let bytes = crate::environment_gpu::reflection_bytes();
+    let sample = Sample {
+        used: bytes,
+        budget: 4 * bytes,
+    };
+    let (allowed, reserved) = reflection_budget(sample, 0, 0, true);
+    assert!(allowed);
+    assert_eq!(reserved.used, 2 * bytes);
+    let (allowed, resident) = reflection_budget(sample, 0, bytes, true);
+    assert!(allowed);
+    assert_eq!(resident.used, sample.used);
+    let (allowed, fallback) = reflection_budget(sample, bytes, bytes, true);
+    assert!(!allowed);
+    assert_eq!(fallback.used, sample.used);
 }
 
 /// Whether a reading is past the low mark of its budget.
@@ -1469,6 +1548,22 @@ fn capped(sample: Sample, env: Option<u64>, gb: u32) -> Sample {
 }
 
 impl Operandi {
+    fn wants_prefiltered_reflections(&self) -> bool {
+        let current = if self.view_passive {
+            self.drawing_view
+        } else {
+            self.active_view
+        };
+        std::iter::once(&self.display)
+            .chain(
+                self.displays
+                    .iter()
+                    .filter(|&(&key, _)| key != current)
+                    .map(|(_, display)| display),
+            )
+            .any(|display| crate::view::advanced_view::rough_reflections(&display.settings))
+    }
+
     /// Once a frame: read the card (every `EVERY`) and update the
     /// stand-ins from the items the views draw.
     pub(crate) fn watch_gpu_memory(&mut self) {
@@ -1481,6 +1576,10 @@ impl Operandi {
                     self.gpu_memory.restoring.insert(id);
                 }
             }
+        }
+        #[cfg(test)]
+        if self.gpu_memory.replaying_readings {
+            return;
         }
         let Some(gpu) = &self.viewport_gpu else {
             return;
@@ -1498,13 +1597,36 @@ impl Operandi {
             0
         };
         let limit = self.viewport_preferences.limit_card_memory_gb;
-        if !self.gpu_memory.due(limit) && requested == 0 {
+        let wants_reflections = self.wants_prefiltered_reflections();
+        let changed = self.gpu_memory.reflections_requested != wants_reflections;
+        self.gpu_memory.reflections_requested = wants_reflections;
+        if !self.gpu_memory.due(limit) && requested == 0 && !changed {
             return;
         }
         let backend = format!("{:?}", gpu.state.adapter.get_info().backend);
         let reading = read_card(&gpu.state);
+        #[cfg(test)]
+        let reading = self
+            .gpu_memory
+            .reflection_test_budget
+            .map_or(reading, |extra| {
+                // Keep a normal card capacity so this probe does not
+                // separately trigger the compact-wire budget.
+                let budget = 64 * GIB;
+                let used = (LOW * budget as f64) as u64 - extra / 2;
+                Some(Reading {
+                    sample: Sample {
+                        used: used + gpu.reflection_bytes(),
+                        budget,
+                    },
+                    capacity: None,
+                })
+            });
         self.gpu_memory.auto_limit_bytes = reading.and_then(Reading::auto_limit);
         let Some(reading) = reading else {
+            if let Some(gpu) = &mut self.viewport_gpu {
+                gpu.allow_reflections(wants_reflections);
+            }
             if let Some(line) = self.gpu_memory.log_line(None, &backend) {
                 crate::log_ring::log_line!("{line}");
             }
@@ -1554,6 +1676,9 @@ impl Operandi {
             .prices
             .retain(|id, (mesh, _)| scene.item(*id).is_some_and(|i| i.mesh.cache_id() == *mesh));
         let pending: u64 = items.iter().filter(|i| !i.2).map(|i| i.1).sum();
+        let Some(sample) = watch.budget_reflections(gpu, sample, pending, wants_reflections) else {
+            return;
+        };
         if !watch.stand_ins.is_empty()
             || sample.used as f64 + pending as f64 * UNBUILT_PER_TRIANGLE
                 > LOW * sample.budget as f64

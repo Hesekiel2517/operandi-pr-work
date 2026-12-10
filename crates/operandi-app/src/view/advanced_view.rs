@@ -91,6 +91,7 @@ pub(crate) struct Options {
     pub detail: Detail,
     pub lighting: Option<Lighting>,
     pub shadow_resolution: ShadowResolution,
+    pub rough_reflections: bool,
     pub shadow_filter: bool,
     pub dither: Dither,
     pub anisotropic: Anisotropic,
@@ -127,6 +128,7 @@ impl Default for Options {
             detail: Detail::Full,
             lighting: None,
             shadow_resolution: ShadowResolution::High,
+            rough_reflections: false,
             shadow_filter: true,
             dither: Dither::Ordered,
             anisotropic: Anisotropic::Off,
@@ -176,6 +178,14 @@ pub(crate) fn display_override(settings: &Settings) -> DisplayOverride {
     } else {
         DisplayOverride::None
     }
+}
+
+pub(crate) fn rough_reflections(settings: &crate::view_display::Settings) -> bool {
+    let options = settings.drawing.advanced;
+    visible(settings)
+        && options.rough_reflections
+        && options.detail.shadows()
+        && options.lighting.is_none_or(Lighting::environment)
 }
 
 pub(crate) fn visible(settings: &Settings) -> bool {

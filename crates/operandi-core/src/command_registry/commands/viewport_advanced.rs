@@ -53,6 +53,16 @@ pub(super) const COMMANDS: &[Entry] = &[
     .ui()
     .example("operandi.view3d.advancedDither ?"),
     script(
+        "operandi.view3d.advancedEnvironmentReflections",
+        ViewportOptions,
+        "Blur environment reflections by material roughness in the active Advanced view.",
+    )
+    .args(&[arg("state", BOOL, N)])
+    .query()
+    .operandi()
+    .ui()
+    .example("operandi.view3d.advancedEnvironmentReflections ?"),
+    script(
         "operandi.view3d.advancedLighting",
         ViewportOptions,
         "Choose the Advanced view lighting source.",
