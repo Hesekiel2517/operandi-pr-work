@@ -3905,7 +3905,6 @@ impl Operandi {
         self.render_window(ctx);
         self.node_view_frame();
         self.preview_window(ctx);
-        self.cycles_settings_window(ctx);
         self.snapping_window(ctx);
         self.mesh_constraint_window(ctx);
         self.sync_mesh_constraint();

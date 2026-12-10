@@ -3,10 +3,9 @@
 
 Advanced shading shows materials and lighting as you work in a 3D view.
 
-1. Choose **Advanced** from the view header's **Display** menu.
-2. In the same **Display** menu, choose **Advanced Viewport Settings**.
-   This opens **Viewport Properties** directly to the **Advanced** section.
-   You can also press **O** over the view and choose **Advanced Options**.
+1. Choose **Advanced** from the view header's **Display** menu to use Advanced shading.
+2. Press **O** over the view to open **Viewport Properties**, then choose
+   **Advanced Options**. You can edit these settings before choosing **Advanced**.
 
 You can also choose **Advanced** for **Inactive Meshes** to give unselected
 meshes the same shading. Each viewport keeps its choices in its layout.
@@ -15,7 +14,7 @@ still see its material and texture.
 
 | Setting | What it does |
 | --- | --- |
-| **Materials** | **Simple** shows base colour with flat shading. **Basic** adds diffuse and specular lighting, environment lighting and shadows. **Full** evaluates the viewport's material layers. The view header has buttons for these same three choices when there is room. |
+| **Materials** | **Simple** shows base colour with flat shading. **Basic** adds diffuse and specular lighting, environment lighting and shadows. **Full** evaluates the viewport's material layers. |
 | **Use Textures** | Switches material textures on or off in Advanced shading. |
 | **Use Normal Maps**, **Use Bump Maps** | Control each kind of surface detail independently in Basic and Full. |
 | **Lighting Source** | **Default Viewport** combines the built-in light, the scene lights and the environment. **Scene** uses the scene lights. **Environment** uses the environment. **Scene + Environment** combines those two sources. **Default + Environment** combines the built-in light with the environment. |
