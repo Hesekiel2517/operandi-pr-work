@@ -222,12 +222,15 @@ fn warm_smoke_does_not_emit_as_fire_with_the_automatic_grid() {
         "no fuel is burning"
     );
 
-    let authored = e.scene.item_mut(d).unwrap().volume.as_deref_mut().unwrap();
+    let authored = e.scene.item(d).unwrap().volume.as_deref().unwrap();
     assert!(
         authored.temperature_grid.is_empty(),
         "the setting is still automatic"
     );
-    authored.temperature_grid = "temperature".into();
+    ok(
+        &mut e,
+        &format!("item.channel item:{d} name:vdbTemperatureGrid value:temperature"),
+    );
     let view = physics_smoke::with_smoke(&e.scene).unwrap();
     let override_volume = view.item(d).unwrap().volume.as_deref().unwrap();
     assert_eq!(override_volume.temperature_grid, "temperature");
