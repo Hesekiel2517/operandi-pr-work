@@ -41,7 +41,7 @@ Operandi.
 The Kit API 4 contract crate uses the existing workspace `serde` dependency
 and uses `serde_json` in recording tests (MIT OR Apache-2.0). Core links the
 contract crate as an in-tree GPL-3.0-or-later dependency.
-The app also links this crate for recorded API 4 viewport input and overlays.
+The app also links this crate for viewport input, overlays, and the host-drawn widget adapter.
 
 The dependency inventory below includes platform-conditional dependencies; inclusion
 does not mean that every package is linked into the macOS binary. Cargo.lock pins

@@ -13,6 +13,7 @@ rayon = "1.12"
 # Reading the reference app's XML key maps (G9, reference_keymap.rs); MIT
 # OR Apache-2.0, already in the tree through core.
 roxmltree = "0.21"
+operandi-kit-api = { path = "../operandi-kit-api" }
 operandi-layout = { path = "../operandi-layout" }
 # MCP bridge (Window > MCP Bridge); only JSON in and out, no new third-party deps.
 operandi-mcp = { path = "../operandi-mcp" }
