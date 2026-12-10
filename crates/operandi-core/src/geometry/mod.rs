@@ -5,6 +5,7 @@
 pub mod component_modes;
 pub mod fxhash;
 pub mod heat_geodesic;
+pub mod kit_raycast;
 pub mod mesh;
 pub mod mesh_attributes;
 pub mod mesh_pack;
