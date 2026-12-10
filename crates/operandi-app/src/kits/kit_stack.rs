@@ -357,8 +357,13 @@ struct StackState {
     drafts: HashMap<(String, String), f64>,
 }
 
+struct CachedStack {
+    modified: SystemTime,
+    stack: Option<Arc<Stack>>,
+}
+
 thread_local! {
-    static FILES: RefCell<HashMap<PathBuf, (SystemTime, Option<Arc<Stack>>)>> = RefCell::default();
+    static FILES: RefCell<HashMap<PathBuf, CachedStack>> = RefCell::default();
 }
 
 /// The stack file, read again when it changed.
@@ -366,16 +371,22 @@ fn load(path: &Path) -> Option<Arc<Stack>> {
     let modified = std::fs::metadata(path).and_then(|m| m.modified()).ok()?;
     FILES.with(|f| {
         let mut f = f.borrow_mut();
-        if let Some((t, s)) = f.get(path)
-            && *t == modified
+        if let Some(cached) = f.get(path)
+            && cached.modified == modified
         {
-            return s.clone();
+            return cached.stack.clone();
         }
         let stack = std::fs::read_to_string(path)
             .ok()
             .and_then(|t| parse(&t))
             .map(Arc::new);
-        f.insert(path.to_owned(), (modified, stack.clone()));
+        f.insert(
+            path.to_owned(),
+            CachedStack {
+                modified,
+                stack: stack.clone(),
+            },
+        );
         stack
     })
 }
