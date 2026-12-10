@@ -56,3 +56,9 @@ The viewport can reflect the parts of opaque objects it can see. Where the ray
 has no visible surface to reflect, the usual environment reflection takes over.
 When graphics memory is tight, the viewport can skip screen-space reflections
 to leave room for meshes.
+
+These captures use the same camera, lighting, and rough metal floor.
+
+| Off | Fast | Blurry |
+| --- | --- | --- |
+| ![Floor with environment reflections](../images/screen-reflections-off.png) | ![Floor with sharp reflections of the red and blue spheres](../images/screen-reflections-fast.png) | ![Floor with softer reflections of the red and blue spheres](../images/screen-reflections-blurry.png) |

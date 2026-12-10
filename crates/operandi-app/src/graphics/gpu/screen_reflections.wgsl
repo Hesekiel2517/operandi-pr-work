@@ -4,13 +4,14 @@
 var<private> scene_reflection: vec4<f32>; // linear radiance and hit confidence
 
 // Provisional screen-space quality controls (Advanced viewport §5).
-const REFLECTION_STEPS: i32 = 96;
-const REFLECTION_MIN_STRIDE: f32 = 2.0; // pixels per test at smaller viewport sizes
-const REFLECTION_SPAN: f32 = 0.4; // fraction of the shorter view edge to search
+const REFLECTION_STEPS: i32 = 160;
+const REFLECTION_MIN_STRIDE: f32 = 1.0; // pixels per test at smaller viewport sizes
+const REFLECTION_SPAN: f32 = 0.3; // fraction of the shorter view edge to search
 const REFLECTION_BIAS: f32 = 3.0;    // keep the first tests off the receiver
 const REFLECTION_EDGE: f32 = 16.0;   // fade to the environment near the viewport edge
 const REFLECTION_BLUR: f32 = 24.0;   // maximum blur radius in pixels
-const REFLECTION_THICKNESS: f32 = 3.0; // depth tolerance in local pixel footprints
+const REFLECTION_THICKNESS: f32 = 4.0; // soft depth tolerance in local pixel footprints
+const REFLECTION_SOLID_HIT: f32 = 0.5; // full confidence over the inner half of that tolerance
 const REFLECTION_RINGS = array<vec2<f32>, 8>(
     vec2<f32>(1.0, 0.0), vec2<f32>(-1.0, 0.0), vec2<f32>(0.0, 1.0), vec2<f32>(0.0, -1.0),
     vec2<f32>(0.45, 0.45), vec2<f32>(-0.45, 0.45),
@@ -95,33 +96,35 @@ fn screen_reflection(
     let end = reflection_project(origin + direction * reach, size);
     let length_px = length(end.xy - start.xy);
     let stride = max(REFLECTION_MIN_STRIDE, min(size.x, size.y) * REFLECTION_SPAN / f32(REFLECTION_STEPS));
-    var was_in_front = false;
+    var best = vec4<f32>(0.0);
     for (var i = 0; i < REFLECTION_STEPS; i++) {
         let distance = REFLECTION_BIAS + f32(i) * stride;
         if distance > length_px { break; }
         let ray = mix(start, end, distance / length_px);
         if !reflection_inside(ray.xy, size) || ray.z <= 0.0 || ray.z >= 1.0 { break; }
         let depth = bitcast<f32>(reflection_pixel(ray.xy).y);
-        let valid = depth > 0.0 && depth < 1.0;
-        let in_front = !valid || ray.z < depth;
-        if !in_front && was_in_front {
-            let z = reflection_z(depth);
-            let footprint = reflection_pixel_size(z, size);
-            let ndc = (ray.xy / size * 2.0 - 1.0) * vec2<f32>(1.0, -1.0);
-            let hit = vec3<f32>(ndc * select(1.0, z, perspective) / cam.params.xy, z);
-            // Reject depth breaks that put a hit well behind the stored
-            // surface, and grazing samples that land back on the receiver.
-            let previous = mix(start.z, end.z, (distance - stride) / length_px);
-            let thickness = max(footprint * REFLECTION_THICKNESS,
-                                abs(reflection_z(ray.z) - reflection_z(previous)));
-            if reflection_z(ray.z) - z <= thickness && dot(hit - origin, normal) > footprint {
-                let edge = min(ray.xy, size - ray.xy);
-                let confidence = clamp(min(edge.x, edge.y) / REFLECTION_EDGE, 0.0, 1.0);
-                let sample = reflection_sample(ray.xy, size, z, distance, roughness);
-                return vec4<f32>(sample.rgb, confidence * sample.a);
-            }
-        }
-        was_in_front = in_front;
+        if depth <= 0.0 || depth >= 1.0 { continue; }
+        let z = reflection_z(depth);
+        let footprint = reflection_pixel_size(z, size);
+        // A ray coming out from behind the visible side of an object can
+        // enter its depth interval without crossing from the front. Test
+        // the interval along the whole ray, including that approach.
+        let ray_z = reflection_z(ray.z);
+        let previous = mix(start.z, end.z, max(0.0, distance - stride) / length_px);
+        let thickness = max(footprint * REFLECTION_THICKNESS, abs(ray_z - reflection_z(previous)));
+        let gap = ray_z - z;
+        let depth_error = select(gap / thickness, -gap / (2.0 * footprint), gap < 0.0);
+        let depth_confidence = 1.0 - smoothstep(REFLECTION_SOLID_HIT, 1.0, depth_error);
+        if depth_confidence <= 0.0 { continue; }
+        let ndc = (ray.xy / size * 2.0 - 1.0) * vec2<f32>(1.0, -1.0);
+        let hit = vec3<f32>(ndc * select(1.0, z, perspective) / cam.params.xy, z);
+        if dot(hit - origin, normal) <= footprint { continue; }
+        let edge = min(ray.xy, size - ray.xy);
+        let confidence = depth_confidence * clamp(min(edge.x, edge.y) / REFLECTION_EDGE, 0.0, 1.0);
+        if confidence <= best.a { continue; }
+        let sample = reflection_sample(ray.xy, size, z, distance, roughness);
+        if depth_confidence >= 1.0 { return vec4<f32>(sample.rgb, confidence * sample.a); }
+        if confidence * sample.a > best.a { best = vec4<f32>(sample.rgb, confidence * sample.a); }
     }
-    return vec4<f32>(0.0);
+    return best;
 }
