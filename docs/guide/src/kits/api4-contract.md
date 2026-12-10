@@ -227,7 +227,7 @@ unknown settings such as
 Each operation names an explicit item ID. A failed operation leaves the
 entire plan unapplied. The host records the complete plan so replay and
 redo work on a matching scene with the kit disabled. Attachments and
-driver setup use native scene version 113 when present.
+driver setup use native scene version 113 when present. Driver records that leave an input unbound use version 114.
 
 ### Integrate with the editor host
 

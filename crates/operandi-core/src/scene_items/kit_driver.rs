@@ -91,3 +91,11 @@ impl DriverRecord {
         Ok(())
     }
 }
+
+pub(crate) fn has_unbound_inputs(scene: &crate::Scene) -> bool {
+    scene
+        .items
+        .iter()
+        .flat_map(|item| item.common.kit_drivers.records())
+        .any(|driver| driver.inputs.iter().any(Option::is_none))
+}

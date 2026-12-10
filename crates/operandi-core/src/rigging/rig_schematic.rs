@@ -220,7 +220,8 @@ pub fn answer(
     _: &serde_json::Map<String, serde_json::Value>,
 ) -> Option<Result<String, String>> {
     (name == "operandi.rig.schematic").then(|| {
-        serde_json::to_string(&build_with_drivers(&e.scene, &e.eval.driver_catalog()))
-            .map_err(|e| e.to_string())
+        let mut model = build_with_drivers(&e.scene, &e.eval.driver_catalog());
+        driver_projection::mark_problems(&mut model, &e.eval.driver_diagnostics().1);
+        serde_json::to_string(&model).map_err(|e| e.to_string())
     })
 }

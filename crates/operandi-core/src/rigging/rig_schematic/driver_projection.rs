@@ -3,7 +3,7 @@ use super::{Node, Schematic, Wire, item_key};
 use crate::Scene;
 use crate::eval_state::driver_records::{Catalog, resolve};
 use crate::eval_state::drivers::BatchId;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub fn key(id: BatchId) -> String {
     format!("driver:{}:{}", id.item, id.slot)
@@ -112,5 +112,16 @@ fn item_port(out: &mut Schematic, scene: &Scene, id: u64, channel: &str, input: 
     };
     if !ports.iter().any(|name| name == channel) {
         ports.push(channel.into());
+    }
+}
+
+pub fn mark_problems(model: &mut Schematic, problems: &BTreeMap<BatchId, String>) {
+    for node in &mut model.nodes {
+        if let Some(id) = parse(&node.key)
+            && let Some(problem) = problems.get(&id)
+        {
+            node.broken = true;
+            node.detail = Some(problem.clone());
+        }
     }
 }
