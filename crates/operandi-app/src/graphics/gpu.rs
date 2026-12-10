@@ -4,6 +4,7 @@
 //! sampling submission. wgpu retains submitted resources until GPU completion.
 #[cfg(test)]
 mod budget_probe;
+mod progressive_aa;
 mod render_device;
 mod render_stills;
 mod ssao;
@@ -27,6 +28,7 @@ struct Target {
     /// Item mode's silhouette mask, made when the view first outlines an
     /// item (item_outline_gpu.rs).
     outline: Option<crate::item_outline_gpu::OutlineTarget>,
+    progressive_aa: Option<progressive_aa::History>,
     ssao: Option<ssao::Scratch>,
     /// The key of the picture it holds (frame_key.rs); `None` for a
     /// picture that can't be shown again as it is.
@@ -365,6 +367,7 @@ pub type WorldDots = (
 );
 pub struct WorldDraw {
     pub camera: [f32; 24],
+    pub(crate) progressive_aa: Option<(u8, eframe::egui::Context)>,
     /// The active and inactive groups' looks.
     pub looks: [Look; 2],
     pub items: Vec<WorldItem>,
@@ -1185,8 +1188,9 @@ impl WholeLooks {
     }
 }
 pub struct ViewportGpu {
+    progressive_aa: Option<progressive_aa::Pipelines>,
     ssao: Option<ssao::Pipelines>,
-    ssao_headroom: u64,
+    screen_effect_headroom: u64,
     pub(crate) state: egui_wgpu::RenderState,
     /// The outline pass may bind the depth buffer read-only. Not on
     /// DirectX 12: there that pass's command list fails to close
@@ -1492,8 +1496,9 @@ impl ViewportGpu {
             shadow_sampler,
             shadow,
             shadow_cache: Default::default(),
+            progressive_aa: None,
             ssao: None,
-            ssao_headroom: u64::MAX,
+            screen_effect_headroom: u64::MAX,
             materials,
             matcaps,
             env_light,
@@ -2556,11 +2561,17 @@ impl ViewportGpu {
             world,
             storm: storm.is_some(),
         });
-        if let Some(held) = self.held_picture(view, size, key) {
+        let aa = world
+            .filter(|_| storm.is_none())
+            .and_then(|w| w.progressive_aa.as_ref());
+        let sample = self.prepare_progressive_aa(view, size, key, aa);
+        if sample == 0
+            && let Some(held) = self.held_picture(view, size, key)
+        {
             return held;
         }
         if let Some(world) = world {
-            self.sync_view(view, world, occlusion.is_some());
+            self.sync_view(view, world, occlusion.is_some(), size, sample);
         }
         let (overlay_fill_buffer, overlay_edge_buffer, xray_edge_buffer) =
             self.overlay_buffers(world);
@@ -2677,16 +2688,38 @@ impl ViewportGpu {
                 }
             }
         }
-        self.state.queue.submit([encoder.finish()]);
-        let id = target.id;
-        if let Some(target) = self.targets.get_mut(&view) {
-            target.drawn = key;
-            target.visibility.camera = world.map(|w| w.camera);
-            target.visibility.meshes_hidden = self.budget_depth.meshes_hidden;
-            target.visibility.frame = self.budget_depth.frame;
-            target.visibility.revision += 1;
+        self.present_picture(view, world, key, sample, &views.cv, encoder)
+    }
+
+    fn present_picture(
+        &mut self,
+        view: u32,
+        world: Option<&WorldDraw>,
+        key: Option<u64>,
+        sample: u8,
+        color: &wgpu::TextureView,
+        mut encoder: wgpu::CommandEncoder,
+    ) -> TextureId {
+        let target = self.targets.get_mut(&view).expect("target allocated above");
+        if sample > 0 {
+            self.progressive_aa.as_ref().unwrap().apply(
+                &self.state,
+                &mut encoder,
+                target.progressive_aa.as_ref().unwrap(),
+                color,
+                sample,
+            );
         }
-        id
+        self.state.queue.submit([encoder.finish()]);
+        target.drawn = key;
+        if let Some(history) = &mut target.progressive_aa {
+            history.samples = sample;
+        }
+        target.visibility.camera = world.map(|w| w.camera);
+        target.visibility.meshes_hidden = self.budget_depth.meshes_hidden;
+        target.visibility.frame = self.budget_depth.frame;
+        target.visibility.revision += 1;
+        target.id
     }
 }
 /// Developer override: `OPERANDI_ALWAYS_DRAW=1` in the environment draws
@@ -2819,7 +2852,7 @@ impl ViewportGpu {
     }
 
     /// This frame's environment light, resident items, camera and looks.
-    fn sync_view(&mut self, view: u32, world: &WorldDraw, ssao: bool) {
+    fn sync_view(&mut self, view: u32, world: &WorldDraw, ssao: bool, size: [u32; 2], sample: u8) {
         let anisotropic = world
             .looks
             .iter()
@@ -2837,7 +2870,9 @@ impl ViewportGpu {
             self.rebuild_scene_group();
         }
         self.sync_resident(world);
-        let bytes: Vec<u8> = world.camera.iter().flat_map(|f| f.to_le_bytes()).collect();
+        let mut camera = world.camera;
+        progressive_aa::jitter(&mut camera, size, sample);
+        let bytes: Vec<u8> = camera.iter().flat_map(|f| f.to_le_bytes()).collect();
         if !self.cameras.contains_key(&view) {
             let buffer = self.state.device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("Operandi view camera"),
@@ -2985,6 +3020,7 @@ impl ViewportGpu {
                     multisampled,
                     id,
                     outline: None,
+                    progressive_aa: None,
                     ssao: None,
                     drawn: None,
                 },
@@ -5319,10 +5355,10 @@ fn flat_normal(dx: vec3<f32>, dy: vec3<f32>, to_eye: vec3<f32>) -> vec3<f32> {
 fn project(p: vec3<f32>) -> vec4<f32> {
   let d = p - cam.eye.xyz;
   let z = dot(d, cam.forward.xyz);
-  let x = dot(d, cam.right.xyz) * cam.params.x;
-  let y = dot(d, cam.up.xyz) * cam.params.y;
-  if (cam.params.z > 0.5) { return vec4<f32>(x, y, z - cam.params.w, z); }
-  return vec4<f32>(x, y, (z + cam.eye.w) / cam.params.w, 1.0);
+  let xy = vec2(dot(d, cam.right.xyz) * cam.params.x, dot(d, cam.up.xyz) * cam.params.y);
+  let jitter = vec2(cam.right.w, cam.up.w);
+  if (cam.params.z > 0.5) { return vec4<f32>(xy + jitter * z, z - cam.params.w, z); }
+  return vec4<f32>(xy + jitter, (z + cam.eye.w) / cam.params.w, 1.0);
 }
 // Viewport transparency: whether a corner's polygon draws see-through in
 // this look (Show Material Transparency on, a style that shows materials).

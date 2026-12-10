@@ -212,7 +212,7 @@ impl ViewportGpu {
     /// first. Return whether scratch was dropped, so the watch can read
     /// the card again before it boxes any mesh.
     pub(crate) fn budget_ssao(&mut self, headroom: u64, pressure: bool) -> bool {
-        self.ssao_headroom = headroom;
+        self.screen_effect_headroom = headroom;
         if !pressure {
             return false;
         }
@@ -266,7 +266,7 @@ impl ViewportGpu {
             return None;
         };
         let bytes = Scratch::bytes(size, self.samples);
-        if bytes > self.ssao_headroom {
+        if bytes > self.screen_effect_headroom {
             self.release_unused_ssao();
             return None;
         }
@@ -274,7 +274,7 @@ impl ViewportGpu {
         let target = self.targets.get_mut(&view).unwrap();
         target.drawn = None;
         target.ssao = Some(Scratch::new(&self.state.device, size, self.samples));
-        self.ssao_headroom = self.ssao_headroom.saturating_sub(bytes);
+        self.screen_effect_headroom = self.screen_effect_headroom.saturating_sub(bytes);
         self.ssao
             .get_or_insert_with(|| Pipelines::new(&self.state.device, self.samples));
         Some(settings)

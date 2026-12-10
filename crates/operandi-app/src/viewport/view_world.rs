@@ -184,6 +184,20 @@ impl WorldFrame<'_> {
         }
     }
 
+    fn progressive_aa(&self) -> Option<(u8, Context)> {
+        use crate::view::advanced_view::{self, PROGRESSIVE_AA_OFF};
+
+        let settings = &self.display.settings;
+        let frames = settings.drawing.advanced.progressive_aa;
+        (frames > PROGRESSIVE_AA_OFF
+            && advanced_view::visible(settings)
+            && self.navigation.is_none()
+            && self.editor.anim.playing.is_none()
+            && !self.anim_ui.time_moved
+            && !self.ctx.input(|input| input.pointer.any_down()))
+        .then(|| (frames, self.ctx.clone()))
+    }
+
     /// The frame before any item is in it: the camera, the two looks, the
     /// view's light, and the volumes and splats to draw.
     fn start_draw(&mut self, mode: Mode) -> crate::gpu::WorldDraw {
@@ -241,6 +255,7 @@ impl WorldFrame<'_> {
                 camera[22] = crate::gpu_scene::plain_wire_width(wide_wire, ctx.pixels_per_point());
                 camera
             },
+            progressive_aa: self.progressive_aa(),
             looks,
             items: Vec::new(),
             overlay: Default::default(),

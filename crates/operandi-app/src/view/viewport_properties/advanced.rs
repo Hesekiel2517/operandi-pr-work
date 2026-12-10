@@ -4,7 +4,7 @@ use crate::view::advanced_view::{
     self, Anisotropic, Detail, DisplayOverride, Dither, Lighting, Options, Preset, ShadowResolution,
 };
 
-use advanced_view::{AmbientOcclusion, Occlusion};
+use advanced_view::{AmbientOcclusion, Occlusion, PROGRESSIVE_AA_MAX, PROGRESSIVE_AA_OFF};
 
 const AO: &str = "advanced_ao";
 const AO_BLUR: &str = "advanced_ao_blur";
@@ -18,6 +18,7 @@ const DITHER: &str = "advanced_dither";
 const FILTER: &str = "advanced_shadow_filter";
 const LIGHTING: &str = "advanced_lighting";
 const NORMAL: &str = "advanced_normal";
+const PROGRESSIVE_AA: &str = "advanced_progressive_aa";
 const REFLECTIONS: &str = "advanced_rough_reflections";
 const RESOLUTION: &str = "advanced_shadow_resolution";
 const TEXTURES: &str = "advanced_textures";
@@ -38,6 +39,7 @@ pub(super) const COMMANDS: &[(&str, &str)] = &[
     ("operandi.view3d.advancedDither", DITHER),
     ("operandi.view3d.advancedLighting", LIGHTING),
     ("operandi.view3d.advancedNormalMaps", NORMAL),
+    ("operandi.view3d.advancedProgressiveAa", PROGRESSIVE_AA),
     ("operandi.view3d.advancedShadowFilter", FILTER),
     ("operandi.view3d.advancedShadowResolution", RESOLUTION),
     ("operandi.view3d.advancedTextures", TEXTURES),
@@ -71,6 +73,13 @@ pub(super) fn apply(drawing: &mut view_display::Drawing, values: &Values, k: &st
             opt.lighting = Some(source);
             drawing.scene_lighting = source.scene();
         }
+        PROGRESSIVE_AA => {
+            opt.progressive_aa = values
+                .number(k)
+                .round()
+                .clamp(f64::from(PROGRESSIVE_AA_OFF), f64::from(PROGRESSIVE_AA_MAX))
+                as u8;
+        }
         REFLECTIONS => opt.rough_reflections = values.bool(k),
         NORMAL => opt.normal_maps = values.bool(k),
         RESOLUTION => opt.shadow_resolution = ShadowResolution::CHOICES[choice].0,
@@ -102,6 +111,7 @@ pub(super) fn values(v: &mut Values, drawing: &view_display::Drawing) {
     ] {
         v.set(key, Value::Choice(value));
     }
+    v.set(PROGRESSIVE_AA, Value::Number(f64::from(o.progressive_aa)));
     v.set(AO_RADIUS, Value::Number(o.occlusion.radius()));
     v.set(
         AO_INTENSITY,
@@ -221,6 +231,17 @@ pub(super) fn extend_tabs(tabs: &mut [panel::Tab], show: bool) {
         ),
     ]);
     rows.extend(occlusion_rows(o.occlusion));
+    rows.push(
+        Row::number(
+            PROGRESSIVE_AA,
+            "Progressive AA Frames",
+            Unit::Count,
+            f64::from(o.progressive_aa),
+        )
+        .range(f64::from(PROGRESSIVE_AA_OFF), f64::from(PROGRESSIVE_AA_MAX))
+        .tip("Refine edges while the view is still. Set to 1 to turn off")
+        .not_channel(),
+    );
 }
 
 fn occlusion_rows(o: Occlusion) -> [Row; 4] {
@@ -292,7 +313,7 @@ impl Operandi {
             ) {
                 Ok(index) => {
                     let (preset, label) = Preset::CHOICES[index];
-                    preset.apply(&mut self.display.settings.drawing);
+                    preset.apply(&mut self.display.settings);
                     format!("Viewport preset: {label}")
                 }
                 Err(error) => error,

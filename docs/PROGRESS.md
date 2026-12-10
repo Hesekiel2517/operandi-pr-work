@@ -5501,3 +5501,12 @@ Provisional material, lighting and overlay choices are recorded under
 ## 2026-12-09 — Camera view shows the camera's roll (branch camera-view-roll)
 
 - #943: Camera view (and Light view) now takes the item's roll, its turn about its own aim, as the Preview and the render do. Before, the view always stood upright, and navigating in Camera view wrote the camera back without its roll. Guide: interface/window.md.
+
+## 2026-12-09 — Advanced viewport progressive AA
+
+- **Progressive AA Frames** refines stable mesh views and resets on view or
+  scene changes. Its float history yields to the card-memory budget.
+  **Quality** uses one frame and **Simplified Modelling** uses 16.
+- Both topology presets apply the verified Ghost, Overlay and lit settings
+  to active meshes. Preset distinctions and the raster AA audit are in
+  SPECIFICATION_QUESTIONS.md.

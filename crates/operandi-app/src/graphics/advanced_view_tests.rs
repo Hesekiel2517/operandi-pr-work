@@ -7,6 +7,7 @@ use crate::*;
 
 const OPTIONS: &[(&str, &str)] = &[
     ("advancedNormalMaps", "false"),
+    ("advancedProgressiveAa", "16"),
     ("advancedBumpMaps", "false"),
     ("advancedTextures", "false"),
     ("advancedEnvironmentReflections", "true"),
@@ -37,6 +38,7 @@ fn advanced_options_roundtrip_the_layout_and_keep_older_views() {
     assert_eq!(app.editor.history.undo.len(), history);
     let expected = Options {
         occlusion: Default::default(),
+        progressive_aa: 16,
         normal_maps: false,
         bump_maps: false,
         textures: false,
@@ -92,6 +94,7 @@ fn advanced_presets_update_only_the_advanced_settings_of_the_view() {
             normal_maps: false,
             bump_maps: false,
             detail: Detail::Basic,
+            progressive_aa: 16,
             lighting: Some(Lighting::DefaultViewport),
             ..Options::default()
         }
@@ -666,4 +669,142 @@ fn advanced_ssao_contacts_and_memory_fallback() {
         "zero intensity must give the Off picture"
     );
     assert_eq!(app.viewport_gpu.as_ref().unwrap().ssao_bytes(), 0);
+}
+
+#[test]
+fn advanced_topology_presets_apply_the_verified_active_mesh_override() {
+    let mut app = Operandi::empty();
+    app.display.settings.active.style = Style::Advanced;
+    for preset in ["Topology (AVP)", "Topology Intersection (AVP)"] {
+        let before = app.display.settings;
+        set(&mut app, "advancedPreset", &format!("{{{preset}}}"));
+        let after = app.display.settings;
+        assert_eq!(after.active.style, Style::Advanced);
+        assert_eq!(
+            after.active.transparency.mode,
+            view_display::TransparencyMode::Ghost
+        );
+        assert!(after.active.transparency.overlay);
+        assert!(!after.active.transparency.flat);
+        assert_eq!(after.inactive, before.inactive);
+        assert_eq!(after.drawing.advanced, before.drawing.advanced);
+    }
+}
+
+fn progressive_frame(app: &mut Operandi, ctx: &Context, size: Vec2) -> u8 {
+    let _ = crate::tests::draw(app, ctx, size, vec![]);
+    app.viewport_gpu
+        .as_ref()
+        .unwrap()
+        .progressive_samples(app.active_view)
+}
+
+fn progressive_picture(app: &Operandi) -> image::RgbaImage {
+    let ([width, height], pixels) = app
+        .viewport_gpu
+        .as_ref()
+        .unwrap()
+        .read_view(app.active_view)
+        .unwrap();
+    image::RgbaImage::from_raw(width, height, pixels).unwrap()
+}
+
+#[test]
+fn advanced_progressive_aa_refines_and_invalidates_the_gpu_picture() {
+    let Some(state) = crate::performance_tests::headless_gpu() else {
+        eprintln!("Progressive AA capture skipped because no graphics adapter is available");
+        return;
+    };
+    let ctx = Context::default();
+    crate::theme::install(&ctx);
+    let mut app = Operandi::empty();
+    app.viewport_gpu = Some(crate::gpu::ViewportGpu::new(state));
+    sample_scene(&mut app);
+    app.display.settings.drawing.shadows = false;
+    set(
+        &mut app,
+        "advancedDisplay",
+        "{Without Wireframe and Widgets}",
+    );
+    set(&mut app, "advancedDither", "Off");
+    let size = vec2(1000., 680.);
+    for _ in 0..3 {
+        assert_eq!(progressive_frame(&mut app, &ctx, size), 0);
+    }
+    let before = progressive_picture(&app);
+
+    set(&mut app, "advancedProgressiveAa", "16");
+    assert_eq!(progressive_frame(&mut app, &ctx, size), 0);
+    for _ in 0..20 {
+        progressive_frame(&mut app, &ctx, size);
+    }
+    assert_eq!(progressive_frame(&mut app, &ctx, size), 16);
+    let after = progressive_picture(&app);
+    assert_ne!(before, after);
+    let partial =
+        |picture: &image::RgbaImage| picture.pixels().filter(|p| p[3] > 0 && p[3] < 255).count();
+    assert!(
+        partial(&after) > partial(&before),
+        "more pixels should have fractional silhouette coverage"
+    );
+    let reused = app.viewport_gpu.as_ref().unwrap().reused_draws();
+    assert_eq!(progressive_frame(&mut app, &ctx, size), 16);
+    assert!(app.viewport_gpu.as_ref().unwrap().reused_draws() > reused);
+    assert_eq!(progressive_picture(&app), after);
+    let bytes = app.viewport_gpu.as_ref().unwrap().progressive_aa_bytes();
+    assert_eq!(
+        bytes,
+        u64::from(after.width()) * u64::from(after.height()) * 8
+    );
+    if let Some(folder) = std::env::var_os("OPERANDI_PROGRESSIVE_AA_CAPTURE_DIR") {
+        let folder = std::path::Path::new(&folder);
+        before.save(folder.join("progressive-aa-off.png")).unwrap();
+        after.save(folder.join("progressive-aa-16.png")).unwrap();
+    }
+
+    app.camera.orbit_by(20., 11.);
+    assert_eq!(progressive_frame(&mut app, &ctx, size), 0);
+    let moved = progressive_picture(&app);
+    set(&mut app, "advancedProgressiveAa", "1");
+    assert_eq!(progressive_frame(&mut app, &ctx, size), 0);
+    assert_eq!(
+        progressive_picture(&app),
+        moved,
+        "camera change must discard the previous picture"
+    );
+    set(&mut app, "advancedProgressiveAa", "4");
+    for _ in 0..7 {
+        progressive_frame(&mut app, &ctx, size);
+    }
+    assert_eq!(progressive_frame(&mut app, &ctx, size), 4);
+
+    let item = app.editor.scene.items.iter_mut().next().unwrap();
+    item.transform.translation.x += 0.2;
+    assert_eq!(progressive_frame(&mut app, &ctx, size), 0);
+    assert_eq!(progressive_frame(&mut app, &ctx, size), 1);
+    app.navigation = Some(input::Navigation {
+        kind: input::GestureKind::Navigate(input::NavigationKind::Orbit),
+        start: Pos2::ZERO,
+        last: Pos2::ZERO,
+        modifiers: egui::Modifiers::ALT,
+        button: egui::PointerButton::Primary,
+    });
+    assert_eq!(progressive_frame(&mut app, &ctx, size), 0);
+    app.navigation = None;
+    let resized = size + vec2(20., 20.);
+    assert_eq!(progressive_frame(&mut app, &ctx, resized), 0);
+    for _ in 0..7 {
+        progressive_frame(&mut app, &ctx, resized);
+    }
+    assert_eq!(progressive_frame(&mut app, &ctx, resized), 4);
+
+    let budget = bytes * 12;
+    app.gpu_memory
+        .set_test_card_reading(crate::gpu_memory::Sample {
+            used: budget * 9 / 10,
+            budget,
+        });
+    app.watch_gpu_memory();
+    assert_eq!(app.viewport_gpu.as_ref().unwrap().progressive_aa_bytes(), 0);
+    assert!(app.gpu_memory.stand_ins.is_empty());
 }

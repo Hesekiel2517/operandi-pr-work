@@ -30,6 +30,8 @@ choices!(DisplayOverride, None => "None", NoWire => "Without Wireframe",
 pub(crate) enum Preset {
     Quality,
     Simplified,
+    Topology,
+    TopologyIntersection,
 }
 
 impl Detail {
@@ -129,6 +131,8 @@ impl Default for Occlusion {
 pub(crate) struct Options {
     #[serde(skip_serializing_if = "Occlusion::is_default")]
     pub occlusion: Occlusion,
+    #[serde(skip_serializing_if = "progressive_aa_off")]
+    pub progressive_aa: u8,
     pub normal_maps: bool,
     pub bump_maps: bool,
     pub textures: bool,
@@ -163,10 +167,22 @@ pub(crate) mod saved {
     }
 }
 
+// One frame preserves the legacy drawing path.
+pub(crate) const PROGRESSIVE_AA_OFF: u8 = 1;
+// §7 verifies a 16-frame preset. Use the saved count's range until the
+// reference's upper limit is known.
+pub(crate) const PROGRESSIVE_AA_MAX: u8 = u8::MAX;
+const MODELLING_AA_FRAMES: u8 = 16;
+
+fn progressive_aa_off(frames: &u8) -> bool {
+    *frames == PROGRESSIVE_AA_OFF
+}
+
 impl Default for Options {
     fn default() -> Self {
         Self {
             occlusion: Occlusion::default(),
+            progressive_aa: PROGRESSIVE_AA_OFF,
             normal_maps: true,
             bump_maps: true,
             textures: true,
@@ -186,9 +202,23 @@ impl Preset {
     pub const CHOICES: &'static [(Self, &'static str)] = &[
         (Self::Quality, "Quality"),
         (Self::Simplified, "Simplified Modelling"),
+        (Self::Topology, "Topology (AVP)"),
+        (Self::TopologyIntersection, "Topology Intersection (AVP)"),
     ];
 
-    pub fn apply(self, drawing: &mut Drawing) {
+    pub fn apply(self, settings: &mut Settings) {
+        if matches!(self, Self::Topology | Self::TopologyIntersection) {
+            let active = &mut settings.active;
+            active.style = Style::Advanced;
+            active.transparency.mode = super::view_display::TransparencyMode::Ghost;
+            active.transparency.overlay = true;
+            active.transparency.flat = false;
+            return;
+        }
+        self.apply_shading(&mut settings.drawing);
+    }
+
+    fn apply_shading(self, drawing: &mut Drawing) {
         let mut options = Options::default();
         drawing.shadows = self == Self::Quality;
         match self {
@@ -201,10 +231,12 @@ impl Preset {
                 drawing.ambient_intensity = 44;
                 drawing.ambient_color = [255; 3];
                 options.detail = Detail::Basic;
+                options.progressive_aa = MODELLING_AA_FRAMES;
                 options.lighting = Some(Lighting::DefaultViewport);
                 options.normal_maps = false;
                 options.bump_maps = false;
             }
+            Self::Topology | Self::TopologyIntersection => return,
         }
         drawing.scene_lighting = options.lighting.is_some_and(Lighting::scene);
         drawing.advanced = options;

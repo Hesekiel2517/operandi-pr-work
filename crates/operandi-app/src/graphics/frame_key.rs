@@ -239,6 +239,7 @@ impl Key {
     fn world(&mut self, world: &WorldDraw) -> Option<()> {
         let WorldDraw {
             camera,
+            progressive_aa: _, // Per-view sample budget is in looks, scheduling is separate.
             looks,
             items,
             overlay,
@@ -352,6 +353,7 @@ mod tests {
     fn world() -> WorldDraw {
         let look = Look::of(crate::view_display::Group::default());
         WorldDraw {
+            progressive_aa: None,
             camera: [0.5; 24],
             looks: [look, look],
             items: vec![(

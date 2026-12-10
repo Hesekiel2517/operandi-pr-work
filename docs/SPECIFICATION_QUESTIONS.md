@@ -11282,6 +11282,28 @@ The menu provisionally runs Flip U, Rotate Polygons and Mirror about U = 0.5.
   flattening, shadow cascades, configurable AA, transparency depth, SSR,
   OCIO, curvature and SSAO are outside this batch.
 
+### Progressive AA and presets (spec §§7, 11)
+
+- **§7.** In an Advanced view, set Progressive AA Frames to 16, orbit, and
+  stop. The view shows the standard raster picture during movement and
+  refines the mesh rasterization after a stable frame. One frame is off.
+  The saved count allows 1–255. What range does the reference
+  accept?
+- **§7.** Operandi chooses 4× MSAA for the shared viewport pipelines when
+  both color and depth support it, otherwise 1×. This includes movement.
+  Mesh wire strokes are shader-expanded triangles with constant fragment
+  color and coverage from rasterization. There is no independent Off,
+  System, or Full line AA switch or per-view FSAA setting. Quality keeps
+  that existing raster behavior.
+- **§11.** Apply each topology preset to an Advanced view with both mesh
+  groups visible. The verified Ghost, Overlay, and lit settings apply to
+  the active group. Which other values differ between the two presets, and
+  what does each set on inactive meshes?
+- **§11.** Simplified Modelling sets 16 progressive frames. The viewport-wide
+  curvature and Correct transparency depth 1 settings belong to their
+  respective stages. Group flattening, shadow cascades and a viewport
+  color-space selector have no matching Advanced controls here.
+
 ## Inactive Meshes pie (Ctrl+6, 2026-12-09, provisional)
 
 - **PIE-INACTIVE-Q1** Ctrl+6 opens a pie for the view's inactive meshes: Invisible (N), Wireframe (E), Flat Shaded (SE), Show Weightmaps (S), Same as Active (W). Provisional: Flat Shaded draws with the Solid style (flat, unlit); Wireframe and Flat Shaded turn Make Inactive Invisible and Inactive Same As Active off so the pick shows; Invisible and Same as Active are independent toggles. Open: should the style slots restore the previous state when picked again, and does Flat Shaded mean Solid or lit Shaded?
