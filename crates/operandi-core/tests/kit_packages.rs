@@ -57,16 +57,19 @@ choices = ["Mesh", "SubD"]
 [[panel.button]]
 label = "Push"
 command = "ui_toy.push"
-
-[[panel.button]]
-label = "Apply"
-command = "ui_toy.push mode:1"
-auto = true
 "#;
 
 #[test]
 fn menus_and_panels_parse() {
-    let m = KitManifest::parse(UI_KIT).unwrap();
+    let text = format!(
+        r#"{UI_KIT}
+[[panel.button]]
+label = "Apply"
+command = "ui_toy.push mode:1"
+auto = true
+"#
+    );
+    let m = KitManifest::parse(&text).unwrap();
     assert_eq!(m.menus.len(), 2);
     assert_eq!(m.menus[0].segments(), ["Toy", "Push"]);
     assert_eq!(m.menus[1].segments(), ["Toy", "Kits Window"]);
