@@ -24,6 +24,7 @@ pub const FIRST_IMAGE: u32 = FIRST_SAMPLER + SAMPLERS.len() as u32;
 /// see-through passes of viewport transparency (gpu.rs `glass_pipelines`:
 /// far side tint, far side light, near side tint, near side light).
 pub struct FillSet {
+    pub shader_source: std::sync::Arc<str>,
     pub fill: wgpu::RenderPipeline,
     /// `fill` for Instancer copies drawn by instancing (instance_draw.rs).
     pub fill_inst: wgpu::RenderPipeline,

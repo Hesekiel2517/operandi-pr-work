@@ -1,5 +1,7 @@
 # Milestone progress ledger
 
+- **Advanced viewport transparency (§5).** Full materials offer Off, Fast, and Correct depth peeling, with optional back-face culling. Correct gives way to Fast under card pressure. Full and four Shallow layers are provisional defaults. Guide: interface/viewport-transparency.md.
+
 - **Advanced viewport ambient occlusion (§4).** Hybrid contact shading is optional per viewport and yields graphics memory to meshes. Radius, intensity and blur defaults are provisional. Guide: interface/viewport-shading.md.
 
 - **Viewport card memory (UIC-325, 2026-12-08).** Under memory pressure the viewport gives up off-screen, occluded and tiny meshes first. Display preferences control boxes or hiding and a live card-memory cap. The cap uses driver-reported process GPU memory. A final Cycles render on the viewport card pauses the 3D views when the combined estimate or a live reading crosses 85%. Each view keeps a still while its mesh buffers are released. Returns favor edited and visible meshes and reserve upload headroom. Generated 47-million-triangle replays cover delayed readings and render cleanup alongside the orbit-priority tests. The GPU depth readback still needs timing on a graphics device.

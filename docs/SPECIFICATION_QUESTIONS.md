@@ -1,5 +1,8 @@
 # Specification questions and deferred combinations
 
+- **Advanced viewport §5, depth peeling.** In a fresh Advanced view, switch from Fast to Correct and then select Shallow. Which depth mode and layer count are preselected? With more than that many visible surfaces, what happens to deeper layers? Does the Simplified Modelling preset display Correct transparency in Basic materials, or does it store that setting for Full materials? Provisional defaults are Full and four Shallow layers. Shallow displays the nearest layers over the opaque picture. Operandi applies material transparency in Full materials.
+- **Advanced viewport §5, transparency combinations.** Intersect two tinted meshes, then apply Ghost or X-ray to just one. How do material transparency, culling, front/back colours, wires and overlay mode combine? How do index of refraction and coincident surfaces affect Correct? Operandi currently keeps Ghost and X-ray on the existing group-override path. Correct sorts resident material glass with straight-through transmission. Equal stored depths share one layer. Other geometry paths such as instanced copies and GPU subdivision patches keep their existing material handling.
+
 - **Advanced viewport §4, AO defaults.** In a fresh Advanced viewport, switch Ambient Occlusion from Off to Hybrid. What values and units do Radius, Intensity and Blur Radius show before any edits? Provisional values are 0.35 m, 65% and 3 px.
 
 - **#884, Mesh Stack geometric selection space.** Open an older scene with a transformed host and a geometric selection row. The previous evaluator measured local points. **World (Legacy)** provisionally keeps those picks, while explicit **World** measures transformed points. Should older rows instead be labeled **Model**?

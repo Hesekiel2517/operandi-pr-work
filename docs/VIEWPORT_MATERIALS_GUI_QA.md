@@ -19,6 +19,17 @@ Compare each step with a Cycles render (F9) of the same scene.
 9. Image layer on Stencil: the parts above 50 % disappear.
 10. Switch to Default or Texture: everything looks as it did before.
 
+## Viewport material transparency
+
+Use two differently tinted transparent panes angled through each other and
+a small solid block in front. In Full materials, open **Viewport Properties**
+and switch **Material Transparency** from **Fast** to **Correct**. Orbit
+until each pane is in front on one side and behind on the other. The overlap
+should follow that order, and the block should hide both panes. Change
+**Peeling Depth** to **Shallow** with one layer, turn on **Cull Transparent
+Back Faces**, then switch **Material Transparency** to **Off** and check
+that the panes draw solid.
+
 ## Viewport ambient occlusion
 
 Use a generated scene with a sphere resting on a floor. Switch off **Show

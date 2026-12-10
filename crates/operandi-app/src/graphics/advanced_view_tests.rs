@@ -5,6 +5,8 @@ use crate::view::advanced_view::{
 use crate::view_display::Style;
 use crate::*;
 
+mod transparency;
+
 const OPTIONS: &[(&str, &str)] = &[
     ("advancedNormalMaps", "false"),
     ("advancedBumpMaps", "false"),
@@ -44,6 +46,7 @@ fn advanced_options_roundtrip_the_layout_and_keep_older_views() {
         lighting: Some(Lighting::SceneEnvironment),
         shadow_resolution: ShadowResolution::Low,
         shadow_filter: false,
+        transparency: Default::default(),
         rough_reflections: true,
         dither: Dither::Off,
         anisotropic: Anisotropic::GpuMax,
