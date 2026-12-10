@@ -12,7 +12,8 @@ pub struct DriverRecord {
     pub kind: String,
     pub version: u32,
     pub settings: serde_json::Value,
-    pub inputs: Vec<ChannelAddress>,
+    /// Null bindings use the corresponding declared default.
+    pub inputs: Vec<Option<ChannelAddress>>,
     /// Every output belongs to the item that owns the stack.
     pub outputs: Vec<DriverOutput>,
 }
@@ -89,4 +90,12 @@ impl DriverRecord {
         }
         Ok(())
     }
+}
+
+pub(crate) fn has_unbound_inputs(scene: &crate::Scene) -> bool {
+    scene
+        .items
+        .iter()
+        .flat_map(|item| item.common.kit_drivers.records())
+        .any(|driver| driver.inputs.iter().any(Option::is_none))
 }

@@ -4,6 +4,7 @@
 
 pub mod kit_commands;
 pub mod kit_contract;
+pub mod kit_driver_package;
 pub mod kit_fields;
 pub mod kit_folder;
 pub mod kit_get;
@@ -15,6 +16,7 @@ pub mod kit_live;
 pub mod kit_manifest;
 pub mod kit_materials;
 pub mod kit_meshop;
+pub mod kit_meshop_bulk;
 pub mod kit_panel;
 pub mod kit_progress;
 pub mod kit_reference;

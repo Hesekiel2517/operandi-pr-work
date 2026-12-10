@@ -414,3 +414,191 @@ mod live_sample {
         assert_eq!(height(&reopened, id), 1.0);
     }
 }
+
+#[cfg(feature = "python")]
+#[test]
+fn kit_worker_runs_the_named_python_mesh_positions_callback() {
+    let root = Scratch::new("mesh-positions");
+    let path = &root.0;
+    let manifest = lift_manifest();
+    let entry = include_bytes!("../../../fixtures/kit-api/lift/lift.py");
+    fs::write(path.join("lift.py"), entry).unwrap();
+    fs::write(
+        path.join("kit.toml"),
+        format!("{manifest}\n[runtime]\npython = \"lift.py\"\n"),
+    )
+    .unwrap();
+    let version = operandi_python::version().unwrap();
+    let minor = version.split('.').nth(1).unwrap();
+    fs::write(
+        path.join(LOCK_FILE),
+        format!(
+            "target = {:?}\npython_tag = \"cpython-3{minor}\"\n{}",
+            this_platform(),
+            lock_entry("lift.py", entry, "0.2.0"),
+        ),
+    )
+    .unwrap();
+    expect_lift(start(WorkerPackage::read(path).unwrap()));
+}
+
+#[cfg(unix)]
+#[test]
+fn kit_worker_runs_the_named_native_mesh_positions_callback() {
+    let root = Scratch::new("native-mesh-positions");
+    let path = &root.0;
+    let manifest = lift_manifest();
+    let crate_path = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let library = format!("lift{}", std::env::consts::DLL_SUFFIX);
+    let compiled = Command::new("cc")
+        .args(["-std=c11", "-shared", "-fPIC"])
+        .arg("-I")
+        .arg(crate_path.join("../operandi-kit-api/include"))
+        .arg(crate_path.join("../../fixtures/kit-api/lift/lift_worker.c"))
+        .arg("-o")
+        .arg(path.join(&library))
+        .status()
+        .unwrap();
+    assert!(compiled.success());
+    let target = this_platform();
+    let bytes = fs::read(path.join(&library)).unwrap();
+    fs::write(
+        path.join("kit.toml"),
+        format!("{manifest}\n[runtime.native]\n{target} = {library:?}\n"),
+    )
+    .unwrap();
+    fs::write(
+        path.join(LOCK_FILE),
+        format!(
+            "target = {target:?}\n{}",
+            lock_entry(&library, &bytes, "0.2.0")
+        ),
+    )
+    .unwrap();
+    expect_lift(start(WorkerPackage::read(path).unwrap()));
+}
+
+#[cfg(any(feature = "python", unix))]
+fn lift_manifest() -> String {
+    include_str!("../../../fixtures/kit-api/lift/kit.toml")
+        .replace(
+            "api_version = 4",
+            "api_version = 4\nrequired_capabilities = [\"mesh.positions@1\"]",
+        )
+        .replace("callback = \"lift\"", "callback = \"lift_worker\"")
+}
+
+#[cfg(any(feature = "python", unix))]
+fn expect_lift(mut worker: Worker) {
+    use operandi_kit_api::fixture::{EvaluationKind, Target};
+    use operandi_kit_api::interaction::Input;
+    use serde_json::json;
+
+    expect_echo(&mut worker, 1, None);
+    let mut request = serde_json::from_str::<Recording>(RECORDING)
+        .unwrap()
+        .exchanges
+        .remove(0)
+        .request;
+    request.stamp.generation = worker.generation();
+    request.stamp.sequence = Sequence(2);
+    request.target = Target::Evaluate {
+        callback: "lift_worker".into(),
+        kind: EvaluationKind::MeshPositions,
+    };
+    request.input = Input::Evaluate {
+        arguments: json!({ "mesh": { "points": 1 }, "values": { "height": 2.0 } }),
+    };
+    let packet: Vec<u8> = [1.0f64, 2.0, 3.0, 0.25]
+        .into_iter()
+        .flat_map(f64::to_le_bytes)
+        .collect();
+    let page = worker.pages().publish(&packet).unwrap();
+    worker
+        .submit_bulk(request.clone(), Some(page), WAIT)
+        .unwrap();
+    worker.pages().release(page);
+    let Event::BulkReply(reply, page) = wait(&mut worker, Some(request.basis)) else {
+        panic!("expected a Mesh Stack position packet");
+    };
+    assert_eq!(reply.stamp, request.stamp);
+    assert_eq!(
+        reply.body,
+        Reply::Evaluated {
+            basis: request.basis,
+            values: Vec::new()
+        }
+    );
+    let output: Vec<u8> = [1.0f64, 2.5, 3.0]
+        .into_iter()
+        .flat_map(f64::to_le_bytes)
+        .collect();
+    assert_eq!(worker.pages().read(page).unwrap().as_ref(), output);
+    worker.pages().release(page);
+}
+
+#[cfg(feature = "python")]
+#[test]
+fn kit_worker_runs_a_typed_channel_driver_as_one_batch() {
+    use operandi_kit_api::fixture::{EvaluationKind, Target};
+    use operandi_kit_api::interaction::Input;
+    use operandi_kit_api::value::Value;
+    use serde_json::json;
+
+    let scratch = Scratch::new("channel-drivers");
+    let root = &scratch.0;
+    let manifest = include_str!("../../../fixtures/kit-api/channel-drivers/kit.toml");
+    let source = include_bytes!("../../../fixtures/kit-api/channel-drivers/drivers.py");
+    let python = operandi_python::version().unwrap();
+    let minor = python.split('.').nth(1).unwrap();
+    fs::write(root.join("drivers.py"), source).unwrap();
+    fs::write(
+        root.join(LOCK_FILE),
+        format!(
+            "target = {:?}\npython_tag = \"cpython-3{minor}\"\n{}",
+            this_platform(),
+            lock_entry("drivers.py", source, "0.1.0")
+        ),
+    )
+    .unwrap();
+    let path = root.join("kit.toml");
+    fs::write(
+        &path,
+        manifest.replace("kind = \"number\"", "kind = \"bool\""),
+    )
+    .unwrap();
+    assert!(
+        WorkerPackage::read(root).is_err(),
+        "reject a wrongly typed port default"
+    );
+    fs::write(&path, manifest).unwrap();
+    let package = WorkerPackage::read(root).unwrap();
+    assert_eq!(package.drivers()[0].outputs.len(), 2);
+    let mut worker = start(package);
+    let mut request = serde_json::from_str::<Recording>(RECORDING)
+        .unwrap()
+        .exchanges
+        .remove(0)
+        .request;
+    request.stamp.generation = worker.generation();
+    request.stamp.sequence = Sequence(1);
+    request.target = Target::Evaluate {
+        callback: "split".into(),
+        kind: EvaluationKind::ChannelDriver,
+    };
+    request.input = Input::Evaluate {
+        arguments: json!({ "inputs": [{ "type": "number", "value": 3.0 }] }),
+    };
+    worker.submit(request.clone(), WAIT).unwrap();
+    let Event::Reply(reply) = wait(&mut worker, Some(request.basis)) else {
+        panic!("expected a typed channel reply");
+    };
+    assert_eq!(reply.stamp, request.stamp);
+    assert_eq!(
+        reply.body,
+        Reply::Evaluated {
+            basis: request.basis,
+            values: vec![Value::Number(3.0), Value::Number(6.0)]
+        }
+    );
+}

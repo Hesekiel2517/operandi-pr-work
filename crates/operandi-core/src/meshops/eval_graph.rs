@@ -12,7 +12,7 @@
 //! (AR-04, AR-15). This module is the bare data structure and knows
 //! nothing about scenes; `eval_build` (step 2) makes the nodes and edges
 //! for a scene.
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 /// A node's index in its graph.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -34,6 +34,8 @@ pub enum NodeKey {
     Channel(u64, String),
     /// An item field as posed (what a channel writes).
     Field(u64, String),
+    /// One driver or constraint callback in an item's stack.
+    DriverBatch(u64, usize),
     /// An item's transform (later: its world transform through parents).
     Transform(u64),
     /// An item's shown mesh: Base Mesh, Mesh Stack, later deformers (AR-05).
@@ -47,6 +49,7 @@ impl NodeKey {
             NodeKey::Time => None,
             NodeKey::Channel(i, _)
             | NodeKey::Field(i, _)
+            | NodeKey::DriverBatch(i, _)
             | NodeKey::Transform(i)
             | NodeKey::ShownMesh(i) => Some(*i),
         }
@@ -57,6 +60,7 @@ impl NodeKey {
             NodeKey::Time => "Time".into(),
             NodeKey::Channel(i, n) => format!("Channel {i} {n}"),
             NodeKey::Field(i, n) => format!("Field {i} {n}"),
+            NodeKey::DriverBatch(i, n) => format!("Driver {i} slot {n}"),
             NodeKey::Transform(i) => format!("Transform {i}"),
             NodeKey::ShownMesh(i) => format!("Shown Mesh {i}"),
         }
@@ -137,6 +141,27 @@ impl<V: Clone> EvalGraph<V> {
     /// The nodes that read `id`.
     pub fn outputs(&self, id: NodeId) -> &[NodeId] {
         &self.outputs[id.index()]
+    }
+
+    /// Inputs first, breaking ties by insertion order.
+    pub fn stable_order(&self) -> Vec<NodeId> {
+        let mut remaining: Vec<_> = self.inputs.iter().map(Vec::len).collect();
+        let mut ready: BTreeSet<_> = remaining
+            .iter()
+            .enumerate()
+            .filter_map(|(index, &count)| (count == 0).then_some(NodeId(index as u32)))
+            .collect();
+        let mut order = Vec::with_capacity(self.len());
+        while let Some(node) = ready.pop_first() {
+            order.push(node);
+            for &reader in self.outputs(node) {
+                remaining[reader.index()] -= 1;
+                if remaining[reader.index()] == 0 {
+                    ready.insert(reader);
+                }
+            }
+        }
+        order
     }
 
     /// `to` reads `from`. Refused when `from` already reads `to` (directly

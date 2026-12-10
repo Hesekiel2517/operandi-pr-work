@@ -72,7 +72,7 @@ impl EditRequest {
         sequence: Sequence,
         target: Target,
     ) -> Result<Self> {
-        if matches!(target, Target::Echo | Target::Observe) {
+        if !matches!(target, Target::Tool { .. } | Target::Widget { .. }) {
             return Err("This callback has no document edit rights".into());
         }
         let ticket = editor.identity_ticket()?;

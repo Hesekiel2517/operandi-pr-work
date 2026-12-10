@@ -318,6 +318,10 @@ mod env_texture_locator;
 mod environments;
 #[path = "eval_build.rs"]
 mod eval_build;
+#[path = "eval_driver_records.rs"]
+mod eval_driver_records;
+#[path = "eval_drivers.rs"]
+mod eval_drivers;
 #[path = "eval_graph.rs"]
 mod eval_graph;
 #[path = "eval_probe.rs"]
@@ -461,6 +465,8 @@ mod kit_item_kinds;
 mod kit_live;
 #[path = "kit_materials.rs"]
 mod kit_materials;
+#[path = "kit_meshop_bulk.rs"]
+mod kit_meshop_bulk;
 #[path = "kit_packages.rs"]
 mod kit_packages;
 #[path = "kit_reach.rs"]

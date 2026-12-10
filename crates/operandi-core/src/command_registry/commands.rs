@@ -14,6 +14,7 @@ mod graph_editor;
 mod instancer;
 mod item_transforms;
 mod items;
+mod kit_drivers;
 mod kits;
 mod libraries;
 mod material_rename;
@@ -124,6 +125,7 @@ const SECTIONS: &[&[Entry]] = &[
     presets_layouts::COMMANDS,
     pies::COMMANDS,
     libraries::COMMANDS,
+    kit_drivers::COMMANDS,
     kits::COMMANDS,
     statistics::COMMANDS,
     selection_sets::COMMANDS,

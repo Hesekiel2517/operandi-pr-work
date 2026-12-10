@@ -31,6 +31,9 @@ pub enum WheelUnit {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Input {
+    Evaluate {
+        arguments: serde_json::Value,
+    },
     Events {
         batch: crate::event::EventBatch,
     },

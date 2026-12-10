@@ -32,6 +32,8 @@ each and look alike, so it is easier than it looks.
   steps (Symmetry, Work Plane) inside a stack.
 - `evaluate.rs`, `eval_graph.rs`, `eval_build.rs`, `eval_state.rs`: the
   evaluated scene and the graph of who reads whom.
+- `eval_drivers.rs`, `eval_driver_nodes.rs`: API 4 driver and constraint
+  batches, their sampled results, and typed Schematic wiring.
 - `meshop_python.rs` (+ `_data.rs`, `python_presets/`), `script_mesh.rs`:
   Python Mesh Op and bulk mesh data for scripts.
 - `primitive_ops.rs`, `procedural.rs`, `generator_ops.rs`: primitive ops,
