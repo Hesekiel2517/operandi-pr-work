@@ -132,28 +132,71 @@ struct Out { @builtin(position) position: vec4<f32>, @location(0) box_pos: vec3<
   return out;
 }
 
-// Per-pixel ray offset: hides the slice banding fixed steps make.
-fn hash12(p: vec2<f32>) -> f32 {
-  var p3 = fract(vec3<f32>(p.x, p.y, p.x) * 0.1031);
-  p3 = p3 + dot(p3, p3.yzx + 33.33);
-  return fract((p3.x + p3.y) * p3.z);
+// Per-pixel ray offset (0-1): hides the slice banding fixed steps make.
+// Interleaved gradient noise (Jimenez 2014): neighbouring pixels get
+// evenly spread offsets, so the screen shows a fine, even pattern instead
+// of white noise's clumps (#977).
+fn ray_offset(p: vec2<f32>) -> f32 {
+  return fract(52.9829189 * fract(dot(floor(p), vec2<f32>(0.06711056, 0.00583715))));
+}
+
+// (density, temperature) of voxel `v` (rest texels), 0 in an empty brick
+// or outside.
+fn voxel(v: vec3<i32>) -> vec2<f32> {
+  let slots = vec3<i32>(vol.rest_dims.xyz / BRICK);
+  let b = vec3<i32>(floor(vec3<f32>(v) / BRICK));
+  if (any(b < vec3<i32>(0)) || any(b >= slots)) { return vec2<f32>(0.0); }
+  let slot = textureLoad(indirection, b, 0).r;
+  if (slot == EMPTY) { return vec2<f32>(0.0); }
+  let ab = vec3<u32>(vol.atlas.xyz);
+  let at = vec3<i32>(i32(slot % ab.x), i32((slot / ab.x) % ab.y), i32(slot / (ab.x * ab.y)));
+  return textureLoad(atlas, at * 8 + (v - b * 8), 0).rg;
+}
+
+// Trilinear taps on a brick face can span several atlas slots. The
+// atlas's neighbouring slot is unrelated, so look each voxel up.
+fn sample_brick_edge(p: vec3<f32>) -> vec2<f32> {
+  let q = p - vec3<f32>(0.5);
+  let i0 = vec3<i32>(floor(q));
+  let f = q - floor(q);
+  var sum = vec2<f32>(0.0);
+  for (var c = 0; c < 8; c = c + 1) {
+    let d = vec3<i32>(c & 1, (c >> 1u) & 1, (c >> 2u) & 1);
+    let w3 = mix(vec3<f32>(1.0) - f, f, vec3<f32>(d));
+    sum = sum + voxel(i0 + d) * (w3.x * w3.y * w3.z);
+  }
+  return sum;
 }
 
 // (density, temperature) at box-space point `p` (in texels); density -1
-// is an empty brick.
+// means all the sampling taps are inside an empty brick.
 fn sample_volume(p: vec3<f32>) -> vec2<f32> {
   let slots = vec3<i32>(vol.rest_dims.xyz / BRICK);
   let b = vec3<i32>(floor(p / BRICK));
   if (any(b < vec3<i32>(0)) || any(b >= slots)) { return vec2<f32>(-1.0, 0.0); }
+  let local = p - vec3<f32>(b) * BRICK;
+  // Check both sides of the face, including points in an empty brick
+  // whose interpolation taps still see density in the next brick.
+  if (any(local < vec3<f32>(0.5)) || any(local > vec3<f32>(BRICK - 0.5))) {
+    return sample_brick_edge(p);
+  }
   let slot = textureLoad(indirection, b, 0).r;
   if (slot == EMPTY) { return vec2<f32>(-1.0, 0.0); }
   let ab = vec3<u32>(vol.atlas.xyz);
   let at = vec3<f32>(f32(slot % ab.x), f32((slot / ab.x) % ab.y), f32(slot / (ab.x * ab.y)));
-  // Half a voxel in from the brick's faces: the neighbour in the atlas is
-  // unrelated data, so linear filtering must not reach it.
-  let local = clamp(p - vec3<f32>(b) * BRICK, vec3<f32>(0.5), vec3<f32>(BRICK - 0.5));
   let uvw = (at * BRICK + local) / (vol.atlas.xyz * BRICK);
   return textureSampleLevel(atlas, smooth_sampler, uvw, 0.0).rg;
+}
+
+// Stay on the ray's sample grid and stop before the first half voxel
+// where a tap can see a neighbouring brick.
+fn empty_brick_jump(p: vec3<f32>, rd: vec3<f32>, spacing: f32) -> f32 {
+  let local = p - floor(p / BRICK) * BRICK;
+  let edge = select(vec3<f32>(0.5), vec3<f32>(BRICK - 0.5), rd > vec3<f32>(0.0));
+  let moving = abs(rd) > vec3<f32>(1e-12);
+  let speed = select(vec3<f32>(1.0), rd, moving);
+  let t = select(vec3<f32>(1e30), (edge - local) / speed, moving);
+  return max(floor(min(min(t.x, t.y), t.z) / spacing), 1.0) * spacing;
 }
 
 // The texel field point `p` came from (w 1), or w 0 where the deformed
@@ -192,12 +235,14 @@ fn inside(p: vec3<f32>) -> bool {
 }
 
 // Light reaching box-space point `p` through the volume toward the light.
-fn shadow_at(p: vec3<f32>) -> f32 {
+// `offset` (0-1) staggers the first sample like the view ray's, so the
+// shadow's few steps don't show as bands.
+fn shadow_at(p: vec3<f32>, offset: f32) -> f32 {
   if (vol.shadow.x <= 0.001) { return 1.0; }
   let n = max(i32(vol.shadow.y), 1);
   let dv = vol.shadow.z / f32(n);
   let step = vol.light_dir.xyz * dv;
-  var q = p + step * 0.5;
+  var q = p + step * offset;
   var tau = 0.0;
   for (var i = 0; i < 32; i = i + 1) {
     if (i >= n || !inside(q)) { break; }
@@ -267,8 +312,16 @@ fn scene_distance(pixel: vec2<i32>, dir: vec3<f32>) -> f32 {
   // A whole brick, for skipping empty ones (less where a deformation
   // squeezes the bricks).
   let brick_step = BRICK * vol.field.w / per_unit;
-  var t = t_min;
-  if (vol.target_size.z > 0.5) { t = t + hash12(frag.xy) * step; }
+  // Samples sit on fixed distances from the eye (whole steps plus the
+  // pixel's offset), not counted from where the ray enters the box: a
+  // simulated domain's box changes size every frame, and starting from
+  // it moved every sample, which flickered during playback (#977).
+  var offset = 0.5;
+  if (vol.target_size.z > 0.5) { offset = ray_offset(frag.xy); }
+  var t = (floor(t_min / step) + offset) * step;
+  if (t < t_min) { t = t + step; }
+  // Whole steps per empty-brick jump, so jumps keep the samples' places.
+  let skip = max(floor(brick_step * 0.5 / step), 1.0) * step;
   var acc = vec3<f32>(0.0);
   var trans = 1.0;
   for (var i = 0; i < 1024; i = i + 1) {
@@ -276,8 +329,13 @@ fn scene_distance(pixel: vec2<i32>, dir: vec3<f32>) -> f32 {
     let p = ro + rd * t;
     let s = sample_at(p);
     if (s.x < 0.0) {
-      // Empty brick: jump to the next one along the ray.
-      t = t + max(brick_step * 0.5, step);
+      // In a deformed field the rest-space brick faces aren't planes
+      // along this ray. Use the existing deformation-scaled jump there.
+      if (vol.rest_dims.w < 0.5) {
+        t = t + empty_brick_jump(p, rd, step);
+      } else {
+        t = t + skip;
+      }
       continue;
     }
     // Raw density times the artist's scale, not divided by the frame's
@@ -286,7 +344,7 @@ fn scene_distance(pixel: vec2<i32>, dir: vec3<f32>) -> f32 {
     let sigma = s.x * vol.march.y;
     if (sigma > 1e-7) {
       let a = 1.0 - exp(-sigma * step_vox);
-      let sh = shadow_at(p);
+      let sh = shadow_at(p, offset);
       let lit = vol.smoke.rgb * (vol.shadow.w + (1.0 - vol.shadow.w) * sh) * vol.light_color.rgb;
       acc = acc + trans * lit * a;
       trans = trans * (1.0 - a);
@@ -875,6 +933,116 @@ mod tests {
             hot.iter().all(|&c| c > 150),
             "the hottest is near white: {hot:?}"
         );
+    }
+
+    #[test]
+    fn sparse_brick_edges_blend_on_both_sides_on_the_gpu() {
+        let Some(state) = crate::performance_tests::headless_gpu() else {
+            println!("no graphics device; skipped");
+            return;
+        };
+        let (device, queue) = (&state.device, &state.queue);
+        let file = std::path::Path::new(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../fixtures/volumes/sphere.vdb"
+        ));
+        let mut bricks = operandi_core::volume_bricks::load(file, &Default::default()).unwrap();
+        // One occupied brick touching two empty ones. The filled atlas
+        // slot has density and heat 1 everywhere (half-float 1 = 0x3c00).
+        bricks.slots = [3, 1, 1];
+        bricks.indirection = vec![u32::MAX, 0, u32::MAX];
+        bricks.atlas_bricks = [1, 1, 1];
+        bricks.atlas = vec![[0x3c00; 2]; BRICK.pow(3) as usize];
+        let textures = Renderer::upload(device, queue, &bricks);
+        let source = SHADER.replace("//{depth_binding}", DEPTH_SINGLE)
+            + r#"
+@group(0) @binding(8) var<storage, read_write> result: array<vec2<f32>>;
+@compute @workgroup_size(1) fn edge_samples(@builtin(global_invocation_id) id: vec3<u32>) {
+  let points = array<f32, 5>(7.75, 8.25, 15.75, 16.25, 20.0);
+  result[id.x] = sample_volume(vec3<f32>(points[id.x], 4.0, 4.0));
+}
+"#;
+        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("VDB brick edge samples"),
+            source: wgpu::ShaderSource::Wgsl(source.into()),
+        });
+        let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            module: &module,
+            entry_point: Some("edge_samples"),
+            layout: None,
+            label: None,
+            compilation_options: Default::default(),
+            cache: None,
+        });
+        let mut uniform = [0.0f32; 76];
+        uniform[36..39].copy_from_slice(&[1.0, 1.0, 1.0]); // atlas
+        uniform[68..71].copy_from_slice(&[24.0, 8.0, 8.0]); // rest_dims
+        let params = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: None,
+            contents: &uniform
+                .iter()
+                .flat_map(|x| x.to_le_bytes())
+                .collect::<Vec<_>>(),
+            usage: wgpu::BufferUsages::UNIFORM,
+        });
+        let buffer = |usage| {
+            device.create_buffer(&wgpu::BufferDescriptor {
+                label: None,
+                size: 40,
+                usage,
+                mapped_at_creation: false,
+            })
+        };
+        let output = buffer(wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC);
+        let read = buffer(wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST);
+        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
+        });
+        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: None,
+            layout: &pipeline.get_bind_group_layout(0),
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: params.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::TextureView(&textures.atlas),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: wgpu::BindingResource::TextureView(&textures.indirection),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 5,
+                    resource: wgpu::BindingResource::Sampler(&sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 8,
+                    resource: output.as_entire_binding(),
+                },
+            ],
+        });
+        let mut encoder = device.create_command_encoder(&Default::default());
+        {
+            let mut pass = encoder.begin_compute_pass(&Default::default());
+            pass.set_pipeline(&pipeline);
+            pass.set_bind_group(0, &group, &[]);
+            pass.dispatch_workgroups(5, 1, 1);
+        }
+        encoder.copy_buffer_to_buffer(&output, 0, &read, 0, 40);
+        queue.submit([encoder.finish()]);
+        read.slice(..)
+            .map_async(wgpu::MapMode::Read, |result| result.unwrap());
+        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        let bytes = read.slice(..).get_mapped_range();
+        let expected = [0.25, 0.25, 0.75, 0.75, 0.75, 0.75, 0.25, 0.25, -1.0, 0.0];
+        for (b, want) in bytes.as_chunks::<4>().0.iter().zip(expected) {
+            assert_eq!(f32::from_le_bytes(*b), want);
+        }
     }
 
     #[test]
