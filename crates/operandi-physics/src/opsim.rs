@@ -44,9 +44,16 @@ const TAG_BROKEN: [u8; 4] = *b"BRKN";
 const TAG_PARTICLES: [u8; 4] = *b"PRTC";
 /// Every frame's FLIP liquid particles (stage 10), laid out like the
 /// particles; only written when there is liquid. They are the liquid's
-/// whole state, so a resume needs nothing else.
+/// whole state, so a resume needs nothing else. Format 2 added the APIC
+/// gradients (`FlipFrame::affine`), format 3 the rest layers
+/// (`FlipFrame::rest`), format 4 the narrow band's deep liquid
+/// (`FlipFrame::interior` and the grid it lies on); older files still
+/// read.
 const TAG_FLIPS: [u8; 4] = *b"FLIP";
-const FLIPS_FORMAT: u8 = 1;
+const FLIPS_FORMAT: u8 = 4;
+pub(crate) const FLIPS_FORMAT_NO_INTERIOR: u8 = 3;
+pub(crate) const FLIPS_FORMAT_NO_AFFINE: u8 = 1;
+pub(crate) const FLIPS_FORMAT_NO_REST: u8 = 2;
 const PARTICLES_FORMAT: u8 = 1;
 /// Every frame's cloth (stage 6), laid out like the particles; only
 /// written when there is cloth.
@@ -55,7 +62,10 @@ const CLOTHS_FORMAT: u8 = 1;
 /// Every frame's material points (stage 8), laid out like the particles;
 /// only written when there are material bodies.
 const TAG_MPMS: [u8; 4] = *b"MPMS";
-const MPMS_FORMAT: u8 = 1;
+/// Format 2 added the rest layers (`MpmFrame::rest`); format 1 still
+/// reads.
+const MPMS_FORMAT: u8 = 2;
+pub(crate) const MPMS_FORMAT_NO_REST: u8 = 1;
 /// Every frame's smoke voxels (stage 9), laid out like the particles;
 /// only written when there is smoke. The smoke's full state (velocity
 /// included) rides in the checkpoints.
@@ -558,11 +568,9 @@ fn decode_flips(raw: &[u8], cache: &mut SimCache) -> Result<()> {
     let Some((&format, body)) = raw.split_first() else {
         return format_error("empty liquid chunk");
     };
-    if format != FLIPS_FORMAT {
+    let Some(frames) = flip_frames(format, body)? else {
         return Ok(()); // a later format: the frames come in without liquid
-    }
-    let frames: Vec<(i32, Vec<FlipFrame>)> =
-        postcard::from_bytes(body).map_err(|e| PhysicsError::Format(format!("liquid: {e}")))?;
+    };
     for (frame, flips) in frames {
         if flips.iter().any(|f| !f.is_consistent()) {
             return format_error("a liquid frame's lists differ in length");
@@ -572,6 +580,128 @@ fn decode_flips(raw: &[u8], cache: &mut SimCache) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// Each frame's liquid domains.
+pub(crate) type FlipFrames = Vec<(i32, Vec<FlipFrame>)>;
+
+/// The `(frame, domains)` pairs of a liquid chunk's body in `format`, or
+/// `None` for a format this reader doesn't know.
+pub(crate) fn flip_frames(format: u8, body: &[u8]) -> Result<Option<FlipFrames>> {
+    let error = |e: postcard::Error| PhysicsError::Format(format!("liquid: {e}"));
+    Ok(Some(match format {
+        FLIPS_FORMAT => postcard::from_bytes(body).map_err(error)?,
+        FLIPS_FORMAT_NO_AFFINE => upgrade::<FlipFrameNoAffine>(body).map_err(error)?,
+        FLIPS_FORMAT_NO_REST => upgrade::<FlipFrameNoRest>(body).map_err(error)?,
+        FLIPS_FORMAT_NO_INTERIOR => upgrade::<FlipFrameNoInterior>(body).map_err(error)?,
+        _ => return Ok(None),
+    }))
+}
+
+/// Reads a liquid chunk's body written in an older layout `T`.
+fn upgrade<T>(body: &[u8]) -> std::result::Result<FlipFrames, postcard::Error>
+where
+    T: serde::de::DeserializeOwned + Into<FlipFrame>,
+{
+    let old: Vec<(i32, Vec<T>)> = postcard::from_bytes(body)?;
+    Ok(old
+        .into_iter()
+        .map(|(frame, flips)| (frame, flips.into_iter().map(Into::into).collect()))
+        .collect())
+}
+
+/// A liquid frame as format 3 wrote it, before the narrow band.
+#[derive(serde::Deserialize)]
+struct FlipFrameNoInterior {
+    flip: crate::flip::FlipId,
+    ids: Vec<u64>,
+    positions: Vec<[f32; 3]>,
+    velocities: Vec<[f32; 3]>,
+    affine: Vec<[f32; 9]>,
+    rest: Vec<[f32; 3]>,
+    rest_distortion: Vec<f32>,
+    next_id: u64,
+    particle_volume: f32,
+    voxel_size: f32,
+}
+
+impl From<FlipFrameNoInterior> for FlipFrame {
+    fn from(f: FlipFrameNoInterior) -> FlipFrame {
+        FlipFrame {
+            flip: f.flip,
+            ids: f.ids,
+            positions: f.positions,
+            velocities: f.velocities,
+            affine: f.affine,
+            rest: f.rest,
+            rest_distortion: f.rest_distortion,
+            next_id: f.next_id,
+            particle_volume: f.particle_volume,
+            voxel_size: f.voxel_size,
+            ..FlipFrame::default()
+        }
+    }
+}
+
+/// A liquid frame as format 2 wrote it, before rest layers.
+#[derive(serde::Deserialize)]
+struct FlipFrameNoRest {
+    flip: crate::flip::FlipId,
+    ids: Vec<u64>,
+    positions: Vec<[f32; 3]>,
+    velocities: Vec<[f32; 3]>,
+    affine: Vec<[f32; 9]>,
+    next_id: u64,
+    particle_volume: f32,
+    voxel_size: f32,
+}
+
+impl From<FlipFrameNoRest> for FlipFrame {
+    fn from(f: FlipFrameNoRest) -> FlipFrame {
+        FlipFrame {
+            flip: f.flip,
+            ids: f.ids,
+            positions: f.positions,
+            velocities: f.velocities,
+            affine: f.affine,
+            rest: Vec::new(),
+            rest_distortion: Vec::new(),
+            next_id: f.next_id,
+            particle_volume: f.particle_volume,
+            voxel_size: f.voxel_size,
+            ..FlipFrame::default()
+        }
+    }
+}
+
+/// A liquid frame as format 1 wrote it, before APIC.
+#[derive(serde::Deserialize)]
+struct FlipFrameNoAffine {
+    flip: crate::flip::FlipId,
+    ids: Vec<u64>,
+    positions: Vec<[f32; 3]>,
+    velocities: Vec<[f32; 3]>,
+    next_id: u64,
+    particle_volume: f32,
+    voxel_size: f32,
+}
+
+impl From<FlipFrameNoAffine> for FlipFrame {
+    fn from(f: FlipFrameNoAffine) -> FlipFrame {
+        FlipFrame {
+            flip: f.flip,
+            ids: f.ids,
+            positions: f.positions,
+            velocities: f.velocities,
+            affine: Vec::new(),
+            rest: Vec::new(),
+            rest_distortion: Vec::new(),
+            next_id: f.next_id,
+            particle_volume: f.particle_volume,
+            voxel_size: f.voxel_size,
+            ..FlipFrame::default()
+        }
+    }
 }
 
 /// Frames with material points: `(frame, bodies)` pairs, after a format
@@ -597,11 +727,9 @@ fn decode_mpms(raw: &[u8], cache: &mut SimCache) -> Result<()> {
     let Some((&format, body)) = raw.split_first() else {
         return format_error("empty material point chunk");
     };
-    if format != MPMS_FORMAT {
+    let Some(frames) = mpm_frames(format, body)? else {
         return Ok(()); // a later format: the frames come in without them
-    }
-    let frames: Vec<(i32, Vec<MpmFrame>)> = postcard::from_bytes(body)
-        .map_err(|e| PhysicsError::Format(format!("material points: {e}")))?;
+    };
     for (frame, mpms) in frames {
         if mpms.iter().any(|m| !m.is_consistent()) {
             return format_error("a material point frame's lists differ in length");
@@ -611,6 +739,53 @@ fn decode_mpms(raw: &[u8], cache: &mut SimCache) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// Each frame's material bodies.
+pub(crate) type MpmFrames = Vec<(i32, Vec<MpmFrame>)>;
+
+/// The `(frame, bodies)` pairs of a material point chunk's body in
+/// `format`, or `None` for a format this reader doesn't know.
+pub(crate) fn mpm_frames(format: u8, body: &[u8]) -> Result<Option<MpmFrames>> {
+    let error = |e: postcard::Error| PhysicsError::Format(format!("material points: {e}"));
+    Ok(Some(match format {
+        MPMS_FORMAT => postcard::from_bytes(body).map_err(error)?,
+        MPMS_FORMAT_NO_REST => {
+            let old: Vec<(i32, Vec<MpmFrameNoRest>)> = postcard::from_bytes(body).map_err(error)?;
+            old.into_iter()
+                .map(|(frame, mpms)| (frame, mpms.into_iter().map(MpmFrame::from).collect()))
+                .collect()
+        }
+        _ => return Ok(None),
+    }))
+}
+
+/// A material point frame as format 1 wrote it, before rest layers.
+#[derive(serde::Deserialize)]
+struct MpmFrameNoRest {
+    mpm: crate::mpm::MpmId,
+    ids: Vec<u32>,
+    positions: Vec<[f32; 3]>,
+    velocities: Vec<[f32; 3]>,
+    affine: Vec<[f32; 9]>,
+    deformation: Vec<[f32; 9]>,
+    plastic: Vec<f32>,
+}
+
+impl From<MpmFrameNoRest> for MpmFrame {
+    fn from(m: MpmFrameNoRest) -> MpmFrame {
+        MpmFrame {
+            mpm: m.mpm,
+            ids: m.ids,
+            positions: m.positions,
+            velocities: m.velocities,
+            affine: m.affine,
+            deformation: m.deformation,
+            plastic: m.plastic,
+            rest: Vec::new(),
+            rest_distortion: Vec::new(),
+        }
+    }
 }
 
 /// Frames with smoke: `(frame, domains)` pairs, after a format byte.

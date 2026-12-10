@@ -87,27 +87,38 @@ sparse grids), keeping the fields on the card between steps, upres or turbulence
 pushing bodies or particles, a moving domain, and writing VDB (core's
 job).
 
-Stage 10, FLIP liquid (`src/flip_world.rs`, `flip_grid.rs`,
-`flip_seed.rs`): incompressible liquid on particles and the smoke's MAC
-grid, stepped after the smoke, after Zhu and Bridson 2005 and Bridson's
-"Fluid Simulation for Computer Graphics". Per step: emit, mark voxels
-inside bodies solid (with their velocity), particles to grid (trilinear
-on the faces), liquid voxels are those holding a particle, gravity and
-the setup's forces, the smoke's multigrid pressure solve over the liquid
-voxels only with zero pressure in the air (the free surface), velocity
-extended into the air layer by layer, grid to particles (FLIP change
-blended with PIC), midpoint (RK2) advection, particles pushed out of
-bodies (no-slip optional), held by closed walls and dropped at open
-ones. Seeding and emitting hash the seed with where they are, so nothing
-random is carried. The `.opsim` file keeps every frame's particles in a
-`FLIP` chunk. Per frame on the dam-break probe (single run on a busy
+Stage 10 uses a MAC grid for incompressible liquid (`src/flip_world.rs`,
+`flip_grid.rs`, `flip_seed.rs`, `flip_apic.rs`). The solver transfers
+particle velocity to the grid, applies gravity and other forces, and
+projects the velocity to preserve volume. The projection uses a ghost-fluid
+free surface, cut-cell wall fractions and volume correction
+(`flip_pressure.rs`, `flip_level.rs`). The resulting grid velocity advances
+the particles. Optional surface tension, reseeding and thin-sheet support
+shape the free surface. A narrow band can store only the surface particles
+and carry the deeper liquid on the grid. The `.opsim` file keeps the particle
+state in the `FLIP` chunk, with deep cells added in format 4.
+Per frame on the dam-break probe (single run on a busy
 machine, `flip_tests::flip_speed_probe`): 24 voxels a metre (2.6k
 particles) 3-6 ms, 48 (21k) about 65 ms, 96 (166k) about 1.4 s.
-Not there yet: surfacing (a mesh or SDF from the particles; core's job
-or a later stage), ghost-fluid free surface and fractional (cut-cell)
-solid boundaries, density correction or reseeding, spray, foam and
-bubbles, viscosity, surface tension, liquid pushing bodies (two-way),
-a narrow band or sparse grid, and the graphics card.
+`FlipDesc::transfer` picks how velocity moves between particles and grid:
+FLIP (the default, blended by `flip_ratio`) or APIC (`flip_apic.rs`, after
+Jiang et al. 2015), where each particle also carries its velocity's
+gradient. APIC keeps turning and shearing motion without FLIP's noise or
+PIC's damping (a spinning ball keeps about as much spin as 95% FLIP, PIC
+loses nearly all of it). The gradients ride in `FlipFrame::affine`, so a
+resume stays exact; `.opsim` writes them in format 2 of the `FLIP` chunk
+and still reads format 1.
+`FlipDesc::rest` gives each particle rest layers for textures that stay
+on the liquid (`rest.rs`, after Neyret 2003): each layer keeps a rest
+position and how much the liquid around the particle has been distorted
+since (strain rate times time). A layer that reaches `max_distortion` is
+anchored again where the particle is; the layers start spread over that
+limit, so a shader can blend them with `rest_weight` and never shows a
+layer jumping. Moving and turning are not distortion. They ride in
+`FlipFrame::rest` and `rest_distortion` (format 3 of the `FLIP` chunk).
+Operandi core can mesh the liquid points as a Particle Surface. The liquid
+solver still lacks spray, foam, bubbles, viscosity, two-way body coupling,
+sparse grids, graphics-card stepping and multigrid.
 
 ## Calls
 
@@ -191,7 +202,9 @@ Stage 8: material bodies are MLS-MPM with APIC transfers (Hu et al.
 2016's Drucker-Prager, soil the same with a cohesion, liquids weakly
 compressible with a viscosity. Bodies push the material, not the other
 way yet. A cached frame holds every point's whole state, in the `MPMS`
-chunk of `.opsim`. Per-frame cost (release, 3,456 points in 5 cm cells,
+chunk of `.opsim`. `MpmDesc::rest` gives every point rest layers for
+textures, as for FLIP (`rest.rs`), driven by the points' own velocity
+gradient (format 2 of the chunk; format 1 still reads). Per-frame cost (release, 3,456 points in 5 cm cells,
 on a busy machine): sand 80-140 ms, snow 130-190 ms (packed snow hardens,
 so it takes more substeps), liquid 11-13 ms: `cargo test --release -p
 operandi-physics mpm_speed_probe -- --ignored --nocapture`.

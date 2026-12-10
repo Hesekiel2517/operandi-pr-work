@@ -22,12 +22,53 @@ Notable changes, newest first. The day-to-day build log is
   edges of the 8-voxel blocks they are drawn from, and air a simulation
   draws in through an open side of its domain comes in clean instead of
   carrying in the smoke at that side (#977).
+- Sand, snow, soil and slurry: the Material Body tab has a new Material
+  Values section with every number the material law uses (Density,
+  Stiffness, Poisson's Ratio, Friction Angle, Cohesion, snow's Critical
+  Compression, Critical Stretch and Hardening, slurry's Bulk Modulus and
+  Viscosity), and a Preset menu (Dry Sand, Gravel, Packed Snow, Powder
+  Snow, Wet Sand, Clay, Mud, Honey and more) that fills them in as a
+  starting point. Older scenes simulate as before.
+- Liquids look and behave better: velocity moves between particles and
+  grid with APIC (new Keep Swirls, on by default, also for liquids in
+  older scenes), so swirls and splashes keep their shape; Even Particles
+  refills thin spots, thins crowds and keeps stretching sheets from
+  tearing early; the surface sits between particles at sub-voxel
+  precision (calmer still water, smoother waves); sloped and curved
+  bodies are treated by how open each voxel face is, so liquid slides
+  down slopes; over-packed liquid spreads back out, so volume holds; new
+  Surface Tension (N/m) rounds drops; new Narrow Band keeps particles
+  only near the surface for big bodies of water.
+- Particles stay lit balls in the viewport farther from the camera,
+  instead of turning into flat dots a short way off.
+- Mesh Stacks update live while you drag a falloff, a handle or a value,
+  even when the stack takes longer to run than the pointer moves: each
+  result shows as soon as it is ready and the newest drag step follows.
+  Before, a slow stack only updated on mouse-up (#980). Preferences >
+  Defaults > Mesh Items > Defer Mesh Stacks During Interaction brings
+  back waiting for the mouse-up.
+- Falloff items' values are channels: Start, End, Center, Size, Shape,
+  Symmetric, Axis, Solid Core, the Custom shape's In and Out, and Noise
+  Scale hold keys like any other channel (key lights on the falloff's
+  Properties rows, the Channels list, `item.channel`). Every Mesh Stack
+  operation the falloff is linked into, on any mesh, follows the
+  animation.
 - Dynamics Solver tab: its settings are split into Solver (what every
   simulation reads), Rigid Bodies (Method, Iterations, Substeps) and
   Particles (Compute). A part is greyed while the solver has nothing it
   reaches, each row's tooltip says which simulations it affects, and a
   line names the members (cloth, smoke, liquid, sand…) whose steps are
   set on their own items. Setting names and scripts are unchanged.
+- Particle Surface plays smoothly: every frame's surface is kept once
+  built (up to about 1 GB), frames after the current one are built in
+  the background, the mesher is about twice as fast, and a hidden
+  surface is no longer built for the viewport.
+- Particle Surface: wrap simulated liquid, sand or a particle system in one
+  smooth, closed mesh that follows it every frame, so water renders as
+  water instead of dots. Add it with **Add Particle Surface** on the
+  Particles or Material Body tab (or Animate > Dynamics); set Particle
+  Radius, Voxel Size, Reach and Smoothing on its tab, and Freeze it into
+  an ordinary mesh. New guide page: Particle Surface.
 - Properties presets: Presets, One Tab and All Tabs menus at the top of
   the Properties panel save the settings of the tab on show, or of every
   (or chosen) tab, for the kind of thing selected (mesh, light, camera,

@@ -14,7 +14,7 @@ Particles are part of [rigid-body physics](rigid-body-physics.md): they belong t
 
    The scene gets a Dynamics Solver if it has none.
 2. Move and rotate the emitter. Animate it, and new particles leave from where it is at each frame.
-3. Play, or click **Simulate**. The particles show in the viewport as small lit balls the size of their Radius (grains of sand and snow as balls one cell across).
+3. Play, or click **Simulate**. The particles show in the viewport as small lit balls the size of their Radius (grains of sand and snow as balls one cell across). Far away they keep a fixed small size and stay lit balls.
 
 **Add Particle Emitter** adds another emitter that feeds the selected Particles item, and so does **Add Emitter** on the Particles tab.
 
@@ -76,12 +76,17 @@ With many particles, set **Compute** to **Graphics Card** on the Dynamics Solver
 
 The copies are ordinary Instancer copies: they render, export to USD and follow the Instancer's own settings (Density, random offsets).
 
+## Turn particles into one surface
+
+To show the particles as one smooth, closed body (thick paint, slime, a blob of goo), select the Particles item and click **Add Particle Surface** on its tab. See [Particle Surface](particle-surface.md).
+
 ## Keep the result
 
 Particles are cached with their solver, saved next to the scene in the `.opsim` file, and come back when the scene is opened. **Clear Cache** throws them away.
 
 ## Related
 
+- [Particle Surface](particle-surface.md)
 - [Cloth](cloth.md)
 - [Rigid-body physics](rigid-body-physics.md)
 - [Duplicate tab and Instancers](../duplicate/index.md)

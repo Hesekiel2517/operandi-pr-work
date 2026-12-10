@@ -266,7 +266,8 @@ t.stop()
 `post` runs `fn()` when no script runs, as its own undo step with that
 label, so the person's own steps in between stay theirs. `every` posts
 `fn` every so many seconds (at least 0.05), skipping a tick while the last
-one still waits. Inside the kit's own functions `kit=` can be left out.
+one still waits. A tick that waits 5 s (or ten intervals, if longer) is handed
+over again, so a job the app never ran doesn't stop the timer. Inside the kit's own functions `kit=` can be left out.
 What its threads print goes to the Script Console.
 
 **Item tags.** Kits find their items by tags, which save with the scene
@@ -443,9 +444,17 @@ path = "{cache}/OctaneRender/qkLiveBridge/out/frame.png"   # inside [permissions
   and `pick = true` makes it a picking tool: while it is pressed a click
   on the picture runs its line with `x y` (0..1). A `[[view.choice]]` is
   a drop-down in the same row: `items` (`[label, value]`) or `file`, a
-  JSON list of such pairs the kit writes into its folders; choosing runs
-  `command value:<value>`, and `current` (a key of `info`) shows the one
-  in use.
+  JSON file the kit writes into its folders (`{"items": [{"label",
+  "value"}], "current": value}`, or a list of `[label, value]` pairs);
+  choosing runs `command value:<value>`, and `current` (a key of `info`)
+  shows the one in use. With `tabs = true` it is a row of buttons, one
+  per entry, the current one pressed (a renderer's passes, as Octane
+  Standalone lists them under its picture). With `settings_below = true` on the `[[view]]` the drop-downs,
+  Fit, 100%, To Render Window and Region move to a row under the picture,
+  and the top row keeps only the buttons. The key `click` of `info`, when
+  it holds one of the kit's own command lines (`<kit>.…`), makes the
+  picture a button: a click on it runs that line (a renderer's stopped
+  picture: click to start).
 
     ```toml
     [[view]]

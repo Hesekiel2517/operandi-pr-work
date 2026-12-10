@@ -12,6 +12,7 @@ pub mod apply_channel_preset;
 pub mod channel_sets;
 pub mod channel_state;
 pub mod channels;
+pub(crate) mod falloff_channels;
 pub mod kit_channels;
 pub mod kit_drivers;
 pub mod layer_channels;

@@ -26,6 +26,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::error::{PhysicsError, Result};
+use crate::rest::RestLayers;
 use crate::setup::Vec3;
 
 /// A material body's identity: core derives it from the item, in the same
@@ -168,6 +169,10 @@ pub struct MpmDesc {
     pub collide: bool,
     /// Coulomb friction against walls and bodies (`new` gives liquids 0).
     pub friction: f32,
+    /// Rest positions for textures that stay on the material
+    /// (`rest.rs`); none when unset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rest: Option<RestLayers>,
 }
 
 impl MpmDesc {
@@ -206,6 +211,7 @@ impl MpmDesc {
             } else {
                 0.5
             },
+            rest: None,
         }
     }
 
@@ -261,6 +267,14 @@ pub struct MpmFrame {
     /// ... and one number: snow's plastic volume ratio, a liquid's volume
     /// ratio, 1 for sand and soil.
     pub plastic: Vec<f32>,
+    /// With [`MpmDesc::rest`], each point's rest positions, one per layer,
+    /// point by point; empty without.
+    #[serde(default)]
+    pub rest: Vec<Vec3>,
+    /// Each rest layer's distortion since it was anchored, in the same
+    /// order: [`crate::rest_weight`] turns it into the layer's weight.
+    #[serde(default)]
+    pub rest_distortion: Vec<f32>,
 }
 
 impl MpmFrame {
@@ -272,6 +286,13 @@ impl MpmFrame {
             && self.affine.len() == n
             && (self.deformation.is_empty() || self.deformation.len() == n)
             && self.plastic.len() == n
+            && self.rest.len() == self.rest_distortion.len()
+            && (n == 0 || self.rest.len().is_multiple_of(n))
+    }
+
+    /// Rest layers per point (0 without rest positions).
+    pub fn rest_layers(&self) -> usize {
+        self.rest.len() / self.ids.len().max(1)
     }
 }
 
@@ -300,6 +321,9 @@ fn finite(values: &[f32]) -> bool {
 pub(crate) fn validate_mpm(m: &MpmDesc) -> Result<()> {
     let id = m.id.0;
     validate_material(m)?;
+    if let Some(rest) = &m.rest {
+        rest.validate(&format!("material body {id}"))?;
+    }
     if !(finite(&[m.spacing, m.cell_size]) && m.spacing > 0.0 && m.cell_size > 0.0) {
         return bad(id, "spacing and cell size are above 0");
     }

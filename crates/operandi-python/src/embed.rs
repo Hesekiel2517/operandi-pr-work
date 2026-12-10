@@ -415,11 +415,11 @@ fn write(text: &str, error: bool) {
     });
 }
 
-/// `kit_post(kit, label)`: a kit's function waits in the Python half;
-/// queue the job that runs it (any thread may call this).
+/// Queue a posted callback or a particular timer tick from any thread.
 #[pyfunction]
-fn kit_post(kit: &str, label: &str) {
-    crate::kit_jobs::push(crate::kit_jobs::posted_job(kit, label));
+#[pyo3(signature = (kit, label, timer=None))]
+fn kit_post(kit: &str, label: &str, timer: Option<(u64, u64)>) {
+    crate::kit_jobs::push(crate::kit_jobs::posted_job(kit, label, timer));
 }
 
 type MeshAnswer = (bool, Py<PyAny>, Py<PyAny>, Py<PyAny>);

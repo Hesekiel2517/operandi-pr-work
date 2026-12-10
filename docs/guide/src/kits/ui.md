@@ -93,6 +93,10 @@ wrap onto more rows. If the pane is also short, scroll over the controls to
 reach the last row. Scroll over the picture to zoom, or click **Fit** to
 show the whole picture again.
 
+Kit authors can set `settings_below = true` on a `[[view]]` to move its
+choices and the **Fit**, **100%**, **To Render Window**, and **Region** controls
+below the picture. The kit's buttons stay above it.
+
 ## Loom widget proof
 
 The API 4 widget host draws a profile from a kit's form and overlay data.

@@ -107,6 +107,19 @@ fn info_doc(view: &KitView) -> Option<Value> {
     serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()
 }
 
+/// The command line a click on the picture runs: the info file's `click`,
+/// when it is one of the kit's own commands (`<kit>.…`), so an info file
+/// can't run anything else.
+pub(crate) fn click_line(view: &KitView, doc: Option<&Value>) -> Option<String> {
+    let line = doc?.get("click")?.as_str()?.trim();
+    let own = line
+        .split_whitespace()
+        .next()?
+        .strip_prefix(view.kit.as_str())?
+        .starts_with('.');
+    own.then(|| line.to_owned())
+}
+
 /// Whether the info file's value at a dotted key is true (true, a number
 /// other than 0, a string other than "" and "false").
 pub(crate) fn info_true(doc: Option<&Value>, key: &str) -> bool {
@@ -146,12 +159,18 @@ pub(crate) fn choice_items(
         let Some(doc) = doc else {
             return (Vec::new(), None);
         };
-        let items = doc
-            .get("items")
-            .and_then(Value::as_array)
+        // `{"items": [{"label", "value"}], "current"}`, or a bare list of
+        // `[label, value]` pairs (no current).
+        let list = doc
+            .as_array()
+            .or_else(|| doc.get("items").and_then(Value::as_array));
+        let items = list
             .map(|a| {
                 a.iter()
                     .filter_map(|e| {
+                        if let Some([l, v]) = e.as_array().map(Vec::as_slice) {
+                            return Some((text(l), text(v)));
+                        }
                         let value = e.get("value")?;
                         let label = e.get("label").map_or_else(|| text(value), text);
                         Some((label, text(value)))
@@ -242,16 +261,45 @@ impl Operandi {
         } else {
             0.
         };
-        let content = egui::Rect::from_min_max(body.min, body.max - egui::vec2(0., info_h));
-        let bottom = toolbar_bottom(ui, key, content, |child| {
-            self.kit_view_controls(
-                child,
+        let mut content = egui::Rect::from_min_max(body.min, body.max - egui::vec2(0., info_h));
+        let below = view.decl.settings_below;
+        if below {
+            // The settings row sits under the picture, above the info line.
+            let row = egui::Rect::from_min_max(
+                egui::pos2(
+                    content.left(),
+                    (content.bottom() - TOOL_ROW_HEIGHT).max(content.top()),
+                ),
+                content.max,
+            );
+            let mut child = ui.new_child(
+                egui::UiBuilder::new()
+                    .max_rect(row.shrink2(TOOL_INSET))
+                    .layout(egui::Layout::left_to_right(egui::Align::Center)),
+            );
+            child.shrink_clip_rect(row);
+            self.kit_view_settings(
+                &mut child,
                 key,
                 view,
                 image_path.as_deref(),
                 &mut state,
                 &mut run,
             );
+            content.max.y = row.top();
+        }
+        let bottom = toolbar_bottom(ui, key, content, |child| {
+            self.kit_view_buttons(child, view, &mut state, &mut run);
+            if !below {
+                self.kit_view_settings(
+                    child,
+                    key,
+                    view,
+                    image_path.as_deref(),
+                    &mut state,
+                    &mut run,
+                );
+            }
         });
         let area = egui::Rect::from_min_max(egui::pos2(body.left(), bottom), content.max);
         if let Some(text) = &info {
@@ -299,12 +347,11 @@ impl Operandi {
         }
     }
 
-    fn kit_view_controls(
+    /// The view's `[[view.button]]`s, in the top row.
+    fn kit_view_buttons(
         &mut self,
         child: &mut egui::Ui,
-        key: u32,
         view: &KitView,
-        image_path: Option<&std::path::Path>,
         state: &mut ViewState,
         run: &mut Vec<String>,
     ) {
@@ -323,8 +370,36 @@ impl Operandi {
                 }
             }
         }
+    }
+
+    /// The view's settings: its drop-downs, then Fit, 100%, To Render
+    /// Window and Region; after the buttons, or under the picture with
+    /// `settings_below`.
+    fn kit_view_settings(
+        &mut self,
+        child: &mut egui::Ui,
+        key: u32,
+        view: &KitView,
+        image_path: Option<&std::path::Path>,
+        state: &mut ViewState,
+        run: &mut Vec<String>,
+    ) {
+        let info_doc = info_doc(view);
         for (i, c) in view.decl.choices.iter().enumerate() {
             let (items, current) = choice_items(c, info_doc.as_ref());
+            if c.tabs {
+                for (label, value) in &items {
+                    if child
+                        .selectable_label(Some(value) == current.as_ref(), label)
+                        .on_hover_text(&c.label)
+                        .clicked()
+                    {
+                        run.push(format!("{} value:{{{value}}}", c.command.trim()));
+                    }
+                }
+                child.add_space(child.spacing().item_spacing.x);
+                continue;
+            }
             let shown = items
                 .iter()
                 .find(|(_, v)| Some(v) == current.as_ref())
@@ -479,6 +554,20 @@ fn interact_with_picture(
         let f = to_fraction(p);
         if (0.0..=1.0).contains(&f.x) && (0.0..=1.0).contains(&f.y) {
             run.push(pick_line(&b.command, f));
+        }
+    } else if state.pick.is_none()
+        && !region_drag
+        && let Some(line) = click_line(view, info_doc(view).as_ref())
+    {
+        // The picture is a button (`click` in the info file).
+        let on_picture = response
+            .hover_pos()
+            .is_some_and(|p| picture_rect(area, size, state).contains(p));
+        if on_picture {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
+        if response.clicked() && on_picture {
+            run.push(line);
         }
     }
     if response.dragged_by(egui::PointerButton::Middle)

@@ -13,7 +13,7 @@
 //! 4. gravity and the setup's forces change the velocity;
 //! 5. the pressure projection makes the liquid incompressible, with zero
 //!    pressure in the air (the free surface) and the bodies' velocity at
-//!    their faces (`smoke_pressure.rs`, multigrid-preconditioned CG);
+//!    their faces (`smoke_pressure.rs`, MIC(0) conjugate gradients);
 //! 6. the new velocity is extended into the air again;
 //! 7. each particle takes the grid's change since the copy (FLIP) blended
 //!    with the grid's velocity (PIC) by `flip_ratio`, and moves through
@@ -29,19 +29,29 @@
 use rapier3d::math::Vector;
 
 use crate::error::{PhysicsError, Result};
-use crate::flip::{FlipDesc, FlipFrame, MAX_FLIP_SUBSTEPS};
+use crate::flip::{FlipDesc, FlipFrame, FlipTransfer, MAX_FLIP_SUBSTEPS};
+use crate::flip_apic::{affine_at, to_grid_affine};
+use crate::flip_band::{BandStep, merge, unpack, update_band};
 use crate::flip_grid::{
-    Faces, centre_velocities, extrapolate, grid_point, liquid_cells, liquid_faces, to_grid,
-    velocity_at,
+    Faces, cell_of, centre_velocities, extrapolate, grid_point, liquid_cells, liquid_faces,
+    to_grid, velocity_at,
 };
+use crate::flip_level::{SolidFaces, curvature, liquid_level, solid_faces};
+use crate::flip_pressure::{
+    LiquidBoundary, enforce_shut, liquid_outflow, project_liquid, volume_targets,
+    with_solid_neighbours,
+};
+use crate::flip_reseed::{ReseedTime, reseed};
 use crate::flip_seed::{PlacedCollider, StepTime, emit, fill};
+use crate::flip_sheet::keep_sheets;
 use crate::forces::{ForceField, Probe};
 use crate::particle_world::blend;
+use crate::rest::{self, RestLayers};
 use crate::results::FrameState;
 use crate::setup::{BodyId, IDENTITY_QUAT, SimSetup};
 use crate::shape_cache::ShapeCache;
 use crate::smoke_advect::{Dims, par_map};
-use crate::smoke_pressure::{Boundary, enforce, for_each_face, project};
+use crate::smoke_pressure::for_each_face;
 use crate::smoke_world::{SmokeCollider, Solids, array, body_colliders, mark_solids, vector};
 
 /// kg/m³: a force in newtons acts on a voxel's worth of water.
@@ -50,6 +60,16 @@ const WATER_DENSITY: f32 = 1000.0;
 const SURFACE_MARGIN: f32 = 0.01;
 /// How far inside a closed wall, in voxels, particles are held.
 const WALL_MARGIN: f32 = 1.0e-3;
+
+/// What one step leaves for the tests: the projected grid velocity, the
+/// liquid voxels, and (in tests only) each liquid voxel's weighted outflow
+/// less its target right after the projection.
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) struct StepReport {
+    pub vel: Faces,
+    pub wet: Vec<bool>,
+    pub residual: Vec<f64>,
+}
 
 /// A domain and its grid.
 pub(crate) struct FlipRun {
@@ -76,6 +96,8 @@ pub(crate) struct Moment<'a> {
     /// How far through the frame the step ends, and its length in seconds.
     pub t: f32,
     pub h: f32,
+    /// Which step of the frame this is (from 0).
+    pub step: u32,
 }
 
 impl FlipWorld {
@@ -191,7 +213,12 @@ impl FlipWorld {
                 t0: k as f32 / steps as f32,
                 t1: t,
             };
+            let had = particles.len();
             emit(&run.desc, self.seed, &time, particles);
+            if particles.band_volume > 0.0 {
+                let added = (particles.len() - had) as f64;
+                particles.band_volume += added * f64::from(particles.particle_volume);
+            }
             if collide {
                 mark_solids(&self.colliders, d, before, now, t, &mut solids);
             }
@@ -201,6 +228,7 @@ impl FlipWorld {
                 frame,
                 t,
                 h,
+                step: k,
             };
             self.substep(run, particles, &solids, &moment);
         }
@@ -208,34 +236,40 @@ impl FlipWorld {
 
     /// Steps for this frame: at least the domain's substeps, more when the
     /// fastest particle (plus a frame of gravity) would cross more than
-    /// `cfl` voxels in one.
+    /// `cfl` voxels in one, or surface tension needs shorter steps.
     fn steps_for(&self, run: &FlipRun, particles: &FlipFrame) -> u32 {
         let desc = &run.desc;
         if desc.cfl <= 0.0 {
-            return desc.substeps;
+            let capillary = capillary_steps(desc, self.frame_seconds) as u32;
+            return capillary.clamp(desc.substeps, MAX_FLIP_SUBSTEPS);
         }
         let fastest = particles
             .velocities
             .iter()
+            .chain(particles.interior.iter().map(|c| &c.velocity))
             .fold(0.0f32, |m, v| m.max(length(*v)));
         let speed = fastest + length(run.gravity) * self.frame_seconds;
         let needed = (speed * self.frame_seconds / (desc.cfl * run.d.dx)).ceil();
         if !needed.is_finite() {
             return MAX_FLIP_SUBSTEPS;
         }
-        (needed as u32).clamp(desc.substeps, MAX_FLIP_SUBSTEPS)
+        let capillary = capillary_steps(desc, self.frame_seconds);
+        (needed.max(capillary) as u32).clamp(desc.substeps, MAX_FLIP_SUBSTEPS)
     }
 
-    /// One step of `m.h` seconds. Returns the projected grid velocity and
-    /// the liquid voxels (for tests).
+    /// One step of `m.h` seconds. Returns what the tests look at.
     pub(crate) fn substep(
         &self,
         run: &FlipRun,
         particles: &mut FlipFrame,
         solids: &Solids,
         m: &Moment,
-    ) -> (Faces, Vec<bool>) {
+    ) -> StepReport {
         let d = &run.d;
+        // Particles from here on are new this step (reseeded, seeded under
+        // the band or bridging a sheet): they take their rest layers from
+        // their neighbours.
+        let first_new = particles.next_id;
         let fastest = particles
             .velocities
             .iter()
@@ -246,8 +280,31 @@ impl FlipWorld {
         } else {
             2
         };
-        let transfer = to_grid(d, &particles.positions, &particles.velocities);
-        let liquid = liquid_cells(d, &particles.positions, &solids.solid);
+        let apic = run.desc.transfer == FlipTransfer::Apic;
+        // Liquid seeded or emitted since starts without a gradient.
+        if apic {
+            particles.affine.resize(particles.len(), [0.0; 9]);
+        } else {
+            particles.affine.clear();
+        }
+        let mut transfer = if apic {
+            to_grid_affine(
+                d,
+                &particles.positions,
+                &particles.velocities,
+                &particles.affine,
+            )
+        } else {
+            to_grid(d, &particles.positions, &particles.velocities)
+        };
+        let mut liquid = liquid_cells(d, &particles.positions, &solids.solid);
+        let interior = (run.desc.narrow_band > 0).then(|| unpack(d, &particles.interior));
+        if let Some(deep) = &interior {
+            merge(&mut transfer, deep);
+            for ((l, &deep), &solid) in liquid.iter_mut().zip(&deep.liquid).zip(&solids.solid) {
+                *l |= deep && !solid;
+            }
+        }
         // Every face a particle samples got some of that particle's own
         // weight, so the old velocity needs no extending: faces nothing
         // reached are just zeroed.
@@ -264,36 +321,141 @@ impl FlipWorld {
         if !self.forces.is_empty() {
             self.add_field_forces(run, &mut vel, &liquid, m);
         }
-        let boundary = Boundary {
-            solid: &solids.solid,
-            solid_velocity: &solids.velocity,
-            closed: run.desc.closed_walls,
-            liquid: Some(&liquid),
-        };
-        {
-            let [u, v, w] = &mut vel;
-            project(
-                d,
-                [u, v, w],
-                &boundary,
-                run.desc.pressure_iterations,
-                run.desc.pressure_tolerance,
-                None,
-            );
-        }
-        let mut known = liquid_faces(d, &liquid);
-        extrapolate(d, &mut vel, &mut known, layers);
-        {
-            let [u, v, w] = &mut vel;
-            enforce(d, [u, v, w], &boundary);
-        }
         let placed = if run.desc.collide {
             self.placed(m.before, m.now, m.t)
         } else {
             Vec::new()
         };
+        let deep = interior.as_ref().map(|i| i.liquid.as_slice());
+        if run.desc.narrow_band > 0 && particles.band_volume <= 0.0 {
+            particles.band_volume = particles.volume();
+        }
+        let (faces, wet, residual) = self.project(
+            run,
+            particles,
+            &mut vel,
+            (&liquid, deep),
+            solids,
+            &placed,
+            m.h,
+        );
+        let mut known = liquid_faces(d, &wet);
+        extrapolate(d, &mut vel, &mut known, layers);
+        enforce_shut(&mut vel, &faces.open, &faces.velocity);
         self.move_particles(run, particles, &vel, &old, &placed, m.h);
-        (vel, liquid)
+        if run.desc.reseed {
+            let time = ReseedTime {
+                seed: self.seed,
+                frame: m.frame,
+                step: m.step,
+            };
+            reseed(&run.desc, d, &time, particles, &vel, &solids.solid, &placed);
+            if run.desc.keep_sheets {
+                keep_sheets(&run.desc, d, &time, particles, &solids.solid, &placed);
+            }
+        }
+        match &interior {
+            Some(deep) => {
+                let time = ReseedTime {
+                    seed: self.seed,
+                    frame: m.frame,
+                    step: m.step,
+                };
+                let band = BandStep {
+                    h: m.h,
+                    time: &time,
+                    vel: &vel,
+                    start: &liquid,
+                    solid: &solids.solid,
+                    bodies: &placed,
+                };
+                update_band(&run.desc, d, particles, deep, &band);
+            }
+            None => particles.interior.clear(),
+        }
+        // Last, once the particles are settled for the step: new ones get
+        // their rest layers.
+        if let Some(settings) = &run.desc.rest {
+            advance_rest(d, settings, particles, &vel, m.h);
+            inherit_rest(d, settings, particles, first_new);
+        }
+        StepReport { vel, wet, residual }
+    }
+
+    /// The pressure projection (`flip_pressure.rs`) with the level set,
+    /// the faces' open shares, the volume correction and surface tension;
+    /// shut faces end with the velocity of what shuts them.
+    #[allow(clippy::too_many_arguments)]
+    fn project(
+        &self,
+        run: &FlipRun,
+        particles: &FlipFrame,
+        vel: &mut Faces,
+        (liquid, deep): (&[bool], Option<&[bool]>),
+        solids: &Solids,
+        placed: &[PlacedCollider],
+        h: f32,
+    ) -> (SolidFaces, Vec<bool>, Vec<f64>) {
+        let d = &run.d;
+        let desc = &run.desc;
+        let level = liquid_level(d, &particles.positions, deep, liquid, desc.closed_walls);
+        let unknown = with_solid_neighbours(d, &level.liquid, &solids.solid);
+        let mut phi = level.phi;
+        let inside = -1.0e-3 * d.dx;
+        for (p, (&u, &l)) in phi.iter_mut().zip(unknown.iter().zip(&level.liquid)) {
+            if u && !l {
+                // A solid voxel taken in with the liquid beside it.
+                *p = inside;
+            }
+        }
+        let faces = solid_faces(
+            d,
+            desc.closed_walls,
+            &solids.solid,
+            &solids.velocity,
+            placed,
+        );
+        let mut targets = volume_targets(
+            d,
+            desc,
+            &particles.positions,
+            &level.liquid,
+            &solids.solid,
+            h,
+        );
+        if desc.narrow_band > 0 {
+            hold_band_volume(d, particles, &level.liquid, h, &mut targets);
+        }
+        let surface = (desc.surface_tension > 0.0).then(|| {
+            let scale = desc.surface_tension * h / WATER_DENSITY;
+            curvature(d, &phi)
+                .into_iter()
+                .map(|k| k * scale)
+                .collect::<Vec<f32>>()
+        });
+        let boundary = LiquidBoundary {
+            liquid: &unknown,
+            phi: &phi,
+            open: &faces.open,
+            solid_velocity: &faces.velocity,
+            closed: desc.closed_walls,
+            surface_pressure: surface.as_deref(),
+            target: Some(&targets),
+        };
+        project_liquid(
+            d,
+            vel,
+            &boundary,
+            desc.pressure_iterations,
+            desc.pressure_tolerance,
+        );
+        let residual = if cfg!(test) {
+            liquid_outflow(d, vel, &boundary)
+        } else {
+            Vec::new()
+        };
+        enforce_shut(vel, &faces.open, &faces.velocity);
+        (faces, level.liquid, residual)
     }
 
     /// Grid to particle (FLIP/PIC), advection, bodies and walls.
@@ -309,14 +471,19 @@ impl FlipWorld {
         let d = &run.d;
         let desc = &run.desc;
         let ratio = desc.flip_ratio;
+        let apic = desc.transfer == FlipTransfer::Apic;
         let moved = par_map(particles.len(), |i| {
             let p = particles.positions[i];
             let v = particles.velocities[i];
             let g = grid_point(d, p);
             let pic = velocity_at(d, vel, g);
-            let before = velocity_at(d, old, g);
-            let mut v: [f32; 3] =
-                [0, 1, 2].map(|a| ratio * (v[a] + pic[a] - before[a]) + (1.0 - ratio) * pic[a]);
+            let mut affine = if apic { affine_at(d, vel, g) } else { [0.0; 9] };
+            let mut v: [f32; 3] = if apic {
+                pic
+            } else {
+                let before = velocity_at(d, old, g);
+                [0, 1, 2].map(|a| ratio * (v[a] + pic[a] - before[a]) + (1.0 - ratio) * pic[a])
+            };
             let k1 = pic;
             let mid = [0, 1, 2].map(|a| p[a] + 0.5 * h * k1[a]);
             let k2 = velocity_at(d, vel, grid_point(d, mid));
@@ -325,16 +492,29 @@ impl FlipWorld {
                 push_out(body, desc.no_slip, d.dx, &mut p, &mut v);
             }
             let keep = hold_in(d, desc.closed_walls, &mut p, &mut v)
-                && p.iter().chain(&v).all(|x| x.is_finite());
-            (p, v, keep)
+                && p.iter().chain(&v).chain(&affine).all(|x| x.is_finite());
+            if v != pic {
+                // A body or wall changed the velocity: its gradient no
+                // longer describes the particle's neighbourhood.
+                affine = [0.0; 9];
+            }
+            (p, v, affine, keep)
         });
         let mut keep = Vec::with_capacity(moved.len());
-        for (i, (p, v, k)) in moved.into_iter().enumerate() {
+        for (i, (p, v, a, k)) in moved.into_iter().enumerate() {
             particles.positions[i] = p;
             particles.velocities[i] = v;
+            if apic {
+                particles.affine[i] = a;
+            }
             keep.push(k);
         }
         if keep.iter().any(|k| !k) {
+            if particles.band_volume > 0.0 {
+                // Liquid that left through an open wall is gone for good.
+                let lost = keep.iter().filter(|k| !**k).count() as f64;
+                particles.band_volume -= lost * f64::from(particles.particle_volume);
+            }
             particles.retain(&keep);
         }
     }
@@ -386,6 +566,19 @@ impl FlipWorld {
             });
         }
     }
+}
+
+/// Steps a frame needs so surface tension stays stable: a step no longer
+/// than the shortest capillary wave's period allows, √(ρ Δx³ / (2π σ))
+/// (Brackbill, Kothe and Zemach 1992).
+fn capillary_steps(desc: &FlipDesc, frame_seconds: f32) -> f32 {
+    if desc.surface_tension <= 0.0 {
+        return 0.0;
+    }
+    let dx = desc.voxel_size;
+    let limit =
+        (WATER_DENSITY * dx * dx * dx / (std::f32::consts::TAU * desc.surface_tension)).sqrt();
+    (frame_seconds / limit).ceil()
 }
 
 fn length(v: [f32; 3]) -> f32 {
@@ -453,4 +646,135 @@ fn hold_in(d: &Dims, closed: [bool; 6], p: &mut [f32; 3], v: &mut [f32; 3]) -> b
         }
     }
     true
+}
+
+/// Rest layers for particles that have none yet (new ones, or all when
+/// the layer count changed), then one step of every particle's layers
+/// with the grid's velocity gradient where it now is (`rest.rs`).
+fn advance_rest(d: &Dims, settings: &RestLayers, particles: &mut FlipFrame, vel: &Faces, h: f32) {
+    let layers = settings.layers as usize;
+    let have = particles.rest.len();
+    if !have.is_multiple_of(layers) || have / layers > particles.len() {
+        particles.rest.clear();
+        particles.rest_distortion.clear();
+    }
+    for i in particles.rest.len() / layers..particles.len() {
+        let p = particles.positions[i];
+        rest::start(
+            settings,
+            p,
+            &mut particles.rest,
+            &mut particles.rest_distortion,
+        );
+    }
+    let gradients = par_map(particles.len(), |i| {
+        affine_at(d, vel, grid_point(d, particles.positions[i]))
+    });
+    for (i, c) in gradients.iter().enumerate() {
+        let span = i * layers..(i + 1) * layers;
+        rest::advance(
+            settings,
+            &mut particles.rest[span.clone()],
+            &mut particles.rest_distortion[span],
+            particles.positions[i],
+            c,
+            h,
+        );
+    }
+}
+
+/// How much of a narrow band's volume error one step corrects: the
+/// particles in the band and the carried deep region each drift a little
+/// (Ferstl et al. 2016 note it too), and nothing else holds the sum.
+/// Tuned on the deep dam test: 0.05 was too slow to catch the drift, 0.5
+/// overshoots and swings.
+const BAND_VOLUME_RATE: f64 = 0.2;
+/// The most a voxel's outflow target is moved by it, in voxels a step.
+const MAX_BAND_PUSH: f32 = 0.05;
+
+/// Adds to every liquid voxel's outflow target an even share of what it
+/// takes to bring the narrow band's volume ([`FlipFrame::volume`]) a step
+/// back towards what it should hold ([`FlipFrame::band_volume`]).
+fn hold_band_volume(d: &Dims, particles: &FlipFrame, liquid: &[bool], h: f32, targets: &mut [f32]) {
+    let cells = liquid.iter().filter(|&&l| l).count();
+    if particles.band_volume <= 0.0 || cells == 0 || h <= 0.0 {
+        return;
+    }
+    let error = particles.volume() - particles.band_volume;
+    let area = f64::from(d.dx).powi(2);
+    let push = (-BAND_VOLUME_RATE * error / (cells as f64 * area * f64::from(h))) as f32;
+    let limit = MAX_BAND_PUSH * d.dx / h;
+    let push = push.clamp(-limit, limit);
+    for (t, &l) in targets.iter_mut().zip(liquid) {
+        if l {
+            *t += push;
+        }
+    }
+}
+
+/// Gives the particles with ids from `first_new` on the rest layers of the
+/// nearest older particle within a voxel: each layer's offset from rest
+/// and its distortion, so the texture runs on across them instead of
+/// starting afresh there. (The nearest, not a blend: layers near their
+/// limit wrap round, and a blend of a just-anchored and an about-to-be
+/// layer would mean nothing.) A new particle with no older one near keeps
+/// its fresh layers.
+pub(crate) fn inherit_rest(
+    d: &Dims,
+    settings: &RestLayers,
+    particles: &mut FlipFrame,
+    first_new: u64,
+) {
+    let layers = settings.layers as usize;
+    if particles.rest.len() != layers * particles.len()
+        || !particles.ids.iter().any(|&id| id >= first_new)
+    {
+        return;
+    }
+    let mut buckets: std::collections::HashMap<usize, Vec<usize>> = Default::default();
+    for (i, p) in particles.positions.iter().enumerate() {
+        if particles.ids[i] < first_new {
+            buckets.entry(cell_of(d, *p)).or_default().push(i);
+        }
+    }
+    let pos = &particles.positions;
+    let pairs: Vec<(usize, usize)> = (0..particles.len())
+        .filter(|&i| particles.ids[i] >= first_new)
+        .filter_map(|i| {
+            let p = pos[i];
+            neighbours(d, &buckets, p)
+                .map(|j| (length([0, 1, 2].map(|a| pos[j][a] - p[a])), j))
+                .filter(|&(r, _)| r < d.dx)
+                .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)))
+                .map(|(_, j)| (i, j))
+        })
+        .collect();
+    for (i, j) in pairs {
+        for l in 0..layers {
+            let (new, old) = (i * layers + l, j * layers + l);
+            let offset = [0, 1, 2].map(|a| particles.rest[old][a] - pos[j][a]);
+            particles.rest[new] = [0, 1, 2].map(|a| pos[i][a] + offset[a]);
+            particles.rest_distortion[new] = particles.rest_distortion[old];
+        }
+    }
+}
+
+/// The older particles in the 27 voxels around `p`.
+fn neighbours<'a>(
+    d: &'a Dims,
+    buckets: &'a std::collections::HashMap<usize, Vec<usize>>,
+    p: [f32; 3],
+) -> impl Iterator<Item = usize> + 'a {
+    let g = grid_point(d, p);
+    let ijk = [0, 1, 2].map(|a| (g[a].floor() as i64).clamp(0, d.n[a] as i64 - 1));
+    (0..27).flat_map(move |k| {
+        let m = [k % 3, (k / 3) % 3, k / 9].map(|o| o as i64 - 1);
+        let at = [0, 1, 2].map(|a| ijk[a] + m[a]);
+        let inside = (0..3).all(|a| at[a] >= 0 && at[a] < d.n[a] as i64);
+        let cell = inside.then(|| d.cell(at[0] as usize, at[1] as usize, at[2] as usize));
+        cell.and_then(|c| buckets.get(&c))
+            .into_iter()
+            .flatten()
+            .copied()
+    })
 }
