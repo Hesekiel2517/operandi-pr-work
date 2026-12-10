@@ -368,7 +368,13 @@ fn advanced_viewport_settings_menu_opens_the_clicked_views_advanced_controls() {
             .filter(|(_, node)| node.label() == Some(label))
             .filter_map(|(_, node)| node.bounds())
             .max_by(|left, right| left.x0.total_cmp(&right.x0))
-            .map(|bounds| pos2(bounds.center().x as f32, bounds.center().y as f32))
+            .map(|bounds| {
+                Rect::from_min_max(
+                    pos2(bounds.x0 as f32, bounds.y0 as f32),
+                    pos2(bounds.x1 as f32, bounds.y1 as f32),
+                )
+                .center()
+            })
             .unwrap_or_else(|| panic!("Missing button {label}"))
     };
     let right_display = a.displays[&1].clone();
