@@ -5,6 +5,10 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
+- Cached smoke plays back smoothly: the next frames of a simulated
+  domain are read ahead while one is shown, instead of each frame being
+  read only once it is due, which held the smoke on one frame now and
+  then (#1078).
 - Instancers on simulations: a 3D view now shows how many particles each
   shown simulation has at the current frame (a liquid's particles, a sand
   pile's grains), and warns in orange when it shows more than 100,000
