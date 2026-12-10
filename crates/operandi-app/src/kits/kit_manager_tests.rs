@@ -590,13 +590,13 @@ fn hidden_kit_panel_values_and_their_empty_sections_go() {
 fn a_file_value_browses_for_its_path() {
     let _turn = kit_table_turn();
     let text = manifest("file_toy", "1.0.0")
-        + "\n[[panel]]\nid = \"p\"\nlabel = \"P\"\n\n[[panel.field]]\nkey = \"lut\"\nlabel = \"LUT File\"\nkind = \"file\"\nextensions = [\"cube\"]\nsection = \"Colour\"\n";
+        + "\n[[panel]]\nid = \"p\"\nlabel = \"P\"\nstatus = \"Idle\"\n\n[[panel.field]]\nkey = \"lut\"\nlabel = \"LUT File\"\nkind = \"file\"\nextensions = [\"cube\"]\nsection = \"Colour\"\n\n[[panel.button]]\nlabel = \"Apply\"\nauto = true\ncommand = \"operandi.kit.panelSet panel:file_toy.p key:status value:Applied\"\n";
     let m = operandi_core::kit_manifest::KitManifest::parse(&text).unwrap();
     operandi_core::kit_panel::set_kit_panels("file_toy", "File Toy", &m.panels);
     let p = operandi_core::kit_panel::panel("file_toy.p").unwrap();
     let (rows, _) = crate::kit_ui::panel_form(&p);
     let labels: Vec<&str> = rows.iter().map(|r| r.label.as_str()).collect();
-    assert_eq!(labels, ["LUT File", "Browse…"]);
+    assert_eq!(labels, ["Status: Idle", "LUT File", "Browse…"]);
     let root = temp("browse");
     let (mut a, _data) = app(&root);
     let answer: crate::file_chooser::HeldAnswer = Default::default();
@@ -613,6 +613,10 @@ fn a_file_value_browses_for_its_path() {
         serde_json::json!("/luts/film.cube")
     );
     assert!(a.kit_ui.browsing.is_none());
+    assert_eq!(
+        operandi_core::kit_panel::get("file_toy.p", "status").unwrap(),
+        serde_json::json!("Applied")
+    );
     operandi_core::kit_panel::forget_kit("file_toy");
 }
 

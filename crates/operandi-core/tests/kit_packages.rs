@@ -61,7 +61,15 @@ command = "ui_toy.push"
 
 #[test]
 fn menus_and_panels_parse() {
-    let m = KitManifest::parse(UI_KIT).unwrap();
+    let text = format!(
+        r#"{UI_KIT}
+[[panel.button]]
+label = "Apply"
+command = "ui_toy.push mode:1"
+auto = true
+"#
+    );
+    let m = KitManifest::parse(&text).unwrap();
     assert_eq!(m.menus.len(), 2);
     assert_eq!(m.menus[0].segments(), ["Toy", "Push"]);
     assert_eq!(m.menus[1].segments(), ["Toy", "Kits Window"]);
@@ -71,6 +79,8 @@ fn menus_and_panels_parse() {
     assert_eq!(p.status.as_deref(), Some("Not connected"));
     assert_eq!(p.fields.len(), 2);
     assert_eq!(p.buttons[0].command, "ui_toy.push");
+    // the panel applies itself: an auto button runs on a change, unshown
+    assert!(!p.buttons[0].auto && p.buttons[1].auto);
 }
 
 #[test]
