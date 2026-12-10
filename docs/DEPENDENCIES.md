@@ -1016,7 +1016,7 @@ library (`materialx/libraries/`, Apache-2.0, text in
 
 ## Helper skills (2026-12-06, `.claude/skills`)
 
-`diagnosing-bugs`, `handoff` and `wait-what` are adapted from
+`diagnosing-bugs`, `grill-me`, `handoff`, `wait-what` and `write-a-prd` are adapted from
 [mattpocock/skills](https://github.com/mattpocock/skills) (MIT, Copyright (c)
 2026 Matt Pocock; text in `LICENSES/MIT-mattpocock-skills.txt`), with
 Operandi's own rules added. They are prompt text and one shell template, not
