@@ -5526,3 +5526,6 @@ Provisional material, lighting and overlay choices are recorded under
 - Both topology presets apply the verified Ghost, Overlay and lit settings
   to active meshes. Preset distinctions and the raster AA audit are in
   SPECIFICATION_QUESTIONS.md.
+
+- Advanced viewport **Wireframe Anti-Aliasing** adds Off and shader-smoothed
+  Full alongside the existing System coverage. Quality uses Full.

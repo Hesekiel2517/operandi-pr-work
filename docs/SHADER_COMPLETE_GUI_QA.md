@@ -66,6 +66,11 @@ style unless a step says otherwise.
     lumpy like the render. Drag a point with Move: the lumps follow
     smoothly while dragging. Other styles show the plain sphere.
 
+14d. **Wireframe Anti-Aliasing.** Orbit a mesh with long diagonal edges
+    and show its Advanced wireframe overlay. Compare Off, System and Full
+    under Advanced Options. Full softens stepped edges, and switching
+    modes leaves the surface shading alone. Repeat with a subdivision cage.
+
 ## Stage 3: Edit Gradient window (GR-Q03 v2)
 
 15. Add a Gradient layer (Diffuse Color). Under its colour strip, click

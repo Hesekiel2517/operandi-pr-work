@@ -1,4 +1,4 @@
-<!-- help-ids: view3d.shadingStyle, view3d.showGnzShadows, operandi.view3d.advancedAmbientOcclusion, operandi.view3d.advancedAnisotropic, operandi.view3d.advancedAoBlurRadius, operandi.view3d.advancedAoIntensity, operandi.view3d.advancedAoRadius, operandi.view3d.advancedAreaLightSamples, operandi.view3d.advancedBumpMaps, operandi.view3d.advancedCurvatureDisplay, operandi.view3d.advancedCurvatureIntensity, operandi.view3d.advancedCurvatureMode, operandi.view3d.advancedDetail, operandi.view3d.advancedDisplay, operandi.view3d.advancedDither, operandi.view3d.advancedEnvironmentReflections, operandi.view3d.advancedLighting, operandi.view3d.advancedNormalMaps, operandi.view3d.advancedPreset, operandi.view3d.advancedProgressiveAa, operandi.view3d.advancedScreenSpaceReflections, operandi.view3d.advancedShadowCascades, operandi.view3d.advancedShadowFilter, operandi.view3d.advancedShadowResolution, operandi.view3d.advancedTextures ; template: panel ; since: 0.1.0 -->
+<!-- help-ids: view3d.shadingStyle, view3d.showGnzShadows, operandi.view3d.advancedAmbientOcclusion, operandi.view3d.advancedAnisotropic, operandi.view3d.advancedAoBlurRadius, operandi.view3d.advancedAoIntensity, operandi.view3d.advancedAoRadius, operandi.view3d.advancedAreaLightSamples, operandi.view3d.advancedBumpMaps, operandi.view3d.advancedCurvatureDisplay, operandi.view3d.advancedCurvatureIntensity, operandi.view3d.advancedCurvatureMode, operandi.view3d.advancedDetail, operandi.view3d.advancedDisplay, operandi.view3d.advancedDither, operandi.view3d.advancedEnvironmentReflections, operandi.view3d.advancedLighting, operandi.view3d.advancedNormalMaps, operandi.view3d.advancedPreset, operandi.view3d.advancedProgressiveAa, operandi.view3d.advancedScreenSpaceReflections, operandi.view3d.advancedShadowCascades, operandi.view3d.advancedShadowFilter, operandi.view3d.advancedShadowResolution, operandi.view3d.advancedTextures, operandi.view3d.advancedWireframeAa ; template: panel ; since: 0.1.0 -->
 # Advanced viewport shading
 
 Advanced shading shows materials and lighting as you work in a 3D view.
@@ -27,6 +27,7 @@ meshes the same shading. Each viewport keeps its choices in its layout.
 | **Dither** | **Ordered** reduces banding across smooth surfaces. |
 | **Anisotropic Filtering** | **GPU Max** keeps textures sharper at shallow viewing angles, where supported by the GPU. |
 | **Progressive AA Frames** | Refines mesh edges while the view holds still. Set it to **1** to turn it off. Moving the camera, editing the scene or resizing the view starts the refinement over. When graphics memory is tight, the view can skip refinement. |
+| **Wireframe Anti-Aliasing** | **System** uses the graphics card’s standard coverage for strokes and is the default. **Full** smooths strokes in the shader. **Off** uses hard stroke edges. Use this control independently of **Progressive AA Frames**. |
 | **Display Override** | **Without Wireframe** hides mesh wires. **Without Wireframe and Widgets** also hides grids and scene overlays. The view header remains available for changing settings. |
 | **Curvature Display** | **Off** is the default. **Viewport** shows curvature on Advanced shaded surfaces. Screen-space modes apply to opaque surfaces. **Material** limits the effect to surfaces with an enabled Occlusion layer set to **Curvature** in the Shader Tree. |
 | **Curvature Mode** | **Fast** uses derivatives of the mesh normals. **Screen-Space Geometric** emphasizes polygon edges and creases. **Screen-Space Normals** emphasizes smooth changes in the visible shape by estimating its normals over a wider area. |
@@ -36,7 +37,7 @@ Under graphics memory pressure, the viewport can temporarily skip screen-space
 curvature to keep meshes visible.
 
 Choose **Quality** from **Presets** for Full materials, filtered High shadows
-with **x2** cascades and both kinds of surface detail. Choose **Simplified Modelling**
+with **x2** cascades, both kinds of surface detail and **Full** wireframe anti-aliasing. Choose **Simplified Modelling**
 for Basic materials with shadows, normal maps and bump maps switched off and
 **Screen-Space Normals** curvature and 16 progressive AA frames enabled.
 

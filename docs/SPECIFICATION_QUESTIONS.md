@@ -11312,12 +11312,10 @@ The menu provisionally runs Flip U, Rotate Polygons and Mirror about U = 0.5.
   refines the mesh rasterization after a stable frame. One frame is off.
   The saved count allows 1–255. What range does the reference
   accept?
-- **§7.** Operandi chooses 4× MSAA for the shared viewport pipelines when
-  both color and depth support it, otherwise 1×. This includes movement.
-  Mesh wire strokes are shader-expanded triangles with constant fragment
-  color and coverage from rasterization. There is no independent Off,
-  System, or Full line AA switch or per-view FSAA setting. Quality keeps
-  that existing raster behavior.
+- **§7.** System line smoothing uses the viewport rasterizer’s native
+  coverage, with 4× samples where color and depth both support it. Off uses
+  hard-edged strokes and Full filters stroke widths in the shader. Quality
+  uses Full. The exact System backend behavior and Full filter are unverified.
 - **§11.** Apply each topology preset to an Advanced view with both mesh
   groups visible. The verified Ghost, Overlay, and lit settings apply to
   the active group. Which other values differ between the two presets, and

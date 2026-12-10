@@ -25,6 +25,7 @@ choices!(ShadowCascades, Off => "Off", X2 => "x2", X3 => "x3", X4 => "x4");
 choices!(ScreenReflections, Off => "Off", Fast => "Fast", Blurry => "Blurry");
 choices!(ShadowResolution, Low => "Low", Mid => "Mid", High => "High");
 choices!(Dither, Off => "Off", Ordered => "Ordered");
+choices!(WireframeAa, Off => "Off", System => "System", Full => "Full");
 choices!(Anisotropic, Off => "Off", GpuMax => "GPU Max");
 choices!(DisplayOverride, None => "None", NoWire => "Without Wireframe",
     NoWidgets => "Without Wireframe and Widgets");
@@ -196,6 +197,8 @@ pub(crate) struct Options {
     pub transparency: Transparency,
     #[serde(skip_serializing_if = "progressive_aa_off")]
     pub progressive_aa: u8,
+    #[serde(skip_serializing_if = "WireframeAa::is_system")]
+    pub wireframe_aa: WireframeAa,
     pub normal_maps: bool,
     pub bump_maps: bool,
     pub textures: bool,
@@ -248,12 +251,19 @@ fn progressive_aa_off(frames: &u8) -> bool {
     *frames == PROGRESSIVE_AA_OFF
 }
 
+impl WireframeAa {
+    fn is_system(&self) -> bool {
+        *self == Self::System
+    }
+}
+
 impl Default for Options {
     fn default() -> Self {
         Self {
             occlusion: Occlusion::default(),
             transparency: Transparency::default(),
             progressive_aa: PROGRESSIVE_AA_OFF,
+            wireframe_aa: WireframeAa::System,
             normal_maps: true,
             bump_maps: true,
             textures: true,
@@ -331,6 +341,7 @@ impl Preset {
                 drawing.ambient_color = [255; 3];
                 options.lighting = Some(Lighting::DefaultEnvironment);
                 options.shadow_cascades = ShadowCascades::X2;
+                options.wireframe_aa = WireframeAa::Full;
             }
             Self::Simplified => {
                 drawing.ambient_intensity = 44;
