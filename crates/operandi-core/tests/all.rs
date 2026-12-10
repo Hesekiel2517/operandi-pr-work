@@ -830,6 +830,8 @@ mod physics_constraints;
 mod physics_continua;
 #[path = "physics_continua_ground.rs"]
 mod physics_continua_ground;
+#[path = "physics_continua_values.rs"]
+mod physics_continua_values;
 #[path = "physics_core.rs"]
 mod physics_core;
 #[path = "physics_forces.rs"]
@@ -858,6 +860,10 @@ mod physics_shatter_look;
 mod physics_smoke;
 #[path = "physics_solver_uses.rs"]
 mod physics_solver_uses;
+#[path = "physics_surface.rs"]
+mod physics_surface;
+#[path = "physics_surface_cache.rs"]
+mod physics_surface_cache;
 #[path = "pick_order.rs"]
 mod pick_order;
 #[cfg(operandi_specs)]

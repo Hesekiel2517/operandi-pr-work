@@ -5,6 +5,23 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
+- Sand, snow, soil and slurry: the Material Body tab has a new Material
+  Values section with every number the material law uses (Density,
+  Stiffness, Poisson's Ratio, Friction Angle, Cohesion, snow's Critical
+  Compression, Critical Stretch and Hardening, slurry's Bulk Modulus and
+  Viscosity), and a Preset menu (Dry Sand, Gravel, Packed Snow, Powder
+  Snow, Wet Sand, Clay, Mud, Honey and more) that fills them in as a
+  starting point. Older scenes simulate as before.
+- Liquids look and behave better: velocity moves between particles and
+  grid with APIC (new Keep Swirls, on by default, also for liquids in
+  older scenes), so swirls and splashes keep their shape; Even Particles
+  refills thin spots, thins crowds and keeps stretching sheets from
+  tearing early; the surface sits between particles at sub-voxel
+  precision (calmer still water, smoother waves); sloped and curved
+  bodies are treated by how open each voxel face is, so liquid slides
+  down slopes; over-packed liquid spreads back out, so volume holds; new
+  Surface Tension (N/m) rounds drops; new Narrow Band keeps particles
+  only near the surface for big bodies of water.
 - Particles stay lit balls in the viewport farther from the camera,
   instead of turning into flat dots a short way off.
 - Mesh Stacks update live while you drag a falloff, a handle or a value,
@@ -25,6 +42,16 @@ Notable changes, newest first. The day-to-day build log is
   reaches, each row's tooltip says which simulations it affects, and a
   line names the members (cloth, smoke, liquid, sand…) whose steps are
   set on their own items. Setting names and scripts are unchanged.
+- Particle Surface plays smoothly: every frame's surface is kept once
+  built (up to about 1 GB), frames after the current one are built in
+  the background, the mesher is about twice as fast, and a hidden
+  surface is no longer built for the viewport.
+- Particle Surface: wrap simulated liquid, sand or a particle system in one
+  smooth, closed mesh that follows it every frame, so water renders as
+  water instead of dots. Add it with **Add Particle Surface** on the
+  Particles or Material Body tab (or Animate > Dynamics); set Particle
+  Radius, Voxel Size, Reach and Smoothing on its tab, and Freeze it into
+  an ordinary mesh. New guide page: Particle Surface.
 - Properties presets: Presets, One Tab and All Tabs menus at the top of
   the Properties panel save the settings of the tab on show, or of every
   (or chosen) tab, for the kind of thing selected (mesh, light, camera,

@@ -114,9 +114,18 @@ fn before_replicators(
         _ => crate::physics_smoke::with_smoke(shown.as_ref().unwrap_or(scene)).or(shown),
     };
     // Simulated cloth (physics stage 6) as its meshes' points.
-    match purpose {
+    let shown = match purpose {
         Purpose::Pick => shown,
         _ => crate::physics_cloth::with_cloth(shown.as_ref().unwrap_or(scene)).or(shown),
+    };
+    // Particle Surfaces (physics stage 11) around the particles above.
+    match purpose {
+        Purpose::Pick => shown,
+        _ => crate::physics::physics_surface::with_particle_surfaces(
+            shown.as_ref().unwrap_or(scene),
+            matches!(purpose, Purpose::Display { .. }),
+        )
+        .or(shown),
     }
 }
 

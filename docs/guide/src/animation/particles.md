@@ -76,12 +76,17 @@ With many particles, set **Compute** to **Graphics Card** on the Dynamics Solver
 
 The copies are ordinary Instancer copies: they render, export to USD and follow the Instancer's own settings (Density, random offsets).
 
+## Turn particles into one surface
+
+To show the particles as one smooth, closed body (thick paint, slime, a blob of goo), select the Particles item and click **Add Particle Surface** on its tab. See [Particle Surface](particle-surface.md).
+
 ## Keep the result
 
 Particles are cached with their solver, saved next to the scene in the `.opsim` file, and come back when the scene is opened. **Clear Cache** throws them away.
 
 ## Related
 
+- [Particle Surface](particle-surface.md)
 - [Cloth](cloth.md)
 - [Rigid-body physics](rigid-body-physics.md)
 - [Duplicate tab and Instancers](../duplicate/index.md)
