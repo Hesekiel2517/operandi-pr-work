@@ -167,6 +167,22 @@ impl File {
         }
         self.chunk(b"ACTN", &d);
     }
+    /// A render pass's ACTN chunk: a scene-kind layer with its own name.
+    fn pass_action(&mut self, name: &str, id: u32, subs: &[([u8; 4], Vec<u8>)]) {
+        let mut d = Vec::new();
+        text(&mut d, name);
+        text(&mut d, "scene");
+        u32(&mut d, id);
+        for (sid, sd) in subs {
+            d.extend_from_slice(sid);
+            u16(&mut d, sd.len() as u16);
+            d.extend_from_slice(sd);
+            if sd.len() % 2 == 1 {
+                d.push(0);
+            }
+        }
+        self.chunk(b"ACTN", &d);
+    }
     /// The file, ending with an empty setup action as every Modo file
     /// has one.
     fn bytes(&self) -> Vec<u8> {
@@ -837,4 +853,230 @@ fn lcs_fixtures_match_the_cases() {
         let current = s.current_channel_set().map(|x| x.name.as_str());
         assert_eq!(current, case["current_set"].as_str(), "{file}");
     }
+}
+
+// --- render pass groups (#1012, provisional RP-Q14) -------------------------
+
+/// Names for the pass scenes, in CHNM order: NAMES, then these.
+const PASS_NAMES: [&str; 7] = [
+    "type",
+    "order",
+    "visible",
+    "pos.X",
+    "pos.Y",
+    "enable",
+    "diffCol.R",
+];
+const POS_X: u32 = 3;
+const POS_Y: u32 = 4;
+const ENABLE: u32 = 5;
+const DIFF_R: u32 = 6;
+
+/// LocA (1) moved by translation 10, in a pass group "Looks" (30) that
+/// carries its pos.X and visible, with passes Down (51, linked first) and
+/// Up (50, not rendered).
+fn pass_scene() -> File {
+    let mut f = File::new(&["Default"], &PASS_NAMES);
+    f.item("locator", "LocA", 1, &[]);
+    transform(&mut f, 10, "translation", 1, 0, [1., 0., 0.], &[]);
+    group(
+        &mut f,
+        "Looks",
+        30,
+        "render",
+        &[
+            member(10, "pos.X", 0),
+            member(1, "visible", 1),
+            link("itemGroups", 1),
+            link_at("itemGroups", 50, 2),
+            link_at("itemGroups", 51, 1),
+        ],
+    );
+    f.item("actionclip", "Up", 50, &[float_channel(ENABLE, 0.)]);
+    f.item("actionclip", "Down", 51, &[]);
+    f
+}
+
+/// An unkeyed ACTN.CHAN float record: name index, type, no envelope, value.
+fn action_float(index: u32, v: f64) -> ([u8; 4], Vec<u8>) {
+    let mut d = Vec::new();
+    vx(&mut d, index);
+    u16(&mut d, 2);
+    vx(&mut d, 0);
+    f32(&mut d, v);
+    (*b"CHAN", d)
+}
+
+/// An unkeyed ACTN.CHAN string record.
+fn action_text(index: u32, value: &str) -> ([u8; 4], Vec<u8>) {
+    let mut d = Vec::new();
+    vx(&mut d, index);
+    u16(&mut d, 3);
+    vx(&mut d, 0);
+    text(&mut d, value);
+    (*b"CHAN", d)
+}
+
+fn pass_values(c: &lxo::Candidate, name: &str) -> Vec<(String, String)> {
+    let g = &c.scene.render_passes.groups[0];
+    let p = g.passes.iter().find(|p| p.name == name).unwrap();
+    p.values
+        .iter()
+        .map(|(a, v)| (a.text(), v.clone()))
+        .collect()
+}
+
+#[test]
+fn render_pass_groups_come_in_with_channels_passes_and_values() {
+    let mut f = pass_scene();
+    // Down's layer comes before the scene layer (it stands in until then)
+    // and is found by name; Up's by its reference ID. A value on a channel
+    // the group doesn't carry (pos.Y) is not the pass's.
+    f.pass_action(
+        "Down",
+        0,
+        &[owner(10), action_float(POS_X, -1.), action_float(POS_Y, 7.)],
+    );
+    f.action("scene", 3, &[]);
+    f.pass_action(
+        "Up layer",
+        50,
+        &[
+            owner(10),
+            action_float(POS_X, 2.),
+            owner(1),
+            action_text(VISIBLE, "off"),
+        ],
+    );
+    let c = import(&f.bytes()).unwrap();
+    let s = &c.scene;
+    let loc = s.items.iter().find(|i| i.name == "LocA").unwrap().id;
+    let rp = &s.render_passes;
+    assert_eq!(rp.groups.len(), 1);
+    let g = &rp.groups[0];
+    assert_eq!(rp.current, Some(g.id));
+    assert_eq!(g.name, "Looks");
+    let channels: Vec<String> = g.channels.iter().map(|a| a.text()).collect();
+    assert_eq!(channels, [format!("{loc}:pos.X"), format!("{loc}:visible")]);
+    assert_eq!(g.items, [loc]);
+    let names: Vec<&str> = g.passes.iter().map(|p| p.name.as_str()).collect();
+    assert_eq!(names, ["Down", "Up"], "link order");
+    assert!(g.passes[0].render);
+    assert!(!g.passes[1].render, "enable 0: left out of batch renders");
+    assert_eq!(g.active, None, "the scene shows its base values");
+    assert_eq!(
+        pass_values(&c, "Down"),
+        [(format!("{loc}:pos.X"), "-1".to_owned())]
+    );
+    assert_eq!(
+        pass_values(&c, "Up"),
+        [
+            (format!("{loc}:pos.X"), "2".to_owned()),
+            (format!("{loc}:visible"), "No".to_owned())
+        ]
+    );
+    // Ids are new: no item's, below the counter.
+    for id in std::iter::once(g.id).chain(g.passes.iter().map(|p| p.id)) {
+        assert!(s.items.iter().all(|i| i.id != id));
+        assert!(id < s.next_id);
+    }
+    let notes = c.report.notes.join("\n");
+    assert!(
+        notes.contains("1 render pass groups imported with 2 passes"),
+        "{notes}"
+    );
+
+    // Activating a pass puts its values on the scene; none back to base.
+    let mut e = operandi_core::Editor {
+        scene: c.scene.clone(),
+        ..Default::default()
+    };
+    let up = g.passes[1].id;
+    operandi_core::render_passes::activate(&mut e, g.id, Some(up)).unwrap();
+    let x = |e: &operandi_core::Editor| e.scene.item(loc).unwrap().transform.translation.x;
+    let eye = |e: &operandi_core::Editor| {
+        let a = operandi_core::render_passes::ChannelAddr::item(loc, "visible");
+        operandi_core::render_passes::read(&e.scene, &a).unwrap()
+    };
+    assert_eq!((x(&e), eye(&e).as_str()), (2., "No"));
+    operandi_core::render_passes::activate(&mut e, g.id, None).unwrap();
+    assert_eq!((x(&e), eye(&e).as_str()), (1., "Default"));
+}
+
+#[test]
+fn render_pass_groups_other_groups_and_passes_without_layers() {
+    // No pass groups: nothing changes.
+    let c = import(&channel_set_scene().bytes()).unwrap();
+    assert!(c.scene.render_passes.is_default());
+
+    // A channel set and an actor's action clip aren't pass groups; a pass
+    // with no layer comes in empty and is counted.
+    let mut f = pass_scene();
+    group(&mut f, "Set", 31, "chanset", &[member(10, "pos.X", 0)]);
+    group(&mut f, "Actor", 32, "actor", &[link("itemGroups", 52)]);
+    f.item("actionclip", "Pose", 52, &[]);
+    f.pass_action("Pose", 52, &[owner(10), action_float(POS_X, 9.)]);
+    let c = import(&f.bytes()).unwrap();
+    let rp = &c.scene.render_passes;
+    assert_eq!(rp.groups.len(), 1);
+    assert!(rp.groups[0].passes.iter().all(|p| p.values.is_empty()));
+    assert_eq!(
+        c.report
+            .omissions
+            .get("render passes with no stored values (imported empty)"),
+        Some(&2)
+    );
+}
+
+/// A CHNV colour channel (`diffCol` with R, G, B).
+fn colour(base: &str, v: [f64; 3]) -> ([u8; 4], Vec<u8>) {
+    let mut d = Vec::new();
+    text(&mut d, base);
+    u16(&mut d, 2);
+    u16(&mut d, 3);
+    for (c, x) in ["R", "G", "B"].iter().zip(v) {
+        text(&mut d, c);
+        f32(&mut d, x);
+    }
+    (*b"CHNV", d)
+}
+
+#[test]
+fn render_pass_material_values_become_layer_channels() {
+    let mut f = pass_scene();
+    f.item("polyRender", "Render", 7, &[]);
+    f.item(
+        "advancedMaterial",
+        "Paint",
+        8,
+        &[link("parent", 7), colour("diffCol", [0.8, 0.8, 0.8])],
+    );
+    // A black pass: the material's red goes to 0.
+    f.pass_action("Down", 51, &[owner(8), action_float(DIFF_R, 0.)]);
+    let c = import(&f.bytes()).unwrap();
+    let g = &c.scene.render_passes.groups[0];
+    let layer_channels: Vec<_> = g
+        .channels
+        .iter()
+        .filter(|a| matches!(a.target, operandi_core::render_passes::AddrTarget::Layer(_)))
+        .collect();
+    assert!(!layer_channels.is_empty(), "{:?}", g.channels);
+    let down = &g.passes[0];
+    assert_eq!(down.name, "Down");
+    let a = layer_channels[0];
+    let base = operandi_core::render_passes::read(&c.scene, a).unwrap();
+    let stored = down.values.get(a).unwrap();
+    assert_ne!(&base, stored, "{a:?}");
+    // Up stores nothing for the material: it inherits.
+    assert!(g.passes[1].values.is_empty());
+
+    let mut e = operandi_core::Editor {
+        scene: c.scene.clone(),
+        ..Default::default()
+    };
+    operandi_core::render_passes::activate(&mut e, g.id, Some(down.id)).unwrap();
+    assert_eq!(
+        &operandi_core::render_passes::read(&e.scene, a).unwrap(),
+        stored
+    );
 }

@@ -43,7 +43,7 @@ pub(super) enum Value {
     Text(String),
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct RawItem {
     pub(super) id: u32,
     /// Its place among the file's ITEM chunks (channel sets keep file
@@ -143,18 +143,22 @@ pub(super) fn value(r: &mut Reader<'_>, kind: u16, c: &mut Control<'_>) -> Resul
 /// `preset`: the file is a mesh preset (`LXPM`), whose layers may have no
 /// mesh item; each such layer then imports as a mesh of its own.
 pub(super) fn read(chunks: &[Chunk<'_>], c: &mut Control<'_>, preset: bool) -> Result<Candidate> {
-    let (layers, items, extras, mut report) = gather(chunks, c)?;
+    let (layers, items, mut extras, mut report) = gather(chunks, c)?;
     let shaders = if preset {
         None
     } else {
         super::shading_import::build(&items, &mut report, c)?
     };
+    // Render passes are planned while the file's items are at hand (the
+    // scene conversion consumes them) and added once the scene exists.
+    let passes = super::render_pass_import::plan(&items, &mut extras, shaders.as_ref(), c)?;
     let mut candidate = scene(layers, items, extras, report, c, preset)?;
-    if let Some(tree) = shaders {
+    if let Some(shaders) = shaders {
         // The tree was validated separately. Item masks name the same
         // mesh IDs as the scene conversion above.
-        candidate.scene.shader_tree = tree;
+        candidate.scene.shader_tree = shaders.tree;
     }
+    super::render_pass_import::apply(&mut candidate.scene, passes, &mut candidate.report);
     Ok(candidate)
 }
 

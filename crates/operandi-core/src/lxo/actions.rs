@@ -39,8 +39,21 @@ pub struct Actions {
     /// list them before the real scene layer, which then replaces the pass
     /// read in its place.
     pub scene_named: bool,
-    /// Render passes (scene-kind layers not named "scene"), not read yet.
-    pub passes: usize,
+    /// Render passes: scene-kind layers not named "scene", in file order
+    /// (`render_pass_import.rs` reads them). A pass that stood in for the
+    /// scene layer moves here when the real one arrives.
+    pub passes: Vec<PassLayer>,
+    /// The header of the pass now standing in as `scene`, if one is.
+    pub stand_in: Option<(String, u32)>,
+}
+
+/// One render pass's action layer: its name, the reference ID its header
+/// carries and its records.
+#[derive(Clone, Debug, Default)]
+pub struct PassLayer {
+    pub name: String,
+    pub id: u32,
+    pub layer: Layer,
 }
 
 /// Reads one `ACTN` chunk into `actions`; returns how many of its text
@@ -55,22 +68,38 @@ pub(super) fn read(
     let (name, a) = r.text(c)?;
     let (kind, b) = r.text(c)?;
     let mut not_utf8 = usize::from(a || b);
-    let _id = r.u32()?;
+    let id = r.u32()?;
     let layer = match kind.as_str() {
         "setup" => &mut actions.setup,
         // The layer named "scene"; before it shows up, the first scene-kind
-        // layer stands in (files whose scene layer has another name).
+        // layer stands in (files whose scene layer has another name). A
+        // pass that stood in becomes a pass again.
         "scene" if name == "scene" && !actions.scene_named => {
-            actions.scene = Layer::default();
+            let old = std::mem::take(&mut actions.scene);
+            if let Some((name, id)) = actions.stand_in.take() {
+                actions.passes.push(PassLayer {
+                    name,
+                    id,
+                    layer: old,
+                });
+            }
             actions.scene_named = true;
             &mut actions.scene
         }
         "scene" if !actions.scene_named && actions.scene.records.is_empty() => {
-            actions.passes += 1;
+            actions.stand_in = Some((name, id));
             &mut actions.scene
         }
+        "scene" if name != "scene" => {
+            actions.passes.push(PassLayer {
+                name,
+                id,
+                layer: Layer::default(),
+            });
+            let last = actions.passes.len() - 1;
+            &mut actions.passes[last].layer
+        }
         "scene" => {
-            actions.passes += usize::from(name != "scene");
             actions.other += 1;
             return Ok(not_utf8);
         }
