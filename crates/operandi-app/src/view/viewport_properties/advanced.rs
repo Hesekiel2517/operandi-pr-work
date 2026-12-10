@@ -4,6 +4,12 @@ use crate::view::advanced_view::{
     self, Anisotropic, Detail, DisplayOverride, Dither, Lighting, Options, Preset, ShadowResolution,
 };
 
+use advanced_view::{AmbientOcclusion, Occlusion};
+
+const AO: &str = "advanced_ao";
+const AO_BLUR: &str = "advanced_ao_blur";
+const AO_INTENSITY: &str = "advanced_ao_intensity";
+const AO_RADIUS: &str = "advanced_ao_radius";
 const ANISOTROPIC: &str = "advanced_anisotropic";
 const BUMP: &str = "advanced_bump";
 const DETAIL: &str = "advanced_detail";
@@ -12,14 +18,23 @@ const DITHER: &str = "advanced_dither";
 const FILTER: &str = "advanced_shadow_filter";
 const LIGHTING: &str = "advanced_lighting";
 const NORMAL: &str = "advanced_normal";
+const REFLECTIONS: &str = "advanced_rough_reflections";
 const RESOLUTION: &str = "advanced_shadow_resolution";
 const TEXTURES: &str = "advanced_textures";
 
 pub(super) const COMMANDS: &[(&str, &str)] = &[
+    ("operandi.view3d.advancedAmbientOcclusion", AO),
     ("operandi.view3d.advancedAnisotropic", ANISOTROPIC),
+    ("operandi.view3d.advancedAoBlurRadius", AO_BLUR),
+    ("operandi.view3d.advancedAoIntensity", AO_INTENSITY),
+    ("operandi.view3d.advancedAoRadius", AO_RADIUS),
     ("operandi.view3d.advancedBumpMaps", BUMP),
     ("operandi.view3d.advancedDetail", DETAIL),
     ("operandi.view3d.advancedDisplay", DISPLAY),
+    (
+        "operandi.view3d.advancedEnvironmentReflections",
+        REFLECTIONS,
+    ),
     ("operandi.view3d.advancedDither", DITHER),
     ("operandi.view3d.advancedLighting", LIGHTING),
     ("operandi.view3d.advancedNormalMaps", NORMAL),
@@ -34,6 +49,17 @@ pub(super) fn apply(drawing: &mut view_display::Drawing, values: &Values, k: &st
     let opt = &mut drawing.advanced;
     let choice = values.choice(k);
     match k {
+        AO => opt.occlusion.mode = AmbientOcclusion::CHOICES[choice].0,
+        AO_BLUR => opt.occlusion.blur_px = bounded(values, k, Occlusion::MAX_BLUR_PX).round() as u8,
+        AO_INTENSITY => {
+            opt.occlusion.intensity_percent =
+                bounded(values, k, Occlusion::MAX_INTENSITY).round() as u8;
+        }
+        AO_RADIUS => {
+            opt.occlusion.radius_mm = (bounded(values, k, Occlusion::MAX_RADIUS_METRES)
+                * Occlusion::MILLIMETRES_PER_METRE)
+                .round() as u16;
+        }
         ANISOTROPIC => opt.anisotropic = Anisotropic::CHOICES[choice].0,
         BUMP => opt.bump_maps = values.bool(k),
         DETAIL => opt.detail = Detail::CHOICES[choice].0,
@@ -45,6 +71,7 @@ pub(super) fn apply(drawing: &mut view_display::Drawing, values: &Values, k: &st
             opt.lighting = Some(source);
             drawing.scene_lighting = source.scene();
         }
+        REFLECTIONS => opt.rough_reflections = values.bool(k),
         NORMAL => opt.normal_maps = values.bool(k),
         RESOLUTION => opt.shadow_resolution = ShadowResolution::CHOICES[choice].0,
         TEXTURES => opt.textures = values.bool(k),
@@ -55,12 +82,17 @@ pub(super) fn apply(drawing: &mut view_display::Drawing, values: &Values, k: &st
     }
 }
 
+fn bounded(values: &Values, key: &str, max: f64) -> f64 {
+    values.number(key).clamp(0., max)
+}
+
 pub(super) fn values(v: &mut Values, drawing: &view_display::Drawing) {
     let o = drawing.advanced;
     let lighting = o
         .lighting
         .unwrap_or_else(|| Lighting::legacy(drawing.scene_lighting));
     for (key, value) in [
+        (AO, o.occlusion.mode.index()),
         (ANISOTROPIC, o.anisotropic.index()),
         (DETAIL, o.detail.index()),
         (DISPLAY, o.display_override.index()),
@@ -70,10 +102,17 @@ pub(super) fn values(v: &mut Values, drawing: &view_display::Drawing) {
     ] {
         v.set(key, Value::Choice(value));
     }
+    v.set(AO_RADIUS, Value::Number(o.occlusion.radius()));
+    v.set(
+        AO_INTENSITY,
+        Value::Number(f64::from(o.occlusion.intensity_percent)),
+    );
+    v.set(AO_BLUR, Value::Number(f64::from(o.occlusion.blur_px)));
     for (key, value) in [
         (BUMP, o.bump_maps),
         (FILTER, o.shadow_filter),
         (NORMAL, o.normal_maps),
+        (REFLECTIONS, o.rough_reflections),
         (TEXTURES, o.textures),
     ] {
         v.set(key, Value::Bool(value));
@@ -124,6 +163,17 @@ pub(super) fn extend_tabs(tabs: &mut [panel::Tab], show: bool) {
             Lighting::DefaultEnvironment.index(),
             "Which lights contribute to Advanced shading",
         ),
+        Row::check(
+            REFLECTIONS,
+            "Roughness-Aware Reflections",
+            o.rough_reflections,
+        )
+        .tip("Blur environment reflections according to material roughness")
+        .when(When::ChoiceIn(
+            DETAIL,
+            vec![Detail::Basic.index(), Detail::Full.index()],
+        ))
+        .not_channel(),
         Row::check(TEXTURES, "Use Textures", o.textures)
             .tip("Show material textures in this view")
             .not_channel(),
@@ -170,6 +220,45 @@ pub(super) fn extend_tabs(tabs: &mut [panel::Tab], show: bool) {
             "Hide wireframe or hide wireframe and viewport widgets",
         ),
     ]);
+    rows.extend(occlusion_rows(o.occlusion));
+}
+
+fn occlusion_rows(o: Occlusion) -> [Row; 4] {
+    let hybrid = When::ChoiceIn(AO, vec![AmbientOcclusion::Hybrid.index()]);
+    [
+        choice(
+            AO,
+            "Ambient Occlusion",
+            AmbientOcclusion::CHOICES,
+            o.mode.index(),
+            "Darken contacts and creases using the visible geometry",
+        ),
+        Row::number(AO_RADIUS, "AO Radius", Unit::Suffix(" m"), o.radius())
+            .range(0., Occlusion::MAX_RADIUS_METRES)
+            .tip("How far nearby surfaces can darken each other")
+            .when(hybrid.clone())
+            .not_channel(),
+        Row::number(
+            AO_INTENSITY,
+            "AO Intensity",
+            Unit::Percent,
+            f64::from(o.intensity_percent),
+        )
+        .range(0., Occlusion::MAX_INTENSITY)
+        .tip("How dark the occlusion appears")
+        .when(hybrid.clone())
+        .not_channel(),
+        Row::number(
+            AO_BLUR,
+            "AO Blur Radius",
+            Unit::Suffix(" px"),
+            f64::from(o.blur_px),
+        )
+        .range(0., Occlusion::MAX_BLUR_PX)
+        .tip("Smooth occlusion across nearby surfaces")
+        .when(hybrid)
+        .not_channel(),
+    ]
 }
 
 fn choice<T>(
