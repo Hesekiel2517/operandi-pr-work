@@ -270,7 +270,7 @@ impl ViewportGpu {
             self.release_unused_ssao();
             return None;
         }
-        self.ensure_target(view, size);
+        self.ensure_target(view, size, false);
         let target = self.targets.get_mut(&view).unwrap();
         target.drawn = None;
         target.ssao = Some(Scratch::new(&self.state.device, size, self.samples));
