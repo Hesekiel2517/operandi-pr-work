@@ -104,23 +104,24 @@ below the picture. The kit's buttons stay above it.
 
 ## Stack views
 
-Some kits show a stack of layers instead of a picture, such as a
-renderer's compositor. Comps or groups sit as tabs on top. Each row is a
-layer with switches, a name and drop-downs; click a row to choose it,
-click the triangle to show or hide the rows under it, and drag a row
-onto another to put it above or below. Drag a number to change it, or
-click it and type. With a time range, a ruler sits right of the columns:
-click or drag it to set the time. Each layer has a bar for the frames it
-is on: drag its ends to trim it, or its middle to move it. Diamonds mark
-its keys; drag one to move it.
+Some kits show a stack of layers, such as a renderer's compositor. Open
+the content arrow in a view area and choose the kit's stack view.
 
-Right-click a row for its settings and commands. A setting with a
-stopwatch can be animated: click the stopwatch to key the value at the
-current time, and click it again to remove its keys. Right-click the
-space under the rows, or use the menus right of the tabs, to add
-something to the stack. Some entries can be dragged from a kit's other
-view into the stack, such as a render pass from the pass row under a
-render. A line shows where it will go.
+- Click a tab to switch groups. Click a layer to select it, or click its
+  triangle to show or hide its children.
+- Drag a layer above or below another layer to reorder it. Some kits also
+  let you drag entries such as render passes from another view into the
+  stack. The drop line shows where the entry will go.
+- Drag a number to change it, or click it and type a value.
+- Right-click a layer to open its settings and commands. Click a
+  setting's stopwatch to key the value at the current time. Click it
+  again to remove its keys.
+- Right-click the space under the rows or use the menus beside the tabs
+  to add layers.
+
+If the view has a timeline, click or drag the ruler to set the time.
+Drag either end of a layer's bar to trim it, or drag the middle to move
+it. Drag a diamond to move that key.
 
 ## Loom widget proof
 

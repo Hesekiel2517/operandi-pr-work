@@ -13,6 +13,7 @@ use serde_json::Value;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::SystemTime;
 
 /// The stack file (format 1).
@@ -148,7 +149,6 @@ pub(crate) struct KitDrag {
 pub(crate) struct Time {
     pub start: f64,
     pub end: f64,
-    pub now: f64,
 }
 
 /// Reads a stack file; None while it is missing or doesn't read.
@@ -218,6 +218,19 @@ impl TimeMap {
     pub(crate) fn frame(&self, x: f32) -> f64 {
         let span = (self.end - self.start).max(1e-6);
         (self.start + f64::from((x - self.left) / self.width.max(1.)) * span).round()
+    }
+
+    fn ruler_ticks(&self) -> impl Iterator<Item = f64> {
+        // Leave room for each frame label even when the range is very long.
+        const TICK_SPACING: f32 = 40.;
+        const STEPS: [f64; 9] = [1., 5., 10., 25., 50., 100., 250., 500., 1000.];
+        let intervals = (self.width / TICK_SPACING).floor().max(1.) as usize;
+        let minimum = ((self.end - self.start) / intervals as f64).ceil().max(1.);
+        let step = STEPS.into_iter().find(|&s| s >= minimum).unwrap_or(minimum);
+        let first = (self.start / step).ceil() * step;
+        (0..=intervals)
+            .map(move |i| first + i as f64 * step)
+            .take_while(move |&f| f <= self.end)
     }
 }
 
@@ -345,12 +358,11 @@ struct StackState {
 }
 
 thread_local! {
-    static STATES: RefCell<HashMap<u32, StackState>> = RefCell::default();
-    static FILES: RefCell<HashMap<PathBuf, (SystemTime, Option<Stack>)>> = RefCell::default();
+    static FILES: RefCell<HashMap<PathBuf, (SystemTime, Option<Arc<Stack>>)>> = RefCell::default();
 }
 
 /// The stack file, read again when it changed.
-fn load(path: &Path) -> Option<Stack> {
+fn load(path: &Path) -> Option<Arc<Stack>> {
     let modified = std::fs::metadata(path).and_then(|m| m.modified()).ok()?;
     FILES.with(|f| {
         let mut f = f.borrow_mut();
@@ -359,7 +371,10 @@ fn load(path: &Path) -> Option<Stack> {
         {
             return s.clone();
         }
-        let stack = std::fs::read_to_string(path).ok().and_then(|t| parse(&t));
+        let stack = std::fs::read_to_string(path)
+            .ok()
+            .and_then(|t| parse(&t))
+            .map(Arc::new);
         f.insert(path.to_owned(), (modified, stack.clone()));
         stack
     })
@@ -416,13 +431,14 @@ impl Operandi {
         area: egui::Rect,
         run: &mut Vec<String>,
     ) {
+        ui.ctx().request_repaint_after(super::kit_ui::IMAGE_CHECK);
         let path = view
             .decl
             .stack
             .as_deref()
             .and_then(operandi_core::kit_manifest::expand_folder);
         let stack = path.as_deref().and_then(load);
-        let Some(mut stack) = stack else {
+        let Some(stack) = stack else {
             ui.painter_at(area).text(
                 area.center(),
                 egui::Align2::CENTER_CENTER,
@@ -432,34 +448,40 @@ impl Operandi {
             );
             return;
         };
-        // The time line follows Operandi's own time, not the file's (which
-        // only changes when the kit writes it again).
+        // The timeline follows Operandi's own time, which can change
+        // between writes to the stack file.
         let rate = self.editor.scene.time.rate;
         let now = animation::frames(rate, self.editor.scene.time.current);
-        if let Some(t) = stack.time.as_mut() {
-            t.now = now;
-        }
-        let command = own_command(view, &stack).map(str::to_owned);
-        let mut state = STATES.with(|s| s.borrow().get(&key).cloned().unwrap_or_default());
+        let command = own_command(view, &stack);
+        let mut actions = Vec::new();
+        let state_id = ui.id().with(("kit-stack", key, view.id()));
+        let mut state = ui
+            .ctx()
+            .data_mut(|data| data.get_temp(state_id))
+            .unwrap_or_default();
         let mut child = ui.new_child(
             egui::UiBuilder::new()
                 .max_rect(area.shrink2(egui::vec2(6., 2.)))
                 .layout(egui::Layout::top_down(egui::Align::Min)),
         );
         child.shrink_clip_rect(area);
-        let cmd = command.as_deref().unwrap_or("");
-        stack_tabs(&mut child, &stack, cmd, run);
+        let cmd = command.unwrap_or("");
+        stack_tabs(&mut child, &stack, cmd, &mut actions);
         let table_w: f32 = stack.columns.iter().map(column_width).sum::<f32>() + INDENT * 2.;
-        let map = stack.time.map(|t| TimeMap {
-            left: child.max_rect().left() + table_w + 8.,
-            width: (child.max_rect().width() - table_w - 12.).max(TRACK_MIN),
-            start: t.start,
-            end: t.end,
-        });
+        let map = stack
+            .time
+            .filter(|t| t.start <= t.end && (t.end - t.start).is_finite())
+            .map(|t| TimeMap {
+                left: child.max_rect().left() + table_w + 8.,
+                width: (child.max_rect().width() - table_w - 12.).max(TRACK_MIN),
+                start: t.start,
+                end: t.end,
+            });
         let mut scrub = None;
         stack_header(&mut child, &stack, map, &mut scrub);
         if let Some((frame, done)) = scrub {
-            // live while dragging, one recorded step when let go
+            // Preview the time while dragging, then record the time command
+            // on release, as in the main Timeline (TK-05).
             let _ = self
                 .editor
                 .set_current_time(animation::at_frames(rate, frame), false);
@@ -476,14 +498,21 @@ impl Operandi {
                     ui.label(stack.empty.as_deref().unwrap_or("Nothing here yet"));
                 }
                 for row in visible(&stack.rows) {
-                    stack_row(ui, &view.kit, &stack, row, map, cmd, &mut state, run);
+                    stack_row(
+                        ui,
+                        &view.kit,
+                        &stack,
+                        row,
+                        map,
+                        cmd,
+                        &mut state,
+                        &mut actions,
+                    );
                 }
-                stack_space(ui, &view.kit, &stack, cmd, run);
+                stack_space(ui, &view.kit, &stack, cmd, &mut actions);
             });
-        if let Some(t) = stack.time
-            && let Some(m) = map
-        {
-            let x = m.x(t.now);
+        if let Some(m) = map {
+            let x = m.x(now);
             let bottom = child.max_rect().bottom();
             child.painter().line_segment(
                 [egui::pos2(x, rows_top - ROW_HEIGHT), egui::pos2(x, bottom)],
@@ -494,10 +523,10 @@ impl Operandi {
             // a drop over no row, or a drag that ended: nothing is held
             state.drag = None;
         }
-        if command.is_none() {
-            run.retain(|l| l.starts_with("operandi.time.set "));
+        if command.is_some() {
+            run.extend(actions);
         }
-        STATES.with(|s| s.borrow_mut().insert(key, state));
+        ui.ctx().data_mut(|data| data.insert_temp(state_id, state));
     }
 }
 
@@ -557,13 +586,7 @@ fn stack_header(
         egui::Sense::click_and_drag(),
     );
     painter.rect_filled(ruler, 2., theme::field());
-    let span = (m.end - m.start).max(1.);
-    let step = [1., 5., 10., 25., 50., 100., 250., 500., 1000.]
-        .into_iter()
-        .find(|s| m.width / (span / s) as f32 >= 40.)
-        .unwrap_or(1000.);
-    let mut f = (m.start / step).ceil() * step;
-    while f <= m.end {
+    for f in m.ruler_ticks() {
         let fx = m.x(f);
         painter.line_segment(
             [
@@ -579,7 +602,6 @@ fn stack_header(
             egui::FontId::proportional(SMALL_TEXT),
             theme::weak_text(),
         );
-        f += step;
     }
     if let Some(p) = response.interact_pointer_pos()
         && (response.clicked() || response.dragged() || response.drag_stopped())
@@ -649,13 +671,11 @@ fn stack_row(
     row_select_and_move(ui, row, rect, &response, cmd, state, run);
     row_drop(ui, kit, &stack.no_drop, row, rect, &response, cmd, run);
     if !row.menu.is_empty() {
-        response.context_menu(|ui| {
-            if !row.selected {
-                // a right-click also chooses the row, as in a list
-                run.push(line(cmd, "select", &row.id, &[]));
-            }
-            menu_entries(ui, &row.menu, &row.id, cmd, run);
-        });
+        // Right-click selects the row once, as in other lists (UIC-30).
+        if response.secondary_clicked() && !row.selected {
+            run.push(line(cmd, "select", &row.id, &[]));
+        }
+        response.context_menu(|ui| menu_entries(ui, &row.menu, &row.id, cmd, run));
     }
     if let Some(m) = map {
         stack_track(ui, row, rect, m, cmd, state, run);
@@ -1126,7 +1146,7 @@ mod tests {
         assert_eq!(stack.columns[2].kind, ColumnKind::Choice);
         let shown: Vec<&str> = visible(&stack.rows).iter().map(|r| r.id.as_str()).collect();
         assert_eq!(shown, ["c1l2", "c1l1", "c1l1m1"]);
-        assert_eq!(stack.time.map(|t| t.now), Some(24.));
+        assert_eq!(stack.time.map(|t| (t.start, t.end)), Some((0., 100.)));
         assert!(parse("not json").is_none());
     }
 
@@ -1141,6 +1161,29 @@ mod tests {
         assert_eq!(own_command(&view(), &stack), None);
         stack.command = "octane_bridgeX.compStack".into();
         assert_eq!(own_command(&view(), &stack), None);
+    }
+
+    #[test]
+    fn an_unowned_stack_does_not_discard_view_toolbar_commands() {
+        let mut app = Operandi::empty();
+        let file_name = format!("operandi-stack-view-{}.json", std::process::id());
+        let path = std::env::temp_dir().join(&file_name);
+        std::fs::write(&path, FILE.replace("octane_bridge.compStack", "file.close")).unwrap();
+        let mut view = view();
+        view.decl.stack = Some(format!("{{temp}}/{file_name}"));
+        let mut lines = vec!["octane_bridge.toolbar".to_owned()];
+        let ctx = egui::Context::default();
+        let mut drew = false;
+        let _ = ctx.run(egui::RawInput::default(), |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                let area = ui.available_rect_before_wrap();
+                app.kit_stack(ui, 1, &view, area, &mut lines);
+                drew = true;
+            });
+        });
+        std::fs::remove_file(path).unwrap();
+        assert!(drew);
+        assert_eq!(lines, ["octane_bridge.toolbar"]);
     }
 
     #[test]
@@ -1189,6 +1232,20 @@ mod tests {
         assert_eq!(
             drop_line("k.c", &drag, None),
             "k.c action:drop id:{} value:{Light ID 2}"
+        );
+    }
+
+    #[test]
+    fn ruler_tick_count_depends_on_width_even_over_large_ranges() {
+        let map = TimeMap {
+            left: 0.,
+            width: 200.,
+            start: 0.,
+            end: 1e12,
+        };
+        assert_eq!(
+            map.ruler_ticks().collect::<Vec<_>>(),
+            [0., 2e11, 4e11, 6e11, 8e11, 1e12]
         );
     }
 

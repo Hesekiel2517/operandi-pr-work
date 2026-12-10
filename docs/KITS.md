@@ -467,10 +467,10 @@ path = "{cache}/OctaneRender/qkLiveBridge/out/frame.png"   # inside [permissions
   `rows`, top first (`id`, `depth`, `cells` by column key, a choice cell
   may be `{"value", "choices"}`, `open` when it has rows under it,
   `selected`, `dim`, `note`, `fixed`). With `time` (`start`, `end`,
-  `now`, frames) a timeline sits right of the columns: a ruler that sets
-  the scene's time, and per row its `bar` (first and last frame) and
+  in frames) a timeline sits right of the columns. Its ruler sets
+  the scene's time, and each row shows its `bar` (first and last frame) and
   `keys`. Operandi keeps nothing: every change runs the file's `command`
-  (only one of the kit's own) with `action:tab|select|open|set|move|range|key`,
+  (only one of the kit's own) with `action:tab|select|open|set|move|range|key|animate|drop`,
   `id:{row}` and the values (`key value`, `to place`, `start end`,
   `from to`); the kit changes its data and writes the file again, and
   the view reads it whenever it changes. The view's buttons stay in the
