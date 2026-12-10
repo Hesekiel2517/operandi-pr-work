@@ -18,3 +18,10 @@ separate **Transparency Overrides** controls.
 | **Material Transparency** | In Full materials, **Off** draws transparent materials as solid. **Fast** uses the standard object sort and is the default. **Correct** sorts overlapping transparent surfaces at each pixel. |
 | **Peeling Depth**, **Peeling Layers** | In Correct, **Full** sorts every visible depth. **Shallow** keeps the chosen number of layers nearest the camera. |
 | **Cull Transparent Back Faces** | Hide back-facing polygons of transparent materials in Fast and Correct. Both sides are visible by default. |
+
+The same two panes cross in both pictures. In Correct, the amber pane is in
+front on the left and the blue pane is in front on the right.
+
+| Fast | Correct |
+| --- | --- |
+| ![The blue pane draws across the crossing](../images/viewport-transparency-fast.png) | ![Amber is visible in front on the left and blue on the right](../images/viewport-transparency-correct.png) |
