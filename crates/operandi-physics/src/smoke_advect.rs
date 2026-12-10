@@ -32,6 +32,15 @@ impl Dims {
         i + self.n[0] * (j + self.n[1] * k)
     }
 
+    /// The voxel's place along x, y and z: the inverse of [`Dims::cell`].
+    pub fn ijk(&self, c: usize) -> [usize; 3] {
+        [
+            c % self.n[0],
+            (c / self.n[0]) % self.n[1],
+            c / (self.n[0] * self.n[1]),
+        ]
+    }
+
     /// The nodes of the faces across `axis`: one more along that axis.
     pub fn face_size(&self, axis: usize) -> [usize; 3] {
         let mut size = self.n;
@@ -79,7 +88,7 @@ struct Stencil {
 
 impl Stencil {
     /// `g` in voxels from the grid's corner; clamped to the field.
-    #[inline]
+    #[inline(always)]
     fn new(f: &Field, g: [f32; 3]) -> Stencil {
         let stride = [1, f.size[0], f.size[0] * f.size[1]];
         let mut base = 0;
@@ -87,7 +96,9 @@ impl Stencil {
         let mut frac = [0f32; 3];
         for a in 0..3 {
             let top = f.size[a] - 1;
-            let x = (g[a] - f.offset[a]).clamp(0.0, top as f32);
+            // max/min rather than clamp: no range assert in the hot
+            // loop (and a NaN lands on node 0).
+            let x = (g[a] - f.offset[a]).max(0.0).min(top as f32);
             let i0 = (x as usize).min(top.saturating_sub(1));
             base += i0 * stride[a];
             step[a] = if top > 0 { stride[a] } else { 0 };
@@ -97,23 +108,24 @@ impl Stencil {
     }
 
     /// The eight values, x fastest.
-    #[inline]
+    #[inline(always)]
     fn corners(&self, data: &[f32]) -> [f32; 8] {
         let [sx, sy, sz] = self.step;
-        let b = self.base;
+        // One bounds check for the whole stencil.
+        let d = &data[self.base..=self.base + sx + sy + sz];
         [
-            data[b],
-            data[b + sx],
-            data[b + sy],
-            data[b + sx + sy],
-            data[b + sz],
-            data[b + sx + sz],
-            data[b + sy + sz],
-            data[b + sx + sy + sz],
+            d[0],
+            d[sx],
+            d[sy],
+            d[sx + sy],
+            d[sz],
+            d[sx + sz],
+            d[sy + sz],
+            d[sx + sy + sz],
         ]
     }
 
-    #[inline]
+    #[inline(always)]
     fn blend(&self, c: &[f32; 8]) -> f32 {
         let [fx, fy, fz] = self.frac;
         let x = |a: f32, b: f32| a + (b - a) * fx;
@@ -126,7 +138,7 @@ impl Stencil {
 
 /// A trilinear sample of a field at `g` (in voxels from the grid's
 /// corner), clamped to the grid.
-#[inline]
+#[inline(always)]
 pub(crate) fn sample(f: &Field, g: [f32; 3]) -> f32 {
     let st = Stencil::new(f, g);
     st.blend(&st.corners(f.data))
@@ -151,28 +163,42 @@ pub(crate) struct Velocity<'a> {
 }
 
 impl Velocity<'_> {
-    /// Voxels per second at `g` (voxels from the grid's corner).
+    /// Voxels per second at `g` (voxels from the grid's corner). Written
+    /// out per axis: `[0, 1, 2].map(..)` doesn't inline here and was most
+    /// of the cost of advection.
+    #[inline(always)]
     fn at(&self, g: [f32; 3]) -> [f32; 3] {
-        let d = &self.d;
-        let data = [self.u, self.v, self.w];
-        let per_voxel = 1.0 / d.dx;
-        [0, 1, 2].map(|a| {
-            let field = Field {
-                data: data[a],
-                size: d.face_size(a),
-                offset: Dims::node_offset(Some(a)),
-            };
-            sample(&field, g) * per_voxel
-        })
+        let per_voxel = 1.0 / self.d.dx;
+        [
+            self.component(0, self.u, g) * per_voxel,
+            self.component(1, self.v, g) * per_voxel,
+            self.component(2, self.w, g) * per_voxel,
+        ]
+    }
+
+    /// The face field across `axis` sampled at `g`, in m/s.
+    #[inline(always)]
+    fn component(&self, axis: usize, data: &[f32], g: [f32; 3]) -> f32 {
+        let field = Field {
+            data,
+            size: self.d.face_size(axis),
+            offset: Dims::node_offset(Some(axis)),
+        };
+        sample(&field, g)
     }
 
     /// Where the air at `g` came from `dt` seconds ago (a negative `dt`:
-    /// where it goes), by a midpoint step; in voxels.
-    fn trace(&self, g: [f32; 3], dt: f32) -> [f32; 3] {
-        let v0 = self.at(g);
-        let mid = [0, 1, 2].map(|a| g[a] - 0.5 * dt * v0[a]);
+    /// where it goes), by a midpoint step from `v0`, the velocity at `g`;
+    /// in voxels.
+    #[inline(always)]
+    fn trace_from(&self, g: [f32; 3], v0: [f32; 3], dt: f32) -> [f32; 3] {
+        let mid = [
+            g[0] - 0.5 * dt * v0[0],
+            g[1] - 0.5 * dt * v0[1],
+            g[2] - 0.5 * dt * v0[2],
+        ];
         let v1 = self.at(mid);
-        [0, 1, 2].map(|a| g[a] - dt * v1[a])
+        [g[0] - dt * v1[0], g[1] - dt * v1[1], g[2] - dt * v1[2]]
     }
 }
 
@@ -209,15 +235,51 @@ pub(crate) fn par_map<T: Send>(count: usize, f: impl Fn(usize) -> T + Sync) -> V
     })
 }
 
+/// The grid's open sides (−x, +x, −y, +y, −z, +z), past which lies clean,
+/// still air: a value traced back from beyond one is 0, not the edge
+/// voxel's. Clamping there let air drawn in through an open side carry
+/// the edge's smoke and heat in with it, so a plume that reached a side
+/// fed itself and filled the domain (#977).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct Ambient {
+    pub open: [bool; 6],
+}
+
+impl Ambient {
+    /// None closed: past every side is clean air.
+    pub fn open(closed: [bool; 6]) -> Ambient {
+        Ambient {
+            open: closed.map(|c| !c),
+        }
+    }
+
+    /// The sides as bits (bit `s` for side `s`), for the graphics card.
+    pub fn bits(&self) -> u32 {
+        (0..6).filter(|&s| self.open[s]).map(|s| 1 << s).sum()
+    }
+
+    /// Whether `g` (in voxels from the grid's corner) lies past an open
+    /// side of a grid of `n` voxels.
+    #[inline(always)]
+    fn outside(&self, n: [usize; 3], g: [f32; 3]) -> bool {
+        (0..3).any(|a| {
+            (self.open[2 * a] && g[a] < 0.0) || (self.open[2 * a + 1] && g[a] > n[a] as f32)
+        })
+    }
+}
+
 /// Moves fields that share their nodes (all cell-centred, or all on the
 /// faces of one axis) with the air for `dt` seconds, MacCormack-corrected
-/// and clamped. `size` and `offset` say where the nodes are.
+/// and clamped. `size` and `offset` say where the nodes are; `ambient`,
+/// for cell-centred amounts (smoke, heat, fuel), which sides clean air
+/// comes in through (velocity just carries on past every side).
 pub(crate) fn advect(
     fields: &[&[f32]],
     size: [usize; 3],
     offset: [f32; 3],
     vel: &Velocity,
     dt: f32,
+    ambient: Option<Ambient>,
 ) -> Vec<Vec<f32>> {
     let count = size[0] * size[1] * size[2];
     let node = |n: usize| {
@@ -234,14 +296,22 @@ pub(crate) fn advect(
     };
     let traces = par_map(count, |n| {
         let g = node(n);
-        (vel.trace(g, dt), vel.trace(g, -dt))
+        // Both ways start from the same velocity at the node.
+        let v0 = vel.at(g);
+        (vel.trace_from(g, v0, dt), vel.trace_from(g, v0, -dt))
     });
     fields
         .iter()
         .map(|&data| {
             let field = Field { data, size, offset };
             // Forward: the plain semi-Lagrangian step, with the range it read.
-            let forward = par_map(count, |n| sample_range(&field, traces[n].0));
+            let forward = par_map(count, |n| {
+                let back = traces[n].0;
+                match ambient {
+                    Some(a) if a.outside(vel.d.n, back) => (0.0, 0.0, 0.0),
+                    _ => sample_range(&field, back),
+                }
+            });
             let values: Vec<f32> = forward.iter().map(|f| f.0).collect();
             // Back again, and half the round trip's error added on.
             let there = Field {

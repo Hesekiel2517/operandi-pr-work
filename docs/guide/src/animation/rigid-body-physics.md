@@ -70,11 +70,11 @@ The Dynamics Solver tab has three parts, by what each setting reaches. A part is
 | **Iterations** | Contact passes per step. Raise it when tall stacks wobble. |
 | **Substeps** | Steps per frame for rigid bodies and particles. Raise it for fast or small bodies that pass through each other. |
 
-**Particles**: greyed without particles.
+**Particles and Smoke**: greyed without particles or a smoke domain.
 
 | Row | What it does |
 |---|---|
-| **Compute** | Where particles are worked out. **CPU**, the default, gives the same result on every machine. **Graphics Card** is much faster for many particles and lands within a millimetre or so of the CPU's result, the same every time on the same machine. A particle system that a force pushes, or that hits a body with a Convex Hull or Mesh shape, stays on the CPU; everything else always does. Without a graphics card that can compute, it all runs on the CPU. Switching makes the cache out of date. |
+| **Compute** | Where particles and smoke are worked out. **CPU**, the default, gives the same result on every machine. **Graphics Card** is much faster for many particles and lands within a millimetre or so of the CPU's result, the same every time on the same machine. A particle system that a force pushes, or that hits a body with a Convex Hull or Mesh shape, stays on the CPU. For smoke, the card moves smoke and air and solves air pressure. Sources, burning and forces stay on the CPU. Without a graphics card that can compute, it all runs on the CPU. Switching makes the cache out of date. |
 
 Cloth, smoke, liquid, sand, snow, soil and slurry set their steps and quality on their own items' tabs. When the solver has any of them, a line under the parts names them.
 

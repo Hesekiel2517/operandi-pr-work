@@ -5,6 +5,23 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
+- Smoke and fire simulate much faster: the solver now works only in a box
+  around the smoke that grows as it spreads, the air's pressure is solved
+  with multigrid, and every step uses all cores. A small fire in a big
+  domain went from 26.6 s to 0.95 s a frame in our test; smoke filling
+  its whole domain is about twice as fast. Results look the same but
+  are not bit for bit the old ones; a cache already made keeps its
+  frames until you simulate again.
+- Smoke and fire no longer flicker during playback: the viewport places
+  its ray samples at fixed distances from the camera instead of from the
+  edge of the smoke's box, which changes every frame, and a simulated
+  domain colours its fire by one heat range across its frames instead of
+  each frame's own. The grain is finer and more even, and sources fade in
+  over one voxel at their edge, so there is no hard white rim around a
+  fire source any more. Volumes no longer show the seams and blocky
+  edges of the 8-voxel blocks they are drawn from, and air a simulation
+  draws in through an open side of its domain comes in clean instead of
+  carrying in the smoke at that side (#977).
 - Dynamics Solver tab: its settings are split into Solver (what every
   simulation reads), Rigid Bodies (Method, Iterations, Substeps) and
   Particles (Compute). A part is greyed while the solver has nothing it

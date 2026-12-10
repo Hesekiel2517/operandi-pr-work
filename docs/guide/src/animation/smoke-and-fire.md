@@ -64,7 +64,8 @@ While you play or scrub, each simulated frame is written into a temporary folder
 
 ## Good to know
 
-- Smoke runs on the CPU and gives the same result every time.
+- Smoke runs on every core of the CPU and gives the same result every time. With **Compute** set to **Graphics Card** on the Dynamics Solver, the smoke's motion and the air's pressure are worked out on the graphics card; the result then lands very close to the CPU's, and is the same every time on the same machine.
+- The solver works only in a box around the smoke and the sources that are on, and the box grows as the smoke spreads. A big domain with a small fire costs about the time and memory the fire needs, so you can give the plume room. Outside that box the air stands still.
 - Smoke doesn't push rigid bodies, and particles and cloth don't feel the air yet.
 - Final renders in Cycles don't include the smoke yet. Export the VDB sequence and render it in another program for now.
 - Names, defaults and ranges are Operandi's own and may still change.

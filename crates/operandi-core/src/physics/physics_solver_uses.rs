@@ -1,7 +1,7 @@
 //! Which kinds of simulation a Dynamics Solver drives, so the solver's
 //! tab can say which of its settings apply (Leo, 2026-12-09): Method and
 //! Iterations reach only rigid bodies, Substeps rigid bodies and
-//! particles, Compute only particles. Cloth, smoke, FLIP liquid and MPM
+//! particles, Compute particles and smoke. Cloth, smoke, FLIP liquid and MPM
 //! material keep their own step settings on their own items.
 use crate::Scene;
 use crate::physics_continua::ContinuumKind;

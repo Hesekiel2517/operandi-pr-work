@@ -423,8 +423,8 @@ impl Operandi {
         crate::form::rows::section(ui, "Rigid Bodies", false, |ui| {
             rigid_solver_rows(ui, &mut next, uses);
         });
-        crate::form::rows::section(ui, "Particles", false, |ui| {
-            particle_solver_rows(ui, &mut next, uses);
+        crate::form::rows::section(ui, "Particles and Smoke", false, |ui| {
+            compute_solver_rows(ui, &mut next, uses);
         });
         if uses.has_own_steps() {
             ui.label(own_steps_note(uses))
@@ -717,7 +717,7 @@ fn solver_rows(ui: &mut Ui, next: &mut DynamicsSolver, (start, end): (i64, i64))
 
 const NO_RIGID: &str = "This solver has no Dynamic bodies";
 const NO_STEPPED: &str = "This solver has no Dynamic bodies or particles";
-const NO_PARTICLES: &str = "This solver has no particles";
+const NO_GPU_SIMULATION: &str = "This solver has no particles or smoke";
 
 /// Method, Iterations and Substeps: the rigid-body solver's own, greyed
 /// while the solver has nothing they reach (UIC-92).
@@ -767,32 +767,34 @@ fn rigid_solver_rows(
     });
 }
 
-/// Compute: where particles run.
-fn particle_solver_rows(
+/// Compute: where particles and smoke run.
+fn compute_solver_rows(
     ui: &mut Ui,
     next: &mut DynamicsSolver,
     uses: operandi_core::physics_items::SolverUses,
 ) {
-    ui.gated_ui((!uses.particles).then_some(NO_PARTICLES), |ui| {
-        let computes: Vec<(SolverCompute, &str)> = SolverCompute::ALL
-            .into_iter()
-            .map(|c| (c, c.label()))
-            .collect();
-        crate::option_row::choice(
-            ui,
-            "physics-solver-compute",
-            "Compute",
-            &mut next.compute,
-            &computes,
-        )
-        .response
-        .on_hover_text(
-            "Particles only: the graphics card is faster for many particles and stays within \
-             a small tolerance of the CPU; a system a force reaches, or that hits a hull or \
-             mesh collider, stays on the CPU. Everything else runs on the CPU. Substeps under \
-             Rigid Bodies count for particles too",
-        );
-    });
+    ui.gated_ui(
+        (!uses.particles && !uses.smoke).then_some(NO_GPU_SIMULATION),
+        |ui| {
+            let computes: Vec<(SolverCompute, &str)> = SolverCompute::ALL
+                .into_iter()
+                .map(|c| (c, c.label()))
+                .collect();
+            crate::option_row::choice(
+                ui,
+                "physics-solver-compute",
+                "Compute",
+                &mut next.compute,
+                &computes,
+            )
+            .response
+            .on_hover_text(
+                "The graphics card moves particles and smoke and solves air pressure. \
+             Particles affected by forces or hull and mesh colliders stay on the CPU. \
+             Smoke sources, burning and forces stay on the CPU.",
+            );
+        },
+    );
 }
 
 /// The line naming the members whose step settings live on their items.

@@ -59,17 +59,38 @@ shape and kind enums are `#[non_exhaustive]`), and as new chunk kinds in
 left unset doesn't change `setup_hash()`.
 
 Stage 9, smoke and fire (`src/smoke_world.rs`, `smoke_advect.rs`,
-`smoke_pressure.rs`): a MAC grid stepped after the cloth, after Stam 1999
-and Fedkiw, Stam and Jensen 2001. MacCormack advection (Selle et al.
-2008, clamped), buoyancy, vorticity confinement, the setup's forces on
-each voxel's air, voxels inside bodies solid with the body's velocity,
-and a pressure projection by conjugate gradients with an MIC(0)
-preconditioner. One thread, fixed order: reruns and resumes are bit for
-bit the same. The `.opsim` file keeps the frames' voxels in a `SMOK`
-chunk; the dense state is appended to each solver checkpoint.
-Not there yet: a sparse or adaptive grid, the graphics card, multigrid,
-upres or turbulence detail, smoke pushing bodies or particles, a moving
-domain, and writing VDB (core's job).
+`smoke_pressure.rs`, `smoke_multigrid.rs`, `smoke_window.rs`): a MAC grid
+stepped after the cloth, after Stam 1999 and Fedkiw, Stam and Jensen
+2001. MacCormack advection (Selle et al. 2008, clamped), buoyancy,
+vorticity confinement, the setup's forces on each voxel's air, voxels
+inside bodies solid with the body's velocity, and a pressure projection
+by conjugate gradients preconditioned with a multigrid V-cycle (McAdams,
+Sifakis and Teran 2010; aggregation coarsening, red-black Gauss-Seidel,
+f32). With `SmokeDesc::advection` set to `Reflection`, a step is
+advection-reflection (Zehnder, Narain and Thomaszewski 2018): half a step
+of advection and forces, a projection, the velocity reflected about the
+projected one, the other half and a second projection. It costs a second
+pressure solve and keeps far more of the swirl (a closed-box swirl keeps
+0.99 of its energy over a second, against 0.85). Each step works only in a box around the busy voxels and the
+sources that are on, grown by a margin (`smoke_window.rs`); outside it the
+air is still and empty, and the box's inner walls are open. Only the box
+is stored, so memory too follows the plume (`OPSMOKE2` checkpoints). Advection,
+forces and the pressure solve run on every core in fixed blocks, so
+reruns, resumes and thread counts give the same bits. The `.opsim` file
+keeps the frames' voxels in a `SMOK` chunk; the dense state is appended
+to each solver checkpoint.
+Per frame on `smoke_tests::smoke_big_domain_probe` (a small fire in a
+2 × 3 × 2 m domain, 48 frames, 4-core cloud machine): 32 voxels a metre
+(393k voxels) 2.0 s before 2026-12-09, now 0.34 s. On
+`smoke_speed_probe` (smoke filling a 1 m box, 64³) 1.6 s, now 0.67 s.
+With the `gpu` feature and Compute = GPU, advection (`smoke_gpu.rs`) and
+the multigrid-preconditioned pressure solve (`smoke_gpu_pressure.rs`) run
+on the graphics card in f32; sources, burning, forces and the boundary
+setup stay on the CPU, and the fields go up and down each step.
+Not there yet: tiles only where smoke is inside the box (OpenVDB-style
+sparse grids), keeping the fields on the card between steps, upres or turbulence detail, smoke
+pushing bodies or particles, a moving domain, and writing VDB (core's
+job).
 
 Stage 10, FLIP liquid (`src/flip_world.rs`, `flip_grid.rs`,
 `flip_seed.rs`): incompressible liquid on particles and the smoke's MAC
@@ -77,7 +98,7 @@ grid, stepped after the smoke, after Zhu and Bridson 2005 and Bridson's
 "Fluid Simulation for Computer Graphics". Per step: emit, mark voxels
 inside bodies solid (with their velocity), particles to grid (trilinear
 on the faces), liquid voxels are those holding a particle, gravity and
-the setup's forces, the smoke's MIC(0) pressure solve over the liquid
+the setup's forces, the smoke's multigrid pressure solve over the liquid
 voxels only with zero pressure in the air (the free surface), velocity
 extended into the air layer by layer, grid to particles (FLIP change
 blended with PIC), midpoint (RK2) advection, particles pushed out of
@@ -91,7 +112,7 @@ Not there yet: surfacing (a mesh or SDF from the particles; core's job
 or a later stage), ghost-fluid free surface and fractional (cut-cell)
 solid boundaries, density correction or reseeding, spray, foam and
 bubbles, viscosity, surface tension, liquid pushing bodies (two-way),
-a narrow band or sparse grid, the graphics card, and multigrid.
+a narrow band or sparse grid, and the graphics card.
 
 ## Calls
 

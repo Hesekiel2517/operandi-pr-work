@@ -252,12 +252,12 @@ impl VolumeCache {
         })
     }
 
-    /// The hot range fire is coloured by: a sequence's range over every
-    /// frame read so far, else `None` (the frame's own).
+    /// The hot range fire is coloured by: a numbered file's range over
+    /// every frame of its sequence read so far, else `None` (the frame's
+    /// own). Numbered covers a simulated domain too, which shows one
+    /// written `smoke.NNNN.vdb` at a time: a range of its own per frame
+    /// made the fire's colour jump between frames (#977).
     pub fn hot_range(&self, volume: &Volume) -> Option<[f32; 2]> {
-        if !volume.plays_sequence() {
-            return None;
-        }
         let name = SequenceName::split(&volume.file)?;
         self.hot.get(&name.key()).copied()
     }
