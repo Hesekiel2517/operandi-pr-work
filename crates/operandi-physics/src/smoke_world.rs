@@ -35,7 +35,7 @@ use crate::rapier_solver::{rapier_pose, shared_shape};
 use crate::results::FrameState;
 use crate::setup::{BodyId, IDENTITY_QUAT, Pose, SimSetup};
 use crate::shape_cache::ShapeCache;
-use crate::smoke::{MAX_SUBSTEPS, SmokeDesc, SmokeFrame, SmokeShape, SmokeSource};
+use crate::smoke::{MAX_SUBSTEPS, SmokeAdvection, SmokeDesc, SmokeFrame, SmokeShape, SmokeSource};
 use crate::smoke_advect::{Ambient, Dims, Velocity, advect, par_map};
 use crate::smoke_pressure::{Boundary, for_each_face, project};
 use crate::smoke_window::{MARGIN, Window, busy_range, resize, union};
@@ -139,6 +139,32 @@ struct Moment<'a> {
     frame: i32,
     t: f32,
     h: f32,
+}
+
+/// What one step on one box works with.
+struct StepBox<'a> {
+    run: &'a SmokeRun,
+    /// The box's grid.
+    d: &'a Dims,
+    closed: [bool; 6],
+    solids: &'a Solids,
+    at: &'a Moment<'a>,
+}
+
+/// Face velocities across x, y and z.
+type Faces = [Vec<f32>; 3];
+
+/// Advection-reflection's reflected velocity: `2 projected - carried`,
+/// the carried velocity mirrored about the projected one, so the second
+/// half step loses as little energy to the projection as it can.
+fn reflect(carried: &Faces, projected: [&Vec<f32>; 3]) -> Faces {
+    [0, 1, 2].map(|a| {
+        carried[a]
+            .iter()
+            .zip(projected[a])
+            .map(|(&c, &p)| 2.0 * p - c)
+            .collect()
+    })
 }
 
 /// Solid voxels and their velocity for one step.
@@ -277,7 +303,8 @@ impl SmokeWorld {
     }
 
     /// One step on grid `d` (the domain or a box of it) with walls
-    /// `closed`.
+    /// `closed`: MacCormack advection and one projection, or
+    /// advection-reflection (Zehnder et al. 2018) in two halves.
     fn step_box(
         &self,
         run: &SmokeRun,
@@ -286,53 +313,87 @@ impl SmokeWorld {
         grid: &mut SmokeGrid,
         at: &Moment,
     ) {
-        let Moment {
-            before,
-            now,
-            frame,
-            t,
-            h,
-        } = *at;
         let mut solids = Solids {
             solid: vec![false; d.cells()],
             velocity: vec![[0.0; 3]; d.cells()],
         };
+        if run.desc.collide && !self.colliders.is_empty() {
+            mark_solids(&self.colliders, d, at.before, at.now, at.t, &mut solids);
+        }
+        let box_ = StepBox {
+            run,
+            d,
+            closed,
+            solids: &solids,
+            at,
+        };
+        match run.desc.advection {
+            SmokeAdvection::Reflection => {
+                let half = 0.5 * at.h;
+                self.advect_box(&box_, grid, None, half);
+                self.act(&box_, grid, half);
+                let carried = [grid.u.clone(), grid.v.clone(), grid.w.clone()];
+                self.project_box(&box_, grid);
+                let reflected = reflect(&carried, [&grid.u, &grid.v, &grid.w]);
+                self.advect_box(&box_, grid, Some(&reflected), half);
+                self.act(&box_, grid, half);
+                self.project_box(&box_, grid);
+            }
+            _ => {
+                self.advect_box(&box_, grid, None, at.h);
+                self.act(&box_, grid, at.h);
+                self.project_box(&box_, grid);
+            }
+        }
+    }
+
+    /// Moves the grid's channels and `faces` (or its own velocity) along
+    /// its velocity for `h` seconds, on the graphics card when it can.
+    fn advect_box(&self, b: &StepBox, grid: &mut SmokeGrid, faces: Option<&Faces>, h: f32) {
         #[cfg(feature = "gpu")]
         let on_card = self
             .gpu
             .as_ref()
-            .is_some_and(|gpu| advect_grid_gpu(gpu, d, closed, grid, h));
+            .is_some_and(|gpu| advect_grid_gpu(gpu, b.d, b.closed, grid, faces, h));
         #[cfg(not(feature = "gpu"))]
         let on_card = false;
         if !on_card {
-            advect_grid(d, closed, grid, h);
+            advect_grid(b.d, b.closed, grid, faces, h);
         }
-        if run.desc.collide && !self.colliders.is_empty() {
-            mark_solids(&self.colliders, d, before, now, t, &mut solids);
-            for (c, _) in solids.solid.iter().enumerate().filter(|(_, s)| **s) {
-                grid.density[c] = 0.0;
-                grid.temperature[c] = 0.0;
-                grid.fuel[c] = 0.0;
-            }
+    }
+
+    /// What happens in a step besides moving and projecting, over `h`
+    /// seconds: bodies empty their voxels, sources add, fuel burns, smoke
+    /// and heat fade, and the forces push.
+    fn act(&self, b: &StepBox, grid: &mut SmokeGrid, h: f32) {
+        for (c, _) in b.solids.solid.iter().enumerate().filter(|(_, s)| **s) {
+            grid.density[c] = 0.0;
+            grid.temperature[c] = 0.0;
+            grid.fuel[c] = 0.0;
         }
-        for source in &run.desc.sources {
-            emit(d, source, grid, &solids.solid, frame, t, h);
+        let (frame, t) = (b.at.frame, b.at.t);
+        for source in &b.run.desc.sources {
+            emit(b.d, source, grid, &b.solids.solid, frame, t, h);
         }
-        burn(run, grid, h);
-        fade(run, grid, h);
-        self.add_forces(run, d, grid, &solids.solid, frame, t, h);
+        burn(b.run, grid, h);
+        fade(b.run, grid, h);
+        self.add_forces(b.run, b.d, grid, &b.solids.solid, frame, t, h);
+    }
+
+    /// The pressure projection: the velocity becomes divergence-free.
+    fn project_box(&self, b: &StepBox, grid: &mut SmokeGrid) {
         let boundary = Boundary {
-            solid: &solids.solid,
-            solid_velocity: &solids.velocity,
-            closed,
+            solid: &b.solids.solid,
+            solid_velocity: &b.solids.velocity,
+            closed: b.closed,
             liquid: None,
         };
         project(
-            d,
+            b.d,
             [&mut grid.u, &mut grid.v, &mut grid.w],
             &boundary,
-            run.desc.pressure_iterations,
-            run.desc.pressure_tolerance,
+            b.run.desc.pressure_iterations,
+            b.run.desc.pressure_tolerance,
             self.card(),
         );
     }
@@ -494,7 +555,10 @@ fn steps_for(run: &SmokeRun, grid: &SmokeGrid, frame_seconds: f32) -> u32 {
 }
 
 /// Moves every channel and the velocity with the air for `h` seconds.
-fn advect_grid(d: &Dims, closed: [bool; 6], grid: &mut SmokeGrid, h: f32) {
+/// Moves the channels and `faces` (the grid's own velocity when `None`)
+/// along the grid's velocity for `h` seconds; the moved faces become the
+/// grid's velocity.
+fn advect_grid(d: &Dims, closed: [bool; 6], grid: &mut SmokeGrid, faces: Option<&Faces>, h: f32) {
     let vel = Velocity {
         u: &grid.u,
         v: &grid.v,
@@ -505,9 +569,14 @@ fn advect_grid(d: &Dims, closed: [bool; 6], grid: &mut SmokeGrid, h: f32) {
         .iter()
         .all(|f| f.iter().all(|&v| v == 0.0));
     if still {
+        // Nothing moves: the faces stay where they are.
+        if let Some([u, v, w]) = faces.cloned() {
+            (grid.u, grid.v, grid.w) = (u, v, w);
+        }
         return;
     }
-    let faces: Vec<Vec<f32>> = [&grid.u, &grid.v, &grid.w]
+    let moved_faces = faces.map_or([&grid.u, &grid.v, &grid.w], |f| [&f[0], &f[1], &f[2]]);
+    let faces: Vec<Vec<f32>> = moved_faces
         .iter()
         .enumerate()
         .map(|(a, field)| {
@@ -549,6 +618,7 @@ fn advect_grid_gpu(
     d: &Dims,
     closed: [bool; 6],
     grid: &mut SmokeGrid,
+    faces: Option<&Faces>,
     h: f32,
 ) -> bool {
     use crate::smoke_gpu::GpuField;
@@ -556,12 +626,17 @@ fn advect_grid_gpu(
         .iter()
         .all(|f| f.iter().all(|&v| v == 0.0));
     if still {
+        // Nothing moves: the faces stay where they are.
+        if let Some([u, v, w]) = faces.cloned() {
+            (grid.u, grid.v, grid.w) = (u, v, w);
+        }
         return true;
     }
     let vel = [grid.u.as_slice(), grid.v.as_slice(), grid.w.as_slice()];
+    let moved_faces = faces.map_or(vel, |f| [&f[0][..], &f[1][..], &f[2][..]]);
     let mut fields: Vec<GpuField> = (0..3)
         .map(|a| GpuField {
-            data: vel[a],
+            data: moved_faces[a],
             size: d.face_size(a),
             offset: Dims::node_offset(Some(a)),
         })

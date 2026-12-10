@@ -66,7 +66,12 @@ vorticity confinement, the setup's forces on each voxel's air, voxels
 inside bodies solid with the body's velocity, and a pressure projection
 by conjugate gradients preconditioned with a multigrid V-cycle (McAdams,
 Sifakis and Teran 2010; aggregation coarsening, red-black Gauss-Seidel,
-f32). Each step works only in a box around the busy voxels and the
+f32). With `SmokeDesc::advection` set to `Reflection`, a step is
+advection-reflection (Zehnder, Narain and Thomaszewski 2018): half a step
+of advection and forces, a projection, the velocity reflected about the
+projected one, the other half and a second projection. It costs a second
+pressure solve and keeps far more of the swirl (a closed-box swirl keeps
+0.99 of its energy over a second, against 0.85). Each step works only in a box around the busy voxels and the
 sources that are on, grown by a margin (`smoke_window.rs`); outside it the
 air is still and empty, and the box's inner walls are open. Only the box
 is stored, so memory too follows the plume (`OPSMOKE2` checkpoints). Advection,

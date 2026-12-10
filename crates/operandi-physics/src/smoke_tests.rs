@@ -18,32 +18,32 @@ use crate::*;
 const SMOKE: u64 = 900;
 const BLOCK: u64 = 2;
 
-fn run(setup: SimSetup, to: i32) -> Simulation {
+pub(crate) fn run(setup: SimSetup, to: i32) -> Simulation {
     let mut sim = Simulation::new(setup).unwrap();
     sim.advance_to(to, &AtomicBool::new(false), |_| {}).unwrap();
     sim
 }
 
-fn smoke(sim: &Simulation, frame: i32) -> SmokeFrame {
+pub(crate) fn smoke(sim: &Simulation, frame: i32) -> SmokeFrame {
     sim.frame(frame).unwrap().state.smokes[0].clone()
 }
 
 /// A 1 m box of air standing on y = 0, 20 voxels a side, with one source.
-fn domain(source: SmokeSource) -> SmokeDesc {
+pub(crate) fn domain(source: SmokeSource) -> SmokeDesc {
     let mut desc = SmokeDesc::new(SmokeId(SMOKE), [-0.5, 0.0, -0.5], [0.5, 1.0, 0.5], 0.05);
     desc.sources.push(source);
     desc
 }
 
 /// A hot sphere of smoke near the floor.
-fn hot_source() -> SmokeSource {
+pub(crate) fn hot_source() -> SmokeSource {
     SmokeSource::new(
         SmokeShape::Sphere { radius: 0.12 },
         Pose::at([0.0, 0.2, 0.0]),
     )
 }
 
-fn scene(desc: SmokeDesc, frames: i32) -> SimSetup {
+pub(crate) fn scene(desc: SmokeDesc, frames: i32) -> SimSetup {
     SimSetup {
         settings: settings(frames),
         bodies: Vec::new(),
@@ -62,7 +62,7 @@ fn scene(desc: SmokeDesc, frames: i32) -> SimSetup {
 }
 
 /// The scene with a static 0.3 m box at `centre`.
-fn with_block(mut setup: SimSetup, centre: Vec3) -> SimSetup {
+pub(crate) fn with_block(mut setup: SimSetup, centre: Vec3) -> SimSetup {
     setup.bodies.push(body(BLOCK, BodyKind::Static, centre));
     setup.colliders.push(collider(
         BodyId(BLOCK),
@@ -74,7 +74,7 @@ fn with_block(mut setup: SimSetup, centre: Vec3) -> SimSetup {
 }
 
 /// The density-weighted mean position.
-fn centroid(f: &SmokeFrame) -> Vec3 {
+pub(crate) fn centroid(f: &SmokeFrame) -> Vec3 {
     let mut sum = [0.0f64; 3];
     let mut total = 0.0f64;
     for (voxel, d) in f.voxels(SmokeChannel::Density) {
@@ -142,12 +142,22 @@ fn dissipation_reduces_density() {
 }
 
 /// Steps a world directly, so the test sees its face velocities.
-fn step_world(setup: &SimSetup, frames: i32) -> (SmokeWorld, Vec<SmokeGrid>) {
+pub(crate) fn step_world(setup: &SimSetup, frames: i32) -> (SmokeWorld, Vec<SmokeGrid>) {
     let setup = setup.clone().normalized();
     let world = SmokeWorld::new(&setup, &mut ShapeCache::default())
         .unwrap()
         .unwrap();
-    let state = FrameState {
+    let state = still_state(&setup);
+    let mut grids = world.start();
+    for frame in 2..=frames {
+        world.step(&mut grids, &state, &state, frame);
+    }
+    (world, grids)
+}
+
+/// The setup's bodies standing still where they start.
+pub(crate) fn still_state(setup: &SimSetup) -> FrameState {
+    FrameState {
         frame: 0,
         bodies: setup
             .bodies
@@ -165,12 +175,7 @@ fn step_world(setup: &SimSetup, frames: i32) -> (SmokeWorld, Vec<SmokeGrid>) {
         cloths: Vec::new(),
         mpms: Vec::new(),
         smokes: Vec::new(),
-    };
-    let mut grids = world.start();
-    for frame in 2..=frames {
-        world.step(&mut grids, &state, &state, frame);
     }
-    (world, grids)
 }
 
 #[test]
@@ -322,7 +327,7 @@ fn bad_domains_are_refused() {
 }
 
 /// A busy scene: fire, swirl, a body in the way.
-fn busy() -> SimSetup {
+pub(crate) fn busy() -> SimSetup {
     let mut source = hot_source();
     source.fuel = 3.0;
     let mut desc = domain(source);
@@ -334,7 +339,7 @@ fn busy() -> SimSetup {
     setup
 }
 
-fn bytes(sim: &Simulation, frames: std::ops::RangeInclusive<i32>) -> Vec<Vec<u8>> {
+pub(crate) fn bytes(sim: &Simulation, frames: std::ops::RangeInclusive<i32>) -> Vec<Vec<u8>> {
     frames
         .map(|f| postcard::to_stdvec(&sim.frame(f).unwrap().state.smokes).unwrap())
         .collect()
