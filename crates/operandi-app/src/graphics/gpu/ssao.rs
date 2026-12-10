@@ -1,6 +1,53 @@
-//! Per-viewport screen-space ambient occlusion after opaque meshes.
+//! Shared screen-space passes and scratch storage after opaque meshes.
 use super::*;
-use crate::view::advanced_view::Occlusion;
+use crate::view::advanced_view::{CurvatureMode, Occlusion, Options};
+
+#[derive(Clone, Copy)]
+pub(super) struct Effects {
+    pub occlusion: Option<Occlusion>,
+    pub curvature: Option<Options>,
+}
+
+impl Effects {
+    fn from_world(world: &WorldDraw) -> Option<Self> {
+        if !world
+            .looks
+            .iter()
+            .any(|look| look.advanced.occlusion.enabled() || look.advanced.screen_curvature())
+        {
+            return None;
+        }
+        let mut present = [false; 2];
+        for (_, _, _, _, group, _) in &world.items {
+            if let Some(k) = shown(*group) {
+                present[k] = true;
+            }
+        }
+        present[1] |= !world.instances.is_empty();
+        let mut looks = world
+            .looks
+            .into_iter()
+            .zip(present)
+            .filter_map(|(look, present)| {
+                (present
+                    && look.style == crate::view_display::Style::Advanced
+                    && !look.see_through())
+                .then_some(look)
+            });
+        let occlusion = looks.clone().find_map(|look| {
+            look.advanced
+                .occlusion
+                .enabled()
+                .then_some(look.advanced.occlusion)
+        });
+        let curvature =
+            looks.find_map(|look| look.advanced.screen_curvature().then_some(look.advanced));
+        (occlusion.is_some() || curvature.is_some()).then_some(Self {
+            occlusion,
+            curvature,
+        })
+    }
+}
 
 pub(super) struct Pipelines {
     gather: wgpu::RenderPipeline,
@@ -14,12 +61,12 @@ pub(super) struct Scratch {
     pub bytes: u64,
 }
 
-const PARAMS_BYTES: u64 = 32;
+const PARAMS_BYTES: u64 = 48;
 
 impl Scratch {
     pub fn bytes(size: [u32; 2], samples: u32) -> u64 {
-        // One MSAA RGBA8 opaque picture and one single-sample R8 AO field.
-        u64::from(size[0]) * u64::from(size[1]) * (4 * u64::from(samples) + 1) + PARAMS_BYTES
+        // One MSAA RGBA8 opaque picture and one single-sample RG8 field (AO and curvature).
+        u64::from(size[0]) * u64::from(size[1]) * (4 * u64::from(samples) + 2) + PARAMS_BYTES
     }
 
     pub fn new(device: &wgpu::Device, size: [u32; 2], samples: u32) -> Self {
@@ -50,7 +97,7 @@ impl Scratch {
         });
         Self {
             color: texture(wgpu::TextureFormat::Rgba8Unorm, samples),
-            raw: texture(wgpu::TextureFormat::R8Unorm, 1),
+            raw: texture(wgpu::TextureFormat::Rg8Unorm, 1),
             uniform,
             bytes: Self::bytes(size, samples),
         }
@@ -74,7 +121,8 @@ impl Pipelines {
             .replace("{color_type}", color_type)
             .replace("{sample_arg}", arg)
             .replace("{sample_index}", index)
-            .replace("{samples}", &samples.to_string());
+            .replace("{samples}", &samples.to_string())
+            .replace("//{curvature}", include_str!("curvature.wgsl"));
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("Operandi SSAO"),
             source: wgpu::ShaderSource::Wgsl(wgsl.into()),
@@ -106,7 +154,7 @@ impl Pipelines {
             })
         };
         Self {
-            gather: make("gather", wgpu::TextureFormat::R8Unorm.into(), 1),
+            gather: make("gather", wgpu::TextureFormat::Rg8Unorm.into(), 1),
             composite: make("composite", wgpu::TextureFormat::Rgba8Unorm.into(), samples),
         }
     }
@@ -118,10 +166,11 @@ impl Pipelines {
         scratch: &Scratch,
         views: &TargetViews,
         camera: &[f32; 24],
-        settings: Occlusion,
+        effects: Effects,
     ) {
         let [_, _, _, offset] = camera[..4].try_into().unwrap();
         let [sx, sy, perspective, depth_scale] = camera[16..20].try_into().unwrap();
+        let settings = effects.occlusion.unwrap_or_default();
         let uniform = [
             sx,
             sy,
@@ -129,8 +178,23 @@ impl Pipelines {
             depth_scale,
             offset,
             settings.radius() as f32,
-            f32::from(settings.intensity_percent) / Occlusion::MAX_INTENSITY as f32,
+            if effects.occlusion.is_some() {
+                f32::from(settings.intensity_percent) / Occlusion::MAX_INTENSITY as f32
+            } else {
+                0.
+            },
             f32::from(settings.blur_px).min(Occlusion::MAX_BLUR_PX as f32),
+            effects.curvature.map_or(0., Options::curvature_strength),
+            if effects
+                .curvature
+                .is_some_and(|c| c.curvature_mode == CurvatureMode::Normals)
+            {
+                1.
+            } else {
+                0.
+            },
+            0.,
+            0.,
         ];
         state.queue.write_buffer(
             &scratch.uniform,
@@ -200,7 +264,7 @@ impl Pipelines {
 }
 
 impl ViewportGpu {
-    pub(crate) fn ssao_bytes(&self) -> u64 {
+    pub(crate) fn screen_effect_bytes(&self) -> u64 {
         self.targets
             .values()
             .filter_map(|target| target.ssao.as_ref())
@@ -211,12 +275,12 @@ impl ViewportGpu {
     /// Reserve headroom for existing geometry and pending mesh uploads
     /// first. Return whether scratch was dropped, so the watch can read
     /// the card again before it boxes any mesh.
-    pub(crate) fn budget_ssao(&mut self, headroom: u64, pressure: bool) -> bool {
-        self.ssao_headroom = headroom;
+    pub(crate) fn budget_screen_effects(&mut self, headroom: u64, pressure: bool) -> bool {
+        self.screen_effect_headroom = headroom;
         if !pressure {
             return false;
         }
-        let dropped = self.ssao_bytes() != 0;
+        let dropped = self.screen_effect_bytes() != 0;
         for target in self.targets.values_mut() {
             if target.ssao.take().is_some() {
                 target.drawn = None;
@@ -226,33 +290,19 @@ impl ViewportGpu {
         dropped
     }
 
-    pub(super) fn release_unused_ssao(&mut self) {
-        if self.ssao.is_some() && self.ssao_bytes() == 0 {
+    pub(super) fn release_unused_screen_effects(&mut self) {
+        if self.ssao.is_some() && self.screen_effect_bytes() == 0 {
             self.ssao = None;
         }
     }
 
-    pub(super) fn prepare_ssao(
+    pub(super) fn prepare_screen_effects(
         &mut self,
         view: u32,
         size: [u32; 2],
         world: Option<&WorldDraw>,
-    ) -> Option<Occlusion> {
-        let settings = world.and_then(|world| {
-            let eligible = world.looks.map(|look| {
-                look.style.shadows() && !look.see_through() && look.advanced.occlusion.enabled()
-            });
-            if !eligible.iter().any(|&on| on) {
-                return None;
-            }
-            let group = world
-                .items
-                .iter()
-                .find_map(|(_, _, _, _, group, _)| shown(*group).filter(|&k| eligible[k]));
-            group
-                .or_else(|| (!world.instances.is_empty() && eligible[1]).then_some(1))
-                .map(|k| world.looks[k].advanced.occlusion)
-        });
+    ) -> Option<Effects> {
+        let settings = world.and_then(Effects::from_world);
         if let Some(target) = self.targets.get_mut(&view) {
             if target.size == size && target.ssao.is_some() && settings.is_some() {
                 return settings;
@@ -262,19 +312,19 @@ impl ViewportGpu {
             }
         }
         let Some(settings) = settings else {
-            self.release_unused_ssao();
+            self.release_unused_screen_effects();
             return None;
         };
         let bytes = Scratch::bytes(size, self.samples);
-        if bytes > self.ssao_headroom {
-            self.release_unused_ssao();
+        if bytes > self.screen_effect_headroom {
+            self.release_unused_screen_effects();
             return None;
         }
         self.ensure_target(view, size, false);
         let target = self.targets.get_mut(&view).unwrap();
         target.drawn = None;
         target.ssao = Some(Scratch::new(&self.state.device, size, self.samples));
-        self.ssao_headroom = self.ssao_headroom.saturating_sub(bytes);
+        self.screen_effect_headroom = self.screen_effect_headroom.saturating_sub(bytes);
         self.ssao
             .get_or_insert_with(|| Pipelines::new(&self.state.device, self.samples));
         Some(settings)

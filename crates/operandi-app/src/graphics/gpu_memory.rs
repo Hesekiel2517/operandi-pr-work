@@ -1195,9 +1195,9 @@ impl MemoryWatch {
         pending: u64,
         wants_reflections: bool,
     ) -> Option<Sample> {
-        // Include the reflection reservation in the bytes considered for new SSAO surfaces.
+        // Include the reflection reservation in the bytes considered for new screen-effect surfaces.
         let sample = self.budget_reflections(gpu, sample, pending, wants_reflections)?;
-        if apply_ssao_budget(
+        if apply_screen_effect_budget(
             gpu,
             sample,
             pending,
@@ -1287,7 +1287,7 @@ impl MemoryWatch {
 
 /// Optional shading may only use the headroom left below the mesh
 /// recovery mark, after accounting for the meshes waiting to upload.
-fn apply_ssao_budget(
+fn apply_screen_effect_budget(
     gpu: &mut crate::gpu::ViewportGpu,
     sample: Sample,
     pending_triangles: u64,
@@ -1297,7 +1297,7 @@ fn apply_ssao_budget(
         - sample.used as f64
         - pending_triangles as f64 * UNBUILT_PER_TRIANGLE;
     let pressure = boxing || remaining <= 0.;
-    gpu.budget_ssao(if pressure { 0 } else { remaining as u64 }, pressure)
+    gpu.budget_screen_effects(if pressure { 0 } else { remaining as u64 }, pressure)
 }
 
 /// One shared Depth32Float shadow map, with no mip levels or MSAA.

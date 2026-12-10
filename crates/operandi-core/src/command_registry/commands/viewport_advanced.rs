@@ -63,6 +63,36 @@ pub(super) const COMMANDS: &[Entry] = &[
     .ui()
     .example("operandi.view3d.advancedBumpMaps ?"),
     script(
+        "operandi.view3d.advancedCurvatureDisplay",
+        ViewportOptions,
+        "Set curvature shading to Off, Material or Viewport.",
+    )
+    .args(&[arg("value", TEXT, N)])
+    .query()
+    .operandi()
+    .ui()
+    .example("operandi.view3d.advancedCurvatureDisplay ?"),
+    script(
+        "operandi.view3d.advancedCurvatureIntensity",
+        ViewportOptions,
+        "Set the Advanced viewport curvature strength from 0 to 100.",
+    )
+    .args(&[arg("value", FLOAT, N)])
+    .query()
+    .operandi()
+    .ui()
+    .example("operandi.view3d.advancedCurvatureIntensity ?"),
+    script(
+        "operandi.view3d.advancedCurvatureMode",
+        ViewportOptions,
+        "Set curvature to Fast, Screen-Space Geometric or Screen-Space Normals.",
+    )
+    .args(&[arg("value", TEXT, N)])
+    .query()
+    .operandi()
+    .ui()
+    .example("operandi.view3d.advancedCurvatureMode ?"),
+    script(
         "operandi.view3d.advancedDetail",
         ViewportOptions,
         "Set Advanced materials to Simple, Basic or Full.",

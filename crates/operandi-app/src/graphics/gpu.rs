@@ -75,6 +75,7 @@ pub struct Look {
     pub material_transparency: bool,
     pub(crate) advanced: advanced_view::Options,
     pub(crate) ssao_receiver: bool,
+    pub(crate) curvature_receiver: bool,
     pub(crate) extra_headlight: bool,
 }
 /// Fade Wireframe on Small Polygons: an edge drawn shorter than
@@ -180,6 +181,7 @@ impl Look {
             material_transparency: false,
             advanced: Default::default(),
             ssao_receiver: false,
+            curvature_receiver: false,
             extra_headlight: false,
         }
     }
@@ -244,10 +246,10 @@ impl Look {
     /// the inactive wire's two rows, Advanced's ambient (w: the matcap
     /// layer), then the three transparency rows.
     /// Then the environment light's 13 rows (`EnvLook`), then the wire fade
-    /// (on, gone, full, -), then the glass row (`glass_on`, -, -, -), then
+    /// (on, gone, full, -), then the glass row, then
     /// the plain vertex-map colour slim fill corners take
-    /// (fill_slim.rs `plain_map`).
-    const SIZE: u64 = (2 + 2 + 2 + 1 + 3 + 13 + 1 + 1 + 1 + 2) * 16;
+    /// (fill_slim.rs `plain_map`), the curvature row and two Advanced rows.
+    const SIZE: u64 = (2 + 2 + 2 + 1 + 3 + 13 + 1 + 1 + 1 + 1 + 2) * 16;
     /// mode (style, smoothing, opacity, overlay), the colored wire, the
     /// live display-style colours and tuning (display_shading.rs), then
     /// `plain` (the Wireframe colour baked into edge vertices; w = 1 to
@@ -306,6 +308,20 @@ impl Look {
             if self.distortion { 1. } else { 0. },
         ])
         .chain(rgba(crate::graphics::fill_slim::plain_map()))
+        .chain([
+            self.advanced.fast_curvature(),
+            if self.curvature_receiver {
+                if self.advanced.curvature_display == advanced_view::CurvatureDisplay::Material {
+                    -1.
+                } else {
+                    1.
+                }
+            } else {
+                0.
+            },
+            0.,
+            0.,
+        ])
         .chain(self.advanced_uniform())
         .flat_map(|f| f.to_le_bytes())
         .collect()
@@ -1187,7 +1203,7 @@ impl WholeLooks {
 }
 pub struct ViewportGpu {
     ssao: Option<ssao::Pipelines>,
-    ssao_headroom: u64,
+    screen_effect_headroom: u64,
     pub(crate) state: egui_wgpu::RenderState,
     /// The outline pass may bind the depth buffer read-only. Not on
     /// DirectX 12: there that pass's command list fails to close
@@ -1494,7 +1510,7 @@ impl ViewportGpu {
             shadow,
             shadow_cache: Default::default(),
             ssao: None,
-            ssao_headroom: u64::MAX,
+            screen_effect_headroom: u64::MAX,
             materials,
             matcaps,
             env_light,
@@ -2510,7 +2526,7 @@ impl ViewportGpu {
         if let Some(old) = self.targets.remove(&view) {
             self.state.renderer.write().free_texture(&old.id);
         }
-        self.release_unused_ssao();
+        self.release_unused_screen_effects();
         self.cameras.remove(&view);
         self.looks.remove(&view);
         self.storm.forget(view);
@@ -2550,7 +2566,7 @@ impl ViewportGpu {
             (world, triangles, edges, grids)
         };
         let size = size.map(|x| x.clamp(1, 8192));
-        let occlusion = self.prepare_ssao(view, size, world.filter(|_| picture.is_none()));
+        let effects = self.prepare_screen_effects(view, size, world.filter(|_| picture.is_none()));
         // GitHub #510: nothing this view draws has changed since its last
         // picture (the pointer moved over another panel, say): show that
         // picture again and send the card nothing.
@@ -2568,7 +2584,7 @@ impl ViewportGpu {
             return held;
         }
         if let Some(world) = world {
-            self.sync_view(view, world, occlusion.is_some());
+            self.sync_view(view, world, effects);
         }
         let (overlay_fill_buffer, overlay_edge_buffer, xray_edge_buffer) =
             self.overlay_buffers(world);
@@ -2618,7 +2634,7 @@ impl ViewportGpu {
             &overlay_fill_buffer,
             cycles_colour,
             refract,
-            occlusion,
+            effects,
         );
         // Item kinds' blended parts (VDB Volumes), after every surface and
         // before the wire: no depth attachment, the scene's depth is read
@@ -2843,7 +2859,7 @@ impl ViewportGpu {
     }
 
     /// This frame's environment light, resident items, camera and looks.
-    fn sync_view(&mut self, view: u32, world: &WorldDraw, ssao: bool) {
+    fn sync_view(&mut self, view: u32, world: &WorldDraw, effects: Option<ssao::Effects>) {
         let anisotropic = world
             .looks
             .iter()
@@ -2909,7 +2925,10 @@ impl ViewportGpu {
             self.looks.insert(view, [make(), make()]);
         }
         for (k, mut look) in world.looks.into_iter().enumerate() {
-            look.ssao_receiver = ssao && look.style.shadows();
+            look.ssao_receiver =
+                effects.is_some_and(|effects| effects.occlusion.is_some()) && look.style.shadows();
+            look.curvature_receiver = effects.is_some_and(|effects| effects.curvature.is_some())
+                && look.style == crate::view_display::Style::Advanced;
             self.state
                 .queue
                 .write_buffer(&self.looks[&view][k].0, 0, &look.bytes());
@@ -3167,10 +3186,10 @@ impl ViewportGpu {
         overlay_fill: &Option<VertexChunks>,
         cycles_colour: bool,
         refract: bool,
-        occlusion: Option<advanced_view::Occlusion>,
+        effects: Option<ssao::Effects>,
     ) {
-        let ao = occlusion.zip(target.ssao.as_ref()).zip(self.ssao.as_ref());
-        let scratch = ao.map(|((_, scratch), _)| TargetViews {
+        let screen = effects.zip(target.ssao.as_ref()).zip(self.ssao.as_ref());
+        let scratch = screen.map(|((_, scratch), _)| TargetViews {
             cv: scratch.color.clone(),
             dv: views.dv.clone(),
             mv: views.mv.as_ref().map(|_| scratch.color.clone()),
@@ -3178,14 +3197,14 @@ impl ViewportGpu {
         let mut pass = Self::surface_pass(
             encoder,
             scratch.as_ref().unwrap_or(views),
-            refract && ao.is_none(),
+            refract && screen.is_none(),
             true,
         );
         let grid_after = self.draw_under(&mut pass, under, triangles.0, triangles.1);
         if let Some(world) = world {
             self.draw_solids(&mut pass, world, view);
         }
-        if let (Some(((settings, scratch), pipelines)), Some(world)) = (ao, world) {
+        if let (Some(((settings, scratch), pipelines)), Some(world)) = (screen, world) {
             drop(pass);
             pipelines.apply(
                 &self.state,
@@ -5164,6 +5183,10 @@ fn dot_bytes(vertices: &[crate::gpu_scene::DotVertex]) -> Vec<u8> {
 fn world_shader(materials: &str) -> String {
     use operandi_core::blender_principled::{SURFACE_ROWS, list};
     let fill = [
+        (
+            "{material_curvature}",
+            crate::gpu_scene::MATERIAL_CURVATURE as usize,
+        ),
         ("{list_len}", operandi_core::shader_wgsl::LIST_LEN),
         ("{surface_rows}", SURFACE_ROWS),
         ("{flags}", list::FLAGS),
@@ -5415,7 +5438,7 @@ fn glassy(program: u32) -> bool {
 fn displaced(p0: vec3<f32>, n: vec3<f32>, c: vec4<f32>, uv: vec2<f32>, program: u32) -> vec3<f32> {
   if (i32(look.mode.x + 0.5) != 9 || look.advanced.x < 1.5 || look.advanced.y < 0.5 || program == 0u || place.sel.x > 0.5 || length(n) <= 0.0) { return p0; }
   let ins = op_instances[program];
-  let code = ins.w >> 1u;
+  let code = (ins.w & ~{material_curvature}u) >> 1u;
   if (code == 0u) { return p0; }
   let local = (place.local * vec4<f32>(p0, 1.0)).xyz;
   let ln = normalize((transpose(inst_m) * place.ln * vec4<f32>(normalize(n), 0.0)).xyz);
@@ -5481,9 +5504,13 @@ fn op_points(in: FillOut, flat: vec3<f32>, dlx: vec3<f32>, dly: vec3<f32>, dux: 
   );
 }
 @fragment fn fs_fill(in: FillOut) -> @location(0) vec4<f32> {
-  // In the optional opaque scratch picture, zero alpha marks a surface
-  // that receives viewport AO. The composite restores opaque alpha.
-  return vec4<f32>(fill_rgb(in, true), 1.0 - look.advanced_effects.w);
+  // Opaque scratch alpha carries effect eligibility until the composite.
+  let curvature = look.curvature.y > 0.0 ||
+      (look.curvature.y < 0.0 && (op_instances[in.program].w & {material_curvature}u) != 0u);
+  let ao = look.advanced_effects.w > 0.5;
+  let marker = select(1.0, 0.0, ao);
+  let alpha = select(marker, select(1.0, 2.0, ao) / 255.0, curvature);
+  return vec4<f32>(fill_rgb(in, true), alpha);
 }
 @fragment fn fs_overlay(in: FillOut) -> @location(0) vec4<f32> {
   return vec4<f32>(fill_rgb(in, true), 1.0);
@@ -5494,6 +5521,20 @@ fn ordered_dither(position: vec2<f32>) -> f32 {
   let bayer = array<u32, 16>(0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5);
   let p = vec2<u32>(position) % vec2<u32>(4u);
   return ((f32(bayer[p.y * 4u + p.x]) + 0.5) / 16.0 - 0.5) / 255.0;
+}
+fn fast_curvature(in: FillOut, dx: vec3<f32>, dy: vec3<f32>, face: vec3<f32>) -> f32 {
+  // The normal turns along the tangent on a ridge and against it in a valley.
+  // Use the interpolated mesh normal so normal-map detail does not alter Fast.
+  let normal_length = length(in.normal);
+  let n = in.normal / max(normal_length, 1.0e-6);
+  let nx = dpdx(n);
+  let ny = dpdy(n);
+  let facing = select(-1.0, 1.0, dot(n, face) >= 0.0);
+  let tangent_x = dx / max(length(dx), 1.0e-6);
+  let tangent_y = dy / max(length(dy), 1.0e-6);
+  // Widen the response of a one-pixel derivative to make broad forms visible.
+  const RESPONSE_PIXELS: f32 = 8.0;
+  return clamp(facing * (dot(nx, tangent_x) + dot(ny, tangent_y)) * RESPONSE_PIXELS, -1.0, 1.0);
 }
 // The styled colour of a fill pixel. `solid`: drawn opaque, so a
 // see-through surface (shown solid: the setting off, a style that doesn't
@@ -5511,9 +5552,15 @@ fn fill_rgb(in: FillOut, solid: bool) -> vec3<f32> {
   var n = flat_normal(dwx, dwy, to_eye);
   var base = in.color.rgb;
   let style = i32(look.mode.x + 0.5);
+  var curvature = 0.0;
+  let strength = look.curvature.x;
+  if (look.mode.x == 9.0 && strength != 0.0) {
+    curvature = fast_curvature(in, dwx, dwy, n) * abs(strength);
+  }
   let textures = style != 9 || look.advanced.y > 0.5;
   if (in.program != 0u && textures) { base = material_base(in, n, dlx, dly, dux, duy, dsx, dsy); }
   let ins = op_instances[in.program];
+  if (strength < 0.0 && (ins.w & {material_curvature}u) == 0u) { curvature = 0.0; }
   let alternate = untextured_surface(ins);
   if (alternate) { base = op_encode(op_params[ins.z - 1u].rgb); }
   // UVT-114 Checker (approved Operandi extra): the numbered check through
@@ -5536,7 +5583,7 @@ fn fill_rgb(in: FillOut, solid: bool) -> vec3<f32> {
     } else if ((ins.w & 1u) != 0u) {
       surface = op_surface(ins.z);
     }
-    let code = ins.w >> 1u;
+    let code = (ins.w & ~{material_curvature}u) >> 1u;
     if (code != 0u && style == 9 && look.advanced.x > 0.5 && look.advanced.y > 0.5) {
       let s = op_points(in, n, dlx, dly, dux, duy, dsx, dsy);
       list = op_list(code, s[0], s[1], s[2], ins.z + {surface_rows}u);
@@ -5565,7 +5612,11 @@ fn fill_rgb(in: FillOut, solid: bool) -> vec3<f32> {
   if (style == 9 && look.advanced.x > 0.5) { lit = visibility(in.world, n); }
   // Highlighted polygons (selection, locked, rollover) carry map alpha 0
   // (gpu_scene.rs `marked`): the style first, the highlight on top.
-  let rgb = shade_marked(style, base, in.map.rgb, n, to_eye, sh.key.xyz, lit, in.map.a < 0.5, surface);
+  var rgb = shade_marked(style, base, in.map.rgb, n, to_eye, sh.key.xyz, lit, in.map.a < 0.5, surface);
+  if (curvature != 0.0) {
+    let tone = select(vec3<f32>(0.0), vec3<f32>(1.0), curvature > 0.0);
+    rgb = mix(rgb, tone, abs(curvature));
+  }
   if (style == 9 && look.advanced_effects.x > 0.5) {
     return clamp(rgb + ordered_dither(in.position.xy), vec3<f32>(0.0), vec3<f32>(1.0));
   }
@@ -6972,13 +7023,9 @@ mod tests {
             .iter()
             .map(|b| f32::from_le_bytes(*b))
             .collect();
-        // Before the 3 transparency rows, the environment's 13, the wire
-        // fade's 1, the glass row, the plain map and two Advanced rows.
-        let n = f.len() - 16 - 13 * 4 - 4 - 4 - 4 - 8;
-        [
-            [f[n - 8], f[n - 7], f[n - 6], f[n - 5]],
-            [f[n - 4], f[n - 3], f[n - 2], f[n - 1]],
-        ]
+        // Immediately after mode, wire, and the two Gooch rows.
+        let rows = f.as_chunks::<4>().0;
+        [rows[4], rows[5]]
     }
     fn rgb(c: eframe::egui::Color32) -> [f32; 3] {
         let a = c.to_array();
@@ -7088,8 +7135,10 @@ mod tests {
         assert_eq!(f.len() as u64 * 4, Look::SIZE);
         assert_eq!(f[f.len() - 8..], look.advanced_uniform());
         let f = &f[..f.len() - 8];
-        // Before the Advanced settings: the environment light, wire fade,
-        // glass and plain vertex-map colour, in that order.
+        assert_eq!(&f[f.len() - 4..], &[0.; 4], "curvature off");
+        let f = &f[..f.len() - 4];
+        // Before the curvature row: environment light, wire fade, glass,
+        // and plain vertex-map colour.
         let map = crate::graphics::fill_slim::plain_map().to_array();
         assert_eq!(f[f.len() - 4..], map.map(|v| f32::from(v) / 255.));
         let f = &f[..f.len() - 4];
@@ -7146,8 +7195,9 @@ mod tests {
         assert!(!ghost.glass_on(), "Transparency Override");
         let last = |l: &Look| {
             let b = l.bytes();
-            // The glass row, before the plain map and two Advanced rows.
-            f32::from_le_bytes(b[b.len() - 64..][..4].try_into().unwrap())
+            // The glass row, before the plain map, curvature, and two Advanced rows.
+            const GLASS_ROW_FROM_END: usize = 5 * 16;
+            f32::from_le_bytes(b[b.len() - GLASS_ROW_FROM_END..][..4].try_into().unwrap())
         };
         assert_eq!(last(&with(Style::Advanced)), 1.);
         assert_eq!(last(&with(Style::Default)), 0.);

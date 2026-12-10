@@ -11316,3 +11316,18 @@ The menu provisionally runs Flip U, Rotate Polygons and Mirror about U = 0.5.
 - **FLS-Q-PLACE** A falloff item's placement is its own Position / Rotation / Scale (about its rig pivot), read in the mesh item's space; its parents are ignored. New falloff items now start with no transform (they used to copy the mesh's), so their values read as typed. Open: should a falloff parented to a locator follow that locator (in the mesh's space)?
 - **FLS-Q-OLD** Answered (Jason 2026-12-09: fix old scenes on open). Native version 110: a scene that the old world-space reading would shape differently saves as 110 (one where both agree keeps its older number); opening an older one gives each linked falloff the transform `mesh_world⁻¹ · falloff_world` (its old world-space meaning for its mesh), so it looks as before; a falloff that copied its mesh's transform ends up untransformed. Provisional: a falloff shared by meshes with different transforms matches the first user in the item order (not the selection); keyed falloff channels keep their keys; a falloff whose result is squashed flat is left as it was. Falloffs no op links are untouched.
 - **FLS-Q-ITEM** Selecting the falloff item itself and moving it in Item mode still shows the item gizmo at its own transform as a world placement, not carried by its mesh. Only the Mesh Stack step's falloff handles follow the mesh (FLS-06/07).
+
+## Advanced viewport curvature (§9 and §11, provisional)
+
+- AVP-CURVATURE-01. On a fresh view, select a curvature display and apply the
+  Simplified Modelling preset. The spec leaves the slider range, starting value,
+  and screen-space mode of the preset open. Use 0–100%, start at 50%, and use
+  Screen-Space Normals for Simplified Modelling.
+- AVP-CURVATURE-02. In Material mode, place a Curvature occlusion layer inside
+  a masked material group. Use the enabled layer and matching polygon context
+  to opt in. Should painted masks, layer opacity above zero, or the layer's
+  distance alter the viewport effect?
+- AVP-CURVATURE-03. Orbit a smooth rounded mesh with a small normal-map
+  pattern. Screen-Space Normals currently uses a wide fit to visible depth to
+  estimate the mesh's surface normals. Should its input include authored
+  normals, normal maps or bump maps? Fast uses interpolated mesh normals.

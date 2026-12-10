@@ -1,7 +1,8 @@
 //! The Advanced section and its command-backed controls.
 use super::*;
 use crate::view::advanced_view::{
-    self, Anisotropic, Detail, DisplayOverride, Dither, Lighting, Options, Preset, ShadowResolution,
+    self, Anisotropic, CurvatureDisplay, CurvatureMode, Detail, DisplayOverride, Dither, Lighting,
+    MAX_CURVATURE_INTENSITY, Options, Preset, ShadowResolution,
 };
 
 use advanced_view::{AmbientOcclusion, Occlusion};
@@ -12,6 +13,9 @@ const AO_INTENSITY: &str = "advanced_ao_intensity";
 const AO_RADIUS: &str = "advanced_ao_radius";
 const ANISOTROPIC: &str = "advanced_anisotropic";
 const BUMP: &str = "advanced_bump";
+const CURVATURE_DISPLAY: &str = "advanced_curvature_display";
+const CURVATURE_INTENSITY: &str = "advanced_curvature_intensity";
+const CURVATURE_MODE: &str = "advanced_curvature_mode";
 const DETAIL: &str = "advanced_detail";
 const DISPLAY: &str = "advanced_display";
 const DITHER: &str = "advanced_dither";
@@ -29,6 +33,15 @@ pub(super) const COMMANDS: &[(&str, &str)] = &[
     ("operandi.view3d.advancedAoIntensity", AO_INTENSITY),
     ("operandi.view3d.advancedAoRadius", AO_RADIUS),
     ("operandi.view3d.advancedBumpMaps", BUMP),
+    (
+        "operandi.view3d.advancedCurvatureDisplay",
+        CURVATURE_DISPLAY,
+    ),
+    (
+        "operandi.view3d.advancedCurvatureIntensity",
+        CURVATURE_INTENSITY,
+    ),
+    ("operandi.view3d.advancedCurvatureMode", CURVATURE_MODE),
     ("operandi.view3d.advancedDetail", DETAIL),
     ("operandi.view3d.advancedDisplay", DISPLAY),
     (
@@ -62,6 +75,15 @@ pub(super) fn apply(drawing: &mut view_display::Drawing, values: &Values, k: &st
         }
         ANISOTROPIC => opt.anisotropic = Anisotropic::CHOICES[choice].0,
         BUMP => opt.bump_maps = values.bool(k),
+        CURVATURE_DISPLAY => opt.curvature_display = CurvatureDisplay::CHOICES[choice].0,
+        CURVATURE_INTENSITY => {
+            opt.curvature_intensity = values
+                .number(k)
+                .round()
+                .clamp(0., f64::from(MAX_CURVATURE_INTENSITY))
+                as u8;
+        }
+        CURVATURE_MODE => opt.curvature_mode = CurvatureMode::CHOICES[choice].0,
         DETAIL => opt.detail = Detail::CHOICES[choice].0,
         DISPLAY => opt.display_override = DisplayOverride::CHOICES[choice].0,
         DITHER => opt.dither = Dither::CHOICES[choice].0,
@@ -91,7 +113,13 @@ pub(super) fn values(v: &mut Values, drawing: &view_display::Drawing) {
     let lighting = o
         .lighting
         .unwrap_or_else(|| Lighting::legacy(drawing.scene_lighting));
+    v.set(
+        CURVATURE_INTENSITY,
+        Value::Number(f64::from(o.curvature_intensity)),
+    );
     for (key, value) in [
+        (CURVATURE_DISPLAY, o.curvature_display.index()),
+        (CURVATURE_MODE, o.curvature_mode.index()),
         (AO, o.occlusion.mode.index()),
         (ANISOTROPIC, o.anisotropic.index()),
         (DETAIL, o.detail.index()),
@@ -221,6 +249,45 @@ pub(super) fn extend_tabs(tabs: &mut [panel::Tab], show: bool) {
         ),
     ]);
     rows.extend(occlusion_rows(o.occlusion));
+    rows.extend(curvature_rows(o));
+}
+
+// UIC-113/117. Use the property's percent field and keep dependent rows visible.
+fn curvature_rows(o: Options) -> [Row; 3] {
+    let enabled = When::ChoiceIn(
+        CURVATURE_DISPLAY,
+        vec![
+            CurvatureDisplay::Material.index(),
+            CurvatureDisplay::Viewport.index(),
+        ],
+    );
+    [
+        choice(
+            CURVATURE_DISPLAY,
+            "Curvature Display",
+            CurvatureDisplay::CHOICES,
+            o.curvature_display.index(),
+            "Show curvature on Advanced surfaces or restrict it to materials with a Curvature occlusion layer",
+        ),
+        choice(
+            CURVATURE_MODE,
+            "Curvature Mode",
+            CurvatureMode::CHOICES,
+            o.curvature_mode.index(),
+            "Fast uses derivatives. Screen-space modes emphasize polygon edges or smooth forms",
+        )
+        .when(enabled.clone()),
+        Row::number(
+            CURVATURE_INTENSITY,
+            "Curvature Intensity",
+            Unit::Percent,
+            f64::from(o.curvature_intensity),
+        )
+        .range(0., f64::from(MAX_CURVATURE_INTENSITY))
+        .tip("How strongly convex areas brighten and concave areas darken")
+        .when(enabled)
+        .not_channel(),
+    ]
 }
 
 fn occlusion_rows(o: Occlusion) -> [Row; 4] {

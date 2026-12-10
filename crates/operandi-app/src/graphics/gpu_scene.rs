@@ -1561,7 +1561,7 @@ impl MaterialLooks {
         // The masked selection sets this polygon is in (G-01), as renders
         // fold them (#264).
         let sets: Vec<&str> = self.set_names_in(sets).collect();
-        let surface = tree.evaluate(&operandi_core::shader_eval::Context {
+        let surface = tree.evaluate_for_viewport(&operandi_core::shader_eval::Context {
             item,
             ancestors: &ancestors,
             material,
@@ -1730,15 +1730,17 @@ impl MaterialLooks {
             || list.is_some()
             || clear.is_some()
             || cut > 0.
-            || untextured.is_some())
-        .then_some(Made {
-            program,
-            params,
-            untextured,
-            list,
-            clear,
-            cut,
-        })
+            || untextured.is_some()
+            || surface.viewport_curvature)
+            .then_some(Made {
+                program,
+                params,
+                untextured,
+                list,
+                clear,
+                cut,
+                curvature: surface.viewport_curvature,
+            })
     }
     fn untextured_values(
         &self,
@@ -2569,6 +2571,7 @@ struct Made {
     clear: Option<[f32; 4]>,
     /// The average share its cut-outs remove (shadows only).
     cut: f32,
+    curvature: bool,
 }
 #[derive(PartialEq)]
 struct Untextured {
@@ -2576,6 +2579,9 @@ struct Untextured {
     params: operandi_core::blender_principled::Params,
     clear: Option<[f32; 4]>,
 }
+
+/// The material instance's flag for a matching Curvature occlusion layer.
+pub(crate) const MATERIAL_CURVATURE: u32 = 1 << 31;
 
 /// An opaque instance's `Programs::clear` row.
 pub const OPAQUE: [f32; 4] = [1., 1., 1., 0.];
@@ -2591,7 +2597,8 @@ struct Programs {
     /// Per instance (index 0 unused): its code (0: the vertex colour), its
     /// first parameter row, its principled values' first row, and bit 0
     /// whether it has them (else the plain fill's) with its list's code
-    /// above (its parameters follow the principled rows).
+    /// above (its parameters follow the principled rows). The top bit
+    /// marks viewport curvature and is independent of the compiled list.
     instances: Vec<[u32; 4]>,
     /// Per instance, its see-through tint and amount (`OPAQUE` for none),
     /// read by the fill shaders' `op_clear`.
@@ -2625,6 +2632,7 @@ impl Programs {
             list,
             clear,
             cut,
+            curvature,
         } = made;
         if self.instances.is_empty() {
             self.instances.push([0; 4]);
@@ -2681,6 +2689,9 @@ impl Programs {
             // list reads.
             None => (list_uv.flatten(), None, false),
         };
+        if curvature {
+            entry[3] |= MATERIAL_CURVATURE;
+        }
         self.instances.push(entry);
         self.clear.push(clear.unwrap_or(OPAQUE));
         let through = clear.map_or(0., |c| c[3]).max(cut);

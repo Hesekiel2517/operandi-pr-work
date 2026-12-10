@@ -5503,3 +5503,7 @@ Provisional material, lighting and overlay choices are recorded under
 ## 2026-12-09 — Camera view shows the camera's roll (branch camera-view-roll)
 
 - #943: Camera view (and Light view) now takes the item's roll, its turn about its own aim, as the Preview and the render do. Before, the view always stood upright, and navigating in Camera view wrote the camera back without its roll. Guide: interface/window.md.
+
+- Advanced viewport curvature (§9) adds Fast and two screen-space modes,
+  starting Off. Screen-space modes share the ambient occlusion budget and
+  drop under pressure. Normals uses a wider depth fit pending AVP-CURVATURE-03.
