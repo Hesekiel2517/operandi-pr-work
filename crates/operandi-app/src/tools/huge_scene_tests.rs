@@ -28,6 +28,7 @@
 //! footprint on macOS); the card's memory after it; bytes sent to the
 //! card; and bytes written to disk. Draw calls aren't counted yet: the
 //! renderer has no counter (it belongs with the viewport drawing work).
+mod instancers;
 mod slider_drag;
 
 use super::huge_scene_shapes::{self, Shape};
@@ -831,6 +832,10 @@ fn broken(
 #[test]
 #[ignore = "opt-in huge-scene test (OPERANDI_HUGE_SCENE=a|b|c), run nightly by scripts/huge-scene-test.sh"]
 fn huge_scene_actions() {
+    if std::env::var("OPERANDI_HUGE_SCENE").as_deref() == Ok("instancers") {
+        instancers::run();
+        return;
+    }
     if std::env::var("OPERANDI_HUGE_SCENE").as_deref() == Ok("uv") {
         uv_drag::run();
         return;
@@ -959,6 +964,8 @@ fn the_limits_file_reads_and_names_real_actions() {
     for l in parse_limits(LIMITS) {
         let actions: &[&str] = if l.scene == uv_drag::LABEL {
             &["idle", "first_move", "move"]
+        } else if l.scene == instancers::LABEL {
+            instancers::ACTIONS
         } else {
             assert!(Shape::from_label(&l.scene).is_some(), "{l:?}");
             &ACTIONS

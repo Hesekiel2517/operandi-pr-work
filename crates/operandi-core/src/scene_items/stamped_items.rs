@@ -93,6 +93,12 @@ impl StampedItems {
         self.replica_identities = Some(Arc::new(identities));
     }
 
+    /// How many Instancer copies (children included) the evaluated list
+    /// holds; 0 for a document's own list.
+    pub fn replica_count(&self) -> usize {
+        self.replica_identities.as_ref().map_or(0, |ids| ids.len())
+    }
+
     pub(crate) fn replica_identity(&self, id: u64) -> Option<(Option<u64>, u32)> {
         self.replica_identities.as_ref()?.get(&id).copied()
     }

@@ -5,6 +5,15 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
+- Instancers on simulations: a 3D view now shows how many particles each
+  shown simulation has at the current frame (a liquid's particles, a sand
+  pile's grains), and warns in orange when it shows more than 100,000
+  Instancer copies, with the hint to lower Display Density. Copies on big
+  point clouds are made on every core, and `operandi.scene.snapshot`
+  keeps a still scene's copies between polls (0.6 s to 0.04 s for 200,000
+  copies). Each scatter now has a `count` and a `revision`, and the new
+  `matrices:` option (all, none or scatter ids) lets a render bridge ask
+  for the 18 MB of rows only when a revision changed.
 - Sand, snow, soil and slurry: the Material Body tab has a new Material
   Values section with every number the material law uses (Density,
   Stiffness, Poisson's Ratio, Friction Angle, Cohesion, snow's Critical

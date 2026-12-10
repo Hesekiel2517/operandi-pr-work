@@ -7,11 +7,16 @@
 //! and the environment. Geometry (points, polygons, material tag per
 //! polygon, UVs and shading normals per polygon corner) comes only for the
 //! meshes named in `geometry:` (ids, or `all`), so a bridge that polls asks
-//! again only for meshes whose `revision` changed.
+//! again only for meshes whose `revision` changed. Replicator copies come
+//! the same way: each scatter always has its `count` and `revision`, and
+//! its `matrices` unless `matrices:` leaves them out (a fluid's 200,000
+//! copies are about 18 MB of rows; sending them on every poll of a still
+//! scene took most of a second).
 use crate::camera_light::Projection;
 use crate::shader_eval::{Context, Expr, Input, Principled};
 use glam::DMat4;
-use serde_json::{Map, Value, json};
+use serde::Serialize;
+use serde_json::{Map, Value, json, value::RawValue};
 use std::collections::{BTreeMap, HashSet};
 
 /// The handler behind the registry entry: a query changes nothing.
@@ -61,7 +66,8 @@ fn geometry_arg(a: &Map<String, Value>) -> Result<Geometry, String> {
         .map(Geometry::Some)
 }
 
-/// `operandi.scene.snapshot [geometry:<ids>|all] [time:<s>] [lxo:true]`.
+/// `operandi.scene.snapshot [geometry:<ids>|all] [time:<s>] [lxo:true]
+/// [matrices:all|none|<ids>] [transforms:true]`.
 pub fn answer(
     e: &crate::Editor,
     name: &str,
@@ -69,6 +75,19 @@ pub fn answer(
 ) -> Option<Result<String, String>> {
     if name != "operandi.scene.snapshot" {
         return None;
+    }
+    // `transforms:true`: only where things are, read from the document
+    // without evaluating it, cheap enough to ask on every tick of a live
+    // link while a light or the camera is dragged.
+    match flag(a.get("transforms")) {
+        Some(true) => return Some(Ok(transforms(&e.scene).to_string())),
+        Some(false) => {}
+        None => {
+            return Some(Err(format!(
+                "transforms: {} isn't true or false",
+                a["transforms"]
+            )));
+        }
     }
     // What renders read: mesh stacks, deformers and animation at the
     // current time, Replicators with their copies.
@@ -97,21 +116,21 @@ pub fn answer(
         ),
         None => e.evaluated(crate::evaluate::Purpose::Final),
     };
-    let lxo = match a.get("lxo") {
-        None | Some(Value::Null) => false,
-        Some(Value::Bool(b)) => *b,
-        Some(Value::String(s)) => matches!(s.trim(), "true" | "1" | "on" | "yes"),
-        Some(Value::Number(n)) => n.as_f64().is_some_and(|n| n != 0.),
-        Some(v) => return Some(Err(format!("lxo: {v} isn't true or false"))),
+    let lxo = match flag(a.get("lxo")) {
+        Some(on) => on,
+        None => return Some(Err(format!("lxo: {} isn't true or false", a["lxo"]))),
     };
-    Some(geometry_arg(a).map(|g| {
+    let rows_wanted = match scatter_arg(a) {
+        Ok(w) => w,
+        Err(err) => return Some(Err(err)),
+    };
+    Some(geometry_arg(a).and_then(|g| {
+        let scatters = scatter_memo(&scene);
         let mut answer = snapshot(&scene, &g);
         // Always a short summary, so a kit polling the scene knows when to
         // ask for the records themselves (a new file opened).
-        if !e.scene.lxo_kept.is_empty()
-            && let Value::Object(o) = &mut answer
-        {
-            o.insert(
+        if !e.scene.lxo_kept.is_empty() {
+            answer.insert(
                 "lxo_kept".into(),
                 json!({
                     "source": e.scene.lxo_kept.source,
@@ -121,14 +140,167 @@ pub fn answer(
         }
         // The imported LXO's kept records (lxo/kept.rs), as imported: the
         // document's, not the evaluated scene's.
-        if lxo && let Value::Object(o) = &mut answer {
-            o.insert(
+        if lxo {
+            answer.insert(
                 "lxo".into(),
                 serde_json::to_value(&e.scene.lxo_kept).unwrap_or(Value::Null),
             );
         }
-        answer.to_string()
+        let scatters = scatters
+            .iter()
+            .map(|scatter| ScatterJson {
+                id: &scatter.id,
+                replicator: scatter.replicator,
+                source: scatter.source,
+                count: scatter.count,
+                revision: &scatter.revision,
+                matrices: rows_wanted
+                    .wants(&scatter.id)
+                    .then_some(scatter.rows.as_ref()),
+            })
+            .collect();
+        serde_json::to_string(&SnapshotJson {
+            fields: answer,
+            scatters,
+        })
+        .map_err(|err| err.to_string())
     }))
+}
+
+/// A true-or-false argument: absent is false, None when it is neither.
+fn flag(v: Option<&Value>) -> Option<bool> {
+    match v {
+        None | Some(Value::Null) => Some(false),
+        Some(Value::Bool(b)) => Some(*b),
+        Some(Value::String(s)) => match s.trim() {
+            "true" | "1" | "on" | "yes" => Some(true),
+            "false" | "0" | "off" | "no" | "" => Some(false),
+            _ => None,
+        },
+        Some(Value::Number(n)) => n.as_f64().map(|n| n != 0.),
+        Some(_) => None,
+    }
+}
+
+/// The render camera, the lights and every mesh's world matrix and
+/// visibility, as the snapshot gives them, from the document as it is
+/// (no mesh stacks, deformers or animation evaluated).
+fn transforms(scene: &crate::Scene) -> Value {
+    let frame = scene.render.frame;
+    let camera_id = scene.render_camera();
+    let size = camera_id
+        .and_then(|id| scene.item(id))
+        .and_then(|i| i.camera.as_ref())
+        .map_or(frame, |c| c.render_size(frame));
+    let meshes: Vec<Value> = scene
+        .items
+        .iter()
+        .filter(|i| i.is_mesh() && crate::replicator::copy_replicator(i.id).is_none())
+        .filter_map(|item| {
+            let world = scene.world_matrix(item.id).ok()?;
+            Some(json!({"id": item.id, "visible": scene.shows(item), "world": rows(world)}))
+        })
+        .collect();
+    json!({
+        "camera": camera_id.and_then(|id| camera(scene, id, size)),
+        "lights": lights(scene),
+        "meshes": meshes,
+    })
+}
+
+/// Which scatters' `matrices` the answer carries (`matrices:`, like
+/// `geometry:`): all (the default), none, or scatter ids.
+enum Rows {
+    All,
+    None,
+    Some(HashSet<String>),
+}
+
+impl Rows {
+    fn wants(&self, id: &str) -> bool {
+        match self {
+            Rows::All => true,
+            Rows::None => false,
+            Rows::Some(ids) => ids.contains(id),
+        }
+    }
+}
+
+fn scatter_arg(a: &Map<String, Value>) -> Result<Rows, String> {
+    let text = match a.get("matrices") {
+        None | Some(Value::Null) => return Ok(Rows::All),
+        Some(Value::Bool(b)) => return Ok(if *b { Rows::All } else { Rows::None }),
+        Some(Value::String(s)) => s.clone(),
+        Some(Value::Array(list)) => list
+            .iter()
+            .map(|v| v.as_str().map_or_else(|| v.to_string(), str::to_owned))
+            .collect::<Vec<_>>()
+            .join(","),
+        Some(other) => return Err(format!("matrices: {other} isn't all, none or scatter ids")),
+    };
+    let text = text.trim();
+    if text.eq_ignore_ascii_case("all") || text.eq_ignore_ascii_case("true") {
+        return Ok(Rows::All);
+    }
+    if text.is_empty() || text.eq_ignore_ascii_case("none") || text.eq_ignore_ascii_case("false") {
+        return Ok(Rows::None);
+    }
+    Ok(Rows::Some(
+        text.split(',').map(|s| s.trim().to_owned()).collect(),
+    ))
+}
+
+/// One scatter as the answer gives it, its rows already written as JSON.
+struct Scatter {
+    id: String,
+    replicator: u64,
+    source: u64,
+    count: usize,
+    revision: String,
+    rows: Box<RawValue>,
+}
+
+/// The scatters of the last evaluated scene asked about, by its items'
+/// stamp (equal stamps, equal items: the same copies). A still scene
+/// polled by a bridge gets them without placing a copy again.
+type Scatters = std::sync::Arc<Vec<Scatter>>;
+
+static SCATTER_MEMO: std::sync::Mutex<Option<(u64, crate::physics_items::PhysicsPoses, Scatters)>> =
+    std::sync::Mutex::new(None);
+
+fn scatter_memo(scene: &crate::Scene) -> Scatters {
+    let stamp = scene.items.stamp();
+    if let Ok(memo) = SCATTER_MEMO.lock()
+        && let Some((s, physics, made)) = memo.as_ref()
+        && *s == stamp
+        && physics.same_snapshot(&scene.physics_poses)
+    {
+        return made.clone();
+    }
+    let made = Scatters::new(scatters(scene));
+    if let Ok(mut memo) = SCATTER_MEMO.lock() {
+        *memo = Some((stamp, scene.physics_poses.clone(), made.clone()));
+    }
+    made
+}
+
+/// Serialize memoized rows verbatim alongside the other snapshot fields.
+#[derive(Serialize)]
+struct SnapshotJson<'a> {
+    #[serde(flatten)]
+    fields: Map<String, Value>,
+    scatters: Vec<ScatterJson<'a>>,
+}
+
+#[derive(Serialize)]
+struct ScatterJson<'a> {
+    id: &'a str,
+    replicator: u64,
+    source: u64,
+    count: usize,
+    revision: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    matrices: Option<&'a RawValue>,
 }
 
 /// Rows 0-2 the axes, row 3 the position (row-vector convention).
@@ -149,7 +321,7 @@ fn revision(scene: &crate::Scene, item: &crate::Item) -> String {
     format!("{:x}-{:x}", item.mesh.stamp(), h.finish())
 }
 
-fn snapshot(scene: &crate::Scene, geometry: &Geometry) -> Value {
+fn snapshot(scene: &crate::Scene, geometry: &Geometry) -> Map<String, Value> {
     let frame = scene.render.frame;
     let camera_id = scene.render_camera();
     let size = camera_id
@@ -250,7 +422,7 @@ fn snapshot(scene: &crate::Scene, geometry: &Geometry) -> Value {
         meshes.push(m);
     }
     let t = &scene.time;
-    json!({
+    let Value::Object(fields) = json!({
         "time": {
             "current": t.current.seconds(),
             "fps": t.rate.as_f64(),
@@ -262,12 +434,14 @@ fn snapshot(scene: &crate::Scene, geometry: &Geometry) -> Value {
         "materials": materials,
         "environment": environment(scene),
         "lights": lights(scene),
-        "scatters": scatters(scene),
         "kit_items": scene.kit_items_snapshot(rows),
         "kit_layers": tree.kit_layers_snapshot(),
         "outputs": outputs(&tree),
         "meshes": meshes,
-    })
+    }) else {
+        unreachable!("snapshot is an object");
+    };
+    fields
 }
 
 /// The enabled Render Outputs in panel order: the type as the Shader
@@ -292,32 +466,51 @@ fn outputs(tree: &crate::shader_tree::ShaderTree) -> Value {
     )
 }
 
-/// Every shown Replicator's copies, by source mesh: `id` is
-/// "<replicator>|<source>", `source` the mesh item whose geometry they
-/// show (ask for it by that id), `matrices` each copy's world rows.
-fn scatters(scene: &crate::Scene) -> Value {
+/// Group visible copies by Instancer and source, and keep their world rows
+/// as raw JSON so repeated polls can reuse them without rebuilding values.
+fn scatters(scene: &crate::Scene) -> Vec<Scatter> {
+    use std::hash::Hasher;
     let mut out = Vec::new();
     for rep in scene.items.iter().filter(|i| i.replicator.is_some()) {
         if !scene.shows(rep) {
             continue;
         }
-        let mut by_source: BTreeMap<u64, Vec<Value>> = BTreeMap::new();
+        let mut by_source: BTreeMap<u64, Vec<DMat4>> = BTreeMap::new();
         for copy in crate::replicator::copies(scene, rep.id, false) {
-            by_source
-                .entry(copy.source)
-                .or_default()
-                .push(rows(copy.world));
+            by_source.entry(copy.source).or_default().push(copy.world);
         }
         for (source, matrices) in by_source {
-            out.push(json!({
-                "id": format!("{}|{}", rep.id, source),
-                "replicator": rep.id,
-                "source": source,
-                "matrices": matrices,
-            }));
+            let mut h = crate::fxhash::FxHasher::default();
+            let mut rows: Vec<u8> = Vec::with_capacity(matrices.len() * 200 + 2);
+            rows.push(b'[');
+            for (k, m) in matrices.iter().enumerate() {
+                for v in m.to_cols_array() {
+                    h.write_u64(v.to_bits());
+                }
+                if k > 0 {
+                    rows.push(b',');
+                }
+                write_rows(&mut rows, m);
+            }
+            rows.push(b']');
+            out.push(Scatter {
+                id: format!("{}|{}", rep.id, source),
+                replicator: rep.id,
+                source,
+                count: matrices.len(),
+                revision: format!("{:x}-{:x}", h.finish(), matrices.len()),
+                rows: RawValue::from_string(String::from_utf8(rows).expect("JSON is UTF-8"))
+                    .expect("the matrix writer makes valid JSON"),
+            });
         }
     }
-    Value::Array(out)
+    out
+}
+
+/// `m` as [`rows`] writes it, straight into `out` (serde_json's own
+/// number writing; null for a non-finite value).
+fn write_rows(out: &mut Vec<u8>, m: &DMat4) {
+    let _ = serde_json::to_writer(out, &m.to_cols_array_2d());
 }
 
 /// Every light that takes part in a render: its kind (lower case, as the
@@ -742,6 +935,37 @@ mod tests {
     }
 
     #[test]
+    fn transforms_only_give_where_things_are() {
+        let mut e = editor_with_cube();
+        let light = e
+            .scene
+            .add_light(
+                crate::camera_light::LightSettings::new(crate::camera_light::LightKind::Point),
+                Default::default(),
+            )
+            .expect("a light");
+        let s = ask(&e, json!({"transforms": true}));
+        let meshes = s["meshes"].as_array().expect("meshes");
+        assert_eq!(meshes.len(), 1);
+        assert_eq!(meshes[0]["world"].as_array().unwrap().len(), 4);
+        assert!(
+            meshes[0].get("revision").is_none(),
+            "no shape, only the place"
+        );
+        assert_eq!(s["lights"][0]["id"], json!(light));
+        assert!(s.get("materials").is_none());
+        let full = ask(&e, json!({"transforms": "false"}));
+        assert!(full.get("materials").is_some());
+        let bad = answer(&e, "operandi.scene.snapshot", &{
+            let Value::Object(a) = json!({"lxo": "maybe"}) else {
+                unreachable!()
+            };
+            a
+        });
+        assert!(bad.expect("answers").is_err());
+    }
+
+    #[test]
     fn lights_come_with_kind_frame_and_values() {
         use crate::camera_light::{LightKind, LightSettings};
         let mut e = editor_with_cube();
@@ -843,5 +1067,135 @@ mod tests {
         assert_eq!(environment(&reopened), *sky);
         e.scene.item_mut(id).unwrap().visible = false;
         assert_eq!(ask(&e, json!({}))["environment"], image);
+    }
+
+    /// A cube copied onto `n` points in a row by an Instancer; its id.
+    fn editor_with_copies(n: usize) -> (crate::Editor, u64) {
+        let mut e = editor_with_cube();
+        let proto = e.scene.selection.item.expect("cube");
+        let cloud = add_cube(&mut e, "Points");
+        e.scene.item_mut(cloud).expect("cloud").mesh = crate::Mesh {
+            vertices: (0..n).map(|k| glam::DVec3::new(k as f64, 0., 0.)).collect(),
+            ..Default::default()
+        }
+        .into();
+        let rep = e.scene.add_replicator().expect("instancer");
+        let settings = e
+            .scene
+            .item_mut(rep)
+            .expect("rep")
+            .replicator
+            .as_mut()
+            .expect("settings");
+        settings.point_source = cloud;
+        settings.prototype = proto;
+        (e, rep)
+    }
+
+    #[test]
+    fn scatters_have_a_count_and_a_revision_and_rows_on_request() {
+        let (mut e, rep) = editor_with_copies(5);
+        let all = ask(&e, json!({}));
+        let scatter = &all["scatters"][0];
+        let id = scatter["id"].as_str().expect("id").to_owned();
+        assert!(id.starts_with(&format!("{rep}|")));
+        assert_eq!(scatter["count"], 5);
+        let rows = scatter["matrices"].as_array().expect("rows by default");
+        assert_eq!(rows.len(), 5);
+        // The rows are what `rows` writes for each copy.
+        let copies =
+            crate::replicator::copies(&e.evaluated(crate::evaluate::Purpose::Final), rep, false);
+        assert_eq!(rows[3], super::rows(copies[3].world));
+        // Left out on request, by none or by naming another scatter.
+        let none = ask(&e, json!({"matrices": "none"}));
+        assert!(none["scatters"][0].get("matrices").is_none());
+        assert_eq!(none["scatters"][0]["revision"], scatter["revision"]);
+        let other = ask(&e, json!({"matrices": ["1|2"]}));
+        assert!(other["scatters"][0].get("matrices").is_none());
+        let named = ask(&e, json!({"matrices": id}));
+        assert_eq!(
+            named["scatters"][0]["matrices"].as_array().map(Vec::len),
+            Some(5)
+        );
+        // A moved point: a new revision.
+        let cloud = e
+            .scene
+            .item(rep)
+            .and_then(|i| i.replicator.as_ref())
+            .expect("rep")
+            .point_source;
+        let mut mesh = (*e.scene.item(cloud).expect("cloud").mesh.shared()).clone();
+        mesh.vertices[2].y = 1.;
+        e.scene.item_mut(cloud).expect("cloud").mesh = mesh.into();
+        let moved = ask(&e, json!({"matrices": "none"}));
+        assert_ne!(moved["scatters"][0]["revision"], scatter["revision"]);
+        assert_eq!(moved["scatters"][0]["count"], 5);
+    }
+
+    #[test]
+    fn selected_scatter_rows_are_kept_separate_from_other_snapshot_data() {
+        let (mut e, first) = editor_with_copies(2);
+        let mut settings = e.scene.item(first).unwrap().replicator.clone();
+        settings.as_mut().unwrap().random_position.x = 1.;
+        let second = e.scene.add_replicator().unwrap();
+        e.scene.item_mut(second).unwrap().replicator = settings;
+        let full = ask(&e, json!({}));
+        let previous = full["scatters"].as_array().unwrap();
+        assert_eq!(previous.len(), 2);
+        let request = ask(
+            &e,
+            json!({"matrices": [previous[1]["id"]], "geometry": "all"}),
+        );
+        assert!(request["scatters"][0].get("matrices").is_none());
+        assert_eq!(request["scatters"][0]["revision"], previous[0]["revision"]);
+        assert_eq!(request["scatters"][1], previous[1]);
+        assert!(request["meshes"][0]["points"].is_array());
+
+        let transforms = ask(
+            &e,
+            json!({"transforms": true, "matrices": "all", "geometry": "all"}),
+        );
+        assert!(transforms.get("scatters").is_none());
+        assert!(transforms["meshes"][0].get("points").is_none());
+    }
+
+    #[test]
+    fn a_bad_matrices_value_is_refused() {
+        let e = editor_with_cube();
+        let Value::Object(a) = json!({"matrices": 3}) else {
+            unreachable!()
+        };
+        assert!(
+            answer(&e, "operandi.scene.snapshot", &a)
+                .expect("answers")
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn many_copies_come_whole_and_in_order() {
+        // Past PARALLEL_COPIES, so the copies are made side by side.
+        let (e, rep) = editor_with_copies(5000);
+        let s = ask(&e, json!({}));
+        let rows = s["scatters"][0]["matrices"].as_array().expect("rows");
+        assert_eq!(rows.len(), 5000);
+        for (k, row) in rows.iter().enumerate().step_by(997) {
+            assert_eq!(row[3][0], json!(k as f64), "copy {k} sits on point {k}");
+        }
+        let shown = e.evaluated(crate::evaluate::Purpose::Final);
+        let copies: Vec<&crate::Item> = shown
+            .items
+            .iter()
+            .filter(|i| crate::replicator::copy_replicator(i.id) == Some(rep))
+            .collect();
+        assert_eq!(copies.len(), 5000);
+        assert_eq!(shown.items.replica_count(), 5000);
+        for (k, c) in copies.iter().enumerate().step_by(613) {
+            assert_eq!(
+                crate::replicator::copy_instance(&shown, c.id, false),
+                Some(k as u64)
+            );
+            assert!((c.transform.translation.x - k as f64).abs() < 1e-9);
+        }
     }
 }

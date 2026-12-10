@@ -187,14 +187,22 @@ def set_tag(item, kind, value):
     run("item.channel", item=item, name="tag:" + kind, value=value)
 
 
-def scene_snapshot(geometry=None, time=None, lxo=False):
+def scene_snapshot(geometry=None, time=None, lxo=False, transforms=False, matrices=None):
     """The evaluated scene for a bridge to an outside renderer, as a dict:
     time, render size, render camera, every mesh (id, name, parent, visible,
     world, revision), materials by tag, lights, Replicators as scatters and
     the environment. geometry: mesh ids (or "all") whose points, polygons,
     tags, UVs and normals come too. time: seconds, the scene at that moment
     (the document doesn't move). lxo: True adds "lxo", the records an LXO
-    import kept for kits (plug-in materials, node graphs and settings)."""
+    import kept for kits (plug-in materials, node graphs and settings).
+    matrices: which scatters carry their copies' world rows: None or "all"
+    (every one), "none", or scatter ids. Every scatter has a count and a
+    revision, so a bridge that polls asks for rows only when one changed.
+    transforms: True answers only where things are (camera, lights, meshes'
+    id, visible and world), cheap enough for every tick."""
+    if transforms:
+        return query("operandi.scene.snapshot", transforms=True)
+
     args = {}
     if geometry is not None:
         if not isinstance(geometry, str):
@@ -204,6 +212,10 @@ def scene_snapshot(geometry=None, time=None, lxo=False):
         args["time"] = float(time)
     if lxo:
         args["lxo"] = True
+    if matrices is not None:
+        if not isinstance(matrices, str):
+            matrices = ",".join(str(m) for m in matrices) or "none"
+        args["matrices"] = matrices
     return query("operandi.scene.snapshot", **args)
 
 

@@ -918,6 +918,18 @@ fn expand_anew(scene: &Scene, display: bool) -> Option<Scene> {
         // Ids past the id space (a generator's hashed ids) keep their low
         // bits, so they too stay put.
         let mut slots = Slots::new(made.iter().map(|c| c.id & Slots::MASK));
+        if !settings.hierarchy {
+            let at = |n: usize| times.get(n).map_or(scene, |t| poses.at(*t));
+            push_flat_copies(
+                &mut out,
+                &mut identities,
+                (rep, settings),
+                made,
+                &at,
+                &mut slots,
+            );
+            continue;
+        }
         for (n, copy) in made.into_iter().enumerate() {
             let at = times.get(n).map_or(scene, |t| poses.at(*t));
             let Some(source) = at.item(copy.source) else {
@@ -961,6 +973,87 @@ fn expand_anew(scene: &Scene, display: bool) -> Option<Scene> {
     }
     out.items.attach_replica_identities(identities);
     Some(out)
+}
+
+/// Below this many copies one thread makes them (no hand-off cost).
+const PARALLEL_COPIES: usize = 4096;
+
+/// Replicator `rep`'s copies without the prototype's children, made on
+/// every core (a fluid's 200,000 particles made one by one took 0.4 s a
+/// frame). The same items, ids and order as the one-by-one loop in
+/// [`expand_anew`]: which copies get a slot is settled first, in order,
+/// then the items are made side by side from one template per source
+/// and pose (looking an item up takes the scene index's lock).
+fn push_flat_copies<'s>(
+    out: &mut Scene,
+    identities: &mut crate::scene_items::stamped_items::ReplicaIdentities,
+    (rep, settings): (u64, &Replicator),
+    made: Vec<Copy>,
+    at: &(dyn Fn(usize) -> &'s Scene + Sync),
+    slots: &mut Slots,
+) {
+    use rayon::prelude::*;
+    let parallel = made.len() >= PARALLEL_COPIES;
+    // Per copy, its template: the source as a copy, from the scene at the
+    // copy's time (one per distinct source and pose).
+    let mut templates: Vec<Item> = Vec::new();
+    let mut known: crate::fxhash::FxHashMap<(*const Scene, u64), Option<usize>> =
+        Default::default();
+    let of: Vec<Option<usize>> = (made.iter().enumerate())
+        .map(|(n, copy)| {
+            let scene = at(n);
+            *known
+                .entry((scene as *const Scene, copy.source))
+                .or_insert_with(|| {
+                    let source = scene.item(copy.source)?;
+                    templates.push(virtual_copy(scene, source, 0));
+                    Some(templates.len() - 1)
+                })
+        })
+        .collect();
+    let transform = |(n, copy): (usize, &Copy)| {
+        of[n]?;
+        crate::duplicate_items::local_transform(DMat4::IDENTITY, copy.world).ok()
+    };
+    let transforms: Vec<Option<Transform>> = if parallel {
+        made.par_iter().enumerate().map(transform).collect()
+    } else {
+        made.iter().enumerate().map(transform).collect()
+    };
+    // Slots in order: a copy that can't be placed takes none.
+    let mut placed: Vec<(usize, u64, Transform)> = Vec::with_capacity(made.len());
+    for (n, t) in transforms.into_iter().enumerate() {
+        let Some(t) = t else { continue };
+        let Some(slot) = slots.take(Some(made[n].id & Slots::MASK)) else {
+            break;
+        };
+        placed.push((n, copy_id(rep, slot), t));
+    }
+    let item = |&(n, id, ref t): &(usize, u64, Transform)| {
+        let mut c = templates[of[n].unwrap_or_default()].clone();
+        c.id = id;
+        c.transform = t.clone();
+        c.parent = None;
+        c
+    };
+    let items: Vec<Item> = if parallel {
+        placed.par_iter().map(item).collect()
+    } else {
+        placed.iter().map(item).collect()
+    };
+    out.items.reserve(items.len());
+    identities.reserve(items.len());
+    for ((n, id, _), c) in placed.into_iter().zip(items) {
+        out.items.push(c);
+        let instance = made[n].id;
+        identities.insert(
+            id,
+            (
+                Some(instance),
+                copy_shading_random(settings.seed, rep, instance, None),
+            ),
+        );
+    }
 }
 
 pub(crate) fn copy_poses<'a>(

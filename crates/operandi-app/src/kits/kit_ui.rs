@@ -526,8 +526,11 @@ impl Operandi {
     }
 }
 
-/// How often a shown panel picture looks at its file again.
-pub(crate) const IMAGE_CHECK: std::time::Duration = std::time::Duration::from_millis(300);
+/// How often a shown panel picture looks at its file again: a renderer's
+/// live picture changes several times a second while something is dragged
+/// (Leo, 2026-12-10: 300 ms made the Octane view jerky); a look is one
+/// file stat.
+pub(crate) const IMAGE_CHECK: std::time::Duration = std::time::Duration::from_millis(100);
 
 /// A panel picture as last loaded: the file's modification time and its
 /// texture (`None` while the file is missing or unreadable).

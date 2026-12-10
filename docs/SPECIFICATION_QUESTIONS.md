@@ -11371,3 +11371,9 @@ The menu provisionally runs Flip U, Rotate Polygons and Mirror about U = 0.5.
   typed package grants, explicit Apply, and native interactive callbacks
   still need their public declarations and acceptance checks. Which
   manifest shapes should replace this provisional single-tool profile?
+
+## Simulation counts and many Instancer copies in the 3D view (2026-12-10, provisional)
+
+- A 3D view shows one line per shown simulation with particles at the current frame ("<item>: 184,532 particles"), under its header (under View Information's lines when those show); it is not a View Information option and playblasts leave it out. Is that the place and the wording, and should it be an option?
+- Past 100,000 Instancer copies (children included) in a view's evaluated scene, an orange line warns that the view may be slow and points to Display Density. The threshold is Operandi's own (about a third of a second to remake the copies on each frame of a playing simulation on a 4-core machine). Nothing is lowered automatically.
+- `operandi.scene.snapshot`: each scatter gets `count` and `revision`, and `matrices:` (all, none or scatter ids, default all) says which carry their rows, the way `geometry:` does for meshes.
