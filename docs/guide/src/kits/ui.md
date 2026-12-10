@@ -126,7 +126,8 @@ below the picture. The kit's buttons stay above it.
 Some kits show a stack of layers, such as a renderer's compositor. Open
 the content arrow in a view area and choose the kit's stack view.
 
-- Click a tab to switch groups. Click a layer to select it, or click its
+- Click a tab to switch groups. Right-click a tab for its commands, such
+  as renaming or deleting it, when the kit offers them. Click a layer to select it, or click its
   triangle to show or hide its children.
 - Drag a layer above or below another layer to reorder it. Some kits also
   let you drag entries such as render passes from another view into the

@@ -47,6 +47,9 @@ pub(crate) struct Stack {
 pub(crate) struct Tab {
     pub id: String,
     pub label: String,
+    /// Its right-click menu (entries as a row's `menu`, run with the
+    /// tab's id).
+    pub menu: Vec<MenuEntry>,
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq)]
@@ -656,8 +659,12 @@ fn stack_tabs(ui: &mut egui::Ui, stack: &Stack, cmd: &str, run: &mut Vec<String>
     ui.horizontal(|ui| {
         for t in &stack.tabs {
             let on = stack.tab.as_deref() == Some(t.id.as_str());
-            if ui.selectable_label(on, &t.label).clicked() && !on {
+            let r = ui.selectable_label(on, &t.label);
+            if r.clicked() && !on {
                 run.push(line(cmd, "tab", &t.id, &[]));
+            }
+            if !t.menu.is_empty() {
+                r.context_menu(|ui| menu_entries(ui, &t.menu, &t.id, cmd, run));
             }
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -1599,6 +1606,12 @@ mod tests {
         )
         .expect("reads");
         assert!(stack.columns[0].whip);
+        let tabs = parse(
+            r#"{"command": "kit.x", "tabs": [{"id": "c1", "label": "Comp 1",
+                "menu": [{"label": "Delete Comp", "action": "deletecomp"}]}]}"#,
+        )
+        .expect("reads");
+        assert_eq!(tabs.tabs[0].menu[0].action, "deletecomp");
         assert_eq!(
             line(
                 "kit.x",

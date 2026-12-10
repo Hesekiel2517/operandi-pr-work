@@ -495,7 +495,8 @@ changes (once the pointer is let go), so the panel applies itself.
   picture: click to start).
 - **Stack views.** A `[[view]]` with `stack` (a JSON file in the kit's
   folders; `image` may then be left out) draws a layer stack in place of
-  the picture, like a compositor's: `tabs` (`id`, `label`) with the
+  the picture, like a compositor's: `tabs` (`id`, `label`, and a `menu`
+  for its right-click, run with the tab's id) with the
   shown `tab`, `columns` (`key`, `label`, `kind` check, label, choice or
   number, `width`, `choices`, `min`, `max`, `suffix`, `decimals`) and
   `rows`, top first (`id`, `depth`, `cells` by column key, a choice cell
