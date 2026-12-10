@@ -252,6 +252,14 @@ fn progressive_aa_off(frames: &u8) -> bool {
 }
 
 impl WireframeAa {
+    pub(crate) fn shader_code(self) -> f32 {
+        match self {
+            Self::System => 0.,
+            Self::Off => 1.,
+            Self::Full => 2.,
+        }
+    }
+
     fn is_system(&self) -> bool {
         *self == Self::System
     }
