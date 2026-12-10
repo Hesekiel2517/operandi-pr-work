@@ -389,3 +389,31 @@ fn kit_meshop_bulk_cache_tracks_linked_mesh_and_declared_time() {
     assert_eq!(y(&e), 5.0);
     assert_eq!(runs.load(Ordering::Relaxed), 3);
 }
+
+#[test]
+fn kit_meshop_bulk_upgrades_a_saved_legacy_step_after_the_old_kit_is_off() {
+    use operandi_core::kits::{kit_manifest::KitManifest, kit_meshop};
+
+    let kit = "test_lift_upgrade";
+    let name = "liftUpgrade";
+    let original = test_manifest(name).replace("id = \"test\"", &format!("id = {kit:?}"));
+    let legacy = original
+        .replace("api_version = 4", "api_version = 2")
+        .replace("callback = \"lift\"", "function = \"lift\"")
+        .replace("effect = \"positions\"\n", "");
+    let legacy = KitManifest::parse(&legacy).unwrap();
+    assert!(kit_meshop::register_kit_ops(kit, "Lift", &legacy.meshops).is_empty());
+    let (mut editor, item) = editor();
+    editor
+        .dispatch(Command::MeshOpCreate(kit_meshop::type_id(kit, name)))
+        .unwrap();
+    let contract = KitContract::parse(&original).unwrap();
+    kit_meshop::set_kit_on(kit, true);
+    let occupied = WorkerMeshOps::register(&contract, Box::new(lift));
+    kit_meshop::set_kit_on(kit, false);
+    assert!(occupied.is_err());
+    let active = WorkerMeshOps::register(&contract, Box::new(lift)).unwrap();
+    assert_eq!(evaluated(&editor, item, Purpose::Final).vertices[0].y, 2.0);
+    drop(active);
+    assert_eq!(evaluated(&editor, item, Purpose::Final).vertices[0].y, 0.0);
+}

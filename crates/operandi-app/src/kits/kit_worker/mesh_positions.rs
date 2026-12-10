@@ -32,7 +32,7 @@ fn encode(call: &PositionCall<'_>) -> Result<(Value, Vec<u8>), String> {
     let selection = call.selection.unwrap_or_default();
     let bytes = wire_size(&call.mesh)
         + call.weights.len() * size_of::<f64>()
-        + selection.len() * size_of::<u32>()
+        + std::mem::size_of_val(selection)
         + call
             .links
             .iter()
@@ -111,7 +111,9 @@ fn decode(bytes: &[u8], points: usize) -> Result<Vec<[f64; 3]>, String> {
         return Err("The Mesh Stack callback returned the wrong position count".into());
     }
     Ok(bytes
-        .chunks_exact(POSITION_BYTES)
+        .as_chunks::<POSITION_BYTES>()
+        .0
+        .iter()
         .map(|position| {
             std::array::from_fn(|axis| {
                 let start = axis * size_of::<f64>();

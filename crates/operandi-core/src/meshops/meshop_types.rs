@@ -258,6 +258,11 @@ impl OpContext<'_> {
 
 /// One op type (KIT-1, K7).
 pub trait OpDef: Send + Sync {
+    /// Legacy kit definitions can be replaced by that same kit's worker.
+    fn legacy_kit(&self) -> Option<&str> {
+        None
+    }
+
     /// The saved type id: what files store and `meshop.create` takes.
     fn id(&self) -> &str;
     fn label(&self) -> &str;
@@ -616,17 +621,33 @@ fn check_registration(def: &dyn OpDef) -> Result<()> {
 
 /// Publish the whole contribution list or leave the registry as it was.
 pub(crate) fn register_batch(defs: &[Arc<dyn OpDef>]) -> Result<()> {
+    register_replacing_legacy(defs, None)
+}
+
+pub(crate) fn register_replacing_legacy(
+    defs: &[Arc<dyn OpDef>],
+    legacy_kit: Option<&str>,
+) -> Result<()> {
     for def in defs {
         check_registration(def.as_ref())?;
     }
     let mut table = TABLE.write().unwrap_or_else(|e| e.into_inner());
-    let mut ids: std::collections::BTreeSet<_> = table.iter().map(|def| def.id()).collect();
+    let replaced: std::collections::BTreeSet<_> = defs.iter().map(|def| def.id()).collect();
+    let keep = |def: &Arc<dyn OpDef>| {
+        legacy_kit.is_none() || def.legacy_kit() != legacy_kit || !replaced.contains(def.id())
+    };
+    let mut ids: std::collections::BTreeSet<_> = table
+        .iter()
+        .filter(|def| keep(def))
+        .map(|def| def.id())
+        .collect();
     for def in defs {
         let id = def.id();
         if !ids.insert(id) {
             return Err(format!("The mesh operation type “{id}” already exists"));
         }
     }
+    table.retain(keep);
     table.extend(defs.iter().cloned());
     Ok(())
 }

@@ -65,7 +65,7 @@ pub fn set_kit_on(kit: &str, on: bool) {
     }
 }
 
-fn kit_on(kit: &str) -> bool {
+pub(super) fn kit_on(kit: &str) -> bool {
     ON.lock().unwrap_or_else(|e| e.into_inner()).contains(kit)
 }
 
@@ -294,6 +294,10 @@ fn field_check(field: &Field, v: &Value) -> Result<()> {
 }
 
 impl OpDef for KitOp {
+    fn legacy_kit(&self) -> Option<&str> {
+        self.worker.is_none().then_some(self.kit.as_str())
+    }
+
     fn id(&self) -> &str {
         &self.id
     }
