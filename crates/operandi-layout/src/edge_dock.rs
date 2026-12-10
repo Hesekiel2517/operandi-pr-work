@@ -104,6 +104,55 @@ impl Layout {
         self.remove(pane)
     }
 
+    /// Keep a dock at its previous width after an outer split changes.
+    /// At the dock's own split only the view siblings take the difference.
+    pub fn set_edge_dock_width(&mut self, pane: Pane, views: &[Pane], outer: f32, width: f32) {
+        use egui_tiles::{Container, LinearDir};
+        let tree = &mut self.main;
+        let Some(tile) = tree.tiles.find_pane(&pane) else {
+            return;
+        };
+        let Some(parent) = tree.tiles.parent_of(tile) else {
+            return;
+        };
+        let Some(parent_width) = laid_width(tree, parent, outer) else {
+            return;
+        };
+        let heirs = siblings_holding(tree, parent, tile, views);
+        let Some(Tile::Container(Container::Linear(row))) = tree.tiles.get(parent) else {
+            return;
+        };
+        if row.dir != LinearDir::Horizontal {
+            return;
+        }
+        let visible = row
+            .children
+            .iter()
+            .copied()
+            .filter(|&id| tree.tiles.is_visible(id));
+        let (count, total) = visible.fold((0usize, 0.), |(n, total), id| {
+            (n + 1, total + row.shares[id])
+        });
+        let available = parent_width - GAP * count.saturating_sub(1) as f32;
+        if available <= 0. || width <= 0. {
+            return;
+        }
+        let target = total * width / available;
+        let delta = row.shares[tile] - target;
+        let heir_total: f32 = heirs.iter().map(|&id| row.shares[id]).sum();
+        if heir_total <= 0. || heir_total + delta <= 0. {
+            return;
+        }
+        if let Some(Tile::Container(Container::Linear(row))) = tree.tiles.get_mut(parent) {
+            row.shares.set_share(tile, target);
+            for heir in heirs {
+                let share = row.shares[heir];
+                row.shares
+                    .set_share(heir, share + delta * share / heir_total);
+            }
+        }
+    }
+
     /// The next key [`Layout::new_viewport_key`] would hand out.
     pub fn peek_viewport_key(&self) -> u32 {
         self.next_viewport

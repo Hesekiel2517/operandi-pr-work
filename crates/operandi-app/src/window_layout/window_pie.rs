@@ -83,6 +83,14 @@ impl Zone {
     /// beside the views above it, the Right one beside both.
     pub const BUILD: [Zone; 3] = [Zone::Lower, Zone::Left, Zone::Right];
 
+    pub(crate) fn opposite(self) -> Option<Self> {
+        match self {
+            Zone::Left => Some(Zone::Right),
+            Zone::Right => Some(Zone::Left),
+            Zone::Lower => None,
+        }
+    }
+
     pub fn word(self) -> &'static str {
         match self {
             Zone::Left => "left",
@@ -345,7 +353,7 @@ impl Operandi {
 
     /// UIC-41: dragging the split still resizes. A double-click on the
     /// zone's inside divider closes it through the same path as its button.
-    pub(crate) fn collapse_zone_at_divider(&mut self, ui: &Ui) {
+    pub(crate) fn collapse_zone_at_divider(&mut self, ui: &Ui) -> bool {
         let at = ui.input(|i| {
             i.pointer
                 .button_double_clicked(egui::PointerButton::Primary)
@@ -353,10 +361,10 @@ impl Operandi {
                 .flatten()
         });
         let Some(at) = at.filter(|&at| ui.ctx().layer_id_at(at) == Some(ui.layer_id())) else {
-            return;
+            return false;
         };
         if self.layout_blocked(ui.ctx()) {
-            return;
+            return false;
         }
         let gap = operandi_layout::GAP / 2.;
         let reach = ui.style().interaction.resize_grab_radius_side;
@@ -380,10 +388,11 @@ impl Operandi {
                 ),
             };
             if edge.contains(at) {
-                self.execute(&format!("{ZONE} zone:{} on:false", zone.word()));
-                return;
+                self.execute(&zone.line());
+                return true;
             }
         }
+        false
     }
 
     /// What zone pane `pane` shows.
@@ -562,7 +571,22 @@ impl Operandi {
                     if zone == Zone::Right {
                         heirs.extend(panes.get(&Zone::Lower).copied());
                     }
+                    let opposite = zone
+                        .opposite()
+                        .filter(|side| want.contains_key(side))
+                        .and_then(|side| panes.get(&side).copied())
+                        .and_then(|pane| {
+                            let tree = &next.main;
+                            let outer = tree.tiles.rect(tree.root?)?.width();
+                            let width = tree.tiles.rect(tree.tiles.find_pane(&pane)?)?.width();
+                            Some((pane, outer, width))
+                        });
                     next.remove_giving_room_to(pane, &heirs)?;
+                    // A horizontal split can grow inside the space freed
+                    // by a parent split. Give that width to its views.
+                    if let Some((opposite, outer, width)) = opposite {
+                        next.set_edge_dock_width(opposite, &heirs, outer, width);
+                    }
                     removed.push((zone, pane));
                 }
             }
