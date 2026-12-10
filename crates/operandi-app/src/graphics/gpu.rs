@@ -1726,8 +1726,6 @@ impl ViewportGpu {
         self.materials.anisotropic_enabled()
     }
 
-    /// Shadow maps currently resident, shared between views.
-    #[cfg(test)]
     /// Viewport mesh bytes held on the card. Both shared draw lists and
     /// subdivision control nets count once across their placements.
     pub fn held_bytes(&self) -> u64 {
