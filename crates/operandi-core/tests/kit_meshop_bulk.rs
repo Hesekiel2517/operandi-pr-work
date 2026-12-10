@@ -14,8 +14,15 @@ use std::sync::{
 
 const MANIFEST: &str = include_str!("../../../fixtures/kit-api/lift/kit.toml");
 
-fn contract(id: &str) -> KitContract {
-    KitContract::parse(&MANIFEST.replace("toy_ops", id)).unwrap()
+fn test_manifest(step: &str) -> String {
+    // Keep fixture registrations out of the built-in stack stress and scaling tests.
+    MANIFEST
+        .replace("toy_ops", "test")
+        .replace("name = \"lift\"", &format!("name = {step:?}"))
+}
+
+fn contract(step: &str) -> KitContract {
+    KitContract::parse(&test_manifest(step)).unwrap()
 }
 
 fn editor() -> (Editor, u64) {
@@ -33,8 +40,8 @@ fn editor() -> (Editor, u64) {
     (e, id)
 }
 
-fn add(e: &mut Editor, id: u64, kit: &str) -> OpRef {
-    e.dispatch(Command::MeshOpCreate(format!("{kit}.lift.item")))
+fn add(e: &mut Editor, id: u64, step: &str) -> OpRef {
+    e.dispatch(Command::MeshOpCreate(format!("test.{step}.item")))
         .unwrap();
     let item = e.scene.item(id).unwrap();
     let op = item.mesh_stack.as_ref().unwrap().ops.last().unwrap().id;
@@ -79,7 +86,7 @@ fn link_vertical_falloff(e: &mut Editor, op: OpRef) {
 
 #[test]
 fn kit_meshop_bulk_weighted_preview_order_and_undo() {
-    let registration = contract("weighted_lift");
+    let registration = contract("weightedLift");
     let runs = Arc::new(AtomicUsize::new(0));
     let count = runs.clone();
     let _active = WorkerMeshOps::register(
@@ -112,7 +119,7 @@ fn kit_meshop_bulk_weighted_preview_order_and_undo() {
         .insert("Mask".into(), [(1, 0.3)].into());
     e.scene.items[0].mesh = original.clone().into();
 
-    let weighted = add(&mut e, id, "weighted_lift");
+    let weighted = add(&mut e, id, "weightedLift");
     link_vertical_falloff(&mut e, weighted);
     let preview = Purpose::Display { base_edit: None };
     e.mesh_stack.set_background(true, None);
@@ -135,7 +142,7 @@ fn kit_meshop_bulk_weighted_preview_order_and_undo() {
         "preview and final share the batch"
     );
 
-    let full = add(&mut e, id, "weighted_lift");
+    let full = add(&mut e, id, "weightedLift");
     assert_eq!(evaluated(&e, id, Purpose::Final).vertices[1].y, 3.5);
     e.dispatch(Command::MeshOpMove {
         op: full,
@@ -151,10 +158,10 @@ fn kit_meshop_bulk_weighted_preview_order_and_undo() {
 
 #[test]
 fn kit_meshop_bulk_reopen_offline_and_freeze_replay() {
-    let manifest = contract("saved_lift");
+    let manifest = contract("savedLift");
     let active = WorkerMeshOps::register(&manifest, Box::new(lift)).unwrap();
     let (mut e, id) = editor();
-    let op = add(&mut e, id, "saved_lift");
+    let op = add(&mut e, id, "savedLift");
     e.dispatch(Command::MeshOpSet {
         op,
         values: [("height".into(), json!(3.0))].into(),
@@ -200,7 +207,7 @@ fn kit_meshop_bulk_reopen_offline_and_freeze_replay() {
 
 #[test]
 fn kit_meshop_bulk_invalid_reply_passes_the_input_through() {
-    let manifest = contract("broken_lift");
+    let manifest = contract("brokenLift");
     let _active = WorkerMeshOps::register(
         &manifest,
         Box::new(|call| {
@@ -218,7 +225,7 @@ fn kit_meshop_bulk_invalid_reply_passes_the_input_through() {
     .unwrap();
     let (mut e, id) = editor();
     let original = e.scene.item(id).unwrap().mesh.open().clone();
-    let op = add(&mut e, id, "broken_lift");
+    let op = add(&mut e, id, "brokenLift");
     link_vertical_falloff(&mut e, op);
     for (height, problem) in [
         (1.0, "one position"),
@@ -244,7 +251,7 @@ fn kit_meshop_bulk_selection_masks_the_batch_and_empty_pick_skips_it() {
     use operandi_core::mesh_stack_editor::SelOpEdit;
     use operandi_core::meshop_selection::{SelKind, SelOp};
 
-    let manifest = contract("picked_lift");
+    let manifest = contract("pickedLift");
     let _active = WorkerMeshOps::register(
         &manifest,
         Box::new(|call| {
@@ -262,7 +269,7 @@ fn kit_meshop_bulk_selection_masks_the_batch_and_empty_pick_skips_it() {
     )
     .unwrap();
     let original = e.scene.item(id).unwrap().mesh.open().clone();
-    let op = add(&mut e, id, "picked_lift");
+    let op = add(&mut e, id, "pickedLift");
     let by_index = |index: &str| {
         SelOp::new(SelKind::Index {
             index: index.into(),
@@ -295,7 +302,7 @@ fn kit_meshop_bulk_selection_masks_the_batch_and_empty_pick_skips_it() {
 
 #[test]
 fn kit_meshop_bulk_manifest_keeps_the_worker_and_legacy_forms_separate() {
-    let manifest = contract("manifest_lift");
+    let manifest = contract("manifestLift");
     assert_eq!(manifest.meshops.len(), 1);
     for (from, to, message) in [
         (
@@ -319,18 +326,17 @@ fn kit_meshop_bulk_manifest_keeps_the_worker_and_legacy_forms_separate() {
     let legacy = MANIFEST.replace("api_version = 4", "api_version = 2");
     assert!(operandi_core::kit_manifest::KitManifest::parse(&legacy).is_err());
     let _active = WorkerMeshOps::register(&manifest, Box::new(lift)).unwrap();
-    let other = MANIFEST.replace("toy_ops", "manifest_lift").replace(
+    let other = test_manifest("manifestLift").replace(
         "[[meshop]]", "[[meshop]]\nname = \"other\"\nlabel = \"Other\"\neffect = \"positions\"\ncallback = \"lift\"\n\n[[meshop]]",
     );
     let other = KitContract::parse(&other).unwrap();
     assert!(WorkerMeshOps::register(&other, Box::new(lift)).is_err());
-    assert!(operandi_core::meshop_types::op_def("manifest_lift.other.item").is_none());
+    assert!(operandi_core::meshop_types::op_def("test.other.item").is_none());
 }
 
 #[test]
 fn kit_meshop_bulk_cache_tracks_linked_mesh_and_declared_time() {
-    let manifest = MANIFEST
-        .replace("toy_ops", "linked_lift")
+    let manifest = test_manifest("linkedLift")
         .replace("selection = true", "selection = true\ntime = true")
         + "\n[[meshop.field]]\nkey = \"source\"\nlabel = \"Source\"\nkind = \"item\"\n";
     let manifest = KitContract::parse(&manifest).unwrap();
@@ -365,7 +371,7 @@ fn kit_meshop_bulk_cache_tracks_linked_mesh_and_declared_time() {
         }),
     )
     .unwrap();
-    let op = add(&mut e, id, "linked_lift");
+    let op = add(&mut e, id, "linkedLift");
     e.dispatch(Command::MeshOpSet {
         op,
         values: [("source".into(), json!(source))].into(),
