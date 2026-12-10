@@ -5523,8 +5523,8 @@ fn fill_rgb(in: FillOut, solid: bool) -> vec3<f32> {
   // (gpu_scene.rs `marked`): the style first, the highlight on top.
   var rgb = shade_marked(style, base, in.map.rgb, n, to_eye, sh.key.xyz, lit, in.map.a < 0.5, surface);
   if (curvature != 0.0) {
-    let target = select(vec3<f32>(0.0), vec3<f32>(1.0), curvature > 0.0);
-    rgb = mix(rgb, target, abs(curvature));
+    let tone = select(vec3<f32>(0.0), vec3<f32>(1.0), curvature > 0.0);
+    rgb = mix(rgb, tone, abs(curvature));
   }
   if (style == 9 && look.advanced_effects.x > 0.5) {
     return clamp(rgb + ordered_dither(in.position.xy), vec3<f32>(0.0), vec3<f32>(1.0));

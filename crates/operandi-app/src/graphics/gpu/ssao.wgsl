@@ -163,8 +163,8 @@ const CURVATURE_STEPS: f32 = 127.0;
         let encoded = textureLoad(occlusion, p, 0).g;
         let curve = (round(encoded * 255.0) - CURVATURE_ZERO) / CURVATURE_STEPS;
         let amount = select(0.0, curve * params.curvature.x, abs(nearest - z) <= span);
-        let target = select(vec3<f32>(0.0), vec3<f32>(1.0), amount > 0.0);
-        rgb = mix(rgb, target, abs(amount));
+        let tone = select(vec3<f32>(0.0), vec3<f32>(1.0), amount > 0.0);
+        rgb = mix(rgb, tone, abs(amount));
     }
     return vec4<f32>(rgb, 1.0);
 }
