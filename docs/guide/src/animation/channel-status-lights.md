@@ -26,6 +26,8 @@ If more than one applies, driven wins, then the key states, then driver.
 
 Click a filled red dot to remove that key. Right-click a light for the other key commands. Click a row's label to pick the channel for **S** (Set Key) and the Graph Editor; Shift-click picks more.
 
+You can key while Move, Rotate, Scale or Transform is on: the light, **S**, **Shift+S**, **Shift+W**, **Shift+E** and the Animate ▸ Key entries key the values the item has right now, and the tool stays on for the next drag. Scripts and the MCP bridge still wait until the tool is dropped.
+
 ## Which rows can be keyed
 
 Channels on item Properties key the same way, whatever the item is:

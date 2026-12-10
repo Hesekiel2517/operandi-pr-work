@@ -4,6 +4,18 @@ pub(crate) use operandi_core::command_line::chamfer_edit_arguments;
 use operandi_core::command_line::{set_part_argument, set_position_arguments};
 use scale_offset_dialog::SCALE_OFFSET_COMMAND;
 
+/// The lines that create keys. Typed, from a key or from a panel they run
+/// while a Move, Rotate, Scale or Transform tool is live: creating keys is
+/// always possible (TK-20/22). Scripts and the MCP bridge still wait for
+/// the tool to close. Sorted.
+pub(crate) const KEY_LINES_DURING_TOOL: [&str; 5] = [
+    "operandi.key.add",
+    "operandi.key.items",
+    "operandi.key.set",
+    "operandi.key.toggle",
+    "operandi.key.transforms",
+];
+
 /// UIC-161 / UIC-224: record the copy before recording transform values.
 pub(crate) const DUPLICATE_SELECTION_ATTR: &str = "duplicateSelection";
 
@@ -339,8 +351,18 @@ impl Operandi {
                 .live
                 .as_ref()
                 .is_some_and(|l| l.tool.transforms_items());
+        // Creating keys is always possible: core drops a live
+        // transform tool for the step and starts it again (anim_edit.rs
+        // `settle_tool`), in any selection mode.
+        let keys_through_tool = KEY_LINES_DURING_TOOL.contains(&entry.name)
+            && self
+                .editor
+                .session
+                .live
+                .as_ref()
+                .is_some_and(|l| l.tool.is_transform());
         // An open dialog or a mouse drag still refuses them.
-        let only_the_tool = joins_tool
+        let only_the_tool = (joins_tool || keys_through_tool)
             && self.open_dialog().is_none()
             && self.navigation.is_none()
             && self.editor.selection_start.is_none();
