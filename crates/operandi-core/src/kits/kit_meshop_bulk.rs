@@ -2,8 +2,8 @@
 //! the stack owns the input mesh, selection, falloff and validated result.
 
 use super::kit_manifest::MeshOpDecl;
-use super::kit_meshop::KitOp;
-use crate::meshop_types::{OpContext, OpDef, register_batch, unregister_batch};
+use super::kit_meshop::{KitOp, kit_on};
+use crate::meshop_types::{OpContext, OpDef, register_replacing_legacy, unregister_batch};
 use crate::{Mesh, Result};
 use glam::DVec3;
 use serde_json::Value;
@@ -280,7 +280,8 @@ impl WorkerMeshOps {
                 Ok(Arc::new(def) as Arc<dyn OpDef>)
             })
             .collect::<Result<_>>()?;
-        register_batch(&defs)?;
+        let legacy = (!kit_on(&kit.id)).then_some(kit.id.as_str());
+        register_replacing_legacy(&defs, legacy)?;
         Ok(Self { binding, defs })
     }
 }
