@@ -44,6 +44,8 @@ pub struct SkyPicture {
     pub texels: Vec<u16>,
     /// The blurred copy: `BLUR_WIDTH` × `BLUR_WIDTH / 2`, same layout.
     pub blurred: Vec<u16>,
+    /// The same downsampled picture before applying the legacy blur.
+    reflection_source: Vec<u16>,
     /// Irradiance spherical harmonics in the picture's own frame (+Y the
     /// pole, +Z the picture's centre), 9 RGB coefficients with the cosine
     /// lobe folded in: `irradiance(n) = Σ sh[k] · Y_k(n)`, divided by π so a
@@ -267,6 +269,7 @@ fn picture_of(mut rgba: image::Rgba32FImage) -> SkyPicture {
         height: rgba.height(),
         texels: to_half(&rgba),
         blurred: to_half(&blurred),
+        reflection_source: to_half(&small),
         sh,
     }
 }
@@ -519,6 +522,114 @@ pub fn upload(
         wgpu::util::TextureDataOrder::LayerMajor,
         &bytes,
     )
+}
+
+// Five levels retain enough angular resolution in the broadest GGX lobe.
+const REFLECTION_LEVELS: u32 = 5;
+// A fixed low-discrepancy set keeps the same environment deterministic.
+const REFLECTION_SAMPLES: u32 = 64;
+const RADICAL_INVERSE_SCALE: f64 = 1.0 / (u32::MAX as f64 + 1.0);
+const RGBA16F_BYTES: u64 = 4 * std::mem::size_of::<u16>() as u64;
+
+pub(crate) const fn reflection_bytes() -> u64 {
+    let mut bytes = 0;
+    let mut level = 0;
+    while level < REFLECTION_LEVELS {
+        bytes += ((BLUR_WIDTH >> level) * ((BLUR_WIDTH / 2) >> level)) as u64 * RGBA16F_BYTES;
+        level += 1;
+    }
+    bytes
+}
+
+pub(crate) fn prefiltered_reflections(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    picture: &SkyPicture,
+) -> wgpu::TextureView {
+    let mut bytes = Vec::with_capacity(reflection_bytes() as usize);
+    for level in 0..REFLECTION_LEVELS {
+        let width = BLUR_WIDTH >> level;
+        let height = width / 2;
+        let roughness = f64::from(level) / f64::from(REFLECTION_LEVELS - 1);
+        for y in 0..height {
+            for x in 0..width {
+                let d = image_direction(
+                    (f64::from(x) + 0.5) / f64::from(width),
+                    (f64::from(y) + 0.5) / f64::from(height),
+                );
+                let rgb = reflection_texel(picture, d, roughness);
+                for value in [rgb.x, rgb.y, rgb.z, 1.] {
+                    bytes.extend(half::f16::from_f64(value).to_bits().to_le_bytes());
+                }
+            }
+        }
+    }
+    device
+        .create_texture_with_data(
+            queue,
+            &wgpu::TextureDescriptor {
+                label: Some("Operandi roughness-prefiltered environment"),
+                size: wgpu::Extent3d {
+                    width: BLUR_WIDTH,
+                    height: BLUR_WIDTH / 2,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: REFLECTION_LEVELS,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba16Float,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            },
+            wgpu::util::TextureDataOrder::LayerMajor,
+            &bytes,
+        )
+        .create_view(&Default::default())
+}
+
+fn reflection_texel(picture: &SkyPicture, n: glam::DVec3, roughness: f64) -> glam::DVec3 {
+    if roughness == 0. {
+        return reflection_radiance(picture, n);
+    }
+    // GGX importance sampling with V = N, weighted by N dot L.
+    let (tangent, bitangent) = n.any_orthonormal_pair();
+    let alpha_squared = roughness.powi(4);
+    let mut total = glam::DVec3::ZERO;
+    let mut weight = 0.;
+    for index in 0..REFLECTION_SAMPLES {
+        let u = (f64::from(index) + 0.5) / f64::from(REFLECTION_SAMPLES);
+        let phi = std::f64::consts::TAU * f64::from(index.reverse_bits()) * RADICAL_INVERSE_SCALE;
+        let cos = ((1. - u) / (1. + (alpha_squared - 1.) * u)).sqrt();
+        let sin = (1. - cos * cos).sqrt();
+        let h = cos * n + sin * (phi.cos() * tangent + phi.sin() * bitangent);
+        let light = 2. * cos * h - n;
+        let nl = n.dot(light);
+        if nl > 0. {
+            total += nl * reflection_radiance(picture, light);
+            weight += nl;
+        }
+    }
+    total / weight
+}
+
+fn reflection_radiance(picture: &SkyPicture, d: glam::DVec3) -> glam::DVec3 {
+    let u = 0.5 - d.x.atan2(d.z) / std::f64::consts::TAU;
+    let v = 0.5 - d.y.clamp(-1., 1.).asin() / std::f64::consts::PI;
+    let width = i64::from(BLUR_WIDTH);
+    let height = width / 2;
+    let x = u * width as f64 - 0.5;
+    let y = v * height as f64 - 0.5;
+    let texel = |dx: i64, dy: i64| {
+        let column = (x.floor() as i64 + dx).rem_euclid(width);
+        let row = (y.floor() as i64 + dy).clamp(0, height - 1);
+        let offset = ((row * width + column) * 4) as usize;
+        let c = |i: usize| half::f16::from_bits(picture.reflection_source[offset + i]).to_f64();
+        glam::DVec3::new(c(0), c(1), c(2))
+    };
+    let fx = x - x.floor();
+    texel(0, 0)
+        .lerp(texel(1, 0), fx)
+        .lerp(texel(0, 1).lerp(texel(1, 1), fx), y - y.floor())
 }
 
 /// A sampler that wraps around in u (longitude) and clamps in v.
