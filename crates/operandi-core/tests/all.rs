@@ -641,6 +641,8 @@ mod meshop_edges_to_curves;
 mod meshop_element_selection;
 #[path = "meshop_falloff_batch7.rs"]
 mod meshop_falloff_batch7;
+#[path = "meshop_falloff_channels.rs"]
+mod meshop_falloff_channels;
 #[path = "meshop_falloff_groups.rs"]
 mod meshop_falloff_groups;
 #[path = "meshop_falloff_helpers.rs"]
