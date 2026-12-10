@@ -288,9 +288,10 @@ doesn't dock anything: floating windows go with you.
    **Toolbox** and let go. That panel, on its own, pops up next to the
    pointer. The docked panels stay where they are, and both copies work:
    a change in one shows in the other.
-3. Make your change, then move the pointer away: the popover closes.
+3. Make your change, then click outside the popover to close it.
 
-To keep it open, click the circle at the right of its title strip, or drag
+To keep it open while you click elsewhere, click the circle at the right
+of its title strip, or drag
 it by the strip. Click the circle again to close it. A tick in the pie marks
 the panel that is open. To pop out other panels, or to put these in your own
 pies, use the **Form Editor** (see [Pie menus](pie-menus.md)).

@@ -269,9 +269,10 @@ Version 1, 2026-11-07. Behaviour only. Open questions and exceptions are tracked
   the 3D viewport places the Action Center (UIC-320).
 - **UIC-61** Any panel can be opened as a popover and works normally inside
   it. [ref] Popover vs floating window: section 13.
-- **UIC-62** A popover closes when the pointer leaves it; no click needed.
-  [ref] Tolerance: leaving by more than 8 px [OP]. A pop-up opened from a
-  field (colour picker, value presets) follows the same rule.
+- **UIC-62** An unpinned panel popover stays open until a click outside
+  (the maintainer, 2026-12-10). **Force Roll-Off** in Preferences > Defaults > UI
+  also closes it when the pointer leaves by more than 8 px. Field menus and
+  colour pickers have their own dismissal rules.
 - **UIC-63** Alt+Space (Option+Space on macOS) opens the **Windows pie**
   (fold-away Left/Right/Lower viewport zones and layout switching, PR #129).
   The quick-access popover (sections for transform, selection, action
@@ -1001,9 +1002,9 @@ Added 2026-11-14, the maintainer's OK.
 - **UIC-181** **Popover**: opens at the pointer, or under the button or key
   that called it (O for Viewport Properties, the Snapping button, the colour
   picker). It sits inside the main window, not its own OS window, and has no
-  title bar, and never tears off (UIC-187). It closes when the pointer leaves (UIC-62), on Esc, on a click
-  outside, or when its key or button is pressed again. One unpinned popover
-  at a time: opening another closes the first. [OP] Viewport Properties
+  title bar, and never tears off (UIC-187). It closes on Esc, on a click
+  outside, or when its key or button is pressed again (UIC-62). Opening
+  another unpinned popover closes the first. [OP] Viewport Properties
   opened with O is centred on the pointer, not hung by its corner near it
   (the maintainer 2026-12-02, #427 for GitHub #212).
 - **UIC-182** **Changes in a popover apply live**, as you make them. No OK,

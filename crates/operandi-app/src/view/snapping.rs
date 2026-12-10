@@ -559,7 +559,7 @@ impl crate::Operandi {
     }
     /// SN2-04/06/07: the Snapping popover, in the app at the pointer
     /// (F11, Edit > Snapping > Snapping Options, or the Snapping button
-    /// with Option held). It closes when the pointer leaves it (UIC-62);
+    /// with Option held). An outside click closes it (UIC-62);
     /// the circle pins it (UIC-64), and a pinned one comes back next
     /// launch. Rows in the spec's order; settings, not channels, so no
     /// status lights (UIC-112).
@@ -1556,8 +1556,9 @@ pub(crate) struct PopoverState {
 /// One frame of a popover (Snapping, Mesh Constraint): in the app, above
 /// everything, first placed at the pointer. The circle pins it where it
 /// is (UIC-64); pinned, the circle closes it and the header strip moves it
-/// inside the main window only (UIC-185/187). Unpinned, leaving it by
-/// more than 8 px closes it (UIC-62), as do Esc and a click outside.
+/// inside the main window only (UIC-185/187). Esc and an outside click
+/// close an unpinned popover. Force Roll-Off also closes it after the
+/// pointer leaves by more than 8 px (UIC-62).
 /// `body` draws the rows under the header and returns what the header
 /// asked for. Returns the next state, or `None` when it closes.
 pub(crate) fn show_popover(
@@ -1612,13 +1613,13 @@ pub(crate) fn show_popover(
         let escape = ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
         let clicked_outside = !state.opening
             && ctx.input(|i| {
-                i.pointer.any_click() && i.pointer.interact_pos().is_some_and(|q| !near(q))
+                i.pointer.any_click() && i.pointer.interact_pos().is_some_and(|q| !rect.contains(q))
             });
         let rolled_off = !click_off
             && state.entered
             && !ctx.input(|i| i.pointer.any_down())
             && hover.is_some_and(|q| !near(q));
-        if escape || rolled_off || ((click_off || !state.entered) && clicked_outside) {
+        if escape || rolled_off || clicked_outside {
             return None;
         }
     }

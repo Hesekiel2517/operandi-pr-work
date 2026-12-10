@@ -2,9 +2,8 @@
 //! own, as a popover near the pointer, as O opens Viewport Properties
 //! (UIC-181). It is an extra copy: the docked panel stays where it is and
 //! its tab group is untouched (UIC-184: the same panel, the same
-//! settings). Unpinned, it closes when the pointer rolls off it (UIC-62,
-//! the Popover Dismissal preference as Viewport Properties has it), on
-//! Esc, or when it is opened again; the circle in its title strip pins it
+//! settings). Unpinned, it closes on an outside click (UIC-181), on Esc, or
+//! when it is opened again. Force Roll-Off also lets the pointer dismiss it; the circle in its title strip pins it
 //! where it is, and a pinned one drags by the strip (UIC-185).
 //!
 //! `operandi.panel.popover panel:<id>` opens it, so any pie slot, button
@@ -282,7 +281,7 @@ impl Operandi {
     }
 
     /// Each frame: draw the pinned popovers and the open one, and close
-    /// the open one when the pointer rolls off. Returns where they are, so
+    /// the open one on an outside click by default. Returns where they are, so
     /// the views leave their clicks alone.
     pub(crate) fn panel_popover_frame(&mut self, ctx: &Context) -> Vec<Rect> {
         self.panel_popovers.pinned.retain(|p| p.panel.available());
@@ -437,16 +436,16 @@ impl Operandi {
             self.panel_popovers.active = None;
             return Some(rect);
         }
-        let clicked_outside = ctx
-            .input(|i| i.pointer.any_click() && i.pointer.interact_pos().is_some_and(|q| !near(q)));
-        // As Viewport Properties: Force Click-Off keeps it until a click
-        // outside; otherwise rolling off closes it. A held button (a drag
-        // out of it) never rolls it off.
+        let clicked_outside = ctx.input(|i| {
+            i.pointer.any_click() && i.pointer.interact_pos().is_some_and(|q| !rect.contains(q))
+        });
+        // Force Roll-Off also closes on pointer movement after entry,
+        // except during a drag.
         let rolled_off = !self.ui_preferences.click_off()
             && entered
             && !ctx.input(|i| i.pointer.any_down())
             && hover.is_some_and(|q| !near(q));
-        if rolled_off || ((self.ui_preferences.click_off() || !entered) && clicked_outside) {
+        if rolled_off || clicked_outside {
             self.panel_popovers.active = None;
         }
         Some(rect)
