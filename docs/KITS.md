@@ -431,7 +431,9 @@ path = "{cache}/OctaneRender/qkLiveBridge/out/frame.png"   # inside [permissions
   Operandi's own menus: a path starting `File/`, `Render/` ... is refused
   (a kit's importers already join File > Import). At most three submenus
   deep; the same path twice is refused. An entry for one of the kit's own
-  commands is greyed, saying why, while the kit's Python isn't running.
+  commands is greyed, saying why, while the kit's Python isn't running. A `[[panel.button]]`
+with `auto = true` is not shown and runs whenever a value of the panel
+changes (once the pointer is let go), so the panel applies itself.
   `key` is checked and kept but not used yet (shortcuts come from the
   Input Map, and kits can't bind keys there yet).
 - **Panels.** Each panel is a palette listed under Layout >
