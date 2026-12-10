@@ -1,6 +1,7 @@
 # Milestone progress ledger
 
 - **Advanced viewport lighting and shadows (§§1–3).** Basic and Full combine scene lights, sample finite area and cylinder emitters, and offer directional cascades. Shadow maps yield graphics memory before mesh stand-ins. Local shadow softness and unverified light variants remain open.
+- **Advanced viewport screen-space reflections (§5).** Optional sharp or roughness-aware opaque scene reflections in Basic and Full. Misses keep the usual reflections, and the scratch buffer yields to mesh residency. Guide: interface/viewport-shading.md.
 
 - **Advanced viewport ambient occlusion (§4).** Hybrid contact shading is optional per viewport and yields graphics memory to meshes. Radius, intensity and blur defaults are provisional. Guide: interface/viewport-shading.md.
 

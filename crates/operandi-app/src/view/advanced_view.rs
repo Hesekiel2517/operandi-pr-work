@@ -22,6 +22,7 @@ choices!(Lighting, DefaultViewport => "Default Viewport", Scene => "Scene",
     Environment => "Environment", SceneEnvironment => "Scene + Environment",
     DefaultEnvironment => "Default + Environment");
 choices!(ShadowCascades, Off => "Off", X2 => "x2", X3 => "x3", X4 => "x4");
+choices!(ScreenReflections, Off => "Off", Fast => "Fast", Blurry => "Blurry");
 choices!(ShadowResolution, Low => "Low", Mid => "Mid", High => "High");
 choices!(Dither, Off => "Off", Ordered => "Ordered");
 choices!(Anisotropic, Off => "Off", GpuMax => "GPU Max");
@@ -39,6 +40,12 @@ pub(crate) const MAX_CURVATURE_INTENSITY: u8 = 100;
 pub(crate) enum Preset {
     Quality,
     Simplified,
+}
+
+impl ScreenReflections {
+    fn is_off(&self) -> bool {
+        *self == Self::Off
+    }
 }
 
 impl Detail {
@@ -163,6 +170,8 @@ pub(crate) struct Options {
     pub shadow_cascades: ShadowCascades,
     pub shadow_resolution: ShadowResolution,
     pub rough_reflections: bool,
+    #[serde(skip_serializing_if = "ScreenReflections::is_off")]
+    pub screen_reflections: ScreenReflections,
     pub shadow_filter: bool,
     pub dither: Dither,
     pub anisotropic: Anisotropic,
@@ -206,6 +215,7 @@ impl Default for Options {
             shadow_cascades: ShadowCascades::Off,
             shadow_resolution: ShadowResolution::High,
             rough_reflections: false,
+            screen_reflections: ScreenReflections::Off,
             shadow_filter: true,
             dither: Dither::Ordered,
             anisotropic: Anisotropic::Off,

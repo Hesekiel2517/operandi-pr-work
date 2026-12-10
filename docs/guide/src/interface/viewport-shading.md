@@ -1,4 +1,4 @@
-<!-- help-ids: view3d.shadingStyle, view3d.showGnzShadows, operandi.view3d.advancedAmbientOcclusion, operandi.view3d.advancedAnisotropic, operandi.view3d.advancedAoBlurRadius, operandi.view3d.advancedAoIntensity, operandi.view3d.advancedAoRadius, operandi.view3d.advancedAreaLightSamples, operandi.view3d.advancedBumpMaps, operandi.view3d.advancedCurvatureDisplay, operandi.view3d.advancedCurvatureIntensity, operandi.view3d.advancedCurvatureMode, operandi.view3d.advancedDetail, operandi.view3d.advancedDisplay, operandi.view3d.advancedDither, operandi.view3d.advancedEnvironmentReflections, operandi.view3d.advancedLighting, operandi.view3d.advancedNormalMaps, operandi.view3d.advancedPreset, operandi.view3d.advancedShadowCascades, operandi.view3d.advancedShadowFilter, operandi.view3d.advancedShadowResolution, operandi.view3d.advancedTextures ; template: panel ; since: 0.1.0 -->
+<!-- help-ids: view3d.shadingStyle, view3d.showGnzShadows, operandi.view3d.advancedAmbientOcclusion, operandi.view3d.advancedAnisotropic, operandi.view3d.advancedAoBlurRadius, operandi.view3d.advancedAoIntensity, operandi.view3d.advancedAoRadius, operandi.view3d.advancedAreaLightSamples, operandi.view3d.advancedBumpMaps, operandi.view3d.advancedCurvatureDisplay, operandi.view3d.advancedCurvatureIntensity, operandi.view3d.advancedCurvatureMode, operandi.view3d.advancedDetail, operandi.view3d.advancedDisplay, operandi.view3d.advancedDither, operandi.view3d.advancedEnvironmentReflections, operandi.view3d.advancedLighting, operandi.view3d.advancedNormalMaps, operandi.view3d.advancedPreset, operandi.view3d.advancedScreenSpaceReflections, operandi.view3d.advancedShadowCascades, operandi.view3d.advancedShadowFilter, operandi.view3d.advancedShadowResolution, operandi.view3d.advancedTextures ; template: panel ; since: 0.1.0 -->
 # Advanced viewport shading
 
 Advanced shading shows materials and lighting as you work in a 3D view.
@@ -18,6 +18,7 @@ meshes the same shading. Each viewport keeps its choices in its layout.
 | **Lighting Source** | **Default Viewport** combines the built-in light, the scene lights and the environment. **Scene** uses the scene lights. **Environment** uses the environment. **Scene + Environment** combines those two sources. **Default + Environment** combines the built-in light with the environment. |
 | **Area Light Samples** | Controls how many points the viewport samples across each area or cylinder light. Higher values give smoother highlights and take longer to draw. Material roughness changes the shape of the highlight. |
 | **Roughness-Aware Reflections** | In Basic and Full, rough materials show softer environment reflections and smooth materials show sharper reflections. Off by default. When graphics memory runs low, the viewport returns to its standard reflection blur. |
+| **Screen-Space Reflections** | **Off** by default. **Fast** adds sharp reflections of opaque scene surfaces in Basic and Full. **Blurry** softens them according to the reflecting material’s roughness. |
 | **Show Shadows** | Draws shadows from direct lights in Basic and Full. Set a light’s **Shadow Type** to **None** to keep its light without its shadow. |
 | **Shadow Cascades** | Splits directional shadow maps by distance so surfaces near the camera get more detail. **Off** uses one map for each directional light. **x2**, **x3** and **x4** use more graphics memory. |
 | **Shadow Resolution**, **Filter Shadows** | Low, Mid and High use shadow maps up to 1024, 2048 and 4096 pixels square. Higher resolutions use more graphics memory. Filtering smooths the edges. |
@@ -74,3 +75,19 @@ orbit or when an object moves out of view. It affects only the viewport
 picture. Material occlusion layers and final renders have their own settings.
 When graphics memory is tight, the viewport can skip the effect to leave room
 for meshes.
+
+
+## Screen-space reflections
+
+In an Advanced view, choose **Fast** or **Blurry** and look at a reflective
+surface near another object. Orbit the view to see how the reflection changes.
+The viewport can reflect the parts of opaque objects it can see. Where the ray
+has no visible surface to reflect, the usual environment reflection takes over.
+When graphics memory is tight, the viewport can skip screen-space reflections
+to leave room for meshes.
+
+These captures use the same camera, lighting, and rough metal floor.
+
+| Off | Fast | Blurry |
+| --- | --- | --- |
+| ![Floor with environment reflections](../images/screen-reflections-off.png) | ![Floor with sharp reflections of the red and blue spheres](../images/screen-reflections-fast.png) | ![Floor with softer reflections of the red and blue spheres](../images/screen-reflections-blurry.png) |

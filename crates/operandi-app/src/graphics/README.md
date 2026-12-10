@@ -19,6 +19,9 @@ watching.
   direct-light table and shading. `viewport_shadows.rs` fits the directional
   splits and local-light projections drawn by `gpu/advanced_shadows.rs`.
   The card watch budgets the shared depth array before planning mesh stand-ins.
+-   `gpu/screen_reflections.rs` captures the opaque color and depth for
+  optional screen-space reflections. The material shader uses these
+  samples for visible hits, and the snapshot yields to mesh residency.
 - `subd_gpu.rs`: subdivision drawn as patches
   ([SUBD_GPU_DESIGN.md](../../../../docs/SUBD_GPU_DESIGN.md)).
 - `material_gpu.rs`: image layers per pixel, from the shader tree's WGSL.

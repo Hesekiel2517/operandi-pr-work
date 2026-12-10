@@ -7,6 +7,7 @@ mod advanced_shadows;
 mod budget_probe;
 mod render_device;
 mod render_stills;
+mod screen_reflections;
 mod ssao;
 
 use self::advanced_shadows::ShadowMap;
@@ -31,6 +32,7 @@ struct Target {
     /// item (item_outline_gpu.rs).
     outline: Option<crate::item_outline_gpu::OutlineTarget>,
     ssao: Option<ssao::Scratch>,
+    screen_reflections: Option<screen_reflections::Snapshot>,
     /// The key of the picture it holds (frame_key.rs); `None` for a
     /// picture that can't be shown again as it is.
     drawn: Option<u64>,
@@ -138,13 +140,18 @@ pub struct EnvLook {
     pub intensity: f32,
 }
 impl EnvLook {
-    fn rows(&self) -> impl Iterator<Item = f32> {
+    fn rows(&self, screen_reflections: f32) -> impl Iterator<Item = f32> {
         let sh = self.sh.into_iter().flat_map(|c| [c[0], c[1], c[2], 0.]);
         let r = self.to_image;
         sh.chain([
             r[0], r[1], r[2], 0., r[3], r[4], r[5], 0., r[6], r[7], r[8], 0.,
         ])
-        .chain([if self.on { 1. } else { 0. }, self.intensity, 0., 0.])
+        .chain([
+            if self.on { 1. } else { 0. },
+            self.intensity,
+            screen_reflections,
+            0.,
+        ])
     }
 }
 /// The scene group binding of the environment picture's blurred copy
@@ -297,7 +304,10 @@ impl Look {
         .chain(self.ambient)
         .chain([self.matcap.layer() as f32])
         .chain(transparency_rows(&self.transparency).into_iter().flatten())
-        .chain(self.env.rows())
+        .chain(
+            self.env
+                .rows(self.advanced.screen_reflections.index() as f32),
+        )
         .chain([
             // Wireframe-only groups never fade: a dense mesh would vanish.
             if self.fades_small_wire() { 1. } else { 0. },
@@ -1148,7 +1158,9 @@ impl WholeLooks {
 }
 pub struct ViewportGpu {
     ssao: Option<ssao::Pipelines>,
-    screen_effect_headroom: u64,
+    optional_surface_headroom: u64,
+    reflection_capture: Option<screen_reflections::Capture>,
+    reflection_placeholder: screen_reflections::Snapshot,
     pub(crate) state: egui_wgpu::RenderState,
     /// The outline pass may bind the depth buffer read-only. Not on
     /// DirectX 12: there that pass's command list fails to close
@@ -1421,6 +1433,7 @@ impl ViewportGpu {
         let matcaps = MatcapGpu::new(device, &state.queue);
         let env_light = EnvLightGpu::new(device, &state.queue);
         let behind = BehindGpu::new(device, [1, 1]);
+        let reflection_placeholder = screen_reflections::Snapshot::new(device, [0, 0]);
         let [patch_scene_group, scene_group] =
             [&patch_scene_layout, &shadow_sample_layout].map(|layout| {
                 scene_group(
@@ -1430,7 +1443,7 @@ impl ViewportGpu {
                     &shadow_sampler,
                     &materials,
                     &matcaps,
-                    (&env_light, &behind),
+                    (&env_light, &behind, &reflection_placeholder),
                 )
             });
         let patch_pipelines = crate::subd_gpu::supported(&device.limits()).then(|| {
@@ -1454,7 +1467,9 @@ impl ViewportGpu {
             shadow,
             shadow_budget: super::viewport_shadows::FALLBACK_BUDGET,
             ssao: None,
-            screen_effect_headroom: u64::MAX,
+            optional_surface_headroom: u64::MAX,
+            reflection_capture: None,
+            reflection_placeholder,
             materials,
             matcaps,
             env_light,
@@ -2447,6 +2462,7 @@ impl ViewportGpu {
             self.state.renderer.write().free_texture(&old.id);
         }
         self.release_unused_screen_effects();
+        self.release_unused_reflection_capture();
         self.cameras.remove(&view);
         self.looks.remove(&view);
         self.storm.forget(view);
@@ -2486,7 +2502,9 @@ impl ViewportGpu {
             (world, triangles, edges, grids)
         };
         let size = size.map(|x| x.clamp(1, 8192));
-        let effects = self.prepare_screen_effects(view, size, world.filter(|_| picture.is_none()));
+        let opaque_world = world.filter(|_| picture.is_none());
+        let effects = self.prepare_screen_effects(view, size, opaque_world);
+        self.prepare_screen_reflections(view, size, opaque_world);
         // GitHub #510: nothing this view draws has changed since its last
         // picture (the pointer moved over another panel, say): show that
         // picture again and send the card nothing.
@@ -2944,7 +2962,7 @@ impl ViewportGpu {
             let multisampled = (self.samples > 1).then(|| {
                 make(
                     wgpu::TextureFormat::Rgba8Unorm,
-                    wgpu::TextureUsages::RENDER_ATTACHMENT,
+                    wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
                     self.samples,
                 )
             });
@@ -2965,6 +2983,7 @@ impl ViewportGpu {
                     id,
                     outline: None,
                     ssao: None,
+                    screen_reflections: None,
                     drawn: None,
                 },
             );
@@ -3119,26 +3138,39 @@ impl ViewportGpu {
             dv: views.dv.clone(),
             mv: views.mv.as_ref().map(|_| scratch.color.clone()),
         });
+        let source = scratch.as_ref().unwrap_or(views);
         let mut pass = Self::surface_pass(
             encoder,
-            scratch.as_ref().unwrap_or(views),
-            refract && screen.is_none(),
+            source,
+            refract && screen.is_none() && target.screen_reflections.is_none(),
             true,
         );
         let grid_after = self.draw_under(&mut pass, under, triangles.0, triangles.1);
         if let Some(world) = world {
-            self.draw_solids(&mut pass, world, view);
-        }
-        if let (Some(((settings, scratch), pipelines)), Some(world)) = (screen, world) {
-            drop(pass);
-            pipelines.apply(
-                &self.state,
-                encoder,
-                scratch,
-                views,
-                &world.camera,
-                settings,
+            self.draw_solids(
+                &mut pass,
+                world,
+                view,
+                [&self.scene_group, &self.patch_scene_group],
             );
+        }
+        if let Some(world) = world
+            && (target.screen_reflections.is_some() || screen.is_some())
+        {
+            drop(pass);
+            if let Some(snapshot) = &target.screen_reflections {
+                self.reflect_scene(encoder, snapshot, source, world, view);
+            }
+            if let Some(((settings, scratch), pipelines)) = screen {
+                pipelines.apply(
+                    &self.state,
+                    encoder,
+                    scratch,
+                    views,
+                    &world.camera,
+                    settings,
+                );
+            }
             pass = Self::surface_pass(encoder, views, refract, false);
         }
         if world.is_some() {
@@ -3167,7 +3199,7 @@ impl ViewportGpu {
         self.draw_overlay_fill(&mut pass, world, view, overlay_fill);
     }
 
-    /// Draw opaque surfaces, or resume the scene after the SSAO composite.
+    /// Draw opaque surfaces, or resume the scene after a screen-space effect.
     fn surface_pass<'e>(
         encoder: &'e mut wgpu::CommandEncoder,
         views: &TargetViews,
@@ -3269,11 +3301,17 @@ impl ViewportGpu {
         }
     }
 
-    /// Opaque meshes and subdivision patches supply the SSAO depth input.
-    fn draw_solids(&self, pass: &mut wgpu::RenderPass<'_>, world: &WorldDraw, view: u32) {
+    /// Draw opaque meshes and subdivision patches before the other scene layers.
+    fn draw_solids(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        world: &WorldDraw,
+        view: u32,
+        [scene, patches]: [&wgpu::BindGroup; 2],
+    ) {
         let looks = &self.looks[&view];
         pass.set_bind_group(0, &self.cameras[&view].1, &[]);
-        pass.set_bind_group(2, &self.scene_group, &[]);
+        pass.set_bind_group(2, scene, &[]);
         let fill_pipeline = self
             .materials
             .pipeline()
@@ -3332,7 +3370,7 @@ impl ViewportGpu {
         // Subdivision patches (subd_gpu.rs). Provisional: only in
         // solid groups (no see-through override or shadows yet).
         pass.set_pipeline(self.patch_pipelines().fill());
-        pass.set_bind_group(2, &self.patch_scene_group, &[]);
+        pass.set_bind_group(2, patches, &[]);
         for (id, _, _, _, group, _) in &world.items {
             let b = &self.resident[id];
             let Some(k) = shown(*group) else { continue };
@@ -4163,6 +4201,7 @@ fn shadow_pipeline(
         },
         count: None,
     });
+    scene_entries.push(screen_reflections::layout_entry());
     let sample_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("Operandi scene (shadow map, image layers)"),
         entries: &scene_entries,
@@ -4882,7 +4921,8 @@ fn world_shader(materials: &str) -> String {
             &(crate::display_shading::wgsl()
                 + &crate::uv_checker::wgsl()
                 + &crate::gpu_scene::tint_wgsl()
-                + crate::graphics::fill_slim::SLIM_NORMAL_WGSL),
+                + crate::graphics::fill_slim::SLIM_NORMAL_WGSL
+                + &screen_reflections::world_shader()),
         )
         .replace(
             "//{materials}",
@@ -5137,10 +5177,10 @@ fn op_points(in: FillOut, flat: vec3<f32>, dlx: vec3<f32>, dly: vec3<f32>, dux: 
   let ao = look.advanced_effects.w > 0.5;
   let marker = select(1.0, 0.0, ao);
   let alpha = select(marker, select(1.0, 2.0, ao) / 255.0, curvature);
-  return vec4<f32>(fill_rgb(in, true), alpha);
+  return vec4<f32>(fill_rgb(in, true, true), alpha);
 }
 @fragment fn fs_overlay(in: FillOut) -> @location(0) vec4<f32> {
-  return vec4<f32>(fill_rgb(in, true), 1.0);
+  return vec4<f32>(fill_rgb(in, true, false), 1.0);
 }
 // A screen-anchored 4x4 Bayer threshold, centred on zero and scaled to
 // one code step of the RGBA8 target.
@@ -5167,7 +5207,7 @@ fn fast_curvature(in: FillOut, dx: vec3<f32>, dy: vec3<f32>, face: vec3<f32>) ->
 // see-through surface (shown solid: the setting off, a style that doesn't
 // show materials, a subdivision patch) leans toward its Transparent Color
 // instead of going black at Diffuse Amount 0 (provisional, VT-Q04).
-fn fill_rgb(in: FillOut, solid: bool) -> vec3<f32> {
+fn fill_rgb(in: FillOut, solid: bool, opaque_pass: bool) -> vec3<f32> {
   // Derivatives first, while control flow is uniform.
   let dwx = dpdx(in.rel); let dwy = dpdy(in.rel);
   let dlx = dpdx(in.local); let dly = dpdy(in.local);
@@ -5237,6 +5277,9 @@ fn fill_rgb(in: FillOut, solid: bool) -> vec3<f32> {
   }
   // Highlighted polygons (selection, locked, rollover) carry map alpha 0
   // (gpu_scene.rs `marked`): the style first, the highlight on top.
+  if (opaque_pass && style == 9 && look.advanced.x > 0.5 && in.map.a >= 0.5) {
+    scene_reflection = screen_reflection(in.rel, to_eye, n, surface.roughness);
+  }
   var rgb = shade_marked(style, base, in.map.rgb, n, to_eye, in.world, true, in.map.a < 0.5, surface);
   if (curvature != 0.0) {
     let tone = select(vec3<f32>(0.0), vec3<f32>(1.0), curvature > 0.0);
@@ -5276,7 +5319,7 @@ fn glass_rim(n: vec3<f32>, to_eye: vec3<f32>) -> f32 {
 // as covered, so the picture composites over an empty background.
 @fragment fn fs_glass_light(in: FillOut) -> @location(0) vec4<f32> {
   let c = surface_clear(in.program);
-  let body = fill_rgb(in, false);
+  let body = fill_rgb(in, false, false);
   let v = to_eye_of(in.rel);
   let n = glass_normal(in, v);
   let rim = glass_rim(n, v);
@@ -6287,7 +6330,7 @@ fn scene_group(
     materials: &crate::material_gpu::MaterialGpu,
     matcaps: &MatcapGpu,
     // The environment light's picture and the picture behind glass.
-    (env, behind): (&EnvLightGpu, &BehindGpu),
+    (env, behind, reflections): (&EnvLightGpu, &BehindGpu, &screen_reflections::Snapshot),
 ) -> wgpu::BindGroup {
     let view = shadow.texture.create_view(&wgpu::TextureViewDescriptor {
         dimension: Some(wgpu::TextureViewDimension::D2Array),
@@ -6325,6 +6368,7 @@ fn scene_group(
         binding: BEHIND_BINDING,
         resource: wgpu::BindingResource::TextureView(&behind.view),
     });
+    entries.push(reflections.binding());
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("Operandi scene (shadow map, image layers)"),
         layout,
@@ -6341,7 +6385,7 @@ impl ViewportGpu {
             &self.shadow_sampler,
             &self.materials,
             &self.matcaps,
-            (&self.env_light, &self.behind),
+            (&self.env_light, &self.behind, &self.reflection_placeholder),
         );
         self.patch_scene_group = scene_group(
             &self.state.device,
@@ -6350,7 +6394,7 @@ impl ViewportGpu {
             &self.shadow_sampler,
             &self.materials,
             &self.matcaps,
-            (&self.env_light, &self.behind),
+            (&self.env_light, &self.behind, &self.reflection_placeholder),
         );
     }
     /// Bring the image layers' textures, parameters and fill pipeline up to
@@ -6787,7 +6831,7 @@ mod tests {
         assert_eq!(&f[n - 4..n], &[1., 2., 0., 0.]);
         assert_eq!(&f[n - 16..n - 12], &[1., 0., 0., 0.]);
         assert_eq!(&f[n - 52..n - 48], &[0.5, 0.25, 0.125, 0.]);
-        assert_eq!(super::EnvLook::default().rows().last(), Some(0.));
+        assert_eq!(super::EnvLook::default().rows(0.).last(), Some(0.));
     }
 
     /// Viewport transparency: see-through materials show only in the
