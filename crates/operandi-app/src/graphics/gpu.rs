@@ -197,7 +197,7 @@ impl Look {
             advanced: Default::default(),
             ssao_receiver: false,
             curvature_receiver: false,
-            wire_pixel_size: 1.,
+            wire_pixel_size: 0.,
         }
     }
     /// Whether see-through materials show through in this look (viewport
@@ -346,7 +346,7 @@ impl Look {
             } else {
                 0.
             },
-            self.advanced.wireframe_aa.index() as f32,
+            self.advanced.wireframe_aa.shader_code(),
             self.wire_pixel_size,
         ])
         .chain(self.advanced_uniform())
@@ -2849,7 +2849,9 @@ impl ViewportGpu {
             self.looks.insert(view, [make(), make()]);
         }
         for (k, mut look) in world.looks.into_iter().enumerate() {
-            look.wire_pixel_size = world.camera[21] / size[1] as f32;
+            if look.advanced.wireframe_aa != advanced_view::WireframeAa::System {
+                look.wire_pixel_size = world.camera[21] / size[1] as f32;
+            }
             look.ssao_receiver =
                 effects.is_some_and(|effects| effects.occlusion.is_some()) && look.style.shadows();
             look.curvature_receiver = effects.is_some_and(|effects| effects.curvature.is_some())
@@ -5601,15 +5603,15 @@ fn edge_out_fading(a: vec3<f32>, b: vec3<f32>, k: vec3<f32>, c: vec4<f32>, fades
 // does not clip the filter. System uses the original stroke geometry.
 fn wire_distance(width: f32, side: f32) -> vec2<f32> {
   let half_width = width * 0.5;
-  let margin = select(look.curvature.w, 0.0, look.curvature.z == 1.0);
+  let margin = select(look.curvature.w, 0.0, look.curvature.z == 0.0);
   return vec2<f32>(side * (half_width + margin), half_width);
 }
 @fragment fn fs(in: Out) -> @location(0) vec4<f32> {
   let mode = look.curvature.z;
   let distance = in.stroke.x;
   let half_width = in.stroke.y;
-  if (mode == 1.0) { return in.color; }
-  if (mode == 0.0) {
+  if (mode == 0.0) { return in.color; }
+  if (mode == 1.0) {
     if (distance < -half_width || distance >= half_width) { discard; }
     return in.color;
   }
