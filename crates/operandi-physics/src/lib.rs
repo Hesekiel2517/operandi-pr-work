@@ -54,7 +54,13 @@ mod shape_cache;
 mod simulation;
 mod smoke;
 mod smoke_advect;
+#[cfg(feature = "gpu")]
+mod smoke_gpu;
+#[cfg(feature = "gpu")]
+mod smoke_gpu_pressure;
+mod smoke_multigrid;
 mod smoke_pressure;
+mod smoke_window;
 mod smoke_world;
 pub mod solver;
 mod usd_samples;
@@ -88,7 +94,8 @@ pub use setup::{
 };
 pub use simulation::{FrameView, Simulation};
 pub use smoke::{
-    FireSettings, MAX_VOXELS, SmokeChannel, SmokeDesc, SmokeFrame, SmokeId, SmokeShape, SmokeSource,
+    FireSettings, MAX_VOXELS, SmokeAdvection, SmokeChannel, SmokeDesc, SmokeFrame, SmokeId,
+    SmokeShape, SmokeSource,
 };
 
 #[cfg(test)]
@@ -129,6 +136,10 @@ mod rope_tests;
 mod setup_tests;
 #[cfg(test)]
 mod simulation_tests;
+#[cfg(all(test, feature = "gpu"))]
+mod smoke_gpu_tests;
+#[cfg(test)]
+mod smoke_reflection_tests;
 #[cfg(test)]
 mod smoke_tests;
 #[cfg(test)]

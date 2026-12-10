@@ -252,12 +252,12 @@ impl VolumeCache {
         })
     }
 
-    /// The hot range fire is coloured by: a sequence's range over every
-    /// frame read so far, else `None` (the frame's own).
+    /// The hot range fire is coloured by: a numbered file's range over
+    /// every frame of its sequence read so far, else `None` (the frame's
+    /// own). Numbered covers a simulated domain too, which shows one
+    /// written `smoke.NNNN.vdb` at a time: a range of its own per frame
+    /// made the fire's colour jump between frames (#977).
     pub fn hot_range(&self, volume: &Volume) -> Option<[f32; 2]> {
-        if !volume.plays_sequence() {
-            return None;
-        }
         let name = SequenceName::split(&volume.file)?;
         self.hot.get(&name.key()).copied()
     }
@@ -350,6 +350,34 @@ mod tests {
         // Reload forgets every frame and the range on disk.
         cache.reload(&volume);
         assert!(cache.peek_shown(&volume, 2).is_none());
+        let _ = std::fs::remove_dir_all(first.parent().unwrap());
+    }
+
+    #[test]
+    fn individually_shown_smoke_frames_share_the_fire_heat_range() {
+        let first = sequence("simulated");
+        let mut volume = Volume {
+            file: first.to_string_lossy().into_owned(),
+            sequence: false,
+            ..Volume::default()
+        };
+        let mut cache = VolumeCache::default();
+        cache.shown(&volume, 1);
+        wait(&mut cache);
+        let range = cache
+            .hot_range(&volume)
+            .expect("first frame has a heat range");
+
+        volume.file = first
+            .with_file_name("smoke.0002.vdb")
+            .to_string_lossy()
+            .into_owned();
+        // A simulated volume points at just the current file. Its fire
+        // colours should still use the previous frames' heat range.
+        assert_eq!(cache.hot_range(&volume), Some(range));
+        cache.shown(&volume, 2);
+        wait(&mut cache);
+        assert_eq!(cache.hot_range(&volume), Some(range));
         let _ = std::fs::remove_dir_all(first.parent().unwrap());
     }
 

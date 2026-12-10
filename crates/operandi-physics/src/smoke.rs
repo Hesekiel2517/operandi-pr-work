@@ -133,6 +133,21 @@ impl Default for FireSettings {
     }
 }
 
+/// How the air's velocity is carried along each step.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum SmokeAdvection {
+    /// MacCormack advection, then the pressure projection.
+    #[default]
+    MacCormack,
+    /// Advection-reflection (Zehnder, Narain and Thomaszewski 2018): half
+    /// a step, a projection, the velocity reflected about the projected
+    /// one, the second half and a second projection. Keeps much more of
+    /// the swirling motion for a second pressure solve per step.
+    Reflection,
+}
+
 /// One smoke domain: an axis-aligned box of voxels in world space.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SmokeDesc {
@@ -177,6 +192,9 @@ pub struct SmokeDesc {
     /// Also hand back the air's velocity per voxel.
     #[serde(default, skip_serializing_if = "is_false")]
     pub output_velocity: bool,
+    /// MacCormack (the default) or advection-reflection.
+    #[serde(default, skip_serializing_if = "is_maccormack")]
+    pub advection: SmokeAdvection,
 }
 
 impl SmokeDesc {
@@ -203,6 +221,7 @@ impl SmokeDesc {
             pressure_iterations: 200,
             pressure_tolerance: 1.0e-4,
             output_velocity: false,
+            advection: SmokeAdvection::MacCormack,
         }
     }
 
@@ -237,6 +256,10 @@ fn is_zero(v: &f32) -> bool {
 
 fn is_zero_vec(v: &Vec3) -> bool {
     *v == [0.0; 3]
+}
+
+fn is_maccormack(v: &SmokeAdvection) -> bool {
+    *v == SmokeAdvection::MacCormack
 }
 
 fn is_false(v: &bool) -> bool {
