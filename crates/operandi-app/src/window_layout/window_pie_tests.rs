@@ -293,6 +293,38 @@ fn the_strip_offers_every_content_with_the_shown_one_lit() {
 }
 
 #[test]
+fn the_lower_viewport_timeline_scrubs_without_replacing_the_full_width_timeline() {
+    use crate::tests::{draw, pointer};
+
+    let (mut a, ctx) = app();
+    a.timeline.open = false;
+    let line = format!("{ZONE} zone:lower show:Timeline");
+    run(&mut a, &ctx, &line);
+    assert!(lit(&a, &line));
+    assert!(zone_rect(&a, Zone::Lower).contains_rect(a.timeline.rect));
+
+    let (x, [marker, range, _]) = a.timeline_test_points(12.);
+    let at = pos2(x, (marker + range) / 2.);
+    for event in [
+        Event::PointerMoved(at),
+        pointer(at, true, Modifiers::NONE),
+        pointer(at, false, Modifiers::NONE),
+    ] {
+        draw(&mut a, &ctx, SIZE, vec![event]);
+    }
+    let time = &a.editor.scene.time;
+    assert!((operandi_core::animation::frames(time.rate, time.current) - 12.).abs() < 0.1);
+
+    run(&mut a, &ctx, "operandi.anim.timeline");
+    assert!(a.timeline.open);
+    assert!(lit(&a, &line));
+    assert!(a.timeline.rect.top() >= zone_rect(&a, Zone::Lower).bottom() - 1.);
+    run(&mut a, &ctx, &Zone::Lower.line());
+    assert!(!a.zone_open(Zone::Lower));
+    assert!(a.timeline.open && a.timeline.rect.is_positive());
+}
+
+#[test]
 fn preview_and_render_draw_in_a_zone_not_their_windows() {
     let (mut a, ctx) = app();
     run(&mut a, &ctx, &format!("{ZONE} zone:left show:Preview"));

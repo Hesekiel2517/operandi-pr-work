@@ -14,7 +14,7 @@
 //!
 //! A zone is a pane of the main window's dock tree beside the view area,
 //! never inside its frame tree (LAY-Q11): a registry panel (Preview,
-//! Render, Mesh Stack, Schematic, Node View, Shader Tree, Items) as a dock
+//! Render, Mesh Stack, Schematic, Node View, Shader Tree, Items or Timeline) as a dock
 //! tab whose slot says which zone it is, or a 3D or UV view. Every change
 //! takes the zones out (each one's room going back to what it was taken
 //! from, operandi-layout `edge_dock.rs`) and puts the open ones back in
@@ -141,7 +141,7 @@ pub enum Content {
 }
 
 /// The contents a zone offers, in strip order: name and icon slug.
-pub const CONTENTS: [(Content, &str, &str); 9] = [
+pub const CONTENTS: [(Content, &str, &str); 10] = [
     (Content::View3d, "3D View", "cube"),
     (Content::Uv, "UV View", "uv-unwrap"),
     (Content::Panel(PanelKind::Preview), "Preview", "eye"),
@@ -167,9 +167,19 @@ pub const CONTENTS: [(Content, &str, &str); 9] = [
         "tree-shader",
     ),
     (Content::Panel(PanelKind::Items), "Items", "hierarchy"),
+    (
+        Content::Panel(PanelKind::Timeline),
+        "Timeline",
+        "timeline-clock",
+    ),
 ];
 
 impl Content {
+    fn offered_in(self, zone: Option<Zone>) -> bool {
+        self != Content::Panel(PanelKind::Timeline)
+            || (zone == Some(Zone::Lower) && crate::anim_switch::enabled())
+    }
+
     pub fn name(self) -> &'static str {
         CONTENTS
             .iter()
@@ -583,6 +593,11 @@ impl Operandi {
                 .copied()
                 .unwrap_or(self.zone_saved(zone).content)
         });
+        if on && !content.offered_in(Some(zone)) {
+            return Err(
+                "Timeline is available in the Lower Viewport when animation is enabled".into(),
+            );
+        }
         // One content shows once: another zone showing it lets it go.
         if on {
             want.retain(|_, c| *c != content || matches!(c, Content::View3d | Content::Uv));
@@ -675,6 +690,9 @@ impl Operandi {
         };
         let mut x = strip.left() + 4.;
         for (content, name, slug) in CONTENTS {
+            if !content.offered_in(zone) {
+                continue;
+            }
             let button = Rect::from_min_size(pos2(x, strip.top() + 2.), vec2(18., 18.));
             x += 20.;
             if button.right() > strip.right() {

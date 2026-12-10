@@ -63,6 +63,8 @@ pub enum PanelKind {
     Render,
     /// The active mesh's vertex maps by kind (vertex_maps_ui.rs, #147).
     VertexMaps,
+    /// A Timeline hosted in the Lower Viewport.
+    Timeline,
     /// A tab whose kind a layout file names but this build doesn't have
     /// (LAY-49, UIC-209): an empty panel showing the name its group keeps
     /// at this index (`PanelGroup::missing`). Never offered by "+".
@@ -227,6 +229,12 @@ pub static REGISTRY: &[PanelType] = &[
         category: Category::Editors,
         draw: |a, ui, _| a.render_panel(ui),
     },
+    PanelType {
+        kind: PanelKind::Timeline,
+        name: "Timeline",
+        category: Category::Editors,
+        draw: |a, ui, _| a.timeline_dock_ui(ui),
+    },
 ];
 
 /// What a [`PanelKind::Missing`] tab draws: nothing (the group shows its
@@ -253,7 +261,15 @@ pub fn panel_type(kind: PanelKind) -> &'static PanelType {
 pub fn menu() -> Vec<(Category, Vec<&'static PanelType>)> {
     Category::ALL
         .iter()
-        .map(|&c| (c, REGISTRY.iter().filter(|t| t.category == c).collect()))
+        .map(|&c| {
+            (
+                c,
+                REGISTRY
+                    .iter()
+                    .filter(|t| t.category == c && t.kind != PanelKind::Timeline)
+                    .collect(),
+            )
+        })
         .filter(|(_, types): &(Category, Vec<_>)| !types.is_empty())
         .collect()
 }

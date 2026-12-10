@@ -27,6 +27,10 @@ Each open zone has a row of icons along its top. Click an icon to show that in t
 
 **3D View**, **UV View**, **Preview**, **Render**, **Mesh Stack**, **Schematic**, **Node View**, **Shader Tree** and **Items**.
 
+The **Lower Viewport** also offers **Timeline** with a clock icon. It shares
+playback and the current frame with the full-width Timeline, which you can
+still show or hide from the bottom bar.
+
 Each thing shows in one zone at a time: pick it for another zone and it moves there. A panel that was a tab in a side column leaves the column while a zone shows it, and goes back to its tab afterwards.
 
 While a zone is open, the views have the same row of icons. There, **3D View** and **UV View** change what the view shows, in the same place; the panels are greyed, because they open in the zones.

@@ -229,12 +229,24 @@ impl Operandi {
     }
 
     pub(crate) fn timeline_ui(&mut self, ui: &mut Ui) {
-        let full = ui.max_rect();
-        // A popover copy (panel_popover.rs) leaves the docked strip's rect.
-        if !crate::tree_list::drawing_copy(ui.ctx()) {
-            self.timeline.rect = full;
+        self.timeline_body(ui, true);
+    }
+
+    pub(crate) fn timeline_dock_ui(&mut self, ui: &mut Ui) {
+        if !crate::anim_switch::enabled() {
+            return;
         }
-        let rate = self.editor.scene.time.rate;
+        // UIC-220: the zone and the full-width Timeline share scene time,
+        // but their controls need separate ids when both are visible.
+        let ctx = ui.ctx().clone();
+        let salt = ui.id();
+        crate::tree_list::as_copy(&ctx, salt, || self.timeline_body(ui, false));
+        if !self.timeline.open {
+            self.timeline.rect = ui.max_rect();
+        }
+    }
+
+    fn timeline_resize_edge(&mut self, ui: &mut Ui, full: Rect) {
         // TL-02: drag the top edge for the height.
         let edge = Rect::from_min_max(full.min, pos2(full.max.x, full.min.y + 4.));
         let edge_r = ui.interact(
@@ -260,6 +272,18 @@ impl Operandi {
         }
         if edge_r.drag_stopped() {
             self.timeline.drag = None;
+        }
+    }
+
+    fn timeline_body(&mut self, ui: &mut Ui, resizable: bool) {
+        let full = ui.max_rect();
+        // A popover or viewport copy leaves the full-width strip's rect.
+        if !crate::tree_list::drawing_copy(ui.ctx()) {
+            self.timeline.rect = full;
+        }
+        let rate = self.editor.scene.time.rate;
+        if resizable {
+            self.timeline_resize_edge(ui, full);
         }
         let h = full.height();
         let markers = h >= WITH_MARKERS - 1.;
