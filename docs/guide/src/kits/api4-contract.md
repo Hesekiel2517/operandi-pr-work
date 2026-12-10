@@ -272,3 +272,20 @@ The Python worker requests `tool.input@1`, `ui.widget@1`, `scene.events@1`
 and `scene.channels.edit@1` in its manifest. The host still verifies the
 request's document, generation and revision. The edit capability permits
 built-in item channel edits. Event replies are read-only acknowledgements.
+## Schematic driver preview
+
+The headless driver preview takes named, typed ports and links each output
+to a channel. For example, a Split node can send its Straight output to
+Ones and its Double output to Tens on a downstream node. The downstream
+node reads both channels in the same sample. It reads the final value
+of each channel after its driver stack has run.
+
+- A driver runs once for all of its outputs at a given sample.
+- A wire that closes a dependency cycle is refused. The diagnostic names
+  the channels involved.
+- An unavailable driver or an invalid reply leaves the preceding value
+  of each channel in place. That value comes from an earlier driver,
+  the keys, or the rest value.
+
+Run `cargo test --locked --workspace -- eval_drivers::` from the
+source checkout to try the headless fixture with a local callback.
