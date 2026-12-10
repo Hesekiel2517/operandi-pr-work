@@ -4559,6 +4559,14 @@ fn merged(ranges: &[std::ops::Range<usize>]) -> Vec<std::ops::Range<usize>> {
 
 /// The look index of a shown group.
 impl WorldDraw {
+    fn diffuse_slot(&self, geometry: &crate::gpu_scene::ItemGeometry) -> u32 {
+        geometry
+            .diffuse_tag
+            .as_deref()
+            .and_then(|tag| self.materials.as_ref()?.diffuse_slots.get(tag))
+            .copied()
+            .unwrap_or(0)
+    }
     /// The transparency override reads stored fill. (The shadow map did
     /// too until patches got a shadow pass of their own: subd_gpu.rs
     /// `PATCH_SHADOW_SHADER`.)

@@ -35,15 +35,6 @@ impl WorldDraw {
         }
         camera
     }
-
-    fn diffuse_slot(&self, geometry: &crate::gpu_scene::ItemGeometry) -> u32 {
-        geometry
-            .diffuse_tag
-            .as_deref()
-            .and_then(|tag| self.materials.as_ref()?.diffuse_slots.get(tag))
-            .copied()
-            .unwrap_or(0)
-    }
 }
 
 /// A thin lens in scene units. The sampled eye shifts across the aperture
