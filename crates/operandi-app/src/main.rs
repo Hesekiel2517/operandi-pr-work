@@ -449,6 +449,16 @@ type EdgeCache = std::collections::HashMap<
         std::sync::Arc<Vec<(u32, u32)>>,
     ),
 >;
+#[derive(Default)]
+struct PanelPopovers {
+    /// The Panels pie's panel popover (panel_popover.rs).
+    active: Option<panel_popover::PanelPopover>,
+    /// Mesh Constraint's popover (background_ui.rs).
+    mesh_constraint: Option<Pos2>,
+    mesh_constraint_pinned: bool,
+    mesh_constraint_entered: bool,
+}
+
 struct Operandi {
     /// Every command and its handler (command_handlers.rs).
     commands: std::rc::Rc<command_handlers::Commands>,
@@ -935,8 +945,7 @@ struct Operandi {
     /// MeshBlend Pick Strips and the strip selection (#114).
     strip_pick: crate::items::meshblend_strip_pick::StripPick,
     snapping: snapping::SnappingPreferences,
-    /// Mesh Constraint's saved settings (MC-06), its popover's place while
-    /// open, pinned (UIC-64) and entered (background_ui.rs).
+    /// Mesh Constraint's saved settings (MC-06, background_ui.rs).
     mesh_constraint: background_ui::MeshConstraintPreferences,
     /// Vertex Normal Tools (vertex_normal_ui.rs, G9).
     vertex_normal_tools: vertex_normal_ui::VnState,
@@ -946,13 +955,9 @@ struct Operandi {
     vertex_maps: Box<vertex_maps_ui::VertexMapsPanel>,
     /// The Render Passes panel and pass batch renders (render_passes_ui.rs).
     passes_ui: render_passes_ui::PassesUi,
-    mesh_constraint_popover: Option<Pos2>,
-    mesh_constraint_pinned: bool,
-    mesh_constraint_entered: bool,
+    panel_popovers: PanelPopovers,
     /// Snapping Options window, open at this position (SN-04).
     snapping_options: Option<Pos2>,
-    /// The Panels pie's panel popover (panel_popover.rs).
-    panel_popover: Option<panel_popover::PanelPopover>,
     /// The Snapping popover is pinned (UIC-64), and the pointer has been
     /// over it since it opened (rolling off closes it only after that).
     snapping_pinned: bool,
@@ -1805,7 +1810,7 @@ impl Operandi {
             strip_pick: Default::default(),
             snapping: Default::default(),
             snapping_options: None,
-            panel_popover: None,
+            panel_popovers: Default::default(),
             snapping_pinned: false,
             snapping_entered: false,
             snapping_opening: false,
@@ -1814,9 +1819,6 @@ impl Operandi {
             statistics: Default::default(),
             vertex_maps: Default::default(),
             passes_ui: Default::default(),
-            mesh_constraint_popover: None,
-            mesh_constraint_pinned: false,
-            mesh_constraint_entered: false,
             snapping_mode: 0,
             snapping_preset_step: None,
             snapping_naming: String::new(),

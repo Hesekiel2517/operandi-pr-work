@@ -316,8 +316,8 @@ impl Operandi {
         );
         self.editor.background_constraint_preset = self.mesh_constraint.background;
         if let Some([x, y]) = self.mesh_constraint.pinned_at {
-            self.mesh_constraint_popover = Some(Pos2::new(x, y));
-            self.mesh_constraint_pinned = true;
+            self.panel_popovers.mesh_constraint = Some(Pos2::new(x, y));
+            self.panel_popovers.mesh_constraint_pinned = true;
         }
     }
     /// Once a frame: save the settings when they changed, however they
@@ -326,8 +326,9 @@ impl Operandi {
         let mut now = self.editor.background_constraint_preset;
         now.target = None;
         let pinned_at = self
-            .mesh_constraint_popover
-            .filter(|_| self.mesh_constraint_pinned)
+            .panel_popovers
+            .mesh_constraint
+            .filter(|_| self.panel_popovers.mesh_constraint_pinned)
             .map(|p| [p.x, p.y]);
         if now == self.mesh_constraint.background && pinned_at == self.mesh_constraint.pinned_at {
             return;
@@ -346,7 +347,9 @@ impl Operandi {
     /// button, right-click, Edit ▸ Snapping ▸ Mesh Constraints). Pressed
     /// again while open and unpinned, it closes.
     pub(crate) fn open_mesh_constraint_popover(&mut self) {
-        if self.mesh_constraint_popover.is_some() && !self.mesh_constraint_pinned {
+        if self.panel_popovers.mesh_constraint.is_some()
+            && !self.panel_popovers.mesh_constraint_pinned
+        {
             self.close_mesh_constraint_popover();
             return;
         }
@@ -357,24 +360,24 @@ impl Operandi {
         if self.corner.properties.view.is_some() && !self.corner.properties.pinned {
             self.close_view_properties();
         }
-        self.mesh_constraint_popover = Some(Pos2::new(f32::NAN, f32::NAN));
-        self.mesh_constraint_entered = false;
+        self.panel_popovers.mesh_constraint = Some(Pos2::new(f32::NAN, f32::NAN));
+        self.panel_popovers.mesh_constraint_entered = false;
     }
     pub(crate) fn close_mesh_constraint_popover(&mut self) {
-        self.mesh_constraint_popover = None;
-        self.mesh_constraint_pinned = false;
-        self.mesh_constraint_entered = false;
+        self.panel_popovers.mesh_constraint = None;
+        self.panel_popovers.mesh_constraint_pinned = false;
+        self.panel_popovers.mesh_constraint_entered = false;
     }
     /// The popover, each frame it is open: the Snapping popover's frame
     /// and rules (UIC-62/64/181/185/187).
     pub(crate) fn mesh_constraint_window(&mut self, ctx: &egui::Context) {
-        let Some(at) = self.mesh_constraint_popover else {
+        let Some(at) = self.panel_popovers.mesh_constraint else {
             return;
         };
         let state = PopoverState {
             at,
-            pinned: self.mesh_constraint_pinned,
-            entered: self.mesh_constraint_entered,
+            pinned: self.panel_popovers.mesh_constraint_pinned,
+            entered: self.panel_popovers.mesh_constraint_entered,
             opening: false,
         };
         let fallback = self.viewport_rect.left_top() + egui::vec2(40., 40.);
@@ -389,9 +392,9 @@ impl Operandi {
         ) {
             None => self.close_mesh_constraint_popover(),
             Some(state) => {
-                self.mesh_constraint_popover = Some(state.at);
-                self.mesh_constraint_pinned = state.pinned;
-                self.mesh_constraint_entered = state.entered;
+                self.panel_popovers.mesh_constraint = Some(state.at);
+                self.panel_popovers.mesh_constraint_pinned = state.pinned;
+                self.panel_popovers.mesh_constraint_entered = state.entered;
             }
         }
     }
@@ -401,7 +404,7 @@ impl Operandi {
     fn mesh_constraint_popover_ui(&mut self, ui: &mut egui::Ui) -> HeaderAction {
         ui.set_width(300.);
         ui.spacing_mut().item_spacing.y = 2.;
-        let action = popover_header(ui, self.mesh_constraint_pinned);
+        let action = popover_header(ui, self.panel_popovers.mesh_constraint_pinned);
         let on = self.editor.background_constraint.is_some();
         ui.label("Constraint Mode");
         ui.horizontal(|ui| {

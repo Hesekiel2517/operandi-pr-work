@@ -231,7 +231,7 @@ fn mc03_button_label_and_toggle() {
     // Option-click opens the popover instead.
     let at = find_text(&out, "Mesh Constraint").unwrap();
     click(&mut a, &ctx, at, Modifiers::ALT);
-    assert!(a.mesh_constraint_popover.is_some());
+    assert!(a.panel_popovers.mesh_constraint.is_some());
     assert_eq!(a.editor.background_constraint, None);
 }
 
@@ -281,7 +281,7 @@ fn mc05_popover_rows_and_modes() {
     let none = find_text(&out, "(none)").unwrap();
     let out = click(&mut a, &ctx, none, Modifiers::NONE);
     assert_eq!(a.editor.background_constraint, None);
-    assert!(a.mesh_constraint_popover.is_some());
+    assert!(a.panel_popovers.mesh_constraint.is_some());
     assert!(find_text(&out, "Double Sided").is_none());
 }
 
@@ -292,7 +292,7 @@ fn mc03_menu_opens_the_popover() {
     let mut a = app();
     let ctx = Context::default();
     a.menu_action(&ctx, crate::app_menu::line_action("Mesh Constraints"));
-    assert!(a.mesh_constraint_popover.is_some());
+    assert!(a.panel_popovers.mesh_constraint.is_some());
     assert_eq!(a.editor.background_constraint, None);
 }
 
