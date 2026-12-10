@@ -22,8 +22,9 @@ use crate::procedural::{
 use crate::process_occlusion::{Occlusion, OcclusionType, Process};
 use crate::scene::Scene;
 use crate::shader_tree::{
-    BlendMode, GroupMask, ImageSettings, Layer, MaterialChannels, Node, NodeKind, Projection,
-    ShaderTree, ShadingModel, Swizzle, TextureEffect, TextureLayer, TextureSource, TwoZone,
+    BlendMode, GroupMask, ImageSettings, Layer, MAX_REFRACTIVE_INDEX, MaterialChannels, Node,
+    NodeKind, Projection, ShaderTree, ShadingModel, Swizzle, TextureEffect, TextureLayer,
+    TextureSource, TwoZone,
 };
 use crate::texture_locator::{TextureLocator, Tiling};
 use std::collections::BTreeMap;
@@ -455,6 +456,18 @@ pub fn material_channels(m: &PresetItem, notes: &mut Vec<(bool, String)>) -> Mat
     };
     let (mut mc, more) = openpbr::to_material(&values);
     notes.extend(more.into_iter().map(|n| (true, n)));
+    if mc.refractive_index > MAX_REFRACTIVE_INDEX {
+        // A source or Fresnel-derived index may exceed the native channel.
+        // Limit it here so one material does not reject the scene or preset.
+        notes.push((
+            true,
+            format!(
+                "Refractive Index {:.3} clamped to {MAX_REFRACTIVE_INDEX}",
+                mc.refractive_index
+            ),
+        ));
+        mc.refractive_index = MAX_REFRACTIVE_INDEX;
+    }
     if advanced {
         // Physically Based keeps Diffuse Amount apart from the colour, so
         // a Diffuse Amount layer multiplies the base as in Modo.

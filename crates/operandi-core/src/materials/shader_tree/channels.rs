@@ -1,6 +1,9 @@
 //! Material and shader channel values: the numbers a layer sets.
 use super::*;
 
+/// The upper bound for Operandi's native Material Refractive Index channel.
+pub(crate) const MAX_REFRACTIVE_INDEX: f64 = 10.;
+
 /// Material channels (§6.3), Principled-style with friendly names.
 /// Fractions are 0 to 1, colours linear RGB 0 to 1, distances in metres,
 /// angles in degrees. Starting values are the reference Base Material's
@@ -422,7 +425,7 @@ impl MaterialChannels {
             ("Transparent Amount", Percent(&mut self.transparent_amount)),
             (
                 "Refractive Index",
-                Number(&mut self.refractive_index, 1., 10.),
+                Number(&mut self.refractive_index, 1., MAX_REFRACTIVE_INDEX),
             ),
             (
                 "Refraction Roughness",
