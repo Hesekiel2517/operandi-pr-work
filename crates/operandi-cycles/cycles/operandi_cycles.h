@@ -56,7 +56,8 @@ extern "C" {
  * OC_GEOMETRY_OBJECT_RANDOM, the object's random number (Variation
  * Texture, Particle). random_id 0 renders as in v31. */
 /* v33: notify the viewport before allocating on the chosen render device. */
-#define OC_ABI_VERSION 33
+/* v34 (viewport quality): OcSettings.texture_size_limit caps uploaded images. */
+#define OC_ABI_VERSION 34
 
 /* OcSettings.use_gpu: which device renders. */
 enum {
@@ -623,6 +624,8 @@ typedef struct OcSettings {
   int32_t max_transmission_bounces;
   /* 1 = no light casts shadows (the Preview's Shadows option off). */
   uint32_t no_shadows;
+  /* Maximum texture dimension in pixels; 0 keeps source resolution. */
+  uint32_t texture_size_limit;
   /* Adaptive sampling noise threshold; 0 = adaptive sampling off. */
   float adaptive_threshold;
   /* CPU render threads; 0 = all cores. GPU devices ignore it. */

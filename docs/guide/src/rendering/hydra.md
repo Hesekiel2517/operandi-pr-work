@@ -87,7 +87,7 @@ What to expect:
   that takes about ten seconds, then Arnold renders with a watermark.
 - USD's simple shapes (a Cube prim in an imported file) don't draw in
   Arnold; Operandi's own meshes do.
-- The 3D view's live mode (**Display > Storm**) stays Storm only.
+- The Hydra option in the 3D view's **Display** menu is **Storm**.
   Arnold's first live picture works, but it doesn't follow the camera
   yet.
 
@@ -156,7 +156,7 @@ What to expect:
   under **Renderer Settings**.
 - A scene with no lights renders by its environment alone, as in
   Cycles (3Delight's own camera light is off).
-- The 3D view's live mode (**Display > Storm**) stays Storm only.
+- The Hydra option in the 3D view's **Display** menu is **Storm**.
 
 ## Storm's settings
 
@@ -265,8 +265,8 @@ usual. Storm's picture is ready almost at once and the status reads
 
 A 3D view can be drawn live by Storm instead of Operandi's own shading:
 real materials and image maps, the Environment's light, and the scene's
-lights, while you model. Cycles stays the renderer for shadows, bounced
-light, reflections and glass.
+lights, while you model. For shadows, bounced light, reflections and glass,
+see [Cycles in the viewport](cycles-viewport.md).
 
 1. Open the view's **Display** menu (the button naming the shading
    style in the view's header).

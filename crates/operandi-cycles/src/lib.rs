@@ -2116,6 +2116,8 @@ pub struct Settings {
     /// Displaced surfaces are diced into pieces about this many pixels
     /// across (provisional fixed rate, ST-Q20).
     pub dicing_rate: f32,
+    /// Maximum texture dimension in pixels. Zero keeps source resolution.
+    pub texture_size_limit: u32,
     /// The world lights diffuse surfaces (on for every render; off only
     /// for calibration renders that isolate reflection).
     pub world_lights_diffuse: bool,
@@ -2446,6 +2448,7 @@ impl Settings {
             threads: 0,
             transparent: false,
             dicing_rate: 1.0,
+            texture_size_limit: 0,
             world_lights_diffuse: true,
             world_lightgroup: None,
             lamps_only: false,
@@ -3599,10 +3602,11 @@ pub fn render_live(
     base: Option<Vec<f32>>,
     control: &RenderControl,
 ) -> Result<Image> {
-    let rgba = checked_picture(meshes, settings, base, control)?;
+    let rgba = checked_picture(settings, base, control)?;
+    validate_meshes(meshes)?;
     #[cfg(feature = "cycles")]
     {
-        ffi::render(meshes, settings, rgba, control, None)
+        ffi::render(meshes, None, settings, rgba, control, None)
     }
     #[cfg(not(feature = "cycles"))]
     {
@@ -3613,7 +3617,6 @@ pub fn render_live(
 
 /// The checks every render makes first, and the picture to render into.
 fn checked_picture(
-    meshes: &[RenderMesh],
     settings: &Settings,
     base: Option<Vec<f32>>,
     control: &RenderControl,
@@ -3638,6 +3641,10 @@ fn checked_picture(
     {
         return Err("Image size must be between 1 and 16384 pixels".into());
     }
+    Ok(base.unwrap_or_else(|| vec![0.0; pixels]))
+}
+
+fn validate_meshes(meshes: &[RenderMesh]) -> Result<()> {
     for m in meshes {
         let n = m.positions.len() as u64;
         if n > u32::MAX as u64
@@ -3650,7 +3657,26 @@ fn checked_picture(
             return Err("Render mesh has an invalid triangle".into());
         }
     }
-    Ok(base.unwrap_or_else(|| vec![0.0; pixels]))
+    Ok(())
+}
+
+/// An immutable mesh export for repeated renders of the same scene. Validate
+/// the triangles and hash the geometry once, even when the camera changes.
+pub struct PreparedMeshes {
+    meshes: Vec<RenderMesh>,
+    #[cfg(feature = "cycles")]
+    geometry_keys: Vec<u64>,
+}
+
+impl PreparedMeshes {
+    pub fn new(meshes: Vec<RenderMesh>) -> Result<Self> {
+        validate_meshes(&meshes)?;
+        Ok(Self {
+            #[cfg(feature = "cycles")]
+            geometry_keys: meshes.iter().map(ffi::geometry_key).collect(),
+            meshes,
+        })
+    }
 }
 
 /// A Cycles renderer kept between renders, the way Blender's interactive
@@ -3665,9 +3691,8 @@ pub struct Session {
     raw: Option<ffi::RawSession>,
     /// The image files the kept renderer read: path, size, modified time.
     images: Vec<(String, Option<(u64, std::time::SystemTime)>)>,
-    /// Denoise as the kept renderer was last asked. A Cycles session that
-    /// first rendered without denoising never denoises later renders (it
-    /// hands back the noisy picture), so a change starts afresh.
+    /// Whether the kept renderer started with denoising. A session started
+    /// without it needs to be recreated before it can denoise.
     denoise: Option<bool>,
 }
 
@@ -3684,7 +3709,34 @@ impl Session {
         base: Option<Vec<f32>>,
         control: &RenderControl,
     ) -> Result<Image> {
-        let rgba = checked_picture(meshes, settings, base, control)?;
+        let rgba = checked_picture(settings, base, control)?;
+        validate_meshes(meshes)?;
+        self.render_checked(meshes, None, settings, rgba, control)
+    }
+
+    /// Render an immutable export without walking its triangles again.
+    pub fn render_prepared(
+        &mut self,
+        prepared: &PreparedMeshes,
+        settings: &Settings,
+        control: &RenderControl,
+    ) -> Result<Image> {
+        let rgba = checked_picture(settings, None, control)?;
+        #[cfg(feature = "cycles")]
+        let keys = Some(prepared.geometry_keys.as_slice());
+        #[cfg(not(feature = "cycles"))]
+        let keys = None;
+        self.render_checked(&prepared.meshes, keys, settings, rgba, control)
+    }
+
+    fn render_checked(
+        &mut self,
+        meshes: &[RenderMesh],
+        geometry_keys: Option<&[u64]>,
+        settings: &Settings,
+        rgba: Vec<f32>,
+        control: &RenderControl,
+    ) -> Result<Image> {
         let images = image_files(meshes, settings);
         // Cycles keeps each image it read: start afresh when one of them
         // changed on disk (a new image is simply read).
@@ -3693,8 +3745,16 @@ impl Session {
             .iter()
             .any(|(path, stamp)| images.iter().any(|(p, s)| p == path && s != stamp));
         self.images = images;
-        let changed = changed || self.denoise.is_some_and(|d| d != settings.denoise);
-        self.denoise = Some(settings.denoise);
+        // A prepared viewport session can skip denoising during navigation
+        // after a stationary render has initialized it. Keep Preview and
+        // final renders' existing reset behaviour.
+        let denoise_changed = self.denoise.is_some_and(|enabled| {
+            enabled != settings.denoise && (settings.denoise || geometry_keys.is_none())
+        });
+        let changed = changed || denoise_changed;
+        if changed || self.denoise.is_none() {
+            self.denoise = Some(settings.denoise);
+        }
         #[cfg(feature = "cycles")]
         {
             if changed {
@@ -3703,11 +3763,24 @@ impl Session {
             if self.raw.is_none() {
                 self.raw = Some(ffi::RawSession::new()?);
             }
-            ffi::render(meshes, settings, rgba, control, self.raw.as_mut())
+            let result = ffi::render(
+                meshes,
+                geometry_keys,
+                settings,
+                rgba,
+                control,
+                self.raw.as_mut(),
+            );
+            // A cancelled native session may have been discarded before
+            // it finished updating the scene. Recheck denoising on resume.
+            if result.is_err() && !settings.denoise && geometry_keys.is_some() {
+                self.denoise = Some(false);
+            }
+            result
         }
         #[cfg(not(feature = "cycles"))]
         {
-            let _ = (rgba, changed);
+            let _ = (rgba, changed, geometry_keys, control);
             Err("This build of Operandi doesn't include the Cycles renderer".into())
         }
     }
@@ -3815,7 +3888,8 @@ mod abi {
     /// GPU, and Auto picks the best graphics card, not the first.
     /// v32: Instancer object random IDs.
     /// v33: render-device notification before allocating.
-    pub const OC_ABI_VERSION: u32 = 33;
+    /// v34: per-session viewport texture size limit.
+    pub const OC_ABI_VERSION: u32 = 34;
 
     /// One shared struct: its name, its size here and its size in the library.
     pub struct StructSize {
@@ -4166,6 +4240,7 @@ mod ffi {
         max_glossy_bounces: i32,
         max_transmission_bounces: i32,
         no_shadows: u32,
+        texture_size_limit: u32,
         adaptive_threshold: f32,
         threads: u32,
         transparent_film: u32,
@@ -4652,12 +4727,14 @@ mod ffi {
         meshes: &[RenderMesh],
         surfaces: &[Option<OcSurface>],
         names: &[[CString; 3]],
+        geometry_keys: Option<&[u64]>,
     ) -> Vec<OcMesh> {
         meshes
             .iter()
             .zip(surfaces)
             .zip(names)
-            .map(|((m, surface), names)| OcMesh {
+            .enumerate()
+            .map(|(index, ((m, surface), names))| OcMesh {
                 name: names[0].as_ptr(),
                 asset_name: names[1].as_ptr(),
                 material_name: names[2].as_ptr(),
@@ -4689,7 +4766,7 @@ mod ffi {
                 transform: m
                     .transform
                     .unwrap_or([1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0]),
-                geometry_key: geometry_key(m),
+                geometry_key: geometry_keys.map_or_else(|| geometry_key(m), |keys| keys[index]),
                 // The material name is the Cryptomatte Material id, so
                 // equal surfaces of different materials stay apart.
                 surface_key: m
@@ -5045,6 +5122,7 @@ mod ffi {
             max_glossy_bounces: bounces[1],
             max_transmission_bounces: bounces[2],
             no_shadows: !s.light_paths.shadows as u32,
+            texture_size_limit: s.texture_size_limit,
             adaptive_threshold: s.adaptive_threshold.max(0.0),
             threads: s.threads,
             transparent_film: s.transparent as u32,
@@ -5125,6 +5203,7 @@ mod ffi {
 
     pub fn render(
         meshes: &[RenderMesh],
+        geometry_keys: Option<&[u64]>,
         s: &Settings,
         mut rgba: Vec<f32>,
         control: &RenderControl,
@@ -5144,7 +5223,7 @@ mod ffi {
             .map(|((m, o), group)| oc_surface(m, o, group))
             .collect();
         let names = mesh_names(meshes);
-        let raw = oc_meshes(meshes, &surfaces, &names);
+        let raw = oc_meshes(meshes, &surfaces, &names, geometry_keys);
         // Keep the C string alive for the whole call.
         let resources = super::resource_path()
             .and_then(|p| CString::new(p.to_string_lossy().into_owned()).ok());
@@ -7719,6 +7798,39 @@ mod tests {
         control.cancel();
         let err = job.join().unwrap().unwrap_err();
         assert_eq!(err, "Cancelled");
+    }
+
+    #[cfg(feature = "cycles")]
+    #[test]
+    fn cycles_view_prepared_session_resumes_denoising_after_navigation() {
+        let mesh = PreparedMeshes::new(lit_box()).unwrap();
+        let control = RenderControl::default();
+        let mut session = Session::new();
+        let mut full = Settings::studio(96, 64, view());
+        full.gpu = false;
+        full.denoise = true;
+        full.samples = 16;
+        let expected = session.render_prepared(&mesh, &full, &control).unwrap();
+        let mut motion = full.clone();
+        motion.width /= 4;
+        motion.height /= 4;
+        motion.samples = 1;
+        motion.denoise = false;
+        let moving = session.render_prepared(&mesh, &motion, &control).unwrap();
+        assert!(!moving.denoised);
+        let settled = session.render_prepared(&mesh, &full, &control).unwrap();
+        assert_eq!(settled.denoised, expected.denoised);
+        let mean_difference = settled
+            .rgba
+            .iter()
+            .zip(&expected.rgba)
+            .map(|(after, before)| (after - before).abs())
+            .sum::<f32>()
+            / expected.rgba.len() as f32;
+        assert!(
+            mean_difference < 0.001,
+            "denoised pixels changed: {mean_difference}"
+        );
     }
 
     #[test]

@@ -3664,11 +3664,13 @@ int render(OcSession &state,
 
   SceneParams scene_params;
   scene_params.shadingsystem = SHADINGSYSTEM_SVM;
+  scene_params.texture_limit = int(std::min(s.texture_size_limit, uint32_t(INT32_MAX)));
 
   /* Keep the session (device, kernels, scene) unless what it was made
-   * with changed; Cycles' own test, plus the denoising device. */
+   * with changed. A texture cap change must also drop the uploaded images. */
   if (state.session == nullptr || state.params.modified(session_params) ||
-      !(state.params.denoise_device == session_params.denoise_device))
+      !(state.params.denoise_device == session_params.denoise_device) ||
+      state.session->scene->params.texture_limit != scene_params.texture_limit)
   {
     state.session.reset();
     state.kept = Kept();
