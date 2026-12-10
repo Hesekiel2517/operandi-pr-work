@@ -115,20 +115,9 @@ pub(crate) fn picked_edit(id: &str, op: OpRef) -> Option<FalloffEdit> {
     Some(FalloffEdit::Link { op, falloff })
 }
 
-/// A falloff's rows: its type, then that type's values. Changing the type
-/// starts a new falloff fitted to `fit` (an op's values, MSF-20, Operandi's
-/// own). Returns the changed layers, if any. `light` gives the next row
-/// the key light of the falloff channels it shows
-/// (falloff_channels.rs, UIC-112).
-pub(crate) fn falloff_layer_rows(
-    ui: &mut egui::Ui,
-    kept: &operandi_core::ShapeWeights,
-    fit: &serde_json::Value,
-    light: &dyn Fn(&str),
-) -> Option<operandi_core::ShapeWeights> {
-    use crate::form::{Unit, rows};
-    use operandi_core::{Falloff, FalloffShape, FalloffSymmetric};
-    let now = FalloffKind::of(&kept.first);
+fn pick_falloff_type(ui: &mut egui::Ui, first: &operandi_core::Falloff) -> Option<FalloffKind> {
+    use crate::form::rows;
+    let now = FalloffKind::of(first);
     let mut pick = now;
     let options: Vec<(Option<FalloffKind>, &str)> = FalloffKind::ALL
         .into_iter()
@@ -143,9 +132,23 @@ pub(crate) fn falloff_layer_rows(
         &options,
         "What kind of falloff this is; a new type starts fitted to the operation",
     );
-    if pick != now
-        && let Some(kind) = pick
-    {
+    pick.filter(|_| pick != now)
+}
+
+/// A falloff's rows: its type, then that type's values. Changing the type
+/// starts a new falloff fitted to `fit` (an op's values, MSF-20, Operandi's
+/// own). Returns the changed layers, if any. `light` gives the next row
+/// the key light of the falloff channels it shows
+/// (falloff_channels.rs, UIC-112).
+pub(crate) fn falloff_layer_rows(
+    ui: &mut egui::Ui,
+    kept: &operandi_core::ShapeWeights,
+    fit: &serde_json::Value,
+    light: &dyn Fn(&str),
+) -> Option<operandi_core::ShapeWeights> {
+    use crate::form::{Unit, rows};
+    use operandi_core::{Falloff, FalloffShape, FalloffSymmetric};
+    if let Some(kind) = pick_falloff_type(ui, &kept.first) {
         return Some(operandi_core::ShapeWeights {
             first: kind.fitted(fit),
             added: kept.added.clone(),
@@ -288,6 +291,64 @@ pub(crate) fn falloff_layer_rows(
         first,
         added: kept.added.clone(),
     })
+}
+
+fn edit_falloff_row(
+    ui: &mut egui::Ui,
+    op: OpRef,
+    link: ChainLink,
+    chain: &[ChainLink],
+) -> Option<FalloffEdit> {
+    use crate::form::rows;
+    let mut row_edit = None;
+    rows::section(ui, "Falloff Row", false, |ui| {
+        let (mut enable, mut invert, mut blend) = (link.enable, link.invert, link.blend);
+        rows::check_d(
+            ui,
+            "Enable",
+            &mut enable,
+            true,
+            "Use this falloff in this operation; off skips it (the eye in the list)",
+        );
+        let off = crate::unavailable::unless(link.enable, ROW_OFF);
+        ui.gated_ui(off, |ui| {
+            rows::check_d(
+                ui,
+                "Invert",
+                &mut invert,
+                false,
+                "Use 1 minus this falloff's weight, in this operation only",
+            );
+        });
+        // UIC-92/117: greyed in place, never hidden, with its reason.
+        let unused = crate::unavailable::first([
+            off,
+            crate::unavailable::unless(!starts_weight(chain, &link), BLEND_UNUSED),
+        ]);
+        ui.gated_ui(unused, |ui| {
+            let options: Vec<(FalloffBlend, &str)> =
+                FalloffBlend::ALL.map(|b| (b, b.label())).to_vec();
+            rows::choice_d(
+                ui,
+                "Blend",
+                &mut blend,
+                &FalloffBlend::Add,
+                &options,
+                "How this falloff combines with the ones below it: Override uses only \
+                 this one; Add, Subtract, Multiply, Min and Max combine, kept to 0-100 %",
+            );
+        });
+        if (enable, invert, blend) != (link.enable, link.invert, link.blend) {
+            row_edit = Some(FalloffEdit::SetRow {
+                op,
+                falloff: link.falloff,
+                enable: (enable != link.enable).then_some(enable),
+                invert: (invert != link.invert).then_some(invert),
+                blend: (blend != link.blend).then_some(blend),
+            });
+        }
+    });
+    row_edit
 }
 
 impl Operandi {
@@ -516,56 +577,9 @@ impl Operandi {
             })
             .unwrap_or_default();
         let link = chain.iter().find(|l| l.falloff == falloff).copied();
-        let mut row_edit = None;
-        if let (Some(op), Some(link)) = (op, link) {
-            rows::section(ui, "Falloff Row", false, |ui| {
-                let (mut enable, mut invert, mut blend) = (link.enable, link.invert, link.blend);
-                rows::check_d(
-                    ui,
-                    "Enable",
-                    &mut enable,
-                    true,
-                    "Use this falloff in this operation; off skips it (the eye in the list)",
-                );
-                let off = crate::unavailable::unless(link.enable, ROW_OFF);
-                ui.gated_ui(off, |ui| {
-                    rows::check_d(
-                        ui,
-                        "Invert",
-                        &mut invert,
-                        false,
-                        "Use 1 minus this falloff's weight, in this operation only",
-                    );
-                });
-                // UIC-92/117: greyed in place, never hidden, with its reason.
-                let unused = crate::unavailable::first([
-                    off,
-                    crate::unavailable::unless(!starts_weight(&chain, &link), BLEND_UNUSED),
-                ]);
-                ui.gated_ui(unused, |ui| {
-                    let options: Vec<(FalloffBlend, &str)> =
-                        FalloffBlend::ALL.map(|b| (b, b.label())).to_vec();
-                    rows::choice_d(
-                        ui,
-                        "Blend",
-                        &mut blend,
-                        &FalloffBlend::Add,
-                        &options,
-                        "How this falloff combines with the ones below it: Override uses only \
-                         this one; Add, Subtract, Multiply, Min and Max combine, kept to 0-100 %",
-                    );
-                });
-                if (enable, invert, blend) != (link.enable, link.invert, link.blend) {
-                    row_edit = Some(FalloffEdit::SetRow {
-                        op,
-                        falloff,
-                        enable: (enable != link.enable).then_some(enable),
-                        invert: (invert != link.invert).then_some(invert),
-                        blend: (blend != link.blend).then_some(blend),
-                    });
-                }
-            });
-        }
+        let row_edit = op
+            .zip(link)
+            .and_then(|(op, link)| edit_falloff_row(ui, op, link, &chain));
         let mut next = None;
         let mut curve_edit = None;
         let mut unlink = false;
