@@ -25,6 +25,14 @@ choices!(Dither, Off => "Off", Ordered => "Ordered");
 choices!(Anisotropic, Off => "Off", GpuMax => "GPU Max");
 choices!(DisplayOverride, None => "None", NoWire => "Without Wireframe",
     NoWidgets => "Without Wireframe and Widgets");
+choices!(CurvatureDisplay, Off => "Off", Material => "Material", Viewport => "Viewport");
+choices!(CurvatureMode, Fast => "Fast", Geometric => "Screen-Space Geometric",
+    Normals => "Screen-Space Normals");
+
+/// Percent on the viewport property row. Zero is equivalent to Off.
+pub(crate) const DEFAULT_CURVATURE_INTENSITY: u8 = 50;
+pub(crate) const MAX_CURVATURE_INTENSITY: u8 = 100;
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Preset {
     Quality,
@@ -95,6 +103,9 @@ pub(crate) struct Options {
     pub dither: Dither,
     pub anisotropic: Anisotropic,
     pub display_override: DisplayOverride,
+    pub curvature_display: CurvatureDisplay,
+    pub curvature_mode: CurvatureMode,
+    pub curvature_intensity: u8,
 }
 
 pub(crate) mod saved {
@@ -131,6 +142,26 @@ impl Default for Options {
             dither: Dither::Ordered,
             anisotropic: Anisotropic::Off,
             display_override: DisplayOverride::None,
+            curvature_display: CurvatureDisplay::Off,
+            curvature_mode: CurvatureMode::Normals,
+            curvature_intensity: DEFAULT_CURVATURE_INTENSITY,
+        }
+    }
+}
+
+impl Options {
+    /// Positive applies to the viewport. Negative limits the same strength
+    /// to matching material instances. Fast needs no optional GPU resources.
+    pub(crate) fn fast_curvature(self) -> f32 {
+        if self.curvature_mode != CurvatureMode::Fast {
+            return 0.;
+        }
+        let intensity = f32::from(self.curvature_intensity.min(MAX_CURVATURE_INTENSITY))
+            / f32::from(MAX_CURVATURE_INTENSITY);
+        match self.curvature_display {
+            CurvatureDisplay::Off => 0.,
+            CurvatureDisplay::Material => -intensity,
+            CurvatureDisplay::Viewport => intensity,
         }
     }
 }
@@ -157,6 +188,7 @@ impl Preset {
                 options.lighting = Some(Lighting::DefaultViewport);
                 options.normal_maps = false;
                 options.bump_maps = false;
+                options.curvature_display = CurvatureDisplay::Viewport;
             }
         }
         drawing.scene_lighting = options.lighting.is_some_and(Lighting::scene);

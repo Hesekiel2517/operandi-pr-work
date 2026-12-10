@@ -225,7 +225,7 @@ impl Look {
             flag(self.advanced.dither == Dither::Ordered),
             flag(self.advanced.shadow_filter),
             flag(self.extra_headlight),
-            0.,
+            self.advanced.fast_curvature(),
         ]
     }
 
@@ -5009,6 +5009,10 @@ fn dot_bytes(vertices: &[crate::gpu_scene::DotVertex]) -> Vec<u8> {
 fn world_shader(materials: &str) -> String {
     use operandi_core::blender_principled::{SURFACE_ROWS, list};
     let fill = [
+        (
+            "{material_curvature}",
+            crate::gpu_scene::MATERIAL_CURVATURE as usize,
+        ),
         ("{list_len}", operandi_core::shader_wgsl::LIST_LEN),
         ("{surface_rows}", SURFACE_ROWS),
         ("{flags}", list::FLAGS),
@@ -5260,7 +5264,7 @@ fn glassy(program: u32) -> bool {
 fn displaced(p0: vec3<f32>, n: vec3<f32>, c: vec4<f32>, uv: vec2<f32>, program: u32) -> vec3<f32> {
   if (i32(look.mode.x + 0.5) != 9 || look.advanced.x < 1.5 || look.advanced.y < 0.5 || program == 0u || place.sel.x > 0.5 || length(n) <= 0.0) { return p0; }
   let ins = op_instances[program];
-  let code = ins.w >> 1u;
+  let code = (ins.w & ~{material_curvature}u) >> 1u;
   if (code == 0u) { return p0; }
   let local = (place.local * vec4<f32>(p0, 1.0)).xyz;
   let ln = normalize((transpose(inst_m) * place.ln * vec4<f32>(normalize(n), 0.0)).xyz);
@@ -5335,6 +5339,20 @@ fn ordered_dither(position: vec2<f32>) -> f32 {
   let p = vec2<u32>(position) % vec2<u32>(4u);
   return ((f32(bayer[p.y * 4u + p.x]) + 0.5) / 16.0 - 0.5) / 255.0;
 }
+fn fast_curvature(in: FillOut, dx: vec3<f32>, dy: vec3<f32>, face: vec3<f32>) -> f32 {
+  // The normal turns along the tangent on a ridge and against it in a valley.
+  // Use the interpolated mesh normal so normal-map detail does not alter Fast.
+  let normal_length = length(in.normal);
+  let n = in.normal / max(normal_length, 1.0e-6);
+  let nx = dpdx(n);
+  let ny = dpdy(n);
+  let facing = select(-1.0, 1.0, dot(n, face) >= 0.0);
+  let tangent_x = dx / max(length(dx), 1.0e-6);
+  let tangent_y = dy / max(length(dy), 1.0e-6);
+  // Widen the response of a one-pixel derivative to make broad forms visible.
+  const RESPONSE_PIXELS: f32 = 8.0;
+  return clamp(facing * (dot(nx, tangent_x) + dot(ny, tangent_y)) * RESPONSE_PIXELS, -1.0, 1.0);
+}
 // The styled colour of a fill pixel. `solid`: drawn opaque, so a
 // see-through surface (shown solid: the setting off, a style that doesn't
 // show materials, a subdivision patch) leans toward its Transparent Color
@@ -5351,9 +5369,15 @@ fn fill_rgb(in: FillOut, solid: bool) -> vec3<f32> {
   var n = flat_normal(dwx, dwy, to_eye);
   var base = in.color.rgb;
   let style = i32(look.mode.x + 0.5);
+  var curvature = 0.0;
+  let strength = look.advanced_effects.w;
+  if (look.mode.x == 9.0 && strength != 0.0) {
+    curvature = fast_curvature(in, dwx, dwy, n) * abs(strength);
+  }
   let textures = style != 9 || look.advanced.y > 0.5;
   if (in.program != 0u && textures) { base = material_base(in, n, dlx, dly, dux, duy, dsx, dsy); }
   let ins = op_instances[in.program];
+  if (strength < 0.0 && (ins.w & {material_curvature}u) == 0u) { curvature = 0.0; }
   let alternate = untextured_surface(ins);
   if (alternate) { base = op_encode(op_params[ins.z - 1u].rgb); }
   // UVT-114 Checker (approved Operandi extra): the numbered check through
@@ -5376,7 +5400,7 @@ fn fill_rgb(in: FillOut, solid: bool) -> vec3<f32> {
     } else if ((ins.w & 1u) != 0u) {
       surface = op_surface(ins.z);
     }
-    let code = ins.w >> 1u;
+    let code = (ins.w & ~{material_curvature}u) >> 1u;
     if (code != 0u && style == 9 && look.advanced.x > 0.5 && look.advanced.y > 0.5) {
       let s = op_points(in, n, dlx, dly, dux, duy, dsx, dsy);
       list = op_list(code, s[0], s[1], s[2], ins.z + {surface_rows}u);
@@ -5405,7 +5429,11 @@ fn fill_rgb(in: FillOut, solid: bool) -> vec3<f32> {
   if (style == 9 && look.advanced.x > 0.5) { lit = visibility(in.world, n); }
   // Highlighted polygons (selection, locked, rollover) carry map alpha 0
   // (gpu_scene.rs `marked`): the style first, the highlight on top.
-  let rgb = shade_marked(style, base, in.map.rgb, n, to_eye, sh.key.xyz, lit, in.map.a < 0.5, surface);
+  var rgb = shade_marked(style, base, in.map.rgb, n, to_eye, sh.key.xyz, lit, in.map.a < 0.5, surface);
+  if (curvature != 0.0) {
+    let target = select(vec3<f32>(0.0), vec3<f32>(1.0), curvature > 0.0);
+    rgb = mix(rgb, target, abs(curvature));
+  }
   if (style == 9 && look.advanced_effects.x > 0.5) {
     return clamp(rgb + ordered_dither(in.position.xy), vec3<f32>(0.0), vec3<f32>(1.0));
   }

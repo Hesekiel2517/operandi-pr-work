@@ -6,6 +6,8 @@ use super::*;
 pub struct Surface {
     pub channels: Vec<Expr>,
     pub shader: ShaderChannels,
+    /// An enabled Curvature occlusion layer reaches this polygon context.
+    pub viewport_curvature: bool,
     /// A Layer Mask sitting directly under the winning Shader (§8 item 4):
     /// it masks the whole surface.
     pub shader_mask: Option<Expr>,
@@ -74,6 +76,7 @@ impl Surface {
                 .map(|c| Expr::Const(material_value(&m, *c)))
                 .collect(),
             shader: ShaderChannels::default(),
+            viewport_curvature: false,
             shader_mask: None,
             shading_model: m.shading_model,
             match_specular: m.match_specular,
@@ -799,6 +802,43 @@ impl ShaderTree {
     pub fn evaluate(&self, ctx: &Context) -> Surface {
         let above = self.above_winning_shader(ctx);
         self.fold(None, Surface::start(), ctx, &above)
+    }
+
+    /// Fold viewport material values and resolve the Curvature layer opt-in.
+    pub fn evaluate_for_viewport(&self, ctx: &Context) -> Surface {
+        let above = self.above_winning_shader(ctx);
+        let mut surface = self.fold(None, Surface::start(), ctx, &above);
+        surface.viewport_curvature = self.nodes.iter().any(|node| {
+            matches!(
+                &node.kind,
+                NodeKind::Texture(TextureLayer { source: TextureSource::Occlusion(o), .. })
+                    if o.kind == crate::process_occlusion::OcclusionType::Curvature
+            ) && !above.contains(&node.id)
+                && self.curvature_layer_applies(node.id, ctx)
+        });
+        surface
+    }
+
+    fn curvature_layer_applies(&self, id: NodeId, ctx: &Context) -> bool {
+        let mut at = Some(id);
+        for _ in 0..=self.nodes.len() {
+            let Some(node) = at.and_then(|id| self.get(id)) else {
+                return true;
+            };
+            if !node.layer.enable || node.layer.opacity <= 0. {
+                return false;
+            }
+            if let NodeKind::Group(group) = &node.kind
+                && (!mask_matches(group, ctx)
+                    || (group.apply_to_sub_group
+                        && group.is_untagged()
+                        && !self.tagged_group_inside_matches(node.id, ctx)))
+            {
+                return false;
+            }
+            at = node.parent;
+        }
+        false
     }
 
     /// Whether layer `id` reaches a polygon: every Material Group around
