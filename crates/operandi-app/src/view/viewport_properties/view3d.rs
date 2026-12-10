@@ -111,7 +111,7 @@ fn view3d_command(k: &str) -> Option<(&'static str, bool)> {
 /// The Viewport Properties rows (every tab, a camera listed).
 fn view3d_rows() -> Vec<Row> {
     let mut tabs = panel_tabs(true, &[]);
-    advanced::extend_tabs(&mut tabs, true);
+    advanced::extend_tabs(&mut tabs);
     all_rows(&tabs)
 }
 

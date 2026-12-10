@@ -587,6 +587,9 @@ small header row at the top holds the preset pop-ups.
 - **UIC-102** A thin vertical scroll bar sits between the content and the
   tab strip. Content that doesn't fit scrolls; it never flows into a
   second column and never overlaps. [ref]
+  Viewport Properties uses the toolbox's wheel and drag scrolling without
+  scrollbars. In a short window, the tab strip scrolls independently of
+  the settings. [Owner-approved, 2026-12-10]
 - **UIC-103** Header row at the top of the content, right-aligned: three
   small text pop-ups, each a word plus ▾: **Presets**, **One Tab**,
   **All Tabs**. [ref] They hold **presets** for the panel's values

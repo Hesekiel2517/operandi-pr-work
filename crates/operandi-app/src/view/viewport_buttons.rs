@@ -398,7 +398,6 @@ impl Operandi {
                 if fits(ui, 90.) {
                     hits.push(self.display_menu(ui));
                 }
-                self.advanced_detail_buttons(ui, &mut hits);
                 // N17/HT-1..3: the Transparency button, a small separator
                 // and the three view toggles, right after the Display menu
                 // and a little apart from it; they drop out together, before
@@ -449,35 +448,6 @@ impl Operandi {
             },
         );
         self.corner.header_hits.insert(view, hits);
-    }
-
-    fn advanced_detail_buttons(&mut self, ui: &mut Ui, hits: &mut Vec<Rect>) {
-        use crate::view::advanced_view::{self, Detail};
-        // UIC-23: use the header toggles' accent foreground for the active label.
-        // The command and help match the panel choice (UIC-04/06/165/223).
-        const DETAIL_BUTTON_WIDTH: f32 = 48.;
-        const DETAIL_COMMAND: &str = "operandi.view3d.advancedDetail";
-        if !advanced_view::visible(&self.display.settings)
-            || ui.available_width() < (DETAIL_BUTTON_WIDTH + ui.spacing().item_spacing.x) * 3.
-        {
-            return;
-        }
-        for (_, label) in Detail::CHOICES {
-            let line = format!("{DETAIL_COMMAND} {label}");
-            let state = self.line_state(&line).unwrap_or_default();
-            let (rect, response) =
-                ui.allocate_exact_size(vec2(DETAIL_BUTTON_WIDTH, BUTTON), Sense::click());
-            paint_button(ui, rect, Glyph::Label(label), &response, state.on, true);
-            response.widget_info(|| {
-                egui::WidgetInfo::selected(egui::WidgetType::Button, true, state.on, *label)
-            });
-            hits.push(rect);
-            self.help_region(rect, DETAIL_COMMAND);
-            let tip = format!("{label} materials{}", hint(&self.bindings, &[&line]));
-            if response.on_hover_text(tip).clicked() {
-                self.execute(&line);
-            }
-        }
     }
 
     /// The view menu's Light sub-menu (UIC-10): (Current Selection), then

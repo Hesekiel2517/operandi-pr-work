@@ -2,8 +2,9 @@
 //!
 //! Tabs → sections → rows. Several tabs show as a vertical strip on the
 //! right with each tab's full name rotated. The active tab has an accent
-//! name and right edge (UIC-100). The scroll bar sits between the content
-//! and the strip (UIC-102). Sections are darker foldable bars with a
+//! name and right edge (UIC-100). Docked panels place the scroll bar between
+//! the content and the strip. Popovers can scroll without bars (UIC-102).
+//! Sections are darker foldable bars with a
 //! triangle. The caller keeps their fold state across restarts
 //! (UIC-105..107). Each
 //! row is label | status light | field (UIC-110..112): the light is a
@@ -161,6 +162,40 @@ pub(crate) fn show(
     values: &mut Values,
     mixed: &BTreeSet<String>,
 ) -> Changes {
+    show_panel(
+        ui,
+        id,
+        tabs,
+        state,
+        values,
+        mixed,
+        None::<fn(usize, &mut Ui) -> bool>,
+    )
+}
+
+/// UIC-102: Viewport Properties scrolls with the wheel or by dragging, like
+/// the toolbox. The callback returns true when it drew the selected tab.
+pub(crate) fn show_popover(
+    ui: &mut Ui,
+    id: &str,
+    tabs: &[Tab],
+    state: &mut State,
+    values: &mut Values,
+    mixed: &BTreeSet<String>,
+    draw_tab: impl FnOnce(usize, &mut Ui) -> bool,
+) -> Changes {
+    show_panel(ui, id, tabs, state, values, mixed, Some(draw_tab))
+}
+
+fn show_panel(
+    ui: &mut Ui,
+    id: &str,
+    tabs: &[Tab],
+    state: &mut State,
+    values: &mut Values,
+    mixed: &BTreeSet<String>,
+    draw_popover_tab: Option<impl FnOnce(usize, &mut Ui) -> bool>,
+) -> Changes {
     let mut changes = Changes::default();
     if tabs.is_empty() {
         return changes;
@@ -174,10 +209,16 @@ pub(crate) fn show(
     let mut fields: Fields = ui.data_mut(|d| d.get_temp(id)).unwrap_or_default();
     fields.text_ids.clear();
     let whole = ui.available_rect_before_wrap();
+    let popover = draw_popover_tab.is_some();
     let with_tabs = tabs.len() > 1;
     if with_tabs {
         let strip = Rect::from_min_max(pos2(whole.right() - TAB_STRIP, whole.top()), whole.max);
-        if let Some(tab) = tab_strip(ui, strip, id, tabs, state.tab, &mut changes.rects) {
+        let selected = if popover {
+            popover_tab_strip(ui, strip, id, tabs, state.tab, &mut changes.rects)
+        } else {
+            tab_strip(ui, strip, id, tabs, state.tab, &mut changes.rects)
+        };
+        if let Some(tab) = selected {
             state.tab = tab;
             changes.state = true;
         }
@@ -190,7 +231,11 @@ pub(crate) fn show(
         ),
     );
     let tab = &tabs[state.tab];
-    let bar = layout::scroll_bar_room(ui);
+    let bar = if popover {
+        0.
+    } else {
+        layout::scroll_bar_room(ui)
+    };
     // Labels too long for the column go above their fields (UIC-319), so
     // only the ones that fit size it.
     let cap = layout::label_cap(content.width() - bar);
@@ -201,10 +246,19 @@ pub(crate) fn show(
         .filter(|w| *w <= cap)
         .fold(0., f32::max);
     let mut child = ui.new_child(UiBuilder::new().max_rect(content).id_salt(id));
-    egui::ScrollArea::vertical()
+    let scroll = if popover {
+        child.set_clip_rect(child.clip_rect().intersect(content));
+        popover_scroll()
+    } else {
+        egui::ScrollArea::vertical()
+    };
+    scroll
         .id_salt(("form-panel-scroll", state.tab))
         .auto_shrink([false, false])
         .show(&mut child, |ui| {
+            if draw_popover_tab.is_some_and(|draw| draw(state.tab, ui)) {
+                return;
+            }
             let cols = layout::panel_layout(content.width(), longest, false, bar);
             for section in &tab.sections {
                 let open = match &section.name {
@@ -243,6 +297,40 @@ pub(crate) fn show(
     ui.data_mut(|d| d.insert_temp(id, fields));
     ui.advance_cursor_after_rect(whole);
     changes
+}
+
+fn popover_scroll() -> egui::ScrollArea {
+    use egui::scroll_area::{ScrollBarVisibility, ScrollSource};
+    egui::ScrollArea::vertical()
+        .scroll_bar_visibility(ScrollBarVisibility::AlwaysHidden)
+        .scroll_source(ScrollSource::DRAG | ScrollSource::MOUSE_WHEEL)
+}
+
+fn popover_tab_strip(
+    ui: &mut Ui,
+    strip: Rect,
+    id: Id,
+    tabs: &[Tab],
+    active: usize,
+    rects: &mut BTreeMap<String, Rect>,
+) -> Option<usize> {
+    let height = strip_length(ui, tabs);
+    if height <= strip.height() {
+        return tab_strip(ui, strip, id, tabs, active, rects);
+    }
+    let mut child = ui.new_child(
+        UiBuilder::new()
+            .max_rect(strip)
+            .id_salt(id.with("tab-strip")),
+    );
+    child.set_clip_rect(child.clip_rect().intersect(strip));
+    popover_scroll()
+        .auto_shrink([false, false])
+        .show(&mut child, |ui| {
+            let (rect, _) = ui.allocate_exact_size(vec2(strip.width(), height), Sense::hover());
+            tab_strip(ui, rect, id, tabs, active, rects)
+        })
+        .inner
 }
 
 /// A row's status light (UIC-112), or `None` for rows that aren't

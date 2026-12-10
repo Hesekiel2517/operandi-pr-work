@@ -3,7 +3,7 @@ use crate::commands::command_handlers::{Commands, on_words};
 use crate::settings::prefs_file::PrefsFile;
 use crate::unavailable::{Gate, unless};
 use crate::{Operandi, form};
-use eframe::egui::{Context, Ui};
+use eframe::egui::Ui;
 use operandi_core::command_args::{bind, boolean, choice};
 use operandi_core::command_registry::Entry;
 use operandi_core::command_runtime::CommandState;
@@ -12,7 +12,8 @@ use serde::{Deserialize, Serialize};
 use std::ops::RangeInclusive;
 
 pub(crate) const COMMAND: &str = "operandi.view.cyclesSettings";
-const TITLE: &str = "Cycles Viewport Settings";
+// Enough room for the options on a tall viewport; short popovers scroll.
+pub(crate) const SETTINGS_HEIGHT: f32 = 475.;
 const VERSION: u8 = 1;
 const SAMPLES: RangeInclusive<u32> = 1..=65_536; // Same range as Preview Settings.
 const THRESHOLD: RangeInclusive<f32> = 0.0..=1.0; // Cycles' adaptive threshold.
@@ -296,7 +297,7 @@ pub(super) fn register(registry: &mut Commands) {
     registry
         .answer(COMMAND, |app, _| {
             if operandi_cycles::available() {
-                CommandState::lit(app.storm_views.cycles_settings_open)
+                CommandState::lit(app.cycles_options_open())
             } else {
                 CommandState::unless(Some(UNAVAILABLE))
             }
@@ -311,7 +312,7 @@ impl Operandi {
             if !operandi_cycles::available() {
                 return Err(UNAVAILABLE.into());
             }
-            self.storm_views.cycles_settings_open = true;
+            self.open_cycles_view_settings(self.active_view);
             return Ok(());
         }
         let mut settings = self.render_preferences.cycles_viewport;
@@ -330,22 +331,11 @@ impl Operandi {
         Ok(())
     }
 
-    pub(crate) fn cycles_settings_window(&mut self, ctx: &Context) {
-        if !self.storm_views.cycles_settings_open {
-            return;
-        }
-        // UIC-180/183/189: keep this live palette above Operandi while modelling.
-        let (open, _) = self.palette_window(
-            ctx,
-            "cycles-viewport-settings",
-            TITLE,
-            [390., 475.],
-            None,
-            |app, ui| {
-                form::rows::scope(ui, "cycles-viewport-settings", |ui| draw_settings(app, ui));
-            },
-        );
-        self.storm_views.cycles_settings_open = open;
+    pub(crate) fn cycles_settings_ui(&mut self, ui: &mut Ui) {
+        let contents = ui.scope(|ui| {
+            form::rows::scope(ui, "cycles-viewport-settings", |ui| draw_settings(self, ui))
+        });
+        self.help_region(contents.response.rect.intersect(ui.clip_rect()), COMMAND);
     }
 }
 
@@ -665,12 +655,9 @@ mod tests {
     }
 
     #[test]
-    fn cycles_view_settings_command_opens_its_window_when_available() {
+    fn cycles_view_settings_command_opens_the_options_tab_when_available() {
         let mut app = Operandi::empty();
         app.execute(COMMAND);
-        assert_eq!(
-            app.storm_views.cycles_settings_open,
-            operandi_cycles::available()
-        );
+        assert_eq!(app.cycles_options_open(), operandi_cycles::available());
     }
 }
