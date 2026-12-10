@@ -259,7 +259,7 @@ impl Operandi {
     /// open: a line saying so instead, for the panels that can't yet show
     /// twice (`both_live`). True when it drew the line.
     pub(crate) fn docked_while_popped(&self, ui: &mut Ui, rect: Rect, panel: PopPanel) -> bool {
-        if !self.panel_popover_open(panel) || panel.both_live() {
+        if !self.panel_popover_open(&panel) || panel.both_live() {
             return false;
         }
         ui.painter().text(
@@ -273,12 +273,12 @@ impl Operandi {
     }
 
     /// Whether `panel`'s popover is open (a pie slot's tick).
-    pub(crate) fn panel_popover_open(&self, panel: PopPanel) -> bool {
+    pub(crate) fn panel_popover_open(&self, panel: &PopPanel) -> bool {
         self.panel_popovers
             .active
             .as_ref()
-            .is_some_and(|p| p.panel == panel)
-            || self.panel_popovers.pinned.iter().any(|p| p.panel == panel)
+            .is_some_and(|p| &p.panel == panel)
+            || self.panel_popovers.pinned.iter().any(|p| &p.panel == panel)
     }
 
     /// Each frame: draw the pinned popovers and the open one, and close

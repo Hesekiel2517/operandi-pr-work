@@ -677,7 +677,7 @@ impl Operandi {
         // A slot that opens a panel popover (any pie's, the Panels pie
         // first) is ticked while that popover is open.
         if let Some(panel) = crate::panel_popover::line_panel(command) {
-            return (None, Mark::Toggle(self.panel_popover_open(panel)));
+            return (None, Mark::Toggle(self.panel_popover_open(&panel)));
         }
         // A slot that opens a floating window is ticked while it is open.
         if let Some(hash) = lowered

@@ -57,8 +57,8 @@ fn items_pops_out_alone_beside_the_docked_panels() {
     // Only one popover: Properties replaces it, and draws beside the
     // docked Properties.
     a.execute("operandi.panel.popover panel:properties");
-    assert!(a.panel_popover_open(PopPanel::Kind(PanelKind::Properties)));
-    assert!(!a.panel_popover_open(PopPanel::Kind(PanelKind::Items)));
+    assert!(a.panel_popover_open(&PopPanel::Kind(PanelKind::Properties)));
+    assert!(!a.panel_popover_open(&PopPanel::Kind(PanelKind::Items)));
     frame(&mut a, &ctx, vec![]);
     frame(&mut a, &ctx, vec![Event::PointerMoved(at + vec2(4., 4.))]);
     assert!(a.panel_popovers.active.is_some());
@@ -123,7 +123,7 @@ fn timeline_and_graph_editor_pop_out() {
     a.execute("operandi.panel.popover panel:timeline");
     frame(&mut a, &ctx, vec![]);
     frame(&mut a, &ctx, vec![]);
-    assert!(a.panel_popover_open(PopPanel::Timeline));
+    assert!(a.panel_popover_open(&PopPanel::Timeline));
 }
 
 /// Jason, 2026-11-28: the docked panel stays live beside its popover.
@@ -191,28 +191,28 @@ fn kit_panels_pop_over_and_pinned_ones_stay() {
     frame(&mut a, &ctx, vec![Event::PointerMoved(at)]);
     a.execute(&kernel.line());
     frame(&mut a, &ctx, vec![]);
-    assert!(a.panel_popover_open(kernel.clone()));
+    assert!(a.panel_popover_open(&kernel));
     a.panel_popovers.active.as_mut().unwrap().pinned = true;
     // Another popover opens beside the pinned one.
     a.execute("operandi.panel.popover panel:toolbox");
     frame(&mut a, &ctx, vec![]);
-    assert!(a.panel_popover_open(kernel.clone()), "the pinned one stays");
-    assert!(a.panel_popover_open(PopPanel::Toolbox));
+    assert!(a.panel_popover_open(&kernel), "the pinned one stays");
+    assert!(a.panel_popover_open(&PopPanel::Toolbox));
     assert_eq!(a.panel_popovers.pinned.len(), 1);
     assert!(a.panel_popovers.pinned[0].rect.is_some(), "drawn");
     // Rolling off closes the unpinned one only.
     frame(&mut a, &ctx, vec![Event::PointerMoved(at + vec2(4., 4.))]);
     frame(&mut a, &ctx, vec![Event::PointerMoved(pos2(20., 880.))]);
     frame(&mut a, &ctx, vec![]);
-    assert!(a.panel_popover_open(kernel.clone()));
+    assert!(a.panel_popover_open(&kernel));
     // Its line closes it.
     a.execute(&kernel.line());
-    assert!(!a.panel_popover_open(kernel.clone()));
+    assert!(!a.panel_popover_open(&kernel));
     // Turning off the kit dismisses even its pinned popovers (UIC-65).
     a.execute(&kernel.line());
     a.panel_popovers.active.as_mut().unwrap().pinned = true;
     a.execute("operandi.panel.popover panel:timeline");
     kit_panel::forget_kit("popover_kit");
     frame(&mut a, &ctx, vec![]);
-    assert!(!a.panel_popover_open(kernel));
+    assert!(!a.panel_popover_open(&kernel));
 }
