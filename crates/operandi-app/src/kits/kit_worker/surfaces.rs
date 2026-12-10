@@ -295,6 +295,7 @@ fn register_widget(
             region: None,
             buttons: Vec::new(),
             choices: Vec::new(),
+            settings_below: false,
         }],
     );
     Ok(())

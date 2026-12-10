@@ -444,7 +444,9 @@ path = "{cache}/OctaneRender/qkLiveBridge/out/frame.png"   # inside [permissions
   a drop-down in the same row: `items` (`[label, value]`) or `file`, a
   JSON list of such pairs the kit writes into its folders; choosing runs
   `command value:<value>`, and `current` (a key of `info`) shows the one
-  in use.
+  in use. With `settings_below = true` on the `[[view]]` the drop-downs,
+  Fit, 100%, To Render Window and Region move to a row under the picture,
+  and the top row keeps only the buttons.
 
     ```toml
     [[view]]

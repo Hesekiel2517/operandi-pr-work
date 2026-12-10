@@ -555,6 +555,55 @@ fn a_view_area_slot_shows_a_kit_view() {
     operandi_core::kit_panel::forget_kit_views("kv_toy");
 }
 
+/// `settings_below`: the drop-downs and Fit … To Render Window sit in a
+/// row under the picture; the top row keeps the buttons (Leo, 2026-12-10).
+#[test]
+fn a_kit_views_settings_can_sit_below_the_picture() {
+    let text = manifest("kv_below", "1.0.0").replace(
+        "network = [\"localhost:9100\"]",
+        "network = [\"localhost:9100\"]\nfolders = [\"{temp}/kvb\"]",
+    ) + "\n[[view]]\nid = \"pic\"\nlabel = \"Picture\"\nimage = \"{temp}/kvb/a.png\"\nsettings_below = true\n\n[[view.button]]\nlabel = \"Live\"\ncommand = \"operandi.kit.manager\"\n\n[[view.choice]]\nlabel = \"Size\"\ncommand = \"operandi.kit.manager\"\nitems = [[\"Small\", \"s\"], [\"Large\", \"l\"]]\n";
+    let m = operandi_core::kit_manifest::KitManifest::parse(&text).unwrap();
+    assert!(m.views[0].settings_below);
+    operandi_core::kit_panel::set_kit_views("kv_below", "KV Below", &m.views);
+    let root = temp("kit-view-below");
+    let (mut a, _) = app(&root);
+    let ctx = egui::Context::default();
+    let key = 778u32;
+    let size = egui::vec2(1200., 500.);
+    let input = egui::RawInput {
+        screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+        ..Default::default()
+    };
+    let mut picture = egui::Rect::NOTHING;
+    let output = ctx.run(input, |ctx| {
+        egui::CentralPanel::default().show(ctx, |ui| {
+            a.kit_view_pane(ui, key, "kv_below.pic");
+            picture = ctx
+                .read_response(egui::Id::new(("kit-view", key)))
+                .expect("picture interaction")
+                .rect;
+        });
+    });
+    let text_at = |label: &str| {
+        output.shapes.iter().find_map(|s| match &s.shape {
+            egui::Shape::Text(t) if t.galley.text() == label => Some(t.visual_bounding_rect()),
+            _ => None,
+        })
+    };
+    let live = text_at("Live").expect("the button");
+    let fit = text_at("Fit").expect("Fit");
+    assert!(
+        live.bottom() <= picture.top(),
+        "the button stays above: {live:?} {picture:?}"
+    );
+    assert!(
+        fit.top() >= picture.bottom(),
+        "Fit goes below: {fit:?} {picture:?}"
+    );
+    operandi_core::kit_panel::forget_kit_views("kv_below");
+}
+
 /// A tool row wider than its view wraps onto more lines instead of being
 /// cut off at the right edge.
 #[test]

@@ -242,16 +242,45 @@ impl Operandi {
         } else {
             0.
         };
-        let content = egui::Rect::from_min_max(body.min, body.max - egui::vec2(0., info_h));
-        let bottom = toolbar_bottom(ui, key, content, |child| {
-            self.kit_view_controls(
-                child,
+        let mut content = egui::Rect::from_min_max(body.min, body.max - egui::vec2(0., info_h));
+        let below = view.decl.settings_below;
+        if below {
+            // The settings row sits under the picture, above the info line.
+            let row = egui::Rect::from_min_max(
+                egui::pos2(
+                    content.left(),
+                    (content.bottom() - TOOL_ROW_HEIGHT).max(content.top()),
+                ),
+                content.max,
+            );
+            let mut child = ui.new_child(
+                egui::UiBuilder::new()
+                    .max_rect(row.shrink2(TOOL_INSET))
+                    .layout(egui::Layout::left_to_right(egui::Align::Center)),
+            );
+            child.shrink_clip_rect(row);
+            self.kit_view_settings(
+                &mut child,
                 key,
                 view,
                 image_path.as_deref(),
                 &mut state,
                 &mut run,
             );
+            content.max.y = row.top();
+        }
+        let bottom = toolbar_bottom(ui, key, content, |child| {
+            self.kit_view_buttons(child, view, &mut state, &mut run);
+            if !below {
+                self.kit_view_settings(
+                    child,
+                    key,
+                    view,
+                    image_path.as_deref(),
+                    &mut state,
+                    &mut run,
+                );
+            }
         });
         let area = egui::Rect::from_min_max(egui::pos2(body.left(), bottom), content.max);
         if let Some(text) = &info {
@@ -299,12 +328,11 @@ impl Operandi {
         }
     }
 
-    fn kit_view_controls(
+    /// The view's `[[view.button]]`s, in the top row.
+    fn kit_view_buttons(
         &mut self,
         child: &mut egui::Ui,
-        key: u32,
         view: &KitView,
-        image_path: Option<&std::path::Path>,
         state: &mut ViewState,
         run: &mut Vec<String>,
     ) {
@@ -323,6 +351,21 @@ impl Operandi {
                 }
             }
         }
+    }
+
+    /// The view's settings: its drop-downs, then Fit, 100%, To Render
+    /// Window and Region; after the buttons, or under the picture with
+    /// `settings_below`.
+    fn kit_view_settings(
+        &mut self,
+        child: &mut egui::Ui,
+        key: u32,
+        view: &KitView,
+        image_path: Option<&std::path::Path>,
+        state: &mut ViewState,
+        run: &mut Vec<String>,
+    ) {
+        let info_doc = info_doc(view);
         for (i, c) in view.decl.choices.iter().enumerate() {
             let (items, current) = choice_items(c, info_doc.as_ref());
             let shown = items

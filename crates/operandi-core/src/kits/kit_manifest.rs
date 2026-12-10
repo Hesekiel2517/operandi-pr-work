@@ -240,6 +240,11 @@ pub struct ViewDecl {
     /// Drop-downs in the tool row, after the buttons.
     #[serde(default, rename = "choice")]
     pub choices: Vec<ViewChoice>,
+    /// The view's settings (its drop-downs, Fit, 100%, To Render Window and
+    /// Region) go in a row under the picture, leaving the top row to the
+    /// buttons (Leo, 2026-12-10: the Octane view's top row was too long).
+    #[serde(default)]
+    pub settings_below: bool,
 }
 
 /// The top-level menu kit entries go in. A `[[menu]]` path starting with
