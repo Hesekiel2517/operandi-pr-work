@@ -375,7 +375,10 @@ impl Operandi {
                 row.tip = Some(kit.needs_text());
             }
             row.accepts_children = true;
-            row.draggable = self.editor.session.live.is_none();
+            // #979: a live transform tool doesn't block a drag; the drop
+            // keeps the tool and re-targets it, as a row click does.
+            row.draggable =
+                self.editor.session.live.is_none() || self.editor.selection_keeps_tool();
             row.renamable = self.editor.session.live.is_none();
             rows.push(row);
             if !self.collapsed_items.contains(&id) {

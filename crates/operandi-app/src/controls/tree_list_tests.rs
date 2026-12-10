@@ -318,6 +318,28 @@ fn dragging_a_row_between_rows_reorders_it_without_parenting() {
     assert_eq!(tree_order(&a), [ids[0], ids[3], ids[1], ids[2]]);
 }
 
+/// #979: rows drag with a transform tool live; the tool stays on.
+#[test]
+fn rows_drag_to_reorder_with_the_move_tool_live() {
+    let (mut a, ctx, ids) = four_items();
+    a.run(Command::Mode(Mode::Item));
+    a.run(Command::SelectItem(Some(ids[0])));
+    a.activate(Tool::Move);
+    draw(&mut a, &ctx, SIZE, vec![]);
+    let (from, to) = (row_at(&a, ids[3], 0.5), row_at(&a, ids[1], 0.1));
+    drag(&mut a, &ctx, from, to);
+    assert_eq!(
+        tree_order(&a),
+        [ids[0], ids[3], ids[1], ids[2]],
+        "{}",
+        a.status
+    );
+    assert_eq!(
+        a.editor.session.live.as_ref().map(|l| l.tool),
+        Some(Tool::Move)
+    );
+}
+
 #[test]
 fn dropping_on_the_middle_of_a_row_parents_and_into_an_open_parent_goes_first() {
     let (mut a, ctx, ids) = four_items();
