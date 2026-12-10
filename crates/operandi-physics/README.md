@@ -72,8 +72,8 @@ upres or turbulence detail, smoke pushing bodies or particles, a moving
 domain, and writing VDB (core's job).
 
 Stage 10, FLIP liquid (`src/flip_world.rs`, `flip_grid.rs`,
-`flip_seed.rs`): incompressible liquid on particles and the smoke's MAC
-grid, stepped after the smoke, after Zhu and Bridson 2005 and Bridson's
+`flip_seed.rs`, `flip_apic.rs`): incompressible liquid on particles and
+the smoke's MAC grid, stepped after the smoke, after Zhu and Bridson 2005 and Bridson's
 "Fluid Simulation for Computer Graphics". Per step: emit, mark voxels
 inside bodies solid (with their velocity), particles to grid (trilinear
 on the faces), liquid voxels are those holding a particle, gravity and
@@ -87,6 +87,22 @@ random is carried. The `.opsim` file keeps every frame's particles in a
 `FLIP` chunk. Per frame on the dam-break probe (single run on a busy
 machine, `flip_tests::flip_speed_probe`): 24 voxels a metre (2.6k
 particles) 3-6 ms, 48 (21k) about 65 ms, 96 (166k) about 1.4 s.
+`FlipDesc::transfer` picks how velocity moves between particles and grid:
+FLIP (the default, blended by `flip_ratio`) or APIC (`flip_apic.rs`, after
+Jiang et al. 2015), where each particle also carries its velocity's
+gradient. APIC keeps turning and shearing motion without FLIP's noise or
+PIC's damping (a spinning ball keeps about as much spin as 95% FLIP, PIC
+loses nearly all of it). The gradients ride in `FlipFrame::affine`, so a
+resume stays exact; `.opsim` writes them in format 2 of the `FLIP` chunk
+and still reads format 1.
+`FlipDesc::rest` gives each particle rest layers for textures that stay
+on the liquid (`rest.rs`, after Neyret 2003): each layer keeps a rest
+position and how much the liquid around the particle has been distorted
+since (strain rate times time). A layer that reaches `max_distortion` is
+anchored again where the particle is; the layers start spread over that
+limit, so a shader can blend them with `rest_weight` and never shows a
+layer jumping. Moving and turning are not distortion. They ride in
+`FlipFrame::rest` and `rest_distortion` (format 3 of the `FLIP` chunk).
 Not there yet: surfacing (a mesh or SDF from the particles; core's job
 or a later stage), ghost-fluid free surface and fractional (cut-cell)
 solid boundaries, density correction or reseeding, spray, foam and
@@ -175,7 +191,9 @@ Stage 8: material bodies are MLS-MPM with APIC transfers (Hu et al.
 2016's Drucker-Prager, soil the same with a cohesion, liquids weakly
 compressible with a viscosity. Bodies push the material, not the other
 way yet. A cached frame holds every point's whole state, in the `MPMS`
-chunk of `.opsim`. Per-frame cost (release, 3,456 points in 5 cm cells,
+chunk of `.opsim`. `MpmDesc::rest` gives every point rest layers for
+textures, as for FLIP (`rest.rs`), driven by the points' own velocity
+gradient (format 2 of the chunk; format 1 still reads). Per-frame cost (release, 3,456 points in 5 cm cells,
 on a busy machine): sand 80-140 ms, snow 130-190 ms (packed snow hardens,
 so it takes more substeps), liquid 11-13 ms: `cargo test --release -p
 operandi-physics mpm_speed_probe -- --ignored --nocapture`.

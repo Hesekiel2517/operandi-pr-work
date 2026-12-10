@@ -132,6 +132,20 @@ pub struct ContinuumSettings {
     pub no_slip: bool,
     /// The domain's top is open (Liquid): liquid leaving it is gone.
     pub open_top: bool,
+    /// Liquid keeps its swirls and turns (APIC transfer); off is the
+    /// FLIP/PIC blend that Splashiness sets.
+    pub apic: bool,
+    /// Keeps the particles even through the liquid (Liquid): refills
+    /// voxels that ran thin, thins crowded ones, and moves particles into
+    /// the holes of thin stretching sheets.
+    pub reseed: bool,
+    /// N/m (Liquid; water is 0.073): pulls drops round and holds thin
+    /// streams together. 0 is none.
+    pub surface_tension: f64,
+    /// Voxels of particles under the surface (Liquid); the liquid deeper
+    /// down is kept on the grid, which is far cheaper. 0 is off
+    /// (particles everywhere), else 2 to 16.
+    pub narrow_band: u32,
 }
 
 impl Default for ContinuumSettings {
@@ -156,6 +170,10 @@ impl Default for ContinuumSettings {
             flip_ratio: 0.95,
             no_slip: false,
             open_top: false,
+            apic: true,
+            reseed: true,
+            surface_tension: 0.0,
+            narrow_band: 0,
         }
     }
 }
@@ -207,7 +225,20 @@ pub enum ContinuumEdit {
     FlipRatio(f64),
     NoSlip(bool),
     OpenTop(bool),
+    Apic(bool),
+    Reseed(bool),
+    SurfaceTension(f64),
+    NarrowBand(u32),
 }
+
+/// N/m: well past any real liquid (mercury is about 0.49); a guard
+/// against typos, not physics.
+pub const MAX_SURFACE_TENSION: f64 = 10.0;
+
+/// The deepest narrow band, voxels: the solver's own limit
+/// (`operandi_physics::MAX_NARROW_BAND`, checked where the adapter builds
+/// the solver's setup).
+pub const MAX_NARROW_BAND: u32 = 16;
 
 fn between(name: &str, v: f64, lo: f64, hi: f64) -> Result<()> {
     if v.is_finite() && (lo..=hi).contains(&v) {
@@ -238,6 +269,10 @@ impl ContinuumEdit {
             ContinuumEdit::FlipRatio(_) => "Splashiness",
             ContinuumEdit::NoSlip(_) => "Sticky Walls",
             ContinuumEdit::OpenTop(_) => "Open Top",
+            ContinuumEdit::Apic(_) => "Keep Swirls",
+            ContinuumEdit::Reseed(_) => "Even Particles",
+            ContinuumEdit::SurfaceTension(_) => "Surface Tension",
+            ContinuumEdit::NarrowBand(_) => "Narrow Band",
         }
     }
 
@@ -264,6 +299,13 @@ impl ContinuumEdit {
             ContinuumEdit::Density(v) => between("Density", *v, 0.0, 1.0e5),
             ContinuumEdit::Viscosity(v) => between("Viscosity", *v, 0.0, 1.0e5),
             ContinuumEdit::FlipRatio(v) => between("Splashiness", *v, 0.0, 1.0),
+            ContinuumEdit::SurfaceTension(v) => {
+                between("Surface Tension", *v, 0.0, MAX_SURFACE_TENSION)
+            }
+            ContinuumEdit::NarrowBand(v) if *v == 1 || *v > MAX_NARROW_BAND => Err(format!(
+                "Narrow Band must be 0 (off) or 2 to {}",
+                MAX_NARROW_BAND
+            )),
             _ => Ok(()),
         }
     }
@@ -291,6 +333,10 @@ impl ContinuumEdit {
             ContinuumEdit::FlipRatio(v) => c.flip_ratio = *v,
             ContinuumEdit::NoSlip(v) => c.no_slip = *v,
             ContinuumEdit::OpenTop(v) => c.open_top = *v,
+            ContinuumEdit::Apic(v) => c.apic = *v,
+            ContinuumEdit::Reseed(v) => c.reseed = *v,
+            ContinuumEdit::SurfaceTension(v) => c.surface_tension = *v,
+            ContinuumEdit::NarrowBand(v) => c.narrow_band = *v,
         }
     }
 }

@@ -5,6 +5,16 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
+- Liquids look and behave better: velocity moves between particles and
+  grid with APIC (new Keep Swirls, on by default, also for liquids in
+  older scenes), so swirls and splashes keep their shape; Even Particles
+  refills thin spots, thins crowds and keeps stretching sheets from
+  tearing early; the surface sits between particles at sub-voxel
+  precision (calmer still water, smoother waves); sloped and curved
+  bodies are treated by how open each voxel face is, so liquid slides
+  down slopes; over-packed liquid spreads back out, so volume holds; new
+  Surface Tension (N/m) rounds drops; new Narrow Band keeps particles
+  only near the surface for big bodies of water.
 - Dynamics Solver tab: its settings are split into Solver (what every
   simulation reads), Rigid Bodies (Method, Iterations, Substeps) and
   Particles (Compute). A part is greyed while the solver has nothing it

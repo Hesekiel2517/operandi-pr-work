@@ -53,7 +53,13 @@ For Liquid, **Open Top** lets liquid that leaves through the box's top disappear
 - **Cohesion** (soil): how much it holds together, in Pa.
 - **Stiffness** and **Density**: 0 uses the type's own values.
 - **Viscosity** (slurry): how thick it is, in Pa·s.
-- **Splashiness**, **Sticky Walls** (Liquid): 1 is lively and splashy, 0 calm. Sticky walls make the liquid cling to bodies instead of sliding along them.
+- **Keep Swirls** (Liquid, on by default): swirls, waves and splashes keep their shape instead of slowly smearing out. Switch it off for the older behaviour that **Splashiness** sets (1 lively and splashy, 0 calm).
+- **Even Particles** (Liquid, on by default): refills the liquid where its particles ran thin and thins out crowds, so it neither loses volume nor clumps. It also moves particles into the holes that open in thin, stretching sheets (a splash crown, a fanning jet), so they don't tear into droplets too early.
+- **Surface Tension** (Liquid), in N/m: pulls drops round and holds thin streams together. Water is 0.073; 0 is none. It matters at small scales (drops, trickles) and makes steps smaller, so it costs time.
+- **Narrow Band** (Liquid): keeps particles only this many voxels under the surface and the deeper liquid on the grid. Good for big bodies of water (a pool, a sea), where it saves most of the particles; 0 is off, otherwise 2 to 16.
+- **Sticky Walls** (Liquid): the liquid clings to bodies instead of sliding along them.
+
+The liquid's surface sits between its particles at sub-voxel precision, and the solver treats sloped and curved bodies by how much of each voxel face is open, so liquid slides down a slope instead of catching on stair steps.
 
 **Remove Material** takes the material off and leaves the mesh.
 

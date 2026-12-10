@@ -9,7 +9,9 @@
 use crate::unavailable::Gate;
 use crate::*;
 use operandi_core::physics_commands::PhysicsCommand;
-use operandi_core::physics_continua::{ContinuumEdit, ContinuumKind, ContinuumSettings};
+use operandi_core::physics_continua::{
+    ContinuumEdit, ContinuumKind, ContinuumSettings, MAX_NARROW_BAND, MAX_SURFACE_TENSION,
+};
 use operandi_core::physics_continua_commands::ContinuumCommand;
 
 /// The Properties tab of a sand, snow, soil or liquid mesh.
@@ -21,6 +23,7 @@ const NOT_SOIL: &str = "Only soil holds together";
 const NOT_SOLID: &str = "Liquids have no stiffness";
 const NOT_SLURRY: &str = "Only slurry has a viscosity here";
 const NOT_LIQUID: &str = "Only Liquid (FLIP) has these";
+const KEEPS_SWIRLS: &str = "Switch Keep Swirls off first";
 
 impl Operandi {
     /// The Material Body tab (UIC-100..124 rows).
@@ -221,8 +224,8 @@ fn domain_rows(ui: &mut Ui, next: &mut ContinuumSettings, bounds: (DVec3, DVec3)
 }
 
 /// Collide, Friction, Friction Angle, Cohesion, Stiffness, Density,
-/// Viscosity, Splashiness, Sticky Walls, Open Top, each greyed where the
-/// type doesn't use it.
+/// Viscosity and the liquid's rows, each greyed where the type doesn't use
+/// it.
 fn behaviour_rows(ui: &mut Ui, next: &mut ContinuumSettings) {
     let kind = next.kind;
     let flip = kind.is_flip();
@@ -292,7 +295,18 @@ fn behaviour_rows(ui: &mut Ui, next: &mut ContinuumSettings) {
             );
         },
     );
-    ui.gated_ui(mpm.then_some(NOT_LIQUID), |ui| {
+    ui.gated_ui(mpm.then_some(NOT_LIQUID), |ui| liquid_rows(ui, next));
+}
+
+/// Keep Swirls, Splashiness, Even Particles, Surface Tension, Narrow
+/// Band, Sticky Walls, Open Top (Liquid).
+fn liquid_rows(ui: &mut Ui, next: &mut ContinuumSettings) {
+    crate::option_row::check(ui, "Keep Swirls", &mut next.apic).on_hover_text(
+        "Carries the liquid's turning between particles and grid (APIC): \
+         swirls and splashes keep their shape. Off: the older FLIP blend \
+         that Splashiness sets",
+    );
+    ui.gated_ui(next.apic.then_some(KEEPS_SWIRLS), |ui| {
         crate::option_row::field_row(ui, "Splashiness", |ui| {
             ui.add(
                 crate::numeric_tab::DragValue::new(&mut next.flip_ratio)
@@ -302,11 +316,49 @@ fn behaviour_rows(ui: &mut Ui, next: &mut ContinuumSettings) {
             )
             .on_hover_text("1 lively and splashy, 0 calm and thick");
         });
-        crate::option_row::check(ui, "Sticky Walls", &mut next.no_slip)
-            .on_hover_text("The liquid sticks to bodies instead of sliding along them");
-        crate::option_row::check(ui, "Open Top", &mut next.open_top)
-            .on_hover_text("Liquid that leaves through the domain's top is gone");
     });
+    crate::option_row::check(ui, "Even Particles", &mut next.reseed).on_hover_text(
+        "Refills the liquid where particles ran thin, thins out crowds and \
+             keeps thin splashing sheets from tearing early",
+    );
+    crate::option_row::field_row(ui, "Surface Tension", |ui| {
+        ui.add(
+            crate::numeric_tab::DragValue::new(&mut next.surface_tension)
+                .speed(0.001)
+                .range(0.0..=MAX_SURFACE_TENSION)
+                .max_decimals(4)
+                .suffix(" N/m"),
+        )
+        .on_hover_text("Pulls drops round and holds thin streams together; water is 0.073");
+    });
+    crate::option_row::field_row(ui, "Narrow Band", |ui| {
+        let mut band = f64::from(next.narrow_band);
+        ui.add(
+            crate::numeric_tab::DragValue::new(&mut band)
+                .speed(0.1)
+                .range(0.0..=f64::from(MAX_NARROW_BAND))
+                .max_decimals(0),
+        )
+        .on_hover_text(
+            "Voxels of particles under the surface; deeper liquid stays on the \
+             grid, far cheaper for big bodies of water. 0 is off",
+        );
+        next.narrow_band = narrow_band(next.narrow_band, band);
+    });
+    crate::option_row::check(ui, "Sticky Walls", &mut next.no_slip)
+        .on_hover_text("The liquid sticks to bodies instead of sliding along them");
+    crate::option_row::check(ui, "Open Top", &mut next.open_top)
+        .on_hover_text("Liquid that leaves through the domain's top is gone");
+}
+
+/// The band a drag left: whole voxels, and 1 (too thin to find the
+/// surface in) jumps on to 2 going up and back to 0 going down.
+fn narrow_band(old: u32, dragged: f64) -> u32 {
+    match dragged.round().clamp(0.0, f64::from(MAX_NARROW_BAND)) as u32 {
+        1 if old == 0 => 2,
+        1 => 0,
+        v => v,
+    }
 }
 
 /// The one setting the tab changed this frame, as an edit.
@@ -334,6 +386,24 @@ fn continuum_change(old: &ContinuumSettings, new: &ContinuumSettings) -> Option<
         (old.flip_ratio != new.flip_ratio).then_some(ContinuumEdit::FlipRatio(new.flip_ratio)),
         (old.no_slip != new.no_slip).then_some(ContinuumEdit::NoSlip(new.no_slip)),
         (old.open_top != new.open_top).then_some(ContinuumEdit::OpenTop(new.open_top)),
+        (old.apic != new.apic).then_some(ContinuumEdit::Apic(new.apic)),
+        (old.reseed != new.reseed).then_some(ContinuumEdit::Reseed(new.reseed)),
+        (old.surface_tension != new.surface_tension)
+            .then_some(ContinuumEdit::SurfaceTension(new.surface_tension)),
+        (old.narrow_band != new.narrow_band).then_some(ContinuumEdit::NarrowBand(new.narrow_band)),
     ];
     edits.into_iter().flatten().next()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{MAX_NARROW_BAND, narrow_band};
+
+    #[test]
+    fn a_dragged_narrow_band_skips_one() {
+        assert_eq!(narrow_band(0, 0.6), 2, "on from off");
+        assert_eq!(narrow_band(2, 1.4), 0, "off from on");
+        assert_eq!(narrow_band(2, 3.2), 3);
+        assert_eq!(narrow_band(3, 99.0), MAX_NARROW_BAND);
+    }
 }
