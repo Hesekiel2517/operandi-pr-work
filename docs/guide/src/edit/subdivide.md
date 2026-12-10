@@ -26,9 +26,9 @@ These shortcuts change the polygon type while keeping the original points
 and edges. Press again to turn smooth polygons back into face polygons.
 
 With polygons selected, the shortcut changes those polygons. With nothing
-selected, it changes the polygons on every visible editable mesh in one
-undo step. For a mesh with a Mesh Stack, enter **Edit Base Mesh** to
-toggle its cage.
+selected, it changes all polygons on the active mesh in one undo step.
+The shortcut needs a visible, editable active mesh. For a mesh with a
+Mesh Stack, enter **Edit Base Mesh** to toggle its cage.
 
 ## Subdivide options
 
