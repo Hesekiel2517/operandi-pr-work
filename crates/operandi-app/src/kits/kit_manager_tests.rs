@@ -818,3 +818,40 @@ fn a_kit_s_notice_shows_before_it_is_turned_on() {
     let plain = KitManifest::parse(&toml("")).unwrap();
     assert!(!crate::kit_manager::install_message(&plain, None).contains("Note:"));
 }
+
+#[test]
+fn kit_worker_kit_manager_installs_off_and_requires_review_of_current_bytes() {
+    let _turn = kit_table_turn();
+    let root = temp("worker-trust");
+    let (mut a, data) = app(&root);
+    let source = root.join("source");
+    std::fs::create_dir(&source).unwrap();
+    let manifest = include_str!("../../../../fixtures/kit-api/v1/contract.toml")
+        .replace("id = \"loom\"", "id = \"loom_manager_test\"");
+    std::fs::write(source.join("kit.toml"), &manifest).unwrap();
+    let archive = root.join("worker.opkit");
+    kit_folder::write_package(&source, &archive).unwrap();
+    a.request_open_path(archive);
+    a.answer_install_kit(true);
+    let installed = data.join("Kits/loom_manager_test");
+    assert!(installed.is_dir());
+    assert!(!state(&data).enabled.contains("loom_manager_test"));
+    a.ask_turn_on_kit("loom_manager_test");
+    assert!(
+        a.kit_manager
+            .ask_message()
+            .unwrap()
+            .contains("Installed SHA-256")
+    );
+
+    let reviewed =
+        operandi_core::kits::kit_worker_package::WorkerPackage::read(&installed).unwrap();
+    std::fs::write(
+        installed.join("kit.toml"),
+        manifest.replace("1.0.0", "1.0.1"),
+    )
+    .unwrap();
+    a.enable_reviewed_worker("loom_manager_test".into(), reviewed.digest);
+    assert!(a.status.contains("review") || a.status.contains("Review"));
+    assert!(!a.kit_pythons.workers.status("loom_manager_test").0);
+}
