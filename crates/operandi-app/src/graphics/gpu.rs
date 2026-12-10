@@ -1951,9 +1951,14 @@ impl ViewportGpu {
         );
         b.clear = geometry.clear;
         b.cut = geometry.cut;
-        // The clusters were measured before the points moved.
-        b.wire = None;
-        b.fill_cull = None;
+        // The clusters as the edit left them (gpu_scene.rs
+        // `ItemGeometry::keep_clusters`), or none.
+        b.fill_cull = geometry.fill_cull.clone();
+        let kept = (b.wire.take())
+            .filter(|_| b.per_stroke && b.pulled.is_none())
+            .zip(geometry.wire.as_ref());
+        b.wire = kept
+            .and_then(|(wire, cull)| rewire(device, queue, wire, cull, geometry, &patch.features));
         // (A wire kept one record per stroke has its blocks in those.)
         let wire = if b.per_stroke {
             &geometry.strokes
@@ -4927,6 +4932,38 @@ fn stroke_store(
     (Store::Own(chunks), strokes.len() as u32, bytes.len() as u64)
 }
 
+/// `wire` with the clusters an edit left (`cull`) and the card's copies
+/// of the never-fading strokes brought up to date: the rewritten ones
+/// written in place, or all of them sent again when the list was remade.
+/// `None` (every stroke is sent until the next build) when other items
+/// draw the same clusters and the copies can't be written in place.
+fn rewire(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    mut wire: std::sync::Arc<WireGpu>,
+    cull: &std::sync::Arc<crate::gpu_scene::WireCull>,
+    geometry: &crate::gpu_scene::ItemGeometry,
+    features: &crate::gpu_scene::WireFeatures,
+) -> Option<std::sync::Arc<WireGpu>> {
+    use crate::gpu_scene::WireFeatures;
+    let ranges = match features {
+        WireFeatures::Remade => {
+            return Some(std::sync::Arc::new(wire_gpu(device, cull, geometry, true)));
+        }
+        WireFeatures::Rewritten(ranges) => ranges,
+    };
+    let own = std::sync::Arc::get_mut(&mut wire)?;
+    for range in merged(ranges) {
+        let records: Vec<crate::gpu_scene::EdgeVertex> = cull.features[range.clone()]
+            .iter()
+            .map(|&s| geometry.strokes[s as usize])
+            .collect();
+        (own.feature_strokes.as_ref()?).write(queue, range.start as u32, &edge_bytes(&records));
+    }
+    own.cull = cull.clone();
+    Some(wire)
+}
+
 /// A big mesh's wire clusters on the card (`WireGpu`): the strokes that
 /// never fade as corner numbers into six-corner wire, or as their own
 /// records for a wire kept one record per stroke.
@@ -4948,7 +4985,8 @@ fn wire_gpu(
                 "Operandi resident wire features",
                 &edge_bytes(&records),
                 EDGE_STRIDE,
-                wgpu::BufferUsages::VERTEX,
+                // (Written to again when an edit moves one of them.)
+                wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             )
         });
         return WireGpu {
