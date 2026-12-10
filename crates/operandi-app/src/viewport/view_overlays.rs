@@ -216,6 +216,8 @@ impl Operandi {
         if self.advanced_widgets_hidden() {
             return;
         }
+        // Particle counts and the many-copies warning (view_counts.rs).
+        self.draw_view_counts(painter, r, display_scene);
         // Show View Information (off by default) shows this text, and
         // Show Viewport Controls and Information off hides it too.
         if self.display.settings.drawing.controls && self.display.settings.drawing.info {
