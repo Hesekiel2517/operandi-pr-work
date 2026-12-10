@@ -332,39 +332,13 @@ pub(super) fn extend_tabs(tabs: &mut [panel::Tab], show: bool) {
         ),
     ]);
     rows.extend(occlusion_rows(o.occlusion));
-    rows.extend(surface_aa_rows(o));
-    rows.push(
-        Row::number(
-            PROGRESSIVE_AA,
-            "Progressive AA Frames",
-            Unit::Count,
-            f64::from(o.progressive_aa),
-        )
-        .range(f64::from(PROGRESSIVE_AA_OFF), f64::from(PROGRESSIVE_AA_MAX))
-        .tip("Refine edges while the view is still. Set to 1 to turn off")
-        .not_channel(),
-    );
-    // UIC-115/125. This opt-in is saved with the view and can be set before
-    // looking through a camera.
-    rows.push(
-        Row::check(PROGRESSIVE_DOF, "Progressive Depth of Field", o.progressive_dof)
-            .tip("Refine focus blur while looking through a perspective camera with Depth of Field enabled")
-            .not_channel(),
-    );
-    // UIC-113/125: the three wire modes use the shared dropdown.
-    rows.push(choice(
-        WIREFRAME_AA,
-        "Wireframe Anti-Aliasing",
-        WireframeAa::CHOICES,
-        o.wireframe_aa.index(),
-        "Off uses hard edges, System uses raster coverage, and Full smooths strokes in the shader",
-    ));
+    rows.extend(sampling_rows(o));
     rows.extend(transparency::rows(o.transparency));
     rows.extend(curvature_rows(o));
 }
 
-// UIC-113/117/125: keep the count visible and only enable it in MSAA mode.
-fn surface_aa_rows(o: Options) -> [Row; 2] {
+// UIC-113/115/117/125: keep the count visible and only enable it in MSAA mode.
+fn sampling_rows(o: Options) -> [Row; 5] {
     [
         choice(
             SURFACE_AA,
@@ -381,6 +355,25 @@ fn surface_aa_rows(o: Options) -> [Row; 2] {
             "4x smooths boundaries where supported and uses more graphics memory",
         )
         .when(When::ChoiceIn(SURFACE_AA, vec![SurfaceAa::Msaa.index()])),
+        Row::number(
+            PROGRESSIVE_AA,
+            "Progressive AA Frames",
+            Unit::Count,
+            f64::from(o.progressive_aa),
+        )
+        .range(f64::from(PROGRESSIVE_AA_OFF), f64::from(PROGRESSIVE_AA_MAX))
+        .tip("Refine edges while the view is still. Set to 1 to turn off")
+        .not_channel(),
+        Row::check(PROGRESSIVE_DOF, "Progressive Depth of Field", o.progressive_dof)
+            .tip("Refine focus blur while looking through a perspective camera with Depth of Field enabled")
+            .not_channel(),
+        choice(
+            WIREFRAME_AA,
+            "Wireframe Anti-Aliasing",
+            WireframeAa::CHOICES,
+            o.wireframe_aa.index(),
+            "Off uses hard edges, System uses raster coverage, and Full smooths strokes in the shader",
+        ),
     ]
 }
 
