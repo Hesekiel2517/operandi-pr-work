@@ -395,7 +395,7 @@ fn o_shows_advanced_and_cycles_options_without_switching_the_view_renderer() {
     let ctx = Context::default();
     settle(&mut a, &ctx);
     let view = a.active_view;
-    let settings = a.displays[&view].settings.clone();
+    let settings = a.displays[&view].settings;
     let at = a.corner.areas[&view].center();
     press_o(&mut a, &ctx, at);
     settle(&mut a, &ctx);
