@@ -7,6 +7,8 @@ pub(crate) mod background_ui;
 pub(crate) mod camera_light_handles;
 pub(crate) mod camera_light_ui;
 pub(crate) mod camera_props_ui;
+pub(crate) mod cycles_view;
+pub(crate) mod cycles_view_settings;
 pub(crate) mod environment_preset_ui;
 pub(crate) mod environment_ui;
 pub(crate) mod exr_multilayer;

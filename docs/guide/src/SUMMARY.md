@@ -193,6 +193,7 @@
 - [Rendering]()
     - [Image Processing: Bloom and Glare](rendering/image-processing.md)
     - [Render passes](rendering/render-passes.md)
+    - [Cycles in the viewport](rendering/cycles-viewport.md)
     - [Rendering with Storm (Hydra)](rendering/hydra.md)
 - [Animation]()
     - [Channel panel](animation/channel-panel.md)
