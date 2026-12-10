@@ -100,15 +100,18 @@ the left view to Top.
 
 ## Advanced shading
 
-1. In one of the split views, choose **Advanced** for both mesh groups.
-   Open **Advanced Options** and confirm the **Advanced** section appears
-   only in that view.
-2. Click **Simple**, **Basic**, and **Full** in the header. Check that the
-   selection follows **Materials**, and that the shadow controls grey in
-   Simple. In a narrow view, change **Materials** through the panel.
+1. Press **O** in each split view and check that **Advanced Options** is
+   available in both, including before choosing **Advanced** shading. In a
+   Cycles build, **Cycles Options** is available alongside it.
+2. In **Advanced Options > Materials**, choose **Simple**, **Basic**, and
+   **Full**, and check that shadow controls grey in Simple. Confirm the
+   header and Display menu have no duplicate settings controls.
 3. Apply **Quality** and **Simplified Modelling** from **Presets**. Check the
    relief maps, shadows and materials, then quit and reopen the layout.
    The settings of each view should return independently.
+4. On a short screen, use the wheel and press-and-drag to reach the bottom
+   of **Advanced Options**. Scroll the tab strip to reach its last tab.
+   Confirm neither area shows a scrollbar and the last controls respond.
 
 ## Advanced progressive AA
 

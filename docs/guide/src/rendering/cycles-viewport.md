@@ -37,7 +37,8 @@ renderer.
 
 ## Adjust speed and quality
 
-1. Open **Display > Cycles Viewport Settings…**.
+1. Press **O** over a viewport and choose **Cycles Options**. The tab is
+   available in Cycles builds even when the view uses another display mode.
 2. Choose **Fast** for fewer samples, fewer bounces and simpler assets, or
    **Full** for the viewport defaults.
 3. Adjust any field to make the preset **Custom**. Changes apply live and

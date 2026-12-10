@@ -20,7 +20,8 @@
 //! out, not greyed.
 use crate::form::{Kind, Row, Unit, Value, Values, When, panel};
 use crate::popup_title::{TitleAction, title_bar};
-use crate::unavailable::Gate;
+use crate::render::cycles_view_settings::SETTINGS_HEIGHT;
+use crate::unavailable::{Gate, unless};
 use crate::*;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -37,8 +38,10 @@ pub enum Tab {
     Advanced,
     Active,
     Inactive,
+    Cycles,
 }
 impl Tab {
+    /// Tabs stored in per-view presets. Cycles settings are user preferences.
     pub const ALL: [Tab; 5] = [
         Tab::Drawing,
         Tab::Visibility,
@@ -53,10 +56,14 @@ impl Tab {
             Tab::Advanced => "Advanced Options",
             Tab::Active => "Active Meshes",
             Tab::Inactive => "Inactive Meshes",
+            Tab::Cycles => "Cycles Options",
         }
     }
     fn index(self) -> usize {
-        Tab::ALL.iter().position(|&t| t == self).unwrap_or(0)
+        Tab::ALL
+            .iter()
+            .position(|&t| t == self)
+            .unwrap_or(Tab::ALL.len())
     }
 }
 
@@ -67,8 +74,6 @@ pub struct Popover {
     /// over another view retargets it.
     pub view: Option<u32>,
     pub tab: Tab,
-    /// The Display menu can open Advanced settings while any style is active.
-    show_advanced: bool,
     /// Pinned: a floating panel that stays until its circle is clicked
     /// (VP-10..19).
     pub pinned: bool,
@@ -226,21 +231,17 @@ impl Operandi {
             self.close_view_properties();
         } else {
             self.open_view_properties(view, pointer);
-            self.corner.properties.show_advanced = false;
         }
     }
 
-    /// UIC-181/182: the Display menu opens the same live settings for its own view.
-    pub(crate) fn open_advanced_view_settings(&mut self, view: u32) {
+    /// UIC-181/182: the existing command opens the same live settings as O.
+    pub(crate) fn open_cycles_view_settings(&mut self, view: u32) {
         self.open_view_properties(view, None);
-        let p = &mut self.corner.properties;
-        p.tab = Tab::Advanced;
-        p.show_advanced = true;
-        p.collapsed.remove(&format!(
-            "{}/{}",
-            Tab::Advanced.label(),
-            advanced::SECTION_NAME
-        ));
+        self.corner.properties.tab = Tab::Cycles;
+    }
+
+    pub(crate) fn cycles_options_open(&self) -> bool {
+        self.corner.properties.view.is_some() && self.corner.properties.tab == Tab::Cycles
     }
 
     fn open_view_properties(&mut self, view: u32, pointer: Option<Pos2>) {
@@ -283,7 +284,6 @@ impl Operandi {
     pub(crate) fn close_view_properties(&mut self) {
         let p = &mut self.corner.properties;
         p.view = None;
-        p.show_advanced = false;
         p.pinned = false;
         p.at = None;
         p.centred = false;
@@ -504,11 +504,11 @@ impl Operandi {
             .map(|i| (i.id, i.name.clone()))
             .unzip();
         let mut tabs = panel_tabs(camera, &camera_names);
-        advanced::extend_tabs(
-            &mut tabs,
-            self.corner.properties.show_advanced
-                || super::advanced_view::visible(&self.display.settings),
-        );
+        advanced::extend_tabs(&mut tabs);
+        let cycles_tab = Tab::Cycles.index();
+        if operandi_cycles::available() {
+            tabs.push(panel::Tab::new(Tab::Cycles.label(), vec![]));
+        }
         let rows = all_rows(&tabs);
         let view = (!self.camera.through).then_some(self.camera.view);
         let mut values = panel_values(&rows, &self.display.settings, view, camera);
@@ -521,23 +521,35 @@ impl Operandi {
             .flatten()
             .and_then(|id| camera_ids.iter().position(|&c| c == id));
         values.set(key::CAMERA_ITEM, Value::Choice(chosen.map_or(0, |i| i + 1)));
+        let tab = self.corner.properties.tab.index();
         let mut state = panel::State {
-            tab: self.corner.properties.tab.index(),
+            tab: if tab < tabs.len() { tab } else { 0 },
             folded: self.corner.properties.collapsed.clone(),
         };
         // As tall as the shown tab needs (and the tab strip), up to `room`.
-        let needed = (panel::content_height(&tabs[state.tab], &state) + 6. + HEIGHT_SLACK)
-            .max(panel::strip_length(ui, &tabs));
+        let content_height = if state.tab == cycles_tab {
+            SETTINGS_HEIGHT
+        } else {
+            panel::content_height(&tabs[state.tab], &state)
+        };
+        let needed = (content_height + 6. + HEIGHT_SLACK).max(panel::strip_length(ui, &tabs));
         let height = needed.min(room);
         let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
-        let changes = panel::show(
+        let changes = panel::show_popover(
             &mut child,
             "viewport-properties",
             &tabs,
             &mut state,
             &mut values,
             &BTreeSet::new(),
+            |tab, ui| {
+                let cycles = tab == cycles_tab;
+                if cycles {
+                    self.cycles_settings_ui(ui);
+                }
+                cycles
+            },
         );
         self.text_editors.extend(changes.text_ids.iter().copied());
         for &(command, key) in advanced::COMMANDS {
@@ -547,7 +559,11 @@ impl Operandi {
         }
         let p = &mut self.corner.properties;
         p.rows.extend(changes.rects);
-        p.tab = Tab::ALL.get(state.tab).copied().unwrap_or_default();
+        p.tab = if state.tab == cycles_tab {
+            Tab::Cycles
+        } else {
+            Tab::ALL[state.tab]
+        };
         p.collapsed = state.folded;
         for k in &changes.keys {
             // The matcap rows run operandi.view3d.matcap (UIC-164).
@@ -597,7 +613,15 @@ impl Operandi {
                     "Presets for every tab of this view (or chosen tabs), and the \
                      default new views start from",
                 );
-                let one = self.header_menu(ui, "One Tab ⏷", |a, ui| a.one_tab_menu(ui));
+                let one = ui
+                    .gated_ui(
+                        unless(
+                            self.corner.properties.tab != Tab::Cycles,
+                            "Cycles options are saved in your preferences",
+                        ),
+                        |ui| self.header_menu(ui, "One Tab ⏷", |a, ui| a.one_tab_menu(ui)),
+                    )
+                    .inner;
                 one.on_hover_text("Presets for the tab on show");
                 let presets = self.header_menu(ui, "Presets ⏷", |a, ui| {
                     // VP-90: the saved viewport presets (the Display menu's),

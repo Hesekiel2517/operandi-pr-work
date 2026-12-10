@@ -36,9 +36,9 @@ with a few meshes, a textured material and a light.
   active mesh's wire off in **Viewport Properties**. Change inactive wire
   colour and opacity, then toggle **Show Wireframe in Item Mode** and
   compare the result with a regular shaded view.
-- Open **Display > Cycles Viewport Settings…**. Switch between **Fast** and
+- Press **O** over the viewport and open **Cycles Options**. Switch between **Fast** and
   **Full**, then edit **Samples** and check that the preset reads **Custom**.
   Pick **1/16** for navigation, orbit, and check full resolution returns
   when the camera stops. Reopen the app and check the settings persist.
 - Type `operandi.view.cyclesSettings preset:fast shadows:false`, then
-  `operandi.view.cyclesSettings` to open the window and see those values.
+  `operandi.view.cyclesSettings` to open the tab and see those values.
