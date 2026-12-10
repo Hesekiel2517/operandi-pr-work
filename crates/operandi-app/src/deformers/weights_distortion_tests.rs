@@ -6,7 +6,7 @@
 //! other overlays don't count.
 use crate::gpu_scene::{Tint, Tints};
 use crate::*;
-use glam::DVec2;
+use glam::{DMat4, DVec2};
 
 const PICTURE: Vec2 = vec2(900., 600.);
 
@@ -178,6 +178,68 @@ fn tints(a: &Operandi) -> Vec<([f32; 3], Tint)> {
         .collect();
     crate::gpu_scene::set_tints(Tints::default());
     out
+}
+
+#[test]
+fn vertex_map_shading_tracks_weight_selection_and_paint() {
+    let mut app = cube(View::Front, -1.);
+    app.display.set_style(view_display::Style::VertexMap, false);
+    app.run(Command::NewWeightMap {
+        name: "Z".into(),
+        value: Some(1.),
+    });
+    assert_eq!(app.editor.selected_weight_map.as_deref(), Some("Z"));
+    assert!(!app.display.settings.drawing.weights);
+
+    let mut resident = crate::gpu_scene::Resident::default();
+    let mut visible_colors = |app: &Operandi| {
+        crate::gpu_scene::set_tints(app.view_tints());
+        let item = app.editor.scene.active().unwrap();
+        let (geometry, _, _) =
+            resident.item(item, DMat4::IDENTITY, None, None, &Default::default());
+        let colors: Vec<Color32> = geometry.fill.iter().map(|v| v.map).collect();
+        crate::gpu_scene::set_tints(Tints::default());
+        assert!(!colors.is_empty());
+        colors
+    };
+    let weight_color = crate::gpu_scene::weight_color;
+    assert!(
+        visible_colors(&app)
+            .iter()
+            .all(|&color| color == weight_color(1.))
+    );
+
+    app.run(Command::SelectWeightMap(Some("W".into())));
+    assert!(
+        visible_colors(&app)
+            .iter()
+            .all(|&color| color == weight_color(-1.))
+    );
+
+    let n = app.editor.scene.active().unwrap().mesh.vertices.len() as u32;
+    paint(&mut app, (0..n).map(|v| (v, 0.5)));
+    assert!(
+        visible_colors(&app)
+            .iter()
+            .all(|&color| color == weight_color(0.5))
+    );
+}
+
+#[test]
+fn vertex_map_shading_draws_painted_weights_on_gpu() {
+    let Some(mut app) = on_gpu(cube(View::Front, 0.)) else {
+        println!("no graphics device; skipped");
+        return;
+    };
+    app.display.set_style(view_display::Style::VertexMap, false);
+    let n = app.editor.scene.active().unwrap().mesh.vertices.len() as u32;
+    paint(&mut app, (0..n).map(|v| (v, 1.)));
+    let positive = draw(&mut app);
+    paint(&mut app, (0..n).map(|v| (v, -1.)));
+    let negative = draw(&mut app);
+
+    assert!(positive.count(&negative, red) > 1000);
+    assert!(negative.count(&positive, blue) > 1000);
 }
 
 #[test]

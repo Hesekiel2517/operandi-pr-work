@@ -442,19 +442,29 @@ impl Operandi {
             xray
         }
     }
-    /// What the views' HT-5/HT-6 tints need baked into the geometry: the
-    /// selected weight map when some 3D view shows weights, and whether
-    /// some view shows UV distortion or the Checker.
+    /// What the views need baked into their shared geometry.
     pub(crate) fn view_tints(&self) -> crate::gpu_scene::Tints {
-        let drawings = || {
-            std::iter::once(&self.display.settings.drawing)
-                .chain(self.displays.values().map(|d| &d.settings.drawing))
-        };
+        use crate::gpu_scene::VertexMapFill;
+        let displays = || std::iter::once(&self.display).chain(self.displays.values());
+        let drawings = || displays().map(|d| &d.settings.drawing);
+        let show_map = displays().any(|display| {
+            [true, false].into_iter().any(|active| {
+                display
+                    .group(active)
+                    .is_some_and(|group| group.style == crate::view_display::Style::VertexMap)
+            })
+        });
+        let selected = &self.editor.selected_weight_map;
         crate::gpu_scene::Tints {
             weights: drawings()
                 .any(|d| d.weights)
-                .then(|| self.editor.selected_weight_map.clone())
+                .then(|| selected.clone())
                 .flatten(),
+            vertex_map: show_map.then(|| {
+                selected
+                    .clone()
+                    .map_or(VertexMapFill::First, VertexMapFill::Weight)
+            }),
             distortion: drawings().any(|d| d.distortion),
             checker: drawings().any(|d| d.checker),
         }

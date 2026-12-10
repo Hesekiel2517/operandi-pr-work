@@ -118,12 +118,20 @@ fn op_tint(base: vec3<f32>, tw: vec4<f32>, td: vec4<f32>) -> vec3<f32> {{
     )
 }
 
-/// What the tints baked into the geometry show (`set_tints`): the selected
-/// weight map when some view shows weights, and whether some view shows UV
-/// distortion. Off, nothing is computed for them.
+/// Which weight map the Vertex Map shading style should prefer.
+#[derive(Clone, Debug, PartialEq)]
+pub enum VertexMapFill {
+    First,
+    Weight(String),
+}
+
+/// What the views need baked into their shared geometry.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Tints {
+    /// Selected weight map for the separate Show Weight Maps overlay.
     pub weights: Option<String>,
+    /// The Vertex Map shading style in at least one view.
+    pub vertex_map: Option<VertexMapFill>,
     pub distortion: bool,
     /// Some view shows the Checker: corners no material program draws
     /// carry the selected map's UVs for it. Off, they carry none, so
@@ -3223,39 +3231,69 @@ fn leave(users: &mut operandi_core::fxhash::FxHashMap<u64, u32>, pool: u64) {
     }
 }
 
-/// The vertex map the Vertex Map style shows: the first color map, else
-/// the first weight map (provisional: Operandi has no "selected map" yet).
+/// The map that supplies per-corner colour to the Vertex Map style.
+#[derive(PartialEq)]
 enum VertexMap<'a> {
     None,
     Colors(&'a [Vec<Option<glam::DVec4>>]),
-    Weights(&'a [Vec<Option<f64>>]),
+    Weights {
+        corners: Option<&'a [Vec<Option<f64>>]>,
+        points: Option<&'a std::collections::BTreeMap<u32, f64>>,
+    },
     Typed(&'a operandi_core::TypedMap, bool),
 }
 impl<'a> VertexMap<'a> {
-    fn of(mesh: &'a Mesh) -> Self {
+    fn of(mesh: &'a Mesh, fill: Option<&VertexMapFill>) -> Self {
         let a = &mesh.attributes;
-        let typed = |color: bool| {
-            a.typed_maps.values().find(|m| {
-                let kind = m.kind.to_ascii_lowercase();
-                if color {
-                    (kind.contains("rgb") || kind.contains("color")) && m.dimension >= 3
-                } else {
-                    (kind.contains("weight") || kind.contains("wght")) && m.dimension >= 1
-                }
-            })
-        };
+        if let Some(VertexMapFill::Weight(name)) = fill
+            && let Some(map) = Self::named_weight(mesh, name)
+        {
+            return map;
+        }
         if let Some(map) = a.corner_colors.values().next() {
-            VertexMap::Colors(map)
-        } else if let Some(map) = typed(true) {
-            VertexMap::Typed(map, true)
-        } else if let Some(map) = a.corner_weights.values().next() {
-            VertexMap::Weights(map)
-        } else if let Some(map) = typed(false) {
-            VertexMap::Typed(map, false)
+            Self::Colors(map)
+        } else if let Some(map) = a.typed_maps.values().find(|m| Self::is_typed(m, true)) {
+            Self::Typed(map, true)
+        } else if let Some((name, map)) = a.corner_weights.iter().next() {
+            Self::Weights {
+                corners: Some(map),
+                points: fill.and_then(|_| a.point_weights.get(name)),
+            }
+        } else if let Some(map) = a.typed_maps.values().find(|m| Self::is_typed(m, false)) {
+            Self::Typed(map, false)
+        } else if let Some(map) = fill.and_then(|_| a.point_weights.values().next()) {
+            Self::Weights {
+                corners: None,
+                points: Some(map),
+            }
         } else {
-            VertexMap::None
+            Self::None
         }
     }
+
+    fn named_weight(mesh: &'a Mesh, name: &str) -> Option<Self> {
+        let a = &mesh.attributes;
+        let corners = a.corner_weights.get(name).map(Vec::as_slice);
+        let points = a.point_weights.get(name);
+        if corners.is_some() || points.is_some() {
+            Some(Self::Weights { corners, points })
+        } else {
+            a.typed_maps
+                .get(name)
+                .filter(|m| Self::is_typed(m, false))
+                .map(|map| Self::Typed(map, false))
+        }
+    }
+
+    fn is_typed(map: &operandi_core::TypedMap, color: bool) -> bool {
+        let kind = map.kind.to_ascii_lowercase();
+        if color {
+            (kind.contains("rgb") || kind.contains("color")) && map.dimension >= 3
+        } else {
+            (kind.contains("weight") || kind.contains("wght")) && map.dimension >= 1
+        }
+    }
+
     /// Corner `c` of polygon `f`: a color map's color; a weight map's
     /// weight as red (positive), green (zero or unassigned) or blue
     /// (negative); neutral grey without a map.
@@ -3268,7 +3306,13 @@ impl<'a> VertexMap<'a> {
             VertexMap::Colors(rows) => corner(rows, f, c)
                 .map(|v| rgb(v.x, v.y, v.z))
                 .unwrap_or(palette::vertex_map_none()),
-            VertexMap::Weights(rows) => weight_color(corner(rows, f, c).unwrap_or(0.)),
+            VertexMap::Weights { corners, points } => {
+                let weight = corners.and_then(|rows| corner(rows, f, c)).or_else(|| {
+                    let point = mesh.faces.get(f)?.vertices.get(c)?;
+                    (*points)?.get(point).copied()
+                });
+                weight_color(weight.unwrap_or_default())
+            }
             VertexMap::Typed(map, true) => map
                 .effective(mesh, f, c)
                 .filter(|v| v.len() >= 3)
@@ -4487,9 +4531,13 @@ impl Resident {
         let weights_kept = key.tints.weights.as_ref().is_none_or(|name| {
             old.attributes.point_weights.get(name) == item.mesh.attributes.point_weights.get(name)
         });
+        let map_kept = key.tints.vertex_map.as_ref().is_none_or(|fill| {
+            Shared::same(&old.attributes, &item.mesh.attributes)
+                || VertexMap::of(old, Some(fill)) == VertexMap::of(&item.mesh, Some(fill))
+        });
         // UV distortion is against the whole map's ratio, so any mesh
         // change can recolour every polygon: rebuild.
-        if !weights_kept || (key.tints.distortion && entry.key.mesh != key.mesh) {
+        if !weights_kept || !map_kept || (key.tints.distortion && entry.key.mesh != key.mesh) {
             return None;
         }
         let mut dirty = operandi_core::subdivision::dirty_faces(old, &item.mesh)?;
@@ -5859,6 +5907,7 @@ impl<'a> Source<'a> {
         full: bool,
         lent: Option<LentInputs<'a>>,
     ) -> Self {
+        let shown = tints();
         let mut source = Source {
             diffuse_tag: materials.diffuse_tag(item, patches.is_some()),
             item,
@@ -5900,7 +5949,7 @@ impl<'a> Source<'a> {
                 Some(l) => Held::Lent(l.mates),
                 None => Held::Shared(item.mesh.side_mates()),
             },
-            map: VertexMap::of(&item.mesh),
+            map: VertexMap::of(&item.mesh, shown.vertex_map.as_ref()),
             looked: Default::default(),
             patterned: Default::default(),
             programs: Default::default(),
@@ -5919,7 +5968,6 @@ impl<'a> Source<'a> {
             weights: None,
             distortion: None,
         };
-        let shown = tints();
         source.checker = shown.checker;
         source.weights = shown
             .weights
@@ -9696,20 +9744,26 @@ mod tests {
                 .collect()
         }
         assert_eq!(
-            VertexMap::of(&mesh).color(&mesh, 0, 0),
+            VertexMap::of(&mesh, None).color(&mesh, 0, 0),
             palette::vertex_map_none()
         );
         let mut weights: Vec<Vec<Option<f64>>> = corners(&mesh);
         weights[0][0] = Some(1.);
         mesh.attributes.corner_weights.insert("w".into(), weights);
-        assert_eq!(VertexMap::of(&mesh).color(&mesh, 0, 0), weight_color(1.));
+        assert_eq!(
+            VertexMap::of(&mesh, None).color(&mesh, 0, 0),
+            weight_color(1.)
+        );
         // Unassigned weights read as zero.
-        assert_eq!(VertexMap::of(&mesh).color(&mesh, 0, 1), weight_color(0.));
+        assert_eq!(
+            VertexMap::of(&mesh, None).color(&mesh, 0, 1),
+            weight_color(0.)
+        );
         let mut colors: Vec<Vec<Option<glam::DVec4>>> = corners(&mesh);
         colors[0][0] = Some(glam::DVec4::new(0., 0., 1., 1.));
         mesh.attributes.corner_colors.insert("c".into(), colors);
         assert_eq!(
-            VertexMap::of(&mesh).color(&mesh, 0, 0),
+            VertexMap::of(&mesh, None).color(&mesh, 0, 0),
             Color32::from_rgb(0, 0, 255)
         );
     }
