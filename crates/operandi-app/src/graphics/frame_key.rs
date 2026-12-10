@@ -243,6 +243,7 @@ impl Key {
             looks,
             items,
             overlay,
+            polygon_hover,
             overlay_look,
             dots,
             replica_boxes,
@@ -283,6 +284,10 @@ impl Key {
             self.matrix(matrix);
         }
         self.overlay(overlay);
+        self.flag(polygon_hover.is_some());
+        if let Some(face) = polygon_hover {
+            self.shown(face);
+        }
         self.0.write_u32(*overlay_look as u32);
         self.count(dots.len());
         for (id, generation, _dots, matrix, first_selected) in dots {
@@ -362,6 +367,7 @@ mod tests {
             )],
             overlay: ItemGeometry::default(),
             overlay_look: crate::gpu::LookGroup::Active,
+            polygon_hover: None,
             dots: Vec::new(),
             replica_boxes: Vec::new(),
             instances: Vec::new(),

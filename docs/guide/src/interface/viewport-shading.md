@@ -9,6 +9,8 @@ Advanced shading shows materials and lighting as you work in a 3D view.
 
 You can also choose **Advanced** for **Inactive Meshes** to give unselected
 meshes the same shading. Each viewport keeps its choices in its layout.
+In **Polygons** mode, hovering over a polygon lightly tints it so you can
+still see its material and texture.
 
 | Setting | What it does |
 | --- | --- |

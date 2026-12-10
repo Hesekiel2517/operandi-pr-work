@@ -258,19 +258,23 @@ impl Look {
     fn wire(&self) -> bool {
         self.overlay != crate::view_display::Overlay::None && self.opacity > 0.
     }
-    /// The uniform's size: mode, wire, display_shading's two Gooch rows,
+    /// The uniform's size: mode, wire, two Gooch rows, the polygon hover tint,
     /// the inactive wire's two rows, Advanced's ambient (w: the matcap
     /// layer), then the three transparency rows.
     /// Then the environment light's 13 rows (`EnvLook`), then the wire fade
     /// (on, gone, full, -), then the glass row, then
     /// the plain vertex-map colour slim fill corners take
     /// (fill_slim.rs `plain_map`), the curvature row and two Advanced rows.
-    const SIZE: u64 = (2 + 2 + 2 + 1 + 3 + 13 + 1 + 1 + 1 + 1 + 2) * 16;
+    const SIZE: u64 = (2 + 2 + 1 + 2 + 1 + 3 + 13 + 1 + 1 + 1 + 1 + 2) * 16;
     /// mode (style, smoothing, opacity, overlay), the colored wire, the
     /// live display-style colours and tuning (display_shading.rs), then
     /// `plain` (the Wireframe colour baked into edge vertices; w = 1 to
     /// recolour it) and `inactive` (the colour it becomes).
     fn bytes(&self) -> Vec<u8> {
+        self.tinted_bytes([0.; 4])
+    }
+
+    fn tinted_bytes(&self, hover_tint: [f32; 4]) -> Vec<u8> {
         let wire = self.colored.to_array();
         let rgb = |c: Color32| {
             let a = c.to_array();
@@ -304,6 +308,7 @@ impl Look {
                 .into_iter()
                 .flatten(),
         )
+        .chain(hover_tint)
         .chain(plain)
         .chain(inactive)
         .chain(self.ambient)
@@ -399,7 +404,17 @@ pub type WorldDots = (
     glam::Mat4,
     u32,
 );
+/// The polygon to tint in its original material draw. The range counts
+/// triangle corners in the resident fill.
+#[derive(Debug)]
+pub struct PolygonHover {
+    item: u64,
+    corners: std::ops::Range<u32>,
+    group: usize,
+    colour: Color32,
+}
 pub struct WorldDraw {
+    pub polygon_hover: Option<PolygonHover>,
     pub camera: [f32; 24],
     pub(crate) progressive_aa: Option<(u8, eframe::egui::Context)>,
     /// The active and inactive groups' looks.
@@ -1266,8 +1281,8 @@ pub struct ViewportGpu {
     look_layout: wgpu::BindGroupLayout,
     /// Camera uniform per view.
     cameras: std::collections::BTreeMap<u32, (wgpu::Buffer, wgpu::BindGroup)>,
-    /// The active and inactive looks per view.
-    looks: std::collections::BTreeMap<u32, [(wgpu::Buffer, wgpu::BindGroup); 2]>,
+    /// Active, inactive and hovered polygon looks per view.
+    looks: std::collections::BTreeMap<u32, [(wgpu::Buffer, wgpu::BindGroup); 3]>,
     /// Geometry per item, shared by every view.
     resident: operandi_core::fxhash::FxHashMap<u64, ResidentBuffers>,
     samples: u32,
@@ -2928,7 +2943,7 @@ impl ViewportGpu {
                     });
                 (buffer, group)
             };
-            self.looks.insert(view, [make(), make()]);
+            self.looks.insert(view, [make(), make(), make()]);
         }
         for (k, mut look) in world.looks.into_iter().enumerate() {
             look.ssao_receiver =
@@ -2938,6 +2953,18 @@ impl ViewportGpu {
             self.state
                 .queue
                 .write_buffer(&self.looks[&view][k].0, 0, &look.bytes());
+        }
+        if let Some(face) = &world.polygon_hover {
+            let [r, g, b, a] = face
+                .colour
+                .to_srgba_unmultiplied()
+                .map(|v| f32::from(v) / 255.);
+            let tint = [r, g, b, a * crate::gpu_scene::POLYGON_HOVER_OPACITY];
+            self.state.queue.write_buffer(
+                &self.looks[&view][HOVER_LOOK].0,
+                0,
+                &world.looks[face.group].tinted_bytes(tint),
+            );
         }
     }
     /// This frame's overlay fill, overlay edges and x-ray edges.
@@ -3391,15 +3418,31 @@ impl ViewportGpu {
             if b.fill_count > 0 && world.looks[k].fills() && !world.looks[k].see_through() {
                 let runs = &mut runs[usize::from(b.slim)];
                 let slot = world.diffuse_slot(geometry);
-                for range in self.fill_seen(b, &world.camera, &world.looks[k]) {
+                let mut push = |range, group: usize| {
                     runs.push_material(
                         self.fill_arena_of(b),
                         &b.fill,
                         range,
-                        Some(&looks[k].1),
+                        Some(&looks[group].1),
                         self.fill_placement(b),
                         slot,
                     );
+                };
+                let hover = world.polygon_hover.as_ref().filter(|face| face.item == *id);
+                for range in self.fill_seen(b, &world.camera, &world.looks[k]) {
+                    // Only the look changes. Geometry, displacement, cut-outs,
+                    // depth and sample coverage all come from the material draw.
+                    if let Some(face) = hover {
+                        let start = range.start.max(face.corners.start);
+                        let end = range.end.min(face.corners.end);
+                        if start < end {
+                            push(range.start..start, k);
+                            push(start..end, HOVER_LOOK);
+                            push(end..range.end, k);
+                            continue;
+                        }
+                    }
+                    push(range, k);
                 }
             }
         }
@@ -4627,8 +4670,33 @@ fn merged(ranges: &[std::ops::Range<usize>]) -> Vec<std::ops::Range<usize>> {
     out
 }
 
-/// The look index of a shown group.
 impl WorldDraw {
+    /// Use the original triangles when the resident mesh retains this face's
+    /// range. Compact meshes, GPU patches, and see-through passes use the
+    /// small translucent overlay instead.
+    pub fn tint_hovered_face(&mut self, id: u64, face: usize, colour: Color32) -> bool {
+        let Some((item, _, geometry, _, group, _)) = self.items.last() else {
+            return false;
+        };
+        let Some(k) = shown(*group) else { return false };
+        if *item != id
+            || self.display_override == DisplayOverride::NoWidgets
+            || self.looks[k].see_through()
+            || (geometry.clear && self.looks[k].glass_on())
+        {
+            return false;
+        }
+        let Some(range) = geometry.fill_ranges.get(face).filter(|r| !r.is_empty()) else {
+            return false;
+        };
+        self.polygon_hover = Some(PolygonHover {
+            item: id,
+            corners: range.start as u32..range.end as u32,
+            group: k,
+            colour,
+        });
+        true
+    }
     fn diffuse_slot(&self, geometry: &crate::gpu_scene::ItemGeometry) -> u32 {
         geometry
             .diffuse_tag
@@ -4645,6 +4713,10 @@ impl WorldDraw {
     }
 }
 
+/// The third look holds the hovered polygon's material style and tint.
+const HOVER_LOOK: usize = 2;
+
+/// The look index of a shown group.
 fn shown(group: LookGroup) -> Option<usize> {
     match group {
         LookGroup::Active => Some(0),
@@ -5261,10 +5333,15 @@ fn op_points(in: FillOut, flat: vec3<f32>, dlx: vec3<f32>, dly: vec3<f32>, dux: 
   let ao = look.advanced_effects.w > 0.5;
   let marker = select(1.0, 0.0, ao);
   let alpha = select(marker, select(1.0, 2.0, ao) / 255.0, curvature);
-  return vec4<f32>(fill_rgb(in, true, true), alpha);
+  let rgb = fill_rgb(in, true, true);
+  return vec4<f32>(mix(rgb, look.hover_tint.rgb, look.hover_tint.a), alpha);
 }
+// Compact meshes and patch rollovers supply their own small triangle list.
 @fragment fn fs_overlay(in: FillOut) -> @location(0) vec4<f32> {
-  return vec4<f32>(fill_rgb(in, true, false), 1.0);
+  let shaded = vec4<f32>(fill_rgb(in, true, false), 1.0);
+  // Strip marks are opaque and shaded. Hover colours already carry
+  // premultiplied alpha, ready to composite over the material.
+  return select(shaded, in.color, in.color.a < 0.5);
 }
 // A screen-anchored 4x4 Bayer threshold, centred on zero and scaled to
 // one code step of the RGBA8 target.
@@ -5757,8 +5834,12 @@ pub(crate) fn resident_pipeline(
             targets: &[Some(wgpu::ColorTargetState {
                 format: wgpu::TextureFormat::Rgba8Unorm,
                 // The overlay's opacity blends the wire over the fill.
-                blend: (matches!(plain, "vs_edge" | "vs_stroke" | "vs_pull") || xray || always)
-                    .then_some(wgpu::BlendState::ALPHA_BLENDING),
+                blend: if plain == "vs_fill" && !depth_write {
+                    Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING)
+                } else {
+                    (matches!(plain, "vs_edge" | "vs_stroke" | "vs_pull") || xray || always)
+                        .then_some(wgpu::BlendState::ALPHA_BLENDING)
+                },
                 write_mask: wgpu::ColorWrites::ALL,
             })],
         }),
@@ -6801,9 +6882,9 @@ mod tests {
             .iter()
             .map(|b| f32::from_le_bytes(*b))
             .collect();
-        // Immediately after mode, wire, and the two Gooch rows.
+        // Immediately after mode, wire, the two Gooch rows, and hover tint.
         let rows = f.as_chunks::<4>().0;
-        [rows[4], rows[5]]
+        [rows[5], rows[6]]
     }
     fn rgb(c: eframe::egui::Color32) -> [f32; 3] {
         let a = c.to_array();
