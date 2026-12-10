@@ -258,8 +258,9 @@ a host-drawn panel to change a mesh item's Y position. Build an installable
 folder by running `python3 package.py loom-worker-kit` from the sample folder.
 Use the same Python major and minor version that Operandi bundles.
 
-Open **System > Kits**, install the generated folder, then review it and turn
-it on. Add a mesh with a polygon surface, choose **Pick Mesh for Loom** in Kit
+Install the folder with `operandi.kit.install path:{/path/to/loom-worker-kit}`.
+Open **System > Kits**, review the worker and turn it on. Add a mesh with a
+polygon surface, choose **Pick Mesh for Loom** in Kit
 Manager, and drag on the mesh in a 3D view. The host checks the picked source
 and applies the worker's channel edit on release as one undo step. Escape
 cancels the pending interaction. Open **Loom Height** in **Layout >

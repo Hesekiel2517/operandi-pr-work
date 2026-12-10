@@ -255,7 +255,8 @@ impl Operandi {
         let Some(mut tool) = self.kit_pythons.workers.tool.take() else {
             return;
         };
-        if tool.scope.basis != self.editor.kit_callback_basis()
+        if !tool.port.is_active()
+            || tool.scope.basis != self.editor.kit_callback_basis()
             || self.editor.session.has_active_task()
             || self.gpu_memory.frozen
         {

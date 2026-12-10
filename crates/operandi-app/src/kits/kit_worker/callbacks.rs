@@ -94,6 +94,10 @@ impl CallbackHost {
 }
 
 impl CallbackPort {
+    pub(super) fn is_active(&self) -> bool {
+        self.0.strong_count() > 0
+    }
+
     fn with_queue<T>(&self, f: impl FnOnce(&mut Queue) -> Result<T, String>) -> Result<T, String> {
         let queue = self.0.upgrade().ok_or("Kit worker is off")?;
         let mut queue = queue
