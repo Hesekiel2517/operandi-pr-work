@@ -45,6 +45,10 @@ Notable changes, newest first. The day-to-day build log is
   Properties rows, the Channels list, `item.channel`). Every Mesh Stack
   operation the falloff is linked into, on any mesh, follows the
   animation.
+- Keys while a tool is on: Shift+W, Shift+E, S, Shift+S, the status
+  lights and the Animate ▸ Key entries now key while Move, Rotate, Scale
+  or Transform is on, instead of asking you to drop the tool first. The
+  tool stays on.
 - Dynamics Solver tab: its settings are split into Solver (what every
   simulation reads), Rigid Bodies (Method, Iterations, Substeps) and
   Particles (Compute). A part is greyed while the solver has nothing it
