@@ -394,17 +394,22 @@ impl Operandi {
                     let r = child
                         .selectable_label(Some(value) == current.as_ref(), label)
                         .on_hover_text(format!("{} (drag it into a stack)", c.label));
-                    if r.clicked() {
-                        run.push(format!("{} value:{{{value}}}", c.command.trim()));
-                    }
                     // The entry can be dragged into a stack view of the
                     // same kit (a pass into the compositor).
-                    let drag = child.interact(r.rect, r.id.with("kit-drag"), egui::Sense::drag());
+                    // the same widget senses the drag, so a click still
+                    // chooses the entry (Leo, 2026-12-10)
+                    let drag = r.interact(egui::Sense::drag());
                     drag.dnd_set_drag_payload(super::kit_stack::KitDrag {
                         kit: view.kit.clone(),
                         value: value.clone(),
                         label: label.clone(),
                     });
+                    if drag.clicked() {
+                        run.push(format!("{} value:{{{value}}}", c.command.trim()));
+                    }
+                    if drag.dragged() {
+                        super::kit_stack::drag_ghost(child.ctx(), label);
+                    }
                 }
                 child.add_space(child.spacing().item_spacing.x);
                 continue;

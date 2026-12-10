@@ -34,6 +34,9 @@ pub(crate) struct Stack {
     pub empty: Option<String>,
     /// The right-click menu of the empty space under the rows.
     pub menu: Vec<MenuEntry>,
+    /// Dragged values the stack doesn't take, with the reason shown while
+    /// one is over it (a comp can't go into a comp).
+    pub no_drop: HashMap<String, String>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
@@ -287,6 +290,53 @@ pub(crate) fn drop_line(command: &str, drag: &KitDrag, target: Option<(&str, boo
     line(command, "drop", target.map_or("", |(t, _)| t), &values)
 }
 
+/// A dragged entry over a stack that doesn't take it: no line, a
+/// "not allowed" pointer and the reason.
+fn refused(ui: &egui::Ui, why: &str) {
+    ui.ctx().set_cursor_icon(egui::CursorIcon::NotAllowed);
+    egui::Tooltip::always_open(
+        ui.ctx().clone(),
+        ui.layer_id(),
+        egui::Id::new("kit-stack-refused"),
+        egui::PopupAnchor::Pointer,
+    )
+    .show(|ui| ui.label(why));
+}
+
+/// What is dragged, drawn at the pointer above everything (it "sticks"
+/// to the mouse until it is dropped).
+pub(crate) fn drag_ghost(ctx: &egui::Context, label: &str) {
+    let Some(p) = ctx.pointer_latest_pos() else {
+        return;
+    };
+    ctx.set_cursor_icon(egui::CursorIcon::Grabbing);
+    let painter = ctx.layer_painter(egui::LayerId::new(
+        egui::Order::Tooltip,
+        egui::Id::new("kit-drag-ghost"),
+    ));
+    let galley = painter.layout_no_wrap(
+        label.to_owned(),
+        crate::typography::standard_font(),
+        theme::text(),
+    );
+    let rect = egui::Rect::from_min_size(
+        p + egui::vec2(GHOST_OFFSET, GHOST_OFFSET),
+        galley.size() + egui::vec2(GHOST_PAD * 2., GHOST_PAD),
+    );
+    painter.rect(
+        rect,
+        3.,
+        theme::control(),
+        egui::Stroke::new(LINE, theme::orange()),
+        egui::StrokeKind::Inside,
+    );
+    painter.galley(
+        rect.min + egui::vec2(GHOST_PAD, GHOST_PAD / 2.),
+        galley,
+        theme::text(),
+    );
+}
+
 #[derive(Clone, Debug, Default)]
 struct StackState {
     drag: Option<Drag>,
@@ -324,6 +374,9 @@ const SMALL_TEXT: f32 = 10.;
 /// The time line and ruler ticks.
 const LINE: f32 = 1.;
 /// Where a dragged row would land.
+/// The dragged entry's label: its distance from the pointer and its margin.
+const GHOST_OFFSET: f32 = 12.;
+const GHOST_PAD: f32 = 6.;
 const DROP_LINE: f32 = 2.;
 /// A setting's label and control in a right-click menu.
 const FIELD_LABEL: f32 = 120.;
@@ -594,7 +647,7 @@ fn stack_row(
         x += w;
     }
     row_select_and_move(ui, row, rect, &response, cmd, state, run);
-    row_drop(ui, kit, row, rect, &response, cmd, run);
+    row_drop(ui, kit, &stack.no_drop, row, rect, &response, cmd, run);
     if !row.menu.is_empty() {
         response.context_menu(|ui| {
             if !row.selected {
@@ -647,9 +700,11 @@ fn row_select_and_move(
 }
 
 /// A pass (or other entry) dragged from the kit's view onto a row.
+#[allow(clippy::too_many_arguments)]
 fn row_drop(
     ui: &egui::Ui,
     kit: &str,
+    no_drop: &HashMap<String, String>,
     row: &Row,
     rect: egui::Rect,
     response: &egui::Response,
@@ -660,6 +715,10 @@ fn row_drop(
         return;
     };
     if drag.kit != kit || row.depth > 0 {
+        return;
+    }
+    if let Some(why) = no_drop.get(&drag.value) {
+        refused(ui, why);
         return;
     }
     let above = ui
@@ -687,6 +746,10 @@ fn stack_space(ui: &mut egui::Ui, kit: &str, stack: &Stack, cmd: &str, run: &mut
     if let Some(drag) = response.dnd_hover_payload::<KitDrag>()
         && drag.kit == kit
     {
+        if let Some(why) = stack.no_drop.get(&drag.value) {
+            refused(ui, why);
+            return;
+        }
         ui.painter().rect_stroke(
             rect.shrink(2.),
             3.,
