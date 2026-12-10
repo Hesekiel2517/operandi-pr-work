@@ -34,8 +34,9 @@ co-author on 1,656 commits and Codex on 99, including 65 that name both.
 The count starts after the [November 23, 2026 public history restart](https://github.com/operandi3d/operandi/commit/fdde7c22fcbd55b645a3a91a42d73bad1f4e59aa).
 That commit brought the existing project into the public history in one
 snapshot. GitHub's Contributors chart credits the snapshot's full line
-count to each of its named authors. The commit counts above describe recorded
-activity. Design guidance, testing, and feedback are credited by name.
+count to each of its named authors. The commit counts above include work
+that was later revised, replaced, or removed. Design guidance, testing,
+and feedback are credited by name.
 
 ## Thanks
 
