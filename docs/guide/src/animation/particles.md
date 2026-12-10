@@ -14,7 +14,7 @@ Particles are part of [rigid-body physics](rigid-body-physics.md): they belong t
 
    The scene gets a Dynamics Solver if it has none.
 2. Move and rotate the emitter. Animate it, and new particles leave from where it is at each frame.
-3. Play, or click **Simulate**. The particles show in the viewport as small lit balls the size of their Radius (grains of sand and snow as balls one cell across).
+3. Play, or click **Simulate**. The particles show in the viewport as small lit balls the size of their Radius (grains of sand and snow as balls one cell across). Far away they keep a fixed small size and stay lit balls.
 
 **Add Particle Emitter** adds another emitter that feeds the selected Particles item, and so does **Add Emitter** on the Particles tab.
 

@@ -5,6 +5,8 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
+- Particles stay lit balls in the viewport farther from the camera,
+  instead of turning into flat dots a short way off.
 - Dynamics Solver tab: its settings are split into Solver (what every
   simulation reads), Rigid Bodies (Method, Iterations, Substeps) and
   Particles (Compute). A part is greyed while the solver has nothing it
