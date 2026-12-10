@@ -43,7 +43,7 @@ sections = ["Names", "Go"]  # optional: the order of the sections
 [[panel.field]]
 key = "first"               # also the argument it fills on a button's command
 label = "First Name"
-kind = "text"               # distance angle percent number count choice check text
+kind = "text"               # distance angle percent number count choice check text file
 default = "Left"
 section = "Names"           # optional: the foldable section it sits in
 
@@ -62,7 +62,10 @@ icon = "duplicate-item"     # optional: a built-in icon, by its icon-grid name
   Operandi command's own arguments) and isn't on the line already.
 - Fields: `count` takes `min` and `max` (default 0 to 1000); `choice`
   takes `choices` and its value is the index; angles are in degrees,
-  percentages as shown. A field can't be called `status`.
+  percentages as shown. A `file` field is a text box with a **Browse…**
+  button that fills in the path. Add `extensions` to filter by file type,
+  `save = true` to pick a new file, or `folder = true` to pick a folder.
+  A field can't be called `status`.
 - A panel needs a field, a button or a status.
 - **Sections:** a value or button with `section` sits in that foldable
   section, its values above its buttons; rows without one come first,
@@ -84,6 +87,14 @@ icon = "duplicate-item"     # optional: a built-in icon, by its icon-grid name
 
 A kit command can run `operandi.kit.panelSet` among its lines to show a
 result on its panel's status line.
+
+- `operandi.panel_choices(panel, key, names)` replaces a choice field's
+  options. The selected index stays if it still exists. Otherwise the
+  first option is selected. From the command line, set `<key>.choices`
+  to a JSON list of options.
+- `operandi.panel_hide(panel, keys)` hides the named fields. Their values
+  still fill in button commands, and an empty list shows every field.
+  From the command line, set `.hidden` to a JSON list of field keys.
 
 ## Picture views
 
