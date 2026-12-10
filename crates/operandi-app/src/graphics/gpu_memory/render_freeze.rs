@@ -171,8 +171,8 @@ impl Operandi {
         let edited: BTreeSet<_> = self.edited_for_memory().into_iter().collect();
         if let Some(gpu) = self.viewport_gpu.as_mut() {
             // Optional viewport shading yields before shared mesh lists.
-            let needed = needed.saturating_sub(gpu.ssao_bytes());
-            gpu.budget_ssao(0, true);
+            let needed = needed.saturating_sub(gpu.screen_effect_bytes());
+            gpu.budget_screen_effects(0, true);
             let watch = &mut self.gpu_memory;
             let donors = gpu.render_donors(|id| (edited.contains(&id), watch.visibility.class(id)));
             // Save prices before shared allocations start losing their owners.

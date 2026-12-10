@@ -185,8 +185,10 @@ struct Look {
   glass: vec4<f32>,
   // A slim fill corner's vertex-map colour (gpu.rs Look, fill_slim.rs).
   plain_map: vec4<f32>,
+  // Signed Fast strength and signed screen-space receiver. Negative selects material layers.
+  curvature: vec4<f32>,
   // Advanced: (material detail, textures, normal maps, bump maps) and
-  // (ordered dither, shadow filter, extra built-in light, unused).
+  // (ordered dither, shadow filter, extra built-in light, AO receiver).
   advanced: vec4<f32>, advanced_effects: vec4<f32>,
 };
 @group(1) @binding(0) var<uniform> look: Look;

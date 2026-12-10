@@ -27,3 +27,15 @@ contact darkens while the backdrop and wire overlays retain their appearance.
 Change **AO Radius**, **AO Intensity** and **AO Blur Radius**. Switch back to
 **Off** and check that the original picture returns. Reopen the layout with
 Hybrid enabled and check that the settings survived.
+
+### Advanced curvature (§9)
+
+- [ ] In Advanced, open Viewport Properties with **O**. Confirm **Curvature
+  Display** starts **Off** and the mode and intensity remain visible and dim.
+- [ ] On a mesh with a rounded ridge and a groove, set Curvature Display to
+  **Viewport**. Compare **Fast**, **Screen-Space Geometric** and
+  **Screen-Space Normals** at the same intensity. The ridge brightens and
+  the groove darkens. Set intensity to zero and compare against **Off**.
+- [ ] Choose **Material** with a Curvature Occlusion layer on one mesh. Only
+  that mesh responds. Choose **Simplified Modelling** and confirm viewport-wide
+  Screen-Space Normals. Check that leaving Advanced drops the effect.
