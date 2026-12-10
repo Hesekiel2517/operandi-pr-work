@@ -459,6 +459,31 @@ path = "{cache}/OctaneRender/qkLiveBridge/out/frame.png"   # inside [permissions
   it holds one of the kit's own command lines (`<kit>.…`), makes the
   picture a button: a click on it runs that line (a renderer's stopped
   picture: click to start).
+- **Stack views.** A `[[view]]` with `stack` (a JSON file in the kit's
+  folders; `image` may then be left out) draws a layer stack in place of
+  the picture, like a compositor's: `tabs` (`id`, `label`) with the
+  shown `tab`, `columns` (`key`, `label`, `kind` check, label, choice or
+  number, `width`, `choices`, `min`, `max`, `suffix`, `decimals`) and
+  `rows`, top first (`id`, `depth`, `cells` by column key, a choice cell
+  may be `{"value", "choices"}`, `open` when it has rows under it,
+  `selected`, `dim`, `note`, `fixed`). With `time` (`start`, `end`,
+  `now`, frames) a timeline sits right of the columns: a ruler that sets
+  the scene's time, and per row its `bar` (first and last frame) and
+  `keys`. Operandi keeps nothing: every change runs the file's `command`
+  (only one of the kit's own) with `action:tab|select|open|set|move|range|key`,
+  `id:{row}` and the values (`key value`, `to place`, `start end`,
+  `from to`); the kit changes its data and writes the file again, and
+  the view reads it whenever it changes. The view's buttons stay in the
+  top row. A row's `menu` and the stack's `menu` (the right-click menu of
+  the space under the rows; its submenus also sit right of the tabs) are
+  lists of entries: a command (`label`, `action`, `value`, `checked`), a
+  submenu (`label`, `items`), a `separator`, or a setting (`field`: `key`,
+  `label`, `kind`, `value`, `choices`, `min`, `max`, `suffix`, `decimals`,
+  and `animated` for a stopwatch that runs `action:animate key
+  value:true|false`); a setting runs `action:set key value`. An entry of
+  a choice row in `tabs` style (a renderer's pass row) can be dragged onto
+  a stack of the same kit: it runs `action:drop value` with the row it
+  landed next to (`id`, `place above|below`), or none on the empty space; `no_drop` (`{value: reason}`) names values the stack refuses, and the reason shows while one is over it.
 
     ```toml
     [[view]]
