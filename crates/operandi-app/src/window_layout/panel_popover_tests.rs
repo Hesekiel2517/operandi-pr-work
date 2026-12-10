@@ -17,7 +17,8 @@ fn frame(a: &mut Operandi, ctx: &Context, events: Vec<Event>) {
 #[test]
 fn every_panel_has_a_line() {
     for panel in PopPanel::all() {
-        assert_eq!(line_panel(&panel.line()), Some(panel), "{}", panel.line());
+        let line = panel.line();
+        assert_eq!(line_panel(&line), Some(panel), "{line}");
     }
     assert_eq!(
         PopPanel::from_id("shaderTree"),
