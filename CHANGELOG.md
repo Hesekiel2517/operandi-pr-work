@@ -7,6 +7,12 @@ Notable changes, newest first. The day-to-day build log is
 
 - Particles stay lit balls in the viewport farther from the camera,
   instead of turning into flat dots a short way off.
+- Mesh Stacks update live while you drag a falloff, a handle or a value,
+  even when the stack takes longer to run than the pointer moves: each
+  result shows as soon as it is ready and the newest drag step follows.
+  Before, a slow stack only updated on mouse-up (#980). Preferences >
+  Defaults > Mesh Items > Defer Mesh Stacks During Interaction brings
+  back waiting for the mouse-up.
 - Dynamics Solver tab: its settings are split into Solver (what every
   simulation reads), Rigid Bodies (Method, Iterations, Substeps) and
   Particles (Compute). A part is greyed while the solver has nothing it
