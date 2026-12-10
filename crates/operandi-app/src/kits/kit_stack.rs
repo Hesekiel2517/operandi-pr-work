@@ -493,6 +493,8 @@ const DROP_LINE: f32 = 2.;
 /// A setting's label and control in a right-click menu.
 const FIELD_LABEL: f32 = 120.;
 const FIELD_WIDTH: f32 = 80.;
+/// The part of the name cell a name keeps when a note follows it.
+const NAME_SHARE: f32 = 0.6;
 /// The pick whip's "@", line and end dot (points).
 const WHIP_SIZE: f32 = 16.;
 const WHIP_LINE: f32 = 2.;
@@ -1222,9 +1224,24 @@ fn stack_cell(
             if row.selected {
                 text = text.strong();
             }
-            child.add(egui::Label::new(text).truncate().selectable(false));
+            // the note shares the cell and never runs into the next column;
+            // in full, it is the name's tooltip
+            child.shrink_clip_rect(cell);
+            let name = child
+                .scope(|ui| {
+                    if row.note.is_some() {
+                        ui.set_max_width(cell.width() * NAME_SHARE);
+                    }
+                    ui.add(egui::Label::new(text).truncate().selectable(false))
+                })
+                .inner;
             if let Some(note) = &row.note {
-                child.label(egui::RichText::new(note).small().color(theme::weak_text()));
+                name.on_hover_text(note);
+                child.add(
+                    egui::Label::new(egui::RichText::new(note).small().color(theme::weak_text()))
+                        .truncate()
+                        .selectable(false),
+                );
             }
         }
         ColumnKind::Choice => {
