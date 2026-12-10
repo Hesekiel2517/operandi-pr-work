@@ -46,9 +46,12 @@ const TAG_PARTICLES: [u8; 4] = *b"PRTC";
 /// particles; only written when there is liquid. They are the liquid's
 /// whole state, so a resume needs nothing else. Format 2 added the APIC
 /// gradients (`FlipFrame::affine`), format 3 the rest layers
-/// (`FlipFrame::rest`); older files still read.
+/// (`FlipFrame::rest`), format 4 the narrow band's deep liquid
+/// (`FlipFrame::interior` and the grid it lies on); older files still
+/// read.
 const TAG_FLIPS: [u8; 4] = *b"FLIP";
-const FLIPS_FORMAT: u8 = 3;
+const FLIPS_FORMAT: u8 = 4;
+pub(crate) const FLIPS_FORMAT_NO_INTERIOR: u8 = 3;
 pub(crate) const FLIPS_FORMAT_NO_AFFINE: u8 = 1;
 pub(crate) const FLIPS_FORMAT_NO_REST: u8 = 2;
 const PARTICLES_FORMAT: u8 = 1;
@@ -590,6 +593,7 @@ pub(crate) fn flip_frames(format: u8, body: &[u8]) -> Result<Option<FlipFrames>>
         FLIPS_FORMAT => postcard::from_bytes(body).map_err(error)?,
         FLIPS_FORMAT_NO_AFFINE => upgrade::<FlipFrameNoAffine>(body).map_err(error)?,
         FLIPS_FORMAT_NO_REST => upgrade::<FlipFrameNoRest>(body).map_err(error)?,
+        FLIPS_FORMAT_NO_INTERIOR => upgrade::<FlipFrameNoInterior>(body).map_err(error)?,
         _ => return Ok(None),
     }))
 }
@@ -604,6 +608,39 @@ where
         .into_iter()
         .map(|(frame, flips)| (frame, flips.into_iter().map(Into::into).collect()))
         .collect())
+}
+
+/// A liquid frame as format 3 wrote it, before the narrow band.
+#[derive(serde::Deserialize)]
+struct FlipFrameNoInterior {
+    flip: crate::flip::FlipId,
+    ids: Vec<u64>,
+    positions: Vec<[f32; 3]>,
+    velocities: Vec<[f32; 3]>,
+    affine: Vec<[f32; 9]>,
+    rest: Vec<[f32; 3]>,
+    rest_distortion: Vec<f32>,
+    next_id: u64,
+    particle_volume: f32,
+    voxel_size: f32,
+}
+
+impl From<FlipFrameNoInterior> for FlipFrame {
+    fn from(f: FlipFrameNoInterior) -> FlipFrame {
+        FlipFrame {
+            flip: f.flip,
+            ids: f.ids,
+            positions: f.positions,
+            velocities: f.velocities,
+            affine: f.affine,
+            rest: f.rest,
+            rest_distortion: f.rest_distortion,
+            next_id: f.next_id,
+            particle_volume: f.particle_volume,
+            voxel_size: f.voxel_size,
+            ..FlipFrame::default()
+        }
+    }
 }
 
 /// A liquid frame as format 2 wrote it, before rest layers.
@@ -632,6 +669,7 @@ impl From<FlipFrameNoRest> for FlipFrame {
             next_id: f.next_id,
             particle_volume: f.particle_volume,
             voxel_size: f.voxel_size,
+            ..FlipFrame::default()
         }
     }
 }
@@ -661,6 +699,7 @@ impl From<FlipFrameNoAffine> for FlipFrame {
             next_id: f.next_id,
             particle_volume: f.particle_volume,
             voxel_size: f.voxel_size,
+            ..FlipFrame::default()
         }
     }
 }

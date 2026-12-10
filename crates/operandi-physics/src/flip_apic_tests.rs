@@ -150,6 +150,7 @@ fn spin_kept(transfer: FlipTransfer, flip_ratio: f32, steps: u32) -> f32 {
         frame: 2,
         t: 1.0,
         h: 1.0 / 96.0,
+        step: 0,
     };
     for _ in 0..steps {
         world.substep(run, &mut particles[0], &solids, &moment);
@@ -232,6 +233,7 @@ fn format_1_liquid_chunks_still_read() {
         next_id: 2,
         particle_volume: 0.25,
         voxel_size: 0.5,
+        ..FlipFrame::default()
     };
     // Format 1's layout: the same fields, without the gradients.
     let old = (

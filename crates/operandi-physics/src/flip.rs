@@ -193,6 +193,37 @@ pub struct FlipDesc {
     pub pressure_tolerance: f32,
     /// No more particles are seeded or emitted past this many.
     pub max_particles: u32,
+    /// Refill liquid voxels that ran low on particles, and thin out
+    /// crowded ones (`flip_reseed.rs`).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub reseed: bool,
+    /// Bridge the holes that open in thin, stretching sheets
+    /// (`flip_sheet.rs`); only with `reseed`.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub keep_sheets: bool,
+    /// N/m: the surface tension (water is 0.073); 0 is none.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub surface_tension: f32,
+    /// Narrow-band FLIP (`flip_band.rs`): particles only this many voxels
+    /// deep under the surface, the rest of the liquid kept on the grid;
+    /// 0 is off (particles everywhere). At least 2: the surface's level set
+    /// looks two voxels in.
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub narrow_band: u32,
+}
+
+/// The most voxels deep a narrow band may be.
+pub const MAX_NARROW_BAND: u32 = 16;
+
+/// One voxel of liquid deep under a narrow band (`flip_band.rs`).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct InteriorCell {
+    /// The voxel's index, x fastest.
+    pub cell: u32,
+    /// How deep under the surface it is, in voxels.
+    pub depth: u16,
+    /// m/s on its three lower faces (across x, y and z).
+    pub velocity: Vec3,
 }
 
 impl FlipDesc {
@@ -220,6 +251,10 @@ impl FlipDesc {
             pressure_iterations: 300,
             pressure_tolerance: 1.0e-4,
             max_particles: MAX_FLIP_PARTICLES,
+            reseed: false,
+            keep_sheets: false,
+            surface_tension: 0.0,
+            narrow_band: 0,
         }
     }
 
@@ -261,6 +296,14 @@ fn is_flip(v: &FlipTransfer) -> bool {
     *v == FlipTransfer::Flip
 }
 
+fn is_zero(v: &f32) -> bool {
+    *v == 0.0
+}
+
+fn is_zero_u32(v: &u32) -> bool {
+    *v == 0
+}
+
 fn is_false(v: &bool) -> bool {
     !*v
 }
@@ -296,9 +339,27 @@ pub struct FlipFrame {
     pub particle_volume: f32,
     /// The domain's voxel size.
     pub voxel_size: f32,
+    /// Narrow band only (empty otherwise): the liquid deeper than the band,
+    /// in voxel order. It is state, like the particles.
+    #[serde(default)]
+    pub interior: Vec<InteriorCell>,
+    /// The domain grid's low corner (world) and voxels along x, y and z:
+    /// where [`InteriorCell::cell`] lies.
+    #[serde(default)]
+    pub grid_origin: Vec3,
+    #[serde(default)]
+    pub grid_size: [u32; 3],
 }
 
 impl FlipFrame {
+    /// The centre (world) of a deep voxel of [`FlipFrame::interior`].
+    pub fn interior_centre(&self, cell: &InteriorCell) -> Vec3 {
+        let c = cell.cell;
+        let [nx, ny, _] = self.grid_size.map(|n| n.max(1));
+        let ijk = [c % nx, (c / nx) % ny, c / (nx * ny)];
+        [0, 1, 2].map(|a| self.grid_origin[a] + (ijk[a] as f32 + 0.5) * self.voxel_size)
+    }
+
     pub fn len(&self) -> usize {
         self.ids.len()
     }
@@ -307,9 +368,35 @@ impl FlipFrame {
         self.ids.is_empty()
     }
 
-    /// m³ of liquid: particles times the volume of one.
+    /// m³ of liquid: particles times the volume of one, and the voxels
+    /// under a narrow band.
     pub fn volume(&self) -> f64 {
         self.len() as f64 * f64::from(self.particle_volume)
+            + self.interior.len() as f64 * f64::from(self.voxel_size).powi(3)
+    }
+
+    /// Adds one particle and gives it the next id: no velocity gradient
+    /// (when the others carry one), and with `rest` fresh rest layers
+    /// where it is (when the others carry them).
+    pub(crate) fn push(&mut self, position: Vec3, velocity: Vec3, rest: Option<&RestLayers>) {
+        let had = self.len();
+        self.ids.push(self.next_id);
+        self.positions.push(position);
+        self.velocities.push(velocity);
+        if !self.affine.is_empty() {
+            self.affine.push([0.0; 9]);
+        }
+        if let Some(settings) = rest
+            && (had == 0 || !self.rest.is_empty())
+        {
+            crate::rest::start(
+                settings,
+                position,
+                &mut self.rest,
+                &mut self.rest_distortion,
+            );
+        }
+        self.next_id += 1;
     }
 
     /// Whether every list has one entry per particle.
@@ -392,7 +479,8 @@ pub(crate) fn validate_flip(f: &FlipDesc, pose_ok: impl Fn(&Pose) -> bool) -> Re
         && f.cfl >= 0.0
         && f.pressure_tolerance.is_finite()
         && f.pressure_tolerance > 0.0;
-    if !ratio_ok || !numbers_ok {
+    let tension_ok = f.surface_tension.is_finite() && f.surface_tension >= 0.0;
+    if !ratio_ok || !numbers_ok || !tension_ok {
         return bad(format!("liquid {id} has a setting out of range"));
     }
     if f.substeps == 0 || f.substeps > MAX_FLIP_SUBSTEPS {
@@ -403,6 +491,11 @@ pub(crate) fn validate_flip(f: &FlipDesc, pose_ok: impl Fn(&Pose) -> bool) -> Re
     if f.pressure_iterations == 0 || f.pressure_iterations > MAX_FLIP_PRESSURE_ITERATIONS {
         return bad(format!(
             "liquid {id}: pressure iterations are 1 to {MAX_FLIP_PRESSURE_ITERATIONS}"
+        ));
+    }
+    if f.narrow_band == 1 || f.narrow_band > MAX_NARROW_BAND {
+        return bad(format!(
+            "liquid {id}: the narrow band is 0 (off) or 2 to {MAX_NARROW_BAND} voxels"
         ));
     }
     if f.max_particles == 0 || f.max_particles > MAX_FLIP_PARTICLES {

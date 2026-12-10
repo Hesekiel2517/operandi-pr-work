@@ -24,8 +24,13 @@ mod events;
 pub mod fit;
 mod flip;
 mod flip_apic;
+mod flip_band;
 mod flip_grid;
+mod flip_level;
+mod flip_pressure;
+mod flip_reseed;
 mod flip_seed;
+mod flip_sheet;
 mod flip_world;
 mod forces;
 pub mod hooks;
@@ -60,7 +65,7 @@ pub use error::{PhysicsError, Result};
 pub use events::{SimEvent, events_between};
 pub use flip::{
     FlipDesc, FlipEmitter, FlipEmitterShape, FlipFill, FlipFrame, FlipId, FlipShape, FlipTransfer,
-    MAX_FLIP_PARTICLES, MAX_FLIP_VOXELS,
+    InteriorCell, MAX_FLIP_PARTICLES, MAX_FLIP_VOXELS, MAX_NARROW_BAND,
 };
 pub use forces::{
     FalloffCurve, FalloffRegion, ForceDesc, ForceFalloff, ForceId, ForceKind, ForceTrack, GoalDesc,
@@ -98,6 +103,8 @@ mod cloth_tests;
 mod constraint_tests;
 #[cfg(test)]
 mod flip_apic_tests;
+#[cfg(test)]
+mod flip_quality_tests;
 #[cfg(test)]
 mod flip_rest_tests;
 #[cfg(test)]

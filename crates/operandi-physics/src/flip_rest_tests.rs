@@ -7,7 +7,7 @@
 use std::sync::atomic::AtomicBool;
 
 use crate::flip_tests::{busy, bytes, dam, liquid, run, scene, tank};
-use crate::opsim::{FLIPS_FORMAT_NO_REST, flip_frames};
+use crate::opsim::{FLIPS_FORMAT_NO_INTERIOR, FLIPS_FORMAT_NO_REST, flip_frames};
 use crate::opsim_tests::scratch;
 use crate::rest::{advance, strain_rate};
 use crate::*;
@@ -143,6 +143,7 @@ fn format_2_liquid_chunks_still_read() {
         next_id: 1,
         particle_volume: 0.25,
         voxel_size: 0.5,
+        ..FlipFrame::default()
     };
     // Format 2's layout: the same fields, without the rest layers.
     let old = (
@@ -157,5 +158,40 @@ fn format_2_liquid_chunks_still_read() {
     );
     let body = postcard::to_stdvec(&vec![(2i32, vec![old])]).unwrap();
     let read = flip_frames(FLIPS_FORMAT_NO_REST, &body).unwrap().unwrap();
+    assert_eq!(read, vec![(2, vec![frame])]);
+}
+
+#[test]
+fn format_3_liquid_chunks_still_read() {
+    let frame = FlipFrame {
+        flip: FlipId(3),
+        ids: vec![0],
+        positions: vec![[1.0, 2.0, 3.0]],
+        velocities: vec![[0.5; 3]],
+        affine: vec![[0.25; 9]],
+        rest: vec![[1.0, 2.0, 3.0]],
+        rest_distortion: vec![0.5],
+        next_id: 1,
+        particle_volume: 0.25,
+        voxel_size: 0.5,
+        ..FlipFrame::default()
+    };
+    // Format 3's layout: the same fields, without the narrow band's.
+    let old = (
+        frame.flip,
+        frame.ids.clone(),
+        frame.positions.clone(),
+        frame.velocities.clone(),
+        frame.affine.clone(),
+        frame.rest.clone(),
+        frame.rest_distortion.clone(),
+        frame.next_id,
+        frame.particle_volume,
+        frame.voxel_size,
+    );
+    let body = postcard::to_stdvec(&vec![(2i32, vec![old])]).unwrap();
+    let read = flip_frames(FLIPS_FORMAT_NO_INTERIOR, &body)
+        .unwrap()
+        .unwrap();
     assert_eq!(read, vec![(2, vec![frame])]);
 }
