@@ -30,6 +30,9 @@ const MAX_RENDER_SIZE: u32 = 8192;
 const INITIAL_DIVIDER: u32 = 32;
 const FINEST_DIVIDER: u32 = 2;
 const COARSEST_DIVIDER: u32 = 64;
+// Auto favors a readable image over reaching its frame-time target. Match
+// Blender's 128-rendered-pixel goal on the long axis of the viewport.
+const MIN_AUTO_LONG_AXIS: u32 = 128;
 // Target 30–60 Hz. Leave room above a 16.7 ms refresh to add detail on
 // fast cards, and allow the fractional millisecond in a 30 Hz refresh.
 const TARGET_FRAME: Duration = Duration::from_millis(24);
@@ -55,6 +58,10 @@ fn navigation_divider(divider: u32, elapsed: Duration) -> u32 {
         next.floor()
     };
     (next as u32).clamp(FINEST_DIVIDER, COARSEST_DIVIDER)
+}
+
+fn auto_divider_limit(request: &Request) -> u32 {
+    (request.width.max(request.height) / MIN_AUTO_LONG_AXIS).clamp(1, COARSEST_DIVIDER)
 }
 
 // Render complete square blocks. Extend the frustum to the right and bottom
@@ -368,7 +375,10 @@ impl CyclesView {
         let mut request = self.wanted.as_ref()?.0.clone();
         self.job_pixel_size = 1;
         if self.motion {
-            let divider = request.quality.navigation.divider(self.divider);
+            let divider = request
+                .quality
+                .navigation
+                .divider(self.divider.min(auto_divider_limit(&request.preview)));
             self.job_pixel_size = divider;
             request.preview = navigation_request(request.preview, divider);
             // Include time spent waiting for the preceding worker to yield.
@@ -430,12 +440,13 @@ impl CyclesView {
                 }))
         {
             if let Some(start) = self.motion_start.take() {
-                if self
-                    .wanted
-                    .as_ref()
-                    .is_some_and(|(request, _)| request.quality.navigation == Navigation::Auto)
+                if let Some((request, _)) = &self.wanted
+                    && request.quality.navigation == Navigation::Auto
                 {
-                    self.divider = navigation_divider(self.divider, now.duration_since(start));
+                    // Adapt from the divider actually used, including the size cap.
+                    self.divider =
+                        navigation_divider(self.job_pixel_size, now.duration_since(start))
+                            .min(auto_divider_limit(&request.preview));
                 }
                 ctx.request_repaint();
             }
@@ -811,6 +822,37 @@ mod tests {
     }
 
     #[test]
+    fn cycles_view_auto_navigation_respects_view_size_and_fixed_settings() {
+        let mut app = app();
+        enable_test_view(&mut app);
+        let ctx = egui::Context::default();
+        app.cycles_frame(&ctx, app.active_view, PIXELS);
+        let mut request = requested(&app);
+        let cycles = app.storm_views.cycles.as_mut().unwrap();
+        let now = Instant::now();
+        for (width, height, setting, expected) in [
+            (1920, 1080, Navigation::Auto, 15),
+            (240, 400, Navigation::Auto, 3),
+            (90, 70, Navigation::Auto, 1),
+            (400, 240, Navigation::Sixteenth, 16),
+        ] {
+            request.preview.width = width;
+            request.preview.height = height;
+            request.quality.navigation = setting;
+            cycles.wanted = Some((request.clone(), now));
+            cycles.motion = true;
+            cycles.started = false;
+            cycles.motion_start = None;
+            cycles.divider = COARSEST_DIVIDER;
+            let (render, moving) = cycles.ready(now, &ctx).unwrap();
+            assert!(moving);
+            assert_eq!(cycles.job_pixel_size, expected);
+            assert_eq!(render.preview.width, width.div_ceil(expected));
+            assert_eq!(render.preview.height, height.div_ceil(expected));
+        }
+    }
+
+    #[test]
     fn cycles_view_camera_changes_cancel_settle_and_keep_the_last_picture() {
         let mut app = app();
         enable_test_view(&mut app);
@@ -896,7 +938,7 @@ mod tests {
     }
 
     #[test]
-    fn cycles_view_slow_navigation_keeps_the_picture_and_accepts_larger_pixels() {
+    fn cycles_view_slow_navigation_keeps_the_picture_at_the_readable_limit() {
         let mut app = app();
         enable_test_view(&mut app);
         let ctx = egui::Context::default();
@@ -911,13 +953,14 @@ mod tests {
         assert!(cycles.preview.test_picture_sender()(flat_image()));
         let slow = now + Duration::from_millis(300);
         let first = cycles.take_picture(&ctx, slow).unwrap();
-        assert_eq!(cycles.divider, COARSEST_DIVIDER);
+        assert_eq!(cycles.divider, auto_divider_limit(&request.preview));
 
         request.preview.view.position.x += 1.;
         cycles.update_request(request.clone(), slow);
         let (coarsest, motion) = cycles.ready(slow, &ctx).unwrap();
         assert!(motion);
-        assert_eq!(coarsest.preview.width, PIXELS[0].div_ceil(COARSEST_DIVIDER));
+        assert_eq!(coarsest.preview.width, 134);
+        assert_eq!(coarsest.preview.height, 80);
         let send = cycles.preview.test_picture_sender();
         let later = slow + Duration::from_millis(300);
         request.preview.view.position.x += 1.;
@@ -935,7 +978,7 @@ mod tests {
         let second = cycles.take_picture(&ctx, settled).unwrap();
         assert!(second.key > first.key);
         assert_eq!(second.width, 1);
-        assert_eq!(cycles.divider, COARSEST_DIVIDER);
+        assert_eq!(cycles.divider, auto_divider_limit(&request.preview));
         assert_eq!(cycles.ready(settled, &ctx), Some((request, false)));
         assert!(cycles.displayed_picture().unwrap().hide_overlays);
         assert!(cycles.preview.test_picture_sender()(flat_image()));
@@ -1086,7 +1129,7 @@ mod tests {
         cycles.update_request(edit, now);
         let (small, motion) = cycles.ready(now, &ctx).unwrap();
         assert!(motion);
-        assert_eq!(small.preview.width, PIXELS[0].div_ceil(INITIAL_DIVIDER));
+        assert_eq!(small.preview.width, 134);
     }
 
     #[test]

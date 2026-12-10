@@ -18,9 +18,10 @@ Polygons**. The grid and depth-tested overlays use the shaded viewport's
 occlusion. Selection outlines and tool handles appear over the settled picture.
 
 When you orbit, pan or zoom, Cycles keeps the last picture visible while it
-renders the latest view with one sample per block. **Auto** starts with
-32-pixel blocks and adjusts to the time each picture takes to arrive. On a
-slow frame it can use blocks up to 64 pixels across.
+renders the latest view with one sample per block. **Auto** adjusts to the
+time each picture takes to arrive while keeping at least 128 rendered
+pixels along the viewport’s longer side when it is that large. In smaller
+views Auto uses full resolution if needed.
 
 Wire, grid and tool handles hide during navigation. They return when the
 full-resolution picture for the settled camera arrives. Cycles refines the
