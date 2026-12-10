@@ -307,6 +307,15 @@ impl Operandi {
                 ui.close();
             }
         }
+        // UIC-04/06: use the existing Advanced settings guide for context help.
+        let response = ui
+            .add(Button::new("Advanced Viewport Settings").frame(false))
+            .on_hover_text("Adjust materials, lighting and effects for this view");
+        self.help_region(response.rect, "operandi.view3d.advancedDetail");
+        if response.clicked() {
+            self.open_advanced_view_settings(self.drawing_view);
+            ui.close();
+        }
     }
 
     pub(crate) fn preset_dialog_window(&mut self, ctx: &Context) {

@@ -67,6 +67,8 @@ pub struct Popover {
     /// over another view retargets it.
     pub view: Option<u32>,
     pub tab: Tab,
+    /// The Display menu can open Advanced settings while any style is active.
+    show_advanced: bool,
     /// Pinned: a floating panel that stays until its circle is clicked
     /// (VP-10..19).
     pub pinned: bool,
@@ -220,6 +222,28 @@ impl Operandi {
     /// (the panel goes near it); `None` (the gear, the View menu) hangs it
     /// under the view's gear.
     pub(crate) fn toggle_view_properties(&mut self, view: u32, pointer: Option<Pos2>) {
+        if self.corner.properties.view == Some(view) {
+            self.close_view_properties();
+        } else {
+            self.open_view_properties(view, pointer);
+            self.corner.properties.show_advanced = false;
+        }
+    }
+
+    /// UIC-181/182: the Display menu opens the same live settings for its own view.
+    pub(crate) fn open_advanced_view_settings(&mut self, view: u32) {
+        self.open_view_properties(view, None);
+        let p = &mut self.corner.properties;
+        p.tab = Tab::Advanced;
+        p.show_advanced = true;
+        p.collapsed.remove(&format!(
+            "{}/{}",
+            Tab::Advanced.label(),
+            advanced::SECTION_NAME
+        ));
+    }
+
+    fn open_view_properties(&mut self, view: u32, pointer: Option<Pos2>) {
         // UIC-181: one unpinned popover at a time.
         if self.snapping_options.is_some() && !self.snapping_pinned {
             self.close_snapping_options();
@@ -231,7 +255,7 @@ impl Operandi {
         }
         let p = &mut self.corner.properties;
         match p.view {
-            Some(open) if open == view => self.close_view_properties(),
+            Some(open) if open == view => {}
             Some(_) => {
                 // VP-10..19: one panel; O over another view retargets it. A
                 // pinned panel stays where it is.
@@ -259,6 +283,7 @@ impl Operandi {
     pub(crate) fn close_view_properties(&mut self) {
         let p = &mut self.corner.properties;
         p.view = None;
+        p.show_advanced = false;
         p.pinned = false;
         p.at = None;
         p.centred = false;
@@ -481,7 +506,8 @@ impl Operandi {
         let mut tabs = panel_tabs(camera, &camera_names);
         advanced::extend_tabs(
             &mut tabs,
-            super::advanced_view::visible(&self.display.settings),
+            self.corner.properties.show_advanced
+                || super::advanced_view::visible(&self.display.settings),
         );
         let rows = all_rows(&tabs);
         let view = (!self.camera.through).then_some(self.camera.view);

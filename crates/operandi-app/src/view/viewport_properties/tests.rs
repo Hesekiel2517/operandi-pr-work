@@ -355,6 +355,35 @@ fn dragging_the_title_bar_pins_and_moves_it() {
 }
 
 #[test]
+fn advanced_viewport_settings_menu_opens_the_clicked_views_advanced_controls() {
+    let (mut a, ctx) = two_views();
+    ctx.enable_accesskit();
+    let find_button = |a: &mut Operandi, label: &str| {
+        let platform = draw(a, &ctx, SIZE, vec![]).platform_output;
+        platform
+            .accesskit_update
+            .unwrap()
+            .nodes
+            .into_iter()
+            .filter(|(_, node)| node.label() == Some(label))
+            .filter_map(|(_, node)| node.bounds())
+            .max_by(|left, right| left.x0.total_cmp(&right.x0))
+            .map(|bounds| pos2(bounds.center().x as f32, bounds.center().y as f32))
+            .unwrap_or_else(|| panic!("Missing button {label}"))
+    };
+    let right_display = a.displays[&1].clone();
+    let display_button = find_button(&mut a, right_display.menu_label());
+    click(&mut a, &ctx, display_button);
+    let settings_button = find_button(&mut a, "Advanced Viewport Settings");
+    click(&mut a, &ctx, settings_button);
+
+    assert_eq!(a.corner.properties.view, Some(1));
+    assert_eq!(a.corner.properties.tab, Tab::Advanced);
+    assert!(a.corner.properties.rows.contains_key("advanced_detail"));
+    assert_eq!(a.displays[&1].settings, right_display.settings);
+}
+
+#[test]
 fn closing_the_target_view_closes_even_a_pinned_panel() {
     let (mut a, ctx) = two_views();
     a.toggle_view_properties(1, None);
