@@ -17,6 +17,9 @@ use std::time::{Duration, Instant};
 const CONTRACT: &str = include_str!("../../../fixtures/kit-api/v1/contract.toml");
 const RECORDING: &str = include_str!("../../../fixtures/kit-api/v1/exchanges.json");
 const WAIT: Duration = Duration::from_secs(10);
+// The full suite may launch a newly linked debug app cold while other test
+// programs start. Production uses the already-running host executable.
+const COLD_APP_START: Duration = Duration::from_secs(30);
 
 struct Scratch(PathBuf);
 
@@ -36,7 +39,12 @@ impl Drop for Scratch {
 }
 
 fn wait(worker: &mut Worker, basis: Option<SnapshotBasis>) -> Event {
-    let end = Instant::now() + WAIT;
+    let timeout = if basis.is_none() {
+        COLD_APP_START
+    } else {
+        WAIT
+    };
+    let end = Instant::now() + timeout;
     loop {
         if let Some(event) = worker.poll(basis).unwrap() {
             return event;
@@ -50,7 +58,7 @@ fn start(package: WorkerPackage) -> Worker {
     let stage = package.stage().unwrap();
     let mut command = Command::new(env!("CARGO_BIN_EXE_operandi-app"));
     command.arg(WORKER_ARG).arg(stage.directory());
-    let mut worker = Worker::spawn(&mut command, WAIT).unwrap();
+    let mut worker = Worker::spawn(&mut command, COLD_APP_START).unwrap();
     worker.keep_alive(stage);
     assert!(matches!(wait(&mut worker, None), Event::Ready));
     worker
