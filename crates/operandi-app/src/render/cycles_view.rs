@@ -1261,13 +1261,17 @@ mod tests {
     }
 
     #[test]
-    fn cycles_view_gpu_upscales_blocks_and_hides_every_scene_layer_during_orbit() {
+    fn cycles_view_gpu_upscales_blocks_and_keeps_the_grid_during_orbit() {
         let Some(gpu) = crate::performance_tests::headless_gpu() else {
             eprintln!("Skipped block readback: no graphics adapter");
             return;
         };
         let mut app = app();
         app.viewport_gpu = Some(crate::gpu::ViewportGpu::new(gpu));
+        app.camera.pitch = 0.6;
+        app.camera.distance = 6.;
+        app.display.settings.drawing.grid = false;
+        app.display.settings.drawing.grid_axes = false;
         enable_test_view(&mut app);
         let ctx = egui::Context::default();
         let window = vec2(813., 609.);
@@ -1301,6 +1305,20 @@ mod tests {
             let y = pixel as u32 / size[0];
             assert_eq!(*value, colour(x / d, y / d), "viewport pixel ({x}, {y})");
         }
+        app.display.settings.drawing.grid = true;
+        draw(&mut app, &ctx, window, vec![]);
+        assert!(app.cycles_hides_overlays(), "the picture is still coarse");
+        let (drawn, with_grid) = app.viewport_gpu.as_ref().unwrap().read_view(view).unwrap();
+        assert_eq!(drawn, size);
+        assert!(
+            with_grid
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .zip(bytes.as_chunks::<4>().0)
+                .any(|(grid, background)| grid != background),
+            "the enabled grid must be drawn over the coarse orbit picture"
+        );
     }
 
     #[test]
