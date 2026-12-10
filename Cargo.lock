@@ -3256,6 +3256,7 @@ dependencies = [
  "objc2-foundation 0.2.2",
  "operandi-core",
  "operandi-cycles",
+ "operandi-kit-api",
  "operandi-layout",
  "operandi-mcp",
  "operandi-python",
