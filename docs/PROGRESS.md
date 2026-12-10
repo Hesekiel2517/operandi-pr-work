@@ -5511,3 +5511,11 @@ Provisional material, lighting and overlay choices are recorded under
 - Advanced viewport curvature (§9) adds Fast and two screen-space modes,
   starting Off. Screen-space modes share the ambient occlusion budget and
   drop under pressure. Normals uses a wider depth fit pending AVP-CURVATURE-03.
+## 2026-12-09 — Advanced viewport progressive AA
+
+- **Progressive AA Frames** refines stable mesh views and resets on view or
+  scene changes. Its float history yields to the card-memory budget.
+  **Quality** uses one frame and **Simplified Modelling** uses 16.
+- Both topology presets apply the verified Ghost, Overlay and lit settings
+  to active meshes. Preset distinctions and the raster AA audit are in
+  SPECIFICATION_QUESTIONS.md.

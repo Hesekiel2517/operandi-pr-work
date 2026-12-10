@@ -165,12 +165,22 @@ pub(super) const COMMANDS: &[Entry] = &[
     script(
         "operandi.view3d.advancedPreset",
         ViewportOptions,
-        "Apply Quality or Simplified Modelling to the active view.",
+        "Apply an Advanced viewport preset to the active view.",
     )
     .args(&[arg("name", TEXT, N)])
     .operandi()
     .ui()
     .example("operandi.view3d.advancedPreset Quality"),
+    script(
+        "operandi.view3d.advancedProgressiveAa",
+        ViewportOptions,
+        "Set the number of still frames used for progressive anti-aliasing. One disables it.",
+    )
+    .args(&[arg("value", FLOAT, N)])
+    .query()
+    .operandi()
+    .ui()
+    .example("operandi.view3d.advancedProgressiveAa 16"),
     script(
         "operandi.view3d.advancedScreenSpaceReflections",
         ViewportOptions,
