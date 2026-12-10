@@ -27,3 +27,21 @@ contact darkens while the backdrop and wire overlays retain their appearance.
 Change **AO Radius**, **AO Intensity** and **AO Blur Radius**. Switch back to
 **Off** and check that the original picture returns. Reopen the layout with
 Hybrid enabled and check that the settings survived.
+
+
+## Viewport lighting and shadows
+
+Use a floor with one box close to the camera and one further away.
+Add two lights of different colours. In **Basic** and **Full**, choose
+**Scene** and switch either light’s **Render** setting off. Check that the
+other colour stays. In **Simple**, check that the light settings leave the
+picture unchanged.
+
+With a directional light, turn on **Show Shadows** and switch **Shadow
+Cascades** from **Off** to **x2**. Orbit from the near box toward the far
+one and check that their shadows stay on the floor. Set the light’s
+**Shadow Type** to **None** and check that its direct light stays.
+
+With an area light over two shiny spheres, give one sphere low
+roughness and the other high roughness. Compare their highlights, then
+increase **Area Light Samples** and check that the highlights smooth out.

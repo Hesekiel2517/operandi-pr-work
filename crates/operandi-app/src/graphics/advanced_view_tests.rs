@@ -1,9 +1,12 @@
 //! Advanced settings through the command, layout, and offscreen drawing paths.
 use crate::view::advanced_view::{
-    Anisotropic, Detail, DisplayOverride, Dither, Lighting, Options, ShadowResolution,
+    Anisotropic, Detail, DisplayOverride, Dither, Lighting, Options, ShadowCascades,
+    ShadowResolution,
 };
 use crate::view_display::Style;
 use crate::*;
+
+mod lighting;
 
 const OPTIONS: &[(&str, &str)] = &[
     ("advancedNormalMaps", "false"),
@@ -13,6 +16,8 @@ const OPTIONS: &[(&str, &str)] = &[
     ("advancedDetail", "Basic"),
     ("advancedLighting", "{Scene + Environment}"),
     ("advancedShadowResolution", "Low"),
+    ("advancedShadowCascades", "x3"),
+    ("advancedAreaLightSamples", "8"),
     ("advancedShadowFilter", "false"),
     ("advancedDither", "Off"),
     ("advancedAnisotropic", "{GPU Max}"),
@@ -43,6 +48,8 @@ fn advanced_options_roundtrip_the_layout_and_keep_older_views() {
         detail: Detail::Basic,
         lighting: Some(Lighting::SceneEnvironment),
         shadow_resolution: ShadowResolution::Low,
+        shadow_cascades: ShadowCascades::X3,
+        area_light_samples: 8,
         shadow_filter: false,
         rough_reflections: true,
         dither: Dither::Off,
@@ -103,6 +110,7 @@ fn advanced_presets_update_only_the_advanced_settings_of_the_view() {
         quality.drawing.advanced,
         Options {
             lighting: Some(Lighting::DefaultEnvironment),
+            shadow_cascades: ShadowCascades::X2,
             ..Options::default()
         }
     );
@@ -115,49 +123,74 @@ fn advanced_presets_update_only_the_advanced_settings_of_the_view() {
 
 #[test]
 fn advanced_lighting_sources_choose_the_requested_light_and_ibl() {
-    use crate::gpu::KeyLight;
-    use operandi_core::camera_light::{LightKind, LightSettings};
+    use crate::graphics::viewport_lighting::lights;
+    use operandi_core::camera_light::{LightKind, LightRender, LightSettings, ShadowType};
     let mut scene = operandi_core::Scene::default();
-    let pos = DVec3::new(1., 2., 3.);
-    scene
-        .add_light(
-            LightSettings {
-                kind: LightKind::Point,
-                ..Default::default()
-            },
-            operandi_core::Transform {
-                translation: pos,
-                ..Default::default()
-            },
-        )
-        .unwrap();
-    let head = KeyLight::default();
-    let point = KeyLight::At(pos.as_vec3().to_array());
-    for (mode, key, casts, extra, environment) in [
-        (Lighting::DefaultViewport, point, true, true, true),
-        (Lighting::Scene, point, true, false, false),
-        (Lighting::Environment, KeyLight::None, false, false, true),
-        (Lighting::SceneEnvironment, point, true, false, true),
-        (Lighting::DefaultEnvironment, head, true, false, true),
+    for (position, color, shadow, render) in [
+        (
+            DVec3::X,
+            [1., 0., 0.],
+            ShadowType::None,
+            LightRender::Default,
+        ),
+        (
+            DVec3::Y,
+            [0., 1., 0.],
+            ShadowType::RayTraced,
+            LightRender::On,
+        ),
+        (
+            DVec3::Z,
+            [0., 0., 1.],
+            ShadowType::RayTraced,
+            LightRender::Off,
+        ),
     ] {
-        assert_eq!(
-            crate::display_shading::advanced_lights(&scene, Some(mode), false, head),
-            (key, casts, extra)
-        );
+        scene
+            .add_light(
+                LightSettings {
+                    color,
+                    shadow,
+                    render,
+                    ..LightSettings::new(LightKind::Point)
+                },
+                operandi_core::Transform {
+                    translation: position,
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+    }
+    let head = glam::Vec3::Z;
+    let direct = lights(&scene, Some(Lighting::Scene), false, head);
+    assert_eq!(direct.len(), 2);
+    assert_eq!(direct[0].rows[2][..3], [3., 0., 0.]);
+    assert_eq!(direct[1].rows[2][..3], [0., 3., 0.]);
+    assert!(!direct[0].casts);
+    assert!(direct[1].casts);
+    for (mode, count, environment) in [
+        (Lighting::DefaultViewport, 3, true),
+        (Lighting::Scene, 2, false),
+        (Lighting::Environment, 0, true),
+        (Lighting::SceneEnvironment, 2, true),
+        (Lighting::DefaultEnvironment, 1, true),
+    ] {
+        assert_eq!(lights(&scene, Some(mode), false, head).len(), count);
         assert_eq!(mode.environment(), environment);
     }
-    assert_eq!(
-        crate::display_shading::advanced_lights(&scene, None, true, head),
-        (point, true, false)
-    );
-    assert_eq!(
-        crate::display_shading::advanced_lights(
+    assert_eq!(lights(&scene, None, true, head), direct);
+    assert!(
+        lights(
             &operandi_core::Scene::default(),
             Some(Lighting::Scene),
             false,
             head
-        ),
-        (KeyLight::None, false, false)
+        )
+        .is_empty()
+    );
+    assert_eq!(
+        lights(&operandi_core::Scene::default(), None, true, head).len(),
+        1
     );
 }
 
@@ -168,7 +201,7 @@ fn advanced_shader_options_reach_independent_uniform_fields() {
         ..Default::default()
     });
     let defaults = look.advanced_uniform();
-    assert_eq!(defaults, [2., 1., 1., 1., 1., 1., 0., 0.]);
+    assert_eq!(defaults, [2., 1., 1., 1., 1., 1., 16., 0.]);
     for (index, edit) in [
         (
             0,
@@ -276,7 +309,7 @@ fn advanced_offscreen_presets_change_the_picture() {
     let before = picture(&mut app, &ctx);
     set(&mut app, "advancedPreset", "Quality");
     let quality = picture(&mut app, &ctx);
-    assert_eq!(app.viewport_gpu.as_ref().unwrap().shadow_bytes(), 80 << 20);
+    assert_eq!(app.viewport_gpu.as_ref().unwrap().shadow_bytes(), 128 << 20);
     set(&mut app, "advancedPreset", "{Simplified Modelling}");
     let simplified = picture(&mut app, &ctx);
     assert_ne!(before, quality);

@@ -1,4 +1,4 @@
-<!-- help-ids: view3d.shadingStyle, view3d.showGnzShadows, operandi.view3d.advancedAmbientOcclusion, operandi.view3d.advancedAnisotropic, operandi.view3d.advancedAoBlurRadius, operandi.view3d.advancedAoIntensity, operandi.view3d.advancedAoRadius, operandi.view3d.advancedBumpMaps, operandi.view3d.advancedDetail, operandi.view3d.advancedDisplay, operandi.view3d.advancedDither, operandi.view3d.advancedEnvironmentReflections, operandi.view3d.advancedLighting, operandi.view3d.advancedNormalMaps, operandi.view3d.advancedPreset, operandi.view3d.advancedShadowFilter, operandi.view3d.advancedShadowResolution, operandi.view3d.advancedTextures ; template: panel ; since: 0.1.0 -->
+<!-- help-ids: view3d.shadingStyle, view3d.showGnzShadows, operandi.view3d.advancedAmbientOcclusion, operandi.view3d.advancedAnisotropic, operandi.view3d.advancedAoBlurRadius, operandi.view3d.advancedAoIntensity, operandi.view3d.advancedAoRadius, operandi.view3d.advancedAreaLightSamples, operandi.view3d.advancedBumpMaps, operandi.view3d.advancedDetail, operandi.view3d.advancedDisplay, operandi.view3d.advancedDither, operandi.view3d.advancedEnvironmentReflections, operandi.view3d.advancedLighting, operandi.view3d.advancedNormalMaps, operandi.view3d.advancedPreset, operandi.view3d.advancedShadowCascades, operandi.view3d.advancedShadowFilter, operandi.view3d.advancedShadowResolution, operandi.view3d.advancedTextures ; template: panel ; since: 0.1.0 -->
 # Advanced viewport shading
 
 Advanced shading shows materials and lighting as you work in a 3D view.
@@ -15,9 +15,11 @@ meshes the same shading. Each viewport keeps its choices in its layout.
 | **Materials** | **Simple** shows base colour with flat shading. **Basic** adds diffuse and specular lighting, environment lighting and shadows. **Full** evaluates the viewport's material layers. The view header has buttons for these same three choices when there is room. |
 | **Use Textures** | Switches material textures on or off in Advanced shading. |
 | **Use Normal Maps**, **Use Bump Maps** | Control each kind of surface detail independently in Basic and Full. |
-| **Lighting Source** | **Default Viewport** combines the built-in light, a scene light and the environment. **Scene** uses a scene light. **Environment** uses the environment. **Scene + Environment** combines those two sources. **Default + Environment** combines the built-in light with the environment. The scene contribution uses the first eligible light. |
+| **Lighting Source** | **Default Viewport** combines the built-in light, the scene lights and the environment. **Scene** uses the scene lights. **Environment** uses the environment. **Scene + Environment** combines those two sources. **Default + Environment** combines the built-in light with the environment. |
+| **Area Light Samples** | Controls how many points the viewport samples across each area or cylinder light. Higher values give smoother highlights and take longer to draw. Material roughness changes the shape of the highlight. |
 | **Roughness-Aware Reflections** | In Basic and Full, rough materials show softer environment reflections and smooth materials show sharper reflections. Off by default. When graphics memory runs low, the viewport returns to its standard reflection blur. |
-| **Show Shadows** | Draws shadows from the direct light in Basic and Full. |
+| **Show Shadows** | Draws shadows from direct lights in Basic and Full. Set a light’s **Shadow Type** to **None** to keep its light without its shadow. |
+| **Shadow Cascades** | Splits directional shadow maps by distance so surfaces near the camera get more detail. **Off** uses one map for each directional light. **x2**, **x3** and **x4** use more graphics memory. |
 | **Shadow Resolution**, **Filter Shadows** | Low, Mid and High use shadow maps up to 1024, 2048 and 4096 pixels square. Higher resolutions use more graphics memory. Filtering smooths the edges. |
 | **Ambient Occlusion** | **Off** by default. Choose **Hybrid** to darken contacts and creases on opaque meshes in Advanced shading. |
 | **AO Radius**, **AO Intensity**, **AO Blur Radius** | Set how far surfaces affect each other, how dark the effect is, and how much the edges soften. |
@@ -26,8 +28,28 @@ meshes the same shading. Each viewport keeps its choices in its layout.
 | **Display Override** | **Without Wireframe** hides mesh wires. **Without Wireframe and Widgets** also hides grids and scene overlays. The view header remains available for changing settings. |
 
 Choose **Quality** from **Presets** for Full materials, filtered High shadows
-and both kinds of surface detail. Choose **Simplified Modelling** for Basic
+with **x2** cascades, and both kinds of surface detail. Choose **Simplified Modelling** for Basic
 materials with shadows, normal maps and bump maps switched off.
+
+## Light and shadow controls
+
+In **Basic** and **Full**, scene lights contribute according to their
+**Render**, light strength, **Color**, **Affect Diffuse** and **Affect Specular**
+properties. Local lights use **Falloff Type**. Spot lights
+also use **Cone Angle** and **Soft Edge** to shape the beam.
+
+When graphics memory runs low, the viewport uses smaller shadow maps or
+skips some shadows. Direct lighting stays active.
+
+### Compare lighting and shadows
+
+Each pair uses the same scene and camera. The shadow pair uses **Low** resolution.
+
+| Scene | Before | Current |
+| --- | --- | --- |
+| Red and blue point lights | ![One light illuminates the spheres and floor](../images/advanced-two-lights-before.png) | ![Both lights colour the spheres and overlap on the floor](../images/advanced-two-lights-after.png) |
+| Area light over smooth and rough metal | ![Round highlights on both spheres](../images/advanced-area-light-before.png) | ![A smaller, shaped highlight on the smooth sphere and a broad highlight on the rough sphere](../images/advanced-area-light-after.png) |
+| Directional light over two boxes | ![One map leaves soft, uneven edges on the near shadow](../images/advanced-near-far-shadows-before.png) | ![Three cascades keep the near shadow sharper and still show the far shadow](../images/advanced-near-far-shadows-after.png) |
 
 ### Compare environment reflections
 

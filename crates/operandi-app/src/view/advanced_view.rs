@@ -21,6 +21,7 @@ choices!(Detail, Simple => "Simple", Basic => "Basic", Full => "Full");
 choices!(Lighting, DefaultViewport => "Default Viewport", Scene => "Scene",
     Environment => "Environment", SceneEnvironment => "Scene + Environment",
     DefaultEnvironment => "Default + Environment");
+choices!(ShadowCascades, Off => "Off", X2 => "x2", X3 => "x3", X4 => "x4");
 choices!(ShadowResolution, Low => "Low", Mid => "Mid", High => "High");
 choices!(Dither, Off => "Off", Ordered => "Ordered");
 choices!(Anisotropic, Off => "Off", GpuMax => "GPU Max");
@@ -60,6 +61,22 @@ impl Lighting {
         self != Self::Scene
     }
 }
+
+impl ShadowCascades {
+    pub fn count(self) -> u32 {
+        match self {
+            Self::Off => 1,
+            Self::X2 => 2,
+            Self::X3 => 3,
+            Self::X4 => 4,
+        }
+    }
+}
+
+/// The quality preset samples 16 points on each finite emitter.
+pub(crate) const AREA_SAMPLES_DEFAULT: u8 = 16;
+/// Provisional upper bound for the per-pixel emitter loop.
+pub(crate) const AREA_SAMPLES_MAX: u8 = 64;
 
 impl ShadowResolution {
     pub fn pixels(self) -> u32 {
@@ -134,6 +151,8 @@ pub(crate) struct Options {
     pub textures: bool,
     pub detail: Detail,
     pub lighting: Option<Lighting>,
+    pub area_light_samples: u8,
+    pub shadow_cascades: ShadowCascades,
     pub shadow_resolution: ShadowResolution,
     pub rough_reflections: bool,
     pub shadow_filter: bool,
@@ -172,6 +191,8 @@ impl Default for Options {
             textures: true,
             detail: Detail::Full,
             lighting: None,
+            area_light_samples: AREA_SAMPLES_DEFAULT,
+            shadow_cascades: ShadowCascades::Off,
             shadow_resolution: ShadowResolution::High,
             rough_reflections: false,
             shadow_filter: true,
@@ -196,6 +217,7 @@ impl Preset {
                 drawing.ambient_intensity = 15;
                 drawing.ambient_color = [255; 3];
                 options.lighting = Some(Lighting::DefaultEnvironment);
+                options.shadow_cascades = ShadowCascades::X2;
             }
             Self::Simplified => {
                 drawing.ambient_intensity = 44;

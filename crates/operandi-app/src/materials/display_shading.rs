@@ -18,9 +18,9 @@
 //! view space (+X right, +Y up, +Z toward the eye) and turn with the view,
 //! in perspective and in every orthographic view alike, so orbiting round
 //! a model doesn't change what you see. Shaded, Texture, Default, Vertex
-//! Map and Advanced are lit by one key light straight above the line of
-//! sight, 45° up (`HEADLIGHT`), never by the scene's lights unless the
-//! view's Show Scene Lighting is on (Advanced only). A lit style colours a
+//! Map use a key light straight above the line of sight, 45° up
+//! (`HEADLIGHT`). Advanced can combine that light, scene lights and the
+//! environment according to its Lighting Source. A lit style colours a
 //! surface `c × (ambient + diffuse × max(0, N·L))`, so the side away from
 //! the light is flat ambient. Gooch and Cel have their own view-space
 //! lights; Matcap (formerly Reflection) is looked up by the view-space normal.
@@ -186,7 +186,7 @@ struct Look {
   // A slim fill corner's vertex-map colour (gpu.rs Look, fill_slim.rs).
   plain_map: vec4<f32>,
   // Advanced: (material detail, textures, normal maps, bump maps) and
-  // (ordered dither, shadow filter, extra built-in light, unused).
+  // (ordered dither, shadow filter, area light samples, opacity).
   advanced: vec4<f32>, advanced_effects: vec4<f32>,
 };
 @group(1) @binding(0) var<uniform> look: Look;
@@ -245,15 +245,15 @@ fn op_decode(c: vec3<f32>) -> vec3<f32> {
 }
 // Basic uses a Lambert term and a Blinn-Phong highlight. The material's
 // roughness broadens the highlight, and the same fields drive its IBL.
-fn basic_direct(base: vec3<f32>, s: OpSurface, n: vec3<f32>, v: vec3<f32>, key: vec3<f32>) -> vec3<f32> {
+fn basic_direct(base: vec3<f32>, s: OpSurface, n: vec3<f32>, v: vec3<f32>, key: vec3<f32>, weights: vec2<f32>) -> vec3<f32> {
   let nl = max(dot(n, key), 0.0);
   let half_vector = normalize(v + key + n * 0.0001);
   let gloss = mix(96.0, 4.0, clamp(s.roughness, 0.0, 1.0));
   let tint = mix(s.tint * op_f0_from_ior(s.ior) * s.level, base, clamp(s.metallic, 0.0, 1.0));
-  return (base * (1.0 - s.metallic) + tint * pow(max(dot(n, half_vector), 0.0), gloss)) * nl;
+  return (base * (1.0 - s.metallic) * weights.x + tint * pow(max(dot(n, half_vector), 0.0), gloss) * weights.y) * nl;
 }
 
-fn advanced_shade(c: vec3<f32>, n: vec3<f32>, to_eye: vec3<f32>, head: vec3<f32>, key: vec3<f32>, lit: f32, s: OpSurface) -> vec3<f32> {
+fn advanced_shade(c: vec3<f32>, n: vec3<f32>, to_eye: vec3<f32>, head: vec3<f32>, p: vec3<f32>, shadows: bool, s: OpSurface) -> vec3<f32> {
   if (look.advanced.x < 0.5) {
     return c * (0.72 + 0.28 * max(dot(n, head), 0.0));
   }
@@ -264,36 +264,27 @@ fn advanced_shade(c: vec3<f32>, n: vec3<f32>, to_eye: vec3<f32>, head: vec3<f32>
     ambient = env_irradiance(n);
     reflected = env_reflected(reflect(-to_eye, n), s.roughness);
   }
-  let has_key = length(key) > 0.5;
-  let primary = select(head, key, has_key);
-  let strength = select(0.0, {advanced_key}, has_key);
-  let add_head = look.advanced_effects.z > 0.5;
   let base = op_decode(c) * s.base_scale;
+  var lobes: OpLobes;
+  var light = vec3<f32>(0.0);
   if (look.advanced.x < 1.5) {
-    var light = base * (1.0 - s.metallic) * ambient;
+    light += base * (1.0 - s.metallic) * ambient;
     light += reflected * mix(s.tint * op_f0_from_ior(s.ior) * s.level, base, clamp(s.metallic, 0.0, 1.0));
-    light += basic_direct(base, s, n, to_eye, primary) * strength * lit;
-    if (add_head) { light += basic_direct(base, s, n, to_eye, head) * {advanced_key}; }
-    return op_encode(max(light, vec3<f32>(0.0)));
+  } else {
+    lobes = op_prepare_lobes(base, s, n, to_eye);
+    light += op_principled_indirect(lobes, ambient, reflected);
   }
-  var light = op_principled_lit(base, s, n, to_eye, primary, lit, ambient, reflected, strength);
-  if (add_head) {
-    var direct_surface = s;
-    direct_surface.emission = vec3<f32>(0.0);
-    light += op_principled_lit(base, direct_surface, n, to_eye, head, 1.0, vec3<f32>(0.0), vec3<f32>(0.0), {advanced_key});
-  }
+  light += viewport_direct_lights(base, s, lobes, n, to_eye, p, shadows);
   return op_encode(max(light, vec3<f32>(0.0)));
 }
 // The plain fill's surface.
-fn shade(style: i32, c: vec3<f32>, map: vec3<f32>, n: vec3<f32>, to_eye: vec3<f32>, key: vec3<f32>, lit: f32) -> vec3<f32> {
-  return shade_s(style, c, map, n, to_eye, key, lit, op_default_surface());
+fn shade(style: i32, c: vec3<f32>, map: vec3<f32>, n: vec3<f32>, to_eye: vec3<f32>, p: vec3<f32>, shadows: bool) -> vec3<f32> {
+  return shade_s(style, c, map, n, to_eye, p, shadows, op_default_surface());
 }
 // n and to_eye are unit world vectors with dot(n, to_eye) >= 0; to_eye is
-// the real direction to the eye at this pixel. Advanced (9) is lit by
-// `key` (the view light, or the scene's with Show Scene Lighting) and its
-// direct light scaled by `lit` (1 = unshadowed), and draws `s`, the
-// surface's principled values (blender_principled.rs).
-fn shade_s(style: i32, c: vec3<f32>, map: vec3<f32>, n: vec3<f32>, to_eye: vec3<f32>, key: vec3<f32>, lit: f32, s: OpSurface) -> vec3<f32> {
+// the real direction to the eye at this pixel. Advanced (9) shades
+// the surface's material at world position p.
+fn shade_s(style: i32, c: vec3<f32>, map: vec3<f32>, n: vec3<f32>, to_eye: vec3<f32>, p: vec3<f32>, shadows: bool, s: OpSurface) -> vec3<f32> {
   let head = view_to_world(vec3<f32>({head}));
   let l = max(dot(n, head), 0.0);
   // Shaded (and Wireframe's unused fill).
@@ -308,7 +299,7 @@ fn shade_s(style: i32, c: vec3<f32>, map: vec3<f32>, n: vec3<f32>, to_eye: vec3<
   } else if (style == 8) {
     rgb = c * ({default_a} + {default_d} * l);
   } else if (style == 9) {
-    rgb = advanced_shade(c, n, to_eye, head, key, lit, s);
+    rgb = advanced_shade(c, n, to_eye, head, p, shadows, s);
   } else if (style == 4) {
     // Gooch: cool to warm by |N·L|, the light fixed to the view.
     let t = abs(dot(n, view_to_world(vec3<f32>({gooch_l}))));
@@ -333,11 +324,11 @@ fn shade_s(style: i32, c: vec3<f32>, map: vec3<f32>, n: vec3<f32>, to_eye: vec3<
 // style made that grey, so the style's light, bands and tones still show
 // through. In the lit styles this is exactly the highlight lit as a
 // surface colour. Vertex Map keeps its own tint of the map.
-fn shade_marked(style: i32, c: vec3<f32>, map: vec3<f32>, n: vec3<f32>, to_eye: vec3<f32>, key: vec3<f32>, lit: f32, marked: bool, s: OpSurface) -> vec3<f32> {
-  if (!marked || style == 3) { return shade_s(style, c, map, n, to_eye, key, lit, s); }
+fn shade_marked(style: i32, c: vec3<f32>, map: vec3<f32>, n: vec3<f32>, to_eye: vec3<f32>, p: vec3<f32>, shadows: bool, marked: bool, s: OpSurface) -> vec3<f32> {
+  if (!marked || style == 3) { return shade_s(style, c, map, n, to_eye, p, shadows, s); }
   let grey = vec3<f32>({grey});
   let luma = vec3<f32>(0.2126, 0.7152, 0.0722);
-  var k = dot(shade(style, grey, map, n, to_eye, key, lit), luma) / dot(grey, luma);
+  var k = dot(shade(style, grey, map, n, to_eye, p, shadows), luma) / dot(grey, luma);
   // Gooch, Cel and Reflection: their darkest tones would bury the
   // highlight, so its brightness only follows them part way.
   if (style == 4 || style == 5 || style == 6) { k = {floor} + (1.0 - {floor}) * k; }
@@ -372,7 +363,6 @@ pub fn wgsl() -> String {
         ("{texture_d}", lit(TEXTURE.1)),
         ("{default_a}", lit(DEFAULT.0)),
         ("{default_d}", lit(DEFAULT.1)),
-        ("{advanced_key}", lit(advanced_key())),
         ("{gooch_l}", lit3(GOOCH_LIGHT)),
         ("{cel_l}", lit3(CEL_LIGHT)),
         ("{cel_outline_below}", lit(CEL_OUTLINE_BELOW)),
@@ -395,82 +385,6 @@ pub fn wgsl() -> String {
 /// with no such light) `view`, the view's own light (which casts). The
 /// bool: whether it casts shadows (a light whose Shadow Type is None
 /// doesn't). Only one light for now (tier A1).
-pub fn key_light(
-    scene: &operandi_core::Scene,
-    scene_lighting: bool,
-    view: crate::gpu::KeyLight,
-) -> (crate::gpu::KeyLight, bool) {
-    if scene_lighting && let Some(key) = scene_key_light(scene) {
-        return key;
-    }
-    (view, true)
-}
-
-fn scene_key_light(scene: &operandi_core::Scene) -> Option<(crate::gpu::KeyLight, bool)> {
-    use crate::gpu::KeyLight;
-    use operandi_core::camera_light::{LightKind, ShadowType};
-    for item in &scene.items {
-        let Some(light) = &item.light else { continue };
-        // LP-10: Render No never lights, Yes always, Default with the eye.
-        // A portal makes no light (LP-PO).
-        if !light.renders(scene.shows(item)) || !light.kind.emits() {
-            continue;
-        }
-        let Ok(world) = scene.world_matrix(item.id) else {
-            continue;
-        };
-        let key = match light.kind {
-            // Lights shine down their local -Z: toward the light is +Z.
-            LightKind::Directional | LightKind::Area => {
-                let d = world.transform_vector3(glam::DVec3::Z).normalize_or_zero();
-                if d == glam::DVec3::ZERO {
-                    continue;
-                }
-                KeyLight::Toward(d.as_vec3().to_array())
-            }
-            LightKind::Portal | LightKind::Dome => continue,
-            LightKind::Point
-            | LightKind::Spot
-            | LightKind::Cylinder
-            | LightKind::Mesh
-            | LightKind::Photometric => KeyLight::At(
-                world
-                    .transform_point3(glam::DVec3::ZERO)
-                    .as_vec3()
-                    .to_array(),
-            ),
-        };
-        return Some((key, light.shadow != ShadowType::None));
-    }
-    None
-}
-
-/// Primary key, shadow eligibility, and whether to add the built-in headlight.
-pub(crate) fn advanced_lights(
-    scene: &operandi_core::Scene,
-    source: Option<crate::view::advanced_view::Lighting>,
-    legacy_scene: bool,
-    view: crate::gpu::KeyLight,
-) -> (crate::gpu::KeyLight, bool, bool) {
-    use crate::gpu::KeyLight;
-    use crate::view::advanced_view::Lighting;
-    match source {
-        None => {
-            let (key, casts) = key_light(scene, legacy_scene, view);
-            (key, casts, false)
-        }
-        Some(Lighting::DefaultEnvironment) => (view, true, false),
-        Some(Lighting::Environment) => (KeyLight::None, false, false),
-        Some(Lighting::Scene | Lighting::SceneEnvironment) => {
-            let (key, casts) = scene_key_light(scene).unwrap_or((KeyLight::None, false));
-            (key, casts, false)
-        }
-        Some(Lighting::DefaultViewport) => {
-            scene_key_light(scene).map_or((view, true, false), |(key, casts)| (key, casts, true))
-        }
-    }
-}
-
 /// The colour `style` gives a surface of base colour `c` (0–1) with vertex
 /// map colour `map`, unit world normal `n`, unit direction to the eye
 /// `to_eye` (the real one at that point) and the camera's axes `view`.

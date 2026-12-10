@@ -15,6 +15,10 @@ watching.
   The fill draw selects that row through its first instance, so changing
   the colour keeps the geometry generation and vertex layout.
 - `gpu.rs`: the viewport's offscreen resources and render passes.
+- `viewport_lighting.rs` and `viewport_lighting.wgsl`: the Advanced view's
+  direct-light table and shading. `viewport_shadows.rs` fits the directional
+  splits and local-light projections drawn by `gpu/advanced_shadows.rs`.
+  The card watch budgets the shared depth array before planning mesh stand-ins.
 - `subd_gpu.rs`: subdivision drawn as patches
   ([SUBD_GPU_DESIGN.md](../../../../docs/SUBD_GPU_DESIGN.md)).
 - `material_gpu.rs`: image layers per pixel, from the shader tree's WGSL.
