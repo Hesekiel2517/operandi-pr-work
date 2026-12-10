@@ -517,12 +517,19 @@ fn the_wgsl_carries_the_numbers() {
         ("shaded", SHADED.1),
         ("texture", TEXTURE.1),
         ("default", DEFAULT.0),
-        ("advanced", advanced_key()),
         ("solid", SOLID),
         ("cel spot", CEL_SPOT_ABOVE),
     ] {
         assert!(w.contains(&format!("{v:?}")), "{name} {v}");
     }
+    // Advanced now uploads its built-in light alongside the scene lights.
+    let lights = crate::graphics::viewport_lighting::lights(
+        &operandi_core::Scene::default(),
+        None,
+        false,
+        Vec3::Z,
+    );
+    assert_eq!(lights[0].rows[2][..3], [advanced_key(); 3]);
     let body = w
         .split("struct Look {")
         .nth(1)
