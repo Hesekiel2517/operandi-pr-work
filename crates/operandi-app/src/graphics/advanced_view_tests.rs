@@ -7,11 +7,13 @@ use crate::view_display::Style;
 use crate::*;
 
 mod lighting;
+mod progressive_dof;
 mod transparency;
 
 const OPTIONS: &[(&str, &str)] = &[
     ("advancedNormalMaps", "false"),
     ("advancedProgressiveAa", "16"),
+    ("advancedProgressiveDof", "true"),
     ("advancedBumpMaps", "false"),
     ("advancedTextures", "false"),
     ("advancedEnvironmentReflections", "true"),
@@ -48,6 +50,7 @@ fn advanced_options_roundtrip_the_layout_and_keep_older_views() {
     assert_eq!(app.editor.history.undo.len(), history);
     let expected = Options {
         progressive_aa: 16,
+        progressive_dof: true,
         normal_maps: false,
         bump_maps: false,
         textures: false,

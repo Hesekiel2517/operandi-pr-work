@@ -184,18 +184,35 @@ impl WorldFrame<'_> {
         }
     }
 
-    fn progressive_aa(&self) -> Option<(u8, Context)> {
+    fn progressive_sampling(&self) -> Option<crate::gpu::ProgressiveSampling> {
         use crate::view::advanced_view::{self, PROGRESSIVE_AA_OFF};
 
         let settings = &self.display.settings;
-        let frames = settings.drawing.advanced.progressive_aa;
-        (frames > PROGRESSIVE_AA_OFF
-            && advanced_view::visible(settings)
-            && self.navigation.is_none()
-            && self.editor.anim.playing.is_none()
-            && !self.anim_ui.time_moved
-            && !self.ctx.input(|input| input.pointer.any_down()))
-        .then(|| (frames, self.ctx.clone()))
+        if !advanced_view::visible(settings)
+            || self.navigation.is_some()
+            || self.camera.settling.is_some()
+            || self.editor.anim.playing.is_some()
+            || self.anim_ui.time_moved
+            || self.ctx.input(|input| input.pointer.any_down())
+        {
+            return None;
+        }
+        let advanced = settings.drawing.advanced;
+        let aperture = if advanced.progressive_dof && self.camera.through {
+            crate::camera_light_ui::viewport_camera_item(&self.editor.scene, self.camera)
+                .and_then(|id| crate::gpu::Aperture::from_scene(self.display_scene, id))
+        } else {
+            None
+        };
+        let subpixel = advanced.progressive_aa > PROGRESSIVE_AA_OFF;
+        (subpixel || aperture.is_some()).then(|| crate::gpu::ProgressiveSampling {
+            frames: advanced
+                .progressive_aa
+                .max(aperture.map_or(0, |_| crate::gpu::DOF_FRAMES)),
+            subpixel,
+            aperture,
+            ctx: self.ctx.clone(),
+        })
     }
 
     /// The frame before any item is in it: the camera, the two looks, the
@@ -252,7 +269,7 @@ impl WorldFrame<'_> {
                 camera[22] = crate::gpu_scene::plain_wire_width(wide_wire, ctx.pixels_per_point());
                 camera
             },
-            progressive_aa: self.progressive_aa(),
+            progressive: self.progressive_sampling(),
             looks,
             items: Vec::new(),
             overlay: Default::default(),

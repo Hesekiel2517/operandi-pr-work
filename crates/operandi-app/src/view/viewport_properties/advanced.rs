@@ -29,6 +29,7 @@ const FILTER: &str = "advanced_shadow_filter";
 const LIGHTING: &str = "advanced_lighting";
 const NORMAL: &str = "advanced_normal";
 const PROGRESSIVE_AA: &str = "advanced_progressive_aa";
+const PROGRESSIVE_DOF: &str = "advanced_progressive_dof";
 const REFLECTIONS: &str = "advanced_rough_reflections";
 const RESOLUTION: &str = "advanced_shadow_resolution";
 const SCREEN_REFLECTIONS: &str = "advanced_screen_reflections";
@@ -61,6 +62,7 @@ pub(super) const COMMANDS: &[(&str, &str)] = &[
     ("operandi.view3d.advancedLighting", LIGHTING),
     ("operandi.view3d.advancedNormalMaps", NORMAL),
     ("operandi.view3d.advancedProgressiveAa", PROGRESSIVE_AA),
+    ("operandi.view3d.advancedProgressiveDof", PROGRESSIVE_DOF),
     (
         "operandi.view3d.advancedScreenSpaceReflections",
         SCREEN_REFLECTIONS,
@@ -126,6 +128,7 @@ pub(super) fn apply(drawing: &mut view_display::Drawing, values: &Values, k: &st
                 .clamp(f64::from(PROGRESSIVE_AA_OFF), f64::from(PROGRESSIVE_AA_MAX))
                 as u8;
         }
+        PROGRESSIVE_DOF => opt.progressive_dof = values.bool(k),
         REFLECTIONS => opt.rough_reflections = values.bool(k),
         SCREEN_REFLECTIONS => opt.screen_reflections = ScreenReflections::CHOICES[choice].0,
         NORMAL => opt.normal_maps = values.bool(k),
@@ -179,6 +182,7 @@ pub(super) fn values(v: &mut Values, drawing: &view_display::Drawing) {
         (BUMP, o.bump_maps),
         (FILTER, o.shadow_filter),
         (NORMAL, o.normal_maps),
+        (PROGRESSIVE_DOF, o.progressive_dof),
         (REFLECTIONS, o.rough_reflections),
         (TEXTURES, o.textures),
     ] {
@@ -325,6 +329,13 @@ pub(super) fn extend_tabs(tabs: &mut [panel::Tab], show: bool) {
         .range(f64::from(PROGRESSIVE_AA_OFF), f64::from(PROGRESSIVE_AA_MAX))
         .tip("Refine edges while the view is still. Set to 1 to turn off")
         .not_channel(),
+    );
+    // UIC-115/125. This opt-in is saved with the view and can be set before
+    // looking through a camera.
+    rows.push(
+        Row::check(PROGRESSIVE_DOF, "Progressive Depth of Field", o.progressive_dof)
+            .tip("Refine focus blur while looking through a perspective camera with Depth of Field enabled")
+            .not_channel(),
     );
     rows.extend(transparency::rows(o.transparency));
     rows.extend(curvature_rows(o));

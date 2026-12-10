@@ -239,7 +239,7 @@ impl Key {
     fn world(&mut self, world: &WorldDraw) -> Option<()> {
         let WorldDraw {
             camera,
-            progressive_aa: _, // Per-view sample budget is in looks, scheduling is separate.
+            progressive,
             looks,
             items,
             overlay,
@@ -268,6 +268,15 @@ impl Key {
             return None;
         }
         self.floats(camera);
+        self.flag(progressive.is_some());
+        if let Some(sampling) = progressive {
+            self.count(sampling.frames as usize);
+            self.flag(sampling.subpixel);
+            self.flag(sampling.aperture.is_some());
+            if let Some(aperture) = sampling.aperture {
+                self.floats(&aperture.key());
+            }
+        }
         for look in looks {
             let _: &Look = look;
             self.shown(look);
@@ -349,7 +358,7 @@ mod tests {
     fn world() -> WorldDraw {
         let look = Look::of(crate::view_display::Group::default());
         WorldDraw {
-            progressive_aa: None,
+            progressive: None,
             camera: [0.5; 24],
             looks: [look, look],
             items: vec![(

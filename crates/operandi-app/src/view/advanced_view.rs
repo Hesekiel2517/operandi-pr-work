@@ -196,6 +196,8 @@ pub(crate) struct Options {
     pub transparency: Transparency,
     #[serde(skip_serializing_if = "progressive_aa_off")]
     pub progressive_aa: u8,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub progressive_dof: bool,
     pub normal_maps: bool,
     pub bump_maps: bool,
     pub textures: bool,
@@ -254,6 +256,7 @@ impl Default for Options {
             occlusion: Occlusion::default(),
             transparency: Transparency::default(),
             progressive_aa: PROGRESSIVE_AA_OFF,
+            progressive_dof: false,
             normal_maps: true,
             bump_maps: true,
             textures: true,

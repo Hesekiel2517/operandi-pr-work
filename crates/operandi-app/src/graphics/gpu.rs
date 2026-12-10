@@ -7,6 +7,7 @@ mod advanced_shadows;
 mod budget_probe;
 mod depth_peel;
 mod progressive_aa;
+pub(crate) use progressive_aa::{Aperture, DOF_FRAMES, ProgressiveSampling};
 mod render_device;
 mod render_stills;
 mod screen_reflections;
@@ -401,7 +402,7 @@ pub type WorldDots = (
 );
 pub struct WorldDraw {
     pub camera: [f32; 24],
-    pub(crate) progressive_aa: Option<(u8, eframe::egui::Context)>,
+    pub(crate) progressive: Option<ProgressiveSampling>,
     /// The active and inactive groups' looks.
     pub looks: [Look; 2],
     pub items: Vec<WorldItem>,
@@ -2544,7 +2545,7 @@ impl ViewportGpu {
             storm: picture.is_some(),
         });
         self.prepare_peel(view, size, opaque_world);
-        let aa = opaque_world.and_then(|world| world.progressive_aa.as_ref());
+        let aa = opaque_world.and_then(|world| world.progressive.as_ref());
         let sample = self.prepare_progressive_aa(view, size, key, aa);
         if sample == 0
             && let Some(held) = self.held_picture(view, size, key)
@@ -2882,7 +2883,9 @@ impl ViewportGpu {
         }
         self.sync_resident(world);
         let mut camera = world.camera;
-        progressive_aa::jitter(&mut camera, size, sample);
+        if let Some(settings) = &world.progressive {
+            settings.apply(&mut camera, size, sample);
+        }
         let bytes: Vec<u8> = camera.iter().flat_map(|f| f.to_le_bytes()).collect();
         if !self.cameras.contains_key(&view) {
             let buffer = self.state.device.create_buffer(&wgpu::BufferDescriptor {

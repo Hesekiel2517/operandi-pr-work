@@ -1065,6 +1065,24 @@ pub(crate) fn view_camera(scene: &operandi_core::Scene) -> Option<u64> {
         .max()
 }
 
+/// Resolve the view's camera choice against the editor's scene.
+pub(crate) fn viewport_camera_item(scene: &operandi_core::Scene, camera: &Camera) -> Option<u64> {
+    if camera.through_render
+        && let Some(id) = scene.render_camera()
+    {
+        return Some(id);
+    }
+    camera
+        .through_item
+        .filter(|id| {
+            scene
+                .items
+                .iter()
+                .any(|i| i.id == *id && i.camera.is_some())
+        })
+        .or_else(|| view_camera(scene))
+}
+
 /// The selected camera, if the primary selected item is one.
 pub(crate) fn selected_camera(scene: &operandi_core::Scene) -> Option<u64> {
     scene
@@ -1114,21 +1132,7 @@ impl Operandi {
     /// for it (Camera Item, the view menu, or a script's `view_set`), else
     /// the selected or newest camera.
     pub(crate) fn through_camera(&self) -> Option<u64> {
-        let scene = &self.editor.scene;
-        if self.camera.through_render
-            && let Some(id) = scene.render_camera()
-        {
-            return Some(id);
-        }
-        self.camera
-            .through_item
-            .filter(|id| {
-                scene
-                    .items
-                    .iter()
-                    .any(|i| i.id == *id && i.camera.is_some())
-            })
-            .or_else(|| view_camera(scene))
+        viewport_camera_item(&self.editor.scene, &self.camera)
     }
 
     /// What the view header and view menu call this view: the camera's
