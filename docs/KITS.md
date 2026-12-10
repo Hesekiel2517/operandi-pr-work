@@ -341,7 +341,11 @@ flags (`render`: camera, shadows, reflection, refraction).
 Geometry (points, polygons, tag per polygon, UVs and normals per polygon
 corner, subdivision at its render level) comes only for the meshes named,
 so a bridge polling with `operandi.every` asks again only when a
-`revision` changed. `time:<seconds>` (Python `time=`) reads the scene
+`revision` changed. `transforms:true` (Python `transforms=True`) answers
+only where things are, without evaluating materials, geometry or the
+environment: the camera, the lights and each mesh's id, visible and world
+matrix, cheap enough for a bridge that sends moves on every tick.
+`time:<seconds>` (Python `time=`) reads the scene
 at another moment, posed and evaluated, without moving the document's
 time; the answer's `time` gives current, fps, start and end. `lxo:true`
 (Python `lxo=True`) adds `lxo`: the records an LXO import kept because
