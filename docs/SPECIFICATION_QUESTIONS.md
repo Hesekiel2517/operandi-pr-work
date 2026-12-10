@@ -1,5 +1,11 @@
 # Specification questions and deferred combinations
 
+- **Advanced viewport §§1–2, light sampling and variants.** With an HDR image and one area light, change Environment Sampling and Area Light Samples. What do they change, and what sample counts are offered? Operandi keeps its existing environment sampling and provisionally allows 1–64 samples per area or cylinder light. Confirm dome, physical sun, mesh and photometric behaviour with one light at a time. Mesh and photometric lights provisionally keep a punctual approximation.
+- **Advanced viewport §3, per-light shadows and softness.** With two visible light items, change each light’s Shadow Type independently, then increase the point radius or area dimensions. Which viewport shadows change? Operandi provisionally uses Shadow Type to enable the map and filters its edges. Area and cylinder shadows use the emitter centre. Light size affects lighting, with penumbra behaviour still open.
+- **Advanced viewport §5, screen-space reflection coverage.** In an Advanced view with opaque objects above a mirror floor, orbit until an object crosses the viewport edge and switch between Fast and Blurry. What hit range, edge fade and roughness response are expected, and can transparent objects reflect or appear in reflections? Provisional: trace the visible opaque mesh depth over a bounded screen distance, fade near the edge, soften accepted hits by material roughness, and keep the existing environment response on misses.
+- **Advanced viewport §5, depth peeling.** In a fresh Advanced view, switch from Fast to Correct and then select Shallow. Which depth mode and layer count are preselected? With more than that many visible surfaces, what happens to deeper layers? Does the Simplified Modelling preset display Correct transparency in Basic materials, or does it store that setting for Full materials? Provisional defaults are Full and four Shallow layers. Shallow displays the nearest layers over the opaque picture. Operandi applies material transparency in Full materials.
+- **Advanced viewport §5, transparency combinations.** Intersect two tinted meshes, then apply Ghost or X-ray to just one. How do material transparency, culling, front/back colours, wires and overlay mode combine? How do index of refraction and coincident surfaces affect Correct? Operandi currently keeps Ghost and X-ray on the existing group-override path. Correct sorts resident material glass with straight-through transmission. Equal stored depths share one layer. Other geometry paths such as instanced copies and GPU subdivision patches keep their existing material handling.
+
 - **Advanced viewport §4, AO defaults.** In a fresh Advanced viewport, switch Ambient Occlusion from Off to Hybrid. What values and units do Radius, Intensity and Blur Radius show before any edits? Provisional values are 0.35 m, 65% and 3 px.
 
 - **#884, Mesh Stack geometric selection space.** Open an older scene with a transformed host and a geometric selection row. The previous evaluator measured local points. **World (Legacy)** provisionally keeps those picks, while explicit **World** measures transformed points. Should older rows instead be labeled **Model**?
@@ -11294,6 +11300,28 @@ The menu provisionally runs Flip U, Rotate Polygons and Mirror about U = 0.5.
   retains today's ambient default and uses Default Viewport lighting. Group
   flattening, shadow cascades, configurable AA, transparency depth, SSR,
   OCIO, curvature and SSAO are outside this batch.
+
+### Progressive AA and presets (spec §§7, 11)
+
+- **§7.** In an Advanced view, set Progressive AA Frames to 16, orbit, and
+  stop. The view shows the standard raster picture during movement and
+  refines the mesh rasterization after a stable frame. One frame is off.
+  The saved count allows 1–255. What range does the reference
+  accept?
+- **§7.** Operandi chooses 4× MSAA for the shared viewport pipelines when
+  both color and depth support it, otherwise 1×. This includes movement.
+  Mesh wire strokes are shader-expanded triangles with constant fragment
+  color and coverage from rasterization. There is no independent Off,
+  System, or Full line AA switch or per-view FSAA setting. Quality keeps
+  that existing raster behavior.
+- **§11.** Apply each topology preset to an Advanced view with both mesh
+  groups visible. The verified Ghost, Overlay, and lit settings apply to
+  the active group. Which other values differ between the two presets, and
+  what does each set on inactive meshes?
+- **§11.** Simplified Modelling sets 16 progressive frames. The viewport-wide
+  curvature and Correct transparency depth 1 settings belong to their
+  respective stages. Group flattening, shadow cascades and a viewport
+  color-space selector have no matching Advanced controls here.
 
 ## Inactive Meshes pie (Ctrl+6, 2026-12-09, provisional)
 

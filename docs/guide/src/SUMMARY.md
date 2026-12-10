@@ -19,6 +19,7 @@
     - [The Input Map](interface/input-map.md)
     - [Pie menus](interface/pie-menus.md)
     - [Advanced viewport shading](interface/viewport-shading.md)
+    - [Advanced viewport transparency](interface/viewport-transparency.md)
     - [Viewport zones](interface/windows-pie.md)
     - [Menus](menus/index.md)
         - [File menu](menus/file.md)

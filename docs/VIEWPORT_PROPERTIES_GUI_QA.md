@@ -109,3 +109,14 @@ the left view to Top.
 3. Apply **Quality** and **Simplified Modelling** from **Presets**. Check the
    relief maps, shadows and materials, then quit and reopen the layout.
    The settings of each view should return independently.
+
+## Advanced progressive AA
+
+- [ ] In an Advanced view, set **Progressive AA Frames** to 16. Orbit, stop,
+      and wait for diagonal mesh edges to refine. Resize the view and move a
+      mesh. Check that the picture resets and refines again each time.
+- [ ] Split the view. Set **Quality** on one side and **Simplified Modelling**
+      on the other. Check the frame count is 1 and 16 respectively. Reopen
+      the layout and check both counts.
+- [ ] Apply both topology presets to active meshes over other geometry.
+      Check **Ghost** and **Overlay** are on and **Flat Shaded** is off.

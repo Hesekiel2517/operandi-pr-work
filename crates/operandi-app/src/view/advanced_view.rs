@@ -21,6 +21,8 @@ choices!(Detail, Simple => "Simple", Basic => "Basic", Full => "Full");
 choices!(Lighting, DefaultViewport => "Default Viewport", Scene => "Scene",
     Environment => "Environment", SceneEnvironment => "Scene + Environment",
     DefaultEnvironment => "Default + Environment");
+choices!(ShadowCascades, Off => "Off", X2 => "x2", X3 => "x3", X4 => "x4");
+choices!(ScreenReflections, Off => "Off", Fast => "Fast", Blurry => "Blurry");
 choices!(ShadowResolution, Low => "Low", Mid => "Mid", High => "High");
 choices!(Dither, Off => "Off", Ordered => "Ordered");
 choices!(Anisotropic, Off => "Off", GpuMax => "GPU Max");
@@ -34,10 +36,47 @@ choices!(CurvatureMode, Fast => "Fast", Geometric => "Screen-Space Geometric",
 pub(crate) const DEFAULT_CURVATURE_INTENSITY: u8 = 50;
 pub(crate) const MAX_CURVATURE_INTENSITY: u8 = 100;
 
+choices!(TransparencyMode, Off => "Off", Fast => "Fast", Correct => "Correct");
+choices!(PeelDepth, Shallow => "Shallow", Full => "Full");
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub(crate) struct Transparency {
+    pub mode: TransparencyMode,
+    pub depth: PeelDepth,
+    pub layers: u16,
+    pub cull: bool,
+}
+
+impl Transparency {
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+impl Default for Transparency {
+    fn default() -> Self {
+        Self {
+            mode: TransparencyMode::Fast,
+            depth: PeelDepth::Full,
+            layers: 4,
+            cull: false,
+        }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Preset {
     Quality,
     Simplified,
+    Topology,
+    TopologyIntersection,
+}
+
+impl ScreenReflections {
+    fn is_off(&self) -> bool {
+        *self == Self::Off
+    }
 }
 
 impl Detail {
@@ -68,6 +107,22 @@ impl Lighting {
         self != Self::Scene
     }
 }
+
+impl ShadowCascades {
+    pub fn count(self) -> u32 {
+        match self {
+            Self::Off => 1,
+            Self::X2 => 2,
+            Self::X3 => 3,
+            Self::X4 => 4,
+        }
+    }
+}
+
+/// The quality preset samples 16 points on each finite emitter.
+pub(crate) const AREA_SAMPLES_DEFAULT: u8 = 16;
+/// Provisional upper bound for the per-pixel emitter loop.
+pub(crate) const AREA_SAMPLES_MAX: u8 = 64;
 
 impl ShadowResolution {
     pub fn pixels(self) -> u32 {
@@ -137,13 +192,21 @@ impl Default for Occlusion {
 pub(crate) struct Options {
     #[serde(skip_serializing_if = "Occlusion::is_default")]
     pub occlusion: Occlusion,
+    #[serde(skip_serializing_if = "Transparency::is_default")]
+    pub transparency: Transparency,
+    #[serde(skip_serializing_if = "progressive_aa_off")]
+    pub progressive_aa: u8,
     pub normal_maps: bool,
     pub bump_maps: bool,
     pub textures: bool,
     pub detail: Detail,
     pub lighting: Option<Lighting>,
+    pub area_light_samples: u8,
+    pub shadow_cascades: ShadowCascades,
     pub shadow_resolution: ShadowResolution,
     pub rough_reflections: bool,
+    #[serde(skip_serializing_if = "ScreenReflections::is_off")]
+    pub screen_reflections: ScreenReflections,
     pub shadow_filter: bool,
     pub dither: Dither,
     pub anisotropic: Anisotropic,
@@ -174,17 +237,33 @@ pub(crate) mod saved {
     }
 }
 
+// One frame preserves the legacy drawing path.
+pub(crate) const PROGRESSIVE_AA_OFF: u8 = 1;
+// §7 verifies a 16-frame preset. Use the saved count's range until the
+// reference's upper limit is known.
+pub(crate) const PROGRESSIVE_AA_MAX: u8 = u8::MAX;
+const MODELLING_AA_FRAMES: u8 = 16;
+
+fn progressive_aa_off(frames: &u8) -> bool {
+    *frames == PROGRESSIVE_AA_OFF
+}
+
 impl Default for Options {
     fn default() -> Self {
         Self {
             occlusion: Occlusion::default(),
+            transparency: Transparency::default(),
+            progressive_aa: PROGRESSIVE_AA_OFF,
             normal_maps: true,
             bump_maps: true,
             textures: true,
             detail: Detail::Full,
             lighting: None,
+            area_light_samples: AREA_SAMPLES_DEFAULT,
+            shadow_cascades: ShadowCascades::Off,
             shadow_resolution: ShadowResolution::High,
             rough_reflections: false,
+            screen_reflections: ScreenReflections::Off,
             shadow_filter: true,
             dither: Dither::Ordered,
             anisotropic: Anisotropic::Off,
@@ -227,9 +306,23 @@ impl Preset {
     pub const CHOICES: &'static [(Self, &'static str)] = &[
         (Self::Quality, "Quality"),
         (Self::Simplified, "Simplified Modelling"),
+        (Self::Topology, "Topology (AVP)"),
+        (Self::TopologyIntersection, "Topology Intersection (AVP)"),
     ];
 
-    pub fn apply(self, drawing: &mut Drawing) {
+    pub fn apply(self, settings: &mut Settings) {
+        if matches!(self, Self::Topology | Self::TopologyIntersection) {
+            let active = &mut settings.active;
+            active.style = Style::Advanced;
+            active.transparency.mode = super::view_display::TransparencyMode::Ghost;
+            active.transparency.overlay = true;
+            active.transparency.flat = false;
+            return;
+        }
+        self.apply_shading(&mut settings.drawing);
+    }
+
+    fn apply_shading(self, drawing: &mut Drawing) {
         let mut options = Options::default();
         drawing.shadows = self == Self::Quality;
         match self {
@@ -237,16 +330,19 @@ impl Preset {
                 drawing.ambient_intensity = 15;
                 drawing.ambient_color = [255; 3];
                 options.lighting = Some(Lighting::DefaultEnvironment);
+                options.shadow_cascades = ShadowCascades::X2;
             }
             Self::Simplified => {
                 drawing.ambient_intensity = 44;
                 drawing.ambient_color = [255; 3];
                 options.detail = Detail::Basic;
+                options.progressive_aa = MODELLING_AA_FRAMES;
                 options.lighting = Some(Lighting::DefaultViewport);
                 options.normal_maps = false;
                 options.bump_maps = false;
                 options.curvature_display = CurvatureDisplay::Viewport;
             }
+            Self::Topology | Self::TopologyIntersection => return,
         }
         drawing.scene_lighting = options.lighting.is_some_and(Lighting::scene);
         drawing.advanced = options;

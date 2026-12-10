@@ -53,6 +53,16 @@ pub(super) const COMMANDS: &[Entry] = &[
     .ui()
     .example("operandi.view3d.advancedAoRadius ?"),
     script(
+        "operandi.view3d.advancedAreaLightSamples",
+        ViewportOptions,
+        "Set the samples per area or cylinder light in Advanced shading.",
+    )
+    .args(&[arg("value", FLOAT, N)])
+    .query()
+    .operandi()
+    .ui()
+    .example("operandi.view3d.advancedAreaLightSamples 16"),
+    script(
         "operandi.view3d.advancedBumpMaps",
         ViewportOptions,
         "Show bump maps in the active Advanced view.",
@@ -155,12 +165,42 @@ pub(super) const COMMANDS: &[Entry] = &[
     script(
         "operandi.view3d.advancedPreset",
         ViewportOptions,
-        "Apply Quality or Simplified Modelling to the active view.",
+        "Apply an Advanced viewport preset to the active view.",
     )
     .args(&[arg("name", TEXT, N)])
     .operandi()
     .ui()
     .example("operandi.view3d.advancedPreset Quality"),
+    script(
+        "operandi.view3d.advancedProgressiveAa",
+        ViewportOptions,
+        "Set the number of still frames used for progressive anti-aliasing. One disables it.",
+    )
+    .args(&[arg("value", FLOAT, N)])
+    .query()
+    .operandi()
+    .ui()
+    .example("operandi.view3d.advancedProgressiveAa 16"),
+    script(
+        "operandi.view3d.advancedScreenSpaceReflections",
+        ViewportOptions,
+        "Set screen-space reflections to Off, Fast or Blurry in the active Advanced view.",
+    )
+    .args(&[arg("value", TEXT, N)])
+    .query()
+    .operandi()
+    .ui()
+    .example("operandi.view3d.advancedScreenSpaceReflections ?"),
+    script(
+        "operandi.view3d.advancedShadowCascades",
+        ViewportOptions,
+        "Set the directional shadow splits to Off, x2, x3 or x4.",
+    )
+    .args(&[arg("value", TEXT, N)])
+    .query()
+    .operandi()
+    .ui()
+    .example("operandi.view3d.advancedShadowCascades x2"),
     script(
         "operandi.view3d.advancedShadowFilter",
         ViewportOptions,

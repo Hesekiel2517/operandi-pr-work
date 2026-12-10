@@ -1,5 +1,9 @@
 # Milestone progress ledger
 
+- **Advanced viewport lighting and shadows (§§1–3).** Basic and Full combine scene lights, sample finite area and cylinder emitters, and offer directional cascades. Shadow maps yield graphics memory before mesh stand-ins. Local shadow softness and unverified light variants remain open.
+- **Advanced viewport screen-space reflections (§5).** Optional sharp or roughness-aware opaque scene reflections in Basic and Full. Misses keep the usual reflections, and the scratch buffer yields to mesh residency. Guide: interface/viewport-shading.md.
+- **Advanced viewport transparency (§5).** Full materials offer Off, Fast, and Correct depth peeling, with optional back-face culling. Correct gives way to Fast under card pressure. Full and four Shallow layers are provisional defaults. Guide: interface/viewport-transparency.md.
+
 - **Advanced viewport ambient occlusion (§4).** Hybrid contact shading is optional per viewport and yields graphics memory to meshes. Radius, intensity and blur defaults are provisional. Guide: interface/viewport-shading.md.
 
 - **Viewport card memory (UIC-325, 2026-12-08).** Under memory pressure the viewport gives up off-screen, occluded and tiny meshes first. Display preferences control boxes or hiding and a live card-memory cap. The cap uses driver-reported process GPU memory. A final Cycles render on the viewport card pauses the 3D views when the combined estimate or a live reading crosses 85%. Each view keeps a still while its mesh buffers are released. Returns favor edited and visible meshes and reserve upload headroom. Generated 47-million-triangle replays cover delayed readings and render cleanup alongside the orbit-priority tests. The GPU depth readback still needs timing on a graphics device.
@@ -5507,3 +5511,11 @@ Provisional material, lighting and overlay choices are recorded under
 - Advanced viewport curvature (§9) adds Fast and two screen-space modes,
   starting Off. Screen-space modes share the ambient occlusion budget and
   drop under pressure. Normals uses a wider depth fit pending AVP-CURVATURE-03.
+## 2026-12-09 — Advanced viewport progressive AA
+
+- **Progressive AA Frames** refines stable mesh views and resets on view or
+  scene changes. Its float history yields to the card-memory budget.
+  **Quality** uses one frame and **Simplified Modelling** uses 16.
+- Both topology presets apply the verified Ghost, Overlay and lit settings
+  to active meshes. Preset distinctions and the raster AA audit are in
+  SPECIFICATION_QUESTIONS.md.
