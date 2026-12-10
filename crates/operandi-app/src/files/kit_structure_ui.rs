@@ -215,7 +215,7 @@ fn options_summary(importer: &KitImporter, options: &OptionValues) -> String {
                 Unit::Angle.format(num.to_degrees())
             )),
             "percent" => Some(format!("{} {}", f.label, Unit::Percent.format(num * 100.))),
-            "text" => Some(format!("{} {}", f.label, v.as_str().unwrap_or(""))),
+            "text" | "file" => Some(format!("{} {}", f.label, v.as_str().unwrap_or(""))),
             _ => Some(format!("{} {}", f.label, Unit::Scalar.format(num))),
         };
         parts.extend(text);
