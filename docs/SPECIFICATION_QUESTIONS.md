@@ -11331,3 +11331,12 @@ The menu provisionally runs Flip U, Rotate Polygons and Mirror about U = 0.5.
   pattern. Screen-Space Normals currently uses a wide fit to visible depth to
   estimate the mesh's surface normals. Should its input include authored
   normals, normal maps or bump maps? Fast uses interpolated mesh normals.
+
+## Kit API 4 initial live callbacks
+
+- **Kit API phase 2, sections 1, 4 and 6.** The first installed Python
+  workflow declares one tool and one widget in `[interaction]`. It
+  previews with guides and commits channel edits on release. Tool kinds,
+  typed package grants, explicit Apply, and native interactive callbacks
+  still need their public declarations and acceptance checks. Which
+  manifest shapes should replace this provisional single-tool profile?

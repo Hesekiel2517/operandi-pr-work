@@ -21,7 +21,9 @@ pub(super) const MAX_LOAD_BYTES: u64 = 256 << 30;
 // branches merge in another order. The physics stack (#698 to #862) took
 // 97 to 106 on its branch and became 101 to 109 when it merged after
 // main's 97 (stack rows), 99 (generators) and 100.
-const CURRENT_VERSION: u32 = FALLOFF_CURVE_VERSION;
+const CURRENT_VERSION: u32 = KIT_PACKAGES_VERSION;
+
+const KIT_PACKAGES_VERSION: u32 = 113;
 /// Version 112: editable falloff curves, in tool context and falloff items.
 const FALLOFF_CURVE_VERSION: u32 = 112;
 /// Version 111 adds optional Fill and Fill Color to locator Draw Options.
@@ -1294,7 +1296,11 @@ type VersionCheck = fn(&Scene) -> bool;
 
 /// The newest version `scene` needs among these features (96 and later).
 fn native_version_from_96(scene: &Scene) -> Option<u32> {
-    let checks: [(VersionCheck, u32); 15] = [
+    let checks: [(VersionCheck, u32); 16] = [
+        (
+            crate::scene_items::kit_package::scene_has_packages,
+            KIT_PACKAGES_VERSION,
+        ),
         (
             crate::meshops::falloff_curve_commands::scene_has_curves,
             FALLOFF_CURVE_VERSION,
@@ -2030,6 +2036,13 @@ fn settle_document(
 /// Refuses a file that says it is older than the features it holds
 /// (versions 52, 55 and 76 onwards; decode_document checks the rest).
 fn check_newer_features(doc: &Document) -> Result<()> {
+    if doc.version < KIT_PACKAGES_VERSION
+        && crate::scene_items::kit_package::scene_has_packages(&doc.scene)
+    {
+        return Err(format!(
+            "Kit packages require native version {KIT_PACKAGES_VERSION}"
+        ));
+    }
     if doc.version < FALLOFF_CURVE_VERSION
         && crate::meshops::falloff_curve_commands::scene_has_curves(&doc.scene)
     {

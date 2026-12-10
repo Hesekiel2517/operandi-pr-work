@@ -892,6 +892,9 @@ fn key_commands(r: &mut Commands) {
 /// library folders (`operandi.kit.libraryFolder`,
 /// kit_library_preferences.rs).
 fn kit_downloads_and_libraries(r: &mut Commands) {
+    on_words(r, &["operandi.kit.tool"], |a, c| {
+        a.kit_command(c.entry.name, c.rest)
+    });
     on_words(r, &["operandi.kit.get"], |a, c| a.kit_get_command(c.rest));
     on_words(r, &["operandi.kit.libraryFolder"], |a, c| {
         a.kit_library_folder_command(c.rest)

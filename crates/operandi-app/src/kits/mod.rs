@@ -21,3 +21,5 @@ pub(crate) mod kit_picture;
 pub(crate) mod kit_reference_tests;
 pub(crate) mod kit_ui;
 pub(crate) mod kit_view;
+pub(crate) mod kit_widget;
+pub(crate) mod kit_worker;

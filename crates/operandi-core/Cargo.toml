@@ -7,6 +7,8 @@ license = "GPL-3.0-or-later"
 autotests = false
 
 [dependencies]
+tempfile = "3.27.0"
+zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
 operandi-kit-api = { path = "../operandi-kit-api" }
 # Rigid-body physics (physics/), behind the `physics` feature.
 operandi-physics = { path = "../operandi-physics", optional = true }

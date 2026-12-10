@@ -121,7 +121,13 @@ impl Editor {
         if self.session.dispatch_depth == 0 {
             self.scene.items.rebase();
         }
+        let kit_events = self.kit_event_before(&cmd);
         let result = self.dispatch_transaction_yielding(cmd, report);
+        if result.is_ok()
+            && let Some(before) = kit_events
+        {
+            self.kit_event_after(before);
+        }
         // #542: a command that took the selection off a mesh lets go of
         // its picked Mesh Stack op (meshop_row_leave.rs).
         self.leave_op_row_of_deselected_mesh();

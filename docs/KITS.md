@@ -23,10 +23,10 @@ The user guide's page for people installing kits is
 | 3 | add item kinds with their own values, edited in Properties and listed in the scene snapshot (`[[item]]`) | [Item kinds](guide/src/kits/items.md) |
 | 3 | add materials to the Shader Tree that their renderer draws, with a stand-in look in Cycles (`[[material]]`) | [Kit materials](guide/src/kits/materials.md) |
 
-The installed-kit loader supports API 1, 2 and 3 kits. API 4 is reserved
-for the worker contract. The SDK can check an API 4 manifest and negotiate
-capabilities in tests. The app continues to install and run API 1–3 kits.
-See the [API 4 contract guide](guide/src/kits/api4-contract.md).
+The installed-kit loader supports API 1–3 contributions and API 4 worker packages. See [API 4 workers](guide/src/kits/api4-contract.md) for installation, trust, the runnable echo example, and the callback surfaces available in this build.
+[Try a headless document edit](guide/src/kits/api4-contract.md#try-a-document-edit) to see how packages are saved.
+Run the first viewport proof from the [recorded viewport tool guide](guide/src/kits/api4-viewport.md).
+The [Loom widget proof](guide/src/kits/ui.md#loom-widget-proof) exercises host-drawn API 4 input through the panel and view renderers.
 
 A kit that needs something from a later Operandi release without a new
 kit API (a command, a panel feature) says so with `min_operandi = "0.2.0"`
@@ -57,6 +57,7 @@ when it has a command: kit commands and Python run any command line.
 | Hydra render-delegate plug-ins | Yes | `[hydra]` | `kits/kit_hydra.rs` |
 | Item kinds | Yes | `[[item]]` | `kits/kit_items.rs` |
 | Shader Tree materials | Yes | `[[material]]` | `kits/kit_materials.rs` |
+| Worker runtimes | Yes | `[runtime]` | `kits/kit_worker_package.rs` |
 | API 4 worker callbacks | Planned | - | `kits/kit_contract.rs` |
 | File exporters | Planned | - | `interchange/mod.rs` |
 | Entries in Operandi's own menus, pies and toolbars | Planned | - | app `window_layout/form/command_form.rs` |
