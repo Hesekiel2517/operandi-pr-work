@@ -213,9 +213,9 @@ impl OpKind {
             values: def.defaults(),
         })
     }
-    /// The op's table entry; `None` for a placeholder.
+    /// The op's table entry when its saved values can be read by the current type.
     pub fn def(&self) -> Option<Arc<dyn OpDef>> {
-        match self {
+        match self.revived().as_ref() {
             Self::Op { type_id, .. } => op_def(type_id),
             Self::Placeholder { .. } => None,
         }
@@ -246,19 +246,22 @@ impl OpKind {
             Self::Op { values, .. } | Self::Placeholder { values, .. } => values.clone(),
         }
     }
-    /// The items this op reads in `scene` (SAFE-07); none for a
-    /// placeholder.
+    /// The items this op reads in `scene` (SAFE-07).
     pub fn links(&self, scene: &crate::Scene) -> Vec<u64> {
-        match (self, self.def()) {
-            (Self::Op { values, .. }, Some(d)) => d.links(values, scene),
-            _ => Vec::new(),
+        match self.revived().as_ref() {
+            Self::Op { type_id, values } => {
+                op_def(type_id).map_or_else(Vec::new, |def| def.links(values, scene))
+            }
+            Self::Placeholder { .. } => Vec::new(),
         }
     }
     /// Whether the op's result depends on the scene time.
     pub fn uses_time(&self) -> bool {
-        match (self, self.def()) {
-            (Self::Op { values, .. }, Some(d)) => d.uses_time_with(values),
-            _ => false,
+        match self.revived().as_ref() {
+            Self::Op { type_id, values } => {
+                op_def(type_id).is_some_and(|def| def.uses_time_with(values))
+            }
+            Self::Placeholder { .. } => false,
         }
     }
     /// What the op measures in `scene` ([`OpDef::scene_reads`]).
@@ -293,7 +296,7 @@ impl OpKind {
     }
     /// A placeholder whose type a kit has registered since it loaded, read
     /// again (K7). Anything else comes back as it is.
-    fn revived(&self) -> Cow<'_, Self> {
+    pub fn revived(&self) -> Cow<'_, Self> {
         match self {
             Self::Placeholder {
                 type_id,
@@ -313,10 +316,12 @@ impl OpKind {
         &self,
         changes: &serde_json::Map<String, serde_json::Value>,
     ) -> Result<Self> {
-        if let Self::Placeholder { reason, .. } = self {
+        let revived = self.revived();
+        let kind = revived.as_ref();
+        if let Self::Placeholder { reason, .. } = kind {
             return Err(format!("This operation can't be edited here: {reason}"));
         }
-        let mut values = self.values();
+        let mut values = kind.values();
         let map = values
             .as_object_mut()
             .ok_or("This operation has no values")?;
@@ -325,7 +330,7 @@ impl OpKind {
                 let names: Vec<_> = map.keys().cloned().collect();
                 return Err(format!(
                     "{} has no value “{k}” (it has {})",
-                    self.label(),
+                    kind.label(),
                     if names.is_empty() {
                         "none".into()
                     } else {
@@ -335,7 +340,7 @@ impl OpKind {
             }
             map.insert(k.clone(), v.clone());
         }
-        match Self::from_raw(self.type_id(), self.version(), values) {
+        match Self::from_raw(kind.type_id(), kind.version(), values) {
             Self::Placeholder { reason, .. } => Err(reason),
             next => Ok(next),
         }

@@ -4,6 +4,15 @@
 In the UV view you select UVs with the same clicks as in a 3D view, in
 Vertices, Edges or Polygons mode.
 
+## Navigating the UV view
+
+With the native **Mouse Navigation** preset, **Alt** + left drag pans
+and **Alt+Control** + left drag zooms. On a Mac, you can also hold **Cmd**
+with **Alt** to zoom. Other presets, including **Custom**, use their
+**Pan** and **Zoom** bindings from **Preferences > Input**. The UV view
+stays flat during a tumble gesture. The mouse wheel zooms about the
+pointer in every preset.
+
 ## Points along a UV seam
 
 A point on a UV seam shows up as more than one dot in the UV view, one on

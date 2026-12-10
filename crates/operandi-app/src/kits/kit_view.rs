@@ -227,6 +227,12 @@ impl Operandi {
     }
 
     fn kit_view_body(&mut self, ui: &mut egui::Ui, key: u32, view: &KitView, body: egui::Rect) {
+        let id = view.id();
+        if self.kit_ui.widgets.has_view(&id) {
+            let mut widget_ui = ui.new_child(egui::UiBuilder::new().max_rect(body));
+            self.kit_widget_ui(&mut widget_ui, super::kit_widget::Surface::View(key), &id);
+            return;
+        }
         let mut state = state_of(key);
         let mut run: Vec<String> = Vec::new();
         let image_path = operandi_core::kit_manifest::expand_folder(&view.decl.image);

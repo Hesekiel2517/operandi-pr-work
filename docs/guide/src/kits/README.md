@@ -14,8 +14,9 @@ pages are for people who make kits. To install and use one, see
 | 2 | add commands made of command lines Operandi already runs | [Kit commands](commands.md) |
 | 3 | add an outside renderer to the Render item's **Renderer** choice, run by a helper program that reads a render snapshot | [Renderers](renderers.md), [The render snapshot](ors.md) |
 
-Kits written for an older API keep working unchanged: an
-`api_version = 1` or `2` kit loads and behaves exactly as it always did.
+The app loads API 1, 2 and 3 kits. The
+[API 4 contract preview](api4-contract.md) describes the SDK and development
+fixtures for worker kits.
 
 ## The pages
 

@@ -13,7 +13,7 @@ use std::sync::Mutex;
 
 /// Interned strings are kept once per process (`interned_bytes`): tests
 /// that load kits take turns, so the reload test sees only its own.
-static INTERNING: Mutex<()> = Mutex::new(());
+pub(super) static INTERNING: Mutex<()> = Mutex::new(());
 
 fn temp_dir(tag: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("operandi-kitcmds-{tag}-{}", std::process::id()));

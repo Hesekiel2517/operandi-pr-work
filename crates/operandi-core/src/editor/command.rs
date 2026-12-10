@@ -3,6 +3,7 @@ use super::*;
 
 #[derive(Clone)]
 pub enum Command {
+    KitEdit(std::sync::Arc<super::kit_edit::EditPlan>),
     /// 3D painting: New Image, Add … Texture and the image commands.
     #[cfg(feature = "painting")]
     Paint(crate::paint::PaintEdit),

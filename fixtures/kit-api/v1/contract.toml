@@ -1,0 +1,8 @@
+[kit]
+id = "loom"
+name = "Loom contract fixture"
+version = "1.0.0"
+api_version = 4
+licence = "GPL-3.0-or-later"
+required_capabilities = ["fixture.echo@1"]
+optional_capabilities = ["scene.raycast@1"]

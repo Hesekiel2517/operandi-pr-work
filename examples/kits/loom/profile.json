@@ -1,0 +1,15 @@
+{
+  "kind": "widget",
+  "form": [
+    {"kind": "hit_region", "id": 9, "label": "Profile Knot", "bounds": [92, 72, 16, 16]}
+  ],
+  "draw": [
+    {"space": "logical_points", "depth": "overlay", "role": "guide", "handle": null,
+     "primitive": {"kind": "line", "start": [16, 144, 0], "end": [100, 80, 0]}},
+    {"space": "logical_points", "depth": "overlay", "role": "guide", "handle": null,
+     "primitive": {"kind": "line", "start": [100, 80, 0], "end": [184, 144, 0]}},
+    {"space": "logical_points", "depth": "overlay", "role": "handle", "handle": 9,
+     "primitive": {"kind": "point", "position": [100, 80, 0]}}
+  ],
+  "edit": null
+}

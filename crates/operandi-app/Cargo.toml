@@ -6,6 +6,7 @@ license = "GPL-3.0-or-later"
 
 [dependencies]
 operandi-core = { path = "../operandi-core" }
+operandi-kit-api = { path = "../operandi-kit-api" }
 # Big meshes' GPU vertices are built and packed on every core; MIT OR
 # Apache-2.0, already in the tree (docs/DEPENDENCIES.md).
 rayon = "1.12"
@@ -17,6 +18,7 @@ operandi-layout = { path = "../operandi-layout" }
 operandi-mcp = { path = "../operandi-mcp" }
 # File > Render Viewport (Cycles); links Cycles only with the `cycles` feature.
 operandi-cycles = { path = "../operandi-cycles" }
+operandi-kit-worker = { path = "../operandi-kit-worker" }
 # Python scripting; embeds CPython only with the `python` feature (on by default).
 operandi-python = { path = "../operandi-python" }
 # File > Export ▸ USD; links OpenUSD only with the `usd` feature. Import

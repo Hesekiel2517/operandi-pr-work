@@ -190,6 +190,14 @@ replaces the files on the `test-build` pre-release. If the Windows machine
 is off, ask before building only some platforms
 (`--platforms mac,linux`). Report the commit it built and the release link.
 
+Only these public test releases go on GitHub Releases (the maintainer,
+2026-12-09). A build of a branch the maintainer wants to try first
+stays local: `scripts/test-build.sh <branch> --platforms mac,windows
+--no-upload`, then put the Mac app in the build output folder next to
+the checkout and unzip the Windows build into a folder on the Windows
+machine (both named after the branch and commit), and give the
+maintainer the two paths.
+
 ## Clean-room boundary
 
 This repo is the implementation side. Modo is studied in a separate, private
@@ -645,12 +653,23 @@ language.
 
 ## Helper skills
 
-`.claude/skills/` holds shared skills (`diagnosing-bugs`, `handoff`,
-`wait-what`). It is the one source; `.agents/skills` is a symlink to it so
+`.claude/skills/` holds shared skills (`diagnosing-bugs`, `grill-me`,
+`handoff`, `wait-what`, `write-a-prd`). It is the one source; `.agents/skills` is a symlink to it so
 Codex finds the same files (Claude: `/handoff`; Codex: `$handoff`). Edit
 only `.claude/skills`. They don't override anything above. On Windows, turn
 on `git config core.symlinks true` (developer mode) or the link shows up as
 a plain text file.
+
+- **`grill-me`** (Claude: `/grill-me`; Codex: `$grill-me`): use it before
+  scoping a new feature or when the idea is still half-formed. It
+  interviews the maintainer in rounds, with a recommended answer for each
+  question, and builds nothing until they confirm.
+- **`write-a-prd`**: use it only for big, multi-session work (post-freeze
+  items; first trial One Schematic), after a grilling has settled the
+  decisions. It writes a PRD and a proposed split into stages; it does not
+  start building. Not for work one session can finish.
+- Both are manual: don't run them on your own initiative, and don't use
+  them for ordinary tool or bug work.
 
 ## Cleanup
 

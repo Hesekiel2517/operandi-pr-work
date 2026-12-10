@@ -46,13 +46,22 @@ pub fn evaluate<'a>(
     time: crate::time_tick::Tick,
     purpose: Purpose,
 ) -> Cow<'a, Scene> {
-    // Time is an input from day one (AR-02); deformers and keys read it.
-    let _ = time;
-    let rigged = rig_step(scene, eval, purpose);
+    let rigged = pose_step(scene, eval, time, purpose);
     shown_from(scene, rigged, mesh_stack, purpose)
 }
 
-/// Rig pieces first (RG-01; eval graph steps 4, 6): constrained and
+/// Sample kit drivers before rig constraints and Mesh Stack inputs.
+fn pose_step(
+    scene: &Scene,
+    eval: &crate::eval_state::EvalState,
+    time: crate::time_tick::Tick,
+    purpose: Purpose,
+) -> Option<Scene> {
+    let driven = eval.pose_drivers(scene, time);
+    rig_step(driven.as_ref().unwrap_or(scene), eval, purpose).or(driven)
+}
+
+/// Rig pieces (RG-01; eval graph steps 4, 6): constrained and
 /// parented items at their evaluated worlds, for every purpose (a
 /// constrained item is picked where it shows). Mesh Stack links then read
 /// the rigged worlds. `None` when the scene has no rig.
@@ -168,7 +177,7 @@ impl crate::Editor {
     /// The viewport, Cycles, export, the bridge and picking all read the
     /// shown scene through this.
     pub fn evaluated(&self, purpose: Purpose) -> Cow<'_, Scene> {
-        let rigged = rig_step(&self.scene, &self.eval, purpose);
+        let rigged = pose_step(&self.scene, &self.eval, self.scene.time.current, purpose);
         // The viewport draws and picks a stack's geometry at the selected
         // row while selecting on it (MSS-31, mesh_stack_selection.rs),
         // read on the rigged scene the stacks evaluate on.
@@ -188,7 +197,7 @@ impl crate::Editor {
     /// The shown scene just before copy expansion. Picking reads the same
     /// point sources as the viewport, and destructive edits use current results.
     pub fn before_replicators(&self, purpose: Purpose) -> Cow<'_, Scene> {
-        let rigged = rig_step(&self.scene, &self.eval, purpose);
+        let rigged = pose_step(&self.scene, &self.eval, self.scene.time.current, purpose);
         before_replicators(&self.scene, rigged, &self.mesh_stack, purpose)
             .map_or(Cow::Borrowed(&self.scene), Cow::Owned)
     }

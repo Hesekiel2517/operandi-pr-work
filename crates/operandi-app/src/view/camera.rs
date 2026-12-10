@@ -493,8 +493,9 @@ impl Camera {
         self.set_orientation(toward, up);
     }
     /// Set yaw, pitch and roll so the eye sits along `toward` from the
-    /// target with `up` at the top of the view.
-    fn set_orientation(&mut self, toward: DVec3, up: DVec3) {
+    /// target with `up` at the top of the view. Camera and Light view use
+    /// it to take the item's own roll (#943).
+    pub(crate) fn set_orientation(&mut self, toward: DVec3, up: DVec3) {
         // Work in the Y-up frame; `basis` turns it back.
         let back = up_frame().transpose();
         let (toward, up) = (back * toward, back * up);
@@ -728,43 +729,19 @@ impl Camera {
         if t < 0. { None } else { Some(o + d * t) }
     }
 }
-/// The least determinant (the ray's direction against the triangle's two
-/// sides, a volume) at which `triangle_hit_over` counts a world-space
-/// triangle as facing the ray rather than edge-on or facing away.
-pub const TRIANGLE_HIT_LEAST: f64 = 1e-10;
-/// Where ray `o`, `d` hits the front of triangle `a`, `b`, `c`, as a
-/// distance along `d`. `least` is the facing test: `TRIANGLE_HIT_LEAST`
-/// in world space; for a ray and triangle taken into another space
-/// (picking.rs `Place`), that scaled by the space's determinant, since
-/// the tested volume scales with it.
+pub use operandi_core::kit_tool::TRIANGLE_HIT_LEAST;
+
+/// Front-face distance in the coordinate space of the ray and triangle.
+#[inline]
 pub fn triangle_hit_over(
-    o: DVec3,
-    d: DVec3,
+    origin: DVec3,
+    direction: DVec3,
     a: DVec3,
     b: DVec3,
     c: DVec3,
     least: f64,
 ) -> Option<f64> {
-    let e = b - a;
-    let f = c - a;
-    let h = d.cross(f);
-    let det = e.dot(h);
-    if det <= least {
-        return None;
-    }
-    let inv = 1. / det;
-    let s = o - a;
-    let u = inv * s.dot(h);
-    if !(0. ..=1.).contains(&u) {
-        return None;
-    }
-    let q = s.cross(e);
-    let v = inv * d.dot(q);
-    if v < 0. || u + v > 1. {
-        return None;
-    }
-    let t = inv * f.dot(q);
-    (t > 0.).then_some(t)
+    operandi_core::kit_tool::triangle_distance(origin, direction, [a, b, c], least)
 }
 #[cfg(test)]
 mod tests {

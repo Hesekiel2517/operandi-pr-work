@@ -1,0 +1,12 @@
+//! Shared vocabulary for the API 4 host, worker and SDK.
+
+pub mod abi;
+pub mod capability;
+pub mod event;
+pub mod fixture;
+pub mod identity;
+pub mod interaction;
+pub mod value;
+
+/// The manifest version that opts into the worker contract.
+pub const MANIFEST_API: u32 = 4;

@@ -17,6 +17,9 @@ written for. A newer Operandi keeps loading older kits unchanged.
 | 2 | `[[command]]` and `[[command.arg]]`; `[[menu]]`, `[[panel]]`, `[[panel.field]]`, `[[panel.button]]` | kit commands; the Kits menu and kit panels |
 | 3 | `[[renderer]]`, helper protocol 2; `[hydra]`, `[[item]]`, `[[material]]` (December 2026) | renderer kits; Hydra plug-in kits; kit item kinds and materials |
 
+API 4 is reserved. Use the [API 4 contract preview](api4-contract.md)
+for SDK preflight and fixture work. The installed-kit loader supports API 1–3.
+
 - A kit for a **newer** API than the running Operandi is refused with
   "This kit needs kit API N; this Operandi has API M. Update Operandi to
   use it." It is never half-loaded.

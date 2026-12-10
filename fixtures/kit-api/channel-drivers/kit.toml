@@ -1,0 +1,26 @@
+[kit]
+id = "sample_drivers"
+name = "Sample Channel Drivers"
+version = "0.1.0"
+api_version = 4
+licence = "GPL-3.0-or-later"
+required_capabilities = ["scene.channels.driver@1"]
+
+[runtime]
+python = "drivers.py"
+
+[[channel_driver]]
+id = "split"
+version = 1
+label = "Split"
+callback = "split"
+inputs = [{ name = "Source", kind = "number", default = { type = "number", value = 2.0 } }]
+outputs = [{ name = "Straight", kind = "number" }, { name = "Double", kind = "number" }]
+
+[[channel_driver]]
+id = "sum"
+version = 1
+label = "Sum"
+callback = "add"
+inputs = [{ name = "First", kind = "number" }, { name = "Second", kind = "number" }]
+outputs = [{ name = "Sum", kind = "number" }]

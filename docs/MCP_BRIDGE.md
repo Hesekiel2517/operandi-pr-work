@@ -654,6 +654,8 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `target` (integer, required): Vertex index they move to.
 - **`item.create`** — Add an item from the Items list's Add menu (camera, a light, a mesh...), alone selected.
   - `type` (string, required): Item type key; see the `types` list in command_help item.create.
+- **`operandi.kit.edit`** — Replay an owned kit edit plan on explicit item IDs. No running kit is required.
+  - `plan` (object, required): Edit plan containing an operations array.
 - **`item.pattern`** — Select, unselect or hide the items whose names match a pattern (Items list header).
   - `action` (string, required): "select", "unselect" or "hide".
   - `pattern` (string): Name pattern with * and ? wildcards; default "*".
@@ -1985,6 +1987,16 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `node` (string, required): Box names, comma-separated.
 - **`operandi.nodes.showAll`** — Show every hidden box in a Material Group's node view.
   - `group` (integer, required): The Material Group's layer id.
+- **`operandi.kit.driverStack`** — Replace the ordered driver setup on an item in one undo step. Driver output channels belong to the item.
+  - `item` (integer, required): The destination item id.
+  - `stack` (array, required): Ordered driver records with kind, version, settings, inputs and outputs.
+- **`operandi.kit.driverWire`** — Connect two typed Schematic ports in one undo step. Rejects cycles and links from a shadowed output.
+  - `source` (integer, required): Source item id.
+  - `sourceSlot` (integer, required): Source driver position in its stack.
+  - `output` (integer, required): Source output port.
+  - `target` (integer, required): Target item id.
+  - `targetSlot` (integer, required): Target driver position in its stack.
+  - `input` (integer, required): Target input port.
 - **`operandi.kit.check`** — Port report of a reference-style kit (folder or .zip with an index.cfg), read without running anything: parts with status works/partly/not yet/never, count, files and step, and the commands it uses, known and unknown. Text by default; format json for {kit, name, version, platform_ok, parts, notes, commands}.
   - `path` (string, required): The kit folder or .zip.
   - `format` (string): "text" (default) or "json".

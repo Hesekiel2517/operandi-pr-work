@@ -1,5 +1,14 @@
 # Specification questions and deferred combinations
 
+- **Advanced viewport §§1–2, light sampling and variants.** With an HDR image and one area light, change Environment Sampling and Area Light Samples. What do they change, and what sample counts are offered? Operandi keeps its existing environment sampling and provisionally allows 1–64 samples per area or cylinder light. Confirm dome, physical sun, mesh and photometric behaviour with one light at a time. Mesh and photometric lights provisionally keep a punctual approximation.
+- **Advanced viewport §3, per-light shadows and softness.** With two visible light items, change each light’s Shadow Type independently, then increase the point radius or area dimensions. Which viewport shadows change? Operandi provisionally uses Shadow Type to enable the map and filters its edges. Area and cylinder shadows use the emitter centre. Light size affects lighting, with penumbra behaviour still open.
+- **Advanced viewport §5, screen-space reflection coverage.** In an Advanced view with opaque objects above a mirror floor, orbit until an object crosses the viewport edge and switch between Fast and Blurry. What hit range, edge fade and roughness response are expected, and can transparent objects reflect or appear in reflections? Provisional: trace the visible opaque mesh depth over a bounded screen distance, fade near the edge, soften accepted hits by material roughness, and keep the existing environment response on misses.
+- **Advanced viewport §5, depth peeling.** In a fresh Advanced view, switch from Fast to Correct and then select Shallow. Which depth mode and layer count are preselected? With more than that many visible surfaces, what happens to deeper layers? Does the Simplified Modelling preset display Correct transparency in Basic materials, or does it store that setting for Full materials? Provisional defaults are Full and four Shallow layers. Shallow displays the nearest layers over the opaque picture. Operandi applies material transparency in Full materials.
+- **Advanced viewport §5, transparency combinations.** Intersect two tinted meshes, then apply Ghost or X-ray to just one. How do material transparency, culling, front/back colours, wires and overlay mode combine? How do index of refraction and coincident surfaces affect Correct? Operandi currently keeps Ghost and X-ray on the existing group-override path. Correct sorts resident material glass with straight-through transmission. Equal stored depths share one layer. Other geometry paths such as instanced copies and GPU subdivision patches keep their existing material handling.
+- **Kit API 4 §5, Schematic driver ports.** Put two drivers on one channel, then drag the earlier driver's output to another node. Should that wire carry the earlier output or the final stack value? The Schematic provisionally accepts a wire from the final writer and samples the composed channel. An earlier output needs a saved node and port address.
+
+- **Advanced viewport §4, AO defaults.** In a fresh Advanced viewport, switch Ambient Occlusion from Off to Hybrid. What values and units do Radius, Intensity and Blur Radius show before any edits? Provisional values are 0.35 m, 65% and 3 px.
+
 - **#884, Mesh Stack geometric selection space.** Open an older scene with a transformed host and a geometric selection row. The previous evaluator measured local points. **World (Legacy)** provisionally keeps those picks, while explicit **World** measures transformed points. Should older rows instead be labeled **Model**?
 - **#903, UIC-39.** Double-click a Mesh Stack or selection operation row to open inline rename, as requested. UIC-39 reserves double-click for a distinct action and uses a paused second click to rename. Both triggers work on these rows. *Decided (Jason, 2026-12-09): keep double-click rename on these rows; UIC-39 notes the exception.*
 
@@ -653,7 +662,7 @@ Not built:
   Freeze drops weights on frozen edges; Face polygons' edges keep theirs
   (EW-10).
 
-- **SDV-02, provisional scene scope.** In a scene with two visible meshes, a hidden mesh and no selection in the current mode, Tab and Shift+Tab use all visible meshes. SDV-02 does not give a multi-item example. Empty meshes, line elements and stack results outside Edit Base Mesh are skipped, and the whole toggle is one undo step. Does the same scope apply to both shortcuts in every component mode?
+- **SDV-02, active mesh scope.** The maintainer clarified that with no selection, Tab toggles every polygon of the active mesh only. Both subdivision shortcuts use the same scope. Empty meshes, line elements and stack results outside Edit Base Mesh are skipped.
 
 ## Edge weights (edge-weights-2026-11-05), provisional
 
@@ -5618,6 +5627,11 @@ Operandi built while they're open, plus its own gaps.
   "centre on the cursor" would take it), and the U/V-only pans and box zoom
   aren't built. A click selects (Shift adds, Ctrl or Cmd removes; an empty
   plain click clears); no paint or lasso selection in the UV view yet.
+- **UV navigation presets (#953, UVS-1 §4).** Open a UV view, choose a
+  different Mouse Navigation preset or edit the Custom map, then drag.
+  Pan and Zoom follow the chosen bindings. What should the tumble gesture
+  do in a flat view? It leaves the view and UVs alone with these presets.
+  The native preset keeps the gestures in UV-Q27. *Provisional.*
 - Not built yet, greyed or refused with a reason: Symmetrize, the UV Seam
   Map source (Operandi has no seam maps), Pack Regions Nearest, Polygon Tag
   and By Item, Background Constraint, Pack UVs to New Map, Unwrap & Relax,
@@ -11228,6 +11242,19 @@ The menu provisionally runs Flip U, Rotate Polygons and Mirror about U = 0.5.
 - **CP-51 (provisional).** Operandi round-trips edited pivots through LXO via
   optional metadata. The reference file representation still needs confirmation.
 
+## Cycles viewport quality
+
+- **CVP-D01 (maintainer approved, 2026-12-09).** Display > Cycles Viewport
+  Settings… opens a live floating palette with Fast, Full and editable
+  quality fields (UIC-180/183/189, UIC-110/113/115/119). This is an Operandi
+  design. The UI bible has no rule for the preset names, values or Custom
+  state. Full uses the previous factory Preview quality and the scene's
+  ray depths, with caustics off by default. Fast's tuning is a starting
+  point. The viewport keeps its own versioned preferences and the scene's
+  preview convergence and time limit. The texture cap uses Cycles' image
+  limit (bridge ABI 33). The existing bindings expose no light-tree or
+  ambient-occlusion bounce speed controls.
+
 ## Loop band growth and Symmetry in command history (#891, 2026-12-08, provisional)
 
 - **SEL-LOOP-SYM** Add Next / Add Previous Loop (`select.loop next|prev additive:true`) follow the session's Symmetry, like the other loop and grow selections. Command history records no Symmetry argument for selection commands, so replaying one after Symmetry changed can select differently. Shared by every symmetry-aware selection command; to be settled for all of them at once (record Symmetry as an argument, or record the resulting selection).
@@ -11275,6 +11302,28 @@ The menu provisionally runs Flip U, Rotate Polygons and Mirror about U = 0.5.
   flattening, shadow cascades, configurable AA, transparency depth, SSR,
   OCIO, curvature and SSAO are outside this batch.
 
+### Progressive AA and presets (spec §§7, 11)
+
+- **§7.** In an Advanced view, set Progressive AA Frames to 16, orbit, and
+  stop. The view shows the standard raster picture during movement and
+  refines the mesh rasterization after a stable frame. One frame is off.
+  The saved count allows 1–255. What range does the reference
+  accept?
+- **§7.** Operandi chooses 4× MSAA for the shared viewport pipelines when
+  both color and depth support it, otherwise 1×. This includes movement.
+  Mesh wire strokes are shader-expanded triangles with constant fragment
+  color and coverage from rasterization. There is no independent Off,
+  System, or Full line AA switch or per-view FSAA setting. Quality keeps
+  that existing raster behavior.
+- **§11.** Apply each topology preset to an Advanced view with both mesh
+  groups visible. The verified Ghost, Overlay, and lit settings apply to
+  the active group. Which other values differ between the two presets, and
+  what does each set on inactive meshes?
+- **§11.** Simplified Modelling sets 16 progressive frames. The viewport-wide
+  curvature and Correct transparency depth 1 settings belong to their
+  respective stages. Group flattening, shadow cascades and a viewport
+  color-space selector have no matching Advanced controls here.
+
 ## Inactive Meshes pie (Ctrl+6, 2026-12-09, provisional)
 
 - **PIE-INACTIVE-Q1** Ctrl+6 opens a pie for the view's inactive meshes: Invisible (N), Wireframe (E), Flat Shaded (SE), Show Weightmaps (S), Same as Active (W). Provisional: Flat Shaded draws with the Solid style (flat, unlit); Wireframe and Flat Shaded turn Make Inactive Invisible and Inactive Same As Active off so the pick shows; Invisible and Same as Active are independent toggles. Open: should the style slots restore the previous state when picked again, and does Flat Shaded mean Solid or lit Shaded?
@@ -11296,3 +11345,27 @@ The menu provisionally runs Flip U, Rotate Polygons and Mirror about U = 0.5.
 - **FLS-Q-PLACE** A falloff item's placement is its own Position / Rotation / Scale (about its rig pivot), read in the mesh item's space; its parents are ignored. New falloff items now start with no transform (they used to copy the mesh's), so their values read as typed. Open: should a falloff parented to a locator follow that locator (in the mesh's space)?
 - **FLS-Q-OLD** Answered (Jason 2026-12-09: fix old scenes on open). Native version 110: a scene that the old world-space reading would shape differently saves as 110 (one where both agree keeps its older number); opening an older one gives each linked falloff the transform `mesh_world⁻¹ · falloff_world` (its old world-space meaning for its mesh), so it looks as before; a falloff that copied its mesh's transform ends up untransformed. Provisional: a falloff shared by meshes with different transforms matches the first user in the item order (not the selection); keyed falloff channels keep their keys; a falloff whose result is squashed flat is left as it was. Falloffs no op links are untouched.
 - **FLS-Q-ITEM** Selecting the falloff item itself and moving it in Item mode still shows the item gizmo at its own transform as a world placement, not carried by its mesh. Only the Mesh Stack step's falloff handles follow the mesh (FLS-06/07).
+
+## Advanced viewport curvature (§9 and §11, provisional)
+
+- AVP-CURVATURE-01. On a fresh view, select a curvature display and apply the
+  Simplified Modelling preset. The spec leaves the slider range, starting value,
+  and screen-space mode of the preset open. Use 0–100%, start at 50%, and use
+  Screen-Space Normals for Simplified Modelling.
+- AVP-CURVATURE-02. In Material mode, place a Curvature occlusion layer inside
+  a masked material group. Use the enabled layer and matching polygon context
+  to opt in. Should painted masks, layer opacity above zero, or the layer's
+  distance alter the viewport effect?
+- AVP-CURVATURE-03. Orbit a smooth rounded mesh with a small normal-map
+  pattern. Screen-Space Normals currently uses a wide fit to visible depth to
+  estimate the mesh's surface normals. Should its input include authored
+  normals, normal maps or bump maps? Fast uses interpolated mesh normals.
+
+## Kit API 4 initial live callbacks
+
+- **Kit API phase 2, sections 1, 4 and 6.** The first installed Python
+  workflow declares one tool and one widget in `[interaction]`. It
+  previews with guides and commits channel edits on release. Tool kinds,
+  typed package grants, explicit Apply, and native interactive callbacks
+  still need their public declarations and acceptance checks. Which
+  manifest shapes should replace this provisional single-tool profile?

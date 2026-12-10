@@ -85,13 +85,11 @@ impl Operandi {
         // Compact's does (Jason, 2026-11-29; TMB-08), and draws nothing
         // over it (Sylvain, 2026-11-30): its background from the header's
         // bottom, the tabs an inset below.
-        // In its own column (Sylvain, 2026-12-02) there is no header row
-        // beside it to keep clear: the tabs start at the top.
-        let top = if self.toolbar.collapsed_column {
-            area.top()
-        } else {
-            (area.top() + crate::viewport_buttons::HEADER_CLEARANCE).min(area.bottom())
-        };
+        // In its own column (Sylvain, 2026-12-02) too: the corner beside
+        // the view's header row stays empty, so the top tab lines up with
+        // the top of its pop-out's first header (the maintainer,
+        // 2026-12-09; TMB-08).
+        let top = (area.top() + crate::viewport_buttons::HEADER_CLEARANCE).min(area.bottom());
         // The tabs, then the grip beside them (Sylvain, 2026-11-30).
         let strip = Rect::from_min_max(
             pos2(area.left(), top),
@@ -223,8 +221,7 @@ impl Operandi {
         // the view's menus or leaves the view. Only as tall
         // as its tools (as last drawn); taller than the view, it scrolls.
         let lowest = area.bottom() + inset;
-        // Never over the views' header row, though the strip itself now
-        // starts at the column's top.
+        // Never over the views' header row.
         let header = area.top() + crate::viewport_buttons::HEADER_CLEARANCE;
         let highest = strip.top().max(header) - inset;
         let room = (lowest - highest).max(0.);
