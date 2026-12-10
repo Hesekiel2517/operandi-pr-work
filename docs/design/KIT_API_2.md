@@ -257,6 +257,14 @@ A renderer kit can add its own Render Output effects, such as Octane's light pas
 
 **Proof.** With the Octane kit, add an Octane-only light pass output, render, switch the renderer to Cycles and back, save, and reopen with the kit off and on again. The output must survive every step unchanged and render only while Octane is chosen.
 
+### Stack views
+
+A kit with layers, such as a renderer's compositor, needs a layer stack in the After Effects manner: tabs for its comps, a row per layer with switches, a name, drop-downs and numbers, rows that fold open, rows dragged to a new place, and a timeline track per row. The API 4 widget profile (32 controls, 128 line/point/label primitives, a 240-point canvas) is too small for that, and every gesture would be a worker round trip. A stack view is declarative instead: `stack` on a `[[view]]` names a JSON file in the kit's folders with `tabs`, `columns` (check, label, choice, number) and `rows` (depth, cells, open, selected, dim, note, bar, keys), plus an optional `time` range. Operandi draws it and keeps nothing. Each change runs the file's own kit command with `action:` tab, select, open, set, move, range or key and the row's ID. The ruler sets the scene's time through `operandi.time.set`. Drags and number edits are local until release, so a stack of a hundred rows stays responsive with no worker on the UI thread.
+
+The stack view is a fixed host widget, like a form control. Lane E can later offer it to API 4 widgets as one control (a `stack` form control fed by the reply) without changing the file format, so kits that adopt workers keep their stack. Keys stay ordinary keys on the kit's channels: Graph opens the existing Dope Sheet and Graph Editor, and the stack only shows key frames and moves bars.
+
+**Proof.** With the Octane kit's Compositor view, make two comps, reorder layers by dragging, set a mode, opacity and track matte, fold a layer's effects, trim a layer's bar, scrub the ruler, then save and reopen with the kit off and on. The view shows the kit-off placeholder while the kit is off and the same stack after.
+
 ### Forms, pies, toolbars and key mappings
 
 Declare `[[form]]` resources using existing form JSON, including pie and toolbar forms and optional head/tail slot targets. Declare `[[keymap]]` defaults with global or layout scope and registry command lines. Kit Manager stages and validates the resource batch on install and registers it as a read-only, kit-owned layer on enable. No worker callback is needed to draw a form or resolve a key. Commands invoked from a control use their normal worker and history rules. Follow UIC-194, 201, 210–216 and 308–314, including Form Editor and Input Map integration.
@@ -330,6 +338,7 @@ Keep a released major's names, signatures, units, defaults, ordering and saved m
 |---|---|
 | Tool and package declarations | Change Interactive tools to Yes with `[[tool]]`. Add Item behavior packages with `[[package]]`. Keep Item kinds Yes with `[[item]]`. |
 | Rich input and overlays | Keep Panels and Views Yes. List overlays under their owning tool or item declaration. |
+| Stack views | Add Stack views (`stack` on `[[view]]`) as Yes when a kit's layer stack with tabs, columns and timeline tracks round-trips its changes through the kit's command. |
 | Mesh Stack operations and deformers | Keep Mesh operations Yes under `[[meshop]]`. Expand the row to cover native and Python API 4 callbacks and position-only deformers when those ship. |
 | Channel modifiers | Add Channel drivers and schematic modifiers under `[[channel_driver]]`. |
 | Falloffs | Move Falloff kinds to Planned under `[[falloff]]`, then Yes when usable in tools and the stack. |
