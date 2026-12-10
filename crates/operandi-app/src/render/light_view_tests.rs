@@ -71,6 +71,25 @@ fn picking_a_light_looks_from_it_along_its_aim() {
     assert_eq!(a.camera.lens, crate::camera::default_lens());
 }
 
+/// #943: a light turned about its own aim (roll) shows that roll.
+#[test]
+fn light_view_shows_the_lights_roll() {
+    let mut a = app();
+    let id = add_light(
+        &mut a,
+        LightKind::Spot,
+        DVec3::new(2., 3., 4.),
+        DVec3::new(-0.4, 0.6, 0.5),
+    );
+    a.enter_light_view(Some(id));
+    a.sync_camera_view(rect());
+    let f = item_frame(&a.editor.scene, id).unwrap();
+    let (_, right, up, forward) = a.camera.basis();
+    assert!((forward - f.forward).length() < 1e-9);
+    assert!((up - f.up).length() < 1e-9, "{up} vs {}", f.up);
+    assert!((right - f.right).length() < 1e-9);
+}
+
 #[test]
 fn a_point_light_looks_down_its_own_axis() {
     let mut a = app();

@@ -87,6 +87,8 @@ pub struct CommandRecord {
     /// phase 0 door 5). `None` for every command today; nothing animates
     /// yet.
     pub scene_time: Option<crate::time_tick::Tick>,
+    /// Owned kit edit data, separate from the command line and its sub-command display.
+    pub resolved_kit_edit: Option<std::sync::Arc<crate::editor::kit_edit::EditPlan>>,
 }
 
 impl CommandRecord {
@@ -101,6 +103,7 @@ impl CommandRecord {
             sub_dropped: 0,
             time,
             scene_time: None,
+            resolved_kit_edit: None,
         }
     }
     /// This record, acting at scene time `at`.

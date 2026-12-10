@@ -151,6 +151,68 @@ fn uv_input_pans_and_zooms_about_the_wheel_pointer() {
 }
 
 #[test]
+fn maya_uv_zoom_and_tumble_leave_selection_alone() {
+    let mut input = UvInput::new();
+    input.app.input_preferences.navigation = NavigationPreset::Maya;
+    let start = input.screen(0.125, 0.125);
+    let end = start + vec2(60., 20.);
+    let anchor = input.uv.to_uv(input.uv.rect, start);
+    let center = input.uv.center;
+    let zoom = input.uv.zoom;
+    input.press(start, PointerButton::Primary, Modifiers::ALT);
+    input.frame(Modifiers::ALT, vec![Event::PointerMoved(end)]);
+    assert!(matches!(input.uv.drag, Some(Drag::Nothing)));
+    input.release(end, PointerButton::Primary, Modifiers::ALT);
+    assert_eq!(input.uv.center, center);
+    assert_eq!(input.uv.zoom, zoom);
+
+    input.press(start, PointerButton::Secondary, Modifiers::ALT);
+    input.frame(Modifiers::ALT, vec![Event::PointerMoved(end)]);
+    assert!(matches!(input.uv.drag, Some(Drag::Zoom { .. })));
+    input.release(end, PointerButton::Secondary, Modifiers::ALT);
+    assert!(input.uv.zoom > zoom);
+    assert_uv(input.uv.to_uv(input.uv.rect, start), anchor);
+    assert!(input.faces().is_empty());
+    assert!(!egui::Popup::is_any_open(&input.ctx));
+}
+
+#[test]
+fn custom_uv_pan_uses_the_edited_chord() {
+    use crate::settings::mouse_map::{ACTIONS, Button, MouseChord, MouseMap};
+
+    let mut input = UvInput::new();
+    let mut map = MouseMap::default();
+    let pan = ACTIONS
+        .iter()
+        .position(|(kind, _)| *kind == NavigationKind::Pan)
+        .unwrap();
+    map.0[pan] = Some(MouseChord {
+        button: Button::Left,
+        shift: true,
+        ctrl: false,
+        alt: false,
+    });
+    input.app.input_preferences.navigation = NavigationPreset::Custom(map);
+    let start = input.screen(0.125, 0.125);
+    let end = start + vec2(60., 30.);
+    input.press(start, PointerButton::Primary, Modifiers::SHIFT);
+    input.release(start, PointerButton::Primary, Modifiers::SHIFT);
+    assert!(input.faces().is_empty());
+
+    input.press(start, PointerButton::Primary, Modifiers::SHIFT);
+    input.frame(Modifiers::SHIFT, vec![Event::PointerMoved(end)]);
+    assert!(matches!(input.uv.drag, Some(Drag::Pan { .. })));
+    input.release(end, PointerButton::Primary, Modifiers::SHIFT);
+    assert_uv(input.uv.center, DVec2::new(0.3, 0.6));
+    assert!(input.faces().is_empty());
+
+    let start = input.screen(0.125, 0.125);
+    input.press(start, PointerButton::Primary, Modifiers::NONE);
+    input.release(start, PointerButton::Primary, Modifiers::NONE);
+    assert_eq!(input.faces(), &[0]);
+}
+
+#[test]
 fn uv_input_commits_move_and_box_transform_drags() {
     for tool in [Tool::Move, Tool::UvBoxTransform] {
         let mut input = UvInput::new();

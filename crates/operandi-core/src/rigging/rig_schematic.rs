@@ -4,7 +4,10 @@
 //! (a view, not data); `operandi.rig.schematic` returns it as JSON and the
 //! app's Schematic window draws it. Wiring, unwiring and deleting go
 //! through the `operandi.rig.*` commands (RG-71/72).
+pub mod driver_projection;
+
 use crate::Scene;
+use crate::eval_state::driver_records::Catalog;
 use crate::rig::{self, Piece};
 use serde::Serialize;
 use std::collections::BTreeMap;
@@ -104,6 +107,22 @@ fn piece_output(p: &Piece) -> Option<(u64, String)> {
 /// The rig as nodes and wires (RG-70): every piece, every item a piece
 /// reads or writes, and on items only the ports in use.
 pub fn build(scene: &Scene) -> Schematic {
+    build_with_drivers(scene, &Catalog::new())
+}
+
+pub fn build_with_drivers(scene: &Scene, catalog: &Catalog) -> Schematic {
+    let mut out = build_rig(scene);
+    if scene
+        .items
+        .iter()
+        .any(|item| !item.common.kit_drivers.is_empty())
+    {
+        driver_projection::extend(&mut out, scene, catalog);
+    }
+    out
+}
+
+fn build_rig(scene: &Scene) -> Schematic {
     let broken = crate::rig_eval::broken_pieces(scene);
     let mut item_ports: BTreeMap<u64, (Vec<String>, Vec<String>, bool, bool)> = BTreeMap::new();
     let mut out = Schematic::default();
@@ -200,6 +219,9 @@ pub fn answer(
     name: &str,
     _: &serde_json::Map<String, serde_json::Value>,
 ) -> Option<Result<String, String>> {
-    (name == "operandi.rig.schematic")
-        .then(|| serde_json::to_string(&build(&e.scene)).map_err(|e| e.to_string()))
+    (name == "operandi.rig.schematic").then(|| {
+        let mut model = build_with_drivers(&e.scene, &e.eval.driver_catalog());
+        driver_projection::mark_problems(&mut model, &e.eval.driver_diagnostics().1);
+        serde_json::to_string(&model).map_err(|e| e.to_string())
+    })
 }

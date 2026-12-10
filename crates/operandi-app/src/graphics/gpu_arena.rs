@@ -489,13 +489,13 @@ impl<'a> Runs<'a> {
         self.runs.len()
     }
     /// Make the draw calls, with the pipeline and the other groups set.
-    pub fn draw(self, pass: &mut wgpu::RenderPass<'_>, look_slot: u32, placement_slot: u32) {
+    pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>, look_slot: u32, placement_slot: u32) {
         self.draw_runs(pass, look_slot, placement_slot, None);
     }
     /// `draw`, each call drawing `instances` (Instancer copies drawn by
     /// instancing, their list in vertex slot 1; instance_draw.rs).
     pub fn draw_instances(
-        self,
+        &self,
         pass: &mut wgpu::RenderPass<'_>,
         look_slot: u32,
         placement_slot: u32,
@@ -505,7 +505,7 @@ impl<'a> Runs<'a> {
     }
 
     fn draw_runs(
-        self,
+        &self,
         pass: &mut wgpu::RenderPass<'_>,
         look_slot: u32,
         placement_slot: u32,
@@ -515,7 +515,7 @@ impl<'a> Runs<'a> {
         let mut numbers_bound: Option<u32> = None;
         let mut look_bound: Option<&wgpu::BindGroup> = None;
         let mut placement_bound: Option<&wgpu::BindGroup> = None;
-        for run in self.runs {
+        for run in &self.runs {
             if let Some(look) = run.look
                 && !look_bound.is_some_and(|b| std::ptr::eq(b, look))
             {
@@ -533,11 +533,11 @@ impl<'a> Runs<'a> {
                         pass.set_vertex_buffer(0, buffer.slice(..));
                         bound = Some(chunk);
                     }
-                    pass.draw(run.range, instance);
+                    pass.draw(run.range.clone(), instance);
                     crate::graphics::draw_calls::count();
                 }
                 Source::Own(chunks) => {
-                    chunks.draw_instance(pass, run.range, instance);
+                    chunks.draw_instance(pass, run.range.clone(), instance);
                     bound = None;
                 }
                 Source::SharedIndexed(chunk, corners, at, numbers) => {
@@ -549,11 +549,11 @@ impl<'a> Runs<'a> {
                         pass.set_index_buffer(numbers.slice(..), wgpu::IndexFormat::Uint32);
                         numbers_bound = Some(at);
                     }
-                    pass.draw_indexed(run.range, 0, instance);
+                    pass.draw_indexed(run.range.clone(), 0, instance);
                     crate::graphics::draw_calls::count();
                 }
                 Source::Indexed(pieces) => {
-                    draw_indexed(pass, pieces, run.range, instance);
+                    draw_indexed(pass, pieces, run.range.clone(), instance);
                     (bound, numbers_bound) = (None, None);
                 }
             }

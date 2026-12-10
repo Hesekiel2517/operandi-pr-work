@@ -1,4 +1,4 @@
-//! Mesh operations from kits (kit API 2, KIT-1, kits plan K7;
+//! Mesh operations from kits (KIT-1, kits plan K7;
 //! docs/KITS.md).
 //!
 //! A kit's `[[meshop]]` becomes an entry in the one op table
@@ -8,11 +8,13 @@
 //! change. A scene with the op opens without the kit too: the op loads as a
 //! placeholder that keeps its values, and runs once the kit is on.
 //!
-//! The op is computed by a function of the kit's Python part,
+//! An API 2 op is computed by a function of the kit's Python part,
 //! `function(mesh, values, time)` returning a mesh. Core doesn't know
 //! Python: the app installs a [`Runner`] (operandi-python) that calls it.
 //! The function must be pure: it gets plain data and gives plain data
 //! back, and can't call Operandi (evaluation may run at any time).
+//! The API 4 adapter uses `kit_meshop_bulk` and the same operation table.
+use super::kit_meshop_bulk::{WorkerBinding, WorkerMeshOp};
 use crate::Result;
 use crate::kit_manifest::{MeshOpDecl, MeshOpField};
 use crate::meshop_types::{Field, FieldKind, OpContext, OpDef};
@@ -63,7 +65,7 @@ pub fn set_kit_on(kit: &str, on: bool) {
     }
 }
 
-fn kit_on(kit: &str) -> bool {
+pub(super) fn kit_on(kit: &str) -> bool {
     ON.lock().unwrap_or_else(|e| e.into_inner()).contains(kit)
 }
 
@@ -80,6 +82,7 @@ pub struct KitOp {
     label: String,
     folder: String,
     function: String,
+    worker: Option<Arc<WorkerBinding>>,
     selection: bool,
     time: bool,
     fields: Vec<Field>,
@@ -186,6 +189,7 @@ impl KitOp {
             label: decl.label.clone(),
             folder: decl.folder.clone(),
             function: decl.function.clone().unwrap_or_else(|| decl.name.clone()),
+            worker: None,
             selection: decl.selection,
             time: decl.time,
             fields: decl
@@ -200,6 +204,18 @@ impl KitOp {
             defaults: Value::Object(defaults),
         })
     }
+    pub(super) fn new_worker(
+        kit: &str,
+        kit_name: &str,
+        op: &WorkerMeshOp,
+        worker: Arc<WorkerBinding>,
+    ) -> Result<Self> {
+        let mut def = Self::new(kit, kit_name, &op.decl)?;
+        def.function = op.callback().into();
+        def.worker = Some(worker);
+        Ok(def)
+    }
+
     fn decl_field(&self, key: &str) -> Option<&Field> {
         self.fields.iter().find(|f| f.key == key)
     }
@@ -278,6 +294,10 @@ fn field_check(field: &Field, v: &Value) -> Result<()> {
 }
 
 impl OpDef for KitOp {
+    fn legacy_kit(&self) -> Option<&str> {
+        self.worker.is_none().then_some(self.kit.as_str())
+    }
+
     fn id(&self) -> &str {
         &self.id
     }
@@ -289,6 +309,22 @@ impl OpDef for KitOp {
     }
     fn takes_selection(&self) -> bool {
         self.selection
+    }
+    fn takes_falloffs(&self) -> bool {
+        self.worker.is_some()
+    }
+    fn applies_falloff_weights(&self) -> bool {
+        self.worker.is_some()
+    }
+    fn runs_without_polygons(&self) -> bool {
+        self.worker.is_some()
+    }
+    fn scene_reads(&self, _: &Value, _: &crate::Scene, _: u64) -> Vec<f64> {
+        self.worker
+            .as_ref()
+            .map(|worker| worker.revision())
+            .into_iter()
+            .collect()
     }
     fn fields(&self) -> &[Field] {
         &self.fields
@@ -320,6 +356,12 @@ impl OpDef for KitOp {
         self.time
     }
     fn run(&self, ctx: &OpContext, values: &Value) -> Result<Mesh> {
+        if let Some(worker) = &self.worker {
+            let values = self.read(self.version(), values)?;
+            return worker
+                .run(&self.function, self.time, ctx, &values)
+                .map_err(|error| format!("{}: {error}", self.label));
+        }
         if !kit_on(&self.kit) {
             return Err(format!("{} needs the kit {} on", self.label, self.kit_name));
         }

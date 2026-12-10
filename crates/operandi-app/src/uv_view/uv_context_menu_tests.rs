@@ -393,3 +393,37 @@ fn uv_clipboard_round_trip_respects_selection_order_and_undo() {
     assert_eq!(uv_rows(&reopened), swapped);
     assert_eq!(reopened.active().unwrap().mesh.vertices, vertices);
 }
+
+#[test]
+fn maya_alt_middle_drag_pans_the_uv_view() {
+    let mut app = seam_app();
+    app.toggle_uv_view();
+    let ctx = warm(&mut app);
+    app.input_preferences.navigation = crate::preferences::NavigationPreset::Maya;
+    let view = app.active_view;
+    let start = app.uv_views[&view].rect.center();
+    let center = app.uv_views[&view].center;
+    let end = start + vec2(60., 20.);
+    let mods = Modifiers {
+        alt: true,
+        ..Modifiers::NONE
+    };
+    let button = |pos, pressed| Event::PointerButton {
+        pos,
+        pressed,
+        button: PointerButton::Middle,
+        modifiers: mods,
+    };
+    draw_held(
+        &mut app,
+        &ctx,
+        SIZE,
+        vec![Event::PointerMoved(start), button(start, true)],
+        mods,
+    );
+    draw_held(&mut app, &ctx, SIZE, vec![Event::PointerMoved(end)], mods);
+    assert!(matches!(app.uv_views[&view].drag, Some(Drag::Pan { last }) if last == end));
+    draw_held(&mut app, &ctx, SIZE, vec![button(end, false)], mods);
+    assert_ne!(app.uv_views[&view].center, center);
+    assert!(app.uv_views[&view].drag.is_none());
+}

@@ -16,6 +16,9 @@
 //! mesh's UVs are drawn; G (centre on the cursor) is left to Edge Slice; the
 //! overlap tint marks whole overlapping triangles.
 use super::*;
+use crate::input::NavigationKind;
+use crate::preferences::NavigationPreset;
+use egui::PointerButton;
 use glam::DVec2;
 use operandi_core::Component;
 use operandi_core::click_select::ClickHow;
@@ -201,6 +204,13 @@ enum Drag {
     },
     /// A press that does nothing (Element Move over empty space, TWK-23).
     Nothing,
+}
+
+fn uv_drag_zoom(r: Rect, uv: &UvView, at: Pos2) -> Drag {
+    Drag::Zoom {
+        last: at,
+        anchor: uv.to_uv(r, at),
+    }
 }
 
 /// A UV transform handle (UVE-1 section 2: U axis, V axis, a centre handle
@@ -829,24 +839,27 @@ impl Operandi {
         }
         // PNT-215: a paint tool paints the image in the UV view.
         #[cfg(feature = "painting")]
-        if self.uv_paint_input(ui, r, uv) {
+        if (uv.drag.is_none() || self.uv_uses_native_navigation()) && self.uv_paint_input(ui, r, uv)
+        {
             return;
         }
-        let press = response.interact_pointer_pos().unwrap_or(r.center());
-        if response.drag_started_by(egui::PointerButton::Primary) {
-            // Where the press was, not where the drag threshold was passed.
+        if response.drag_started() {
             let at = ui
                 .input(|i| i.pointer.press_origin())
                 .filter(|p| r.contains(*p))
-                .unwrap_or(press);
-            uv.drag = Some(self.uv_begin_primary_drag(r, uv, at, mods));
-        }
-        if response.drag_started_by(egui::PointerButton::Secondary) && !mods.alt {
-            let at = ui
-                .input(|i| i.pointer.press_origin())
-                .filter(|p| r.contains(*p))
-                .unwrap_or(press);
-            uv.drag = Some(self.uv_begin_secondary_drag(r, uv, at));
+                .or_else(|| response.interact_pointer_pos())
+                .unwrap_or(r.center());
+            for button in [
+                PointerButton::Primary,
+                PointerButton::Middle,
+                PointerButton::Secondary,
+            ] {
+                if response.drag_started_by(button)
+                    && let Some(drag) = self.uv_begin_drag(r, uv, at, button, mods)
+                {
+                    uv.drag = Some(drag);
+                }
+            }
         }
         // Apply the release position before committing the drag.
         if (response.dragged() || response.drag_stopped())
@@ -870,6 +883,47 @@ impl Operandi {
         self.uv_click_input(response, r, uv, mods);
     }
 
+    fn uv_uses_native_navigation(&self) -> bool {
+        self.input_preferences.navigation == NavigationPreset::Operandi
+    }
+
+    pub(crate) fn uv_remapped_navigation(
+        &self,
+        button: PointerButton,
+        mods: Modifiers,
+    ) -> Option<NavigationKind> {
+        if self.uv_uses_native_navigation() {
+            return None;
+        }
+        self.input_preferences.navigation.navigation(button, mods)
+    }
+
+    fn uv_begin_drag(
+        &mut self,
+        r: Rect,
+        uv: &mut UvView,
+        at: Pos2,
+        button: PointerButton,
+        mods: Modifiers,
+    ) -> Option<Drag> {
+        if let Some(action) = self.uv_remapped_navigation(button, mods) {
+            // UVS-1 §4 keeps the view flat. Reserve other navigation chords
+            // so a tumble cannot start a selection or edit UVs.
+            return Some(match action {
+                NavigationKind::Pan => Drag::Pan { last: at },
+                NavigationKind::Zoom => uv_drag_zoom(r, uv, at),
+                _ => Drag::Nothing,
+            });
+        }
+        match button {
+            PointerButton::Primary => Some(self.uv_begin_primary_drag(r, uv, at, mods)),
+            PointerButton::Secondary if !self.uv_uses_native_navigation() || !mods.alt => {
+                Some(self.uv_begin_secondary_drag(r, uv, at))
+            }
+            _ => None,
+        }
+    }
+
     fn uv_begin_primary_drag(
         &mut self,
         r: Rect,
@@ -877,12 +931,17 @@ impl Operandi {
         at: Pos2,
         mods: Modifiers,
     ) -> Drag {
-        if mods.alt && !self.uv_tool_live() {
+        // UVS-1 §4: preserve the native UV chords, including Cmd zoom and
+        // the live UV tool's priority over Alt+left.
+        let native_navigation = self.uv_uses_native_navigation()
+            && self
+                .input_preferences
+                .navigation
+                .navigation(PointerButton::Primary, mods)
+                .is_some();
+        if native_navigation && !self.uv_tool_live() {
             if mods.command || mods.ctrl {
-                Drag::Zoom {
-                    last: at,
-                    anchor: uv.to_uv(r, at),
-                }
+                uv_drag_zoom(r, uv, at)
             } else {
                 Drag::Pan { last: at }
             }
@@ -978,7 +1037,7 @@ impl Operandi {
                 constrain: (mods.command || mods.ctrl) && !tear,
                 step: mods.command || mods.ctrl,
             }
-        } else if mods.alt {
+        } else if native_navigation {
             Drag::Pan { last: at }
         } else {
             // Paint selection: plain starts over, Shift adds, Ctrl removes.
@@ -1139,6 +1198,13 @@ impl Operandi {
     }
 
     fn uv_click_input(&mut self, response: &Response, r: Rect, uv: &mut UvView, mods: Modifiers) {
+        if response.clicked()
+            && self
+                .uv_remapped_navigation(PointerButton::Primary, mods)
+                .is_some()
+        {
+            return;
+        }
         if response.clicked()
             && let Some(p) = response.interact_pointer_pos()
             && self.uv_place_element_center(r, uv, p)

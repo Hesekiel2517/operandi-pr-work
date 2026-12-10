@@ -1,0 +1,221 @@
+{
+  "schema": 1,
+  "exchanges": [
+    {
+      "request": {
+        "stamp": {
+          "generation": 1,
+          "document": 2,
+          "sequence": 1
+        },
+        "basis": {
+          "document": 2,
+          "snapshot": 3,
+          "revision": 4
+        },
+        "target": {
+          "kind": "echo"
+        },
+        "modifiers": {
+          "shift": false,
+          "control": false,
+          "alt": false,
+          "command": false
+        },
+        "input": {
+          "kind": "text",
+          "text": "Loom"
+        }
+      },
+      "reply": {
+        "stamp": {
+          "generation": 1,
+          "document": 2,
+          "sequence": 1
+        },
+        "body": {
+          "kind": "echo",
+          "value": {
+            "stamp": {
+              "generation": 1,
+              "document": 2,
+              "sequence": 1
+            },
+            "basis": {
+              "document": 2,
+              "snapshot": 3,
+              "revision": 4
+            },
+            "target": {
+              "kind": "echo"
+            },
+            "modifiers": {
+              "shift": false,
+              "control": false,
+              "alt": false,
+              "command": false
+            },
+            "input": {
+              "kind": "text",
+              "text": "Loom"
+            }
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "stamp": {
+          "generation": 1,
+          "document": 2,
+          "sequence": 2
+        },
+        "basis": {
+          "document": 2,
+          "snapshot": 3,
+          "revision": 4
+        },
+        "target": {
+          "kind": "tool",
+          "session": 5,
+          "view": 6,
+          "handle": null
+        },
+        "modifiers": {
+          "shift": false,
+          "control": false,
+          "alt": false,
+          "command": false
+        },
+        "input": {
+          "kind": "press",
+          "point": [
+            100.0,
+            200.0
+          ],
+          "button": "primary"
+        }
+      },
+      "reply": {
+        "stamp": {
+          "generation": 1,
+          "document": 2,
+          "sequence": 2
+        },
+        "body": {
+          "kind": "tool",
+          "pick": {
+            "kind": "hit",
+            "position": [
+              1.0,
+              0.0,
+              0.0
+            ],
+            "normal": [
+              0.0,
+              1.0,
+              0.0
+            ],
+            "distance": 2.0,
+            "item": 8,
+            "element": null,
+            "source": null
+          },
+          "draw": [
+            {
+              "space": "world_metres",
+              "depth": "tested",
+              "role": "handle",
+              "handle": 9,
+              "primitive": {
+                "kind": "point",
+                "position": [
+                  1.0,
+                  0.0,
+                  0.0
+                ]
+              }
+            }
+          ],
+          "edit": {
+            "basis": {
+              "document": 2,
+              "snapshot": 3,
+              "revision": 4
+            },
+            "channel": {
+              "item": 8,
+              "key": "loom.profile.gain"
+            },
+            "value": {
+              "type": "number",
+              "value": 0.5
+            }
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "stamp": {
+          "generation": 1,
+          "document": 2,
+          "sequence": 3
+        },
+        "basis": {
+          "document": 2,
+          "snapshot": 3,
+          "revision": 4
+        },
+        "target": {
+          "kind": "widget",
+          "view": 6,
+          "widget": 7
+        },
+        "modifiers": {
+          "shift": false,
+          "control": false,
+          "alt": false,
+          "command": false
+        },
+        "input": {
+          "kind": "wheel",
+          "point": [
+            100.0,
+            200.0
+          ],
+          "delta": [
+            0.0,
+            1.0
+          ],
+          "unit": "line"
+        }
+      },
+      "reply": {
+        "stamp": {
+          "generation": 1,
+          "document": 2,
+          "sequence": 3
+        },
+        "body": {
+          "kind": "widget",
+          "form": [
+            {
+              "kind": "hit_region",
+              "id": 9,
+              "label": "Profile knot",
+              "bounds": [
+                96.0,
+                196.0,
+                8.0,
+                8.0
+              ]
+            }
+          ],
+          "draw": [],
+          "edit": null
+        }
+      }
+    }
+  ]
+}

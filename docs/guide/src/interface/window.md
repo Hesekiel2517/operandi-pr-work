@@ -56,7 +56,10 @@ report a problem.
 6. **View dot**: drag it to move this view or tear it off into its own
    window. Right-click it for the view's frame menu.
 7. **View header**: pick the view's camera (**Perspective**, **Top**,
-   **Front**, …), its look, and what it shows.
+   **Front**, …), its look, and what it shows. **Camera** looks through
+   the scene's camera as it renders, turned the same way: a camera
+   rotated about its own aim shows the view tilted to match. A light's
+   view does the same.
 8. **Navigation buttons**: drag these to pan, turn and zoom the view, fill
    the window with it, or open its settings (the gear). The settings,
    **Viewport Properties**, also open with **O** over a view: the panel
@@ -319,7 +322,7 @@ each item's bounding box in the view's wireframe colour. **Don't Show** hides
 those items from the viewport. A note such as **39 items hidden: not enough
 card memory** stays until they return. An unloaded mesh shows a red box in place of its eye
 in the [Items list](../panels/items-list.md). It still appears in final
-renders, Cycles Preview, and rendered viewports. Click the red eye to
+renders, Cycles Preview, and rendered viewports. Click the red box to
 request the mesh again if it fits.
 
 Operandi gives up off-screen meshes first, followed by meshes hidden behind

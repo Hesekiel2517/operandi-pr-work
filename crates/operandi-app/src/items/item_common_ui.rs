@@ -196,7 +196,14 @@ impl Operandi {
                     let same = values
                         .iter()
                         .all(|c| c.display.label_offset[axis] == first.display.label_offset[axis]);
-                    let mut v = first.display.label_offset[axis];
+                    // #948: a drag on the arrows changes the value a little
+                    // each frame; keep the value being dragged (under a key
+                    // known before the field is drawn) so the steps add up
+                    // instead of restarting from the stored offset.
+                    let key = egui::Id::new(("item-label-offset", axis));
+                    let mut v = ui
+                        .data(|d| d.get_temp::<f64>(key))
+                        .unwrap_or(first.display.label_offset[axis]);
                     crate::form::rows::status(v != default.label_offset[axis]);
                     if let Some(item) = self.editor.scene.selection.item {
                         let edit = if axis == 0 {
@@ -225,10 +232,10 @@ impl Operandi {
                         || r.lost_focus()
                         || (r.changed() && !r.dragged() && !r.has_focus());
                     if r.changed() {
-                        ui.data_mut(|d| d.insert_temp(r.id, v));
+                        ui.data_mut(|d| d.insert_temp(key, v));
                     }
                     if done {
-                        let v = ui.data_mut(|d| d.remove_temp::<f64>(r.id)).unwrap_or(v);
+                        let v = ui.data_mut(|d| d.remove_temp::<f64>(key)).unwrap_or(v);
                         if !same || (v - first.display.label_offset[axis]).abs() > 1e-12 {
                             self.run_common(if axis == 0 {
                                 ItemCommonEdit::LabelOffsetX(v)
@@ -240,6 +247,9 @@ impl Operandi {
                 }
             }
         });
+        if values.len() == 1 {
+            super::kit_package_ui::saved_kit_behavior(ui, &first);
+        }
     }
 
     /// Assembly tab (CP-A01, CP-A02).

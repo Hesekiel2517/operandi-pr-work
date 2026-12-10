@@ -50,3 +50,4 @@ pub mod physics_smoke_adapter;
 pub mod physics_smoke_commands;
 #[cfg(feature = "physics")]
 pub mod physics_smoke_output;
+pub mod physics_solver_uses;

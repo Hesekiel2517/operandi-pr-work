@@ -156,6 +156,16 @@ fn reach() -> Vec<Reach> {
                 "pub struct KitMaterialKind",
             ),
         ),
+        include!("kit_reach/worker_runtime.rs"),
+        r(
+            "API 4 worker callbacks",
+            Planned,
+            "",
+            (
+                "crates/operandi-core/src/kits/kit_contract.rs",
+                "pub struct KitContract",
+            ),
+        ),
         r(
             "File exporters",
             Planned,

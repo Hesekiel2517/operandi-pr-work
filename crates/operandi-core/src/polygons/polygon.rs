@@ -467,41 +467,138 @@ pub(crate) fn validate_cap_edges(
             edges.insert((a.min(b), a.max(b)));
         }
     }
-    // Bound the quadratic intersection guard as a technical operation budget.
-    if edges.len().saturating_mul(edges.len()) > 16_000_000 {
-        return Err(
-            "Bevel boundary validation exceeds 16 million edge-pair budget; reduce selection"
-                .into(),
-        );
-    }
     let edges: Vec<_> = edges.into_iter().collect();
     let eps = span * span * 1e-12;
-    for (i, &(a, b)) in edges.iter().enumerate() {
-        for &(c, d) in &edges[i + 1..] {
-            if [a, b].contains(&c) || [a, b].contains(&d) {
-                continue;
-            }
-            let (pa, pb, pc, pd) = (cap[&a], cap[&b], cap[&c], cap[&d]);
-            let cross = |a: DVec3, b: DVec3, c: DVec3| (b - a).cross(c - a).dot(normal);
-            if cross(pa, pb, pc) * cross(pa, pb, pd) <= eps * eps
-                && cross(pc, pd, pa) * cross(pc, pd, pb) <= eps * eps
-                && pa
-                    .min(pb)
-                    .cmple(pc.max(pd) + DVec3::splat(span * 1e-12))
-                    .all()
-                && pc
-                    .min(pd)
-                    .cmple(pa.max(pb) + DVec3::splat(span * 1e-12))
-                    .all()
-            {
-                return Err(
-                    "Inset crosses cap edges or hole boundaries; reduce its magnitude (M17-Q04)"
-                        .into(),
-                );
+    let reach = DVec3::splat(span * 1e-12);
+    let crosses = |i: usize, j: usize| {
+        let ((a, b), (c, d)) = (edges[i], edges[j]);
+        if [a, b].contains(&c) || [a, b].contains(&d) {
+            return false;
+        }
+        let (pa, pb, pc, pd) = (cap[&a], cap[&b], cap[&c], cap[&d]);
+        let cross = |a: DVec3, b: DVec3, c: DVec3| (b - a).cross(c - a).dot(normal);
+        cross(pa, pb, pc) * cross(pa, pb, pd) <= eps * eps
+            && cross(pc, pd, pa) * cross(pc, pd, pb) <= eps * eps
+            && pa.min(pb).cmple(pc.max(pd) + reach).all()
+            && pc.min(pd).cmple(pa.max(pb) + reach).all()
+    };
+    // Two edges can only cross where their boxes overlap, so each edge is
+    // tested against the edges sharing a grid cell with it, not against
+    // every other edge (that was quadratic, and refused past 16 million
+    // pairs).
+    let boxes: Vec<(DVec3, DVec3)> = edges
+        .iter()
+        .map(|&(a, b)| (cap[&a].min(cap[&b]) - reach, cap[&a].max(cap[&b]) + reach))
+        .collect();
+    if any_overlapping_boxes(&boxes, crosses) {
+        return Err(
+            "Inset crosses cap edges or hole boundaries; reduce its magnitude (M17-Q04)".into(),
+        );
+    }
+    Ok(())
+}
+
+/// An edge whose box spans more grid cells than this is kept out of the
+/// grid and tested against every edge: one long edge among short ones
+/// must not fill thousands of cells.
+const MOST_CELLS_A_BOX: i64 = 64;
+
+/// Whether `test(i, j)` holds for any two different boxes `(low, high)`
+/// that overlap or touch. It may be asked about a pair more than once, in
+/// either order, and about some pairs that don't overlap (boxes sharing a
+/// grid cell). A box that isn't finite is tested against every other.
+fn any_overlapping_boxes(
+    boxes: &[(DVec3, DVec3)],
+    mut test: impl FnMut(usize, usize) -> bool,
+) -> bool {
+    let finite = |b: &(DVec3, DVec3)| b.0.is_finite() && b.1.is_finite();
+    let mut low = DVec3::INFINITY;
+    let (mut sum, mut count) = (0., 0usize);
+    for b in boxes.iter().filter(|b| finite(b)) {
+        low = low.min(b.0);
+        sum += (b.1 - b.0).max_element();
+        count += 1;
+    }
+    // Cells about as wide as an average box, so a cell holds few of them.
+    let size = if count > 0 { sum / count as f64 } else { 0. };
+    let gridded = size > 0. && size.is_finite();
+    let cell = |p: DVec3| ((p - low) / size).floor().to_array().map(|x| x as i64);
+    let mut cells: HashMap<[i64; 3], Vec<usize>> = HashMap::new();
+    let mut wide = Vec::new();
+    for (i, b) in boxes.iter().enumerate() {
+        if !gridded || !finite(b) {
+            wide.push(i);
+            continue;
+        }
+        let (from, to) = (cell(b.0), cell(b.1));
+        let spans = (0..3).fold(1i64, |n, k| n.saturating_mul(to[k] - from[k] + 1));
+        if spans > MOST_CELLS_A_BOX {
+            wide.push(i);
+            continue;
+        }
+        for x in from[0]..=to[0] {
+            for y in from[1]..=to[1] {
+                for z in from[2]..=to[2] {
+                    cells.entry([x, y, z]).or_default().push(i);
+                }
             }
         }
     }
-    Ok(())
+    for together in cells.values() {
+        for (k, &i) in together.iter().enumerate() {
+            if together[k + 1..].iter().any(|&j| test(i, j)) {
+                return true;
+            }
+        }
+    }
+    wide.iter()
+        .any(|&i| (0..boxes.len()).any(|j| j != i && test(i, j)))
+}
+
+#[cfg(test)]
+mod box_tests {
+    use super::*;
+
+    /// Every overlapping pair is asked about, whatever the mix of sizes.
+    #[test]
+    fn no_overlapping_pair_is_missed() {
+        let mut state = 0x9e37_79b9_7f4a_7c15_u64;
+        let mut next = || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            (state % 1_000) as f64 / 100.
+        };
+        let mut boxes: Vec<(DVec3, DVec3)> = (0..300)
+            .map(|k| {
+                let low = DVec3::new(next(), next(), 0.);
+                // Mostly small boxes, a few long ones, one not finite.
+                let side = if k % 50 == 0 { 8. } else { 0.3 };
+                (low, low + DVec3::new(next() * side / 10., side, 0.))
+            })
+            .collect();
+        boxes.push((DVec3::NAN, DVec3::ONE));
+        let mut asked = BTreeSet::new();
+        assert!(!any_overlapping_boxes(&boxes, |i, j| {
+            assert_ne!(i, j);
+            asked.insert((i.min(j), i.max(j)));
+            false
+        }));
+        for (i, a) in boxes.iter().enumerate() {
+            for (j, b) in boxes.iter().enumerate().skip(i + 1) {
+                if a.0.cmple(b.1).all() && b.0.cmple(a.1).all() {
+                    assert!(asked.contains(&(i, j)), "missed boxes {i} and {j}");
+                }
+            }
+        }
+        // Far fewer questions than every pair.
+        assert!(
+            asked.len() < boxes.len() * boxes.len() / 8,
+            "{}",
+            asked.len()
+        );
+        assert!(any_overlapping_boxes(&boxes, |i, j| i + j > 0));
+    }
 }
 
 impl Mesh {

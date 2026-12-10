@@ -40,6 +40,10 @@ Left** doesn't also start with **Alt + Shift** held. A plain left click
 always selects and drives tools, so it can't navigate. When two actions
 share a gesture, an orange line says which one wins.
 
+The UV view uses the selected preset's **Pan** and **Zoom** bindings.
+The native preset has its own UV gestures. See [Navigating the UV
+view](../uv/selecting-uvs.md#navigating-the-uv-view).
+
 ### Mouse actions
 
 The **Mouse Actions** section on the **Input** page (folded until you

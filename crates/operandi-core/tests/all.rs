@@ -318,6 +318,10 @@ mod env_texture_locator;
 mod environments;
 #[path = "eval_build.rs"]
 mod eval_build;
+#[path = "eval_driver_records.rs"]
+mod eval_driver_records;
+#[path = "eval_drivers.rs"]
+mod eval_drivers;
 #[path = "eval_graph.rs"]
 mod eval_graph;
 #[path = "eval_probe.rs"]
@@ -447,8 +451,12 @@ mod item_tabs_tier3;
 mod item_transforms_measured;
 #[path = "join_symmetry.rs"]
 mod join_symmetry;
+#[path = "kit_api_contract.rs"]
+mod kit_api_contract;
 #[path = "kit_commands.rs"]
 mod kit_commands;
+#[path = "kit_compatibility.rs"]
+mod kit_compatibility;
 #[path = "kit_hydra.rs"]
 mod kit_hydra;
 #[path = "kit_item_kinds.rs"]
@@ -457,6 +465,8 @@ mod kit_item_kinds;
 mod kit_live;
 #[path = "kit_materials.rs"]
 mod kit_materials;
+#[path = "kit_meshop_bulk.rs"]
+mod kit_meshop_bulk;
 #[path = "kit_packages.rs"]
 mod kit_packages;
 #[path = "kit_reach.rs"]
@@ -844,6 +854,8 @@ mod physics_shatter_levels;
 mod physics_shatter_look;
 #[path = "physics_smoke.rs"]
 mod physics_smoke;
+#[path = "physics_solver_uses.rs"]
+mod physics_solver_uses;
 #[path = "pick_order.rs"]
 mod pick_order;
 #[cfg(operandi_specs)]

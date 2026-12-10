@@ -484,7 +484,11 @@ impl ToolChain {
     /// only by the weight at its old place. `None` when it applied (or
     /// the op shapes itself), else why the op's result isn't shaped.
     pub fn weigh(&self, type_id: &str, input: &Mesh, out: &mut Mesh) -> Option<&'static str> {
-        if self.is_empty() || SHAPED.contains(&type_id) || !takes_falloff(type_id) {
+        if self.is_empty() || SHAPED.contains(&type_id) {
+            return None;
+        }
+        let def = crate::meshop_types::op_def(type_id)?;
+        if !def.takes_falloffs() || def.applies_falloff_weights() {
             return None;
         }
         // MSF-07: UV and vertex map steps have the slot, but what they

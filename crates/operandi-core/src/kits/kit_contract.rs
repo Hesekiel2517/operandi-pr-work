@@ -1,0 +1,76 @@
+//! API 4 manifest preflight for the future worker activation path.
+//! The installed-kit loader continues to use the API 1–3 manifest.
+use crate::Result;
+use crate::kits::kit_manifest::check_meshop_decls;
+use crate::kits::kit_manifest::{KitInfo, MANIFEST_FILE, refuse_newer};
+use crate::kits::kit_meshop_bulk::WorkerMeshOp;
+use operandi_kit_api::MANIFEST_API;
+use operandi_kit_api::capability::{Catalog, Requirements};
+use serde::Deserialize;
+use toml::Value;
+
+#[derive(Clone, Debug)]
+pub struct KitContract {
+    pub kit: KitInfo,
+    pub meshops: Vec<WorkerMeshOp>,
+    requirements: Requirements,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawContract {
+    kit: toml::Table,
+    #[serde(default, rename = "meshop")]
+    meshops: Vec<toml::Table>,
+}
+
+fn capability_list(kit: &mut toml::Table, name: &str) -> Result<Vec<String>> {
+    kit.remove(name)
+        .map(|value| {
+            value.try_into().map_err(|e: toml::de::Error| {
+                format!(
+                    "{MANIFEST_FILE}: [kit].{name} must be a list of capability strings: {}",
+                    e.message()
+                )
+            })
+        })
+        .transpose()
+        .map(Option::unwrap_or_default)
+}
+
+impl KitContract {
+    /// Validate a worker manifest without loading code or registering contributions.
+    pub fn parse(text: &str) -> Result<Self> {
+        let decode_error = |e: toml::de::Error| format!("{MANIFEST_FILE}: {}", e.message());
+        let value: Value = toml::from_str(text).map_err(decode_error)?;
+        if let Some(kit) = value.get("kit") {
+            refuse_newer(kit, MANIFEST_API)?;
+        }
+        let RawContract { mut kit, meshops } = value.try_into().map_err(decode_error)?;
+        let required = capability_list(&mut kit, "required_capabilities")?;
+        let optional = capability_list(&mut kit, "optional_capabilities")?;
+        let kit: KitInfo = Value::Table(kit).try_into().map_err(decode_error)?;
+        if kit.api_version != MANIFEST_API {
+            return Err(format!(
+                "Worker contracts need api_version = {MANIFEST_API}"
+            ));
+        }
+        kit.check_metadata()?;
+        let requirements = Requirements::parse(&required, &optional)?;
+        let meshops = meshops
+            .into_iter()
+            .map(WorkerMeshOp::parse)
+            .collect::<Result<Vec<_>>>()?;
+        check_meshop_decls(meshops.iter().map(|op| &op.decl))?;
+        Ok(Self {
+            kit,
+            meshops,
+            requirements,
+        })
+    }
+
+    /// Call with the capabilities available to this generation before publishing anything.
+    pub fn negotiate(&self, offered: &Catalog) -> Result<Catalog> {
+        self.requirements.negotiate(offered)
+    }
+}

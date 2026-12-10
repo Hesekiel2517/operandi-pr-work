@@ -27,6 +27,11 @@ pub(super) const COMMANDS: &[Entry] = &[
         .args(&[arg("id", TEXT, N)])
         .example("operandi.kit.enable id:off_import")
         .side_effect(),
+    script("operandi.kit.tool", Files, "Starts or drops a running kit's viewport tool.")
+        .operandi()
+        .args(&[arg("id", TEXT, N)])
+        .example("operandi.kit.tool id:loom_worker")
+        .ui(),
     script("operandi.kit.disable", Files, "Turns a kit off (id:): its file types leave File > Import; scenes that used it still open. Not undoable.")
         .operandi()
         .args(&[arg("id", TEXT, N)])

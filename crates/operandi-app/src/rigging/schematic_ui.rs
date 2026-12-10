@@ -9,7 +9,7 @@
 use crate::command_handlers::Commands;
 use crate::*;
 use operandi_core::command_registry::{self as table, Area};
-use operandi_core::rig_schematic::{self, Schematic, WORLD};
+use operandi_core::rig_schematic::{self, Schematic, WORLD, driver_projection};
 use operandi_core::schematic_layout::{ADD, Metrics};
 use operandi_core::schematic_pages::{self, PageId, PageView};
 use std::collections::BTreeMap;
@@ -210,6 +210,9 @@ pub(crate) fn connect_line(
     let (Some(a), Some(b)) = (node(from), node(to)) else {
         return Err("That node is gone".into());
     };
+    if driver_projection::parse(from).is_some() || driver_projection::parse(to).is_some() {
+        return kit_driver_line(a, from_port, b, to_port);
+    }
     match (a.piece, b.piece) {
         // A channel into a modifier input (or a link's driver).
         (false, true) => {
@@ -250,6 +253,31 @@ pub(crate) fn connect_line(
         }
         (true, true) => Err("Wire pieces through an item's channels".into()),
     }
+}
+
+// UIC-160: releasing a wire records the same command as scripts.
+fn kit_driver_line(
+    from: &rig_schematic::Node,
+    from_port: &str,
+    to: &rig_schematic::Node,
+    to_port: &str,
+) -> Result<String> {
+    let source = driver_projection::parse(&from.key).ok_or("Start at a kit driver output")?;
+    let target = driver_projection::parse(&to.key).ok_or("Drop on a kit driver input")?;
+    let output = from
+        .outputs
+        .iter()
+        .position(|port| port == from_port)
+        .ok_or("Driver output is gone")?;
+    let input = to
+        .inputs
+        .iter()
+        .position(|port| port == to_port)
+        .ok_or("Driver input is gone")?;
+    Ok(format!(
+        "operandi.kit.driverWire source:{} sourceSlot:{} output:{output} target:{} targetSlot:{} input:{input}",
+        source.item, source.slot, target.item, target.slot,
+    ))
 }
 
 /// `key@x/y` pairs for `schematicPlace` / `workspaceAdd`.
@@ -330,13 +358,22 @@ impl Operandi {
     pub(crate) fn schematic_page(&mut self, page: PageId) -> PageView {
         use std::hash::{Hash, Hasher};
         let scene = &self.editor.scene;
+        let catalog = self.editor.eval.driver_catalog();
         let mut h = std::collections::hash_map::DefaultHasher::new();
         serde_json::to_string(&scene.animation.rig)
             .unwrap_or_default()
             .hash(&mut h);
         for i in &scene.items {
             (i.id, &i.name).hash(&mut h);
+            if !i.common.kit_drivers.is_empty() {
+                serde_json::to_string(&i.common.kit_drivers)
+                    .unwrap_or_default()
+                    .hash(&mut h);
+            }
         }
+        format!("{catalog:?}").hash(&mut h);
+        let (_, problems) = self.editor.eval.driver_diagnostics();
+        problems.hash(&mut h);
         let hash = h.finish();
         if let Some((k, p, view)) = &self.schematic.cache
             && *k == hash
@@ -344,7 +381,9 @@ impl Operandi {
         {
             return view.clone();
         }
-        let view = schematic_pages::page(scene, page, &Metrics::default());
+        let mut view =
+            schematic_pages::page_with_drivers(scene, page, &Metrics::default(), &catalog);
+        driver_projection::mark_problems(&mut view.schematic, &problems);
         self.schematic.cache = Some((hash, page, view.clone()));
         view
     }
@@ -864,7 +903,10 @@ impl Operandi {
             } else {
                 w.to_port.clone()
             };
-            let selected = self.schematic.selected_wire.as_ref() == Some(&(w.piece, port.clone()));
+            let kit_wire = driver_projection::parse(&w.from).is_some()
+                || driver_projection::parse(&w.to).is_some();
+            let selected = !kit_wire
+                && self.schematic.selected_wire.as_ref() == Some(&(w.piece, port.clone()));
             let colour = if selected {
                 crate::theme::orange()
             } else {
@@ -876,7 +918,7 @@ impl Operandi {
                 Color32::TRANSPARENT,
                 Stroke::new(if selected { wire_w + 1. } else { wire_w }, colour),
             ));
-            if let Some(p) = pointer {
+            if !kit_wire && let Some(p) = pointer {
                 let d = wire_distance(pts, p);
                 if d < 6. && nearest.as_ref().is_none_or(|n| d < n.0) {
                     nearest = Some((d, (w.piece, port)));
@@ -1538,8 +1580,11 @@ impl Operandi {
         lines: &mut Vec<String>,
     ) {
         let id_of = |k: &str| k.split_once(':').and_then(|(_, i)| i.parse::<u64>().ok());
-        // "+" on either end: pick the channel, then wire.
-        if from_port == ADD || to_port == ADD {
+        // "+" on built-in item nodes opens the channel picker.
+        if (from_port == ADD || to_port == ADD)
+            && driver_projection::parse(from).is_none()
+            && driver_projection::parse(to).is_none()
+        {
             let placeholder = "{}";
             let (fp, tp, item) = if from_port == ADD {
                 (placeholder, to_port, id_of(from))
