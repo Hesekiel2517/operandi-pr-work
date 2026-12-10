@@ -401,7 +401,7 @@ fn kit_meshop_bulk_upgrades_a_saved_legacy_step_after_the_old_kit_is_off() {
         .replace("api_version = 4", "api_version = 2")
         .replace("callback = \"lift\"", "function = \"lift\"")
         .replace("effect = \"positions\"\n", "");
-    let legacy = KitManifest::parse(&legacy).unwrap();
+    let legacy = KitManifest::parse(&format!("{legacy}\n[python]\n")).unwrap();
     assert!(kit_meshop::register_kit_ops(kit, "Lift", &legacy.meshops).is_empty());
     let (mut editor, item) = editor();
     editor
