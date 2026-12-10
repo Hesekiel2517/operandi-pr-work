@@ -12,3 +12,6 @@ pub use worker::{Event, Worker, WorkerError};
 
 /// Internal argument for the bundled app's worker entry point.
 pub const WORKER_ARG: &str = "--kit-api4-worker";
+
+/// Maximum bytes in one request or reply packet.
+pub const MAX_PACKET_BYTES: usize = protocol::MAX_BULK_BYTES;

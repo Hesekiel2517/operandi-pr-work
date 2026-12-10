@@ -300,7 +300,10 @@ fn validate_reply(request: &Request, reply: &Response) -> Result<(), WorkerError
     let correct = match (&request.target, &reply.body) {
         (Target::Evaluate { .. }, Reply::Evaluated { basis, .. }) => {
             *basis == request.basis
-                && matches!(request.input, operandi_kit_api::interaction::Input::Evaluate { .. })
+                && matches!(
+                    request.input,
+                    operandi_kit_api::interaction::Input::Evaluate { .. }
+                )
         }
         (Target::Echo, Reply::Echo { value }) => value == request,
         (Target::Observe, Reply::Observed) => matches!(

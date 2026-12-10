@@ -273,7 +273,7 @@ and `scene.channels.edit@1` in its manifest. The host still verifies the
 request's document, generation and revision. The edit capability permits
 built-in item channel edits. Event replies are read-only acknowledgements.
 
-## Preview a Mesh Stack callback
+## Run a Mesh Stack callback
 
 The headless Lift fixture ports the API 2 Toy Ops step to a batch of
 positions. It keeps the saved type ID `toy_ops.lift.item` and the
@@ -309,3 +309,28 @@ cc -std=c11 -Wall -Wextra -Werror fixtures/kit-api/lift/lift.c -o "$lift_dir/lif
 OPERANDI_LIFT_NATIVE_FIXTURE="$lift_dir/lift" cargo test --locked --workspace -- kit_meshop_bulk
 rm -r "$lift_dir"
 ```
+
+### Try the Lift worker in Operandi
+
+From `fixtures/kit-api/lift`, run `python3 package.py lift-kit` with the same
+Python major and minor version as the app. Install the resulting folder with
+`operandi.kit.install path:{/path/to/lift-kit}`. Open **System > Kits**, review
+and enable **Toy Ops**, then add **Lift** from **Mesh Stack > Add Operator**
+and change **Height**. Disable the kit to see the upstream mesh. Re-enable it
+to restore the saved step and height. **Freeze** bakes the current result.
+
+A reviewed package declares `mesh.positions@1` and names each callback in
+`[[meshop]]`. A Python callback receives `(arguments, packet)` and returns
+`([], positions)`. The equivalent native export has type
+`OpEvaluatePositions` and is named `op_mesh_positions_<callback>`.
+In either runtime, the output is one little-endian XYZ double triple per point.
+
+The request describes each mesh's packet offset and point, face, corner and
+tag counts. The primary mesh starts with XYZW doubles (W is the combined
+selection and falloff weight). Linked meshes use XYZ doubles. Each mesh is
+followed by its face offsets, corner indices, face tags and tag names. Offsets
+and indices are 32-bit unsigned integers. Face tags contain the material and
+part indices and one smoothing byte. When there is no part, its index is the
+maximum unsigned 32-bit value. Each UTF-8 tag name starts with its 32-bit
+length. Selected face indices follow the linked meshes. The JSON arguments
+also carry the saved field values and the sample time when the step uses time.

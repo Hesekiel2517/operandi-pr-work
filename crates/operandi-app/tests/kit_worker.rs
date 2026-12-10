@@ -414,3 +414,80 @@ mod live_sample {
         assert_eq!(height(&reopened, id), 1.0);
     }
 }
+
+#[cfg(feature = "python")]
+#[test]
+fn kit_worker_runs_the_named_python_mesh_positions_callback() {
+    use operandi_kit_api::fixture::{EvaluationKind, Target};
+    use operandi_kit_api::interaction::Input;
+    use serde_json::json;
+
+    let root = Scratch::new("mesh-positions");
+    let path = &root.0;
+    let manifest = include_str!("../../../fixtures/kit-api/lift/kit.toml")
+        .replace(
+            "api_version = 4",
+            "api_version = 4\nrequired_capabilities = [\"mesh.positions@1\"]",
+        )
+        .replace("callback = \"lift\"", "callback = \"lift_worker\"");
+    let entry = include_bytes!("../../../fixtures/kit-api/lift/lift.py");
+    fs::write(path.join("lift.py"), entry).unwrap();
+    fs::write(
+        path.join("kit.toml"),
+        format!("{manifest}\n[runtime]\npython = \"lift.py\"\n"),
+    )
+    .unwrap();
+    let version = operandi_python::version().unwrap();
+    let minor = version.split('.').nth(1).unwrap();
+    fs::write(
+        path.join(LOCK_FILE),
+        format!(
+            "target = {:?}\npython_tag = \"cpython-3{minor}\"\n{}",
+            this_platform(),
+            lock_entry("lift.py", entry, "0.2.0"),
+        ),
+    )
+    .unwrap();
+    let mut worker = start(WorkerPackage::read(path).unwrap());
+    expect_echo(&mut worker, 1, None);
+    let mut request = serde_json::from_str::<Recording>(RECORDING)
+        .unwrap()
+        .exchanges
+        .remove(0)
+        .request;
+    request.stamp.generation = worker.generation();
+    request.stamp.sequence = Sequence(2);
+    request.target = Target::Evaluate {
+        callback: "lift_worker".into(),
+        kind: EvaluationKind::MeshPositions,
+    };
+    request.input = Input::Evaluate {
+        arguments: json!({ "mesh": { "points": 1 }, "values": { "height": 2.0 } }),
+    };
+    let packet: Vec<u8> = [1.0f64, 2.0, 3.0, 0.25]
+        .into_iter()
+        .flat_map(f64::to_le_bytes)
+        .collect();
+    let page = worker.pages().publish(&packet).unwrap();
+    worker
+        .submit_bulk(request.clone(), Some(page), WAIT)
+        .unwrap();
+    worker.pages().release(page);
+    let Event::BulkReply(reply, page) = wait(&mut worker, Some(request.basis)) else {
+        panic!("expected a Mesh Stack position packet");
+    };
+    assert_eq!(reply.stamp, request.stamp);
+    assert_eq!(
+        reply.body,
+        Reply::Evaluated {
+            basis: request.basis,
+            values: Vec::new()
+        }
+    );
+    let output: Vec<u8> = [1.0f64, 2.5, 3.0]
+        .into_iter()
+        .flat_map(f64::to_le_bytes)
+        .collect();
+    assert_eq!(worker.pages().read(page).unwrap().as_ref(), output);
+    worker.pages().release(page);
+}

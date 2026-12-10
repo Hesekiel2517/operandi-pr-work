@@ -9,7 +9,7 @@ use operandi_kit_api::capability::{Catalog, Requirements};
 use serde::Deserialize;
 use toml::Value;
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct KitContract {
     pub kit: KitInfo,
     pub meshops: Vec<WorkerMeshOp>,

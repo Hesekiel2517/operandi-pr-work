@@ -48,6 +48,7 @@ pub enum Target {
     Observe,
     Evaluate {
         callback: String,
+        #[serde(rename = "evaluation")]
         kind: EvaluationKind,
     },
     Tool {
