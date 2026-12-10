@@ -354,6 +354,34 @@ mod tests {
     }
 
     #[test]
+    fn individually_shown_smoke_frames_share_the_fire_heat_range() {
+        let first = sequence("simulated");
+        let mut volume = Volume {
+            file: first.to_string_lossy().into_owned(),
+            sequence: false,
+            ..Volume::default()
+        };
+        let mut cache = VolumeCache::default();
+        cache.shown(&volume, 1);
+        wait(&mut cache);
+        let range = cache
+            .hot_range(&volume)
+            .expect("first frame has a heat range");
+
+        volume.file = first
+            .with_file_name("smoke.0002.vdb")
+            .to_string_lossy()
+            .into_owned();
+        // A simulated volume points at just the current file. Its fire
+        // colours should still use the previous frames' heat range.
+        assert_eq!(cache.hot_range(&volume), Some(range));
+        cache.shown(&volume, 2);
+        wait(&mut cache);
+        assert_eq!(cache.hot_range(&volume), Some(range));
+        let _ = std::fs::remove_dir_all(first.parent().unwrap());
+    }
+
+    #[test]
     fn a_frame_being_read_shows_the_nearest_read_one() {
         let first = sequence("nearest");
         let volume = Volume {
