@@ -3330,3 +3330,37 @@ fn a_tab_joins_a_floating_items_panel() {
     );
     assert_eq!(a.lower_frame.tabs, [only]);
 }
+
+#[test]
+fn collapsing_left_keeps_the_right_column_width_and_divider() {
+    use crate::layouts_tests::{data_root, launch};
+
+    let ctx = Context::default();
+    let mut a = launch(&data_root(), &ctx);
+    let mut layout = a.views.clone();
+    a.attach_dock_columns(&mut layout).unwrap();
+    a.install_dock_tree(layout);
+    idle(&mut a, &ctx);
+    let right = dock_leaf(&a, Pane::Items).width();
+    let left = dock_leaf(&a, Pane::ToolProperties);
+    let view = dock_leaf(&a, Pane::Viewport(0));
+    let at = pos2((left.right() + view.left()) / 2., left.center().y);
+    click(&mut a, &ctx, at);
+    click(&mut a, &ctx, at);
+    assert!(a.layouts.left_collapsed, "the left divider collapses");
+    let items = dock_leaf(&a, Pane::Items);
+    assert!(
+        (items.width() - right).abs() < 1.,
+        "{right} -> {}",
+        items.width()
+    );
+    let view = dock_leaf(&a, Pane::Viewport(0));
+    let gap = pos2((view.right() + items.left()) / 2., view.center().y);
+    drag_raw(&mut a, &ctx, gap, gap - vec2(55., 0.), Modifiers::NONE);
+    let items = dock_leaf(&a, Pane::Items);
+    assert!(items.width() > right + 30.);
+    let view = dock_leaf(&a, Pane::Viewport(0));
+    let gap = pos2((view.right() + items.left()) / 2., view.center().y);
+    drag_raw(&mut a, &ctx, gap, gap + vec2(55., 0.), Modifiers::NONE);
+    assert!((dock_leaf(&a, Pane::Items).width() - right).abs() < 3.);
+}

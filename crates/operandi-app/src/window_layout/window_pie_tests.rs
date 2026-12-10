@@ -372,3 +372,56 @@ fn a_click_on_a_strip_icon_switches_the_zone() {
         a.status
     );
 }
+
+#[test]
+fn double_clicking_a_zone_divider_closes_only_that_zone() {
+    use crate::tests::{draw, pointer};
+
+    for zone in Zone::BUILD {
+        let (mut a, ctx) = app();
+        for open in Zone::BUILD {
+            run(&mut a, &ctx, &open.line());
+        }
+        let tiles = &a.views.main.tiles;
+        let id = tiles.find_pane(&a.zone_pane(zone).unwrap()).unwrap();
+        let r = tiles.rect(id).unwrap();
+        let gap = operandi_layout::GAP / 2.;
+        let at = match zone {
+            Zone::Left => pos2(r.right() + gap, r.center().y),
+            Zone::Right => pos2(r.left() - gap, r.center().y),
+            Zone::Lower => pos2(r.center().x, r.top() - gap),
+        };
+        let content = a.zone_saved(zone).content;
+        draw(&mut a, &ctx, SIZE, vec![Event::PointerMoved(at)]);
+        for pressed in [true, false] {
+            draw(
+                &mut a,
+                &ctx,
+                SIZE,
+                vec![pointer(at, pressed, Modifiers::NONE)],
+            );
+        }
+        assert!(a.zone_open(zone), "a single click leaves {zone:?} open");
+        for pressed in [true, false] {
+            draw(
+                &mut a,
+                &ctx,
+                SIZE,
+                vec![pointer(at, pressed, Modifiers::NONE)],
+            );
+        }
+        frames(&mut a, &ctx, 2);
+        for other in Zone::BUILD {
+            assert_eq!(
+                a.zone_open(other),
+                other != zone,
+                "{zone:?} at {at:?}, rect {r:?}, layer {:?}, status {}",
+                ctx.layer_id_at(at),
+                a.status,
+            );
+        }
+        assert!(!a.layouts.left_collapsed && !a.layouts.right_collapsed);
+        run(&mut a, &ctx, &zone.line());
+        assert_eq!(a.zone_saved(zone).content, content);
+    }
+}

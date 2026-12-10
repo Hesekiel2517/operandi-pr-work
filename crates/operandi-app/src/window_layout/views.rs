@@ -342,6 +342,127 @@ fn keep_hidden_shares(
     }
 }
 
+/// Lend a collapsed side column's room to the views for the draw. The
+/// saved full layout still has a share for each collapsed column.
+struct CollapsedColumnRoom {
+    split: egui_tiles::TileId,
+    children: Vec<(egui_tiles::TileId, f32, f32)>,
+    scale: f32,
+}
+
+impl CollapsedColumnRoom {
+    fn lend(tree: &mut egui_tiles::Tree<Pane>, width: f32, left: bool, right: bool) -> Vec<Self> {
+        use egui_tiles::{Container, LinearDir, Tile};
+        let sides = [("left", left), ("right", right)];
+        let collapsed: Vec<_> = sides
+            .into_iter()
+            .filter(|&(_, collapsed)| collapsed)
+            .flat_map(|(side, _)| side_column_tiles(tree, side))
+            .filter(|&id| !tree.tiles.is_visible(id))
+            .collect();
+        if collapsed.is_empty() {
+            return Vec::new();
+        }
+        // The reopen tab occupies a thin strip outside the tree.
+        let full_width =
+            width + crate::collapse_line::SIDE_AREA * f32::from(u8::from(left) + u8::from(right));
+        let mut open = tree.clone();
+        for &id in &collapsed {
+            open.tiles.set_visible(id, true);
+        }
+        let ids: Vec<_> = tree.tiles.tile_ids().collect();
+        let mut loans = Vec::new();
+        for split in ids {
+            let Some(Tile::Container(Container::Linear(row))) = tree.tiles.get(split) else {
+                continue;
+            };
+            if row.dir != LinearDir::Horizontal {
+                continue;
+            }
+            let hidden = row.children.iter().filter(|id| collapsed.contains(id));
+            let (count, shares) =
+                hidden.fold((0, 0.), |(n, shares), &id| (n + 1, shares + row.shares[id]));
+            if count == 0 {
+                continue;
+            }
+            let visible: Vec<_> = row
+                .children
+                .iter()
+                .copied()
+                .filter(|&id| tree.tiles.is_visible(id))
+                .collect();
+            let Some(&view) = visible.iter().find(|&&id| holds_view(tree, id)) else {
+                continue;
+            };
+            let (Some(width), Some(full_width)) = (
+                operandi_layout::laid_width(tree, split, width),
+                operandi_layout::laid_width(&open, split, full_width),
+            ) else {
+                continue;
+            };
+            let gaps = operandi_layout::GAP * visible.len().saturating_sub(1) as f32;
+            let available = width - gaps;
+            let full = full_width - gaps - operandi_layout::GAP * count as f32;
+            if available <= 0. || full <= 0. {
+                continue;
+            }
+            let scale = full / available;
+            let total = shares + visible.iter().map(|&id| row.shares[id]).sum::<f32>();
+            let credit = shares + total * (1. - scale);
+            let children: Vec<_> = visible
+                .into_iter()
+                .map(|id| {
+                    let before = row.shares[id];
+                    let shown = before * scale + if id == view { credit } else { 0. };
+                    (id, before, shown)
+                })
+                .collect();
+            if let Some(Tile::Container(Container::Linear(row))) = tree.tiles.get_mut(split) {
+                for &(id, _, shown) in &children {
+                    row.shares.set_share(id, shown);
+                }
+            }
+            loans.push(Self {
+                split,
+                children,
+                scale,
+            });
+        }
+        loans
+    }
+
+    fn restore(self, tree: &mut egui_tiles::Tree<Pane>) {
+        use egui_tiles::{Container, Tile};
+        let Some(Tile::Container(Container::Linear(row))) = tree.tiles.get_mut(self.split) else {
+            return;
+        };
+        // Return the temporary room, but keep any visible divider drag.
+        // Don't accept a drag that would make the underlying view negative.
+        let restored = |id, before, shown| before + (row.shares[id] - shown) / self.scale;
+        let valid = self
+            .children
+            .iter()
+            .all(|&(id, before, shown)| restored(id, before, shown) > 0.);
+        let shares: Vec<_> = self
+            .children
+            .iter()
+            .map(|&(id, before, shown)| {
+                (
+                    id,
+                    if valid {
+                        restored(id, before, shown)
+                    } else {
+                        before
+                    },
+                )
+            })
+            .collect();
+        for (id, share) in shares {
+            row.shares.set_share(id, share);
+        }
+    }
+}
+
 /// Whether `tile` is, or holds, a view-area pane (a view or empty panel).
 fn holds_view(tree: &egui_tiles::Tree<Pane>, tile: egui_tiles::TileId) -> bool {
     match tree.tiles.get(tile) {
@@ -585,6 +706,9 @@ impl Operandi {
                 {
                     self.view_pane(ui, view);
                     return;
+                }
+                if maximized.is_none() {
+                    self.collapse_zone_at_divider(ui);
                 }
                 let mut tree = std::mem::replace(
                     &mut self.views.main,
@@ -1187,6 +1311,19 @@ impl Operandi {
     ) {
         // Some: a standalone strip docked beside a panel; None: the
         // toolbox's own strip.
+        let collapsed_room = if window.is_none()
+            && self.views.maximized_in(None).is_none()
+            && (self.layouts.left_collapsed || self.layouts.right_collapsed)
+        {
+            CollapsedColumnRoom::lend(
+                tree,
+                ui.available_width(),
+                self.layouts.left_collapsed && !self.is_floating(floating::Panel::Toolbox),
+                self.layouts.right_collapsed,
+            )
+        } else {
+            Vec::new()
+        };
         let fixed = self
             .layouts
             .tool_tabs_horizontal
@@ -1227,6 +1364,9 @@ impl Operandi {
         operandi_layout::release_minimums(tree, held);
         if let Some(fixed) = fixed {
             fixed.restore_shares(&before, tree);
+        }
+        for room in collapsed_room {
+            room.restore(tree);
         }
     }
 
