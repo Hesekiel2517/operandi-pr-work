@@ -8,6 +8,7 @@ use operandi_core::meshops::eval_driver_records::{Catalog, Declaration, NamedPor
 use operandi_core::meshops::eval_drivers::{
     BatchId, Document, Host, KitGeneration, Request, Value, ValueKind,
 };
+use operandi_core::time_tick::Tick;
 use operandi_core::{Command, Editor, persistence};
 use operandi_kit_api::identity::ItemId;
 use operandi_kit_api::value::ChannelAddress;
@@ -32,7 +33,7 @@ fn driven(item: ItemId, kind: &str, inputs: Vec<ChannelAddress>, outputs: &[&str
         drivers: DriverStack::new(vec![DriverRecord {
             kind: kind.into(),
             version: 1,
-            settings: serde_json::Value::Null,
+            settings: serde_json::json!({}),
             inputs,
             outputs: outputs
                 .iter()
@@ -100,10 +101,17 @@ fn saved_two_output_wires_use_lane_c_commands_and_reopen_with_keys() {
     let dest = light(&mut editor);
     EditPlan {
         operations: vec![
-            Edit::SetChannel {
+            Edit::SetKey {
                 address: address(source, "intensity"),
                 package_version: None,
+                time: Tick::ZERO,
                 value: Value::Number(2.0),
+            },
+            Edit::SetKey {
+                address: address(source, "intensity"),
+                package_version: None,
+                time: Tick::from_seconds(2.0),
+                value: Value::Number(6.0),
             },
             Edit::SetChannel {
                 address: address(dest, "intensity"),
@@ -182,6 +190,30 @@ fn saved_two_output_wires_use_lane_c_commands_and_reopen_with_keys() {
         .unwrap_err()
         .contains("intensity")
     );
+    let before_cycle = editor.scene.clone();
+    assert!(
+        EditPlan {
+            operations: vec![driven(
+                source,
+                "test.split",
+                vec![address(dest, "intensity")],
+                &["pos.X", "pos.Y"],
+            )],
+        }
+        .replay(&mut editor)
+        .unwrap_err()
+        .contains("intensity")
+    );
+    assert_eq!(editor.scene, before_cycle);
+
+    editor
+        .set_current_time(Tick::from_seconds(1.0), false)
+        .unwrap();
+    assert_eq!(
+        sampled(&mut editor, &catalog, dest, true),
+        Value::Number(12.0)
+    );
+    editor.set_current_time(Tick::ZERO, false).unwrap();
     assert_eq!(editor.steps_since(mark), 2);
     editor.dispatch(Command::Undo).unwrap();
     assert_eq!(
