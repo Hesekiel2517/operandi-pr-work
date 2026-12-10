@@ -468,7 +468,16 @@ path = "{cache}/OctaneRender/qkLiveBridge/out/frame.png"   # inside [permissions
   `id:{row}` and the values (`key value`, `to place`, `start end`,
   `from to`); the kit changes its data and writes the file again, and
   the view reads it whenever it changes. The view's buttons stay in the
-  top row.
+  top row. A row's `menu` and the stack's `menu` (the right-click menu of
+  the space under the rows; its submenus also sit right of the tabs) are
+  lists of entries: a command (`label`, `action`, `value`, `checked`), a
+  submenu (`label`, `items`), a `separator`, or a setting (`field`: `key`,
+  `label`, `kind`, `value`, `choices`, `min`, `max`, `suffix`, `decimals`,
+  and `animated` for a stopwatch that runs `action:animate key
+  value:true|false`); a setting runs `action:set key value`. An entry of
+  a choice row in `tabs` style (a renderer's pass row) can be dragged onto
+  a stack of the same kit: it runs `action:drop value` with the row it
+  landed next to (`id`, `place above|below`), or none on the empty space.
 
     ```toml
     [[view]]

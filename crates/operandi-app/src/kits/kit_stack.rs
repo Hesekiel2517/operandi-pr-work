@@ -32,6 +32,8 @@ pub(crate) struct Stack {
     pub time: Option<Time>,
     /// Shown when there are no rows.
     pub empty: Option<String>,
+    /// The right-click menu of the empty space under the rows.
+    pub menu: Vec<MenuEntry>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
@@ -91,6 +93,51 @@ pub(crate) struct Row {
     pub keys: Vec<f64>,
     /// Whether it can be dragged to another place (default yes).
     pub fixed: bool,
+    /// Its right-click menu: commands, submenus and settings.
+    pub menu: Vec<MenuEntry>,
+}
+
+/// One entry of a right-click menu: a command (`action`, `value`), a
+/// submenu (`items`), a line (`separator`) or a setting (`field`).
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub(crate) struct MenuEntry {
+    pub label: String,
+    pub action: String,
+    pub value: Option<String>,
+    pub items: Vec<MenuEntry>,
+    pub separator: bool,
+    /// Drawn ticked (a pass that is on).
+    pub checked: Option<bool>,
+    pub field: Option<Field>,
+}
+
+/// A setting in a right-click menu: changing it runs `action:set key
+/// value`; its stopwatch, when `animated` is given, runs `action:animate
+/// key value:true|false` (keys go on and off, as for any channel).
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub(crate) struct Field {
+    pub key: String,
+    pub label: String,
+    pub kind: ColumnKind,
+    pub value: Value,
+    pub choices: Vec<String>,
+    pub min: Option<f64>,
+    pub max: Option<f64>,
+    pub suffix: Option<String>,
+    pub decimals: Option<usize>,
+    pub animated: Option<bool>,
+}
+
+/// What a kit view hands over when one of its entries is dragged (a
+/// renderer's pass from its pass row): a stack of the same kit takes it
+/// as `action:drop value:<value>`.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct KitDrag {
+    pub kit: String,
+    pub value: String,
+    pub label: String,
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq)]
@@ -230,6 +277,16 @@ pub(crate) fn move_line(command: &str, id: &str, target: &str, above: bool) -> O
     })
 }
 
+/// The line a dropped entry runs: onto `target` (above it when the pointer
+/// is in its upper half), or with no target under the rows (on top).
+pub(crate) fn drop_line(command: &str, drag: &KitDrag, target: Option<(&str, bool)>) -> String {
+    let mut values = vec![("value", drag.value.clone())];
+    if let Some((_, above)) = target {
+        values.push(("place", if above { "above" } else { "below" }.to_owned()));
+    }
+    line(command, "drop", target.map_or("", |(t, _)| t), &values)
+}
+
 #[derive(Clone, Debug, Default)]
 struct StackState {
     drag: Option<Drag>,
@@ -268,6 +325,9 @@ const SMALL_TEXT: f32 = 10.;
 const LINE: f32 = 1.;
 /// Where a dragged row would land.
 const DROP_LINE: f32 = 2.;
+/// A setting's label and control in a right-click menu.
+const FIELD_LABEL: f32 = 120.;
+const FIELD_WIDTH: f32 = 80.;
 
 fn column_width(c: &Column) -> f32 {
     if c.width > 0. {
@@ -309,7 +369,7 @@ impl Operandi {
             .as_deref()
             .and_then(operandi_core::kit_manifest::expand_folder);
         let stack = path.as_deref().and_then(load);
-        let Some(stack) = stack else {
+        let Some(mut stack) = stack else {
             ui.painter_at(area).text(
                 area.center(),
                 egui::Align2::CENTER_CENTER,
@@ -319,6 +379,13 @@ impl Operandi {
             );
             return;
         };
+        // The time line follows Operandi's own time, not the file's (which
+        // only changes when the kit writes it again).
+        let rate = self.editor.scene.time.rate;
+        let now = animation::frames(rate, self.editor.scene.time.current);
+        if let Some(t) = stack.time.as_mut() {
+            t.now = now;
+        }
         let command = own_command(view, &stack).map(str::to_owned);
         let mut state = STATES.with(|s| s.borrow().get(&key).cloned().unwrap_or_default());
         let mut child = ui.new_child(
@@ -336,7 +403,17 @@ impl Operandi {
             start: t.start,
             end: t.end,
         });
-        stack_header(&mut child, &stack, map, run);
+        let mut scrub = None;
+        stack_header(&mut child, &stack, map, &mut scrub);
+        if let Some((frame, done)) = scrub {
+            // live while dragging, one recorded step when let go
+            let _ = self
+                .editor
+                .set_current_time(animation::at_frames(rate, frame), false);
+            if done {
+                run.push(format!("operandi.time.set frame:{}", num(frame)));
+            }
+        }
         let rows_top = child.cursor().top();
         egui::ScrollArea::vertical()
             .id_salt(("kit-stack", key))
@@ -346,8 +423,9 @@ impl Operandi {
                     ui.label(stack.empty.as_deref().unwrap_or("Nothing here yet"));
                 }
                 for row in visible(&stack.rows) {
-                    stack_row(ui, &stack, row, map, cmd, &mut state, run);
+                    stack_row(ui, &view.kit, &stack, row, map, cmd, &mut state, run);
                 }
+                stack_space(ui, &view.kit, &stack, cmd, run);
             });
         if let Some(t) = stack.time
             && let Some(m) = map
@@ -371,8 +449,10 @@ impl Operandi {
 }
 
 /// The tabs: a click runs `action:tab`.
+/// The tabs, and on the right the stack menu's submenus as drop-down
+/// buttons (Add Layer, ...), so they are found without a right-click.
 fn stack_tabs(ui: &mut egui::Ui, stack: &Stack, cmd: &str, run: &mut Vec<String>) {
-    if stack.tabs.is_empty() {
+    if stack.tabs.is_empty() && stack.menu.is_empty() {
         return;
     }
     ui.horizontal(|ui| {
@@ -382,12 +462,24 @@ fn stack_tabs(ui: &mut egui::Ui, stack: &Stack, cmd: &str, run: &mut Vec<String>
                 run.push(line(cmd, "tab", &t.id, &[]));
             }
         }
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            for e in stack.menu.iter().rev().filter(|e| !e.items.is_empty()) {
+                ui.menu_button(format!("{} ▾", e.label), |ui| {
+                    menu_entries(ui, &e.items, "", cmd, run);
+                });
+            }
+        });
     });
     ui.separator();
 }
 
 /// The column titles, and over the tracks a ruler that sets the time.
-fn stack_header(ui: &mut egui::Ui, stack: &Stack, map: Option<TimeMap>, run: &mut Vec<String>) {
+fn stack_header(
+    ui: &mut egui::Ui,
+    stack: &Stack,
+    map: Option<TimeMap>,
+    scrub: &mut Option<(f64, bool)>,
+) {
     let (rect, _) = ui.allocate_exact_size(
         egui::vec2(ui.available_width(), ROW_HEIGHT),
         egui::Sense::hover(),
@@ -437,16 +529,18 @@ fn stack_header(ui: &mut egui::Ui, stack: &Stack, map: Option<TimeMap>, run: &mu
         f += step;
     }
     if let Some(p) = response.interact_pointer_pos()
-        && (response.clicked() || response.dragged())
+        && (response.clicked() || response.dragged() || response.drag_stopped())
     {
         let frame = m.frame(p.x).clamp(m.start, m.end);
-        run.push(format!("operandi.time.set frame:{}", num(frame)));
+        *scrub = Some((frame, response.clicked() || response.drag_stopped()));
     }
 }
 
 /// One row: its cells, then its track.
+#[allow(clippy::too_many_arguments)]
 fn stack_row(
     ui: &mut egui::Ui,
+    kit: &str,
     stack: &Stack,
     row: &Row,
     map: Option<TimeMap>,
@@ -500,6 +594,16 @@ fn stack_row(
         x += w;
     }
     row_select_and_move(ui, row, rect, &response, cmd, state, run);
+    row_drop(ui, kit, row, rect, &response, cmd, run);
+    if !row.menu.is_empty() {
+        response.context_menu(|ui| {
+            if !row.selected {
+                // a right-click also chooses the row, as in a list
+                run.push(line(cmd, "select", &row.id, &[]));
+            }
+            menu_entries(ui, &row.menu, &row.id, cmd, run);
+        });
+    }
     if let Some(m) = map {
         stack_track(ui, row, rect, m, cmd, state, run);
     }
@@ -540,6 +644,178 @@ fn row_select_and_move(
             state.drag = None;
         }
     }
+}
+
+/// A pass (or other entry) dragged from the kit's view onto a row.
+fn row_drop(
+    ui: &egui::Ui,
+    kit: &str,
+    row: &Row,
+    rect: egui::Rect,
+    response: &egui::Response,
+    cmd: &str,
+    run: &mut Vec<String>,
+) {
+    let Some(drag) = response.dnd_hover_payload::<KitDrag>() else {
+        return;
+    };
+    if drag.kit != kit || row.depth > 0 {
+        return;
+    }
+    let above = ui
+        .ctx()
+        .pointer_latest_pos()
+        .is_some_and(|p| p.y < rect.center().y);
+    let y = if above { rect.top() } else { rect.bottom() };
+    ui.painter().line_segment(
+        [egui::pos2(rect.left(), y), egui::pos2(rect.right(), y)],
+        egui::Stroke::new(DROP_LINE, theme::orange()),
+    );
+    if let Some(drag) = response.dnd_release_payload::<KitDrag>() {
+        run.push(drop_line(cmd, &drag, Some((&row.id, above))));
+    }
+}
+
+/// The space under the rows: a drop there puts the entry on top, and its
+/// right-click menu is the stack's.
+fn stack_space(ui: &mut egui::Ui, kit: &str, stack: &Stack, cmd: &str, run: &mut Vec<String>) {
+    let size = egui::vec2(
+        ui.available_width(),
+        ui.available_height().max(ROW_HEIGHT * 2.),
+    );
+    let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
+    if let Some(drag) = response.dnd_hover_payload::<KitDrag>()
+        && drag.kit == kit
+    {
+        ui.painter().rect_stroke(
+            rect.shrink(2.),
+            3.,
+            egui::Stroke::new(LINE, theme::orange()),
+            egui::StrokeKind::Inside,
+        );
+        if let Some(drag) = response.dnd_release_payload::<KitDrag>() {
+            run.push(drop_line(cmd, &drag, None));
+        }
+    }
+    if !stack.menu.is_empty() {
+        response.context_menu(|ui| menu_entries(ui, &stack.menu, "", cmd, run));
+    }
+}
+
+/// A right-click menu's entries for row `id`.
+fn menu_entries(
+    ui: &mut egui::Ui,
+    entries: &[MenuEntry],
+    id: &str,
+    cmd: &str,
+    run: &mut Vec<String>,
+) {
+    for e in entries {
+        if e.separator {
+            ui.separator();
+        } else if let Some(f) = &e.field {
+            menu_field(ui, f, id, cmd, run);
+        } else if !e.items.is_empty() {
+            ui.menu_button(&e.label, |ui| menu_entries(ui, &e.items, id, cmd, run));
+        } else {
+            let text = match e.checked {
+                Some(true) => format!("✓ {}", e.label),
+                Some(false) => format!("    {}", e.label),
+                None => e.label.clone(),
+            };
+            if ui.button(text).clicked() {
+                let values: Vec<(&str, String)> =
+                    e.value.iter().map(|v| ("value", v.clone())).collect();
+                run.push(line(cmd, &e.action, id, &values));
+                ui.close();
+            }
+        }
+    }
+}
+
+/// A setting in a right-click menu: its stopwatch, label and control.
+fn menu_field(ui: &mut egui::Ui, f: &Field, id: &str, cmd: &str, run: &mut Vec<String>) {
+    ui.horizontal(|ui| {
+        if let Some(animated) = f.animated {
+            let watch = egui::RichText::new("⏱").color(if animated {
+                theme::orange()
+            } else {
+                theme::weak_text()
+            });
+            if ui
+                .add(egui::Button::new(watch).frame(false))
+                .on_hover_text(if animated {
+                    "Animated: click to remove its keys"
+                } else {
+                    "Click to animate (a key at the current time)"
+                })
+                .clicked()
+            {
+                run.push(line(
+                    cmd,
+                    "animate",
+                    id,
+                    &[("key", f.key.clone()), ("value", (!animated).to_string())],
+                ));
+            }
+        }
+        ui.add_sized(
+            egui::vec2(FIELD_LABEL, ROW_HEIGHT),
+            egui::Label::new(&f.label).truncate(),
+        );
+        let set = |run: &mut Vec<String>, v: String| {
+            run.push(line(
+                cmd,
+                "set",
+                id,
+                &[("key", f.key.clone()), ("value", v)],
+            ));
+        };
+        match f.kind {
+            ColumnKind::Check => {
+                let mut on = f.value.as_bool().unwrap_or(false);
+                if ui.checkbox(&mut on, "").changed() {
+                    set(run, on.to_string());
+                }
+            }
+            ColumnKind::Choice => {
+                let current = cell_text(Some(&f.value));
+                egui::ComboBox::from_id_salt(("kit-stack-menu-choice", id, &f.key))
+                    .selected_text(&current)
+                    .show_ui(ui, |ui| {
+                        for c in &f.choices {
+                            if ui.selectable_label(*c == current, c).clicked() && *c != current {
+                                set(run, c.clone());
+                            }
+                        }
+                    });
+            }
+            ColumnKind::Number => {
+                let mut v = f.value.as_f64().unwrap_or(0.);
+                let mut drag = egui::DragValue::new(&mut v).max_decimals(f.decimals.unwrap_or(3));
+                if let (Some(lo), Some(hi)) = (f.min, f.max) {
+                    drag = drag.range(lo..=hi);
+                }
+                if let Some(s) = &f.suffix {
+                    drag = drag.suffix(s.clone());
+                }
+                let r = ui.add_sized(egui::vec2(FIELD_WIDTH, ROW_HEIGHT - 2.), drag);
+                if r.drag_stopped() || (r.changed() && !r.dragged()) {
+                    set(run, num(v));
+                }
+            }
+            ColumnKind::Label => {
+                let mut text = cell_text(Some(&f.value));
+                let r = ui.add_sized(
+                    egui::vec2(FIELD_WIDTH * 2., ROW_HEIGHT - 2.),
+                    egui::TextEdit::singleline(&mut text),
+                );
+                if r.lost_focus() && text != cell_text(Some(&f.value)) {
+                    set(run, text);
+                }
+            }
+        }
+    });
 }
 
 /// One cell; a change runs `action:set id key value`.
@@ -822,6 +1098,35 @@ mod tests {
             Some("k.c action:move id:{c1l1} to:{c1l2} place:{above}")
         );
         assert_eq!(move_line("k.c", "c1l1", "c1l1", true), None);
+    }
+
+    #[test]
+    fn menus_and_drops_read_and_run_the_kits_lines() {
+        let row: Row = serde_json::from_str(
+            r#"{"id": "c1l2", "menu": [
+                {"label": "Add Effect", "items": [{"label": "Bloom", "action": "effect", "value": "bloom"}]},
+                {"separator": true},
+                {"field": {"key": "opacity", "label": "Opacity", "kind": "number", "value": 50, "animated": false}}
+            ]}"#,
+        )
+        .expect("a row");
+        assert_eq!(row.menu[0].items[0].value.as_deref(), Some("bloom"));
+        assert!(row.menu[1].separator);
+        let f = row.menu[2].field.as_ref().expect("a field");
+        assert_eq!((f.kind, f.animated), (ColumnKind::Number, Some(false)));
+        let drag = KitDrag {
+            kit: "k".into(),
+            value: "Light ID 2".into(),
+            label: "Light ID 2".into(),
+        };
+        assert_eq!(
+            drop_line("k.c", &drag, Some(("c1l2", false))),
+            "k.c action:drop id:{c1l2} value:{Light ID 2} place:{below}"
+        );
+        assert_eq!(
+            drop_line("k.c", &drag, None),
+            "k.c action:drop id:{} value:{Light ID 2}"
+        );
     }
 
     #[test]

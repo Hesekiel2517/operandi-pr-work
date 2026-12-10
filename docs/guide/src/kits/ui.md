@@ -103,7 +103,15 @@ onto another to put it above or below. Drag a number to change it, or
 click it and type. With a time range, a ruler sits right of the columns:
 click or drag it to set the time. Each layer has a bar for the frames it
 is on: drag its ends to trim it, or its middle to move it. Diamonds mark
-its keys.
+its keys; drag one to move it.
+
+Right-click a row for its settings and commands. A setting with a
+stopwatch can be animated: click the stopwatch to key the value at the
+current time, and click it again to remove its keys. Right-click the
+space under the rows, or use the menus right of the tabs, to add
+something to the stack. Some entries can be dragged from a kit's other
+view into the stack, such as a render pass from the pass row under a
+render. A line shows where it will go.
 
 ## Loom widget proof
 

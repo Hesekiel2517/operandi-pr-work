@@ -391,13 +391,20 @@ impl Operandi {
             let (items, current) = choice_items(c, info_doc.as_ref());
             if c.tabs {
                 for (label, value) in &items {
-                    if child
+                    let r = child
                         .selectable_label(Some(value) == current.as_ref(), label)
-                        .on_hover_text(&c.label)
-                        .clicked()
-                    {
+                        .on_hover_text(format!("{} (drag it into a stack)", c.label));
+                    if r.clicked() {
                         run.push(format!("{} value:{{{value}}}", c.command.trim()));
                     }
+                    // The entry can be dragged into a stack view of the
+                    // same kit (a pass into the compositor).
+                    let drag = child.interact(r.rect, r.id.with("kit-drag"), egui::Sense::drag());
+                    drag.dnd_set_drag_payload(super::kit_stack::KitDrag {
+                        kit: view.kit.clone(),
+                        value: value.clone(),
+                        label: label.clone(),
+                    });
                 }
                 child.add_space(child.spacing().item_spacing.x);
                 continue;
@@ -420,6 +427,10 @@ impl Operandi {
                 })
                 .response
                 .on_hover_text(&c.label);
+        }
+        if view.decl.stack.is_some() {
+            // a stack has no picture to fit, zoom, keep or cut a region of
+            return;
         }
         child.add_space(child.spacing().item_spacing.x);
         if child
