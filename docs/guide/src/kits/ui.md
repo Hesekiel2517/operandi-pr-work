@@ -65,6 +65,9 @@ icon = "duplicate-item"     # optional: a built-in icon, by its icon-grid name
 - A button runs its line, adding `key:value` for each panel value whose key
   is an argument of that command (a kit command's `[[command.arg]]`s, or an
   Operandi command's own arguments) and isn't on the line already.
+- A button with `auto = true` isn't shown: the panel applies itself. It
+  runs whenever you change one of the panel's values, once you let go of
+  the mouse, so a dragged number runs it once.
 - Fields: `count` takes `min` and `max` (default 0 to 1000); `choice`
   takes `choices` and its value is the index; angles are in degrees,
   percentages as shown. A `file` field is a text box with a **Browse…**
@@ -133,6 +136,12 @@ the content arrow in a view area and choose the kit's stack view.
 If the view has a timeline, click or drag the ruler to set the time.
 Drag either end of a layer's bar to trim it, or drag the middle to move
 it. Drag a diamond to move that key.
+
+Some stacks show property rows with controls and key navigation. Use
+**Previous key** or **Next key** to jump to a key. The diamond between
+them sets or removes a key at the current time. With the pointer over
+the stack, press **U** to toggle the rows that have keys. This applies
+to the selected layer, or to all layers if none is selected.
 
 ## Loom widget proof
 

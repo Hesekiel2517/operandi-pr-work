@@ -57,6 +57,11 @@ choices = ["Mesh", "SubD"]
 [[panel.button]]
 label = "Push"
 command = "ui_toy.push"
+
+[[panel.button]]
+label = "Apply"
+command = "ui_toy.push mode:1"
+auto = true
 "#;
 
 #[test]
@@ -71,6 +76,8 @@ fn menus_and_panels_parse() {
     assert_eq!(p.status.as_deref(), Some("Not connected"));
     assert_eq!(p.fields.len(), 2);
     assert_eq!(p.buttons[0].command, "ui_toy.push");
+    // the panel applies itself: an auto button runs on a change, unshown
+    assert!(!p.buttons[0].auto && p.buttons[1].auto);
 }
 
 #[test]

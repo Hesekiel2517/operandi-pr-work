@@ -100,6 +100,12 @@ pub(crate) struct Row {
     pub fixed: bool,
     /// Its right-click menu: commands, submenus and settings.
     pub menu: Vec<MenuEntry>,
+    /// A property row (After Effects' twirled-open values): instead of
+    /// the columns, ◀ ◆ ▶ (previous key, key here, next key), the
+    /// stopwatch, the label and the value; `keys` are this value's.
+    pub field: Option<Field>,
+    /// Shown even while its parent is folded (an animated value).
+    pub pinned: bool,
 }
 
 /// One entry of a right-click menu: a command (`action`, `value`), a
@@ -190,9 +196,12 @@ pub(crate) fn visible(rows: &[Row]) -> Vec<&Row> {
     for r in rows {
         if let Some(d) = hide_below {
             if r.depth > d {
-                continue;
+                if !r.pinned {
+                    continue;
+                }
+            } else {
+                hide_below = None;
             }
-            hide_below = None;
         }
         if r.open == Some(false) {
             hide_below = Some(r.depth);
@@ -515,7 +524,7 @@ impl Operandi {
                         &view.kit,
                         &stack,
                         row,
-                        map,
+                        map.map(|m| (m, now)),
                         cmd,
                         &mut state,
                         &mut actions,
@@ -535,15 +544,23 @@ impl Operandi {
             // a drop over no row, or a drag that ended: nothing is held
             state.drag = None;
         }
-        if command.is_some() {
+        if let Some(command) = command {
+            if !stack.rows.is_empty()
+                && ui.rect_contains_pointer(area)
+                && !ui.ctx().wants_keyboard_input()
+                && ui.input_mut(|i| {
+                    i.modifiers.is_none() && i.consume_key(egui::Modifiers::NONE, egui::Key::U)
+                })
+            {
+                actions.push(line(command, "reveal", "", &[]));
+            }
             run.extend(actions);
         }
         ui.ctx().data_mut(|data| data.insert_temp(state_id, state));
     }
 }
 
-/// The tabs: a click runs `action:tab`.
-/// The tabs, and on the right the stack menu's submenus as drop-down
+/// The tabs (a click runs `action:tab`), and on the right the stack menu's submenus as drop-down
 /// buttons (Add Layer, ...), so they are found without a right-click.
 fn stack_tabs(ui: &mut egui::Ui, stack: &Stack, cmd: &str, run: &mut Vec<String>) {
     if stack.tabs.is_empty() && stack.menu.is_empty() {
@@ -630,11 +647,12 @@ fn stack_row(
     kit: &str,
     stack: &Stack,
     row: &Row,
-    map: Option<TimeMap>,
+    timeline: Option<(TimeMap, f64)>,
     cmd: &str,
     state: &mut StackState,
     run: &mut Vec<String>,
 ) {
+    let map = timeline.map(|(map, _)| map);
     let (rect, response) = ui.allocate_exact_size(
         egui::vec2(ui.available_width(), ROW_HEIGHT),
         egui::Sense::click_and_drag(),
@@ -668,6 +686,14 @@ fn stack_row(
         }
     }
     x = rect.left() + INDENT * 2. + INDENT * row.depth as f32;
+    if let Some(f) = &row.field {
+        let now = timeline.map(|(_, now)| now);
+        property_row(ui, row, f, rect, x, now, cmd, run);
+        if let Some(m) = map {
+            stack_track(ui, row, rect, m, cmd, state, run);
+        }
+        return;
+    }
     for c in &stack.columns {
         let w = column_width(c)
             - if c.kind == ColumnKind::Label {
@@ -692,6 +718,84 @@ fn stack_row(
     if let Some(m) = map {
         stack_track(ui, row, rect, m, cmd, state, run);
     }
+}
+
+/// The key before or after `now` (frames), if there is one.
+pub(crate) fn key_beside(keys: &[f64], now: f64, after: bool) -> Option<f64> {
+    const SAME: f64 = 1e-6;
+    let near = keys.iter().copied().filter(|&k| {
+        if after {
+            k > now + SAME
+        } else {
+            k < now - SAME
+        }
+    });
+    if after {
+        near.reduce(f64::min)
+    } else {
+        near.reduce(f64::max)
+    }
+}
+
+/// A property row: ◀ ◆ ▶, then the value's stopwatch, label and control
+/// (as in a right-click menu). ◆ runs `action:keyhere key`.
+#[allow(clippy::too_many_arguments)]
+fn property_row(
+    ui: &mut egui::Ui,
+    row: &Row,
+    f: &Field,
+    rect: egui::Rect,
+    left: f32,
+    now: Option<f64>,
+    cmd: &str,
+    run: &mut Vec<String>,
+) {
+    let area = egui::Rect::from_min_max(egui::pos2(left, rect.top()), rect.right_bottom());
+    let mut child = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(area)
+            .layout(egui::Layout::left_to_right(egui::Align::Center)),
+    );
+    child.spacing_mut().item_spacing.x = 2.;
+    if f.animated.is_some()
+        && let Some(now) = now
+    {
+        let here = row.keys.iter().any(|k| (k - now).abs() < 1e-6);
+        let nav = |ui: &mut egui::Ui, text: &str, hint: &str, on: bool| {
+            ui.add_enabled(on, egui::Button::new(text).frame(false).small())
+                .on_hover_text(hint)
+                .clicked()
+        };
+        let before = key_beside(&row.keys, now, false);
+        if nav(&mut child, "◀", "Previous key", before.is_some())
+            && let Some(k) = before
+        {
+            run.push(format!("operandi.time.set frame:{}", num(k)));
+        }
+        let diamond = egui::RichText::new("◆").color(if here {
+            theme::orange()
+        } else {
+            theme::weak_text()
+        });
+        if child
+            .add(egui::Button::new(diamond).frame(false).small())
+            .on_hover_text(if here {
+                "Remove the key here"
+            } else {
+                "Key the value here"
+            })
+            .clicked()
+        {
+            run.push(line(cmd, "keyhere", &row.id, &[("key", f.key.clone())]));
+        }
+        let after = key_beside(&row.keys, now, true);
+        if nav(&mut child, "▶", "Next key", after.is_some())
+            && let Some(k) = after
+        {
+            run.push(format!("operandi.time.set frame:{}", num(k)));
+        }
+    }
+    menu_field(&mut child, f, &row.id, cmd, run);
 }
 
 /// A click on a row selects it; a drag drops it on another row.
@@ -1213,6 +1317,57 @@ mod tests {
     }
 
     #[test]
+    fn reveal_runs_for_the_hovered_stack_without_text_focus() {
+        let mut app = Operandi::empty();
+        let name = format!("operandi-stack-reveal-{}.json", std::process::id());
+        let path = std::env::temp_dir().join(&name);
+        std::fs::write(&path, FILE).unwrap();
+        let mut view = view();
+        view.decl.stack = Some(format!("{{temp}}/{name}"));
+        for (pointer, focus, reveal) in
+            [(30., false, true), (600., false, false), (30., true, false)]
+        {
+            let ctx = egui::Context::default();
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(500., 350.),
+                )),
+                events: vec![
+                    egui::Event::PointerMoved(egui::pos2(pointer, 40.)),
+                    egui::Event::Key {
+                        key: egui::Key::U,
+                        physical_key: None,
+                        pressed: true,
+                        repeat: false,
+                        modifiers: egui::Modifiers::NONE,
+                    },
+                ],
+                ..Default::default()
+            };
+            let mut commands = Vec::new();
+            let _ = ctx.run(input, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    if focus {
+                        let id = ui.id().with("focused");
+                        let mut text = String::new();
+                        ui.ctx().memory_mut(|m| m.request_focus(id));
+                        let response = ui.add(egui::TextEdit::singleline(&mut text).id(id));
+                        numeric_tab::register(ui, &response, Some(&text));
+                    }
+                    app.kit_stack(ui, 1, &view, ui.available_rect_before_wrap(), &mut commands);
+                });
+            });
+            assert_eq!(
+                commands == [line("octane_bridge.compStack", "reveal", "", &[])],
+                reveal,
+                "{commands:?}"
+            );
+        }
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
     fn lines_carry_the_row_and_its_values() {
         assert_eq!(
             line(
@@ -1273,6 +1428,28 @@ mod tests {
             map.ruler_ticks().collect::<Vec<_>>(),
             [0., 2e11, 4e11, 6e11, 8e11, 1e12]
         );
+    }
+
+    #[test]
+    fn property_rows_stay_when_pinned_and_find_their_keys() {
+        let stack = parse(
+            r#"{"command": "kit.x", "rows": [
+                {"id": "l1", "depth": 0, "open": false},
+                {"id": "l1|opacity", "depth": 1, "pinned": true, "keys": [0, 24],
+                 "field": {"key": "opacity", "label": "Opacity", "kind": "number",
+                           "value": 50, "animated": true}},
+                {"id": "l1|amount", "depth": 1,
+                 "field": {"key": "amount", "label": "Amount", "kind": "number", "value": 1}},
+                {"id": "l2", "depth": 0}]}"#,
+        )
+        .expect("reads");
+        let ids: Vec<&str> = visible(&stack.rows).iter().map(|r| r.id.as_str()).collect();
+        assert_eq!(ids, ["l1", "l1|opacity", "l2"]);
+        let keys = &stack.rows[1].keys;
+        assert_eq!(key_beside(keys, 10., false), Some(0.));
+        assert_eq!(key_beside(keys, 10., true), Some(24.));
+        assert_eq!(key_beside(keys, 24., true), None);
+        assert_eq!(key_beside(keys, 0., false), None);
     }
 
     #[test]

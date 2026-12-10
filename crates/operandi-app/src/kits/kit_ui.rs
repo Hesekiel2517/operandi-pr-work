@@ -41,6 +41,9 @@ pub(crate) struct KitUi {
     panel_kits: std::collections::BTreeSet<String>,
     /// The panel and file value a Browse… panel is open for.
     pub(crate) browsing: Option<(String, String)>,
+    /// Panels with a changed value whose `auto` buttons run when the
+    /// pointer is let go.
+    auto_due: std::collections::BTreeSet<String>,
 }
 
 /// The key of the Browse… button beside file value `key`.
@@ -215,6 +218,9 @@ pub(crate) fn panel_sections(p: &KitPanel) -> (Vec<form::panel::Section>, form::
         }
     }
     for (i, b) in p.decl.buttons.iter().enumerate() {
+        if b.auto {
+            continue;
+        }
         put(
             &b.section,
             form::Row::button(&format!("button{i}"), &b.label)
@@ -295,6 +301,9 @@ impl Operandi {
         for kit in self.kit_ui.panel_kits.difference(&on) {
             kit_panel::forget_kit(kit);
             kit_panel::forget_kit_views(kit);
+            self.kit_ui
+                .auto_due
+                .retain(|panel| !panel.split_once('.').is_some_and(|(owner, _)| owner == kit));
         }
         self.kit_ui.panel_kits = on;
         self.kit_ui.menus = menus;
@@ -426,9 +435,25 @@ impl Operandi {
                 self.browse_kit_panel_file(&p, field);
             } else if let Some(f) = p.decl.fields.iter().find(|f| f.key == key)
                 && let Some(v) = values.get(&key)
-                && let Err(e) = kit_panel::set(panel_id, &key, &json_value(f, v))
             {
-                self.status = e;
+                match kit_panel::set(panel_id, &key, &json_value(f, v)) {
+                    Err(e) => self.status = e,
+                    Ok(()) if p.decl.buttons.iter().any(|button| button.auto) => {
+                        self.kit_ui.auto_due.insert(panel_id.to_owned());
+                    }
+                    Ok(()) => {}
+                }
+            }
+        }
+        if !ui.input(|i| i.pointer.any_down()) && self.kit_ui.auto_due.remove(panel_id) {
+            self.apply_kit_panel(&p, panel_id);
+        }
+    }
+
+    fn apply_kit_panel(&mut self, panel: &KitPanel, panel_id: &str) {
+        for (i, button) in panel.decl.buttons.iter().enumerate() {
+            if button.auto {
+                self.press_kit_panel_button(panel_id, i);
             }
         }
     }
@@ -510,8 +535,20 @@ impl Operandi {
             return;
         };
         let text = Value::String(path.to_string_lossy().into_owned());
-        if let Err(e) = kit_panel::set(&panel, &key, &text) {
-            self.status = e;
+        if kit_panel::get(&panel, &key)
+            .as_ref()
+            .is_ok_and(|value| *value == text)
+        {
+            return;
+        }
+        match kit_panel::set(&panel, &key, &text) {
+            Err(e) => self.status = e,
+            Ok(()) => {
+                if let Some(snapshot) = kit_panel::panel(&panel) {
+                    self.kit_ui.auto_due.remove(&panel);
+                    self.apply_kit_panel(&snapshot, &panel);
+                }
+            }
         }
     }
 
