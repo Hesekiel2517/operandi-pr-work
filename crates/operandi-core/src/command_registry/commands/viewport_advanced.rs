@@ -132,6 +132,16 @@ pub(super) const COMMANDS: &[Entry] = &[
     .ui()
     .example("operandi.view3d.advancedPreset Quality"),
     script(
+        "operandi.view3d.advancedScreenSpaceReflections",
+        ViewportOptions,
+        "Set screen-space reflections to Off, Fast or Blurry in the active Advanced view.",
+    )
+    .args(&[arg("value", TEXT, N)])
+    .query()
+    .operandi()
+    .ui()
+    .example("operandi.view3d.advancedScreenSpaceReflections ?"),
+    script(
         "operandi.view3d.advancedShadowFilter",
         ViewportOptions,
         "Filter the active Advanced view shadow map.",

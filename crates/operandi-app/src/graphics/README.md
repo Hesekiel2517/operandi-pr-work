@@ -15,6 +15,9 @@ watching.
   The fill draw selects that row through its first instance, so changing
   the colour keeps the geometry generation and vertex layout.
 - `gpu.rs`: the viewport's offscreen resources and render passes.
+  `gpu/screen_reflections.rs` captures the opaque color and depth for
+  optional screen-space reflections. The material shader uses these
+  samples for visible hits, and the snapshot yields to mesh residency.
 - `subd_gpu.rs`: subdivision drawn as patches
   ([SUBD_GPU_DESIGN.md](../../../../docs/SUBD_GPU_DESIGN.md)).
 - `material_gpu.rs`: image layers per pixel, from the shader tree's WGSL.

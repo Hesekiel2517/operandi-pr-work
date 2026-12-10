@@ -1,6 +1,7 @@
 //! Advanced settings through the command, layout, and offscreen drawing paths.
 use crate::view::advanced_view::{
-    Anisotropic, Detail, DisplayOverride, Dither, Lighting, Options, ShadowResolution,
+    Anisotropic, Detail, DisplayOverride, Dither, Lighting, Options, ScreenReflections,
+    ShadowResolution,
 };
 use crate::view_display::Style;
 use crate::*;
@@ -10,6 +11,7 @@ const OPTIONS: &[(&str, &str)] = &[
     ("advancedBumpMaps", "false"),
     ("advancedTextures", "false"),
     ("advancedEnvironmentReflections", "true"),
+    ("advancedScreenSpaceReflections", "Blurry"),
     ("advancedDetail", "Basic"),
     ("advancedLighting", "{Scene + Environment}"),
     ("advancedShadowResolution", "Low"),
@@ -45,6 +47,7 @@ fn advanced_options_roundtrip_the_layout_and_keep_older_views() {
         shadow_resolution: ShadowResolution::Low,
         shadow_filter: false,
         rough_reflections: true,
+        screen_reflections: ScreenReflections::Blurry,
         dither: Dither::Off,
         anisotropic: Anisotropic::GpuMax,
         display_override: DisplayOverride::NoWidgets,
@@ -56,6 +59,7 @@ fn advanced_options_roundtrip_the_layout_and_keep_older_views() {
     app.split_view();
     let other_view = app.active_view;
     set(&mut app, "advancedDetail", "Simple");
+    set(&mut app, "advancedScreenSpaceReflections", "Fast");
     app.activate_view(0);
     assert_eq!(app.display.settings.drawing.advanced, expected);
     app.persist_layout_file();
@@ -69,6 +73,15 @@ fn advanced_options_roundtrip_the_layout_and_keep_older_views() {
         reopened.display.settings.drawing.advanced.detail,
         Detail::Simple
     );
+    assert_eq!(
+        reopened
+            .display
+            .settings
+            .drawing
+            .advanced
+            .screen_reflections,
+        ScreenReflections::Fast
+    );
     let mut old = serde_json::to_value(app.display.settings).unwrap();
     old["drawing"].as_object_mut().unwrap().remove("advanced");
     let migrated: view_display::Settings = serde_json::from_value(old.clone()).unwrap();
@@ -77,6 +90,10 @@ fn advanced_options_roundtrip_the_layout_and_keep_older_views() {
     let migrated: view_display::Settings = serde_json::from_value(old).unwrap();
     assert!(!migrated.drawing.advanced.bump_maps);
     assert!(migrated.drawing.advanced.normal_maps);
+    assert_eq!(
+        migrated.drawing.advanced.screen_reflections,
+        ScreenReflections::Off
+    );
 }
 
 #[test]
@@ -666,4 +683,163 @@ fn advanced_ssao_contacts_and_memory_fallback() {
         "zero intensity must give the Off picture"
     );
     assert_eq!(app.viewport_gpu.as_ref().unwrap().ssao_bytes(), 0);
+}
+
+fn mirror_floor(app: &mut Operandi, roughness: f64) {
+    use operandi_core::shader_tree::NodeKind;
+    let tree = &mut app.editor.scene.shader_tree;
+    let id = tree.material_for_tag("Default").unwrap();
+    let mut node = tree.get(id).unwrap().clone();
+    let NodeKind::Material(material) = &mut node.kind else {
+        panic!("expected a material node");
+    };
+    material.roughness = roughness;
+    material.metallic = 1.;
+    material.smoothing = 0.;
+    tree.replace(node).unwrap();
+}
+
+#[test]
+fn advanced_screen_reflections_hit_blur_and_yield_to_meshes() {
+    let Some(state) = crate::performance_tests::headless_gpu() else {
+        eprintln!(
+            "Screen-space reflection capture skipped because no graphics adapter is available"
+        );
+        return;
+    };
+    let ctx = Context::default();
+    crate::theme::install(&ctx);
+    let mut app = Operandi::empty();
+    app.viewport_gpu = Some(crate::gpu::ViewportGpu::new(state));
+    reflection_scene(&mut app);
+    // Use diffuse objects over the mirror so the reflected colors are distinct.
+    for (tag, color) in [("Copper", [0.8, 0.1, 0.03]), ("Blue", [0.03, 0.3, 0.8])] {
+        let tree = &mut app.editor.scene.shader_tree;
+        let id = tree.material_for_tag(tag).unwrap();
+        let mut node = tree.get(id).unwrap().clone();
+        let operandi_core::shader_tree::NodeKind::Material(material) = &mut node.kind else {
+            panic!("expected a material node");
+        };
+        material.metallic = 0.;
+        material.diffuse_color = color;
+        tree.replace(node).unwrap();
+    }
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while app.env_light(&ctx).is_none() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "generated environment did not load"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+
+    const SETTING: &str = "advancedScreenSpaceReflections";
+    mirror_floor(&mut app, 0.);
+    let off = picture(&mut app, &ctx);
+    assert_eq!(
+        app.viewport_gpu.as_ref().unwrap().screen_reflection_bytes(),
+        0
+    );
+    set(&mut app, SETTING, "Fast");
+    let sharp = picture(&mut app, &ctx);
+    let changed = off
+        .pixels()
+        .zip(sharp.pixels())
+        .filter(|(a, b)| a != b)
+        .count();
+    assert!(
+        changed > 100,
+        "only {changed} pixels changed with reflections enabled"
+    );
+    let bytes = (1 + u64::from(sharp.width()) * u64::from(sharp.height())) * 8;
+    assert_eq!(
+        app.viewport_gpu.as_ref().unwrap().screen_reflection_bytes(),
+        bytes
+    );
+    set(&mut app, SETTING, "Off");
+    assert_eq!(picture(&mut app, &ctx), off);
+
+    // Compare both image pairs at fixed material values. Diffuse balls can
+    // reflect too, so compare the added blur on the floor across the two pairs.
+    set(&mut app, SETTING, "Blurry");
+    let smooth_blur = picture(&mut app, &ctx);
+    mirror_floor(&mut app, 0.75);
+    set(&mut app, SETTING, "Off");
+    let rough_off = picture(&mut app, &ctx);
+    set(&mut app, SETTING, "Blurry");
+    let rough_blur = picture(&mut app, &ctx);
+    set(&mut app, SETTING, "Fast");
+    let rough_fast = picture(&mut app, &ctx);
+    let blur_changes = |a: &image::RgbaImage, b: &image::RgbaImage| {
+        a.pixels().zip(b.pixels()).filter(|(a, b)| a != b).count()
+    };
+    let smooth_changes = blur_changes(&smooth_blur, &sharp);
+    let rough_changes = blur_changes(&rough_blur, &rough_fast);
+    assert!(
+        rough_changes > smooth_changes + 100,
+        "Blurry changed {rough_changes} pixels with a rough floor and {smooth_changes} with a smooth floor"
+    );
+
+    mirror_floor(&mut app, 0.);
+    let budget = bytes * 10;
+    app.gpu_memory
+        .set_test_card_reading(crate::gpu_memory::Sample {
+            used: budget * 9 / 10,
+            budget,
+        });
+    app.watch_gpu_memory();
+    assert_eq!(
+        app.viewport_gpu.as_ref().unwrap().screen_reflection_bytes(),
+        0
+    );
+    assert!(app.gpu_memory.stand_ins.is_empty());
+    app.gpu_memory
+        .set_test_card_reading(crate::gpu_memory::Sample {
+            used: budget * 3 / 4,
+            budget,
+        });
+    assert_eq!(picture(&mut app, &ctx), off);
+    app.gpu_memory
+        .set_test_card_reading(crate::gpu_memory::Sample {
+            used: bytes,
+            budget,
+        });
+    assert_eq!(picture(&mut app, &ctx), sharp);
+
+    app.camera.view = View::Orthographic;
+    set(&mut app, SETTING, "Off");
+    let ortho_off = picture(&mut app, &ctx);
+    set(&mut app, SETTING, "Fast");
+    assert_ne!(picture(&mut app, &ctx), ortho_off);
+    app.camera.view = View::Perspective;
+
+    // A lone convex floor slab has nothing to reflect except the environment.
+    for item in app
+        .editor
+        .scene
+        .items
+        .iter_mut()
+        .filter(|item| !item.mesh.faces.is_empty())
+        .skip(1)
+    {
+        item.visible = false;
+    }
+    assert!(app.env_light(&ctx).is_some());
+    let misses = picture(&mut app, &ctx);
+    set(&mut app, SETTING, "Off");
+    let just_environment = picture(&mut app, &ctx);
+    assert_eq!(misses, just_environment);
+    assert!(just_environment.pixels().any(|p| p[0] > 0 && p[3] > 0));
+
+    if let Some(folder) = std::env::var_os("OPERANDI_SSR_CAPTURE_DIR") {
+        for (name, image) in [
+            ("off", rough_off),
+            ("fast", rough_fast),
+            ("blurry", rough_blur),
+        ] {
+            image
+                .save(std::path::Path::new(&folder).join(format!("screen-reflections-{name}.png")))
+                .unwrap();
+        }
+    }
 }

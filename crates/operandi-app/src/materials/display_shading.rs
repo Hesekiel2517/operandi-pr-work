@@ -173,7 +173,7 @@ struct Look {
   ambient: vec4<f32>,
   t_front: vec4<f32>, t_back: vec4<f32>, t_mode: vec4<f32>,
   // HDRI stage 3 (gpu.rs EnvLook): irradiance harmonics, the world-to-
-  // picture rows, then (on, intensity, -, -).
+  // picture rows, then (on, intensity, screen reflection mode, -).
   env_sh0: vec4<f32>, env_sh1: vec4<f32>, env_sh2: vec4<f32>,
   env_sh3: vec4<f32>, env_sh4: vec4<f32>, env_sh5: vec4<f32>,
   env_sh6: vec4<f32>, env_sh7: vec4<f32>, env_sh8: vec4<f32>,
@@ -263,6 +263,9 @@ fn advanced_shade(c: vec3<f32>, n: vec3<f32>, to_eye: vec3<f32>, head: vec3<f32>
   if (look.env_on.x > 0.5) {
     ambient = env_irradiance(n);
     reflected = env_reflected(reflect(-to_eye, n), s.roughness);
+  }
+  if (scene_reflection.a > 0.0) {
+    reflected = mix(reflected, scene_reflection.rgb, scene_reflection.a);
   }
   let has_key = length(key) > 0.5;
   let primary = select(head, key, has_key);

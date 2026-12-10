@@ -4,7 +4,7 @@ use crate::view::advanced_view::{
     self, Anisotropic, Detail, DisplayOverride, Dither, Lighting, Options, Preset, ShadowResolution,
 };
 
-use advanced_view::{AmbientOcclusion, Occlusion};
+use advanced_view::{AmbientOcclusion, Occlusion, ScreenReflections};
 
 const AO: &str = "advanced_ao";
 const AO_BLUR: &str = "advanced_ao_blur";
@@ -20,6 +20,7 @@ const LIGHTING: &str = "advanced_lighting";
 const NORMAL: &str = "advanced_normal";
 const REFLECTIONS: &str = "advanced_rough_reflections";
 const RESOLUTION: &str = "advanced_shadow_resolution";
+const SCREEN_REFLECTIONS: &str = "advanced_screen_reflections";
 const TEXTURES: &str = "advanced_textures";
 
 pub(super) const COMMANDS: &[(&str, &str)] = &[
@@ -38,6 +39,10 @@ pub(super) const COMMANDS: &[(&str, &str)] = &[
     ("operandi.view3d.advancedDither", DITHER),
     ("operandi.view3d.advancedLighting", LIGHTING),
     ("operandi.view3d.advancedNormalMaps", NORMAL),
+    (
+        "operandi.view3d.advancedScreenSpaceReflections",
+        SCREEN_REFLECTIONS,
+    ),
     ("operandi.view3d.advancedShadowFilter", FILTER),
     ("operandi.view3d.advancedShadowResolution", RESOLUTION),
     ("operandi.view3d.advancedTextures", TEXTURES),
@@ -72,6 +77,7 @@ pub(super) fn apply(drawing: &mut view_display::Drawing, values: &Values, k: &st
             drawing.scene_lighting = source.scene();
         }
         REFLECTIONS => opt.rough_reflections = values.bool(k),
+        SCREEN_REFLECTIONS => opt.screen_reflections = ScreenReflections::CHOICES[choice].0,
         NORMAL => opt.normal_maps = values.bool(k),
         RESOLUTION => opt.shadow_resolution = ShadowResolution::CHOICES[choice].0,
         TEXTURES => opt.textures = values.bool(k),
@@ -99,6 +105,7 @@ pub(super) fn values(v: &mut Values, drawing: &view_display::Drawing) {
         (DITHER, o.dither.index()),
         (LIGHTING, lighting.index()),
         (RESOLUTION, o.shadow_resolution.index()),
+        (SCREEN_REFLECTIONS, o.screen_reflections.index()),
     ] {
         v.set(key, Value::Choice(value));
     }
@@ -174,6 +181,17 @@ pub(super) fn extend_tabs(tabs: &mut [panel::Tab], show: bool) {
             vec![Detail::Basic.index(), Detail::Full.index()],
         ))
         .not_channel(),
+        choice(
+            SCREEN_REFLECTIONS,
+            "Screen-Space Reflections",
+            ScreenReflections::CHOICES,
+            o.screen_reflections.index(),
+            "Reflect visible opaque meshes in Basic and Full. Fast is sharp. Blurry follows material roughness.",
+        )
+        .when(When::ChoiceIn(
+            DETAIL,
+            vec![Detail::Basic.index(), Detail::Full.index()],
+        )),
         Row::check(TEXTURES, "Use Textures", o.textures)
             .tip("Show material textures in this view")
             .not_channel(),

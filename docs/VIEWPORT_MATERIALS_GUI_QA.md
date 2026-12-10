@@ -27,3 +27,18 @@ contact darkens while the backdrop and wire overlays retain their appearance.
 Change **AO Radius**, **AO Intensity** and **AO Blur Radius**. Switch back to
 **Off** and check that the original picture returns. Reopen the layout with
 Hybrid enabled and check that the settings survived.
+
+
+## Screen-space reflections
+
+Use a generated scene with brightly colored opaque shapes above a metallic floor.
+
+1. Open **Viewport Properties** with **O**, then open **Advanced Options**.
+   In **Basic** and **Full**, switch **Screen-Space Reflections** from **Off**
+   to **Fast**. The floor picks up the shapes visible to the camera.
+2. Choose **Blurry**. Raise the floor material’s roughness and check that the
+   reflected colors soften. Switch to **Fast** to see the sharp hits again.
+3. Orbit until a shape leaves the view. Check that its reflection fades or
+   disappears and the environment continues to shade the corresponding area.
+4. Switch to **Simple** to check that the dropdown is greyed, then reopen a
+   saved layout and check that each Advanced view keeps its chosen mode.
