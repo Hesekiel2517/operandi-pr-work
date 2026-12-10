@@ -343,7 +343,11 @@ flags (`render`: camera, shadows, reflection, refraction).
 Geometry (points, polygons, tag per polygon, UVs and normals per polygon
 corner, subdivision at its render level) comes only for the meshes named,
 so a bridge polling with `operandi.every` asks again only when a
-`revision` changed. `time:<seconds>` (Python `time=`) reads the scene
+`revision` changed. `transforms:true` (Python `transforms=True`) answers
+only where things are, without evaluating materials, geometry or the
+environment: the camera, the lights and each mesh's id, visible and world
+matrix, cheap enough for a bridge that sends moves on every tick.
+`time:<seconds>` (Python `time=`) reads the scene
 at another moment, posed and evaluated, without moving the document's
 time; the answer's `time` gives current, fps, start and end. `lxo:true`
 (Python `lxo=True`) adds `lxo`: the records an LXO import kept because
@@ -366,8 +370,10 @@ kit asks for the records again only when that changes. The Octane Live Bridge ki
 `operandi.view_camera()`, answers the active 3D view's eye in the same
 shape as the snapshot's camera (world rows, horizontal field of view,
 projection, `ortho_width`), with the view's `aspect`, `size` in points,
-`view` name and `through` (true in Camera view, which looks through the
-render camera). Only the app answers it, since it needs the window. The
+`view` name and `through` (true in Camera view, which looks through a
+camera item; `camera` is that item's id). Navigating in Camera view
+moves the camera item only when the gesture ends, so a bridge takes the
+view's eye for that camera meanwhile. Only the app answers it, since it needs the window. The
 Octane bridge renders through it by default, at the render's width and
 the view's aspect, so Octane follows while you navigate. Code:
 `operandi-app/src/commands/view_camera.rs`.

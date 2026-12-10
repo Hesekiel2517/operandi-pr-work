@@ -61,7 +61,8 @@ fn geometry_arg(a: &Map<String, Value>) -> Result<Geometry, String> {
         .map(Geometry::Some)
 }
 
-/// `operandi.scene.snapshot [geometry:<ids>|all] [time:<s>] [lxo:true]`.
+/// `operandi.scene.snapshot [geometry:<ids>|all] [time:<s>] [lxo:true]
+/// [transforms:true]`.
 pub fn answer(
     e: &crate::Editor,
     name: &str,
@@ -69,6 +70,12 @@ pub fn answer(
 ) -> Option<Result<String, String>> {
     if name != "operandi.scene.snapshot" {
         return None;
+    }
+    // `transforms:true`: only where things are, read from the document
+    // without evaluating it, cheap enough to ask on every tick of a live
+    // link while a light or the camera is dragged.
+    if flag(a.get("transforms")).is_some_and(|on| on) {
+        return Some(Ok(transforms(&e.scene).to_string()));
     }
     // What renders read: mesh stacks, deformers and animation at the
     // current time, Replicators with their copies.
@@ -97,12 +104,9 @@ pub fn answer(
         ),
         None => e.evaluated(crate::evaluate::Purpose::Final),
     };
-    let lxo = match a.get("lxo") {
-        None | Some(Value::Null) => false,
-        Some(Value::Bool(b)) => *b,
-        Some(Value::String(s)) => matches!(s.trim(), "true" | "1" | "on" | "yes"),
-        Some(Value::Number(n)) => n.as_f64().is_some_and(|n| n != 0.),
-        Some(v) => return Some(Err(format!("lxo: {v} isn't true or false"))),
+    let lxo = match flag(a.get("lxo")) {
+        Some(on) => on,
+        None => return Some(Err(format!("lxo: {} isn't true or false", a["lxo"]))),
     };
     Some(geometry_arg(a).map(|g| {
         let mut answer = snapshot(&scene, &g);
@@ -129,6 +133,47 @@ pub fn answer(
         }
         answer.to_string()
     }))
+}
+
+/// A true-or-false argument: absent is false, None when it is neither.
+fn flag(v: Option<&Value>) -> Option<bool> {
+    match v {
+        None | Some(Value::Null) => Some(false),
+        Some(Value::Bool(b)) => Some(*b),
+        Some(Value::String(s)) => match s.trim() {
+            "true" | "1" | "on" | "yes" => Some(true),
+            "false" | "0" | "off" | "no" | "" => Some(false),
+            _ => None,
+        },
+        Some(Value::Number(n)) => n.as_f64().map(|n| n != 0.),
+        Some(_) => None,
+    }
+}
+
+/// The render camera, the lights and every mesh's world matrix and
+/// visibility, as the snapshot gives them, from the document as it is
+/// (no mesh stacks, deformers or animation evaluated).
+fn transforms(scene: &crate::Scene) -> Value {
+    let frame = scene.render.frame;
+    let camera_id = scene.render_camera();
+    let size = camera_id
+        .and_then(|id| scene.item(id))
+        .and_then(|i| i.camera.as_ref())
+        .map_or(frame, |c| c.render_size(frame));
+    let meshes: Vec<Value> = scene
+        .items
+        .iter()
+        .filter(|i| i.is_mesh() && crate::replicator::copy_replicator(i.id).is_none())
+        .filter_map(|item| {
+            let world = scene.world_matrix(item.id).ok()?;
+            Some(json!({"id": item.id, "visible": scene.shows(item), "world": rows(world)}))
+        })
+        .collect();
+    json!({
+        "camera": camera_id.and_then(|id| camera(scene, id, size)),
+        "lights": lights(scene),
+        "meshes": meshes,
+    })
 }
 
 /// Rows 0-2 the axes, row 3 the position (row-vector convention).
@@ -739,6 +784,37 @@ mod tests {
         if let Some(o) = outputs.first() {
             assert!(o["effect"].as_str().is_some());
         }
+    }
+
+    #[test]
+    fn transforms_only_give_where_things_are() {
+        let mut e = editor_with_cube();
+        let light = e
+            .scene
+            .add_light(
+                crate::camera_light::LightSettings::new(crate::camera_light::LightKind::Point),
+                Default::default(),
+            )
+            .expect("a light");
+        let s = ask(&e, json!({"transforms": true}));
+        let meshes = s["meshes"].as_array().expect("meshes");
+        assert_eq!(meshes.len(), 1);
+        assert_eq!(meshes[0]["world"].as_array().unwrap().len(), 4);
+        assert!(
+            meshes[0].get("revision").is_none(),
+            "no shape, only the place"
+        );
+        assert_eq!(s["lights"][0]["id"], json!(light));
+        assert!(s.get("materials").is_none());
+        let full = ask(&e, json!({"transforms": "false"}));
+        assert!(full.get("materials").is_some());
+        let bad = answer(&e, "operandi.scene.snapshot", &{
+            let Value::Object(a) = json!({"lxo": "maybe"}) else {
+                unreachable!()
+            };
+            a
+        });
+        assert!(bad.expect("answers").is_err());
     }
 
     #[test]
