@@ -953,6 +953,8 @@ struct Operandi {
     snapping_options: Option<Pos2>,
     /// The Panels pie's panel popover (panel_popover.rs).
     panel_popover: Option<panel_popover::PanelPopover>,
+    /// Pinned popovers that another popover opened beside (panel_popover.rs).
+    pinned_popovers: Vec<panel_popover::PanelPopover>,
     /// The Snapping popover is pinned (UIC-64), and the pointer has been
     /// over it since it opened (rolling off closes it only after that).
     snapping_pinned: bool,
@@ -1806,6 +1808,7 @@ impl Operandi {
             snapping: Default::default(),
             snapping_options: None,
             panel_popover: None,
+            pinned_popovers: Vec::new(),
             snapping_pinned: false,
             snapping_entered: false,
             snapping_opening: false,

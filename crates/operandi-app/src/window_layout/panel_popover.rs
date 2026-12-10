@@ -9,6 +9,9 @@
 //!
 //! `operandi.panel.popover panel:<id>` opens it, so any pie slot, button
 //! or key can (the Form Editor's Panel popover slots write this line).
+//! A kit's panel opens the same way, as `panel:kit.<kit>.<panel>`.
+//! Opening another popover while one is pinned keeps the pinned one, so
+//! several pinned popovers can float together (as Modo's pinned forms).
 //! Provisional: each panel's size, and that a pinned popover doesn't come
 //! back after a relaunch.
 use crate::command_handlers::Commands;
@@ -32,6 +35,21 @@ pub(crate) enum PopPanel {
     Toolbox,
     Timeline,
     GraphEditor,
+    /// A kit's panel by its id (`<kit>.<panel>`), interned so the
+    /// popover's panel stays `Copy`.
+    Kit(&'static str),
+}
+
+/// A kit panel id as a `&'static str`: each distinct id is kept once.
+fn intern(id: &str) -> &'static str {
+    static IDS: std::sync::Mutex<Vec<&'static str>> = std::sync::Mutex::new(Vec::new());
+    let mut ids = IDS.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(known) = ids.iter().find(|s| **s == id) {
+        return known;
+    }
+    let kept: &'static str = Box::leak(id.to_owned().into_boxed_str());
+    ids.push(kept);
+    kept
 }
 
 impl PopPanel {
@@ -56,12 +74,26 @@ impl PopPanel {
             PopPanel::Toolbox => "Toolbox",
             PopPanel::Timeline => "Timeline",
             PopPanel::GraphEditor => "Graph Editor",
+            PopPanel::Kit(id) => id,
+        }
+    }
+
+    /// Its title strip: a kit panel's own label.
+    pub(crate) fn title(self) -> String {
+        match self {
+            PopPanel::Kit(id) => {
+                operandi_core::kit_panel::panel(id).map_or_else(|| id.to_owned(), |p| p.decl.label)
+            }
+            _ => self.name().to_owned(),
         }
     }
 
     /// The id its command line names: the name in camel case
     /// ("Shader Tree" is shaderTree).
     pub(crate) fn id(self) -> String {
+        if let PopPanel::Kit(id) = self {
+            return format!("kit.{id}");
+        }
         let mut out = String::new();
         for (i, word) in self.name().split_whitespace().enumerate() {
             let mut chars = word.chars();
@@ -80,6 +112,10 @@ impl PopPanel {
     /// The panel named `id` (any case).
     pub(crate) fn from_id(id: &str) -> Option<PopPanel> {
         let id = id.trim().trim_matches(|c| matches!(c, '"' | '{' | '}'));
+        // A kit's panel, while its kit is on.
+        if let Some(kit) = id.strip_prefix("kit.") {
+            return operandi_core::kit_panel::panel(kit).map(|_| PopPanel::Kit(intern(kit)));
+        }
         Self::all()
             .into_iter()
             .find(|p| p.id().eq_ignore_ascii_case(id))
@@ -100,6 +136,7 @@ impl PopPanel {
                 | PopPanel::Toolbox
                 | PopPanel::Timeline
                 | PopPanel::GraphEditor
+                | PopPanel::Kit(_)
         )
     }
 
@@ -111,6 +148,7 @@ impl PopPanel {
             PopPanel::GraphEditor => vec2(900., 340.),
             PopPanel::Kind(PanelKind::Properties) => vec2(340., 560.),
             PopPanel::Kind(_) => vec2(320., 460.),
+            PopPanel::Kit(_) => vec2(340., 520.),
         }
     }
 }
@@ -153,7 +191,7 @@ pub(crate) fn register(r: &mut Commands) {
         table::script(
             COMMAND,
             Area::View,
-            "Opens panel: (items, properties, toolbox, timeline, graphEditor, shaderTree, groups, meshStack, …) on its own as a popover near the pointer, beside the docked one; again closes it (the Panels pie).",
+            "Opens panel: (items, properties, toolbox, timeline, graphEditor, shaderTree, groups, meshStack, …, or a kit's kit.<kit>.<panel>) on its own as a popover near the pointer, beside the docked one; again closes it (the Panels pie). A pinned popover stays when another opens.",
         )
         .args(PANEL_ARGS)
         .example("operandi.panel.popover panel:items")
@@ -195,8 +233,16 @@ impl Operandi {
             self.panel_popover = None;
             return;
         }
+        if let Some(i) = self.pinned_popovers.iter().position(|p| p.panel == panel) {
+            self.pinned_popovers.remove(i);
+            return;
+        }
         if !self.corner.properties.pinned {
             self.close_view_properties();
+        }
+        // A pinned one stays where it is, beside the new one.
+        if let Some(open) = self.panel_popover.take().filter(|p| p.pinned) {
+            self.pinned_popovers.push(open);
         }
         self.panel_popover = Some(PanelPopover {
             panel,
@@ -229,12 +275,53 @@ impl Operandi {
         self.panel_popover
             .as_ref()
             .is_some_and(|p| p.panel == panel)
+            || self.pinned_popovers.iter().any(|p| p.panel == panel)
     }
 
-    /// Each frame: draw the open popover and close it when the pointer
-    /// rolls off. Returns where it is, so the views leave its clicks alone.
-    pub(crate) fn panel_popover_frame(&mut self, ctx: &Context) -> Option<Rect> {
-        let open = self.panel_popover.clone()?;
+    /// Each frame: draw the pinned popovers and the open one, and close
+    /// the open one when the pointer rolls off. Returns where they are, so
+    /// the views leave their clicks alone.
+    pub(crate) fn panel_popover_frame(&mut self, ctx: &Context) -> Vec<Rect> {
+        let mut rects = self.pinned_popovers_frame(ctx);
+        rects.extend(self.open_popover_frame(ctx));
+        rects
+    }
+
+    /// The pinned popovers another one opened beside: the circle closes
+    /// one, its strip drags it.
+    fn pinned_popovers_frame(&mut self, ctx: &Context) -> Vec<Rect> {
+        let mut rects = Vec::new();
+        let mut i = 0;
+        while i < self.pinned_popovers.len() {
+            let open = self.pinned_popovers[i].clone();
+            let area = Id::new(("panel-popover-pinned", open.panel.id()));
+            let (rect, title) = self.draw_popover(ctx, &open, area);
+            rects.push(rect);
+            let Some(p) = self.pinned_popovers.get_mut(i) else {
+                break;
+            };
+            p.rect = Some(rect);
+            p.at = Some(rect.min);
+            match title {
+                crate::popup_title::TitleAction::Circle => {
+                    self.pinned_popovers.remove(i);
+                    continue;
+                }
+                crate::popup_title::TitleAction::Drag(delta) => p.at = Some(rect.min + delta),
+                crate::popup_title::TitleAction::None => {}
+            }
+            i += 1;
+        }
+        rects
+    }
+
+    /// One popover's window: its title strip and the panel.
+    fn draw_popover(
+        &mut self,
+        ctx: &Context,
+        open: &PanelPopover,
+        area: Id,
+    ) -> (Rect, crate::popup_title::TitleAction) {
         let screen = ctx.content_rect();
         let size = open.panel.size().min(screen.size() - vec2(16., 16.));
         let at = open.at.unwrap_or_else(|| {
@@ -243,7 +330,7 @@ impl Operandi {
                 - NEAR_POINTER
         });
         let mut title = crate::popup_title::TitleAction::None;
-        let shown = egui::Area::new(Id::new("panel-popover"))
+        let shown = egui::Area::new(area)
             .order(egui::Order::Foreground)
             .constrain_to(screen)
             .fixed_pos(at)
@@ -254,7 +341,7 @@ impl Operandi {
                     ui.set_min_size(inner);
                     ui.set_max_size(inner);
                     ui.set_clip_rect(ui.max_rect().intersect(ui.clip_rect()));
-                    title = crate::popup_title::title_bar(ui, open.panel.name(), open.pinned);
+                    title = crate::popup_title::title_bar(ui, &open.panel.title(), open.pinned);
                     let body = ui.available_rect_before_wrap();
                     let salt = Id::new(("panel-popover", open.panel.id()));
                     let ctx = ui.ctx().clone();
@@ -270,11 +357,22 @@ impl Operandi {
                             PopPanel::Toolbox => self.toolbox(ui),
                             PopPanel::Timeline => self.timeline_ui(ui),
                             PopPanel::GraphEditor => self.graph_editor_ui(ui),
+                            PopPanel::Kit(id) => {
+                                egui::ScrollArea::vertical()
+                                    .auto_shrink([false, false])
+                                    .show(ui, |ui| self.kit_panel_ui(ui, id));
+                            }
                         })
                     });
                 });
             });
-        let rect = shown.response.rect;
+        (shown.response.rect, title)
+    }
+
+    /// The open popover: pinning, dragging and closing it.
+    fn open_popover_frame(&mut self, ctx: &Context) -> Option<Rect> {
+        let open = self.panel_popover.clone()?;
+        let (rect, title) = self.draw_popover(ctx, &open, Id::new("panel-popover"));
         let Some(p) = self.panel_popover.as_mut() else {
             // Its contents closed it (a command run from inside).
             return Some(rect);

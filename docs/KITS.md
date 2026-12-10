@@ -416,7 +416,11 @@ path = "{cache}/OctaneRender/qkLiveBridge/out/frame.png"   # inside [permissions
   Input Map, and kits can't bind keys there yet).
 - **Panels.** Each panel is a palette listed under Layout >
   Windows/Palettes while its kit is on (it opens as its own window; it
-  can't be docked into a layout yet). It shows the status line (a status
+  can't be docked into a layout yet). `operandi.panel.popover
+  panel:kit.<kit>.<id>` opens it as a popover near the pointer instead,
+  as the Panels pie opens Operandi's own panels: it closes when the
+  pointer rolls off unless pinned, and a pinned popover stays when another
+  one opens. It shows the status line (a status
   of several lines shows a row per line: a list the kit keeps), the fields
   and the buttons, drawn by the shared form panel. A button runs its line,
   adding `key:value` for each panel value whose key is an argument of that
