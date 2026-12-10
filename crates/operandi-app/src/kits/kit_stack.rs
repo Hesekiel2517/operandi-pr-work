@@ -544,6 +544,15 @@ impl Operandi {
             // a drop over no row, or a drag that ended: nothing is held
             state.drag = None;
         }
+        // U, as in After Effects: the chosen layer's (or every layer's)
+        // values with keys fold open, and away again
+        if !stack.rows.is_empty()
+            && ui.rect_contains_pointer(area)
+            && !ui.ctx().wants_keyboard_input()
+            && ui.input(|i| i.modifiers.is_none() && i.key_pressed(egui::Key::U))
+        {
+            actions.push(line(cmd, "reveal", "", &[]));
+        }
         if command.is_some() {
             run.extend(actions);
         }

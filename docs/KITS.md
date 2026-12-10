@@ -515,7 +515,7 @@ changes (once the pointer is let go), so the panel applies itself.
   value:true|false`); a setting runs `action:set key value`. An entry of
   a choice row in `tabs` style (a renderer's pass row) can be dragged onto
   a stack of the same kit: it runs `action:drop value` with the row it
-  landed next to (`id`, `place above|below`), or none on the empty space; `no_drop` (`{value: reason}`) names values the stack refuses, and the reason shows while one is over it.
+  landed next to (`id`, `place above|below`), or none on the empty space; `no_drop` (`{value: reason}`) names values the stack refuses, and the reason shows while one is over it. U over the stack runs `action:reveal` (show or hide the values with keys).
 
     ```toml
     [[view]]

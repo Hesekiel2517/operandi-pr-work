@@ -130,6 +130,13 @@ the content arrow in a view area and choose the kit's stack view.
 - Right-click a layer to open its settings and commands. Click a
   setting's stopwatch to key the value at the current time. Click it
   again to remove its keys.
+- Open a layer to see its values as rows of their own, as in After
+  Effects. Each row has its stopwatch, ◆ to key the value at the current
+  time, and ◀ and ▶ to jump to the value's previous or next key. A value
+  with keys stays shown while its layer is closed.
+- Press U with the pointer over the stack to show only the values that
+  have keys, and press U again to hide them, as in After Effects. U acts
+  on the chosen layer, or on all layers when none is chosen.
 - Right-click the space under the rows or use the menus beside the tabs
   to add layers.
 
