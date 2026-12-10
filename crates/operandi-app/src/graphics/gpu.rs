@@ -6922,13 +6922,9 @@ mod tests {
             .iter()
             .map(|b| f32::from_le_bytes(*b))
             .collect();
-        // Before the 3 transparency rows, the environment's 13, the wire
-        // fade's 1, the glass row, the plain map and two Advanced rows.
-        let n = f.len() - 16 - 13 * 4 - 4 - 4 - 4 - 8;
-        [
-            [f[n - 8], f[n - 7], f[n - 6], f[n - 5]],
-            [f[n - 4], f[n - 3], f[n - 2], f[n - 1]],
-        ]
+        // Immediately after mode, wire, and the two Gooch rows.
+        let rows = f.as_chunks::<4>().0;
+        [rows[4], rows[5]]
     }
     fn rgb(c: eframe::egui::Color32) -> [f32; 3] {
         let a = c.to_array();
@@ -7038,8 +7034,10 @@ mod tests {
         assert_eq!(f.len() as u64 * 4, Look::SIZE);
         assert_eq!(f[f.len() - 8..], look.advanced_uniform());
         let f = &f[..f.len() - 8];
-        // Before the Advanced settings: the environment light, wire fade,
-        // glass and plain vertex-map colour, in that order.
+        assert_eq!(&f[f.len() - 4..], &[0.; 4], "curvature off");
+        let f = &f[..f.len() - 4];
+        // Before the curvature row: environment light, wire fade, glass,
+        // and plain vertex-map colour.
         let map = crate::graphics::fill_slim::plain_map().to_array();
         assert_eq!(f[f.len() - 4..], map.map(|v| f32::from(v) / 255.));
         let f = &f[..f.len() - 4];
@@ -7096,8 +7094,9 @@ mod tests {
         assert!(!ghost.glass_on(), "Transparency Override");
         let last = |l: &Look| {
             let b = l.bytes();
-            // The glass row, before the plain map and two Advanced rows.
-            f32::from_le_bytes(b[b.len() - 64..][..4].try_into().unwrap())
+            // The glass row, before the plain map, curvature, and two Advanced rows.
+            const GLASS_ROW_FROM_END: usize = 5 * 16;
+            f32::from_le_bytes(b[b.len() - GLASS_ROW_FROM_END..][..4].try_into().unwrap())
         };
         assert_eq!(last(&with(Style::Advanced)), 1.);
         assert_eq!(last(&with(Style::Default)), 0.);
