@@ -40,6 +40,7 @@ use crate::mpm_fill::{fill_mesh, mix};
 use crate::mpm_material::Law;
 use crate::particle_world::blend;
 use crate::rapier_solver::{rapier_pose, shared_shape};
+use crate::rest;
 use crate::results::FrameState;
 use crate::setup::{BodyId, ColliderShape, IDENTITY_QUAT, SimSetup};
 use crate::shape_cache::ShapeCache;
@@ -222,6 +223,7 @@ impl MpmWorld {
             grid.gather(run, &mut s, dt);
             self.keep_out_of_bodies(run, &mut s, &posed);
             grid.keep_inside(&mut s.x);
+            advance_rest(run, &s, points, dt);
         }
         s.write_to(points, &run.law);
     }
@@ -764,7 +766,15 @@ fn prepare(desc: MpmDesc, seed: u64) -> Result<MpmRun> {
             Vec::new()
         },
         plastic: vec![1.0; n],
+        rest: Vec::new(),
+        rest_distortion: Vec::new(),
     };
+    let mut start = start;
+    if let Some(settings) = &desc.rest {
+        for &p in &start.positions {
+            rest::start(settings, p, &mut start.rest, &mut start.rest_distortion);
+        }
+    }
     Ok(MpmRun {
         mass: desc.density * volume,
         volume,
@@ -772,6 +782,29 @@ fn prepare(desc: MpmDesc, seed: u64) -> Result<MpmRun> {
         start,
         desc,
     })
+}
+
+/// One substep of every point's rest layers (`rest.rs`), with the point's
+/// velocity gradient (MLS-MPM's affine matrix) where it now is.
+fn advance_rest(run: &MpmRun, s: &State, points: &mut MpmFrame, dt: f32) {
+    let Some(settings) = &run.desc.rest else {
+        return;
+    };
+    let layers = settings.layers as usize;
+    if points.rest.len() != layers * s.x.len() {
+        return;
+    }
+    for i in 0..s.x.len() {
+        let span = i * layers..(i + 1) * layers;
+        rest::advance(
+            settings,
+            &mut points.rest[span.clone()],
+            &mut points.rest_distortion[span],
+            array(s.x[i]),
+            &s.c[i].to_cols_array(),
+            dt,
+        );
+    }
 }
 
 fn vector(v: [f32; 3]) -> Vector {

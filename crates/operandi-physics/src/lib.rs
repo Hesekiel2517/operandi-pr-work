@@ -105,6 +105,8 @@ mod flip_tests;
 #[cfg(test)]
 mod forces_tests;
 #[cfg(test)]
+mod mpm_rest_tests;
+#[cfg(test)]
 mod mpm_tests;
 #[cfg(test)]
 mod opsim_tests;

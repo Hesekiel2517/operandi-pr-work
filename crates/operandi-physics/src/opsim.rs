@@ -59,7 +59,10 @@ const CLOTHS_FORMAT: u8 = 1;
 /// Every frame's material points (stage 8), laid out like the particles;
 /// only written when there are material bodies.
 const TAG_MPMS: [u8; 4] = *b"MPMS";
-const MPMS_FORMAT: u8 = 1;
+/// Format 2 added the rest layers (`MpmFrame::rest`); format 1 still
+/// reads.
+const MPMS_FORMAT: u8 = 2;
+pub(crate) const MPMS_FORMAT_NO_REST: u8 = 1;
 /// Every frame's smoke voxels (stage 9), laid out like the particles;
 /// only written when there is smoke. The smoke's full state (velocity
 /// included) rides in the checkpoints.
@@ -685,11 +688,9 @@ fn decode_mpms(raw: &[u8], cache: &mut SimCache) -> Result<()> {
     let Some((&format, body)) = raw.split_first() else {
         return format_error("empty material point chunk");
     };
-    if format != MPMS_FORMAT {
+    let Some(frames) = mpm_frames(format, body)? else {
         return Ok(()); // a later format: the frames come in without them
-    }
-    let frames: Vec<(i32, Vec<MpmFrame>)> = postcard::from_bytes(body)
-        .map_err(|e| PhysicsError::Format(format!("material points: {e}")))?;
+    };
     for (frame, mpms) in frames {
         if mpms.iter().any(|m| !m.is_consistent()) {
             return format_error("a material point frame's lists differ in length");
@@ -699,6 +700,53 @@ fn decode_mpms(raw: &[u8], cache: &mut SimCache) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// Each frame's material bodies.
+pub(crate) type MpmFrames = Vec<(i32, Vec<MpmFrame>)>;
+
+/// The `(frame, bodies)` pairs of a material point chunk's body in
+/// `format`, or `None` for a format this reader doesn't know.
+pub(crate) fn mpm_frames(format: u8, body: &[u8]) -> Result<Option<MpmFrames>> {
+    let error = |e: postcard::Error| PhysicsError::Format(format!("material points: {e}"));
+    Ok(Some(match format {
+        MPMS_FORMAT => postcard::from_bytes(body).map_err(error)?,
+        MPMS_FORMAT_NO_REST => {
+            let old: Vec<(i32, Vec<MpmFrameNoRest>)> = postcard::from_bytes(body).map_err(error)?;
+            old.into_iter()
+                .map(|(frame, mpms)| (frame, mpms.into_iter().map(MpmFrame::from).collect()))
+                .collect()
+        }
+        _ => return Ok(None),
+    }))
+}
+
+/// A material point frame as format 1 wrote it, before rest layers.
+#[derive(serde::Deserialize)]
+struct MpmFrameNoRest {
+    mpm: crate::mpm::MpmId,
+    ids: Vec<u32>,
+    positions: Vec<[f32; 3]>,
+    velocities: Vec<[f32; 3]>,
+    affine: Vec<[f32; 9]>,
+    deformation: Vec<[f32; 9]>,
+    plastic: Vec<f32>,
+}
+
+impl From<MpmFrameNoRest> for MpmFrame {
+    fn from(m: MpmFrameNoRest) -> MpmFrame {
+        MpmFrame {
+            mpm: m.mpm,
+            ids: m.ids,
+            positions: m.positions,
+            velocities: m.velocities,
+            affine: m.affine,
+            deformation: m.deformation,
+            plastic: m.plastic,
+            rest: Vec::new(),
+            rest_distortion: Vec::new(),
+        }
+    }
 }
 
 /// Frames with smoke: `(frame, domains)` pairs, after a format byte.

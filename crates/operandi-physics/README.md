@@ -191,7 +191,9 @@ Stage 8: material bodies are MLS-MPM with APIC transfers (Hu et al.
 2016's Drucker-Prager, soil the same with a cohesion, liquids weakly
 compressible with a viscosity. Bodies push the material, not the other
 way yet. A cached frame holds every point's whole state, in the `MPMS`
-chunk of `.opsim`. Per-frame cost (release, 3,456 points in 5 cm cells,
+chunk of `.opsim`. `MpmDesc::rest` gives every point rest layers for
+textures, as for FLIP (`rest.rs`), driven by the points' own velocity
+gradient (format 2 of the chunk; format 1 still reads). Per-frame cost (release, 3,456 points in 5 cm cells,
 on a busy machine): sand 80-140 ms, snow 130-190 ms (packed snow hardens,
 so it takes more substeps), liquid 11-13 ms: `cargo test --release -p
 operandi-physics mpm_speed_probe -- --ignored --nocapture`.
