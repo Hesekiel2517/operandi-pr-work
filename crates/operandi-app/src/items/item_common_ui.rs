@@ -247,6 +247,9 @@ impl Operandi {
                 }
             }
         });
+        if values.len() == 1 {
+            super::kit_package_ui::saved_kit_behavior(ui, &first);
+        }
     }
 
     /// Assembly tab (CP-A01, CP-A02).

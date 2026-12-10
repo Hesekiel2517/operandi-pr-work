@@ -262,7 +262,7 @@ fn p_slope(a: vec3<f32>, m: vec3<f32>, b: vec3<f32>, t: f32) -> vec3<f32> {
 /// mind its index). Every cluster is drawn, in order: what the eye's
 /// culling left isn't what the light sees.
 pub const PATCH_SHADOW_SHADER: &str = r#"
-struct Shadow { light: mat4x4<f32>, key: vec4<f32>, params: vec4<f32> };
+struct Shadow { light: mat4x4<f32> };
 @group(0) @binding(0) var<uniform> sh: Shadow;
 struct Placement { m: mat4x4<f32>, n: mat4x4<f32> };
 @group(1) @binding(0) var<uniform> place: Placement;

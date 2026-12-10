@@ -24,6 +24,7 @@ impl Editor {
     pub fn swap_document_state(&mut self, other: &mut Editor) {
         let (a, b) = (self, other);
         swap(&mut a.scene, &mut b.scene);
+        swap(&mut a.kit_observers, &mut b.kit_observers);
         if a.scene.tool_curve_stack.is_some() || b.scene.tool_curve_stack.is_some() {
             a.clear_tool_curves();
             a.restore_tool_curves();
@@ -104,6 +105,7 @@ fn every_field_is_sorted(e: Editor) {
     let Editor {
         // Document (swapped above).
         scene: _,
+        kit_observers: _,
         // Split field by field in `every_history_field_is_sorted`.
         history: _,
         // Split field by field in `every_session_field_is_sorted`.

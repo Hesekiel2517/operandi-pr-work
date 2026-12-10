@@ -1624,8 +1624,8 @@ impl crate::Editor {
         Ok(())
     }
 
-    /// SDV-01/02: flip the selected polygons, or all visible meshes when
-    /// the current mode has no selection (#845). UIC-226: one undo step.
+    /// SDV-01/02: flip the selected polygons, or the active mesh’s polygons
+    /// when the current mode has no selection. UIC-226: one undo step.
     pub(crate) fn toggle_subdivision(&mut self, which: Toggle) -> Result<()> {
         let label = match which {
             Toggle::Subdivision => "Toggle Subdivision",
@@ -1634,7 +1634,7 @@ impl crate::Editor {
         self.subdivision_ready(label)?;
         let selection = &self.scene.selection;
         let component_count = selection.component_count();
-        let all_visible = match selection.mode {
+        let empty_selection = match selection.mode {
             crate::Mode::Item | crate::Mode::Center | crate::Mode::Pivot => {
                 selection.item.is_none() && selection.also.is_empty()
             }
@@ -1648,18 +1648,16 @@ impl crate::Editor {
                     })
             }
         };
-        let items = if all_visible {
-            self.scene
-                .items
-                .iter()
-                .filter(|item| {
-                    item.is_mesh()
-                        && self.scene.drawn_in_viewport(item.id, true)
-                        // SAFE-05: stack results are not editable cages.
-                        && (item.mesh_stack.is_none() || self.base_edit == Some(item.id))
-                })
-                .map(|item| item.id)
-                .collect()
+        let items = if empty_selection {
+            let Some(item) = self.scene.active().filter(|item| {
+                item.is_mesh()
+                    && self.scene.drawn_in_viewport(item.id, true)
+                    // SAFE-05: stack results are not editable cages.
+                    && (item.mesh_stack.is_none() || self.base_edit == Some(item.id))
+            }) else {
+                return Ok(());
+            };
+            vec![item.id]
         } else if selection.mode == crate::Mode::Polygon && component_count != 0 {
             self.scene
                 .active_meshes()
@@ -1681,8 +1679,8 @@ impl crate::Editor {
             let item = self.scene.item(id).ok_or("Missing mesh")?;
             let mesh = &item.mesh;
             let polygons;
-            let faces = if all_visible && (0..mesh.faces.len()).any(|f| mesh.is_polyline(f)) {
-                // A scene-wide toggle leaves line elements alone.
+            let faces = if empty_selection && (0..mesh.faces.len()).any(|f| mesh.is_polyline(f)) {
+                // A whole-mesh toggle skips line elements.
                 polygons = (0..mesh.faces.len())
                     .filter(|&f| !mesh.is_polyline(f))
                     .map(|f| f as u32)
@@ -1691,7 +1689,7 @@ impl crate::Editor {
                     continue;
                 }
                 &polygons[..]
-            } else if all_visible && mesh.faces.is_empty() {
+            } else if empty_selection && mesh.faces.is_empty() {
                 continue;
             } else if selection.mode == crate::Mode::Polygon {
                 selection.faces_of(id)

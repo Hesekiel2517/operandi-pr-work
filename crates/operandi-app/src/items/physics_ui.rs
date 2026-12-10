@@ -414,9 +414,22 @@ impl Operandi {
         };
         let mut next = solver.clone();
         let (start, end) = solver_range(&self.editor.scene, &solver);
+        let uses = self.editor.scene.solver_uses(item.id);
+        // Three parts, by what each setting reaches (Leo, 2026-12-09); the
+        // channel names stay, so a later item per solver can take them.
         crate::form::rows::section(ui, "Solver", false, |ui| {
             solver_rows(ui, &mut next, (start, end));
         });
+        crate::form::rows::section(ui, "Rigid Bodies", false, |ui| {
+            rigid_solver_rows(ui, &mut next, uses);
+        });
+        crate::form::rows::section(ui, "Particles", false, |ui| {
+            particle_solver_rows(ui, &mut next, uses);
+        });
+        if uses.has_own_steps() {
+            ui.label(own_steps_note(uses))
+                .on_hover_text("Their step settings are on their own items' tabs");
+        }
         if let Some(edit) = solver_change(&solver, &next) {
             self.run(Command::Physics(PhysicsCommand::EditSolver {
                 item: item.id,
@@ -659,41 +672,11 @@ fn motion_rows(ui: &mut Ui, next: &mut PhysicsBody, locator: bool) {
     });
 }
 
-/// Enable, Method, Compute, Start/End Frame (Auto follows the scene), Substeps,
-/// Iterations, Gravity, Seed, Checkpoint Every.
+/// Enable, Start/End Frame (Auto follows the scene), Gravity, Seed,
+/// Checkpoint Every: what every kind of simulation reads.
 fn solver_rows(ui: &mut Ui, next: &mut DynamicsSolver, (start, end): (i64, i64)) {
     crate::option_row::check(ui, "Enable", &mut next.enabled)
         .on_hover_text("A disabled solver moves nothing");
-    let methods: Vec<(SolverMethod, &str)> = SolverMethod::ALL
-        .into_iter()
-        .map(|m| (m, m.label()))
-        .collect();
-    crate::option_row::choice(
-        ui,
-        "physics-solver-method",
-        "Method",
-        &mut next.method,
-        &methods,
-    )
-    .response
-    .on_hover_text("Rapier, or AVBD: steadier tall stacks and heavy bodies on light ones");
-    let computes: Vec<(SolverCompute, &str)> = SolverCompute::ALL
-        .into_iter()
-        .map(|c| (c, c.label()))
-        .collect();
-    crate::option_row::choice(
-        ui,
-        "physics-solver-compute",
-        "Compute",
-        &mut next.compute,
-        &computes,
-    )
-    .response
-    .on_hover_text(
-        "Where particles are computed. The graphics card is faster for many particles and \
-         stays within a small tolerance of the CPU; a system a force reaches, or that hits a \
-         hull or mesh collider, stays on the CPU",
-    );
     for (label, value, shown) in [
         ("Start Frame", &mut next.start, start),
         ("End Frame", &mut next.end, end),
@@ -709,25 +692,18 @@ fn solver_rows(ui: &mut Ui, next: &mut DynamicsSolver, (start, end): (i64, i64))
         });
         *value = (!auto).then_some(frame);
     }
-    crate::option_row::field_row(ui, "Substeps", |ui| {
-        ui.add(
-            crate::numeric_tab::DragValue::new(&mut next.substeps)
-                .range(1..=64)
-                .speed(0.1),
-        )
-        .on_hover_text("Solver steps per frame: more for fast or small bodies");
-    });
-    crate::option_row::field_row(ui, "Iterations", |ui| {
-        ui.add(
-            crate::numeric_tab::DragValue::new(&mut next.iterations)
-                .range(1..=64)
-                .speed(0.1),
-        )
-        .on_hover_text("Contact passes per step: more for tall stacks");
-    });
-    vector(ui, "Gravity", &mut next.gravity, "m/s²");
+    vector(
+        ui,
+        "Gravity",
+        &mut next.gravity,
+        "m/s². Pulls on everything this solver simulates",
+    );
     crate::option_row::field_row(ui, "Seed", |ui| {
-        ui.add(crate::numeric_tab::DragValue::new(&mut next.seed).speed(1.0));
+        ui.add(crate::numeric_tab::DragValue::new(&mut next.seed).speed(1.0))
+            .on_hover_text(
+                "The random numbers of particles and of how liquid, sand, snow and soil \
+                 fill their meshes",
+            );
     });
     crate::option_row::field_row(ui, "Checkpoint Every", |ui| {
         ui.add(
@@ -737,6 +713,103 @@ fn solver_rows(ui: &mut Ui, next: &mut DynamicsSolver, (start, end): (i64, i64))
         )
         .on_hover_text("Frames between saved solver states, which a change resumes from");
     });
+}
+
+const NO_RIGID: &str = "This solver has no Dynamic bodies";
+const NO_STEPPED: &str = "This solver has no Dynamic bodies or particles";
+const NO_PARTICLES: &str = "This solver has no particles";
+
+/// Method, Iterations and Substeps: the rigid-body solver's own, greyed
+/// while the solver has nothing they reach (UIC-92).
+fn rigid_solver_rows(
+    ui: &mut Ui,
+    next: &mut DynamicsSolver,
+    uses: operandi_core::physics_items::SolverUses,
+) {
+    ui.gated_ui((!uses.rigid).then_some(NO_RIGID), |ui| {
+        let methods: Vec<(SolverMethod, &str)> = SolverMethod::ALL
+            .into_iter()
+            .map(|m| (m, m.label()))
+            .collect();
+        crate::option_row::choice(
+            ui,
+            "physics-solver-method",
+            "Method",
+            &mut next.method,
+            &methods,
+        )
+        .response
+        .on_hover_text(
+            "Rigid bodies only: Rapier, or AVBD for steadier tall stacks and heavy bodies on \
+             light ones",
+        );
+        crate::option_row::field_row(ui, "Iterations", |ui| {
+            ui.add(
+                crate::numeric_tab::DragValue::new(&mut next.iterations)
+                    .range(1..=64)
+                    .speed(0.1),
+            )
+            .on_hover_text("Rigid bodies only: contact passes per step, more for tall stacks");
+        });
+    });
+    ui.gated_ui((!uses.steps_shared()).then_some(NO_STEPPED), |ui| {
+        crate::option_row::field_row(ui, "Substeps", |ui| {
+            ui.add(
+                crate::numeric_tab::DragValue::new(&mut next.substeps)
+                    .range(1..=64)
+                    .speed(0.1),
+            )
+            .on_hover_text(
+                "Steps per frame for rigid bodies and particles: more for fast or small ones. \
+                 Cloth and smoke set their own; liquid, sand, snow and soil pick theirs",
+            );
+        });
+    });
+}
+
+/// Compute: where particles run.
+fn particle_solver_rows(
+    ui: &mut Ui,
+    next: &mut DynamicsSolver,
+    uses: operandi_core::physics_items::SolverUses,
+) {
+    ui.gated_ui((!uses.particles).then_some(NO_PARTICLES), |ui| {
+        let computes: Vec<(SolverCompute, &str)> = SolverCompute::ALL
+            .into_iter()
+            .map(|c| (c, c.label()))
+            .collect();
+        crate::option_row::choice(
+            ui,
+            "physics-solver-compute",
+            "Compute",
+            &mut next.compute,
+            &computes,
+        )
+        .response
+        .on_hover_text(
+            "Particles only: the graphics card is faster for many particles and stays within \
+             a small tolerance of the CPU; a system a force reaches, or that hits a hull or \
+             mesh collider, stays on the CPU. Everything else runs on the CPU. Substeps under \
+             Rigid Bodies count for particles too",
+        );
+    });
+}
+
+/// The line naming the members whose step settings live on their items.
+fn own_steps_note(uses: operandi_core::physics_items::SolverUses) -> String {
+    let names: Vec<&str> = [
+        (uses.cloth, "Cloth"),
+        (uses.smoke, "Smoke"),
+        (uses.flip, "Liquid"),
+        (uses.mpm, "Sand, Snow, Soil and Slurry"),
+    ]
+    .into_iter()
+    .filter_map(|(has, name)| has.then_some(name))
+    .collect();
+    format!(
+        "{}: steps and quality are set on their own items",
+        names.join(", ")
+    )
 }
 
 /// A number row 0 or more, greyed with `why` (UIC-92).

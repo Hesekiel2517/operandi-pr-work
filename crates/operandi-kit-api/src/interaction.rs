@@ -31,6 +31,14 @@ pub enum WheelUnit {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Input {
+    Events {
+        batch: crate::event::EventBatch,
+    },
+    PickedPress {
+        point: [f64; 2],
+        button: Button,
+        pick: Pick,
+    },
     Press {
         point: [f64; 2],
         button: Button,

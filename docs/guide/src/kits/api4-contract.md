@@ -1,14 +1,101 @@
-<!-- help-ids: ; template: concept ; since: 0.1.0 -->
+<!-- help-ids: operandi.kit.edit ; template: concept ; since: 0.1.0 -->
 # API 4 contract preview
 
-The API 4 SDK defines the types and capability checks shared by kit authors
-and the host. You can exercise the contract with a native library or a
-recorded fixture. The app currently enables kits using API 1, 2 and 3.
+API 4 runs enabled kits in separate worker processes. This preview supports
+the echo fixture, Python callbacks using the recorded exchange types, and
+native library startup through the API 4.0 table.
+
+## Try the echo worker
+
+1. Copy `fixtures/kit-api/v1/contract.toml` into an empty folder and name the
+   copy `kit.toml`.
+2. Run `operandi.kit.install path:{/path/to/the/folder}` in the command line.
+   You can also package the folder as an `.opkit` and open it from **System >
+   Install Kit…**.
+3. Open **System > Kits…** and turn on **Loom contract fixture**.
+4. Review the source and digest shown in the confirmation and choose **Turn On**.
+   The kit's section shows **Worker on** after the echo check returns.
+5. Turn **On** off to stop the worker. **Reload** restarts approved workers
+   whose installed bytes still match, including workers that failed.
+
+Installing leaves the kit off. Trust lasts for the current app session.
+Review a kit again after replacing it or changing its files. Worker processes
+run with your account's file, program and network access. The digest checks
+the files you reviewed. The publisher is the one stated by the kit.
+
+## Bundle a Python callback
+
+Add `[runtime]` to the example manifest and set `python = "entry.py"`.
+Save this code as `entry.py`.
+
+```python
+import operandi_kit
+
+def callback(request):
+    return {"kind": "echo", "value": request}
+
+def callback_bulk(request, data):
+    return callback(request), data
+```
+
+The worker calls `callback(request)` for a metadata-only exchange and
+`callback_bulk(request, data)` for a request with one bulk packet. `data`
+is immutable Python `bytes`. Return the typed reply body and, for a bulk
+callback, any output bytes. The host supplies the reply stamp. The module
+`operandi_kit` provides `capability(name, major)`, `target()` and
+`has_dependency(name)`.
+
+Put a `runtime.lock` next to `kit.toml`. Pick the exact target e.g.
+`macos-aarch64`, `windows-x86_64` or `linux-x86_64`. Use the cache tag
+of the CPython shipped with the build. The example below uses CPython 3.14.
+
+```toml
+target = "macos-aarch64"
+python_tag = "cpython-314"
+
+[[file]]
+path = "entry.py"
+version = "1.0.0"
+licence = "GPL-3.0-or-later"
+sha256 = "<64 lower-case hexadecimal digits for entry.py>"
+```
+
+List each bundled file other than `kit.toml` and `runtime.lock`. Include
+a filename, exact version, licence and SHA-256 of every wheel. Use
+`py3-none-any` for pure Python wheels. Binary wheels need the exact
+CPython ABI and platform tag reported by the build. Only wheel entries
+that can be extracted into the import directory are supported. Keep
+external setup commands, path hooks and source builds outside the kit.
+The worker adds its own copied package and wheel directories to its
+isolated interpreter.
+
+For native startup, use `[runtime.native]` with the target as the key and
+the library's package-relative path as the value. Use a lock for that target
+without `python_tag`. API 4.0 calls `op_kit_open` and checks the returned
+table. The echo probe is supplied by the worker. Native scene callbacks
+require additional table slots.
+
+## Connect a host adapter
+
+Use `operandi_kit_worker::Worker` from Rust. Set the request stamp from
+`Worker::generation()` and an increasing sequence. Submit one request at a
+time and poll with the current snapshot basis. On timeout or protocol
+failure the worker revokes leases and stops. Start a new worker to retry.
+In the app, `Workers::running(id)` gives an adapter the enabled worker.
+The adapter polls its own requests with the current document basis.
+
+Use `Worker::pages()` and `submit_bulk` to send a byte range in one call.
+The worker copies bytes across the pipe with a separate length prefix.
+Hold a `PageRead` if accepted output must survive a worker stop. Release
+the page handle when a read is finished. Scene adapters still validate
+the meaning of the returned picks, edits, forms and geometry.
 
 ## Check a worker manifest
 
 Use `operandi_core::kits::kit_contract::KitContract::parse` to check the
-preview manifest. The ordinary `[kit]` identity, release and licence fields
+shared `[kit]` metadata and capability requirements. Use
+`operandi_core::kits::kit_worker_package::WorkerPackage::read` for a folder
+with runtime and dependency declarations. The ordinary `[kit]` identity, release and licence fields
 apply. Add capability lists after those fields.
 
 ```toml
@@ -80,6 +167,7 @@ and a widget input. Use `operandi_kit_api::fixture::Recording` in Rust
 or run `python3 fixtures/kit-api/v1/check.py` to check the example's
 structure with Python. The JSON recording is test data for bindings and
 mock replies.
+To exercise the tool reply in the viewport host, run the [recorded viewport tool](api4-viewport.md) example.
 
 | Field | Contract |
 |---|---|
@@ -100,3 +188,87 @@ space, theme role and depth mode. Use zero for the unused Z coordinate
 of a logical-point primitive. Widget hit bounds are `[x, y, width, height]`
 in logical points. A channel edit names an item, a qualified channel key
 and a tagged value, with the snapshot basis it was prepared against.
+
+## Try a document edit
+
+The editor host can replay a resolved edit on a scene with no kit running.
+For example, create a Point Light with **Items > Add Item** and use its ID
+in the following bridge call. The example uses item 1.
+
+```json
+{
+  "command": "operandi.kit.edit",
+  "args": {
+    "plan": {
+      "operations": [
+        {
+          "kind": "attach",
+          "item": 1,
+          "package": "loom.profile",
+          "record": {
+            "version": 1,
+            "data": {"gain": 0.5, "profile_hint": {"shape": "round"}}
+          }
+        }
+      ]
+    }
+  }
+}
+```
+
+Pass this object to `command_run`. Open the light's **Properties > Display**
+tab to see the saved package under **Kit Behavior**. You can undo or redo
+the whole plan in one step. Save and reopen the scene to see the same
+package and light. Use `item.channel` with `name:loom.profile.gain` and
+`value:?` to read the saved or sampled gain. Opening the scene preserves
+unknown settings such as
+`profile_hint` and leaves the light's built-in controls available.
+
+Each operation names an explicit item ID. A failed operation leaves the
+entire plan unapplied. The host records the complete plan so replay and
+redo work on a matching scene with the kit disabled. Attachments and
+driver setup use native scene version 113 when present.
+
+### Integrate with the editor host
+
+- `editor::kit_request::EditRequest` captures an immutable snapshot. Pass
+  its stamp and basis to a tool or widget callback. Use the current
+  generation's `EditGrant` to resolve and apply the reply. Drop or cancel
+  a preview to leave the authored scene and undo stack as they were.
+- `editor::kit_edit::list` and `describe` read scalar channels at the
+  snapshot's time. Resolved plans can set supported values or keys.
+  Use exact scene ticks for key times. Use metres, radians and
+  fractions for the matching built-in units.
+- `editor::kit_events` delivers batches after publication with read
+  access to the corresponding scene. On resync, refresh from the
+  supplied scene. Close subscriptions on disable, and post edits only
+  from a later user action.
+- Driver records retain named inputs and ordered outputs with their
+  blend or override modes. A scheduler can read a stack and call
+  `editor::kit_edit::combine` with one result vector per driver. Skipping an
+  unavailable driver leaves the incoming sampled values in place.
+
+These entry points are available to the Rust host. Runtime activation,
+worker calls and driver scheduling are separate integrations.
+
+## Try a live tool and panel
+
+The Loom worker sample in `examples/kits/loom/worker` uses a viewport tool and
+a host-drawn panel to change a mesh item's Y position. Build an installable
+folder by running `python3 package.py loom-worker-kit` from the sample folder.
+Use the same Python major and minor version that Operandi bundles.
+
+Install the folder with `operandi.kit.install path:{/path/to/loom-worker-kit}`.
+Open **System > Kits**, review the worker and turn it on. Add a mesh with a
+polygon surface, choose **Pick Mesh for Loom** in Kit
+Manager, and drag on the mesh in a 3D view. The host checks the picked source
+and applies the worker's channel edit on release as one undo step. Escape
+cancels the pending interaction. Open **Loom Height** in **Layout >
+Windows/Palettes**, or choose it in a layout view's content menu. Drag in the
+panel after picking a mesh to adjust its height. The worker clears its pick
+when the document is replaced or the item list loses an item.
+
+The Python worker requests `tool.input@1`, `ui.widget@1`, `scene.events@1`
+and `scene.channels.edit@1` in its manifest. The host still verifies the
+request's document, generation and revision. The edit capability permits
+built-in item channel edits. Event replies are read-only acknowledgements.

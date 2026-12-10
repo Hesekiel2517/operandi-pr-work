@@ -467,7 +467,7 @@ struct Operandi {
     sky_cache: environment_gpu::SkyCache,
     /// Hydra H4: the views in the Storm shading mode and their live
     /// sessions (storm_view.rs), by view key.
-    storm_views: storm_view::StormViews,
+    storm_views: storm_view::LiveViews,
     /// A camera/light Properties number being dragged or typed: item, field
     /// key and shown value (camera_light_ui.rs).
     locator_draft: Option<(u64, &'static str, f64)>,
@@ -3874,6 +3874,7 @@ impl Operandi {
         self.anim_frame(ctx);
         // A running script's calls and the Script Console (python_ui.rs).
         self.python_frame(ctx);
+        self.kit_worker_frame(ctx);
         // Alt+Tab / Alt+Shift+Tab presses the raw-input hook kept.
         self.tool_set_cycle_keys(ctx);
         self.toolbar(ctx);
@@ -3893,12 +3894,14 @@ impl Operandi {
         self.autosave_frame(ctx);
         self.floating_windows(ctx);
         self.palettes_frame(ctx);
+        self.finish_kit_widget_frame();
         self.dot_requests();
         self.close_panel_requests();
         self.zone_requests();
         self.render_window(ctx);
         self.node_view_frame();
         self.preview_window(ctx);
+        self.cycles_settings_window(ctx);
         self.snapping_window(ctx);
         self.mesh_constraint_window(ctx);
         self.sync_mesh_constraint();
@@ -4338,6 +4341,7 @@ static GLOBAL: files::out_of_memory::Watched<std::alloc::System> =
 
 fn main() -> eframe::Result {
     let args = command_line_words(std::env::args_os().skip(1));
+    crate::kits::kit_worker::run_child_if_requested(&args);
     if args.first().map(String::as_str) == Some("--check-bundled-python") {
         match operandi_python::check_bundled() {
             Ok(output) => print!("{output}"),

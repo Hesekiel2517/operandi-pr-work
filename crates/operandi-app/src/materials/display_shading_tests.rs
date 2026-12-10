@@ -376,11 +376,12 @@ fn orbiting_round_a_sphere_changes_nothing() {
 /// Lighting.
 #[test]
 fn scene_lights_are_ignored_by_default() {
-    use crate::gpu::KeyLight;
+    use crate::graphics::viewport_lighting::lights;
     use operandi_core::camera_light::LightSettings;
     use operandi_core::{Scene, Transform};
     let mut scene = Scene::default();
-    let view = KeyLight::Toward([0., 0.6, 0.8]);
+    let view = Vec3::new(0., 0.6, 0.8);
+    let expected = lights(&scene, None, false, view);
     for rx in [0., 0.7, -1.4, 2.5] {
         scene.items.retain(|i| i.light.is_none());
         let turned = Transform {
@@ -388,7 +389,7 @@ fn scene_lights_are_ignored_by_default() {
             ..Transform::default()
         };
         scene.add_light(LightSettings::default(), turned).unwrap();
-        assert_eq!(key_light(&scene, false, view), (view, true));
+        assert_eq!(lights(&scene, None, false, view), expected);
     }
 }
 
@@ -462,50 +463,6 @@ fn headlight_is_above_the_line_of_sight() {
         assert!((h.dot(v.toward) - s).abs() < 1e-3);
         assert!(h.dot(v.right).abs() < 1e-6);
     }
-    assert_eq!(
-        crate::gpu::KeyLight::default(),
-        crate::gpu::KeyLight::Toward(HEADLIGHT)
-    );
-}
-
-/// Advanced's light: the view light without Show Scene Lighting or scene
-/// lights; else the first rendering light, by its -Z (directional) or
-/// position (point), and whether it casts.
-#[test]
-fn advanced_key_light() {
-    use crate::gpu::KeyLight;
-    use operandi_core::camera_light::{LightKind, LightRender, LightSettings, ShadowType};
-    use operandi_core::{Scene, Transform};
-    let view = KeyLight::default();
-    let mut scene = Scene::default();
-    scene.items.retain(|i| i.light.is_none());
-    assert_eq!(key_light(&scene, true, view), (view, true));
-    let down = Transform {
-        rotation: glam::DVec3::new(-std::f64::consts::FRAC_PI_2, 0., 0.),
-        ..Transform::default()
-    };
-    let id = scene.add_light(LightSettings::default(), down).unwrap();
-    let (key, casts) = key_light(&scene, true, view);
-    let KeyLight::Toward(t) = key else {
-        panic!("{key:?}")
-    };
-    assert!(casts);
-    assert!((Vec3::from(t) - Vec3::Y).length() < 1e-5, "{t:?}");
-    fn light(s: &mut Scene, id: u64) -> &mut LightSettings {
-        let item = s.item_mut(id).unwrap();
-        item.light.as_mut().unwrap()
-    }
-    light(&mut scene, id).shadow = ShadowType::None;
-    assert!(!key_light(&scene, true, view).1);
-    light(&mut scene, id).render = LightRender::Off;
-    assert_eq!(key_light(&scene, true, view), (view, true));
-    light(&mut scene, id).render = LightRender::Default;
-    light(&mut scene, id).kind = LightKind::Point;
-    scene.item_mut(id).unwrap().transform = Transform {
-        translation: glam::DVec3::new(1., 2., 3.),
-        ..Transform::default()
-    };
-    assert_eq!(key_light(&scene, true, view).0, KeyLight::At([1., 2., 3.]));
 }
 
 #[test]
@@ -560,12 +517,19 @@ fn the_wgsl_carries_the_numbers() {
         ("shaded", SHADED.1),
         ("texture", TEXTURE.1),
         ("default", DEFAULT.0),
-        ("advanced", advanced_key()),
         ("solid", SOLID),
         ("cel spot", CEL_SPOT_ABOVE),
     ] {
         assert!(w.contains(&format!("{v:?}")), "{name} {v}");
     }
+    // Advanced now uploads its built-in light alongside the scene lights.
+    let lights = crate::graphics::viewport_lighting::lights(
+        &operandi_core::Scene::default(),
+        None,
+        false,
+        Vec3::Z,
+    );
+    assert_eq!(lights[0].rows[2][..3], [advanced_key(); 3]);
     let body = w
         .split("struct Look {")
         .nth(1)
