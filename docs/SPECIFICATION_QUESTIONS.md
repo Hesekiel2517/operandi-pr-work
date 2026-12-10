@@ -653,7 +653,7 @@ Not built:
   Freeze drops weights on frozen edges; Face polygons' edges keep theirs
   (EW-10).
 
-- **SDV-02, provisional scene scope.** In a scene with two visible meshes, a hidden mesh and no selection in the current mode, Tab and Shift+Tab use all visible meshes. SDV-02 does not give a multi-item example. Empty meshes, line elements and stack results outside Edit Base Mesh are skipped, and the whole toggle is one undo step. Does the same scope apply to both shortcuts in every component mode?
+- **SDV-02, active mesh scope.** The maintainer clarified that with no selection, Tab toggles every polygon of the active mesh only. Both subdivision shortcuts use the same scope. Empty meshes, line elements and stack results outside Edit Base Mesh are skipped.
 
 ## Edge weights (edge-weights-2026-11-05), provisional
 
