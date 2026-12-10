@@ -15,7 +15,8 @@
 use crate::camera_light::Projection;
 use crate::shader_eval::{Context, Expr, Input, Principled};
 use glam::DMat4;
-use serde_json::{Map, Value, json};
+use serde::Serialize;
+use serde_json::{Map, Value, json, value::RawValue};
 use std::collections::{BTreeMap, HashSet};
 
 /// The handler behind the registry entry: a query changes nothing.
@@ -66,7 +67,7 @@ fn geometry_arg(a: &Map<String, Value>) -> Result<Geometry, String> {
 }
 
 /// `operandi.scene.snapshot [geometry:<ids>|all] [time:<s>] [lxo:true]
-/// [transforms:true]`.
+/// [matrices:all|none|<ids>] [transforms:true]`.
 pub fn answer(
     e: &crate::Editor,
     name: &str,
@@ -78,8 +79,15 @@ pub fn answer(
     // `transforms:true`: only where things are, read from the document
     // without evaluating it, cheap enough to ask on every tick of a live
     // link while a light or the camera is dragged.
-    if flag(a.get("transforms")).is_some_and(|on| on) {
-        return Some(Ok(transforms(&e.scene).to_string()));
+    match flag(a.get("transforms")) {
+        Some(true) => return Some(Ok(transforms(&e.scene).to_string())),
+        Some(false) => {}
+        None => {
+            return Some(Err(format!(
+                "transforms: {} isn't true or false",
+                a["transforms"]
+            )));
+        }
     }
     // What renders read: mesh stacks, deformers and animation at the
     // current time, Replicators with their copies.
@@ -116,15 +124,13 @@ pub fn answer(
         Ok(w) => w,
         Err(err) => return Some(Err(err)),
     };
-    Some(geometry_arg(a).map(|g| {
+    Some(geometry_arg(a).and_then(|g| {
         let scatters = scatter_memo(&scene);
-        let mut answer = snapshot(&scene, &g, &scatters, &rows_wanted);
+        let mut answer = snapshot(&scene, &g);
         // Always a short summary, so a kit polling the scene knows when to
         // ask for the records themselves (a new file opened).
-        if !e.scene.lxo_kept.is_empty()
-            && let Value::Object(o) = &mut answer
-        {
-            o.insert(
+        if !e.scene.lxo_kept.is_empty() {
+            answer.insert(
                 "lxo_kept".into(),
                 json!({
                     "source": e.scene.lxo_kept.source,
@@ -134,13 +140,30 @@ pub fn answer(
         }
         // The imported LXO's kept records (lxo/kept.rs), as imported: the
         // document's, not the evaluated scene's.
-        if lxo && let Value::Object(o) = &mut answer {
-            o.insert(
+        if lxo {
+            answer.insert(
                 "lxo".into(),
                 serde_json::to_value(&e.scene.lxo_kept).unwrap_or(Value::Null),
             );
         }
-        splice_rows(answer.to_string(), &scatters, &rows_wanted)
+        let scatters = scatters
+            .iter()
+            .map(|scatter| ScatterJson {
+                id: &scatter.id,
+                replicator: scatter.replicator,
+                source: scatter.source,
+                count: scatter.count,
+                revision: &scatter.revision,
+                matrices: rows_wanted
+                    .wants(&scatter.id)
+                    .then_some(scatter.rows.as_ref()),
+            })
+            .collect();
+        serde_json::to_string(&SnapshotJson {
+            fields: answer,
+            scatters,
+        })
+        .map_err(|err| err.to_string())
     }))
 }
 
@@ -234,7 +257,7 @@ struct Scatter {
     source: u64,
     count: usize,
     revision: String,
-    rows: String,
+    rows: Box<RawValue>,
 }
 
 /// The scatters of the last evaluated scene asked about, by its items'
@@ -261,37 +284,23 @@ fn scatter_memo(scene: &crate::Scene) -> Scatters {
     made
 }
 
-/// Where a scatter's rows go in the written answer: `matrices` holds this
-/// marker until [`splice_rows`] puts the rows written once in its place
-/// (building them as JSON values on every poll cost more than placing
-/// the copies).
-fn rows_marker(scatters: &[Scatter], n: usize) -> String {
-    // The list's address: no item name or tag can guess it.
-    format!("\u{0}operandi-rows-{:p}-{n}", scatters.as_ptr())
+/// Serialize memoized rows verbatim alongside the other snapshot fields.
+#[derive(Serialize)]
+struct SnapshotJson<'a> {
+    #[serde(flatten)]
+    fields: Map<String, Value>,
+    scatters: Vec<ScatterJson<'a>>,
 }
 
-fn splice_rows(answer: String, scatters: &[Scatter], wanted: &Rows) -> String {
-    if !scatters.iter().any(|s| wanted.wants(&s.id)) {
-        return answer;
-    }
-    let extra: usize = scatters.iter().map(|s| s.rows.len()).sum();
-    let mut out = String::with_capacity(answer.len() + extra);
-    let mut rest = answer.as_str();
-    for (n, s) in scatters.iter().enumerate() {
-        if !wanted.wants(&s.id) {
-            continue;
-        }
-        // The marker as serde_json writes the string.
-        let marker = Value::String(rows_marker(scatters, n)).to_string();
-        let Some(at) = rest.find(&marker) else {
-            continue;
-        };
-        out.push_str(&rest[..at]);
-        out.push_str(&s.rows);
-        rest = &rest[at + marker.len()..];
-    }
-    out.push_str(rest);
-    out
+#[derive(Serialize)]
+struct ScatterJson<'a> {
+    id: &'a str,
+    replicator: u64,
+    source: u64,
+    count: usize,
+    revision: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    matrices: Option<&'a RawValue>,
 }
 
 /// Rows 0-2 the axes, row 3 the position (row-vector convention).
@@ -312,12 +321,7 @@ fn revision(scene: &crate::Scene, item: &crate::Item) -> String {
     format!("{:x}-{:x}", item.mesh.stamp(), h.finish())
 }
 
-fn snapshot(
-    scene: &crate::Scene,
-    geometry: &Geometry,
-    scatters: &[Scatter],
-    rows_wanted: &Rows,
-) -> Value {
+fn snapshot(scene: &crate::Scene, geometry: &Geometry) -> Map<String, Value> {
     let frame = scene.render.frame;
     let camera_id = scene.render_camera();
     let size = camera_id
@@ -418,7 +422,7 @@ fn snapshot(
         meshes.push(m);
     }
     let t = &scene.time;
-    json!({
+    let Value::Object(fields) = json!({
         "time": {
             "current": t.current.seconds(),
             "fps": t.rate.as_f64(),
@@ -430,12 +434,14 @@ fn snapshot(
         "materials": materials,
         "environment": environment(scene),
         "lights": lights(scene),
-        "scatters": scatters_json(scatters, rows_wanted),
         "kit_items": scene.kit_items_snapshot(rows),
         "kit_layers": tree.kit_layers_snapshot(),
         "outputs": outputs(&tree),
         "meshes": meshes,
-    })
+    }) else {
+        unreachable!("snapshot is an object");
+    };
+    fields
 }
 
 /// The enabled Render Outputs in panel order: the type as the Shader
@@ -460,35 +466,8 @@ fn outputs(tree: &crate::shader_tree::ShaderTree) -> Value {
     )
 }
 
-/// Every shown Replicator's copies, by source mesh: `id` is
-/// "<replicator>|<source>", `source` the mesh item whose geometry they
-/// show (ask for it by that id), `count` how many, `revision` what
-/// changes with any copy's matrix, and `matrices` each copy's world rows
-/// (unless `matrices:` leaves them out).
-fn scatters_json(scatters: &[Scatter], wanted: &Rows) -> Value {
-    Value::Array(
-        scatters
-            .iter()
-            .enumerate()
-            .map(|(n, s)| {
-                let mut o = json!({
-                    "id": s.id,
-                    "replicator": s.replicator,
-                    "source": s.source,
-                    "count": s.count,
-                    "revision": s.revision,
-                });
-                if wanted.wants(&s.id)
-                    && let Value::Object(o) = &mut o
-                {
-                    o.insert("matrices".into(), Value::String(rows_marker(scatters, n)));
-                }
-                o
-            })
-            .collect(),
-    )
-}
-
+/// Group visible copies by Instancer and source, and keep their world rows
+/// as raw JSON so repeated polls can reuse them without rebuilding values.
 fn scatters(scene: &crate::Scene) -> Vec<Scatter> {
     use std::hash::Hasher;
     let mut out = Vec::new();
@@ -520,7 +499,8 @@ fn scatters(scene: &crate::Scene) -> Vec<Scatter> {
                 source,
                 count: matrices.len(),
                 revision: format!("{:x}-{:x}", h.finish(), matrices.len()),
-                rows: String::from_utf8(rows).unwrap_or_else(|_| "[]".into()),
+                rows: RawValue::from_string(String::from_utf8(rows).expect("JSON is UTF-8"))
+                    .expect("the matrix writer makes valid JSON"),
             });
         }
     }
@@ -1150,6 +1130,33 @@ mod tests {
         let moved = ask(&e, json!({"matrices": "none"}));
         assert_ne!(moved["scatters"][0]["revision"], scatter["revision"]);
         assert_eq!(moved["scatters"][0]["count"], 5);
+    }
+
+    #[test]
+    fn selected_scatter_rows_are_kept_separate_from_other_snapshot_data() {
+        let (mut e, first) = editor_with_copies(2);
+        let mut settings = e.scene.item(first).unwrap().replicator.clone();
+        settings.as_mut().unwrap().random_position.x = 1.;
+        let second = e.scene.add_replicator().unwrap();
+        e.scene.item_mut(second).unwrap().replicator = settings;
+        let full = ask(&e, json!({}));
+        let previous = full["scatters"].as_array().unwrap();
+        assert_eq!(previous.len(), 2);
+        let request = ask(
+            &e,
+            json!({"matrices": [previous[1]["id"]], "geometry": "all"}),
+        );
+        assert!(request["scatters"][0].get("matrices").is_none());
+        assert_eq!(request["scatters"][0]["revision"], previous[0]["revision"]);
+        assert_eq!(request["scatters"][1], previous[1]);
+        assert!(request["meshes"][0]["points"].is_array());
+
+        let transforms = ask(
+            &e,
+            json!({"transforms": true, "matrices": "all", "geometry": "all"}),
+        );
+        assert!(transforms.get("scatters").is_none());
+        assert!(transforms["meshes"][0].get("points").is_none());
     }
 
     #[test]

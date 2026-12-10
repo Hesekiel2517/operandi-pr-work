@@ -335,7 +335,9 @@ sun direction and daylight settings as described in the [kit command guide](guid
 every light that renders (kind, world rows, intensity, colour, sizes and
 angles), the enabled Render Outputs (type, depth range,
 Cryptomatte kind, file), every shown Replicator's copies as scatters (one per source
-mesh: its id and a world matrix per copy) and every mesh with id, visible, world matrix and `revision`.
+mesh: its id, count, revision and a world matrix per copy) and every mesh with id, visible, world matrix and `revision`.
+Use `matrices:none` (Python `matrices="none"`) to poll scatter counts and
+revisions, then request rows by scatter ID when its revision changes.
 It reads the scene renders read: mesh stacks, deformers and animation
 at the current time. A Mesh Instance names its source (`instance_of`)
 and has the same `revision`, and each mesh carries its shader's render

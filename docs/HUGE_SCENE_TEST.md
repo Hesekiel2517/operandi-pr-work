@@ -111,6 +111,17 @@ activation and display refresh. `--scale 4` uses 160,801 quads and
 cover the 3D mesh. The `UV` log line also reports UV layer buffer uploads
 in bytes over the action. Frame times include both panes.
 
+### Particle Instancer snapshots
+
+`scripts/huge-scene-test.sh --machine mac --scenes instancers --repeat 3`
+generates two frames of 200,000 particles and instances a cube on each
+particle. It times the full snapshot a render bridge polls, first on a
+cold frame, then five times on the still frame, and then after the
+particles move. The test checks the matrix count and movement outside
+the timed calls. The frame columns report query durations and the log
+includes each response size. This probe uses the headless command
+interface, with no GPU or physics simulation time in the timings.
+
 ## Limits
 
 `crates/operandi-app/src/tools/huge_scene_limits.txt`, one line per

@@ -11,7 +11,7 @@ exclude = ["vendor/craft-psd", "vendor/eframe", "vendor/vdb-rs"]
 [workspace.dependencies]
 glam = { version = "0.30", features = ["serde"] }
 serde = { version = "1", features = ["derive"] }
-serde_json = { version = "1", features = ["float_roundtrip"] }
+serde_json = { version = "1", features = ["float_roundtrip", "raw_value"] }
 
 # Our copy of egui-winit 0.33.3 with one patch: it reports whether a digit
 # came from the keypad or the main row (egui merges them). See

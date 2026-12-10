@@ -146,6 +146,21 @@ or from a script. None of them is undoable.
 - Over the MCP bridge, `operandi.kit.check` also runs headless through
   `command_run` (it's a query that needs no window).
 
+## Follow scene changes from a render bridge
+
+Use `operandi.scene_snapshot(transforms=True)` in Python or run
+`operandi.scene.snapshot transforms:true` to read the document's camera,
+lights and mesh transforms during a move. For a bridge that follows
+the 3D view, `operandi.view_camera()` also includes the `camera` item ID
+while you look through a scene camera. Its eye follows the view during
+navigation.
+
+To check Instancer changes, call `operandi.scene_snapshot(matrices="none")`
+or run `operandi.scene.snapshot matrices:none`. Each scatter still gives its
+`count` and `revision`. When a scatter's revision changes, pass its
+`<instancer>|<source>` ID to `matrices` to retrieve its world matrices.
+The default snapshot includes the matrices for every scatter.
+
 ## Read the environment from a scene snapshot
 
 Call `operandi.scene_snapshot()` in Python or run `operandi.scene.snapshot`.
