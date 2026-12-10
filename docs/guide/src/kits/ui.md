@@ -110,7 +110,7 @@ its keys; drag one to move it.
 
 Right-click a row for its settings and commands. A setting with a
 stopwatch can be animated: click the stopwatch to key the value at the
-current time, and click it again to remove its keys. Right-click the
+current time, and click it again to remove its keys. With the pointer over the stack, press U to show only the values that have keys, and U again to hide them, as in After Effects. U acts on the chosen row, or on all rows when none is chosen. Right-click the
 space under the rows, or use the menus right of the tabs, to add
 something to the stack. Some entries can be dragged from a kit's other
 view into the stack, such as a render pass from the pass row under a
