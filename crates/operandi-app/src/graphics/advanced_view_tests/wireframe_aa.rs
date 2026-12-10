@@ -51,6 +51,13 @@ fn advanced_wireframe_aa_modes_change_strokes_independently_of_fill() {
     assert!(partial(&full) > partial(&off));
     assert_ne!(full, system);
 
+    set(&mut app, "advancedSurfaceAa", "Off");
+    let full_single = picture(&mut app, &ctx);
+    set(&mut app, "advancedWireframeAa", "Off");
+    let off_single = picture(&mut app, &ctx);
+    assert!(partial(&full_single) > partial(&off_single));
+    set(&mut app, "advancedWireframeAa", "Full");
+
     app.display.settings.active.style = Style::Advanced;
     set(
         &mut app,

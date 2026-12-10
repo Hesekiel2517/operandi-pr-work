@@ -86,6 +86,7 @@ fn advanced_progressive_dof_uses_the_camera_lens_and_resets_on_changes() {
     app.viewport_gpu = Some(crate::gpu::ViewportGpu::new(state));
     let camera = scene(&mut app);
     let size = vec2(920., 620.);
+    set(&mut app, "advancedSurfaceAa", "Off");
     set(&mut app, "advancedProgressiveDof", "true");
     assert_eq!(progressive_frame(&mut app, &ctx, size), 0);
     app.pick_camera_view(crate::view::camera_view_menu::CameraPick::Item(camera));
@@ -112,6 +113,11 @@ fn advanced_progressive_dof_uses_the_camera_lens_and_resets_on_changes() {
         );
     }
     assert_eq!(partial_coverage(&blurred, 1), partial_coverage(&pinhole, 1));
+    set(&mut app, "advancedProgressiveAa", "16");
+    assert_eq!(progressive_frame(&mut app, &ctx, size), 0);
+    let both = converge(&mut app, &ctx, size);
+    assert!(partial_coverage(&both, 1) > partial_coverage(&blurred, 1));
+    set(&mut app, "advancedProgressiveAa", "1");
     lens(&mut app, camera).dof.f_stop = 16.;
     assert_eq!(progressive_frame(&mut app, &ctx, size), 0);
     let stopped_down = converge(&mut app, &ctx, size);
