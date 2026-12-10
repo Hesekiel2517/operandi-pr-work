@@ -53,6 +53,7 @@ impl Operandi {
         crate::form::rows::section(ui, "Behaviour", false, |ui| {
             behaviour_rows(ui, &mut next);
         });
+        self.add_particle_surface_button(ui);
         if crate::option_row::button(ui, "Remove Material")
             .on_hover_text("Take the sand, snow, soil or liquid off this mesh")
             .clicked()

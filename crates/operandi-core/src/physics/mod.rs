@@ -51,3 +51,8 @@ pub mod physics_smoke_commands;
 #[cfg(feature = "physics")]
 pub mod physics_smoke_output;
 pub mod physics_solver_uses;
+pub mod physics_surface;
+pub mod physics_surface_cache;
+pub mod physics_surface_commands;
+pub mod physics_surface_mesh;
+pub(crate) mod physics_surface_nets;

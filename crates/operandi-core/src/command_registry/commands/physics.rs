@@ -100,6 +100,19 @@ const CONTINUUM_SET_ARGS: &[JsonArg] = &[
     ),
     ITEM,
 ];
+const SURFACE_SET_ARGS: &[JsonArg] = &[
+    jreq(
+        "attr",
+        "string",
+        "enable, source, radius, voxelSize, reach, smoothing, useSizes or material.",
+    ),
+    jreq(
+        "value",
+        "any",
+        "The new value: a number, on/off, an item id (source) or a material name. SI units: radius and voxelSize m; reach is a multiple of the radius (1 to 8); smoothing is a pass count (0 to 50).",
+    ),
+    ITEM,
+];
 const SMOKE_ADD_ARGS: &[JsonArg] = &[jopt(
     "position",
     "array",
@@ -625,6 +638,33 @@ pub(super) const COMMANDS: &[Entry] = &[
         .undo()
         .operandi()
         .example("operandi.physics.smoke.sourceSet attr:fuel value:2"),
+    script("operandi.physics.surface.add", Items, "Adds a Particle Surface: a mesh that wraps the selected particles, liquid or sand in a closed, smooth surface at every frame.")
+        .on_editor(
+            "Add a Particle Surface around each selected (or given) Particles item, sand, snow, soil or liquid mesh, or any mesh's points: a new mesh item that shows a closed, smooth surface around the simulated particles at every frame (a field from the particles, meshed on a voxel grid), so it renders, exports and freezes like any mesh. Radius and Voxel Size start from the source's particle size; the polygons take the source's material. Selects the new surface. One undo step.",
+            &[ITEM],
+            crate::physics_commands::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.physics.surface.add"),
+    script("operandi.physics.surface.freeze", Items, "Freezes the selected Particle Surfaces: the surface at the current frame becomes their own mesh.")
+        .on_editor(
+            "Freeze the selected (or given) Particle Surfaces: the surface shown at the current frame becomes the item's own mesh and the item stops following the particles. Simulates up to the current frame when it isn't cached. One undo step.",
+            &[ITEM],
+            crate::physics_commands::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.physics.surface.freeze"),
+    script("operandi.physics.surface.set", Items, "Sets one setting of the selected Particle Surfaces.")
+        .on_editor(
+            "Set one setting of the selected (or given) Particle Surfaces. One undo step.",
+            SURFACE_SET_ARGS,
+            crate::physics_commands::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.physics.surface.set attr:voxelSize value:0.02"),
     script("operandi.physics.simulate", Items, "Simulates every Dynamics Solver to the end of its range (or to frame:). Not undoable; the scene isn't changed.")
         .on_editor(
             "Simulate every Dynamics Solver from its start to its last frame (or to frame), filling the simulation cache. The scene itself doesn't change and nothing is undone; the cache is saved beside the scene as <scene>.opsim.",

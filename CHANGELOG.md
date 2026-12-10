@@ -21,6 +21,16 @@ Notable changes, newest first. The day-to-day build log is
   reaches, each row's tooltip says which simulations it affects, and a
   line names the members (cloth, smoke, liquid, sand…) whose steps are
   set on their own items. Setting names and scripts are unchanged.
+- Particle Surface plays smoothly: every frame's surface is kept once
+  built (up to about 1 GB), frames after the current one are built in
+  the background, the mesher is about twice as fast, and a hidden
+  surface is no longer built for the viewport.
+- Particle Surface: wrap simulated liquid, sand or a particle system in one
+  smooth, closed mesh that follows it every frame, so water renders as
+  water instead of dots. Add it with **Add Particle Surface** on the
+  Particles or Material Body tab (or Animate > Dynamics); set Particle
+  Radius, Voxel Size, Reach and Smoothing on its tab, and Freeze it into
+  an ordinary mesh. New guide page: Particle Surface.
 - Properties presets: Presets, One Tab and All Tabs menus at the top of
   the Properties panel save the settings of the tab on show, or of every
   (or chosen) tab, for the kind of thing selected (mesh, light, camera,

@@ -71,5 +71,5 @@ The liquid's surface sits between its particles at sub-voxel precision, and the 
 
 - Sand, snow, soil and slurry run on a material-point solver (MLS-MPM). Liquid runs on a FLIP solver. Both run on the CPU and give the same result every time.
 - Material doesn't push rigid bodies, and it doesn't mix with cloth or with other material bodies yet.
-- There is no liquid surface mesh yet. Liquid shows as points; use a Replicator with small spheres for now.
+- To render liquid (or sand) as one smooth body instead of points, add a [Particle Surface](particle-surface.md).
 - Names, defaults and ranges are Operandi's own and may still change.

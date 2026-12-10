@@ -204,6 +204,7 @@
     - [Rigid-body physics](animation/rigid-body-physics.md)
     - [Sand, snow, soil and liquids](animation/sand-snow-liquids.md)
     - [Particles](animation/particles.md)
+    - [Particle Surface](animation/particle-surface.md)
     - [Cloth](animation/cloth.md)
     - [Shatter](animation/shatter.md)
     - [Smoke and fire](animation/smoke-and-fire.md)
