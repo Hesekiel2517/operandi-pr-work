@@ -1007,7 +1007,9 @@ impl crate::Operandi {
         if self.corner.properties.view.is_some() && !self.corner.properties.pinned {
             self.close_view_properties();
         }
-        if self.mesh_constraint_popover.is_some() && !self.mesh_constraint_pinned {
+        if self.panel_popovers.mesh_constraint.is_some()
+            && !self.panel_popovers.mesh_constraint_pinned
+        {
             self.close_mesh_constraint_popover();
         }
         // Placed under the pointer on the next frame (`snapping_window`).

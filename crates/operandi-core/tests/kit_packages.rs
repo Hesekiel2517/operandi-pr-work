@@ -236,6 +236,79 @@ fn panel_values_start_at_defaults_take_text_and_go_with_their_kit() {
     );
 }
 
+/// A kit shows only the values that matter now (`.hidden`: a renderer's
+/// settings of the chosen kernel); hidden values keep their values.
+#[test]
+fn panel_values_the_kit_hides() {
+    let toml = UI_KIT.replace("ui_toy", "hide_toy");
+    let m = KitManifest::parse(&toml).unwrap();
+    kit_panel::set_kit_panels("hide_toy", "Hide Toy", &m.panels);
+    let id = "hide_toy.link";
+    kit_panel::set(id, "mode", &json!("SubD")).unwrap();
+    kit_panel::set(id, ".hidden", &json!(r#"["mode"]"#)).unwrap();
+    assert_eq!(kit_panel::get(id, ".hidden").unwrap(), json!(["mode"]));
+    assert_eq!(
+        kit_panel::get(id, "mode").unwrap(),
+        json!(1),
+        "keeps its value"
+    );
+    let before = kit_panel::revision();
+    kit_panel::set(id, ".hidden", &json!("mode")).unwrap();
+    assert_eq!(kit_panel::revision(), before, "no change, no redraw");
+    assert!(kit_panel::set(id, ".hidden", &json!("nothing")).is_err());
+    // Turning it on again keeps what the kit hid.
+    kit_panel::set_kit_panels("hide_toy", "Hide Toy", &m.panels);
+    assert_eq!(kit_panel::panel(id).unwrap().hidden.len(), 1);
+    kit_panel::set(id, ".hidden", &json!("")).unwrap();
+    assert!(kit_panel::panel(id).unwrap().hidden.is_empty());
+    kit_panel::forget_kit("hide_toy");
+}
+
+/// Kind `file` holds a path (Browse… in the app); a choice takes other
+/// names while the kit runs (`<key>.choices`).
+#[test]
+fn panel_files_and_choices_the_kit_names() {
+    let toml = UI_KIT.replace("ui_toy", "files_toy").replace(
+        "[[panel.button]]",
+        "[[panel.field]]\nkey = \"lut\"\nlabel = \"LUT\"\nkind = \"file\"\nextensions = [\"cube\"]\n\n[[panel.button]]",
+    );
+    let m = KitManifest::parse(&toml).unwrap();
+    let lut = m.panels[0].fields.iter().find(|f| f.key == "lut").unwrap();
+    assert_eq!(lut.extensions, ["cube"]);
+    kit_panel::set_kit_panels("files_toy", "Files Toy", &m.panels);
+    let id = "files_toy.link";
+    assert_eq!(kit_panel::get(id, "lut").unwrap(), json!(""));
+    kit_panel::set(id, "lut", &json!("/luts/film.cube")).unwrap();
+    assert_eq!(kit_panel::get(id, "lut").unwrap(), json!("/luts/film.cube"));
+    // New names: the chosen one stays while it is still there.
+    kit_panel::set(id, "mode", &json!("SubD")).unwrap();
+    kit_panel::set(id, "mode.choices", &json!(r#"["Beauty","Mesh","SubD"]"#)).unwrap();
+    assert_eq!(kit_panel::get(id, "mode").unwrap(), json!(1));
+    kit_panel::set(id, "mode", &json!("Beauty")).unwrap();
+    assert_eq!(kit_panel::get(id, "mode").unwrap(), json!(0));
+    kit_panel::set(id, "mode", &json!(2)).unwrap();
+    kit_panel::set(id, "mode.choices", &json!("Beauty\nZ depth")).unwrap();
+    assert_eq!(kit_panel::get(id, "mode").unwrap(), json!(0));
+    let panel = kit_panel::panel(id).unwrap();
+    let mode = panel.decl.fields.iter().find(|f| f.key == "mode").unwrap();
+    assert_eq!(mode.choices, ["Beauty", "Z depth"]);
+    assert!(kit_panel::set(id, "mode.choices", &json!("[]")).is_err());
+    assert!(kit_panel::set(id, "scale.choices", &json!("[\"a\"]")).is_err());
+    // Turning it on again brings back the declared names.
+    kit_panel::set_kit_panels("files_toy", "Files Toy", &m.panels);
+    let panel = kit_panel::panel(id).unwrap();
+    let mode = panel.decl.fields.iter().find(|f| f.key == "mode").unwrap();
+    assert_eq!(mode.choices, ["Mesh", "SubD"]);
+    kit_panel::forget_kit("files_toy");
+    // Only a file value takes extensions.
+    let e = KitManifest::parse(&UI_KIT.replace(
+        "choices = [\"Mesh\", \"SubD\"]",
+        "choices = [\"Mesh\", \"SubD\"]\nextensions = [\"exr\"]",
+    ))
+    .unwrap_err();
+    assert!(e.contains("only a file value"), "{e}");
+}
+
 /// `[permissions] programs`: the programs a kit starts, shown in the
 /// trust step; a name is needed.
 #[test]
