@@ -193,8 +193,8 @@ impl Pipelines {
             } else {
                 0.
             },
-            0.,
-            0.,
+            camera[7],
+            camera[11],
         ];
         state.queue.write_buffer(
             &scratch.uniform,

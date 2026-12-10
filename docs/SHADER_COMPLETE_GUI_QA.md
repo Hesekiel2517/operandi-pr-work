@@ -66,6 +66,13 @@ style unless a step says otherwise.
     lumpy like the render. Drag a point with Move: the lumps follow
     smoothly while dragging. Other styles show the plain sphere.
 
+14c. **Progressive Depth of Field.** Look through a perspective camera
+    aimed at meshes at three distances. Enable the camera’s Depth of Field,
+    focus on the middle mesh, and turn on Progressive Depth of Field under
+    Advanced Options. When the view is still, the middle mesh stays sharp
+    and the others soften. Lower F-Stop to strengthen the blur, then orbit
+    or play the timeline and confirm that blur clears until the view settles.
+
 14d. **Wireframe Anti-Aliasing.** Orbit a mesh with long diagonal edges
     and show its Advanced wireframe overlay. Compare Off, System and Full
     under Advanced Options. Full softens stepped edges, and switching

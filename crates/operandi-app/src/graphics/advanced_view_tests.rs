@@ -8,6 +8,7 @@ use crate::view_display::Style;
 use crate::*;
 
 mod lighting;
+mod progressive_dof;
 mod raster_aa;
 mod transparency;
 mod wireframe_aa;
@@ -18,6 +19,7 @@ const OPTIONS: &[(&str, &str)] = &[
     ("advancedMultisampleCount", "4x"),
     ("advancedWireframeAa", "Off"),
     ("advancedProgressiveAa", "16"),
+    ("advancedProgressiveDof", "true"),
     ("advancedBumpMaps", "false"),
     ("advancedTextures", "false"),
     ("advancedEnvironmentReflections", "true"),
@@ -54,6 +56,7 @@ fn advanced_options_roundtrip_the_layout_and_keep_older_views() {
     assert_eq!(app.editor.history.undo.len(), history);
     let expected = Options {
         progressive_aa: 16,
+        progressive_dof: true,
         surface_aa: SurfaceAa::Msaa,
         msaa_samples: MsaaSamples::Four,
         wireframe_aa: WireframeAa::Off,

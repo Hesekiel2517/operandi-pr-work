@@ -11328,6 +11328,15 @@ The menu provisionally runs Flip U, Rotate Polygons and Mirror about U = 0.5.
   respective stages. Group flattening, shadow cascades and a viewport
   color-space selector have no matching Advanced controls here.
 
+### Progressive depth of field (Advanced viewport §8, provisional)
+
+- Look through a perspective camera with Depth of Field enabled, turn on
+  Progressive Depth of Field, and stop moving. The view uses 32 aperture
+  samples or the higher configured Progressive AA Frames count. Other camera
+  projections and free views keep their usual picture. The viewport follows
+  the camera’s focus distance or target, F-stop and iris. Which choices and
+  camera prerequisites does the reference use?
+
 ## Inactive Meshes pie (Ctrl+6, 2026-12-09, provisional)
 
 - **PIE-INACTIVE-Q1** Ctrl+6 opens a pie for the view's inactive meshes: Invisible (N), Wireframe (E), Flat Shaded (SE), Show Weightmaps (S), Same as Active (W). Provisional: Flat Shaded draws with the Solid style (flat, unlit); Wireframe and Flat Shaded turn Make Inactive Invisible and Inactive Same As Active off so the pick shows; Invisible and Same as Active are independent toggles. Open: should the style slots restore the previous state when picked again, and does Flat Shaded mean Solid or lit Shaded?

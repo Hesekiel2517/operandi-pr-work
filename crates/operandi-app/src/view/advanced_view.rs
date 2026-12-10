@@ -199,6 +199,8 @@ pub(crate) struct Options {
     pub transparency: Transparency,
     #[serde(skip_serializing_if = "progressive_aa_off")]
     pub progressive_aa: u8,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub progressive_dof: bool,
     #[serde(skip_serializing_if = "SurfaceAa::is_system")]
     pub surface_aa: SurfaceAa,
     #[serde(skip_serializing_if = "MsaaSamples::is_one")]
@@ -288,6 +290,7 @@ impl Default for Options {
             occlusion: Occlusion::default(),
             transparency: Transparency::default(),
             progressive_aa: PROGRESSIVE_AA_OFF,
+            progressive_dof: false,
             surface_aa: SurfaceAa::System,
             msaa_samples: MsaaSamples::One,
             wireframe_aa: WireframeAa::System,
