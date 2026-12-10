@@ -7,6 +7,7 @@
 //! Operandi keeps nothing: every change runs the file's command (one of
 //! the kit's own), the kit changes its data and writes the file again.
 use crate::controls::numeric_tab;
+use crate::unavailable::Gate;
 use crate::*;
 use operandi_core::kit_panel::KitView;
 use serde::Deserialize;
@@ -761,14 +762,19 @@ fn property_row(
         && let Some(now) = now
     {
         let here = row.keys.iter().any(|k| (k - now).abs() < 1e-6);
-        let nav = |ui: &mut egui::Ui, text: &str, hint: &str, on: bool| {
-            ui.add_enabled(on, egui::Button::new(text).frame(false).small())
+        let nav = |ui: &mut egui::Ui, text: &str, hint: &str, why: Option<&str>| {
+            // UIC-117: unavailable key navigation stays in place and says why.
+            ui.gated(why, egui::Button::new(text).frame(false).small())
                 .on_hover_text(hint)
                 .clicked()
         };
         let before = key_beside(&row.keys, now, false);
-        if nav(&mut child, "◀", "Previous key", before.is_some())
-            && let Some(k) = before
+        if nav(
+            &mut child,
+            "◀",
+            "Previous key",
+            before.is_none().then_some("No earlier key"),
+        ) && let Some(k) = before
         {
             run.push(format!("operandi.time.set frame:{}", num(k)));
         }
@@ -789,8 +795,12 @@ fn property_row(
             run.push(line(cmd, "keyhere", &row.id, &[("key", f.key.clone())]));
         }
         let after = key_beside(&row.keys, now, true);
-        if nav(&mut child, "▶", "Next key", after.is_some())
-            && let Some(k) = after
+        if nav(
+            &mut child,
+            "▶",
+            "Next key",
+            after.is_none().then_some("No later key"),
+        ) && let Some(k) = after
         {
             run.push(format!("operandi.time.set frame:{}", num(k)));
         }
