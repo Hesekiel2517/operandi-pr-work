@@ -1,6 +1,6 @@
 //! Drawing item kinds that aren't meshes: VDB Volumes today
-//! (volume_gpu.rs), Gaussian splats next. Each kind has one
-//! [`KindRenderer`] in the viewport (`gpu.rs` `ViewportGpu::kinds`), and
+//! (volume_gpu.rs) and Gaussian splats. Each kind has one active
+//! [`KindRenderer`] in the viewport, and
 //! each frame the view hands it the items of its kind as [`KindDraw`]s.
 //!
 //! A frame runs every renderer through up to three steps, all optional:

@@ -239,6 +239,7 @@ impl Key {
     fn world(&mut self, world: &WorldDraw) -> Option<()> {
         let WorldDraw {
             camera,
+            raster_samples,
             progressive_aa: _, // Per-view sample budget is in looks, scheduling is separate.
             looks,
             items,
@@ -268,6 +269,7 @@ impl Key {
             return None;
         }
         self.floats(camera);
+        self.word(u64::from(raster_samples.unwrap_or_default()));
         for look in looks {
             let _: &Look = look;
             self.shown(look);
@@ -350,6 +352,7 @@ mod tests {
         let look = Look::of(crate::view_display::Group::default());
         WorldDraw {
             progressive_aa: None,
+            raster_samples: None,
             camera: [0.5; 24],
             looks: [look, look],
             items: vec![(

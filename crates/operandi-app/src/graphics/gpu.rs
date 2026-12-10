@@ -7,6 +7,7 @@ mod advanced_shadows;
 mod budget_probe;
 mod depth_peel;
 mod progressive_aa;
+mod raster_aa;
 mod render_device;
 mod render_stills;
 mod screen_reflections;
@@ -402,6 +403,7 @@ pub type WorldDots = (
 pub struct WorldDraw {
     pub camera: [f32; 24],
     pub(crate) progressive_aa: Option<(u8, eframe::egui::Context)>,
+    pub(crate) raster_samples: Option<u32>,
     /// The active and inactive groups' looks.
     pub looks: [Look; 2],
     pub items: Vec<WorldItem>,
@@ -968,22 +970,6 @@ impl FadedWire<'_> {
         }
     }
 }
-/// The renderers of item kinds that draw themselves (volumes, splats).
-fn kind_renderers(
-    device: &wgpu::Device,
-    queue: &wgpu::Queue,
-    samples: u32,
-) -> Vec<Box<dyn crate::item_kinds_gpu::KindRenderer>> {
-    let targets = crate::item_kinds_gpu::Targets {
-        color: wgpu::TextureFormat::Rgba8Unorm,
-        depth: wgpu::TextureFormat::Depth32Float,
-        samples,
-    };
-    vec![
-        Box::new(crate::volume_gpu::Renderer::new(device, queue, targets)),
-        Box::new(crate::splat_gpu::Renderer::new(device, targets)),
-    ]
-}
 /// Whether `geometry`'s fill goes to the card as slim corners
 /// (fill_slim.rs): every corner is plain, and nothing in it is
 /// see-through or cut out (those draw through material programs).
@@ -1164,10 +1150,7 @@ impl WholeLooks {
 }
 pub struct ViewportGpu {
     progressive_aa: Option<progressive_aa::Pipelines>,
-    ssao: Option<ssao::Pipelines>,
-    peel: Option<depth_peel::Pipelines>,
     optional_surface_headroom: u64,
-    reflection_capture: Option<screen_reflections::Capture>,
     reflection_placeholder: screen_reflections::Snapshot,
     pub(crate) state: egui_wgpu::RenderState,
     /// The outline pass may bind the depth buffer read-only. Not on
@@ -1176,33 +1159,9 @@ pub struct ViewportGpu {
     /// VM, 2026-11-23), so it loads and stores depth instead. Its
     /// pipelines never write depth, so the picture is the same.
     read_only_depth: bool,
-    triangles: wgpu::RenderPipeline,
-    outlines: wgpu::RenderPipeline,
-    world_fill: wgpu::RenderPipeline,
-    /// Transparency Overrides' see-through fill, and its Overlay variant
-    /// that draws over everything (VP-80).
-    world_clear: wgpu::RenderPipeline,
-    world_clear_over: wgpu::RenderPipeline,
-    /// Viewport transparency's passes for the plain shader (`glass_pipelines`).
-    world_glass: [wgpu::RenderPipeline; GLASS_PASSES],
-    world_overlay: wgpu::RenderPipeline,
-    world_edges: wgpu::RenderPipeline,
-    world_dots: wgpu::RenderPipeline,
-    /// Topology Mode's wire and points, drawn over everything (MT7).
-    topology_edges: wgpu::RenderPipeline,
-    /// A giant mesh's wire, one record per stroke (`StrokePipelines`).
-    stroke_pipelines: StrokePipelines,
-    /// The same wire drawn from a point table (wire_pull.rs); `None` on a
-    /// device whose vertex stage can't read lists.
-    pull_pipelines: Option<crate::graphics::wire_pull::Pipelines>,
-    topology_dots: wgpu::RenderPipeline,
-    /// Selection x-ray: the hidden parts of selected strokes and points.
-    xray_edges: wgpu::RenderPipeline,
-    xray_dots: wgpu::RenderPipeline,
-    /// Item mode's silhouette (item_outline_gpu.rs): the resident fills'
-    /// mask pipelines (selected, rollover) and the outline drawn from it.
-    outline_mask: [wgpu::RenderPipeline; 2],
-    item_outline: crate::item_outline_gpu::OutlinePipeline,
+    raster: raster_aa::Raster,
+    alternate_raster: Option<raster_aa::Raster>,
+    system_samples: u32,
     /// The shadow map's depth pass, for full then slim fills.
     /// Full and slim fills, then the same for Instancer copies drawn by
     /// instancing.
@@ -1232,8 +1191,6 @@ pub struct ViewportGpu {
     patch_scene_group: wgpu::BindGroup,
     /// The Matcap style's matcaps (built-in and loaded), one array layer each.
     matcaps: MatcapGpu,
-    /// The resident shader's pipeline layout (material fill pipelines).
-    world_layout: wgpu::PipelineLayout,
     /// Point dots per item.
     dot_buffers: operandi_core::fxhash::FxHashMap<u64, Strokes>,
     /// Items whose buffers stay though no view draws them (`park`).
@@ -1242,10 +1199,6 @@ pub struct ViewportGpu {
     fill_arena: Arena,
     /// Small slim fills' blocks (fill_slim.rs), drawn with `slim`.
     slim_fill_arena: Arena,
-    /// The pipelines that draw slim fills.
-    slim: SlimPipelines,
-    /// The pipelines that draw Instancer copies by instancing.
-    instanced: InstancedPipelines,
     /// Their copies' placements on the card, by batch
     /// (`WorldDraw::instances`).
     instance_lists:
@@ -1270,14 +1223,6 @@ pub struct ViewportGpu {
     looks: std::collections::BTreeMap<u32, [(wgpu::Buffer, wgpu::BindGroup); 2]>,
     /// Geometry per item, shared by every view.
     resident: operandi_core::fxhash::FxHashMap<u64, ResidentBuffers>,
-    samples: u32,
-    grid: crate::grid::Renderer,
-    backdrops: crate::backdrop_gpu::Renderer,
-    sky: crate::environment_gpu::Renderer,
-    /// Hydra H4: Storm's picture in views in the Storm shading mode.
-    storm: crate::storm_gpu::Renderer,
-    /// Item kinds that aren't meshes (item_kinds_gpu.rs): VDB Volumes.
-    kinds: Vec<Box<dyn crate::item_kinds_gpu::KindRenderer>>,
     budget_depth: super::budget_depth::Sampler,
     /// One render target per view (views.rs), by view key.
     targets: std::collections::BTreeMap<u32, Target>,
@@ -1410,47 +1355,24 @@ impl ViewportGpu {
     pub fn new(state: egui_wgpu::RenderState) -> Self {
         let device = &state.device;
         let samples = sample_count(&state.adapter);
-        let (triangles, outlines) = overlay_pipelines(device, samples);
-        let grid = crate::grid::Renderer::new(device, samples);
-        let backdrops = crate::backdrop_gpu::Renderer::new(device, samples);
-        let sky = crate::environment_gpu::Renderer::new(device, samples);
-        let storm = crate::storm_gpu::Renderer::new(device, samples);
-        let kinds = kind_renderers(device, &state.queue, samples);
         let placement_layout = placement_layout(device);
         let (shadow_sample_layout, patch_scene_layout, shadow_pass_layout, shadow_pass) =
             shadow_pipeline(device, &placement_layout);
         let (shadow_clear_layout, shadow_clear_pass) =
             shadow_clear_pipeline(device, &shadow_pass_layout, &placement_layout);
-        let WorldPipelines {
-            camera_layout,
-            look_layout,
-            fill: world_fill,
-            overlay: world_overlay,
-            edges: world_edges,
-            dots: world_dots,
-            topology_edges,
-            topology_dots,
-            xray_edges,
-            xray_dots,
-            strokes: stroke_pipelines,
-            pull: pull_pipelines,
-            clear: world_clear,
-            clear_over: world_clear_over,
-            glass: world_glass,
-            outline_mask,
-            slim,
-            instanced,
-            layout: world_layout,
-        } = world_pipelines(
-            device,
+        let camera_layout = view_uniform_layout(device, "Operandi view camera");
+        let look_layout = view_uniform_layout(device, "Operandi view look");
+        let raster = raster_aa::Raster::new(
+            &state,
             samples,
-            &shadow_sample_layout,
-            &placement_layout,
-            crate::graphics::wire_pull::supported(&state.adapter, device),
+            [
+                &camera_layout,
+                &look_layout,
+                &shadow_sample_layout,
+                &placement_layout,
+            ],
         );
         let identity = Placement::new(device, &state.queue, &placement_layout);
-        let item_outline = crate::item_outline_gpu::OutlinePipeline::new(device, samples);
-
         let shadow_sampler = shadow_sampler(device);
         // A fallback layer keeps the depth binding valid without shadows.
         let shadow = ShadowMap::new(device, 1, 0, None);
@@ -1488,10 +1410,7 @@ impl ViewportGpu {
             shadow_sampler,
             shadow,
             shadow_budget: super::viewport_shadows::FALLBACK_BUDGET,
-            ssao: None,
-            peel: None,
             optional_surface_headroom: u64::MAX,
-            reflection_capture: None,
             reflection_placeholder,
             progressive_aa: None,
             materials,
@@ -1502,30 +1421,10 @@ impl ViewportGpu {
             scene_group,
             patch_scene_layout,
             patch_scene_group,
-            world_layout,
-            grid,
-            backdrops,
-            sky,
-            storm,
-            kinds,
             state,
-            triangles,
-            outlines,
-            world_fill,
-            world_overlay,
-            world_edges,
-            world_dots,
-            topology_edges,
-            topology_dots,
-            xray_edges,
-            xray_dots,
-            stroke_pipelines,
-            pull_pipelines,
-            outline_mask,
-            item_outline,
-            world_clear,
-            world_clear_over,
-            world_glass,
+            raster,
+            alternate_raster: None,
+            system_samples: samples,
             dot_buffers: Default::default(),
             parked: Default::default(),
             fill_arena: Arena::with_numbers("Operandi shared fill", FILL_STRIDE),
@@ -1533,8 +1432,6 @@ impl ViewportGpu {
                 "Operandi shared slim fill",
                 crate::graphics::fill_slim::SLIM_STRIDE,
             ),
-            slim,
-            instanced,
             instance_lists: Default::default(),
             edge_arena: Arena::new("Operandi shared wire", EDGE_STRIDE),
             seam_buffers: Default::default(),
@@ -1547,7 +1444,6 @@ impl ViewportGpu {
             cameras: Default::default(),
             looks: Default::default(),
             resident: Default::default(),
-            samples,
             targets: Default::default(),
             budget_depth: Default::default(),
             uploaded: 0,
@@ -1831,11 +1727,7 @@ impl ViewportGpu {
             .get_downlevel_capabilities()
             .flags
             .contains(wgpu::DownlevelFlags::COMPUTE_SHADERS);
-        let pipeline = can_compute.then(|| {
-            self.budget_depth.pipeline.get_or_insert_with(|| {
-                super::budget_depth::pipeline(&self.state.device, self.samples)
-            })
-        });
+        let pipelines = &mut self.budget_depth.pipelines;
         let _ = self.state.device.poll(wgpu::PollType::Poll);
         self.targets
             .values_mut()
@@ -1844,7 +1736,11 @@ impl ViewportGpu {
                     && self.budget_depth.frame.saturating_sub(t.visibility.frame) <= 1
             })
             .filter_map(|t| {
-                if let Some(pipeline) = pipeline.as_deref() {
+                if can_compute {
+                    let samples = t.depth.sample_count();
+                    let pipeline = pipelines[usize::from(samples > 1)].get_or_insert_with(|| {
+                        super::budget_depth::pipeline(&self.state.device, samples)
+                    });
                     t.visibility.sample(&self.state, pipeline, &t.depth);
                 }
                 t.visibility.view(t.size)
@@ -1961,7 +1857,7 @@ impl ViewportGpu {
             b.highlight_count = geometry.highlight.len() as u32;
             let strokes = HighlightStrokes::upload(
                 device,
-                self.pull_pipelines.as_ref(),
+                self.raster.world.pull.as_ref(),
                 &geometry.highlight_strokes,
             );
             uploaded += strokes.as_ref().map_or(0, |h| h.bytes);
@@ -2074,7 +1970,7 @@ impl ViewportGpu {
         let (highlight, sent) = highlight_chunks(device, geometry);
         let highlight_strokes = HighlightStrokes::upload(
             device,
-            self.pull_pipelines.as_ref(),
+            self.raster.world.pull.as_ref(),
             &geometry.highlight_strokes,
         );
         let sent = sent + highlight_strokes.as_ref().map_or(0, |h| h.bytes);
@@ -2089,7 +1985,9 @@ impl ViewportGpu {
         };
         let per_stroke = !geometry.strokes.is_empty();
         let pulled = self
-            .pull_pipelines
+            .raster
+            .world
+            .pull
             .as_ref()
             // (Not for a mesh being edited, which keeps its polygons'
             // blocks: an edit rewrites records, and a point table would
@@ -2200,7 +2098,7 @@ impl ViewportGpu {
     /// Whether a wire kept per stroke is drawn from its point table here
     /// (wire_pull.rs), as an Instancer batch's must be.
     pub fn pulls_wire(&self) -> bool {
-        self.pull_pipelines.is_some() && crate::graphics::wire_pull::wanted()
+        self.raster.world.pull.is_some() && crate::graphics::wire_pull::wanted()
     }
     pub fn holds(&self, item: u64, generation: u64) -> bool {
         self.resident
@@ -2475,10 +2373,12 @@ impl ViewportGpu {
     /// Keep only these Backdrop pictures' textures (the loaded ones).
     /// Keep only the environment pictures still drawn (by key).
     pub fn retain_skies(&mut self, keys: &std::collections::BTreeSet<u64>) {
-        self.sky.retain(keys);
+        self.rasters_mut()
+            .for_each(|raster| raster.sky.retain(keys));
     }
     pub fn retain_backdrops(&mut self, keys: &std::collections::BTreeSet<u64>) {
-        self.backdrops.retain(keys);
+        self.rasters_mut()
+            .for_each(|raster| raster.backdrops.retain(keys));
     }
     /// Free a closed view's render target.
     pub fn forget(&mut self, view: u32) {
@@ -2490,14 +2390,16 @@ impl ViewportGpu {
         self.release_unused_peel();
         self.cameras.remove(&view);
         self.looks.remove(&view);
-        self.storm.forget(view);
+        self.forget_storm(view);
+        self.raster.kinds.forget_view(view);
     }
     /// Free a view's Storm picture (its Storm shading mode turned off).
     pub fn forget_storm(&mut self, view: u32) {
-        self.storm.forget(view);
+        self.rasters_mut()
+            .for_each(|raster| raster.storm.forget(view));
     }
     pub fn sample_count(&self) -> u32 {
-        self.samples
+        self.raster.samples
     }
     /// Draws answered with the picture the view already held (GitHub
     /// #510, frame_key.rs).
@@ -2528,6 +2430,9 @@ impl ViewportGpu {
         };
         let size = size.map(|x| x.clamp(1, 8192));
         let opaque_world = world.filter(|_| picture.is_none());
+        self.select_raster(opaque_world.and_then(|world| world.raster_samples));
+        let cycles_colour = picture.is_some_and(|frame| frame.depth.is_none());
+        self.ensure_target(view, size, cycles_colour);
         let effects = self.prepare_screen_effects(view, size, opaque_world);
         self.prepare_screen_reflections(view, size, opaque_world);
         // GitHub #510: nothing this view draws has changed since its last
@@ -2557,8 +2462,6 @@ impl ViewportGpu {
         }
         let (overlay_fill_buffer, overlay_edge_buffer, xray_edge_buffer) =
             self.overlay_buffers(world);
-        let cycles_colour = picture.is_some_and(|frame| frame.depth.is_none());
-        self.ensure_target(view, size, cycles_colour);
         let under = self.prepare_under_layers(view, grids, backdrops, sky, picture);
         let tb = self.snapshot_buffer(triangles);
         let eb = self.snapshot_buffer(edges);
@@ -2609,7 +2512,7 @@ impl ViewportGpu {
         // Item kinds' blended parts (VDB Volumes), after every surface and
         // before the wire: no depth attachment, the scene's depth is read
         // in their shaders (item_kinds_gpu.rs).
-        if !cycles_colour && world.is_some() && self.kinds.iter().any(|k| k.blends(view)) {
+        if !cycles_colour && world.is_some() && self.raster.kinds.iter().any(|k| k.blends(view)) {
             self.blended_kinds_pass(view, &views, &mut encoder);
         }
         if let Some(world) = outlining
@@ -2627,7 +2530,7 @@ impl ViewportGpu {
                     let outlined = outlining.and(target.outline.as_ref());
                     self.draw_wires(&mut pass, world, view, outlined);
                 }
-                pass.set_pipeline(&self.outlines);
+                pass.set_pipeline(&self.raster.outlines);
                 eb.draw(&mut pass, 0..edges.len() as u32);
                 if let (Some(world), Some(buffer)) = (world, &overlay_edge_buffer)
                     && world.display_override == DisplayOverride::None
@@ -2636,7 +2539,7 @@ impl ViewportGpu {
                     pass.set_bind_group(1, &self.looks[&view][0].1, &[]);
                     pass.set_bind_group(2, &self.scene_group, &[]);
                     pass.set_bind_group(3, &self.identity.group, &[]);
-                    pass.set_pipeline(&self.world_edges);
+                    pass.set_pipeline(&self.raster.world.edges);
                     buffer.draw(&mut pass, 0..world.overlay.edges.len() as u32);
                 }
                 self.draw_replica_boxes(&mut pass, world, view);
@@ -2727,22 +2630,25 @@ impl ViewportGpu {
         let cycles_colour = picture.is_some_and(|frame| frame.depth.is_none());
         let grids: Vec<_> = grids
             .iter()
-            .map(|g| self.grid.prepare(&self.state.device, g))
+            .map(|g| self.raster.grid.prepare(&self.state.device, g))
             .collect();
         let backdrops_camera = backdrops.camera;
         let backdrops = if cycles_colour {
             None
         } else {
-            self.backdrops
+            self.raster
+                .backdrops
                 .prepare(&self.state.device, &self.state.queue, backdrops)
         };
         // HDRI stage 2: the environment picture behind everything.
         let sky = sky.filter(|_| picture.is_none()).map(|s| {
-            self.sky
+            self.raster
+                .sky
                 .prepare(&self.state.device, &self.state.queue, &backdrops_camera, s)
         });
         let picture = picture.map(|s| {
-            self.storm
+            self.raster
+                .storm
                 .prepare(&self.state.device, &self.state.queue, view, s)
         });
         UnderLayers {
@@ -2985,11 +2891,9 @@ impl ViewportGpu {
         } else {
             wgpu::FilterMode::Linear
         };
-        if self
-            .targets
-            .get(&view)
-            .is_none_or(|t| t.size != size || t.filter != filter)
-        {
+        if self.targets.get(&view).is_none_or(|t| {
+            t.size != size || t.filter != filter || t.depth.sample_count() != self.raster.samples
+        }) {
             if let Some(old) = self.targets.remove(&view) {
                 self.state.renderer.write().free_texture(&old.id);
             }
@@ -3020,13 +2924,13 @@ impl ViewportGpu {
             let depth = make(
                 wgpu::TextureFormat::Depth32Float,
                 wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
-                self.samples,
+                self.raster.samples,
             );
-            let multisampled = (self.samples > 1).then(|| {
+            let multisampled = (self.raster.samples > 1).then(|| {
                 make(
                     wgpu::TextureFormat::Rgba8Unorm,
                     wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
-                    self.samples,
+                    self.raster.samples,
                 )
             });
             let id = self.state.renderer.write().register_native_texture(
@@ -3129,9 +3033,9 @@ impl ViewportGpu {
         let outline = target.outline.get_or_insert_with(|| {
             crate::item_outline_gpu::OutlineTarget::new(
                 &self.state.device,
-                &self.item_outline,
+                &self.raster.item_outline,
                 size,
-                self.samples,
+                self.raster.samples,
             )
         });
         outline.write(
@@ -3151,7 +3055,7 @@ impl ViewportGpu {
     ) {
         // Item kinds that aren't meshes (item_kinds_gpu.rs): this frame's
         // bindings and compute work, before the passes.
-        for kind in &mut self.kinds {
+        for kind in self.raster.kinds.iter_mut() {
             let items: Vec<&crate::item_kinds_gpu::KindDraw> = world
                 .kinds
                 .iter()
@@ -3168,7 +3072,7 @@ impl ViewportGpu {
                     targets: crate::item_kinds_gpu::Targets {
                         color: wgpu::TextureFormat::Rgba8Unorm,
                         depth: wgpu::TextureFormat::Depth32Float,
-                        samples: self.samples,
+                        samples: self.raster.samples,
                     },
                     items: &items,
                 },
@@ -3191,7 +3095,9 @@ impl ViewportGpu {
         refract: bool,
         effects: Option<ssao::Effects>,
     ) {
-        let screen = effects.zip(target.ssao.as_ref()).zip(self.ssao.as_ref());
+        let screen = effects
+            .zip(target.ssao.as_ref())
+            .zip(self.raster.ssao.as_ref());
         let scratch = screen.map(|((_, scratch), _)| TargetViews {
             cv: scratch.color.clone(),
             dv: views.dv.clone(),
@@ -3234,7 +3140,7 @@ impl ViewportGpu {
         }
         if world.is_some() {
             // Item kinds draw after the SSAO composite, but before Cycles colour.
-            for kind in &self.kinds {
+            for kind in self.raster.kinds.iter() {
                 kind.draw_opaque(&mut pass, view);
             }
         }
@@ -3324,10 +3230,10 @@ impl ViewportGpu {
             picture,
         } = under;
         if let Some(sky) = &sky {
-            self.sky.draw(pass, sky);
+            self.raster.sky.draw(pass, sky);
         }
         if let Some(frame) = picture.as_ref().filter(|frame| frame.writes_depth) {
-            self.storm.draw(pass, frame);
+            self.raster.storm.draw(pass, frame);
         }
         match &backdrops {
             // Original-compatible A5 (Perspective): the pictures first,
@@ -3335,21 +3241,21 @@ impl ViewportGpu {
             // them; then their pixels claimed at the nearest depth, so
             // the meshes drawn next can't cover them.
             Some(backdrops) if backdrops.over_meshes => {
-                self.backdrops.draw_with_depth(pass, backdrops);
-                self.grid.draw_with(pass, grids, true);
-                self.backdrops.claim(pass, backdrops);
+                self.raster.backdrops.draw_with_depth(pass, backdrops);
+                self.raster.grid.draw_with(pass, grids, true);
+                self.raster.backdrops.claim(pass, backdrops);
             }
             // Backdrops cover the grid; every mesh covers them (BD-10).
             Some(backdrops) => {
-                self.grid.draw(pass, grids);
-                self.backdrops.draw(pass, backdrops);
+                self.raster.grid.draw(pass, grids);
+                self.raster.backdrops.draw(pass, backdrops);
             }
             // No backdrops: the grid draws after the solid meshes,
             // depth-tested, so it shows in front of geometry that lies
             // behind or below its plane.
             None => {}
         }
-        pass.set_pipeline(&self.triangles);
+        pass.set_pipeline(&self.raster.triangles);
         tb.draw(pass, 0..triangles.len() as u32);
         backdrops.is_none()
     }
@@ -3361,10 +3267,10 @@ impl ViewportGpu {
         grid_after_solids: bool,
     ) {
         if let Some(frame) = under.picture.as_ref().filter(|frame| !frame.writes_depth) {
-            self.storm.draw(pass, frame);
+            self.raster.storm.draw(pass, frame);
         }
         if grid_after_solids {
-            self.grid.draw_with(pass, &under.grids, true);
+            self.raster.grid.draw_with(pass, &under.grids, true);
         }
     }
 
@@ -3380,9 +3286,8 @@ impl ViewportGpu {
         pass.set_bind_group(0, &self.cameras[&view].1, &[]);
         pass.set_bind_group(2, scene, &[]);
         let fill_pipeline = self
-            .materials
-            .pipeline()
-            .map_or(&self.world_fill, |set| &set.fill);
+            .material_fill_pipelines()
+            .map_or(&self.raster.world.fill, |set| &set.fill);
         // Full fills, then slim ones (fill_slim.rs) with their own pipeline.
         let mut runs = [Runs::default(), Runs::default()];
         for (id, _, geometry, _, group, _) in &world.items {
@@ -3403,7 +3308,10 @@ impl ViewportGpu {
                 }
             }
         }
-        for (runs, pipeline) in runs.into_iter().zip([fill_pipeline, &self.slim.fill]) {
+        for (runs, pipeline) in runs
+            .into_iter()
+            .zip([fill_pipeline, &self.raster.world.slim.fill])
+        {
             pass.set_pipeline(pipeline);
             runs.draw(pass, 1, 3);
         }
@@ -3424,11 +3332,10 @@ impl ViewportGpu {
                     self.fill_placement(b),
                 );
                 pass.set_pipeline(if b.slim {
-                    &self.instanced.slim_fill
+                    &self.raster.world.instanced.slim_fill
                 } else {
-                    self.materials
-                        .pipeline()
-                        .map_or(&self.instanced.fill, |set| &set.fill_inst)
+                    self.material_fill_pipelines()
+                        .map_or(&self.raster.world.instanced.fill, |set| &set.fill_inst)
                 });
                 pass.set_vertex_buffer(1, copies.buffer.slice(..));
                 runs.draw_instances(pass, 1, 3, 0..copies.count);
@@ -3456,9 +3363,8 @@ impl ViewportGpu {
         pass.set_bind_group(0, &self.cameras[&view].1, &[]);
         pass.set_bind_group(2, &self.scene_group, &[]);
         let fill_pipeline = self
-            .materials
-            .pipeline()
-            .map_or(&self.world_fill, |set| &set.fill);
+            .material_fill_pipelines()
+            .map_or(&self.raster.world.fill, |set| &set.fill);
         pass.set_pipeline(fill_pipeline);
     }
     fn draw_overrides(&self, pass: &mut wgpu::RenderPass<'_>, world: &WorldDraw, view: u32) {
@@ -3472,9 +3378,9 @@ impl ViewportGpu {
             if b.fill_count > 0 && look.see_through() {
                 let over = look.transparency.overlay;
                 pass.set_pipeline(match (b.slim, over) {
-                    (true, _) => &self.slim.clear[usize::from(over)],
-                    (false, true) => &self.world_clear_over,
-                    (false, false) => &self.world_clear,
+                    (true, _) => &self.raster.world.slim.clear[usize::from(over)],
+                    (false, true) => &self.raster.world.clear_over,
+                    (false, false) => &self.raster.world.clear,
                 });
                 let mut runs = Runs::default();
                 let slot = world.diffuse_slot(geometry);
@@ -3547,9 +3453,8 @@ impl ViewportGpu {
     fn draw_glass(&self, pass: &mut wgpu::RenderPass<'_>, world: &WorldDraw, view: u32) {
         let looks = &self.looks[&view];
         let glass = self
-            .materials
-            .pipeline()
-            .map_or(&self.world_glass, |set| &set.glass);
+            .material_fill_pipelines()
+            .map_or(&self.raster.world.glass, |set| &set.glass);
         let eye = glam::Vec3::from_slice(&world.camera[0..3]);
         let forward = glam::Vec3::from_slice(&world.camera[12..15]);
         let mut see_through: Vec<_> = self
@@ -3599,7 +3504,7 @@ impl ViewportGpu {
         {
             pass.set_bind_group(1, &looks[k].1, &[]);
             pass.set_bind_group(3, &self.identity.group, &[]);
-            pass.set_pipeline(&self.world_overlay);
+            pass.set_pipeline(&self.raster.world.overlay);
             buffer.draw(pass, 0..world.overlay.fill.len() as u32);
         }
     }
@@ -3628,7 +3533,7 @@ impl ViewportGpu {
             timestamp_writes: None,
             occlusion_query_set: None,
         });
-        for kind in &self.kinds {
+        for kind in self.raster.kinds.iter() {
             kind.draw_blended(&mut pass, view);
         }
     }
@@ -3678,7 +3583,7 @@ impl ViewportGpu {
         let looks = &self.looks[&view];
         pass.set_bind_group(0, &self.cameras[&view].1, &[]);
         pass.set_bind_group(2, &self.scene_group, &[]);
-        pass.set_pipeline(&self.world_edges);
+        pass.set_pipeline(&self.raster.world.edges);
         // Topology Mode (MT7): the active group's wire draws over
         // everything, after the rest.
         for over in [false, true] {
@@ -3686,7 +3591,7 @@ impl ViewportGpu {
                 if !world.topology {
                     break;
                 }
-                pass.set_pipeline(&self.topology_edges);
+                pass.set_pipeline(&self.raster.world.topology_edges);
             }
             let mut runs = Runs::default();
             for (id, _, _, _, group, _) in &world.items {
@@ -3705,9 +3610,9 @@ impl ViewportGpu {
                         pass.set_bind_group(1, &looks[k].1, &[]);
                         pass.set_bind_group(3, self.wire_placement(b), &[]);
                         let (kind, back) = if over {
-                            (WireKind::Topology, &self.topology_edges)
+                            (WireKind::Topology, &self.raster.world.topology_edges)
                         } else {
-                            (WireKind::Plain, &self.world_edges)
+                            (WireKind::Plain, &self.raster.world.edges)
                         };
                         self.draw_wire_of(pass, b, faded.as_ref(), kind, back);
                         continue;
@@ -3724,8 +3629,8 @@ impl ViewportGpu {
             runs.draw(pass, 1, 3);
         }
         self.draw_instanced_wires(pass, world, view);
-        pass.set_pipeline(&self.world_edges);
-        pass.set_pipeline(&self.patch_pipelines().edges);
+        pass.set_pipeline(&self.raster.world.edges);
+        pass.set_pipeline(&self.patch_pipelines().raster.edges);
         pass.set_bind_group(2, &self.patch_scene_group, &[]);
         for (id, _, _, _, group, _) in &world.items {
             let b = &self.resident[id];
@@ -3740,7 +3645,7 @@ impl ViewportGpu {
             }
         }
         pass.set_bind_group(2, &self.scene_group, &[]);
-        pass.set_pipeline(&self.world_edges);
+        pass.set_pipeline(&self.raster.world.edges);
         // Selected polygons' wire on top of the plain wire; a whole
         // selected item's is its wire through the highlight placement.
         pass.set_bind_group(1, &looks[0].1, &[]);
@@ -3759,7 +3664,12 @@ impl ViewportGpu {
             if let Some(strokes) = &b.highlight_strokes {
                 std::mem::take(&mut runs).draw(pass, 1, 3);
                 pass.set_bind_group(3, self.wire_placement(b), &[]);
-                self.draw_highlight_strokes(pass, strokes, WireKind::Plain, &self.world_edges);
+                self.draw_highlight_strokes(
+                    pass,
+                    strokes,
+                    WireKind::Plain,
+                    &self.raster.world.edges,
+                );
             }
             if b.whole {
                 let faded = world.looks[0]
@@ -3769,7 +3679,13 @@ impl ViewportGpu {
                 if faded.is_some() || b.per_stroke {
                     std::mem::take(&mut runs).draw(pass, 1, 3);
                     pass.set_bind_group(3, self.shared_placement(b, b.outline_kind()), &[]);
-                    self.draw_wire_of(pass, b, faded.as_ref(), WireKind::Plain, &self.world_edges);
+                    self.draw_wire_of(
+                        pass,
+                        b,
+                        faded.as_ref(),
+                        WireKind::Plain,
+                        &self.raster.world.edges,
+                    );
                     continue;
                 }
                 runs.push(
@@ -3791,11 +3707,11 @@ impl ViewportGpu {
                 && shown(*group).is_some()
                 && let Some(p) = &b.patches
             {
-                pass.set_pipeline(&self.patch_pipelines().edges);
+                pass.set_pipeline(&self.patch_pipelines().raster.edges);
                 pass.set_bind_group(2, &self.patch_scene_group, &[]);
                 p.draw_wire(pass, 2);
                 pass.set_bind_group(2, &self.scene_group, &[]);
-                pass.set_pipeline(&self.world_edges);
+                pass.set_pipeline(&self.raster.world.edges);
             }
         }
         for (id, ..) in &world.seams {
@@ -3809,7 +3725,7 @@ impl ViewportGpu {
         // Item mode's silhouette over the wire (UIC-316): its own
         // group 0, so the camera's goes back for what follows.
         if let Some(outline) = outlined {
-            self.item_outline.draw(pass, outline);
+            self.raster.item_outline.draw(pass, outline);
             pass.set_bind_group(0, &self.cameras[&view].1, &[]);
         }
     }
@@ -3827,7 +3743,7 @@ impl ViewportGpu {
             pass.set_bind_group(0, &self.cameras[&view].1, &[]);
             pass.set_bind_group(1, &self.looks[&view][0].1, &[]);
             pass.set_bind_group(2, &self.scene_group, &[]);
-            pass.set_pipeline(&self.world_edges);
+            pass.set_pipeline(&self.raster.world.edges);
             for (id, ..) in &world.replica_boxes {
                 if let Some(b) = self.box_buffers.get(id)
                     && b.count > 0
@@ -3853,7 +3769,7 @@ impl ViewportGpu {
                 if b.per_stroke {
                     // (A batch is only made with a wire drawn from its
                     // points; viewport/instance_batches.rs.)
-                    if let (Some(pulled), Some(pull)) = (&b.pulled, &self.pull_pipelines) {
+                    if let (Some(pulled), Some(pull)) = (&b.pulled, &self.raster.world.pull) {
                         pass.set_pipeline(&pull.plain_inst);
                         pass.set_vertex_buffer(0, copies.buffer.slice(..));
                         pulled.draw_instanced(pass, 0..b.edge_count, 0..copies.count);
@@ -3869,7 +3785,7 @@ impl ViewportGpu {
                     Some(&looks[1].1),
                     self.wire_placement(b),
                 );
-                pass.set_pipeline(&self.instanced.edges);
+                pass.set_pipeline(&self.raster.world.instanced.edges);
                 pass.set_vertex_buffer(1, copies.buffer.slice(..));
                 runs.draw_instances(pass, 1, 3, 0..copies.count);
             }
@@ -3887,9 +3803,9 @@ impl ViewportGpu {
             pass.set_bind_group(3, &b.placement.group, &[]);
             // Topology Mode (MT7): the points over everything.
             pass.set_pipeline(if world.is_some_and(|w| w.topology) {
-                &self.topology_dots
+                &self.raster.world.topology_dots
             } else {
-                &self.world_dots
+                &self.raster.world.dots
             });
             b.buffer.draw(pass, 0..b.count);
         }
@@ -3904,7 +3820,7 @@ impl ViewportGpu {
         kind: WireKind,
         back: &wgpu::RenderPipeline,
     ) {
-        match (&strokes.list, &self.pull_pipelines) {
+        match (&strokes.list, &self.raster.world.pull) {
             (HighlightList::Pulled(pulled), Some(pull)) => {
                 pass.set_pipeline(match kind {
                     WireKind::Plain => &pull.plain,
@@ -3916,9 +3832,9 @@ impl ViewportGpu {
             }
             (HighlightList::Records(chunks), _) => {
                 pass.set_pipeline(match kind {
-                    WireKind::Plain => &self.stroke_pipelines.plain,
-                    WireKind::Xray => &self.stroke_pipelines.xray,
-                    WireKind::Topology => &self.stroke_pipelines.topology,
+                    WireKind::Plain => &self.raster.world.strokes.plain,
+                    WireKind::Xray => &self.raster.world.strokes.xray,
+                    WireKind::Topology => &self.raster.world.strokes.topology,
                 });
                 let corners = crate::gpu_scene::STROKE_CORNERS as u32;
                 chunks.draw_instances(pass, corners, 0..strokes.count);
@@ -3946,7 +3862,7 @@ impl ViewportGpu {
             }
             return;
         }
-        if let (Some(pulled), Some(pull)) = (&b.pulled, &self.pull_pipelines) {
+        if let (Some(pulled), Some(pull)) = (&b.pulled, &self.raster.world.pull) {
             pass.set_pipeline(match kind {
                 WireKind::Plain => &pull.plain,
                 WireKind::Xray => &pull.xray,
@@ -3961,9 +3877,9 @@ impl ViewportGpu {
             return;
         }
         pass.set_pipeline(match kind {
-            WireKind::Plain => &self.stroke_pipelines.plain,
-            WireKind::Xray => &self.stroke_pipelines.xray,
-            WireKind::Topology => &self.stroke_pipelines.topology,
+            WireKind::Plain => &self.raster.world.strokes.plain,
+            WireKind::Xray => &self.raster.world.strokes.xray,
+            WireKind::Topology => &self.raster.world.strokes.topology,
         });
         match (faded, &*b.edges) {
             (Some(faded), _) => faded.draw(pass),
@@ -4037,21 +3953,26 @@ impl ViewportGpu {
             };
             if let Some(buffer) = &b.highlight {
                 pass.set_bind_group(3, self.wire_placement(b), &[]);
-                pass.set_pipeline(&self.xray_edges);
+                pass.set_pipeline(&self.raster.world.xray_edges);
                 buffer.draw(pass, 0..b.highlight_count);
             }
             if let Some(strokes) = b.highlight_strokes.as_ref().filter(|s| xray_shows(s.count)) {
                 pass.set_bind_group(3, self.wire_placement(b), &[]);
-                self.draw_highlight_strokes(pass, strokes, WireKind::Xray, &self.xray_edges);
+                self.draw_highlight_strokes(
+                    pass,
+                    strokes,
+                    WireKind::Xray,
+                    &self.raster.world.xray_edges,
+                );
             }
             if b.whole && b.per_stroke {
                 if !xray_shows(b.edge_count) {
                     continue;
                 }
                 pass.set_bind_group(3, self.shared_placement(b, b.outline_kind()), &[]);
-                self.draw_wire_of(pass, b, None, WireKind::Xray, &self.xray_edges);
+                self.draw_wire_of(pass, b, None, WireKind::Xray, &self.raster.world.xray_edges);
             } else if b.whole {
-                pass.set_pipeline(&self.xray_edges);
+                pass.set_pipeline(&self.raster.world.xray_edges);
                 let mut runs = Runs::default();
                 runs.push(
                     &self.edge_arena,
@@ -4067,7 +3988,7 @@ impl ViewportGpu {
         // every active mesh's together.
         if let Some(buffer) = &xray_edge_buffer {
             pass.set_bind_group(3, &self.identity.group, &[]);
-            pass.set_pipeline(&self.xray_edges);
+            pass.set_pipeline(&self.raster.world.xray_edges);
             buffer.draw(pass, 0..world.xray_edges.len() as u32);
         }
         for (id, _, _, _, from) in &world.dots {
@@ -4076,7 +3997,7 @@ impl ViewportGpu {
                 && *from < d.count
             {
                 pass.set_bind_group(3, &d.placement.group, &[]);
-                pass.set_pipeline(&self.xray_dots);
+                pass.set_pipeline(&self.raster.world.xray_dots);
                 d.buffer.draw(pass, *from..d.count);
             }
         }
@@ -4150,8 +4071,8 @@ impl ViewportGpu {
                 }
             }
             let pipelines = [
-                &self.outline_mask[channel],
-                &self.slim.outline_mask[channel],
+                &self.raster.world.outline_mask[channel],
+                &self.raster.world.slim.outline_mask[channel],
             ];
             for (runs, pipeline) in runs.into_iter().zip(pipelines) {
                 pass.set_pipeline(pipeline);
@@ -4159,7 +4080,7 @@ impl ViewportGpu {
             }
             // Subdivision patches: the clusters culled for this view.
             if let Some(patches) = &self.patch_pipelines {
-                pass.set_pipeline(&patches.outline_mask[channel]);
+                pass.set_pipeline(&patches.raster.outline_mask[channel]);
                 pass.set_bind_group(2, &self.patch_scene_group, &[]);
                 for (b, k) in drawn() {
                     if let Some(p) = &b.patches {
@@ -5855,46 +5776,39 @@ fn clear_pipeline(
         cache: None,
     })
 }
+fn view_uniform_layout(device: &wgpu::Device, label: &str) -> wgpu::BindGroupLayout {
+    device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some(label),
+        entries: &[wgpu::BindGroupLayoutEntry {
+            binding: 0,
+            visibility: wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT,
+            ty: wgpu::BindingType::Buffer {
+                ty: wgpu::BufferBindingType::Uniform,
+                has_dynamic_offset: false,
+                min_binding_size: None,
+            },
+            count: None,
+        }],
+    })
+}
+
 /// Pipelines for geometry kept on the graphics card; the shader projects
 /// with the view's camera uniform (see gpu_scene.rs for the math).
 fn world_pipelines(
     device: &wgpu::Device,
     samples: u32,
-    shadow_layout: &wgpu::BindGroupLayout,
-    placement_layout: &wgpu::BindGroupLayout,
+    layouts: [&wgpu::BindGroupLayout; 4],
     pull: bool,
 ) -> WorldPipelines {
     let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("Operandi resident mesh shader"),
         source: wgpu::ShaderSource::Wgsl(plain_world_shader().into()),
     });
-    let uniform_layout = |label| {
-        device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some(label),
-            entries: &[wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Uniform,
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
-                },
-                count: None,
-            }],
-        })
-    };
-    let look_layout = uniform_layout("Operandi view look");
-    let camera_layout = uniform_layout("Operandi view camera");
     // Fills read Advanced's shadow map (group 2); every pipeline shares
     // the layout so the item placement is group 3 for all of them.
     let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("Operandi resident mesh"),
-        bind_group_layouts: &[
-            &camera_layout,
-            &look_layout,
-            shadow_layout,
-            placement_layout,
-        ],
+        bind_group_layouts: &layouts,
         push_constant_ranges: &[],
     });
     let fill_attributes = FILL_ATTRIBUTES;
@@ -5946,7 +5860,7 @@ fn world_pipelines(
         ),
     };
     let pull = pull.then(|| {
-        let layouts = [&camera_layout, &look_layout, placement_layout];
+        let layouts = [layouts[0], layouts[1], layouts[3]];
         crate::graphics::wire_pull::pipelines(device, &shader, samples, layouts)
     });
     let dots = make("vs_dot", 28, &dot_attributes, false, false);
@@ -5978,8 +5892,6 @@ fn world_pipelines(
     let instanced = instanced_pipelines(&parts, &edge_attributes);
     WorldPipelines {
         instanced,
-        camera_layout,
-        look_layout,
         fill,
         overlay,
         edges,
@@ -6470,6 +6382,45 @@ fn scene_group(
     })
 }
 
+fn compile_fill_pipelines(
+    device: &wgpu::Device,
+    layout: &wgpu::PipelineLayout,
+    samples: u32,
+    shader: &wgpu::ShaderModule,
+) -> crate::material_gpu::FillPipelines {
+    crate::material_gpu::FillPipelines {
+        samples,
+        fill_inst: fill_inst_pipeline(device, layout, samples, shader),
+        fill: fill_pipeline(device, layout, samples, shader),
+        glass: glass_pipelines(device, layout, samples, shader),
+    }
+}
+
+fn material_fill_set(
+    device: &wgpu::Device,
+    layout: &wgpu::PipelineLayout,
+    samples: u32,
+    module: &str,
+) -> Option<crate::material_gpu::FillSet> {
+    let source = world_shader(module);
+    if let Err(error) = crate::material_gpu::valid(&source) {
+        crate::log_ring::log_line!(
+            "Image layers can't be drawn in the viewport (shader error); showing average colours. {error}"
+        );
+        return None;
+    }
+    let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("Operandi resident mesh shader (image layers)"),
+        source: wgpu::ShaderSource::Wgsl(source.as_str().into()),
+    });
+    Some(crate::material_gpu::FillSet {
+        shader_source: source.into(),
+        primary: compile_fill_pipelines(device, layout, samples, &shader),
+        shader,
+        alternate: Default::default(),
+    })
+}
+
 impl ViewportGpu {
     fn rebuild_scene_group(&mut self) {
         self.scene_group = scene_group(
@@ -6499,59 +6450,35 @@ impl ViewportGpu {
             ),
         );
     }
+    fn material_fill_pipelines(&self) -> Option<&crate::material_gpu::FillPipelines> {
+        let set = self.materials.pipeline()?;
+        Some(if set.primary.samples == self.raster.samples {
+            &set.primary
+        } else {
+            set.alternate.get_or_init(|| {
+                compile_fill_pipelines(
+                    &self.state.device,
+                    &self.raster.world.layout,
+                    self.raster.samples,
+                    &set.shader,
+                )
+            })
+        })
+    }
+
     /// Bring the image layers' textures, parameters and fill pipeline up to
     /// this frame's materials (nothing to do while they are unchanged).
     fn sync_materials(&mut self, world: &WorldDraw) {
         let device = &self.state.device;
-        let layout = &self.world_layout;
-        let samples = self.samples;
-        let compile = |module: &str| {
-            let source = world_shader(module);
-            if let Err(e) = crate::material_gpu::valid(&source) {
-                crate::log_ring::log_line!(
-                    "Image layers can't be drawn in the viewport (shader error); showing average colours. {e}"
-                );
-                return None;
-            }
-            let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-                label: Some("Operandi resident mesh shader (image layers)"),
-                source: wgpu::ShaderSource::Wgsl(source.as_str().into()),
-            });
-            Some(crate::material_gpu::FillSet {
-                shader_source: source.into(),
-                fill_inst: fill_inst_pipeline(device, layout, samples, &shader),
-                fill: fill_pipeline(device, layout, samples, &shader),
-                glass: glass_pipelines(device, layout, samples, &shader),
-            })
-        };
-        // A new module compiles on a background thread (a first compile
-        // can take over a second): the same work, on a clone of the device.
+        let layout = &self.raster.world.layout;
+        let samples = self.raster.samples;
+        let compile = |module: &str| material_fill_set(device, layout, samples, module);
+        // The background compile works on a clone of the device.
         let spawn = |module: String| {
             let (tx, rx) = std::sync::mpsc::channel();
             let (device, layout) = (device.clone(), layout.clone());
             std::thread::spawn(move || {
-                let source = world_shader(&module);
-                let made = match crate::material_gpu::valid(&source) {
-                    Err(e) => {
-                        crate::log_ring::log_line!(
-                            "Image layers can't be drawn in the viewport (shader error); showing average colours. {e}"
-                        );
-                        None
-                    }
-                    Ok(()) => {
-                        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-                            label: Some("Operandi resident mesh shader (image layers)"),
-                            source: wgpu::ShaderSource::Wgsl(source.as_str().into()),
-                        });
-                        Some(crate::material_gpu::FillSet {
-                            shader_source: source.into(),
-                            fill_inst: fill_inst_pipeline(&device, &layout, samples, &shader),
-                            fill: fill_pipeline(&device, &layout, samples, &shader),
-                            glass: glass_pipelines(&device, &layout, samples, &shader),
-                        })
-                    }
-                };
-                let _ = tx.send(made);
+                let _ = tx.send(material_fill_set(&device, &layout, samples, &module));
             });
             rx
         };
@@ -6597,8 +6524,6 @@ struct StrokePipelines {
 
 /// The resident-mesh pipelines (`world_pipelines`).
 struct WorldPipelines {
-    camera_layout: wgpu::BindGroupLayout,
-    look_layout: wgpu::BindGroupLayout,
     fill: wgpu::RenderPipeline,
     overlay: wgpu::RenderPipeline,
     edges: wgpu::RenderPipeline,

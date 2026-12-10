@@ -25,6 +25,13 @@ pub const FIRST_IMAGE: u32 = FIRST_SAMPLER + SAMPLERS.len() as u32;
 /// far side tint, far side light, near side tint, near side light).
 pub struct FillSet {
     pub shader_source: std::sync::Arc<str>,
+    pub shader: wgpu::ShaderModule,
+    pub primary: FillPipelines,
+    pub alternate: std::sync::OnceLock<FillPipelines>,
+}
+
+pub struct FillPipelines {
+    pub samples: u32,
     pub fill: wgpu::RenderPipeline,
     /// `fill` for Instancer copies drawn by instancing (instance_draw.rs).
     pub fill_inst: wgpu::RenderPipeline,

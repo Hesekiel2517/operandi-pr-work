@@ -115,7 +115,7 @@ struct Geometry {
 impl Pipelines {
     fn new(gpu: &ViewportGpu) -> Self {
         let device = &gpu.state.device;
-        let samples = gpu.samples;
+        let samples = gpu.raster.samples;
         let (uniform, mut scene_entries) = scene_layout_entries();
         // The scene group already uses all 16 sampled textures on default
         // devices. Correct uses the previous peel depth in Fast refraction's slot.
@@ -472,23 +472,30 @@ impl ViewportGpu {
             .filter_map(|t| t.peel.as_ref())
             .map(|p| p.bytes)
             .sum::<u64>()
-            + if self.peel.is_some() { FIXED_BYTES } else { 0 }
+            + self
+                .rasters()
+                .filter(|raster| raster.peel.is_some())
+                .count() as u64
+                * FIXED_BYTES
     }
 
     pub(crate) fn drop_peel(&mut self) -> bool {
-        let dropped = self.peel.is_some();
+        let dropped = self.rasters().any(|raster| raster.peel.is_some());
         for target in self.targets.values_mut() {
             if target.peel.take().is_some() {
                 target.drawn = None;
             }
         }
-        self.peel = None;
+        self.rasters_mut().for_each(|raster| raster.peel = None);
         dropped
     }
 
     pub(super) fn release_unused_peel(&mut self) {
-        if self.targets.values().all(|t| t.peel.is_none()) {
-            self.peel = None;
+        let used = self.target_samples_where(|target| target.peel.is_some());
+        for raster in self.rasters_mut() {
+            if !used[usize::from(raster.samples > 1)] {
+                raster.peel = None;
+            }
         }
     }
 
@@ -502,7 +509,7 @@ impl ViewportGpu {
                             || (geometry.released
                                 && self.resident.get(id).is_some_and(|b| b.fill_count > 0)))
                 })
-        }) && (self.samples == 1
+        }) && (self.raster.samples == 1
             || self
                 .state
                 .adapter
@@ -518,13 +525,17 @@ impl ViewportGpu {
             }
         }
         self.release_unused_peel();
-        let fixed = if self.peel.is_none() { FIXED_BYTES } else { 0 };
-        let bytes = Scratch::bytes(size, self.samples) + fixed;
+        let fixed = if self.raster.peel.is_none() {
+            FIXED_BYTES
+        } else {
+            0
+        };
+        let bytes = Scratch::bytes(size, self.raster.samples) + fixed;
         if !needed || bytes > self.optional_surface_headroom {
             return;
         }
         self.ensure_target(view, size, false);
-        let Some(scratch) = Scratch::new(&self.state.device, size, self.samples) else {
+        let Some(scratch) = Scratch::new(&self.state.device, size, self.raster.samples) else {
             // Allow smaller requests until the next card-memory reading.
             self.optional_surface_headroom = bytes.saturating_sub(1);
             return;
@@ -533,8 +544,8 @@ impl ViewportGpu {
         target.peel = Some(scratch);
         target.drawn = None;
         self.optional_surface_headroom -= bytes;
-        if self.peel.is_none() {
-            self.peel = Some(Pipelines::new(self));
+        if self.raster.peel.is_none() {
+            self.raster.peel = Some(Pipelines::new(self));
         }
     }
 
@@ -543,11 +554,11 @@ impl ViewportGpu {
             .targets
             .get(&view)
             .is_some_and(|target| target.peel.is_some())
-            && let Some(pipes) = &mut self.peel
+            && let Some(pipes) = &mut self.raster.peel
         {
             pipes.sync_geometry(
                 &self.state.device,
-                self.samples,
+                self.raster.samples,
                 self.materials.pipeline().map(|p| &p.shader_source),
             );
         }
@@ -582,7 +593,7 @@ impl ViewportGpu {
             PeelDepth::Full => triangles,
             PeelDepth::Shallow => triangles.min(usize::from(options.layers.max(1))),
         };
-        let pipes = self.peel.as_ref().unwrap();
+        let pipes = self.raster.peel.as_ref().unwrap();
         let device = &self.state.device;
         let previous_depth = scratch.depth.each_ref().map(|depth| {
             scene_group(

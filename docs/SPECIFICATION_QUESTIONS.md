@@ -11318,6 +11318,10 @@ The menu provisionally runs Flip U, Rotate Polygons and Mirror about U = 0.5.
   color and coverage from rasterization. There is no independent Off,
   System, or Full line AA switch or per-view FSAA setting. Quality keeps
   that existing raster behavior.
+- **§7.** Surface Anti-Aliasing exposes Off and MSAA, with interoperable
+  1x and 4x counts. System preserves older layouts’ automatic 4x where
+  supported. Quality uses Off. Which other sample counts are expected?
+
 - **§11.** Apply each topology preset to an Advanced view with both mesh
   groups visible. The verified Ghost, Overlay, and lit settings apply to
   the active group. Which other values differ between the two presets, and

@@ -645,6 +645,11 @@ pub fn sky_sampler(device: &wgpu::Device) -> wgpu::Sampler {
 }
 
 impl Renderer {
+    /// A different sample count uses the same uploaded scene assets.
+    pub(crate) fn take_scene_assets(&mut self, previous: &mut Self) {
+        self.textures = std::mem::take(&mut previous.textures);
+    }
+
     pub fn new(device: &wgpu::Device, samples: u32) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("Operandi environment picture shader"),

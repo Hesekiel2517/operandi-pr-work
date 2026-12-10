@@ -66,6 +66,12 @@ style unless a step says otherwise.
     lumpy like the render. Drag a point with Move: the lumps follow
     smoothly while dragging. Other styles show the plain sphere.
 
+14e. **Surface Anti-Aliasing.** Split an Advanced view of a mesh with
+    diagonal silhouettes. Under Advanced Options set one view to Off and
+    the other to MSAA with Multisample Count at 4x. On supported hardware
+    the second view has smoother edges even when moving. Check that the
+    settings stay independent after resizing both views.
+
 ## Stage 3: Edit Gradient window (GR-Q03 v2)
 
 15. Add a Gradient layer (Diffuse Color). Under its colour strip, click

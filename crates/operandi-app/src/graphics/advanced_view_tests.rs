@@ -1,16 +1,19 @@
 //! Advanced settings through the command, layout, and offscreen drawing paths.
 use crate::view::advanced_view::{
     Anisotropic, CurvatureDisplay, CurvatureMode, Detail, DisplayOverride, Dither, Lighting,
-    Options, ScreenReflections, ShadowCascades, ShadowResolution,
+    MsaaSamples, Options, ScreenReflections, ShadowCascades, ShadowResolution, SurfaceAa,
 };
 use crate::view_display::Style;
 use crate::*;
 
 mod lighting;
+mod raster_aa;
 mod transparency;
 
 const OPTIONS: &[(&str, &str)] = &[
     ("advancedNormalMaps", "false"),
+    ("advancedSurfaceAa", "MSAA"),
+    ("advancedMultisampleCount", "4x"),
     ("advancedProgressiveAa", "16"),
     ("advancedBumpMaps", "false"),
     ("advancedTextures", "false"),
@@ -48,6 +51,8 @@ fn advanced_options_roundtrip_the_layout_and_keep_older_views() {
     assert_eq!(app.editor.history.undo.len(), history);
     let expected = Options {
         progressive_aa: 16,
+        surface_aa: SurfaceAa::Msaa,
+        msaa_samples: MsaaSamples::Four,
         normal_maps: false,
         bump_maps: false,
         textures: false,
@@ -140,6 +145,7 @@ fn advanced_presets_update_only_the_advanced_settings_of_the_view() {
         Options {
             lighting: Some(Lighting::DefaultEnvironment),
             shadow_cascades: ShadowCascades::X2,
+            surface_aa: SurfaceAa::Off,
             ..Options::default()
         }
     );

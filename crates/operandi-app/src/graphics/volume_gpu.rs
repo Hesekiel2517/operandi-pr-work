@@ -477,6 +477,18 @@ pub fn blackbody_ramp(n: usize) -> Vec<u8> {
 }
 
 impl Renderer {
+    /// A different sample count uses the same uploaded scene assets.
+    pub(crate) fn take_scene_assets(&mut self, previous: &mut Self) {
+        self.resident = std::mem::take(&mut previous.resident);
+        self.fields = std::mem::take(&mut previous.fields);
+        self.prepared = std::mem::take(&mut previous.prepared);
+        self.frame = std::mem::take(&mut previous.frame);
+    }
+
+    pub(crate) fn forget_view(&mut self, view: u32) {
+        self.prepared.remove(&view);
+    }
+
     pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, targets: Targets) -> Self {
         let multi = targets.samples > 1;
         let source = SHADER.replace(

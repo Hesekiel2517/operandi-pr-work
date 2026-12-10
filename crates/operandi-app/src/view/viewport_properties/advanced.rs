@@ -4,7 +4,8 @@ mod transparency;
 use super::*;
 use crate::view::advanced_view::{
     self, Anisotropic, CurvatureDisplay, CurvatureMode, Detail, DisplayOverride, Dither, Lighting,
-    MAX_CURVATURE_INTENSITY, Options, Preset, ShadowCascades, ShadowResolution,
+    MAX_CURVATURE_INTENSITY, MsaaSamples, Options, Preset, ShadowCascades, ShadowResolution,
+    SurfaceAa,
 };
 
 use advanced_view::{
@@ -27,11 +28,13 @@ const DISPLAY: &str = "advanced_display";
 const DITHER: &str = "advanced_dither";
 const FILTER: &str = "advanced_shadow_filter";
 const LIGHTING: &str = "advanced_lighting";
+const MSAA_SAMPLES: &str = "advanced_msaa_samples";
 const NORMAL: &str = "advanced_normal";
 const PROGRESSIVE_AA: &str = "advanced_progressive_aa";
 const REFLECTIONS: &str = "advanced_rough_reflections";
 const RESOLUTION: &str = "advanced_shadow_resolution";
 const SCREEN_REFLECTIONS: &str = "advanced_screen_reflections";
+const SURFACE_AA: &str = "advanced_surface_aa";
 const TEXTURES: &str = "advanced_textures";
 
 pub(super) const COMMANDS: &[(&str, &str)] = &[
@@ -59,6 +62,7 @@ pub(super) const COMMANDS: &[(&str, &str)] = &[
     ),
     ("operandi.view3d.advancedDither", DITHER),
     ("operandi.view3d.advancedLighting", LIGHTING),
+    ("operandi.view3d.advancedMultisampleCount", MSAA_SAMPLES),
     ("operandi.view3d.advancedNormalMaps", NORMAL),
     ("operandi.view3d.advancedProgressiveAa", PROGRESSIVE_AA),
     (
@@ -68,6 +72,7 @@ pub(super) const COMMANDS: &[(&str, &str)] = &[
     ("operandi.view3d.advancedShadowCascades", CASCADES),
     ("operandi.view3d.advancedShadowFilter", FILTER),
     ("operandi.view3d.advancedShadowResolution", RESOLUTION),
+    ("operandi.view3d.advancedSurfaceAa", SURFACE_AA),
     ("operandi.view3d.advancedTextures", TEXTURES),
     transparency::COMMANDS[0],
     transparency::COMMANDS[1],
@@ -130,6 +135,8 @@ pub(super) fn apply(drawing: &mut view_display::Drawing, values: &Values, k: &st
         SCREEN_REFLECTIONS => opt.screen_reflections = ScreenReflections::CHOICES[choice].0,
         NORMAL => opt.normal_maps = values.bool(k),
         RESOLUTION => opt.shadow_resolution = ShadowResolution::CHOICES[choice].0,
+        SURFACE_AA => opt.surface_aa = SurfaceAa::CHOICES[choice].0,
+        MSAA_SAMPLES => opt.msaa_samples = MsaaSamples::CHOICES[choice].0,
         TEXTURES => opt.textures = values.bool(k),
         // Keep legacy scripts and the Visibility checkbox effective. The
         // Advanced dropdown then exposes the same source the old view used.
@@ -163,6 +170,8 @@ pub(super) fn values(v: &mut Values, drawing: &view_display::Drawing) {
         (LIGHTING, lighting.index()),
         (RESOLUTION, o.shadow_resolution.index()),
         (SCREEN_REFLECTIONS, o.screen_reflections.index()),
+        (SURFACE_AA, o.surface_aa.index()),
+        (MSAA_SAMPLES, o.msaa_samples.index()),
     ] {
         v.set(key, Value::Choice(value));
     }
@@ -315,6 +324,7 @@ pub(super) fn extend_tabs(tabs: &mut [panel::Tab], show: bool) {
         ),
     ]);
     rows.extend(occlusion_rows(o.occlusion));
+    rows.extend(surface_aa_rows(o));
     rows.push(
         Row::number(
             PROGRESSIVE_AA,
@@ -328,6 +338,27 @@ pub(super) fn extend_tabs(tabs: &mut [panel::Tab], show: bool) {
     );
     rows.extend(transparency::rows(o.transparency));
     rows.extend(curvature_rows(o));
+}
+
+// UIC-113/117/125: keep the count visible and only enable it in MSAA mode.
+fn surface_aa_rows(o: Options) -> [Row; 2] {
+    [
+        choice(
+            SURFACE_AA,
+            "Surface Anti-Aliasing",
+            SurfaceAa::CHOICES,
+            o.surface_aa.index(),
+            "Smooth polygon boundaries with multisampling",
+        ),
+        choice(
+            MSAA_SAMPLES,
+            "Multisample Count",
+            MsaaSamples::CHOICES,
+            o.msaa_samples.index(),
+            "4x smooths boundaries where supported and uses more graphics memory",
+        )
+        .when(When::ChoiceIn(SURFACE_AA, vec![SurfaceAa::Msaa.index()])),
+    ]
 }
 
 // UIC-113/117. Use the property's percent field and keep dependent rows visible.

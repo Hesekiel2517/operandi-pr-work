@@ -25,6 +25,8 @@ choices!(ShadowCascades, Off => "Off", X2 => "x2", X3 => "x3", X4 => "x4");
 choices!(ScreenReflections, Off => "Off", Fast => "Fast", Blurry => "Blurry");
 choices!(ShadowResolution, Low => "Low", Mid => "Mid", High => "High");
 choices!(Dither, Off => "Off", Ordered => "Ordered");
+choices!(SurfaceAa, System => "System", Off => "Off", Msaa => "MSAA");
+choices!(MsaaSamples, One => "1x", Four => "4x");
 choices!(Anisotropic, Off => "Off", GpuMax => "GPU Max");
 choices!(DisplayOverride, None => "None", NoWire => "Without Wireframe",
     NoWidgets => "Without Wireframe and Widgets");
@@ -196,6 +198,10 @@ pub(crate) struct Options {
     pub transparency: Transparency,
     #[serde(skip_serializing_if = "progressive_aa_off")]
     pub progressive_aa: u8,
+    #[serde(skip_serializing_if = "SurfaceAa::is_system")]
+    pub surface_aa: SurfaceAa,
+    #[serde(skip_serializing_if = "MsaaSamples::is_one")]
+    pub msaa_samples: MsaaSamples,
     pub normal_maps: bool,
     pub bump_maps: bool,
     pub textures: bool,
@@ -248,12 +254,33 @@ fn progressive_aa_off(frames: &u8) -> bool {
     *frames == PROGRESSIVE_AA_OFF
 }
 
+impl SurfaceAa {
+    fn is_system(&self) -> bool {
+        *self == Self::System
+    }
+}
+
+impl MsaaSamples {
+    fn is_one(&self) -> bool {
+        *self == Self::One
+    }
+
+    fn count(self) -> u32 {
+        match self {
+            Self::One => 1,
+            Self::Four => 4,
+        }
+    }
+}
+
 impl Default for Options {
     fn default() -> Self {
         Self {
             occlusion: Occlusion::default(),
             transparency: Transparency::default(),
             progressive_aa: PROGRESSIVE_AA_OFF,
+            surface_aa: SurfaceAa::System,
+            msaa_samples: MsaaSamples::One,
             normal_maps: true,
             bump_maps: true,
             textures: true,
@@ -331,6 +358,7 @@ impl Preset {
                 drawing.ambient_color = [255; 3];
                 options.lighting = Some(Lighting::DefaultEnvironment);
                 options.shadow_cascades = ShadowCascades::X2;
+                options.surface_aa = SurfaceAa::Off;
             }
             Self::Simplified => {
                 drawing.ambient_intensity = 44;
@@ -376,4 +404,16 @@ pub(crate) fn visible(settings: &Settings) -> bool {
         || (!settings.drawing.inactive_invisible
             && !settings.drawing.inactive_same_as_active
             && settings.inactive.style == Style::Advanced)
+}
+
+pub(crate) fn raster_samples(settings: &Settings) -> Option<u32> {
+    if !visible(settings) {
+        return None;
+    }
+    let options = settings.drawing.advanced;
+    match options.surface_aa {
+        SurfaceAa::System => None,
+        SurfaceAa::Off => Some(MsaaSamples::One.count()),
+        SurfaceAa::Msaa => Some(options.msaa_samples.count()),
+    }
 }

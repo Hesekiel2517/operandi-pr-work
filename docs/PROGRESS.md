@@ -5526,3 +5526,7 @@ Provisional material, lighting and overlay choices are recorded under
 - Both topology presets apply the verified Ghost, Overlay and lit settings
   to active meshes. Preset distinctions and the raster AA audit are in
   SPECIFICATION_QUESTIONS.md.
+
+- Advanced viewport **Surface Anti-Aliasing** lets each view use System,
+  Off or an explicit MSAA count. System retains the prior behavior. Quality
+  uses Off, and 4x requires support for both color and depth targets.

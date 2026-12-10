@@ -253,6 +253,7 @@ impl WorldFrame<'_> {
                 camera
             },
             progressive_aa: self.progressive_aa(),
+            raster_samples: advanced_view::raster_samples(&self.display.settings),
             looks,
             items: Vec::new(),
             overlay: Default::default(),
