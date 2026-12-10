@@ -194,7 +194,6 @@ pub struct Sample {
     pub diagnostics: BTreeMap<BatchId, String>,
 }
 
-#[derive(PartialEq)]
 struct Inputs {
     values: Vec<Value>,
     previous: Vec<Value>,
@@ -277,21 +276,29 @@ impl Evaluator {
             && cached.generation == generation
             && (generation.is_none() || cached.result.is_ok())
             && (Arc::ptr_eq(&cached.setup, setup) || cached.setup == *setup)
-            && cached.inputs == inputs
+            && cached.inputs.matches(&inputs)
         {
             return (cached.result.clone(), cached.revision);
         }
         let result = match generation {
-            Some(generation) => host
-                .evaluate(Request {
+            Some(generation) => {
+                let reply = host.evaluate(Request {
                     document,
                     time,
                     id,
                     generation,
                     batch: setup,
                     inputs: &inputs.values,
-                })
-                .and_then(|reply| combine(setup, &inputs.previous, reply)),
+                });
+                if host.generation(&setup.kind, setup.version) == Some(generation) {
+                    reply.and_then(|reply| combine(setup, &inputs.previous, reply))
+                } else {
+                    Err(format!(
+                        "Driver {} generation changed during evaluation",
+                        setup.kind
+                    ))
+                }
+            }
             None => Err(format!(
                 "Driver {} version {} is unavailable",
                 setup.kind, setup.version
@@ -313,6 +320,12 @@ impl Evaluator {
 }
 
 impl Inputs {
+    fn matches(&self, other: &Self) -> bool {
+        self.upstream == other.upstream
+            && same_values(&self.values, &other.values)
+            && same_values(&self.previous, &other.previous)
+    }
+
     fn read(
         batch: &Batch,
         keyed: &BTreeMap<ChannelKey, Value>,
@@ -351,6 +364,18 @@ impl Inputs {
             upstream: revisions,
         })
     }
+}
+
+fn same_values(left: &[Value], right: &[Value]) -> bool {
+    left.len() == right.len()
+        && left
+            .iter()
+            .zip(right)
+            .all(|(left, right)| match (left, right) {
+                // Formulas can observe the sign of zero.
+                (Value::Number(left), Value::Number(right)) => left.to_bits() == right.to_bits(),
+                (left, right) => left == right,
+            })
 }
 
 fn checked(value: Option<&Value>, kind: ValueKind) -> Option<Value> {

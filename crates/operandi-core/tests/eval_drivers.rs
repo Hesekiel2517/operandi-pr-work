@@ -86,6 +86,7 @@ enum Fault {
     Short,
     WrongType,
     NonFinite,
+    Reloaded,
 }
 
 impl Host for Callback {
@@ -103,6 +104,10 @@ impl Host for Callback {
                 Fault::Short => Ok(vec![Value::Number(99.0)]),
                 Fault::WrongType => Ok(vec![Value::Number(99.0), Value::Bool(true)]),
                 Fault::NonFinite => Ok(vec![Value::Number(99.0), Value::Number(f64::INFINITY)]),
+                Fault::Reloaded => {
+                    self.generation += 1;
+                    Ok(vec![Value::Number(99.0), Value::Number(99.0)])
+                }
                 _ => {
                     let offset = request.batch.settings.as_f64().unwrap_or_default();
                     Ok(vec![Value::Number(n + offset), Value::Number(n * 2.0)])
@@ -234,6 +239,7 @@ fn failed_or_missing_batches_publish_no_partial_output_and_recover_at_same_tick(
         Fault::Short,
         Fault::WrongType,
         Fault::NonFinite,
+        Fault::Reloaded,
     ] {
         host.fault = fault;
         host.generation += 1;
