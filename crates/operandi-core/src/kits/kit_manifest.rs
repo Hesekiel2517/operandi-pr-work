@@ -636,9 +636,21 @@ pub struct PanelField {
     pub min: Option<u32>,
     #[serde(default)]
     pub max: Option<u32>,
-    /// `choice`: the names (the value is the index).
+    /// `choice`: the names (the value is the index). The kit may change
+    /// them while it runs (`<key>.choices`, kit_panel.rs).
     #[serde(default)]
     pub choices: Vec<String>,
+    /// `file`: the extensions the Browse… panel offers (`["exr", "png"]`);
+    /// none offers every file.
+    #[serde(default)]
+    pub extensions: Vec<String>,
+    /// `file`: Browse… asks for a folder instead of a file.
+    #[serde(default)]
+    pub folder: bool,
+    /// `file`: Browse… asks where to save (a new file) instead of for an
+    /// existing one.
+    #[serde(default)]
+    pub save: bool,
     /// The foldable section the value sits in (`Connection`). Values and
     /// buttons without one come first, with no bar.
     #[serde(default)]
@@ -646,9 +658,15 @@ pub struct PanelField {
 }
 
 /// What a `[[panel.field]]` kind may be.
-pub const PANEL_FIELD_KINDS: [&str; 8] = [
-    "distance", "angle", "percent", "number", "count", "choice", "check", "text",
+pub const PANEL_FIELD_KINDS: [&str; 9] = [
+    "distance", "angle", "percent", "number", "count", "choice", "check", "text", "file",
 ];
+
+/// Whether a panel field of `kind` holds text: `text`, or `file` (a path,
+/// with a Browse… button).
+pub fn is_text_kind(kind: &str) -> bool {
+    matches!(kind, "text" | "file")
+}
 
 /// Longest panel id.
 const MAX_PANEL_ID: usize = 32;
@@ -1455,6 +1473,12 @@ impl KitManifest {
                         f.key,
                         f.kind,
                         PANEL_FIELD_KINDS.join(", ")
+                    ));
+                }
+                if f.kind != "file" && (f.folder || f.save || !f.extensions.is_empty()) {
+                    return Err(format!(
+                        "{owner}: only a file value takes extensions, folder or save ({})",
+                        f.key
                     ));
                 }
                 if f.kind == "choice" && f.choices.is_empty() {

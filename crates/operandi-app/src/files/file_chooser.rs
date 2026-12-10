@@ -116,6 +116,17 @@ pub(crate) enum Choose {
         folder: PathBuf,
         title: &'static str,
     },
+    /// A kit panel's file value (Browse…, kit_ui.rs): a file of
+    /// `extensions` (any with none), where to save one with `save`, or a
+    /// folder with `folder`; titled with the value's label.
+    KitFile {
+        folder: PathBuf,
+        name: String,
+        title: String,
+        extensions: Vec<String>,
+        save: bool,
+        pick_folder: bool,
+    },
 }
 
 /// Shows a panel; `None` when cancelled.
@@ -166,6 +177,9 @@ pub(crate) enum Purpose {
     ViewerLoad,
     /// Preferences > Rendering > Recent Frames Folder (IV-12).
     RecentFramesFolder,
+    /// Browse… beside a kit panel's file value (the one in
+    /// `KitUi::browsing`).
+    KitPanelFile,
     /// Preferences > Rendering > Renderer Libraries: library `0` of
     /// `kit_hydra::library_checks` (kit_library_preferences.rs).
     KitLibraryFolder(usize),
@@ -313,8 +327,45 @@ fn save_or_pick(d: rfd::AsyncFileDialog, name: Option<String>) -> Answer {
 
 /// Show the native panel for `request` without blocking.
 pub(crate) fn start(request: Choose, purpose: Purpose) -> Pending {
-    let future = scene_panel(request);
+    let future = match request {
+        Choose::KitFile {
+            folder,
+            name,
+            title,
+            extensions,
+            save,
+            pick_folder,
+        } => kit_file_panel(folder, name, title, &extensions, save, pick_folder),
+        request => scene_panel(request),
+    };
     Pending { purpose, future }
+}
+
+/// The panel for a kit panel's file value.
+fn kit_file_panel(
+    folder: PathBuf,
+    name: String,
+    title: String,
+    extensions: &[String],
+    save: bool,
+    pick_folder: bool,
+) -> Answer {
+    let path = |h: Option<rfd::FileHandle>| h.map(|h| h.path().to_path_buf());
+    let mut d = rfd::AsyncFileDialog::new()
+        .set_title(title)
+        .set_directory(folder);
+    if pick_folder {
+        let f = d.set_can_create_directories(true).pick_folder();
+        return Box::pin(async move { path(f.await) });
+    }
+    if !extensions.is_empty() {
+        let types: Vec<String> = extensions
+            .iter()
+            .flat_map(|e| [e.to_ascii_lowercase(), e.to_ascii_uppercase()])
+            .collect();
+        d = d.add_filter(extensions.join(", ").to_ascii_uppercase(), &types);
+    }
+    save_or_pick(d, save.then_some(name))
 }
 
 /// The panel for scenes, models and the files items read; anything else
@@ -858,6 +909,7 @@ impl crate::Operandi {
             Purpose::ViewerLoad => self.viewer_load(&path),
             Purpose::RecentFramesFolder => self.set_recent_frames_folder(Some(path)),
             Purpose::KitLibraryFolder(i) => self.kit_library_folder_chosen(i, path),
+            Purpose::KitPanelFile => self.kit_panel_file_chosen(&path),
             Purpose::ImportColorScheme => self.import_color_scheme(&path),
             Purpose::ExportColorScheme => self.export_color_scheme(path),
             Purpose::Photometry(item) => {
