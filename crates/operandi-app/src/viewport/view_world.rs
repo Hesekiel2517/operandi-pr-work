@@ -215,9 +215,7 @@ impl WorldFrame<'_> {
                 self.viewport_preferences.topology_opacity,
             );
         }
-        // The view's own light (camera-fixed, VS-2); scene lights
-        // only with Show Scene Lighting on.
-        let (key_light, shadows, extra_headlight) = {
+        let lights = if advanced.detail.shadows() && looks.iter().any(|l| l.style.shadows()) {
             let (_, right, up, forward) = self.camera.basis();
             let head = crate::display_shading::ViewBasis::new(
                 right.as_vec3(),
@@ -225,16 +223,15 @@ impl WorldFrame<'_> {
                 forward.as_vec3(),
             )
             .headlight();
-            crate::display_shading::advanced_lights(
+            crate::graphics::viewport_lighting::lights(
                 display_scene,
                 advanced.lighting,
                 drawing.scene_lighting,
-                crate::gpu::KeyLight::Toward(head.to_array()),
+                head,
             )
+        } else {
+            Vec::new()
         };
-        for look in &mut looks {
-            look.extra_headlight = extra_headlight;
-        }
         let mut draw = crate::gpu::WorldDraw {
             camera: {
                 let mut camera = crate::gpu_scene::camera_uniform(self.camera, r, wide_wire);
@@ -249,12 +246,9 @@ impl WorldFrame<'_> {
             replica_boxes: Vec::new(),
             instances: Vec::new(),
             seams: Vec::new(),
-            key_light,
+            shadows: drawing.shadows && lights.iter().any(|light| light.casts),
+            lights,
             display_override,
-            shadows: shadows
-                && drawing.shadows
-                && advanced.detail.shadows()
-                && looks.iter().any(|l| l.style.shadows()),
             xray_items: self.editor.scene.shown_active_meshes(),
             xray_edges: Vec::new(),
             outline: selections_drawn && self.display.settings.drawing.selected_outline,

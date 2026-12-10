@@ -21,7 +21,7 @@
 //! (volumes, splats), whose data is their renderers' own.
 use crate::backdrop_gpu;
 use crate::environment_gpu::SkyDraw;
-use crate::gpu::{KeyLight, Look, Vertex, WorldDraw};
+use crate::gpu::{Look, Vertex, WorldDraw};
 use crate::gpu_scene::{EdgeVertex, ItemGeometry, WorldVertex};
 use crate::grid::PlaneGrid;
 use operandi_core::fxhash::FxHasher;
@@ -247,7 +247,7 @@ impl Key {
             replica_boxes,
             instances,
             seams,
-            key_light,
+            lights,
             shadows,
             display_override,
             xray_items,
@@ -306,15 +306,11 @@ impl Key {
             self.word(*generation);
             self.matrix(matrix);
         }
-        match key_light {
-            KeyLight::None => self.word(2),
-            KeyLight::Toward(direction) => {
-                self.flag(false);
-                self.floats(direction);
-            }
-            KeyLight::At(position) => {
-                self.flag(true);
-                self.floats(position);
+        self.count(lights.len());
+        for light in lights {
+            self.flag(light.casts);
+            for row in light.rows {
+                self.floats(&row);
             }
         }
         self.flag(*shadows);
@@ -368,7 +364,7 @@ mod tests {
             replica_boxes: Vec::new(),
             instances: Vec::new(),
             seams: Vec::new(),
-            key_light: KeyLight::default(),
+            lights: Vec::new(),
             shadows: false,
             display_override: crate::view::advanced_view::DisplayOverride::None,
             xray_items: Vec::new(),
@@ -452,7 +448,14 @@ mod tests {
                 always: false,
             });
         });
-        changed("the light", &|w| w.key_light = KeyLight::At([1., 2., 3.]));
+        changed("the light", &|w| {
+            w.lights = crate::graphics::viewport_lighting::lights(
+                &operandi_core::Scene::default(),
+                None,
+                false,
+                glam::Vec3::Y,
+            )
+        });
         changed("shadows", &|w| w.shadows = true);
         changed("the selected item", &|w| {
             w.whole_selected.insert(7);

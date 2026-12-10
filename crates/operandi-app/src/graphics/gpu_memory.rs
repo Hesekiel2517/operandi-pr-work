@@ -1300,7 +1300,7 @@ fn apply_screen_effect_budget(
     gpu.budget_screen_effects(if pressure { 0 } else { remaining as u64 }, pressure)
 }
 
-/// One shared Depth32Float shadow map, with no mip levels or MSAA.
+/// One Depth32Float shadow layer, with no mip levels or MSAA.
 pub(crate) fn shadow_map_bytes(size: u32) -> u64 {
     u64::from(size).pow(2) * u64::from(std::mem::size_of::<f32>() as u32)
 }
@@ -1653,23 +1653,11 @@ impl Operandi {
         let Some(gpu) = &self.viewport_gpu else {
             return;
         };
-        // The driver already counts the resident map. Reserve only the
-        // extra bytes for an imminent resize before planning mesh residency.
-        let drawing = self.display.settings.drawing;
-        let requested = if crate::view::advanced_view::visible(&self.display.settings)
-            && drawing.shadows
-            && drawing.advanced.detail.shadows()
-            && drawing.advanced.lighting != Some(crate::view::advanced_view::Lighting::Environment)
-        {
-            gpu.unallocated_shadow_bytes(drawing.advanced.shadow_resolution.pixels())
-        } else {
-            0
-        };
         let limit = self.viewport_preferences.limit_card_memory_gb;
         let wants_reflections = self.wants_prefiltered_reflections();
         let changed = self.gpu_memory.reflections_requested != wants_reflections;
         self.gpu_memory.reflections_requested = wants_reflections;
-        if !self.gpu_memory.due(limit) && requested == 0 && !changed {
+        if !self.gpu_memory.due(limit) && !changed {
             return;
         }
         let backend = format!("{:?}", gpu.state.adapter.get_info().backend);
@@ -1682,6 +1670,7 @@ impl Operandi {
         let Some(reading) = reading else {
             if let Some(gpu) = &mut self.viewport_gpu {
                 gpu.allow_reflections(wants_reflections);
+                gpu.budget_shadows(super::viewport_shadows::FALLBACK_BUDGET);
             }
             if let Some(line) = self.gpu_memory.log_line(None, &backend) {
                 crate::log_ring::log_line!("{line}");
@@ -1689,10 +1678,6 @@ impl Operandi {
             return;
         };
         let sample = reading.effective(limit);
-        let sample = Sample {
-            used: sample.used.saturating_add(requested),
-            ..sample
-        };
         let limited_wire = self.resident_cache.budget_limits_wire();
         self.resident_cache.set_card_budget(sample.budget);
         if self.gpu_memory.stand_ins.is_empty() {
@@ -1732,6 +1717,16 @@ impl Operandi {
             .prices
             .retain(|id, (mesh, _)| scene.item(*id).is_some_and(|i| i.mesh.cache_id() == *mesh));
         let pending: u64 = items.iter().filter(|i| !i.2).map(|i| i.1).sum();
+        let shadow_bytes = gpu.shadow_bytes();
+        let demand =
+            sample.used.saturating_sub(shadow_bytes) as f64 + pending as f64 * UNBUILT_PER_TRIANGLE;
+        let shadow_headroom = (LOW * sample.budget as f64 - demand).max(0.) as u64;
+        if gpu.budget_shadows(shadow_headroom) {
+            // Let the driver retire the old maps before considering boxes.
+            watch.last = Some(sample);
+            watch.wire_pending = true;
+            return;
+        }
         let Some(sample) = watch.budget_optional_shading(gpu, sample, pending, wants_reflections)
         else {
             return;
@@ -1769,9 +1764,10 @@ impl Operandi {
             // The driver also sees staging and non-mesh allocations. Report the
             // viewport's own counters alongside it to distinguish rebuilds.
             crate::log_ring::log_line!(
-                "{line} (mesh lists {} MiB held, other {:.1} GB, {} MiB uploaded total, final render may use card {})",
+                "{line} (mesh lists {} MiB held, shadows {} MiB, other {:.1} GB, {} MiB uploaded total, final render may use card {})",
                 held >> 20,
-                sample.used.saturating_sub(held) as f64 / (1_u64 << 30) as f64,
+                shadow_bytes >> 20,
+                sample.used.saturating_sub(held + shadow_bytes) as f64 / (1_u64 << 30) as f64,
                 gpu.uploaded_bytes() >> 20,
                 self.render.may_be_using_card()
             );

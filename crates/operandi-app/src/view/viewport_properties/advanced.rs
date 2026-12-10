@@ -2,7 +2,7 @@
 use super::*;
 use crate::view::advanced_view::{
     self, Anisotropic, CurvatureDisplay, CurvatureMode, Detail, DisplayOverride, Dither, Lighting,
-    MAX_CURVATURE_INTENSITY, Options, Preset, ShadowResolution,
+    MAX_CURVATURE_INTENSITY, Options, Preset, ShadowCascades, ShadowResolution,
 };
 
 use advanced_view::{AmbientOcclusion, Occlusion};
@@ -12,7 +12,9 @@ const AO_BLUR: &str = "advanced_ao_blur";
 const AO_INTENSITY: &str = "advanced_ao_intensity";
 const AO_RADIUS: &str = "advanced_ao_radius";
 const ANISOTROPIC: &str = "advanced_anisotropic";
+const AREA_SAMPLES: &str = "advanced_area_light_samples";
 const BUMP: &str = "advanced_bump";
+const CASCADES: &str = "advanced_shadow_cascades";
 const CURVATURE_DISPLAY: &str = "advanced_curvature_display";
 const CURVATURE_INTENSITY: &str = "advanced_curvature_intensity";
 const CURVATURE_MODE: &str = "advanced_curvature_mode";
@@ -32,6 +34,7 @@ pub(super) const COMMANDS: &[(&str, &str)] = &[
     ("operandi.view3d.advancedAoBlurRadius", AO_BLUR),
     ("operandi.view3d.advancedAoIntensity", AO_INTENSITY),
     ("operandi.view3d.advancedAoRadius", AO_RADIUS),
+    ("operandi.view3d.advancedAreaLightSamples", AREA_SAMPLES),
     ("operandi.view3d.advancedBumpMaps", BUMP),
     (
         "operandi.view3d.advancedCurvatureDisplay",
@@ -51,6 +54,7 @@ pub(super) const COMMANDS: &[(&str, &str)] = &[
     ("operandi.view3d.advancedDither", DITHER),
     ("operandi.view3d.advancedLighting", LIGHTING),
     ("operandi.view3d.advancedNormalMaps", NORMAL),
+    ("operandi.view3d.advancedShadowCascades", CASCADES),
     ("operandi.view3d.advancedShadowFilter", FILTER),
     ("operandi.view3d.advancedShadowResolution", RESOLUTION),
     ("operandi.view3d.advancedTextures", TEXTURES),
@@ -74,6 +78,13 @@ pub(super) fn apply(drawing: &mut view_display::Drawing, values: &Values, k: &st
                 .round() as u16;
         }
         ANISOTROPIC => opt.anisotropic = Anisotropic::CHOICES[choice].0,
+        AREA_SAMPLES => {
+            opt.area_light_samples = values
+                .number(k)
+                .clamp(1., f64::from(advanced_view::AREA_SAMPLES_MAX))
+                .round() as u8
+        }
+        CASCADES => opt.shadow_cascades = ShadowCascades::CHOICES[choice].0,
         BUMP => opt.bump_maps = values.bool(k),
         CURVATURE_DISPLAY => opt.curvature_display = CurvatureDisplay::CHOICES[choice].0,
         CURVATURE_INTENSITY => {
@@ -122,6 +133,7 @@ pub(super) fn values(v: &mut Values, drawing: &view_display::Drawing) {
         (CURVATURE_MODE, o.curvature_mode.index()),
         (AO, o.occlusion.mode.index()),
         (ANISOTROPIC, o.anisotropic.index()),
+        (CASCADES, o.shadow_cascades.index()),
         (DETAIL, o.detail.index()),
         (DISPLAY, o.display_override.index()),
         (DITHER, o.dither.index()),
@@ -130,6 +142,7 @@ pub(super) fn values(v: &mut Values, drawing: &view_display::Drawing) {
     ] {
         v.set(key, Value::Choice(value));
     }
+    v.set(AREA_SAMPLES, Value::Number(f64::from(o.area_light_samples)));
     v.set(AO_RADIUS, Value::Number(o.occlusion.radius()));
     v.set(
         AO_INTENSITY,
@@ -160,7 +173,7 @@ pub(super) fn extend_tabs(tabs: &mut [panel::Tab], show: bool) {
     let rows = &mut section.rows;
     if let Some(shadows) = rows.iter_mut().find(|r| r.key == key::SHADOWS) {
         *shadows = Row::check(key::SHADOWS, "Show Shadows", true)
-            .tip("Draw shadows from this view's direct light in Basic and Full")
+            .tip("Draw shadows from this view's direct lights in Basic and Full")
             .when(When::ChoiceIn(
                 DETAIL,
                 vec![Detail::Basic.index(), Detail::Full.index()],
@@ -191,6 +204,14 @@ pub(super) fn extend_tabs(tabs: &mut [panel::Tab], show: bool) {
             Lighting::DefaultEnvironment.index(),
             "Which lights contribute to Advanced shading",
         ),
+        Row::number(AREA_SAMPLES, "Area Light Samples", Unit::Count, f64::from(o.area_light_samples))
+            .range(1., f64::from(advanced_view::AREA_SAMPLES_MAX))
+            .tip("Samples per area or cylinder light. More samples improve highlights and take longer to shade")
+            .when(When::All(vec![
+                When::ChoiceIn(DETAIL, vec![Detail::Basic.index(), Detail::Full.index()]),
+                When::ChoiceIn(LIGHTING, vec![Lighting::DefaultViewport.index(), Lighting::Scene.index(), Lighting::SceneEnvironment.index()]),
+            ]))
+            .not_channel(),
         Row::check(
             REFLECTIONS,
             "Roughness-Aware Reflections",
@@ -213,6 +234,14 @@ pub(super) fn extend_tabs(tabs: &mut [panel::Tab], show: bool) {
             .tip("Apply bump maps in this view")
             .when(relief)
             .not_channel(),
+        choice(
+            CASCADES,
+            "Shadow Cascades",
+            ShadowCascades::CHOICES,
+            o.shadow_cascades.index(),
+            "Split directional shadows by view distance. Off uses a single map per directional light",
+        )
+        .when(shadow_controls.clone()),
         choice(
             RESOLUTION,
             "Shadow Resolution",

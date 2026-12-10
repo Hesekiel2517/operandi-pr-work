@@ -53,6 +53,16 @@ pub(super) const COMMANDS: &[Entry] = &[
     .ui()
     .example("operandi.view3d.advancedAoRadius ?"),
     script(
+        "operandi.view3d.advancedAreaLightSamples",
+        ViewportOptions,
+        "Set the samples per area or cylinder light in Advanced shading.",
+    )
+    .args(&[arg("value", FLOAT, N)])
+    .query()
+    .operandi()
+    .ui()
+    .example("operandi.view3d.advancedAreaLightSamples 16"),
+    script(
         "operandi.view3d.advancedBumpMaps",
         ViewportOptions,
         "Show bump maps in the active Advanced view.",
@@ -161,6 +171,16 @@ pub(super) const COMMANDS: &[Entry] = &[
     .operandi()
     .ui()
     .example("operandi.view3d.advancedPreset Quality"),
+    script(
+        "operandi.view3d.advancedShadowCascades",
+        ViewportOptions,
+        "Set the directional shadow splits to Off, x2, x3 or x4.",
+    )
+    .args(&[arg("value", TEXT, N)])
+    .query()
+    .operandi()
+    .ui()
+    .example("operandi.view3d.advancedShadowCascades x2"),
     script(
         "operandi.view3d.advancedShadowFilter",
         ViewportOptions,

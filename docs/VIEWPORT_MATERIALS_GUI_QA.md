@@ -39,3 +39,20 @@ Hybrid enabled and check that the settings survived.
 - [ ] Choose **Material** with a Curvature Occlusion layer on one mesh. Only
   that mesh responds. Choose **Simplified Modelling** and confirm viewport-wide
   Screen-Space Normals. Check that leaving Advanced drops the effect.
+
+## Viewport lighting and shadows
+
+Use a floor with one box close to the camera and one further away.
+Add two lights of different colours. In **Basic** and **Full**, choose
+**Scene** and switch either light’s **Render** setting off. Check that the
+other colour stays. In **Simple**, check that the light settings leave the
+picture unchanged.
+
+With a directional light, turn on **Show Shadows** and switch **Shadow
+Cascades** from **Off** to **x2**. Orbit from the near box toward the far
+one and check that their shadows stay on the floor. Set the light’s
+**Shadow Type** to **None** and check that its direct light stays.
+
+With an area light over two shiny spheres, give one sphere low
+roughness and the other high roughness. Compare their highlights, then
+increase **Area Light Samples** and check that the highlights smooth out.
