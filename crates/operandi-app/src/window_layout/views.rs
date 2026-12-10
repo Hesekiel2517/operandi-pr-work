@@ -40,6 +40,7 @@ fn bottom_row_split(full: Rect, band_top: f32, props: Option<Rect>) -> f32 {
 struct Requests {
     tear_off: Option<Pane>,
     close: Option<Pane>,
+    closed_zone_at_divider: bool,
 }
 
 struct Views<'a> {
@@ -707,9 +708,8 @@ impl Operandi {
                     self.view_pane(ui, view);
                     return;
                 }
-                if maximized.is_none() {
-                    self.collapse_zone_at_divider(ui);
-                }
+                requests.closed_zone_at_divider =
+                    maximized.is_none() && self.collapse_zone_at_divider(ui);
                 let mut tree = std::mem::replace(
                     &mut self.views.main,
                     egui_tiles::Tree::empty("operandi-views-drawing"),
@@ -1356,7 +1356,9 @@ impl Operandi {
         if dock_tabs && tree.dragged_id(ui.ctx()).is_some() {
             ui.ctx().stop_dragging();
         }
-        if self.layout_blocked(ui.ctx()) {
+        // egui_tiles keys splitters by position among the children. A
+        // closing zone can leave its click attached to a different split.
+        if self.layout_blocked(ui.ctx()) || (window.is_none() && requests.closed_zone_at_divider) {
             operandi_layout::restore_dividers(&before, tree);
         } else {
             operandi_layout::clamp_dividers(&before, tree, &least);

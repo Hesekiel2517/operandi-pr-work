@@ -377,9 +377,16 @@ fn a_click_on_a_strip_icon_switches_the_zone() {
 fn double_clicking_a_zone_divider_closes_only_that_zone() {
     use crate::tests::{draw, pointer};
 
-    for zone in Zone::BUILD {
+    let cases = Zone::BUILD
+        .map(|zone| (zone, true))
+        .into_iter()
+        .chain([(Zone::Left, false), (Zone::Right, false)]);
+    for (zone, with_lower) in cases {
+        let shown = Zone::BUILD
+            .into_iter()
+            .filter(|&z| with_lower || z != Zone::Lower);
         let (mut a, ctx) = app();
-        for open in Zone::BUILD {
+        for open in shown.clone() {
             run(&mut a, &ctx, &open.line());
         }
         let tiles = &a.views.main.tiles;
@@ -391,6 +398,27 @@ fn double_clicking_a_zone_divider_closes_only_that_zone() {
             Zone::Right => pos2(r.left() - gap, r.center().y),
             Zone::Lower => pos2(r.center().x, r.top() - gap),
         };
+        let opposite = zone.opposite();
+        let before = opposite.map(|side| zone_rect(&a, side).width());
+        let button_width = opposite.map(|side| {
+            let (mut b, ctx) = app();
+            for open in shown.clone() {
+                run(&mut b, &ctx, &open.line());
+            }
+            let at = b.window_pie.toggles[&zone].center();
+            draw(&mut b, &ctx, SIZE, vec![Event::PointerMoved(at)]);
+            for pressed in [true, false] {
+                draw(
+                    &mut b,
+                    &ctx,
+                    SIZE,
+                    vec![pointer(at, pressed, Modifiers::NONE)],
+                );
+            }
+            frames(&mut b, &ctx, 2);
+            assert!(!b.zone_open(zone));
+            zone_rect(&b, side).width()
+        });
         let content = a.zone_saved(zone).content;
         draw(&mut a, &ctx, SIZE, vec![Event::PointerMoved(at)]);
         for pressed in [true, false] {
@@ -414,13 +442,27 @@ fn double_clicking_a_zone_divider_closes_only_that_zone() {
         for other in Zone::BUILD {
             assert_eq!(
                 a.zone_open(other),
-                other != zone,
+                other != zone && (with_lower || other != Zone::Lower),
                 "{zone:?} at {at:?}, rect {r:?}, layer {:?}, status {}",
                 ctx.layer_id_at(at),
                 a.status,
             );
         }
         assert!(!a.layouts.left_collapsed && !a.layouts.right_collapsed);
+        if let Some((side, before)) = opposite.zip(before) {
+            let after = zone_rect(&a, side).width();
+            assert!(
+                (before - after).abs() < 1.,
+                "Closing {zone:?} resized {side:?} from {before} to {after} (button: {button_width:?})",
+            );
+        }
+        if let Some((side, button_width)) = opposite.zip(button_width) {
+            let after = zone_rect(&a, side).width();
+            assert!(
+                (button_width - after).abs() < 1.,
+                "{zone:?}: button {button_width}, divider {after}"
+            );
+        }
         run(&mut a, &ctx, &zone.line());
         assert_eq!(a.zone_saved(zone).content, content);
     }
