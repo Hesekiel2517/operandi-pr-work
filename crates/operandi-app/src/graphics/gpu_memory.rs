@@ -361,6 +361,8 @@ pub struct MemoryWatch {
     reflections_requested: bool,
     #[cfg(test)]
     reflection_test_budget: Option<u64>,
+    #[cfg(test)]
+    replaying_readings: bool,
     /// One visibility promotion may trade already drawn meshes for a newly
     /// visible one. An unchanged view never spends the same headroom twice.
     priority_swap: PrioritySwap,
@@ -456,6 +458,8 @@ impl Default for MemoryWatch {
             reflections_requested: false,
             #[cfg(test)]
             reflection_test_budget: None,
+            #[cfg(test)]
+            replaying_readings: false,
             priority_swap: PrioritySwap::Idle,
             frozen: false,
             last_probe: None,
@@ -1572,6 +1576,10 @@ impl Operandi {
                     self.gpu_memory.restoring.insert(id);
                 }
             }
+        }
+        #[cfg(test)]
+        if self.gpu_memory.replaying_readings {
+            return;
         }
         let Some(gpu) = &self.viewport_gpu else {
             return;
