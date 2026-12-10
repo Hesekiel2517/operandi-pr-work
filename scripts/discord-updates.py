@@ -26,8 +26,11 @@ scripts/whats-new/make_whats_new.py; keep the two in step):
      ("What's new: skip" leaves it off).
   3. the title, minus "(#220)"-style references.
 
-Behind-the-scenes work (docs, CI, tests, tidying) is left off, and so is any
-line naming another 3D application (the list in scripts/guide-name-check.sh).
+Only features and bug fixes are posted: a pull request that changes no
+shipped file (program or assets under crates/ or kits/, tests excluded) is
+left off, so docs, CI, agent files (AGENTS.md, .claude/), scripts and
+dependency-lock bumps never appear. Titles of tidying work are left off too,
+and so is any line naming another 3D application (the list in scripts/guide-name-check.sh).
 If nothing is left, nothing is posted. Closed issues are read from
 "Fixes #12" / "Closes #12" / "Resolves #12" in the description.
 
@@ -56,12 +59,20 @@ _spec = importlib.util.spec_from_file_location(
 changelog = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(changelog)
 
-# Titles of work users never see. Same list as the website's What's new page.
+# Titles of work users never see. Starts from the website's What's new list.
 INTERNAL = re.compile(
     r"^(docs?|ci|chore|tests?|build|refactor|style|lint)\b\s*[:(]"
-    r"|^(untangle|split\b|code style|wiring sweep|merge[- ]train|"
+    r"|^(untangle|split\b|bump\b|update dependenc(?:y|ies)|code style|wiring sweep|merge[- ]train|"
     r"release builds|kit reach|fix flaky|fix dev builds?)\b",
     re.I)
+# Only features and bug fixes are posted (the maintainer, 2026-12-10: "people
+# don't care about" agent files, docs, workflow and the like). A pull request
+# is left off unless it changes something the app ships: program or asset
+# files under a crate or a bundled kit, minus tests. This is checked on the
+# files, so it holds whatever the title or wording says.
+SHIPPED_PATHS = re.compile(r"^(crates/[^/]+/(src|assets)/|kits/)")
+TEST_PATHS = re.compile(r"(^|/)tests?/|_tests?\.rs$")
+FILES_PER_PAGE = 100  # the pull request files API's page size
 REF_PAREN = re.compile(r"\s*\((?=[^)]*(#\d|UIC-\d))[^)]*\)")
 BODY_LINE = re.compile(r"^\s*(?:\*\*)?what'?s new:?(?:\*\*)?:?\s*(.+?)\s*$", re.I | re.M)
 CLOSES = re.compile(r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s*:?\s+#(\d+)", re.I)
@@ -124,8 +135,25 @@ def landed_prs(old, new):
     return sorted(found.values(), key=lambda p: p["number"])
 
 
+def changes_nothing_shipped(pr):
+    """True when none of the pull request's files is something users get."""
+    try:
+        files = get(f"/repos/{REPO}/pulls/{pr['number']}/files?per_page={FILES_PER_PAGE}")
+    except urllib.error.HTTPError as e:
+        # Can't tell: fall back to the wording rules rather than hide a real change.
+        print(f"discord-updates: can't list files of #{pr['number']} ({e.code})", file=sys.stderr)
+        return False
+    if len(files) >= FILES_PER_PAGE:
+        return False  # a big change; the first page doesn't show all of it
+    return not any(SHIPPED_PATHS.match(f["filename"]) and not TEST_PATHS.search(f["filename"])
+                   for f in files)
+
+
 def wording(pr, words, names):
     num = str(pr["number"])
+    if changes_nothing_shipped(pr):
+        print(f"discord-updates: left off #{num}, it changes nothing users get", file=sys.stderr)
+        return None
     if num in words:
         text = words[num]
     else:
