@@ -9,33 +9,32 @@ use crate::flip_world::{FlipWorld, Moment};
 use crate::opsim_tests::scratch;
 use crate::results::BodyState;
 use crate::shape_cache::ShapeCache;
-use crate::smoke_pressure::outflow;
 use crate::smoke_world::Solids;
 use crate::test_scenes::*;
 use crate::*;
 
 const LIQUID: u64 = 700;
-const BLOCK: u64 = 2;
+pub(crate) const BLOCK: u64 = 2;
 /// Voxels of 1/24 m.
-const DX: f32 = 1.0 / 24.0;
+pub(crate) const DX: f32 = 1.0 / 24.0;
 
-fn run(setup: SimSetup, to: i32) -> Simulation {
+pub(crate) fn run(setup: SimSetup, to: i32) -> Simulation {
     let mut sim = Simulation::new(setup).unwrap();
     sim.advance_to(to, &AtomicBool::new(false), |_| {}).unwrap();
     sim
 }
 
-fn liquid(sim: &Simulation, frame: i32) -> FlipFrame {
+pub(crate) fn liquid(sim: &Simulation, frame: i32) -> FlipFrame {
     sim.frame(frame).unwrap().state.flips[0].clone()
 }
 
 /// A closed tank 1 m long, 0.5 m high and 0.25 m deep (24 × 12 × 6).
-fn tank() -> FlipDesc {
+pub(crate) fn tank() -> FlipDesc {
     FlipDesc::new(FlipId(LIQUID), [0.0; 3], [1.0, 0.5, 0.25], DX)
 }
 
 /// Liquid in an axis-aligned box from `lo` to `hi`.
-fn block_fill(lo: Vec3, hi: Vec3) -> FlipFill {
+pub(crate) fn block_fill(lo: Vec3, hi: Vec3) -> FlipFill {
     FlipFill {
         shape: FlipShape::Box {
             half_extents: [0, 1, 2].map(|a| 0.5 * (hi[a] - lo[a])),
@@ -46,13 +45,13 @@ fn block_fill(lo: Vec3, hi: Vec3) -> FlipFill {
 }
 
 /// A column of water at the tank's −X end.
-fn dam() -> FlipDesc {
+pub(crate) fn dam() -> FlipDesc {
     let mut desc = tank();
     desc.fills.push(block_fill([0.0; 3], [0.25, 0.375, 0.25]));
     desc
 }
 
-fn scene(desc: FlipDesc, frames: i32) -> SimSetup {
+pub(crate) fn scene(desc: FlipDesc, frames: i32) -> SimSetup {
     SimSetup {
         settings: settings(frames),
         bodies: Vec::new(),
@@ -91,7 +90,7 @@ fn filled_volume(f: &FlipFrame, ppc: u32) -> f64 {
     full as f64 * f64::from(DX).powi(3)
 }
 
-fn fastest(f: &FlipFrame) -> f32 {
+pub(crate) fn fastest(f: &FlipFrame) -> f32 {
     f.velocities
         .iter()
         .map(|v| (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt())
@@ -117,12 +116,19 @@ fn dam_break_spreads_and_keeps_its_volume() {
         "{}",
         front(&liquid(&sim, 13))
     );
-    // A closed tank keeps every particle, and the liquid stays about as
-    // dense as it started (no clumping into a smaller volume).
+    // A closed tank loses no liquid (reseeding only tops up or thins out
+    // a few voxels), and the liquid stays about as dense as it started (no
+    // clumping into a smaller volume).
     let filled = filled_volume(&start, 8);
     for frame in [13, 25, END] {
         let f = liquid(&sim, frame);
-        assert_eq!(f.len(), start.len());
+        let drift = f.len().abs_diff(start.len()) as f64 / start.len() as f64;
+        assert!(
+            drift < 0.03,
+            "frame {frame}: {} vs {}",
+            f.len(),
+            start.len()
+        );
         let now = filled_volume(&f, 8);
         assert!(
             (now - filled).abs() < 0.08 * filled,
@@ -194,6 +200,8 @@ fn an_emitter_adds_liquid_at_its_rate() {
     emitter.start = 2;
     emitter.end = 13;
     desc.emitters.push(emitter);
+    // Counting particles measures the emitter only without reseeding.
+    desc.reseed = false;
     let sim = run(scene(desc.clone(), 20), 20);
     assert!(liquid(&sim, 1).is_empty());
     let one = f64::from(desc.particle_volume());
@@ -267,19 +275,23 @@ fn projected_velocity_is_divergence_free() {
         frame: 9,
         t: 1.0,
         h: 1.0 / 48.0,
+        step: 0,
     };
-    let (vel, liquid) = world.substep(run, &mut particles[0], &solids, &moment);
-    let fastest = vel
+    let report = world.substep(run, &mut particles[0], &solids, &moment);
+    let fastest = report
+        .vel
         .iter()
         .flat_map(|f| f.iter())
         .fold(0.0f32, |m, v| m.max(v.abs()));
     assert!(fastest > 0.3, "the liquid should move: {fastest}");
-    let flow = outflow(&d, [&vel[0], &vel[1], &vel[2]], &solids.solid);
-    let worst = flow
+    // Each liquid voxel's flow, counted by how open its faces are, is what
+    // the volume correction asked of it (nothing, for most).
+    let worst = report
+        .residual
         .iter()
-        .zip(&liquid)
+        .zip(&report.wet)
         .filter(|(_, l)| **l)
-        .fold(0.0f32, |m, (v, _)| m.max(v.abs()));
+        .fold(0.0f64, |m, (v, _)| m.max(v.abs())) as f32;
     assert!(worst < 1.0e-4 * fastest, "{worst} against {fastest}");
 }
 
@@ -412,7 +424,7 @@ fn bad_domains_are_refused() {
 }
 
 /// A busy scene: a dam break against a block, an emitter, a wind.
-fn busy() -> SimSetup {
+pub(crate) fn busy() -> SimSetup {
     let mut desc = dam();
     let mut emitter = FlipEmitter::new(
         FlipEmitterShape::Box {
@@ -446,7 +458,7 @@ fn busy() -> SimSetup {
     setup
 }
 
-fn bytes(sim: &Simulation, frames: std::ops::RangeInclusive<i32>) -> Vec<Vec<u8>> {
+pub(crate) fn bytes(sim: &Simulation, frames: std::ops::RangeInclusive<i32>) -> Vec<Vec<u8>> {
     frames
         .map(|f| postcard::to_stdvec(&sim.frame(f).unwrap().state.flips).unwrap())
         .collect()
@@ -509,5 +521,48 @@ fn flip_speed_probe() {
             "{n} voxels a metre: {ms:.1} ms a frame, {} particles",
             liquid(&sim, frames).len()
         );
+    }
+}
+
+#[test]
+#[ignore]
+fn reseed_probe() {
+    const END: i32 = 49;
+    for reseed in [false, true] {
+        let mut desc = dam();
+        desc.reseed = reseed;
+        let sim = run(scene(desc, END), END);
+        let start = liquid(&sim, 1);
+        let filled = filled_volume(&start, 8);
+        for frame in [7, 13, 25, 37, END] {
+            let f = liquid(&sim, frame);
+            eprintln!(
+                "reseed {reseed} frame {frame}: n {} (start {}), filled {:.5} vs {:.5}",
+                f.len(),
+                start.len(),
+                filled_volume(&f, 8),
+                filled
+            );
+        }
+    }
+}
+
+#[test]
+#[ignore]
+fn sheet_probe() {
+    const END: i32 = 49;
+    for keep in [false, true] {
+        let mut desc = dam();
+        desc.reseed = true;
+        desc.keep_sheets = keep;
+        let sim = run(scene(desc, END), END);
+        let v: Vec<String> = [13, 25, 37, END]
+            .iter()
+            .map(|&f| {
+                let l = liquid(&sim, f);
+                format!("{} {:.5}", l.len(), filled_volume(&l, 8))
+            })
+            .collect();
+        eprintln!("keep {keep}: {v:?}");
     }
 }

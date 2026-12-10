@@ -515,6 +515,7 @@ impl Operandi {
         }
         self.tick_playback(ctx);
         self.physics_tick(ctx);
+        self.prebuild_surfaces(ctx);
         let requests = std::mem::take(&mut self.editor.anim.requests);
         for r in requests {
             self.start_job(r);
