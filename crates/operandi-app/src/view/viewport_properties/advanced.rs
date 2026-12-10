@@ -1,4 +1,6 @@
 //! The Advanced section and its command-backed controls.
+mod transparency;
+
 use super::*;
 use crate::view::advanced_view::{
     self, Anisotropic, CurvatureDisplay, CurvatureMode, Detail, DisplayOverride, Dither, Lighting,
@@ -63,6 +65,10 @@ pub(super) const COMMANDS: &[(&str, &str)] = &[
     ("operandi.view3d.advancedShadowFilter", FILTER),
     ("operandi.view3d.advancedShadowResolution", RESOLUTION),
     ("operandi.view3d.advancedTextures", TEXTURES),
+    transparency::COMMANDS[0],
+    transparency::COMMANDS[1],
+    transparency::COMMANDS[2],
+    transparency::COMMANDS[3],
 ];
 
 pub(super) const PRESET_COMMAND: &str = "operandi.view3d.advancedPreset";
@@ -117,7 +123,7 @@ pub(super) fn apply(drawing: &mut view_display::Drawing, values: &Values, k: &st
         // Keep legacy scripts and the Visibility checkbox effective. The
         // Advanced dropdown then exposes the same source the old view used.
         key::SCENE_LIGHTING => opt.lighting = None,
-        _ => {}
+        _ => transparency::apply(&mut opt.transparency, values, k),
     }
 }
 
@@ -150,6 +156,7 @@ pub(super) fn values(v: &mut Values, drawing: &view_display::Drawing) {
         v.set(key, Value::Choice(value));
     }
     v.set(AREA_SAMPLES, Value::Number(f64::from(o.area_light_samples)));
+    transparency::values(v, o.transparency);
     v.set(AO_RADIUS, Value::Number(o.occlusion.radius()));
     v.set(
         AO_INTENSITY,
@@ -296,6 +303,7 @@ pub(super) fn extend_tabs(tabs: &mut [panel::Tab], show: bool) {
         ),
     ]);
     rows.extend(occlusion_rows(o.occlusion));
+    rows.extend(transparency::rows(o.transparency));
     rows.extend(curvature_rows(o));
 }
 

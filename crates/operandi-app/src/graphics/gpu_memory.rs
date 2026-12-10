@@ -1297,7 +1297,8 @@ fn apply_optional_surface_budget(
         - sample.used as f64
         - pending_triangles as f64 * UNBUILT_PER_TRIANGLE;
     let pressure = boxing || remaining <= 0.;
-    gpu.budget_optional_surfaces(if pressure { 0 } else { remaining as u64 }, pressure)
+    let peeled = pressure && gpu.drop_peel();
+    gpu.budget_optional_surfaces(if pressure { 0 } else { remaining as u64 }, pressure) || peeled
 }
 
 /// One Depth32Float shadow layer, with no mip levels or MSAA.
@@ -1686,6 +1687,7 @@ impl Operandi {
         }
         self.gpu_memory.wire_pending = limited_wire || self.resident_cache.budget_limits_wire();
         let held = gpu.held_bytes();
+        let peel = gpu.peel_bytes();
         self.gpu_memory.own = Some(held);
         // Geometry kept for items no view shows (gpu_scene.rs `park`) is
         // the first to go: near the budget the views let it go with their
@@ -1764,10 +1766,11 @@ impl Operandi {
             // The driver also sees staging and non-mesh allocations. Report the
             // viewport's own counters alongside it to distinguish rebuilds.
             crate::log_ring::log_line!(
-                "{line} (mesh lists {} MiB held, shadows {} MiB, other {:.1} GB, {} MiB uploaded total, final render may use card {})",
+                "{line} (mesh lists {} MiB held, shadows {} MiB, depth peeling {} MiB, other {:.1} GB, {} MiB uploaded total, final render may use card {})",
                 held >> 20,
                 shadow_bytes >> 20,
-                sample.used.saturating_sub(held + shadow_bytes) as f64 / (1_u64 << 30) as f64,
+                peel >> 20,
+                sample.used.saturating_sub(held + shadow_bytes + peel) as f64 / (1_u64 << 30) as f64,
                 gpu.uploaded_bytes() >> 20,
                 self.render.may_be_using_card()
             );

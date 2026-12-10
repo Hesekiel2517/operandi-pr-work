@@ -36,6 +36,35 @@ choices!(CurvatureMode, Fast => "Fast", Geometric => "Screen-Space Geometric",
 pub(crate) const DEFAULT_CURVATURE_INTENSITY: u8 = 50;
 pub(crate) const MAX_CURVATURE_INTENSITY: u8 = 100;
 
+choices!(TransparencyMode, Off => "Off", Fast => "Fast", Correct => "Correct");
+choices!(PeelDepth, Shallow => "Shallow", Full => "Full");
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub(crate) struct Transparency {
+    pub mode: TransparencyMode,
+    pub depth: PeelDepth,
+    pub layers: u16,
+    pub cull: bool,
+}
+
+impl Transparency {
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+impl Default for Transparency {
+    fn default() -> Self {
+        Self {
+            mode: TransparencyMode::Fast,
+            depth: PeelDepth::Full,
+            layers: 4,
+            cull: false,
+        }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Preset {
     Quality,
@@ -161,6 +190,8 @@ impl Default for Occlusion {
 pub(crate) struct Options {
     #[serde(skip_serializing_if = "Occlusion::is_default")]
     pub occlusion: Occlusion,
+    #[serde(skip_serializing_if = "Transparency::is_default")]
+    pub transparency: Transparency,
     pub normal_maps: bool,
     pub bump_maps: bool,
     pub textures: bool,
@@ -206,6 +237,7 @@ impl Default for Options {
     fn default() -> Self {
         Self {
             occlusion: Occlusion::default(),
+            transparency: Transparency::default(),
             normal_maps: true,
             bump_maps: true,
             textures: true,

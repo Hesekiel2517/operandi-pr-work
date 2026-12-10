@@ -7,6 +7,7 @@ use crate::view_display::Style;
 use crate::*;
 
 mod lighting;
+mod transparency;
 
 const OPTIONS: &[(&str, &str)] = &[
     ("advancedNormalMaps", "false"),
@@ -54,6 +55,7 @@ fn advanced_options_roundtrip_the_layout_and_keep_older_views() {
         shadow_cascades: ShadowCascades::X3,
         area_light_samples: 8,
         shadow_filter: false,
+        transparency: Default::default(),
         rough_reflections: true,
         screen_reflections: ScreenReflections::Blurry,
         dither: Dither::Off,

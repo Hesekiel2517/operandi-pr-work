@@ -138,7 +138,8 @@ impl Operandi {
             Some(peak) if !self.gpu_memory.frozen => {
                 if let Some(mut sample) = self.gpu_memory.last {
                     // Driver counters can lag the last viewport upload.
-                    sample.used = sample.used.max(self.gpu_memory.own.unwrap_or(0));
+                    let peel = self.viewport_gpu.as_ref().map_or(0, |gpu| gpu.peel_bytes());
+                    sample.used = sample.used.max(self.gpu_memory.own.unwrap_or(0) + peel);
                     let needed = render_shortfall(peak, sample, starting);
                     let released = if needed > 0 {
                         self.pause_render_views(sample, needed)
@@ -171,10 +172,11 @@ impl Operandi {
         let edited: BTreeSet<_> = self.edited_for_memory().into_iter().collect();
         if let Some(gpu) = self.viewport_gpu.as_mut() {
             // Optional viewport shading yields before shared mesh lists.
-            let optional = gpu.screen_effect_bytes() + gpu.screen_reflection_bytes() + gpu.shadow_bytes();
+            let optional = gpu.screen_effect_bytes() + gpu.screen_reflection_bytes() + gpu.shadow_bytes() + gpu.peel_bytes();
             let needed = needed.saturating_sub(optional);
             gpu.budget_optional_surfaces(0, true);
             gpu.budget_shadows(0);
+            gpu.drop_peel();
             let watch = &mut self.gpu_memory;
             let donors = gpu.render_donors(|id| (edited.contains(&id), watch.visibility.class(id)));
             // Save prices before shared allocations start losing their owners.
