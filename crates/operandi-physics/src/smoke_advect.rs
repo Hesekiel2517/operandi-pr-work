@@ -254,6 +254,7 @@ impl Ambient {
     }
 
     /// The sides as bits (bit `s` for side `s`), for the graphics card.
+    #[cfg(feature = "gpu")]
     pub fn bits(&self) -> u32 {
         (0..6).filter(|&s| self.open[s]).map(|s| 1 << s).sum()
     }
