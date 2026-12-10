@@ -164,7 +164,7 @@ fn kit_meshop_bulk_reopen_offline_and_freeze_replay() {
     let op = add(&mut e, id, "savedLift");
     e.dispatch(Command::MeshOpSet {
         op,
-        values: [("height".into(), json!(3.0))].into(),
+        values: [("height".into(), json!(3.0))].into_iter().collect(),
     })
     .unwrap();
     let raised = evaluated(&e, id, Purpose::Final);
@@ -194,7 +194,7 @@ fn kit_meshop_bulk_reopen_offline_and_freeze_replay() {
     reopened
         .dispatch(Command::MeshOpSet {
             op,
-            values: [("height".into(), json!(4.0))].into(),
+            values: [("height".into(), json!(4.0))].into_iter().collect(),
         })
         .unwrap();
     assert_eq!(evaluated(&reopened, id, Purpose::Final).vertices[2].y, 5.0);
@@ -234,7 +234,7 @@ fn kit_meshop_bulk_invalid_reply_passes_the_input_through() {
     ] {
         e.dispatch(Command::MeshOpSet {
             op,
-            values: [("height".into(), json!(height))].into(),
+            values: [("height".into(), json!(height))].into_iter().collect(),
         })
         .unwrap();
         let result = e
@@ -374,7 +374,7 @@ fn kit_meshop_bulk_cache_tracks_linked_mesh_and_declared_time() {
     let op = add(&mut e, id, "linkedLift");
     e.dispatch(Command::MeshOpSet {
         op,
-        values: [("source".into(), json!(source))].into(),
+        values: [("source".into(), json!(source))].into_iter().collect(),
     })
     .unwrap();
 
