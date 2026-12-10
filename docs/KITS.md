@@ -368,8 +368,10 @@ kit asks for the records again only when that changes. The Octane Live Bridge ki
 `operandi.view_camera()`, answers the active 3D view's eye in the same
 shape as the snapshot's camera (world rows, horizontal field of view,
 projection, `ortho_width`), with the view's `aspect`, `size` in points,
-`view` name and `through` (true in Camera view, which looks through the
-render camera). Only the app answers it, since it needs the window. The
+`view` name and `through` (true in Camera view, which looks through a
+camera item; `camera` is that item's id). Navigating in Camera view
+moves the camera item only when the gesture ends, so a bridge takes the
+view's eye for that camera meanwhile. Only the app answers it, since it needs the window. The
 Octane bridge renders through it by default, at the render's width and
 the view's aspect, so Octane follows while you navigate. Code:
 `operandi-app/src/commands/view_camera.rs`.

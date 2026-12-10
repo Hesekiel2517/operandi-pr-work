@@ -2679,6 +2679,12 @@ mod tests {
             a.sync_camera_view(r);
         }
         assert_eq!(camera_item(&a), before);
+        // operandi.view.camera names the camera the view looks through, so
+        // a bridge follows the navigation before the item moves.
+        let answer: serde_json::Value =
+            serde_json::from_str(&a.app_query("operandi.view.camera").unwrap()).unwrap();
+        assert_eq!(answer["through"], true);
+        assert_eq!(answer["camera"], before.id);
         let (eye, _, _, forward) = a.camera.basis();
         // Release: one undo step moves the camera item to the view.
         a.pointer_held = false;
