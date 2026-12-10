@@ -1034,7 +1034,7 @@ mod tests {
         assert!(motion);
         assert_eq!(
             [small.preview.width, small.preview.height],
-            PIXELS.map(|n| n.div_ceil(32))
+            PIXELS.map(|n| n.div_ceil(3))
         );
         assert_eq!(small.preview.samples, 1);
         assert!(!small.preview.denoise);
