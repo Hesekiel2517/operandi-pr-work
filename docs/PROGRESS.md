@@ -1,5 +1,7 @@
 # Milestone progress ledger
 
+- **Kit API 4 channel drivers (lane H).** Enabled Python workers supply typed channel batches before rig and Mesh Stack evaluation. Add or reorder the saved stack by command and wire named ports in the Schematic. Missing or invalid batches retain preceding values. Guide and two-driver walkthrough: kits/api4-contract.md.
+
 - **Advanced viewport lighting and shadows (§§1–3).** Basic and Full combine scene lights, sample finite area and cylinder emitters, and offer directional cascades. Shadow maps yield graphics memory before mesh stand-ins. Local shadow softness and unverified light variants remain open.
 - **Advanced viewport screen-space reflections (§5).** Optional sharp or roughness-aware opaque scene reflections in Basic and Full. Misses keep the usual reflections, and the scratch buffer yields to mesh residency. Guide: interface/viewport-shading.md.
 - **Advanced viewport transparency (§5).** Full materials offer Off, Fast, and Correct depth peeling, with optional back-face culling. Correct gives way to Fast under card pressure. Full and four Shallow layers are provisional defaults. Guide: interface/viewport-transparency.md.

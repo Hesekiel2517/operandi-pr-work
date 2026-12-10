@@ -305,18 +305,13 @@ fn installed_driver_pose_feeds_display_picking_and_final_without_editing_authore
         .eval
         .set_driver_host(document, Some(callback.clone()));
     let stack = |editor: &mut Editor, id: ItemId, kind, inputs: Json, outputs| {
-        command_exec::run(
-            editor,
-            "operandi.kit.driverStack",
-            json!({
-                "item": id,
-                "stack": [{ "kind": kind, "version": 1, "settings": {}, "inputs": inputs,
-                    "outputs": outputs }]
-            })
-            .as_object()
-            .unwrap(),
-        )
-        .unwrap()
+        let stack = json!([{ "kind": kind, "version": 1, "settings": {}, "inputs": inputs,
+            "outputs": outputs }]);
+        let command = format!("operandi.kit.driverStack item:{} stack:{{{stack}}}", id.0);
+        assert_eq!(
+            operandi_core::command_line::run_line(editor, &command),
+            Some(Ok(None))
+        );
     };
     let output = |channel| json!({"channel": channel, "mix": {"mode": "override"}});
     stack(
