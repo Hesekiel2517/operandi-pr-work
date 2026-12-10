@@ -1,7 +1,9 @@
 //! API 4 manifest preflight for the future worker activation path.
 //! The installed-kit loader continues to use the API 1–3 manifest.
 use crate::Result;
+use crate::kits::kit_manifest::check_meshop_decls;
 use crate::kits::kit_manifest::{KitInfo, MANIFEST_FILE, refuse_newer};
+use crate::kits::kit_meshop_bulk::WorkerMeshOp;
 use operandi_kit_api::MANIFEST_API;
 use operandi_kit_api::capability::{Catalog, Requirements};
 use serde::Deserialize;
@@ -10,6 +12,7 @@ use toml::Value;
 #[derive(Debug)]
 pub struct KitContract {
     pub kit: KitInfo,
+    pub meshops: Vec<WorkerMeshOp>,
     requirements: Requirements,
 }
 
@@ -17,6 +20,8 @@ pub struct KitContract {
 #[serde(deny_unknown_fields)]
 struct RawContract {
     kit: toml::Table,
+    #[serde(default, rename = "meshop")]
+    meshops: Vec<toml::Table>,
 }
 
 fn capability_list(kit: &mut toml::Table, name: &str) -> Result<Vec<String>> {
@@ -41,7 +46,7 @@ impl KitContract {
         if let Some(kit) = value.get("kit") {
             refuse_newer(kit, MANIFEST_API)?;
         }
-        let RawContract { mut kit } = value.try_into().map_err(decode_error)?;
+        let RawContract { mut kit, meshops } = value.try_into().map_err(decode_error)?;
         let required = capability_list(&mut kit, "required_capabilities")?;
         let optional = capability_list(&mut kit, "optional_capabilities")?;
         let kit: KitInfo = Value::Table(kit).try_into().map_err(decode_error)?;
@@ -52,7 +57,16 @@ impl KitContract {
         }
         kit.check_metadata()?;
         let requirements = Requirements::parse(&required, &optional)?;
-        Ok(Self { kit, requirements })
+        let meshops = meshops
+            .into_iter()
+            .map(WorkerMeshOp::parse)
+            .collect::<Result<Vec<_>>>()?;
+        check_meshop_decls(meshops.iter().map(|op| &op.decl))?;
+        Ok(Self {
+            kit,
+            meshops,
+            requirements,
+        })
     }
 
     /// Call with the capabilities available to this generation before publishing anything.

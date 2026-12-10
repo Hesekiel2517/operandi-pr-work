@@ -111,6 +111,10 @@ impl WorkerPackage {
             .map(|wheel| (wheel.name.as_str(), wheel.platform.as_deref()))
     }
 
+    pub fn contract(&self) -> &KitContract {
+        &self.contract
+    }
+
     pub fn negotiate(&self, offered: &Catalog) -> Result<Catalog> {
         self.contract.negotiate(offered)
     }

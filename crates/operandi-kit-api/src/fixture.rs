@@ -46,6 +46,10 @@ pub struct Request {
 pub enum Target {
     Echo,
     Observe,
+    Evaluate {
+        callback: String,
+        kind: EvaluationKind,
+    },
     Tool {
         session: ToolSession,
         view: ViewInstance,
@@ -55,6 +59,13 @@ pub enum Target {
         view: ViewInstance,
         widget: WidgetId,
     },
+}
+
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EvaluationKind {
+    MeshPositions,
+    ChannelDriver,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -68,6 +79,10 @@ pub struct Response {
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Reply {
     Observed,
+    Evaluated {
+        basis: SnapshotBasis,
+        values: Vec<Value>,
+    },
     Echo {
         value: Request,
     },

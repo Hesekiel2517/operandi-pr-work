@@ -274,6 +274,10 @@ pub trait OpDef: Send + Sync {
             .binary_search(&self.id())
             .is_ok()
     }
+    /// Whether the op consumes the sampled weights in its own evaluator.
+    fn applies_falloff_weights(&self) -> bool {
+        false
+    }
     /// What its Selection input picks (#19).
     fn selection_element(&self) -> SelElement {
         SelElement::Polygon
@@ -511,6 +515,9 @@ impl OpDef for WithElement {
     fn takes_falloffs(&self) -> bool {
         self.inner.takes_falloffs()
     }
+    fn applies_falloff_weights(&self) -> bool {
+        self.inner.applies_falloff_weights()
+    }
     fn selection_element(&self) -> SelElement {
         self.element
     }
@@ -583,7 +590,11 @@ pub fn op_defs() -> Vec<Arc<dyn OpDef>> {
 /// built-ins (`mykit.cable.item`); every saved value needs a form field so
 /// the Properties panel can show it (KIT-4).
 pub fn register(def: Arc<dyn OpDef>) -> Result<()> {
-    let id = def.id().to_string();
+    register_batch(std::slice::from_ref(&def))
+}
+
+fn check_registration(def: &dyn OpDef) -> Result<()> {
+    let id = def.id();
     if !id.contains('.') || id.starts_with('.') || id.ends_with('.') || id.contains(' ') {
         return Err(format!(
             "A mesh operation type needs a dotted id like “kit.name.item”, not “{id}”"
@@ -600,10 +611,27 @@ pub fn register(def: Arc<dyn OpDef>) -> Result<()> {
     }
     def.read(def.version(), &defaults)
         .map_err(|e| format!("{id}: its own defaults don't read back: {e}"))?;
-    let mut t = TABLE.write().unwrap_or_else(|e| e.into_inner());
-    if t.iter().any(|d| d.id() == id) {
-        return Err(format!("The mesh operation type “{id}” already exists"));
-    }
-    t.push(def);
     Ok(())
+}
+
+/// Publish the whole contribution list or leave the registry as it was.
+pub(crate) fn register_batch(defs: &[Arc<dyn OpDef>]) -> Result<()> {
+    for def in defs {
+        check_registration(def.as_ref())?;
+    }
+    let mut table = TABLE.write().unwrap_or_else(|e| e.into_inner());
+    let mut ids: std::collections::BTreeSet<_> = table.iter().map(|def| def.id()).collect();
+    for def in defs {
+        let id = def.id();
+        if !ids.insert(id) {
+            return Err(format!("The mesh operation type “{id}” already exists"));
+        }
+    }
+    table.extend(defs.iter().cloned());
+    Ok(())
+}
+
+pub(crate) fn unregister_batch(defs: &[Arc<dyn OpDef>]) {
+    let mut table = TABLE.write().unwrap_or_else(|e| e.into_inner());
+    table.retain(|entry| !defs.iter().any(|def| Arc::ptr_eq(entry, def)));
 }
