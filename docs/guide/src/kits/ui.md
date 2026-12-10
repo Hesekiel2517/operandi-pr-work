@@ -57,6 +57,11 @@ icon = "duplicate-item"     # optional: a built-in icon, by its icon-grid name
 - A panel is a window of its own (a palette), listed under **Layout >
   Windows/Palettes** as `kit.<kit id>.<panel id>` while its kit is on. It
   can't be docked into a layout yet.
+- `operandi.panel.popover panel:kit.<kit id>.<panel id>` opens the panel
+  as a popover near the pointer instead. It closes when the pointer
+  leaves it. Click the circle in its title strip to pin it. A pinned
+  popover stays open when you open another one, so several can float
+  side by side. Run the line again to close it.
 - A button runs its line, adding `key:value` for each panel value whose key
   is an argument of that command (a kit command's `[[command.arg]]`s, or an
   Operandi command's own arguments) and isn't on the line already.
@@ -107,6 +112,27 @@ show the whole picture again.
 Kit authors can set `settings_below = true` on a `[[view]]` to move its
 choices and the **Fit**, **100%**, **To Render Window**, and **Region** controls
 below the picture. The kit's buttons stay above it.
+
+## Stack views
+
+Some kits show a stack of layers, such as a renderer's compositor. Open
+the content arrow in a view area and choose the kit's stack view.
+
+- Click a tab to switch groups. Click a layer to select it, or click its
+  triangle to show or hide its children.
+- Drag a layer above or below another layer to reorder it. Some kits also
+  let you drag entries such as render passes from another view into the
+  stack. The drop line shows where the entry will go.
+- Drag a number to change it, or click it and type a value.
+- Right-click a layer to open its settings and commands. Click a
+  setting's stopwatch to key the value at the current time. Click it
+  again to remove its keys.
+- Right-click the space under the rows or use the menus beside the tabs
+  to add layers.
+
+If the view has a timeline, click or drag the ruler to set the time.
+Drag either end of a layer's bar to trim it, or drag the middle to move
+it. Drag a diamond to move that key.
 
 ## Loom widget proof
 

@@ -313,7 +313,9 @@ impl Operandi {
                 theme::disabled_text(),
             );
         }
-        if area.is_positive() {
+        if area.is_positive() && view.decl.stack.is_some() {
+            self.kit_stack(ui, key, view, area, &mut run);
+        } else if area.is_positive() {
             let (texture, problem) = match &image_path {
                 Some(path) => crate::kit_ui::picture(ui.ctx(), path),
                 None => (
@@ -389,12 +391,24 @@ impl Operandi {
             let (items, current) = choice_items(c, info_doc.as_ref());
             if c.tabs {
                 for (label, value) in &items {
-                    if child
+                    let r = child
                         .selectable_label(Some(value) == current.as_ref(), label)
-                        .on_hover_text(&c.label)
-                        .clicked()
-                    {
+                        .on_hover_text(format!("{} (drag it into a stack)", c.label));
+                    // The entry can be dragged into a stack view of the
+                    // same kit (a pass into the compositor).
+                    // the same widget senses the drag, so a click still
+                    // chooses the entry (Leo, 2026-12-10)
+                    let drag = r.interact(egui::Sense::drag());
+                    drag.dnd_set_drag_payload(super::kit_stack::KitDrag {
+                        kit: view.kit.clone(),
+                        value: value.clone(),
+                        label: label.clone(),
+                    });
+                    if drag.clicked() {
                         run.push(format!("{} value:{{{value}}}", c.command.trim()));
+                    }
+                    if drag.dragged() {
+                        super::kit_stack::drag_ghost(child.ctx(), label);
                     }
                 }
                 child.add_space(child.spacing().item_spacing.x);
@@ -418,6 +432,10 @@ impl Operandi {
                 })
                 .response
                 .on_hover_text(&c.label);
+        }
+        if view.decl.stack.is_some() {
+            // a stack has no picture to fit, zoom, keep or cut a region of
+            return;
         }
         child.add_space(child.spacing().item_spacing.x);
         if child

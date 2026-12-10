@@ -219,8 +219,15 @@ pub struct ViewDecl {
     pub id: String,
     /// The tab's title and the content arrow's entry (`Octane Render`).
     pub label: String,
-    /// The picture, as a `[[panel.image]]` path.
+    /// The picture, as a `[[panel.image]]` path. A view with a `stack`
+    /// may leave it out.
+    #[serde(default)]
     pub image: String,
+    /// A JSON file of rows and columns the view draws as a layer stack
+    /// with tabs and a timeline track per row, like a compositor's
+    /// (docs/KITS.md, "Stack views"), in place of the picture.
+    #[serde(default)]
+    pub stack: Option<String>,
     /// A JSON file whose values the view shows in a line under the
     /// picture, in the same folders.
     #[serde(default)]
@@ -1245,8 +1252,14 @@ impl KitManifest {
                 return Err(format!("View {} needs a label", v.id));
             }
             let owner = format!("View {}", v.id);
-            for (what, path) in
-                std::iter::once(("image", &v.image)).chain(v.info.iter().map(|i| ("info", i)))
+            if v.image.is_empty() && v.stack.is_none() {
+                return Err(format!("{owner} needs an image or a stack"));
+            }
+            let image = (!v.image.is_empty()).then_some(("image", &v.image));
+            for (what, path) in image
+                .into_iter()
+                .chain(v.stack.iter().map(|p| ("stack", p)))
+                .chain(v.info.iter().map(|i| ("info", i)))
             {
                 if !self.in_declared_folder(path) {
                     return Err(format!(

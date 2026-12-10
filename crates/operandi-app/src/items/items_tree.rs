@@ -979,7 +979,7 @@ impl Operandi {
         }
         // The docked list's rows, or an Items popover's (panel_popover.rs).
         let popover = self
-            .panel_popover_open(crate::panel_popover::PopPanel::Kind(
+            .panel_popover_open(&crate::panel_popover::PopPanel::Kind(
                 crate::panel_registry::PanelKind::Items,
             ))
             .then_some(&self.items_tree_copy.rects);

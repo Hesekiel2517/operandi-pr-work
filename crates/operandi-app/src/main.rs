@@ -453,6 +453,8 @@ type EdgeCache = std::collections::HashMap<
 struct PanelPopovers {
     /// The Panels pie's panel popover (panel_popover.rs).
     active: Option<panel_popover::PanelPopover>,
+    /// Pinned popovers placed beside the active one.
+    pinned: Vec<panel_popover::PanelPopover>,
     /// Mesh Constraint's popover (background_ui.rs).
     mesh_constraint: Option<Pos2>,
     mesh_constraint_pinned: bool,
