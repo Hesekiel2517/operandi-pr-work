@@ -6,6 +6,7 @@ license = "GPL-3.0-or-later"
 
 [dependencies]
 operandi-core = { path = "../operandi-core" }
+operandi-kit-api = { path = "../operandi-kit-api" }
 # Big meshes' GPU vertices are built and packed on every core; MIT OR
 # Apache-2.0, already in the tree (docs/DEPENDENCIES.md).
 rayon = "1.12"
