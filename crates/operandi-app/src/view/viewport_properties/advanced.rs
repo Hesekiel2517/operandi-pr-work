@@ -186,6 +186,8 @@ pub(super) fn values(v: &mut Values, drawing: &view_display::Drawing) {
     }
 }
 
+pub(super) const SECTION_NAME: &str = "Advanced";
+
 pub(super) fn extend_tabs(tabs: &mut [panel::Tab], show: bool) {
     let sections = &mut tabs[Tab::Advanced.index()].sections;
     if !show {
@@ -195,7 +197,7 @@ pub(super) fn extend_tabs(tabs: &mut [panel::Tab], show: bool) {
     // UIC-105/113/115/117/125. The section applies to Advanced views;
     // its dependent controls stay in place when disabled.
     let section = &mut sections[0];
-    section.name = Some("Advanced".into());
+    section.name = Some(SECTION_NAME.into());
     let rows = &mut section.rows;
     if let Some(shadows) = rows.iter_mut().find(|r| r.key == key::SHADOWS) {
         *shadows = Row::check(key::SHADOWS, "Show Shadows", true)

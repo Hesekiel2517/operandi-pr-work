@@ -4,8 +4,9 @@
 Advanced shading shows materials and lighting as you work in a 3D view.
 
 1. Choose **Advanced** from the view header's **Display** menu.
-2. Press **O** over the view to open **Viewport Properties**.
-3. Open the **Advanced Options** tab and look under **Advanced**.
+2. In the same **Display** menu, choose **Advanced Viewport Settings**.
+   This opens **Viewport Properties** directly to the **Advanced** section.
+   You can also press **O** over the view and choose **Advanced Options**.
 
 You can also choose **Advanced** for **Inactive Meshes** to give unselected
 meshes the same shading. Each viewport keeps its choices in its layout.
