@@ -265,7 +265,8 @@ t.stop()
 `post` runs `fn()` when no script runs, as its own undo step with that
 label, so the person's own steps in between stay theirs. `every` posts
 `fn` every so many seconds (at least 0.05), skipping a tick while the last
-one still waits. Inside the kit's own functions `kit=` can be left out.
+one still waits. A tick that waits 5 s (or ten intervals, if longer) is handed
+over again, so a job the app never ran doesn't stop the timer. Inside the kit's own functions `kit=` can be left out.
 What its threads print goes to the Script Console.
 
 **Item tags.** Kits find their items by tags, which save with the scene

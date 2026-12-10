@@ -220,6 +220,7 @@ import collections as _collections
 import importlib as _importlib
 import sys as _sys
 import threading as _threading
+import time as _time
 
 _kit_lock = _threading.Lock()
 _kit_posted = {}     # kit id -> deque of functions waiting for their job
@@ -260,22 +261,44 @@ def post(fn, label="Kit", kit=None):
 class _Timer:
     """every(): calls fn every `seconds` on Operandi's turn until stop()."""
 
+    # A tick that waits this long (or 10 intervals, if longer) was lost:
+    # its job never ran, and the timer would wait for it forever (Leo,
+    # 2026-12-10: Octane stopped following until he reconnected). It is
+    # handed over again. A tick that was only slow runs once all the same.
+    LOST_AFTER = 5.0
+
     def __init__(self, kit, seconds, fn, label):
         self.kit, self.seconds, self.fn, self.label = kit, seconds, fn, label
         self._stop = _threading.Event()
-        self._waiting = False
+        self._waiting_since = None   # when the waiting tick was posted
         self._thread = _threading.Thread(
             target=self._loop, name="operandi-kit-timer", daemon=True)
 
     def _loop(self):
         while not self._stop.wait(self.seconds):
-            if self._waiting:
-                continue  # the last tick hasn't run yet: skip, don't pile up
-            self._waiting = True
+            try:
+                self._post_due(_time.monotonic())
+            except Exception:
+                pass  # one failed post mustn't end the timer
+
+    def _post_due(self, now):
+        since = self._waiting_since
+        if since is None:
+            self._waiting_since = now
             post(self._tick, self.label, kit=self.kit)
+        elif now - since >= max(self.LOST_AFTER, 10 * self.seconds):
+            # Again: its function if that went, and a job (one too many
+            # runs nothing; a lost one left the function waiting).
+            self._waiting_since = now
+            with _kit_lock:
+                queue = _kit_posted.setdefault(self.kit, _collections.deque())
+                if self._tick not in queue:
+                    queue.append(self._tick)
+            _operandi.kit_post(self.kit, self.label)
+        # else: the last tick hasn't run yet: skip, don't pile up
 
     def _tick(self):
-        self._waiting = False
+        self._waiting_since = None
         if not self._stop.is_set():
             self.fn()
 

@@ -376,6 +376,38 @@ def later():
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Leo (2026-12-10): a timer's job that never ran stopped the timer for
+/// good. A tick waiting past `LOST_AFTER` is handed over again.
+#[test]
+fn a_kit_timer_outlives_a_lost_job() {
+    let _kits = KITS.lock().unwrap_or_else(|p| p.into_inner());
+    let mut e = Editor::default();
+    ok(
+        &mut e,
+        "import builtins, operandi
+builtins.lost_ticks = []
+operandi._Timer.LOST_AFTER = 0.2
+builtins.lost_timer = operandi.every(0.05, lambda: builtins.lost_ticks.append(1), 'Lost', kit='lost_kit')",
+    );
+    // The first job goes missing, as if the app never ran it.
+    std::thread::sleep(std::time::Duration::from_millis(150));
+    while kit_jobs::next().is_some() {}
+    // 10 intervals later (0.5 s) it is posted again.
+    std::thread::sleep(std::time::Duration::from_millis(900));
+    let outs = run_kit_jobs(&mut e);
+    assert!(outs.iter().all(|o| o.ok), "{outs:?}");
+    let out = ok(
+        &mut e,
+        "import builtins, operandi
+builtins.lost_timer.stop()
+operandi._Timer.LOST_AFTER = 5.0
+print(len(builtins.lost_ticks) > 0)",
+    );
+    assert_eq!(out, "True\n");
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    while kit_jobs::next().is_some() {}
+}
+
 /// Kit tests share the one job queue.
 static KITS: Mutex<()> = Mutex::new(());
 
