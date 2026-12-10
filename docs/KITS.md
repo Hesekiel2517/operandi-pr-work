@@ -478,7 +478,9 @@ changes (once the pointer is let go), so the panel applies itself.
   row; one with an `icon` shows only the icon (its label is the tooltip),
   `on = "dotted.key"` draws it pressed while that key of `info` is true,
   and `pick = true` makes it a picking tool: while it is pressed a click
-  on the picture runs its line with `x y` (0..1). A `[[view.choice]]` is
+  on the picture runs its line with `x y` (0..1), and `with:shift`,
+  `with:command` or `with:shift+command` when those keys are held (a
+  command that reads them lists `with` in its args); Esc lets it go. A `[[view.choice]]` is
   a drop-down in the same row: `items` (`[label, value]`) or `file`, a
   JSON file the kit writes into its folders (`{"items": [{"label",
   "value"}], "current": value}`, or a list of `[label, value]` pairs);
@@ -515,7 +517,7 @@ changes (once the pointer is let go), so the panel applies itself.
   value:true|false`); a setting runs `action:set key value`. An entry of
   a choice row in `tabs` style (a renderer's pass row) can be dragged onto
   a stack of the same kit: it runs `action:drop value` with the row it
-  landed next to (`id`, `place above|below`), or none on the empty space; `no_drop` (`{value: reason}`) names values the stack refuses, and the reason shows while one is over it. U over the stack runs `action:reveal` (show or hide the values with keys).
+  landed next to (`id`, `place above|below`), or none on the empty space; `no_drop` (`{value: reason}`) names values the stack refuses, and the reason shows while one is over it. U over the stack runs `action:reveal` (show or hide the values with keys). A number being dragged runs `action:preview key value` about ten times a second (show it, keep nothing) and `action:set` once on release, so a drag is one undo step. A choice column with `whip = true` gets an "@" pick whip: dragging it onto another top-level row runs `action:whip id key to:{row}`.
 
     ```toml
     [[view]]

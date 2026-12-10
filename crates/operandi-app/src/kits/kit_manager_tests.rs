@@ -537,8 +537,17 @@ fn kit_view_tool_row_reads_states_and_choices() {
     assert_eq!(items[1], ("Z-Depth".to_string(), "Z-Depth".to_string()));
     assert_eq!(current, None);
     assert_eq!(
-        pick_line("kit.pick ", egui::pos2(0.25, 0.5)),
+        pick_line("kit.pick ", egui::pos2(0.25, 0.5), egui::Modifiers::NONE),
         "kit.pick x:0.2500 y:0.5000"
+    );
+    let both = egui::Modifiers {
+        shift: true,
+        command: true,
+        ..Default::default()
+    };
+    assert_eq!(
+        pick_line("kit.pick", egui::pos2(0.25, 0.5), both),
+        "kit.pick x:0.2500 y:0.5000 with:shift+command"
     );
 }
 

@@ -193,9 +193,19 @@ pub(crate) fn choice_items(
     )
 }
 
-/// The line a pick button runs at `f` (fractions of the picture).
-pub(crate) fn pick_line(command: &str, f: egui::Pos2) -> String {
-    format!("{} x:{:.4} y:{:.4}", command.trim(), f.x, f.y)
+/// The line a pick button runs at `f` (fractions of the picture); with
+/// Shift or Cmd (Ctrl) held, `with:shift`, `with:command` or
+/// `with:shift+command`, as After Effects adds and removes with them.
+pub(crate) fn pick_line(command: &str, f: egui::Pos2, mods: egui::Modifiers) -> String {
+    let held: Vec<&str> = [(mods.shift, "shift"), (mods.command, "command")]
+        .into_iter()
+        .filter_map(|(on, name)| on.then_some(name))
+        .collect();
+    let mut line = format!("{} x:{:.4} y:{:.4}", command.trim(), f.x, f.y);
+    if !held.is_empty() {
+        line.push_str(&format!(" with:{}", held.join("+")));
+    }
+    line
 }
 
 /// The line the region command runs for `r` (fractions of the picture
@@ -564,14 +574,21 @@ fn interact_with_picture(
         )
     };
     let region_drag = state.region_mode && view.decl.region.is_some();
-    // A pick button held down: a click on the picture runs it there.
+    // A pick button held down: a click on the picture runs it there; Esc
+    // lets it go.
+    if state.pick.is_some() && response.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
+        if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+            state.pick = None;
+        }
+    }
     if let Some(b) = state.pick.and_then(|i| view.decl.buttons.get(i))
         && response.clicked()
         && let Some(p) = response.interact_pointer_pos()
     {
         let f = to_fraction(p);
         if (0.0..=1.0).contains(&f.x) && (0.0..=1.0).contains(&f.y) {
-            run.push(pick_line(&b.command, f));
+            run.push(pick_line(&b.command, f, ui.input(|i| i.modifiers)));
         }
     } else if state.pick.is_none()
         && !region_drag
