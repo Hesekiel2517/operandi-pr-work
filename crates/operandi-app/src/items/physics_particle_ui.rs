@@ -253,10 +253,12 @@ impl Operandi {
 
 /// Smallest and largest on-screen ball radius, points: far grains stay
 /// visible, near ones don't fill the view.
-const MIN_BALL: f32 = 1.5;
+pub(crate) const MIN_BALL: f32 = 1.5;
 const MAX_BALL: f32 = 24.0;
-/// Below this radius a ball is one flat dot; shading wouldn't show.
-const SHADED_FROM: f32 = 2.5;
+/// Below this radius a ball is one flat dot. It was 2.5 points, which
+/// turned particles flat a short way from the camera; at 1.5 (the
+/// smallest ball) they stay lit balls at any distance (Leo, 2026-12-10).
+const SHADED_FROM: f32 = 1.5;
 
 /// A particle drawn as a lit ball: a dark rim, the body shifted toward the
 /// light (up and left, as the viewport's headlight reads) and a small
@@ -284,8 +286,13 @@ impl Ball {
         }
     }
 
+    /// Whether a ball `r` points across is drawn lit, not flat.
+    pub(crate) fn shaded(r: f32) -> bool {
+        r >= SHADED_FROM
+    }
+
     fn draw(&self, painter: &egui::Painter, c: Pos2, r: f32) {
-        if r < SHADED_FROM {
+        if !Self::shaded(r) {
             painter.circle_filled(c, r, self.body);
             return;
         }
