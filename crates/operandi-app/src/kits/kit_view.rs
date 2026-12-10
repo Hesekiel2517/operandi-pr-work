@@ -107,6 +107,19 @@ fn info_doc(view: &KitView) -> Option<Value> {
     serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()
 }
 
+/// The command line a click on the picture runs: the info file's `click`,
+/// when it is one of the kit's own commands (`<kit>.…`), so an info file
+/// can't run anything else.
+pub(crate) fn click_line(view: &KitView, doc: Option<&Value>) -> Option<String> {
+    let line = doc?.get("click")?.as_str()?.trim();
+    let own = line
+        .split_whitespace()
+        .next()?
+        .strip_prefix(view.kit.as_str())?
+        .starts_with('.');
+    own.then(|| line.to_owned())
+}
+
 /// Whether the info file's value at a dotted key is true (true, a number
 /// other than 0, a string other than "" and "false").
 pub(crate) fn info_true(doc: Option<&Value>, key: &str) -> bool {
@@ -146,12 +159,18 @@ pub(crate) fn choice_items(
         let Some(doc) = doc else {
             return (Vec::new(), None);
         };
-        let items = doc
-            .get("items")
-            .and_then(Value::as_array)
+        // `{"items": [{"label", "value"}], "current"}`, or a bare list of
+        // `[label, value]` pairs (no current).
+        let list = doc
+            .as_array()
+            .or_else(|| doc.get("items").and_then(Value::as_array));
+        let items = list
             .map(|a| {
                 a.iter()
                     .filter_map(|e| {
+                        if let Some([l, v]) = e.as_array().map(Vec::as_slice) {
+                            return Some((text(l), text(v)));
+                        }
                         let value = e.get("value")?;
                         let label = e.get("label").map_or_else(|| text(value), text);
                         Some((label, text(value)))
@@ -368,6 +387,19 @@ impl Operandi {
         let info_doc = info_doc(view);
         for (i, c) in view.decl.choices.iter().enumerate() {
             let (items, current) = choice_items(c, info_doc.as_ref());
+            if c.tabs {
+                for (label, value) in &items {
+                    if child
+                        .selectable_label(Some(value) == current.as_ref(), label)
+                        .on_hover_text(&c.label)
+                        .clicked()
+                    {
+                        run.push(format!("{} value:{{{value}}}", c.command.trim()));
+                    }
+                }
+                child.add_space(child.spacing().item_spacing.x);
+                continue;
+            }
             let shown = items
                 .iter()
                 .find(|(_, v)| Some(v) == current.as_ref())
@@ -522,6 +554,20 @@ fn interact_with_picture(
         let f = to_fraction(p);
         if (0.0..=1.0).contains(&f.x) && (0.0..=1.0).contains(&f.y) {
             run.push(pick_line(&b.command, f));
+        }
+    } else if state.pick.is_none()
+        && !region_drag
+        && let Some(line) = click_line(view, info_doc(view).as_ref())
+    {
+        // The picture is a button (`click` in the info file).
+        let on_picture = response
+            .hover_pos()
+            .is_some_and(|p| picture_rect(area, size, state).contains(p));
+        if on_picture {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
+        if response.clicked() && on_picture {
+            run.push(line);
         }
     }
     if response.dragged_by(egui::PointerButton::Middle)

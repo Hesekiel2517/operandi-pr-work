@@ -424,6 +424,11 @@ pub struct ViewChoice {
     /// current value.
     #[serde(default)]
     pub current: Option<String>,
+    /// A row of buttons, one per entry, instead of a drop-down (a
+    /// renderer's passes, as Octane Standalone lists them under its
+    /// picture); the current one is drawn pressed.
+    #[serde(default)]
+    pub tabs: bool,
 }
 
 /// The panel value key the status line answers to.
