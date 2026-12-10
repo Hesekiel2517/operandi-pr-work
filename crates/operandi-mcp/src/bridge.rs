@@ -982,7 +982,7 @@ pub const SHADING_STYLES: [&str; 10] = [
 
 /// Side panels `panel_show` names (the app's panel registry; a test there
 /// keeps the two alike).
-pub const PANEL_NAMES: [&str; 18] = [
+pub const PANEL_NAMES: [&str; 19] = [
     "items",
     "shader_tree",
     "groups",
@@ -1001,6 +1001,7 @@ pub const PANEL_NAMES: [&str; 18] = [
     "schematic",
     "preview",
     "render",
+    "timeline",
 ];
 
 /// Settings `shader_layer_set` and `shader_layer_add` share.
