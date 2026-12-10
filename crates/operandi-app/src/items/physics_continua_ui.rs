@@ -10,7 +10,8 @@ use crate::unavailable::Gate;
 use crate::*;
 use operandi_core::physics_commands::PhysicsCommand;
 use operandi_core::physics_continua::{
-    ContinuumEdit, ContinuumKind, ContinuumSettings, MAX_NARROW_BAND, MAX_SURFACE_TENSION,
+    CONTINUUM_PRESETS, ContinuumEdit, ContinuumKind, ContinuumPreset, ContinuumSettings,
+    MAX_NARROW_BAND, MAX_POISSON_RATIO, MAX_SURFACE_TENSION,
 };
 use operandi_core::physics_continua_commands::ContinuumCommand;
 
@@ -21,9 +22,13 @@ const COLLIDE_OFF: &str = "Switch Collide on first";
 const NOT_SAND: &str = "Only sand and soil pile at an angle";
 const NOT_SOIL: &str = "Only soil holds together";
 const NOT_SOLID: &str = "Liquids have no stiffness";
-const NOT_SLURRY: &str = "Only slurry has a viscosity here";
+const NOT_SLURRY: &str = "Only slurry has these";
 const NOT_LIQUID: &str = "Only Liquid (FLIP) has these";
 const KEEPS_SWIRLS: &str = "Switch Keep Swirls off first";
+const NOT_SNOW: &str = "Only snow has these";
+const NOT_MPM: &str = "Liquid (FLIP) has no material values yet";
+/// The Preset row's text when the values match no preset.
+const CUSTOM: &str = "Custom";
 
 impl Operandi {
     /// The Material Body tab (UIC-100..124 rows).
@@ -43,9 +48,17 @@ impl Operandi {
             )
             .collect();
         let bounds = world_bounds(&self.editor.scene, &item);
+        // The rows show the numbers the solver uses: where the body keeps
+        // "the type's own", that value is filled in (an edit writes it).
+        let old = old.resolved();
         let mut next = old.clone();
+        let mut preset = None;
         crate::form::rows::section(ui, "Material", false, |ui| {
             material_rows(ui, item.id, &mut next, &solvers);
+            preset = preset_row(ui, item.id, &old);
+        });
+        crate::form::rows::section(ui, "Material Values", false, |ui| {
+            material_value_rows(ui, &mut next);
         });
         crate::form::rows::section(ui, "Domain", false, |ui| {
             domain_rows(ui, &mut next, bounds);
@@ -65,7 +78,10 @@ impl Operandi {
             )));
             return;
         }
-        if let Some(edit) = continuum_change(&old, &next) {
+        if let Some(edit) = preset
+            .map(ContinuumEdit::Preset)
+            .or_else(|| continuum_change(&old, &next))
+        {
             self.run(Command::Physics(PhysicsCommand::Continuum(
                 ContinuumCommand::Edit {
                     items: self.editor.scene.picked_items(),
@@ -186,6 +202,138 @@ fn material_rows(
     );
 }
 
+/// Density, Stiffness, Poisson's Ratio, Friction Angle, Cohesion, snow's
+/// Critical Compression, Critical Stretch and Hardening, Bulk Modulus and
+/// Viscosity: the material law's numbers, each greyed where the type's law
+/// doesn't read it (UIC-100..124 rows).
+fn material_value_rows(ui: &mut Ui, next: &mut ContinuumSettings) {
+    let kind = next.kind;
+    let mpm = !kind.is_flip();
+    let solid = kind.is_mpm_solid();
+    ui.gated_ui((!mpm).then_some(NOT_MPM), |ui| {
+        crate::option_row::field_row(ui, "Density", |ui| {
+            ui.add(
+                crate::numeric_tab::DragValue::new(&mut next.density)
+                    .speed(1.0)
+                    .range(0.0..=1.0e5)
+                    .suffix(" kg/m³"),
+            )
+            .on_hover_text("Mass per cubic metre; heavier material hits harder");
+        });
+    });
+    ui.gated_ui((!solid).then_some(NOT_SOLID), |ui| {
+        crate::option_row::field_row(ui, "Stiffness", |ui| {
+            ui.add(
+                crate::numeric_tab::DragValue::new(&mut next.stiffness)
+                    .speed(1000.0)
+                    .range(0.0..=1.0e10)
+                    .suffix(" Pa"),
+            )
+            .on_hover_text(
+                "Young's modulus: how hard it springs back. Stiffer is slower to simulate",
+            );
+        });
+        optional_number(
+            ui,
+            "Poisson's Ratio",
+            &mut next.poisson_ratio,
+            (0.005, (0.0, MAX_POISSON_RATIO), ""),
+            "How much it bulges sideways when squeezed: 0 not at all, near 0.5 keeps its volume",
+        );
+    });
+    let piles = matches!(kind, ContinuumKind::Sand | ContinuumKind::Soil);
+    ui.gated_ui((!piles).then_some(NOT_SAND), |ui| {
+        number(
+            ui,
+            "Friction Angle",
+            &mut next.friction_angle,
+            0.5,
+            (0.0, 89.0),
+            "°",
+        );
+    });
+    ui.gated_ui((kind != ContinuumKind::Soil).then_some(NOT_SOIL), |ui| {
+        number(
+            ui,
+            "Cohesion",
+            &mut next.cohesion,
+            10.0,
+            (0.0, 1.0e8),
+            " Pa",
+        );
+    });
+    ui.gated_ui((kind != ContinuumKind::Snow).then_some(NOT_SNOW), |ui| {
+        snow_rows(ui, next);
+    });
+    let slurry = (kind != ContinuumKind::Slurry).then_some(NOT_SLURRY);
+    ui.gated_ui(slurry, |ui| {
+        optional_number(
+            ui,
+            "Bulk Modulus",
+            &mut next.bulk_modulus,
+            (1000.0, (1.0, 1.0e10), " Pa"),
+            "How hard it resists being squeezed. Higher keeps its volume better and is slower to simulate",
+        );
+        number(
+            ui,
+            "Viscosity",
+            &mut next.viscosity,
+            0.01,
+            (0.0, 1.0e5),
+            " Pa·s",
+        );
+    });
+}
+
+/// Snow's Critical Compression, Critical Stretch and Hardening.
+fn snow_rows(ui: &mut Ui, next: &mut ContinuumSettings) {
+    optional_number(
+        ui,
+        "Critical Compression",
+        &mut next.critical_compression,
+        (0.001, (1.0e-4, 0.9), ""),
+        "How far it can be squeezed (share of its size) before it packs for good",
+    );
+    optional_number(
+        ui,
+        "Critical Stretch",
+        &mut next.critical_stretch,
+        (0.0005, (0.0, 1.0), ""),
+        "How far it can be pulled (share of its size) before it breaks apart",
+    );
+    optional_number(
+        ui,
+        "Hardening",
+        &mut next.hardening,
+        (0.1, (0.0, 100.0), ""),
+        "How much harder snow gets where it was packed",
+    );
+}
+
+/// A number row for a setting that may still be the type's own; the tab
+/// shows resolved settings, so it always holds a number here.
+fn optional_number(
+    ui: &mut Ui,
+    label: &str,
+    value: &mut Option<f64>,
+    (speed, range, unit): (f64, (f64, f64), &str),
+    tip: &str,
+) {
+    let Some(v) = value.as_mut() else {
+        return;
+    };
+    crate::option_row::field_row(ui, label, |ui| {
+        ui.add(
+            crate::numeric_tab::DragValue::new(v)
+                .speed(speed)
+                .range(range.0..=range.1)
+                .max_decimals(4)
+                .suffix(unit),
+        )
+        .on_hover_text(tip);
+    });
+}
+
 /// Automatic, Margin, or the box's corners.
 fn domain_rows(ui: &mut Ui, next: &mut ContinuumSettings, bounds: (DVec3, DVec3)) {
     let mut auto = next.domain_min.is_none();
@@ -224,12 +372,9 @@ fn domain_rows(ui: &mut Ui, next: &mut ContinuumSettings, bounds: (DVec3, DVec3)
     }
 }
 
-/// Collide, Friction, Friction Angle, Cohesion, Stiffness, Density,
-/// Viscosity and the liquid's rows, each greyed where the type doesn't use
-/// it.
+/// Collision settings and the liquid-only controls.
 fn behaviour_rows(ui: &mut Ui, next: &mut ContinuumSettings) {
-    let kind = next.kind;
-    let flip = kind.is_flip();
+    let flip = next.kind.is_flip();
     let mpm = !flip;
     crate::option_row::check(ui, "Collide", &mut next.collide)
         .on_hover_text("Bodies push the material aside (one way: it doesn't push them)");
@@ -237,63 +382,6 @@ fn behaviour_rows(ui: &mut Ui, next: &mut ContinuumSettings) {
         (!next.collide || flip).then_some(if flip { NOT_LIQUID } else { COLLIDE_OFF }),
         |ui| {
             number(ui, "Friction", &mut next.friction, 0.01, (0.0, 10.0), "");
-        },
-    );
-    let piles = matches!(kind, ContinuumKind::Sand | ContinuumKind::Soil);
-    ui.gated_ui((!piles).then_some(NOT_SAND), |ui| {
-        number(
-            ui,
-            "Friction Angle",
-            &mut next.friction_angle,
-            0.5,
-            (0.0, 89.0),
-            "°",
-        );
-    });
-    ui.gated_ui((kind != ContinuumKind::Soil).then_some(NOT_SOIL), |ui| {
-        number(
-            ui,
-            "Cohesion",
-            &mut next.cohesion,
-            10.0,
-            (0.0, 1.0e8),
-            " Pa",
-        );
-    });
-    let solid = mpm && kind != ContinuumKind::Slurry;
-    ui.gated_ui((!solid).then_some(NOT_SOLID), |ui| {
-        crate::option_row::field_row(ui, "Stiffness", |ui| {
-            ui.add(
-                crate::numeric_tab::DragValue::new(&mut next.stiffness)
-                    .speed(1000.0)
-                    .range(0.0..=1.0e10)
-                    .suffix(" Pa"),
-            )
-            .on_hover_text("Young's modulus; 0 is the material's own");
-        });
-    });
-    ui.gated_ui(flip.then_some(NOT_LIQUID), |ui| {
-        crate::option_row::field_row(ui, "Density", |ui| {
-            ui.add(
-                crate::numeric_tab::DragValue::new(&mut next.density)
-                    .speed(1.0)
-                    .range(0.0..=1.0e5)
-                    .suffix(" kg/m³"),
-            )
-            .on_hover_text("0 is the material's own");
-        });
-    });
-    ui.gated_ui(
-        (kind != ContinuumKind::Slurry).then_some(NOT_SLURRY),
-        |ui| {
-            number(
-                ui,
-                "Viscosity",
-                &mut next.viscosity,
-                0.01,
-                (0.0, 1.0e5),
-                " Pa·s",
-            );
         },
     );
     ui.gated_ui(mpm.then_some(NOT_LIQUID), |ui| liquid_rows(ui, next));
@@ -362,8 +450,48 @@ fn narrow_band(old: u32, dragged: f64) -> u32 {
     }
 }
 
+/// The Preset dropdown: the preset whose values the body has, or Custom.
+/// Returns the preset picked this frame.
+fn preset_row(ui: &mut Ui, id: u64, shown: &ContinuumSettings) -> Option<&'static ContinuumPreset> {
+    let matches = |p: &ContinuumPreset| {
+        let mut with = shown.clone();
+        p.apply(&mut with);
+        with.resolved() == *shown
+    };
+    let current = CONTINUUM_PRESETS
+        .iter()
+        .find(|p| matches(p))
+        .map_or(CUSTOM, |p| p.label);
+    let row = crate::option_row::dropdown(
+        ui,
+        &format!("continuum-preset-{id}"),
+        "Preset",
+        current,
+        |ui| {
+            let mut picked = None;
+            let mut kind = None;
+            for p in CONTINUUM_PRESETS {
+                if kind.is_some_and(|k| k != p.kind) {
+                    ui.separator();
+                }
+                kind = Some(p.kind);
+                if ui.selectable_label(p.label == current, p.label).clicked() {
+                    picked = Some(p);
+                }
+            }
+            picked
+        },
+    );
+    row.response
+        .on_hover_text("Fills in the type and the material values; every value stays editable");
+    row.inner
+}
+
 /// The one setting the tab changed this frame, as an edit.
-fn continuum_change(old: &ContinuumSettings, new: &ContinuumSettings) -> Option<ContinuumEdit> {
+pub(crate) fn continuum_change(
+    old: &ContinuumSettings,
+    new: &ContinuumSettings,
+) -> Option<ContinuumEdit> {
     let domain = |c: &ContinuumSettings| c.domain_min.zip(c.domain_max);
     let edits = [
         (old.enabled != new.enabled).then_some(ContinuumEdit::Enabled(new.enabled)),
@@ -384,6 +512,15 @@ fn continuum_change(old: &ContinuumSettings, new: &ContinuumSettings) -> Option<
         (old.stiffness != new.stiffness).then_some(ContinuumEdit::Stiffness(new.stiffness)),
         (old.density != new.density).then_some(ContinuumEdit::Density(new.density)),
         (old.viscosity != new.viscosity).then_some(ContinuumEdit::Viscosity(new.viscosity)),
+        (old.poisson_ratio != new.poisson_ratio)
+            .then_some(ContinuumEdit::PoissonRatio(new.poisson_ratio)),
+        (old.critical_compression != new.critical_compression)
+            .then_some(ContinuumEdit::CriticalCompression(new.critical_compression)),
+        (old.critical_stretch != new.critical_stretch)
+            .then_some(ContinuumEdit::CriticalStretch(new.critical_stretch)),
+        (old.hardening != new.hardening).then_some(ContinuumEdit::Hardening(new.hardening)),
+        (old.bulk_modulus != new.bulk_modulus)
+            .then_some(ContinuumEdit::BulkModulus(new.bulk_modulus)),
         (old.flip_ratio != new.flip_ratio).then_some(ContinuumEdit::FlipRatio(new.flip_ratio)),
         (old.no_slip != new.no_slip).then_some(ContinuumEdit::NoSlip(new.no_slip)),
         (old.open_top != new.open_top).then_some(ContinuumEdit::OpenTop(new.open_top)),

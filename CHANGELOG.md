@@ -5,6 +5,13 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
+- Sand, snow, soil and slurry: the Material Body tab has a new Material
+  Values section with every number the material law uses (Density,
+  Stiffness, Poisson's Ratio, Friction Angle, Cohesion, snow's Critical
+  Compression, Critical Stretch and Hardening, slurry's Bulk Modulus and
+  Viscosity), and a Preset menu (Dry Sand, Gravel, Packed Snow, Powder
+  Snow, Wet Sand, Clay, Mud, Honey and more) that fills them in as a
+  starting point. Older scenes simulate as before.
 - Liquids look and behave better: velocity moves between particles and
   grid with APIC (new Keep Swirls, on by default, also for liquids in
   older scenes), so swirls and splashes keep their shape; Even Particles

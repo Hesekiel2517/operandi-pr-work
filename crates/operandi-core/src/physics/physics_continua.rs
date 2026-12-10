@@ -21,6 +21,10 @@ use glam::DVec3;
 use serde::{Deserialize, Serialize};
 
 use crate::Result;
+// The presets live in their own file; other crates reach them here.
+pub use crate::physics::physics_continua_presets::{
+    CONTINUUM_PRESETS, ContinuumPreset, MaterialValues, continuum_preset,
+};
 use crate::physics_items::PhysicsData;
 use crate::scene::{Item, Scene};
 
@@ -80,10 +84,15 @@ impl ContinuumKind {
     }
     /// Degrees; sand and soil only.
     pub fn default_friction_angle(self) -> f64 {
-        match self {
-            ContinuumKind::Soil => 35.0,
-            _ => 30.0,
-        }
+        self.own_values().friction_angle
+    }
+    /// Whether it is a solid on the MPM solver (sand, snow, soil): only
+    /// those have a stiffness and a Poisson's ratio.
+    pub fn is_mpm_solid(self) -> bool {
+        matches!(
+            self,
+            ContinuumKind::Sand | ContinuumKind::Snow | ContinuumKind::Soil
+        )
     }
 }
 
@@ -146,6 +155,25 @@ pub struct ContinuumSettings {
     /// down is kept on the grid, which is far cheaper. 0 is off
     /// (particles everywhere), else 2 to 16.
     pub narrow_band: u32,
+    // The material laws' finer settings (native version 116). `None` is
+    // the type's own value (`ContinuumKind::own_values`), so a body made
+    // before them, or never given one, keeps simulating as it did and its
+    // file doesn't change; a preset or an edit writes the number.
+    /// Poisson's ratio, 0 to under 0.5 (sand, snow, soil).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub poisson_ratio: Option<f64>,
+    /// Snow: the share it can be squeezed before it gives for good.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub critical_compression: Option<f64>,
+    /// Snow: the share it can be pulled before it breaks.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub critical_stretch: Option<f64>,
+    /// Snow: how much harder packed snow gets.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hardening: Option<f64>,
+    /// Pa, how hard Slurry resists being squeezed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bulk_modulus: Option<f64>,
 }
 
 impl Default for ContinuumSettings {
@@ -174,6 +202,11 @@ impl Default for ContinuumSettings {
             reseed: true,
             surface_tension: 0.0,
             narrow_band: 0,
+            poisson_ratio: None,
+            critical_compression: None,
+            critical_stretch: None,
+            hardening: None,
+            bulk_modulus: None,
         }
     }
 }
@@ -191,6 +224,60 @@ impl ContinuumSettings {
             },
             ..Self::default()
         }
+    }
+
+    /// The material values the solver uses: each setting where it is
+    /// given, else the type's own (stiffness and density 0 included).
+    pub fn material_values(&self) -> MaterialValues {
+        let own = self.kind.own_values();
+        let given = |v: f64, own: f64| if v > 0.0 { v } else { own };
+        MaterialValues {
+            youngs_modulus: given(self.stiffness, own.youngs_modulus),
+            poisson_ratio: self.poisson_ratio.unwrap_or(own.poisson_ratio),
+            density: given(self.density, own.density),
+            friction_angle: self.friction_angle,
+            cohesion: self.cohesion,
+            critical_compression: (self.critical_compression).unwrap_or(own.critical_compression),
+            critical_stretch: self.critical_stretch.unwrap_or(own.critical_stretch),
+            hardening: self.hardening.unwrap_or(own.hardening),
+            bulk_modulus: self.bulk_modulus.unwrap_or(own.bulk_modulus),
+            viscosity: self.viscosity,
+        }
+    }
+
+    /// These settings with every "the type's own" value written out as
+    /// the number it stands for, so a form can show it. Simulates the
+    /// same as `self`, as long as the type doesn't change.
+    pub fn resolved(&self) -> Self {
+        let v = self.material_values();
+        let solid = self.kind.is_mpm_solid();
+        Self {
+            stiffness: if solid {
+                v.youngs_modulus
+            } else {
+                self.stiffness
+            },
+            density: if self.kind.is_flip() {
+                self.density
+            } else {
+                v.density
+            },
+            poisson_ratio: Some(v.poisson_ratio),
+            critical_compression: Some(v.critical_compression),
+            critical_stretch: Some(v.critical_stretch),
+            hardening: Some(v.hardening),
+            bulk_modulus: Some(v.bulk_modulus),
+            ..self.clone()
+        }
+    }
+
+    /// Whether any of the finer material settings (version 116) is set.
+    pub fn has_fine_material_settings(&self) -> bool {
+        self.poisson_ratio.is_some()
+            || self.critical_compression.is_some()
+            || self.critical_stretch.is_some()
+            || self.hardening.is_some()
+            || self.bulk_modulus.is_some()
     }
 
     /// The domain box around world bounds `lo`..`hi` of the mesh.
@@ -229,7 +316,20 @@ pub enum ContinuumEdit {
     Reseed(bool),
     SurfaceTension(f64),
     NarrowBand(u32),
+    /// `None` puts each of these back to the type's own value.
+    PoissonRatio(Option<f64>),
+    CriticalCompression(Option<f64>),
+    CriticalStretch(Option<f64>),
+    Hardening(Option<f64>),
+    BulkModulus(Option<f64>),
+    /// Fills the type and every material value from a preset
+    /// (`physics_continua_presets.rs`); the values stay editable.
+    Preset(&'static ContinuumPreset),
 }
+
+/// Poisson's ratio stays under 0.5: at 0.5 the material can't change
+/// volume and the Lamé λ = Eν/((1+ν)(1−2ν)) goes to infinity.
+pub const MAX_POISSON_RATIO: f64 = 0.49;
 
 /// N/m: well past any real liquid (mercury is about 0.49); a guard
 /// against typos, not physics.
@@ -273,6 +373,12 @@ impl ContinuumEdit {
             ContinuumEdit::Reseed(_) => "Even Particles",
             ContinuumEdit::SurfaceTension(_) => "Surface Tension",
             ContinuumEdit::NarrowBand(_) => "Narrow Band",
+            ContinuumEdit::PoissonRatio(_) => "Poisson's Ratio",
+            ContinuumEdit::CriticalCompression(_) => "Critical Compression",
+            ContinuumEdit::CriticalStretch(_) => "Critical Stretch",
+            ContinuumEdit::Hardening(_) => "Hardening",
+            ContinuumEdit::BulkModulus(_) => "Bulk Modulus",
+            ContinuumEdit::Preset(_) => "Material Preset",
         }
     }
 
@@ -306,6 +412,15 @@ impl ContinuumEdit {
                 "Narrow Band must be 0 (off) or 2 to {}",
                 MAX_NARROW_BAND
             )),
+            ContinuumEdit::PoissonRatio(Some(v)) => {
+                between("Poisson's Ratio", *v, 0.0, MAX_POISSON_RATIO)
+            }
+            ContinuumEdit::CriticalCompression(Some(v)) => {
+                between("Critical Compression", *v, 1.0e-4, 0.9)
+            }
+            ContinuumEdit::CriticalStretch(Some(v)) => between("Critical Stretch", *v, 0.0, 1.0),
+            ContinuumEdit::Hardening(Some(v)) => between("Hardening", *v, 0.0, 100.0),
+            ContinuumEdit::BulkModulus(Some(v)) => between("Bulk Modulus", *v, 1.0, 1.0e10),
             _ => Ok(()),
         }
     }
@@ -337,6 +452,12 @@ impl ContinuumEdit {
             ContinuumEdit::Reseed(v) => c.reseed = *v,
             ContinuumEdit::SurfaceTension(v) => c.surface_tension = *v,
             ContinuumEdit::NarrowBand(v) => c.narrow_band = *v,
+            ContinuumEdit::PoissonRatio(v) => c.poisson_ratio = *v,
+            ContinuumEdit::CriticalCompression(v) => c.critical_compression = *v,
+            ContinuumEdit::CriticalStretch(v) => c.critical_stretch = *v,
+            ContinuumEdit::Hardening(v) => c.hardening = *v,
+            ContinuumEdit::BulkModulus(v) => c.bulk_modulus = *v,
+            ContinuumEdit::Preset(p) => p.apply(c),
         }
     }
 }
