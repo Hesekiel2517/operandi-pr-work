@@ -469,8 +469,8 @@ fn surfaces_save_reopen_as_version_115() {
         "the surface itself isn't saved"
     );
 
-    // A file that says 112 but holds a surface is refused.
-    doc["version"] = 112.into();
+    // A file that says 114 but holds a surface is refused.
+    doc["version"] = 114.into();
     let old = serde_json::to_vec(&doc).unwrap();
     assert!(persistence::decode(&old).unwrap_err().contains("115"));
 }

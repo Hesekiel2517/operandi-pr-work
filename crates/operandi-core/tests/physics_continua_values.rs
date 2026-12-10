@@ -264,8 +264,12 @@ fn values_save_and_reopen() {
         back.item(id).unwrap().continuum(),
         e.scene.item(id).unwrap().continuum()
     );
-    let doc: Value = serde_json::from_slice(&bytes).unwrap();
+    let mut doc: Value = serde_json::from_slice(&bytes).unwrap();
     assert_eq!(doc["version"], 116);
+
+    doc["version"] = 115.into();
+    let older = serde_json::to_vec(&doc).unwrap();
+    assert!(persistence::decode(&older).unwrap_err().contains("116"));
 }
 
 #[test]
