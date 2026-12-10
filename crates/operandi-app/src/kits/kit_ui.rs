@@ -205,7 +205,7 @@ pub(crate) fn panel_sections(p: &KitPanel) -> (Vec<form::panel::Section>, form::
             None => named.push((name.clone(), vec![row])),
         },
     };
-    for f in &p.decl.fields {
+    for f in p.decl.fields.iter().filter(|f| !p.hidden.contains(&f.key)) {
         put(&f.section, field_row(f));
         if f.kind == "file" {
             put(

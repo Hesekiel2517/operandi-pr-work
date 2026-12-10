@@ -236,6 +236,34 @@ fn panel_values_start_at_defaults_take_text_and_go_with_their_kit() {
     );
 }
 
+/// A kit shows only the values that matter now (`.hidden`: a renderer's
+/// settings of the chosen kernel); hidden values keep their values.
+#[test]
+fn panel_values_the_kit_hides() {
+    let toml = UI_KIT.replace("ui_toy", "hide_toy");
+    let m = KitManifest::parse(&toml).unwrap();
+    kit_panel::set_kit_panels("hide_toy", "Hide Toy", &m.panels);
+    let id = "hide_toy.link";
+    kit_panel::set(id, "mode", &json!("SubD")).unwrap();
+    kit_panel::set(id, ".hidden", &json!(r#"["mode"]"#)).unwrap();
+    assert_eq!(kit_panel::get(id, ".hidden").unwrap(), json!(["mode"]));
+    assert_eq!(
+        kit_panel::get(id, "mode").unwrap(),
+        json!(1),
+        "keeps its value"
+    );
+    let before = kit_panel::revision();
+    kit_panel::set(id, ".hidden", &json!("mode")).unwrap();
+    assert_eq!(kit_panel::revision(), before, "no change, no redraw");
+    assert!(kit_panel::set(id, ".hidden", &json!("nothing")).is_err());
+    // Turning it on again keeps what the kit hid.
+    kit_panel::set_kit_panels("hide_toy", "Hide Toy", &m.panels);
+    assert_eq!(kit_panel::panel(id).unwrap().hidden.len(), 1);
+    kit_panel::set(id, ".hidden", &json!("")).unwrap();
+    assert!(kit_panel::panel(id).unwrap().hidden.is_empty());
+    kit_panel::forget_kit("hide_toy");
+}
+
 /// Kind `file` holds a path (Browse… in the app); a choice takes other
 /// names while the kit runs (`<key>.choices`).
 #[test]

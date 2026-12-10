@@ -437,7 +437,13 @@ path = "{cache}/OctaneRender/qkLiveBridge/out/frame.png"   # inside [permissions
   colour config's views): `operandi.panel_choices(panel, key, names)`, or
   the key `<key>.choices` of `operandi.kit.panelSet` with a JSON list. The
   chosen index stays when it still names something, else the first is
-  chosen; turning the kit on again brings back the declared names.
+  chosen; turning the kit on again brings back the declared names. The
+  kit can also show only the values that matter now (a renderer's
+  settings of the chosen kernel): `operandi.panel_hide(panel, keys)`, or
+  the key `.hidden` of `operandi.kit.panelSet` with a JSON list, hides
+  those values and shows the rest; a section whose values are all hidden
+  goes too. Hidden values keep their values and still fill a button's
+  command.
 - **Views.** A `[[view]]` is a kind of view-area panel, like the 3D
   and UV views: while its kit is on, every view area's content arrow
   lists it by its label, and the slot docks, tabs, tears off and saves

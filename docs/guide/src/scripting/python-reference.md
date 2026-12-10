@@ -94,6 +94,10 @@ Sets a value of a kit's panel ([[panel]] in kit.toml); key "status" sets its sta
 
 Gives choice value key of a kit's panel the names in the list names (a renderer's passes, a colour config's views); the chosen one stays when it is still there.
 
+### `operandi.panel_hide(panel, keys)`
+
+Shows every value of a kit's panel but the ones in the list keys (a renderer's settings of another kernel); hidden values keep their values. An empty list shows them all.
+
 ### `operandi.panel_get(panel, key=None)`
 
 A value of a kit's panel (a number, True/False, a choice's index or text); "status" is its status line. Without key, every value as a dict.
