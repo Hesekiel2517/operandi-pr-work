@@ -1050,6 +1050,7 @@ fn panel_name(kind: panel_registry::PanelKind) -> &'static str {
         PanelKind::Schematic => "schematic",
         PanelKind::Preview => "preview",
         PanelKind::Render => "render",
+        PanelKind::Timeline => "timeline",
         // A layout's tab of a kind this build lacks (LAY-49).
         PanelKind::Missing(_) => "missing",
     }

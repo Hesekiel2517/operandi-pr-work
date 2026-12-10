@@ -1,4 +1,4 @@
-<!-- help-ids: operandi.layout.zone, Preview, Render ; template: concept ; since: 0.1.1 -->
+<!-- help-ids: operandi.layout.zone, Preview, Render, Timeline ; template: concept ; since: 0.1.1 -->
 # Viewport zones and the Windows pie
 
 Around the views are three **viewport zones**: the **Left Viewport**, the **Right Viewport** and the **Lower Viewport**. Each one opens and closes on its own and shows what you choose for it, such as the live Preview, the Mesh Stack or the Schematic. When a zone closes, the views get back exactly the room they had.
@@ -26,6 +26,10 @@ Hover over a zone button to see its name and any shortcuts you mapped to it. Pre
 Each open zone has a row of icons along its top. Click an icon to show that in the zone; the one it shows is lit. Hover an icon to see its name:
 
 **3D View**, **UV View**, **Preview**, **Render**, **Mesh Stack**, **Schematic**, **Node View**, **Shader Tree** and **Items**.
+
+The **Lower Viewport** also offers **Timeline** with a clock icon. It shares
+playback and the current frame with the full-width Timeline, which you can
+still show or hide from the bottom bar.
 
 Each thing shows in one zone at a time: pick it for another zone and it moves there. A panel that was a tab in a side column leaves the column while a zone shows it, and goes back to its tab afterwards.
 

@@ -63,6 +63,8 @@ pub enum PanelKind {
     Render,
     /// The active mesh's vertex maps by kind (vertex_maps_ui.rs, #147).
     VertexMaps,
+    /// A Timeline hosted in the Lower Viewport.
+    Timeline,
     /// A tab whose kind a layout file names but this build doesn't have
     /// (LAY-49, UIC-209): an empty panel showing the name its group keeps
     /// at this index (`PanelGroup::missing`). Never offered by "+".
@@ -229,6 +231,15 @@ pub static REGISTRY: &[PanelType] = &[
     },
 ];
 
+/// The Lower Viewport hosts the Timeline without adding a second entry
+/// to the Window menu, side column tabs, or Panels pie.
+static TIMELINE: PanelType = PanelType {
+    kind: PanelKind::Timeline,
+    name: "Timeline",
+    category: Category::Editors,
+    draw: |a, ui, _| a.timeline_dock_ui(ui),
+};
+
 /// What a [`PanelKind::Missing`] tab draws: nothing (the group shows its
 /// name, workspace.rs).
 static MISSING: PanelType = PanelType {
@@ -244,6 +255,7 @@ pub fn panel_type(kind: PanelKind) -> &'static PanelType {
     }
     REGISTRY
         .iter()
+        .chain([&TIMELINE])
         .find(|t| t.kind == kind)
         .expect("every panel kind is registered")
 }

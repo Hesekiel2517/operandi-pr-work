@@ -627,6 +627,9 @@ pub(super) fn kind_named(name: &str) -> Option<PanelKind> {
     if name.eq_ignore_ascii_case("Mesh Ops") {
         return Some(PanelKind::MeshStack);
     }
+    if name.eq_ignore_ascii_case(panel_registry::panel_type(PanelKind::Timeline).name) {
+        return Some(PanelKind::Timeline);
+    }
     panel_registry::REGISTRY
         .iter()
         .find(|t| t.name.eq_ignore_ascii_case(name))
