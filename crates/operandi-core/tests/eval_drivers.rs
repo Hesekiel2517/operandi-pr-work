@@ -1,5 +1,5 @@
 use operandi_core::animation::ChannelKey;
-use operandi_core::meshops::eval_drivers::{
+use operandi_core::eval_state::drivers::{
     Batch, BatchId, Document, Evaluator, Host, Input, KitGeneration, Mix, Output, Request,
     Schedule, Value, ValueKind,
 };
@@ -289,7 +289,7 @@ fn bad_input_does_not_run_the_batch_and_unbound_input_uses_its_default() {
 
 #[test]
 fn schematic_wires_two_named_outputs_and_keeps_setup_on_rejected_edits() {
-    use operandi_core::meshops::eval_driver_nodes::{Node, Port, Schematic};
+    use operandi_core::eval_state::driver_nodes::{Node, Port, Schematic};
 
     let mut batches = setup();
     let source = Node {

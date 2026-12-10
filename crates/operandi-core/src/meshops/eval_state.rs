@@ -11,6 +11,7 @@
 //! The graph holds structure only so far (who reads whom). Values still
 //! come from posing and evaluation as before; the proposal's later steps
 //! move them in.
+pub use super::{eval_driver_nodes as driver_nodes, eval_drivers as drivers};
 use crate::Scene;
 use crate::eval_build::{SceneGraph, build, structure};
 use std::sync::{Arc, Mutex};
