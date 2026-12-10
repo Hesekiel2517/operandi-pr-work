@@ -1,6 +1,7 @@
 //! Kit Manager activation of one supervised API 4 process per kit.
 
 mod callbacks;
+mod driver_host;
 mod evaluation;
 mod mesh_positions;
 mod surfaces;
@@ -10,6 +11,9 @@ use crate::{Operandi, Result, command};
 use eframe::egui;
 pub(crate) use evaluation::EvaluationPort;
 use operandi_core::kits::kit_contract::KitContract;
+use operandi_core::kits::kit_driver_package::{
+    CAPABILITY as DRIVER_CAPABILITY, DriverContribution,
+};
 use operandi_core::kits::kit_folder::KitState;
 use operandi_core::kits::kit_manifest::check_id;
 use operandi_core::kits::kit_worker_package::{
@@ -49,6 +53,7 @@ struct Activation {
     interaction: Interaction,
     writes_channels: bool,
     contract: Option<KitContract>,
+    drivers: Vec<DriverContribution>,
     state: State,
 }
 
@@ -104,6 +109,7 @@ impl Workers {
         }
         let digest = package.digest.clone();
         let contract = package.contract().clone();
+        let drivers = package.drivers().to_vec();
         let (send, receive) = sync_channel(1);
         std::thread::Builder::new()
             .name(format!("Kit {id} startup"))
@@ -118,6 +124,7 @@ impl Workers {
                 interaction,
                 writes_channels,
                 contract: Some(contract),
+                drivers,
                 state: State::Loading(receive),
             },
         );
@@ -223,7 +230,10 @@ impl Operandi {
         {
             self.status = problem;
         }
-        let document = self.editor.kit_callback_basis().document;
+        let basis = self.editor.kit_callback_basis();
+        let document = basis.document;
+        let host = driver_host::DriverHost::active(&self.kit_pythons.workers, basis);
+        self.editor.eval.set_driver_host(document, host);
         let document_changed = self
             .kit_pythons
             .workers
@@ -419,6 +429,7 @@ impl Operandi {
                         interaction: Default::default(),
                         writes_channels: false,
                         contract: None,
+                        drivers: Vec::new(),
                         state: State::Failed(error),
                     },
                 );
@@ -482,6 +493,12 @@ fn initialize(stage: &Path) -> Result<operandi_python::kit_worker::Callback> {
         .meshops
         .iter()
         .map(|op| (EvaluationKind::MeshPositions, op.callback()))
+        .chain(
+            package
+                .drivers()
+                .iter()
+                .map(|driver| (EvaluationKind::ChannelDriver, driver.callback.as_str())),
+        )
         .collect();
     match &package.entry {
         EntryPoint::Echo => Ok(Box::new(|request, packet| {
@@ -533,6 +550,7 @@ fn catalog(package: &WorkerPackage) -> Result<Catalog> {
             "ui.widget@1",
             "scene.events@1",
             "scene.channels.edit@1",
+            DRIVER_CAPABILITY,
         ] {
             offer(name);
         }
@@ -540,6 +558,11 @@ fn catalog(package: &WorkerPackage) -> Result<Catalog> {
     let catalog = package.negotiate(&offered)?;
     if !package.contract().meshops.is_empty() && !has(&catalog, "mesh.positions") {
         return Err("Mesh Stack contributions need mesh.positions@1".into());
+    }
+    if !package.drivers().is_empty() && !has(&catalog, "scene.channels.driver") {
+        return Err(format!(
+            "Channel driver declarations need {DRIVER_CAPABILITY}"
+        ));
     }
     Ok(catalog)
 }
@@ -564,6 +587,9 @@ pub(super) fn interaction_review(package: &WorkerPackage) -> Result<Vec<String>>
     }
     if has(&catalog, "scene.channels.edit") {
         details.push("Can propose built-in item channel edits through its callbacks.".into());
+    }
+    for driver in package.drivers() {
+        details.push(format!("Channel driver: {}", driver.label));
     }
     for op in &package.contract().meshops {
         details.push(format!("Mesh Stack position callback: {}", op.callback()));

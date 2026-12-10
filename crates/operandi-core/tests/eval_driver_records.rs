@@ -241,3 +241,167 @@ fn saved_two_output_wires_use_lane_c_commands_and_reopen_with_keys() {
         Value::Number(6.0)
     );
 }
+
+struct RuntimeCallback {
+    catalog: Catalog,
+    generation: KitGeneration,
+    invalid: bool,
+    calls: std::sync::atomic::AtomicUsize,
+}
+
+impl operandi_core::eval_state::RuntimeHost for RuntimeCallback {
+    fn catalog(&self) -> &Catalog {
+        &self.catalog
+    }
+
+    fn generation(&self, kind: &str, version: u32) -> Option<KitGeneration> {
+        self.catalog
+            .contains_key(&(kind.into(), version))
+            .then_some(self.generation)
+    }
+
+    fn evaluate(&self, request: Request<'_>) -> Result<Vec<Value>, String> {
+        self.calls
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        match (request.batch.kind.as_str(), request.inputs) {
+            ("sample.split", [Value::Number(n)]) if self.invalid => {
+                Ok(vec![Value::Number(*n), Value::Bool(false)])
+            }
+            ("sample.split", [Value::Number(n)]) => {
+                Ok(vec![Value::Number(*n), Value::Number(n * 2.0)])
+            }
+            ("sample.sum", [Value::Number(a), Value::Number(b)]) => Ok(vec![Value::Number(a + b)]),
+            _ => panic!("Unexpected driver inputs"),
+        }
+    }
+}
+
+#[test]
+fn installed_driver_pose_feeds_display_picking_and_final_without_editing_authored_scene() {
+    use operandi_core::{command_exec, evaluate::Purpose, rig_schematic};
+    use serde_json::{Map, Value as Json, json};
+    use std::sync::{Arc, atomic::Ordering};
+
+    let mut editor = Editor::default();
+    let source = light(&mut editor);
+    let dest = light(&mut editor);
+    let mut split = declaration("Split", &["Source"], &["Straight", "Double"]);
+    split.inputs[0].default = Some(Value::Number(3.0));
+    let catalog = Catalog::from([
+        (("sample.split".into(), 1), split),
+        (
+            ("sample.sum".into(), 1),
+            declaration("Sum", &["First", "Second"], &["Sum"]),
+        ),
+    ]);
+    let callback = Arc::new(RuntimeCallback {
+        catalog: catalog.clone(),
+        generation: KitGeneration(1),
+        invalid: false,
+        calls: Default::default(),
+    });
+    let document = editor.kit_callback_basis().document;
+    editor
+        .eval
+        .set_driver_host(document, Some(callback.clone()));
+    let stack = |editor: &mut Editor, id: ItemId, kind, inputs: Json, outputs| {
+        command_exec::run(
+            editor,
+            "operandi.kit.driverStack",
+            json!({
+                "item": id,
+                "stack": [{ "kind": kind, "version": 1, "settings": {}, "inputs": inputs,
+                    "outputs": outputs }]
+            })
+            .as_object()
+            .unwrap(),
+        )
+        .unwrap()
+    };
+    let output = |channel| json!({"channel": channel, "mix": {"mode": "override"}});
+    stack(
+        &mut editor,
+        source,
+        "sample.split",
+        json!([null]),
+        vec![output("pos.X"), output("pos.Y")],
+    );
+    stack(
+        &mut editor,
+        dest,
+        "sample.sum",
+        json!([address(source, "pos.Z"), address(source, "pos.Z")]),
+        vec![output("pos.Y")],
+    );
+    let mark = editor.history.history_mark;
+    for port in 0..2 {
+        command_exec::run(
+            &mut editor,
+            "operandi.kit.driverWire",
+            json!({
+                "source": source, "sourceSlot": 0, "output": port,
+                "target": dest, "targetSlot": 0, "input": port,
+            })
+            .as_object()
+            .unwrap(),
+        )
+        .unwrap();
+    }
+    let schematic: Json = serde_json::from_str(
+        &rig_schematic::answer(&editor, "operandi.rig.schematic", &Map::new())
+            .unwrap()
+            .unwrap(),
+    )
+    .unwrap();
+    assert!(
+        schematic["wires"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|wire| { wire["from_port"] == "Double" && wire["to_port"] == "Second" })
+    );
+    assert_eq!(editor.steps_since(mark), 2);
+    let authored = editor.scene.clone();
+    let shown_height = |editor: &Editor, purpose| {
+        editor
+            .evaluated(purpose)
+            .item(dest.0)
+            .unwrap()
+            .transform
+            .translation[1]
+    };
+    for purpose in [
+        Purpose::Pick,
+        Purpose::Display { base_edit: None },
+        Purpose::Final,
+    ] {
+        assert_eq!(shown_height(&editor, purpose), 9.0);
+    }
+    assert_eq!(callback.calls.load(Ordering::Relaxed), 2);
+    assert_eq!(editor.scene, authored);
+    assert_eq!(editor.steps_since(mark), 2);
+
+    editor.dispatch(Command::Undo).unwrap();
+    assert_eq!(shown_height(&editor, Purpose::Pick), 3.0);
+    editor.dispatch(Command::Redo).unwrap();
+    assert_eq!(shown_height(&editor, Purpose::Pick), 9.0);
+    editor.eval.set_driver_host(document, None);
+    assert_eq!(shown_height(&editor, Purpose::Pick), 0.0);
+
+    let reopened = Editor {
+        scene: persistence::decode(&persistence::encode(&editor.scene).unwrap()).unwrap(),
+        ..Default::default()
+    };
+    assert_eq!(shown_height(&reopened, Purpose::Final), 0.0);
+    let broken = Arc::new(RuntimeCallback {
+        catalog,
+        generation: KitGeneration(2),
+        invalid: true,
+        calls: Default::default(),
+    });
+    reopened.eval.set_driver_host(document, Some(broken));
+    assert_eq!(shown_height(&reopened, Purpose::Final), 0.0);
+    assert!(!reopened.eval.driver_diagnostics().1.is_empty());
+    reopened.eval.set_driver_host(document, Some(callback));
+    assert_eq!(shown_height(&reopened, Purpose::Final), 9.0);
+}

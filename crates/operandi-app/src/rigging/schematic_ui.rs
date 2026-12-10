@@ -372,6 +372,8 @@ impl Operandi {
             }
         }
         format!("{catalog:?}").hash(&mut h);
+        let (_, problems) = self.editor.eval.driver_diagnostics();
+        problems.hash(&mut h);
         let hash = h.finish();
         if let Some((k, p, view)) = &self.schematic.cache
             && *k == hash
@@ -379,7 +381,16 @@ impl Operandi {
         {
             return view.clone();
         }
-        let view = schematic_pages::page_with_drivers(scene, page, &Metrics::default(), &catalog);
+        let mut view =
+            schematic_pages::page_with_drivers(scene, page, &Metrics::default(), &catalog);
+        for node in &mut view.schematic.nodes {
+            if let Some(id) = driver_projection::parse(&node.key)
+                && let Some(problem) = problems.get(&id)
+            {
+                node.broken = true;
+                node.detail = Some(problem.clone());
+            }
+        }
         self.schematic.cache = Some((hash, page, view.clone()));
         view
     }

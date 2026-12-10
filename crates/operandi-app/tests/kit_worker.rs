@@ -491,3 +491,69 @@ fn kit_worker_runs_the_named_python_mesh_positions_callback() {
     assert_eq!(worker.pages().read(page).unwrap().as_ref(), output);
     worker.pages().release(page);
 }
+
+#[cfg(feature = "python")]
+#[test]
+fn kit_worker_runs_a_typed_channel_driver_as_one_batch() {
+    use operandi_kit_api::fixture::{EvaluationKind, Target};
+    use operandi_kit_api::interaction::Input;
+    use operandi_kit_api::value::Value;
+    use serde_json::json;
+
+    let scratch = Scratch::new("channel-drivers");
+    let root = &scratch.0;
+    let manifest = include_str!("../../../fixtures/kit-api/channel-drivers/kit.toml");
+    let source = include_bytes!("../../../fixtures/kit-api/channel-drivers/drivers.py");
+    let python = operandi_python::version().unwrap();
+    let minor = python.split('.').nth(1).unwrap();
+    fs::write(root.join("drivers.py"), source).unwrap();
+    fs::write(
+        root.join(LOCK_FILE),
+        format!(
+            "target = {:?}\npython_tag = \"cpython-3{minor}\"\n{}",
+            this_platform(),
+            lock_entry("drivers.py", source, "0.1.0")
+        ),
+    )
+    .unwrap();
+    let path = root.join("kit.toml");
+    fs::write(
+        &path,
+        manifest.replace("kind = \"number\"", "kind = \"bool\""),
+    )
+    .unwrap();
+    assert!(
+        WorkerPackage::read(root).is_err(),
+        "reject a wrongly typed port default"
+    );
+    fs::write(&path, manifest).unwrap();
+    let package = WorkerPackage::read(root).unwrap();
+    assert_eq!(package.drivers()[0].outputs.len(), 2);
+    let mut worker = start(package);
+    let mut request = serde_json::from_str::<Recording>(RECORDING)
+        .unwrap()
+        .exchanges
+        .remove(0)
+        .request;
+    request.stamp.generation = worker.generation();
+    request.stamp.sequence = Sequence(1);
+    request.target = Target::Evaluate {
+        callback: "split".into(),
+        kind: EvaluationKind::ChannelDriver,
+    };
+    request.input = Input::Evaluate {
+        arguments: json!({ "inputs": [{ "type": "number", "value": 3.0 }] }),
+    };
+    worker.submit(request.clone(), WAIT).unwrap();
+    let Event::Reply(reply) = wait(&mut worker, Some(request.basis)) else {
+        panic!("expected a typed channel reply");
+    };
+    assert_eq!(reply.stamp, request.stamp);
+    assert_eq!(
+        reply.body,
+        Reply::Evaluated {
+            basis: request.basis,
+            values: vec![Value::Number(3.0), Value::Number(6.0)]
+        }
+    );
+}

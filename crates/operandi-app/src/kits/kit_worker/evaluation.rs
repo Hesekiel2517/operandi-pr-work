@@ -63,6 +63,10 @@ impl Running {
 }
 
 impl EvaluationPort {
+    pub(super) fn is_live(&self) -> bool {
+        self.worker.strong_count() != 0
+    }
+
     pub(crate) fn generation(&self) -> KitGeneration {
         self.generation
     }
