@@ -351,15 +351,24 @@ struct CollapsedColumnRoom {
 }
 
 impl CollapsedColumnRoom {
-    fn lend(tree: &mut egui_tiles::Tree<Pane>, size: Vec2) -> Vec<Self> {
+    fn lend(tree: &mut egui_tiles::Tree<Pane>, width: f32, left: bool, right: bool) -> Vec<Self> {
         use egui_tiles::{Container, LinearDir, Tile};
-        let collapsed: Vec<_> = ["left", "right"]
+        let sides = [("left", left), ("right", right)];
+        let collapsed: Vec<_> = sides
             .into_iter()
-            .flat_map(|side| side_column_tiles(tree, side))
+            .filter(|&(_, collapsed)| collapsed)
+            .flat_map(|(side, _)| side_column_tiles(tree, side))
             .filter(|&id| !tree.tiles.is_visible(id))
             .collect();
         if collapsed.is_empty() {
             return Vec::new();
+        }
+        // The reopen tab occupies a thin strip outside the tree.
+        let full_width =
+            width + crate::collapse_line::SIDE_AREA * f32::from(u8::from(left) + u8::from(right));
+        let mut open = tree.clone();
+        for &id in &collapsed {
+            open.tiles.set_visible(id, true);
         }
         let ids: Vec<_> = tree.tiles.tile_ids().collect();
         let mut loans = Vec::new();
@@ -385,15 +394,19 @@ impl CollapsedColumnRoom {
             let Some(&view) = visible.iter().find(|&&id| holds_view(tree, id)) else {
                 continue;
             };
-            let Some(width) = operandi_layout::laid_width(tree, split, size.x) else {
+            let (Some(width), Some(full_width)) = (
+                operandi_layout::laid_width(tree, split, width),
+                operandi_layout::laid_width(&open, split, full_width),
+            ) else {
                 continue;
             };
-            let available = width - operandi_layout::GAP * visible.len().saturating_sub(1) as f32;
-            let freed_gap = operandi_layout::GAP * count as f32;
-            if available <= freed_gap {
+            let gaps = operandi_layout::GAP * visible.len().saturating_sub(1) as f32;
+            let available = width - gaps;
+            let full = full_width - gaps - operandi_layout::GAP * count as f32;
+            if available <= 0. || full <= 0. {
                 continue;
             }
-            let scale = 1. - freed_gap / available;
+            let scale = full / available;
             let total = shares + visible.iter().map(|&id| row.shares[id]).sum::<f32>();
             let credit = shares + total * (1. - scale);
             let children: Vec<_> = visible
@@ -1302,7 +1315,12 @@ impl Operandi {
             && self.views.maximized_in(None).is_none()
             && (self.layouts.left_collapsed || self.layouts.right_collapsed)
         {
-            CollapsedColumnRoom::lend(tree, ui.available_size())
+            CollapsedColumnRoom::lend(
+                tree,
+                ui.available_width(),
+                self.layouts.left_collapsed && !self.is_floating(floating::Panel::Toolbox),
+                self.layouts.right_collapsed,
+            )
         } else {
             Vec::new()
         };
