@@ -1389,6 +1389,23 @@ struct VertexOut { @builtin(position) position: vec4<f32>, @location(0) color: v
     (make(true), make(false))
 }
 
+fn patch_pipelines(
+    device: &wgpu::Device,
+    samples: u32,
+    scene_layouts: [&wgpu::BindGroupLayout; 3],
+    shadow_layouts: [&wgpu::BindGroupLayout; 2],
+) -> Option<crate::subd_gpu::PatchPipelines> {
+    crate::subd_gpu::supported(&device.limits()).then(|| {
+        crate::subd_gpu::PatchPipelines::new(
+            device,
+            samples,
+            &plain_world_shader(),
+            scene_layouts,
+            shadow_layouts,
+        )
+    })
+}
+
 impl ViewportGpu {
     pub fn new(state: egui_wgpu::RenderState) -> Self {
         let device = &state.device;
@@ -1454,15 +1471,12 @@ impl ViewportGpu {
                     (&env_light, &behind.view, &reflection_placeholder),
                 )
             });
-        let patch_pipelines = crate::subd_gpu::supported(&device.limits()).then(|| {
-            crate::subd_gpu::PatchPipelines::new(
-                device,
-                samples,
-                &plain_world_shader(),
-                [&camera_layout, &look_layout, &patch_scene_layout],
-                [&shadow_pass_layout, &shadow_clear_layout],
-            )
-        });
+        let patch_pipelines = patch_pipelines(
+            device,
+            samples,
+            [&camera_layout, &look_layout, &patch_scene_layout],
+            [&shadow_pass_layout, &shadow_clear_layout],
+        );
         Self {
             read_only_depth: state.adapter.get_info().backend != wgpu::Backend::Dx12,
             patch_pipelines,
