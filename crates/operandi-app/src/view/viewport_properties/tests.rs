@@ -4,6 +4,7 @@ use crate::tests::{box_app, draw, key, pointer};
 use viewport_buttons::Corner;
 
 const SIZE: Vec2 = vec2(1440., 900.);
+const SHORT_WINDOW: Vec2 = vec2(1050., 320.);
 
 fn click(a: &mut Operandi, ctx: &Context, at: Pos2) {
     draw(a, ctx, SIZE, vec![Event::PointerMoved(at)]);
@@ -124,6 +125,10 @@ fn two_views() -> (Operandi, Context) {
 }
 
 fn press_o(a: &mut Operandi, ctx: &Context, over: Pos2) {
+    press_o_in(a, ctx, over, SIZE);
+}
+
+fn press_o_in(a: &mut Operandi, ctx: &Context, over: Pos2, size: Vec2) {
     let o = |pressed| Event::Key {
         key: Key::O,
         physical_key: None,
@@ -134,10 +139,125 @@ fn press_o(a: &mut Operandi, ctx: &Context, over: Pos2) {
     draw(
         a,
         ctx,
-        SIZE,
+        size,
         vec![Event::PointerMoved(over), o(true), o(false)],
     );
-    draw(a, ctx, SIZE, vec![]);
+    draw(a, ctx, size, vec![]);
+}
+
+fn short_properties(tab: Tab) -> (Operandi, Context) {
+    let mut a = box_app();
+    let ctx = Context::default();
+    for _ in 0..3 {
+        draw(&mut a, &ctx, SHORT_WINDOW, vec![]);
+    }
+    a.corner.properties.tab = tab;
+    let over = a.corner.areas[&a.active_view].center();
+    press_o_in(&mut a, &ctx, over, SHORT_WINDOW);
+    for _ in 0..3 {
+        draw(&mut a, &ctx, SHORT_WINDOW, vec![]);
+    }
+    (a, ctx)
+}
+
+fn wheel(a: &mut Operandi, ctx: &Context, at: Pos2, delta: f32) -> egui::FullOutput {
+    draw(
+        a,
+        ctx,
+        SHORT_WINDOW,
+        vec![
+            Event::PointerMoved(at),
+            Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: vec2(0., delta),
+                modifiers: Modifiers::NONE,
+            },
+        ],
+    );
+    for _ in 0..8 {
+        draw(a, ctx, SHORT_WINDOW, vec![]);
+    }
+    draw(a, ctx, SHORT_WINDOW, vec![])
+}
+
+#[test]
+fn short_viewport_settings_scroll_wheel_and_drag_without_a_scrollbar() {
+    let (mut a, ctx) = short_properties(Tab::Visibility);
+    let panel = a.corner.popover_rect.unwrap();
+    let last = a.corner.properties.rows[key::SMOOTHING];
+    assert!(!panel.contains(last.center()), "fixture must overflow");
+    let track_color = Color32::from_rgb(255, 0, 255);
+    ctx.style_mut(|style| {
+        style.spacing.scroll = egui::style::ScrollStyle::solid();
+        style.visuals.extreme_bg_color = track_color;
+    });
+    let gutter = panel.left() + 12.;
+    let output = wheel(&mut a, &ctx, pos2(gutter, panel.center().y), -1600.);
+    let last = a.corner.properties.rows[key::SMOOTHING];
+    assert!(
+        panel.contains_rect(last),
+        "wheel must reveal the last row: {last:?}"
+    );
+    assert!(
+        output.shapes.iter().all(|shape| !matches!(
+            &shape.shape,
+            Shape::Rect(rect) if rect.fill == track_color && panel.contains_rect(rect.rect)
+        )),
+        "viewport settings painted a scrollbar"
+    );
+
+    let start = pos2(gutter, panel.center().y - 12.);
+    let end = start + vec2(0., 78.);
+    for event in [
+        Event::PointerMoved(start),
+        pointer(start, true, Modifiers::NONE),
+        Event::PointerMoved(start + vec2(0., 12.)),
+        Event::PointerMoved(end),
+        pointer(end, false, Modifiers::NONE),
+    ] {
+        draw(&mut a, &ctx, SHORT_WINDOW, vec![event]);
+    }
+    assert!(a.corner.properties.rows[key::SMOOTHING].top() > last.top() + 20.);
+    assert_eq!(
+        a.corner.popover_rect,
+        Some(panel),
+        "drag scrolls the contents"
+    );
+}
+
+#[test]
+fn short_viewport_settings_scroll_to_the_last_tab() {
+    let (mut a, ctx) = short_properties(Tab::Drawing);
+    let panel = a.corner.popover_rect.unwrap();
+    let first_tab = "tab Drawing and Control";
+    let last_tab = if operandi_cycles::available() {
+        "tab Cycles Options"
+    } else {
+        "tab Inactive Meshes"
+    };
+    let first = a.corner.properties.rows[first_tab].center();
+    assert!(!panel.contains(a.corner.properties.rows[last_tab].center()));
+    wheel(&mut a, &ctx, first, -1200.);
+    let last = a.corner.properties.rows[last_tab].center();
+    assert!(
+        panel.contains(last),
+        "wheel must reveal {last_tab}: {last:?}"
+    );
+    for event in [
+        Event::PointerMoved(last),
+        pointer(last, true, Modifiers::NONE),
+        pointer(last, false, Modifiers::NONE),
+    ] {
+        draw(&mut a, &ctx, SHORT_WINDOW, vec![event]);
+    }
+    assert_eq!(
+        a.corner.properties.tab,
+        if operandi_cycles::available() {
+            Tab::Cycles
+        } else {
+            Tab::Inactive
+        }
+    );
 }
 
 fn title(a: &Operandi, out: &egui::FullOutput) -> Option<String> {
