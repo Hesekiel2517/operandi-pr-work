@@ -402,10 +402,35 @@ fn continua_at(state: &State, frame: i64, out: &mut BTreeMap<u64, Arc<PointData>
             out.insert(m.mpm.0, Arc::new(data(ids, &m.positions, &m.velocities)));
         }
         for f in &view.state.flips {
-            let d = data(f.ids.clone(), &f.positions, &f.velocities);
-            out.insert(f.flip.0, Arc::new(d));
+            let (ids, positions, velocities) = with_interior(f);
+            out.insert(f.flip.0, Arc::new(data(ids, &positions, &velocities)));
         }
     }
+}
+
+/// Marks the stand-in points of a narrow band's deep liquid, whose ids
+/// can't meet a particle's (those count up from 0).
+const INTERIOR_ID: u64 = 1 << 63;
+
+/// A liquid's particles and, under a narrow band, eight points in each deep
+/// voxel (at the centres of its eighths, as a full voxel's particles sit
+/// on average), so the display and the meshers see the liquid whole and
+/// not hollow under the band. A deep voxel's points take the velocity
+/// stored on its lower faces.
+fn with_interior(f: &op::FlipFrame) -> (Vec<u64>, Vec<op::Vec3>, Vec<op::Vec3>) {
+    let (mut ids, mut positions, mut velocities) =
+        (f.ids.clone(), f.positions.clone(), f.velocities.clone());
+    let quarter = 0.25 * f.voxel_size;
+    for cell in &f.interior {
+        let c = f.interior_centre(cell);
+        for k in 0..8u64 {
+            let side = |a: u64| if k >> a & 1 == 1 { quarter } else { -quarter };
+            ids.push(INTERIOR_ID | u64::from(cell.cell) << 3 | k);
+            positions.push([c[0] + side(0), c[1] + side(1), c[2] + side(2)]);
+            velocities.push(cell.velocity);
+        }
+    }
+    (ids, positions, velocities)
 }
 
 /// Every simulated Smoke Domain's file at `frame`, by domain item: the

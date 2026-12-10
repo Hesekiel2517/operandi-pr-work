@@ -153,6 +153,10 @@ fn bad_input_is_refused_and_changes_nothing() {
         "attr:resolution value:0",
         "attr:frictionAngle value:95",
         "attr:splash value:2",
+        "attr:surfaceTension value:-1",
+        "attr:narrowBand value:1",
+        "attr:narrowBand value:2.5",
+        "attr:narrowBand value:17",
         "attr:domain value:[1,1,1,0,0,0]",
         "attr:velocity value:[1,2]",
         "attr:nonsense value:1",
@@ -221,6 +225,51 @@ fn liquid_runs_on_flip_and_falls() {
     assert_eq!(faces, 0);
     assert!(points.len() > 300, "{}", points.len());
     assert!(mean_height(&points) < 0.95, "{}", mean_height(&points));
+}
+
+/// The liquid's quality settings reach the solver: Keep Swirls off and a
+/// narrow band still run, and the liquid under the band shows as points
+/// (the display and meshers see it whole, not hollow).
+#[test]
+fn liquid_quality_settings_run_and_a_narrow_band_shows_whole() {
+    let mut e = Editor::default();
+    let block = add_block(&mut e, dvec3(0., 0.3, 0.));
+    ok(
+        &mut e,
+        &format!("operandi.physics.continuum.make item:{block} type:liquid"),
+    );
+    for set in [
+        "attr:domain value:[-0.6,0,-0.6,0.6,1,0.6]",
+        "attr:apic value:off",
+        "attr:surfaceTension value:0.073",
+        "attr:narrowBand value:2",
+    ] {
+        ok(
+            &mut e,
+            &format!("operandi.physics.continuum.set item:{block} {set}"),
+        );
+    }
+    let q = answer(&mut e, "operandi.physics.query");
+    let c = &q["continua"][0];
+    assert_eq!(
+        (
+            c["apic"].as_bool(),
+            c["reseed"].as_bool(),
+            c["narrowBand"].as_u64()
+        ),
+        (Some(false), Some(true), Some(2))
+    );
+    assert_eq!(c["surfaceTension"].as_f64(), Some(0.073));
+    ok(&mut e, "operandi.physics.simulate frame:6");
+    go_to(&mut e, 6);
+    let (points, _) = shown(&e, block);
+    let data = &e.scene.particle_points.get(block).expect("simulated").data;
+    let deep = data.ids.iter().filter(|&&id| id >> 63 == 1).count();
+    assert!(
+        deep > 0 && deep % 8 == 0,
+        "{deep} points stand in for the deep liquid"
+    );
+    assert_eq!(points.len(), data.ids.len());
 }
 
 #[test]

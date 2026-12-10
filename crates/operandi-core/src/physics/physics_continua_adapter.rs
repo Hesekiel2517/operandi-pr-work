@@ -194,6 +194,11 @@ fn mpm_desc(
     d
 }
 
+const _: () = assert!(
+    crate::physics_continua::MAX_NARROW_BAND == op::MAX_NARROW_BAND,
+    "the settings' narrow band limit is the solver's"
+);
+
 fn flip_desc(
     id: u64,
     c: &ContinuumSettings,
@@ -216,5 +221,14 @@ fn flip_desc(
     d.collide = c.collide;
     d.no_slip = c.no_slip;
     d.closed_walls[3] = !c.open_top;
+    d.transfer = if c.apic {
+        op::FlipTransfer::Apic
+    } else {
+        op::FlipTransfer::Flip
+    };
+    d.reseed = c.reseed;
+    d.keep_sheets = c.reseed;
+    d.surface_tension = c.surface_tension as f32;
+    d.narrow_band = c.narrow_band;
     d
 }

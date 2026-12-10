@@ -195,8 +195,21 @@ fn continuum_edit(a: &Args) -> Result<ContinuumEdit> {
         "splash" => ContinuumEdit::FlipRatio(number(a)?),
         "noSlip" => ContinuumEdit::NoSlip(boolean(a)?),
         "openTop" => ContinuumEdit::OpenTop(boolean(a)?),
+        "apic" => ContinuumEdit::Apic(boolean(a)?),
+        "reseed" => ContinuumEdit::Reseed(boolean(a)?),
+        "surfaceTension" => ContinuumEdit::SurfaceTension(number(a)?),
+        "narrowBand" => ContinuumEdit::NarrowBand(whole(number(a)?)?),
         other => return Err(format!("Unknown material setting {other}")),
     })
+}
+
+/// A count given as a number: whole and not negative.
+fn whole(v: f64) -> Result<u32> {
+    if v.is_finite() && v >= 0.0 && v.fract() == 0.0 && v <= f64::from(u32::MAX) {
+        Ok(v as u32)
+    } else {
+        Err(format!("{v} is not a whole number of voxels"))
+    }
 }
 
 fn kind_of(word: &str) -> Result<ContinuumKind> {
@@ -253,6 +266,10 @@ pub fn query(e: &Editor) -> Vec<Value> {
                 "splash": c.flip_ratio,
                 "noSlip": c.no_slip,
                 "openTop": c.open_top,
+                "apic": c.apic,
+                "reseed": c.reseed,
+                "surfaceTension": c.surface_tension,
+                "narrowBand": c.narrow_band,
                 "simulated": e.scene.particle_points.get(item.id).is_some(),
             })
         })
