@@ -144,13 +144,17 @@ impl ViewportGpu {
                 dropped = true;
             }
         }
-        self.reflection_capture = None;
+        self.rasters_mut()
+            .for_each(|raster| raster.reflection_capture = None);
         dropped
     }
 
     pub(super) fn release_unused_reflection_capture(&mut self) {
-        if self.reflection_capture.is_some() && self.screen_reflection_bytes() == 0 {
-            self.reflection_capture = None;
+        let used = self.target_samples_where(|target| target.screen_reflections.is_some());
+        for raster in self.rasters_mut() {
+            if !used[usize::from(raster.samples > 1)] {
+                raster.reflection_capture = None;
+            }
         }
     }
 
@@ -190,8 +194,9 @@ impl ViewportGpu {
         target.drawn = None;
         target.screen_reflections = Some(Snapshot::new(&self.state.device, size));
         self.optional_surface_headroom -= bytes;
-        self.reflection_capture
-            .get_or_insert_with(|| Capture::new(&self.state.device, self.samples));
+        self.raster
+            .reflection_capture
+            .get_or_insert_with(|| Capture::new(&self.state.device, self.raster.samples));
     }
 
     pub(super) fn reflect_scene(
@@ -202,7 +207,7 @@ impl ViewportGpu {
         world: &WorldDraw,
         view: u32,
     ) {
-        self.reflection_capture.as_ref().unwrap().draw(
+        self.raster.reflection_capture.as_ref().unwrap().draw(
             &self.state.device,
             encoder,
             source,

@@ -4,7 +4,8 @@ mod transparency;
 use super::*;
 use crate::view::advanced_view::{
     self, Anisotropic, CurvatureDisplay, CurvatureMode, Detail, DisplayOverride, Dither, Lighting,
-    MAX_CURVATURE_INTENSITY, Options, Preset, ShadowCascades, ShadowResolution,
+    MAX_CURVATURE_INTENSITY, MsaaSamples, Options, Preset, ShadowCascades, ShadowResolution,
+    SurfaceAa, WireframeAa,
 };
 
 use advanced_view::{
@@ -27,12 +28,16 @@ const DISPLAY: &str = "advanced_display";
 const DITHER: &str = "advanced_dither";
 const FILTER: &str = "advanced_shadow_filter";
 const LIGHTING: &str = "advanced_lighting";
+const MSAA_SAMPLES: &str = "advanced_msaa_samples";
 const NORMAL: &str = "advanced_normal";
 const PROGRESSIVE_AA: &str = "advanced_progressive_aa";
+const PROGRESSIVE_DOF: &str = "advanced_progressive_dof";
 const REFLECTIONS: &str = "advanced_rough_reflections";
 const RESOLUTION: &str = "advanced_shadow_resolution";
 const SCREEN_REFLECTIONS: &str = "advanced_screen_reflections";
+const SURFACE_AA: &str = "advanced_surface_aa";
 const TEXTURES: &str = "advanced_textures";
+const WIREFRAME_AA: &str = "advanced_wireframe_aa";
 
 pub(super) const COMMANDS: &[(&str, &str)] = &[
     ("operandi.view3d.advancedAmbientOcclusion", AO),
@@ -59,8 +64,10 @@ pub(super) const COMMANDS: &[(&str, &str)] = &[
     ),
     ("operandi.view3d.advancedDither", DITHER),
     ("operandi.view3d.advancedLighting", LIGHTING),
+    ("operandi.view3d.advancedMultisampleCount", MSAA_SAMPLES),
     ("operandi.view3d.advancedNormalMaps", NORMAL),
     ("operandi.view3d.advancedProgressiveAa", PROGRESSIVE_AA),
+    ("operandi.view3d.advancedProgressiveDof", PROGRESSIVE_DOF),
     (
         "operandi.view3d.advancedScreenSpaceReflections",
         SCREEN_REFLECTIONS,
@@ -68,7 +75,9 @@ pub(super) const COMMANDS: &[(&str, &str)] = &[
     ("operandi.view3d.advancedShadowCascades", CASCADES),
     ("operandi.view3d.advancedShadowFilter", FILTER),
     ("operandi.view3d.advancedShadowResolution", RESOLUTION),
+    ("operandi.view3d.advancedSurfaceAa", SURFACE_AA),
     ("operandi.view3d.advancedTextures", TEXTURES),
+    ("operandi.view3d.advancedWireframeAa", WIREFRAME_AA),
     transparency::COMMANDS[0],
     transparency::COMMANDS[1],
     transparency::COMMANDS[2],
@@ -126,10 +135,14 @@ pub(super) fn apply(drawing: &mut view_display::Drawing, values: &Values, k: &st
                 .clamp(f64::from(PROGRESSIVE_AA_OFF), f64::from(PROGRESSIVE_AA_MAX))
                 as u8;
         }
+        PROGRESSIVE_DOF => opt.progressive_dof = values.bool(k),
         REFLECTIONS => opt.rough_reflections = values.bool(k),
         SCREEN_REFLECTIONS => opt.screen_reflections = ScreenReflections::CHOICES[choice].0,
         NORMAL => opt.normal_maps = values.bool(k),
         RESOLUTION => opt.shadow_resolution = ShadowResolution::CHOICES[choice].0,
+        SURFACE_AA => opt.surface_aa = SurfaceAa::CHOICES[choice].0,
+        MSAA_SAMPLES => opt.msaa_samples = MsaaSamples::CHOICES[choice].0,
+        WIREFRAME_AA => opt.wireframe_aa = WireframeAa::CHOICES[choice].0,
         TEXTURES => opt.textures = values.bool(k),
         // Keep legacy scripts and the Visibility checkbox effective. The
         // Advanced dropdown then exposes the same source the old view used.
@@ -163,6 +176,9 @@ pub(super) fn values(v: &mut Values, drawing: &view_display::Drawing) {
         (LIGHTING, lighting.index()),
         (RESOLUTION, o.shadow_resolution.index()),
         (SCREEN_REFLECTIONS, o.screen_reflections.index()),
+        (SURFACE_AA, o.surface_aa.index()),
+        (MSAA_SAMPLES, o.msaa_samples.index()),
+        (WIREFRAME_AA, o.wireframe_aa.index()),
     ] {
         v.set(key, Value::Choice(value));
     }
@@ -179,6 +195,7 @@ pub(super) fn values(v: &mut Values, drawing: &view_display::Drawing) {
         (BUMP, o.bump_maps),
         (FILTER, o.shadow_filter),
         (NORMAL, o.normal_maps),
+        (PROGRESSIVE_DOF, o.progressive_dof),
         (REFLECTIONS, o.rough_reflections),
         (TEXTURES, o.textures),
     ] {
@@ -317,7 +334,29 @@ pub(super) fn extend_tabs(tabs: &mut [panel::Tab], show: bool) {
         ),
     ]);
     rows.extend(occlusion_rows(o.occlusion));
-    rows.push(
+    rows.extend(sampling_rows(o));
+    rows.extend(transparency::rows(o.transparency));
+    rows.extend(curvature_rows(o));
+}
+
+// UIC-113/115/117/125: keep the count visible and only enable it in MSAA mode.
+fn sampling_rows(o: Options) -> [Row; 5] {
+    [
+        choice(
+            SURFACE_AA,
+            "Surface Anti-Aliasing",
+            SurfaceAa::CHOICES,
+            o.surface_aa.index(),
+            "Smooth polygon boundaries with multisampling",
+        ),
+        choice(
+            MSAA_SAMPLES,
+            "Multisample Count",
+            MsaaSamples::CHOICES,
+            o.msaa_samples.index(),
+            "4x smooths boundaries where supported and uses more graphics memory",
+        )
+        .when(When::ChoiceIn(SURFACE_AA, vec![SurfaceAa::Msaa.index()])),
         Row::number(
             PROGRESSIVE_AA,
             "Progressive AA Frames",
@@ -327,9 +366,17 @@ pub(super) fn extend_tabs(tabs: &mut [panel::Tab], show: bool) {
         .range(f64::from(PROGRESSIVE_AA_OFF), f64::from(PROGRESSIVE_AA_MAX))
         .tip("Refine edges while the view is still. Set to 1 to turn off")
         .not_channel(),
-    );
-    rows.extend(transparency::rows(o.transparency));
-    rows.extend(curvature_rows(o));
+        Row::check(PROGRESSIVE_DOF, "Progressive Depth of Field", o.progressive_dof)
+            .tip("Refine focus blur while looking through a perspective camera with Depth of Field enabled")
+            .not_channel(),
+        choice(
+            WIREFRAME_AA,
+            "Wireframe Anti-Aliasing",
+            WireframeAa::CHOICES,
+            o.wireframe_aa.index(),
+            "Off uses hard edges, System uses raster coverage, and Full smooths strokes in the shader",
+        ),
+    ]
 }
 
 // UIC-113/117. Use the property's percent field and keep dependent rows visible.

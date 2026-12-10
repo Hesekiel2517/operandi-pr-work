@@ -249,7 +249,8 @@ fn p_slope(a: vec3<f32>, m: vec3<f32>, b: vec3<f32>, t: f32) -> vec3<f32> {
   dir = normalize(dir);
   let normal = vec2<f32>(-dir.y, dir.x);
   let width = select(cam.view.z, k.z, k.z > 0.0);
-  let offset = normal * side * width * 0.5 / half;
+  out.stroke = wire_distance(width, side);
+  let offset = normal * out.stroke.x / half;
   var clip = vec4<f32>(cp.xy + offset * cp.w, cp.z, cp.w);
   out.position = pulled(clip, 0.002, EDGE_PULL);
   return out;
@@ -1536,16 +1537,10 @@ fn make_pipeline(
 /// the resident edges).
 pub struct PatchPipelines {
     pub layout: wgpu::BindGroupLayout,
-    pub fill: wgpu::RenderPipeline,
-    /// The fill with the current material programs (image layers drawn
-    /// per pixel), by the generated module it was made from.
-    pub material_fill: Option<(String, wgpu::RenderPipeline)>,
+    pub(crate) raster: PatchRaster,
+    alternate_raster: Option<PatchRaster>,
+    shader: wgpu::ShaderModule,
     pipeline_layout: wgpu::PipelineLayout,
-    samples: u32,
-    pub edges: wgpu::RenderPipeline,
-    /// Item mode's silhouette mask (selected, rollover;
-    /// item_outline_gpu.rs), from the plain fill's vertex stage.
-    pub outline_mask: [wgpu::RenderPipeline; 2],
     cull_layout: wgpu::BindGroupLayout,
     cull_fill: wgpu::ComputePipeline,
     cull_wire: wgpu::ComputePipeline,
@@ -1565,6 +1560,56 @@ pub struct PatchPipelines {
     /// Net lists uploaded so far.
     net_uploads: std::sync::atomic::AtomicU64,
 }
+/// Only the draw pipelines depend on the sample count. Patch geometry,
+/// culling, shadow passes and shared index lists serve both counts.
+pub(crate) struct PatchRaster {
+    samples: u32,
+    fill: wgpu::RenderPipeline,
+    material_fill: Option<(String, wgpu::RenderPipeline)>,
+    pub(crate) edges: wgpu::RenderPipeline,
+    pub(crate) outline_mask: [wgpu::RenderPipeline; 2],
+}
+
+impl PatchRaster {
+    fn new(
+        device: &wgpu::Device,
+        layout: &wgpu::PipelineLayout,
+        shader: &wgpu::ShaderModule,
+        samples: u32,
+    ) -> Self {
+        Self {
+            samples,
+            fill: make_pipeline(
+                device,
+                layout,
+                samples,
+                shader,
+                "vs_patch_fill",
+                "fs_fill",
+                true,
+            ),
+            edges: make_pipeline(
+                device,
+                layout,
+                samples,
+                shader,
+                "vs_patch_edge",
+                "fs",
+                false,
+            ),
+            outline_mask: crate::item_outline_gpu::mask_pipelines(
+                device,
+                layout,
+                samples,
+                shader,
+                "vs_patch_fill",
+                &[],
+            ),
+            material_fill: None,
+        }
+    }
+}
+
 #[derive(Default)]
 struct IndexLists {
     fill: operandi_core::fxhash::FxHashMap<(u8, bool, bool), (wgpu::Buffer, u32)>,
@@ -1704,17 +1749,7 @@ impl PatchPipelines {
             bind_group_layouts: &[groups[0], groups[1], groups[2], &layout],
             push_constant_ranges: &[],
         });
-        let make = |vertex: &str, fragment: &str, fill: bool| {
-            make_pipeline(
-                device,
-                &pipeline_layout,
-                samples,
-                &shader,
-                vertex,
-                fragment,
-                fill,
-            )
-        };
+        let raster = PatchRaster::new(device, &pipeline_layout, &shader, samples);
         let cull_layout = cull_layout(device);
         let cull_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("Operandi patch culling"),
@@ -1736,19 +1771,10 @@ impl PatchPipelines {
             })
         };
         Self {
-            fill: make("vs_patch_fill", "fs_fill", true),
-            edges: make("vs_patch_edge", "fs", false),
-            outline_mask: crate::item_outline_gpu::mask_pipelines(
-                device,
-                &pipeline_layout,
-                samples,
-                &shader,
-                "vs_patch_fill",
-                &[],
-            ),
-            material_fill: None,
+            raster,
+            alternate_raster: None,
+            shader,
             pipeline_layout,
-            samples,
             layout,
             cull_fill: compute("cull_fill"),
             cull_wire: compute("cull_wire"),
@@ -1838,6 +1864,16 @@ impl PatchPipelines {
     /// the generated material programs (`shader_wgsl`) the resident fill
     /// draws with, `None` for the plain one. `world` makes the resident
     /// shader around a module (gpu.rs `world_shader`).
+    pub(crate) fn select_samples(&mut self, device: &wgpu::Device, samples: u32) {
+        if self.raster.samples == samples {
+            return;
+        }
+        let raster = self.alternate_raster.take().unwrap_or_else(|| {
+            PatchRaster::new(device, &self.pipeline_layout, &self.shader, samples)
+        });
+        self.alternate_raster = Some(std::mem::replace(&mut self.raster, raster));
+    }
+
     pub fn sync_materials(
         &mut self,
         device: &wgpu::Device,
@@ -1845,10 +1881,11 @@ impl PatchPipelines {
         world: impl Fn(&str) -> String,
     ) {
         let Some(module) = module else {
-            self.material_fill = None;
+            self.raster.material_fill = None;
             return;
         };
         if self
+            .raster
             .material_fill
             .as_ref()
             .is_some_and(|(m, _)| m == module)
@@ -1857,7 +1894,7 @@ impl PatchPipelines {
         }
         let source = format!("{}\n{PATCH_SHADER}", world(module));
         if crate::material_gpu::valid(&source).is_err() {
-            self.material_fill = None;
+            self.raster.material_fill = None;
             return;
         }
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -1867,17 +1904,20 @@ impl PatchPipelines {
         let fill = make_pipeline(
             device,
             &self.pipeline_layout,
-            self.samples,
+            self.raster.samples,
             &shader,
             "vs_patch_fill",
             "fs_fill",
             true,
         );
-        self.material_fill = Some((module.to_owned(), fill));
+        self.raster.material_fill = Some((module.to_owned(), fill));
     }
     /// The fill to draw with now.
     pub fn fill(&self) -> &wgpu::RenderPipeline {
-        self.material_fill.as_ref().map_or(&self.fill, |(_, p)| p)
+        self.raster
+            .material_fill
+            .as_ref()
+            .map_or(&self.raster.fill, |(_, p)| p)
     }
 }
 

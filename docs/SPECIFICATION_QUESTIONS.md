@@ -11312,12 +11312,13 @@ The menu provisionally runs Flip U, Rotate Polygons and Mirror about U = 0.5.
   refines the mesh rasterization after a stable frame. One frame is off.
   The saved count allows 1–255. What range does the reference
   accept?
-- **§7.** Operandi chooses 4× MSAA for the shared viewport pipelines when
-  both color and depth support it, otherwise 1×. This includes movement.
-  Mesh wire strokes are shader-expanded triangles with constant fragment
-  color and coverage from rasterization. There is no independent Off,
-  System, or Full line AA switch or per-view FSAA setting. Quality keeps
-  that existing raster behavior.
+- **§7.** Surface Anti-Aliasing exposes Off and MSAA, with interoperable
+  1x and 4x counts. System preserves older layouts’ automatic 4x where
+  supported. Quality uses Off. Which other sample counts are expected?
+- **§7.** System line smoothing uses the viewport rasterizer’s native
+  coverage, with 4× samples where color and depth both support it. Off uses
+  hard-edged strokes and Full filters stroke widths in the shader. Quality
+  uses Full. The exact System backend behavior and Full filter are unverified.
 - **§11.** Apply each topology preset to an Advanced view with both mesh
   groups visible. The verified Ghost, Overlay, and lit settings apply to
   the active group. Which other values differ between the two presets, and
@@ -11326,6 +11327,15 @@ The menu provisionally runs Flip U, Rotate Polygons and Mirror about U = 0.5.
   curvature and Correct transparency depth 1 settings belong to their
   respective stages. Group flattening, shadow cascades and a viewport
   color-space selector have no matching Advanced controls here.
+
+### Progressive depth of field (Advanced viewport §8, provisional)
+
+- Look through a perspective camera with Depth of Field enabled, turn on
+  Progressive Depth of Field, and stop moving. The view uses 32 aperture
+  samples or the higher configured Progressive AA Frames count. Other camera
+  projections and free views keep their usual picture. The viewport follows
+  the camera’s focus distance or target, F-stop and iris. Which choices and
+  camera prerequisites does the reference use?
 
 ## Inactive Meshes pie (Ctrl+6, 2026-12-09, provisional)
 

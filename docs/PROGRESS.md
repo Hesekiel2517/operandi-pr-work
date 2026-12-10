@@ -5526,3 +5526,15 @@ Provisional material, lighting and overlay choices are recorded under
 - Both topology presets apply the verified Ghost, Overlay and lit settings
   to active meshes. Preset distinctions and the raster AA audit are in
   SPECIFICATION_QUESTIONS.md.
+
+- Advanced viewport **Surface Anti-Aliasing** lets each view use System,
+  Off or an explicit MSAA count. System retains the prior behavior. Quality
+  uses Off, and 4x requires support for both color and depth targets.
+- Advanced viewport **Wireframe Anti-Aliasing** adds Off and shader-smoothed
+  Full alongside the existing System coverage. Quality uses Full.
+## Advanced viewport progressive depth of field
+
+- The per-view option previews focus blur through a perspective camera at
+  rest using its existing focus, aperture and iris. It defaults off and
+  shares the progressive AA history and memory budget. The preview’s 32-frame
+  budget and camera prerequisite are provisional (§8).

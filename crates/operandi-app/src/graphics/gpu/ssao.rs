@@ -193,8 +193,8 @@ impl Pipelines {
             } else {
                 0.
             },
-            0.,
-            0.,
+            camera[7],
+            camera[11],
         ];
         state.queue.write_buffer(
             &scratch.uniform,
@@ -287,13 +287,16 @@ impl ViewportGpu {
                 target.drawn = None;
             }
         }
-        self.ssao = None;
+        self.rasters_mut().for_each(|raster| raster.ssao = None);
         dropped
     }
 
     pub(super) fn release_unused_screen_effects(&mut self) {
-        if self.ssao.is_some() && self.screen_effect_bytes() == 0 {
-            self.ssao = None;
+        let used = self.target_samples_where(|target| target.ssao.is_some());
+        for raster in self.rasters_mut() {
+            if !used[usize::from(raster.samples > 1)] {
+                raster.ssao = None;
+            }
         }
     }
 
@@ -316,7 +319,7 @@ impl ViewportGpu {
             self.release_unused_screen_effects();
             return None;
         };
-        let bytes = Scratch::bytes(size, self.samples);
+        let bytes = Scratch::bytes(size, self.raster.samples);
         if bytes > self.optional_surface_headroom {
             self.release_unused_screen_effects();
             return None;
@@ -324,10 +327,11 @@ impl ViewportGpu {
         self.ensure_target(view, size, false);
         let target = self.targets.get_mut(&view).unwrap();
         target.drawn = None;
-        target.ssao = Some(Scratch::new(&self.state.device, size, self.samples));
+        target.ssao = Some(Scratch::new(&self.state.device, size, self.raster.samples));
         self.optional_surface_headroom = self.optional_surface_headroom.saturating_sub(bytes);
-        self.ssao
-            .get_or_insert_with(|| Pipelines::new(&self.state.device, self.samples));
+        self.raster
+            .ssao
+            .get_or_insert_with(|| Pipelines::new(&self.state.device, self.raster.samples));
         Some(settings)
     }
 }
