@@ -2450,10 +2450,12 @@ impl ViewportGpu {
     ) -> TextureId {
         // A projected numeric tool preview replaces the resident scene.
         let picture = picture.filter(|frame| frame.depth.is_some() || world.is_some());
-        let (world, triangles, edges, grids) = if picture.is_some_and(|p| p.hide_overlays) {
-            (None, &[][..], &[][..], &[][..])
+        // The grid follows the current camera even while Cycles displays a
+        // coarse or stale picture and skips raster scene overlays.
+        let (world, triangles, edges) = if picture.is_some_and(|p| p.hide_overlays) {
+            (None, &[][..], &[][..])
         } else {
-            (world, triangles, edges, grids)
+            (world, triangles, edges)
         };
         let size = size.map(|x| x.clamp(1, 8192));
         let opaque_world = world.filter(|_| picture.is_none());
