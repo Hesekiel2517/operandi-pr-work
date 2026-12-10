@@ -199,7 +199,8 @@ impl WorldFrame<'_> {
         }
         let advanced = settings.drawing.advanced;
         let aperture = if advanced.progressive_dof && self.camera.through {
-            crate::camera_light_ui::viewport_camera_item(&self.editor.scene, self.camera)
+            self.camera
+                .scene_item(&self.editor.scene)
                 .and_then(|id| crate::gpu::Aperture::from_scene(self.display_scene, id))
         } else {
             None

@@ -12,6 +12,20 @@ pub enum View {
     Right,
     Left,
 }
+/// CL-17: the camera a Camera view looks through: the selected camera, or
+/// else the newest one.
+pub(crate) fn view_camera(scene: &operandi_core::Scene) -> Option<u64> {
+    if let Some(item) = scene.active().filter(|i| i.camera.is_some()) {
+        return Some(item.id);
+    }
+    scene
+        .items
+        .iter()
+        .filter(|i| i.camera.is_some())
+        .map(|i| i.id)
+        .max()
+}
+
 /// The viewport's default lens: the view's half height spans 1/1.8 at
 /// unit depth.
 pub const DEFAULT_LENS: f64 = 0.9;
@@ -321,6 +335,22 @@ impl Camera {
         } else {
             format!("{:?}", self.view)
         }
+    }
+    /// Resolve the view's camera choice against the editor's scene.
+    pub(crate) fn scene_item(&self, scene: &operandi_core::Scene) -> Option<u64> {
+        if self.through_render
+            && let Some(id) = scene.render_camera()
+        {
+            return Some(id);
+        }
+        self.through_item
+            .filter(|id| {
+                scene
+                    .items
+                    .iter()
+                    .any(|i| i.id == *id && i.camera.is_some())
+            })
+            .or_else(|| view_camera(scene))
     }
     pub fn basis(&self) -> (DVec3, DVec3, DVec3, DVec3) {
         let toward = match self.view {

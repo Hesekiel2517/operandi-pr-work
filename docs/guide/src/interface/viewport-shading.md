@@ -47,7 +47,7 @@ the Advanced style with **Ghost** transparency and **Overlay** on.
 
 ## Preview a camera’s depth of field
 
-1. Enable **Depth of Field** in a perspective camera’s properties.
+1. Turn on **Enable** in the **Depth of Field** section of a perspective camera’s properties.
 2. Choose that camera from the viewport header’s **Camera** menu.
 3. In **Advanced Options**, enable **Progressive Depth of Field**.
 4. Pause movement to let the picture refine. Adjust the camera’s
@@ -56,6 +56,7 @@ the Advanced style with **Ghost** transparency and **Overlay** on.
    controls.
 
 Focus blur clears during navigation or playback and rebuilds after you stop.
+Views with visible volumes or splats skip still-frame accumulation.
 If you also enable **Progressive AA Frames**, the two effects share an
 accumulation that uses the higher frame count. When graphics memory is tight,
 the viewport can skip this accumulation.

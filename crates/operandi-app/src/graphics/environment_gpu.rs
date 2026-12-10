@@ -460,7 +460,8 @@ fn to_gamma(c: f32) -> f32 {
   // The pixel's world ray (gpu_scene::camera_uniform's projection undone).
   var d = cam.forward.xyz;
   if (cam.params.z > 0.5) {
-    d = cam.forward.xyz + cam.right.xyz * (in.ndc.x / cam.params.x) + cam.up.xyz * (in.ndc.y / cam.params.y);
+    let shifted = in.ndc - vec2<f32>(cam.right.w, cam.up.w);
+    d = cam.forward.xyz + cam.right.xyz * (shifted.x / cam.params.x) + cam.up.xyz * (shifted.y / cam.params.y);
   }
   let world = normalize(d);
   let i = normalize(vec3<f32>(dot(options.r0.xyz, world), dot(options.r1.xyz, world), dot(options.r2.xyz, world)));

@@ -16,6 +16,7 @@
 //!   lights, selected or not, until the view's Display menu turns Show
 //!   Cameras / Show Lights on.
 use crate::camera::View;
+pub(crate) use crate::camera::view_camera;
 use crate::*;
 use operandi_core::camera_light::{
     AreaShape, Frame, LightEdit, LightFalloff, LightKind, LightRender, LightSettings, Projection,
@@ -1051,38 +1052,6 @@ pub(crate) fn camera_render_size(scene: &operandi_core::Scene, id: u64) -> [u32;
         .map_or(scene.render.frame, |c| c.render_size(scene.render.frame))
 }
 
-/// CL-17: the camera a Camera view looks through: the selected camera, or
-/// else the newest one.
-pub(crate) fn view_camera(scene: &operandi_core::Scene) -> Option<u64> {
-    if let Some(item) = scene.active().filter(|i| i.camera.is_some()) {
-        return Some(item.id);
-    }
-    scene
-        .items
-        .iter()
-        .filter(|i| i.camera.is_some())
-        .map(|i| i.id)
-        .max()
-}
-
-/// Resolve the view's camera choice against the editor's scene.
-pub(crate) fn viewport_camera_item(scene: &operandi_core::Scene, camera: &Camera) -> Option<u64> {
-    if camera.through_render
-        && let Some(id) = scene.render_camera()
-    {
-        return Some(id);
-    }
-    camera
-        .through_item
-        .filter(|id| {
-            scene
-                .items
-                .iter()
-                .any(|i| i.id == *id && i.camera.is_some())
-        })
-        .or_else(|| view_camera(scene))
-}
-
 /// The selected camera, if the primary selected item is one.
 pub(crate) fn selected_camera(scene: &operandi_core::Scene) -> Option<u64> {
     scene
@@ -1132,7 +1101,7 @@ impl Operandi {
     /// for it (Camera Item, the view menu, or a script's `view_set`), else
     /// the selected or newest camera.
     pub(crate) fn through_camera(&self) -> Option<u64> {
-        viewport_camera_item(&self.editor.scene, &self.camera)
+        self.camera.scene_item(&self.editor.scene)
     }
 
     /// What the view header and view menu call this view: the camera's

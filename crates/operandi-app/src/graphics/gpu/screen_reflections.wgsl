@@ -40,6 +40,7 @@ fn reflection_project(p: vec3<f32>, size: vec2<f32>) -> vec3<f32> {
         ndc /= p.z;
         depth = 1.0 - cam.params.w / p.z;
     }
+    ndc += vec2<f32>(cam.right.w, cam.up.w);
     return vec3<f32>((ndc * vec2<f32>(0.5, -0.5) + 0.5) * size, depth);
 }
 
@@ -117,7 +118,8 @@ fn screen_reflection(
         let depth_confidence = 1.0 - smoothstep(REFLECTION_SOLID_HIT, 1.0, depth_error);
         if depth_confidence <= 0.0 { continue; }
         let ndc = (ray.xy / size * 2.0 - 1.0) * vec2<f32>(1.0, -1.0);
-        let hit = vec3<f32>(ndc * select(1.0, z, perspective) / cam.params.xy, z);
+        let shift = vec2<f32>(cam.right.w, cam.up.w);
+        let hit = vec3<f32>((ndc - shift) * select(1.0, z, perspective) / cam.params.xy, z);
         if dot(hit - origin, normal) <= footprint { continue; }
         let edge = min(ray.xy, size - ray.xy);
         let confidence = depth_confidence * clamp(min(edge.x, edge.y) / REFLECTION_EDGE, 0.0, 1.0);

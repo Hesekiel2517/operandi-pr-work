@@ -2552,15 +2552,17 @@ impl ViewportGpu {
         {
             return held;
         }
-        if let Some(world) = world {
-            self.sync_view(view, world, effects, size, sample);
+        let camera = world.map(|world| world.sample_camera(size, sample));
+        if let Some((world, camera)) = world.zip(camera.as_ref()) {
+            self.sync_view(view, world, effects, camera);
             self.sync_peel_shader(view);
         }
         let (overlay_fill_buffer, overlay_edge_buffer, xray_edge_buffer) =
             self.overlay_buffers(world);
         let cycles_colour = picture.is_some_and(|frame| frame.depth.is_none());
         self.ensure_target(view, size, cycles_colour);
-        let under = self.prepare_under_layers(view, grids, backdrops, sky, picture);
+        let under =
+            self.prepare_under_layers(view, grids, backdrops, sky, picture, camera.as_ref());
         let tb = self.snapshot_buffer(triangles);
         let eb = self.snapshot_buffer(edges);
         let mut encoder = self
@@ -2606,6 +2608,7 @@ impl ViewportGpu {
             cycles_colour,
             refract,
             effects,
+            camera.as_ref(),
         );
         // Item kinds' blended parts (VDB Volumes), after every surface and
         // before the wire: no depth attachment, the scene's depth is read
@@ -2724,6 +2727,7 @@ impl ViewportGpu {
         backdrops: &crate::backdrop_gpu::Frame,
         sky: Option<&crate::environment_gpu::SkyDraw>,
         picture: Option<&crate::storm_gpu::ViewportPicture>,
+        camera: Option<&[f32; 24]>,
     ) -> UnderLayers {
         let cycles_colour = picture.is_some_and(|frame| frame.depth.is_none());
         let grids: Vec<_> = grids
@@ -2739,8 +2743,12 @@ impl ViewportGpu {
         };
         // HDRI stage 2: the environment picture behind everything.
         let sky = sky.filter(|_| picture.is_none()).map(|s| {
-            self.sky
-                .prepare(&self.state.device, &self.state.queue, &backdrops_camera, s)
+            self.sky.prepare(
+                &self.state.device,
+                &self.state.queue,
+                camera.unwrap_or(&backdrops_camera),
+                s,
+            )
         });
         let picture = picture.map(|s| {
             self.storm
@@ -2862,8 +2870,7 @@ impl ViewportGpu {
         view: u32,
         world: &WorldDraw,
         effects: Option<ssao::Effects>,
-        size: [u32; 2],
-        sample: u8,
+        camera: &[f32; 24],
     ) {
         let anisotropic = world
             .looks
@@ -2882,10 +2889,6 @@ impl ViewportGpu {
             self.rebuild_scene_group();
         }
         self.sync_resident(world);
-        let mut camera = world.camera;
-        if let Some(settings) = &world.progressive {
-            settings.apply(&mut camera, size, sample);
-        }
         let bytes: Vec<u8> = camera.iter().flat_map(|f| f.to_le_bytes()).collect();
         if !self.cameras.contains_key(&view) {
             let buffer = self.state.device.create_buffer(&wgpu::BufferDescriptor {
@@ -3193,6 +3196,7 @@ impl ViewportGpu {
         cycles_colour: bool,
         refract: bool,
         effects: Option<ssao::Effects>,
+        camera: Option<&[f32; 24]>,
     ) {
         let screen = effects.zip(target.ssao.as_ref()).zip(self.ssao.as_ref());
         let scratch = screen.map(|((_, scratch), _)| TargetViews {
@@ -3216,7 +3220,7 @@ impl ViewportGpu {
                 [&self.scene_group, &self.patch_scene_group],
             );
         }
-        if let Some(world) = world
+        if let Some((world, camera)) = world.zip(camera)
             && (target.screen_reflections.is_some() || screen.is_some())
         {
             drop(pass);
@@ -3224,14 +3228,7 @@ impl ViewportGpu {
                 self.reflect_scene(encoder, snapshot, source, world, view);
             }
             if let Some(((settings, scratch), pipelines)) = screen {
-                pipelines.apply(
-                    &self.state,
-                    encoder,
-                    scratch,
-                    views,
-                    &world.camera,
-                    settings,
-                );
+                pipelines.apply(&self.state, encoder, scratch, views, camera, settings);
             }
             pass = Self::surface_pass(encoder, views, refract, false);
         }
@@ -4632,6 +4629,14 @@ fn merged(ranges: &[std::ops::Range<usize>]) -> Vec<std::ops::Range<usize>> {
 
 /// The look index of a shown group.
 impl WorldDraw {
+    fn sample_camera(&self, size: [u32; 2], sample: u8) -> [f32; 24] {
+        let mut camera = self.camera;
+        if let Some(sampling) = &self.progressive {
+            sampling.apply(&mut camera, size, sample);
+        }
+        camera
+    }
+
     fn diffuse_slot(&self, geometry: &crate::gpu_scene::ItemGeometry) -> u32 {
         geometry
             .diffuse_tag
