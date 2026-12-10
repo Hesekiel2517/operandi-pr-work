@@ -18,6 +18,7 @@ mod metadata;
 mod phase1;
 pub mod preset_items;
 mod q001;
+mod render_pass_import;
 mod rig_import;
 mod schematic_import;
 mod shading_import;

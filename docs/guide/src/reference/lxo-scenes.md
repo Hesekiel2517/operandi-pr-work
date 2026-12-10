@@ -18,6 +18,7 @@
 - **Materials in newer LXO scenes** keep their basic saved settings, including color and roughness. In the **Shading** tab, the Shader Tree shows the imported material layers and their groups. Polygon material tags still come in from older scenes.
 - **Morph maps** come in as morph shapes on the mesh, and weight maps as weight maps.
 - **Channel sets** come in with their names, their channels in the same order, and the same set current, so the channel panel opens as it was. Whole items placed in a set, and channels Operandi has no equivalent for (such as a mesh's visibility), are left out. Key sets and other kinds of group are not channel sets and stay out.
+- **Render pass groups** come in with **File > Open** and show in the **Render Passes** panel: each group with its name, its channels and items, and its passes in the same order with their names, their **Render** setting and the values each pass stores. Material settings a pass changes, such as a colour, come in as that material's channels. No pass is active when the scene opens, so it shows its base values; click a pass to switch to it. Values on channels Operandi has no equivalent for are left out, and the report counts them.
 
 ## What is left out
 
@@ -27,7 +28,8 @@ The import report lists everything it didn't bring in, by kind. The common ones:
 - Animated morph amounts (the shapes come in, still).
 - Deformers other than skins, most rig modifiers (including matrix blends, and Math's remainder and average), physics, particles and baked point caches.
 - Texture layers, selection-set material masks, and keys on materials and shader layers.
-- Extra animation layers and render passes; only the main animation comes in.
+- Extra animation layers; only the main animation comes in.
+- Render pass groups when you use **File > Import** (use **File > Open** for them).
 - Changes made at the current time without keying them, on keyed channels. The report says how many.
 - Keys on pivot transforms.
 
