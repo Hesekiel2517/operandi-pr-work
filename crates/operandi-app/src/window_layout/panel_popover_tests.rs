@@ -166,3 +166,47 @@ fn the_docked_copy_stays_live_beside_the_popover() {
         a.panel_popovers.active = None;
     }
 }
+
+/// A kit's panel opens as a popover by its `kit.` id, with its own label
+/// on the strip; a pinned popover stays when another opens, and its line
+/// closes it again.
+#[test]
+fn kit_panels_pop_over_and_pinned_ones_stay() {
+    use operandi_core::kit_manifest::PanelDecl;
+    use operandi_core::kit_panel;
+    let decl: PanelDecl = serde_json::from_value(
+        serde_json::json!({"id": "kernel", "label": "Popover Kernel", "status": "ready"}),
+    )
+    .unwrap();
+    kit_panel::set_kit_panels("popover_kit", "Popover Kit", &[decl]);
+    let kernel =
+        line_panel("operandi.panel.popover panel:kit.popover_kit.kernel").expect("a kit panel");
+    assert_eq!(kernel, PopPanel::Kit("popover_kit.kernel"));
+    assert_eq!(kernel.id(), "kit.popover_kit.kernel");
+    assert_eq!(kernel.title(), "Popover Kernel");
+    assert_eq!(PopPanel::from_id("kit.popover_kit.nothing"), None);
+    let mut a = box_app();
+    let ctx = Context::default();
+    let at = pos2(600., 400.);
+    frame(&mut a, &ctx, vec![Event::PointerMoved(at)]);
+    a.execute(&kernel.line());
+    frame(&mut a, &ctx, vec![]);
+    assert!(a.panel_popover_open(kernel));
+    a.panel_popovers.active.as_mut().unwrap().pinned = true;
+    // Another popover opens beside the pinned one.
+    a.execute("operandi.panel.popover panel:toolbox");
+    frame(&mut a, &ctx, vec![]);
+    assert!(a.panel_popover_open(kernel), "the pinned one stays");
+    assert!(a.panel_popover_open(PopPanel::Toolbox));
+    assert_eq!(a.panel_popovers.pinned.len(), 1);
+    assert!(a.panel_popovers.pinned[0].rect.is_some(), "drawn");
+    // Rolling off closes the unpinned one only.
+    frame(&mut a, &ctx, vec![Event::PointerMoved(at + vec2(4., 4.))]);
+    frame(&mut a, &ctx, vec![Event::PointerMoved(pos2(20., 880.))]);
+    frame(&mut a, &ctx, vec![]);
+    assert!(a.panel_popover_open(kernel));
+    // Its line closes it.
+    a.execute(&kernel.line());
+    assert!(!a.panel_popover_open(kernel));
+    kit_panel::forget_kit("popover_kit");
+}
