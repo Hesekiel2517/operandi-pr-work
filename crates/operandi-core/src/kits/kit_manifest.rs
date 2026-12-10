@@ -450,6 +450,47 @@ pub struct MeshOpDecl {
     pub fields: Vec<MeshOpField>,
 }
 
+pub(crate) fn check_meshop_decls<'a>(
+    decls: impl IntoIterator<Item = &'a MeshOpDecl>,
+) -> Result<()> {
+    let mut op_names = std::collections::BTreeSet::new();
+    for op in decls {
+        let shaped = !op.name.is_empty()
+            && op.name.len() <= MAX_ID_LEN
+            && op.name.starts_with(|ch: char| ch.is_ascii_lowercase())
+            && op.name.chars().all(|ch| ch.is_ascii_alphanumeric());
+        if !shaped {
+            return Err(format!(
+                "Mesh operation \"{}\" must be 1 to {MAX_ID_LEN} letters and digits, starting lower case",
+                op.name
+            ));
+        }
+        if !op_names.insert(op.name.as_str()) {
+            return Err(format!("Mesh operation {} is listed twice", op.name));
+        }
+        if op.label.trim().is_empty() || op.folder.trim().is_empty() {
+            return Err(format!(
+                "Mesh operation {} needs a label and a folder",
+                op.name
+            ));
+        }
+        if let Some(f) = &op.function
+            && (f.is_empty() || !f.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'))
+        {
+            return Err(format!(
+                "Mesh operation {}: function \"{f}\" isn't a Python name",
+                op.name
+            ));
+        }
+        check_fields(
+            &format!("Mesh operation {}", op.name),
+            &op.fields,
+            &FIELD_KINDS,
+        )?;
+    }
+    Ok(())
+}
+
 fn default_meshop_folder() -> String {
     "Kits".into()
 }
@@ -1092,42 +1133,7 @@ impl KitManifest {
         if !self.meshops.is_empty() && self.python.is_none() {
             return Err("[[meshop]] needs a [python] part to compute it".into());
         }
-        let mut op_names = std::collections::BTreeSet::new();
-        for op in &self.meshops {
-            let shaped = !op.name.is_empty()
-                && op.name.len() <= MAX_ID_LEN
-                && op.name.starts_with(|ch: char| ch.is_ascii_lowercase())
-                && op.name.chars().all(|ch| ch.is_ascii_alphanumeric());
-            if !shaped {
-                return Err(format!(
-                    "Mesh operation \"{}\" must be 1 to {MAX_ID_LEN} letters and digits, starting lower case",
-                    op.name
-                ));
-            }
-            if !op_names.insert(op.name.as_str()) {
-                return Err(format!("Mesh operation {} is listed twice", op.name));
-            }
-            if op.label.trim().is_empty() || op.folder.trim().is_empty() {
-                return Err(format!(
-                    "Mesh operation {} needs a label and a folder",
-                    op.name
-                ));
-            }
-            if let Some(f) = &op.function
-                && (f.is_empty() || !f.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'))
-            {
-                return Err(format!(
-                    "Mesh operation {}: function \"{f}\" isn't a Python name",
-                    op.name
-                ));
-            }
-            check_fields(
-                &format!("Mesh operation {}", op.name),
-                &op.fields,
-                &FIELD_KINDS,
-            )?;
-        }
-        Ok(())
+        check_meshop_decls(&self.meshops)
     }
 
     fn check_menus(&self) -> Result<()> {

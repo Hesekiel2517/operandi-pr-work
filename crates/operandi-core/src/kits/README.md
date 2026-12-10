@@ -43,4 +43,6 @@ The app side (commands, Kit Manager, Kits menu, panels) is in
 `kits/` pages.
 
 API 4 worker manifest preflight lives in `kit_contract.rs`. The installed-kit
-loader still uses `kit_manifest.rs` for API 1–3.
+loader still uses `kit_manifest.rs` for API 1–3. `kit_meshop_bulk.rs`
+owns the API 4 position batch, validation and registration lifetime. Its
+runner is supplied by the binding for the enabled worker.

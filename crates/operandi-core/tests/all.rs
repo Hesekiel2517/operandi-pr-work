@@ -461,6 +461,8 @@ mod kit_item_kinds;
 mod kit_live;
 #[path = "kit_materials.rs"]
 mod kit_materials;
+#[path = "kit_meshop_bulk.rs"]
+mod kit_meshop_bulk;
 #[path = "kit_packages.rs"]
 mod kit_packages;
 #[path = "kit_reach.rs"]

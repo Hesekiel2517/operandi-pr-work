@@ -15,6 +15,7 @@ pub mod kit_live;
 pub mod kit_manifest;
 pub mod kit_materials;
 pub mod kit_meshop;
+pub mod kit_meshop_bulk;
 pub mod kit_panel;
 pub mod kit_progress;
 pub mod kit_reference;
