@@ -143,17 +143,21 @@ pub struct ContinuumSettings {
     pub open_top: bool,
     /// Liquid keeps its swirls and turns (APIC transfer); off is the
     /// FLIP/PIC blend that Splashiness sets.
+    #[serde(skip_serializing_if = "is_true")]
     pub apic: bool,
     /// Keeps the particles even through the liquid (Liquid): refills
     /// voxels that ran thin, thins crowded ones, and moves particles into
     /// the holes of thin stretching sheets.
+    #[serde(skip_serializing_if = "is_true")]
     pub reseed: bool,
     /// N/m (Liquid; water is 0.073): pulls drops round and holds thin
     /// streams together. 0 is none.
+    #[serde(skip_serializing_if = "is_zero_tension")]
     pub surface_tension: f64,
     /// Voxels of particles under the surface (Liquid); the liquid deeper
     /// down is kept on the grid, which is far cheaper. 0 is off
     /// (particles everywhere), else 2 to 16.
+    #[serde(skip_serializing_if = "is_zero_band")]
     pub narrow_band: u32,
     // The material laws' finer settings (native version 116). `None` is
     // the type's own value (`ContinuumKind::own_values`), so a body made
@@ -174,6 +178,18 @@ pub struct ContinuumSettings {
     /// Pa, how hard Slurry resists being squeezed.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bulk_modulus: Option<f64>,
+}
+
+fn is_true(value: &bool) -> bool {
+    *value
+}
+
+fn is_zero_tension(value: &f64) -> bool {
+    *value == 0.0
+}
+
+fn is_zero_band(value: &u32) -> bool {
+    *value == 0
 }
 
 impl Default for ContinuumSettings {

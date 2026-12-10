@@ -260,6 +260,18 @@ fn liquid_quality_settings_run_and_a_narrow_band_shows_whole() {
         (Some(false), Some(true), Some(2))
     );
     assert_eq!(c["surfaceTension"].as_f64(), Some(0.073));
+    let scene = persistence::encode(&e.scene).unwrap();
+    let mut doc: Value = serde_json::from_slice(&scene).unwrap();
+    assert_eq!(doc["version"], 117);
+    let reopened = persistence::decode(&scene).unwrap();
+    assert_eq!(
+        reopened.item(block).unwrap().continuum(),
+        e.scene.item(block).unwrap().continuum()
+    );
+    doc["version"] = 116.into();
+    let older = serde_json::to_vec(&doc).unwrap();
+    assert!(persistence::decode(&older).unwrap_err().contains("117"));
+
     ok(&mut e, "operandi.physics.simulate frame:6");
     go_to(&mut e, 6);
     let (points, _) = shown(&e, block);

@@ -21,7 +21,23 @@ pub(super) const MAX_LOAD_BYTES: u64 = 256 << 30;
 // branches merge in another order. The physics stack (#698 to #862) took
 // 97 to 106 on its branch and became 101 to 109 when it merged after
 // main's 97 (stack rows), 99 (generators) and 100.
-const CURRENT_VERSION: u32 = MATERIAL_VALUES_VERSION;
+const CURRENT_VERSION: u32 = LIQUID_QUALITY_VERSION;
+
+/// Version 117: explicitly changed liquid quality settings.
+const LIQUID_QUALITY_VERSION: u32 = 117;
+
+fn has_liquid_quality_settings(scene: &Scene) -> bool {
+    scene
+        .items
+        .iter()
+        .filter_map(|item| item.continuum())
+        .any(|settings| {
+            !settings.apic
+                || !settings.reseed
+                || settings.surface_tension != 0.0
+                || settings.narrow_band != 0
+        })
+}
 
 /// Version 116: optional material law parameters for sand, snow, soil and slurry.
 const MATERIAL_VALUES_VERSION: u32 = 116;
@@ -1317,7 +1333,8 @@ type VersionCheck = fn(&Scene) -> bool;
 
 /// The newest version `scene` needs among these features (96 and later).
 fn native_version_from_96(scene: &Scene) -> Option<u32> {
-    let checks: [(VersionCheck, u32); 19] = [
+    let checks: [(VersionCheck, u32); 20] = [
+        (has_liquid_quality_settings, LIQUID_QUALITY_VERSION),
         (has_fine_material_values, MATERIAL_VALUES_VERSION),
         (has_particle_surfaces, PARTICLE_SURFACE_VERSION),
         (
@@ -2063,6 +2080,11 @@ fn settle_document(
 /// Refuses a file that says it is older than the features it holds
 /// (versions 52, 55 and 76 onwards; decode_document checks the rest).
 fn check_newer_features(doc: &Document) -> Result<()> {
+    if doc.version < LIQUID_QUALITY_VERSION && has_liquid_quality_settings(&doc.scene) {
+        return Err(format!(
+            "Liquid quality settings require native version {LIQUID_QUALITY_VERSION}"
+        ));
+    }
     if doc.version < MATERIAL_VALUES_VERSION && has_fine_material_values(&doc.scene) {
         return Err(format!(
             "Material Body values require native version {MATERIAL_VALUES_VERSION}"
