@@ -6,6 +6,7 @@
 //! timeline track per row: the row's bar and its keys, dragged in time.
 //! Operandi keeps nothing: every change runs the file's command (one of
 //! the kit's own), the kit changes its data and writes the file again.
+use crate::controls::numeric_tab;
 use crate::*;
 use operandi_core::kit_panel::KitView;
 use serde::Deserialize;
@@ -886,7 +887,8 @@ fn menu_field(ui: &mut egui::Ui, f: &Field, id: &str, cmd: &str, run: &mut Vec<S
             }
             ColumnKind::Number => {
                 let mut v = f.value.as_f64().unwrap_or(0.);
-                let mut drag = egui::DragValue::new(&mut v).max_decimals(f.decimals.unwrap_or(3));
+                let mut drag =
+                    numeric_tab::DragValue::new(&mut v).max_decimals(f.decimals.unwrap_or(3));
                 if let (Some(lo), Some(hi)) = (f.min, f.max) {
                     drag = drag.range(lo..=hi);
                 }
@@ -899,13 +901,25 @@ fn menu_field(ui: &mut egui::Ui, f: &Field, id: &str, cmd: &str, run: &mut Vec<S
                 }
             }
             ColumnKind::Label => {
-                let mut text = cell_text(Some(&f.value));
+                let base = cell_text(Some(&f.value));
+                let field_id = ui.make_persistent_id(("kit-stack-menu-text", id, &f.key));
+                let mut text = ui
+                    .ctx()
+                    .data(|data| data.get_temp(field_id))
+                    .unwrap_or_else(|| base.clone());
                 let r = ui.add_sized(
                     egui::vec2(FIELD_WIDTH * 2., ROW_HEIGHT - 2.),
-                    egui::TextEdit::singleline(&mut text),
+                    egui::TextEdit::singleline(&mut text).id(field_id),
                 );
-                if r.lost_focus() && text != cell_text(Some(&f.value)) {
-                    set(run, text);
+                // UIC-51: Tab accepts the draft and moves to the next field.
+                numeric_tab::register(ui, &r, Some(&text));
+                if r.lost_focus() {
+                    ui.ctx().data_mut(|data| data.remove::<String>(field_id));
+                    if numeric_tab::accepted(&r) && text != base {
+                        set(run, text);
+                    }
+                } else if r.changed() {
+                    ui.ctx().data_mut(|data| data.insert_temp(field_id, text));
                 }
             }
         }
@@ -990,7 +1004,8 @@ fn stack_cell(
             let k = (row.id.clone(), c.key.clone());
             let base = value.and_then(Value::as_f64).unwrap_or(0.);
             let mut v = state.drafts.get(&k).copied().unwrap_or(base);
-            let mut drag = egui::DragValue::new(&mut v).max_decimals(c.decimals.unwrap_or(1));
+            let mut drag =
+                numeric_tab::DragValue::new(&mut v).max_decimals(c.decimals.unwrap_or(1));
             if let (Some(lo), Some(hi)) = (c.min, c.max) {
                 drag = drag.range(lo..=hi);
             }
