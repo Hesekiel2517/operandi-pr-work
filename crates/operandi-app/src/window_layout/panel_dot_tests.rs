@@ -3357,5 +3357,10 @@ fn collapsing_left_keeps_the_right_column_width_and_divider() {
     let view = dock_leaf(&a, Pane::Viewport(0));
     let gap = pos2((view.right() + items.left()) / 2., view.center().y);
     drag_raw(&mut a, &ctx, gap, gap - vec2(55., 0.), Modifiers::NONE);
-    assert!(dock_leaf(&a, Pane::Items).width() > right + 30.);
+    let items = dock_leaf(&a, Pane::Items);
+    assert!(items.width() > right + 30.);
+    let view = dock_leaf(&a, Pane::Viewport(0));
+    let gap = pos2((view.right() + items.left()) / 2., view.center().y);
+    drag_raw(&mut a, &ctx, gap, gap + vec2(55., 0.), Modifiers::NONE);
+    assert!((dock_leaf(&a, Pane::Items).width() - right).abs() < 3.);
 }

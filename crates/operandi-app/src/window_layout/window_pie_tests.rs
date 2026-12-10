@@ -350,7 +350,9 @@ fn double_clicking_a_zone_divider_closes_only_that_zone() {
         for open in Zone::BUILD {
             run(&mut a, &ctx, &open.line());
         }
-        let r = zone_rect(&a, zone);
+        let tiles = &a.views.main.tiles;
+        let id = tiles.find_pane(&a.zone_pane(zone).unwrap()).unwrap();
+        let r = tiles.rect(id).unwrap();
         let gap = operandi_layout::GAP / 2.;
         let at = match zone {
             Zone::Left => pos2(r.right() + gap, r.center().y),
@@ -378,7 +380,13 @@ fn double_clicking_a_zone_divider_closes_only_that_zone() {
         }
         frames(&mut a, &ctx, 2);
         for other in Zone::BUILD {
-            assert_eq!(a.zone_open(other), other != zone, "{zone:?} at {at:?}");
+            assert_eq!(
+                a.zone_open(other),
+                other != zone,
+                "{zone:?} at {at:?}, rect {r:?}, layer {:?}, status {}",
+                ctx.layer_id_at(at),
+                a.status,
+            );
         }
         assert!(!a.layouts.left_collapsed && !a.layouts.right_collapsed);
         run(&mut a, &ctx, &zone.line());

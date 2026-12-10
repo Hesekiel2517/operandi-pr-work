@@ -560,7 +560,14 @@ impl Operandi {
         }
         let removed = self.strip_zones(next);
         let mut placed: BTreeMap<Zone, Pane> = BTreeMap::new();
-        for zone in Zone::BUILD {
+        // Without a lower split to hold both areas, carve out the right
+        // zone before dividing the remaining width between the left and views.
+        let order = if want.contains_key(&Zone::Lower) {
+            Zone::BUILD
+        } else {
+            [Zone::Right, Zone::Left, Zone::Lower]
+        };
+        for zone in order {
             let Some(&content) = want.get(&zone) else {
                 continue;
             };
