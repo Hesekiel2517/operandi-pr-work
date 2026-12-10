@@ -23,6 +23,7 @@ mod error;
 mod events;
 pub mod fit;
 mod flip;
+mod flip_apic;
 mod flip_grid;
 mod flip_seed;
 mod flip_world;
@@ -57,7 +58,7 @@ pub use constraint::{ConstraintDesc, ConstraintId, ConstraintKind, Motor, touchi
 pub use error::{PhysicsError, Result};
 pub use events::{SimEvent, events_between};
 pub use flip::{
-    FlipDesc, FlipEmitter, FlipEmitterShape, FlipFill, FlipFrame, FlipId, FlipShape,
+    FlipDesc, FlipEmitter, FlipEmitterShape, FlipFill, FlipFrame, FlipId, FlipShape, FlipTransfer,
     MAX_FLIP_PARTICLES, MAX_FLIP_VOXELS,
 };
 pub use forces::{
@@ -93,6 +94,8 @@ mod cloth_contact_tests;
 mod cloth_tests;
 #[cfg(test)]
 mod constraint_tests;
+#[cfg(test)]
+mod flip_apic_tests;
 #[cfg(test)]
 mod flip_tests;
 #[cfg(test)]

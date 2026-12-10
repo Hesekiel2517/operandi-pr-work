@@ -72,8 +72,8 @@ upres or turbulence detail, smoke pushing bodies or particles, a moving
 domain, and writing VDB (core's job).
 
 Stage 10, FLIP liquid (`src/flip_world.rs`, `flip_grid.rs`,
-`flip_seed.rs`): incompressible liquid on particles and the smoke's MAC
-grid, stepped after the smoke, after Zhu and Bridson 2005 and Bridson's
+`flip_seed.rs`, `flip_apic.rs`): incompressible liquid on particles and
+the smoke's MAC grid, stepped after the smoke, after Zhu and Bridson 2005 and Bridson's
 "Fluid Simulation for Computer Graphics". Per step: emit, mark voxels
 inside bodies solid (with their velocity), particles to grid (trilinear
 on the faces), liquid voxels are those holding a particle, gravity and
@@ -87,6 +87,14 @@ random is carried. The `.opsim` file keeps every frame's particles in a
 `FLIP` chunk. Per frame on the dam-break probe (single run on a busy
 machine, `flip_tests::flip_speed_probe`): 24 voxels a metre (2.6k
 particles) 3-6 ms, 48 (21k) about 65 ms, 96 (166k) about 1.4 s.
+`FlipDesc::transfer` picks how velocity moves between particles and grid:
+FLIP (the default, blended by `flip_ratio`) or APIC (`flip_apic.rs`, after
+Jiang et al. 2015), where each particle also carries its velocity's
+gradient. APIC keeps turning and shearing motion without FLIP's noise or
+PIC's damping (a spinning ball keeps about as much spin as 95% FLIP, PIC
+loses nearly all of it). The gradients ride in `FlipFrame::affine`, so a
+resume stays exact; `.opsim` writes them in format 2 of the `FLIP` chunk
+and still reads format 1.
 Not there yet: surfacing (a mesh or SDF from the particles; core's job
 or a later stage), ghost-fluid free surface and fractional (cut-cell)
 solid boundaries, density correction or reseeding, spray, foam and

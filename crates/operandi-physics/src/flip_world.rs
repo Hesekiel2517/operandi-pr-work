@@ -16,7 +16,8 @@
 //!    their faces (`smoke_pressure.rs`, MIC(0) conjugate gradients);
 //! 6. the new velocity is extended into the air again;
 //! 7. each particle takes the grid's change since the copy (FLIP) blended
-//!    with the grid's velocity (PIC) by `flip_ratio`, and moves through
+//!    with the grid's velocity (PIC) by `flip_ratio`, or with APIC the
+//!    grid's velocity and its gradient (`flip_apic.rs`), and moves through
 //!    the grid velocity with a midpoint (RK2) step;
 //! 8. particles inside a body are pushed out to its surface, losing their
 //!    velocity into it (and along it, for no-slip); closed walls hold them
@@ -29,7 +30,8 @@
 use rapier3d::math::Vector;
 
 use crate::error::{PhysicsError, Result};
-use crate::flip::{FlipDesc, FlipFrame, MAX_FLIP_SUBSTEPS};
+use crate::flip::{FlipDesc, FlipFrame, FlipTransfer, MAX_FLIP_SUBSTEPS};
+use crate::flip_apic::{affine_at, to_grid_affine};
 use crate::flip_grid::{
     Faces, centre_velocities, extrapolate, grid_point, liquid_cells, liquid_faces, to_grid,
     velocity_at,
@@ -246,7 +248,19 @@ impl FlipWorld {
         } else {
             2
         };
-        let transfer = to_grid(d, &particles.positions, &particles.velocities);
+        let apic = run.desc.transfer == FlipTransfer::Apic;
+        let transfer = if apic {
+            particles.affine.resize(particles.len(), [0.0; 9]);
+            to_grid_affine(
+                d,
+                &particles.positions,
+                &particles.velocities,
+                &particles.affine,
+            )
+        } else {
+            particles.affine.clear();
+            to_grid(d, &particles.positions, &particles.velocities)
+        };
         let liquid = liquid_cells(d, &particles.positions, &solids.solid);
         // Every face a particle samples got some of that particle's own
         // weight, so the old velocity needs no extending: faces nothing
@@ -308,14 +322,20 @@ impl FlipWorld {
         let d = &run.d;
         let desc = &run.desc;
         let ratio = desc.flip_ratio;
+        let apic = desc.transfer == FlipTransfer::Apic;
         let moved = par_map(particles.len(), |i| {
             let p = particles.positions[i];
             let v = particles.velocities[i];
             let g = grid_point(d, p);
             let pic = velocity_at(d, vel, g);
-            let before = velocity_at(d, old, g);
-            let mut v: [f32; 3] =
-                [0, 1, 2].map(|a| ratio * (v[a] + pic[a] - before[a]) + (1.0 - ratio) * pic[a]);
+            let (mut v, affine) = if apic {
+                (pic, Some(affine_at(d, vel, g)))
+            } else {
+                let before = velocity_at(d, old, g);
+                let blended =
+                    [0, 1, 2].map(|a| ratio * (v[a] + pic[a] - before[a]) + (1.0 - ratio) * pic[a]);
+                (blended, None)
+            };
             let k1 = pic;
             let mid = [0, 1, 2].map(|a| p[a] + 0.5 * h * k1[a]);
             let k2 = velocity_at(d, vel, grid_point(d, mid));
@@ -325,12 +345,15 @@ impl FlipWorld {
             }
             let keep = hold_in(d, desc.closed_walls, &mut p, &mut v)
                 && p.iter().chain(&v).all(|x| x.is_finite());
-            (p, v, keep)
+            (p, v, affine, keep)
         });
         let mut keep = Vec::with_capacity(moved.len());
-        for (i, (p, v, k)) in moved.into_iter().enumerate() {
+        for (i, (p, v, affine, k)) in moved.into_iter().enumerate() {
             particles.positions[i] = p;
             particles.velocities[i] = v;
+            if let Some(c) = affine {
+                particles.affine[i] = c;
+            }
             keep.push(k);
         }
         if keep.iter().any(|k| !k) {

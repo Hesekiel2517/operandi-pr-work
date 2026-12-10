@@ -19,23 +19,23 @@ const BLOCK: u64 = 2;
 /// Voxels of 1/24 m.
 const DX: f32 = 1.0 / 24.0;
 
-fn run(setup: SimSetup, to: i32) -> Simulation {
+pub(crate) fn run(setup: SimSetup, to: i32) -> Simulation {
     let mut sim = Simulation::new(setup).unwrap();
     sim.advance_to(to, &AtomicBool::new(false), |_| {}).unwrap();
     sim
 }
 
-fn liquid(sim: &Simulation, frame: i32) -> FlipFrame {
+pub(crate) fn liquid(sim: &Simulation, frame: i32) -> FlipFrame {
     sim.frame(frame).unwrap().state.flips[0].clone()
 }
 
 /// A closed tank 1 m long, 0.5 m high and 0.25 m deep (24 × 12 × 6).
-fn tank() -> FlipDesc {
+pub(crate) fn tank() -> FlipDesc {
     FlipDesc::new(FlipId(LIQUID), [0.0; 3], [1.0, 0.5, 0.25], DX)
 }
 
 /// Liquid in an axis-aligned box from `lo` to `hi`.
-fn block_fill(lo: Vec3, hi: Vec3) -> FlipFill {
+pub(crate) fn block_fill(lo: Vec3, hi: Vec3) -> FlipFill {
     FlipFill {
         shape: FlipShape::Box {
             half_extents: [0, 1, 2].map(|a| 0.5 * (hi[a] - lo[a])),
@@ -46,13 +46,13 @@ fn block_fill(lo: Vec3, hi: Vec3) -> FlipFill {
 }
 
 /// A column of water at the tank's −X end.
-fn dam() -> FlipDesc {
+pub(crate) fn dam() -> FlipDesc {
     let mut desc = tank();
     desc.fills.push(block_fill([0.0; 3], [0.25, 0.375, 0.25]));
     desc
 }
 
-fn scene(desc: FlipDesc, frames: i32) -> SimSetup {
+pub(crate) fn scene(desc: FlipDesc, frames: i32) -> SimSetup {
     SimSetup {
         settings: settings(frames),
         bodies: Vec::new(),
@@ -412,7 +412,7 @@ fn bad_domains_are_refused() {
 }
 
 /// A busy scene: a dam break against a block, an emitter, a wind.
-fn busy() -> SimSetup {
+pub(crate) fn busy() -> SimSetup {
     let mut desc = dam();
     let mut emitter = FlipEmitter::new(
         FlipEmitterShape::Box {
@@ -446,7 +446,7 @@ fn busy() -> SimSetup {
     setup
 }
 
-fn bytes(sim: &Simulation, frames: std::ops::RangeInclusive<i32>) -> Vec<Vec<u8>> {
+pub(crate) fn bytes(sim: &Simulation, frames: std::ops::RangeInclusive<i32>) -> Vec<Vec<u8>> {
     frames
         .map(|f| postcard::to_stdvec(&sim.frame(f).unwrap().state.flips).unwrap())
         .collect()

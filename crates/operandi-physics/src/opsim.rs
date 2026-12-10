@@ -44,9 +44,11 @@ const TAG_BROKEN: [u8; 4] = *b"BRKN";
 const TAG_PARTICLES: [u8; 4] = *b"PRTC";
 /// Every frame's FLIP liquid particles (stage 10), laid out like the
 /// particles; only written when there is liquid. They are the liquid's
-/// whole state, so a resume needs nothing else.
+/// whole state, so a resume needs nothing else. Format 2 added the APIC
+/// gradients (`FlipFrame::affine`); format 1 files still read.
 const TAG_FLIPS: [u8; 4] = *b"FLIP";
-const FLIPS_FORMAT: u8 = 1;
+const FLIPS_FORMAT: u8 = 2;
+pub(crate) const FLIPS_FORMAT_NO_AFFINE: u8 = 1;
 const PARTICLES_FORMAT: u8 = 1;
 /// Every frame's cloth (stage 6), laid out like the particles; only
 /// written when there is cloth.
@@ -558,11 +560,9 @@ fn decode_flips(raw: &[u8], cache: &mut SimCache) -> Result<()> {
     let Some((&format, body)) = raw.split_first() else {
         return format_error("empty liquid chunk");
     };
-    if format != FLIPS_FORMAT {
+    let Some(frames) = flip_frames(format, body)? else {
         return Ok(()); // a later format: the frames come in without liquid
-    }
-    let frames: Vec<(i32, Vec<FlipFrame>)> =
-        postcard::from_bytes(body).map_err(|e| PhysicsError::Format(format!("liquid: {e}")))?;
+    };
     for (frame, flips) in frames {
         if flips.iter().any(|f| !f.is_consistent()) {
             return format_error("a liquid frame's lists differ in length");
@@ -572,6 +572,53 @@ fn decode_flips(raw: &[u8], cache: &mut SimCache) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// Each frame's liquid domains.
+pub(crate) type FlipFrames = Vec<(i32, Vec<FlipFrame>)>;
+
+/// The `(frame, domains)` pairs of a liquid chunk's body in `format`, or
+/// `None` for a format this reader doesn't know.
+pub(crate) fn flip_frames(format: u8, body: &[u8]) -> Result<Option<FlipFrames>> {
+    let error = |e: postcard::Error| PhysicsError::Format(format!("liquid: {e}"));
+    Ok(Some(match format {
+        FLIPS_FORMAT => postcard::from_bytes(body).map_err(error)?,
+        FLIPS_FORMAT_NO_AFFINE => {
+            let old: Vec<(i32, Vec<FlipFrameNoAffine>)> =
+                postcard::from_bytes(body).map_err(error)?;
+            old.into_iter()
+                .map(|(frame, flips)| (frame, flips.into_iter().map(FlipFrame::from).collect()))
+                .collect()
+        }
+        _ => return Ok(None),
+    }))
+}
+
+/// A liquid frame as format 1 wrote it, before APIC.
+#[derive(serde::Deserialize)]
+struct FlipFrameNoAffine {
+    flip: crate::flip::FlipId,
+    ids: Vec<u64>,
+    positions: Vec<[f32; 3]>,
+    velocities: Vec<[f32; 3]>,
+    next_id: u64,
+    particle_volume: f32,
+    voxel_size: f32,
+}
+
+impl From<FlipFrameNoAffine> for FlipFrame {
+    fn from(f: FlipFrameNoAffine) -> FlipFrame {
+        FlipFrame {
+            flip: f.flip,
+            ids: f.ids,
+            positions: f.positions,
+            velocities: f.velocities,
+            affine: Vec::new(),
+            next_id: f.next_id,
+            particle_volume: f.particle_volume,
+            voxel_size: f.voxel_size,
+        }
+    }
 }
 
 /// Frames with material points: `(frame, bodies)` pairs, after a format

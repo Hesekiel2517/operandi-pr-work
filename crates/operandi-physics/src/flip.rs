@@ -128,6 +128,22 @@ impl FlipEmitter {
     }
 }
 
+/// How velocity moves between the particles and the grid.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum FlipTransfer {
+    /// The grid's change (FLIP) blended with its velocity (PIC) by
+    /// `flip_ratio`: lively, a little noisy.
+    #[default]
+    Flip,
+    /// Affine particle-in-cell (Jiang et al. 2015): each particle also
+    /// carries its velocity's change across space, so turning and shearing
+    /// motion survives the round trip without FLIP's noise or PIC's
+    /// damping. `flip_ratio` is not used.
+    Apic,
+}
+
 /// One FLIP liquid domain: an axis-aligned box of voxels in world space.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct FlipDesc {
@@ -148,6 +164,9 @@ pub struct FlipDesc {
     pub emitters: Vec<FlipEmitter>,
     /// 1 is pure FLIP (lively, noisy), 0 pure PIC (calm, viscous-looking).
     pub flip_ratio: f32,
+    /// FLIP (the default, blended by `flip_ratio`) or APIC.
+    #[serde(default, skip_serializing_if = "is_flip")]
+    pub transfer: FlipTransfer,
     /// Times the setup's gravity.
     pub gravity_scale: f32,
     /// Rigid bodies block the liquid (one way: it doesn't push them).
@@ -185,6 +204,7 @@ impl FlipDesc {
             fills: Vec::new(),
             emitters: Vec::new(),
             flip_ratio: 0.95,
+            transfer: FlipTransfer::Flip,
             gravity_scale: 1.0,
             collide: true,
             no_slip: false,
@@ -231,6 +251,10 @@ fn is_zero_vec(v: &Vec3) -> bool {
     *v == [0.0; 3]
 }
 
+fn is_flip(v: &FlipTransfer) -> bool {
+    *v == FlipTransfer::Flip
+}
+
 fn is_false(v: &bool) -> bool {
     !*v
 }
@@ -245,6 +269,11 @@ pub struct FlipFrame {
     pub positions: Vec<Vec3>,
     /// m/s.
     pub velocities: Vec<Vec3>,
+    /// With [`FlipTransfer::Apic`], each particle's velocity gradient
+    /// (1/s, row-major: entry `3 * a + b` is how velocity component `a`
+    /// changes along axis `b`); empty with FLIP.
+    #[serde(default)]
+    pub affine: Vec<[f32; 9]>,
     /// The id the next new particle gets.
     pub next_id: u64,
     /// m³ of liquid each particle stands for (voxel volume over particles
@@ -270,7 +299,9 @@ impl FlipFrame {
 
     /// Whether every list has one entry per particle.
     pub(crate) fn is_consistent(&self) -> bool {
-        self.positions.len() == self.ids.len() && self.velocities.len() == self.ids.len()
+        self.positions.len() == self.ids.len()
+            && self.velocities.len() == self.ids.len()
+            && (self.affine.is_empty() || self.affine.len() == self.ids.len())
     }
 
     /// Keeps the particles `keep` says yes to, in order.
@@ -285,6 +316,11 @@ impl FlipFrame {
         go(&mut self.ids, keep);
         go(&mut self.positions, keep);
         go(&mut self.velocities, keep);
+        if self.affine.len() == keep.len() {
+            go(&mut self.affine, keep);
+        } else {
+            self.affine.clear();
+        }
     }
 }
 
