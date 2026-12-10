@@ -418,18 +418,9 @@ mod live_sample {
 #[cfg(feature = "python")]
 #[test]
 fn kit_worker_runs_the_named_python_mesh_positions_callback() {
-    use operandi_kit_api::fixture::{EvaluationKind, Target};
-    use operandi_kit_api::interaction::Input;
-    use serde_json::json;
-
     let root = Scratch::new("mesh-positions");
     let path = &root.0;
-    let manifest = include_str!("../../../fixtures/kit-api/lift/kit.toml")
-        .replace(
-            "api_version = 4",
-            "api_version = 4\nrequired_capabilities = [\"mesh.positions@1\"]",
-        )
-        .replace("callback = \"lift\"", "callback = \"lift_worker\"");
+    let manifest = lift_manifest();
     let entry = include_bytes!("../../../fixtures/kit-api/lift/lift.py");
     fs::write(path.join("lift.py"), entry).unwrap();
     fs::write(
@@ -448,7 +439,61 @@ fn kit_worker_runs_the_named_python_mesh_positions_callback() {
         ),
     )
     .unwrap();
-    let mut worker = start(WorkerPackage::read(path).unwrap());
+    expect_lift(start(WorkerPackage::read(path).unwrap()));
+}
+
+#[cfg(unix)]
+#[test]
+fn kit_worker_runs_the_named_native_mesh_positions_callback() {
+    let root = Scratch::new("native-mesh-positions");
+    let path = &root.0;
+    let manifest = lift_manifest();
+    let crate_path = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let library = format!("lift{}", std::env::consts::DLL_SUFFIX);
+    let compiled = Command::new("cc")
+        .args(["-std=c11", "-shared", "-fPIC"])
+        .arg("-I")
+        .arg(crate_path.join("../operandi-kit-api/include"))
+        .arg(crate_path.join("../../fixtures/kit-api/lift/lift_worker.c"))
+        .arg("-o")
+        .arg(path.join(&library))
+        .status()
+        .unwrap();
+    assert!(compiled.success());
+    let target = this_platform();
+    let bytes = fs::read(path.join(&library)).unwrap();
+    fs::write(
+        path.join("kit.toml"),
+        format!("{manifest}\n[runtime.native]\n{target} = {library:?}\n"),
+    )
+    .unwrap();
+    fs::write(
+        path.join(LOCK_FILE),
+        format!(
+            "target = {target:?}\n{}",
+            lock_entry(&library, &bytes, "0.2.0")
+        ),
+    )
+    .unwrap();
+    expect_lift(start(WorkerPackage::read(path).unwrap()));
+}
+
+#[cfg(any(feature = "python", unix))]
+fn lift_manifest() -> String {
+    include_str!("../../../fixtures/kit-api/lift/kit.toml")
+        .replace(
+            "api_version = 4",
+            "api_version = 4\nrequired_capabilities = [\"mesh.positions@1\"]",
+        )
+        .replace("callback = \"lift\"", "callback = \"lift_worker\"")
+}
+
+#[cfg(any(feature = "python", unix))]
+fn expect_lift(mut worker: Worker) {
+    use operandi_kit_api::fixture::{EvaluationKind, Target};
+    use operandi_kit_api::interaction::Input;
+    use serde_json::json;
+
     expect_echo(&mut worker, 1, None);
     let mut request = serde_json::from_str::<Recording>(RECORDING)
         .unwrap()

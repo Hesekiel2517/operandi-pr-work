@@ -8,7 +8,8 @@ use operandi_kit_api::{
     value::Value,
 };
 use operandi_kit_worker::{Worker, pages::PageRead};
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, TryLockError, Weak};
 use std::time::{Duration, Instant};
 
 pub(super) struct Running {
@@ -17,6 +18,7 @@ pub(super) struct Running {
     worker: Arc<Mutex<Worker>>,
     pub(super) callbacks: CallbackHost,
     pub(super) generation: KitGeneration,
+    active: Arc<AtomicBool>,
 }
 
 #[derive(Clone)]
@@ -24,6 +26,7 @@ pub(crate) struct EvaluationPort {
     worker: Weak<Mutex<Worker>>,
     callbacks: CallbackPort,
     generation: KitGeneration,
+    active: Arc<AtomicBool>,
 }
 
 impl Running {
@@ -34,6 +37,7 @@ impl Running {
             worker: Arc::new(Mutex::new(worker)),
             callbacks: CallbackHost::default(),
             generation,
+            active: Arc::new(AtomicBool::new(true)),
         };
         if !contract.meshops.is_empty() {
             let port = running.port();
@@ -50,15 +54,26 @@ impl Running {
             worker: Arc::downgrade(&self.worker),
             callbacks: self.callbacks.port(),
             generation: self.generation,
+            active: self.active.clone(),
         }
     }
 
+    pub(super) fn has_mesh_ops(&self) -> bool {
+        self.mesh_ops.is_some()
+    }
+
     pub(super) fn poll(&self) -> Result<bool, String> {
-        let mut worker = self
-            .worker
-            .lock()
-            .map_err(|_| "Kit worker is unavailable")?;
-        self.callbacks.poll(&mut worker)
+        match self.worker.try_lock() {
+            Ok(mut worker) => self.callbacks.poll(&mut worker),
+            Err(TryLockError::WouldBlock) => Ok(true),
+            Err(TryLockError::Poisoned(_)) => Err("Kit worker is unavailable".into()),
+        }
+    }
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        self.active.store(false, Ordering::Release);
     }
 }
 
@@ -75,6 +90,9 @@ impl EvaluationPort {
         arguments: serde_json::Value,
         bytes: Vec<u8>,
     ) -> Result<(Vec<Value>, Option<PageRead>), String> {
+        if !self.active.load(Ordering::Acquire) {
+            return Err("Kit worker is off".into());
+        }
         let worker = self.worker.upgrade().ok_or("Kit worker is off")?;
         let sequence = self.callbacks.sequence()?;
         let basis = basis.unwrap_or(SnapshotBasis {
@@ -106,6 +124,9 @@ impl EvaluationPort {
         let result = wait_for_reply(&worker, &host, &self.callbacks, stamp, expires);
         if result.is_err() {
             self.callbacks.cancel_stamp(stamp);
+        }
+        if !self.active.load(Ordering::Acquire) {
+            return Err("Kit worker stopped during evaluation".into());
         }
         result
     }

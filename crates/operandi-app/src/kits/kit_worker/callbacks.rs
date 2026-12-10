@@ -188,6 +188,14 @@ impl CallbackPort {
             {
                 return Err("Kit callback queue is full".into());
             }
+            let queued_bytes = queue
+                .waiting
+                .iter()
+                .map(|call| call.bulk.len())
+                .sum::<usize>();
+            if bulk.len() > operandi_kit_worker::MAX_PACKET_BYTES.saturating_sub(queued_bytes) {
+                return Err("Kit callback bulk queue is full".into());
+            }
             queue.waiting.push_back(Call {
                 request,
                 expires,

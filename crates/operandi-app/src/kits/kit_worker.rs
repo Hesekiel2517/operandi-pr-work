@@ -17,10 +17,12 @@ use operandi_core::kits::kit_worker_package::{
 };
 use operandi_kit_worker::api::capability::{Capability, Catalog};
 use operandi_kit_worker::api::fixture::{EvaluationKind, Request, Target};
-use operandi_kit_worker::api::identity::{Document, Revision, Sequence, Snapshot, SnapshotBasis};
+use operandi_kit_worker::api::identity::{
+    Document, KitGeneration, Revision, Sequence, Snapshot, SnapshotBasis,
+};
 use operandi_kit_worker::api::interaction::{Input, Modifiers};
 use operandi_kit_worker::{Event, WORKER_ARG, Worker, echo, native::NativeKit, serve_bulk};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -42,6 +44,7 @@ pub(crate) struct Workers {
     surfaces: BTreeMap<String, surfaces::Attached>,
     tool: Option<tool::LiveTool>,
     document: Option<Document>,
+    mesh_generations: BTreeSet<KitGeneration>,
 }
 
 struct Activation {
@@ -124,6 +127,24 @@ impl Workers {
         Ok(format!("Starting Kit {id} worker"))
     }
 
+    fn mesh_ops_changed(&mut self) -> bool {
+        let running: BTreeSet<_> = self
+            .kits
+            .values()
+            .filter_map(|kit| {
+                if let State::Running(running) = &kit.state
+                    && running.has_mesh_ops()
+                {
+                    return Some(running.generation);
+                }
+                None
+            })
+            .collect();
+        let changed = running != self.mesh_generations;
+        self.mesh_generations = running;
+        changed
+    }
+
     pub(crate) fn poll(&mut self, ctx: &egui::Context) {
         for kit in self.kits.values_mut() {
             let mut active = false;
@@ -197,6 +218,11 @@ impl Operandi {
     /// A contribution becomes live only after the installed worker has passed its probe.
     pub(crate) fn kit_worker_frame(&mut self, ctx: &egui::Context) {
         self.kit_pythons.workers.poll(ctx);
+        if self.kit_pythons.workers.mesh_ops_changed() {
+            self.editor.mesh_stack.forget_results();
+            self.kit_manager.stale();
+            ctx.request_repaint();
+        }
         let mut attached = std::mem::take(&mut self.kit_pythons.workers.surfaces);
         let active: Vec<_> = self
             .kit_pythons
@@ -503,8 +529,7 @@ fn initialize(stage: &Path) -> Result<operandi_python::kit_worker::Callback> {
         EntryPoint::Native { path } => {
             // SAFETY: this child loads the reviewed local kit with the published API 4 ABI.
             let mut library = unsafe { NativeKit::open(&root.join(path), catalog) }?;
-            let callbacks =
-                library.position_callbacks(evaluations.iter().map(|(_, name)| *name))?;
+            library.position_callbacks(evaluations.iter().map(|(_, name)| *name))?;
             Ok(Box::new(move |request, packet| {
                 if matches!(request.target, Target::Evaluate { .. }) {
                     return library.mesh_positions(request, packet);

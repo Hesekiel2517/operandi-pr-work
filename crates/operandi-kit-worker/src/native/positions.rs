@@ -54,6 +54,9 @@ impl NativeKit {
             .ok_or("Native position reply would exceed the worker packet limit")?;
         let arguments = arguments.to_string();
         let mut output = vec![0; size as usize];
+        for coordinate in output.as_chunks_mut::<{ size_of::<f64>() }>().0 {
+            *coordinate = f64::NAN.to_le_bytes();
+        }
         // SAFETY: all spans reference initialized storage for the call, and
         // only the correctly sized output buffer is writable under the ABI.
         let status = unsafe {
