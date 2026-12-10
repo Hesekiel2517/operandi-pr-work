@@ -218,12 +218,15 @@ def view_camera():
 
 import collections as _collections
 import importlib as _importlib
+import itertools as _itertools
 import sys as _sys
 import threading as _threading
+import time as _time
 
 _kit_lock = _threading.Lock()
 _kit_posted = {}     # kit id -> deque of functions waiting for their job
-_kit_timers = {}     # kit id -> [Timer]
+_kit_timers = {}     # kit id -> {timer id: Timer}
+_kit_timer_ids = _itertools.count(1)
 _kit_local = _threading.local()
 
 
@@ -260,27 +263,59 @@ def post(fn, label="Kit", kit=None):
 class _Timer:
     """every(): calls fn every `seconds` on Operandi's turn until stop()."""
 
+    # A tick that waits this long (or 10 intervals, if longer) was lost:
+    # its job never ran, and the timer would wait for it forever (Leo,
+    # 2026-12-10: Octane stopped following until he reconnected). It is
+    # handed over again. A tick that was only slow runs once all the same.
+    LOST_AFTER = 5.0
+
     def __init__(self, kit, seconds, fn, label):
         self.kit, self.seconds, self.fn, self.label = kit, seconds, fn, label
         self._stop = _threading.Event()
-        self._waiting = False
+        self._id = next(_kit_timer_ids)
+        self._sequence = 0
+        self._waiting_since = None
         self._thread = _threading.Thread(
             target=self._loop, name="operandi-kit-timer", daemon=True)
 
     def _loop(self):
         while not self._stop.wait(self.seconds):
-            if self._waiting:
-                continue  # the last tick hasn't run yet: skip, don't pile up
-            self._waiting = True
-            post(self._tick, self.label, kit=self.kit)
+            try:
+                self._post_due(_time.monotonic())
+            except Exception:
+                pass  # one failed post mustn't end the timer
 
-    def _tick(self):
-        self._waiting = False
-        if not self._stop.is_set():
-            self.fn()
+    def _post_due(self, now):
+        with _kit_lock:
+            if self._stop.is_set():
+                return
+            since = self._waiting_since
+            if since is None:
+                self._sequence += 1
+            elif now - since < max(self.LOST_AFTER, 10 * self.seconds):
+                return
+            # An expired job retries the same tick. Never let it claim
+            # another callback or a later tick from this timer.
+            self._waiting_since = now
+            ticket = (self._id, self._sequence)
+        _operandi.kit_post(self.kit, self.label, ticket)
+
+    def _tick(self, sequence):
+        with _kit_lock:
+            if (self._stop.is_set() or self._waiting_since is None
+                    or sequence != self._sequence):
+                return
+            self._waiting_since = None
+        _as_kit(self.kit, self.fn)
 
     def stop(self):
         self._stop.set()
+        with _kit_lock:
+            timers = _kit_timers.get(self.kit)
+            if timers is not None:
+                timers.pop(self._id, None)
+                if not timers:
+                    _kit_timers.pop(self.kit)
 
 
 def every(seconds, fn, label="Kit", kit=None):
@@ -290,7 +325,7 @@ def every(seconds, fn, label="Kit", kit=None):
     kit = _current_kit(kit)
     t = _Timer(kit, max(0.05, float(seconds)), fn, label)
     with _kit_lock:
-        _kit_timers.setdefault(kit, []).append(t)
+        _kit_timers.setdefault(kit, {})[t._id] = t
     t._thread.start()
     return t
 
@@ -350,9 +385,9 @@ def _kit_start(kit, name, folder, python_folder):
 
 def _kit_stop(kit):
     with _kit_lock:
-        timers = _kit_timers.pop(kit, [])
+        timers = _kit_timers.pop(kit, {})
         _kit_posted.pop(kit, None)
-    for t in timers:
+    for t in timers.values():
         t.stop()
     mod = _sys.modules.get(kit)
     stop = getattr(mod, "stop", None) if mod else None
@@ -374,3 +409,10 @@ def _kit_run_next(kit):
         fn = queue.popleft() if queue else None
     if fn is not None:
         _as_kit(kit, fn)
+
+
+def _kit_run_timer(kit, timer_id, sequence):
+    with _kit_lock:
+        timer = _kit_timers.get(kit, {}).get(timer_id)
+    if timer is not None:
+        timer._tick(sequence)

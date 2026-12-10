@@ -124,3 +124,12 @@ fn particles_draw_as_lit_balls() {
         assert!(rim < body && body < light, "dark rim, lit highlight");
     }
 }
+
+/// Far particles stay lit balls: even the smallest ball is shaded, not a
+/// flat dot (Leo, 2026-12-10).
+#[test]
+fn far_particles_stay_lit_balls() {
+    use crate::physics_particle_ui::{Ball, MIN_BALL};
+    assert!(Ball::shaded(MIN_BALL));
+    assert!(Ball::shaded(2.0), "2 points was flat before");
+}
