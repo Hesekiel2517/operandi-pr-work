@@ -1,6 +1,6 @@
 //! Still-frame anti-aliasing and aperture sampling for the resident viewport. Blend premultiplied
 //! RGBA in a float history texture so repeated samples don't round to RGBA8.
-use super::{ViewportGpu, wgpu};
+use super::{ViewportGpu, WorldDraw, wgpu};
 use glam::{Vec2, Vec3};
 use operandi_core::{Scene, camera_light::Projection};
 
@@ -24,6 +24,25 @@ impl ProgressiveSampling {
         {
             aperture.offset(camera, u32::from(sample - 1));
         }
+    }
+}
+
+impl WorldDraw {
+    pub(super) fn sample_camera(&self, size: [u32; 2], sample: u8) -> [f32; 24] {
+        let mut camera = self.camera;
+        if let Some(sampling) = &self.progressive {
+            sampling.apply(&mut camera, size, sample);
+        }
+        camera
+    }
+
+    fn diffuse_slot(&self, geometry: &crate::gpu_scene::ItemGeometry) -> u32 {
+        geometry
+            .diffuse_tag
+            .as_deref()
+            .and_then(|tag| self.materials.as_ref()?.diffuse_slots.get(tag))
+            .copied()
+            .unwrap_or(0)
     }
 }
 
