@@ -525,6 +525,7 @@ impl Operandi {
                         &stack,
                         row,
                         map,
+                        now,
                         cmd,
                         &mut state,
                         &mut actions,
@@ -648,6 +649,7 @@ fn stack_row(
     stack: &Stack,
     row: &Row,
     map: Option<TimeMap>,
+    now: f64,
     cmd: &str,
     state: &mut StackState,
     run: &mut Vec<String>,
@@ -686,7 +688,7 @@ fn stack_row(
     }
     x = rect.left() + INDENT * 2. + INDENT * row.depth as f32;
     if let Some(f) = &row.field {
-        let now = stack.time.map(|t| t.now);
+        let now = stack.time.map(|_| now);
         property_row(ui, row, f, rect, x, now, cmd, run);
         if let Some(m) = map {
             stack_track(ui, row, rect, m, cmd, state, run);
