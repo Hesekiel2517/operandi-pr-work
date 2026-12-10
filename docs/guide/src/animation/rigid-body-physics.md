@@ -50,16 +50,33 @@ The item's scale is part of its shape: a box scaled up twice is twice as big to 
 
 ## Solver settings
 
+The Dynamics Solver tab has three parts, by what each setting reaches. A part is greyed while the solver has nothing it applies to, and hovering a row says which simulations it affects.
+
+**Solver**: settings every simulation reads (rigid bodies, particles, cloth, smoke, liquid, sand, snow, soil and slurry).
+
 | Row | What it does |
 |---|---|
 | **Enable** | A disabled solver moves nothing. |
-| **Method** | How the solver works out contacts. **Rapier**, the default, suits most scenes. **AVBD** keeps tall stacks and a heavy body on a light one steady. Switching makes the cache out of date. |
-| **Compute** | Where particles are worked out. **CPU**, the default, gives the same result on every machine. **Graphics Card** is much faster for many particles and lands within a millimetre or so of the CPU's result, the same every time on the same machine. A particle system that a force pushes, or that hits a body with a Convex Hull or Mesh shape, stays on the CPU; bodies and cloth always do. Without a graphics card that can compute, it all runs on the CPU. Switching makes the cache out of date. |
 | **Start Frame**, **End Frame** | The frames it covers. **Scene Range** follows the scene's time range. |
-| **Substeps** | Steps per frame. Raise it for fast or small bodies that pass through each other. |
-| **Iterations** | Contact passes per step. Raise it when tall stacks wobble. |
 | **Gravity** | In m/s². |
+| **Seed** | The random numbers of particles and of how liquid, sand, snow and soil fill their meshes. |
 | **Checkpoint Every** | How often the solver keeps its full state, so a change late in the range doesn't start over from the first frame. |
+
+**Rigid Bodies**: greyed without Dynamic bodies.
+
+| Row | What it does |
+|---|---|
+| **Method** | How the solver works out contacts. **Rapier**, the default, suits most scenes. **AVBD** keeps tall stacks and a heavy body on a light one steady. Switching makes the cache out of date. |
+| **Iterations** | Contact passes per step. Raise it when tall stacks wobble. |
+| **Substeps** | Steps per frame for rigid bodies and particles. Raise it for fast or small bodies that pass through each other. |
+
+**Particles**: greyed without particles.
+
+| Row | What it does |
+|---|---|
+| **Compute** | Where particles are worked out. **CPU**, the default, gives the same result on every machine. **Graphics Card** is much faster for many particles and lands within a millimetre or so of the CPU's result, the same every time on the same machine. A particle system that a force pushes, or that hits a body with a Convex Hull or Mesh shape, stays on the CPU; everything else always does. Without a graphics card that can compute, it all runs on the CPU. Switching makes the cache out of date. |
+
+Cloth, smoke, liquid, sand, snow, soil and slurry set their steps and quality on their own items' tabs. When the solver has any of them, a line under the parts names them.
 
 With several solvers, each frame is worked out solver by solver in the order they are in the Items list.
 

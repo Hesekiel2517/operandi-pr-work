@@ -10,6 +10,8 @@
 //! Every name, default and range here is Operandi's own and
 //! *provisional* until the Dynamics behaviour spec lands
 //! (docs/SPECIFICATION_QUESTIONS.md, PHYS-Q01..).
+// Which settings of a solver reach what; other crates reach it here.
+pub use crate::physics::physics_solver_uses::SolverUses;
 use glam::DVec3;
 use serde::{Deserialize, Serialize};
 
