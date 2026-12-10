@@ -7,6 +7,9 @@ Advanced shading shows materials and lighting as you work in a 3D view.
 2. Press **O** over the view to open **Viewport Properties**, then choose
    **Advanced Options**. You can edit these settings before choosing **Advanced**.
 
+If the panel is short, use the mouse wheel or press and drag the settings
+up or down. Scroll over the tab strip to reach tabs below its edge.
+
 You can also choose **Advanced** for **Inactive Meshes** to give unselected
 meshes the same shading. Each viewport keeps its choices in its layout.
 In **Polygons** mode, hovering over a polygon lightly tints it so you can

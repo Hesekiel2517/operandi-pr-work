@@ -536,7 +536,7 @@ impl Operandi {
         let height = needed.min(room);
         let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
-        let changes = panel::show_with_tab(
+        let changes = panel::show_popover(
             &mut child,
             "viewport-properties",
             &tabs,

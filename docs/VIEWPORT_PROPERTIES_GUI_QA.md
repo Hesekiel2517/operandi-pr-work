@@ -109,6 +109,9 @@ the left view to Top.
 3. Apply **Quality** and **Simplified Modelling** from **Presets**. Check the
    relief maps, shadows and materials, then quit and reopen the layout.
    The settings of each view should return independently.
+4. On a short screen, use the wheel and press-and-drag to reach the bottom
+   of **Advanced Options**. Scroll the tab strip to reach its last tab.
+   Confirm neither area shows a scrollbar and the last controls respond.
 
 ## Advanced progressive AA
 
