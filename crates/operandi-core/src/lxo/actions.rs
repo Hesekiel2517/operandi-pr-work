@@ -43,16 +43,15 @@ pub struct Actions {
     /// (`render_pass_import.rs` reads them). A pass that stood in for the
     /// scene layer moves here when the real one arrives.
     pub passes: Vec<PassLayer>,
-    /// The header of the pass now standing in as `scene`, if one is.
-    pub stand_in: Option<(String, u32)>,
+    /// The name of the pass now standing in as `scene`, if one is.
+    pub stand_in: Option<String>,
 }
 
-/// One render pass's action layer: its name, the reference ID its header
-/// carries and its records.
+/// One render pass's action layer: its name and its records. (The ID in
+/// its header is the layer's own place, not the pass item's.)
 #[derive(Clone, Debug, Default)]
 pub struct PassLayer {
     pub name: String,
-    pub id: u32,
     pub layer: Layer,
 }
 
@@ -68,7 +67,7 @@ pub(super) fn read(
     let (name, a) = r.text(c)?;
     let (kind, b) = r.text(c)?;
     let mut not_utf8 = usize::from(a || b);
-    let id = r.u32()?;
+    let _id = r.u32()?;
     let layer = match kind.as_str() {
         "setup" => &mut actions.setup,
         // The layer named "scene"; before it shows up, the first scene-kind
@@ -76,24 +75,19 @@ pub(super) fn read(
         // pass that stood in becomes a pass again.
         "scene" if name == "scene" && !actions.scene_named => {
             let old = std::mem::take(&mut actions.scene);
-            if let Some((name, id)) = actions.stand_in.take() {
-                actions.passes.push(PassLayer {
-                    name,
-                    id,
-                    layer: old,
-                });
+            if let Some(name) = actions.stand_in.take() {
+                actions.passes.push(PassLayer { name, layer: old });
             }
             actions.scene_named = true;
             &mut actions.scene
         }
         "scene" if !actions.scene_named && actions.scene.records.is_empty() => {
-            actions.stand_in = Some((name, id));
+            actions.stand_in = Some(name);
             &mut actions.scene
         }
         "scene" if name != "scene" => {
             actions.passes.push(PassLayer {
                 name,
-                id,
                 layer: Layer::default(),
             });
             let last = actions.passes.len() - 1;

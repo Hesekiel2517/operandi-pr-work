@@ -7,9 +7,12 @@
 //! - A pass group is a `group` item tagged `GTYP=render`. Groups keep
 //!   their file order and shown name.
 //! - Its passes are the `actionclip` items it links to (or that link to
-//!   it), in link order. A pass's Render flag is its `enable` channel.
-//! - Each pass's values are a scene-kind action layer (`ACTN`) that
-//!   carries the pass's reference ID in its header, else its name.
+//!   it), in link order, named by their `ACPA` tag (else their shown
+//!   name). A pass's Render flag is its `enable` channel.
+//! - Each pass's values are the scene-kind action layer (`ACTN`) with the
+//!   pass's name; else the one layer that holds records for the pass item
+//!   alone. The ID in a layer's header is the layer's place, not the
+//!   pass's. Records on the pass items themselves aren't values.
 //! - The group's channels are its `chanGroups` channel links (as channel
 //!   sets, LCS-04/05); its items are its other item links.
 //! - Item channels map the way keyed channels do
@@ -87,23 +90,53 @@ fn short(name: String) -> String {
     name[..end].to_owned()
 }
 
-/// Every pass layer by reference ID and by name. A pass that stood in for
-/// the missing scene layer is read from there.
-fn pass_layers(extras: &Extras) -> (BTreeMap<u32, &Layer>, BTreeMap<&str, &Layer>) {
+/// Every pass layer, with its name. A pass that stood in for the missing
+/// scene layer is read from there.
+fn pass_layers(extras: &Extras) -> Vec<(&str, &Layer)> {
     let a = &extras.actions;
-    let mut by_id = BTreeMap::new();
-    let mut by_name = BTreeMap::new();
     let stand_in = a
         .stand_in
-        .as_ref()
+        .as_deref()
         .filter(|_| !a.scene_named)
-        .map(|(name, id)| (name.as_str(), *id, &a.scene));
-    let listed = a.passes.iter().map(|p| (p.name.as_str(), p.id, &p.layer));
-    for (name, id, layer) in stand_in.into_iter().chain(listed) {
-        by_id.entry(id).or_insert(layer);
-        by_name.entry(name).or_insert(layer);
+        .map(|name| (name, &a.scene));
+    let listed = a.passes.iter().map(|p| (p.name.as_str(), &p.layer));
+    stand_in.into_iter().chain(listed).collect()
+}
+
+/// A pass's name: its `ACPA` tag (what its layer is named), else its shown
+/// name.
+fn pass_name(clip: &RawItem) -> String {
+    clip.tags
+        .get("ACPA")
+        .filter(|t| !t.trim().is_empty())
+        .cloned()
+        .or_else(|| clip.visible_name.clone().filter(|n| !n.trim().is_empty()))
+        .unwrap_or_else(|| clip.label())
+}
+
+/// The pass's layer: the one with its name, else the only layer whose
+/// records name this pass item and no other.
+fn layer_of<'a>(
+    items: &BTreeMap<u32, RawItem>,
+    layers: &[(&str, &'a Layer)],
+    clip: &RawItem,
+    name: &str,
+) -> Option<&'a Layer> {
+    if let Some((_, l)) = layers.iter().find(|(n, _)| *n == name) {
+        return Some(l);
     }
-    (by_id, by_name)
+    let clips_in = |l: &Layer| -> Vec<u32> {
+        l.records
+            .keys()
+            .copied()
+            .filter(|o| items.get(o).is_some_and(|i| i.kind == PASS_KIND))
+            .collect()
+    };
+    let mut only = layers.iter().filter(|(_, l)| clips_in(l) == [clip.id]);
+    match (only.next(), only.next()) {
+        (Some((_, l)), None) => Some(l),
+        _ => None,
+    }
 }
 
 /// The group's passes: `actionclip` items it links to, in link order,
@@ -227,6 +260,9 @@ fn pass_values(
     let carried: BTreeSet<ChannelAddr> = group.channels.iter().cloned().collect();
     let mut values = BTreeMap::new();
     for (&modo, records) in &layer.records {
+        if items.get(&modo).is_some_and(|i| i.kind == PASS_KIND) {
+            continue;
+        }
         if let Some(s) = shaders.filter(|s| s.nodes.contains_key(&modo)) {
             for (a, v) in material_values(items, s, modo, records, c)? {
                 if !group.channels.contains(&a) {
@@ -307,7 +343,7 @@ pub(super) fn plan(
         found.truncate(MAX_GROUPS);
     }
     {
-        let (by_id, by_name) = pass_layers(extras);
+        let layers = pass_layers(extras);
         for raw in found {
             c.check("render passes")?;
             let (channels, members) = group_members(items, extras, raw, &mut plan.unmapped);
@@ -318,11 +354,8 @@ pub(super) fn plan(
                 passes: Vec::new(),
             };
             for clip in passes_of(items, raw).into_iter().take(MAX_PASSES) {
-                let label = clip.label();
-                let layer = by_id
-                    .get(&clip.id)
-                    .or_else(|| by_name.get(label.as_str()))
-                    .copied();
+                let label = pass_name(clip);
+                let layer = layer_of(items, &layers, clip, &label);
                 let values = match layer {
                     Some(l) => pass_values(items, shaders, l, &mut group, &mut plan.unmapped, c)?,
                     None => {

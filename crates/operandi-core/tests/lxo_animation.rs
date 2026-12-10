@@ -873,8 +873,8 @@ const ENABLE: u32 = 5;
 const DIFF_R: u32 = 6;
 
 /// LocA (1) moved by translation 10, in a pass group "Looks" (30) that
-/// carries its pos.X and visible, with passes Down (51, linked first) and
-/// Up (50, not rendered).
+/// carries its pos.X and visible, with passes "Down (2)" (51, linked
+/// first, named by its ACPA tag) and Up (50, not rendered).
 fn pass_scene() -> File {
     let mut f = File::new(&["Default"], &PASS_NAMES);
     f.item("locator", "LocA", 1, &[]);
@@ -893,7 +893,7 @@ fn pass_scene() -> File {
         ],
     );
     f.item("actionclip", "Up", 50, &[float_channel(ENABLE, 0.)]);
-    f.item("actionclip", "Down", 51, &[]);
+    f.item("actionclip", "Down", 51, &[tag(b"ACPA", "Down (2)")]);
     f
 }
 
@@ -930,18 +930,28 @@ fn pass_values(c: &lxo::Candidate, name: &str) -> Vec<(String, String)> {
 fn render_pass_groups_come_in_with_channels_passes_and_values() {
     let mut f = pass_scene();
     // Down's layer comes before the scene layer (it stands in until then)
-    // and is found by name; Up's by its reference ID. A value on a channel
-    // the group doesn't carry (pos.Y) is not the pass's.
+    // and is found by name; Up's layer has another name and is the only
+    // one with a record on Up's item (not a value). Header IDs are the
+    // layers' places. A value on a channel the group doesn't carry (pos.Y)
+    // is not the pass's.
     f.pass_action(
-        "Down",
+        "Down (2)",
         0,
-        &[owner(10), action_float(POS_X, -1.), action_float(POS_Y, 7.)],
+        &[
+            owner(51),
+            action_float(ENABLE, 0.),
+            owner(10),
+            action_float(POS_X, -1.),
+            action_float(POS_Y, 7.),
+        ],
     );
-    f.action("scene", 3, &[]);
+    f.action("scene", 1, &[]);
     f.pass_action(
         "Up layer",
-        50,
+        2,
         &[
+            owner(50),
+            action_float(ENABLE, 0.),
             owner(10),
             action_float(POS_X, 2.),
             owner(1),
@@ -960,12 +970,12 @@ fn render_pass_groups_come_in_with_channels_passes_and_values() {
     assert_eq!(channels, [format!("{loc}:pos.X"), format!("{loc}:visible")]);
     assert_eq!(g.items, [loc]);
     let names: Vec<&str> = g.passes.iter().map(|p| p.name.as_str()).collect();
-    assert_eq!(names, ["Down", "Up"], "link order");
+    assert_eq!(names, ["Down (2)", "Up"], "link order");
     assert!(g.passes[0].render);
     assert!(!g.passes[1].render, "enable 0: left out of batch renders");
     assert_eq!(g.active, None, "the scene shows its base values");
     assert_eq!(
-        pass_values(&c, "Down"),
+        pass_values(&c, "Down (2)"),
         [(format!("{loc}:pos.X"), "-1".to_owned())]
     );
     assert_eq!(
@@ -1052,7 +1062,7 @@ fn render_pass_material_values_become_layer_channels() {
         &[link("parent", 7), colour("diffCol", [0.8, 0.8, 0.8])],
     );
     // A black pass: the material's red goes to 0.
-    f.pass_action("Down", 51, &[owner(8), action_float(DIFF_R, 0.)]);
+    f.pass_action("Down (2)", 0, &[owner(8), action_float(DIFF_R, 0.)]);
     let c = import(&f.bytes()).unwrap();
     let g = &c.scene.render_passes.groups[0];
     let layer_channels: Vec<_> = g
@@ -1062,7 +1072,7 @@ fn render_pass_material_values_become_layer_channels() {
         .collect();
     assert!(!layer_channels.is_empty(), "{:?}", g.channels);
     let down = &g.passes[0];
-    assert_eq!(down.name, "Down");
+    assert_eq!(down.name, "Down (2)");
     let a = layer_channels[0];
     let base = operandi_core::render_passes::read(&c.scene, a).unwrap();
     let stored = down.values.get(a).unwrap();
