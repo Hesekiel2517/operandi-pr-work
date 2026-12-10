@@ -59,6 +59,14 @@ pub fn list(scene: &Scene, item: ItemId) -> Result<Vec<ChannelDescriptor>> {
 }
 
 pub fn describe(scene: &Scene, address: ChannelAddress) -> Result<ChannelDescriptor> {
+    describe_at(scene, address, scene.time.current)
+}
+
+pub(crate) fn describe_at(
+    scene: &Scene,
+    address: ChannelAddress,
+    time: Tick,
+) -> Result<ChannelDescriptor> {
     let (value, unit, keyable) = authored(scene, &address)?;
     let key = ChannelKey::new(address.item.0, &address.key);
     let value = scene
@@ -70,7 +78,7 @@ pub fn describe(scene: &Scene, address: ChannelAddress) -> Result<ChannelDescrip
             let sample = if scene.animation.setup {
                 entry.rest
             } else {
-                entry.curve.value_at(scene.time.current)
+                entry.curve.value_at(time)
             };
             match value {
                 Value::Bool(_) => Value::Bool(sample >= 0.5),
@@ -243,6 +251,27 @@ pub(crate) fn set(
         }
     }
     Ok(())
+}
+
+/// Applies an evaluated result to a scratch scene without touching keys or rest.
+pub(crate) fn pose(scene: &mut Scene, address: &ChannelAddress, value: &Value) -> Result<Value> {
+    let (old, _, keyable) = authored(scene, address)?;
+    check_type(&old, value)?;
+    if !keyable {
+        return Err("Channel cannot be driven".into());
+    }
+    if let Some((kind, _)) = package_field(&address.key)
+        && let Some(record) = scene
+            .item(address.item.0)
+            .and_then(|item| item.common.kit_packages.get(kind))
+    {
+        set(scene, address, Some(record.version), value)?;
+    } else {
+        let key = ChannelKey::new(address.item.0, &address.key);
+        let numeric = checked_builtin_number(scene, address, value)?;
+        animation::write(scene, &key, numeric)?;
+    }
+    authored(scene, address).map(|(current, _, _)| current)
 }
 
 fn checked_builtin_number(scene: &Scene, address: &ChannelAddress, value: &Value) -> Result<f64> {

@@ -2,6 +2,7 @@
 mod wheel;
 
 use super::kit_contract::KitContract;
+use super::kit_driver_package::{self, DriverContribution};
 use super::kit_get::sha256_hex;
 use super::kit_manifest::{KitManifest, MANIFEST_FILE, Permissions, check_inside, this_platform};
 use crate::Result;
@@ -82,6 +83,7 @@ pub struct WorkerPackage {
     pub digest: String,
     pub interaction: Interaction,
     contract: KitContract,
+    drivers: Vec<DriverContribution>,
     files: Vec<Entry>,
     wheels: Vec<wheel::Wheel>,
 }
@@ -111,6 +113,10 @@ impl WorkerPackage {
             .map(|wheel| (wheel.name.as_str(), wheel.platform.as_deref()))
     }
 
+    pub fn drivers(&self) -> &[DriverContribution] {
+        &self.drivers
+    }
+
     pub fn negotiate(&self, offered: &Catalog) -> Result<Catalog> {
         self.contract.negotiate(offered)
     }
@@ -130,9 +136,12 @@ impl WorkerPackage {
         let runtime: Option<Runtime> = take(&mut table, "runtime")?;
         let interaction: Interaction = take(&mut table, "interaction")?.unwrap_or_default();
         interaction.check()?;
+        let drivers: Vec<DriverContribution> =
+            take(&mut table, "channel_driver")?.unwrap_or_default();
         let permissions: Permissions = take(&mut table, "permissions")?.unwrap_or_default();
         let contract = KitContract::parse(&toml::to_string(&table).map_err(|e| e.to_string())?)?;
         let (entry, wheels) = entry_point(runtime, &files)?;
+        kit_driver_package::check(&contract.kit.id, &entry, &drivers)?;
         let manifest = summary_manifest(&contract, permissions)?;
         let digest = package_digest(&files);
         Ok(Self {
@@ -141,6 +150,7 @@ impl WorkerPackage {
             digest,
             interaction,
             contract,
+            drivers,
             files,
             wheels,
         })

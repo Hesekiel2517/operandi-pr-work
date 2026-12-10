@@ -8,7 +8,7 @@ pub use crate::scene_items::kit_driver::{DriverMix, DriverOutput, DriverRecord, 
 
 pub(crate) fn replace(scene: &mut Scene, item: ItemId, drivers: DriverStack) -> Result<()> {
     for driver in drivers.records() {
-        for input in &driver.inputs {
+        for input in driver.inputs.iter().flatten() {
             super::kit_channels::describe(scene, input.clone())?;
         }
         for output in &driver.outputs {

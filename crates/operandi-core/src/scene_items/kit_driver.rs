@@ -12,7 +12,8 @@ pub struct DriverRecord {
     pub kind: String,
     pub version: u32,
     pub settings: serde_json::Value,
-    pub inputs: Vec<ChannelAddress>,
+    /// Null bindings use the corresponding declared default.
+    pub inputs: Vec<Option<ChannelAddress>>,
     /// Every output belongs to the item that owns the stack.
     pub outputs: Vec<DriverOutput>,
 }

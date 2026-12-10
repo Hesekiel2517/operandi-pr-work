@@ -12,6 +12,7 @@
 //! come from posing and evaluation as before; the proposal's later steps
 //! move them in.
 pub use super::eval_driver_records as driver_records;
+pub use super::eval_driver_runtime::RuntimeHost;
 pub use super::{eval_driver_nodes as driver_nodes, eval_drivers as drivers};
 use crate::Scene;
 use crate::eval_build::{SceneGraph, build, structure};
@@ -26,6 +27,7 @@ pub struct EvalState {
     /// Evaluated rig worlds, per item with what they read (rig_eval.rs).
     rig: Arc<Mutex<crate::rig_eval::RigCache>>,
     drivers: super::eval_drivers::Evaluator,
+    driver_runtime: Arc<Mutex<super::eval_driver_runtime::Runtime>>,
 }
 
 impl Clone for EvalState {
@@ -34,6 +36,7 @@ impl Clone for EvalState {
             cache: Arc::clone(&self.cache),
             rig: Arc::clone(&self.rig),
             drivers: super::eval_drivers::Evaluator::default(),
+            driver_runtime: Arc::clone(&self.driver_runtime),
         }
     }
 }
@@ -55,6 +58,58 @@ impl EvalState {
     /// Sample a resolved driver schedule using this editor's memo.
     pub fn drivers(&mut self) -> &mut super::eval_drivers::Evaluator {
         &mut self.drivers
+    }
+
+    pub fn set_driver_host(&self, document: drivers::Document, host: Option<Arc<dyn RuntimeHost>>) {
+        let mut runtime = self
+            .driver_runtime
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        runtime.host = host.map(|host| (document, host));
+    }
+
+    pub fn driver_catalog(&self) -> driver_records::Catalog {
+        let runtime = self
+            .driver_runtime
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        runtime
+            .host
+            .as_ref()
+            .map(|(_, host)| host.catalog().clone())
+            .unwrap_or_default()
+    }
+
+    pub fn driver_diagnostics(
+        &self,
+    ) -> (
+        Option<String>,
+        std::collections::BTreeMap<drivers::BatchId, String>,
+    ) {
+        let runtime = self
+            .driver_runtime
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        (runtime.problem.clone(), runtime.diagnostics.clone())
+    }
+
+    pub(super) fn pose_drivers(
+        &self,
+        scene: &Scene,
+        time: crate::time_tick::Tick,
+    ) -> Option<Scene> {
+        // Avoid locking or cloning the scene for documents without saved drivers.
+        if scene
+            .items
+            .iter()
+            .all(|item| item.common.kit_drivers.is_empty())
+        {
+            return None;
+        }
+        self.driver_runtime
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .pose(scene, time)
     }
 
     /// `scene`'s graph: the cached one while its structure is unchanged,

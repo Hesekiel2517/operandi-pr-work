@@ -390,7 +390,7 @@ mod animation_tests {
             [Value::Number(0.25)]
         );
 
-        let cyclic = make_driver("loom.cycle", vec![gain.clone()], DriverMix::Override);
+        let cyclic = make_driver("loom.cycle", vec![Some(gain.clone())], DriverMix::Override);
         assert!(
             set_drivers(vec![cyclic])
                 .replay(&mut editor)

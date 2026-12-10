@@ -34,7 +34,7 @@ fn driven(item: ItemId, kind: &str, inputs: Vec<ChannelAddress>, outputs: &[&str
             kind: kind.into(),
             version: 1,
             settings: serde_json::json!({}),
-            inputs,
+            inputs: inputs.into_iter().map(Some).collect(),
             outputs: outputs
                 .iter()
                 .map(|channel| DriverOutput {
@@ -51,6 +51,7 @@ fn declaration(label: &str, inputs: &[&str], outputs: &[&str]) -> Declaration {
     let named = |name: &&str| NamedPort {
         name: (*name).into(),
         kind: ValueKind::Number,
+        default: None,
     };
     Declaration {
         label: label.into(),
