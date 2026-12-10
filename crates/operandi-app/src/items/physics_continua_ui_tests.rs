@@ -98,3 +98,79 @@ fn simulated_sand_shows_as_points_in_the_drawn_scene() {
     assert_eq!(shown.faces.len(), 0);
     assert_eq!(a.editor.scene.item(block).unwrap().mesh.vertices, before);
 }
+
+/// Draws the Material Body tab once on its own.
+fn draw_tab(a: &mut Operandi) {
+    let _ = Context::default().run(Default::default(), |ctx| {
+        egui::CentralPanel::default().show(ctx, |ui| a.physics_continuum_tab(ui));
+    });
+}
+
+#[test]
+fn showing_the_types_own_values_writes_nothing() {
+    // The rows show the type's own numbers where the body has none; just
+    // drawing them must not turn them into set values.
+    let (mut a, ctx, block) = app_with_sand();
+    for kind in ContinuumKind::ALL {
+        a.run_command_line(&format!(
+            "operandi.physics.continuum.set attr:type value:{}",
+            kind.word()
+        ));
+        let before = a.editor.scene.item(block).unwrap().continuum().cloned();
+        draw_tab(&mut a);
+        draw(&mut a, &ctx, SIZE, vec![]);
+        let after = a.editor.scene.item(block).unwrap().continuum().cloned();
+        assert_eq!(after, before, "{kind:?}");
+        assert!(!after.unwrap().has_fine_material_settings(), "{kind:?}");
+    }
+}
+
+#[test]
+fn every_preset_draws_and_stays_put() {
+    let (mut a, _ctx, block) = app_with_sand();
+    for p in operandi_core::physics_continua::CONTINUUM_PRESETS {
+        a.run_command_line(&format!(
+            "operandi.physics.continuum.set attr:preset value:{}",
+            p.word
+        ));
+        let before = a.editor.scene.item(block).unwrap().continuum().cloned();
+        draw_tab(&mut a);
+        assert_eq!(
+            a.editor.scene.item(block).unwrap().continuum().cloned(),
+            before,
+            "{}",
+            p.word
+        );
+    }
+    for label in [
+        "Preset",
+        "Poisson's Ratio",
+        "Critical Compression",
+        "Hardening",
+        "Bulk Modulus",
+    ] {
+        assert_eq!(
+            physics_ui::control_command(physics_continua_ui::MATERIAL_TAB, label),
+            Some("operandi.physics.continuum.set")
+        );
+    }
+}
+
+#[test]
+fn an_edited_value_becomes_the_bodys_own() {
+    use operandi_core::physics_continua::{ContinuumEdit, ContinuumSettings};
+    let old = ContinuumSettings::of(ContinuumKind::Snow).resolved();
+    let mut next = old.clone();
+    next.hardening = Some(4.0);
+    assert_eq!(
+        physics_continua_ui::continuum_change(&old, &next),
+        Some(ContinuumEdit::Hardening(Some(4.0)))
+    );
+    let mut next = old.clone();
+    next.stiffness = 2.0e5;
+    assert_eq!(
+        physics_continua_ui::continuum_change(&old, &next),
+        Some(ContinuumEdit::Stiffness(2.0e5))
+    );
+    assert_eq!(physics_continua_ui::continuum_change(&old, &old), None);
+}

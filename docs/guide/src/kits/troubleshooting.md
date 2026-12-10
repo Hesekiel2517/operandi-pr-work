@@ -87,3 +87,8 @@ OPERANDI_KIT_PROTOCOL=1 OPERANDI_KIT_DIR="$PWD" ./bin/<platform>/<helper> import
 Open an issue with the output of `operandi.kit.list`, your `kit.toml`,
 and, for importers, the helper's stderr when run by hand. For a reference-style kit,
 add the `operandi.kit.check` report.
+
+## Kit timers
+
+If a queued timer tick is lost, Operandi retries that tick. Other posted
+callbacks keep their own jobs and labels.

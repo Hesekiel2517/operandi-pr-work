@@ -147,18 +147,23 @@ fn fits_the_grid(lo: DVec3, hi: DVec3, cell: f64) -> bool {
 }
 
 fn mpm_material(c: &ContinuumSettings) -> op::MpmMaterial {
+    let v = c.material_values();
     match c.kind {
         ContinuumKind::Sand => op::MpmMaterial::Sand {
-            friction_angle: c.friction_angle as f32,
+            friction_angle: v.friction_angle as f32,
         },
-        ContinuumKind::Snow => op::MpmMaterial::snow(),
+        ContinuumKind::Snow => op::MpmMaterial::Snow {
+            critical_compression: v.critical_compression as f32,
+            critical_stretch: v.critical_stretch as f32,
+            hardening: v.hardening as f32,
+        },
         ContinuumKind::Soil => op::MpmMaterial::Soil {
-            friction_angle: c.friction_angle as f32,
-            cohesion: c.cohesion as f32,
+            friction_angle: v.friction_angle as f32,
+            cohesion: v.cohesion as f32,
         },
         ContinuumKind::Slurry | ContinuumKind::Liquid => op::MpmMaterial::Liquid {
-            bulk_modulus: 2.0e5,
-            viscosity: c.viscosity as f32,
+            bulk_modulus: v.bulk_modulus as f32,
+            viscosity: v.viscosity as f32,
         },
     }
 }
@@ -181,18 +186,23 @@ fn mpm_desc(
         dmin,
         dmax,
     );
-    if c.stiffness > 0.0 {
-        d.youngs_modulus = c.stiffness as f32;
+    let v = c.material_values();
+    if c.kind.is_mpm_solid() {
+        d.youngs_modulus = v.youngs_modulus as f32;
+        d.poisson_ratio = v.poisson_ratio as f32;
     }
-    if c.density > 0.0 {
-        d.density = c.density as f32;
-    }
+    d.density = v.density as f32;
     d.initial_velocity = c.velocity.as_vec3().to_array();
     d.gravity_scale = c.gravity_scale as f32;
     d.collide = c.collide;
     d.friction = c.friction as f32;
     d
 }
+
+const _: () = assert!(
+    crate::physics_continua::MAX_NARROW_BAND == op::MAX_NARROW_BAND,
+    "the settings' narrow band limit is the solver's"
+);
 
 fn flip_desc(
     id: u64,
@@ -216,5 +226,82 @@ fn flip_desc(
     d.collide = c.collide;
     d.no_slip = c.no_slip;
     d.closed_walls[3] = !c.open_top;
+    d.transfer = if c.apic {
+        op::FlipTransfer::Apic
+    } else {
+        op::FlipTransfer::Flip
+    };
+    d.reseed = c.reseed;
+    d.keep_sheets = c.reseed;
+    d.surface_tension = c.surface_tension as f32;
+    d.narrow_band = c.narrow_band;
     d
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The types' own values (physics_continua_presets.rs) are the physics
+    /// crate's defaults, so a body that gives none simulates as before.
+    #[test]
+    fn own_values_are_the_solver_defaults() {
+        let snow = match op::MpmMaterial::snow() {
+            op::MpmMaterial::Snow {
+                critical_compression,
+                critical_stretch,
+                hardening,
+            } => (critical_compression, critical_stretch, hardening),
+            _ => unreachable!(),
+        };
+        let liquid_bulk = match op::MpmMaterial::liquid() {
+            op::MpmMaterial::Liquid { bulk_modulus, .. } => bulk_modulus,
+            _ => unreachable!(),
+        };
+        for (kind, material) in [
+            (ContinuumKind::Sand, op::MpmMaterial::sand()),
+            (ContinuumKind::Snow, op::MpmMaterial::snow()),
+            (ContinuumKind::Soil, op::MpmMaterial::soil()),
+            (ContinuumKind::Slurry, op::MpmMaterial::liquid()),
+        ] {
+            let own = kind.own_values();
+            let (e, nu, rho) = material.defaults();
+            assert_eq!(own.youngs_modulus as f32, e, "{kind:?}");
+            assert_eq!(own.poisson_ratio as f32, nu, "{kind:?}");
+            assert_eq!(own.density as f32, rho, "{kind:?}");
+            assert_eq!(
+                (
+                    own.critical_compression as f32,
+                    own.critical_stretch as f32,
+                    own.hardening as f32
+                ),
+                snow
+            );
+            assert_eq!(own.bulk_modulus as f32, liquid_bulk);
+        }
+    }
+
+    /// A body without the finer settings gives the solver exactly the
+    /// material it got before they existed.
+    #[test]
+    fn a_body_without_fine_settings_keeps_its_material() {
+        for kind in ContinuumKind::ALL {
+            let c = ContinuumSettings::of(kind);
+            let before = match kind {
+                ContinuumKind::Sand => op::MpmMaterial::Sand {
+                    friction_angle: c.friction_angle as f32,
+                },
+                ContinuumKind::Snow => op::MpmMaterial::snow(),
+                ContinuumKind::Soil => op::MpmMaterial::Soil {
+                    friction_angle: c.friction_angle as f32,
+                    cohesion: c.cohesion as f32,
+                },
+                ContinuumKind::Slurry | ContinuumKind::Liquid => op::MpmMaterial::Liquid {
+                    bulk_modulus: 2.0e5,
+                    viscosity: c.viscosity as f32,
+                },
+            };
+            assert_eq!(mpm_material(&c), before, "{kind:?}");
+        }
+    }
 }

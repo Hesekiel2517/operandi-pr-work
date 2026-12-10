@@ -9,7 +9,10 @@
 use crate::unavailable::Gate;
 use crate::*;
 use operandi_core::physics_commands::PhysicsCommand;
-use operandi_core::physics_continua::{ContinuumEdit, ContinuumKind, ContinuumSettings};
+use operandi_core::physics_continua::{
+    CONTINUUM_PRESETS, ContinuumEdit, ContinuumKind, ContinuumPreset, ContinuumSettings,
+    MAX_NARROW_BAND, MAX_POISSON_RATIO, MAX_SURFACE_TENSION,
+};
 use operandi_core::physics_continua_commands::ContinuumCommand;
 
 /// The Properties tab of a sand, snow, soil or liquid mesh.
@@ -19,8 +22,13 @@ const COLLIDE_OFF: &str = "Switch Collide on first";
 const NOT_SAND: &str = "Only sand and soil pile at an angle";
 const NOT_SOIL: &str = "Only soil holds together";
 const NOT_SOLID: &str = "Liquids have no stiffness";
-const NOT_SLURRY: &str = "Only slurry has a viscosity here";
+const NOT_SLURRY: &str = "Only slurry has these";
 const NOT_LIQUID: &str = "Only Liquid (FLIP) has these";
+const KEEPS_SWIRLS: &str = "Switch Keep Swirls off first";
+const NOT_SNOW: &str = "Only snow has these";
+const NOT_MPM: &str = "Liquid (FLIP) has no material values yet";
+/// The Preset row's text when the values match no preset.
+const CUSTOM: &str = "Custom";
 
 impl Operandi {
     /// The Material Body tab (UIC-100..124 rows).
@@ -40,9 +48,17 @@ impl Operandi {
             )
             .collect();
         let bounds = world_bounds(&self.editor.scene, &item);
+        // The rows show the numbers the solver uses: where the body keeps
+        // "the type's own", that value is filled in (an edit writes it).
+        let old = old.resolved();
         let mut next = old.clone();
+        let mut preset = None;
         crate::form::rows::section(ui, "Material", false, |ui| {
             material_rows(ui, item.id, &mut next, &solvers);
+            preset = preset_row(ui, item.id, &old);
+        });
+        crate::form::rows::section(ui, "Material Values", false, |ui| {
+            material_value_rows(ui, &mut next);
         });
         crate::form::rows::section(ui, "Domain", false, |ui| {
             domain_rows(ui, &mut next, bounds);
@@ -50,6 +66,7 @@ impl Operandi {
         crate::form::rows::section(ui, "Behaviour", false, |ui| {
             behaviour_rows(ui, &mut next);
         });
+        self.add_particle_surface_button(ui);
         if crate::option_row::button(ui, "Remove Material")
             .on_hover_text("Take the sand, snow, soil or liquid off this mesh")
             .clicked()
@@ -61,7 +78,10 @@ impl Operandi {
             )));
             return;
         }
-        if let Some(edit) = continuum_change(&old, &next) {
+        if let Some(edit) = preset
+            .map(ContinuumEdit::Preset)
+            .or_else(|| continuum_change(&old, &next))
+        {
             self.run(Command::Physics(PhysicsCommand::Continuum(
                 ContinuumCommand::Edit {
                     items: self.editor.scene.picked_items(),
@@ -182,6 +202,138 @@ fn material_rows(
     );
 }
 
+/// Density, Stiffness, Poisson's Ratio, Friction Angle, Cohesion, snow's
+/// Critical Compression, Critical Stretch and Hardening, Bulk Modulus and
+/// Viscosity: the material law's numbers, each greyed where the type's law
+/// doesn't read it (UIC-100..124 rows).
+fn material_value_rows(ui: &mut Ui, next: &mut ContinuumSettings) {
+    let kind = next.kind;
+    let mpm = !kind.is_flip();
+    let solid = kind.is_mpm_solid();
+    ui.gated_ui((!mpm).then_some(NOT_MPM), |ui| {
+        crate::option_row::field_row(ui, "Density", |ui| {
+            ui.add(
+                crate::numeric_tab::DragValue::new(&mut next.density)
+                    .speed(1.0)
+                    .range(0.0..=1.0e5)
+                    .suffix(" kg/m³"),
+            )
+            .on_hover_text("Mass per cubic metre; heavier material hits harder");
+        });
+    });
+    ui.gated_ui((!solid).then_some(NOT_SOLID), |ui| {
+        crate::option_row::field_row(ui, "Stiffness", |ui| {
+            ui.add(
+                crate::numeric_tab::DragValue::new(&mut next.stiffness)
+                    .speed(1000.0)
+                    .range(0.0..=1.0e10)
+                    .suffix(" Pa"),
+            )
+            .on_hover_text(
+                "Young's modulus: how hard it springs back. Stiffer is slower to simulate",
+            );
+        });
+        optional_number(
+            ui,
+            "Poisson's Ratio",
+            &mut next.poisson_ratio,
+            (0.005, (0.0, MAX_POISSON_RATIO), ""),
+            "How much it bulges sideways when squeezed: 0 not at all, near 0.5 keeps its volume",
+        );
+    });
+    let piles = matches!(kind, ContinuumKind::Sand | ContinuumKind::Soil);
+    ui.gated_ui((!piles).then_some(NOT_SAND), |ui| {
+        number(
+            ui,
+            "Friction Angle",
+            &mut next.friction_angle,
+            0.5,
+            (0.0, 89.0),
+            "°",
+        );
+    });
+    ui.gated_ui((kind != ContinuumKind::Soil).then_some(NOT_SOIL), |ui| {
+        number(
+            ui,
+            "Cohesion",
+            &mut next.cohesion,
+            10.0,
+            (0.0, 1.0e8),
+            " Pa",
+        );
+    });
+    ui.gated_ui((kind != ContinuumKind::Snow).then_some(NOT_SNOW), |ui| {
+        snow_rows(ui, next);
+    });
+    let slurry = (kind != ContinuumKind::Slurry).then_some(NOT_SLURRY);
+    ui.gated_ui(slurry, |ui| {
+        optional_number(
+            ui,
+            "Bulk Modulus",
+            &mut next.bulk_modulus,
+            (1000.0, (1.0, 1.0e10), " Pa"),
+            "How hard it resists being squeezed. Higher keeps its volume better and is slower to simulate",
+        );
+        number(
+            ui,
+            "Viscosity",
+            &mut next.viscosity,
+            0.01,
+            (0.0, 1.0e5),
+            " Pa·s",
+        );
+    });
+}
+
+/// Snow's Critical Compression, Critical Stretch and Hardening.
+fn snow_rows(ui: &mut Ui, next: &mut ContinuumSettings) {
+    optional_number(
+        ui,
+        "Critical Compression",
+        &mut next.critical_compression,
+        (0.001, (1.0e-4, 0.9), ""),
+        "How far it can be squeezed (share of its size) before it packs for good",
+    );
+    optional_number(
+        ui,
+        "Critical Stretch",
+        &mut next.critical_stretch,
+        (0.0005, (0.0, 1.0), ""),
+        "How far it can be pulled (share of its size) before it breaks apart",
+    );
+    optional_number(
+        ui,
+        "Hardening",
+        &mut next.hardening,
+        (0.1, (0.0, 100.0), ""),
+        "How much harder snow gets where it was packed",
+    );
+}
+
+/// A number row for a setting that may still be the type's own; the tab
+/// shows resolved settings, so it always holds a number here.
+fn optional_number(
+    ui: &mut Ui,
+    label: &str,
+    value: &mut Option<f64>,
+    (speed, range, unit): (f64, (f64, f64), &str),
+    tip: &str,
+) {
+    let Some(v) = value.as_mut() else {
+        return;
+    };
+    crate::option_row::field_row(ui, label, |ui| {
+        ui.add(
+            crate::numeric_tab::DragValue::new(v)
+                .speed(speed)
+                .range(range.0..=range.1)
+                .max_decimals(4)
+                .suffix(unit),
+        )
+        .on_hover_text(tip);
+    });
+}
+
 /// Automatic, Margin, or the box's corners.
 fn domain_rows(ui: &mut Ui, next: &mut ContinuumSettings, bounds: (DVec3, DVec3)) {
     let mut auto = next.domain_min.is_none();
@@ -220,12 +372,9 @@ fn domain_rows(ui: &mut Ui, next: &mut ContinuumSettings, bounds: (DVec3, DVec3)
     }
 }
 
-/// Collide, Friction, Friction Angle, Cohesion, Stiffness, Density,
-/// Viscosity, Splashiness, Sticky Walls, Open Top, each greyed where the
-/// type doesn't use it.
+/// Collision settings and the liquid-only controls.
 fn behaviour_rows(ui: &mut Ui, next: &mut ContinuumSettings) {
-    let kind = next.kind;
-    let flip = kind.is_flip();
+    let flip = next.kind.is_flip();
     let mpm = !flip;
     crate::option_row::check(ui, "Collide", &mut next.collide)
         .on_hover_text("Bodies push the material aside (one way: it doesn't push them)");
@@ -235,64 +384,18 @@ fn behaviour_rows(ui: &mut Ui, next: &mut ContinuumSettings) {
             number(ui, "Friction", &mut next.friction, 0.01, (0.0, 10.0), "");
         },
     );
-    let piles = matches!(kind, ContinuumKind::Sand | ContinuumKind::Soil);
-    ui.gated_ui((!piles).then_some(NOT_SAND), |ui| {
-        number(
-            ui,
-            "Friction Angle",
-            &mut next.friction_angle,
-            0.5,
-            (0.0, 89.0),
-            "°",
-        );
-    });
-    ui.gated_ui((kind != ContinuumKind::Soil).then_some(NOT_SOIL), |ui| {
-        number(
-            ui,
-            "Cohesion",
-            &mut next.cohesion,
-            10.0,
-            (0.0, 1.0e8),
-            " Pa",
-        );
-    });
-    let solid = mpm && kind != ContinuumKind::Slurry;
-    ui.gated_ui((!solid).then_some(NOT_SOLID), |ui| {
-        crate::option_row::field_row(ui, "Stiffness", |ui| {
-            ui.add(
-                crate::numeric_tab::DragValue::new(&mut next.stiffness)
-                    .speed(1000.0)
-                    .range(0.0..=1.0e10)
-                    .suffix(" Pa"),
-            )
-            .on_hover_text("Young's modulus; 0 is the material's own");
-        });
-    });
-    ui.gated_ui(flip.then_some(NOT_LIQUID), |ui| {
-        crate::option_row::field_row(ui, "Density", |ui| {
-            ui.add(
-                crate::numeric_tab::DragValue::new(&mut next.density)
-                    .speed(1.0)
-                    .range(0.0..=1.0e5)
-                    .suffix(" kg/m³"),
-            )
-            .on_hover_text("0 is the material's own");
-        });
-    });
-    ui.gated_ui(
-        (kind != ContinuumKind::Slurry).then_some(NOT_SLURRY),
-        |ui| {
-            number(
-                ui,
-                "Viscosity",
-                &mut next.viscosity,
-                0.01,
-                (0.0, 1.0e5),
-                " Pa·s",
-            );
-        },
+    ui.gated_ui(mpm.then_some(NOT_LIQUID), |ui| liquid_rows(ui, next));
+}
+
+/// Keep Swirls, Splashiness, Even Particles, Surface Tension, Narrow
+/// Band, Sticky Walls, Open Top (Liquid).
+fn liquid_rows(ui: &mut Ui, next: &mut ContinuumSettings) {
+    crate::option_row::check(ui, "Keep Swirls", &mut next.apic).on_hover_text(
+        "Carries the liquid's turning between particles and grid (APIC): \
+         swirls and splashes keep their shape. Off: the older FLIP blend \
+         that Splashiness sets",
     );
-    ui.gated_ui(mpm.then_some(NOT_LIQUID), |ui| {
+    ui.gated_ui(next.apic.then_some(KEEPS_SWIRLS), |ui| {
         crate::option_row::field_row(ui, "Splashiness", |ui| {
             ui.add(
                 crate::numeric_tab::DragValue::new(&mut next.flip_ratio)
@@ -302,15 +405,93 @@ fn behaviour_rows(ui: &mut Ui, next: &mut ContinuumSettings) {
             )
             .on_hover_text("1 lively and splashy, 0 calm and thick");
         });
-        crate::option_row::check(ui, "Sticky Walls", &mut next.no_slip)
-            .on_hover_text("The liquid sticks to bodies instead of sliding along them");
-        crate::option_row::check(ui, "Open Top", &mut next.open_top)
-            .on_hover_text("Liquid that leaves through the domain's top is gone");
     });
+    crate::option_row::check(ui, "Even Particles", &mut next.reseed).on_hover_text(
+        "Refills the liquid where particles ran thin, thins out crowds and \
+             keeps thin splashing sheets from tearing early",
+    );
+    crate::option_row::field_row(ui, "Surface Tension", |ui| {
+        ui.add(
+            crate::numeric_tab::DragValue::new(&mut next.surface_tension)
+                .speed(0.001)
+                .range(0.0..=MAX_SURFACE_TENSION)
+                .max_decimals(4)
+                .suffix(" N/m"),
+        )
+        .on_hover_text("Pulls drops round and holds thin streams together; water is 0.073");
+    });
+    crate::option_row::field_row(ui, "Narrow Band", |ui| {
+        let mut band = f64::from(next.narrow_band);
+        ui.add(
+            crate::numeric_tab::DragValue::new(&mut band)
+                .speed(0.1)
+                .range(0.0..=f64::from(MAX_NARROW_BAND))
+                .max_decimals(0),
+        )
+        .on_hover_text(
+            "Voxels of particles under the surface; deeper liquid stays on the \
+             grid, far cheaper for big bodies of water. 0 is off",
+        );
+        next.narrow_band = narrow_band(next.narrow_band, band);
+    });
+    crate::option_row::check(ui, "Sticky Walls", &mut next.no_slip)
+        .on_hover_text("The liquid sticks to bodies instead of sliding along them");
+    crate::option_row::check(ui, "Open Top", &mut next.open_top)
+        .on_hover_text("Liquid that leaves through the domain's top is gone");
+}
+
+/// The band a drag left: whole voxels, and 1 (too thin to find the
+/// surface in) jumps on to 2 going up and back to 0 going down.
+fn narrow_band(old: u32, dragged: f64) -> u32 {
+    match dragged.round().clamp(0.0, f64::from(MAX_NARROW_BAND)) as u32 {
+        1 if old == 0 => 2,
+        1 => 0,
+        v => v,
+    }
+}
+
+/// The Preset dropdown: the preset whose values the body has, or Custom.
+/// Returns the preset picked this frame.
+fn preset_row(ui: &mut Ui, id: u64, shown: &ContinuumSettings) -> Option<&'static ContinuumPreset> {
+    let matches = |p: &ContinuumPreset| {
+        let mut with = shown.clone();
+        p.apply(&mut with);
+        with.resolved() == *shown
+    };
+    let current = CONTINUUM_PRESETS
+        .iter()
+        .find(|p| matches(p))
+        .map_or(CUSTOM, |p| p.label);
+    let row = crate::option_row::dropdown(
+        ui,
+        &format!("continuum-preset-{id}"),
+        "Preset",
+        current,
+        |ui| {
+            let mut picked = None;
+            let mut kind = None;
+            for p in CONTINUUM_PRESETS {
+                if kind.is_some_and(|k| k != p.kind) {
+                    ui.separator();
+                }
+                kind = Some(p.kind);
+                if ui.selectable_label(p.label == current, p.label).clicked() {
+                    picked = Some(p);
+                }
+            }
+            picked
+        },
+    );
+    row.response
+        .on_hover_text("Fills in the type and the material values; every value stays editable");
+    row.inner
 }
 
 /// The one setting the tab changed this frame, as an edit.
-fn continuum_change(old: &ContinuumSettings, new: &ContinuumSettings) -> Option<ContinuumEdit> {
+pub(crate) fn continuum_change(
+    old: &ContinuumSettings,
+    new: &ContinuumSettings,
+) -> Option<ContinuumEdit> {
     let domain = |c: &ContinuumSettings| c.domain_min.zip(c.domain_max);
     let edits = [
         (old.enabled != new.enabled).then_some(ContinuumEdit::Enabled(new.enabled)),
@@ -331,9 +512,36 @@ fn continuum_change(old: &ContinuumSettings, new: &ContinuumSettings) -> Option<
         (old.stiffness != new.stiffness).then_some(ContinuumEdit::Stiffness(new.stiffness)),
         (old.density != new.density).then_some(ContinuumEdit::Density(new.density)),
         (old.viscosity != new.viscosity).then_some(ContinuumEdit::Viscosity(new.viscosity)),
+        (old.poisson_ratio != new.poisson_ratio)
+            .then_some(ContinuumEdit::PoissonRatio(new.poisson_ratio)),
+        (old.critical_compression != new.critical_compression)
+            .then_some(ContinuumEdit::CriticalCompression(new.critical_compression)),
+        (old.critical_stretch != new.critical_stretch)
+            .then_some(ContinuumEdit::CriticalStretch(new.critical_stretch)),
+        (old.hardening != new.hardening).then_some(ContinuumEdit::Hardening(new.hardening)),
+        (old.bulk_modulus != new.bulk_modulus)
+            .then_some(ContinuumEdit::BulkModulus(new.bulk_modulus)),
         (old.flip_ratio != new.flip_ratio).then_some(ContinuumEdit::FlipRatio(new.flip_ratio)),
         (old.no_slip != new.no_slip).then_some(ContinuumEdit::NoSlip(new.no_slip)),
         (old.open_top != new.open_top).then_some(ContinuumEdit::OpenTop(new.open_top)),
+        (old.apic != new.apic).then_some(ContinuumEdit::Apic(new.apic)),
+        (old.reseed != new.reseed).then_some(ContinuumEdit::Reseed(new.reseed)),
+        (old.surface_tension != new.surface_tension)
+            .then_some(ContinuumEdit::SurfaceTension(new.surface_tension)),
+        (old.narrow_band != new.narrow_band).then_some(ContinuumEdit::NarrowBand(new.narrow_band)),
     ];
     edits.into_iter().flatten().next()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{MAX_NARROW_BAND, narrow_band};
+
+    #[test]
+    fn a_dragged_narrow_band_skips_one() {
+        assert_eq!(narrow_band(0, 0.6), 2, "on from off");
+        assert_eq!(narrow_band(2, 1.4), 0, "off from on");
+        assert_eq!(narrow_band(2, 3.2), 3);
+        assert_eq!(narrow_band(3, 99.0), MAX_NARROW_BAND);
+    }
 }
