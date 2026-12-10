@@ -275,9 +275,10 @@ fn panel_values_the_kit_hides() {
 /// names while the kit runs (`<key>.choices`).
 #[test]
 fn panel_files_and_choices_the_kit_names() {
-    let toml = UI_KIT.replace("ui_toy", "files_toy").replace(
+    let toml = UI_KIT.replace("ui_toy", "files_toy").replacen(
         "[[panel.button]]",
         "[[panel.field]]\nkey = \"lut\"\nlabel = \"LUT\"\nkind = \"file\"\nextensions = [\"cube\"]\n\n[[panel.button]]",
+        1,
     );
     let m = KitManifest::parse(&toml).unwrap();
     let lut = m.panels[0].fields.iter().find(|f| f.key == "lut").unwrap();
