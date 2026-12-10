@@ -654,6 +654,8 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `target` (integer, required): Vertex index they move to.
 - **`item.create`** — Add an item from the Items list's Add menu (camera, a light, a mesh...), alone selected.
   - `type` (string, required): Item type key; see the `types` list in command_help item.create.
+- **`operandi.kit.edit`** — Replay an owned kit edit plan on explicit item IDs. No running kit is required.
+  - `plan` (object, required): Edit plan containing an operations array.
 - **`item.pattern`** — Select, unselect or hide the items whose names match a pattern (Items list header).
   - `action` (string, required): "select", "unselect" or "hide".
   - `pattern` (string): Name pattern with * and ? wildcards; default "*".

@@ -21,6 +21,7 @@ pub(crate) mod item_transform_ui;
 pub(crate) mod items_rows_cache;
 pub(crate) mod items_tree;
 pub(crate) mod kit_item_ui;
+mod kit_package_ui;
 #[cfg(test)]
 pub(crate) mod label_offset_arrows_tests;
 #[cfg(test)]

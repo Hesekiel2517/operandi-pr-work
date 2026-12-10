@@ -195,3 +195,42 @@ fn an_instancer_gets_the_physics_tab_and_freeze() {
     assert!(a.property_tabs().contains(&physics_ui::PHYSICS_TAB));
     assert!(a.line_enabled(freeze));
 }
+
+/// The solver tab draws its three parts without changing the solver,
+/// whether or not anything uses the greyed settings.
+#[test]
+fn the_solver_tab_draws_its_parts_and_changes_nothing() {
+    let (mut a, ctx, _body) = setup();
+    let solver = a.editor.scene.dynamics_solvers().next().unwrap().id;
+    a.editor.scene.select_item(Some(solver));
+    let before = a
+        .editor
+        .scene
+        .item(solver)
+        .unwrap()
+        .dynamics_solver()
+        .cloned();
+    for _ in 0..2 {
+        let _ = Context::default().run(Default::default(), |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| a.dynamics_solver_tab(ui));
+        });
+        draw(&mut a, &ctx, SIZE, vec![]);
+        // Second round: a solver with nothing in it, every part greyed.
+        a.run(Command::Physics(PhysicsCommand::AddSolver));
+    }
+    assert_eq!(
+        a.editor
+            .scene
+            .item(solver)
+            .unwrap()
+            .dynamics_solver()
+            .cloned(),
+        before
+    );
+    for label in ["Method", "Iterations", "Substeps", "Compute", "Seed"] {
+        assert_eq!(
+            physics_ui::control_command(physics_ui::SOLVER_TAB, label),
+            Some("operandi.physics.solver.set")
+        );
+    }
+}

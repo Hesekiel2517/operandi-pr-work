@@ -20,6 +20,7 @@ pub mod kit_progress;
 pub mod kit_reference;
 pub mod kit_render;
 pub mod kit_structure;
+pub mod kit_worker_package;
 pub mod live_delta;
 pub mod render_renderer;
 pub mod render_snapshot;

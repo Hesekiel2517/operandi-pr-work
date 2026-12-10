@@ -1,6 +1,12 @@
 # Milestone progress ledger
 
 - **Keys while a transform tool is on (Leo, 2026-12-09, branch keys-with-active-tool).** Key lines (`operandi.key.add`, `.items`, `.set`, `.toggle`, `.transforms`) typed, from a key or from a panel no longer get "A tool is active" while Move, Rotate, Scale or Transform is live, in any selection mode: core's `edit_step` already drops the tool for the step and starts it again (`settle_tool`). Scripts and the MCP bridge still wait. Other live tools still refuse. Tests: `keys_are_made_while_a_transform_tool_is_live`. Guide: animation/channel-status-lights.md.
+- **Advanced viewport lighting and shadows (§§1–3).** Basic and Full combine scene lights, sample finite area and cylinder emitters, and offer directional cascades. Shadow maps yield graphics memory before mesh stand-ins. Local shadow softness and unverified light variants remain open.
+- **Advanced viewport screen-space reflections (§5).** Optional sharp or roughness-aware opaque scene reflections in Basic and Full. Misses keep the usual reflections, and the scratch buffer yields to mesh residency. Guide: interface/viewport-shading.md.
+- **Advanced viewport transparency (§5).** Full materials offer Off, Fast, and Correct depth peeling, with optional back-face culling. Correct gives way to Fast under card pressure. Full and four Shallow layers are provisional defaults. Guide: interface/viewport-transparency.md.
+
+- **Advanced viewport ambient occlusion (§4).** Hybrid contact shading is optional per viewport and yields graphics memory to meshes. Radius, intensity and blur defaults are provisional. Guide: interface/viewport-shading.md.
+
 - **Viewport card memory (UIC-325, 2026-12-08).** Under memory pressure the viewport gives up off-screen, occluded and tiny meshes first. Display preferences control boxes or hiding and a live card-memory cap. The cap uses driver-reported process GPU memory. A final Cycles render on the viewport card pauses the 3D views when the combined estimate or a live reading crosses 85%. Each view keeps a still while its mesh buffers are released. Returns favor edited and visible meshes and reserve upload headroom. Generated 47-million-triangle replays cover delayed readings and render cleanup alongside the orbit-priority tests. The GPU depth readback still needs timing on a graphics device.
 - **Falloff Curve (#28).** Tool and Mesh Stack falloffs can use an editable shape that starts as Linear and saves with the scene. The provisional editor uses two to eight keys, with bounded cubic spans and right-click removal. Guide: interface/action-centers.md and panels/mesh-stack-falloffs.md.
 
@@ -14,6 +20,8 @@
 
 - **Item Move follows the pointer under a scaled parent (#917).** Move and Transform drags convert world motion to the child's Position channels under the default Action Center (IT-07, ACR-Q31). Arrows and plane circles follow the parent's directions, and snapping keeps the drag on its arrow or in its plane. Typed values still go straight into the channels. Tests: `item_move_parent_scale_tests.rs`. Guide: interface/action-centers.md.
 - **Alembic import keeps the hierarchy (#916, 2026-12-09, branch abc-hierarchy).** Transform nodes become items. A node holding one mesh and no inheriting child node becomes one mesh item named after the node. Other nodes become Group Locators. Mesh points and normals stay local. Item transforms keep mirroring and shear, and a flattened axis uses a scale of 1e-6. Nodes that ignore their parent's transform become top-level items with an import note. Only top-level items turn to the scene's up axis. Export writes flat world-space meshes. Before the review fixes, the contributor reported 186 items (56 locators) and 731 items (230 locators) on two vehicle scenes, with nine levels of nesting. See ABC-Q-TREE and ABC-Q-PIVOTS for separate editable pivots and other open questions. Tests: `abc_hierarchy.rs`, `abc_normals.rs`, and the Alembic shim tests. Guide: reference/abc-files.md.
+- **Cycles in the viewport (2026-12-08, first step).** Display > Cycles progressively renders one Perspective view with the Preview worker and keeps raster depth for modelling overlays. Provisional: orthographic and scene-camera views fall back to regular drawing, and edits restart after the view settles. Guide: rendering/cycles-viewport.md.
+
 - **Add Next / Add Previous Loop (#886, KBD-126/128, provisional SEL-Q-LOOP-02).** Shift+Right and Shift+Left grow a band of polygon or edge loops outward on their own side of the first selected loop; the other key takes the grown side's loops back, outermost first, down to the first loop (Sylvain, 2026-12-08); Select menu entries too. Points refuse. In Item mode the keys still step frames. Guide: selection/loops.md.
 - **Set to Work Plane (#858).** Setup > Set has one-shot Position and Rotation commands for items and component owners, with explicit Item, Center and Pivot variants for the Input Map. Automatic matching and one undo per click are provisional. The Center and Pivot selection-mode workflow (#844) awaits the allowlisted selection and UV dispatch splits.
 
@@ -5492,9 +5500,23 @@ lighting sources, shadow resolution and filtering, dithering, anisotropic
 filtering, display overrides and two presets. The guide covers the workflow.
 Provisional material, lighting and overlay choices are recorded under
 `advanced-viewport-2026-12-08` in SPECIFICATION_QUESTIONS.md.
+- **Roughness-Aware Reflections** adds optional prefiltered environment lighting in Basic and Full. The viewport drops the extra reflection texture under memory pressure and returns to the standard blur.
+
 ## 2026-12-09 — Label Offset arrows drag again (branch label-offset-arrows)
 
 - #948: in an item's Display tab, a drag on the Label Offset X / Y arrows now moves the label by the whole drag (one undo step), as other number fields do (UIC-53). Before, each frame restarted from the stored offset, so a drag ended where it began. No guide change: the arrows already work as the guide describes.
 ## 2026-12-09 — Camera view shows the camera's roll (branch camera-view-roll)
 
 - #943: Camera view (and Light view) now takes the item's roll, its turn about its own aim, as the Preview and the render do. Before, the view always stood upright, and navigating in Camera view wrote the camera back without its roll. Guide: interface/window.md.
+
+- Advanced viewport curvature (§9) adds Fast and two screen-space modes,
+  starting Off. Screen-space modes share the ambient occlusion budget and
+  drop under pressure. Normals uses a wider depth fit pending AVP-CURVATURE-03.
+## 2026-12-09 — Advanced viewport progressive AA
+
+- **Progressive AA Frames** refines stable mesh views and resets on view or
+  scene changes. Its float history yields to the card-memory budget.
+  **Quality** uses one frame and **Simplified Modelling** uses 16.
+- Both topology presets apply the verified Ghost, Overlay and lit settings
+  to active meshes. Preset distinctions and the raster AA audit are in
+  SPECIFICATION_QUESTIONS.md.

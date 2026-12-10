@@ -9,6 +9,12 @@ Notable changes, newest first. The day-to-day build log is
   lights and the Animate ▸ Key entries now key while Move, Rotate, Scale
   or Transform is on, instead of asking you to drop the tool first. The
   tool stays on.
+- Dynamics Solver tab: its settings are split into Solver (what every
+  simulation reads), Rigid Bodies (Method, Iterations, Substeps) and
+  Particles (Compute). A part is greyed while the solver has nothing it
+  reaches, each row's tooltip says which simulations it affects, and a
+  line names the members (cloth, smoke, liquid, sand…) whose steps are
+  set on their own items. Setting names and scripts are unchanged.
 - Properties presets: Presets, One Tab and All Tabs menus at the top of
   the Properties panel save the settings of the tab on show, or of every
   (or chosen) tab, for the kind of thing selected (mesh, light, camera,

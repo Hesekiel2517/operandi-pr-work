@@ -41,6 +41,7 @@ Operandi.
 The Kit API 4 contract crate uses the existing workspace `serde` dependency
 and uses `serde_json` in recording tests (MIT OR Apache-2.0). Core links the
 contract crate as an in-tree GPL-3.0-or-later dependency.
+The app also links this crate for viewport input, overlays, and the host-drawn widget adapter.
 
 The dependency inventory below includes platform-conditional dependencies; inclusion
 does not mean that every package is linked into the macOS binary. Cargo.lock pins
@@ -1578,3 +1579,11 @@ feature) names two crates the app already builds, at the same versions:
 (`particle_gpu.wgsl`) is Operandi's own port of `particle_world.rs`; its
 inside-box and capsule projections follow parry3d's (Apache-2.0) behaviour,
 written fresh.
+
+
+## API 4 kit workers
+
+The kit worker uses the already locked libloading 0.8.9 (ISC) to open the
+reviewed library inside its child process. Core uses tempfile 3.27.0
+(MIT OR Apache-2.0) for private staging and zip 9.9.0 (MIT) for
+bounded inspection and decompression of API 4 packages and wheels.

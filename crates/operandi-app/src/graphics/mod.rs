@@ -78,6 +78,8 @@ pub(crate) mod storm_gpu;
 pub(crate) mod subd_gpu;
 #[cfg(test)]
 pub(crate) mod subd_gpu_tests;
+pub(crate) mod viewport_lighting;
+pub(crate) mod viewport_shadows;
 pub(crate) mod volume_cache;
 pub(crate) mod volume_deform_cache;
 #[cfg(test)]
