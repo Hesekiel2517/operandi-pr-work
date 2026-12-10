@@ -1764,14 +1764,16 @@ impl Operandi {
         if let Some(OpStatus::Failed(reason)) = evaluated.and_then(|e| e.statuses.get(index)) {
             ui.colored_label(theme::error(), format!("Failed, passed through: {reason}"));
         }
-        if let OpKind::Placeholder { reason, .. } = &op.kind {
+        // UIC-151: a step whose kit became available uses the regular stack row and form.
+        let kind = op.kind.revived();
+        if let OpKind::Placeholder { reason, .. } = kind.as_ref() {
             rows::note(ui, reason);
             return;
         }
-        let Some(def) = op.kind.def() else {
+        let Some(def) = kind.def() else {
             return;
         };
-        let values = op.kind.values();
+        let values = kind.values();
         let defaults = def.defaults();
         let lists = self.field_lists(item, &*def);
         let mut open_editor: Option<(String, String)> = None;

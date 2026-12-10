@@ -1,5 +1,7 @@
 //! API 4 bootstrapping for trusted native code inside a kit worker.
 
+mod positions;
+
 use libloading::Library;
 use operandi_kit_api::abi::{
     Buffer, CapabilityInfo, HostV4, KitV4, Limit, MAJOR, MINOR, OpenKit, Status, TableHeader, Text,
@@ -8,9 +10,10 @@ use operandi_kit_api::capability::{Catalog, Requirement};
 use std::path::Path;
 use std::sync::OnceLock;
 
-/// Only the published bootstrap table is available in API 4.0.
+/// Keeps the reviewed library and its bootstrap tables live in the child.
 pub struct NativeKit {
-    _library: Library,
+    library: Library,
+    positions: std::collections::BTreeMap<String, operandi_kit_api::abi::EvaluatePositions>,
     _host: Box<HostV4>,
     _kit: Box<KitV4>,
 }
@@ -53,7 +56,8 @@ impl NativeKit {
             return Err("Invalid native kit table header".into());
         }
         Ok(Self {
-            _library: library,
+            library,
+            positions: Default::default(),
             _host: host,
             _kit: kit,
         })

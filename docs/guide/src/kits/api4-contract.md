@@ -289,3 +289,65 @@ of each channel after its driver stack has run.
 
 Run `cargo test --locked --workspace -- eval_drivers::` from the
 source checkout to try the headless fixture with a local callback.
+
+## Run a Mesh Stack callback
+
+The headless Lift fixture ports the API 2 Toy Ops step to a batch of
+positions. It keeps the saved type ID `toy_ops.lift.item` and the
+`height` field in metres. The API 4 declaration uses `callback = "lift"`
+and `effect = "positions"` in its existing `[[meshop]]` table.
+
+- The step uses the same **Add Operator** entry, Properties fields, and
+  **Selection** and **Falloffs** rows as other Mesh Stack operators.
+- The callback receives the upstream positions and indexed polygons in
+  item space. Linked meshes are in the same space. Time is in seconds
+  and is supplied when you declare it.
+- Apply the supplied weight to each point's displacement once. A weight
+  of zero keeps the input position. Return one finite XYZ position per
+  input point in the same order. The host keeps the polygons, material
+  and part tags, smoothing, and maps.
+- Saving keeps the step and its field values. With the kit missing, the
+  step passes its input through. When the kit is available again, the
+  same fields return to Properties. Freeze bakes a resolved result that
+  you can use with the kit off.
+
+This preview exercises position-only callbacks through a headless
+binding. Installing and enabling a callback in Kit Manager requires
+the worker binding. The Lift example's byte layout belongs to the
+test harness. The API 2 Python Mesh Stack path continues to use
+`function(mesh, values, time)`.
+
+To run the Python and C fixtures against the same Mesh Stack on macOS
+or Linux, build the native fixture and set its path for the test.
+
+```sh
+lift_dir=$(mktemp -d)
+cc -std=c11 -Wall -Wextra -Werror fixtures/kit-api/lift/lift.c -o "$lift_dir/lift"
+OPERANDI_LIFT_NATIVE_FIXTURE="$lift_dir/lift" cargo test --locked --workspace -- kit_meshop_bulk
+rm -r "$lift_dir"
+```
+
+### Try the Lift worker in Operandi
+
+From `fixtures/kit-api/lift`, run `python3 package.py lift-kit` with the same
+Python major and minor version as the app. Install the resulting folder with
+`operandi.kit.install path:{/path/to/lift-kit}`. Open **System > Kits**, review
+and enable **Toy Ops**, then add **Lift** from **Mesh Stack > Add Operator**
+and change **Height**. Disable the kit to see the upstream mesh. Re-enable it
+to restore the saved step and height. **Freeze** bakes the current result.
+
+A reviewed package declares `mesh.positions@1` and names each callback in
+`[[meshop]]`. A Python callback receives `(arguments, packet)` and returns
+`([], positions)`. The equivalent native export has type
+`OpEvaluatePositions` and is named `op_mesh_positions_<callback>`.
+In either runtime, the output is one little-endian XYZ double triple per point.
+
+The request describes each mesh's packet offset and point, face, corner and
+tag counts. The primary mesh starts with XYZW doubles (W is the combined
+selection and falloff weight). Linked meshes use XYZ doubles. Each mesh is
+followed by its face offsets, corner indices, face tags and tag names. Offsets
+and indices are 32-bit unsigned integers. Face tags contain the material and
+part indices and one smoothing byte. When there is no part, its index is the
+maximum unsigned 32-bit value. Each UTF-8 tag name starts with its 32-bit
+length. Selected face indices follow the linked meshes. The JSON arguments
+also carry the saved field values and the sample time when the step uses time.

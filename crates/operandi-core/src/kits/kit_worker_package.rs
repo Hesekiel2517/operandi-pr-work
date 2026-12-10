@@ -113,6 +113,10 @@ impl WorkerPackage {
             .map(|wheel| (wheel.name.as_str(), wheel.platform.as_deref()))
     }
 
+    pub fn contract(&self) -> &KitContract {
+        &self.contract
+    }
+
     pub fn drivers(&self) -> &[DriverContribution] {
         &self.drivers
     }
