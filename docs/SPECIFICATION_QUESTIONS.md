@@ -1,5 +1,7 @@
 # Specification questions and deferred combinations
 
+- **Advanced viewport §4, AO defaults.** In a fresh Advanced viewport, switch Ambient Occlusion from Off to Hybrid. What values and units do Radius, Intensity and Blur Radius show before any edits? Provisional values are 0.35 m, 65% and 3 px.
+
 - **#884, Mesh Stack geometric selection space.** Open an older scene with a transformed host and a geometric selection row. The previous evaluator measured local points. **World (Legacy)** provisionally keeps those picks, while explicit **World** measures transformed points. Should older rows instead be labeled **Model**?
 - **#903, UIC-39.** Double-click a Mesh Stack or selection operation row to open inline rename, as requested. UIC-39 reserves double-click for a distinct action and uses a paused second click to rename. Both triggers work on these rows. *Decided (Jason, 2026-12-09): keep double-click rename on these rows; UIC-39 notes the exception.*
 

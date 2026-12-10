@@ -375,6 +375,8 @@ pub struct MemoryWatch {
     pub stand_ins: BTreeSet<u64>,
     pub(crate) manual_unloads: BTreeSet<u64>,
     pub last: Option<Sample>,
+    #[cfg(test)]
+    card_override: Option<Sample>,
     /// Bytes of the items' lists on the card by the app's own count
     /// (gpu.rs `held_bytes`), when it has one: what prices a triangle.
     /// The driver's reading says how full the card is, but holds much
@@ -469,6 +471,8 @@ impl Default for MemoryWatch {
             stand_ins: BTreeSet::new(),
             manual_unloads: BTreeSet::new(),
             last: None,
+            #[cfg(test)]
+            card_override: None,
             own: None,
             visibility: Default::default(),
             render_pressure: None,
@@ -498,6 +502,12 @@ impl Default for MemoryWatch {
 }
 
 impl MemoryWatch {
+    #[cfg(test)]
+    pub(crate) fn set_test_card_reading(&mut self, sample: Sample) {
+        self.card_override = Some(sample);
+        self.asked = None;
+    }
+
     /// The line for the app's log (it goes out with a bug report) when
     /// what it would say has changed: what the card holds of what it may,
     /// and how many items are boxes.
@@ -1178,6 +1188,50 @@ impl MemoryWatch {
         Some(sample)
     }
 
+    fn budget_optional_shading(
+        &mut self,
+        gpu: &mut crate::gpu::ViewportGpu,
+        sample: Sample,
+        pending: u64,
+        wants_reflections: bool,
+    ) -> Option<Sample> {
+        // Include the reflection reservation in the bytes considered for new SSAO surfaces.
+        let sample = self.budget_reflections(gpu, sample, pending, wants_reflections)?;
+        if apply_ssao_budget(
+            gpu,
+            sample,
+            pending,
+            !self.stand_ins.is_empty() || !self.restoring.is_empty(),
+        ) {
+            // Read again after the driver can retire the textures before boxing meshes.
+            self.last = Some(sample);
+            self.wire_pending = true;
+            return None;
+        }
+        Some(sample)
+    }
+
+    #[cfg(test)]
+    fn test_card_reading(&self, reading: Option<Reading>, reflections: u64) -> Option<Reading> {
+        let sample = self.card_override.or_else(|| {
+            self.reflection_test_budget.map(|extra| {
+                // Keep normal capacity so the probe does not trigger the compact-wire budget.
+                let budget = 64 * GIB;
+                let used = (LOW * budget as f64) as u64 - extra / 2;
+                Sample {
+                    used: used + reflections,
+                    budget,
+                }
+            })
+        });
+        sample.map_or(reading, |sample| {
+            Some(Reading {
+                sample,
+                capacity: None,
+            })
+        })
+    }
+
     #[cfg(test)]
     pub(crate) fn test_reflection_pressure(&mut self) {
         // Leave room for meshes and all ordinary allocations. The extra
@@ -1229,6 +1283,21 @@ impl MemoryWatch {
     pub fn pressed(&self) -> bool {
         self.last.is_some_and(over_low)
     }
+}
+
+/// Optional shading may only use the headroom left below the mesh
+/// recovery mark, after accounting for the meshes waiting to upload.
+fn apply_ssao_budget(
+    gpu: &mut crate::gpu::ViewportGpu,
+    sample: Sample,
+    pending_triangles: u64,
+    boxing: bool,
+) -> bool {
+    let remaining = LOW * sample.budget as f64
+        - sample.used as f64
+        - pending_triangles as f64 * UNBUILT_PER_TRIANGLE;
+    let pressure = boxing || remaining <= 0.;
+    gpu.budget_ssao(if pressure { 0 } else { remaining as u64 }, pressure)
 }
 
 /// One shared Depth32Float shadow map, with no mip levels or MSAA.
@@ -1608,20 +1677,7 @@ impl Operandi {
         #[cfg(test)]
         let reading = self
             .gpu_memory
-            .reflection_test_budget
-            .map_or(reading, |extra| {
-                // Keep a normal card capacity so this probe does not
-                // separately trigger the compact-wire budget.
-                let budget = 64 * GIB;
-                let used = (LOW * budget as f64) as u64 - extra / 2;
-                Some(Reading {
-                    sample: Sample {
-                        used: used + gpu.reflection_bytes(),
-                        budget,
-                    },
-                    capacity: None,
-                })
-            });
+            .test_card_reading(reading, gpu.reflection_bytes());
         self.gpu_memory.auto_limit_bytes = reading.and_then(Reading::auto_limit);
         let Some(reading) = reading else {
             if let Some(gpu) = &mut self.viewport_gpu {
@@ -1676,7 +1732,8 @@ impl Operandi {
             .prices
             .retain(|id, (mesh, _)| scene.item(*id).is_some_and(|i| i.mesh.cache_id() == *mesh));
         let pending: u64 = items.iter().filter(|i| !i.2).map(|i| i.1).sum();
-        let Some(sample) = watch.budget_reflections(gpu, sample, pending, wants_reflections) else {
+        let Some(sample) = watch.budget_optional_shading(gpu, sample, pending, wants_reflections)
+        else {
             return;
         };
         if !watch.stand_ins.is_empty()
