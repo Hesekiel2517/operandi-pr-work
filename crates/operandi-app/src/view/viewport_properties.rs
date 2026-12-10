@@ -538,7 +538,10 @@ impl Operandi {
                             self.status = error;
                         }
                     }
-                    None => self.camera.through_item = None,
+                    None => {
+                        self.camera.through_item = None;
+                        self.camera.through_render = false;
+                    }
                 }
                 continue;
             }

@@ -1524,6 +1524,53 @@ fn the_view_menu_light_entry_looks_through_a_light() {
     assert_eq!(a.view_title(), name);
 }
 
+/// The view menu's Camera sub-menu (#1011): (Current Selection) and
+/// (Render Camera) first, then every camera by name; picking one by name
+/// looks through it.
+#[test]
+fn the_view_menu_camera_entry_lists_every_camera() {
+    let (mut a, ctx) = one_view();
+    let open = |a: &mut Operandi, ctx: &Context| {
+        a.toolbox_rects
+            .retain(|k, _| !k.starts_with("Camera view") && !k.starts_with("View menu"));
+        let combo = a.corner.header_hits[&0]
+            .iter()
+            .copied()
+            .min_by(|x, y| x.left().total_cmp(&y.left()))
+            .unwrap();
+        click(a, ctx, combo.center());
+        let camera = a.toolbox_rects["View menu: Camera"];
+        for _ in 0..3 {
+            draw(a, ctx, SIZE, vec![Event::PointerMoved(camera.center())]);
+        }
+    };
+    a.editor.scene.items.retain(|i| i.camera.is_none());
+    open(&mut a, &ctx);
+    assert!(
+        !a.toolbox_rects
+            .contains_key("Camera view: (Current Selection)"),
+        "greyed with no camera"
+    );
+    egui::Popup::close_all(&ctx);
+    a.add_item(operandi_core::item_list::AddItemKind::Camera);
+    let first = a.editor.scene.selection.item.unwrap();
+    a.add_item(operandi_core::item_list::AddItemKind::Camera);
+    let first_name = a.editor.scene.item(first).unwrap().name.clone();
+    draw(&mut a, &ctx, SIZE, vec![]);
+    open(&mut a, &ctx);
+    let current = a.toolbox_rects["Camera view: (Current Selection)"];
+    let render = a.toolbox_rects["Camera view: (Render Camera)"];
+    let entry = a.toolbox_rects[&format!("Camera view: {first_name}")];
+    assert!(
+        current.bottom() <= render.top() + 0.5,
+        "(Current Selection) first"
+    );
+    assert!(render.bottom() <= entry.top() + 0.5, "then (Render Camera)");
+    click(&mut a, &ctx, entry.center());
+    assert!(a.camera.through);
+    assert_eq!(a.through_camera(), Some(first));
+}
+
 #[test]
 fn the_header_floats_over_the_view_and_keeps_its_presses() {
     let (mut a, ctx) = one_view();
