@@ -47,8 +47,8 @@ impl PopPanel {
         out.extend(
             panel_registry::REGISTRY
                 .iter()
-                // Presets has its own window. Timeline's popover is listed below.
-                .filter(|t| !matches!(t.kind, PanelKind::PresetBrowser | PanelKind::Timeline))
+                // It has its own window (preset_browser.rs).
+                .filter(|t| t.kind != PanelKind::PresetBrowser)
                 .map(|t| PopPanel::Kind(t.kind)),
         );
         out.extend([PopPanel::Timeline, PopPanel::GraphEditor]);

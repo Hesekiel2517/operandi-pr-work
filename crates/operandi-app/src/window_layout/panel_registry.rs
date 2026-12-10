@@ -229,13 +229,16 @@ pub static REGISTRY: &[PanelType] = &[
         category: Category::Editors,
         draw: |a, ui, _| a.render_panel(ui),
     },
-    PanelType {
-        kind: PanelKind::Timeline,
-        name: "Timeline",
-        category: Category::Editors,
-        draw: |a, ui, _| a.timeline_dock_ui(ui),
-    },
 ];
+
+/// The Lower Viewport hosts the Timeline without adding a second entry
+/// to the Window menu, side column tabs, or Panels pie.
+static TIMELINE: PanelType = PanelType {
+    kind: PanelKind::Timeline,
+    name: "Timeline",
+    category: Category::Editors,
+    draw: |a, ui, _| a.timeline_dock_ui(ui),
+};
 
 /// What a [`PanelKind::Missing`] tab draws: nothing (the group shows its
 /// name, workspace.rs).
@@ -252,6 +255,7 @@ pub fn panel_type(kind: PanelKind) -> &'static PanelType {
     }
     REGISTRY
         .iter()
+        .chain([&TIMELINE])
         .find(|t| t.kind == kind)
         .expect("every panel kind is registered")
 }
@@ -261,15 +265,7 @@ pub fn panel_type(kind: PanelKind) -> &'static PanelType {
 pub fn menu() -> Vec<(Category, Vec<&'static PanelType>)> {
     Category::ALL
         .iter()
-        .map(|&c| {
-            (
-                c,
-                REGISTRY
-                    .iter()
-                    .filter(|t| t.category == c && t.kind != PanelKind::Timeline)
-                    .collect(),
-            )
-        })
+        .map(|&c| (c, REGISTRY.iter().filter(|t| t.category == c).collect()))
         .filter(|(_, types): &(Category, Vec<_>)| !types.is_empty())
         .collect()
 }
