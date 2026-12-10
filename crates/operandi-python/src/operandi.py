@@ -315,6 +315,14 @@ def panel_set(panel, key, value):
     run("operandi.kit.panelSet", panel=_panel(panel), key=key, value=str(value))
 
 
+def panel_choices(panel, key, names):
+    """Gives choice value key of a kit's panel the names in the list names
+    (a renderer's passes, a colour config's views); the chosen one stays
+    when it is still there."""
+    run("operandi.kit.panelSet", panel=_panel(panel), key=str(key) + ".choices",
+        value=_json.dumps([str(n) for n in names]))
+
+
 def panel_get(panel, key=None):
     """A value of a kit's panel (a number, True/False, a choice's index or
     text); "status" is its status line. Without key, every value as a dict."""

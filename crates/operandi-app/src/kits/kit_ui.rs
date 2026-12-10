@@ -39,7 +39,12 @@ pub(crate) struct KitUi {
     /// The kits whose panels this app put in the (process-wide) panel
     /// table, so it takes out only its own.
     panel_kits: std::collections::BTreeSet<String>,
+    /// The panel and file value a Browse… panel is open for.
+    pub(crate) browsing: Option<(String, String)>,
 }
+
+/// The key of the Browse… button beside file value `key`.
+const BROWSE: &str = "browse:";
 
 /// One `[[menu]]` entry of a kit that is on.
 #[derive(Clone, Debug, PartialEq)]
@@ -124,7 +129,7 @@ fn field_row(f: &PanelField) -> form::Row {
             Row::choice(&f.key, &f.label, &names, 0)
         }
         "check" => Row::check(&f.key, &f.label, false),
-        "text" => Row::text(&f.key, &f.label, ""),
+        "text" | "file" => Row::text(&f.key, &f.label, ""),
         _ => number(Unit::Scalar),
     };
     row.not_channel()
@@ -135,7 +140,7 @@ fn form_value(f: &PanelField, v: &Value) -> form::Value {
     match f.kind.as_str() {
         "check" => form::Value::Bool(v.as_bool().unwrap_or(false)),
         "choice" => form::Value::Choice(v.as_u64().unwrap_or(0) as usize),
-        "text" => form::Value::Text(v.as_str().unwrap_or("").to_owned()),
+        "text" | "file" => form::Value::Text(v.as_str().unwrap_or("").to_owned()),
         _ => form::Value::Number(v.as_f64().unwrap_or(0.)),
     }
 }
@@ -202,6 +207,12 @@ pub(crate) fn panel_sections(p: &KitPanel) -> (Vec<form::panel::Section>, form::
     };
     for f in &p.decl.fields {
         put(&f.section, field_row(f));
+        if f.kind == "file" {
+            put(
+                &f.section,
+                form::Row::button(&format!("{BROWSE}{}", f.key), "Browse…"),
+            );
+        }
     }
     for (i, b) in p.decl.buttons.iter().enumerate() {
         put(
@@ -411,6 +422,8 @@ impl Operandi {
         for key in changes.keys {
             if let Some(i) = key.strip_prefix("button").and_then(|i| i.parse().ok()) {
                 self.press_kit_panel_button(panel_id, i);
+            } else if let Some(field) = key.strip_prefix(BROWSE) {
+                self.browse_kit_panel_file(&p, field);
             } else if let Some(f) = p.decl.fields.iter().find(|f| f.key == key)
                 && let Some(v) = values.get(&key)
                 && let Err(e) = kit_panel::set(panel_id, &key, &json_value(f, v))
@@ -456,6 +469,49 @@ impl Operandi {
         };
         if let Some(line) = button_line(&p, index, &takes) {
             self.execute(&line);
+        }
+    }
+
+    /// Browse… beside file value `key` of panel `p`: a file panel that
+    /// starts where the value points.
+    pub(crate) fn browse_kit_panel_file(&mut self, p: &KitPanel, key: &str) {
+        let Some(f) = p.decl.fields.iter().find(|f| f.key == key) else {
+            return;
+        };
+        let current = p.values.get(key).and_then(Value::as_str).unwrap_or("");
+        // A kit's default may start at the home folder ("~/Documents/…").
+        let current = match (current.strip_prefix("~/"), crate::backdrop_ui::dirs_home()) {
+            (Some(rest), Some(home)) => home.join(rest).to_string_lossy().into_owned(),
+            _ => current.to_owned(),
+        };
+        let (folder, name) = crate::file_chooser::split(&current);
+        let folder = Some(folder)
+            .filter(|f| f.is_dir())
+            .or_else(crate::backdrop_ui::dirs_home)
+            .unwrap_or_default();
+        let request = crate::file_chooser::Choose::KitFile {
+            folder,
+            name,
+            title: f.label.clone(),
+            extensions: f.extensions.clone(),
+            save: f.save,
+            pick_folder: f.folder,
+        };
+        self.kit_ui.browsing = Some((p.id(), key.to_owned()));
+        if !self.choose(request, crate::file_chooser::Purpose::KitPanelFile) {
+            self.kit_ui.browsing = None;
+            self.status = format!("No file panel here: type the path into {}", f.label);
+        }
+    }
+
+    /// The path chosen with Browse… goes into its file value.
+    pub(crate) fn kit_panel_file_chosen(&mut self, path: &std::path::Path) {
+        let Some((panel, key)) = self.kit_ui.browsing.take() else {
+            return;
+        };
+        let text = Value::String(path.to_string_lossy().into_owned());
+        if let Err(e) = kit_panel::set(&panel, &key, &text) {
+            self.status = e;
         }
     }
 

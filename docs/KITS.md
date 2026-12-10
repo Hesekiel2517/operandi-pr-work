@@ -394,6 +394,14 @@ kind = "text"
 default = "localhost:8980"
 section = "Connection"            # optional: fields with one section share a box
 
+[[panel.field]]                   # kind "file": a path, with a Browse… button
+key = "lut"
+label = "LUT File"
+kind = "file"
+extensions = ["cube", "csp"]      # optional: what Browse… offers (any file without)
+save = false                      # optional: Browse… asks where to save a new file
+folder = false                    # optional: Browse… asks for a folder
+
 [[panel.button]]
 label = "Connect"
 command = "plasticity_link.connect"
@@ -423,7 +431,13 @@ path = "{cache}/OctaneRender/qkLiveBridge/out/frame.png"   # inside [permissions
   command (the kit's `[[python.command]] args`, or an Operandi command's own
   arguments) and isn't on the line already. Angles are in degrees,
   percentages as shown, choices by index. A panel needs a field, a button
-  or a status; `status` can't be a field's key.
+  or a status; `status` can't be a field's key. A `file` value is text
+  with a Browse… button under it; the chosen path replaces the text. The
+  kit can give a choice other names while it runs (a renderer's passes, a
+  colour config's views): `operandi.panel_choices(panel, key, names)`, or
+  the key `<key>.choices` of `operandi.kit.panelSet` with a JSON list. The
+  chosen index stays when it still names something, else the first is
+  chosen; turning the kit on again brings back the declared names.
 - **Views.** A `[[view]]` is a kind of view-area panel, like the 3D
   and UV views: while its kit is on, every view area's content arrow
   lists it by its label, and the slot docks, tabs, tears off and saves

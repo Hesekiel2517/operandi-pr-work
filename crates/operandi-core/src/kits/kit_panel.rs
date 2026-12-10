@@ -8,7 +8,7 @@
 //! `operandi.kit.panelSet`. The key `status` is the panel's status line
 //! ("Connected"). Values live while the kit is on; they aren't saved.
 use crate::Result;
-use crate::kit_manifest::{PANEL_STATUS, PanelDecl, PanelField};
+use crate::kit_manifest::{PANEL_STATUS, PanelDecl, PanelField, is_text_kind};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
 use std::sync::Mutex;
@@ -179,6 +179,13 @@ pub fn set(panel: &str, key: &str, value: &Value) -> Result<()> {
         }
         return Ok(());
     }
+    if let Some(field_key) = key.strip_suffix(CHOICES_SUFFIX) {
+        let changed = set_choices(p, field_key, value).map_err(|e| format!("Panel {id}: {e}"))?;
+        if changed {
+            t.revision += 1;
+        }
+        return Ok(());
+    }
     let field = p
         .decl
         .fields
@@ -193,11 +200,64 @@ pub fn set(panel: &str, key: &str, value: &Value) -> Result<()> {
     Ok(())
 }
 
+/// `<key>.choices` sets the names of choice `<key>` while the kit runs (a
+/// renderer's passes, a colour config's views).
+pub const CHOICES_SUFFIX: &str = ".choices";
+
+/// Gives choice `key` of `p` the names in `value`: a JSON list, JSON text
+/// of one, or text with one name a line. The chosen index stays when it
+/// still names something, else the first is chosen. Whether anything
+/// changed.
+fn set_choices(p: &mut KitPanel, key: &str, value: &Value) -> Result<bool> {
+    let names: Vec<String> = match value {
+        Value::Array(list) => list.iter().map(name_of).collect(),
+        Value::String(s) => match serde_json::from_str::<Value>(s) {
+            Ok(Value::Array(list)) => list.iter().map(name_of).collect(),
+            _ => s
+                .lines()
+                .map(str::trim)
+                .filter(|l| !l.is_empty())
+                .map(String::from)
+                .collect(),
+        },
+        _ => return Err(format!("the choices of {key} are a list of names")),
+    };
+    if names.is_empty() {
+        return Err(format!("choice {key} needs at least one name"));
+    }
+    let f = p
+        .decl
+        .fields
+        .iter_mut()
+        .find(|f| f.key == key)
+        .ok_or_else(|| format!("no value {key}"))?;
+    if f.kind != "choice" {
+        return Err(format!("{key} isn't a choice"));
+    }
+    if f.choices == names {
+        return Ok(false);
+    }
+    f.choices = names;
+    let count = f.choices.len() as u64;
+    let v = p.values.entry(key.to_owned()).or_insert(json!(0));
+    if v.as_u64().is_none_or(|i| i >= count) {
+        *v = json!(0);
+    }
+    Ok(true)
+}
+
+fn name_of(v: &Value) -> String {
+    match v {
+        Value::String(s) => s.clone(),
+        other => other.to_string(),
+    }
+}
+
 /// `value` as field `f`'s kind: JSON of the right kind passes; text is
 /// read the way a command line gives it.
 pub fn coerce(f: &PanelField, value: &Value) -> Result<Value> {
     let v = match (f.kind.as_str(), value) {
-        (_, Value::String(s)) if f.kind != "text" => {
+        (_, Value::String(s)) if !is_text_kind(&f.kind) => {
             let s = s.trim();
             match f.kind.as_str() {
                 "check" => match s.to_ascii_lowercase().as_str() {
@@ -219,7 +279,7 @@ pub fn coerce(f: &PanelField, value: &Value) -> Result<Value> {
                 },
             }
         }
-        ("text", other) if !other.is_string() => match other {
+        (kind, other) if is_text_kind(kind) && !other.is_string() => match other {
             Value::Null => json!(""),
             o => json!(o.to_string()),
         },
@@ -246,7 +306,7 @@ pub fn default_value(f: &PanelField) -> Result<Value> {
         "count" => given.unwrap_or(json!(f.min.unwrap_or(0))),
         "choice" => given.unwrap_or(json!(0)),
         "check" => given.unwrap_or(json!(false)),
-        "text" => given.unwrap_or(json!("")),
+        "text" | "file" => given.unwrap_or(json!("")),
         _ => match given {
             Some(Value::Number(n)) => json!(n.as_f64().unwrap_or(f64::NAN)),
             Some(other) => other,
@@ -264,7 +324,7 @@ pub fn check_value(f: &PanelField, v: &Value) -> Result<()> {
         }),
         "choice" => v.as_u64().is_some_and(|n| (n as usize) < f.choices.len()),
         "check" => v.is_boolean(),
-        "text" => v.is_string(),
+        "text" | "file" => v.is_string(),
         _ => v.as_f64().is_some_and(f64::is_finite),
     };
     if ok {
