@@ -18,3 +18,12 @@ Compare each step with a Cycles render (F9) of the same scene.
 8. Normal map image (tangent space): the relief matches the render's.
 9. Image layer on Stencil: the parts above 50 % disappear.
 10. Switch to Default or Texture: everything looks as it did before.
+
+## Viewport ambient occlusion
+
+Use a generated scene with a sphere resting on a floor. Switch off **Show
+Shadows** and choose **Hybrid** under **Ambient Occlusion**. Check that the
+contact darkens while the backdrop and wire overlays retain their appearance.
+Change **AO Radius**, **AO Intensity** and **AO Blur Radius**. Switch back to
+**Off** and check that the original picture returns. Reopen the layout with
+Hybrid enabled and check that the settings survived.

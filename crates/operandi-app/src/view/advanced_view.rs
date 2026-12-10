@@ -16,6 +16,7 @@ macro_rules! choices {
     };
 }
 
+choices!(AmbientOcclusion, Off => "Off", Hybrid => "Hybrid");
 choices!(Detail, Simple => "Simple", Basic => "Basic", Full => "Full");
 choices!(Lighting, DefaultViewport => "Default Viewport", Scene => "Scene",
     Environment => "Environment", SceneEnvironment => "Scene + Environment",
@@ -80,11 +81,54 @@ impl Anisotropic {
     }
 }
 
+/// Per-view SSAO tuning. Defaults are provisional (Advanced viewport §4).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub(crate) struct Occlusion {
+    pub mode: AmbientOcclusion,
+    pub radius_mm: u16,
+    pub intensity_percent: u8,
+    pub blur_px: u8,
+}
+
+impl Occlusion {
+    pub const MILLIMETRES_PER_METRE: f64 = 1000.;
+    pub const MAX_RADIUS_METRES: f64 = 20.;
+    pub const MAX_INTENSITY: f64 = 100.;
+    // The bilateral filter has a fixed tap count over this pixel radius.
+    pub const MAX_BLUR_PX: f64 = 8.;
+
+    pub fn radius(self) -> f64 {
+        f64::from(self.radius_mm) / Self::MILLIMETRES_PER_METRE
+    }
+
+    pub fn enabled(self) -> bool {
+        self.mode == AmbientOcclusion::Hybrid && self.radius_mm > 0 && self.intensity_percent > 0
+    }
+
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+impl Default for Occlusion {
+    fn default() -> Self {
+        Self {
+            mode: AmbientOcclusion::Off,
+            radius_mm: 350,
+            intensity_percent: 65,
+            blur_px: 3,
+        }
+    }
+}
+
 /// Missing Advanced settings in older layouts inherit these defaults.
 /// The nested record carries its own version so it can evolve independently.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub(crate) struct Options {
+    #[serde(skip_serializing_if = "Occlusion::is_default")]
+    pub occlusion: Occlusion,
     pub normal_maps: bool,
     pub bump_maps: bool,
     pub textures: bool,
@@ -121,6 +165,7 @@ pub(crate) mod saved {
 impl Default for Options {
     fn default() -> Self {
         Self {
+            occlusion: Occlusion::default(),
             normal_maps: true,
             bump_maps: true,
             textures: true,
