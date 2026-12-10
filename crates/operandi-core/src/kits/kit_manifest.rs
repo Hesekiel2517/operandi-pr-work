@@ -409,6 +409,11 @@ pub struct PanelButton {
     /// pressed while that value is true (Live on, render paused).
     #[serde(default)]
     pub on: Option<String>,
+    /// Panels only: the panel applies itself. The button isn't shown; it
+    /// runs whenever one of the panel's values changed (once the pointer
+    /// is let go, so a dragged number runs it once).
+    #[serde(default)]
+    pub auto: bool,
 }
 
 /// One `[[view.choice]]`: a drop-down in a view's tool row. Picking an

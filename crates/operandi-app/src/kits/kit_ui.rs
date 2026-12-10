@@ -39,6 +39,9 @@ pub(crate) struct KitUi {
     /// The kits whose panels this app put in the (process-wide) panel
     /// table, so it takes out only its own.
     panel_kits: std::collections::BTreeSet<String>,
+    /// Panels with a changed value whose `auto` buttons run when the
+    /// pointer is let go.
+    auto_due: std::collections::BTreeSet<String>,
 }
 
 /// One `[[menu]]` entry of a kit that is on.
@@ -204,6 +207,9 @@ pub(crate) fn panel_sections(p: &KitPanel) -> (Vec<form::panel::Section>, form::
         put(&f.section, field_row(f));
     }
     for (i, b) in p.decl.buttons.iter().enumerate() {
+        if b.auto {
+            continue;
+        }
         put(
             &b.section,
             form::Row::button(&format!("button{i}"), &b.label)
@@ -413,9 +419,22 @@ impl Operandi {
                 self.press_kit_panel_button(panel_id, i);
             } else if let Some(f) = p.decl.fields.iter().find(|f| f.key == key)
                 && let Some(v) = values.get(&key)
-                && let Err(e) = kit_panel::set(panel_id, &key, &json_value(f, v))
             {
-                self.status = e;
+                match kit_panel::set(panel_id, &key, &json_value(f, v)) {
+                    Err(e) => self.status = e,
+                    Ok(()) => {
+                        self.kit_ui.auto_due.insert(panel_id.to_owned());
+                    }
+                }
+            }
+        }
+        if self.kit_ui.auto_due.contains(panel_id) && !ui.input(|i| i.pointer.any_down()) {
+            // the panel applies itself: its auto buttons run with the values
+            self.kit_ui.auto_due.remove(panel_id);
+            for (i, b) in p.decl.buttons.iter().enumerate() {
+                if b.auto {
+                    self.press_kit_panel_button(panel_id, i);
+                }
             }
         }
     }
