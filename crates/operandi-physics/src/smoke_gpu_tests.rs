@@ -96,7 +96,9 @@ fn smoke_on_the_card_matches_the_cpu() {
     }
 }
 
+/// Run with `cargo test --locked --workspace an_open_fire_keeps_a_finite_plume_through_late_frames -- --ignored`.
 #[test]
+#[ignore = "120-frame CPU and graphics-card stability probe"]
 fn an_open_fire_keeps_a_finite_plume_through_late_frames() {
     const LAST: i32 = 120;
     let mut modes = vec![Compute::Cpu];
