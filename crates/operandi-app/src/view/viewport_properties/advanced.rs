@@ -205,14 +205,10 @@ pub(super) fn values(v: &mut Values, drawing: &view_display::Drawing) {
 
 pub(super) const SECTION_NAME: &str = "Advanced";
 
-pub(super) fn extend_tabs(tabs: &mut [panel::Tab], show: bool) {
+pub(super) fn extend_tabs(tabs: &mut [panel::Tab]) {
     let sections = &mut tabs[Tab::Advanced.index()].sections;
-    if !show {
-        sections.remove(0);
-        return;
-    }
-    // UIC-105/113/115/117/125. The section applies to Advanced views;
-    // its dependent controls stay in place when disabled.
+    // UIC-105/113/115/117/125. Keep the Advanced settings available
+    // before switching display modes.
     let section = &mut sections[0];
     section.name = Some(SECTION_NAME.into());
     let rows = &mut section.rows;

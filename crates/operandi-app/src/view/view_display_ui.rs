@@ -296,25 +296,6 @@ impl Operandi {
                 self.execute("operandi.view.cycles on:true");
                 ui.close();
             }
-            // UIC-03/04/06: the ellipsis opens a settings window with context help.
-            let settings = crate::render::cycles_view_settings::COMMAND;
-            let response = ui
-                .add(Button::new("Cycles Viewport Settings…").frame(false))
-                .on_hover_text("Adjust the speed and quality of the Cycles viewport");
-            self.help_region(response.rect, settings);
-            if response.clicked() {
-                self.execute(settings);
-                ui.close();
-            }
-        }
-        // UIC-04/06: use the existing Advanced settings guide for context help.
-        let response = ui
-            .add(Button::new("Advanced Viewport Settings").frame(false))
-            .on_hover_text("Adjust materials, lighting and effects for this view");
-        self.help_region(response.rect, "operandi.view3d.advancedDetail");
-        if response.clicked() {
-            self.open_advanced_view_settings(self.drawing_view);
-            ui.close();
         }
     }
 

@@ -161,6 +161,20 @@ pub(crate) fn show(
     values: &mut Values,
     mixed: &BTreeSet<String>,
 ) -> Changes {
+    show_with_tab(ui, id, tabs, state, values, mixed, |_, _| false)
+}
+
+/// Draws a caller-supplied tab inside the same strip and scrolling area.
+/// The callback returns true when it drew the selected tab's contents.
+pub(crate) fn show_with_tab(
+    ui: &mut Ui,
+    id: &str,
+    tabs: &[Tab],
+    state: &mut State,
+    values: &mut Values,
+    mixed: &BTreeSet<String>,
+    draw_tab: impl FnOnce(usize, &mut Ui) -> bool,
+) -> Changes {
     let mut changes = Changes::default();
     if tabs.is_empty() {
         return changes;
@@ -205,6 +219,9 @@ pub(crate) fn show(
         .id_salt(("form-panel-scroll", state.tab))
         .auto_shrink([false, false])
         .show(&mut child, |ui| {
+            if draw_tab(state.tab, ui) {
+                return;
+            }
             let cols = layout::panel_layout(content.width(), longest, false, bar);
             for section in &tab.sections {
                 let open = match &section.name {

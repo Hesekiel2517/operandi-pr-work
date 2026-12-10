@@ -355,7 +355,7 @@ fn dragging_the_title_bar_pins_and_moves_it() {
 }
 
 #[test]
-fn advanced_viewport_settings_menu_opens_the_clicked_views_advanced_controls() {
+fn renderer_options_live_in_viewport_properties_instead_of_the_display_menu() {
     let (mut a, ctx) = two_views();
     ctx.enable_accesskit();
     let find_button = |a: &mut Operandi, label: &str| {
@@ -380,13 +380,52 @@ fn advanced_viewport_settings_menu_opens_the_clicked_views_advanced_controls() {
     let right_display = a.displays[&1].clone();
     let display_button = find_button(&mut a, right_display.menu_label());
     click(&mut a, &ctx, display_button);
-    let settings_button = find_button(&mut a, "Advanced Viewport Settings");
-    click(&mut a, &ctx, settings_button);
+    let output = draw(&mut a, &ctx, SIZE, vec![]);
+    assert!(Popup::is_any_open(&ctx));
+    assert!(output.shapes.iter().all(|shape| !matches!(
+        &shape.shape,
+        Shape::Text(text) if text.galley.text().contains("Viewport Settings")
+    )));
+    assert_eq!(a.displays[&1].settings, right_display.settings);
+}
 
-    assert_eq!(a.corner.properties.view, Some(1));
+#[test]
+fn o_shows_advanced_and_cycles_options_without_switching_the_view_renderer() {
+    let mut a = box_app();
+    let ctx = Context::default();
+    settle(&mut a, &ctx);
+    let view = a.active_view;
+    let settings = a.displays[&view].settings.clone();
+    let at = a.corner.areas[&view].center();
+    press_o(&mut a, &ctx, at);
+    settle(&mut a, &ctx);
+    let advanced_tab = "tab Advanced Options";
+    let cycles_tab = "tab Cycles Options";
+    let advanced = a.corner.properties.rows[advanced_tab].center();
+    assert_eq!(
+        a.corner.properties.rows.contains_key(cycles_tab),
+        operandi_cycles::available(),
+    );
+    click(&mut a, &ctx, advanced);
+    settle(&mut a, &ctx);
+    assert_eq!(a.corner.properties.view, Some(view));
     assert_eq!(a.corner.properties.tab, Tab::Advanced);
     assert!(a.corner.properties.rows.contains_key("advanced_detail"));
-    assert_eq!(a.displays[&1].settings, right_display.settings);
+    if operandi_cycles::available() {
+        let cycles = a.corner.properties.rows[cycles_tab].center();
+        click(&mut a, &ctx, cycles);
+        settle(&mut a, &ctx);
+        let output = draw(&mut a, &ctx, SIZE, vec![]);
+        assert!(a.cycles_options_open());
+        assert!(a.corner.properties.rows.contains_key(advanced_tab));
+        assert!(output.shapes.iter().any(|shape| matches!(
+            &shape.shape,
+            Shape::Text(text) if text.galley.text() == "Samples"
+        )));
+        assert!(!a.corner.properties.rows.contains_key("advanced_detail"));
+    }
+    assert!(!a.cycles_on(view));
+    assert_eq!(a.displays[&view].settings, settings);
 }
 
 #[test]
@@ -597,19 +636,21 @@ fn one_column_two_tabs_built_and_nothing_overlaps() {
         assert!((panel.width() - POPOVER_WIDTH).abs() < 30., "{panel:?}");
         let rows = &a.corner.properties.rows;
         let strip = rows[&format!("tab {}", Tab::Active.label())];
-        let form: Vec<(&String, &Rect)> = rows
+        let form: Vec<(&String, Rect)> = rows
             .iter()
             .filter(|(k, _)| !k.starts_with("tab ") && !k.contains('/') && !k.ends_with('⏷'))
+            // A tall tab can scroll. Check the part of each row visible in the panel.
+            .map(|(key, rect)| (key, rect.intersect(panel)))
+            .filter(|(_, rect)| rect.is_positive())
             .collect();
         assert!(!form.is_empty(), "{tab:?}");
         for (i, (name, rect)) in form.iter().enumerate() {
-            assert!(panel.contains_rect(**rect), "{name} {rect:?} in {panel:?}");
             assert!(
                 rect.right() <= strip.left() + 0.5,
                 "{name} clear of the tabs"
             );
             for (other, r) in &form[i + 1..] {
-                assert!(rect.intersect(**r).area() < 1., "{name} overlaps {other}");
+                assert!(rect.intersect(*r).area() < 1., "{name} overlaps {other}");
             }
         }
         let tabs: Vec<Rect> = Tab::ALL
