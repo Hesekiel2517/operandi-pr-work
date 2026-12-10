@@ -22,6 +22,11 @@
 //! 5. the voxels past the band's floor are stored as the new deep
 //!    liquid, with the grid's velocity.
 //!
+//! The band and the deep region each drift a little in volume, so the
+//! domain keeps what it should hold ([`FlipFrame::band_volume`]): seeding
+//! adds no more than it is short of that, and the pressure solve gets an
+//! even outflow target that steers the rest back (`flip_world.rs`).
+//!
 //! Nothing random is carried between steps (seeding hashes the frame,
 //! step and voxel), so resumed runs match straight ones.
 
@@ -251,7 +256,6 @@ pub(crate) fn update_band(
     if keep.iter().any(|k| !k) {
         particles.retain(&keep);
     }
-    seed_band(desc, d, particles, (&occupied, &before.liquid), &depth, s);
     particles.interior = (0..d.cells())
         .filter(|&c| liquid[c] && depth[c] > band)
         .map(|c| {
@@ -263,6 +267,7 @@ pub(crate) fn update_band(
             }
         })
         .collect();
+    seed_band(desc, d, particles, (&occupied, &before.liquid), &depth, s);
 }
 
 /// Seeds the band voxels below the surface layer that ran low (to a
@@ -278,7 +283,16 @@ fn seed_band(
     let band = desc.narrow_band.min(u32::from(u16::MAX - 1)) as u16;
     let ppc = desc.particles_per_cell;
     let low = ((LOW_SHARE * ppc as f32).ceil() as u32).max(1);
-    let cap = desc.max_particles as usize;
+    // Seeding adds liquid: no more than the domain is short of what it
+    // should hold (`FlipFrame::band_volume`), so the band's volume can't
+    // creep up through it.
+    let short = particles.band_volume - particles.volume();
+    let budget = if particles.band_volume > 0.0 {
+        (short / f64::from(particles.particle_volume).max(f64::MIN_POSITIVE)).max(0.0) as usize
+    } else {
+        usize::MAX
+    };
+    let cap = (desc.max_particles as usize).min(particles.len().saturating_add(budget));
     let apic = desc.transfer == FlipTransfer::Apic;
     if apic {
         particles.affine.resize(particles.len(), [0.0; 9]);

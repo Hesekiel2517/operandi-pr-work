@@ -33,8 +33,8 @@ use crate::flip::{FlipDesc, FlipFrame, FlipTransfer, MAX_FLIP_SUBSTEPS};
 use crate::flip_apic::{affine_at, to_grid_affine};
 use crate::flip_band::{BandStep, merge, unpack, update_band};
 use crate::flip_grid::{
-    Faces, centre_velocities, extrapolate, grid_point, liquid_cells, liquid_faces, to_grid,
-    velocity_at,
+    Faces, cell_of, centre_velocities, extrapolate, grid_point, liquid_cells, liquid_faces,
+    to_grid, velocity_at,
 };
 use crate::flip_level::{SolidFaces, curvature, liquid_level, solid_faces};
 use crate::flip_pressure::{
@@ -213,7 +213,12 @@ impl FlipWorld {
                 t0: k as f32 / steps as f32,
                 t1: t,
             };
+            let had = particles.len();
             emit(&run.desc, self.seed, &time, particles);
+            if particles.band_volume > 0.0 {
+                let added = (particles.len() - had) as f64;
+                particles.band_volume += added * f64::from(particles.particle_volume);
+            }
             if collide {
                 mark_solids(&self.colliders, d, before, now, t, &mut solids);
             }
@@ -261,6 +266,10 @@ impl FlipWorld {
         m: &Moment,
     ) -> StepReport {
         let d = &run.d;
+        // Particles from here on are new this step (reseeded, seeded under
+        // the band or bridging a sheet): they take their rest layers from
+        // their neighbours.
+        let first_new = particles.next_id;
         let fastest = particles
             .velocities
             .iter()
@@ -318,6 +327,9 @@ impl FlipWorld {
             Vec::new()
         };
         let deep = interior.as_ref().map(|i| i.liquid.as_slice());
+        if run.desc.narrow_band > 0 && particles.band_volume <= 0.0 {
+            particles.band_volume = particles.volume();
+        }
         let (faces, wet, residual) = self.project(
             run,
             particles,
@@ -365,6 +377,7 @@ impl FlipWorld {
         // their rest layers.
         if let Some(settings) = &run.desc.rest {
             advance_rest(d, settings, particles, &vel, m.h);
+            inherit_rest(d, settings, particles, first_new);
         }
         StepReport { vel, wet, residual }
     }
@@ -402,7 +415,7 @@ impl FlipWorld {
             &solids.velocity,
             placed,
         );
-        let targets = volume_targets(
+        let mut targets = volume_targets(
             d,
             desc,
             &particles.positions,
@@ -410,6 +423,9 @@ impl FlipWorld {
             &solids.solid,
             h,
         );
+        if desc.narrow_band > 0 {
+            hold_band_volume(d, particles, &level.liquid, h, &mut targets);
+        }
         let surface = (desc.surface_tension > 0.0).then(|| {
             let scale = desc.surface_tension * h / WATER_DENSITY;
             curvature(d, &phi)
@@ -494,6 +510,11 @@ impl FlipWorld {
             keep.push(k);
         }
         if keep.iter().any(|k| !k) {
+            if particles.band_volume > 0.0 {
+                // Liquid that left through an open wall is gone for good.
+                let lost = keep.iter().filter(|k| !**k).count() as f64;
+                particles.band_volume -= lost * f64::from(particles.particle_volume);
+            }
             particles.retain(&keep);
         }
     }
@@ -660,4 +681,100 @@ fn advance_rest(d: &Dims, settings: &RestLayers, particles: &mut FlipFrame, vel:
             h,
         );
     }
+}
+
+/// How much of a narrow band's volume error one step corrects: the
+/// particles in the band and the carried deep region each drift a little
+/// (Ferstl et al. 2016 note it too), and nothing else holds the sum.
+/// Tuned on the deep dam test: 0.05 was too slow to catch the drift, 0.5
+/// overshoots and swings.
+const BAND_VOLUME_RATE: f64 = 0.2;
+/// The most a voxel's outflow target is moved by it, in voxels a step.
+const MAX_BAND_PUSH: f32 = 0.05;
+
+/// Adds to every liquid voxel's outflow target an even share of what it
+/// takes to bring the narrow band's volume ([`FlipFrame::volume`]) a step
+/// back towards what it should hold ([`FlipFrame::band_volume`]).
+fn hold_band_volume(d: &Dims, particles: &FlipFrame, liquid: &[bool], h: f32, targets: &mut [f32]) {
+    let cells = liquid.iter().filter(|&&l| l).count();
+    if particles.band_volume <= 0.0 || cells == 0 || h <= 0.0 {
+        return;
+    }
+    let error = particles.volume() - particles.band_volume;
+    let area = f64::from(d.dx).powi(2);
+    let push = (-BAND_VOLUME_RATE * error / (cells as f64 * area * f64::from(h))) as f32;
+    let limit = MAX_BAND_PUSH * d.dx / h;
+    let push = push.clamp(-limit, limit);
+    for (t, &l) in targets.iter_mut().zip(liquid) {
+        if l {
+            *t += push;
+        }
+    }
+}
+
+/// Gives the particles with ids from `first_new` on the rest layers of the
+/// nearest older particle within a voxel: each layer's offset from rest
+/// and its distortion, so the texture runs on across them instead of
+/// starting afresh there. (The nearest, not a blend: layers near their
+/// limit wrap round, and a blend of a just-anchored and an about-to-be
+/// layer would mean nothing.) A new particle with no older one near keeps
+/// its fresh layers.
+pub(crate) fn inherit_rest(
+    d: &Dims,
+    settings: &RestLayers,
+    particles: &mut FlipFrame,
+    first_new: u64,
+) {
+    let layers = settings.layers as usize;
+    if particles.rest.len() != layers * particles.len()
+        || !particles.ids.iter().any(|&id| id >= first_new)
+    {
+        return;
+    }
+    let mut buckets: std::collections::HashMap<usize, Vec<usize>> = Default::default();
+    for (i, p) in particles.positions.iter().enumerate() {
+        if particles.ids[i] < first_new {
+            buckets.entry(cell_of(d, *p)).or_default().push(i);
+        }
+    }
+    let pos = &particles.positions;
+    let pairs: Vec<(usize, usize)> = (0..particles.len())
+        .filter(|&i| particles.ids[i] >= first_new)
+        .filter_map(|i| {
+            let p = pos[i];
+            neighbours(d, &buckets, p)
+                .map(|j| (length([0, 1, 2].map(|a| pos[j][a] - p[a])), j))
+                .filter(|&(r, _)| r < d.dx)
+                .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)))
+                .map(|(_, j)| (i, j))
+        })
+        .collect();
+    for (i, j) in pairs {
+        for l in 0..layers {
+            let (new, old) = (i * layers + l, j * layers + l);
+            let offset = [0, 1, 2].map(|a| particles.rest[old][a] - pos[j][a]);
+            particles.rest[new] = [0, 1, 2].map(|a| pos[i][a] + offset[a]);
+            particles.rest_distortion[new] = particles.rest_distortion[old];
+        }
+    }
+}
+
+/// The older particles in the 27 voxels around `p`.
+fn neighbours<'a>(
+    d: &'a Dims,
+    buckets: &'a std::collections::HashMap<usize, Vec<usize>>,
+    p: [f32; 3],
+) -> impl Iterator<Item = usize> + 'a {
+    let g = grid_point(d, p);
+    let ijk = [0, 1, 2].map(|a| (g[a].floor() as i64).clamp(0, d.n[a] as i64 - 1));
+    (0..27).flat_map(move |k| {
+        let m = [k % 3, (k / 3) % 3, k / 9].map(|o| o as i64 - 1);
+        let at = [0, 1, 2].map(|a| ijk[a] + m[a]);
+        let inside = (0..3).all(|a| at[a] >= 0 && at[a] < d.n[a] as i64);
+        let cell = inside.then(|| d.cell(at[0] as usize, at[1] as usize, at[2] as usize));
+        cell.and_then(|c| buckets.get(&c))
+            .into_iter()
+            .flatten()
+            .copied()
+    })
 }

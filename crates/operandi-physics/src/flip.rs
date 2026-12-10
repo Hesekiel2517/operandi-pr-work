@@ -349,6 +349,12 @@ pub struct FlipFrame {
     pub grid_origin: Vec3,
     #[serde(default)]
     pub grid_size: [u32; 3],
+    /// Narrow band only: m³ of liquid the domain should hold (its volume
+    /// when the band started, plus what emitters added since, less what
+    /// left through open walls); 0 before. The band's volume correction
+    /// steers [`FlipFrame::volume`] towards it.
+    #[serde(default)]
+    pub band_volume: f64,
 }
 
 impl FlipFrame {

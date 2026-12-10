@@ -320,11 +320,9 @@ fn a_narrow_band_keeps_the_volume_with_fewer_particles() {
     for frame in [2, 13, 25, END] {
         let (a, b) = (liquid(&full, frame), liquid(&banded, frame));
         assert!(b.is_consistent());
-        // The band's quarter-filled voxels count a little low and the
-        // carried deep region a little high: within 15% (a known gap; no
-        // global volume correction yet).
+        // The band's volume correction holds it within a few percent.
         assert!(
-            (b.volume() - start).abs() < 0.15 * start,
+            (b.volume() - start).abs() < 0.05 * start,
             "frame {frame}: {} vs {start}",
             b.volume()
         );
@@ -434,4 +432,34 @@ fn added_and_dropped_particles_keep_their_rest_layers() {
             assert!(f.rest.iter().flatten().all(|x| x.is_finite()));
         }
     }
+}
+
+/// A particle added among older ones takes the nearest one's rest offset
+/// and distortion, so the texture runs on across it.
+#[test]
+fn a_new_particle_inherits_its_neighbours_rest_layers() {
+    let d = Dims {
+        n: [4, 4, 4],
+        dx: 0.1,
+        origin: [0.0; 3],
+    };
+    let settings = RestLayers {
+        layers: 2,
+        max_distortion: 1.0,
+    };
+    let mut f = FlipFrame::default();
+    for p in [[0.15, 0.15, 0.15], [0.17, 0.15, 0.15], [0.15, 0.17, 0.15]] {
+        f.push(p, [0.0; 3], None);
+        f.rest
+            .extend([[p[0] + 0.05, p[1], p[2]], [p[0], p[1] - 0.02, p[2]]]);
+        f.rest_distortion.extend([0.3, 0.8]);
+    }
+    let first_new = f.next_id;
+    f.push([0.16, 0.16, 0.15], [0.0; 3], Some(&settings));
+    crate::flip_world::inherit_rest(&d, &settings, &mut f, first_new);
+    let near = |a: [f32; 3], b: [f32; 3]| (0..3).all(|k| (a[k] - b[k]).abs() < 1e-5);
+    assert!(near(f.rest[6], [0.21, 0.16, 0.15]), "{:?}", f.rest[6]);
+    assert!(near(f.rest[7], [0.16, 0.14, 0.15]), "{:?}", f.rest[7]);
+    assert!((f.rest_distortion[6] - 0.3).abs() < 1e-5);
+    assert!((f.rest_distortion[7] - 0.8).abs() < 1e-5);
 }
