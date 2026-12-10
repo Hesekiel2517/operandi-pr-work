@@ -46,7 +46,7 @@ impl RenderDevice {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct RenderPreferences {
     version: u8,
@@ -61,6 +61,7 @@ pub struct RenderPreferences {
     pub block_sleep: bool,
     /// The Preview opens paused (as it has so far). Provisional: on.
     pub preview_start_paused: bool,
+    pub(crate) cycles_viewport: crate::render::cycles_view_settings::Settings,
 }
 impl Default for RenderPreferences {
     fn default() -> Self {
@@ -71,6 +72,7 @@ impl Default for RenderPreferences {
             threads: 4,
             block_sleep: true,
             preview_start_paused: true,
+            cycles_viewport: Default::default(),
         }
     }
 }
@@ -87,7 +89,7 @@ impl RenderPreferences {
 impl crate::prefs_file::PrefsFile for RenderPreferences {
     const INVALID: &'static str = "Invalid render preference";
     fn valid(&self) -> bool {
-        self.version == 1 && THREAD_RANGE.contains(&self.threads)
+        self.version == 1 && THREAD_RANGE.contains(&self.threads) && self.cycles_viewport.valid()
     }
 }
 

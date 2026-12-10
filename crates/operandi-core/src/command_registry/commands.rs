@@ -36,6 +36,7 @@ mod tool_tab_order;
 mod view;
 mod viewport_advanced;
 mod viewport_options;
+mod viewport_transparency;
 mod workplane_match;
 
 /// scene.saveAs export formats (Operandi's own values: the map names no
@@ -108,6 +109,7 @@ const SECTIONS: &[&[Entry]] = &[
     curves::COMMANDS,
     edges_vertices::COMMANDS,
     viewport_advanced::COMMANDS,
+    viewport_transparency::COMMANDS,
     viewport_options::COMMANDS,
     items::COMMANDS,
     instancer::COMMANDS,

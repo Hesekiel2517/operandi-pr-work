@@ -2,11 +2,17 @@
 //! vertices by the UI adapter; wgpu owns rasterization, occlusion and depth.
 //! Resources are replaced on physical resize; queue submission precedes egui's
 //! sampling submission. wgpu retains submitted resources until GPU completion.
+mod advanced_shadows;
 #[cfg(test)]
 mod budget_probe;
+mod depth_peel;
+mod progressive_aa;
 mod render_device;
 mod render_stills;
+mod screen_reflections;
+mod ssao;
 
+use self::advanced_shadows::ShadowMap;
 use crate::gpu_arena::{Arena, Runs, Store};
 use crate::gpu_chunks::VertexChunks;
 use crate::view::advanced_view::{self, Anisotropic, Detail, DisplayOverride, Dither};
@@ -18,6 +24,7 @@ pub struct Vertex {
 }
 struct Target {
     visibility: super::budget_depth::Depth,
+    filter: wgpu::FilterMode,
     size: [u32; 2],
     color: wgpu::Texture,
     depth: wgpu::Texture,
@@ -26,6 +33,10 @@ struct Target {
     /// Item mode's silhouette mask, made when the view first outlines an
     /// item (item_outline_gpu.rs).
     outline: Option<crate::item_outline_gpu::OutlineTarget>,
+    progressive_aa: Option<progressive_aa::History>,
+    ssao: Option<ssao::Scratch>,
+    screen_reflections: Option<screen_reflections::Snapshot>,
+    peel: Option<depth_peel::Scratch>,
     /// The key of the picture it holds (frame_key.rs); `None` for a
     /// picture that can't be shown again as it is.
     drawn: Option<u64>,
@@ -71,7 +82,8 @@ pub struct Look {
     /// materials let what is behind them show (`glass_on`).
     pub material_transparency: bool,
     pub(crate) advanced: advanced_view::Options,
-    pub(crate) extra_headlight: bool,
+    pub(crate) ssao_receiver: bool,
+    pub(crate) curvature_receiver: bool,
 }
 /// Fade Wireframe on Small Polygons: an edge drawn shorter than
 /// `WIRE_FADE_GONE` points has no wire, one longer than `WIRE_FADE_FULL`
@@ -132,13 +144,18 @@ pub struct EnvLook {
     pub intensity: f32,
 }
 impl EnvLook {
-    fn rows(&self) -> impl Iterator<Item = f32> {
+    fn rows(&self, screen_reflections: f32) -> impl Iterator<Item = f32> {
         let sh = self.sh.into_iter().flat_map(|c| [c[0], c[1], c[2], 0.]);
         let r = self.to_image;
         sh.chain([
             r[0], r[1], r[2], 0., r[3], r[4], r[5], 0., r[6], r[7], r[8], 0.,
         ])
-        .chain([if self.on { 1. } else { 0. }, self.intensity, 0., 0.])
+        .chain([
+            if self.on { 1. } else { 0. },
+            self.intensity,
+            screen_reflections,
+            0.,
+        ])
     }
 }
 /// The scene group binding of the environment picture's blurred copy
@@ -175,7 +192,8 @@ impl Look {
             distortion: false,
             material_transparency: false,
             advanced: Default::default(),
-            extra_headlight: false,
+            ssao_receiver: false,
+            curvature_receiver: false,
         }
     }
     /// Whether see-through materials show through in this look (viewport
@@ -185,6 +203,7 @@ impl Look {
     /// styles draw see-through materials solid.
     pub fn glass_on(&self) -> bool {
         self.material_transparency
+            && self.advanced.transparency.mode != advanced_view::TransparencyMode::Off
             && !self.see_through()
             && self.style == crate::view_display::Style::Advanced
             && self.advanced.detail == Detail::Full
@@ -224,8 +243,12 @@ impl Look {
             flag(self.advanced.bump_maps),
             flag(self.advanced.dither == Dither::Ordered),
             flag(self.advanced.shadow_filter),
-            flag(self.extra_headlight),
-            0.,
+            f32::from(
+                self.advanced
+                    .area_light_samples
+                    .clamp(1, advanced_view::AREA_SAMPLES_MAX),
+            ),
+            flag(self.ssao_receiver),
         ]
     }
 
@@ -239,10 +262,10 @@ impl Look {
     /// the inactive wire's two rows, Advanced's ambient (w: the matcap
     /// layer), then the three transparency rows.
     /// Then the environment light's 13 rows (`EnvLook`), then the wire fade
-    /// (on, gone, full, -), then the glass row (`glass_on`, -, -, -), then
+    /// (on, gone, full, -), then the glass row, then
     /// the plain vertex-map colour slim fill corners take
-    /// (fill_slim.rs `plain_map`).
-    const SIZE: u64 = (2 + 2 + 2 + 1 + 3 + 13 + 1 + 1 + 1 + 2) * 16;
+    /// (fill_slim.rs `plain_map`), the curvature row and two Advanced rows.
+    const SIZE: u64 = (2 + 2 + 2 + 1 + 3 + 13 + 1 + 1 + 1 + 1 + 2) * 16;
     /// mode (style, smoothing, opacity, overlay), the colored wire, the
     /// live display-style colours and tuning (display_shading.rs), then
     /// `plain` (the Wireframe colour baked into edge vertices; w = 1 to
@@ -286,7 +309,10 @@ impl Look {
         .chain(self.ambient)
         .chain([self.matcap.layer() as f32])
         .chain(transparency_rows(&self.transparency).into_iter().flatten())
-        .chain(self.env.rows())
+        .chain(
+            self.env
+                .rows(self.advanced.screen_reflections.index() as f32),
+        )
         .chain([
             // Wireframe-only groups never fade: a dense mesh would vanish.
             if self.fades_small_wire() { 1. } else { 0. },
@@ -301,6 +327,20 @@ impl Look {
             if self.distortion { 1. } else { 0. },
         ])
         .chain(rgba(crate::graphics::fill_slim::plain_map()))
+        .chain([
+            self.advanced.fast_curvature(),
+            if self.curvature_receiver {
+                if self.advanced.curvature_display == advanced_view::CurvatureDisplay::Material {
+                    -1.
+                } else {
+                    1.
+                }
+            } else {
+                0.
+            },
+            0.,
+            0.,
+        ])
         .chain(self.advanced_uniform())
         .flat_map(|f| f.to_le_bytes())
         .collect()
@@ -361,6 +401,7 @@ pub type WorldDots = (
 );
 pub struct WorldDraw {
     pub camera: [f32; 24],
+    pub(crate) progressive_aa: Option<(u8, eframe::egui::Context)>,
     /// The active and inactive groups' looks.
     pub looks: [Look; 2],
     pub items: Vec<WorldItem>,
@@ -386,10 +427,8 @@ pub struct WorldDraw {
         std::sync::Arc<Vec<crate::gpu_scene::EdgeVertex>>,
         glam::Mat4,
     )>,
-    /// The light the Advanced style is lit by, and whether this view draws
-    /// its shadows (an Advanced group shown, Show Shadows on, the light
-    /// casts).
-    pub key_light: KeyLight,
+    /// The direct lights of this Advanced view and whether to draw shadows.
+    pub(crate) lights: Vec<super::viewport_lighting::Light>,
     pub shadows: bool,
     pub(crate) display_override: DisplayOverride,
     /// Selection x-ray (Preferences > Selection > Hidden Selection Opacity):
@@ -427,24 +466,6 @@ pub struct WorldDraw {
     /// Items of kinds that aren't meshes, for their renderers
     /// (item_kinds_gpu.rs): VDB Volumes.
     pub kinds: Vec<crate::item_kinds_gpu::KindDraw>,
-}
-/// The Advanced style's light: the view's own light (camera-fixed), or
-/// with Show Scene Lighting the first rendering scene light.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum KeyLight {
-    None,
-    /// Unit vector toward the light (directional and area lights, and the
-    /// view light).
-    Toward([f32; 3]),
-    /// A light at this world position (point and spot lights): it shines
-    /// toward the drawn meshes' centre.
-    At([f32; 3]),
-}
-impl Default for KeyLight {
-    fn default() -> Self {
-        // The view light of a Front view (view space is world space).
-        KeyLight::Toward(crate::display_shading::HEADLIGHT)
-    }
 }
 /// wgpu's instance flags: its build defaults and WGPU_* variables, but on
 /// Windows without `DEBUG` unless `WGPU_DEBUG=1` asks for it. `DEBUG` makes
@@ -523,19 +544,6 @@ pub fn wgpu_configuration() -> egui_wgpu::WgpuConfiguration {
     }
     config
 }
-/// The Advanced style's shadow map: a depth image of the shown meshes seen
-/// from the key light, orthographic, fitted round their bounds.
-struct ShadowMap {
-    size: u32,
-    texture: wgpu::Texture,
-    /// The uniform the fill shader (scene group 2) and the shadow pass
-    /// read (light matrix only).
-    uniform: wgpu::Buffer,
-    pass_group: wgpu::BindGroup,
-}
-/// The shadow uniform: light matrix, key (toward the light, w = shadows
-/// on), params (texel size in uv, normal offset in world units, depth bias).
-const SHADOW_UNIFORM_SIZE: u64 = 64 + 16 + 16;
 /// World bounds of a list of fill corners.
 fn bounds_of(vertices: &[crate::gpu_scene::WorldVertex]) -> Option<([f32; 3], [f32; 3])> {
     let mut it = vertices.iter().map(|v| v.position);
@@ -752,32 +760,6 @@ fn union(
         (a, None) => a,
         (None, b) => b,
     }
-}
-/// The light's view-projection for the shadow map and the unit vector
-/// toward the light: orthographic, looking at the bounds' centre from
-/// outside their bounding sphere, covering the sphere.
-pub fn shadow_matrix(key: KeyLight, lo: [f32; 3], hi: [f32; 3]) -> (glam::Mat4, glam::Vec3) {
-    use glam::Vec3;
-    let (lo, hi) = (Vec3::from(lo), Vec3::from(hi));
-    let center = (lo + hi) * 0.5;
-    let radius = ((hi - lo).length() * 0.5).max(1e-3);
-    let toward = match key {
-        KeyLight::None => Vec3::ZERO,
-        KeyLight::Toward(d) => Vec3::from(d),
-        KeyLight::At(p) => Vec3::from(p) - center,
-    }
-    .try_normalize()
-    .unwrap_or(Vec3::Y);
-    let eye = center + toward * radius * 2.;
-    let up = if toward.y.abs() > 0.99 {
-        Vec3::Z
-    } else {
-        Vec3::Y
-    };
-    let view = glam::Mat4::look_at_rh(eye, center, up);
-    let projection =
-        glam::Mat4::orthographic_rh(-radius, radius, -radius, radius, radius * 0.5, radius * 3.5);
-    (projection * view, toward)
 }
 /// An item's geometry on the graphics card.
 impl ResidentBuffers {
@@ -1181,6 +1163,12 @@ impl WholeLooks {
     }
 }
 pub struct ViewportGpu {
+    progressive_aa: Option<progressive_aa::Pipelines>,
+    ssao: Option<ssao::Pipelines>,
+    peel: Option<depth_peel::Pipelines>,
+    optional_surface_headroom: u64,
+    reflection_capture: Option<screen_reflections::Capture>,
+    reflection_placeholder: screen_reflections::Snapshot,
     pub(crate) state: egui_wgpu::RenderState,
     /// The outline pass may bind the depth buffer read-only. Not on
     /// DirectX 12: there that pass's command list fails to close
@@ -1226,15 +1214,15 @@ pub struct ViewportGpu {
     shadow_pass_layout: wgpu::BindGroupLayout,
     shadow_sampler: wgpu::Sampler,
     shadow: ShadowMap,
-    // Up to one shared map of each other recently used resolution. This
-    // avoids reallocating every frame when two views use different sizes.
-    shadow_cache: std::collections::BTreeMap<u32, ShadowMap>,
+    // Bytes the card watch can spare for shadow depth maps.
+    shadow_budget: u64,
     /// Image layers' textures, parameters and fill pipelines
     /// (material_gpu.rs).
     materials: crate::material_gpu::MaterialGpu,
     /// Group 2 of the resident shader: the shadow map and the materials.
     /// The environment picture's blurred copy (HDRI stage 3).
     env_light: EnvLightGpu,
+    reflections_allowed: bool,
     /// What lies behind see-through surfaces, copied before they draw
     /// (refraction, VM-Q06).
     behind: BehindGpu,
@@ -1401,6 +1389,23 @@ struct VertexOut { @builtin(position) position: vec4<f32>, @location(0) color: v
     (make(true), make(false))
 }
 
+fn patch_pipelines(
+    device: &wgpu::Device,
+    samples: u32,
+    scene_layouts: [&wgpu::BindGroupLayout; 3],
+    shadow_layouts: [&wgpu::BindGroupLayout; 2],
+) -> Option<crate::subd_gpu::PatchPipelines> {
+    crate::subd_gpu::supported(&device.limits()).then(|| {
+        crate::subd_gpu::PatchPipelines::new(
+            device,
+            samples,
+            &plain_world_shader(),
+            scene_layouts,
+            shadow_layouts,
+        )
+    })
+}
+
 impl ViewportGpu {
     pub fn new(state: egui_wgpu::RenderState) -> Self {
         let device = &state.device;
@@ -1447,12 +1452,13 @@ impl ViewportGpu {
         let item_outline = crate::item_outline_gpu::OutlinePipeline::new(device, samples);
 
         let shadow_sampler = shadow_sampler(device);
-        // A 1×1 map until a view first draws shadows.
-        let shadow = ShadowMap::new(device, 1, &shadow_pass_layout);
+        // A fallback layer keeps the depth binding valid without shadows.
+        let shadow = ShadowMap::new(device, 1, 0, None);
         let materials = crate::material_gpu::MaterialGpu::new(device, &state.queue);
         let matcaps = MatcapGpu::new(device, &state.queue);
         let env_light = EnvLightGpu::new(device, &state.queue);
         let behind = BehindGpu::new(device, [1, 1]);
+        let reflection_placeholder = screen_reflections::Snapshot::new(device, [0, 0]);
         let [patch_scene_group, scene_group] =
             [&patch_scene_layout, &shadow_sample_layout].map(|layout| {
                 scene_group(
@@ -1462,18 +1468,15 @@ impl ViewportGpu {
                     &shadow_sampler,
                     &materials,
                     &matcaps,
-                    (&env_light, &behind),
+                    (&env_light, &behind.view, &reflection_placeholder),
                 )
             });
-        let patch_pipelines = crate::subd_gpu::supported(&device.limits()).then(|| {
-            crate::subd_gpu::PatchPipelines::new(
-                device,
-                samples,
-                &plain_world_shader(),
-                [&camera_layout, &look_layout, &patch_scene_layout],
-                [&shadow_pass_layout, &shadow_clear_layout],
-            )
-        });
+        let patch_pipelines = patch_pipelines(
+            device,
+            samples,
+            [&camera_layout, &look_layout, &patch_scene_layout],
+            [&shadow_pass_layout, &shadow_clear_layout],
+        );
         Self {
             read_only_depth: state.adapter.get_info().backend != wgpu::Backend::Dx12,
             patch_pipelines,
@@ -1484,10 +1487,17 @@ impl ViewportGpu {
             shadow_pass_layout,
             shadow_sampler,
             shadow,
-            shadow_cache: Default::default(),
+            shadow_budget: super::viewport_shadows::FALLBACK_BUDGET,
+            ssao: None,
+            peel: None,
+            optional_surface_headroom: u64::MAX,
+            reflection_capture: None,
+            reflection_placeholder,
+            progressive_aa: None,
             materials,
             matcaps,
             env_light,
+            reflections_allowed: true,
             behind,
             scene_group,
             patch_scene_layout,
@@ -1770,30 +1780,6 @@ impl ViewportGpu {
     #[cfg(test)]
     pub(crate) fn anisotropic_enabled(&self) -> bool {
         self.materials.anisotropic_enabled()
-    }
-
-    /// Shadow maps currently resident, shared between views.
-    #[cfg(test)]
-    pub(crate) fn shadow_bytes(&self) -> u64 {
-        self.shadow_cache
-            .keys()
-            .copied()
-            .chain([self.shadow.size])
-            .map(crate::gpu_memory::shadow_map_bytes)
-            .sum()
-    }
-
-    pub(crate) fn unallocated_shadow_bytes(&self, size: u32) -> u64 {
-        let size = self.shadow_size_supported(size);
-        if size == self.shadow.size || self.shadow_cache.contains_key(&size) {
-            0
-        } else {
-            crate::gpu_memory::shadow_map_bytes(size)
-        }
-    }
-
-    fn shadow_size_supported(&self, size: u32) -> u32 {
-        size.min(self.state.device.limits().max_texture_dimension_2d)
     }
 
     /// Viewport mesh bytes held on the card. Both shared draw lists and
@@ -2499,6 +2485,9 @@ impl ViewportGpu {
         if let Some(old) = self.targets.remove(&view) {
             self.state.renderer.write().free_texture(&old.id);
         }
+        self.release_unused_screen_effects();
+        self.release_unused_reflection_capture();
+        self.release_unused_peel();
         self.cameras.remove(&view);
         self.looks.remove(&view);
         self.storm.forget(view);
@@ -2528,9 +2517,19 @@ impl ViewportGpu {
         backdrops: &crate::backdrop_gpu::Frame,
         sky: Option<&crate::environment_gpu::SkyDraw>,
         world: Option<&WorldDraw>,
-        storm: Option<&crate::storm_gpu::StormDraw>,
+        picture: Option<&crate::storm_gpu::ViewportPicture>,
     ) -> TextureId {
+        // A projected numeric tool preview replaces the resident scene.
+        let picture = picture.filter(|frame| frame.depth.is_some() || world.is_some());
+        let (world, triangles, edges, grids) = if picture.is_some_and(|p| p.hide_overlays) {
+            (None, &[][..], &[][..], &[][..])
+        } else {
+            (world, triangles, edges, grids)
+        };
         let size = size.map(|x| x.clamp(1, 8192));
+        let opaque_world = world.filter(|_| picture.is_none());
+        let effects = self.prepare_screen_effects(view, size, opaque_world);
+        self.prepare_screen_reflections(view, size, opaque_world);
         // GitHub #510: nothing this view draws has changed since its last
         // picture (the pointer moved over another panel, say): show that
         // picture again and send the card nothing.
@@ -2542,41 +2541,25 @@ impl ViewportGpu {
             backdrops,
             sky,
             world,
-            storm: storm.is_some(),
+            storm: picture.is_some(),
         });
-        if let Some(held) = self.held_picture(view, size, key) {
+        self.prepare_peel(view, size, opaque_world);
+        let aa = opaque_world.and_then(|world| world.progressive_aa.as_ref());
+        let sample = self.prepare_progressive_aa(view, size, key, aa);
+        if sample == 0
+            && let Some(held) = self.held_picture(view, size, key)
+        {
             return held;
         }
         if let Some(world) = world {
-            self.sync_view(view, world);
+            self.sync_view(view, world, effects, size, sample);
+            self.sync_peel_shader(view);
         }
         let (overlay_fill_buffer, overlay_edge_buffer, xray_edge_buffer) =
             self.overlay_buffers(world);
-        self.ensure_target(view, size);
-        let grids: Vec<_> = grids
-            .iter()
-            .map(|g| self.grid.prepare(&self.state.device, g))
-            .collect();
-        let backdrops_camera = backdrops.camera;
-        let backdrops = self
-            .backdrops
-            .prepare(&self.state.device, &self.state.queue, backdrops);
-        // HDRI stage 2: the environment picture behind everything.
-        let sky = sky.filter(|_| storm.is_none()).map(|s| {
-            self.sky
-                .prepare(&self.state.device, &self.state.queue, &backdrops_camera, s)
-        });
-        // Hydra H4: Storm's picture and depth, under everything else.
-        let storm = storm.map(|s| {
-            self.storm
-                .prepare(&self.state.device, &self.state.queue, view, s)
-        });
-        let under = UnderLayers {
-            grids,
-            backdrops,
-            sky,
-            storm,
-        };
+        let cycles_colour = picture.is_some_and(|frame| frame.depth.is_none());
+        self.ensure_target(view, size, cycles_colour);
+        let under = self.prepare_under_layers(view, grids, backdrops, sky, picture);
         let tb = self.snapshot_buffer(triangles);
         let eb = self.snapshot_buffer(edges);
         let mut encoder = self
@@ -2588,7 +2571,8 @@ impl ViewportGpu {
             self.cull_patches(world, &mut encoder);
         }
         let size = self.targets[&view].size;
-        let refract = self.refraction(world, size);
+        let refract =
+            !cycles_colour && self.targets[&view].peel.is_none() && self.refraction(world, size);
         // Item mode's silhouette (UIC-316): the view's mask, made the
         // first time it outlines something, and this frame's colours.
         let outlining =
@@ -2609,34 +2593,23 @@ impl ViewportGpu {
             self.prepare_kinds(view, world, size, &views.dv, &mut encoder);
         }
         let target = self.targets.get(&view).expect("target allocated above");
-        {
-            let mut pass = Self::surface_pass(&mut encoder, &views, refract);
-            let grid_after_solids = self.draw_under(&mut pass, &under, &tb, triangles, world);
-            if let Some(world) = world {
-                self.draw_solids(&mut pass, world, view, &under.grids, grid_after_solids);
-                self.draw_overrides(&mut pass, world, view);
-                // Viewport transparency (VT-01..05): see-through polygons
-                // after every solid one, the farthest item first and each
-                // item's far side before its near side; each side dims and
-                // tints what is behind it, then adds its own light. No
-                // depth is written, so what lies behind keeps its wire and
-                // selection (drawn in the next pass).
-                if refract {
-                    // End the pass (resolving it), keep the picture so far,
-                    // and go on drawing over it.
-                    drop(pass);
-                    pass = self.see_through_pass(&mut encoder, target, size, &views);
-                    pass.set_bind_group(0, &self.cameras[&view].1, &[]);
-                    pass.set_bind_group(2, &self.scene_group, &[]);
-                }
-                self.draw_glass(&mut pass, world, view);
-                self.draw_overlay_fill(&mut pass, world, view, &overlay_fill_buffer);
-            }
-        }
+        self.surface_layers(
+            &mut encoder,
+            &views,
+            target,
+            view,
+            world,
+            &under,
+            (&tb, triangles),
+            &overlay_fill_buffer,
+            cycles_colour,
+            refract,
+            effects,
+        );
         // Item kinds' blended parts (VDB Volumes), after every surface and
         // before the wire: no depth attachment, the scene's depth is read
         // in their shaders (item_kinds_gpu.rs).
-        if world.is_some() && self.kinds.iter().any(|k| k.blends(view)) {
+        if !cycles_colour && world.is_some() && self.kinds.iter().any(|k| k.blends(view)) {
             self.blended_kinds_pass(view, &views, &mut encoder);
         }
         if let Some(world) = outlining
@@ -2677,16 +2650,38 @@ impl ViewportGpu {
                 }
             }
         }
-        self.state.queue.submit([encoder.finish()]);
-        let id = target.id;
-        if let Some(target) = self.targets.get_mut(&view) {
-            target.drawn = key;
-            target.visibility.camera = world.map(|w| w.camera);
-            target.visibility.meshes_hidden = self.budget_depth.meshes_hidden;
-            target.visibility.frame = self.budget_depth.frame;
-            target.visibility.revision += 1;
+        self.present_picture(view, world, key, sample, &views.cv, encoder)
+    }
+
+    fn present_picture(
+        &mut self,
+        view: u32,
+        world: Option<&WorldDraw>,
+        key: Option<u64>,
+        sample: u8,
+        color: &wgpu::TextureView,
+        mut encoder: wgpu::CommandEncoder,
+    ) -> TextureId {
+        let target = self.targets.get_mut(&view).expect("target allocated above");
+        if sample > 0 {
+            self.progressive_aa.as_ref().unwrap().apply(
+                &self.state,
+                &mut encoder,
+                target.progressive_aa.as_ref().unwrap(),
+                color,
+                sample,
+            );
         }
-        id
+        self.state.queue.submit([encoder.finish()]);
+        target.drawn = key;
+        if let Some(history) = &mut target.progressive_aa {
+            history.samples = sample;
+        }
+        target.visibility.camera = world.map(|w| w.camera);
+        target.visibility.meshes_hidden = self.budget_depth.meshes_hidden;
+        target.visibility.frame = self.budget_depth.frame;
+        target.visibility.revision += 1;
+        target.id
     }
 }
 /// Developer override: `OPERANDI_ALWAYS_DRAW=1` in the environment draws
@@ -2716,11 +2711,48 @@ struct UnderLayers {
     grids: Vec<wgpu::BindGroup>,
     backdrops: Option<crate::backdrop_gpu::Prepared>,
     sky: Option<crate::environment_gpu::Prepared>,
-    storm: Option<crate::storm_gpu::Prepared>,
+    picture: Option<crate::storm_gpu::Prepared>,
 }
 
 /// The steps of `draw`, in the order it runs them.
 impl ViewportGpu {
+    fn prepare_under_layers(
+        &mut self,
+        view: u32,
+        grids: &[crate::grid::PlaneGrid],
+        backdrops: &crate::backdrop_gpu::Frame,
+        sky: Option<&crate::environment_gpu::SkyDraw>,
+        picture: Option<&crate::storm_gpu::ViewportPicture>,
+    ) -> UnderLayers {
+        let cycles_colour = picture.is_some_and(|frame| frame.depth.is_none());
+        let grids: Vec<_> = grids
+            .iter()
+            .map(|g| self.grid.prepare(&self.state.device, g))
+            .collect();
+        let backdrops_camera = backdrops.camera;
+        let backdrops = if cycles_colour {
+            None
+        } else {
+            self.backdrops
+                .prepare(&self.state.device, &self.state.queue, backdrops)
+        };
+        // HDRI stage 2: the environment picture behind everything.
+        let sky = sky.filter(|_| picture.is_none()).map(|s| {
+            self.sky
+                .prepare(&self.state.device, &self.state.queue, &backdrops_camera, s)
+        });
+        let picture = picture.map(|s| {
+            self.storm
+                .prepare(&self.state.device, &self.state.queue, view, s)
+        });
+        UnderLayers {
+            grids,
+            backdrops,
+            sky,
+            picture,
+        }
+    }
+
     /// The key of the picture `inputs` would draw (frame_key.rs), or
     /// `None` when it has to be drawn whatever the view holds: a material
     /// shader is still compiling in the background, so the same inputs
@@ -2729,7 +2761,12 @@ impl ViewportGpu {
         if self.materials.compiling() || always_draws() {
             return None;
         }
-        crate::graphics::frame_key::frame_key(inputs, self.card_state())
+        let mut state = self.card_state();
+        if let Some(world) = inputs.world {
+            let (size, layers) = self.shadow_allocation(world);
+            state = state.rotate_left(17) ^ (u64::from(size) << 32 | u64::from(layers));
+        }
+        crate::graphics::frame_key::frame_key(inputs, state)
     }
     /// What a draw reads besides what it is given, as one number for the
     /// picture's key: writes into textures already on the card
@@ -2768,8 +2805,65 @@ impl ViewportGpu {
         self.reused += 1;
         Some(id)
     }
+    pub(crate) fn reflection_bytes(&self) -> u64 {
+        self.env_light
+            .prefiltered
+            .as_ref()
+            .map_or(0, |_| crate::environment_gpu::reflection_bytes())
+    }
+
+    /// Returns whether the current driver sample still includes released bytes.
+    pub(crate) fn allow_reflections(&mut self, allowed: bool) -> bool {
+        if self.reflections_allowed == allowed {
+            return false;
+        }
+        self.reflections_allowed = allowed;
+        self.changes = self.changes.wrapping_add(1);
+        if !allowed && self.env_light.prefiltered.take().is_some() {
+            self.env_light.use_prefiltered = false;
+            self.rebuild_scene_group();
+            return true;
+        }
+        false
+    }
+
+    fn sync_environment(&mut self, world: &WorldDraw) -> bool {
+        // A view without IBL never samples the texture. Keep it available
+        // for the other views rather than convolving the same sky again.
+        let Some(picture) = &world.env_picture else {
+            return false;
+        };
+        let environment_changed = picture.key != self.env_light.key;
+        if environment_changed {
+            self.env_light = EnvLightGpu::of(&self.state.device, &self.state.queue, picture);
+        }
+        let use_prefiltered = self.reflections_allowed
+            && world.looks.iter().any(|look| {
+                look.style.shadows()
+                    && look.advanced.detail.shadows()
+                    && look.advanced.rough_reflections
+            });
+        if use_prefiltered && self.env_light.prefiltered.is_none() {
+            self.env_light.prefiltered = Some(crate::environment_gpu::prefiltered_reflections(
+                &self.state.device,
+                &self.state.queue,
+                picture,
+            ));
+        }
+        let binding_changed = self.env_light.use_prefiltered != use_prefiltered;
+        self.env_light.use_prefiltered = use_prefiltered;
+        environment_changed || binding_changed
+    }
+
     /// This frame's environment light, resident items, camera and looks.
-    fn sync_view(&mut self, view: u32, world: &WorldDraw) {
+    fn sync_view(
+        &mut self,
+        view: u32,
+        world: &WorldDraw,
+        effects: Option<ssao::Effects>,
+        size: [u32; 2],
+        sample: u8,
+    ) {
         let anisotropic = world
             .looks
             .iter()
@@ -2782,19 +2876,14 @@ impl ViewportGpu {
                 }
             });
         let sampler_changed = self.materials.set_anisotropic(anisotropic);
-        let key = world.env_picture.as_ref().map_or(0, |p| p.key);
-        let environment_changed = key != self.env_light.key;
-        if environment_changed {
-            self.env_light = match &world.env_picture {
-                Some(p) => EnvLightGpu::of(&self.state.device, &self.state.queue, p),
-                None => EnvLightGpu::new(&self.state.device, &self.state.queue),
-            };
-        }
+        let environment_changed = self.sync_environment(world);
         if sampler_changed || environment_changed {
             self.rebuild_scene_group();
         }
         self.sync_resident(world);
-        let bytes: Vec<u8> = world.camera.iter().flat_map(|f| f.to_le_bytes()).collect();
+        let mut camera = world.camera;
+        progressive_aa::jitter(&mut camera, size, sample);
+        let bytes: Vec<u8> = camera.iter().flat_map(|f| f.to_le_bytes()).collect();
         if !self.cameras.contains_key(&view) {
             let buffer = self.state.device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("Operandi view camera"),
@@ -2841,7 +2930,11 @@ impl ViewportGpu {
             };
             self.looks.insert(view, [make(), make()]);
         }
-        for (k, look) in world.looks.iter().enumerate() {
+        for (k, mut look) in world.looks.into_iter().enumerate() {
+            look.ssao_receiver =
+                effects.is_some_and(|effects| effects.occlusion.is_some()) && look.style.shadows();
+            look.curvature_receiver = effects.is_some_and(|effects| effects.curvature.is_some())
+                && look.style == crate::view_display::Style::Advanced;
             self.state
                 .queue
                 .write_buffer(&self.looks[&view][k].0, 0, &look.bytes());
@@ -2885,8 +2978,18 @@ impl ViewportGpu {
         (overlay_fill_buffer, overlay_edge_buffer, xray_edge_buffer)
     }
     /// The view's render target, made again when its size changes.
-    fn ensure_target(&mut self, view: u32, size: [u32; 2]) {
-        if self.targets.get(&view).is_none_or(|t| t.size != size) {
+    fn ensure_target(&mut self, view: u32, size: [u32; 2], cycles_colour: bool) {
+        // Keep the integer Cycles block edges sharp in the final egui blit too.
+        let filter = if cycles_colour {
+            wgpu::FilterMode::Nearest
+        } else {
+            wgpu::FilterMode::Linear
+        };
+        if self
+            .targets
+            .get(&view)
+            .is_none_or(|t| t.size != size || t.filter != filter)
+        {
             if let Some(old) = self.targets.remove(&view) {
                 self.state.renderer.write().free_texture(&old.id);
             }
@@ -2922,25 +3025,30 @@ impl ViewportGpu {
             let multisampled = (self.samples > 1).then(|| {
                 make(
                     wgpu::TextureFormat::Rgba8Unorm,
-                    wgpu::TextureUsages::RENDER_ATTACHMENT,
+                    wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
                     self.samples,
                 )
             });
             let id = self.state.renderer.write().register_native_texture(
                 &self.state.device,
                 &color.create_view(&Default::default()),
-                wgpu::FilterMode::Linear,
+                filter,
             );
             self.targets.insert(
                 view,
                 Target {
                     visibility: Default::default(),
+                    filter,
                     size,
                     color,
                     depth,
                     multisampled,
                     id,
                     outline: None,
+                    progressive_aa: None,
+                    ssao: None,
+                    screen_reflections: None,
+                    peel: None,
                     drawn: None,
                 },
             );
@@ -3003,13 +3111,7 @@ impl ViewportGpu {
     fn refraction(&mut self, world: Option<&WorldDraw>, size: [u32; 2]) -> bool {
         // Refraction (VM-Q09): see-through surfaces need the picture behind
         // them, copied once the solid ones have drawn.
-        let refract = world.is_some_and(|world| {
-            world.items.iter().any(|(id, _, _, _, group, _)| {
-                let b = &self.resident[id];
-                shown(*group)
-                    .is_some_and(|k| b.clear && b.fill_count > 0 && world.looks[k].glass_on())
-            })
-        });
+        let refract = world.is_some_and(|world| self.glass_items(world).next().is_some());
         if refract && (self.behind.size[0] < size[0] || self.behind.size[1] < size[1]) {
             let grown = [
                 self.behind.size[0].max(size[0]),
@@ -3074,11 +3176,102 @@ impl ViewportGpu {
             );
         }
     }
-    /// The first pass: clears the picture and its depth.
+    #[allow(clippy::too_many_arguments)]
+    fn surface_layers(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        views: &TargetViews,
+        target: &Target,
+        view: u32,
+        world: Option<&WorldDraw>,
+        under: &UnderLayers,
+        triangles: (&VertexChunks, &[Vertex]),
+        overlay_fill: &Option<VertexChunks>,
+        cycles_colour: bool,
+        refract: bool,
+        effects: Option<ssao::Effects>,
+    ) {
+        let screen = effects.zip(target.ssao.as_ref()).zip(self.ssao.as_ref());
+        let scratch = screen.map(|((_, scratch), _)| TargetViews {
+            cv: scratch.color.clone(),
+            dv: views.dv.clone(),
+            mv: views.mv.as_ref().map(|_| scratch.color.clone()),
+        });
+        let source = scratch.as_ref().unwrap_or(views);
+        let mut pass = Self::surface_pass(
+            encoder,
+            source,
+            refract && screen.is_none() && target.screen_reflections.is_none(),
+            true,
+        );
+        let grid_after = self.draw_under(&mut pass, under, triangles.0, triangles.1);
+        if let Some(world) = world {
+            self.draw_solids(
+                &mut pass,
+                world,
+                view,
+                [&self.scene_group, &self.patch_scene_group],
+            );
+        }
+        if let Some(world) = world
+            && (target.screen_reflections.is_some() || screen.is_some())
+        {
+            drop(pass);
+            if let Some(snapshot) = &target.screen_reflections {
+                self.reflect_scene(encoder, snapshot, source, world, view);
+            }
+            if let Some(((settings, scratch), pipelines)) = screen {
+                pipelines.apply(
+                    &self.state,
+                    encoder,
+                    scratch,
+                    views,
+                    &world.camera,
+                    settings,
+                );
+            }
+            pass = Self::surface_pass(encoder, views, refract, false);
+        }
+        if world.is_some() {
+            // Item kinds draw after the SSAO composite, but before Cycles colour.
+            for kind in &self.kinds {
+                kind.draw_opaque(&mut pass, view);
+            }
+        }
+        self.draw_colour_and_grid(&mut pass, under, grid_after);
+        let Some(world) = world else { return };
+        self.bind_world_fills(&mut pass, view);
+        // UIC-170: Cycles supplies surface colour, including transparency.
+        if cycles_colour {
+            self.draw_overlay_fill(&mut pass, world, view, overlay_fill);
+            return;
+        }
+        self.draw_overrides(&mut pass, world, view);
+        if let Some(scratch) = &target.peel {
+            drop(pass);
+            self.draw_peeled(encoder, views, scratch, world, view);
+            pass = Self::surface_pass(encoder, views, false, false);
+            pass.set_bind_group(0, &self.cameras[&view].1, &[]);
+            pass.set_bind_group(2, &self.scene_group, &[]);
+        } else if refract {
+            // Resolve the opaque picture before refraction reads it.
+            drop(pass);
+            pass = self.see_through_pass(encoder, target, target.size, views);
+            pass.set_bind_group(0, &self.cameras[&view].1, &[]);
+            pass.set_bind_group(2, &self.scene_group, &[]);
+        }
+        if target.peel.is_none() {
+            self.draw_glass(&mut pass, world, view);
+        }
+        self.draw_overlay_fill(&mut pass, world, view, overlay_fill);
+    }
+
+    /// Draw opaque surfaces, or resume the scene after a screen-space effect.
     fn surface_pass<'e>(
         encoder: &'e mut wgpu::CommandEncoder,
         views: &TargetViews,
         refract: bool,
+        clear: bool,
     ) -> wgpu::RenderPass<'e> {
         let TargetViews { cv, dv, mv } = views;
         encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -3090,14 +3283,22 @@ impl ViewportGpu {
                 // see-through surfaces draw.
                 resolve_target: mv.as_ref().filter(|_| refract).map(|_| cv),
                 ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                    load: if clear {
+                        wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT)
+                    } else {
+                        wgpu::LoadOp::Load
+                    },
                     store: wgpu::StoreOp::Store,
                 },
             })],
             depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                 view: dv,
                 depth_ops: Some(wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(1.),
+                    load: if clear {
+                        wgpu::LoadOp::Clear(1.)
+                    } else {
+                        wgpu::LoadOp::Load
+                    },
                     store: wgpu::StoreOp::Store,
                 }),
                 stencil_ops: None,
@@ -3115,19 +3316,18 @@ impl ViewportGpu {
         under: &UnderLayers,
         tb: &VertexChunks,
         triangles: &[Vertex],
-        world: Option<&WorldDraw>,
     ) -> bool {
         let UnderLayers {
             grids,
             backdrops,
             sky,
-            storm,
+            picture,
         } = under;
         if let Some(sky) = &sky {
             self.sky.draw(pass, sky);
         }
-        if let Some(storm) = &storm {
-            self.storm.draw(pass, storm);
+        if let Some(frame) = picture.as_ref().filter(|frame| frame.writes_depth) {
+            self.storm.draw(pass, frame);
         }
         match &backdrops {
             // Original-compatible A5 (Perspective): the pictures first,
@@ -3149,26 +3349,36 @@ impl ViewportGpu {
             // behind or below its plane.
             None => {}
         }
-        let grid_after_solids = backdrops.is_none();
         pass.set_pipeline(&self.triangles);
         tb.draw(pass, 0..triangles.len() as u32);
-        if grid_after_solids && world.is_none() {
-            self.grid.draw_with(pass, grids, true);
-        }
-        grid_after_solids
+        backdrops.is_none()
     }
-    /// Solid surfaces, subdivision patches and item kinds' solid parts.
+    /// Keep raster depth intact for the grid, selection and wire over Cycles.
+    fn draw_colour_and_grid(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        under: &UnderLayers,
+        grid_after_solids: bool,
+    ) {
+        if let Some(frame) = under.picture.as_ref().filter(|frame| !frame.writes_depth) {
+            self.storm.draw(pass, frame);
+        }
+        if grid_after_solids {
+            self.grid.draw_with(pass, &under.grids, true);
+        }
+    }
+
+    /// Draw opaque meshes and subdivision patches before the other scene layers.
     fn draw_solids(
         &self,
         pass: &mut wgpu::RenderPass<'_>,
         world: &WorldDraw,
         view: u32,
-        grids: &[wgpu::BindGroup],
-        grid_after_solids: bool,
+        [scene, patches]: [&wgpu::BindGroup; 2],
     ) {
         let looks = &self.looks[&view];
         pass.set_bind_group(0, &self.cameras[&view].1, &[]);
-        pass.set_bind_group(2, &self.scene_group, &[]);
+        pass.set_bind_group(2, scene, &[]);
         let fill_pipeline = self
             .materials
             .pipeline()
@@ -3227,7 +3437,7 @@ impl ViewportGpu {
         // Subdivision patches (subd_gpu.rs). Provisional: only in
         // solid groups (no see-through override or shadows yet).
         pass.set_pipeline(self.patch_pipelines().fill());
-        pass.set_bind_group(2, &self.patch_scene_group, &[]);
+        pass.set_bind_group(2, patches, &[]);
         for (id, _, _, _, group, _) in &world.items {
             let b = &self.resident[id];
             let Some(k) = shown(*group) else { continue };
@@ -3239,22 +3449,16 @@ impl ViewportGpu {
                 p.draw_fill(pass, if b.whole { 1 } else { 0 });
             }
         }
-        // Item kinds' solid parts (item_kinds_gpu.rs).
-        for kind in &self.kinds {
-            kind.draw_opaque(pass, view);
-        }
+    }
+
+    /// Grid and live-render compositing both replace the fill bindings.
+    fn bind_world_fills(&self, pass: &mut wgpu::RenderPass<'_>, view: u32) {
         pass.set_bind_group(0, &self.cameras[&view].1, &[]);
         pass.set_bind_group(2, &self.scene_group, &[]);
-        // The grid, now that every solid polygon has its depth:
-        // only where the plane is nearer than what is drawn. It
-        // writes no depth, so wires and see-through surfaces
-        // still draw as before; its bind group 0 replaces the
-        // camera's, so that goes back.
-        if grid_after_solids {
-            self.grid.draw_with(pass, grids, true);
-            pass.set_bind_group(0, &self.cameras[&view].1, &[]);
-        }
-        pass.set_bind_group(2, &self.scene_group, &[]);
+        let fill_pipeline = self
+            .materials
+            .pipeline()
+            .map_or(&self.world_fill, |set| &set.fill);
         pass.set_pipeline(fill_pipeline);
     }
     fn draw_overrides(&self, pass: &mut wgpu::RenderPass<'_>, world: &WorldDraw, view: u32) {
@@ -3327,6 +3531,18 @@ impl ViewportGpu {
             occlusion_query_set: None,
         })
     }
+    fn glass_items<'a>(
+        &'a self,
+        world: &'a WorldDraw,
+    ) -> impl Iterator<Item = (&'a ResidentBuffers, usize)> {
+        world.items.iter().filter_map(|(id, _, _, _, group, _)| {
+            let buffer = &self.resident[id];
+            let k = shown(*group)?;
+            (buffer.clear && buffer.fill_count > 0 && world.looks[k].glass_on())
+                .then_some((buffer, k))
+        })
+    }
+
     /// See-through polygons, the farthest item first.
     fn draw_glass(&self, pass: &mut wgpu::RenderPass<'_>, world: &WorldDraw, view: u32) {
         let looks = &self.looks[&view];
@@ -3336,25 +3552,25 @@ impl ViewportGpu {
             .map_or(&self.world_glass, |set| &set.glass);
         let eye = glam::Vec3::from_slice(&world.camera[0..3]);
         let forward = glam::Vec3::from_slice(&world.camera[12..15]);
-        let mut see_through: Vec<(f32, &ResidentBuffers, usize)> = world
-            .items
-            .iter()
-            .filter_map(|(id, _, _, _, group, _)| {
-                let b = &self.resident[id];
-                let k = shown(*group)?;
-                if !(b.clear && b.fill_count > 0 && world.looks[k].glass_on()) {
-                    return None;
-                }
+        let mut see_through: Vec<_> = self
+            .glass_items(world)
+            .map(|(b, k)| {
                 let centre = b.bounds.map_or(glam::Vec3::ZERO, |(lo, hi)| {
                     (glam::Vec3::from(lo) + glam::Vec3::from(hi)) * 0.5
                 });
                 let depth = (b.matrix.transform_point3(centre) - eye).dot(forward);
-                Some((depth, b, k))
+                (depth, b, k)
             })
             .collect();
         see_through.sort_by(|a, b| b.0.total_cmp(&a.0));
         for (_, b, k) in see_through {
-            for pipeline in glass {
+            // The first two Fast passes draw the back faces.
+            let first = if world.looks[k].advanced.transparency.cull {
+                2
+            } else {
+                0
+            };
+            for pipeline in &glass[first..] {
                 pass.set_pipeline(pipeline);
                 let mut runs = Runs::default();
                 runs.push(
@@ -3867,45 +4083,6 @@ impl ViewportGpu {
     }
 }
 
-impl ShadowMap {
-    fn new(device: &wgpu::Device, size: u32, pass_layout: &wgpu::BindGroupLayout) -> Self {
-        let texture = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("Operandi shadow map"),
-            size: wgpu::Extent3d {
-                width: size,
-                height: size,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Depth32Float,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
-            view_formats: &[],
-        });
-        let uniform = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("Operandi shadow light"),
-            size: SHADOW_UNIFORM_SIZE,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        let pass_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("Operandi shadow pass"),
-            layout: pass_layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: uniform.as_entire_binding(),
-            }],
-        });
-        Self {
-            size,
-            texture,
-            uniform,
-            pass_group,
-        }
-    }
-}
-
 impl ViewportGpu {
     /// Item mode's silhouette mask (item_outline_gpu.rs): the outlined
     /// items' fills, wherever they show (depth-tested against `depth`, not
@@ -3993,251 +4170,6 @@ impl ViewportGpu {
             }
         }
     }
-    fn draw_instanced_shadows(&self, pass: &mut wgpu::RenderPass<'_>, world: &WorldDraw) {
-        for (b, copies) in self.instanced_batches(world) {
-            if b.fill_count == 0 {
-                continue;
-            }
-            let mut runs = Runs::default();
-            runs.push(
-                self.fill_arena_of(b),
-                &b.fill,
-                0..b.fill_count,
-                None,
-                self.wire_placement(b),
-            );
-            pass.set_pipeline(&self.shadow_pass[2 + usize::from(b.slim)]);
-            pass.set_vertex_buffer(1, copies.buffer.slice(..));
-            runs.draw_instances(pass, 2, 1, 0..copies.count);
-        }
-    }
-
-    fn shadow_bounds(
-        &self,
-        world: &WorldDraw,
-        casters: &[(&ResidentBuffers, bool)],
-    ) -> Option<([f32; 3], [f32; 3])> {
-        let bounds = casters.iter().fold(None, |acc, (b, _)| {
-            // Patches: their controls' bounds, placed as they were built.
-            let patches = b
-                .patches
-                .as_ref()
-                .and_then(|p| moved_bounds(p.bounds(), b.built.as_mat4()));
-            union(acc, moved_bounds(union(b.bounds, patches), b.matrix))
-        });
-        // Instancer copies drawn by instancing cast from where they are.
-        let instanced_cast = world.looks[1].fills();
-        if instanced_cast {
-            world
-                .instances
-                .iter()
-                .filter_map(|list| {
-                    let copies = self.instance_lists.get(&list.id)?;
-                    (copies.key == list.key && self.resident.contains_key(&list.id))
-                        .then_some(copies.bounds)
-                })
-                .fold(bounds, union)
-        } else {
-            bounds
-        }
-    }
-
-    fn write_shadow_key(&self, light: KeyLight) {
-        let key = match light {
-            KeyLight::Toward(key) => glam::Vec3::from(key)
-                .try_normalize()
-                .unwrap_or(glam::Vec3::Y),
-            _ => glam::Vec3::ZERO,
-        };
-        let bytes = [key.x, key.y, key.z, 0.].map(f32::to_le_bytes);
-        // The key follows the 4x4 projection matrix. Its w component gates
-        // shadow lookups, so the matrix and depth parameters are unused.
-        self.state
-            .queue
-            .write_buffer(&self.shadow.uniform, 64, bytes.as_flattened());
-    }
-
-    /// Write this view's shadow uniform and, when it draws shadows, render
-    /// the shown meshes' depth from the key light into the shadow map.
-    fn shadow_pass(&mut self, world: &WorldDraw, encoder: &mut wgpu::CommandEncoder) {
-        // Directional lighting needs no caster walk when shadows are off.
-        if !world.shadows && !matches!(world.key_light, KeyLight::At(_)) {
-            self.write_shadow_key(world.key_light);
-            return;
-        }
-        // Each caster, and whether its see-through polygons cast lighter
-        // shadows (viewport transparency on in its look: Advanced, Show
-        // Material Transparency on; Jason, 2026-11-14, VT-Q07).
-        let casters: Vec<(&ResidentBuffers, bool)> = world
-            .items
-            .iter()
-            .filter_map(|(id, _, _, _, group, _)| {
-                let look = &world.looks[shown(*group)?];
-                let b = self.resident.get(id)?;
-                // VM-Q10: cut-outs (drawn in Advanced only) cast a shadow
-                // lighter by the share they cut away.
-                let lighter = look.advanced.textures
-                    && ((b.clear && look.glass_on())
-                        || (b.cut && look.style.shadows() && look.advanced.detail == Detail::Full));
-                (look.fills() && (b.fill_count > 0 || b.patches.is_some())).then_some((b, lighter))
-            })
-            .collect();
-        let bounds = self.shadow_bounds(world, &casters);
-        let (lo, hi) = bounds.unwrap_or(([-1.; 3], [1.; 3]));
-        let (matrix, toward) = shadow_matrix(world.key_light, lo, hi);
-        let on = world.shadows && bounds.is_some();
-        let radius = (glam::Vec3::from(hi) - glam::Vec3::from(lo)).length() * 0.5;
-        let size = self.shadow_size_supported(world.looks[0].advanced.shadow_resolution.pixels());
-        let texel = 1. / size as f32;
-        let toward = if world.key_light == KeyLight::None {
-            glam::Vec3::ZERO
-        } else {
-            toward
-        };
-        let values: Vec<f32> = matrix
-            .to_cols_array()
-            .into_iter()
-            .chain([toward.x, toward.y, toward.z, if on { 1. } else { 0. }])
-            // Push the lookup off the surface by about two shadow texels.
-            .chain([texel, radius * 2. * texel * 2., 0.0015, 0.])
-            .collect();
-        let bytes: Vec<u8> = values.iter().flat_map(|f| f.to_le_bytes()).collect();
-        if on && self.shadow.size != size {
-            let next = self.shadow_cache.remove(&size).unwrap_or_else(|| {
-                ShadowMap::new(&self.state.device, size, &self.shadow_pass_layout)
-            });
-            let previous = std::mem::replace(&mut self.shadow, next);
-            if previous.size > 1 {
-                self.shadow_cache.insert(previous.size, previous);
-            }
-            // Field by field: `casters` still borrows the resident buffers.
-            self.scene_group = scene_group(
-                &self.state.device,
-                &self.shadow_sample_layout,
-                &self.shadow,
-                &self.shadow_sampler,
-                &self.materials,
-                &self.matcaps,
-                (&self.env_light, &self.behind),
-            );
-            self.patch_scene_group = scene_group(
-                &self.state.device,
-                &self.patch_scene_layout,
-                &self.shadow,
-                &self.shadow_sampler,
-                &self.materials,
-                &self.matcaps,
-                (&self.env_light, &self.behind),
-            );
-        }
-        self.state
-            .queue
-            .write_buffer(&self.shadow.uniform, 0, &bytes);
-        if !on {
-            return;
-        }
-        let view = self.shadow.texture.create_view(&Default::default());
-        let mut pass = begin_shadow_pass(encoder, &view);
-        pass.set_bind_group(0, &self.shadow.pass_group, &[]);
-        let mut runs = [Runs::default(), Runs::default()];
-        for (b, _) in casters
-            .iter()
-            .filter(|(b, clear)| !clear && b.fill_count > 0)
-        {
-            runs[usize::from(b.slim)].push(
-                self.fill_arena_of(b),
-                &b.fill,
-                0..b.fill_count,
-                None,
-                self.wire_placement(b),
-            );
-        }
-        for (runs, pipeline) in runs.into_iter().zip(&self.shadow_pass) {
-            pass.set_pipeline(pipeline);
-            runs.draw(&mut pass, 2, 1);
-        }
-        if world.looks[1].fills() {
-            self.draw_instanced_shadows(&mut pass, world);
-        }
-        // Subdivision polygons drawn as patches cast from their patches
-        // (subd_gpu.rs `PATCH_SHADOW_SHADER`).
-        let patched = |clear: bool| {
-            casters
-                .iter()
-                .filter(move |(_, c)| *c == clear)
-                .filter_map(|(b, _)| b.patches.as_ref())
-        };
-        if let Some(pipelines) = &self.patch_pipelines
-            && patched(false).next().is_some()
-        {
-            pass.set_pipeline(&pipelines.shadow);
-            pass.set_bind_group(0, &self.shadow.pass_group, &[]);
-            for p in patched(false) {
-                p.draw_shadow(&mut pass);
-            }
-        }
-        // Items with see-through polygons: a dithered depth pass that
-        // leaves out a share of texels equal to how much shows through, so
-        // the lookup's 3×3 filter sees a lighter shadow. Scenes without
-        // them never get here.
-        if casters.iter().any(|(_, clear)| *clear) {
-            let table = self
-                .state
-                .device
-                .create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: Some("Operandi see-through shadows"),
-                    layout: &self.shadow_clear_layout,
-                    entries: &[self.materials.shadow_entry(0)],
-                });
-            pass.set_pipeline(&self.shadow_clear_pass);
-            pass.set_bind_group(0, &self.shadow.pass_group, &[]);
-            pass.set_bind_group(2, &table, &[]);
-            let mut runs = Runs::default();
-            for (b, _) in casters
-                .iter()
-                .filter(|(b, clear)| *clear && b.fill_count > 0)
-            {
-                runs.push(
-                    &self.fill_arena,
-                    &b.fill,
-                    0..b.fill_count,
-                    None,
-                    self.wire_placement(b),
-                );
-            }
-            runs.draw(&mut pass, 3, 1);
-            if let Some(pipelines) = &self.patch_pipelines
-                && patched(true).next().is_some()
-            {
-                pass.set_pipeline(&pipelines.shadow_clear);
-                pass.set_bind_group(0, &self.shadow.pass_group, &[]);
-                pass.set_bind_group(2, &table, &[]);
-                for p in patched(true) {
-                    p.draw_shadow(&mut pass);
-                }
-            }
-        }
-    }
-}
-
-fn begin_shadow_pass<'a>(
-    encoder: &'a mut wgpu::CommandEncoder,
-    view: &wgpu::TextureView,
-) -> wgpu::RenderPass<'a> {
-    encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-        label: Some("Operandi shadow map"),
-        color_attachments: &[],
-        depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-            view,
-            depth_ops: Some(wgpu::Operations {
-                load: wgpu::LoadOp::Clear(1.),
-                store: wgpu::StoreOp::Store,
-            }),
-            stencil_ops: None,
-        }),
-        timestamp_writes: None,
-        occlusion_query_set: None,
-    })
 }
 
 fn shadow_sampler(device: &wgpu::Device) -> wgpu::Sampler {
@@ -4250,18 +4182,7 @@ fn shadow_sampler(device: &wgpu::Device) -> wgpu::Sampler {
     })
 }
 
-/// The shadow map's depth-only pipeline and the two bind group layouts:
-/// the fill shader's (uniform, map, compare sampler) and the pass's
-/// (uniform only).
-fn shadow_pipeline(
-    device: &wgpu::Device,
-    placement_layout: &wgpu::BindGroupLayout,
-) -> (
-    wgpu::BindGroupLayout,
-    wgpu::BindGroupLayout,
-    wgpu::BindGroupLayout,
-    [wgpu::RenderPipeline; 4],
-) {
+fn scene_layout_entries() -> (wgpu::BindGroupLayoutEntry, Vec<wgpu::BindGroupLayoutEntry>) {
     let uniform_entry = wgpu::BindGroupLayoutEntry {
         binding: 0,
         visibility: wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT,
@@ -4277,15 +4198,21 @@ fn shadow_pipeline(
         // it out of the vertex stage leaves room under Metal's 16 vertex
         // stage buffers (see `patch_scene_layout`).
         wgpu::BindGroupLayoutEntry {
+            binding: 0,
             visibility: wgpu::ShaderStages::FRAGMENT,
-            ..uniform_entry
+            ty: wgpu::BindingType::Buffer {
+                ty: wgpu::BufferBindingType::Storage { read_only: true },
+                has_dynamic_offset: false,
+                min_binding_size: None,
+            },
+            count: None,
         },
         wgpu::BindGroupLayoutEntry {
             binding: 1,
             visibility: wgpu::ShaderStages::FRAGMENT,
             ty: wgpu::BindingType::Texture {
                 sample_type: wgpu::TextureSampleType::Depth,
-                view_dimension: wgpu::TextureViewDimension::D2,
+                view_dimension: wgpu::TextureViewDimension::D2Array,
                 multisampled: false,
             },
             count: None,
@@ -4342,6 +4269,23 @@ fn shadow_pipeline(
         },
         count: None,
     });
+    scene_entries.push(screen_reflections::layout_entry());
+    (uniform_entry, scene_entries)
+}
+
+/// The shadow map's depth-only pipeline and the two bind group layouts:
+/// the fill shader's (uniform, map, compare sampler) and the pass's
+/// (uniform only).
+fn shadow_pipeline(
+    device: &wgpu::Device,
+    placement_layout: &wgpu::BindGroupLayout,
+) -> (
+    wgpu::BindGroupLayout,
+    wgpu::BindGroupLayout,
+    wgpu::BindGroupLayout,
+    [wgpu::RenderPipeline; 4],
+) {
+    let (uniform_entry, scene_entries) = scene_layout_entries();
     let sample_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("Operandi scene (shadow map, image layers)"),
         entries: &scene_entries,
@@ -4444,7 +4388,7 @@ fn shadow_pass_shader() -> String {
     crate::graphics::instance_draw::with_instanced_entries(&source, &["vs_shadow"])
 }
 const SHADOW_PASS_SHADER: &str = r#"
-struct Shadow { light: mat4x4<f32>, key: vec4<f32>, params: vec4<f32> };
+struct Shadow { light: mat4x4<f32> };
 @group(0) @binding(0) var<uniform> sh: Shadow;
 struct Placement { m: mat4x4<f32>, n: mat4x4<f32> };
 @group(1) @binding(0) var<uniform> place: Placement;
@@ -5009,6 +4953,10 @@ fn dot_bytes(vertices: &[crate::gpu_scene::DotVertex]) -> Vec<u8> {
 fn world_shader(materials: &str) -> String {
     use operandi_core::blender_principled::{SURFACE_ROWS, list};
     let fill = [
+        (
+            "{material_curvature}",
+            crate::gpu_scene::MATERIAL_CURVATURE as usize,
+        ),
         ("{list_len}", operandi_core::shader_wgsl::LIST_LEN),
         ("{surface_rows}", SURFACE_ROWS),
         ("{flags}", list::FLAGS),
@@ -5041,6 +4989,7 @@ fn world_shader(materials: &str) -> String {
         ("{glass_rim_grey}", GLASS_RIM_GREY),
         ("{glass_shine}", GLASS_SHINE),
         ("{glass_spec}", GLASS_SPEC),
+        ("{head_strength}", crate::display_shading::advanced_key()),
         ("{refraction}", REFRACTION),
         ("{no_uv}", crate::uv_checker::NO_UV[0]),
     ]
@@ -5048,11 +4997,16 @@ fn world_shader(materials: &str) -> String {
     .fold(fill, |s, (k, v)| s.replace(k, &format!("{v:?}")));
     let shader = fill
         .replace(
+            "//{viewport_lighting}",
+            include_str!("viewport_lighting.wgsl"),
+        )
+        .replace(
             "//{display_shading}",
             &(crate::display_shading::wgsl()
                 + &crate::uv_checker::wgsl()
                 + &crate::gpu_scene::tint_wgsl()
-                + crate::graphics::fill_slim::SLIM_NORMAL_WGSL),
+                + crate::graphics::fill_slim::SLIM_NORMAL_WGSL
+                + &screen_reflections::world_shader()),
         )
         .replace(
             "//{materials}",
@@ -5096,12 +5050,7 @@ const WORLD_SHADER: &str = r#"
 struct Camera { eye: vec4<f32>, right: vec4<f32>, up: vec4<f32>, forward: vec4<f32>, params: vec4<f32>, view: vec4<f32> };
 @group(0) @binding(0) var<uniform> cam: Camera;
 //{display_shading}
-// Advanced's shadow map (gpu.rs ShadowMap): key = toward the light, w = on;
-// params = (texel, normal offset, depth bias, -).
-struct Shadow { light: mat4x4<f32>, key: vec4<f32>, params: vec4<f32> };
-@group(2) @binding(0) var<uniform> sh: Shadow;
-@group(2) @binding(1) var shadow_map: texture_depth_2d;
-@group(2) @binding(2) var shadow_cmp: sampler_comparison;
+//{viewport_lighting}
 // Where the item's cached geometry is drawn (gpu.rs Placement): identity
 // unless a drag moved the whole item since it was built.
 // sel (gpu.rs Selected): x = fill as a whole selected item, y = strokes as
@@ -5120,26 +5069,6 @@ struct Placement { m: mat4x4<f32>, n: mat4x4<f32>, local: mat4x4<f32>, ln: mat4x
 // An Instancer copy drawn by instancing goes through its own matrix
 // first (instance_draw.rs; the identity otherwise).
 fn placed(p: vec3<f32>) -> vec3<f32> { return (place.m * (inst_m * vec4<f32>(p, 1.0))).xyz; }
-// 1 lit, 0 in shadow: a 3×3 filtered lookup.
-fn visibility(p: vec3<f32>, n: vec3<f32>) -> f32 {
-  if (sh.key.w < 0.5) { return 1.0; }
-  let q = sh.light * vec4<f32>(p + n * sh.params.y, 1.0);
-  let uv = vec2<f32>(q.x * 0.5 + 0.5, 0.5 - q.y * 0.5);
-  if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0 || q.z > 1.0) { return 1.0; }
-  if (look.advanced_effects.y < 0.5) {
-    let size = vec2<i32>(textureDimensions(shadow_map));
-    let at = clamp(vec2<i32>(uv * vec2<f32>(size)), vec2<i32>(0), size - 1);
-    return select(0.0, 1.0, q.z - sh.params.z <= textureLoad(shadow_map, at, 0));
-  }
-  var sum = 0.0;
-  for (var i = -1; i <= 1; i++) {
-    for (var j = -1; j <= 1; j++) {
-      let o = vec2<f32>(f32(i), f32(j)) * sh.params.x;
-      sum += textureSampleCompareLevel(shadow_map, shadow_cmp, uv + o, q.z - sh.params.z);
-    }
-  }
-  return sum / 9.0;
-}
 struct Out { @builtin(position) position: vec4<f32>, @location(0) color: vec4<f32> };
 struct FillOut {
   @builtin(position) position: vec4<f32>,
@@ -5210,10 +5139,10 @@ fn flat_normal(dx: vec3<f32>, dy: vec3<f32>, to_eye: vec3<f32>) -> vec3<f32> {
 fn project(p: vec3<f32>) -> vec4<f32> {
   let d = p - cam.eye.xyz;
   let z = dot(d, cam.forward.xyz);
-  let x = dot(d, cam.right.xyz) * cam.params.x;
-  let y = dot(d, cam.up.xyz) * cam.params.y;
-  if (cam.params.z > 0.5) { return vec4<f32>(x, y, z - cam.params.w, z); }
-  return vec4<f32>(x, y, (z + cam.eye.w) / cam.params.w, 1.0);
+  let xy = vec2(dot(d, cam.right.xyz) * cam.params.x, dot(d, cam.up.xyz) * cam.params.y);
+  let jitter = vec2(cam.right.w, cam.up.w);
+  if (cam.params.z > 0.5) { return vec4<f32>(xy + jitter * z, z - cam.params.w, z); }
+  return vec4<f32>(xy + jitter, (z + cam.eye.w) / cam.params.w, 1.0);
 }
 // Viewport transparency: whether a corner's polygon draws see-through in
 // this look (Show Material Transparency on, a style that shows materials).
@@ -5260,7 +5189,7 @@ fn glassy(program: u32) -> bool {
 fn displaced(p0: vec3<f32>, n: vec3<f32>, c: vec4<f32>, uv: vec2<f32>, program: u32) -> vec3<f32> {
   if (i32(look.mode.x + 0.5) != 9 || look.advanced.x < 1.5 || look.advanced.y < 0.5 || program == 0u || place.sel.x > 0.5 || length(n) <= 0.0) { return p0; }
   let ins = op_instances[program];
-  let code = ins.w >> 1u;
+  let code = (ins.w & ~{material_curvature}u) >> 1u;
   if (code == 0u) { return p0; }
   let local = (place.local * vec4<f32>(p0, 1.0)).xyz;
   let ln = normalize((transpose(inst_m) * place.ln * vec4<f32>(normalize(n), 0.0)).xyz);
@@ -5326,7 +5255,16 @@ fn op_points(in: FillOut, flat: vec3<f32>, dlx: vec3<f32>, dly: vec3<f32>, dux: 
   );
 }
 @fragment fn fs_fill(in: FillOut) -> @location(0) vec4<f32> {
-  return vec4<f32>(fill_rgb(in, true), 1.0);
+  // Opaque scratch alpha carries effect eligibility until the composite.
+  let curvature = look.curvature.y > 0.0 ||
+      (look.curvature.y < 0.0 && (op_instances[in.program].w & {material_curvature}u) != 0u);
+  let ao = look.advanced_effects.w > 0.5;
+  let marker = select(1.0, 0.0, ao);
+  let alpha = select(marker, select(1.0, 2.0, ao) / 255.0, curvature);
+  return vec4<f32>(fill_rgb(in, true, true), alpha);
+}
+@fragment fn fs_overlay(in: FillOut) -> @location(0) vec4<f32> {
+  return vec4<f32>(fill_rgb(in, true, false), 1.0);
 }
 // A screen-anchored 4x4 Bayer threshold, centred on zero and scaled to
 // one code step of the RGBA8 target.
@@ -5335,11 +5273,25 @@ fn ordered_dither(position: vec2<f32>) -> f32 {
   let p = vec2<u32>(position) % vec2<u32>(4u);
   return ((f32(bayer[p.y * 4u + p.x]) + 0.5) / 16.0 - 0.5) / 255.0;
 }
+fn fast_curvature(in: FillOut, dx: vec3<f32>, dy: vec3<f32>, face: vec3<f32>) -> f32 {
+  // The normal turns along the tangent on a ridge and against it in a valley.
+  // Use the interpolated mesh normal so normal-map detail does not alter Fast.
+  let normal_length = length(in.normal);
+  let n = in.normal / max(normal_length, 1.0e-6);
+  let nx = dpdx(n);
+  let ny = dpdy(n);
+  let facing = select(-1.0, 1.0, dot(n, face) >= 0.0);
+  let tangent_x = dx / max(length(dx), 1.0e-6);
+  let tangent_y = dy / max(length(dy), 1.0e-6);
+  // Widen the response of a one-pixel derivative to make broad forms visible.
+  const RESPONSE_PIXELS: f32 = 8.0;
+  return clamp(facing * (dot(nx, tangent_x) + dot(ny, tangent_y)) * RESPONSE_PIXELS, -1.0, 1.0);
+}
 // The styled colour of a fill pixel. `solid`: drawn opaque, so a
 // see-through surface (shown solid: the setting off, a style that doesn't
 // show materials, a subdivision patch) leans toward its Transparent Color
 // instead of going black at Diffuse Amount 0 (provisional, VT-Q04).
-fn fill_rgb(in: FillOut, solid: bool) -> vec3<f32> {
+fn fill_rgb(in: FillOut, solid: bool, opaque_pass: bool) -> vec3<f32> {
   // Derivatives first, while control flow is uniform.
   let dwx = dpdx(in.rel); let dwy = dpdy(in.rel);
   let dlx = dpdx(in.local); let dly = dpdy(in.local);
@@ -5351,9 +5303,15 @@ fn fill_rgb(in: FillOut, solid: bool) -> vec3<f32> {
   var n = flat_normal(dwx, dwy, to_eye);
   var base = in.color.rgb;
   let style = i32(look.mode.x + 0.5);
+  var curvature = 0.0;
+  let strength = look.curvature.x;
+  if (look.mode.x == 9.0 && strength != 0.0) {
+    curvature = fast_curvature(in, dwx, dwy, n) * abs(strength);
+  }
   let textures = style != 9 || look.advanced.y > 0.5;
   if (in.program != 0u && textures) { base = material_base(in, n, dlx, dly, dux, duy, dsx, dsy); }
   let ins = op_instances[in.program];
+  if (strength < 0.0 && (ins.w & {material_curvature}u) == 0u) { curvature = 0.0; }
   let alternate = untextured_surface(ins);
   if (alternate) { base = op_encode(op_params[ins.z - 1u].rgb); }
   // UVT-114 Checker (approved Operandi extra): the numbered check through
@@ -5376,7 +5334,7 @@ fn fill_rgb(in: FillOut, solid: bool) -> vec3<f32> {
     } else if ((ins.w & 1u) != 0u) {
       surface = op_surface(ins.z);
     }
-    let code = ins.w >> 1u;
+    let code = (ins.w & ~{material_curvature}u) >> 1u;
     if (code != 0u && style == 9 && look.advanced.x > 0.5 && look.advanced.y > 0.5) {
       let s = op_points(in, n, dlx, dly, dux, duy, dsx, dsy);
       list = op_list(code, s[0], s[1], s[2], ins.z + {surface_rows}u);
@@ -5401,11 +5359,16 @@ fn fill_rgb(in: FillOut, solid: bool) -> vec3<f32> {
       if (length(cn) > 0.0) { surface.coat_n = normalize(cn); }
     }
   }
-  var lit = 1.0;
-  if (style == 9 && look.advanced.x > 0.5) { lit = visibility(in.world, n); }
   // Highlighted polygons (selection, locked, rollover) carry map alpha 0
   // (gpu_scene.rs `marked`): the style first, the highlight on top.
-  let rgb = shade_marked(style, base, in.map.rgb, n, to_eye, sh.key.xyz, lit, in.map.a < 0.5, surface);
+  if (opaque_pass && style == 9 && look.advanced.x > 0.5 && in.map.a >= 0.5) {
+    scene_reflection = screen_reflection(in.rel, to_eye, n, surface.roughness);
+  }
+  var rgb = shade_marked(style, base, in.map.rgb, n, to_eye, in.world, true, in.map.a < 0.5, surface);
+  if (curvature != 0.0) {
+    let tone = select(vec3<f32>(0.0), vec3<f32>(1.0), curvature > 0.0);
+    rgb = mix(rgb, tone, abs(curvature));
+  }
   if (style == 9 && look.advanced_effects.x > 0.5) {
     return clamp(rgb + ordered_dither(in.position.xy), vec3<f32>(0.0), vec3<f32>(1.0));
   }
@@ -5415,36 +5378,44 @@ fn fill_rgb(in: FillOut, solid: bool) -> vec3<f32> {
 // surface reflects at this angle, its key light highlight). Facing the eye
 // it reflects a little, toward its silhouette much more, so clear glass
 // keeps its shape (VT-01's visible edges) without refraction.
-fn glass_terms(in: FillOut) -> vec2<f32> {
-  let to_eye = to_eye_of(in.rel);
-  var n = flat_normal(dpdx(in.rel), dpdy(in.rel), to_eye);
+fn glass_normal(in: FillOut, to_eye: vec3<f32>) -> vec3<f32> {
+  let n = flat_normal(dpdx(in.rel), dpdy(in.rel), to_eye);
   if (look.mode.y > 0.5 && length(in.normal) > 0.0) {
-    var s = normalize(in.normal);
-    if (dot(s, n) < 0.0) { s = -s; }
-    n = s;
+    let smooth_normal = normalize(in.normal);
+    return select(smooth_normal, -smooth_normal, dot(smooth_normal, n) < 0.0);
   }
+  return n;
+}
+fn glass_rim(n: vec3<f32>, to_eye: vec3<f32>) -> f32 {
   let facing = clamp(dot(n, to_eye), 0.0, 1.0);
-  let rim = mix({glass_face}, {glass_rim}, pow(1.0 - facing, 3.0));
-  let h = normalize(sh.key.xyz + to_eye);
-  let spec = pow(max(dot(n, h), 0.0), {glass_shine}) * {glass_spec};
-  return vec2<f32>(rim, spec);
+  return mix({glass_face}, {glass_rim}, pow(1.0 - facing, 3.0));
 }
 // First pass of a see-through side: what is behind keeps the share that
 // shows through, tinted, less what the surface reflects (multiplied in).
 @fragment fn fs_glass_tint(in: FillOut) -> @location(0) vec4<f32> {
+  return fs_glass_tint_value(in);
+}
+fn fs_glass_tint_value(in: FillOut) -> vec4<f32> {
   let c = surface_clear(in.program);
-  let g = glass_terms(in);
-  return vec4<f32>(c.rgb * c.w * (1.0 - g.x), 1.0);
+  let v = to_eye_of(in.rel);
+  let rim = glass_rim(glass_normal(in, v), v);
+  return vec4<f32>(c.rgb * c.w * (1.0 - rim), 1.0);
 }
 // Second pass: the surface's own styled colour for the share that doesn't
 // show through, plus its reflection and highlight (added). Alpha counts
 // as covered, so the picture composites over an empty background.
 @fragment fn fs_glass_light(in: FillOut) -> @location(0) vec4<f32> {
+  return fs_glass_light_value(in);
+}
+fn fs_glass_light_value(in: FillOut) -> vec4<f32> {
   let c = surface_clear(in.program);
-  let body = fill_rgb(in, false);
-  let g = glass_terms(in);
-  let rgb = body * (1.0 - c.w) + vec3<f32>(g.x * {glass_rim_grey} + g.y);
-  return vec4<f32>(rgb, 1.0 - c.w * (1.0 - g.x));
+  let body = fill_rgb(in, false, false);
+  let v = to_eye_of(in.rel);
+  let n = glass_normal(in, v);
+  let rim = glass_rim(n, v);
+  let spec = viewport_glass_specular(in.world, n, v, {glass_shine}, {glass_spec} / {head_strength});
+  let rgb = body * (1.0 - c.w) + vec3<f32>(rim * {glass_rim_grey}) + spec;
+  return vec4<f32>(rgb, 1.0 - c.w * (1.0 - rim));
 }
 // Refraction (VM-Q09, provisional): the near side shows what is behind it
 // shifted against its normal, by (IOR - 1) × {refraction} of the view's
@@ -5469,7 +5440,7 @@ fn glass_refracted(in: FillOut) -> vec3<f32> {
   let shift = vec2<f32>(-dot(n, cam.right.xyz), dot(n, cam.up.xyz)) * (ior - 1.0) * {refraction} * size.y;
   let here = in.position.xy / size;
   let there = clamp((in.position.xy + shift) / size, vec2<f32>(0.0), vec2<f32>(1.0));
-  let through = c.rgb * c.w * (1.0 - glass_terms(in).x);
+  let through = c.rgb * c.w * (1.0 - glass_rim(n, to_eye));
   let a = textureSampleLevel(op_behind, op_smp_l_c, here, 0.0).rgb;
   let b = textureSampleLevel(op_behind, op_smp_l_c, there, 0.0).rgb;
   return (b - a) * through;
@@ -5493,7 +5464,7 @@ fn glass_refracted(in: FillOut) -> vec3<f32> {
   if (look.t_mode.y < 0.5) {
     let to_eye = to_eye_of(in.rel);
     let n = flat_normal(dpdx(in.rel), dpdy(in.rel), to_eye);
-    rgb = shade(i32(look.mode.x + 0.5), c.rgb, in.map.rgb, n, to_eye, sh.key.xyz, 1.0);
+    rgb = shade(i32(look.mode.x + 0.5), c.rgb, in.map.rgb, n, to_eye, in.world, false);
   }
   return vec4<f32>(rgb, c.a);
 }
@@ -5778,6 +5749,7 @@ pub(crate) fn resident_pipeline(
             entry_point: Some(match plain {
                 "vs_dot" if xray => "fs_dot_xray",
                 "vs_dot" => "fs_dot",
+                "vs_fill" if !depth_write => "fs_overlay",
                 "vs_fill" => "fs_fill",
                 _ => "fs",
             }),
@@ -6397,6 +6369,8 @@ struct EnvLightGpu {
     key: u64,
     _texture: wgpu::Texture,
     view: wgpu::TextureView,
+    prefiltered: Option<wgpu::TextureView>,
+    use_prefiltered: bool,
 }
 impl EnvLightGpu {
     fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Self {
@@ -6406,6 +6380,8 @@ impl EnvLightGpu {
         Self {
             key: 0,
             _texture: texture,
+            prefiltered: None,
+            use_prefiltered: false,
             view,
         }
     }
@@ -6427,6 +6403,8 @@ impl EnvLightGpu {
         Self {
             key: p.key,
             _texture: texture,
+            prefiltered: None,
+            use_prefiltered: false,
             view,
         }
     }
@@ -6442,13 +6420,20 @@ fn scene_group(
     materials: &crate::material_gpu::MaterialGpu,
     matcaps: &MatcapGpu,
     // The environment light's picture and the picture behind glass.
-    (env, behind): (&EnvLightGpu, &BehindGpu),
+    (env, behind, reflections): (
+        &EnvLightGpu,
+        &wgpu::TextureView,
+        &screen_reflections::Snapshot,
+    ),
 ) -> wgpu::BindGroup {
-    let view = shadow.texture.create_view(&Default::default());
+    let view = shadow.texture.create_view(&wgpu::TextureViewDescriptor {
+        dimension: Some(wgpu::TextureViewDimension::D2Array),
+        ..Default::default()
+    });
     let mut entries = vec![
         wgpu::BindGroupEntry {
             binding: 0,
-            resource: shadow.uniform.as_entire_binding(),
+            resource: shadow.lights.as_entire_binding(),
         },
         wgpu::BindGroupEntry {
             binding: 1,
@@ -6466,13 +6451,18 @@ fn scene_group(
     });
     entries.push(wgpu::BindGroupEntry {
         binding: ENV_BINDING,
-        resource: wgpu::BindingResource::TextureView(&env.view),
+        resource: wgpu::BindingResource::TextureView(if env.use_prefiltered {
+            env.prefiltered.as_ref().unwrap_or(&env.view)
+        } else {
+            &env.view
+        }),
     });
     entries.push(materials.clear_entry(CLEAR_BINDING));
     entries.push(wgpu::BindGroupEntry {
         binding: BEHIND_BINDING,
-        resource: wgpu::BindingResource::TextureView(&behind.view),
+        resource: wgpu::BindingResource::TextureView(behind),
     });
+    entries.push(reflections.binding());
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("Operandi scene (shadow map, image layers)"),
         layout,
@@ -6489,7 +6479,11 @@ impl ViewportGpu {
             &self.shadow_sampler,
             &self.materials,
             &self.matcaps,
-            (&self.env_light, &self.behind),
+            (
+                &self.env_light,
+                &self.behind.view,
+                &self.reflection_placeholder,
+            ),
         );
         self.patch_scene_group = scene_group(
             &self.state.device,
@@ -6498,7 +6492,11 @@ impl ViewportGpu {
             &self.shadow_sampler,
             &self.materials,
             &self.matcaps,
-            (&self.env_light, &self.behind),
+            (
+                &self.env_light,
+                &self.behind.view,
+                &self.reflection_placeholder,
+            ),
         );
     }
     /// Bring the image layers' textures, parameters and fill pipeline up to
@@ -6517,9 +6515,10 @@ impl ViewportGpu {
             }
             let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some("Operandi resident mesh shader (image layers)"),
-                source: wgpu::ShaderSource::Wgsl(source.into()),
+                source: wgpu::ShaderSource::Wgsl(source.as_str().into()),
             });
             Some(crate::material_gpu::FillSet {
+                shader_source: source.into(),
                 fill_inst: fill_inst_pipeline(device, layout, samples, &shader),
                 fill: fill_pipeline(device, layout, samples, &shader),
                 glass: glass_pipelines(device, layout, samples, &shader),
@@ -6542,9 +6541,10 @@ impl ViewportGpu {
                     Ok(()) => {
                         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
                             label: Some("Operandi resident mesh shader (image layers)"),
-                            source: wgpu::ShaderSource::Wgsl(source.into()),
+                            source: wgpu::ShaderSource::Wgsl(source.as_str().into()),
                         });
                         Some(crate::material_gpu::FillSet {
+                            shader_source: source.into(),
                             fill_inst: fill_inst_pipeline(&device, &layout, samples, &shader),
                             fill: fill_pipeline(&device, &layout, samples, &shader),
                             glass: glass_pipelines(&device, &layout, samples, &shader),
@@ -6801,13 +6801,9 @@ mod tests {
             .iter()
             .map(|b| f32::from_le_bytes(*b))
             .collect();
-        // Before the 3 transparency rows, the environment's 13, the wire
-        // fade's 1, the glass row, the plain map and two Advanced rows.
-        let n = f.len() - 16 - 13 * 4 - 4 - 4 - 4 - 8;
-        [
-            [f[n - 8], f[n - 7], f[n - 6], f[n - 5]],
-            [f[n - 4], f[n - 3], f[n - 2], f[n - 1]],
-        ]
+        // Immediately after mode, wire, and the two Gooch rows.
+        let rows = f.as_chunks::<4>().0;
+        [rows[4], rows[5]]
     }
     fn rgb(c: eframe::egui::Color32) -> [f32; 3] {
         let a = c.to_array();
@@ -6917,8 +6913,10 @@ mod tests {
         assert_eq!(f.len() as u64 * 4, Look::SIZE);
         assert_eq!(f[f.len() - 8..], look.advanced_uniform());
         let f = &f[..f.len() - 8];
-        // Before the Advanced settings: the environment light, wire fade,
-        // glass and plain vertex-map colour, in that order.
+        assert_eq!(&f[f.len() - 4..], &[0.; 4], "curvature off");
+        let f = &f[..f.len() - 4];
+        // Before the curvature row: environment light, wire fade, glass,
+        // and plain vertex-map colour.
         let map = crate::graphics::fill_slim::plain_map().to_array();
         assert_eq!(f[f.len() - 4..], map.map(|v| f32::from(v) / 255.));
         let f = &f[..f.len() - 4];
@@ -6937,7 +6935,7 @@ mod tests {
         assert_eq!(&f[n - 4..n], &[1., 2., 0., 0.]);
         assert_eq!(&f[n - 16..n - 12], &[1., 0., 0., 0.]);
         assert_eq!(&f[n - 52..n - 48], &[0.5, 0.25, 0.125, 0.]);
-        assert_eq!(super::EnvLook::default().rows().last(), Some(0.));
+        assert_eq!(super::EnvLook::default().rows(0.).last(), Some(0.));
     }
 
     /// Viewport transparency: see-through materials show only in the
@@ -6975,8 +6973,9 @@ mod tests {
         assert!(!ghost.glass_on(), "Transparency Override");
         let last = |l: &Look| {
             let b = l.bytes();
-            // The glass row, before the plain map and two Advanced rows.
-            f32::from_le_bytes(b[b.len() - 64..][..4].try_into().unwrap())
+            // The glass row, before the plain map, curvature, and two Advanced rows.
+            const GLASS_ROW_FROM_END: usize = 5 * 16;
+            f32::from_le_bytes(b[b.len() - GLASS_ROW_FROM_END..][..4].try_into().unwrap())
         };
         assert_eq!(last(&with(Style::Advanced)), 1.);
         assert_eq!(last(&with(Style::Default)), 0.);
@@ -7076,39 +7075,6 @@ mod tests {
         )
         .validate(&module)
         .unwrap();
-    }
-
-    /// The light's matrix puts the whole bounds inside the shadow map, and
-    /// nearer the light means smaller depth: a box over a plane, lit from
-    /// above, lands in front of the plane below it.
-    #[test]
-    fn shadow_matrix_fits_the_bounds_and_faces_the_light() {
-        use super::{KeyLight, shadow_matrix};
-        use glam::Vec3;
-        let (lo, hi) = ([-2., 0., -2.], [2., 2., 2.]);
-        for key in [
-            KeyLight::default(),
-            KeyLight::Toward([0., 1., 0.]),
-            KeyLight::At([5., 5., 5.]),
-        ] {
-            let (m, toward) = shadow_matrix(key, lo, hi);
-            assert!((toward.length() - 1.).abs() < 1e-5);
-            for x in [lo[0], hi[0]] {
-                for y in [lo[1], hi[1]] {
-                    for z in [lo[2], hi[2]] {
-                        let q = m.project_point3(Vec3::new(x, y, z));
-                        assert!(q.x.abs() <= 1. && q.y.abs() <= 1., "{key:?} {q}");
-                        assert!((0. ..=1.).contains(&q.z), "{key:?} {q}");
-                    }
-                }
-            }
-        }
-        let (m, _) = shadow_matrix(KeyLight::Toward([0., 1., 0.]), lo, hi);
-        let top = m.project_point3(Vec3::new(0., 1., 0.));
-        let floor = m.project_point3(Vec3::new(0., 0., 0.));
-        assert!(top.z < floor.z);
-        // Same spot in the map: the box shadows the floor under it.
-        assert!((top.x - floor.x).abs() < 1e-5 && (top.y - floor.y).abs() < 1e-5);
     }
 
     // ------------------------------------------- VS-6 (VS-T13..T16)

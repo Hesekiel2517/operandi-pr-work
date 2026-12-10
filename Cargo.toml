@@ -1,6 +1,7 @@
 [workspace]
 members = ["crates/operandi-core", "crates/operandi-uv", "crates/operandi-remesh", "crates/operandi-alembic", "crates/operandi-app", "crates/operandi-mcp",
     "crates/operandi-kit-api",
+    "crates/operandi-kit-worker",
     "crates/operandi-layout", "crates/operandi-cycles", "crates/operandi-preset-convert", "crates/operandi-usd", "crates/operandi-paint", "crates/operandi-physics","crates/operandi-files", "crates/operandi-python", "crates/operandi-icon-studio"]
 resolver = "2"
 # Vendored third-party crates used as path dependencies, not ours to lint

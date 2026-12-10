@@ -24,6 +24,7 @@ pub const FIRST_IMAGE: u32 = FIRST_SAMPLER + SAMPLERS.len() as u32;
 /// see-through passes of viewport transparency (gpu.rs `glass_pipelines`:
 /// far side tint, far side light, near side tint, near side light).
 pub struct FillSet {
+    pub shader_source: std::sync::Arc<str>,
     pub fill: wgpu::RenderPipeline,
     /// `fill` for Instancer copies drawn by instancing (instance_draw.rs).
     pub fill_inst: wgpu::RenderPipeline,
@@ -361,8 +362,17 @@ impl MaterialGpu {
             .map(|&[code, b, s, has]| {
                 let code = if ready { code } else { 0 };
                 // Without the module the lists go too (bit 0 stays).
-                let has = if ready { has } else { has & 1 };
-                [code, b + shift, if has != 0 { s + shift } else { 0 }, has]
+                let has = if ready {
+                    has
+                } else {
+                    has & (1 | crate::gpu_scene::MATERIAL_CURVATURE)
+                };
+                [
+                    code,
+                    b + shift,
+                    if has & 1 != 0 { s + shift } else { 0 },
+                    has,
+                ]
             })
             .collect();
         let bytes: Vec<u8> = instances

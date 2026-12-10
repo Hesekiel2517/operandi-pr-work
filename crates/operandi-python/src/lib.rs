@@ -36,6 +36,7 @@ use std::time::{Duration, Instant};
 #[cfg(feature = "python")]
 mod embed;
 pub mod kit_jobs;
+pub mod kit_worker;
 #[cfg(feature = "python")]
 mod meshop;
 

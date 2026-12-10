@@ -11,6 +11,12 @@ Notable changes, newest first. The day-to-day build log is
   Properties rows, the Channels list, `item.channel`). Every Mesh Stack
   operation the falloff is linked into, on any mesh, follows the
   animation.
+- Dynamics Solver tab: its settings are split into Solver (what every
+  simulation reads), Rigid Bodies (Method, Iterations, Substeps) and
+  Particles (Compute). A part is greyed while the solver has nothing it
+  reaches, each row's tooltip says which simulations it affects, and a
+  line names the members (cloth, smoke, liquid, sand…) whose steps are
+  set on their own items. Setting names and scripts are unchanged.
 - Properties presets: Presets, One Tab and All Tabs menus at the top of
   the Properties panel save the settings of the tab on show, or of every
   (or chosen) tab, for the kind of thing selected (mesh, light, camera,

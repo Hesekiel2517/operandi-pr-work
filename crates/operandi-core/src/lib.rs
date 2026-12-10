@@ -181,6 +181,7 @@ pub use render::{
     post_effects, render_outputs, render_passes, render_settings,
 };
 mod tools;
+pub use tools::kit_tool;
 #[allow(unused_imports)]
 pub use tools::{
     active_task, click_start, drop_action, haul, numeric, scaffold, tool_card, tool_preset,

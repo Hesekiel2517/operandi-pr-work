@@ -1,4 +1,4 @@
-<!-- help-ids: view3d.shadingStyle, view3d.showGnzShadows, operandi.view3d.advancedAnisotropic, operandi.view3d.advancedBumpMaps, operandi.view3d.advancedDetail, operandi.view3d.advancedDisplay, operandi.view3d.advancedDither, operandi.view3d.advancedLighting, operandi.view3d.advancedNormalMaps, operandi.view3d.advancedPreset, operandi.view3d.advancedShadowFilter, operandi.view3d.advancedShadowResolution, operandi.view3d.advancedTextures ; template: panel ; since: 0.1.0 -->
+<!-- help-ids: view3d.shadingStyle, view3d.showGnzShadows, operandi.view3d.advancedAmbientOcclusion, operandi.view3d.advancedAnisotropic, operandi.view3d.advancedAoBlurRadius, operandi.view3d.advancedAoIntensity, operandi.view3d.advancedAoRadius, operandi.view3d.advancedAreaLightSamples, operandi.view3d.advancedBumpMaps, operandi.view3d.advancedCurvatureDisplay, operandi.view3d.advancedCurvatureIntensity, operandi.view3d.advancedCurvatureMode, operandi.view3d.advancedDetail, operandi.view3d.advancedDisplay, operandi.view3d.advancedDither, operandi.view3d.advancedEnvironmentReflections, operandi.view3d.advancedLighting, operandi.view3d.advancedNormalMaps, operandi.view3d.advancedPreset, operandi.view3d.advancedProgressiveAa, operandi.view3d.advancedScreenSpaceReflections, operandi.view3d.advancedShadowCascades, operandi.view3d.advancedShadowFilter, operandi.view3d.advancedShadowResolution, operandi.view3d.advancedTextures ; template: panel ; since: 0.1.0 -->
 # Advanced viewport shading
 
 Advanced shading shows materials and lighting as you work in a 3D view.
@@ -15,13 +15,84 @@ meshes the same shading. Each viewport keeps its choices in its layout.
 | **Materials** | **Simple** shows base colour with flat shading. **Basic** adds diffuse and specular lighting, environment lighting and shadows. **Full** evaluates the viewport's material layers. The view header has buttons for these same three choices when there is room. |
 | **Use Textures** | Switches material textures on or off in Advanced shading. |
 | **Use Normal Maps**, **Use Bump Maps** | Control each kind of surface detail independently in Basic and Full. |
-| **Lighting Source** | **Default Viewport** combines the built-in light, a scene light and the environment. **Scene** uses a scene light. **Environment** uses the environment. **Scene + Environment** combines those two sources. **Default + Environment** combines the built-in light with the environment. The scene contribution uses the first eligible light. |
-| **Show Shadows** | Draws shadows from the direct light in Basic and Full. |
+| **Lighting Source** | **Default Viewport** combines the built-in light, the scene lights and the environment. **Scene** uses the scene lights. **Environment** uses the environment. **Scene + Environment** combines those two sources. **Default + Environment** combines the built-in light with the environment. |
+| **Area Light Samples** | Controls how many points the viewport samples across each area or cylinder light. Higher values give smoother highlights and take longer to draw. Material roughness changes the shape of the highlight. |
+| **Roughness-Aware Reflections** | In Basic and Full, rough materials show softer environment reflections and smooth materials show sharper reflections. Off by default. When graphics memory runs low, the viewport returns to its standard reflection blur. |
+| **Screen-Space Reflections** | **Off** by default. **Fast** adds sharp reflections of opaque scene surfaces in Basic and Full. **Blurry** softens them according to the reflecting material’s roughness. |
+| **Show Shadows** | Draws shadows from direct lights in Basic and Full. Set a light’s **Shadow Type** to **None** to keep its light without its shadow. |
+| **Shadow Cascades** | Splits directional shadow maps by distance so surfaces near the camera get more detail. **Off** uses one map for each directional light. **x2**, **x3** and **x4** use more graphics memory. |
 | **Shadow Resolution**, **Filter Shadows** | Low, Mid and High use shadow maps up to 1024, 2048 and 4096 pixels square. Higher resolutions use more graphics memory. Filtering smooths the edges. |
+| **Ambient Occlusion** | **Off** by default. Choose **Hybrid** to darken contacts and creases on opaque meshes in Advanced shading. |
+| **AO Radius**, **AO Intensity**, **AO Blur Radius** | Set how far surfaces affect each other, how dark the effect is, and how much the edges soften. |
 | **Dither** | **Ordered** reduces banding across smooth surfaces. |
 | **Anisotropic Filtering** | **GPU Max** keeps textures sharper at shallow viewing angles, where supported by the GPU. |
+| **Progressive AA Frames** | Refines mesh edges while the view holds still. Set it to **1** to turn it off. Moving the camera, editing the scene or resizing the view starts the refinement over. When graphics memory is tight, the view can skip refinement. |
 | **Display Override** | **Without Wireframe** hides mesh wires. **Without Wireframe and Widgets** also hides grids and scene overlays. The view header remains available for changing settings. |
+| **Curvature Display** | **Off** is the default. **Viewport** shows curvature on Advanced shaded surfaces. Screen-space modes apply to opaque surfaces. **Material** limits the effect to surfaces with an enabled Occlusion layer set to **Curvature** in the Shader Tree. |
+| **Curvature Mode** | **Fast** uses derivatives of the mesh normals. **Screen-Space Geometric** emphasizes polygon edges and creases. **Screen-Space Normals** emphasizes smooth changes in the visible shape by estimating its normals over a wider area. |
+| **Curvature Intensity** | Convex areas brighten and concave areas darken. Set this to 0% for no effect. |
+
+Under graphics memory pressure, the viewport can temporarily skip screen-space
+curvature to keep meshes visible.
 
 Choose **Quality** from **Presets** for Full materials, filtered High shadows
-and both kinds of surface detail. Choose **Simplified Modelling** for Basic
-materials with shadows, normal maps and bump maps switched off.
+with **x2** cascades and both kinds of surface detail. Choose **Simplified Modelling**
+for Basic materials with shadows, normal maps and bump maps switched off and
+**Screen-Space Normals** curvature and 16 progressive AA frames enabled.
+
+**Topology (AVP)** and **Topology Intersection (AVP)** both give active meshes
+the Advanced style with **Ghost** transparency and **Overlay** on.
+**Flat Shaded** is off. Both presets currently apply the same settings.
+
+## Light and shadow controls
+
+In **Basic** and **Full**, scene lights contribute according to their
+**Render**, light strength, **Color**, **Affect Diffuse** and **Affect Specular**
+properties. Local lights use **Falloff Type**. Spot lights
+also use **Cone Angle** and **Soft Edge** to shape the beam.
+
+When graphics memory runs low, the viewport uses smaller shadow maps or
+skips some shadows. Direct lighting stays active.
+
+### Compare lighting and shadows
+
+Each pair uses the same scene and camera. The shadow pair uses **Low** resolution.
+
+| Scene | Before | Current |
+| --- | --- | --- |
+| Red and blue point lights | ![One light illuminates the spheres and floor](../images/advanced-two-lights-before.png) | ![Both lights colour the spheres and overlap on the floor](../images/advanced-two-lights-after.png) |
+| Area light over smooth and rough metal | ![Round highlights on both spheres](../images/advanced-area-light-before.png) | ![A smaller, shaped highlight on the smooth sphere and a broad highlight on the rough sphere](../images/advanced-area-light-after.png) |
+| Directional light over two boxes | ![One map leaves soft, uneven edges on the near shadow](../images/advanced-near-far-shadows-before.png) | ![Three cascades keep the near shadow sharper and still show the far shadow](../images/advanced-near-far-shadows-after.png) |
+
+### Compare environment reflections
+
+These captures use the same camera, lighting and materials. The left sphere
+has low roughness and the right sphere has high roughness.
+
+| Standard reflections | Roughness-Aware Reflections |
+| --- | --- |
+| ![Both spheres reflect the same soft-edged light pattern](../images/rough-reflections-before.png) | ![Sharp reflections on the left sphere and a soft glow on the right](../images/rough-reflections-after.png) |
+
+## Ambient occlusion
+
+Hybrid uses surfaces visible in this viewport. The effect can change when you
+orbit or when an object moves out of view. It affects only the viewport
+picture. Material occlusion layers and final renders have their own settings.
+When graphics memory is tight, the viewport can skip the effect to leave room
+for meshes.
+
+
+## Screen-space reflections
+
+In an Advanced view, choose **Fast** or **Blurry** and look at a reflective
+surface near another object. Orbit the view to see how the reflection changes.
+The viewport can reflect the parts of opaque objects it can see. Where the ray
+has no visible surface to reflect, the usual environment reflection takes over.
+When graphics memory is tight, the viewport can skip screen-space reflections
+to leave room for meshes.
+
+These captures use the same camera, lighting, and rough metal floor.
+
+| Off | Fast | Blurry |
+| --- | --- | --- |
+| ![Floor with environment reflections](../images/screen-reflections-off.png) | ![Floor with sharp reflections of the red and blue spheres](../images/screen-reflections-fast.png) | ![Floor with softer reflections of the red and blue spheres](../images/screen-reflections-blurry.png) |
