@@ -22,6 +22,7 @@ const DITHER: &str = "advanced_dither";
 const FILTER: &str = "advanced_shadow_filter";
 const LIGHTING: &str = "advanced_lighting";
 const NORMAL: &str = "advanced_normal";
+const REFLECTIONS: &str = "advanced_rough_reflections";
 const RESOLUTION: &str = "advanced_shadow_resolution";
 const TEXTURES: &str = "advanced_textures";
 
@@ -43,6 +44,10 @@ pub(super) const COMMANDS: &[(&str, &str)] = &[
     ("operandi.view3d.advancedCurvatureMode", CURVATURE_MODE),
     ("operandi.view3d.advancedDetail", DETAIL),
     ("operandi.view3d.advancedDisplay", DISPLAY),
+    (
+        "operandi.view3d.advancedEnvironmentReflections",
+        REFLECTIONS,
+    ),
     ("operandi.view3d.advancedDither", DITHER),
     ("operandi.view3d.advancedLighting", LIGHTING),
     ("operandi.view3d.advancedNormalMaps", NORMAL),
@@ -88,6 +93,7 @@ pub(super) fn apply(drawing: &mut view_display::Drawing, values: &Values, k: &st
             opt.lighting = Some(source);
             drawing.scene_lighting = source.scene();
         }
+        REFLECTIONS => opt.rough_reflections = values.bool(k),
         NORMAL => opt.normal_maps = values.bool(k),
         RESOLUTION => opt.shadow_resolution = ShadowResolution::CHOICES[choice].0,
         TEXTURES => opt.textures = values.bool(k),
@@ -134,6 +140,7 @@ pub(super) fn values(v: &mut Values, drawing: &view_display::Drawing) {
         (BUMP, o.bump_maps),
         (FILTER, o.shadow_filter),
         (NORMAL, o.normal_maps),
+        (REFLECTIONS, o.rough_reflections),
         (TEXTURES, o.textures),
     ] {
         v.set(key, Value::Bool(value));
@@ -184,6 +191,17 @@ pub(super) fn extend_tabs(tabs: &mut [panel::Tab], show: bool) {
             Lighting::DefaultEnvironment.index(),
             "Which lights contribute to Advanced shading",
         ),
+        Row::check(
+            REFLECTIONS,
+            "Roughness-Aware Reflections",
+            o.rough_reflections,
+        )
+        .tip("Blur environment reflections according to material roughness")
+        .when(When::ChoiceIn(
+            DETAIL,
+            vec![Detail::Basic.index(), Detail::Full.index()],
+        ))
+        .not_channel(),
         Row::check(TEXTURES, "Use Textures", o.textures)
             .tip("Show material textures in this view")
             .not_channel(),

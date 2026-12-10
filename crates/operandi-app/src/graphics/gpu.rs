@@ -1257,6 +1257,7 @@ pub struct ViewportGpu {
     /// Group 2 of the resident shader: the shadow map and the materials.
     /// The environment picture's blurred copy (HDRI stage 3).
     env_light: EnvLightGpu,
+    reflections_allowed: bool,
     /// What lies behind see-through surfaces, copied before they draw
     /// (refraction, VM-Q06).
     behind: BehindGpu,
@@ -1512,6 +1513,7 @@ impl ViewportGpu {
             materials,
             matcaps,
             env_light,
+            reflections_allowed: true,
             behind,
             scene_group,
             patch_scene_layout,
@@ -2782,6 +2784,56 @@ impl ViewportGpu {
         self.reused += 1;
         Some(id)
     }
+    pub(crate) fn reflection_bytes(&self) -> u64 {
+        self.env_light
+            .prefiltered
+            .as_ref()
+            .map_or(0, |_| crate::environment_gpu::reflection_bytes())
+    }
+
+    /// Returns whether the current driver sample still includes released bytes.
+    pub(crate) fn allow_reflections(&mut self, allowed: bool) -> bool {
+        if self.reflections_allowed == allowed {
+            return false;
+        }
+        self.reflections_allowed = allowed;
+        self.changes = self.changes.wrapping_add(1);
+        if !allowed && self.env_light.prefiltered.take().is_some() {
+            self.env_light.use_prefiltered = false;
+            self.rebuild_scene_group();
+            return true;
+        }
+        false
+    }
+
+    fn sync_environment(&mut self, world: &WorldDraw) -> bool {
+        // A view without IBL never samples the texture. Keep it available
+        // for the other views rather than convolving the same sky again.
+        let Some(picture) = &world.env_picture else {
+            return false;
+        };
+        let environment_changed = picture.key != self.env_light.key;
+        if environment_changed {
+            self.env_light = EnvLightGpu::of(&self.state.device, &self.state.queue, picture);
+        }
+        let use_prefiltered = self.reflections_allowed
+            && world.looks.iter().any(|look| {
+                look.style.shadows()
+                    && look.advanced.detail.shadows()
+                    && look.advanced.rough_reflections
+            });
+        if use_prefiltered && self.env_light.prefiltered.is_none() {
+            self.env_light.prefiltered = Some(crate::environment_gpu::prefiltered_reflections(
+                &self.state.device,
+                &self.state.queue,
+                picture,
+            ));
+        }
+        let binding_changed = self.env_light.use_prefiltered != use_prefiltered;
+        self.env_light.use_prefiltered = use_prefiltered;
+        environment_changed || binding_changed
+    }
+
     /// This frame's environment light, resident items, camera and looks.
     fn sync_view(&mut self, view: u32, world: &WorldDraw, effects: Option<ssao::Effects>) {
         let anisotropic = world
@@ -2796,14 +2848,7 @@ impl ViewportGpu {
                 }
             });
         let sampler_changed = self.materials.set_anisotropic(anisotropic);
-        let key = world.env_picture.as_ref().map_or(0, |p| p.key);
-        let environment_changed = key != self.env_light.key;
-        if environment_changed {
-            self.env_light = match &world.env_picture {
-                Some(p) => EnvLightGpu::of(&self.state.device, &self.state.queue, p),
-                None => EnvLightGpu::new(&self.state.device, &self.state.queue),
-            };
-        }
+        let environment_changed = self.sync_environment(world);
         if sampler_changed || environment_changed {
             self.rebuild_scene_group();
         }
@@ -6518,6 +6563,8 @@ struct EnvLightGpu {
     key: u64,
     _texture: wgpu::Texture,
     view: wgpu::TextureView,
+    prefiltered: Option<wgpu::TextureView>,
+    use_prefiltered: bool,
 }
 impl EnvLightGpu {
     fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Self {
@@ -6527,6 +6574,8 @@ impl EnvLightGpu {
         Self {
             key: 0,
             _texture: texture,
+            prefiltered: None,
+            use_prefiltered: false,
             view,
         }
     }
@@ -6548,6 +6597,8 @@ impl EnvLightGpu {
         Self {
             key: p.key,
             _texture: texture,
+            prefiltered: None,
+            use_prefiltered: false,
             view,
         }
     }
@@ -6587,7 +6638,11 @@ fn scene_group(
     });
     entries.push(wgpu::BindGroupEntry {
         binding: ENV_BINDING,
-        resource: wgpu::BindingResource::TextureView(&env.view),
+        resource: wgpu::BindingResource::TextureView(if env.use_prefiltered {
+            env.prefiltered.as_ref().unwrap_or(&env.view)
+        } else {
+            &env.view
+        }),
     });
     entries.push(materials.clear_entry(CLEAR_BINDING));
     entries.push(wgpu::BindGroupEntry {

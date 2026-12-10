@@ -223,13 +223,24 @@ fn env_irradiance(n: vec3<f32>) -> vec3<f32> {
     + look.env_sh8.rgb * (0.546274 * (d.x * d.x - d.y * d.y));
   return max(e, vec3<f32>(0.0)) * look.env_on.y;
 }
-// The blurred environment picture along world direction d
-// (environment_image_uv; v kept off the poles' wrapped row).
-fn env_reflected(d: vec3<f32>) -> vec3<f32> {
+// Clamp to the pole rows of the sampled mip. The material sampler
+// wraps longitude, and must never blend the north and south pole rows.
+fn env_sample(uv: vec2<f32>, level: u32) -> vec3<f32> {
+  let edge = 0.5 / f32(textureDimensions(op_env, level).y);
+  return textureSampleLevel(op_env, op_smp_l_r, vec2<f32>(uv.x, clamp(uv.y, edge, 1.0 - edge)), f32(level)).rgb;
+}
+fn env_reflected(d: vec3<f32>, roughness: f32) -> vec3<f32> {
   let i = env_dir(d);
   let u = 0.5 - atan2(i.x, i.z) / 6.283185307;
-  let v = clamp(0.5 - asin(clamp(i.y, -1.0, 1.0)) / 3.141592654, 0.01, 0.99);
-  return textureSampleLevel(op_env, op_smp_l_r, vec2<f32>(u, v), 0.0).rgb * look.env_on.y;
+  let v = 0.5 - asin(clamp(i.y, -1.0, 1.0)) / 3.141592654;
+  let levels = textureNumLevels(op_env);
+  if (levels == 1u) {
+    return textureSampleLevel(op_env, op_smp_l_r, vec2<f32>(u, clamp(v, 0.01, 0.99)), 0.0).rgb * look.env_on.y;
+  }
+  let lod = clamp(roughness, 0.0, 1.0) * f32(levels - 1u);
+  let low = u32(lod);
+  let uv = vec2<f32>(u, v);
+  return mix(env_sample(uv, low), env_sample(uv, min(low + 1u, levels - 1u)), fract(lod)) * look.env_on.y;
 }
 fn op_decode(c: vec3<f32>) -> vec3<f32> {
   return select(pow((c + 0.055) / 1.055, vec3<f32>(2.4)), c / 12.92, c <= vec3<f32>(0.04045));
@@ -253,7 +264,7 @@ fn advanced_shade(c: vec3<f32>, n: vec3<f32>, to_eye: vec3<f32>, head: vec3<f32>
   var reflected = ambient;
   if (look.env_on.x > 0.5) {
     ambient = env_irradiance(n);
-    reflected = env_reflected(reflect(-to_eye, n));
+    reflected = env_reflected(reflect(-to_eye, n), s.roughness);
   }
   let has_key = length(key) > 0.5;
   let primary = select(head, key, has_key);

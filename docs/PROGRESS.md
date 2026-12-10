@@ -5493,6 +5493,8 @@ lighting sources, shadow resolution and filtering, dithering, anisotropic
 filtering, display overrides and two presets. The guide covers the workflow.
 Provisional material, lighting and overlay choices are recorded under
 `advanced-viewport-2026-12-08` in SPECIFICATION_QUESTIONS.md.
+- **Roughness-Aware Reflections** adds optional prefiltered environment lighting in Basic and Full. The viewport drops the extra reflection texture under memory pressure and returns to the standard blur.
+
 ## 2026-12-09 — Label Offset arrows drag again (branch label-offset-arrows)
 
 - #948: in an item's Display tab, a drag on the Label Offset X / Y arrows now moves the label by the whole drag (one undo step), as other number fields do (UIC-53). Before, each frame restarted from the stored offset, so a drag ended where it began. No guide change: the arrows already work as the guide describes.

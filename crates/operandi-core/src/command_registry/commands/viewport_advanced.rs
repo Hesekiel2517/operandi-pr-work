@@ -3,6 +3,16 @@ use super::*;
 
 pub(super) const COMMANDS: &[Entry] = &[
     script(
+        "operandi.view3d.advancedAmbientOcclusion",
+        ViewportOptions,
+        "Set ambient occlusion in the active Advanced view to Off or Hybrid.",
+    )
+    .args(&[arg("value", TEXT, N)])
+    .query()
+    .operandi()
+    .ui()
+    .example("operandi.view3d.advancedAmbientOcclusion ?"),
+    script(
         "operandi.view3d.advancedAnisotropic",
         ViewportOptions,
         "Set Advanced texture filtering to Off or GPU Max.",
@@ -13,6 +23,36 @@ pub(super) const COMMANDS: &[Entry] = &[
     .ui()
     .example("operandi.view3d.advancedAnisotropic ?"),
     script(
+        "operandi.view3d.advancedAoBlurRadius",
+        ViewportOptions,
+        "Set the Advanced viewport ambient occlusion blur radius in pixels.",
+    )
+    .args(&[arg("value", FLOAT, N)])
+    .query()
+    .operandi()
+    .ui()
+    .example("operandi.view3d.advancedAoBlurRadius ?"),
+    script(
+        "operandi.view3d.advancedAoIntensity",
+        ViewportOptions,
+        "Set the Advanced viewport ambient occlusion strength from 0 to 100.",
+    )
+    .args(&[arg("value", FLOAT, N)])
+    .query()
+    .operandi()
+    .ui()
+    .example("operandi.view3d.advancedAoIntensity ?"),
+    script(
+        "operandi.view3d.advancedAoRadius",
+        ViewportOptions,
+        "Set the Advanced viewport ambient occlusion radius in metres.",
+    )
+    .args(&[arg("value", FLOAT, N)])
+    .query()
+    .operandi()
+    .ui()
+    .example("operandi.view3d.advancedAoRadius ?"),
+    script(
         "operandi.view3d.advancedBumpMaps",
         ViewportOptions,
         "Show bump maps in the active Advanced view.",
@@ -22,6 +62,36 @@ pub(super) const COMMANDS: &[Entry] = &[
     .operandi()
     .ui()
     .example("operandi.view3d.advancedBumpMaps ?"),
+    script(
+        "operandi.view3d.advancedCurvatureDisplay",
+        ViewportOptions,
+        "Set curvature shading to Off, Material or Viewport.",
+    )
+    .args(&[arg("value", TEXT, N)])
+    .query()
+    .operandi()
+    .ui()
+    .example("operandi.view3d.advancedCurvatureDisplay ?"),
+    script(
+        "operandi.view3d.advancedCurvatureIntensity",
+        ViewportOptions,
+        "Set the Advanced viewport curvature strength from 0 to 100.",
+    )
+    .args(&[arg("value", FLOAT, N)])
+    .query()
+    .operandi()
+    .ui()
+    .example("operandi.view3d.advancedCurvatureIntensity ?"),
+    script(
+        "operandi.view3d.advancedCurvatureMode",
+        ViewportOptions,
+        "Set curvature to Fast, Screen-Space Geometric or Screen-Space Normals.",
+    )
+    .args(&[arg("value", TEXT, N)])
+    .query()
+    .operandi()
+    .ui()
+    .example("operandi.view3d.advancedCurvatureMode ?"),
     script(
         "operandi.view3d.advancedDetail",
         ViewportOptions,
@@ -52,6 +122,16 @@ pub(super) const COMMANDS: &[Entry] = &[
     .operandi()
     .ui()
     .example("operandi.view3d.advancedDither ?"),
+    script(
+        "operandi.view3d.advancedEnvironmentReflections",
+        ViewportOptions,
+        "Blur environment reflections by material roughness in the active Advanced view.",
+    )
+    .args(&[arg("state", BOOL, N)])
+    .query()
+    .operandi()
+    .ui()
+    .example("operandi.view3d.advancedEnvironmentReflections ?"),
     script(
         "operandi.view3d.advancedLighting",
         ViewportOptions,
