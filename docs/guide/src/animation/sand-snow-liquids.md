@@ -32,8 +32,6 @@ The simulated points carry the same maps as [particles](particles.md), so a **Re
 
 Material moves inside a box called the **domain**. The box's sides are walls, so a liquid sloshes against them like the sides of a tank. With **Automatic** on, the box is the mesh's bounds grown by **Margin** on every side (1 m by default), and it reaches down to the highest Collider or Kinematic body under the material, so the material falls onto the ground rather than stopping on the box's floor. A flat ground plane made a Collider works. Turn Automatic off to type the box's corners. A bigger box costs memory and time even where it is empty, so keep it close to where the material goes.
 
-For Liquid, **Open Top** lets liquid that leaves through the box's top disappear instead of hitting a lid.
-
 ## The Material Body tab
 
 **Material**
@@ -44,8 +42,6 @@ For Liquid, **Open Top** lets liquid that leaves through the box's top disappear
 - **Resolution**: the distance between grains, or the voxel size for Liquid. Smaller is finer and much slower: half the distance makes eight times the points.
 - **Start Velocity**: how fast the material moves at the start, in m/s.
 - **Gravity Scale**.
-
-**Domain**: Automatic, Margin, or Min and Max.
 
 **Material Values**. Rows the type doesn't use are greyed, and hovering tells you why. Until you change a value, the row shows the type's own.
 - **Density** (all but Liquid): mass per cubic metre, in kg/m³.
@@ -58,6 +54,8 @@ For Liquid, **Open Top** lets liquid that leaves through the box's top disappear
 - **Bulk Modulus** (slurry): how hard it resists being squeezed, in Pa. Higher keeps its volume better and simulates more slowly.
 - **Viscosity** (slurry): how thick it is, in Pa·s.
 
+**Domain** shows Automatic and Margin, or Min and Max.
+
 **Behaviour**. Rows that don't apply to the type are greyed, and hovering tells you why.
 - **Collide**: rigid bodies push the material aside. They aren't pushed back yet.
 - **Friction**: against walls and bodies.
@@ -66,6 +64,7 @@ For Liquid, **Open Top** lets liquid that leaves through the box's top disappear
 - **Surface Tension** (Liquid), in N/m: pulls drops round and holds thin streams together. Water is 0.073; 0 is none. It matters at small scales (drops, trickles) and makes steps smaller, so it costs time.
 - **Narrow Band** (Liquid): keeps particles only this many voxels under the surface and the deeper liquid on the grid. Good for big bodies of water (a pool, a sea), where it saves most of the particles; 0 is off, otherwise 2 to 16.
 - **Sticky Walls** (Liquid): the liquid clings to bodies instead of sliding along them.
+- **Open Top** (Liquid) lets liquid leave through the top of its domain.
 
 The liquid's surface sits between its particles at sub-voxel precision, and the solver treats sloped and curved bodies by how much of each voxel face is open, so liquid slides down a slope instead of catching on stair steps.
 

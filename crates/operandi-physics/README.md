@@ -71,20 +71,17 @@ Not there yet: a sparse or adaptive grid, the graphics card, multigrid,
 upres or turbulence detail, smoke pushing bodies or particles, a moving
 domain, and writing VDB (core's job).
 
-Stage 10, FLIP liquid (`src/flip_world.rs`, `flip_grid.rs`,
-`flip_seed.rs`, `flip_apic.rs`): incompressible liquid on particles and
-the smoke's MAC grid, stepped after the smoke, after Zhu and Bridson 2005 and Bridson's
-"Fluid Simulation for Computer Graphics". Per step: emit, mark voxels
-inside bodies solid (with their velocity), particles to grid (trilinear
-on the faces), liquid voxels are those holding a particle, gravity and
-the setup's forces, the smoke's MIC(0) pressure solve over the liquid
-voxels only with zero pressure in the air (the free surface), velocity
-extended into the air layer by layer, grid to particles (FLIP change
-blended with PIC), midpoint (RK2) advection, particles pushed out of
-bodies (no-slip optional), held by closed walls and dropped at open
-ones. Seeding and emitting hash the seed with where they are, so nothing
-random is carried. The `.opsim` file keeps every frame's particles in a
-`FLIP` chunk. Per frame on the dam-break probe (single run on a busy
+Stage 10 uses a MAC grid for incompressible liquid (`src/flip_world.rs`,
+`flip_grid.rs`, `flip_seed.rs`, `flip_apic.rs`). The solver transfers
+particle velocity to the grid, applies gravity and other forces, and
+projects the velocity to preserve volume. The projection uses a ghost-fluid
+free surface, cut-cell wall fractions and volume correction
+(`flip_pressure.rs`, `flip_level.rs`). The resulting grid velocity advances
+the particles. Optional surface tension, reseeding and thin-sheet support
+shape the free surface. A narrow band can store only the surface particles
+and carry the deeper liquid on the grid. The `.opsim` file keeps the particle
+state in the `FLIP` chunk, with deep cells added in format 4.
+Per frame on the dam-break probe (single run on a busy
 machine, `flip_tests::flip_speed_probe`): 24 voxels a metre (2.6k
 particles) 3-6 ms, 48 (21k) about 65 ms, 96 (166k) about 1.4 s.
 `FlipDesc::transfer` picks how velocity moves between particles and grid:
@@ -103,11 +100,9 @@ anchored again where the particle is; the layers start spread over that
 limit, so a shader can blend them with `rest_weight` and never shows a
 layer jumping. Moving and turning are not distortion. They ride in
 `FlipFrame::rest` and `rest_distortion` (format 3 of the `FLIP` chunk).
-Not there yet: surfacing (a mesh or SDF from the particles; core's job
-or a later stage), ghost-fluid free surface and fractional (cut-cell)
-solid boundaries, density correction or reseeding, spray, foam and
-bubbles, viscosity, surface tension, liquid pushing bodies (two-way),
-a narrow band or sparse grid, the graphics card, and multigrid.
+Operandi core can mesh the liquid points as a Particle Surface. The liquid
+solver still lacks spray, foam, bubbles, viscosity, two-way body coupling,
+sparse grids, graphics-card stepping and multigrid.
 
 ## Calls
 
