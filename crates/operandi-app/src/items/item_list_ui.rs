@@ -264,10 +264,21 @@ impl crate::Operandi {
         };
         let usage = usage.trim_start_matches("Help: ").to_owned();
         match (first.as_str(), args.len()) {
-            ("item.create", 2) => match AddItemKind::from_key(&args[1].to_ascii_lowercase()) {
-                Some(kind) => self.add_item(kind),
-                None => self.status = usage,
-            },
+            ("item.create", 2) => {
+                // `item.create <type>` or, as scripts write it, `type:<type>`
+                let given = args[1].strip_prefix("type:").unwrap_or(&args[1]);
+                match AddItemKind::from_key(&given.to_ascii_lowercase()) {
+                    Some(kind) => self.add_item(kind),
+                    // a turned-on kit's item kind (`[[item]]`)
+                    None if operandi_core::kits::kit_items::kind(given).is_some() => {
+                        self.run(Command::AddKitItem(given.to_owned()));
+                    }
+                    None => {
+                        self.last_failure = Some(usage.clone());
+                        self.status = usage;
+                    }
+                }
+            }
             ("item.pattern", 2 | 3) => {
                 match PatternAction::from_key(&args[1].to_ascii_lowercase()) {
                     Some(action) => {
