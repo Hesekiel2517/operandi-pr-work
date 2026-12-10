@@ -3,6 +3,8 @@
 //! `crate::<module>` paths still work.
 
 pub mod eval_build;
+pub mod eval_driver_nodes;
+pub mod eval_drivers;
 pub mod eval_graph;
 pub mod eval_state;
 pub mod evaluate;

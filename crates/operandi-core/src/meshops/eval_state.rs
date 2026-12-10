@@ -18,11 +18,22 @@ use std::sync::{Arc, Mutex};
 /// A graph with the structure fingerprint it was built for.
 type Cached = Option<(u64, Arc<SceneGraph>)>;
 
-#[derive(Clone, Default)]
+#[derive(Default)]
 pub struct EvalState {
     cache: Arc<Mutex<Cached>>,
     /// Evaluated rig worlds, per item with what they read (rig_eval.rs).
     rig: Arc<Mutex<crate::rig_eval::RigCache>>,
+    drivers: super::eval_drivers::Evaluator,
+}
+
+impl Clone for EvalState {
+    fn clone(&self) -> Self {
+        Self {
+            cache: Arc::clone(&self.cache),
+            rig: Arc::clone(&self.rig),
+            drivers: super::eval_drivers::Evaluator::default(),
+        }
+    }
 }
 
 impl PartialEq for EvalState {
@@ -39,6 +50,11 @@ impl std::fmt::Debug for EvalState {
 }
 
 impl EvalState {
+    /// Sample a resolved driver schedule using this editor's memo.
+    pub fn drivers(&mut self) -> &mut super::eval_drivers::Evaluator {
+        &mut self.drivers
+    }
+
     /// `scene`'s graph: the cached one while its structure is unchanged,
     /// else built afresh.
     pub fn graph(&self, scene: &Scene) -> Arc<SceneGraph> {
@@ -112,6 +128,7 @@ pub fn answer(
                 crate::eval_graph::NodeKey::Time => ("time", None),
                 crate::eval_graph::NodeKey::Channel(_, n) => ("channel", Some(n.as_str())),
                 crate::eval_graph::NodeKey::Field(_, n) => ("field", Some(n.as_str())),
+                crate::eval_graph::NodeKey::DriverBatch(_, _) => ("driverBatch", None),
                 crate::eval_graph::NodeKey::Transform(_) => ("transform", None),
                 crate::eval_graph::NodeKey::ShownMesh(_) => ("shownMesh", None),
             };

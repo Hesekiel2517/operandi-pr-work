@@ -318,6 +318,8 @@ mod env_texture_locator;
 mod environments;
 #[path = "eval_build.rs"]
 mod eval_build;
+#[path = "eval_drivers.rs"]
+mod eval_drivers;
 #[path = "eval_graph.rs"]
 mod eval_graph;
 #[path = "eval_probe.rs"]
