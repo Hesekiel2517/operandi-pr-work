@@ -74,6 +74,7 @@ pub struct Look {
     pub material_transparency: bool,
     pub(crate) advanced: advanced_view::Options,
     pub(crate) ssao_receiver: bool,
+    pub(crate) curvature_receiver: bool,
     pub(crate) extra_headlight: bool,
 }
 /// Fade Wireframe on Small Polygons: an edge drawn shorter than
@@ -179,6 +180,7 @@ impl Look {
             material_transparency: false,
             advanced: Default::default(),
             ssao_receiver: false,
+            curvature_receiver: false,
             extra_headlight: false,
         }
     }
@@ -243,10 +245,10 @@ impl Look {
     /// the inactive wire's two rows, Advanced's ambient (w: the matcap
     /// layer), then the three transparency rows.
     /// Then the environment light's 13 rows (`EnvLook`), then the wire fade
-    /// (on, gone, full, -), then the glass row (`glass_on`, -, -, -), then
+    /// (on, gone, full, -), then the glass row, then
     /// the plain vertex-map colour slim fill corners take
-    /// (fill_slim.rs `plain_map`).
-    const SIZE: u64 = (2 + 2 + 2 + 1 + 3 + 13 + 1 + 1 + 1 + 2) * 16;
+    /// (fill_slim.rs `plain_map`), the curvature row and two Advanced rows.
+    const SIZE: u64 = (2 + 2 + 2 + 1 + 3 + 13 + 1 + 1 + 1 + 1 + 2) * 16;
     /// mode (style, smoothing, opacity, overlay), the colored wire, the
     /// live display-style colours and tuning (display_shading.rs), then
     /// `plain` (the Wireframe colour baked into edge vertices; w = 1 to
@@ -305,6 +307,20 @@ impl Look {
             if self.distortion { 1. } else { 0. },
         ])
         .chain(rgba(crate::graphics::fill_slim::plain_map()))
+        .chain([
+            self.advanced.fast_curvature(),
+            if self.curvature_receiver {
+                if self.advanced.curvature_display == advanced_view::CurvatureDisplay::Material {
+                    -1.
+                } else {
+                    1.
+                }
+            } else {
+                0.
+            },
+            0.,
+            0.,
+        ])
         .chain(self.advanced_uniform())
         .flat_map(|f| f.to_le_bytes())
         .collect()
@@ -1186,7 +1202,7 @@ impl WholeLooks {
 }
 pub struct ViewportGpu {
     ssao: Option<ssao::Pipelines>,
-    ssao_headroom: u64,
+    screen_effect_headroom: u64,
     pub(crate) state: egui_wgpu::RenderState,
     /// The outline pass may bind the depth buffer read-only. Not on
     /// DirectX 12: there that pass's command list fails to close
@@ -1492,7 +1508,7 @@ impl ViewportGpu {
             shadow,
             shadow_cache: Default::default(),
             ssao: None,
-            ssao_headroom: u64::MAX,
+            screen_effect_headroom: u64::MAX,
             materials,
             matcaps,
             env_light,
@@ -2507,7 +2523,7 @@ impl ViewportGpu {
         if let Some(old) = self.targets.remove(&view) {
             self.state.renderer.write().free_texture(&old.id);
         }
-        self.release_unused_ssao();
+        self.release_unused_screen_effects();
         self.cameras.remove(&view);
         self.looks.remove(&view);
         self.storm.forget(view);
@@ -2540,7 +2556,7 @@ impl ViewportGpu {
         storm: Option<&crate::storm_gpu::StormDraw>,
     ) -> TextureId {
         let size = size.map(|x| x.clamp(1, 8192));
-        let occlusion = self.prepare_ssao(view, size, world.filter(|_| storm.is_none()));
+        let effects = self.prepare_screen_effects(view, size, world.filter(|_| storm.is_none()));
         // GitHub #510: nothing this view draws has changed since its last
         // picture (the pointer moved over another panel, say): show that
         // picture again and send the card nothing.
@@ -2558,7 +2574,7 @@ impl ViewportGpu {
             return held;
         }
         if let Some(world) = world {
-            self.sync_view(view, world, occlusion.is_some());
+            self.sync_view(view, world, effects);
         }
         let (overlay_fill_buffer, overlay_edge_buffer, xray_edge_buffer) =
             self.overlay_buffers(world);
@@ -2629,7 +2645,7 @@ impl ViewportGpu {
             (&tb, triangles),
             &overlay_fill_buffer,
             refract,
-            occlusion,
+            effects,
         );
         // Item kinds' blended parts (VDB Volumes), after every surface and
         // before the wire: no depth attachment, the scene's depth is read
@@ -2767,7 +2783,7 @@ impl ViewportGpu {
         Some(id)
     }
     /// This frame's environment light, resident items, camera and looks.
-    fn sync_view(&mut self, view: u32, world: &WorldDraw, ssao: bool) {
+    fn sync_view(&mut self, view: u32, world: &WorldDraw, effects: Option<ssao::Effects>) {
         let anisotropic = world
             .looks
             .iter()
@@ -2840,7 +2856,10 @@ impl ViewportGpu {
             self.looks.insert(view, [make(), make()]);
         }
         for (k, mut look) in world.looks.into_iter().enumerate() {
-            look.ssao_receiver = ssao && look.style.shadows();
+            look.ssao_receiver =
+                effects.is_some_and(|effects| effects.occlusion.is_some()) && look.style.shadows();
+            look.curvature_receiver = effects.is_some_and(|effects| effects.curvature.is_some())
+                && look.style == crate::view_display::Style::Advanced;
             self.state
                 .queue
                 .write_buffer(&self.looks[&view][k].0, 0, &look.bytes());
@@ -3086,10 +3105,10 @@ impl ViewportGpu {
         triangles: (&VertexChunks, &[Vertex]),
         overlay_fill: &Option<VertexChunks>,
         refract: bool,
-        occlusion: Option<advanced_view::Occlusion>,
+        effects: Option<ssao::Effects>,
     ) {
-        let ao = occlusion.zip(target.ssao.as_ref()).zip(self.ssao.as_ref());
-        let scratch = ao.map(|((_, scratch), _)| TargetViews {
+        let screen = effects.zip(target.ssao.as_ref()).zip(self.ssao.as_ref());
+        let scratch = screen.map(|((_, scratch), _)| TargetViews {
             cv: scratch.color.clone(),
             dv: views.dv.clone(),
             mv: views.mv.as_ref().map(|_| scratch.color.clone()),
@@ -3097,13 +3116,13 @@ impl ViewportGpu {
         let mut pass = Self::surface_pass(
             encoder,
             scratch.as_ref().unwrap_or(views),
-            refract && ao.is_none(),
+            refract && screen.is_none(),
             true,
         );
         let grid_after = self.draw_under(&mut pass, under, triangles.0, triangles.1, world);
         let Some(world) = world else { return };
         self.draw_solids(&mut pass, world, view);
-        if let Some(((settings, scratch), pipelines)) = ao {
+        if let Some(((settings, scratch), pipelines)) = screen {
             drop(pass);
             pipelines.apply(
                 &self.state,
@@ -5394,9 +5413,13 @@ fn op_points(in: FillOut, flat: vec3<f32>, dlx: vec3<f32>, dly: vec3<f32>, dux: 
   );
 }
 @fragment fn fs_fill(in: FillOut) -> @location(0) vec4<f32> {
-  // In the optional opaque scratch picture, zero alpha marks a surface
-  // that receives viewport AO. The composite restores opaque alpha.
-  return vec4<f32>(fill_rgb(in, true), 1.0 - look.advanced_effects.w);
+  // Opaque scratch alpha carries effect eligibility until the composite.
+  let curvature = look.curvature.y > 0.0 ||
+      (look.curvature.y < 0.0 && (op_instances[in.program].w & {material_curvature}u) != 0u);
+  let ao = look.advanced_effects.w > 0.5;
+  let marker = select(1.0, 0.0, ao);
+  let alpha = select(marker, select(1.0, 2.0, ao) / 255.0, curvature);
+  return vec4<f32>(fill_rgb(in, true), alpha);
 }
 @fragment fn fs_overlay(in: FillOut) -> @location(0) vec4<f32> {
   return vec4<f32>(fill_rgb(in, true), 1.0);
@@ -5439,7 +5462,7 @@ fn fill_rgb(in: FillOut, solid: bool) -> vec3<f32> {
   var base = in.color.rgb;
   let style = i32(look.mode.x + 0.5);
   var curvature = 0.0;
-  let strength = look.advanced_effects.w;
+  let strength = look.curvature.x;
   if (look.mode.x == 9.0 && strength != 0.0) {
     curvature = fast_curvature(in, dwx, dwy, n) * abs(strength);
   }

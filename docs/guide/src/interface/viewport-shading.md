@@ -23,8 +23,8 @@ meshes the same shading. Each viewport keeps its choices in its layout.
 | **Dither** | **Ordered** reduces banding across smooth surfaces. |
 | **Anisotropic Filtering** | **GPU Max** keeps textures sharper at shallow viewing angles, where supported by the GPU. |
 | **Display Override** | **Without Wireframe** hides mesh wires. **Without Wireframe and Widgets** also hides grids and scene overlays. The view header remains available for changing settings. |
-| **Curvature Display** | **Off** is the default. **Viewport** shows curvature on Advanced shaded surfaces. **Material** limits the effect to surfaces with an enabled Occlusion layer set to **Curvature** in the Shader Tree. |
-| **Curvature Mode** | **Fast** uses derivatives of the mesh normals. **Screen-Space Geometric** emphasizes polygon edges and creases. **Screen-Space Normals** emphasizes smooth changes in shape. |
+| **Curvature Display** | **Off** is the default. **Viewport** shows curvature on Advanced shaded surfaces. Screen-space modes apply to opaque surfaces. **Material** limits the effect to surfaces with an enabled Occlusion layer set to **Curvature** in the Shader Tree. |
+| **Curvature Mode** | **Fast** uses derivatives of the mesh normals. **Screen-Space Geometric** emphasizes polygon edges and creases. **Screen-Space Normals** emphasizes smooth changes in the visible shape by estimating its normals over a wider area. |
 | **Curvature Intensity** | Convex areas brighten and concave areas darken. Set this to 0% for no effect. |
 
 Under graphics memory pressure, the viewport can temporarily skip screen-space

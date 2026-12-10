@@ -3,6 +3,7 @@
 struct Params {
     projection: vec4<f32>,
     tuning: vec4<f32>, // orthographic depth offset, radius, intensity, blur radius
+    curvature: vec4<f32>, // curvature strength, smooth normals mode, unused, unused
 };
 @group(0) @binding(0) var<uniform> params: Params;
 @group(0) @binding(1) var depth: {depth_type};
@@ -64,18 +65,14 @@ const CONTACT_GAIN: f32 = 4.0;
 const BLUR_DEPTH_SHARE: f32 = 0.2;
 const BLUR_NEIGHBOR_WEIGHT: f32 = 0.5;
 const GRAZING_BIAS: f32 = 0.08;
-@fragment fn gather(@builtin(position) position: vec4<f32>) -> @location(0) f32 {
-    let p = vec2<i32>(position.xy);
-    let d = nearest_depth(p);
-    if d >= 1.0 { return 0.0; }
-    let center = view_position(p, view_z(d));
+fn gather_occlusion(p: vec2<i32>, center: vec3<f32>, position: vec2<f32>) -> f32 {
     let normal = normalize(cross(tangent(p, center, vec2<i32>(1, 0)),
                                  tangent(p, center, vec2<i32>(0, 1))));
     let radius = params.tuning.y;
     let w = select(1.0, center.z, params.projection.z > 0.5);
     let extent = vec2<f32>(textureDimensions(depth));
     let pixel_radius = min(radius * params.projection.xy * extent / (2.0 * w), extent);
-    let rotation = 6.2831853 * fract(52.9829189 * fract(dot(floor(position.xy),
+    let rotation = 6.2831853 * fract(52.9829189 * fract(dot(floor(position),
         vec2<f32>(0.06711056, 0.00583715))));
     var direction = vec2<f32>(cos(rotation), sin(rotation));
     var sum = 0.0;
@@ -123,12 +120,51 @@ fn filtered(p: vec2<i32>, z: f32) -> f32 {
     return sum / total;
 }
 
+//{curvature}
+
+// A signed field in an unorm byte, with exact zero after quantization.
+const CURVATURE_ZERO: f32 = 128.0;
+const CURVATURE_STEPS: f32 = 127.0;
+
+@fragment fn gather(@builtin(position) position: vec4<f32>) -> @location(0) vec2<f32> {
+    let p = vec2<i32>(position.xy);
+    let d = nearest_depth(p);
+    var ao = 0.0;
+    var curvature = 0.0;
+    if d < 1.0 {
+        let z = view_z(d);
+        if params.tuning.z > 0.0 {
+            ao = gather_occlusion(p, view_position(p, z), position.xy);
+        }
+        if params.curvature.x > 0.0 {
+            curvature = screen_curvature(p, z);
+        }
+    }
+    return vec2<f32>(ao, (curvature * CURVATURE_STEPS + CURVATURE_ZERO) / 255.0);
+}
+
 @fragment fn composite(@builtin(position) position: vec4<f32>{sample_arg}) -> @location(0) vec4<f32> {
     let p = vec2<i32>(position.xy);
     let src = textureLoad(opaque, p, {sample_index});
     let d = textureLoad(depth, p, {sample_index});
-    // Only opaque Advanced mesh fragments write the receiver marker.
-    if src.a != 0.0 || d <= 0.0 || d >= 1.0 { return src; }
-    let amount = filtered(p, view_z(d)) * params.tuning.z;
-    return vec4<f32>(src.rgb * (1.0 - amount), 1.0);
+    // The opaque pass uses the first three alpha codes as receiver markers.
+    let marker = u32(round(src.a * 255.0));
+    if marker > 2u || d <= 0.0 || d >= 1.0 { return src; }
+    let z = view_z(d);
+    var rgb = src.rgb;
+    if marker != 1u && params.tuning.z > 0.0 {
+        rgb *= 1.0 - filtered(p, z) * params.tuning.z;
+    }
+    if marker != 0u && params.curvature.x > 0.0 {
+        // The field represents the nearest surface in a multisample pixel.
+        let center = view_position(p, z);
+        let span = length(view_position(p + vec2<i32>(1, 1), z).xy - center.xy);
+        let nearest = view_z(nearest_depth(p));
+        let encoded = textureLoad(occlusion, p, 0).g;
+        let curve = (round(encoded * 255.0) - CURVATURE_ZERO) / CURVATURE_STEPS;
+        let amount = select(0.0, curve * params.curvature.x, abs(nearest - z) <= span);
+        let target = select(vec3<f32>(0.0), vec3<f32>(1.0), amount > 0.0);
+        rgb = mix(rgb, target, abs(amount));
+    }
+    return vec4<f32>(rgb, 1.0);
 }

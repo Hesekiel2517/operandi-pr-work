@@ -583,8 +583,37 @@ fn advanced_curvature_screen_modes_use_distinct_surface_information() {
         assert!(changes[2] < -1., "{changes:?}");
     }
     assert_ne!(geometric, normals);
+    verify_curvature_memory_fallback(&mut app, &ctx, &before, &normals);
+
+    // Both effects share one allocation and preserve opaque alpha.
+    let bytes = app.viewport_gpu.as_ref().unwrap().screen_effect_bytes();
+    set(&mut app, "advancedAmbientOcclusion", "Hybrid");
+    let combined = picture(&mut app, &ctx);
+    assert_eq!(
+        app.viewport_gpu.as_ref().unwrap().screen_effect_bytes(),
+        bytes
+    );
+    assert!(
+        combined
+            .pixels()
+            .zip(normals.pixels())
+            .all(|(a, b)| a[3] == b[3])
+    );
+    set(&mut app, "advancedAmbientOcclusion", "Off");
     set(&mut app, "advancedCurvatureDisplay", "Off");
     assert_eq!(picture(&mut app, &ctx), before);
+    assert_eq!(app.viewport_gpu.as_ref().unwrap().screen_effect_bytes(), 0);
+
+    let first = app.editor.scene.items[0].id;
+    add_curvature_layer(&mut app, first);
+    let material_before = picture(&mut app, &ctx);
+    set(&mut app, "advancedCurvatureDisplay", "Material");
+    let material_after = picture(&mut app, &ctx);
+    let changes = centers.map(|p| {
+        patch_luminance(&app, &material_after, p) - patch_luminance(&app, &material_before, p)
+    });
+    assert!(changes[0] > 1., "Curvature material changes: {changes:?}");
+    assert_eq!(&changes[1..], &[0., 0.]);
 
     if let Some(folder) = std::env::var_os("OPERANDI_AVP_CAPTURE_DIR") {
         for (label, pixels) in [("geometric", geometric), ("normals", normals)] {
@@ -593,6 +622,49 @@ fn advanced_curvature_screen_modes_use_distinct_surface_information() {
                 .unwrap();
         }
     }
+}
+
+fn verify_curvature_memory_fallback(
+    app: &mut Operandi,
+    ctx: &Context,
+    before: &image::RgbaImage,
+    normals: &image::RgbaImage,
+) {
+    use crate::gpu_memory::Sample;
+    let bytes = app.viewport_gpu.as_ref().unwrap().screen_effect_bytes();
+    let samples = u64::from(app.viewport_gpu.as_ref().unwrap().sample_count());
+    assert_eq!(
+        bytes,
+        u64::from(normals.width()) * u64::from(normals.height()) * (4 * samples + 2) + 48
+    );
+    let budget = bytes * 10;
+    app.gpu_memory.set_test_card_reading(Sample {
+        used: budget * 9 / 10,
+        budget,
+    });
+    app.watch_gpu_memory();
+    assert_eq!(app.viewport_gpu.as_ref().unwrap().screen_effect_bytes(), 0);
+    assert!(app.gpu_memory.stand_ins.is_empty());
+
+    app.gpu_memory.set_test_card_reading(Sample {
+        used: budget * 3 / 4,
+        budget,
+    });
+    assert!(
+        &picture(app, ctx) == before,
+        "pressure must give the Off picture"
+    );
+    assert_eq!(app.viewport_gpu.as_ref().unwrap().screen_effect_bytes(), 0);
+    assert!(app.gpu_memory.stand_ins.is_empty());
+
+    app.gpu_memory.set_test_card_reading(Sample {
+        used: bytes,
+        budget,
+    });
+    assert!(
+        &picture(app, ctx) == normals,
+        "curvature must recover when the card has room"
+    );
 }
 
 #[test]
@@ -679,14 +751,14 @@ fn advanced_ssao_contacts_and_memory_fallback() {
         "{Without Wireframe and Widgets}",
     );
     let off = picture(&mut app, &ctx);
-    assert_eq!(app.viewport_gpu.as_ref().unwrap().ssao_bytes(), 0);
+    assert_eq!(app.viewport_gpu.as_ref().unwrap().screen_effect_bytes(), 0);
     set(&mut app, "advancedAmbientOcclusion", "Hybrid");
     let on = picture(&mut app, &ctx);
-    let bytes = app.viewport_gpu.as_ref().unwrap().ssao_bytes();
+    let bytes = app.viewport_gpu.as_ref().unwrap().screen_effect_bytes();
     let samples = u64::from(app.viewport_gpu.as_ref().unwrap().sample_count());
     assert_eq!(
         bytes,
-        u64::from(on.width()) * u64::from(on.height()) * (4 * samples + 1) + 32
+        u64::from(on.width()) * u64::from(on.height()) * (4 * samples + 2) + 48
     );
     let mut darkened = 0;
     for (before, after) in off.pixels().zip(on.pixels()) {
@@ -720,7 +792,7 @@ fn advanced_ssao_contacts_and_memory_fallback() {
         budget,
     });
     app.watch_gpu_memory();
-    assert_eq!(app.viewport_gpu.as_ref().unwrap().ssao_bytes(), 0);
+    assert_eq!(app.viewport_gpu.as_ref().unwrap().screen_effect_bytes(), 0);
     assert!(app.gpu_memory.stand_ins.is_empty());
 
     app.gpu_memory.set_test_card_reading(Sample {
@@ -731,7 +803,7 @@ fn advanced_ssao_contacts_and_memory_fallback() {
         picture(&mut app, &ctx) == off,
         "pressure must give the Off picture"
     );
-    assert_eq!(app.viewport_gpu.as_ref().unwrap().ssao_bytes(), 0);
+    assert_eq!(app.viewport_gpu.as_ref().unwrap().screen_effect_bytes(), 0);
     assert!(app.gpu_memory.stand_ins.is_empty());
 
     app.gpu_memory.set_test_card_reading(Sample {
@@ -758,5 +830,5 @@ fn advanced_ssao_contacts_and_memory_fallback() {
         picture(&mut app, &ctx) == off,
         "zero intensity must give the Off picture"
     );
-    assert_eq!(app.viewport_gpu.as_ref().unwrap().ssao_bytes(), 0);
+    assert_eq!(app.viewport_gpu.as_ref().unwrap().screen_effect_bytes(), 0);
 }

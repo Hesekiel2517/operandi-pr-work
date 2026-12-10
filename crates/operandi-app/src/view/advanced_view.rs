@@ -195,14 +195,24 @@ impl Default for Options {
 }
 
 impl Options {
+    pub(crate) fn screen_curvature(self) -> bool {
+        self.curvature_display != CurvatureDisplay::Off
+            && self.curvature_mode != CurvatureMode::Fast
+            && self.curvature_intensity != 0
+    }
+
+    pub(crate) fn curvature_strength(self) -> f32 {
+        f32::from(self.curvature_intensity.min(MAX_CURVATURE_INTENSITY))
+            / f32::from(MAX_CURVATURE_INTENSITY)
+    }
+
     /// Positive applies to the viewport. Negative limits the same strength
     /// to matching material instances. Fast needs no optional GPU resources.
     pub(crate) fn fast_curvature(self) -> f32 {
         if self.curvature_mode != CurvatureMode::Fast {
             return 0.;
         }
-        let intensity = f32::from(self.curvature_intensity.min(MAX_CURVATURE_INTENSITY))
-            / f32::from(MAX_CURVATURE_INTENSITY);
+        let intensity = self.curvature_strength();
         match self.curvature_display {
             CurvatureDisplay::Off => 0.,
             CurvatureDisplay::Material => -intensity,

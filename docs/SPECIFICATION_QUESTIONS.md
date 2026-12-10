@@ -11314,3 +11314,7 @@ The menu provisionally runs Flip U, Rotate Polygons and Mirror about U = 0.5.
   a masked material group. Use the enabled layer and matching polygon context
   to opt in. Should painted masks, layer opacity above zero, or the layer's
   distance alter the viewport effect?
+- AVP-CURVATURE-03. Orbit a smooth rounded mesh with a small normal-map
+  pattern. Screen-Space Normals currently uses a wide fit to visible depth to
+  estimate the mesh's surface normals. Should its input include authored
+  normals, normal maps or bump maps? Fast uses interpolated mesh normals.

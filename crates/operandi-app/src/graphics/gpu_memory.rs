@@ -1208,7 +1208,7 @@ impl MemoryWatch {
 
 /// Optional shading may only use the headroom left below the mesh
 /// recovery mark, after accounting for the meshes waiting to upload.
-fn apply_ssao_budget(
+fn apply_screen_effect_budget(
     gpu: &mut crate::gpu::ViewportGpu,
     sample: Sample,
     pending_triangles: u64,
@@ -1218,7 +1218,7 @@ fn apply_ssao_budget(
         - sample.used as f64
         - pending_triangles as f64 * UNBUILT_PER_TRIANGLE;
     let pressure = boxing || remaining <= 0.;
-    gpu.budget_ssao(if pressure { 0 } else { remaining as u64 }, pressure)
+    gpu.budget_screen_effects(if pressure { 0 } else { remaining as u64 }, pressure)
 }
 
 /// One shared Depth32Float shadow map, with no mip levels or MSAA.
@@ -1586,9 +1586,9 @@ impl Operandi {
             .prices
             .retain(|id, (mesh, _)| scene.item(*id).is_some_and(|i| i.mesh.cache_id() == *mesh));
         let pending: u64 = items.iter().filter(|i| !i.2).map(|i| i.1).sum();
-        // The driver includes existing SSAO allocations. Keep the bytes
+        // The driver includes existing screen-effect allocations. Keep the bytes
         // available for new surfaces below the mesh upload reserve.
-        if apply_ssao_budget(
+        if apply_screen_effect_budget(
             gpu,
             sample,
             pending,
