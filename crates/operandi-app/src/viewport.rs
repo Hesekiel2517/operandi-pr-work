@@ -32,6 +32,7 @@ mod select_click;
 mod sketch_pen;
 mod stack_ghost;
 mod view_components;
+mod view_counts;
 mod view_grids;
 mod view_item_sets;
 mod view_overlays;
