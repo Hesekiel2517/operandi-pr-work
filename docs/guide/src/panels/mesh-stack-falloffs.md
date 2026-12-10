@@ -107,6 +107,14 @@ A falloff shared by several mesh items still works in each item's own
 space. The view draws it with the selected item that uses it, or, when
 none is selected, with the first item in the list that uses it.
 
+### Animate falloff values
+
+Use the key lights beside the falloff's values to key them on the timeline.
+The available channels depend on the falloff type. For example, a Linear
+falloff has **Start** and **End** channels, while a Radial falloff has
+**Center** and **Size**. Every operation linked to the falloff reads the
+same animated values.
+
 ## Share one falloff between steps
 
 Click **(Add Falloff)** under another step and pick the falloff under

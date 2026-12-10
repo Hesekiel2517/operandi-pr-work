@@ -1045,3 +1045,28 @@ pub enum Command {
     },
     Workplane(crate::Workplane),
 }
+
+impl Command {
+    /// Build the shared falloff edit used by properties and channel setters.
+    pub(crate) fn falloff_values(falloff: u64, layers: crate::ShapeWeights) -> Self {
+        Self::MeshOpFalloff(Box::new(crate::meshop_tool_chain::FalloffEdit::Set {
+            falloff,
+            layers,
+        }))
+    }
+
+    pub(crate) fn sets_falloff_values(&self) -> bool {
+        matches!(self, Self::MeshOpFalloff(edit)
+            if matches!(**edit, crate::meshop_tool_chain::FalloffEdit::Set { .. }))
+    }
+
+    /// Apply a sampled value to the evaluated scene without making an undo step.
+    pub(crate) fn pose_falloff_values(self, scene: &mut crate::Scene) -> crate::Result<()> {
+        if let Self::MeshOpFalloff(edit) = self
+            && let crate::meshop_tool_chain::FalloffEdit::Set { falloff, layers } = *edit
+        {
+            return scene.replace_falloff_layers(falloff, layers).map(|_| ());
+        }
+        Err("Posing only sets a falloff's values".into())
+    }
+}
