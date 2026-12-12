@@ -1,12 +1,11 @@
 //! The in-app transport: a socket server whose requests a host answers on its
 //! own thread, and `operandi-mcp --attach` forwarding stdio to it.
-#![cfg(unix)]
-use operandi_mcp::{Bridge, protocol, server::Server};
+#![cfg(any(unix, windows))]
+use operandi_mcp::server::{Server, UnixListener, UnixStream};
+use operandi_mcp::{Bridge, protocol};
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Write};
-use std::os::unix::fs::PermissionsExt;
-use std::os::unix::net::UnixStream;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
@@ -30,6 +29,43 @@ fn host(server: Server, stop: Arc<AtomicBool>) -> std::thread::JoinHandle<Bridge
         drop(server);
         bridge
     })
+}
+
+#[cfg(unix)]
+fn assert_owner_only(path: &Path) {
+    use std::os::unix::fs::PermissionsExt;
+    let mode = std::fs::metadata(path).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o600);
+}
+
+/// The socket file's access list is exactly "this user, full control",
+/// protected from the folder's entries. Read back with `icacls /save`,
+/// which writes it as SDDL (UTF-16) whatever the system language.
+#[cfg(windows)]
+fn assert_owner_only(path: &Path) {
+    use operandi_mcp::socket_access::{current_user_sid, owner_only_sddl};
+    let saved = path.with_extension("acl");
+    let status = std::process::Command::new("icacls")
+        .arg(path)
+        .arg("/save")
+        .arg(&saved)
+        .stdout(Stdio::null())
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let bytes = std::fs::read(&saved).unwrap();
+    let _ = std::fs::remove_file(&saved);
+    let units: Vec<u16> = bytes
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|c| u16::from_le_bytes(*c))
+        .collect();
+    let text = String::from_utf16_lossy(&units);
+    let sddl = text.lines().nth(1).unwrap_or_default().trim();
+    let wanted = owner_only_sddl(&current_user_sid().unwrap());
+    // icacls adds `AI` (auto-inherit) to the flags; the entries must match.
+    assert_eq!(sddl.replace("D:PAI", "D:P"), wanted, "{text}");
 }
 
 fn rpc(
@@ -56,10 +92,7 @@ fn socket_clients_drive_the_host_editor() {
     })
     .unwrap();
     // Owner-only, and a second server can't take the path over.
-    assert_eq!(
-        std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
-        0o600
-    );
+    assert_owner_only(&path);
     assert!(
         Server::start(&path, || {})
             .err()
@@ -107,7 +140,7 @@ fn socket_clients_drive_the_host_editor() {
 fn a_stale_socket_file_is_replaced() {
     let path = socket("stale");
     // A crash leaves the socket file behind with nobody listening.
-    drop(std::os::unix::net::UnixListener::bind(&path).unwrap());
+    drop(UnixListener::bind(&path).unwrap());
     assert!(path.exists());
     let server = Server::start(&path, || {}).unwrap();
     assert!(UnixStream::connect(&path).is_ok());

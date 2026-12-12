@@ -12,9 +12,11 @@ pub mod primitives;
 pub mod properties;
 pub mod protocol;
 pub mod pymeshop;
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 pub mod server;
 pub mod shading;
 pub mod slices;
+#[cfg(any(unix, windows))]
+pub mod socket_access;
 pub mod transform_options;
 pub use bridge::Bridge;
