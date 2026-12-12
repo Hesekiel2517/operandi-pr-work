@@ -99,6 +99,33 @@ fn wire_distance(pts: [Pos2; 4], p: Pos2) -> f32 {
         .fold(f32::MAX, f32::min)
 }
 
+/// The Edit Expression prompt (#1194): which piece, the text, and why the
+/// last OK was refused.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct ExpressionEdit {
+    pub(crate) piece: u64,
+    pub(crate) text: String,
+    pub(crate) error: Option<String>,
+}
+
+/// The line that sets Expression piece `piece`'s formula to `text`, or
+/// why `text` can't be one (#1194).
+pub(crate) fn expression_line(piece: u64, text: &str) -> std::result::Result<String, String> {
+    let text = text.trim();
+    if text.is_empty() {
+        return Err("Type a formula, like a * 2".into());
+    }
+    // The command line quotes the formula in braces.
+    if text.contains(['{', '}']) {
+        return Err("A formula can't contain { or }".into());
+    }
+    operandi_core::rig_expression::Expr::parse(text)
+        .map_err(|e| format!("Error at {}: {}", e.position + 1, e.message))?;
+    Ok(format!(
+        "operandi.rig.modifierSet piece:{piece} expr:{{{text}}}"
+    ))
+}
+
 #[derive(Default)]
 pub(crate) struct SchematicView {
     pub(crate) open: bool,
@@ -123,6 +150,8 @@ pub(crate) struct SchematicView {
     menu: Option<(String, Pos2)>,
     /// A workspace name being typed: (renaming which, the text).
     naming: Option<(Option<u64>, String)>,
+    /// An Expression modifier's formula being typed (#1194).
+    pub(crate) expression_edit: Option<ExpressionEdit>,
     /// Lines that need the workspace a page save just made: `{ws}` in
     /// them is replaced by its id.
     pub(crate) after_save: Vec<String>,
@@ -290,6 +319,28 @@ fn place_arg<'a>(places: impl IntoIterator<Item = (&'a String, &'a [f32; 2])>) -
 }
 
 /// The name an unsaved page is saved under.
+/// How wide the Edit Expression field is, in points: room for a typical
+/// formula without the prompt filling the page.
+const EXPRESSION_FIELD_WIDTH: f32 = 320.;
+
+/// A Math operation's name in the Schematic's menu (#1193).
+fn math_op_label(op: &str) -> &'static str {
+    match op {
+        "subtract" => "Subtract",
+        "multiply" => "Multiply",
+        "divide" => "Divide",
+        "min" => "Minimum",
+        "max" => "Maximum",
+        "power" => "Power",
+        _ => "Add",
+    }
+}
+
+/// The line that sets Math piece `id`'s operation to `op` (#1193).
+pub(crate) fn math_op_line(id: &str, op: &str) -> String {
+    format!("operandi.rig.modifierSet piece:{id} op:{op}")
+}
+
 fn page_name(page: PageId) -> &'static str {
     match page {
         PageId::Unplaced => "Unplaced",
@@ -1366,11 +1417,16 @@ impl Operandi {
             && let Some(p) = self.editor.scene.animation.rig.pieces.last()
         {
             let key = format!("piece:{}", p.id);
+            let new_expression = (p.kind == "mod.expression").then_some(p.id);
             let page = self.schematic.page;
             let view = page.map(|p| self.schematic_page(p)).unwrap_or_default();
             let mut more = Vec::new();
             self.schematic_add(page, &view, &[key], &mut more);
             self.schematic.note = Some("Added the modifier; drag from a port to wire it".into());
+            // #1194: a new Expression asks for its formula straight away.
+            if let Some(id) = new_expression {
+                self.open_expression_edit(id);
+            }
             for m in more {
                 self.schematic_run_one(&m);
             }
@@ -1397,6 +1453,7 @@ impl Operandi {
         self.schematic_context_menu(ui, view, page, lines);
         self.schematic_channel_picker(ui, lines);
         self.schematic_workspace_prompt(ui, lines);
+        self.schematic_expression_prompt(ui, lines);
     }
 
     fn schematic_context_menu(
@@ -1419,6 +1476,11 @@ impl Operandi {
                 .show(ui.ctx(), |ui| {
                     egui::Frame::menu(ui.style()).show(ui, |ui| {
                         if let Some(id) = key.strip_prefix("piece:") {
+                            if self.schematic_math_menu(ui, id, lines)
+                                || self.schematic_expression_menu(ui, id)
+                            {
+                                close = true;
+                            }
                             if ui
                                 .button("Delete Piece")
                                 .on_hover_text("Delete the rig piece and its wires from the scene\noperandi.rig.remove")
@@ -1495,6 +1557,136 @@ impl Operandi {
                 self.schematic.menu = None;
             }
         }
+    }
+
+    /// #1193: a Math node's operations at the top of its right-click
+    /// menu, the current one ticked (UIC-07). Picking one runs
+    /// `operandi.rig.modifierSet op:` (one undo step). Returns whether
+    /// one was picked; other pieces show nothing here.
+    pub(crate) fn schematic_math_menu(
+        &self,
+        ui: &mut Ui,
+        id: &str,
+        lines: &mut Vec<String>,
+    ) -> bool {
+        let Some(piece) = id
+            .parse::<u64>()
+            .ok()
+            .and_then(|id| self.editor.scene.animation.rig.piece(id))
+            .filter(|p| p.kind == "mod.math")
+        else {
+            return false;
+        };
+        let current = operandi_core::rig::math_op(piece);
+        let mut picked = false;
+        ui.label(egui::RichText::new("Operation").weak());
+        for &op in operandi_core::rig::MATH_OPS {
+            // UIC-04: every entry has a tooltip (with its command line).
+            if ui
+                .selectable_label(op == current, math_op_label(op))
+                .on_hover_text(format!(
+                    "Out = {}\noperandi.rig.modifierSet piece:{id} op:{op}",
+                    operandi_core::rig::math_formula(op)
+                ))
+                .clicked()
+            {
+                if op != current {
+                    lines.push(math_op_line(id, op));
+                }
+                picked = true;
+            }
+        }
+        ui.separator();
+        picked
+    }
+
+    /// #1194: an Expression node's menu starts with Edit Expression…,
+    /// which opens the formula prompt. Returns whether it was picked.
+    fn schematic_expression_menu(&mut self, ui: &mut Ui, id: &str) -> bool {
+        let Some(piece) = id.parse::<u64>().ok().filter(|&id| {
+            self.editor
+                .scene
+                .animation
+                .rig
+                .piece(id)
+                .is_some_and(|p| p.kind == "mod.expression")
+        }) else {
+            return false;
+        };
+        let picked = ui
+            .button("Edit Expression…")
+            .on_hover_text(
+                "Type the formula; each name in it (other than time and frame) becomes an input port\noperandi.rig.modifierSet expr:",
+            )
+            .clicked();
+        if picked {
+            self.open_expression_edit(piece);
+        }
+        ui.separator();
+        picked
+    }
+
+    /// Opens the formula prompt for Expression piece `piece`, with its
+    /// formula so far.
+    pub(crate) fn open_expression_edit(&mut self, piece: u64) {
+        let text = self
+            .editor
+            .scene
+            .animation
+            .rig
+            .piece(piece)
+            .and_then(|p| p.names.get("expr").cloned())
+            .unwrap_or_default();
+        self.schematic.expression_edit = Some(ExpressionEdit {
+            piece,
+            text,
+            error: None,
+        });
+    }
+
+    /// The Edit Expression prompt (UIC-03): OK (or Enter) sets the formula
+    /// in one undo step; a formula that doesn't parse keeps the prompt
+    /// open with the reason.
+    fn schematic_expression_prompt(&mut self, ui: &Ui, lines: &mut Vec<String>) {
+        let Some(mut edit) = self.schematic.expression_edit.clone() else {
+            return;
+        };
+        let mut close = false;
+        egui::Area::new(egui::Id::new("schematic-expression"))
+            .anchor(egui::Align2::CENTER_TOP, vec2(0., 40.))
+            .order(egui::Order::Foreground)
+            .show(ui.ctx(), |ui| {
+                egui::Frame::menu(ui.style()).show(ui, |ui| {
+                    ui.label("Edit Expression");
+                    let field = ui.add(
+                        egui::TextEdit::singleline(&mut edit.text)
+                            .font(egui::TextStyle::Monospace)
+                            .desired_width(EXPRESSION_FIELD_WIDTH)
+                            .hint_text("a * 2 + sin(time)"),
+                    );
+                    crate::numeric_tab::register(ui, &field, Some(&edit.text));
+                    field.request_focus();
+                    if let Some(error) = &edit.error {
+                        ui.colored_label(ui.visuals().error_fg_color, error);
+                    }
+                    let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                    ui.horizontal(|ui| {
+                        if ui.button("OK").clicked() || enter {
+                            match expression_line(edit.piece, &edit.text) {
+                                Ok(line) => {
+                                    lines.push(line);
+                                    close = true;
+                                }
+                                Err(why) => edit.error = Some(why),
+                            }
+                        }
+                        if ui.button("Cancel").clicked() {
+                            close = true;
+                        }
+                    });
+                });
+            });
+        self.schematic.expression_edit = (!close).then_some(edit);
     }
 
     fn schematic_channel_picker(&mut self, ui: &Ui, lines: &mut Vec<String>) {
