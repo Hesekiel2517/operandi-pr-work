@@ -2852,7 +2852,15 @@ impl Operandi {
             * lens;
         // A framed view is back at a normal distance: the fixed near clip.
         self.camera.near_depth = f64::INFINITY;
-        if picture.is_some() {
+        if let Some(picture) = picture {
+            // Frame the selection at the centre of the render picture,
+            // which Film Offset can move away from the optical axis.
+            let offset = picture.center() - r.center();
+            let (_, right, up, _) = self.camera.basis();
+            let metres_per_point =
+                self.camera.distance / (f64::from(r.height()) * self.camera.lens);
+            self.camera.target -=
+                (right * f64::from(offset.x) - up * f64::from(offset.y)) * metres_per_point;
             self.write_framed_camera();
         }
     }
