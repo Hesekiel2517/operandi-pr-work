@@ -266,3 +266,50 @@ mod tests {
         assert!(!e.scene.item(id).unwrap().mesh.has_packed(), "not again");
     }
 }
+
+#[cfg(test)]
+mod pick_tests {
+    use super::*;
+
+    /// The picking surface keeps the items it was built from: once a
+    /// mesh is packed and shed, the surface lets go of its open form too
+    /// (Mac huge-scene run, scene b: it held 1,936 of 2,003).
+    #[test]
+    fn the_picking_surface_lets_go_of_a_packed_mesh() {
+        let mut a = crate::Operandi::empty();
+        a.initialize_new_document();
+        a.run(operandi_core::Command::NewMesh);
+        let sphere = operandi_core::radial::globe_geometry(
+            glam::DVec3::ZERO,
+            operandi_core::radial::RadialParameters {
+                radius: glam::DVec3::ONE,
+                sides: 64,
+                segments: 32,
+            },
+        )
+        .unwrap();
+        a.editor.scene.active_mut().unwrap().mesh = sphere.into();
+        let id = a.editor.scene.active().unwrap().id;
+        a.run(operandi_core::Command::NewMesh);
+        a.pick_surface();
+        // The rollover's last look keeps its items too.
+        assert!(a.surface_cache.settled(&a.editor.scene));
+        let open = a.editor.scene.item(id).unwrap().mesh.shared().downgrade();
+        let mut packer = IdlePacker::default();
+        let start = Instant::now();
+        for f in 0..50u64 {
+            let now = start + PACK_QUIET + Duration::from_millis(100 * f);
+            packer.frame(&mut a.editor, now);
+            if a.editor.shed_open_copies() > 0 {
+                a.surface_cache.shed_open_copies();
+            }
+            a.pick_surface();
+            std::thread::sleep(Duration::from_millis(5));
+            if a.editor.scene.item(id).unwrap().mesh.is_packed() && !open.is_alive() {
+                break;
+            }
+        }
+        assert!(a.editor.scene.item(id).unwrap().mesh.is_packed());
+        assert!(!open.is_alive(), "nothing keeps the open form");
+    }
+}

@@ -399,8 +399,25 @@ impl SurfaceCache {
         for (picked, _) in self.entry.borrow_mut().iter_mut() {
             picked.items.iter_mut().for_each(&mut one);
         }
+        if let Some(seen) = self.rollover_seen.borrow_mut().as_mut() {
+            seen.items.iter_mut().for_each(&mut one);
+        }
         for kept in self.parts.borrow_mut().values_mut() {
             kept.iter_mut().for_each(|(key, _)| one(&mut key.item));
+        }
+        // Big meshes' parts keep the slot they were built from.
+        let mut slot = |mesh: &mut operandi_core::MeshSlot| {
+            if mesh.has_spare_open() {
+                // A copy of a slot with a packed form leaves the open one.
+                *mesh = mesh.clone();
+                shed += 1;
+            }
+        };
+        for kept in self.shared.borrow_mut().values_mut() {
+            kept.iter_mut().for_each(|(key, ..)| slot(&mut key.mesh));
+        }
+        for (key, _) in self.warming.borrow_mut().iter_mut() {
+            slot(&mut key.mesh);
         }
         shed
     }
