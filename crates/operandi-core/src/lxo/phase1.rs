@@ -143,8 +143,15 @@ pub(super) fn value(r: &mut Reader<'_>, kind: u16, c: &mut Control<'_>) -> Resul
 /// `decode`/`convert` read).
 /// `preset`: the file is a mesh preset (`LXPM`), whose layers may have no
 /// mesh item; each such layer then imports as a mesh of its own.
-pub(super) fn read(chunks: &[Chunk<'_>], c: &mut Control<'_>, preset: bool) -> Result<Candidate> {
-    let (layers, items, mut extras, mut report) = gather(chunks, c)?;
+pub(super) fn read(
+    chunks: &[Chunk<'_>],
+    c: &mut Control<'_>,
+    preset: bool,
+    bytes: &[u8],
+) -> Result<Candidate> {
+    let (layers, mut items, mut extras, mut report) = gather(chunks, c)?;
+    // ACS3 rigs are rebuilt as Auto Rigs, not copied (spec lxo-acs3-rigs).
+    let acs3 = super::acs3_import::plan(bytes, &mut items, &mut report);
     let shaders = if preset {
         None
     } else {
@@ -179,6 +186,7 @@ pub(super) fn read(chunks: &[Chunk<'_>], c: &mut Control<'_>, preset: bool) -> R
         candidate.scene.shader_tree = shaders.tree;
     }
     super::render_pass_import::apply(&mut candidate.scene, passes, &mut candidate.report);
+    super::acs3_import::rebuild(&mut candidate, acs3);
     Ok(candidate)
 }
 
