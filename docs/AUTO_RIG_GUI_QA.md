@@ -246,3 +246,8 @@ stack of boxes (body, two arms, two legs, head) is fine.
     Guide, flip a tail, rebuild, then turn Bend and check the tip follows.
 
 - **Biped variants.** Add Game or Unreal through the New Biped Rig flyout, build, and move the head target with Targeting at 1. Add Advanced, build, and move a muscle Tail past Maximum Stretch. On a Biped, toggle Eyelids, build, and blink with Eyes Open. Undo the toggle and check that the original rig returns.
+
+## Car preset
+
+- In **Setup → Rig → Auto Rig → Car**, choose **New Car Rig**, fit the right wheel guides, add a rear axle and choose **Build Skeleton**. Check that the left wheels mirror the right guides.
+- Select a curved route, choose **Set Path From Mesh** and switch to **Animate Context**. Select **Body_Panel (Ctrl)** and scrub **Offset**. Check that the body follows the route, the wheels roll, and the front axle steers. Undo the path replacement and confirm that the starter route returns.

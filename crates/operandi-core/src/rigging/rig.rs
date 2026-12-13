@@ -365,6 +365,8 @@ pub const KINDS: &[&str] = &[
     "retargetDrive",
     super::acs3_eyelids::CONSTRAINT,
     super::acs3_muscle_joint::CONSTRAINT,
+    crate::rigging::acs3_car::KIND,
+    crate::rigging::acs3_car::BODY_PIVOT,
 ];
 
 /// Modifier kinds (RG-60..62), in menu order.
@@ -438,6 +440,8 @@ pub fn label(kind: &str) -> String {
         "retargetDrive" => "Retarget Drive".into(),
         super::acs3_eyelids::CONSTRAINT => "Eyelid Pitch".into(),
         super::acs3_muscle_joint::CONSTRAINT => "Muscle Span".into(),
+        crate::rigging::acs3_car::KIND => "Car Path".into(),
+        crate::rigging::acs3_car::BODY_PIVOT => "Car Body Pivot".into(),
         other => match crate::ik::label(other) {
             Some(l) => l.into(),
             None => format!("{other} (missing)"),

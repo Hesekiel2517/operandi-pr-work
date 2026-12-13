@@ -564,6 +564,7 @@ fn restore_missing_guides(scene: &mut Scene, root: u64) -> Result<()> {
     let order: Vec<String> = template.into_iter().map(|g| g.0).collect();
     guides.sort_by_key(|p| order.iter().position(|r| *r == p.role));
     scene.character_rig_mut(root).expect("checked").guides = guides;
+    crate::rigging::acs3_car::guide_channels(scene, root);
     Ok(())
 }
 

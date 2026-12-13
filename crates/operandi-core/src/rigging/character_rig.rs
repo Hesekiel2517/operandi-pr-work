@@ -315,6 +315,11 @@ impl CharacterRig {
     /// Its template's guides for its options (`biped_guides` /
     /// `acs3_biped::guides`): role, parent role, place as fractions.
     pub fn template(&self) -> Vec<(String, Option<String>, DVec3)> {
+        if crate::rigging::acs3_car::is_car(self)
+            && let Some(modules) = &self.modules
+        {
+            return crate::rigging::acs3_preset_car::guides(modules);
+        }
         let mut guides = match self.acs3_template() {
             Some(t) => (t.guides)(&self.options),
             None => biped_guides(),
@@ -911,6 +916,7 @@ pub fn add_biped(
     if super::acs3_preset_quadruped::is_preset(preset) {
         place_template(scene, root)?;
     }
+    crate::rigging::acs3_car::guide_channels(scene, root);
     Ok(root)
 }
 
@@ -1272,6 +1278,9 @@ pub fn fit_to_mesh(scene: &mut Scene, root: u64, mesh: u64, embed: bool) -> Resu
 pub fn build_skeleton(scene: &mut Scene, root: u64) -> Result<(usize, usize, usize)> {
     let rig = scene.character_rig(root).ok_or("No such rig")?.clone();
     let at = |role: &str| -> Result<DVec3> {
+        if let Some(point) = crate::rigging::acs3_car::reflected_guide(scene, &rig, role) {
+            return Ok(point);
+        }
         let id = rig
             .guide(role)
             .filter(|id| scene.item(*id).is_some())
@@ -1387,6 +1396,7 @@ pub fn build_skeleton(scene: &mut Scene, root: u64) -> Result<(usize, usize, usi
     c.skeleton_group = Some(group);
     c.joints = joints;
     if c.is_acs3() {
+        crate::rigging::acs3_car::align(scene, root)?;
         crate::acs3_controllers::build(scene, root)?;
     }
     Ok((made, moved, removed))

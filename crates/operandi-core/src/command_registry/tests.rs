@@ -260,8 +260,10 @@ fn headless_entries_carry_their_arguments() {
     // Six operandi.acs.module* commands (ACS3 lane 2f).
     // operandi.cloud.set, operandi.scene.import and layer.mergeMeshes
     // (scene building from scripts).
+    // operandi.acs.guideFlip (Quadruped/Rex).
     // operandi.acs.eyelids / muscleDeform (Biped variants).
-    assert_eq!(crate::command_exec::specs().count(), 574);
+    // Four operandi.acs.car* commands (Car).
+    assert_eq!(crate::command_exec::specs().count(), 581);
 }
 
 #[test]

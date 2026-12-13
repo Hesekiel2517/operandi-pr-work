@@ -56,6 +56,7 @@ pub const TEMPLATES: &[&Template] = &[
     &crate::rigging::acs3_preset_retarget_biped::UNREAL_TEMPLATE,
     &crate::rigging::acs3_preset_quadruped::TEMPLATE,
     &crate::rigging::acs3_preset_rex::TEMPLATE,
+    &crate::rigging::acs3_preset_car::TEMPLATE,
 ];
 
 /// The template a rig made from `preset` uses.
