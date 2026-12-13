@@ -646,7 +646,7 @@ pub(crate) fn path_samples(mesh: &crate::Mesh, world: DMat4) -> Option<Vec<DVec3
 /// length, in world space (RG-46). Wrap goes round (200% = twice);
 /// without it the ends hold.
 fn path_point(scene: &Scene, curve: u64, world: DMat4, p: &Piece) -> Option<(DVec3, DVec3)> {
-    let samples = path_samples(&scene.item(curve)?.mesh.open(), world)?;
+    let samples = path_samples(scene.item(curve)?.mesh.open(), world)?;
     let mut lengths = vec![0.];
     for pair in samples.windows(2) {
         lengths.push(lengths.last().unwrap() + pair[0].distance(pair[1]));
