@@ -1,4 +1,4 @@
-<!-- help-ids: operandi.acs.rigAdd, operandi.acs.rootMotion, operandi.acs.eyelids, operandi.acs.muscleDeform, operandi.acs.carSetPathFromMesh, operandi.acs.carSelectPathMesh, operandi.acs.carRearAxles, operandi.acs.carFrontAxle, operandi.acs.guideFit, operandi.acs.guideMove, operandi.acs.guideMirror, operandi.acs.guideFlip, operandi.acs.guideReset, operandi.acs.options, operandi.acs.context, operandi.acs.ikfk, operandi.acs.animSpace, operandi.acs.spaceSet, operandi.acs.spaceAdd, operandi.acs.spaceRemove, operandi.acs.spaceDefault, operandi.acs.spaceAnimated, operandi.acs.panelSet, operandi.acs.controllerMove, operandi.acs.controllerScale, operandi.acs.controllerTurn, operandi.acs.build, operandi.acs.bind, operandi.acs.meshAssign, operandi.acs.meshUnassign, operandi.acs.unbind, operandi.acs.bindFromMap, operandi.acs.bindMap, operandi.acs.bindCopy, operandi.acs.bindTransfer, operandi.acs.mirrorWeights, operandi.acs.optimize, operandi.acs.selectDeforming, operandi.acs.rigidAttach, operandi.acs.detach, operandi.acs.proxyAutoSetup, operandi.acs.boxProxyAutoSetup, operandi.acs.resolutionAdd, operandi.acs.resolutionRemove, operandi.acs.resolutionRename, operandi.acs.resolutionSet, operandi.acs.resolutionAssign, operandi.acs.resolutionUnassign, operandi.acs.mergeRigid, operandi.acs.bindMapDialog, operandi.acs.query, operandi.acs.namingScheme, operandi.acs.colorScheme, operandi.acs.itemColor ; template: tool ; since: 0.1.0 -->
+<!-- help-ids: operandi.acs.rigAdd, operandi.acs.rootMotion, operandi.acs.eyelids, operandi.acs.muscleDeform, operandi.acs.carSetPathFromMesh, operandi.acs.carSelectPathMesh, operandi.acs.carRearAxles, operandi.acs.carFrontAxle, operandi.acs.guideFit, operandi.acs.guideMove, operandi.acs.guideMirror, operandi.acs.guideFlip, operandi.acs.guideReset, operandi.acs.options, operandi.acs.context, operandi.acs.ikfk, operandi.acs.animSpace, operandi.acs.spaceSet, operandi.acs.spaceAdd, operandi.acs.spaceRemove, operandi.acs.spaceDefault, operandi.acs.spaceAnimated, operandi.acs.panelSet, operandi.acs.controllerMove, operandi.acs.controllerScale, operandi.acs.controllerTurn, operandi.acs.build, operandi.acs.bind, operandi.acs.meshAssign, operandi.acs.meshUnassign, operandi.acs.unbind, operandi.acs.bindFromMap, operandi.acs.bindMap, operandi.acs.bindCopy, operandi.acs.bindTransfer, operandi.acs.mirrorWeights, operandi.acs.optimize, operandi.acs.selectDeforming, operandi.acs.rigidAttach, operandi.acs.detach, operandi.acs.proxyAutoSetup, operandi.acs.boxProxyAutoSetup, operandi.acs.resolutionAdd, operandi.acs.resolutionRemove, operandi.acs.resolutionRename, operandi.acs.resolutionSet, operandi.acs.resolutionAssign, operandi.acs.resolutionUnassign, operandi.acs.mergeRigid, operandi.acs.bindMapDialog, operandi.acs.query, operandi.acs.namingScheme, operandi.acs.colorScheme, operandi.acs.itemColor, operandi.acs.clayMode, operandi.acs.clayAutoSetup, operandi.acs.clayAssign, operandi.acs.clayClear ; template: tool ; since: 0.1.0 -->
 # Auto Rig
 
 **Auto Rig** builds a skeleton for your character. Fit the guides, build the skeleton, then bind the mesh to it.
@@ -318,3 +318,19 @@ Select an Auto Rig or one of its parts, then enter a command in the command line
 - Select a guide or controller and run `operandi.acs.itemColor color:ctrl1Wire` to assign a palette colour. Use `color:none` to clear it. The chosen colour follows the palette when you change schemes. If the new palette lacks that colour, the item uses its usual colour until you switch to a palette that has it.
 
 Scheme settings travel with the saved scene. When an imported ACS3 rig can be rebuilt, its recognised root scheme settings carry over.
+
+
+## Pick controllers from the mesh
+
+**Rig Clay** lets you select a controller by clicking the character's mesh.
+
+1. Build an Auto Rig and assign its meshes. Bind the body and attach any rigid pieces you want to pick.
+2. In the **Rig** tab, open **Auto Setup Rig Clay…** and choose **Bind Weights and Attachments**. Choose a symmetry option.
+3. Switch to **Animate Context** and turn on **Rig Clay**.
+4. Hover over the mesh to see a region. Click to select its controller. Shift-click to add another controller.
+
+Use **Bind Weights** or **Attached Meshes** to set up one mesh type at a time. Auto Setup uses the selected rig meshes or the rig's current resolution. **Polygon Selection Sets** uses polygon sets named after a module ID such as `arm.L` or a controller role such as `arm.L.hand`.
+
+To edit a region, select surface polygons on a rig mesh in **Polygon** mode. Open **Assign Polygon Region…** and choose the module or controller. **Clear Polygon Region…** clears that region from the rig meshes. **Axis** finds counterparts across each mesh's local X plane. **Topological** follows matching connectivity. **None** uses the supplied polygons as they are.
+
+Assignments, setup and clearing each take one undo step. Regions save with the scene. Turn on **Rig Clay** again after reopening it. If rebuilding the mesh replaces its polygons, run Auto Setup again or reassign the affected regions.

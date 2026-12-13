@@ -266,3 +266,9 @@ then build the skeleton again and verify the Alternate names persist.
 Enter `operandi.acs.colorScheme scheme:rbstd` and compare two sides in
 Animate. Select one controller, enter `operandi.acs.itemColor color:ctrl1Wire`,
 then deselect it. Save and reopen to check the override.
+
+
+## Rig Clay
+
+- Bind a body and attach a rigid hat to the head. Run **Auto Setup Rig Clay…** from bind weights and attachments. In **Animate Context**, turn on **Rig Clay**. Hover the body and hat to highlight their regions. Click a limb, then Shift-click the hat and verify that both controllers are selected. Orbit and check that the region under the pointer follows the posed mesh.
+- In Polygon mode, assign a region with **Axis**, then repeat on a mesh with matching topology and asymmetric proportions using **Topological**. Open and dismiss **Clear Polygon Region…** without picking. Clear the region and its twin, then undo and redo. Save, reopen, and confirm that enabling Rig Clay restores the remaining picks.

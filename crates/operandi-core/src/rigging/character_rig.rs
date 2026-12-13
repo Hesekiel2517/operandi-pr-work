@@ -269,6 +269,9 @@ pub struct CharacterRig {
     pub colour_scheme: Option<super::acs3_colour_scheme::ColourScheme>,
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub item_colours: std::collections::BTreeMap<u64, String>,
+    /// Rig Clay regions, keyed by mesh and stable polygon id. Native 130.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clay_regions: Option<crate::rigging::acs3_rig_clay::Regions>,
 }
 
 fn yes() -> bool {
@@ -926,6 +929,7 @@ pub fn add_biped(
         alternate_names: None,
         colour_scheme: None,
         item_colours: Default::default(),
+        clay_regions: None,
     });
     if super::acs3_preset_quadruped::is_preset(preset) {
         place_template(scene, root)?;

@@ -87,6 +87,8 @@ mod acs3_retarget;
 mod acs3_retarget_biped;
 #[path = "acs3_retarget_skeleton.rs"]
 mod acs3_retarget_skeleton;
+#[path = "acs3_rig_clay.rs"]
+mod acs3_rig_clay;
 #[path = "acs3_root_motion.rs"]
 mod acs3_root_motion;
 #[path = "acs3_schemes.rs"]

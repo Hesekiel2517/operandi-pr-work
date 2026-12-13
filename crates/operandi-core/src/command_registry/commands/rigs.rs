@@ -1231,4 +1231,58 @@ pub(super) const COMMANDS: &[Entry] = &[
         .undo()
         .operandi()
         .example("operandi.acs.itemColor color:guide1"),
+    script("operandi.acs.clayAutoSetup", Items, "Build Rig Clay polygon regions from bind weights, attached meshes or polygon selection sets.")
+        .on_editor(
+            "Build Rig Clay polygon regions in one undo step.",
+            &[
+                jopt("rig", "integer", "Rig root id (defaults to the selected rig)."),
+                jopt("mesh", "integer", "One rig mesh (defaults to the selected meshes or the current resolution)."),
+                jopt("source", "string", "Default (weights and attachments), weights, attachments, or selectionSets."),
+                jopt("symmetry", "string", "None (default), axis (local X), or topological."),
+            ],
+            crate::rigging::acs3_rig_clay::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.acs.clayAutoSetup"),
+    script("operandi.acs.clayAssign", Items, "Assign polygons to a Rig Clay module or controller.")
+        .on_editor(
+            "Assign polygons to a Rig Clay region in one undo step.",
+            &[
+                jopt("rig", "integer", "Rig root id (defaults to the selected rig)."),
+                jopt("mesh", "integer", "Rig mesh (defaults to the selected meshes)."),
+                jopt("polygons", "array of integers", "Zero-based polygon indices (defaults to the polygon selection)."),
+                jopt("module", "string", "Module id, such as arm.L."),
+                jopt("controller", "string", "Controller role, such as arm.L.hand, in place of a module."),
+                jopt("symmetry", "string", "None (default), axis (local X), or topological."),
+            ],
+            crate::rigging::acs3_rig_clay::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.acs.clayAssign module:arm.L"),
+    script("operandi.acs.clayClear", Items, "Clear a Rig Clay module or controller's polygon region.")
+        .on_editor(
+            "Clear a Rig Clay polygon region in one undo step.",
+            &[
+                jopt("rig", "integer", "Rig root id (defaults to the selected rig)."),
+                jopt("mesh", "integer", "Limit clearing to this rig mesh (defaults to every rig mesh)."),
+                jopt("module", "string", "Module id, such as arm.L."),
+                jopt("controller", "string", "Controller role, such as arm.L.hand, in place of a module."),
+                jopt("symmetry", "string", "None (default), axis, or topological. Axis and topological also clear the twin region."),
+            ],
+            crate::rigging::acs3_rig_clay::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.acs.clayClear module:arm.L"),
+    script("operandi.acs.clayMode", Items, "Toggle Rig Clay picking in Animate Context.")
+        .on_editor(
+            "Turn Rig Clay viewport picking on or off for the open scene.",
+            &[jopt("enabled", "boolean", "True enables Rig Clay, false disables it. Omit to toggle.")],
+            crate::rigging::acs3_rig_clay::run,
+        )
+        .ui()
+        .operandi()
+        .example("operandi.acs.clayMode enabled:true"),
 ];
