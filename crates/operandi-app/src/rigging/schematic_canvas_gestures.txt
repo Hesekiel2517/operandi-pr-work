@@ -62,7 +62,7 @@
   status "Ready", item Some(3), lit nodes 1, lit wires 0, Delete Wire false
   piece at Some(("320.00", "46.00")), zoom Some("1.0000")
 ## double-click a stub brings its node beside (SC-14)
-  frame 4: operandi.rig.schematicPlace workspace:6 place:item:2@95/72
+  frame 4: operandi.rig.schematicPlace workspace:6 place:item:2@95/90
   status "Ready", item Some(3), lit nodes 2, lit wires 0, Delete Wire false
   piece at Some(("320.00", "46.00")), zoom Some("1.0000")
 ## right-click a node opens its menu
@@ -77,7 +77,7 @@
 ## Fit frames the page (SC-66)
   frame 0: operandi.rig.schematicFit
   status "Ready", item Some(3), lit nodes 1, lit wires 0, Delete Wire false
-  piece at Some(("396.23", "260.97")), zoom Some("1.2208")
+  piece at Some(("396.23", "249.99")), zoom Some("1.2208")
 ## Fit selected frames the selected node
   frame 3: operandi.rig.schematicFit selected:true
   status "Ready", item Some(3), lit nodes 2, lit wires 0, Delete Wire false
