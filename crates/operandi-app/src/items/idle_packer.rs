@@ -62,7 +62,15 @@ pub(crate) fn enabled() -> bool {
 impl IdlePacker {
     /// Called once a frame, before the frame end sheds open copies. Starts
     /// at most one job; says when to look again (a repaint), if it should.
-    pub(crate) fn frame(&mut self, editor: &mut Editor, now: Instant) -> Option<Duration> {
+    /// `busy`: the view is still filling in its picture; like a live tool,
+    /// it restarts the quiet wait (packing then slowed scene b's first
+    /// picture on the Mac).
+    pub(crate) fn frame(
+        &mut self,
+        editor: &mut Editor,
+        now: Instant,
+        busy: bool,
+    ) -> Option<Duration> {
         self.note_reopened(editor);
         if let Some(done) = self.finished() {
             // The next frame's shed frees the open form.
@@ -73,7 +81,7 @@ impl IdlePacker {
         }
         self.done = false;
         let stamp = editor.scene.items.stamp();
-        let live = editor.session.live.is_some();
+        let live = editor.session.live.is_some() || busy;
         match self.quiet_since {
             Some((_, seen)) if seen == stamp && !live => {}
             _ => {
@@ -152,6 +160,17 @@ impl IdlePacker {
     /// `PACK_BATCH_POLYGONS` (at least one); false when there are none.
     fn start_next(&mut self, editor: &Editor) -> bool {
         let active = editor.scene.selection.item;
+        // A mesh several items show (instances, Replicas' sources) stays
+        // open: the instanced drawing and edits through any of its items
+        // kept opening and rebuilding it (scene c on the Mac: first edit
+        // 3 -> 21 s).
+        let mut shown_by: HashMap<u64, usize> = HashMap::new();
+        for item in editor.scene.items.iter() {
+            *shown_by.entry(item.mesh.stamp()).or_default() += 1;
+        }
+        let shared = |item: &operandi_core::Item| {
+            item.instance_of.is_some() || shown_by.get(&item.mesh.stamp()).is_some_and(|&n| n > 1)
+        };
         let mut polygons = 0;
         let mut stamps = Vec::new();
         let mut jobs = Vec::new();
@@ -160,6 +179,7 @@ impl IdlePacker {
             if Some(item.id) == active
                 || self.skip.contains(&stamp)
                 || item.is_static_mesh()
+                || shared(item)
                 || stamps.contains(&stamp)
             {
                 continue;
@@ -217,7 +237,7 @@ mod tests {
     fn run(packer: &mut IdlePacker, e: &mut Editor, start: Instant, frames: u32) {
         for f in 0..frames {
             let now = start + Duration::from_millis(100 * u64::from(f));
-            let again = packer.frame(e, now);
+            let again = packer.frame(e, now, false);
             e.shed_open_copies();
             if again.is_none() {
                 return;
@@ -250,6 +270,33 @@ mod tests {
     }
 
     #[test]
+    fn a_mesh_several_items_show_stays_open() {
+        let (mut e, id) = scene();
+        let mesh = e.scene.item(id).unwrap().mesh.clone();
+        e.dispatch(Command::NewMesh).unwrap();
+        e.scene.active_mut().unwrap().mesh = mesh;
+        e.dispatch(Command::NewMesh).unwrap();
+        let mut packer = IdlePacker::default();
+        let start = Instant::now();
+        run(&mut packer, &mut e, start, 15);
+        run(&mut packer, &mut e, start + PACK_QUIET, 50);
+        assert!(!e.scene.item(id).unwrap().mesh.has_packed());
+        assert!(packer.has_nothing_left());
+    }
+
+    #[test]
+    fn a_filling_view_restarts_the_wait() {
+        let (mut e, id) = scene();
+        let mut packer = IdlePacker::default();
+        let start = Instant::now();
+        packer.frame(&mut e, start, false);
+        packer.frame(&mut e, start + Duration::from_secs(1), true);
+        packer.frame(&mut e, start + PACK_QUIET, false);
+        assert!(packer.running.is_none());
+        assert!(!e.scene.item(id).unwrap().mesh.has_packed());
+    }
+
+    #[test]
     fn a_change_or_a_live_tool_restarts_the_wait() {
         let (mut e, id) = scene();
         let mut packer = IdlePacker::default();
@@ -278,7 +325,7 @@ mod tests {
             // Something reads it through `Deref` each frame.
             let _ = e.scene.item(id).unwrap().mesh.faces.len();
             let now = start + Duration::from_secs(30 + u64::from(f));
-            packer.frame(&mut e, now);
+            packer.frame(&mut e, now, false);
             e.shed_open_copies();
         }
         let mesh = &e.scene.item(id).unwrap().mesh;
@@ -322,7 +369,7 @@ mod pick_tests {
         let start = Instant::now();
         for f in 0..50u64 {
             let now = start + PACK_QUIET + Duration::from_millis(100 * f);
-            packer.frame(&mut a.editor, now);
+            packer.frame(&mut a.editor, now, false);
             if a.editor.shed_open_copies() > 0 {
                 a.surface_cache.shed_open_copies(&a.editor.scene);
             }

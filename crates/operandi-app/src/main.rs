@@ -3706,9 +3706,11 @@ impl Operandi {
         // them first; packing through the shared list would copy it and
         // leave the steps holding the open meshes.
         if crate::items::idle_packer::enabled()
-            && let Some(after) = self
-                .idle_packer
-                .frame(&mut self.editor, std::time::Instant::now())
+            && let Some(after) = self.idle_packer.frame(
+                &mut self.editor,
+                std::time::Instant::now(),
+                self.gpu_memory.fill.waiting > 0,
+            )
         {
             ctx.request_repaint_after(after);
         }
