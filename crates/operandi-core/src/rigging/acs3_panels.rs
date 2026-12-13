@@ -154,6 +154,7 @@ pub fn channels(module: &str) -> Vec<Channel> {
             out.push(links::percent(aim::AUTO_STRETCH, "Auto Stretch Amount", 0.));
         }
         "base" => out.push(links::boolean(CYCLE_MODE, "Cycle Mode", false)),
+        "retargeting" => out.extend(crate::rigging::acs3_retarget_skeleton::panel_channels()),
         _ => {
             out.push(isolate::channel());
             out.push(links::boolean(SHOW_CONTROLLERS, "Show Controllers", true));
@@ -355,6 +356,16 @@ pub fn build(scene: &mut Scene, root: u64) -> Result<()> {
     if let Some(main) = base.or_else(|| rig.controller("root.C.main")) {
         let p = at(scene, main) - right * (0.25 * size);
         add(scene, "base", c, main, p)?;
+    }
+    // ---- the Retarget Biped's Retargeting panel (on the Base, to the
+    // character's left of the Root).
+    let retargets = rig
+        .module_instances()
+        .iter()
+        .any(|m| m.kind == crate::rigging::acs3_modules::BIPED_RETARGET);
+    if let (true, Some(main)) = (retargets, base.or_else(|| rig.controller("root.C.main"))) {
+        let p = at(scene, main) + right * (0.25 * size);
+        add(scene, "retargeting", c, main, p)?;
     }
     // ---- the eyes (above them, on the head) and each shoulder (above it).
     if let (Some(hc), Some(ej)) = (rig.controller("head.C.base"), rig.joint("eyes.C.base")) {

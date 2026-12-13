@@ -310,6 +310,8 @@ impl Eval<'_> {
         self.cache.computed += 1;
         let worlds: HashMap<u64, DMat4> = dep_worlds.into_iter().collect();
         let look = |t: u64| worlds.get(&t).copied().unwrap_or(DMat4::IDENTITY);
+        // Retarget drives (acs3_retarget_skeleton.rs) add to the local pose.
+        let local = crate::rigging::acs3_retarget_skeleton::apply(self.scene, id, local, &look);
         // Parent space: a dynamic parent (RG-20) or the static parent.
         let dynamic = pieces.iter().find(|p| p.kind == "dynamicParent");
         let mut w = match dynamic {
@@ -332,6 +334,7 @@ impl Eval<'_> {
         for p in pieces.iter().filter(|p| {
             p.kind != "dynamicParent"
                 && p.kind != crate::rigging::acs3_isolate::KIND
+                && p.kind != crate::rigging::acs3_retarget_skeleton::KIND
                 && !crate::ik::is_ik(&p.kind)
         }) {
             w = constrain(self.scene, p, w, &look);
