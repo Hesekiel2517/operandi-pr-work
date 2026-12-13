@@ -1045,6 +1045,8 @@ mod schematic_layout;
 mod schematic_pages;
 #[path = "script_item_targets.rs"]
 mod script_item_targets;
+#[path = "script_visibility_and_text_channels.rs"]
+mod script_visibility_and_text_channels;
 #[path = "scripts_gate.rs"]
 mod scripts_gate;
 #[path = "sculpt_brush_engine.rs"]

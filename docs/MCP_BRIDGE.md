@@ -722,8 +722,10 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `name` (string, required): New name, 1–1024 bytes.
   - `layer` (integer): A shader-tree layer id to rename instead (Operandi's own argument).
   - `item` (string): A mesh operation op:<item>:<op> or selection operation selop:<id>.
-- **`item.visibility`** — Toggle an item's visibility: it flips the current state, so the result depends on it. Read the state first (item_get visible), or set it outright with Python's operandi.put_items([{"item": id, "visible": False}]).
+- **`item.visibility`** — Show or hide an item, as its eye in the Items list does: visible true shows it, false hides it, left out toggles. A hidden item hides its children in the 3D view too unless children is false.
   - `item` (integer): Item id; default the active item.
+  - `visible` (boolean): true shows the item, false hides it; left out, the eye toggles.
+  - `children` (boolean): When hiding: true (default, as the eye with Auto Hide Child Items on) hides its children with it; false hides only the item.
 - **`item.parent`** — Parent an item to another (or to the scene root).
   - `item` (integer): Item id; default the active item.
   - `parent` (integer): New parent's id; omit for the scene root.

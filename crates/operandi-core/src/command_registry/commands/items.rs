@@ -280,12 +280,20 @@ pub(super) const COMMANDS: &[Entry] = &[
         ],
         )
         .example("item.name Base"),
-    script("item.visibility", Items, "Toggles an item's visibility.")
+    script("item.visibility", Items, "Shows or hides an item (visible:true|false; toggles without it).")
         .operandi()
         .undo()
         .headless(
-            "Toggle an item's visibility: it flips the current state, so the result depends on it. Read the state first (item_get visible), or set it outright with Python's operandi.put_items([{\"item\": id, \"visible\": False}]).",
-            &[JSON_ITEM],
+            "Show or hide an item, as its eye in the Items list does: visible true shows it, false hides it, left out toggles. A hidden item hides its children in the 3D view too unless children is false.",
+            &[
+            JSON_ITEM,
+            jopt("visible", "boolean", "true shows the item, false hides it; left out, the eye toggles."),
+            jopt(
+                "children",
+                "boolean",
+                "When hiding: true (default, as the eye with Auto Hide Child Items on) hides its children with it; false hides only the item.",
+            ),
+        ],
         ),
     script("item.parent", Items, "Parents an item to another, or to the scene root.")
         .undo()
