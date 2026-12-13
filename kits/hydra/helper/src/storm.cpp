@@ -239,7 +239,8 @@ void make_unlit(const UsdStageRefPtr& stage) {
     // UsdPreviewSurface's own diffuseColor when none is authored.
     const GfVec3f preview_default(0.18f);
     std::vector<UsdPrim> lights;
-    for (const UsdPrim& prim : stage->Traverse()) {
+    // By value: RemoveProperty below isn't const.
+    for (UsdPrim prim : stage->Traverse()) {
         if (prim.HasAPI<UsdLuxLightAPI>()) {
             lights.push_back(prim);
             continue;
