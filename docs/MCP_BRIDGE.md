@@ -138,7 +138,7 @@ claude mcp add operandi-live -- /path/to/target/debug/operandi-mcp --attach
 | `item_get` | one item's kind, transform and own properties (camera lens, film, clipping, depth of field, resolution; light type, intensity, colour, shape; a mesh's subdivision levels and polygon kinds), each with its unit | reads `Scene` |
 | `shader_tree_get` | the shader tree top row first (id, parent, depth, name, type, effect, eye, group tag); with `layer`, one layer in full: Layer block, channels with units, Gradient input and keys, Vertex Map map, Image Map image | `Scene::render_shader_tree` |
 | `material_get` / `material_set` | one Material's channels by material tag (`poly.setMaterial` name, default "Default"), Material layer name or `layer` id, e.g. `{"material": "Red", "diffuse_color": [0.8, 0.05, 0.05], "roughness": 0.25, "metallic": 1}`; also shading_model, name, enable, opacity, blend; one undo step | `ShaderTreeEdit::Replace` (the Shading panel's edit) |
-| `shader_layer_add` / `shader_layer_set` | add a layer (material, group, folder, shader, constant, image_map, gradient, vertex_map, variation, process, occlusion, or a procedural) into `parent` or a `material`'s group, then set it; or change one layer: effect, Gradient `input` and `value_keys` / `color_keys`, Vertex Map `map`, Image Map `image` (PNG/JPEG path or scene image id), group `tag`, `channels`; one undo step | `ShaderTreeEdit::Add`, `Replace`, `SetImage` |
+| `shader_layer_add` / `shader_layer_set` | add a layer (material, group, folder, shader, constant, image_map, gradient, vertex_map, variation, process, occlusion, or a procedural) into `parent` or a `material`'s group, then set it; or change one layer: effect, Gradient `input` and `value_keys` / `color_keys`, Vertex Map `map`, Image Map `image` (PNG/JPEG path or scene image id), group `tag`, `channels` (a channel can also go at the top level, e.g. `"roughness": 0.3`, as in `material_set`); one undo step | `ShaderTreeEdit::Add`, `Replace`, `SetImage` |
 | `subdivision_set` | Tab / Shift+Tab (`toggle`: subdivision or catmull_clark) on the selected polygons (all when none, or outside Polygon mode) and the mesh's levels and boundary rules; one undo step | `ToggleSubdivision`, `SetSubdivision` |
 | `camera_set` / `light_set` | camera or light properties, one undo step | `EditCamera` / `EditLight` (the panels' edits), `SetRenderCamera` |
 | `view_set` | app only: a view shows a named view or looks through a camera, and its `shading` style (wireframe, solid, vertex_map, shaded, texture, default, advanced, gooch, cel, reflection; the Display menu's names work too); `viewport` (index, 0 = first) picks the view and makes it active, default the active view; answers view, shading, viewport and the viewport count. Not saved with the scene, not an undo step | Camera view; `view3d.shadingStyle` |
@@ -652,8 +652,9 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`vert.weld`** — Weld vertices onto a target vertex.
   - `sources` (array of integers, required): Vertex indices to weld.
   - `target` (integer, required): Vertex index they move to.
-- **`item.create`** — Add an item from the Items list's Add menu (camera, a light, a mesh...), alone selected.
+- **`item.create`** — Add an item from the Items list's Add menu (camera, a light, a mesh...), alone selected. Without parent it goes after the selected item, as the Add menu places it; scripts that build a scene give parent.
   - `type` (string, required): Item type key; see the `types` list in command_help item.create.
+  - `parent` (string): An item id: the new item becomes its last child (local transform at the parent's origin). "root": at the end of the scene root. Left out: after the selected item, as the Add menu does (the MCP bridge's command_run uses root then).
 - **`operandi.kit.edit`** — Replay an owned kit edit plan on explicit item IDs. No running kit is required.
   - `plan` (object, required): Edit plan containing an operations array.
 - **`item.pattern`** — Select, unselect or hide the items whose names match a pattern (Items list header).
@@ -704,9 +705,9 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `item` (integer): Item id; omit to clear the item selection.
   - `mode` (integer): Accepted, not used yet (the map's mode).
   - `mask` (string): Accepted, not used yet (the map's mask).
-- **`item.delete`** — Delete the active item; with `children`, every selected item.
+- **`item.delete`** — Delete the active item; with `item`, that item whatever is selected (the rest of the selection stays); with only `children`, every selected item.
   - `children` (string): "delete" deletes their child items too; "root" moves them to the scene root in place (default).
-  - `item` (string): A mesh operation to delete instead, written op:<item>:<op> (Mesh Stack).
+  - `item` (item reference): The item to delete (an item id), or a mesh operation written op:<item>:<op> (Mesh Stack).
 - **`item.name`** — Rename the active item, a shader-tree layer, or a Mesh Stack or selection operation.
   - `name` (string, required): New name, 1–1024 bytes.
   - `layer` (integer): A shader-tree layer id to rename instead (Operandi's own argument).
@@ -716,7 +717,7 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`item.parent`** — Parent an item to another (or to the scene root).
   - `item` (integer): Item id; default the active item.
   - `parent` (integer): New parent's id; omit for the scene root.
-  - `keep_position` (boolean): Keep the item where it is in the world; default true.
+  - `keep_position` (boolean): true (default, as dragging in the Items list): the item stays where it is in the world, so its local transform changes. false: its local transform is kept, so it moves with its new parent.
   - `position` (integer): With item:op:<item>:<op>, the op's new place in evaluation order (0 runs first).
 - **`meshop.create`** — Add a mesh operation to the selected mesh, directly above the selected row of its Mesh Operations list (on top when none is selected). Polygons selected on the Base Mesh become its Select by Index.
   - `type` (string, required): Op type, such as prim.cube.item, poly.bevel.item, pmodel.meshmerge (Merge Meshes), boolean.meshop.item, solidDrill.meshop.item or axisDrill.meshop.item; command_help meshop.create lists every type (types).

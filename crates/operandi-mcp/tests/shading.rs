@@ -360,3 +360,42 @@ fn light_render_takes_the_panel_names_and_on_off() {
     }
     assert!(call(&mut b, "light_set", json!({"render": "Maybe"})).is_err());
 }
+
+/// MCP report 2026-12-13: shader_layer_set and shader_layer_add take
+/// channel values at the top level as material_set does, and a wrong name
+/// says where channels go.
+#[test]
+fn layer_channels_can_be_given_at_the_top_level() {
+    let mut b = red_cube();
+    let m = call(&mut b, "material_get", json!({"material": "Red"})).unwrap();
+    let layer = m["layer"].clone();
+    call(
+        &mut b,
+        "shader_layer_set",
+        json!({"layer": layer, "roughness": 0.4, "channels": {"metallic": 0.5}}),
+    )
+    .unwrap();
+    let m = call(&mut b, "material_get", json!({"material": "Red"})).unwrap();
+    assert_eq!(m["channels"]["roughness"], 0.4);
+    assert_eq!(m["channels"]["metallic"], 0.5);
+    let out = call(
+        &mut b,
+        "shader_layer_add",
+        json!({"type": "constant", "material": "Red", "value": 0.25, "opacity": 0.5}),
+    )
+    .unwrap();
+    let got = call(&mut b, "shader_tree_get", json!({"layer": out["layer"]})).unwrap();
+    assert_eq!(got["channels"]["value"], 0.25, "{got}");
+    assert_eq!(got["opacity"], 0.5);
+    let e = call(
+        &mut b,
+        "shader_layer_set",
+        json!({"layer": layer, "roughnes": 0.4}),
+    )
+    .unwrap_err();
+    assert!(e.contains("no channel roughnes and no setting"), "{e}");
+    assert!(
+        e.contains("roughness") && e.contains("under channels"),
+        "{e}"
+    );
+}

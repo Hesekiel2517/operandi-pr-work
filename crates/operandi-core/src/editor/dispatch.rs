@@ -325,6 +325,7 @@ impl Editor {
                     | Command::NewMeshBeside
                     | Command::NewNamedMesh(_)
                     | Command::AddItem(_)
+                    | Command::AddItemUnder { .. }
                     | Command::AddKitItem(_)
                     | Command::ItemPattern { .. }
             )

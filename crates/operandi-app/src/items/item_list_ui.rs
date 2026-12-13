@@ -226,7 +226,7 @@ fn type_checkboxes(ui: &mut Ui, ticks: &mut TypeTicks) {
 pub(crate) const COMMANDS: [(&str, &str); 3] = [
     (
         "item.create",
-        "Help: item.create <type> (old spelling item.add) adds one item after the selected item, alone selected (Add Item); an environment goes last, so it is the newest. Types: mesh, camera, backdrop, environment, light.area, light.cylinder, light.directional, light.dome, light.mesh, light.photometric, light.point, light.portal, light.spot, replicator (an empty Instancer).",
+        "Help: item.create <type> [parent:<item id>|root] (old spelling item.add) adds one item after the selected item, or as the last child of parent (at the root with parent:root), alone selected (Add Item); an environment goes last, so it is the newest. Types: mesh, camera, backdrop, environment, light.area, light.cylinder, light.directional, light.dome, light.mesh, light.photometric, light.point, light.portal, light.spot, replicator (an empty Instancer).",
     ),
     (
         "item.pattern",

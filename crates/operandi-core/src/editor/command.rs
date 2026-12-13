@@ -390,6 +390,15 @@ pub enum Command {
     /// `item.create <kit>.<name>`: one new item of a turned-on kit's kind
     /// (kits::kit_items), placed like Add Item's, alone selected.
     AddKitItem(String),
+    /// `item.create` from a script: one new item of `kind` (an Add Item
+    /// key or a turned-on kit's item kind) as the last child of `parent`,
+    /// or at the end of the root list without one, alone selected. Unlike
+    /// Add Item it doesn't go by the selection (GitHub: scripts building a
+    /// scene don't want new items to land beside whatever is selected).
+    AddItemUnder {
+        kind: String,
+        parent: Option<u64>,
+    },
     /// `operandi.shader.create <kit>.<name>`: a turned-on kit's material in the
     /// Shader Tree, placed as Add Layer places a Material relative to
     /// `selected` (kits::kit_materials).
@@ -578,6 +587,12 @@ pub enum Command {
     /// them to the root in place (item_delete.rs). One undo step. Plain
     /// `DeleteItem` on an item with children moves them to the root.
     DeleteItems(crate::item_delete::ChildrenOnDelete),
+    /// `item.delete item:<id>`: delete the given items whatever is
+    /// selected; the rest of the selection stays. One undo step.
+    DeleteGivenItems {
+        items: Vec<u64>,
+        children: crate::item_delete::ChildrenOnDelete,
+    },
     /// POP-PHY-10 Duplicate: a coincident copy of the selected item, named
     /// "Name (2)" (the next free number), alone selected.
     DuplicateItem,
