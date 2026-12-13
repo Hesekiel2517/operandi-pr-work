@@ -10,6 +10,7 @@ pub mod commands;
 pub mod environment;
 pub mod import;
 pub mod layout_check;
+pub mod layout_tags;
 pub mod primitives;
 pub mod properties;
 pub mod protocol;

@@ -24,7 +24,7 @@ use serde_json::{Map, Value, json};
 
 /// Tolerances when the layout doesn't give them: 5 mm, what the
 /// multi-agent test used for both.
-const DEFAULT_TOLERANCE: f64 = 0.005;
+pub const DEFAULT_TOLERANCE: f64 = 0.005;
 /// Metres to millimetres in answers.
 const MM: f64 = 1000.0;
 
@@ -159,7 +159,8 @@ fn shape(v: &Value, what: &str) -> Result<Shape> {
     }
 }
 
-fn contact(v: &Value, what: &str) -> Result<Contact> {
+/// One contact in the layout's JSON form.
+pub fn parse_contact(v: &Value, what: &str) -> Result<Contact> {
     let y = |default: Option<f64>| match v.get("y").and_then(Value::as_f64).or(default) {
         Some(y) => Ok(y),
         None => Err(format!("{what} needs a number y")),
@@ -207,7 +208,7 @@ fn part(name: &str, v: &Value) -> Result<Part> {
         None | Some(Value::Null) => Vec::new(),
         Some(Value::Array(a)) => a
             .iter()
-            .map(|c| contact(c, &format!("part {name} contact")))
+            .map(|c| parse_contact(c, &format!("part {name} contact")))
             .collect::<Result<_>>()?,
         Some(_) => return Err(format!("part {name}: contacts is a list")),
     };
@@ -255,31 +256,44 @@ pub fn parse_layout(v: &Value) -> Result<Layout> {
     })
 }
 
+/// An item's vertices and polygon centres in world space.
+pub fn world_points(
+    scene: &operandi_core::Scene,
+    item: &operandi_core::Item,
+) -> Result<Vec<DVec3>> {
+    let world = scene.world_matrix(item.id)?;
+    let v = &item.mesh.vertices;
+    let mut out: Vec<DVec3> = v.iter().map(|p| world.transform_point3(*p)).collect();
+    for face in item.mesh.faces.iter() {
+        let corners = &face.vertices;
+        if corners.len() > 2 {
+            let sum: DVec3 = corners.iter().map(|&k| v[k as usize]).sum();
+            out.push(world.transform_point3(sum / corners.len() as f64));
+        }
+    }
+    Ok(out)
+}
+
 /// The points checked: vertices and polygon centres of the given items
-/// (or every shown mesh), world space, as the view picks them.
+/// (or every shown mesh but the layout's proxies), world space, as the
+/// view picks them.
 fn points(editor: &Editor, items: Option<&[u64]>) -> Result<Vec<DVec3>> {
     let picked = editor.evaluated(operandi_core::evaluate::Purpose::Pick);
     let expanded = operandi_core::reference_item::expand(&picked);
     let scene = expanded.as_ref().unwrap_or(&picked);
-    let wanted = |id: u64| {
-        let owner = operandi_core::reference_item::member_reference(id).unwrap_or(id);
-        items.is_none_or(|ids| ids.contains(&owner))
+    let wanted = |item: &operandi_core::Item| {
+        let owner = operandi_core::reference_item::member_reference(item.id).unwrap_or(item.id);
+        match items {
+            Some(ids) => ids.contains(&owner),
+            None => !crate::layout_tags::is_proxy(item),
+        }
     };
     let mut out = Vec::new();
     for item in &scene.items {
-        if item.mesh.vertices.is_empty() || !wanted(item.id) || !scene.shows(item) {
+        if item.mesh.vertices.is_empty() || !wanted(item) || !scene.shows(item) {
             continue;
         }
-        let world = scene.world_matrix(item.id)?;
-        let v = &item.mesh.vertices;
-        out.extend(v.iter().map(|p| world.transform_point3(*p)));
-        for face in item.mesh.faces.iter() {
-            let corners = &face.vertices;
-            if corners.len() > 2 {
-                let sum: DVec3 = corners.iter().map(|&k| v[k as usize]).sum();
-                out.push(world.transform_point3(sum / corners.len() as f64));
-            }
-        }
+        out.extend(world_points(scene, item)?);
     }
     if out.is_empty() {
         return Err("Nothing to check: no shown mesh with points".into());
@@ -430,7 +444,8 @@ pub fn layout_check(editor: &Editor, args: &Map<String, Value>) -> Result<Value>
             let v: Value = serde_json::from_str(&text).map_err(|e| format!("{file}: {e}"))?;
             parse_layout(&v)?
         }
-        _ => return Err("Give layout (an object) or layout_file (a path), not both".into()),
+        (None, None) => crate::layout_tags::from_scene(editor)?,
+        _ => return Err("Give layout (an object) or layout_file (a path), not both; neither reads the scene's layout.part tags".into()),
     };
     let items = match args.get("items") {
         None | Some(Value::Null) => None,
@@ -448,7 +463,7 @@ pub fn layout_check(editor: &Editor, args: &Map<String, Value>) -> Result<Value>
 pub fn definition() -> Value {
     json!({
         "name": "layout_check",
-        "description": "Check a part of a multi-agent build against its layout, in millimetres; changes nothing. The layout (inline or a JSON file) gives each part its proxies (the hull it must stay inside: boxes {shape:\"box\", min, max} and upright cylinders {shape:\"cylinder\", centre (the middle), radius, height}, metres, world space, Y up), its contacts ({kind:\"floor\", y (default 0)}: lowest point there; {kind:\"wall\", z}: lowest Z there; {kind:\"top\", y}: highest point there; {kind:\"on\", y, point:[x, z], radius}: lowest point at y with the footprint centred within radius of point), allowed_overlaps ([[part, part], ...]) and tolerance_hull / tolerance_contact (metres, default 0.005). The part's geometry is every shown mesh (or items), as the view shows it, references' files included. Answers pass, bounds, hull (worst point outside the part's proxies), each contact (off_mm) and collisions (other parts' proxies its vertices or polygon centres reach into, deepest first, allowed or not). Storm pictures have no shadows on the Mac, so a floating part can look right; this measures it.",
+        "description": "Check a part of a multi-agent build against its layout, in millimetres; changes nothing. The layout (inline, a JSON file, or neither: the session's blocking items tagged layout.part, see layout_get) gives each part its proxies (the hull it must stay inside: boxes {shape:\"box\", min, max} and upright cylinders {shape:\"cylinder\", centre (the middle), radius, height}, metres, world space, Y up), its contacts ({kind:\"floor\", y (default 0)}: lowest point there; {kind:\"wall\", z}: lowest Z there; {kind:\"top\", y}: highest point there; {kind:\"on\", y, point:[x, z], radius}: lowest point at y with the footprint centred within radius of point), allowed_overlaps ([[part, part], ...]) and tolerance_hull / tolerance_contact (metres, default 0.005). The part's geometry is every shown mesh but tagged proxies (or items), as the view shows it, references' files included. Answers pass, bounds, hull (worst point outside the part's proxies), each contact (off_mm) and collisions (other parts' proxies its vertices or polygon centres reach into, deepest first, allowed or not). Storm pictures have no shadows on the Mac, so a floating part can look right; this measures it.",
         "inputSchema": {"type": "object", "properties": {
             "part": {"type": "string", "description": "The part's name in the layout."},
             "layout": {"type": "object", "description": "The layout: {parts: {name: {proxies, contacts}}, allowed_overlaps, tolerance_hull, tolerance_contact}."},

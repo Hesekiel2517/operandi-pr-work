@@ -5,6 +5,11 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
+- Layouts kept in the scene: blocking items tagged `layout.part`
+  (plus `layout.shape`, `layout.contacts`, `layout.allow`) are a part's
+  proxies. MCP `layout_get` returns or writes them as a layout file for
+  headless workers, and `layout_check` reads them when no layout is
+  given.
 - MCP `layout_check`: checks a part of a multi-agent build against its
   layout (proxy hull, floor / wall / top / on contacts, other parts'
   proxies except allowed pairs) and answers how far off each is in
