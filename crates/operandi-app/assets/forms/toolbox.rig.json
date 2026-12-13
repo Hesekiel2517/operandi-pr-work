@@ -319,6 +319,23 @@
       "tooltip": "A Biped rig with guides to fit to your character (ACS-10). Auto Rig, ported from Auto Character System 3 by Lukasz Pazera (MIT) · operandi.acs.rigAdd"
     },
     {
+      "command": "operandi.acs.rigAdd preset:retargetBiped",
+      "label": "New Retarget Biped Rig",
+      "tooltip": "A Retarget Biped rig: the Biped's limbs and face on a three-segment spine, with a retarget skeleton for motion capture after Build Skeleton · Shift+click: Retarget Biped Game · Alt+click: Retarget Biped Unreal (both without the face). After Auto Character System 3 by Lukasz Pazera (MIT) · operandi.acs.rigAdd preset:retargetBiped",
+      "variants": {
+        "shift": {
+          "line": "operandi.acs.rigAdd preset:retargetBipedGame",
+          "label": "New Retarget Biped Game Rig",
+          "tooltip": "A Retarget Biped Game rig: no jaw or eyes, two-segment spine · operandi.acs.rigAdd preset:retargetBipedGame"
+        },
+        "alt": {
+          "line": "operandi.acs.rigAdd preset:retargetBipedUnreal",
+          "label": "New Retarget Biped Unreal Rig",
+          "tooltip": "A Retarget Biped Unreal rig: no jaw or eyes, two-segment spine · operandi.acs.rigAdd preset:retargetBipedUnreal"
+        }
+      }
+    },
+    {
       "command": "operandi.acs.guideFit",
       "label": "Fit Guides to Mesh",
       "icon": "guide-fit",
