@@ -43,6 +43,7 @@ pub(super) const COMMANDS: &[Entry] = &[
         ]).side_effect(),
     script("scene.close", Files, "Closes the current scene (asks first when it has unsaved changes).").side_effect(),
     script("scene.closeAll", Files, "Asks to close every open scene.").side_effect(),
+    super::scene_import::ENTRY,
     // USD import (docs/BEHAVIOR-USD-IMPORT.md): Operandi's own name, a
     // placeholder until the registry thread rules on it.
     script("operandi.usd.import", Files, "Opens a USD file (.usd, .usda, .usdc, .usdz) as a new unsaved scene with these import options and shows the import report: upAxis file/y/z, units file/m/cm/mm/in/ft, materials materialx/preview/none, cameras, lights and graphs (the node graph sidecar, graphsFile or <name>_graphs.json beside it) true/false, payloads:false to leave payloads unloaded (each payload prim a box to load later). Without a filename opens the file panel, whose USD files ask the Import USD options.")

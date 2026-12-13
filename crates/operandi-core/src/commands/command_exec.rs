@@ -503,9 +503,8 @@ fn built_in_scene_items(
                 },
             }
         }
-        // The map's Select Item; mode and mask are accepted, not used yet
-        // (PD-Q12).
-        "select.item" => Command::SelectItem(opt_u64(a, "item")?),
+        // The map's Select Item (PD-Q12): mode set, add, remove, toggle.
+        "select.item" => crate::commands::select_item_mode::command(e, a)?,
         // The map's Transform Channel (PD-Q12): one channel, through Item
         // Transform, which the core routes into a live item tool's tweak on
         // its Texture Locator (planar_texture.rs).
@@ -694,6 +693,10 @@ fn built_in_item_edits(
         },
         // Drop Action (drop-action-2026-11-06); see `drop_action_command`.
         "item.drop" => drop_action_command(e, a)?,
+        "layer.mergeMeshes" if e.scene.selected_items().len() < 2 => {
+            return Err("Merge: select two or more meshes (select.item mode:add)".into());
+        }
+        "layer.mergeMeshes" => Command::MergeItems,
         "item.transform" => {
             let id = match opt_u64(a, "item")? {
                 Some(id) => id,

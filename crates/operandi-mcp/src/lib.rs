@@ -7,6 +7,7 @@
 //! `operandi-mcp --attach` forwards stdio to it.
 pub mod bridge;
 pub mod commands;
+pub mod environment;
 pub mod import;
 pub mod primitives;
 pub mod properties;

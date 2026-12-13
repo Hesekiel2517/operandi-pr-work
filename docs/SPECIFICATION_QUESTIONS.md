@@ -11713,3 +11713,12 @@ Spec ac-axis-fields-2026-12-12 (AAX-01..18).
   Toolbox, Items and Properties (side_copies.rs); the other palettes already
   worked this way. The Float entry on a panel's header still moves the panel.
   Specs (private repo) LAY-50 to be updated to match.
+
+## Scene building from scripts (MCP feature requests, 2026-12-13)
+
+- select.item mode numbers: the name map types `mode` as an integer. Operandi
+  takes set / add / remove / toggle as words and 0-3 in that order.
+  Provisional until research confirms the reference's numbering.
+- `operandi.scene.import` (scripts' import without a dialog) has no name in
+  the map; Operandi's own name until one is found. Its added items become
+  the item selection, as MCP `scene_import` always did.

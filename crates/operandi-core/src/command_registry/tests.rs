@@ -258,7 +258,9 @@ fn headless_entries_carry_their_arguments() {
     // operandi.acs.skeletonBake (ACS3 Skeleton Bake).
     // operandi.acs.retargetSkeletonAttach / Detach (Retarget Biped).
     // Six operandi.acs.module* commands (ACS3 lane 2f).
-    assert_eq!(crate::command_exec::specs().count(), 568);
+    // operandi.cloud.set, operandi.scene.import and layer.mergeMeshes
+    // (scene building from scripts).
+    assert_eq!(crate::command_exec::specs().count(), 571);
 }
 
 #[test]
