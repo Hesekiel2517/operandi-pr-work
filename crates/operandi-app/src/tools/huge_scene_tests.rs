@@ -416,6 +416,7 @@ fn idle_pack(run: &mut Run, a: &mut Operandi) {
     run.readout(a, "idle_pack_given_back");
     operandi_core::mesh_slot::record_open_sites(true);
     let opens = operandi_core::mesh_slot::read_opens();
+    let rebuilds = a.rebuild_totals();
     run.measure(a, "orbit_packed", |run, a| {
         let frames = run.frames(a, ORBIT_FRAMES, |a, _| {
             a.camera.yaw += std::f64::consts::TAU / ORBIT_FRAMES as f64;
@@ -424,6 +425,11 @@ fn idle_pack(run: &mut Run, a: &mut Operandi) {
         (frames, 0)
     });
     print_readers(run, "orbit_packed", opens);
+    println!(
+        "REBUILDS {} orbit_packed before {rebuilds:?} after {:?}",
+        run.scene,
+        a.rebuild_totals()
+    );
     let packed = a
         .editor
         .scene

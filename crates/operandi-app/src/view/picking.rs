@@ -388,11 +388,19 @@ impl SurfaceCache {
     /// data, equal to it, without the open form. Otherwise the surfaces
     /// keep every packed mesh's open form alive (huge-scene E3e: 1,937 of
     /// 2,003 meshes on scene b). Says how many items it copied.
-    pub fn shed_open_copies(&self) -> usize {
+    ///
+    /// An item the scene still holds unchanged is replaced by the scene's
+    /// own handle, so the cache's per-frame comparisons stay pointer checks
+    /// (a copy of its own made every orbit frame compare item contents:
+    /// 3 -> 8-12 s on scene b's orbit).
+    pub fn shed_open_copies(&self, scene: &Scene) -> usize {
         let mut shed = 0;
         let mut one = |item: &mut operandi_core::Item| {
             if item.mesh.has_spare_open() {
-                *item = item.deep_copy();
+                *item = match scene.item(item.id) {
+                    Some(now) if now == item && !now.mesh.has_spare_open() => now.clone(),
+                    _ => item.deep_copy(),
+                };
                 shed += 1;
             }
         };

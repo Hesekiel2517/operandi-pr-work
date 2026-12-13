@@ -301,7 +301,7 @@ mod pick_tests {
             let now = start + PACK_QUIET + Duration::from_millis(100 * f);
             packer.frame(&mut a.editor, now);
             if a.editor.shed_open_copies() > 0 {
-                a.surface_cache.shed_open_copies();
+                a.surface_cache.shed_open_copies(&a.editor.scene);
             }
             a.pick_surface();
             std::thread::sleep(Duration::from_millis(5));
@@ -311,5 +311,9 @@ mod pick_tests {
         }
         assert!(a.editor.scene.item(id).unwrap().mesh.is_packed());
         assert!(!open.is_alive(), "nothing keeps the open form");
+        // The cache now shares the scene's handle: comparing stays cheap.
+        let builds = a.surface_cache.builds();
+        a.pick_surface();
+        assert_eq!(a.surface_cache.builds(), builds);
     }
 }
