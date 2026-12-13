@@ -11739,6 +11739,11 @@ Spec ac-axis-fields-2026-12-12 (AAX-01..18).
 - `operandi.scene.import` (scripts' import without a dialog) has no name in
   the map; Operandi's own name until one is found. Its added items become
   the item selection, as MCP `scene_import` always did.
+- Mesh Stack op values as item channels (`op<id>.<name>`, meshop_channels.rs):
+  the name form is Operandi's own and provisional. Research: what the
+  reference calls a mesh operation's channels when a link or a key names
+  them, and whether a driven op value shows as driven in the op's
+  Properties.
 
 ### ACS3 Biped variants, muscle joints and eyelids
 
