@@ -195,9 +195,14 @@ pub fn run(e: &mut Editor, name: &str, a: &Args) -> Result<Option<Command>> {
 /// milestone's own 15-guide biped.
 fn rig_add(e: &mut Editor, a: &Args) -> Result<Option<Command>> {
     let preset = match text(a, "preset").unwrap_or("biped").trim() {
-        p if p.eq_ignore_ascii_case("biped") => crate::acs3_biped::PRESET,
         p if p.eq_ignore_ascii_case("simpleBiped") => "simpleBiped",
-        p => return Err(format!("preset is biped or simpleBiped, not {p}")),
+        p => match crate::rigging::acs3_templates::named(p) {
+            Some(t) => t.preset,
+            None => {
+                let names = crate::rigging::acs3_templates::names().join(", ");
+                return Err(format!("preset is {names} or simpleBiped, not {p}"));
+            }
+        },
     };
     let height = num(a, "height")?.unwrap_or(1.8);
     let at = vec3(a, "position")?.unwrap_or(DVec3::ZERO);

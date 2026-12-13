@@ -103,8 +103,13 @@ pub struct ControllerPlan {
     /// controller); otherwise at its joint, turned like it.
     pub ground: bool,
     /// Placed at joint `.0`, turned like joint `.1`, driving no joint
-    /// itself (the spine's Lower and Upper controllers).
+    /// itself (the spine's Lower and Upper controllers) unless `drive`
+    /// names one.
     pub at: Option<(String, String)>,
+    /// With `at`: the joint it drives all the same, from where `at`
+    /// puts it (the Retarget Biped's Hips, at the Root's tip, turn the
+    /// Root joint about it).
+    pub drive: Option<String>,
     /// A spline spine Tweak: its parent is the spine's own output item
     /// (acs3_spline_spine.rs), not a controller.
     pub on_spine: bool,
@@ -128,7 +133,8 @@ pub fn plan(rig: &CharacterRig) -> Vec<ControllerPlan> {
     let mut out = crate::rigging::acs3_modules::controllers(
         &rig.module_instances(),
         &rig.options,
-        &acs3_biped::look,
+        &rig.acs3_template()
+            .map_or(acs3_biped::look as fn(&str, &str) -> Look, |t| t.look),
     );
     out.retain(|p| match &p.at {
         Some((a, b)) => rig.joint(a).is_some() && rig.joint(b).is_some(),
@@ -196,13 +202,11 @@ pub fn build(scene: &mut Scene, root: u64) -> Result<()> {
                     continue;
                 };
                 let (_, q, _) = t.to_scale_rotation_translation();
-                (
-                    None,
-                    DMat4::from_rotation_translation(q, a.w_axis.truncate()),
-                )
+                let place = DMat4::from_rotation_translation(q, a.w_axis.truncate());
+                (p.drive.as_deref().and_then(rest_of), place)
             }
             None => match rest_of(&p.role) {
-                Some((j, m)) => (Some(j), m),
+                Some((j, m)) => (Some((j, m)), m),
                 None => continue,
             },
         };
@@ -255,8 +259,8 @@ pub fn build(scene: &mut Scene, root: u64) -> Result<()> {
             role: p.role.clone(),
             item: id,
         });
-        if let Some(joint) = joint {
-            follow(scene, joint, id, world.inverse() * jw)?;
+        if let Some((joint, rest)) = joint {
+            follow(scene, joint, id, world.inverse() * rest)?;
         }
     }
     // Controllers the plan no longer has (fewer vertebrae, say).

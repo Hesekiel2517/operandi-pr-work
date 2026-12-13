@@ -8,7 +8,7 @@ pub(super) const COMMANDS: &[Entry] = &[
         .on_editor(
             "Add a Biped rig: a root Group Locator named name holding a Guides group with the Biped's guides (ACS3's Biped: spine, neck, head, jaw, eyes, shoulders, arms, fingers and legs with foot pivots, left and right), height tall, standing at position facing +Z. One undo step; the rig is selected.",
             &[
-            jopt("preset", "string", "biped (default: the ACS3 Biped) or simpleBiped (the 15-guide biped of older scenes)."),
+            jopt("preset", "string", "biped (default: the ACS3 Biped), retargetBiped, retargetBipedGame, retargetBipedUnreal (ACS3's Retarget Biped and its face-less variants) or simpleBiped (the 15-guide biped of older scenes)."),
             jopt("name", "string", "The root's name (default Biped)."),
             jopt("height", "number", "Reference size: the character's height in metres (default 1.8)."),
             jopt("position", "string", "Where its feet stand, x,y,z (default 0,0,0)."),

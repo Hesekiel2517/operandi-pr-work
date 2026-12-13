@@ -17,6 +17,14 @@ Auto Rig is ported from Auto Character System 3 by Lukasz Pazera (MIT). Its Bipe
 
 You can go back to step 5 at any time: move guides, then **Build Skeleton** again. The joints move onto the guides and a bound mesh keeps its weights.
 
+## Retarget Biped
+
+ACS3's **Retarget Biped** is a second rig type built for motion capture and game characters: the same limbs, hands, head and face as the Biped, on a spine of three plain segments with a separate Chest, shoulders that turn by hand, and a Root with two controllers. **Root Main**, a flat box at the pelvis, moves and turns the whole body; **Root Hips**, a ring where the spine starts, turns the pelvis about that point. The spine and the legs hang from the Hips.
+
+Two variants leave the face out (no jaw or eyes) and start with a two-segment spine: **Retarget Biped Game** and **Retarget Biped Unreal**. Its Spine option takes 2 or 3 segments.
+
+Scripts make one with `operandi.acs.rigAdd preset:retargetBiped` (or `retargetBipedGame`, `retargetBipedUnreal`); everything after that (fitting, building, binding) works as for the Biped.
+
 ## Contexts
 
 A rig shows a different face for each step. Pick one from the context flyout:
