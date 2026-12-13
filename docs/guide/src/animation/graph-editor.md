@@ -65,7 +65,7 @@ Select a key to see its handles, then drag a handle end to change the slope. A l
 
 ## Before and after the keys
 
-**Pre** and **Post** set what a curve does before its first key and after its last: **Constant**, **Linear**, **Repeat**, **Oscillate**, **Offset Repeat**, **Reset** and their smooth versions. **Cycle** makes the last key match the first, so a repeat loops without a jump.
+**Pre** and **Post** set what a curve does before its first key and after its last: **Constant**, **Linear**, **Repeat**, **Oscillate**, **Offset Repeat**, **Reset** and their smooth versions. **Cycle** makes the last key match the first, so a repeat loops without a jump. Its button is lit while cycle is on for the selected channels (or the channels of the selected keys); click it again to turn cycle off.
 
 ## Look around
 
