@@ -1,6 +1,6 @@
 # Node graphs: interaction
 
-**Draft 30, 2026-12-13** (group A: Q4, Q19 as Sylvain's position; Q47 settled: group to group in one drag; Q16, Q17, Q18, Q20 settled; Arrange packs nodes down to a safe zone; orientation per domain with a nodegraph override; wire elbows; notes; Q46 settled: Cmd on macOS; groups reached by Shift+drag move as one block; Ctrl+Shift+drag moves upstream; box and lasso select groups and nodegraph ports; Shift+drag a group; Ctrl+drag into and out of groups; Shift+drag moves downstream; attached nodegraph port instances; drop menu with nodegraph ports; paste makes another node of the same target (Q38); wire to add connector opens a searchable channel menu (Q40); zoom like the viewport; X cut tool; channel editing as in Properties; pinned nodes; Arrange: fewer crossings, groups as blocks; every button is a command; minimap gestures; double-click expands; Delete on reference nodes, Q15 settled; Alt+Shift+drag cuts; pan, box/lasso, cut line, port fan; Ctrl/Cmd+G; moving nodes in and out with a modifier; groups; targets; the user-built channel mapping; orientation and compact nodes). Part of the node graph specification. It covers
+**Draft 31, 2026-12-13** (group A decided by Jason: Q4, Q14, Q19; Q47 settled: group to group in one drag; Q16, Q17, Q18, Q20 settled; Arrange packs nodes down to a safe zone; orientation per domain with a nodegraph override; wire elbows; notes; Q46 settled: Cmd on macOS; groups reached by Shift+drag move as one block; Ctrl+Shift+drag moves upstream; box and lasso select groups and nodegraph ports; Shift+drag a group; Ctrl+drag into and out of groups; Shift+drag moves downstream; attached nodegraph port instances; drop menu with nodegraph ports; paste makes another node of the same target (Q38); wire to add connector opens a searchable channel menu (Q40); zoom like the viewport; X cut tool; channel editing as in Properties; pinned nodes; Arrange: fewer crossings, groups as blocks; every button is a command; minimap gestures; double-click expands; Delete on reference nodes, Q15 settled; Alt+Shift+drag cuts; pan, box/lasso, cut line, port fan; Ctrl/Cmd+G; moving nodes in and out with a modifier; groups; targets; the user-built channel mapping; orientation and compact nodes). Part of the node graph specification. It covers
 what the user does with a node graph: moving around, selecting, adding
 nodes, connecting, splitting a composed port, deleting, arranging, editing
 values, and how the graph links to the rest of Operandi. The words come
@@ -38,10 +38,13 @@ Default keys are *provisional*: every one lives in the editable Input Map.
 
 ## 2. Moving around
 
-- **NG-150** **Pan** (Sylvain, 2026-12-13): **Alt+left-drag** or
-  **right-drag** anywhere, over nodes and wires too, or two-finger scroll
-  on a trackpad. Left-drag on empty space is the selection (NG-162) and
-  middle-drag is the cut line (NG-184a). Panning is never an undo step.
+- **NG-150** **Pan** follows the user's **3D view navigation preset**
+  (Jason, 2026-12-13, Q14), so the graph and the flat 3D views pan the
+  same way, over nodes and wires too; two-finger scroll on a trackpad
+  also pans. Left-drag on empty space is always the selection (NG-162).
+  Middle-drag is the cut line (NG-184a) only where the preset leaves the
+  middle button free; otherwise X then drag cuts. The mockup pans with
+  Alt+drag and right-drag as a stand-in for a preset. Panning is never an undo step.
   The right-click menu opens on a right-click that doesn't move.
 - **NG-151** **Zoom** (Sylvain, 2026-12-13): the same controls as the
   3D viewport: the **mouse wheel**, **Alt+Shift+drag** (right or up zooms
@@ -52,7 +55,8 @@ Default keys are *provisional*: every one lives in the editable Input Map.
   undo step and never saved in the scene.
 - **NG-152** **Fit:** *Fit All* frames every node on the page; *Fit
   Selected* frames the selection. Both are in the level's toolbar and on
-  keys (NG-240). A page shown for the first time fits itself.
+  the same keys as the 3D view: **A** frames everything, **Shift+A**
+  frames the selection (Jason, 2026-12-13, Q19; NG-240). A page shown for the first time fits itself.
 - **NG-152a** **Minimap** (NG-135a): a click in it centres the view on
   that spot; dragging in it slides the view. Like panning, it's never an
   undo step.
@@ -322,7 +326,7 @@ the material board; this section makes them one.
 - **NG-202** **Hide** keeps a node on the page but folds it out of sight;
   its wires show as stubs, and double-clicking a stub shows it again
   (today's material board). Hide and Remove from Page stay **two
-  actions with clear names** (Sylvain's position, 2026-12-13, to confirm with Jason, Q4).
+  actions with clear names** (Jason, 2026-12-13, Q4).
 - **NG-203** **Locked nodes and wires** (NG-105) refuse Delete with the
   reason ("The Output node belongs to the material"). Deleting a mixed
   selection deletes what it can, skips the locked parts, and says how many
@@ -556,7 +560,7 @@ the material board; this section makes them one.
 - **NG-240** Every key is an Input Map action (shown in menus and tooltips from the
 map). Every button runs a command too (NG-357), so any toolbar, menu or
 panel button can be given a key; page 06 lists them (section 3.6). These keys act **only while the pointer is over the canvas**, never
-elsewhere in the app, and every one can be remapped (Sylvain's position, 2026-12-13, to confirm with Jason, Q19).
+elsewhere in the app, and every one can be remapped (Jason, 2026-12-13, Q19).
 **Space is not used** on the canvas: it already opens Mini Properties or
 cycles selection modes (#1075).
 
@@ -566,7 +570,7 @@ cycles selection modes (#1075).
 | Delete | Delete, Backspace |
 | Remove from Page | Shift+Delete |
 | Hide | H |
-| Fit All / Fit Selected | A / F |
+| Fit All / Fit Selected | A / Shift+A (as in the 3D view) |
 | Arrange | L |
 | Pin / Unpin the selection | P |
 | Select All / None | Cmd+A / Cmd+Shift+A |
@@ -577,9 +581,9 @@ cycles selection modes (#1075).
 | Move a node with everything upstream | Ctrl+Shift+drag (Cmd+Shift on macOS) |
 | Go out a level | Cmd+Up |
 | Find | Cmd+F |
-| Pan | Alt+drag, right-drag, two-finger scroll, click or drag in the minimap |
+| Pan | The user's 3D view navigation preset, two-finger scroll, click or drag in the minimap |
 | Box or lasso selection (switch in the toolbar) | Left-drag on empty space |
-| Cut wires | Middle-drag, or X then drag |
+| Cut wires | Middle-drag where the navigation preset leaves it free, or X then drag |
 | Zoom | Mouse wheel, Alt+Shift+drag, pinch |
 | Cancel drag | Escape |
 
@@ -615,7 +619,7 @@ clash with the same keys in the 3D view.
 | NG-213 copy / paste | No | No | New |
 | NG-221 Properties shows the node | No | Layers yes, free nodes in a side panel | Rig |
 | NG-230 Driven by… | Yes | "driven by nodes" button | Frame the node too |
-| NG-150 pan with Alt / right-drag | Left-drag pans | Middle / left-drag pans | Change |
+| NG-150 pan by the 3D view navigation preset | Left-drag pans | Middle / left-drag pans | Change |
 | NG-162 box or lasso selection | No | Box | Lasso new |
 | NG-184a cut line | No | No | New |
 | NG-215 groups | No | No (MaterialX graphs have them in files) | New |
@@ -627,7 +631,6 @@ clash with the same keys in the 3D view.
 
 Decided (Sylvain, 2026-12-13): Q16 rig pieces stay graph-only for now; Q17 Add menu by family with a Recent group; Q18 layout on read-only levels saved per user; Q20 paste between files as text through the clipboard.
 
-- **Q14 Left-drag on empty space.** Settled for the spec (Sylvain,
-  2026-12-13): selection, with pan on Alt+drag or right-drag (NG-150).
-  Still to agree with Jason, since the rig Schematic pans on left-drag
-  today (SC-Q12).
+- ~~Q14 Left-drag on empty space~~: decided (Jason, 2026-12-13):
+  selection; panning follows the 3D view navigation preset (NG-150). This
+  changes the rig Schematic, which pans on left-drag today (SC-Q12).

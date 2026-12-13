@@ -1,6 +1,6 @@
 # Node graphs: commands and scripting
 
-**Draft 13, 2026-12-13** (group A: Q27, Q28, Q29, Q31 as Sylvain's position; Q30 settled; nodegraph port commands; graph.zoom; graph.pin; every button is a command; graph.delete on reference nodes; reparent details; groups; targets; channel mapping; orientation and display). Part of the node graph specification. Pages 02 to
+**Draft 14, 2026-12-13** (group A decided by Jason: Q27, Q28, Q29, Q31; Q30 settled; nodegraph port commands; graph.zoom; graph.pin; every button is a command; graph.delete on reference nodes; reparent details; groups; targets; channel mapping; orientation and display). Part of the node graph specification. Pages 02 to
 05 say what a node graph is and what the user does with it. This page says
 which **commands** carry out every one of those rules, how they name
 levels, nodes, ports and wires, what the **query** returns, and how
@@ -30,9 +30,10 @@ command names here are *provisional*.
 - **NG-353** **Recorded lines carry explicit values** (NG-61, UIC-224):
   `split:true`, never "toggle"; final positions, never mouse moves; the
   resulting key of a node that was added. Replaying a recorded line gives
-  the same result on the same scene. The **`graph.*` line is recorded**,
-  with the domain command it runs shown under it as a sub-command
-  (Sylvain's position, 2026-12-13, to confirm with Jason, Q29).
+  the same result on the same scene. The **gesture's command is
+  recorded**: the reference name map's name where it has one, otherwise
+  the `graph.*` name, with the domain command it runs shown under it as a
+  sub-command (Jason, 2026-12-13, Q29).
 - **NG-354** **One gesture, one undo step** (NG-141). A gesture that
   needs several commands (add from a wire = add + connect; delete a
   selection = disconnect + delete) runs them as **one compound command**
@@ -72,9 +73,8 @@ command names here are *provisional*.
   | Tool | `preset:<preset id>` | `preset:xfrm.magnet` |
 
 - **NG-361** **Page**: `<level>/<page name>`; every level has a default
-  page; its name **follows Jason's Schematic spec**, the same on every
-  level (Sylvain's position, 2026-12-13, to confirm with Jason, Q31). `Main` is used in this spec and the mockup
-  until then (the rig's is "Workspace" today).
+  page, named **"Workspace"** on every level, as the rig Schematic names
+  it today (Jason, 2026-12-13, Q31).
 - **NG-362** **Node**: its key (NG-10), `<kind>:<id>`, unique within its
   level: `item:12`, `piece:7`, `layer:3`, `free:noise1`, `step:4`,
   `selection:9`, `falloff:11`, `layer:falloff`, `tool`, `group:2`. A
@@ -244,7 +244,7 @@ spec.
     "level": "rig",
     "domain": "rigging",
     "readOnly": false,
-    "page": "rig/Main",
+    "page": "rig/Workspace",
     "display": "expanded",
     "nodes": [
       {
@@ -295,9 +295,9 @@ spec.
   becomes the domain's implementation of a `graph.*` command, or stays as
   a deprecated alias in `command_names.rs` that runs the `graph.*` line,
   so old scripts and macros keep running. One **shared `graph.*` set**
-  serves every domain (Sylvain's position, 2026-12-13, to confirm with Jason, Q27). Where Jason's reference name
+  serves every domain (Jason, 2026-12-13, Q27). Where Jason's reference name
   map already names an action, **his name wins** and `graph.*` adapts;
-  only actions it doesn't cover get `graph.*` names (Q28). The domain-specific commands
+  only actions it doesn't cover get `graph.*` names (Jason, 2026-12-13, Q28). The domain-specific commands
   with no graph meaning (rig bake, user channels, parent) stay as they
   are.
 
@@ -374,5 +374,5 @@ spec.
 
 ## 8. Open questions
 
-All decided; the group A answers that concern commands (Q27, Q28, Q29,
-Q31) are Sylvain's position, to confirm with Jason (page 07).
+All decided; Jason settled the group A questions on commands (Q27, Q28,
+Q29, Q31) on 2026-12-13.

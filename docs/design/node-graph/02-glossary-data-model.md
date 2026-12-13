@@ -1,6 +1,6 @@
 # Node graphs: glossary and data model
 
-**Draft 18, 2026-12-13** (group A: Q4, Q6, Q7 as Sylvain's position; Q32 to Q35 settled; assemblies proposed; Q42, Q44, Q45 settled; nodegraph ports, NG-64..69; Q38 settled: several nodes for one target; Q39, Q40 settled; mapping works like group ports; Q1d, Q1e, Q2, Q3, Q5 settled: curve type, one mesh per wire, free: keys, array inputs, locked rig wires; Q1, Q1b, Q1c settled: Euler rotation, T/R/S matrix split, colours and UVs are vectors; Q43 settled; reference nodes: deleting one never deletes its target; moving nodes in and out of groups; every port typed; composed / decomposed ports; domain types for meshes and tools; groups; nodes as views of targets; the user-built channel mapping; orientation-free layout). Part of the node graph specification. It defines
+**Draft 19, 2026-12-13** (group A decided by Jason: Q6, Q7; Q32 to Q35 settled; assemblies proposed; Q42, Q44, Q45 settled; nodegraph ports, NG-64..69; Q38 settled: several nodes for one target; Q39, Q40 settled; mapping works like group ports; Q1d, Q1e, Q2, Q3, Q5 settled: curve type, one mesh per wire, free: keys, array inputs, locked rig wires; Q1, Q1b, Q1c settled: Euler rotation, T/R/S matrix split, colours and UVs are vectors; Q43 settled; reference nodes: deleting one never deletes its target; moving nodes in and out of groups; every port typed; composed / decomposed ports; domain types for meshes and tools; groups; nodes as views of targets; the user-built channel mapping; orientation-free layout). Part of the node graph specification. It defines
 the words and the structure every Operandi node graph shares (rig
 Schematic, material board, imported material graphs, and future levels
 such as procedural modelling). UI and interaction come in later pages.
@@ -279,7 +279,7 @@ node *points at* a target and maps some of its channels.
   name, whether it's composed (and its components), what it connects to,
   and its look on the canvas (NG-110). Two domains that add a type with
   the same name must mean the same thing by it.
-- **NG-21c** **What a kit may add** (Sylvain's position, 2026-12-13, to confirm with Jason, Q7): **node kinds** in
+- **NG-21c** **What a kit may add** (Jason, 2026-12-13, Q7; through the Kit API's versioning): **node kinds** in
   an existing domain (as the Mesh Stack's op table already allows, keeping
   an unknown kind's data until its kit is back), **port types**
   (NG-21b), **assemblies** once they exist (NG-58b), and **whole
@@ -405,7 +405,7 @@ the two.
   "That would make X depend on itself"). A refusal changes nothing.
 - **NG-35** **Wires between levels** (a rig channel driving a material
   input, a procedural output feeding a deformer) follow the rules of
-  rig → mesh (page 05, NG-288b) (Sylvain's position, 2026-12-13, to confirm with Jason, Q6):
+  rig → mesh (page 05, NG-288b) (Jason, 2026-12-13, Q6; built after One Schematic steps 4 to 6):
   - the source comes in through a **reference node** in the receiving
     level, mapping only outputs;
   - the **receiving domain owns the wire** and stores it with its input;
