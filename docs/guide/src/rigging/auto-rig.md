@@ -245,12 +245,13 @@ Presets save part of a rig to a `.rigpreset` file and load it onto any Biped:
 
 A pose saved from one side's controllers (a left hand, say) lands mirrored when you load it with the other side's controller selected.
 
-### ACS3 sample poses and actions
+### ACS3 sample poses, actions and characters
 
 Operandi ships the sample poses and actions that come with ACS3 (by Lukasz Pazera, MIT licence). The first time you open **Load Preset…**, they're copied into an **ACS3 Samples** folder in your Rig Presets folder:
 
 - **Poses/Biped**, **Poses/Bolo** (with **Hands** and **Advanced**), **Poses/Dog** and **Poses/Rex**.
 - **Actions/Car**: a sample ride for the Car rig.
+- **Characters**: **Bolo** (a Biped) and **Dog** (a Quadruped), meshes and rigs together. Open one with **File > Open**; its ACS3 rig comes in as an Auto Rig, so the Bolo and Dog poses load straight onto it.
 
 Load one onto the matching rig: Bolo and Biped poses onto a Biped (the **Advanced** ones onto Biped Advanced), Dog poses onto a Quadruped, Rex poses onto a Rex. **Load Preset…** also opens any other ACS3 pose or action preset (`.lxp`). Each channel goes to the controller with the same name; channels for controllers your rig doesn't have (a space switcher, say) are skipped. A preset none of whose channels match is refused.
 

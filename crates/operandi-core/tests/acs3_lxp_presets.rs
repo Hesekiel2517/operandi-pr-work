@@ -175,5 +175,42 @@ fn the_samples_install_once_into_the_rig_presets_folder() {
             .is_file()
     );
     assert_eq!(acs3_samples::install(&dir).unwrap(), 0);
+    // A top folder added in a later release still arrives; the others stay
+    // as the user left them.
+    let characters = dir.join(acs3_samples::FOLDER).join("Characters");
+    std::fs::remove_dir_all(&characters).unwrap();
+    std::fs::remove_file(dir.join(acs3_samples::FOLDER).join("Poses/Rex/Walk.lxp")).unwrap();
+    assert_eq!(acs3_samples::install(&dir).unwrap(), 2);
+    assert!(characters.join("Bolo.lxp").is_file());
+    assert!(
+        !dir.join(acs3_samples::FOLDER)
+            .join("Poses/Rex/Walk.lxp")
+            .exists()
+    );
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn the_bundled_sample_characters_open_rigged() {
+    use operandi_core::character_rig::acs3_samples;
+    use operandi_core::lxo::{self, Control};
+    for (name, preset) in [
+        ("Characters/Bolo.lxp", "acs3Biped"),
+        ("Characters/Dog.lxp", "quadruped"),
+    ] {
+        let bytes = acs3_samples::FILES
+            .iter()
+            .find(|(rel, _)| *rel == name)
+            .unwrap()
+            .1;
+        let c = lxo::parse(bytes, &mut Control::new(&mut |_| true)).unwrap();
+        assert!(c.report.polygons > 0, "{name}");
+        assert!(
+            c.scene
+                .character_rigs()
+                .iter()
+                .any(|rig| rig.preset == preset),
+            "{name}: no {preset} Auto Rig"
+        );
+    }
 }
