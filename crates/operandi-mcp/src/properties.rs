@@ -173,6 +173,8 @@ pub fn item_get(e: &Editor, args: &Map<String, Value>) -> Result<Value> {
         "light"
     } else if i.backdrop.is_some() {
         "backdrop"
+    } else if i.environment.is_some() {
+        "environment"
     } else if i.is_group_locator() {
         "groupLocator"
     } else if i.is_plain_locator() {
@@ -202,6 +204,9 @@ pub fn item_get(e: &Editor, args: &Map<String, Value>) -> Result<Value> {
     if let Some(b) = &i.backdrop {
         out["backdrop"] = backdrop_json(scene, b);
         out["backdrop_units"] = units(BACKDROP_FIELDS);
+    }
+    if i.environment.is_some() {
+        out["environment"] = crate::environment::environment_json(e, i.id)?;
     }
     if kind == "mesh" {
         out["mesh"] = json!({

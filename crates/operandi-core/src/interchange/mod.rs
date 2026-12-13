@@ -33,6 +33,7 @@ mod gltf_write;
 #[cfg(test)]
 mod gltf_write_tests;
 mod iges;
+pub mod import_into;
 mod import_steps;
 mod lwo;
 #[cfg(test)]

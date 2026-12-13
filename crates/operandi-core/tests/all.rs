@@ -1027,6 +1027,8 @@ mod rounded_cube_quad_ball;
 mod scale_to_zero;
 #[path = "scene_budget.rs"]
 mod scene_budget;
+#[path = "scene_building_scripts.rs"]
+mod scene_building_scripts;
 #[path = "scene_transfer.rs"]
 mod scene_transfer;
 #[path = "schematic_channels.rs"]

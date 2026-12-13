@@ -279,6 +279,7 @@ impl Bridge {
                 "Set Backdrop properties (one undo step), as the Backdrop panel does. Make a Backdrop with command_run item.create type backdrop (or backdrop.add); item_get reads every property back. image: a picture file path (loaded into the scene's images, reused when already there), an image id, or null. Fractions 0-1 for contrast, brightness and transparency; pixel_size metres per pixel (only with uniform_size off; set uniform_size in the same call and it is applied first).",
                 crate::properties::schema(crate::properties::BACKDROP_FIELDS),
             ),
+            crate::environment::definition(),
             def(
                 "meshop_set",
                 "Set options of one Mesh Operation (one undo step), as its Properties do: op is op:<item>:<op> (item_get lists a mesh's ops with these addresses and their current values), values maps option names to new values, with the names and units item_get shows. That includes item inputs: Merge Meshes' sources (item ids) and its hierarchy switch, and a Boolean or Drill op's driver item. Values an op doesn't have are refused. Add ops with command_run meshop.create (command_help meshop.create lists every type); turn one on or off with deformer.enable.",
@@ -596,6 +597,19 @@ impl Bridge {
         Ok(out)
     }
 
+    /// `environment_set`: sets the environment and answers it as item_get
+    /// does.
+    fn environment_set(&mut self, args: &Map<String, Value>) -> Result<Value> {
+        let mut id = 0;
+        let mut out = self.staged(|e| {
+            id = crate::environment::environment_set(e, args)?;
+            Ok(())
+        })?;
+        out["environment"] =
+            json!({"id": id, "values": crate::environment::environment_json(&self.editor, id)?});
+        Ok(out)
+    }
+
     /// `shader_layer_add`: adds a shader tree layer and returns its id.
     fn shader_layer_add(&mut self, args: &Map<String, Value>) -> Result<Value> {
         let mut id = 0;
@@ -687,6 +701,7 @@ impl Bridge {
             "camera_set" => self.staged(|e| crate::properties::camera_set(e, args)),
             "light_set" => self.staged(|e| crate::properties::light_set(e, args)),
             "backdrop_set" => self.staged(|e| crate::properties::backdrop_set(e, args)),
+            "environment_set" => self.environment_set(args),
             "meshop_set" => self.staged(|e| crate::properties::meshop_set(e, args)),
             "render_settings_get" => crate::properties::render_settings_get(&self.editor, args),
             "render_settings_set" => {

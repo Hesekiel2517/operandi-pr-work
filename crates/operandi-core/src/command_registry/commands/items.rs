@@ -187,7 +187,7 @@ pub(super) const COMMANDS: &[Entry] = &[
         ),
     // The map's Select Item (PD-Q12); item.select is its deprecated alias
     // (command_names::COMMAND_RENAMES).
-    script("select.item", Selection, "Makes an item the active item (none clears the item selection); mode and mask are accepted, not used yet.")
+    script("select.item", Selection, "Makes an item the active item (none clears the item selection); mode add, remove or toggle changes the item selection around it instead; mask is accepted, not used yet.")
         .during_transform_tool()
         .undo()
         .headless(
@@ -200,8 +200,8 @@ pub(super) const COMMANDS: &[Entry] = &[
             ),
             jopt(
                 "mode",
-                "integer",
-                "Accepted, not used yet (the map's mode).",
+                "string",
+                "set (default: the only selected item), add (to the item selection, as the primary item), remove (from it) or toggle; 0-3 name the same, in that order.",
             ),
             jopt("mask", "string", "Accepted, not used yet (the map's mask)."),
         ],
