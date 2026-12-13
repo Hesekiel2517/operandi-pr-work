@@ -1,0 +1,248 @@
+//! The idle packer (huge-scene plan, workstream E, step E3e).
+//!
+//! An editable mesh nobody is editing is stored packed (`PackedMesh`: flat
+//! lists, a fraction of the memory) once the scene has been quiet for a
+//! while. One mesh at a time is packed on a worker thread
+//! (`MeshSlot::pack_job`); the packed form reaches the scene and its undo
+//! steps without touching them, and the frame end's
+//! `Editor::shed_open_copies` then frees the open form everywhere. An edit
+//! made meanwhile is never packed: it has new content, and the job packs
+//! the content it was given.
+//!
+//! Left alone: the active item's mesh (the one tools edit) and every mesh
+//! while a tool is live. A mesh that is read again after packing opens
+//! again (counted, `mesh_slot::read_opens`); one that keeps being opened
+//! is kept open from then on (`REOPENS_BEFORE_GIVING_UP`,
+//! `MeshSlot::keep_open`), so it isn't opened and shed every frame.
+//!
+//! Off unless `OPERANDI_IDLE_PACK=1` while it is measured with the
+//! huge-scene test (docs/HUGE_SCENE_TEST.md).
+use operandi_core::Editor;
+use std::collections::{HashMap, HashSet};
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
+
+/// How long the scene must be unchanged before a mesh is packed: long
+/// enough that a pause between two edits doesn't pack the mesh just to
+/// open it again (design decision D5, "quiet ~2 s").
+pub(crate) const PACK_QUIET: Duration = Duration::from_secs(2);
+/// A packed mesh opened again this many times stays open: something reads
+/// it every so often (D5, "back off on re-open").
+const REOPENS_BEFORE_GIVING_UP: u32 = 2;
+
+#[derive(Default)]
+pub(crate) struct IdlePacker {
+    /// When the item list last changed, and its stamp then.
+    quiet_since: Option<(Instant, u64)>,
+    /// The job running on a worker: the content's stamp, and where it says
+    /// it is done.
+    running: Option<(u64, mpsc::Receiver<bool>)>,
+    /// Contents packed here, by stamp, with how often each was found open
+    /// again since.
+    packed: HashMap<u64, u32>,
+    /// Contents never to pack again: they kept being opened, or can't be
+    /// packed.
+    skip: HashSet<u64>,
+}
+
+/// Whether the idle packer runs (`OPERANDI_IDLE_PACK=1`).
+pub(crate) fn enabled() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("OPERANDI_IDLE_PACK").is_ok_and(|v| v == "1"))
+}
+
+impl IdlePacker {
+    /// Called once a frame, before the frame end sheds open copies. Starts
+    /// at most one job; says when to look again (a repaint), if it should.
+    pub(crate) fn frame(&mut self, editor: &mut Editor, now: Instant) -> Option<Duration> {
+        self.note_reopened(editor);
+        if let Some(done) = self.finished() {
+            // The next frame's shed frees the open form.
+            return Some(if done { Duration::ZERO } else { PACK_QUIET });
+        }
+        if self.running.is_some() {
+            return Some(PACK_QUIET);
+        }
+        let stamp = editor.scene.items.stamp();
+        let live = editor.session.live.is_some();
+        match self.quiet_since {
+            Some((_, seen)) if seen == stamp && !live => {}
+            _ => {
+                self.quiet_since = Some((now, stamp));
+                return Some(PACK_QUIET);
+            }
+        }
+        let (since, _) = self.quiet_since.expect("set above");
+        let waited = now.saturating_duration_since(since);
+        if waited < PACK_QUIET {
+            return Some(PACK_QUIET - waited);
+        }
+        self.start_next(editor).then_some(PACK_QUIET)
+    }
+
+    /// The running job's answer, once it has one.
+    fn finished(&mut self) -> Option<bool> {
+        let (stamp, done) = self.running.as_ref()?;
+        let packed = match done.try_recv() {
+            Ok(packed) => packed,
+            Err(mpsc::TryRecvError::Empty) => return None,
+            Err(mpsc::TryRecvError::Disconnected) => false,
+        };
+        let stamp = *stamp;
+        self.running = None;
+        if packed {
+            self.packed.insert(stamp, 0);
+        } else {
+            self.skip.insert(stamp);
+        }
+        Some(packed)
+    }
+
+    /// Counts the contents packed here that something has opened again
+    /// (they have a spare open copy before the frame end sheds it); one
+    /// opened too often is kept open from then on.
+    fn note_reopened(&mut self, editor: &mut Editor) {
+        // Found by reading first: borrowing the list mutably gives it a new
+        // stamp (stamped_items.rs), which only a mesh given up on needs.
+        let mut give_up = Vec::new();
+        for (k, item) in editor.scene.items.iter().enumerate() {
+            let stamp = item.mesh.stamp();
+            if item.mesh.has_spare_open()
+                && let Some(count) = self.packed.get_mut(&stamp)
+            {
+                *count += 1;
+                if *count >= REOPENS_BEFORE_GIVING_UP {
+                    self.skip.insert(stamp);
+                    give_up.push(k);
+                }
+            }
+        }
+        for k in give_up {
+            editor.scene.items[k].mesh.keep_open();
+        }
+    }
+
+    /// Starts packing the first mesh that should be packed; false when
+    /// there is none.
+    fn start_next(&mut self, editor: &Editor) -> bool {
+        let active = editor.scene.selection.item;
+        let next = editor.scene.items.iter().find_map(|item| {
+            let stamp = item.mesh.stamp();
+            if Some(item.id) == active || self.skip.contains(&stamp) || item.is_static_mesh() {
+                return None;
+            }
+            item.mesh.pack_job().map(|job| (stamp, job))
+        });
+        let Some((stamp, job)) = next else {
+            return false;
+        };
+        let (tell, done) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tell.send(job.run());
+        });
+        self.running = Some((stamp, done));
+        true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use operandi_core::Command;
+
+    /// An editor with a 2,048-polygon sphere (not active) and a box (the
+    /// active item). Returns the sphere's id.
+    fn scene() -> (Editor, u64) {
+        let mut e = Editor::default();
+        e.dispatch(Command::NewMesh).unwrap();
+        let sphere = operandi_core::radial::globe_geometry(
+            glam::DVec3::ZERO,
+            operandi_core::radial::RadialParameters {
+                radius: glam::DVec3::ONE,
+                sides: 64,
+                segments: 32,
+            },
+        )
+        .unwrap();
+        let id = e.scene.active().unwrap().id;
+        e.scene.active_mut().unwrap().mesh = sphere.into();
+        e.dispatch(Command::NewMesh).unwrap();
+        (e, id)
+    }
+
+    /// Frames from `start`, one each 100 ms, until the packer has nothing
+    /// more to do or `frames` have passed; sheds like the app's frame end.
+    fn run(packer: &mut IdlePacker, e: &mut Editor, start: Instant, frames: u32) {
+        for f in 0..frames {
+            let now = start + Duration::from_millis(100 * u64::from(f));
+            let again = packer.frame(e, now);
+            e.shed_open_copies();
+            if again.is_none() {
+                return;
+            }
+            // Let a worker finish between frames.
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    #[test]
+    fn a_quiet_scene_packs_meshes_nobody_is_editing() {
+        let (mut e, id) = scene();
+        let active = e.scene.active().unwrap().id;
+        let mut packer = IdlePacker::default();
+        let start = Instant::now();
+        // Not before the scene has been quiet for `PACK_QUIET`.
+        run(&mut packer, &mut e, start, 15);
+        assert!(!e.scene.item(id).unwrap().mesh.has_packed());
+        run(&mut packer, &mut e, start + PACK_QUIET, 200);
+        let mesh = &e.scene.item(id).unwrap().mesh;
+        assert!(mesh.is_packed(), "packed and its open form shed");
+        assert!(!e.scene.item(active).unwrap().mesh.has_packed());
+        // It still saves, and undo and redo still step past it.
+        let packed = e.scene.clone();
+        operandi_core::persistence::encode(&e.scene).unwrap();
+        e.dispatch(Command::Undo).unwrap();
+        e.dispatch(Command::Redo).unwrap();
+        assert!(e.scene == packed);
+    }
+
+    #[test]
+    fn a_change_or_a_live_tool_restarts_the_wait() {
+        let (mut e, id) = scene();
+        let mut packer = IdlePacker::default();
+        let start = Instant::now();
+        run(&mut packer, &mut e, start, 15);
+        e.dispatch(Command::NewMesh).unwrap();
+        // 2.5 s after the first frame, but only 1 s after the change.
+        run(
+            &mut packer,
+            &mut e,
+            start + Duration::from_millis(1_500),
+            10,
+        );
+        assert!(!e.scene.item(id).unwrap().mesh.has_packed());
+    }
+
+    #[test]
+    fn a_mesh_that_keeps_being_read_stays_open() {
+        let (mut e, id) = scene();
+        let mut packer = IdlePacker::default();
+        let start = Instant::now() + PACK_QUIET;
+        run(&mut packer, &mut e, Instant::now(), 1);
+        run(&mut packer, &mut e, start, 200);
+        assert!(e.scene.item(id).unwrap().mesh.is_packed());
+        for f in 0..REOPENS_BEFORE_GIVING_UP {
+            // Something reads it through `Deref` each frame.
+            let _ = e.scene.item(id).unwrap().mesh.faces.len();
+            let now = start + Duration::from_secs(30 + u64::from(f));
+            packer.frame(&mut e, now);
+            e.shed_open_copies();
+        }
+        let mesh = &e.scene.item(id).unwrap().mesh;
+        assert!(!mesh.is_packed() && !mesh.has_packed(), "kept open");
+        let later = start + Duration::from_secs(60);
+        run(&mut packer, &mut e, later, 1);
+        run(&mut packer, &mut e, later + PACK_QUIET, 50);
+        assert!(!e.scene.item(id).unwrap().mesh.has_packed(), "not again");
+    }
+}

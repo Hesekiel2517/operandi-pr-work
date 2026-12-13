@@ -367,6 +367,24 @@ impl MeshSlot {
         true
     }
 
+    /// Gives up the packed form and keeps the mesh open, with the same
+    /// stamp (the contents don't change): for a mesh the idle packer packed
+    /// that keeps being read, so it isn't opened and shed over and over.
+    /// Copies elsewhere (undo steps) keep their packed form.
+    pub fn keep_open(&mut self) {
+        let Some(packed) = self.packed_form() else {
+            return;
+        };
+        let open = match self.open.get() {
+            Some(open) => open.clone(),
+            // Opening on purpose, like `open()`: not counted.
+            None => Shared::new(packed.to_mesh()),
+        };
+        self.open = OnceLock::from(open);
+        self.packed = None;
+        self.facts = Arc::default();
+    }
+
     /// The largest point coordinate, in absolute value (`Shared<Mesh>::reach`),
     /// without opening a packed slot.
     pub fn reach(&self) -> f64 {

@@ -525,6 +525,9 @@ operandi_state! {
     /// The Kits menu's entries and kit panels (kit_ui.rs).
     kit_ui: kit_ui::KitUi,
     surface_cache: picking::SurfaceCache,
+    /// Packs editable meshes nobody is editing once the scene is quiet
+    /// (huge-scene E3e, items/idle_packer.rs).
+    idle_packer: crate::items::idle_packer::IdlePacker,
     /// MU-71: the muscles' live wobble in the 3D view (muscle_live_ui.rs).
     muscle_live: muscle_live_ui::MuscleLive,
     /// Decoded Backdrop pictures, by file path (backdrop_ui.rs).
@@ -3702,6 +3705,13 @@ impl Operandi {
         // the item list, so the copies a read opened are shed from all of
         // them first; packing through the shared list would copy it and
         // leave the steps holding the open meshes.
+        if crate::items::idle_packer::enabled()
+            && let Some(after) = self
+                .idle_packer
+                .frame(&mut self.editor, std::time::Instant::now())
+        {
+            ctx.request_repaint_after(after);
+        }
         self.editor.shed_open_copies();
         self.editor.scene.pack_static();
         // Big meshes' picking parts, built ahead while nothing changes.
