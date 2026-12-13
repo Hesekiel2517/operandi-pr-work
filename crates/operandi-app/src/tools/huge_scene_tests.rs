@@ -281,6 +281,8 @@ impl Run {
 
 /// The longest the idle packer is given to pack the scene.
 const IDLE_PACK_MOST_SECS: f64 = 600.;
+/// How many reading functions `idle_pack` prints.
+const IDLE_PACK_SITES_SHOWN: usize = 12;
 
 /// With `OPERANDI_IDLE_PACK=1` (huge-scene E3e): frames, a look apart,
 /// until the idle packer has packed every mesh it may (`idle_pack`, its
@@ -288,6 +290,11 @@ const IDLE_PACK_MOST_SECS: f64 = 600.;
 /// second full orbit (`orbit_packed`): a packed mesh the view opens again
 /// shows there as slow frames and memory climbing back.
 fn idle_pack(run: &mut Run, a: &mut Operandi) {
+    // Who reads packed meshes while the packer works (each read of a shed
+    // copy opens it again): the functions, by count (E3a's recorder, this
+    // thread only).
+    operandi_core::mesh_slot::record_open_sites(true);
+    let opens = operandi_core::mesh_slot::read_opens();
     run.measure(a, "idle_pack", |run, a| {
         let t = Instant::now();
         let mut frames = Vec::new();
@@ -297,6 +304,20 @@ fn idle_pack(run: &mut Run, a: &mut Operandi) {
         }
         (frames, 0)
     });
+    let mut sites: Vec<_> = operandi_core::mesh_slot::take_open_sites()
+        .into_iter()
+        .collect();
+    operandi_core::mesh_slot::record_open_sites(false);
+    sites.sort_by_key(|s| std::cmp::Reverse(s.1));
+    let reopened = operandi_core::mesh_slot::read_opens() - opens;
+    let (jobs, given_up) = a.idle_packer.counts();
+    println!(
+        "REOPENS {} {reopened}; packed by jobs {jobs}, given up {given_up}",
+        run.scene
+    );
+    for (site, count) in sites.iter().take(IDLE_PACK_SITES_SHOWN) {
+        println!("PACKED_READ {} {count} {site}", run.scene);
+    }
     let packed = a
         .editor
         .scene
@@ -304,8 +325,15 @@ fn idle_pack(run: &mut Run, a: &mut Operandi) {
         .iter()
         .filter(|i| i.mesh.is_packed())
         .count();
+    let held = a
+        .editor
+        .scene
+        .items
+        .iter()
+        .filter(|i| i.mesh.has_packed())
+        .count();
     println!(
-        "PACKED {} {packed} of {}",
+        "PACKED {} {packed} of {} ({held} hold a packed form)",
         run.scene,
         a.editor.scene.items.len()
     );

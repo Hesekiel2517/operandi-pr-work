@@ -85,6 +85,13 @@ impl IdlePacker {
         started.then_some(PACK_QUIET)
     }
 
+    /// Contents packed here, and contents given up on or unpackable (the
+    /// huge-scene test prints them).
+    #[cfg(test)]
+    pub(crate) fn counts(&self) -> (usize, usize) {
+        (self.packed.len(), self.skip.len())
+    }
+
     /// Whether the last look found every mesh it may pack packed (the
     /// huge-scene test waits for this).
     #[cfg(test)]
