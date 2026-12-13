@@ -633,7 +633,7 @@ fn lock(scene: &mut Scene, id: u64, channels: &[&str]) {
     scene.animation.locked.extend(
         channels
             .iter()
-            .map(|name| crate::animation::ChannelKey::new(id, *name)),
+            .map(|name| crate::animation::ChannelKey::new(id, name)),
     );
 }
 
