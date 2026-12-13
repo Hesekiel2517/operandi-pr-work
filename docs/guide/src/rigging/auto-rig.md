@@ -50,6 +50,7 @@ The legs are IK, as in ACS3: you place the foot and the leg follows.
 - **Left.Leg_UpVector (Ctrl)**, the small ball out in front of the knee, points the knee: move it sideways to turn the knee in or out.
 
 The arms have **Left.Arm_Hand_IK (Ctrl)** at the wrist and **Left.Arm_PoleVector (Ctrl)** behind the elbow, but they start in FK, as in ACS3.
+Each hand IK box starts aligned with its wrist joint.
 
 ### Switching IK and FK
 
