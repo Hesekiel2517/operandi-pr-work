@@ -44,6 +44,7 @@ pub fn notes_list(e: &Editor, args: &Map<String, Value>) -> Result<Value> {
         Some(s) if STATUSES.contains(&s) => Some(s),
         Some(s) => return Err(format!("status is open, done or all, not {s}")),
     };
+    let bounds = crate::item_bounds::world_bounds(e);
     let mut notes: Vec<(bool, Value)> = e
         .scene
         .items
@@ -55,11 +56,19 @@ pub fn notes_list(e: &Editor, args: &Map<String, Value>) -> Result<Value> {
             }
             let n = i.common.extras.notes.as_ref()?;
             let pinned = i.is_plain_locator() && i.parent.is_some();
-            let position = e
-                .scene
-                .world_matrix(i.id)
-                .ok()
-                .map(|m| m.transform_point3(DVec3::ZERO))
+            // A pin is its spot; otherwise the middle of the item's
+            // geometry, which can sit far from its origin.
+            let middle = bounds
+                .get(&i.id)
+                .filter(|_| !pinned)
+                .map(|b| (b.min + b.max) * 0.5);
+            let position = middle
+                .or_else(|| {
+                    e.scene
+                        .world_matrix(i.id)
+                        .ok()
+                        .map(|m| m.transform_point3(DVec3::ZERO))
+                })
                 .map(|p| json!([p.x, p.y, p.z]));
             Some((
                 s != "open",
@@ -284,7 +293,7 @@ pub fn definitions() -> Vec<Value> {
     vec![
         json!({
             "name": "notes_list",
-            "description": "Notes on items, open ones first. An item's Notes (Properties > Display > Add Notes: a title and up to nine lines, shown in the viewport while the item is selected) are its note; its note.status tag says open or done (notes without one are open). People write notes in the app to ask for changes: fix the item, then mark the note done with note_set. A note pinned to a spot is a Locator under the item it is about (note_set with at makes one). Each note gives item (the item holding the Notes), about (the item the note is about: a pin's parent, else the item itself), pinned, position (world [x, y, z]: the pin's spot, else the item's origin), name, parent, title, lines and status; open counts the open ones.",
+            "description": "Notes on items, open ones first. An item's Notes (Properties > Display > Add Notes: a title and up to nine lines, shown in the viewport while the item is selected) are its note; its note.status tag says open or done (notes without one are open). People write notes in the app to ask for changes: fix the item, then mark the note done with note_set. A note pinned to a spot is a Locator under the item it is about (note_set with at makes one). Each note gives item (the item holding the Notes), about (the item the note is about: a pin's parent, else the item itself), pinned, position (world [x, y, z]: the pin's spot, else the middle of the item's geometry, or its origin when it has none), name, parent, title, lines and status; open counts the open ones.",
             "inputSchema": {"type": "object", "properties": {
                 "status": {"enum": ["open", "done", "all"], "description": "Which notes (default all)."}
             }, "additionalProperties": false}

@@ -228,3 +228,34 @@ fn bad_requests_say_what_is_wrong() {
             .contains("open, done or all")
     );
 }
+
+#[test]
+fn an_unpinned_note_sits_in_the_middle_of_its_geometry() {
+    let mut b = Bridge::new();
+    call(&mut b, "command_run", json!({"command": "mesh.new"}));
+    call(
+        &mut b,
+        "primitive_add",
+        json!({"shape": "cube", "params": {"size": [1.0, 1.0, 1.0], "position": [1.5, 0.5, 0.0]}}),
+    );
+    let ball = call(&mut b, "scene_info", json!({}))["selection"]["item"]
+        .as_u64()
+        .unwrap();
+    call(
+        &mut b,
+        "note_set",
+        json!({"item": ball, "title": "Rounder"}),
+    );
+    // The item stays at the origin; its geometry was moved.
+    let p = call(&mut b, "notes_list", json!({}))["notes"][0]["position"].clone();
+    let p: Vec<f64> = p
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_f64().unwrap())
+        .collect();
+    assert!(
+        (p[0] - 1.5).abs() < 1e-9 && (p[1] - 0.5).abs() < 1e-9 && p[2].abs() < 1e-9,
+        "{p:?}"
+    );
+}
