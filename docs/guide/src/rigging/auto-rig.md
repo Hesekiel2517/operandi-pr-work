@@ -1,7 +1,7 @@
-<!-- help-ids: operandi.acs.rigAdd, operandi.acs.guideFit, operandi.acs.guideMove, operandi.acs.guideMirror, operandi.acs.guideReset, operandi.acs.options, operandi.acs.context, operandi.acs.ikfk, operandi.acs.animSpace, operandi.acs.spaceSet, operandi.acs.spaceAdd, operandi.acs.spaceRemove, operandi.acs.spaceDefault, operandi.acs.spaceAnimated, operandi.acs.panelSet, operandi.acs.controllerMove, operandi.acs.controllerScale, operandi.acs.controllerTurn, operandi.acs.build, operandi.acs.bind, operandi.acs.meshAssign, operandi.acs.meshUnassign, operandi.acs.unbind, operandi.acs.bindFromMap, operandi.acs.bindMap, operandi.acs.bindCopy, operandi.acs.bindTransfer, operandi.acs.mirrorWeights, operandi.acs.optimize, operandi.acs.selectDeforming, operandi.acs.rigidAttach, operandi.acs.detach, operandi.acs.proxyAutoSetup, operandi.acs.boxProxyAutoSetup, operandi.acs.resolutionAdd, operandi.acs.resolutionRemove, operandi.acs.resolutionRename, operandi.acs.resolutionSet, operandi.acs.resolutionAssign, operandi.acs.resolutionUnassign, operandi.acs.mergeRigid, operandi.acs.bindMapDialog, operandi.acs.query ; template: tool ; since: 0.1.0 -->
+<!-- help-ids: operandi.acs.rigAdd, operandi.acs.guideFit, operandi.acs.guideMove, operandi.acs.guideMirror, operandi.acs.guideFlip, operandi.acs.guideReset, operandi.acs.options, operandi.acs.context, operandi.acs.ikfk, operandi.acs.animSpace, operandi.acs.spaceSet, operandi.acs.spaceAdd, operandi.acs.spaceRemove, operandi.acs.spaceDefault, operandi.acs.spaceAnimated, operandi.acs.panelSet, operandi.acs.controllerMove, operandi.acs.controllerScale, operandi.acs.controllerTurn, operandi.acs.build, operandi.acs.bind, operandi.acs.meshAssign, operandi.acs.meshUnassign, operandi.acs.unbind, operandi.acs.bindFromMap, operandi.acs.bindMap, operandi.acs.bindCopy, operandi.acs.bindTransfer, operandi.acs.mirrorWeights, operandi.acs.optimize, operandi.acs.selectDeforming, operandi.acs.rigidAttach, operandi.acs.detach, operandi.acs.proxyAutoSetup, operandi.acs.boxProxyAutoSetup, operandi.acs.resolutionAdd, operandi.acs.resolutionRemove, operandi.acs.resolutionRename, operandi.acs.resolutionSet, operandi.acs.resolutionAssign, operandi.acs.resolutionUnassign, operandi.acs.mergeRigid, operandi.acs.bindMapDialog, operandi.acs.query ; template: tool ; since: 0.1.0 -->
 # Auto Rig
 
-**Auto Rig** builds a biped skeleton for your character: you fit a set of guides to the character, build the skeleton from them and bind the mesh to it.
+**Auto Rig** builds a skeleton for your character. Fit the guides, build the skeleton, then bind the mesh to it.
 
 Auto Rig is ported from Auto Character System 3 by Lukasz Pazera (MIT). Its Biped is ACS3's own: spine, neck, head, jaw, eyes, shoulders, arms with five fingers, and legs with heel, toe and bank pivots, with ACS3's proportions and names.
 
@@ -24,6 +24,25 @@ ACS3's **Retarget Biped** is a second rig type built for motion capture and game
 Two variants leave the face out (no jaw or eyes) and start with a two-segment spine: **Retarget Biped Game** and **Retarget Biped Unreal**. Its Spine option takes 2 or 3 segments.
 
 Scripts make one with `operandi.acs.rigAdd preset:retargetBiped` (or `retargetBipedGame`, `retargetBipedUnreal`); everything after that (fitting, building, binding) works as for the Biped.
+
+## Set up a Quadruped or Rex
+
+1. Enter `operandi.acs.rigAdd preset:quadruped` for a four-legged character, or
+   `operandi.acs.rigAdd preset:rex` for a two-legged dinosaur.
+2. Fit the guides to the character. Both presets face +Z. The Quadruped has a
+   horizontal spine and front and back legs. Rex has a tilted spine, three
+   digits per hand and two connected tail sections.
+3. Click **Build Skeleton**.
+4. In **Animate**, move a leg's **Heel** controller to place the foot. Turn
+   **RevFootTipPivot** to roll the foot over the toe tip or
+   **RevFootToeBaseIK** to lift the hock over the ball. Turn **IKOrientation**
+   around its local Z axis to change the bend direction.
+5. In the leg's panel, adjust **IK Foot Auto Aim** to control how much the
+   foot turns back toward the hip as you move the Heel.
+
+To reverse a tail guide around its first segment, use
+`operandi.acs.guideFlip module:tail.C`. For Rex, use `tail1.C` or `tail2.C`.
+In **Animate**, turn **Bend** to curl the segments together.
 
 ## Contexts
 

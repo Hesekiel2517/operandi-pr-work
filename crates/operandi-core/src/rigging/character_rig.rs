@@ -322,7 +322,9 @@ impl CharacterRig {
     }
     /// The name of its guide for `role`.
     pub fn guide_name(&self, role: &str) -> String {
-        if self.is_acs3() {
+        if super::acs3_preset_quadruped::is_preset(&self.preset) {
+            super::acs3_quad_leg::guide_name(role)
+        } else if self.is_acs3() {
             acs3_biped::guide_name(role)
         } else {
             guide_name(role)
@@ -817,7 +819,13 @@ pub fn place_template(scene: &mut Scene, root: u64) -> Result<()> {
             && scene.item(id).is_some()
         {
             let p = world.transform_point3(at * rig.reference_size);
-            set_world_pos(scene, id, p)?;
+            if super::acs3_preset_quadruped::is_preset(&rig.preset) {
+                let q = world.to_scale_rotation_translation().1
+                    * super::acs3_preset_quadruped::guide_turn(&rig.preset, &role);
+                set_world_matrix(scene, id, DMat4::from_rotation_translation(q, p))?;
+            } else {
+                set_world_pos(scene, id, p)?;
+            }
         }
     }
     Ok(())
@@ -865,7 +873,9 @@ pub fn add_biped(
         let id = add_locator(
             scene,
             LocatorKind::Guide,
-            &if acs3 {
+            &if super::acs3_preset_quadruped::is_preset(preset) {
+                super::acs3_quad_leg::guide_name(&role)
+            } else if acs3 {
                 acs3_biped::guide_name(&role)
             } else {
                 guide_name(&role)
@@ -896,6 +906,9 @@ pub fn add_biped(
         retarget: None,
         modules: None,
     });
+    if super::acs3_preset_quadruped::is_preset(preset) {
+        place_template(scene, root)?;
+    }
     Ok(root)
 }
 
@@ -1028,7 +1041,8 @@ pub fn hidden_by_context(scene: &Scene, id: u64) -> bool {
             || (c.context != RigContext::Animate && c.controllers.iter().any(|p| p.item == id))
             // In Animate a limb shows its IK or its FK controllers, by its
             // switch (acs3_ikfk.rs).
-            || (c.context == RigContext::Animate && crate::acs3_ikfk::off_mode(scene, c, id))
+            || (c.context == RigContext::Animate
+                && (crate::acs3_ikfk::off_mode(scene, c, id) || super::acs3_quad_leg::hidden(scene, c, id)))
             // A neck's or finger's panel can hide its own controllers
             // (ACS3's IndControllersVisible, acs3_panels.rs).
             || (c.context == RigContext::Animate
