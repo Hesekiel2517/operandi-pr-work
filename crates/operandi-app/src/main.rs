@@ -3561,6 +3561,7 @@ impl Operandi {
         }
     }
     fn compose(&mut self, ctx: &Context) {
+        self.shading.file_drop = None;
         // A Preferences colour change reaches every widget from this frame on.
         theme::refresh(ctx);
         // Tool values a drag changed are recorded before its release lands
@@ -3695,6 +3696,7 @@ impl Operandi {
         self.layout_cursor(ctx);
         self.pie_window(ctx);
         self.workbench_frame_end(ctx);
+        self.route_os_file_drop(ctx, self.shading.file_drop);
         self.history_frame(ctx, false);
         self.help_mode_after_compose(ctx);
         // What this frame opened of a Static Mesh to build or read it goes
@@ -3862,17 +3864,6 @@ impl eframe::App for Operandi {
         self.remember_component_mode();
         self.settle_topology_pen();
         self.apply_render_preferences();
-        let dropped: Vec<_> = ctx.input(|i| {
-            i.raw
-                .dropped_files
-                .iter()
-                .filter_map(|f| f.path.clone())
-                .collect()
-        });
-        if !dropped.is_empty() {
-            let at = self.main_window_pointer(ctx);
-            self.files_dropped(dropped, at);
-        }
         self.document_opens.extend(open_documents::take());
         self.open_next_document();
         self.begin_input(ctx);

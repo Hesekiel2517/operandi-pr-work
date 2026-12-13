@@ -11,12 +11,9 @@
 //! left to the world matrix, since an angle can come out as 180 on one
 //! machine and -180 on another.
 //!
-//! Only guides, joints and FK controllers (what the module system builds)
-//! keep their numbers and world matrix; every other item (IK, stretch,
-//! panel, aim and spline spine pieces) is compared by id, name, parent
-//! and the shape of its data. The IK hand controllers sit about 2
-//! degrees apart on macOS and Linux even before the module system
-//! (pre-existing platform difference, #1261).
+//! Guides, joints, FK controllers and IK pieces keep their numbers
+//! and world matrix. Every other item (stretch, panel, aim and spline
+//! spine pieces) is compared by id, name, parent and the shape of its data.
 //!
 //! A refactor of the Biped's build (the module system, split-when-touched
 //! splits) must leave this test passing untouched. A change that means to
@@ -109,11 +106,9 @@ fn snapshot_of(case: &str) -> String {
         .guides
         .iter()
         .chain(&rig.joints)
-        .chain(
-            rig.controllers
-                .iter()
-                .filter(|p| !acs3_controllers::built_elsewhere(&p.role)),
-        )
+        .chain(rig.controllers.iter().filter(|p| {
+            !acs3_controllers::built_elsewhere(&p.role) || acs3_ik::is_ik_role(&p.role)
+        }))
         .map(|p| p.item)
         .collect();
     for item in e.scene.items.iter() {
