@@ -255,8 +255,9 @@ fn headless_entries_carry_their_arguments() {
     // operandi.physics.surface.add / set / freeze (stage 11).
     // Six operandi.transform.*Entry commands (transform stacks, #1074).
     // operandi.channel.haulAssign / haulClear (Channel Haul assignments).
+    // operandi.acs.skeletonBake (ACS3 Skeleton Bake).
     // operandi.acs.retargetSkeletonAttach / Detach (Retarget Biped).
-    assert_eq!(crate::command_exec::specs().count(), 560);
+    assert_eq!(crate::command_exec::specs().count(), 562);
 }
 
 #[test]
