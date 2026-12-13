@@ -1636,6 +1636,43 @@ impl Operandi {
         }
     }
 
+    /// The Pre / Post Behaviour menus and the Cycle button of the graph
+    /// toolbar (GE-61, GE-62).
+    fn graph_curve_behaviour_buttons(&self, ui: &mut Ui, lines: &mut Vec<String>) {
+        for (side, icon) in [("pre", Icon::PreBehaviour), ("post", Icon::PostBehaviour)] {
+            let r = ui.add(crate::icons::button(ui, icon, "")).on_hover_text(format!(
+                "{} Behaviour: what the curve does {} the keys (GE-61)\noperandi.curve.behavior {side}:…",
+                if side == "pre" { "Pre" } else { "Post" },
+                if side == "pre" { "before" } else { "after" }
+            ));
+            egui::Popup::menu(&r).show(|ui| {
+                for (name, b) in Behavior::NAMES {
+                    if ui.button(b.label()).clicked() {
+                        lines.push(format!("operandi.curve.behavior {side}:{name}"));
+                        ui.close();
+                    }
+                }
+            });
+        }
+        // #1221: Cycle is a toggle like Box Scale and Retime: lit while it's
+        // on for every channel it acts on, and a click on the lit button
+        // turns it off again (UIC-134: icon toggles are lit when on).
+        let cycled = self.editor.curve_cycle_on();
+        let line = format!("operandi.curve.cycle on:{}", !cycled);
+        let tip = if cycled {
+            "Cycle is on: the last key matches the first. Click to turn it off (GE-62)"
+        } else {
+            "Cycle: the last key matches the first (GE-62)"
+        };
+        if ui
+            .add(crate::icons::button(ui, Icon::CycleCurve, "").selected(cycled))
+            .on_hover_text(format!("{tip}\n{line}"))
+            .clicked()
+        {
+            lines.push(line);
+        }
+    }
+
     fn graph_toolbar(&mut self, ui: &mut Ui) {
         let rate = self.editor.scene.time.rate;
         let sel = self.editor.live_selected_keys();
@@ -1810,28 +1847,7 @@ impl Operandi {
                 });
             }
             ui.separator();
-            for (side, icon) in [("pre", Icon::PreBehaviour), ("post", Icon::PostBehaviour)] {
-                let r = ui.add(crate::icons::button(ui, icon, "")).on_hover_text(format!(
-                    "{} Behaviour: what the curve does {} the keys (GE-61)\noperandi.curve.behavior {side}:…",
-                    if side == "pre" { "Pre" } else { "Post" },
-                    if side == "pre" { "before" } else { "after" }
-                ));
-                egui::Popup::menu(&r).show(|ui| {
-                    for (name, b) in Behavior::NAMES {
-                        if ui.button(b.label()).clicked() {
-                            lines.push(format!("operandi.curve.behavior {side}:{name}"));
-                            ui.close();
-                        }
-                    }
-                });
-            }
-            if ui
-                .add(crate::icons::button(ui, Icon::CycleCurve, ""))
-                .on_hover_text("Cycle: the last key matches the first (GE-62)\noperandi.curve.cycle")
-                .clicked()
-            {
-                lines.push("operandi.curve.cycle on:true".into());
-            }
+            self.graph_curve_behaviour_buttons(ui, &mut lines);
             ui.separator();
             for (icon, on, line, tip) in [
                 (Icon::BoxScale, self.graph.box_scale, "operandi.graph.view boxScale:toggle", "Box Scale: a box around the selected keys to move and scale them (GE-44)"),
