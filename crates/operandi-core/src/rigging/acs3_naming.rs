@@ -95,11 +95,22 @@ pub(crate) fn refresh(scene: &mut Scene, root: u64) {
         }
     }
     for (parts, kind) in parts {
+        let previous_prefix = format!("{previous_label}_{kind}");
         for part in parts {
             if let Some(item) = scene.item(part.item) {
-                let base = standard_name(&names, part.item, &item.name, |base| {
-                    alternate_part(previous_label, kind, base, &part.role)
+                // A module side edit changes the role before rebuilding
+                // the joint and controller. Recover the old local name
+                // even when the displayed side token is now out of date.
+                let displayed_base = item.name.strip_prefix(&previous_prefix).and_then(|local| {
+                    SIDE_PREFIXES
+                        .iter()
+                        .find_map(|side| local.strip_prefix(*side))
                 });
+                let base = names
+                    .standard
+                    .get(&part.item)
+                    .filter(|base| displayed_base == Some(local_part_name(base)))
+                    .map_or(item.name.as_str(), String::as_str);
                 changes.insert(
                     part.item,
                     (
@@ -138,22 +149,29 @@ fn standard_name<'a>(
         .map_or(current, String::as_str)
 }
 
+const LEFT_PREFIX: &str = "LEFT_";
+const RIGHT_PREFIX: &str = "RIGHT_";
+const CENTRE_PREFIX: &str = "CNTR_";
+const SIDE_PREFIXES: [&str; 3] = [LEFT_PREFIX, RIGHT_PREFIX, CENTRE_PREFIX];
+
 fn alternate_part(label: &str, kind: &str, base: &str, role: &str) -> String {
     use super::character_rig::{Side, side_of};
     let side = match side_of(role) {
-        Side::Left => "LEFT_",
-        Side::Right => "RIGHT_",
-        Side::Centre => "CNTR_",
+        Side::Left => LEFT_PREFIX,
+        Side::Right => RIGHT_PREFIX,
+        Side::Centre => CENTRE_PREFIX,
     };
+    format!("{label}_{kind}{side}{}", local_part_name(base))
+}
+
+fn local_part_name(base: &str) -> &str {
     let base = base
         .strip_prefix("Left.")
         .or_else(|| base.strip_prefix("Right."))
         .unwrap_or(base);
-    let base = base
-        .strip_suffix(" (Guide)")
+    base.strip_suffix(" (Guide)")
         .or_else(|| base.strip_suffix(" (Ctrl)"))
-        .unwrap_or(base);
-    format!("{label}_{kind}{side}{base}")
+        .unwrap_or(base)
 }
 
 /// Translate the Alternate spelling of an LXO item to the Standard spelling
@@ -182,13 +200,13 @@ pub(crate) fn standard_lxo_name(name: &str, rig: &str) -> Option<String> {
             suffix.push_str(label);
         }
     }
-    let side = if let Some(rest) = body.strip_prefix("LEFT_") {
+    let side = if let Some(rest) = body.strip_prefix(LEFT_PREFIX) {
         body = rest;
         "Left."
-    } else if let Some(rest) = body.strip_prefix("RIGHT_") {
+    } else if let Some(rest) = body.strip_prefix(RIGHT_PREFIX) {
         body = rest;
         "Right."
-    } else if let Some(rest) = body.strip_prefix("CNTR_") {
+    } else if let Some(rest) = body.strip_prefix(CENTRE_PREFIX) {
         body = rest;
         ""
     } else if suffix.is_empty() {

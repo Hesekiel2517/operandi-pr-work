@@ -77,6 +77,33 @@ fn alternate_names_survive_build_and_native_reopen() {
 }
 
 #[test]
+fn changing_module_side_replaces_the_alternate_side_token() {
+    let mut editor = biped();
+    ok(
+        &mut editor,
+        "operandi.acs.moduleAdd kind:std.fkChain name:tail plug:spine.C socket:root count:3",
+    );
+    ok(&mut editor, "operandi.acs.build");
+    let joint = editor.scene.character_rigs()[0]
+        .joint("tail.C.seg1")
+        .unwrap();
+    let original = editor.scene.item(joint).unwrap().name.clone();
+    ok(&mut editor, "operandi.acs.namingScheme scheme:alternate");
+    let centre = editor.scene.item(joint).unwrap().name.clone();
+    assert!(centre.starts_with("Hero_BIND_CNTR_"));
+    ok(
+        &mut editor,
+        "operandi.acs.moduleSet module:tail.C side:right",
+    );
+    assert_eq!(
+        editor.scene.item(joint).unwrap().name,
+        centre.replacen("CNTR_", "RIGHT_", 1)
+    );
+    ok(&mut editor, "operandi.acs.namingScheme scheme:standard");
+    assert_eq!(editor.scene.item(joint).unwrap().name, original);
+}
+
+#[test]
 fn palette_changes_colours_by_kind_and_side_and_overrides_follow_palette() {
     let mut editor = biped();
     let rig = &editor.scene.character_rigs()[0];
