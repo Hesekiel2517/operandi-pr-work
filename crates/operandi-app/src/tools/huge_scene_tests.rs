@@ -279,6 +279,23 @@ impl Run {
     }
 }
 
+/// Asks the system allocator to give freed memory back to the system;
+/// the bytes it says it gave (0 where there is no such call).
+#[cfg(target_os = "macos")]
+fn give_back_freed_memory() -> usize {
+    unsafe extern "C" {
+        // libSystem's malloc (malloc/malloc.h).
+        fn malloc_zone_pressure_relief(zone: *mut std::ffi::c_void, goal: usize) -> usize;
+    }
+    // SAFETY: a null zone means every zone, and a goal of 0 means as much
+    // as can be given back; the call only returns free pages to the system.
+    unsafe { malloc_zone_pressure_relief(std::ptr::null_mut(), 0) }
+}
+#[cfg(not(target_os = "macos"))]
+fn give_back_freed_memory() -> usize {
+    0
+}
+
 /// The longest the idle packer is given to pack the scene.
 const IDLE_PACK_MOST_SECS: f64 = 600.;
 /// How many reading functions `idle_pack` prints.
@@ -338,6 +355,12 @@ fn idle_pack(run: &mut Run, a: &mut Operandi) {
         a.editor.scene.items.len()
     );
     run.readout(a, "idle_pack");
+    // Whether the memory the packer freed is only held by the allocator
+    // (macOS keeps freed small blocks counted until asked to give them
+    // back): the readout again after asking.
+    let given_back = give_back_freed_memory();
+    println!("GIVEN_BACK {} {} MB", run.scene, given_back / (1 << 20));
+    run.readout(a, "idle_pack_given_back");
     run.measure(a, "orbit_packed", |run, a| {
         let frames = run.frames(a, ORBIT_FRAMES, |a, _| {
             a.camera.yaw += std::f64::consts::TAU / ORBIT_FRAMES as f64;
