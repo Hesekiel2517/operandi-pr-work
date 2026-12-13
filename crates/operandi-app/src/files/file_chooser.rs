@@ -863,7 +863,7 @@ impl crate::Operandi {
             Purpose::Import => {
                 self.import_from_menu(&path, crate::import_into::ImportKinds::default(), None);
             }
-            Purpose::AddReference => self.add_reference(&path),
+            Purpose::AddReference => self.add_reference(&path, None),
             Purpose::Export(format) => {
                 self.export_to(path, format);
             }

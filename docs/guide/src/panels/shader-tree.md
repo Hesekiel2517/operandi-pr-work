@@ -48,6 +48,9 @@ Color Output**, a **Base Shader** and a **Base Material**, plus the
   itself, as clicking it in the Items list does, and its settings show in
   **Properties**. Shift-click selects a range and Ctrl-click (Cmd-click)
   adds or removes one.
+- **Find the selected layer**: with the pointer over the Shader Tree, press
+  **Shift+A** (**Frame Selection**). The folders and groups above it open
+  and the list scrolls to it; the 3D view stays where it is.
 - **Reorder**: drag a layer up or down.
 - **Right-click** a layer for its menu (instance, duplicate, delete and
   more).

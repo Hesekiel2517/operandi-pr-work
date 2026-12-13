@@ -82,12 +82,36 @@ pub(super) const COMMANDS: &[Entry] = &[
             opt("cameras", BOOL, N, Some("true")),
             opt("options", ArgType::Json, N, None),
         ]).undo(),
-    script("reference.add", Files, "Adds a Reference item that links a file (USD, an Operandi scene, or any file Import reads) instead of copying it: the file's items show and render under it, and the scene saves only the path. One undo step. Without a filename opens the file panel.")
-        .args(&[opt("filename", ArgType::Path, N, None)])
+    script("reference.add", Files, "Adds a Reference item that links a file (USD, an Operandi scene, or any file Import reads) instead of copying it: the file's items show and render under it, and the scene saves only the path. It goes at the top of the scene, or under parent (an item id). One undo step. Without a filename opens the file panel.")
+        .headless(
+            "Add a Reference item linking a file (USD, an Operandi scene, or any file Import reads): its items show and render under it, read-only, and the scene saves only the path. It goes at the top of the scene, or under parent; the new item becomes the selection. One undo step.",
+            &[
+            jreq("filename", "string", "The file to link."),
+            jopt("parent", "integer", "The item to put it under; omit for the top of the scene."),
+        ],
+        )
+        .args(&[opt("filename", ArgType::Path, N, None), opt("parent", INT, N, None)])
         .undo()
         .operandi(),
-    script("reference.makeLocal", Files, "Turns the selected Reference item's linked items into ordinary items under it, as one undo step; the item stays as a Group Locator.").undo().operandi(),
-    script("reference.reload", Files, "Reads the selected Reference items' files again (every Reference item's when none is selected), to show changes made on disk. Not an undo step.").side_effect().operandi(),
+    script("reference.makeLocal", Files, "Turns a Reference item's linked items into ordinary items under it (item, else the selected Reference item), as one undo step; the item stays as a Group Locator.")
+        .headless(
+            "Make Local: a Reference item's linked items become ordinary items under it (item, else the selected Reference item); it stays as a Group Locator. One undo step.",
+            &[jopt("item", "integer", "The Reference item; omit for the selected one.")],
+        )
+        .args(&[opt("item", INT, N, None)])
+        .undo()
+        .operandi(),
+    script("reference.reload", Files, "Reads linked files again to show changes made on disk: one Reference item's (item), one file's (filename), else the selected Reference items', else every one's. Not an undo step.")
+        .headless(
+            "Read linked files again to show changes made on disk: one Reference item's (item), one file (filename), else the selected Reference items', else every one's. Not an undo step; scene_info's references say which files changed on disk.",
+            &[
+            jopt("item", "integer", "A Reference item whose file to read again."),
+            jopt("filename", "string", "A linked file to read again."),
+        ],
+        )
+        .args(&[opt("item", INT, N, None), opt("filename", ArgType::Path, N, None)])
+        .side_effect()
+        .operandi(),
     script("usd.exportOverrides", Files, "Writes only what changed since the scene's items were imported from USD, as a .usda override layer that sublayers the original files: moved, hidden, reshaped and re-materialled items as overrides, deleted ones deactivated, new ones defined. full:true writes imported meshes whose polygons changed in full. Without a filename opens the file panel.")
         .args(&[
             opt("filename", ArgType::Path, N, None),

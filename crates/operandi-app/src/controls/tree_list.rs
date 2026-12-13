@@ -758,6 +758,9 @@ pub(crate) struct TreeState<K> {
     /// Set when a header drag ends over another column (CHL-173): move
     /// column `.0` to index `.1`. The panel takes it after drawing.
     pub moved_column: Option<(usize, usize)>,
+    /// A row to scroll into view on the next draw (#1285: Shift+A over the
+    /// list shows the selection); taken once it is drawn.
+    pub scroll_to: Option<K>,
 }
 
 impl<K> Default for TreeState<K> {
@@ -783,6 +786,7 @@ impl<K> Default for TreeState<K> {
             reorder_columns: false,
             moving: None,
             moved_column: None,
+            scroll_to: None,
         }
     }
 }
@@ -1406,6 +1410,14 @@ fn body<K: Copy + Eq + Hash + Debug + 'static>(
             vec2(right - left, ROW),
         );
         state.rects.push((row.key, rect));
+        if state.scroll_to == Some(row.key) {
+            ui.scroll_to_rect_animation(
+                rect,
+                Some(egui::Align::Center),
+                egui::style::ScrollAnimation::none(),
+            );
+            state.scroll_to = None;
+        }
         // Rows scrolled out of sight (or past the panel) only record where
         // they are: a list of 10,000 items lays out the few dozen on screen.
         // A row being renamed keeps its editor.
