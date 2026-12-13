@@ -29,7 +29,10 @@ possible.
   readers: `mesh_slot::read_opens` counts hidden opens,
   `OPERANDI_TRACE_OPENS=1` prints each one's backtrace, and
   `record_open_sites` lists every reader by function (the app's
-  `hidden_opens_probe` runs it over every command).
+  `hidden_opens_probe` runs it over every command). `MeshSlot::pack_job`
+  packs an open mesh on another thread, once for every copy of its
+  content (undo steps too); `Editor::shed_open_copies` then frees the open
+  form everywhere the editor keeps it.
 - `mesh_carry.rs`: `MeshCarry`, the one place that carries a mesh's extra
   data (UV maps, weights, normals, sets, labels) through polygon changes.
   Every field of `Mesh` and `MeshAttributes` is named there with no `..`,

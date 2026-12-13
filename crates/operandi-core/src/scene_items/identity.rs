@@ -772,6 +772,16 @@ impl crate::Shared<MeshIdentity> {
     }
 }
 impl IdentityScene {
+    /// Lets every identity block here let go of the open form of a mesh
+    /// whose content is now packed (`LazyIdentity::shed_open_copy`).
+    /// Blocks are shared with every copy of this table, so one walk frees
+    /// them for all. Says how many it let go of.
+    pub fn shed_open_copies(&self) -> usize {
+        self.meshes
+            .values()
+            .filter(|ids| ids.shed_open_copy())
+            .count()
+    }
     pub fn validate(&self, scene: &Scene) -> Result<()> {
         // Reads the items and nothing else of the scene, so a table that
         // passed against this item list passes (identity_map.rs).
@@ -1073,6 +1083,21 @@ impl IdentityRuntime {
             }
         }
         Ok(())
+    }
+    /// The scenes the runtime keeps (the last one observed and the last
+    /// one that passed validation), for `Editor::shed_open_copies`, which
+    /// swaps in item lists without spare open copies.
+    pub(crate) fn kept_scenes(&mut self) -> impl Iterator<Item = &mut Scene> {
+        self.observed.iter_mut().chain(self.passed.0.iter_mut())
+    }
+    /// Lets the identity blocks of the current table and the one kept
+    /// for the step being recorded let go of packed meshes' open forms.
+    pub(crate) fn shed_open_copies(&self) -> usize {
+        self.current.shed_open_copies()
+            + self
+                .record_before
+                .as_ref()
+                .map_or(0, IdentityScene::shed_open_copies)
     }
     pub(crate) fn observe(&mut self, scene: &Scene) -> Result<()> {
         self.validate_current(scene)?;

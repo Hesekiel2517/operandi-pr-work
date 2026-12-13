@@ -17,11 +17,13 @@
 //!   on `DerefMut`, on assigning a new mesh, and never on packing or
 //!   opening. Caches can key on it instead of on a pointer.
 //!
-//! A slot packs only when `pack()` is called. Static Mesh items are the
-//! ones that call it (static_mesh.rs `Scene::pack_static`): nobody edits
-//! them, so they stay packed, and a copy of a slot that holds a packed
-//! form is packed too (`Clone`), so an undo checkpoint never keeps an open
-//! copy of one alive. The idle packer for editable meshes is stage 3.
+//! A slot packs when `pack()` is called (Static Mesh items, static_mesh.rs
+//! `Scene::pack_static`: nobody edits them, so they stay packed) or when
+//! a pack job runs (`pack_job`, for the idle packer, huge-scene E3c). A
+//! job packs the content once for every copy of it: the packed form lands
+//! in the facts the copies share. A copy of a slot that has a packed form
+//! is packed (`Clone`), so `Editor::shed_open_copies` frees the open form
+//! from the scene, its undo steps and the element identities alike.
 use crate::packed_mesh::{self, MeshRead, PackedMesh, worth_packing};
 use crate::{FaceSummary, Mesh, Result, Shared};
 use glam::DVec3;
@@ -160,6 +162,39 @@ struct Facts {
     extent: OnceLock<(f64, Option<(DVec3, DVec3)>)>,
     summary: OnceLock<Arc<FaceSummary>>,
     edges: OnceLock<usize>,
+    /// The packed form, made once for every copy of this content (the
+    /// idle packer, `pack_job`, huge-scene E3c). A copy that holds an open
+    /// form beside it has a spare open copy (`has_spare_open`), which
+    /// copying the slot drops (`Clone`), so undo steps that hold the same
+    /// content let go of their open copies too.
+    packed: OnceLock<PackedMesh>,
+}
+
+/// Packing one slot's content away from the frame: made by
+/// [`MeshSlot::pack_job`], run on any thread. The packed form lands in the
+/// facts every copy of that content shares, so it reaches the scene and
+/// its undo steps without touching them, and an edit made meanwhile (a
+/// new stamp, new facts) is never given a packed form that doesn't match.
+pub struct PackJob {
+    mesh: Shared<Mesh>,
+    facts: Arc<Facts>,
+}
+
+impl PackJob {
+    /// Packs the content. False when it can't be packed (it stays open).
+    pub fn run(self) -> bool {
+        if self.facts.packed.get().is_some() {
+            return true;
+        }
+        let Ok(packed) = PackedMesh::from_mesh(&self.mesh) else {
+            return false;
+        };
+        // Asked while the open form is here to answer (`Shared` may
+        // already remember it), before the packed form is seen.
+        self.facts.valid.get_or_init(|| self.mesh.validate());
+        let _ = self.facts.packed.set(packed);
+        true
+    }
 }
 
 /// A read-only view of a slot's mesh in whichever form it has, without
@@ -226,7 +261,28 @@ impl MeshSlot {
 
     /// True when the slot holds a packed form (with or without an open copy).
     pub fn has_packed(&self) -> bool {
-        self.packed.is_some()
+        self.packed_form().is_some()
+    }
+
+    /// The packed form: the slot's own, or one made for its content by a
+    /// pack job (`PackJob`).
+    fn packed_form(&self) -> Option<&PackedMesh> {
+        self.packed.as_ref().or_else(|| self.facts.packed.get())
+    }
+
+    /// A job that packs this slot's content on another thread, for an
+    /// open slot big enough to pack (`PACK_MIN_POLYGONS`) whose content has
+    /// no packed form yet. Its open form stays until the slot is copied
+    /// (`Clone`, `static_mesh::shed_open_copies`) or packed (`pack`).
+    pub fn pack_job(&self) -> Option<PackJob> {
+        let open = self.open.get()?;
+        if self.packed_form().is_some() || !worth_packing(open) {
+            return None;
+        }
+        Some(PackJob {
+            mesh: open.clone(),
+            facts: self.facts.clone(),
+        })
     }
 
     /// True when the slot holds a packed form and an open copy beside
@@ -235,13 +291,13 @@ impl MeshSlot {
     /// which is how a list of items that is shared, and so can't be
     /// changed in place, sheds them (`static_mesh::shed_open_copies`).
     pub fn has_spare_open(&self) -> bool {
-        self.packed.is_some() && self.open.get().is_some()
+        self.packed_form().is_some() && self.open.get().is_some()
     }
 
     /// The mesh in whichever form the slot holds, never opening it. The open
     /// form wins when both are present, since it is what tools edit.
     pub fn read(&self) -> MeshView<'_> {
-        match (self.open.get(), &self.packed) {
+        match (self.open.get(), self.packed_form()) {
             (Some(open), _) => MeshView::Open(open),
             (None, Some(packed)) => MeshView::Packed(packed),
             (None, None) => unreachable!("a mesh slot always holds one form"),
@@ -256,15 +312,14 @@ impl MeshSlot {
 
     /// The open mesh's shared handle, opening a packed slot (counted).
     pub fn shared(&self) -> &Shared<Mesh> {
-        if self.packed.is_some() {
+        if self.packed_form().is_some() {
             note_packed_read();
         }
         self.open.get_or_init(|| {
             READ_OPENS.with(|n| n.set(n.get() + 1));
             trace_open();
             let packed = self
-                .packed
-                .as_ref()
+                .packed_form()
                 .expect("a mesh slot always holds one form");
             Shared::new(packed.to_mesh())
         })
@@ -292,15 +347,15 @@ impl MeshSlot {
     /// Returns whether the slot is packed afterwards. Keeps the stamp.
     pub fn pack(&mut self) -> bool {
         if self.packed.is_none() {
-            let Some(open) = self.open.get() else {
-                return true;
-            };
-            if !worth_packing(open) {
+            if let Some(job) = self.pack_job()
+                && !job.run()
+            {
                 return false;
             }
-            match PackedMesh::from_mesh(open) {
-                Ok(packed) => self.packed = Some(packed),
-                Err(_) => return false,
+            match self.facts.packed.get() {
+                Some(packed) => self.packed = Some(packed.clone()),
+                // Open and too small to pack (or never open: unreachable).
+                None => return self.open.get().is_none(),
             }
         }
         // Asked while the open form is still here to answer (and may
@@ -315,7 +370,7 @@ impl MeshSlot {
     /// The largest point coordinate, in absolute value (`Shared<Mesh>::reach`),
     /// without opening a packed slot.
     pub fn reach(&self) -> f64 {
-        match &self.packed {
+        match self.packed_form() {
             Some(packed) => self.extent(packed).0,
             None => self.shared().reach(),
         }
@@ -324,7 +379,7 @@ impl MeshSlot {
     /// The points' bounds (`Shared<Mesh>::bounds`), without opening a
     /// packed slot.
     pub fn bounds(&self) -> Option<(DVec3, DVec3)> {
-        match &self.packed {
+        match self.packed_form() {
             Some(packed) => self.extent(packed).1,
             None => self.shared().bounds(),
         }
@@ -341,7 +396,7 @@ impl MeshSlot {
 
     /// `Mesh::face_summary`, without opening a packed slot.
     pub fn face_summary(&self) -> Arc<FaceSummary> {
-        match &self.packed {
+        match self.packed_form() {
             Some(packed) => self
                 .facts
                 .summary
@@ -397,8 +452,7 @@ impl MeshSlot {
             return known;
         }
         let packed = self
-            .packed
-            .as_ref()
+            .packed_form()
             .expect("a mesh slot always holds one form");
         match packed.edge_count() {
             Some(count) => *self.facts.edges.get_or_init(|| count),
@@ -448,7 +502,9 @@ impl MeshSlot {
     /// one with a packed form a number made from its stamp, which every
     /// copy of the slot keeps and any change replaces. The two kinds never
     /// meet: stamps count up from 1, and the stamp-made numbers count down
-    /// from the top of the address range, where no allocation lives.
+    /// from the top of the address range, where no allocation lives. Only
+    /// the slot's own packed form counts: a pack job landing doesn't
+    /// change the key of a slot that is still open.
     pub fn cache_id(&self) -> usize {
         if self.packed.is_some() {
             usize::MAX - self.stamp as usize
@@ -463,8 +519,7 @@ impl MeshSlot {
     pub fn open(&self) -> &Mesh {
         self.open.get_or_init(|| {
             Shared::new(
-                self.packed
-                    .as_ref()
+                self.packed_form()
                     .expect("a mesh slot always holds one form")
                     .to_mesh(),
             )
@@ -491,7 +546,7 @@ impl MeshSlot {
     /// with lines, creases, UV record ids or exceptional edges is checked
     /// through a passing open copy.
     pub fn validate(&self) -> Result<()> {
-        match &self.packed {
+        match self.packed_form() {
             Some(packed) => self
                 .facts
                 .valid
@@ -513,7 +568,7 @@ impl MeshSlot {
     /// mesh has lines, creases, UV record ids or exceptional edges) or the
     /// slot has an open form.
     pub fn validate_plain(&self) -> Option<Result<()>> {
-        let packed = self.packed.as_ref()?;
+        let packed = self.packed_form()?;
         if self.open.get().is_some() {
             return None;
         }
@@ -547,12 +602,13 @@ impl Clone for MeshSlot {
     /// form in memory after the slot itself is packed again.
     fn clone(&self) -> Self {
         let open = OnceLock::new();
-        if let Some(mesh) = self.open.get().filter(|_| self.packed.is_none()) {
+        let packed = self.packed_form().cloned();
+        if let Some(mesh) = self.open.get().filter(|_| packed.is_none()) {
             let _ = open.set(mesh.clone());
         }
         Self {
             open,
-            packed: self.packed.clone(),
+            packed,
             facts: self.facts.clone(),
             stamp: self.stamp,
         }

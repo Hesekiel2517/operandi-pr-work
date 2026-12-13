@@ -366,6 +366,13 @@ impl crate::Editor {
             return 0;
         }
         let mut swapped = 1;
+        // The identity runtime's own scene copies share the old list too,
+        // and its identity blocks hold the meshes they were numbered from
+        // (huge-scene E3c): both would keep the open forms alive.
+        for scene in self.identities.kept_scenes() {
+            swapped += usize::from(shed(&mut scene.items));
+        }
+        self.identities.shed_open_copies();
         let history = &mut self.history;
         for step in history.undo.iter_mut().chain(history.redo.iter_mut()) {
             let stale = |scene: &Scene| scene.items.iter().any(|i| i.mesh.has_spare_open());
@@ -373,6 +380,12 @@ impl crate::Editor {
                 let step = std::sync::Arc::make_mut(step);
                 swapped += usize::from(shed(&mut step.before.items));
                 swapped += usize::from(shed(&mut step.after.items));
+            }
+            for ids in [&step.identity_before, &step.identity_after]
+                .into_iter()
+                .flatten()
+            {
+                ids.shed_open_copies();
             }
         }
         swapped

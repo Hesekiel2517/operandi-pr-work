@@ -605,3 +605,86 @@ fn the_packed_validity_check_answers_as_the_open_one() {
         );
     }
 }
+
+/// The idle packer's job (huge-scene E3c): a slot's content is packed away
+/// from the frame, and the packed form reaches every copy of that content
+/// (an undo step's) without touching them. Copying a slot then drops the
+/// open copy, and nothing was opened for it.
+#[test]
+fn a_pack_job_packs_every_copy_of_the_content() {
+    let mesh = grid(40);
+    let slot = MeshSlot::new(mesh.clone());
+    let history = slot.clone();
+    let opens = read_opens();
+    let job = slot.pack_job().expect("an open 1,600-polygon slot packs");
+    assert!(
+        std::thread::spawn(move || job.run()).join().unwrap(),
+        "packed on another thread"
+    );
+    for copy in [&slot, &history] {
+        assert!(copy.has_packed() && !copy.is_packed());
+        assert!(copy.has_spare_open(), "the open form is now spare");
+        assert!(copy.pack_job().is_none(), "packed once for all copies");
+    }
+    let shed = history.clone();
+    assert!(shed.is_packed(), "a copy leaves the open form behind");
+    assert_eq!(shed.stamp(), slot.stamp());
+    assert_eq!(shed, mesh);
+    shed.validate().unwrap();
+    assert_eq!(read_opens(), opens, "nothing was opened");
+    // `pack` adopts the job's form instead of packing again.
+    let mut live = slot;
+    assert!(live.pack());
+    assert!(live.is_packed());
+    match (live.read(), shed.read()) {
+        (MeshView::Packed(a), MeshView::Packed(b)) => {
+            assert!(PackedMesh::shares_polygons(a, b), "one packed form")
+        }
+        _ => panic!("both packed"),
+    }
+}
+
+/// An edit made while a job runs gets a new stamp and new facts: the job
+/// packs the content it was given, which only the unedited copies (the
+/// undo step) still hold.
+#[test]
+fn a_pack_job_never_packs_an_edited_slot() {
+    let mesh = grid(40);
+    let mut live = MeshSlot::new(mesh.clone());
+    let history = live.clone();
+    let job = live.pack_job().unwrap();
+    live.vertices[0].z = 7.0;
+    assert!(job.run());
+    assert!(!live.has_packed(), "the edit isn't packed");
+    assert_eq!(live.vertices[0].z, 7.0);
+    assert!(history.has_spare_open(), "the undo step's content is");
+    assert_eq!(history.clone(), mesh);
+    // Small meshes get no job.
+    assert!(MeshSlot::new(grid(4)).pack_job().is_none());
+}
+
+/// The point of packing an editable mesh nobody is editing (huge-scene
+/// E3c): once its content is packed and the editor sheds spare open
+/// copies, the full open form is gone from memory, from the scene, its
+/// undo and redo steps and the element identities alike.
+#[test]
+fn a_packed_mesh_frees_its_open_form_everywhere_the_editor_keeps_it() {
+    let mut e = Editor::default();
+    e.dispatch(Command::NewMesh).unwrap();
+    let id = e.scene.active().unwrap().id;
+    e.scene.active_mut().unwrap().mesh = grid(40).into();
+    // Some history around it: another item made, undone, redone, moved.
+    e.dispatch(Command::NewMesh).unwrap();
+    e.dispatch(Command::Undo).unwrap();
+    e.dispatch(Command::Redo).unwrap();
+    e.dispatch(Command::NewMesh).unwrap();
+    let slot = &e.scene.item(id).unwrap().mesh;
+    let open = slot.open_handle().expect("open").downgrade();
+    assert!(slot.pack_job().unwrap().run());
+    e.shed_open_copies();
+    assert!(e.scene.item(id).unwrap().mesh.is_packed());
+    assert!(!open.is_alive(), "something still holds the open form");
+    // Undo and redo still give the same mesh.
+    e.dispatch(Command::Undo).unwrap();
+    assert_eq!(e.scene.item(id).unwrap().mesh, grid(40));
+}
