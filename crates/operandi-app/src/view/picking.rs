@@ -382,6 +382,28 @@ type Warming = std::sync::Arc<std::sync::OnceLock<Option<std::sync::Arc<Part>>>>
 /// edits aren't slowed by it.
 const WARM_AFTER: std::time::Duration = std::time::Duration::from_millis(500);
 impl SurfaceCache {
+    /// Lets go of the open copies of packed meshes (`MeshSlot::has_spare_open`)
+    /// in the items the kept surfaces and parts were built from, as
+    /// `Editor::shed_open_copies` does for the scene: a copy of the item's
+    /// data, equal to it, without the open form. Otherwise the surfaces
+    /// keep every packed mesh's open form alive (huge-scene E3e: 1,937 of
+    /// 2,003 meshes on scene b). Says how many items it copied.
+    pub fn shed_open_copies(&self) -> usize {
+        let mut shed = 0;
+        let mut one = |item: &mut operandi_core::Item| {
+            if item.mesh.has_spare_open() {
+                *item = item.deep_copy();
+                shed += 1;
+            }
+        };
+        for (picked, _) in self.entry.borrow_mut().iter_mut() {
+            picked.items.iter_mut().for_each(&mut one);
+        }
+        for kept in self.parts.borrow_mut().values_mut() {
+            kept.iter_mut().for_each(|(key, _)| one(&mut key.item));
+        }
+        shed
+    }
     pub fn builds(&self) -> u64 {
         self.builds.get()
     }

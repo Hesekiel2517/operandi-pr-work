@@ -3712,7 +3712,11 @@ impl Operandi {
         {
             ctx.request_repaint_after(after);
         }
-        self.editor.shed_open_copies();
+        if self.editor.shed_open_copies() > 0 {
+            // The picking surface keeps the items it was built from: the
+            // same open copies (huge-scene E3e).
+            self.surface_cache.shed_open_copies();
+        }
         self.editor.scene.pack_static();
         // Big meshes' picking parts, built ahead while nothing changes.
         self.warm_picking(ctx);
