@@ -256,8 +256,9 @@ fn headless_entries_carry_their_arguments() {
     // Six operandi.transform.*Entry commands (transform stacks, #1074).
     // operandi.channel.haulAssign / haulClear (Channel Haul assignments).
     // operandi.acs.skeletonBake (ACS3 Skeleton Bake).
+    // operandi.acs.retargetSkeletonAttach / Detach (Retarget Biped).
     // Six operandi.acs.module* commands (ACS3 lane 2f).
-    assert_eq!(crate::command_exec::specs().count(), 566);
+    assert_eq!(crate::command_exec::specs().count(), 568);
 }
 
 #[test]

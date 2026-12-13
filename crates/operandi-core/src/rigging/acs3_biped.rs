@@ -26,16 +26,31 @@
 //! - Names follow ACS's Standard naming scheme
 //!   (`rs/naming_schemes/standard.py`): `Left.Leg_Thigh (Guide)`, without
 //!   the rig name in front; joints drop the `(Bind)` token.
-use crate::Result;
 use crate::acs3_controllers::{Look, circle, cube, sphere};
-use crate::character_rig::{BipedOptions, Embed, JointPlan, Side};
+use crate::character_rig::{BipedOptions, Embed, Side};
 use crate::rigging::acs3_modules::{
-    self, ADV_JOINT, AIM_AT_JOINT, ARM, BIPED_LEG, FK_CHAIN, JOINT, ModuleInstance, Plug, SPINE,
+    ADV_JOINT, AIM_AT_JOINT, ARM, BIPED_LEG, FK_CHAIN, JOINT, ModuleInstance, Plug, SPINE,
 };
 use glam::DVec3;
 
 /// The preset name stored on a rig made from this template.
 pub const PRESET: &str = "acs3Biped";
+
+/// The Biped in the preset table (acs3_templates.rs).
+pub const TEMPLATE: crate::rigging::acs3_templates::Template =
+    crate::rigging::acs3_templates::Template {
+        preset: PRESET,
+        names: &["biped"],
+        label: "Biped",
+        rig_kind: "",
+        guides: |o| guides(o.spine),
+        modules: module_list,
+        look,
+        embed: embed_of,
+        fields: &FIELDS,
+        options: default_options,
+        serial_vertebrae: true,
+    };
 
 /// One guide: module, piece, sided (a left guide mirrored to the right),
 /// parent guide `module.piece` (same side, else centre) and where it sits
@@ -646,20 +661,6 @@ pub fn look(module: &str, piece: &str) -> Look {
         // Fingers.
         _ => circle(0.01),
     }
-}
-
-/// The bind skeleton for these options from guide positions (`at` gives a
-/// guide role's world position), built from the rig's module list
-/// (`acs3_modules::joints`). Parents first; under each joint its bone
-/// (the next joint of its chain) comes first.
-pub fn joints(
-    modules: &[ModuleInstance],
-    o: &BipedOptions,
-    at: &dyn Fn(&str) -> Result<DVec3>,
-) -> Result<Vec<JointPlan>> {
-    let template: Vec<String> = guides(o.spine).into_iter().map(|g| g.0).collect();
-    let guided = |role: &str| template.iter().any(|r| r == role);
-    acs3_modules::joints(modules, o, at, &guided)
 }
 
 /// How Fit to Mesh embeds one of this template's guides. PROVISIONAL
