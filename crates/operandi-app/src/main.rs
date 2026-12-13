@@ -146,9 +146,12 @@ use painting_ui::{
 // (step 2); the editing parts wait for the board and the Schematic to move
 // onto it (docs/ONE_SCHEMATIC_HANDOFF.md, steps 3-4). `expect` fails the
 // build once nothing in it is unused, so this line cannot outlive its reason.
+// Every editor draws through the canvas since step 4; these general parts
+// (`show`, `Primary`, `rect`, `wire_curve`, `CancelReason::Caller`,
+// `WireWidth::Scaled`) wait for the one window (step 5) or are tests' own.
 #[cfg_attr(
     not(test),
-    expect(dead_code, reason = "parts used from One Schematic step 4")
+    expect(dead_code, reason = "general canvas parts no editor uses yet")
 )]
 mod node_canvas;
 mod nodes;
