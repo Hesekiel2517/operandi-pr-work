@@ -117,6 +117,11 @@ impl Rig {
     fn new() -> Self {
         let ctx = Context::default();
         crate::theme::install(&ctx);
+        // Pin egui's own fonts: the theme installs the system face on
+        // macOS (FONT-001) and egui's fallback elsewhere, so text widths
+        // and heights (and with them where labels land) would differ per
+        // machine. The Schematic's layout itself doesn't depend on that.
+        ctx.set_fonts(egui::FontDefinitions::default());
         let s = scene();
         let seen = s.a.history.log.records.len();
         let mut rig = Self { ctx, s, seen };
