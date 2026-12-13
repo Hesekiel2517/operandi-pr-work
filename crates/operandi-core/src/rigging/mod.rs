@@ -24,6 +24,8 @@ pub mod acs3_retarget;
 pub mod acs3_retarget_commands;
 pub(crate) mod acs3_retarget_reach;
 pub mod acs3_retarget_root;
+pub mod acs3_retarget_skeleton;
+pub mod acs3_retarget_skeleton_commands;
 pub mod acs3_space_commands;
 pub mod acs3_spaces;
 pub mod acs3_spline_spine;

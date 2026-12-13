@@ -161,6 +161,9 @@ pub fn look(rig: &CharacterRig, role: &str) -> Option<Look> {
     if crate::rigging::acs3_base::is_role(role) {
         return Some(crate::rigging::acs3_base::look());
     }
+    if let Some(l) = crate::rigging::acs3_retarget_skeleton::look(role) {
+        return Some(l);
+    }
     plan(rig)
         .into_iter()
         .find(|p| p.role == role)
@@ -292,7 +295,8 @@ pub fn build(scene: &mut Scene, root: u64) -> Result<()> {
     crate::rigging::acs3_stretch::build(scene, root)?;
     crate::rigging::acs3_panels::build(scene, root)?;
     crate::rigging::acs3_aim::build(scene, root)?;
-    crate::rigging::acs3_spaces::build(scene, root, &before)
+    crate::rigging::acs3_spaces::build(scene, root, &before)?;
+    crate::rigging::acs3_retarget_skeleton::build(scene, root)
 }
 
 /// Controllers another module makes and keeps (IK, stretch, panels,
@@ -303,6 +307,7 @@ pub fn built_elsewhere(role: &str) -> bool {
         || crate::rigging::acs3_panels::is_role(role)
         || crate::rigging::acs3_aim::is_role(role)
         || crate::rigging::acs3_base::is_role(role)
+        || crate::rigging::acs3_retarget_skeleton::is_role(role)
 }
 
 /// Gives item `id` world matrix `world` (rotation and place; unit scale).

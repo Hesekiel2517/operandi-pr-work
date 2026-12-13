@@ -658,6 +658,25 @@ pub(super) const COMMANDS: &[Entry] = &[
         .undo()
         .operandi()
         .example("operandi.acs.retargetMapLoad filename:/tmp/mixamo.json"),
+    // The Retarget Biped's retarget skeleton (acs3_retarget_skeleton.rs; ACS3 by Lukasz Pazera, MIT).
+    script("operandi.acs.retargetSkeletonAttach", Items, "Attach Retarget Skeleton (ACS3 Retargeting module, RB-06): the Retarget Biped's controllers take the turns of its retarget skeleton, by the Retargeting panel's weights.")
+        .on_editor(
+            "Attach the rig's retarget skeleton, one undo step in the Form context: each mapped controller turns by its retarget joint's turn away from rest (the Root also moves with it), times the Retargeting panel's Blending and the part's weight; the controllers keep their own keys on top. Attaching again measures rest anew.",
+            &[jopt("rig", "integer", "The rig's root (default the selected rig, else the newest).")],
+            crate::rigging::acs3_retarget_skeleton_commands::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.acs.retargetSkeletonAttach"),
+    script("operandi.acs.retargetSkeletonDetach", Items, "Detach Retarget Skeleton (ACS3 Retargeting module, RB-06): the controllers stop following the retarget skeleton.")
+        .on_editor(
+            "Detach the rig's retarget skeleton, one undo step in the Form context: the controllers go back to their own keys only.",
+            &[jopt("rig", "integer", "The rig's root (default the selected rig, else the newest).")],
+            crate::rigging::acs3_retarget_skeleton_commands::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.acs.retargetSkeletonDetach"),
     script("operandi.acs.presetSave", Items, "Save Rig Preset (ACS3 Save Guide / Save Pose / Save Action): writes the rig's guide, pose or action to a .rigpreset file.")
         .on_editor(
             "Write a preset of kind guide (every guide's channels and the reference size), pose (the selected controllers' channels, or all controllers' when none is selected) or action (every keyed controller channel's curve) to filename. Changes nothing in the scene.",

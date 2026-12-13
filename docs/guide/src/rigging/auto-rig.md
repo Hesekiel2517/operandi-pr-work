@@ -25,6 +25,14 @@ Two variants leave the face out (no jaw or eyes) and start with a two-segment sp
 
 Scripts make one with `operandi.acs.rigAdd preset:retargetBiped` (or `retargetBipedGame`, `retargetBipedUnreal`); everything after that (fitting, building, binding) works as for the Biped.
 
+### Retarget skeleton
+
+**Build Skeleton** also gives a Retarget Biped its **retarget skeleton**: a magenta ring on every controller it maps (`Retargeting_Root (Ctrl)`, `Retargeting_Vertebra_1 (Ctrl)` … `Left.Retargeting_Pinky_3 (Ctrl)`, the head a pyramid), hanging from the Base in a chain of its own, and a **Retargeting panel** next to the Root. Put motion capture or other animation on the retarget skeleton, then click **Attach Retarget Skeleton** in the Rig toolbox's Retarget section: each mapped controller turns by its retarget joint's turn away from the pose it had when attached, and the Root also moves with its joint. The controllers keep their own keys on top, so you can clean up or exaggerate the capture by hand. **Detach Retarget Skeleton** lets go again; both are one undo step.
+
+The Retargeting panel's **Blending** sets how much of the skeleton's motion the rig takes overall, and one weight per part (**Body Translation**, **Torso**, **Head and Neck**, and **Shoulder**, **Arm**, **Hand**, **Thumb**, **Fingers**, **Leg** and **Foot** on each side) sets it per part; all start at 100%. A limb in IK follows its IK goal, not the skeleton, so switch the arms and legs to FK for captured motion.
+
+Scripts use `operandi.acs.retargetSkeletonAttach` and `operandi.acs.retargetSkeletonDetach`.
+
 ## Contexts
 
 A rig shows a different face for each step. Pick one from the context flyout:

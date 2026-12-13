@@ -75,6 +75,8 @@ mod acs3_modules;
 mod acs3_retarget;
 #[path = "acs3_retarget_biped.rs"]
 mod acs3_retarget_biped;
+#[path = "acs3_retarget_skeleton.rs"]
+mod acs3_retarget_skeleton;
 #[path = "acs3_spaces.rs"]
 mod acs3_spaces;
 #[path = "acs3_spline_spine.rs"]

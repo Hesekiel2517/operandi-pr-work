@@ -361,6 +361,8 @@ pub const KINDS: &[&str] = &[
     "orientSpace",
     // The Auto Rig's twist spreading (acs3_twist.rs); not in the menus.
     "twist",
+    // The Auto Rig's retarget skeleton drive (acs3_retarget_skeleton.rs); not in the menus.
+    "retargetDrive",
 ];
 
 /// Modifier kinds (RG-60..62), in menu order.
@@ -431,6 +433,7 @@ pub fn label(kind: &str) -> String {
         "orientSpace" => "Orientation Space".into(),
         "aimStretch" => "Aim Stretch".into(),
         "twist" => "Twist Constraint".into(),
+        "retargetDrive" => "Retarget Drive".into(),
         other => match crate::ik::label(other) {
             Some(l) => l.into(),
             None => format!("{other} (missing)"),
@@ -465,6 +468,9 @@ pub fn default_value(kind: &str, name: &str) -> Option<f64> {
     }
     if kind == crate::rigging::acs3_twist::KIND {
         return crate::rigging::acs3_twist::default_value(name);
+    }
+    if kind == crate::rigging::acs3_retarget_skeleton::KIND {
+        return crate::rigging::acs3_retarget_skeleton::default_value(name);
     }
     if let Some(axis) = name.strip_prefix("affect.") {
         return XYZ.contains(&axis).then_some(1.);
@@ -545,6 +551,10 @@ pub fn channel_names(piece: &Piece) -> Vec<String> {
         }
         "twist" => {
             out.extend(crate::rigging::acs3_twist::CHANNELS.map(String::from));
+            return out;
+        }
+        "retargetDrive" => {
+            out.extend(crate::rigging::acs3_retarget_skeleton::CHANNELS.map(String::from));
             return out;
         }
         k if crate::ik::is_ik(k) => {

@@ -1601,6 +1601,10 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.acs.retargetMapLoad`** — Read a retarget map file and link each controller it names to the source joint of that name (exactly, else by ACS3's name key). Replaces the rig's links. One undo step.
   - `rig` (integer): The rig's root (default the selected rig, else the newest).
   - `filename` (string, required): The map file to read.
+- **`operandi.acs.retargetSkeletonAttach`** — Attach the rig's retarget skeleton, one undo step in the Form context: each mapped controller turns by its retarget joint's turn away from rest (the Root also moves with it), times the Retargeting panel's Blending and the part's weight; the controllers keep their own keys on top. Attaching again measures rest anew.
+  - `rig` (integer): The rig's root (default the selected rig, else the newest).
+- **`operandi.acs.retargetSkeletonDetach`** — Detach the rig's retarget skeleton, one undo step in the Form context: the controllers go back to their own keys only.
+  - `rig` (integer): The rig's root (default the selected rig, else the newest).
 - **`operandi.acs.presetSave`** — Write a preset of kind guide (every guide's channels and the reference size), pose (the selected controllers' channels, or all controllers' when none is selected) or action (every keyed controller channel's curve) to filename. Changes nothing in the scene.
   - `rig` (integer): The rig's root (default the selected rig, else the newest).
   - `kind` (string, required): guide, pose or action.
