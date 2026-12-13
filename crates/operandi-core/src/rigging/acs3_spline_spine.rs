@@ -69,7 +69,8 @@ fn falloff(t: f64) -> f64 {
 }
 
 /// The Lower and Upper weights of rest point `p` on a spine running from
-/// `low` (Vertebra 1) to `high` (the chest), normalized.
+/// `low` (Vertebra 1) to `high` (the chest), normalized. Project onto
+/// that guide axis so a horizontal or tilted spline uses the same falloff.
 pub fn weights(low: DVec3, high: DVec3, p: DVec3) -> (f64, f64) {
     let axis = high - low;
     let range = axis.length();

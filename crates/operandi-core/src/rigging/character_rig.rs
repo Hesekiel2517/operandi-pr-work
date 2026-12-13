@@ -29,6 +29,7 @@
 //! symmetry picks the side that leads, module options shared by both
 //! sides, twist joints as in-line joints along the bone, and how Fit to
 //! Mesh centres each guide.
+use super::{acs3_preset_quadruped as quadruped, acs3_preset_rex as rex};
 use crate::acs3_biped;
 use crate::locator::LocatorKind;
 /// The module system, for other crates and tests (the `rigging` area is
@@ -162,6 +163,8 @@ impl BipedOptions {
     pub fn fields(preset: &str) -> &'static [(&'static str, u32, u32); 6] {
         if preset == acs3_biped::PRESET {
             &acs3_biped::FIELDS
+        } else if quadruped::is_preset(preset) {
+            &quadruped::FIELDS
         } else {
             &Self::FIELDS
         }
@@ -306,22 +309,20 @@ impl CharacterRig {
     pub fn root_joint(&self) -> Option<u64> {
         self.joints.first().map(|p| p.item)
     }
-    /// Whether the rig is made from the ACS3 Biped.
+    /// Whether the rig is made from an ACS3 preset.
     pub fn is_acs3(&self) -> bool {
-        self.preset == acs3_biped::PRESET
+        self.preset == acs3_biped::PRESET || quadruped::is_preset(&self.preset)
     }
     /// Its template's guides for its options (`biped_guides` /
     /// `acs3_biped::guides`): role, parent role, place as fractions.
     pub fn template(&self) -> Vec<(String, Option<String>, DVec3)> {
-        if self.is_acs3() {
-            acs3_biped::guides(self.options.spine)
-        } else {
-            biped_guides()
-        }
+        preset_guides(&self.preset, self.options.spine)
     }
     /// The name of its guide for `role`.
     pub fn guide_name(&self, role: &str) -> String {
-        if self.is_acs3() {
+        if quadruped::is_preset(&self.preset) {
+            super::acs3_quad_leg::guide_name(role)
+        } else if self.is_acs3() {
             acs3_biped::guide_name(role)
         } else {
             guide_name(role)
@@ -356,7 +357,9 @@ impl CharacterRig {
     pub fn module_instances(&self) -> Vec<ModuleInstance> {
         match &self.modules {
             Some(list) => list.clone(),
-            None if self.is_acs3() => acs3_biped::module_list(),
+            None if self.preset == acs3_biped::PRESET => acs3_biped::module_list(),
+            None if self.preset == quadruped::PRESET => quadruped::module_list(),
+            None if self.preset == rex::PRESET => rex::module_list(),
             None => Vec::new(),
         }
     }
@@ -807,6 +810,15 @@ pub fn add_locator(
 
 /// Puts every guide at its template place for the rig's reference size
 /// (relative to the root), parents first.
+fn preset_guides(preset: &str, spine: u32) -> quadruped::Guides {
+    match preset {
+        acs3_biped::PRESET => acs3_biped::guides(spine),
+        quadruped::PRESET => quadruped::guides(spine),
+        rex::PRESET => rex::guides(spine),
+        _ => biped_guides(),
+    }
+}
+
 pub fn place_template(scene: &mut Scene, root: u64) -> Result<()> {
     let rig = scene.character_rig(root).ok_or("No such rig")?.clone();
     let world = scene.world_matrix(root)?;
@@ -815,7 +827,13 @@ pub fn place_template(scene: &mut Scene, root: u64) -> Result<()> {
             && scene.item(id).is_some()
         {
             let p = world.transform_point3(at * rig.reference_size);
-            set_world_pos(scene, id, p)?;
+            if quadruped::is_preset(&rig.preset) {
+                let turn = world.to_scale_rotation_translation().1
+                    * quadruped::guide_turn(&rig.preset, &role);
+                set_world_matrix(scene, id, DMat4::from_rotation_translation(turn, p))?;
+            } else {
+                set_world_pos(scene, id, p)?;
+            }
         }
     }
     Ok(())
@@ -842,13 +860,16 @@ pub fn add_biped(
         Some(root),
         position,
     )?;
-    let acs3 = preset == acs3_biped::PRESET;
-    let (template, options) = if acs3 {
-        let o = acs3_biped::default_options();
-        (acs3_biped::guides(o.spine), o)
+    let four_leg_modules = quadruped::is_preset(preset);
+    let acs3 = preset == acs3_biped::PRESET || four_leg_modules;
+    let options = if four_leg_modules {
+        quadruped::defaults(preset)
+    } else if acs3 {
+        acs3_biped::default_options()
     } else {
-        (biped_guides(), BipedOptions::default())
+        BipedOptions::default()
     };
+    let template = preset_guides(preset, options.spine);
     let mut guides: Vec<Part> = Vec::new();
     for (role, parent, at) in template {
         let parent_item = match &parent {
@@ -862,7 +883,9 @@ pub fn add_biped(
         let id = add_locator(
             scene,
             LocatorKind::Guide,
-            &if acs3 {
+            &if four_leg_modules {
+                super::acs3_quad_leg::guide_name(&role)
+            } else if acs3 {
                 acs3_biped::guide_name(&role)
             } else {
                 guide_name(&role)
@@ -891,8 +914,15 @@ pub fn add_biped(
         resolutions: Vec::new(),
         resolution: None,
         retarget: None,
-        modules: None,
+        modules: match preset {
+            quadruped::PRESET => Some(quadruped::module_list()),
+            rex::PRESET => Some(rex::module_list()),
+            _ => None,
+        },
     });
+    if four_leg_modules {
+        place_template(scene, root)?;
+    }
     Ok(root)
 }
 
@@ -1025,7 +1055,8 @@ pub fn hidden_by_context(scene: &Scene, id: u64) -> bool {
             || (c.context != RigContext::Animate && c.controllers.iter().any(|p| p.item == id))
             // In Animate a limb shows its IK or its FK controllers, by its
             // switch (acs3_ikfk.rs).
-            || (c.context == RigContext::Animate && crate::acs3_ikfk::off_mode(scene, c, id))
+            || (c.context == RigContext::Animate
+                && (crate::acs3_ikfk::off_mode(scene, c, id) || super::acs3_quad_leg::hidden(scene, c, id)))
             // A neck's or finger's panel can hide its own controllers
             // (ACS3's IndControllersVisible, acs3_panels.rs).
             || (c.context == RigContext::Animate
@@ -1266,7 +1297,10 @@ pub fn build_skeleton(scene: &mut Scene, root: u64) -> Result<(usize, usize, usi
             })?;
         Ok(world_pos(scene, id))
     };
-    let plan = if rig.is_acs3() {
+    let plan = if quadruped::is_preset(&rig.preset) {
+        let guided = |role: &str| rig.guide(role).is_some();
+        acs3_modules::joints(&rig.module_instances(), &rig.options, &at, &guided)?
+    } else if rig.is_acs3() {
         acs3_biped::joints(&rig.module_instances(), &rig.options, &at)?
     } else {
         biped_joints(&rig.options, &at)?
@@ -1428,7 +1462,11 @@ pub fn sync_serial_guides(scene: &mut Scene, root: u64) -> Result<()> {
             scene,
             LocatorKind::Guide,
             &acs3_biped::guide_name(&role),
-            Some(v1),
+            if quadruped::is_preset(&rig.preset) {
+                rig.guide("spine.C.root")
+            } else {
+                Some(v1)
+            },
             world_pos(scene, v1),
         )?;
         guides.push(Part { role, item: id });
@@ -1440,7 +1478,7 @@ pub fn sync_serial_guides(scene: &mut Scene, root: u64) -> Result<()> {
         }
     }
     // Parents first, in template order.
-    let order: Vec<String> = acs3_biped::guides(n).into_iter().map(|g| g.0).collect();
+    let order: Vec<String> = rig.template().into_iter().map(|g| g.0).collect();
     guides.sort_by_key(|p| order.iter().position(|r| *r == p.role));
     scene.character_rig_mut(root).expect("checked").guides = guides;
     Ok(())

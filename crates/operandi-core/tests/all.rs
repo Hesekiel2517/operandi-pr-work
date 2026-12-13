@@ -71,6 +71,8 @@ mod acs3_ikfk;
 mod acs3_leftovers;
 #[path = "acs3_modules.rs"]
 mod acs3_modules;
+#[path = "acs3_quadruped.rs"]
+mod acs3_quadruped;
 #[path = "acs3_retarget.rs"]
 mod acs3_retarget;
 #[path = "acs3_spaces.rs"]

@@ -81,7 +81,7 @@ pub(crate) fn text<'a>(a: &'a Args, name: &str) -> Option<&'a str> {
     a.get(name).and_then(Value::as_str)
 }
 
-fn vec3(a: &Args, name: &str) -> Result<Option<DVec3>> {
+pub(super) fn vec3(a: &Args, name: &str) -> Result<Option<DVec3>> {
     let Some(v) = a.get(name) else {
         return Ok(None);
     };

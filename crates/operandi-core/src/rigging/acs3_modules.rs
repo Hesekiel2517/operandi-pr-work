@@ -22,6 +22,7 @@
 //! makes its own joints, then its submodules', then its late joints (an
 //! arm's twist joints come after its fingers), so the built rig is the
 //! same, item for item, as the hand-written Biped it replaces.
+use super::acs3_quad_leg;
 use crate::Result;
 use crate::acs3_controllers::{ControllerPlan, Look};
 use crate::character_rig::{BipedOptions, JointPlan, Side};
@@ -37,12 +38,16 @@ pub const ADV_JOINT: &str = "std.advJoint";
 pub const AIM_AT_JOINT: &str = "std.aimAtJoint";
 /// A chain of segments ending in a tip (ACS3 `std.fkChain`).
 pub const FK_CHAIN: &str = "std.fkChain";
-/// The vertical spline spine (ACS3 `std.spine`).
+/// The spline spine (ACS3 `std.spine`).
 pub const SPINE: &str = "std.spine";
 /// The Biped arm (ACS3 `std.arm.v2`).
 pub const ARM: &str = "std.arm.v2";
 /// The Biped leg (ACS3 `std.bipedLeg.v2`).
 pub const BIPED_LEG: &str = "std.bipedLeg.v2";
+/// The quadruped leg (QL-01).
+pub const QUAD_LEG: &str = "std.quadLeg";
+/// The rig-space controller, without a bind joint.
+pub const BASE: &str = "base";
 
 /// Where a module plugs in: a socket of another module.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -121,7 +126,7 @@ impl ModuleInstance {
     }
 
     /// The value of its `i`-th option.
-    fn option(&self, o: &BipedOptions, i: usize) -> u32 {
+    pub(super) fn option(&self, o: &BipedOptions, i: usize) -> u32 {
         self.options
             .get(i)
             .and_then(|name| o.get(name))
@@ -154,7 +159,7 @@ impl ModuleInstance {
 fn plug_role(modules: &[ModuleInstance], m: &ModuleInstance, o: &BipedOptions) -> Option<String> {
     let plug = m.plug.as_ref()?;
     let target = modules.iter().find(|t| t.id() == plug.module)?;
-    Some(target.socket(&plug.socket, o))
+    (target.kind != BASE).then(|| target.socket(&plug.socket, o))
 }
 
 /// The modules in build order: each top-level module, then (recursively)
@@ -184,16 +189,22 @@ fn walk(modules: &[ModuleInstance]) -> Vec<(&ModuleInstance, bool)> {
 }
 
 /// Collects joint plans.
-struct Joints<'a> {
-    o: &'a BipedOptions,
-    at: &'a dyn Fn(&str) -> Result<DVec3>,
+pub(super) struct Joints<'a> {
+    pub(super) o: &'a BipedOptions,
+    pub(super) at: &'a dyn Fn(&str) -> Result<DVec3>,
     /// Whether the rig's template has a guide with this role.
     guided: &'a dyn Fn(&str) -> bool,
-    out: Vec<JointPlan>,
+    pub(super) out: Vec<JointPlan>,
 }
 
 impl Joints<'_> {
-    fn push(&mut self, role: String, parent: Option<&str>, at: DVec3, leaf_aim: bool) -> String {
+    pub(super) fn push(
+        &mut self,
+        role: String,
+        parent: Option<&str>,
+        at: DVec3,
+        leaf_aim: bool,
+    ) -> String {
         self.out.push(JointPlan {
             name: crate::acs3_biped::base_name(&role),
             role: role.clone(),
@@ -236,6 +247,7 @@ pub fn joints(
                 &["thigh", "shin", "foot", "footToes"],
                 "footTip",
             )?,
+            (QUAD_LEG, false) => acs3_quad_leg::joints(&mut j, m, parent)?,
             (ARM | BIPED_LEG, true) => twist_joints(&mut j, m)?,
             _ => {}
         }
@@ -342,16 +354,16 @@ fn twist_joints(j: &mut Joints, m: &ModuleInstance) -> Result<()> {
 }
 
 /// Collects controller plans.
-struct Ctrls<'a> {
+pub(super) struct Ctrls<'a> {
     o: &'a BipedOptions,
     look: &'a dyn Fn(&str, &str) -> Look,
-    out: Vec<ControllerPlan>,
+    pub(super) out: Vec<ControllerPlan>,
 }
 
 impl Ctrls<'_> {
     /// Adds the controller of `role`, named `piece` of `m`, with the
     /// look the preset gives `m`'s `look_piece`.
-    fn push(
+    pub(super) fn push(
         &mut self,
         m: &ModuleInstance,
         role: String,
@@ -425,6 +437,7 @@ pub fn controllers(
                     last = Some(c.push(m, m.role(&seg), &title(&seg), last.as_deref(), "seg"));
                 }
             }
+            QUAD_LEG => acs3_quad_leg::controllers(&mut c, m, parent),
             SPINE => spine_controllers(&mut c, m, parent),
             ARM => limb_controllers(&mut c, m, parent, &["arm", "forearm", "hand"]),
             BIPED_LEG => {
