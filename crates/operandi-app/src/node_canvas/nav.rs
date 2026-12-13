@@ -17,10 +17,6 @@ pub(crate) enum NavKind {
     BoxZoom,
     /// Takes the drag and does nothing with it, so it neither moves a box
     /// nor pans (the rig Schematic's Roll binding; step 4, G2).
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the rig Schematic uses it from step 4")
-    )]
     Claim,
 }
 

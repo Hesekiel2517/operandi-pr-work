@@ -2,7 +2,8 @@
 //! keep byte for byte: `place_arg` writes the place list of every
 //! `schematicPlace` / `workspaceAdd` line, and `wire_distance` decides
 //! which wire a click picks (within 6 points).
-use super::schematic_ui::{place_arg, wire_distance};
+use super::schematic_ui::place_arg;
+use crate::node_canvas::geometry::wire_distance_to_samples as wire_distance;
 use eframe::egui::{Pos2, pos2};
 
 /// A straight wire from (0, 0) to (160, 0), its handles on the line.

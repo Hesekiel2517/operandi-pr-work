@@ -90,10 +90,6 @@ pub(crate) enum StubRing {
     /// A ring `extra` points wider than its port's dot, drawn with the
     /// port, just before the dot, so its box doesn't cover it (the rig
     /// Schematic, SC-14; step 4, G6). Ring stubs only.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the rig Schematic uses it from step 4")
-    )]
     AroundPort { extra: f32 },
 }
 
@@ -142,10 +138,6 @@ pub(crate) enum PortPick {
     OutputsFirst,
     /// The last port within its radius, in box and port order, whatever
     /// its distance (the rig Schematic; step 4, G7).
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the rig Schematic uses it from step 4")
-    )]
     LastInReach,
 }
 
@@ -156,10 +148,6 @@ pub(crate) enum WirePick {
     Segments,
     /// To the nearest of the sample points along its curve (the rig
     /// Schematic; step 4, G8).
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the rig Schematic uses it from step 4")
-    )]
     Samples,
 }
 
@@ -170,10 +158,6 @@ pub(crate) enum TitleAt {
     HeaderCentre,
     /// Its top-left at the box's corner plus `inset` page units (the rig
     /// Schematic; step 4, G5).
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the rig Schematic uses it from step 4")
-    )]
     TopLeft { inset: [f32; 2] },
 }
 
@@ -198,10 +182,6 @@ pub(crate) enum WireWidth {
     },
     /// `base * zoom`, kept between `min` and `max` (the rig Schematic;
     /// step 4, G3).
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the rig Schematic uses it from step 4")
-    )]
     Clamped {
         base: f32,
         min: f32,
