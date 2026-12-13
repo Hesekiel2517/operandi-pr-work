@@ -15,3 +15,7 @@ serde_json.workspace = true
 [features]
 # python_run runs scripts (embeds CPython, operandi-python's `python`).
 python = ["operandi-python/python"]
+
+[dev-dependencies]
+# Reading saved Markup pictures back in tests (already in operandi-core).
+png = "0.18"

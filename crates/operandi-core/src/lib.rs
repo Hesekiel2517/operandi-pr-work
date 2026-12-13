@@ -178,7 +178,7 @@ mod render;
 pub(crate) use render::environment_channels;
 #[allow(unused_imports)]
 pub use render::{
-    backdrop, camera_light, camera_light_defaults, camera_props, environment,
+    backdrop, camera_light, camera_light_defaults, camera_markup, camera_props, environment,
     light_path_expressions, locator, locator_shape, per_light_outputs, photometry, physical_sun,
     post_effects, render_outputs, render_passes, render_settings,
 };
