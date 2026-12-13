@@ -193,6 +193,7 @@
     - [How materials are saved](materials/how-materials-are-saved.md)
     - [Online libraries](materials/online-libraries.md)
 - [Lights and cameras]()
+    - [Camera Markup](lights-and-cameras/camera-markup.md)
 - [Rendering]()
     - [Render item: Settings tab](rendering/render-settings.md)
     - [Render item: Global Illumination tab](rendering/global-illumination.md)

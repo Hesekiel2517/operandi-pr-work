@@ -491,6 +491,7 @@ impl Operandi {
         }
         self.draw_item_handles(painter, r);
         self.draw_camera_overlay(painter, r);
+        self.draw_camera_markup(painter, r);
         self.draw_render_frame(painter, r);
         self.draw_overlays(painter, r);
     }

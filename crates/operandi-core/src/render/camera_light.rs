@@ -121,6 +121,9 @@ pub struct CameraSettings {
     /// CP-V10 Set Focus Distance: Focus Distance follows the target.
     #[serde(default)]
     pub focus_from_target: bool,
+    /// Markup: drawings on the camera's view (camera_markup.rs).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub markup: Option<crate::render::camera_markup::Markup>,
 }
 
 /// Camera channels Operandi keeps and shows but doesn't use yet.
@@ -202,6 +205,7 @@ impl Default for CameraSettings {
             background: Default::default(),
             overlay: None,
             focus_from_target: false,
+            markup: None,
         }
     }
 }
@@ -1135,6 +1139,8 @@ pub enum CameraEdit {
     ShowOverlay(bool),
     Overlay(OverlayEdit),
     FocusFromTarget(bool),
+    /// Markup (camera_markup.rs).
+    Markup(crate::render::camera_markup::MarkupEdit),
 }
 
 /// One Camera Overlay row (CP-O01..O14).
@@ -1218,6 +1224,7 @@ impl CameraEdit {
             CameraEdit::ShowOverlay(false) => "Hide Camera Overlay",
             CameraEdit::Overlay(e) => e.label(),
             CameraEdit::FocusFromTarget(_) => "Set Focus Distance",
+            CameraEdit::Markup(m) => m.label(),
         }
     }
 }
@@ -1519,6 +1526,9 @@ impl CameraSettings {
                 }
             }
             CameraEdit::FocusFromTarget(on) => next.focus_from_target = on,
+            CameraEdit::Markup(m) => {
+                next.markup = crate::render::camera_markup::apply(next.markup.as_ref(), m)?
+            }
         }
         next.validate().map_err(|_| {
             "Enter a value in range (above 0; Far Clip beyond Near Clip)".to_string()

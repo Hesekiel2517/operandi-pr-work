@@ -21,3 +21,7 @@ serde_json.workspace = true
 python = ["operandi-python/python"]
 # render runs Cycles (liboperandi_cycles from scripts/build-cycles.sh).
 cycles = ["operandi-cycles/cycles"]
+
+[dev-dependencies]
+# Reading saved Markup pictures back in tests (already in operandi-core).
+png = "0.18"

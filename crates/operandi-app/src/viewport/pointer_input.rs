@@ -78,6 +78,8 @@ impl Operandi {
         self.wrap_cursor(ui, r, &mut events);
         // FreeHaul: Channel Haul takes its own presses, moves and release.
         self.channel_haul_take_events(ui, r, &mut events);
+        // Draw Markup takes its strokes in the camera frame (camera_markup_ui.rs).
+        self.markup_take_events(ui, r, &mut events);
         let superseded = superseded_moves(&events);
         let pointer_down = ui.input(|i| i.pointer.any_down());
         for (index, event) in events.into_iter().enumerate() {

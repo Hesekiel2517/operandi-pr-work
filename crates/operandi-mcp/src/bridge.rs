@@ -260,6 +260,7 @@ impl Bridge {
             crate::layout_tags::definition(),
         ])
         .chain(crate::notes::definitions())
+        .chain(crate::markup::definitions())
         .chain(crate::render_outputs::definitions())
         .chain(crate::pymeshop::definitions())
         .collect()
@@ -732,6 +733,9 @@ impl Bridge {
             "light_set" => self.staged(|e| crate::properties::light_set(e, args)),
             "backdrop_set" => self.staged(|e| crate::properties::backdrop_set(e, args)),
             "environment_set" => self.environment_set(args),
+            "markup_edit" => self.staged(|e| crate::markup::markup_edit(e, args)),
+            "markup_get" => crate::markup::markup_get(&self.editor, args),
+            "markup_save" => crate::markup::markup_save(&self.editor, args),
             "meshop_set" => self.staged(|e| crate::properties::meshop_set(e, args)),
             "layout_check" => crate::layout_check::layout_check(&self.editor, args),
             "layout_get" => crate::layout_tags::layout_get(&self.editor, args),
