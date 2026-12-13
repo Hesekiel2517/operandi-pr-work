@@ -218,3 +218,24 @@ fn options_rebuild_and_reopen() {
     ok(&mut e, "operandi.acs.build");
     assert_eq!(rig(&e).joints, before.joints);
 }
+
+#[test]
+fn feet_stay_planted_when_the_body_moves() {
+    // The IK feet hang from the Base, not from Root Main at the pelvis
+    // (ACSF-Q62).
+    let mut e = built("retargetBiped");
+    ok(&mut e, "operandi.acs.context context:animate");
+    let r = rig(&e);
+    let ankle = r.joint("leg.L.foot").unwrap();
+    let before = posed(&e, ankle).w_axis.truncate();
+    ok(
+        &mut e,
+        "operandi.acs.controllerMove controller:root.C.main offset:0,-0.05,0",
+    );
+    near(posed(&e, ankle).w_axis.truncate(), before);
+    let heel = r.controller("leg.L.ikHeel").unwrap();
+    assert_eq!(
+        e.scene.item(heel).unwrap().parent,
+        r.controller("base.C.main")
+    );
+}

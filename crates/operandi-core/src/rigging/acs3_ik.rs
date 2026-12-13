@@ -194,6 +194,21 @@ fn turned_like(m: DMat4, p: DVec3) -> DMat4 {
     DMat4::from_rotation_translation(q, p)
 }
 
+/// The item the IK goals and poles hang from: the Root controller when
+/// the rig's root module sits on the ground (the Biped's `std.joint`
+/// Root), else the Base (the Retarget Biped's Root Main is at the
+/// pelvis, and planted feet must not ride on it). PROVISIONAL ACSF-Q62.
+fn goal_space(rig: &CharacterRig) -> Option<u64> {
+    if rig
+        .modules_of_kind(crate::rigging::acs3_modules::RETARGET_ROOT)
+        .is_empty()
+    {
+        rig.controller("root.C.main")
+    } else {
+        rig.controller(crate::rigging::acs3_base::ROLE)
+    }
+}
+
 /// Makes (or, rebuilding, moves) the IK controllers and pieces of an
 /// ACS3 rig whose FK controllers are built. Keeps ids, keys and each
 /// limb's IK amount.
@@ -201,7 +216,7 @@ pub fn build(scene: &mut Scene, root: u64) -> Result<()> {
     let rig = scene.character_rig(root).ok_or("No such rig")?.clone();
     let tag = links::tag("ik", root);
     links::clear(scene, &tag);
-    let Some(space) = rig.controller("root.C.main") else {
+    let Some(space) = goal_space(&rig) else {
         return Ok(());
     };
     let (_, root_q, _) = scene.world_matrix(root)?.to_scale_rotation_translation();
