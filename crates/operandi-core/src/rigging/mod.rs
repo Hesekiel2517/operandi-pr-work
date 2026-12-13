@@ -16,7 +16,6 @@ pub mod acs3_ik;
 pub mod acs3_ikfk;
 pub mod acs3_isolate;
 pub mod acs3_links;
-pub mod acs3_lxp_presets;
 pub mod acs3_merge;
 pub mod acs3_module_commands;
 pub mod acs3_modules;

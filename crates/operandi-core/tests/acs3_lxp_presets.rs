@@ -1,7 +1,7 @@
 //! ACS3's own pose and action presets (`assets/acs3`, MIT) load onto the
 //! matching Auto Rig (lane 3d).
 use operandi_core::character_rig::CharacterRig;
-use operandi_core::character_rig::acs3_lxp_presets;
+use operandi_core::lxo::acs3_lxp_presets;
 use operandi_core::*;
 use std::path::PathBuf;
 

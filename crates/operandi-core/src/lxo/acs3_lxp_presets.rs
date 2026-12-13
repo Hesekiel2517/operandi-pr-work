@@ -10,11 +10,16 @@
 //! counted, as every importer does (IMPORTS SKIP + REPORT).
 use std::collections::BTreeMap;
 
+use super::acs3_preset_read::{self, Acs3PresetKind};
 use crate::Result;
 use crate::character_rig::CharacterRig;
-use crate::lxo::acs3_preset_read::{self, Acs3PresetKind};
+use crate::character_rig_commands::{NO_RIG, target_rig, text};
+use crate::rigging::acs3_preset_commands;
 use crate::rigging::acs3_presets::{Kind, RigPreset};
 use crate::scene::Scene;
+use crate::{Command, Editor};
+use serde_json::{Map, Value};
+use std::path::Path;
 
 /// The extension ACS3 presets use.
 pub const EXTENSION: &str = "lxp";
@@ -139,4 +144,34 @@ pub fn load(scene: &Scene, rig: &CharacterRig, bytes: &[u8]) -> Result<Loaded> {
         guide_parents: BTreeMap::new(),
     };
     Ok(Loaded { preset, skipped })
+}
+
+/// `operandi.acs.presetLoad` (registry handler): an ACS3 `.lxp` pose or
+/// action is turned into one of our presets for the rig here, then loaded
+/// like ours; any other file goes to the rig's own preset commands. (The
+/// ACS3 reading lives in `lxo`, which `rigging` doesn't reach.)
+pub fn run(e: &mut Editor, name: &str, a: &Map<String, Value>) -> Result<Option<Command>> {
+    let path = text(a, "filename").map(Path::new);
+    let lxp = path
+        .and_then(Path::extension)
+        .is_some_and(|x| x.eq_ignore_ascii_case(EXTENSION));
+    if !lxp {
+        return acs3_preset_commands::run(e, name, a);
+    }
+    let path = path.expect("checked");
+    let root = target_rig(&e.scene, a)?;
+    let rig = e.scene.character_rig(root).ok_or(NO_RIG)?.clone();
+    if !rig.is_acs3() {
+        return Err("Auto Rig presets work on ACS3 rigs".into());
+    }
+    let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let loaded = load(&e.scene, &rig, &bytes)?;
+    if loaded.preset.values.is_empty() && loaded.preset.curves.is_empty() {
+        return Err(format!(
+            "None of this ACS3 preset's {} channels match this rig's controllers",
+            loaded.skipped.len()
+        ));
+    }
+    acs3_preset_commands::load_preset(e, root, &rig, &loaded.preset, a)?;
+    Ok(None)
 }

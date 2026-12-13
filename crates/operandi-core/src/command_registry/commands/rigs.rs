@@ -698,7 +698,7 @@ pub(super) const COMMANDS: &[Entry] = &[
             jreq("filename", "string", "The .rigpreset (or ACS3 .lxp pose or action) file to read."),
             jopt("mirror", "string", "Pose presets: auto (default), true or false."),
         ],
-            crate::rigging::acs3_preset_commands::run,
+            crate::lxo::acs3_lxp_presets::run,
         )
         .undo()
         .operandi()
