@@ -125,7 +125,7 @@ claude mcp add operandi-live -- /path/to/target/debug/operandi-mcp --attach
 
 | MCP tool | What it does | Core mapping |
 |---|---|---|
-| `scene_info` | items (id, name, parent, visible, transform, counts), selection, live tool, symmetry, undo/redo labels, `document` {path, name, modified} | reads `Editor` (app: its document) |
+| `scene_info` | items (id, name, parent, visible, transform, counts), selection, live tool, symmetry, undo/redo labels, `document` {path, name, modified}, and `references`: each Reference item's id, name, parent, `file`, `state` (ok or missing, with `error`), `changed_on_disk` (a worker saved a newer version: run `command_run reference.reload` with its `item`) and the file's `items` (name, kind, parent index, faces). `reference.add` / `reload` / `makeLocal` run through `command_run` without the app | reads `Editor` (app: its document) |
 | `mesh_get` | vertices, polygons (vertex loop, material, part), edges, the smoothing rule; item or world space. Faces no longer carry `smooth` (it never changed shading); shading comes from `smoothing`, set with `command_run smoothing.set` | reads `Scene` |
 | `scene_new` | fresh scene with one empty mesh, no history; `discard: true` to throw away unsaved changes in the running app (headless it always replaces the scene); answers `discarded_unsaved_changes` | `Editor::default` + `NewMesh` |
 | `scene_load` / `scene_save` | `.opscene` files (`scene_save {path, copy?}`) | `persistence::load`, `Editor::save_committed` (app: File > Save As) |
@@ -2175,6 +2175,14 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `animation` (string): USD: on (default; time samples once a frame over the scene range), off, or current (the current frame only).
 - **`operandi.scene.import`** — Add the meshes of an interchange file (OBJ, STL, glTF/GLB, GEO, PLY, FBX, Alembic, 3MF, USD ...) to the open scene as one undo step "Import <file>", with the same reader as File > Import. The added items keep the file's hierarchy and become the item selection. A missing, unreadable or unsupported file is an error and nothing changes; .opscene files open with scene.open and .lxo needs File > Open.
   - `filename` (string, required): The file to import.
+- **`reference.add`** — Add a Reference item linking a file (USD, an Operandi scene, or any file Import reads): its items show and render under it, read-only, and the scene saves only the path. It goes at the top of the scene, or under parent; the new item becomes the selection. One undo step.
+  - `filename` (string, required): The file to link.
+  - `parent` (integer): The item to put it under; omit for the top of the scene.
+- **`reference.makeLocal`** — Make Local: a Reference item's linked items become ordinary items under it (item, else the selected Reference item); it stays as a Group Locator. One undo step.
+  - `item` (integer): The Reference item; omit for the selected one.
+- **`reference.reload`** — Read linked files again to show changes made on disk: one Reference item's (item), one file (filename), else the selected Reference items', else every one's. Not an undo step; scene_info's references say which files changed on disk.
+  - `item` (integer): A Reference item whose file to read again.
+  - `filename` (string): A linked file to read again.
 - **`layer.mergeMeshes`** — Merge the selected meshes (two or more; select.item mode:add picks more) into one, as Merge Meshes does; one undo step. No arguments.
 - **`hide.sel`** — Hide the selected elements of the active mesh (everything when nothing is selected), one undo step; hidden polygons drop out of the UV tools. No arguments.
 - **`hide.unsel`** — Hide the elements of the active mesh that aren't selected, one undo step. No arguments.

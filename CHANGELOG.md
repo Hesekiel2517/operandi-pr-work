@@ -9,6 +9,15 @@ Notable changes, newest first. The day-to-day build log is
   `discard: true` throws away unsaved changes instead of being refused,
   and says so (`discarded_unsaved_changes`, status bar). Without it the
   app still refuses, as before.
+- Reference items from scripts and agents: `reference.add`, `reference.reload`
+  and `reference.makeLocal` now run without a window (`operandi-mcp`,
+  `command_run`). A new Reference item goes to the top of the scene, or
+  under the item `parent:` names, instead of next to whatever was
+  selected (which nested each new part inside the last one). Reload takes
+  `item:` or `filename:`, the Properties Reload button reads only that
+  item's file, and Make Local takes `item:`. The bridge's `scene_info`
+  lists every Reference item with its file, what it shows and whether the
+  file changed on disk since it was read.
 - Cached smoke plays back smoothly: the next frames of a simulated
   domain are read ahead while one is shown, instead of each frame being
   read only once it is due, which held the smoke on one frame now and
