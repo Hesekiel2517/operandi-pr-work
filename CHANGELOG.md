@@ -18,6 +18,12 @@ Notable changes, newest first. The day-to-day build log is
   item's file, and Make Local takes `item:`. The bridge's `scene_info`
   lists every Reference item with its file, what it shows and whether the
   file changed on disk since it was read.
+- The headless MCP sidecar (`operandi-mcp`) can render: `render` writes a
+  PNG of the session's scene and returns the picture, so agents working
+  without the app can look at their result. `renderer: "hydra.storm"`
+  renders a quick Storm picture through the bundled Hydra kit; Cycles
+  works when the sidecar is built with `--features cycles`. Without a
+  render camera it frames every mesh.
 - Cached smoke plays back smoothly: the next frames of a simulated
   domain are read ahead while one is shown, instead of each frame being
   read only once it is due, which held the smoke on one frame now and
