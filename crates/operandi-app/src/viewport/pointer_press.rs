@@ -805,6 +805,11 @@ impl Operandi {
                 return true;
             }
         }
+        // Pin Note (pin_note_ui.rs, local trial): the click places it.
+        if crate::items::pin_note_ui::armed() && input::navigation(modifiers).is_none() {
+            self.pin_note_press(pos);
+            return true;
+        }
         // CS-02/15: the first press with an armed tool makes it
         // live at the click, then goes on as that tool's own
         // press (click_start_view.rs).

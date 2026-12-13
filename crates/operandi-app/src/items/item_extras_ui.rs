@@ -299,6 +299,8 @@ impl Operandi {
                     );
                 }
             }
+            // Pin Note trial (pin_note_ui.rs).
+            self.note_status_rows(ui, item.id, x.notes.is_some());
         });
     }
 

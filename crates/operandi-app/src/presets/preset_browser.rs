@@ -1838,7 +1838,7 @@ impl Operandi {
 
     /// The mesh and polygon under a main-window point, if it's a mesh with
     /// polygons.
-    fn drop_hit(&self, at: Pos2) -> Option<(u64, usize)> {
+    pub(crate) fn drop_hit(&self, at: Pos2) -> Option<(u64, usize)> {
         let (&view, &area) = self.corner.areas.iter().find(|(_, a)| a.contains(at))?;
         // Pick through the view's picture, not its whole pane (the pane
         // includes the status line, which shifted the hit).
