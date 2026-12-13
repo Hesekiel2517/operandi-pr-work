@@ -135,8 +135,6 @@ impl Bridge {
 
     /// MCP `tools/list` entries.
     pub fn tool_definitions() -> Vec<Value> {
-        let vec3 =
-            json!({"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3});
         let ids = |v: &[&str]| json!(v);
         let mut tool_ids: Vec<&str> = TOOLS.iter().map(|(id, _)| *id).collect();
         // Tools tool_run runs its own way, not through `TOOLS`.
@@ -251,6 +249,21 @@ impl Bridge {
                 "One item's kind (mesh, camera, light, backdrop), transform and own properties: for a camera its lens, film, clipping, depth of field and render resolution; for a light its type, intensity, colour and shape; for a backdrop its image (file, pixel size), projection, sizes, flip/invert/blend, contrast, brightness, transparency and show in perspective. Every field's unit is listed next to it (camera_units / light_units / backdrop_units).",
                 json!({"type": "object", "properties": {"item": {"type": "integer", "description": "Item id; default the active item."}}, "additionalProperties": false}),
             ),
+        ]
+        .into_iter()
+        .chain(Self::property_and_app_tool_definitions())
+        .chain(Self::shading_and_history_tool_definitions())
+        .chain(crate::pymeshop::definitions())
+        .collect()
+    }
+
+    /// `tool_definitions`, continued: item properties, render settings and
+    /// the app-only tools, in the order clients see them (split out of
+    /// `tool_definitions`, no change in behaviour).
+    fn property_and_app_tool_definitions() -> Vec<Value> {
+        let vec3 =
+            json!({"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3});
+        vec![
             def(
                 "camera_set",
                 "Set camera properties (one undo step), as the camera's Properties panel does. Units: metres (focal_length 0.05 = 50 mm, film_width 0.036 = 36 mm), radians, pixels. resolution [w, h] turns on the camera's Resolution Override; render_camera true makes it the camera renders use.",
@@ -375,6 +388,14 @@ impl Bridge {
                     "max_size": {"type": "integer", "description": "Longest side of the returned image in pixels (default 1024, 16 to 8192)."}
                 }, "additionalProperties": false}),
             ),
+        ]
+    }
+
+    /// `tool_definitions`, continued: the shader tree, subdivision and
+    /// undo / redo (split out of `tool_definitions`, no change in
+    /// behaviour).
+    fn shading_and_history_tool_definitions() -> Vec<Value> {
+        vec![
             def(
                 "shader_tree_get",
                 "The shader tree (Shading panel), top row first: each layer's id, parent, depth, name, type, effect and eye; Material Groups show their polygon tag, Materials the material tag they shade. Pass layer for one layer in full: Layer block (enable, invert, blend, opacity), channels with their units, and type settings (Gradient input and keys, Vertex Map map, Image Map image).",
@@ -447,9 +468,6 @@ impl Bridge {
                 json!({"type": "object", "properties": {"count": {"type": "integer", "minimum": 1}}}),
             ),
         ]
-        .into_iter()
-        .chain(crate::pymeshop::definitions())
-        .collect()
     }
 
     /// `scene_new`: a fresh scene, with an empty mesh unless `empty_mesh: false`.
