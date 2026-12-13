@@ -1420,7 +1420,7 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.physics.events`** — Read every event of the simulated frames of every Dynamics Solver: impacts (two bodies that start touching at least minImpulse hard, with the place) and constraints that broke, by solver and frame, as JSON.
   - `minImpulse` (number): Leave out impacts softer than this, N·s; default 1.
 - **`operandi.acs.rigAdd`** — Add a Biped rig: a root Group Locator named name holding a Guides group with the Biped's guides (ACS3's Biped: spine, neck, head, jaw, eyes, shoulders, arms, fingers and legs with foot pivots, left and right), height tall, standing at position facing +Z. One undo step; the rig is selected.
-  - `preset` (string): biped (default: the ACS3 Biped) or simpleBiped (the 15-guide biped of older scenes).
+  - `preset` (string): biped (default: the ACS3 Biped), retargetBiped, retargetBipedGame, retargetBipedUnreal (ACS3's Retarget Biped and its face-less variants) or simpleBiped (the 15-guide biped of older scenes).
   - `name` (string): The root's name (default Biped).
   - `height` (number): Reference size: the character's height in metres (default 1.8).
   - `position` (string): Where its feet stand, x,y,z (default 0,0,0).
@@ -1616,6 +1616,10 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.acs.retargetMapLoad`** — Read a retarget map file and link each controller it names to the source joint of that name (exactly, else by ACS3's name key). Replaces the rig's links. One undo step.
   - `rig` (integer): The rig's root (default the selected rig, else the newest).
   - `filename` (string, required): The map file to read.
+- **`operandi.acs.retargetSkeletonAttach`** — Attach the rig's retarget skeleton, one undo step in the Form context: each mapped controller turns by its retarget joint's turn away from rest (the Root also moves with it), times the Retargeting panel's Blending and the part's weight; the controllers keep their own keys on top. Attaching again measures rest anew.
+  - `rig` (integer): The rig's root (default the selected rig, else the newest).
+- **`operandi.acs.retargetSkeletonDetach`** — Detach the rig's retarget skeleton, one undo step in the Form context: the controllers go back to their own keys only.
+  - `rig` (integer): The rig's root (default the selected rig, else the newest).
 - **`operandi.acs.presetSave`** — Write a preset of kind guide (every guide's channels and the reference size), pose (the selected controllers' channels, or all controllers' when none is selected) or action (every keyed controller channel's curve) to filename. Changes nothing in the scene.
   - `rig` (integer): The rig's root (default the selected rig, else the newest).
   - `kind` (string, required): guide, pose or action.
