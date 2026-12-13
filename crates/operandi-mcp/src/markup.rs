@@ -46,7 +46,11 @@ fn frame_arg(e: &Editor, args: &Map<String, Value>) -> Result<i32> {
 }
 
 fn stroke_json(s: &Stroke) -> Value {
-    json!({"color": s.color, "size": s.size, "points": s.points})
+    let mut v = json!({"color": s.color, "size": s.size, "points": s.points});
+    if let Some(text) = &s.text {
+        v["text"] = json!(text);
+    }
+    v
 }
 
 /// `markup_get`: a camera's Markup, the drawing shown at a frame, and
