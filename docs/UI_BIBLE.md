@@ -371,6 +371,9 @@ Version 1, 2026-11-07. Behaviour only. Open questions and exceptions are tracked
   what that button and direction drove. Click: Clear This / Clear All. The
   cell's column is always reserved so rows don't shift. Fields with no haul
   owner show no cell. [OP] (Jason 2026-12-12, FreeHaul stage 2.)
+  The Properties panel's keyable number rows have the same cell at the
+  row's left edge; there it gives the row's channels to Channel Haul, as
+  the Channels panel's Haul column does. [OP] (Jason 2026-12-13.)
 - **UIC-77** Tools start live or wait for a click. **A tool that only
   uses your selection starts live:** picking it shows its handles straight
   away (Move, the bevels, Extrude, Smooth Shift, Thicken, Inset). **A tool

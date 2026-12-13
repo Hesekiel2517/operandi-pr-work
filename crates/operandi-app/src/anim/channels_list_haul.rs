@@ -42,7 +42,7 @@ fn button_of(b: PointerButton) -> Option<Button> {
 }
 
 /// The word a command line uses for `button`.
-fn button_word(button: Button) -> &'static str {
+pub(crate) fn button_word(button: Button) -> &'static str {
     match button {
         Button::Left => "left",
         Button::Middle => "middle",
@@ -51,7 +51,7 @@ fn button_word(button: Button) -> &'static str {
 }
 
 /// The word a command line uses for `axis`.
-fn axis_word(axis: Axis) -> &'static str {
+pub(crate) fn axis_word(axis: Axis) -> &'static str {
     match axis {
         Axis::Sideways => "sideways",
         Axis::Up => "up",
@@ -114,8 +114,24 @@ pub(crate) fn cell(
     selected: bool,
 ) -> HaulAsk {
     let own = keys.iter().any(|k| scene.animation.hauls.contains_key(k));
+    let any = !scene.animation.hauls.is_empty();
+    cell_with(ui, id, rect, cell_mark(scene, keys, selected), own, any)
+}
+
+/// A Haul cell showing `mark`; `own`: the row's channels have an
+/// assignment of their own (Clear This); `any`: some channel does (Clear
+/// All). Shared by the Channels panel's Haul column and the Properties
+/// panel's channel rows (UIC-326).
+pub(crate) fn cell_with(
+    ui: &mut Ui,
+    id: Id,
+    rect: Rect,
+    mark: CellMark,
+    own: bool,
+    any: bool,
+) -> HaulAsk {
     let hit = ui.interact(rect, id, Sense::click_and_drag());
-    match cell_mark(scene, keys, selected) {
+    match mark {
         CellMark::One(slot) => paint_haul(
             ui,
             rect,
@@ -148,10 +164,7 @@ pub(crate) fn cell(
         }
         if ui
             .gated(
-                crate::unavailable::unless(
-                    !scene.animation.hauls.is_empty(),
-                    "No channel has an assignment",
-                ),
+                crate::unavailable::unless(any, "No channel has an assignment"),
                 egui::Button::new("Clear All Hauling Assignments"),
             )
             .clicked()

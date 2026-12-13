@@ -11541,6 +11541,13 @@ The menu provisionally runs Flip U, Rotate Polygons and Mirror about U = 0.5.
   tools: left/right place the Action Center, middle repeats; MR-01 repeat;
   Smooth Shift clone). Create sessions keep their own left drag. Ctrl makes
   a user's left haul ten times finer, as DT-09/DT-22.
+- UIC-326 amendment (Jason 12-13 card "Icons on Properties panel rows",
+  provisional details): the Properties panel's keyable number rows (any
+  channel whose value is a number) show the Channels panel's Haul cell at
+  the row's left edge; a long label starts after it and is cut with "…".
+  Assign = haulAssign + select + Channel Haul on, as the Haul column.
+  Clear All there clears the row's items (the selected items). Rows show
+  no cell while the animation switch is off (they have no channel row).
 - CHL-200: the options gear sits at the right end of the panel's header
   (the tab bar has no gear slot).
 - CHL-160: "Edited" uses the constant dot's grey; ChannelStatus::Constant
