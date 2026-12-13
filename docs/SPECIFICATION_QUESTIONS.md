@@ -11728,3 +11728,8 @@ Spec ac-axis-fields-2026-12-12 (AAX-01..18).
 
 - **ACS3-2D-01 (provisional).** With an eyelid's closed point out of the fitted lid's pitch plane, set Eye Open to 0. Operandi projects the closed point into that plane. The reference's out-of-plane response is open.
 - **ACS3-2D-02 (provisional).** With a muscle's endpoints coincident, or with reversed stretch limits, pose the rig. Operandi keeps the head's forward direction on coincidence, gives Maximum Stretch precedence, and retains a positive span for scale evaluation.
+
+### ACS3 sample poses and actions (lane 3d, 2026-12-13)
+
+- **ACSF-3D-01 (provisional).** Load ACS3's Bolo or Biped `Idle` pose onto our Biped. Channels for controllers ours lacks are skipped: chain Bend controllers (Neck, fingers), the arms' and legs' SpaceOffset and ElbowIK rotY, Base RootMotion (lane 3b), the Head space switcher, the Dog's ear third segment. Which of these should our rigs grow?
+- **ACSF-3D-02 (provisional).** ACS3 keys a loaded pose at the current time; ours does the same through the existing pose path, and an action's curves keep the file's key times in seconds.

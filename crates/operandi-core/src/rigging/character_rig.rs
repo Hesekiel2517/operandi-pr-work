@@ -35,6 +35,7 @@ use crate::locator::LocatorKind;
 /// private; new names stay off the crate root).
 pub use crate::rigging::acs3_modules;
 use crate::rigging::acs3_modules::ModuleInstance;
+pub use crate::rigging::acs3_samples;
 use crate::rigging::acs3_templates;
 use crate::scene::{Scene, Transform};
 use crate::{Result, rig::clean};
