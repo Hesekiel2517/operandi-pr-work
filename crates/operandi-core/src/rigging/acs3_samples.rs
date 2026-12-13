@@ -1,4 +1,4 @@
-//! ACS3's sample poses and actions shipped with Operandi (lane 3d; Jason
+//! ACS3's sample poses, actions and characters (Bolo, Dog) shipped with Operandi (lane 3d; Jason
 //! 12-13: bundle them). Auto Character System 3 by Lukasz Pazera, MIT
 //! (LICENSES/MIT-AutoCharacterSystem.txt); the files sit unchanged in
 //! `assets/acs3`. [`install`] copies them into the Rig Presets folder so
@@ -10,6 +10,14 @@ pub const FOLDER: &str = "ACS3 Samples";
 
 /// Each sample: its path under [`FOLDER`] and its bytes.
 pub const FILES: &[(&str, &[u8])] = &[
+    (
+        "Characters/Bolo.lxp",
+        include_bytes!("../../../../assets/acs3/Characters/Bolo.lxp"),
+    ),
+    (
+        "Characters/Dog.lxp",
+        include_bytes!("../../../../assets/acs3/Characters/Dog.lxp"),
+    ),
     (
         "Actions/Car/SampleRide.lxp",
         include_bytes!("../../../../assets/acs3/Actions/Car/SampleRide.lxp"),
@@ -128,16 +136,27 @@ pub const FILES: &[(&str, &[u8])] = &[
     ),
 ];
 
-/// Writes the samples the Rig Presets folder `root` lacks (a file the
-/// user changed or deleted is left alone once its folder exists). Returns
-/// how many it wrote.
+/// Writes the samples the Rig Presets folder `root` lacks, one top folder
+/// (Actions, Characters, Poses) at a time: a top folder that already
+/// exists is left alone, so a file the user changed or deleted stays that
+/// way, while a folder added in a later release still arrives. Returns how
+/// many files it wrote.
 pub fn install(root: &Path) -> std::io::Result<usize> {
     let base = root.join(FOLDER);
-    if base.exists() {
-        return Ok(0);
-    }
+    let fresh: Vec<&str> = FILES
+        .iter()
+        .filter_map(|(rel, _)| rel.split('/').next())
+        .filter(|top| !base.join(top).exists())
+        .collect();
     let mut wrote = 0;
     for (rel, bytes) in FILES {
+        if !rel
+            .split('/')
+            .next()
+            .is_some_and(|top| fresh.contains(&top))
+        {
+            continue;
+        }
         let path = base.join(rel);
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)?;
