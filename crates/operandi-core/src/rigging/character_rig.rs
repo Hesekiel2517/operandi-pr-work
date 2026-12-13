@@ -315,10 +315,12 @@ impl CharacterRig {
     /// Its template's guides for its options (`biped_guides` /
     /// `acs3_biped::guides`): role, parent role, place as fractions.
     pub fn template(&self) -> Vec<(String, Option<String>, DVec3)> {
-        match self.acs3_template() {
+        let mut guides = match self.acs3_template() {
             Some(t) => (t.guides)(&self.options),
             None => biped_guides(),
-        }
+        };
+        crate::rigging::acs3_eyelids::extend_template(self, &mut guides);
+        guides
     }
     /// The name of its guide for `role`.
     pub fn guide_name(&self, role: &str) -> String {

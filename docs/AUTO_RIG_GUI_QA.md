@@ -238,3 +238,5 @@ stack of boxes (body, two arms, two legs, head) is fine.
     don't slide while the source's foot is planted. Undo, then
     Shift+click Bake (turns only): the feet now float, sink or slide
     where the proportions differ.
+
+- **Biped variants.** Add Game or Unreal through the New Biped Rig flyout, build, and move the head target with Targeting at 1. Add Advanced, build, and move a muscle Tail past Maximum Stretch. On a Biped, toggle Eyelids, build, and blink with Eyes Open. Undo the toggle and check that the original rig returns.

@@ -11710,3 +11710,8 @@ Spec ac-axis-fields-2026-12-12 (AAX-01..18).
   Toolbox, Items and Properties (side_copies.rs); the other palettes already
   worked this way. The Float entry on a panel's header still moves the panel.
   Specs (private repo) LAY-50 to be updated to match.
+
+### ACS3 Biped variants, muscle joints and eyelids
+
+- **ACS3-2D-01 (provisional).** With an eyelid's closed point out of the fitted lid's pitch plane, set Eye Open to 0. Operandi projects the closed point into that plane. The reference's out-of-plane response is open.
+- **ACS3-2D-02 (provisional).** With a muscle's endpoints coincident, or with reversed stretch limits, pose the rig. Operandi keeps the head's forward direction on coincidence, gives Maximum Stretch precedence, and retains a positive span for scale evaluation.

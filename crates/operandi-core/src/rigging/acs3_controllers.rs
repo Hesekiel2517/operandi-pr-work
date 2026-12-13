@@ -146,6 +146,11 @@ pub fn plan(rig: &CharacterRig) -> Vec<ControllerPlan> {
 /// The look of the controller with `role` (None if the template has no
 /// such controller).
 pub fn look(rig: &CharacterRig, role: &str) -> Option<Look> {
+    if super::acs3_muscle_joint::is_control(role)
+        && let Some(look) = super::acs3_muscle_joint::control_look(rig, role)
+    {
+        return Some(look);
+    }
     if crate::acs3_ik::is_ik_role(role) {
         return crate::acs3_ik::look(role);
     }
@@ -292,6 +297,8 @@ pub fn build(scene: &mut Scene, root: u64) -> Result<()> {
     crate::rigging::acs3_stretch::build(scene, root)?;
     crate::rigging::acs3_panels::build(scene, root)?;
     crate::rigging::acs3_aim::build(scene, root)?;
+    super::acs3_eyelids::build(scene, root)?;
+    super::acs3_muscle_joint::build(scene, root)?;
     crate::rigging::acs3_spaces::build(scene, root, &before)
 }
 
@@ -303,6 +310,7 @@ pub fn built_elsewhere(role: &str) -> bool {
         || crate::rigging::acs3_panels::is_role(role)
         || crate::rigging::acs3_aim::is_role(role)
         || crate::rigging::acs3_base::is_role(role)
+        || super::acs3_muscle_joint::is_control(role)
 }
 
 /// Gives item `id` world matrix `world` (rotation and place; unit scale).

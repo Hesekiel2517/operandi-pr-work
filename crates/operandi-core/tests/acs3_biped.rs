@@ -362,5 +362,8 @@ fn older_scenes_keep_their_simple_biped() {
     let r = rig(&e);
     assert_eq!((r.guides.len(), r.joints.len()), (25, 28));
     assert!(err(&mut e, "operandi.acs.options spine:9").contains("spine is 1 to 8"));
-    assert!(err(&mut e, "operandi.acs.rigAdd preset:quadruped").contains("or simpleBiped, not quadruped"));
+    assert!(
+        err(&mut e, "operandi.acs.rigAdd preset:quadruped")
+            .contains("or simpleBiped, not quadruped")
+    );
 }

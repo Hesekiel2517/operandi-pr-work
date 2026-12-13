@@ -1,4 +1,4 @@
-<!-- help-ids: operandi.acs.rigAdd, operandi.acs.guideFit, operandi.acs.guideMove, operandi.acs.guideMirror, operandi.acs.guideReset, operandi.acs.options, operandi.acs.context, operandi.acs.ikfk, operandi.acs.animSpace, operandi.acs.spaceSet, operandi.acs.spaceAdd, operandi.acs.spaceRemove, operandi.acs.spaceDefault, operandi.acs.spaceAnimated, operandi.acs.panelSet, operandi.acs.controllerMove, operandi.acs.controllerScale, operandi.acs.controllerTurn, operandi.acs.build, operandi.acs.bind, operandi.acs.meshAssign, operandi.acs.meshUnassign, operandi.acs.unbind, operandi.acs.bindFromMap, operandi.acs.bindMap, operandi.acs.bindCopy, operandi.acs.bindTransfer, operandi.acs.mirrorWeights, operandi.acs.optimize, operandi.acs.selectDeforming, operandi.acs.rigidAttach, operandi.acs.detach, operandi.acs.proxyAutoSetup, operandi.acs.boxProxyAutoSetup, operandi.acs.resolutionAdd, operandi.acs.resolutionRemove, operandi.acs.resolutionRename, operandi.acs.resolutionSet, operandi.acs.resolutionAssign, operandi.acs.resolutionUnassign, operandi.acs.mergeRigid, operandi.acs.bindMapDialog, operandi.acs.query ; template: tool ; since: 0.1.0 -->
+<!-- help-ids: operandi.acs.rigAdd, operandi.acs.eyelids, operandi.acs.muscleDeform, operandi.acs.guideFit, operandi.acs.guideMove, operandi.acs.guideMirror, operandi.acs.guideReset, operandi.acs.options, operandi.acs.context, operandi.acs.ikfk, operandi.acs.animSpace, operandi.acs.spaceSet, operandi.acs.spaceAdd, operandi.acs.spaceRemove, operandi.acs.spaceDefault, operandi.acs.spaceAnimated, operandi.acs.panelSet, operandi.acs.controllerMove, operandi.acs.controllerScale, operandi.acs.controllerTurn, operandi.acs.build, operandi.acs.bind, operandi.acs.meshAssign, operandi.acs.meshUnassign, operandi.acs.unbind, operandi.acs.bindFromMap, operandi.acs.bindMap, operandi.acs.bindCopy, operandi.acs.bindTransfer, operandi.acs.mirrorWeights, operandi.acs.optimize, operandi.acs.selectDeforming, operandi.acs.rigidAttach, operandi.acs.detach, operandi.acs.proxyAutoSetup, operandi.acs.boxProxyAutoSetup, operandi.acs.resolutionAdd, operandi.acs.resolutionRemove, operandi.acs.resolutionRename, operandi.acs.resolutionSet, operandi.acs.resolutionAssign, operandi.acs.resolutionUnassign, operandi.acs.mergeRigid, operandi.acs.bindMapDialog, operandi.acs.query ; template: tool ; since: 0.1.0 -->
 # Auto Rig
 
 **Auto Rig** builds a biped skeleton for your character: you fit a set of guides to the character, build the skeleton from them and bind the mesh to it.
@@ -16,6 +16,25 @@ Auto Rig is ported from Auto Character System 3 by Lukasz Pazera (MIT). Its Bipe
 7. Select the mesh and click **Bind to Rig**. The mesh now follows the joints. The **Bind** flyout beside it has tools to unbind, rebind from weight maps, copy a bind to other meshes and mirror weights (see [Binding](#binding)).
 
 You can go back to step 5 at any time: move guides, then **Build Skeleton** again. The joints move onto the guides and a bound mesh keeps its weights.
+
+## Biped variants
+
+Open the **New Biped Rig** flyout on the Rig tab to add **Biped Game**, **Biped Unreal** or **Biped Advanced**. Game and Unreal use the same guides and start with a two-vertebra spine and one twist joint per limb segment. They retain head and shoulder targeting and omit the face controls. Advanced adds a Pectoralis Major and Shoulder Pad muscle joint on each side.
+
+Scripts can create the same presets with `operandi.acs.rigAdd preset:bipedGame`, `preset:bipedUnreal` or `preset:bipedAdv`.
+
+### Eyelids
+
+1. Select a rig with eyeballs and choose **Toggle Eyelids** from the **New Biped Rig** flyout.
+2. In Guide context, position the upper rim, lower rim and closed point guides for each eye. With Guide Symmetry on, the matching guides move together.
+3. Click **Build Skeleton**, then switch to Animate. Select either **Eyelids Panel** to set **Eye Open**, **Upper Eyelid** or **Lower Eyelid**. A value of 1 uses the fitted open pose, 0 closes toward the closed point, and values above 1 open farther.
+4. In the shared **Eyes Panel**, use **Eyes Open** to blink both eyes and **Eyelids Follow** to blend the lids from head orientation to eyeball orientation.
+
+### Advanced muscle joints
+
+In Animate context, each muscle has a **Head** control carried by the chest and a **Tail** control carried by its arm. Move either control to adjust the span. Turn **Extra** about local Z to roll the joint or scale its local X and Y to change its thickness. The muscle panel sets **Minimum Stretch**, **Maximum Stretch**, and how much volume to retain across X and Y.
+
+Select a muscle joint or control and choose **Toggle Muscle Deformation** to switch its participation in the skin. The muscle keeps tracking the endpoints, and its tip joint appears when deformation is enabled. Unbind any mesh using the muscle before switching deformation off.
 
 ## Retarget Biped
 
