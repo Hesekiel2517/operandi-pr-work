@@ -741,6 +741,16 @@
       "tooltip": "Forget the source skeleton and links; baked keys stay · operandi.acs.retargetCleanUp"
     },
     {
+      "command": "operandi.acs.retargetSkeletonAttach",
+      "label": "Attach Retarget Skeleton",
+      "tooltip": "Retarget Biped: the controllers follow the retarget skeleton's turns (Root also its moves) from their pose now, by the Retargeting panel's Blending and part weights; their own keys add on top. After Auto Character System 3 by Lukasz Pazera (MIT) · operandi.acs.retargetSkeletonAttach"
+    },
+    {
+      "command": "operandi.acs.retargetSkeletonDetach",
+      "label": "Detach Retarget Skeleton",
+      "tooltip": "Retarget Biped: the controllers stop following the retarget skeleton · operandi.acs.retargetSkeletonDetach"
+    },
+    {
       "divider": "Rig Presets",
       "id": "rig-presets"
     },
