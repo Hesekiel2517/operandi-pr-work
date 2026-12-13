@@ -15,8 +15,10 @@
 //! is kept open from then on (`REOPENS_BEFORE_GIVING_UP`,
 //! `MeshSlot::keep_open`), so it isn't opened and shed every frame.
 //!
-//! Off unless `OPERANDI_IDLE_PACK=1` while it is measured with the
-//! huge-scene test (docs/HUGE_SCENE_TEST.md).
+//! On unless `OPERANDI_IDLE_PACK=0`. The huge-scene test measures it
+//! (`idle_pack`, docs/HUGE_SCENE_TEST.md): on scene b it packs 1,999 of
+//! 2,003 parts and the app's footprint falls about 1 GB, with orbit, save
+//! and journal times unchanged (Mac, 2026-12-13).
 use operandi_core::Editor;
 use std::collections::{HashMap, HashSet};
 use std::sync::mpsc;
@@ -29,14 +31,18 @@ pub(crate) const PACK_QUIET: Duration = Duration::from_secs(2);
 /// A packed mesh opened again this many times stays open: something reads
 /// it every so often (D5, "back off on re-open").
 const REOPENS_BEFORE_GIVING_UP: u32 = 2;
+/// Polygons packed by one worker job: small meshes go together, so a
+/// scene of thousands of parts isn't packed one part per frame (scene b's
+/// 2,000 parts took 3.5 minutes so on the Mac); a big mesh goes alone.
+const PACK_BATCH_POLYGONS: usize = 250_000;
 
 #[derive(Default)]
 pub(crate) struct IdlePacker {
     /// When the item list last changed, and its stamp then.
     quiet_since: Option<(Instant, u64)>,
-    /// The job running on a worker: the content's stamp, and where it says
-    /// it is done.
-    running: Option<(u64, mpsc::Receiver<bool>)>,
+    /// The job running on a worker: the contents' stamps, and where it
+    /// says, for each, whether it packed it.
+    running: Option<(Vec<u64>, mpsc::Receiver<Vec<bool>>)>,
     /// Contents packed here, by stamp, with how often each was found open
     /// again since.
     packed: HashMap<u64, u32>,
@@ -47,10 +53,10 @@ pub(crate) struct IdlePacker {
     done: bool,
 }
 
-/// Whether the idle packer runs (`OPERANDI_IDLE_PACK=1`).
+/// Whether the idle packer runs: unless `OPERANDI_IDLE_PACK=0`.
 pub(crate) fn enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("OPERANDI_IDLE_PACK").is_ok_and(|v| v == "1"))
+    *ON.get_or_init(|| std::env::var("OPERANDI_IDLE_PACK").map_or(true, |v| v != "0"))
 }
 
 impl IdlePacker {
@@ -99,22 +105,23 @@ impl IdlePacker {
         self.done && self.running.is_none()
     }
 
-    /// The running job's answer, once it has one.
+    /// The running job's answer, once it has one: whether it packed any.
     fn finished(&mut self) -> Option<bool> {
-        let (stamp, done) = self.running.as_ref()?;
+        let (_, done) = self.running.as_ref()?;
         let packed = match done.try_recv() {
             Ok(packed) => packed,
             Err(mpsc::TryRecvError::Empty) => return None,
-            Err(mpsc::TryRecvError::Disconnected) => false,
+            Err(mpsc::TryRecvError::Disconnected) => Vec::new(),
         };
-        let stamp = *stamp;
-        self.running = None;
-        if packed {
-            self.packed.insert(stamp, 0);
-        } else {
-            self.skip.insert(stamp);
+        let (stamps, _) = self.running.take().expect("looked at above");
+        for (k, stamp) in stamps.into_iter().enumerate() {
+            if packed.get(k).copied().unwrap_or(false) {
+                self.packed.insert(stamp, 0);
+            } else {
+                self.skip.insert(stamp);
+            }
         }
-        Some(packed)
+        Some(packed.contains(&true))
     }
 
     /// Counts the contents packed here that something has opened again
@@ -141,25 +148,41 @@ impl IdlePacker {
         }
     }
 
-    /// Starts packing the first mesh that should be packed; false when
-    /// there is none.
+    /// Starts packing the next meshes that should be packed, up to
+    /// `PACK_BATCH_POLYGONS` (at least one); false when there are none.
     fn start_next(&mut self, editor: &Editor) -> bool {
         let active = editor.scene.selection.item;
-        let next = editor.scene.items.iter().find_map(|item| {
+        let mut polygons = 0;
+        let mut stamps = Vec::new();
+        let mut jobs = Vec::new();
+        for item in editor.scene.items.iter() {
             let stamp = item.mesh.stamp();
-            if Some(item.id) == active || self.skip.contains(&stamp) || item.is_static_mesh() {
-                return None;
+            if Some(item.id) == active
+                || self.skip.contains(&stamp)
+                || item.is_static_mesh()
+                || stamps.contains(&stamp)
+            {
+                continue;
             }
-            item.mesh.pack_job().map(|job| (stamp, job))
-        });
-        let Some((stamp, job)) = next else {
+            let Some(job) = item.mesh.pack_job() else {
+                continue;
+            };
+            let count = item.mesh.polygon_count();
+            if !jobs.is_empty() && polygons + count > PACK_BATCH_POLYGONS {
+                break;
+            }
+            polygons += count;
+            stamps.push(stamp);
+            jobs.push(job);
+        }
+        if jobs.is_empty() {
             return false;
-        };
+        }
         let (tell, done) = mpsc::channel();
         std::thread::spawn(move || {
-            let _ = tell.send(job.run());
+            let _ = tell.send(jobs.into_iter().map(|job| job.run()).collect());
         });
-        self.running = Some((stamp, done));
+        self.running = Some((stamps, done));
         true
     }
 }

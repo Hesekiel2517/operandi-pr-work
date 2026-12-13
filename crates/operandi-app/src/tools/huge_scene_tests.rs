@@ -279,100 +279,18 @@ impl Run {
     }
 }
 
-/// Asks the system allocator to give freed memory back to the system;
-/// the bytes it says it gave (0 where there is no such call).
-#[cfg(target_os = "macos")]
-fn give_back_freed_memory() -> usize {
-    unsafe extern "C" {
-        // libSystem's malloc (malloc/malloc.h).
-        fn malloc_zone_pressure_relief(zone: *mut std::ffi::c_void, goal: usize) -> usize;
-    }
-    // SAFETY: a null zone means every zone, and a goal of 0 means as much
-    // as can be given back; the call only returns free pages to the system.
-    unsafe { malloc_zone_pressure_relief(std::ptr::null_mut(), 0) }
-}
-#[cfg(not(target_os = "macos"))]
-fn give_back_freed_memory() -> usize {
-    0
-}
-
-/// Stops recording reads of packed meshes and prints them: how many
-/// opened a packed mesh, and the functions that read one, by count.
-fn print_readers(run: &Run, phase: &str, opens: u64) {
-    let mut sites: Vec<_> = operandi_core::mesh_slot::take_open_sites()
-        .into_iter()
-        .collect();
-    operandi_core::mesh_slot::record_open_sites(false);
-    sites.sort_by_key(|s| std::cmp::Reverse(s.1));
-    let reopened = operandi_core::mesh_slot::read_opens() - opens;
-    println!("REOPENS {} {phase} {reopened}", run.scene);
-    for (site, count) in sites.iter().take(IDLE_PACK_SITES_SHOWN) {
-        println!("PACKED_READ {} {phase} {count} {site}", run.scene);
-    }
-}
-
-/// How many of the open meshes from before packing are still alive (and
-/// their polygons), then again after each of the view's caches is
-/// emptied in turn: the cache whose emptying frees them holds them.
-fn open_copies_held(
-    run: &Run,
-    a: &mut Operandi,
-    open: &[(
-        operandi_core::shared::WeakShared<operandi_core::Mesh>,
-        usize,
-    )],
-) {
-    let alive = |label: &str| {
-        let (n, polygons) = open
-            .iter()
-            .filter(|(w, _)| w.is_alive())
-            .fold((0, 0), |(n, p), (_, c)| (n + 1, p + c));
-        println!(
-            "OPEN_HELD {} {label} {n} meshes {polygons} polygons",
-            run.scene
-        );
-    };
-    alive("now");
-    a.editor.shed_open_copies();
-    alive("after_shed");
-    drop(std::mem::take(&mut a.subdivision_cache));
-    alive("without_subdivision_cache");
-    drop(std::mem::take(&mut a.surface_cache));
-    alive("without_surface_cache");
-    drop(std::mem::take(&mut a.snap_service));
-    alive("without_snap_service");
-    drop(std::mem::take(&mut a.resident_cache));
-    alive("without_resident_cache");
-    a.editor.history.undo.clear();
-    a.editor.history.redo.clear();
-    alive("without_undo");
-}
-
 /// The longest the idle packer is given to pack the scene.
 const IDLE_PACK_MOST_SECS: f64 = 600.;
-/// How many reading functions `idle_pack` prints.
-const IDLE_PACK_SITES_SHOWN: usize = 12;
 
-/// With `OPERANDI_IDLE_PACK=1` (huge-scene E3e): frames, a look apart,
-/// until the idle packer has packed every mesh it may (`idle_pack`, its
-/// seconds include the 2 s quiet wait), then the memory readout and a
-/// second full orbit (`orbit_packed`): a packed mesh the view opens again
-/// shows there as slow frames and memory climbing back.
+/// Frames, a look apart, until the idle packer (items/idle_packer.rs,
+/// huge-scene E3e) has packed every mesh it may (`idle_pack`: its seconds
+/// include the 2 s quiet wait), then the memory readout and a second full
+/// orbit (`orbit_packed`): a packed mesh the view opened again would show
+/// there as slow frames and memory climbing back. The `PACKED` line says
+/// how many rest packed, and how many packed meshes were opened again to
+/// be read (on this thread).
 fn idle_pack(run: &mut Run, a: &mut Operandi) {
-    // Who reads packed meshes while the packer works (each read of a shed
-    // copy opens it again): the functions, by count (E3a's recorder, this
-    // thread only).
-    operandi_core::mesh_slot::record_open_sites(true);
     let opens = operandi_core::mesh_slot::read_opens();
-    // The open meshes before packing, to count which outlive it.
-    let open: Vec<_> = a
-        .editor
-        .scene
-        .items
-        .iter()
-        .filter(|i| !i.mesh.has_packed())
-        .map(|i| (i.mesh.shared().downgrade(), i.mesh.polygon_count()))
-        .collect();
     run.measure(a, "idle_pack", |run, a| {
         let t = Instant::now();
         let mut frames = Vec::new();
@@ -382,41 +300,7 @@ fn idle_pack(run: &mut Run, a: &mut Operandi) {
         }
         (frames, 0)
     });
-    let (jobs, given_up) = a.idle_packer.counts();
-    println!(
-        "PACKER {} packed by jobs {jobs}, given up {given_up}",
-        run.scene
-    );
-    print_readers(run, "idle_pack", opens);
-    let packed = a
-        .editor
-        .scene
-        .items
-        .iter()
-        .filter(|i| i.mesh.is_packed())
-        .count();
-    let held = a
-        .editor
-        .scene
-        .items
-        .iter()
-        .filter(|i| i.mesh.has_packed())
-        .count();
-    println!(
-        "PACKED {} {packed} of {} ({held} hold a packed form)",
-        run.scene,
-        a.editor.scene.items.len()
-    );
     run.readout(a, "idle_pack");
-    // Whether the memory the packer freed is only held by the allocator
-    // (macOS keeps freed small blocks counted until asked to give them
-    // back): the readout again after asking.
-    let given_back = give_back_freed_memory();
-    println!("GIVEN_BACK {} {} MB", run.scene, given_back / (1 << 20));
-    run.readout(a, "idle_pack_given_back");
-    operandi_core::mesh_slot::record_open_sites(true);
-    let opens = operandi_core::mesh_slot::read_opens();
-    let rebuilds = a.rebuild_totals();
     run.measure(a, "orbit_packed", |run, a| {
         let frames = run.frames(a, ORBIT_FRAMES, |a, _| {
             a.camera.yaw += std::f64::consts::TAU / ORBIT_FRAMES as f64;
@@ -424,21 +308,15 @@ fn idle_pack(run: &mut Run, a: &mut Operandi) {
         });
         (frames, 0)
     });
-    print_readers(run, "orbit_packed", opens);
+    let reopened = operandi_core::mesh_slot::read_opens() - opens;
+    let items = &a.editor.scene.items;
+    let packed = items.iter().filter(|i| i.mesh.is_packed()).count();
+    let (jobs, given_up) = a.idle_packer.counts();
     println!(
-        "REBUILDS {} orbit_packed before {rebuilds:?} after {:?}",
+        "PACKED {} {packed} of {} items; packed by jobs {jobs}, given up {given_up}, reopens {reopened}",
         run.scene,
-        a.rebuild_totals()
+        items.len()
     );
-    let packed = a
-        .editor
-        .scene
-        .items
-        .iter()
-        .filter(|i| i.mesh.is_packed())
-        .count();
-    println!("PACKED {} after orbit {packed}", run.scene);
-    open_copies_held(run, a, &open);
     run.readout(a, "orbit_packed");
 }
 

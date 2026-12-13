@@ -27,7 +27,12 @@ screen: import, first picture (every item drawn), orbit (a full turn,
 ready to edit behind them), select one polygon (a click), first edit (the first point
 drag and drop on the freshly loaded scene, then undone), select all, hide, unhide, move
 one point (Move tool drag, 30 frames), drop, undo, redo, journal write,
-save, close, and the whole run. `picture_in_view` is when no item inside
+save, close, and the whole run. Between redo and the journal write, the
+scene is left alone until the idle packer (`items/idle_packer.rs`) has
+packed every mesh nobody is editing (`idle_pack`, with a `PACKED` line
+and a memory readout), then orbits a full turn again (`orbit_packed`):
+a packed mesh the view opened again would show there. Set
+`OPERANDI_IDLE_PACK=0` to turn the packer, and these two, off. `picture_in_view` is when no item inside
 the view still waits as a box (before the whole fill ends). Scene b is
 then imported again and filled with an orbit drag held through every
 frame (`fill_orbiting`): its longest frame is what a user feels turning
