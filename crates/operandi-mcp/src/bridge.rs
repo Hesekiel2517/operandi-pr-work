@@ -142,7 +142,7 @@ impl Bridge {
         vec![
             def(
                 "scene_info",
-                "Items (id, name, kind: mesh, camera, light, backdrop or groupLocator; parent, visibility, transform, element counts), the selection, the active tool, symmetry, and undo/redo history labels. Transforms: translation metres, rotation radians (Euler X, Y, Z), scale factors, shear (the lean XY, XZ, YZ; 0 = none). item_get gives one item's camera, light or backdrop properties.",
+                "Items (id, name, kind: mesh, camera, light, backdrop or groupLocator; parent, visibility, transform, element counts, world bounds),  the selection, the active tool, symmetry, and undo/redo history labels. Transforms: translation metres, rotation radians (Euler X, Y, Z), scale factors, shear (the lean XY, XZ, YZ; 0 = none). item_get gives one item's camera, light or backdrop properties. Visibility: visible is the item's eye (hides it everywhere, renders too), shown is whether it is shown after its parents' eyes, display_visible is the Display tab's Visible row (Default, Yes, No, No (Hide Children); the 3D view only, renders ignore it). bounds: the item's geometry in world space {min, max, size} in metres, as the view shows it (Mesh Stacks, deformers, a Reference item's whole file); null without geometry; exact for moved and scaled items, a little larger for rotated ones.",
                 json!({"type": "object", "properties": {}}),
             ),
             def(
@@ -789,6 +789,7 @@ impl Bridge {
     /// its own document.
     pub fn scene_info_without_document(&self) -> Value {
         let e = &self.editor;
+        let bounds = crate::item_bounds::world_bounds(e);
         let items: Vec<Value> = e
             .scene
             .items
@@ -800,6 +801,9 @@ impl Bridge {
                     "kind": item_kind(i),
                     "parent": i.parent,
                     "visible": i.visible,
+                    "shown": e.scene.shows(i),
+                    "display_visible": i.common.display.visible.label(),
+                    "bounds": bounds.get(&i.id).map(|b| b.json()),
                     "transform": {
                         "translation": v3(i.transform.translation),
                         "rotation": v3(i.transform.rotation),
