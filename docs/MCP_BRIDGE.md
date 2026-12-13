@@ -1803,7 +1803,6 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.acs.rootMotion`** — Add or remove the Base root-motion controller and bind joint in one undo step. Rebuilds a built rig.
   - `rig` (integer): Rig root item id (default: selected or newest rig).
   - `on` (boolean, required): True adds root motion, false removes it.
-
 - **`operandi.acs.namingScheme`** — Rename the Auto Rig's items in one undo step.
   - `rig` (integer): Rig root id (defaults to selected or newest rig).
   - `scheme` (string, required): standard or alternate.
@@ -1813,7 +1812,6 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.acs.itemColor`** — Set an item colour by its palette identifier, or clear the override.
   - `item` (integer): Guide or controller id (defaults to first selected item).
   - `color` (string, required): Palette colour id, such as ctrl1Wire or guide1, or none.
-
 - **`operandi.acs.clayAutoSetup`** — Build Rig Clay polygon regions in one undo step.
   - `rig` (integer): Rig root id (defaults to the selected rig).
   - `mesh` (integer): One rig mesh (defaults to the selected meshes or the current resolution).
