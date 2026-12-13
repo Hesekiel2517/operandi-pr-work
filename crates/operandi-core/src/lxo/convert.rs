@@ -2721,7 +2721,11 @@ mod legacy_relax_tests {
         })
         .unwrap_err();
         // Locators can parent a mesh, but cannot be transform stack entries.
-        assert!(e.detail.contains("locator item 'Odd' in the transform stack"), "{e}");
+        assert!(
+            e.detail
+                .contains("locator item 'Odd' in the transform stack"),
+            "{e}"
+        );
     }
 
     #[test]
