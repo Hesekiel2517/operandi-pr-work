@@ -251,3 +251,12 @@ stack of boxes (body, two arms, two legs, head) is fine.
 
 - In **Setup → Rig → Auto Rig → Car**, choose **New Car Rig**, fit the right wheel guides, add a rear axle and choose **Build Skeleton**. Check that the left wheels mirror the right guides.
 - Select a curved route, choose **Set Path From Mesh** and switch to **Animate Context**. Select **Body_Panel (Ctrl)** and scrub **Offset**. Check that the body follows the route, the wheels roll, and the front axle steers. Undo the path replacement and confirm that the starter route returns.
+
+### Name and colour schemes
+
+On a built Biped, enter `operandi.acs.namingScheme scheme:alternate` and
+check the root, guides and controllers in the Item List. Undo once, redo,
+then build the skeleton again and verify the Alternate names persist.
+Enter `operandi.acs.colorScheme scheme:rbstd` and compare two sides in
+Animate. Select one controller, enter `operandi.acs.itemColor color:ctrl1Wire`,
+then deselect it. Save and reopen to check the override.

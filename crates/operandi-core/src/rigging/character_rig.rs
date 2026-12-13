@@ -261,6 +261,13 @@ pub struct CharacterRig {
     /// version. Native 127.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub modules: Option<Vec<ModuleInstance>>,
+    /// Native 129. Missing scheme data keeps the existing names and colours.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub alternate_names: Option<super::acs3_naming::AlternateNames>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub colour_scheme: Option<super::acs3_colour_scheme::ColourScheme>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub item_colours: std::collections::BTreeMap<u64, String>,
 }
 
 fn yes() -> bool {
@@ -912,6 +919,9 @@ pub fn add_biped(
         resolution: None,
         retarget: None,
         modules: None,
+        alternate_names: None,
+        colour_scheme: None,
+        item_colours: Default::default(),
     });
     if super::acs3_preset_quadruped::is_preset(preset) {
         place_template(scene, root)?;
@@ -987,6 +997,7 @@ pub fn sync(scene: &mut Scene, before: &Scene) {
         c.guides.retain(|p| exists(scene, p.item));
         c.joints.retain(|p| exists(scene, p.item));
         c.controllers.retain(|p| exists(scene, p.item));
+        c.item_colours.retain(|id, _| exists(scene, *id));
         c.bind_meshes.retain(|m| exists(scene, *m));
         crate::rigging::acs3_attach::sync(c, &|id| exists(scene, id));
         if c.controllers_group.is_some_and(|g| !exists(scene, g)) {
@@ -996,7 +1007,15 @@ pub fn sync(scene: &mut Scene, before: &Scene) {
             c.skeleton_group = None;
         }
     }
+    let alternate_roots: Vec<_> = characters
+        .iter()
+        .filter(|c| c.alternate_names.is_some())
+        .map(|c| c.root)
+        .collect();
     scene.animation.rig.characters = characters;
+    for root in alternate_roots {
+        super::acs3_naming::refresh(scene, root);
+    }
     let roots: Vec<u64> = scene
         .animation
         .rig
@@ -1399,6 +1418,7 @@ pub fn build_skeleton(scene: &mut Scene, root: u64) -> Result<(usize, usize, usi
         crate::rigging::acs3_car::align(scene, root)?;
         crate::acs3_controllers::build(scene, root)?;
     }
+    super::acs3_naming::refresh(scene, root);
     Ok((made, moved, removed))
 }
 

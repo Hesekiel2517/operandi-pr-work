@@ -1800,6 +1800,15 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.acs.carFrontAxle`** — Add or remove the Car's front axle. A built skeleton updates in the same undo step. Removing joints in use by a skin is refused.
   - `rig` (integer): The Car rig's root (default the selected Car, else the newest Car).
   - `enabled` (boolean or string, required): True, false, or toggle.
+- **`operandi.acs.namingScheme`** — Rename the Auto Rig's items in one undo step.
+  - `rig` (integer): Rig root id (defaults to selected or newest rig).
+  - `scheme` (string, required): standard or alternate.
+- **`operandi.acs.colorScheme`** — Set the palette used by the Auto Rig's guides and controllers.
+  - `rig` (integer): Rig root id (defaults to selected or newest rig).
+  - `scheme` (string, required): rbstd, rbdrk, rbvvd, rgstd, rgdrk, ymono or default.
+- **`operandi.acs.itemColor`** — Set an item colour by its palette identifier, or clear the override.
+  - `item` (integer): Guide or controller id (defaults to first selected item).
+  - `color` (string, required): Palette colour id, such as ctrl1Wire or guide1, or none.
 - **`operandi.key.offset`** — Move the selected keys by frames in time and by value, one undo step (GE-40/45).
   - `frames` (number): Frames to move by (default 0).
   - `value` (number): Value to add (default 0).

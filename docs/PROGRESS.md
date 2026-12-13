@@ -5560,3 +5560,9 @@ Provisional material, lighting and overlay choices are recorded under
   rest using its existing focus, aperture and iris. It defaults off and
   shares the progressive AA history and memory budget. The preview’s 32-frame
   budget and camera prerequisite are provisional (§8).
+
+- **Auto Rig schemes (ACS3 lane 3a).** Standard and Alternate naming,
+  guide and controller palettes, and per-item palette overrides. Native
+  version 129 stores the optional settings. LXO rebuilds carry root
+  scheme channels forward. Guide swatch assignment is provisional
+  (ACSF-3A-Q01–Q02).

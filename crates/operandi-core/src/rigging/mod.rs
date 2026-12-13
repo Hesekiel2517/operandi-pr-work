@@ -71,4 +71,6 @@ pub mod skin_commands;
 pub mod skin_influence;
 pub mod skin_weights;
 
+pub mod acs3_colour_scheme;
+pub mod acs3_naming;
 pub mod acs3_standardize;

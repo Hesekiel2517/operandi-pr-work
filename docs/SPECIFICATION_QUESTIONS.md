@@ -11728,3 +11728,13 @@ Spec ac-axis-fields-2026-12-12 (AAX-01..18).
 
 - **ACS3-2D-01 (provisional).** With an eyelid's closed point out of the fitted lid's pitch plane, set Eye Open to 0. Operandi projects the closed point into that plane. The reference's out-of-plane response is open.
 - **ACS3-2D-02 (provisional).** With a muscle's endpoints coincident, or with reversed stretch limits, pose the rig. Operandi keeps the head's forward direction on coincidence, gives Maximum Stretch precedence, and retains a positive span for scale evaluation.
+
+- **ACSF-3A-Q01 (provisional).** On a built Auto Rig, switch to Alternate.
+  Operandi uses its existing local part spellings with ACS3's Alternate
+  prefix and side tokens. Should internal or custom part names use any
+  additional tokens?
+- **ACSF-3A-Q02 (provisional).** Switch the palette on a rig with guides
+  and controllers. The viewport glyph uses one swatch per item. The root
+  guide uses the root swatch where available and other guides use the
+  primary guide swatch. Legacy rigs use the existing theme colours until a
+  scheme is chosen. Which guide roles should use secondary swatches?

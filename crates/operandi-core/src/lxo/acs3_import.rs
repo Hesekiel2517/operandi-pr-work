@@ -22,9 +22,11 @@ use super::{Candidate, Report};
 use crate::Scene;
 use crate::character_rig::{self as cr, BipedOptions, RigContext, Side};
 use crate::rigging::acs3_biped;
+use crate::rigging::acs3_colour_scheme::ColourScheme;
 use crate::rigging::acs3_modules::{
     AIM_AT_JOINT, ARM, BIPED_LEG, FK_CHAIN, JOINT, ModuleInstance, SPINE,
 };
+use crate::rigging::acs3_naming;
 use glam::DVec3;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -63,6 +65,8 @@ const TARGETS: &[Target] = &[Target {
 pub struct Mapped {
     /// The rig's name (the part of its items' names before `__`).
     pub name: String,
+    pub alternate_names: bool,
+    pub colour_scheme: Option<ColourScheme>,
     /// Our template (`acs3_biped::PRESET`).
     pub preset: &'static str,
     /// The modules to build, in our list's order.
@@ -313,6 +317,8 @@ pub fn map(rig: &AcsRig, bind: &BTreeSet<String>) -> Result<Mapped, String> {
         .collect();
     Ok(Mapped {
         name: rig.name.clone(),
+        alternate_names: rig.alternate_names,
+        colour_scheme: rig.colour_scheme,
         preset: target.preset,
         modules,
         options,
@@ -486,6 +492,7 @@ pub fn build(scene: &mut Scene, mapped: &Mapped) -> crate::Result<u64> {
         }
     }
     cr::build_skeleton(scene, root)?;
+    acs3_naming::apply_imported_schemes(scene, root, mapped.alternate_names, mapped.colour_scheme);
     if let Some(rig) = scene.character_rig_mut(root) {
         rig.context = RigContext::Animate;
     }
@@ -599,11 +606,15 @@ pub(super) fn plan<I: FileItem>(
     };
     let mut plan = Plan::default();
     let mut drop_names: BTreeSet<String> = BTreeSet::new();
+    let mut alternate = BTreeSet::new();
     for rig in &rigs {
-        let bind = bind_joints(items, &rig.name);
+        let bind = bind_joints(items, &rig.name, rig.alternate_names);
         match map(rig, &bind) {
             Ok(mapped) => {
                 drop_names.insert(rig.name.clone());
+                if rig.alternate_names {
+                    alternate.insert(rig.name.clone());
+                }
                 plan.rigs.push(mapped);
             }
             Err(why) => report.notes.push(why),
@@ -624,7 +635,7 @@ pub(super) fn plan<I: FileItem>(
         ));
     }
     drop_names.extend(leftovers);
-    let dropped = strip(items, &drop_names);
+    let dropped = strip(items, &drop_names, &alternate);
     if dropped > 0 {
         report.notes.push(format!(
             "{dropped} ACS3 rig items (internal wiring) replaced by the rebuilt Auto Rig"
@@ -634,12 +645,25 @@ pub(super) fn plan<I: FileItem>(
 }
 
 /// The local names of rig `rig`'s bind joints.
-fn bind_joints<I: FileItem>(items: &BTreeMap<u32, I>, rig: &str) -> BTreeSet<String> {
+fn bind_joints<I: FileItem>(
+    items: &BTreeMap<u32, I>,
+    rig: &str,
+    alternate: bool,
+) -> BTreeSet<String> {
     let prefix = format!("{rig}__");
     items
         .values()
-        .filter_map(|i| i.name().strip_prefix(&prefix)?.strip_suffix(" (Bind)"))
-        .map(str::to_string)
+        .filter_map(|i| {
+            let normalized = alternate
+                .then(|| acs3_naming::standard_lxo_name(i.name(), rig))
+                .flatten();
+            normalized
+                .as_deref()
+                .unwrap_or(i.name())
+                .strip_prefix(&prefix)?
+                .strip_suffix(" (Bind)")
+                .map(str::to_owned)
+        })
         .collect()
 }
 
@@ -662,7 +686,11 @@ fn transform(kind: &str) -> bool {
 /// scene's own content (influences, channel modifiers, assemblies,
 /// constraints, the rig's groups). A transform item of content stays.
 /// The survivors' links to dropped items go too. Returns how many went.
-fn strip<I: FileItem>(items: &mut BTreeMap<u32, I>, rigs: &BTreeSet<String>) -> usize {
+fn strip<I: FileItem>(
+    items: &mut BTreeMap<u32, I>,
+    rigs: &BTreeSet<String>,
+    alternate: &BTreeSet<String>,
+) -> usize {
     if rigs.is_empty() {
         return 0;
     }
@@ -673,24 +701,30 @@ fn strip<I: FileItem>(items: &mut BTreeMap<u32, I>, rigs: &BTreeSet<String>) -> 
             next.entry(t).or_default().push(*id);
         }
     }
+    let belongs = |name: &str| {
+        rig_name(name).is_some_and(|r| rigs.contains(r))
+            || alternate
+                .iter()
+                .any(|r| acs3_naming::standard_lxo_name(name, r).is_some())
+    };
     let keeps = |id: u32| -> bool {
         let Some(i) = items.get(&id) else {
             return true;
         };
-        if rig_name(i.name()).is_some_and(|r| rigs.contains(r)) {
+        if belongs(i.name()) {
             return false;
         }
         content(i.kind())
             || (transform(i.kind())
                 && i.targets().iter().any(|t| {
-                    items.get(t).is_some_and(|t| {
-                        content(t.kind()) && !rig_name(t.name()).is_some_and(|r| rigs.contains(r))
-                    })
+                    items
+                        .get(t)
+                        .is_some_and(|t| content(t.kind()) && !belongs(t.name()))
                 }))
     };
     let mut gone: BTreeSet<u32> = items
         .iter()
-        .filter(|(_, i)| rig_name(i.name()).is_some_and(|r| rigs.contains(r)))
+        .filter(|(_, i)| belongs(i.name()))
         .map(|(id, _)| *id)
         .collect();
     let mut todo: Vec<u32> = gone.iter().copied().collect();
