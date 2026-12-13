@@ -103,7 +103,7 @@ fn is_default_levels(levels: &u32) -> bool {
 
 choice! {
     /// Shading / Geometric Normal: the space the normal is written in
-    /// (image generation outputs, native v128). World: x, y, z as they
+    /// (image generation outputs, native v131). World: x, y, z as they
     /// are. Camera: x right, y up, z toward the camera. Image Generation:
     /// the camera-space normal as the colours normal-map image generators
     /// read (red faces left, green up, blue toward the camera, each
@@ -229,13 +229,13 @@ pub struct OutputSettings {
     /// expression (`light_path_expressions::parse`); empty renders black.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub lpe: String,
-    /// Shading / Geometric Normal only (native v128).
+    /// Shading / Geometric Normal only (native v131).
     #[serde(skip_serializing_if = "NormalSpace::is_default")]
     pub normal_space: NormalSpace,
-    /// Line Art only (native v128): the lines' width in pixels.
+    /// Line Art only (native v131): the lines' width in pixels.
     #[serde(skip_serializing_if = "is_line_width")]
     pub line_width: f64,
-    /// Line Art only (native v128): degrees two neighbouring surfaces
+    /// Line Art only (native v131): degrees two neighbouring surfaces
     /// turn before a line is drawn between them.
     #[serde(skip_serializing_if = "is_crease_angle")]
     pub crease_angle: f64,
@@ -379,8 +379,8 @@ impl OutputSettings {
     pub fn needs_v55(&self) -> bool {
         !self.lpe.is_empty()
     }
-    /// Whether any setting needs native v128 (image generation outputs).
-    pub fn needs_v128(&self) -> bool {
+    /// Whether any setting needs native v131 (image generation outputs).
+    pub fn needs_v131(&self) -> bool {
         !self.normal_space.is_default()
             || !is_line_width(&self.line_width)
             || !is_crease_angle(&self.crease_angle)
@@ -419,13 +419,13 @@ impl OutputEffect {
                 | Dpdv
                 // A false-colour diagnostic picture (RO-Q29).
                 | ShadedAaSamples
-                // Flat id colours and lines (native v128).
+                // Flat id colours and lines (native v131).
                 | MaterialId
                 | LineArt
         )
     }
-    /// Image generation outputs (native v128).
-    pub fn needs_v128(self) -> bool {
+    /// Image generation outputs (native v131).
+    pub fn needs_v131(self) -> bool {
         matches!(self, OutputEffect::MaterialId | OutputEffect::LineArt)
     }
     /// Group D outputs (native v55).

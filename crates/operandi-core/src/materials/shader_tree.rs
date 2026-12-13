@@ -127,7 +127,7 @@ labelled_enum! {
         DiffuseShadingUnshadowed => "Diffuse Shading (Unshadowed)",
         LightPathExpressions => "Light Path Expressions",
         ShadedAaSamples => "Shaded AA Samples",
-        // Image generation outputs (native v128): pictures made for
+        // Image generation outputs (native v131): pictures made for
         // conditioning image generators from the data passes.
         MaterialId => "Material ID",
         LineArt => "Line Art",

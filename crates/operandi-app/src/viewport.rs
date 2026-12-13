@@ -18,6 +18,7 @@ pub(crate) mod kit_tool;
 mod lasso_select;
 pub(crate) mod nav_cursor;
 mod numeric_drag;
+pub(crate) mod orbit_items;
 pub(crate) mod out_of_view;
 pub(crate) mod pen_merge;
 mod pick;
@@ -74,6 +75,8 @@ pub(crate) mod pick_glyphs_tests;
 pub(crate) mod press_placement;
 pub(crate) mod right_press_center;
 pub(crate) mod ring_depth;
+#[cfg(test)]
+mod selection_highlight_tests;
 #[cfg(test)]
 pub(crate) mod transform_switch_handles_tests;
 pub(crate) mod tweak_view;

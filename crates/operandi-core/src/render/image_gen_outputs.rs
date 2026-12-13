@@ -1,5 +1,5 @@
 //! Render > Add Image Generation Outputs (image generation outputs, native
-//! v128): the Render Outputs an image generator is conditioned with, set
+//! v131): the Render Outputs an image generator is conditioned with, set
 //! up in one step. Depth (white near, black far, normalized to the
 //! picture), Shading Normal in the Image Generation space, Material ID,
 //! Segment ID, Line Art and Diffuse Color, each named "Image Gen: <kind>"

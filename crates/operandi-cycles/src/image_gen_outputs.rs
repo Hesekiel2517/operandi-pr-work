@@ -1,4 +1,4 @@
-//! Image generation outputs (native v128): pictures made from the data
+//! Image generation outputs (native v131): pictures made from the data
 //! passes for conditioning image generators. Material ID (each material
 //! one flat colour, from the Segment ID pass), Line Art (lines where
 //! surfaces part, from Depth, Normal and Segment ID), normals in camera

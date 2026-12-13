@@ -23,20 +23,42 @@ pub(super) const MAX_LOAD_BYTES: u64 = 256 << 30;
 // main's 97 (stack rows), 99 (generators) and 100.
 const CURRENT_VERSION: u32 = IMAGE_GEN_OUTPUTS_VERSION;
 
-/// Version 128: image generation outputs (Material ID, Line Art, a
+/// Version 131: image generation outputs (Material ID, Line Art, a
 /// normal output's Normal Space, Line Art's width and crease angle).
 /// Older builds refuse the unknown effect or field, a clean refusal; a
 /// scene without any keeps its older number.
-const IMAGE_GEN_OUTPUTS_VERSION: u32 = 128;
+const IMAGE_GEN_OUTPUTS_VERSION: u32 = 131;
 
 fn has_image_gen_outputs(scene: &Scene) -> bool {
     use crate::shader_tree::NodeKind;
     let tree = &scene.shader_tree;
-    tree.outputs.values().any(|s| s.needs_v128())
+    tree.outputs.values().any(|s| s.needs_v131())
         || tree
             .nodes
             .iter()
-            .any(|n| matches!(n.kind, NodeKind::RenderOutput(e) if e.needs_v128()))
+            .any(|n| matches!(n.kind, NodeKind::RenderOutput(e) if e.needs_v131()))
+}
+
+/// Version 130: stable polygon identities and Auto Rig Clay regions.
+const RIG_CLAY_VERSION: u32 = 130;
+
+fn has_rig_clay(scene: &Scene) -> bool {
+    scene
+        .character_rigs()
+        .iter()
+        .any(|rig| rig.clay_regions.is_some())
+        || scene.items.iter().any(|item| {
+            crate::rigging::acs3_rig_clay::has_polygon_ids(item.mesh.read().as_read().attributes())
+        })
+}
+
+/// Version 129: Auto Rig naming and colour schemes and item colour overrides.
+const RIG_SCHEMES_VERSION: u32 = 129;
+
+fn has_rig_schemes(scene: &Scene) -> bool {
+    scene.character_rigs().iter().any(|rig| {
+        rig.alternate_names.is_some() || rig.colour_scheme.is_some() || !rig.item_colours.is_empty()
+    })
 }
 
 /// Version 127: an Auto Rig's own module list (`CharacterRig::modules`,
@@ -1446,8 +1468,10 @@ type VersionCheck = fn(&Scene) -> bool;
 
 /// The newest version `scene` needs among these features (96 and later).
 fn native_version_from_96(scene: &Scene) -> Option<u32> {
-    let checks: [(VersionCheck, u32); 31] = [
+    let checks: [(VersionCheck, u32); 33] = [
         (has_image_gen_outputs, IMAGE_GEN_OUTPUTS_VERSION),
+        (has_rig_clay, RIG_CLAY_VERSION),
+        (has_rig_schemes, RIG_SCHEMES_VERSION),
         (has_rig_modules, RIG_MODULES_VERSION),
         (has_layer_tags, LAYER_TAGS_VERSION),
         (has_render_performance_rows, RENDER_PERFORMANCE_VERSION),
@@ -2236,6 +2260,16 @@ fn check_features_from_120(doc: &Document) -> Result<()> {
     if doc.version < IMAGE_GEN_OUTPUTS_VERSION && has_image_gen_outputs(&doc.scene) {
         return Err(format!(
             "Image generation outputs require native version {IMAGE_GEN_OUTPUTS_VERSION}"
+        ));
+    }
+    if doc.version < RIG_CLAY_VERSION && has_rig_clay(&doc.scene) {
+        return Err(format!(
+            "Rig Clay requires native version {RIG_CLAY_VERSION}"
+        ));
+    }
+    if doc.version < RIG_SCHEMES_VERSION && has_rig_schemes(&doc.scene) {
+        return Err(format!(
+            "Auto Rig schemes require native version {RIG_SCHEMES_VERSION}"
         ));
     }
     if doc.version < RIG_MODULES_VERSION && has_rig_modules(&doc.scene) {

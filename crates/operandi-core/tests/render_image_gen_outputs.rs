@@ -1,4 +1,4 @@
-//! Image generation outputs (native v128): Material ID, Line Art, a normal
+//! Image generation outputs (native v131): Material ID, Line Art, a normal
 //! output's Normal Space, and Render > Add Image Generation Outputs.
 use operandi_core::render_outputs::{NormalSpace, OutputSettings, material_color, segment_color};
 use operandi_core::shader_tree::{NewLayer, NodeKind, OutputEffect, ShaderTreeEdit};
@@ -30,9 +30,9 @@ fn run(e: &mut Editor) -> Result<Option<Command>, String> {
 }
 
 #[test]
-fn the_new_outputs_and_settings_take_version_128_only_when_used() {
+fn the_new_outputs_and_settings_take_version_131_only_when_used() {
     let mut e = Editor::default();
-    assert!(version(&e) < 128, "a scene without them keeps its number");
+    assert!(version(&e) < 131, "a scene without them keeps its number");
     e.dispatch(Command::ShaderTree(ShaderTreeEdit::Add {
         layer: NewLayer::RenderOutput(OutputEffect::LineArt),
         selected: None,
@@ -40,13 +40,13 @@ fn the_new_outputs_and_settings_take_version_128_only_when_used() {
     .unwrap();
     let id = e.scene.shader_tree.next_id - 1;
     assert_eq!(e.scene.shader_tree.get(id).unwrap().name, "Line Art Output");
-    assert_eq!(version(&e), 128);
+    assert_eq!(version(&e), 131);
     // A setting alone needs it too; older files load with the defaults.
     let s = OutputSettings {
         normal_space: NormalSpace::Camera,
         ..Default::default()
     };
-    assert!(s.needs_v128() && !OutputSettings::default().needs_v128());
+    assert!(s.needs_v131() && !OutputSettings::default().needs_v131());
     let old: OutputSettings = serde_json::from_str("{\"gamma\": 2.0}").unwrap();
     assert_eq!(old.normal_space, NormalSpace::World);
     assert_eq!(old.line_width, 1.);
@@ -63,7 +63,7 @@ fn the_new_outputs_and_settings_take_version_128_only_when_used() {
     assert_eq!(back.shader_tree.output_settings(id).line_width, 3.);
     // Older versions refuse the file cleanly.
     let text = String::from_utf8(persistence::encode(&e.scene).unwrap()).unwrap();
-    let older = text.replacen("\"version\": 128", "\"version\": 127", 1);
+    let older = text.replacen("\"version\": 131", "\"version\": 130", 1);
     assert!(persistence::decode(older.as_bytes()).is_err());
 }
 

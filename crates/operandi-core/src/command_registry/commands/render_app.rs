@@ -17,7 +17,7 @@ pub(super) const COMMANDS: &[Entry] = &[
             &[],
             crate::per_light_outputs::run,
         ),
-    // Image generation outputs (native v128): the conditioning outputs in one step.
+    // Image generation outputs (native v131): the conditioning outputs in one step.
     script(crate::render::image_gen_outputs::NAME, Render, "Add Image Generation Outputs: Depth (normalized, white near), Shading Normal (Image Generation space), Material ID, Segment ID, Line Art and Diffuse Color, named \"Image Gen: <kind>\" and saved as PNG. Outputs already there are kept. One undo step.")
         .operandi()
         .undo()
