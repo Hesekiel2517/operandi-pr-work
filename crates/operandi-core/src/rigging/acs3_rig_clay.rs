@@ -22,7 +22,7 @@ pub enum Target {
 
 /// One owner per (mesh item, durable polygon id). Mesh-local ids are
 /// distinct from face indices and never refer to another mesh's polygons.
-pub type Regions = BTreeMap<u64, BTreeMap<u64, Target>>;
+pub type Regions = crate::Shared<BTreeMap<u64, BTreeMap<u64, Target>>>;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Source {
