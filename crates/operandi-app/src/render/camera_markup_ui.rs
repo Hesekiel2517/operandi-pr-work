@@ -29,6 +29,11 @@ const PRESETS: [[f64; 3]; 6] = [
 ];
 /// Width of the colour picker button, the size of two swatches.
 const PICKER_WIDTH: f32 = 28.0;
+/// A text's size (pixels to the em) is the brush size times this, so the
+/// four brush sizes give 16, 32, 64 and 128 px lettering.
+const TEXT_SCALE: f64 = 8.0;
+/// Width of the box a text is typed in, view pixels.
+const TEXT_BOX_WIDTH: f32 = 220.0;
 /// How near a click must be to a stroke to erase it, in view pixels.
 const ERASE_REACH_PX: f32 = 6.0;
 
@@ -39,13 +44,17 @@ struct Tool {
     eraser: bool,
     color: [f64; 3],
     size: f64,
+    /// Text: a click places a text instead of starting a line.
+    text: bool,
     /// The camera and frame-space points of the stroke in progress.
     drawing: Option<(u64, Vec<[f64; 2]>)>,
+    /// The text being typed: its camera, start point and characters.
+    typing: Option<(u64, [f64; 2], String)>,
 }
 
 thread_local! {
     static TOOL: RefCell<Tool> = const {
-        RefCell::new(Tool { armed: false, eraser: false, color: [1.0, 0.0, 0.0], size: 4.0, drawing: None })
+        RefCell::new(Tool { armed: false, eraser: false, text: false, color: [1.0, 0.0, 0.0], size: 4.0, drawing: None, typing: None })
     };
 }
 
@@ -235,8 +244,8 @@ impl crate::Operandi {
     /// Draw Markup, Eraser, brush size and colour: the tool's own
     /// settings, kept for the session.
     fn markup_tool_rows(ui: &mut Ui) {
-        let (mut armed, mut eraser, mut color, size_now) =
-            with(|t| (t.armed, t.eraser, t.color, t.size));
+        let (mut armed, mut eraser, mut text, mut color, size_now) =
+            with(|t| (t.armed, t.eraser, t.text, t.color, t.size));
         option_row::row(ui, "", |ui| {
             if ui
                 .toggle_value(&mut armed, "Draw Markup")
@@ -250,7 +259,20 @@ impl crate::Operandi {
                 .on_hover_text("Click a stroke to erase it; Shift+click erases the whole frame")
                 .changed()
             {
-                with(|t| t.eraser = eraser);
+                with(|t| {
+                    t.eraser = eraser;
+                    t.text &= !eraser;
+                });
+            }
+            if ui
+                .toggle_value(&mut text, "Text")
+                .on_hover_text("Click in the camera frame and type; Enter places the text, Escape drops it. Its size follows the brush (brush × 8 px)")
+                .changed()
+            {
+                with(|t| {
+                    t.text = text;
+                    t.eraser &= !text;
+                });
             }
         });
         option_row::row(ui, "Brush", |ui| {
@@ -329,12 +351,16 @@ impl crate::Operandi {
     /// release of a stroke it started, before the view's tools see them.
     pub(crate) fn markup_take_events(&mut self, ui: &Ui, r: Rect, events: &mut Vec<Event>) {
         if !with(|t| t.armed) {
-            with(|t| t.drawing = None);
+            with(|t| {
+                t.drawing = None;
+                t.typing = None;
+            });
             return;
         }
         let Some((id, _, frame_rect)) = self.markup_view(r) else {
             return;
         };
+        self.markup_text_entry(ui, frame_rect);
         // A stroke whose release this view never saw still ends.
         if with(|t| t.drawing.is_some()) && !ui.input(|i| i.pointer.any_down()) {
             self.markup_finish();
@@ -388,6 +414,12 @@ impl crate::Operandi {
 
     fn markup_press(&mut self, id: u64, at: [f64; 2], modifiers: Modifiers, frame_rect: Rect) {
         let frame = frame_of(&self.editor.scene);
+        if with(|t| t.text) {
+            // A click elsewhere places the text being typed first.
+            self.markup_place_text();
+            with(|t| t.typing = Some((id, at, String::new())));
+            return;
+        }
         if with(|t| t.eraser) {
             if modifiers.shift {
                 self.markup_edit(id, MarkupEdit::Clear(frame));
@@ -411,6 +443,67 @@ impl crate::Operandi {
         with(|t| t.drawing = Some((id, vec![at])));
     }
 
+    /// The box the text is typed in, at its start point in the view;
+    /// Enter places it, Escape drops it.
+    fn markup_text_entry(&mut self, ui: &Ui, frame_rect: Rect) {
+        let Some((_, at, mut text)) = with(|t| t.typing.clone()) else {
+            return;
+        };
+        let pos = pos2(
+            frame_rect.left() + at[0] as f32 * frame_rect.width(),
+            frame_rect.top() + at[1] as f32 * frame_rect.height(),
+        );
+        let color = with(|t| t.color);
+        let mut done = None;
+        egui::Area::new(egui::Id::new("camera-markup-text"))
+            .fixed_pos(pos)
+            .order(egui::Order::Foreground)
+            .show(ui.ctx(), |ui| {
+                let edit = ui.add(
+                    egui::TextEdit::singleline(&mut text)
+                        .hint_text("Type, then Enter")
+                        .text_color(shown(color, 255))
+                        .desired_width(TEXT_BOX_WIDTH),
+                );
+                edit.request_focus();
+                if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                    done = Some(false);
+                } else if edit.lost_focus() || ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                    done = Some(true);
+                }
+            });
+        with(|t| {
+            if let Some((_, _, typed)) = &mut t.typing {
+                *typed = text;
+            }
+        });
+        match done {
+            Some(true) => self.markup_place_text(),
+            Some(false) => with(|t| t.typing = None),
+            None => {}
+        }
+    }
+
+    /// The typed text becomes one undo step on the current frame
+    /// (nothing when it is blank).
+    fn markup_place_text(&mut self) {
+        let Some((id, at, text)) = with(|t| t.typing.take()) else {
+            return;
+        };
+        if text.trim().is_empty() {
+            return;
+        }
+        let (color, size) = with(|t| (t.color, t.size * TEXT_SCALE));
+        let frame = frame_of(&self.editor.scene);
+        let stroke = camera_markup::Stroke {
+            color,
+            size,
+            points: vec![at],
+            text: Some(text),
+        };
+        self.markup_edit(id, MarkupEdit::Stroke { frame, stroke });
+    }
+
     /// The stroke in progress becomes one undo step on the current frame.
     fn markup_finish(&mut self) {
         let Some((id, points, color, size)) =
@@ -423,6 +516,7 @@ impl crate::Operandi {
             color,
             size,
             points,
+            text: None,
         };
         self.markup_edit(id, MarkupEdit::Stroke { frame, stroke });
     }
@@ -453,7 +547,19 @@ impl crate::Operandi {
             }
         };
         for s in m.shown(frame_of(&self.editor.scene)) {
-            line(&s.points, s.color, s.size);
+            match (&s.text, s.points.first()) {
+                // The view's font is the one Save letters with.
+                (Some(text), Some(&p)) => {
+                    painter.text(
+                        at(p),
+                        egui::Align2::LEFT_TOP,
+                        text,
+                        egui::FontId::proportional((s.size as f32 * scale).max(4.0)),
+                        shown(s.color, 255),
+                    );
+                }
+                _ => line(&s.points, s.color, s.size),
+            }
         }
         with(|t| {
             if let Some((camera, points)) = &t.drawing
@@ -493,7 +599,9 @@ mod tests {
                 eraser: false,
                 color: [0.0, 0.0, 1.0],
                 size: 8.0,
+                text: false,
                 drawing: None,
+                typing: None,
             };
         });
         (a, id)
@@ -605,6 +713,7 @@ mod tests {
                 color: [1.0, 0.0, 0.0],
                 size: 4.0,
                 points: vec![[0.1, y], [0.9, y]],
+                text: None,
             };
             a.markup_edit(id, MarkupEdit::Stroke { frame, stroke });
         }
@@ -636,5 +745,40 @@ mod tests {
         assert_eq!(markup(&a, id).frames[&frame].len(), 1);
         feed(&mut a, vec![press(f.center(), true, Modifiers::SHIFT)]);
         assert!(markup(&a, id).frames.get(&frame).is_none_or(Vec::is_empty));
+    }
+
+    #[test]
+    fn a_click_with_text_places_typed_text_as_one_undo_step() {
+        let (mut a, id) = markup_app();
+        with(|t| t.text = true);
+        let f = a.markup_view(VIEW).unwrap().2;
+        let at = f.min + vec2(0.2 * f.width(), 0.3 * f.height());
+        assert!(feed(&mut a, vec![press(at, true, Modifiers::NONE)]).is_empty());
+        with(|t| t.typing.as_mut().unwrap().2 = "Lamp higher".into());
+        // A second click places the first text and starts the next one.
+        feed(&mut a, vec![press(f.center(), true, Modifiers::NONE)]);
+        let m = markup(&a, id);
+        let strokes = &m.frames[&frame_of(&a.editor.scene)];
+        assert_eq!(strokes.len(), 1);
+        assert_eq!(strokes[0].text.as_deref(), Some("Lamp higher"));
+        assert_eq!(strokes[0].size, 8.0 * TEXT_SCALE);
+        assert!((strokes[0].points[0][0] - 0.2).abs() < 1e-4);
+        // A blank text places nothing.
+        a.markup_place_text();
+        assert_eq!(markup(&a, id).frames[&frame_of(&a.editor.scene)].len(), 1);
+        // The Eraser takes a text by its box.
+        with(|t| {
+            t.text = false;
+            t.eraser = true;
+        });
+        let inside = f.min + vec2(0.25 * f.width(), 0.33 * f.height());
+        feed(&mut a, vec![press(inside, true, Modifiers::NONE)]);
+        assert!(markup(&a, id).frames.is_empty());
+        a.run(Command::Undo);
+        a.run(Command::Undo);
+        assert!(
+            markup(&a, id).frames.is_empty(),
+            "text and erase are an undo step each"
+        );
     }
 }

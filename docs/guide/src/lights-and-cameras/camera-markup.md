@@ -16,9 +16,17 @@ Use it to mark what should change in a shot ("move this lamp", "softer edge here
 
 Navigation still works while you draw: the usual navigation clicks and drags move the view instead of drawing.
 
+## Writing text
+
+1. Turn on **Draw Markup**, then **Text**.
+2. Click in the camera frame where the text should start (its top left).
+3. Type, then press Enter. Escape drops the text; clicking somewhere else places it and starts a new one.
+
+The text's size follows **Brush**: eight times the brush size in pixels of the saved picture, so 16, 32, 64 or 128. Saved pictures letter it in the same font the view shows.
+
 ## Erasing
 
-- Turn on **Eraser** and click a stroke to remove it.
+- Turn on **Eraser** and click a stroke or a text to remove it.
 - **Shift**-click with the Eraser, or click **Erase Image**, to clear the whole frame.
 - Ctrl+Z undoes a stroke or an erase like any other edit.
 
@@ -29,7 +37,8 @@ Navigation still works while you draw: the usual navigation clicks and drags mov
 | **Markup** | The size of the saved pictures, in pixels. | The camera's render size |
 | **Save To** | Where **Save** writes. A run of `#` is replaced by the frame number, so `shot_####.png` saves frame 12 as `shot_0012.png`. | Next to the scene |
 | **Draw Markup** | Drag in the camera frame to draw. | Off |
-| **Eraser** | Click a stroke to remove it. | Off |
+| **Eraser** | Click a stroke or a text to remove it. | Off |
+| **Text** | Click in the camera frame and type to place a text. | Off |
 | **Brush** | Stroke width, in pixels of the saved picture. | 4 |
 | **Colour** | Stroke colour: a preset swatch or your own colour. | Red |
 | **Frame Hold** | A drawing stays visible on every later frame until the next drawing. | Off |

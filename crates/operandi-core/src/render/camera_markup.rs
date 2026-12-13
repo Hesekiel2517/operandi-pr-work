@@ -22,9 +22,16 @@ pub struct Stroke {
     /// Width in pixels of the markup's resolution.
     pub size: f64,
     /// Points in the camera frame: x 0..1 left to right, y 0..1 top to
-    /// bottom.
+    /// bottom. A text has one: where its first line starts (top left).
     pub points: Vec<[f64; 2]>,
+    /// A text instead of a line: written from its one point, `size`
+    /// pixels to the em, lines split at `\n`. Saved only when set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
 }
+
+/// The longest Markup text, in characters.
+pub const MAX_TEXT: usize = 2000;
 
 /// A camera's Markup.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -108,6 +115,14 @@ fn check_stroke(s: &Stroke) -> Result<(), String> {
     }
     if !s.points.iter().flatten().all(|&v| finite(v)) {
         return Err("Stroke points must be numbers".into());
+    }
+    if let Some(t) = &s.text {
+        if t.trim().is_empty() || t.chars().count() > MAX_TEXT {
+            return Err(format!("A text has 1 to {MAX_TEXT} characters"));
+        }
+        if s.points.len() != 1 {
+            return Err("A text has one point, where it starts".into());
+        }
     }
     if !(finite(s.size) && s.size > 0.0 && s.size <= 1024.0) {
         return Err("Stroke size is above 0 and at most 1024 pixels".into());
@@ -214,7 +229,15 @@ impl Markup {
     pub fn stroke_at(&self, frame: i32, at: [f64; 2], radius: f64) -> Option<usize> {
         let aspect = f64::from(self.resolution[1]) / f64::from(self.resolution[0]);
         let strokes = self.frames.get(&frame)?;
+        let size = self.resolution;
         strokes.iter().rposition(|s| {
+            if s.text.is_some() {
+                return text_box(s, size).is_some_and(|[lo, hi]| {
+                    (lo[0] - radius..=hi[0] + radius).contains(&at[0])
+                        && (lo[1] - radius * aspect.recip()..=hi[1] + radius * aspect.recip())
+                            .contains(&at[1])
+                });
+            }
             let reach = radius + s.size / f64::from(self.resolution[0]) / 2.0;
             let scaled = |p: [f64; 2]| [p[0], p[1] * aspect];
             let a = scaled(at);
@@ -322,13 +345,118 @@ fn draw_stroke(rgba: &mut [u8], w: u32, h: u32, s: &Stroke) {
     }
 }
 
+/// A text's glyph contours in pixels of a `w` x `h` picture (y down).
+fn text_pixels(s: &Stroke, w: u32, h: u32) -> Vec<Vec<[f64; 2]>> {
+    let (Some(text), Some(start)) = (&s.text, s.points.first()) else {
+        return Vec::new();
+    };
+    let origin = [start[0] * f64::from(w), start[1] * f64::from(h)];
+    crate::text::text_contours(text, s.size)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|c| {
+            c.into_iter()
+                .map(|p| [origin[0] + p.x, origin[1] - p.y])
+                .collect()
+        })
+        .collect()
+}
+
+/// The box a text covers in the camera frame (0..1), for the Eraser.
+pub fn text_box(s: &Stroke, resolution: [u32; 2]) -> Option<[[f64; 2]; 2]> {
+    let [w, h] = resolution;
+    let contours = text_pixels(s, w, h);
+    let mut points = contours.iter().flatten();
+    let first = *points.next()?;
+    let (mut lo, mut hi) = (first, first);
+    for p in points {
+        lo = [lo[0].min(p[0]), lo[1].min(p[1])];
+        hi = [hi[0].max(p[0]), hi[1].max(p[1])];
+    }
+    let to = |p: [f64; 2]| [p[0] / f64::from(w), p[1] / f64::from(h)];
+    Some([to(lo), to(hi)])
+}
+
+/// Sub-samples per pixel side when filling text (16 per pixel).
+const TEXT_SAMPLES: u32 = 4;
+
+/// Fills a text's glyphs over `rgba`, even-odd, anti-aliased by
+/// sub-sampling.
+fn draw_text(rgba: &mut [u8], w: u32, h: u32, s: &Stroke) {
+    let contours = text_pixels(s, w, h);
+    let edges: Vec<([f64; 2], [f64; 2])> = contours
+        .iter()
+        .flat_map(|c| (0..c.len()).map(move |i| (c[i], c[(i + 1) % c.len()])))
+        .filter(|(a, b)| a[1] != b[1])
+        .collect();
+    let Some(y_lo) = edges.iter().map(|(a, b)| a[1].min(b[1])).reduce(f64::min) else {
+        return;
+    };
+    let y_hi = edges
+        .iter()
+        .map(|(a, b)| a[1].max(b[1]))
+        .fold(f64::MIN, f64::max);
+    let y0 = y_lo.floor().max(0.0) as u32;
+    let y1 = (y_hi.ceil().max(0.0) as u32).min(h);
+    let color = s.color.map(srgb_byte);
+    let n = TEXT_SAMPLES;
+    let mut cover = vec![0u32; w as usize];
+    for y in y0..y1 {
+        cover.iter_mut().for_each(|c| *c = 0);
+        for sy in 0..n {
+            let fy = f64::from(y) + (f64::from(sy) + 0.5) / f64::from(n);
+            let mut xs: Vec<f64> = edges
+                .iter()
+                .filter(|(a, b)| (a[1] <= fy) != (b[1] <= fy))
+                .map(|(a, b)| a[0] + (fy - a[1]) / (b[1] - a[1]) * (b[0] - a[0]))
+                .collect();
+            xs.sort_by(f64::total_cmp);
+            for span in xs.as_chunks::<2>().0 {
+                let from = span[0].floor().max(0.0) as u32;
+                let to = (span[1].ceil().max(0.0) as u32).min(w);
+                for x in from..to {
+                    for sx in 0..n {
+                        let fx = f64::from(x) + (f64::from(sx) + 0.5) / f64::from(n);
+                        if fx >= span[0] && fx < span[1] {
+                            cover[x as usize] += 1;
+                        }
+                    }
+                }
+            }
+        }
+        for x in 0..w {
+            let c = cover[x as usize];
+            if c > 0 {
+                blend(rgba, w, x, y, color, f64::from(c) / f64::from(n * n));
+            }
+        }
+    }
+}
+
+/// `color` over pixel (`x`, `y`) at `cover` (0..1), straight alpha.
+fn blend(rgba: &mut [u8], w: u32, x: u32, y: u32, color: [u8; 3], cover: f64) {
+    let at = ((y * w + x) * 4) as usize;
+    let px = &mut rgba[at..at + 4];
+    let (a_src, a_dst) = (cover.min(1.0), f64::from(px[3]) / 255.0);
+    let a_out = a_src + a_dst * (1.0 - a_src);
+    for c in 0..3 {
+        let mixed = f64::from(color[c]) * a_src + f64::from(px[c]) * a_dst * (1.0 - a_src);
+        px[c] = (mixed / a_out.max(1e-9)).round() as u8;
+    }
+    px[3] = (a_out * 255.0).round() as u8;
+}
+
 /// The strokes as an RGBA picture (straight alpha, sRGB, rows from the
 /// top), `size` pixels.
 pub fn rasterize(strokes: &[Stroke], size: [u32; 2]) -> Vec<u8> {
     let [w, h] = size;
     let mut rgba = vec![0u8; (w as usize) * (h as usize) * 4];
     for s in strokes {
-        draw_stroke(&mut rgba, w, h, s);
+        if s.text.is_some() {
+            draw_text(&mut rgba, w, h, s);
+        } else {
+            draw_stroke(&mut rgba, w, h, s);
+        }
     }
     rgba
 }
@@ -384,6 +512,7 @@ mod tests {
             color: [1.0, 0.0, 0.0],
             size: 4.0,
             points: vec![[0.1, y], [0.9, y]],
+            text: None,
         }
     }
 
@@ -437,5 +566,47 @@ mod tests {
         .unwrap();
         assert_eq!(again.frames.len(), 1);
         assert_eq!(again.resolution, [10, 10]);
+    }
+
+    #[test]
+    fn text_is_lettered_into_the_picture_and_checked() {
+        let text = |t: &str| Stroke {
+            color: [0.0, 1.0, 0.0],
+            size: 32.0,
+            points: vec![[0.1, 0.1]],
+            text: Some(t.into()),
+        };
+        let size = [200, 100];
+        let rgba = rasterize(&[text("Hi")], size);
+        let lit: Vec<(u32, u32)> = (0..size[1])
+            .flat_map(|y| (0..size[0]).map(move |x| (x, y)))
+            .filter(|&(x, y)| rgba[((y * size[0] + x) * 4 + 3) as usize] > 128)
+            .collect();
+        assert!(lit.len() > 50, "letters cover pixels: {}", lit.len());
+        // Hanging from the start point (20, 10), within one em.
+        assert!(
+            lit.iter()
+                .all(|&(x, y)| (18..80).contains(&x) && (8..45).contains(&y)),
+            "{lit:?}"
+        );
+        let [lo, hi] = text_box(&text("Hi"), size).unwrap();
+        assert!(
+            lo[0] >= 0.09 && hi[0] < 0.4 && lo[1] >= 0.08 && hi[1] < 0.45,
+            "{lo:?} {hi:?}"
+        );
+        let mut two = text("Hi");
+        two.points.push([0.5, 0.5]);
+        for bad in [text("  "), two] {
+            assert!(
+                apply(
+                    Some(&markup()),
+                    MarkupEdit::Stroke {
+                        frame: 1,
+                        stroke: bad
+                    }
+                )
+                .is_err()
+            );
+        }
     }
 }

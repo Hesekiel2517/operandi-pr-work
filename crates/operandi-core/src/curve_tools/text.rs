@@ -553,6 +553,32 @@ pub(crate) fn for_each_glyph(
     Ok(())
 }
 
+/// The glyph outlines of `text` in the default font, `size` units to the
+/// em, as closed 2D contours (y up, the first line's capitals hanging
+/// from y = 0, x from 0). Fill them even-odd: holes are their own
+/// contours. For flat lettering drawn in pictures (Camera Markup).
+pub fn text_contours(text: &str, size: f64) -> Result<Vec<Vec<DVec2>>> {
+    let p = TextParameters {
+        text: text.to_owned(),
+        size,
+        location: TextLocation::Top,
+        ..TextParameters::default()
+    };
+    let mut contours = Vec::new();
+    for_each_glyph(&p, |face, g, offset, scale| {
+        let mut outline = Outline {
+            offset,
+            scale,
+            ..Default::default()
+        };
+        if face.outline_glyph(g, &mut outline).is_some() {
+            outline_close(&mut outline);
+            contours.extend(outline.contours);
+        }
+    })?;
+    Ok(contours)
+}
+
 /// Every polygon of the text as 2D points in metres on its own frame.
 fn layout(p: &TextParameters) -> Result<Vec<Vec<DVec2>>> {
     let mut polys = Vec::new();
