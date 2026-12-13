@@ -131,7 +131,12 @@ it; the script waits for it and fetches the AppImage. To build Linux on a
 machine of your own instead, add `OPERANDI_LINUX_SSH=<user>@<linux
 machine>`: it builds in its checkout at `~/Development/Operandi`, or
 `OPERANDI_LINUX_SSH_REPO`, inside the older-Linux container, so it needs
-podman there.)
+podman there. Or add `OPERANDI_LINUX_WSL=<user>@<windows machine>` to
+build in the Debian WSL on a Windows machine, the same way; see
+"Linux in WSL" in `docs/RELEASE_BUILDS.md`. Both keep their builds
+between runs, so they are much faster than GitHub's machine, which starts
+from nothing each time. If the machine can't be reached, Linux builds on
+GitHub's machine instead.)
 
 It builds GitHub's `main` (give a branch name at the end to build a pushed
 branch instead): the Mac app here, the Windows zip on its machine and the Linux
