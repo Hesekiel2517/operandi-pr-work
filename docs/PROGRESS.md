@@ -5563,3 +5563,5 @@ Provisional material, lighting and overlay choices are recorded under
   rest using its existing focus, aperture and iris. It defaults off and
   shares the progressive AA history and memory budget. The preview’s 32-frame
   budget and camera prerequisite are provisional (§8).
+
+- Auto Rig Base Root Motion adds an animatable export joint, supports Base Cycle Mode and keys the joint in Skeleton Bake. Imported ACS3 rigs with the standard root-motion bind name enable the option (ACSF-3B-Q01).

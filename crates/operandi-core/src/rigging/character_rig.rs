@@ -302,7 +302,10 @@ impl CharacterRig {
     }
     /// The skeleton's root joint (the hips).
     pub fn root_joint(&self) -> Option<u64> {
-        self.joints.first().map(|p| p.item)
+        self.joints
+            .iter()
+            .find(|p| p.role != super::acs3_root_motion::ROLE)
+            .map(|p| p.item)
     }
     /// Whether the rig is made from an ACS3 rig preset (Biped, Retarget
     /// Biped ...; acs3_templates.rs).
@@ -1293,13 +1296,14 @@ pub fn build_skeleton(scene: &mut Scene, root: u64) -> Result<(usize, usize, usi
             })?;
         Ok(world_pos(scene, id))
     };
-    let plan = if rig.is_acs3() {
+    let mut plan = if rig.is_acs3() {
         let template: Vec<String> = rig.template().into_iter().map(|g| g.0).collect();
         let guided = |role: &str| template.iter().any(|r| r == role);
         acs3_modules::joints(&rig.module_instances(), &rig.options, &at, &guided)?
     } else {
         biped_joints(&rig.options, &at)?
     };
+    super::acs3_root_motion::plan(scene, &rig, &mut plan)?;
     // Joints no longer planned, and whether a skin uses them.
     let stale: Vec<u64> = rig
         .joints
@@ -1399,6 +1403,7 @@ pub fn build_skeleton(scene: &mut Scene, root: u64) -> Result<(usize, usize, usi
     if c.is_acs3() {
         crate::rigging::acs3_car::align(scene, root)?;
         crate::acs3_controllers::build(scene, root)?;
+        super::acs3_root_motion::build(scene, root, rig.joint(super::acs3_root_motion::ROLE))?;
     }
     Ok((made, moved, removed))
 }

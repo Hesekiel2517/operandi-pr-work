@@ -36,6 +36,7 @@ pub mod acs3_retarget_root;
 pub mod acs3_retarget_skeleton;
 pub mod acs3_retarget_skeleton_commands;
 pub mod acs3_samples;
+pub mod acs3_root_motion;
 pub mod acs3_skeleton_bake;
 pub mod acs3_space_commands;
 pub mod acs3_spaces;

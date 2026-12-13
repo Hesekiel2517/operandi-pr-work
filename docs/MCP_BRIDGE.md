@@ -1800,6 +1800,9 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.acs.carFrontAxle`** — Add or remove the Car's front axle. A built skeleton updates in the same undo step. Removing joints in use by a skin is refused.
   - `rig` (integer): The Car rig's root (default the selected Car, else the newest Car).
   - `enabled` (boolean or string, required): True, false, or toggle.
+- **`operandi.acs.rootMotion`** — Add or remove the Base root-motion controller and bind joint in one undo step. Rebuilds a built rig.
+  - `rig` (integer): Rig root item id (default: selected or newest rig).
+  - `on` (boolean, required): True adds root motion, false removes it.
 - **`operandi.key.offset`** — Move the selected keys by frames in time and by value, one undo step (GE-40/45).
   - `frames` (number): Frames to move by (default 0).
   - `value` (number): Value to add (default 0).

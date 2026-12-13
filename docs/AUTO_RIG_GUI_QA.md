@@ -251,3 +251,9 @@ stack of boxes (body, two arms, two legs, head) is fine.
 
 - In **Setup → Rig → Auto Rig → Car**, choose **New Car Rig**, fit the right wheel guides, add a rear axle and choose **Build Skeleton**. Check that the left wheels mirror the right guides.
 - Select a curved route, choose **Set Path From Mesh** and switch to **Animate Context**. Select **Body_Panel (Ctrl)** and scrub **Offset**. Check that the body follows the route, the wheels roll, and the front axle steers. Undo the path replacement and confirm that the starter route returns.
+
+### Root Motion
+
+- Build a Biped and run `operandi.acs.rootMotion on:true`. In Animate, key **Base_RootMotion (Ctrl)** at two different positions and scrub between them.
+- Turn on **Cycle Mode** in the Base panel. Scrub again and watch the character counter the controller's motion. Bake with the Unreal Biped preset and check the keys on `root`.
+- Turn Root Motion off and undo. Check that the controller, joint and keys return.
