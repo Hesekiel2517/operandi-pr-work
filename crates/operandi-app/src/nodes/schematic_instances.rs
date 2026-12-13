@@ -100,9 +100,10 @@ pub(crate) struct Instances<P> {
     /// Extra windows open now (`Host::Window(n)`, n ≥ 1), in opening order.
     pub windows: Vec<u32>,
     next_window: u32,
-    /// The host an entry point last chose, for its reveal after the frame's
-    /// panels drew.
-    pub reveal: Option<Host>,
+    /// The hosts entry points chose since the last frame, for their reveal
+    /// after the frame's panels drew (a script may run several entry
+    /// points between two frames).
+    pub reveal: Vec<Host>,
     /// A panel is drawing: the current panel may not change until it is
     /// done (its editor holds the checked-out state).
     pub drawing: bool,
@@ -121,7 +122,7 @@ impl<P> Default for Instances<P> {
             clock: 0,
             windows: Vec::new(),
             next_window: 1,
-            reveal: None,
+            reveal: Vec::new(),
             drawing: false,
             copy_from: BTreeMap::new(),
         }
@@ -364,7 +365,11 @@ impl crate::Operandi {
         self.schematic_checkout(id);
         let i = self.schematics.current_mut();
         i.domain = Domain::Material;
-        self.schematics.reveal = i.host;
+        if let Some(host) = i.host
+            && !self.schematics.reveal.contains(&host)
+        {
+            self.schematics.reveal.push(host);
+        }
     }
 
     /// The current panel follows the selection (Follow selection on).

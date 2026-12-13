@@ -527,7 +527,9 @@ impl Operandi {
         let id = self.schematic_instance_for(Host::NodeView);
         self.schematic_checkout(id);
         self.schematics.current_mut().domain = Domain::Material;
-        self.schematics.reveal = Some(Host::NodeView);
+        if !self.schematics.reveal.contains(&Host::NodeView) {
+            self.schematics.reveal.push(Host::NodeView);
+        }
         self.show_group_level(group);
         self.graph_window.reveal = true;
     }
@@ -540,19 +542,30 @@ impl Operandi {
             == Some(Host::NodeView)
     }
 
-    /// Brings the panel a material entry point chose to the front
-    /// (`node_view_frame`).
+    /// Brings the panels material entry points chose to the front
+    /// (`node_view_frame`); the Node View tab when none was chosen.
     pub(crate) fn schematic_reveal_chosen(&mut self) -> Result<()> {
+        let mut hosts = std::mem::take(&mut self.schematics.reveal);
+        if hosts.is_empty() {
+            hosts.push(Host::NodeView);
+        }
+        for host in hosts {
+            self.schematic_reveal_host(host)?;
+        }
+        Ok(())
+    }
+
+    fn schematic_reveal_host(&mut self, host: Host) -> Result<()> {
         use crate::panel_registry::PanelKind;
-        match self.schematics.reveal.take() {
-            Some(Host::Panel) => self.reveal_registry_panel(PanelKind::Schematic),
-            Some(Host::Window(0)) => {
+        match host {
+            Host::Panel => self.reveal_registry_panel(PanelKind::Schematic),
+            Host::Window(0) => {
                 self.schematic.open = true;
                 Ok(())
             }
             // An extra window is open while its panel exists.
-            Some(Host::Window(_)) => Ok(()),
-            Some(Host::NodeView) | None => self.reveal_registry_panel(PanelKind::NodeView),
+            Host::Window(_) => Ok(()),
+            Host::NodeView => self.reveal_registry_panel(PanelKind::NodeView),
         }
     }
 }

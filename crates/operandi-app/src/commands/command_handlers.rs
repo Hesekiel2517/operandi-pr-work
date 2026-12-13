@@ -856,11 +856,32 @@ fn build() -> Commands {
     form_editor(&mut r);
     menu_commands(&mut r);
     menu_answers(&mut r);
+    schematic_panels(&mut r);
     texture_tools(&mut r);
     answers(&mut r);
     kit_downloads_and_libraries(&mut r);
     crate::painting::register(&mut r);
     r
+}
+
+/// The unified Schematic's panels (`nodes/schematic_editor.rs`, One
+/// Schematic step 5A).
+fn schematic_panels(r: &mut Commands) {
+    on_words(r, &["operandi.graph.followSelection"], |a, c| {
+        a.schematic_follow_command(c.rest)
+    });
+    on(r, &["operandi.graph.levelUp"], |a, _| {
+        a.schematic_level_up()
+    });
+    on(r, &["operandi.graph.newWindow"], |a, _| {
+        a.schematic_new_window()
+    });
+    on_words(r, &["operandi.graph.openLevel"], |a, c| {
+        a.schematic_open_level_command(c.rest)
+    });
+    on(r, &["operandi.graph.panels"], |a, _| {
+        a.status = a.schematic_panels_text()
+    });
 }
 
 /// Keys from scripts (`operandi.key.*`, key_commands.rs, IM-38).
@@ -2497,22 +2518,6 @@ fn tables(r: &mut Commands) {
     // Window ▸ Node View and its key (node_view_open.rs).
     on(r, &["Node View", "operandi.window.nodeView"], |a, _| {
         a.toggle_node_view()
-    });
-    // The unified Schematic's panels (nodes/schematic_editor.rs, step 5A).
-    on_words(r, &["operandi.graph.followSelection"], |a, c| {
-        a.schematic_follow_command(c.rest)
-    });
-    on(r, &["operandi.graph.levelUp"], |a, _| {
-        a.schematic_level_up()
-    });
-    on(r, &["operandi.graph.newWindow"], |a, _| {
-        a.schematic_new_window()
-    });
-    on_words(r, &["operandi.graph.openLevel"], |a, c| {
-        a.schematic_open_level_command(c.rest)
-    });
-    on(r, &["operandi.graph.panels"], |a, _| {
-        a.status = a.schematic_panels_text()
     });
     on(r, &["UI Build Mode"], |a, _| {
         a.set_build_mode(!a.dots.build_mode)

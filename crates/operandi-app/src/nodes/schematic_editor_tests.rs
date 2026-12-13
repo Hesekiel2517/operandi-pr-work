@@ -241,3 +241,28 @@ fn every_schematic_panel_command_is_ui_class() {
         assert_eq!(entry.class(), Some(CommandClass::Ui), "{name}");
     }
 }
+
+#[test]
+fn entry_points_run_between_two_frames_all_show_their_panels() {
+    // Found by the live MCP check: a script ran Node View, turned Follow
+    // selection off and ran Show Graph before a frame drew; only the last
+    // entry point's panel was revealed and the Node View tab never opened.
+    use crate::layouts_tests::{data_root, frames, launch};
+    use crate::panel_registry::PanelKind;
+    let root = data_root();
+    let ctx = eframe::egui::Context::default();
+    let mut a = launch(&root, &ctx);
+    frames(&mut a, &ctx, 2);
+    a.execute(&format!(
+        "operandi.nodeMaterial.import filename:{GRAPH_FIXTURE}"
+    ));
+    let layer = *a.shading.selected.last().expect("the imported layer");
+    a.execute("operandi.window.nodeView");
+    a.execute("operandi.graph.followSelection on:false");
+    a.execute(&format!("operandi.nodeMaterial.showGraph layer:{layer}"));
+    frames(&mut a, &ctx, 3);
+    let panels = a.schematic_panels_text();
+    assert!(a.registry_panel_open(PanelKind::NodeView), "{panels}");
+    assert!(panels.contains("#1 Node View tab: "), "{panels}");
+    assert!(panels.contains(" window 1: "), "{panels}");
+}
