@@ -103,7 +103,9 @@ claude mcp add operandi-live -- /path/to/target/debug/operandi-mcp --attach
   the person). `app_command` and `pointer_stroke` act as the person does,
   so an active tool doesn't refuse them; a dialog or a drag still does.
   `scene_new` / `scene_load` are refused while the
-  document has unsaved changes, and go through the app's own New/Open paths
+  document has unsaved changes (`scene_new` with `discard: true` throws
+  them away instead, and says so in `discarded_unsaved_changes` and the
+  status bar; never without it), and go through the app's own New/Open paths
   so app-wide settings, the saved copy and the title stay right.
   `scene_load` opens `.opscene` only. Reads (`scene_info`, `mesh_get`) and
   `scene_save` always run. `scene_save` is Save As (the document takes
@@ -125,7 +127,7 @@ claude mcp add operandi-live -- /path/to/target/debug/operandi-mcp --attach
 |---|---|---|
 | `scene_info` | items (id, name, parent, visible, transform, counts), selection, live tool, symmetry, undo/redo labels, `document` {path, name, modified} | reads `Editor` (app: its document) |
 | `mesh_get` | vertices, polygons (vertex loop, material, part), edges, the smoothing rule; item or world space. Faces no longer carry `smooth` (it never changed shading); shading comes from `smoothing`, set with `command_run smoothing.set` | reads `Scene` |
-| `scene_new` | fresh scene with one empty mesh, no history | `Editor::default` + `NewMesh` |
+| `scene_new` | fresh scene with one empty mesh, no history; `discard: true` to throw away unsaved changes in the running app (headless it always replaces the scene); answers `discarded_unsaved_changes` | `Editor::default` + `NewMesh` |
 | `scene_load` / `scene_save` | `.opscene` files (`scene_save {path, copy?}`) | `persistence::load`, `Editor::save_committed` (app: File > Save As) |
 | `scene_revert` | app only: reopen the document's file, dropping unsaved changes | app's open path |
 | `scene_import` | add an OBJ, STL, glTF/GLB, GEO, PLY, FBX, Alembic, 3MF or USD file's meshes to the open scene (`{"path": "/x/vase.obj"}`): same reader and File I/O preferences as File > Import, but the scene is kept (File > Import replaces it); the meshes come in as separate items with no hierarchy and their transforms baked into the points, except USD (.usd/.usda/.usdc/.usdz), whose Xform hierarchy arrives as parented items with local transforms (the import dialog's defaults; docs/BEHAVIOR-USD-IMPORT.md); the file's material groups join when the scene has none for their tags, the new items become the selection; one undo step "Import <file>"; answers `imported` [{id, name, parent}] and the reader's `notes`. Never opens a dialog: a missing, unreadable or unsupported file (`.lxo`, `.opscene`) is an error and nothing changes. Scripts reach the same step as `operandi.scene.import` (Python `operandi.import_file`) | `Editor::import_into` (`interchange/import_into.rs`) → `LoadPreset` (Assembly) |

@@ -361,7 +361,7 @@ impl Operandi {
         if entry.name != Scene::STANDARDIZE_AUTO_RIG {
             return None;
         }
-        if let Some(refusal) = self.mcp_refusal(tool) {
+        if let Some(refusal) = self.mcp_refusal(tool, args) {
             return Some(McpAnswer::Now(Some(protocol::refusal(&message, &refusal))));
         }
         let record = self.bridge_record(tool, args);
@@ -393,14 +393,14 @@ impl Operandi {
         };
         if let Some(tool) = protocol::called_tool(&message) {
             let editing = !protocol::NON_EDITING_TOOLS.contains(&tool);
-            if editing && let Some(refusal) = self.mcp_refusal(tool) {
-                return Now(Some(protocol::refusal(&message, &refusal)));
-            }
             let args = message
                 .get("params")
                 .and_then(|p| p.get("arguments"))
                 .cloned()
                 .unwrap_or(serde_json::Value::Null);
+            if editing && let Some(refusal) = self.mcp_refusal(tool, &args) {
+                return Now(Some(protocol::refusal(&message, &refusal)));
+            }
             if let Some(answer) = self.mcp_app_tool(tool, &message, &args) {
                 return answer;
             }
@@ -418,14 +418,24 @@ impl Operandi {
         let message = message.clone();
         Some(match tool {
             "scene_new" => {
+                let discarded = self.dirty_exactly();
                 self.initialize_new_document();
                 if args.get("empty_mesh").and_then(serde_json::Value::as_bool) == Some(false) {
                     self.editor.scene = Scene::default();
                     self.saved = self.editor.scene.clone();
                     self.name.clear();
                 }
-                self.status = "New scene (MCP)".into();
-                Now(Some(self.mcp_scene_reply(&message)))
+                self.status = if discarded {
+                    "New scene (MCP); the unsaved changes were thrown away (discard)".into()
+                } else {
+                    "New scene (MCP)".into()
+                };
+                let mut reply = self.mcp_scene_reply(&message);
+                reply["result"]["structuredContent"]["discarded_unsaved_changes"] =
+                    json!(discarded);
+                let text = reply["result"]["structuredContent"].to_string();
+                reply["result"]["content"][0]["text"] = json!(text);
+                Now(Some(reply))
             }
             "scene_load" => Now(Some(self.mcp_scene_load(&message, args))),
             "scene_save" if args.get("copy").and_then(Value::as_bool) != Some(true) => {
@@ -601,8 +611,7 @@ impl Operandi {
             (_, response) => response,
         };
         let response = Now(response);
-        if protocol::called_tool(message)
-            .is_some_and(|t| !protocol::NON_EDITING_TOOLS.contains(&t))
+        if protocol::called_tool(message).is_some_and(|t| !protocol::NON_EDITING_TOOLS.contains(&t))
         {
             // Numeric field drafts describe the scene before the call.
             self.clear_fields();
@@ -615,7 +624,8 @@ impl Operandi {
 
     /// Why an editing call can't run now, if it can't. The person at the
     /// keyboard wins: an open dialog or a tool they are using is theirs.
-    pub(crate) fn mcp_refusal(&self, tool: &str) -> Option<String> {
+    /// `args` are the call's arguments (`scene_new`'s `discard`).
+    pub(crate) fn mcp_refusal(&self, tool: &str, args: &Value) -> Option<String> {
         if let Some(dialog) = self.open_dialog() {
             return Some(format!(
                 "Operandi has a dialog open ({dialog}); close it in the app first"
@@ -639,9 +649,13 @@ impl Operandi {
         {
             return Some("A tool is active in Operandi; drop or cancel it in the app first".into());
         }
-        if matches!(tool, "scene_new" | "scene_load") && self.dirty_exactly() {
+        // scene_new with discard:true throws unsaved changes away; only
+        // when asked, never by itself.
+        let discard =
+            tool == "scene_new" && args.get("discard").and_then(Value::as_bool) == Some(true);
+        if matches!(tool, "scene_new" | "scene_load") && !discard && self.dirty_exactly() {
             return Some(
-                "Operandi has unsaved changes; scene_save or scene_revert first (or save or revert in the app)"
+                "Operandi has unsaved changes; scene_save or scene_revert first (or save or revert in the app), or scene_new with discard:true to throw them away"
                     .into(),
             );
         }
@@ -1406,7 +1420,17 @@ mod tests {
         // New would throw away unsaved work.
         let refused = call(&mut a, "scene_new", json!({})).unwrap_err();
         assert!(refused.contains("unsaved"), "{refused}");
+        assert!(refused.contains("discard:true"), "says how: {refused}");
         assert_eq!(a.editor.scene.active().unwrap().mesh.faces.len(), 6);
+        // discard:false is the same as leaving it out.
+        assert!(call(&mut a, "scene_new", json!({"discard": false})).is_err());
+        // Only an explicit discard throws the work away, and says so.
+        let fresh = call(&mut a, "scene_new", json!({"discard": true})).unwrap();
+        assert_eq!(fresh["discarded_unsaved_changes"], true, "{fresh}");
+        assert!(a.status.contains("thrown away"), "{}", a.status);
+        assert!(!a.dirty_exactly());
+        let again = call(&mut a, "scene_new", json!({"discard": true})).unwrap();
+        assert_eq!(again["discarded_unsaved_changes"], false, "{again}");
     }
 
     #[test]
