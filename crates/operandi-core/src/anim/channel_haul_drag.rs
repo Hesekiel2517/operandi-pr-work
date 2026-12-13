@@ -121,9 +121,13 @@ impl Editor {
         if targets.is_empty() {
             return false;
         }
+        let mut tracker = Tracker::new(at, &pair_for(&targets));
+        // OH-01/OH-10: choose the gesture's direction even for one assigned axis,
+        // so drift across that axis during an unassigned drag can't change a value.
+        tracker.axis = None;
         let drag = ChannelDrag {
             button,
-            tracker: Tracker::new(at, &pair_for(&targets)),
+            tracker,
             start: self.scene.clone(),
             targets,
             last: 0.,
