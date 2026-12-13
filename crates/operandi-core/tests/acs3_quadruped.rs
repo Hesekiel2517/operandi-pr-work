@@ -253,6 +253,7 @@ fn missing_required_guide_refuses_build_and_reset_restores_it() {
     let mut e = Editor::default();
     run(&mut e, "operandi.acs.rigAdd preset:rex");
     let heel = rig(&e).guide("leg.R.heel").unwrap();
+    e.scene.select_item(Some(heel));
     run(&mut e, &format!("item.delete item:{heel}"));
     let before = e.scene.clone();
     let error = command_line::run_line(&mut e, "operandi.acs.build")
