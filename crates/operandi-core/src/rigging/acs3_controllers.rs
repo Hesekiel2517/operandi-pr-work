@@ -56,6 +56,8 @@ pub enum Shape {
     /// A pyramid pointing along the local Z (ACS3's EyesController),
     /// `size.x` the half base, `size.z` the height.
     Pyramid,
+    /// A diamond in the local XY plane.
+    Rhombus,
 }
 
 /// How one controller is drawn: shape, size and offset in the
@@ -146,6 +148,19 @@ pub fn plan(rig: &CharacterRig) -> Vec<ControllerPlan> {
 /// The look of the controller with `role` (None if the template has no
 /// such controller).
 pub fn look(rig: &CharacterRig, role: &str) -> Option<Look> {
+    if let Some(look) = crate::rigging::acs3_car::panel_look(rig, role) {
+        return Some(look);
+    }
+    if super::acs3_muscle_joint::is_control(role)
+        && let Some(look) = super::acs3_muscle_joint::control_look(rig, role)
+    {
+        return Some(look);
+    }
+    if let Some(look) =
+        super::acs3_quad_leg::look(role).or_else(|| super::acs3_preset_quadruped::chain_look(role))
+    {
+        return Some(look);
+    }
     if crate::acs3_ik::is_ik_role(role) {
         return crate::acs3_ik::look(role);
     }
@@ -280,21 +295,29 @@ pub fn build(scene: &mut Scene, root: u64) -> Result<()> {
     }
     // The IK, stretch and panel controllers are their own modules' to
     // keep (they run after this).
-    made.extend(
-        rig.controllers
-            .iter()
-            .filter(|p| built_elsewhere(&p.role))
-            .cloned(),
-    );
+    let retained = rig
+        .controllers
+        .iter()
+        .filter(|p| built_elsewhere(&p.role) && !plan.iter().any(|new| new.role == p.role));
+    made.extend(retained.cloned());
     let c = scene.character_rig_mut(root).expect("checked");
     c.controllers = made;
     c.controllers_group = Some(group);
+    if crate::rigging::acs3_car::is_car(c) {
+        crate::rigging::acs3_spaces::build(scene, root, &before)?;
+        return crate::rigging::acs3_car::build(scene, root);
+    }
     crate::rigging::acs3_base::build(scene, root)?;
     crate::acs3_spline_spine::build(scene, root)?;
     crate::acs3_ik::build(scene, root)?;
     crate::rigging::acs3_stretch::build(scene, root)?;
     crate::rigging::acs3_panels::build(scene, root)?;
     crate::rigging::acs3_aim::build(scene, root)?;
+    super::acs3_preset_rex::arm_panel_defaults(scene, &rig)?;
+    super::acs3_quad_leg::build(scene, &rig)?;
+    super::acs3_preset_quadruped::build_chains(scene, &rig)?;
+    super::acs3_eyelids::build(scene, root)?;
+    super::acs3_muscle_joint::build(scene, root)?;
     crate::rigging::acs3_spaces::build(scene, root, &before)?;
     crate::rigging::acs3_retarget_skeleton::build(scene, root)
 }
@@ -302,12 +325,15 @@ pub fn build(scene: &mut Scene, root: u64) -> Result<()> {
 /// Controllers another module makes and keeps (IK, stretch, panels,
 /// aim targets, the Base): they drive no joint of their own role.
 pub fn built_elsewhere(role: &str) -> bool {
-    crate::acs3_ik::is_ik_role(role)
+    super::acs3_preset_quadruped::chain_special(role)
+        || super::acs3_quad_leg::special(role)
+        || crate::acs3_ik::is_ik_role(role)
         || crate::rigging::acs3_stretch::is_role(role)
         || crate::rigging::acs3_panels::is_role(role)
         || crate::rigging::acs3_aim::is_role(role)
         || crate::rigging::acs3_base::is_role(role)
         || crate::rigging::acs3_retarget_skeleton::is_role(role)
+        || super::acs3_muscle_joint::is_control(role)
 }
 
 /// Gives item `id` world matrix `world` (rotation and place; unit scale).
@@ -426,6 +452,13 @@ pub fn lines(world: DMat4, look: Look, size: f64) -> Vec<[DVec3; 2]> {
             let (x, y) = (DVec3::X * (s.x / 2.), DVec3::Y * (s.y / 2.));
             let c = [x + y, -x + y, -x - y, x - y];
             (0..4).map(|i| [p(c[i]), p(c[(i + 1) % 4])]).collect()
+        }
+        Shape::Rhombus => {
+            let (x, y) = (DVec3::X * s.x, DVec3::Y * s.y);
+            let corners = [x, y, -x, -y];
+            (0..4)
+                .map(|i| [p(corners[i]), p(corners[(i + 1) % 4])])
+                .collect()
         }
         Shape::Pyramid => {
             let (x, y, tip) = (DVec3::X * s.x, DVec3::Y * s.x, DVec3::Z * s.z);

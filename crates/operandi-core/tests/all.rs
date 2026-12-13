@@ -61,6 +61,10 @@ mod acs3_bind;
 mod acs3_biped;
 #[path = "acs3_biped_snapshot.rs"]
 mod acs3_biped_snapshot;
+#[path = "acs3_biped_variants.rs"]
+mod acs3_biped_variants;
+#[path = "acs3_car.rs"]
+mod acs3_car;
 #[path = "acs3_controllers.rs"]
 mod acs3_controllers;
 #[path = "acs3_ik.rs"]
@@ -73,6 +77,8 @@ mod acs3_leftovers;
 mod acs3_module_commands;
 #[path = "acs3_modules.rs"]
 mod acs3_modules;
+#[path = "acs3_quadruped.rs"]
+mod acs3_quadruped;
 #[path = "acs3_retarget.rs"]
 mod acs3_retarget;
 #[path = "acs3_retarget_biped.rs"]
@@ -539,6 +545,8 @@ mod loop_slice_surface_probe;
 mod loop_symmetry;
 #[path = "lxo.rs"]
 mod lxo;
+#[path = "lxo_acs3_import.rs"]
+mod lxo_acs3_import;
 #[path = "lxo_acs3_rig_read.rs"]
 mod lxo_acs3_rig_read;
 #[cfg(operandi_specs)]

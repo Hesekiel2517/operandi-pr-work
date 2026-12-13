@@ -238,3 +238,16 @@ stack of boxes (body, two arms, two legs, head) is fine.
     don't slide while the source's foot is planted. Undo, then
     Shift+click Bake (turns only): the feet now float, sink or slide
     where the proportions differ.
+33. **Quadruped and Rex (R2).** Add each preset from the command bar and
+    build it. In Animate, move Heel up and forward. Check that the back
+    knee points forward, the front knee points back, and the hock follows
+    the foot. Turn IKOrientation around local Z and check that the foot
+    stays put. Turn IK Foot Auto Aim off and repeat the Heel move. In
+    Guide, flip a tail, rebuild, then turn Bend and check the tip follows.
+
+- **Biped variants.** Add Game or Unreal through the New Biped Rig flyout, build, and move the head target with Targeting at 1. Add Advanced, build, and move a muscle Tail past Maximum Stretch. On a Biped, toggle Eyelids, build, and blink with Eyes Open. Undo the toggle and check that the original rig returns.
+
+## Car preset
+
+- In **Setup → Rig → Auto Rig → Car**, choose **New Car Rig**, fit the right wheel guides, add a rear axle and choose **Build Skeleton**. Check that the left wheels mirror the right guides.
+- Select a curved route, choose **Set Path From Mesh** and switch to **Animate Context**. Select **Body_Panel (Ctrl)** and scrub **Offset**. Check that the body follows the route, the wheels roll, and the front axle steers. Undo the path replacement and confirm that the starter route returns.
