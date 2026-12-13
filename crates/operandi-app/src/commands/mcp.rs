@@ -601,8 +601,7 @@ impl Operandi {
             (_, response) => response,
         };
         let response = Now(response);
-        if protocol::called_tool(message)
-            .is_some_and(|t| !protocol::NON_EDITING_TOOLS.contains(&t))
+        if protocol::called_tool(message).is_some_and(|t| !protocol::NON_EDITING_TOOLS.contains(&t))
         {
             // Numeric field drafts describe the scene before the call.
             self.clear_fields();
