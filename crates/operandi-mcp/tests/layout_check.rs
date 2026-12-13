@@ -179,7 +179,8 @@ fn bad_requests_say_what_is_wrong() {
     cube(&mut b, [1.0, 1.0, 1.0], [0.0, 0.5, 0.0]);
     let err = |b: &mut Bridge, args: Value| b.call("layout_check", &args).unwrap_err();
     assert!(err(&mut b, json!({"part": "Sofa", "layout": layout()})).contains("Table"));
-    assert!(err(&mut b, json!({"part": "Table"})).contains("layout_file"));
+    // Neither layout nor layout_file: the scene has no tagged blocking.
+    assert!(err(&mut b, json!({"part": "Table"})).contains("layout.part"));
     let mut broken = layout();
     broken["parts"]["Table"]["proxies"][0]["shape"] = json!("sphere");
     assert!(err(&mut b, json!({"part": "Table", "layout": broken})).contains("box"));
