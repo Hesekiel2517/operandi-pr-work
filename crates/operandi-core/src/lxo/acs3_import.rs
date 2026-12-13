@@ -305,7 +305,8 @@ pub fn map(rig: &AcsRig, bind: &BTreeSet<String>) -> Result<Mapped, String> {
         }
         finger_segments(rig, m, ours, &mut notes);
     }
-    let (modules, dropped) = keep_modules(&list, &kept, &mut notes);
+    let (mut modules, dropped) = keep_modules(&list, &kept, &mut notes);
+    crate::rigging::acs3_root_motion::import_option(&mut modules, bind);
     let dropped_guides = roles
         .values()
         .filter(|r| dropped.iter().any(|d| module_of(r) == *d))

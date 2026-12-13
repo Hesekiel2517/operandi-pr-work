@@ -11728,3 +11728,7 @@ Spec ac-axis-fields-2026-12-12 (AAX-01..18).
 
 - **ACS3-2D-01 (provisional).** With an eyelid's closed point out of the fitted lid's pitch plane, set Eye Open to 0. Operandi projects the closed point into that plane. The reference's out-of-plane response is open.
 - **ACS3-2D-02 (provisional).** With a muscle's endpoints coincident, or with reversed stretch limits, pose the rig. Operandi keeps the head's forward direction on coincidence, gives Maximum Stretch precedence, and retains a positive span for scale evaluation.
+
+### ACSF-3B-Q01 Base root motion on imported rigs
+
+The original Base property detects the `rootMotion` piece. Import currently detects its bind locator by the preset's standard `Base_RootMotion` name. A source rig with a renamed bind locator needs a piece-identity check. The rebuilt controller uses the source piece's pyramid shape at an Operandi reference-size ratio.

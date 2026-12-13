@@ -1183,4 +1183,16 @@ pub(super) const COMMANDS: &[Entry] = &[
         .undo()
         .operandi()
         .example("operandi.acs.carFrontAxle enabled:false"),
+    script("operandi.acs.rootMotion", Items, "Set the Base module's Root Motion option.")
+        .on_editor(
+            "Add or remove the Base root-motion controller and bind joint in one undo step. Rebuilds a built rig.",
+            &[
+                jopt("rig", "integer", "Rig root item id (default: selected or newest rig)."),
+                jreq("on", "boolean", "True adds root motion, false removes it."),
+            ],
+            crate::rigging::acs3_root_motion::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.acs.rootMotion on:true"),
 ];
