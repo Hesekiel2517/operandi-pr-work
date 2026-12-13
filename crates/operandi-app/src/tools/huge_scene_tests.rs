@@ -296,6 +296,43 @@ fn give_back_freed_memory() -> usize {
     0
 }
 
+/// How many of the open meshes from before packing are still alive (and
+/// their polygons), then again after each of the view's caches is
+/// emptied in turn: the cache whose emptying frees them holds them.
+fn open_copies_held(
+    run: &Run,
+    a: &mut Operandi,
+    open: &[(
+        operandi_core::shared::WeakShared<operandi_core::Mesh>,
+        usize,
+    )],
+) {
+    let alive = |label: &str| {
+        let (n, polygons) = open
+            .iter()
+            .filter(|(w, _)| w.is_alive())
+            .fold((0, 0), |(n, p), (_, c)| (n + 1, p + c));
+        println!(
+            "OPEN_HELD {} {label} {n} meshes {polygons} polygons",
+            run.scene
+        );
+    };
+    alive("now");
+    a.editor.shed_open_copies();
+    alive("after_shed");
+    drop(std::mem::take(&mut a.subdivision_cache));
+    alive("without_subdivision_cache");
+    drop(std::mem::take(&mut a.surface_cache));
+    alive("without_surface_cache");
+    drop(std::mem::take(&mut a.snap_service));
+    alive("without_snap_service");
+    drop(std::mem::take(&mut a.resident_cache));
+    alive("without_resident_cache");
+    a.editor.history.undo.clear();
+    a.editor.history.redo.clear();
+    alive("without_undo");
+}
+
 /// The longest the idle packer is given to pack the scene.
 const IDLE_PACK_MOST_SECS: f64 = 600.;
 /// How many reading functions `idle_pack` prints.
@@ -312,6 +349,15 @@ fn idle_pack(run: &mut Run, a: &mut Operandi) {
     // thread only).
     operandi_core::mesh_slot::record_open_sites(true);
     let opens = operandi_core::mesh_slot::read_opens();
+    // The open meshes before packing, to count which outlive it.
+    let open: Vec<_> = a
+        .editor
+        .scene
+        .items
+        .iter()
+        .filter(|i| !i.mesh.has_packed())
+        .map(|i| (i.mesh.shared().downgrade(), i.mesh.polygon_count()))
+        .collect();
     run.measure(a, "idle_pack", |run, a| {
         let t = Instant::now();
         let mut frames = Vec::new();
@@ -376,6 +422,7 @@ fn idle_pack(run: &mut Run, a: &mut Operandi) {
         .filter(|i| i.mesh.is_packed())
         .count();
     println!("PACKED {} after orbit {packed}", run.scene);
+    open_copies_held(run, a, &open);
     run.readout(a, "orbit_packed");
 }
 
