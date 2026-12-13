@@ -680,10 +680,21 @@ fn built_in_item_edits(
                 edit: crate::environment::EnvironmentEdit::SunLight(sun),
             }
         }
-        "item.visibility" => Command::Visibility(match opt_u64(a, "item")? {
-            Some(id) => id,
-            None => active(e)?,
-        }),
+        // `visible` sets the eye (without it the eye toggles); a hidden
+        // item hides its children too unless `children` is false, as the
+        // Items list's eye does with Auto Hide Child Items on (GV-01).
+        "item.visibility" => {
+            let id = match opt_u64(a, "item")? {
+                Some(id) => id,
+                None => active(e)?,
+            };
+            let now = e.scene.item(id).ok_or(format!("No item {id}"))?.visible;
+            Command::SetItemsVisible {
+                items: vec![id],
+                visible: opt_bool(a, "visible")?.unwrap_or(!now),
+                hides_children: opt_bool(a, "children")?.unwrap_or(true),
+            }
+        }
         "item.parent" => Command::SetParent {
             item: match opt_u64(a, "item")? {
                 Some(id) => id,

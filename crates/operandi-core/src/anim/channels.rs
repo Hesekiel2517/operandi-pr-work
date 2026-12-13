@@ -379,6 +379,9 @@ pub fn get(scene: &Scene, target: Target, name: &str) -> Result<String> {
     if let Some(answer) = item_tag_get(scene, target, name) {
         return answer;
     }
+    if let Some(answer) = user_channel_get(scene, target, name) {
+        return answer;
+    }
     if let Some(answer) = layer_field_get(scene, target, name) {
         return answer;
     }
@@ -402,6 +405,23 @@ pub fn get(scene: &Scene, target: Target, name: &str) -> Result<String> {
         (Some(i), ChannelValue::Colour(c)) => c[i].to_string(),
         (Some(_), _) => return Err(format!("{base} isn't a colour")),
         _ => text(channel.ty, &value),
+    })
+}
+
+/// An item's user channel (RG-53, `operandi.rig.userChannelAdd`): a
+/// String channel's text, else its value now (`name.X` for one component).
+/// `None` when the item has no user channel `name`.
+fn user_channel_get(scene: &Scene, target: Target, name: &str) -> Option<Result<String>> {
+    let Target::Item(id) = target else {
+        return None;
+    };
+    let channel = scene.animation.rig.user_channel(id, name)?;
+    Some(if channel.ty == crate::rig::UserType::String {
+        Ok(channel.text.clone())
+    } else {
+        crate::animation::read(scene, &crate::animation::ChannelKey::new(id, name))
+            .map(|v| v.to_string())
+            .ok_or_else(|| format!("{name} has no value here"))
     })
 }
 
