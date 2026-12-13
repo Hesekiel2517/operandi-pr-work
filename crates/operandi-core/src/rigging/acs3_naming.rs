@@ -123,12 +123,12 @@ pub(crate) fn refresh(scene: &mut Scene, root: u64) {
     }
     names.standard.retain(|id, _| changes.contains_key(id));
     for (id, (standard, alternate)) in changes {
-        if let Some(item) = scene.item_mut(id) {
-            if item.name != alternate {
-                item.name = alternate;
-            }
-            names.standard.insert(id, standard);
+        if scene.item(id).is_some_and(|item| item.name != alternate)
+            && let Some(item) = scene.item_mut(id)
+        {
+            item.name = alternate;
         }
+        names.standard.insert(id, standard);
     }
     scene
         .character_rig_mut(root)
