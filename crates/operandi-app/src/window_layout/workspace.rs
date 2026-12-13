@@ -176,9 +176,17 @@ impl Operandi {
     pub(crate) fn shading_tab(&self) -> bool {
         self.front_panel(panel_registry::PanelKind::ShaderTree)
     }
-    /// The Mesh Stack tab is in front with an op of the active mesh selected:
-    /// Properties shows that op (MO-10, MO-19).
+    /// The front Shader Tree supplies Properties, except lights use item rows.
+    pub(crate) fn shader_properties_active(&self) -> bool {
+        self.shading_tab() && !self.shading_light_selected()
+    }
+    /// Whether Properties shows the selected Mesh Stack operation (MO-10, MO-19).
     pub(crate) fn mesh_op_tab(&self) -> bool {
+        // UIC-101, #1287: both panels can be in front in different groups.
+        // The tabs must follow the same Shader Tree context as the rows.
+        if self.shader_properties_active() {
+            return false;
+        }
         let Some((item, op)) = self.selected_mesh_op() else {
             // MSS-95: a selection row picked on its own shows its tab.
             return self.picked_row_alone().is_some()
@@ -396,8 +404,8 @@ impl Operandi {
         // Shader Tree's (its locator row opens the Texture Locator tab), so
         // the strip shows and sets that.
         // Tabs after those two (User Channels, Tags; RS-T10) are ordinary.
-        let locator_tabs =
-            self.shading_tab() && tabs.len() >= 2 && tabs[1] == crate::shading_panel::LOCATOR_TAB;
+        let locator_tabs = self.shader_properties_active()
+            && tabs.get(1) == Some(&crate::shading_panel::LOCATOR_TAB);
         let later = tabs
             .iter()
             .skip(2)
@@ -414,6 +422,7 @@ impl Operandi {
         };
         let tab = tabs.get(active).copied().unwrap_or("");
         let content = if tabs.is_empty() {
+            self.properties_tab_rects.clear();
             body
         } else {
             let strip = Rect::from_min_max(
@@ -477,7 +486,7 @@ impl Operandi {
     }
     /// One Properties tab's rows.
     pub(crate) fn properties_tab_rows(&mut self, ui: &mut Ui, tab: &str) {
-        if self.shading_tab() && !self.shading_light_selected() {
+        if self.shader_properties_active() {
             self.shading_properties(ui);
         } else if self.mesh_op_tab() {
             self.mesh_op_properties_panel(ui, tab);
@@ -492,7 +501,7 @@ impl Operandi {
             return vec![crate::mesh_stack_ui::MESH_OP_TAB];
         }
         // #279: a light picked in the Shader Tree shows its own tabs.
-        if self.shading_tab() && !self.shading_light_selected() {
+        if self.shader_properties_active() {
             use crate::environment_ui::{
                 ENVIRONMENT_MATERIAL_TAB, ENVIRONMENT_TAB, EnvironmentRow,
             };

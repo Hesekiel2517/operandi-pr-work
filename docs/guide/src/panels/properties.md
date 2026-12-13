@@ -34,6 +34,11 @@ Other kinds of item (cameras, lights, the render item) show their own
 pages. A shader tree layer's settings show here when you click it in the
 [Shader Tree](shader-tree.md).
 
+When **Shader Tree** is the front tab in its group, **Properties** shows
+its selection even if **Mesh Stack** is open in a separate panel. If
+you haven't selected a layer or tree item, **Properties** prompts you
+to select a layer and leaves the side strip empty.
+
 Every Shader Tree layer (materials, shaders, groups, textures, render
 outputs) and the **Environment** also end with **User Channels** and
 **Tags** tabs.

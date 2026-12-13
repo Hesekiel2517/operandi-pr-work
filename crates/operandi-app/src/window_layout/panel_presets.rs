@@ -58,7 +58,7 @@ impl Operandi {
             return None;
         }
         let first = *self.property_tabs().first()?;
-        let area = if self.shading_tab() && !self.shading_light_selected() {
+        let area = if self.shader_properties_active() {
             "Shading"
         } else {
             "Item"
