@@ -1108,6 +1108,11 @@ impl Operandi {
                     .iter()
                     .any(|k| self.editor.anim.selected_channels.contains(k)),
                 channels: keys.iter().map(ChannelKey::text).collect(),
+                haul: self.row_haul(
+                    keys,
+                    keys.iter()
+                        .any(|k| self.editor.anim.selected_channels.contains(k)),
+                ),
             },
         })
     }

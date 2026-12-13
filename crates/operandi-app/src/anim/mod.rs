@@ -46,6 +46,9 @@ pub(crate) mod physics_cache_bar;
 pub(crate) mod playback_clock;
 pub(crate) mod playblast_alpha;
 pub(crate) mod playblast_output;
+pub(crate) mod properties_haul;
+#[cfg(test)]
+pub(crate) mod properties_haul_tests;
 #[cfg(test)]
 pub(crate) mod time_settings_tests;
 pub(crate) mod timeline;

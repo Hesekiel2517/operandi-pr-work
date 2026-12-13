@@ -80,6 +80,11 @@ You can use either effect on its own or both together. Press **F9** to render.
 - **Animate a value**: click the dot before a field to set a key on it.
   Right-click a row for Add Key, Remove Key, Remove Animation, Reset and
   Bake; on a selected row they act on every selected channel.
+- **Haul a channel**: drag on the small mouse at a number row's left
+  edge with a mouse button, sideways or up and down. That button and
+  direction then change the channel when you drag in a 3D view, and
+  [Channel Haul](../animation/channel-haul.md) turns on. Click the mouse
+  to clear it.
 - **Select channels**: click a row's label to select that value; its
   status light gets an orange bar. **Shift**-click another label to
   select every row in between, **Cmd**-click (**Ctrl** on Windows and
