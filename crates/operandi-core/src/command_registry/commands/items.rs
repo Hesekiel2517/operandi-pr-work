@@ -3,14 +3,21 @@ use super::*;
 
 pub(super) const COMMANDS: &[Entry] = &[
     // ---------------------------------------------------------- items
-    script("item.create", Items, "Adds one item after the selected item.")
+    script("item.create", Items, "Adds one item after the selected item, or under parent.")
         .headless(
-            "Add an item from the Items list's Add menu (camera, a light, a mesh...), alone selected.",
-            &[jreq(
-            "type",
-            "string",
-            "Item type key; see the `types` list in command_help item.create.",
-        )],
+            "Add an item from the Items list's Add menu (camera, a light, a mesh...), alone selected. Without parent it goes after the selected item, as the Add menu places it; scripts that build a scene give parent.",
+            &[
+            jreq(
+                "type",
+                "string",
+                "Item type key; see the `types` list in command_help item.create.",
+            ),
+            jopt(
+                "parent",
+                "string",
+                "An item id: the new item becomes its last child (local transform at the parent's origin). \"root\": at the end of the scene root. Left out: after the selected item, as the Add menu does (the MCP bridge's command_run uses root then).",
+            ),
+        ],
         )
         .args(&[arg("type", ITEM_TYPES, N)])
         .undo()
@@ -241,10 +248,10 @@ pub(super) const COMMANDS: &[Entry] = &[
     action("Add Locator", Items, "Adds a Locator after the selected item (L).")
         .undo()
         .operandi(),
-    script("item.delete", Items, "Deletes the active item; children:delete|root deletes every selected item.")
+    script("item.delete", Items, "Deletes the active item, or the item given; children:delete|root deletes every selected item.")
         .undo()
         .headless(
-            "Delete the active item; with `children`, every selected item.",
+            "Delete the active item; with `item`, that item whatever is selected (the rest of the selection stays); with only `children`, every selected item.",
             &[
             jopt(
                 "children",
@@ -253,8 +260,8 @@ pub(super) const COMMANDS: &[Entry] = &[
             ),
             jopt(
                 "item",
-                "string",
-                "A mesh operation to delete instead, written op:<item>:<op> (Mesh Stack).",
+                "item reference",
+                "The item to delete (an item id), or a mesh operation written op:<item>:<op> (Mesh Stack).",
             ),
         ],
         ),
@@ -294,7 +301,7 @@ pub(super) const COMMANDS: &[Entry] = &[
             jopt(
                 "keep_position",
                 "boolean",
-                "Keep the item where it is in the world; default true.",
+                "true (default, as dragging in the Items list): the item stays where it is in the world, so its local transform changes. false: its local transform is kept, so it moves with its new parent.",
             ),
             jopt(
                 "position",

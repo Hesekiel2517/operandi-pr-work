@@ -480,12 +480,18 @@ fn built_in_scene_items(
         // unselect or hide; `pattern` defaults to "*".
         "item.create" => {
             let kind = req_str(a, "type")?;
-            match crate::item_list::AddItemKind::from_key(kind) {
-                Some(k) => Command::AddItem(k),
-                None if crate::kits::kit_items::kind(kind).is_some() => {
-                    Command::AddKitItem(kind.into())
-                }
-                None => return Err(format!("Unknown item type {kind}")),
+            let known = crate::item_list::AddItemKind::from_key(kind);
+            if known.is_none() && crate::kits::kit_items::kind(kind).is_none() {
+                return Err(format!("Unknown item type {kind}"));
+            }
+            match (known, create_parent(a)?) {
+                // No parent: after the selected item, as Add Item.
+                (Some(k), None) => Command::AddItem(k),
+                (None, None) => Command::AddKitItem(kind.into()),
+                (_, Some(parent)) => Command::AddItemUnder {
+                    kind: kind.into(),
+                    parent,
+                },
             }
         }
         "item.pattern" => {
@@ -524,13 +530,23 @@ fn built_in_scene_items(
         // `children`: "delete" deletes them too, "root" moves them to the
         // root in place (the default, GL-Q6); either deletes every
         // selected item. Without it only the current item goes.
-        "item.delete" => match opt_str(a, "children")? {
-            None => Command::DeleteItem,
-            Some(key) => Command::DeleteItems(
-                crate::item_delete::ChildrenOnDelete::from_key(key)
-                    .ok_or(format!("Unknown children mode {key}; use delete or root"))?,
-            ),
-        },
+        "item.delete" => {
+            let children = opt_str(a, "children")?
+                .map(|key| {
+                    crate::item_delete::ChildrenOnDelete::from_key(key)
+                        .ok_or(format!("Unknown children mode {key}; use delete or root"))
+                })
+                .transpose()?;
+            // An op (op:<item>:<op>) was taken by the Mesh Stack's parser.
+            match (item_id(a, "item")?, children) {
+                (Some(id), children) => Command::DeleteGivenItems {
+                    items: vec![id],
+                    children: children.unwrap_or_default(),
+                },
+                (None, None) => Command::DeleteItem,
+                (None, Some(children)) => Command::DeleteItems(children),
+            }
+        }
         "item.name" if opt_str(a, "item")?.is_some() => Command::MeshOpRename {
             target: crate::meshops::meshop_rename::OpNameTarget::parse(req_str(a, "item")?)?,
             name: req_str(a, "name")?.into(),
@@ -1547,6 +1563,29 @@ pub fn req_num(m: &Map<String, Value>, k: &str) -> Result<f64> {
 pub fn req_u32(m: &Map<String, Value>, k: &str) -> Result<u32> {
     as_u32(m.get(k).ok_or_else(|| format!("{k} is required"))?)
 }
+/// An item id given as a number or as its text (a typed line's
+/// `item:12`); `None` when left out.
+pub fn item_id(m: &Map<String, Value>, k: &str) -> Result<Option<u64>> {
+    match m.get(k) {
+        None | Some(Value::Null) => Ok(None),
+        Some(v) => v
+            .as_u64()
+            .or_else(|| v.as_str().and_then(|t| t.trim().parse().ok()))
+            .map(Some)
+            .ok_or_else(|| format!("{k} must be an item id (scene_info lists them), not {v}")),
+    }
+}
+
+/// `item.create`'s `parent`: `Some(Some(id))` under that item,
+/// `Some(None)` at the root (`parent:root`), `None` when left out.
+fn create_parent(a: &Map<String, Value>) -> Result<Option<Option<u64>>> {
+    match a.get("parent") {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(t)) if t.trim().eq_ignore_ascii_case("root") => Ok(Some(None)),
+        Some(_) => item_id(a, "parent").map(Some),
+    }
+}
+
 pub fn opt_u64(m: &Map<String, Value>, k: &str) -> Result<Option<u64>> {
     m.get(k)
         .filter(|v| !v.is_null())

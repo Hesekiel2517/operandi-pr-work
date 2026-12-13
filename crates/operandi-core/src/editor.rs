@@ -27,6 +27,7 @@ mod preview_polygons;
 mod preview_primitives;
 mod preview_transform;
 mod preview_vertices;
+mod script_items;
 mod tool;
 mod transform_stack_edit;
 

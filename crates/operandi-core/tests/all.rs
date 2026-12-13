@@ -1043,6 +1043,8 @@ mod schematic_channels;
 mod schematic_layout;
 #[path = "schematic_pages.rs"]
 mod schematic_pages;
+#[path = "script_item_targets.rs"]
+mod script_item_targets;
 #[path = "scripts_gate.rs"]
 mod scripts_gate;
 #[path = "sculpt_brush_engine.rs"]

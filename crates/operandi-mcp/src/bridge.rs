@@ -670,7 +670,8 @@ impl Bridge {
                 .standardize_auto_rig(self.document.path.as_deref(), given_args)?;
             return Ok(json!({ "path": path.to_string_lossy() }));
         }
-        self.staged(|e| operandi_core::command_exec::run(e, given, given_args))
+        let given_args = script_defaults(given, given_args);
+        self.staged(|e| operandi_core::command_exec::run(e, given, &given_args))
     }
 
     /// MCP `tools/call`. Returns structured JSON, or an error message that
@@ -1081,8 +1082,8 @@ fn layer_settings_schema() -> Value {
         "map": {"type": ["object", "null"], "description": "Vertex Map: {name, kind: weight or color}."},
         "source": {"type": "string", "description": "Variation source: Mesh Part, Item, Particle, Texture Particle."},
         "image": {"type": ["string", "integer", "null"], "description": "Image Map: PNG/JPEG path, scene image id, or null."},
-        "channels": {"type": "object", "description": "Channel values by name (shader_tree_get layer lists them with units)."}
-    }, "additionalProperties": false})
+        "channels": {"type": "object", "description": "Channel values by name (shader_tree_get layer lists them with units). A channel can also be given at the top level, e.g. \"roughness\": 0.3."}
+    }, "additionalProperties": true})
 }
 
 /// `schema` with a description added.
@@ -1094,6 +1095,19 @@ fn described(schema: &Value, description: &str) -> Value {
 
 /// `tool_run`'s definition for `tools/list` (split out of
 /// `tool_definitions`, no change in behaviour).
+/// `command_run`'s own defaults: a client building a scene can't see what
+/// the user has selected, so `item.create` without `parent` makes the item
+/// at the scene root instead of beside the selection as the Items list's
+/// Add menu does (MCP report, 2026-12-13).
+fn script_defaults(given: &str, args: &Map<String, Value>) -> Map<String, Value> {
+    let mut args = args.clone();
+    let name = operandi_core::command_registry::find(given).map(|entry| entry.name);
+    if name == Some("item.create") && args.get("parent").is_none_or(Value::is_null) {
+        args.insert("parent".into(), Value::from("root"));
+    }
+    args
+}
+
 fn tool_run_definition(tool_ids: &[&str]) -> Value {
     let vec3 = json!({"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3});
     let ids = |v: &[&str]| json!(v);
