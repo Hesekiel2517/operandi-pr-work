@@ -983,4 +983,18 @@ pub(super) const COMMANDS: &[Entry] = &[
         .side_effect()
         .operandi()
         .example("operandi.acs.standardize suffix:_std delGuide:true"),
+    script("operandi.acs.skeletonBake", Items, "Skeleton Bake: makes an independent, animated copy of the rig's bind skeleton.")
+        .on_editor(
+            "Bake the evaluated bind joints into a separate plain joint hierarchy. The Unreal presets apply export names and orientation offsets. Each whole frame in the inclusive range is keyed, in one undo step.",
+            &[
+                jopt("rig", "integer", "The rig's root (default the selected rig, else the newest)."),
+                jopt("preset", "string", "none (default), unrealBiped or unrealRetargetBiped."),
+                jopt("start", "number", "First frame (default the rig's first key, or 0)."),
+                jopt("end", "number", "Last frame (default the rig's last key, or 1)."),
+            ],
+            crate::rigging::acs3_skeleton_bake::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.acs.skeletonBake preset:unrealBiped start:0 end:24"),
 ];
