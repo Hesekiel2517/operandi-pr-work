@@ -401,6 +401,7 @@ impl Operandi {
                 self.shading.selected = vec![layer];
                 self.shading.anchor = Some(layer);
                 self.shading.layer_tab = LayerTab::TextureLocator;
+                self.properties_tab = super::LOCATOR_TAB.into();
             }
             ShaderKey::Environment(id) => {
                 self.click_environment_row(id, how);

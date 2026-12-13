@@ -162,6 +162,9 @@ impl Operandi {
             input::GestureKind::MeshOpHandle(grab) => {
                 self.drag_meshop_handle(grab, g.start, pos, r)
             }
+            input::GestureKind::AxisHandle(square, base) => {
+                self.drag_axis_handle(*square, *base, pos, r)
+            }
             input::GestureKind::FalloffDraw { origin } => self.falloff_draw_drag(*origin, pos, r),
             input::GestureKind::RightFalloff(drag) => {
                 self.right_falloff_drag(*drag, g.start, pos, r)

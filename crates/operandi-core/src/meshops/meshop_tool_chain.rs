@@ -624,6 +624,7 @@ impl Scene {
             name,
             visible: true,
             transform,
+            transform_stack: None,
             mesh: Mesh::default().into(),
             parent,
             source_id: None,

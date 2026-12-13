@@ -1003,7 +1003,7 @@ fn menu_answers(r: &mut Commands) {
                     .and_then(|b| b[0].map(str::to_owned))
             })
             .unwrap_or_default();
-        CommandState::lit(a.palette_open(&hash))
+        CommandState::lit(a.palette_shown(&hash))
     })
     .unwrap_or_else(|e| panic!("{e}"));
 }
@@ -1646,6 +1646,7 @@ fn tool_phrases(r: &mut Commands) {
     on(r, &["add point"], |a, _| {
         a.toggle_edge_click(edge_panel::EdgeClick::AddPoint)
     });
+    crate::anim::channel_haul_ui::register(r);
     on(r, &["spike"], |a, _| a.run(Command::ArmSpike));
     on(r, &["spike reset"], |a, _| a.run(Command::ResetSpike));
     // MN-05.3: with no tool active the key does nothing (the menu entry is

@@ -1624,6 +1624,9 @@ const SHADER_LABEL_FIELDS: &[(&str, &str)] = &[
     ("Use Environment Color", "fog_use_environment"),
     ("Visible to Indirect Rays", "visible_to_indirect"),
     ("Visible to Occlusion Rays", "visible_to_occlusion"),
+    // An Occlusion texture's rays (it used to match the Render Output's
+    // own Occlusion Rays, which nothing rendered and is gone).
+    ("Occlusion Rays", "rays"),
     ("Visible to Reflection Rays", "visible_to_reflection"),
     ("Visible to Refraction Rays", "visible_to_refraction"),
     ("Mode", "link_mode"),

@@ -25,6 +25,7 @@ locators, groups) as a tree, with children under their parents. It is the
 - **Rename**: double-click the name and type. The current scene's row renames
   the same way, and so does its **Rename…** in the right-click menu; both
   work while a tool is on, as does an Instancer's **Freeze Instancer**.
+  After clicking in the list, **Enter** renames the selected item too.
 - **Parent an item**: drag it onto another item; drag it to the top level
   to unparent it. Hold the pointer near the top or bottom of the list
   while dragging and the list scrolls, faster the nearer the edge.

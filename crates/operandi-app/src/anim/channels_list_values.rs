@@ -28,6 +28,41 @@ pub(crate) enum Flat {
     Select,
     /// The typed text, committed.
     Commit(String),
+    /// Jason 2026-12-11 (approved departure from CHL-58): a press and
+    /// drag on a number scrubs it. `dx` is this frame's sideways move in
+    /// points, with Shift (x10) and Option/Ctrl (x0.1) already applied.
+    /// `cancel`: Esc was pressed during the drag.
+    Drag {
+        dx: f64,
+        started: bool,
+        stopped: bool,
+        cancel: bool,
+    },
+}
+
+/// Points dragged per scrub step.
+const WHOLE_POINTS_PER_STEP: f64 = 5.;
+/// Shown-unit change per point dragged for each kind of number.
+const DISTANCE_STEP: f64 = 0.01;
+const ANGLE_STEP: f64 = 0.5;
+const PERCENT_STEP: f64 = 0.5;
+const SCALAR_STEP: f64 = 0.01;
+/// Shift drags ten times coarser, Option/Ctrl ten times finer.
+const COARSE: f64 = 10.;
+const FINE: f64 = 0.1;
+
+/// The stored-unit change per point dragged on `key`'s value, and whether
+/// the value is a whole number (rounded while dragging).
+pub(crate) fn drag_step(scene: &operandi_core::Scene, key: &ChannelKey) -> (f64, bool) {
+    let k = kind(scene, key);
+    let shown = match k.suffix {
+        " m" => return (DISTANCE_STEP, false),
+        _ if k.whole => 1. / WHOLE_POINTS_PER_STEP,
+        "°" => ANGLE_STEP,
+        " %" => PERCENT_STEP,
+        _ => SCALAR_STEP,
+    };
+    (shown / k.scale, k.whole)
 }
 
 /// A number as the panel shows it, in the channel's shown units.
@@ -82,7 +117,7 @@ impl Operandi {
         shown: &str,
         colour: Color32,
         editable: Option<&str>,
-        selected: bool,
+        (selected, draggable): (bool, bool),
     ) -> Flat {
         let rect = ui.max_rect();
         let open = id.with("open");
@@ -97,7 +132,29 @@ impl Operandi {
             crate::typography::standard_font(),
             colour,
         );
-        let hit = ui.interact(rect, id.with("hit"), Sense::click());
+        let sense = if draggable && editable.is_none() {
+            Sense::click_and_drag()
+        } else {
+            Sense::click()
+        };
+        let hit = ui.interact(rect, id.with("hit"), sense);
+        if hit.dragged() || hit.drag_started() || hit.drag_stopped() {
+            ui.ctx().set_cursor_icon(CursorIcon::ResizeHorizontal);
+            let m = ui.input(|i| i.modifiers);
+            let rate = if m.shift {
+                COARSE
+            } else if m.alt || m.ctrl {
+                FINE
+            } else {
+                1.
+            };
+            return Flat::Drag {
+                dx: f64::from(hit.drag_delta().x) * rate,
+                started: hit.drag_started(),
+                stopped: hit.drag_stopped(),
+                cancel: ui.input(|i| i.key_pressed(Key::Escape)),
+            };
+        }
         let hit = match editable {
             Some(why) if selected => hit.on_hover_text(why),
             _ => hit,

@@ -1623,6 +1623,7 @@ impl Scene {
             name,
             visible: true,
             transform: Transform::default(),
+            transform_stack: None,
             mesh: Mesh::default().into(),
             parent: None,
             source_id: None,

@@ -25,7 +25,7 @@
 //!
 //! The right-click menu is in channels_list_menu.rs (CHL-80..95); user
 //! channels in channels_list_user.rs.
-use crate::anim::channels_list_haul::{self, Hauls};
+use crate::anim::channels_list_haul;
 use crate::anim::channels_list_icons::{HeaderIcon, StateMark, icon_button, paint_mark};
 pub(crate) use crate::anim::channels_list_rows::RowFor;
 use crate::anim::channels_list_rows::{self as rows_of, TRANSFORM_GROUPS};
@@ -157,10 +157,10 @@ pub(crate) struct ChannelsList {
     pub(crate) options: ViewOptions,
     /// CHL-11: the items a locked list keeps showing.
     pub(crate) locked: Option<Vec<u64>>,
+    /// A Value-column drag in progress (channel_value_editors.rs).
+    pub(crate) value_drag: Option<crate::anim::channel_value_editors::ValueDrag>,
     /// The open Create / Edit / Change Type dialog (channels_list_user.rs).
     pub(crate) user_dialog: Option<crate::anim::channels_list_user::UserDialog>,
-    /// Haul assignments (CHL-183, session only, provisional).
-    pub(crate) hauls: Hauls,
 }
 
 /// The channel names the panel lists for item `id`, in order: every
@@ -305,6 +305,8 @@ struct Hooks<'a> {
     lights: HashMap<u32, Option<ChannelStatus>>,
     /// Computed rows (matrices) and their placeholder (CHL-161, 222).
     computed: HashMap<u32, &'static str>,
+    /// Added transform-stack entry nodes: item and entry id (#1074).
+    entries: HashMap<u32, (u64, u32)>,
     selected: BTreeSet<u32>,
     columns: Vec<Col>,
     lines: Vec<String>,
@@ -372,7 +374,7 @@ impl Hooks<'_> {
             ui,
             ui.id().with(("channels-haul", key)),
             rect,
-            &self.app.channels_list.hauls,
+            &self.app.editor.scene,
             keys,
             self.selected.contains(&key),
         );
@@ -401,10 +403,14 @@ impl Hooks<'_> {
 
 impl TreeHooks<u32> for Hooks<'_> {
     fn has_row_menu(&self, key: u32) -> bool {
-        self.keys.contains_key(&key)
+        self.keys.contains_key(&key) || self.entries.contains_key(&key)
     }
 
     fn row_menu(&mut self, ui: &mut Ui, key: u32, _rename: &mut dyn FnMut()) {
+        if let Some(&(item, entry)) = self.entries.get(&key) {
+            self.lines.extend(entry_menu(ui, item, entry));
+            return;
+        }
         let Some(keys) = self.keys.get(&key).cloned() else {
             return;
         };
@@ -664,6 +670,7 @@ impl Operandi {
         let mut keys = HashMap::new();
         let mut lights = HashMap::new();
         let mut computed = HashMap::new();
+        let mut entries = HashMap::new();
         for (i, w) in what.iter().enumerate() {
             match w {
                 RowFor::Channel(ks) => {
@@ -672,6 +679,9 @@ impl Operandi {
                 }
                 RowFor::Computed { placeholder, .. } => {
                     computed.insert(i as u32, *placeholder);
+                }
+                RowFor::StackEntry(item, entry) => {
+                    entries.insert(i as u32, (*item, *entry));
                 }
                 _ => {}
             }
@@ -686,6 +696,7 @@ impl Operandi {
             keys,
             lights,
             computed,
+            entries,
             selected,
             columns,
             lines: Vec::new(),
@@ -715,6 +726,7 @@ impl Operandi {
                 let fold = match self.channels_list.rows.get(key as usize) {
                     Some(RowFor::Item(id)) => format!("item:{id}"),
                     Some(RowFor::Transform(id, g)) => format!("{g}:{id}"),
+                    Some(RowFor::StackEntry(id, e)) => format!("xfrm{e}:{id}"),
                     Some(RowFor::TypeGroup(id)) => format!("type:{id}"),
                     _ => return Vec::new(),
                 };
@@ -766,9 +778,9 @@ impl Operandi {
                 self.channels_list.open_create(item);
                 return Vec::new();
             }
-            Some(RowFor::AddTransform(..)) => {
-                self.status = rows_of::ADD_TRANSFORM_LATER.into();
-                return Vec::new();
+            // CHL-147: no dialog; the entry goes on top of the stack.
+            Some(RowFor::AddTransform(item, group)) => {
+                return vec![rows_of::add_transform_line(*item, group)];
             }
             Some(_) => rows_of::channels_under(rows, key as usize),
             None => Vec::new(),
@@ -831,3 +843,30 @@ const TIP_TRANSFORM: &str =
 const TIP_ITEM: &str =
     "Load Item Channels\n\nList each item's own channels: everything that isn't a transform.";
 const TIP_SEARCH: &str = "Search\n\nShow or hide the search row.";
+
+/// An added transform entry's right-click menu (#1074): Reset and Delete,
+/// each one undo step.
+fn entry_menu(ui: &mut Ui, item: u64, entry: u32) -> Vec<String> {
+    let mut out = Vec::new();
+    if ui
+        .button("Reset Transform")
+        .on_hover_text("Puts the entry back to no move, no turn or 100%")
+        .clicked()
+    {
+        out.push(format!(
+            "operandi.transform.resetEntry item:{item} entry:{entry}"
+        ));
+        ui.close();
+    }
+    if ui
+        .button("Delete Transform")
+        .on_hover_text("Removes the entry from the item's transform stack")
+        .clicked()
+    {
+        out.push(format!(
+            "operandi.transform.deleteEntry item:{item} entry:{entry}"
+        ));
+        ui.close();
+    }
+    out
+}

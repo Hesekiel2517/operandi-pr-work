@@ -171,7 +171,7 @@ impl Operandi {
                         } else if selected_i {
                             palette::selection()
                         } else {
-                            palette::wireframe()
+                            palette::vertex()
                         },
                     );
             }

@@ -50,6 +50,8 @@ pub struct ToolSession {
     pub spike: Option<crate::NumericSpike>,
     /// MP-T11 Polygon Reduction session; `None` when the tool is off.
     pub reduction: Option<crate::NumericReduction>,
+    /// The open Channel Haul tool (channel_haul_session.rs); `None` when off.
+    pub channel_haul: Option<crate::channel_haul_session::ChannelHaulSession>,
     pub ellipsoid: Option<crate::NumericEllipsoid>,
     /// Torus, Capsule, Arc or Tube numeric session (NPR), and each one's
     /// last settings.

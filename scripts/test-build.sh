@@ -338,7 +338,7 @@ if [ "$WANT_MAC" = 1 ]; then
     say "== macOS (scripts/bundle-dev.sh with Cycles; log: $OUT/mac.log)"
     if ! (cd "$TREE" &&
         OPERANDI_CYCLES=1 OPERANDI_PHYSICS=1 OPERANDI_DEV_NAME="Operandi Test Build" \
-            OPERANDI_DEFAULT_UPDATE_CHANNEL=test sh scripts/bundle-dev.sh
+            OPERANDI_DEFAULT_UPDATE_CHANNEL=test OPERANDI_REMAP_PATHS=1 sh scripts/bundle-dev.sh
     ) > "$OUT/mac.log" 2>&1; then
         tail -30 "$OUT/mac.log" >&2
         stop "The Mac build failed (above; whole log: $OUT/mac.log). If it's about Cycles or USD, rebuild them in the main checkout (scripts/build-cycles.sh, scripts/build-usd.sh) and run this again."

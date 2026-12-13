@@ -278,6 +278,14 @@ draw on top, and they hide behind Storm's surfaces just as they hide
 behind Operandi's own. Selecting and picking work as always: they use
 Operandi's geometry, not Storm's picture.
 
+- **Selected polygons** show as a see-through tint of the selection
+  colour over Storm's surfaces, with their edges in the selection colour,
+  so Storm's own shading still shows through them.
+- **While something moves** (a drag, playback), Storm's picture can be a
+  moment behind the scene. The selection wire, points and selected
+  polygons then stay with the picture, so they don't slide off the mesh,
+  and catch up with it when it catches up.
+
 - **Tumbling** sends Storm only the camera, so it stays smooth.
   **Editing** sends only what changed: a moved item sends its place, an
   edited mesh sends that mesh, a changed light or Environment sends the

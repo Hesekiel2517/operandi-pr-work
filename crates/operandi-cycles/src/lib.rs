@@ -1549,9 +1549,10 @@ pub fn mix_type(blend: operandi_core::camera_light::LightBlend) -> u32 {
 
 /// LP-DM-01: the scene's dome lights as one even world radiance (linear
 /// RGB): colour × Radiance × (1 − Dissolve), added to the world for every
-/// ray but camera rays.
+/// ray but camera rays. The Render item's Ambient Intensity and Color
+/// (GI tab) add to it: the same even light, unseen by the camera.
 pub fn scene_dome(scene: &Scene) -> [f32; 3] {
-    let mut out = [0.0f64; 3];
+    let mut out = scene.render.gi.ambient_radiance();
     for item in &scene.items {
         let Some(l) = item.light.as_ref() else {
             continue;
@@ -2168,8 +2169,10 @@ impl LightPaths {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Rays {
     /// Diffuse, glossy (Reflection) and transmission (Refraction) depth.
-    /// Transparent bounces follow Refraction Depth.
     pub depths: [u32; 3],
+    /// Volume Depth and Transparency Depth (RS-C11, RS-C12).
+    pub volume_depth: u32,
+    pub transparent_depth: u32,
     /// The total bounce limit.
     pub max_bounces: u32,
     /// Maximum Radiance: Cycles' indirect sample clamp; 0 is off.
@@ -2179,6 +2182,26 @@ pub struct Rays {
     /// Direct Caustics: caustics-only lights (`SceneLight::caustics_only`)
     /// cast caustics through see-through Glass onto the other meshes.
     pub direct_caustics: bool,
+    /// The Antialiasing Filter (RS-S05) as Cycles' filter code (0 Box,
+    /// 1 Gaussian, 2 Blackman-Harris) and its width in pixels.
+    pub pixel_filter: (u32, f32),
+    /// Minimum Samples (RS-C02; 0 = Cycles picks) and the noise Seed
+    /// (RS-C04; `Rays::for_scene` adds the frame for Animate Seed).
+    pub min_samples: u32,
+    pub seed: u32,
+    /// Clamp Direct (RS-C14): Cycles' direct sample clamp; 0 is off.
+    pub clamp_direct: f32,
+    /// Light Tree and Light Threshold (RS-C07, RS-C08).
+    pub light_tree: bool,
+    pub light_threshold: f32,
+    /// Filter Glossy (RS-C15).
+    pub filter_glossy: f32,
+    /// Path Guiding (RS-C18, RS-C19): on, surface, volume; training samples.
+    pub guiding: ([bool; 3], u32),
+    /// Volume Step Rate and Max Volume Steps (RS-C44, RS-C45).
+    pub volume_steps: (f32, u32),
+    /// Tiling (RS-C54): on, and the tile size in pixels.
+    pub tiles: (bool, u32),
 }
 
 impl Default for Rays {
@@ -2191,12 +2214,50 @@ impl Rays {
     /// A scene's Render item rows.
     pub fn from_render(r: &operandi_core::render_settings::RenderSettings) -> Self {
         Self {
-            depths: [r.diffuse_depth, r.reflection_depth, r.refraction_depth],
+            // GI tab: Indirect Illumination off cuts diffuse bounces to 0.
+            depths: [r.diffuse_bounces(), r.reflection_depth, r.refraction_depth],
             max_bounces: r.max_bounces(),
             max_radiance: r.max_radiance as f32,
             caustics: [r.caustics.reflective(), r.caustics.refractive()],
             direct_caustics: r.direct_caustics.enabled,
+            pixel_filter: (pixel_filter_code(r.pixel_filter), r.filter_width as f32),
+            volume_depth: r.cycles.volume_depth,
+            transparent_depth: r.cycles.transparency_depth,
+            min_samples: r.cycles.min_samples,
+            seed: r.cycles.seed,
+            clamp_direct: r.cycles.clamp_direct as f32,
+            light_tree: r.cycles.light_tree,
+            light_threshold: r.cycles.light_threshold as f32,
+            filter_glossy: r.cycles.filter_glossy as f32,
+            guiding: (
+                [
+                    r.cycles.path_guiding,
+                    r.cycles.surface_guiding,
+                    r.cycles.volume_guiding,
+                ],
+                r.cycles.training_samples,
+            ),
+            volume_steps: (r.cycles.volume_step_rate as f32, r.cycles.max_volume_steps),
+            tiles: (r.cycles.use_tiling, r.cycles.tile_size),
         }
+    }
+
+    /// A scene's Render item rows at its current frame: Animate Seed adds
+    /// the frame number to the seed (RS-C04).
+    pub fn for_scene(scene: &Scene) -> Self {
+        let mut rays = Self::from_render(&scene.render);
+        rays.seed = scene.render.cycles.seed_at(scene.time.current_frame());
+        rays
+    }
+}
+
+/// Cycles' filter code (OC_FILTER_*) for an Antialiasing Filter.
+pub fn pixel_filter_code(f: operandi_core::render_settings::PixelFilter) -> u32 {
+    use operandi_core::render_settings::PixelFilter as F;
+    match f {
+        F::Box => 0,
+        F::Gaussian => 1,
+        F::BlackmanHarris => 2,
     }
 }
 
@@ -2520,7 +2581,12 @@ pub fn final_settings(
     // RI-Q05: the Final Color output's Denoising row.
     settings.denoise = scene.render_denoise();
     settings.adaptive_threshold = r.adaptive_threshold as f32;
-    settings.rays = Rays::from_render(r);
+    settings.rays = Rays::for_scene(scene);
+    // RS-C03: the final render's Time Limit (the Preview has its own).
+    settings.time_limit = r.cycles.time_limit_seconds() as f32;
+    // RS-C27 Transparent Background; RS-C56 the final Texture Size Limit.
+    settings.transparent = r.cycles.transparent_background;
+    settings.texture_size_limit = r.cycles.texture_limit;
     settings
 }
 
@@ -3889,7 +3955,12 @@ mod abi {
     /// v32: Instancer object random IDs.
     /// v33: render-device notification before allocating.
     /// v34: per-session viewport texture size limit.
-    pub const OC_ABI_VERSION: u32 = 34;
+    /// v35: OcSettings.pixel_filter / filter_width (RS-S05).
+    /// v36: OcSettings Cycles-only rows (volume depth, min samples, seed,
+    /// direct clamp, light tree / threshold, filter glossy, path guiding).
+    /// v37: OcSettings volume steps and tiling (RS-C44, C45, C54).
+    /// v38: OcSettings.single_gpu (several graphics cards share a render).
+    pub const OC_ABI_VERSION: u32 = 38;
 
     /// One shared struct: its name, its size here and its size in the library.
     pub struct StructSize {
@@ -4276,6 +4347,24 @@ mod ffi {
         on_cryptomatte_manifest: Option<unsafe extern "C" fn(*mut c_void, u32, *const c_char)>,
         world_lightgroup: *const c_char,
         lamps_only: u32,
+        pixel_filter: u32,
+        filter_width: f32,
+        max_volume_bounces: i32,
+        min_samples: u32,
+        seed: u32,
+        sample_clamp_direct: f32,
+        light_tree: u32,
+        light_threshold: f32,
+        filter_glossy: f32,
+        path_guiding: u32,
+        surface_guiding: u32,
+        volume_guiding: u32,
+        guiding_training_samples: u32,
+        volume_step_rate: f32,
+        volume_max_steps: u32,
+        use_tiling: u32,
+        tile_size: u32,
+        single_gpu: u32,
     }
 
     /// Collects Cycles' Cryptomatte manifests (`manifest_user` is a
@@ -5154,7 +5243,7 @@ mod ffi {
             pass_count: pass_codes.len() as u32,
             ao_distance: s.ao_distance,
             max_bounces: s.rays.max_bounces as i32,
-            max_transparent_bounces: s.rays.depths[2] as i32,
+            max_transparent_bounces: s.rays.transparent_depth as i32,
             sample_clamp_indirect: s.rays.max_radiance,
             caustics_reflective: s.rays.caustics[0] as u32,
             caustics_refractive: s.rays.caustics[1] as u32,
@@ -5180,6 +5269,24 @@ mod ffi {
                 .as_ref()
                 .map_or(std::ptr::null(), |c| c.as_ptr()),
             lamps_only: s.lamps_only as u32,
+            pixel_filter: s.rays.pixel_filter.0,
+            filter_width: s.rays.pixel_filter.1,
+            max_volume_bounces: s.rays.volume_depth as i32,
+            min_samples: s.rays.min_samples,
+            seed: s.rays.seed,
+            sample_clamp_direct: s.rays.clamp_direct,
+            light_tree: s.rays.light_tree as u32,
+            light_threshold: s.rays.light_threshold,
+            filter_glossy: s.rays.filter_glossy,
+            path_guiding: s.rays.guiding.0[0] as u32,
+            surface_guiding: s.rays.guiding.0[1] as u32,
+            volume_guiding: s.rays.guiding.0[2] as u32,
+            guiding_training_samples: s.rays.guiding.1,
+            volume_step_rate: s.rays.volume_steps.0,
+            volume_max_steps: s.rays.volume_steps.1,
+            use_tiling: s.rays.tiles.0 as u32,
+            tile_size: s.rays.tiles.1,
+            single_gpu: !crate::render_device::combine_cards() as u32,
         }
     }
 
@@ -5768,6 +5875,85 @@ mod tests {
         assert_eq!(scene_dome(&scene), [0.0; 3]);
         let s = Settings::studio(8, 8, view()).with_scene_lights(&scene);
         assert_eq!(s.dome, [0.0; 3]);
+    }
+
+    /// GI tab: Ambient Intensity × Color adds to the even world light
+    /// (with dome lights, or alone), and Indirect Illumination off cuts
+    /// only the diffuse bounces.
+    #[test]
+    fn ambient_light_and_indirect_switch_reach_cycles() {
+        let (mut scene, _) = one_light(LightKind::Dome, Default::default());
+        scene.render.gi.ambient_intensity = 0.5;
+        scene.render.gi.ambient_color = [1.0, 0.0, 0.5];
+        assert_eq!(scene_dome(&scene), [3.5, 3.0, 3.25]);
+        let mut lone = Scene::default();
+        lone.render.gi = scene.render.gi.clone();
+        let s = final_settings(&lone, 8, 8, view(), &[]);
+        assert_eq!(s.dome, [0.5, 0.0, 0.25]);
+        let mut r = operandi_core::render_settings::RenderSettings::new_scene();
+        r.gi.indirect = false;
+        let rays = Rays::from_render(&r);
+        assert_eq!(rays.depths, [0, 4, 8]);
+        assert_eq!(rays.max_bounces, 8);
+    }
+
+    /// RS-S05: every scene, old ones included, renders with Gaussian
+    /// 1.5 px unless its Antialiasing Filter says otherwise.
+    #[test]
+    fn the_antialiasing_filter_reaches_cycles() {
+        use operandi_core::render_settings::{PixelFilter, RenderSettings};
+        let old = RenderSettings::default();
+        assert_eq!(Rays::from_render(&old).pixel_filter, (1, 1.5));
+        let boxed = RenderSettings {
+            pixel_filter: PixelFilter::Box,
+            filter_width: 1.0,
+            ..old
+        };
+        assert_eq!(Rays::from_render(&boxed).pixel_filter, (0, 1.0));
+        let bh = RenderSettings {
+            pixel_filter: PixelFilter::BlackmanHarris,
+            ..RenderSettings::new_scene()
+        };
+        assert_eq!(Rays::from_render(&bh).pixel_filter, (2, 1.5));
+    }
+
+    #[test]
+    fn the_cycles_only_rows_reach_cycles() {
+        use operandi_core::render_settings::CyclesExtras;
+        let old = Rays::default();
+        assert_eq!((old.volume_depth, old.transparent_depth), (7, 8));
+        assert!(old.light_tree && !old.guiding.0[0]);
+        assert_eq!((old.filter_glossy, old.guiding.1), (1.0, 128));
+        let mut scene = operandi_core::Scene::default();
+        scene.render.cycles = CyclesExtras {
+            seed: 10,
+            animate_seed: true,
+            volume_depth: 3,
+            transparency_depth: 20,
+            clamp_direct: 2.0,
+            path_guiding: true,
+            ..Default::default()
+        };
+        let rays = Rays::for_scene(&scene);
+        let frame = scene.time.current_frame() as u32;
+        assert_eq!(rays.seed, 10 + frame);
+        assert_eq!((rays.volume_depth, rays.transparent_depth), (3, 20));
+        assert_eq!(rays.clamp_direct, 2.0);
+        assert!(rays.guiding.0[0]);
+        assert_eq!(old.tiles, (true, 2048));
+        assert_eq!(old.volume_steps, (1.0, 1024));
+        scene.render.cycles.transparent_background = true;
+        scene.render.cycles.texture_limit = 512;
+        let view = View::perspective(
+            glam::DVec3::Z * 5.,
+            glam::DVec3::X,
+            glam::DVec3::Y,
+            -glam::DVec3::Z,
+            0.5,
+        );
+        let s = final_settings(&scene, 16, 16, view, &[]);
+        assert!(s.transparent);
+        assert_eq!(s.texture_size_limit, 512);
     }
 
     /// LM-01 / LM-04 scale a lamp; LP-22 names its light group.
@@ -6919,6 +7105,13 @@ mod tests {
         settings.denoise = false;
         settings.world[0].intensity = 0.0;
         settings.lights = Some(Vec::new());
+        // These tests compare pixels with core's value at each pixel
+        // centre, so render with the sharpest filter (Box, 1 px) rather
+        // than the scenes' Gaussian 1.5 px, which spreads edges (RS-S05).
+        settings.rays.pixel_filter = (
+            pixel_filter_code(operandi_core::render_settings::PixelFilter::Box),
+            1.0,
+        );
         render(&scene_meshes(scene).unwrap(), &settings).unwrap()
     }
 

@@ -34,6 +34,8 @@ pub enum GestureKind {
     Navigate(NavigationKind),
     Handle(usize, operandi_core::Parameters, operandi_core::Tool),
     PolyHaul(Box<crate::poly_haul_drag::HaulDrag>),
+    /// AAX-10/11: a drag on Automatic's axis handle; the frame at the press.
+    AxisHandle(crate::viewport::action_axis_handle::AxisSquare, glam::DMat3),
     /// The shared drag layer (drag controls): a drag away from the handles
     /// changing one of the live tool's values (haul_view.rs).
     Haul(Box<crate::haul_view::HaulDrag>),
@@ -378,6 +380,9 @@ pub const ACTIONS: &[(&str, &str)] = &[
     ("Text", ""),
     ("Bridge", ""),
     ("Spike", ""),
+    // CHL-213: C over a 3D view turns Channel Haul on and off; the key is
+    // an extra key scoped to the views (keymap.rs), the row itself has none.
+    (crate::anim::channel_haul_ui::ACTION, ""),
     // Sculpt tab brushes: no default keys (SQ-08, SCT-05).
     ("Sculpt Smooth", ""),
     ("Sculpt Push", ""),
@@ -802,6 +807,8 @@ pub const ACTIONS: &[(&str, &str)] = &[
     ("Key Rotation", "Shift+E"),
     ("Key Scale", ""),
     ("Key Transforms", ""),
+    // #1204: F7 toggles the Graph Editor, in every mode.
+    ("Graph Editor", "F7"),
 ];
 /// Defaults that differ off macOS (#430): Alt+Tab is the system's app
 /// switcher on Windows and most Linux desktops, so it never reaches
@@ -1371,6 +1378,8 @@ pub fn available(action: &str, mode: operandi_core::Mode, live: bool) -> bool {
         | "Select Item Channels"
         | "Select Animated Items" => mode == operandi_core::Mode::Item && !live,
         // TK-65 / UIC-201: the animation keys are Items-mode keys.
+        // #1204: the Graph Editor key works in every mode.
+        "Graph Editor" => crate::anim_switch::enabled(),
         a if crate::anim_keys::is_animation_action(a) => crate::anim_keys::available(a, mode, live),
         "Drop Selection" => !live,
         _ => true,

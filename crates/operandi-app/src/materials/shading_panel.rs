@@ -159,7 +159,11 @@ pub(crate) fn shading_spec() -> TreeSpec {
             Column::value("Effect", EFFECT, "What the layer drives"),
         ],
         own_search: false,
-        last_fills: false,
+        // #1121: Name's divider drags left too (UIC-41), with Effect taking
+        // what Name gives up; until then Name takes the spare width
+        // (UIC-135). Without this, B couldn't move left of where the
+        // panel's width put it.
+        last_fills: true,
     }
 }
 
@@ -292,6 +296,30 @@ impl ShadingPanel {
     pub(crate) fn environments_closed_contains(&self, id: u64) -> bool {
         self.environments_closed.contains(&id)
     }
+    /// Open every folder and group above the layers `ids`, so the rows show
+    /// (#1230: a material picked in the viewport was hidden in a collapsed
+    /// parent).
+    pub(crate) fn reveal_layers(
+        &mut self,
+        tree: &operandi_core::shader_tree::ShaderTree,
+        ids: &[NodeId],
+    ) {
+        for &id in ids {
+            let mut at = tree.get(id).and_then(|n| n.parent);
+            while let Some(parent) = at {
+                self.collapsed.remove(&parent);
+                at = tree.get(parent).and_then(|n| n.parent);
+            }
+        }
+    }
+    #[cfg(test)]
+    pub(crate) fn collapsed_for_test(&mut self, id: NodeId) {
+        self.collapsed.insert(id);
+    }
+    #[cfg(test)]
+    pub(crate) fn is_collapsed(&self, id: NodeId) -> bool {
+        self.collapsed.contains(&id)
+    }
     /// Show environment `id`'s rows (section open, row expanded).
     pub(crate) fn environments_open(&mut self, id: u64) {
         self.open_sections.insert("Environments");
@@ -315,6 +343,8 @@ impl Operandi {
                 _ => None,
             })
             .collect();
+        let focused = self.scene_list_focused(ui, crate::panel_registry::PanelKind::ShaderTree);
+        self.shading.tree.enter_renames(ui, &rows, focused);
         let mut state = std::mem::take(&mut self.shading.tree);
         let mut editors = std::mem::take(&mut self.text_editors);
         let events = tree_list::show(
@@ -369,9 +399,14 @@ mod events;
 
 #[path = "shading_panel/menus.rs"]
 mod menus;
+#[cfg(test)]
+pub(crate) use menus::effect_cell_text;
 
 #[path = "shading_panel/layer_rows.rs"]
 mod layer_rows;
+
+#[path = "shading_panel/output_rows.rs"]
+mod output_rows;
 
 #[path = "shading_panel/properties.rs"]
 mod properties;

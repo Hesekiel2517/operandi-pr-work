@@ -13,6 +13,7 @@ mod render_device;
 mod render_stills;
 mod screen_reflections;
 mod ssao;
+mod storm_marks;
 pub(crate) mod view_colour;
 
 use self::advanced_shadows::ShadowMap;
@@ -88,6 +89,10 @@ pub struct Look {
     pub(crate) ssao_receiver: bool,
     pub(crate) curvature_receiver: bool,
     pub(crate) wire_pixel_size: f32,
+    /// Under Storm's picture (#1229): the group draws no fill of its own
+    /// except its highlighted polygons, see-through over the picture
+    /// (gpu/storm_marks.rs).
+    pub(crate) marks_only: bool,
 }
 /// Fade Wireframe on Small Polygons: an edge drawn shorter than
 /// `WIRE_FADE_GONE` points has no wire, one longer than `WIRE_FADE_FULL`
@@ -199,6 +204,7 @@ impl Look {
             ssao_receiver: false,
             curvature_receiver: false,
             wire_pixel_size: 0.,
+            marks_only: false,
         }
     }
     /// Whether see-through materials show through in this look (viewport
@@ -570,6 +576,13 @@ pub fn wgpu_configuration() -> egui_wgpu::WgpuConfiguration {
             want.max_storage_buffers_per_shader_stage = want
                 .max_storage_buffers_per_shader_stage
                 .max(have.max_storage_buffers_per_shader_stage);
+            // The fill shader passes 43 values between its stages
+            // (gpu_requirements.rs). On OpenGL egui asks for WebGL2's 31,
+            // well under what desktop drivers allow, and the fill pipeline
+            // was refused (2026-12-12 crash report).
+            want.max_inter_stage_shader_components = want
+                .max_inter_stage_shader_components
+                .max(have.max_inter_stage_shader_components);
             descriptor
         });
         create.native_adapter_selector = Some(std::sync::Arc::new(crate::gpu_backend::select));
@@ -3214,6 +3227,7 @@ impl ViewportGpu {
         }
         self.draw_colour_and_grid(&mut pass, under, grid_after);
         let Some(world) = world else { return };
+        self.draw_storm_marks(&mut pass, world, view);
         self.bind_world_fills(&mut pass, view);
         // UIC-170: Cycles supplies surface colour, including transparency.
         if cycles_colour {
@@ -5075,6 +5089,7 @@ fn world_shader(materials: &str) -> String {
                 + &crate::gpu_scene::tint_wgsl()
                 + crate::graphics::fill_slim::SLIM_NORMAL_WGSL
                 + &screen_reflections::world_shader()
+                + &storm_marks::wgsl()
                 + &view_colour::world_shader()),
         )
         .replace(
@@ -5115,7 +5130,7 @@ const GLASS_RIM_GREY: f32 = 0.85;
 const GLASS_SHINE: f32 = 60.;
 const GLASS_SPEC: f32 = 0.5;
 const GLASS_SOLID: f32 = 0.75;
-const WORLD_SHADER: &str = r#"
+pub(crate) const WORLD_SHADER: &str = r#"
 struct Camera { eye: vec4<f32>, right: vec4<f32>, up: vec4<f32>, forward: vec4<f32>, params: vec4<f32>, view: vec4<f32> };
 @group(0) @binding(0) var<uniform> cam: Camera;
 //{display_shading}
@@ -6075,7 +6090,10 @@ fn world_pipelines(
         crate::item_outline_gpu::mask_pipelines(device, &layout, samples, &shader, entry, &[buffer])
     };
     let instanced = instanced_pipelines(&parts, &edge_attributes);
+    let storm_marks = [("vs_fill", FULL_FILL), ("vs_fill_slim", SLIM_FILL)]
+        .map(|corners| storm_marks::pipeline(&parts, corners));
     WorldPipelines {
+        storm_marks,
         instanced,
         fill,
         overlay,
@@ -6729,6 +6747,9 @@ struct WorldPipelines {
     glass: [wgpu::RenderPipeline; GLASS_PASSES],
     outline_mask: [wgpu::RenderPipeline; 2],
     slim: SlimPipelines,
+    /// Highlighted polygons over Storm's picture, full and slim fills
+    /// (gpu/storm_marks.rs).
+    storm_marks: [wgpu::RenderPipeline; 2],
     /// Instancer copies drawn by instancing (instance_draw.rs).
     instanced: InstancedPipelines,
     layout: wgpu::PipelineLayout,

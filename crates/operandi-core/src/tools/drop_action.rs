@@ -234,6 +234,8 @@ impl Scene {
             }
         }
         let index = self.item_index(id).ok_or_else(|| format!("No item {id}"))?;
+        // Added stack entries stay as they are: the channels make the rest.
+        local = self.items[index].primaries_for_placement(local)?;
         let old = self.items[index].transform.clone();
         let tolerance = 1e-9
             * local

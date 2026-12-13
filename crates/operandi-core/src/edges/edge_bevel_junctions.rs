@@ -2501,8 +2501,16 @@ fn strip_ends(facts: &Strips, build: &mut Build) -> Result<()> {
                     in_cap: false,
                 };
                 let turn = turn_partner(&corners[&v], other, |s| is_sel(v, s)).map(p);
+                // EBV (research 2026-12-11, V4 Square/Sharp): a Square or
+                // Sharp strip's single end keeps the old point as its middle
+                // row even where its side points slid down slanted edges, so
+                // the strip lies in its two polygons' planes and the extra
+                // edges end on the point.
+                let keeps_point = square && facts.strips_at(v) == 1;
                 let shape = RowShape {
-                    in_cap: !chamfer && turn.is_none() && end_in_cap(facts, v, (f1, f2), (a, b)),
+                    in_cap: !chamfer
+                        && turn.is_none()
+                        && (keeps_point || end_in_cap(facts, v, (f1, f2), (a, b))),
                     ..shape
                 };
                 let points = end_rows(p(v), p(other), turn, (a, b), upright, &shape);

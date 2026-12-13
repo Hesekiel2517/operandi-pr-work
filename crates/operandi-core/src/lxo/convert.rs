@@ -1630,6 +1630,7 @@ fn layer_items(
             visible: source.channels.get("visible").and_then(Value::text) != Some("off"),
             parent: parents.get(&id).map(|p| u64::from(*p) + 1),
             transform: tr,
+            transform_stack: None,
             mesh: l.mesh.into(),
         });
     }
@@ -1691,6 +1692,7 @@ fn loose_items(
             push_apart: None,
             visible: true,
             parent: None,
+            transform_stack: None,
             transform: Transform {
                 zxy: true,
                 ..Default::default()

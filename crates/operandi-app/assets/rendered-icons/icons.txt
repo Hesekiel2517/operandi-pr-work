@@ -190,6 +190,13 @@ guide-symmetry GuideSymmetry
 guides Guides
 hair-guide HairGuide
 harden-normals HardenNormals
+haul-drag-any HaulDragAny
+haul-drag-sideways HaulDragSideways
+haul-drag-updown HaulDragUpDown
+haul-mouse HaulMouse
+haul-mouse-left HaulMouseLeft
+haul-mouse-middle HaulMouseMiddle
+haul-mouse-right HaulMouseRight
 heat-weight HeatWeight
 hierarchy Hierarchy
 ik-chain IkChain

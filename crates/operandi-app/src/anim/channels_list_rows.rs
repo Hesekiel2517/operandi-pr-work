@@ -3,11 +3,14 @@
 //!
 //! By item (CHL-140), under each item node:
 //! 1. "(add position)", "(add rotation)", "(add scale)" for items with a
-//!    transform (CHL-147: greyed until items can hold more than one
-//!    transform of a kind, the transform stack, issue #1074);
-//! 2. "Position (Item)", "Rotation (Item)", "Scale (Item)" nodes (CHL-141):
-//!    the computed "Transform" matrix, X/Y/Z, Rotation Order in Rotation,
-//!    then "(add user channel)";
+//!    transform: a click adds that entry at the top of the item's
+//!    transform stack (CHL-147, `operandi.transform.addEntry`);
+//! 2. one node per transform-stack entry, top to bottom (CHL-140.3):
+//!    "Position (Item)", "Rotation (Item)", "Scale (Item)" for the item's
+//!    own (CHL-141), added entries by their name with a counter, e.g.
+//!    "Position (Item) (2)". Each holds the computed "Transform" matrix,
+//!    X/Y/Z, Rotation Order in the item's own Rotation, then "(add user
+//!    channel)";
 //! 3. the item-type group (CHL-142), titled "Mesh", "Camera" ...: the
 //!    item's Local, Parent and World matrices (computed, CHL-161), its own
 //!    channels in order, user channels last, then "(add user channel)".
@@ -21,6 +24,7 @@ use crate::camera_light_ui::LocatorGlyph;
 use crate::tree_list::{Cell, NameStyle, RowIcon, Selected, TreeRow};
 use operandi_core::Scene;
 use operandi_core::animation::ChannelKey;
+use operandi_core::transform_stack::{StackKind, StackSlot};
 use std::collections::BTreeSet;
 
 /// What a row stands for.
@@ -32,6 +36,8 @@ pub(crate) enum RowFor {
     AddTransform(u64, &'static str),
     /// An item's Position, Rotation or Scale node ("pos", "rot", "scl").
     Transform(u64, &'static str),
+    /// An added transform-stack entry's node: item and entry id (#1074).
+    StackEntry(u64, u32),
     /// The item-type group (CHL-142).
     TypeGroup(u64),
     /// A value Operandi works out (a matrix): shown greyed with its kind's
@@ -270,17 +276,30 @@ impl Rows<'_> {
             }
         }
         if transforms {
-            for (group, label) in TRANSFORM_GROUPS {
-                let in_group: Vec<Vec<ChannelKey>> = channels
+            for slot in stack_slots(self.src.scene, id) {
+                let stem = match &slot {
+                    StackSlot::Primary(k) => k.channel_group().to_string(),
+                    StackSlot::Extra(e) => format!("xfrm{}.{}", e.id, e.kind.channel_group()),
+                };
+                let in_slot: Vec<Vec<ChannelKey>> = channels
                     .iter()
-                    .filter(|ks| ks[0].transform_part().is_some_and(|(g, _)| g == group))
+                    .filter(|ks| transform_stem(&ks[0]) == Some(stem.as_str()))
                     .cloned()
                     .collect();
                 // CHL-137: Animated Only hides a node with nothing left.
-                if in_group.is_empty() && o.animated_only {
+                if in_slot.is_empty() && o.animated_only {
                     continue;
                 }
-                self.transform_node(id, name, group, label, in_group);
+                match slot {
+                    StackSlot::Primary(k) => {
+                        let group = k.channel_group();
+                        self.transform_node(id, name, group, k.label(), in_slot);
+                    }
+                    StackSlot::Extra(e) => {
+                        let title = entry_title(self.src.scene, id, name, e.id);
+                        self.entry_node(id, e.id, e.kind, title, in_slot);
+                    }
+                }
             }
         }
         let own: Vec<Vec<ChannelKey>> = channels
@@ -334,6 +353,31 @@ impl Rows<'_> {
         self.add_user_row(id, 2);
     }
 
+    /// An added stack entry's node: like the item's own, without Rotation
+    /// Order (an added Rotation turns in the item's order, provisional).
+    fn entry_node(
+        &mut self,
+        id: u64,
+        entry: u32,
+        kind: StackKind,
+        title: String,
+        channels: Vec<Vec<ChannelKey>>,
+    ) {
+        let open = !self.src.closed.contains(&format!("xfrm{entry}:{id}"));
+        let icon = RowIcon::Icon(transform_icon(kind.channel_group()));
+        self.node(RowFor::StackEntry(id, entry), title, 1, open, icon);
+        if !open {
+            return;
+        }
+        if !self.src.options.animated_only {
+            self.computed(id, "Transform", 2);
+        }
+        for keys in channels {
+            self.channel(keys, 2);
+        }
+        self.add_user_row(id, 2);
+    }
+
     fn type_group(&mut self, id: u64, channels: Vec<Vec<ChannelKey>>) {
         let open = !self.src.closed.contains(&format!("type:{id}"));
         let icon = type_icon(self.src.scene, id);
@@ -364,16 +408,23 @@ impl Rows<'_> {
         };
         row.tip = Some(match what {
             RowFor::Item(_) => "Click to select all of this item's channels".into(),
+            RowFor::StackEntry(..) => {
+                "Click to select its channels; right-click to reset or delete it".into()
+            }
             _ => "Click to select all of these channels".into(),
         });
         self.push(row, what);
     }
 
-    /// CHL-147: greyed until an item can hold extra transforms.
+    /// CHL-147: a click adds an entry of this kind at the top of the
+    /// item's transform stack. Drawn greyed like every "(add ...)" row.
     fn add_transform_row(&mut self, item: u64, group: &'static str, label: &str) {
         let mut row = self.new_row(1, format!("(add {})", label.to_lowercase()));
         row.style.dimmed = true;
-        row.tip = Some(ADD_TRANSFORM_LATER.into());
+        row.tip = Some(format!(
+            "Click to add another {} at the top of this item's transform stack",
+            label.to_lowercase()
+        ));
         row.fixed = true;
         row.search_keep = true;
         self.push(row, RowFor::AddTransform(item, group));
@@ -457,9 +508,57 @@ fn custom_cells(row: &mut TreeRow<u32>) {
     }
 }
 
-/// Why "(add position)" and its kin are greyed (CHL-147, provisional).
-pub(crate) const ADD_TRANSFORM_LATER: &str =
-    "Adds another transform to the item; comes with transform stacks (issue #1074)";
+/// CHL-147: the command an "(add position)" row (or its kin) runs.
+pub(crate) fn add_transform_line(item: u64, group: &str) -> String {
+    let kind = StackKind::ALL
+        .into_iter()
+        .find(|k| k.channel_group() == group)
+        .unwrap_or(StackKind::Position);
+    format!(
+        "operandi.transform.addEntry item:{item} kind:{} row:0",
+        kind.label().to_lowercase()
+    )
+}
+
+/// Item `id`'s transform stack, top to bottom: the plain Position /
+/// Rotation / Scale when it has none (transform_stack.rs).
+fn stack_slots(scene: &Scene, id: u64) -> Vec<StackSlot> {
+    match scene.item(id).and_then(|i| i.transform_stack.as_deref()) {
+        Some(stack) => stack.slots.clone(),
+        None => StackKind::ALL.into_iter().map(StackSlot::Primary).collect(),
+    }
+}
+
+/// A transform channel's node: "pos" for `pos.X`, "xfrm3.pos" for an
+/// added entry's `xfrm3.pos.X`; `None` for other channels.
+pub(crate) fn transform_stem(key: &ChannelKey) -> Option<&str> {
+    key.transform_part()?;
+    key.channel.rsplit_once('.').map(|(stem, _)| stem)
+}
+
+/// CHL-141: an added entry's node title: its name, with a counter when it
+/// still has the default "<Kind> (<item>)" name: the item's own entry of
+/// that kind is (1), added ones count up from the bottom of the stack.
+pub(crate) fn entry_title(scene: &Scene, id: u64, item: &str, entry: u32) -> String {
+    let slots = stack_slots(scene, id);
+    let Some(e) = slots.iter().find_map(|s| match s {
+        StackSlot::Extra(e) if e.id == entry => Some(e),
+        _ => None,
+    }) else {
+        return String::new();
+    };
+    let plain = format!("{} ({item})", e.kind.label());
+    if e.name != plain {
+        return e.name.clone();
+    }
+    let below = slots
+        .iter()
+        .rev()
+        .take_while(|s| !matches!(s, StackSlot::Extra(x) if x.id == entry))
+        .filter(|s| matches!(s, StackSlot::Extra(x) if x.kind == e.kind))
+        .count();
+    format!("{plain} ({})", below + 2)
+}
 
 /// The transform nodes' icons (CHL-141, ICONS.md; placeholders).
 fn transform_icon(group: &str) -> crate::icons::Icon {
@@ -475,12 +574,24 @@ pub(crate) fn channels_under(rows: &[RowFor], index: usize) -> Vec<String> {
     #[derive(PartialEq)]
     enum Part {
         All,
-        Transform(&'static str),
+        Transform(String),
         Own,
     }
     let (id, part) = match rows.get(index) {
         Some(RowFor::Item(id)) => (*id, Part::All),
-        Some(RowFor::Transform(id, g)) => (*id, Part::Transform(g)),
+        Some(RowFor::Transform(id, g)) => (*id, Part::Transform(g.to_string())),
+        Some(RowFor::StackEntry(id, e)) => {
+            let group = rows.iter().find_map(|r| match r {
+                RowFor::Channel(ks) if ks[0].item == *id => transform_stem(&ks[0])
+                    .filter(|s| s.starts_with(&format!("xfrm{e}.")))
+                    .map(str::to_string),
+                _ => None,
+            });
+            match group {
+                Some(g) => (*id, Part::Transform(g)),
+                None => return Vec::new(),
+            }
+        }
         Some(RowFor::TypeGroup(id)) => (*id, Part::Own),
         _ => return Vec::new(),
     };
@@ -491,7 +602,7 @@ pub(crate) fn channels_under(rows: &[RowFor], index: usize) -> Vec<String> {
         })
         .filter(|ks| match &part {
             Part::All => true,
-            Part::Transform(g) => ks[0].transform_part().is_some_and(|(p, _)| p == *g),
+            Part::Transform(g) => transform_stem(&ks[0]) == Some(g.as_str()),
             Part::Own => ks[0].transform_part().is_none(),
         })
         .flat_map(|ks| ks.iter().map(ChannelKey::text))
@@ -502,8 +613,8 @@ pub(crate) fn channels_under(rows: &[RowFor], index: usize) -> Vec<String> {
 /// R/G/B of a colour, the components of a user vector.
 pub(crate) fn related(scene: &Scene, rows: &[RowFor], keys: &[ChannelKey]) -> Vec<String> {
     let stem = |k: &ChannelKey| -> Option<String> {
-        if let Some((g, _)) = k.transform_part() {
-            return Some(format!("{}:{g}", k.item));
+        if let Some(stem) = transform_stem(k) {
+            return Some(format!("{}:{stem}", k.item));
         }
         if let Some(u) = scene
             .animation

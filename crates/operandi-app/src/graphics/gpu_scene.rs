@@ -14,6 +14,8 @@
 mod diffuse_tests;
 
 mod diffuse;
+mod face_looks;
+pub(crate) use face_looks::FaceLooks;
 
 use crate::camera::{Camera, View};
 use crate::theme::viewport as palette;
@@ -5560,7 +5562,7 @@ impl Resident {
                 } else if let Some(t) = topology {
                     t.color
                 } else {
-                    palette::wireframe()
+                    palette::vertex()
                 };
                 drawn.push(i as u32);
                 dot(
@@ -8592,6 +8594,35 @@ mod tests {
         );
         assert_eq!(again, dots);
         assert_ne!(d, glam::Mat4::IDENTITY);
+    }
+
+    /// Unselected vertex dots take the Vertex colour, not the wire's.
+    #[test]
+    fn unselected_dots_use_the_vertex_colour() {
+        let mut scene = operandi_core::Scene::default();
+        scene.new_mesh().unwrap();
+        scene.items[0].mesh = operandi_core::Mesh::box_mesh(DVec3::ZERO, DVec3::ONE, 1)
+            .unwrap()
+            .into();
+        let item = scene.items[0].clone();
+        let orange = Color32::from_rgb(184, 135, 110);
+        crate::theme::set_override(crate::theme::ColorId::Vertex, Some(orange));
+        let (dots, _, _) = Resident::default().dots(
+            &item,
+            DMat4::IDENTITY,
+            true,
+            true,
+            true,
+            &[],
+            &BTreeSet::new(),
+            [3., 4.],
+            true,
+            &|| None,
+            None,
+        );
+        crate::theme::set_override(crate::theme::ColorId::Vertex, None);
+        assert!(!dots.is_empty());
+        assert!(dots.iter().all(|d| d.color == orange));
     }
 
     #[test]

@@ -7,7 +7,8 @@ It opens as a window of its own. You can drag it onto another screen and resize 
 
 ## Open it
 
-- **Animate > Graph Editor**, or the **Graph Editor** button on the timeline.
+- **F7**, in any selection mode. Press it again to close the Graph Editor.
+- **Animate > Graph Editor**, or the **Graph Editor** button on the timeline (in the extended button row: click **»** at the left of the timeline's buttons).
 - **Animate > Animation Editors** opens the tall timeline and the Graph Editor together.
 - **Control+3** opens the **Panels** pie; pick **Graph Editor** to pop it up next to the pointer.
 

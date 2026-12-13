@@ -298,6 +298,11 @@ fn number(
     }
     // Tab and Shift+Tab move between the form's fields (UIC-51).
     crate::numeric_tab::register(ui, &edit, Some(&text));
+    let shown = if mixed {
+        unit.format(*value)
+    } else {
+        text.clone()
+    };
     if edit.has_focus() {
         fields.drafts.insert(row.key.clone(), text);
     }
@@ -322,9 +327,12 @@ fn number(
         }
     }
     // The mini-slider arrows (UIC-90).
-    let drag = ui
+    let arrows_drag = ui
         .interact(arrows, id.with("scrub"), Sense::click_and_drag())
         .on_hover_cursor(CursorIcon::ResizeHorizontal);
+    // Dragging the value itself scrubs too; a still click types.
+    let body = crate::scrub::body(ui, &edit, &shown);
+    let drag = crate::scrub::driver(arrows_drag.clone(), body.as_ref());
     let colour = if drag.dragged() {
         theme::text()
     } else if drag.hovered() && ui.is_enabled() {
@@ -373,7 +381,9 @@ fn number(
         crate::scrub::Kind::Scalar if unit.scrub_scale() != 1. => crate::scrub::Kind::Percent,
         kind => kind,
     };
-    if let Some(step) = crate::scrub::click_step(&drag, click_kind, ui.input(|i| i.modifiers)) {
+    if let Some(step) =
+        crate::scrub::click_step(&arrows_drag, click_kind, ui.input(|i| i.modifiers))
+    {
         let v = (*value + step * unit.scrub_scale()).clamp(min, max);
         if v != *value {
             *value = v;
@@ -385,7 +395,10 @@ fn number(
         let at = (!mixed).then_some(*value);
         super::range_labels::paint(ui, rect, at, limits, |v| unit.format(v));
     }
-    let mut response = edit | drag;
+    let mut response = edit | arrows_drag;
+    if let Some(body) = body {
+        response |= body;
+    }
     if changed {
         response.mark_changed();
     }

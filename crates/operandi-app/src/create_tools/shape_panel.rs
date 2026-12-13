@@ -659,6 +659,8 @@ pub(crate) struct ShapeFields;
 
 impl ToolFields for ShapeFields {
     type P = ShapeParameters;
+    // UIC-326: its number fields carry haul icons.
+    const HAUL_PANEL: Option<crate::haul_view::Panel> = Some(crate::haul_view::Panel::Shape);
     fn params(app: &Operandi) -> Option<P> {
         app.editor
             .session

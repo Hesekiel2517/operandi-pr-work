@@ -66,9 +66,11 @@ changes the type, deletes; built-in channels grey those entries.
    Item Channels on the left; gear and funnel on the right. A toggled one
    has an orange frame; the funnel turns orange while search is open.
 2. The Name heading reads the cube's name; select two items: "Cube, etc.".
-3. Greyed **Add Position / Rotation / Scale** rows sit under the item;
-   clicking one only shows a status message. Gear > **Show Add Transform
-   Entries** hides them.
+3. Click **(add position)**: a **Position (Cube) (2)** node appears above
+   the cube's own Position, with its own X/Y/Z. Change its X: the cube
+   moves. **Undo** removes the entry. Right-click the node: **Reset
+   Transform** zeroes it, **Delete Transform** removes it. Gear > **Show
+   Add Transform Entries** hides the add rows.
 4. Values are flat text; click a selected row's value to type in it.
 5. Key a channel: the S mark is red; move the time: green. Hover the mark:
    words.

@@ -93,6 +93,7 @@ impl Editor {
                 self.set_primitive_params(params)?;
             }
             Command::ArmReduction => self.arm_reduction()?,
+            Command::ArmChannelHaul => self.arm_channel_haul()?,
             Command::InitializeReduction => self.initialize_reduction()?,
             Command::ConfigureReduction(p) => self.configure_reduction(p)?,
             Command::ArmEllipsoid => self.arm_ellipsoid()?,
@@ -217,6 +218,9 @@ impl Editor {
                 live.placed_centre = Some(point);
             }
             Command::SetActionMainAxis(axis) => self.set_main_axis(axis)?,
+            Command::SetActionAxis(axis) => self.set_action_axis(axis)?,
+            Command::ActionAxisHandle(handle) => self.set_action_axis_handle(handle)?,
+            Command::TurnActionAxis(frame) => self.turn_action_axis(frame)?,
             Command::ResetActionCenter => {
                 let live = self
                     .session

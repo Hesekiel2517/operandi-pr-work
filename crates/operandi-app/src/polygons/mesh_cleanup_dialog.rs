@@ -800,6 +800,7 @@ mod callback_tests {
                     name: result.active().unwrap().name.clone(),
                     visible: true,
                     transform: Default::default(),
+                    transform_stack: None,
                     mesh: Mesh::default().into(),
                     parent: None,
                     source_id: None,

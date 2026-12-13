@@ -48,6 +48,17 @@ time; it never writes the rest value. The rig code in
 - Spec IDs: TK-xx (time and keys), TL-xx (timeline), GE-xx (graph editor),
   CP-xx (channel panel). Grep the ID to find the code and its test.
 
+- `haul_assign.rs`: Haul column assignments (`Animation::hauls`, native v121),
+  `operandi.channel.haulAssign` / `haulClear`, clean-up on delete, rename and
+  duplicate, and `haul_targets` (what Channel Haul would change now). The tool's
+  task slot is `tools/channel_haul_session.rs`; the drag transaction is
+  `channel_haul_drag.rs`, held in `AnimSession::channel_haul_drag` (preview
+  with no history; release hands back ONE `operandi.channel.setValues` line;
+  any command, time change or document swap cancels a held drag first).
+- `channel_set_values.rs`: `operandi.channel.setValues`, many number channels
+  as one undo step, through the single-edit checks (`refusal`); also the
+  checked no-history write a drag previews with.
+
 ## See also
 
 [DATA_MODEL.md](../../../../docs/DATA_MODEL.md) "Channels and animation".

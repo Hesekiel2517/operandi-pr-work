@@ -8,9 +8,10 @@ pub use transforms::workplane_frame;
 pub(crate) use transforms::{absolute_scaling, set_position};
 #[allow(unused_imports)]
 pub use transforms::{
-    action_center, align_tools, angle_snap, element_center, freeze, item_pivots, multi_tools,
-    multi_transform, part_action_center, pivot_service, selection_axes, symmetrize_tool, symmetry,
-    symmetry_fix, symmetry_sides, symmetry_support, transform_repeat, units,
+    action_center, align_tools, angle_snap, auto_axis, element_center, freeze, item_pivots,
+    multi_tools, multi_transform, part_action_center, pivot_service, selection_axes,
+    symmetrize_tool, symmetry, symmetry_fix, symmetry_sides, symmetry_support, transform_repeat,
+    units,
 };
 pub mod bake;
 mod sculpting;
@@ -100,7 +101,7 @@ pub use slicing::add_loop_split::add_loop_with;
 #[allow(unused_imports)]
 pub(crate) use slicing::support_edges;
 #[allow(unused_imports)]
-pub use slicing::{axis_slice, boolean, dicer, drill, path_slice, slice};
+pub use slicing::{axis_slice, boolean, dicer, drill, multi_slice, path_slice, slice};
 mod meshops;
 #[allow(unused_imports)]
 pub use meshops::meshop_cable_geometry;
@@ -149,7 +150,8 @@ pub use scene_items::{
     item_reference, item_shear, item_target, item_transform_ops, kept_records, kit_item, last_mesh,
     polygon_groups, profile, profile_preset, project, project_paths, scene, scene_index,
     scene_time, splat_bake_sequence, splat_item, static_mesh, statistics, statistics_edit,
-    usd_origin, vdb_write, volume, volume_bricks, volume_sequence,
+    transform_stack, transform_stack_commands, usd_origin, vdb_write, volume, volume_bricks,
+    volume_sequence,
 };
 #[allow(unused_imports)]
 pub(crate) use scene_items::{identity_editor, splat_channels, volume_channels};
@@ -184,7 +186,8 @@ mod tools;
 pub use tools::kit_tool;
 #[allow(unused_imports)]
 pub use tools::{
-    active_task, click_start, drop_action, haul, numeric, scaffold, tool_card, tool_preset,
+    active_task, channel_haul_session, click_start, drop_action, haul, numeric, scaffold,
+    tool_card, tool_preset,
 };
 #[allow(unused_imports)]
 pub(crate) use tools::{
@@ -261,8 +264,8 @@ pub mod openpbr;
 #[allow(unused_imports)]
 pub use anim::{
     anim_camera_channels, anim_commands, anim_curve, anim_edit, anim_graph, animation,
-    channel_lock, channel_menu_edits, channel_sets, channel_state, channels, layer_channels,
-    time_tick, transform_channel,
+    channel_lock, channel_menu_edits, channel_set_values, channel_sets, channel_state, channels,
+    haul_assign, layer_channels, time_tick, transform_channel,
 };
 pub use flatten_ngons::*;
 pub use material::{Material, MaterialKind};

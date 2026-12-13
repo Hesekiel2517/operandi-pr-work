@@ -20,6 +20,8 @@ pub(crate) mod pass_group_tree_ui;
 #[cfg(test)]
 pub(crate) mod pass_group_tree_ui_tests;
 pub(crate) mod post_effects_ui;
+pub(crate) mod render_item_cycles_ui;
+pub(crate) mod render_item_gi_ui;
 pub(crate) mod render_item_ui;
 #[cfg(all(test, feature = "cycles", feature = "usd"))]
 pub(crate) mod usd_render_tests;
@@ -62,6 +64,7 @@ pub(crate) mod render_passes_ui;
 #[cfg(test)]
 pub(crate) mod render_passes_ui_tests;
 pub(crate) mod render_ui;
+pub(crate) mod storm_pose;
 pub(crate) mod storm_view;
 #[cfg(test)]
 pub(crate) mod storm_view_tests;

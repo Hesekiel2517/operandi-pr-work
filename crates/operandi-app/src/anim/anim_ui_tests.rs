@@ -41,11 +41,34 @@ fn items_app() -> (Operandi, u64) {
 fn animation_keys_are_items_mode_only_and_the_map_is_valid() {
     assert!(input::bindings_valid(&input::default_bindings()));
     for (action, _, _) in crate::anim_keys::ACTIONS {
+        if *action == "Graph Editor" {
+            continue; // F7 works in every mode (#1204)
+        }
         assert!(input::available(action, Mode::Item, false), "{action}");
         assert!(!input::available(action, Mode::Edge, false), "{action}");
     }
     // S keeps Slide in Edge mode (TK-65).
     assert!(input::available("Slide", Mode::Edge, false));
+}
+
+/// #1204: F7 opens and closes the Graph Editor in any mode, as the
+/// timeline's Graph Editor button does.
+#[test]
+fn f7_toggles_the_graph_editor_in_every_mode() {
+    for mode in [Mode::Edge, Mode::Item] {
+        // A fresh app and context each time: the press must not be a repeat.
+        let ctx = Context::default();
+        let (mut a, _) = items_app();
+        frames(&mut a, &ctx, 2);
+        a.run(Command::Mode(mode));
+        assert!(input::available("Graph Editor", mode, false));
+        assert!(!a.graph.open);
+        key(&mut a, &ctx, Key::F7, Modifiers::NONE);
+        assert!(a.graph.open, "{mode:?}: {}", a.status);
+        // The same key's action closes it again.
+        a.execute("Graph Editor");
+        assert!(!a.graph.open, "{mode:?}");
+    }
 }
 
 #[test]

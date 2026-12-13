@@ -56,6 +56,9 @@ pub(super) struct ProjectedFace<'a> {
     style: view_display::Style,
     center: DVec3,
     plain: bool,
+    /// Its unselected colour: its material's, as the graphics card
+    /// draws it (#1125).
+    base: Color32,
 }
 
 /// How one frame shades a projected face: the display styles' colours
@@ -225,6 +228,7 @@ impl Operandi {
         };
         let (eye, _, _, forward) = self.camera.basis();
         let mut faces = Vec::new();
+        let mut looks = self.resident_cache.face_looks();
         for item in display_scene
             .items
             .iter()
@@ -322,6 +326,7 @@ impl Operandi {
                         style: look.style,
                         center,
                         plain,
+                        base: looks.base(item, fi),
                     });
                 }
             }
@@ -466,6 +471,7 @@ impl Operandi {
             style,
             center,
             plain,
+            base: unselected,
         } in faces
         {
             // Every active mesh shows its own selected polygons
@@ -497,13 +503,13 @@ impl Operandi {
             // `Source::filled`).
             let fill_on = palette::selection_fill_strength() > 0.;
             let base = if mirror && fill_on {
-                palette::selection_fill_over(palette::mirror_selection(), palette::solid())
+                palette::selection_fill_over(palette::mirror_selection(), *unselected)
             } else if selected && fill_on {
-                palette::selection_fill_over(palette::selection_fill(), palette::solid())
+                palette::selection_fill_over(palette::selection_fill(), *unselected)
             } else if pre {
                 pre_color
             } else {
-                palette::solid()
+                *unselected
             };
             let strip_mark = strips.of(*id, *fi);
             let base = strip_mark.unwrap_or(base);
@@ -607,6 +613,7 @@ impl Operandi {
             i.visible && !display_hidden.contains(&i.id) && !self.show_meshes_hides(i)
         };
         let shading = self.face_shading();
+        let mut looks = self.resident_cache.face_looks();
         // N09: every selected item shows selected in Item mode, not
         // only the primary (a set: one lookup per face).
         for item in display_scene.items.iter().filter(|i| {
@@ -674,13 +681,7 @@ impl Operandi {
                     || (item_style && whole_rollover == Some(item.id));
                 if !wireframe {
                     let fill_on = palette::selection_fill_strength() > 0.;
-                    let base = if selected && fill_on {
-                        palette::selection_fill_over(palette::selection_fill(), palette::solid())
-                    } else if pre {
-                        palette::polygon_rollover(&item.mesh, source)
-                    } else {
-                        palette::solid()
-                    };
+                    let base = smooth_base(&mut looks, item, source, selected && fill_on, pre);
                     let fill = crate::display_shading::face_color(
                         look.style,
                         base,
@@ -952,6 +953,24 @@ impl Operandi {
 /// and thin polygons) gives a huge, wrong gradient that pushed strokes in
 /// front of other surfaces as stray segments. Below one square pixel there
 /// is no usable plane; use none.
+/// A smooth polygon's fill before shading: the selection fill over its
+/// material colour, the rollover colour, or its material colour (#1125).
+fn smooth_base<'a>(
+    looks: &mut crate::gpu_scene::FaceLooks<'_, 'a>,
+    item: &'a operandi_core::Item,
+    source: usize,
+    selected_fill: bool,
+    pre: bool,
+) -> Color32 {
+    if selected_fill {
+        palette::selection_fill_over(palette::selection_fill(), looks.base(item, source))
+    } else if pre {
+        palette::polygon_rollover(&item.mesh, source)
+    } else {
+        looks.base(item, source)
+    }
+}
+
 fn depth_gradient(camera: &crate::Camera, r: Rect, points: &[(Pos2, f64)]) -> Vec2 {
     let (mut best, mut j, mut k) = (0f32, 1, 2);
     for i in 1..points.len().saturating_sub(1) {

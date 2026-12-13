@@ -381,8 +381,9 @@ impl Editor {
                 key.slope_out = Slope::Manual;
                 key.manual_in = slope;
                 key.manual_out = slope;
-                if snapshot.keys[i - 1].slope_out == Slope::Stepped {
-                    key.slope_out = Slope::Stepped;
+                // A key put into a step keeps the hold on both sides of it.
+                if snapshot.keys[i].slope_in == Slope::Stepped {
+                    key.slope_in = Slope::Stepped;
                 }
                 c.curve.put(key);
                 changed = true;
@@ -447,11 +448,7 @@ impl Editor {
         };
         self.edit_curves("Interpolation", channels, |c| {
             for k in &mut c.keys {
-                k.slope_in = if slope == Slope::Stepped {
-                    Slope::Flat
-                } else {
-                    slope
-                };
+                k.slope_in = slope;
                 k.slope_out = slope;
             }
             Ok(())

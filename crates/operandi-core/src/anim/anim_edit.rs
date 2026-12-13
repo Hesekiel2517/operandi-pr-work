@@ -160,6 +160,7 @@ impl Editor {
         } else {
             t
         };
+        self.cancel_channel_haul_drag();
         if !keep_key_time {
             self.anim.key_time = None;
         }

@@ -23,6 +23,8 @@ impl Editor {
     /// stays where it is.
     pub fn swap_document_state(&mut self, other: &mut Editor) {
         let (a, b) = (self, other);
+        a.cancel_channel_haul_drag();
+        b.cancel_channel_haul_drag();
         swap(&mut a.scene, &mut b.scene);
         swap(&mut a.kit_observers, &mut b.kit_observers);
         if a.scene.tool_curve_stack.is_some() || b.scene.tool_curve_stack.is_some() {
@@ -74,6 +76,7 @@ impl Editor {
         swap(&mut a.session.bridge, &mut b.session.bridge);
         swap(&mut a.session.spike, &mut b.session.spike);
         swap(&mut a.session.reduction, &mut b.session.reduction);
+        swap(&mut a.session.channel_haul, &mut b.session.channel_haul);
         swap(&mut a.session.ellipsoid, &mut b.session.ellipsoid);
         swap(&mut a.session.shape, &mut b.session.shape);
         swap(&mut a.session.cone, &mut b.session.cone);
@@ -132,6 +135,7 @@ fn every_field_is_sorted(e: Editor) {
         ghost_off: _,
         // Shared: settings and tool context that follow the user.
         action_context: _,
+        auto_axis: _,
         rig_compensation: _,
         symmetry: _,
         symmetry_resume: _,
@@ -235,6 +239,7 @@ fn every_session_field_is_sorted(t: crate::ToolSession) {
         bridge: _,
         spike: _,
         reduction: _,
+        channel_haul: _,
         ellipsoid: _,
         shape: _,
         cone: _,

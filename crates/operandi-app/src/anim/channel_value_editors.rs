@@ -53,6 +53,38 @@ pub(crate) enum ValueKind {
     Divider,
 }
 
+/// Where a Channels list value drag is this frame.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum DragPhase {
+    Start,
+    Move,
+    Stop,
+    Cancel,
+}
+
+impl DragPhase {
+    pub(crate) fn of(started: bool, stopped: bool, cancel: bool) -> Self {
+        if cancel {
+            Self::Cancel
+        } else if stopped {
+            Self::Stop
+        } else if started {
+            Self::Start
+        } else {
+            Self::Move
+        }
+    }
+}
+
+/// A Channels list value drag in progress: what it started from.
+pub(crate) struct ValueDrag {
+    slot: Id,
+    starts: Vec<f64>,
+    /// Points dragged so far, modifiers applied per frame.
+    total: f64,
+    scene: operandi_core::Scene,
+}
+
 /// One edit of a channel's value.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Edit {
@@ -371,8 +403,18 @@ impl Operandi {
                     shown
                 };
                 let start = if shown == EMPTY || mixed { "" } else { &shown };
-                match self.flat_value(ui, id, start, colour, why, selected) {
+                let draggable = kind == ValueKind::Number;
+                match self.flat_value(ui, id, start, colour, why, (selected, draggable)) {
                     Flat::Select => return vec![select_line(keys)],
+                    Flat::Drag {
+                        dx,
+                        started,
+                        stopped,
+                        cancel,
+                    } => {
+                        let phase = DragPhase::of(started, stopped, cancel);
+                        return self.channel_value_drag(id, keys, selected, (dx, phase));
+                    }
                     Flat::Commit(text) if kind == ValueKind::Text => Some(Edit::Text(text)),
                     Flat::Commit(text) => {
                         parse_number(&self.editor.scene, &keys[0], &text).map(Edit::Number)
@@ -436,6 +478,88 @@ impl Operandi {
         };
         edit.map(|e| edit_lines(&self.editor.scene, keys, &e))
             .unwrap_or_default()
+    }
+
+    /// A press and drag on a number value (Flat::Drag): every key moves
+    /// from its own starting value. While it runs, each frame previews
+    /// the values on the starting scene with checked writes and no
+    /// history, so a drag never touches earlier steps or Redo. Release puts
+    /// the start back and runs one `operandi.channel.setValues` line: one
+    /// undo step, keys at the key time. Esc, or a release back at the
+    /// start, records nothing (no key, no step; Astra review).
+    /// A drag on an unselected row selects it too (returned as a line).
+    pub(crate) fn channel_value_drag(
+        &mut self,
+        id: Id,
+        keys: &[ChannelKey],
+        selected: bool,
+        (dx, phase): (f64, DragPhase),
+    ) -> Vec<String> {
+        let slot = id.with("drag");
+        let mut lines = Vec::new();
+        if phase == DragPhase::Start {
+            let scene = &self.editor.scene;
+            let starts = keys
+                .iter()
+                .map(|k| animation::read(scene, k).unwrap_or_default())
+                .collect();
+            self.channels_list.value_drag = Some(ValueDrag {
+                slot,
+                starts,
+                total: 0.,
+                scene: self.editor.scene.clone(),
+            });
+            if !selected {
+                lines.push(select_line(keys));
+            }
+        }
+        let Some(drag) = self
+            .channels_list
+            .value_drag
+            .as_mut()
+            .filter(|d| d.slot == slot)
+        else {
+            return lines;
+        };
+        drag.total += dx;
+        let (total, starts) = (drag.total, drag.starts.clone());
+        let (step, whole) =
+            crate::anim::channels_list_values::drag_step(&self.editor.scene, &keys[0]);
+        let values: Vec<f64> = starts
+            .iter()
+            .map(|start| {
+                let v = start + total * step;
+                if whole { v.round() } else { v }
+            })
+            .collect();
+        use operandi_core::channel_set_values::{line, write_checked};
+        let pairs: Vec<(ChannelKey, f64)> = keys.iter().cloned().zip(values).collect();
+        match phase {
+            DragPhase::Cancel | DragPhase::Stop => {
+                let drag = self.channels_list.value_drag.take().expect("checked above");
+                self.editor.scene = drag.scene;
+                let moved = pairs.iter().zip(&starts).any(|((_, v), s)| v != s);
+                if phase == DragPhase::Stop && moved {
+                    // One setValues line: one undo step, keys at the key time.
+                    let time = self.editor.key_time();
+                    self.execute(&line(&pairs, time));
+                }
+            }
+            DragPhase::Start | DragPhase::Move if dx != 0. => {
+                // The preview: checked writes on the starting scene, no history.
+                let drag = self
+                    .channels_list
+                    .value_drag
+                    .as_ref()
+                    .expect("checked above");
+                self.editor.scene = drag.scene.clone();
+                for (key, v) in &pairs {
+                    let _ = write_checked(&mut self.editor.scene, key, *v);
+                }
+            }
+            _ => {}
+        }
+        lines
     }
 
     /// Runs the panel's command lines. The lines one frame makes (a merged

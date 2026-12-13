@@ -157,6 +157,8 @@ mod chamfer_basic;
 mod chamfer_edit_clean_spec;
 #[path = "channel_copy_paste.rs"]
 mod channel_copy_paste;
+#[path = "channel_haul_drag.rs"]
+mod channel_haul_drag;
 #[path = "channel_lock.rs"]
 mod channel_lock;
 #[path = "channel_presets.rs"]
@@ -265,6 +267,8 @@ mod edge_bevel_l_shape;
 #[cfg(operandi_specs)]
 #[path = "edge_bevel_measured.rs"]
 mod edge_bevel_measured;
+#[path = "edge_bevel_miter_cap.rs"]
+mod edge_bevel_miter_cap;
 #[path = "edge_bevel_miter_ring.rs"]
 mod edge_bevel_miter_ring;
 #[path = "edge_bevel_normal_map.rs"]
@@ -385,6 +389,8 @@ mod group_material_extras;
 mod grow_shrink_keeps_tool;
 #[path = "haul.rs"]
 mod haul;
+#[path = "haul_assignments.rs"]
+mod haul_assignments;
 #[path = "heat_geodesic.rs"]
 mod heat_geodesic;
 #[path = "heavy_mesh_bench.rs"]
@@ -425,6 +431,8 @@ mod ik_switch;
 mod ik_ties;
 #[path = "ik_two_bone.rs"]
 mod ik_two_bone;
+#[path = "import_skip_unreadable.rs"]
+mod import_skip_unreadable;
 #[path = "incidence_effects.rs"]
 mod incidence_effects;
 #[cfg(operandi_specs)]
@@ -541,6 +549,8 @@ mod lxo_old_scenes;
 mod lxo_phase1_clean_spec;
 #[path = "lxo_resource_safety.rs"]
 mod lxo_resource_safety;
+#[path = "lxo_short_polygons.rs"]
+mod lxo_short_polygons;
 #[path = "lxp_local_presets.rs"]
 mod lxp_local_presets;
 #[path = "m2_demo_scenes.rs"]
@@ -1179,6 +1189,12 @@ mod topology_tools;
 mod transform_duplicate;
 #[path = "transform_parity_options.rs"]
 mod transform_parity_options;
+#[path = "transform_stack_bypass.rs"]
+mod transform_stack_bypass;
+#[path = "transform_stack_commands.rs"]
+mod transform_stack_commands;
+#[path = "transform_stack_keys.rs"]
+mod transform_stack_keys;
 #[path = "transform_steps.rs"]
 mod transform_steps;
 #[path = "transformed_component_tools.rs"]

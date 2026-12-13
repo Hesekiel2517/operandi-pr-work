@@ -4,8 +4,8 @@
 //!
 //! The header buttons are icon-studio renders (`channels-*` in
 //! `assets/rendered-icons`). The S marks stay painted: they are status
-//! lights (UIC-112), drawn in code like the other panels' lights. The haul
-//! marks are still PLACEHOLDERS drawn in code (UIC icons rule).
+//! lights (UIC-112), drawn in code like the other panels' lights. The Haul
+//! column's mouse and drag marks are studio renders too (`haul-*`).
 use crate::form::status::ChannelStatus;
 use crate::icons::Icon;
 use crate::*;
@@ -61,6 +61,16 @@ pub(crate) const BUTTON: f32 = 18.;
 const ART_INSET: f32 = 1.;
 /// The CHL-133 corner square's side, points.
 const CORNER_SQUARE: f32 = 3.;
+/// The Haul mark's mouse picture, points across: a full row's height, so
+/// the lit button reads (Jason 2026-12-12: 14 pt was hard to make out).
+const HAUL_MOUSE: f32 = 18.;
+/// The Haul mark's drag-arrow picture, points across.
+const HAUL_DRAG: f32 = 16.;
+/// How far the arrow tucks under the mouse picture's empty right margin
+/// (the rendered mouse fills about half its square), points.
+const HAUL_TUCK: f32 = 3.;
+/// Space before the Haul mark's mouse, points.
+const HAUL_MARGIN: f32 = 1.;
 /// The on frame's width, points (CHL-132).
 const ON_FRAME: f32 = 2.;
 /// The S column's marks, points across (CHL-160: about 10).
@@ -254,47 +264,44 @@ fn paint_link_arrow(p: &Painter, c: Pos2, fill: Color32) {
     ));
 }
 
-/// The Haul column's mouse mark (CHL-181..183): a mouse with `button` lit
-/// (0 left, 1 middle, 2 right; `None` = all outlined, the "unassigned"
-/// look) and the drag direction beside it.
+/// The Haul column's mark (CHL-181..184), studio renders: a mouse with
+/// `button` lit (0 left, 1 middle, 2 right; `None` = no button lit, the
+/// "unassigned" look) and the drag direction beside it (`None` = any way).
+/// `faint` draws the hover hint on an unassigned cell.
 pub(crate) fn paint_haul(
-    p: &Painter,
+    ui: &Ui,
     r: Rect,
     button: Option<usize>,
     vertical: Option<bool>,
-    color: Color32,
+    faint: bool,
 ) {
-    let s = Stroke::new(1_f32, color);
-    let mouse = Rect::from_min_size(r.left_center() + vec2(2., -6.), vec2(8., 12.));
-    p.rect_stroke(mouse, 3., s, StrokeKind::Middle);
-    let top = mouse.top() + 4.5;
-    p.hline(mouse.x_range(), top, s);
-    let w = mouse.width() / 3.;
-    for b in 0..3 {
-        let cell = Rect::from_min_max(
-            pos2(mouse.left() + w * b as f32, mouse.top()),
-            pos2(mouse.left() + w * (b + 1) as f32, top),
-        );
-        if button == Some(b) {
-            p.rect_filled(cell.shrink(0.5), 1., theme::orange());
-        } else if b > 0 {
-            p.vline(cell.left(), cell.y_range(), s);
-        }
-    }
-    let a = pos2(mouse.right() + 8., r.center().y);
-    match vertical {
-        Some(false) => {
-            p.arrow(a, vec2(5., 0.), s);
-            p.arrow(a, vec2(-5., 0.), s);
-        }
-        Some(true) => {
-            p.arrow(a, vec2(0., 5.), s);
-            p.arrow(a, vec2(0., -5.), s);
-        }
-        None => {
-            for d in [vec2(4., 0.), vec2(-4., 0.), vec2(0., 4.), vec2(0., -4.)] {
-                p.arrow(a, d, s);
-            }
+    let mouse = match button {
+        Some(0) => Icon::HaulMouseLeft,
+        Some(1) => Icon::HaulMouseMiddle,
+        Some(_) => Icon::HaulMouseRight,
+        None => Icon::HaulMouse,
+    };
+    let drag = match vertical {
+        Some(false) => Icon::HaulDragSideways,
+        Some(true) => Icon::HaulDragUpDown,
+        None => Icon::HaulDragAny,
+    };
+    let mouse_rect = Rect::from_min_size(
+        r.left_center() + vec2(HAUL_MARGIN, -HAUL_MOUSE / 2.),
+        Vec2::splat(HAUL_MOUSE),
+    );
+    let drag_rect = Rect::from_min_size(
+        pos2(
+            mouse_rect.right() - HAUL_TUCK,
+            r.center().y - HAUL_DRAG / 2.,
+        ),
+        Vec2::splat(HAUL_DRAG),
+    );
+    for (rect, icon) in [(mouse_rect, mouse), (drag_rect, drag)] {
+        if faint {
+            crate::icons::paint_faded(ui, rect, icon);
+        } else {
+            crate::icons::paint(ui, rect, icon);
         }
     }
 }

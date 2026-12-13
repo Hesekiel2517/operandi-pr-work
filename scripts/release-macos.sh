@@ -91,6 +91,9 @@ echo "== Operandi $VERSION ($COMMIT), features $FEATURES"
 # OPERANDI_MILESTONE1_PACKAGE=1: settings live in the user's own folders,
 # not in paths from this machine, and the MCP bridge is off by default
 # (app_environment.rs, mcp.rs).
+# Crash reports show "cargo/..." and "~/...", not this machine's folders.
+. scripts/remap-paths.sh
+remap_build_paths
 OPERANDI_MILESTONE1_PACKAGE=1 "$CARGO_BIN" build --locked --release -p operandi-app --features "$FEATURES" "$@"
 
 STAGE="$(mktemp -d "${TMPDIR:-/tmp}/operandi-release.XXXXXX")"

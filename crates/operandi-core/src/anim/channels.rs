@@ -274,8 +274,22 @@ fn tag_type(name: &str) -> Option<&str> {
 
 fn item_tag_get(scene: &Scene, target: Target, name: &str) -> Option<Result<String>> {
     let kind = tag_type(name)?;
-    let Target::Item(id) = target else {
-        return Some(Err("Only items have tags".into()));
+    let id = match target {
+        Target::Item(id) => id,
+        // RS-T10: a Shader Tree layer's Tags tab.
+        Target::Layer(id) => {
+            return Some(match scene.shader_tree.get(id) {
+                Some(n) => Ok(n
+                    .extras
+                    .tags()
+                    .iter()
+                    .find(|t| t.kind == kind)
+                    .map(|t| t.value.clone())
+                    .unwrap_or_default()),
+                None => Err(format!("No layer {id}")),
+            });
+        }
+        Target::Scene => return Some(Err("Only items and layers have tags".into())),
     };
     let item = match scene.item(id) {
         Some(i) => i,
@@ -300,8 +314,10 @@ fn item_tag_command(
     use crate::item_common::ItemCommonEdit;
     use crate::item_extras::ExtraEdit;
     let kind = tag_type(name)?;
-    let Target::Item(id) = target else {
-        return Some(Err("Only items have tags".into()));
+    let id = match target {
+        Target::Item(id) => id,
+        Target::Layer(id) => return Some(layer_tag_command(scene, id, kind, value)),
+        Target::Scene => return Some(Err("Only items and layers have tags".into())),
     };
     let Some(item) = scene.item(id) else {
         return Some(Err(format!("No item {id}")));
@@ -318,6 +334,28 @@ fn item_tag_command(
     Some(Ok(Command::EditItemCommon {
         items: vec![id],
         edit: ItemCommonEdit::Extra(edit),
+    }))
+}
+
+/// RS-T10: sets (or, with an empty value, removes) a Shader Tree layer's
+/// `kind` tag, one undo step.
+fn layer_tag_command(scene: &Scene, id: NodeId, kind: &str, value: &str) -> Result<Command> {
+    use crate::item_extras::{remove_tag, set_tag};
+    let mut node = scene
+        .shader_tree
+        .get(id)
+        .ok_or_else(|| format!("No layer {id}"))?
+        .clone();
+    node.extras.edit_tags(|tags| {
+        if value.is_empty() {
+            remove_tag(tags, kind)
+        } else {
+            set_tag(tags, kind, value)
+        }
+    })?;
+    Ok(Command::ShaderTree(ShaderTreeEdit::Replace {
+        node,
+        continuing: false,
     }))
 }
 

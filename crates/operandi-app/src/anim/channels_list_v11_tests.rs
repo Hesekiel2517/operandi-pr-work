@@ -2,7 +2,6 @@
 //! greyed add-transform rows, Load Selected order, the Name heading,
 //! double-click picking a channel's set, link rows, column hide/move, the
 //! S column's marks, flat value text, Haul assignments and Esc.
-use crate::anim::channels_list_haul::{HaulAsk, IMPLICIT};
 use crate::anim::channels_list_icons::StateMark;
 use crate::anim::channels_list_rows::{self as rows_of, RowFor};
 use crate::anim::channels_list_ui::Col;
@@ -48,25 +47,80 @@ fn index_of(a: &Operandi, want: &RowFor) -> u32 {
 }
 
 #[test]
-fn add_transform_rows_are_greyed_and_change_nothing() {
+fn add_rows_put_a_new_entry_on_top_of_the_stack() {
     let (mut a, ctx, id) = app();
     let steps = a.editor.history.undo.len();
-    let at = index_of(&a, &RowFor::AddTransform(id, "rot"));
+    let at = index_of(&a, &RowFor::AddTransform(id, "pos"));
     let lines = a.channels_list_event(TreeEvent::Click {
         key: at,
         how: crate::tree_list::ClickHow::Only,
     });
-    assert!(lines.is_empty(), "{lines:?}");
-    assert_eq!(a.status, rows_of::ADD_TRANSFORM_LATER, "CHL-147");
-    assert_eq!(a.editor.history.undo.len(), steps);
-    // The option hides them (CHL-205).
+    assert_eq!(
+        lines,
+        [format!(
+            "operandi.transform.addEntry item:{id} kind:position row:0"
+        )],
+        "CHL-147"
+    );
+    a.channels_list_run(lines);
+    assert_eq!(a.editor.history.undo.len(), steps + 1, "{}", a.status);
+    frame(&mut a, &ctx);
+    let rows = &a.channels_list.rows;
+    let entry = rows
+        .iter()
+        .position(|r| matches!(r, RowFor::StackEntry(i, _) if *i == id))
+        .expect("the new entry's node");
+    let own = index_of(&a, &RowFor::Transform(id, "pos")) as usize;
+    assert!(
+        entry < own,
+        "listed above the item's own Position (CHL-147)"
+    );
+    let RowFor::StackEntry(_, eid) = rows[entry] else {
+        unreachable!()
+    };
+    let x = RowFor::Channel(vec![ChannelKey::new(id, &format!("xfrm{eid}.pos.X"))]);
+    let x_at = index_of(&a, &x) as usize;
+    assert!(x_at > entry && x_at < own, "its channels sit in its node");
+    // The node's title counts it (CHL-141), and its channels are its own.
+    let name = a.editor.scene.item(id).unwrap().name.clone();
+    assert_eq!(
+        rows_of::entry_title(&a.editor.scene, id, &name, eid),
+        format!("Position ({name}) (2)")
+    );
+    let under = rows_of::channels_under(rows, entry);
+    assert_eq!(under.len(), 3, "{under:?}");
+    assert!(under.iter().all(|c| c.contains("xfrm")), "{under:?}");
+    let own_under = rows_of::channels_under(rows, own);
+    assert!(
+        !own_under.iter().any(|c| c.contains("xfrm")),
+        "{own_under:?}"
+    );
+    // Delete takes it away again.
+    a.channels_list_run(vec![format!(
+        "operandi.transform.deleteEntry item:{id} entry:{eid}"
+    )]);
+    frame(&mut a, &ctx);
+    assert!(
+        !a.channels_list
+            .rows
+            .iter()
+            .any(|r| matches!(r, RowFor::StackEntry(..))),
+        "{}",
+        a.status
+    );
+}
+
+#[test]
+fn the_option_hides_the_add_rows() {
+    let (mut a, ctx, _) = app();
     a.channels_list.options.add_transforms = false;
     frame(&mut a, &ctx);
     assert!(
         !a.channels_list
             .rows
             .iter()
-            .any(|r| matches!(r, RowFor::AddTransform(..)))
+            .any(|r| matches!(r, RowFor::AddTransform(..))),
+        "CHL-205"
     );
 }
 
@@ -205,20 +259,6 @@ fn flat_numbers_read_back_as_typed() {
 }
 
 #[test]
-fn haul_assignments_set_and_clear() {
-    let (mut a, _, id) = app();
-    let k = ChannelKey::new(id, "pos.X");
-    let lines = a.channels_list_haul(std::slice::from_ref(&k), HaulAsk::Assign(IMPLICIT));
-    assert_eq!(lines.len(), 1, "assigning selects the channel (CHL-183)");
-    assert_eq!(a.channels_list.hauls.get(&k), Some(&IMPLICIT));
-    let _ = a.channels_list_haul(std::slice::from_ref(&k), HaulAsk::ClearThis);
-    assert!(a.channels_list.hauls.is_empty());
-    let _ = a.channels_list_haul(std::slice::from_ref(&k), HaulAsk::Assign(IMPLICIT));
-    let _ = a.channels_list_haul(&[], HaulAsk::ClearAll);
-    assert!(a.channels_list.hauls.is_empty(), "CHL-184");
-}
-
-#[test]
 fn escape_line_clears_the_item_selection() {
     let (mut a, _, _) = app();
     assert!(!a.editor.scene.selected_items().is_empty());
@@ -228,4 +268,115 @@ fn escape_line_clears_the_item_selection() {
         "CHL-213 {}",
         a.status
     );
+}
+
+use crate::anim::channel_value_editors::{DragPhase, Edit, edit_lines};
+
+/// Runs a Value-column drag on `key`: a start, `moves` (points), then `end`.
+fn drag(a: &mut Operandi, key: &ChannelKey, moves: &[f64], end: DragPhase) {
+    let cell = Id::new("drag-test");
+    let mut frames = vec![(0., DragPhase::Start)];
+    frames.extend(moves.iter().map(|dx| (*dx, DragPhase::Move)));
+    frames.push((0., end));
+    for (dx, phase) in frames {
+        let lines = a.channel_value_drag(cell, std::slice::from_ref(key), true, (dx, phase));
+        a.channels_list_run(lines);
+    }
+}
+
+fn read(a: &Operandi, key: &ChannelKey) -> f64 {
+    operandi_core::animation::read(&a.editor.scene, key).unwrap()
+}
+
+/// Jason 2026-12-11 (approved departure from CHL-58): dragging a number
+/// value scrubs it as one undo step, even past Max Undo Level (Astra).
+#[test]
+fn dragging_a_value_scrubs_it_as_one_undo_step() {
+    let (mut a, _ctx, id) = app();
+    a.editor.history.settings.max_undo_level = 3;
+    let pos = ChannelKey::new(id, "pos.X");
+    let before = read(&a, &pos);
+    let undo = a.editor.history.undo.len();
+    drag(&mut a, &pos, &[2.; 10], DragPhase::Stop);
+    let after = read(&a, &pos);
+    assert!(
+        (after - before - 0.2).abs() < 1e-9,
+        "20 points at 1 cm: {before} -> {after}"
+    );
+    assert_eq!(
+        a.editor.history.undo.len(),
+        (undo + 1).min(3),
+        "one undo step"
+    );
+    a.run(Command::Undo);
+    assert!(
+        (read(&a, &pos) - before).abs() < 1e-12,
+        "undo restores the start"
+    );
+}
+
+/// Astra review 2: a full history, a drag, then Esc: every earlier step
+/// survives and the value is back.
+#[test]
+fn a_cancelled_drag_leaves_a_full_history_alone() {
+    let (mut a, _ctx, id) = app();
+    a.editor.history.settings.max_undo_level = 3;
+    let y = ChannelKey::new(id, "pos.Y");
+    for v in [0.1, 0.2, 0.3, 0.4] {
+        let lines = edit_lines(&a.editor.scene, std::slice::from_ref(&y), &Edit::Number(v));
+        a.channels_list_run(lines);
+    }
+    let history = a.editor.history.clone();
+    let scene = a.editor.scene.clone();
+    drag(
+        &mut a,
+        &ChannelKey::new(id, "pos.X"),
+        &[5.; 10],
+        DragPhase::Cancel,
+    );
+    assert!(a.editor.history == history, "history untouched");
+    assert!(a.editor.scene == scene, "value back");
+}
+
+/// Astra review 2: undo, drag, Esc: Redo still works.
+#[test]
+fn a_cancelled_drag_keeps_redo() {
+    let (mut a, _ctx, id) = app();
+    let y = ChannelKey::new(id, "pos.Y");
+    let lines = edit_lines(
+        &a.editor.scene,
+        std::slice::from_ref(&y),
+        &Edit::Number(0.5),
+    );
+    a.channels_list_run(lines);
+    a.run(Command::Undo);
+    assert!(!a.editor.history.redo.is_empty());
+    drag(
+        &mut a,
+        &ChannelKey::new(id, "pos.X"),
+        &[5.; 4],
+        DragPhase::Cancel,
+    );
+    a.run(Command::Redo);
+    assert!((read(&a, &y) - 0.5).abs() < 1e-12, "redo still works");
+}
+
+/// Astra review 2: with Auto Key on, a drag away and back to the start
+/// leaves no key and no undo step.
+#[test]
+fn a_drag_back_to_the_start_records_nothing() {
+    let (mut a, _ctx, id) = app();
+    a.editor
+        .set_auto_key(operandi_core::animation::AutoKey::All)
+        .unwrap();
+    let history = a.editor.history.clone();
+    let scene = a.editor.scene.clone();
+    drag(
+        &mut a,
+        &ChannelKey::new(id, "pos.X"),
+        &[10., -10.],
+        DragPhase::Stop,
+    );
+    assert!(a.editor.history == history, "no undo step");
+    assert!(a.editor.scene == scene, "no key, no change");
 }

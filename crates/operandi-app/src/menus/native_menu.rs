@@ -8,16 +8,17 @@ mod mac {
     use super::titles;
     use crate::app_menu::{Action, Entry, Item, Menu};
     use objc2::rc::Retained;
-    use objc2::runtime::ProtocolObject;
+    use objc2::runtime::{AnyObject, Bool, ProtocolObject};
     use objc2::{ClassType, DeclaredClass, declare_class, msg_send_id, mutability, sel};
     use objc2_app_kit::{
-        NSApplication, NSControlStateValueOff, NSControlStateValueOn, NSMenu, NSMenuDelegate,
-        NSMenuItem,
+        NSApplication, NSControlStateValueOff, NSControlStateValueOn, NSEvent,
+        NSEventModifierFlags, NSMenu, NSMenuDelegate, NSMenuItem,
     };
     use objc2_foundation::{MainThreadMarker, NSObject, NSObjectProtocol, NSString};
+    use std::ffi::c_void;
     use std::{
         cell::RefCell,
-        collections::HashMap,
+        collections::{HashMap, HashSet},
         sync::{
             Mutex, OnceLock,
             atomic::{AtomicUsize, Ordering},
@@ -26,6 +27,12 @@ mod mac {
     static CONTEXT: OnceLock<eframe::egui::Context> = OnceLock::new();
     static ACTIONS: Mutex<Vec<usize>> = Mutex::new(Vec::new());
     static TRACKING: AtomicUsize = AtomicUsize::new(0);
+    thread_local! {
+        /// #1128: tags of entries whose key equivalent only shows the
+        /// input map's shortcut. AppKit must never run it: the key goes to
+        /// egui's focus-aware input map, as before (`has_key_equivalent`).
+        static DISPLAY_ONLY: RefCell<HashSet<isize>> = RefCell::new(HashSet::new());
+    }
     fn repaint() {
         if let Some(ctx) = CONTEXT.get() {
             ctx.request_repaint();
@@ -57,6 +64,25 @@ mod mac {
                 }
                 repaint();
             }
+            /// NSMenuDelegate's optional menuHasKeyEquivalent (declared
+            /// here: objc2-app-kit 0.2 doesn't list it). #1128: AppKit
+            /// asks each of our menus which entry a key press runs. Only
+            /// real key equivalents (File's ⌘S and the like) answer;
+            /// display-only ones never do, so their keys reach the window
+            /// and the input map.
+            #[method(menuHasKeyEquivalent:forEvent:target:action:)]
+            unsafe fn has_key_equivalent(
+                &self,
+                menu: &NSMenu,
+                event: &NSEvent,
+                target: *mut *mut AnyObject,
+                // A `SEL *`; objc2 0.5 can't encode `*mut Sel` itself.
+                action: *mut *const c_void,
+            ) -> Bool {
+                // SAFETY: AppKit calls this on the main thread with live
+                // menu and event objects and writable out-pointers.
+                unsafe { Bool::new(native_key_equivalent(menu, event, target, action)) }
+            }
         }
         unsafe impl NSMenuDelegate for MenuTarget {
             #[method(menuWillOpen:)]
@@ -73,6 +99,105 @@ mod mac {
             }
         }
     );
+    /// The modifier keys AppKit compares for key equivalents.
+    fn chord_flags(flags: NSEventModifierFlags) -> NSEventModifierFlags {
+        flags
+            & (NSEventModifierFlags::NSEventModifierFlagShift
+                | NSEventModifierFlags::NSEventModifierFlagControl
+                | NSEventModifierFlags::NSEventModifierFlagOption
+                | NSEventModifierFlags::NSEventModifierFlagCommand)
+    }
+    /// The enabled real key equivalent in `menu` that `event` presses:
+    /// writes its target and action and returns true. Display-only
+    /// entries (#1128) and submenus are skipped (AppKit asks submenus
+    /// itself).
+    ///
+    /// # Safety
+    /// Main thread; `target` and `action` are AppKit's writable
+    /// out-pointers for this call.
+    unsafe fn native_key_equivalent(
+        menu: &NSMenu,
+        event: &NSEvent,
+        target: *mut *mut AnyObject,
+        action: *mut *const c_void,
+    ) -> bool {
+        // SAFETY: main-thread reads of retained AppKit objects.
+        let (pressed, flags) = unsafe {
+            let Some(pressed) = event.charactersIgnoringModifiers() else {
+                return false;
+            };
+            (
+                pressed.to_string().to_lowercase(),
+                chord_flags(event.modifierFlags()),
+            )
+        };
+        let display_only = DISPLAY_ONLY.with(|d| d.borrow().clone());
+        // SAFETY: as above; the out-pointers are written only on a match.
+        unsafe {
+            for item in menu.itemArray().iter() {
+                let key = item.keyEquivalent().to_string();
+                if key.is_empty()
+                    || !item.isEnabled()
+                    || item.hasSubmenu()
+                    || display_only.contains(&item.tag())
+                {
+                    continue;
+                }
+                let mut wanted = chord_flags(item.keyEquivalentModifierMask());
+                // An upper-case key equivalent ("S") means Shift too.
+                if key.chars().any(char::is_uppercase) {
+                    wanted |= NSEventModifierFlags::NSEventModifierFlagShift;
+                }
+                if key.to_lowercase() != pressed || wanted != flags {
+                    continue;
+                }
+                let Some(selector) = item.action() else {
+                    continue;
+                };
+                if !target.is_null() {
+                    *target = item
+                        .target()
+                        .map_or(std::ptr::null_mut(), |t| Retained::as_ptr(&t).cast_mut());
+                }
+                if !action.is_null() {
+                    *action = selector.as_ptr().cast();
+                }
+                return true;
+            }
+        }
+        false
+    }
+    /// The AppKit modifier mask for `mods`.
+    fn modifier_mask(mods: crate::menu_shortcut_text::MacModifiers) -> NSEventModifierFlags {
+        let mut mask = NSEventModifierFlags::empty();
+        for (on, flag) in [
+            (
+                mods.control,
+                NSEventModifierFlags::NSEventModifierFlagControl,
+            ),
+            (mods.option, NSEventModifierFlags::NSEventModifierFlagOption),
+            (mods.shift, NSEventModifierFlags::NSEventModifierFlagShift),
+            (
+                mods.command,
+                NSEventModifierFlags::NSEventModifierFlagCommand,
+            ),
+        ] {
+            if on {
+                mask |= flag;
+            }
+        }
+        mask
+    }
+    /// #1128: the input-map shortcut AppKit can draw in its own column for
+    /// `item`; `None` for entries with a real key equivalent, or a
+    /// shortcut only the title can show.
+    fn display_key(item: &Item) -> Option<(String, crate::menu_shortcut_text::MacModifiers)> {
+        let (_, shortcut) = crate::menu_shortcut_text::split(&item.title);
+        if !item.command_key.is_empty() || shortcut.is_empty() {
+            return None;
+        }
+        crate::menu_shortcut_text::mac_key_equivalent(shortcut)
+    }
     struct State {
         // NSMenuItem targets / NSMenu delegates are unretained: keep the target
         // alive at least as long as NSApplication's retained menu tree.
@@ -98,6 +223,10 @@ mod mac {
     /// Where `menu`'s shortcut column ends (#88; titles.rs).
     fn tab_stop(menu: &Menu) -> f64 {
         titles::tab_stop(menu.entries.iter().filter_map(|e| match e {
+            // Shortcuts AppKit draws itself (#1128) take no room here.
+            Entry::Item(item) if display_key(item).is_some() => {
+                Some((crate::menu_shortcut_text::split(&item.title).0, ""))
+            }
             Entry::Item(item) => Some(crate::menu_shortcut_text::split(&item.title)),
             Entry::Submenu(sub) => Some((sub.title.as_str(), "")),
             Entry::Separator => None,
@@ -119,8 +248,12 @@ mod mac {
         // SAFETY: main-thread retained NSMenuItem, bounded owned NSString and
         // documented BOOL/NSInteger AppKit setters; no borrowed data escapes.
         unsafe {
-            // #88: the shortcut right-aligned and dimmed, no brackets.
+            // #88: the shortcut right-aligned, no brackets. #1128: where
+            // AppKit can draw it, it is a display-only key equivalent, so
+            // every menu's shortcuts share File's column and style.
             let (label, shortcut) = crate::menu_shortcut_text::split(&item.title);
+            let display = display_key(item);
+            let shortcut = if display.is_some() { "" } else { shortcut };
             titles::set_title(native, label, shortcut, tab, item.enabled);
             native.setEnabled(item.enabled);
             // A greyed entry says why on hover (unavailable.rs).
@@ -130,7 +263,27 @@ mod mac {
             } else {
                 NSControlStateValueOff
             });
-            native.setKeyEquivalent(&NSString::from_str(&item.command_key));
+            let tag = native.tag();
+            DISPLAY_ONLY.with(|d| {
+                let mut d = d.borrow_mut();
+                if display.is_some() {
+                    d.insert(tag);
+                } else {
+                    d.remove(&tag);
+                }
+            });
+            match display {
+                Some((key, mods)) => {
+                    native.setKeyEquivalent(&NSString::from_str(&key));
+                    native.setKeyEquivalentModifierMask(modifier_mask(mods));
+                }
+                None => {
+                    native.setKeyEquivalent(&NSString::from_str(&item.command_key));
+                    native.setKeyEquivalentModifierMask(
+                        NSEventModifierFlags::NSEventModifierFlagCommand,
+                    );
+                }
+            }
         }
     }
     fn build(

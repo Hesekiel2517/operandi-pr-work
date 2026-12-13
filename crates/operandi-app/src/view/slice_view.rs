@@ -431,6 +431,9 @@ impl Operandi {
         // A press on an existing point cuts through it (provisional,
         // SL-Q17); it wins over the edges that meet there.
         if let Some(v) = self.slice_pick_vertex(pos, r, raycast) {
+            if !self.multi_slice_join(&mut p, SlicePoint::Vertex { v }, r) {
+                return None;
+            }
             p.slice.edge_slice.points.push(SlicePoint::Vertex { v });
             self.slice_publish(p);
             return None;
@@ -438,6 +441,9 @@ impl Operandi {
         if let Some((a, b, t)) = self.slice_pick_edge(pos, r, raycast) {
             let middle = mods.ctrl || o.split_middle;
             let t = if middle { 0.5 } else { o.snapped(t) };
+            if !self.multi_slice_join(&mut p, SlicePoint::Edge { a, b, t }, r) {
+                return None;
+            }
             p.slice.edge_slice.points.push(SlicePoint::Edge { a, b, t });
             let index = p.slice.edge_slice.points.len() - 1;
             if !self.slice_publish(p) {
@@ -463,6 +469,35 @@ impl Operandi {
             "Edge Slice: click an edge or point of a polygon next to the last point".into()
         };
         None
+    }
+
+    /// Multi Slice (#1214): a new point on a polygon that doesn't touch the
+    /// last one is joined to it by a straight line on screen; each edge the
+    /// line crosses gets a cut point first. Returns false (with a status)
+    /// when the line can't be walked. With Multi Slice off, or when the
+    /// points already share a polygon, nothing is added.
+    fn multi_slice_join(&mut self, p: &mut Parameters, new: SlicePoint, r: Rect) -> bool {
+        let o = &p.slice.edge_slice;
+        let (true, Some(last)) = (o.multi_slice, o.points.last().copied()) else {
+            return true;
+        };
+        let Some((item, matrix)) = self.slice_base_item() else {
+            return true;
+        };
+        let project = |q: DVec3| -> Option<glam::DVec2> {
+            let (at, _) = self.camera.project(matrix.transform_point3(q), r)?;
+            Some(glam::DVec2::new(f64::from(at.x), f64::from(at.y)))
+        };
+        match operandi_core::multi_slice::multi_slice_route(&item.mesh, &project, &last, &new) {
+            Ok(route) => {
+                p.slice.edge_slice.points.extend(route);
+                true
+            }
+            Err(e) => {
+                self.status = format!("Multi Slice: {e}");
+                false
+            }
+        }
     }
 
     /// Inside Polygons: the point under `pos` inside a base polygon next to

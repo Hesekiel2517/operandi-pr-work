@@ -344,7 +344,7 @@ pub fn edge_bevel_with(
             (0..v.len()).any(|i| selected.contains(&edge_key(v[i], v[(i + 1) % v.len()])))
         })
         .collect();
-    add_support_edges(bevelled, &beside, support, what)
+    add_support_edges(bevelled, &beside, mesh.faces.len(), support, what)
 }
 
 /// One row of Support Edges in polygon `face`: from one cut on a side edge
@@ -353,11 +353,14 @@ struct SupportRow {
     face: usize,
     ends: [crate::slice_cut::EdgeCut; 2],
     through: Vec<glam::DVec3>,
+    /// The outline's corner each `through` point is inset from.
+    corners: Vec<u32>,
     /// Across a strip's end polygon (EBM-01) rather than beside a strip.
     across_end: bool,
 }
 
-/// Cut the rows that `keep` keeps; returns the cut and its edge cuts.
+/// Cut the rows that `keep` keeps, then mitre each band's inset corners;
+/// returns the cut and its edge cuts.
 fn cut_support_rows(
     mesh: &Mesh,
     rows: &[SupportRow],
@@ -380,8 +383,32 @@ fn cut_support_rows(
             through: (first..inner.len()).collect(),
         });
     }
-    let cut = crate::slice_cut::cut(mesh, &cuts, &inner, &chords)?;
+    let mut cut = crate::slice_cut::cut(mesh, &cuts, &inner, &chords)?;
+    let corners = rows.iter().filter(|r| keep(r)).flat_map(|r| &r.corners);
+    for (&corner, &point) in corners.zip(&cut.inner_points) {
+        cut.mesh = mitre_band(&cut.mesh, corner, point)?;
+    }
     Ok((cut, cuts))
+}
+
+/// EBV-04 (research 2026-12-11, T3): where a band turns a corner of the
+/// bevelled outline, an edge runs from that corner to the band's inset
+/// corner, so each strip's band is its own quad, meeting on a mitre.
+fn mitre_band(mesh: &Mesh, corner: u32, point: u32) -> Result<Mesh> {
+    let band = (0..mesh.faces.len()).find_map(|f| {
+        let v = &mesh.faces[f].vertices;
+        let (a, b) = (
+            v.iter().position(|&x| x == corner)?,
+            v.iter().position(|&x| x == point)?,
+        );
+        let n = v.len();
+        // Already joined by an edge: nothing to split.
+        ((a + 1) % n != b && (b + 1) % n != a).then_some((f, a, b))
+    });
+    match band {
+        Some((f, a, b)) => crate::polygons::polygon_split::cut_face(mesh, f, a, b),
+        None => Ok(mesh.clone()),
+    }
 }
 
 /// Support Edges on a finished bevel: in each polygon next to a strip (a
@@ -397,9 +424,16 @@ fn cut_support_rows(
 /// rows' points, so the band between the bevel's end and that edge is one
 /// flat polygon (EBM-03: a quad at Segments 1, a pentagon at Round Level
 /// 1).
+///
+/// EBV-01..06 (research 2026-12-11): the bevelled area is the strips plus
+/// every polygon the bevel added (`source_faces` and up: the caps closing
+/// a strip's end where four or more polygons met, corner fills). The ring
+/// goes round the caps too, one band in each polygon bordering them; the
+/// caps themselves are left as they are.
 fn add_support_edges(
     bevel: EdgeBevelResult,
     beside: &BTreeSet<usize>,
+    source_faces: usize,
     support: f64,
     what: &str,
 ) -> Result<EdgeBevelResult> {
@@ -414,9 +448,14 @@ fn add_support_edges(
         let v = &mesh.faces[f].vertices;
         (0..v.len()).map(move |i| (v[i], v[(i + 1) % v.len()]))
     };
-    // A strip polygon: every one of its edges is a strip edge.
+    // A polygon of the bevelled area: one the bevel added (after the
+    // source polygons, which keep their slots), or one whose every edge is
+    // a strip edge.
     let is_strip: Vec<bool> = (0..mesh.faces.len())
-        .map(|f| !mesh.is_polyline(f) && ring(f).all(|(a, b)| strip.contains(&edge_key(a, b))))
+        .map(|f| {
+            !mesh.is_polyline(f)
+                && (f >= source_faces || ring(f).all(|(a, b)| strip.contains(&edge_key(a, b))))
+        })
         .collect();
     let mut on_strip_polygon: BTreeSet<(u32, u32)> = BTreeSet::new();
     for f in (0..mesh.faces.len()).filter(|&f| is_strip[f]) {
@@ -458,12 +497,13 @@ fn add_support_edges(
             let (Some(t0), Some(t1)) = (along(start, from_side), along(end, to_side)) else {
                 continue;
             };
-            let mut through = Vec::new();
+            let (mut through, mut corners) = (Vec::new(), Vec::new());
             let mut i = first;
             while follows_outline && i != last {
                 let corner = (i + 1) % n;
                 let (c, back, ahead) = (v[corner], v[i], v[(corner + 1) % n]);
                 through.push(at(c) + (unit(c, back) + unit(c, ahead)) * support);
+                corners.push(c);
                 i = corner;
             }
             let cut = |a, b, t| EdgeCut { a, b, t, at: None };
@@ -471,6 +511,7 @@ fn add_support_edges(
                 face: f,
                 ends: [cut(start, from_side, t0), cut(end, to_side, t1)],
                 through,
+                corners,
                 across_end: !follows_outline,
             });
         }

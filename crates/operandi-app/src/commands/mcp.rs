@@ -579,7 +579,12 @@ impl Operandi {
         // tools on and drag them, so an active tool doesn't stop them.
         let acts_as_person = matches!(tool, "app_command" | "pointer_stroke");
         if !acts_as_person
-            && (self.editor.session.has_active_task()
+            && ((self.editor.session.has_active_task()
+                // Channel Haul holds no scene work (no drag between
+                // frames), and the Channels panel runs its lines while
+                // it is on.
+                && self.editor.session.active_task()
+                    != Some(operandi_core::ActiveTask::ChannelHaul))
                 || self.edge_click.is_some()
                 || self.vertex_weld)
         {

@@ -502,3 +502,25 @@ fn a_rejected_hidden_key_move_discards_every_preview() {
     assert_eq!(a.editor.scene.animation.channels, before);
     assert!(a.status.contains("isn't a number"), "{}", a.status);
 }
+
+/// #1208: with a tool open, clicks and drags in the Graph Editor still
+/// select and move keys, and the tool stays open.
+#[test]
+fn keys_select_and_drag_with_a_tool_active() {
+    let (mut a, ctx, y) = bounce_app();
+    a.run(Command::Activate(Tool::Move));
+    assert!(a.editor.session.has_active_task(), "the tool is open");
+    let p = a.graph_key_screen_pos(&y, 12.).unwrap();
+    click(&mut a, &ctx, p);
+    assert_eq!(
+        a.editor.live_selected_keys().len(),
+        1,
+        "status {}",
+        a.status
+    );
+    assert!(a.editor.session.has_active_task(), "the tool is still open");
+    drag(&mut a, &ctx, p, p + vec2(0., -60.), 8);
+    let v = key_value(&a, &y, 12.).expect("key still at 12");
+    assert!(v > 0.1, "value {v}, status {}", a.status);
+    assert!(a.editor.session.has_active_task(), "the tool is still open");
+}

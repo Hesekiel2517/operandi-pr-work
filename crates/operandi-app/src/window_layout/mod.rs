@@ -57,8 +57,10 @@ pub(crate) mod panels;
 pub(crate) mod part_center_menu;
 #[cfg(test)]
 pub(crate) mod reset_layout_dock_tests;
+pub(crate) mod side_copies;
 pub(crate) mod side_tabs;
 pub(crate) mod tool_form;
+pub(crate) mod tool_form_haul;
 pub(crate) mod tool_set_cycle;
 #[cfg(test)]
 pub(crate) mod tool_set_cycle_tests;

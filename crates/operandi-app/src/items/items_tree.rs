@@ -123,6 +123,8 @@ impl Operandi {
             let name = self.name.clone();
             self.items_tree.start_rename(ItemKey::Item(here, id), &name);
         }
+        let focused = self.scene_list_focused(ui, crate::panel_registry::PanelKind::Items);
+        self.items_tree.enter_renames(ui, &rows, focused);
         let mut state = std::mem::take(&mut self.items_tree);
         let mut editors = std::mem::take(&mut self.text_editors);
         let mut hooks = ItemsHooks {

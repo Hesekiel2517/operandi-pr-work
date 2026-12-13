@@ -35,7 +35,8 @@ The owner file `../viewport.rs` declares the files and shared helpers.
   5 mm step).
 - `pick.rs`, `pick_glyphs.rs`, `select_click.rs`, `lasso_select.rs`:
   picking and clicking.
-- `gesture.rs`, `nav_cursor.rs`: navigation gestures.
+- `gesture.rs`, `nav_cursor.rs`: navigation gestures and the pointer they
+  show (its orbit, pan and zoom shapes: `input_devices/nav_pointer.rs`).
 - `falloff_view.rs`, `falloff_screen_view.rs`, `falloff_drag.rs`:
   falloffs in the view.
 - `base_memo.rs`: values computed once per drag (`BaseMemo`).

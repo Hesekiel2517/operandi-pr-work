@@ -388,6 +388,8 @@ pub fn command_for(
     given: &str,
     given_args: &Map<String, Value>,
 ) -> Result<Option<Command>> {
+    // A held Channel Haul drag is cancelled before anything else runs.
+    e.cancel_channel_haul_drag();
     let (name, resolved) = resolve_command(given, given_args);
     // The registry decides what runs without a window (L6), and with what.
     let Some(headless) = crate::command_registry::find(&name).and_then(|e| e.json) else {

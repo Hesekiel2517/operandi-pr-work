@@ -21,12 +21,12 @@ it as a floating palette from **Layout** > **Palettes**.
 | **Search** (funnel) | Opens the search row: type part of a channel name to narrow the list. |
 | **Options** (gear) | **Group by Item** or **Flat List**, **Show Merged** (one row per channel for all the listed items), **Show Group Members** and **Show Add Transform Entries**. |
 | Name heading | The first listed item's name, or "Name, etc." when there are more. |
-| Item rows | One per item, in bold. Its **Position**, **Rotation** and **Scale** sit in their own rows under it, each with a greyed **Transform** row, then the item's type with its matrices and other channels, user channels last. |
-| Add rows | Greyed **Add Position / Rotation / Scale** rows. They do nothing yet: adding extra transforms comes with transform stacks. Hide them in **Options**. |
+| Item rows | One per item, in bold. Its **Position**, **Rotation** and **Scale** sit in their own rows under it, each with a greyed **Transform** row (added transforms sit among them in stack order), then the item's type with its matrices and other channels, user channels last. |
+| Add rows | **(add position)**, **(add rotation)** and **(add scale)**. A click adds another transform of that kind at the top of the item's transform stack, listed as its own node (for example **Position (Cube) (2)**) above the item's own. Right-click an added node to **Reset Transform** or **Delete Transform**. Hide the add rows in **Options**. |
 | **Value** | The channel's value as plain text. Driven values are blue. |
 | **S** | A mark for the channel's state: nothing at its default, a grey dot for a changed value, green when animated, red on a key, a gear for values Operandi works out, and an arrow for a channel link. Hover it for the words. Click it to set a key here. |
 | **Source** | Where the value comes from: **keys**, **edit** (changed, not keyed yet), **link**, or the render pass that holds it. |
-| **Haul** | Drag in the cell to choose which mouse button and direction will drive the channel. The Channel Haul tool that uses it comes later. |
+| **Haul** | Which mouse button and direction drive the channel in a 3D view while [Channel Haul](../animation/channel-haul.md) is on. A selected channel with no choice of its own shows the left button, sideways. Press a mouse button on the cell and drag sideways or up and down to choose that button and direction: it selects the channel and turns Channel Haul on. Click the cell for **Clear This Hauling Assignment** and **Clear All Hauling Assignments**. A row for several items whose channels differ shows a solid mouse with an any-direction arrow. Choices are saved with the scene and can be undone. |
 
 Right-click a column heading to show or hide **Value**, **S**, **Source**
 and **Haul**. Drag a heading sideways to move its column.

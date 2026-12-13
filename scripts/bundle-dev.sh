@@ -68,6 +68,13 @@ fi
 [ -n "$FEATURES" ] && FEATURES="--features $FEATURES"
 CARGO_PROFILE="$PROFILE"
 [ "$PROFILE" = debug ] && CARGO_PROFILE=dev
+# Test builds hide this machine's folders in crash reports
+# (scripts/remap-paths.sh). Off for everyday QA builds: new flags rebuild
+# everything once.
+if [ "${OPERANDI_REMAP_PATHS:-0}" = 1 ]; then
+    . scripts/remap-paths.sh
+    remap_build_paths
+fi
 # shellcheck disable=SC2086
 "$CARGO_BIN" build --locked --profile "$CARGO_PROFILE" -p operandi-app $NO_DEFAULT $FEATURES
 STAGE=$(mktemp -d /tmp/operandi-rust-bundle.XXXXXX)

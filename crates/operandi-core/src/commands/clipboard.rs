@@ -50,202 +50,26 @@ impl Default for PastePlacement {
     }
 }
 
-/// One polygon of a [`subset`]: the source polygon and which of its
-/// corners stay, in order.
-pub(crate) struct KeptFace {
-    pub source: usize,
-    pub corners: Vec<usize>,
-}
-
-/// Per-corner rows of a [`subset`]: each kept polygon's kept corners.
-fn corners<R: crate::CornerRow>(rows: &[R], faces: &[KeptFace]) -> Vec<R> {
-    faces
-        .iter()
-        .map(|f| {
-            let row = &rows[f.source];
-            f.corners.iter().map(|&c| row[c].clone()).collect()
-        })
-        .collect()
-}
-
-/// Per-point records of a [`subset`], under each kept point's new index.
-fn points<T: Clone>(
-    m: &BTreeMap<String, BTreeMap<u32, T>>,
-    id: &impl Fn(u32) -> Option<u32>,
-) -> BTreeMap<String, BTreeMap<u32, T>> {
-    m.iter()
-        .map(|(k, map)| {
-            (
-                k.clone(),
-                map.iter()
-                    .filter_map(|(v, x)| id(*v).map(|i| (i, x.clone())))
-                    .collect(),
-            )
-        })
-        .collect()
-}
+pub(crate) use crate::geometry::mesh_carry::KeptFace;
 
 /// A new mesh made of some of `source`'s polygons (or fewer of their
 /// corners) and the points they use, plus `extra_points`. Per-polygon,
 /// per-corner and per-point data follow their element; data of dropped
-/// elements goes. Returns the mesh and each source point's new index.
+/// elements goes, and a polygon that keeps only some corners leaves its
+/// polygon sets (the shared helper's `WholeOnly`). Returns the mesh and
+/// each source point's new index.
 pub(crate) fn subset(
     source: &Mesh,
     faces: &[KeptFace],
     extra_points: &BTreeSet<u32>,
 ) -> Result<(Mesh, Vec<Option<u32>>)> {
-    let mut keep = vec![false; source.vertices.len()];
-    for f in faces {
-        for &c in &f.corners {
-            keep[source.faces[f.source].vertices[c] as usize] = true;
-        }
-    }
-    for &v in extra_points {
-        if let Some(k) = keep.get_mut(v as usize) {
-            *k = true;
-        }
-    }
-    let mut point = vec![None; source.vertices.len()];
-    let mut out = Mesh::default();
-    for (v, _) in keep.iter().enumerate().filter(|(_, k)| **k) {
-        point[v] = Some(out.vertices.len() as u32);
-        out.vertices.push(source.vertices[v]);
-    }
-    let id = |v: u32| point.get(v as usize).copied().flatten();
-    // Source polygon -> new polygon, only when all its corners stayed (so
-    // whole-polygon records like sets stay meaningful).
-    let mut whole: BTreeMap<usize, u32> = BTreeMap::new();
-    for (i, f) in faces.iter().enumerate() {
-        let src = &source.faces[f.source];
-        out.faces.push(Face {
-            vertices: f
-                .corners
-                .iter()
-                .map(|&c| id(src.vertices[c]).expect("kept"))
-                .collect(),
-            uv: src
-                .uv
-                .as_ref()
-                .map(|uv| f.corners.iter().map(|&c| uv[c]).collect()),
-            ..src.clone()
-        });
-        if f.corners.len() == src.vertices.len() {
-            whole.insert(f.source, i as u32);
-        }
-    }
-    out.uv_maps = source
-        .uv_maps
-        .iter()
-        .map(|(k, rows)| (k.clone(), corners(rows, faces)))
-        .collect();
-    // Polyline spans aren't surface edges; filtering on all spans is fine.
-    let edges: BTreeSet<(u32, u32)> = (0..out.faces.len())
-        .flat_map(|f| out.element_spans(f).collect::<Vec<_>>())
-        .map(|(a, b)| (a.min(b), a.max(b)))
-        .collect();
-    let (a, at) = (&source.attributes, &mut out.attributes);
-    at.typed_maps = a
-        .typed_maps
-        .iter()
-        .map(|(k, m)| {
-            let mut m = m.clone();
-            m.points = m
-                .points
-                .iter()
-                .filter_map(|(v, x)| id(*v).map(|i| (i, x.clone())))
-                .collect();
-            if !m.corners.is_empty() {
-                m.corners = corners(&m.corners, faces);
-            }
-            (k.clone(), m)
-        })
-        .collect();
-    at.vertex_sets = a
-        .vertex_sets
-        .iter()
-        .map(|(k, s)| (k.clone(), s.iter().filter_map(|&v| id(v)).collect()))
-        .collect();
-    at.polygon_sets = a
-        .polygon_sets
-        .iter()
-        .map(|(k, s)| {
-            (
-                k.clone(),
-                s.iter()
-                    .filter_map(|f| whole.get(&(*f as usize)).copied())
-                    .collect(),
-            )
-        })
-        .collect();
-    at.set_groups = a.set_groups.clone();
-    at.point_uvs = points(&a.point_uvs, &id);
-    at.point_weights = points(&a.point_weights, &id);
-    at.point_colors = points(&a.point_colors, &id);
-    at.relative_morphs = points(&a.relative_morphs, &id);
-    at.corner_weights = a
-        .corner_weights
-        .iter()
-        .map(|(k, rows)| (k.clone(), corners(rows, faces)))
-        .collect();
-    at.corner_colors = a
-        .corner_colors
-        .iter()
-        .map(|(k, rows)| (k.clone(), corners(rows, faces)))
-        .collect();
-    at.corner_normals = a
-        .corner_normals
-        .iter()
-        .map(|(k, rows)| (k.clone(), corners(rows, faces)))
-        .collect();
-    at.uv_records = a
-        .uv_records
-        .iter()
-        .map(|(k, rows)| (k.clone(), corners(rows, faces)))
-        .collect();
-    at.normal_map_order = a.normal_map_order.clone();
-    if !a.representations.is_empty() {
-        at.representations = faces.iter().map(|f| a.representations[f.source]).collect();
-    }
-    if !a.smoothing_labels.is_empty() {
-        at.smoothing_labels = faces
-            .iter()
-            .map(|f| a.smoothing_labels[f.source].clone())
-            .collect();
-    }
-    at.degenerate_faces = a
-        .degenerate_faces
-        .iter()
-        .filter_map(|f| whole.get(&(*f as usize)).copied())
-        .collect();
-    at.creases = a
-        .creases
-        .iter()
-        .filter_map(|c| {
-            let (x, y) = (id(c.a)?, id(c.b)?);
-            let (x, y) = (x.min(y), x.max(y));
-            edges.contains(&(x, y)).then(|| crate::MeshCrease {
-                a: x,
-                b: y,
-                ..c.clone()
-            })
-        })
-        .collect();
-    at.edge_sets = a
-        .edge_sets
-        .iter()
-        .map(|(k, s)| {
-            (
-                k.clone(),
-                s.iter()
-                    .filter_map(|&(x, y)| {
-                        let (x, y) = (id(x)?, id(y)?);
-                        let e = (x.min(y), x.max(y));
-                        edges.contains(&e).then_some(e)
-                    })
-                    .collect(),
-            )
-        })
-        .collect();
+    use crate::geometry::mesh_carry::PartialPolygonRecords;
+    let (out, point) = crate::geometry::mesh_carry::subset(
+        source,
+        faces,
+        extra_points,
+        PartialPolygonRecords::WholeOnly,
+    );
     out.validate()?;
     Ok((out, point))
 }
@@ -259,6 +83,10 @@ pub(crate) fn whole_faces(mesh: &Mesh, keep: impl Fn(usize) -> bool) -> Vec<Kept
         })
         .collect()
 }
+
+/// The function before its split, against the split one.
+#[cfg(test)]
+mod subset_old_vs_new_tests;
 
 fn loose_points(mesh: &Mesh) -> BTreeSet<u32> {
     mesh.used_points()

@@ -12,6 +12,8 @@ pub(crate) enum ToolPanel {
     Pen,
     SolidSketch,
     Reduction,
+    /// The channels Channel Haul would change (channel_haul_ui.rs).
+    ChannelHaul,
     Bridge,
     Spike,
     Ellipsoid,
@@ -103,6 +105,10 @@ impl Operandi {
         if let Some(text) = self.fields.get(key) {
             crate::numeric_tab::register(ui, &response, Some(text));
         }
+        // Dragging the value itself scrubs too; a still click types.
+        let shown = self.fields.get(key).cloned().unwrap_or_default();
+        let body = scrub::body(ui, &response, &shown);
+        let handle = scrub::driver(handle, body.as_ref());
         if response.has_focus() {
             self.field_focus = Some(response.id);
             self.field_focus_words = false;
@@ -423,6 +429,9 @@ impl Operandi {
         if e.session.reduction.is_some() {
             return "Polygon Reduction";
         }
+        if e.session.channel_haul.is_some() {
+            return "Channel Haul";
+        }
         if e.session.bridge.is_some() {
             return "Bridge";
         }
@@ -463,6 +472,8 @@ impl Operandi {
             ToolPanel::SolidSketch
         } else if e.session.reduction.is_some() {
             ToolPanel::Reduction
+        } else if e.session.channel_haul.is_some() {
+            ToolPanel::ChannelHaul
         } else if e.session.bridge.is_some() {
             ToolPanel::Bridge
         } else if e.session.spike.is_some() {
@@ -520,6 +531,7 @@ impl Operandi {
             ToolPanel::Pen => self.tool_panel::<pen_interactive_ui::PenFields>(ui),
             ToolPanel::SolidSketch => self.tool_panel::<solid_sketch_ui::SolidSketchFields>(ui),
             ToolPanel::Reduction => self.tool_panel::<reduction_panel::ReductionFields>(ui),
+            ToolPanel::ChannelHaul => self.channel_haul_properties(ui),
             ToolPanel::Bridge => self.tool_panel::<bridge_panel::BridgeFields>(ui),
             ToolPanel::Spike => self.tool_panel::<spike_panel::SpikeFields>(ui),
             ToolPanel::Ellipsoid => self.tool_panel::<ellipsoid_panel::EllipsoidFields>(ui),
@@ -568,7 +580,7 @@ impl Operandi {
             ToolPanel::Primitive => self.confirm_form::<primitive_panel::PrimitiveFields>(),
             ToolPanel::Live => self.confirm_form::<live_fields::LiveFields>(),
             ToolPanel::EdgeInsert => self.confirm_form::<edge_panel::EdgeInsertFields>(),
-            ToolPanel::None => true,
+            ToolPanel::ChannelHaul | ToolPanel::None => true,
         }
     }
 

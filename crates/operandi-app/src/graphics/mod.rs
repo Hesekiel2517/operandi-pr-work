@@ -35,6 +35,7 @@ pub(crate) mod gpu_arena;
 pub(crate) mod gpu_backend;
 pub(crate) mod gpu_chunks;
 pub(crate) mod gpu_memory;
+pub(crate) mod gpu_requirements;
 pub(crate) mod gpu_scene;
 pub(crate) mod grid;
 #[cfg(test)]

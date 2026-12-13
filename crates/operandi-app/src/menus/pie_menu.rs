@@ -685,7 +685,7 @@ impl Operandi {
             .filter(|h| !h.contains(char::is_whitespace))
             && self.palettes.find(hash).is_some()
         {
-            return (None, Mark::Toggle(self.palette_open(hash)));
+            return (None, Mark::Toggle(self.palette_shown(hash)));
         }
         if let Some(rest) = lowered.strip_prefix("action center ") {
             if rest == "part" {

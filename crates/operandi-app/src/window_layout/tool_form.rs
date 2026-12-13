@@ -855,6 +855,9 @@ pub(crate) trait ToolFields {
     fn form(app: &Operandi, p: &Self::P) -> ToolForm<Self::P>;
     /// Hands a candidate to the editor: Ok when it took it.
     fn publish(app: &mut Operandi, p: Self::P) -> std::result::Result<(), String>;
+    /// The panel the drag layer writes this tool's values through, so its
+    /// number fields carry haul icons (UIC-326); `None`: no icons.
+    const HAUL_PANEL: Option<crate::haul_view::Panel> = None;
     /// After a publish was accepted (status text and the like).
     fn published(_app: &mut Operandi) {}
     /// Nothing pending: may the tool be dropped or applied?
@@ -1238,10 +1241,12 @@ impl Operandi {
         let Some(p) = T::params(self) else {
             return;
         };
+        let form = T::form(self, &p);
+        let haul = self.haul_cell_owner::<T>(&form);
         let mut items = Vec::new();
-        keep(T::form(self, &p).items, &mut items);
+        keep(form.items, &mut items);
         let mut out = Outcome::default();
-        self.draw_items(ui, &items, &p, &mut out);
+        self.draw_with_haul_cells(ui, haul, &items, &p, &mut out);
         self.apply_form_outcome::<T>(ui.ctx(), out);
     }
 
@@ -1255,9 +1260,27 @@ impl Operandi {
             return;
         };
         let form = T::form(self, &p);
+        let haul = self.haul_cell_owner::<T>(&form);
         let mut out = Outcome::default();
-        self.draw_items(ui, &form.items, &p, &mut out);
+        self.draw_with_haul_cells(ui, haul, &form.items, &p, &mut out);
         self.apply_form_outcome::<T>(ui.ctx(), out);
+    }
+
+    /// `draw_items`, with the haul icons' column at the left when the
+    /// panel belongs to a haul owner (UIC-326).
+    fn draw_with_haul_cells<P: 'static>(
+        &mut self,
+        ui: &mut Ui,
+        haul: Option<crate::haul_view::Owner>,
+        items: &[Item<P>],
+        p: &P,
+        out: &mut Outcome<P>,
+    ) {
+        let before = std::mem::replace(&mut self.drawing_haul, haul);
+        crate::window_layout::tool_form_haul::with_gutter(ui, haul.is_some(), |ui| {
+            self.draw_items(ui, items, p, out)
+        });
+        self.drawing_haul = before;
     }
 
     fn apply_form_outcome<T: ToolFields>(&mut self, ctx: &Context, out: Outcome<T::P>) {
@@ -1483,6 +1506,12 @@ impl Operandi {
         // (LAY-82); the row lights green under the pointer.
         if self.workbench_pick_property(ui, key, label, drawn.response.rect) {
             return;
+        }
+        // UIC-326: the haul icon left of a haulable number field.
+        if let Some(owner) = self.drawing_haul
+            && crate::window_layout::tool_form_haul::haulable(f)
+        {
+            self.field_haul_cell(ui, owner, key, label, drawn.response.rect);
         }
         if let Some(change) = picked {
             out.options.push((change, f.command.clone()));

@@ -34,6 +34,7 @@ pub(crate) mod mouse_rule_tests;
 pub(crate) mod native;
 #[cfg(test)]
 pub(crate) mod nav_lock_hide_tests;
+pub(crate) mod nav_pointer;
 pub(crate) mod parity_keys;
 pub(crate) mod reference_keymap;
 #[cfg(test)]

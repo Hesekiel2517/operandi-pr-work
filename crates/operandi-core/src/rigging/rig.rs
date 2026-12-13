@@ -377,6 +377,25 @@ pub const MATH_OPS: &[&str] = &[
     "add", "subtract", "multiply", "divide", "min", "max", "power",
 ];
 
+/// A Math modifier's operation: its `op` name, `add` when it has none.
+pub fn math_op(p: &Piece) -> &str {
+    p.names.get("op").map(String::as_str).unwrap_or("add")
+}
+
+/// What a Math operation computes, written with its inputs (#1193): the
+/// Schematic shows it under the node's name and in its menu.
+pub fn math_formula(op: &str) -> &'static str {
+    match op {
+        "subtract" => "A − B",
+        "multiply" => "A × B",
+        "divide" => "A ÷ B",
+        "min" => "min(A, B)",
+        "max" => "max(A, B)",
+        "power" => "A ^ B",
+        _ => "A + B",
+    }
+}
+
 /// Constraint kinds (RG-26..46), in menu order.
 pub const CONSTRAINTS: &[&str] = &[
     "position",
@@ -892,7 +911,7 @@ pub fn modifier_value(
         }
         "mod.math" => {
             let (a, b) = (v("A"), v("B"));
-            match p.names.get("op").map(String::as_str).unwrap_or("add") {
+            match math_op(p) {
                 "subtract" => a - b,
                 "multiply" => a * b,
                 "divide" => a / b,
@@ -923,6 +942,24 @@ pub fn modifier_value(
         "mod.expression" => expression_value(p, value, scene),
         _ => return None,
     })
+}
+
+/// Names an expression reads without an input wire (RG-60).
+pub const EXPRESSION_BUILT_INS: &[&str] = &["time", "frame"];
+
+/// The inputs an Expression modifier's formula reads (#1194): its
+/// variables other than the built-ins, sorted; none while it doesn't parse.
+pub fn expression_inputs(p: &Piece) -> Vec<String> {
+    p.names
+        .get("expr")
+        .and_then(|source| crate::rig_expression::Expr::parse(source).ok())
+        .map(|expr| {
+            expr.variables()
+                .into_iter()
+                .filter(|v| !EXPRESSION_BUILT_INS.contains(&v.as_str()))
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 /// RG-60: the expression with its inputs, `time` (seconds) and `frame`

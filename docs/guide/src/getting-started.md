@@ -157,11 +157,15 @@ You move around with the **Alt** key held down and a mouse drag in the
 | Zoom to a box | **Alt+Control** + right drag a rectangle |
 
 As soon as you hold the keys over a view, and while you drag, the
-pointer shows what the drag does: a hand to orbit (closed while you
-drag), a four-way cross to pan, a magnifier to zoom.
+pointer shows what the drag does: a circular arrow to orbit (also for
+roll and look around), four arrowheads to pan, a magnifying glass to
+zoom (also for zoom to a box). The shape is set when you press the
+button and holds until you let go, even if you change keys or the
+pointer leaves the view.
 
 You can also drag the **Navigation buttons** at the right of the
-**View header** to pan, orbit and zoom without a key held.
+**View header** to pan, orbit and zoom without a key held. Hovering
+one shows its pointer.
 Looking through a camera, **A** and **Shift+A** move the camera itself
 (without turning it) and focus it on what they fit.
 

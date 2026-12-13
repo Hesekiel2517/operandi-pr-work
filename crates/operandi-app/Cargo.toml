@@ -32,6 +32,11 @@ serde.workspace = true
 serde_json.workspace = true
 
 egui-wgpu = "0.33"
+# Our patched copy (vendor/egui-winit): tells keypad digits from the main
+# row on Linux and Windows, and draws our own navigation pointers on every
+# platform (input_devices/nav_pointer.rs). eframe already uses it; this only
+# names it.
+egui-winit = { version = "=0.33.3", default-features = false }
 # Already locked through egui; inspect installed face identity, never rasterize here.
 ttf-parser = "=0.25.1"
 resvg = { version = "=0.48.1", default-features = false }
@@ -48,10 +53,7 @@ image = { version = "=0.25.10", default-features = false, features = ["png", "jp
 exr = { version = "=1.74.3", default-features = false }
 sysinfo = { version = "0.40.3", default-features = false, features = ["system"] }
 
-# Our patched copy (vendor/egui-winit): tells keypad digits from the main
-# row on Linux and Windows. eframe already uses it; this only names it.
 [target.'cfg(not(target_os = "macos"))'.dependencies]
-egui-winit = { version = "=0.33.3", default-features = false }
 # Reading the graphics card's memory through Vulkan (gpu_memory.rs). Already
 # in the build through wgpu, at this version.
 ash = { version = "=0.38.0", default-features = false }

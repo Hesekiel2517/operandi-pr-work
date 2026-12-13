@@ -5,58 +5,102 @@
 //!   one: left button, sideways (CHL-181).
 //! - Hovering an empty cell shows the faint "unassigned" mouse (CHL-182).
 //! - Pressing a button on a cell and dragging sideways or up and down
-//!   assigns that button and direction and selects the channel (CHL-183).
-//! - A click without a drag opens Clear This / Clear All (CHL-184).
+//!   assigns that button and direction, selects the channel and turns the
+//!   Channel Haul tool on (CHL-183). The assignment is scene data
+//!   (`Animation::hauls`), set by `operandi.channel.haulAssign`, so it is
+//!   one undo step, is saved, and comes back when the item is reselected.
+//! - A click without a drag opens Clear This / Clear All (CHL-184), run as
+//!   `operandi.channel.haulClear`.
+//! - A merged row whose channels disagree shows the "mixed" mark: the
+//!   plain mouse with the any-direction arrow, drawn solid.
 //!
-//! Provisional (docs/SPECIFICATION_QUESTIONS.md, "Channels list panel
-//! v1.1"): Operandi has no Channel Haul tool yet (CHL-185), so the column
-//! only records the assignments; they live with the panel for the session,
-//! not in the scene file.
+//! Provisional (docs/SPECIFICATION_QUESTIONS.md, CHL-180..185 and OH-Q9):
+//! Clear All clears the items the panel is showing.
 use crate::anim::channels_list_icons::paint_haul;
+use crate::anim::channels_list_rows::RowFor;
 use crate::unavailable::Gate;
 use crate::*;
+use operandi_core::Scene;
 use operandi_core::animation::ChannelKey;
-use std::collections::BTreeMap;
+use operandi_core::haul::{Axis, Button, Slot};
+use std::collections::BTreeSet;
 
 /// How far a press must move before it picks a direction, points.
 const DRAG_PICK: f32 = 4.;
 
-/// One channel's haul: a mouse button (0 left, 1 middle, 2 right) and a
-/// drag direction.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Haul {
-    pub button: usize,
-    pub vertical: bool,
-}
+/// The tool line that turns Channel Haul on (CHL-183).
+pub(crate) const TOOL_ON: &str = "tool.set channel.haul on";
 
-/// CHL-181: what a plain selection gets.
-pub(crate) const IMPLICIT: Haul = Haul {
-    button: 0,
-    vertical: false,
-};
-
-/// The explicit assignments (CHL-183).
-pub(crate) type Hauls = BTreeMap<ChannelKey, Haul>;
-
-/// The button `b` as a haul button index.
-fn button_index(b: PointerButton) -> Option<usize> {
+/// The button `b` as a haul button.
+fn button_of(b: PointerButton) -> Option<Button> {
     match b {
-        PointerButton::Primary => Some(0),
-        PointerButton::Middle => Some(1),
-        PointerButton::Secondary => Some(2),
+        PointerButton::Primary => Some(Button::Left),
+        PointerButton::Middle => Some(Button::Middle),
+        PointerButton::Secondary => Some(Button::Right),
         _ => None,
     }
+}
+
+/// The word a command line uses for `button`.
+fn button_word(button: Button) -> &'static str {
+    match button {
+        Button::Left => "left",
+        Button::Middle => "middle",
+        Button::Right => "right",
+    }
+}
+
+/// The word a command line uses for `axis`.
+fn axis_word(axis: Axis) -> &'static str {
+    match axis {
+        Axis::Sideways => "sideways",
+        Axis::Up => "up",
+    }
+}
+
+/// What a Haul cell shows for its channels.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum CellMark {
+    /// Nothing assigned and not selected: blank (faint mouse on hover).
+    Empty,
+    /// Every channel of the row hauls the same way.
+    One(Slot),
+    /// The merged row's channels disagree.
+    Mixed,
+}
+
+/// What the cell for `keys` shows: each channel's own assignment, else the
+/// implicit one when the row is selected (CHL-181); channels that disagree
+/// give [`CellMark::Mixed`].
+pub(crate) fn cell_mark(scene: &Scene, keys: &[ChannelKey], selected: bool) -> CellMark {
+    let mut slots = keys.iter().map(|k| {
+        scene
+            .animation
+            .hauls
+            .get(k)
+            .copied()
+            .or(selected.then_some(Slot::IMPLICIT))
+    });
+    let Some(first) = slots.next() else {
+        return CellMark::Empty;
+    };
+    if slots.any(|s| s != first) {
+        return CellMark::Mixed;
+    }
+    first.map_or(CellMark::Empty, CellMark::One)
 }
 
 /// What the cell asks for this frame.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum HaulAsk {
     None,
-    /// Assign this haul to the row's channels and select them.
-    Assign(Haul),
-    /// Clear the row's own assignment (Clear This Hauling Assignment).
+    /// Assign this slot to the row's channels, select them and turn the
+    /// tool on.
+    Assign(Slot),
+    /// Clear the row's own assignments (Clear This Hauling Assignment).
     ClearThis,
-    /// Clear every assignment (Clear All Hauling Assignments).
+    /// Clear every assignment on the items shown (Clear All Hauling
+    /// Assignments).
     ClearAll,
 }
 
@@ -65,69 +109,36 @@ pub(crate) fn cell(
     ui: &mut Ui,
     id: Id,
     rect: Rect,
-    hauls: &Hauls,
+    scene: &Scene,
     keys: &[ChannelKey],
     selected: bool,
 ) -> HaulAsk {
-    let own = keys.iter().find_map(|k| hauls.get(k)).copied();
-    let shown = own.or(selected.then_some(IMPLICIT));
+    let own = keys.iter().any(|k| scene.animation.hauls.contains_key(k));
     let hit = ui.interact(rect, id, Sense::click_and_drag());
-    match shown {
-        Some(h) => paint_haul(
-            ui.painter(),
+    match cell_mark(scene, keys, selected) {
+        CellMark::One(slot) => paint_haul(
+            ui,
             rect,
-            Some(h.button),
-            Some(h.vertical),
-            theme::text(),
+            Some(button_index(slot.button)),
+            Some(slot.axis == Axis::Up),
+            false,
         ),
-        None if hit.hovered() => paint_haul(
-            ui.painter(),
-            rect,
-            None,
-            None,
-            theme::weak_text().gamma_multiply(0.6),
-        ),
-        None => {}
+        CellMark::Mixed => paint_haul(ui, rect, None, None, false),
+        CellMark::Empty if hit.hovered() => paint_haul(ui, rect, None, None, true),
+        CellMark::Empty => {}
     }
     let hit = hit.on_hover_text(
         "Drag here with a mouse button, sideways or up and down, to haul this channel with \
          that button and direction; click for the clear menu",
     );
     let mut ask = HaulAsk::None;
-    if hit.dragged() && !ui.data(|d| d.get_temp::<bool>(id.with("picked")).unwrap_or(false)) {
-        let total = hit
-            .interact_pointer_pos()
-            .zip(ui.input(|i| i.pointer.press_origin()))
-            .map(|(p, o)| p - o)
-            .unwrap_or_default();
-        let button = [
-            PointerButton::Primary,
-            PointerButton::Middle,
-            PointerButton::Secondary,
-        ]
-        .into_iter()
-        .find(|b| hit.dragged_by(*b))
-        .and_then(button_index);
-        if let Some(button) = button
-            && total.length() >= DRAG_PICK
-        {
-            ui.data_mut(|d| d.insert_temp(id.with("picked"), true));
-            ask = HaulAsk::Assign(Haul {
-                button,
-                vertical: total.y.abs() > total.x.abs(),
-            });
-        }
-    }
-    if hit.drag_stopped() {
-        ui.data_mut(|d| d.remove::<bool>(id.with("picked")));
+    if let Some((slot, _)) = pick_slot(ui, id, &hit) {
+        ask = HaulAsk::Assign(slot);
     }
     egui::Popup::menu(&hit).show(|ui| {
         if ui
             .gated(
-                crate::unavailable::unless(
-                    own.is_some(),
-                    "This channel has no assignment of its own",
-                ),
+                crate::unavailable::unless(own, "This channel has no assignment of its own"),
                 egui::Button::new("Clear This Hauling Assignment"),
             )
             .clicked()
@@ -137,7 +148,10 @@ pub(crate) fn cell(
         }
         if ui
             .gated(
-                crate::unavailable::unless(!hauls.is_empty(), "No channel has an assignment"),
+                crate::unavailable::unless(
+                    !scene.animation.hauls.is_empty(),
+                    "No channel has an assignment",
+                ),
                 egui::Button::new("Clear All Hauling Assignments"),
             )
             .clicked()
@@ -149,34 +163,112 @@ pub(crate) fn cell(
     ask
 }
 
+/// A drag on a haul cell (CHL-183, UIC-326): once the press has moved
+/// [`DRAG_PICK`] points, the button and direction it picked, and whether
+/// Ctrl was held (replace rather than add). Once per drag. On a Mac,
+/// Cmd+left stands for the middle button and Cmd+Shift+left for the
+/// right (DL-Q04, as in the 3D view).
+pub(crate) fn pick_slot(ui: &Ui, id: Id, hit: &Response) -> Option<(Slot, bool)> {
+    let picked = id.with("picked");
+    if hit.drag_stopped() {
+        ui.data_mut(|d| d.remove::<bool>(picked));
+        return None;
+    }
+    if !hit.dragged() || ui.data(|d| d.get_temp::<bool>(picked).unwrap_or(false)) {
+        return None;
+    }
+    let total = hit
+        .interact_pointer_pos()
+        .zip(ui.input(|i| i.pointer.press_origin()))
+        .map(|(p, o)| p - o)
+        .unwrap_or_default();
+    if total.length() < DRAG_PICK {
+        return None;
+    }
+    let mods = ui.input(|i| i.modifiers);
+    let button = [
+        PointerButton::Primary,
+        PointerButton::Middle,
+        PointerButton::Secondary,
+    ]
+    .into_iter()
+    .find(|b| hit.dragged_by(*b))
+    .and_then(|b| match (b, crate::haul_view::trackpad_button(mods)) {
+        (PointerButton::Primary, Some(stand_in)) => Some(stand_in),
+        _ => button_of(b),
+    })?;
+    ui.data_mut(|d| d.insert_temp(picked, true));
+    let axis = if total.y.abs() > total.x.abs() {
+        Axis::Up
+    } else {
+        Axis::Sideways
+    };
+    Some((Slot { button, axis }, mods.ctrl))
+}
+
+/// `button` as the haul mark's index (0 left, 1 middle, 2 right).
+pub(crate) fn button_index(button: Button) -> usize {
+    match button {
+        Button::Left => 0,
+        Button::Middle => 1,
+        Button::Right => 2,
+    }
+}
+
+/// The items the panel's rows show (Clear All's reach, OH-Q9).
+pub(crate) fn shown_items(rows: &[RowFor]) -> BTreeSet<u64> {
+    let mut items = BTreeSet::new();
+    for row in rows {
+        match row {
+            RowFor::Channel(keys) => items.extend(keys.iter().map(|k| k.item)),
+            RowFor::Item(item) => {
+                items.insert(*item);
+            }
+            _ => {}
+        }
+    }
+    items
+}
+
 impl Operandi {
-    /// Does what a Haul cell asked (CHL-183, 184); answers the selection
-    /// line an assignment runs.
+    /// Does what a Haul cell asked (CHL-183, 184); answers the command
+    /// lines to run, each action as one undo step (FreeHaul stage 1).
     pub(crate) fn channels_list_haul(&mut self, keys: &[ChannelKey], ask: HaulAsk) -> Vec<String> {
-        let hauls = &mut self.channels_list.hauls;
+        let list = keys
+            .iter()
+            .map(ChannelKey::text)
+            .collect::<Vec<_>>()
+            .join(",");
         match ask {
             HaulAsk::None => Vec::new(),
-            HaulAsk::Assign(h) => {
-                for k in keys {
-                    hauls.insert(k.clone(), h);
+            HaulAsk::Assign(slot) => {
+                let mut lines = vec![
+                    format!(
+                        "operandi.channel.haulAssign channels:{list} button:{} axis:{}",
+                        button_word(slot.button),
+                        axis_word(slot.axis)
+                    ),
+                    format!("operandi.channel.select channels:{list}"),
+                ];
+                if self.editor.session.channel_haul.is_none() {
+                    lines.push(TOOL_ON.into());
                 }
-                self.status =
-                    "Channel Haul assignment set; the Channel Haul tool comes later".into();
-                let all: Vec<String> = keys.iter().map(ChannelKey::text).collect();
-                vec![format!(
-                    "operandi.channel.select channels:{}",
-                    all.join(",")
-                )]
+                self.status = "Hauling assigned; Channel Haul is on".into();
+                lines
             }
-            HaulAsk::ClearThis => {
-                for k in keys {
-                    hauls.remove(k);
-                }
-                Vec::new()
-            }
+            HaulAsk::ClearThis => vec![format!("operandi.channel.haulClear channels:{list}")],
             HaulAsk::ClearAll => {
-                hauls.clear();
-                Vec::new()
+                let items: Vec<String> = shown_items(&self.channels_list.rows)
+                    .iter()
+                    .map(u64::to_string)
+                    .collect();
+                if items.is_empty() {
+                    return Vec::new();
+                }
+                vec![format!(
+                    "operandi.channel.haulClear items:{}",
+                    items.join(",")
+                )]
             }
         }
     }

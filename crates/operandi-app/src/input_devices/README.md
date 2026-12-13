@@ -9,6 +9,8 @@ shortcut text, pen tablets (pressure, tilt), and 3D mice (SpaceMouse).
 - `input.rs`: translates native events. A complete fast drag can arrive
   within one frame, so events are coalesced carefully.
 - `native.rs`: platform glue.
+- `nav_pointer.rs`: the orbit, pan and zoom pointers view navigation
+  shows (#1144), drawn in code and shown through the patched egui-winit.
 - `key_toggles.rs`, `drop_keys.rs`: hold-to-use and the way out of any
   tool.
 - `tablet.rs`: pen tablet input.

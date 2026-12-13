@@ -2865,8 +2865,14 @@ Polygon Slice (Shift+C).
   way. One path per session: after closing, clicks are refused until Drop.
 - **SL-Q08.** Edge Slice Offset (cuts into a polygon's interior) isn't built
   (greyed at 0).
-- **SL-Q09.** Edge Slice Multi Slice only draws the dashed line (no cuts along
-  it). Always Raycast off lets wireframe views pick edges behind the surface.
+- **SL-Q09.** Edge Slice Multi Slice cuts along the straight line (#1214, note
+  1214): a far click gets a point on every edge the line crosses, walked
+  polygon to polygon. Provisional: the line is straight ON SCREEN and the
+  points sit where it meets each edge (O1, O2); a line through a corner is
+  not special-cased (O3); no preview of the middle points (O4); Shift+click
+  to start a separate chain is not built (one chain per cut); the walk
+  stops with a status if the line leaves the mesh (a sphere's far side).
+  Always Raycast off lets wireframe views pick edges behind the surface.
   Snap Value also keeps a point one step off the edge ends. A Ctrl or Split
   at Middle point stays at the middle while dragged.
 - **SL-Q10.** Polygon Slice Angle Snap acts while global snapping (X) is on or
@@ -11140,6 +11146,12 @@ Emboss press (SF-25). 75 of the 146 reference cases match
 - Built: EBM-01/04 (the offset edges close into one ring: each end polygon gets one straight edge between the two side rows' points), EBM-03 (the band between the bevel's end and that edge is one flat polygon). EBM-02 already held on main: a bevelled edge ending at a corner cuts the corner off the end polygon, no triangle. All five reference cases (square and triangle ends, mitering on/off, Round Level 0/1) match point and polygon counts.
 - **EBM-Q1** Several bevelled edges meeting at one corner, Width mode, Square/Sharp shapes and non-flat end regions weren't measured. Polygons beside a bevelled edge keep following the strip's outline; every other polygon next to a strip gets one straight edge. Where two ends' rows across one end polygon would cross (three sides of a square bevelled wide), the end polygons keep no row. *Provisional.*
 
+## Edge Bevel Mitering Offset round a corner cap (research note EBV-01..06, 2026-12-11, branch edge-bevel-miter-cap-ring)
+
+- Built: EBV-03/06 (the ring also goes round the cap closing a strip's end where four or more polygons meet: one band in each polygon bordering it, the cap unchanged), EBV-05 (a strip's far cap too). EBV-01/02 (the caps themselves) already held. V4, V5 and T4 match point and polygon counts with mitering on and off.
+- Built: EBV-04 (two strips meeting at a corner share an edge; with mitering their bands meet on a mitre edge from the shared corner to the bands' inset corner) and Square/Sharp at a four-polygon corner (the old point stays as the strip's middle point, no cap). T3 and V4 Square/Sharp match the reference counts.
+- **EBV-Q1** Round Level above 0 at a cap corner, three or more bevelled edges at one corner, and Width mode's distance rule weren't measured. *Provisional.*
+
 ## Setup toolset gaps (MISSING-TOOLS 2026-11-23, branch setup-toolset-gaps)
 
 - Built: the Setup set's **Locator** button (Add Locator, also in the Animation set), a **Match** row (Match, Position, Rotation, Scale: `item.drop action:match…` with no destination) and a **Work Plane** row (Align to Selection, and the new `operandi.workPlane.reset`). Text buttons until the icon studio renders icons for them.
@@ -11440,6 +11452,8 @@ The menu provisionally runs Flip U, Rotate Polygons and Mirror about U = 0.5.
   old turn axis and Both Sides are dropped.
 - DI-Q2: Weight Map weights are clamped to 0..1.
 
+- LXO-STACK-Q1: answered (research note lxo-transform-types-2026-12-11): `none` = user-added entry, `21` = Zero, `piv`/`sys`/`inv` = pivots. Built: `none` entries kept as stack entries. Open: an added Rotation entry uses the item's rotation order; the format 2-4 reader and export still use the fixed stack.
+
 ## Channels list panel (CHL-xx, 2026-12-11, provisional)
 
 - CHL-21: Operandi items carry their transforms themselves (no separate
@@ -11487,14 +11501,46 @@ The menu provisionally runs Flip U, Rotate Polygons and Mirror about U = 0.5.
 
 ### Channels list panel v1.1 (spec delta CHL-130..226, 2026-12-11, provisional)
 
-- CHL-140..147: Operandi has no transform stack yet (#1074), so the Add
-  Position / Rotation / Scale rows are greyed and only show a status
-  message (Jason 2026-12-11: grey what isn't backed so the panel can merge
-  first). The Transform matrix and the item-type matrices are greyed
+- CHL-58 (approved departure, Jason 2026-12-11): a press and drag on a
+  number in the Value column scrubs it (same rates and Shift/Option/Ctrl as
+  number fields; one undo step per drag; a drag on an unselected row
+  selects it). A still click works as before. Reason: users long asked the
+  reference app for this and never got it, and it fits "dragging for
+  everything" across Operandi's number fields.
+- CHL-140..147 (updated with transform stacks stage 1): an "(add ...)" row
+  runs `operandi.transform.addEntry kind:<kind> row:0` (one undo step);
+  added entries are listed as nodes in stack order, titled by name, with a
+  counter "(2)", "(3)" counting up from the bottom while the name is the
+  default. Entries are not items in Operandi, so the new entry is not
+  added to the item selection (CHL-147's selection part not built).
+  Right-click an added node: Reset Transform / Delete Transform. Added
+  Rotation nodes have no Rotation Order row (they turn in the item's). The Transform matrix and the item-type matrices are greyed
   placeholders; inherit rows are not listed (no inherit flags yet).
-- CHL-180..185: the Haul column records button and direction for the
-  session only (not saved, not undoable); there is no Channel Haul tool
-  yet, and assigning says so in the status bar.
+- CHL-180..185 (provisional): Haul column assignments are scene data
+  (`Animation::hauls`, native v121, undoable). An assignment drag also
+  turns the Channel Haul tool on (C over a 3D view toggles it). OH-Q8:
+  while Channel Haul is on, clicks in a 3D view don't select (UIC-78); an
+  unassigned left or right press does nothing, an unassigned middle press
+  keeps the view's middle gestures, navigation comes first. A drag is one
+  `operandi.channel.setValues` step (locked, driven and locked-item
+  channels left out); Esc, focus loss, a time change, a document switch or
+  any command mid-drag cancels it. Rates are the Value column's. OH-Q9: Clear All clears the items the panel
+  is showing. OH-Q11: Duplicate copies an item's assignments to the copy.
+- FreeHaul stage 2, UIC-326 (provisional, Jason 12-12 "sensible rules
+  for now"): tool hauls the user sets on a field's haul icon are session
+  overrides per tool (`haul::overrides`), not undo steps and not saved
+  (stage 4 saves defaults). A drag adds (OH-02), Ctrl replaces; Clear All
+  (OH-Q9) clears every slot of that tool, factory ones included, until
+  restart. OH-Q12: a value driven by several slots shows the first slot's
+  mark; the tooltip lists all. Icons only on the panels the drag writes
+  through (Live, Primitive, Smooth Shift, Cone, Ellipsoid, Shape): Bridge,
+  Spike and Mesh Stack op fields have none yet. Press order: a user's
+  right or middle value is checked before the tools' own right and middle
+  gestures (after navigation); a user's left value after the handle hit,
+  with no modifier or Ctrl only. Still clicks keep their job (transform
+  tools: left/right place the Action Center, middle repeats; MR-01 repeat;
+  Smooth Shift clone). Create sessions keep their own left drag. Ctrl makes
+  a user's left haul ten times finer, as DT-09/DT-22.
 - CHL-200: the options gear sits at the right end of the panel's header
   (the tab bar has no gear slot).
 - CHL-160: "Edited" uses the constant dot's grey; ChannelStatus::Constant
@@ -11560,3 +11606,98 @@ The menu provisionally runs Flip U, Rotate Polygons and Mirror about U = 0.5.
 - CHL-55, CHL-99: String and Divider user channels are now listed (they
   hold no number, so they were never keyable); String sets through
   `operandi.rig.userChannelSet text:`.
+
+## Navigation pointers (NC-20..32, #1144, 2026-12-11, provisional)
+
+- NC-Q1: the spec was observed on macOS only. Windows and Linux get the
+  same three Operandi pointers (orbit, pan, zoom), drawn in code
+  (`viewport/nav_pointer.rs`) as 24 px images with a centre hot spot.
+- NC-31 (drag on a header navigation icon): the pointer stays hidden and
+  held at the press point during the drag, as before (VB-Q3); the spec
+  says it stays visible and still at the icon. Hover shows the pointer.
+- NC-24 keys the shape to the navigation action (NC-11), so a remapped
+  combo shows the shape of what it does. Wheel zoom leaves the pointer
+  alone (NC-30, unchanged).
+
+## Mesh data carry: are these differences between tools intended? (MC-Q, 2026-12-11)
+
+Found while designing the shared `MeshCarry` helper (geometry/mesh_carry.rs).
+The helper keeps each tool's current result bit for bit; nothing is unified
+until Research answers.
+
+- MC-Q1: a new point between points where only some have a weight (or
+  morph delta). Polygon Subdivide gives the new point a value only when
+  every source point has one; CDT Triangulate gives it one when any source
+  has one, counting the missing ones as 0. Which is right, or do the two
+  tools really differ?
+- MC-Q2: an edge recorded as exceptional (more than two polygons, or two
+  with the same direction) after some of its polygons are deleted. Polygon
+  Remove forgets the record once the remaining uses are ordinary;
+  `Mesh::remove_faces` (used by other tools) keeps it while any use is
+  left. Internal bookkeeping, not visible behaviour: listed so the port of
+  those tools picks one rule on purpose.
+- MC-Q3: appending one mesh to another (Merge Items, Paste, generators)
+  keeps the target's current UV map and Solid Sketch and drops the
+  incoming mesh's. When the target has no UV maps, the incoming mesh's
+  chosen map is forgotten and UV tools fall back to the default pick.
+  Should the incoming choice be kept when the target has none?
+- MC-Q4: copying part of a mesh (Cut, Copy, Duplicate, Transform Repeat,
+  curve and meshop copies: `clipboard::subset`) forgets the source's
+  current UV map choice, its Solid Sketch and its exceptional-edge record.
+  The last one means a copy that includes an edge used by three polygons
+  (or twice in one direction) fails the mesh check, so that Copy is
+  refused. Should the copy keep the record for the edges it takes (and
+  the current UV map when the copy has that map)?
+- MC-Q5: a polygon that keeps only some of its corners in such a copy (Cut
+  in Vertex mode) keeps its material, part, smoothing, kind and smoothing
+  label but leaves its polygon sets and the degenerate-polygon list
+  (`WholeOnly`). Leaving the degenerate list means a copy whose partial
+  polygon is still degenerate fails the mesh check. Intended?
+- MC-Q6: a new point's averaged point data (Polygon Subdivide) is rounded
+  two ways: typed point maps add each value divided by the count, the
+  other kinds add each value times 1/count, so results can differ in the
+  last digit. Internal, nothing visible: listed so the tools pick one
+  rule on purpose when CDT Triangulate moves onto the helper.
+- MC-Q7: the tools that rebuild polygons from old ones (Polygon
+  Subdivide, the edge commands, Triangulate: `rebuild`) keep an edge set
+  entry on an edge they split or remove, so it names an edge that no
+  longer exists. Creases on such an edge are dropped instead (Subdivide
+  gives the two halves the crease). Should the halves join the edge set,
+  or the entry go? The exceptional-edge record is also kept unchanged
+  there; the tools that use `rebuild` on such meshes refuse them.
+- MC-Q8: Polygon Subdivide gives every new corner its own UV record id,
+  so the four corners at a new centre point (and the corners at a new
+  edge point) share UV coordinates but not identity: to UV tools that
+  read record ids, every new point is a seam. Spike's apex shares one id.
+  Should the corners of one new point inside one UV island share an id?
+
+## Automatic Action Center: centre fields and axis handle (AAX, issue #1166, 2026-12-12)
+
+Spec ac-axis-fields-2026-12-12 (AAX-01..18).
+
+- AAX-Q6 Centre and axis edits are not undo steps, as in the reference.
+  **Answered (Jason, 2026-12-12): follow the reference.**
+- AAX-Q7 The Center X / Y / Z rows follow a viewport press that places
+  the centre; the reference leaves them showing the last typed value.
+  **Approved departure (Jason, 2026-12-12): our rows update** (clean rule
+  where the reference is inconsistent).
+- AAX-Q4 Deform Space (AAX-01) is left out of the Automatic section until
+  its meaning is known (UIC-117). Provisional.
+- AAX-16 (sections stay in Tool Properties after the tool is dropped) is
+  not built: the rows show while a transform tool is live. Provisional.
+- AAX-Q3 The main axis starts at X (first button). Provisional.
+- AAX-07/18 The Action Axis setting is kept between Automatic and
+  Selection Center Auto Axis (both A-AUTO) and reset by any other axis
+  rule; a placement press's main axis (RBQ-2, ACR-Q46 reading (a)) now
+  sets the X / Y / Z choice.
+- AAX-Q5 Axis handle sizes: 60 px line, 8 px square (research's
+  suggestion, not measured); the square follows the pointer across the
+  plane through it square to the view. Provisional.
+- AAX-Q2 No modifier keys on the axis handle drag. Provisional.
+- LAY-50 (**Jason's correction, 2026-12-12, #1191**): the research said "each
+  palette exists once". Wrong: choosing a panel from Layout > Windows/Palettes
+  toggles a floating copy even when the panel is already docked or in a tab.
+  One floating copy per panel at most (not a new one each time). Built for
+  Toolbox, Items and Properties (side_copies.rs); the other palettes already
+  worked this way. The Float entry on a panel's header still moves the panel.
+  Specs (private repo) LAY-50 to be updated to match.

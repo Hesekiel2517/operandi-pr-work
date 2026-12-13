@@ -205,6 +205,12 @@ impl Operandi {
         self.scene_focus_tab = Some(kind);
         ui.memory_mut(|m| m.request_focus(Id::new("scene-list-focus")));
     }
+    /// Does scene list `kind` have the keyboard focus (its last click was
+    /// in it)?
+    pub(crate) fn scene_list_focused(&self, ui: &Ui, kind: panel_registry::PanelKind) -> bool {
+        self.scene_focus_tab == Some(kind)
+            && ui.memory(|m| m.has_focus(Id::new("scene-list-focus")))
+    }
     /// The upper panel group (Items, Shader Tree, Groups by default).
     pub(crate) fn items_section(&mut self, ui: &mut Ui, upper: Rect) {
         self.group_section(ui, upper, upper, false);
@@ -389,10 +395,18 @@ impl Operandi {
         // #140: a texture layer's Layer / Texture Locator choice is the
         // Shader Tree's (its locator row opens the Texture Locator tab), so
         // the strip shows and sets that.
+        // Tabs after those two (User Channels, Tags; RS-T10) are ordinary.
         let locator_tabs =
-            self.shading_tab() && tabs.len() == 2 && tabs[1] == crate::shading_panel::LOCATOR_TAB;
+            self.shading_tab() && tabs.len() >= 2 && tabs[1] == crate::shading_panel::LOCATOR_TAB;
+        let later = tabs
+            .iter()
+            .skip(2)
+            .position(|t| *t == self.properties_tab)
+            .map(|k| k + 2);
         let active = if locator_tabs {
-            usize::from(self.shading.layer_tab == crate::shading_panel::LayerTab::TextureLocator)
+            later.unwrap_or(usize::from(
+                self.shading.layer_tab == crate::shading_panel::LayerTab::TextureLocator,
+            ))
         } else {
             tabs.iter()
                 .position(|t| *t == self.properties_tab)
@@ -483,7 +497,12 @@ impl Operandi {
                 ENVIRONMENT_MATERIAL_TAB, ENVIRONMENT_TAB, EnvironmentRow,
             };
             match self.shading.environment {
-                Some(EnvironmentRow::Item(_)) => return vec![ENVIRONMENT_TAB],
+                // RS-T10: it ends with User Channels and Tags like every
+                // item (the generic item tabs: it is a scene item).
+                Some(EnvironmentRow::Item(_)) => {
+                    use crate::item_extras_ui::{CHANNELS_TAB, TAGS_TAB};
+                    return vec![ENVIRONMENT_TAB, CHANNELS_TAB, TAGS_TAB];
+                }
                 Some(EnvironmentRow::Material(_)) => return vec![ENVIRONMENT_MATERIAL_TAB],
                 Some(EnvironmentRow::Layer(item, layer)) => {
                     // #140: a texture layer adds its Texture Locator tab.
@@ -512,11 +531,19 @@ impl Operandi {
             if matches!(node.kind, NodeKind::Material(_)) {
                 return crate::material_layout::TABS.to_vec();
             }
+            // Every layer ends with User Channels and Tags (RS-T10; a
+            // Material lists them in TABS).
+            use crate::material_layout::{TAGS_TAB, USER_CHANNELS_TAB};
             // #140: a texture layer's Texture Locator is its second tab.
             if matches!(node.kind, NodeKind::Texture(_)) {
-                return vec!["Texture", crate::shading_panel::LOCATOR_TAB];
+                return vec![
+                    "Texture",
+                    crate::shading_panel::LOCATOR_TAB,
+                    USER_CHANNELS_TAB,
+                    TAGS_TAB,
+                ];
             }
-            return vec![match node.kind {
+            let own = match node.kind {
                 NodeKind::RenderOutput(_) => "Render Output",
                 NodeKind::Material(_) => crate::material_layout::MATERIAL_REF_TAB,
                 NodeKind::Shader(_) => "Shader",
@@ -524,7 +551,8 @@ impl Operandi {
                 NodeKind::Folder => "Folder",
                 NodeKind::Texture(_) => "Texture",
                 NodeKind::NodeMaterial(_) => "Node Material",
-            }];
+            };
+            return vec![own, USER_CHANNELS_TAB, TAGS_TAB];
         }
         // Display and Assembly come with every item kind (shared tabs,
         // item_common_ui.rs); a light's own tab is named after its kind
@@ -564,11 +592,16 @@ impl Operandi {
             Some(i) if i.splats.is_some() => vec![crate::splat_ui::SPLATS_TAB],
             Some(i) if i.kit.is_some() => vec![crate::items::kit_item_ui::KIT_ITEM_TAB],
             Some(i) if i.is_falloff() => vec![crate::mesh_stack_falloff_ui::FALLOFF_TAB],
-            // ENVIRONMENT-PLACEMENT §2: only its own tab (Intensity, the
-            // Visible to … switches and the LPE label); no Transform and
-            // none of the shared item tabs.
+            // ENVIRONMENT-PLACEMENT §2: its own tab (Intensity, the
+            // Visible to … switches and the LPE label); no Transform, no
+            // Display or Assembly. RS-T10: User Channels and Tags last.
             Some(i) if i.environment.is_some() => {
-                return vec![crate::environment_ui::ENVIRONMENT_TAB];
+                use crate::item_extras_ui::{CHANNELS_TAB, TAGS_TAB};
+                return vec![
+                    crate::environment_ui::ENVIRONMENT_TAB,
+                    CHANNELS_TAB,
+                    TAGS_TAB,
+                ];
             }
             Some(i) => match &i.light {
                 Some(l) => vec![l.kind.tab_name()],
@@ -818,7 +851,6 @@ impl Operandi {
                 self.link_modes.insert(prefix.into(), mode.next());
             }
         }
-        self.item_transform_scrub(ui, selected, row, arrows, mode, current);
         let response = ui.put(
             text_rect,
             TextEdit::singleline(self.item_fields.entry(key.clone()).or_default())
@@ -828,6 +860,10 @@ impl Operandi {
                 .text_color(palette::field_text()),
         );
         self.note_item_field(&key, &response);
+        // Dragging the value itself scrubs too; a still click types.
+        let shown = self.item_fields.get(&key).cloned().unwrap_or_default();
+        let body = crate::scrub::body(ui, &response, &shown);
+        self.item_transform_scrub(ui, selected, row, (arrows, body.as_ref()), mode, current);
         crate::numeric_tab::register(
             ui,
             &response,
@@ -860,13 +896,14 @@ impl Operandi {
         ui: &mut Ui,
         selected: &[operandi_core::Item],
         row: TransformRow,
-        arrows: Rect,
+        (arrows, body): (Rect, Option<&Response>),
         mode: crate::link_mode::LinkMode,
         current: f64,
     ) {
         let TransformRow { prefix, axis, .. } = row;
         let key = row.key();
         let drag = crate::scrub::handle(ui, arrows, &format!("item-{key}"), false);
+        let drag = crate::scrub::driver(drag, body);
         self.field_rects
             .insert(format!("item-{key}-arrows"), arrows);
         let start_id = Id::new(("item-scrub-start", &key));

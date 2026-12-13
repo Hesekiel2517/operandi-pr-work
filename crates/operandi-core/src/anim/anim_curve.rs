@@ -394,7 +394,10 @@ impl Curve {
             Err(i) => i - 1,
         };
         let (a, b) = (&keys[i], &keys[i + 1]);
-        if self.stepped || a.slope_out == Slope::Stepped {
+        // #1215: the segment is a step when the LATER key's incoming side
+        // is Stepped (hold A's value, jump at B). A Stepped outgoing side on
+        // its own changes nothing but its own slope (flat).
+        if self.stepped || b.slope_in == Slope::Stepped {
             return a.value;
         }
         let h = (b.time - a.time).seconds();
@@ -628,7 +631,7 @@ mod tests {
         // tangent, so the curve is sharp at f12 (in slope -2/12 per frame).
         let m_in = c.side_slope(1, Slope::Linear, true);
         near(m_in, (0. - 2.) / 0.5);
-        c.keys[0].slope_out = Slope::Stepped;
+        c.keys[1].slope_in = Slope::Stepped;
         near(c.value_at(r.tick_of(11)), 2.);
         near(c.value_at(r.tick_of(12)), 0.);
         let mut choice = Curve {
@@ -639,6 +642,56 @@ mod tests {
         choice.set(r.tick_of(10), 3.);
         near(choice.value_at(r.tick_of(9)), 1.);
         near(choice.value_at(r.tick_of(10)), 3.);
+    }
+
+    /// #1215: three keys 0, 0.78, 0 at 0, 1, 2 s (24 fps), middle key Stepped.
+    fn three_keys() -> (Curve, FrameRate) {
+        let r = FrameRate::FPS_24;
+        let mut c = Curve::default();
+        c.set(r.tick_of(0), 0.);
+        c.set(r.tick_of(24), 0.78);
+        c.set(r.tick_of(48), 0.);
+        (c, r)
+    }
+
+    #[test]
+    fn stepped_incoming_side_holds_then_jumps_at_the_key() {
+        let (mut c, r) = three_keys();
+        c.keys[1].slope_in = Slope::Stepped;
+        c.keys[1].slope_out = Slope::Stepped;
+        let at = |f: i64| c.value_at(r.tick_of(f));
+        near(at(12), 0.);
+        near(at(23), 0.);
+        near(at(24), 0.78);
+        // The segment after the key is a smooth ease, not a step.
+        near(at(36), 0.39);
+        assert!((at(30) - 0.6581).abs() < 1e-3);
+        near(at(48), 0.);
+    }
+
+    #[test]
+    fn stepped_outgoing_side_alone_makes_no_jump() {
+        let (mut c, r) = three_keys();
+        let before = c.value_at(r.tick_of(23));
+        c.keys[1].slope_out = Slope::Stepped;
+        near(c.value_at(r.tick_of(23)), before);
+        assert!(
+            c.value_at(r.tick_of(25)) > 0.7,
+            "the later segment stays smooth"
+        );
+    }
+
+    #[test]
+    fn stepped_incoming_only_gives_the_same_curve() {
+        let (mut a, r) = three_keys();
+        let (mut b, _) = three_keys();
+        a.keys[1].slope_in = Slope::Stepped;
+        a.keys[1].slope_out = Slope::Stepped;
+        b.keys[1].slope_in = Slope::Stepped;
+        b.keys[1].slope_out = Slope::Flat;
+        for f in 0..=48 {
+            near(a.value_at(r.tick_of(f)), b.value_at(r.tick_of(f)));
+        }
     }
 
     #[test]

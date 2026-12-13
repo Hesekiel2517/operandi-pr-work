@@ -4,17 +4,32 @@ pub(crate) use operandi_core::command_line::chamfer_edit_arguments;
 use operandi_core::command_line::{set_part_argument, set_position_arguments};
 use scale_offset_dialog::SCALE_OFFSET_COMMAND;
 
-/// The lines that create keys. Typed, from a key or from a panel they run
-/// while a Move, Rotate, Scale or Transform tool is live: creating keys is
-/// always possible (TK-20/22). Scripts and the MCP bridge still wait for
+/// The lines that create or edit keys. Typed, from a key, a panel or a
+/// Graph Editor drag they run while a Move, Rotate, Scale or Transform tool
+/// is live (TK-20/22; #1208): the tool settles for the step and starts again. Scripts and the MCP bridge still wait for
 /// the tool to close. Sorted.
-pub(crate) const KEY_LINES_DURING_TOOL: [&str; 5] = [
+pub(crate) const KEY_LINES_DURING_TOOL: [&str; 16] = [
     "operandi.key.add",
+    "operandi.key.break",
+    "operandi.key.delete",
+    "operandi.key.dropCopies",
+    "operandi.key.handle",
     "operandi.key.items",
+    "operandi.key.offset",
+    "operandi.key.scale",
+    "operandi.key.scaleValue",
     "operandi.key.set",
+    "operandi.key.setFrame",
+    "operandi.key.setValue",
+    "operandi.key.slope",
     "operandi.key.toggle",
+    "operandi.key.transform",
     "operandi.key.transforms",
 ];
+
+/// #1208: lines that only pick keys or channels in the animation editors.
+/// They run beside any open tool and leave it as it was.
+pub(crate) const KEY_PICK_LINES: [&str; 2] = ["operandi.channel.select", "operandi.key.select"];
 
 /// UIC-161 / UIC-224: record the copy before recording transform values.
 pub(crate) const DUPLICATE_SELECTION_ATTR: &str = "duplicateSelection";
@@ -361,8 +376,12 @@ impl Operandi {
                 .live
                 .as_ref()
                 .is_some_and(|l| l.tool.is_transform());
+        // #1208: choosing keys or channels in the Graph Editor and
+        // Timeline only changes what is selected there; the open tool
+        // stays open, whatever it is.
+        let picks_keys = KEY_PICK_LINES.contains(&entry.name);
         // An open dialog or a mouse drag still refuses them.
-        let only_the_tool = (joins_tool || keys_through_tool)
+        let only_the_tool = (joins_tool || keys_through_tool || picks_keys)
             && self.open_dialog().is_none()
             && self.navigation.is_none()
             && self.editor.selection_start.is_none();

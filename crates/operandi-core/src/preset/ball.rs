@@ -248,6 +248,7 @@ pub(crate) fn mesh_item(id: u64, name: &str, mesh: Mesh) -> crate::Item {
         name: name.into(),
         visible: true,
         transform: Transform::default(),
+        transform_stack: None,
         mesh: mesh.into(),
         parent: None,
         source_id: None,

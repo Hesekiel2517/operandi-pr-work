@@ -34,6 +34,7 @@ mod selection_sets;
 mod statistics;
 mod tool_starters;
 mod tool_tab_order;
+mod transform_stack;
 mod view;
 mod viewport_advanced;
 mod viewport_options;
@@ -120,6 +121,7 @@ const SECTIONS: &[&[Entry]] = &[
     graph_editor::COMMANDS,
     item_transforms::COMMANDS,
     center_pivot::COMMANDS,
+    transform_stack::COMMANDS,
     workplane_match::COMMANDS,
     nodes::COMMANDS,
     presets_layouts::COMMANDS,

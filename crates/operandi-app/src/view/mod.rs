@@ -3,6 +3,8 @@
 //! `crate::<module>` paths still work.
 
 #[cfg(test)]
+pub(crate) mod ac_axis_handle_tests;
+#[cfg(test)]
 pub(crate) mod ac_item_press_tests;
 #[cfg(test)]
 pub(crate) mod ac_local_walls_tests;

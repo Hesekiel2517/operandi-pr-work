@@ -1,7 +1,9 @@
 //! The Channels panel's header icons (CHL-130, the spec's ICONS.md H1-H7
 //! and the view-options gear): a lock, Load Selected, group members,
 //! animated only, transform and item channel lists, the search funnel
-//! (plain and lit, CHL-190) and the gear.
+//! (plain and lit, CHL-190) and the gear; and the Haul column's marks
+//! (CHL-181..184): a mouse with no button or one button lit, and the
+//! sideways, up-and-down and any-way drag arrows.
 use super::*;
 
 /// Teeth on the options gear.
@@ -24,6 +26,13 @@ pub(super) fn slug(sample: Sample) -> Option<&'static str> {
         Sample::ChannelsSearch => "channels-search",
         Sample::ChannelsSearchOn => "channels-search-on",
         Sample::ChannelsTransform => "channels-transform",
+        Sample::HaulDragAny => "haul-drag-any",
+        Sample::HaulDragSideways => "haul-drag-sideways",
+        Sample::HaulDragUpDown => "haul-drag-updown",
+        Sample::HaulMouse => "haul-mouse",
+        Sample::HaulMouseLeft => "haul-mouse-left",
+        Sample::HaulMouseMiddle => "haul-mouse-middle",
+        Sample::HaulMouseRight => "haul-mouse-right",
         _ => return None,
     })
 }
@@ -40,6 +49,13 @@ pub(super) fn sample_mesh(sample: Sample) -> Result<Option<Mesh>> {
         Sample::ChannelsSearch => funnel(CLAY)?,
         Sample::ChannelsSearchOn => funnel("Selected")?,
         Sample::ChannelsTransform => channel_list(["Axis X", "Axis Y", "Axis Z", CLAY, CLAY])?,
+        Sample::HaulDragAny => drag_arrows(&[DVec3::X, DVec3::Y])?,
+        Sample::HaulDragSideways => drag_arrows(&[DVec3::X])?,
+        Sample::HaulDragUpDown => drag_arrows(&[DVec3::Y])?,
+        Sample::HaulMouse => mouse(None)?,
+        Sample::HaulMouseLeft => mouse(Some(0))?,
+        Sample::HaulMouseMiddle => mouse(Some(1))?,
+        Sample::HaulMouseRight => mouse(Some(2))?,
         _ => return Ok(None),
     }))
 }
@@ -189,6 +205,64 @@ fn gear() -> Result<Mesh> {
             at(outer - 0.02, a1),
         ];
         parts.push(slab(&tooth, 0.2, CLAY)?);
+    }
+    symbol(parts)
+}
+
+/// Gap between a mouse's buttons and between the buttons and its body.
+const MOUSE_GAP: f64 = 0.04;
+
+/// A mouse seen from above: a Clay body and three buttons along its top,
+/// `lit` (0 left, 1 middle, 2 right) Selected (CHL-181..183); `None` is
+/// the unassigned look (CHL-184).
+fn mouse(lit: Option<usize>) -> Result<Mesh> {
+    let (half, split, top, bottom) = (0.32, -0.04, 0.5, -0.5);
+    let body = [
+        (-half, split),
+        (-half, bottom + 0.14),
+        (-half + 0.14, bottom),
+        (half - 0.14, bottom),
+        (half, bottom + 0.14),
+        (half, split),
+    ];
+    let mut parts = vec![slab(&body, 0.26, CLAY)?];
+    let width = (2. * half - 2. * MOUSE_GAP) / 3.;
+    let y0 = split + MOUSE_GAP;
+    for b in 0..3 {
+        let x0 = -half + (width + MOUSE_GAP) * b as f64;
+        let x1 = x0 + width;
+        // The outer buttons round off the mouse's top corners.
+        let outline: Vec<(f64, f64)> = match b {
+            0 => vec![
+                (x0, y0),
+                (x1, y0),
+                (x1, top),
+                (x0 + 0.12, top),
+                (x0, top - 0.12),
+            ],
+            2 => vec![
+                (x0, y0),
+                (x1, y0),
+                (x1, top - 0.12),
+                (x1 - 0.12, top),
+                (x0, top),
+            ],
+            _ => vec![(x0, y0), (x1, y0), (x1, top), (x0, top)],
+        };
+        let tag = if lit == Some(b) { "Selected" } else { CLAY };
+        parts.push(slab(&outline, 0.26, tag)?);
+    }
+    symbol(parts)
+}
+
+/// Double-headed New drag arrows along each of `axes` (in the picture's
+/// plane: X sideways, Y up and down).
+fn drag_arrows(axes: &[DVec3]) -> Result<Mesh> {
+    let mut parts = Vec::new();
+    for &axis in axes {
+        for sign in [-1., 1.] {
+            parts.push(arrow(DVec3::ZERO, axis * sign * 0.55, 0.05, "New")?);
+        }
     }
     symbol(parts)
 }

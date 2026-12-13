@@ -1497,6 +1497,9 @@ fn distinct_at_least_3(values: &[u32]) -> bool {
 /// degenerate and non-manifold or mismatched edges as exceptions (both
 /// noted), then the mesh is validated.
 pub fn finish_mesh(mesh: &mut Mesh, name: &str, notes: &mut Vec<String>) -> Result<()> {
+    // Imports skip what they can't hold and say so (Jason 2026-12-11,
+    // #1145): one bad polygon no longer fails the whole file.
+    skip_invalid_polygons(mesh, name, notes)?;
     // No keyhole polygons (Jason 2026-11-29): a polygon whose doubled
     // bridge edges fake a hole comes in as ordinary polygons.
     if crate::has_keyholes(mesh) {
@@ -1510,7 +1513,12 @@ pub fn finish_mesh(mesh: &mut Mesh, name: &str, notes: &mut Vec<String>) -> Resu
         .into_par_iter()
         .filter(|&f| {
             let face = &mesh.faces[f as usize];
-            crate::keyholes::repeats(&face.vertices) || mesh.normal(f as usize) == DVec3::ZERO
+            // A line has no area by nature; it isn't a degenerate polygon.
+            // But one that repeats a point (a two-point line from a point
+            // to itself, #1195) is kept and marked like any other
+            // repeating polygon, or validation fails the whole file.
+            crate::keyholes::repeats(&face.vertices)
+                || (!mesh.is_polyline(f as usize) && mesh.normal(f as usize) == DVec3::ZERO)
         })
         .collect::<Vec<u32>>()
         .into_iter()
@@ -1522,6 +1530,11 @@ pub fn finish_mesh(mesh: &mut Mesh, name: &str, notes: &mut Vec<String>) -> Resu
         ));
     }
     mesh.attributes.degenerate_faces = degenerate;
+    // The last guard (#1195): whatever polygon `validate` would still
+    // refuse, for any reason it knows, is skipped and counted, so one bad
+    // polygon can never fail a whole file. It asks the validator's own
+    // per-polygon check, so the two can't drift apart.
+    skip_polygons_validate_refuses(mesh, name, notes)?;
     let exceptions = edge_exceptions(mesh);
     if !exceptions.is_empty() {
         notes.push(format!(
@@ -1531,6 +1544,51 @@ pub fn finish_mesh(mesh: &mut Mesh, name: &str, notes: &mut Vec<String>) -> Resu
     }
     mesh.attributes.extrude_edge_uses = exceptions;
     mesh.validate().map_err(|e| format!("{name}: {e}"))
+}
+
+/// Removes polygons whose point count or point numbers no mesh can hold
+/// (fewer points than their kind needs, more than the most a polygon may
+/// have, a point that isn't there), with a note naming how many.
+fn skip_invalid_polygons(mesh: &mut Mesh, name: &str, notes: &mut Vec<String>) -> Result<()> {
+    let bad: BTreeSet<usize> = (0..mesh.faces.len())
+        .into_par_iter()
+        .filter(|&f| mesh.face_shape_is_invalid(f, &mesh.faces[f]))
+        .collect::<Vec<usize>>()
+        .into_iter()
+        .collect();
+    if bad.is_empty() {
+        return Ok(());
+    }
+    mesh.remove_faces(&bad)?;
+    notes.push(format!(
+        "{name}: {} polygon(s) that can't be read were skipped",
+        bad.len()
+    ));
+    Ok(())
+}
+
+/// Removes every polygon `Mesh::validate` would refuse (whatever the
+/// reason), with a note naming how many.
+fn skip_polygons_validate_refuses(
+    mesh: &mut Mesh,
+    name: &str,
+    notes: &mut Vec<String>,
+) -> Result<()> {
+    let bad: BTreeSet<usize> = (0..mesh.faces.len())
+        .into_par_iter()
+        .filter(|&f| mesh.face_error(f, &mesh.faces[f]).is_some())
+        .collect::<Vec<usize>>()
+        .into_iter()
+        .collect();
+    if bad.is_empty() {
+        return Ok(());
+    }
+    mesh.remove_faces(&bad)?;
+    notes.push(format!(
+        "{name}: {} polygon(s) that can't be held were skipped",
+        bad.len()
+    ));
+    Ok(())
 }
 
 /// Edges the validator treats as exceptional: more than two uses, or two

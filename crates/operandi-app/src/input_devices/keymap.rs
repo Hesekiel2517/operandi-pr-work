@@ -320,6 +320,16 @@ pub fn default_extra_keys() -> Vec<Binding> {
                 ..Scope::default()
             },
         },
+        // CHL-213: over a 3D view C toggles Channel Haul (C is unbound
+        // there; the Render window's C is its own scope).
+        Binding {
+            chord: crate::anim::channel_haul_ui::KEY.into(),
+            command: crate::anim::channel_haul_ui::ACTION.into(),
+            scope: Scope {
+                panel: Panel::View,
+                ..Scope::default()
+            },
+        },
         // Over the Channels panel (CHL-62, CHL-65): S keys the selected
         // channels in every selection mode (where S is Slide over the
         // views), I and O select the items that drive / are driven by them.

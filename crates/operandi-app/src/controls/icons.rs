@@ -645,6 +645,20 @@ pub enum Icon {
     ChannelsSearchOn,
     /// Channels panel header (CHL-130): Load Transform Channels.
     ChannelsTransform,
+    /// Channels panel Haul column (CHL-181..184): drag any way.
+    HaulDragAny,
+    /// Channels panel Haul column (CHL-181..184): sideways drag.
+    HaulDragSideways,
+    /// Channels panel Haul column (CHL-181..184): up-and-down drag.
+    HaulDragUpDown,
+    /// Channels panel Haul column (CHL-181..184): mouse, no button.
+    HaulMouse,
+    /// Channels panel Haul column (CHL-181..184): mouse, left button.
+    HaulMouseLeft,
+    /// Channels panel Haul column (CHL-181..184): mouse, middle button.
+    HaulMouseMiddle,
+    /// Channels panel Haul column (CHL-181..184): mouse, right button.
+    HaulMouseRight,
 }
 /// One table: each icon's file in assets/icons (named as in the generator's
 /// output) and its embedded artwork. Add Loop uses the Loop Cut artwork;
@@ -1315,6 +1329,13 @@ icon_files! {
     ChannelsSearch => "channels-search",
     ChannelsSearchOn => "channels-search-on",
     ChannelsTransform => "channels-transform",
+    HaulDragAny => "haul-drag-any",
+    HaulDragSideways => "haul-drag-sideways",
+    HaulDragUpDown => "haul-drag-updown",
+    HaulMouse => "haul-mouse",
+    HaulMouseLeft => "haul-mouse-left",
+    HaulMouseMiddle => "haul-mouse-middle",
+    HaulMouseRight => "haul-mouse-right",
 }
 
 fn rasterize(icon: Icon, pixels: u32) -> Result<ColorImage, String> {

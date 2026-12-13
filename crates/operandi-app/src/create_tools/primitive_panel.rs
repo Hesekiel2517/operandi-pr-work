@@ -22,6 +22,8 @@ fn live_primitive(app: &Operandi) -> Option<&Live> {
 
 impl ToolFields for PrimitiveFields {
     type P = Parameters;
+    // UIC-326: its number fields carry haul icons.
+    const HAUL_PANEL: Option<crate::haul_view::Panel> = Some(crate::haul_view::Panel::Primitive);
     fn params(app: &Operandi) -> Option<Parameters> {
         live_primitive(app).map(|l| l.params.clone())
     }

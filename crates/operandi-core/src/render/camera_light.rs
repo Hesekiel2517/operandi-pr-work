@@ -1794,6 +1794,7 @@ impl Scene {
             name,
             visible: true,
             transform,
+            transform_stack: None,
             mesh: crate::Mesh::default().into(),
             parent: None,
             source_id: None,

@@ -84,6 +84,9 @@ fi
 FEATURES=cycles,python,physics
 set -- --no-default-features
 echo "   features: $FEATURES"
+# Crash reports show "cargo/..." and "~/...", not this machine's folders.
+. scripts/remap-paths.sh
+remap_build_paths
 OPERANDI_MILESTONE1_PACKAGE=1 cargo build --locked --release -p operandi-app --features "$FEATURES" "$@"
 
 STAGE="development/release/$NAME"

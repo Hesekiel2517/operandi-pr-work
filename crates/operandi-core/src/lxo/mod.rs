@@ -24,6 +24,7 @@ mod rig_import;
 mod schematic_import;
 mod shader_settings_import;
 mod shading_import;
+mod transform_stack_import;
 mod user_channels;
 pub(crate) mod wire;
 use crate::Scene;

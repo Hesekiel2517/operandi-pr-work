@@ -313,6 +313,39 @@ fn paint_arrows(painter: &Painter, rect: Rect, color: Color32) {
     }
 }
 
+/// Jason 2026-12-11: the value box itself scrubs, like its arrows. Call it
+/// right after drawing the box's `TextEdit` (`edit`) so it sits on top.
+/// While the box isn't being typed in, a press and drag scrubs and the
+/// returned response drives the drag; a click without movement opens the
+/// box for typing on release, the whole `shown` text selected (UIC-51).
+/// While typing, it steps aside so clicks place the caret.
+pub(crate) fn body(ui: &Ui, edit: &Response, shown: &str) -> Option<Response> {
+    if edit.has_focus() || edit.lost_focus() || !ui.is_enabled() || !edit.enabled() {
+        return None;
+    }
+    let body = ui
+        .interact(
+            edit.rect,
+            edit.id.with("scrub-body"),
+            Sense::click_and_drag(),
+        )
+        .on_hover_cursor(CursorIcon::ResizeHorizontal);
+    if body.clicked() {
+        let mut opening = true;
+        crate::numeric_tab::focus_and_select_on_open(edit, shown, &mut opening);
+    }
+    Some(body)
+}
+
+/// The response that drives a field's scrub this frame: the value box's
+/// body while it is being dragged, otherwise the arrows.
+pub(crate) fn driver(arrows: Response, body: Option<&Response>) -> Response {
+    match body {
+        Some(b) if b.dragged() || b.drag_started() || b.drag_stopped() => b.clone(),
+        _ => arrows,
+    }
+}
+
 #[cfg(test)]
 mod tests {
 

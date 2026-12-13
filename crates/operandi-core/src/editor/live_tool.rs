@@ -293,6 +293,8 @@ impl Editor {
             }
             return Err(error);
         }
+        // AAX-18: another axis rule resets Automatic's Action Axis.
+        self.follow_action_axis();
         Ok(())
     }
 

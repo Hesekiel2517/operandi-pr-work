@@ -524,6 +524,12 @@ details and reasons are in "Code style" in
   fails otherwise. Only urgent fixes (crash, lost work, regression blocking
   testing) skip it, via the maintainer's `urgent-fix` label; the split then
   follows in the next PR.
+- **Don't split what belongs together.** If a helper would need most of
+  the caller's context passed in, group that context into a struct first;
+  a `match` or dispatch that reads best whole gets
+  `// function-size: allow - <reason>` above it. A reviewer must approve
+  each new marker; never add one to dodge a split (CONTRIBUTING.md, "Code
+  style").
 - **Named constants instead of magic numbers:** a tuning value, tolerance,
   pixel size or limit gets a `const` with a comment on where it comes from.
 - **One job per function:** working something out, changing the scene and

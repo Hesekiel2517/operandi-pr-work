@@ -362,3 +362,24 @@ fn loop_slice_uniform_button_greys_while_a_profile_sets_the_loops() {
         operandi_core::ProfileShape::RoundGroove.into()
     )));
 }
+
+/// #1214: with Multi Slice on, a click on an edge of a polygon further
+/// along the surface cuts every polygon the straight line crosses.
+#[test]
+fn edge_slice_multi_slice_cuts_across_polygons() {
+    let ctx = Context::default();
+    let size = vec2(1440., 900.);
+    let mut a = grid_app(&ctx);
+    draw(&mut a, &ctx, size, vec![]);
+    a.activate(Tool::EdgeSlice);
+    draw(&mut a, &ctx, size, vec![]);
+    let mut p = a.slice_params().unwrap();
+    p.slice.edge_slice.multi_slice = true;
+    a.slice_publish(p);
+    let first = screen(&a, DVec3::new(0.5, 0., 0.));
+    click(&mut a, &ctx, size, first, Modifiers::CTRL);
+    // The far edge is on a polygon that doesn't touch the first one.
+    let far = screen(&a, DVec3::new(1.8, 0., 2.));
+    click(&mut a, &ctx, size, far, Modifiers::NONE);
+    assert_eq!(faces(&a), 7, "{}", a.status);
+}

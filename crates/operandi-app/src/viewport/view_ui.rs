@@ -38,6 +38,8 @@ struct ResidentView {
 struct ViewSceneSnapshots {
     preview: Option<Scene>,
     mesh_stack: Option<Scene>,
+    /// The pose Storm's picture shows while it is behind (#1229).
+    storm: Option<Scene>,
     lod: Option<(Scene, BTreeSet<u64>)>,
     boxed: Option<Scene>,
 }
@@ -49,6 +51,7 @@ impl ViewSceneSnapshots {
             .or_else(|| self.lod.as_ref().map(|(scene, _)| scene))
             .or(self.preview.as_ref())
             .or(self.mesh_stack.as_ref())
+            .or(self.storm.as_ref())
             .unwrap_or(source)
     }
 
@@ -419,6 +422,7 @@ impl Operandi {
         self.draw_height_handle(painter, r);
         self.draw_view_information(painter, r, plane, grid_label, display_scene);
         self.draw_tool_overlays(ui, painter, response, r);
+        self.draw_channel_haul_overlay(painter, r);
     }
 
     fn view_scene_snapshots(&mut self, ctx: &Context) -> ViewSceneSnapshots {
@@ -433,9 +437,15 @@ impl Operandi {
             // MU-71: muscles wobble live here, and only here.
             .then(|| self.muscle_live.display(&self.editor, ctx))
             .flatten();
+        // A Storm view draws from the scene its picture shows while that
+        // is behind (storm_pose.rs, #1229).
+        let storm_snapshot = (preview_snapshot.is_none() && mesh_stack_snapshot.is_none())
+            .then(|| self.storm_pose(self.drawing_view))
+            .flatten();
         let display_scene = preview_snapshot
             .as_ref()
             .or(mesh_stack_snapshot.as_ref())
+            .or(storm_snapshot.as_ref())
             .unwrap_or(&self.editor.scene);
         // G8 RP-3: Replicators' copies draw as wire boxes unless this
         // view's Replicators option shades them.
@@ -449,6 +459,7 @@ impl Operandi {
         ViewSceneSnapshots {
             preview: preview_snapshot,
             mesh_stack: mesh_stack_snapshot,
+            storm: storm_snapshot,
             lod: lod_snapshot,
             boxed,
         }

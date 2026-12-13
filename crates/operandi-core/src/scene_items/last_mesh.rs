@@ -268,6 +268,9 @@ fn item_level(cmd: &Command) -> bool {
             | Command::ActionContext { .. }
             | Command::SetActionCenter { .. }
             | Command::SetActionMainAxis { .. }
+            | Command::SetActionAxis { .. }
+            | Command::ActionAxisHandle { .. }
+            | Command::TurnActionAxis { .. }
             | Command::ToolClick { .. }
             | Command::ResetActionCenter
             | Command::Symmetry { .. }

@@ -1245,6 +1245,20 @@ pub enum Sample {
     ChannelsSearchOn,
     /// Channels panel header (CHL-130): Load Transform Channels.
     ChannelsTransform,
+    /// Channels panel Haul column: drag arrows any way (CHL-184 hover).
+    HaulDragAny,
+    /// Channels panel Haul column: sideways drag (CHL-181).
+    HaulDragSideways,
+    /// Channels panel Haul column: up-and-down drag (CHL-181).
+    HaulDragUpDown,
+    /// Channels panel Haul column: mouse, no button (CHL-184).
+    HaulMouse,
+    /// Channels panel Haul column: mouse, left button.
+    HaulMouseLeft,
+    /// Channels panel Haul column: mouse, middle button.
+    HaulMouseMiddle,
+    /// Channels panel Haul column: mouse, right button.
+    HaulMouseRight,
     /// Render: a ball lit on a stage.
     RenderIcon,
     /// Material tag: a tag and a red material ball.
@@ -1479,7 +1493,7 @@ pub enum Sample {
 }
 
 impl Sample {
-    pub const ALL: [Sample; 594] = [
+    pub const ALL: [Sample; 601] = [
         Sample::Cube,
         Sample::SelectedFace,
         Sample::Sphere,
@@ -1956,6 +1970,13 @@ impl Sample {
         Sample::ChannelsSearch,
         Sample::ChannelsSearchOn,
         Sample::ChannelsTransform,
+        Sample::HaulDragAny,
+        Sample::HaulDragSideways,
+        Sample::HaulDragUpDown,
+        Sample::HaulMouse,
+        Sample::HaulMouseLeft,
+        Sample::HaulMouseMiddle,
+        Sample::HaulMouseRight,
         Sample::RenderIcon,
         Sample::TagMaterial,
         Sample::TagPart,

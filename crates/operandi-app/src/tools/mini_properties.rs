@@ -138,7 +138,7 @@ impl Operandi {
             T::Primitive => self.tool_has_mini::<primitive_panel::PrimitiveFields>(),
             T::Live => self.tool_has_mini::<live_fields::LiveFields>(),
             T::EdgeInsert => self.tool_has_mini::<edge_panel::EdgeInsertFields>(),
-            T::None => false,
+            T::ChannelHaul | T::None => false,
         }
     }
 
@@ -160,7 +160,7 @@ impl Operandi {
             T::Primitive => self.tool_panel_mini::<primitive_panel::PrimitiveFields>(ui),
             T::Live => self.tool_panel_mini::<live_fields::LiveFields>(ui),
             T::EdgeInsert => self.tool_panel_mini::<edge_panel::EdgeInsertFields>(ui),
-            T::None => {}
+            T::ChannelHaul | T::None => {}
         }
     }
 

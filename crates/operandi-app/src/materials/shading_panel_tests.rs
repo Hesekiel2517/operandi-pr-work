@@ -189,14 +189,18 @@ fn label_right_edges(out: &egui::FullOutput, labels: &[&str]) -> Vec<f32> {
 #[test]
 fn properties_labels_right_align_and_side_tabs_follow_the_selection() {
     let (mut a, ctx) = shading_app();
-    // A shader tree layer: one tab named for its kind.
+    // A shader tree layer: a tab named for its kind, then User Channels
+    // (RS-T10).
     a.shading.selected = vec![1];
     draw(&mut a, &ctx, SIZE, vec![]);
-    assert_eq!(a.property_tabs(), vec!["Render Output"]);
+    assert_eq!(
+        a.property_tabs(),
+        vec!["Render Output", "User Channels", "Tags"]
+    );
     a.shading.selected = vec![3];
     draw(&mut a, &ctx, SIZE, vec![]);
     let out = draw(&mut a, &ctx, SIZE, vec![]);
-    assert_eq!(a.property_tabs(), vec!["Shader"]);
+    assert_eq!(a.property_tabs(), vec!["Shader", "User Channels", "Tags"]);
     // Labels sit flush right against one control column.
     let edges = label_right_edges(&out, &["Blend Mode", "Opacity", "Indirect Illum Type"]);
     for e in &edges {
@@ -539,7 +543,7 @@ fn material_rows_sit_in_tabs_and_sections() {
     assert!(!has(&t, "Refractive Index"));
     assert!(!has(&t, "Opacity"));
     a.properties_tab = "Tags".into();
-    assert!(has(&texts(&mut a), "None yet"));
+    assert!(has(&texts(&mut a), "Add Tags"));
     // Editing a row in a section still edits the Material.
     a.properties_tab = "Rays".into();
     assert!(has(&texts(&mut a), "Reflection Rays"));
@@ -764,7 +768,10 @@ fn a_light_clicked_in_the_shader_tree_shows_its_properties() {
     assert!(tabs.contains(&DISPLAY_TAB), "{tabs:?}");
     a.shading.selected = vec![1];
     assert!(!a.shading_light_selected());
-    assert_eq!(a.property_tabs(), vec!["Render Output"]);
+    assert_eq!(
+        a.property_tabs(),
+        vec!["Render Output", "User Channels", "Tags"]
+    );
 }
 
 #[test]
@@ -878,4 +885,126 @@ fn a_replacement_document_closes_the_old_material_dialog() {
     assert!(a.shading.rename_material.is_none());
     assert_eq!(a.editor.scene, before);
     assert!(a.editor.history.undo.is_empty());
+}
+
+/// #1121: dragging Name's divider left moves the B column left (UIC-41),
+/// with Effect taking the width Name gave up, instead of B staying where
+/// the panel's width put it.
+#[test]
+fn the_blend_column_moves_left_when_names_divider_is_dragged() {
+    let (mut a, ctx) = shading_app();
+    let name = a.shading.tree.dividers[1];
+    let before = a.shading.tree.dividers.clone();
+    let y = a.shading.tree.header_y.center();
+    let from = pos2(name, y);
+    let to = pos2(name - 60., y);
+    draw(&mut a, &ctx, SIZE, vec![Event::PointerMoved(from)]);
+    draw(
+        &mut a,
+        &ctx,
+        SIZE,
+        vec![pointer(from, true, Modifiers::NONE)],
+    );
+    for step in 1..=4 {
+        let at = from.lerp(to, step as f32 / 4.);
+        draw(&mut a, &ctx, SIZE, vec![Event::PointerMoved(at)]);
+    }
+    draw(
+        &mut a,
+        &ctx,
+        SIZE,
+        vec![pointer(to, false, Modifiers::NONE)],
+    );
+    draw(&mut a, &ctx, SIZE, vec![]);
+    let after = &a.shading.tree.dividers;
+    assert!(
+        after[1] < before[1] - 40.,
+        "B starts further left: {before:?} -> {after:?}"
+    );
+    // B and % keep their widths; Effect takes the rest.
+    assert!(((after[2] - after[1]) - (before[2] - before[1])).abs() < 0.5);
+    assert!(((after[3] - after[2]) - (before[3] - before[2])).abs() < 0.5);
+}
+
+/// #1123 (EC-09): Material and Group rows show a fixed "(all)" with no
+/// menu, even under a group masked to one tag; texture layers keep their
+/// Effect menu.
+#[test]
+fn material_and_group_rows_show_a_fixed_all_effect() {
+    use crate::materials::shading_panel::effect_cell_text;
+    let mut a = box_app();
+    let (group, material) = tagged_box(&mut a);
+    let tree = &a.editor.scene.shader_tree;
+    for id in [group, material] {
+        let node = tree.get(id).unwrap();
+        assert_eq!(effect_cell_text(tree, node), ("(all)".into(), false));
+    }
+    let texture = tree
+        .nodes
+        .iter()
+        .find(|n| matches!(n.kind, NodeKind::Texture(_) | NodeKind::Shader(_)))
+        .unwrap();
+    let (label, menu) = effect_cell_text(tree, texture);
+    assert!(menu);
+    assert_eq!(label, tree.effect_label(texture));
+}
+
+/// Every text drawn this frame.
+fn drawn_texts(out: &egui::FullOutput) -> Vec<String> {
+    out.shapes
+        .iter()
+        .filter_map(|s| match &s.shape {
+            egui::Shape::Text(t) => Some(t.galley.job.text.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// RS-T03/T05: a Render Output shows the rows its Effect uses and hides
+/// the rest; settings nothing renders (Contours, Occlusion Rays, Maximum
+/// Motion, a per-output denoiser) are never shown.
+#[test]
+fn render_output_rows_follow_the_effect() {
+    use operandi_core::shader_tree::OutputEffect;
+    let tall = vec2(1440., 3000.);
+    let (mut a, ctx) = shading_app();
+    let final_color = a
+        .editor
+        .scene
+        .shader_tree
+        .nodes
+        .iter()
+        .find(|n| n.kind == NodeKind::RenderOutput(OutputEffect::FinalColor))
+        .unwrap()
+        .id;
+    a.shading.selected = vec![final_color];
+    draw(&mut a, &ctx, tall, vec![]);
+    let texts = drawn_texts(&draw(&mut a, &ctx, tall, vec![]));
+    let has = |t: &[String], s: &str| t.iter().any(|x| x == s);
+    for row in [
+        "Denoising",
+        "Exposure Control",
+        "Tone Map Type",
+        "Vignette Amount",
+        "Gamma",
+    ] {
+        assert!(has(&texts, row), "Final Color lacks {row}");
+    }
+    for row in [
+        "Contours",
+        "Occlusion Rays",
+        "Maximum Motion",
+        "Maximum Depth",
+        "Cryptomatte Type",
+        "Light Path Expression",
+    ] {
+        assert!(!has(&texts, row), "Final Color shows {row}");
+    }
+    let tree = &mut a.editor.scene.shader_tree;
+    let k = tree.nodes.iter().position(|n| n.id == final_color).unwrap();
+    tree.nodes[k].kind = NodeKind::RenderOutput(OutputEffect::Depth);
+    draw(&mut a, &ctx, tall, vec![]);
+    let texts = drawn_texts(&draw(&mut a, &ctx, tall, vec![]));
+    assert!(has(&texts, "Maximum Depth"), "Depth lacks Maximum Depth");
+    assert!(!has(&texts, "Denoising"), "only Final Color has Denoising");
 }

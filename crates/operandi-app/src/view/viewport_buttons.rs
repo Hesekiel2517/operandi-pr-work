@@ -503,6 +503,10 @@ impl Operandi {
         let response = ui.interact(rect, id, sense);
         if let Some(kind) = button.navigation() {
             self.corner_drag(ui, view, button, kind, rect, &response);
+            // NC-31: hovering a navigation icon shows its pointer.
+            if response.hovered() && self.corner.drag.is_none() {
+                crate::input_devices::nav_pointer::show(ui.ctx(), kind, CursorIcon::Default);
+            }
         }
         let lit = match button {
             // Orange whenever one view fills the frame: maximised in its

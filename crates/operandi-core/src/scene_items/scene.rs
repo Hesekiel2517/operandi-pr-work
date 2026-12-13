@@ -184,6 +184,38 @@ impl Transform {
 pub struct Item(std::sync::Arc<ItemData>);
 
 impl Item {
+    /// The item's own placement in its parent's space: its transform stack
+    /// (#1074) when it has one, else the plain move · turn · shear · scale.
+    /// `Scene::local_matrix` adds the rig pivot on top.
+    pub fn placement_matrix(&self) -> DMat4 {
+        match &self.transform_stack {
+            Some(stack) => stack.matrix(&self.transform),
+            None => self.transform.matrix(),
+        }
+    }
+
+    /// For code that solves `transform` from a wanted placement: the part
+    /// of `placement` the primary channels must make, with the added stack
+    /// entries held fixed. The placement itself without a stack.
+    pub fn primaries_for_placement(&self, placement: DMat4) -> Result<DMat4> {
+        match &self.transform_stack {
+            Some(stack) => Ok(stack.primaries_for(&self.transform, placement)?),
+            None => Ok(placement),
+        }
+    }
+
+    /// [`Self::primaries_for_placement`] for a world matrix under
+    /// `parent_world`: the world matrix the primaries alone would make.
+    pub fn primaries_world(&self, parent_world: DMat4, world: DMat4) -> Result<DMat4> {
+        if self.transform_stack.is_none() {
+            return Ok(world);
+        }
+        if parent_world.determinant().abs() < 1e-12 {
+            return Err("The parent's transform can't be inverted".into());
+        }
+        let local = self.primaries_for_placement(parent_world.inverse() * world)?;
+        Ok(parent_world * local)
+    }
     /// True when both are the same data: a copy neither side has changed.
     pub fn same(a: &Self, b: &Self) -> bool {
         std::sync::Arc::ptr_eq(&a.0, &b.0)
@@ -264,6 +296,10 @@ pub struct ItemData {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub hides_children: bool,
     pub transform: Transform,
+    /// Added Position / Rotation / Scale entries and their order
+    /// (transform_stack.rs, #1074); `None` is the plain stack.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transform_stack: Option<Box<crate::scene_items::transform_stack::TransformStack>>,
     /// Packed or open (`mesh_slot.rs`). Reads and writes through it work
     /// like a `Mesh`.
     pub mesh: crate::MeshSlot,
@@ -698,6 +734,7 @@ impl Scene {
             name,
             visible: true,
             transform: Transform::default(),
+            transform_stack: None,
             mesh: mesh.into(),
             parent: None,
             source_id: None,
@@ -1289,13 +1326,15 @@ impl Scene {
     pub fn owns_channels(&self, id: u64) -> bool {
         self.item(id).is_some()
             || self.animation.rig.piece(id).is_some()
+            // The Render item (RS-T10): its user channels.
+            || id == crate::layer_channels::RENDER_ITEM_KEY
             || crate::layer_channels::layer_of(id)
                 .is_some_and(|l| crate::layer_channels::exists(self, l))
     }
     /// An item's local matrix, rotating and scaling about its pivot
     /// (RG-14, rig.rs).
     pub fn local_matrix(&self, item: &Item) -> DMat4 {
-        let m = item.transform.matrix();
+        let m = item.placement_matrix();
         match self.animation.rig.pivots.get(&item.id) {
             Some(p) => p.apply(m),
             None => m,
@@ -1413,7 +1452,13 @@ impl Scene {
                 self.items[index] = previous;
                 return Err("The parent's transform can't be inverted".into());
             }
-            let local = parent_world.inverse() * world;
+            let local = match previous.primaries_for_placement(parent_world.inverse() * world) {
+                Ok(local) => local,
+                Err(e) => {
+                    self.items[index] = previous;
+                    return Err(e);
+                }
+            };
             let (scale, rotation, translation) = local.to_scale_rotation_translation();
             let transform = Transform {
                 translation,

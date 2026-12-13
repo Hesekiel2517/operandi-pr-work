@@ -81,6 +81,9 @@ pub enum Command {
     ResetSpike,
     /// RED-001 `tool.set poly.reduct on`: arm with Number 0.
     ArmReduction,
+    /// Turns Channel Haul on (channel_haul_session.rs); its own button
+    /// turns it off again.
+    ArmChannelHaul,
     /// RED-002 stationary viewport click: capture the source and its count.
     InitializeReduction,
     /// RED-002 Number (and unavailable weight/Legacy refusals).
@@ -229,6 +232,13 @@ pub enum Command {
     /// 2 Z of its frame), as a placement press in a Perspective view sets
     /// it: the axis that points most along the view (ACR-Q46).
     SetActionMainAxis(u8),
+    /// AAX-09: an Action Axis X / Y / Z button (0, 1, 2): Automatic's own
+    /// axes again, with that main axis.
+    SetActionAxis(u8),
+    /// AAX-06: the Action Axis Handle dropdown.
+    ActionAxisHandle(crate::auto_axis::AxisHandle),
+    /// AAX-10/11: the frame the axis handle turned Automatic's axes to.
+    TurnActionAxis(crate::PickedFrame),
     /// A click in a 3D view that places the live tool's centre (CS-20,
     /// BN-24/30a/30b): `point` is where the click landed (snapped point,
     /// mesh surface or work plane) and `plane` the view's work plane
@@ -393,6 +403,12 @@ pub enum Command {
     RenameMaterial {
         old: String,
         new: String,
+    },
+    /// Add, delete, move, reset, rename or set one entry of an item's
+    /// transform stack (#1074; scene_items::transform_stack_commands).
+    TransformStackEdit {
+        item: u64,
+        edit: crate::scene_items::transform_stack_commands::StackEdit,
     },
     /// Set value `key` of kit item `item` (checked against its kind).
     SetKitItemValue {

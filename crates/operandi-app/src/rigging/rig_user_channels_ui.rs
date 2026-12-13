@@ -16,6 +16,36 @@ impl Operandi {
         let Some(item) = self.editor.scene.active().map(|i| i.id) else {
             return false;
         };
+        self.user_channel_rows_of(ui, item)
+    }
+
+    /// The User Channels tab of a Shader Tree layer (render settings
+    /// follow-up, Jason 2026-12-12; RS-T10): its user channels, stored
+    /// under the layer's channel key.
+    pub(crate) fn layer_user_channels_tab(&mut self, ui: &mut Ui, layer: u64) {
+        let owner = operandi_core::layer_channels::key_item(layer);
+        self.owner_user_channels_tab(ui, owner);
+    }
+
+    /// A User Channels tab outside the item tabs (Shader Tree layers, the
+    /// Environment item): `owner`'s rows and Add User Channel... like an
+    /// item's tab (CP-U01..04).
+    pub(crate) fn owner_user_channels_tab(&mut self, ui: &mut Ui, owner: u64) {
+        if self.user_channel_rows_of(ui, owner) {
+            ui.add_space(4.);
+        }
+        if ui
+            .button("Add User Channel...")
+            .on_hover_text("Make a channel of your own here; it can be keyed and linked")
+            .clicked()
+        {
+            self.channels_list.open_create(owner);
+        }
+    }
+
+    /// `owner`'s user channel rows (an item, or a layer's channel key);
+    /// false when it has none.
+    fn user_channel_rows_of(&mut self, ui: &mut Ui, item: u64) -> bool {
         let channels: Vec<operandi_core::rig::UserChannel> = self
             .editor
             .scene

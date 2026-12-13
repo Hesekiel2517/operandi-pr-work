@@ -124,7 +124,7 @@ impl Operandi {
     }
 
     /// [`Self::channel_field`]; `scrub` off leaves out the drag (the
-    /// Channels panel, CHL-58): click to type only.
+    /// Channels panel uses its own flat value with drag instead).
     pub(crate) fn channel_field_with(
         &mut self,
         ui: &mut Ui,

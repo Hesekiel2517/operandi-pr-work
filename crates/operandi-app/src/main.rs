@@ -641,6 +641,12 @@ operandi_state! {
     /// The axis of the X/Y/Z group field `number` is drawing, if it is one
     /// (set around the call by Tool Properties, MN-06b).
     drawing_link: Option<usize>,
+    /// FreeHaul stage 2 (UIC-326): the hauls set on the fields' haul icons,
+    /// per tool, over the factory table; for this session.
+    haul_overrides: operandi_core::haul::overrides::Overrides,
+    /// The tool whose number fields Tool Properties is drawing with haul
+    /// icons (set around the draw by `tool_panel`, UIC-326).
+    drawing_haul: Option<crate::haul_view::Owner>,
     /// The primary button is down in the viewport: everything from press
     /// to release is one tweak of the active tool (mid-tool undo).
     pointer_held: bool,
@@ -1391,6 +1397,8 @@ impl Operandi {
         // every frame and isn't saved.
         cc.egui_ctx.options_mut(|o| o.zoom_with_keyboard = false);
         native::install(cc.egui_ctx.clone());
+        // #1144: Operandi's own orbit, pan and zoom pointers.
+        crate::input_devices::nav_pointer::install();
         open_documents::connect(cc.egui_ctx.clone());
         if let Some(s) = &cc.wgpu_render_state {
             gpu_backend::watch_device_lost(&s.device);
@@ -3589,6 +3597,7 @@ impl Operandi {
         self.viewport(ctx);
         self.autosave_frame(ctx);
         self.floating_windows(ctx);
+        self.side_copy_windows(ctx);
         self.palettes_frame(ctx);
         self.finish_kit_widget_frame();
         self.dot_requests();
@@ -4116,6 +4125,10 @@ fn main() -> eframe::Result {
         &title,
         options,
         Box::new(move |cc| {
+            // A driver the viewport can't use gets a message, not a crash.
+            if let Some(unsupported) = unsupported_graphics(cc) {
+                return Ok(Box::new(unsupported));
+            }
             let mut app = Operandi::new(cc, environment);
             // Start from the restored state, so a window opened maximised
             // keeps its normal size and place for next time.
@@ -4123,6 +4136,24 @@ fn main() -> eframe::Result {
             Ok(Box::new(app))
         }),
     )
+}
+
+/// The "driver not supported" window when the graphics device the window
+/// opened with falls short of what the viewport's shaders need
+/// (gpu_requirements.rs); None when it is enough or there is no device.
+fn unsupported_graphics(
+    cc: &eframe::CreationContext<'_>,
+) -> Option<graphics::gpu_requirements::UnsupportedGraphics> {
+    let state = cc.wgpu_render_state.as_ref()?;
+    let missing = graphics::gpu_requirements::shortfalls(&state.device.limits());
+    if missing.is_empty() {
+        return None;
+    }
+    let info = state.adapter.get_info();
+    let gpu = format!("{:?} · {}", info.backend, info.name);
+    Some(graphics::gpu_requirements::UnsupportedGraphics::new(
+        gpu, missing,
+    ))
 }
 
 /// True when this executable sits in `<name>.app/Contents/MacOS/` on macOS,

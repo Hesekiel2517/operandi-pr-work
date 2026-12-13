@@ -8,6 +8,7 @@ pub mod heat_geodesic;
 pub mod kit_raycast;
 pub mod mesh;
 pub mod mesh_attributes;
+pub mod mesh_carry;
 pub mod mesh_pack;
 pub mod mesh_slot;
 pub mod normal_rows;

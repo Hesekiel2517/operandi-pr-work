@@ -21,7 +21,83 @@ pub(super) const MAX_LOAD_BYTES: u64 = 256 << 30;
 // branches merge in another order. The physics stack (#698 to #862) took
 // 97 to 106 on its branch and became 101 to 109 when it merged after
 // main's 97 (stack rows), 99 (generators) and 100.
-const CURRENT_VERSION: u32 = CHANNEL_LOCK_VERSION;
+const CURRENT_VERSION: u32 = LAYER_TAGS_VERSION;
+
+/// Version 126: Tags on Shader Tree layers (RS-T10, `LayerExtras::tags`).
+const LAYER_TAGS_VERSION: u32 = 126;
+
+fn has_layer_tags(scene: &Scene) -> bool {
+    scene
+        .shader_tree
+        .nodes
+        .iter()
+        .any(|n| n.extras.tags.is_some())
+}
+
+/// Version 125: Transparent Background, the Volumes rows and the
+/// Performance tab (cycles_extras.rs, RS-C27/C44/C45/C54/C56).
+const RENDER_PERFORMANCE_VERSION: u32 = 125;
+
+fn has_render_performance_rows(scene: &Scene) -> bool {
+    scene.render.cycles.has_stage3_rows()
+}
+
+/// Version 124: the Render item's Cycles-only rows when they leave
+/// Cycles' defaults (cycles_extras.rs, RS-C list).
+const CYCLES_EXTRAS_VERSION: u32 = 124;
+
+fn has_cycles_extras_rows(scene: &Scene) -> bool {
+    !scene.render.cycles.is_default()
+}
+
+/// Version 123: the Render item's Antialiasing Filter and Filter Width
+/// when they leave Gaussian 1.5 px (RS-S05).
+const PIXEL_FILTER_VERSION: u32 = 123;
+
+fn has_pixel_filter_rows(scene: &Scene) -> bool {
+    scene.render.has_pixel_filter_rows()
+}
+
+/// Version 121: Haul column assignments (Channel Haul, CHL-183;
+/// haul_assign.rs). A v120 build would forget them.
+const HAUL_ASSIGNMENTS_VERSION: u32 = 121;
+
+fn has_haul_assignments(scene: &Scene) -> bool {
+    !scene.animation.hauls.is_empty()
+}
+
+/// Version 122: the Render item's Global Illumination rows (ambient,
+/// indirect; global_illumination.rs). Older builds would refuse the
+/// unknown `gi` field. (121 is taken by Channel Haul #1172.)
+const GI_TAB_VERSION: u32 = 122;
+
+fn has_gi_tab_rows(scene: &Scene) -> bool {
+    !scene.render.gi.is_default()
+}
+
+/// Version 120: a Surface or Curve Generator with Max Points (#1168,
+/// generator.rs). A v119 build would refuse the unknown field.
+const GENERATOR_LIMIT_VERSION: u32 = 120;
+
+fn has_generator_limits(scene: &Scene) -> bool {
+    scene
+        .items
+        .iter()
+        .filter_map(|item| item.generator.as_deref())
+        .any(|g| g.max_points != 0)
+}
+
+/// Version 119: an item's transform stack with added Position, Rotation
+/// or Scale entries (#1074, transform_stack.rs). A v118 build would drop
+/// the entries and place the item differently.
+const TRANSFORM_STACK_VERSION: u32 = 119;
+
+fn has_transform_stack(scene: &Scene) -> bool {
+    scene
+        .items
+        .iter()
+        .any(|item| item.transform_stack.is_some())
+}
 
 /// Version 118: locked channels (Channels list CHL-84, CHL-97).
 const CHANNEL_LOCK_VERSION: u32 = 118;
@@ -1340,7 +1416,15 @@ type VersionCheck = fn(&Scene) -> bool;
 
 /// The newest version `scene` needs among these features (96 and later).
 fn native_version_from_96(scene: &Scene) -> Option<u32> {
-    let checks: [(VersionCheck, u32); 21] = [
+    let checks: [(VersionCheck, u32); 29] = [
+        (has_layer_tags, LAYER_TAGS_VERSION),
+        (has_render_performance_rows, RENDER_PERFORMANCE_VERSION),
+        (has_cycles_extras_rows, CYCLES_EXTRAS_VERSION),
+        (has_pixel_filter_rows, PIXEL_FILTER_VERSION),
+        (has_gi_tab_rows, GI_TAB_VERSION),
+        (has_haul_assignments, HAUL_ASSIGNMENTS_VERSION),
+        (has_generator_limits, GENERATOR_LIMIT_VERSION),
+        (has_transform_stack, TRANSFORM_STACK_VERSION),
         (has_locked_channels, CHANNEL_LOCK_VERSION),
         (has_liquid_quality_settings, LIQUID_QUALITY_VERSION),
         (has_fine_material_values, MATERIAL_VALUES_VERSION),
@@ -2090,9 +2174,61 @@ fn settle_document(
     Ok((scene, doc.preset))
 }
 
+/// `check_newer_features` for the Render item's rows (versions 122 to 125).
+fn check_newer_render_rows(doc: &Document) -> Result<()> {
+    let rows: [(VersionCheck, u32, &str); 4] = [
+        (
+            has_render_performance_rows,
+            RENDER_PERFORMANCE_VERSION,
+            "Performance rows",
+        ),
+        (has_cycles_extras_rows, CYCLES_EXTRAS_VERSION, "Cycles rows"),
+        (
+            has_pixel_filter_rows,
+            PIXEL_FILTER_VERSION,
+            "Antialiasing Filter rows",
+        ),
+        (has_gi_tab_rows, GI_TAB_VERSION, "Global Illumination rows"),
+    ];
+    match rows
+        .into_iter()
+        .find(|(has, version, _)| doc.version < *version && has(&doc.scene))
+    {
+        Some((_, version, what)) => Err(format!("{what} require native version {version}")),
+        None => Ok(()),
+    }
+}
+
+/// [`check_newer_features`] for versions 120 and later.
+fn check_features_from_120(doc: &Document) -> Result<()> {
+    if doc.version < LAYER_TAGS_VERSION && has_layer_tags(&doc.scene) {
+        return Err(format!(
+            "Shader Tree layer tags require native version {LAYER_TAGS_VERSION}"
+        ));
+    }
+    check_newer_render_rows(doc)?;
+    if doc.version < HAUL_ASSIGNMENTS_VERSION && has_haul_assignments(&doc.scene) {
+        return Err(format!(
+            "Haul assignments require native version {HAUL_ASSIGNMENTS_VERSION}"
+        ));
+    }
+    if doc.version < GENERATOR_LIMIT_VERSION && has_generator_limits(&doc.scene) {
+        return Err(format!(
+            "Generator Max Points require native version {GENERATOR_LIMIT_VERSION}"
+        ));
+    }
+    Ok(())
+}
+
 /// Refuses a file that says it is older than the features it holds
 /// (versions 52, 55 and 76 onwards; decode_document checks the rest).
 fn check_newer_features(doc: &Document) -> Result<()> {
+    check_features_from_120(doc)?;
+    if doc.version < TRANSFORM_STACK_VERSION && has_transform_stack(&doc.scene) {
+        return Err(format!(
+            "Transform stacks require native version {TRANSFORM_STACK_VERSION}"
+        ));
+    }
     if doc.version < CHANNEL_LOCK_VERSION && has_locked_channels(&doc.scene) {
         return Err(format!(
             "Locked channels require native version {CHANNEL_LOCK_VERSION}"

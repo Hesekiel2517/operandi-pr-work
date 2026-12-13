@@ -265,3 +265,52 @@ fn built_in_channels_get_no_user_dialogs() {
     assert!(delete_lines(&scene, &[key]).is_empty());
     let _ = form::Outcome::Open;
 }
+
+/// #1103: the Create User Channel dialog stays open while its fields are
+/// clicked and typed in (the old small panel closed on every click), and
+/// closes only on OK or Cancel. Real pointer and key events, whole app.
+#[test]
+fn clicking_and_typing_in_the_create_dialog_keeps_it_open() {
+    use crate::tests::{draw, pointer};
+    const APP: Vec2 = vec2(1440., 900.);
+    let (mut a, ctx, id) = app();
+    a.channels_list.open_create(id);
+    for _ in 0..3 {
+        draw(&mut a, &ctx, APP, vec![]);
+    }
+    let rects = |a: &Operandi| {
+        a.channels_list
+            .user_dialog
+            .as_ref()
+            .expect("the dialog stays open")
+            .form
+            .row_rects()
+            .to_vec()
+    };
+    let click = |a: &mut Operandi, at: Pos2| {
+        draw(
+            a,
+            &ctx,
+            APP,
+            vec![
+                Event::PointerMoved(at),
+                pointer(at, true, Modifiers::NONE),
+                pointer(at, false, Modifiers::NONE),
+            ],
+        );
+        draw(a, &ctx, APP, vec![]);
+    };
+    // Channel Name (row 1): click, type.
+    let name = rects(&a)[1].field.center();
+    click(&mut a, name);
+    draw(&mut a, &ctx, APP, vec![Event::Text("crank".into())]);
+    // Default Value (row 4), then the Use Minimum check (row 5).
+    let default = rects(&a)[4].field.center();
+    click(&mut a, default);
+    let use_min = rects(&a)[5].field.center();
+    click(&mut a, use_min);
+    let open = a.channels_list.user_dialog.as_ref().expect("still open");
+    assert_eq!(open.form.values.text("name"), "crank");
+    assert!(open.form.values.bool("use_min"), "the check took the click");
+    assert!(user(&a, id, "crank").is_none(), "nothing made before OK");
+}

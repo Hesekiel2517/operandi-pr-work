@@ -8,8 +8,9 @@
 //!   Folder, inside a group);
 //! - with nothing suitable selected, the group the node view shows now,
 //!   else the first Material Group in the Shader Tree;
-//! - with no Material Group at all, nothing opens and the status line
-//!   says what to select.
+//! - with no Material Group at all, the Node View still opens, empty ("Select
+//!   a material in the Shader Tree to see its nodes"), and the status line
+//!   says what to add (#1190: it used to open nothing, which looked broken).
 //!
 //! Only `open_group_nodes` is called, so this works the same whether the
 //! node view is a floating window or a docked panel.
@@ -84,7 +85,12 @@ impl Operandi {
     pub(crate) fn open_node_view(&mut self) {
         match group_to_show(self) {
             Some(g) => self.open_group_nodes(g),
-            None => self.status = NOTHING_TO_SHOW.into(),
+            None => {
+                // An empty Node View, so the menu item and key always do
+                // something visible (#1190).
+                self.graph_window.reveal = true;
+                self.status = NOTHING_TO_SHOW.into();
+            }
         }
     }
 }

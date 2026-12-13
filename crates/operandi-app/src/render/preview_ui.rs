@@ -420,6 +420,12 @@ impl PreviewState {
 }
 
 /// An orbit camera placed at `view`, aimed `distance` ahead.
+/// Room kept between a scrolling menu and the window's bottom edge
+/// (#1115), for the popup's frame and shadow.
+const MENU_EDGE_MARGIN: f32 = 12.;
+/// A scrolling menu still shows at least this much, even in a tiny window.
+const MENU_MIN_HEIGHT: f32 = 60.;
+
 fn orbit_from(view: &operandi_cycles::View, distance: f64) -> Camera {
     let toward = -view.forward.normalize_or(-DVec3::Z);
     Camera {
@@ -1210,7 +1216,17 @@ impl Operandi {
         });
     }
 
+    /// The Options menu. #1115: a menu can't leave its window, so in a
+    /// small Preview window it scrolls instead of being cut off at the
+    /// window's bottom edge; every entry stays reachable.
     fn preview_options_menu(&mut self, ui: &mut Ui) {
+        let room = ui.ctx().content_rect().bottom() - ui.max_rect().top() - MENU_EDGE_MARGIN;
+        egui::ScrollArea::vertical()
+            .max_height(room.max(MENU_MIN_HEIGHT))
+            .show(ui, |ui| self.preview_options_entries(ui));
+    }
+
+    fn preview_options_entries(&mut self, ui: &mut Ui) {
         self.menu_owned_input = true;
         let later = |ui: &mut Ui, label: &str, ticked: bool| {
             let mut t = ticked;

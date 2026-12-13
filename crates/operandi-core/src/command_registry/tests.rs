@@ -253,7 +253,9 @@ fn headless_entries_carry_their_arguments() {
     // Asleep). Falloff Curve adds its setter and query (#28).
     // API 4 adds operandi.kit.edit, driverStack and driverWire.
     // operandi.physics.surface.add / set / freeze (stage 11).
-    assert_eq!(crate::command_exec::specs().count(), 549);
+    // Six operandi.transform.*Entry commands (transform stacks, #1074).
+    // operandi.channel.haulAssign / haulClear (Channel Haul assignments).
+    assert_eq!(crate::command_exec::specs().count(), 558);
 }
 
 #[test]
