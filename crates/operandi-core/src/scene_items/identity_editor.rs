@@ -407,13 +407,8 @@ impl Editor {
                                 != Some(&source.mesh.faces[f].vertices)
                         })
                         .collect();
-                    let next = crate::scene_items::identity::MeshIdentity::anchored_reversed_faces(
-                        ids,
-                        source.mesh.shared(),
-                        output.mesh.shared(),
-                        &flipped,
-                    )?;
-                    staged.identities.current.meshes.insert(item, next);
+                    let next = ids.anchored_reversed_faces(&source.mesh, &output.mesh, &flipped)?;
+                    staged.identities.current.meshes.insert(item, next.into());
                 }
                 staged.identities.observe(&staged.scene)?;
             }

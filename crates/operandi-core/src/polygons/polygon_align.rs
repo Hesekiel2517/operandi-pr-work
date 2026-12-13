@@ -238,22 +238,17 @@ impl Editor {
             return Ok(());
         }
         let item = self.scene.active().ok_or("Missing active mesh")?;
-        let mesh: crate::Shared<Mesh> = align_mesh(&item.mesh, &faces)?.into();
+        let mesh: crate::MeshSlot = align_mesh(&item.mesh, &faces)?.into();
         let ids = self
             .identities
             .current
             .meshes
             .get(&id)
             .ok_or("Missing mesh identity owner")?;
-        let next = crate::scene_items::identity::MeshIdentity::anchored_reversed_faces(
-            ids,
-            item.mesh.shared(),
-            &mesh,
-            &faces,
-        )?;
+        let next = ids.anchored_reversed_faces(&item.mesh, &mesh, &faces)?;
         let before = self.scene.clone();
-        self.scene.active_mut().ok_or("Missing active mesh")?.mesh = mesh.into();
-        self.identities.current.meshes.insert(id, next);
+        self.scene.active_mut().ok_or("Missing active mesh")?.mesh = mesh;
+        self.identities.current.meshes.insert(id, next.into());
         self.scene.validate()?;
         self.identities.observe(&self.scene)?;
         self.record("Align".into(), before);
