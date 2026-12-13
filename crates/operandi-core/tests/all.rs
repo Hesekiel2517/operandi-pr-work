@@ -568,6 +568,8 @@ mod lxo_budget_preflight;
 mod lxo_kept;
 #[path = "lxo_legacy.rs"]
 mod lxo_legacy;
+#[path = "lxo_legacy_acs3.rs"]
+mod lxo_legacy_acs3;
 #[path = "lxo_local_corpus.rs"]
 mod lxo_local_corpus;
 #[path = "lxo_mesh_preset.rs"]

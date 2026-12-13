@@ -6771,6 +6771,22 @@ Built as an Operandi improvement (Jason, 2026-11-14), not a reference match.
     all match to 1e-4, axis for axis. Open: the legacy reader keeps Z as
     stored while phase 1 negates it; which is right for each format?
 
+- **LEG-Q08** (2026-12-13, ACS3 format 4.1 samples at 6805cdf). *Provisional*:
+  the observed 72-byte layer settings for Bolo and Dog and the IDSD, IDSS,
+  PSTL, RPBM, RSIF, RSIS, RSIT and RSXL tags do not affect the cage. The layer matrix must
+  still be identity. LXPR character presets carry inline setup action names
+  (CHNN/CHNL and CHNS); gradients without a name table are skipped.
+- **LEG-Q09** (2026-12-13, ACS3 Car and Bolo). *Provisional*: skip legacy
+  mesh instances, schematic and rig bookkeeping links, and Dynamic Parent
+  and Matrix Compose wiring. Keep the source geometry and static placement.
+- **LEG-Q10** (2026-12-13, ACS3 format 4.1 hierarchy). *Provisional*: keep a
+  mesh under its plain locator ancestry and read visibility as the corresponding
+  native eye state. Unsupported transform stacks still leave the group out.
+- **LEG-Q11** (2026-12-13, ACS3 character rig reconstruction). *Provisional*:
+  choose Quad/Rex/Car from the distinctive module kinds and Retarget Biped from
+  the preset tag. Fit the guides that match. Use the saved influence map names
+  and item links to rebuild supported skin and rigid attachments.
+
 ## Modo material presets (.lxp), BEHAVIOR-LXP-MATERIALS v1.1 (branch `lxp-materials`, 2026-11-15)
 
 Builder questions, all *provisional*:
