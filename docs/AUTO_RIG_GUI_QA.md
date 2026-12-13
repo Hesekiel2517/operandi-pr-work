@@ -251,3 +251,9 @@ stack of boxes (body, two arms, two legs, head) is fine.
 
 - In **Setup → Rig → Auto Rig → Car**, choose **New Car Rig**, fit the right wheel guides, add a rear axle and choose **Build Skeleton**. Check that the left wheels mirror the right guides.
 - Select a curved route, choose **Set Path From Mesh** and switch to **Animate Context**. Select **Body_Panel (Ctrl)** and scrub **Offset**. Check that the body follows the route, the wheels roll, and the front axle steers. Undo the path replacement and confirm that the starter route returns.
+
+
+## Rig Clay
+
+- Bind a body and attach a rigid hat to the head. Run **Auto Setup Rig Clay…** from bind weights and attachments. In **Animate Context**, turn on **Rig Clay**. Hover the body and hat to highlight their regions. Click a limb, then Shift-click the hat and verify that both controllers are selected. Orbit and check that the region under the pointer follows the posed mesh.
+- In Polygon mode, assign a region with **Axis**, then repeat on a mesh with matching topology and asymmetric proportions using **Topological**. Open and dismiss **Clear Polygon Region…** without picking. Clear the region and its twin, then undo and redo. Save, reopen, and confirm that enabling Rig Clay restores the remaining picks.

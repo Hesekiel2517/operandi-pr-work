@@ -263,7 +263,8 @@ fn headless_entries_carry_their_arguments() {
     // operandi.acs.guideFlip (Quadruped/Rex).
     // operandi.acs.eyelids / muscleDeform (Biped variants).
     // Four operandi.acs.car* commands (Car).
-    assert_eq!(crate::command_exec::specs().count(), 581);
+    // Four operandi.acs.clay* commands (Rig Clay).
+    assert_eq!(crate::command_exec::specs().count(), 585);
 }
 
 #[test]

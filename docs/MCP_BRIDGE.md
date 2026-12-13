@@ -1800,6 +1800,26 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.acs.carFrontAxle`** — Add or remove the Car's front axle. A built skeleton updates in the same undo step. Removing joints in use by a skin is refused.
   - `rig` (integer): The Car rig's root (default the selected Car, else the newest Car).
   - `enabled` (boolean or string, required): True, false, or toggle.
+- **`operandi.acs.clayAutoSetup`** — Build Rig Clay polygon regions in one undo step.
+  - `rig` (integer): Rig root id (defaults to the selected rig).
+  - `mesh` (integer): One rig mesh (defaults to the selected meshes or the current resolution).
+  - `source` (string): Default (weights and attachments), weights, attachments, or selectionSets.
+  - `symmetry` (string): None (default), axis (local X), or topological.
+- **`operandi.acs.clayAssign`** — Assign polygons to a Rig Clay region in one undo step.
+  - `rig` (integer): Rig root id (defaults to the selected rig).
+  - `mesh` (integer): Rig mesh (defaults to the selected meshes).
+  - `polygons` (array of integers): Zero-based polygon indices (defaults to the polygon selection).
+  - `module` (string): Module id, such as arm.L.
+  - `controller` (string): Controller role, such as arm.L.hand, in place of a module.
+  - `symmetry` (string): None (default), axis (local X), or topological.
+- **`operandi.acs.clayClear`** — Clear a Rig Clay polygon region in one undo step.
+  - `rig` (integer): Rig root id (defaults to the selected rig).
+  - `mesh` (integer): Limit clearing to this rig mesh (defaults to every rig mesh).
+  - `module` (string): Module id, such as arm.L.
+  - `controller` (string): Controller role, such as arm.L.hand, in place of a module.
+  - `symmetry` (string): None (default), axis, or topological. Axis and topological also clear the twin region.
+- **`operandi.acs.clayMode`** — Turn Rig Clay viewport picking on or off for the open scene.
+  - `enabled` (boolean): True enables Rig Clay, false disables it. Omit to toggle.
 - **`operandi.key.offset`** — Move the selected keys by frames in time and by value, one undo step (GE-40/45).
   - `frames` (number): Frames to move by (default 0).
   - `value` (number): Value to add (default 0).

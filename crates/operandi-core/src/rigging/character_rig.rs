@@ -261,6 +261,9 @@ pub struct CharacterRig {
     /// version. Native 127.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub modules: Option<Vec<ModuleInstance>>,
+    /// Rig Clay regions, keyed by mesh and stable polygon id. Native 130.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clay_regions: Option<crate::rigging::acs3_rig_clay::Regions>,
 }
 
 fn yes() -> bool {
@@ -912,6 +915,7 @@ pub fn add_biped(
         resolution: None,
         retarget: None,
         modules: None,
+        clay_regions: None,
     });
     if super::acs3_preset_quadruped::is_preset(preset) {
         place_template(scene, root)?;
