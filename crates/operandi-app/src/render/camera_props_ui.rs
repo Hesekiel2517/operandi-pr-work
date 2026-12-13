@@ -309,6 +309,8 @@ impl Operandi {
             });
             Self::camera_section(ui, "Images", id, false, |ui| {
                 self.camera_background_rows(ui, id, &c);
+                let size = c.render_size(self.editor.scene.render.frame);
+                self.camera_markup_rows(ui, id, &item.name, c.markup.as_ref(), size);
             });
             Self::camera_section(ui, "Film Back", id, true, |ui| {
                 self.film_back_rows(ui, id, &c);
