@@ -61,6 +61,8 @@ mod acs3_bind;
 mod acs3_biped;
 #[path = "acs3_biped_snapshot.rs"]
 mod acs3_biped_snapshot;
+#[path = "acs3_biped_variants.rs"]
+mod acs3_biped_variants;
 #[path = "acs3_controllers.rs"]
 mod acs3_controllers;
 #[path = "acs3_ik.rs"]

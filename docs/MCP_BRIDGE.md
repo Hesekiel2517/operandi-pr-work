@@ -1782,6 +1782,13 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.acs.guideFlip`** — Flip the first guide of a Quadruped or Rex FK chain. Build Skeleton applies its new direction.
   - `rig` (integer): Rig root item id (default: selected or newest rig).
   - `module` (string): FK chain module id, for example tail.C or tail2.C.
+- **`operandi.acs.eyelids`** — Add or remove both eyelid modules, one undo step. On a built rig this updates the skeleton and the eye panels.
+  - `rig` (integer): Rig root id (defaults to the selected rig).
+  - `enabled` (boolean): True adds eyelids, false removes them. Omit to toggle.
+- **`operandi.acs.muscleDeform`** — Add or remove the muscle's deformation tip and skin eligibility, one undo step. Select the muscle, or specify its module id.
+  - `rig` (integer): Rig root id (defaults to the selected rig).
+  - `module` (string): Muscle module id, such as pectoralisMajor.L.
+  - `enabled` (boolean): True enables deformation, false disables it. Omit to toggle.
 - **`operandi.key.offset`** — Move the selected keys by frames in time and by value, one undo step (GE-40/45).
   - `frames` (number): Frames to move by (default 0).
   - `value` (number): Value to add (default 0).

@@ -11722,3 +11722,8 @@ Spec ac-axis-fields-2026-12-12 (AAX-01..18).
 - `operandi.scene.import` (scripts' import without a dialog) has no name in
   the map; Operandi's own name until one is found. Its added items become
   the item selection, as MCP `scene_import` always did.
+
+### ACS3 Biped variants, muscle joints and eyelids
+
+- **ACS3-2D-01 (provisional).** With an eyelid's closed point out of the fitted lid's pitch plane, set Eye Open to 0. Operandi projects the closed point into that plane. The reference's out-of-plane response is open.
+- **ACS3-2D-02 (provisional).** With a muscle's endpoints coincident, or with reversed stretch limits, pose the rig. Operandi keeps the head's forward direction on coincidence, gives Maximum Stretch precedence, and retains a positive span for scale evaluation.

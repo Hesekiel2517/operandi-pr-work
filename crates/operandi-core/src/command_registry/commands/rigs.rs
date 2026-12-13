@@ -8,7 +8,7 @@ pub(super) const COMMANDS: &[Entry] = &[
         .on_editor(
             "Add a character rig with the chosen preset’s guides, height tall, standing at position facing +Z. One undo step; the rig is selected.",
             &[
-            jopt("preset", "string", "biped (default: the ACS3 Biped), retargetBiped, retargetBipedGame, retargetBipedUnreal (ACS3's Retarget Biped and its face-less variants), quadruped, rex, or simpleBiped (the 15-guide biped of older scenes)."),
+            jopt("preset", "string", "biped (default: the ACS3 Biped), bipedGame, bipedUnreal, bipedAdv, retargetBiped, retargetBipedGame, retargetBipedUnreal (ACS3's Retarget Biped and its face-less variants), quadruped, rex, or simpleBiped (the 15-guide biped of older scenes)."),
             jopt("name", "string", "The root’s name (defaults to the preset label)."),
             jopt("height", "number", "Reference size: the character's height in metres (default 1.8)."),
             jopt("position", "string", "Where its feet stand, x,y,z (default 0,0,0)."),
@@ -1115,4 +1115,27 @@ pub(super) const COMMANDS: &[Entry] = &[
         .undo()
         .operandi()
         .example("operandi.acs.guideFlip module:tail.C"),
+    script("operandi.acs.eyelids", Items, "Toggle the Eyes module's paired eyelids.")
+        .on_editor(
+            "Add or remove both eyelid modules, one undo step. On a built rig this updates the skeleton and the eye panels.",
+            &[
+                jopt("rig", "integer", "Rig root id (defaults to the selected rig)."),
+                jopt("enabled", "boolean", "True adds eyelids, false removes them. Omit to toggle."),
+            ],
+            crate::rigging::acs3_eyelids::run,
+        )
+        .undo()
+        .operandi(),
+    script("operandi.acs.muscleDeform", Items, "Toggle a muscle joint's deformation.")
+        .on_editor(
+            "Add or remove the muscle's deformation tip and skin eligibility, one undo step. Select the muscle, or specify its module id.",
+            &[
+                jopt("rig", "integer", "Rig root id (defaults to the selected rig)."),
+                jopt("module", "string", "Muscle module id, such as pectoralisMajor.L."),
+                jopt("enabled", "boolean", "True enables deformation, false disables it. Omit to toggle."),
+            ],
+            crate::rigging::acs3_muscle_joint::run,
+        )
+        .undo()
+        .operandi(),
 ];

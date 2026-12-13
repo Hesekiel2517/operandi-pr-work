@@ -258,6 +258,10 @@ pub fn joints(
             (QUAD_LEG, false) => super::acs3_quad_leg::joints(&mut j, m, parent)?,
             (ARM | BIPED_LEG, true) => twist_joints(&mut j, m)?,
             (RETARGET_ROOT, false) => crate::rigging::acs3_retarget_root::joints(&mut j, m)?,
+            (super::acs3_eyelids::KIND, false) => super::acs3_eyelids::joints(&mut j, m, parent)?,
+            (super::acs3_muscle_joint::KIND, false) => {
+                super::acs3_muscle_joint::joints(&mut j, m, parent)?
+            }
             _ => {}
         }
     }

@@ -313,10 +313,46 @@
       "id": "rig-auto-rig"
     },
     {
-      "command": "operandi.acs.rigAdd",
-      "label": "New Biped Rig",
-      "icon": "biped-rig",
-      "tooltip": "A Biped rig with guides to fit to your character (ACS-10). Auto Rig, ported from Auto Character System 3 by Lukasz Pazera (MIT) · operandi.acs.rigAdd"
+      "form": {
+        "style": "flyout",
+        "controls": [
+          {
+            "command": "operandi.acs.rigAdd",
+            "label": "New Biped Rig",
+            "icon": "biped-rig",
+            "tooltip": "Add a Biped rig with guides to fit to your character. Open the flyout for Biped variants and options"
+          },
+          {
+            "command": "operandi.acs.rigAdd preset:bipedGame name:{Biped Game}",
+            "label": "Biped Game",
+            "icon": "biped-rig",
+            "tooltip": "Add the Biped Game guides for a character without face controls"
+          },
+          {
+            "command": "operandi.acs.rigAdd preset:bipedUnreal name:{Biped Unreal}",
+            "label": "Biped Unreal",
+            "icon": "biped-rig",
+            "tooltip": "Add the Biped Unreal guides for a character without face controls"
+          },
+          {
+            "command": "operandi.acs.rigAdd preset:bipedAdv name:{Biped Advanced}",
+            "label": "Biped Advanced",
+            "icon": "biped-rig",
+            "tooltip": "Add the Biped guides with pectoral and shoulder muscle joints"
+          },
+          {
+            "command": "operandi.acs.eyelids",
+            "label": "Toggle Eyelids",
+            "tooltip": "Add or remove the selected rig's paired eyelid guides and controls"
+          },
+          {
+            "command": "operandi.acs.muscleDeform",
+            "label": "Toggle Muscle Deformation",
+            "tooltip": "Enable or disable skin deformation for the selected muscle joint or controller"
+          }
+        ]
+      },
+      "id": "rig-biped-variants"
     },
     {
       "command": "operandi.acs.rigAdd preset:retargetBiped",

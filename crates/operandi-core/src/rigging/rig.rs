@@ -363,6 +363,8 @@ pub const KINDS: &[&str] = &[
     "twist",
     // The Auto Rig's retarget skeleton drive (acs3_retarget_skeleton.rs); not in the menus.
     "retargetDrive",
+    super::acs3_eyelids::CONSTRAINT,
+    super::acs3_muscle_joint::CONSTRAINT,
 ];
 
 /// Modifier kinds (RG-60..62), in menu order.
@@ -434,6 +436,8 @@ pub fn label(kind: &str) -> String {
         "aimStretch" => "Aim Stretch".into(),
         "twist" => "Twist Constraint".into(),
         "retargetDrive" => "Retarget Drive".into(),
+        super::acs3_eyelids::CONSTRAINT => "Eyelid Pitch".into(),
+        super::acs3_muscle_joint::CONSTRAINT => "Muscle Span".into(),
         other => match crate::ik::label(other) {
             Some(l) => l.into(),
             None => format!("{other} (missing)"),
@@ -465,6 +469,12 @@ pub fn default_value(kind: &str, name: &str) -> Option<f64> {
     }
     if kind == crate::rigging::acs3_aim::KIND {
         return crate::rigging::acs3_aim::default_value(name);
+    }
+    if kind == super::acs3_eyelids::CONSTRAINT {
+        return super::acs3_eyelids::default_value(name);
+    }
+    if kind == super::acs3_muscle_joint::CONSTRAINT {
+        return super::acs3_muscle_joint::default_value(name);
     }
     if kind == crate::rigging::acs3_twist::KIND {
         return crate::rigging::acs3_twist::default_value(name);
@@ -547,6 +557,14 @@ pub fn channel_names(piece: &Piece) -> Vec<String> {
         }
         "aimStretch" => {
             out.extend(crate::rigging::acs3_aim::CHANNELS.map(String::from));
+            return out;
+        }
+        super::acs3_eyelids::CONSTRAINT => {
+            out.extend(super::acs3_eyelids::CHANNELS.map(|(name, _)| name.into()));
+            return out;
+        }
+        super::acs3_muscle_joint::CONSTRAINT => {
+            out.extend(super::acs3_muscle_joint::CHANNELS.map(|(name, _)| name.into()));
             return out;
         }
         "twist" => {

@@ -148,6 +148,11 @@ pub fn plan(rig: &CharacterRig) -> Vec<ControllerPlan> {
 /// The look of the controller with `role` (None if the template has no
 /// such controller).
 pub fn look(rig: &CharacterRig, role: &str) -> Option<Look> {
+    if super::acs3_muscle_joint::is_control(role)
+        && let Some(look) = super::acs3_muscle_joint::control_look(rig, role)
+    {
+        return Some(look);
+    }
     if let Some(look) =
         super::acs3_quad_leg::look(role).or_else(|| super::acs3_preset_quadruped::chain_look(role))
     {
@@ -305,6 +310,8 @@ pub fn build(scene: &mut Scene, root: u64) -> Result<()> {
     super::acs3_preset_rex::arm_panel_defaults(scene, &rig)?;
     super::acs3_quad_leg::build(scene, &rig)?;
     super::acs3_preset_quadruped::build_chains(scene, &rig)?;
+    super::acs3_eyelids::build(scene, root)?;
+    super::acs3_muscle_joint::build(scene, root)?;
     crate::rigging::acs3_spaces::build(scene, root, &before)?;
     crate::rigging::acs3_retarget_skeleton::build(scene, root)
 }
@@ -320,6 +327,7 @@ pub fn built_elsewhere(role: &str) -> bool {
         || crate::rigging::acs3_aim::is_role(role)
         || crate::rigging::acs3_base::is_role(role)
         || crate::rigging::acs3_retarget_skeleton::is_role(role)
+        || super::acs3_muscle_joint::is_control(role)
 }
 
 /// Gives item `id` world matrix `world` (rotation and place; unit scale).
