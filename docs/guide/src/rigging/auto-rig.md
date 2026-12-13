@@ -207,6 +207,19 @@ Presets save part of a rig to a `.rigpreset` file and load it onto any Biped:
 
 A pose saved from one side's controllers (a left hand, say) lands mirrored when you load it with the other side's controller selected.
 
+## Opening ACS3 scenes
+
+An LXO scene with an ACS3 rig in it opens with that rig rebuilt as an Auto Rig, module by module, instead of as ACS3's own items:
+
+- Each guide goes where the scene has it, and the skeleton and controllers are built on them. The rig opens in the **Animate** context.
+- The counts come from the scene: vertebrae, neck joints and twist joints.
+- Modules the scene's rig doesn't have (a Biped with no jaw or eyes, say) are left out of the Auto Rig too.
+- Guide Symmetry is on only when the two sides of the scene's rig mirror each other.
+- A Retarget Biped is built as the Biped: its spine, shoulders and hips controllers are Auto Rig's, and ACS3's retargeting module is left out (Auto Rig's own **Retargeting** does that job).
+- Modules Auto Rig doesn't have yet are left out, and a rig that isn't a Biped (a quadruped or a car) opens as plain items.
+
+The import report lists what was left out and why.
+
 ## Properties
 
 | Name | What it does | Default |

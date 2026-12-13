@@ -2,6 +2,7 @@
 //! spec (`phase1.rs`, lxo-import-phase1-2026-11-05); Modo 8–10 files (format
 //! 4.x, lxo-legacy-import-2026-11-03) are read by `decode`/`convert`.
 //! Original Rust implementation; no runtime, SDK, third-party parser or GPU API.
+pub mod acs3_import;
 pub mod acs3_rig_read;
 mod actions;
 mod anim_import;
@@ -500,10 +501,16 @@ fn parse_reserved(bytes: &[u8], control: &mut Control<'_>, forms: &[[u8; 4]]) ->
         return Err(e);
     }
     let result = if matches!(vrsn, Some((2..=4, _))) {
-        decode::decode(&chunks, control)
-            .and_then(|raw| convert::convert(raw, control, form == *b"LXPM"))
+        decode::decode(&chunks, control).and_then(|mut raw| {
+            // ACS3 rigs are rebuilt as Auto Rigs (spec lxo-acs3-rigs).
+            let acs3 = acs3_import::plan(bytes, &mut raw.items, &mut raw.report);
+            acs3_import::prune_legacy(&mut raw);
+            let mut candidate = convert::convert(raw, control, form == *b"LXPM")?;
+            acs3_import::rebuild(&mut candidate, acs3);
+            Ok(candidate)
+        })
     } else {
-        phase1::read(&chunks, control, form == *b"LXPM")
+        phase1::read(&chunks, control, form == *b"LXPM", bytes)
     };
     // Every refusal names the file's format version, so a folder of
     // refusals can be sorted by version from the message alone.
