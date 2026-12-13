@@ -692,10 +692,10 @@ pub(super) const COMMANDS: &[Entry] = &[
         .example("operandi.acs.presetSave kind:pose filename:/tmp/wave.rigpreset"),
     script("operandi.acs.presetLoad", Items, "Load Rig Preset (ACS3 apply preset): puts a guide, pose or action preset on the rig.")
         .on_editor(
-            "Load a .rigpreset file onto the rig, one undo step. A guide preset places the guides (Setup mode) and sets the reference size; a pose preset sets and keys the controllers at the current time, mirrored when mirror is true (auto: when a one-sided pose loads onto a selected controller of the other side); an action preset replaces its channels' curves.",
+            "Load a .rigpreset file (or an ACS3 pose or action .lxp, matched to the controllers by name) onto the rig, one undo step. A guide preset places the guides (Setup mode) and sets the reference size; a pose preset sets and keys the controllers at the current time, mirrored when mirror is true (auto: when a one-sided pose loads onto a selected controller of the other side); an action preset replaces its channels' curves.",
             &[
             jopt("rig", "integer", "The rig's root (default the selected rig, else the newest)."),
-            jreq("filename", "string", "The .rigpreset file to read."),
+            jreq("filename", "string", "The .rigpreset (or ACS3 .lxp pose or action) file to read."),
             jopt("mirror", "string", "Pose presets: auto (default), true or false."),
         ],
             crate::rigging::acs3_preset_commands::run,

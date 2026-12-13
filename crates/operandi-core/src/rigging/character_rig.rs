@@ -33,8 +33,10 @@ use crate::acs3_biped;
 use crate::locator::LocatorKind;
 /// The module system, for other crates and tests (the `rigging` area is
 /// private; new names stay off the crate root).
+pub use crate::rigging::acs3_lxp_presets;
 pub use crate::rigging::acs3_modules;
 use crate::rigging::acs3_modules::ModuleInstance;
+pub use crate::rigging::acs3_samples;
 use crate::rigging::acs3_templates;
 use crate::scene::{Scene, Transform};
 use crate::{Result, rig::clean};

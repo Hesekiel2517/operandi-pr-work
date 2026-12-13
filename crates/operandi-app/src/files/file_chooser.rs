@@ -101,7 +101,8 @@ pub(crate) enum Choose {
         title: &'static str,
         name: Option<String>,
         filter: &'static str,
-        extension: &'static str,
+        /// The extensions the panel lists; a save takes the first.
+        extensions: &'static [&'static str],
     },
     /// A key map file (input_map_files.rs, G9): where to export one,
     /// `name` suggested, or with no name one to import (Operandi's `.json`
@@ -509,12 +510,12 @@ fn asset_panel(request: Choose) -> Answer {
             title,
             name,
             filter,
-            extension,
+            extensions,
         } => {
             let d = D::new()
                 .set_title(title)
                 .set_directory(folder)
-                .add_filter(filter, &[extension]);
+                .add_filter(filter, extensions);
             save_or_pick(d, name)
         }
         Choose::KeyMapFile { folder, name } => {

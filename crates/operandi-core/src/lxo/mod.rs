@@ -3,6 +3,7 @@
 //! 4.x, lxo-legacy-import-2026-11-03) are read by `decode`/`convert`.
 //! Original Rust implementation; no runtime, SDK, third-party parser or GPU API.
 pub mod acs3_import;
+pub mod acs3_preset_read;
 pub mod acs3_rig_read;
 mod actions;
 mod anim_import;

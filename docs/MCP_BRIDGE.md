@@ -1629,9 +1629,9 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `rig` (integer): The rig's root (default the selected rig, else the newest).
   - `kind` (string, required): guide, pose or action.
   - `filename` (string, required): The .rigpreset file to write.
-- **`operandi.acs.presetLoad`** — Load a .rigpreset file onto the rig, one undo step. A guide preset places the guides (Setup mode) and sets the reference size; a pose preset sets and keys the controllers at the current time, mirrored when mirror is true (auto: when a one-sided pose loads onto a selected controller of the other side); an action preset replaces its channels' curves.
+- **`operandi.acs.presetLoad`** — Load a .rigpreset file (or an ACS3 pose or action .lxp, matched to the controllers by name) onto the rig, one undo step. A guide preset places the guides (Setup mode) and sets the reference size; a pose preset sets and keys the controllers at the current time, mirrored when mirror is true (auto: when a one-sided pose loads onto a selected controller of the other side); an action preset replaces its channels' curves.
   - `rig` (integer): The rig's root (default the selected rig, else the newest).
-  - `filename` (string, required): The .rigpreset file to read.
+  - `filename` (string, required): The .rigpreset (or ACS3 .lxp pose or action) file to read.
   - `mirror` (string): Pose presets: auto (default), true or false.
 - **`operandi.muscle.add`** — Add a muscle: a mesh item with a Muscle step running from start to end (any two items; default the first two selected, or two new locators 30 cm apart when nothing is selected). Its Rest Length is their distance now. One undo step; the muscle is selected.
   - `start` (integer): The item the muscle starts at (default the first selected item).

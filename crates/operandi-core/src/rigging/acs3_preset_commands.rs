@@ -4,6 +4,7 @@
 //! `rs.rig.applyPreset` by Lukasz Pazera, MIT
 //! (LICENSES/MIT-AutoCharacterSystem.txt). See acs3_presets.rs.
 use crate::character_rig_commands::{NO_RIG, setup_step, target_rig, text};
+use crate::rigging::acs3_lxp_presets;
 use crate::rigging::acs3_presets::{self as presets, Kind};
 use crate::{Command, Editor, Result};
 use serde_json::{Map, Value};
@@ -38,7 +39,7 @@ pub fn run(e: &mut Editor, name: &str, a: &Args) -> Result<Option<Command>> {
             presets::save(&preset, &path)?;
         }
         "operandi.acs.presetLoad" => {
-            let preset = presets::read(path)?;
+            let preset = read_any(&e.scene, &rig, path)?;
             if preset.template != rig.preset {
                 return Err(format!(
                     "This preset is for a {} rig, not {}",
@@ -85,4 +86,28 @@ pub fn run(e: &mut Editor, name: &str, a: &Args) -> Result<Option<Command>> {
         _ => return Err(format!("Unknown command {name}")),
     }
     Ok(None)
+}
+
+/// Reads one of our presets, or an ACS3 pose or action preset (`.lxp`,
+/// lane 3d) turned into one for `rig`.
+fn read_any(
+    scene: &crate::Scene,
+    rig: &crate::character_rig::CharacterRig,
+    path: &Path,
+) -> Result<presets::RigPreset> {
+    let lxp = path
+        .extension()
+        .is_some_and(|x| x.eq_ignore_ascii_case(acs3_lxp_presets::EXTENSION));
+    if !lxp {
+        return presets::read(path);
+    }
+    let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let loaded = acs3_lxp_presets::load(scene, rig, &bytes)?;
+    if loaded.preset.values.is_empty() && loaded.preset.curves.is_empty() {
+        return Err(format!(
+            "None of this ACS3 preset's {} channels match this rig's controllers",
+            loaded.skipped.len()
+        ));
+    }
+    Ok(loaded.preset)
 }
