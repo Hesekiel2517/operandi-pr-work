@@ -22,7 +22,7 @@ select{font:inherit;color:#e4e5e8;background:#22242a;border:1px solid #474a52;bo
 <div style="width: 100%; height: 880px; display: flex; flex-direction: column; font-family: Inter, system-ui, sans-serif; font-size: 13px; color: #e4e5e8; background: #1b1c1f; box-sizing: border-box">
 
 <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 14px; padding: 8px 14px; background: #2b2c31; border-bottom: 1px solid #3b3d43">
-<div style="display: flex; align-items: center; gap: 6px; font-weight: 600; margin-right: 8px"><span style="color: #9a9ca3; font-weight: 400">Scene ›</span> Rig <span style="color: #9a9ca3; font-weight: 400">›</span> Main</div>
+<div style="display: flex; align-items: center; gap: 6px; font-weight: 600; margin-right: 8px"><span style="color: #9a9ca3; font-weight: 400">Scene ›</span> Rig <span style="color: #9a9ca3; font-weight: 400">›</span> Workspace</div>
 <sc-for list="{{bar}}" as="g" hint-placeholder-count="5">
 <div style="display: flex; align-items: center; gap: 6px">
 <span style="color: #9a9ca3; font-size: 12px">{{g.label}}</span>
@@ -388,7 +388,7 @@ class Component extends DCLogic {
       openNodes: [],
       scene: [1, 2, 3, 4, 5, 6].map((i) => ({ id: 'item:1' + i, label: 'Camera ' + i, seed: i })),
       selected: null, selSet: [], selGroup: null, selWire: null, hover: null, drag: null, wireDrag: null, pan: null, mark: null, cut: null, chMenu: null, dropMenu: null, px: 0, py: 0, wn: 16, gn: 2, nn: 1, pn: 2,
-      cmd: 'graph.query level:rig page:rig/Main',
+      cmd: 'graph.query level:rig page:rig/Workspace',
       msg: 'Camera 1 has two nodes, (1) and (2), each with its own mapping. Sum takes an array input (the pill). The dashed wire into Aim is locked: the constraint made it.', bad: false
     };
   }
@@ -1325,8 +1325,8 @@ class Component extends DCLogic {
   }
   deleteSelected() {
     const st = this.state;
-    if (st.selNote) { this.setState(Object.assign({ notes: st.notes.filter((t) => t.key !== st.selNote), selNote: null }, this.say('graph.noteRemove level:rig page:rig/Main note:' + st.selNote, 'Note deleted (layout only).'))); return; }
-    if (st.selElbow) { const E = st.selElbow; this.setState(Object.assign({ wires: st.wires.map((w) => (w.id === E.wid ? Object.assign({}, w, { elbows: w.elbows.filter((q, i) => i !== E.i) }) : w)), selElbow: null }, this.say('graph.elbowRemove level:rig page:rig/Main wire:' + E.wid + ' index:' + E.i, 'Elbow removed (layout only).'))); return; }
+    if (st.selNote) { this.setState(Object.assign({ notes: st.notes.filter((t) => t.key !== st.selNote), selNote: null }, this.say('graph.noteRemove level:rig page:rig/Workspace note:' + st.selNote, 'Note deleted (layout only).'))); return; }
+    if (st.selElbow) { const E = st.selElbow; this.setState(Object.assign({ wires: st.wires.map((w) => (w.id === E.wid ? Object.assign({}, w, { elbows: w.elbows.filter((q, i) => i !== E.i) }) : w)), selElbow: null }, this.say('graph.elbowRemove level:rig page:rig/Workspace wire:' + E.wid + ' index:' + E.i, 'Elbow removed (layout only).'))); return; }
     const G0 = st.selGroup && this.grp(st, st.selGroup);
     let keys = (st.selSet && st.selSet.length ? st.selSet : st.selected ? [st.selected] : []).filter((k) => this.node(st, k));
     if (!keys.length && G0) keys = G0.members.slice();
@@ -1619,7 +1619,7 @@ class Component extends DCLogic {
     if (!keys.length) { this.setState(this.say(null, 'Select one or more nodes first, then pin them (P).', true)); return; }
     const on = !keys.every((k) => this.node(st, k).pinned);
     const nodes = st.nodes.map((n) => (keys.indexOf(n.key) >= 0 ? Object.assign({}, n, { pinned: on }) : n));
-    this.setState(Object.assign({ nodes }, this.say('graph.pin level:rig page:rig/Main nodes:' + keys.map((k) => this.node(st, k).id).join(',') + ' on:' + on,
+    this.setState(Object.assign({ nodes }, this.say('graph.pin level:rig page:rig/Workspace nodes:' + keys.map((k) => this.node(st, k).id).join(',') + ' on:' + on,
       (keys.length > 1 ? keys.length + ' nodes ' : this.nodeLabel(this.node(st, keys[0])) + ' ') + (on ? 'pinned: Arrange leaves ' + (keys.length > 1 ? 'them' : 'it') + ' in place. You can still drag ' + (keys.length > 1 ? 'them.' : 'it.') : 'unpinned: Arrange may move ' + (keys.length > 1 ? 'them' : 'it') + ' again.'))));
   }
 
@@ -1721,7 +1721,7 @@ class Component extends DCLogic {
           const patch = {}; patch[key] = v;
           const next = Object.assign({}, st, patch);
           patch.sides = this.computeSides(next, st.sides);
-          const cmds = { orient: 'graph.orientation value:' + (v === 'h' ? 'horizontal' : 'vertical') + '  (user preference, not saved in the scene)', display: 'graph.display level:rig page:rig/Main display:' + v, free: 'graph.portSides value:' + (v ? 'free' : 'fixed') + '  (user preference; compact nodes only)', dotMode: 'graph.dotColours value:' + (v === 'dir' ? 'direction' : 'type') + '  (user preference)', selMode: 'graph.tool value:' + (v === 'box' ? 'box' : 'lasso') + '  (what a left-drag on empty space does)' };
+          const cmds = { orient: 'graph.orientation value:' + (v === 'h' ? 'horizontal' : 'vertical') + '  (user preference, not saved in the scene)', display: 'graph.display level:rig page:rig/Workspace display:' + v, free: 'graph.portSides value:' + (v ? 'free' : 'fixed') + '  (user preference; compact nodes only)', dotMode: 'graph.dotColours value:' + (v === 'dir' ? 'direction' : 'type') + '  (user preference)', selMode: 'graph.tool value:' + (v === 'box' ? 'box' : 'lasso') + '  (what a left-drag on empty space does)' };
           this.setState(Object.assign(patch, this.say(cmds[key], key === 'free' && EX ? 'Expanded nodes always use fixed sides.' : '')));
         }
       }))
@@ -1863,7 +1863,7 @@ class Component extends DCLogic {
       const groups = s.groups.map((x) => (x.key === grp.key ? Object.assign({}, x, { open: !x.open }) : x));
       const next = Object.assign({}, s, { groups });
       this.setState(Object.assign({ groups, sides: this.computeSides(next, s.sides), selSet: s.selSet.filter((k) => grp.members.indexOf(k) < 0), selected: grp.members.indexOf(s.selected) >= 0 ? null : s.selected },
-        this.say('graph.collapse level:rig page:rig/Main group:' + grp.id + ' value:' + (grp.open ? 'true' : 'false') + '  (page layout, not a scene change)',
+        this.say('graph.collapse level:rig page:rig/Workspace group:' + grp.id + ' value:' + (grp.open ? 'true' : 'false') + '  (page layout, not a scene change)',
           grp.open ? 'Closed: the group shows as one node with its ports. Inside wires are hidden, not removed.' : 'Opened in place: its members and inside wires are back.')));
     };
     const dropT = st.drag && st.drag.moved ? this.dropTarget(st) : null;
@@ -2017,7 +2017,7 @@ class Component extends DCLogic {
           const key = (q) => q.along - aAt.along;
           let i = els.findIndex((q) => key(q) > key(at)); if (i < 0) i = els.length;
           els.splice(i, 0, at);
-          this.setState(Object.assign({ wires: st.wires.map((x2) => (x2.id === w.id ? Object.assign({}, x2, { elbows: els }) : x2)), selWire: w.id, selElbow: { wid: w.id, i } }, this.say('graph.elbowAdd level:rig page:rig/Main wire:' + w.id + ' index:' + i + ' at:' + at.along + ',' + at.across, 'Elbow added: drag it to route the wire; double-click it or press Delete to remove it.')));
+          this.setState(Object.assign({ wires: st.wires.map((x2) => (x2.id === w.id ? Object.assign({}, x2, { elbows: els }) : x2)), selWire: w.id, selElbow: { wid: w.id, i } }, this.say('graph.elbowAdd level:rig page:rig/Workspace wire:' + w.id + ' index:' + i + ' at:' + at.along + ',' + at.across, 'Elbow added: drag it to route the wire; double-click it or press Delete to remove it.')));
         },
         down: (e) => { if (e.button !== 0 || this.isPan(e) || this.isCut(e)) return; e.stopPropagation(); this.setState({ selWire: w.id, selected: null, selSet: [], selGroup: null, selNote: null, selElbow: null }); }
       };
@@ -2030,7 +2030,7 @@ class Component extends DCLogic {
         const P = this.toPt(st, q.along, q.across), on = st.selElbow && st.selElbow.wid === w.id && st.selElbow.i === i;
         elbowViews.push({ key: w.id + '#' + i, x: P.x - 6, y: P.y - 6, bg: on ? '#f2a33a' : '#e4e5e8',
           down: (e) => { if (e.button !== 0) return; e.stopPropagation(); this.setState({ selWire: w.id, selElbow: { wid: w.id, i }, selected: null, selSet: [], selNote: null, elbowDrag: { wid: w.id, i, sx: e.clientX, sy: e.clientY, a0: q.along, c0: q.across } }); },
-          dbl: (e) => { e.stopPropagation(); this.setState(Object.assign({ elbowDrag: null, selElbow: null, wires: st.wires.map((x2) => (x2.id === w.id ? Object.assign({}, x2, { elbows: x2.elbows.filter((z, j) => j !== i) }) : x2)) }, this.say('graph.elbowRemove level:rig page:rig/Main wire:' + w.id + ' index:' + i, 'Elbow removed (layout only).'))); }
+          dbl: (e) => { e.stopPropagation(); this.setState(Object.assign({ elbowDrag: null, selElbow: null, wires: st.wires.map((x2) => (x2.id === w.id ? Object.assign({}, x2, { elbows: x2.elbows.filter((z, j) => j !== i) }) : x2)) }, this.say('graph.elbowRemove level:rig page:rig/Workspace wire:' + w.id + ' index:' + i, 'Elbow removed (layout only).'))); }
         });
       });
     });
@@ -2044,7 +2044,7 @@ class Component extends DCLogic {
         dbl: (e) => { e.stopPropagation(); this.setState({ selNote: t.key, noteEdit: t.key, noteDrag: null }); },
         typing: (e) => { const v = e && e.target ? e.target.value : ''; this.setState({ notes: st.notes.map((x2) => (x2.key === t.key ? Object.assign({}, x2, { text: v }) : x2)) }); },
         stop: (e) => e.stopPropagation(),
-        done: () => { const x2 = this.state.notes.find((q) => q.key === t.key); this.setState(Object.assign({ noteEdit: null }, this.say('graph.noteEdit level:rig page:rig/Main note:' + t.key + ' text:"' + ((x2 && x2.text) || '').slice(0, 40) + '"', 'Note saved (layout only).'))); },
+        done: () => { const x2 = this.state.notes.find((q) => q.key === t.key); this.setState(Object.assign({ noteEdit: null }, this.say('graph.noteEdit level:rig page:rig/Workspace note:' + t.key + ' text:"' + ((x2 && x2.text) || '').slice(0, 40) + '"', 'Note saved (layout only).'))); },
         keyDown: (e) => { e.stopPropagation(); if (e.key === 'Escape') { e.preventDefault(); e.target.blur(); } }
       };
     });
@@ -2225,7 +2225,7 @@ class Component extends DCLogic {
       const nPorts = set.filter((k) => this.node(s, k).kind === 'ngp').length;
       const parts = [set.length - nPorts + ' node(s)'].concat(gHit.length ? [gHit.length + ' group(s)'] : [], nPorts ? [nPorts + ' nodegraph port instance(s)'] : []);
       this.setState(Object.assign({ mark: null, selSet: set, selGroups, selGroup: null, selected: set.length === 1 ? set[0] : null },
-        this.say(set.length ? 'graph.select level:rig page:rig/Main' + (ids ? ' nodes:' + ids : '') + (gHit.length ? ' groups:' + gHit.map((G) => G.id).join(',') : '') + (m.add ? ' add:true' : '') : null,
+        this.say(set.length ? 'graph.select level:rig page:rig/Workspace' + (ids ? ' nodes:' + ids : '') + (gHit.length ? ' groups:' + gHit.map((G) => G.id).join(',') : '') + (m.add ? ' add:true' : '') : null,
           (m.mode === 'box' ? 'Box: nodes and nodegraph ports it touches, groups it holds whole.' : 'Lasso: nodes, nodegraph ports and groups whose centre is inside.') + ' Selected ' + parts.join(', ') + ' (not an undo step). A selected group brings all its members along.')));
     };
     const finishCut = (s) => {
@@ -2248,9 +2248,9 @@ class Component extends DCLogic {
       domainOrient: st.domainOrient || 'h',
       setDomainOrient: (e) => { const v = (e && e.target ? e.target.value : e) === 'v' ? 'v' : 'h'; this.setState(Object.assign(setOrient(undefined, v), this.say('graph.orientation scope:rig value:' + (v === 'h' ? 'horizontal' : 'vertical') + '  (user preference, not saved in the scene)', 'Rig default is now ' + (v === 'h' ? 'horizontal' : 'vertical') + (st.levelOrient ? '; this nodegraph keeps its own orientation.' : '.')))); },
       showValuesOn: st.showValues ? 'true' : 'false', svBg: st.showValues ? '#4a4d55' : 'transparent', svFg: st.showValues ? '#ffffff' : '#c9cbd0',
-      toggleValues: () => this.setState(Object.assign({ showValues: !st.showValues }, this.say('graph.showValues level:rig page:rig/Main on:' + (!st.showValues), !st.showValues ? 'Live values shown beside every connected port.' : 'Live values hidden (hover a port or wire to see one).'))),
+      toggleValues: () => this.setState(Object.assign({ showValues: !st.showValues }, this.say('graph.showValues level:rig page:rig/Workspace on:' + (!st.showValues), !st.showValues ? 'Live values shown beside every connected port.' : 'Live values hidden (hover a port or wire to see one).'))),
       valTags, notes: noteViews, elbows: elbowViews, bgMenu: st.bgMenu ? { x: st.bgMenu.x, y: st.bgMenu.y } : null, hasBgMenu: !!st.bgMenu,
-      addNote: (e) => { if (e) e.stopPropagation(); const at = this.fromPt(st, st.bgMenu.x, st.bgMenu.y), key = 't' + (st.tn || 1); this.setState(Object.assign({ notes: (st.notes || []).concat([{ key, along: at.along, across: at.across, w: 200, h: 64, text: '' }]), tn: (st.tn || 1) + 1, bgMenu: null, selNote: key, noteEdit: key }, this.say('graph.noteAdd level:rig page:rig/Main at:' + at.along + ',' + at.across, 'Note added: type its text, then click away.'))); },
+      addNote: (e) => { if (e) e.stopPropagation(); const at = this.fromPt(st, st.bgMenu.x, st.bgMenu.y), key = 't' + (st.tn || 1); this.setState(Object.assign({ notes: (st.notes || []).concat([{ key, along: at.along, across: at.across, w: 200, h: 64, text: '' }]), tn: (st.tn || 1) + 1, bgMenu: null, selNote: key, noteEdit: key }, this.say('graph.noteAdd level:rig page:rig/Workspace at:' + at.along + ',' + at.across, 'Note added: type its text, then click away.'))); },
       closeBgMenu: (e) => { if (e) e.stopPropagation(); this.setState({ bgMenu: null }); },
       mini: this.minimap(st, g, gviews), bar: groupsBar, gviews, nodes, dots, wires, legend, dragging: !!wd, dragD, dragArrow,
       markD: st.mark && st.mark.pts.length > 1 ? (st.mark.mode === 'box'
@@ -2437,9 +2437,9 @@ class Component extends DCLogic {
         if (s.miniMove) { this.miniEnd(); return; }
         if (s.slide) { this.slideEnd(); return; }
         if (s.zdrag) { this.setState(Object.assign({ zdrag: null }, this.say('graph.zoom value:' + Math.round((s.zoom || 1) * 100) + '%  (view, not an undo step)', 'Zoom ' + Math.round((s.zoom || 1) * 100) + '%, about where the drag started.'))); return; }
-        if (s.noteDrag) { const t = s.notes.find((x) => x.key === s.noteDrag.key); this.setState(Object.assign({ noteDrag: null }, s.noteDrag.moved && t ? this.say('graph.place level:rig page:rig/Main note:' + t.key + ' along:' + t.along + ' across:' + t.across, 'Note moved (layout only).') : {})); return; }
-        if (s.noteSize) { const t = s.notes.find((x) => x.key === s.noteSize.key); this.setState(Object.assign({ noteSize: null }, this.say('graph.noteEdit level:rig page:rig/Main note:' + t.key + ' size:' + t.w + 'x' + t.h, 'Note resized (layout only).'))); return; }
-        if (s.elbowDrag) { const D = s.elbowDrag; this.setState(Object.assign({ elbowDrag: null }, D.moved ? this.say('graph.elbowMove level:rig page:rig/Main wire:' + D.wid + ' index:' + D.i, 'Elbow moved: the wire follows (layout only).') : {})); return; }
+        if (s.noteDrag) { const t = s.notes.find((x) => x.key === s.noteDrag.key); this.setState(Object.assign({ noteDrag: null }, s.noteDrag.moved && t ? this.say('graph.place level:rig page:rig/Workspace note:' + t.key + ' along:' + t.along + ' across:' + t.across, 'Note moved (layout only).') : {})); return; }
+        if (s.noteSize) { const t = s.notes.find((x) => x.key === s.noteSize.key); this.setState(Object.assign({ noteSize: null }, this.say('graph.noteEdit level:rig page:rig/Workspace note:' + t.key + ' size:' + t.w + 'x' + t.h, 'Note resized (layout only).'))); return; }
+        if (s.elbowDrag) { const D = s.elbowDrag; this.setState(Object.assign({ elbowDrag: null }, D.moved ? this.say('graph.elbowMove level:rig page:rig/Workspace wire:' + D.wid + ' index:' + D.i, 'Elbow moved: the wire follows (layout only).') : {})); return; }
         if (s.pan) {
           const still = s.pan.btn === 2 && Math.abs((s.px || 0) - s.pan.px0) + Math.abs((s.py || 0) - s.pan.py0) < 3 && s.pan.bg;
           this.setState(Object.assign({ pan: null, bgMenu: still ? { x: s.pan.at[0], y: s.pan.at[1] } : null }, still ? {} : this.say('view pan (not an undo step, not saved in the scene)', '')));
@@ -2460,12 +2460,12 @@ class Component extends DCLogic {
             const next = Object.assign({}, s, { groups: r.groups, wires: r.wires, wn: r.wn, drag: null });
             const extra = (r.made ? ' ' + r.made + ' new group port(s) carry the wires across the edge.' : '') + (r.dropped ? ' ' + r.dropped + ' port(s) no longer used were removed.' : '') + (r.emptied.length ? ' The group left empty was removed.' : '');
             this.setState(Object.assign({ drag: null, groups: r.groups, wires: r.wires, wn: r.wn, selGroup: null, sides: this.computeSides(next, s.sides) },
-              this.say('graph.place level:rig page:rig/Main nodes:' + ids + ' by:offset ; graph.reparent level:rig nodes:' + ids + ' group:' + (tg ? tg.id : 'none'),
+              this.say('graph.place level:rig page:rig/Workspace nodes:' + ids + ' by:offset ; graph.reparent level:rig nodes:' + ids + ' group:' + (tg ? tg.id : 'none'),
                 (tg ? 'Moved ' + names + (from ? ' from ' + from : '') + ' into ' + tg.label + '.' : 'Moved ' + names + ' out of ' + from + '.') + extra + ' One undo step.')));
           } else if (s.drag.moved) {
             const inG = n && this.groupOf(s, n.key);
             const tip = (s.drag.down ? (s.drag.back ? 'Ctrl+Shift+drag moved ' + s.drag.down + ' upstream node(s)' : 'Shift+drag moved ' + s.drag.down + ' downstream node(s)') + (s.drag.dg ? ', including ' + s.drag.dg + ' whole group(s) moved as one block' : '') + ' along with it. ' : '') + (inG ? 'The group’s frame grew to keep it. Ctrl+drag (⌘ on a Mac) takes a node out.' : 'Ctrl+drag (⌘ on a Mac) onto a group’s frame adds a node to it.');
-            this.setState(Object.assign({ drag: null, sides: this.computeSides(s, s.sides) }, this.say('graph.place level:rig page:rig/Main nodes:' + ids + (moved.length === 1 && n ? ' along:' + n.along + ' across:' + n.across : ' by:offset'), 'Dots took the side facing each neighbour on release. ' + tip)));
+            this.setState(Object.assign({ drag: null, sides: this.computeSides(s, s.sides) }, this.say('graph.place level:rig page:rig/Workspace nodes:' + ids + (moved.length === 1 && n ? ' along:' + n.along + ' across:' + n.across : ' by:offset'), 'Dots took the side facing each neighbour on release. ' + tip)));
           }
           else if (s.drag.shiftToggle) { const set = s.selSet.filter((k) => k !== s.drag.key); this.setState({ drag: null, selSet: set, selected: set.length === 1 ? set[0] : null }); }
           else this.setState({ drag: null });
@@ -2498,7 +2498,7 @@ class Component extends DCLogic {
         const ro = this.routeElbows(next0, only);
         const next = Object.assign({}, next0, { wires: ro.wires });
         r.after = r.after + (ro.added ? '; ' + ro.added + ' wire(s) routed around nodes with elbows' : '');
-        this.setState(Object.assign({ nodes: r.nodes, wires: ro.wires, sides: this.computeSides(next, {}) }, this.say('graph.arrange level:rig page:rig/Main' + (only ? ' nodes:' + keys.map((k) => this.node(st, k).id).join(',') : ''),
+        this.setState(Object.assign({ nodes: r.nodes, wires: ro.wires, sides: this.computeSides(next, {}) }, this.say('graph.arrange level:rig page:rig/Workspace' + (only ? ' nodes:' + keys.map((k) => this.node(st, k).id).join(',') : ''),
           (only ? (G ? 'Arranged inside ' + G.label + ' (the group stays where it was)' : 'Arranged the ' + r.count + ' selected nodes (' + (r.pins ? 'laid out around the pinned ones' : 'kept centred where they were') + '; other nodes don\'t move)') : 'Arranged the whole page') + (r.groups ? '; groups laid out inside and placed as blocks' : '') + (r.pins ? '; ' + r.pins + ' pinned node(s) stayed where they are' : '') + '. Wire crossings between columns: ' + r.before + ' → ' + r.after + '.')));
       },
       reset: () => {

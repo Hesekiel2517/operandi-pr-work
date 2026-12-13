@@ -1,8 +1,9 @@
 # Node graphs in Operandi: overview
 
-**Status: proposal, not yet agreed.** Draft 9, 2026-12-13. Nothing here is
-decided until Jason has reviewed it; where it disagrees with his specs,
-his specs win.
+**Status: merged as the start of the spec (#1284).** Draft 10, 2026-12-13.
+Jason decided the group A questions (page 07); the rest are Sylvain's
+calls, open to change. Where it disagrees with Jason's specs, his specs
+win.
 
 Start here. This page says in one place what the node graph
 specification is for, what it decides, and where each part is. The
@@ -113,7 +114,7 @@ live). *(NG-300, NG-301)*
 | [04 Interaction](04-interaction.md) | Moving around, selecting, adding, connecting, delete / remove / hide, arranging, editing, links, keys, undo | NG-140..249 |
 | [05 Domains](05-domains.md) | What rigging, materials, mesh and tool each add | NG-250..349 |
 | [06 Commands and scripting](06-commands-scripting.md) | Addresses, the `graph.*` commands, the query, old commands, scripts, tests | NG-350..449 |
-| [07 Open questions](07-open-questions.md) | The questions still open (group A for Jason, and Q36), and every decision made so far | Q1..Q49 |
+| [07 Open questions](07-open-questions.md) | The question still open (Q36), Jason's group A decisions, and every decision made so far | Q1..Q49 |
 | [Mockup](mockup/node-graph-mockup.html) | Interactive HTML mockup of the canvas and its gestures; open it in a browser | (illustrates 03, 04, 06) |
 
 ## How it fits with what's planned
