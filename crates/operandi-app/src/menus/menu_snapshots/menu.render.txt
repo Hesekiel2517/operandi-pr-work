@@ -7,6 +7,7 @@ Render Passes
 Render Passes of Current Group
 ---
 Add Per-Light Render Outputs
+Add Image Generation Outputs
 ## mesh: Render
 Render	F9 (greyed: This build has no Cycles renderer)
 Preview	F8 (greyed: This build has no Cycles renderer)
@@ -16,6 +17,7 @@ Render Passes
 Render Passes of Current Group
 ---
 Add Per-Light Render Outputs
+Add Image Generation Outputs
 ## scenes: Render
 Render	F9 (greyed: This build has no Cycles renderer)
 Preview	F8 (greyed: This build has no Cycles renderer)
@@ -25,6 +27,7 @@ Render Passes
 Render Passes of Current Group
 ---
 Add Per-Light Render Outputs
+Add Image Generation Outputs
 ## tool: Render
 Render	F9 (greyed: This build has no Cycles renderer)
 Preview	F8 (greyed: This build has no Cycles renderer)
@@ -34,6 +37,7 @@ Render Passes
 Render Passes of Current Group
 ---
 Add Per-Light Render Outputs
+Add Image Generation Outputs
 ## item: Render
 Render	F9 (greyed: This build has no Cycles renderer)
 Preview	F8 (greyed: This build has no Cycles renderer)
@@ -43,6 +47,7 @@ Render Passes
 Render Passes of Current Group
 ---
 Add Per-Light Render Outputs
+Add Image Generation Outputs
 ## session: Render
 Render	F9 (greyed: This build has no Cycles renderer)
 Preview	F8 (greyed: This build has no Cycles renderer)
@@ -52,6 +57,7 @@ Render Passes
 Render Passes of Current Group
 ---
 Add Per-Light Render Outputs
+Add Image Generation Outputs
 ## modal: Render
 Render	F9 (greyed: Finish the open dialog, menu or drag first)
 Preview	F8 (greyed: Finish the open dialog, menu or drag first)
@@ -61,6 +67,7 @@ Render Passes (greyed: Finish the open dialog, menu or drag first)
 Render Passes of Current Group (greyed: Finish the open dialog, menu or drag first)
 ---
 Add Per-Light Render Outputs (greyed: Finish the open dialog, menu or drag first)
+Add Image Generation Outputs (greyed: Finish the open dialog, menu or drag first)
 ## bound: Render
 Render	F9 (greyed: This build has no Cycles renderer)
 Preview	F8 (greyed: This build has no Cycles renderer)
@@ -70,3 +77,4 @@ Render Passes
 Render Passes of Current Group
 ---
 Add Per-Light Render Outputs
+Add Image Generation Outputs

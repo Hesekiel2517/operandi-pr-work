@@ -250,9 +250,10 @@ fn exposure_rows(ui: &mut Ui, s: &mut OutputSettings) -> bool {
 }
 
 /// Group 9: Gamma, Colorspace (greyed for data outputs), and the rows of
-/// the Effects that use them: Remap Pixel Values and Maximum Depth (Depth),
-/// Occlusion Range (Ambient Occlusion), Normalize (normals). Returns
-/// whether a drag continues.
+/// the Effects that use them: Remap Pixel Values, Maximum Depth and
+/// Normalize (Depth), Occlusion Range (Ambient Occlusion), Normalize and
+/// Normal Space (normals), Line Width and Crease Angle (Line Art).
+/// Returns whether a drag continues.
 fn output_data_rows(ui: &mut Ui, effect: Option<OutputEffect>, s: &mut OutputSettings) -> bool {
     use crate::unavailable::unless;
     use operandi_core::render_outputs::OutputColorspace;
@@ -291,7 +292,13 @@ fn output_data_rows(ui: &mut Ui, effect: Option<OutputEffect>, s: &mut OutputSet
             continuing |= named_rows(ui, s, &["Remap Pixel Values"], false);
             let why = unless(s.remap, "Turn on Remap Pixel Values first");
             ui.gated_ui(why, |ui| {
-                continuing |= named_rows(ui, s, &["Maximum Depth"], false);
+                // Normalize: the picture's nearest to farthest surface
+                // instead of Maximum Depth (image generation outputs).
+                continuing |= named_rows(ui, s, &["Normalize"], false);
+                let why = unless(!s.normalize, "Normalize sets the range from the picture");
+                ui.gated_ui(why, |ui| {
+                    continuing |= named_rows(ui, s, &["Maximum Depth"], false);
+                });
             });
         }
         Some(OutputEffect::AmbientOcclusion) => {
@@ -299,10 +306,34 @@ fn output_data_rows(ui: &mut Ui, effect: Option<OutputEffect>, s: &mut OutputSet
         }
         Some(OutputEffect::ShadingNormal | OutputEffect::GeometricNormal) => {
             continuing |= named_rows(ui, s, &["Normalize"], false);
+            normal_space_row(ui, s);
+        }
+        Some(OutputEffect::LineArt) => {
+            continuing |= named_rows(ui, s, &["Line Width", "Crease Angle"], false);
         }
         _ => {}
     }
     continuing
+}
+
+/// A normal output's Normal Space (image generation outputs).
+fn normal_space_row(ui: &mut Ui, s: &mut OutputSettings) {
+    use operandi_core::render_outputs::NormalSpace;
+    crate::option_row::field_row(ui, "Normal Space", |ui| {
+        enum_combo(
+            ui,
+            "output-normal-space",
+            NormalSpace::ALL,
+            &mut s.normal_space,
+            |n| n.label(),
+        );
+    })
+    .response
+    .on_hover_text(
+        "World: the normal as it is. Camera: seen from the render camera. \
+         Image Generation: the camera's view as the colours normal-map image \
+         generators read (blue faces the camera, red left, green up)",
+    );
 }
 
 /// The channel rows named in `names`, in that order. Clamp Threshold is

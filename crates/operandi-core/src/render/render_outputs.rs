@@ -102,6 +102,44 @@ fn is_default_levels(levels: &u32) -> bool {
 }
 
 choice! {
+    /// Shading / Geometric Normal: the space the normal is written in
+    /// (image generation outputs, native v128). World: x, y, z as they
+    /// are. Camera: x right, y up, z toward the camera. Image Generation:
+    /// the camera-space normal as the colours normal-map image generators
+    /// read (red faces left, green up, blue toward the camera, each
+    /// 0..1), ready for an 8-bit file.
+    NormalSpace {
+        World => "World",
+        Camera => "Camera",
+        ImageGeneration => "Image Generation",
+    }
+}
+#[allow(clippy::derivable_impls)]
+impl Default for NormalSpace {
+    fn default() -> Self {
+        Self::World
+    }
+}
+impl NormalSpace {
+    fn is_default(&self) -> bool {
+        *self == Self::World
+    }
+}
+
+/// Line Art's starting line width, in pixels.
+pub const LINE_WIDTH: f64 = 1.;
+/// Line Art's starting crease angle, in degrees: neighbouring surfaces
+/// that turn more than this draw a line (a box's edges do, a smooth
+/// sphere's facets don't).
+pub const CREASE_ANGLE: f64 = 30.;
+fn is_line_width(v: &f64) -> bool {
+    *v == LINE_WIDTH
+}
+fn is_crease_angle(v: &f64) -> bool {
+    *v == CREASE_ANGLE
+}
+
+choice! {
     /// Final Color contours: read from old files only (unbacked).
     Contours {
         None => "None",
@@ -191,6 +229,16 @@ pub struct OutputSettings {
     /// expression (`light_path_expressions::parse`); empty renders black.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub lpe: String,
+    /// Shading / Geometric Normal only (native v128).
+    #[serde(skip_serializing_if = "NormalSpace::is_default")]
+    pub normal_space: NormalSpace,
+    /// Line Art only (native v128): the lines' width in pixels.
+    #[serde(skip_serializing_if = "is_line_width")]
+    pub line_width: f64,
+    /// Line Art only (native v128): degrees two neighbouring surfaces
+    /// turn before a line is drawn between them.
+    #[serde(skip_serializing_if = "is_crease_angle")]
+    pub crease_angle: f64,
 }
 impl Default for OutputSettings {
     fn default() -> Self {
@@ -233,6 +281,9 @@ impl Default for OutputSettings {
             cryptomatte_type: CryptomatteType::Object,
             cryptomatte_levels: CRYPTOMATTE_LEVELS,
             lpe: String::new(),
+            normal_space: NormalSpace::World,
+            line_width: LINE_WIDTH,
+            crease_angle: CREASE_ANGLE,
         }
     }
 }
@@ -283,6 +334,8 @@ impl OutputSettings {
             ("Maximum Depth", Distance(&mut self.max_depth)),
             ("Occlusion Range", Distance(&mut self.occlusion_range)),
             ("Normalize", Bool(&mut self.normalize)),
+            ("Line Width", Number(&mut self.line_width, 0.5, 16.)),
+            ("Crease Angle", Angle(&mut self.crease_angle)),
         ]
     }
     pub fn valid(&mut self) -> bool {
@@ -305,6 +358,9 @@ impl OutputSettings {
                 "cryptomatte_type": self.cryptomatte_type,
                 "cryptomatte_levels": self.cryptomatte_levels,
                 "lpe": self.lpe,
+                "normal_space": self.normal_space,
+                "line_width": self.line_width,
+                "crease_angle": self.crease_angle,
             }),
         ) {
             for (k, v) in full {
@@ -322,6 +378,12 @@ impl OutputSettings {
     /// Whether any setting needs native v55 (group D).
     pub fn needs_v55(&self) -> bool {
         !self.lpe.is_empty()
+    }
+    /// Whether any setting needs native v128 (image generation outputs).
+    pub fn needs_v128(&self) -> bool {
+        !self.normal_space.is_default()
+            || !is_line_width(&self.line_width)
+            || !is_crease_angle(&self.crease_angle)
     }
 }
 
@@ -357,7 +419,14 @@ impl OutputEffect {
                 | Dpdv
                 // A false-colour diagnostic picture (RO-Q29).
                 | ShadedAaSamples
+                // Flat id colours and lines (native v128).
+                | MaterialId
+                | LineArt
         )
+    }
+    /// Image generation outputs (native v128).
+    pub fn needs_v128(self) -> bool {
+        matches!(self, OutputEffect::MaterialId | OutputEffect::LineArt)
     }
     /// Group D outputs (native v55).
     pub fn needs_v55(self) -> bool {
@@ -465,6 +534,13 @@ pub fn segment_color(item: u64, material: &str) -> [f32; 3] {
     h = h.wrapping_mul(0xff51_afd7_ed55_8ccd);
     h ^= h >> 33;
     hash_color(h)
+}
+
+/// A Material ID colour: bright and distinct, the same for the same
+/// material tag on every item, every render and after reopening.
+pub fn material_color(material: &str) -> [f32; 3] {
+    // The Segment ID hash of no item: a material's colour is its own.
+    segment_color(0, material)
 }
 
 /// A Cryptomatte preview colour for an id (its float's bits).

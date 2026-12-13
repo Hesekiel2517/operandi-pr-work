@@ -17,6 +17,15 @@ pub(super) const COMMANDS: &[Entry] = &[
             &[],
             crate::per_light_outputs::run,
         ),
+    // Image generation outputs (native v128): the conditioning outputs in one step.
+    script(crate::render::image_gen_outputs::NAME, Render, "Add Image Generation Outputs: Depth (normalized, white near), Shading Normal (Image Generation space), Material ID, Segment ID, Line Art and Diffuse Color, named \"Image Gen: <kind>\" and saved as PNG. Outputs already there are kept. One undo step.")
+        .operandi()
+        .undo()
+        .on_editor(
+            "Add the Render Outputs image generators are conditioned with (depth, normals, material and segment ids, line art, albedo), skipping ones already there.",
+            &[],
+            crate::render::image_gen_outputs::run,
+        ),
     // Renderer kits (render_renderer.rs, docs/guide/src/kits/renderers.md).
     script(crate::render_renderer::RENDERER, Render, "Sets the Render item's Renderer (name:cycles or name:<kit id>.<renderer>, one undo step), or reads it (name:?). A renderer from a kit that isn't on is kept, and Render then says so.")
         .operandi()

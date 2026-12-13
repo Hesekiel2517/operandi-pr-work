@@ -198,6 +198,7 @@
     - [Render item: Global Illumination tab](rendering/global-illumination.md)
     - [Image Processing: Bloom and Glare](rendering/image-processing.md)
     - [Render passes](rendering/render-passes.md)
+    - [Image generation outputs](rendering/image-generation-outputs.md)
     - [Cycles in the viewport](rendering/cycles-viewport.md)
     - [Rendering with Storm (Hydra)](rendering/hydra.md)
 - [Animation]()

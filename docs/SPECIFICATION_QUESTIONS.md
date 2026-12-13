@@ -11722,3 +11722,14 @@ Spec ac-axis-fields-2026-12-12 (AAX-01..18).
 - `operandi.scene.import` (scripts' import without a dialog) has no name in
   the map; Operandi's own name until one is found. Its added items become
   the item selection, as MCP `scene_import` always did.
+
+## Image generation outputs (IG-Q01, 2026-12-13, provisional)
+
+- **IG-Q01 Scope:** Material ID, Line Art, Normal Space and Depth's
+  Normalize are Operandi's own (asked for by Leo to feed image
+  generators); no spec covers them. Starting state: a scene with two
+  items sharing a material. Actions: Render > Add Image Generation
+  Outputs, F9. Unclear: should Line Art follow the researched Final
+  Color Contours behaviour instead of being its own output, and are the
+  Image Generation normal colours (red left, green up, blue toward the
+  camera) the right default for that space?

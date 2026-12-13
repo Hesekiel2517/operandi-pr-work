@@ -260,7 +260,8 @@ fn headless_entries_carry_their_arguments() {
     // Six operandi.acs.module* commands (ACS3 lane 2f).
     // operandi.cloud.set, operandi.scene.import and layer.mergeMeshes
     // (scene building from scripts).
-    assert_eq!(crate::command_exec::specs().count(), 571);
+    // operandi.render.addImageGenOutputs (image generation outputs).
+    assert_eq!(crate::command_exec::specs().count(), 572);
 }
 
 #[test]

@@ -127,6 +127,10 @@ labelled_enum! {
         DiffuseShadingUnshadowed => "Diffuse Shading (Unshadowed)",
         LightPathExpressions => "Light Path Expressions",
         ShadedAaSamples => "Shaded AA Samples",
+        // Image generation outputs (native v128): pictures made for
+        // conditioning image generators from the data passes.
+        MaterialId => "Material ID",
+        LineArt => "Line Art",
     }
 }
 
@@ -237,6 +241,8 @@ impl OutputEffect {
             DiffuseShadingUnshadowed => "Diffuse Shading (Unshadowed) Output",
             LightPathExpressions => "Light Path Expressions Output",
             ShadedAaSamples => "Shaded AA Samples Output",
+            MaterialId => "Material ID Output",
+            LineArt => "Line Art Output",
         }
     }
     /// The material value this output writes, `None` for the others.

@@ -993,6 +993,8 @@ mod quadruple_clean_spec;
 mod ready_to_edit;
 #[path = "reference_item.rs"]
 mod reference_item;
+#[path = "render_image_gen_outputs.rs"]
+mod render_image_gen_outputs;
 #[path = "render_item.rs"]
 mod render_item;
 #[path = "render_outputs.rs"]

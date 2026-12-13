@@ -10,6 +10,7 @@ The entries of the **Render** menu, in order. A **▸** opens a submenu. Keys in
 - **Render Passes** · `operandi.panel.show kind:{Render Passes}`
 - **Render Passes of Current Group** · `operandi.pass.render`
 - **Add Per-Light Render Outputs** · `operandi.render.addPerLightOutputs`
+- **Add Image Generation Outputs** · `operandi.render.addImageGenOutputs`
 
 ## Related
 

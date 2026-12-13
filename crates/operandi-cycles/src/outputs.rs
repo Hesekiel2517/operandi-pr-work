@@ -1,6 +1,7 @@
 //! Render Outputs from Cycles passes (render outputs v1 §3, first batch;
 //! group D 2026-11-20: Illumination / Diffuse Shading (Unshadowed), Light
 //! Path Expressions, Shaded AA Samples).
+use super::image_gen_outputs as image_gen;
 use super::{Image, MaterialValue, Pass, RenderMesh, Settings};
 use operandi_core::light_path_expressions::{self as lpe, Group, Part, Scatter, Term};
 use operandi_core::render_outputs::{
@@ -57,6 +58,9 @@ fn passes_of(effect: OutputEffect) -> &'static [Pass] {
         O::LightPathExpressions => &[],
         // Dropped again when adaptive sampling is off (`prepare_outputs`).
         O::ShadedAaSamples => &[SampleCount],
+        // Image generation outputs (image_gen_outputs.rs).
+        O::MaterialId => &[Segment],
+        O::LineArt => &[Depth, Normal, Segment],
     }
 }
 
@@ -136,6 +140,12 @@ pub struct OutputContext {
     /// The most samples a pixel may take (Maximum Quality): the heat map's
     /// red end.
     pub max_samples: u32,
+    /// The render camera's right, up and into-the-scene directions in
+    /// world space: a normal output's Camera Normal Space.
+    pub camera_axes: Option<[[f32; 3]; 3]>,
+    /// Material ID: each Segment ID colour and its material's colour
+    /// (`image_gen_outputs::material_colors`).
+    pub material_colors: Vec<([f32; 3], [f32; 3])>,
 }
 
 impl OutputContext {
@@ -153,6 +163,11 @@ impl OutputContext {
             world_label,
             adaptive_threshold: settings.adaptive_threshold,
             max_samples: settings.samples,
+            camera_axes: Some(
+                [settings.view.right, settings.view.up, settings.view.forward]
+                    .map(|v| v.as_vec3().to_array()),
+            ),
+            material_colors: image_gen::material_colors(scene),
         }
     }
     /// The light group pictures one recipe group reads.
@@ -432,9 +447,11 @@ pub fn output_pictures_in(
         .map(|((o, group), recipe)| {
             let source = PixelSource {
                 image,
+                context,
                 recipe: recipe.as_ref(),
                 group_pictures: recipe_group_pictures(recipe.as_ref(), image, context),
                 samples,
+                whole: whole_picture(o, image),
             };
             let mut rgba = vec![0f32; n * 4];
             for i in 0..n {
@@ -502,9 +519,28 @@ fn recipe_group_pictures<'a>(
         .collect()
 }
 
+/// The one-value-per-pixel picture an output that looks at neighbouring
+/// or all pixels is made from first: Line Art, normalized Depth.
+fn whole_picture(o: &RenderOutput, image: &Image) -> Option<Vec<f32>> {
+    match o.effect {
+        OutputEffect::LineArt => Some(image_gen::line_art(image, &o.settings)),
+        OutputEffect::Depth if o.settings.remap && o.settings.normalize => {
+            let depth = image.passes.iter().find(|(p, _)| *p == Pass::Depth)?;
+            let n = image.width as usize * image.height as usize;
+            let values: Vec<f32> = (0..n).map(|i| depth.1[i * 4]).collect();
+            let hit: Vec<bool> = (0..n).map(|i| image.rgba[i * 4 + 3] > 0.).collect();
+            Some(image_gen::normalized_depth(&values, &hit))
+        }
+        _ => None,
+    }
+}
+
 /// What one output's pixels are made from.
 struct PixelSource<'a> {
     image: &'a Image,
+    context: &'a OutputContext,
+    /// `whole_picture`'s values, when the output has one.
+    whole: Option<Vec<f32>>,
     /// The output's Light Path Expressions recipe, if it is one.
     recipe: Option<&'a lpe::Recipe>,
     /// The light group pictures the recipe's groups read.
@@ -530,6 +566,9 @@ impl PixelSource<'_> {
         use OutputEffect as O;
         let image = self.image;
         let px = |p: Pass| self.px(p, i);
+        if let Some(whole) = &self.whole {
+            return [whole[i]; 3];
+        }
         match o.effect {
             O::FinalColor => [0, 1, 2].map(|k| image.rgba[i * 4 + k]),
             O::Alpha => [image.rgba[i * 4 + 3]; 3],
@@ -545,12 +584,14 @@ impl PixelSource<'_> {
             }
             O::ShadingNormal | O::GeometricNormal => {
                 let v = px(Pass::Normal);
-                if o.settings.normalize {
+                let v = if o.settings.normalize {
                     let l = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
                     if l > 0. { v.map(|x| x / l) } else { v }
                 } else {
                     v
-                }
+                };
+                let axes = self.context.camera_axes;
+                image_gen::normal_in_space(v, o.settings.normal_space, axes)
             }
             O::DiffuseShadingTotal | O::DiffuseShadingDirect | O::DiffuseShadingIndirect => {
                 let (d, ind) = (px(Pass::DiffuseDirect), px(Pass::DiffuseIndirect));
@@ -606,6 +647,11 @@ impl PixelSource<'_> {
             }
             O::UvCoordinates => px(Pass::Uv),
             O::SegmentId => px(Pass::Segment),
+            O::MaterialId => {
+                image_gen::material_pixel(px(Pass::Segment), &self.context.material_colors)
+            }
+            // Drawn from `whole` above; without the passes, black.
+            O::LineArt => [0.; 3],
             // The preview: each pixel in its highest-coverage id's
             // colour (Cycles sorts the ranks, so that's the first).
             O::Cryptomatte => {

@@ -11,6 +11,7 @@
     { "command": "operandi.panel.show kind:{Render Passes}", "label": "Render Passes" },
     { "command": "operandi.pass.render", "label": "Render Passes of Current Group" },
     { "divider": "" },
-    { "command": "operandi.render.addPerLightOutputs", "label": "Add Per-Light Render Outputs" }
+    { "command": "operandi.render.addPerLightOutputs", "label": "Add Per-Light Render Outputs" },
+    { "command": "operandi.render.addImageGenOutputs", "label": "Add Image Generation Outputs" }
   ]
 }

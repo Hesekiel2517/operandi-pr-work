@@ -10,6 +10,7 @@
 use glam::{DMat4, DVec3};
 use operandi_core::Result;
 
+mod image_gen_outputs;
 pub mod kit_outputs;
 pub mod kit_renderer;
 mod outputs;
