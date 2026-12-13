@@ -5,7 +5,7 @@ use operandi_core::*;
 
 fn run(e: &mut Editor, command: &str) -> Result<()> {
     command_line::run_line(e, command)
-        .expect("headless command")
+        .unwrap_or_else(|| panic!("{command} is unavailable headlessly"))
         .map(|_| ())
 }
 
@@ -198,9 +198,9 @@ fn path_copy_validates_selection_and_is_one_undo_step() {
     );
     let copied = e.scene.item(target).unwrap().mesh.clone();
     assert_ne!(original, copied);
-    ok(&mut e, "app.undo");
+    e.dispatch(Command::Undo).unwrap();
     assert_eq!(e.scene.item(target).unwrap().mesh, original);
-    ok(&mut e, "app.redo");
+    e.dispatch(Command::Redo).unwrap();
     assert_eq!(e.scene.item(target).unwrap().mesh, copied);
     assert_eq!(
         e.scene.item(source).unwrap().mesh.open().vertices[0],
@@ -231,9 +231,9 @@ fn additional_axles_extend_the_last_fitted_guide_and_survive_undo_and_save() {
         joint(&e, "rearAxle3.R.wheel").w_axis.truncate(),
         DVec3::new(-1., 0.8, -6.),
     );
-    ok(&mut e, "app.undo");
+    e.dispatch(Command::Undo).unwrap();
     assert_eq!(car(&e).joints.len(), 6);
-    ok(&mut e, "app.redo");
+    e.dispatch(Command::Redo).unwrap();
     ok(&mut e, "operandi.acs.carFrontAxle enabled:false");
     assert_eq!(car(&e).joints.len(), 8);
     let path = std::env::temp_dir().join(format!("operandi-car-{}.opscene", std::process::id()));
