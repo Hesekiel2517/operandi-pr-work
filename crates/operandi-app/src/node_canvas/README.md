@@ -1,7 +1,7 @@
 # `node_canvas/`: the shared node canvas (app)
 
 One canvas for every box-and-wire editor: the rig Schematic, the material
-Node View board and the Node Material graph will all draw through it
+Node View board and the Node Material graph all draw through it
 ([ONE_SCHEMATIC_HANDOFF.md](../../../../docs/ONE_SCHEMATIC_HANDOFF.md)).
 It knows nothing about rigs or materials. A level (an editor) builds a
 `CanvasModel` from scene data each frame, keeps its own `CanvasView`s,
@@ -11,10 +11,10 @@ its existing commands.
 This area is the base: it uses only egui. `nodes/` and `rigging/` use it,
 never the other way round. The read-only Node Material graph
 (`nodes/node_graph_canvas.rs`, handoff step 2) and the editable Node View
-board (`nodes/node_board_canvas.rs`, step 3) draw through it; the
-Schematic follows in step 4. Until then its `mod` line in
-`main.rs` carries an `expect(dead_code)` for the parts nothing uses yet,
-which fails the build once it is no longer needed.
+board (`nodes/node_board_canvas.rs`, step 3) and the rig Schematic
+(`rigging/schematic_canvas.rs`, step 4) draw through it. Its `mod` line in
+`main.rs` carries an `expect(dead_code)` for the few general parts no
+editor uses yet, which fails the build once it is no longer needed.
 
 ## Start here
 

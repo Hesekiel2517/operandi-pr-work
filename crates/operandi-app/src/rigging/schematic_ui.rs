@@ -14,89 +14,15 @@ use operandi_core::schematic_layout::{ADD, Metrics};
 use operandi_core::schematic_pages::{self, PageId, PageView};
 use std::collections::BTreeMap;
 
-/// Zoom limits (SC-65).
-const ZOOM: (f32, f32) = (0.1, 3.);
+/// A wire's selection: the piece it belongs to and its port ("out" for
+/// a piece's output).
+pub(super) type WireSelection = (u64, String);
 
-type WireSelection = (u64, String);
-
+/// The empty Schematic's area (no page yet).
 struct CanvasArea {
     rect: Rect,
     response: egui::Response,
     painter: egui::Painter,
-    pointer: Option<Pos2>,
-}
-
-#[derive(Default)]
-struct SchematicHits<'a> {
-    node: Option<String>,
-    port: Option<(String, String, bool)>,
-    stub: Option<&'a schematic_pages::Stub>,
-    wire: Option<WireSelection>,
-}
-
-impl<'a> SchematicHits<'a> {
-    fn hit_node(&mut self, pointer: Option<Pos2>, bounds: Rect, key: &str) {
-        if pointer.is_some_and(|p| bounds.contains(p)) {
-            self.node = Some(key.to_owned());
-        }
-    }
-
-    fn hit_port(
-        &mut self,
-        pointer: Option<Pos2>,
-        position: Pos2,
-        key: &str,
-        port: &str,
-        output: bool,
-        stub: Option<&'a schematic_pages::Stub>,
-    ) {
-        // The hover radius stays in screen points as the canvas zooms.
-        const PORT_HIT_RADIUS: f32 = 7.;
-        if pointer.is_some_and(|p| (p - position).length() < PORT_HIT_RADIUS) {
-            self.port = Some((key.to_owned(), port.to_owned(), output));
-            self.stub = stub;
-        }
-    }
-}
-
-struct SchematicGeometry<'a> {
-    view: &'a PageView,
-    metrics: &'a Metrics,
-    boxes: BTreeMap<String, Rect>,
-    zoom: f32,
-}
-
-impl SchematicGeometry<'_> {
-    fn port_pos(&self, key: &str, port: &str, output: bool) -> Option<Pos2> {
-        let n = self.view.schematic.nodes.iter().find(|n| n.key == key)?;
-        let r = self.boxes.get(key)?;
-        let y = self.metrics.port_y(n, port, output)?;
-        Some(pos2(
-            if output { r.right() } else { r.left() },
-            r.top() + y * self.zoom,
-        ))
-    }
-}
-
-struct SchematicDrag<'a> {
-    page: PageId,
-    geometry: &'a SchematicGeometry<'a>,
-    hits: &'a SchematicHits<'a>,
-    panning: bool,
-}
-
-fn wire_distance(pts: [Pos2; 4], p: Pos2) -> f32 {
-    (0..=16)
-        .map(|i| {
-            let t = i as f32 / 16.;
-            let u = 1. - t;
-            let q = pts[0].to_vec2() * u * u * u
-                + pts[1].to_vec2() * 3. * u * u * t
-                + pts[2].to_vec2() * 3. * u * t * t
-                + pts[3].to_vec2() * t * t * t;
-            (q - p.to_vec2()).length()
-        })
-        .fold(f32::MAX, f32::min)
 }
 
 /// The Edit Expression prompt (#1194): which piece, the text, and why the
@@ -135,19 +61,16 @@ pub(crate) struct SchematicView {
     views: BTreeMap<PageId, (Vec2, f32)>,
     /// The shown page and the scene state it was worked out for (a hash).
     cache: Option<(u64, PageId, PageView)>,
-    /// A wire being drawn: from node key and output port.
-    drawing: Option<(String, String)>,
-    /// A node being dragged: its key, the grab offset and where it is now
-    /// (page units); the place is saved when the drag ends.
-    moving: Option<(String, Vec2, Pos2)>,
+    /// The canvas's gesture in progress (a node or wire drag, a pan).
+    pub(super) canvas: crate::node_canvas::gesture::CanvasState,
     /// The node last clicked (Delete takes it off the page, SC-41).
-    selected_node: Option<String>,
-    selected_wire: Option<(u64, String)>,
+    pub(super) selected_node: Option<String>,
+    pub(super) selected_wire: Option<WireSelection>,
     /// A drop on an "add channel" port waits for a channel pick: the
     /// line to finish, with `{}` for the channel.
     pick: Option<(u64, String, Pos2)>,
     /// What the right-click menu is for (a node key, or "" for the page).
-    menu: Option<(String, Pos2)>,
+    pub(super) menu: Option<(String, Pos2)>,
     /// A workspace name being typed: (renaming which, the text).
     naming: Option<(Option<u64>, String)>,
     /// An Expression modifier's formula being typed (#1194).
@@ -158,12 +81,9 @@ pub(crate) struct SchematicView {
     /// Fit on the next frame: all nodes, or only the selected (SC-66).
     pub(crate) fit: Option<bool>,
     pub(crate) frame_target: bool,
-    /// View navigation in progress: what the press started (from the
-    /// user's navigation preset, as in the 3D views) and where it began.
-    nav: Option<(crate::input::NavigationKind, Pos2)>,
     /// The middle of the view last frame, in page units: where added
     /// nodes land (SC-13).
-    centre: [f32; 2],
+    pub(super) centre: [f32; 2],
     /// What the last Add did, shown on the page (Jason, 2026-11-25: the
     /// Add buttons gave no sign they had worked).
     pub(crate) note: Option<String>,
@@ -222,8 +142,12 @@ pub(crate) fn register(r: &mut Commands) {
 }
 
 impl SchematicView {
-    fn view(&self, page: PageId) -> (Vec2, f32) {
+    pub(super) fn view(&self, page: PageId) -> (Vec2, f32) {
         self.views.get(&page).copied().unwrap_or((Vec2::ZERO, 1.))
+    }
+
+    pub(super) fn set_view(&mut self, page: PageId, pan: Vec2, zoom: f32) {
+        self.views.insert(page, (pan, zoom));
     }
 }
 
@@ -310,7 +234,9 @@ fn kit_driver_line(
 }
 
 /// `key@x/y` pairs for `schematicPlace` / `workspaceAdd`.
-fn place_arg<'a>(places: impl IntoIterator<Item = (&'a String, &'a [f32; 2])>) -> String {
+pub(super) fn place_arg<'a>(
+    places: impl IntoIterator<Item = (&'a String, &'a [f32; 2])>,
+) -> String {
     let list: Vec<String> = places
         .into_iter()
         .map(|(k, p)| format!("{k}@{}/{}", p[0].round(), p[1].round()))
@@ -442,7 +368,7 @@ impl Operandi {
     /// The line that saves `places` on the page: a move on a saved page,
     /// or, on a page not saved yet, the whole page as a new workspace
     /// (the moved places included), so it is never re-arranged after.
-    fn schematic_save_line(
+    pub(super) fn schematic_save_line(
         &mut self,
         page: PageId,
         view: &PageView,
@@ -503,7 +429,7 @@ impl Operandi {
 
     /// Runs `line` on the page's workspace (`{ws}`), saving an unsaved
     /// page first.
-    fn schematic_on_page(
+    pub(super) fn schematic_on_page(
         &mut self,
         page: PageId,
         view: &PageView,
@@ -530,23 +456,25 @@ impl Operandi {
         self.schematic.page = page;
         let view = page.map(|p| self.schematic_page(p)).unwrap_or_default();
         self.schematic_toolbar(ui, &pages, page, &view, &mut lines);
-        let (rect, response) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
-        crate::input_devices::key_dispatch::note_schematic_rect(ui.ctx(), rect);
-        if ui.ctx().viewport_id() != egui::ViewportId::ROOT && response.hovered() {
+        // The canvas takes the rest of the panel.
+        let area = ui.available_rect_before_wrap();
+        crate::input_devices::key_dispatch::note_schematic_rect(ui.ctx(), area);
+        if ui.ctx().viewport_id() != egui::ViewportId::ROOT && ui.rect_contains_pointer(area) {
             self.schematic_floating_frame_keys(ui.ctx());
         }
-        let painter = ui.painter_at(rect);
-        painter.rect_filled(rect, 0., ui.visuals().extreme_bg_color);
-        let canvas = CanvasArea {
-            pointer: response.hover_pos(),
-            rect,
-            response,
-            painter,
-        };
         if let Some(page) = page {
-            self.schematic_canvas(ui, &canvas, page, &view, &mut lines);
+            self.schematic_canvas(ui, page, &view, &mut lines);
         } else {
             self.schematic.fit = None;
+            let (rect, response) =
+                ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
+            let painter = ui.painter_at(rect);
+            painter.rect_filled(rect, 0., ui.visuals().extreme_bg_color);
+            let canvas = CanvasArea {
+                rect,
+                response,
+                painter,
+            };
             self.schematic_empty(ui, &canvas, &mut lines);
         }
         self.schematic_popups(ui, &view, page, &mut lines);
@@ -758,594 +686,6 @@ impl Operandi {
             egui::FontId::proportional(13.),
             ui.visuals().weak_text_color(),
         );
-    }
-
-    fn schematic_canvas(
-        &mut self,
-        ui: &Ui,
-        canvas: &CanvasArea,
-        page: PageId,
-        view: &PageView,
-        lines: &mut Vec<String>,
-    ) {
-        let metrics = Metrics::default();
-        let CanvasArea {
-            rect,
-            painter,
-            response,
-            ..
-        } = canvas;
-        let (origin, pan, zoom) = self.schematic_view_transform(ui, canvas, page, view, &metrics);
-        // Pointer conversions follow the view used for drawing this frame.
-        let to_page = move |p: Pos2| ((p - origin - pan) / zoom).to_pos2();
-        // #54: channels dragged from Properties and let go here show as
-        // ports of their items, which come onto the page at the drop.
-        if let Some(drag) = response.dnd_release_payload::<crate::form::rows::ChannelDrag>()
-            && let Some(p) = ui.input(|i| i.pointer.interact_pos())
-        {
-            let at = to_page(p);
-            if let Some(line) = self.schematic_channels_line(&drag, at) {
-                self.schematic_on_page(page, view, line, lines);
-            }
-        }
-
-        let boxes = self.schematic_node_rects(view, &metrics, origin, pan, zoom);
-        let geometry = SchematicGeometry {
-            view,
-            metrics: &metrics,
-            boxes,
-            zoom,
-        };
-        let wire = self.schematic_draw_wires(ui, canvas, &geometry);
-        let mut hits = self.schematic_draw_nodes(ui, canvas, &geometry, wire);
-        let (pan, zoom, panning) = self.schematic_drag_navigation(ui, canvas, origin, pan, zoom);
-        let drag = SchematicDrag {
-            page,
-            geometry: &geometry,
-            hits: &hits,
-            panning,
-        };
-        let pan = self.schematic_drag_nodes_and_wires(canvas, drag, (pan, zoom), to_page, lines);
-        self.schematic_click(ui, canvas, page, &geometry, &mut hits, lines);
-        self.schematic_hover(response, &view.schematic, &hits);
-        let rect = *rect;
-        self.schematic.views.insert(page, (pan, zoom));
-        let mid = (rect.center() - origin - pan) / zoom;
-        self.schematic.centre = [mid.x, mid.y];
-        if let Some(note) = &self.schematic.note {
-            painter.text(
-                rect.left_bottom() + vec2(8., -8.),
-                egui::Align2::LEFT_BOTTOM,
-                note,
-                egui::FontId::proportional(12.),
-                ui.visuals().weak_text_color(),
-            );
-        }
-    }
-
-    fn schematic_view_transform(
-        &mut self,
-        ui: &Ui,
-        canvas: &CanvasArea,
-        page: PageId,
-        view: &PageView,
-        metrics: &Metrics,
-    ) -> (Pos2, Vec2, f32) {
-        let CanvasArea {
-            rect,
-            response,
-            pointer,
-            ..
-        } = canvas;
-        let pointer = *pointer;
-        let model = &view.schematic;
-        let (mut pan, mut zoom) = self.schematic.view(page);
-        let origin = rect.min + vec2(20., 20.);
-
-        // Fit (SC-66): frame all nodes, or the selected one.
-        if let Some(only) = self.schematic.fit.take() {
-            let selected_items = self.editor.scene.selected_items();
-            let keys: Vec<&String> = view
-                .positions
-                .keys()
-                .filter(|k| {
-                    !only
-                        || self.schematic.selected_node.as_ref() == Some(*k)
-                        || k.strip_prefix("item:")
-                            .and_then(|id| id.parse().ok())
-                            .is_some_and(|id| selected_items.contains(&id))
-                })
-                .collect();
-            let mut bounds = Rect::NOTHING;
-            for k in keys {
-                let p = view.positions[k];
-                let h = model
-                    .nodes
-                    .iter()
-                    .find(|n| &n.key == k)
-                    .map_or(40., |n| metrics.height(n));
-                bounds = bounds.union(Rect::from_min_size(
-                    pos2(p[0], p[1]),
-                    vec2(metrics.node_w, h),
-                ));
-            }
-            if bounds.is_positive() {
-                let room = rect.shrink(30.).size();
-                zoom = (room.x / bounds.width())
-                    .min(room.y / bounds.height())
-                    .clamp(ZOOM.0, 1.5);
-                pan = rect.center() - origin - bounds.center().to_vec2() * zoom;
-            }
-        }
-
-        // Navigation as in the orthographic 3D views (SC-65; Jason,
-        // 2026-11-25): the wheel and pinch zoom about the pointer with the
-        // view's wheel settings; drags follow the navigation preset below.
-        if response.hovered() {
-            let (scroll, pinch) = ui.input(|i| (i.smooth_scroll_delta, i.zoom_delta()));
-            let options = &self.input_preferences.options;
-            let factor = pinch / options.wheel_zoom_factor(scroll.y) as f32;
-            if (factor - 1.).abs() > 1e-4
-                && let Some(p) = pointer
-            {
-                let new = (zoom * factor).clamp(ZOOM.0, ZOOM.1);
-                let at = (p - origin - pan) / zoom;
-                pan = p - origin - at * new;
-                zoom = new;
-            }
-        }
-        (origin, pan, zoom)
-    }
-
-    fn schematic_node_rects(
-        &self,
-        view: &PageView,
-        metrics: &Metrics,
-        origin: Pos2,
-        pan: Vec2,
-        zoom: f32,
-    ) -> BTreeMap<String, Rect> {
-        let model = &view.schematic;
-        let to_screen = |p: [f32; 2]| origin + pan + vec2(p[0], p[1]) * zoom;
-        // Node rectangles: saved or shown places, then a drag in progress.
-        let mut at: BTreeMap<String, Rect> = BTreeMap::new();
-        for n in &model.nodes {
-            let mut p = view.positions.get(&n.key).copied().unwrap_or([0., 0.]);
-            if let Some((k, _, now)) = &self.schematic.moving
-                && k == &n.key
-            {
-                p = [now.x, now.y];
-            }
-            at.insert(
-                n.key.clone(),
-                Rect::from_min_size(to_screen(p), vec2(metrics.node_w, metrics.height(n)) * zoom),
-            );
-        }
-        at
-    }
-
-    fn schematic_draw_wires(
-        &self,
-        ui: &Ui,
-        canvas: &CanvasArea,
-        geometry: &SchematicGeometry<'_>,
-    ) -> Option<WireSelection> {
-        let CanvasArea {
-            painter, pointer, ..
-        } = canvas;
-        let pointer = *pointer;
-        let SchematicGeometry { view, zoom, .. } = geometry;
-        let zoom = *zoom;
-        let model = &view.schematic;
-        // Wires (bezier from output to input, SC-33).
-        let mut nearest: Option<(f32, WireSelection)> = None;
-        let wire_w = (1.5 * zoom).clamp(0.6, 2.5);
-        for w in &model.wires {
-            let (Some(a), Some(b)) = (
-                geometry.port_pos(&w.from, &w.from_port, true),
-                geometry.port_pos(&w.to, &w.to_port, false),
-            ) else {
-                continue;
-            };
-            let dx = ((b.x - a.x).abs() * 0.5).max(40. * zoom);
-            let pts = [a, a + vec2(dx, 0.), b - vec2(dx, 0.), b];
-            let port = if w.from.starts_with("piece:") {
-                "out".to_owned()
-            } else {
-                w.to_port.clone()
-            };
-            let kit_wire = driver_projection::parse(&w.from).is_some()
-                || driver_projection::parse(&w.to).is_some();
-            let selected = !kit_wire
-                && self.schematic.selected_wire.as_ref() == Some(&(w.piece, port.clone()));
-            let colour = if selected {
-                crate::theme::orange()
-            } else {
-                ui.visuals().text_color()
-            };
-            painter.add(egui::epaint::CubicBezierShape::from_points_stroke(
-                pts,
-                false,
-                Color32::TRANSPARENT,
-                Stroke::new(if selected { wire_w + 1. } else { wire_w }, colour),
-            ));
-            if !kit_wire && let Some(p) = pointer {
-                let d = wire_distance(pts, p);
-                if d < 6. && nearest.as_ref().is_none_or(|n| d < n.0) {
-                    nearest = Some((d, (w.piece, port)));
-                }
-            }
-        }
-
-        nearest.map(|(_, wire)| wire)
-    }
-
-    fn schematic_draw_nodes<'a>(
-        &self,
-        ui: &Ui,
-        canvas: &CanvasArea,
-        geometry: &SchematicGeometry<'a>,
-        wire: Option<WireSelection>,
-    ) -> SchematicHits<'a> {
-        let CanvasArea {
-            painter, pointer, ..
-        } = canvas;
-        let pointer = *pointer;
-        let SchematicGeometry {
-            view,
-            zoom,
-            metrics,
-            boxes: at,
-        } = geometry;
-        let zoom = *zoom;
-        let model = &view.schematic;
-        // Nodes.
-        let text = ui.visuals().text_color();
-        let accent = crate::theme::orange();
-        let selected_item = self.editor.scene.selection.item;
-        let mut hits = SchematicHits {
-            wire,
-            ..Default::default()
-        };
-        let labels = zoom >= 0.45;
-        for n in &model.nodes {
-            let r = at[&n.key];
-            let fill = if n.broken {
-                ui.visuals().error_fg_color.gamma_multiply(0.35)
-            } else if n.piece {
-                ui.visuals().widgets.inactive.bg_fill
-            } else {
-                ui.visuals().widgets.noninteractive.bg_fill
-            };
-            painter.rect_filled(r, 4. * zoom, fill);
-            // Its item selected (SC-70) or the node picked: accent outline (UIC-01).
-            let lit = (!n.piece && selected_item == Some(n.id))
-                || self.schematic.selected_node.as_ref() == Some(&n.key);
-            painter.rect_stroke(
-                r,
-                4. * zoom,
-                if lit {
-                    Stroke::new(2f32, accent)
-                } else {
-                    Stroke::new(1f32, ui.visuals().widgets.noninteractive.bg_stroke.color)
-                },
-                egui::StrokeKind::Inside,
-            );
-            painter.text(
-                r.min + vec2(6., 4.) * zoom,
-                egui::Align2::LEFT_TOP,
-                &n.label,
-                egui::FontId::proportional(13. * zoom),
-                text,
-            );
-            if labels && let Some(detail) = &n.detail {
-                // The formula, cut to the node's width (the tooltip has it all).
-                let fits = ((metrics.node_w - 12.) / 6.2).floor().max(4.) as usize;
-                let shown: String = if detail.chars().count() > fits {
-                    detail.chars().take(fits - 1).chain(['…']).collect()
-                } else {
-                    detail.clone()
-                };
-                painter.text(
-                    r.min + vec2(6., metrics.head_h - 2.) * zoom,
-                    egui::Align2::LEFT_TOP,
-                    shown,
-                    egui::FontId::monospace(10. * zoom),
-                    ui.visuals().weak_text_color(),
-                );
-            }
-            hits.hit_node(pointer, r, &n.key);
-            let add_port = [ADD.to_owned()];
-            let add: &[String] = if n.piece { &[] } else { &add_port };
-            for (output, list) in [(false, &n.inputs), (true, &n.outputs)] {
-                for port in list.iter().chain(add) {
-                    let Some(p) = geometry.port_pos(&n.key, port, output) else {
-                        continue;
-                    };
-                    let stub = view
-                        .stubs
-                        .iter()
-                        .find(|s| s.node == n.key && &s.port == port && s.output == output);
-                    let radius = (4. * zoom).max(2.);
-                    if stub.is_some() {
-                        // SC-14: a wire to a node not on this page.
-                        painter.circle_stroke(p, radius + 2., Stroke::new(1.5f32, accent));
-                    }
-                    painter.circle_filled(p, radius, accent);
-                    if labels {
-                        let (label_at, align) = if output {
-                            (p - vec2(8. * zoom, 0.), egui::Align2::RIGHT_CENTER)
-                        } else {
-                            (p + vec2(8. * zoom, 0.), egui::Align2::LEFT_CENTER)
-                        };
-                        painter.text(
-                            label_at,
-                            align,
-                            port,
-                            egui::FontId::proportional(11. * zoom),
-                            text,
-                        );
-                    }
-                    hits.hit_port(pointer, p, &n.key, port, output, stub);
-                }
-            }
-        }
-
-        hits
-    }
-
-    fn schematic_drag_navigation(
-        &mut self,
-        ui: &Ui,
-        canvas: &CanvasArea,
-        origin: Pos2,
-        mut pan: Vec2,
-        mut zoom: f32,
-    ) -> (Vec2, f32, bool) {
-        let CanvasArea {
-            rect,
-            response,
-            painter,
-            pointer,
-        } = canvas;
-        let pointer = *pointer;
-        let accent = crate::theme::orange();
-        // Gestures: a press the navigation preset claims navigates (as in
-        // an orthographic 3D view: orbit pans, since a page can't turn);
-        // otherwise drag from an output port draws a wire, drag a node moves
-        // it, and drag empty space or middle-drag pans; click selects.
-        let mods = ui.input(|i| i.modifiers);
-        for button in [
-            egui::PointerButton::Primary,
-            egui::PointerButton::Middle,
-            egui::PointerButton::Secondary,
-        ] {
-            if response.drag_started_by(button)
-                && let Some(p) = pointer
-                && let Some(kind) = self.input_preferences.navigation.navigation(button, mods)
-            {
-                self.schematic.nav = Some((kind, p));
-            }
-        }
-        let panning = self.schematic.nav.is_some()
-            || response.dragged_by(egui::PointerButton::Middle)
-            || response.dragged_by(egui::PointerButton::Secondary);
-        if let Some((kind, anchor)) = self.schematic.nav
-            && response.dragged()
-        {
-            use crate::input::NavigationKind as K;
-            let delta = response.drag_delta();
-            match kind {
-                K::Pan | K::Orbit | K::Look => pan += delta,
-                K::PanVertical => pan.y += delta.y,
-                K::Zoom => {
-                    let factor = self.input_preferences.options.drag_zoom_factor(delta) as f32;
-                    let new = (zoom / factor).clamp(ZOOM.0, ZOOM.1);
-                    let at = (anchor - origin - pan) / zoom;
-                    pan = anchor - origin - at * new;
-                    zoom = new;
-                }
-                K::BoxZoom => {
-                    if let Some(p) = pointer {
-                        painter.rect_stroke(
-                            Rect::from_two_pos(anchor, p),
-                            0.,
-                            Stroke::new(1f32, accent),
-                            egui::StrokeKind::Inside,
-                        );
-                    }
-                }
-                K::Roll => {}
-            }
-        }
-        if response.drag_stopped()
-            && let Some((kind, anchor)) = self.schematic.nav.take()
-            && kind == crate::input::NavigationKind::BoxZoom
-            && let Some(p) = pointer
-        {
-            // NAV-07: the dragged box fills the view.
-            let b = Rect::from_two_pos(anchor, p);
-            if b.width() > 4. && b.height() > 4. {
-                let new = (zoom * (rect.width() / b.width()).min(rect.height() / b.height()))
-                    .clamp(ZOOM.0, ZOOM.1);
-                let centre = (b.center() - origin - pan) / zoom;
-                pan = rect.center() - origin - centre * new;
-                zoom = new;
-            }
-        }
-        (pan, zoom, panning)
-    }
-
-    fn schematic_drag_nodes_and_wires(
-        &mut self,
-        canvas: &CanvasArea,
-        drag: SchematicDrag<'_>,
-        (mut pan, zoom): (Vec2, f32),
-        to_page: impl Fn(Pos2) -> Pos2,
-        lines: &mut Vec<String>,
-    ) -> Vec2 {
-        let CanvasArea {
-            response,
-            painter,
-            pointer,
-            ..
-        } = canvas;
-        let pointer = *pointer;
-        let SchematicDrag {
-            page,
-            geometry,
-            hits,
-            panning,
-        } = drag;
-        let view = geometry.view;
-        let model = &view.schematic;
-        let hovered_port = &hits.port;
-        let hovered_node = &hits.node;
-        let at = &geometry.boxes;
-        let accent = crate::theme::orange();
-        // A drag that ended while the Schematic wasn't drawn (its panel
-        // closed or another tab in front) never reported its release here.
-        // Drop what it left behind, so the next drag can't pick it up: the
-        // node stays at its saved place and nothing is wired.
-        if !response.dragged() && !response.drag_stopped() {
-            self.schematic.moving = None;
-            self.schematic.drawing = None;
-        }
-        if response.drag_started_by(egui::PointerButton::Primary) && !panning {
-            if let Some((key, port, true)) = hovered_port.clone() {
-                self.schematic.drawing = Some((key, port));
-            } else if let Some(key) = hovered_node.clone()
-                && let Some(p) = pointer
-            {
-                let r = at[&key];
-                let grab = (p - r.min) / zoom;
-                self.schematic.moving = Some((key, grab, to_page(r.min)));
-            }
-        }
-        if response.dragged() {
-            if let (Some((key, grab, _)), Some(p), false) =
-                (self.schematic.moving.clone(), pointer, panning)
-            {
-                self.schematic.moving = Some((key, grab, to_page(p) - grab));
-            } else if self.schematic.drawing.is_none() && self.schematic.nav.is_none() {
-                pan += response.drag_delta();
-            }
-        }
-        if let (Some((key, port)), Some(p)) = (&self.schematic.drawing, pointer)
-            && let Some(a) = geometry.port_pos(key, port, true)
-        {
-            painter.line_segment([a, p], Stroke::new(1.5f32, accent));
-        }
-        if response.drag_stopped() {
-            self.schematic.nav = None;
-            if let Some((from, from_port)) = self.schematic.drawing.take()
-                && let Some((to, to_port, false)) = hovered_port.clone()
-            {
-                self.schematic_drop(model, &from, &from_port, &to, &to_port, pointer, lines);
-            }
-            if let Some((key, _, now)) = self.schematic.moving.take() {
-                let line = self.schematic_save_line(page, view, &[(key, [now.x, now.y])]);
-                lines.push(line);
-            }
-        }
-        pan
-    }
-
-    fn schematic_click(
-        &mut self,
-        ui: &Ui,
-        canvas: &CanvasArea,
-        page: PageId,
-        geometry: &SchematicGeometry<'_>,
-        hits: &mut SchematicHits<'_>,
-        lines: &mut Vec<String>,
-    ) {
-        let CanvasArea {
-            response, pointer, ..
-        } = canvas;
-        let pointer = *pointer;
-        let view = geometry.view;
-        let metrics = geometry.metrics;
-        let hovered_node = &hits.node;
-        let hovered_stub = hits.stub;
-        if response.double_clicked()
-            && let Some(stub) = hovered_stub
-            && let Some(p) = view.positions.get(&stub.node)
-        {
-            // SC-14: bring the other end onto the page beside this node.
-            let side = if stub.output { 1. } else { -1. };
-            let x = p[0] + side * (metrics.node_w + metrics.gap_x);
-            let line = self.schematic_save_line(page, view, &[(stub.other.clone(), [x, p[1]])]);
-            lines.push(line);
-        } else if response.clicked() {
-            self.schematic.selected_wire = hits.wire.take();
-            self.schematic.selected_node = hovered_node.clone();
-            // SC-70: clicking an item's node selects the item.
-            if let Some(key) = hovered_node
-                && let Some(id) = key.strip_prefix("item:")
-            {
-                lines.push(format!("select.item {id}"));
-            }
-        }
-        if response.secondary_clicked()
-            && let Some(p) = pointer
-        {
-            self.schematic.menu = Some((hovered_node.clone().unwrap_or_default(), p));
-        }
-        let delete =
-            ui.input(|i| i.key_pressed(egui::Key::Delete) || i.key_pressed(egui::Key::Backspace));
-        if delete && response.hovered() {
-            if let Some((piece, port)) = self.schematic.selected_wire.take() {
-                lines.push(format!("operandi.rig.unwire piece:{piece} port:{{{port}}}"));
-                self.status = "Deleted the wire".into();
-            } else if let Some(key) = self.schematic.selected_node.take() {
-                // SC-41: keys take a node off the page, never out of the scene.
-                self.schematic_on_page(
-                    page,
-                    view,
-                    format!("operandi.rig.schematicRemove workspace:{{ws}} nodes:{{{key}}}"),
-                    lines,
-                );
-                self.status = "Took the node off this page (the scene keeps it)".into();
-            }
-        }
-    }
-
-    fn schematic_hover(
-        &self,
-        response: &egui::Response,
-        model: &Schematic,
-        hits: &SchematicHits<'_>,
-    ) {
-        let hovered_node = &hits.node;
-        let hovered_stub = hits.stub;
-        // Hovering a piece says what it is and what it drives.
-        if self.schematic.moving.is_none()
-            && self.schematic.drawing.is_none()
-            && let Some(key) = hovered_node
-            && let Some(n) = model.nodes.iter().find(|n| &n.key == key && n.piece)
-        {
-            let label = |k: &str| {
-                model
-                    .nodes
-                    .iter()
-                    .find(|n| n.key == k)
-                    .map_or_else(|| k.to_owned(), |n| n.label.clone())
-            };
-            let mut tip = n.label.clone();
-            if let Some(d) = &n.detail {
-                tip.push_str(&format!("\n{d}"));
-            }
-            for w in model.wires.iter().filter(|w| w.from == n.key) {
-                tip.push_str(&format!("\nDrives {} {}", label(&w.to), w.to_port));
-            }
-            response.clone().on_hover_text_at_pointer(tip);
-        } else if let Some(stub) = hovered_stub {
-            response.clone().on_hover_text_at_pointer(format!(
-                "Wired to {}, not on this page. Double-click to bring it here.",
-                stub.other
-            ));
-        }
     }
 
     /// Puts `keys` on the page, arranged (SC-10, SC-17); with no page yet,
@@ -1769,7 +1109,7 @@ impl Operandi {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn schematic_drop(
+    pub(super) fn schematic_drop(
         &mut self,
         model: &Schematic,
         from: &str,
