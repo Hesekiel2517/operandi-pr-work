@@ -5,6 +5,12 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
+- MCP `scene_info` now gives each item's world bounds (`bounds`: min,
+  max and size in metres, a Reference item's whole file included), so an
+  agent can check where a part is without reading every point. It also
+  tells the eye (`visible`, `shown`) apart from the Display tab's Visible
+  row (`display_visible`, 3D view only). A headless `reference.reload`
+  now moves `revision`, so an agent polling it sees the new file.
 - Agents can start over in the running app: `scene_new` with
   `discard: true` throws away unsaved changes instead of being refused,
   and says so (`discarded_unsaved_changes`, status bar). Without it the
