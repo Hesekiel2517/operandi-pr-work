@@ -11,7 +11,7 @@ Channel Haul changes the selected channels when you drag in a 3D view, with the 
 4. Hold **Shift** to change them ten times faster, or **Control** (**Option** on a Mac) ten times slower. Press the key after the mouse button goes down; the speed changes from then on, without a jump.
 5. Release to finish. The whole drag is one undo step, and a drag that ends where it started adds none. **Esc**, switching away from the window, changing the time or running a command during a drag cancels it and puts the values back.
 
-A channel you did not assign anything to uses the left button, sideways. A choice you made stays with the channel: it is saved with the scene, comes back when you select the item again, and a plain selection never overwrites it.
+A selected channel with no assignment uses the left button, sideways. An explicit assignment gives the channel one button and one direction. Begin the drag in that direction. For example, with an up-and-down assignment, a sideways drag with a little vertical drift leaves the value alone. Your assignments are saved with the scene and come back when you select the item again.
 
 While the tool is on, clicks in a 3D view do not select, and a left or right button with nothing assigned does nothing. The middle button keeps its usual view gestures unless a channel uses it. Navigation works as always. Turn the tool off to pick things again.
 
@@ -35,7 +35,9 @@ Click a **Haul** cell (or the mouse at a Properties row's left edge) for the men
 | **Clear This Hauling Assignment** | Takes the choice away from the channels in that row. |
 | **Clear All Hauling Assignments** | Takes the choices away from every channel of the items the panel shows. |
 
-Each is one undo step. Deleting an item or a user channel removes its choices; a user channel you create later under the same name starts with none. Duplicating an item gives the copy the same choices.
+Each is one undo step. If a cleared channel is still selected, it goes back to the default left-button sideways drag. Hover over its **Haul** cell to see why the mouse mark is still there. Deselect the channel to stop hauling it while keeping Channel Haul on.
+
+Deleting an item or a user channel removes its choices. A user channel you create later under the same name starts with none. Duplicating an item gives the copy the same choices.
 
 ## Properties
 
