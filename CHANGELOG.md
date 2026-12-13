@@ -11,6 +11,11 @@ Notable changes, newest first. The day-to-day build log is
   tells the eye (`visible`, `shown`) apart from the Display tab's Visible
   row (`display_visible`, 3D view only). A headless `reference.reload`
   now moves `revision`, so an agent polling it sees the new file.
+- MCP `layout_check`: checks a part of a multi-agent build against its
+  layout (proxy hull, floor / wall / top / on contacts, other parts'
+  proxies except allowed pairs) and answers how far off each is in
+  millimetres, so an agent can fix a floating or sunk part without a
+  shadowed render.
 - Agents can start over in the running app: `scene_new` with
   `discard: true` throws away unsaved changes instead of being refused,
   and says so (`discarded_unsaved_changes`, status bar). Without it the
