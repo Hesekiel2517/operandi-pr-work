@@ -455,6 +455,19 @@ impl Editor {
         })
     }
 
+    /// GE-62: whether the cycle option is on for every channel the Cycle
+    /// button would change (`curve_scope`); false when there are none. The
+    /// Graph Editor lights the button from this and turns cycle off when
+    /// it's lit (#1221).
+    pub fn curve_cycle_on(&self) -> bool {
+        let scope = self.curve_scope(None);
+        let channels = &self.scene.animation.channels;
+        !scope.is_empty()
+            && scope
+                .iter()
+                .all(|k| channels.get(k).is_some_and(|c| c.curve.cycle))
+    }
+
     /// GE-62: the cycle option.
     pub fn set_curve_cycle(&mut self, channels: Vec<ChannelKey>, on: bool) -> Result<()> {
         self.edit_curves(if on { "Cycle On" } else { "Cycle Off" }, channels, |c| {

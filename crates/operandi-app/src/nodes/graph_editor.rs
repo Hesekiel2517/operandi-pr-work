@@ -1654,12 +1654,22 @@ impl Operandi {
                 }
             });
         }
+        // #1221: Cycle is a toggle like Box Scale and Retime: lit while it's
+        // on for every channel it acts on, and a click on the lit button
+        // turns it off again (UIC-134: icon toggles are lit when on).
+        let cycled = self.editor.curve_cycle_on();
+        let line = format!("operandi.curve.cycle on:{}", !cycled);
+        let tip = if cycled {
+            "Cycle is on: the last key matches the first. Click to turn it off (GE-62)"
+        } else {
+            "Cycle: the last key matches the first (GE-62)"
+        };
         if ui
-            .add(crate::icons::button(ui, Icon::CycleCurve, ""))
-            .on_hover_text("Cycle: the last key matches the first (GE-62)\noperandi.curve.cycle")
+            .add(crate::icons::button(ui, Icon::CycleCurve, "").selected(cycled))
+            .on_hover_text(format!("{tip}\n{line}"))
             .clicked()
         {
-            lines.push("operandi.curve.cycle on:true".into());
+            lines.push(line);
         }
     }
 
