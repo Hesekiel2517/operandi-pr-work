@@ -1,6 +1,6 @@
 use glam::DVec3;
+use operandi_core::character_rig::Side;
 use operandi_core::lxo::acs3_rig_read::{AcsRig, read};
-use operandi_core::rigging::character_rig::Side;
 
 fn s0(text: &str) -> Vec<u8> {
     let mut bytes = text.as_bytes().to_vec();
