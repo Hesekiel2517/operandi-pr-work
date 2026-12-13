@@ -258,27 +258,27 @@ start_remote() {
         git -C "$TREE" bundle create "$OUT/$key/build.bundle" HEAD 2>/dev/null
     fi
     # Windows' cmd mangles inline bash, so the steps go over as a file.
-    cat > "$OUT/$key/operandi-test-build.sh" <<EOF
+    cat > "$OUT/$key/operandi-test-build-$key.sh" <<EOF
 #!/bin/bash
 set -eu
-rm -f ~/operandi-test-build.out ~/operandi-test-build.list
+rm -f ~/operandi-test-build-$key.out ~/operandi-test-build-$key.list
 # Visual Studio's CMake and Python aren't on Windows' ssh PATH by default.
 export PATH="/c/Program Files/Python312:\$HOME/.cargo/bin:\$PATH"
 cd ~/$checkout
-git fetch -q ~/operandi-test-build.bundle HEAD
+git fetch -q ~/operandi-test-build-$key.bundle HEAD
 git checkout -q --force --detach $COMMIT
-rm -f ~/operandi-test-build.bundle
-OUT=~/operandi-test-build-out
+rm -f ~/operandi-test-build-$key.bundle
+OUT=~/operandi-test-build-$key-out
 rm -rf "\$OUT" && mkdir -p "\$OUT"
 OPERANDI_DEFAULT_UPDATE_CHANNEL=test OPERANDI_RELEASE_OUTPUT="\$OUT" $build
 # A fixed name to copy back: scp from Windows doesn't expand wildcards.
 F="\$(ls "\$OUT"/*.zip "\$OUT"/*.AppImage 2>/dev/null | head -1)"
 case "\$F" in
     # Windows' own tar reads zips; Git Bash's has no unzip.
-    *.zip) if command -v unzip >/dev/null; then unzip -Z1 "\$F"; else /c/Windows/System32/tar.exe -tf "\$F"; fi > ~/operandi-test-build.list ;;
-    *.AppImage) (cd "\$OUT" && chmod +x "\$F" && "\$F" --appimage-extract >/dev/null && find squashfs-root) > ~/operandi-test-build.list ;;
+    *.zip) if command -v unzip >/dev/null; then unzip -Z1 "\$F"; else /c/Windows/System32/tar.exe -tf "\$F"; fi > ~/operandi-test-build-$key.list ;;
+    *.AppImage) (cd "\$OUT" && chmod +x "\$F" && "\$F" --appimage-extract >/dev/null && find squashfs-root) > ~/operandi-test-build-$key.list ;;
 esac
-mv "\$F" ~/operandi-test-build.out
+mv "\$F" ~/operandi-test-build-$key.out
 rm -rf "\$OUT"
 EOF
     if [ -n "$wsl" ]; then
@@ -289,20 +289,21 @@ EOF
 #!/bin/bash
 set -eu
 WIN="$PWD"
-mv "$WIN/operandi-test-build.bundle" ~/
+NAME="${1%.sh}"
+mv "$WIN/$NAME.bundle" ~/
 bash -l "$WIN/$1"
-cp ~/operandi-test-build.out ~/operandi-test-build.list "$WIN/"
+cp ~/"$NAME.out" ~/"$NAME.list" "$WIN/"
 EOF
         runner="wsl -d $wsl -- bash -l operandi-wsl-hop.sh"
     fi
     (
         set -e
-        scp -q "$OUT/$key/build.bundle" "$login:operandi-test-build.bundle"
-        scp -q "$OUT/$key/operandi-test-build.sh" "$login:operandi-test-build.sh"
+        scp -q "$OUT/$key/build.bundle" "$login:operandi-test-build-$key.bundle"
+        scp -q "$OUT/$key/operandi-test-build-$key.sh" "$login:operandi-test-build-$key.sh"
         [ -z "$wsl" ] || scp -q "$OUT/$key/operandi-wsl-hop.sh" "$login:operandi-wsl-hop.sh"
-        ssh "$login" "$runner operandi-test-build.sh"
-        scp -q "$login:operandi-test-build.list" "$OUT/$key/contents.list"
-        scp -q "$login:operandi-test-build.out" "$OUT/$key/$file"
+        ssh "$login" "$runner operandi-test-build-$key.sh"
+        scp -q "$login:operandi-test-build-$key.list" "$OUT/$key/contents.list"
+        scp -q "$login:operandi-test-build-$key.out" "$OUT/$key/$file"
     ) > "$OUT/$key.log" 2>&1 &
     REMOTE_PID=$!
 }
