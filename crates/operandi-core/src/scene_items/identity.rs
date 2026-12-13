@@ -800,7 +800,7 @@ impl IdentityScene {
             if ids.scope().item != item.id {
                 return Err("Wrong identity item scope".into());
             }
-            ids.validate_shared(identity_mesh(item))?;
+            ids.validate_slot(identity_mesh(item))?;
         }
         Ok(())
     }
@@ -810,13 +810,14 @@ impl IdentityScene {
 /// edges or polygons anyone can select or edit (static_mesh.rs, HS-13),
 /// so it is numbered as an empty mesh: its real one stays packed, and a
 /// 47-million-triangle import isn't opened (and its edges counted) by
-/// the first command.
-fn identity_mesh(item: &crate::Item) -> &crate::Shared<Mesh> {
-    static NONE: std::sync::OnceLock<crate::Shared<Mesh>> = std::sync::OnceLock::new();
+/// the first command. Any other mesh is numbered from its slot, which
+/// answers counts and checks without opening a packed mesh (E3b).
+fn identity_mesh(item: &crate::Item) -> &crate::MeshSlot {
+    static NONE: std::sync::OnceLock<crate::MeshSlot> = std::sync::OnceLock::new();
     if item.is_static_mesh() {
         NONE.get_or_init(|| Mesh::default().into())
     } else {
-        item.mesh.shared()
+        &item.mesh
     }
 }
 
@@ -855,7 +856,7 @@ impl IdentityRuntime {
         // even when validation/allocation returns Err. No unsafe delegation.
         f(&mut m.next)
     }
-    fn allocate_mesh(&self, mesh: &crate::Shared<Mesh>, item: u64) -> Result<crate::LazyIdentity> {
+    fn allocate_mesh(&self, mesh: &crate::MeshSlot, item: u64) -> Result<crate::LazyIdentity> {
         let mut m = self
             .allocation
             .0
@@ -956,8 +957,10 @@ impl IdentityRuntime {
         let fixed = item.is_static_mesh() && before.is_some_and(|i| i.is_static_mesh());
         let retyped = before.is_some_and(|i| i.is_static_mesh() != item.is_static_mesh());
         let compare = !fixed && !retyped;
-        let moved_only = compare && before.is_some_and(|i| positions_only(&i.mesh, &item.mesh));
         let unchanged = fixed || (compare && before.is_some_and(|i| i.mesh == item.mesh));
+        let moved_only = !unchanged
+            && compare
+            && before.is_some_and(|i| crate::MeshSlot::same_polygons(&i.mesh, &item.mesh));
         if !(unchanged || moved_only) {
             return self.allocate_mesh(identity_mesh(item), item.id);
         }
@@ -1017,7 +1020,7 @@ impl IdentityRuntime {
         for (k, ids) in &fresh {
             let item = &scene.items[*k as usize];
             if passed && ids.scope().item == item.id {
-                ids.validate_shared(identity_mesh(item))?;
+                ids.validate_slot(identity_mesh(item))?;
             }
         }
         let checked = passed
@@ -1161,21 +1164,6 @@ fn serialize_edges<S: serde::Serializer>(
         .map(|((a, b), id)| (a, b, id))
         .collect::<Vec<_>>()
         .serialize(s)
-}
-
-/// True when `b` differs from `a` at most in point positions: the same
-/// points, the same polygons with the same corners in the same order, and
-/// the same element kinds (an open line has one edge fewer), so every point,
-/// polygon, corner and edge identity names the same component.
-fn positions_only(a: &Mesh, b: &Mesh) -> bool {
-    a.vertices.len() == b.vertices.len()
-        && a.faces.len() == b.faces.len()
-        && a.attributes.representations == b.attributes.representations
-        && (crate::Shared::same(&a.faces, &b.faces)
-            || a.faces
-                .iter()
-                .zip(&b.faces)
-                .all(|(x, y)| x.vertices == y.vertices))
 }
 
 #[cfg(test)]

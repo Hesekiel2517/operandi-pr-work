@@ -159,6 +159,7 @@ struct Facts {
     uv_changes: OnceLock<UvChanges>,
     extent: OnceLock<(f64, Option<(DVec3, DVec3)>)>,
     summary: OnceLock<Arc<FaceSummary>>,
+    edges: OnceLock<usize>,
 }
 
 /// A read-only view of a slot's mesh in whichever form it has, without
@@ -245,6 +246,12 @@ impl MeshSlot {
             (None, Some(packed)) => MeshView::Packed(packed),
             (None, None) => unreachable!("a mesh slot always holds one form"),
         }
+    }
+
+    /// The open form's shared handle when the slot has one, never opening
+    /// it.
+    pub fn open_handle(&self) -> Option<&Shared<Mesh>> {
+        self.open.get()
     }
 
     /// The open mesh's shared handle, opening a packed slot (counted).
@@ -352,6 +359,68 @@ impl MeshSlot {
     /// The number of polygons, without opening a packed slot.
     pub fn polygon_count(&self) -> usize {
         self.read().as_read().polygon_count()
+    }
+
+    /// The number of polygon corners, without opening a packed slot.
+    pub fn corner_count(&self) -> usize {
+        self.read().as_read().corner_count()
+    }
+
+    /// `Mesh::edges().len()`, without opening a packed slot unless it has
+    /// line or curve polygons (`PackedMesh::edge_count`). Remembered for
+    /// the slot and its copies; the open form remembers its own
+    /// (`topology_cache.rs`).
+    pub fn edge_count(&self) -> usize {
+        if let Some(open) = self.open.get() {
+            return open.edges().len();
+        }
+        if let Some(&known) = self.facts.edges.get() {
+            return known;
+        }
+        let packed = self
+            .packed
+            .as_ref()
+            .expect("a mesh slot always holds one form");
+        match packed.edge_count() {
+            Some(count) => *self.facts.edges.get_or_init(|| count),
+            None => self.shared().edges().len(),
+        }
+    }
+
+    /// True when both slots hold the same polygons (the same corners in
+    /// the same order and the same line or curve kinds; an open line has
+    /// one edge fewer) over the same number of points: their points may
+    /// differ, so every point, polygon, corner and edge identity names
+    /// the same component. Doesn't open either slot.
+    pub fn same_polygons(a: &Self, b: &Self) -> bool {
+        if Self::same(a, b) {
+            return true;
+        }
+        match (a.read(), b.read()) {
+            (MeshView::Open(x), MeshView::Open(y)) => {
+                x.vertices.len() == y.vertices.len()
+                    && x.faces.len() == y.faces.len()
+                    && x.attributes.representations == y.attributes.representations
+                    && (Shared::same(&x.faces, &y.faces)
+                        || x.faces
+                            .iter()
+                            .zip(y.faces.iter())
+                            .all(|(f, g)| f.vertices == g.vertices))
+            }
+            (MeshView::Packed(x), MeshView::Packed(y)) => {
+                x.point_count() == y.point_count()
+                    && x.attributes().representations == y.attributes().representations
+                    && x.starts() == y.starts()
+                    && x.corners() == y.corners()
+            }
+            (x, y) => {
+                let (x, y) = (x.as_read(), y.as_read());
+                x.point_count() == y.point_count()
+                    && x.polygon_count() == y.polygon_count()
+                    && x.attributes().representations == y.attributes().representations
+                    && (0..x.polygon_count()).all(|f| x.polygon(f) == y.polygon(f))
+            }
+        }
     }
 
     /// What caches that share work between items showing the same mesh
