@@ -329,12 +329,14 @@ impl MeshSlot {
     /// stamp. Returns the shared handle so callers can replace it whole.
     pub fn shared_mut(&mut self) -> &mut Shared<Mesh> {
         if self.open.get().is_none() {
-            let packed = self
-                .packed
-                .take()
-                .expect("a mesh slot always holds one form");
-            // Opening for an edit is expected, so it isn't counted.
-            let _ = self.open.set(Shared::new(packed.to_mesh()));
+            // The slot's own packed form or one a pack job made (a shed
+            // copy holds only that). Opening for an edit is expected, so it
+            // isn't counted.
+            let mesh = self
+                .packed_form()
+                .expect("a mesh slot always holds one form")
+                .to_mesh();
+            let _ = self.open.set(Shared::new(mesh));
         }
         self.packed = None;
         self.facts = Arc::default();
@@ -526,10 +528,19 @@ impl MeshSlot {
     /// is never opened again by a view that keys on it.
     pub fn cache_id(&self) -> usize {
         if self.packed_form().is_some() {
-            usize::MAX - self.stamp as usize
+            self.content_id()
         } else {
             self.shared().addr()
         }
+    }
+
+    /// A number for the slot's content that every copy keeps and any
+    /// change replaces (made from the stamp, counting down from the top of
+    /// the address range): `cache_id` for a packed slot. A view that keyed
+    /// an open slot by its allocation tells by this that the slot it now
+    /// sees packed holds the same content (huge-scene E3e).
+    pub fn content_id(&self) -> usize {
+        usize::MAX - self.stamp as usize
     }
 
     /// Opens the slot for reading without counting it as a hidden open

@@ -632,7 +632,13 @@ fn a_pack_job_packs_every_copy_of_the_content() {
     assert_eq!(shed, mesh);
     shed.validate().unwrap();
     assert_eq!(shed.cache_id(), slot.cache_id(), "keyed by content");
+    assert_eq!(shed.cache_id(), shed.content_id());
     assert!(shed.is_packed(), "a view's key opens nothing");
+    // A shed copy holds only the job's form, and still edits.
+    let mut edited = shed.clone();
+    edited.vertices[0].x += 1.;
+    assert_ne!(edited.stamp(), shed.stamp());
+    assert!(!edited.has_packed());
     assert_eq!(read_opens(), opens, "nothing was opened");
     // `pack` adopts the job's form instead of packing again.
     let mut live = slot;
