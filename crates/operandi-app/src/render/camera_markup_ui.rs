@@ -27,6 +27,8 @@ const PRESETS: [[f64; 3]; 6] = [
     [1.0, 1.0, 1.0],
     [0.0, 0.0, 0.0],
 ];
+/// Width of the colour picker button, the size of two swatches.
+const PICKER_WIDTH: f32 = 28.0;
 /// How near a click must be to a stroke to erase it, in view pixels.
 const ERASE_REACH_PX: f32 = 6.0;
 
@@ -155,19 +157,23 @@ impl crate::Operandi {
         );
         let previous = m.neighbour(frame, false);
         let next = m.neighbour(frame, true);
+        // Wrapped, so the buttons stack in a narrow panel instead of
+        // running under the tab strip.
         option_row::row(ui, "", |ui| {
-            if ui
-                .add_enabled(previous.is_some(), egui::Button::new("◀ Previous Image"))
-                .clicked()
-            {
-                self.markup_go_to(previous);
-            }
-            if ui
-                .add_enabled(next.is_some(), egui::Button::new("Next Image ▶"))
-                .clicked()
-            {
-                self.markup_go_to(next);
-            }
+            ui.horizontal_wrapped(|ui| {
+                if ui
+                    .add_enabled(previous.is_some(), egui::Button::new("◀ Previous Image"))
+                    .clicked()
+                {
+                    self.markup_go_to(previous);
+                }
+                if ui
+                    .add_enabled(next.is_some(), egui::Button::new("Next Image ▶"))
+                    .clicked()
+                {
+                    self.markup_go_to(next);
+                }
+            });
         });
         let mut hold = m.frame_hold;
         if option_row::check(ui, "Frame Hold", &mut hold)
@@ -193,34 +199,36 @@ impl crate::Operandi {
             });
         }
         option_row::row(ui, "", |ui| {
-            if ui
-                .add_enabled(here > 0, egui::Button::new("Erase Image"))
-                .on_hover_text("Clear this frame's drawing")
-                .clicked()
-            {
-                self.markup_edit(id, MarkupEdit::Clear(frame));
-            }
-            if ui
-                .add_enabled(!m.frames.is_empty(), egui::Button::new("Save"))
-                .on_hover_text("Write one picture per drawn frame")
-                .clicked()
-            {
-                match m.save() {
-                    Ok(files) => {
-                        self.status =
-                            format!("Markup: saved {} picture(s) to {}", files.len(), m.path)
-                    }
-                    Err(e) => self.status = format!("Markup: could not save: {e}"),
+            ui.horizontal_wrapped(|ui| {
+                if ui
+                    .add_enabled(here > 0, egui::Button::new("Erase Image"))
+                    .on_hover_text("Clear this frame's drawing")
+                    .clicked()
+                {
+                    self.markup_edit(id, MarkupEdit::Clear(frame));
                 }
-            }
-            if ui
-                .button("Remove Markup")
-                .on_hover_text("Remove the Markup and its drawings from this camera")
-                .clicked()
-            {
-                with(|t| t.armed = false);
-                self.markup_edit(id, MarkupEdit::Remove);
-            }
+                if ui
+                    .add_enabled(!m.frames.is_empty(), egui::Button::new("Save"))
+                    .on_hover_text("Write one picture per drawn frame")
+                    .clicked()
+                {
+                    match m.save() {
+                        Ok(files) => {
+                            self.status =
+                                format!("Markup: saved {} picture(s) to {}", files.len(), m.path)
+                        }
+                        Err(e) => self.status = format!("Markup: could not save: {e}"),
+                    }
+                }
+                if ui
+                    .button("Remove Markup")
+                    .on_hover_text("Remove the Markup and its drawings from this camera")
+                    .clicked()
+                {
+                    with(|t| t.armed = false);
+                    self.markup_edit(id, MarkupEdit::Remove);
+                }
+            });
         });
     }
 
@@ -269,8 +277,20 @@ impl crate::Operandi {
                     with(|t| t.color = p);
                 }
             }
+            // A swatch-sized picker: in the row's fill layout it would
+            // stretch across the panel.
             let mut rgb = color.map(|v| v as f32);
-            if ui.color_edit_button_rgb(&mut rgb).changed() {
+            let picked = ui
+                .allocate_ui_with_layout(
+                    egui::vec2(PICKER_WIDTH, 16.),
+                    egui::Layout::left_to_right(egui::Align::Center),
+                    |ui| {
+                        ui.spacing_mut().interact_size = egui::vec2(PICKER_WIDTH, 16.);
+                        ui.color_edit_button_rgb(&mut rgb).changed()
+                    },
+                )
+                .inner;
+            if picked {
                 color = rgb.map(f64::from);
                 with(|t| t.color = color);
             }
