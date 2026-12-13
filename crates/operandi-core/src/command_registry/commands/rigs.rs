@@ -1195,4 +1195,40 @@ pub(super) const COMMANDS: &[Entry] = &[
         .undo()
         .operandi()
         .example("operandi.acs.rootMotion on:true"),
+    script("operandi.acs.namingScheme", Items, "Change the naming scheme for an Auto Rig.")
+        .on_editor(
+            "Rename the Auto Rig's items in one undo step.",
+            &[
+                jopt("rig", "integer", "Rig root id (defaults to selected or newest rig)."),
+                jreq("scheme", "string", "standard or alternate."),
+            ],
+            crate::rigging::acs3_naming::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.acs.namingScheme scheme:alternate"),
+    script("operandi.acs.colorScheme", Items, "Change the viewport colour scheme for an Auto Rig.")
+        .on_editor(
+            "Set the palette used by the Auto Rig's guides and controllers.",
+            &[
+                jopt("rig", "integer", "Rig root id (defaults to selected or newest rig)."),
+                jreq("scheme", "string", "rbstd, rbdrk, rbvvd, rgstd, rgdrk, ymono or default."),
+            ],
+            crate::rigging::acs3_colour_scheme::set_scheme,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.acs.colorScheme scheme:rbstd"),
+    script("operandi.acs.itemColor", Items, "Choose a palette colour for one Auto Rig guide or controller.")
+        .on_editor(
+            "Set an item colour by its palette identifier, or clear the override.",
+            &[
+                jopt("item", "integer", "Guide or controller id (defaults to first selected item)."),
+                jreq("color", "string", "Palette colour id, such as ctrl1Wire or guide1, or none."),
+            ],
+            crate::rigging::acs3_colour_scheme::set_item,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.acs.itemColor color:guide1"),
 ];

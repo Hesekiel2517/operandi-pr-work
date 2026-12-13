@@ -257,3 +257,12 @@ stack of boxes (body, two arms, two legs, head) is fine.
 - Build a Biped and run `operandi.acs.rootMotion on:true`. In Animate, key **Base_RootMotion (Ctrl)** at two different positions and scrub between them.
 - Turn on **Cycle Mode** in the Base panel. Scrub again and watch the character counter the controller's motion. Bake with the Unreal Biped preset and check the keys on `root`.
 - Turn Root Motion off and undo. Check that the controller, joint and keys return.
+
+### Name and colour schemes
+
+On a built Biped, enter `operandi.acs.namingScheme scheme:alternate` and
+check the root, guides and controllers in the Item List. Undo once, redo,
+then build the skeleton again and verify the Alternate names persist.
+Enter `operandi.acs.colorScheme scheme:rbstd` and compare two sides in
+Animate. Select one controller, enter `operandi.acs.itemColor color:ctrl1Wire`,
+then deselect it. Save and reopen to check the override.

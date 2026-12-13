@@ -1803,6 +1803,16 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.acs.rootMotion`** — Add or remove the Base root-motion controller and bind joint in one undo step. Rebuilds a built rig.
   - `rig` (integer): Rig root item id (default: selected or newest rig).
   - `on` (boolean, required): True adds root motion, false removes it.
+
+- **`operandi.acs.namingScheme`** — Rename the Auto Rig's items in one undo step.
+  - `rig` (integer): Rig root id (defaults to selected or newest rig).
+  - `scheme` (string, required): standard or alternate.
+- **`operandi.acs.colorScheme`** — Set the palette used by the Auto Rig's guides and controllers.
+  - `rig` (integer): Rig root id (defaults to selected or newest rig).
+  - `scheme` (string, required): rbstd, rbdrk, rbvvd, rgstd, rgdrk, ymono or default.
+- **`operandi.acs.itemColor`** — Set an item colour by its palette identifier, or clear the override.
+  - `item` (integer): Guide or controller id (defaults to first selected item).
+  - `color` (string, required): Palette colour id, such as ctrl1Wire or guide1, or none.
 - **`operandi.key.offset`** — Move the selected keys by frames in time and by value, one undo step (GE-40/45).
   - `frames` (number): Frames to move by (default 0).
   - `value` (number): Value to add (default 0).
