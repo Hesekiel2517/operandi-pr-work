@@ -410,7 +410,7 @@ mod mac {
                     menu.insertItem_atIndex(&NSMenuItem::separatorItem(mtm), at);
                     let preferences = NSMenuItem::initWithTitle_action_keyEquivalent(
                         mtm.alloc(),
-                        &NSString::from_str("Preferences…"),
+                        &NSString::from_str(PREFERENCES_TITLE),
                         Some(sel!(operandiMenuAction:)),
                         &NSString::from_str(""),
                     );
@@ -455,6 +455,21 @@ mod mac {
             });
         }
     }
+    /// The app menu's Preferences… entry: what the window it opens is
+    /// called (#1234).
+    const PREFERENCES_TITLE: &str = "Preferences…";
+
+    /// macOS 13 and later rename an app menu entry titled "Preferences…"
+    /// to "Settings…" by themselves, though the window it opens is called
+    /// Preferences (#1234). Put the title back whenever that happened.
+    fn keep_preferences_title(item: &NSMenuItem) {
+        // SAFETY: main-thread retained NSMenuItem and an owned NSString.
+        unsafe {
+            if item.title().to_string() != PREFERENCES_TITLE {
+                item.setTitle(&NSString::from_str(PREFERENCES_TITLE));
+            }
+        }
+    }
     /// Brings the app menu's command entries (Preferences…) up to date:
     /// greyed when the same line is greyed in the model's menus, with
     /// `preferences_key` as its key equivalent.
@@ -463,6 +478,7 @@ mod mac {
             if !matches!(action, Action::Line(_)) {
                 continue;
             }
+            keep_preferences_title(native);
             let item = model
                 .iter()
                 .flat_map(Menu::leaves)
