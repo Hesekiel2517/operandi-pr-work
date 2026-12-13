@@ -5,6 +5,10 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
+- Agents can start over in the running app: `scene_new` with
+  `discard: true` throws away unsaved changes instead of being refused,
+  and says so (`discarded_unsaved_changes`, status bar). Without it the
+  app still refuses, as before.
 - Cached smoke plays back smoothly: the next frames of a simulated
   domain are read ahead while one is shown, instead of each frame being
   read only once it is due, which held the smoke on one frame now and

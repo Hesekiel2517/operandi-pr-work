@@ -393,7 +393,7 @@ impl Operandi {
         } else {
             "command_run"
         };
-        if !only_the_tool && let Some(refusal) = self.mcp_refusal(route) {
+        if !only_the_tool && let Some(refusal) = self.mcp_refusal(route, &serde_json::Value::Null) {
             fail(self, &refusal);
             return true;
         }
