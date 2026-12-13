@@ -150,6 +150,7 @@ fn graph_box(g: &StoredGraph, i: usize, n: &GraphNode, at: Pos2, selected: bool)
         },
         selected,
         movable: false,
+        opens: false,
     }
 }
 

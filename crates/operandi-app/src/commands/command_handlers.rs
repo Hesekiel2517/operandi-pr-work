@@ -2498,6 +2498,22 @@ fn tables(r: &mut Commands) {
     on(r, &["Node View", "operandi.window.nodeView"], |a, _| {
         a.toggle_node_view()
     });
+    // The unified Schematic's panels (nodes/schematic_editor.rs, step 5A).
+    on_words(r, &["operandi.graph.followSelection"], |a, c| {
+        a.schematic_follow_command(c.rest)
+    });
+    on(r, &["operandi.graph.levelUp"], |a, _| {
+        a.schematic_level_up()
+    });
+    on(r, &["operandi.graph.newWindow"], |a, _| {
+        a.schematic_new_window()
+    });
+    on_words(r, &["operandi.graph.openLevel"], |a, c| {
+        a.schematic_open_level_command(c.rest)
+    });
+    on(r, &["operandi.graph.panels"], |a, _| {
+        a.status = a.schematic_panels_text()
+    });
     on(r, &["UI Build Mode"], |a, _| {
         a.set_build_mode(!a.dots.build_mode)
     });

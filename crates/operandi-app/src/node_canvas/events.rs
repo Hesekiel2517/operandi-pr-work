@@ -76,6 +76,9 @@ pub(crate) enum CanvasEvent {
     /// A primary click (no drag) and everything under it.
     Clicked(Hits),
     DoubleClicked(Hits),
+    /// A double-click on the go-in mark of a box that opens a level
+    /// (NG-81, NG-153), reported instead of `DoubleClicked`.
+    OpenLevel(BoxId),
     /// A secondary click: the level opens its menu at `screen`.
     ContextMenu {
         hits: Hits,

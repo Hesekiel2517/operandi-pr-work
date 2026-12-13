@@ -414,7 +414,10 @@ fn clicks(view: &CanvasView, cx: &StepInput, f: &PointerFrame) -> Vec<CanvasEven
             events.push(CanvasEvent::Clicked(geo.hits(p)));
         }
         if f.double_clicked {
-            events.push(CanvasEvent::DoubleClicked(geo.hits(p)));
+            events.push(match geo.go_in_at(p) {
+                Some(id) => CanvasEvent::OpenLevel(id),
+                None => CanvasEvent::DoubleClicked(geo.hits(p)),
+            });
         }
         if f.secondary_clicked && edit {
             events.push(CanvasEvent::ContextMenu {

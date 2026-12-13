@@ -42,6 +42,9 @@ pub enum Panel {
     MeshStack,
     /// The Channels panel (CHL-62, CHL-65: its S, I and O keys).
     ChannelsList,
+    /// A Schematic panel, any level (One Schematic 5A; node graph spec
+    /// NG-240: its keys work only with the pointer over the canvas).
+    Schematic,
 }
 
 /// The selection modes and tool states a binding works in: one bit per
@@ -354,6 +357,18 @@ pub fn default_extra_keys() -> Vec<Binding> {
             command: SELECT_OUTPUT_ITEMS.into(),
             scope: Scope {
                 panel: Panel::ChannelsList,
+                ..Scope::default()
+            },
+        },
+        // Over a Schematic, Cmd+Up (Ctrl+Up off macOS) goes up a level
+        // (NG-153; Jason on #1289). Elsewhere Ctrl+Up stays First Key.
+        Binding {
+            // `schematic_editor::LEVEL_UP_KEY` / `LEVEL_UP` (a test
+            // checks they agree).
+            chord: "Cmd+ArrowUp".into(),
+            command: "operandi.graph.levelUp".into(),
+            scope: Scope {
+                panel: Panel::Schematic,
                 ..Scope::default()
             },
         },

@@ -120,6 +120,11 @@ pub(crate) fn register(r: &mut Commands) {
                 return;
             }
             a.schematic.open = !a.schematic.open;
+            if a.schematic.open {
+                // One Schematic 5A: the window's panel shows the rig
+                // unless its Follow selection is off.
+                a.schematic_window_opened();
+            }
         },
     )
     .unwrap_or_else(|e| panic!("{e}"));
@@ -135,6 +140,7 @@ pub(crate) fn register(r: &mut Commands) {
         |a, args| {
             let rest = args.rest.to_lowercase();
             let selected = rest.contains("selected:true") || rest.contains("selected:1");
+            a.schematic_route_rig();
             a.schematic.fit = Some(selected);
         },
     )
@@ -301,7 +307,7 @@ impl Operandi {
                         .fill(ctx.style().visuals.panel_fill)
                         .inner_margin(4.),
                 )
-                .show(ctx, |ui| app.schematic_ui(ui));
+                .show(ctx, |ui| app.schematic_window_panel(ui));
         });
         let mut place = place.unwrap_or(crate::palettes::Place {
             size,
@@ -445,7 +451,7 @@ impl Operandi {
         }
     }
 
-    fn schematic_ui(&mut self, ui: &mut Ui) {
+    pub(crate) fn schematic_ui(&mut self, ui: &mut Ui) {
         let mut lines: Vec<String> = Vec::new();
         let pages = schematic_pages::pages(&self.editor.scene);
         let page = self
@@ -459,9 +465,6 @@ impl Operandi {
         // The canvas takes the rest of the panel.
         let area = ui.available_rect_before_wrap();
         crate::input_devices::key_dispatch::note_schematic_rect(ui.ctx(), area);
-        if ui.ctx().viewport_id() != egui::ViewportId::ROOT && ui.rect_contains_pointer(area) {
-            self.schematic_floating_frame_keys(ui.ctx());
-        }
         if let Some(page) = page {
             self.schematic_canvas(ui, page, &view, &mut lines);
         } else {
@@ -488,8 +491,10 @@ impl Operandi {
         }
     }
 
-    /// UIC-70/160: the floating canvas shares the docked canvas's key map.
-    fn schematic_floating_frame_keys(&mut self, ctx: &Context) {
+    /// UIC-70/160: the floating canvas shares the docked canvas's key map:
+    /// the Frame keys at the rig level (`rig`), and the go-out key at every
+    /// level (One Schematic 5A).
+    pub(crate) fn schematic_floating_frame_keys(&mut self, ctx: &Context, rig: bool) {
         if self.text_editor_focused(ctx) || egui::Popup::is_any_open(ctx) {
             return;
         }
@@ -529,9 +534,10 @@ impl Operandi {
                     };
                     let commands = self.key_event_commands(&scope, press);
                     match commands.as_slice() {
-                        [line] if line.starts_with("operandi.rig.schematicFit ") => {
+                        [line] if rig && line.starts_with("operandi.rig.schematicFit ") => {
                             Some(line.clone())
                         }
+                        [line] if line == "operandi.graph.levelUp" => Some(line.clone()),
                         _ => None,
                     }
                 })

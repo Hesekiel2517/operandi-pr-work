@@ -227,6 +227,15 @@ impl<'a> ScreenGeometry<'a> {
         }
     }
 
+    /// The box whose go-in mark (NG-81) is under `p`, when the topmost box
+    /// there opens a level.
+    pub(crate) fn go_in_at(&self, p: Pos2) -> Option<BoxId> {
+        let id = self.box_at(p)?;
+        let i = self.model.index_of(&id)?;
+        let b = &self.model.boxes[i];
+        (b.opens && go_in_mark(self.rects[i], b.header_h * self.zoom).contains(p)).then_some(id)
+    }
+
     /// The topmost shown box containing `p`.
     pub(crate) fn box_at(&self, p: Pos2) -> Option<BoxId> {
         self.model
@@ -333,4 +342,15 @@ impl<'a> ScreenGeometry<'a> {
         }
         best.map(|(_, id)| id.to_owned())
     }
+}
+
+/// How big the go-in mark is next to its header's height (NG-81).
+const GO_IN_SHARE: f32 = 0.7;
+
+/// The go-in mark's square at the right end of a box's header (screen
+/// rect `r`, header `header_h` points high), NG-81.
+pub(crate) fn go_in_mark(r: Rect, header_h: f32) -> Rect {
+    let side = header_h * GO_IN_SHARE;
+    let centre = pos2(r.right() - header_h / 2., r.top() + header_h / 2.);
+    Rect::from_center_size(centre, vec2(side, side))
 }

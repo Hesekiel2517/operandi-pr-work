@@ -313,6 +313,7 @@ fn rig_box(
         // (UIC-01).
         selected: (!n.piece && lit.item == Some(n.id)) || lit.node == Some(&n.key),
         movable: true,
+        opens: false,
     }
 }
 

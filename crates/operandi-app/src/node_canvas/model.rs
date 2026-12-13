@@ -116,6 +116,9 @@ pub(crate) struct CanvasBox {
     pub selected: bool,
     /// Whether a drag may move it.
     pub movable: bool,
+    /// It opens another level (NG-81): a go-in mark in its header's
+    /// corner; a double-click on the mark reports `OpenLevel`.
+    pub opens: bool,
 }
 
 impl CanvasBox {

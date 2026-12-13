@@ -30,6 +30,7 @@ mod render_app;
 mod render_passes;
 mod rigs;
 mod scene_import;
+mod schematic_graph;
 mod sculpt;
 mod selection;
 mod selection_sets;
@@ -120,6 +121,7 @@ const SECTIONS: &[&[Entry]] = &[
     animation::COMMANDS,
     physics::COMMANDS,
     rigs::COMMANDS,
+    schematic_graph::COMMANDS,
     graph_editor::COMMANDS,
     item_transforms::COMMANDS,
     center_pivot::COMMANDS,

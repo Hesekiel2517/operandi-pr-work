@@ -17,6 +17,8 @@ const SELECTED_EXTRA: f32 = 1.;
 const OUTLINE: f32 = 1.;
 /// Stub stroke width, in points.
 const STUB_WIDTH: f32 = 1.5;
+/// The go-in mark's line width, in points (NG-81).
+const GO_IN_STROKE: f32 = 1.2;
 /// The padlock badge's body, in points (NE-05).
 const LOCK_SIZE: f32 = 8.;
 /// The padlock's shackle width and corner rounding, in points.
@@ -180,6 +182,13 @@ fn paint_box(painter: &Painter, geo: &ScreenGeometry, p: &PaintStyle, b: &Canvas
         };
         painter.text(at, align, &b.title, FontId::proportional(size), b.look.text);
     }
+    if b.opens {
+        paint_go_in(
+            painter,
+            super::geometry::go_in_mark(r, b.header_h * zoom),
+            b.look.text,
+        );
+    }
     if b.look.locked {
         paint_lock(
             painter,
@@ -286,4 +295,21 @@ fn paint_overlay(painter: &Painter, geo: &ScreenGeometry, p: &PaintStyle, overla
             );
         }
     }
+}
+
+/// The go-in mark (NG-81): a small open square with an arrow pointing
+/// into it, "this box holds a level".
+fn paint_go_in(painter: &Painter, mark: Rect, colour: Color32) {
+    let stroke = Stroke::new(GO_IN_STROKE, colour);
+    painter.rect_stroke(mark, 1., stroke, StrokeKind::Inside);
+    let inner = mark.shrink(mark.width() * 0.25);
+    painter.line_segment([inner.left_top(), inner.right_bottom()], stroke);
+    painter.line_segment(
+        [inner.right_bottom(), pos2(inner.center().x, inner.bottom())],
+        stroke,
+    );
+    painter.line_segment(
+        [inner.right_bottom(), pos2(inner.right(), inner.center().y)],
+        stroke,
+    );
 }
