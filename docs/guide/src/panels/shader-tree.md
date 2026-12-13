@@ -57,6 +57,17 @@ Color Output**, a **Base Shader** and a **Base Material**, plus the
   links X, Y and Z, as on an item's transform: off, same value, scale
   together or add together.
 
+## Add Image Maps from files
+
+1. Drag one or more image files from your file browser over the **Shader Tree**.
+2. Follow the insertion line to place them between layers. Hover over the
+   middle of a **Material Group** to put them inside it, or over a **Material**
+   to put them directly above that material.
+3. Drop the files. Each supported image becomes an **Image Map** with
+   **Effect** set to **Diffuse Color**. The status line lists skipped files.
+
+One **Undo** removes all the Image Maps added by the drop.
+
 ## In the 3D view
 
 Set a view's shading to **Texture** or **Advanced** to see the layers on
