@@ -101,11 +101,17 @@ fn stroke_arg(v: &Value) -> Result<Stroke> {
             [n(0)?, n(1)?, n(2)?]
         }
     };
-    let size = v.get("size").and_then(Value::as_f64).unwrap_or(4.0);
+    let text = v.get("text").and_then(Value::as_str).map(str::to_owned);
+    // Text is measured to the em; a line's 4 px would be unreadable.
+    let size = v
+        .get("size")
+        .and_then(Value::as_f64)
+        .unwrap_or(if text.is_some() { 32.0 } else { 4.0 });
     Ok(Stroke {
         color,
         size,
         points,
+        text,
     })
 }
 
@@ -221,7 +227,7 @@ pub fn definitions() -> Vec<Value> {
     vec![
         json!({
             "name": "markup_edit",
-            "description": "Change a camera's Markup (drawings on its view, one per frame), one undo step. action: assign (resolution [w, h] px and path where Save writes, a #### run is the frame number), stroke (stroke {points [[x, y], ...] in the camera frame, 0..1 from the top left; color [r, g, b] 0..1, default red; size px, default 4} on frame), erase (index of a stroke on frame), clear (frame), frame_hold (on: a drawing shows on later frames until the next), hold (frames: how many frames a drawing shows without Frame Hold), remove. frame defaults to the current frame; camera to the camera with Markup.",
+            "description": "Change a camera's Markup (drawings on its view, one per frame), one undo step. action: assign (resolution [w, h] px and path where Save writes, a #### run is the frame number), stroke (stroke {points [[x, y], ...] in the camera frame, 0..1 from the top left; color [r, g, b] 0..1, default red; size px, default 4; text: a text written from its one point, the top left of its first line, size px to the em, default 32, lines split at \\n} on frame), erase (index of a stroke on frame), clear (frame), frame_hold (on: a drawing shows on later frames until the next), hold (frames: how many frames a drawing shows without Frame Hold), remove. frame defaults to the current frame; camera to the camera with Markup.",
             "inputSchema": {"type": "object", "properties": {
                 "camera": {"type": "integer"},
                 "action": {"enum": ["assign", "stroke", "erase", "clear", "frame_hold", "hold", "remove"]},

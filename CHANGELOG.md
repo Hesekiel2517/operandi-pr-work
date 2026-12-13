@@ -28,7 +28,7 @@ Notable changes, newest first. The day-to-day build log is
 - Camera Markup: draw notes over the view through a camera, one drawing
   per frame, with Frame Hold and Hold, saved as transparent PNGs. In the
   app: Camera View > Images > Assign Markup, then Draw Markup, Eraser,
-  brush sizes and colours, Previous/Next Image, Erase Image and Save.
+  brush sizes and colours, Text, Previous/Next Image, Erase Image and Save.
   Agents use MCP `markup_edit`, `markup_get` and `markup_save`.
 - Agents can start over in the running app: `scene_new` with
   `discard: true` throws away unsaved changes instead of being refused,
