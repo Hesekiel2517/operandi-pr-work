@@ -221,6 +221,8 @@ fn lxo_reader_reads_scheme_channels_and_normalizes_alternate_module_names() {
             module("Hero_MODULE_LEFT_Arm", "std.arm.v2", 2),
             module("Hero_MODULE_CNTR_Spine", "std.spine", 3),
             module("Hero_MODULE_LEFT_Leg", "std.bipedLeg.v2", 4),
+            module("Hero_MODULE_CNTR_Root", "std.joint", 5),
+            module("Hero_MODULE_LEFT_Shoulder", "std.aimAtJoint", 7),
             guide,
         ]
         .concat(),

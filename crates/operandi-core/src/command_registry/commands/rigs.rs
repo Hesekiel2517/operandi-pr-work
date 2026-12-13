@@ -1217,5 +1217,6 @@ pub(super) const COMMANDS: &[Entry] = &[
             crate::rigging::acs3_colour_scheme::set_item,
         )
         .undo()
-        .operandi(),
+        .operandi()
+        .example("operandi.acs.itemColor color:guide1"),
 ];
