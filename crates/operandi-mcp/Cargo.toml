@@ -23,5 +23,3 @@ python = ["operandi-python/python"]
 cycles = ["operandi-cycles/cycles"]
 
 [dev-dependencies]
-# Reading saved Markup pictures back in tests (already in operandi-core).
-png = "0.18"
