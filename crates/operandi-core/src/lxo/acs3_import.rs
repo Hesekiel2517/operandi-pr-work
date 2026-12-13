@@ -141,6 +141,8 @@ fn map_legacy(rig: &AcsRig, bind: &BTreeSet<String>) -> Result<Mapped, String> {
     }
     Ok(Mapped {
         name: rig.name.clone(),
+        alternate_names: rig.alternate_names,
+        colour_scheme: rig.colour_scheme,
         preset: template.preset,
         modules,
         options,

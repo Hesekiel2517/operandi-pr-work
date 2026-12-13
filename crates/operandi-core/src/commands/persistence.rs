@@ -1452,7 +1452,7 @@ type VersionCheck = fn(&Scene) -> bool;
 
 /// The newest version `scene` needs among these features (96 and later).
 fn native_version_from_96(scene: &Scene) -> Option<u32> {
-    let checks: [(VersionCheck, u32); 31] = [
+    let checks: [(VersionCheck, u32); 32] = [
         (has_rig_clay, RIG_CLAY_VERSION),
         (has_rig_schemes, RIG_SCHEMES_VERSION),
         (has_rig_modules, RIG_MODULES_VERSION),
