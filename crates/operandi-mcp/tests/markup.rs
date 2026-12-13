@@ -208,3 +208,33 @@ fn bad_requests_say_what_is_wrong() {
         .unwrap();
     assert!(err(&mut b, json!({"camera": mesh, "action": "remove"})).contains("not a camera"));
 }
+
+#[test]
+fn a_text_is_written_and_read_back() {
+    let mut b = Bridge::new();
+    let cam = camera(&mut b);
+    let dir = temp("text");
+    edit(
+        &mut b,
+        json!({"camera": cam, "action": "assign", "resolution": [200, 100], "path": dir.join("t_####.png")}),
+    );
+    edit(
+        &mut b,
+        json!({"action": "stroke", "frame": 1, "stroke": {"points": [[0.1, 0.1]], "text": "Lamp higher"}}),
+    );
+    let png = dir.join("t.png");
+    let r = call(&mut b, "markup_get", json!({"frame": 1, "png": png}));
+    let s = &r["strokes"][0];
+    assert_eq!(s["text"], "Lamp higher", "{r}");
+    assert_eq!(s["size"], 32.0, "a text's default size is to the em");
+    let img = read_png(png.to_str().unwrap());
+    let lit = (0..100u32)
+        .flat_map(|y| (0..200u32).map(move |x| (x, y)))
+        .filter(|&(x, y)| pixel(&img, x, y)[3] > 128)
+        .count();
+    assert!(lit > 50, "the PNG holds the lettering: {lit}");
+    // A line has no text key.
+    edit(&mut b, line(1));
+    let r = call(&mut b, "markup_get", json!({"frame": 1}));
+    assert!(r["strokes"][1].get("text").is_none(), "{r}");
+}
