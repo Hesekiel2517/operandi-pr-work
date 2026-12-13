@@ -1,7 +1,7 @@
-<!-- help-ids: operandi.acs.rigAdd, operandi.acs.guideFit, operandi.acs.guideMove, operandi.acs.guideMirror, operandi.acs.guideReset, operandi.acs.options, operandi.acs.context, operandi.acs.ikfk, operandi.acs.animSpace, operandi.acs.spaceSet, operandi.acs.spaceAdd, operandi.acs.spaceRemove, operandi.acs.spaceDefault, operandi.acs.spaceAnimated, operandi.acs.panelSet, operandi.acs.controllerMove, operandi.acs.controllerScale, operandi.acs.controllerTurn, operandi.acs.build, operandi.acs.bind, operandi.acs.meshAssign, operandi.acs.meshUnassign, operandi.acs.unbind, operandi.acs.bindFromMap, operandi.acs.bindMap, operandi.acs.bindCopy, operandi.acs.bindTransfer, operandi.acs.mirrorWeights, operandi.acs.optimize, operandi.acs.selectDeforming, operandi.acs.rigidAttach, operandi.acs.detach, operandi.acs.proxyAutoSetup, operandi.acs.boxProxyAutoSetup, operandi.acs.resolutionAdd, operandi.acs.resolutionRemove, operandi.acs.resolutionRename, operandi.acs.resolutionSet, operandi.acs.resolutionAssign, operandi.acs.resolutionUnassign, operandi.acs.mergeRigid, operandi.acs.bindMapDialog, operandi.acs.query ; template: tool ; since: 0.1.0 -->
+<!-- help-ids: operandi.acs.rigAdd, operandi.acs.eyelids, operandi.acs.muscleDeform, operandi.acs.carSetPathFromMesh, operandi.acs.carSelectPathMesh, operandi.acs.carRearAxles, operandi.acs.carFrontAxle, operandi.acs.guideFit, operandi.acs.guideMove, operandi.acs.guideMirror, operandi.acs.guideFlip, operandi.acs.guideReset, operandi.acs.options, operandi.acs.context, operandi.acs.ikfk, operandi.acs.animSpace, operandi.acs.spaceSet, operandi.acs.spaceAdd, operandi.acs.spaceRemove, operandi.acs.spaceDefault, operandi.acs.spaceAnimated, operandi.acs.panelSet, operandi.acs.controllerMove, operandi.acs.controllerScale, operandi.acs.controllerTurn, operandi.acs.build, operandi.acs.bind, operandi.acs.meshAssign, operandi.acs.meshUnassign, operandi.acs.unbind, operandi.acs.bindFromMap, operandi.acs.bindMap, operandi.acs.bindCopy, operandi.acs.bindTransfer, operandi.acs.mirrorWeights, operandi.acs.optimize, operandi.acs.selectDeforming, operandi.acs.rigidAttach, operandi.acs.detach, operandi.acs.proxyAutoSetup, operandi.acs.boxProxyAutoSetup, operandi.acs.resolutionAdd, operandi.acs.resolutionRemove, operandi.acs.resolutionRename, operandi.acs.resolutionSet, operandi.acs.resolutionAssign, operandi.acs.resolutionUnassign, operandi.acs.mergeRigid, operandi.acs.bindMapDialog, operandi.acs.query ; template: tool ; since: 0.1.0 -->
 # Auto Rig
 
-**Auto Rig** builds a biped skeleton for your character: you fit a set of guides to the character, build the skeleton from them and bind the mesh to it.
+**Auto Rig** builds a skeleton for your character. Fit the guides, build the skeleton, then bind the mesh to it.
 
 Auto Rig is ported from Auto Character System 3 by Lukasz Pazera (MIT). Its Biped is ACS3's own: spine, neck, head, jaw, eyes, shoulders, arms with five fingers, and legs with heel, toe and bank pivots, with ACS3's proportions and names.
 
@@ -16,6 +16,25 @@ Auto Rig is ported from Auto Character System 3 by Lukasz Pazera (MIT). Its Bipe
 7. Select the mesh and click **Bind to Rig**. The mesh now follows the joints. The **Bind** flyout beside it has tools to unbind, rebind from weight maps, copy a bind to other meshes and mirror weights (see [Binding](#binding)).
 
 You can go back to step 5 at any time: move guides, then **Build Skeleton** again. The joints move onto the guides and a bound mesh keeps its weights.
+
+## Biped variants
+
+Open the **New Biped Rig** flyout on the Rig tab to add **Biped Game**, **Biped Unreal** or **Biped Advanced**. Game and Unreal use the same guides and start with a two-vertebra spine and one twist joint per limb segment. They retain head and shoulder targeting and omit the face controls. Advanced adds a Pectoralis Major and Shoulder Pad muscle joint on each side.
+
+Scripts can create the same presets with `operandi.acs.rigAdd preset:bipedGame`, `preset:bipedUnreal` or `preset:bipedAdv`.
+
+### Eyelids
+
+1. Select a rig with eyeballs and choose **Toggle Eyelids** from the **New Biped Rig** flyout.
+2. In Guide context, position the upper rim, lower rim and closed point guides for each eye. With Guide Symmetry on, the matching guides move together.
+3. Click **Build Skeleton**, then switch to Animate. Select either **Eyelids Panel** to set **Eye Open**, **Upper Eyelid** or **Lower Eyelid**. A value of 1 uses the fitted open pose, 0 closes toward the closed point, and values above 1 open farther.
+4. In the shared **Eyes Panel**, use **Eyes Open** to blink both eyes and **Eyelids Follow** to blend the lids from head orientation to eyeball orientation.
+
+### Advanced muscle joints
+
+In Animate context, each muscle has a **Head** control carried by the chest and a **Tail** control carried by its arm. Move either control to adjust the span. Turn **Extra** about local Z to roll the joint or scale its local X and Y to change its thickness. The muscle panel sets **Minimum Stretch**, **Maximum Stretch**, and how much volume to retain across X and Y.
+
+Select a muscle joint or control and choose **Toggle Muscle Deformation** to switch its participation in the skin. The muscle keeps tracking the endpoints, and its tip joint appears when deformation is enabled. Unbind any mesh using the muscle before switching deformation off.
 
 ## Retarget Biped
 
@@ -32,6 +51,25 @@ To make one, click **New Retarget Biped Rig** under **New Biped Rig** on the Rig
 The Retargeting panel's **Blending** sets how much of the skeleton's motion the rig takes overall, and one weight per part (**Body Translation**, **Torso**, **Head and Neck**, and **Shoulder**, **Arm**, **Hand**, **Thumb**, **Fingers**, **Leg** and **Foot** on each side) sets it per part; all start at 100%. A limb in IK follows its IK goal, not the skeleton, so switch the arms and legs to FK for captured motion.
 
 Scripts use `operandi.acs.retargetSkeletonAttach` and `operandi.acs.retargetSkeletonDetach`.
+
+## Set up a Quadruped or Rex
+
+1. Enter `operandi.acs.rigAdd preset:quadruped` for a four-legged character, or
+   `operandi.acs.rigAdd preset:rex` for a two-legged dinosaur.
+2. Fit the guides to the character. Both presets face +Z. The Quadruped has a
+   horizontal spine and front and back legs. Rex has a tilted spine, three
+   digits per hand and two connected tail sections.
+3. Click **Build Skeleton**.
+4. In **Animate**, move a leg's **Heel** controller to place the foot. Turn
+   **RevFootTipPivot** to roll the foot over the toe tip or
+   **RevFootToeBaseIK** to lift the hock over the ball. Turn **IKOrientation**
+   around its local Z axis to change the bend direction.
+5. In the leg's panel, adjust **IK Foot Auto Aim** to control how much the
+   foot turns back toward the hip as you move the Heel.
+
+To reverse a tail guide around its first segment, use
+`operandi.acs.guideFlip module:tail.C`. For Rex, use `tail1.C` or `tail2.C`.
+In **Animate**, turn **Bend** to curl the segments together.
 
 ## Contexts
 
@@ -207,6 +245,19 @@ Presets save part of a rig to a `.rigpreset` file and load it onto any Biped:
 
 A pose saved from one side's controllers (a left hand, say) lands mirrored when you load it with the other side's controller selected.
 
+## Opening ACS3 scenes
+
+An LXO scene with an ACS3 rig in it opens with that rig rebuilt as an Auto Rig, module by module, instead of as ACS3's own items:
+
+- Each guide goes where the scene has it, and the skeleton and controllers are built on them. The rig opens in the **Animate** context.
+- The counts come from the scene: vertebrae, neck joints and twist joints.
+- Modules the scene's rig doesn't have (a Biped with no jaw or eyes, say) are left out of the Auto Rig too.
+- Guide Symmetry is on only when the two sides of the scene's rig mirror each other.
+- A Retarget Biped is built as the Biped: its spine, shoulders and hips controllers are Auto Rig's, and ACS3's retargeting module is left out (Auto Rig's own **Retargeting** does that job).
+- Modules Auto Rig doesn't have yet are left out, and a rig that isn't a Biped (a quadruped or a car) opens as plain items.
+
+The import report lists what was left out and why.
+
 ## Properties
 
 | Name | What it does | Default |
@@ -223,6 +274,15 @@ A pose saved from one side's controllers (a left hand, say) lands mirrored when 
 - **Mirror Left to Right** copies one side's guides onto the other, handy after you've fitted one side with symmetry off.
 - **Reset Guides** puts every guide back at the biped's proportions, and brings back any you deleted.
 - Rigs made before Auto Rig used ACS3's Biped keep their own 15-guide biped (the **Simple Biped**): their guides, counts and skeleton work as before. Scripts can still make one with `operandi.acs.rigAdd preset:simpleBiped`.
+
+## Car rig
+
+1. In **Setup → Rig → Auto Rig**, open **Car** and click **New Car Rig**. Move **Body_BodyLevel (Guide)** to fit the body and move the right-side wheel guides to fit the axles. Each left wheel mirrors its right wheel guide. The guide height above the rig origin sets the wheel radius.
+2. Adjust **Body Width**, **Body Height**, **Body Front Point** and **Body Rear Point** in **Properties** with **Body_Dimensions (Guide)** selected in the Items list. Use the **Car** flyout to add or remove axles. A new rear axle starts behind the last fitted rear axle.
+3. Click **Build Skeleton**. The rig has a straight starter path. To use another route, select a mesh containing a curve and click **Set Path From Mesh**. The Car copies the geometry in place and uses its first curve. Use **Select Path Mesh** to select and edit that copy.
+4. In **Form Context**, parent the car body mesh to the Body Main joint and each wheel mesh to its own wheel joint. Keep their world positions when parenting.
+5. Switch to **Animate Context**, select **Body_Panel (Ctrl)** and key **Offset** from 0% at the start to 100% at the end. The wheels roll with distance along the curve. **Front Wheels Path Offset** shifts the steering sample forward or back along the route. Enable **Auto Banking** to lean into bends as the Car moves.
+6. Move or turn **Body_Main (Ctrl)** to pose the body, or rotate **Body_MultiPivot (Ctrl)** around X or Z to pitch or rock it while the wheels stay in place.
 
 ## Related
 

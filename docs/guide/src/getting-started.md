@@ -140,6 +140,11 @@ and shows the report file to attach. Closing other programs, or opening
 a smaller scene, may help; on Windows a bigger page file lets the
 computer lend Operandi more.
 
+On Windows, a crash inside a graphics driver or the renderer is caught
+the same way: the next launch says "Operandi stopped unexpectedly", with
+which program file it happened in. Attach that report; updating the
+graphics driver often helps.
+
 ## Move around the 3D view
 
 You move around with the **Alt** key held down and a mouse drag in the

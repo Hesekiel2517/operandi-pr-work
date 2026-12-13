@@ -3593,6 +3593,14 @@ DeviceInfo pick_device(const OcSettings &s)
       return *best;
     }
     DeviceInfo multi = Device::get_multi_device(cards, int(s.threads), true);
+    /* Every card keeps its own full copy of the scene. When the driver says
+     * two cards can read each other's memory, Cycles would otherwise store
+     * each texture and buffer on only one of them and have the other read
+     * it across the PCIe slot: slower, and on two GeForce cards without a
+     * bridge it crashed bigger (tiled) renders (tester, 2x RTX 5080,
+     * Windows, 2026-12-13). Blender also keeps this off unless the user
+     * asks for it ("Distribute memory across devices"). */
+    multi.has_peer_memory = false;
     multi.description = cards_description(cards);
     return multi;
   }

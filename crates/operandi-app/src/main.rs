@@ -4062,6 +4062,8 @@ fn main() -> eframe::Result {
     bug_report::install_panic_hook(environment.paths().crashes());
     // Last run's out-of-memory note becomes a crash file for the prompt.
     files::out_of_memory::arm(&environment.paths().crashes());
+    // Windows: a crash in a library or driver leaves a note the same way.
+    files::native_crash::arm(&environment.paths().crashes());
     // Kits' min_operandi is checked against this app's version.
     operandi_core::kit_manifest::set_operandi_version(env!("CARGO_PKG_VERSION"));
     operandi_python::setup_meshops(environment.paths().data_root());

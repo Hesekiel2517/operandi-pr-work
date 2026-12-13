@@ -33,6 +33,12 @@ Auto Rig (a port of the ACS3 biped rig, MIT, credit Lukasz Pazera).
   inside their owner, then the owner's late joints), and item ids follow
   it; `tests/acs3_biped_snapshot.rs` fails if a change moves any item.
 
+- `acs3_templates.rs`: preset registration. Game and Unreal can omit the
+  face while still building head targeting. `acs3_muscle_joint.rs` builds
+  skin-driven spans and keeps their tip joints out of weight assignment.
+  `acs3_eyelids.rs` adds guides, joints and blink channels through the
+  saved module list.
+
 ## Testing
 
 `tests/rig_*.rs`, `ik_*.rs`, `skin*.rs`, `skeleton.rs`, `muscle.rs`,
