@@ -256,6 +256,7 @@ impl Bridge {
         .into_iter()
         .chain(Self::property_and_app_tool_definitions())
         .chain(Self::shading_and_history_tool_definitions())
+        .chain(crate::notes::definitions())
         .chain(crate::render_outputs::definitions())
         .chain(crate::pymeshop::definitions())
         .collect()
@@ -728,6 +729,9 @@ impl Bridge {
             "backdrop_set" => self.staged(|e| crate::properties::backdrop_set(e, args)),
             "environment_set" => self.environment_set(args),
             "meshop_set" => self.staged(|e| crate::properties::meshop_set(e, args)),
+            "notes_list" => crate::notes::notes_list(&self.editor, args),
+            "note_set" => self.staged(|e| crate::notes::note_set(e, args)),
+            "notes_clear" => self.staged(|e| crate::notes::notes_clear(e, args)),
             "render_outputs_get" => crate::render_outputs::outputs_get(&self.editor, args),
             "render_output_set" => self.render_output_set(args),
             "render_settings_get" => crate::properties::render_settings_get(&self.editor, args),
