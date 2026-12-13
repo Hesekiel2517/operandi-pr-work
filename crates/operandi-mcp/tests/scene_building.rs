@@ -275,3 +275,43 @@ operandi.run('layer.mergeMeshes')",
     .unwrap_err();
     assert!(e.contains("select two or more meshes"), "{e}");
 }
+
+#[cfg(feature = "python")]
+#[test]
+fn python_tags_are_item_metadata_set_read_and_queried() {
+    let mut b = Bridge::new();
+    let out = python(
+        &mut b,
+        "import operandi
+item = operandi.create_item('mesh', name='Paver')
+operandi.set_tag(item, 'CLAS', 'paving')
+operandi.set_tag(item, 'LODS', '2')
+print(sorted(operandi.tags(item).items()))
+print(operandi.tag(item, 'CLAS'))
+print([i['id'] == item for i in operandi.items(tag='CLAS', value='paving')])",
+    )
+    .unwrap();
+    assert_eq!(
+        out.trim(),
+        "[('CLAS', 'paving'), ('LODS', '2')]\npaving\n[True]",
+        "{out}"
+    );
+}
+
+#[cfg(feature = "python")]
+#[test]
+fn put_items_sets_visibility_outright() {
+    // item.visibility toggles; the documented way to set a state.
+    let mut b = Bridge::new();
+    let out = python(
+        &mut b,
+        "import operandi
+item = operandi.create_item('mesh', name='Marker')
+for _ in range(2):
+    operandi.put_items([{'item': item, 'visible': False}])
+print(item)",
+    )
+    .unwrap();
+    let id: u64 = out.trim().parse().unwrap();
+    assert!(!b.editor.scene.item(id).unwrap().visible);
+}

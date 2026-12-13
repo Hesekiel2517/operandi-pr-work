@@ -147,6 +147,7 @@ claude mcp add operandi-live -- /path/to/target/debug/operandi-mcp --attach
 | `app_command` | app only: one of the app's own command lines, as typed on its command line (`{"line": "operandi.paint.airbrush"}`): paint tools, `operandi.paint.set`, `operandi.paint.addTexture …`, `operandi.image.*` and every other app command `command_run` can't reach; recorded in the History tab as a bridge line; answers the state echo, `line` and `status` | the app's command line (`execute_reporting`, source bridge) |
 | `pointer_stroke` | app only: press, drag and release in a viewport, one point per frame (below); answered after the release | scripted pointer events in `raw_input_hook` (`commands/mcp_pointer.rs`) |
 | `viewport_capture` | app only: PNG of the active view (current, a named view, or through a camera), saved and returned as an image | eframe screenshot, cropped to the view |
+| `render_outputs_get` / `render_output_set` | Render Output layers (Add Layer > Special > Render Output): list each output's layer id, name, effect, enable and settings; add one by `effect` (`depth`, `shading_normal`, `geometric_normal`, `segment_id`, `cryptomatte`, `ambient_occlusion` ...; it goes to the top of the tree) or change one by `output` id; `settings` changes only the keys it names (`filename`, `format`, `max_depth`, `remap`, `normalize`, `cryptomatte_type`, `cryptomatte_levels`, `lpe` ...); normals are world space; one undo step | `ShaderTreeEdit::Add`, `Replace`, `SetOutput` |
 | `render_settings_get` / `render_settings_set` | render settings: samples, denoise, adaptive threshold (scene, saved, native version 27), render camera resolution, and the Final Color output's exposure, white level, ISO and gamma; one undo step | `SetRenderSettings`, `EditCamera`, `ShaderTreeEdit::SetOutput` |
 | `render` / `render_status` | app only: Cycles render to a file at a chosen size and sample count; the answer returns the picture as an image (`include_image`, default true; `max_size`, default 1024 px longest side), as `viewport_capture` does; `render_status` gives progress and the last result, and its picture with `include_image: true` | Render > Render Viewport |
 | `undo` / `redo` | `count` steps; refuses more than the stack holds | `Undo` / `Redo` |
@@ -720,7 +721,7 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `name` (string, required): New name, 1–1024 bytes.
   - `layer` (integer): A shader-tree layer id to rename instead (Operandi's own argument).
   - `item` (string): A mesh operation op:<item>:<op> or selection operation selop:<id>.
-- **`item.visibility`** — Toggle an item's visibility.
+- **`item.visibility`** — Toggle an item's visibility: it flips the current state, so the result depends on it. Read the state first (item_get visible), or set it outright with Python's operandi.put_items([{"item": id, "visible": False}]).
   - `item` (integer): Item id; default the active item.
 - **`item.parent`** — Parent an item to another (or to the scene root).
   - `item` (integer): Item id; default the active item.
@@ -978,7 +979,7 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.rig.relationshipKeyRemove`** — Delete the relationship key at driver (default the driver's current value), one undo step.
   - `piece` (integer, required): The relationship link id.
   - `driver` (number): Driver value of the key.
-- **`operandi.rig.userChannelAdd`** — Add a user channel to item (default the active item), one undo step. type float, distance, angle, percentage, time, integer, boolean, choice, string or divider; mode scalar, xy, xyz, rgb, rgba, uv or uvw (name.X... channels); default, min, max; choices for a choice.
+- **`operandi.rig.userChannelAdd`** — Add a user channel to item (default the active item), one undo step. type float, distance, angle, percentage, time, integer, boolean, choice, string or divider; mode scalar, xy, xyz, rgb, rgba, uv or uvw (name.X... channels); default (the starting value; there is no value: argument), min, max; choices for a choice.
   - `item` (integer): Item id (default the active item).
   - `name` (string, required): Channel name (no spaces).
   - `display` (string): Display name.

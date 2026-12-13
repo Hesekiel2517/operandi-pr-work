@@ -287,6 +287,15 @@ def tag(item, kind):
     return "" if answer is None else str(answer)
 
 
+def tags(item):
+    """Every tag of the item as {type: value}: its key/value metadata (set
+    with set_tag, found with items(tag=..., value=...))."""
+    for entry in items():
+        if entry.get("id") == item:
+            return dict(entry.get("tags") or {})
+    raise ValueError("no item %r" % (item,))
+
+
 def set_tag(item, kind, value):
     """Sets the item's tag of type kind; "" removes it (one undo step)."""
     value = str(value)

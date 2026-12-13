@@ -253,6 +253,7 @@ impl Bridge {
         .into_iter()
         .chain(Self::property_and_app_tool_definitions())
         .chain(Self::shading_and_history_tool_definitions())
+        .chain(crate::render_outputs::definitions())
         .chain(crate::pymeshop::definitions())
         .collect()
     }
@@ -610,6 +611,18 @@ impl Bridge {
         Ok(out)
     }
 
+    /// `render_output_set`: adds or changes a Render Output and answers
+    /// it as render_outputs_get reports it.
+    fn render_output_set(&mut self, args: &Map<String, Value>) -> Result<Value> {
+        let mut id = 0;
+        let mut out = self.staged(|e| {
+            id = crate::render_outputs::output_set(e, args)?;
+            Ok(())
+        })?;
+        out["output"] = crate::render_outputs::answer(&self.editor, id)?;
+        Ok(out)
+    }
+
     /// `shader_layer_add`: adds a shader tree layer and returns its id.
     fn shader_layer_add(&mut self, args: &Map<String, Value>) -> Result<Value> {
         let mut id = 0;
@@ -703,6 +716,8 @@ impl Bridge {
             "backdrop_set" => self.staged(|e| crate::properties::backdrop_set(e, args)),
             "environment_set" => self.environment_set(args),
             "meshop_set" => self.staged(|e| crate::properties::meshop_set(e, args)),
+            "render_outputs_get" => crate::render_outputs::outputs_get(&self.editor, args),
+            "render_output_set" => self.render_output_set(args),
             "render_settings_get" => crate::properties::render_settings_get(&self.editor, args),
             "render_settings_set" => {
                 self.staged(|e| crate::properties::render_settings_set(e, args))
