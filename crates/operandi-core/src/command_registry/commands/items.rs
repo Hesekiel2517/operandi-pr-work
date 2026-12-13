@@ -277,7 +277,7 @@ pub(super) const COMMANDS: &[Entry] = &[
         .operandi()
         .undo()
         .headless(
-            "Toggle an item's visibility.",
+            "Toggle an item's visibility: it flips the current state, so the result depends on it. Read the state first (item_get visible), or set it outright with Python's operandi.put_items([{\"item\": id, \"visible\": False}]).",
             &[JSON_ITEM],
         ),
     script("item.parent", Items, "Parents an item to another, or to the scene root.")

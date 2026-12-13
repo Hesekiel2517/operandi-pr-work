@@ -283,7 +283,7 @@ pub(super) const COMMANDS: &[Entry] = &[
         .example("operandi.rig.relationshipKeyRemove piece:7 driver:10"),
     script("operandi.rig.userChannelAdd", Items, "Add User Channel (RG-53).")
         .on_editor(
-            "Add a user channel to item (default the active item), one undo step. type float, distance, angle, percentage, time, integer, boolean, choice, string or divider; mode scalar, xy, xyz, rgb, rgba, uv or uvw (name.X... channels); default, min, max; choices for a choice.",
+            "Add a user channel to item (default the active item), one undo step. type float, distance, angle, percentage, time, integer, boolean, choice, string or divider; mode scalar, xy, xyz, rgb, rgba, uv or uvw (name.X... channels); default (the starting value; there is no value: argument), min, max; choices for a choice.",
             &[
             jopt("item", "integer", "Item id (default the active item)."),
             jreq("name", "string", "Channel name (no spaces)."),
@@ -299,7 +299,7 @@ pub(super) const COMMANDS: &[Entry] = &[
         )
         .undo()
         .operandi()
-        .example("operandi.rig.userChannelAdd item:3 name:crank type:angle"),
+        .example("operandi.rig.userChannelAdd item:3 name:lod type:integer default:2 min:0 max:4"),
     script("operandi.rig.userChannelEdit", Items, "Edit User Channel (RG-53): rename, display name, range or default.")
         .on_editor(
             "Edit a user channel, one undo step; renaming keeps its keys and links.",

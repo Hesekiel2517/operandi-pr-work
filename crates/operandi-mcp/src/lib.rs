@@ -13,6 +13,7 @@ pub mod primitives;
 pub mod properties;
 pub mod protocol;
 pub mod pymeshop;
+pub mod render_outputs;
 #[cfg(unix)]
 pub mod server;
 pub mod shading;

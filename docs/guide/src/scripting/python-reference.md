@@ -88,6 +88,10 @@ Every item as a dict: id, name, kind, parent, visible, selected, tags. With tag,
 
 The item's tag of type kind ("" when it has none).
 
+### `operandi.tags(item)`
+
+Every tag of the item as {type: value}: its key/value metadata (set with set_tag, found with items(tag=..., value=...)).
+
 ### `operandi.set_tag(item, kind, value)`
 
 Sets the item's tag of type kind; "" removes it (one undo step).
