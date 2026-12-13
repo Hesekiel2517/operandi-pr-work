@@ -9,6 +9,7 @@ pub mod bridge;
 pub mod commands;
 pub mod environment;
 pub mod import;
+pub mod notes;
 pub mod primitives;
 pub mod properties;
 pub mod protocol;

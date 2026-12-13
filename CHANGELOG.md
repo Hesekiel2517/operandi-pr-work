@@ -5,6 +5,10 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
+- Review notes for agents: MCP `notes_list`, `note_set` and `notes_clear`
+  read and write item Notes with an open/done status, pin a note to a
+  spot on an item (a Locator under it), and clear done notes after
+  review.
 - Agents can start over in the running app: `scene_new` with
   `discard: true` throws away unsaved changes instead of being refused,
   and says so (`discarded_unsaved_changes`, status bar). Without it the
