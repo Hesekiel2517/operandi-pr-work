@@ -102,6 +102,10 @@ whole items.
 the view, where it sits in the scene, children of a group included. A
 camera, light or locator is framed by its position.
 
+With the pointer over the **Items list** instead, **Shift+A** finds the
+selected item in the list: it opens the rows above it and scrolls to it,
+and the 3D view stays where it is.
+
 ## Related
 
 - [Interface](../interface/window.md): part 10 is the Items list

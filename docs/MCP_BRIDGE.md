@@ -103,7 +103,9 @@ claude mcp add operandi-live -- /path/to/target/debug/operandi-mcp --attach
   the person). `app_command` and `pointer_stroke` act as the person does,
   so an active tool doesn't refuse them; a dialog or a drag still does.
   `scene_new` / `scene_load` are refused while the
-  document has unsaved changes, and go through the app's own New/Open paths
+  document has unsaved changes (`scene_new` with `discard: true` throws
+  them away instead, and says so in `discarded_unsaved_changes` and the
+  status bar; never without it), and go through the app's own New/Open paths
   so app-wide settings, the saved copy and the title stay right.
   `scene_load` opens `.opscene` only. Reads (`scene_info`, `mesh_get`) and
   `scene_save` always run. `scene_save` is Save As (the document takes
@@ -123,9 +125,9 @@ claude mcp add operandi-live -- /path/to/target/debug/operandi-mcp --attach
 
 | MCP tool | What it does | Core mapping |
 |---|---|---|
-| `scene_info` | items (id, name, parent, visible, transform, counts), selection, live tool, symmetry, undo/redo labels, `document` {path, name, modified} | reads `Editor` (app: its document) |
+| `scene_info` | items (id, name, parent, visible, transform, counts), selection, live tool, symmetry, undo/redo labels, `document` {path, name, modified}, and `references`: each Reference item's id, name, parent, `file`, `state` (ok or missing, with `error`), `changed_on_disk` (a worker saved a newer version: run `command_run reference.reload` with its `item`) and the file's `items` (name, kind, parent index, faces). `reference.add` / `reload` / `makeLocal` run through `command_run` without the app | reads `Editor` (app: its document) |
 | `mesh_get` | vertices, polygons (vertex loop, material, part), edges, the smoothing rule; item or world space. Faces no longer carry `smooth` (it never changed shading); shading comes from `smoothing`, set with `command_run smoothing.set` | reads `Scene` |
-| `scene_new` | fresh scene with one empty mesh, no history | `Editor::default` + `NewMesh` |
+| `scene_new` | fresh scene with one empty mesh, no history; `discard: true` to throw away unsaved changes in the running app (headless it always replaces the scene); answers `discarded_unsaved_changes` | `Editor::default` + `NewMesh` |
 | `scene_load` / `scene_save` | `.opscene` files (`scene_save {path, copy?}`) | `persistence::load`, `Editor::save_committed` (app: File > Save As) |
 | `scene_revert` | app only: reopen the document's file, dropping unsaved changes | app's open path |
 | `scene_import` | add an OBJ, STL, glTF/GLB, GEO, PLY, FBX, Alembic, 3MF or USD file's meshes to the open scene (`{"path": "/x/vase.obj"}`): same reader and File I/O preferences as File > Import, but the scene is kept (File > Import replaces it); the meshes come in as separate items with no hierarchy and their transforms baked into the points, except USD (.usd/.usda/.usdc/.usdz), whose Xform hierarchy arrives as parented items with local transforms (the import dialog's defaults; docs/BEHAVIOR-USD-IMPORT.md); the file's material groups join when the scene has none for their tags, the new items become the selection; one undo step "Import <file>"; answers `imported` [{id, name, parent}] and the reader's `notes`. Never opens a dialog: a missing, unreadable or unsupported file (`.lxo`, `.opscene`) is an error and nothing changes. Scripts reach the same step as `operandi.scene.import` (Python `operandi.import_file`) | `Editor::import_into` (`interchange/import_into.rs`) → `LoadPreset` (Assembly) |
@@ -1422,10 +1424,10 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.physics.query`** — Read the Dynamics Solvers (settings, frame range, cache: valid, stale and missing frames, problems), every physics body's settings (goal included), every Dynamics Constraint (with whether it has broken by the current frame), every Dynamics Force, every Particles item (with how many particles it shows) and every Particle Emitter as JSON. No arguments.
 - **`operandi.physics.events`** — Read every event of the simulated frames of every Dynamics Solver: impacts (two bodies that start touching at least minImpulse hard, with the place) and constraints that broke, by solver and frame, as JSON.
   - `minImpulse` (number): Leave out impacts softer than this, N·s; default 1.
-- **`operandi.acs.rigAdd`** — Add a Biped rig: a root Group Locator named name holding a Guides group with the Biped's guides (ACS3's Biped: spine, neck, head, jaw, eyes, shoulders, arms, fingers and legs with foot pivots, left and right), height tall, standing at position facing +Z. One undo step; the rig is selected.
-  - `preset` (string): biped (default: the ACS3 Biped), retargetBiped, retargetBipedGame, retargetBipedUnreal (ACS3's Retarget Biped and its face-less variants) or simpleBiped (the 15-guide biped of older scenes).
-  - `name` (string): The root's name (default Biped).
-  - `height` (number): Reference size: the character's height in metres (default 1.8).
+- **`operandi.acs.rigAdd`** — Add a character rig with the chosen preset’s guides, height tall, standing at position facing +Z. One undo step; the rig is selected.
+  - `preset` (string): biped (default: the ACS3 Biped), bipedGame, bipedUnreal, bipedAdv, retargetBiped, retargetBipedGame, retargetBipedUnreal (ACS3's Retarget Biped and its face-less variants), quadruped, rex, car (path-driven vehicle) or simpleBiped (the 15-guide biped of older scenes).
+  - `name` (string): The root’s name (defaults to the preset label).
+  - `height` (number): Reference size: the character's height in metres (default 1.8; use 5 for the Car preset's original scale).
   - `position` (string): Where its feet stand, x,y,z (default 0,0,0).
 - **`operandi.acs.bind`** — Bind the meshes (items, default the selected meshes) to the rig's skeleton from its root joint, one undo step; the rig goes to the Form context. Takes operandi.skin.bind's options (type heat by default, falloff, segments, limitWeights, weightsPerVertex, minimumWeight, dualQuaternion).
   - `rig` (integer): The rig's root (default the selected rig, else the newest).
@@ -1535,10 +1537,10 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `angle` (number, required): How far to turn, in radians.
 - **`operandi.acs.ikfk`** — Switch an arm or leg of the rig between IK and FK, one undo step. With match on (the default) the controllers being switched to first take the limb's current pose: FK controllers copy the IK pose, or the IK hand (or reverse foot) and pole move to the FK pose. In the Animate context only the active mode's controllers show.
   - `rig` (integer): The rig's root (default the selected rig, else the newest).
-  - `limb` (string): arm.L, arm.R, leg.L or leg.R (default the limb of the selected controller).
+  - `limb` (string): Limb module id, such as arm.L, leg.R, or frontLeg.L (defaults to the selected controller’s limb).
   - `to` (string): ik, fk or toggle (default toggle).
   - `match` (boolean): Match the pose before switching (default true).
-- **`operandi.acs.panelSet`** — Set a channel of one of the rig's panel controllers, one undo step, keyed per Auto Key like any user channel. Leg and Arm panels: IKFKBlend, AutoSteppedBlending, IKStretching, SoftIK, IsolateOrientation, Thigh/Shin/Arm/Forearm AutoTwist and ManualTwist, MinimumTwist and MaximumTwist. Spine: StretchAmount, IsolateOrientation. Head and Eyes: Targeting, SteppedBlending, PinToTarget, TargetStretchAmount, IsolateOrientation. Shoulders: Targeting, PinToTarget, AutoStretchAmount. Base: CycleMode. Neck and fingers: IsolateOrientation, IndControllersVisible.
+- **`operandi.acs.panelSet`** — Set a channel of one of the rig's panel controllers, one undo step, keyed per Auto Key like any user channel. Leg and Arm panels: IKFKBlend, AutoSteppedBlending, IKStretching, SoftIK, IsolateOrientation, Thigh/Shin/Arm/Forearm AutoTwist and ManualTwist, MinimumTwist and MaximumTwist. Spine: StretchAmount, IsolateOrientation. Head and Eyes: Targeting, SteppedBlending, PinToTarget, TargetStretchAmount, IsolateOrientation. Shoulders: Targeting, PinToTarget, AutoStretchAmount. Base: CycleMode. Neck and fingers: IsolateOrientation, IndControllersVisible. Car Body: Offset, FrontWheelsPathOffset, EnableAutoBanking, AutoBankingStrength, MaximumAutoBankingAngle.
   - `rig` (integer): The rig's root (default the selected rig, else the newest).
   - `panel` (string, required): The panel: its part (leg.L, arm.R, spine, neck, head, eyes, shoulder.L, base, thumb.L ...), its role (leg.L.panel) or its id.
   - `channel` (string, required): The channel's name (IKStretching).
@@ -1777,6 +1779,27 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `controller` (boolean): Whether it has FK controllers.
   - `plug` (string): The module it plugs into, or none.
   - `socket` (string): The socket it plugs into.
+- **`operandi.acs.guideFlip`** — Flip the first guide of a Quadruped or Rex FK chain. Build Skeleton applies its new direction.
+  - `rig` (integer): Rig root item id (default: selected or newest rig).
+  - `module` (string): FK chain module id, for example tail.C or tail2.C.
+- **`operandi.acs.eyelids`** — Add or remove both eyelid modules, one undo step. On a built rig this updates the skeleton and the eye panels.
+  - `rig` (integer): Rig root id (defaults to the selected rig).
+  - `enabled` (boolean): True adds eyelids, false removes them. Omit to toggle.
+- **`operandi.acs.muscleDeform`** — Add or remove the muscle's deformation tip and skin eligibility, one undo step. Select the muscle, or specify its module id.
+  - `rig` (integer): Rig root id (defaults to the selected rig).
+  - `module` (string): Muscle module id, such as pectoralisMajor.L.
+  - `enabled` (boolean): True enables deformation, false disables it. Omit to toggle.
+- **`operandi.acs.carSetPathFromMesh`** — Copy a mesh containing a curve into the built Car's internal path mesh, preserving the source and its world geometry. The first curve supplies the route. One undo step.
+  - `rig` (integer): The Car rig's root (default the selected Car, else the newest Car).
+  - `mesh` (integer): The source mesh (default the first selected mesh).
+- **`operandi.acs.carSelectPathMesh`** — Add the built Car's internal path mesh to the item selection.
+  - `rig` (integer): The Car rig's root (default the selected Car, else the newest Car).
+- **`operandi.acs.carRearAxles`** — Set the Car's rear axle count. A built skeleton updates in the same undo step. Removing joints in use by a skin is refused.
+  - `rig` (integer): The Car rig's root (default the selected Car, else the newest Car).
+  - `count` (integer or string, required): Rear axle count (zero or more), more or fewer.
+- **`operandi.acs.carFrontAxle`** — Add or remove the Car's front axle. A built skeleton updates in the same undo step. Removing joints in use by a skin is refused.
+  - `rig` (integer): The Car rig's root (default the selected Car, else the newest Car).
+  - `enabled` (boolean or string, required): True, false, or toggle.
 - **`operandi.key.offset`** — Move the selected keys by frames in time and by value, one undo step (GE-40/45).
   - `frames` (number): Frames to move by (default 0).
   - `value` (number): Value to add (default 0).
@@ -2173,6 +2196,14 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `animation` (string): USD: on (default; time samples once a frame over the scene range), off, or current (the current frame only).
 - **`operandi.scene.import`** — Add the meshes of an interchange file (OBJ, STL, glTF/GLB, GEO, PLY, FBX, Alembic, 3MF, USD ...) to the open scene as one undo step "Import <file>", with the same reader as File > Import. The added items keep the file's hierarchy and become the item selection. A missing, unreadable or unsupported file is an error and nothing changes; .opscene files open with scene.open and .lxo needs File > Open.
   - `filename` (string, required): The file to import.
+- **`reference.add`** — Add a Reference item linking a file (USD, an Operandi scene, or any file Import reads): its items show and render under it, read-only, and the scene saves only the path. It goes at the top of the scene, or under parent; the new item becomes the selection. One undo step.
+  - `filename` (string, required): The file to link.
+  - `parent` (integer): The item to put it under; omit for the top of the scene.
+- **`reference.makeLocal`** — Make Local: a Reference item's linked items become ordinary items under it (item, else the selected Reference item); it stays as a Group Locator. One undo step.
+  - `item` (integer): The Reference item; omit for the selected one.
+- **`reference.reload`** — Read linked files again to show changes made on disk: one Reference item's (item), one file (filename), else the selected Reference items', else every one's. Not an undo step; scene_info's references say which files changed on disk.
+  - `item` (integer): A Reference item whose file to read again.
+  - `filename` (string): A linked file to read again.
 - **`layer.mergeMeshes`** — Merge the selected meshes (two or more; select.item mode:add picks more) into one, as Merge Meshes does; one undo step. No arguments.
 - **`hide.sel`** — Hide the selected elements of the active mesh (everything when nothing is selected), one undo step; hidden polygons drop out of the UV tools. No arguments.
 - **`hide.unsel`** — Hide the elements of the active mesh that aren't selected, one undo step. No arguments.

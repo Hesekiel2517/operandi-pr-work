@@ -169,7 +169,7 @@ pub fn panel(rig: &CharacterRig, module: &str, side: Side) -> Option<u64> {
 }
 
 /// Makes or moves panel `role`.
-fn place(
+pub(crate) fn place(
     scene: &mut Scene,
     rig: &CharacterRig,
     role: &str,
@@ -380,7 +380,11 @@ pub fn build(scene: &mut Scene, root: u64) -> Result<()> {
     }
 
     let c = scene.character_rig_mut(root).expect("checked");
-    c.controllers.retain(|p| !is_role(&p.role));
+    c.controllers.retain(|p| {
+        !is_role(&p.role)
+            || crate::rigging::acs3_eyelids::owns_panel(&p.role)
+            || crate::rigging::acs3_muscle_joint::owns_panel(&rig, &p.role)
+    });
     c.controllers.extend(made);
     let rig = c.clone();
     isolate::build(scene, root, &rig, &tag)

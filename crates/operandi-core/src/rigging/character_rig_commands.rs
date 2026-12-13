@@ -194,10 +194,10 @@ pub fn run(e: &mut Editor, name: &str, a: &Args) -> Result<Option<Command>> {
 /// `biped` is the ACS3 Biped; `simpleBiped` our first
 /// milestone's own 15-guide biped.
 fn rig_add(e: &mut Editor, a: &Args) -> Result<Option<Command>> {
-    let preset = match text(a, "preset").unwrap_or("biped").trim() {
-        p if p.eq_ignore_ascii_case("simpleBiped") => "simpleBiped",
+    let (preset, default_name) = match text(a, "preset").unwrap_or("biped").trim() {
+        p if p.eq_ignore_ascii_case("simpleBiped") => ("simpleBiped", "Biped"),
         p => match crate::rigging::acs3_templates::named(p) {
-            Some(t) => t.preset,
+            Some(t) => (t.preset, t.label),
             None => {
                 let names = crate::rigging::acs3_templates::names().join(", ");
                 return Err(format!("preset is {names} or simpleBiped, not {p}"));
@@ -206,12 +206,12 @@ fn rig_add(e: &mut Editor, a: &Args) -> Result<Option<Command>> {
     };
     let height = num(a, "height")?.unwrap_or(1.8);
     let at = vec3(a, "position")?.unwrap_or(DVec3::ZERO);
-    let label = text(a, "name").unwrap_or("Biped").to_string();
+    let label = text(a, "name").unwrap_or(default_name).to_string();
     if label.trim().is_empty() {
         return Err("name can't be empty".into());
     }
     let mut made = 0;
-    e.anim_step("New Biped Rig", |e| {
+    e.anim_step(&format!("New {default_name} Rig"), |e| {
         made = cr::add_biped(&mut e.scene, preset, &label, at, height)?;
         e.scene.select_item(Some(made));
         Ok(true)
@@ -564,6 +564,7 @@ fn restore_missing_guides(scene: &mut Scene, root: u64) -> Result<()> {
     let order: Vec<String> = template.into_iter().map(|g| g.0).collect();
     guides.sort_by_key(|p| order.iter().position(|r| *r == p.role));
     scene.character_rig_mut(root).expect("checked").guides = guides;
+    crate::rigging::acs3_car::guide_channels(scene, root);
     Ok(())
 }
 

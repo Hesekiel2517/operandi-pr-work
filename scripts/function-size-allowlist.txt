@@ -10,7 +10,6 @@
 163 crates/operandi-app/src/commands/command.rs command_tool_attr
 196 crates/operandi-app/src/commands/command_handlers.rs menu_commands
 269 crates/operandi-app/src/commands/command_handlers.rs tables
-205 crates/operandi-app/src/commands/mcp.rs mcp_begin
 156 crates/operandi-app/src/controls/colour_field.rs show
 172 crates/operandi-app/src/create_tools/primitive_input.rs update_primitive
 151 crates/operandi-app/src/create_tools/solid_sketch_ui.rs form

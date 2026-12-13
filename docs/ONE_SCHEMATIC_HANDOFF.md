@@ -1,6 +1,7 @@
 # Handoff: one Schematic window for every node graph
 
-Status: steps 0a-0c done as PRs #722-#724 (2026-12-06); step 1 is next.
+Status: steps 0a-0c done as PRs #722-#724 (2026-12-06); steps 1-3 done; step 4
+(the rig Schematic on the canvas) in review; step 5 is next.
 Written 2026-12-06 against `main` 8840a04c. For: any build agent or
 contributor (new contributors: start with
 [ONE_SCHEMATIC_START_HERE.md](ONE_SCHEMATIC_START_HERE.md)). Owner: the maintainer.
@@ -40,7 +41,7 @@ three *levels* of graph through one shared canvas:
 
 | Level | What it shows | Today's editor |
 | --- | --- | --- |
-| Scene | The rig: workspace pages, items and rig pieces as nodes, channel wires, stubs | Schematic (`rigging/schematic_ui.rs`) |
+| Scene | The rig: workspace pages, items and rig pieces as nodes, channel wires, stubs | Schematic (`rigging/schematic_ui.rs`; its page on the canvas since step 4, `rigging/schematic_canvas.rs`) |
 | Material | One Material Group: layer boxes, locked mixing nodes, free nodes, Material Output | Node View board (`nodes/node_board_canvas.rs`, on the canvas since step 3) |
 | Graph | One node-graph layer (MaterialX / imported Node Material), read only | Node View graph (`nodes/node_material_ui.rs` `graph_canvas`) |
 

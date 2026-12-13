@@ -48,9 +48,15 @@ pub struct Template {
 /// Every ACS3 rig preset, in menu order. A new rig type adds one line.
 pub const TEMPLATES: &[&Template] = &[
     &crate::acs3_biped::TEMPLATE,
+    &crate::rigging::acs3_preset_biped_variants::GAME_TEMPLATE,
+    &crate::rigging::acs3_preset_biped_variants::UNREAL_TEMPLATE,
+    &crate::rigging::acs3_preset_biped_variants::TEMPLATE,
     &crate::rigging::acs3_preset_retarget_biped::TEMPLATE,
     &crate::rigging::acs3_preset_retarget_biped::GAME_TEMPLATE,
     &crate::rigging::acs3_preset_retarget_biped::UNREAL_TEMPLATE,
+    &crate::rigging::acs3_preset_quadruped::TEMPLATE,
+    &crate::rigging::acs3_preset_rex::TEMPLATE,
+    &crate::rigging::acs3_preset_car::TEMPLATE,
 ];
 
 /// The template a rig made from `preset` uses.
