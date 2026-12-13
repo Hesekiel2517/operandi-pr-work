@@ -350,6 +350,7 @@ impl Operandi {
     /// rows, then the Render trunk with the layers, then the fixed
     /// top-level sections (§2.1).
     pub(crate) fn shading_section(&mut self, ui: &mut Ui, area: Rect) {
+        crate::input_devices::key_dispatch::note_shader_tree_rect(ui.ctx(), area);
         self.shading_prune();
         self.shading_header(ui);
         let spec = shading_spec();

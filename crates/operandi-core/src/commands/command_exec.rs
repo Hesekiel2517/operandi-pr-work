@@ -426,6 +426,9 @@ pub fn built_in(e: &mut Editor, name: &str, a: &Map<String, Value>) -> Result<Op
     if let Some(cmd) = crate::node_view_commands::script_command(e, name, a)? {
         return Ok(Some(cmd));
     }
+    if let Some(ran) = crate::reference_item::script_command(e, name, a)? {
+        return Ok(ran);
+    }
     // The command names are matched in groups, each handing a name it
     // doesn't know to the next (`built_in_scene_items` first, ending in
     // `built_in_maps_and_scene`, which refuses an unknown name). Put a new

@@ -886,6 +886,9 @@ operandi_state! {
     items_tree: Box<tree_list::TreeState<items_tree::ItemKey>>,
     /// The Items popover's own list state (panel_popover.rs).
     items_tree_copy: Box<tree_list::TreeState<items_tree::ItemKey>>,
+    /// The panel Shift+A frames the selection in: the one under the
+    /// pointer at the last key press (#1285).
+    frame_panel: crate::input_devices::frame_panel::FramePanel,
     /// An Alt+click "show only this one" on an Items eye, and what it hid.
     item_solo: Option<(u64, Vec<u64>)>,
     /// The Groups list's view state.
@@ -2663,6 +2666,11 @@ impl Operandi {
         }
     }
     fn frame(&mut self, selection: bool) {
+        // #1285: Shift+A over the Items list or Shader Tree shows the
+        // selection there instead.
+        if selection && self.frame_in_panel() {
+            return;
+        }
         if self.schematic.frame_target {
             self.schematic.fit = Some(selection);
             return;
