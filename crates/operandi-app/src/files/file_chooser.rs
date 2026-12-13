@@ -288,7 +288,7 @@ impl Pending {
 fn readable(scene: bool) -> Vec<String> {
     let mut list: Vec<String> = vec!["lxo".into()];
     if scene {
-        list.push("opscene".into());
+        list.extend(["opscene".into(), "lxp".into()]);
     }
     // Built-in types, then those of kits that are on (KIT-1).
     list.extend(
