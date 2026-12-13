@@ -296,6 +296,21 @@ fn give_back_freed_memory() -> usize {
     0
 }
 
+/// Stops recording reads of packed meshes and prints them: how many
+/// opened a packed mesh, and the functions that read one, by count.
+fn print_readers(run: &Run, phase: &str, opens: u64) {
+    let mut sites: Vec<_> = operandi_core::mesh_slot::take_open_sites()
+        .into_iter()
+        .collect();
+    operandi_core::mesh_slot::record_open_sites(false);
+    sites.sort_by_key(|s| std::cmp::Reverse(s.1));
+    let reopened = operandi_core::mesh_slot::read_opens() - opens;
+    println!("REOPENS {} {phase} {reopened}", run.scene);
+    for (site, count) in sites.iter().take(IDLE_PACK_SITES_SHOWN) {
+        println!("PACKED_READ {} {phase} {count} {site}", run.scene);
+    }
+}
+
 /// How many of the open meshes from before packing are still alive (and
 /// their polygons), then again after each of the view's caches is
 /// emptied in turn: the cache whose emptying frees them holds them.
@@ -367,20 +382,12 @@ fn idle_pack(run: &mut Run, a: &mut Operandi) {
         }
         (frames, 0)
     });
-    let mut sites: Vec<_> = operandi_core::mesh_slot::take_open_sites()
-        .into_iter()
-        .collect();
-    operandi_core::mesh_slot::record_open_sites(false);
-    sites.sort_by_key(|s| std::cmp::Reverse(s.1));
-    let reopened = operandi_core::mesh_slot::read_opens() - opens;
     let (jobs, given_up) = a.idle_packer.counts();
     println!(
-        "REOPENS {} {reopened}; packed by jobs {jobs}, given up {given_up}",
+        "PACKER {} packed by jobs {jobs}, given up {given_up}",
         run.scene
     );
-    for (site, count) in sites.iter().take(IDLE_PACK_SITES_SHOWN) {
-        println!("PACKED_READ {} {count} {site}", run.scene);
-    }
+    print_readers(run, "idle_pack", opens);
     let packed = a
         .editor
         .scene
@@ -407,6 +414,8 @@ fn idle_pack(run: &mut Run, a: &mut Operandi) {
     let given_back = give_back_freed_memory();
     println!("GIVEN_BACK {} {} MB", run.scene, given_back / (1 << 20));
     run.readout(a, "idle_pack_given_back");
+    operandi_core::mesh_slot::record_open_sites(true);
+    let opens = operandi_core::mesh_slot::read_opens();
     run.measure(a, "orbit_packed", |run, a| {
         let frames = run.frames(a, ORBIT_FRAMES, |a, _| {
             a.camera.yaw += std::f64::consts::TAU / ORBIT_FRAMES as f64;
@@ -414,6 +423,7 @@ fn idle_pack(run: &mut Run, a: &mut Operandi) {
         });
         (frames, 0)
     });
+    print_readers(run, "orbit_packed", opens);
     let packed = a
         .editor
         .scene
