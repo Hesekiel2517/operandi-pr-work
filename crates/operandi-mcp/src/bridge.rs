@@ -259,6 +259,7 @@ impl Bridge {
             crate::layout_check::definition(),
             crate::layout_tags::definition(),
         ])
+        .chain(crate::notes::definitions())
         .chain(crate::render_outputs::definitions())
         .chain(crate::pymeshop::definitions())
         .collect()
@@ -734,6 +735,9 @@ impl Bridge {
             "meshop_set" => self.staged(|e| crate::properties::meshop_set(e, args)),
             "layout_check" => crate::layout_check::layout_check(&self.editor, args),
             "layout_get" => crate::layout_tags::layout_get(&self.editor, args),
+            "notes_list" => crate::notes::notes_list(&self.editor, args),
+            "note_set" => self.staged(|e| crate::notes::note_set(e, args)),
+            "notes_clear" => self.staged(|e| crate::notes::notes_clear(e, args)),
             "render_outputs_get" => crate::render_outputs::outputs_get(&self.editor, args),
             "render_output_set" => self.render_output_set(args),
             "render_settings_get" => crate::properties::render_settings_get(&self.editor, args),

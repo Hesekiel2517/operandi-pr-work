@@ -21,6 +21,10 @@ Notable changes, newest first. The day-to-day build log is
   proxies except allowed pairs) and answers how far off each is in
   millimetres, so an agent can fix a floating or sunk part without a
   shadowed render.
+- Review notes for agents: MCP `notes_list`, `note_set` and `notes_clear`
+  read and write item Notes with an open/done status, pin a note to a
+  spot on an item (a Locator under it), and clear done notes after
+  review.
 - Agents can start over in the running app: `scene_new` with
   `discard: true` throws away unsaved changes instead of being refused,
   and says so (`discarded_unsaved_changes`, status bar). Without it the
