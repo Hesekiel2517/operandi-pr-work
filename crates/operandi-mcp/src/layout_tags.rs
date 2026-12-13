@@ -162,9 +162,13 @@ pub fn from_scene(editor: &Editor) -> Result<Layout> {
     })
 }
 
+/// Metres to the micrometre, dropping float noise from bounds.
+fn round(x: f64) -> f64 {
+    (x * 1e6).round() / 1e6
+}
+
 fn v3(p: DVec3) -> Value {
-    let r = |x: f64| (x * 1e6).round() / 1e6;
-    json!([r(p.x), r(p.y), r(p.z)])
+    json!([round(p.x), round(p.y), round(p.z)])
 }
 
 fn contact_to_json(c: &Contact) -> Value {
@@ -192,7 +196,7 @@ pub fn to_json(layout: &Layout) -> Value {
                         json!({"name": name, "shape": "box", "min": v3(*min), "max": v3(*max)})
                     }
                     Shape::Cylinder { centre, radius, height } => json!({"name": name,
-                        "shape": "cylinder", "centre": v3(*centre), "radius": radius, "height": height}),
+                        "shape": "cylinder", "centre": v3(*centre), "radius": round(*radius), "height": round(*height)}),
                 })
                 .collect();
             let contacts: Vec<Value> = p.contacts.iter().map(contact_to_json).collect();

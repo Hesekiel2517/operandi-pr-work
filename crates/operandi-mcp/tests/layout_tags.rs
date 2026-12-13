@@ -90,10 +90,38 @@ fn layout_check_reads_the_tags_and_leaves_the_proxies_out() {
         json!({"part": "Table", "items": [built]}),
     );
     assert_eq!(r["pass"], true, "{r:#}");
-    // Without items: every shown mesh but the proxies, so the same.
+    assert!(r["hull"]["at"].is_null(), "inside: {r:#}");
+    // Without items the scene holds every part, so it needs a name.
+    let err = b
+        .call("layout_check", &json!({"part": "Table"}))
+        .unwrap_err();
+    assert!(err.contains("Give items, or name an item"), "{err}");
+    // A stray mesh in the scene doesn't count once the table is named.
+    cube(&mut b, [0.5, 0.5, 0.5], [3.0, 0.25, 3.0]);
+    run(&mut b, "item.name", json!({"name": "Floor"}));
+    call(&mut b, "select", json!({"mode": "item", "item": built}));
+    run(&mut b, "item.name", json!({"name": "table"}));
     let r = call(&mut b, "layout_check", json!({"part": "Table"}));
     assert_eq!(r["pass"], true, "{r:#}");
     assert!(close(&r["bounds"]["min"][0], -0.49), "{r:#}");
+}
+
+#[test]
+fn a_reference_named_by_its_file_is_the_part() {
+    let dir = std::env::temp_dir().join(format!("layout-tags-ref-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("Stool.opscene");
+    let mut worker = Bridge::new();
+    cube(&mut worker, [0.26, 0.45, 0.26], [0.0, 0.225, -0.5]);
+    call(&mut worker, "scene_save", json!({"path": file}));
+    let mut b = Bridge::new();
+    blocking(&mut b);
+    run(&mut b, "reference.add", json!({"filename": file}));
+    let r = call(&mut b, "layout_check", json!({"part": "Stool"}));
+    assert_eq!(r["pass"], true, "{r:#}");
+    assert_eq!(r["collisions"]["hits"][0]["part"], "Table");
+    assert_eq!(r["collisions"]["hits"][0]["allowed"], true);
+    std::fs::remove_dir_all(&dir).ok();
 }
 
 #[test]

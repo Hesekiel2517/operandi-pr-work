@@ -284,7 +284,17 @@ fn points(editor: &Editor, items: Option<&[u64]>) -> Result<Vec<DVec3>> {
     let wanted = |item: &operandi_core::Item| {
         let owner = operandi_core::reference_item::member_reference(item.id).unwrap_or(item.id);
         match items {
-            Some(ids) => ids.contains(&owner),
+            // The item, a Reference item's file, or anything under them.
+            Some(ids) => {
+                let mut at = Some(owner);
+                while let Some(id) = at {
+                    if ids.contains(&id) {
+                        return true;
+                    }
+                    at = scene.item(id).and_then(|i| i.parent);
+                }
+                false
+            }
             None => !crate::layout_tags::is_proxy(item),
         }
     };
@@ -326,6 +336,8 @@ fn hull(part: &Part, points: &[DVec3], tolerance: f64) -> Value {
             (0.0, None),
             |(w, at), (d, p)| if d > w { (d, Some(p)) } else { (w, at) },
         );
+    // Float noise on a point lying on a proxy's face is not outside.
+    let at = at.filter(|_| round_mm(worst) > 0.0);
     json!({
         "pass": worst <= tolerance,
         "worst_outside_mm": round_mm(worst),
@@ -434,6 +446,7 @@ pub fn layout_check(editor: &Editor, args: &Map<String, Value>) -> Result<Value>
         .get("part")
         .and_then(Value::as_str)
         .ok_or("part is required: the part's name in the layout")?;
+    let mut from_scene = false;
     let layout = match (
         args.get("layout"),
         args.get("layout_file").and_then(Value::as_str),
@@ -444,7 +457,10 @@ pub fn layout_check(editor: &Editor, args: &Map<String, Value>) -> Result<Value>
             let v: Value = serde_json::from_str(&text).map_err(|e| format!("{file}: {e}"))?;
             parse_layout(&v)?
         }
-        (None, None) => crate::layout_tags::from_scene(editor)?,
+        (None, None) => {
+            from_scene = true;
+            crate::layout_tags::from_scene(editor)?
+        }
         _ => return Err("Give layout (an object) or layout_file (a path), not both; neither reads the scene's layout.part tags".into()),
     };
     let items = match args.get("items") {
@@ -456,14 +472,52 @@ pub fn layout_check(editor: &Editor, args: &Map<String, Value>) -> Result<Value>
         ),
         Some(_) => return Err("items is a list of item ids".into()),
     };
+    let items = match items {
+        Some(items) => Some(items),
+        None => {
+            let named = items_named(editor, part);
+            if named.is_empty() && from_scene {
+                return Err(format!(
+                    "Which items are {part}? Give items, or name an item (or a Reference item's file) {part}: the scene holds the whole layout"
+                ));
+            }
+            Some(named).filter(|n| !n.is_empty())
+        }
+    };
     check(editor, &layout, part, items.as_deref())
+}
+
+/// Items standing for `part` by name: an item called `part`, or a
+/// Reference item whose file is `<part>.<ext>` (case ignored); tagged
+/// proxies never.
+fn items_named(editor: &Editor, part: &str) -> Vec<u64> {
+    let stem = |file: &str| {
+        std::path::Path::new(file)
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .map(str::to_owned)
+    };
+    editor
+        .scene
+        .items
+        .iter()
+        .filter(|i| !crate::layout_tags::is_proxy(i))
+        .filter(|i| {
+            i.name.eq_ignore_ascii_case(part)
+                || i.reference
+                    .as_ref()
+                    .and_then(|r| stem(&r.file))
+                    .is_some_and(|s| s.eq_ignore_ascii_case(part))
+        })
+        .map(|i| i.id)
+        .collect()
 }
 
 /// `layout_check`'s tool definition.
 pub fn definition() -> Value {
     json!({
         "name": "layout_check",
-        "description": "Check a part of a multi-agent build against its layout, in millimetres; changes nothing. The layout (inline, a JSON file, or neither: the session's blocking items tagged layout.part, see layout_get) gives each part its proxies (the hull it must stay inside: boxes {shape:\"box\", min, max} and upright cylinders {shape:\"cylinder\", centre (the middle), radius, height}, metres, world space, Y up), its contacts ({kind:\"floor\", y (default 0)}: lowest point there; {kind:\"wall\", z}: lowest Z there; {kind:\"top\", y}: highest point there; {kind:\"on\", y, point:[x, z], radius}: lowest point at y with the footprint centred within radius of point), allowed_overlaps ([[part, part], ...]) and tolerance_hull / tolerance_contact (metres, default 0.005). The part's geometry is every shown mesh but tagged proxies (or items), as the view shows it, references' files included. Answers pass, bounds, hull (worst point outside the part's proxies), each contact (off_mm) and collisions (other parts' proxies its vertices or polygon centres reach into, deepest first, allowed or not). Storm pictures have no shadows on the Mac, so a floating part can look right; this measures it.",
+        "description": "Check a part of a multi-agent build against its layout, in millimetres; changes nothing. The layout (inline, a JSON file, or neither: the session's blocking items tagged layout.part, see layout_get) gives each part its proxies (the hull it must stay inside: boxes {shape:\"box\", min, max} and upright cylinders {shape:\"cylinder\", centre (the middle), radius, height}, metres, world space, Y up), its contacts ({kind:\"floor\", y (default 0)}: lowest point there; {kind:\"wall\", z}: lowest Z there; {kind:\"top\", y}: highest point there; {kind:\"on\", y, point:[x, z], radius}: lowest point at y with the footprint centred within radius of point), allowed_overlaps ([[part, part], ...]) and tolerance_hull / tolerance_contact (metres, default 0.005). The part's geometry is items if given; else the items named like the part (an item called <part>, or a Reference item whose file is <part>.opscene) with their children; else, when a layout or layout_file is given (a worker's own scene), every shown mesh but tagged proxies. Reading the layout from the scene's tags needs items or a named item, since that scene holds every part. Geometry is taken as the view shows it, references' files included. Answers pass, bounds, hull (worst point outside the part's proxies), each contact (off_mm) and collisions (other parts' proxies its vertices or polygon centres reach into, deepest first, allowed or not; depth_mm is how far the deepest point is from that proxy's nearest face, so it is at most half a thin proxy's thickness). A part that is moved fails both its contact and its hull: both are reported. Storm pictures have no shadows on the Mac, so a floating part can look right; this measures it.",
         "inputSchema": {"type": "object", "properties": {
             "part": {"type": "string", "description": "The part's name in the layout."},
             "layout": {"type": "object", "description": "The layout: {parts: {name: {proxies, contacts}}, allowed_overlaps, tolerance_hull, tolerance_contact}."},
