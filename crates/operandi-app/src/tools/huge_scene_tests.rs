@@ -279,6 +279,55 @@ impl Run {
     }
 }
 
+/// The longest the idle packer is given to pack the scene.
+const IDLE_PACK_MOST_SECS: f64 = 600.;
+
+/// With `OPERANDI_IDLE_PACK=1` (huge-scene E3e): frames, a look apart,
+/// until the idle packer has packed every mesh it may (`idle_pack`, its
+/// seconds include the 2 s quiet wait), then the memory readout and a
+/// second full orbit (`orbit_packed`): a packed mesh the view opens again
+/// shows there as slow frames and memory climbing back.
+fn idle_pack(run: &mut Run, a: &mut Operandi) {
+    run.measure(a, "idle_pack", |run, a| {
+        let t = Instant::now();
+        let mut frames = Vec::new();
+        while !a.idle_packer.has_nothing_left() && t.elapsed().as_secs_f64() < IDLE_PACK_MOST_SECS {
+            std::thread::sleep(FILL_LOOK);
+            frames.push(run.frame(a, vec![]));
+        }
+        (frames, 0)
+    });
+    let packed = a
+        .editor
+        .scene
+        .items
+        .iter()
+        .filter(|i| i.mesh.is_packed())
+        .count();
+    println!(
+        "PACKED {} {packed} of {}",
+        run.scene,
+        a.editor.scene.items.len()
+    );
+    run.readout(a, "idle_pack");
+    run.measure(a, "orbit_packed", |run, a| {
+        let frames = run.frames(a, ORBIT_FRAMES, |a, _| {
+            a.camera.yaw += std::f64::consts::TAU / ORBIT_FRAMES as f64;
+            Vec::new()
+        });
+        (frames, 0)
+    });
+    let packed = a
+        .editor
+        .scene
+        .items
+        .iter()
+        .filter(|i| i.mesh.is_packed())
+        .count();
+    println!("PACKED {} after orbit {packed}", run.scene);
+    run.readout(a, "orbit_packed");
+}
+
 /// Each mesh item's world box corners (points' box through its placement),
 /// read once before a fill.
 fn item_bounds(a: &Operandi) -> std::collections::HashMap<u64, [DVec3; 8]> {
@@ -507,6 +556,9 @@ fn run_actions(run: &mut Run, a: &mut Operandi, path: &std::path::Path, scratch:
     run.measure(a, "undo", |run, a| (run.command(a, "Undo"), 0));
     run.measure(a, "redo", |run, a| (run.command(a, "Redo"), 0));
     run.readout(a, "redo");
+    if crate::items::idle_packer::enabled() {
+        idle_pack(run, a);
+    }
     run.measure(a, "journal_write", |_, a| {
         (Vec::new(), journal_bytes(&a.editor.scene, scratch))
     });

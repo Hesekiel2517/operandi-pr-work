@@ -43,6 +43,8 @@ pub(crate) struct IdlePacker {
     /// Contents never to pack again: they kept being opened, or can't be
     /// packed.
     skip: HashSet<u64>,
+    /// The last look found nothing left to pack.
+    done: bool,
 }
 
 /// Whether the idle packer runs (`OPERANDI_IDLE_PACK=1`).
@@ -63,6 +65,7 @@ impl IdlePacker {
         if self.running.is_some() {
             return Some(PACK_QUIET);
         }
+        self.done = false;
         let stamp = editor.scene.items.stamp();
         let live = editor.session.live.is_some();
         match self.quiet_since {
@@ -77,7 +80,16 @@ impl IdlePacker {
         if waited < PACK_QUIET {
             return Some(PACK_QUIET - waited);
         }
-        self.start_next(editor).then_some(PACK_QUIET)
+        let started = self.start_next(editor);
+        self.done = !started;
+        started.then_some(PACK_QUIET)
+    }
+
+    /// Whether the last look found every mesh it may pack packed (the
+    /// huge-scene test waits for this).
+    #[cfg(test)]
+    pub(crate) fn has_nothing_left(&self) -> bool {
+        self.done && self.running.is_none()
     }
 
     /// The running job's answer, once it has one.
@@ -197,6 +209,7 @@ mod tests {
         run(&mut packer, &mut e, start + PACK_QUIET, 200);
         let mesh = &e.scene.item(id).unwrap().mesh;
         assert!(mesh.is_packed(), "packed and its open form shed");
+        assert!(packer.has_nothing_left());
         assert!(!e.scene.item(active).unwrap().mesh.has_packed());
         // It still saves, and undo and redo still step past it.
         let packed = e.scene.clone();
