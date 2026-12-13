@@ -143,10 +143,15 @@ pub(crate) fn cell_with(
         CellMark::Empty if hit.hovered() => paint_haul(ui, rect, None, None, true),
         CellMark::Empty => {}
     }
-    let hit = hit.on_hover_text(
+    // UIC-04, UIC-326: explain why the mark can remain after Clear (OH-30).
+    let hint = if !own && mark == CellMark::One(Slot::IMPLICIT) {
+        "Selected channels use the left button sideways by default. Drag here to choose an \
+         assignment, or deselect the channel to stop hauling it."
+    } else {
         "Drag here with a mouse button, sideways or up and down, to haul this channel with \
-         that button and direction; click for the clear menu",
-    );
+         that button and direction. Click for the clear menu."
+    };
+    let hit = hit.on_hover_text(hint);
     let mut ask = HaulAsk::None;
     if let Some((slot, _)) = pick_slot(ui, id, &hit) {
         ask = HaulAsk::Assign(slot);

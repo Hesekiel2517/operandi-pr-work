@@ -47,6 +47,12 @@ pub enum ShaderTreeEdit {
         tag: String,
         image: (String, u32, u32),
     },
+    /// OS file drop in the Shader Tree. Images and their locators are
+    /// inserted in drop order, all in one undo step.
+    AddImages {
+        drop: Drop,
+        images: Vec<(String, u32, u32)>,
+    },
     /// An Image Map layer's Image: a picture file (added to the scene's
     /// images if new) or `None` to clear it.
     SetImage {
@@ -198,6 +204,10 @@ fn apply_edit(
         ShaderTreeEdit::AddImageForTag { tag, image } => {
             add_image_for_tag(candidate, next, tag, image)?
         }
+        ShaderTreeEdit::AddImages { drop, images } => {
+            add_images(candidate, next, drop, images)?;
+            "Add Image Maps".into()
+        }
         ShaderTreeEdit::SetImage { node, image } => set_image(candidate, node, image)?,
         ShaderTreeEdit::SetLocator {
             locator,
@@ -297,18 +307,28 @@ fn add_layer(
 ) -> crate::Result<String> {
     Ok({
         let id = candidate.shader_tree.add(layer, selected)?;
-        // Every texture layer gets its own locator (spec §1).
-        let node = candidate.shader_tree.get(id).expect("just added").clone();
-        if let NodeKind::Texture(t) = &node.kind {
-            let settings = crate::Scene::starting_locator(&t.source);
-            let locator = candidate.add_texture_locator(next, &node.name, settings)?;
-            let i = candidate.shader_tree.index(id).expect("just added");
-            if let NodeKind::Texture(t) = &mut candidate.shader_tree.nodes[i].kind {
-                t.locator = Some(locator);
-            }
-        }
+        attach_texture_locator(candidate, next, id)?;
         format!("Add {}", layer.label())
     })
+}
+
+/// Every new texture layer gets its own locator (spec §1).
+fn attach_texture_locator(
+    candidate: &mut crate::Scene,
+    next: &mut u64,
+    id: NodeId,
+) -> crate::Result<()> {
+    let i = candidate.shader_tree.index(id).expect("just added");
+    let node = &candidate.shader_tree.nodes[i];
+    if let NodeKind::Texture(t) = &node.kind {
+        let settings = crate::Scene::starting_locator(&t.source);
+        let name = node.name.clone();
+        let locator = candidate.add_texture_locator(next, &name, settings)?;
+        if let NodeKind::Texture(t) = &mut candidate.shader_tree.nodes[i].kind {
+            t.locator = Some(locator);
+        }
+    }
+    Ok(())
 }
 
 /// A Material Group masking `tag` (`operandi.shader.addGroup`).
@@ -437,19 +457,41 @@ fn add_image_for_tag(
                                 if g.tag_type == TagType::Material && g.tag == mask)
             })
             .map(|n| n.id);
-        let id = candidate.shader_tree.add(NewLayer::ImageMap, group)?;
-        let mut node = candidate.shader_tree.get(id).expect("just added").clone();
-        if let NodeKind::Texture(t) = &mut node.kind {
-            let settings = crate::Scene::starting_locator(&t.source);
-            t.locator = Some(candidate.add_texture_locator(next, &node.name, settings)?);
-            if let TextureSource::ImageMap { image: slot, .. } = &mut t.source {
-                let (path, width, height) = image;
-                *slot = Some(candidate.image_for_path(&path, width, height)?);
-            }
-        }
-        candidate.shader_tree.replace(node)?;
+        let drop = candidate.shader_tree.add_target(NewLayer::ImageMap, group);
+        add_image_at(candidate, next, drop, image)?;
         "Add Image Map".into()
     })
+}
+
+fn add_image_at(
+    candidate: &mut crate::Scene,
+    next: &mut u64,
+    drop: Drop,
+    image: (String, u32, u32),
+) -> crate::Result<()> {
+    let tree = &mut candidate.shader_tree;
+    let layer = NewLayer::ImageMap;
+    let name = tree.unique_name(layer.label());
+    let id = tree.add_named_at(layer, drop, name)?;
+    attach_texture_locator(candidate, next, id)?;
+    set_image(candidate, id, Some(image))?;
+    Ok(())
+}
+
+fn add_images(
+    candidate: &mut crate::Scene,
+    next: &mut u64,
+    mut drop: Drop,
+    images: Vec<(String, u32, u32)>,
+) -> crate::Result<()> {
+    drop.index = drop
+        .index
+        .min(candidate.shader_tree.children(drop.parent).count());
+    for image in images {
+        add_image_at(candidate, next, drop, image)?;
+        drop.index += 1;
+    }
+    Ok(())
 }
 
 /// An Image Map layer's Image.
