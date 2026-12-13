@@ -2720,8 +2720,8 @@ mod legacy_relax_tests {
             set_stack(raw, mesh, stack);
         })
         .unwrap_err();
-        // Refused by the dependency check before the stack is read.
-        assert!(e.detail.contains("locator 'Odd'"), "{e}");
+        // Locators can parent a mesh, but cannot be transform stack entries.
+        assert!(e.detail.contains("locator item 'Odd' in the transform stack"), "{e}");
     }
 
     #[test]
@@ -2936,7 +2936,7 @@ mod legacy_relax_tests {
         assert_eq!(e.category, "unsupported_procedural_modelling");
         assert_eq!(
             e.to_string(),
-            "This file uses procedural modelling (Curve Fill, Matrix Compose, Push, pmodel.someNewOp), which Operandi can't import yet."
+            "This file uses procedural modelling (Curve Fill, Push, pmodel.someNewOp), which Operandi can't import yet."
         );
     }
 }

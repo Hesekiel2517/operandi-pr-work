@@ -1046,8 +1046,11 @@ mod tests {
         let imports = readable(false);
         let open = readable(true);
         assert_eq!(&imports[..2], ["lxo", "LXO"]);
-        assert_eq!(&open[..4], ["lxo", "LXO", "opscene", "OPSCENE"]);
-        assert_eq!(&open[4..], &imports[2..]);
+        assert_eq!(
+            &open[..6],
+            ["lxo", "LXO", "opscene", "OPSCENE", "lxp", "LXP"]
+        );
+        assert_eq!(&open[6..], &imports[2..]);
         // Built-in types first; a kit's (kit_commands_tests) may follow.
         assert!(imports.len() >= 2 + 2 * operandi_core::interchange::IMPORT_EXTENSIONS.len());
         for (pair, extension) in imports[2..]
