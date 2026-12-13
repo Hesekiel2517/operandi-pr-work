@@ -23,7 +23,7 @@ ACS3's **Retarget Biped** is a second rig type built for motion capture and game
 
 Two variants leave the face out (no jaw or eyes) and start with a two-segment spine: **Retarget Biped Game** and **Retarget Biped Unreal**. Its Spine option takes 2 or 3 segments.
 
-Scripts make one with `operandi.acs.rigAdd preset:retargetBiped` (or `retargetBipedGame`, `retargetBipedUnreal`); everything after that (fitting, building, binding) works as for the Biped.
+To make one, click **New Retarget Biped Rig** under **New Biped Rig** on the Rig tab; **Shift**+click makes **Retarget Biped Game** and **Alt**+click **Retarget Biped Unreal**. Scripts use `operandi.acs.rigAdd preset:retargetBiped` (or `retargetBipedGame`, `retargetBipedUnreal`). Everything after that (fitting, building, binding) works as for the Biped.
 
 ### Retarget skeleton
 
