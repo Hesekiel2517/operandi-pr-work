@@ -256,7 +256,10 @@ impl Bridge {
         .into_iter()
         .chain(Self::property_and_app_tool_definitions())
         .chain(Self::shading_and_history_tool_definitions())
-        .chain(std::iter::once(crate::layout_check::definition()))
+        .chain([
+            crate::layout_check::definition(),
+            crate::layout_tags::definition(),
+        ])
         .chain(crate::render_outputs::definitions())
         .chain(crate::pymeshop::definitions())
         .collect()
@@ -730,6 +733,7 @@ impl Bridge {
             "environment_set" => self.environment_set(args),
             "meshop_set" => self.staged(|e| crate::properties::meshop_set(e, args)),
             "layout_check" => crate::layout_check::layout_check(&self.editor, args),
+            "layout_get" => crate::layout_tags::layout_get(&self.editor, args),
             "render_outputs_get" => crate::render_outputs::outputs_get(&self.editor, args),
             "render_output_set" => self.render_output_set(args),
             "render_settings_get" => crate::properties::render_settings_get(&self.editor, args),
