@@ -361,7 +361,7 @@ impl Operandi {
         if entry.name != Scene::STANDARDIZE_AUTO_RIG {
             return None;
         }
-        if let Some(refusal) = self.mcp_refusal(tool) {
+        if let Some(refusal) = self.mcp_refusal(tool, args) {
             return Some(McpAnswer::Now(Some(protocol::refusal(&message, &refusal))));
         }
         let record = self.bridge_record(tool, args);
@@ -393,169 +393,186 @@ impl Operandi {
         };
         if let Some(tool) = protocol::called_tool(&message) {
             let editing = !protocol::NON_EDITING_TOOLS.contains(&tool);
-            if editing && let Some(refusal) = self.mcp_refusal(tool) {
-                return Now(Some(protocol::refusal(&message, &refusal)));
-            }
             let args = message
                 .get("params")
                 .and_then(|p| p.get("arguments"))
                 .cloned()
                 .unwrap_or(serde_json::Value::Null);
-            // New and Open go through the app's own document paths, which
-            // keep app-wide settings (Bevel recipes, Cone preset), the saved
-            // copy and the window title right.
-            match tool {
-                "scene_new" => {
-                    self.initialize_new_document();
-                    if args.get("empty_mesh").and_then(serde_json::Value::as_bool) == Some(false) {
-                        self.editor.scene = Scene::default();
-                        self.saved = self.editor.scene.clone();
-                        self.name.clear();
-                    }
-                    self.status = "New scene (MCP)".into();
-                    return Now(Some(self.mcp_scene_reply(&message)));
-                }
-                "scene_load" => {
-                    let Some(path) = args.get("path").and_then(serde_json::Value::as_str) else {
-                        return Now(Some(protocol::refusal(&message, "scene_load needs a path")));
-                    };
-                    let path = PathBuf::from(path);
-                    if !path
-                        .extension()
-                        .is_some_and(|e| e.eq_ignore_ascii_case("opscene"))
-                    {
-                        return Now(Some(protocol::refusal(
-                            &message,
-                            "scene_load opens .opscene files; use File > Open for imports",
-                        )));
-                    }
-                    // The file is already open: read it again (it may have
-                    // changed on disk) instead of keeping the copy in
-                    // memory. Unsaved changes were refused above.
-                    if self.path.as_deref().is_some_and(|p| same_file(p, &path)) {
-                        return Now(Some(self.mcp_reread(&message, "Scene reopened (MCP)")));
-                    }
-                    if let Some((i, dirty)) = self.parked_tab_with(|p| same_file(p, &path)) {
-                        if dirty {
-                            return Now(Some(protocol::refusal(
-                                &message,
-                                "That file is open in another scene tab with unsaved changes; save or revert it in the app first",
-                            )));
-                        }
-                        if !self.switch_scene(i) {
-                            return Now(Some(protocol::refusal(
-                                &message,
-                                "That file is open in another scene tab, and Operandi couldn't switch to it now; try again",
-                            )));
-                        }
-                        return Now(Some(self.mcp_reread(&message, "Scene reopened (MCP)")));
-                    }
-                    // BRQ-60: a mesh with polygons Mesh Cleanup fixes opens
-                    // as-is through the bridge (File > Open still refuses it).
-                    match persistence::load(&path) {
-                        Ok(_) => self.open(path),
-                        Err(_)
-                            if let Ok(scene) = persistence::load_keeping_broken_polygons(&path) =>
-                        {
-                            self.open_loaded(path, scene);
-                        }
-                        Err(e) => {
-                            return Now(Some(protocol::refusal(
-                                &message,
-                                &format!("Open {}: {e}", path.display()),
-                            )));
-                        }
-                    }
-                    return Now(Some(self.mcp_scene_reply(&message)));
-                }
-                "scene_save" if args.get("copy").and_then(Value::as_bool) != Some(true) => {
-                    return Now(Some(self.mcp_save(&message, &args)));
-                }
-                "scene_revert" => {
-                    return Now(Some(self.mcp_reread(&message, "Scene reverted (MCP)")));
-                }
-                "view_set" => {
-                    let result = self.mcp_view_set(&args);
-                    return Now(Some(protocol::answer(&message, result)));
-                }
-                "online_library" => {
-                    let result = self.mcp_online_library(&args);
-                    return Now(Some(protocol::answer(&message, result)));
-                }
-                "app_command" => {
-                    let result = self.mcp_app_command(&args);
-                    return Now(Some(protocol::answer(&message, result)));
-                }
-                "pointer_stroke" => {
-                    return match self.mcp_pointer_stroke(&args) {
-                        Ok(()) => McpAnswer::Later(message, Wait::Stroke),
-                        Err(e) => Now(Some(protocol::refusal(&message, &e))),
-                    };
-                }
-                "panel_show" => {
-                    let result = self.mcp_panel_show(&args);
-                    return Now(Some(protocol::answer(&message, result)));
-                }
-                "viewport_capture" => {
-                    return match self.mcp_capture(&args) {
-                        Ok(capture) => McpAnswer::Later(message, Wait::Capture(Box::new(capture))),
-                        Err(e) => Now(Some(protocol::refusal(&message, &e))),
-                    };
-                }
-                "render" => {
-                    return match self.mcp_render(&args) {
-                        Ok(Some(wait)) => McpAnswer::Later(message, wait),
-                        Ok(None) => Now(Some(protocol::answer(
-                            &message,
-                            Ok(json!({"status": "rendering", "path": self.render.rendering_to})),
-                        ))),
-                        Err(e) => Now(Some(protocol::refusal(&message, &e))),
-                    };
-                }
-                "render_status" => {
-                    if let Err(e) =
-                        check_keys("render_status", &args, &["include_image", "max_size"])
-                    {
-                        return Now(Some(protocol::refusal(&message, &e)));
-                    }
-                    // A status poll carries no picture unless asked for.
-                    let image = match image_options(&args, false) {
-                        Ok(image) => image,
-                        Err(e) => return Now(Some(protocol::refusal(&message, &e))),
-                    };
-                    let mut status = json!({
-                        "rendering": self.render.busy(),
-                        "path": self.render.rendering_to.as_ref().filter(|_| self.render.busy()),
-                        "progress": self.render_progress(),
-                        "last": match &self.render.last {
-                            None => Value::Null,
-                            Some(_) => match render_outcome(&self.render) {
-                                Ok(v) => v,
-                                Err(e) => json!({"error": e}),
-                            },
-                        },
-                    });
-                    if let Some(max) = image
-                        && let Some(Ok(done)) = &self.render.last
-                    {
-                        match shrunk_png_of_file(&done.path, max) {
-                            Ok(png) => {
-                                return Now(Some(protocol::answer_with_image(
-                                    &message, status, &png,
-                                )));
-                            }
-                            Err(e) => status["image_error"] = json!(e),
-                        }
-                    }
-                    return Now(Some(protocol::answer(&message, Ok(status))));
-                }
-                _ => {}
+            if editing && let Some(refusal) = self.mcp_refusal(tool, &args) {
+                return Now(Some(protocol::refusal(&message, &refusal)));
+            }
+            if let Some(answer) = self.mcp_app_tool(tool, &message, &args) {
+                return answer;
             }
         }
+        self.mcp_through_bridge(&message)
+    }
+
+    /// The tools the app answers itself, not through the bridge: `None`
+    /// for the others. New and Open go through the app's own document
+    /// paths, which keep app-wide settings (Bevel recipes, Cone preset),
+    /// the saved copy and the window title right.
+    fn mcp_app_tool(&mut self, tool: &str, message: &Value, args: &Value) -> Option<McpAnswer> {
+        use McpAnswer::Now;
+        use operandi_mcp::protocol;
+        let message = message.clone();
+        Some(match tool {
+            "scene_new" => {
+                let discarded = self.dirty_exactly();
+                self.initialize_new_document();
+                if args.get("empty_mesh").and_then(serde_json::Value::as_bool) == Some(false) {
+                    self.editor.scene = Scene::default();
+                    self.saved = self.editor.scene.clone();
+                    self.name.clear();
+                }
+                self.status = if discarded {
+                    "New scene (MCP); the unsaved changes were thrown away (discard)".into()
+                } else {
+                    "New scene (MCP)".into()
+                };
+                let mut reply = self.mcp_scene_reply(&message);
+                reply["result"]["structuredContent"]["discarded_unsaved_changes"] =
+                    json!(discarded);
+                let text = reply["result"]["structuredContent"].to_string();
+                reply["result"]["content"][0]["text"] = json!(text);
+                Now(Some(reply))
+            }
+            "scene_load" => Now(Some(self.mcp_scene_load(&message, args))),
+            "scene_save" if args.get("copy").and_then(Value::as_bool) != Some(true) => {
+                Now(Some(self.mcp_save(&message, args)))
+            }
+            "scene_revert" => Now(Some(self.mcp_reread(&message, "Scene reverted (MCP)"))),
+            "view_set" => {
+                let result = self.mcp_view_set(args);
+                Now(Some(protocol::answer(&message, result)))
+            }
+            "online_library" => {
+                let result = self.mcp_online_library(args);
+                Now(Some(protocol::answer(&message, result)))
+            }
+            "app_command" => {
+                let result = self.mcp_app_command(args);
+                Now(Some(protocol::answer(&message, result)))
+            }
+            "pointer_stroke" => match self.mcp_pointer_stroke(args) {
+                Ok(()) => McpAnswer::Later(message, Wait::Stroke),
+                Err(e) => Now(Some(protocol::refusal(&message, &e))),
+            },
+            "panel_show" => {
+                let result = self.mcp_panel_show(args);
+                Now(Some(protocol::answer(&message, result)))
+            }
+            "viewport_capture" => match self.mcp_capture(args) {
+                Ok(capture) => McpAnswer::Later(message, Wait::Capture(Box::new(capture))),
+                Err(e) => Now(Some(protocol::refusal(&message, &e))),
+            },
+            "render" => match self.mcp_render(args) {
+                Ok(Some(wait)) => McpAnswer::Later(message, wait),
+                Ok(None) => Now(Some(protocol::answer(
+                    &message,
+                    Ok(json!({"status": "rendering", "path": self.render.rendering_to})),
+                ))),
+                Err(e) => Now(Some(protocol::refusal(&message, &e))),
+            },
+            "render_status" => Now(Some(self.mcp_render_status(&message, args))),
+            _ => return None,
+        })
+    }
+
+    /// `scene_load` through the app's Open path.
+    fn mcp_scene_load(&mut self, message: &Value, args: &Value) -> Value {
+        use operandi_mcp::protocol;
+        let Some(path) = args.get("path").and_then(serde_json::Value::as_str) else {
+            return protocol::refusal(message, "scene_load needs a path");
+        };
+        let path = PathBuf::from(path);
+        if !path
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("opscene"))
+        {
+            return protocol::refusal(
+                message,
+                "scene_load opens .opscene files; use File > Open for imports",
+            );
+        }
+        // The file is already open: read it again (it may have changed on
+        // disk) instead of keeping the copy in memory. Unsaved changes were
+        // refused before this.
+        if self.path.as_deref().is_some_and(|p| same_file(p, &path)) {
+            return self.mcp_reread(message, "Scene reopened (MCP)");
+        }
+        if let Some((i, dirty)) = self.parked_tab_with(|p| same_file(p, &path)) {
+            if dirty {
+                return protocol::refusal(
+                    message,
+                    "That file is open in another scene tab with unsaved changes; save or revert it in the app first",
+                );
+            }
+            if !self.switch_scene(i) {
+                return protocol::refusal(
+                    message,
+                    "That file is open in another scene tab, and Operandi couldn't switch to it now; try again",
+                );
+            }
+            return self.mcp_reread(message, "Scene reopened (MCP)");
+        }
+        // BRQ-60: a mesh with polygons Mesh Cleanup fixes opens as-is
+        // through the bridge (File > Open still refuses it).
+        match persistence::load(&path) {
+            Ok(_) => self.open(path),
+            Err(_) if let Ok(scene) = persistence::load_keeping_broken_polygons(&path) => {
+                self.open_loaded(path, scene);
+            }
+            Err(e) => {
+                return protocol::refusal(message, &format!("Open {}: {e}", path.display()));
+            }
+        }
+        self.mcp_scene_reply(message)
+    }
+
+    /// `render_status`: whether a render runs, its progress and the last
+    /// one's outcome, with its picture when asked for.
+    fn mcp_render_status(&mut self, message: &Value, args: &Value) -> Value {
+        use operandi_mcp::protocol;
+        if let Err(e) = check_keys("render_status", args, &["include_image", "max_size"]) {
+            return protocol::refusal(message, &e);
+        }
+        // A status poll carries no picture unless asked for.
+        let image = match image_options(args, false) {
+            Ok(image) => image,
+            Err(e) => return protocol::refusal(message, &e),
+        };
+        let mut status = json!({
+            "rendering": self.render.busy(),
+            "path": self.render.rendering_to.as_ref().filter(|_| self.render.busy()),
+            "progress": self.render_progress(),
+            "last": match &self.render.last {
+                None => Value::Null,
+                Some(_) => match render_outcome(&self.render) {
+                    Ok(v) => v,
+                    Err(e) => json!({"error": e}),
+                },
+            },
+        });
+        if let Some(max) = image
+            && let Some(Ok(done)) = &self.render.last
+        {
+            match shrunk_png_of_file(&done.path, max) {
+                Ok(png) => return protocol::answer_with_image(message, status, &png),
+                Err(e) => status["image_error"] = json!(e),
+            }
+        }
+        protocol::answer(message, Ok(status))
+    }
+
+    /// Every other tool: through the bridge, against the app's editor.
+    fn mcp_through_bridge(&mut self, message: &Value) -> McpAnswer {
+        use McpAnswer::Now;
+        use operandi_mcp::protocol;
         // UIC-224: an editing call leaves a record (source bridge) in the
         // History tab and on the undo step it makes. `command_run` records
         // its line; other tools their name and JSON arguments.
-        let record = protocol::called_tool(&message)
+        let record = protocol::called_tool(message)
             .filter(|t| !protocol::NON_EDITING_TOOLS.contains(t))
             .map(|tool| self.bridge_record(tool, &message["params"]["arguments"]));
         let serial = self.editor.history.history_serial;
@@ -569,13 +586,13 @@ impl Operandi {
             attached: true,
             ..Default::default()
         };
-        let response = protocol::handle(&mut bridge, &message);
+        let response = protocol::handle(&mut bridge, message);
         self.editor = bridge.editor;
         if let Some(r) = record {
             self.bridge_recorded(r, serial, response.as_ref());
         }
         // scene_info: the document fields are the app's own document.
-        let response = match (protocol::called_tool(&message), response) {
+        let response = match (protocol::called_tool(message), response) {
             (Some("scene_info"), Some(mut r)) => {
                 let doc = json!({
                     "path": self.path,
@@ -594,8 +611,7 @@ impl Operandi {
             (_, response) => response,
         };
         let response = Now(response);
-        if protocol::called_tool(&message)
-            .is_some_and(|t| !protocol::NON_EDITING_TOOLS.contains(&t))
+        if protocol::called_tool(message).is_some_and(|t| !protocol::NON_EDITING_TOOLS.contains(&t))
         {
             // Numeric field drafts describe the scene before the call.
             self.clear_fields();
@@ -608,7 +624,8 @@ impl Operandi {
 
     /// Why an editing call can't run now, if it can't. The person at the
     /// keyboard wins: an open dialog or a tool they are using is theirs.
-    pub(crate) fn mcp_refusal(&self, tool: &str) -> Option<String> {
+    /// `args` are the call's arguments (`scene_new`'s `discard`).
+    pub(crate) fn mcp_refusal(&self, tool: &str, args: &Value) -> Option<String> {
         if let Some(dialog) = self.open_dialog() {
             return Some(format!(
                 "Operandi has a dialog open ({dialog}); close it in the app first"
@@ -632,9 +649,13 @@ impl Operandi {
         {
             return Some("A tool is active in Operandi; drop or cancel it in the app first".into());
         }
-        if matches!(tool, "scene_new" | "scene_load") && self.dirty_exactly() {
+        // scene_new with discard:true throws unsaved changes away; only
+        // when asked, never by itself.
+        let discard =
+            tool == "scene_new" && args.get("discard").and_then(Value::as_bool) == Some(true);
+        if matches!(tool, "scene_new" | "scene_load") && !discard && self.dirty_exactly() {
             return Some(
-                "Operandi has unsaved changes; scene_save or scene_revert first (or save or revert in the app)"
+                "Operandi has unsaved changes; scene_save or scene_revert first (or save or revert in the app), or scene_new with discard:true to throw them away"
                     .into(),
             );
         }
@@ -1399,7 +1420,17 @@ mod tests {
         // New would throw away unsaved work.
         let refused = call(&mut a, "scene_new", json!({})).unwrap_err();
         assert!(refused.contains("unsaved"), "{refused}");
+        assert!(refused.contains("discard:true"), "says how: {refused}");
         assert_eq!(a.editor.scene.active().unwrap().mesh.faces.len(), 6);
+        // discard:false is the same as leaving it out.
+        assert!(call(&mut a, "scene_new", json!({"discard": false})).is_err());
+        // Only an explicit discard throws the work away, and says so.
+        let fresh = call(&mut a, "scene_new", json!({"discard": true})).unwrap();
+        assert_eq!(fresh["discarded_unsaved_changes"], true, "{fresh}");
+        assert!(a.status.contains("thrown away"), "{}", a.status);
+        assert!(!a.dirty_exactly());
+        let again = call(&mut a, "scene_new", json!({"discard": true})).unwrap();
+        assert_eq!(again["discarded_unsaved_changes"], false, "{again}");
     }
 
     #[test]

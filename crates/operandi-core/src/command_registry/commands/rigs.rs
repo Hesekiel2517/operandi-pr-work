@@ -4,13 +4,13 @@ use super::*;
 pub(super) const COMMANDS: &[Entry] = &[
     // Character rigs (character_rig.rs, BEHAVIOR-ACS-FEATURES; after ACS
     // by Lukasz Pazera, MIT). ACS-00: each is reachable over MCP.
-    script("operandi.acs.rigAdd", Items, "New Biped Rig (ACS-10, ACS-12): a rig root with a Biped's guides in the Guide context, ready to fit to a character.")
+    script("operandi.acs.rigAdd", Items, "New Auto Rig (ACS-10, ACS-12): a rig root with the chosen preset’s guides in the Guide context, ready to fit to a character.")
         .on_editor(
-            "Add a Biped rig: a root Group Locator named name holding a Guides group with the Biped's guides (ACS3's Biped: spine, neck, head, jaw, eyes, shoulders, arms, fingers and legs with foot pivots, left and right), height tall, standing at position facing +Z. One undo step; the rig is selected.",
+            "Add a character rig with the chosen preset’s guides, height tall, standing at position facing +Z. One undo step; the rig is selected.",
             &[
-            jopt("preset", "string", "biped (default: the ACS3 Biped), retargetBiped, retargetBipedGame, retargetBipedUnreal (ACS3's Retarget Biped and its face-less variants) or simpleBiped (the 15-guide biped of older scenes)."),
-            jopt("name", "string", "The root's name (default Biped)."),
-            jopt("height", "number", "Reference size: the character's height in metres (default 1.8)."),
+            jopt("preset", "string", "biped (default: the ACS3 Biped), bipedGame, bipedUnreal, bipedAdv, retargetBiped, retargetBipedGame, retargetBipedUnreal (ACS3's Retarget Biped and its face-less variants), quadruped, rex, car (path-driven vehicle) or simpleBiped (the 15-guide biped of older scenes)."),
+            jopt("name", "string", "The root’s name (defaults to the preset label)."),
+            jopt("height", "number", "Reference size: the character's height in metres (default 1.8; use 5 for the Car preset's original scale)."),
             jopt("position", "string", "Where its feet stand, x,y,z (default 0,0,0)."),
         ],
             crate::character_rig_commands::run,
@@ -373,18 +373,18 @@ pub(super) const COMMANDS: &[Entry] = &[
             "Switch an arm or leg of the rig between IK and FK, one undo step. With match on (the default) the controllers being switched to first take the limb's current pose: FK controllers copy the IK pose, or the IK hand (or reverse foot) and pole move to the FK pose. In the Animate context only the active mode's controllers show.",
             &[
             jopt("rig", "integer", "The rig's root (default the selected rig, else the newest)."),
-            jopt("limb", "string", "arm.L, arm.R, leg.L or leg.R (default the limb of the selected controller)."),
+            jopt("limb", "string", "Limb module id, such as arm.L, leg.R, or frontLeg.L (defaults to the selected controller’s limb)."),
             jopt("to", "string", "ik, fk or toggle (default toggle)."),
             jopt("match", "boolean", "Match the pose before switching (default true)."),
         ],
-            crate::character_rig_commands::run,
+            crate::rigging::acs3_quad_leg::switch,
         )
         .undo()
         .operandi()
         .example("operandi.acs.ikfk limb:arm.L to:ik"),
     script("operandi.acs.panelSet", Items, "Set Panel Channel (ACS3 port phase 2): one of an Auto Rig panel controller's channels: IK/FK blend, auto stepped blending, IK stretching, soft IK, twist (auto, minimum, maximum, manual), isolate orientation, spine stretch, show controllers, cycle mode.")
         .on_editor(
-            "Set a channel of one of the rig's panel controllers, one undo step, keyed per Auto Key like any user channel. Leg and Arm panels: IKFKBlend, AutoSteppedBlending, IKStretching, SoftIK, IsolateOrientation, Thigh/Shin/Arm/Forearm AutoTwist and ManualTwist, MinimumTwist and MaximumTwist. Spine: StretchAmount, IsolateOrientation. Head and Eyes: Targeting, SteppedBlending, PinToTarget, TargetStretchAmount, IsolateOrientation. Shoulders: Targeting, PinToTarget, AutoStretchAmount. Base: CycleMode. Neck and fingers: IsolateOrientation, IndControllersVisible.",
+            "Set a channel of one of the rig's panel controllers, one undo step, keyed per Auto Key like any user channel. Leg and Arm panels: IKFKBlend, AutoSteppedBlending, IKStretching, SoftIK, IsolateOrientation, Thigh/Shin/Arm/Forearm AutoTwist and ManualTwist, MinimumTwist and MaximumTwist. Spine: StretchAmount, IsolateOrientation. Head and Eyes: Targeting, SteppedBlending, PinToTarget, TargetStretchAmount, IsolateOrientation. Shoulders: Targeting, PinToTarget, AutoStretchAmount. Base: CycleMode. Neck and fingers: IsolateOrientation, IndControllersVisible. Car Body: Offset, FrontWheelsPathOffset, EnableAutoBanking, AutoBankingStrength, MaximumAutoBankingAngle.",
             &[
             jopt("rig", "integer", "The rig's root (default the selected rig, else the newest)."),
             jreq("panel", "string", "The panel: its part (leg.L, arm.R, spine, neck, head, eyes, shoulder.L, base, thumb.L ...), its role (leg.L.panel) or its id."),
@@ -1103,4 +1103,84 @@ pub(super) const COMMANDS: &[Entry] = &[
         .undo()
         .operandi()
         .example("operandi.acs.moduleSet module:neck.C count:3"),
+    script("operandi.acs.guideFlip", Items, "Flip Guide Direction (FC-02): turn a Quadruped or Rex FK chain’s first guide by 180 degrees around Y.")
+        .on_editor(
+            "Flip the first guide of a Quadruped or Rex FK chain. Build Skeleton applies its new direction.",
+            &[
+                jopt("rig", "integer", "Rig root item id (default: selected or newest rig)."),
+                jopt("module", "string", "FK chain module id, for example tail.C or tail2.C."),
+            ],
+            crate::rigging::acs3_preset_quadruped::flip_guide,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.acs.guideFlip module:tail.C"),
+    script("operandi.acs.eyelids", Items, "Toggle the Eyes module's paired eyelids.")
+        .on_editor(
+            "Add or remove both eyelid modules, one undo step. On a built rig this updates the skeleton and the eye panels.",
+            &[
+                jopt("rig", "integer", "Rig root id (defaults to the selected rig)."),
+                jopt("enabled", "boolean", "True adds eyelids, false removes them. Omit to toggle."),
+            ],
+            crate::rigging::acs3_eyelids::run,
+        )
+        .undo()
+        .operandi(),
+    script("operandi.acs.muscleDeform", Items, "Toggle a muscle joint's deformation.")
+        .on_editor(
+            "Add or remove the muscle's deformation tip and skin eligibility, one undo step. Select the muscle, or specify its module id.",
+            &[
+                jopt("rig", "integer", "Rig root id (defaults to the selected rig)."),
+                jopt("module", "string", "Muscle module id, such as pectoralisMajor.L."),
+                jopt("enabled", "boolean", "True enables deformation, false disables it. Omit to toggle."),
+            ],
+            crate::rigging::acs3_muscle_joint::run,
+        )
+        .undo()
+        .operandi(),
+    script("operandi.acs.carSetPathFromMesh", Items, "Set Path From Mesh: copy a selected curve into the Car's path mesh.")
+        .on_editor(
+            "Copy a mesh containing a curve into the built Car's internal path mesh, preserving the source and its world geometry. The first curve supplies the route. One undo step.",
+            &[
+                jopt("rig", "integer", "The Car rig's root (default the selected Car, else the newest Car)."),
+                jopt("mesh", "integer", "The source mesh (default the first selected mesh)."),
+            ],
+            crate::rigging::acs3_car::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.acs.carSetPathFromMesh"),
+    script("operandi.acs.carSelectPathMesh", Items, "Select Path Mesh: add the Car's internal path mesh to the item selection.")
+        .on_editor(
+            "Add the built Car's internal path mesh to the item selection.",
+            &[jopt("rig", "integer", "The Car rig's root (default the selected Car, else the newest Car).")],
+            crate::rigging::acs3_car::run,
+        )
+        .ui()
+        .operandi()
+        .example("operandi.acs.carSelectPathMesh"),
+    script("operandi.acs.carRearAxles", Items, "Rear Axles: change how many rear axles the Car has.")
+        .on_editor(
+            "Set the Car's rear axle count. A built skeleton updates in the same undo step. Removing joints in use by a skin is refused.",
+            &[
+                jopt("rig", "integer", "The Car rig's root (default the selected Car, else the newest Car)."),
+                jreq("count", "integer or string", "Rear axle count (zero or more), more or fewer."),
+            ],
+            crate::rigging::acs3_car::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.acs.carRearAxles count:2"),
+    script("operandi.acs.carFrontAxle", Items, "Front Axle: add or remove the Car's front axle.")
+        .on_editor(
+            "Add or remove the Car's front axle. A built skeleton updates in the same undo step. Removing joints in use by a skin is refused.",
+            &[
+                jopt("rig", "integer", "The Car rig's root (default the selected Car, else the newest Car)."),
+                jreq("enabled", "boolean or string", "True, false, or toggle."),
+            ],
+            crate::rigging::acs3_car::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.acs.carFrontAxle enabled:false"),
 ];

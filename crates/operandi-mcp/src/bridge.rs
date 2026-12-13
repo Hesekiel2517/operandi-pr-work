@@ -160,8 +160,11 @@ impl Bridge {
             ),
             def(
                 "scene_new",
-                "Replace the session with a new scene (one empty mesh unless empty_mesh is false). Clears history.",
-                json!({"type": "object", "properties": {"empty_mesh": {"type": "boolean"}}}),
+                "Replace the session with a new scene (one empty mesh unless empty_mesh is false). Clears history. In the running app it is refused while the document has unsaved changes, unless discard is true, which throws them away; the answer's discarded_unsaved_changes says whether any were.",
+                json!({"type": "object", "properties": {
+                    "empty_mesh": {"type": "boolean"},
+                    "discard": {"type": "boolean", "description": "true: throw away unsaved changes (never done without it)."}
+                }, "additionalProperties": false}),
             ),
             def(
                 "scene_load",
@@ -474,12 +477,20 @@ impl Bridge {
 
     /// `scene_new`: a fresh scene, with an empty mesh unless `empty_mesh: false`.
     fn scene_new(&mut self, args: &Map<String, Value>) -> Result<Value> {
+        crate::commands::check_keys("scene_new", args, &["empty_mesh", "discard"])?;
+        // Headless, nobody else's work is at stake, so scene_new runs as it
+        // always did; the answer says when it threw away unsaved changes.
+        // The running app refuses that without discard (mcp_refusal).
+        opt_bool(args, "discard")?;
+        let discarded = self.editor.scene != self.document.saved;
         *self = if opt_bool(args, "empty_mesh")?.unwrap_or(true) {
             Self::new()
         } else {
             Self::default()
         };
-        Ok(self.summary())
+        let mut answer = self.summary();
+        answer["discarded_unsaved_changes"] = json!(discarded);
+        Ok(answer)
     }
 
     /// `scene_load`: opens a scene file as the new document.
@@ -809,6 +820,7 @@ impl Bridge {
             "symmetry": {"axis": e.symmetry.axis, "offset": e.symmetry.offset},
             "undo": e.history.undo.iter().map(|c| c.label.as_str()).collect::<Vec<_>>(),
             "redo": e.history.redo.iter().rev().map(|c| c.label.as_str()).collect::<Vec<_>>(),
+            "references": crate::references::references_json(&e.scene),
         })
     }
 

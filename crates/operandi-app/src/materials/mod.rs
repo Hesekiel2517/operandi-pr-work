@@ -13,6 +13,7 @@ pub(crate) mod material_rename_dialog;
 pub(crate) mod polygon_material_dialog;
 #[cfg(test)]
 pub(crate) mod polygon_material_tests;
+pub(crate) mod shader_tree_frame;
 pub(crate) mod shading_panel;
 #[cfg(test)]
 pub(crate) mod shading_panel_tests;
