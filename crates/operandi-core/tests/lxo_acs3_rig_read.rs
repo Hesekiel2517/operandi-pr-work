@@ -205,10 +205,11 @@ fn scene_fixture() -> Vec<u8> {
             ),
             item(
                 "group",
-                "Hero__Bind Meshes",
+                "Bind Meshes",
                 60,
                 &[
                     tag(b"RSMG", "bmmesh"),
+                    link("rs.metaRig", 1),
                     link("itemGroups", 61),
                     link("itemGroups", 24),
                 ],

@@ -166,6 +166,7 @@ fn read_item_record(
                     | "rs.xfrmLink"
                     | "itemGroups"
                     | "assemblyRoot"
+                    | "rs.metaRig"
             ) {
                 item.links.push((graph, reader.u32()?, reader.u32()?));
             }
@@ -624,9 +625,12 @@ fn bind_meshes(items: &Items, roots: &BTreeMap<u32, AcsRig>) -> BTreeMap<u32, BT
         .values()
         .filter(|item| tag(item, "RSMG") == "bmmesh")
         .filter_map(|item| {
+            // ACS3's meta groups link directly to their owning rig, even
+            // when their display name has no rig prefix.
             let root = item
-                .link("parent")
+                .link("rs.metaRig")
                 .filter(|id| roots.contains_key(id))
+                .or_else(|| item.link("parent").filter(|id| roots.contains_key(id)))
                 .or_else(|| roots_by_name.get(rig_name(&item.name)).copied().flatten())?;
             Some((item.id, root))
         })
