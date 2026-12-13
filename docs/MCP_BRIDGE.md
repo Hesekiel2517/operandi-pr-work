@@ -91,6 +91,12 @@ claude mcp add operandi-live -- /path/to/target/debug/operandi-mcp --attach
   (and says so on stderr when there are several); `--attach 2` picks the
   second; `--list` shows them all. A socket is "running" while its
   `<socket>.lock` is locked; the lock also holds the serving process id.
+  Copies share one data folder: the Render window's Recent Frames are
+  safe to share (each render claims its own slot id, and saving the list
+  keeps the other copies' renders), but preferences are still written
+  whole by each copy, so the last one to save wins. To keep a copy's
+  preferences apart, start it with its own data folder,
+  `OPERANDI_DEV_DATA=<folder>`.
 - **Threads:** socket threads only move JSON lines. Each request runs on the
   UI thread between frames (`crates/operandi-app/src/commands/mcp.rs`), against the
   app's own `Editor`, so undo labels, the viewport and the person's Undo all
