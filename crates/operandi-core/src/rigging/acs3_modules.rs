@@ -43,6 +43,12 @@ pub const SPINE: &str = "std.spine";
 pub const ARM: &str = "std.arm.v2";
 /// The Biped leg (ACS3 `std.bipedLeg.v2`).
 pub const BIPED_LEG: &str = "std.bipedLeg.v2";
+/// The Retarget Biped's root: pelvis joint, Main and Hips controllers
+/// (ACS3 `std.bpdRetargetRoot`; acs3_retarget_root.rs).
+pub const RETARGET_ROOT: &str = "std.bpdRetargetRoot";
+/// The Retarget Biped's retargeting module: the retarget skeleton that
+/// drives the controllers (ACS3 `std.bipedRetarget`; acs3_retarget_skeleton.rs).
+pub const BIPED_RETARGET: &str = "std.bipedRetarget";
 
 /// Where a module plugs in: a socket of another module.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -137,6 +143,7 @@ impl ModuleInstance {
     pub fn socket(&self, socket: &str, o: &BipedOptions) -> String {
         match (self.kind.as_str(), socket) {
             (FK_CHAIN, "end") => self.role(&format!("seg{}", self.segments(o))),
+            (RETARGET_ROOT, "hips") => self.role("main"),
             _ => self.role(socket),
         }
     }
@@ -184,16 +191,22 @@ fn walk(modules: &[ModuleInstance]) -> Vec<(&ModuleInstance, bool)> {
 }
 
 /// Collects joint plans.
-struct Joints<'a> {
+pub(crate) struct Joints<'a> {
     o: &'a BipedOptions,
-    at: &'a dyn Fn(&str) -> Result<DVec3>,
+    pub(crate) at: &'a dyn Fn(&str) -> Result<DVec3>,
     /// Whether the rig's template has a guide with this role.
     guided: &'a dyn Fn(&str) -> bool,
     out: Vec<JointPlan>,
 }
 
 impl Joints<'_> {
-    fn push(&mut self, role: String, parent: Option<&str>, at: DVec3, leaf_aim: bool) -> String {
+    pub(crate) fn push(
+        &mut self,
+        role: String,
+        parent: Option<&str>,
+        at: DVec3,
+        leaf_aim: bool,
+    ) -> String {
         self.out.push(JointPlan {
             name: crate::acs3_biped::base_name(&role),
             role: role.clone(),
@@ -237,6 +250,7 @@ pub fn joints(
                 "footTip",
             )?,
             (ARM | BIPED_LEG, true) => twist_joints(&mut j, m)?,
+            (RETARGET_ROOT, false) => crate::rigging::acs3_retarget_root::joints(&mut j, m)?,
             _ => {}
         }
     }
@@ -342,16 +356,16 @@ fn twist_joints(j: &mut Joints, m: &ModuleInstance) -> Result<()> {
 }
 
 /// Collects controller plans.
-struct Ctrls<'a> {
+pub(crate) struct Ctrls<'a> {
     o: &'a BipedOptions,
     look: &'a dyn Fn(&str, &str) -> Look,
-    out: Vec<ControllerPlan>,
+    pub(crate) out: Vec<ControllerPlan>,
 }
 
 impl Ctrls<'_> {
     /// Adds the controller of `role`, named `piece` of `m`, with the
     /// look the preset gives `m`'s `look_piece`.
-    fn push(
+    pub(crate) fn push(
         &mut self,
         m: &ModuleInstance,
         role: String,
@@ -371,6 +385,7 @@ impl Ctrls<'_> {
             look: (self.look)(&m.name, look_piece),
             ground: false,
             at: None,
+            drive: None,
             on_spine: false,
         });
         role
@@ -430,10 +445,30 @@ pub fn controllers(
             BIPED_LEG => {
                 limb_controllers(&mut c, m, parent, &["thigh", "shin", "foot", "footToes"])
             }
+            RETARGET_ROOT => crate::rigging::acs3_retarget_root::controllers(&mut c, m),
             _ => {}
         }
     }
+    reparent_to_drivers(&mut c.out);
     c.out
+}
+
+/// A module plugged into a joint that a controller of another role
+/// drives hangs from that controller (the Retarget Biped's Spine and
+/// Legs hang from the Hips, which drive the Root joint).
+fn reparent_to_drivers(out: &mut [ControllerPlan]) {
+    let drivers: Vec<(String, String)> = out
+        .iter()
+        .filter_map(|p| Some((p.drive.clone()?, p.role.clone())))
+        .collect();
+    for p in out.iter_mut().filter(|p| p.drive.is_none()) {
+        if let Some((_, by)) = drivers
+            .iter()
+            .find(|(joint, _)| p.parent.as_ref() == Some(joint))
+        {
+            p.parent = Some(by.clone());
+        }
+    }
 }
 
 /// ACS3's spine: Lower and Upper drive the spline, the Hips hang under
