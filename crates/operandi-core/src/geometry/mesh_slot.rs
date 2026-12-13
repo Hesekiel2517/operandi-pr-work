@@ -520,11 +520,12 @@ impl MeshSlot {
     /// one with a packed form a number made from its stamp, which every
     /// copy of the slot keeps and any change replaces. The two kinds never
     /// meet: stamps count up from 1, and the stamp-made numbers count down
-    /// from the top of the address range, where no allocation lives. Only
-    /// the slot's own packed form counts: a pack job landing doesn't
-    /// change the key of a slot that is still open.
+    /// from the top of the address range, where no allocation lives. A
+    /// form a pack job made counts too (huge-scene E3e): the key changes
+    /// once when the job lands, and the copy that then sheds its open form
+    /// is never opened again by a view that keys on it.
     pub fn cache_id(&self) -> usize {
-        if self.packed.is_some() {
+        if self.packed_form().is_some() {
             usize::MAX - self.stamp as usize
         } else {
             self.shared().addr()

@@ -631,6 +631,8 @@ fn a_pack_job_packs_every_copy_of_the_content() {
     assert_eq!(shed.stamp(), slot.stamp());
     assert_eq!(shed, mesh);
     shed.validate().unwrap();
+    assert_eq!(shed.cache_id(), slot.cache_id(), "keyed by content");
+    assert!(shed.is_packed(), "a view's key opens nothing");
     assert_eq!(read_opens(), opens, "nothing was opened");
     // `pack` adopts the job's form instead of packing again.
     let mut live = slot;
