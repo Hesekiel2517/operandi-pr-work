@@ -69,6 +69,8 @@ mod acs3_ikfk;
 mod acs3_leftovers;
 #[path = "acs3_retarget.rs"]
 mod acs3_retarget;
+#[path = "acs3_skeleton_bake.rs"]
+mod acs3_skeleton_bake;
 #[path = "acs3_spaces.rs"]
 mod acs3_spaces;
 #[path = "acs3_spline_spine.rs"]
