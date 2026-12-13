@@ -238,3 +238,8 @@ stack of boxes (body, two arms, two legs, head) is fine.
     don't slide while the source's foot is planted. Undo, then
     Shift+click Bake (turns only): the feet now float, sink or slide
     where the proportions differ.
+
+## Car preset
+
+- In **Setup → Rig → Auto Rig → Car**, choose **New Car Rig**, fit the right wheel guides, add a rear axle and choose **Build Skeleton**. Check that the left wheels mirror the right guides.
+- Select a curved route, choose **Set Path From Mesh** and switch to **Animate Context**. Select **Body_Panel (Ctrl)** and scrub **Offset**. Check that the body follows the route, the wheels roll, and the front axle steers. Undo the path replacement and confirm that the starter route returns.

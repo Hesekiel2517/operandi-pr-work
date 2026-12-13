@@ -1404,10 +1404,10 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.physics.query`** — Read the Dynamics Solvers (settings, frame range, cache: valid, stale and missing frames, problems), every physics body's settings (goal included), every Dynamics Constraint (with whether it has broken by the current frame), every Dynamics Force, every Particles item (with how many particles it shows) and every Particle Emitter as JSON. No arguments.
 - **`operandi.physics.events`** — Read every event of the simulated frames of every Dynamics Solver: impacts (two bodies that start touching at least minImpulse hard, with the place) and constraints that broke, by solver and frame, as JSON.
   - `minImpulse` (number): Leave out impacts softer than this, N·s; default 1.
-- **`operandi.acs.rigAdd`** — Add a Biped rig: a root Group Locator named name holding a Guides group with the Biped's guides (ACS3's Biped: spine, neck, head, jaw, eyes, shoulders, arms, fingers and legs with foot pivots, left and right), height tall, standing at position facing +Z. One undo step; the rig is selected.
-  - `preset` (string): biped (default: the ACS3 Biped), retargetBiped, retargetBipedGame, retargetBipedUnreal (ACS3's Retarget Biped and its face-less variants) or simpleBiped (the 15-guide biped of older scenes).
+- **`operandi.acs.rigAdd`** — Add an Auto Rig preset in the Guide context, facing +Z. Biped guides cover the character body and limbs. Car guides cover the body and axles. One undo step, with the new rig selected.
+  - `preset` (string): biped (default: the ACS3 Biped), retargetBiped, retargetBipedGame, retargetBipedUnreal (ACS3's Retarget Biped and its face-less variants), car (path-driven vehicle) or simpleBiped (the 15-guide biped of older scenes).
   - `name` (string): The root's name (default Biped).
-  - `height` (number): Reference size: the character's height in metres (default 1.8).
+  - `height` (number): Reference size in metres (default 1.8). Use 5 for the Car preset's original scale.
   - `position` (string): Where its feet stand, x,y,z (default 0,0,0).
 - **`operandi.acs.bind`** — Bind the meshes (items, default the selected meshes) to the rig's skeleton from its root joint, one undo step; the rig goes to the Form context. Takes operandi.skin.bind's options (type heat by default, falloff, segments, limitWeights, weightsPerVertex, minimumWeight, dualQuaternion).
   - `rig` (integer): The rig's root (default the selected rig, else the newest).
@@ -1520,7 +1520,7 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `limb` (string): arm.L, arm.R, leg.L or leg.R (default the limb of the selected controller).
   - `to` (string): ik, fk or toggle (default toggle).
   - `match` (boolean): Match the pose before switching (default true).
-- **`operandi.acs.panelSet`** — Set a channel of one of the rig's panel controllers, one undo step, keyed per Auto Key like any user channel. Leg and Arm panels: IKFKBlend, AutoSteppedBlending, IKStretching, SoftIK, IsolateOrientation, Thigh/Shin/Arm/Forearm AutoTwist and ManualTwist, MinimumTwist and MaximumTwist. Spine: StretchAmount, IsolateOrientation. Head and Eyes: Targeting, SteppedBlending, PinToTarget, TargetStretchAmount, IsolateOrientation. Shoulders: Targeting, PinToTarget, AutoStretchAmount. Base: CycleMode. Neck and fingers: IsolateOrientation, IndControllersVisible.
+- **`operandi.acs.panelSet`** — Set a channel of one of the rig's panel controllers, one undo step, keyed per Auto Key like any user channel. Leg and Arm panels: IKFKBlend, AutoSteppedBlending, IKStretching, SoftIK, IsolateOrientation, Thigh/Shin/Arm/Forearm AutoTwist and ManualTwist, MinimumTwist and MaximumTwist. Spine: StretchAmount, IsolateOrientation. Head and Eyes: Targeting, SteppedBlending, PinToTarget, TargetStretchAmount, IsolateOrientation. Shoulders: Targeting, PinToTarget, AutoStretchAmount. Base: CycleMode. Neck and fingers: IsolateOrientation, IndControllersVisible. Car Body: Offset, FrontWheelsPathOffset, EnableAutoBanking, AutoBankingStrength, MaximumAutoBankingAngle.
   - `rig` (integer): The rig's root (default the selected rig, else the newest).
   - `panel` (string, required): The panel: its part (leg.L, arm.R, spine, neck, head, eyes, shoulder.L, base, thumb.L ...), its role (leg.L.panel) or its id.
   - `channel` (string, required): The channel's name (IKStretching).
@@ -1711,6 +1711,17 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `step` (number): Record every step-th frame, 1 to 100 (default 1); the movie plays at the scene rate divided by it.
   - `alpha` (boolean): Transparent background (default false). Use mov or images and a GPU-backed 3D view with a built-in shading style. MOV uses ProRes 4444 when available.
   - `burnIn` (boolean): Burn the frame number into the movie's lower left corner (default false; needs ffmpeg's drawtext, skipped with a note when it has none).
+- **`operandi.acs.carSetPathFromMesh`** — Copy a mesh containing a curve into the built Car's internal path mesh, preserving the source and its world geometry. The first curve supplies the route. One undo step.
+  - `rig` (integer): The Car rig's root (default the selected Car, else the newest Car).
+  - `mesh` (integer): The source mesh (default the first selected mesh).
+- **`operandi.acs.carSelectPathMesh`** — Add the built Car's internal path mesh to the item selection.
+  - `rig` (integer): The Car rig's root (default the selected Car, else the newest Car).
+- **`operandi.acs.carRearAxles`** — Set the Car's rear axle count. A built skeleton updates in the same undo step. Removing joints in use by a skin is refused.
+  - `rig` (integer): The Car rig's root (default the selected Car, else the newest Car).
+  - `count` (integer or string, required): Rear axle count (zero or more), more or fewer.
+- **`operandi.acs.carFrontAxle`** — Add or remove the Car's front axle. A built skeleton updates in the same undo step. Removing joints in use by a skin is refused.
+  - `rig` (integer): The Car rig's root (default the selected Car, else the newest Car).
+  - `enabled` (boolean or string, required): True, false, or toggle.
 - **`operandi.key.offset`** — Move the selected keys by frames in time and by value, one undo step (GE-40/45).
   - `frames` (number): Frames to move by (default 0).
   - `value` (number): Value to add (default 0).

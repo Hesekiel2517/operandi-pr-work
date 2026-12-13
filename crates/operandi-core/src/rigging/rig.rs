@@ -361,6 +361,8 @@ pub const KINDS: &[&str] = &[
     "orientSpace",
     // The Auto Rig's twist spreading (acs3_twist.rs); not in the menus.
     "twist",
+    crate::rigging::acs3_car::KIND,
+    crate::rigging::acs3_car::BODY_PIVOT,
 ];
 
 /// Modifier kinds (RG-60..62), in menu order.
@@ -431,6 +433,8 @@ pub fn label(kind: &str) -> String {
         "orientSpace" => "Orientation Space".into(),
         "aimStretch" => "Aim Stretch".into(),
         "twist" => "Twist Constraint".into(),
+        crate::rigging::acs3_car::KIND => "Car Path".into(),
+        crate::rigging::acs3_car::BODY_PIVOT => "Car Body Pivot".into(),
         other => match crate::ik::label(other) {
             Some(l) => l.into(),
             None => format!("{other} (missing)"),

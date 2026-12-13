@@ -4,13 +4,13 @@ use super::*;
 pub(super) const COMMANDS: &[Entry] = &[
     // Character rigs (character_rig.rs, BEHAVIOR-ACS-FEATURES; after ACS
     // by Lukasz Pazera, MIT). ACS-00: each is reachable over MCP.
-    script("operandi.acs.rigAdd", Items, "New Biped Rig (ACS-10, ACS-12): a rig root with a Biped's guides in the Guide context, ready to fit to a character.")
+    script("operandi.acs.rigAdd", Items, "New Auto Rig (ACS-10, ACS-12): a rig root with guides in the Guide context.")
         .on_editor(
-            "Add a Biped rig: a root Group Locator named name holding a Guides group with the Biped's guides (ACS3's Biped: spine, neck, head, jaw, eyes, shoulders, arms, fingers and legs with foot pivots, left and right), height tall, standing at position facing +Z. One undo step; the rig is selected.",
+            "Add an Auto Rig preset in the Guide context, facing +Z. Biped guides cover the character body and limbs. Car guides cover the body and axles. One undo step, with the new rig selected.",
             &[
-            jopt("preset", "string", "biped (default: the ACS3 Biped), retargetBiped, retargetBipedGame, retargetBipedUnreal (ACS3's Retarget Biped and its face-less variants) or simpleBiped (the 15-guide biped of older scenes)."),
+            jopt("preset", "string", "biped (default: the ACS3 Biped), retargetBiped, retargetBipedGame, retargetBipedUnreal (ACS3's Retarget Biped and its face-less variants), car (path-driven vehicle) or simpleBiped (the 15-guide biped of older scenes)."),
             jopt("name", "string", "The root's name (default Biped)."),
-            jopt("height", "number", "Reference size: the character's height in metres (default 1.8)."),
+            jopt("height", "number", "Reference size in metres (default 1.8). Use 5 for the Car preset's original scale."),
             jopt("position", "string", "Where its feet stand, x,y,z (default 0,0,0)."),
         ],
             crate::character_rig_commands::run,
@@ -384,7 +384,7 @@ pub(super) const COMMANDS: &[Entry] = &[
         .example("operandi.acs.ikfk limb:arm.L to:ik"),
     script("operandi.acs.panelSet", Items, "Set Panel Channel (ACS3 port phase 2): one of an Auto Rig panel controller's channels: IK/FK blend, auto stepped blending, IK stretching, soft IK, twist (auto, minimum, maximum, manual), isolate orientation, spine stretch, show controllers, cycle mode.")
         .on_editor(
-            "Set a channel of one of the rig's panel controllers, one undo step, keyed per Auto Key like any user channel. Leg and Arm panels: IKFKBlend, AutoSteppedBlending, IKStretching, SoftIK, IsolateOrientation, Thigh/Shin/Arm/Forearm AutoTwist and ManualTwist, MinimumTwist and MaximumTwist. Spine: StretchAmount, IsolateOrientation. Head and Eyes: Targeting, SteppedBlending, PinToTarget, TargetStretchAmount, IsolateOrientation. Shoulders: Targeting, PinToTarget, AutoStretchAmount. Base: CycleMode. Neck and fingers: IsolateOrientation, IndControllersVisible.",
+            "Set a channel of one of the rig's panel controllers, one undo step, keyed per Auto Key like any user channel. Leg and Arm panels: IKFKBlend, AutoSteppedBlending, IKStretching, SoftIK, IsolateOrientation, Thigh/Shin/Arm/Forearm AutoTwist and ManualTwist, MinimumTwist and MaximumTwist. Spine: StretchAmount, IsolateOrientation. Head and Eyes: Targeting, SteppedBlending, PinToTarget, TargetStretchAmount, IsolateOrientation. Shoulders: Targeting, PinToTarget, AutoStretchAmount. Base: CycleMode. Neck and fingers: IsolateOrientation, IndControllersVisible. Car Body: Offset, FrontWheelsPathOffset, EnableAutoBanking, AutoBankingStrength, MaximumAutoBankingAngle.",
             &[
             jopt("rig", "integer", "The rig's root (default the selected rig, else the newest)."),
             jreq("panel", "string", "The panel: its part (leg.L, arm.R, spine, neck, head, eyes, shoulder.L, base, thumb.L ...), its role (leg.L.panel) or its id."),
@@ -969,4 +969,49 @@ pub(super) const COMMANDS: &[Entry] = &[
         .side_effect()
         .operandi()
         .example("operandi.view.playblast scale:0.5"),
+    script("operandi.acs.carSetPathFromMesh", Items, "Set Path From Mesh: copy a selected curve into the Car's path mesh.")
+        .on_editor(
+            "Copy a mesh containing a curve into the built Car's internal path mesh, preserving the source and its world geometry. The first curve supplies the route. One undo step.",
+            &[
+                jopt("rig", "integer", "The Car rig's root (default the selected Car, else the newest Car)."),
+                jopt("mesh", "integer", "The source mesh (default the first selected mesh)."),
+            ],
+            crate::rigging::acs3_car::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.acs.carSetPathFromMesh"),
+    script("operandi.acs.carSelectPathMesh", Items, "Select Path Mesh: add the Car's internal path mesh to the item selection.")
+        .on_editor(
+            "Add the built Car's internal path mesh to the item selection.",
+            &[jopt("rig", "integer", "The Car rig's root (default the selected Car, else the newest Car).")],
+            crate::rigging::acs3_car::run,
+        )
+        .ui()
+        .operandi()
+        .example("operandi.acs.carSelectPathMesh"),
+    script("operandi.acs.carRearAxles", Items, "Rear Axles: change how many rear axles the Car has.")
+        .on_editor(
+            "Set the Car's rear axle count. A built skeleton updates in the same undo step. Removing joints in use by a skin is refused.",
+            &[
+                jopt("rig", "integer", "The Car rig's root (default the selected Car, else the newest Car)."),
+                jreq("count", "integer or string", "Rear axle count (zero or more), more or fewer."),
+            ],
+            crate::rigging::acs3_car::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.acs.carRearAxles count:2"),
+    script("operandi.acs.carFrontAxle", Items, "Front Axle: add or remove the Car's front axle.")
+        .on_editor(
+            "Add or remove the Car's front axle. A built skeleton updates in the same undo step. Removing joints in use by a skin is refused.",
+            &[
+                jopt("rig", "integer", "The Car rig's root (default the selected Car, else the newest Car)."),
+                jreq("enabled", "boolean or string", "True, false, or toggle."),
+            ],
+            crate::rigging::acs3_car::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.acs.carFrontAxle enabled:false"),
 ];

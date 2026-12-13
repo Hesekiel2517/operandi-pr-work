@@ -255,7 +255,7 @@ fn headless_entries_carry_their_arguments() {
     // operandi.physics.surface.add / set / freeze (stage 11).
     // Six operandi.transform.*Entry commands (transform stacks, #1074).
     // operandi.channel.haulAssign / haulClear (Channel Haul assignments).
-    assert_eq!(crate::command_exec::specs().count(), 558);
+    assert_eq!(crate::command_exec::specs().count(), 562);
 }
 
 #[test]

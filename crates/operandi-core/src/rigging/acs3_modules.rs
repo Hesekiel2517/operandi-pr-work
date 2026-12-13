@@ -25,6 +25,7 @@
 use crate::Result;
 use crate::acs3_controllers::{ControllerPlan, Look};
 use crate::character_rig::{BipedOptions, JointPlan, Side};
+use crate::rigging::acs3_car;
 use glam::DVec3;
 use serde::{Deserialize, Serialize};
 
@@ -250,6 +251,8 @@ pub fn joints(
                 "footTip",
             )?,
             (ARM | BIPED_LEG, true) => twist_joints(&mut j, m)?,
+            (acs3_car::PATH_CAR_BODY, false) => acs3_car::body_joints(&mut j, m)?,
+            (acs3_car::PATH_CAR_WHEELS, false) => acs3_car::wheel_joints(&mut j, m, parent)?,
             (RETARGET_ROOT, false) => crate::rigging::acs3_retarget_root::joints(&mut j, m)?,
             _ => {}
         }
@@ -445,6 +448,8 @@ pub fn controllers(
             BIPED_LEG => {
                 limb_controllers(&mut c, m, parent, &["thigh", "shin", "foot", "footToes"])
             }
+            acs3_car::BASE => acs3_car::base_controller(&mut c, m),
+            acs3_car::PATH_CAR_BODY => acs3_car::body_controllers(&mut c, m, parent),
             RETARGET_ROOT => crate::rigging::acs3_retarget_root::controllers(&mut c, m),
             _ => {}
         }

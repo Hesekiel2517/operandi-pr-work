@@ -146,6 +146,9 @@ pub fn plan(rig: &CharacterRig) -> Vec<ControllerPlan> {
 /// The look of the controller with `role` (None if the template has no
 /// such controller).
 pub fn look(rig: &CharacterRig, role: &str) -> Option<Look> {
+    if let Some(look) = crate::rigging::acs3_car::panel_look(rig, role) {
+        return Some(look);
+    }
     if crate::acs3_ik::is_ik_role(role) {
         return crate::acs3_ik::look(role);
     }
@@ -277,15 +280,18 @@ pub fn build(scene: &mut Scene, root: u64) -> Result<()> {
     }
     // The IK, stretch and panel controllers are their own modules' to
     // keep (they run after this).
-    made.extend(
-        rig.controllers
-            .iter()
-            .filter(|p| built_elsewhere(&p.role))
-            .cloned(),
-    );
+    let retained = rig
+        .controllers
+        .iter()
+        .filter(|p| built_elsewhere(&p.role) && !plan.iter().any(|new| new.role == p.role));
+    made.extend(retained.cloned());
     let c = scene.character_rig_mut(root).expect("checked");
     c.controllers = made;
     c.controllers_group = Some(group);
+    if crate::rigging::acs3_car::is_car(c) {
+        crate::rigging::acs3_spaces::build(scene, root, &before)?;
+        return crate::rigging::acs3_car::build(scene, root);
+    }
     crate::rigging::acs3_base::build(scene, root)?;
     crate::acs3_spline_spine::build(scene, root)?;
     crate::acs3_ik::build(scene, root)?;

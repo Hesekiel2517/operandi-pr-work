@@ -319,6 +319,45 @@
       "tooltip": "A Biped rig with guides to fit to your character (ACS-10). Auto Rig, ported from Auto Character System 3 by Lukasz Pazera (MIT) · operandi.acs.rigAdd"
     },
     {
+      "form": {
+        "style": "flyout",
+        "controls": [
+          {
+            "command": "operandi.acs.rigAdd preset:car name:Car height:5",
+            "label": "New Car Rig",
+            "tooltip": "Add a Car rig with guides for the body and axles · operandi.acs.rigAdd"
+          },
+          {
+            "command": "operandi.acs.carSetPathFromMesh",
+            "label": "Set Path From Mesh",
+            "tooltip": "Copy the selected curve mesh into the Car’s path mesh · operandi.acs.carSetPathFromMesh"
+          },
+          {
+            "command": "operandi.acs.carSelectPathMesh",
+            "label": "Select Path Mesh",
+            "tooltip": "Add the Car’s internal path mesh to the item selection · operandi.acs.carSelectPathMesh"
+          },
+          {
+            "command": "operandi.acs.carFrontAxle enabled:toggle",
+            "label": "Toggle Front Axle",
+            "tooltip": "Add or remove the front axle · operandi.acs.carFrontAxle"
+          },
+          {
+            "command": "operandi.acs.carRearAxles count:more",
+            "label": "Add Rear Axle",
+            "tooltip": "Add an axle behind the last rear axle · operandi.acs.carRearAxles"
+          },
+          {
+            "command": "operandi.acs.carRearAxles count:fewer",
+            "label": "Remove Rear Axle",
+            "tooltip": "Remove the last rear axle · operandi.acs.carRearAxles"
+          }
+        ]
+      },
+      "label": "Car",
+      "tooltip": "Create a Car rig, choose its path or change its axles"
+    },
+    {
       "command": "operandi.acs.guideFit",
       "label": "Fit Guides to Mesh",
       "icon": "guide-fit",
