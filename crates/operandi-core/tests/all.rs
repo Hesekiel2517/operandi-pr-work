@@ -73,6 +73,8 @@ mod acs3_leftovers;
 mod acs3_module_commands;
 #[path = "acs3_modules.rs"]
 mod acs3_modules;
+#[path = "acs3_quadruped.rs"]
+mod acs3_quadruped;
 #[path = "acs3_retarget.rs"]
 mod acs3_retarget;
 #[path = "acs3_retarget_biped.rs"]

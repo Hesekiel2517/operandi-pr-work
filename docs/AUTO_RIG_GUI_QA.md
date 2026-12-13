@@ -238,3 +238,9 @@ stack of boxes (body, two arms, two legs, head) is fine.
     don't slide while the source's foot is planted. Undo, then
     Shift+click Bake (turns only): the feet now float, sink or slide
     where the proportions differ.
+33. **Quadruped and Rex (R2).** Add each preset from the command bar and
+    build it. In Animate, move Heel up and forward. Check that the back
+    knee points forward, the front knee points back, and the hock follows
+    the foot. Turn IKOrientation around local Z and check that the foot
+    stays put. Turn IK Foot Auto Aim off and repeat the Heel move. In
+    Guide, flip a tail, rebuild, then turn Bend and check the tip follows.

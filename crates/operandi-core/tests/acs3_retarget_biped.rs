@@ -92,7 +92,7 @@ fn the_three_presets_have_their_modules() {
         assert!(r.guide("spine.C.seg3").is_none());
         assert_eq!(r.options.spine, 2);
     }
-    assert!(err(&mut e, "operandi.acs.rigAdd preset:quadruped").contains("retargetBiped"));
+    assert!(err(&mut e, "operandi.acs.rigAdd preset:unknown").contains("retargetBiped"));
 }
 
 #[test]

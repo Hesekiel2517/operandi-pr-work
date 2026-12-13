@@ -1424,9 +1424,9 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.physics.query`** — Read the Dynamics Solvers (settings, frame range, cache: valid, stale and missing frames, problems), every physics body's settings (goal included), every Dynamics Constraint (with whether it has broken by the current frame), every Dynamics Force, every Particles item (with how many particles it shows) and every Particle Emitter as JSON. No arguments.
 - **`operandi.physics.events`** — Read every event of the simulated frames of every Dynamics Solver: impacts (two bodies that start touching at least minImpulse hard, with the place) and constraints that broke, by solver and frame, as JSON.
   - `minImpulse` (number): Leave out impacts softer than this, N·s; default 1.
-- **`operandi.acs.rigAdd`** — Add a Biped rig: a root Group Locator named name holding a Guides group with the Biped's guides (ACS3's Biped: spine, neck, head, jaw, eyes, shoulders, arms, fingers and legs with foot pivots, left and right), height tall, standing at position facing +Z. One undo step; the rig is selected.
-  - `preset` (string): biped (default: the ACS3 Biped), retargetBiped, retargetBipedGame, retargetBipedUnreal (ACS3's Retarget Biped and its face-less variants) or simpleBiped (the 15-guide biped of older scenes).
-  - `name` (string): The root's name (default Biped).
+- **`operandi.acs.rigAdd`** — Add a character rig with the chosen preset’s guides, height tall, standing at position facing +Z. One undo step; the rig is selected.
+  - `preset` (string): biped (default: the ACS3 Biped), retargetBiped, retargetBipedGame, retargetBipedUnreal (ACS3's Retarget Biped and its face-less variants), quadruped, rex, or simpleBiped (the 15-guide biped of older scenes).
+  - `name` (string): The root’s name (defaults to the preset label).
   - `height` (number): Reference size: the character's height in metres (default 1.8).
   - `position` (string): Where its feet stand, x,y,z (default 0,0,0).
 - **`operandi.acs.bind`** — Bind the meshes (items, default the selected meshes) to the rig's skeleton from its root joint, one undo step; the rig goes to the Form context. Takes operandi.skin.bind's options (type heat by default, falloff, segments, limitWeights, weightsPerVertex, minimumWeight, dualQuaternion).
@@ -1537,7 +1537,7 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `angle` (number, required): How far to turn, in radians.
 - **`operandi.acs.ikfk`** — Switch an arm or leg of the rig between IK and FK, one undo step. With match on (the default) the controllers being switched to first take the limb's current pose: FK controllers copy the IK pose, or the IK hand (or reverse foot) and pole move to the FK pose. In the Animate context only the active mode's controllers show.
   - `rig` (integer): The rig's root (default the selected rig, else the newest).
-  - `limb` (string): arm.L, arm.R, leg.L or leg.R (default the limb of the selected controller).
+  - `limb` (string): Limb module id, such as arm.L, leg.R, or frontLeg.L (defaults to the selected controller’s limb).
   - `to` (string): ik, fk or toggle (default toggle).
   - `match` (boolean): Match the pose before switching (default true).
 - **`operandi.acs.panelSet`** — Set a channel of one of the rig's panel controllers, one undo step, keyed per Auto Key like any user channel. Leg and Arm panels: IKFKBlend, AutoSteppedBlending, IKStretching, SoftIK, IsolateOrientation, Thigh/Shin/Arm/Forearm AutoTwist and ManualTwist, MinimumTwist and MaximumTwist. Spine: StretchAmount, IsolateOrientation. Head and Eyes: Targeting, SteppedBlending, PinToTarget, TargetStretchAmount, IsolateOrientation. Shoulders: Targeting, PinToTarget, AutoStretchAmount. Base: CycleMode. Neck and fingers: IsolateOrientation, IndControllersVisible.
@@ -1779,6 +1779,9 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `controller` (boolean): Whether it has FK controllers.
   - `plug` (string): The module it plugs into, or none.
   - `socket` (string): The socket it plugs into.
+- **`operandi.acs.guideFlip`** — Flip the first guide of a Quadruped or Rex FK chain. Build Skeleton applies its new direction.
+  - `rig` (integer): Rig root item id (default: selected or newest rig).
+  - `module` (string): FK chain module id, for example tail.C or tail2.C.
 - **`operandi.key.offset`** — Move the selected keys by frames in time and by value, one undo step (GE-40/45).
   - `frames` (number): Frames to move by (default 0).
   - `value` (number): Value to add (default 0).

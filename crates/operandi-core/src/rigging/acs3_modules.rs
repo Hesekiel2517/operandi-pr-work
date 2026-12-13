@@ -43,6 +43,10 @@ pub const SPINE: &str = "std.spine";
 pub const ARM: &str = "std.arm.v2";
 /// The Biped leg (ACS3 `std.bipedLeg.v2`).
 pub const BIPED_LEG: &str = "std.bipedLeg.v2";
+/// The quadruped leg (QL-01).
+pub const QUAD_LEG: &str = "std.quadLeg";
+/// The rig-space controller, without a bind joint.
+pub const BASE: &str = "base";
 /// The Retarget Biped's root: pelvis joint, Main and Hips controllers
 /// (ACS3 `std.bpdRetargetRoot`; acs3_retarget_root.rs).
 pub const RETARGET_ROOT: &str = "std.bpdRetargetRoot";
@@ -127,7 +131,7 @@ impl ModuleInstance {
     }
 
     /// The value of its `i`-th option.
-    fn option(&self, o: &BipedOptions, i: usize) -> u32 {
+    pub(super) fn option(&self, o: &BipedOptions, i: usize) -> u32 {
         self.options
             .get(i)
             .and_then(|name| o.get(name))
@@ -144,6 +148,8 @@ impl ModuleInstance {
         match (self.kind.as_str(), socket) {
             (FK_CHAIN, "end") => self.role(&format!("seg{}", self.segments(o))),
             (RETARGET_ROOT, "hips") => self.role("main"),
+            (SPINE, "hips") => self.role("root"),
+            (QUAD_LEG, "footToes") => self.role("toeBase"),
             _ => self.role(socket),
         }
     }
@@ -161,7 +167,7 @@ impl ModuleInstance {
 fn plug_role(modules: &[ModuleInstance], m: &ModuleInstance, o: &BipedOptions) -> Option<String> {
     let plug = m.plug.as_ref()?;
     let target = modules.iter().find(|t| t.id() == plug.module)?;
-    Some(target.socket(&plug.socket, o))
+    (target.kind != BASE).then(|| target.socket(&plug.socket, o))
 }
 
 /// The modules in build order: each top-level module, then (recursively)
@@ -192,11 +198,11 @@ fn walk(modules: &[ModuleInstance]) -> Vec<(&ModuleInstance, bool)> {
 
 /// Collects joint plans.
 pub(crate) struct Joints<'a> {
-    o: &'a BipedOptions,
+    pub(super) o: &'a BipedOptions,
     pub(crate) at: &'a dyn Fn(&str) -> Result<DVec3>,
     /// Whether the rig's template has a guide with this role.
     guided: &'a dyn Fn(&str) -> bool,
-    out: Vec<JointPlan>,
+    pub(super) out: Vec<JointPlan>,
 }
 
 impl Joints<'_> {
@@ -249,6 +255,7 @@ pub fn joints(
                 &["thigh", "shin", "foot", "footToes"],
                 "footTip",
             )?,
+            (QUAD_LEG, false) => super::acs3_quad_leg::joints(&mut j, m, parent)?,
             (ARM | BIPED_LEG, true) => twist_joints(&mut j, m)?,
             (RETARGET_ROOT, false) => crate::rigging::acs3_retarget_root::joints(&mut j, m)?,
             _ => {}
@@ -445,6 +452,7 @@ pub fn controllers(
             BIPED_LEG => {
                 limb_controllers(&mut c, m, parent, &["thigh", "shin", "foot", "footToes"])
             }
+            QUAD_LEG => super::acs3_quad_leg::controllers(&mut c, m, parent),
             RETARGET_ROOT => crate::rigging::acs3_retarget_root::controllers(&mut c, m),
             _ => {}
         }

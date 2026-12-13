@@ -3,8 +3,6 @@ use glam::DVec3;
 
 mod activate;
 mod command;
-#[cfg(test)]
-mod command_cost_probe;
 mod context;
 mod dispatch;
 mod dispatch_commands;

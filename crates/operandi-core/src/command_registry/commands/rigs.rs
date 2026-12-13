@@ -4,12 +4,12 @@ use super::*;
 pub(super) const COMMANDS: &[Entry] = &[
     // Character rigs (character_rig.rs, BEHAVIOR-ACS-FEATURES; after ACS
     // by Lukasz Pazera, MIT). ACS-00: each is reachable over MCP.
-    script("operandi.acs.rigAdd", Items, "New Biped Rig (ACS-10, ACS-12): a rig root with a Biped's guides in the Guide context, ready to fit to a character.")
+    script("operandi.acs.rigAdd", Items, "New Biped Rig (ACS-10, ACS-12): a rig root with the chosen preset’s guides in the Guide context, ready to fit to a character.")
         .on_editor(
-            "Add a Biped rig: a root Group Locator named name holding a Guides group with the Biped's guides (ACS3's Biped: spine, neck, head, jaw, eyes, shoulders, arms, fingers and legs with foot pivots, left and right), height tall, standing at position facing +Z. One undo step; the rig is selected.",
+            "Add a character rig with the chosen preset’s guides, height tall, standing at position facing +Z. One undo step; the rig is selected.",
             &[
-            jopt("preset", "string", "biped (default: the ACS3 Biped), retargetBiped, retargetBipedGame, retargetBipedUnreal (ACS3's Retarget Biped and its face-less variants) or simpleBiped (the 15-guide biped of older scenes)."),
-            jopt("name", "string", "The root's name (default Biped)."),
+            jopt("preset", "string", "biped (default: the ACS3 Biped), retargetBiped, retargetBipedGame, retargetBipedUnreal (ACS3's Retarget Biped and its face-less variants), quadruped, rex, or simpleBiped (the 15-guide biped of older scenes)."),
+            jopt("name", "string", "The root’s name (defaults to the preset label)."),
             jopt("height", "number", "Reference size: the character's height in metres (default 1.8)."),
             jopt("position", "string", "Where its feet stand, x,y,z (default 0,0,0)."),
         ],
@@ -373,11 +373,11 @@ pub(super) const COMMANDS: &[Entry] = &[
             "Switch an arm or leg of the rig between IK and FK, one undo step. With match on (the default) the controllers being switched to first take the limb's current pose: FK controllers copy the IK pose, or the IK hand (or reverse foot) and pole move to the FK pose. In the Animate context only the active mode's controllers show.",
             &[
             jopt("rig", "integer", "The rig's root (default the selected rig, else the newest)."),
-            jopt("limb", "string", "arm.L, arm.R, leg.L or leg.R (default the limb of the selected controller)."),
+            jopt("limb", "string", "Limb module id, such as arm.L, leg.R, or frontLeg.L (defaults to the selected controller’s limb)."),
             jopt("to", "string", "ik, fk or toggle (default toggle)."),
             jopt("match", "boolean", "Match the pose before switching (default true)."),
         ],
-            crate::character_rig_commands::run,
+            crate::rigging::acs3_quad_leg::switch,
         )
         .undo()
         .operandi()
@@ -1103,4 +1103,16 @@ pub(super) const COMMANDS: &[Entry] = &[
         .undo()
         .operandi()
         .example("operandi.acs.moduleSet module:neck.C count:3"),
+    script("operandi.acs.guideFlip", Items, "Flip Guide Direction (FC-02): turn a Quadruped or Rex FK chain’s first guide by 180 degrees around Y.")
+        .on_editor(
+            "Flip the first guide of a Quadruped or Rex FK chain. Build Skeleton applies its new direction.",
+            &[
+                jopt("rig", "integer", "Rig root item id (default: selected or newest rig)."),
+                jopt("module", "string", "FK chain module id, for example tail.C or tail2.C."),
+            ],
+            crate::rigging::acs3_preset_quadruped::flip_guide,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.acs.guideFlip module:tail.C"),
 ];
