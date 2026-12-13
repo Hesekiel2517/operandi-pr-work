@@ -46,6 +46,73 @@ fn empty_spot(a: &Operandi) -> Pos2 {
     a.viewport_rect.left_top() + vec2(120., 140.)
 }
 
+fn drag(a: &mut Operandi, ctx: &Context, button: PointerButton, delta: Vec2) {
+    let at = empty_spot(a);
+    frame(a, ctx, vec![Event::PointerMoved(at)]);
+    frame(a, ctx, vec![press(at, button, true)]);
+    frame(a, ctx, vec![Event::PointerMoved(at + delta)]);
+    frame(a, ctx, vec![press(at + delta, button, false)]);
+}
+
+#[test]
+fn clearing_item_transform_hauls_removes_the_explicit_drag() {
+    use crate::anim::{channels_list_haul::HaulAsk, properties_haul::haul_lines};
+
+    let ctx = Context::default();
+    let (mut a, x) = hauling(&ctx);
+    let keys = std::slice::from_ref(&x);
+    for action in [HaulAsk::ClearThis, HaulAsk::ClearAll] {
+        a.execute(&format!(
+            "operandi.channel.haulAssign channels:{} button:right axis:up",
+            x.text()
+        ));
+        let start = value(&a, &x);
+        let up = vec2(0., -60.);
+        drag(&mut a, &ctx, PointerButton::Secondary, up);
+        let moved = value(&a, &x);
+        assert!(moved > start);
+
+        let row = a.row_haul(keys, true).unwrap();
+        for line in haul_lines(action, &row) {
+            a.execute(&line);
+        }
+        let row = a.row_haul(keys, true).unwrap();
+        assert!(!row.own && !row.any);
+        assert!(a.editor.anim.selected_channels.contains(&x));
+
+        let steps = a.editor.history.undo.len();
+        drag(&mut a, &ctx, PointerButton::Secondary, up);
+        assert_eq!(value(&a, &x), moved, "the cleared drag has no effect");
+        assert_eq!(a.editor.history.undo.len(), steps);
+        drag(&mut a, &ctx, PointerButton::Primary, vec2(60., 0.));
+        assert!(value(&a, &x) > moved, "OH-30 selected-channel fallback");
+    }
+}
+
+#[test]
+fn a_vertical_item_transform_haul_ignores_a_sideways_drag() {
+    let ctx = Context::default();
+    let (mut a, x) = hauling(&ctx);
+    a.execute(&format!(
+        "operandi.channel.haulAssign channels:{} button:left axis:up",
+        x.text()
+    ));
+    let steps = a.editor.history.undo.len();
+    drag(&mut a, &ctx, PointerButton::Primary, vec2(60., 0.));
+    assert_eq!(
+        value(&a, &x),
+        0.,
+        "the explicit slot suppresses the fallback"
+    );
+    // A mostly sideways drag often has a little vertical pointer drift.
+    drag(&mut a, &ctx, PointerButton::Primary, vec2(60., -2.));
+    assert_eq!(value(&a, &x), 0., "sideways motion with slight drift");
+    assert_eq!(a.editor.history.undo.len(), steps);
+    drag(&mut a, &ctx, PointerButton::Primary, vec2(2., -60.));
+    assert!(value(&a, &x) > 0.);
+    assert_eq!(a.editor.history.undo.len(), steps + 1);
+}
+
 #[test]
 fn a_left_drag_moves_the_channel_as_one_undo_step() {
     let ctx = Context::default();

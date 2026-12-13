@@ -170,9 +170,25 @@ pub(crate) fn shading_spec() -> TreeSpec {
 /// The custom value cells and right-click menus.
 struct ShadingHooks<'a> {
     app: &'a mut Operandi,
+    file_pointer: Option<Pos2>,
+    file_drop: &'a mut Option<FileDrop>,
 }
 
 impl TreeHooks<ShaderKey> for ShadingHooks<'_> {
+    fn file_drag_pointer(&self) -> Option<Pos2> {
+        self.file_pointer
+    }
+
+    fn file_drop_target(
+        &mut self,
+        at: DropAt<ShaderKey>,
+        center: Option<ShaderKey>,
+    ) -> Option<DropAt<ShaderKey>> {
+        let (at, target) = self.app.shader_file_drop_target(at, center)?;
+        *self.file_drop = Some(FileDrop::Insert(target));
+        Some(at)
+    }
+
     fn cell(&mut self, ui: &mut Ui, column: usize, key: ShaderKey, rect: Rect) {
         let ShaderKey::Layer(id) = key else {
             return;
@@ -235,6 +251,8 @@ impl TreeHooks<ShaderKey> for ShadingHooks<'_> {
 /// Panel state that isn't part of the document (not undone, not saved).
 #[derive(Default)]
 pub(crate) struct ShadingPanel {
+    /// Insertion point under the OS file drag in this frame.
+    pub(crate) file_drop: Option<FileDrop>,
     /// Texture rows whose locator row is shown (the small expander).
     pub(crate) locator_open: BTreeSet<NodeId>,
     /// The open Rename Material… dialog (#299).
@@ -331,7 +349,7 @@ impl Operandi {
     /// The Shader Tree panel (UIC-152) on the shared tree list: two tool
     /// rows, then the Render trunk with the layers, then the fixed
     /// top-level sections (§2.1).
-    pub(crate) fn shading_section(&mut self, ui: &mut Ui, _area: Rect) {
+    pub(crate) fn shading_section(&mut self, ui: &mut Ui, area: Rect) {
         self.shading_prune();
         self.shading_header(ui);
         let spec = shading_spec();
@@ -347,12 +365,18 @@ impl Operandi {
         self.shading.tree.enter_renames(ui, &rows, focused);
         let mut state = std::mem::take(&mut self.shading.tree);
         let mut editors = std::mem::take(&mut self.text_editors);
+        let file_pointer = self.shader_file_drag_pointer(ui, area);
+        let mut file_drop = file_pointer.map(|_| FileDrop::NoInsertion);
         let events = tree_list::show(
             ui,
             &spec,
             &mut state,
             &rows,
-            &mut ShadingHooks { app: self },
+            &mut ShadingHooks {
+                app: self,
+                file_pointer,
+                file_drop: &mut file_drop,
+            },
             &mut editors,
         );
         self.text_editors = editors;
@@ -391,11 +415,21 @@ impl Operandi {
         for event in events {
             self.shading_event(ui, event, &order);
         }
+        if let Some(target) = file_drop {
+            if ui.ctx().viewport_id() == ViewportId::ROOT {
+                self.shading.file_drop = Some(target);
+            } else {
+                self.route_os_file_drop(ui.ctx(), Some(target));
+            }
+        }
     }
 }
 
 #[path = "shading_panel/events.rs"]
 mod events;
+
+mod file_drop;
+pub(crate) use file_drop::FileDrop;
 
 #[path = "shading_panel/menus.rs"]
 mod menus;
