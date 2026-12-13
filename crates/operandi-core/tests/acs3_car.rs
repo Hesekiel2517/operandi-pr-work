@@ -61,6 +61,20 @@ fn builds_stock_module_list_and_six_binds() {
     let mut e = built();
     let rig = car(&e);
     let modules = rig.module_instances();
+    // X1 reads the Base socket as "Socket" and the axle socket as "Path".
+    let plug = modules[1].plug.as_ref().unwrap();
+    assert_eq!(
+        (plug.module.as_str(), plug.socket.as_str()),
+        ("base.C", "main")
+    );
+    for axle in &modules[2..] {
+        assert_eq!(axle.owner.as_deref(), Some("body.C"));
+        let plug = axle.plug.as_ref().unwrap();
+        assert_eq!(
+            (plug.module.as_str(), plug.socket.as_str()),
+            ("body.C", "path")
+        );
+    }
     let modules: Vec<_> = modules
         .iter()
         .map(|m| (m.name.as_str(), m.kind.as_str()))

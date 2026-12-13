@@ -67,6 +67,9 @@ pub(crate) fn base_controller(c: &mut Ctrls, m: &ModuleInstance) {
 
 pub(crate) fn body_controllers(c: &mut Ctrls, m: &ModuleInstance, parent: Option<&str>) {
     c.push(m, MAIN.into(), "Main", parent, "main");
+    // Place Main at the body bind. The pivot constraint drives that bind
+    // after combining Main and MultiPivot.
+    c.out.last_mut().expect("just pushed").at = Some((MAIN.into(), MAIN.into()));
     for (role, name, piece) in [
         (PIVOT, "MultiPivot", "multiPivot"),
         (PANEL, "Panel", "panel"),
