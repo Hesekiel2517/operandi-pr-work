@@ -60,7 +60,13 @@ pub fn mesh_packs(mesh: &crate::Mesh) -> bool {
 /// True when `mesh` writes a vertex normal map packed (so its scene needs
 /// version 93: older builds read a normal map only as arrays).
 pub fn mesh_packs_normals(mesh: &crate::Mesh) -> bool {
-    let maps = &mesh.attributes.corner_normals;
+    attributes_pack_normals(&mesh.attributes)
+}
+
+/// `mesh_packs_normals` from a mesh's attributes alone, which a packed
+/// mesh keeps as they are (`MeshSlot::read_attributes`).
+pub fn attributes_pack_normals(attributes: &crate::MeshAttributes) -> bool {
+    let maps = &attributes.corner_normals;
     maps.values().any(|m| packs(m.len()))
 }
 

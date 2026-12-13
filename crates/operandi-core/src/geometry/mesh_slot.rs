@@ -169,12 +169,12 @@ pub enum MeshView<'a> {
     Open(&'a Mesh),
     Packed(&'a PackedMesh),
 }
-impl MeshView<'_> {
+impl<'a> MeshView<'a> {
     /// The view as a `MeshRead`, for code written against the trait.
-    pub fn as_read(&self) -> &dyn MeshRead {
-        match self {
-            Self::Open(m) => *m,
-            Self::Packed(p) => *p,
+    pub fn as_read(&self) -> &'a dyn MeshRead {
+        match *self {
+            Self::Open(m) => m,
+            Self::Packed(p) => p,
         }
     }
 }
@@ -359,6 +359,25 @@ impl MeshSlot {
     /// The number of polygons, without opening a packed slot.
     pub fn polygon_count(&self) -> usize {
         self.read().as_read().polygon_count()
+    }
+
+    /// The mesh's attributes (UV map choice, normals, line kinds, Solid
+    /// Sketch ...), without opening a packed slot: a packed form keeps
+    /// them as they are.
+    pub fn read_attributes(&self) -> &crate::MeshAttributes {
+        self.read().as_read().attributes()
+    }
+
+    /// Whether the scene file writes any of this mesh's arrays packed
+    /// (`mesh_pack::mesh_packs`), without opening a packed slot: a packed
+    /// form has at least `PACK_MIN_POLYGONS` polygons (`worth_packing`),
+    /// so it always does; a smaller one made another way is asked open.
+    pub fn writes_packed_arrays(&self) -> bool {
+        match self.read() {
+            MeshView::Open(mesh) => crate::mesh_pack::mesh_packs(mesh),
+            MeshView::Packed(packed) if crate::mesh_pack::packs(packed.polygon_count()) => true,
+            MeshView::Packed(_) => crate::mesh_pack::mesh_packs(self.shared()),
+        }
     }
 
     /// The number of polygon corners, without opening a packed slot.
