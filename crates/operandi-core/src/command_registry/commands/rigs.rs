@@ -969,6 +969,34 @@ pub(super) const COMMANDS: &[Entry] = &[
         .side_effect()
         .operandi()
         .example("operandi.view.playblast scale:0.5"),
+    // UIC-225: writing a scene copy adds no undo step.
+    script(crate::Scene::STANDARDIZE_AUTO_RIG, Items, "Save a copy of the scene with one Auto Rig converted to ordinary items.")
+        .on_editor(
+            "Save <scene><suffix>.opscene beside the saved scene and leave the open scene unchanged. Remove the selected Auto Rig's record while keeping its joints, controllers, constraints, IK and skin.",
+            &[
+                jopt("rig", "integer", "The rig's root (default the selected rig, else the newest)."),
+                jopt("suffix", "string", "Append to the scene name (default _std)."),
+                jopt("delGuide", "boolean", "Delete the rig's guides and Guides group (default true)."),
+            ],
+            crate::rigging::acs3_standardize::run,
+        )
+        .side_effect()
+        .operandi()
+        .example("operandi.acs.standardize suffix:_std delGuide:true"),
+    script("operandi.acs.skeletonBake", Items, "Skeleton Bake: makes an independent, animated copy of the rig's bind skeleton.")
+        .on_editor(
+            "Bake the evaluated bind joints into a separate plain joint hierarchy. The Unreal presets apply export names and orientation offsets. Each whole frame in the inclusive range is keyed, in one undo step.",
+            &[
+                jopt("rig", "integer", "The rig's root (default the selected rig, else the newest)."),
+                jopt("preset", "string", "none (default), unrealBiped or unrealRetargetBiped."),
+                jopt("start", "number", "First frame (default the rig's first key, or 0)."),
+                jopt("end", "number", "Last frame (default the rig's last key, or 1)."),
+            ],
+            crate::rigging::acs3_skeleton_bake::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.acs.skeletonBake preset:unrealBiped start:0 end:24"),
     // Auto Rig module commands (ACS3 parity lane 2f; acs3_module_commands.rs).
     script("operandi.acs.moduleAdd", Items, "Add Module (ACS3 rs.module.add): adds a Joint, Adv Joint, Aim At Joint or FK Chain module to an Auto Rig, plugged into another module's socket.")
         .on_editor(

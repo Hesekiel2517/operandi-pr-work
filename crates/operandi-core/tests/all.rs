@@ -75,10 +75,14 @@ mod acs3_module_commands;
 mod acs3_modules;
 #[path = "acs3_retarget.rs"]
 mod acs3_retarget;
+#[path = "acs3_skeleton_bake.rs"]
+mod acs3_skeleton_bake;
 #[path = "acs3_spaces.rs"]
 mod acs3_spaces;
 #[path = "acs3_spline_spine.rs"]
 mod acs3_spline_spine;
+#[path = "acs3_standardize.rs"]
+mod acs3_standardize;
 #[path = "acs3_stretch_panels.rs"]
 mod acs3_stretch_panels;
 #[path = "action_center_islands.rs"]
@@ -531,6 +535,8 @@ mod loop_slice_surface_probe;
 mod loop_symmetry;
 #[path = "lxo.rs"]
 mod lxo;
+#[path = "lxo_acs3_rig_read.rs"]
+mod lxo_acs3_rig_read;
 #[cfg(operandi_specs)]
 #[path = "lxo_anim_rig_spec.rs"]
 mod lxo_anim_rig_spec;

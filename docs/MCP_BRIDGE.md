@@ -1711,6 +1711,15 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `step` (number): Record every step-th frame, 1 to 100 (default 1); the movie plays at the scene rate divided by it.
   - `alpha` (boolean): Transparent background (default false). Use mov or images and a GPU-backed 3D view with a built-in shading style. MOV uses ProRes 4444 when available.
   - `burnIn` (boolean): Burn the frame number into the movie's lower left corner (default false; needs ffmpeg's drawtext, skipped with a note when it has none).
+- **`operandi.acs.standardize`** — Save <scene><suffix>.opscene beside the saved scene and leave the open scene unchanged. Remove the selected Auto Rig's record while keeping its joints, controllers, constraints, IK and skin.
+  - `rig` (integer): The rig's root (default the selected rig, else the newest).
+  - `suffix` (string): Append to the scene name (default _std).
+  - `delGuide` (boolean): Delete the rig's guides and Guides group (default true).
+- **`operandi.acs.skeletonBake`** — Bake the evaluated bind joints into a separate plain joint hierarchy. The Unreal presets apply export names and orientation offsets. Each whole frame in the inclusive range is keyed, in one undo step.
+  - `rig` (integer): The rig's root (default the selected rig, else the newest).
+  - `preset` (string): none (default), unrealBiped or unrealRetargetBiped.
+  - `start` (number): First frame (default the rig's first key, or 0).
+  - `end` (number): Last frame (default the rig's last key, or 1).
 - **`operandi.acs.moduleAdd`** — Add a module of kind with new guides above its socket (or at at), one undo step made in Setup. Build Skeleton then makes its joints and controller. Spines, arms and legs come from duplicating or mirroring one the rig has.
   - `rig` (integer): The rig's root (default the selected rig, else the newest).
   - `kind` (string, required): std.joint, std.advJoint, std.aimAtJoint or std.fkChain.
