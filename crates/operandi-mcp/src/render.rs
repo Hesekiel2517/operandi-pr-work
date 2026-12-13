@@ -231,6 +231,18 @@ fn bundled_kits_beside_the_program() -> Option<PathBuf> {
     .find(|candidate| candidate.is_dir())
 }
 
+/// Said when nothing lights the scene: a headless scene_new has no light
+/// or environment, and a render of it is black (renders use only the
+/// scene's own lights, render fix F3).
+pub const UNLIT_NOTE: &str = "The scene has no lights and no environment, so the picture is black (unless something glows); add a light (command_run item.create type:light.directional) or an environment (environment_set)";
+
+/// Whether `settings` render with no light and no environment.
+fn unlit(settings: &operandi_cycles::Settings) -> bool {
+    settings.lights.as_ref().is_none_or(Vec::is_empty)
+        && settings.world.is_empty()
+        && settings.dome == [0.0; 3]
+}
+
 /// Everything one render reads, worked out before it runs.
 struct Job<'a> {
     scene: &'a Scene,
@@ -304,6 +316,9 @@ fn job<'a>(b: &'a Bridge, request: &Request) -> Result<(Job<'a>, Option<u64>)> {
     let context = operandi_cycles::OutputContext::of(scene, &settings);
     let mut notes =
         operandi_cycles::prepare_outputs(&mut settings, &mut meshes, &outputs, &context);
+    if unlit(&settings) {
+        notes.push(UNLIT_NOTE.into());
+    }
     if let Some(plan) = &plan {
         settings.light_groups.clear();
         notes.extend(plan.notes.iter().cloned());

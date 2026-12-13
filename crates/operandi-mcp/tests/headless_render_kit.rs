@@ -77,6 +77,9 @@ fn a_kit_renderer_renders_headless_and_unknown_ones_are_named() {
     assert_eq!(result["isError"], false, "{answer}");
     let value = &result["structuredContent"];
     assert_eq!(value["renderer"], "fake.quick");
+    // A new headless scene has nothing lighting it: the answer says so.
+    let notes = value["notes"].to_string();
+    assert!(notes.contains("no lights"), "{notes}");
     assert_eq!(
         (value["width"].clone(), value["height"].clone()),
         (json!(8), json!(4))
@@ -94,5 +97,20 @@ fn a_kit_renderer_renders_headless_and_unknown_ones_are_named() {
         )
         .unwrap();
     assert_eq!(plain["path"], json!(out));
+    assert!(plain["notes"].to_string().contains("no lights"));
+    // With a light, no such note.
+    b.call(
+        "command_run",
+        &json!({"command": "item.create", "args": {"type": "light.directional"}}),
+    )
+    .unwrap();
+    let lit = b
+        .call(
+            "render",
+            &json!({"renderer": "fake.quick", "path": out,
+            "width": SIZE.0, "height": SIZE.1}),
+        )
+        .unwrap();
+    assert!(!lit["notes"].to_string().contains("no lights"), "{lit}");
     let _ = std::fs::remove_dir_all(&root);
 }
