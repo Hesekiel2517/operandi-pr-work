@@ -203,7 +203,7 @@ fn the_browser_offers_existing_falloffs_to_share() {
         item: op.item,
         op: a.editor.meshop_row.unwrap().op.unwrap(),
     };
-    let catalog = crate::mesh_stack_falloff_ui::falloff_catalog(&a.editor.scene);
+    let catalog = crate::mesh_stack_falloff_ui::falloff_catalog(&a.editor.scene, None);
     let existing: Vec<&str> = catalog
         .entries
         .iter()

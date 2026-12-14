@@ -47,6 +47,9 @@ pub(crate) mod mesh_stack_selection_ui;
 #[cfg(test)]
 pub(crate) mod mesh_stack_tests;
 pub(crate) mod mesh_stack_ui;
+#[cfg(test)]
+pub(crate) mod mesh_stack_weight_map_falloff_tests;
+pub(crate) mod mesh_stack_weight_map_falloff_ui;
 pub(crate) mod meshblend_strip_pick;
 #[cfg(test)]
 pub(crate) mod meshblend_strip_pick_tests;
