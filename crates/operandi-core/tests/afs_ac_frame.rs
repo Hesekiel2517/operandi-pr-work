@@ -77,11 +77,13 @@ fn typed(e: &mut Editor, tool: Tool, delta: DVec3) -> (Vec<DVec3>, Vec<DVec3>) {
     (before, after)
 }
 
-/// AFS-02 rule 3: a patch facing down gets Z with its largest part
-/// positive (up), as one facing up does; the polygons' facing no longer
-/// picks Z's side. Typed Move Z 0.1 lifts the bottom of a long box.
+/// AFS-02 rule 3 gave a patch facing down a Z pointing up; AFS-16
+/// (2026-12-14) settles one polygon: Selection's Z is its normal as it
+/// faces (the bottom cap's X and Y reversed against Local's, so Z points
+/// down again). Typed Move Z 0.1 moves the long box's bottom down and its
+/// top up.
 #[test]
-fn selection_z_points_up_on_a_patch_facing_down() {
+fn selection_z_follows_a_single_polygon_normal() {
     for normal in [-DVec3::Y, DVec3::Y] {
         let mut e = editor(dvec3(4., 2., 1.), 0., Mode::Polygon, SELECTION);
         e.scene.selection.faces = vec![facing(&e, normal)].into();
@@ -90,13 +92,17 @@ fn selection_z_points_up_on_a_patch_facing_down() {
         let face = &mesh.faces[facing(&e, normal) as usize].vertices;
         for &v in face {
             let v = v as usize;
-            close(after[v] - before[v], dvec3(0., 0.1, 0.), "Move Z goes up");
+            close(
+                after[v] - before[v],
+                normal * 0.1,
+                "Move Z along the normal",
+            );
         }
     }
 }
 
 /// AFS-02 rule 1: the frame is worked out in the item's own space and
-/// turns with the item. On a box turned 120° about Y, the long bottom
+/// turns with the item. On a box turned 120° about Y, the long top
 /// face's X is the item's X in the world (its world X part is negative;
 /// the old world-sign rule flipped it).
 #[test]
@@ -104,7 +110,7 @@ fn selection_frame_turns_with_the_item() {
     let mut e = editor(dvec3(4., 2., 1.), 120., Mode::Polygon, SELECTION);
     let item_x = DMat3::from_mat4(world(&e)) * DVec3::X;
     assert!(item_x.x < -0.4, "the turn puts item X toward world -X");
-    e.scene.selection.faces = vec![facing(&e, -DVec3::Y)].into();
+    e.scene.selection.faces = vec![facing(&e, DVec3::Y)].into();
     e.dispatch(Command::Activate(Tool::Move)).unwrap();
     let frame = e.session.live.as_ref().unwrap().action_frame.unwrap();
     close(frame.basis.x_axis, item_x.normalize(), "frame X");
@@ -114,7 +120,7 @@ fn selection_frame_turns_with_the_item() {
     let moved = (0..before.len())
         .filter(|&v| before[v].distance(after[v]) > 1e-9)
         .count();
-    assert_eq!(moved, 4, "the bottom face's corners");
+    assert_eq!(moved, 4, "the top face's corners");
     for v in 0..before.len() {
         if before[v].distance(after[v]) > 1e-9 {
             close(after[v] - before[v], item_x * 0.1, "Move X along item X");
@@ -251,14 +257,15 @@ fn local_unselected_two_box_mesh() {
 }
 
 /// AFS-04 part 1: one open patch of polygons under Local takes the
-/// Selection frame, signs included: the long bottom face's Z points up
-/// (Operandi used its averaged normal, down). Typed Move Z 0.1 lifts it,
-/// and the Local cluster's frame equals the Selection frame.
+/// Selection frame, signs included. For one polygon facing a positive
+/// direction (the long top face) both are AFS-16's polygon frame, Z its
+/// normal; typed Move Z 0.1 lifts it. (Facing down, AFS-16 has Selection
+/// reverse X and Y against Local: `afs_single_elements`.)
 #[test]
 fn local_open_patch_takes_the_selection_frame() {
     let mut e = editor(dvec3(4., 2., 1.), 0., Mode::Polygon, SELECTION);
-    let bottom = facing(&e, -DVec3::Y);
-    e.scene.selection.faces = vec![bottom].into();
+    let top = facing(&e, DVec3::Y);
+    e.scene.selection.faces = vec![top].into();
     e.dispatch(Command::Activate(Tool::Move)).unwrap();
     let selection = e.session.live.as_ref().unwrap().action_frame.unwrap().basis;
     e.dispatch(Command::Drop).unwrap();
@@ -277,7 +284,7 @@ fn local_open_patch_takes_the_selection_frame() {
     e.dispatch(Command::Drop).unwrap();
     let (before, after) = typed(&mut e, Tool::Move, dvec3(0., 0., 0.1));
     let mesh = &e.scene.active().unwrap().mesh;
-    for &v in &mesh.faces[bottom as usize].vertices {
+    for &v in &mesh.faces[top as usize].vertices {
         let v = v as usize;
         close(after[v] - before[v], dvec3(0., 0.1, 0.), "Move Z goes up");
     }

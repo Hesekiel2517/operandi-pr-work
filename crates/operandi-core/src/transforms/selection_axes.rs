@@ -98,6 +98,23 @@ pub fn frame_to_world(axes: DMat3, world: DMat4) -> Option<DMat3> {
     (ok(z) && ok(y)).then(|| DMat3::from_cols(y.cross(z), y, z))
 }
 
+/// The world's axes seen in the item's own space, as an item-space frame
+/// (X by the inverse matrix, Z as a normal by the transpose, squared up),
+/// so `frame_to_world` gives them back. The identity for an unturned item.
+pub fn world_axes_in_item(world: DMat4) -> DMat3 {
+    let linear = DMat3::from_mat4(world);
+    if linear == DMat3::IDENTITY || linear.determinant().abs() <= 1e-300 {
+        return DMat3::IDENTITY;
+    }
+    let x = (linear.inverse() * DVec3::X).normalize_or_zero();
+    let z = (linear.transpose() * DVec3::Z).normalize_or_zero();
+    let y = z.cross(x).normalize_or_zero();
+    if y == DVec3::ZERO || !y.is_finite() {
+        return DMat3::IDENTITY;
+    }
+    DMat3::from_cols(y.cross(z), y, z)
+}
+
 /// World X made square to unit `axis`; world Y, then world Z, when the
 /// one before runs along `axis`.
 fn nearest_world_axis(axis: DVec3) -> DVec3 {
@@ -134,9 +151,117 @@ pub fn selection_axes(
     side: Option<&dyn Fn(DVec3) -> bool>,
 ) -> DMat3 {
     let points = moved_points(mesh, selection, side);
-    principal_frame(&points)
+    single_element_frame(mesh, selection, side)
+        .or_else(|| principal_frame(&points))
         .and_then(|axes| frame_to_world(axes, world))
         .unwrap_or(DMat3::IDENTITY)
+}
+
+/// AFS-16: the Selection / Selection Border frame of one selected polygon
+/// or one selected edge, item space (`None` for anything else).
+///
+/// - One edge: the Local edge frame (`edge_frame`).
+/// - One polygon: the Local polygon frame (`polygon_frame`) when its
+///   normal faces a positive direction; facing a negative one, X and Y
+///   reversed (AFS-02's frame turned 180° about Y so Z is the normal again;
+///   measured on the bottom cap: (0, 0, -1) / (1, 0, 0) / (0, -1, 0)).
+fn single_element_frame(
+    mesh: &Mesh,
+    selection: &Selection,
+    side: Option<&dyn Fn(DVec3) -> bool>,
+) -> Option<DMat3> {
+    let keeps = |v: u32| {
+        mesh.vertices
+            .get(v as usize)
+            .is_some_and(|&p| side.is_none_or(|keep| keep(p)))
+    };
+    match selection.mode {
+        Mode::Polygon => {
+            let mut kept = selection.faces.iter().filter(|&&f| {
+                mesh.faces
+                    .get(f as usize)
+                    .is_some_and(|face| face.vertices.iter().any(|&v| keeps(v)))
+            });
+            let (Some(&f), None) = (kept.next(), kept.next()) else {
+                return None;
+            };
+            let normal = mesh.normal(f as usize);
+            let points: Vec<DVec3> = mesh.faces[f as usize]
+                .vertices
+                .iter()
+                .map(|&v| mesh.vertices[v as usize])
+                .collect();
+            let local = polygon_frame(&points, normal)?;
+            if largest_part_positive(local.z_axis) == local.z_axis {
+                Some(local)
+            } else {
+                Some(DMat3::from_cols(-local.x_axis, -local.y_axis, local.z_axis))
+            }
+        }
+        Mode::Edge => {
+            let mut kept = selection
+                .edges
+                .iter()
+                .filter(|&&(a, b)| keeps(a) || keeps(b));
+            let (Some(&(a, b)), None) = (kept.next(), kept.next()) else {
+                return None;
+            };
+            let normal = edge_normal(mesh, a, b)?;
+            edge_frame(mesh.vertices[a as usize], mesh.vertices[b as usize], normal)
+        }
+        _ => None,
+    }
+}
+
+/// The normal of edge `a`-`b`: the sum of the unit normals of the polygons
+/// that use it (`None` for a wire edge, or normals that cancel).
+fn edge_normal(mesh: &Mesh, a: u32, b: u32) -> Option<DVec3> {
+    let point_faces = mesh.point_faces();
+    let sum: DVec3 = point_faces
+        .of(a)
+        .iter()
+        .filter(|&&f| {
+            let face = &mesh.faces[f as usize].vertices;
+            let n = face.len();
+            (0..n).any(|i| {
+                let (p, q) = (face[i], face[(i + 1) % n]);
+                (p, q) == (a, b) || (q, p) == (a, b)
+            })
+        })
+        .map(|&f| mesh.normal(f as usize).normalize_or_zero())
+        .sum();
+    let n = sum.normalize_or_zero();
+    (n != DVec3::ZERO && n.is_finite()).then_some(n)
+}
+
+/// AFS-16: the frame of one polygon (or a flat patch) from its points and
+/// its `normal`: Z the normal as it faces (never flipped), X the largest
+/// in-plane spread of its points (the principal axis, as A-SEL; a square
+/// ties to the item's X) with its largest part positive, Y = Z × X.
+/// `None` without a normal or a spread.
+pub fn polygon_frame(points: &[DVec3], normal: DVec3) -> Option<DMat3> {
+    let z = normal.normalize_or_zero();
+    if z == DVec3::ZERO || !z.is_finite() {
+        return None;
+    }
+    let spread = principal_frame(points)?;
+    let x = spread.x_axis;
+    let x = largest_part_positive((x - z * x.dot(z)).normalize_or_zero());
+    if x == DVec3::ZERO || !x.is_finite() {
+        return None;
+    }
+    Some(DMat3::from_cols(x, z.cross(x), z))
+}
+
+/// AFS-16: the frame of one edge `a`-`b` with edge normal `normal`: Z the
+/// normal (made square to the edge), Y the edge's direction with its
+/// largest part positive, X = Y × Z. `None` for an edge of no length or a
+/// normal along it.
+pub fn edge_frame(a: DVec3, b: DVec3, normal: DVec3) -> Option<DMat3> {
+    let y = largest_part_positive((b - a).normalize_or_zero());
+    let z = (normal - y * normal.dot(y)).normalize_or_zero();
+    let ok = |v: DVec3| v != DVec3::ZERO && v.is_finite();
+    (ok(y) && ok(z)).then(|| DMat3::from_cols(y.cross(z), y, z))
 }
 
 /// The item-space positions of the points A-SEL reads (`selection_axes`),

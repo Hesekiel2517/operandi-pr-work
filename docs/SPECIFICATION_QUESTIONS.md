@@ -10714,36 +10714,58 @@ Built: sections 5 and 6 on the pivot service. The side a falloff is read on is o
 
 ### AFS Action Center frame (2026-12-14)
 
-- **AFS-Q6 (provisional).** Local, Polygons or Edges, several separate
-  open patches selected. AFS-04 part 1 gives "one open patch" the
-  Selection frame; the recorded islands case (AC-move-Local-islands,
-  2026-11-18) moves a 1×2 strip among several islands along its short
-  side, which the Selection frame would not. Operandi gives the Selection
-  frame only when the whole selection is one patch; several clusters keep
-  the normal-vote rule. Is that the rule, or does it depend on something
-  else?
-- **AFS-Q7 (provisional).** Local with nothing selected on an open mesh (a
-  plane). AFS-04 part 2 measured closed pieces only. Operandi gives the
-  fixed item Z / X / Y frame to closed pieces only; an open piece keeps
-  the normal-vote rule.
-- **AFS-Q8 (provisional).** Local, one point selected whose normal runs
-  along the item's Y (the top of a dome). AFS-04 part 3's level X (Y × Z)
-  has no direction there; Operandi takes the item's X.
-- **AFS-Q9 (provisional).** Rotate under Local with several clusters
-  selected. AFS-01 turns about world axes; the recorded Local cases with
-  several islands (ACS-HL-rotate-local-dragRing, AC-rotate-Local) turn each
-  island in its own frame. Operandi turns about world axes only when the
-  Local selection is one cluster (as AFS-Q6).
-- **AFS-Q10 (provisional).** Transform under Selection / Border / one-cluster
-  Local: its typed rotation turns about world axes (AFS-01) while its move
-  and scale follow the frame; its handle's rings still show the frame's
-  axes. Should they show the world axes, as Rotate's do?
-- **AFS-Q11 (provisional).** Symmetry on, Automatic centre: AFS-05 counts
-  the selected points on the plane only when the selection lies on one
-  side. A piece across the plane (both sides selected) keeps ACS-01's
-  strict + half (N30: two quads from x = -1 to 1, centre x = 1). Does a
-  piece across the plane count its plane points too (centre x = 0.5)?
-
+- **AFS-Q6. *Answered (spec follow-up, 2026-12-14): AFS-12.*** Local,
+  several separate pieces: each keeps its own centre; its axes are its own
+  frame (the one it gets alone) related to the first piece's (the one
+  holding the lowest polygon) by Q_i = R_i · R_1ᵀ, R = [X, Z, X × Z] of the
+  piece's frame (the item's axes for a default-frame piece). Move and Scale
+  go along Q_i · F_1, which is each piece's own frame when the first one is
+  Selection-style.
+- **AFS-Q7. *Answered: AFS-15.*** Local, single piece: flat (selected or
+  not) takes Z across it and X its largest spread (AFS-02 signs); not flat
+  and lined up with the item's axes (boxes, cylinders, a sphere, an open
+  box, a cube turned about one axis) the default frame X = item Z, Y = item
+  X, Z = item Y; not flat and turned inside the item its principal-spread
+  frame; equal spread every way the default frame.
+- **AFS-Q8. *Answered: AFS-13.*** A lone point: Z its normal, Y the item's
+  Y made square to Z (the item's +Z when the normal runs along ±Y), X =
+  Y × Z. Normal +Y gives X = -item X (was item X).
+- **AFS-Q9. *Answered: AFS-12.*** Rotate under Local with several pieces:
+  the first piece turns about the world axes, piece i about Q_i · the world
+  axes, each through its own centre. Straight-line pieces among several
+  keep turning in their AC-73 frame (AC-T73a).
+- **AFS-Q10. *Answered: confirmed.*** Transform under Selection, Border and
+  Local: rotation as Rotate (world axes, or Q_i under Local), Move and
+  Scale along the frame.
+- **AFS-Q11. *Answered: AFS-14.*** Symmetry, Automatic: the centre is the
+  box of the selected + side points with the selected points on the plane,
+  also when the selection reaches across the plane (top-row quads from
+  x = -0.5 to 1 centre at x = 0.5).
+- **AFS-Q13 (answered 2026-12-14, provisional).** AFS-12 (typed values)
+  disagreed with three earlier hand-drag recordings on the islands mesh
+  (AC-move-Local-islands, ACS-HL-rotate-local-dragRing,
+  ACS-HL-scale-local-dragX: each island in its own frame). Answer: a
+  handle drag follows the same Local rules as typed values (AFS-12/15);
+  the drag recordings are superseded. `ac_symmetry_rulebook.rs` checks the
+  two ACS-HL drags against AFS-12 (the first island keeps its recorded
+  points, every other island takes the same change turned by its Q), and
+  `action_center_local_axes.rs` the islands move.
+- **AFS-Q14. *Answered: AFS-16.*** A flat Local piece facing a negative
+  direction, when it is the only piece: Z is its normal as it faces
+  (the bottom cap's blue points down). See AFS-Q16 for several pieces.
+- **AFS-Q15. *Answered (Jason's hand check, 2026-12-14 15:02Z).*** The
+  handle is drawn in the typed frame: on a top cap under Local, blue Z
+  along the normal, red X and green Y in the face. Operandi draws Move /
+  Scale / Transform arrows from the pivot service's frame (red = typed X);
+  `afs_single_element_handle_tests.rs` checks arrows and an arrow drag.
+- **AFS-Q16 (provisional).** AFS-16 is measured on single elements. With
+  several Local pieces, does a flat piece facing a negative direction
+  keep its normal as Z? Doing so would turn two opposite walls of a box
+  180° apart under AFS-12 and Rotate would fold them into a wedge again
+  (Jason's 2026-11-28 report). Built: AFS-16's polygon and edge frames
+  only for the only piece; with several, each flat piece keeps AFS-02's
+  signs and edges keep AC-73. A lone point always takes AFS-16's point
+  frame. Selection / Border with one point: unchanged (World).
 
 ## Keyable Properties channels (GitHub #41, 2026-11-28, provisional)
 
