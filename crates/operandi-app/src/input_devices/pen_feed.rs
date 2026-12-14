@@ -38,7 +38,9 @@ pub(crate) struct PenNow {
 }
 
 /// Feeds this frame's input to `tablet`. Call before the frame's pointer
-/// events are handled (`raw_input_hook`).
+/// events are handled (`raw_input_hook`). Not on macOS: `native.rs` feeds
+/// `tablet` there (this module builds on macOS only for its tests).
+#[cfg(not(target_os = "macos"))]
 pub(crate) fn feed(events: &[egui::Event]) {
     #[cfg(target_os = "linux")]
     let pen = crate::input_devices::pen_x11::now();
