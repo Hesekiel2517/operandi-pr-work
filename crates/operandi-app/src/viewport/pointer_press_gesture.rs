@@ -388,6 +388,9 @@ impl Operandi {
         let handle = ctrl_shift_drags::extend_handle_for(tool, axis);
         let captured =
             if self.editor.session.live.as_ref().map(|l| l.tool) == Some(Tool::EdgeExtend) {
+                // UIC-77: this press already starts the temporary tool.
+                // Keep its selection frame and let drag samples preview geometry.
+                self.editor.session.armed = None;
                 i2_route::capture(&mut self.editor, handle, false)
             } else {
                 Err(self.status.clone())

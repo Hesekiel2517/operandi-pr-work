@@ -12,6 +12,10 @@
 
 **Scale**'s centre handle (the large circle in a 3D view, the centre square in a UV view) resizes evenly: drag right or up to enlarge, left or down to shrink.
 
+To extend selected edges in a 3D view, hold **Control**+**Shift** while
+dragging with **Move**. Drag the centre square or empty space to move the
+new edges in the view plane. The new edges stay selected when you let go.
+
 In component modes, scaling to zero keeps every point and polygon. Points can share a single spot, and polygons can flatten to zero area. A click on a stack of points selects one point. Middle-drag a lasso around the spot to select all the points there.
 
 ## Properties

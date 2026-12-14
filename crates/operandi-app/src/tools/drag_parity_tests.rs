@@ -237,6 +237,41 @@ fn dt11_ctrl_shift_drag_in_edge_mode_extrudes_the_edge() {
     );
 }
 
+#[test]
+fn ctrl_shift_move_extends_edges_with_click_to_start_enabled() {
+    for on_center_handle in [false, true] {
+        let mut rig = Rig::new(Mode::Edge);
+        rig.a.click_to_start = true;
+        rig.a.editor.scene.selection.edges = vec![(0, 1)].into();
+        rig.activate(Tool::Move);
+        let (points, faces) = counts(&rig);
+        let rect = rig.a.viewport_rect;
+        let from = if on_center_handle {
+            let center = rig.a.transform_handle_center();
+            let at = rig.a.camera.project(center, rect).unwrap().0;
+            assert_eq!(
+                rig.a.handle_hit(at, rect),
+                Some(crate::viewport::FREE_HANDLE)
+            );
+            at
+        } else {
+            rig.corner()
+        };
+
+        drag_with(
+            &mut rig,
+            from,
+            vec2(0., 100.),
+            Modifiers::CTRL | Modifiers::SHIFT,
+        );
+
+        assert_eq!(counts(&rig), (points + 2, faces + 1), "{}", rig.a.status);
+        assert_eq!(rig.tool(), Some(Tool::Move));
+        let edges = &rig.a.editor.scene.selection.edges;
+        assert_eq!(edges.as_slice(), &[(points as u32, points as u32 + 1)]);
+    }
+}
+
 /// A right drag with no modifiers, in four steps.
 fn right_drag(rig: &mut Rig, from: Pos2, by: Vec2) {
     let press = |pos, pressed| Event::PointerButton {
