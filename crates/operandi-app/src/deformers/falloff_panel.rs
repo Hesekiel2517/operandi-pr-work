@@ -1438,6 +1438,7 @@ fn layer_items(app: &Operandi, i: usize, f: Falloff) -> Vec<tf::Item<FalloffP>> 
 pub(crate) struct FalloffFields;
 
 impl ToolFields for FalloffFields {
+    const HAUL_PANEL: Option<crate::haul_view::Panel> = Some(crate::haul_view::Panel::Falloff);
     type P = FalloffP;
     fn params(app: &Operandi) -> Option<FalloffP> {
         FalloffP::of(&app.editor)

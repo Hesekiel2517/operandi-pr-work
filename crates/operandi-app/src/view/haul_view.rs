@@ -73,6 +73,11 @@ pub(crate) enum Owner {
         row: &'static haul::Row,
         gesture: u64,
     },
+    /// A tool whose Tool Properties have their own panel and no editor
+    /// [`Tool`] (Bridge, Spike, the brushes ...), or a section shown
+    /// under any tool's rows (the falloff, Constrain to Background).
+    /// Jason 2026-12-14: any number on a tool can take a haul.
+    Panel(Panel),
 }
 impl Owner {
     /// The factory row, if the table has one.
@@ -81,6 +86,7 @@ impl Owner {
             Owner::Tool(t) => haul::row(t),
             Owner::Session(s) => haul::session_row(s),
             Owner::Op { row, .. } => Some(row),
+            Owner::Panel(_) => None,
         }
     }
     /// The owner's stable id for the user's hauls (`haul::overrides`):
@@ -90,6 +96,7 @@ impl Owner {
             Owner::Tool(t) => format!("Tool:{t:?}"),
             Owner::Session(s) => format!("Session:{s:?}"),
             Owner::Op { row, .. } => format!("Op:{}", row.tool),
+            Owner::Panel(p) => format!("Panel:{p:?}"),
         }
     }
 }
@@ -158,9 +165,58 @@ pub(crate) enum Panel {
     Cone,
     Ellipsoid,
     Shape,
+    Bridge,
+    Spike,
+    Reduction,
+    EdgeInsert,
+    Draw,
+    Pen,
+    SolidSketch,
+    Sculpt,
+    Utility,
+    /// Sections under any tool's rows.
+    Falloff,
+    Background,
 }
+impl Panel {
+    /// A section under the tool's own rows rather than a tool's panel.
+    pub(crate) fn is_section(self) -> bool {
+        matches!(self, Panel::Falloff | Panel::Background)
+    }
+}
+
+/// Runs `$f::<Fields>($args)` for the panel `$panel` serves.
+macro_rules! by_panel {
+    ($panel:expr, $f:ident, $($args:expr),*) => {
+        match $panel {
+            Panel::Live => $f::<crate::live_fields::LiveFields>($($args),*),
+            Panel::Primitive => $f::<crate::primitive_panel::PrimitiveFields>($($args),*),
+            Panel::Surface => $f::<crate::smooth_shift_panel::SurfaceFields>($($args),*),
+            Panel::Cone => $f::<crate::cone_panel::ConeFields>($($args),*),
+            Panel::Ellipsoid => $f::<crate::ellipsoid_panel::EllipsoidFields>($($args),*),
+            Panel::Shape => $f::<crate::shape_panel::ShapeFields>($($args),*),
+            Panel::Bridge => $f::<crate::edges::bridge_panel::BridgeFields>($($args),*),
+            Panel::Spike => $f::<crate::polygons::spike_panel::SpikeFields>($($args),*),
+            Panel::Reduction => {
+                $f::<crate::polygons::reduction_panel::ReductionFields>($($args),*)
+            }
+            Panel::EdgeInsert => $f::<crate::edges::edge_panel::EdgeInsertFields>($($args),*),
+            Panel::Draw => $f::<crate::create_tools::draw_tools::DrawFields>($($args),*),
+            Panel::Pen => $f::<crate::create_tools::pen_interactive_ui::PenFields>($($args),*),
+            Panel::SolidSketch => {
+                $f::<crate::create_tools::solid_sketch_ui::SolidSketchFields>($($args),*)
+            }
+            Panel::Sculpt => $f::<crate::sculpting::sculpt_ui::SculptFields>($($args),*),
+            Panel::Utility => $f::<crate::items::create_utility::UtilityFields>($($args),*),
+            Panel::Falloff => $f::<crate::deformers::falloff_panel::FalloffFields>($($args),*),
+            Panel::Background => $f::<crate::render::background_ui::BackgroundFields>($($args),*),
+        }
+    };
+}
+
 pub(crate) fn panel(owner: Owner) -> Panel {
     let tool = match owner {
+        Owner::Panel(p) => return p,
         Owner::Tool(tool) => tool,
         Owner::Session(haul::Session::Cone) => return Panel::Cone,
         Owner::Session(haul::Session::Ellipsoid) => return Panel::Ellipsoid,
@@ -250,33 +306,13 @@ impl Operandi {
         if let Owner::Op { op, .. } = owner {
             return self.op_haul_field(op, key);
         }
-        match panel(owner) {
-            Panel::Live => field_info::<crate::live_fields::LiveFields>(self, key),
-            Panel::Primitive => field_info::<crate::primitive_panel::PrimitiveFields>(self, key),
-            Panel::Surface => field_info::<crate::smooth_shift_panel::SurfaceFields>(self, key),
-            Panel::Cone => field_info::<crate::cone_panel::ConeFields>(self, key),
-            Panel::Ellipsoid => field_info::<crate::ellipsoid_panel::EllipsoidFields>(self, key),
-            Panel::Shape => field_info::<crate::shape_panel::ShapeFields>(self, key),
-        }
+        by_panel!(panel(owner), field_info, self, key)
     }
     fn haul_set(&mut self, owner: Owner, key: &str, value: f64) -> Result<f64> {
         if let Owner::Op { op, gesture, .. } = owner {
             return self.op_haul_set(op, gesture, key, value);
         }
-        match panel(owner) {
-            Panel::Cone => field_set::<crate::cone_panel::ConeFields>(self, key, value),
-            Panel::Ellipsoid => {
-                field_set::<crate::ellipsoid_panel::EllipsoidFields>(self, key, value)
-            }
-            Panel::Shape => field_set::<crate::shape_panel::ShapeFields>(self, key, value),
-            Panel::Live => field_set::<crate::live_fields::LiveFields>(self, key, value),
-            Panel::Primitive => {
-                field_set::<crate::primitive_panel::PrimitiveFields>(self, key, value)
-            }
-            Panel::Surface => {
-                field_set::<crate::smooth_shift_panel::SurfaceFields>(self, key, value)
-            }
-        }
+        by_panel!(panel(owner), field_set, self, key, value)
     }
 
     /// Several values at once, one publish (`fields_set`); a Mesh Stack op
@@ -288,14 +324,7 @@ impl Operandi {
                 .map(|(key, v)| self.op_haul_set(op, gesture, key, *v).unwrap_or(*v))
                 .collect());
         }
-        match panel(owner) {
-            Panel::Cone => fields_set::<crate::cone_panel::ConeFields>(self, values),
-            Panel::Ellipsoid => fields_set::<crate::ellipsoid_panel::EllipsoidFields>(self, values),
-            Panel::Shape => fields_set::<crate::shape_panel::ShapeFields>(self, values),
-            Panel::Live => fields_set::<crate::live_fields::LiveFields>(self, values),
-            Panel::Primitive => fields_set::<crate::primitive_panel::PrimitiveFields>(self, values),
-            Panel::Surface => fields_set::<crate::smooth_shift_panel::SurfaceFields>(self, values),
-        }
+        by_panel!(panel(owner), fields_set, self, values)
     }
 
     /// What `slot` drives for `owner`: the factory row with the user's
@@ -343,9 +372,22 @@ impl Operandi {
     /// The tool whose Tool Properties a haul icon belongs to (UIC-326):
     /// the live tool, else the armed create session, whatever its hauls.
     pub(crate) fn haul_panel_owner(&self) -> Option<Owner> {
-        match self.editor.session.live.as_ref() {
-            Some(live) => Some(Owner::Tool(live.tool)),
-            None => self.haul_session_any().map(Owner::Session),
+        use crate::window_layout::panels::ToolPanel as T;
+        let own = |p| Some(Owner::Panel(p));
+        match self.tool_panel_kind() {
+            T::Bridge => own(Panel::Bridge),
+            T::Spike => own(Panel::Spike),
+            T::Reduction => own(Panel::Reduction),
+            T::EdgeInsert => own(Panel::EdgeInsert),
+            T::Draw => own(Panel::Draw),
+            T::Pen => own(Panel::Pen),
+            T::SolidSketch => own(Panel::SolidSketch),
+            T::Sculpt => own(Panel::Sculpt),
+            T::Utility => own(Panel::Utility),
+            _ => match self.editor.session.live.as_ref() {
+                Some(live) => Some(Owner::Tool(live.tool)),
+                None => self.haul_session_any().map(Owner::Session),
+            },
         }
     }
 
@@ -393,6 +435,34 @@ impl Operandi {
             .map(Owner::Tool)
             .or_else(|| self.haul_session(button).map(Owner::Session))
             .or_else(|| self.haul_op(button))
+            .or_else(|| self.haul_panel(button))
+    }
+
+    /// A tool panel or section the user's hauls claim `button` for (Jason
+    /// 2026-12-14: any number on a tool): the tool's own panel when no
+    /// editor tool or create session owns Tool Properties, then the
+    /// falloff and Constrain to Background sections. These have no
+    /// factory hauls, so only the user's choices claim.
+    fn haul_panel(&self, button: Button) -> Option<Owner> {
+        let own = match self.haul_panel_owner() {
+            Some(Owner::Panel(p)) => Some(p),
+            _ => None,
+        };
+        let sections = [
+            self.editor
+                .spatial_falloff
+                .is_some()
+                .then_some(Panel::Falloff),
+            self.editor
+                .background_constraint
+                .is_some()
+                .then_some(Panel::Background),
+        ];
+        std::iter::once(own)
+            .chain(sections)
+            .flatten()
+            .map(Owner::Panel)
+            .find(|o| self.haul_claims(*o, button))
     }
 
     /// The owner, when the user (not the factory table) gave `button` a

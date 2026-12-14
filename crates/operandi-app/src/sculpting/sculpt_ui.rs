@@ -996,6 +996,7 @@ fn tip_section(p: &BrushSettings) -> Vec<tf::Item<BrushSettings>> {
 }
 
 impl ToolFields for SculptFields {
+    const HAUL_PANEL: Option<crate::haul_view::Panel> = Some(crate::haul_view::Panel::Sculpt);
     type P = BrushSettings;
     fn params(app: &Operandi) -> Option<BrushSettings> {
         app.sculpt.active().map(|(_, s)| *s)

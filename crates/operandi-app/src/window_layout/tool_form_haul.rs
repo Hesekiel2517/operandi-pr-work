@@ -17,7 +17,9 @@
 //! `haul::overrides`), per tool, for this session; the 3D view's drag reads
 //! them in `view/haul_view.rs`. The drawing and the drag pick are the
 //! Channels panel's Haul column's (`anim/channels_list_haul.rs`).
-use crate::anim::channels_list_haul::{SlotTick, button_index, haul_menu, pick_slot, slot_entries};
+use crate::anim::channels_list_haul::{
+    BLOCKED_LEFT, SlotTick, button_index, haul_menu, pick_slot, slot_entries,
+};
 use crate::anim::channels_list_icons::paint_haul;
 use crate::form::Kind;
 use crate::haul_view::Owner;
@@ -61,6 +63,8 @@ struct CellState<'a> {
     own: &'a [Slot],
     /// The tool has some haul (Clear All).
     any: bool,
+    /// The left button can take a haul (`left_hauls`).
+    left: bool,
     /// The pointer is over the icon's row: an empty icon shows faintly
     /// (Jason 2026-12-14: a value with no haul shows the icon on hover).
     row_hot: bool,
@@ -164,7 +168,13 @@ impl Operandi {
     /// session, when `T` is the panel the haul writes through.
     pub(crate) fn haul_cell_owner<T: ToolFields>(&self, form: &ToolForm<T::P>) -> Option<Owner> {
         let panel = T::HAUL_PANEL?;
-        let owner = self.haul_panel_owner()?;
+        // The falloff and Constrain to Background sections own their
+        // values whatever tool is on (Jason 2026-12-14, provisional).
+        let owner = if panel.is_section() {
+            Owner::Panel(panel)
+        } else {
+            self.haul_panel_owner()?
+        };
         (crate::haul_view::panel(owner) == panel && form.fields().iter().any(|f| haulable(f)))
             .then_some(owner)
     }
@@ -208,14 +218,35 @@ impl Operandi {
             slots: &slots,
             own: &own,
             any,
+            left: self.left_hauls(owner),
             row_hot,
         };
         let ask = cell(ui, id, rect, &state);
         self.do_cell_ask(owner, key, label, ask);
     }
 
+    /// Whether a left drag in the 3D view can haul `owner`'s values: the
+    /// editor tools' left press checks the user's hauls after their
+    /// handles; the tools with a panel of their own (Bridge, Spike, the
+    /// brushes, Pen ...) keep every left click and drag for themselves
+    /// (provisional, Jason 2026-12-14 "any number on a tool").
+    fn left_hauls(&self, owner: Owner) -> bool {
+        match owner {
+            Owner::Panel(p) if p.is_section() => self.editor.session.live.is_some(),
+            Owner::Panel(_) => false,
+            _ => true,
+        }
+    }
+
     /// Does what a haul icon asked (`ask`) for field `key` of `owner`.
     fn do_cell_ask(&mut self, owner: Owner, key: &str, label: &str, ask: CellAsk) {
+        if let CellAsk::Assign { slot, .. } | CellAsk::Reassign(slot) = ask
+            && slot.button == operandi_core::haul::Button::Left
+            && !self.left_hauls(owner)
+        {
+            self.status = BLOCKED_LEFT.into();
+            return;
+        }
         let (owner_id, factory) = (owner.id(), owner.row());
         let changed = match ask {
             CellAsk::None => return,
@@ -348,10 +379,16 @@ fn cell(ui: &mut Ui, id: Id, rect: Rect, state: &CellState) -> CellAsk {
 /// The haul icon's menu (UIC-326): the six slots, the clear entries and
 /// the tool's saved default (FreeHaul stage 4).
 fn menu_entries(ui: &mut Ui, state: &CellState) -> Option<CellAsk> {
-    let tick = |slot| tick_of(state.slots, state.own, slot);
+    let tick = |slot: Slot| {
+        if !state.left && slot.button == operandi_core::haul::Button::Left {
+            SlotTick::Blocked
+        } else {
+            tick_of(state.slots, state.own, slot)
+        }
+    };
     if let Some(slot) = slot_entries(ui, tick) {
         return Some(match tick(slot) {
-            SlotTick::Off => CellAsk::Reassign(slot),
+            SlotTick::Off | SlotTick::Blocked => CellAsk::Reassign(slot),
             _ => CellAsk::Unassign(slot),
         });
     }
