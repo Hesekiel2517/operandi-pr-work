@@ -1825,8 +1825,9 @@ impl Operandi {
         self.vertex_map_row(ui, false);
     }
 
-    /// The map picker; `all_kinds` also lists morph and colour maps.
-    fn vertex_map_row(&mut self, ui: &mut Ui, all_kinds: bool) {
+    /// The map picker; `in_menu` (the Falloff menu) also lists morph and
+    /// colour maps, as a submenu.
+    fn vertex_map_row(&mut self, ui: &mut Ui, in_menu: bool) {
         // FO-49: the Vertex Map falloff also reads morph and colour maps,
         // listed after the weight maps with their kind.
         let names: Vec<(String, &str)> = self
@@ -1841,13 +1842,13 @@ impl Operandi {
                     .chain(
                         a.relative_morphs
                             .keys()
-                            .filter(|_| all_kinds)
+                            .filter(|_| in_menu)
                             .map(|n| (n.clone(), " (morph)")),
                     )
                     .chain(
                         a.corner_colors
                             .keys()
-                            .filter(|_| all_kinds)
+                            .filter(|_| in_menu)
                             .map(|n| (n.clone(), " (colour)")),
                     )
                     .collect()
@@ -1856,19 +1857,44 @@ impl Operandi {
         let current = self.editor.selected_weight_map.clone();
         let shown = current.clone().unwrap_or_else(|| "(none)".into());
         let mut next = current.clone();
-        option_row::dropdown(ui, "weight-map", "Weight Map", &shown, |ui| {
-            if ui.selectable_label(current.is_none(), "(none)").clicked() {
+        // Each entry's place, for tests ("Weight Map: <name>").
+        let mut drawn: Vec<(String, egui::Rect)> = Vec::new();
+        let entries = |ui: &mut Ui| {
+            let none = ui.selectable_label(current.is_none(), "(none)");
+            drawn.push(("Weight Map: (none)".into(), none.rect));
+            if none.clicked() {
                 next = None;
             }
             for (n, kind) in &names {
-                if ui
-                    .selectable_label(current.as_deref() == Some(n), format!("{n}{kind}"))
-                    .clicked()
-                {
+                let r = ui.selectable_label(current.as_deref() == Some(n), format!("{n}{kind}"));
+                drawn.push((format!("Weight Map: {n}"), r.rect));
+                if r.clicked() {
                     next = Some(n.clone());
                 }
             }
-        });
+        };
+        if in_menu {
+            // #1377: inside the Falloff menu a dropdown can't open (the
+            // menu closes on the click that would open it), so the maps
+            // are a submenu; picking one closes the menu like a type does.
+            let r = ui
+                .menu_button(format!("Weight Map: {shown}"), entries)
+                .response
+                .on_hover_text(
+                    "The weight map the Vertex Map falloff reads and the \
+                     Vertex Map tools paint (VM-02)",
+                );
+            #[cfg(test)]
+            {
+                let rects = &mut self.layouts.mode_bar_rects;
+                rects.insert("Falloff Weight Map".into(), r.rect);
+                rects.extend(drawn);
+            }
+            #[cfg(not(test))]
+            let _ = (r, drawn);
+        } else {
+            option_row::dropdown(ui, "weight-map", "Weight Map", &shown, entries);
+        }
         if next != current {
             self.run(Command::SelectWeightMap(next));
         }
