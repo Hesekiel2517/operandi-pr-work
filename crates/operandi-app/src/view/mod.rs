@@ -27,6 +27,8 @@ pub(crate) mod action_center_menu_tests;
 #[cfg(test)]
 pub(crate) mod active_mesh_pick_tests;
 pub(crate) mod advanced_view;
+#[cfg(test)]
+pub(crate) mod afs_single_element_handle_tests;
 pub(crate) mod camera;
 pub(crate) mod camera_view_menu;
 #[cfg(test)]

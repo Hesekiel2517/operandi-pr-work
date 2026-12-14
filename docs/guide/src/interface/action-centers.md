@@ -67,11 +67,13 @@ The handle always shows the center and axes your values are measured in. Under *
 
 A cluster on its own gets axes from its shape:
 
-- **Flat** (a floor, a wall, a single polygon, a whole plane with nothing selected): the same axes **Selection** would give it (see **Selection and Selection Border** below). Blue goes straight across it, red along its longest direction, each pointing so that its biggest part is positive. A floor gets blue pointing up and red along its longer side, and the bottom of a box gets the same axes: blue still points up.
+- **A single polygon, or a flat patch** (a floor, a wall, a cap, a whole plane with nothing selected): blue along the polygon's own normal, the way it faces, so the bottom of a box gets blue pointing down. Red goes along its longest direction in the surface, pointing so that its biggest part is positive, and green is square to both. On a tall, thin box the top cap gets blue straight up and red along its longer side, so **Move** X slides the cap sideways and never lifts it. A square cap takes red along the item's X. The handle sits in the middle of the box around the polygon.
+- **A single edge**: blue along the edge's normal (between the two polygons it joins), green along the edge, red square to both, centered on the edge's middle. **Scale** Y lengthens the edge along itself.
+- **Flat, with other clusters selected too**: blue straight across it pointing so that its biggest part is positive, red along its longest direction, as **Selection** does for a patch. Two walls of a box facing each other then get the same axes.
 - **Not flat, and lined up with the item's axes** (a whole box of any proportions, a cylinder or a tube along X, Y or Z, a sphere, an open box, a cube turned about one axis, or a mesh with nothing selected): a fixed set of axes, red along the item's Z, green along the item's X and blue along the item's Y. Typing **Move** X 0.1, Y 0.2, Z 0.4 then moves it 0.2 along X, 0.4 along Y and 0.1 along Z.
 - **Not flat, and turned inside the item** (a box rotated within its mesh, an L-shaped patch around a corner): red along its longest direction and blue through its thinnest, as **Selection** does.
-- **A single point**: blue along its normal (the average of the polygons around it), green the item's Y laid square to blue (the item's Z when the normal points straight up or down), red square to both. On the corner of a box, **Move** X 0.1, Y 0.2, Z 0.4 moves the corner mostly outward along its normal.
-- **Edges in a straight line**: the handle's nearest axis is turned onto the line.
+- **A single point**: blue along its normal (the average of the polygons around it), green the item's Y laid square to blue (the item's Z instead when the normal leans more toward Y than toward X or Z), red square to both. On the corner of a box, **Move** X 0.1, Y 0.2, Z 0.4 moves the corner mostly outward along its normal.
+- **Several edges in a straight line**, or an edge with no polygons: the handle's nearest axis is turned onto the line.
 
 With several clusters, the first one (the one holding the lowest-numbered polygon) is the reference, and every other cluster's axes are carried over from it by the turn that takes the first cluster's shape onto its own. In practice:
 
@@ -88,7 +90,9 @@ Both give the handle axes that follow the shape of what you selected, so the arr
 - **Z** (blue) points through the direction it is thinnest in. For a flat patch of polygons that is straight across the surface.
 - **Y** (green) is the direction left over, square to the other two.
 
-Red and blue each point the way their biggest part is positive. A floor patch gets blue pointing up whether it faces up or down, and a patch facing −X gets blue toward +X, the same as one facing +X. The axes are measured in the item's own space, so on a turned item they turn with it and a typed value moves the same way it would before the turn.
+Red and blue each point the way their biggest part is positive. A floor patch gets blue pointing up whether it faces up or down, and a patch facing −X gets blue toward +X, the same as one facing +X.
+
+A single polygon or a single edge is the exception: it gets the same axes as under **Local**, blue along its own normal. On a single polygon that faces down or toward −X or −Z, red and green are both reversed compared with **Local**, so blue still points the way the polygon faces. The axes are measured in the item's own space, so on a turned item they turn with it and a typed value moves the same way it would before the turn.
 
 A few examples: a flat patch gets Z across it and X along its longer side. A long strip gets X along the strip. A band of polygons around an arm or a pipe gets X along the arm when the band is longer than the arm is thick.
 

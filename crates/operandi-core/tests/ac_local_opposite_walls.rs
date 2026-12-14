@@ -129,19 +129,17 @@ fn rotate_turns_both_walls_the_same_way() {
     }
 }
 
-/// Walls that aren't square take the same axes: a tall wall facing X gets
-/// its level direction for X (the item's Z), not its longer upright one.
+/// A tall wall alone (AFS-16, one polygon): X along its longest side
+/// (item Y, its largest part positive), Z its own normal as it faces, so
+/// the two walls' Z differ; Y = Z × X.
 #[test]
 fn a_tall_wall_facing_x_takes_its_level_direction() {
     let mut e = editor(dvec3(1., 3., 2.));
     for out in [DVec3::X, -DVec3::X] {
         e.scene.selection.faces = vec![facing(&e, out)].into();
         let frame = e.pivot_request(&e.scene, Tool::Move).resolve().unwrap();
-        // AFS-04 part 1 (one open patch: the Selection frame): X along
-        // its longest side (item Y), Z across it with its largest part
-        // positive, the same on both walls (was X level, Z out).
         close(frame.handle.basis.x_axis, DVec3::Y, "X along the tall side");
-        close(frame.handle.basis.z_axis, DVec3::X, "Z toward +X");
+        close(frame.handle.basis.z_axis, out, "Z out of the wall");
     }
 }
 
@@ -166,10 +164,10 @@ fn everyday_local_frames() {
     // The front wall: Z toward the viewer, X to the right, Y up.
     let front = axes(&mut e, DVec3::Z);
     assert_eq!(front, DMat3::IDENTITY);
-    // The back wall: the same frame as the front (AFS-04 part 1: Z's
-    // largest part positive; it pointed out of the box, -Z, before).
+    // The back wall alone (AFS-16): Z out of the box (-Z), X along the
+    // item's X, Y = Z × X down.
     let back = axes(&mut e, -DVec3::Z);
-    assert_eq!(back, DMat3::IDENTITY);
+    assert_eq!(back, DMat3::from_cols(DVec3::X, -DVec3::Y, -DVec3::Z));
 }
 
 /// AFS-12 rule 1: a piece's turn frame R = [X, Z, X × Z] of its own frame.

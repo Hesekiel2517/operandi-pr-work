@@ -10738,12 +10738,22 @@ Built: sections 5 and 6 on the pivot service. The side a falloff is read on is o
   two ACS-HL drags against AFS-12 (the first island keeps its recorded
   points, every other island takes the same change turned by its Q), and
   `action_center_local_axes.rs` the islands move.
-- **AFS-Q14 (provisional).** A flat Local piece facing a negative
-  direction (the bottom of a box, a wall facing -X): AFS-15 says "Z =
-  normal", AFS-04 part 1 "the Selection frame, including signs"; every
-  measured flat piece faced a positive direction, where both agree. Built:
-  AFS-02's signs (Z with its largest part positive), as AFS-04 part 1 and
-  the earlier PR did.
+- **AFS-Q14. *Answered: AFS-16.*** A flat Local piece facing a negative
+  direction, when it is the only piece: Z is its normal as it faces
+  (the bottom cap's blue points down). See AFS-Q16 for several pieces.
+- **AFS-Q15. *Answered (Jason's hand check, 2026-12-14 15:02Z).*** The
+  handle is drawn in the typed frame: on a top cap under Local, blue Z
+  along the normal, red X and green Y in the face. Operandi draws Move /
+  Scale / Transform arrows from the pivot service's frame (red = typed X);
+  `afs_single_element_handle_tests.rs` checks arrows and an arrow drag.
+- **AFS-Q16 (provisional).** AFS-16 is measured on single elements. With
+  several Local pieces, does a flat piece facing a negative direction
+  keep its normal as Z? Doing so would turn two opposite walls of a box
+  180° apart under AFS-12 and Rotate would fold them into a wedge again
+  (Jason's 2026-11-28 report). Built: AFS-16's polygon and edge frames
+  only for the only piece; with several, each flat piece keeps AFS-02's
+  signs and edges keep AC-73. A lone point always takes AFS-16's point
+  frame. Selection / Border with one point: unchanged (World).
 
 ## Keyable Properties channels (GitHub #41, 2026-11-28, provisional)
 

@@ -515,17 +515,8 @@ pub fn local_clusters(
             .or_insert((u32::MAX, u32::MAX));
         entry.1 = entry.1.min(v);
     }
-    let mut pieces: BTreeMap<usize, LocalPiece> = members
-        .into_iter()
-        .map(|(r, cloud)| {
-            let (lo, hi) = cloud.iter().fold(
-                (DVec3::splat(f64::INFINITY), DVec3::splat(f64::NEG_INFINITY)),
-                |(lo, hi), &p| (lo.min(p), hi.max(p)),
-            );
-            let up = normals.get_mut(&r).and_then(|list| normal_vote(list));
-            (r, piece(&cloud, (lo + hi) / 2., up))
-        })
-        .collect();
+    let edges = selection.mode == Mode::Edge && !selection.edges.is_empty();
+    let mut pieces = own_pieces(members, &mut normals, edges);
     if let Some((&first, _)) = rank.iter().min_by_key(|(_, key)| **key) {
         relative_to_first(&mut pieces, first);
     }
@@ -544,6 +535,36 @@ pub fn local_clusters(
     out
 }
 
+/// Each cluster's piece alone (`piece`), from its item-space points
+/// `members` and polygon normals; `edges`: the selection is one of edges.
+///
+/// AFS-16 is measured on single elements: one polygon or flat patch, one
+/// edge. With several pieces each keeps its AFS-15 / AC-73 frame
+/// (provisional, AFS-Q16): Z with AFS-02's signs, so two opposite walls
+/// still lean the same way under AFS-12 (Jason, 2026-11-28).
+fn own_pieces(
+    members: std::collections::BTreeMap<usize, Vec<DVec3>>,
+    normals: &mut std::collections::BTreeMap<usize, Vec<DVec3>>,
+    edges: bool,
+) -> std::collections::BTreeMap<usize, LocalPiece> {
+    let single = if members.len() == 1 {
+        Single::Piece { edge: edges }
+    } else {
+        Single::No
+    };
+    members
+        .into_iter()
+        .map(|(r, cloud)| {
+            let (lo, hi) = cloud.iter().fold(
+                (DVec3::splat(f64::INFINITY), DVec3::splat(f64::NEG_INFINITY)),
+                |(lo, hi), &p| (lo.min(p), hi.max(p)),
+            );
+            let up = normals.get_mut(&r).and_then(|list| normal_vote(list));
+            (r, piece(&cloud, (lo + hi) / 2., up, single))
+        })
+        .collect()
+}
+
 /// AFS-15 / AFS-04 part 2: the default Local frame, item space: X = item
 /// Z, Y = item X, Z = item Y (measured: Move 0.1, 0.2, 0.4 moves a whole
 /// cube by 0.2, 0.4, 0.1).
@@ -560,25 +581,42 @@ const LINED_UP_SPREAD: f64 = 1e-6;
 
 /// A Local piece's own frame from its item-space points `cloud` (the frame
 /// it gets when it is the only piece; `relative_to_first` then relates
-/// several). AFS-15, AFS-13 and AC-73:
+/// several). AFS-15, AFS-16 and AC-73:
 ///
-/// - a straight line (one edge, or edges in a row): the tool's axes turned
-///   onto it (AC-73);
-/// - a lone point with a normal: AFS-13 (`lone_point_axes`);
-/// - flat (every point in one plane): Z across it (its normal), X the
-///   largest spread in the plane, each with AFS-02's sign, Y = Z × X;
+/// - the only piece, one selected edge with polygons (`single`): AFS-16's
+///   edge frame (`selection_axes::edge_frame`);
+/// - any other straight line (edges in a row, a wire edge): the tool's
+///   axes turned onto it (AC-73);
+/// - a lone point with a normal: AFS-16 (`lone_point_axes`);
+/// - flat (every point in one plane: one polygon, a flat patch, a flat
+///   piece): X the largest spread in the plane with its largest part
+///   positive, Z across it, Y = Z × X. Z is the piece's normal as it
+///   faces when it is the only piece (AFS-16,
+///   `selection_axes::polygon_frame`), else with AFS-02's sign (AFS-15);
 /// - not flat with its spread lined up with the item's axes (closed boxes
 ///   of any proportions, cylinders along an item axis, a sphere, an open
 ///   box, a cube turned about one axis), or the same spread every way:
 ///   the default frame (`DEFAULT_LOCAL_AXES`);
-/// - not flat and not lined up (a piece turned inside the item): the
-///   principal-spread frame with AFS-02's signs (as the Selection frame).
-fn piece(cloud: &[DVec3], center: DVec3, up: Option<DVec3>) -> LocalPiece {
-    let line = is_line(cloud).then(|| line_direction(cloud));
-    let axes = match (line, up) {
-        (Some(_), _) => None,
-        (None, Some(normal)) if cloud.len() == 1 => lone_point_axes(normal),
-        (None, _) => single_piece_axes(cloud, up),
+/// - not flat and not lined up (a piece turned inside the item, two
+///   polygons at an angle): the principal-spread frame with AFS-02's
+///   signs (as the Selection frame; AFS-04 part 1).
+fn piece(cloud: &[DVec3], center: DVec3, up: Option<DVec3>, single: Single) -> LocalPiece {
+    let edge = match (single, cloud, up) {
+        (Single::Piece { edge: true }, &[a, b], Some(normal)) => {
+            crate::selection_axes::edge_frame(a, b, normal)
+        }
+        _ => None,
+    };
+    let own_normal = (single != Single::No).then_some(up).flatten();
+    let line = (edge.is_none() && is_line(cloud)).then(|| line_direction(cloud));
+    let (axes, normal_z) = match (edge, line, up) {
+        (Some(frame), _, _) => (Some(frame), Some(NormalFrame::Edge)),
+        (None, Some(_), _) => (None, None),
+        (None, None, Some(normal)) if cloud.len() == 1 => (lone_point_axes(normal), None),
+        (None, None, _) => match single_piece_axes(cloud, up, own_normal) {
+            Some((frame, flat)) => (Some(frame), flat.then_some(NormalFrame::Polygon)),
+            None => (None, None),
+        },
     };
     LocalPiece {
         center,
@@ -586,30 +624,51 @@ fn piece(cloud: &[DVec3], center: DVec3, up: Option<DVec3>) -> LocalPiece {
         line,
         voted: up.is_some(),
         selection_signs: true,
+        normal_z,
         turn: axes.map(turn_frame),
     }
 }
 
-/// `piece`'s axes for a piece that is neither a line nor a lone point.
-fn single_piece_axes(cloud: &[DVec3], up: Option<DVec3>) -> Option<DMat3> {
+/// Whether a Local piece is the only one (AFS-16 applies), and whether
+/// the selection is one of edges.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Single {
+    No,
+    Piece { edge: bool },
+}
+
+/// `piece`'s axes for a piece that is neither a line nor a lone point, and
+/// whether its Z is its normal as it faces (AFS-16: a flat piece that is
+/// the only one, `own_normal` its normal).
+fn single_piece_axes(
+    cloud: &[DVec3],
+    up: Option<DVec3>,
+    own_normal: Option<DVec3>,
+) -> Option<(DMat3, bool)> {
     let spreads = principal_axes(cloud);
     let most = spreads[0].0;
     if cloud.len() < 2 || !(most.is_finite() && most > 1e-18) {
         // Every point in one place: a lone point's frame from its normal.
-        return up.and_then(lone_point_axes);
+        return up.and_then(lone_point_axes).map(|f| (f, false));
     }
     let Some(frame) = crate::selection_axes::principal_frame(cloud) else {
         // The same spread every way (a cube turned about two axes).
-        return Some(DEFAULT_LOCAL_AXES);
+        return Some((DEFAULT_LOCAL_AXES, false));
     };
-    // Flat: Z across the plane (its normal), X its largest spread, both
-    // with AFS-02's signs (AFS-04 part 1: "including signs"; the measured
-    // flat pieces all face a positive direction, AFS-Q14).
     let flat = spreads[2].0 <= FLAT_SPREAD * most;
-    if !flat && lined_up(cloud, most) {
-        return Some(DEFAULT_LOCAL_AXES);
+    if flat {
+        // AFS-16, the only piece: Z the normal as it faces (a cap facing
+        // down keeps Z down), X the largest in-plane spread, largest part
+        // positive. Several pieces, or no normal: AFS-02's signs (AFS-15).
+        if let Some(own) = own_normal.and_then(|n| crate::selection_axes::polygon_frame(cloud, n)) {
+            return Some((own, true));
+        }
+        return Some((frame, false));
     }
-    Some(frame)
+    if lined_up(cloud, most) {
+        return Some((DEFAULT_LOCAL_AXES, false));
+    }
+    Some((frame, false))
 }
 
 /// Whether the spread of `points` has no cross terms in the item's axes
@@ -622,28 +681,34 @@ fn lined_up(points: &[DVec3], most: f64) -> bool {
         .all(|v| v.abs() <= LINED_UP_SPREAD * most)
 }
 
-/// AFS-13: a lone selected point's Local axes, item space: Z its point
-/// normal, Y the item's Y made square to Z (the item's +Z when the normal
-/// runs along ±Y), X = Y × Z. Measured on a box corner with normal
-/// (-0.577, -0.577, 0.577): X = (0.707, 0, 0.707), Y = (-0.408, 0.816,
-/// 0.408); normal +Y: X = (-1, 0, 0), Y = (0, 0, 1).
+/// AFS-16 (refines AFS-13): a lone selected point's Local axes, item
+/// space: Z its point normal; Y the item's Z made square to Z when the
+/// normal's Y part is strictly the largest in size, otherwise the item's Y
+/// made square to Z; X = Y × Z. Measured: normal (0.6, 0.65, 0.466) gives
+/// Y = (-0.316, -0.342, 0.885); (0.65, 0.6, 0.466) gives (-0.488, 0.8,
+/// -0.35); a box corner (0.577, 0.577, 0.577), a tie, the item's Y.
 fn lone_point_axes(normal: DVec3) -> Option<DMat3> {
     let z = normal.normalize_or_zero();
     if z == DVec3::ZERO || !z.is_finite() {
         return None;
     }
-    let level = DVec3::Y - z * z.y;
-    let y = if level.length() > LONE_POINT_LEVEL {
-        level.normalize()
-    } else {
+    let others = z.x.abs().max(z.z.abs());
+    let up = if z.y.abs() > others + LONE_POINT_TIE {
         DVec3::Z
+    } else {
+        DVec3::Y
     };
+    let y = (up - z * z.dot(up)).normalize_or_zero();
+    if y == DVec3::ZERO || !y.is_finite() {
+        return None;
+    }
     Some(DMat3::from_cols(y.cross(z), y, z))
 }
 
-/// Under this length the item's Y made square to a lone point's normal
-/// has no direction (the normal runs along ±Y), and its Y is the item's Z.
-const LONE_POINT_LEVEL: f64 = 1e-9;
+/// AFS-16: parts of a unit point normal within this of each other are a
+/// tie ("strictly the largest"), so a box corner's (0.577, 0.577, 0.577)
+/// takes the item's Y.
+const LONE_POINT_TIE: f64 = 1e-9;
 
 /// AFS-12 rule 1: a piece's turn frame R = [L, N, L × N] from its own
 /// axes `f`: N its Z, L its X, except that a default-frame piece uses the
@@ -730,6 +795,10 @@ pub struct LocalPiece {
     /// 1 and 2: each axis's largest part positive), so its mirror image
     /// does too.
     pub selection_signs: bool,
+    /// AFS-16: its Z is its normal as it faces (one polygon, a flat patch,
+    /// one edge), never flipped to a positive side; its mirror image's Z
+    /// is then the mirrored normal. `None`: AFS-02's signs.
+    pub normal_z: Option<NormalFrame>,
     /// AFS-12: the item-space turn Q this piece's Rotate values turn about
     /// (columns: the directions its X, Y and Z values turn about), relative
     /// to the first piece: the identity for the first piece and for a lone
@@ -737,6 +806,16 @@ pub struct LocalPiece {
     /// its own (a straight line, or a Part piece), the world axes.
     pub turn: Option<DMat3>,
 }
+/// AFS-16: which single-element frame a Local piece has, Z its normal as
+/// it faces.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NormalFrame {
+    /// One polygon or a flat patch: X its largest in-plane spread.
+    Polygon,
+    /// One edge: Y along it.
+    Edge,
+}
+
 impl LocalPiece {
     /// AFS-12: the world axes this piece's Rotate values turn about, for
     /// an item with world matrix `world`: its turn Q carried from item space
@@ -787,8 +866,19 @@ impl LocalPiece {
                 if self.selection_signs {
                     let sign = crate::selection_axes::largest_part_positive;
                     let x = sign(symmetry.mirror_vector(a.x_axis));
-                    let z = sign(symmetry.mirror_vector(a.z_axis));
-                    return DMat3::from_cols(x, z.cross(x), z);
+                    let z = symmetry.mirror_vector(a.z_axis);
+                    return match self.normal_z {
+                        // AFS-16: the twin's own edge frame, Y along it.
+                        Some(NormalFrame::Edge) => {
+                            let y = sign(symmetry.mirror_vector(a.y_axis));
+                            DMat3::from_cols(y.cross(z), y, z)
+                        }
+                        Some(NormalFrame::Polygon) => DMat3::from_cols(x, z.cross(x), z),
+                        None => {
+                            let z = sign(z);
+                            DMat3::from_cols(x, z.cross(x), z)
+                        }
+                    };
                 }
                 let z = symmetry.mirror_vector(a.z_axis);
                 let z = if self.voted { z } else { unvoted_z(z) };
@@ -798,6 +888,7 @@ impl LocalPiece {
             line: self.line.map(|d| symmetry.mirror_vector(d)),
             voted: self.voted,
             selection_signs: self.selection_signs,
+            normal_z: self.normal_z,
             // The mirror image of a turn, a turn again (M · Q · M).
             turn: self.turn.map(|q| {
                 let m = |d: DVec3| symmetry.mirror_vector(d);
