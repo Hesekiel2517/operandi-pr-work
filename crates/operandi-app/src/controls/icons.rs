@@ -1336,6 +1336,8 @@ icon_files! {
     HaulMouseLeft => "haul-mouse-left",
     HaulMouseMiddle => "haul-mouse-middle",
     HaulMouseRight => "haul-mouse-right",
+    CenterMode => "center-mode",
+    PivotMode => "pivot-mode",
 }
 
 fn rasterize(icon: Icon, pixels: u32) -> Result<ColorImage, String> {

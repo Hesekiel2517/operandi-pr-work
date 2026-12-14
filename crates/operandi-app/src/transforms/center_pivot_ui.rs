@@ -28,21 +28,6 @@ impl Operandi {
         }
     }
 
-    pub(crate) fn item_frame_mode_buttons(&mut self, ui: &mut Ui) {
-        for (mode, label) in [(Mode::Center, "Center"), (Mode::Pivot, "Pivot")] {
-            // UIC-22..24: text-only mode buttons with a lit active state.
-            // UIC-04/06: the effective binding and the mode's help topic.
-            let selected = self.editor.scene.selection.mode == mode;
-            let response = ui
-                .selectable_label(selected, format!("{label}{}", self.shortcut(label)))
-                .on_hover_text(format!("{label} selection mode{}", self.shortcut(label)));
-            self.help_region(response.rect, label);
-            if response.clicked() {
-                self.click_item_frame_mode(mode, label);
-            }
-        }
-    }
-
     /// A click on Center or Pivot. Like Vertices, Edges and Polygons
     /// (`run_button_action`), a second click on the lit button turns the
     /// mode off and goes back to Items (#960).

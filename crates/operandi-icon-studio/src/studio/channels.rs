@@ -5,6 +5,7 @@
 //! (CHL-181..184): a mouse with no button or one button lit, and the
 //! sideways, up-and-down and any-way drag arrows.
 use super::*;
+use super::frame_modes;
 
 /// Teeth on the options gear.
 const GEAR_TEETH: u32 = 8;
@@ -33,7 +34,9 @@ pub(super) fn slug(sample: Sample) -> Option<&'static str> {
         Sample::HaulMouseLeft => "haul-mouse-left",
         Sample::HaulMouseMiddle => "haul-mouse-middle",
         Sample::HaulMouseRight => "haul-mouse-right",
-        _ => return None,
+        // Further modules chain on here, so the allowlisted `slug` and
+        // `sample_mesh` in studio.rs keep a single fall-through line.
+        _ => return frame_modes::slug(sample),
     })
 }
 
@@ -56,7 +59,7 @@ pub(super) fn sample_mesh(sample: Sample) -> Result<Option<Mesh>> {
         Sample::HaulMouseLeft => mouse(Some(0))?,
         Sample::HaulMouseMiddle => mouse(Some(1))?,
         Sample::HaulMouseRight => mouse(Some(2))?,
-        _ => return Ok(None),
+        _ => return frame_modes::sample_mesh(sample),
     }))
 }
 
