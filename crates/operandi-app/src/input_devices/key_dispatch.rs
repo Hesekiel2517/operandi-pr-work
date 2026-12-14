@@ -27,6 +27,8 @@ const CHANNELS_LIST_RECTS: &str = "channels-list-key-rects";
 const SHADER_TREE_RECTS: &str = "shader-tree-key-rects";
 /// Schematic framing follows the pointer, including in a floating window.
 const SCHEMATIC_RECTS: &str = "schematic-key-rects";
+/// A Schematic panel at any level (One Schematic 5A): the go-out key.
+const SCHEMATIC_PANEL_RECTS: &str = "schematic-panel-key-rects";
 /// UV clipboard shortcuts follow the pointer, including in a torn-off view.
 const UV_VIEW_RECTS: &str = "uv-view-key-rects";
 
@@ -60,9 +62,20 @@ pub(crate) fn note_schematic_rect(ctx: &Context, rect: Rect) {
     note_rect(ctx, SCHEMATIC_RECTS, rect);
 }
 
+impl Operandi {
+    /// Notes that a Schematic panel (any level) covers `rect` this pass:
+    /// its keys (the go-out key) work only with the pointer over it.
+    pub(crate) fn note_schematic_panel_rect(&self, ctx: &Context, rect: Rect) {
+        note_rect(ctx, SCHEMATIC_PANEL_RECTS, rect);
+    }
+}
+
 /// Floating views and the main window each read their own canvas rects.
 fn rect_id(ctx: &Context, which: &str) -> Id {
-    if matches!(which, UV_VIEW_RECTS | SCHEMATIC_RECTS) {
+    if matches!(
+        which,
+        UV_VIEW_RECTS | SCHEMATIC_RECTS | SCHEMATIC_PANEL_RECTS
+    ) {
         Id::new(which).with(ctx.viewport_id())
     } else {
         Id::new(which)
@@ -107,6 +120,8 @@ pub(crate) struct KeyScope {
     pub(crate) pointer_over_view: bool,
     pub(crate) pointer_over_uv: bool,
     schematic: bool,
+    /// The pointer is over a Schematic panel at any level (5A).
+    schematic_panel: bool,
     /// The docked panel under the pointer, when it isn't over a view.
     pub(crate) over_panel: bool,
     pub(crate) hovered_view: u32,
@@ -220,6 +235,7 @@ impl Operandi {
                 pointer_over(ctx, UV_VIEW_RECTS, 1)
             },
             schematic,
+            schematic_panel: pointer_over(ctx, SCHEMATIC_PANEL_RECTS, 1),
             over_panel: hovered_panel.is_some(),
             hovered_view,
             uv_clipboard,
@@ -263,6 +279,8 @@ impl Operandi {
                 Panel::MeshStack
             } else if scope.items_list {
                 Panel::ItemsList
+            } else if scope.schematic_panel {
+                Panel::Schematic
             } else {
                 Panel::Any
             },

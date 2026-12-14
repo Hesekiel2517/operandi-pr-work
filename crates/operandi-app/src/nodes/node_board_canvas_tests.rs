@@ -308,6 +308,7 @@ fn action(a: &BoardAction) -> String {
             format!("Layer({}, continuing: {continuing})", node.id)
         }
         BoardAction::Refused(why) => format!("Refused({why:?})"),
+        BoardAction::Open(layer) => format!("Open({layer})"),
     }
 }
 

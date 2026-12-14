@@ -1149,8 +1149,15 @@ operandi_state! {
     graph: graph_editor::GraphEditor,
     /// The Channel Links window (channel_links_ui.rs, RG-50).
     links: channel_links_ui::ChannelLinks,
-    /// The Schematic window (schematic_ui.rs, RG-70).
+    /// The Schematic window (schematic_ui.rs, RG-70): the current
+    /// Schematic panel's rig state (nodes/schematic_instances.rs).
     schematic: schematic_ui::SchematicView,
+    /// Every Schematic panel; the current one's state is in `schematic`
+    /// and `graph_window` (One Schematic step 5A).
+    schematics: crate::nodes::schematic_instances::Instances<(
+        schematic_ui::SchematicView,
+        node_material_ui::GraphWindow,
+    )>,
     /// The Skeleton tool (skeleton_tool_ui.rs, SK-10).
     skeleton: skeleton_tool_ui::SkeletonTool,
     /// The Pose tool (pose_tool_ui.rs, IK-50).
@@ -3671,6 +3678,7 @@ impl Operandi {
         self.zone_requests();
         self.render_window(ctx);
         self.node_view_frame();
+        self.schematic_extra_windows(ctx);
         self.preview_window(ctx);
         self.snapping_window(ctx);
         self.mesh_constraint_window(ctx);

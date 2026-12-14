@@ -591,6 +591,41 @@ fn a_read_only_canvas_navigates_and_clicks_but_edits_nothing() {
 }
 
 #[test]
+fn a_double_click_on_the_go_in_mark_opens_the_level() {
+    // One Schematic 5A (NG-153): only a box that opens a level has the
+    // mark; a double-click anywhere else stays a double-click.
+    let mut model = pair();
+    model.boxes[0].opens = true;
+    model.boxes[0].header_h = 20.;
+    model.boxes[1].header_h = 20.;
+    let mark = |r: [f32; 4]| {
+        let rect = Rect::from_min_size(pos2(r[0], r[1]), vec2(r[2], r[3]));
+        super::geometry::go_in_mark(rect, 20.).center()
+    };
+    let (a, b) = (mark(model.boxes[0].rect), mark(model.boxes[1].rect));
+    let mut rig = Rig::new(model);
+    let double = |p| PointerFrame {
+        double_clicked: true,
+        ..over(p)
+    };
+    let events = rig.step(double(a));
+    assert!(
+        matches!(events.as_slice(), [CanvasEvent::OpenLevel(id)] if *id == BoxId::new("a")),
+        "{events:?}"
+    );
+    let events = rig.step(double(pos2(20., 45.)));
+    assert!(
+        matches!(events.as_slice(), [CanvasEvent::DoubleClicked(_)]),
+        "{events:?}"
+    );
+    let events = rig.step(double(b));
+    assert!(
+        matches!(events.as_slice(), [CanvasEvent::DoubleClicked(_)]),
+        "{events:?}"
+    );
+}
+
+#[test]
 fn a_secondary_click_asks_for_the_menu_with_page_and_screen_points() {
     let mut rig = Rig::new(editable());
     rig.view.pan = vec2(10., 0.);

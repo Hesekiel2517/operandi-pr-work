@@ -531,7 +531,7 @@ impl Operandi {
                 Content::Panel(PanelKind::Schematic) => self.schematic.open = false,
                 Content::Panel(PanelKind::NodeView) => {
                     if let Some(group) = self.node_view_group() {
-                        self.open_group_nodes(group);
+                        self.node_view_tab_show_group(group);
                     }
                 }
                 _ => {}

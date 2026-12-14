@@ -1,7 +1,29 @@
-<!-- help-ids: Schematic, operandi.rig.schematicView, operandi.rig.workspaceAdd, operandi.rig.workspaceRename, operandi.rig.workspaceClear, operandi.rig.workspaceRemove, operandi.rig.workspaces, operandi.rig.schematicPlace, operandi.rig.schematicRemove, operandi.rig.schematicArrange, operandi.rig.schematicFit, operandi.rig.schematic ; template: panel ; since: 0.1.0 -->
+<!-- help-ids: Schematic, operandi.rig.schematicView, operandi.rig.workspaceAdd, operandi.rig.workspaceRename, operandi.rig.workspaceClear, operandi.rig.workspaceRemove, operandi.rig.workspaces, operandi.rig.schematicPlace, operandi.rig.schematicRemove, operandi.rig.schematicArrange, operandi.rig.schematicFit, operandi.rig.schematic, operandi.graph.openLevel, operandi.graph.levelUp, operandi.graph.followSelection, operandi.graph.newWindow, operandi.graph.panels ; template: panel ; since: 0.1.0 -->
 # Schematic
 
 The Schematic shows your rig as boxes and wires: items and rig pieces (constraints, links, modifiers) as nodes, and the channels they pass between them as wires. Open it with Animate > Schematic, or show it in a viewport zone (see [Viewport zones](../interface/windows-pie.md)).
+
+## Levels and the bar at the top
+
+The Schematic is one editor for every kind of box and wire in a scene. It shows one **level** at a time:
+
+- **Scene**: the rig, on its workspaces (below).
+- **A Material Group**: its layers as a board. Window > Node View, **Show as Nodes** in the Shader Tree and the Windows pie's Node View zone open a group here.
+- **A node graph**: the graph inside a Node Material layer. **Show Graph** opens it here. A node graph is read only.
+
+The bar at the top of every Schematic shows where you are, as a trail such as **Scene › Wood › Grain**. Click a part of the trail to go back to that level. With the pointer over the Schematic, **Ctrl+Up** (Cmd+Up on a Mac) goes up one level. A level you can't change says **Read only** in the bar.
+
+A box that opens a level, such as a Material Group inside the one you're in or a Node Material layer with a graph, has a small go-in mark in the corner of its header. Double-click the mark, or right-click the box and choose **Open**, to go in.
+
+Each level remembers where you were looking, so going out and back in again brings you back to the same view.
+
+## More than one Schematic
+
+Click **New Window** in the bar to open the level you're on in another Schematic window. Each Schematic keeps its own level and view, so you can watch a material and the rig side by side. Extra windows close with their window and aren't saved with the layout.
+
+**Follow selection** in the bar decides whether a Schematic follows what you select in the Shader Tree. On, it shows the material you select, and Node View and Show as Nodes may open their material in it. Off, it stays on its level; those commands open a new window instead. New windows start with it off.
+
+The Node View tab of earlier layouts is a Schematic too, so saved layouts open as before.
 
 ## Workspaces
 

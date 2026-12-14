@@ -226,3 +226,4 @@ These keys work only where the second column says, and there they win over the s
 | Key Selected Channels | Over the Channels panel · any mode | **S** |
 | Select Input Items | Over the Channels panel · any mode | **I** |
 | Select Output Items | Over the Channels panel · any mode | **O** |
+| operandi.graph.levelUp | Over a Schematic · any mode | **Ctrl+Up Arrow** |

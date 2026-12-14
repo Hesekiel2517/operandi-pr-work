@@ -279,6 +279,7 @@ impl Operandi {
     /// (a first page is made when there is none), and the Schematic opens.
     fn channels_to_schematic(&mut self, keys: &[ChannelKey]) {
         use operandi_core::schematic_pages::PageId;
+        self.schematic_route_rig();
         if !self.schematic.open {
             self.execute("operandi.rig.schematicView");
         }

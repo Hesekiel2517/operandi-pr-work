@@ -857,11 +857,32 @@ fn build() -> Commands {
     form_editor(&mut r);
     menu_commands(&mut r);
     menu_answers(&mut r);
+    schematic_panels(&mut r);
     texture_tools(&mut r);
     answers(&mut r);
     kit_downloads_and_libraries(&mut r);
     crate::painting::register(&mut r);
     r
+}
+
+/// The unified Schematic's panels (`nodes/schematic_editor.rs`, One
+/// Schematic step 5A).
+fn schematic_panels(r: &mut Commands) {
+    on_words(r, &["operandi.graph.followSelection"], |a, c| {
+        a.schematic_follow_command(c.rest)
+    });
+    on(r, &["operandi.graph.levelUp"], |a, _| {
+        a.schematic_level_up()
+    });
+    on(r, &["operandi.graph.newWindow"], |a, _| {
+        a.schematic_new_window()
+    });
+    on_words(r, &["operandi.graph.openLevel"], |a, c| {
+        a.schematic_open_level_command(c.rest)
+    });
+    on(r, &["operandi.graph.panels"], |a, _| {
+        a.status = a.schematic_panels_text()
+    });
 }
 
 /// Keys from scripts (`operandi.key.*`, key_commands.rs, IM-38).
