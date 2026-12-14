@@ -272,7 +272,7 @@ mod mac {
         if !item.command_key.is_empty() || shortcut.is_empty() {
             return None;
         }
-        crate::menu_shortcut_text::mac_key_equivalent(shortcut)
+        crate::menu_shortcut_text::mac_display_equivalent(shortcut)
     }
     struct State {
         // NSMenuItem targets / NSMenu delegates are unretained: keep the target

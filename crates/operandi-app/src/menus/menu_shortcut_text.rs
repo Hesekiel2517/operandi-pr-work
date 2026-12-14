@@ -181,6 +181,18 @@ pub(crate) fn mac_key_equivalent(text: &str) -> Option<(String, MacModifiers)> {
     Some((key, mods))
 }
 
+/// The key equivalent a menu entry may show in AppKit's column (#1128):
+/// only one with ⌘ or ⌃. AppKit also fires a plain, ⇧ or ⌥ key equivalent
+/// for the same key pressed with ⌃, before the window sees the key down:
+/// with Vertices showing "1", Ctrl+1 picked Vertices from the menu instead
+/// of opening the Viewport Toggles pie (Jason's Mac, 2026-12-14; key log
+/// showed only the key up reaching the app). Those shortcuts stay in the
+/// title text (#88), where AppKit doesn't treat them as keys.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) fn mac_display_equivalent(text: &str) -> Option<(String, MacModifiers)> {
+    mac_key_equivalent(text).filter(|(_, mods)| mods.command || mods.control)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -247,5 +259,21 @@ mod tests {
             key(&mac_chord_text("Alt+Shift+E")).map(|k| k.0),
             Some("e".into())
         );
+    }
+
+    /// Plain, Shift and Option shortcuts never become AppKit key
+    /// equivalents: AppKit would take the same key with Ctrl (Ctrl+1 ran
+    /// Vertices instead of opening a pie).
+    #[test]
+    fn only_command_or_control_shortcuts_go_in_the_mac_column() {
+        let show = mac_display_equivalent;
+        assert_eq!(show("1"), None);
+        assert_eq!(show("`"), None);
+        assert_eq!(show("⇧`"), None);
+        assert_eq!(show("⌥Q"), None);
+        assert_eq!(show("F1"), None);
+        assert_eq!(show("⌘Z").map(|k| k.0), Some("z".into()));
+        assert_eq!(show("⌃1").map(|k| k.0), Some("1".into()));
+        assert_eq!(show("⌃⌥E").map(|k| k.0), Some("e".into()));
     }
 }
