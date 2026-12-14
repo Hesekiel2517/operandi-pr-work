@@ -10698,6 +10698,18 @@ Built: sections 5 and 6 on the pivot service. The side a falloff is read on is o
   plane). AFS-04 part 2 measured closed pieces only. Operandi gives the
   fixed item Z / X / Y frame to closed pieces only; an open piece keeps
   the normal-vote rule.
+- **AFS-Q8 (provisional).** Local, one point selected whose normal runs
+  along the item's Y (the top of a dome). AFS-04 part 3's level X (Y × Z)
+  has no direction there; Operandi takes the item's X.
+- **AFS-Q9 (provisional).** Rotate under Local with several clusters
+  selected. AFS-01 turns about world axes; the recorded Local cases with
+  several islands (ACS-HL-rotate-local-dragRing, AC-rotate-Local) turn each
+  island in its own frame. Operandi turns about world axes only when the
+  Local selection is one cluster (as AFS-Q6).
+- **AFS-Q10 (provisional).** Transform under Selection / Border / one-cluster
+  Local: its typed rotation turns about world axes (AFS-01) while its move
+  and scale follow the frame; its handle's rings still show the frame's
+  axes. Should they show the world axes, as Rotate's do?
 
 
 ## Keyable Properties channels (GitHub #41, 2026-11-28, provisional)
