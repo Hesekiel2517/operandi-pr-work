@@ -22,6 +22,8 @@ Auto Rig (a port of the ACS3 biped rig, MIT, credit Lukasz Pazera).
 - `rig_expression.rs`: the expression language for rig modifiers.
 - `rig_list.rs`, `rig_schematic.rs`, `schematic_layout.rs`,
   `schematic_pages.rs`: what the Items list and Schematic show.
+- `rig_port_types.rs`: each Schematic port's type from the shared node
+  graph model (`nodes/graph_model.rs`), via `rig_schematic::port_type`.
 - `character_rig.rs` (+ `_commands.rs`) and `acs3_*.rs`: Auto Rig (guides,
   bind skeleton, FK, spline spine, IK limbs, IK/FK, panels, stretch,
   twist, space switching: `acs3_spaces.rs` + `acs3_space_commands.rs`).
