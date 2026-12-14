@@ -993,7 +993,8 @@ impl Operandi {
             if let Some((image, view, ppp)) = picture {
                 let path = job.path(job.next, frame);
                 let rect = job.aspect.map_or(view, |aspect| {
-                    crate::camera_props_ui::frame_rect_for(view, aspect)
+                    let picture = self.camera_view_picture(view).unwrap_or(view);
+                    crate::camera_props_ui::frame_rect_for(picture, aspect)
                 });
                 let size = save_view(
                     &image,

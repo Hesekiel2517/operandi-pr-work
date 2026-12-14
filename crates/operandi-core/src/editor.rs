@@ -260,6 +260,9 @@ pub struct Editor {
     pub remesh_prepared: Option<Box<crate::remesh::RemeshPrepared>>,
     /// What the last successful Boolean wants on the status line.
     pub boolean_note: Option<String>,
+    /// Mesh Cleanup counts collected for an interactive run. The app opens
+    /// the collection before dispatch and takes it when dispatch returns.
+    pub mesh_cleanup_counts: Option<[usize; 12]>,
     /// Mesh Stack results (mesh_stack.rs): a cache shared by clones, never part
     /// of the scene (SAFE-03).
     pub mesh_stack: crate::mesh_stack::Runtime,

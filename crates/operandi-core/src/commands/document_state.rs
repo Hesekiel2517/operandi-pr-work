@@ -189,6 +189,7 @@ fn every_field_is_sorted(e: Editor) {
         revision: _,
         symmetry_note: _,
         boolean_note: _,
+        mesh_cleanup_counts: _,
         drill_note: _,
         command_note: _,
         skipped_meshes_note: _,
