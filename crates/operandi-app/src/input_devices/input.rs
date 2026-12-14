@@ -177,7 +177,7 @@ pub enum GestureKind {
 /// What a drag anywhere changes in a numeric (panel-driven) session.
 #[derive(Clone)]
 pub enum NumericDrag {
-    /// Spike: up lengthens the spikes (Strength).
+    /// Spike: right lengthens the spikes (Strength); a fresh drag applies.
     Spike(f64),
     /// Bridge: right adds Segments, left removes them.
     Bridge(operandi_core::BridgeParameters),
