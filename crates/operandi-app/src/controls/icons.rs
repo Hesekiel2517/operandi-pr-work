@@ -202,77 +202,41 @@ pub enum Icon {
     DisclosureMono,
     MeshEditMono,
     // 3D painting (batch 20, Jason approved 2026-11-18): painting builds.
-    #[cfg(feature = "painting")]
     PaintAirbrush,
-    #[cfg(feature = "painting")]
     PaintPaintbrush,
-    #[cfg(feature = "painting")]
     PaintEraser,
-    #[cfg(feature = "painting")]
     PaintSmudge,
-    #[cfg(feature = "painting")]
     PaintBlur,
-    #[cfg(feature = "painting")]
     PaintSharpen,
-    #[cfg(feature = "painting")]
     PaintClone,
-    #[cfg(feature = "painting")]
     PaintLine,
-    #[cfg(feature = "painting")]
     PaintFill,
-    #[cfg(feature = "painting")]
     PaintLinearGradient,
-    #[cfg(feature = "painting")]
     PaintRadialGradient,
-    #[cfg(feature = "painting")]
     PaintLasso,
-    #[cfg(feature = "painting")]
     TipSmooth,
-    #[cfg(feature = "painting")]
     TipHard,
-    #[cfg(feature = "painting")]
     TipProcedural,
-    #[cfg(feature = "painting")]
     TipSphere,
-    #[cfg(feature = "painting")]
     TipTexture,
-    #[cfg(feature = "painting")]
     TipStamp,
-    #[cfg(feature = "painting")]
     TipText,
-    #[cfg(feature = "painting")]
     PaintNozzle,
-    #[cfg(feature = "painting")]
     PaintSavePreset,
-    #[cfg(feature = "painting")]
     InkImage,
-    #[cfg(feature = "painting")]
     InkParametric,
-    #[cfg(feature = "painting")]
     InkRandom,
-    #[cfg(feature = "painting")]
     InkProjection,
-    #[cfg(feature = "painting")]
     PaintTarget,
-    #[cfg(feature = "painting")]
     PsdLayers,
-    #[cfg(feature = "painting")]
     AddColorTexture,
-    #[cfg(feature = "painting")]
     AddMaskTexture,
-    #[cfg(feature = "painting")]
     AddDisplacementTexture,
-    #[cfg(feature = "painting")]
     ImageInvert,
-    #[cfg(feature = "painting")]
     ImageClear,
-    #[cfg(feature = "painting")]
     ImageSetResolution,
-    #[cfg(feature = "painting")]
     ImageExpandSeams,
-    #[cfg(feature = "painting")]
     ImageFlatten,
-    #[cfg(feature = "painting")]
     LayoutPaint,
     // Duplicate tab path tools (batch 20, Jason approved 2026-11-17).
     CurveExtrudePath,
@@ -663,6 +627,38 @@ pub enum Icon {
     UvExport,
     /// UV tab: Peeler.
     UvPeeler,
+    /// Channels panel header (CHL-130): Load Animated Only.
+    ChannelsAnimatedOnly,
+    /// Channels panel header (CHL-130): Load Group Members.
+    ChannelsGroupMembers,
+    /// Channels panel header (CHL-130): Load Item Channels.
+    ChannelsItem,
+    /// Channels panel header (CHL-130): Load Selected.
+    ChannelsLoadSelected,
+    /// Channels panel header (CHL-130): Lock.
+    ChannelsLock,
+    /// Channels panel header (CHL-130): view options.
+    ChannelsOptions,
+    /// Channels panel header (CHL-130): search.
+    ChannelsSearch,
+    /// Channels panel header (CHL-130): search, row open (CHL-190).
+    ChannelsSearchOn,
+    /// Channels panel header (CHL-130): Load Transform Channels.
+    ChannelsTransform,
+    /// Channels panel Haul column (CHL-181..184): drag any way.
+    HaulDragAny,
+    /// Channels panel Haul column (CHL-181..184): sideways drag.
+    HaulDragSideways,
+    /// Channels panel Haul column (CHL-181..184): up-and-down drag.
+    HaulDragUpDown,
+    /// Channels panel Haul column (CHL-181..184): mouse, no button.
+    HaulMouse,
+    /// Channels panel Haul column (CHL-181..184): mouse, left button.
+    HaulMouseLeft,
+    /// Channels panel Haul column (CHL-181..184): mouse, middle button.
+    HaulMouseMiddle,
+    /// Channels panel Haul column (CHL-181..184): mouse, right button.
+    HaulMouseRight,
 }
 /// One table: each icon's file in assets/icons (named as in the generator's
 /// output) and its embedded artwork. Add Loop uses the Loop Cut artwork;
@@ -906,77 +902,41 @@ icon_files! {
     EyeClosedMono => "eye-closed-mono.svg",
     DisclosureMono => "disclosure-mono.svg",
     MeshEditMono => "mesh-edit-mono.svg",
-    #[cfg(feature = "painting")]
     PaintAirbrush => "paint-airbrush.svg",
-    #[cfg(feature = "painting")]
     PaintPaintbrush => "paint-paintbrush.svg",
-    #[cfg(feature = "painting")]
     PaintEraser => "paint-eraser.svg",
-    #[cfg(feature = "painting")]
     PaintSmudge => "paint-smudge.svg",
-    #[cfg(feature = "painting")]
     PaintBlur => "paint-blur.svg",
-    #[cfg(feature = "painting")]
     PaintSharpen => "paint-sharpen.svg",
-    #[cfg(feature = "painting")]
     PaintClone => "paint-clone.svg",
-    #[cfg(feature = "painting")]
     PaintLine => "paint-line.svg",
-    #[cfg(feature = "painting")]
     PaintFill => "paint-fill.svg",
-    #[cfg(feature = "painting")]
     PaintLinearGradient => "paint-linear-gradient.svg",
-    #[cfg(feature = "painting")]
     PaintRadialGradient => "paint-radial-gradient.svg",
-    #[cfg(feature = "painting")]
     PaintLasso => "paint-lasso.svg",
-    #[cfg(feature = "painting")]
     TipSmooth => "tip-smooth.svg",
-    #[cfg(feature = "painting")]
     TipHard => "tip-hard.svg",
-    #[cfg(feature = "painting")]
     TipProcedural => "tip-procedural.svg",
-    #[cfg(feature = "painting")]
     TipSphere => "tip-sphere.svg",
-    #[cfg(feature = "painting")]
     TipTexture => "tip-texture.svg",
-    #[cfg(feature = "painting")]
     TipStamp => "tip-stamp.svg",
-    #[cfg(feature = "painting")]
     TipText => "tip-text.svg",
-    #[cfg(feature = "painting")]
     PaintNozzle => "paint-nozzle.svg",
-    #[cfg(feature = "painting")]
     PaintSavePreset => "paint-save-preset.svg",
-    #[cfg(feature = "painting")]
     InkImage => "ink-image.svg",
-    #[cfg(feature = "painting")]
     InkParametric => "ink-parametric.svg",
-    #[cfg(feature = "painting")]
     InkRandom => "ink-random.svg",
-    #[cfg(feature = "painting")]
     InkProjection => "ink-projection.svg",
-    #[cfg(feature = "painting")]
     PaintTarget => "paint-target.svg",
-    #[cfg(feature = "painting")]
     PsdLayers => "psd-layers.svg",
-    #[cfg(feature = "painting")]
     AddColorTexture => "add-color-texture.svg",
-    #[cfg(feature = "painting")]
     AddMaskTexture => "add-mask-texture.svg",
-    #[cfg(feature = "painting")]
     AddDisplacementTexture => "add-displacement-texture.svg",
-    #[cfg(feature = "painting")]
     ImageInvert => "image-invert.svg",
-    #[cfg(feature = "painting")]
     ImageClear => "image-clear.svg",
-    #[cfg(feature = "painting")]
     ImageSetResolution => "image-set-resolution.svg",
-    #[cfg(feature = "painting")]
     ImageExpandSeams => "image-expand-seams.svg",
-    #[cfg(feature = "painting")]
     ImageFlatten => "image-flatten.svg",
-    #[cfg(feature = "painting")]
     LayoutPaint => "layout-paint.svg",
     CurveExtrudePath => "curve-extrude.svg",
     BezierExtrude => "bezier-extrude.svg",
@@ -1360,6 +1320,22 @@ icon_files! {
     PrimPlane => "prim-plane",
     UvExport => "uv-export",
     UvPeeler => "uv-peeler",
+    ChannelsAnimatedOnly => "channels-animated-only",
+    ChannelsGroupMembers => "channels-group-members",
+    ChannelsItem => "channels-item",
+    ChannelsLoadSelected => "channels-load-selected",
+    ChannelsLock => "channels-lock",
+    ChannelsOptions => "channels-options",
+    ChannelsSearch => "channels-search",
+    ChannelsSearchOn => "channels-search-on",
+    ChannelsTransform => "channels-transform",
+    HaulDragAny => "haul-drag-any",
+    HaulDragSideways => "haul-drag-sideways",
+    HaulDragUpDown => "haul-drag-updown",
+    HaulMouse => "haul-mouse",
+    HaulMouseLeft => "haul-mouse-left",
+    HaulMouseMiddle => "haul-mouse-middle",
+    HaulMouseRight => "haul-mouse-right",
 }
 
 fn rasterize(icon: Icon, pixels: u32) -> Result<ColorImage, String> {
@@ -1542,6 +1518,22 @@ pub fn disclosure(ui: &Ui, rect: Rect, openness: f32) {
         Icon::Disclosure,
         (openness - 1.) * std::f32::consts::FRAC_PI_2,
     );
+}
+
+/// The Items list's type icon for a non-locator item (also the Channels
+/// panel's item rows).
+pub(crate) fn item_type_icon(item: &operandi_core::Item) -> Icon {
+    if item.backdrop.is_some() {
+        Icon::Polygon
+    } else if item.is_falloff() {
+        // MSF-03: falloff items are listed like any other item.
+        Icon::Falloff
+    } else if operandi_core::muscle::is_muscle(item) {
+        // MU-01: a muscle is a mesh, but it reads as a muscle in the list.
+        Icon::Muscle
+    } else {
+        Icon::Cube
+    }
 }
 
 #[cfg(test)]

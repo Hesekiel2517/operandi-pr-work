@@ -14,7 +14,7 @@
 //!
 //! A zone is a pane of the main window's dock tree beside the view area,
 //! never inside its frame tree (LAY-Q11): a registry panel (Preview,
-//! Render, Mesh Stack, Schematic, Node View, Shader Tree, Items) as a dock
+//! Render, Mesh Stack, Schematic, Node View, Shader Tree, Items or Timeline) as a dock
 //! tab whose slot says which zone it is, or a 3D or UV view. Every change
 //! takes the zones out (each one's room going back to what it was taken
 //! from, operandi-layout `edge_dock.rs`) and puts the open ones back in
@@ -75,10 +75,21 @@ pub enum Zone {
     Lower,
 }
 
+type ZonePanes = BTreeMap<Zone, Pane>;
+type RemovedZones = Vec<(Zone, Pane)>;
+
 impl Zone {
     /// The order zones go in: the Lower one under the views, the Left one
     /// beside the views above it, the Right one beside both.
     pub const BUILD: [Zone; 3] = [Zone::Lower, Zone::Left, Zone::Right];
+
+    pub(crate) fn opposite(self) -> Option<Self> {
+        match self {
+            Zone::Left => Some(Zone::Right),
+            Zone::Right => Some(Zone::Left),
+            Zone::Lower => None,
+        }
+    }
 
     pub fn word(self) -> &'static str {
         match self {
@@ -141,7 +152,7 @@ pub enum Content {
 }
 
 /// The contents a zone offers, in strip order: name and icon slug.
-pub const CONTENTS: [(Content, &str, &str); 9] = [
+pub const CONTENTS: [(Content, &str, &str); 10] = [
     (Content::View3d, "3D View", "cube"),
     (Content::Uv, "UV View", "uv-unwrap"),
     (Content::Panel(PanelKind::Preview), "Preview", "eye"),
@@ -167,9 +178,19 @@ pub const CONTENTS: [(Content, &str, &str); 9] = [
         "tree-shader",
     ),
     (Content::Panel(PanelKind::Items), "Items", "hierarchy"),
+    (
+        Content::Panel(PanelKind::Timeline),
+        "Timeline",
+        "timeline-clock",
+    ),
 ];
 
 impl Content {
+    fn offered_in(self, zone: Option<Zone>) -> bool {
+        self != Content::Panel(PanelKind::Timeline)
+            || (zone == Some(Zone::Lower) && crate::anim_switch::enabled())
+    }
+
     pub fn name(self) -> &'static str {
         CONTENTS
             .iter()
@@ -310,7 +331,7 @@ impl Operandi {
     }
 
     /// Each open zone's pane in `layout`'s main window.
-    fn zone_panes(&self, layout: &Layout) -> BTreeMap<Zone, Pane> {
+    fn zone_panes(&self, layout: &Layout) -> ZonePanes {
         layout
             .panes()
             .into_iter()
@@ -328,6 +349,50 @@ impl Operandi {
     /// The pane `zone` shows, if open.
     pub(crate) fn zone_pane(&self, zone: Zone) -> Option<Pane> {
         self.zone_panes(&self.views).get(&zone).copied()
+    }
+
+    /// UIC-41: dragging the split still resizes. A double-click on the
+    /// zone's inside divider closes it through the same path as its button.
+    pub(crate) fn collapse_zone_at_divider(&mut self, ui: &Ui) -> bool {
+        let at = ui.input(|i| {
+            i.pointer
+                .button_double_clicked(egui::PointerButton::Primary)
+                .then(|| i.pointer.interact_pos())
+                .flatten()
+        });
+        let Some(at) = at.filter(|&at| ui.ctx().layer_id_at(at) == Some(ui.layer_id())) else {
+            return false;
+        };
+        if self.layout_blocked(ui.ctx()) {
+            return false;
+        }
+        let gap = operandi_layout::GAP / 2.;
+        let reach = ui.style().interaction.resize_grab_radius_side;
+        let tiles = &self.views.main.tiles;
+        for (zone, pane) in self.zone_panes(&self.views) {
+            let Some(rect) = tiles.find_pane(&pane).and_then(|id| tiles.rect(id)) else {
+                continue;
+            };
+            let edge = match zone {
+                Zone::Left => Rect::from_center_size(
+                    pos2(rect.right() + gap, rect.center().y),
+                    vec2(2. * reach, rect.height()),
+                ),
+                Zone::Right => Rect::from_center_size(
+                    pos2(rect.left() - gap, rect.center().y),
+                    vec2(2. * reach, rect.height()),
+                ),
+                Zone::Lower => Rect::from_center_size(
+                    pos2(rect.center().x, rect.top() - gap),
+                    vec2(rect.width(), 2. * reach),
+                ),
+            };
+            if edge.contains(at) {
+                self.execute(&zone.line());
+                return true;
+            }
+        }
+        false
     }
 
     /// What zone pane `pane` shows.
@@ -357,7 +422,7 @@ impl Operandi {
 
     /// Take every zone out of `layout`, each one's room going back to what
     /// it was taken from (the last one put in comes out first).
-    pub(crate) fn strip_zones(&self, layout: &mut Layout) -> Vec<(Zone, Pane)> {
+    pub(crate) fn strip_zones(&self, layout: &mut Layout) -> RemovedZones {
         let zones = self.zone_panes(layout);
         let mut removed = Vec::new();
         for zone in Zone::BUILD.into_iter().rev() {
@@ -413,31 +478,7 @@ impl Operandi {
             self.window_pie.before = Some((self.views.clone(), self.layouts.group_piece.clone()));
         }
         self.attach_dock_columns(&mut next)?;
-        let removed = self.strip_zones(&mut next);
-        let mut placed: BTreeMap<Zone, Pane> = BTreeMap::new();
-        for zone in Zone::BUILD {
-            let Some(&content) = want.get(&zone) else {
-                continue;
-            };
-            // The same content keeps its pane (a view keeps its camera).
-            let pane = removed
-                .iter()
-                .find(|(z, p)| *z == zone && Self::pane_content(&next, *p) == Some(content))
-                .map(|(_, p)| *p)
-                .unwrap_or_else(|| self.new_zone_pane(&mut next, zone, content));
-            let source = next.main.tiles.insert_pane(pane);
-            let mut targets = self.main_views(&next);
-            if targets.is_empty() {
-                return Err("No view in the main window to put a zone beside".into());
-            }
-            if zone == Zone::Right
-                && let Some(&lower) = placed.get(&Zone::Lower)
-            {
-                targets.push(lower);
-            }
-            next.dock_tile_beside(source, &targets, zone.side(), zone.share())?;
-            placed.insert(zone, pane);
-        }
+        let (removed, placed) = self.place_zones(&mut next, want)?;
         // Panes of zones that closed or changed go.
         for (_, pane) in removed {
             if placed.values().any(|&p| p == pane) {
@@ -504,6 +545,86 @@ impl Operandi {
         }
         self.window_pie.preview_shown = preview;
         Ok(())
+    }
+
+    fn place_zones(
+        &mut self,
+        next: &mut Layout,
+        want: &BTreeMap<Zone, Content>,
+    ) -> Result<(RemovedZones, ZonePanes)> {
+        let mut panes = self.zone_panes(next);
+        if want.iter().all(|(zone, &content)| {
+            panes
+                .get(zone)
+                .and_then(|&pane| Self::pane_content(next, pane))
+                == Some(content)
+        }) {
+            // Closing a zone should leave its surviving neighbours at the
+            // sizes the user dragged them to.
+            let mut removed = Vec::new();
+            for zone in Zone::BUILD.into_iter().rev() {
+                if want.contains_key(&zone) {
+                    continue;
+                }
+                if let Some(pane) = panes.remove(&zone) {
+                    let mut heirs = self.main_views(next);
+                    if zone == Zone::Right {
+                        heirs.extend(panes.get(&Zone::Lower).copied());
+                    }
+                    let opposite = zone
+                        .opposite()
+                        .filter(|side| want.contains_key(side))
+                        .and_then(|side| panes.get(&side).copied())
+                        .and_then(|pane| {
+                            let tree = &next.main;
+                            let outer = tree.tiles.rect(tree.root?)?.width();
+                            let width = tree.tiles.rect(tree.tiles.find_pane(&pane)?)?.width();
+                            Some((pane, outer, width))
+                        });
+                    next.remove_giving_room_to(pane, &heirs)?;
+                    // A horizontal split can grow inside the space freed
+                    // by a parent split. Give that width to its views.
+                    if let Some((opposite, outer, width)) = opposite {
+                        next.set_edge_dock_width(opposite, &heirs, outer, width);
+                    }
+                    removed.push((zone, pane));
+                }
+            }
+            return Ok((removed, panes));
+        }
+        let removed = self.strip_zones(next);
+        let mut placed: BTreeMap<Zone, Pane> = BTreeMap::new();
+        // Without a lower split to hold both areas, carve out the right
+        // zone before dividing the remaining width between the left and views.
+        let order = if want.contains_key(&Zone::Lower) {
+            Zone::BUILD
+        } else {
+            [Zone::Right, Zone::Left, Zone::Lower]
+        };
+        for zone in order {
+            let Some(&content) = want.get(&zone) else {
+                continue;
+            };
+            // The same content keeps its pane (a view keeps its camera).
+            let pane = removed
+                .iter()
+                .find(|(z, p)| *z == zone && Self::pane_content(next, *p) == Some(content))
+                .map(|(_, p)| *p)
+                .unwrap_or_else(|| self.new_zone_pane(next, zone, content));
+            let source = next.main.tiles.insert_pane(pane);
+            let mut targets = self.main_views(next);
+            if targets.is_empty() {
+                return Err("No view in the main window to put a zone beside".into());
+            }
+            if zone == Zone::Right
+                && let Some(&lower) = placed.get(&Zone::Lower)
+            {
+                targets.push(lower);
+            }
+            next.dock_tile_beside(source, &targets, zone.side(), zone.share())?;
+            placed.insert(zone, pane);
+        }
+        Ok((removed, placed))
     }
 
     /// A pane for `content` in zone `zone` of `next`.
@@ -583,6 +704,11 @@ impl Operandi {
                 .copied()
                 .unwrap_or(self.zone_saved(zone).content)
         });
+        if on && !content.offered_in(Some(zone)) {
+            return Err(
+                "Timeline is available in the Lower Viewport when animation is enabled".into(),
+            );
+        }
         // One content shows once: another zone showing it lets it go.
         if on {
             want.retain(|_, c| *c != content || matches!(c, Content::View3d | Content::Uv));
@@ -675,6 +801,9 @@ impl Operandi {
         };
         let mut x = strip.left() + 4.;
         for (content, name, slug) in CONTENTS {
+            if !content.offered_in(zone) {
+                continue;
+            }
             let button = Rect::from_min_size(pos2(x, strip.top() + 2.), vec2(18., 18.));
             x += 20.;
             if button.right() > strip.right() {

@@ -310,7 +310,6 @@ impl Operandi {
         if !crate::anim_switch::enabled() {
             menus.retain(|m| m.id != "menu.animate");
         }
-        #[cfg(feature = "painting")]
         self.painting_menus(&mut menus, &item);
         // Kits that are on add the Kits menu (kit_ui.rs, KIT-4).
         self.kit_menus(&mut menus, &item);
@@ -355,10 +354,15 @@ impl Operandi {
                     .show(|ui| {
                         // Keep long menus below the bar so every title can
                         // still receive pointer input in a short window.
+                        // UIC-10: wheel scrolling keeps commands reachable
+                        // without painting a scrollbar in the dropdown.
                         let frame_height = Frame::popup(ui.style()).total_margin().sum().y;
                         let available_height =
                             ctx.content_rect().bottom() - response.rect.bottom() - frame_height;
                         ScrollArea::vertical()
+                            .scroll_bar_visibility(
+                                egui::scroll_area::ScrollBarVisibility::AlwaysHidden,
+                            )
                             .max_height(available_height.max(0.0))
                             .show(ui, |ui| {
                                 self.show_in_window_menu(ui, ctx, menu, drag_release)
@@ -716,7 +720,7 @@ mod tests {
     fn history_app() -> Operandi {
         let mut app = Operandi::empty();
         app.editor.scene = serde_json::from_str(include_str!(
-            "../../../../docs/i2/expectations/graphs/G0.json"
+            "../../../../fixtures/i2/expectations/graphs/G0.json"
         ))
         .unwrap();
         app.editor.synchronize_identities().unwrap();
@@ -863,7 +867,7 @@ mod tests {
         for tool in ["cone", "ellipsoid", "spike", "smooth shift", "thicken"] {
             let mut a = Operandi::empty();
             a.editor.scene = serde_json::from_str(include_str!(
-                "../../../../docs/i2/expectations/graphs/G0.json"
+                "../../../../fixtures/i2/expectations/graphs/G0.json"
             ))
             .unwrap();
             a.execute(tool);
@@ -878,7 +882,7 @@ mod tests {
     fn mode_availability_run_confirmation_still_precedes_refused_mode() {
         let mut a = Operandi::empty();
         a.editor.scene = serde_json::from_str(include_str!(
-            "../../../../docs/i2/expectations/graphs/G0.json"
+            "../../../../fixtures/i2/expectations/graphs/G0.json"
         ))
         .unwrap();
         a.activate(Tool::Move);
@@ -899,7 +903,7 @@ mod tests {
     fn mode_availability_native_readiness_checks_and_remapping() {
         let mut a = Operandi::empty();
         a.editor.scene = serde_json::from_str(include_str!(
-            "../../../../docs/i2/expectations/graphs/G0.json"
+            "../../../../fixtures/i2/expectations/graphs/G0.json"
         ))
         .unwrap();
         a.bindings.insert("Edges".into(), "Ctrl+2".into());

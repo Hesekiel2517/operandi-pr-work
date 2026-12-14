@@ -171,6 +171,7 @@ pub fn copy_tab(tab: Tab, from: &Settings, to: &mut Settings) {
             t.inactive_invisible = f.inactive_invisible;
             to.inactive = from.inactive;
         }
+        Tab::Cycles => {} // Cycles options are saved separately as user preferences.
     }
 }
 

@@ -157,7 +157,6 @@ pub(crate) struct SceneState {
     bridge_ui: bridge_panel::BridgeUi,
     bevel_ui: bevel_panel::BevelUi,
     /// Image save queue and file times (painting.rs).
-    #[cfg(feature = "painting")]
     images: crate::painting::DocImages,
 }
 
@@ -224,7 +223,6 @@ impl Operandi {
         swap(&mut self.field_errors, &mut s.field_errors);
         swap(&mut self.bridge_ui, &mut s.bridge_ui);
         swap(&mut self.bevel_ui, &mut s.bevel_ui);
-        #[cfg(feature = "painting")]
         swap(&mut self.painting.doc, &mut s.images);
     }
 

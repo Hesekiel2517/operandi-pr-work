@@ -75,8 +75,6 @@ pub struct BridgeResult {
     pub selected: Vec<u32>,
 }
 
-/// Generated polygons one Apply may make, over all its bridges.
-const MAX_GENERATED_POLYGONS: usize = 100_000;
 /// Point comparisons one Apply may spend choosing how loops pair up.
 const MAX_PHASE_COMPARISONS: usize = 4_000_000;
 /// Corner-map slots one Apply may fill for new polygons.
@@ -522,13 +520,11 @@ fn check_budget(source: &Mesh, plans: &[Plan], p: &BridgeParameters) -> Result<(
     let columns: usize = plans.iter().map(|q| q.columns.len()).sum();
     let polygons = columns.saturating_mul(rows);
     let points = columns.saturating_mul(rows - 1);
-    if polygons > MAX_GENERATED_POLYGONS
-        || source.vertices.len().saturating_add(points) > crate::MAX_MESH_ELEMENTS
+    if source.vertices.len().saturating_add(points) > crate::MAX_MESH_ELEMENTS
         || source.faces.len().saturating_add(polygons) > crate::MAX_MESH_ELEMENTS
     {
         return Err(format!(
-            "Bridge implementation budget: {} generated polygons and {} mesh elements",
-            crate::polygon_subdivide::group_thousands(MAX_GENERATED_POLYGONS as u64),
+            "Bridge would pass the mesh size limit of {} elements",
             crate::polygon_subdivide::group_thousands(crate::MAX_MESH_ELEMENTS as u64)
         ));
     }

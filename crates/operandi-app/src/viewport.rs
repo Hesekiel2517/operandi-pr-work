@@ -1,5 +1,6 @@
 use super::*;
 use theme::viewport as palette;
+pub(crate) mod action_axis_handle;
 mod base_memo;
 mod center_drag;
 pub(crate) mod creation_repeat;
@@ -17,6 +18,7 @@ pub(crate) mod kit_tool;
 mod lasso_select;
 pub(crate) mod nav_cursor;
 mod numeric_drag;
+pub(crate) mod orbit_items;
 pub(crate) mod out_of_view;
 pub(crate) mod pen_merge;
 mod pick;
@@ -32,6 +34,7 @@ mod select_click;
 mod sketch_pen;
 mod stack_ghost;
 mod view_components;
+mod view_counts;
 mod view_grids;
 mod view_item_sets;
 mod view_overlays;
@@ -72,6 +75,8 @@ pub(crate) mod pick_glyphs_tests;
 pub(crate) mod press_placement;
 pub(crate) mod right_press_center;
 pub(crate) mod ring_depth;
+#[cfg(test)]
+mod selection_highlight_tests;
 #[cfg(test)]
 pub(crate) mod transform_switch_handles_tests;
 pub(crate) mod tweak_view;

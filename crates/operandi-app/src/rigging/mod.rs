@@ -3,6 +3,7 @@
 //! `crate::<module>` paths still work.
 
 pub(crate) mod acs3_resolution_field;
+pub(crate) mod acs3_rig_clay_ui;
 pub(crate) mod acs3_space_field;
 pub(crate) mod auto_rig_files_ui;
 pub(crate) mod bind_dialog_ui;
@@ -16,6 +17,15 @@ pub(crate) mod rig_tab_tests;
 #[cfg(test)]
 pub(crate) mod rig_ui_tests;
 pub(crate) mod rig_user_channels_ui;
+pub(crate) mod schematic_canvas;
+#[cfg(test)]
+pub(crate) mod schematic_canvas_tests;
+#[cfg(test)]
+pub(crate) mod schematic_helpers_tests;
+#[cfg(test)]
+pub(crate) mod schematic_kit_wire_tests;
+#[cfg(test)]
+pub(crate) mod schematic_lost_drag_tests;
 pub(crate) mod schematic_ui;
 #[cfg(test)]
 pub(crate) mod skeleton_tool_tests;

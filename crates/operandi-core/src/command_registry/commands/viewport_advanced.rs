@@ -73,6 +73,16 @@ pub(super) const COMMANDS: &[Entry] = &[
     .ui()
     .example("operandi.view3d.advancedBumpMaps ?"),
     script(
+        "operandi.view3d.advancedColorSpace",
+        ViewportOptions,
+        "Choose how the active Advanced view shows colour: OCIO, sRGB or Linear.",
+    )
+    .args(&[arg("value", TEXT, N)])
+    .query()
+    .operandi()
+    .ui()
+    .example("operandi.view3d.advancedColorSpace OCIO"),
+    script(
         "operandi.view3d.advancedCurvatureDisplay",
         ViewportOptions,
         "Set curvature shading to Off, Material or Viewport.",
@@ -153,6 +163,16 @@ pub(super) const COMMANDS: &[Entry] = &[
     .ui()
     .example("operandi.view3d.advancedLighting ?"),
     script(
+        "operandi.view3d.advancedMultisampleCount",
+        ViewportOptions,
+        "Set the sample count for surface MSAA in the active Advanced view.",
+    )
+    .args(&[arg("value", TEXT, N)])
+    .query()
+    .operandi()
+    .ui()
+    .example("operandi.view3d.advancedMultisampleCount 4x"),
+    script(
         "operandi.view3d.advancedNormalMaps",
         ViewportOptions,
         "Show normal maps in the active Advanced view.",
@@ -181,6 +201,16 @@ pub(super) const COMMANDS: &[Entry] = &[
     .operandi()
     .ui()
     .example("operandi.view3d.advancedProgressiveAa 16"),
+    script(
+        "operandi.view3d.advancedProgressiveDof",
+        ViewportOptions,
+        "Refine depth of field while the active Advanced view is still.",
+    )
+    .args(&[arg("state", BOOL, N)])
+    .query()
+    .operandi()
+    .ui()
+    .example("operandi.view3d.advancedProgressiveDof true"),
     script(
         "operandi.view3d.advancedScreenSpaceReflections",
         ViewportOptions,
@@ -222,6 +252,16 @@ pub(super) const COMMANDS: &[Entry] = &[
     .ui()
     .example("operandi.view3d.advancedShadowResolution ?"),
     script(
+        "operandi.view3d.advancedSurfaceAa",
+        ViewportOptions,
+        "Choose the surface anti-aliasing mode for the active Advanced view.",
+    )
+    .args(&[arg("value", TEXT, N)])
+    .query()
+    .operandi()
+    .ui()
+    .example("operandi.view3d.advancedSurfaceAa MSAA"),
+    script(
         "operandi.view3d.advancedTextures",
         ViewportOptions,
         "Show textures in the active Advanced view.",
@@ -231,4 +271,14 @@ pub(super) const COMMANDS: &[Entry] = &[
     .operandi()
     .ui()
     .example("operandi.view3d.advancedTextures ?"),
+    script(
+        "operandi.view3d.advancedWireframeAa",
+        ViewportOptions,
+        "Choose the wireframe anti-aliasing mode for the active Advanced view.",
+    )
+    .args(&[arg("value", TEXT, N)])
+    .query()
+    .operandi()
+    .ui()
+    .example("operandi.view3d.advancedWireframeAa Full"),
 ];

@@ -22,6 +22,10 @@ watching.
 -   `gpu/screen_reflections.rs` captures the opaque color and depth for
   optional screen-space reflections. The material shader uses these
   samples for visible hits, and the snapshot yields to mesh residency.
+- `gpu/view_colour.rs` and `gpu/view_colour.wgsl`: each Advanced view's
+  Color Space (sRGB, Linear, OCIO). OCIO's display transform is baked once
+  with the `ocio` crate into a table in the scene group; it is optional
+  shading, so it yields to mesh residency like the snapshot above.
 - `subd_gpu.rs`: subdivision drawn as patches
   ([SUBD_GPU_DESIGN.md](../../../../docs/SUBD_GPU_DESIGN.md)).
 - `material_gpu.rs`: image layers per pixel, from the shader tree's WGSL.
@@ -102,6 +106,12 @@ volume draw tests. The `gpu_chunks` tests are among the slowest.
   instances (`vs_stroke*`). Such an item has no
   `edge_ranges`, so an edit builds it again. The picture must match the
   six-corner wire exactly (`wire_kept_per_stroke_makes_the_same_pictures`).
+- **An edit keeps a big mesh's clusters** (gpu_scene.rs
+  `ItemGeometry::keep_clusters`). The clusters the rewritten blocks fall
+  in are measured again (`FillCull::remeasure`, `WireCull::remeasure`),
+  and the card's copies of never-fading strokes are rewritten or, when
+  their number changed, sent again (gpu.rs `rewire`), so a mesh being
+  edited is culled like one at rest.
 - **A giant mesh is built behind the frames** (`build_behind.rs`,
   gpu_scene.rs `Resident::built_behind`). From `BEHIND_POLYGONS` a mesh
   that has to be built is built on a thread of its own, one at a time,
@@ -119,5 +129,8 @@ volume draw tests. The `gpu_chunks` tests are among the slowest.
   the view's `WorldDraw` lists them as `LookGroup::Hidden`, so every pass
   skips them. A new pass that must reach beyond the view (as shadows do)
   needs its own rule there.
+- `gpu_scene/triangle_counts.rs` caches the HUD total and the memory
+  watch's plain-mesh weights. A mesh finishing a build, leaving a shared
+  pool or being forgotten can change the counts between scene edits.
 - The real Apple GPU is only exercised by the Mac merge check; cloud CI
   runs without one.

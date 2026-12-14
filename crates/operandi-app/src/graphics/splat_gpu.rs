@@ -287,6 +287,20 @@ fn params_bytes(frame: &Frame<'_>, draw: &KindDraw, s: &SplatItem, eye: Vec3) ->
 }
 
 impl Renderer {
+    /// A different sample count uses the same uploaded scene assets.
+    pub(crate) fn take_scene_assets(&mut self, previous: &mut Self) {
+        self.resident = std::mem::take(&mut previous.resident);
+        self.visible = std::mem::take(&mut previous.visible);
+        self.sorting = std::mem::take(&mut previous.sorting);
+        self.prepared = std::mem::take(&mut previous.prepared);
+        self.frame = std::mem::take(&mut previous.frame);
+    }
+
+    pub(crate) fn forget_view(&mut self, view: u32) {
+        self.prepared.remove(&view);
+        self.sorting.retain(|(id, _), _| *id != view);
+    }
+
     pub fn new(device: &wgpu::Device, targets: Targets) -> Self {
         let multi = targets.samples > 1;
         let source = SHADER.replace(

@@ -488,25 +488,39 @@ fn points_of(py: Python<'_>, points: &Bound<'_, PyAny>) -> PyResult<Vec<[f64; 3]
         .collect()
 }
 
+/// `data`: the per-polygon data as a JSON object (operandi.py encodes it).
 #[pyfunction]
-#[pyo3(signature = (points, polygons=None, item=None))]
+#[pyo3(signature = (points, polygons=None, item=None, data=None))]
 fn mesh_set(
     py: Python<'_>,
     points: &Bound<'_, PyAny>,
     polygons: Option<&Bound<'_, PyAny>>,
     item: Option<u64>,
+    data: Option<&str>,
 ) -> PyResult<(bool, Option<String>)> {
     let points = points_of(py, points)?;
     let polygons = polygons
         .filter(|p| !p.is_none())
         .map(|p| p.extract::<Vec<Vec<u32>>>())
         .transpose()?;
+    let data = match data {
+        None => serde_json::Map::new(),
+        Some(text) => match serde_json::from_str(text) {
+            Ok(serde_json::Value::Object(map)) => map,
+            _ => {
+                return Err(pyo3::exceptions::PyValueError::new_err(
+                    "mesh data is a dict of materials, parts, kinds, uvs ...",
+                ));
+            }
+        },
+    };
     let reply = call_host(
         py,
         Request::MeshSet {
             item,
             points,
             polygons,
+            data,
         },
     )?;
     Ok(text_reply(reply))

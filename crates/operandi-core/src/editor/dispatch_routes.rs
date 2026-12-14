@@ -17,6 +17,9 @@ impl Editor {
         if let Command::ResetTransform { items, part } = cmd {
             return self.reset_transform(items, part).map(|()| None);
         }
+        if let Command::TransformStackEdit { item, edit } = cmd {
+            return self.edit_transform_stack(item, edit).map(|()| None);
+        }
         if let Command::MatchWorkplane(edit) = cmd {
             return self.match_workplane(edit).map(|()| None);
         }
@@ -110,7 +113,6 @@ impl Editor {
         if let Command::ShaderTree(edit) = &cmd {
             return self.edit_shader_tree(edit.clone()).map(|()| None);
         }
-        #[cfg(feature = "painting")]
         if let Command::Paint(edit) = &cmd {
             return self.edit_paint(edit.clone()).map(|()| None);
         }
@@ -212,13 +214,16 @@ impl Editor {
         // past a transform's activation. Runs on a staged copy so a Drop or
         // selection error leaves tool, scene and history as they were.
         // Activation may switch a camera/light/backdrop to Item mode, as
-        // activating the tool by hand does.
+        // activating the tool by hand does. A drag in the Items list
+        // (`MoveItems`: reorder, parent, unparent) does the same (#979), so
+        // rows can be sorted without putting the tool down first.
         if matches!(
             &cmd,
             Command::SelectItem(_)
                 | Command::SelectItems(_)
                 | Command::ToggleItemSelection(_)
                 | Command::SelectGroup(_)
+                | Command::MoveItems { .. }
         ) && self.selection_keeps_tool()
             && let Some(live) = self.session.live.as_ref()
         {

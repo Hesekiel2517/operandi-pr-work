@@ -125,3 +125,116 @@ fn rg02_broken_pieces_show_as_broken_nodes() {
     let s = rig_schematic::build(&e.scene);
     assert_eq!(s.nodes.iter().filter(|n| n.broken).count(), 2);
 }
+
+/// #1193: a Math node says which operation it does, and the operation
+/// can be changed (one undo step).
+#[test]
+fn a_math_node_shows_and_changes_its_operation() {
+    let mut e = Editor::default();
+    let a = item(&mut e);
+    let b = item(&mut e);
+    ok(
+        &mut e,
+        &format!("operandi.rig.modifierAdd kind:math item:{b}"),
+    );
+    let m = e.scene.animation.rig.pieces[0].id;
+    ok(
+        &mut e,
+        &format!(
+            "operandi.rig.modifierSet piece:{m} inputs:A={a}:pos.X,B={a}:pos.Y output:{b}:pos.Z"
+        ),
+    );
+    let detail = |e: &Editor| {
+        rig_schematic::build(&e.scene)
+            .nodes
+            .into_iter()
+            .find(|n| n.key == format!("piece:{m}"))
+            .and_then(|n| n.detail)
+    };
+    assert_eq!(detail(&e).as_deref(), Some("A + B"), "add by default");
+    {
+        let t = &mut e.scene.item_mut(a).unwrap().transform.translation;
+        (t.x, t.y) = (3., 4.);
+    }
+    let z = |e: &Editor| {
+        e.evaluated(evaluate::Purpose::Final)
+            .item(b)
+            .unwrap()
+            .transform
+            .translation
+            .z
+    };
+    assert_eq!(z(&e), 7.);
+    ok(
+        &mut e,
+        &format!("operandi.rig.modifierSet piece:{m} op:multiply"),
+    );
+    assert_eq!(detail(&e).as_deref(), Some("A × B"));
+    assert_eq!(z(&e), 12.);
+    ok(
+        &mut e,
+        &format!("operandi.rig.modifierSet piece:{m} op:power"),
+    );
+    assert_eq!(detail(&e).as_deref(), Some("A ^ B"));
+    e.dispatch(Command::Undo).unwrap();
+    assert_eq!(detail(&e).as_deref(), Some("A × B"), "one undo step");
+    assert!(
+        line(
+            &mut e,
+            &format!("operandi.rig.modifierSet piece:{m} op:modulo")
+        )
+        .is_err()
+    );
+}
+
+/// #1194: an Expression node's input ports are its formula's names
+/// (not the built-in time and frame), so they can be wired.
+#[test]
+fn an_expression_node_has_a_port_per_name_in_its_formula() {
+    let mut e = Editor::default();
+    let a = item(&mut e);
+    let b = item(&mut e);
+    ok(
+        &mut e,
+        &format!("operandi.rig.modifierAdd kind:expression item:{b}"),
+    );
+    let m = e.scene.animation.rig.pieces[0].id;
+    let inputs = |e: &Editor| {
+        rig_schematic::build(&e.scene)
+            .nodes
+            .into_iter()
+            .find(|n| n.key == format!("piece:{m}"))
+            .unwrap()
+            .inputs
+    };
+    assert_eq!(inputs(&e), ["A"], "a new one reads A: one port");
+    ok(
+        &mut e,
+        &format!(
+            "operandi.rig.modifierSet piece:{m} expr:{{speed * 2 + offset + time * 0 + frame * 0}}"
+        ),
+    );
+    assert_eq!(inputs(&e), ["offset", "speed"]);
+    ok(
+        &mut e,
+        &format!("operandi.rig.modifierSet piece:{m} inputs:speed={a}:pos.X output:{b}:pos.Y"),
+    );
+    e.scene.item_mut(a).unwrap().transform.translation.x = 1.5;
+    let y = e
+        .evaluated(evaluate::Purpose::Final)
+        .item(b)
+        .unwrap()
+        .transform
+        .translation
+        .y;
+    assert_eq!(y, 3., "speed * 2, offset unwired reads 0");
+    // A formula that doesn't parse keeps the old one.
+    assert!(
+        line(
+            &mut e,
+            &format!("operandi.rig.modifierSet piece:{m} expr:{{speed *}}")
+        )
+        .is_err()
+    );
+    assert_eq!(inputs(&e), ["offset", "speed"]);
+}

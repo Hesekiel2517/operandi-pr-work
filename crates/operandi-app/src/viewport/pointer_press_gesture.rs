@@ -34,6 +34,17 @@ impl Operandi {
         {
             // The selected primitive MeshOp's handles.
             input::GestureKind::MeshOpHandle(Box::new(grab))
+        } else if modifiers.is_none()
+            && let Some(square) = self.axis_handle_hit(pos, r)
+            && let Some(frame) = self
+                .editor
+                .session
+                .live
+                .as_ref()
+                .and_then(|l| l.action_frame)
+        {
+            // AAX-10/11: Automatic's axis handle turns the frame.
+            input::GestureKind::AxisHandle(square, frame.basis)
         } else if let (Some(handle), Some(field)) =
             (self.falloff_hit(pos, r), self.editor.spatial_falloff)
         {
@@ -476,6 +487,14 @@ impl Operandi {
                     input::GestureKind::Blocked
                 }
             }
+        } else if (modifiers.is_none() || ctrl_only(modifiers))
+            && let Some(kind) =
+                self.begin_user_haul(operandi_core::haul::Button::Left, pos, r, modifiers)
+        {
+            // UIC-318/326: off the handles, a left button the user gave a
+            // value hauls it instead of the tool's own drag; Shift keeps
+            // continuing (HM-02) and a click keeps its old job.
+            kind
         } else if l.tool == Tool::VertexBevel && modifiers.is_none() {
             match i2_route::capture(&mut self.editor, VERTEX_BEVEL_FREE_HANDLE, false) {
                 Ok((params, _)) => {

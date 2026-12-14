@@ -42,6 +42,7 @@ pub(super) struct WorldFrame<'a> {
     pub mesh_items_preferences: &'a mesh_items_preferences::MeshItemsPreferences,
     pub anim_ui: &'a anim_ui::AnimUi,
     pub show_locked: bool,
+    pub orbit_items: &'a super::orbit_items::OrbitItems,
     /// The scene as this view shows it (a tool preview or Mesh Stack result, else the scene).
     pub display_scene: &'a operandi_core::Scene,
     /// The view's rectangle.
@@ -122,7 +123,7 @@ fn selected_set(selection: &operandi_core::Selection) -> operandi_core::fxhash::
 /// mesh seems to appear when it is done.
 const BEHIND_LOOK: std::time::Duration = std::time::Duration::from_millis(33);
 
-impl WorldFrame<'_> {
+impl<'a> WorldFrame<'a> {
     /// Builds the frame: looks and lights, then each resident item's
     /// geometry, the active meshes' point dots, Edge mode's strokes and a
     /// tag selection's outline.
@@ -175,27 +176,45 @@ impl WorldFrame<'_> {
     /// (`whole_mesh_drag`).
     fn placed(
         &self,
-        item: &operandi_core::Item,
+        item: &'a operandi_core::Item,
         matrix: glam::DMat4,
-    ) -> (operandi_core::Item, glam::DMat4) {
+    ) -> (&'a operandi_core::Item, glam::DMat4) {
         match self.whole {
-            Some((base, map)) if base.id == item.id => (base.clone(), matrix * *map),
-            _ => (item.clone(), matrix),
+            Some((base, map)) if base.id == item.id => (base, matrix * *map),
+            _ => (item, matrix),
         }
     }
 
-    fn progressive_aa(&self) -> Option<(u8, Context)> {
+    fn progressive_sampling(&self) -> Option<crate::gpu::ProgressiveSampling> {
         use crate::view::advanced_view::{self, PROGRESSIVE_AA_OFF};
 
         let settings = &self.display.settings;
-        let frames = settings.drawing.advanced.progressive_aa;
-        (frames > PROGRESSIVE_AA_OFF
-            && advanced_view::visible(settings)
-            && self.navigation.is_none()
-            && self.editor.anim.playing.is_none()
-            && !self.anim_ui.time_moved
-            && !self.ctx.input(|input| input.pointer.any_down()))
-        .then(|| (frames, self.ctx.clone()))
+        if !advanced_view::visible(settings)
+            || self.navigation.is_some()
+            || self.camera.settling.is_some()
+            || self.editor.anim.playing.is_some()
+            || self.anim_ui.time_moved
+            || self.ctx.input(|input| input.pointer.any_down())
+        {
+            return None;
+        }
+        let advanced = settings.drawing.advanced;
+        let aperture = if advanced.progressive_dof && self.camera.through {
+            self.camera
+                .scene_item(&self.editor.scene)
+                .and_then(|id| crate::gpu::Aperture::from_scene(self.display_scene, id))
+        } else {
+            None
+        };
+        let subpixel = advanced.progressive_aa > PROGRESSIVE_AA_OFF;
+        (subpixel || aperture.is_some()).then(|| crate::gpu::ProgressiveSampling {
+            frames: advanced
+                .progressive_aa
+                .max(aperture.map_or(0, |_| crate::gpu::DOF_FRAMES)),
+            subpixel,
+            aperture,
+            ctx: self.ctx.clone(),
+        })
     }
 
     /// The frame before any item is in it: the camera, the two looks, the
@@ -252,11 +271,13 @@ impl WorldFrame<'_> {
                 camera[22] = crate::gpu_scene::plain_wire_width(wide_wire, ctx.pixels_per_point());
                 camera
             },
-            progressive_aa: self.progressive_aa(),
+            progressive: self.progressive_sampling(),
+            raster_samples: advanced_view::raster_samples(&self.display.settings),
             looks,
             items: Vec::new(),
             overlay: Default::default(),
             overlay_look: crate::gpu::LookGroup::Active,
+            polygon_hover: None,
             dots: Vec::new(),
             replica_boxes: Vec::new(),
             instances: Vec::new(),
@@ -311,9 +332,12 @@ impl WorldFrame<'_> {
     /// (`MemoryWatch::pressed`), so memory goes to what is shown first.
     fn park_unshown(&mut self) {
         let room = self.gpu_memory.stand_ins.is_empty() && !self.gpu_memory.pressed();
-        let parked = self
-            .resident_cache
-            .park(self.display_scene.items.iter(), self.resident, room);
+        let candidates = self
+            .orbit_items
+            .park_candidates
+            .iter()
+            .map(|&i| &self.display_scene.items[i]);
+        let parked = self.resident_cache.park(candidates, self.resident, room);
         if let Some(gpu) = self.viewport_gpu.as_mut() {
             gpu.park(parked);
         }
@@ -393,10 +417,10 @@ impl WorldFrame<'_> {
         // edited (subdivision_view.rs `plan`).
         self.subdivision_cache.plan(
             ctx.cumulative_pass_nr(),
-            display_scene
-                .items
+            self.orbit_items
+                .smooth
                 .iter()
-                .filter(|i| resident.contains(&i.id)),
+                .map(|&i| &display_scene.items[i]),
             active_ids.iter().copied(),
             crate::subdivision_view::patterned(display_scene),
             draw.needs_stored_fill(crate::gpu::LookGroup::Inactive),
@@ -503,7 +527,7 @@ impl WorldFrame<'_> {
                 polygons += i.mesh.polygon_count();
                 unbuilt && polygons <= crate::gpu_scene::PREBUILD_POLYGONS
             })
-            .filter_map(|i| Some((i, display_scene.world_matrix(i.id).ok()?)))
+            .filter_map(|i| Some((i, self.orbit_items.matrix(display_scene, i.id)?)))
             .collect();
         let left = !relooks_all && relooked > crate::gpu_scene::relook_most();
         self.resident_cache
@@ -551,7 +575,7 @@ impl WorldFrame<'_> {
                 // Drawn by its batch (`add_instanced`); only a polygon
                 // rollover over it is drawn here.
                 if self.hover.is_some_and(|h| h.0 == item.id)
-                    && let Ok(matrix) = display_scene.world_matrix(item.id)
+                    && let Some(matrix) = self.orbit_items.matrix(display_scene, item.id)
                 {
                     self.add_item_rollovers(
                         draw,
@@ -563,14 +587,13 @@ impl WorldFrame<'_> {
                 }
                 continue;
             }
-            let Ok(matrix) = display_scene.world_matrix(item.id) else {
+            let Some(matrix) = self.orbit_items.matrix(display_scene, item.id) else {
                 continue;
             };
             if self.draws_stand_in(draw, item, matrix, pass) {
                 continue;
             }
             let (item, matrix) = self.placed(item, matrix);
-            let item = &item;
             // VP-04/05: every selected mesh item is active, and
             // the last selected one while nothing is.
             let group = if selected.contains(&item.id) || remembered == Some(item.id) {
@@ -1038,18 +1061,22 @@ impl WorldFrame<'_> {
             && polygon_rollovers
         {
             draw.overlay_look = group;
+            let face = f as usize;
+            let colour = crate::theme::viewport::polygon_rollover(&item.mesh, face);
+            let tint_in_surface = draw.tint_hovered_face(item.id, face, colour);
             crate::gpu_scene::rollover(
                 item,
                 matrix,
-                f as usize,
+                face,
                 on_surface(self.subdivision_cache).as_deref(),
+                !tint_in_surface,
                 &mut draw.overlay,
             );
         }
-        // MeshBlend strips, hovered and selected (#114).
-        if self.strips.item == Some(item.id) && !self.strips.marks.is_empty() {
+        // MeshBlend strips (#114) and the hovered Rig Clay region.
+        if let Some(faces) = self.strips.faces(item.id) {
             draw.overlay_look = group;
-            let mut marks: Vec<_> = self.strips.marks.iter().collect();
+            let mut marks: Vec<_> = faces.iter().collect();
             marks.sort_unstable_by_key(|(f, _)| **f);
             for (&f, &color) in marks {
                 crate::gpu_scene::highlight(
@@ -1058,6 +1085,7 @@ impl WorldFrame<'_> {
                     f,
                     smooth.as_deref(),
                     color,
+                    Some(color),
                     &mut draw.overlay,
                 );
             }
@@ -1084,7 +1112,14 @@ impl WorldFrame<'_> {
             draw.overlay_look = group;
             let smooth = on_surface(self.subdivision_cache);
             for &f in &drop.faces {
-                crate::gpu_scene::rollover(item, matrix, f, smooth.as_deref(), &mut draw.overlay);
+                crate::gpu_scene::rollover(
+                    item,
+                    matrix,
+                    f,
+                    smooth.as_deref(),
+                    true,
+                    &mut draw.overlay,
+                );
             }
         }
     }
@@ -1100,7 +1135,6 @@ impl WorldFrame<'_> {
         let display_scene = self.display_scene;
         let resident = self.resident;
         let mirror_vertices = self.mirror_vertices;
-        let selections_drawn = self.selections_drawn;
         let radii = self.radii;
         let &ItemPass {
             live,
@@ -1108,7 +1142,7 @@ impl WorldFrame<'_> {
             ..
         } = pass;
         let topology = draw.topology;
-        let shows_selections = selections_drawn;
+        let shows_vertex_selection = selection.mode == Mode::Vertex && self.selections_drawn;
         for item in display_scene
             .items
             .iter()
@@ -1121,12 +1155,18 @@ impl WorldFrame<'_> {
                     && !i.is_static_mesh()
             })
         {
-            let Ok(matrix) = display_scene.world_matrix(item.id) else {
+            let Some(matrix) = self.orbit_items.matrix(display_scene, item.id) else {
                 continue;
             };
             let (item, matrix) = self.placed(item, matrix);
-            let item = &item;
-            let mirror = if selection.item == Some(item.id) {
+            // Stored point selections belong to Vertex mode (SEL-017/018),
+            // including the Vertex mode chosen by an inferring tool.
+            let selected = if shows_vertex_selection {
+                selection.vertices_of(item.id)
+            } else {
+                &[]
+            };
+            let mirror = if !selected.is_empty() && selection.item == Some(item.id) {
                 mirror_vertices.iter().copied().collect()
             } else {
                 Default::default()
@@ -1138,12 +1178,7 @@ impl WorldFrame<'_> {
                 self.display.draws_points(selection.mode),
                 // LCK-23: locked points show in Vertex and Edge mode.
                 matches!(selection.mode, Mode::Vertex | Mode::Edge),
-                // Show Selections off: no point shows as selected.
-                if shows_selections {
-                    selection.vertices_of(item.id)
-                } else {
-                    &[]
-                },
+                selected,
                 &mirror,
                 radii,
                 live,
@@ -1166,17 +1201,16 @@ impl WorldFrame<'_> {
             // Selected points come last (six corners each); only
             // Vertex mode draws every selected one.
             let mut xray_from = u32::MAX;
-            if selection.mode == Mode::Vertex && shows_selections {
+            if !selected.is_empty() {
                 let n = item.mesh.vertices.len();
                 let mut seen = vec![false; n];
-                let selected = selection
-                    .vertices_of(item.id)
+                let selected_count = selected
                     .iter()
                     .filter(|&&v| {
                         (v as usize) < n && !std::mem::replace(&mut seen[v as usize], true)
                     })
                     .count();
-                xray_from = (dots.len().saturating_sub(selected * CORNERS_PER_DOT)) as u32;
+                xray_from = (dots.len().saturating_sub(selected_count * CORNERS_PER_DOT)) as u32;
             }
             draw.dots
                 .push((item.id, generation, dots, placement, xray_from));
@@ -1207,11 +1241,10 @@ impl WorldFrame<'_> {
                 && resident.contains(&i.id)
                 && !self.gpu_memory.unloaded(i.id)
         }) {
-            let Ok(matrix) = display_scene.world_matrix(item.id) else {
+            let Some(matrix) = self.orbit_items.matrix(display_scene, item.id) else {
                 continue;
             };
             let (item, matrix) = self.placed(item, matrix);
-            let item = &item;
             // On the smooth surface where the edge has one (the
             // cage floats off it), else on the cage.
             let weights: BTreeMap<(u32, u32), f32> = item
@@ -1333,10 +1366,9 @@ impl WorldFrame<'_> {
                     && resident.contains(&i.id)
                     && !self.gpu_memory.unloaded(i.id)
             })
-            && let Ok(matrix) = display_scene.world_matrix(item.id)
+            && let Some(matrix) = self.orbit_items.matrix(display_scene, item.id)
         {
             let (item, matrix) = self.placed(item, matrix);
-            let item = &item;
             let wanted = crate::tag_mode_ui::outline(
                 item,
                 &selection.faces,

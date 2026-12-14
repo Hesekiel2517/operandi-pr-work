@@ -503,6 +503,9 @@ pub fn operandi_frames(backtrace: &str) -> Vec<String> {
 struct HookContext {
     dir: PathBuf,
     gpu: String,
+    /// The user's home folder, replaced by `~` in crash files
+    /// (`scrub_home`).
+    home: Option<String>,
 }
 static HOOK: OnceLock<Mutex<HookContext>> = OnceLock::new();
 
@@ -515,6 +518,7 @@ pub fn install_panic_hook(dir: PathBuf) {
         .set(Mutex::new(HookContext {
             dir,
             gpu: "not known yet".into(),
+            home: home_folder(),
         }))
         .is_err()
     {
@@ -545,11 +549,11 @@ fn write_panic(info: &std::panic::PanicHookInfo) {
     let Some(context) = HOOK.get() else {
         return;
     };
-    let (dir, gpu) = match context.try_lock() {
-        Ok(c) => (c.dir.clone(), c.gpu.clone()),
+    let (dir, gpu, home) = match context.try_lock() {
+        Ok(c) => (c.dir.clone(), c.gpu.clone(), c.home.clone()),
         Err(std::sync::TryLockError::Poisoned(e)) => {
             let c = e.into_inner();
-            (c.dir.clone(), c.gpu.clone())
+            (c.dir.clone(), c.gpu.clone(), c.home.clone())
         }
         Err(std::sync::TryLockError::WouldBlock) => return,
     };
@@ -579,11 +583,51 @@ fn write_panic(info: &std::panic::PanicHookInfo) {
         backtrace: std::backtrace::Backtrace::force_capture().to_string(),
         log: log_ring::try_tail(LOG_LINES),
     };
+    let record = scrub_record(record, home.as_deref());
     match write_crash_file(&dir, &record, secs) {
         Ok(path) => eprintln!("Operandi crash report written to {}", path.display()),
         Err(e) => eprintln!("Operandi could not write a crash report: {e}"),
     }
     IN_HOOK.with(|f| f.set(false));
+}
+
+/// The user's home folder as text (`USERPROFILE` on Windows, else
+/// `HOME`), or None when unset or too short to be a real folder.
+fn home_folder() -> Option<String> {
+    let var = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+    std::env::var(var)
+        .ok()
+        .filter(|h| h.trim_matches(['/', '\\']).len() > 2)
+}
+
+/// `text` with the user's home folder (`home`, either slash style)
+/// replaced by `~`, so a crash file shared on GitHub doesn't carry the
+/// user's account name (crash report 2026-12-12).
+pub fn scrub_home(text: &str, home: Option<&str>) -> String {
+    let Some(home) = home.map(|h| h.trim_end_matches(['/', '\\'])) else {
+        return text.to_owned();
+    };
+    if home.is_empty() {
+        return text.to_owned();
+    }
+    let mut out = text.replace(home, "~");
+    for other in [home.replace('\\', "/"), home.replace('/', "\\")] {
+        if other != home {
+            out = out.replace(&other, "~");
+        }
+    }
+    out
+}
+
+/// `record` with `scrub_home` applied to every field that can hold a path.
+fn scrub_record(mut record: CrashRecord, home: Option<&str>) -> CrashRecord {
+    record.location = scrub_home(&record.location, home);
+    record.message = scrub_home(&record.message, home);
+    record.backtrace = scrub_home(&record.backtrace, home);
+    for line in &mut record.log {
+        *line = scrub_home(line, home);
+    }
+    record
 }
 
 // ---------------------------------------------------------------- test crash
@@ -1240,6 +1284,24 @@ mod tests {
         let back = parse_crash_file(&std::fs::read_to_string(&path).unwrap()).unwrap();
         assert_eq!(back, record);
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn crash_files_hide_the_home_folder() {
+        let record = CrashRecord {
+            location: r"C:\Users\IK\src\a.rs:1:1".into(),
+            message: "could not open /home/ik/scene.opscene".into(),
+            backtrace: "at C:/Users/IK/x.rs".into(),
+            log: vec!["saved /home/ik/a".into()],
+            ..Default::default()
+        };
+        let windows = scrub_record(record.clone(), Some(r"C:\Users\IK"));
+        assert_eq!(windows.location, r"~\src\a.rs:1:1");
+        assert_eq!(windows.backtrace, "at ~/x.rs");
+        let linux = scrub_record(record, Some("/home/ik/"));
+        assert_eq!(linux.message, "could not open ~/scene.opscene");
+        assert_eq!(linux.log, vec!["saved ~/a".to_owned()]);
+        assert_eq!(scrub_home("/a/b", None), "/a/b");
     }
 
     #[test]

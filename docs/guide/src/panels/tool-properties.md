@@ -15,6 +15,10 @@ on the left. Every tool page in this guide lists its rows.
   value back. Dragging a field's arrows updates it as you drag;
   clicking the right arrow steps it up once, the left arrow down.
   Fields take expressions, such as `250 mm` or `1 m/4`.
+- A haul icon to the left of each number: drag on it with a mouse
+  button to choose that button and direction for changing the value by
+  dragging in the 3D view. See
+  [Dragging tool values](../interface/hauling.md).
 - Sections for the falloff and other layers the tool uses, when it has
   them. In the **3D view**, a falloff's points (a **Linear** falloff's
   start and end, a **Radial** or **Cylinder** falloff's center) snap to
@@ -82,7 +86,9 @@ It keeps that size until you quit Operandi.
 
 Space is only the default key. To use another, change **Mini Properties**
 in **Edit > Input Map…**; Space is then free for any
-other action, such as **Select Next Mode**.
+other action, such as **Select Next Mode**. The first time Space opens
+Mini Properties, a note offers to make that swap for you (see
+[Selection modes](../selection/selection-modes.md#space-for-the-selection-modes)).
 
 ## Related
 

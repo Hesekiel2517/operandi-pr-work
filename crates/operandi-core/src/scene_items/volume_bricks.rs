@@ -106,7 +106,8 @@ pub struct Bricks {
     pub density_range: [f32; 2],
     /// The temperature range fire lives in: the 50th and 95th percentiles
     /// of the voxels carrying heat (raw min and max are an empty voxel and
-    /// a lone outlier, VDBKit's finding).
+    /// a lone outlier, VDBKit's finding). The range is `[0.0, 1.0]`
+    /// when no kept density voxel carries heat.
     pub temperature_range: [f32; 2],
     pub density_grid: String,
     pub temperature_grid: Option<String>,

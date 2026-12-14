@@ -11,7 +11,7 @@
 //! them over.
 use crate::mesh_stack_builtin::{count, distance};
 use crate::meshop_deformer_common::{FOLDER, deform, strength};
-use crate::meshop_types::{Field, FieldKind, OpContext, OpDef, SelElement, Typed, TypedOp};
+use crate::meshop_types::{Field, FieldKind, OpContext, OpDef, Typed, TypedOp};
 use crate::{Mesh, Result};
 use glam::DVec3;
 use serde::{Deserialize, Serialize};
@@ -150,27 +150,24 @@ impl TypedOp for LatticeOp {
 }
 
 pub(crate) fn entries() -> Vec<Arc<dyn OpDef>> {
-    crate::meshop_types::with_element(
-        vec![Arc::new(Typed::<LatticeOp>::new(
-            LATTICE_ID,
-            "Lattice",
-            FOLDER,
-            true,
-            vec![
-                distance("minX", "Min X"),
-                distance("minY", "Min Y"),
-                distance("minZ", "Min Z"),
-                distance("maxX", "Max X"),
-                distance("maxY", "Max Y"),
-                distance("maxZ", "Max Z"),
-                count("divX", "Divisions X", 2, 16),
-                count("divY", "Divisions Y", 2, 16),
-                count("divZ", "Divisions Z", 2, 16),
-                // Set by dragging the control points, not typed.
-                Field::new("offsets", "Offsets", FieldKind::Hidden),
-                strength(),
-            ],
-        ))],
-        SelElement::Point,
-    )
+    crate::meshops::meshop_deformer_influence::deformers(vec![Arc::new(Typed::<LatticeOp>::new(
+        LATTICE_ID,
+        "Lattice",
+        FOLDER,
+        true,
+        vec![
+            distance("minX", "Min X"),
+            distance("minY", "Min Y"),
+            distance("minZ", "Min Z"),
+            distance("maxX", "Max X"),
+            distance("maxY", "Max Y"),
+            distance("maxZ", "Max Z"),
+            count("divX", "Divisions X", 2, 16),
+            count("divY", "Divisions Y", 2, 16),
+            count("divZ", "Divisions Z", 2, 16),
+            // Set by dragging the control points, not typed.
+            Field::new("offsets", "Offsets", FieldKind::Hidden),
+            strength(),
+        ],
+    ))])
 }

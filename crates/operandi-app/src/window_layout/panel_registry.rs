@@ -63,6 +63,10 @@ pub enum PanelKind {
     Render,
     /// The active mesh's vertex maps by kind (vertex_maps_ui.rs, #147).
     VertexMaps,
+    /// A Timeline hosted in the Lower Viewport.
+    Timeline,
+    /// Every channel of the selected items (channels_list_ui.rs).
+    Channels,
     /// A tab whose kind a layout file names but this build doesn't have
     /// (LAY-49, UIC-209): an empty panel showing the name its group keeps
     /// at this index (`PanelGroup::missing`). Never offered by "+".
@@ -162,6 +166,17 @@ pub static REGISTRY: &[PanelType] = &[
         draw: |a, ui, rect| a.vertex_maps_panel(ui, rect),
     },
     PanelType {
+        kind: PanelKind::Channels,
+        name: "Channels",
+        category: Category::DataLists,
+        // The panel keys (CHL) act while the pointer is over it; noted
+        // here so anim doesn't reach back into input_devices.
+        draw: |a, ui, rect| {
+            crate::input_devices::key_dispatch::note_channels_list_rect(ui.ctx(), ui.clip_rect());
+            a.channels_list_panel(ui, rect)
+        },
+    },
+    PanelType {
         kind: PanelKind::PresetBrowser,
         name: "Preset Browser",
         category: Category::Utilities,
@@ -229,6 +244,15 @@ pub static REGISTRY: &[PanelType] = &[
     },
 ];
 
+/// The Lower Viewport hosts the Timeline without adding a second entry
+/// to the Window menu, side column tabs, or Panels pie.
+static TIMELINE: PanelType = PanelType {
+    kind: PanelKind::Timeline,
+    name: "Timeline",
+    category: Category::Editors,
+    draw: |a, ui, _| a.timeline_dock_ui(ui),
+};
+
 /// What a [`PanelKind::Missing`] tab draws: nothing (the group shows its
 /// name, workspace.rs).
 static MISSING: PanelType = PanelType {
@@ -244,6 +268,7 @@ pub fn panel_type(kind: PanelKind) -> &'static PanelType {
     }
     REGISTRY
         .iter()
+        .chain([&TIMELINE])
         .find(|t| t.kind == kind)
         .expect("every panel kind is registered")
 }
@@ -622,6 +647,7 @@ mod tests {
             PanelKind::ImportStructure,
             PanelKind::RenderPasses,
             PanelKind::ToolProperties,
+            PanelKind::Channels,
         ] {
             assert_eq!(REGISTRY.iter().filter(|t| t.kind == kind).count(), 1);
         }
@@ -645,7 +671,8 @@ mod tests {
                 "Groups",
                 "Mesh Stack",
                 "UV Maps",
-                "Vertex Maps"
+                "Vertex Maps",
+                "Channels"
             ]
         );
     }

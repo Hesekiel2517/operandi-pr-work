@@ -142,6 +142,7 @@ fn set(ctx: &Context, font: Option<FontData>, report: Report) {
             .or_default()
             .insert(0, FONT_KEY.into());
     }
+    super::typography_fallback::add_system_fallbacks(&mut fonts);
     ctx.set_fonts(fonts);
     ctx.data_mut(|d| d.insert_temp(Id::new("ui-font-report"), report));
 }

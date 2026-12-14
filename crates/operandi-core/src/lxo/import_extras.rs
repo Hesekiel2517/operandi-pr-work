@@ -82,7 +82,7 @@ pub(super) fn eye<'a>(
 
 /// The render camera: the render item's first camera link (graph
 /// shadeLoc), when that camera was imported (provisional: a render pass
-/// can choose another one; passes aren't read yet).
+/// can choose another one; a pass's camera isn't read yet).
 pub(super) fn render_camera(items: &BTreeMap<u32, RawItem>, scene: &Scene) -> Option<u64> {
     items
         .values()

@@ -341,11 +341,11 @@ impl Operandi {
         ui.horizontal(|ui| {
             ui.add_sized([96., 18.], egui::Label::new("Panel"));
             egui::ComboBox::from_id_salt(("pie-slot-panel", id, i))
-                .selected_text(current.map_or("Choose a panel…", PopPanel::name))
+                .selected_text(current.as_ref().map_or("Choose a panel…", PopPanel::name))
                 .show_ui(ui, |ui| {
                     for panel in PopPanel::all() {
                         if ui
-                            .selectable_label(current == Some(panel), panel.name())
+                            .selectable_label(current.as_ref() == Some(&panel), panel.name())
                             .clicked()
                         {
                             picked = Some(panel);
@@ -354,10 +354,11 @@ impl Operandi {
                 });
         });
         if let Some(panel) = picked
-            && current != Some(panel)
+            && current.as_ref() != Some(&panel)
         {
             let old = control.map(|c| c.label.clone()).unwrap_or_default();
-            let keep = !old.is_empty() && current.map(PopPanel::name) != Some(old.as_str());
+            let keep =
+                !old.is_empty() && current.as_ref().map(PopPanel::name) != Some(old.as_str());
             let label = if keep { old } else { panel.name().to_owned() };
             self.form_editor.pie_kind = None;
             self.execute(&format!(

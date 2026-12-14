@@ -107,6 +107,11 @@ const PATCH_KNOWN: &[(&str, Broken, &str)] = &[
         Broken::ChangeWithoutStep,
         "registry marks it undoable, but a mode switch records no undo step",
     ),
+    (
+        "Toggle Item Mode patch",
+        Broken::ChangeWithoutStep,
+        "registry marks it undoable, but a mode switch records no undo step",
+    ),
 ];
 
 /// Every registry command, run on the patch setup, keeps the contract.

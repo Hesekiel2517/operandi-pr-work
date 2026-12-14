@@ -145,10 +145,10 @@ pub fn set_current(mut defaults: UserDefaults) {
     }
     defaults.subdivision_level = defaults
         .subdivision_level
-        .min(crate::subdivision::MAX_LEVEL);
+        .min(crate::subdivision::HARD_MAX_LEVEL);
     defaults.catmull_clark_level = defaults
         .catmull_clark_level
-        .min(crate::subdivision::MAX_LEVEL);
+        .min(crate::subdivision::HARD_MAX_LEVEL);
     if !matches!(
         defaults.primitive_polygon,
         crate::PolygonRepresentation::Face

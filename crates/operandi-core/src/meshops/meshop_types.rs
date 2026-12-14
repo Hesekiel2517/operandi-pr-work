@@ -271,6 +271,11 @@ pub trait OpDef: Send + Sync {
     fn folder(&self) -> &str;
     /// Whether the op has a Selection input (MO-13).
     fn takes_selection(&self) -> bool;
+    /// Whether it is a deformer step whose Influence section picks the
+    /// points it moves (DI-02, meshop_deformer_influence.rs).
+    fn has_influence(&self) -> bool {
+        false
+    }
     /// Whether the op has a Falloffs input slot (MSF-06/07): the slot's
     /// one declaration per op type. Built-in ops are listed in
     /// `meshop_tool_chain::FALLOFF_OPS`; a kit's op says so itself.
@@ -516,6 +521,9 @@ impl OpDef for WithElement {
     }
     fn takes_selection(&self) -> bool {
         self.inner.takes_selection()
+    }
+    fn has_influence(&self) -> bool {
+        self.inner.has_influence()
     }
     fn takes_falloffs(&self) -> bool {
         self.inner.takes_falloffs()

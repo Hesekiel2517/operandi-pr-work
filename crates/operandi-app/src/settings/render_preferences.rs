@@ -53,6 +53,9 @@ pub struct RenderPreferences {
     /// Render Device. Default Automatic (what every render did before,
     /// except that it now skips built-in cards and picks the best card).
     pub render_device: RenderDevice,
+    /// Use Every Graphics Card: every matching card shares each picture.
+    /// Default on; files saved before it load as on.
+    pub every_graphics_card: bool,
     /// Automatic Render Threads: every core. Provisional: on.
     pub automatic_threads: bool,
     /// Render Threads when not automatic. Provisional: 4.
@@ -68,6 +71,7 @@ impl Default for RenderPreferences {
         Self {
             version: 1,
             render_device: RenderDevice::Automatic,
+            every_graphics_card: true,
             automatic_threads: true,
             threads: 4,
             block_sleep: true,
@@ -257,6 +261,9 @@ impl crate::Operandi {
         operandi_cycles::render_device::set_device_choice(
             self.render_preferences.render_device.cycles(),
         );
+        operandi_cycles::render_device::set_combine_cards(
+            self.render_preferences.every_graphics_card,
+        );
     }
 
     /// Preferences > Rendering.
@@ -281,6 +288,23 @@ impl crate::Operandi {
                  skipping ones built into the processor. CPU: always the processor. \
                  Graphics Card: the best card, built-in ones included. With no card Cycles \
                  can render on, it uses the CPU and the render window says why.",
+            );
+            // UIC-92: greyed in place, with its reason, while the CPU renders.
+            ui.gated_ui(
+                crate::unavailable::unless(
+                    p.render_device != RenderDevice::Cpu,
+                    "Set Render Device to Automatic or Graphics Card first",
+                ),
+                |ui| {
+                    rows::check_d(
+                        ui,
+                        "Use Every Graphics Card",
+                        &mut p.every_graphics_card,
+                        d.every_graphics_card,
+                        "Split each render between every graphics card of the same kind \
+                         as the best one, instead of the best card alone",
+                    );
+                },
             );
             rows::check_d(
                 ui,
@@ -395,6 +419,10 @@ mod tests {
             r#"{"version":1,"automatic_threads":true,"threads":4,"block_sleep":true,"preview_start_paused":true}"#,
         )
         .unwrap();
+        assert!(
+            RenderPreferences::load(&path).every_graphics_card,
+            "files from before Use Every Graphics Card load with it on"
+        );
         assert_eq!(
             RenderPreferences::load(&path).render_device,
             RenderDevice::Automatic

@@ -21,7 +21,7 @@ pub struct ViewportPicture {
     pub key: u64,
     /// Physical pixels per Cycles texel, anchored at the viewport origin.
     pub pixel_size: u32,
-    /// Display only the picture while the live camera is moving.
+    /// Skip raster scene overlays while the live camera is moving or settling.
     pub hide_overlays: bool,
     pub width: u32,
     pub height: u32,

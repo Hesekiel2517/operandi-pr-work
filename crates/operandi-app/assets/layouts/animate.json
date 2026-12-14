@@ -95,6 +95,9 @@
                   "tabs": [
                     {
                       "kind": "Properties"
+                    },
+                    {
+                      "kind": "Channels"
                     }
                   ],
                   "active": 0

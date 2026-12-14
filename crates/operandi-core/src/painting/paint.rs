@@ -1,6 +1,5 @@
 //! 3D painting, stage 1 in the scene (PNT-01..39): paintable images, the
 //! texture layers made for them, the paint target and the image commands.
-//! Only built with the `painting` feature.
 //!
 //! - Pixels live in [`Scene::paint`] as reference-counted buffers keyed by
 //!   the scene image's id, so an undo step (two scene snapshots) costs a

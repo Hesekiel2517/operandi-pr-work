@@ -19,7 +19,7 @@ pub(crate) enum Choose {
         name: String,
         format: operandi_core::interchange::ExportFormat,
     },
-    /// A PNG or JPEG picture for a Backdrop, starting in `folder`.
+    /// A picture starting in `folder`, with a filter chosen for its purpose.
     Image { folder: PathBuf },
     /// An IES photometry file for a photometric light (LP-PH-01).
     Photometry { folder: PathBuf },
@@ -79,7 +79,6 @@ pub(crate) enum Choose {
     LoadTexture { folder: PathBuf },
     /// Where to save a painted image, `name` suggested (its extension
     /// first among the types).
-    #[cfg(feature = "painting")]
     SavePaintImage { folder: PathBuf, name: String },
     /// Where to export the UV layout (UVT-120): SVG, or EPS with `eps`.
     SaveUvLayout {
@@ -102,7 +101,8 @@ pub(crate) enum Choose {
         title: &'static str,
         name: Option<String>,
         filter: &'static str,
-        extension: &'static str,
+        /// The extensions the panel lists; a save takes the first.
+        extensions: &'static [&'static str],
     },
     /// A key map file (input_map_files.rs, G9): where to export one,
     /// `name` suggested, or with no name one to import (Operandi's `.json`
@@ -115,6 +115,17 @@ pub(crate) enum Choose {
     Folder {
         folder: PathBuf,
         title: &'static str,
+    },
+    /// A kit panel's file value (Browse…, kit_ui.rs): a file of
+    /// `extensions` (any with none), where to save one with `save`, or a
+    /// folder with `folder`; titled with the value's label.
+    KitFile {
+        folder: PathBuf,
+        name: String,
+        title: String,
+        extensions: Vec<String>,
+        save: bool,
+        pick_folder: bool,
     },
 }
 
@@ -166,6 +177,9 @@ pub(crate) enum Purpose {
     ViewerLoad,
     /// Preferences > Rendering > Recent Frames Folder (IV-12).
     RecentFramesFolder,
+    /// Browse… beside a kit panel's file value (the one in
+    /// `KitUi::browsing`).
+    KitPanelFile,
     /// Preferences > Rendering > Renderer Libraries: library `0` of
     /// `kit_hydra::library_checks` (kit_library_preferences.rs).
     KitLibraryFolder(usize),
@@ -218,7 +232,6 @@ pub(crate) enum Purpose {
     PadTexture,
     /// Save Image / Save Image As for image `1` of scene tab `0`
     /// (painting.rs). The tab travels with the answer (Astra P8-001).
-    #[cfg(feature = "painting")]
     PaintImage(u64, u64),
     /// Export Pie: write the pie in `pie_edit.export` there.
     ExportPie,
@@ -276,7 +289,7 @@ impl Pending {
 fn readable(scene: bool) -> Vec<String> {
     let mut list: Vec<String> = vec!["lxo".into()];
     if scene {
-        list.push("opscene".into());
+        list.extend(["opscene".into(), "lxp".into()]);
     }
     // Built-in types, then those of kits that are on (KIT-1).
     list.extend(
@@ -313,13 +326,50 @@ fn save_or_pick(d: rfd::AsyncFileDialog, name: Option<String>) -> Answer {
 
 /// Show the native panel for `request` without blocking.
 pub(crate) fn start(request: Choose, purpose: Purpose) -> Pending {
-    let future = scene_panel(request);
+    let future = match request {
+        Choose::KitFile {
+            folder,
+            name,
+            title,
+            extensions,
+            save,
+            pick_folder,
+        } => kit_file_panel(folder, name, title, &extensions, save, pick_folder),
+        request => scene_panel(request, purpose),
+    };
     Pending { purpose, future }
+}
+
+/// The panel for a kit panel's file value.
+fn kit_file_panel(
+    folder: PathBuf,
+    name: String,
+    title: String,
+    extensions: &[String],
+    save: bool,
+    pick_folder: bool,
+) -> Answer {
+    let path = |h: Option<rfd::FileHandle>| h.map(|h| h.path().to_path_buf());
+    let mut d = rfd::AsyncFileDialog::new()
+        .set_title(title)
+        .set_directory(folder);
+    if pick_folder {
+        let f = d.set_can_create_directories(true).pick_folder();
+        return Box::pin(async move { path(f.await) });
+    }
+    if !extensions.is_empty() {
+        let types: Vec<String> = extensions
+            .iter()
+            .flat_map(|e| [e.to_ascii_lowercase(), e.to_ascii_uppercase()])
+            .collect();
+        d = d.add_filter(extensions.join(", ").to_ascii_uppercase(), &types);
+    }
+    save_or_pick(d, save.then_some(name))
 }
 
 /// The panel for scenes, models and the files items read; anything else
 /// goes on to `asset_panel`.
-fn scene_panel(request: Choose) -> Answer {
+fn scene_panel(request: Choose, purpose: Purpose) -> Answer {
     use rfd::AsyncFileDialog as D;
     let path = |h: Option<rfd::FileHandle>| h.map(|h| h.path().to_path_buf());
     match request {
@@ -364,15 +414,12 @@ fn scene_panel(request: Choose) -> Answer {
             Box::pin(async move { path(f.await) })
         }
         Choose::Image { folder } => {
-            let types: Vec<String> = ["png", "jpg", "jpeg"]
-                .iter()
-                .flat_map(|e| [e.to_string(), e.to_ascii_uppercase()])
-                .collect();
+            let (title, filter, types) = image_panel_options(purpose);
             save_or_pick(
                 D::new()
-                    .set_title("Load Backdrop Image")
+                    .set_title(title)
                     .set_directory(folder)
-                    .add_filter("PNG or JPEG picture", &types),
+                    .add_filter(filter, &types),
                 None,
             )
         }
@@ -449,6 +496,26 @@ fn scene_panel(request: Choose) -> Answer {
     }
 }
 
+fn image_panel_options(purpose: Purpose) -> (&'static str, &'static str, Vec<String>) {
+    // Use the same picture formats as the Render window and name the
+    // operation in the title (UIC-81).
+    let supported = crate::image_viewer::LOAD_EXTENSIONS;
+    let (title, filter, extensions): (_, _, &[&str]) = match purpose {
+        Purpose::ShaderImage(_) => ("Load Image Map", "Pictures", supported),
+        Purpose::BackdropImage(_) => ("Load Backdrop Image", "Pictures", supported),
+        _ => (
+            "Load Backdrop Image",
+            "PNG or JPEG picture",
+            &["png", "jpg", "jpeg"],
+        ),
+    };
+    let types = extensions
+        .iter()
+        .flat_map(|e| [e.to_string(), e.to_ascii_uppercase()])
+        .collect();
+    (title, filter, types)
+}
+
 /// The panel for rigs, scripts, kits, node graphs, colour schemes,
 /// renders and presets to save; anything else goes on to `material_panel`.
 fn asset_panel(request: Choose) -> Answer {
@@ -460,12 +527,12 @@ fn asset_panel(request: Choose) -> Answer {
             title,
             name,
             filter,
-            extension,
+            extensions,
         } => {
             let d = D::new()
                 .set_title(title)
                 .set_directory(folder)
-                .add_filter(filter, &[extension]);
+                .add_filter(filter, extensions);
             save_or_pick(d, name)
         }
         Choose::KeyMapFile { folder, name } => {
@@ -654,7 +721,6 @@ fn material_panel(request: Choose) -> Answer {
                 .add_filter("PNG picture", &["png", "PNG"]),
             None,
         ),
-        #[cfg(feature = "painting")]
         Choose::SavePaintImage { folder, name } => {
             use operandi_core::paint::pixels::FileType;
             // The suggested name's type first: macOS offers the first
@@ -754,7 +820,6 @@ impl crate::Operandi {
 
     /// A panel closed with Cancel. Most purposes just drop the request.
     fn choice_cancelled(&mut self, purpose: Purpose) {
-        #[cfg(feature = "painting")]
         if let Purpose::PaintImage(..) = purpose {
             self.cancel_image_saves();
         }
@@ -816,7 +881,7 @@ impl crate::Operandi {
             Purpose::Import => {
                 self.import_from_menu(&path, crate::import_into::ImportKinds::default(), None);
             }
-            Purpose::AddReference => self.add_reference(&path),
+            Purpose::AddReference => self.add_reference(&path, None),
             Purpose::Export(format) => {
                 self.export_to(path, format);
             }
@@ -858,6 +923,7 @@ impl crate::Operandi {
             Purpose::ViewerLoad => self.viewer_load(&path),
             Purpose::RecentFramesFolder => self.set_recent_frames_folder(Some(path)),
             Purpose::KitLibraryFolder(i) => self.kit_library_folder_chosen(i, path),
+            Purpose::KitPanelFile => self.kit_panel_file_chosen(&path),
             Purpose::ImportColorScheme => self.import_color_scheme(&path),
             Purpose::ExportColorScheme => self.export_color_scheme(path),
             Purpose::Photometry(item) => {
@@ -893,7 +959,6 @@ impl crate::Operandi {
             Purpose::BakeTo => self.bake_to(&path),
             Purpose::RigFile(line) => self.rig_file_chosen(line, &path),
             Purpose::PadTexture => self.pad_texture(&path),
-            #[cfg(feature = "painting")]
             Purpose::PaintImage(tab, image) => self.paint_image_chosen(tab, image, path),
             Purpose::UvLayout(eps) => self.export_uv_layout(&path, eps),
             Purpose::PresetBrowserThumbnail => {
@@ -911,6 +976,75 @@ impl crate::Operandi {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn image_map_and_backdrop_pickers_offer_supported_formats() {
+        for (purpose, expected_title) in [
+            (Purpose::ShaderImage(1), "Load Image Map"),
+            (Purpose::BackdropImage(1), "Load Backdrop Image"),
+        ] {
+            let (title, _, extensions) = image_panel_options(purpose);
+            for ext in [
+                "png", "jpg", "jpeg", "tif", "tiff", "exr", "hdr", "tga", "bmp",
+            ] {
+                assert!(extensions.iter().any(|e| e == ext), "{purpose:?}: {ext}");
+                assert!(extensions.contains(&ext.to_ascii_uppercase()));
+            }
+            assert_eq!(title, expected_title);
+        }
+
+        let mut app = crate::Operandi::empty();
+        app.shading_add(operandi_core::shader_tree::NewLayer::ImageMap);
+        let layer = app.shading.selected[0];
+        app.camera.view = crate::camera::View::Front;
+        app.create_backdrop();
+        let backdrop = app.editor.scene.selection.item.unwrap();
+        let view = eframe::egui::Rect::from_min_size(
+            eframe::egui::Pos2::ZERO,
+            eframe::egui::vec2(800.0, 600.0),
+        );
+
+        use image::{DynamicImage, ImageBuffer, Rgba};
+        for (name, pixels) in [
+            (
+                "8-bit.tif",
+                DynamicImage::ImageRgba8(ImageBuffer::from_pixel(2, 2, Rgba([255, 0, 0, 255]))),
+            ),
+            (
+                "16-bit.tiff",
+                DynamicImage::ImageRgba16(ImageBuffer::from_pixel(
+                    2,
+                    2,
+                    Rgba([0, u16::MAX, 0, u16::MAX]),
+                )),
+            ),
+            (
+                "float.exr",
+                DynamicImage::ImageRgba32F(ImageBuffer::from_pixel(
+                    2,
+                    2,
+                    Rgba([0.0, 0.0, 1.0, 1.0]),
+                )),
+            ),
+        ] {
+            let path = app.environment.paths().data_root().join(name);
+            pixels.save(&path).unwrap();
+            app.chosen(Purpose::ShaderImage(layer), path.clone());
+            let scene = &app.editor.scene;
+            let clip = scene
+                .image(scene.shader_tree.layer_image(layer).unwrap())
+                .unwrap();
+            assert_eq!(Path::new(&clip.path), path.as_path(), "{name}");
+            let texture = crate::gpu_scene::load_image(Path::new(&clip.path));
+            assert_eq!(texture.rgba, pixels.to_rgba8().into_raw(), "{name}");
+
+            app.chosen(Purpose::BackdropImage(backdrop), path);
+            let (frame, placeholders) = app.backdrop_frame(view);
+            assert!(placeholders.is_empty(), "{name}");
+            assert_eq!(frame.items.len(), 1, "{name}");
+            assert_eq!(frame.items[0].pixels.rgba, texture.rgba, "{name}");
+        }
+    }
 
     #[test]
     fn a_backdrop_chosen_outside_the_project_uses_a_copy_and_undo_keeps_it() {
@@ -999,8 +1133,11 @@ mod tests {
         let imports = readable(false);
         let open = readable(true);
         assert_eq!(&imports[..2], ["lxo", "LXO"]);
-        assert_eq!(&open[..4], ["lxo", "LXO", "opscene", "OPSCENE"]);
-        assert_eq!(&open[4..], &imports[2..]);
+        assert_eq!(
+            &open[..6],
+            ["lxo", "LXO", "opscene", "OPSCENE", "lxp", "LXP"]
+        );
+        assert_eq!(&open[6..], &imports[2..]);
         // Built-in types first; a kit's (kit_commands_tests) may follow.
         assert!(imports.len() >= 2 + 2 * operandi_core::interchange::IMPORT_EXTENSIONS.len());
         for (pair, extension) in imports[2..]

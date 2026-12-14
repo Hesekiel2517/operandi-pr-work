@@ -451,6 +451,26 @@ pub(crate) const KNOWN: &[(&str, Broken, &str)] = &[
         "registry marks it undoable, but a mode switch records no undo step",
     ),
     (
+        "Toggle Item Mode polygons",
+        Broken::ChangeWithoutStep,
+        "registry marks it undoable, but a mode switch records no undo step",
+    ),
+    (
+        "Toggle Item Mode edges",
+        Broken::ChangeWithoutStep,
+        "registry marks it undoable, but a mode switch records no undo step",
+    ),
+    (
+        "Toggle Item Mode points",
+        Broken::ChangeWithoutStep,
+        "registry marks it undoable, but a mode switch records no undo step",
+    ),
+    (
+        "Toggle Item Mode nothing",
+        Broken::ChangeWithoutStep,
+        "registry marks it undoable, but a mode switch records no undo step",
+    ),
+    (
         "vert.merge polygons",
         Broken::ChangeWithoutStep,
         "changes the selection with no undo step when there are no points to merge",

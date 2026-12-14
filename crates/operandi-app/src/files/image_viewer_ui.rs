@@ -1155,6 +1155,39 @@ impl Operandi {
         self.begin_render(ppp, true);
     }
 
+    /// The Output dropdown (render outputs v1 §1: each output is a layer).
+    fn output_picker(&mut self, ui: &mut egui::Ui, names: &[String]) {
+        let mut shown = self.render.shown;
+        let only_final = "Output: this picture has only Final Color";
+        ui.gated_ui(
+            crate::unavailable::unless(!names.is_empty(), only_final),
+            |ui| {
+                // #1114: the list grows with the render window's height
+                // (egui keeps the popup on screen) and only then scrolls,
+                // instead of stopping at the theme's 480 px dropdown limit.
+                egui::ComboBox::from_id_salt("render-output-shown")
+                    .height(ui.ctx().content_rect().height())
+                    .selected_text(
+                        shown
+                            .and_then(|k| names.get(k))
+                            .map_or(FINAL_COLOR, |n| n.as_str()),
+                    )
+                    .show_ui(ui, |ui| {
+                        ui.selectable_value(&mut shown, None, FINAL_COLOR);
+                        for (k, n) in names.iter().enumerate() {
+                            ui.selectable_value(&mut shown, Some(k), n);
+                        }
+                    })
+                    .response
+                    .on_hover_text("Output: which Render Output the picture shows");
+            },
+        );
+        if shown != self.render.shown {
+            self.render.shown = shown;
+            self.render.texture_stale = true;
+        }
+    }
+
     /// IV-05, left to right: Output, Pass, Stereo, Display, Zoom; then the
     /// Options (IV-35, IV-35a) and the panel switches.
     fn viewer_header(&mut self, ui: &mut egui::Ui) {
@@ -1165,32 +1198,7 @@ impl Operandi {
         let names = self.shown_output_names();
         let size = self.shown_pixels().map(|(w, h, _)| [w, h]);
         ui.horizontal_wrapped(|ui| {
-            // Output (render outputs v1 §1: each output is a layer).
-            let mut shown = self.render.shown;
-            let only_final = "Output: this picture has only Final Color";
-            ui.gated_ui(
-                crate::unavailable::unless(!names.is_empty(), only_final),
-                |ui| {
-                    egui::ComboBox::from_id_salt("render-output-shown")
-                        .selected_text(
-                            shown
-                                .and_then(|k| names.get(k))
-                                .map_or(FINAL_COLOR, |n| n.as_str()),
-                        )
-                        .show_ui(ui, |ui| {
-                            ui.selectable_value(&mut shown, None, FINAL_COLOR);
-                            for (k, n) in names.iter().enumerate() {
-                                ui.selectable_value(&mut shown, Some(k), n);
-                            }
-                        })
-                        .response
-                        .on_hover_text("Output: which Render Output the picture shows");
-                },
-            );
-            if shown != self.render.shown {
-                self.render.shown = shown;
-                self.render.texture_stale = true;
-            }
+            self.output_picker(ui, &names);
             // Pass: the render passes the strip holds (render passes,
             // render_passes_ui.rs); picking one shows its newest render
             // and narrows the strip to it.

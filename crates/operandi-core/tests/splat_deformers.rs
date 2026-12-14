@@ -97,12 +97,12 @@ fn no_steps_or_only_disabled_ones_move_nothing() {
 #[test]
 fn twist_moves_centres_and_turns_axes_with_the_surface() {
     let (mut e, id) = splats_item();
-    // 90° about Y at Length 1, from the origin.
+    // 90° about Y per metre, from the origin.
     add(
         &mut e,
         id,
         TWIST,
-        json!({ "angle": std::f64::consts::FRAC_PI_2 }),
+        json!({ "twistPerUnit": std::f64::consts::FRAC_PI_2 }),
     );
     let s = [
         splat(Vec3::new(0.5, 1.0, 0.0), Vec3::X * 0.02, Vec3::Z * 0.01),

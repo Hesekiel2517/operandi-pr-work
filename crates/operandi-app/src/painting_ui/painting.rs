@@ -392,7 +392,7 @@ fn commands() -> Vec<(table::Entry, HostHandler<Operandi>, State)> {
     ]
 }
 
-/// The registry gets painting's commands (painting builds only).
+/// The registry gets painting's commands.
 pub(crate) fn register(r: &mut Commands) {
     crate::painting_brush::register(r);
     crate::painting_inks::register(r);

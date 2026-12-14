@@ -3,14 +3,21 @@ use super::*;
 
 pub(super) const COMMANDS: &[Entry] = &[
     // ---------------------------------------------------------- items
-    script("item.create", Items, "Adds one item after the selected item.")
+    script("item.create", Items, "Adds one item after the selected item, or under parent.")
         .headless(
-            "Add an item from the Items list's Add menu (camera, a light, a mesh...), alone selected.",
-            &[jreq(
-            "type",
-            "string",
-            "Item type key; see the `types` list in command_help item.create.",
-        )],
+            "Add an item from the Items list's Add menu (camera, a light, a mesh...), alone selected. Without parent it goes after the selected item, as the Add menu places it; scripts that build a scene give parent.",
+            &[
+            jreq(
+                "type",
+                "string",
+                "Item type key; see the `types` list in command_help item.create.",
+            ),
+            jopt(
+                "parent",
+                "string",
+                "An item id: the new item becomes its last child (local transform at the parent's origin). \"root\": at the end of the scene root. Left out: after the selected item, as the Add menu does (the MCP bridge's command_run uses root then).",
+            ),
+        ],
         )
         .args(&[arg("type", ITEM_TYPES, N)])
         .undo()
@@ -119,11 +126,13 @@ pub(super) const COMMANDS: &[Entry] = &[
         .example("operandi.item.list tag:PLID"),
     script("operandi.scene.snapshot", Items, "Reads the evaluated scene for a bridge to an outside renderer as JSON: render size, render camera, shown meshes with world matrix and revision, materials by tag, environment, lights, Replicators as scatters, Render Outputs; geometry: adds points, polygons, tags, UVs and normals.")
         .on_editor(
-            "Read the evaluated scene as JSON (kit API 2, docs/KITS.md): time {current, fps, start, end} (seconds), render {width, height, samples}, camera {world rows, fov (horizontal degrees), projection, lens_shift, focus_distance, dof, aperture_radius}, materials {tag: values, image files and OSL texture shaders (albedo_osl, roughness_osl, metallic_osl, specular_osl, opacity_osl, bump_osl) for inputs that change across a surface}, environment {image, intensity} or {kind, zenith, sky, ground, nadir, horizon, sky_exponent, ground_exponent, sun, sun_light, haze, disc_size, disc_color, disc_in_scatter, sky_gamma, clamp_sky_brightness, ground_albedo, intensity, visible_to_camera} or null, lights [{id, name, kind, world, intensity, color, shadows, sizes and angles}], scatters [{id, replicator, source, matrices}], outputs [{id, name, effect, max_depth, occlusion_range, cryptomatte, filename, format}], meshes [{id, name, parent, visible, world, revision, instance_of, render {camera, shadows, reflection, refraction}}]. It reads the scene renders read (mesh stacks, animation at the current time). geometry adds points, polygons, tags, uvs and normals (per polygon corner) for those meshes. lxo:true adds the records an LXO import kept for kits.",
+            "Read the evaluated scene as JSON (kit API 2, docs/KITS.md): time {current, fps, start, end} (seconds), render {width, height, samples}, camera {world rows, fov (horizontal degrees), projection, lens_shift, focus_distance, dof, aperture_radius}, materials {tag: values, image files and OSL texture shaders (albedo_osl, roughness_osl, metallic_osl, specular_osl, opacity_osl, bump_osl) for inputs that change across a surface}, environment {image, intensity} or {kind, zenith, sky, ground, nadir, horizon, sky_exponent, ground_exponent, sun, sun_light, haze, disc_size, disc_color, disc_in_scatter, sky_gamma, clamp_sky_brightness, ground_albedo, intensity, visible_to_camera} or null, lights [{id, name, kind, world, intensity, color, shadows, sizes and angles}], scatters [{id, replicator, source, count, revision, matrices}], outputs [{id, name, effect, max_depth, occlusion_range, cryptomatte, filename, format}], meshes [{id, name, parent, visible, world, revision, instance_of, render {camera, shadows, reflection, refraction}}]. It reads the scene renders read (mesh stacks, animation at the current time). geometry adds points, polygons, tags, uvs and normals (per polygon corner) for those meshes. matrices: none (or scatter ids) leaves the copies' rows out of the other scatters, so a bridge that polls asks for them only when a scatter's revision changed. lxo:true adds the records an LXO import kept for kits. transforms:true answers only where things are, without evaluating materials, geometry or the environment: camera, lights and meshes {id, visible, world}, cheap enough for every tick.",
             &[
                 jopt("geometry", "string", "Mesh item ids, comma-separated, or all: their evaluated geometry too."),
                 jopt("time", "number", "Seconds: the scene at that moment (posed and evaluated) rather than the current time; the document doesn't move."),
+                jopt("matrices", "string", "Which scatters carry their copies' world rows: all (default), none, or scatter ids (\"<replicator>|<source>\"), comma-separated."),
                 jopt("lxo", "boolean", "Also the records an LXO import kept for kits (plug-in materials, node graphs and settings): lxo {source, items [{id, kind, name, item, channels, links, channel_links, gradients, keys}]}."),
+                jopt("transforms", "boolean", "Only where things are: camera, lights and meshes {id, visible, world}, without evaluating materials, geometry or the environment."),
             ],
             crate::scene_snapshot::run,
         )
@@ -185,7 +194,7 @@ pub(super) const COMMANDS: &[Entry] = &[
         ),
     // The map's Select Item (PD-Q12); item.select is its deprecated alias
     // (command_names::COMMAND_RENAMES).
-    script("select.item", Selection, "Makes an item the active item (none clears the item selection); mode and mask are accepted, not used yet.")
+    script("select.item", Selection, "Makes an item the active item (none clears the item selection); mode add, remove or toggle changes the item selection around it instead; mask is accepted, not used yet.")
         .during_transform_tool()
         .undo()
         .headless(
@@ -198,8 +207,8 @@ pub(super) const COMMANDS: &[Entry] = &[
             ),
             jopt(
                 "mode",
-                "integer",
-                "Accepted, not used yet (the map's mode).",
+                "string",
+                "set (default: the only selected item), add (to the item selection, as the primary item), remove (from it) or toggle; 0-3 name the same, in that order.",
             ),
             jopt("mask", "string", "Accepted, not used yet (the map's mask)."),
         ],
@@ -228,14 +237,21 @@ pub(super) const COMMANDS: &[Entry] = &[
     action("Group Stack Rows", Items, "Puts the selection or falloff rows picked in the Mesh Stack panel into a new group, in place (Ctrl+G over the panel).")
         .undo()
         .operandi(),
+    // CHL-65: I and O over the Channels panel.
+    action("Select Input Items", Items, "Selects the items that drive the selected channels (I over the Channels panel).")
+        .ui()
+        .operandi(),
+    action("Select Output Items", Items, "Selects the items the selected channels drive (O over the Channels panel).")
+        .ui()
+        .operandi(),
     // KD-03: L adds a locator (Group Locator, Operandi's only locator).
     action("Add Locator", Items, "Adds a Locator after the selected item (L).")
         .undo()
         .operandi(),
-    script("item.delete", Items, "Deletes the active item; children:delete|root deletes every selected item.")
+    script("item.delete", Items, "Deletes the active item, or the item given; children:delete|root deletes every selected item.")
         .undo()
         .headless(
-            "Delete the active item; with `children`, every selected item.",
+            "Delete the active item; with `item`, that item whatever is selected (the rest of the selection stays); with only `children`, every selected item.",
             &[
             jopt(
                 "children",
@@ -244,8 +260,8 @@ pub(super) const COMMANDS: &[Entry] = &[
             ),
             jopt(
                 "item",
-                "string",
-                "A mesh operation to delete instead, written op:<item>:<op> (Mesh Stack).",
+                "item reference",
+                "The item to delete (an item id), or a mesh operation written op:<item>:<op> (Mesh Stack).",
             ),
         ],
         ),
@@ -264,12 +280,20 @@ pub(super) const COMMANDS: &[Entry] = &[
         ],
         )
         .example("item.name Base"),
-    script("item.visibility", Items, "Toggles an item's visibility.")
+    script("item.visibility", Items, "Shows or hides an item (visible:true|false; toggles without it).")
         .operandi()
         .undo()
         .headless(
-            "Toggle an item's visibility.",
-            &[JSON_ITEM],
+            "Show or hide an item, as its eye in the Items list does: visible true shows it, false hides it, left out toggles. A hidden item hides its children in the 3D view too unless children is false.",
+            &[
+            JSON_ITEM,
+            jopt("visible", "boolean", "true shows the item, false hides it; left out, the eye toggles."),
+            jopt(
+                "children",
+                "boolean",
+                "When hiding: true (default, as the eye with Auto Hide Child Items on) hides its children with it; false hides only the item.",
+            ),
+        ],
         ),
     script("item.parent", Items, "Parents an item to another, or to the scene root.")
         .undo()
@@ -285,7 +309,7 @@ pub(super) const COMMANDS: &[Entry] = &[
             jopt(
                 "keep_position",
                 "boolean",
-                "Keep the item where it is in the world; default true.",
+                "true (default, as dragging in the Items list): the item stays where it is in the world, so its local transform changes. false: its local transform is kept, so it moves with its new parent.",
             ),
             jopt(
                 "position",

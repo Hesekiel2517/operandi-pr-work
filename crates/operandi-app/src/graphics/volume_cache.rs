@@ -16,23 +16,34 @@ use operandi_core::volume::{Volume, VolumeSource};
 use operandi_core::volume_bricks::{Bricks, LoadOptions};
 use operandi_core::volume_sequence::SequenceName;
 
-/// Widens the hot range of the sequence `file` belongs to by `bricks`'.
-fn widen_hot(hot: &mut BTreeMap<String, [f32; 2]>, file: &str, bricks: &Bricks) {
-    let Some(name) = SequenceName::split(file) else {
+/// Frames share a heat range only when read with the same settings.
+fn heat_key(source: &VolumeSource) -> Option<VolumeSource> {
+    let key = SequenceName::split(&source.file)?.key();
+    Some(VolumeSource {
+        file: key,
+        ..source.clone()
+    })
+}
+
+/// Widens the heat range of the sequence `source` belongs to.
+fn widen_hot(hot: &mut BTreeMap<VolumeSource, [f32; 2]>, source: &VolumeSource, bricks: &Bricks) {
+    let Some(key) = heat_key(source) else {
         return;
     };
-    if bricks.temperature_grid.is_none() {
+    let [lo, hi] = bricks.temperature_range;
+    // A cold frame carries the renderer's fallback range, not measured heat.
+    if [lo, hi] == [0.0, 1.0] {
         return;
     }
-    let [lo, hi] = bricks.temperature_range;
     if !(lo.is_finite() && hi.is_finite()) {
         return;
     }
-    hot.entry(name.key())
+    hot.entry(key)
         .and_modify(|r| *r = [r[0].min(lo), r[1].max(hi)])
         .or_insert([lo, hi]);
 }
 use std::collections::BTreeMap;
+use std::path::Path;
 use std::sync::{Arc, mpsc};
 
 /// Volumes kept read but unused before the oldest is let go (more while
@@ -40,6 +51,17 @@ use std::sync::{Arc, mpsc};
 const KEEP_UNUSED: usize = 4;
 /// Sequence frames read ahead of the shown one.
 const READ_AHEAD: i64 = 2;
+
+/// Which read frame holds the screen while `now` loads, lower first: the
+/// nearest frame before it, then the nearest after it (a frame read ahead
+/// only when nothing earlier is read).
+fn held_rank(now: Option<i64>, file: &str) -> (bool, i64) {
+    let number = SequenceName::split(file).map(|n| n.number);
+    match (now, number) {
+        (Some(now), Some(n)) => (n > now, (n - now).abs()),
+        _ => (true, i64::MAX),
+    }
+}
 
 /// Where one source is.
 #[derive(Clone, Debug)]
@@ -65,9 +87,8 @@ pub struct VolumeCache {
     /// Each sequence's frames on disk, by its picked file (scanned once;
     /// Reload File scans again). `None`: the file has no run on disk.
     ranges: BTreeMap<String, Option<(i64, i64)>>,
-    /// Each sequence's hot range over the frames read so far, by
-    /// `SequenceName::key`.
-    hot: BTreeMap<String, [f32; 2]>,
+    /// Each sequence's heat range for the frames read with these settings.
+    hot: BTreeMap<VolumeSource, [f32; 2]>,
     /// Extra unused entries kept for playing sequences (their Cache
     /// Frames), set each frame by `keep_for`.
     extra_keep: usize,
@@ -88,7 +109,7 @@ impl VolumeCache {
                             Err(e) => VolumeState::Failed(e),
                         };
                         if let VolumeState::Ready(b) = &entry.state {
-                            widen_hot(&mut self.hot, &source.file, b);
+                            widen_hot(&mut self.hot, source, b);
                         }
                         entry.pending = None;
                         changed = true;
@@ -170,7 +191,7 @@ impl VolumeCache {
             let key = name.key();
             self.entries
                 .retain(|s, _| SequenceName::split(&s.file).is_none_or(|n| n.key() != key));
-            self.hot.remove(&key);
+            self.hot.retain(|source, _| source.file != key);
         }
         self.ranges.remove(volume.file.trim());
     }
@@ -222,6 +243,53 @@ impl VolumeCache {
         }
     }
 
+    /// A simulation publishes the exact file for the current frame. The
+    /// next frames already written beside it are read ahead, as for a
+    /// sequence, so playing a cached simulation doesn't wait for each
+    /// frame to be read (#1078). While the frame loads, the read frame of
+    /// this domain and setup nearest before it stays on screen (never one
+    /// read ahead), without applying an imported sequence's frame offset.
+    pub fn shown_simulated(&mut self, volume: &Volume) -> Option<VolumeState> {
+        let source = volume.source_key();
+        let state = self.get(&source);
+        let name = SequenceName::split(&source.file);
+        if let Some(name) = &name {
+            for ahead in 1..=READ_AHEAD {
+                let file = name.frame_path(name.number + ahead);
+                // Frames are renamed into place once written whole, so a
+                // file there can be read; one not written yet is skipped.
+                if Path::new(&file).exists() {
+                    self.get(&VolumeSource {
+                        file,
+                        ..source.clone()
+                    });
+                }
+            }
+        }
+        if !matches!(state, Some(VolumeState::Loading)) {
+            return state;
+        }
+        let folder = Path::new(&source.file).parent()?;
+        let now = name.as_ref().map(|n| n.number);
+        let ready = self
+            .entries
+            .iter_mut()
+            .filter(|(key, entry)| {
+                matches!(entry.state, VolumeState::Ready(_))
+                    && Path::new(&key.file).parent() == Some(folder)
+                    && key.density_grid == source.density_grid
+                    && key.temperature_grid == source.temperature_grid
+                    && key.cutoff_bits == source.cutoff_bits
+                    && key.max_memory == source.max_memory
+            })
+            .min_by_key(|(key, _)| held_rank(now, &key.file));
+        if let Some((_, entry)) = ready {
+            entry.used = self.frame;
+            return Some(entry.state.clone());
+        }
+        state
+    }
+
     /// `shown` without starting any read (outlines, the HUD).
     pub fn peek_shown(&self, volume: &Volume, frame: i64) -> Option<VolumeState> {
         let range = self.known_range(volume);
@@ -252,14 +320,13 @@ impl VolumeCache {
         })
     }
 
-    /// The hot range fire is coloured by: a sequence's range over every
-    /// frame read so far, else `None` (the frame's own).
+    /// The hot range fire is coloured by: a numbered file's range over
+    /// every frame of its sequence read so far, else `None` (the frame's
+    /// own). Numbered covers a simulated domain too, which shows one
+    /// written `smoke.NNNN.vdb` at a time: a range of its own per frame
+    /// made the fire's colour jump between frames (#977).
     pub fn hot_range(&self, volume: &Volume) -> Option<[f32; 2]> {
-        if !volume.plays_sequence() {
-            return None;
-        }
-        let name = SequenceName::split(&volume.file)?;
-        self.hot.get(&name.key()).copied()
+        self.hot.get(&heat_key(&volume.source_key())?).copied()
     }
 
     /// Keep `frames` more unused entries this frame (the Cache Frames of
@@ -350,6 +417,98 @@ mod tests {
         // Reload forgets every frame and the range on disk.
         cache.reload(&volume);
         assert!(cache.peek_shown(&volume, 2).is_none());
+        let _ = std::fs::remove_dir_all(first.parent().unwrap());
+    }
+
+    /// A simulated domain shows one written file at a time: the next
+    /// frames on disk are read ahead, so playing the cache finds each
+    /// frame read (#1078), and a frame still loading holds the nearest
+    /// earlier one.
+    #[test]
+    fn a_simulated_domain_reads_ahead_and_holds_the_frame_before() {
+        let first = sequence("simulated-ahead");
+        let dir = first.parent().unwrap().to_owned();
+        let at = |n: u32| dir.join(format!("smoke.{n:04}.vdb"));
+        let mut volume = Volume {
+            file: first.to_string_lossy().into_owned(),
+            sequence: false,
+            ..Volume::default()
+        };
+        let mut cache = VolumeCache::default();
+        cache.shown_simulated(&volume);
+        wait(&mut cache);
+        // Frames 2 and 3 were read with frame 1, so they show at once.
+        volume.file = at(2).to_string_lossy().into_owned();
+        assert!(matches!(
+            cache.shown_simulated(&volume),
+            Some(VolumeState::Ready(_))
+        ));
+        // Frame 4 is written now and is still loading when shown: frame 3,
+        // the nearest before it, holds the screen.
+        for n in 4..=5 {
+            std::fs::copy(fixture(), at(n)).unwrap();
+        }
+        let three = match cache.peek(&volume_source(&volume, &at(3))) {
+            Some(VolumeState::Ready(b)) => b.clone(),
+            other => panic!("frame 3 was read ahead: {other:?}"),
+        };
+        volume.file = at(4).to_string_lossy().into_owned();
+        match cache.shown_simulated(&volume) {
+            Some(VolumeState::Ready(b)) => assert!(Arc::ptr_eq(&b, &three)),
+            other => panic!("frame 3 should hold: {other:?}"),
+        }
+        // A file not written yet is not read (it would fail and stick).
+        assert!(cache.peek(&volume_source(&volume, &at(6))).is_none());
+        wait(&mut cache);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    fn volume_source(volume: &Volume, file: &std::path::Path) -> VolumeSource {
+        VolumeSource {
+            file: file.to_string_lossy().into_owned(),
+            ..volume.source_key()
+        }
+    }
+
+    #[test]
+    fn a_frame_read_ahead_holds_only_when_nothing_earlier_is_read() {
+        let rank = |n: i64| held_rank(Some(5), &format!("/tmp/smoke.{n:04}.vdb"));
+        assert!(rank(4) < rank(3));
+        assert!(rank(3) < rank(6), "an earlier frame beats one read ahead");
+        assert!(rank(6) < rank(7));
+    }
+
+    #[test]
+    fn individually_shown_smoke_frames_share_the_fire_heat_range() {
+        let first = sequence("simulated");
+        let mut volume = Volume {
+            file: first.to_string_lossy().into_owned(),
+            sequence: false,
+            ..Volume::default()
+        };
+        let mut cache = VolumeCache::default();
+        cache.shown(&volume, 1);
+        wait(&mut cache);
+        let range = cache
+            .hot_range(&volume)
+            .expect("first frame has a heat range");
+
+        volume.file = first
+            .with_file_name("smoke.0002.vdb")
+            .to_string_lossy()
+            .into_owned();
+        // A simulated volume points at just the current file. Its fire
+        // colours should still use the previous frames' heat range.
+        assert_eq!(cache.hot_range(&volume), Some(range));
+        cache.shown(&volume, 2);
+        wait(&mut cache);
+        assert_eq!(cache.hot_range(&volume), Some(range));
+        volume.temperature_grid = "flame".into();
+        assert_eq!(
+            cache.hot_range(&volume),
+            None,
+            "a different grid has its own range"
+        );
         let _ = std::fs::remove_dir_all(first.parent().unwrap());
     }
 

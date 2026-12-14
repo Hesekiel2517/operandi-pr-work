@@ -287,7 +287,7 @@ impl Scene {
                 return Err("Select a loop first (Loop), then Next or Previous Loop".into());
             }
             Mode::Polygon => (mode, neighbour::polygons(mesh, ordered, next)?),
-            Mode::Edge => match neighbour::edges(mesh, edges[ordered[0]])? {
+            Mode::Edge => match neighbour::edges(mesh, edges[ordered[0]], next)? {
                 neighbour::EdgeStep::Border(border) => (
                     mode,
                     border

@@ -25,6 +25,13 @@ pub const FIRST_IMAGE: u32 = FIRST_SAMPLER + SAMPLERS.len() as u32;
 /// far side tint, far side light, near side tint, near side light).
 pub struct FillSet {
     pub shader_source: std::sync::Arc<str>,
+    pub shader: wgpu::ShaderModule,
+    pub primary: FillPipelines,
+    pub alternate: std::sync::OnceLock<FillPipelines>,
+}
+
+pub struct FillPipelines {
+    pub samples: u32,
     pub fill: wgpu::RenderPipeline,
     /// `fill` for Instancer copies drawn by instancing (instance_draw.rs).
     pub fill_inst: wgpu::RenderPipeline,
@@ -140,13 +147,11 @@ pub struct MaterialGpu {
     /// mip level's pixels, kept so a stroke rewrites only what it changed.
     painted: HashMap<u64, Painted>,
     /// Changed rectangles written into painted textures so far.
-    #[cfg_attr(not(feature = "painting"), allow(dead_code))]
     pub patches: u64,
 }
 
 /// A painted image on the card, with its mip levels' pixels (level 0
 /// first) as uploaded. Painting builds only make them.
-#[cfg_attr(not(feature = "painting"), allow(dead_code))]
 struct Painted {
     texture: wgpu::Texture,
     levels: Vec<(u32, u32, Vec<u8>)>,
@@ -233,7 +238,6 @@ impl MaterialGpu {
     /// row by row, into its texture, and the mip levels' pixels above it.
     /// `false` when `key` isn't a painted image on the card (the caller
     /// then uploads a new picture).
-    #[cfg(feature = "painting")]
     pub fn patch(
         &mut self,
         queue: &wgpu::Queue,
@@ -308,7 +312,6 @@ impl MaterialGpu {
 
     /// Painted picture `key`'s top level as the card was sent it (tests).
     #[cfg(test)]
-    #[cfg_attr(not(feature = "painting"), allow(dead_code))]
     pub fn painted_pixels(&self, key: u64) -> Option<&[u8]> {
         self.painted.get(&key).map(|p| p.levels[0].2.as_slice())
     }

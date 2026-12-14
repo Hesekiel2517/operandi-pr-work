@@ -121,7 +121,7 @@ pub fn spacing_along(camera: &Camera, rect: Rect, normal: DVec3, center: DVec3) 
 }
 /// The major plane an axis-aligned view (Top, Front, Side…) looks straight
 /// at, or `None` for Perspective and free Orthographic.
-pub fn view_zero_plane(camera: &Camera) -> Option<u8> {
+pub fn axis_view_plane(camera: &Camera) -> Option<u8> {
     if matches!(camera.view, View::Perspective | View::Orthographic) {
         return None;
     }

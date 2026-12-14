@@ -28,6 +28,8 @@ pub(crate) mod guide_menus_tests;
 pub(crate) mod guide_python_tests;
 #[cfg(test)]
 pub(crate) mod guide_shortcuts_tests;
+#[cfg(test)]
+pub(crate) mod hidden_opens_probe_tests;
 pub(crate) mod i2_route;
 pub(crate) mod identity_audit;
 pub(crate) mod mcp;

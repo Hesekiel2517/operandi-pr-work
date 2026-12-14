@@ -708,7 +708,7 @@ fn array_fills_a_grid() {
     e.dispatch(Command::Activate(Tool::Array)).unwrap();
     let mut p = params(&e);
     p.duplicate.placed = true;
-    p.duplicate.array.count = [600, 600, 1];
+    p.duplicate.array.count = [20_000, 20_000, 1];
     let err = e.dispatch(Command::Preview(p)).unwrap_err();
     assert!(err.contains("Too many copies"), "{err}");
     // AR-34: a negative scale mirrors the copies, still facing out.

@@ -90,6 +90,9 @@
                       "kind": "Properties"
                     },
                     {
+                      "kind": "Channels"
+                    },
+                    {
                       "kind": "Vertex Maps"
                     },
                     {

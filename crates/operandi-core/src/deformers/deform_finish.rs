@@ -607,8 +607,8 @@ fn radial_targets(points: &[DVec3], closed: bool, o: &RadialAlignOptions) -> Vec
 }
 
 /// Radial Align (DP-10..15): each run onto its own circle, arc or polygon.
-/// In Polygon mode `inner` points are flattened onto the plane and relaxed
-/// between the aligned border. `weights` (falloff) scale Weight per point.
+/// In Polygon mode `inner` points relax within the aligned border. Flatten
+/// projects them onto the plane first. `weights` (falloff) scale Weight per point.
 pub fn radial_align_geometry(
     mesh: &Mesh,
     runs: &[Run],
@@ -658,8 +658,8 @@ pub fn radial_align_geometry(
     Ok(out)
 }
 
-/// Polygon-mode inner points: flatten onto `plane`, then relax between the
-/// fixed border for `iterations` passes; the weight blends the result.
+/// Polygon-mode inner points: project onto `plane` when supplied, then relax
+/// within the fixed border for `iterations` passes. Weight blends the result.
 fn relax_inner(
     out: &mut Mesh,
     base: &Mesh,
@@ -669,6 +669,10 @@ fn relax_inner(
     iterations: u32,
     weight: &dyn Fn(u32) -> f64,
 ) {
+    // Provisional per-pass step that keeps roughly half a dome's height after
+    // the default 50 passes with Flatten off (#1299).
+    const UNFLATTENED_RELAX_STEP: f64 = 0.057;
+
     let mut work = out.vertices.clone();
     if let Some((c, n)) = plane {
         for &v in inner {
@@ -692,8 +696,13 @@ fn relax_inner(
             if fixed[v as usize] {
                 continue;
             }
-            work[v as usize] =
+            let average =
                 ring.iter().map(|&u| before[u as usize]).sum::<DVec3>() / ring.len() as f64;
+            work[v as usize] = if plane.is_some() {
+                average
+            } else {
+                before[v as usize].lerp(average, UNFLATTENED_RELAX_STEP)
+            };
         }
     }
     for &v in inner {

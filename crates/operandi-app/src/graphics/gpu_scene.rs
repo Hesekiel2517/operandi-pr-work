@@ -14,6 +14,9 @@
 mod diffuse_tests;
 
 mod diffuse;
+mod face_looks;
+pub(crate) mod triangle_counts;
+pub(crate) use face_looks::FaceLooks;
 
 use crate::camera::{Camera, View};
 use crate::theme::viewport as palette;
@@ -118,12 +121,20 @@ fn op_tint(base: vec3<f32>, tw: vec4<f32>, td: vec4<f32>) -> vec3<f32> {{
     )
 }
 
-/// What the tints baked into the geometry show (`set_tints`): the selected
-/// weight map when some view shows weights, and whether some view shows UV
-/// distortion. Off, nothing is computed for them.
+/// Which weight map the Vertex Map shading style should prefer.
+#[derive(Clone, Debug, PartialEq)]
+pub enum VertexMapFill {
+    First,
+    Weight(String),
+}
+
+/// What the views need baked into their shared geometry.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Tints {
+    /// Selected weight map for the separate Show Weight Maps overlay.
     pub weights: Option<String>,
+    /// The Vertex Map shading style in at least one view.
+    pub vertex_map: Option<VertexMapFill>,
     pub distortion: bool,
     /// Some view shows the Checker: corners no material program draws
     /// carry the selected map's UVs for it. Off, they carry none, so
@@ -306,8 +317,7 @@ pub struct ItemGeometry {
     pub released: bool,
     /// A big mesh's wire in clusters, so a view sends the graphics card
     /// only the strokes a fade doesn't remove (`WireCull`). `None` for
-    /// small meshes, and once an edit has moved points (until the next
-    /// build), when every stroke is sent as before.
+    /// small meshes.
     pub wire: Option<Arc<WireCull>>,
     /// A big mesh's fill in clusters, so a view sends the graphics card
     /// only what it can see (`FillCull`). `None` like `wire`.
@@ -343,6 +353,37 @@ impl ItemGeometry {
             fill_cull: self.fill_cull.clone(),
             ..Default::default()
         }
+    }
+
+    /// After an edit rewrote the `dirty` polygons' blocks: keeps the
+    /// fill's and wire's clusters true to the lists (`FillCull::remeasure`,
+    /// `WireCull::remeasure`), so an edited big mesh is still drawn only
+    /// where it shows. Without them every triangle and stroke of a
+    /// 20-million-triangle mesh went to the card each frame of a drag: 83
+    /// to 124 ms a frame, against 13 ms for the same mesh at rest
+    /// (2026-12-06). Clusters that can't be kept are dropped until the
+    /// next build. Returns what became of the wire's `features`.
+    fn keep_clusters(&mut self, dirty: &[usize]) -> WireFeatures {
+        let kept_fill = self.indices.is_empty()
+            && self.fill_cull.as_mut().is_some_and(|cull| {
+                let ranges: Vec<_> = dirty.iter().map(|&f| self.fill_ranges[f].clone()).collect();
+                Arc::make_mut(cull).remeasure(&self.fill, &ranges)
+            });
+        if !kept_fill {
+            self.fill_cull = None;
+        }
+        let features = self
+            .wire
+            .as_mut()
+            .filter(|_| !self.strokes.is_empty())
+            .and_then(|cull| {
+                let ranges: Vec<_> = dirty.iter().map(|&f| self.edge_ranges[f].clone()).collect();
+                Arc::make_mut(cull).remeasure(&self.strokes, &ranges)
+            });
+        if features.is_none() {
+            self.wire = None;
+        }
+        features.unwrap_or(WireFeatures::Rewritten(Vec::new()))
     }
 
     /// Block `range` (one of `edge_ranges`) of the wire as it is kept:
@@ -579,7 +620,7 @@ const SHARP_MARGIN: f32 = 0.02;
 /// sends a cluster's strokes only where some may be long enough on
 /// screen to show, and elsewhere just the ones that never fade
 /// (`features`).
-#[derive(Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct WireCull {
     pub clusters: Vec<WireCluster>,
     /// The strokes that never fade (their index in the edge list, in
@@ -606,44 +647,154 @@ impl WireCull {
         if edges.is_empty() || !edges.len().is_multiple_of(step) {
             return None;
         }
-        let sharp = crate::gpu::WIRE_FADE_SHARP.to_radians().cos() + SHARP_MARGIN;
         let mut out = Self::default();
         for (c, cluster) in edges.chunks(WIRE_CLUSTER * step).enumerate() {
-            let strokes = || cluster.iter().step_by(step);
-            let ends = || strokes().flat_map(|e| [glam::Vec3::from(e.a), glam::Vec3::from(e.b)]);
-            let (lo, hi) = ends().fold(
-                (
-                    glam::Vec3::splat(f32::INFINITY),
-                    glam::Vec3::splat(f32::NEG_INFINITY),
-                ),
-                |(lo, hi), p| (lo.min(p), hi.max(p)),
-            );
-            let centre = (lo + hi) * 0.5;
-            let radius = ends().map(|p| (p - centre).length()).fold(0., f32::max);
-            let mut longest = 0f32;
-            for (k, e) in strokes().enumerate() {
-                let [n1, n2] = e.sides.map(glam::Vec3::from);
-                let border = n1.length_squared() < 0.25 || n2.length_squared() < 0.25;
-                let feature = e.width != 0.
-                    || e.always
-                    || border
-                    || n1.normalize().dot(n2.normalize()) < sharp;
-                if feature {
-                    out.features.push((c * WIRE_CLUSTER + k) as u32);
-                } else {
-                    let length = (glam::Vec3::from(e.b) - glam::Vec3::from(e.a)).length();
-                    longest = longest.max(length);
-                }
-            }
+            let measured = Self::cluster(c, cluster, step, &mut out.features);
             out.clusters.push(WireCluster {
-                centre: centre.to_array(),
-                radius,
-                longest,
                 features_end: out.features.len() as u32,
+                ..measured
             });
         }
         Some(out)
     }
+
+    /// Cluster `c` measured from its strokes (`cluster`, `step` records
+    /// each), the ones that never fade added to `features`. Its
+    /// `features_end` is left for the caller.
+    fn cluster(
+        c: usize,
+        cluster: &[EdgeVertex],
+        step: usize,
+        features: &mut Vec<u32>,
+    ) -> WireCluster {
+        let sharp = crate::gpu::WIRE_FADE_SHARP.to_radians().cos() + SHARP_MARGIN;
+        let strokes = || cluster.iter().step_by(step);
+        let ends = || strokes().flat_map(|e| [glam::Vec3::from(e.a), glam::Vec3::from(e.b)]);
+        let (lo, hi) = ends().fold(
+            (
+                glam::Vec3::splat(f32::INFINITY),
+                glam::Vec3::splat(f32::NEG_INFINITY),
+            ),
+            |(lo, hi), p| (lo.min(p), hi.max(p)),
+        );
+        let centre = (lo + hi) * 0.5;
+        let radius = ends().map(|p| (p - centre).length()).fold(0., f32::max);
+        let mut longest = 0f32;
+        for (k, e) in strokes().enumerate() {
+            let [n1, n2] = e.sides.map(glam::Vec3::from);
+            let border = n1.length_squared() < 0.25 || n2.length_squared() < 0.25;
+            let feature =
+                e.width != 0. || e.always || border || n1.normalize().dot(n2.normalize()) < sharp;
+            if feature {
+                features.push((c * WIRE_CLUSTER + k) as u32);
+            } else {
+                let length = (glam::Vec3::from(e.b) - glam::Vec3::from(e.a)).length();
+                longest = longest.max(length);
+            }
+        }
+        WireCluster {
+            centre: centre.to_array(),
+            radius,
+            longest,
+            features_end: 0,
+        }
+    }
+
+    /// After an edit rewrote the stroke records in `ranges` of `strokes`
+    /// (one record a stroke): measures the clusters they fall in again,
+    /// so the wire stays culled as a fresh build's would be. Says what
+    /// became of `features`, of whose strokes the card keeps a copy.
+    /// `None` when the clusters aren't this wire's.
+    fn remeasure(
+        &mut self,
+        strokes: &[EdgeVertex],
+        ranges: &[std::ops::Range<usize>],
+    ) -> Option<WireFeatures> {
+        if strokes.len().div_ceil(WIRE_CLUSTER) != self.clusters.len() {
+            return None;
+        }
+        // Each touched cluster measured again, with its features.
+        let measured: Vec<(usize, WireCluster, Vec<u32>)> = clusters_of(ranges, WIRE_CLUSTER)
+            .into_iter()
+            .map(|c| {
+                let records =
+                    &strokes[c * WIRE_CLUSTER..((c + 1) * WIRE_CLUSTER).min(strokes.len())];
+                let mut features = Vec::new();
+                let cluster = Self::cluster(c, records, 1, &mut features);
+                (c, cluster, features)
+            })
+            .collect();
+        let held = |clusters: &[WireCluster], c: usize| {
+            let start = c
+                .checked_sub(1)
+                .map_or(0, |b| clusters[b].features_end as usize);
+            start..clusters[c].features_end as usize
+        };
+        let same_counts =
+            (measured.iter()).all(|(c, _, f)| held(&self.clusters, *c).len() == f.len());
+        if !same_counts {
+            self.remake_features(measured);
+            return Some(WireFeatures::Remade);
+        }
+        let mut rewritten = Vec::new();
+        for (c, cluster, features) in measured {
+            let range = held(&self.clusters, c);
+            self.features[range.clone()].copy_from_slice(&features);
+            self.clusters[c] = WireCluster {
+                features_end: range.end as u32,
+                ..cluster
+            };
+            if !range.is_empty() {
+                rewritten.push(range);
+            }
+        }
+        Some(WireFeatures::Rewritten(rewritten))
+    }
+
+    /// `remeasure` when a cluster has more or fewer strokes that never
+    /// fade than it had: `features` is put together again, the `measured`
+    /// clusters' new entries among the others' old ones, and every
+    /// cluster's place in it set anew.
+    fn remake_features(&mut self, measured: Vec<(usize, WireCluster, Vec<u32>)>) {
+        let old = std::mem::take(&mut self.features);
+        let mut measured = measured.into_iter().peekable();
+        let mut start = 0;
+        for c in 0..self.clusters.len() {
+            let end = self.clusters[c].features_end as usize;
+            match measured.next_if(|(m, ..)| *m == c) {
+                Some((_, cluster, features)) => {
+                    self.features.extend_from_slice(&features);
+                    self.clusters[c] = cluster;
+                }
+                None => self.features.extend_from_slice(&old[start..end]),
+            }
+            self.clusters[c].features_end = self.features.len() as u32;
+            start = end;
+        }
+    }
+}
+
+/// What an edit did to a wire's never-fading strokes (`WireCull::features`).
+#[derive(Clone, Debug, PartialEq)]
+pub enum WireFeatures {
+    /// These entries name strokes whose records were rewritten; the list
+    /// is otherwise as it was.
+    Rewritten(Vec<std::ops::Range<usize>>),
+    /// Some cluster has more or fewer of them: the list was made again.
+    Remade,
+}
+
+/// The clusters of `size` consecutive entries that `ranges` of entries
+/// fall in, each once, in order.
+fn clusters_of(ranges: &[std::ops::Range<usize>], size: usize) -> Vec<usize> {
+    let mut clusters: Vec<usize> = ranges
+        .iter()
+        .filter(|r| !r.is_empty())
+        .flat_map(|r| r.start / size..=(r.end - 1) / size)
+        .collect();
+    clusters.sort_unstable();
+    clusters.dedup();
+    clusters
 }
 
 /// Part of a mesh's wire a view sends to the graphics card
@@ -879,7 +1030,7 @@ pub const FILL_GROUP: usize = 64;
 /// clusters it can see. Before this a 13M-polygon part sent every
 /// triangle to the graphics card however close the view was zoomed in
 /// (2026-12-04).
-#[derive(Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct FillCull {
     pub clusters: Vec<FillCluster>,
     /// Spheres round each `FILL_GROUP` clusters.
@@ -1079,26 +1230,57 @@ impl FillClusters {
             self.close();
         }
         self.done.groups = (self.done.clusters.chunks(FILL_GROUP))
-            .map(|group| {
-                let lo = group.iter().fold(glam::Vec3::INFINITY, |lo, c| {
-                    lo.min(glam::Vec3::from(c.centre) - c.radius)
-                });
-                let hi = group.iter().fold(glam::Vec3::NEG_INFINITY, |hi, c| {
-                    hi.max(glam::Vec3::from(c.centre) + c.radius)
-                });
-                let centre = (lo + hi) * 0.5;
-                let radius = group.iter().fold(0f32, |r, c| {
-                    r.max((glam::Vec3::from(c.centre) - centre).length() + c.radius)
-                });
-                let cones: Vec<Cone> = group.iter().map(|c| c.cone).collect();
-                FillCluster {
-                    centre: centre.into(),
-                    radius,
-                    cone: Cone::round_cones(&cones),
-                }
-            })
+            .map(fill_group)
             .collect();
         self.done
+    }
+}
+
+/// The sphere and cone round a group of fill clusters (`FillCull::groups`).
+fn fill_group(group: &[FillCluster]) -> FillCluster {
+    let lo = group.iter().fold(glam::Vec3::INFINITY, |lo, c| {
+        lo.min(glam::Vec3::from(c.centre) - c.radius)
+    });
+    let hi = group.iter().fold(glam::Vec3::NEG_INFINITY, |hi, c| {
+        hi.max(glam::Vec3::from(c.centre) + c.radius)
+    });
+    let centre = (lo + hi) * 0.5;
+    let radius = group.iter().fold(0f32, |r, c| {
+        r.max((glam::Vec3::from(c.centre) - centre).length() + c.radius)
+    });
+    let cones: Vec<Cone> = group.iter().map(|c| c.cone).collect();
+    FillCluster {
+        centre: centre.into(),
+        radius,
+        cone: Cone::round_cones(&cones),
+    }
+}
+
+impl FillCull {
+    /// After an edit rewrote the corners in `ranges` of `fill` (plain
+    /// triangles): measures the clusters they fall in, and those
+    /// clusters' groups, again, so the fill stays culled as a fresh
+    /// build's would be. False when the clusters aren't this fill's.
+    fn remeasure(&mut self, fill: &[WorldVertex], ranges: &[std::ops::Range<usize>]) -> bool {
+        if self.corners as usize != fill.len() {
+            return false;
+        }
+        let touched = clusters_of(ranges, FILL_CLUSTER);
+        for &c in &touched {
+            let mut one = FillClusters::default();
+            for corner in &fill[c * FILL_CLUSTER..((c + 1) * FILL_CLUSTER).min(fill.len())] {
+                one.corner(corner.position);
+            }
+            one.close();
+            self.clusters[c] = one.done.clusters[0];
+        }
+        let mut groups: Vec<usize> = touched.iter().map(|c| c / FILL_GROUP).collect();
+        groups.dedup();
+        for g in groups {
+            let end = ((g + 1) * FILL_GROUP).min(self.clusters.len());
+            self.groups[g] = fill_group(&self.clusters[g * FILL_GROUP..end]);
+        }
+        true
     }
 }
 
@@ -1162,6 +1344,9 @@ pub struct Patch {
     pub highlight: bool,
     /// Blocks of the highlight rewritten in place (when not rebuilt).
     pub highlight_ranges: Vec<std::ops::Range<usize>>,
+    /// What the edit did to the wire's never-fading strokes, when the
+    /// wire kept its clusters (`ItemGeometry::wire` is still there).
+    pub features: WireFeatures,
 }
 
 /// A mesh in a cache key, equal only to the same allocation: comparing a
@@ -2045,16 +2230,13 @@ pub struct ImageData {
     /// Per 64 × 64 block of pixels, its linear colour and alpha summed:
     /// `average` adds them up, so a patch (`patched`) recounts only the
     /// blocks it touched.
-    #[cfg_attr(not(feature = "painting"), allow(dead_code))]
     sums: Vec<[f64; 4]>,
 }
 
 /// A rectangle of pixels: (x0, y0, x1, y1), inclusive.
-#[cfg_attr(not(feature = "painting"), allow(dead_code))]
 pub type PixelRect = (u32, u32, u32, u32);
 
 /// A rectangle and its 8-bit RGBA pixels, row by row.
-#[cfg_attr(not(feature = "painting"), allow(dead_code))]
 pub type PixelPatch = (PixelRect, Vec<u8>);
 
 /// The side of `ImageData::sums`' blocks.
@@ -2143,7 +2325,6 @@ impl ImageData {
     /// card shows them already, or is sent them (`painted_patches`). Only
     /// the touched blocks' sums are counted again; `average` is what a
     /// fresh read of the whole picture gives.
-    #[cfg_attr(not(feature = "painting"), allow(dead_code))]
     pub fn patched(self: Arc<Self>, patches: &[PixelPatch]) -> Self {
         // The only holder's pixels change in place; otherwise they're copied.
         let mut data = Arc::try_unwrap(self).unwrap_or_else(|a| (*a).clone());
@@ -2219,12 +2400,10 @@ fn fit_image(w: u32, h: u32, rgba: Vec<u8>) -> ImageData {
 
 /// The viewport cache's key for a painted image's current pixels: a new
 /// buffer (every edit makes one) is a new key.
-#[cfg(feature = "painting")]
 fn painted_key(id: u64, px: &Arc<operandi_core::paint::pixels::PaintImage>) -> String {
     format!("\u{0}paint:{id}:{:p}", Arc::as_ptr(px))
 }
 
-#[cfg(feature = "painting")]
 fn painted_key_in_use(key: &str, scene: &operandi_core::Scene) -> bool {
     scene
         .paint
@@ -2239,7 +2418,6 @@ fn painted_key_in_use(key: &str, scene: &operandi_core::Scene) -> bool {
 
 /// The Photoshop layer the image's Image Map layers show (stage 6): the
 /// first that picks one; the viewport draws it instead of the composite.
-#[cfg(feature = "painting")]
 fn picked_psd_layer(
     scene: &operandi_core::Scene,
     image: u64,
@@ -2255,7 +2433,6 @@ fn picked_psd_layer(
     Some((doc.layer_named(&name)?, doc.clone()))
 }
 
-#[cfg(feature = "painting")]
 fn psd_layer_key(
     id: u64,
     index: usize,
@@ -2263,23 +2440,13 @@ fn psd_layer_key(
 ) -> String {
     format!("\u{0}psd:{id}:{index}:{:p}", Arc::as_ptr(doc))
 }
-#[cfg(not(feature = "painting"))]
-fn painted_key_in_use(_: &str, _: &operandi_core::Scene) -> bool {
-    false
-}
 
-#[cfg(feature = "painting")]
 fn paint_unchanged(last: &LookInputs, scene: &operandi_core::Scene) -> bool {
     last.paint == scene.paint
-}
-#[cfg(not(feature = "painting"))]
-fn paint_unchanged(_: &LookInputs, _: &operandi_core::Scene) -> bool {
-    true
 }
 
 /// A painted image's pixels for the viewport: 8- and 16-bit samples are
 /// taken as stored (sRGB, as image files are), floats as linear.
-#[cfg(feature = "painting")]
 pub fn painted_image(px: &operandi_core::paint::pixels::PaintImage) -> ImageData {
     match painted_scale(px.width, px.height) {
         Some(k) => {
@@ -2299,7 +2466,6 @@ pub fn painted_image(px: &operandi_core::paint::pixels::PaintImage) -> ImageData
 /// that many divide exactly (8192 → 4096) show box-averaged, so a stroke's
 /// rectangles can be written into the smaller texture as it goes (PNT-51).
 /// `None` for other sizes: they are shrunk as picture files are, whole.
-#[cfg_attr(not(feature = "painting"), allow(dead_code))]
 pub fn painted_scale(width: u32, height: u32) -> Option<u32> {
     let k = width.max(height).div_ceil(MAX_IMAGE_SIDE).max(1);
     (width.is_multiple_of(k) && height.is_multiple_of(k) && width >= k && height >= k).then_some(k)
@@ -2309,7 +2475,6 @@ pub fn painted_scale(width: u32, height: u32) -> Option<u32> {
 /// pixels, inclusive) of a painted image shown `k` image pixels a side to
 /// a texture pixel (`painted_scale`): each the rounded mean of its k × k
 /// image pixels' 8-bit values.
-#[cfg(feature = "painting")]
 pub fn painted_view_rgba(
     px: &operandi_core::paint::pixels::PaintImage,
     rect: (u32, u32, u32, u32),
@@ -2345,7 +2510,6 @@ pub fn painted_view_rgba(
 /// A painted image's changed image rectangle `rect` (inclusive) as the
 /// viewport texture's rectangle and its pixels, for writing straight into
 /// the texture (`None` for images that are shrunk whole).
-#[cfg(feature = "painting")]
 pub fn painted_patch(
     px: &operandi_core::paint::pixels::PaintImage,
     rect: (u32, u32, u32, u32),
@@ -2362,7 +2526,6 @@ pub fn painted_patch(
 /// shrunk whole, nothing shared, or nothing changed: pixels the same as
 /// the picture's may still differ from the card's, after a cancelled
 /// stroke).
-#[cfg(feature = "painting")]
 pub fn repainted(
     was: Arc<ImageData>,
     old: &operandi_core::paint::pixels::PaintImage,
@@ -2390,7 +2553,6 @@ pub fn repainted(
 
 /// Tiles `tiles` (tx, ty; row by row) as image rectangles, side-by-side
 /// tiles of a row joined.
-#[cfg(feature = "painting")]
 pub fn tile_runs(
     px: &operandi_core::paint::pixels::PaintImage,
     tiles: &[(u32, u32)],
@@ -2410,7 +2572,6 @@ pub fn tile_runs(
 
 /// The viewport's 8-bit sRGB pixels for rectangle `rect` (x0, y0, x1, y1,
 /// inclusive) of a painted image, row by row (`painted_image`'s rule).
-#[cfg(feature = "painting")]
 pub fn painted_rgba(
     px: &operandi_core::paint::pixels::PaintImage,
     rect: (u32, u32, u32, u32),
@@ -2741,7 +2902,6 @@ struct LookInputs {
     parents: Vec<(u64, Option<u64>)>,
     images: Vec<operandi_core::backdrop::SceneImage>,
     /// Painted images' pixels (compared by buffer, not by pixel).
-    #[cfg(feature = "painting")]
     paint: operandi_core::paint::PaintImages,
     locators: Vec<(
         u64,
@@ -2926,6 +3086,8 @@ fn fresh_generation() -> u64 {
 /// it is rebuilt (the GPU side uploads on a new generation).
 #[derive(Default)]
 pub struct Resident {
+    triangle_counts: triangle_counts::TriangleCounts,
+    pub(crate) orbit_items: crate::viewport::orbit_items::OrbitItems,
     items: operandi_core::fxhash::FxHashMap<u64, Entry>,
     dots: operandi_core::fxhash::FxHashMap<u64, DotEntry>,
     seams: operandi_core::fxhash::FxHashMap<u64, SeamEntry>,
@@ -2973,11 +3135,9 @@ pub struct Resident {
     /// Painted images' pixels as last folded, by image id: when they are
     /// replaced (an undo, a redo, a UV-view stroke) by pixels sharing most
     /// tiles, only the changed tiles are written (`take_painted_patches`).
-    #[cfg(feature = "painting")]
     painted_shown: std::collections::BTreeMap<u64, Arc<operandi_core::paint::pixels::PaintImage>>,
     /// Changed rectangles waiting to be written into the views' painted
     /// textures: (picture key, texture rectangle, its RGBA8 rows).
-    #[cfg(feature = "painting")]
     painted_patches: Vec<(u64, PixelRect, Vec<u8>)>,
     /// The last `gpu_materials` snapshot: from which looks and table
     /// version.
@@ -3223,39 +3383,69 @@ fn leave(users: &mut operandi_core::fxhash::FxHashMap<u64, u32>, pool: u64) {
     }
 }
 
-/// The vertex map the Vertex Map style shows: the first color map, else
-/// the first weight map (provisional: Operandi has no "selected map" yet).
+/// The map that supplies per-corner colour to the Vertex Map style.
+#[derive(PartialEq)]
 enum VertexMap<'a> {
     None,
     Colors(&'a [Vec<Option<glam::DVec4>>]),
-    Weights(&'a [Vec<Option<f64>>]),
+    Weights {
+        corners: Option<&'a [Vec<Option<f64>>]>,
+        points: Option<&'a std::collections::BTreeMap<u32, f64>>,
+    },
     Typed(&'a operandi_core::TypedMap, bool),
 }
 impl<'a> VertexMap<'a> {
-    fn of(mesh: &'a Mesh) -> Self {
+    fn of(mesh: &'a Mesh, fill: Option<&VertexMapFill>) -> Self {
         let a = &mesh.attributes;
-        let typed = |color: bool| {
-            a.typed_maps.values().find(|m| {
-                let kind = m.kind.to_ascii_lowercase();
-                if color {
-                    (kind.contains("rgb") || kind.contains("color")) && m.dimension >= 3
-                } else {
-                    (kind.contains("weight") || kind.contains("wght")) && m.dimension >= 1
-                }
-            })
-        };
+        if let Some(VertexMapFill::Weight(name)) = fill
+            && let Some(map) = Self::named_weight(mesh, name)
+        {
+            return map;
+        }
         if let Some(map) = a.corner_colors.values().next() {
-            VertexMap::Colors(map)
-        } else if let Some(map) = typed(true) {
-            VertexMap::Typed(map, true)
-        } else if let Some(map) = a.corner_weights.values().next() {
-            VertexMap::Weights(map)
-        } else if let Some(map) = typed(false) {
-            VertexMap::Typed(map, false)
+            Self::Colors(map)
+        } else if let Some(map) = a.typed_maps.values().find(|m| Self::is_typed(m, true)) {
+            Self::Typed(map, true)
+        } else if let Some((name, map)) = a.corner_weights.iter().next() {
+            Self::Weights {
+                corners: Some(map),
+                points: fill.and_then(|_| a.point_weights.get(name)),
+            }
+        } else if let Some(map) = a.typed_maps.values().find(|m| Self::is_typed(m, false)) {
+            Self::Typed(map, false)
+        } else if let Some(map) = fill.and_then(|_| a.point_weights.values().next()) {
+            Self::Weights {
+                corners: None,
+                points: Some(map),
+            }
         } else {
-            VertexMap::None
+            Self::None
         }
     }
+
+    fn named_weight(mesh: &'a Mesh, name: &str) -> Option<Self> {
+        let a = &mesh.attributes;
+        let corners = a.corner_weights.get(name).map(Vec::as_slice);
+        let points = a.point_weights.get(name);
+        if corners.is_some() || points.is_some() {
+            Some(Self::Weights { corners, points })
+        } else {
+            a.typed_maps
+                .get(name)
+                .filter(|m| Self::is_typed(m, false))
+                .map(|map| Self::Typed(map, false))
+        }
+    }
+
+    fn is_typed(map: &operandi_core::TypedMap, color: bool) -> bool {
+        let kind = map.kind.to_ascii_lowercase();
+        if color {
+            (kind.contains("rgb") || kind.contains("color")) && map.dimension >= 3
+        } else {
+            (kind.contains("weight") || kind.contains("wght")) && map.dimension >= 1
+        }
+    }
+
     /// Corner `c` of polygon `f`: a color map's color; a weight map's
     /// weight as red (positive), green (zero or unassigned) or blue
     /// (negative); neutral grey without a map.
@@ -3268,7 +3458,13 @@ impl<'a> VertexMap<'a> {
             VertexMap::Colors(rows) => corner(rows, f, c)
                 .map(|v| rgb(v.x, v.y, v.z))
                 .unwrap_or(palette::vertex_map_none()),
-            VertexMap::Weights(rows) => weight_color(corner(rows, f, c).unwrap_or(0.)),
+            VertexMap::Weights { corners, points } => {
+                let weight = corners.and_then(|rows| corner(rows, f, c)).or_else(|| {
+                    let point = mesh.faces.get(f)?.vertices.get(c)?;
+                    (*points)?.get(point).copied()
+                });
+                weight_color(weight.unwrap_or_default())
+            }
             VertexMap::Typed(map, true) => map
                 .effective(mesh, f, c)
                 .filter(|v| v.len() >= 3)
@@ -3392,7 +3588,6 @@ impl Resident {
     }
     /// The picture key of painted image `image` as the card has it, for
     /// writing a stroke's changed rectangle into it.
-    #[cfg(feature = "painting")]
     pub fn painted_texture(&self, image: u64) -> Option<u64> {
         let (_, _, m) = self.gpu_materials.as_ref()?;
         m.painted
@@ -3404,7 +3599,6 @@ impl Resident {
     /// and the card already shows them (its rectangles were written in as
     /// the stroke went): the picture keeps its key, so nothing is uploaded
     /// again.
-    #[cfg(feature = "painting")]
     pub fn adopt_painted(
         &mut self,
         image: u64,
@@ -3422,7 +3616,6 @@ impl Resident {
     }
     /// Changed rectangles for the views' painted textures since the last
     /// call: (picture key, rectangle, RGBA8 rows), for `patch_painted`.
-    #[cfg(feature = "painting")]
     pub fn take_painted_patches(&mut self) -> Vec<(u64, PixelRect, Vec<u8>)> {
         std::mem::take(&mut self.painted_patches)
     }
@@ -3521,7 +3714,6 @@ impl Resident {
             materials: scene.materials.clone(),
             parents: scene.items.iter().map(|i| (i.id, i.parent)).collect(),
             images: scene.images.clone(),
-            #[cfg(feature = "painting")]
             paint: scene.paint.clone(),
             locators: locator_settings(scene),
         };
@@ -3533,7 +3725,6 @@ impl Resident {
         // its tiles (undo, redo, a UV-view stroke): its picture takes the
         // changed tiles under its key, and they go to the card as
         // rectangles, instead of a whole new picture made and uploaded.
-        #[cfg(feature = "painting")]
         let shown = {
             let shown = std::mem::take(&mut self.painted_shown);
             for (&id, px) in &scene.paint.buffers {
@@ -3565,7 +3756,6 @@ impl Resident {
         });
         let looks = MaterialLooks::with_images(scene, |image| {
             // A Photoshop image whose map picks a layer shows that layer.
-            #[cfg(feature = "painting")]
             if let Some((index, doc)) = picked_psd_layer(scene, image.id) {
                 let key = psd_layer_key(image.id, index, &doc);
                 if let Some(data) = files.get(&key) {
@@ -3581,7 +3771,6 @@ impl Resident {
                 }
             }
             // A painted image shows its pixels, saved or not.
-            #[cfg(feature = "painting")]
             if let Some(px) = scene.paint.buffers.get(&image.id) {
                 shown.insert(image.id, px.clone());
                 let key = painted_key(image.id, px);
@@ -4487,9 +4676,13 @@ impl Resident {
         let weights_kept = key.tints.weights.as_ref().is_none_or(|name| {
             old.attributes.point_weights.get(name) == item.mesh.attributes.point_weights.get(name)
         });
+        let map_kept = key.tints.vertex_map.as_ref().is_none_or(|fill| {
+            Shared::same(&old.attributes, &item.mesh.attributes)
+                || VertexMap::of(old, Some(fill)) == VertexMap::of(&item.mesh, Some(fill))
+        });
         // UV distortion is against the whole map's ratio, so any mesh
         // change can recolour every polygon: rebuild.
-        if !weights_kept || (key.tints.distortion && entry.key.mesh != key.mesh) {
+        if !weights_kept || !map_kept || (key.tints.distortion && entry.key.mesh != key.mesh) {
             return None;
         }
         let mut dirty = operandi_core::subdivision::dirty_faces(old, &item.mesh)?;
@@ -4577,8 +4770,7 @@ impl Resident {
             return ControlFlow::Continue(key);
         };
         // The clusters were measured before the points moved.
-        geometry.wire = None;
-        geometry.fill_cull = None;
+        let features = geometry.keep_clusters(&dirty);
         self.patched_pieces += work.pieces;
         self.patch_piece_normals += work.piece_normals;
         let ranges = Patch {
@@ -4593,6 +4785,7 @@ impl Resident {
                 .collect(),
             highlight: work.highlight,
             highlight_ranges: work.highlight_ranges,
+            features,
         };
         self.next_generation = fresh_generation();
         self.patches += 1;
@@ -5372,7 +5565,7 @@ impl Resident {
                 } else if let Some(t) = topology {
                     t.color
                 } else {
-                    palette::wireframe()
+                    palette::vertex()
                 };
                 drawn.push(i as u32);
                 dot(
@@ -5859,6 +6052,7 @@ impl<'a> Source<'a> {
         full: bool,
         lent: Option<LentInputs<'a>>,
     ) -> Self {
+        let shown = tints();
         let mut source = Source {
             diffuse_tag: materials.diffuse_tag(item, patches.is_some()),
             item,
@@ -5900,7 +6094,7 @@ impl<'a> Source<'a> {
                 Some(l) => Held::Lent(l.mates),
                 None => Held::Shared(item.mesh.side_mates()),
             },
-            map: VertexMap::of(&item.mesh),
+            map: VertexMap::of(&item.mesh, shown.vertex_map.as_ref()),
             looked: Default::default(),
             patterned: Default::default(),
             programs: Default::default(),
@@ -5919,7 +6113,6 @@ impl<'a> Source<'a> {
             weights: None,
             distortion: None,
         };
-        let shown = tints();
         source.checker = shown.checker;
         source.weights = shown
             .weights
@@ -7508,6 +7701,9 @@ fn patch_in_parallel(
     Some(normals?.into_iter().sum())
 }
 
+/// Keep three quarters of the shaded material visible under a pointer hover.
+pub const POLYGON_HOVER_OPACITY: f32 = 0.25;
+
 /// The rollover overlay for polygon `face` of an item: its fill (or its
 /// smooth pieces) in the rollover color and its edges, highlighted.
 pub fn rollover(
@@ -7515,26 +7711,29 @@ pub fn rollover(
     matrix: DMat4,
     face: usize,
     smooth: Option<&crate::subdivision_view::Evaluated>,
+    fill: bool,
     out: &mut ItemGeometry,
 ) {
     // The rollover colour for this polygon's kind (Face, Subdivision or
     // Catmull-Clark).
     let color = palette::polygon_rollover(&item.mesh, face);
-    highlight(item, matrix, face, smooth, color, out);
+    let tint = fill.then(|| color.gamma_multiply(POLYGON_HOVER_OPACITY));
+    highlight(item, matrix, face, smooth, color, tint, out);
 }
 
-/// Polygon `face` of `item` drawn over the mesh in `color`, as the rollover
-/// is: MeshBlend strips (#114) show hovered and selected this way.
+/// Add polygon edges and an optional fill. MeshBlend uses its strip colour
+/// for both. A rollover can supply the tint through the material draw.
 pub fn highlight(
     item: &Item,
     matrix: DMat4,
     face: usize,
     smooth: Option<&crate::subdivision_view::Evaluated>,
     color: Color32,
+    fill: Option<Color32>,
     out: &mut ItemGeometry,
 ) {
     let start = out.fill.len();
-    rollover_pieces(item, matrix, face, smooth, color, out);
+    rollover_pieces(item, matrix, face, smooth, color, fill, out);
     // Mirroring placement: keep the overlay's triangles facing outward.
     if matrix.determinant() < 0. {
         for t in out.fill[start..].as_chunks_mut::<3>().0 {
@@ -7603,6 +7802,7 @@ fn rollover_pieces(
     face: usize,
     smooth: Option<&crate::subdivision_view::Evaluated>,
     color: Color32,
+    fill: Option<Color32>,
     out: &mut ItemGeometry,
 ) {
     let mesh = &item.mesh;
@@ -7624,9 +7824,11 @@ fn rollover_pieces(
                 .iter()
                 .map(|&i| matrix.transform_point3(surface.mesh.vertices[i as usize]))
                 .collect();
-            for i in 1..points.len().saturating_sub(1) {
-                for j in [0, i, i + 1] {
-                    out.fill.push(rollover_corner(points[j], color));
+            if let Some(fill) = fill {
+                for i in 1..points.len().saturating_sub(1) {
+                    for j in [0, i, i + 1] {
+                        out.fill.push(rollover_corner(points[j], fill));
+                    }
                 }
             }
             let n = v.len();
@@ -7641,9 +7843,11 @@ fn rollover_pieces(
         .iter()
         .map(|&v| matrix.transform_point3(mesh.vertices[v as usize]))
         .collect();
-    for t in corners(mesh, face) {
-        for c in t {
-            out.fill.push(rollover_corner(points[c], color));
+    if let Some(fill) = fill {
+        for t in corners(mesh, face) {
+            for c in t {
+                out.fill.push(rollover_corner(points[c], fill));
+            }
         }
     }
     let n = points.len();
@@ -7798,6 +8002,86 @@ mod tests {
         indexed.set_indexed(index.finish().ok().expect("a strip shares its corners"));
         assert!(indexed.index_pieces.len() > 3);
         assert_eq!(FillCull::of(&indexed), in_order);
+    }
+
+    /// Clusters measured again where an edit rewrote records
+    /// (`WireCull::remeasure`, `FillCull::remeasure`) are the ones a
+    /// fresh measure of the whole list makes: when strokes only moved,
+    /// and when one more of them never fades.
+    #[test]
+    fn clusters_measured_again_after_an_edit_are_a_fresh_measure() {
+        let stroke = |k: usize, always: bool| {
+            let k = k as f32;
+            EdgeVertex {
+                a: [k * 0.1, (k * 0.3).sin(), 0.],
+                b: [k * 0.1 + 0.1, (k * 0.3).cos(), 0.2],
+                end: 0.,
+                side: 0.,
+                width: 0.,
+                color: Color32::WHITE,
+                uses: 1.,
+                sides: [[0., 0., 1.], [0., 0., 1.]],
+                always,
+            }
+        };
+        // Three and a bit clusters; every 100th stroke never fades.
+        let mut strokes: Vec<EdgeVertex> = (0..WIRE_CLUSTER * 3 + 40)
+            .map(|k| stroke(k, k % 100 == 0))
+            .collect();
+        let mut cull = WireCull::of(&strokes, 1).unwrap();
+        // Moved: some plain strokes, and one that never fades (stroke 600).
+        let moved = [WIRE_CLUSTER - 3..WIRE_CLUSTER + 5, 598..603];
+        for k in moved.iter().cloned().flatten() {
+            strokes[k].b[1] += 5.;
+        }
+        let features = cull.remeasure(&strokes, &moved).unwrap();
+        assert_eq!(cull, WireCull::of(&strokes, 1).unwrap());
+        // Stroke 600 is the 7th that never fades; clusters 0 and 1 were
+        // measured, and their entries are the ones to send again.
+        assert_eq!(features, WireFeatures::Rewritten(vec![0..6, 6..11]));
+        // One more never fades: the list is made again, later clusters'
+        // places in it moved.
+        strokes[WIRE_CLUSTER + 1].always = true;
+        let one = std::slice::from_ref(&(WIRE_CLUSTER + 1..WIRE_CLUSTER + 2));
+        assert_eq!(cull.remeasure(&strokes, one), Some(WireFeatures::Remade));
+        assert_eq!(cull, WireCull::of(&strokes, 1).unwrap());
+        // Another wire's clusters are left alone.
+        assert_eq!(cull.remeasure(&strokes[..WIRE_CLUSTER], one), None);
+
+        // The fill: corners moved in two clusters of different groups.
+        let corner = |k: usize| WorldVertex {
+            position: [
+                (k as f32 * 0.37).sin() * 5.,
+                (k as f32 * 0.11).cos() * 3.,
+                k as f32 * 0.01,
+            ],
+            normal: [0., 0., 1.],
+            color: Color32::WHITE,
+            map: Color32::WHITE,
+            uv: [0., 0.],
+            program: 0,
+            tint: Default::default(),
+        };
+        let mut fill: Vec<WorldVertex> = (0..FILL_CLUSTER * (FILL_GROUP + 3) + 9)
+            .map(corner)
+            .collect();
+        let plain = |fill: &[WorldVertex]| {
+            FillCull::of(&ItemGeometry {
+                fill: fill.to_vec(),
+                ..Default::default()
+            })
+        };
+        let mut cull = plain(&fill);
+        let moved = [
+            3..9,
+            FILL_CLUSTER * (FILL_GROUP + 1) - 3..FILL_CLUSTER * (FILL_GROUP + 1) + 3,
+        ];
+        for k in moved.iter().cloned().flatten() {
+            fill[k].position[2] += 4.;
+        }
+        assert!(cull.remeasure(&fill, &moved));
+        assert_eq!(cull, plain(&fill));
+        assert!(!cull.remeasure(&fill[..FILL_CLUSTER], &moved));
     }
 
     #[test]
@@ -8315,6 +8599,35 @@ mod tests {
         assert_ne!(d, glam::Mat4::IDENTITY);
     }
 
+    /// Unselected vertex dots take the Vertex colour, not the wire's.
+    #[test]
+    fn unselected_dots_use_the_vertex_colour() {
+        let mut scene = operandi_core::Scene::default();
+        scene.new_mesh().unwrap();
+        scene.items[0].mesh = operandi_core::Mesh::box_mesh(DVec3::ZERO, DVec3::ONE, 1)
+            .unwrap()
+            .into();
+        let item = scene.items[0].clone();
+        let orange = Color32::from_rgb(184, 135, 110);
+        crate::theme::set_override(crate::theme::ColorId::Vertex, Some(orange));
+        let (dots, _, _) = Resident::default().dots(
+            &item,
+            DMat4::IDENTITY,
+            true,
+            true,
+            true,
+            &[],
+            &BTreeSet::new(),
+            [3., 4.],
+            true,
+            &|| None,
+            None,
+        );
+        crate::theme::set_override(crate::theme::ColorId::Vertex, None);
+        assert!(!dots.is_empty());
+        assert!(dots.iter().all(|d| d.color == orange));
+    }
+
     #[test]
     fn selection_changes_patch_only_the_changed_polygons() {
         let mut scene = operandi_core::Scene::default();
@@ -8415,7 +8728,7 @@ mod tests {
                 &SmoothingSettings::default(),
             );
             let mut out = (*g).clone();
-            rollover(&item, DMat4::IDENTITY, face as usize, None, &mut out);
+            rollover(&item, DMat4::IDENTITY, face as usize, None, true, &mut out);
         }
     }
 
@@ -8503,7 +8816,7 @@ mod tests {
         assert!(face(2).iter().all(|v| v.map.a() == 255));
         // The rollover overlay is a highlight too.
         let mut out = ItemGeometry::default();
-        rollover(&scene.items[0], DMat4::IDENTITY, 0, None, &mut out);
+        rollover(&scene.items[0], DMat4::IDENTITY, 0, None, true, &mut out);
         assert!(!out.fill.is_empty() && out.fill.iter().all(|v| v.map.a() == 0));
     }
 
@@ -9696,20 +10009,26 @@ mod tests {
                 .collect()
         }
         assert_eq!(
-            VertexMap::of(&mesh).color(&mesh, 0, 0),
+            VertexMap::of(&mesh, None).color(&mesh, 0, 0),
             palette::vertex_map_none()
         );
         let mut weights: Vec<Vec<Option<f64>>> = corners(&mesh);
         weights[0][0] = Some(1.);
         mesh.attributes.corner_weights.insert("w".into(), weights);
-        assert_eq!(VertexMap::of(&mesh).color(&mesh, 0, 0), weight_color(1.));
+        assert_eq!(
+            VertexMap::of(&mesh, None).color(&mesh, 0, 0),
+            weight_color(1.)
+        );
         // Unassigned weights read as zero.
-        assert_eq!(VertexMap::of(&mesh).color(&mesh, 0, 1), weight_color(0.));
+        assert_eq!(
+            VertexMap::of(&mesh, None).color(&mesh, 0, 1),
+            weight_color(0.)
+        );
         let mut colors: Vec<Vec<Option<glam::DVec4>>> = corners(&mesh);
         colors[0][0] = Some(glam::DVec4::new(0., 0., 1., 1.));
         mesh.attributes.corner_colors.insert("c".into(), colors);
         assert_eq!(
-            VertexMap::of(&mesh).color(&mesh, 0, 0),
+            VertexMap::of(&mesh, None).color(&mesh, 0, 0),
             Color32::from_rgb(0, 0, 255)
         );
     }

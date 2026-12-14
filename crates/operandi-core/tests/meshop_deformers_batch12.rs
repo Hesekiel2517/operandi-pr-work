@@ -1,6 +1,7 @@
-//! Deformer steps in the Mesh Stack (batch 12): Vortex and Lattice.
+//! Deformer steps in the Mesh Stack (batch 12): Lattice (Vortex is now
+//! Twist's spiral, deformer_influence.rs).
 use crate::mesh_stack_tools::{add, cube, ok, with_base};
-use glam::{DQuat, DVec3};
+use glam::DVec3;
 use operandi_core::mesh_stack::OpStatus;
 use operandi_core::*;
 use serde_json::{Value, json};
@@ -18,19 +19,6 @@ fn fails(id: &str, values: Value) {
         .current(&e.scene, e.scene.item(item).unwrap())
         .unwrap();
     assert!(matches!(r.statuses[0], OpStatus::Failed(_)), "{id}");
-}
-
-#[test]
-fn vortex_turns_most_near_its_line_and_not_past_radius() {
-    // Two points: one 0.1 m from the Y axis, one 2 m away.
-    let mut m = cube();
-    m.vertices[0] = DVec3::new(0.1, 0., 0.);
-    m.vertices[1] = DVec3::new(2., 0., 0.);
-    let out = run(m.clone(), "deform.vortex.item", json!({}));
-    let w = (1. - 0.01f64).powi(2);
-    let turn = DQuat::from_rotation_y(std::f64::consts::FRAC_PI_2 * w);
-    assert!(out.vertices[0].distance(turn * m.vertices[0]) < 1e-9);
-    assert_eq!(out.vertices[1], m.vertices[1]);
 }
 
 #[test]
@@ -73,5 +61,4 @@ fn lattice_leaves_points_outside_its_box_and_checks_values() {
     assert_eq!(out, big);
     fails("deform.lattice.item", json!({ "divX": 1 }));
     fails("deform.lattice.item", json!({ "maxX": -1. }));
-    fails("deform.vortex.item", json!({ "radius": 0. }));
 }

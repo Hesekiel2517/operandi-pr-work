@@ -57,6 +57,7 @@ impl Editor {
             ActiveTask::Spike => Command::ArmSpike,
             ActiveTask::Bridge => Command::ArmBridge,
             ActiveTask::Reduction => Command::ArmReduction,
+            ActiveTask::ChannelHaul => Command::ArmChannelHaul,
             ActiveTask::Pen | ActiveTask::SolidSketch => return None,
         })
     }

@@ -1,7 +1,7 @@
 # `node_canvas/`: the shared node canvas (app)
 
 One canvas for every box-and-wire editor: the rig Schematic, the material
-Node View board and the Node Material graph will all draw through it
+Node View board and the Node Material graph all draw through it
 ([ONE_SCHEMATIC_HANDOFF.md](../../../../docs/ONE_SCHEMATIC_HANDOFF.md)).
 It knows nothing about rigs or materials. A level (an editor) builds a
 `CanvasModel` from scene data each frame, keeps its own `CanvasView`s,
@@ -9,9 +9,12 @@ selection, style and navigation, and turns what the canvas reports into
 its existing commands.
 
 This area is the base: it uses only egui. `nodes/` and `rigging/` use it,
-never the other way round. Until the editors move onto it (handoff steps
-2-4) nothing in the app calls it; its `mod` line in `main.rs` carries an
-`expect(dead_code)` that fails the build once it is no longer needed.
+never the other way round. The read-only Node Material graph
+(`nodes/node_graph_canvas.rs`, handoff step 2) and the editable Node View
+board (`nodes/node_board_canvas.rs`, step 3) and the rig Schematic
+(`rigging/schematic_canvas.rs`, step 4) draw through it. Its `mod` line in
+`main.rs` carries an `expect(dead_code)` for the few general parts no
+editor uses yet, which fails the build once it is no longer needed.
 
 ## Start here
 
@@ -25,6 +28,10 @@ never the other way round. Until the editors move onto it (handoff steps
 - `nav.rs`: the `CanvasNav` trait a level passes in, and `SimpleNav`.
 - `canvas.rs`: `show`, the one call a level makes each frame. It turns
   egui input into a `PointerFrame`, steps the gesture and draws.
+  `show_fitting` frames page bounds first (a level's fit on first show).
+  `show_with_box_extras` also calls the level back right after each box
+  is drawn, for what the level draws on a box (the board's value cells
+  and padlocks), so boxes above cover it.
 - `gesture.rs`: the pointer and key handling as a pure state machine
   (`CanvasState`, one per canvas). What a drag does is decided when it
   starts: the level's navigation, then middle or secondary pan, then (in
@@ -48,9 +55,19 @@ never the other way round. Until the editors move onto it (handoff steps
   `CanvasState::cancel`.
 - Escape cancels (instead of dropping) only with `escape_cancels`, which
   no editor turns on yet (a behaviour change waiting for the maintainer).
+- The board's options (all off by default): `edit_any_button` (every
+  button moves and wires), `PortDrag::Pan`, `Port::drops_ignored`
+  (letting go there is letting go on empty space), `PortPick::OutputsFirst`,
+  `DragHit::Started` (hit-test and grab where egui starts the drag, past
+  its click distance), `KeyFocus::HoveredOrFocusedOffAreas`, and paint
+  options for stubs, output dots, label padding and the wire being drawn.
+  The canvas reads Delete and Backspace without consuming them; the board
+  consumes them itself after its value fields, so a field being typed in
+  keeps its keys.
 
 ## Testing
 
 `view_tests.rs`, `geometry_tests.rs`, `nav_tests.rs`, `gesture_tests.rs`
-(gestures frame by frame without egui) and `canvas_tests.rs` (real egui
-input, and drawing odd models).
+(gestures frame by frame without egui), `gesture_options_tests.rs` (the
+board's options, each on and off), `style_tests.rs` and `canvas_tests.rs`
+(real egui input, and drawing odd models).

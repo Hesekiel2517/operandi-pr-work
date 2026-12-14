@@ -25,6 +25,19 @@ Auto Rig (a port of the ACS3 biped rig, MIT, credit Lukasz Pazera).
 - `character_rig.rs` (+ `_commands.rs`) and `acs3_*.rs`: Auto Rig (guides,
   bind skeleton, FK, spline spine, IK limbs, IK/FK, panels, stretch,
   twist, space switching: `acs3_spaces.rs` + `acs3_space_commands.rs`).
+- `acs3_modules.rs`: Auto Rig's module system. A rig is a list of module
+  instances (ACS3 kinds such as `std.fkChain`, `std.arm.v2`), each plugged
+  into another module's socket; the bind skeleton and FK controllers are
+  built by walking that list. The Biped's list and controller looks are in
+  `acs3_biped.rs`. Gotcha: build order is the list order (submodules
+  inside their owner, then the owner's late joints), and item ids follow
+  it; `tests/acs3_biped_snapshot.rs` fails if a change moves any item.
+
+- `acs3_templates.rs`: preset registration. Game and Unreal can omit the
+  face while still building head targeting. `acs3_muscle_joint.rs` builds
+  skin-driven spans and keeps their tip joints out of weight assignment.
+  `acs3_eyelids.rs` adds guides, joints and blink channels through the
+  saved module list.
 
 ## Testing
 

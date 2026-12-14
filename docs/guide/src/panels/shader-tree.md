@@ -20,7 +20,7 @@ Tree** tab of the panel at the top right.
 | Eye column | Turns a layer on or off. |
 | **B** | Blend mode. |
 | **%** | How strongly the layer applies (its opacity). |
-| **Effect** | What the layer sets: **Final Color**, **Alpha**, **Full Shading** and so on. |
+| **Effect** | What the layer sets: **Final Color**, **Alpha**, **Full Shading** and so on. Material and Material Group rows always show **(all)** and can't be changed. |
 
 A new scene has a **Render** item with an **Alpha Output**, a **Final
 Color Output**, a **Base Shader** and a **Base Material**, plus the
@@ -31,7 +31,8 @@ Color Output**, a **Base Shader** and a **Base Material**, plus the
 
 - **Select a layer**: click it; its settings show in the
   [Properties panel](properties.md).
-- **Rename a layer or group**: right-click it and choose **Rename…**. Only
+- **Rename a layer or group**: right-click it and choose **Rename…**, or
+  select it and press **Enter**. Only
   its label in the tree changes. A material group keeps the same material:
   its polygons keep their material name.
 - **Rename a material**: right-click its material group and choose
@@ -47,14 +48,38 @@ Color Output**, a **Base Shader** and a **Base Material**, plus the
   itself, as clicking it in the Items list does, and its settings show in
   **Properties**. Shift-click selects a range and Ctrl-click (Cmd-click)
   adds or removes one.
+- **Find the selected layer**: with the pointer over the Shader Tree, press
+  **Shift+A** (**Frame Selection**). The folders and groups above it open
+  and the list scrolls to it; the 3D view stays where it is.
 - **Reorder**: drag a layer up or down.
 - **Right-click** a layer for its menu (instance, duplicate, delete and
   more).
+- **Set how a see-through material bends light**: select the material
+  and change **Refractive Index** (water 1.33, glass 1.5). It's on the
+  **Transparency** tab of **Properties** and on **Material Ref**, beside
+  **Use Refractive Index**; both are the same setting. The arrow next to
+  it picks a common value.
 - **Place a texture**: on its **Texture Locator** tab (in the strip down
   the right edge of **Properties**, under the layer's own tab), set **Position**,
   **Rotation** and **Size**. The chain button on each group's first row
   links X, Y and Z, as on an item's transform: off, same value, scale
   together or add together.
+
+## Add Image Maps from files
+
+1. Drag one or more image files from your file browser over the **Shader Tree**.
+2. Follow the insertion line to place them between layers. Hover over the
+   middle of a **Material Group** to put them inside it, or over a **Material**
+   to put them directly above that material.
+3. Drop the files. Each supported image becomes an **Image Map** with
+   **Effect** set to **Diffuse Color**. The status line lists skipped files.
+
+One **Undo** removes all the Image Maps added by the drop.
+
+To pick a file for an existing **Image Map**, use **Browse…** under
+**Image** in **Properties**, or right-click the layer and choose
+**Replace Image…**. The picker accepts PNG, JPEG, TIFF, OpenEXR, HDR, TGA
+and BMP.
 
 ## In the 3D view
 

@@ -75,9 +75,9 @@ impl Default for CubeRounding {
     }
 }
 impl CubeRounding {
-    /// Most Radius Segments accepted: keeps a rounded box's polygons in
-    /// the same range as the Cube's segment budget.
-    pub const MAX_SEGMENTS: u32 = 64;
+    /// Most Radius Segments accepted. The real guard is the Cube's polygon
+    /// budget (the mesh size limit); this only keeps the count sane.
+    pub const MAX_SEGMENTS: u32 = 4096;
     /// Refuses values no box can be built with.
     pub fn validate(&self) -> Result<()> {
         if !self.radius.is_finite() || self.radius < 0. {

@@ -265,6 +265,15 @@ impl Gpu {
         })
     }
 
+    /// The device, for other kernels (the smoke's, `smoke_gpu.rs`).
+    pub(crate) fn device(&self) -> &wgpu::Device {
+        &self.device
+    }
+
+    pub(crate) fn queue(&self) -> &wgpu::Queue {
+        &self.queue
+    }
+
     /// Which card and driver compute.
     pub fn path(&self) -> ComputePath {
         self.path.clone()
@@ -406,7 +415,7 @@ impl Gpu {
     }
 
     /// The first `size` bytes of `buffer`, as words.
-    fn read_back(&self, buffer: &wgpu::Buffer, size: u64) -> Option<Vec<u32>> {
+    pub(crate) fn read_back(&self, buffer: &wgpu::Buffer, size: u64) -> Option<Vec<u32>> {
         let slice = buffer.slice(..size);
         let (tx, rx) = std::sync::mpsc::channel();
         slice.map_async(wgpu::MapMode::Read, move |r| {
@@ -426,7 +435,7 @@ impl Gpu {
     }
 }
 
-fn bind(binding: u32, buffer: &wgpu::Buffer) -> wgpu::BindGroupEntry<'_> {
+pub(crate) fn bind(binding: u32, buffer: &wgpu::Buffer) -> wgpu::BindGroupEntry<'_> {
     wgpu::BindGroupEntry {
         binding,
         resource: buffer.as_entire_binding(),

@@ -26,9 +26,6 @@ pub const HEADER_CLEARANCE: f32 = HEADER_TOP + HEADER_HEIGHT;
 const GAP: f32 = 2.;
 /// The content arrow's width at the header's right end (LAY-73).
 pub const ARROW: f32 = 12.;
-/// A Light sub-menu longer than this gets a filter field (UIC-42), as
-/// form choice lists do.
-const LIGHT_FILTER_FROM: usize = 12;
 /// Extra space between the Transparency buttons and the navigation ones.
 const GROUP_GAP: f32 = 6.;
 /// The small separator after the Transparency button (HT-2): a gap, a
@@ -391,21 +388,9 @@ impl Operandi {
                                     self.choose_view_type(Some(view));
                                 }
                             }
-                            // CL-1: look through the scene's render camera.
-                            let has_camera =
-                                camera_light_ui::view_camera(&self.editor.scene).is_some();
-                            if ui
-                                .gated(
-                                    crate::unavailable::unless(
-                                        has_camera,
-                                        "The scene has no camera",
-                                    ),
-                                    egui::Button::selectable(self.camera.through, "Camera"),
-                                )
-                                .clicked()
-                            {
-                                self.choose_view_type(None);
-                            }
+                            // CL-1 / #1011: look through a camera, picked
+                            // in a sub-menu as lights are.
+                            self.camera_view_menu(ui);
                             self.light_view_menu(ui);
                         });
                     hits.push(combo.response.rect);
@@ -413,7 +398,6 @@ impl Operandi {
                 if fits(ui, 90.) {
                     hits.push(self.display_menu(ui));
                 }
-                self.advanced_detail_buttons(ui, &mut hits);
                 // N17/HT-1..3: the Transparency button, a small separator
                 // and the three view toggles, right after the Display menu
                 // and a little apart from it; they drop out together, before
@@ -466,35 +450,6 @@ impl Operandi {
         self.corner.header_hits.insert(view, hits);
     }
 
-    fn advanced_detail_buttons(&mut self, ui: &mut Ui, hits: &mut Vec<Rect>) {
-        use crate::view::advanced_view::{self, Detail};
-        // UIC-23: use the header toggles' accent foreground for the active label.
-        // The command and help match the panel choice (UIC-04/06/165/223).
-        const DETAIL_BUTTON_WIDTH: f32 = 48.;
-        const DETAIL_COMMAND: &str = "operandi.view3d.advancedDetail";
-        if !advanced_view::visible(&self.display.settings)
-            || ui.available_width() < (DETAIL_BUTTON_WIDTH + ui.spacing().item_spacing.x) * 3.
-        {
-            return;
-        }
-        for (_, label) in Detail::CHOICES {
-            let line = format!("{DETAIL_COMMAND} {label}");
-            let state = self.line_state(&line).unwrap_or_default();
-            let (rect, response) =
-                ui.allocate_exact_size(vec2(DETAIL_BUTTON_WIDTH, BUTTON), Sense::click());
-            paint_button(ui, rect, Glyph::Label(label), &response, state.on, true);
-            response.widget_info(|| {
-                egui::WidgetInfo::selected(egui::WidgetType::Button, true, state.on, *label)
-            });
-            hits.push(rect);
-            self.help_region(rect, DETAIL_COMMAND);
-            let tip = format!("{label} materials{}", hint(&self.bindings, &[&line]));
-            if response.on_hover_text(tip).clicked() {
-                self.execute(&line);
-            }
-        }
-    }
-
     /// The view menu's Light sub-menu (UIC-10): (Current Selection), then
     /// every light by name. Picking one looks through it; navigating then
     /// moves it, as Camera view moves its camera. Entries act at once, so
@@ -527,38 +482,11 @@ impl Operandi {
                     ui.close();
                 }
                 let filter_id = ui.id().with("light-view-filter");
-                let mut filter: String = ui.data(|d| d.get_temp(filter_id)).unwrap_or_default();
-                if lights.len() > LIGHT_FILTER_FROM {
-                    let edit = ui.add(
-                        egui::TextEdit::singleline(&mut filter)
-                            .hint_text("Filter")
-                            .desired_width(f32::INFINITY),
-                    );
-                    crate::numeric_tab::register(ui, &edit, Some(&filter));
-                    if !edit.has_focus() && filter.is_empty() {
-                        edit.request_focus();
-                    }
-                    ui.data_mut(|d| d.insert_temp(filter_id, filter.clone()));
+                let on = |id| shown.is_some_and(|v| !v.follow_selection && v.item == id);
+                if let Some(id) = self.item_view_list(ui, filter_id, "Light view", &lights, on) {
+                    self.enter_light_view(Some(id));
+                    ui.close();
                 }
-                let needle = filter.to_lowercase();
-                egui::ScrollArea::vertical()
-                    .max_height(320.)
-                    .show(ui, |ui| {
-                        for (id, name) in &lights {
-                            if !needle.is_empty() && !name.to_lowercase().contains(&needle) {
-                                continue;
-                            }
-                            let on = shown.is_some_and(|v| !v.follow_selection && v.item == *id);
-                            let entry = ui.selectable_label(on, name);
-                            self.toolbox_rects
-                                .insert(format!("Light view: {name}"), entry.rect);
-                            if entry.clicked() {
-                                self.enter_light_view(Some(*id));
-                                ui.data_mut(|d| d.remove::<String>(filter_id));
-                                ui.close();
-                            }
-                        }
-                    });
             });
             self.toolbox_rects
                 .insert("View menu: Light".into(), menu.response.rect);
@@ -575,6 +503,10 @@ impl Operandi {
         let response = ui.interact(rect, id, sense);
         if let Some(kind) = button.navigation() {
             self.corner_drag(ui, view, button, kind, rect, &response);
+            // NC-31: hovering a navigation icon shows its pointer.
+            if response.hovered() && self.corner.drag.is_none() {
+                crate::input_devices::nav_pointer::show(ui.ctx(), kind, CursorIcon::Default);
+            }
         }
         let lit = match button {
             // Orange whenever one view fills the frame: maximised in its

@@ -869,11 +869,15 @@ impl ShaderTree {
         selected: Option<NodeId>,
         name: String,
     ) -> crate::Result<NodeId> {
+        let drop = self.add_target(layer, selected);
+        self.add_named_at(layer, drop, name)
+    }
+
+    fn add_named_at(&mut self, layer: NewLayer, drop: Drop, name: String) -> crate::Result<NodeId> {
         check_node_count(self.nodes.len() + 1)?;
         if self.next_id >= u64::MAX - 1 {
             return Err("Shader tree is full".into());
         }
-        let drop = self.add_target(layer, selected);
         let id = self.next_id;
         let node = Node {
             id,

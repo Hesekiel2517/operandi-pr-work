@@ -1,17 +1,26 @@
 //! Advanced settings through the command, layout, and offscreen drawing paths.
 use crate::view::advanced_view::{
-    Anisotropic, CurvatureDisplay, CurvatureMode, Detail, DisplayOverride, Dither, Lighting,
-    Options, ScreenReflections, ShadowCascades, ShadowResolution,
+    Anisotropic, ColorSpace, CurvatureDisplay, CurvatureMode, Detail, DisplayOverride, Dither,
+    Lighting, MsaaSamples, Options, ScreenReflections, ShadowCascades, ShadowResolution, SurfaceAa,
+    WireframeAa,
 };
 use crate::view_display::Style;
 use crate::*;
 
+mod colour_space;
 mod lighting;
+mod progressive_dof;
+mod raster_aa;
 mod transparency;
+mod wireframe_aa;
 
 const OPTIONS: &[(&str, &str)] = &[
     ("advancedNormalMaps", "false"),
+    ("advancedSurfaceAa", "MSAA"),
+    ("advancedMultisampleCount", "4x"),
+    ("advancedWireframeAa", "Off"),
     ("advancedProgressiveAa", "16"),
+    ("advancedProgressiveDof", "true"),
     ("advancedBumpMaps", "false"),
     ("advancedTextures", "false"),
     ("advancedEnvironmentReflections", "true"),
@@ -26,6 +35,7 @@ const OPTIONS: &[(&str, &str)] = &[
     ("advancedAreaLightSamples", "8"),
     ("advancedShadowFilter", "false"),
     ("advancedDither", "Off"),
+    ("advancedColorSpace", "Linear"),
     ("advancedAnisotropic", "{GPU Max}"),
     ("advancedDisplay", "{Without Wireframe and Widgets}"),
 ];
@@ -48,6 +58,10 @@ fn advanced_options_roundtrip_the_layout_and_keep_older_views() {
     assert_eq!(app.editor.history.undo.len(), history);
     let expected = Options {
         progressive_aa: 16,
+        progressive_dof: true,
+        surface_aa: SurfaceAa::Msaa,
+        msaa_samples: MsaaSamples::Four,
+        wireframe_aa: WireframeAa::Off,
         normal_maps: false,
         bump_maps: false,
         textures: false,
@@ -61,6 +75,7 @@ fn advanced_options_roundtrip_the_layout_and_keep_older_views() {
         rough_reflections: true,
         screen_reflections: ScreenReflections::Blurry,
         dither: Dither::Off,
+        color_space: ColorSpace::Linear,
         anisotropic: Anisotropic::GpuMax,
         display_override: DisplayOverride::NoWidgets,
         curvature_display: CurvatureDisplay::Material,
@@ -140,6 +155,9 @@ fn advanced_presets_update_only_the_advanced_settings_of_the_view() {
         Options {
             lighting: Some(Lighting::DefaultEnvironment),
             shadow_cascades: ShadowCascades::X2,
+            surface_aa: SurfaceAa::Off,
+            wireframe_aa: WireframeAa::Full,
+            color_space: ColorSpace::Ocio,
             ..Options::default()
         }
     );
@@ -230,7 +248,7 @@ fn advanced_shader_options_reach_independent_uniform_fields() {
         ..Default::default()
     });
     let defaults = look.advanced_uniform();
-    assert_eq!(defaults, [2., 1., 1., 1., 1., 1., 16., 0.]);
+    assert_eq!(defaults, [2., 1., 1., 1., 1., 1., 16., 0., 0., 0., 0., 0.]);
     for (index, edit) in [
         (
             0,
@@ -1288,4 +1306,115 @@ fn advanced_progressive_aa_refines_and_invalidates_the_gpu_picture() {
     app.watch_gpu_memory();
     assert_eq!(app.viewport_gpu.as_ref().unwrap().progressive_aa_bytes(), 0);
     assert!(app.gpu_memory.stand_ins.is_empty());
+}
+
+/// A floor seen obliquely crosses both triangles of the hovered quad. Check
+/// each interior pixel so a missing tint or an opaque triangle cannot average out.
+#[test]
+fn advanced_polygon_hover_preserves_the_floor_material() {
+    let Some(state) = crate::performance_tests::headless_gpu() else {
+        eprintln!("polygon hover skipped because no graphics adapter is available");
+        return;
+    };
+    let ctx = Context::default();
+    crate::theme::install(&ctx);
+    let mut app = Operandi::empty();
+    app.viewport_gpu = Some(crate::gpu::ViewportGpu::new(state));
+    app.run(Command::NewMesh);
+    let mut floor = operandi_core::Mesh::default();
+    // A second, raised quad in the same mesh hides a small part of the floor.
+    for (size, y) in [(20., 0.), (0.2, 0.1)] {
+        let first = floor.vertices.len() as u32;
+        for (x, z) in [(-size, -size), (-size, size), (size, size), (size, -size)] {
+            floor.vertices.push(DVec3::new(x, y, z));
+        }
+        floor.faces.push(Face {
+            vertices: (first..first + 4).collect(),
+            material: "Default".into(),
+            uv: Some(vec![
+                glam::DVec2::ZERO,
+                glam::DVec2::Y * 8.,
+                glam::DVec2::splat(8.),
+                glam::DVec2::X * 8.,
+            ]),
+            smooth: false,
+            part: None,
+            material_label: None,
+        });
+    }
+    app.editor.scene.active_mut().unwrap().mesh = floor.into();
+    add_test_maps(&mut app);
+    app.run(Command::Mode(Mode::Polygon));
+    app.display.settings.drawing.advanced.detail = Detail::Full;
+    app.display.settings.drawing.grid = false;
+    app.display.settings.drawing.grid_axes = false;
+    app.camera.view = View::Perspective;
+    app.camera.target = DVec3::ZERO;
+    app.camera.distance = 6.;
+    app.camera.pitch = 0.9;
+    app.camera.yaw = 0.3;
+
+    for style in [Style::Advanced, Style::Shaded] {
+        app.display.settings.active.style = style;
+        let _ = crate::tests::draw(
+            &mut app,
+            &ctx,
+            vec2(1260., 820.),
+            vec![egui::Event::PointerGone],
+        );
+        check_floor_hover(&mut app, &ctx);
+    }
+}
+
+fn check_floor_hover(app: &mut Operandi, ctx: &Context) {
+    let plain = picture(app, ctx);
+    let rect = app.viewport_rect;
+    let at = app.camera.project(-DVec3::X, rect).unwrap().0;
+    assert!(matches!(
+        app.rollover_at(at, rect),
+        Some((_, Component::Polygon(0)))
+    ));
+    assert!(matches!(
+        app.rollover_at(rect.center(), rect),
+        Some((_, Component::Polygon(1)))
+    ));
+    let _ = crate::tests::draw(
+        app,
+        ctx,
+        vec2(1260., 820.),
+        vec![egui::Event::PointerMoved(at)],
+    );
+    let hovered = picture(app, ctx);
+    assert_eq!(plain.dimensions(), hovered.dimensions());
+    let (w, h) = plain.dimensions();
+    // The near polygon covers the centre. Sample the floor on either side,
+    // keeping its edges out of the comparison under multisampling.
+    assert_eq!(
+        plain[(w / 2, h / 2)],
+        hovered[(w / 2, h / 2)],
+        "hover behind a nearer face"
+    );
+    let tint = crate::theme::viewport::rollover_face().to_srgba_unmultiplied();
+    let (mut darkest, mut brightest) = (u8::MAX, u8::MIN);
+    for y in h / 4..3 * h / 4 {
+        for x in (w / 4..3 * w / 8).chain(5 * w / 8..3 * w / 4) {
+            let base = plain[(x, y)].0;
+            let actual = hovered[(x, y)].0;
+            darkest = darkest.min(base[0]);
+            brightest = brightest.max(base[0]);
+            for c in 0..3 {
+                // The material retains three quarters of its contribution at
+                // every sample. Allow the target to round to an 8-bit value.
+                let expected = (3 * u16::from(base[c]) + u16::from(tint[c])) / 4;
+                assert!(
+                    expected.abs_diff(u16::from(actual[c])) <= 2,
+                    "uneven or opaque hover at {x},{y}: {base:?} -> {actual:?}, tint {tint:?}"
+                );
+            }
+        }
+    }
+    assert!(
+        brightest.saturating_sub(darkest) > 32,
+        "fixture must show the image pattern: {darkest}..{brightest}"
+    );
 }

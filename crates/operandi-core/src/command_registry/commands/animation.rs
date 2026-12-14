@@ -283,7 +283,7 @@ pub(super) const COMMANDS: &[Entry] = &[
         .example("operandi.rig.relationshipKeyRemove piece:7 driver:10"),
     script("operandi.rig.userChannelAdd", Items, "Add User Channel (RG-53).")
         .on_editor(
-            "Add a user channel to item (default the active item), one undo step. type float, distance, angle, percentage, time, integer, boolean, choice, string or divider; mode scalar, xy, xyz, rgb, rgba, uv or uvw (name.X... channels); default, min, max; choices for a choice.",
+            "Add a user channel to item (default the active item), one undo step. type float, distance, angle, percentage, time, integer, boolean, choice, string or divider; mode scalar, xy, xyz, rgb, rgba, uv or uvw (name.X... channels); default (the starting value; there is no value: argument), min, max; choices for a choice.",
             &[
             jopt("item", "integer", "Item id (default the active item)."),
             jreq("name", "string", "Channel name (no spaces)."),
@@ -299,7 +299,7 @@ pub(super) const COMMANDS: &[Entry] = &[
         )
         .undo()
         .operandi()
-        .example("operandi.rig.userChannelAdd item:3 name:crank type:angle"),
+        .example("operandi.rig.userChannelAdd item:3 name:lod type:integer default:2 min:0 max:4"),
     script("operandi.rig.userChannelEdit", Items, "Edit User Channel (RG-53): rename, display name, range or default.")
         .on_editor(
             "Edit a user channel, one undo step; renaming keeps its keys and links.",
@@ -311,6 +311,9 @@ pub(super) const COMMANDS: &[Entry] = &[
             jopt("min", "number", "Minimum."),
             jopt("max", "number", "Maximum."),
             jopt("default", "number", "Default value."),
+            jopt("type", "string", "New value type for a number channel (CHL-76); it keeps its name and place."),
+            jopt("removeMin", "boolean", "Remove the minimum (CHL-75)."),
+            jopt("removeMax", "boolean", "Remove the maximum (CHL-75)."),
         ],
             crate::rig_commands::run,
         )
@@ -335,7 +338,8 @@ pub(super) const COMMANDS: &[Entry] = &[
             &[
             jopt("item", "integer", "Item id (default the active item)."),
             jreq("name", "string", "Channel name."),
-            jreq("value", "number", "The value: percents 0–1, angles radians, true/false for a boolean."),
+            jopt("value", "number", "The value: percents 0–1, angles radians, true/false for a boolean."),
+            jopt("text", "string", "A String channel's text (instead of value)."),
         ],
             crate::rig_user_set::run,
         )
@@ -354,6 +358,79 @@ pub(super) const COMMANDS: &[Entry] = &[
         .undo()
         .operandi()
         .example("operandi.channelSet.create name:Ship channels:3:uPct,5:rot.Z"),
+    script("operandi.channel.lock", Items, "Lock / Unlock (CHL-84): makes channels read-only, or editable again.")
+        .on_editor(
+            "Lock or unlock channels, one undo step. A locked channel refuses value edits (item.channel, transform.channel, userChannelSet); reading and keying stay allowed.",
+            &[
+            jopt("channels", "string", "item:name,... (default the channel selection, UIC-119)."),
+            jopt("lock", "boolean", "true locks, false unlocks; left out it toggles (locks unless every channel is locked)."),
+        ],
+            crate::channel_lock::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.channel.lock channels:5:rot.Y lock:true"),
+    script("operandi.channel.haulAssign", Items, "Assign Hauling (CHL-183): gives channels a mouse button and direction for Channel Haul.")
+        .on_editor(
+            "Assign a mouse button and direction to channels for Channel Haul, one undo step (Assign Hauling); none when nothing changes. A channel with no assignment hauls with the left button sideways.",
+            &[
+            jopt("channels", "string", "item:name,... (default the channel selection, UIC-119)."),
+            jreq("button", "string", "left, middle or right."),
+            jreq("axis", "string", "sideways or up."),
+        ],
+            crate::haul_assign::run_assign,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.channel.haulAssign channels:5:rot.Y button:middle axis:up"),
+    script("operandi.channel.haulClear", Items, "Clear Hauling (CHL-184): takes away channels' hauling assignments.")
+        .on_editor(
+            "Clear the Channel Haul assignments of the named channels (channels:), or of every channel of the named items (items:), one undo step (Clear Hauling); none when nothing changes.",
+            &[
+            jopt("channels", "string", "item:name,..."),
+            jopt("items", "string", "Item ids, comma separated; clears every assignment on those items."),
+        ],
+            crate::haul_assign::run_clear,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.channel.haulClear items:5,7"),
+    script("operandi.channel.setValues", Items, "Channel Haul's commit (FreeHaul): sets many number channels, each to its own value, as one undo step.")
+        .on_editor(
+            "Set number channels to the given values, one per channel in order, as one undo step (Channel Haul); none when every value is already there. A locked, driven or locked-item channel refuses the whole command. time: is where Auto Key puts keys.",
+            &[
+            jopt("channels", "string", "item:name,... (default the channel selection, UIC-119)."),
+            jreq("values", "string", "Numbers, comma separated, one per channel."),
+            jopt("time", "number", "Seconds: the key time keys land at (default the current key time)."),
+        ],
+            crate::anim::channel_set_values::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.channel.setValues channels:5:pos.X,5:rot.Y values:0.5,30"),
+    script("operandi.channel.selectItems", Items, "Select Input Items / Select Output Items (CHL-91): selects the items that drive, or are driven by, the channels.")
+        .on_editor(
+            "Select the items that drive (direction:input) or are driven by (direction:output) the channels, from the rig's pieces and channel links.",
+            &[
+            jreq("direction", "string", "input or output."),
+            jopt("channels", "string", "item:name,... (default the channel selection, UIC-119)."),
+        ],
+            crate::channel_menu_edits::run,
+        )
+        .ui()
+        .operandi()
+        .example("operandi.channel.selectItems direction:input"),
+    script("operandi.key.removeValue", Items, "Remove Value (CHL-88): deletes the channels' keys and leaves them static at the first key's value.")
+        .on_editor(
+            "Delete every key of the channels and leave each static at its first key's value, one undo step.",
+            &[
+            jopt("channels", "string", "item:name,... (default the channel selection, UIC-119)."),
+        ],
+            crate::channel_menu_edits::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.key.removeValue channels:5:pos.X"),
     script("operandi.channelSet.add", Items, "Add Selected Channels (CP-20) to the current channel set.")
         .on_editor(
             "Add channels to a channel set, one undo step; ones already in it stay where they are.",

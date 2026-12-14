@@ -16,8 +16,10 @@
 //! and snapping, and after the tool's handles get first pick (DL-01). Where
 //! the app checks for it is in `operandi-app/src/viewport/haul_view.rs`.
 use crate::Tool;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::sync::OnceLock;
+
+pub mod overrides;
 
 /// Provisional feel numbers, all in one place. Jason hasn't tried them at
 /// the mouse yet (QUESTIONS.md section C).
@@ -47,7 +49,8 @@ pub mod feel {
 const FACTORY_TOML: &str = include_str!("../../presets/factory-hauls.toml");
 
 /// A mouse button the layer can claim.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Button {
     Left,
     Middle,
@@ -55,12 +58,30 @@ pub enum Button {
 }
 
 /// Which screen direction drives a value.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Axis {
     /// Left/right; right is more.
     Sideways,
     /// Up/down; up is more.
     Up,
+}
+
+/// One mouse button and direction: what a channel's Haul column cell holds
+/// (Channel Haul, CHL-181..184; `Animation::hauls`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Slot {
+    pub button: Button,
+    pub axis: Axis,
+}
+impl Slot {
+    /// CHL-181: what a selected channel with no assignment of its own
+    /// hauls with, the left button sideways.
+    pub const IMPLICIT: Slot = Slot {
+        button: Button::Left,
+        axis: Axis::Sideways,
+    };
 }
 
 /// One button's two values (field keys), either may be missing.

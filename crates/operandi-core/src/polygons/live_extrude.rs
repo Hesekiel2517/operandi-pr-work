@@ -792,7 +792,7 @@ mod tests {
         let scene = serde_json::from_slice(
             &std::fs::read(
                 std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                    .join("../../docs/i2/expectations/graphs/G0.json"),
+                    .join("../../fixtures/i2/expectations/graphs/G0.json"),
             )
             .unwrap(),
         )
@@ -814,7 +814,7 @@ mod tests {
         let scene = serde_json::from_slice(
             &std::fs::read(
                 std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                    .join(format!("../../docs/i2/expectations/graphs/{name}.json")),
+                    .join(format!("../../fixtures/i2/expectations/graphs/{name}.json")),
             )
             .unwrap(),
         )

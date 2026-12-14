@@ -223,13 +223,7 @@ fn inside_polygon(p: DVec2, ring: &[DVec2]) -> bool {
     inside
 }
 
-fn signed_area(ring: &[DVec2]) -> f64 {
-    let n = ring.len();
-    (0..n)
-        .map(|i| cross(ring[i], ring[(i + 1) % n]))
-        .sum::<f64>()
-        / 2.
-}
+use crate::geometry::polygon_maths::signed_area;
 
 /// PS-10/PS-Q1 (provisional): a path point inside polygon `face` lands on
 /// the polygon's plane, moved along the axis `d`.

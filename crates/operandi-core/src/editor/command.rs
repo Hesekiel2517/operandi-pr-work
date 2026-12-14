@@ -5,7 +5,6 @@ use super::*;
 pub enum Command {
     KitEdit(std::sync::Arc<super::kit_edit::EditPlan>),
     /// 3D painting: New Image, Add … Texture and the image commands.
-    #[cfg(feature = "painting")]
     Paint(crate::paint::PaintEdit),
     FlipPolygons,
     /// SDV-01/02: Tab / Shift+Tab on the selected polygons (all when none).
@@ -82,6 +81,9 @@ pub enum Command {
     ResetSpike,
     /// RED-001 `tool.set poly.reduct on`: arm with Number 0.
     ArmReduction,
+    /// Turns Channel Haul on (channel_haul_session.rs); its own button
+    /// turns it off again.
+    ArmChannelHaul,
     /// RED-002 stationary viewport click: capture the source and its count.
     InitializeReduction,
     /// RED-002 Number (and unavailable weight/Legacy refusals).
@@ -230,6 +232,13 @@ pub enum Command {
     /// 2 Z of its frame), as a placement press in a Perspective view sets
     /// it: the axis that points most along the view (ACR-Q46).
     SetActionMainAxis(u8),
+    /// AAX-09: an Action Axis X / Y / Z button (0, 1, 2): Automatic's own
+    /// axes again, with that main axis.
+    SetActionAxis(u8),
+    /// AAX-06: the Action Axis Handle dropdown.
+    ActionAxisHandle(crate::auto_axis::AxisHandle),
+    /// AAX-10/11: the frame the axis handle turned Automatic's axes to.
+    TurnActionAxis(crate::PickedFrame),
     /// A click in a 3D view that places the live tool's centre (CS-20,
     /// BN-24/30a/30b): `point` is where the click landed (snapped point,
     /// mesh surface or work plane) and `plane` the view's work plane
@@ -381,6 +390,15 @@ pub enum Command {
     /// `item.create <kit>.<name>`: one new item of a turned-on kit's kind
     /// (kits::kit_items), placed like Add Item's, alone selected.
     AddKitItem(String),
+    /// `item.create` from a script: one new item of `kind` (an Add Item
+    /// key or a turned-on kit's item kind) as the last child of `parent`,
+    /// or at the end of the root list without one, alone selected. Unlike
+    /// Add Item it doesn't go by the selection (GitHub: scripts building a
+    /// scene don't want new items to land beside whatever is selected).
+    AddItemUnder {
+        kind: String,
+        parent: Option<u64>,
+    },
     /// `operandi.shader.create <kit>.<name>`: a turned-on kit's material in the
     /// Shader Tree, placed as Add Layer places a Material relative to
     /// `selected` (kits::kit_materials).
@@ -394,6 +412,12 @@ pub enum Command {
     RenameMaterial {
         old: String,
         new: String,
+    },
+    /// Add, delete, move, reset, rename or set one entry of an item's
+    /// transform stack (#1074; scene_items::transform_stack_commands).
+    TransformStackEdit {
+        item: u64,
+        edit: crate::scene_items::transform_stack_commands::StackEdit,
     },
     /// Set value `key` of kit item `item` (checked against its kind).
     SetKitItemValue {
@@ -563,6 +587,12 @@ pub enum Command {
     /// them to the root in place (item_delete.rs). One undo step. Plain
     /// `DeleteItem` on an item with children moves them to the root.
     DeleteItems(crate::item_delete::ChildrenOnDelete),
+    /// `item.delete item:<id>`: delete the given items whatever is
+    /// selected; the rest of the selection stays. One undo step.
+    DeleteGivenItems {
+        items: Vec<u64>,
+        children: crate::item_delete::ChildrenOnDelete,
+    },
     /// POP-PHY-10 Duplicate: a coincident copy of the selected item, named
     /// "Name (2)" (the next free number), alone selected.
     DuplicateItem,

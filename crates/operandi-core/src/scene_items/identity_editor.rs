@@ -119,6 +119,7 @@ impl Editor {
         // was here, which is the one its undo step starts from and the one
         // the identities last saw (stamped_items.rs, huge-scene D3).
         if self.session.dispatch_depth == 0 {
+            self.cancel_channel_haul_drag();
             self.scene.items.rebase();
         }
         let kit_events = self.kit_event_before(&cmd);

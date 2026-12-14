@@ -77,6 +77,9 @@ Version 1, 2026-11-07. Behaviour only. Open questions and exceptions are tracked
   newest first, by file name (with the folder when two share a name),
   and ends with Clear Menu; a file that has gone is dropped when picked.
   [OP] [Owner-approved, 2026-11-28]
+  Mac menu bar (the maintainer, 2026-12-12, #1128): shortcuts sit in the system's
+  own shortcut column in the system's own colour, the same for every
+  menu, wherever the system can draw them.
 - **UIC-11** Under the menu bar sits the layout bar: one tab per layout
   (workspace). Clicking a tab switches to that layout. [ref]
 - **UIC-12** A "+" after the last tab creates a new layout, added at the
@@ -181,6 +184,8 @@ Version 1, 2026-11-07. Behaviour only. Open questions and exceptions are tracked
   label turns into an edit field. Enter commits. [ref] Esc cancels and a
   click elsewhere commits [OP]. Two clicks inside the system double-click
   time are a double-click (UIC-38), never a rename. [OP]
+  Also (the maintainer, 2026-12-12, #1167): with the list focused, Enter opens
+  the selected row's rename (the primary row when several are selected).
   Exception (the maintainer, 2026-12-09): Mesh Stack and selection operation rows also open rename on double-click.
 - **UIC-40** List search: a small "F" toggle at the list's top right shows
   a filter field. Typing filters the list live. Toggling F off restores the
@@ -269,9 +274,10 @@ Version 1, 2026-11-07. Behaviour only. Open questions and exceptions are tracked
   the 3D viewport places the Action Center (UIC-320).
 - **UIC-61** Any panel can be opened as a popover and works normally inside
   it. [ref] Popover vs floating window: section 13.
-- **UIC-62** A popover closes when the pointer leaves it; no click needed.
-  [ref] Tolerance: leaving by more than 8 px [OP]. A pop-up opened from a
-  field (colour picker, value presets) follows the same rule.
+- **UIC-62** An unpinned panel popover stays open until a click outside
+  (the maintainer, 2026-12-10). **Force Roll-Off** in Preferences > Defaults > UI
+  also closes it when the pointer leaves by more than 8 px. Field menus and
+  colour pickers have their own dismissal rules.
 - **UIC-63** Alt+Space (Option+Space on macOS) opens the **Windows pie**
   (fold-away Left/Right/Lower viewport zones and layout switching, PR #129).
   The quick-access popover (sections for transform, selection, action
@@ -352,6 +358,22 @@ Version 1, 2026-11-07. Behaviour only. Open questions and exceptions are tracked
   the tool's values with left/right (and maybe up/down) motion. An optional
   handle mode draws labelled guide lines for those values; they stay while
   the haul can be resumed, and clicking one hauls only that value. [ref]
+  Which values a button drives can be changed per tool (UIC-326); a
+  user's choice beats the tool's built-in drag for that button, never its
+  handles, and a click without a drag keeps its old job. [OP] (Jason
+  2026-12-12, FreeHaul.)
+- **UIC-326** Haul icon on number fields: every haulable number field in a
+  tool's properties (Tool Properties and Mini Properties) has a narrow haul
+  cell at its left edge, the same cell as the Channels panel's Haul column.
+  Empty until hovered (a faint mouse); lit mouse plus arrow for each button
+  and direction that drives it. Drag on it with a button and direction:
+  that button and direction also drive this value; with Ctrl it replaces
+  what that button and direction drove. Click: Clear This / Clear All. The
+  cell's column is always reserved so rows don't shift. Fields with no haul
+  owner show no cell. [OP] (Jason 2026-12-12, FreeHaul stage 2.)
+  The Properties panel's keyable number rows have the same cell at the
+  row's left edge; there it gives the row's channels to Channel Haul, as
+  the Channels panel's Haul column does. [OP] (Jason 2026-12-13.)
 - **UIC-77** Tools start live or wait for a click. **A tool that only
   uses your selection starts live:** picking it shows its handles straight
   away (Move, the bevels, Extrude, Smooth Shift, Thicken, Inset). **A tool
@@ -422,6 +444,9 @@ Version 1, 2026-11-07. Behaviour only. Open questions and exceptions are tracked
   drags the tool). Alt+A, Alt+W and Alt+S pick Automatic, Origin and
   Selection. [OP] (Jason 2026-11-30, PR #181; AC rule sheet v7,
   ACR-Q37.)
+  Unless the user has given the left button to a value (UIC-326): then
+  a drag off the handle hauls and the Action Center stays put. [OP] (Jason
+  2026-12-12, FreeHaul.)
 - **UIC-320** With a transform tool active, a right press in the 3D
   viewport places the Action Center instead of opening the context menu,
   in Automatic, None and Screen (at the pointer, snapped on the press when
@@ -431,6 +456,9 @@ Version 1, 2026-11-07. Behaviour only. Open questions and exceptions are tracked
   right press does nothing. With a linear falloff the right drag sets its
   end (press) and start (release); with a radial falloff it sets the
   radii. Shift and Alt keep their own meanings. [OP] (Jason 2026-12-01.)
+  A right drag hauls when the user has given the right button to a value
+  (UIC-326); a right click still places the Action Center. [OP] (Jason
+  2026-12-12, FreeHaul.)
 - **UIC-321** Rotate rings, on every tool that draws them, show their
   depth: the part of a ring nearer the camera than the handle's centre is
   drawn thicker and brighter, the part behind it thinner and fainter, so
@@ -587,6 +615,9 @@ small header row at the top holds the preset pop-ups.
 - **UIC-102** A thin vertical scroll bar sits between the content and the
   tab strip. Content that doesn't fit scrolls; it never flows into a
   second column and never overlaps. [ref]
+  Viewport Properties uses the toolbox's wheel and drag scrolling without
+  scrollbars. In a short window, the tab strip scrolls independently of
+  the settings. [Owner-approved, 2026-12-10]
 - **UIC-103** Header row at the top of the content, right-aligned: three
   small text pop-ups, each a word plus ▾: **Presets**, **One Tab**,
   **All Tabs**. [ref] They hold **presets** for the panel's values
@@ -856,6 +887,11 @@ type icons and names; the selected rows darker with names in accent.
     in so its last column takes the leftover width and shrinks in narrow
     panels, the Name border drags down to 40 px, and cut-off cells show
     their full text in a hover tooltip. First used by Command History. [OP]
+  - *Channels panel exception (the maintainer, 2026-12-11):* the Channels
+    list follows the reference's columns, Name, Value, S, Source, so its
+    status-light column (headed "S") sits right of the value instead of
+    first (UIC-135). Clicking a light there only sets a key, never removes
+    one (unlike UIC-112); Remove Key is in the row's right-click menu. [ref]
 
 ### Panel-group tabs (above any list)
 - **UIC-155** When several panels share a slot, their tab names run along
@@ -998,9 +1034,9 @@ Added 2026-11-14, the maintainer's OK.
 - **UIC-181** **Popover**: opens at the pointer, or under the button or key
   that called it (O for Viewport Properties, the Snapping button, the colour
   picker). It sits inside the main window, not its own OS window, and has no
-  title bar, and never tears off (UIC-187). It closes when the pointer leaves (UIC-62), on Esc, on a click
-  outside, or when its key or button is pressed again. One unpinned popover
-  at a time: opening another closes the first. [OP] Viewport Properties
+  title bar, and never tears off (UIC-187). It closes on Esc, on a click
+  outside, or when its key or button is pressed again (UIC-62). Opening
+  another unpinned popover closes the first. [OP] Viewport Properties
   opened with O is centred on the pointer, not hung by its corner near it
   (the maintainer 2026-12-02, #427 for GitHub #212).
 - **UIC-182** **Changes in a popover apply live**, as you make them. No OK,
@@ -1447,3 +1483,4 @@ panels UIC-100..126 · 10 Tree lists UIC-130..157 · 11 Commands UIC-160..165 ·
 later rules in the same topic; never renumber an existing rule.
 
 UIC-325 · 7 Viewports · Items Over Card Memory.
+UIC-326 · 7 Viewports · Haul icon on number fields (FreeHaul).

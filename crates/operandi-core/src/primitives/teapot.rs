@@ -283,18 +283,7 @@ fn orient(points: &[DVec3], polys: &mut [Poly]) {
 }
 
 fn newell(points: &[DVec3], vertices: &[u32]) -> DVec3 {
-    let k = vertices.len();
-    (0..k)
-        .map(|c| {
-            let a = points[vertices[c] as usize];
-            let b = points[vertices[(c + 1) % k] as usize];
-            DVec3::new(
-                (a.y - b.y) * (a.z + b.z),
-                (a.z - b.z) * (a.x + b.x),
-                (a.x - b.x) * (a.y + b.y),
-            )
-        })
-        .sum()
+    crate::geometry::polygon_maths::newell_indexed(points, vertices)
 }
 
 #[cfg(test)]

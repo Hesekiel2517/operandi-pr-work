@@ -28,9 +28,7 @@ use std::collections::BTreeMap;
 
 /// Newell area vector (twice the vector area) of the given corner positions.
 fn newell(points: &[DVec3]) -> DVec3 {
-    (0..points.len()).fold(DVec3::ZERO, |n, i| {
-        n + points[i].cross(points[(i + 1) % points.len()])
-    })
+    crate::geometry::polygon_maths::cross_sum(points)
 }
 
 /// One cut of `face` between its corners `a` and `b` (corner ordinals).

@@ -74,6 +74,22 @@ impl Default for SubdivisionSettings {
 /// is an Operandi budget (a quad becomes 4^L quads).
 pub const MAX_LEVEL: u8 = 6;
 
+/// Highest level a typed or scripted value may have. A level multiplies the
+/// quads by 4, so the real guard is [`check_level_size`] against the mesh
+/// size limit; `MAX_LEVEL` stays the slider range and the "no cap" default.
+pub const HARD_MAX_LEVEL: u8 = 12;
+
+/// Refuse levels whose result would pass the mesh size limit.
+fn check_level_size(polygons: usize, levels: u32) -> Result<()> {
+    let grown = 4usize
+        .checked_pow(levels)
+        .and_then(|g| g.checked_mul(polygons));
+    match grown {
+        Some(n) if n <= crate::MAX_MESH_ELEMENTS => Ok(()),
+        _ => Err("Subdivision would pass the mesh size limit; lower the level".into()),
+    }
+}
+
 /// Which key was pressed (SDV-01).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Toggle {
@@ -1184,9 +1200,13 @@ fn surface_with(
         settings.catmull_clark_level,
         settings.boundary_rule,
     );
-    if subdivision_level > MAX_LEVEL || catmull_clark_level > MAX_LEVEL {
-        return Err(format!("Subdivision levels go up to {MAX_LEVEL}"));
+    if subdivision_level > HARD_MAX_LEVEL || catmull_clark_level > HARD_MAX_LEVEL {
+        return Err(format!("Subdivision levels go up to {HARD_MAX_LEVEL}"));
     }
+    check_level_size(
+        mesh.faces.len(),
+        u32::from(subdivision_level.max(catmull_clark_level)),
+    )?;
     let mut out = Mesh {
         vertices: mesh.vertices.clone(),
         ..Default::default()
@@ -1719,12 +1739,12 @@ impl crate::Editor {
     /// SDV-03: levels and rules for the active mesh, one undo step.
     pub(crate) fn set_subdivision(&mut self, settings: SubdivisionSettings) -> Result<()> {
         self.subdivision_ready("changing subdivision")?;
-        if settings.subdivision_level > MAX_LEVEL
-            || settings.catmull_clark_level > MAX_LEVEL
-            || settings.subdivision_render_level > MAX_LEVEL
-            || settings.catmull_clark_render_level > MAX_LEVEL
+        if settings.subdivision_level > HARD_MAX_LEVEL
+            || settings.catmull_clark_level > HARD_MAX_LEVEL
+            || settings.subdivision_render_level > HARD_MAX_LEVEL
+            || settings.catmull_clark_render_level > HARD_MAX_LEVEL
         {
-            return Err(format!("Subdivision levels go up to {MAX_LEVEL}"));
+            return Err(format!("Subdivision levels go up to {HARD_MAX_LEVEL}"));
         }
         let item = self.scene.active().ok_or("Select a mesh")?;
         if item.subdivision.clone().unwrap_or_default() == settings {

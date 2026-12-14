@@ -7,7 +7,7 @@
 //! relative morph maps (offsets) are read; points the map doesn't list
 //! don't move.
 use crate::meshop_deformer_common::{FOLDER, deform_points};
-use crate::meshop_types::{Field, FieldKind, OpContext, OpDef, SelElement, Typed, TypedOp};
+use crate::meshop_types::{Field, FieldKind, OpContext, OpDef, Typed, TypedOp};
 use crate::{Mesh, Result};
 use glam::DVec3;
 use serde::{Deserialize, Serialize};
@@ -45,8 +45,8 @@ impl TypedOp for MorphInfluenceOp {
 }
 
 pub(crate) fn entries() -> Vec<Arc<dyn OpDef>> {
-    crate::meshop_types::with_element(
-        vec![Arc::new(Typed::<MorphInfluenceOp>::new(
+    crate::meshops::meshop_deformer_influence::deformers(vec![Arc::new(
+        Typed::<MorphInfluenceOp>::new(
             MORPH_INFLUENCE_ID,
             "Morph Influence",
             FOLDER,
@@ -55,7 +55,6 @@ pub(crate) fn entries() -> Vec<Arc<dyn OpDef>> {
                 Field::new("mapName", "Map Name", FieldKind::Text),
                 crate::meshop_deformer_common::strength(),
             ],
-        ))],
-        SelElement::Point,
-    )
+        ),
+    )])
 }

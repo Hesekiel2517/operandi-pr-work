@@ -27,6 +27,7 @@ pub(crate) mod tree_list;
 #[cfg(test)]
 pub(crate) mod tree_list_tests;
 pub(crate) mod typography;
+pub(crate) mod typography_fallback;
 pub(crate) mod ui_text;
 pub(crate) mod unavailable;
 pub(crate) mod value_display;

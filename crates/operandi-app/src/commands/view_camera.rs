@@ -64,7 +64,20 @@ impl Operandi {
         if name.eq_ignore_ascii_case(crate::window_layout::tool_tab_order::COMMAND) {
             return self.tab_order_query(line.trim_start().get(name.len()..)?);
         }
-        (name == VIEW_CAMERA).then(|| view_camera(&self.camera, self.viewport_rect).to_string())
+        (name == VIEW_CAMERA).then(|| self.view_camera_answer().to_string())
+    }
+
+    /// The view's eye, with the id of the camera item it looks through
+    /// (`camera`): Operandi moves that item only when a navigation ends, so
+    /// a bridge takes the view's eye for it meanwhile.
+    fn view_camera_answer(&self) -> Value {
+        let mut v = view_camera(&self.camera, self.viewport_rect);
+        if self.camera.looks_through()
+            && let (Some(id), Value::Object(o)) = (self.through_camera(), &mut v)
+        {
+            o.insert("camera".into(), json!(id));
+        }
+        v
     }
 }
 

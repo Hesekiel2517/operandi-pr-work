@@ -32,6 +32,11 @@ serde.workspace = true
 serde_json.workspace = true
 
 egui-wgpu = "0.33"
+# Our patched copy (vendor/egui-winit): tells keypad digits from the main
+# row on Linux and Windows, and draws our own navigation pointers on every
+# platform (input_devices/nav_pointer.rs). eframe already uses it; this only
+# names it.
+egui-winit = { version = "=0.33.3", default-features = false }
 # Already locked through egui; inspect installed face identity, never rasterize here.
 ttf-parser = "=0.25.1"
 resvg = { version = "=0.48.1", default-features = false }
@@ -39,6 +44,8 @@ rfd = "0.17.2"
 # Half floats for the environment picture texture (Rgba16Float); already
 # in the tree through exr.
 half = "=2.7.1"
+# Viewport colour management (gpu/view_colour.rs): a pure-Rust OpenColorIO.
+ocio = "=0.3.1"
 # Labels on the icon studio's contact sheet; already locked through egui.
 ab_glyph = "=0.2.32"
 image = { version = "=0.25.10", default-features = false, features = ["png", "jpeg", "exr", "tiff", "hdr", "bmp", "tga"] }
@@ -46,10 +53,7 @@ image = { version = "=0.25.10", default-features = false, features = ["png", "jp
 exr = { version = "=1.74.3", default-features = false }
 sysinfo = { version = "0.40.3", default-features = false, features = ["system"] }
 
-# Our patched copy (vendor/egui-winit): tells keypad digits from the main
-# row on Linux and Windows. eframe already uses it; this only names it.
 [target.'cfg(not(target_os = "macos"))'.dependencies]
-egui-winit = { version = "=0.33.3", default-features = false }
 # Reading the graphics card's memory through Vulkan (gpu_memory.rs). Already
 # in the build through wgpu, at this version.
 ash = { version = "=0.38.0", default-features = false }
@@ -59,7 +63,7 @@ ash = { version = "=0.38.0", default-features = false }
 # reading this process's memory (graphics/process_memory.rs). Already in
 # the build through winit; the UI and memory features are new.
 [target.'cfg(target_os = "windows")'.dependencies]
-windows-sys = { version = "0.52", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_System_ProcessStatus", "Win32_System_Threading", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "0.52", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_System_Diagnostics_Debug", "Win32_System_Kernel", "Win32_System_LibraryLoader", "Win32_System_ProcessStatus", "Win32_System_Threading", "Win32_UI_HiDpi", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 # The app's memory allocator on Windows (main.rs `GLOBAL`): the system's own
 # is very slow with the tens of millions of small blocks a huge mesh makes.
 # MIT (docs/DEPENDENCIES.md).
@@ -99,11 +103,9 @@ cycles = ["operandi-cycles/cycles"]
 python = ["operandi-python/python", "operandi-mcp/python", "operandi-usd/python"]
 # Include USD export (run scripts/build-usd.sh first).
 usd = ["operandi-usd/usd"]
-# 3D painting (PNT): New Image, paint textures, image commands, PSD/PSB.
-# On by default (the maintainer, 2026-11-19), so dev, release and CI builds
-# carry it. scripts/check-no-painting.sh checks a build with defaults off.
-default = ["painting", "physics", "python"]
-painting = ["operandi-core/painting"]
+# 3D painting (PNT: New Image, paint textures, image commands, PSD/PSB) is
+# always built in, no feature (the maintainer, 2026-12-11).
+default = ["physics", "python"]
 # Rigid-body physics (physics handoff spec): simulating, the cache bar,
 # debug drawing and Bake to Keys. On by default since 2026-12-09 (maintainer).
 # Without it, scenes with physics bodies still open and save, and the

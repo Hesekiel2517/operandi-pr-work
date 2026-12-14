@@ -8,9 +8,10 @@ pub use transforms::workplane_frame;
 pub(crate) use transforms::{absolute_scaling, set_position};
 #[allow(unused_imports)]
 pub use transforms::{
-    action_center, align_tools, angle_snap, element_center, freeze, item_pivots, multi_tools,
-    multi_transform, part_action_center, pivot_service, selection_axes, symmetrize_tool, symmetry,
-    symmetry_fix, symmetry_sides, symmetry_support, transform_repeat, units,
+    action_center, align_tools, angle_snap, auto_axis, element_center, freeze, item_pivots,
+    multi_tools, multi_transform, part_action_center, pivot_service, selection_axes,
+    symmetrize_tool, symmetry, symmetry_fix, symmetry_sides, symmetry_support, transform_repeat,
+    units,
 };
 pub mod bake;
 mod sculpting;
@@ -19,7 +20,6 @@ pub use sculpting::{brush_engine, multires, remesh, remesh_voxel, sculpt, sculpt
 mod painting;
 #[allow(unused_imports)]
 pub use painting::mesh_paint;
-#[cfg(feature = "painting")]
 #[allow(unused_imports)]
 pub use painting::{
     paint, paint_geometry_brush, paint_inks, paint_lasso, paint_sculpt, paint_starters,
@@ -101,7 +101,7 @@ pub use slicing::add_loop_split::add_loop_with;
 #[allow(unused_imports)]
 pub(crate) use slicing::support_edges;
 #[allow(unused_imports)]
-pub use slicing::{axis_slice, boolean, dicer, drill, path_slice, slice};
+pub use slicing::{axis_slice, boolean, dicer, drill, multi_slice, path_slice, slice};
 mod meshops;
 #[allow(unused_imports)]
 pub use meshops::meshop_cable_geometry;
@@ -119,10 +119,10 @@ pub use meshops::volume_stack;
 pub use meshops::{
     eval_build, eval_graph, eval_state, evaluate, generator_ops, mesh_stack, mesh_stack_deform,
     mesh_stack_editor, mesh_stack_items, mesh_stack_selection, mesh_stack_tools, meshop_cage,
-    meshop_cage_commands, meshop_conditional_loop, meshop_curve_source, meshop_lattice,
-    meshop_screw, meshop_selection, meshop_selection_items, meshop_tool_chain, meshop_tool_pipe,
-    meshop_types, meshop_uv_transform, meshop_wrap, procedural, screw_parts, script_mesh,
-    splat_stack,
+    meshop_cage_commands, meshop_conditional_loop, meshop_curve_source, meshop_deformer_influence,
+    meshop_lattice, meshop_screw, meshop_selection, meshop_selection_items, meshop_tool_chain,
+    meshop_tool_pipe, meshop_types, meshop_uv_transform, meshop_wrap, procedural, screw_parts,
+    script_mesh, splat_stack,
 };
 #[allow(unused_imports)]
 pub(crate) use meshops::{
@@ -138,8 +138,8 @@ pub(crate) use meshops::{
     meshop_scene, meshop_set_edge_weight, meshop_set_rgb, meshop_set_seam,
     meshop_set_vertex_normals, meshop_set_weight, meshop_spline_deformer, meshop_text,
     meshop_thicken, meshop_transform_effector, meshop_twist, meshop_uv_flip, meshop_uv_relax,
-    meshop_uv_to_mesh, meshop_uv_unwrap_relax, meshop_vertex_map_common, meshop_vortex,
-    meshop_weight_influence, primitive_ops, screw_heads, screw_marks,
+    meshop_uv_to_mesh, meshop_uv_unwrap_relax, meshop_vertex_map_common, primitive_ops,
+    screw_heads, screw_marks,
 };
 mod scene_items;
 pub use clipboard::{Clipboard, PastePlacement};
@@ -150,7 +150,8 @@ pub use scene_items::{
     item_reference, item_shear, item_target, item_transform_ops, kept_records, kit_item, last_mesh,
     polygon_groups, profile, profile_preset, project, project_paths, scene, scene_index,
     scene_time, splat_bake_sequence, splat_item, static_mesh, statistics, statistics_edit,
-    usd_origin, vdb_write, volume, volume_bricks, volume_sequence,
+    transform_stack, transform_stack_commands, usd_origin, vdb_write, volume, volume_bricks,
+    volume_sequence,
 };
 #[allow(unused_imports)]
 pub(crate) use scene_items::{identity_editor, splat_channels, volume_channels};
@@ -185,7 +186,8 @@ mod tools;
 pub use tools::kit_tool;
 #[allow(unused_imports)]
 pub use tools::{
-    active_task, click_start, drop_action, haul, numeric, scaffold, tool_card, tool_preset,
+    active_task, channel_haul_session, click_start, drop_action, haul, numeric, scaffold,
+    tool_card, tool_preset,
 };
 #[allow(unused_imports)]
 pub(crate) use tools::{
@@ -262,7 +264,8 @@ pub mod openpbr;
 #[allow(unused_imports)]
 pub use anim::{
     anim_camera_channels, anim_commands, anim_curve, anim_edit, anim_graph, animation,
-    channel_sets, channel_state, channels, layer_channels, time_tick, transform_channel,
+    channel_lock, channel_menu_edits, channel_set_values, channel_sets, channel_state, channels,
+    haul_assign, layer_channels, time_tick, transform_channel,
 };
 pub use flatten_ngons::*;
 pub use material::{Material, MaterialKind};

@@ -1,8 +1,7 @@
 //! Painting speed pass (2026-11-27): strokes give exactly the pixels they
 //! gave before the speed work (tiled images, placing by patch, dabs on
 //! every core). Each case's whole image is hashed; the hashes were taken
-//! on main at cec83b6e with this same file. Only with `--features painting`.
-#![cfg(feature = "painting")]
+//! on main at cec83b6e with this same file.
 use glam::{DVec2, DVec3};
 use operandi_core::paint::*;
 use operandi_core::paint_stroke::*;

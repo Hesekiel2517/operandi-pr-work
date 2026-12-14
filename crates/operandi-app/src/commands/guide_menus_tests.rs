@@ -184,7 +184,7 @@ fn pages() -> Vec<(String, String)> {
 // The menu pages describe the shipping build, including Paint and Dynamics.
 #[test]
 #[cfg_attr(
-    not(all(feature = "painting", feature = "physics")),
+    not(feature = "physics"),
     ignore = "menu pages describe the shipping build"
 )]
 fn guide_menu_pages_match_the_menus() {

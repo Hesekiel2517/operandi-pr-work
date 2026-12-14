@@ -18,8 +18,10 @@ use crate::{Mesh, Mode, Result, Scene};
 use glam::{DMat3, DMat4, DQuat, DVec3};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-/// DS-51: more new polygons than this stops the preview.
-pub const NEW_POLYGON_LIMIT: usize = 1_000_000;
+/// DS-51: more new polygons than this stops the preview. It is the
+/// mesh size limit (the memory guard), counted with the polygons the
+/// mesh already has, not a separate fixed number.
+pub const NEW_POLYGON_LIMIT: usize = crate::MAX_MESH_ELEMENTS;
 /// DS-22: Distance 0 welds points this close ("exactly on top").
 pub const WELD_EXACT: f64 = 1e-6;
 /// DS-50: what the panel says when there is nothing to copy.
@@ -451,6 +453,15 @@ pub fn array_transforms(a: &Array, centre: DVec3) -> Result<Vec<DMat4>> {
     if a.count.contains(&0) {
         return Err("Array Count must be at least 1 on each axis".into());
     }
+    // Every copy holds at least one polygon, so more copies than the mesh
+    // size limit can never fit: refuse before building their cells.
+    let cells = a
+        .count
+        .iter()
+        .fold(1usize, |n, &c| n.saturating_mul(c as usize));
+    if cells > NEW_POLYGON_LIMIT {
+        return Err(format!("Too many copies ({cells} polygons)"));
+    }
     let step = DVec3::from_array(std::array::from_fn(|axis| {
         let n = a.count[axis];
         if a.between {
@@ -716,7 +727,7 @@ pub fn copy_faces(
         &BTreeSet::new(),
     )?;
     let added = src.faces.len().saturating_mul(transforms.len());
-    if added > NEW_POLYGON_LIMIT {
+    if added.saturating_add(mesh.faces.len()) > NEW_POLYGON_LIMIT {
         return Err(format!("Too many copies ({added} polygons)"));
     }
     // Replace Source: the source goes first (DS-20), its points with it

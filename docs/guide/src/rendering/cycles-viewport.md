@@ -23,9 +23,9 @@ time each picture takes to arrive while keeping at least 128 rendered
 pixels along the viewport’s longer side when it is that large. In smaller
 views Auto uses full resolution if needed.
 
-Wire, grid and tool handles hide during navigation. They return when the
-full-resolution picture for the settled camera arrives. Cycles refines the
-image with your **Denoise** setting.
+The grid stays visible during navigation when **Show Grid** is on. Wire
+and tool handles return when the full-resolution picture for the settled
+camera arrives. Cycles refines the image with your **Denoise** setting.
 
 Quick edits can also update live. During edits that take longer to prepare,
 the view uses regular shading and resumes Cycles when the edit settles.
@@ -37,7 +37,8 @@ renderer.
 
 ## Adjust speed and quality
 
-1. Open **Display > Cycles Viewport Settings…**.
+1. Press **O** over a viewport and choose **Cycles Options**. The tab is
+   available in Cycles builds even when the view uses another display mode.
 2. Choose **Fast** for fewer samples, fewer bounces and simpler assets, or
    **Full** for the viewport defaults.
 3. Adjust any field to make the preset **Custom**. Changes apply live and

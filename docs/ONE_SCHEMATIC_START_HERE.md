@@ -128,7 +128,8 @@ list of behaviour that must not change, and the checks are in
    board onto it.
 4. **Scene level on the canvas** (handoff step 4). Move the rig Schematic
    onto it.
-5. **One window** (handoff step 5). Waits on Jason's answers below.
+5. **One window** (handoff step 5). Jason answered Q1-Q4 on 2026-12-09
+   (below); the key to go up a level waits on his confirmation.
 6. **Retire the old windows** (handoff step 6).
 
 Steps 1-4 must not change anything a user can see. The existing tests
@@ -144,11 +145,17 @@ cargo clippy --locked --workspace --all-targets -- -D warnings
 cargo test --locked --workspace
 ```
 
-## 5. Questions waiting on Jason (needed before step 5)
+## 5. Questions for Jason (needed before step 5)
 
-The handoff's section 7 has these with recommendations. You can do steps
-1-4 without the answers. If there's still no answer when you reach step 5,
-build the recommended choice and mark it provisional.
+Jason answered Q1-Q4 on 2026-12-09; the handoff's section 7 records his
+answers. In short: one Schematic editor for every level; the name stays
+"Schematic"; the same pan, zoom, click and marquee selection at every
+level (marquee is required); double-click to go in, a breadcrumb bar and
+a key to go up (exact keys pending his confirmation); several panels open
+at once. Leave room for future graph types without building them. Q5 is
+still open: build its recommendation, marked provisional.
+
+The questions as they were asked:
 
 - **Q1. Window name:** keep "Schematic" (recommended) or something new
   like "Graph"?

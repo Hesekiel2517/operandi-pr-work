@@ -20,6 +20,15 @@ impl Operandi {
     pub(crate) fn click_finish_numeric(&mut self, drag: &NumericDrag) {
         match drag {
             NumericDrag::Bridge(_) => self.click_apply_bridge(),
+            // A press that already changed Strength applied it as it
+            // dragged (`spike_drag`); its release isn't a second Apply.
+            NumericDrag::Spike(base)
+                if self
+                    .editor
+                    .session
+                    .spike
+                    .as_ref()
+                    .is_some_and(|s| s.requested != *base) => {}
             NumericDrag::Spike(_) => self.click_apply_spike(),
             NumericDrag::Reduction(..) => self.click_apply_reduction(),
             _ => {}
@@ -66,6 +75,7 @@ impl Operandi {
             .and_then(|r| r.source.as_ref())
             .is_some_and(|source| source.scene != self.editor.scene);
         if changed && self.run_ok(Command::Apply) {
+            self.ready_reduction();
             self.status =
                 "Polygon Reduction applied · drag or type a Number to reduce again".into();
         }

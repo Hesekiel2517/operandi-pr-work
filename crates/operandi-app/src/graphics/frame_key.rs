@@ -239,10 +239,12 @@ impl Key {
     fn world(&mut self, world: &WorldDraw) -> Option<()> {
         let WorldDraw {
             camera,
-            progressive_aa: _, // Per-view sample budget is in looks, scheduling is separate.
+            progressive,
+            raster_samples,
             looks,
             items,
             overlay,
+            polygon_hover,
             overlay_look,
             dots,
             replica_boxes,
@@ -268,6 +270,16 @@ impl Key {
             return None;
         }
         self.floats(camera);
+        self.flag(progressive.is_some());
+        if let Some(sampling) = progressive {
+            self.count(sampling.frames as usize);
+            self.flag(sampling.subpixel);
+            self.flag(sampling.aperture.is_some());
+            if let Some(aperture) = sampling.aperture {
+                self.floats(&aperture.key());
+            }
+        }
+        self.word(u64::from(raster_samples.unwrap_or_default()));
         for look in looks {
             let _: &Look = look;
             self.shown(look);
@@ -283,6 +295,10 @@ impl Key {
             self.matrix(matrix);
         }
         self.overlay(overlay);
+        self.flag(polygon_hover.is_some());
+        if let Some(face) = polygon_hover {
+            self.shown(face);
+        }
         self.0.write_u32(*overlay_look as u32);
         self.count(dots.len());
         for (id, generation, _dots, matrix, first_selected) in dots {
@@ -349,7 +365,8 @@ mod tests {
     fn world() -> WorldDraw {
         let look = Look::of(crate::view_display::Group::default());
         WorldDraw {
-            progressive_aa: None,
+            progressive: None,
+            raster_samples: None,
             camera: [0.5; 24],
             looks: [look, look],
             items: vec![(
@@ -362,6 +379,7 @@ mod tests {
             )],
             overlay: ItemGeometry::default(),
             overlay_look: crate::gpu::LookGroup::Active,
+            polygon_hover: None,
             dots: Vec::new(),
             replica_boxes: Vec::new(),
             instances: Vec::new(),

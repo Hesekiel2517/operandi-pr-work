@@ -219,8 +219,15 @@ pub struct ViewDecl {
     pub id: String,
     /// The tab's title and the content arrow's entry (`Octane Render`).
     pub label: String,
-    /// The picture, as a `[[panel.image]]` path.
+    /// The picture, as a `[[panel.image]]` path. A view with a `stack`
+    /// may leave it out.
+    #[serde(default)]
     pub image: String,
+    /// A JSON file of rows and columns the view draws as a layer stack
+    /// with tabs and a timeline track per row, like a compositor's
+    /// (docs/KITS.md, "Stack views"), in place of the picture.
+    #[serde(default)]
+    pub stack: Option<String>,
     /// A JSON file whose values the view shows in a line under the
     /// picture, in the same folders.
     #[serde(default)]
@@ -402,6 +409,11 @@ pub struct PanelButton {
     /// pressed while that value is true (Live on, render paused).
     #[serde(default)]
     pub on: Option<String>,
+    /// Panels only: the panel applies itself. The button isn't shown; it
+    /// runs whenever one of the panel's values changed (once the pointer
+    /// is let go, so a dragged number runs it once).
+    #[serde(default)]
+    pub auto: bool,
 }
 
 /// One `[[view.choice]]`: a drop-down in a view's tool row. Picking an
@@ -636,9 +648,21 @@ pub struct PanelField {
     pub min: Option<u32>,
     #[serde(default)]
     pub max: Option<u32>,
-    /// `choice`: the names (the value is the index).
+    /// `choice`: the names (the value is the index). The kit may change
+    /// them while it runs (`<key>.choices`, kit_panel.rs).
     #[serde(default)]
     pub choices: Vec<String>,
+    /// `file`: the extensions the Browse… panel offers (`["exr", "png"]`);
+    /// none offers every file.
+    #[serde(default)]
+    pub extensions: Vec<String>,
+    /// `file`: Browse… asks for a folder instead of a file.
+    #[serde(default)]
+    pub folder: bool,
+    /// `file`: Browse… asks where to save (a new file) instead of for an
+    /// existing one.
+    #[serde(default)]
+    pub save: bool,
     /// The foldable section the value sits in (`Connection`). Values and
     /// buttons without one come first, with no bar.
     #[serde(default)]
@@ -646,9 +670,15 @@ pub struct PanelField {
 }
 
 /// What a `[[panel.field]]` kind may be.
-pub const PANEL_FIELD_KINDS: [&str; 8] = [
-    "distance", "angle", "percent", "number", "count", "choice", "check", "text",
+pub const PANEL_FIELD_KINDS: [&str; 9] = [
+    "distance", "angle", "percent", "number", "count", "choice", "check", "text", "file",
 ];
+
+/// Whether a panel field of `kind` holds text: `text`, or `file` (a path,
+/// with a Browse… button).
+pub fn is_text_kind(kind: &str) -> bool {
+    matches!(kind, "text" | "file")
+}
 
 /// Longest panel id.
 const MAX_PANEL_ID: usize = 32;
@@ -1227,8 +1257,14 @@ impl KitManifest {
                 return Err(format!("View {} needs a label", v.id));
             }
             let owner = format!("View {}", v.id);
-            for (what, path) in
-                std::iter::once(("image", &v.image)).chain(v.info.iter().map(|i| ("info", i)))
+            if v.image.is_empty() && v.stack.is_none() {
+                return Err(format!("{owner} needs an image or a stack"));
+            }
+            let image = (!v.image.is_empty()).then_some(("image", &v.image));
+            for (what, path) in image
+                .into_iter()
+                .chain(v.stack.iter().map(|p| ("stack", p)))
+                .chain(v.info.iter().map(|i| ("info", i)))
             {
                 if !self.in_declared_folder(path) {
                     return Err(format!(
@@ -1455,6 +1491,12 @@ impl KitManifest {
                         f.key,
                         f.kind,
                         PANEL_FIELD_KINDS.join(", ")
+                    ));
+                }
+                if f.kind != "file" && (f.folder || f.save || !f.extensions.is_empty()) {
+                    return Err(format!(
+                        "{owner}: only a file value takes extensions, folder or save ({})",
+                        f.key
                     ));
                 }
                 if f.kind == "choice" && f.choices.is_empty() {

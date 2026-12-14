@@ -161,7 +161,6 @@ fn the_mini_properties_key_is_remappable() {
     map.insert(mini_properties::ACTION.into(), "Q".into());
     map.insert("Drop".into(), String::new());
     map.insert("Select Next Mode".into(), "Space".into());
-    map.insert("Items".into(), "Shift+Space".into());
     assert!(input::bindings_valid(&map), "a valid map");
     a.bindings = map;
     a.run(Command::Mode(Mode::Vertex));
@@ -182,7 +181,7 @@ fn the_mini_properties_key_is_remappable() {
     assert_eq!(
         a.editor.scene.selection.mode,
         Mode::Item,
-        "Shift+Space: Items"
+        "Shift+Space: Toggle Item Mode"
     );
     tap(&mut a, Key::Q, Modifiers::NONE);
     assert!(a.mini_properties.is_some(), "Q opens it");

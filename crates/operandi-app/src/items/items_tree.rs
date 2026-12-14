@@ -5,6 +5,7 @@
 //! other scenes' items under theirs. This file only builds rows and turns
 //! the list's events into the same commands as before.
 use crate::app_menu::{Action, Entry, action_line, line_action};
+pub(crate) use crate::icons::item_type_icon;
 use crate::tree_list::{
     self, Badge, Cell, ClickHow, Column, DropAt, Heading, NameStyle, RowIcon, Selected, TreeEvent,
     TreeHooks, TreeRow, TreeSpec,
@@ -122,6 +123,8 @@ impl Operandi {
             let name = self.name.clone();
             self.items_tree.start_rename(ItemKey::Item(here, id), &name);
         }
+        let focused = self.scene_list_focused(ui, crate::panel_registry::PanelKind::Items);
+        self.items_tree.enter_renames(ui, &rows, focused);
         let mut state = std::mem::take(&mut self.items_tree);
         let mut editors = std::mem::take(&mut self.text_editors);
         let mut hooks = ItemsHooks {
@@ -375,7 +378,10 @@ impl Operandi {
                 row.tip = Some(kit.needs_text());
             }
             row.accepts_children = true;
-            row.draggable = self.editor.session.live.is_none();
+            // #979: a live transform tool doesn't block a drag; the drop
+            // keeps the tool and re-targets it, as a row click does.
+            row.draggable =
+                self.editor.session.live.is_none() || self.editor.selection_keeps_tool();
             row.renamable = self.editor.session.live.is_none();
             rows.push(row);
             if !self.collapsed_items.contains(&id) {
@@ -979,7 +985,7 @@ impl Operandi {
         }
         // The docked list's rows, or an Items popover's (panel_popover.rs).
         let popover = self
-            .panel_popover_open(crate::panel_popover::PopPanel::Kind(
+            .panel_popover_open(&crate::panel_popover::PopPanel::Kind(
                 crate::panel_registry::PanelKind::Items,
             ))
             .then_some(&self.items_tree_copy.rects);
@@ -1402,20 +1408,6 @@ fn listed_ops(item: &operandi_core::Item) -> Vec<(u64, String, bool)> {
         .filter(|(o, _)| o.kind.type_id() != operandi_core::skin::SKIN_OP)
         .map(|(o, l)| (o.id, l, o.enabled))
         .collect()
-}
-
-pub(crate) fn item_type_icon(item: &operandi_core::Item) -> icons::Icon {
-    if item.backdrop.is_some() {
-        icons::Icon::Polygon
-    } else if item.is_falloff() {
-        // MSF-03: falloff items are listed like any other item.
-        icons::Icon::Falloff
-    } else if operandi_core::muscle::is_muscle(item) {
-        // MU-01: a muscle is a mesh, but it reads as a muscle in the list.
-        icons::Icon::Muscle
-    } else {
-        icons::Icon::Cube
-    }
 }
 
 /// "After `id`" as a `MoveItems` position: before its next sibling under

@@ -57,9 +57,12 @@ report a problem.
    window. Right-click it for the view's frame menu.
 7. **View header**: pick the view's camera (**Perspective**, **Top**,
    **Front**, …), its look, and what it shows. **Camera** looks through
-   the scene's camera as it renders, turned the same way: a camera
-   rotated about its own aim shows the view tilted to match. A light's
-   view does the same.
+   a camera as it renders, turned the same way: a camera rotated about
+   its own aim shows the view tilted to match. Its sub-menu picks the
+   camera: **(Current Selection)** follows the selected camera,
+   **(Render Camera)** follows the scene's render camera even when
+   another camera becomes it, and below them every camera is listed by
+   name. **Light** looks through a light the same way.
 8. **Navigation buttons**: drag these to pan, turn and zoom the view, fill
    the window with it, or open its settings (the gear). The settings,
    **Viewport Properties**, also open with **O** over a view: the panel
@@ -86,12 +89,12 @@ report a problem.
     pages.
 13. **Tool Properties**: the active tool's settings. Type exact values
     here. With no tool active it says so.
-14. **Grid**: the ground grid, a floor of lines at ground level, with
-    colored lines for the main axes. **Grid** in the **Readout** gives
-    the size of one square. Models hide the grid where they are in front
-    of it, and the grid shows over any part of a model below or behind
-    it, so you can see where a model crosses the ground. The work plane's
-    grid works the same way.
+14. **Grid**: a lattice through the world origin. It lies on the ground
+    in **Perspective** and in free **Orthographic** views. In **Top**,
+    **Bottom**, **Front**, **Back**, **Left** and **Right**, it faces the
+    view. Colored lines mark the ground axes in angled views. **Grid**
+    in the **Readout** gives the size of one square. Models hide the grid
+    where they are in front of it, including the work plane's grid.
 15. **Work Plane**: the plane that new shapes are drawn and placed on.
     Unless you fix it, Operandi turns it to face the view; here it is the
     upright **XY** plane. The **Work Plane** button in the **Mode bar**
@@ -184,6 +187,8 @@ elsewhere:
   You can also press and hold a title, drag to an item, and release to
   choose it. Move over a submenu to open it or over another title to
   switch menus. Click the open title or outside the menu to close it.
+  Use the scroll wheel to reach more commands when a menu is taller
+  than the space below the menu bar.
   On a Mac they are in the macOS menu bar at the top of the screen.
 - **Save, Undo and Redo**: save your scene, or step back and forward
   through your changes. **Undo** names the change it will take back. On a
@@ -220,6 +225,13 @@ Subdivision settings, the UV tab's buttons, the UV map lists and the
 still don't select while a tool is on: select first, then pick the tool.
 
 ## Common tasks
+
+### Check a camera’s framing
+
+Choose a camera from the 3D view header’s **Camera** menu. The render frame
+shows what the camera captures. Adjust **Film Offset X** and **Film Offset Y**
+on the camera’s **Camera View** tab to shift the frame horizontally and
+vertically.
 
 ### Move a panel or bar
 
@@ -271,6 +283,16 @@ of the main window.
    where it will land.
 2. Let go to dock it, or press **Esc** to cancel.
 
+### Use a bottom panel row
+
+Dock panels (for example **Schematic**, **Node View** or **Preset
+Browser**) along the bottom edge of the views to make a bottom row. It
+works like the side columns: its tabs' **+** adds more panels, you drag
+its top edge to make it taller or shorter, and a double-click on that
+edge folds the row down to a thin line at the bottom of the window.
+Double-click the line, or drag it up, to bring the row back at its old
+height. Opening a panel that lives in the row brings the row back too.
+
 ### Put the layout back
 
 **Layout > Reset Layout…** puts the layout back the way Operandi ships it.
@@ -285,9 +307,10 @@ doesn't dock anything: floating windows go with you.
    **Toolbox** and let go. That panel, on its own, pops up next to the
    pointer. The docked panels stay where they are, and both copies work:
    a change in one shows in the other.
-3. Make your change, then move the pointer away: the popover closes.
+3. Make your change, then click outside the popover to close it.
 
-To keep it open, click the circle at the right of its title strip, or drag
+To keep it open while you click elsewhere, click the circle at the right
+of its title strip, or drag
 it by the strip. Click the circle again to close it. A tick in the pie marks
 the panel that is open. To pop out other panels, or to put these in your own
 pies, use the **Form Editor** (see [Pie menus](pie-menus.md)).

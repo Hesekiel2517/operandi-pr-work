@@ -61,7 +61,15 @@ command = "ui_toy.push"
 
 #[test]
 fn menus_and_panels_parse() {
-    let m = KitManifest::parse(UI_KIT).unwrap();
+    let text = format!(
+        r#"{UI_KIT}
+[[panel.button]]
+label = "Apply"
+command = "ui_toy.push mode:1"
+auto = true
+"#
+    );
+    let m = KitManifest::parse(&text).unwrap();
     assert_eq!(m.menus.len(), 2);
     assert_eq!(m.menus[0].segments(), ["Toy", "Push"]);
     assert_eq!(m.menus[1].segments(), ["Toy", "Kits Window"]);
@@ -71,6 +79,8 @@ fn menus_and_panels_parse() {
     assert_eq!(p.status.as_deref(), Some("Not connected"));
     assert_eq!(p.fields.len(), 2);
     assert_eq!(p.buttons[0].command, "ui_toy.push");
+    // the panel applies itself: an auto button runs on a change, unshown
+    assert!(!p.buttons[0].auto && p.buttons[1].auto);
 }
 
 #[test]
@@ -222,8 +232,11 @@ fn panel_values_start_at_defaults_take_text_and_go_with_their_kit() {
         answer("operandi.kit.panelGet panel:panel_toy.link key:status").unwrap(),
         "\"Connected\""
     );
+    // Full name, not plain "link": other tests in this program register a
+    // "link" panel at the same time, which makes the short name ambiguous.
     let all: serde_json::Value =
-        serde_json::from_str(&answer("operandi.kit.panelGet panel:link").unwrap()).unwrap();
+        serde_json::from_str(&answer("operandi.kit.panelGet panel:panel_toy.link").unwrap())
+            .unwrap();
     assert_eq!(all["scale"], json!(2.5));
     // A reload keeps the values; turning the kit off drops the panel.
     kit_panel::set_kit_panels("panel_toy", "Panel Toy", &m.panels);
@@ -234,6 +247,79 @@ fn panel_values_start_at_defaults_take_text_and_go_with_their_kit() {
             .unwrap_err()
             .contains("No kit panel")
     );
+}
+
+/// A kit shows only the values that matter now (`.hidden`: a renderer's
+/// settings of the chosen kernel); hidden values keep their values.
+#[test]
+fn panel_values_the_kit_hides() {
+    let toml = UI_KIT.replace("ui_toy", "hide_toy");
+    let m = KitManifest::parse(&toml).unwrap();
+    kit_panel::set_kit_panels("hide_toy", "Hide Toy", &m.panels);
+    let id = "hide_toy.link";
+    kit_panel::set(id, "mode", &json!("SubD")).unwrap();
+    kit_panel::set(id, ".hidden", &json!(r#"["mode"]"#)).unwrap();
+    assert_eq!(kit_panel::get(id, ".hidden").unwrap(), json!(["mode"]));
+    assert_eq!(
+        kit_panel::get(id, "mode").unwrap(),
+        json!(1),
+        "keeps its value"
+    );
+    let before = kit_panel::revision();
+    kit_panel::set(id, ".hidden", &json!("mode")).unwrap();
+    assert_eq!(kit_panel::revision(), before, "no change, no redraw");
+    assert!(kit_panel::set(id, ".hidden", &json!("nothing")).is_err());
+    // Turning it on again keeps what the kit hid.
+    kit_panel::set_kit_panels("hide_toy", "Hide Toy", &m.panels);
+    assert_eq!(kit_panel::panel(id).unwrap().hidden.len(), 1);
+    kit_panel::set(id, ".hidden", &json!("")).unwrap();
+    assert!(kit_panel::panel(id).unwrap().hidden.is_empty());
+    kit_panel::forget_kit("hide_toy");
+}
+
+/// Kind `file` holds a path (Browse… in the app); a choice takes other
+/// names while the kit runs (`<key>.choices`).
+#[test]
+fn panel_files_and_choices_the_kit_names() {
+    let toml = UI_KIT.replace("ui_toy", "files_toy").replace(
+        "[[panel.button]]",
+        "[[panel.field]]\nkey = \"lut\"\nlabel = \"LUT\"\nkind = \"file\"\nextensions = [\"cube\"]\n\n[[panel.button]]",
+    );
+    let m = KitManifest::parse(&toml).unwrap();
+    let lut = m.panels[0].fields.iter().find(|f| f.key == "lut").unwrap();
+    assert_eq!(lut.extensions, ["cube"]);
+    kit_panel::set_kit_panels("files_toy", "Files Toy", &m.panels);
+    let id = "files_toy.link";
+    assert_eq!(kit_panel::get(id, "lut").unwrap(), json!(""));
+    kit_panel::set(id, "lut", &json!("/luts/film.cube")).unwrap();
+    assert_eq!(kit_panel::get(id, "lut").unwrap(), json!("/luts/film.cube"));
+    // New names: the chosen one stays while it is still there.
+    kit_panel::set(id, "mode", &json!("SubD")).unwrap();
+    kit_panel::set(id, "mode.choices", &json!(r#"["Beauty","Mesh","SubD"]"#)).unwrap();
+    assert_eq!(kit_panel::get(id, "mode").unwrap(), json!(1));
+    kit_panel::set(id, "mode", &json!("Beauty")).unwrap();
+    assert_eq!(kit_panel::get(id, "mode").unwrap(), json!(0));
+    kit_panel::set(id, "mode", &json!(2)).unwrap();
+    kit_panel::set(id, "mode.choices", &json!("Beauty\nZ depth")).unwrap();
+    assert_eq!(kit_panel::get(id, "mode").unwrap(), json!(0));
+    let panel = kit_panel::panel(id).unwrap();
+    let mode = panel.decl.fields.iter().find(|f| f.key == "mode").unwrap();
+    assert_eq!(mode.choices, ["Beauty", "Z depth"]);
+    assert!(kit_panel::set(id, "mode.choices", &json!("[]")).is_err());
+    assert!(kit_panel::set(id, "scale.choices", &json!("[\"a\"]")).is_err());
+    // Turning it on again brings back the declared names.
+    kit_panel::set_kit_panels("files_toy", "Files Toy", &m.panels);
+    let panel = kit_panel::panel(id).unwrap();
+    let mode = panel.decl.fields.iter().find(|f| f.key == "mode").unwrap();
+    assert_eq!(mode.choices, ["Mesh", "SubD"]);
+    kit_panel::forget_kit("files_toy");
+    // Only a file value takes extensions.
+    let e = KitManifest::parse(&UI_KIT.replace(
+        "choices = [\"Mesh\", \"SubD\"]",
+        "choices = [\"Mesh\", \"SubD\"]\nextensions = [\"exr\"]",
+    ))
+    .unwrap_err();
+    assert!(e.contains("only a file value"), "{e}");
 }
 
 /// `[permissions] programs`: the programs a kit starts, shown in the
@@ -336,6 +422,25 @@ command = "ui_toy.push"
         "{cache}/Other/frame.png",
         "[permissions] folders",
     );
+    // a stack view: a stack file in place of the picture, from the same folders
+    let stack = text.replacen(
+        "image = \"{cache}/Bridge/frame.png\"",
+        "stack = \"{cache}/Bridge/stack.json\"",
+        1,
+    );
+    let m = KitManifest::parse(&stack).unwrap();
+    assert_eq!(
+        m.views[0].stack.as_deref(),
+        Some("{cache}/Bridge/stack.json")
+    );
+    assert!(m.views[0].image.is_empty());
+    let e =
+        KitManifest::parse(&stack.replacen("{cache}/Bridge/stack.json", "{cache}/Other/s.json", 1))
+            .unwrap_err();
+    assert!(e.contains("[permissions] folders"), "{e}");
+    let e = KitManifest::parse(&stack.replacen("stack = \"{cache}/Bridge/stack.json\"", "", 1))
+        .unwrap_err();
+    assert!(e.contains("needs an image or a stack"), "{e}");
     bad(
         "{cache}/Bridge/status.json",
         "/etc/passwd",

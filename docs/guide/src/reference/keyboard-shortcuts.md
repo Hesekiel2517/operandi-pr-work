@@ -73,6 +73,7 @@ These are the keys Operandi starts with. You can change any of them in the **Inp
 | Drop | **Q** |
 | Mini Properties | **Space** |
 | Select Next Mode | **Alt+Shift+Space** |
+| Toggle Item Mode | **Shift+Space** |
 | Undo | **Ctrl+Z** |
 | Cut Selection | **Ctrl+X** |
 | Copy Selection | **Ctrl+C** |
@@ -205,6 +206,7 @@ These are the keys Operandi starts with. You can change any of them in the **Inp
 | Key Selected Items | **Shift+S** |
 | Key Position | **Shift+W** |
 | Key Rotation | **Shift+E** |
+| Graph Editor | **F7** |
 
 ## Panel and extra keys
 
@@ -214,3 +216,7 @@ These keys work only where the second column says, and there they win over the s
 |---|---|---|
 | Add Locator | Over the Items list · any mode · no active tool | **L** |
 | Group Stack Rows | Over the Mesh Stack · any mode | **Control+G** |
+| Channel Haul | Over a view · any mode | **C** |
+| Key Selected Channels | Over the Channels panel · any mode | **S** |
+| Select Input Items | Over the Channels panel · any mode | **I** |
+| Select Output Items | Over the Channels panel · any mode | **O** |

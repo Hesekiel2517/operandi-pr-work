@@ -300,6 +300,114 @@ fn storm_draws_the_view_and_operandi_draws_the_selection_over_it() {
     kit_render::set_kit_renderers(Vec::new());
 }
 
+/// #1229: in Polygon mode the selected polygons show over Storm's picture
+/// as a see-through fill (gpu/storm_marks.rs), not only as their wire.
+/// With `OPERANDI_STORM_DIR=<folder>` the views are saved as PNGs.
+#[test]
+fn storm_tints_the_selected_polygons() {
+    let _turn = TABLE.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(table) = hydra_kit() else { return };
+    let Some(state) = crate::performance_tests::headless_gpu() else {
+        eprintln!("skipped: no graphics device");
+        return;
+    };
+    let (mut a, ctx) = app();
+    a.viewport_gpu = Some(crate::gpu::ViewportGpu::new(state));
+    a.camera.yaw += 0.5;
+    a.camera.pitch -= 0.35;
+    a.run(operandi_core::Command::Mode(operandi_core::Mode::Polygon));
+    let id = a.editor.scene.items[0].id;
+    a.editor.scene.select_item(Some(id));
+    a.frame(false);
+    kit_render::set_kit_renderers(table.clone());
+    let view = a.active_view;
+    a.execute("operandi.view.hydra on:true");
+    assert!(a.storm_on(view), "{}", a.status);
+    frames_until(&mut a, &ctx, &table, "Storm's first picture", |a| {
+        a.storm_views.picture_key(view).is_some()
+    });
+    let frame = |a: &mut Operandi, name: &str| {
+        kit_render::set_kit_renderers(table.clone());
+        draw(a, &ctx, Vec2::new(800., 600.), vec![]);
+        let (_, size, rgba) = a.viewport_gpu.as_ref().unwrap().read_views().remove(0);
+        if let Some(dir) = std::env::var_os("OPERANDI_STORM_DIR").map(PathBuf::from) {
+            std::fs::create_dir_all(&dir).unwrap();
+            let file = dir.join(format!("{name}.png"));
+            image::RgbaImage::from_raw(size[0], size[1], rgba.clone())
+                .unwrap()
+                .save(&file)
+                .unwrap();
+            eprintln!("saved {}", file.display());
+        }
+        rgba
+    };
+    let plain = frame(&mut a, "storm-nothing-selected");
+    // Five of the box's six polygons: some face the eye. (All six would
+    // draw as a whole selected item, which goes the same way.)
+    a.editor.scene.selection.faces = vec![0u32, 1, 2, 3, 4].into();
+    a.frame(false);
+    let selected = frame(&mut a, "storm-polygons-selected");
+    let fill = crate::theme::viewport::selection_fill();
+    let toward_fill = |before: &[u8], after: &[u8]| {
+        let d = |p: &[u8]| {
+            (0..3)
+                .map(|c| (i32::from(p[c]) - i32::from(fill.to_array()[c])).abs())
+                .sum::<i32>()
+        };
+        d(after) + 20 < d(before)
+    };
+    let tinted = plain
+        .chunks(4)
+        .zip(selected.chunks(4))
+        .filter(|(before, after)| toward_fill(before, after))
+        .count();
+    // The wire alone changes a few thousand pixels at most; the fill
+    // covers the faces.
+    assert!(
+        tinted > 20_000,
+        "the selected polygons are tinted over Storm ({tinted} pixels)"
+    );
+    kit_render::set_kit_renderers(Vec::new());
+}
+
+/// #1229: while Storm's picture is behind a moved item, the view draws
+/// Operandi's layers from the picture's scene (with the live selection),
+/// and from the live scene again once the picture catches up.
+#[test]
+fn storm_keeps_the_wire_on_its_picture_while_it_catches_up() {
+    let _turn = TABLE.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(table) = hydra_kit() else { return };
+    let (mut a, ctx) = app();
+    a.run(operandi_core::Command::Mode(operandi_core::Mode::Polygon));
+    let id = a.editor.scene.items[0].id;
+    a.editor.scene.select_item(Some(id));
+    a.editor.scene.selection.faces = vec![0u32].into();
+    kit_render::set_kit_renderers(table.clone());
+    let view = a.active_view;
+    a.execute("operandi.view.hydra on:true");
+    assert!(a.storm_on(view), "{}", a.status);
+    frames_until(&mut a, &ctx, &table, "Storm's first picture", |a| {
+        a.storm_views.picture_key(view).is_some() && a.storm_pose(view).is_none()
+    });
+    let x = |scene: &operandi_core::Scene| scene.items[0].transform.translation.x;
+    let before = x(&a.editor.scene);
+    a.editor.scene.item_mut(id).unwrap().transform.translation.x += 0.5;
+    // Past the view's next look for changes (`SCENE_CHECK`): this frame
+    // queues the moved scene, whose picture can't be back yet.
+    std::thread::sleep(Duration::from_millis(40));
+    kit_render::set_kit_renderers(table.clone());
+    draw(&mut a, &ctx, Vec2::new(800., 600.), vec![]);
+    let pose = a
+        .storm_pose(view)
+        .expect("the picture is behind the moved box");
+    assert_eq!(x(&pose), before, "drawn where Storm's picture shows it");
+    assert_eq!(pose.selection, a.editor.scene.selection);
+    frames_until(&mut a, &ctx, &table, "Storm's picture of the move", |a| {
+        a.storm_pose(view).is_none()
+    });
+    kit_render::set_kit_renderers(Vec::new());
+}
+
 /// Orbit frame time in the Storm mode on an imported USD scene, for the
 /// H4 report (opt-in; needs the USD and Cycles libraries and the built
 /// helper):
@@ -423,6 +531,8 @@ fn render_exports_include_automatic_and_manual_card_memory_unloads() {
             .into_owned(),
         view: operandi_cycles::View::perspective(eye, right, up, forward, 0.5),
         size: [64, 64],
+        number: 1,
+        display: std::sync::Arc::new(app.editor.scene.clone()),
     }
     .snapshot()
     .unwrap();

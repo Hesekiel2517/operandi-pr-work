@@ -44,6 +44,8 @@ The Schematic moves like an orthographic 3D view, with the same keys from your n
 - Drag a node to move it. Its new place is saved with the scene, and the move is one undo step.
 - Click an item's node to select the item.
 - An expression node shows its formula under its name; hover it to see the whole formula and what it drives.
+- To write an expression's formula, right-click the node and choose **Edit Expression…** (it also opens by itself when you add an Expression from **Add ▾**). Type the formula, for example `speed * 2 + sin(time)`, and press Enter or **OK**. Each name in it becomes an input port on the node, ready to wire; `time` (seconds), `frame`, `pi` and `e` are built in and need no wire. A formula with a mistake isn't taken: the prompt says where the mistake is. Each change is one undo step.
+- A **Math** node shows its operation under its name (A + B, A − B, A × B, A ÷ B, min(A, B), max(A, B) or A ^ B). To change it, right-click the node and pick **Add**, **Subtract**, **Multiply**, **Divide**, **Minimum**, **Maximum** or **Power** at the top of the menu; the ticked one is the current operation. Each change is one undo step.
 - Drag from an output port (right side) to an input port (left side) to wire them. The **+** port on an item asks which channel to use.
 - Click a wire to select it, then press Delete to delete the link.
 - Press Delete with a node selected to take it off the page. The scene keeps it. To delete a rig piece from the scene, right-click it and choose **Delete Piece**.

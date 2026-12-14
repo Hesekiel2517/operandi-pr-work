@@ -931,10 +931,8 @@ pub(crate) fn op_icon(id: &str) -> Option<crate::icons::Icon> {
         "deform.transform.item" => "transform",
         "deform.rotate.item" => "rotate",
         "deform.magnet.item" => "soft-move",
-        "deform.weightInfluence.item" => "vmap-paint",
         "deform.pushInfluence.item" => "push",
         "deform.morphInfluence.item" => "vmap-set-value",
-        "deform.vortex.item" => "vortex",
         "deform.wrap.item" => "uv-unwrap",
         "deform.lattice.item" => "cube",
         // The studio Cage Deformer icon (#251).
@@ -1933,6 +1931,13 @@ impl Operandi {
         if def_id == operandi_core::meshop_python::PYTHON_MESHOP {
             dragged |=
                 crate::python_meshop_ui::sections(ui, item.id, op_id, values, status, changes);
+        }
+        // DI-02: a deformer's Influence picks the points it moves.
+        if operandi_core::meshop_types::op_def(def_id).is_some_and(|d| d.has_influence()) {
+            let result = self.editor.stack_result(item.id);
+            let mut meshes: Vec<&operandi_core::Mesh> = vec![&item.mesh];
+            meshes.extend(result.as_ref().map(|e| &*e.mesh));
+            crate::items::deformer_influence_ui::section(ui, &meshes, values, changes);
         }
         if def_id == operandi_core::meshop_cage::CAGE_ID
             && let Some(e) =

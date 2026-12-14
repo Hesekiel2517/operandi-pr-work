@@ -21,6 +21,8 @@
 //! [`render_scene`] puts the icon's items into a fresh copy of the studio,
 //! so the studio's camera, lights, sky and materials always win and an
 //! icon can't drift from the shared look by editing its own copy.
+mod channels;
+
 use glam::DVec3;
 use operandi_core::shader_tree::{
     GroupMask, MaterialChannels, NewLayer, NodeKind, TagMask, TagType,
@@ -1225,6 +1227,38 @@ pub enum Sample {
     AdvancedHandles,
     /// Bug report: a red beetle.
     BugIcon,
+    /// Channels panel header (CHL-130): Load Animated Only.
+    ChannelsAnimatedOnly,
+    /// Channels panel header (CHL-130): Load Group Members.
+    ChannelsGroupMembers,
+    /// Channels panel header (CHL-130): Load Item Channels.
+    ChannelsItem,
+    /// Channels panel header (CHL-130): Load Selected.
+    ChannelsLoadSelected,
+    /// Channels panel header (CHL-130): Lock.
+    ChannelsLock,
+    /// Channels panel header (CHL-130): view options gear.
+    ChannelsOptions,
+    /// Channels panel header (CHL-130): search funnel.
+    ChannelsSearch,
+    /// Channels panel header (CHL-130): search funnel, lit while the row is open.
+    ChannelsSearchOn,
+    /// Channels panel header (CHL-130): Load Transform Channels.
+    ChannelsTransform,
+    /// Channels panel Haul column: drag arrows any way (CHL-184 hover).
+    HaulDragAny,
+    /// Channels panel Haul column: sideways drag (CHL-181).
+    HaulDragSideways,
+    /// Channels panel Haul column: up-and-down drag (CHL-181).
+    HaulDragUpDown,
+    /// Channels panel Haul column: mouse, no button (CHL-184).
+    HaulMouse,
+    /// Channels panel Haul column: mouse, left button.
+    HaulMouseLeft,
+    /// Channels panel Haul column: mouse, middle button.
+    HaulMouseMiddle,
+    /// Channels panel Haul column: mouse, right button.
+    HaulMouseRight,
     /// Render: a ball lit on a stage.
     RenderIcon,
     /// Material tag: a tag and a red material ball.
@@ -1459,7 +1493,7 @@ pub enum Sample {
 }
 
 impl Sample {
-    pub const ALL: [Sample; 585] = [
+    pub const ALL: [Sample; 601] = [
         Sample::Cube,
         Sample::SelectedFace,
         Sample::Sphere,
@@ -1927,6 +1961,22 @@ impl Sample {
         Sample::AbsoluteScaling,
         Sample::AdvancedHandles,
         Sample::BugIcon,
+        Sample::ChannelsAnimatedOnly,
+        Sample::ChannelsGroupMembers,
+        Sample::ChannelsItem,
+        Sample::ChannelsLoadSelected,
+        Sample::ChannelsLock,
+        Sample::ChannelsOptions,
+        Sample::ChannelsSearch,
+        Sample::ChannelsSearchOn,
+        Sample::ChannelsTransform,
+        Sample::HaulDragAny,
+        Sample::HaulDragSideways,
+        Sample::HaulDragUpDown,
+        Sample::HaulMouse,
+        Sample::HaulMouseLeft,
+        Sample::HaulMouseMiddle,
+        Sample::HaulMouseRight,
         Sample::RenderIcon,
         Sample::TagMaterial,
         Sample::TagPart,
@@ -2643,7 +2693,8 @@ impl Sample {
             Sample::UvTileRight => "uv-tile-right",
             Sample::UvTileUp => "uv-tile-up",
             Sample::UvTileDown => "uv-tile-down",
-            _ => return None,
+            // The Channels panel's samples are named in their own module.
+            _ => return channels::slug(self),
         })
     }
 
@@ -12074,7 +12125,8 @@ fn uv_sample_mesh_6(sample: Sample) -> Result<Option<Mesh>> {
                 )?,
             ])?
         }
-        _ => return Ok(None),
+        // The Channels panel's samples are built in their own module.
+        _ => return channels::sample_mesh(sample),
     }))
 }
 

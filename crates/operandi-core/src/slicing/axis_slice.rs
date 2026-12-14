@@ -45,8 +45,9 @@ impl Default for AxisSlice {
 }
 
 /// Most cuts on one axis (Size mode on a tiny spacing would otherwise make
-/// millions).
-pub const AXIS_SLICE_MAX_CUTS: usize = 1000;
+/// millions of planes). Memory is guarded separately: the slice stops when
+/// the mesh would pass the mesh size limit.
+pub const AXIS_SLICE_MAX_CUTS: usize = 100_000;
 
 /// The cut positions on each world axis for a box `min`..`max` (spec v1).
 /// Number (AX-13): N cuts spaced s = L / (N + 1), at min + k·s + Offset
@@ -191,6 +192,9 @@ pub fn axis_slice_geometry(
             let ((mesh, new_edges, new_pieces), _) =
                 plane_cut(&out, local_origin, normal, along, 0., true, &considered)?;
             out = mesh;
+            if out.faces.len() > crate::MAX_MESH_ELEMENTS {
+                return Err("Axis Slice would make the mesh too large".into());
+            }
             considered.extend(before..out.faces.len());
             edges.extend(new_edges);
             pieces.extend(new_pieces);

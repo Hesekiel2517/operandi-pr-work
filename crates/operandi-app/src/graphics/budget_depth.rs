@@ -67,7 +67,7 @@ pub(super) fn pipeline(device: &wgpu::Device, samples: u32) -> wgpu::ComputePipe
 pub(super) struct Sampler {
     pub frame: u64,
     pub meshes_hidden: bool,
-    pub pipeline: Option<wgpu::ComputePipeline>,
+    pub pipelines: [Option<wgpu::ComputePipeline>; 2],
 }
 
 struct Read {

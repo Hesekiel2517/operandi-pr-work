@@ -139,6 +139,9 @@ pub struct PivotRequest<'a> {
     /// when the falloff reads a vertex map. Finding them reads the whole
     /// mesh once, so it is left out otherwise.
     pub partners: bool,
+    /// AAX-10/11: the frame Automatic's axis handle turned to, used in
+    /// place of Automatic's own axes (`Editor::auto_axis_turn`).
+    pub turn: Option<DMat3>,
 }
 
 /// Whether a centre rule takes its centre from the selection (ACS-01
@@ -257,6 +260,18 @@ impl PivotRequest<'_> {
     /// drives the edit (S-03, `MirrorMap`), and the other side gets the
     /// mirror image of this frame (S-04).
     pub fn frame(&self) -> Result<ActionFrame> {
+        let mut frame = self.rules_frame()?;
+        // AAX-10/11: a turned Automatic frame wins over the rules' axes.
+        if let Some(turn) = self.turn
+            && self.context.axis_rule() == Some(crate::AxisRule::Auto)
+        {
+            frame.basis = turn;
+        }
+        Ok(frame)
+    }
+
+    /// [`Self::frame`] as the centre and axis rules give it.
+    fn rules_frame(&self) -> Result<ActionFrame> {
         let plain = self.plain_frame()?;
         let Some(symmetry) = self.mesh_symmetry() else {
             let center = self.placed.unwrap_or(plain.center);
@@ -967,6 +982,7 @@ impl crate::Editor {
             symmetry: self.active_symmetry(),
             placed: None,
             partners: false,
+            turn: self.auto_axis_turn(),
         }
     }
 

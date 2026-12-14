@@ -234,6 +234,10 @@ impl OpKind {
     pub fn takes_selection(&self) -> bool {
         self.def().is_some_and(|d| d.takes_selection())
     }
+    /// Whether it is a deformer step with an Influence section (DI-02).
+    pub fn has_influence(&self) -> bool {
+        self.def().is_some_and(|d| d.has_influence())
+    }
     fn version(&self) -> u32 {
         match self {
             Self::Placeholder { version, .. } => *version,
@@ -421,6 +425,13 @@ fn saved_form(kind: &OpKind) -> (String, serde_json::Value) {
 /// its generator; anything it can't read stays a placeholder that saves
 /// back unchanged (SAFE-12).
 fn read_saved(type_id: &str, version: u32, values: serde_json::Value) -> OpKind {
+    // DI-06, DI-08: retired deformer types load as the ones replacing them.
+    if version == 1
+        && let Some((new_type, new_version, new_values)) =
+            crate::meshops::meshop_deformer_influence::retired_type(type_id, &values)
+    {
+        return OpKind::from_raw(new_type, new_version, new_values);
+    }
     if type_id != CLONE_EFFECTOR {
         return OpKind::from_raw(type_id, version, values);
     }

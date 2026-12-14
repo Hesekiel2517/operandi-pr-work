@@ -7,6 +7,7 @@ pub(crate) mod cage_ui;
 pub(crate) mod create_utility;
 #[cfg(test)]
 pub(crate) mod create_utility_tests;
+pub(crate) mod deformer_influence_ui;
 pub(crate) mod duplicate_item_rows;
 pub(crate) mod generator_ui;
 #[cfg(test)]

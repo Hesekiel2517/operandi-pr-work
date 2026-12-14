@@ -513,6 +513,14 @@ fn perspective(camera: &Camera) -> Option<operandi_cycles::View> {
     Some(view)
 }
 
+/// A look under Storm's picture: no fill of Operandi's own (Storm draws
+/// the surfaces), the view's wire kept (#1122), and selected polygons
+/// tinted over the picture (#1229, gpu/storm_marks.rs).
+fn storm_raster_look(look: &mut crate::gpu::Look) {
+    look.style = crate::view_display::Style::Wireframe;
+    look.marks_only = true;
+}
+
 fn cycles_raster_look(look: &mut crate::gpu::Look) {
     // Cycles adds a surface even in a wire-only view. Shaded looks already
     // describe the normal occluders, including displacement and transparency.
@@ -650,16 +658,18 @@ impl Operandi {
         picture: Option<ViewportPicture>,
         mut triangles: Vec<crate::gpu::Vertex>,
     ) -> (Option<ViewportPicture>, Vec<crate::gpu::Vertex>) {
-        use crate::view_display::{Overlay, Style};
         let storm = self.storm_on(self.drawing_view);
         if storm {
             triangles.clear();
         }
         if let Some(world) = world {
             if storm {
+                // Storm draws the surfaces; Operandi adds no fill of its
+                // own, only the wire the view's Wireframe Overlay asks for
+                // (#1122, Jason 2026-12-12: the toggle works in Storm too),
+                // depth-tested against Storm's picture.
                 for look in &mut world.looks {
-                    look.style = Style::Wireframe;
-                    look.overlay = Overlay::None;
+                    storm_raster_look(look);
                 }
                 world.shadows = false;
             } else if picture.as_ref().is_some_and(|frame| frame.depth.is_none()) {
@@ -768,6 +778,25 @@ mod tests {
                 assert_eq!(cycles.fades_small_wire(), normal.fades_small_wire());
                 assert_eq!(cycles.style, normal.style);
                 assert_eq!(cycles.transparency, normal.transparency);
+            }
+        }
+    }
+
+    #[test]
+    fn storm_view_keeps_the_wireframe_overlay() {
+        // #1122: the Wireframe toggle works over Storm's picture.
+        use crate::view_display::{Overlay, Style};
+        let mut app = app();
+        for overlay in [Overlay::Uniform, Overlay::Colored, Overlay::None] {
+            app.display.settings.active.overlay = overlay;
+            for normal in crate::gpu::Look::pair(&app.display, operandi_core::Mode::Polygon) {
+                let mut storm = normal;
+                storm_raster_look(&mut storm);
+                assert_eq!(storm.style, Style::Wireframe, "Storm draws the fill");
+                // #1229: but the selected polygons still tint its picture.
+                assert!(storm.marks_only && !normal.marks_only);
+                assert_eq!(storm.overlay, normal.overlay);
+                assert_eq!(storm.opacity, normal.opacity);
             }
         }
     }
@@ -1261,13 +1290,17 @@ mod tests {
     }
 
     #[test]
-    fn cycles_view_gpu_upscales_blocks_and_hides_every_scene_layer_during_orbit() {
+    fn cycles_view_gpu_upscales_blocks_and_keeps_the_grid_during_orbit() {
         let Some(gpu) = crate::performance_tests::headless_gpu() else {
             eprintln!("Skipped block readback: no graphics adapter");
             return;
         };
         let mut app = app();
         app.viewport_gpu = Some(crate::gpu::ViewportGpu::new(gpu));
+        app.camera.pitch = 0.6;
+        app.camera.distance = 6.;
+        app.display.settings.drawing.grid = false;
+        app.display.settings.drawing.grid_axes = false;
         enable_test_view(&mut app);
         let ctx = egui::Context::default();
         let window = vec2(813., 609.);
@@ -1301,6 +1334,20 @@ mod tests {
             let y = pixel as u32 / size[0];
             assert_eq!(*value, colour(x / d, y / d), "viewport pixel ({x}, {y})");
         }
+        app.display.settings.drawing.grid = true;
+        draw(&mut app, &ctx, window, vec![]);
+        assert!(app.cycles_hides_overlays(), "the picture is still coarse");
+        let (drawn, with_grid) = app.viewport_gpu.as_ref().unwrap().read_view(view).unwrap();
+        assert_eq!(drawn, size);
+        assert!(
+            with_grid
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .zip(bytes.as_chunks::<4>().0)
+                .any(|(grid, background)| grid != background),
+            "the enabled grid must be drawn over the coarse orbit picture"
+        );
     }
 
     #[test]

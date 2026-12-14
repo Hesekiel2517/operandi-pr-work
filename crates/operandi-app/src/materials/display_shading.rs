@@ -169,6 +169,7 @@ const WGSL: &str = r#"
 struct Look {
   mode: vec4<f32>, wire: vec4<f32>,
   cool: vec4<f32>, warm: vec4<f32>,
+  hover_tint: vec4<f32>,
   plain: vec4<f32>, inactive: vec4<f32>,
   ambient: vec4<f32>,
   t_front: vec4<f32>, t_back: vec4<f32>, t_mode: vec4<f32>,
@@ -186,10 +187,12 @@ struct Look {
   // A slim fill corner's vertex-map colour (gpu.rs Look, fill_slim.rs).
   plain_map: vec4<f32>,
   // Signed Fast strength and signed screen-space receiver. Negative selects material layers.
-  curvature: vec4<f32>,
+  curvature: vec4<f32>, // curvature strength/receiver, wire AA mode/pixel size
   // Advanced: (material detail, textures, normal maps, bump maps) and
   // (ordered dither, shadow filter, area light samples, AO receiver).
   advanced: vec4<f32>, advanced_effects: vec4<f32>,
+  // The colour space (gpu/view_colour.wgsl): (0 sRGB, 1 Linear, 2 OCIO; -, -, -).
+  colour: vec4<f32>,
 };
 @group(1) @binding(0) var<uniform> look: Look;
 // A view-space direction in world space (display_shading.rs ViewBasis).

@@ -3,7 +3,7 @@
 struct Params {
     projection: vec4<f32>,
     tuning: vec4<f32>, // orthographic depth offset, radius, intensity, blur radius
-    curvature: vec4<f32>, // curvature strength, smooth normals mode, unused, unused
+    curvature: vec4<f32>, // curvature strength, smooth normals mode, sample shift (x/y)
 };
 @group(0) @binding(0) var<uniform> params: Params;
 @group(0) @binding(1) var depth: {depth_type};
@@ -29,7 +29,7 @@ fn view_position(p: vec2<i32>, z: f32) -> vec3<f32> {
     let uv = (vec2<f32>(p) + 0.5) / vec2<f32>(textureDimensions(depth));
     let xy = (uv * 2.0 - 1.0) * vec2<f32>(1.0, -1.0);
     let w = select(1.0, z, params.projection.z > 0.5);
-    return vec3<f32>(xy * w / params.projection.xy, z);
+    return vec3<f32>((xy - params.curvature.zw) * w / params.projection.xy, z);
 }
 
 fn nearest_depth(p: vec2<i32>) -> f32 {

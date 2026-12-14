@@ -229,12 +229,24 @@ impl Operandi {
     }
 
     pub(crate) fn timeline_ui(&mut self, ui: &mut Ui) {
-        let full = ui.max_rect();
-        // A popover copy (panel_popover.rs) leaves the docked strip's rect.
-        if !crate::tree_list::drawing_copy(ui.ctx()) {
-            self.timeline.rect = full;
+        self.timeline_body(ui, true);
+    }
+
+    pub(crate) fn timeline_dock_ui(&mut self, ui: &mut Ui) {
+        if !crate::anim_switch::enabled() {
+            return;
         }
-        let rate = self.editor.scene.time.rate;
+        // UIC-220: the zone and the full-width Timeline share scene time,
+        // but their controls need separate ids when both are visible.
+        let ctx = ui.ctx().clone();
+        let salt = ui.id();
+        crate::tree_list::as_copy(&ctx, salt, || self.timeline_body(ui, false));
+        if !self.timeline.open {
+            self.timeline.rect = ui.max_rect();
+        }
+    }
+
+    fn timeline_resize_edge(&mut self, ui: &mut Ui, full: Rect) {
         // TL-02: drag the top edge for the height.
         let edge = Rect::from_min_max(full.min, pos2(full.max.x, full.min.y + 4.));
         let edge_r = ui.interact(
@@ -260,6 +272,18 @@ impl Operandi {
         }
         if edge_r.drag_stopped() {
             self.timeline.drag = None;
+        }
+    }
+
+    fn timeline_body(&mut self, ui: &mut Ui, resizable: bool) {
+        let full = ui.max_rect();
+        // A popover or viewport copy leaves the full-width strip's rect.
+        if !crate::tree_list::drawing_copy(ui.ctx()) {
+            self.timeline.rect = full;
+        }
+        let rate = self.editor.scene.time.rate;
+        if resizable {
+            self.timeline_resize_edge(ui, full);
         }
         let h = full.height();
         let markers = h >= WITH_MARKERS - 1.;
@@ -1592,6 +1616,53 @@ impl Operandi {
         let rate = self.editor.scene.time.rate;
         let current = self.editor.scene.time.current;
         let settings = self.editor.scene.animation.settings.clone();
+        self.timeline_mode_and_auto_key(ui, settings.auto_key);
+        self.timeline_transport(ui, rate, current, settings.display);
+        self.timeline_key_steps(ui);
+        self.timeline_extended_buttons(ui);
+        // CP-30: the channel panel's set.
+        self.channel_set_menu(ui);
+        // TK-41: Apply / Discard while edits are pending.
+        let pending = animation::pending(&self.editor.scene).len();
+        if pending > 0 {
+            ui.separator();
+            ui.colored_label(
+                crate::form::status::edited_yellow(),
+                format!("{pending} edited, not keyed"),
+            );
+            self.tbi(
+                ui,
+                Icon::ApplyKeys,
+                "Apply: key the edited channels",
+                "",
+                "operandi.key.apply",
+            );
+            self.tbi(
+                ui,
+                Icon::DiscardKeys,
+                "Discard the edits",
+                "",
+                "operandi.key.discard",
+            );
+        }
+        if let Some((done, all, _)) = self.editor.anim.progress.clone() {
+            ui.separator();
+            ui.label(format!("Frame {done} of {all}"));
+            self.tb(
+                ui,
+                "Cancel",
+                "Stop the frame render or playblast",
+                "",
+                "operandi.render.cancelRange",
+            );
+        }
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            self.time_settings_button(ui)
+        });
+    }
+
+    /// TL-03 Standard / Extended toggle and the Auto Key menu (TK-30 / TL-30).
+    fn timeline_mode_and_auto_key(&mut self, ui: &mut Ui, auto: AutoKey) {
         // TL-03: Standard / Extended.
         let ext = ui
             .selectable_label(self.timeline.extended, if self.timeline.extended { "«" } else { "»" })
@@ -1600,7 +1671,6 @@ impl Operandi {
             self.timeline.extended = !self.timeline.extended;
         }
         // TK-30 / TL-30: Auto Key, lit when not Off (UIC-23).
-        let auto = settings.auto_key;
         let label = egui::RichText::new(format!("Auto Key: {} ⏷", auto.label()));
         let label = if auto == AutoKey::Off {
             label
@@ -1628,6 +1698,16 @@ impl Operandi {
             self.execute(&format!("operandi.key.autoKey mode:{}", mode.name()));
         }
         ui.separator();
+    }
+
+    /// Time field and the frame, play and step buttons.
+    fn timeline_transport(
+        &mut self,
+        ui: &mut Ui,
+        rate: operandi_core::time_tick::FrameRate,
+        current: Tick,
+        display: TimeDisplay,
+    ) {
         if self.timeline.extended {
             self.tbi(
                 ui,
@@ -1652,7 +1732,7 @@ impl Operandi {
             "operandi.time.step frames:-1",
         );
         // The frame field (UIC-51/52).
-        let shown = animation::time_text(settings.display, rate, current);
+        let shown = animation::time_text(display, rate, current);
         let mut text = self.timeline.frame_text.clone().unwrap_or(shown);
         let r = ui.add(
             egui::TextEdit::singleline(&mut text)
@@ -1667,7 +1747,7 @@ impl Operandi {
         if r.lost_focus() {
             self.timeline.frame_text = None;
             if ui.input(|i| i.key_pressed(Key::Enter)) {
-                match animation::parse_time(settings.display, rate, &text) {
+                match animation::parse_time(display, rate, &text) {
                     Ok(t) => {
                         let f = animation::frames(rate, t);
                         self.execute(&format!("operandi.time.set frame:{}", fmt(f)));
@@ -1711,6 +1791,10 @@ impl Operandi {
                 "operandi.time.go to:lastKey",
             );
         }
+    }
+
+    /// The key-to-key buttons.
+    fn timeline_key_steps(&mut self, ui: &mut Ui) {
         ui.separator();
         self.tbi(
             ui,
@@ -1740,6 +1824,10 @@ impl Operandi {
             "Next Key",
             "operandi.time.go to:nextKey",
         );
+    }
+
+    /// The Extended row: key buttons, setup, rig pop-ups.
+    fn timeline_extended_buttons(&mut self, ui: &mut Ui) {
         if self.timeline.extended {
             ui.separator();
             self.tbi(
@@ -1781,7 +1869,7 @@ impl Operandi {
                 ui,
                 Icon::GraphEditor,
                 "Graph Editor",
-                "",
+                "Graph Editor",
                 "operandi.graph.open",
             );
             self.tbi(
@@ -1872,45 +1960,6 @@ impl Operandi {
                 "operandi.rig.bake",
             );
         }
-        // CP-30: the channel panel's set.
-        self.channel_set_menu(ui);
-        // TK-41: Apply / Discard while edits are pending.
-        let pending = animation::pending(&self.editor.scene).len();
-        if pending > 0 {
-            ui.separator();
-            ui.colored_label(
-                crate::form::status::edited_yellow(),
-                format!("{pending} edited, not keyed"),
-            );
-            self.tbi(
-                ui,
-                Icon::ApplyKeys,
-                "Apply: key the edited channels",
-                "",
-                "operandi.key.apply",
-            );
-            self.tbi(
-                ui,
-                Icon::DiscardKeys,
-                "Discard the edits",
-                "",
-                "operandi.key.discard",
-            );
-        }
-        if let Some((done, all, _)) = self.editor.anim.progress.clone() {
-            ui.separator();
-            ui.label(format!("Frame {done} of {all}"));
-            self.tb(
-                ui,
-                "Cancel",
-                "Stop the frame render or playblast",
-                "",
-                "operandi.render.cancelRange",
-            );
-        }
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            self.time_settings_button(ui)
-        });
     }
 
     /// TK-03: the gear button and its settings popover.

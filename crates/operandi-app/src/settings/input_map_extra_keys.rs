@@ -21,11 +21,12 @@ const MODE_NAMES: [&str; 4] = ["Vertices", "Edges", "Polygons", "Items"];
 
 /// The panels a key can be scoped to from the editor (the Render
 /// window's keys live in that window's own rows).
-const PANELS: [(Panel, &str); 4] = [
+const PANELS: [(Panel, &str); 5] = [
     (Panel::Any, "Anywhere"),
     (Panel::View, "Over a 3D or UV view"),
     (Panel::ItemsList, "Over the Items list"),
     (Panel::MeshStack, "Over the Mesh Stack"),
+    (Panel::ChannelsList, "Over the Channels panel"),
 ];
 
 /// Whether a tool may, must not or must be active.
@@ -109,6 +110,7 @@ pub fn scope_words(scope: &KeyScope) -> String {
         Panel::ItemsList => "Over the Items list",
         Panel::RenderWindow => "In the Render window",
         Panel::MeshStack => "Over the Mesh Stack",
+        Panel::ChannelsList => "Over the Channels panel",
     };
     let modes: Vec<&str> = MODES
         .iter()

@@ -22,8 +22,9 @@ use crate::procedural::{
 use crate::process_occlusion::{Occlusion, OcclusionType, Process};
 use crate::scene::Scene;
 use crate::shader_tree::{
-    BlendMode, GroupMask, ImageSettings, Layer, MaterialChannels, Node, NodeKind, Projection,
-    ShaderTree, ShadingModel, Swizzle, TextureEffect, TextureLayer, TextureSource, TwoZone,
+    BlendMode, Channel, GroupMask, ImageSettings, Layer, MaterialChannels, Node, NodeKind,
+    Projection, ShaderTree, ShadingModel, Swizzle, TextureEffect, TextureLayer, TextureSource,
+    TwoZone,
 };
 use crate::texture_locator::{TextureLocator, Tiling};
 use std::collections::BTreeMap;
@@ -455,6 +456,20 @@ pub fn material_channels(m: &PresetItem, notes: &mut Vec<(bool, String)>) -> Mat
     };
     let (mut mc, more) = openpbr::to_material(&values);
     notes.extend(more.into_iter().map(|n| (true, n)));
+    // A source or Fresnel-derived index may exceed the native channel.
+    // Use the validator's range so one material doesn't reject the import.
+    if let Some((_, Channel::Number(index, _, max))) = mc
+        .channels()
+        .into_iter()
+        .find(|(name, _)| *name == "Refractive Index")
+        && *index > max
+    {
+        notes.push((
+            true,
+            format!("Refractive Index {index:.3} clamped to {max}"),
+        ));
+        *index = max;
+    }
     if advanced {
         // Physically Based keeps Diffuse Amount apart from the colour, so
         // a Diffuse Amount layer multiplies the base as in Modo.

@@ -6,7 +6,7 @@
 //! is (1 - (d / Radius)²)²; a new step pulls 0.5 m up within 1 m.
 use crate::mesh_stack_builtin::distance;
 use crate::meshop_deformer_common::{FOLDER, deform, strength};
-use crate::meshop_types::{OpContext, OpDef, SelElement, Typed, TypedOp};
+use crate::meshop_types::{OpContext, OpDef, Typed, TypedOp};
 use crate::{Mesh, Result};
 use glam::DVec3;
 use serde::{Deserialize, Serialize};
@@ -71,23 +71,20 @@ impl TypedOp for MagnetOp {
 }
 
 pub(crate) fn entries() -> Vec<Arc<dyn OpDef>> {
-    crate::meshop_types::with_element(
-        vec![Arc::new(Typed::<MagnetOp>::new(
-            MAGNET_ID,
-            "Magnet",
-            FOLDER,
-            true,
-            vec![
-                distance("centerX", "Center X"),
-                distance("centerY", "Center Y"),
-                distance("centerZ", "Center Z"),
-                distance("radius", "Radius"),
-                distance("offsetX", "Offset X"),
-                distance("offsetY", "Offset Y"),
-                distance("offsetZ", "Offset Z"),
-                strength(),
-            ],
-        ))],
-        SelElement::Point,
-    )
+    crate::meshops::meshop_deformer_influence::deformers(vec![Arc::new(Typed::<MagnetOp>::new(
+        MAGNET_ID,
+        "Magnet",
+        FOLDER,
+        true,
+        vec![
+            distance("centerX", "Center X"),
+            distance("centerY", "Center Y"),
+            distance("centerZ", "Center Z"),
+            distance("radius", "Radius"),
+            distance("offsetX", "Offset X"),
+            distance("offsetY", "Offset Y"),
+            distance("offsetZ", "Offset Z"),
+            strength(),
+        ],
+    ))])
 }
