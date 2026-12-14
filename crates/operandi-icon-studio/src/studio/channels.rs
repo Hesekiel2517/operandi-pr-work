@@ -4,8 +4,8 @@
 //! (plain and lit, CHL-190) and the gear; and the Haul column's marks
 //! (CHL-181..184): a mouse with no button or one button lit, and the
 //! sideways, up-and-down and any-way drag arrows.
-use super::*;
 use super::frame_modes;
+use super::*;
 
 /// Teeth on the options gear.
 const GEAR_TEETH: u32 = 8;

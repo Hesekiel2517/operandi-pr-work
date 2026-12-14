@@ -79,7 +79,9 @@ impl Operandi {
             "{label} selection mode{shortcut}\nClick again to go back to Items.\n\
              Right-click or ▾: choose Center or Pivot."
         ));
-        let anchor = arrow.rect.union(arrow.rect.translate(vec2(-BUTTON_SIZE, 0.)));
+        let anchor = arrow
+            .rect
+            .union(arrow.rect.translate(vec2(-BUTTON_SIZE, 0.)));
         let arrow = arrow.on_hover_text("Center or Pivot");
         let chosen = egui::Popup::menu(&arrow)
             .id(Id::new("center-pivot-popup"))
@@ -108,8 +110,7 @@ impl Operandi {
         label: &str,
         active: bool,
     ) -> Response {
-        let (rect, button) =
-            ui.allocate_exact_size(vec2(BUTTON_SIZE, BUTTON_SIZE), Sense::click());
+        let (rect, button) = ui.allocate_exact_size(vec2(BUTTON_SIZE, BUTTON_SIZE), Sense::click());
         // UIC-01 / UIC-23: lit in the accent while the mode is on.
         ui.painter()
             .rect_filled(rect, 2., theme::chrome::button_fill(&button, active));
@@ -133,8 +134,7 @@ impl Operandi {
 
     /// The narrow ▾ button that opens the list.
     fn center_pivot_arrow(&mut self, ui: &mut Ui) -> Response {
-        let (rect, arrow) =
-            ui.allocate_exact_size(vec2(ARROW_WIDTH, BUTTON_SIZE), Sense::click());
+        let (rect, arrow) = ui.allocate_exact_size(vec2(ARROW_WIDTH, BUTTON_SIZE), Sense::click());
         ui.painter()
             .rect_filled(rect, 2., theme::chrome::button_fill(&arrow, false));
         let c = rect.center();
@@ -204,7 +204,10 @@ mod tests {
         let ctx = Context::default();
         a.pick_center_pivot(&ctx, Mode::Pivot);
         assert_eq!(a.editor.scene.selection.mode, Mode::Pivot, "{}", a.status);
-        assert_eq!(ctx.data(|d| d.get_temp::<Mode>(face_id())), Some(Mode::Pivot));
+        assert_eq!(
+            ctx.data(|d| d.get_temp::<Mode>(face_id())),
+            Some(Mode::Pivot)
+        );
         // Picking the mode that is already on never turns it off.
         a.pick_center_pivot(&ctx, Mode::Pivot);
         assert_eq!(a.editor.scene.selection.mode, Mode::Pivot);

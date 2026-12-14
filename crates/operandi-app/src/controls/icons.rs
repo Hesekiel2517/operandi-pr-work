@@ -659,6 +659,10 @@ pub enum Icon {
     HaulMouseMiddle,
     /// Channels panel Haul column (CHL-181..184): mouse, right button.
     HaulMouseRight,
+    /// Mode bar: Center selection mode (nested with Pivot).
+    CenterMode,
+    /// Mode bar: Pivot selection mode (nested with Center).
+    PivotMode,
 }
 /// One table: each icon's file in assets/icons (named as in the generator's
 /// output) and its embedded artwork. Add Loop uses the Loop Cut artwork;
