@@ -1624,7 +1624,8 @@ fn falloff_shows_as_surface_shading() {
     let mut loose = (*mesh).clone();
     loose.vertices.push(DVec3::ZERO);
     assert!(*a.falloff_dots(&loose).last().unwrap());
-    a.display.set_style(crate::view_display::Style::Wireframe, false);
+    a.display
+        .set_style(crate::view_display::Style::Wireframe, false);
     assert!(a.falloff_dots(&mesh).iter().all(|&d| d));
     // PF-01: with one point selected, only it can weigh anything.
     a.editor.scene.selection.vertices = vec![0].into();
