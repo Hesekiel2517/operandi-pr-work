@@ -527,14 +527,14 @@ fn keys_select_and_drag_with_a_tool_active() {
 
 /// Press at `from`, move to `to` and release, holding `mods` all along.
 fn drag_holding(a: &mut Operandi, ctx: &Context, from: Pos2, to: Pos2, mods: Modifiers) {
-    let mut frame = |a: &mut Operandi, events: Vec<Event>| {
+    let frame = |a: &mut Operandi, events: Vec<Event>| {
         let raw = egui::RawInput {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, SIZE)),
             modifiers: mods,
             events,
             ..Default::default()
         };
-        ctx.run(raw, |ctx| {
+        let _ = ctx.run(raw, |ctx| {
             egui::CentralPanel::default().show(ctx, |ui| a.graph_editor_ui(ui));
         });
     };
@@ -570,8 +570,14 @@ fn the_native_preset_pans_the_graph_with_alt_shift_left_drag() {
     };
     drag_holding(&mut a, &ctx, from, from + vec2(80., 30.), mods);
     let after = a.graph_key_screen_pos(&y, 12.).unwrap();
-    assert!((after.x - before.x - 80.).abs() < 2., "{before:?} -> {after:?}");
-    assert!((after.y - before.y - 30.).abs() < 2., "{before:?} -> {after:?}");
+    assert!(
+        (after.x - before.x - 80.).abs() < 2.,
+        "{before:?} -> {after:?}"
+    );
+    assert!(
+        (after.y - before.y - 30.).abs() < 2.,
+        "{before:?} -> {after:?}"
+    );
     assert_eq!(a.editor.scene.animation, keys, "a pan edits no keys");
     assert!(a.editor.live_selected_keys().is_empty(), "no box select");
 }
@@ -592,9 +598,15 @@ fn the_native_preset_zooms_the_graph_with_alt_ctrl_left_drag() {
         ctrl: true,
         ..Modifiers::NONE
     };
-    // Dragging left zooms in (as the Alt+Shift+right time zoom).
-    drag_holding(&mut a, &ctx, from, from - vec2(60., 0.), mods);
+    // Dragging right zooms in, as the graph's own Alt+Shift zooms do.
+    drag_holding(&mut a, &ctx, from, from + vec2(60., 0.), mods);
     let after = gap(&a);
-    assert!(after.0 > before.0 * 1.1, "time zoomed in: {before:?} -> {after:?}");
-    assert!(after.1 > before.1 * 1.1, "values zoomed in: {before:?} -> {after:?}");
+    assert!(
+        after.0 > before.0 * 1.1,
+        "time zoomed in: {before:?} -> {after:?}"
+    );
+    assert!(
+        after.1 > before.1 * 1.1,
+        "values zoomed in: {before:?} -> {after:?}"
+    );
 }
