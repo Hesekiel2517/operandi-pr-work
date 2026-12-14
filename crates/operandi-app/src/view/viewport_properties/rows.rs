@@ -359,6 +359,14 @@ fn visibility_tab() -> panel::Tab {
                         "Show Backdrop",
                         "Off hides every Backdrop in this view only",
                     ),
+                    // BD-77: beside Show Backdrop, greyed while it is off
+                    // (BD-76, UIC-92).
+                    check(
+                        key::BACKDROP_OVERLAY,
+                        "Backdrop Overlay",
+                        "Backdrops draw on top of the meshes and grid in this view; each Backdrop's Transparency sets how much of the model shows through",
+                    )
+                    .when(When::Checked(key::BACKDROPS)),
                     check(
                         key::SYMMETRY_PLANE,
                         "Show Symmetry Plane",
@@ -418,29 +426,31 @@ fn advanced_tab() -> panel::Tab {
     let check = view_check;
     PanelTab::new(
         Tab::Advanced.label(),
-        vec![Section::new(
-            "Effects",
-            vec![
-                Row::number(
-                    key::AMBIENT_INTENSITY,
-                    "Ambient Intensity",
-                    Unit::Percent,
-                    44.,
-                )
-                .range(0., 200.)
-                .tip("Advanced style: how much light the sides facing away from the light get")
-                .not_channel(),
-                Row::colour(key::AMBIENT_COLOR, "Ambient Color", [1.; 3])
-                    .tip("Advanced style: the colour of that light")
+        vec![
+            Section::new(
+                "Effects",
+                vec![
+                    Row::number(
+                        key::AMBIENT_INTENSITY,
+                        "Ambient Intensity",
+                        Unit::Percent,
+                        44.,
+                    )
+                    .range(0., 200.)
+                    .tip("Advanced style: how much light the sides facing away from the light get")
                     .not_channel(),
-                check(
-                    key::SHADOWS,
-                    "Show Shadows",
-                    "Advanced style: shadows from the scene's lights (the view light when there are none)",
-                ),
-            ],
-        ),
-        Section::new("Matcap", matcap_rows())],
+                    Row::colour(key::AMBIENT_COLOR, "Ambient Color", [1.; 3])
+                        .tip("Advanced style: the colour of that light")
+                        .not_channel(),
+                    check(
+                        key::SHADOWS,
+                        "Show Shadows",
+                        "Advanced style: shadows from the scene's lights (the view light when there are none)",
+                    ),
+                ],
+            ),
+            Section::new("Matcap", matcap_rows()),
+        ],
     )
 }
 
@@ -562,6 +572,7 @@ pub(super) fn panel_values(
         (key::CAMERAS, d.cameras),
         (key::MESHES, d.meshes),
         (key::BACKDROPS, d.backdrops),
+        (key::BACKDROP_OVERLAY, d.backdrop_overlay),
         (key::SYMMETRY_PLANE, d.symmetry_plane),
         (key::ROLLOVERS, d.rollovers),
         (key::ORBIT_SELECTED, d.orbit_selected),
@@ -749,6 +760,7 @@ pub(super) fn apply_value(
         key::CAMERAS => d.cameras = flag(values),
         key::MESHES => d.meshes = flag(values),
         key::BACKDROPS => d.backdrops = flag(values),
+        key::BACKDROP_OVERLAY => d.backdrop_overlay = flag(values),
         key::ROLLOVERS => d.rollovers = flag(values),
         key::ORBIT_SELECTED => d.orbit_selected = flag(values),
         key::INDEPENDENT_POINT_SIZE => d.independent_point_size = flag(values),

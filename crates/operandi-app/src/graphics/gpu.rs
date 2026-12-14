@@ -2590,15 +2590,22 @@ impl ViewportGpu {
             self.outline_mask_pass(world, view, outline, &views.dv, &mut encoder);
         }
         let draw_widgets = world.is_none_or(|w| w.display_override != DisplayOverride::NoWidgets);
-        if needs_wire_pass(draw_widgets, views.mv.is_some()) {
+        let overlay = under.backdrops.as_ref().filter(|b| b.overlay);
+        if needs_wire_pass(draw_widgets, views.mv.is_some()) || overlay.is_some() {
             let mut pass = Self::wire_pass(&mut encoder, &views, self.read_only_depth);
+            // Cached wireframes first, so this frame's component highlights
+            // and the rollover land on top.
+            if draw_widgets && let Some(world) = world {
+                let outlined = outlining.and(target.outline.as_ref());
+                self.draw_wires(&mut pass, world, view, outlined);
+            }
+            // BD-72/73: Backdrop Overlay pictures over the meshes, their
+            // wires and the grid, mixed by each one's Transparency; the
+            // selection highlights below still land on top (BD-Q15).
+            if let Some(backdrops) = overlay {
+                self.raster.backdrops.draw(&mut pass, backdrops);
+            }
             if draw_widgets {
-                // Cached wireframes first, so this frame's component highlights
-                // and the rollover land on top.
-                if let Some(world) = world {
-                    let outlined = outlining.and(target.outline.as_ref());
-                    self.draw_wires(&mut pass, world, view, outlined);
-                }
                 pass.set_pipeline(&self.raster.outlines);
                 eb.draw(&mut pass, 0..edges.len() as u32);
                 if let (Some(world), Some(buffer)) = (world, &overlay_edge_buffer)
@@ -3327,6 +3334,9 @@ impl ViewportGpu {
                 self.raster.grid.draw_with(pass, grids, true);
                 self.raster.backdrops.claim(pass, backdrops);
             }
+            // Backdrop Overlay (BD-72): they draw in the wire pass, over
+            // the meshes; the grid draws after the solids as with none.
+            Some(backdrops) if backdrops.overlay => {}
             // Backdrops cover the grid; every mesh covers them (BD-10).
             Some(backdrops) => {
                 self.raster.grid.draw(pass, grids);
@@ -3339,7 +3349,7 @@ impl ViewportGpu {
         }
         pass.set_pipeline(&self.raster.triangles);
         tb.draw(pass, 0..triangles.len() as u32);
-        backdrops.is_none()
+        backdrops.as_ref().is_none_or(|b| b.overlay)
     }
     /// Keep raster depth intact for the grid, selection and wire over Cycles.
     fn draw_colour_and_grid(

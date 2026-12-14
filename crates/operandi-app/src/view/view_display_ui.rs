@@ -130,6 +130,11 @@ impl Operandi {
             ui.checkbox(&mut d.grid, "Show Grid");
             ui.checkbox(&mut d.backdrops, "Show Backdrop")
                 .on_hover_text("Off hides every Backdrop in this view only");
+            ui.add_enabled_ui(d.backdrops, |ui| {
+                ui.checkbox(&mut d.backdrop_overlay, "Backdrop Overlay")
+                    .on_hover_text("Backdrops draw on top of the meshes and grid in this view (BD-72)")
+                    .on_disabled_hover_text("Turn on Show Backdrop first");
+            });
             ui.checkbox(&mut d.cameras, "Show Cameras")
                 .on_hover_text("Draw cameras in this view (off by default)");
             ui.checkbox(&mut d.lights, "Show Lights")

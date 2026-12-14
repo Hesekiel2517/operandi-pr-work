@@ -182,6 +182,7 @@ pub(crate) mod key {
     pub const SELECTED_FILLING: &str = "selected_filling";
     pub const SELECTED_OUTLINE: &str = "selected_outline";
     pub const BACKDROPS: &str = "backdrops";
+    pub const BACKDROP_OVERLAY: &str = "backdrop_overlay";
     pub const SYMMETRY_PLANE: &str = "symmetry_plane";
     pub const TRACKBALL: &str = "trackball";
     pub const ORBIT_SELECTED: &str = "orbit_selected";
