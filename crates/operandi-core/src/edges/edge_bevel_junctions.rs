@@ -1342,7 +1342,48 @@ fn general_with(
     rebuild_polygons(&facts, &mut build);
     strip_faces(&facts, &mut build);
     close_openings(&facts, &mut build)?;
-    finish(&facts, build, closed)
+    let mut welds = closed;
+    welds.extend(square_corner_welds(&facts, &build));
+    finish(&facts, build, welds)
+}
+
+/// Square and Sharp keep the corner sharp: each strip's middle row runs
+/// through the old point (EBS-03). Where two or more strips end at a point
+/// that is kept (the Mitering Offset's corner, an unselected edge into it),
+/// their middle rows land on the point itself, and the polygon closing the
+/// opening between them had no area ("Degenerate face", Jason's cylinder
+/// with boxes pushed out of its side, 2026-12-14). Those rows and the point
+/// are one point: weld them, and the polygons squashed by it go.
+fn square_corner_welds(facts: &Strips, build: &Build) -> Vec<(Vec<u32>, DVec3)> {
+    if !facts.shape.square || facts.shape.chamfer {
+        return Vec::new();
+    }
+    let owners = new_point_owners(build);
+    let used: BTreeSet<u32> = build
+        .out
+        .faces
+        .iter()
+        .map(|f| &f.vertices)
+        .chain(build.new_faces.iter().map(|(v, _)| v))
+        .flatten()
+        .copied()
+        .collect();
+    let mut on_point: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
+    for (&id, &v) in &owners {
+        let (q, at) = (build.out.vertices[id as usize], facts.p(v));
+        if is_row(&build.defs, &id) && q.distance(at) <= ON_POINT {
+            on_point.entry(v).or_default().push(id);
+        }
+    }
+    on_point
+        .into_iter()
+        .filter_map(|(v, mut ids)| {
+            if used.contains(&v) {
+                ids.push(v);
+            }
+            (ids.len() >= 2).then(|| (ids, facts.p(v)))
+        })
+        .collect()
 }
 
 /// The bevel's shape settings, worked out once.
