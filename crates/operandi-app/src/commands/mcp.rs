@@ -709,6 +709,7 @@ impl Operandi {
                     scene: scene.clone(),
                     ..Default::default()
                 };
+                self.keep_tool_memory();
                 // A new editor starts with no simulation cache: read the
                 // file's `<scene>.opsim` again, as opening it does.
                 self.editor.physics_load_cache(&path);

@@ -14,7 +14,8 @@ use glam::DVec3;
 use std::collections::BTreeSet;
 
 /// Symmetrize's options (DX-41) and starting values.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct Symmetrize {
     /// 0 X, 1 Y, 2 Z: the plane's normal axis.
     pub axis: usize,

@@ -2280,11 +2280,13 @@ impl crate::Editor {
 /// the Method and reuse the rest.
 pub enum SubdividePreset {}
 impl crate::PresetKey for SubdividePreset {
+    const NAME: &str = "SubdividePreset";
     type Value = SubdivideOptions;
 }
 
 /// UnSubdivide's last-used options (SUB-40).
 pub enum UnsubdividePreset {}
 impl crate::PresetKey for UnsubdividePreset {
+    const NAME: &str = "UnsubdividePreset";
     type Value = UnsubdivideOptions;
 }

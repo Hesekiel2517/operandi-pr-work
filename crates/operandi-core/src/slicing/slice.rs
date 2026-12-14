@@ -58,7 +58,7 @@ fn along_one_edge(mesh: &Mesh, face: usize, p: SlicePoint, q: SlicePoint) -> boo
 }
 
 /// Loop Slice's Mode: where the slices sit across the ring.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum LoopSliceMode {
     /// Each slice anywhere.
     #[default]
@@ -70,7 +70,7 @@ pub enum LoopSliceMode {
 }
 
 /// Loop Slice's Edit: what a press on the slider bar does.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum LoopSliceEdit {
     #[default]
     Move,
@@ -79,7 +79,8 @@ pub enum LoopSliceEdit {
 }
 
 /// Loop Slice options and its rings.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct LoopSlice {
     pub edit: LoopSliceEdit,
     pub mode: LoopSliceMode,
@@ -263,7 +264,7 @@ impl LoopSlice {
 }
 
 /// A cut point placed with Edge Slice, in the session's base mesh.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum SlicePoint {
     /// On edge `a`–`b`, `t` (0..1) from `a`.
     Edge { a: u32, b: u32, t: f64 },
@@ -274,7 +275,7 @@ pub enum SlicePoint {
 }
 
 /// Edge Slice's Show readout.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum SliceShow {
     None,
     /// Percent along the edge.
@@ -284,7 +285,8 @@ pub enum SliceShow {
     Distance,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct EdgeSlice {
     pub points: Vec<SlicePoint>,
     /// The path was closed on its first point.
@@ -334,7 +336,7 @@ impl EdgeSlice {
 }
 
 /// Polygon Slice's Offset Side: where the Gap sits relative to the plane.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum OffsetSide {
     /// Centred on the plane (first choice; label provisional, PS-Q2).
     #[default]
@@ -345,7 +347,7 @@ pub enum OffsetSide {
 
 /// Polygon Slice's Axis (SL-04): the direction the slice plane contains,
 /// so a cut is the Start→End line seen looking down it.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum PlaneSliceAxis {
     X,
     #[default]
@@ -375,7 +377,7 @@ impl PlaneSliceAxis {
 /// One Polygon Slice cut: the drawn line, in world space, and the work
 /// plane's normal at the time. The cutting plane holds the line and stands
 /// perpendicular to the work plane.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct PlaneCut {
     pub start: DVec3,
     pub end: DVec3,
@@ -389,7 +391,8 @@ impl PlaneCut {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct PolygonSlice {
     /// Every cut so far; the last is the current one the fields edit.
     pub cuts: Vec<PlaneCut>,
@@ -458,7 +461,8 @@ impl PolygonSlice {
 
 /// Options and placed cuts of the three Slice tools. Each tool reads its
 /// own part.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct SliceParameters {
     pub loop_slice: LoopSlice,
     pub edge_slice: EdgeSlice,
@@ -2509,6 +2513,7 @@ pub(crate) fn start(tool: Tool, scene: &Scene, preset: &SliceParameters) -> Slic
 /// The Slice tools' options from their last session.
 pub enum SlicePreset {}
 impl crate::PresetKey for SlicePreset {
+    const NAME: &str = "SlicePreset";
     type Value = SliceParameters;
 }
 

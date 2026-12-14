@@ -300,7 +300,7 @@ mod tools;
 use tools::{
     click_finish, drag_readout, drop_action_ui, empty_expand, field_handoff, help_mode, link_mode,
     live_fields, mini_properties, numeric_draft, poly_haul_drag, tag_mode_ui, tool_exit_hint,
-    tool_framing, tool_info, weld_drag,
+    tool_framing, tool_info, tool_memory_sync, weld_drag,
 };
 #[cfg(test)]
 #[allow(unused_imports)]
@@ -1166,6 +1166,8 @@ operandi_state! {
     text_editors: std::collections::HashSet<Id>,
     /// Each dialog's last OK'd values (UIC-95, form/).
     dialog_memory: form::Memory,
+    /// What every tool finished with, per user (tool_memory_sync.rs, #1424).
+    tool_memory: tool_memory_sync::ToolMemoryState,
     /// Counts gestures that write several items as one undo step
     /// (Item Transform over a multi-selection).
     fold_serial: u64,
@@ -1494,6 +1496,7 @@ impl Operandi {
             app.preview.autostart = true;
         }
         app.dialog_memory = form::Memory::load(&app.environment.paths().dialog_values());
+        app.load_tool_memory();
         // Panel sections' folds (UIC-107), shared by every panel.
         form::rows::set_folds(app.dialog_memory.panel(form::rows::FOLDS).folded);
         app.units_preferences =
@@ -1819,6 +1822,7 @@ impl Operandi {
             scene,
             ..Default::default()
         };
+        self.keep_tool_memory();
         self.name = self
             .editor
             .scene
@@ -2449,6 +2453,7 @@ impl Operandi {
             ..Default::default()
         };
         let old = std::mem::replace(&mut self.editor, fresh);
+        self.keep_tool_memory();
         // What the scene this replaces left (Close Scene on the last
         // scene) is freed off the UI thread (background_drop.rs).
         files::background_drop::drop_in_background(old);
@@ -2628,6 +2633,7 @@ impl Operandi {
             scene: scene.clone(),
             ..Default::default()
         };
+        self.keep_tool_memory();
         self.editor.restore_tool_curves();
         self.saved = scene;
         self.remember_scene(&path);
@@ -3812,6 +3818,9 @@ impl eframe::App for Operandi {
         // A quit during a camera drag keeps the view (persist_layout waits
         // for the drag to end).
         self.persist_layout_on_exit();
+        // TLM-08: the tools' last values, even with a tool still open.
+        self.sync_tool_memory();
+        self.save_tool_memory();
         self.autosave_quit();
         // Last, with everything saved: the scenes need not be freed one
         // polygon at a time (background_drop.rs, review B5).
@@ -3931,6 +3940,7 @@ impl eframe::App for Operandi {
             ctx.request_repaint_after(std::time::Duration::from_millis(50));
         }
         self.remember_action_context();
+        self.sync_tool_memory();
         self.remember_component_mode();
         self.settle_topology_pen();
         self.apply_render_preferences();

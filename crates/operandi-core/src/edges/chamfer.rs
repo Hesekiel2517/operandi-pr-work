@@ -31,7 +31,8 @@ type UvSource = (u32, u32, f64);
 use glam::DVec3;
 use std::collections::{BTreeMap, BTreeSet};
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct ChamferParameters {
     pub offset: f64,
     pub segments: u32,
@@ -981,5 +982,6 @@ pub fn chamfer_geometry(source: &Mesh, selected: &[u32], p: ChamferParameters) -
 /// Chamfer's last-used values (preset_store.rs).
 pub enum ChamferPreset {}
 impl crate::PresetKey for ChamferPreset {
+    const NAME: &str = "ChamferPreset";
     type Value = ChamferParameters;
 }

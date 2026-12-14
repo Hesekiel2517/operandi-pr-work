@@ -887,7 +887,8 @@ Provisional, for Jason to take back:
   Auto Weld merges new points that land on another point; Parallel off
   moves the Offset along the side edges; Use Material names the new
   polygons. Options and Segments/Round Level/Depth are kept between uses of
-  each tool; the width starts at zero. Square/Sharp and Width at junctions
+  each tool; the width starts at zero (superseded 2026-12-14 by TLM-01/02,
+  #1424: the width is kept too). Square/Sharp and Width at junctions
   follow the single-edge rules.
 - EBC-Q11 (new, Jason 2026-11-03): on a 2×2-segment cube, Edge Bevel of
   an edge from a face centre to an edge midpoint is refused by the
@@ -11979,3 +11980,10 @@ The original Base property detects the `rootMotion` piece. Import currently dete
 - **DH-Q1 (CL-41).** Clone's arrows follow the action axis in the reference (Element tilted them). Built world-aligned for now, the spec's LIKELY reading for a world action axis; following the Action Axis is a follow-up.
 - **DH-Q2 (RA-41, MR-61, CL-46, SC-05).** Kept as before or as the spec's provisional reading: Radial Array's End Angle grip stays; Mirror's Up cross still hinges Angle; Clone right-drag count stays (CL-22); Scatter's centre grip moves Center in the view plane.
 - **Not built yet:** CL-45 / AR-45 rows (Independent Rotation, Angle Snap, Array Rotate; behaviour not probed), SC-06 per-copy tripods (optional), Curve Clone's right-drag Closed and middle-drag delete (CVC-03).
+
+### Tools remember their settings (tool-memory-2026-12-14, #1424, provisional)
+
+- **TLM-04 action centre per tool.** AC-3 says Rotate's action centre doesn't change Move's. Operandi keeps one action centre for all tools (AC rules; its Last Selected default is already remembered across restarts), so only each tool's own options are per tool. Starting state: Rotate with Origin, then pick Move. Unclear: is the action centre really kept per toolbar entry, or is AC-3 a reading of the stored tool records?
+- **TLM-04 toolbar preset rows.** A preset row (Soft Move, Scale Absolute, the Duplicate rows ...) starts from the row's values every time and its drop isn't kept as the tool's memory. Unclear: does each row keep its own last values?
+- **TLM-06 / TLM-Q1 amounts.** Move, Rotate, Scale, Transform, Tweak, Push, Edge and Vertex Slide, Edge Weight and Edge Relax start each use with no amount; every other tool (Bevel, Inset, Extrude, Bend ...) keeps its amounts as AC-1 shows. Confirm the list.
+- **Not built yet:** Lock (TLM-12, TLM-Q2), the shared Lock UVs / Update Morphs switches (TLM-05: Operandi has no such shared switches yet), falloff settings per falloff type beyond Linear and Radial, and sculpt brush values (TLM-Q3; the sculpt panel keeps its own settings file).

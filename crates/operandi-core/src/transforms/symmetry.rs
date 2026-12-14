@@ -30,7 +30,7 @@ pub enum Side {
     Positive,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum SymmetrizeSide {
     /// Copy the positive side onto the negative side.
     Positive,

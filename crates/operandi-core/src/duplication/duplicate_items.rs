@@ -21,7 +21,7 @@ use glam::{DMat3, DMat4, DVec3};
 use std::collections::BTreeSet;
 
 /// Where new items go in the item list (DX-31 Parent).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum ParentMode {
     /// At the source's own level.
     #[default]
@@ -54,7 +54,8 @@ impl ParentMode {
 /// The Item section of a Duplicate tool (DX-31). Starting values: all off.
 /// The Instance switch is `DuplicateParameters::copier` (on for the
 /// Instance buttons, off for the plain ones; set when the tool starts).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct ItemCopies {
     pub parent: ParentMode,
     /// The source's children (all levels) are copied too, under each copy.

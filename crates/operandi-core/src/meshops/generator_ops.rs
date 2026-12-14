@@ -32,7 +32,8 @@ fn check_scatter_count(count: u32) -> Result<()> {
 // ---- Scatter ----
 
 /// The direct Scatter Clone tool's generator (GO-02 starting values).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct ScatterBox {
     /// Copies, the source included (GO-03).
     pub count: u32,
@@ -1450,7 +1451,8 @@ pub(crate) fn entries() -> Vec<Arc<dyn OpDef>> {
 
 /// The Scatter Clone tool's settings (GO-01: the Scatter generator plus the
 /// Clone effector).
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct ScatterTool {
     pub generator: ScatterBox,
     pub copies: Copies,
