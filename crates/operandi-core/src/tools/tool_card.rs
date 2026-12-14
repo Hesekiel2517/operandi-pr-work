@@ -383,20 +383,29 @@ impl ToolCard {
     }
 }
 
+/// Readable names for the falloff flag in the card table.
+const FALLOFF: bool = true;
+const NO_FALLOFF: bool = false;
+
 /// The card of `tool`.
 pub fn card(tool: Tool) -> ToolCard {
-    use ActionCentre::{Frame, Neutral, Unused};
+    primitive_or_transform_card(tool)
+        .or_else(|| component_card(tool))
+        .unwrap_or_else(|| other_card(tool))
+}
+
+/// Cards of the primitives and transform tools.
+fn primitive_or_transform_card(tool: Tool) -> Option<ToolCard> {
+    use ActionCentre::{Frame, Unused};
     use Family as F;
     use HandleAnchor as At;
     use HandleAxes as Ax;
     use HandleKind as K;
-    use SymmetrySupport::{Built, ViaSelection};
-    const FALLOFF: bool = true;
-    const NO_FALLOFF: bool = false;
+    use SymmetrySupport::Built;
     let c = ToolCard::new;
     // A tool that doesn't support Symmetry yet says `SymmetrySupport::Ignores`
     // (SYM3-40); every current tool does.
-    match tool {
+    let card = match tool {
         // ---- Primitives: Duplicate policy for Symmetry (class E).
         // Placed corners and handles snap (SN2-41). The falloff shapes the
         // Cube, Sphere and Cylinder as they're made (#15, shape_falloff.rs).
@@ -435,7 +444,21 @@ pub fn card(tool: Tool) -> ToolCard {
         Tool::Tweak => c(tool, F::Transform, Modes::ALL)
             .layers(Unused, NO_FALLOFF, Built, Snap::Grab)
             .undo_per_drag(),
+        _ => return None,
+    };
+    Some(card)
+}
 
+/// Cards of the polygon, edge and vertex tools.
+fn component_card(tool: Tool) -> Option<ToolCard> {
+    use ActionCentre::{Frame, Neutral, Unused};
+    use Family as F;
+    use HandleAnchor as At;
+    use HandleAxes as Ax;
+    use HandleKind as K;
+    use SymmetrySupport::{Built, ViaSelection};
+    let c = ToolCard::new;
+    let card = match tool {
         // ---- Polygon tools.
         Tool::Bevel => c(tool, F::Polygon, Modes::POLYGON)
             .takes(Takes::Polygons)
@@ -594,14 +617,36 @@ pub fn card(tool: Tool) -> ToolCard {
             .handles(K::Single, At::Vertex, Ax::VertexRail)
             .drag_anywhere()
             .multi_mesh(),
+        _ => return None,
+    };
+    Some(card)
+}
 
-        // ---- Deform tab (`deform_card`).
-        Tool::Push
-        | Tool::Smooth
-        | Tool::Jitter
-        | Tool::Quantize
-        | Tool::RadialAlign
-        | Tool::LinearAlign => deform_card(tool),
+/// Cards of the deform, UV, slice, duplicate and path tools.
+fn other_card(tool: Tool) -> ToolCard {
+    use ActionCentre::{Frame, Unused};
+    use Family as F;
+    use SymmetrySupport::{Built, ViaSelection};
+    let c = ToolCard::new;
+    match tool {
+        // ---- Deform tab: painted or dragged anywhere, no handles.
+        Tool::Push | Tool::Smooth => c(tool, F::Deform, Modes::COMPONENTS)
+            .layers(Unused, FALLOFF, ViaSelection, Snap::None)
+            .drag_anywhere()
+            .multi_mesh(),
+        // Deform finish (deform_finish.rs): the primary side's result is
+        // mirrored for the other (class C), so random offsets and aligned
+        // runs match across the plane.
+        Tool::Jitter | Tool::Quantize | Tool::RadialAlign => c(tool, F::Deform, Modes::COMPONENTS)
+            .layers(Unused, FALLOFF, Built, Snap::None)
+            .drag_anywhere()
+            .multi_mesh(),
+        // A polygon border is a closed loop, which has no ends to line up
+        // between (DFF-Q06), so Linear Align takes points and edges.
+        Tool::LinearAlign => c(tool, F::Deform, Modes::VERTEX.or(Modes::EDGE))
+            .layers(Unused, FALLOFF, Built, Snap::None)
+            .drag_anywhere()
+            .multi_mesh(),
         // ---- UV tab (E2/E3/E4): they write UVs, never points, so 3D
         // Symmetry has nothing to mirror; a symmetric selection projects
         // both sides (class B). Unwrap and Relax read the falloff as
@@ -685,36 +730,7 @@ pub fn card(tool: Tool) -> ToolCard {
             Built,
             Snap::Placement,
         ),
-    }
-}
-
-/// The Deform tab's finishing tools' cards (split from `card`).
-fn deform_card(tool: Tool) -> ToolCard {
-    use ActionCentre::Unused;
-    use Family as F;
-    use SymmetrySupport::{Built, ViaSelection};
-    const FALLOFF: bool = true;
-    let c = ToolCard::new;
-    match tool {
-        // ---- Deform tab: painted or dragged anywhere, no handles.
-        Tool::Push | Tool::Smooth => c(tool, F::Deform, Modes::COMPONENTS)
-            .layers(Unused, FALLOFF, ViaSelection, Snap::None)
-            .drag_anywhere()
-            .multi_mesh(),
-        // Deform finish (deform_finish.rs): the primary side's result is
-        // mirrored for the other (class C), so random offsets and aligned
-        // runs match across the plane.
-        Tool::Jitter | Tool::Quantize | Tool::RadialAlign => c(tool, F::Deform, Modes::COMPONENTS)
-            .layers(Unused, FALLOFF, Built, Snap::None)
-            .drag_anywhere()
-            .multi_mesh(),
-        // A polygon border is a closed loop, which has no ends to line up
-        // between (DFF-Q06), so Linear Align takes points and edges.
-        Tool::LinearAlign => c(tool, F::Deform, Modes::VERTEX.or(Modes::EDGE))
-            .layers(Unused, FALLOFF, Built, Snap::None)
-            .drag_anywhere()
-            .multi_mesh(),
-        _ => unreachable!("{} is not a Deform finishing tool", tool.label()),
+        _ => unreachable!("{tool:?} has its card in an earlier card function"),
     }
 }
 
