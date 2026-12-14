@@ -64,6 +64,25 @@ pub(crate) struct State {
     pub icon_target: Option<(String, usize)>,
 }
 
+/// The command a not-yet-built slot runs (spec PIE-T6).
+pub(crate) const NOT_BUILT: &str = "operandi.pie.notBuilt";
+
+/// Why a not-yet-built slot is greyed: "Not built yet: <what>".
+pub(crate) fn not_built_reason(rest: &str) -> String {
+    let what = rest.trim();
+    let what = what
+        .get(..5)
+        .filter(|h| h.eq_ignore_ascii_case("what:"))
+        .map_or(what, |_| &what[5..])
+        .trim()
+        .trim_matches(|c| matches!(c, '"' | '{' | '}'));
+    if what.is_empty() {
+        "Not built yet".to_owned()
+    } else {
+        format!("Not built yet: {what}")
+    }
+}
+
 /// The pie that form `form` describes.
 pub(crate) fn pie_from_form(store: &FormStore, form: &Form) -> Pie {
     Pie {
@@ -74,6 +93,7 @@ pub(crate) fn pie_from_form(store: &FormStore, form: &Form) -> Pie {
             form.label.clone()
         },
         icons: form.icons,
+        icon_size: form.icon_size,
         entries: form
             .controls
             .iter()
@@ -246,6 +266,7 @@ impl Operandi {
                 self.pie_request = Some(id.clone());
                 Ok(format!("Pie {id}"))
             }
+            "operandi.pie.notbuilt" => Err(not_built_reason(rest)),
             "operandi.pie.assignkey" => {
                 let a = bound(name, rest, &["id", "key"])?;
                 let id = a[0].clone().ok_or("Give id: (the pie to bind)")?;
@@ -674,6 +695,7 @@ pub(crate) fn register(r: &mut crate::command_handlers::Commands) {
             "operandi.pie.open",
             "operandi.pie.assignKey",
             "operandi.pie.export",
+            "operandi.pie.notBuilt",
             "operandi.pie.import",
             "operandi.form.slot",
             "operandi.form.swap",
