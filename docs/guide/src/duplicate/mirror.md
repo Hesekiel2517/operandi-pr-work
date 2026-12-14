@@ -15,6 +15,13 @@
 4. Press **Q**, or click **Drop Tool**, to keep the copies. **Cancel** takes
    them back.
 
+## Handles
+
+| Handle | Drag it to |
+|---|---|
+| **Cube** at the plane's corner | Slide the plane along its facing. |
+| **Cross** at the plane's top edge | Turn the plane about its hinge (**Angle**). |
+
 ## Properties
 
 | Name | What it does | Default |

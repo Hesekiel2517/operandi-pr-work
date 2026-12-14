@@ -238,3 +238,118 @@ fn an_expression_node_has_a_port_per_name_in_its_formula() {
     );
     assert_eq!(inputs(&e), ["offset", "speed"]);
 }
+
+// --- #1393 (node graph plan 2.1): typed ports and locked wires ---
+
+fn port(
+    e: &Editor,
+    s: &rig_schematic::Schematic,
+    key: &str,
+    port: &str,
+    direction: nodes::graph_model::Direction,
+) -> String {
+    let node = s.nodes.iter().find(|n| n.key == key).unwrap();
+    rig_schematic::port_type(&e.scene, &Default::default(), node, port, direction)
+        .name()
+        .to_owned()
+}
+
+#[test]
+fn ng21_every_rig_port_has_a_type() {
+    use nodes::graph_model::Direction::{Input, Output};
+    let mut e = Editor::default();
+    let a = item(&mut e);
+    let b = item(&mut e);
+    let c = item(&mut e);
+    ok(
+        &mut e,
+        &format!("operandi.rig.constrain kind:position items:{c} targets:{a}"),
+    );
+    ok(
+        &mut e,
+        &format!("operandi.rig.modifierAdd kind:math item:{b}"),
+    );
+    let m = e.scene.animation.rig.pieces.last().unwrap().id;
+    ok(
+        &mut e,
+        &format!("operandi.rig.modifierSet piece:{m} inputs:A={a}:pos.Y output:{b}:pos.X"),
+    );
+    ok(
+        &mut e,
+        &format!("operandi.rig.userChannelAdd item:{b} name:flip type:boolean"),
+    );
+    ok(
+        &mut e,
+        &format!("operandi.rig.userChannelAdd item:{b} name:mode type:integer"),
+    );
+    let s = rig_schematic::build(&e.scene);
+    let p = e.scene.animation.rig.pieces[0].id;
+    let (ia, ib, pc, pm) = (
+        format!("item:{a}"),
+        format!("item:{b}"),
+        format!("piece:{p}"),
+        format!("piece:{m}"),
+    );
+    assert_eq!(port(&e, &s, &ia, "world", Output), "matrix");
+    assert_eq!(port(&e, &s, &ia, "pos.Y", Output), "number");
+    assert_eq!(
+        port(&e, &s, &ia, "rot", Output),
+        "vector3",
+        "a transform group"
+    );
+    assert_eq!(port(&e, &s, &pc, "target 1", Input), "matrix");
+    assert_eq!(port(&e, &s, &pc, "out", Output), "matrix");
+    assert_eq!(port(&e, &s, &pm, "A", Input), "number");
+    assert_eq!(port(&e, &s, &pm, "out", Output), "number");
+    assert_eq!(port(&e, &s, &ib, "flip", Input), "boolean");
+    assert_eq!(port(&e, &s, &ib, "mode", Input), "integer");
+    // The query carries them.
+    let q = command_exec::answer(&e, "operandi.rig.schematic", &Default::default())
+        .unwrap()
+        .unwrap();
+    let json: serde_json::Value = serde_json::from_str(&q).unwrap();
+    assert_eq!(json["types"][&pc]["in"]["target 1"], "matrix");
+    assert_eq!(json["types"][&ia]["out"]["pos.Y"], "number");
+}
+
+#[test]
+fn q5_a_constraint_s_own_output_wire_is_locked_and_refuses_delete() {
+    let mut e = Editor::default();
+    let a = item(&mut e);
+    let b = item(&mut e);
+    let c = item(&mut e);
+    ok(
+        &mut e,
+        &format!("operandi.rig.constrain kind:position items:{c} targets:{a},{b}"),
+    );
+    ok(
+        &mut e,
+        &format!("operandi.rig.linkAdd driven:{b}:scl.Z driver:{a}:pos.X"),
+    );
+    let p = e.scene.animation.rig.pieces[0].id;
+    let s = rig_schematic::build(&e.scene);
+    let locked: Vec<_> = s.wires.iter().filter(|w| w.locked).collect();
+    assert_eq!(locked.len(), 1, "only the constraint's wire to its item");
+    assert_eq!(
+        (locked[0].from_port.as_str(), locked[0].to.as_str()),
+        ("out", format!("item:{c}").as_str())
+    );
+    let q = command_exec::answer(&e, "operandi.rig.schematic", &Default::default())
+        .unwrap()
+        .unwrap();
+    assert_eq!(q.matches("\"locked\":true").count(), 1);
+
+    let before = e.scene.animation.rig.pieces.clone();
+    let err = line(&mut e, &format!("operandi.rig.unwire piece:{p} port:out")).unwrap_err();
+    assert!(err.contains("makes that wire itself"), "{err}");
+    assert_eq!(
+        e.scene.animation.rig.pieces, before,
+        "a refusal changes nothing"
+    );
+    // Target wires stay deletable (RG-72).
+    ok(
+        &mut e,
+        &format!("operandi.rig.unwire piece:{p} port:{{target 1}}"),
+    );
+    assert_eq!(e.scene.animation.rig.piece(p).unwrap().targets, [b]);
+}

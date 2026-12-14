@@ -46,6 +46,12 @@ pub struct Wire {
     pub to_port: String,
     /// The piece the wire belongs to (deleting the wire edits it).
     pub piece: u64,
+    /// Made by the piece itself, not by the user: a constraint's or dynamic
+    /// parent's output to its own item's world (Q5; Sylvain 2026-12-14,
+    /// #1393). Drawn locked, and Delete refuses it with the reason. Target
+    /// wires stay deletable (RG-72).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub locked: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
@@ -185,6 +191,7 @@ fn build_rig(scene: &Scene) -> Schematic {
                 to: piece_key(p.id),
                 to_port: port.clone(),
                 piece: p.id,
+                locked: false,
             });
         }
         if let Some((item, port)) = piece_output(p) {
@@ -197,6 +204,7 @@ fn build_rig(scene: &Scene) -> Schematic {
                 to: item_key(item),
                 to_port: port,
                 piece: p.id,
+                locked: !crate::rig_eval::channel_piece(p),
             });
         } else {
             item_ports.entry(p.item).or_default();
@@ -233,8 +241,67 @@ pub fn answer(
     _: &serde_json::Map<String, serde_json::Value>,
 ) -> Option<Result<String, String>> {
     (name == "operandi.rig.schematic").then(|| {
-        let mut model = build_with_drivers(&e.scene, &e.eval.driver_catalog());
+        let catalog = e.eval.driver_catalog();
+        let mut model = build_with_drivers(&e.scene, &catalog);
         driver_projection::mark_problems(&mut model, &e.eval.driver_diagnostics().1);
-        serde_json::to_string(&model).map_err(|e| e.to_string())
+        let mut json = serde_json::to_value(&model).map_err(|e| e.to_string())?;
+        json["types"] = port_types_json(&e.scene, &catalog, &model);
+        serde_json::to_string(&json).map_err(|e| e.to_string())
     })
+}
+
+/// The type of a port on one of the model's nodes (NG-21; #1393). Item
+/// ports take their channel's type, piece ports their piece's, kit driver
+/// ports their declared kind (needs the driver catalog).
+pub fn port_type(
+    scene: &Scene,
+    catalog: &Catalog,
+    node: &Node,
+    port: &str,
+    direction: crate::nodes::graph_model::Direction,
+) -> crate::nodes::graph_model::PortType {
+    use crate::nodes::graph_model::PortType;
+    use crate::rigging::rig_port_types as types;
+    if let Some(id) = driver_projection::parse(&node.key) {
+        return driver_projection::port_kind(scene, catalog, id, port, direction)
+            .map_or(PortType::Number, types::value_kind_type);
+    }
+    if node.piece {
+        return scene
+            .animation
+            .rig
+            .piece(node.id)
+            .map_or(PortType::Number, |p| {
+                types::piece_port_type(p, port, direction)
+            });
+    }
+    types::item_channel_type(scene, node.id, port)
+}
+
+/// `{ node key: { "in": { port: type }, "out": { port: type } } }` for the
+/// JSON answer.
+fn port_types_json(scene: &Scene, catalog: &Catalog, model: &Schematic) -> serde_json::Value {
+    use crate::nodes::graph_model::Direction;
+    let side = |node: &Node, ports: &[String], direction: Direction| -> serde_json::Value {
+        ports
+            .iter()
+            .map(|p| {
+                let ty = port_type(scene, catalog, node, p, direction);
+                (p.clone(), serde_json::Value::from(ty.name()))
+            })
+            .collect::<serde_json::Map<_, _>>()
+            .into()
+    };
+    model
+        .nodes
+        .iter()
+        .map(|n| {
+            let sides = serde_json::json!({
+                "in": side(n, &n.inputs, Direction::Input),
+                "out": side(n, &n.outputs, Direction::Output),
+            });
+            (n.key.clone(), sides)
+        })
+        .collect::<serde_json::Map<_, _>>()
+        .into()
 }
