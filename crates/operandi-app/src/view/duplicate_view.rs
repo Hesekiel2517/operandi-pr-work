@@ -438,9 +438,32 @@ impl Operandi {
             return;
         };
         let before = p.clone();
+        match drag {
+            DupDrag::MirrorCenter | DupDrag::MirrorAngle | DupDrag::MirrorTurn => {
+                self.drag_mirror(drag, pos, r, mods, &mut p)
+            }
+            DupDrag::CircleCenter { .. }
+            | DupDrag::CircleAngle { .. }
+            | DupDrag::CircleAxis { .. } => self.drag_circle(tool, drag, pos, r, mods, &mut p),
+            DupDrag::Count { .. } => self.drag_count(tool, drag, pos, mods, &mut p),
+            _ => self.drag_offset(drag, pos, r, mods, &mut p),
+        }
+        if p != before {
+            self.slice_publish(p);
+        }
+    }
+
+    /// Mirror grips: slide, hinge or turn the plane.
+    fn drag_mirror(
+        &mut self,
+        drag: &DupDrag,
+        pos: Pos2,
+        r: Rect,
+        mods: Modifiers,
+        p: &mut Parameters,
+    ) {
         let ray = self.camera.ray(pos, r);
         match drag {
-            DupDrag::PathPoint { .. } | DupDrag::PathStroke { .. } => {}
             DupDrag::MirrorCenter => {
                 let m = &p.duplicate.mirror;
                 let Ok(n) = m.plane_normal() else {
@@ -497,14 +520,30 @@ impl Operandi {
                     p.duplicate.mirror.up = up;
                 }
             }
+            _ => {}
+        }
+    }
+
+    /// The Circle handle: centre, angles and the axis tilt.
+    fn drag_circle(
+        &mut self,
+        tool: Tool,
+        drag: &DupDrag,
+        pos: Pos2,
+        r: Rect,
+        mods: Modifiers,
+        p: &mut Parameters,
+    ) {
+        let ray = self.camera.ray(pos, r);
+        match drag {
             DupDrag::CircleCenter { plane } => {
                 let Some(at) = self.duplicate_point(pos, r, *plane) else {
                     return;
                 };
-                Self::circle_mut(&mut p, tool).center = at;
+                Self::circle_mut(p, tool).center = at;
             }
             DupDrag::CircleAngle { end } => {
-                let c = Self::duplicate_circle(&p, tool);
+                let c = Self::duplicate_circle(p, tool);
                 let (_, frame) = self.circle_arc(&c, r);
                 let (d, u, v) = frame;
                 let Some(hit) = ray_plane(ray, c.center, d) else {
@@ -512,7 +551,7 @@ impl Operandi {
                 };
                 let w = hit - c.center;
                 let angle = w.dot(v).atan2(w.dot(u)).to_degrees();
-                let c = Self::circle_mut(&mut p, tool);
+                let c = Self::circle_mut(p, tool);
                 let previous = if *end { c.end } else { c.start };
                 // Unwrapped: the nearest turn to the last value (coils).
                 let delta = (angle - previous).rem_euclid(360.);
@@ -530,16 +569,31 @@ impl Operandi {
                 }
             }
             DupDrag::CircleAxis { top } => {
-                let c = Self::duplicate_circle(&p, tool);
+                let c = Self::duplicate_circle(p, tool);
                 let (_, _, _, forward) = self.camera.basis();
                 let Some(hit) = ray_plane(ray, c.center, forward) else {
                     return;
                 };
                 let dir = (hit - c.center).normalize_or_zero() * if *top { 1. } else { -1. };
                 if dir != DVec3::ZERO {
-                    Self::circle_mut(&mut p, tool).direction = dir;
+                    Self::circle_mut(p, tool).direction = dir;
                 }
             }
+            _ => {}
+        }
+    }
+
+    /// Clone's Offset and Array's spacing drags.
+    fn drag_offset(
+        &mut self,
+        drag: &DupDrag,
+        pos: Pos2,
+        r: Rect,
+        mods: Modifiers,
+        p: &mut Parameters,
+    ) {
+        let ray = self.camera.ray(pos, r);
+        match drag {
             DupDrag::CloneOffset { plane, start } => {
                 let Some(at) = self.duplicate_point(pos, r, *plane) else {
                     return;
@@ -589,40 +643,51 @@ impl Operandi {
                     t
                 };
             }
-            DupDrag::Count {
-                start,
-                from,
-                right,
-                up,
-            } => {
-                let steps = |d: f32| (d / COUNT_STEP).round() as i64;
-                let (dx, dy) = (steps(pos.x - start.x), steps(start.y - pos.y));
-                let count = |base: u32, d: i64| (base as i64 + d).clamp(1, 100_000) as u32;
-                let d = &mut p.duplicate;
-                match tool {
-                    Tool::Clone => d.clone.count = count(from[0], dx),
-                    Tool::RadialArray => d.radial.circle.count = count(from[0], dx),
-                    Tool::Array => {
-                        let (dx, dy) = if mods.ctrl {
-                            if dx.abs() >= dy.abs() {
-                                (dx, 0)
-                            } else {
-                                (0, dy)
-                            }
-                        } else {
-                            (dx, dy)
-                        };
-                        d.array.count[*right] = count(from[*right], dx);
-                        d.array.count[*up] = count(from[*up], dy);
+            _ => {}
+        }
+    }
+
+    /// Right-drag: counts follow the drag (CL-22, AR-22, RA-21).
+    fn drag_count(
+        &mut self,
+        tool: Tool,
+        drag: &DupDrag,
+        pos: Pos2,
+        mods: Modifiers,
+        p: &mut Parameters,
+    ) {
+        let DupDrag::Count {
+            start,
+            from,
+            right,
+            up,
+        } = drag
+        else {
+            return;
+        };
+        let steps = |d: f32| (d / COUNT_STEP).round() as i64;
+        let (dx, dy) = (steps(pos.x - start.x), steps(start.y - pos.y));
+        let count = |base: u32, d: i64| (base as i64 + d).clamp(1, 100_000) as u32;
+        let d = &mut p.duplicate;
+        match tool {
+            Tool::Clone => d.clone.count = count(from[0], dx),
+            Tool::RadialArray => d.radial.circle.count = count(from[0], dx),
+            Tool::Array => {
+                let (dx, dy) = if mods.ctrl {
+                    if dx.abs() >= dy.abs() {
+                        (dx, 0)
+                    } else {
+                        (0, dy)
                     }
-                    _ => {}
-                }
-                d.placed = true;
+                } else {
+                    (dx, dy)
+                };
+                d.array.count[*right] = count(from[*right], dx);
+                d.array.count[*up] = count(from[*up], dy);
             }
+            _ => {}
         }
-        if p != before {
-            self.slice_publish(p);
-        }
+        d.placed = true;
     }
 
     /// DS-38 (UIC-05): what dragging a grip does, for its tooltip.
