@@ -1,6 +1,6 @@
 # Node graphs: commands and scripting
 
-**Draft 14, 2026-12-13** (group A decided by Jason: Q27, Q28, Q29, Q31; Q30 settled; nodegraph port commands; graph.zoom; graph.pin; every button is a command; graph.delete on reference nodes; reparent details; groups; targets; channel mapping; orientation and display). Part of the node graph specification. Pages 02 to
+**Draft 15, 2026-12-14** (graph.openLevel, Jason; group A decided by Jason: Q27, Q28, Q29, Q31; Q30 settled; nodegraph port commands; graph.zoom; graph.pin; every button is a command; graph.delete on reference nodes; reparent details; groups; targets; channel mapping; orientation and display). Part of the node graph specification. Pages 02 to
 05 say what a node graph is and what the user does with it. This page says
 which **commands** carry out every one of those rules, how they name
 levels, nodes, ports and wires, what the **query** returns, and how
@@ -166,7 +166,7 @@ input sets its own value (NG-56).
 
 | Command | Arguments | Rules |
 |---|---|---|
-| `graph.open` | `level`, optional `page`, `frame` (nodes) | NG-153, NG-230 |
+| `graph.openLevel` | `level`, optional `page`, `frame` (nodes) | NG-153, NG-230. Not `graph.open`: that name belongs to the animation Graph Editor (Jason, 2026-12-14, #1283). The app's command is `operandi.graph.openLevel` (One Schematic step 5A, #1323). |
 | `graph.fit` | `selected` (true/false) | NG-152 |
 | `graph.orientation` | `value` (horizontal, vertical, toggle, default), `scope` (level, or a domain name) | NG-44, NG-156: with `scope:level` (the default) sets or clears this nodegraph's override, saved in the scene, one undo step; with a domain name sets that domain's default in the user's preferences |
 | `graph.portSides` | `value` (free, fixed, toggle) | NG-77: free sides on compact nodes, or always the orientation's sides. User preference. |
