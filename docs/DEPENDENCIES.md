@@ -49,6 +49,13 @@ checksums and sources. Upstream license texts remain in the Cargo registry sourc
 packages. A notice collection is included for the current macOS build dependencies
 and fonts under docs/licenses. Re-audit for any distribution or feature change.
 
+Pen pressure on Linux (2026-12-14, `input_devices/pen_x11.rs`) names x11rb
+0.13 (MIT OR Apache-2.0) directly on Linux with its `xinput` feature, the
+version and feature winit already uses, to read the pen's pressure from
+XInput2 raw events. No new crate. The Windows and Linux pen support follows
+the approach of TextureCraft's pen input (github.com/storytold/texturecraft,
+MIT OR Apache-2.0); no code was copied.
+
 Keypad keys on Linux and Windows (2026-11-07): egui-winit 0.33.3 (MIT OR
 Apache-2.0, Emil Ernerfeldt and the egui contributors) is vendored in
 `vendor/egui-winit` with a small patch (`operandi.patch`, explained in
