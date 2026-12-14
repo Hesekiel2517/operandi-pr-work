@@ -68,7 +68,20 @@ impl Operandi {
         r: Rect,
         uniform: bool,
     ) {
-        let d = pos - start;
+        // DF-01..03: the numbers follow the user's drag feel; drawing a
+        // shape or a tube point follows the pointer as it is.
+        let numbers = matches!(
+            drag,
+            NumericDrag::Spike(_) | NumericDrag::Bridge(_) | NumericDrag::Reduction(..)
+        );
+        let d = if numbers {
+            match self.shaped_numeric_travel(pos - start) {
+                Some(d) => d,
+                None => return,
+            }
+        } else {
+            pos - start
+        };
         match drag {
             NumericDrag::Spike(base) => self.spike_drag(*base, d.x),
             NumericDrag::Bridge(base) => {

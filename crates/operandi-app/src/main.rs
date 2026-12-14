@@ -1676,6 +1676,11 @@ impl Operandi {
         // Test apps are past the one-time Space note (space_mode_keys.rs),
         // so Space opens Mini Properties and nothing else.
         app.input_preferences.space_offered = true;
+        // Test apps drag with an even feel (DF-01/DF-02 off), so the
+        // measured drag rates keep their tests; drag_feel's tests turn it on.
+        app.handle_preferences.vertical_drag_gain = 1.;
+        app.handle_preferences.drag_slip_px = 0.;
+        app.handle_preferences.drag_slip_deg = 0.;
         app.environment.scratch = Some(std::sync::Arc::new(app_environment::ScratchRoot(root)));
         app
     }
