@@ -1,4 +1,7 @@
-# Kit API phase 2
+# Kit API 4 (Kits phase 2)
+
+This design shipped as **Kit API 4** (`api_version = 4`). The file keeps its
+old name so existing links work. "Phase 2" below means the same thing.
 
 ## Phase 2 in plain English
 
@@ -25,11 +28,36 @@ These cover physics (F), falloffs and selection (I), textures (J), file
 formats (K), menus and shortcuts (L), and particles and sources for copies (M).
 The particle work in M follows the physics work it needs from F.
 
-Building starts after the feature freeze. An example kit will place and
-adjust a cable to test the basic workflow. Each lane will prove its features
+Lanes A–E, G and H are built (see Status below). An example kit places and
+adjusts a cable to test the basic workflow. Each lane will prove its features
 in normal use, and outside physics must meet the built-in speed test.
 
-**Proposed 9 December 2026.** Phase 2 is approved for design. Reserve `api_version = 4` for the new contract. API 2 already names a shipped manifest format.
+**Proposed 9 December 2026; lanes A–E, G and H built 9–14 December 2026.** The new contract is `api_version = 4`, because API 2 already names a shipped manifest format.
+
+## Status (14 December 2026)
+
+| Lane | State | Pull requests |
+|---|---|---|
+| A. Contract and compatibility | Built | #973 |
+| B. Worker and installation | Built | #996 |
+| C. Document edits, channels and events | Built | #994 |
+| D. Tools, overlays and picks | Built | #995 |
+| E. Panel and view input | Built; stack views added | #997, #1030 |
+| G. Mesh Stack and deformers | Built for position-only steps | #1008, #1009, #990 |
+| H. Channel modifiers | Built | #989 (on top of the driver work in #1009) |
+| F, I, J, K, L, M | Not started. Each needs the maintainer's go. | – |
+
+What shipped differs from this design in these places:
+
+- **Native scene callbacks are not wired yet.** Native kits start through `op_kit_open` and the API 4.0 table, but scene callbacks need more table slots. Channel drivers and Mesh Stack batches run in Python workers only. The native physics speed proof (F) therefore can't run yet.
+- **Mesh Stack steps are position-only.** `[[meshop]]` with `callback` needs `effect = "positions"`. Topology-changing API 4 steps (source mappings, corner streams) are still to do.
+- **Drivers can repeat their last port.** A `[[channel_driver]]` may mark its last input or last output `repeat = true`, so one saved driver carries any number of copies. This is how a formula or expression kit takes one input per variable. Copies show in the Schematic as "Name 1", "Name 2" and so on.
+- **Driver limits.** Up to 32 drivers per item and 64 inputs and 64 outputs per driver. A driver output reads the final value of its channel's stack. Wiring from an earlier driver in a stack is an open spec question.
+- **Trust and confinement.** Trust lasts for the app session. Workers run with the user's own file, program and network access. OS confinement (open question 4) is not built.
+
+The user-facing contract is in the [API 4 guide](../guide/src/kits/api4-contract.md), and what kits can add is in [Kit reach](../KITS.md#kit-reach).
+
+**Outside use case: expression kits.** An outside contributor plans an expression-language kit built on Mesh Stack callbacks, channel drivers and channel modifiers. It must use only the public contract: bulk arrays across the boundary, one call per driver or step per evaluation, no core internals. The repeating port above and the guide's "Build channel modifiers and formulas" section are written for that case.
 
 A kit author should be able to place a cable on a model, drag its radius and attach a keyed profile to an ordinary light. A native kit should be able to run dynamics at built-in speed. **Core stays animation, undo, selection, scene and viewport.** These are host responsibilities across the core and app crates. Kits supply algorithms and data. The host publishes, draws, records and saves the results.
 
@@ -221,7 +249,7 @@ Send one batch per dirty step with the upstream mesh or affected region, linked 
 
 ### Schematic channel modifiers
 
-Extend `[[channel_driver]]` with typed named input and output ports, defaults and a schematic label. Save node instances, parameter values and channel/port links as driver records. The schematic edits those records through the channel commands. Core uses the existing per-document evaluation graph to order node batches after keys. Each dirty driver batches all its bound inputs and outputs for the sampled frame. Downstream nodes read that frame's outputs and the existing channel stack applies blend or override. Driver evaluation adds no undo entries. Adding, wiring, moving in the evaluation order or removing a node uses recorded setup commands. Missing nodes keep their links and use the keyed or upstream value where a driver is skipped. [Evaluation graph](EVAL-GRAPH-PROPOSAL.md#as-built-2026-11-23)
+Extend `[[channel_driver]]` with typed named input and output ports, defaults and a schematic label. The last input or output may repeat (built in lane H). Save node instances, parameter values and channel/port links as driver records. The schematic edits those records through the channel commands. Core uses the existing per-document evaluation graph to order node batches after keys. Each dirty driver batches all its bound inputs and outputs for the sampled frame. Downstream nodes read that frame's outputs and the existing channel stack applies blend or override. Driver evaluation adds no undo entries. Adding, wiring, moving in the evaluation order or removing a node uses recorded setup commands. Missing nodes keep their links and use the keyed or upstream value where a driver is skipped. [Evaluation graph](EVAL-GRAPH-PROPOSAL.md#as-built-2026-11-23)
 
 **Proof.** Wire one two-output modifier into a second modifier and a deformer. Scrub, undo a rewire and check that a cycle is refused and unrelated edits reuse the cached batch.
 
@@ -340,7 +368,7 @@ Keep a released major's names, signatures, units, defaults, ordering and saved m
 | Rich input and overlays | Keep Panels and Views Yes. List overlays under their owning tool or item declaration. |
 | Stack views | Add Stack views (`stack` on `[[view]]`) as Yes when a kit's layer stack with tabs, columns and timeline tracks round-trips its changes through the kit's command. |
 | Mesh Stack operations and deformers | Keep Mesh operations Yes under `[[meshop]]`. Expand the row to cover native and Python API 4 callbacks and position-only deformers when those ship. |
-| Channel modifiers | Add Channel drivers and schematic modifiers under `[[channel_driver]]`. |
+| Channel modifiers | Done: "Channel drivers and Schematic channel modifiers" is a Yes row under `[[channel_driver]]`. |
 | Falloffs | Move Falloff kinds to Planned under `[[falloff]]`, then Yes when usable in tools and the stack. |
 | Shader Tree | Keep Shader Tree materials Yes under `[[material]]` and note the portable output when it ships. Move Other Shader Tree layer kinds to Planned under `[[shader_layer]]`, then Yes for supported texture/layer roles. |
 | Renderer outputs | Add Render Output effects under `[[render_output]]` as Planned, then Yes when an Octane-only output survives a renderer switch, save and kit-off reopen. Note live-bridge renderers (`live = true`) on the Outside renderers row. |
@@ -383,7 +411,9 @@ are covered by the lanes already listed in this design.
 4. Which OS restrictions can Kit Manager actually enforce on each target? Test forbidden file, program and network access and publish the result before offering a confined mode.
 5. Do the proposed interactive deadlines work for the kit author's largest cable/profile drag? Measure a drag while a second kit simulates, including final mouse-up latency.
 
-## Proposed parallel build lanes
+## Build lanes
+
+The table below is the original plan. Current state is in Status above.
 
 Build A–E first, with overlap once A publishes the contract. Then build G and H for Leonard’s Mesh Stack, deformer and channel-modifier workflows. After G and H, start F and I–M where dependencies allow. M’s particle hooks follow F’s frame contract. I can deliver falloffs before its selection work, and M can deliver point sources before particle hooks.
 
