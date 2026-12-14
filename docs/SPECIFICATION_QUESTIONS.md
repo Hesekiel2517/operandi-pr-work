@@ -11836,6 +11836,6 @@ The original Base property detects the `rootMotion` piece. Import currently dete
 
 - **WMF-Q1 (provisional, spec recommendation).** Invert on a Weight Map row is 1 − w, unclamped, applied before Strength.
 - **WMF-Q3 (provisional).** The item's name follows the chosen map only while it still has the name it was given; a renamed map doesn't rename the falloff, and a falloff naming a renamed map weighs 0 (WMF-07).
-- **WMF-Q6 (provisional, asked Jason).** Not offered on primitives, curve primitives or type ops, which weigh positions; adding one there by script is refused.
-- **WMF-Q7 (provisional, asked Jason).** A falloff list that holds a Weight Map row isn't clamped to 0..1 as it blends; lists without one clamp as before (F-3).
+- **WMF-Q6 (answered, Jason 2026-12-14).** Not offered on primitives, curve primitives or type ops, which weigh positions; adding one there by script is refused.
+- **WMF-Q7 (answered, Jason 2026-12-14).** A falloff list that holds a Weight Map row isn't clamped to 0..1 as it blends; lists without one clamp as before (F-3).
 - **Not built yet:** the Gradient curve (WMF-11), Polygon Bevel's Falloff Weight modes and zero-corner skip (WMF-20/21), Polygon Extrude (WMF-24) and Set Weight (WMF-25).

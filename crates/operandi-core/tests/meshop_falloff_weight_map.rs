@@ -9,7 +9,7 @@
 //! 3. A map the mesh hasn't got weighs every point 0 (WMF-07).
 //! 4. Strength multiplies; Invert is 1 − w before Strength (WMF-08/09).
 //! 5. In a list with a position falloff, the result isn't clamped
-//!    (WMF-Q7, provisional).
+//!    (WMF-Q7, Jason 2026-12-14).
 //! 6. Add and Set are one undo step each; save/reopen keeps the settings
 //!    at native version 132, and an older version claiming them is
 //!    refused.
@@ -133,7 +133,7 @@ fn strength_scales_after_invert() {
 }
 
 /// Criterion 5: over a position falloff, the map row (Override) keeps its
-/// negative and above-1 weights (WMF-Q7, provisional).
+/// negative and above-1 weights (WMF-Q7, Jason 2026-12-14).
 #[test]
 fn a_list_with_a_weight_map_row_is_not_clamped() {
     let (mut e, id) = with_base(mapped_cube());

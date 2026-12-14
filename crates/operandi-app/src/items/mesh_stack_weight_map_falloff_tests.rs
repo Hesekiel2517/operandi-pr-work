@@ -1,6 +1,6 @@
 //! Weight Map Falloff in the Mesh Stack panel (#1376,
 //! mesh_stack_weight_map_falloff_ui.rs): offered only where it works
-//! (WMF-Q6, provisional), added from the browser, and its tab draws.
+//! (WMF-Q6, Jason 2026-12-14), added from the browser, and its tab draws.
 use crate::items::mesh_stack_weight_map_falloff_ui::NEW_WEIGHT_MAP_ID;
 use crate::mesh_stack_falloff_ui::{falloff_catalog, picked_edit};
 use crate::tests::draw;

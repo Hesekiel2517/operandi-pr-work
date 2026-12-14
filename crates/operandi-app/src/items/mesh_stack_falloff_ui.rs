@@ -83,7 +83,7 @@ pub(crate) fn falloff_catalog(
         })
         .collect();
     // WMF-01: Weight Map Falloff, only on ops that weigh points by number
-    // (WMF-Q6, provisional).
+    // (WMF-Q6, Jason 2026-12-14).
     if op_type.is_some_and(operandi_core::meshop_weight_map_falloff::takes_weight_map_falloff) {
         entries.push(crate::add_browser::Entry {
             id: crate::items::mesh_stack_weight_map_falloff_ui::NEW_WEIGHT_MAP_ID.into(),

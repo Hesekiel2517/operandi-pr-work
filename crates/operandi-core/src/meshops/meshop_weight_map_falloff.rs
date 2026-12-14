@@ -14,9 +14,9 @@
 //! It reads points by number, so only ops that weigh their input points
 //! use it ([`ToolChain::point_weights`]): Polygon Bevel, Smooth Shift and
 //! ops that move points. Primitives and the type ops weigh positions; it
-//! isn't offered there and does nothing there (WMF-Q6, provisional).
+//! isn't offered there and does nothing there (WMF-Q6, Jason 2026-12-14).
 //! A list with a Weight Map row keeps its blended weight unclamped, so
-//! negative and above-1 weights still work (WMF-31/Q7, provisional);
+//! negative and above-1 weights still work (WMF-31/Q7, Jason 2026-12-14);
 //! lists without one clamp as before (F-3, F-4).
 //!
 //! Not built yet: the Gradient curve (WMF-11, left out of v1 per WMF-Q2),
@@ -38,11 +38,11 @@ const FULL_STRENGTH: f64 = 1.;
 
 /// Op types that weigh positions, not points by number: primitives,
 /// curve primitives and the type ops. A Weight Map Falloff isn't offered
-/// on them (WMF-Q6, provisional).
+/// on them (WMF-Q6, Jason 2026-12-14).
 const POSITION_ONLY_PREFIXES: [&str; 3] = ["curve.", "prim.", "typeop."];
 
 /// Whether an op of type `type_id` can take a Weight Map Falloff
-/// (WMF-Q6, provisional): every Falloffs-slot op but the primitives.
+/// (WMF-Q6, Jason 2026-12-14): every Falloffs-slot op but the primitives.
 pub fn takes_weight_map_falloff(type_id: &str) -> bool {
     crate::meshop_tool_chain::takes_falloff(type_id)
         && !POSITION_ONLY_PREFIXES
