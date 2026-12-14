@@ -1280,6 +1280,14 @@ const JOURNAL_INTERVAL: std::time::Duration = std::time::Duration::from_secs(15)
 /// write; rewritten 15 s after each change, it kept the whole computer
 /// busy (a tester, 2026-12-05).
 const JOURNAL_REST: u32 = 9;
+/// Input devices that start with the window: #1144's own orbit, pan and
+/// zoom pointers, and pen pressure under X11 (pen_x11.rs).
+fn install_input_devices() {
+    crate::input_devices::nav_pointer::install();
+    #[cfg(target_os = "linux")]
+    crate::input_devices::pen_x11::start();
+}
+
 impl Operandi {
     /// The per-frame journal step. Each write forces the file to disk, which
     /// takes ~100 ms on macOS; writing every frame of a drag made dragging
@@ -1422,11 +1430,7 @@ impl Operandi {
         // every frame and isn't saved.
         cc.egui_ctx.options_mut(|o| o.zoom_with_keyboard = false);
         native::install(cc.egui_ctx.clone());
-        // #1144: Operandi's own orbit, pan and zoom pointers.
-        crate::input_devices::nav_pointer::install();
-        // Pen pressure under X11 (pen_x11.rs).
-        #[cfg(target_os = "linux")]
-        crate::input_devices::pen_x11::start();
+        install_input_devices();
         open_documents::connect(cc.egui_ctx.clone());
         if let Some(s) = &cc.wgpu_render_state {
             graphics::gpu_reset::watch(&s.device, Some(cc.egui_ctx.clone()));
