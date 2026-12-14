@@ -1619,9 +1619,7 @@ fn tool_phrases(r: &mut Commands) {
     });
     on(r, &["solid sketch"], |a, _| a.start_solid_sketch(true));
     on(r, &["bridge"], |a, _| a.run(Command::ArmBridge));
-    on(r, &["polygon reduction"], |a, _| {
-        a.run(Command::ArmReduction)
-    });
+    on(r, &["polygon reduction"], |a, _| a.start_reduction());
     on(r, &["bridge reset"], |a, _| a.run(Command::ResetBridge));
     on(r, &["tool properties"], |a, _| {
         a.tool_properties_open = true;

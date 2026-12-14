@@ -226,6 +226,13 @@ still don't select while a tool is on: select first, then pick the tool.
 
 ## Common tasks
 
+### Check a camera’s framing
+
+Choose a camera from the 3D view header’s **Camera** menu. The render frame
+shows what the camera captures. Adjust **Film Offset X** and **Film Offset Y**
+on the camera’s **Camera View** tab to shift the frame horizontally and
+vertically.
+
 ### Move a panel or bar
 
 1. Rest the pointer in the panel's top-left corner until its **grip** fades

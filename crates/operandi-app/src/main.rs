@@ -679,6 +679,7 @@ operandi_state! {
     i2_gesture_ticket: Option<operandi_core::ExtrudeStageTicket>,
     rename_item: Option<u64>,
     mesh_cleanup: Option<mesh_cleanup_dialog::CleanupDialog>,
+    mesh_cleanup_notice: Option<String>,
     cleanup_options: mesh_cleanup_dialog::CleanupOptions,
     set_part: Option<polygon_part_dialog::SetPartDialog>,
     /// The last name Set Part applied this run (original-compatible A6).
@@ -2852,7 +2853,15 @@ impl Operandi {
             * lens;
         // A framed view is back at a normal distance: the fixed near clip.
         self.camera.near_depth = f64::INFINITY;
-        if picture.is_some() {
+        if let Some(picture) = picture {
+            // Frame the selection at the centre of the render picture,
+            // which Film Offset can move away from the optical axis.
+            let offset = picture.center() - r.center();
+            let (_, right, up, _) = self.camera.basis();
+            let metres_per_point =
+                self.camera.distance / (f64::from(r.height()) * self.camera.lens);
+            self.camera.target -=
+                (right * f64::from(offset.x) - up * f64::from(offset.y)) * metres_per_point;
             self.write_framed_camera();
         }
     }
@@ -2909,6 +2918,7 @@ impl Operandi {
                 "auto-save recovery warning",
             ),
             (self.mesh_cleanup.is_some(), "Mesh Cleanup dialog"),
+            (self.mesh_cleanup_notice.is_some(), "Mesh Cleanup result"),
             (self.set_part.is_some(), "Set Part dialog"),
             (
                 self.shading.rename_material.is_some(),

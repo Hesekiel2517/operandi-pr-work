@@ -66,6 +66,9 @@ You can use either effect on its own or both together. Press **F9** to render.
 
 ## Common tasks
 
+- **Load a Backdrop image**. Select the **Backdrop** in **Items** and
+  click its **Image** field. Open **Add Clip** and choose **(load image)…**.
+  The picker accepts PNG, JPEG, TIFF, OpenEXR, HDR, TGA and BMP.
 - **Type an exact value**: click a field, type, and press **Return**.
   Fields take expressions, such as `250 mm` or `1 m/4`. A number typed
   after the shown value replaces it: `0 m` with `1` typed after it
