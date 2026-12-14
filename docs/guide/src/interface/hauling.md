@@ -25,16 +25,19 @@ Your choices last until you quit Operandi. Saving them as your defaults comes la
 - **Control** makes a left or right drag ten times finer. A percentage snaps instead: **Control** lands it on whole percents and **Shift** on tens, at full speed.
 - A value that is greyed out, or that reaches its limit, stays where it is while the others go on changing.
 
-## Clearing
+## Changing or clearing
 
-Click a haul icon for its menu:
+Click a haul icon, with the left or the right button, for its menu. Its top part lists the six buttons and directions (**Left Drag Sideways**, **Left Drag Up and Down**, and so on for the middle and right buttons), with a tick by each one that changes this value now:
 
 | Entry | What it does |
 |---|---|
+| An entry without a tick | That button and direction now change this value *instead of* the ones ticked before. Anything else it already changed, it keeps changing. |
+| An entry with a tick | That button and direction stop changing this value. |
+| A greyed entry with a tick | The tool's own drag changes this value with that button and direction. That can't be taken away. |
 | **Clear This Hauling Assignment** | No drag changes this value any more. |
 | **Clear All Hauling Assignments** | No drag changes any of this tool's values, the ones it came with included. A button with nothing left goes back to the tool's own drag. |
 
-Quitting Operandi brings back each tool's own hauls.
+Changes made from the menu last until you quit Operandi, like the ones you drag, and **Undo** doesn't take them back: open the menu again to change them. Quitting Operandi brings back each tool's own hauls.
 
 ## Related
 

@@ -11575,6 +11575,15 @@ The menu provisionally runs Flip U, Rotate Polygons and Mirror about U = 0.5.
   tools: left/right place the Action Center, middle repeats; MR-01 repeat;
   Smooth Shift clone). Create sessions keep their own left drag. Ctrl makes
   a user's left haul ten times finer, as DT-09/DT-22.
+- OH-Q13 (provisional, Jason 2026-12-14 "change or clear the hauling
+  assignment" by right-clicking the haul icon): the haul icon's menu opens
+  on a left or right click and lists the six slots before Clear This /
+  Clear All. Tool fields: an unticked slot *moves* the value there (its
+  other slots drop it; the slot keeps its other values), a ticked slot
+  drops it, the tool's own drag (OWN_DRAGS) shows ticked and greyed.
+  Session-only and not undoable, like a drag on the icon. Channel rows:
+  a slot runs haulAssign (one undo step), the row's own ticked slot runs
+  haulClear.
 - UIC-326 amendment (Jason 12-13 card "Icons on Properties panel rows",
   provisional details): the Properties panel's keyable number rows (any
   channel whose value is a number) show the Channels panel's Haul cell at
