@@ -540,7 +540,9 @@ fn material_rows_sit_in_tabs_and_sections() {
     assert!(has(&t, "Name"));
     assert!(has(&t, "Absorption Distance"));
     assert!(has(&t, "Dispersion"));
-    assert!(!has(&t, "Refractive Index"));
+    // Shown on both tabs (Jason 2026-12-14).
+    assert!(has(&t, "Refractive Index"));
+    assert!(!has(&t, "Use Refractive Index"));
     assert!(!has(&t, "Opacity"));
     a.properties_tab = "Tags".into();
     assert!(has(&texts(&mut a), "Add Tags"));
