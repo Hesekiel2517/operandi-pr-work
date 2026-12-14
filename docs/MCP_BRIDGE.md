@@ -1093,6 +1093,11 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `workspace` (integer, required): The workspace id.
   - `channels` (string, required): item:name pairs, comma-separated: 3:pos.X,3:rot.Y.
   - `at` (string): x/y on the page for items not on it yet.
+- **`operandi.graph.map`** — Map a channel on an item node, one undo step: as:input lets the graph drive it, as:output lets the graph read it, as:none removes the port and its wires. The mapping is the node's, the same on every Schematic page. Refused with the reason when it would loop, is already mapped, or would remove a locked wire.
+  - `level` (string): The graph level; only rig for now (the default).
+  - `node` (string, required): The item node: item:<id>.
+  - `channel` (string, required): The channel: pos, pos.X, world, or a user channel's name.
+  - `as` (string, required): input, output or none.
 - **`operandi.rig.schematicPlace`** — Place nodes on a workspace, one undo step: place puts each key at x/y (moving it if it is there already, marked as moved by hand unless pinned:false); nodes adds keys not on the page yet, arranged together below what is there (SC-60). Never changes the items or pieces.
   - `workspace` (integer, required): The workspace id.
   - `place` (string): key@x/y pairs, comma-separated: item:3@10/20,piece:7@-40/5.

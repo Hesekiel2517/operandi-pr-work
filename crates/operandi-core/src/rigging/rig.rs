@@ -50,6 +50,9 @@ pub struct Rig {
     /// Schematic workspaces (schematic_pages.rs, SC-91; native v67).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub workspaces: Vec<crate::schematic_pages::Workspace>,
+    /// Item nodes' mapped channels (rig_node_maps.rs, NG-17a; native v134).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub node_maps: Vec<crate::rigging::rig_node_maps::NodeMap>,
     /// On an evaluated copy (rig_eval::apply): the document scene it was
     /// made from, for exports that evaluate other times. Never saved.
     #[serde(skip)]
@@ -259,6 +262,7 @@ impl Rig {
             && self.ik_tasks.is_empty()
             && self.characters.is_empty()
             && self.workspaces.is_empty()
+            && self.node_maps.is_empty()
     }
     pub fn piece(&self, id: u64) -> Option<&Piece> {
         self.pieces.iter().find(|p| p.id == id)
