@@ -283,3 +283,100 @@ fn bevel_fields_show_their_own_drag() {
     );
     assert!(own_drag_slots(Owner::Tool(Tool::Move), "shift").is_empty());
 }
+
+/// Where `want` was drawn this frame (its centre), to click it.
+fn find_text(out: &egui::FullOutput, want: &str) -> Option<Pos2> {
+    fn walk(shape: &egui::Shape, want: &str, found: &mut Option<Pos2>) {
+        match shape {
+            egui::Shape::Text(t) if t.galley.text() == want => {
+                *found = Some(t.pos + t.galley.rect.center().to_vec2())
+            }
+            egui::Shape::Vec(v) => v.iter().for_each(|s| walk(s, want, found)),
+            _ => {}
+        }
+    }
+    let mut found = None;
+    for c in &out.shapes {
+        walk(&c.shape, want, &mut found);
+    }
+    found
+}
+
+/// A press and release of `button` at `at`, then a settled frame.
+fn click_at(a: &mut Operandi, ctx: &Context, at: Pos2, button: PointerButton) -> egui::FullOutput {
+    let press = |pressed| Event::PointerButton {
+        pos: at,
+        button,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    draw(a, ctx, SIZE, vec![Event::PointerMoved(at)]);
+    draw(a, ctx, SIZE, vec![press(true)]);
+    draw(a, ctx, SIZE, vec![press(false)]);
+    draw(a, ctx, SIZE, vec![])
+}
+
+/// Right-clicks Inset's haul icon and picks `entry` from its menu.
+fn pick_from_inset_menu(a: &mut Operandi, ctx: &Context, entry: &str) {
+    draw(a, ctx, SIZE, vec![]);
+    let cell = ctx
+        .data(|d| d.get_temp::<Rect>(crate::window_layout::tool_form_haul::cell_rect_id("inset")))
+        .expect("Inset has a haul icon");
+    let out = click_at(a, ctx, cell.center(), PointerButton::Secondary);
+    let at = find_text(&out, entry).unwrap_or_else(|| panic!("the menu lists {entry}"));
+    assert!(
+        find_text(&out, "Clear This Hauling Assignment").is_some(),
+        "the clear entries stay"
+    );
+    click_at(a, ctx, at, PointerButton::Primary);
+}
+
+/// Jason, 2026-12-14: right-click a haul icon to change its assignment
+/// (UIC-326, provisional OH-Q13).
+#[test]
+fn the_haul_icons_menu_changes_and_removes_an_assignment() {
+    let ctx = Context::default();
+    let mut a = bevel_app(&ctx);
+    let row = operandi_core::haul::row(Tool::Bevel);
+    let middle_up = Slot {
+        button: Button::Middle,
+        axis: Axis::Up,
+    };
+    let right_up = Slot {
+        button: Button::Right,
+        axis: Axis::Up,
+    };
+    assign(&mut a, middle_up, "inset", false);
+    // An unticked entry moves Inset to that button and direction.
+    pick_from_inset_menu(&mut a, &ctx, "Right Drag Up and Down");
+    assert_eq!(
+        a.haul_overrides.slots_of(BEVEL, row, "inset"),
+        vec![right_up],
+        "{}",
+        a.status
+    );
+    assert!(a.status.contains("Inset"), "{}", a.status);
+    // Segments keeps the factory's Right sideways.
+    assert_eq!(
+        a.haul_overrides.targets(BEVEL, row, RIGHT_SIDEWAYS),
+        vec!["bevel_segments"]
+    );
+    // The ticked entry takes it off again.
+    pick_from_inset_menu(&mut a, &ctx, "Right Drag Up and Down");
+    assert!(
+        a.haul_overrides.slots_of(BEVEL, row, "inset").is_empty(),
+        "{}",
+        a.status
+    );
+    // The tool's own left drag still hauls Inset, so its entry is greyed
+    // and the click changes nothing.
+    pick_from_inset_menu(&mut a, &ctx, "Left Drag Sideways");
+    assert!(a.haul_overrides.slots_of(BEVEL, row, "inset").is_empty());
+    assert_eq!(
+        crate::window_layout::tool_form_haul::own_drag_slots(
+            crate::haul_view::Owner::Tool(Tool::Bevel),
+            "inset"
+        ),
+        vec![LEFT_SIDEWAYS]
+    );
+}

@@ -8,13 +8,16 @@
 //!   first; the tooltip lists them all (provisional, OH-Q12).
 //! - Dragging on it with a button, sideways or up and down: that button and
 //!   direction also drive this value (OH-02); with Ctrl it drives only this
-//!   value (replace). A click opens Clear This / Clear All (OH-03).
+//!   value (replace). A left or right click opens the haul menu: the six
+//!   buttons and directions, ticked where they drive the value (picking an
+//!   unticked one moves the value to it, a ticked one takes it off; Jason
+//!   2026-12-14, provisional OH-Q13), then Clear This / Clear All (OH-03).
 //!
 //! The choices live in `Operandi::haul_overrides` (core
 //! `haul::overrides`), per tool, for this session; the 3D view's drag reads
 //! them in `view/haul_view.rs`. The drawing and the drag pick are the
 //! Channels panel's Haul column's (`anim/channels_list_haul.rs`).
-use crate::anim::channels_list_haul::{button_index, pick_slot};
+use crate::anim::channels_list_haul::{SlotTick, button_index, haul_menu, pick_slot, slot_entries};
 use crate::anim::channels_list_icons::paint_haul;
 use crate::form::Kind;
 use crate::haul_view::Owner;
@@ -36,6 +39,10 @@ pub(crate) enum CellAsk {
         slot: Slot,
         replace: bool,
     },
+    /// The menu's unticked `slot`: it alone drives the value now.
+    Reassign(Slot),
+    /// The menu's ticked `slot`: it stops driving the value.
+    Unassign(Slot),
     ClearThis,
     ClearAll,
 }
@@ -165,9 +172,10 @@ impl Operandi {
         let id = ui.id().with(("haul-cell", key));
         let (owner_id, factory) = (owner.id(), owner.row());
         let mut slots = self.haul_overrides.slots_of(&owner_id, factory, key);
-        for own in own_drag_slots(owner, key) {
-            if !slots.contains(&own) {
-                slots.push(own);
+        let own = own_drag_slots(owner, key);
+        for own in &own {
+            if !slots.contains(own) {
+                slots.push(*own);
             }
         }
         let any = operandi_core::haul::overrides::SLOTS.into_iter().any(|s| {
@@ -176,7 +184,7 @@ impl Operandi {
                 .targets(&owner_id, factory, s)
                 .is_empty()
         });
-        let ask = cell(ui, id, rect, &slots, any);
+        let ask = cell(ui, id, rect, &slots, &own, any);
         let mut changed = None;
         match ask {
             CellAsk::None => return,
@@ -184,6 +192,14 @@ impl Operandi {
                 self.haul_overrides
                     .assign(&owner_id, factory, slot, key, replace);
                 changed = Some(slot);
+            }
+            CellAsk::Reassign(slot) => {
+                self.haul_overrides.reassign(&owner_id, factory, slot, key);
+                changed = Some(slot);
+            }
+            CellAsk::Unassign(slot) => {
+                self.haul_overrides.unassign(&owner_id, factory, slot, key);
+                self.status = format!("{}: {} no longer hauls it", label, slot_words(slot));
             }
             CellAsk::ClearThis => {
                 self.haul_overrides.clear_value(&owner_id, factory, key);
@@ -206,8 +222,10 @@ impl Operandi {
 }
 
 /// Draws one haul icon showing `slots` (the slots that drive its value;
-/// `any`: the tool has some haul, for Clear All) and answers what it asked.
-fn cell(ui: &mut Ui, id: Id, rect: Rect, slots: &[Slot], any: bool) -> CellAsk {
+/// `own`: those the tool's own drag drives it with, which the menu can't
+/// change; `any`: the tool has some haul, for Clear All) and answers what
+/// it asked.
+fn cell(ui: &mut Ui, id: Id, rect: Rect, slots: &[Slot], own: &[Slot], any: bool) -> CellAsk {
     let hit = ui.interact(rect, id, Sense::click_and_drag());
     match slots.first() {
         Some(slot) => paint_haul(
@@ -228,13 +246,20 @@ fn cell(ui: &mut Ui, id: Id, rect: Rect, slots: &[Slot], any: bool) -> CellAsk {
     };
     let hit = hit.on_hover_text(format!(
         "{hauled}Drag here with a mouse button, sideways or up and down, to haul this value with \
-         that button and direction (Ctrl: only this value); click for the clear menu"
+         that button and direction (Ctrl: only this value); click to change or clear it"
     ));
     let mut ask = match pick_slot(ui, id, &hit) {
         Some((slot, replace)) => CellAsk::Assign { slot, replace },
         None => CellAsk::None,
     };
-    egui::Popup::menu(&hit).show(|ui| {
+    haul_menu(&hit).show(|ui| {
+        let tick = |slot| tick_of(slots, own, slot);
+        if let Some(slot) = slot_entries(ui, tick) {
+            ask = match tick(slot) {
+                SlotTick::Off => CellAsk::Reassign(slot),
+                _ => CellAsk::Unassign(slot),
+            };
+        }
         if ui
             .gated(
                 crate::unavailable::unless(!slots.is_empty(), "No drag hauls this value"),
@@ -257,4 +282,16 @@ fn cell(ui: &mut Ui, id: Id, rect: Rect, slots: &[Slot], any: bool) -> CellAsk {
         }
     });
     ask
+}
+
+/// How the haul menu shows `slot` for a value driven by `slots`, `own`
+/// of them by the tool's own drag.
+fn tick_of(slots: &[Slot], own: &[Slot], slot: Slot) -> SlotTick {
+    if own.contains(&slot) {
+        SlotTick::Fixed
+    } else if slots.contains(&slot) {
+        SlotTick::On
+    } else {
+        SlotTick::Off
+    }
 }
