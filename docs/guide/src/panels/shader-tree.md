@@ -54,6 +54,11 @@ Color Output**, a **Base Shader** and a **Base Material**, plus the
 - **Reorder**: drag a layer up or down.
 - **Right-click** a layer for its menu (instance, duplicate, delete and
   more).
+- **Set how a see-through material bends light**: select the material
+  and change **Refractive Index** (water 1.33, glass 1.5). It's on the
+  **Transparency** tab of **Properties** and on **Material Ref**, beside
+  **Use Refractive Index**; both are the same setting. The arrow next to
+  it picks a common value.
 - **Place a texture**: on its **Texture Locator** tab (in the strip down
   the right edge of **Properties**, under the layer's own tab), set **Position**,
   **Rotation** and **Size**. The chain button on each group's first row
