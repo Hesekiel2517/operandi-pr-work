@@ -3888,6 +3888,9 @@ impl eframe::App for Operandi {
         if self.allow_close {
             ctx.send_viewport_cmd(ViewportCommand::Close);
         }
+        if let Some(error) = native_menu::take_error() {
+            self.status = error;
+        }
         let actions = native_menu::take_actions();
         if !actions.is_empty() {
             for action in actions {
