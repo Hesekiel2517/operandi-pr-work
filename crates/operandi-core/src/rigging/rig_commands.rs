@@ -1378,6 +1378,20 @@ fn rig_bake(e: &mut Editor, a: &Args) -> Out {
     Ok(None)
 }
 
+/// Q5 (Sylvain 2026-12-14, #1393): a constraint's or dynamic parent's
+/// output to its own item's world is made by the piece itself, so Delete
+/// refuses it with the reason (NG-34). Its target wires stay deletable
+/// (RG-72).
+fn refuse_locked_wire(p: &rig::Piece, port: &str) -> Result<(), String> {
+    if port == "out" && !crate::rig_eval::channel_piece(p) {
+        let name = crate::rig_list::name(p);
+        return Err(format!(
+            "{name} makes that wire itself: delete {name} to remove it"
+        ));
+    }
+    Ok(())
+}
+
 /// `operandi.rig.unwire`.
 fn rig_unwire(e: &mut Editor, a: &Args) -> Out {
     // RG-72: deleting a wire in the Schematic.
@@ -1390,6 +1404,7 @@ fn rig_unwire(e: &mut Editor, a: &Args) -> Out {
         .piece(piece)
         .cloned()
         .ok_or(format!("No rig piece {piece}"))?;
+    refuse_locked_wire(&p, &port)?;
     e.anim_step("Delete Wire", |e| {
         if p.kind == "link" {
             remove_pieces(&mut e.scene, &[piece]);
