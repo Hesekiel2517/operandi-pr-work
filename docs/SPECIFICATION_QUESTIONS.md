@@ -1125,8 +1125,9 @@ questions BD-Q01..Q17 are built with these defaults, each easy to change:
   Keep Aspect off to hit both exactly; Backdrop Size Keep Aspect uses Width
   and turns Keep Aspect on.
 - BD-Q09: the Image list offers (none), the scene's loaded pictures and
-  Load Image… (PNG or JPEG). Pictures stay in the scene's list after no
-  Backdrop uses them; there's no way to delete an entry yet.
+  Load Image… (PNG, JPEG, TIFF, OpenEXR, HDR, TGA or BMP). Pictures stay in
+  the scene's list after no Backdrop uses them; there's no way to delete an
+  entry yet.
 - BD-Q12: every change is one undo step; a number-field drag is one step.
 - BD-Q13: a missing file opens silently in the scene, draws nothing, and the
   panel and status bar say "Backdrop picture not found".

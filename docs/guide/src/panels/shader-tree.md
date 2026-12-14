@@ -71,6 +71,11 @@ Color Output**, a **Base Shader** and a **Base Material**, plus the
 
 One **Undo** removes all the Image Maps added by the drop.
 
+To pick a file for an existing **Image Map**, use **Browse…** under
+**Image** in **Properties**, or right-click the layer and choose
+**Replace Image…**. The picker accepts PNG, JPEG, TIFF, OpenEXR, HDR, TGA
+and BMP.
+
 ## In the 3D view
 
 Set a view's shading to **Texture** or **Advanced** to see the layers on
