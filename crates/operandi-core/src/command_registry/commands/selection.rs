@@ -237,7 +237,7 @@ pub(super) const COMMANDS: &[Entry] = &[
             opt("mix", ArgType::Choice(&["multiply", "add", "subtract", "max", "min"]), N, Some("multiply")),
         ])
         .tool(),
-    script("falloff.random", Tools, "Adds a Random falloff (beyond Modo, after Taz's RandomFalloff kit): a random weight per element, connected piece or Part tag, from Seed; Bipolar gives -1 to 1 (tool.set falloff.random on).")
+    script("falloff.random", Tools, "Adds a Random falloff (after Taz's RandomFalloff kit): a random weight per element, connected piece or Part tag, from Seed; Bipolar gives -1 to 1 (tool.set falloff.random on).")
         .operandi()
         .args(&[
             opt("source", ArgType::Choice(&["element", "island", "part"]), N, Some("element")),
