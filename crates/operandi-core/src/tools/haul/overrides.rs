@@ -163,6 +163,15 @@ impl Overrides {
         );
     }
 
+    /// `slot` drives exactly `values` for `owner` (saved defaults,
+    /// `haul::saved`).
+    pub fn set(&mut self, owner: &str, slot: Slot, values: Vec<String>) {
+        self.owners
+            .entry(owner.to_owned())
+            .or_default()
+            .insert(slot, values);
+    }
+
     /// Back to the factory table for `owner`.
     pub fn restore(&mut self, owner: &str) {
         self.owners.remove(owner);

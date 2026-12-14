@@ -11584,6 +11584,14 @@ The menu provisionally runs Flip U, Rotate Polygons and Mirror about U = 0.5.
   Session-only and not undoable, like a drag on the icon. Channel rows:
   a slot runs haulAssign (one undo step), the row's own ticked slot runs
   haulClear.
+- OH-20 / FreeHaul stage 4 (provisional, Jason 2026-12-14 "save hauling
+  presets per tool"): one saved default per tool, from the haul icon's
+  menu (Save Hauling as Default / Load Default Hauling / Restore Factory
+  Hauling), in `hauling.json` (JSON like the other data-folder files,
+  not the spec's hauling.toml). A save stores all six slots, so later
+  factory-table changes don't move a saved tool. No named presets and no
+  per-item-type defaults (OH-21) yet. The empty icon shows while the
+  pointer is anywhere on its row.
 - UIC-326 amendment (Jason 12-13 card "Icons on Properties panel rows",
   provisional details): the Properties panel's keyable number rows (any
   channel whose value is a number) show the Channels panel's Haul cell at

@@ -647,6 +647,9 @@ operandi_state! {
     /// FreeHaul stage 2 (UIC-326): the hauls set on the fields' haul icons,
     /// per tool, over the factory table; for this session.
     haul_overrides: operandi_core::haul::overrides::Overrides,
+    /// FreeHaul stage 4 (OH-20): the hauls saved as each tool's default,
+    /// loaded at start (`hauling.json`).
+    haul_saved: operandi_core::haul::saved::Saved,
     /// The tool whose number fields Tool Properties is drawing with haul
     /// icons (set around the draw by `tool_panel`, UIC-326).
     drawing_haul: Option<crate::haul_view::Owner>,
@@ -1488,6 +1491,7 @@ impl Operandi {
             camera_props_ui::FilmBackPresets::load(&app.environment.paths().film_back_presets());
         app.value_presets =
             value_presets::ValuePresets::load(&app.environment.paths().value_presets());
+        app.load_saved_hauls();
         app.render_preferences = render_preferences::RenderPreferences::load(
             &app.environment.paths().render_preferences(),
         );
