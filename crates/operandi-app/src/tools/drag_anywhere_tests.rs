@@ -292,12 +292,12 @@ fn a_drawn_sphere_resizes_from_anywhere() {
 
 #[test]
 fn numeric_sessions_drag_anywhere() {
-    // Spike: up lengthens.
+    // Spike: right lengthens (Jason, 2026-12-14).
     let mut rig = Rig::new(Mode::Polygon);
     rig.a.run(Command::ArmSpike);
     rig.frame(vec![]);
     let before = rig.a.editor.session.spike.as_ref().unwrap().requested;
-    rig.drag(rig.corner(), vec2(0., -50.));
+    rig.drag(rig.corner(), vec2(50., 0.));
     assert!(
         rig.a.editor.session.spike.as_ref().unwrap().requested > before,
         "{}",
@@ -682,4 +682,45 @@ fn poly_haul_shift_click_keeps_the_extrusion_and_starts_on_its_caps() {
     assert_eq!(rig.a.editor.scene, first);
     rig.a.run(Command::Undo);
     assert_eq!(rig.a.editor.scene, before);
+}
+
+/// Jason, 2026-12-14: with Spike just picked, a plain left/right drag
+/// spikes the selected polygon straight away (no click first), right
+/// raises the point, the press is one undo step, and up/down does nothing.
+#[test]
+fn spike_fresh_sideways_drag_spikes_without_a_click() {
+    let mut rig = Rig::new(Mode::Polygon);
+    rig.a.run(Command::ArmSpike);
+    rig.frame(vec![]);
+    let source = rig.a.editor.scene.active().unwrap().mesh.clone();
+
+    // Up/down does nothing.
+    rig.drag(rig.corner(), vec2(0., -60.));
+    assert_eq!(rig.a.editor.scene.active().unwrap().mesh, source);
+    assert!(rig.a.editor.history.undo.is_empty(), "{}", rig.a.status);
+
+    // A fresh right drag: the quad becomes four triangles around a raised
+    // point, at once.
+    rig.drag(rig.corner(), vec2(60., 0.));
+    let mesh = rig.a.editor.scene.active().unwrap().mesh.clone();
+    assert_eq!(mesh.faces.len(), source.faces.len() + 3, "{}", rig.a.status);
+    assert_eq!(mesh.vertices.len(), source.vertices.len() + 1);
+    let apex = *mesh.vertices.last().unwrap();
+    assert!(apex.z > 0., "right raises the point: {apex}");
+    assert_eq!(rig.a.editor.history.undo.len(), 1, "one press, one step");
+
+    // The release wasn't a click: nothing was spiked twice.
+    assert_eq!(rig.a.editor.scene.selection.faces.len(), 4);
+
+    // A second drag reshapes the same result, still one step; left lowers.
+    rig.drag(rig.corner(), vec2(-30., 0.));
+    let mesh = rig.a.editor.scene.active().unwrap().mesh.clone();
+    assert_eq!(mesh.faces.len(), source.faces.len() + 3);
+    let lower = *mesh.vertices.last().unwrap();
+    assert!(lower.z < apex.z && lower.z > 0., "{lower} vs {apex}");
+    assert_eq!(rig.a.editor.history.undo.len(), 1);
+
+    // One undo brings the quad back.
+    rig.a.run(Command::Undo);
+    assert_eq!(rig.a.editor.scene.active().unwrap().mesh, source);
 }

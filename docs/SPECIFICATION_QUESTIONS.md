@@ -1314,7 +1314,9 @@ all *provisional* until the reference's off-handle rules are specified:
     polygon).
   - Sphere, Cylinder after drawing: the nearest side handle, as the Cube
     already does (BOX-Q02).
-  - Spike: up = longer spikes (Strength, 0.01 per pixel).
+  - Spike: right = longer spikes (Strength, 0.01 per pixel; up/down does
+    nothing). A fresh drag applies, no click first (Jason, 2026-12-14;
+    was up/down after a click). Rate still provisional (SA-Q01).
   - Bridge: right adds a Segment per 12 px, left removes (drag stops at 64).
   - Polygon Reduction: the press initializes; left lowers Number, right
     raises it (0.5 % of the source per pixel, up to the source count).
