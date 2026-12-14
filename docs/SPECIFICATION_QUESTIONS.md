@@ -11979,3 +11979,9 @@ The original Base property detects the `rootMotion` piece. Import currently dete
 - **DH-Q1 (CL-41).** Clone's arrows follow the action axis in the reference (Element tilted them). Built world-aligned for now, the spec's LIKELY reading for a world action axis; following the Action Axis is a follow-up.
 - **DH-Q2 (RA-41, MR-61, CL-46, SC-05).** Kept as before or as the spec's provisional reading: Radial Array's End Angle grip stays; Mirror's Up cross still hinges Angle; Clone right-drag count stays (CL-22); Scatter's centre grip moves Center in the view plane.
 - **Not built yet:** CL-45 / AR-45 rows (Independent Rotation, Angle Snap, Array Rotate; behaviour not probed), SC-06 per-copy tripods (optional), Curve Clone's right-drag Closed and middle-drag delete (CVC-03).
+
+## Drag feel: vertical boost and slip tolerance (DF-xx, Jason 2026-12-14, approved departure)
+
+- **DF-01** A tool's drag off the handles counts up/down travel 1.5× (Bevel, Edge Bevel, Edge/Vertex Extrude, Shift, Push, Twist Bevel). Pointer-following drags (Edge Extend, Vertex Tear), handle drags and hauls are unchanged. Preference: Tool Handles > Vertical Drag Boost.
+- **DF-02** Two-value drags off the handles (Bevel, Edge Bevel, Edge/Vertex Extrude; both values move at once, DT-Q19) take their first clear direction (past `AXIS_LOCK_PX`) as the main one; the other direction ignores its first 12 px and counts from there, no jump. Preference: Tool Handles > Drag Slip Tolerance.
+- **DF-03** (temporary) A "Drag Feel (tuning)" window shows both as sliders while such a tool is on, so Jason can pick the defaults; then the defaults are hard-coded and the window removed. 1.5 and 12 are starting guesses. *Provisional.*

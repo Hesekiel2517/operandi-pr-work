@@ -35,6 +35,11 @@ pub const POINT_RANGE: std::ops::RangeInclusive<f32> = 2.0..=40.0;
 pub const SMALL_SCALE_RANGE: std::ops::RangeInclusive<u32> = 10..=400;
 pub const PLANE_RATIO_RANGE: std::ops::RangeInclusive<f32> = 0.25..=4.0;
 pub const SNAP_ANGLE_RANGE: std::ops::RangeInclusive<f64> = 0.1..=180.0;
+/// DF-01: how many times up/down travel counts on a tool's drag off the
+/// handles.
+pub const VERTICAL_GAIN_RANGE: std::ops::RangeInclusive<f32> = 1.0..=3.0;
+/// DF-02: how many pixels the drag's other direction ignores.
+pub const DRAG_SLIP_RANGE: std::ops::RangeInclusive<f32> = 0.0..=60.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -74,6 +79,15 @@ pub struct HandlePreferences {
     /// Rotation Snap Angle, degrees: Rotate handle steps while Ctrl is
     /// held. Provisional: 15.
     pub rotation_snap: f64,
+    /// Vertical Drag Boost (DF-01, Jason 2026-12-14, approved departure):
+    /// forward/back mouse travel on a tool's drag off the handles counts
+    /// this many times, since it is harder than left/right. Starting
+    /// value 1.5, being tuned.
+    pub vertical_drag_gain: f32,
+    /// Drag Slip Tolerance (DF-02, same): once such a drag has a main
+    /// direction, the other ignores its first this many pixels. Starting
+    /// value 12, being tuned.
+    pub drag_slip_px: f32,
 }
 impl Default for HandlePreferences {
     fn default() -> Self {
@@ -92,6 +106,8 @@ impl Default for HandlePreferences {
             plane_ratio: 1.,
             unselected: HandleDetail::Basic,
             rotation_snap: 15.,
+            vertical_drag_gain: 1.5,
+            drag_slip_px: 12.,
         }
     }
 }
@@ -146,6 +162,8 @@ impl crate::prefs_file::PrefsFile for HandlePreferences {
             && SMALL_SCALE_RANGE.contains(&self.small_scale)
             && PLANE_RATIO_RANGE.contains(&self.plane_ratio)
             && SNAP_ANGLE_RANGE.contains(&self.rotation_snap)
+            && VERTICAL_GAIN_RANGE.contains(&self.vertical_drag_gain)
+            && DRAG_SLIP_RANGE.contains(&self.drag_slip_px)
     }
 }
 
@@ -274,6 +292,7 @@ impl crate::Operandi {
                 "Rotate handle steps while Ctrl is held as the drag starts",
             );
         });
+        tool_drag_rows(ui, &mut self.handle_preferences);
         let snapping = &mut self.snapping;
         let snap_before = snapping.clone();
         rows::section(ui, "Handle Snapping", false, |ui| snapping.range_rows(ui));
@@ -285,14 +304,47 @@ impl crate::Operandi {
             "Not built: Auto-Haul Display. The - and = keys step Handle Scale: Standard. \
              Basic and Advanced draw alike (Operandi's tools have one level of handles).",
         );
-        if self.handle_preferences != before
-            && let Err(error) = self
-                .handle_preferences
-                .save(&self.environment.paths().handle_preferences())
+        if self.handle_preferences != before {
+            self.save_handle_preferences();
+        }
+    }
+
+    /// Writes the tool handle preferences to disk, telling the user if
+    /// that fails.
+    pub(crate) fn save_handle_preferences(&mut self) {
+        if let Err(error) = self
+            .handle_preferences
+            .save(&self.environment.paths().handle_preferences())
         {
             self.status = format!("Preference changed; could not save it: {error}");
         }
     }
+}
+
+/// The "Tool Drags" rows (DF-01, DF-02).
+fn tool_drag_rows(ui: &mut egui::Ui, h: &mut HandlePreferences) {
+    use crate::form::{Unit, rows};
+    let d = HandlePreferences::default();
+    rows::section(ui, "Tool Drags", false, |ui| {
+        rows::number_d(
+            ui,
+            "Vertical Drag Boost",
+            &mut h.vertical_drag_gain,
+            d.vertical_drag_gain,
+            Unit::Suffix("×"),
+            VERTICAL_GAIN_RANGE,
+            "Up/down mouse travel counts this many times when dragging a tool off its handles (Bevel, Extrude, Shift ...)",
+        );
+        rows::number_d(
+            ui,
+            "Drag Slip Tolerance",
+            &mut h.drag_slip_px,
+            d.drag_slip_px,
+            Unit::Suffix(" px"),
+            DRAG_SLIP_RANGE,
+            "Once a two-value tool drag heads one way, small moves the other way are ignored up to this many pixels",
+        );
+    });
 }
 
 #[cfg(test)]

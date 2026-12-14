@@ -266,6 +266,26 @@ Operandi evaluates the latest drag position. To wait until you release
 the pointer, enable **Preferences > Defaults > Mesh Items > Defer Mesh
 Stacks During Interaction**.
 
+## Tool drag feel
+
+**Display > Tool Handles > Tool Drags** sets how a tool's drag away from
+its handles feels (Bevel, Edge Bevel, Edge and Vertex Extrude, Shift,
+Push, Twist Bevel):
+
+- **Vertical Drag Boost** (1.5×): moving the mouse forward and back is
+  harder than left and right, so up/down travel counts this many times.
+  Set 1 for an even feel.
+- **Drag Slip Tolerance** (12 px): on tools where left/right and up/down
+  change two different values (Bevel's Inset and Shift, Edge Bevel's
+  Width and Mitering Offset), the direction you start in is the main
+  one, and the other direction ignores its first 12 px. A little wobble
+  no longer adds Inset or a miter by accident; a real diagonal still
+  changes both. Set 0 to turn it off.
+
+While one of these tools is on, a small **Drag Feel (tuning)** window
+shows the same two values as sliders. It is temporary, while the
+defaults are being tuned.
+
 ## Common tasks
 
 - **Change a setting**: pick a page on the left and change the row. It
