@@ -1125,8 +1125,9 @@ questions BD-Q01..Q17 are built with these defaults, each easy to change:
   Keep Aspect off to hit both exactly; Backdrop Size Keep Aspect uses Width
   and turns Keep Aspect on.
 - BD-Q09: the Image list offers (none), the scene's loaded pictures and
-  Load Image… (PNG or JPEG). Pictures stay in the scene's list after no
-  Backdrop uses them; there's no way to delete an entry yet.
+  Load Image… (PNG, JPEG, TIFF, OpenEXR, HDR, TGA or BMP). Pictures stay in
+  the scene's list after no Backdrop uses them; there's no way to delete an
+  entry yet.
 - BD-Q12: every change is one undo step; a number-field drag is one step.
 - BD-Q13: a missing file opens silently in the scene, draws nothing, and the
   panel and status bar say "Backdrop picture not found".
@@ -1314,7 +1315,9 @@ all *provisional* until the reference's off-handle rules are specified:
     polygon).
   - Sphere, Cylinder after drawing: the nearest side handle, as the Cube
     already does (BOX-Q02).
-  - Spike: up = longer spikes (Strength, 0.01 per pixel).
+  - Spike: right = longer spikes (Strength, 0.01 per pixel; up/down does
+    nothing). A fresh drag applies, no click first (Jason, 2026-12-14;
+    was up/down after a click). Rate still provisional (SA-Q01).
   - Bridge: right adds a Segment per 12 px, left removes (drag stops at 64).
   - Polygon Reduction: the press initializes; left lowers Number, right
     raises it (0.5 % of the source per pixel, up to the source count).
@@ -11777,3 +11780,8 @@ The original Base property detects the `rootMotion` piece. Import currently dete
 - **ACSF-3C-Q02.** On a rig mesh, rebuild from polygon selection sets. Which imported region naming schemes should be accepted? Provisionally match exact module IDs and controller roles and report overlaps.
 - **ACSF-3C-Q03.** Run mirrored Auto Setup where both sides already have source assignments. Which side wins a disagreement? Provisionally preserve each source assignment and fill only unclaimed counterparts across mesh-local X or topology.
 - **ACSF-3C-Q04.** Rename a rig module or replace its mesh topology after assigning a region. Which edits should transfer regions to new owners or faces? Provisionally retain known polygon survivors and resolve owners by role. Reassign regions whose role or polygon has been replaced.
+
+### Polygon Reduction drag and UVs (poly-reduce-2026-11-05, Q-RD-04)
+
+- **Q-RD-04a (provisional, Jason 2026-12-14).** Starting Polygon Reduction on an eligible selection initializes at once, so Number shows the current count instead of 0, and a left/right viewport drag or a Number-field scrub reduces from there (0.5 % of the count per pixel; up/down does nothing). Is the reference's Number really 0 until something is clicked, and what is its drag rate?
+- **Q-RD-04b (provisional).** UVs and corner maps on the reduced polygons: each output corner copies a source corner of the same point; points whose corners differ (UV seams, hard normal edges) never move, and a collapse across an edge whose far point differs on its two sides is skipped. Does the reference let seams slide or blend UVs instead?

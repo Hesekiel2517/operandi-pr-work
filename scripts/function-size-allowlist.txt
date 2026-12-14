@@ -155,8 +155,6 @@
 155 crates/operandi-core/src/polygons/polygon_merge.rs remap_mesh
 157 crates/operandi-core/src/polygons/polygon_triple.rs remap_mesh
 192 crates/operandi-core/src/polygons/reduction.rs reduce_planar_disk
-181 crates/operandi-core/src/polygons/reduction_qem.rs build
-228 crates/operandi-core/src/polygons/reduction_qem.rs reduce_general
 179 crates/operandi-core/src/polygons/smart_inset.rs smart_inset_geometry
 200 crates/operandi-core/src/polygons/smooth_shift.rs transfer
 245 crates/operandi-core/src/polygons/vertex_commands.rs bevel_cap
