@@ -638,6 +638,11 @@ operandi_state! {
     field_focus_words: bool,
     /// The Tool Properties field being drag-scrubbed, if any (scrub.rs).
     scrub: Option<scrub::Scrub>,
+    /// What each Tool Properties number field holds, from its form row's
+    /// unit, recorded as the row is drawn: the scrub step follows it, so a
+    /// whole-number row scrubs in whole steps whatever its key is called
+    /// (field sweep, 2026-12-14).
+    field_kinds: std::collections::BTreeMap<String, scrub::Kind>,
     /// UIC-56: each linked field group's link mode, by group ("translation",
     /// "rotation", "scale"); per session.
     link_modes: std::collections::BTreeMap<String, link_mode::LinkMode>,
@@ -1906,6 +1911,24 @@ impl Operandi {
         )
     }
     fn confirm_fields(&mut self) -> bool {
+        // A form's publish can run a command that confirms fields first
+        // (`run_ok_inner`), which publishes the same form again, without
+        // end: scrubbing a Guides field overflowed the stack (field sweep,
+        // 2026-12-14). A nested call has nothing to add: the outer one is
+        // already confirming every field.
+        thread_local! {
+            static CONFIRMING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+        }
+        struct Done;
+        impl Drop for Done {
+            fn drop(&mut self) {
+                CONFIRMING.set(false);
+            }
+        }
+        if CONFIRMING.replace(true) {
+            return true;
+        }
+        let _done = Done;
         self.confirm_tool_fields()
     }
     /// Feedback produced by an action earlier in this frame, if any. A repeated

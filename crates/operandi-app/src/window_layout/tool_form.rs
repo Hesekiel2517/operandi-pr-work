@@ -1133,7 +1133,14 @@ impl Operandi {
     /// scrub). False while a field is refused.
     pub(crate) fn confirm_form<T: ToolFields>(&mut self) -> bool {
         match self.form_candidate::<T>() {
-            Ok((p, changed)) if !changed.is_empty() => self.publish_form::<T>(p, changed),
+            Ok((p, changed)) if !changed.is_empty() => {
+                let own = self.own_commands::<T>(&p, &changed);
+                let ok = self.publish_form::<T>(p.clone(), changed);
+                for command in own {
+                    command(self, &p);
+                }
+                ok
+            }
             Ok(_) => T::settled(self),
             Err((key, e)) => {
                 self.status = T::refusal_status(&e);
@@ -1141,6 +1148,20 @@ impl Operandi {
                 false
             }
         }
+    }
+
+    /// The own commands (`Field::command`) of the `changed` fields. A row
+    /// with one acts through it: `tool.attr` ran it, but typing or
+    /// scrubbing the row only published the tool's parameters, so the
+    /// Automatic Action Center's Center rows showed the old centre and
+    /// nothing moved (field sweep, 2026-12-14; AAX-14).
+    fn own_commands<T: ToolFields>(&self, p: &T::P, changed: &[String]) -> Vec<OwnCommand<T::P>> {
+        let form = T::form(self, p);
+        form.fields()
+            .into_iter()
+            .filter(|f| changed.contains(&f.row.key))
+            .filter_map(|f| f.command.clone())
+            .collect()
     }
 
     /// Publishes an option change together with any pending draft text.
@@ -1481,7 +1502,10 @@ impl Operandi {
             (Bind::Number { get, .. }, _) => {
                 let mut v = get(p);
                 let limits = match f.row.kind {
-                    crate::form::Kind::Number { min, max, .. } => (min, max),
+                    crate::form::Kind::Number { unit, min, max } => {
+                        self.field_kinds.insert(key.to_owned(), unit.scrub());
+                        (min, max)
+                    }
                     _ => (f64::NEG_INFINITY, f64::INFINITY),
                 };
                 // UIC-56/57: an X/Y/Z group's link button and Enter keys.

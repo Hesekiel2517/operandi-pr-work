@@ -16,7 +16,8 @@
 //! The drag records no undo step of its own while it runs. A live tool's
 //! session is already one undo step; for Move/Rotate/Scale/Transform (whose
 //! viewport drags are each an undo step) the release records one step,
-//! exactly like a handle drag.
+//! exactly like a handle drag. A field that records a step per change
+//! outside a tool session (Guides) folds the drag's steps into one.
 use eframe::egui::{
     Color32, CursorIcon, Modifiers, Painter, Rect, Response, Sense, Shape, Stroke, Ui, pos2,
 };
@@ -176,6 +177,10 @@ pub(crate) struct Scrub {
     /// A linked X/Y/Z group's other rows and their texts when the drag
     /// began (UIC-56, #218), put back if Escape cancels it.
     pub(crate) linked_start: Vec<(String, String)>,
+    /// The undo gesture the drag's changes fold into: a field that records
+    /// an undo step per change (Guides, outside a tool session) still
+    /// undoes the whole drag at once (`History::undo_fold`).
+    pub(crate) gesture: u64,
 }
 
 impl Scrub {
@@ -190,6 +195,7 @@ impl Scrub {
             cancelled: false,
             held: None,
             linked_start: Vec::new(),
+            gesture: crate::colour_field::next_gesture(),
         }
     }
 
