@@ -11969,3 +11969,9 @@ The original Base property detects the `rootMotion` piece. Import currently dete
 - **WMF-Q6 (answered, Jason 2026-12-14).** Not offered on primitives, curve primitives or type ops, which weigh positions; adding one there by script is refused.
 - **WMF-Q7 (answered, Jason 2026-12-14).** A falloff list that holds a Weight Map row isn't clamped to 0..1 as it blends; lists without one clamp as before (F-3).
 - **Not built yet:** the Gradient curve (WMF-11), Polygon Bevel's Falloff Weight modes and zero-corner skip (WMF-20/21), Polygon Extrude (WMF-24) and Set Weight (WMF-25).
+
+### Duplicate tool handles v2 (BEHAVIOR-HANDLES-v2, 2026-12-14, provisional)
+
+- **DH-Q1 (CL-41).** Clone's arrows follow the action axis in the reference (Element tilted them). Built world-aligned for now, the spec's LIKELY reading for a world action axis; following the Action Axis is a follow-up.
+- **DH-Q2 (RA-41, MR-61, CL-46, SC-05).** Kept as before or as the spec's provisional reading: Radial Array's End Angle grip stays; Mirror's Up cross still hinges Angle; Clone right-drag count stays (CL-22); Scatter's centre grip moves Center in the view plane.
+- **Not built yet:** CL-45 / AR-45 rows (Independent Rotation, Angle Snap, Array Rotate; behaviour not probed), SC-06 per-copy tripods (optional), Curve Clone's right-drag Closed and middle-drag delete (CVC-03).
