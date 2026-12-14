@@ -157,8 +157,8 @@ impl Scope {
         let tools = match action {
             "Drop Cube" => vec![operandi_core::Tool::Box.label().to_owned()],
             // PIE-E2: the Brushes pie's B needs a sculpt or paint brush.
-            a if crate::menus::pie_brushes::tool_scoped(a) => {
-                vec![crate::menus::pie_brushes::SCOPE_TOOL.to_owned()]
+            a if crate::pie_menu::tool_scoped(a) => {
+                vec![crate::pie_menu::BRUSH_SCOPE_TOOL.to_owned()]
             }
             _ => vec![],
         };

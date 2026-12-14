@@ -49,7 +49,7 @@ pub const PANELS: &str = "pie.panels";
 pub const INACTIVE: &str = "pie.inactive";
 /// Pie fill-out part B (spec PIE-06, 07, 09, 11, 12, 14, 15, 22): the
 /// topology pies, the viewport restore pies, the palette pies, the Animate
-/// layout's pie and the Brushes pie (`pie_brushes.rs`).
+/// layout's pie and the Brushes pie (`painting_ui/pie_brushes.rs`).
 #[cfg(test)]
 pub const TOPOLOGY: &str = "pie.topology";
 #[cfg(test)]
@@ -102,8 +102,22 @@ pub const ALL: [&str; 22] = [
     PALETTES,
     TOOL_PALETTES,
     ANIMATE,
-    crate::menus::pie_brushes::PIE,
+    BRUSHES,
 ];
+
+/// The Brushes pie (PIE-15) and the Input Map line that opens it (B, only
+/// while a sculpt or paint brush is active; `painting_ui/pie_brushes.rs`).
+#[cfg(test)]
+pub const BRUSHES: &str = "pie.brushes";
+pub const BRUSHES_LINE: &str = "operandi.pie.open pie.brushes";
+/// What the Brushes key's scope names as the tools it needs: any sculpt or
+/// paint brush (a group, not one tool's label).
+pub const BRUSH_SCOPE_TOOL: &str = "Sculpt or Paint Brush";
+
+/// Whether `action` is a tool-scoped pie line: only the Brushes pie's.
+pub fn tool_scoped(action: &str) -> bool {
+    action == BRUSHES_LINE
+}
 
 /// The command that opens a pie by id (UIC-311).
 pub const OPEN: &str = "operandi.pie.open";
@@ -724,8 +738,8 @@ impl Operandi {
             return (Some(crate::pie_forms::not_built_reason(rest)), Mark::Plain);
         }
         // A slot that sets one option of the live tool (PIE-07).
-        if let Some(option) = crate::menus::pie_tool_option::parse(command) {
-            return self.tool_option_state(&option);
+        if let Some(state) = self.pie_tool_option_state(command) {
+            return state;
         }
         if let Some(rest) = lowered.strip_prefix("view ") {
             if rest == "camera" {
@@ -1153,13 +1167,11 @@ impl Operandi {
                         (digit.is_none() || location == Some(binding.contains("Numpad")))
                             && input::matches_chord(binding, *key, *modifiers)
                             && input::available(action, mode, live)
-                            && (brush || !crate::menus::pie_brushes::tool_scoped(action))
+                            && (brush || !tool_scoped(action))
                     })
                     .map(|(action, _)| action)
                     .collect();
-                let scoped = matching
-                    .iter()
-                    .find(|a| crate::menus::pie_brushes::tool_scoped(a));
+                let scoped = matching.iter().find(|a| tool_scoped(a));
                 if let Some(pie) = scoped.or_else(|| matching.iter().find(|a| is_pie(a))) {
                     found = Some((
                         (*pie).clone(),

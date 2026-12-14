@@ -1,7 +1,6 @@
 //! Pie fill-out part B (spec PIE-06, 07, 09, 11, 12, 14, 15, 22; PIE-E2,
 //! PIE-T3..T6): the new pies, their keys, the Topology Pen option slots
 //! and the Brushes pie's tool-scoped B.
-use crate::menus::pie_brushes;
 use crate::pie_menu::{self, Mark, Pie};
 use crate::tests::{box_app, draw};
 use crate::*;
@@ -83,7 +82,7 @@ fn new_pies_have_their_keys() {
         (pie_menu::VIEWPORT_RESTORE_LINE, "Ctrl+Shift+`"),
         (pie_menu::PALETTES_LINE, "Alt+`"),
         (pie_menu::TOOL_PALETTES_LINE, "Shift+`"),
-        (pie_brushes::PIE_LINE, "B"),
+        (crate::pie_menu::BRUSHES_LINE, "B"),
         (pie_menu::ANIMATE_LINE, ""),
         (pie_menu::VIEWPORT_RESTORE_MORE_LINE, ""),
     ] {
@@ -93,8 +92,11 @@ fn new_pies_have_their_keys() {
         input::bindings_valid(&keys),
         "no clashes in the factory map"
     );
-    assert!(!input::keys_clash(pie_brushes::PIE_LINE, "Bevel"));
-    assert!(!input::keys_clash(pie_brushes::PIE_LINE, "Edge Bevel"));
+    assert!(!input::keys_clash(crate::pie_menu::BRUSHES_LINE, "Bevel"));
+    assert!(!input::keys_clash(
+        crate::pie_menu::BRUSHES_LINE,
+        "Edge Bevel"
+    ));
 }
 
 /// PIE-06..15, 22: every new pie's slots in the reference places.
@@ -184,7 +186,7 @@ fn new_pies_slots() {
         ])
     );
     assert_eq!(
-        labels(pie_brushes::PIE),
+        labels(crate::pie_menu::BRUSHES),
         some(&[
             "Hard",
             "Smooth",
@@ -225,7 +227,7 @@ fn new_pies_have_no_unknown_slots() {
         pie_menu::PALETTES,
         pie_menu::TOOL_PALETTES,
         pie_menu::ANIMATE,
-        pie_brushes::PIE,
+        crate::pie_menu::BRUSHES,
     ] {
         let pie = pie(id);
         for i in 0..pie_menu::SLOTS {
@@ -318,7 +320,7 @@ fn b_opens_brushes_only_with_a_brush() {
     assert!(
         a.pie
             .as_ref()
-            .is_none_or(|p| p.pie.name != pie_brushes::PIE),
+            .is_none_or(|p| p.pie.name != crate::pie_menu::BRUSHES),
         "no brush: B stays Bevel"
     );
     // A fresh context: the first one still holds B down, so a second
@@ -327,16 +329,16 @@ fn b_opens_brushes_only_with_a_brush() {
     let mut a = box_app();
     a.execute("operandi.paint.airbrush");
     assert!(a.brush_active(), "{}", a.status);
-    assert_eq!(a.bindings[pie_brushes::PIE_LINE], "B");
+    assert_eq!(a.bindings[crate::pie_menu::BRUSHES_LINE], "B");
     press_b(&mut a, &ctx);
     assert_eq!(
         a.pie.as_ref().map(|p| p.pie.name.as_str()),
-        Some(pie_brushes::PIE),
+        Some(crate::pie_menu::BRUSHES),
         "{}",
         a.status
     );
     a.pie = None;
-    let sphere = line(pie_brushes::PIE, "Sphere");
+    let sphere = line(crate::pie_menu::BRUSHES, "Sphere");
     a.execute(&sphere);
     assert_eq!(
         a.painting.brush.tips.choice,

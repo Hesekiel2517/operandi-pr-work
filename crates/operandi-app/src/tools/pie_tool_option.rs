@@ -9,7 +9,6 @@
 //! "Start <tool> first" until that tool is active, and with the row's own
 //! reason while the row is greyed; it shows the row's live state (ticked
 //! toggle, or a filled dot on the current choice).
-use crate::command_handlers::Commands;
 use crate::live_fields::{LiveFields, live_tool};
 use crate::pie_menu::Mark;
 use crate::workbench::bound;
@@ -70,7 +69,11 @@ impl Operandi {
     }
 
     /// A pie option slot's reason for being greyed and its mark.
-    pub(crate) fn tool_option_state(&self, o: &ToolOption) -> (Option<String>, Mark) {
+    pub(crate) fn pie_tool_option_state(&self, line: &str) -> Option<(Option<String>, Mark)> {
+        parse(line).map(|o| self.tool_option_state(&o))
+    }
+
+    fn tool_option_state(&self, o: &ToolOption) -> (Option<String>, Mark) {
         match self.tool_option_value(o) {
             Err(why) => (Some(why), Mark::Plain),
             Ok(now) if o.toggles() => (None, Mark::Toggle(now == "true")),
@@ -94,15 +97,17 @@ impl Operandi {
             None => Err(format!("Start {} first", o.tool)),
         }
     }
-}
 
-/// The command's handler.
-pub(crate) fn register(r: &mut Commands) {
-    crate::command_handlers::on_words(r, &[COMMAND], |a, c| match a.run_tool_option(c.rest) {
-        Ok(status) => a.status = status,
-        Err(e) => {
-            a.last_failure = Some(e.clone());
-            a.status = e;
+    /// `operandi.pie.toolOption`: set the option and report it in the
+    /// status bar. Registered in `command_handlers.rs` (the commands area
+    /// reaches down to tools, not the other way).
+    pub(crate) fn pie_tool_option_command(&mut self, rest: &str) {
+        match self.run_tool_option(rest) {
+            Ok(status) => self.status = status,
+            Err(e) => {
+                self.last_failure = Some(e.clone());
+                self.status = e;
+            }
         }
-    });
+    }
 }

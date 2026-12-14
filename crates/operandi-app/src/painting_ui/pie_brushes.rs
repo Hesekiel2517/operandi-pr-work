@@ -18,20 +18,12 @@ use operandi_core::command_registry::{self as table, Area};
 use operandi_core::command_runtime::CommandState;
 use operandi_core::paint_tips::TipChoice;
 
-/// The pie's id and the Input Map line that opens it.
-#[cfg(test)]
-pub const PIE: &str = "pie.brushes";
-pub const PIE_LINE: &str = "operandi.pie.open pie.brushes";
-/// What its key's scope names as the tools it needs: any sculpt or paint
-/// brush (a group, not one tool's label).
-pub const SCOPE_TOOL: &str = "Sculpt or Paint Brush";
+// The pie's id, its Input Map line and its key's tool scope live in
+// `pie_menu.rs` (BRUSHES, BRUSHES_LINE, BRUSH_SCOPE_TOOL) so the menus
+// and input areas need not reach up into painting.
+
 /// The command its slots run.
 pub(crate) const ACTIVE_TIP: &str = "operandi.paint.activeTip";
-
-/// Whether `action` is a tool-scoped pie line: only the Brushes pie's.
-pub fn tool_scoped(action: &str) -> bool {
-    action == PIE_LINE
-}
 
 impl Operandi {
     /// A sculpt or paint brush is the active tool.

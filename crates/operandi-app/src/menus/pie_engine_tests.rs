@@ -71,7 +71,7 @@ fn shipped_pies_are_forms_with_their_slots() {
         let both = [pie_menu::SELECTION, pie_menu::MODELING, pie_menu::TOPOLOGY].contains(&id);
         let mode = if both {
             IconMode::Both
-        } else if id == crate::menus::pie_brushes::PIE {
+        } else if id == crate::pie_menu::BRUSHES {
             IconMode::Icon
         } else {
             IconMode::Text
