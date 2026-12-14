@@ -18,8 +18,7 @@
 //! A button the user gave a value beats the tool's built-in drag for it
 //! (`begin_user_haul`), never its handles or navigation, and a click
 //! without a drag still does the old click's job.
-use crate::form::{Kind, Unit};
-use crate::tool_form::{Bind, ToolFields};
+use crate::form::Unit;
 use crate::*;
 use operandi_core::haul::{self, Axis, Button, Rate, Slot, Tracker, feel};
 
@@ -123,11 +122,11 @@ pub(crate) struct HaulDrag {
 }
 
 /// A field's number, unit and greying, as the haul needs them.
-struct FieldInfo {
-    value: f64,
-    unit: Unit,
-    label: String,
-    greyed: Option<String>,
+pub(crate) struct FieldInfo {
+    pub(crate) value: f64,
+    pub(crate) unit: Unit,
+    pub(crate) label: String,
+    pub(crate) greyed: Option<String>,
 }
 
 /// Mac stand-ins for the buttons a trackpad lacks (DL-Q04, provisional):
@@ -185,35 +184,6 @@ impl Panel {
     }
 }
 
-/// Runs `$f::<Fields>($args)` for the panel `$panel` serves.
-macro_rules! by_panel {
-    ($panel:expr, $f:ident, $($args:expr),*) => {
-        match $panel {
-            Panel::Live => $f::<crate::live_fields::LiveFields>($($args),*),
-            Panel::Primitive => $f::<crate::primitive_panel::PrimitiveFields>($($args),*),
-            Panel::Surface => $f::<crate::smooth_shift_panel::SurfaceFields>($($args),*),
-            Panel::Cone => $f::<crate::cone_panel::ConeFields>($($args),*),
-            Panel::Ellipsoid => $f::<crate::ellipsoid_panel::EllipsoidFields>($($args),*),
-            Panel::Shape => $f::<crate::shape_panel::ShapeFields>($($args),*),
-            Panel::Bridge => $f::<crate::edges::bridge_panel::BridgeFields>($($args),*),
-            Panel::Spike => $f::<crate::polygons::spike_panel::SpikeFields>($($args),*),
-            Panel::Reduction => {
-                $f::<crate::polygons::reduction_panel::ReductionFields>($($args),*)
-            }
-            Panel::EdgeInsert => $f::<crate::edges::edge_panel::EdgeInsertFields>($($args),*),
-            Panel::Draw => $f::<crate::create_tools::draw_tools::DrawFields>($($args),*),
-            Panel::Pen => $f::<crate::create_tools::pen_interactive_ui::PenFields>($($args),*),
-            Panel::SolidSketch => {
-                $f::<crate::create_tools::solid_sketch_ui::SolidSketchFields>($($args),*)
-            }
-            Panel::Sculpt => $f::<crate::sculpting::sculpt_ui::SculptFields>($($args),*),
-            Panel::Utility => $f::<crate::items::create_utility::UtilityFields>($($args),*),
-            Panel::Falloff => $f::<crate::deformers::falloff_panel::FalloffFields>($($args),*),
-            Panel::Background => $f::<crate::render::background_ui::BackgroundFields>($($args),*),
-        }
-    };
-}
-
 pub(crate) fn panel(owner: Owner) -> Panel {
     let tool = match owner {
         Owner::Panel(p) => return p,
@@ -233,86 +203,18 @@ pub(crate) fn panel(owner: Owner) -> Panel {
     }
 }
 
-fn field_info<T: ToolFields>(app: &Operandi, key: &str) -> Option<FieldInfo> {
-    let p = T::params(app)?;
-    let form = T::form(app, &p);
-    let field = form.fields().into_iter().find(|f| f.row.key == key)?;
-    let (Bind::Number { get, .. }, Kind::Number { unit, .. }) = (&field.bind, &field.row.kind)
-    else {
-        return None;
-    };
-    Some(FieldInfo {
-        value: get(&p),
-        unit: *unit,
-        label: field.row.label.clone(),
-        greyed: field.disabled_tip.clone(),
-    })
-}
-
-/// Write `value` through field `key`'s own setter and publish it. Returns
-/// the value the tool then shows.
-fn field_set<T: ToolFields>(app: &mut Operandi, key: &str, value: f64) -> Result<f64> {
-    let p = T::params(app).ok_or("The tool isn't active")?;
-    let form = T::form(app, &p);
-    let field = form
-        .fields()
-        .into_iter()
-        .find(|f| f.row.key == key)
-        .ok_or_else(|| format!("{key} isn't on this tool's panel"))?;
-    let Bind::Number { get, set } = &field.bind else {
-        return Err(format!("{key} isn't a number"));
-    };
-    let mut q = p.clone();
-    set(&mut q, value)?;
-    T::publish(app, q)?;
-    T::published(app);
-    let p = T::params(app).ok_or("The tool isn't active")?;
-    Ok(get(&p))
-}
-
-/// Write several values through their fields' own setters on one copy of
-/// the tool's values, then publish once (FreeHaul: one update per frame).
-/// A setter that refuses leaves that value as it was. Returns what each
-/// field then shows, in order.
-fn fields_set<T: ToolFields>(app: &mut Operandi, values: &[(String, f64)]) -> Result<Vec<f64>> {
-    let p = T::params(app).ok_or("The tool isn't active")?;
-    let form = T::form(app, &p);
-    let fields = form.fields();
-    let number = |key: &str| {
-        fields.iter().find_map(|f| match &f.bind {
-            Bind::Number { get, set } if f.row.key == key => Some((get.clone(), set.clone())),
-            _ => None,
-        })
-    };
-    let binds: Vec<_> = values.iter().map(|(key, _)| number(key)).collect();
-    let mut q = p.clone();
-    for ((_, value), bind) in values.iter().zip(&binds) {
-        if let Some((_, set)) = bind {
-            let _ = set(&mut q, *value);
-        }
-    }
-    T::publish(app, q)?;
-    T::published(app);
-    let p = T::params(app).ok_or("The tool isn't active")?;
-    Ok(values
-        .iter()
-        .zip(&binds)
-        .map(|((_, value), bind)| bind.as_ref().map_or(*value, |(get, _)| get(&p)))
-        .collect())
-}
-
 impl Operandi {
     fn haul_field(&self, owner: Owner, key: &str) -> Option<FieldInfo> {
         if let Owner::Op { op, .. } = owner {
             return self.op_haul_field(op, key);
         }
-        by_panel!(panel(owner), field_info, self, key)
+        self.panel_haul_field(panel(owner), key)
     }
     fn haul_set(&mut self, owner: Owner, key: &str, value: f64) -> Result<f64> {
         if let Owner::Op { op, gesture, .. } = owner {
             return self.op_haul_set(op, gesture, key, value);
         }
-        by_panel!(panel(owner), field_set, self, key, value)
+        self.panel_haul_set(panel(owner), key, value)
     }
 
     /// Several values at once, one publish (`fields_set`); a Mesh Stack op
@@ -324,7 +226,7 @@ impl Operandi {
                 .map(|(key, v)| self.op_haul_set(op, gesture, key, *v).unwrap_or(*v))
                 .collect());
         }
-        by_panel!(panel(owner), fields_set, self, values)
+        self.panel_haul_set_many(panel(owner), values)
     }
 
     /// What `slot` drives for `owner`: the factory row with the user's
