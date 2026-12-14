@@ -250,7 +250,8 @@ impl Operandi {
     pub(crate) fn scrub_kind(&self, key: &str, unit: &str, tool: Option<Tool>) -> scrub::Kind {
         match self.field_kinds.get(key) {
             Some(scrub::Kind::Count) => scrub::Kind::Count,
-            _ => scrub::Kind::for_field(key, unit, tool),
+            // A whole-number field drawn this frame scrubs in whole steps too.
+            _ => scrub::Kind::for_number(key, unit, tool, self.drawing_whole),
         }
     }
     /// Drive a drag on `key`'s scrub handle: write each new value into the
