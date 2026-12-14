@@ -56,6 +56,11 @@ pub struct FalloffItem {
     /// bottom first; its `layers` are then unused. `None` for a falloff.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub group: Option<Vec<ChainLink>>,
+    /// A Weight Map Falloff's settings (WMF-01..11,
+    /// meshop_weight_map_falloff.rs); its `layers` are then unused.
+    /// `None` for other falloffs. Native version 132.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub weight_map: Option<crate::meshops::meshop_weight_map_falloff::WeightMapFalloff>,
 }
 
 /// The kinds of falloff an op's Tool Chain offers (Add Tool Chain).
@@ -324,6 +329,11 @@ impl FalloffBlend {
     }
     /// `so_far` combined with `w`, clamped to 0..1.
     pub fn apply(self, so_far: f64, w: f64) -> f64 {
+        self.combine(so_far, w).clamp(0., 1.)
+    }
+    /// `so_far` combined with `w`, not clamped (lists with a Weight Map
+    /// row, WMF-31/Q7 provisional).
+    pub fn combine(self, so_far: f64, w: f64) -> f64 {
         match self {
             Self::Override => w,
             Self::Add => so_far + w,
@@ -332,7 +342,6 @@ impl FalloffBlend {
             Self::Min => so_far.min(w),
             Self::Max => so_far.max(w),
         }
-        .clamp(0., 1.)
     }
 }
 
@@ -384,7 +393,7 @@ impl ChainLink {
 }
 
 /// One falloff's weight function.
-type Weight<'a> = Box<dyn Fn(DVec3) -> f64 + 'a>;
+pub(crate) type Weight<'a> = Box<dyn Fn(DVec3) -> f64 + 'a>;
 
 /// One falloff row that's on, as an op reads it.
 #[derive(Clone, Debug, PartialEq)]
@@ -398,21 +407,24 @@ pub struct ChainFalloff {
     /// A group's rows that are on, resolved the same way (MSS-80); its
     /// `layers` and `to_falloff` are then unused. Empty for a falloff.
     pub group: Vec<ChainFalloff>,
+    /// A Weight Map Falloff's settings (WMF-03..08); its `layers` and
+    /// `to_falloff` are then unused. It weighs points by their number,
+    /// not their place, so only [`ToolChain::point_weights`] reads it.
+    pub map: Option<crate::meshops::meshop_weight_map_falloff::WeightMapFalloff>,
 }
 impl ChainFalloff {
     /// This row's weight at a point of the mesh's own space, before its
     /// own Invert and Blend: a falloff's, or its group's rows blended
     /// ([`blend_rows`]).
-    fn weight(&self) -> Weight<'_> {
+    pub(crate) fn weight(&self) -> Weight<'_> {
         if self.group.is_empty() {
             let w = self.layers.weigher(DMat4::IDENTITY);
             let to = self.to_falloff;
             return Box::new(move |p| w(to.transform_point3(p)));
         }
-        let each: Vec<(&ChainFalloff, Weight<'_>)> =
-            self.group.iter().map(|f| (f, f.weight())).collect();
+        let each = position_rows(&self.group);
         Box::new(move |p| {
-            blend_rows(&each, |(_, w)| w(p), |(f, _)| (f.blend, f.invert)).unwrap_or(0.)
+            blend_rows(&each, |(_, w)| w(p), |(f, _)| (f.blend, f.invert)).unwrap_or(1.)
         })
     }
 }
@@ -447,6 +459,15 @@ pub fn blend_rows<R>(
     so_far
 }
 
+/// `rows` that weigh positions (Weight Map rows left out), each with its
+/// weight function.
+fn position_rows(rows: &[ChainFalloff]) -> Vec<(&ChainFalloff, Weight<'_>)> {
+    rows.iter()
+        .filter(|f| f.map.is_none())
+        .map(|f| (f, f.weight()))
+        .collect()
+}
+
 /// An op's Falloffs, resolved: the rows that are on, bottom first.
 /// Equal chains let a cached result stand (MO-03).
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -461,11 +482,14 @@ impl ToolChain {
         self.falloffs.is_empty()
     }
     /// The chain's weight at a point of the mesh's own space
-    /// ([`blend_rows`]). 0 everywhere with no falloff.
+    /// ([`blend_rows`]). 0 everywhere with no falloff. Weight Map rows
+    /// read points by number, so they're left out here (no effect, as
+    /// on primitives, WMF-Q6 provisional); a chain of only those weighs
+    /// 1. Ops that move existing points use [`Self::point_weights`].
     pub fn weigher(&self) -> impl Fn(DVec3) -> f64 + '_ {
-        let each: Vec<(&ChainFalloff, Weight<'_>)> =
-            self.falloffs.iter().map(|f| (f, f.weight())).collect();
-        move |p| blend_rows(&each, |(_, w)| w(p), |(f, _)| (f.blend, f.invert)).unwrap_or(0.)
+        let each = position_rows(&self.falloffs);
+        let none = if self.falloffs.is_empty() { 0. } else { 1. };
+        move |p| blend_rows(&each, |(_, w)| w(p), |(f, _)| (f.blend, f.invert)).unwrap_or(none)
     }
     /// Checks every falloff's layers.
     pub fn validate(&self) -> Result<()> {
@@ -500,10 +524,15 @@ impl ToolChain {
                  and this one adds or removes points",
             );
         }
-        let weight = self.weigher();
-        for (p, &was) in out.vertices.iter_mut().zip(input.vertices.iter()) {
+        let weights = self.point_weights(input);
+        for ((p, &was), w) in out
+            .vertices
+            .iter_mut()
+            .zip(input.vertices.iter())
+            .zip(weights)
+        {
             if *p != was {
-                *p = was + (*p - was) * weight(was);
+                *p = was + (*p - was) * w;
             }
         }
         None
@@ -573,8 +602,22 @@ fn resolve_rows(
                     layers: f.layers.clone(),
                     to_falloff: DMat4::IDENTITY,
                     group,
+                    map: None,
                 });
             }
+            continue;
+        }
+        if let Some(map) = &f.weight_map {
+            // WMF-02: it reads a map, not space, so its place is unused.
+            out.push(ChainFalloff {
+                item: id,
+                blend: link.blend,
+                invert: link.invert,
+                layers: f.layers.clone(),
+                to_falloff: DMat4::IDENTITY,
+                group: Vec::new(),
+                map: Some(map.clone()),
+            });
             continue;
         }
         let placement = falloff_placement(scene, item);
@@ -589,6 +632,7 @@ fn resolve_rows(
             layers: f.layers.clone(),
             to_falloff: placement.inverse(),
             group: Vec::new(),
+            map: None,
         });
     }
     out
@@ -648,6 +692,7 @@ impl Scene {
             falloff: Some(Box::new(FalloffItem {
                 layers,
                 group: None,
+                weight_map: None,
             })),
             multires: None,
             usd_origin: None,
@@ -836,6 +881,16 @@ pub enum FalloffEdit {
     },
     /// A new, empty falloff group as a new row on top (MSS-80).
     AddGroup { op: OpRef },
+    /// A new Weight Map Falloff, reading no map yet, as a new row on top
+    /// (WMF-01, meshop_weight_map_falloff.rs).
+    AddWeightMap { op: OpRef },
+    /// A Weight Map Falloff's map (`Some(None)` = None) and Strength;
+    /// `None` keeps that setting (WMF-02).
+    SetWeightMap {
+        falloff: u64,
+        map: Option<Option<String>>,
+        strength: Option<f64>,
+    },
     /// `edit` (Add, Link, Unlink, SetRow or Move; its own `op` is
     /// ignored) on group `group`'s rows instead of op `op`'s, made
     /// through `op`, which shows the group (MSS-80..82).
@@ -902,6 +957,14 @@ impl Editor {
     pub(crate) fn meshop_falloff(&mut self, edit: FalloffEdit) -> Result<()> {
         match edit {
             FalloffEdit::AddGroup { op } => return self.meshop_add_falloff_group(op),
+            FalloffEdit::AddWeightMap { op } => {
+                return self.meshop_add_weight_map_falloff(op).map(|_| ());
+            }
+            FalloffEdit::SetWeightMap {
+                falloff,
+                map,
+                strength,
+            } => return self.meshop_set_weight_map_falloff(falloff, map, strength),
             FalloffEdit::InGroup { op, group, edit } => {
                 return self.meshop_falloff_in_group(op, group, *edit);
             }
@@ -1006,6 +1069,8 @@ impl Editor {
                 "Move Falloff".into()
             }
             FalloffEdit::AddGroup { .. }
+            | FalloffEdit::AddWeightMap { .. }
+            | FalloffEdit::SetWeightMap { .. }
             | FalloffEdit::InGroup { .. }
             | FalloffEdit::Group { .. }
             | FalloffEdit::Ungroup { .. }

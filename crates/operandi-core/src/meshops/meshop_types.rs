@@ -216,8 +216,7 @@ impl OpContext<'_> {
     /// kernels take per-point weights (#43: Polygon Bevel, Smooth Shift).
     /// `None` with no falloff in the Tool Chain.
     pub fn point_weights(&self) -> Option<Vec<f64>> {
-        let weight = self.falloff?.weigher();
-        Some(self.input.vertices.iter().map(|&p| weight(p)).collect())
+        Some(self.falloff?.point_weights(self.input))
     }
 
     /// Adds a line to show with the op's row; the op still counts as run.
