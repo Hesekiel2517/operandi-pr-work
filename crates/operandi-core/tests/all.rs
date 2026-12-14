@@ -705,6 +705,8 @@ mod meshop_falloff_local_space;
 mod meshop_falloff_old_scenes;
 #[path = "meshop_falloff_stack.rs"]
 mod meshop_falloff_stack;
+#[path = "meshop_falloff_weight_map.rs"]
+mod meshop_falloff_weight_map;
 #[path = "meshop_ghost_view.rs"]
 mod meshop_ghost_view;
 #[path = "meshop_group_rows.rs"]

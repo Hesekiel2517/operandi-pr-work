@@ -113,6 +113,8 @@ pub use meshops::meshop_cable_sim;
 pub use meshops::meshop_python;
 #[allow(unused_imports)]
 pub use meshops::meshop_python_data;
+// Its own line: the app and tests name WeightMapFalloff (#1376).
+pub use meshops::meshop_weight_map_falloff;
 #[allow(unused_imports)]
 pub use meshops::volume_stack;
 #[allow(unused_imports)]

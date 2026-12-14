@@ -11831,3 +11831,11 @@ The original Base property detects the `rootMotion` piece. Import currently dete
 
 - **Q-RD-04a (provisional, Jason 2026-12-14).** Starting Polygon Reduction on an eligible selection initializes at once, so Number shows the current count instead of 0, and a left/right viewport drag or a Number-field scrub reduces from there (0.5 % of the count per pixel; up/down does nothing). Is the reference's Number really 0 until something is clicked, and what is its drag rate?
 - **Q-RD-04b (provisional).** UVs and corner maps on the reduced polygons: each output corner copies a source corner of the same point; points whose corners differ (UV seams, hard normal edges) never move, and a collapse across an edge whose far point differs on its two sides is skipped. Does the reference let seams slide or blend UVs instead?
+
+### Weight Map Falloff on Mesh Stack ops (WMF, #1376, 2026-12-14)
+
+- **WMF-Q1 (provisional, spec recommendation).** Invert on a Weight Map row is 1 − w, unclamped, applied before Strength.
+- **WMF-Q3 (provisional).** The item's name follows the chosen map only while it still has the name it was given; a renamed map doesn't rename the falloff, and a falloff naming a renamed map weighs 0 (WMF-07).
+- **WMF-Q6 (provisional, asked Jason).** Not offered on primitives, curve primitives or type ops, which weigh positions; adding one there by script is refused.
+- **WMF-Q7 (provisional, asked Jason).** A falloff list that holds a Weight Map row isn't clamped to 0..1 as it blends; lists without one clamp as before (F-3).
+- **Not built yet:** the Gradient curve (WMF-11), Polygon Bevel's Falloff Weight modes and zero-corner skip (WMF-20/21), Polygon Extrude (WMF-24) and Set Weight (WMF-25).
