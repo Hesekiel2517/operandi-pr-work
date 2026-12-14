@@ -111,7 +111,8 @@ fn piece_output(p: &Piece) -> Option<(u64, String)> {
 }
 
 /// The rig as nodes and wires (RG-70): every piece, every item a piece
-/// reads or writes, and on items only the ports in use.
+/// reads or writes, and on items the ports in use plus the channels
+/// mapped on their nodes (rig_node_maps.rs, NG-17).
 pub fn build(scene: &Scene) -> Schematic {
     build_with_drivers(scene, &Catalog::new())
 }
@@ -125,6 +126,7 @@ pub fn build_with_drivers(scene: &Scene, catalog: &Catalog) -> Schematic {
     {
         driver_projection::extend(&mut out, scene, catalog);
     }
+    crate::rigging::rig_node_maps::extend(&mut out, scene);
     out
 }
 

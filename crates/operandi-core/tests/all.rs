@@ -1053,6 +1053,8 @@ mod rig_list;
 mod rig_milestones;
 #[path = "rig_modifiers.rs"]
 mod rig_modifiers;
+#[path = "rig_node_maps.rs"]
+mod rig_node_maps;
 #[path = "rig_phase4.rs"]
 mod rig_phase4;
 #[path = "rig_phase5_milestones.rs"]

@@ -596,6 +596,20 @@ pub(super) const COMMANDS: &[Entry] = &[
         .undo()
         .operandi()
         .example("operandi.rig.schematicChannels workspace:40 channels:3:pos.X at:40/60"),
+    script("operandi.graph.map", Items, "Maps a channel on an item's node as an input or an output, or unmaps it (node graph, NG-17a; rig level for now).")
+        .on_editor(
+            "Map a channel on an item node, one undo step: as:input lets the graph drive it, as:output lets the graph read it, as:none removes the port and its wires. The mapping is the node's, the same on every Schematic page. Refused with the reason when it would loop, is already mapped, or would remove a locked wire.",
+            &[
+            jopt("level", "string", "The graph level; only rig for now (the default)."),
+            jreq("node", "string", "The item node: item:<id>."),
+            jreq("channel", "string", "The channel: pos, pos.X, world, or a user channel's name."),
+            jreq("as", "string", "input, output or none."),
+        ],
+            crate::rigging::rig_node_maps::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.graph.map node:item:3 channel:pos as:input"),
     script("operandi.rig.schematicPlace", Items, "Puts nodes on a Schematic workspace or moves them there (SC-10, SC-91); nodes given without a place arrive arranged.")
         .on_editor(
             "Place nodes on a workspace, one undo step: place puts each key at x/y (moving it if it is there already, marked as moved by hand unless pinned:false); nodes adds keys not on the page yet, arranged together below what is there (SC-60). Never changes the items or pieces.",
