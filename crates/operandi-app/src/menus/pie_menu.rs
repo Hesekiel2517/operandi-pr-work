@@ -790,6 +790,11 @@ impl Operandi {
             "show verts" => d.show_verts,
             "grid" => d.grid,
             "background gradient" => d.background == view_display::Background::Gradient,
+            // PF-08: "background" meshes are the inactive ones; lit while
+            // they draw like the active ones.
+            "background shading" => d.inactive_same_as_active && !d.inactive_invisible,
+            "texture locators" => d.texture_locators,
+            "locators" => d.locators,
             "inactive invisible" => d.inactive_invisible,
             "inactive same as active" => d.inactive_same_as_active,
             "show weightmaps" => d.weights,
@@ -838,6 +843,10 @@ impl Operandi {
             self.set_inactive_style(style);
             return true;
         }
+        if lowered == "toggle background shading" {
+            self.toggle_background_shading();
+            return true;
+        }
         if let Some(rest) = lowered.strip_prefix("toggle ")
             && let Some(on) = self.toggle_state(rest)
         {
@@ -857,6 +866,8 @@ impl Operandi {
                 }
                 "show verts" => d.show_verts = !on,
                 "grid" => d.grid = !on,
+                "texture locators" => d.texture_locators = !on,
+                "locators" => d.locators = !on,
                 "inactive invisible" => d.inactive_invisible = !on,
                 "inactive same as active" => d.inactive_same_as_active = !on,
                 "show weightmaps" => d.weights = !on,
@@ -887,6 +898,21 @@ impl Operandi {
             }
         }
         false
+    }
+
+    /// PF-08, the Viewport Toggles pie's Background Shading: flips this
+    /// view's inactive (background) meshes between drawing like the active
+    /// ones and drawing as wireframe. *Provisional* (PF-08 in
+    /// SPECIFICATION_QUESTIONS.md). Not an undo step, as no view display is.
+    fn toggle_background_shading(&mut self) {
+        if self.toggle_state("background shading") == Some(true) {
+            self.set_inactive_style(view_display::Style::Wireframe);
+        } else {
+            let d = &mut self.display.settings.drawing;
+            d.inactive_invisible = false;
+            d.inactive_same_as_active = true;
+            self.status = "Inactive meshes: same as active".into();
+        }
     }
 
     fn pie_enabled(&self, open: &Open) -> [bool; SLOTS] {
