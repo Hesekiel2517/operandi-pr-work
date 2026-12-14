@@ -516,3 +516,48 @@ fn pf11_push_arrow_sets_distance() {
     rig.drag(tip, out);
     assert!(rig.params().shift > before, "{}", rig.params().shift);
 }
+
+/// PF-11a (probed 2026-12-14): a click places Radial Align's centre
+/// handle; then a centre gizmo and an edge point show. The edge point
+/// changes Radius only; the X arrow moves the centre along X (it steers
+/// the handles only, TX-07).
+#[test]
+fn pf11a_radial_align_click_sets_the_centre_and_handles_drag() {
+    let mut rig = Rig::new(Mode::Polygon);
+    rig.a.camera.view = View::Perspective;
+    rig.activate(Tool::RadialAlign);
+    rig.frame(vec![]);
+    let r = rig.a.viewport_rect;
+    let ids = |rig: &Rig| -> Vec<usize> { rig.a.handles(r).iter().map(|h| h.0).collect() };
+    assert!(ids(&rig).is_empty(), "no handles before the click");
+    let corner = rig.corner();
+    rig.drag(corner, vec2(0., 0.));
+    rig.frame(vec![]);
+    let o = rig.params().radial_align;
+    let center = rig
+        .params()
+        .hands_on
+        .radial_center
+        .expect("the click places the centre");
+    assert!(
+        ids(&rig).contains(&100) && ids(&rig).contains(&104),
+        "{:?}",
+        ids(&rig)
+    );
+    // The edge point: Radius changes, Start Angle and the centre don't.
+    let edge = rig.a.handles(r).into_iter().find(|h| h.0 == 104).unwrap();
+    let out = (edge.2 - edge.1).normalized() * 30.;
+    rig.drag(edge.2, out);
+    let after = rig.params().radial_align;
+    assert!(after.radius > 0., "{}", after.radius);
+    assert_eq!(after.start_angle, o.start_angle);
+    assert_eq!(rig.params().hands_on.radial_center, Some(center));
+    // The X arrow moves the centre along X only.
+    rig.frame(vec![]);
+    let x = rig.a.handles(r).into_iter().find(|h| h.0 == 101).unwrap();
+    let along = (x.2 - x.1).normalized() * 30.;
+    rig.drag(x.2, along);
+    let moved = rig.params().hands_on.radial_center.unwrap();
+    assert!(moved.x > center.x, "{moved} vs {center}");
+    assert!((moved.y - center.y).abs() < 1e-9 && (moved.z - center.z).abs() < 1e-9);
+}

@@ -617,5 +617,5 @@ fn radial_align_form(p: &Parameters, f: &mut ToolForm<Parameters>) {
         .enabled_if(mode != RadialMode::NSided, "N-Sided has straight sides")
         .tip("Positive squares the circle off, negative pinches it in"),
     )
-    .note("Drag left or right to change Weight.");
+    .note("Click in the view to place the handles. Drag left or right to change Radius, up or down for Start Angle.");
 }
