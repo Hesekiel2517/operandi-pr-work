@@ -181,6 +181,9 @@ impl Operandi {
             && matches!(axis, EXTEND_INSET_HANDLE | EXTEND_SHIFT_HANDLE)
         {
             self.update_extend_local_handle(axis, base, start, p, r);
+        } else if tool == Tool::RadialAlign && super::radial_align_handles::is_radial_handle(axis) {
+            // PF-11a: the centre gizmo and the edge point.
+            self.update_radial_handle(axis, base, start, p, r);
         } else if tool == Tool::VertexSlide
             && super::vertex_slide_drag::is_vertex_slide_handle(axis)
         {

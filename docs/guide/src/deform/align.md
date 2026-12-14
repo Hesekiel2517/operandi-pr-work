@@ -13,6 +13,9 @@
    turn the shape (**Start Angle**). Middle-drag changes **Weight**, and
    right-drag the **Smoothing Iterations**. Or set the shape in **Tool
    Properties**.
+   Click in the view to place the tool's handles: a centre point with a
+   small move gizmo, and a point on the circle's edge. Drag the edge point
+   to change **Radius**; the gizmo's arrows move the centre handle.
 4. Press **Q**, or click **Drop Tool**, to keep the change and close the tool. **Cancel** takes it back.
 
 ### Properties

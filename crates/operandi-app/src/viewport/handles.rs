@@ -78,6 +78,9 @@ impl Operandi {
             all.retain(|h| h.0 != 0);
             all.extend(self.vertex_slide_edge_handles(r));
         }
+        // PF-11a: Radial Align's centre gizmo and edge point, once a click
+        // has set the centre (radial_align_handles.rs).
+        all.extend(self.radial_align_handles(r));
         let all = match self.axis_rotate_axis() {
             Some(axis) => all.into_iter().filter(|h| h.0 == axis).collect(),
             None => all,
