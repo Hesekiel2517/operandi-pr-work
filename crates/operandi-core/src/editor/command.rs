@@ -1012,7 +1012,7 @@ pub enum Command {
     SolidDrill(crate::DrillOptions),
     /// DRILL-01..27 Axis Drill (`poly.drill`) of the active mesh.
     AxisDrill(crate::DrillOptions),
-    /// CEN-01..04 Center (`vert.center`) on the world axes that are on.
+    /// CEN-01..04 Center (`vert.center`) on the selected work plane or world axes.
     CenterSelection([bool; 3]),
     /// M3 Vertex command rows (MV-C04..C15) on the selected points.
     VertexCommand(crate::VertexCommand),
