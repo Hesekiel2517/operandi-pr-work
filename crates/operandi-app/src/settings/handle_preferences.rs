@@ -84,17 +84,17 @@ pub struct HandlePreferences {
     pub rotation_snap: f64,
     /// Vertical Drag Boost (DF-01, Jason 2026-12-14, approved departure):
     /// forward/back mouse travel on a tool's drag off the handles counts
-    /// this many times, since it is harder than left/right. Starting
-    /// value 1.5, being tuned.
+    /// this many times, since it is harder than left/right. 1.75: Jason's
+    /// pick after tuning, 2026-12-14.
     pub vertical_drag_gain: f32,
     /// Drag Slip Tolerance (DF-02, same): once such a drag has a main
-    /// direction, the other ignores its first this many pixels. Starting
-    /// value 12, being tuned.
+    /// direction, the other ignores its first this many points (logical,
+    /// so screen scale doesn't change the feel). 40: Jason's pick.
     pub drag_slip_px: f32,
     /// Drag Slip Angle (DF-02, Jason 2026-12-14 round 2): the other
     /// direction is also ignored while the pointer stays within this many
     /// degrees of the main direction, so the allowance grows with a long
-    /// drag. Starting value 20, being tuned.
+    /// drag. 20: Jason's pick.
     pub drag_slip_deg: f32,
 }
 impl Default for HandlePreferences {
@@ -114,8 +114,8 @@ impl Default for HandlePreferences {
             plane_ratio: 1.,
             unselected: HandleDetail::Basic,
             rotation_snap: 15.,
-            vertical_drag_gain: 1.5,
-            drag_slip_px: 12.,
+            vertical_drag_gain: 1.75,
+            drag_slip_px: 40.,
             drag_slip_deg: 20.,
         }
     }

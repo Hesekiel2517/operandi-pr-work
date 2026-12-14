@@ -1,5 +1,7 @@
-//! Drag feel for a tool's plain drag off the handles (Jason, 2026-12-14,
-//! approved departure DF-01/DF-02 in docs/SPECIFICATION_QUESTIONS.md):
+//! Drag feel for every viewport drag that changes numbers (Jason,
+//! 2026-12-14, approved departure DF-01..05 in
+//! docs/SPECIFICATION_QUESTIONS.md; the shared maths is
+//! `operandi_core::haul::Feel`):
 //!
 //! - DF-01 **Up/down boost**: moving the mouse forward and back is harder
 //!   than left and right, so up/down travel counts `vertical_gain` times.
@@ -12,13 +14,11 @@
 //!   sweep doesn't add Inset or Mitering by accident (Jason 2026-12-14: a
 //!   fixed 60 px still let long sideways drags miter at the end).
 //!
-//! Both are Preferences > Display > Tool Handles settings
-//! (`HandlePreferences::vertical_drag_gain`, `drag_slip_px`). TEMPORARY
-//! (DF-03): a small "Drag Feel (tuning)" window shows the same two values
-//! while a tool that uses them is on, so Jason can dial in the defaults;
-//! delete `drag_feel_window` and its one call once he has.
-use crate::handle_preferences::HandlePreferences;
-use eframe::egui::{self, Context, Vec2};
+//! All three are Preferences > Display > Tool Handles > Tool Drags
+//! (`HandlePreferences`); defaults 1.75×, 40 px, 20° (Jason's picks after
+//! tuning, 2026-12-14). Distances are egui points, so a Retina or 4K
+//! screen feels the same as a standard one.
+use eframe::egui::Vec2;
 use glam::DVec3;
 use operandi_core::Tool;
 use operandi_core::haul::{Axis, Feel};
@@ -115,56 +115,6 @@ impl crate::Operandi {
         let feel = self.drag_feel();
         shape_for(FeelUse::OneValue, d, &mut self.haul_axis, &feel)
     }
-
-    /// TEMPORARY tuning window (DF-03, Jason 2026-12-14; tuning only, a
-    /// sanctioned exception to the bible's panel rules): the two drag-feel
-    /// preferences as sliders, shown while a tool that uses either is on.
-    pub(crate) fn drag_feel_window(&mut self, ctx: &Context) {
-        // Test apps drive the viewport by pointer; a window over it would
-        // take their drags.
-        if cfg!(test) {
-            return;
-        }
-        let Some(tool) = self.editor.session.live.as_ref().map(|l| l.tool) else {
-            return;
-        };
-        if feel_use(tool) == FeelUse::FollowsPointer {
-            return;
-        }
-        let before = self.handle_preferences;
-        let h = &mut self.handle_preferences;
-        // Bottom right, out of the way of the model; it can be moved.
-        let corner = ctx.content_rect().right_bottom() - egui::vec2(24., 48.);
-        egui::Window::new("Drag Feel (tuning)")
-            .pivot(egui::Align2::RIGHT_BOTTOM)
-            .default_pos(corner)
-            .resizable(false)
-            .default_width(260.)
-            .show(ctx, |ui| drag_feel_sliders(ui, h));
-        if self.handle_preferences != before {
-            self.save_handle_preferences();
-        }
-    }
-}
-
-/// The tuning window's body.
-fn drag_feel_sliders(ui: &mut egui::Ui, h: &mut HandlePreferences) {
-    use crate::handle_preferences::{DRAG_SLIP_DEG_RANGE, DRAG_SLIP_RANGE, VERTICAL_GAIN_RANGE};
-    ui.add(egui::Slider::new(&mut h.vertical_drag_gain, VERTICAL_GAIN_RANGE).text("Up/down boost"))
-        .on_hover_text("Forward/back mouse travel counts this many times");
-    ui.add(egui::Slider::new(&mut h.drag_slip_px, DRAG_SLIP_RANGE).text("Slip tolerance (px)"))
-        .on_hover_text("After a drag starts one way, the other direction ignores this many pixels");
-    ui.add(egui::Slider::new(&mut h.drag_slip_deg, DRAG_SLIP_DEG_RANGE).text("Slip angle (°)"))
-        .on_hover_text("The other direction is ignored while the drag stays within this angle of the main one; grows with long drags");
-    if ui.button("Reset").clicked() {
-        let d = HandlePreferences::default();
-        h.vertical_drag_gain = d.vertical_drag_gain;
-        h.drag_slip_px = d.drag_slip_px;
-        h.drag_slip_deg = d.drag_slip_deg;
-    }
-    ui.weak(
-        "Temporary: tell Claude the numbers that feel right. Also in Preferences > Tool Handles.",
-    );
 }
 
 #[cfg(test)]

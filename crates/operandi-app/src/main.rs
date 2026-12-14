@@ -3682,8 +3682,6 @@ impl Operandi {
         self.sync_mesh_constraint();
         self.snaps_window(ctx);
         self.absolute_window(ctx);
-        // TEMPORARY (DF-03): drag-feel tuning sliders.
-        self.drag_feel_window(ctx);
         self.preset_browser_frame(ctx);
         self.update_snap_hold(ctx);
         let mut overlay_rects = Vec::new();
