@@ -71,6 +71,9 @@ pub(crate) enum SlotTick {
     /// The tool's own drag drives this value with it; the menu can't
     /// change that (greyed, ticked).
     Fixed,
+    /// The tool keeps this button for its own clicks and drags (greyed,
+    /// unticked).
+    Blocked,
 }
 
 /// The haul menu's name for `slot`, title case like the menu's other
@@ -103,11 +106,17 @@ pub(crate) fn slot_entries(ui: &mut Ui, tick: impl Fn(Slot) -> SlotTick) -> Opti
     let mut picked = None;
     for slot in SLOTS {
         let state = tick(slot);
-        let why = crate::unavailable::unless(
-            state != SlotTick::Fixed,
-            "The tool's own drag hauls this value with this button and direction",
+        let why = match state {
+            SlotTick::Fixed => {
+                Some("The tool's own drag hauls this value with this button and direction")
+            }
+            SlotTick::Blocked => Some(BLOCKED_LEFT),
+            SlotTick::Off | SlotTick::On => None,
+        };
+        let entry = egui::Button::selectable(
+            matches!(state, SlotTick::On | SlotTick::Fixed),
+            slot_entry(slot),
         );
-        let entry = egui::Button::selectable(state != SlotTick::Off, slot_entry(slot));
         if ui.gated(why, entry).clicked() {
             picked = Some(slot);
             ui.close();
@@ -116,6 +125,11 @@ pub(crate) fn slot_entries(ui: &mut Ui, tick: impl Fn(Slot) -> SlotTick) -> Opti
     ui.separator();
     picked
 }
+
+/// Why a tool's left button can't take a haul (UIC-04): its own left
+/// clicks and drags come first.
+pub(crate) const BLOCKED_LEFT: &str =
+    "This tool keeps the left button for its own clicks and drags; use the middle or right button";
 
 /// What a Haul cell shows for its channels.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

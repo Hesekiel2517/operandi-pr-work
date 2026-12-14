@@ -5,7 +5,7 @@ With a tool on, a drag in the 3D view away from the tool's handles can change on
 
 ## The haul icon
 
-Every number in a tool's Tool Properties (and in the Mini Properties) has a small mouse icon to its left:
+Every number in a tool's Tool Properties (and in the Mini Properties) has a small mouse icon to its left, including the falloff and **Constrain to Background** rows under a tool:
 
 - **Empty** until you point at the value's row, when a faint mouse appears: no drag changes that value yet. Click it to give it one.
 - **A lit mouse with an arrow**: the lit button, dragged in the arrow's direction (sideways or up and down), changes that value. Point at the icon to see every button and direction that does.
@@ -24,6 +24,10 @@ Your choices last until you quit Operandi, unless you save them as the tool's de
 - A click without a drag does what it did before: with Move, Rotate, Scale or Transform a left or right click still places the Action Center, and a middle click still repeats the last step.
 - **Control** makes a left or right drag ten times finer. A percentage snaps instead: **Control** lands it on whole percents and **Shift** on tens, at full speed.
 - A value that is greyed out, or that reaches its limit, stays where it is while the others go on changing.
+
+### Tools that keep the left button
+
+Bridge, Spike, Polygon Reduction, the click-to-insert edge tools, Draw, Pen, Solid Sketch, the sculpt brushes and the Utility items (locators and the like) use every left click and drag themselves. Their values take the middle and right buttons only: the menu shows their left-button entries greyed. The falloff and **Constrain to Background** rows take the left button too while an editing tool such as Move or Bevel is on.
 
 ## Changing or clearing
 

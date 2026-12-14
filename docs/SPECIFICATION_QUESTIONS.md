@@ -11592,6 +11592,16 @@ The menu provisionally runs Flip U, Rotate Polygons and Mirror about U = 0.5.
   factory-table changes don't move a saved tool. No named presets and no
   per-item-type defaults (OH-21) yet. The empty icon shows while the
   pointer is anywhere on its row.
+- UIC-326 every number (provisional, Jason 2026-12-14 "a haul should be
+  able to be assigned to any numeric value on a tool"): Bridge, Spike,
+  Polygon Reduction, Edge Insert, Draw, Pen, Solid Sketch, sculpt brushes
+  and Utility panels and the falloff / Constrain to Background sections
+  have haul icons (owner `Panel:<name>`, no factory hauls). The panel
+  tools keep the left button (their clicks apply, place or paint), so
+  left entries are greyed there; sections take left only with an editing
+  tool on. A section's hauls are shared by every tool. Sculpt brushes
+  share one owner. Paint brushes and the Constrain popover still have no
+  icons.
 - UIC-326 amendment (Jason 12-13 card "Icons on Properties panel rows",
   provisional details): the Properties panel's keyable number rows (any
   channel whose value is a number) show the Channels panel's Haul cell at

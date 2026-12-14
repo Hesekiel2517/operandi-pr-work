@@ -44,6 +44,7 @@ fn utility_vec(
 }
 
 impl ToolFields for UtilityFields {
+    const HAUL_PANEL: Option<crate::haul_view::Panel> = Some(crate::haul_view::Panel::Utility);
     type P = Utility;
     fn params(app: &Operandi) -> Option<Utility> {
         // The Guides rows show the scene's guide, so Undo shows in them

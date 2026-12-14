@@ -3,6 +3,7 @@
 //! then drives them (several values at once, ahead of the tool's own drag,
 //! a click keeping its old job).
 use crate::tests::draw;
+use crate::tool_form::ToolFields;
 use crate::tools::haul_tests::{SIZE, haul, open_space, strip_app};
 use crate::*;
 use operandi_core::haul::{Axis, Button, Slot, feel};
@@ -318,10 +319,15 @@ fn click_at(a: &mut Operandi, ctx: &Context, at: Pos2, button: PointerButton) ->
 
 /// Right-clicks Inset's haul icon and picks `entry` from its menu.
 fn pick_from_inset_menu(a: &mut Operandi, ctx: &Context, entry: &str) {
+    pick_from_menu(a, ctx, "inset", entry);
+}
+
+/// Right-clicks field `key`'s haul icon and picks `entry` from its menu.
+fn pick_from_menu(a: &mut Operandi, ctx: &Context, key: &str, entry: &str) {
     draw(a, ctx, SIZE, vec![]);
     let cell = ctx
-        .data(|d| d.get_temp::<Rect>(crate::window_layout::tool_form_haul::cell_rect_id("inset")))
-        .expect("Inset has a haul icon");
+        .data(|d| d.get_temp::<Rect>(crate::window_layout::tool_form_haul::cell_rect_id(key)))
+        .unwrap_or_else(|| panic!("{key} has a haul icon"));
     let out = click_at(a, ctx, cell.center(), PointerButton::Secondary);
     let at = find_text(&out, entry).unwrap_or_else(|| panic!("the menu lists {entry}"));
     assert!(
@@ -461,4 +467,62 @@ fn pointing_at_a_row_shows_its_empty_haul_icon() {
     );
     let over = painted(&draw(&mut a, &ctx, SIZE, vec![]));
     assert!(over > away, "the faint mouse is drawn: {away} -> {over}");
+}
+
+/// Jason 2026-12-14: any number on a tool takes a haul, Spike's included
+/// (its own panel, no editor tool). Its left button stays the tool's.
+#[test]
+fn spikes_strength_takes_a_right_haul_but_not_a_left_one() {
+    let ctx = Context::default();
+    let mut a = strip_app(&ctx);
+    a.run(Command::Mode(Mode::Polygon));
+    a.editor.scene.selection.faces = vec![1].into();
+    a.execute("Spike");
+    draw(&mut a, &ctx, SIZE, vec![]);
+    let spike = "Panel:Spike";
+    let strength = |a: &Operandi| {
+        crate::polygons::spike_panel::SpikeFields::params(a)
+            .map(|p| {
+                let form = crate::polygons::spike_panel::SpikeFields::form(a, &p);
+                form.fields()
+                    .into_iter()
+                    .find(|f| f.row.key == "spi_strength")
+                    .map(|f| match &f.bind {
+                        crate::tool_form::Bind::Number { get, .. } => get(&p),
+                        _ => f64::NAN,
+                    })
+                    .unwrap()
+            })
+            .expect("Spike is on")
+    };
+    // The menu greys the left button and moves the value to the right.
+    pick_from_menu(&mut a, &ctx, "spi_strength", "Left Drag Sideways");
+    assert!(
+        a.haul_overrides
+            .slots_of(spike, None, "spi_strength")
+            .is_empty()
+    );
+    pick_from_menu(&mut a, &ctx, "spi_strength", "Right Drag Sideways");
+    assert_eq!(
+        a.haul_overrides.slots_of(spike, None, "spi_strength"),
+        vec![RIGHT_SIDEWAYS],
+        "{}",
+        a.status
+    );
+    let before = strength(&a);
+    let from = open_space(&a);
+    haul(
+        &mut a,
+        &ctx,
+        PointerButton::Secondary,
+        from,
+        from + vec2(80., 0.),
+        Modifiers::NONE,
+    );
+    assert!(
+        strength(&a) > before,
+        "{before} -> {}: {}",
+        strength(&a),
+        a.status
+    );
 }
