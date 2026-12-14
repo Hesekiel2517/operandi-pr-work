@@ -57,9 +57,9 @@ A pie can never hold itself, not even through one of its sub-pies.
 **Control+1** turns things on and off in the view under the pointer.
 Clockwise from the top: **Lights**, **Cameras**, **Wireframe**,
 **Vertices**, **Grid**, **Toggle Background Shading**, **Texture
-Locators** and **Locators**. **Toggle Background Shading** switches the
-meshes that aren't active between drawing like the active ones and
-drawing as wireframe. The view's gradient background is set in
+Locators** and **Locators**. **Toggle Background Shading** turns **Make
+Inactive Same As Active** on or off, so the meshes that aren't active
+either draw like the active ones or in their own inactive style. The view's gradient background is set in
 **Viewport Properties**.
 
 ### The Inactive Meshes pie

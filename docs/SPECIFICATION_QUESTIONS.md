@@ -11403,7 +11403,7 @@ The menu provisionally runs Flip U, Rotate Polygons and Mirror about U = 0.5.
 
 - **PIE-INACTIVE-Q1** Ctrl+6 opens a pie for the view's inactive meshes: Invisible (N), Wireframe (E), Flat Shaded (SE), Show Weightmaps (S), Same as Active (W). Provisional: Flat Shaded draws with the Solid style (flat, unlit); Wireframe and Flat Shaded turn Make Inactive Invisible and Inactive Same As Active off so the pick shows; Invisible and Same as Active are independent toggles. Open: should the style slots restore the previous state when picked again, and does Flat Shaded mean Solid or lit Shaded?
 
-- **PF-08, Viewport Toggles pie Background Shading (provisional).** The Ctrl+1 pie's "Toggle Background Shading" slot acts on the inactive (background) meshes, not the gradient backdrop: it flips them between drawing like the active meshes (lit) and wireframe. Is the reference's pair the same (same-as-active and wireframe), or does it go back to the view's own inactive style? The gradient backdrop stays in Viewport Properties.
+- **PF-08, Viewport Toggles pie Background Shading (answered, Jason 2026-12-14).** The Ctrl+1 pie's "Toggle Background Shading" slot runs Toggle Inactive Same As Active: it flips that one display option and leaves the inactive meshes' own style and the gradient backdrop (Viewport Properties) alone.
 
 ## Make Polygon from a chain of edges — 2026-12-08 (Sylvain, provisional)
 

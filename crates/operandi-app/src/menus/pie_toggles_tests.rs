@@ -51,27 +51,25 @@ fn toggles_pie_slots() {
     }
 }
 
-/// PF-08: Background Shading flips the inactive (background) meshes
-/// between drawing like the active ones and wireframe; the viewport's
-/// gradient backdrop is left alone, and nothing goes on the undo stack.
+/// PF-08 (Jason 2026-12-14): Toggle Background Shading flips Make
+/// Inactive Same As Active and nothing else: the inactive meshes' own
+/// style, the viewport's gradient backdrop and the undo stack stay put.
 #[test]
-fn background_shading_flips_the_inactive_meshes_not_the_backdrop() {
+fn background_shading_flips_inactive_same_as_active() {
     let mut a = box_app();
     let undo = a.editor.history.undo.len();
     let backdrop = a.display.settings.drawing.background;
+    a.set_inactive_style(view_display::Style::Wireframe);
     let line = slot("Toggle Background Shading");
     let same = |a: &Operandi| a.display.settings.drawing.inactive_same_as_active;
-    // From wireframe: on to "same as active", lit.
-    a.set_inactive_style(view_display::Style::Wireframe);
-    assert_eq!(a.pie_status(&line).mark, Mark::Toggle(false));
+    let before = same(&a);
+    assert_eq!(a.pie_status(&line).mark, Mark::Toggle(before));
     a.execute(&line);
-    assert!(same(&a), "{}", a.status);
-    assert_eq!(a.pie_status(&line).mark, Mark::Toggle(true));
-    // And back to wireframe.
+    assert_eq!(same(&a), !before, "{}", a.status);
+    assert_eq!(a.pie_status(&line).mark, Mark::Toggle(!before));
     a.execute(&line);
-    assert!(!same(&a), "{}", a.status);
+    assert_eq!(same(&a), before, "{}", a.status);
     assert!(a.inactive_style_is(view_display::Style::Wireframe));
-    assert!(!a.display.settings.drawing.inactive_invisible);
     assert_eq!(a.display.settings.drawing.background, backdrop);
     assert_eq!(a.editor.history.undo.len(), undo);
 }

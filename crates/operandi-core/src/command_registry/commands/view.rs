@@ -185,8 +185,6 @@ pub(super) const COMMANDS: &[Entry] = &[
                 "show verts",
                 "grid",
                 "background gradient",
-                // PF-08: the inactive meshes, same as active <-> wireframe.
-                "background shading",
                 "texture locators",
                 "locators",
                 "inactive invisible",
