@@ -91,6 +91,12 @@ claude mcp add operandi-live -- /path/to/target/debug/operandi-mcp --attach
   (and says so on stderr when there are several); `--attach 2` picks the
   second; `--list` shows them all. A socket is "running" while its
   `<socket>.lock` is locked; the lock also holds the serving process id.
+  Copies share one data folder: the Render window's Recent Frames are
+  safe to share (each render claims its own slot id, and saving the list
+  keeps the other copies' renders), but preferences are still written
+  whole by each copy, so the last one to save wins. To keep a copy's
+  preferences apart, start it with its own data folder,
+  `OPERANDI_DEV_DATA=<folder>`.
 - **Threads:** socket threads only move JSON lines. Each request runs on the
   UI thread between frames (`crates/operandi-app/src/commands/mcp.rs`), against the
   app's own `Editor`, so undo labels, the viewport and the person's Undo all
@@ -153,7 +159,7 @@ claude mcp add operandi-live -- /path/to/target/debug/operandi-mcp --attach
 | `layout_get` | the layout the session's blocking describes, as the JSON `layout_check` takes; with `path`, also written there for headless workers. Mesh items tagged `layout.part` (`item.channel name:"tag:layout.part" value:<part>`) are proxies of that part: their world bounds as a box, or with `layout.shape` `cylinder` an upright cylinder. `layout.contacts` holds the part's contacts, `;`-separated (`floor`, `floor y=0.1`, `wall z=-1.35`, `top y=0.55`, `on y=0.55 x=0.85 z=0.12 r=0.03`); `layout.allow` names parts it may reach into, comma-separated. The tags are Item tags, saved with the scene; `layout_check` leaves tagged items out of the part's geometry | reads the evaluated `Scene` |
 | `render_outputs_get` / `render_output_set` | Render Output layers (Add Layer > Special > Render Output): list each output's layer id, name, effect, enable and settings; add one by `effect` (`depth`, `shading_normal`, `geometric_normal`, `segment_id`, `cryptomatte`, `ambient_occlusion` ...; it goes to the top of the tree) or change one by `output` id; `settings` changes only the keys it names (`filename`, `format`, `max_depth`, `remap`, `normalize`, `cryptomatte_type`, `cryptomatte_levels`, `lpe` ...); normals are world space; one undo step | `ShaderTreeEdit::Add`, `Replace`, `SetOutput` |
 | `render_settings_get` / `render_settings_set` | render settings: samples, denoise, adaptive threshold (scene, saved, native version 27), render camera resolution, and the Final Color output's exposure, white level, ISO and gamma; one undo step | `SetRenderSettings`, `EditCamera`, `ShaderTreeEdit::SetOutput` |
-| `render` / `render_status` | app only: Cycles render to a file at a chosen size and sample count; the answer returns the picture as an image (`include_image`, default true; `max_size`, default 1024 px longest side), as `viewport_capture` does; `render_status` gives progress and the last result, and its picture with `include_image: true` | Render > Render Viewport |
+| `render` / `render_status` | `render`: a final render to a file at a chosen size and sample count; the answer returns the picture as an image (`include_image`, default true; `max_size`, default 1024 px longest side), as `viewport_capture` does. In the app it renders with the scene's renderer. Headless it always waits and writes a `.png` (default a new file in the temporary folder), takes `renderer` (`hydra.storm`: Storm from the bundled Hydra kit, fast and needing no Cycles; `cycles`: needs `--features cycles`; default the scene's), and without a render camera frames every mesh at 960 x 540; it reads only the bundled kits (`OPERANDI_BUNDLED_KITS` or beside the program) and saves only the picture, not the other Render Outputs. A scene with no light and no environment (a new headless scene) renders black; `notes` says so. Storm needs the GPU, so it fails inside a sandbox without GPU access, where Cycles still renders on the CPU. `render_status` (app only) gives progress and the last result, and its picture with `include_image: true` | Render > Render Viewport |
 | `undo` / `redo` | `count` steps; refuses more than the stack holds | `Undo` / `Redo` |
 | `pymeshop_list` / `pymeshop_get` | every Python Mesh Op (`op:<item>:<op>`, approved, channels, state); one in full: code, channels, error with traceback, printed text, input and result counts; `include_help` adds the scripting contract | reads `Scene`, `Runtime::current`, `Runtime::op_result` |
 | `pymeshop_validate` | syntax and sandbox check of a script without running it: issues with lines, `refused`, declared and used channels | `meshop_python::check` |
@@ -741,7 +747,7 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `category` (string): Accepted, not used yet.
   - `applyDefaultPreset` (boolean): Accepted, not used yet.
 - **`meshop.falloffAdd`** — Add a new falloff item (Linear, Radial, Cylinder or Noise) placed where the mesh is and fitted to the operation's shape, and link it into the operation's Falloffs as a new row on top. The falloff shapes only the operations it is linked to.
-  - `type` (string, required): linear, radial, cylinder or noise; group adds a new, empty falloff group.
+  - `type` (string, required): linear, radial, cylinder or noise; weightmap adds a Weight Map Falloff (set its map with meshop.falloffSet map:); group adds a new, empty falloff group.
   - `op` (string): The op, op:<item>:<op>; default the selected one.
   - `group` (integer): A falloff group's item id: work on that group's rows instead of the op's own.
 - **`meshop.falloffGroup`** — Wrap falloff rows in a new falloff group where the lowest of them was, as the row menu's Group does. The rows keep their order and settings; the group row gets a new row's settings.
@@ -764,9 +770,11 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `position` (integer, required): The row's new place, 0 = bottom.
   - `op` (string): The op, op:<item>:<op>; default the selected one.
   - `group` (integer): A falloff group's item id: work on that group's rows instead of the op's own.
-- **`meshop.falloffSet`** — Set a falloff item's layers: {"first": <falloff>, "added": [[<falloff>, <mix>], ...]}, as scene files save them. Only Linear, Radial, Cylinder and Noise layers (and Invert) are taken.
+- **`meshop.falloffSet`** — Set a falloff item's layers: {"first": <falloff>, "added": [[<falloff>, <mix>], ...]}, as scene files save them. Only Linear, Radial, Cylinder and Noise layers (and Invert) are taken. For a Weight Map Falloff, give map and/or strength instead.
   - `falloff` (integer, required): The falloff item's id.
-  - `layers` (object, required): The layers, as JSON.
+  - `layers` (object): The layers, as JSON.
+  - `map` (string): A Weight Map Falloff's weight map, by name; none reads no map (every point weighs 1).
+  - `strength` (number): A Weight Map Falloff's Strength, percent (100 = full).
 - **`meshop.falloffUnlink`** — Take a falloff item out of a mesh operation's Falloffs. The falloff item stays in the scene (delete it with item.delete).
   - `falloff` (integer, required): The falloff item's id.
   - `op` (string): The op, op:<item>:<op>; default the selected one.

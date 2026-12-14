@@ -122,6 +122,14 @@ mod active_task;
 mod add_loop_slide_options;
 #[path = "add_loop_split_options.rs"]
 mod add_loop_split_options;
+#[path = "afs_ac_frame.rs"]
+mod afs_ac_frame;
+#[path = "afs_local_pieces.rs"]
+mod afs_local_pieces;
+#[path = "afs_single_elements.rs"]
+mod afs_single_elements;
+#[path = "afs_typed_rotate.rs"]
+mod afs_typed_rotate;
 #[path = "animation_graph.rs"]
 mod animation_graph;
 #[path = "animation_time_keys.rs"]
@@ -150,6 +158,8 @@ mod bevel_activation_clean_spec;
 mod bevel_amendment;
 #[path = "bevel_drag_clean_spec.rs"]
 mod bevel_drag_clean_spec;
+#[path = "bevel_zero_weight_corners.rs"]
+mod bevel_zero_weight_corners;
 #[path = "big_mesh_probe.rs"]
 mod big_mesh_probe;
 #[path = "big_scene_save.rs"]
@@ -707,6 +717,8 @@ mod meshop_falloff_local_space;
 mod meshop_falloff_old_scenes;
 #[path = "meshop_falloff_stack.rs"]
 mod meshop_falloff_stack;
+#[path = "meshop_falloff_weight_map.rs"]
+mod meshop_falloff_weight_map;
 #[path = "meshop_ghost_view.rs"]
 mod meshop_ghost_view;
 #[path = "meshop_group_rows.rs"]
@@ -1017,6 +1029,8 @@ mod ready_to_edit;
 mod reference_item;
 #[path = "render_item.rs"]
 mod render_item;
+#[path = "render_normal_space.rs"]
+mod render_normal_space;
 #[path = "render_outputs.rs"]
 mod render_outputs;
 #[path = "render_outputs_d.rs"]
@@ -1231,6 +1245,8 @@ mod topology_pen;
 mod topology_tools;
 #[path = "transform_duplicate.rs"]
 mod transform_duplicate;
+#[path = "transform_keeps_flat_faces.rs"]
+mod transform_keeps_flat_faces;
 #[path = "transform_parity_options.rs"]
 mod transform_parity_options;
 #[path = "transform_stack_bypass.rs"]

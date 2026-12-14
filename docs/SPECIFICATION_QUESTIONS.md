@@ -7387,6 +7387,8 @@ Builder's provisional readings; the spec's own questions are in
   stepping follow the order the slices were added. Uniform and Symmetry
   still place theirs left to right.
 
+- **FS-01/FS-02, falloff weights as surface shading (approved departure, Jason 2026-12-14).** Testers found the per-point dots ugly and hard to read. With Show Falloffs on, the active mesh's filled polygons are now shaded by the falloff weight in the weight-map colours (green no influence, red full; the HT-5 weight tint, lit). Dots stay where nothing is filled: every point in a view whose active meshes draw as Wireframe, and points on no polygon (curves, loose points). Weights are read from the drag's starting mesh, so the shading holds still (and costs no rebuild) through a tool drag; meshes over 20,000 points show none, as before. Show Vertex off hides both. Known edge: a view with Show Weight Maps off shows another item's weight map while a falloff is shown, if some other view has Show Weight Maps on.
+
 - **PF-06, Loop Slice current slice (provisional).** A middle click on the slider bar makes the nearest slice current without moving it (a middle drag elsewhere still hauls Current). In Symmetry, a slice dragged past the middle stays current after the slices re-sort. The current slice's loop is drawn on the model in the marker's orange (Jason 2026-12-14, from a tester video; other loops keep their usual colour). It is drawn over the surface, hidden sides included, and is cut on its own with the session's other options, so with Keep Quads its extra quad edges aren't tinted. Open: does a middle click on a loop in the view pick it?
 
 ## Bend v2 handles (bend-handles-2026-11-15, branch `bend-v2`, 2026-11-16)
@@ -10710,6 +10712,61 @@ Built: sections 5 and 6 on the pivot service. The side a falloff is read on is o
 - ACR-Q48 **RBQ-1, details (step 7, 2026-12-05, provisional).** Rule: in orthographic views the placement depth is the selection centre's depth along the view direction, not the current centre's. Built (`PressView::depth_from`, `Editor::selection_centre`): the "selection centre" is where C-AUTO puts the centre before any press (the box middle of what the tool moves as it is now, the + half under Symmetry, the primary item's pivot in Item mode), for Automatic, None and Screen, left and right press, the centre drag, and the right press's Linear falloff ends. In Top, Front, Right and their opposites the coordinate square to the work plane is the depth along the view, so the rule is exact. In the free Orthographic view the work plane is not square to the view: the press still lands on the work plane and takes the coordinate square to it from the selection's centre (the sheet's hit rule with the new reference), rather than landing on the view plane through the selection's centre. Perspective views are unchanged.
 - ACR-Q49 **Origin follows a fixed work plane. *Decided (Jason, 2026-12-07): centre and axes follow the work plane; this reverses ACR-Q38's "Origin's axes are the World's always" (in his earlier tests the ground plane was the work plane).*** Report: with the work plane aligned to a small part (a hair tuft on a head), the Origin handle sat at the world origin inside the body instead of at the base of the part. Built (`Scene::workplane_origin`, `Scene::workplane_origin_axes`): once the work plane is fixed (Work Plane > Plane, or aligned to a selection), Origin's centre is the plane's centre and its axes the plane's frame, tilt included (normal on Y), in components and Items mode; the automatic work plane leaves the world origin and World axes. Every user of the A-ORIGIN axis rule follows: Origin, Axis > Origin, Item World, tool presets' `axis = "world"`. Open: Automatic's axes still follow only a plane fixed to YZ or XY (ACR-Q38 (a)), not a tilted, aligned one.
 
+### AFS Action Center frame (2026-12-14)
+
+- **AFS-Q6. *Answered (spec follow-up, 2026-12-14): AFS-12.*** Local,
+  several separate pieces: each keeps its own centre; its axes are its own
+  frame (the one it gets alone) related to the first piece's (the one
+  holding the lowest polygon) by Q_i = R_i · R_1ᵀ, R = [X, Z, X × Z] of the
+  piece's frame (the item's axes for a default-frame piece). Move and Scale
+  go along Q_i · F_1, which is each piece's own frame when the first one is
+  Selection-style.
+- **AFS-Q7. *Answered: AFS-15.*** Local, single piece: flat (selected or
+  not) takes Z across it and X its largest spread (AFS-02 signs); not flat
+  and lined up with the item's axes (boxes, cylinders, a sphere, an open
+  box, a cube turned about one axis) the default frame X = item Z, Y = item
+  X, Z = item Y; not flat and turned inside the item its principal-spread
+  frame; equal spread every way the default frame.
+- **AFS-Q8. *Answered: AFS-13.*** A lone point: Z its normal, Y the item's
+  Y made square to Z (the item's +Z when the normal runs along ±Y), X =
+  Y × Z. Normal +Y gives X = -item X (was item X).
+- **AFS-Q9. *Answered: AFS-12.*** Rotate under Local with several pieces:
+  the first piece turns about the world axes, piece i about Q_i · the world
+  axes, each through its own centre. Straight-line pieces among several
+  keep turning in their AC-73 frame (AC-T73a).
+- **AFS-Q10. *Answered: confirmed.*** Transform under Selection, Border and
+  Local: rotation as Rotate (world axes, or Q_i under Local), Move and
+  Scale along the frame.
+- **AFS-Q11. *Answered: AFS-14.*** Symmetry, Automatic: the centre is the
+  box of the selected + side points with the selected points on the plane,
+  also when the selection reaches across the plane (top-row quads from
+  x = -0.5 to 1 centre at x = 0.5).
+- **AFS-Q13 (answered 2026-12-14, provisional).** AFS-12 (typed values)
+  disagreed with three earlier hand-drag recordings on the islands mesh
+  (AC-move-Local-islands, ACS-HL-rotate-local-dragRing,
+  ACS-HL-scale-local-dragX: each island in its own frame). Answer: a
+  handle drag follows the same Local rules as typed values (AFS-12/15);
+  the drag recordings are superseded. `ac_symmetry_rulebook.rs` checks the
+  two ACS-HL drags against AFS-12 (the first island keeps its recorded
+  points, every other island takes the same change turned by its Q), and
+  `action_center_local_axes.rs` the islands move.
+- **AFS-Q14. *Answered: AFS-16.*** A flat Local piece facing a negative
+  direction, when it is the only piece: Z is its normal as it faces
+  (the bottom cap's blue points down). See AFS-Q16 for several pieces.
+- **AFS-Q15. *Answered (Jason's hand check, 2026-12-14 15:02Z).*** The
+  handle is drawn in the typed frame: on a top cap under Local, blue Z
+  along the normal, red X and green Y in the face. Operandi draws Move /
+  Scale / Transform arrows from the pivot service's frame (red = typed X);
+  `afs_single_element_handle_tests.rs` checks arrows and an arrow drag.
+- **AFS-Q16 (provisional).** AFS-16 is measured on single elements. With
+  several Local pieces, does a flat piece facing a negative direction
+  keep its normal as Z? Doing so would turn two opposite walls of a box
+  180° apart under AFS-12 and Rotate would fold them into a wedge again
+  (Jason's 2026-11-28 report). Built: AFS-16's polygon and edge frames
+  only for the only piece; with several, each flat piece keeps AFS-02's
+  signs and edges keep AC-73. A lone point always takes AFS-16's point
+  frame. Selection / Border with one point: unchanged (World).
+
 ## Keyable Properties channels (GitHub #41, 2026-11-28, provisional)
 
 - KC-Q1 **Which state shows when several apply.** UIC-112 lists the states but not their order. Built: driven first (a key under a driven channel does nothing), then edited / key / animated, then driver, then none / constant. An animated channel that also feeds a link shows its key state, not the arrow.
@@ -11904,3 +11961,15 @@ The original Base property detects the `rootMotion` piece. Import currently dete
 ### Item Move handle after a drag (#697, 2026-12-14, provisional)
 
 - **AC-Q697.** Item mode, Action Center Origin, Move tool: drag a cube, let go. Does the handle stay with the cube (tester report, #697) or go back to the origin? Built provisionally as the report says: a Move or Transform drag carries the handle, and the Action Center is placed again only when the tool starts. Rotate and Scale handles never moved, so they are unchanged.
+
+### Weight Map Falloff on Mesh Stack ops (WMF, #1376, 2026-12-14)
+
+- **WMF-Q1 (provisional, spec recommendation).** Invert on a Weight Map row is 1 − w, unclamped, applied before Strength.
+- **WMF-Q3 (provisional).** The item's name follows the chosen map only while it still has the name it was given; a renamed map doesn't rename the falloff, and a falloff naming a renamed map weighs 0 (WMF-07).
+- **WMF-Q6 (answered, Jason 2026-12-14).** Not offered on primitives, curve primitives or type ops, which weigh positions; adding one there by script is refused.
+- **WMF-Q7 (answered, Jason 2026-12-14).** A falloff list that holds a Weight Map row isn't clamped to 0..1 as it blends; lists without one clamp as before (F-3).
+- **Not built yet:** the Gradient curve (WMF-11), Polygon Bevel's Falloff Weight modes and zero-corner skip (WMF-20/21), Polygon Extrude (WMF-24) and Set Weight (WMF-25).
+
+### Depth and normals for image generation (IG-Q01, 2026-12-14, provisional)
+
+- **IG-Q01.** Normal Space (World, Camera, Image Generation) on the normal outputs and Normalize on Depth are Operandi's own, asked for by Leo to feed image generators; no spec covers them. Starting state: a scene with a Depth output (Remap and Normalize on) and a Shading Normal output in Image Generation space. Action: F9. Unclear: are red left, green up, blue toward the camera the right Image Generation colours, and should Normalize's background be black?
