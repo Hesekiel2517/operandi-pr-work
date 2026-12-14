@@ -146,6 +146,7 @@ impl Operandi {
             if matches!(self.editor.scene.selection.mode, Mode::Edge | Mode::Polygon) {
                 self.last_component_press = Some((press_time, pos));
             }
+            self.remember_polygon_click_seeds();
             self.run(Command::BeginSelection);
             let hit = self.click_at(Some(ctx), pos, r, modifiers);
             self.select_press_hit = hit;

@@ -1532,11 +1532,24 @@ impl Operandi {
             self.select_uv_copy(id, hit, how);
             self.run(Command::EndSelection { cancel: false });
             if uv.double_click && !remove {
-                self.uv_island_double_click();
+                self.uv_island_double_click(Command::Selection(SelectionOperation::Connected));
             }
             return;
         }
         let hit = self.uv_hit(r, uv, p);
+        if !uv.double_click {
+            self.remember_polygon_click_seeds();
+        } else if !add
+            && !remove
+            && let Some((Component::Polygon(face), _)) = hit
+            && let Some(seeds) = self.take_polygon_click_seeds(id, face)
+        {
+            self.uv_island_double_click(Command::SelectPolygonIslands {
+                seeds,
+                uv_map: Some(map),
+            });
+            return;
+        }
         self.run(Command::BeginSelection);
         // The one selection-click path (AR-23), as in the 3D views.
         let before = (self.editor.scene.selection.mode == Mode::Edge)
@@ -1547,13 +1560,16 @@ impl Operandi {
             over_skipped_mesh: false,
         });
         self.run(Command::EndSelection { cancel: false });
+        if !uv.double_click {
+            self.finish_polygon_click();
+        }
         if let Some(before) = before {
             uv.edge_picks
                 .borrow_mut()
                 .record(map, &before, &self.editor.scene.selection, how, hit);
         }
         if uv.double_click && hit.is_some() && !remove {
-            self.uv_island_double_click();
+            self.uv_island_double_click(Command::Selection(SelectionOperation::Connected));
         }
     }
 
@@ -1562,10 +1578,10 @@ impl Operandi {
     /// (UVV-04). The first click was an ordinary click and its own undo
     /// step; the island is one more "Select Connected" step. With Shift
     /// both clicks add, so the island joins the selection.
-    fn uv_island_double_click(&mut self) {
+    fn uv_island_double_click(&mut self, command: Command) {
         // `run` turns Select Connected into Select UV Islands on the map
         // this view shows.
-        if self.run_ok(Command::Selection(SelectionOperation::Connected)) {
+        if self.run_ok(command) {
             // UIC-160: report the result of the command the gesture ran.
             let s = &self.editor.scene.selection;
             self.status = format!(

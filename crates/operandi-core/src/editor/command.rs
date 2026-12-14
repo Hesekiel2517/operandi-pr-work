@@ -735,6 +735,12 @@ pub enum Command {
         face: u32,
         add: bool,
     },
+    /// Expand the polygon seeds picked before a double-click replaced them.
+    /// A UV map makes connectivity follow UV seams.
+    SelectPolygonIslands {
+        seeds: Box<crate::Selection>,
+        uv_map: Option<String>,
+    },
     SelectPolygonSet(String),
     /// SEL-081 Assign Selection Set: save the current Vertex, Edge or
     /// Polygon selection of the active mesh under a name (adds to an

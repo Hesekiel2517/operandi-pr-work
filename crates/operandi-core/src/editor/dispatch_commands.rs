@@ -759,6 +759,9 @@ impl Editor {
                     self.record_selection("Select Connected".into(), before);
                 }
             }
+            Command::SelectPolygonIslands { seeds, uv_map } => {
+                self.select_polygon_islands(&seeds, uv_map)?;
+            }
             Command::ClearSelection => {
                 self.require_idle()?;
                 let before = self.scene.clone();
@@ -811,6 +814,38 @@ impl Editor {
             cmd => return self.run_item_command(cmd),
         }
         self.revision = self.revision.wrapping_add(1);
+        Ok(())
+    }
+
+    fn select_polygon_islands(
+        &mut self,
+        seeds: &crate::Selection,
+        uv_map: Option<String>,
+    ) -> Result<()> {
+        self.require_idle()?;
+        if self.scene.selection.mode != crate::Mode::Polygon {
+            return Err("Select Connected needs Polygons mode".into());
+        }
+        if let Some(map) = uv_map {
+            let id = self.scene.active().ok_or("Select a mesh")?.id;
+            return self.select_uv_islands_from(Some(map), seeds.faces_of(id));
+        }
+        let mut scene = self.scene.clone();
+        scene.on_active_meshes(|s| {
+            let id = s.active().ok_or("Select a visible mesh")?.id;
+            let mut faces: std::collections::BTreeSet<_> =
+                seeds.faces_of(id).iter().copied().collect();
+            faces.extend(s.selection.faces.iter().copied());
+            if faces.is_empty() {
+                return Ok(());
+            }
+            s.selection.faces = faces.into_iter().collect();
+            s.selection_operation(crate::SelectionOperation::Connected)
+        })?;
+        if scene != self.scene {
+            let before = std::mem::replace(&mut self.scene, scene);
+            self.record_selection("Select Connected".into(), before);
+        }
         Ok(())
     }
 }

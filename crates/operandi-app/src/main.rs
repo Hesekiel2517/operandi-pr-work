@@ -1196,6 +1196,7 @@ operandi_state! {
     /// Edge mode: time and place of the last ordinary select press, so the
     /// next one can make it a double-click (Select Loop).
     last_component_press: Option<(f64, Pos2)>,
+    polygon_click_seeds: Option<PolygonClickSeeds>,
     /// The current selection press landed on something (an item in Item
     /// mode). Only such a press carries items to the Items list (#82).
     select_press_hit: bool,
@@ -1286,6 +1287,13 @@ fn install_input_devices() {
     crate::input_devices::nav_pointer::install();
     #[cfg(target_os = "linux")]
     crate::input_devices::pen_x11::start();
+}
+
+struct PolygonClickSeeds {
+    selection: Box<operandi_core::Selection>,
+    view: u32,
+    tab: u64,
+    revision: u64,
 }
 
 impl Operandi {
