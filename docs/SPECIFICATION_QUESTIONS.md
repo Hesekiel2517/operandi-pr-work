@@ -10716,14 +10716,15 @@ Built: sections 5 and 6 on the pivot service. The side a falloff is read on is o
   box of the selected + side points with the selected points on the plane,
   also when the selection reaches across the plane (top-row quads from
   x = -0.5 to 1 centre at x = 0.5).
-- **AFS-Q13 (open).** AFS-12 (typed values) disagrees with three earlier
-  hand-drag recordings on the islands mesh: AC-move-Local-islands
-  (2026-11-18: "2x1 turned -60" moved along its short side, nearer world
-  X; AFS-15 gives its long side), ACS-HL-rotate-local-dragRing and
-  ACS-HL-scale-local-dragX (each island in its own frame). Built: AFS-12
-  for drags too; the two ACS-HL cases are known gaps in
-  `ac_symmetry_rulebook.rs`. Do handle drags differ from typed values under
-  Local with several pieces?
+- **AFS-Q13 (answered 2026-12-14, provisional).** AFS-12 (typed values)
+  disagreed with three earlier hand-drag recordings on the islands mesh
+  (AC-move-Local-islands, ACS-HL-rotate-local-dragRing,
+  ACS-HL-scale-local-dragX: each island in its own frame). Answer: a
+  handle drag follows the same Local rules as typed values (AFS-12/15);
+  the drag recordings are superseded. `ac_symmetry_rulebook.rs` checks the
+  two ACS-HL drags against AFS-12 (the first island keeps its recorded
+  points, every other island takes the same change turned by its Q), and
+  `action_center_local_axes.rs` the islands move.
 - **AFS-Q14 (provisional).** A flat Local piece facing a negative
   direction (the bottom of a box, a wall facing -X): AFS-15 says "Z =
   normal", AFS-04 part 1 "the Selection frame, including signs"; every

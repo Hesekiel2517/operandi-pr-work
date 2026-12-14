@@ -166,7 +166,9 @@ fn ac_move_local_islands() {
         // 2×1 tilted 30° about X: world X, its major axis.
         ("2x1 tilted about X", 29..=32, DVec3::X),
         // 2×1 turned -60°: its long side, 60° in the top view, its
-        // largest part positive (was its short side, -30°, AFS-Q13).
+        // largest part positive. The 2026-11-18 hand drag moved it along
+        // its short side (-30°); AFS-Q13 (answered 2026-12-14, provisional)
+        // has drags follow the typed values, so that recording is superseded.
         ("2x1 turned -60", 33..=36, top_view(60.)),
     ];
     let mut e = scene(&POINTS, &polygons, DVec3::ZERO, 0.);
