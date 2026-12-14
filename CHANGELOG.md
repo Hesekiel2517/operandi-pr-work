@@ -34,6 +34,10 @@ Notable changes, newest first. The day-to-day build log is
   item's file, and Make Local takes `item:`. The bridge's `scene_info`
   lists every Reference item with its file, what it shows and whether the
   file changed on disk since it was read.
+- Several copies of Operandi running at once (for example copies agents
+  drive over the MCP bridge) no longer overwrite each other's renders in
+  the Render window's Recent Frames: each render claims its own slot, and
+  saving the list keeps the other copies' renders.
 - Cached smoke plays back smoothly: the next frames of a simulated
   domain are read ahead while one is shown, instead of each frame being
   read only once it is due, which held the smoke on one frame now and
