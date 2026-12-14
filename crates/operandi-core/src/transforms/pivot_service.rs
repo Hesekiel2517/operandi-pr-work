@@ -229,20 +229,31 @@ pub fn half_points(mesh: &Mesh, points: &[u32], symmetry: Symmetry) -> Vec<u32> 
 }
 
 /// AFS-05: `half_points` with the points lying on the plane added back
-/// when a half was chosen, for Automatic's (and None's) centre: a one-side
-/// patch that touches the mirror plane centres on its whole box. All of
-/// `points` when everything is on the plane.
+/// for Automatic's (and None's) centre when the selection is on one side
+/// only: a one-side patch that touches the mirror plane centres on its
+/// whole box. A selection with points on both sides keeps the strict +
+/// half (ACS-01; AFS-Q11 provisional, the spec side measured one-side
+/// patches only). All of `points` when everything is on the plane.
 pub fn half_points_with_plane(mesh: &Mesh, points: &[u32], symmetry: Symmetry) -> Vec<u32> {
     let half = half_points(mesh, points, symmetry);
     if symmetry.axis.is_none() || half.len() == points.len() {
         return half;
     }
     let tolerance = match_tolerance(mesh);
-    let on_plane = points.iter().copied().filter(|&v| {
+    let side_of = |v: u32| {
         mesh.vertices
             .get(v as usize)
-            .is_some_and(|&p| symmetry.side(p, tolerance) == Some(Side::Plane))
-    });
+            .and_then(|&p| symmetry.side(p, tolerance))
+    };
+    let both_sides = points.iter().any(|&v| side_of(v) == Some(Side::Positive))
+        && points.iter().any(|&v| side_of(v) == Some(Side::Negative));
+    if both_sides {
+        return half;
+    }
+    let on_plane = points
+        .iter()
+        .copied()
+        .filter(|&v| side_of(v) == Some(Side::Plane));
     let mut out = half;
     out.extend(on_plane);
     out

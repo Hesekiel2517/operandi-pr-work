@@ -126,7 +126,7 @@ If nothing on the **+** side is selected, the handle goes to the other side and 
 
 A selected polygon that lies across the mirror plane counts whole for the **Selection** and **Selection Border** axes: all its corners are measured, the ones on the other side too. The same goes for a selected edge that crosses the plane. The center still comes from the points on the **+** side.
 
-With the **Automatic** (or no) Action Center, the center comes from the selected points on the **+** side together with any selected points that lie on the mirror plane itself, so a patch that touches the plane scales and turns about the middle of its whole **+** half.
+With the **Automatic** (or no) Action Center and a selection that lies on the **+** side only, the center also counts the selected points that lie on the mirror plane itself, so a patch that touches the plane scales and turns about the middle of its whole box. A selection with points on both sides centers on its **+** half alone.
 
 **Origin**, **Parent** and **Pivot** keep their fixed centers when Symmetry is on.
 

@@ -10710,6 +10710,11 @@ Built: sections 5 and 6 on the pivot service. The side a falloff is read on is o
   Local: its typed rotation turns about world axes (AFS-01) while its move
   and scale follow the frame; its handle's rings still show the frame's
   axes. Should they show the world axes, as Rotate's do?
+- **AFS-Q11 (provisional).** Symmetry on, Automatic centre: AFS-05 counts
+  the selected points on the plane only when the selection lies on one
+  side. A piece across the plane (both sides selected) keeps ACS-01's
+  strict + half (N30: two quads from x = -1 to 1, centre x = 1). Does a
+  piece across the plane count its plane points too (centre x = 0.5)?
 
 
 ## Keyable Properties channels (GitHub #41, 2026-11-28, provisional)
