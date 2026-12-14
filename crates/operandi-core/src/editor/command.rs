@@ -257,11 +257,15 @@ pub enum Command {
     /// as its own undo step and keep the tool live from the result (Jason,
     /// 2026-11-03). Nothing to record is not an error.
     CommitTransformStep,
+    /// Commit a 3D handle drag and keep its values editable in Tool Properties.
+    CommitViewportTransformStep,
     /// HM-02: Shift-drag with a transform tool takes up the drag just
     /// committed again, so its values keep growing instead of starting from
     /// zero. Nothing to continue (no drag yet, or the scene changed since)
     /// is not an error: the drag then starts fresh.
     ContinueTransformStep,
+    /// Refine the most recent 3D transform drag from its original base.
+    AdjustTransformStep(Parameters),
     /// HM-06 in Vertex/Edge/Polygon mode: copy the whole polygons the
     /// selection covers into the same mesh and select the copy, so a
     /// transform tool then moves the copy and leaves the original.

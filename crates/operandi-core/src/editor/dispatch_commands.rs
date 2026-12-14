@@ -250,6 +250,7 @@ impl Editor {
                 }
             }
             Command::CommitTransformStep => self.commit_transform_step()?,
+            Command::CommitViewportTransformStep => self.finish_transform_step(false, true)?,
             Command::ContinueTransformStep => self.continue_transform_step()?,
             Command::DuplicateSelectedPolygons => {
                 self.require_idle()?;
@@ -364,6 +365,7 @@ impl Editor {
         cmd: Command,
         report: &mut Option<crate::history_completion::HistoryReport>,
     ) -> Result<()> {
+        let adjusting = matches!(cmd, Command::AdjustTransformStep(_));
         match cmd {
             Command::ConfigureExtrude(p) => self.handle_configure_extrude(p)?,
             Command::ResetPolyHaul => {
@@ -457,7 +459,10 @@ impl Editor {
             }
             Command::ActivateDeform(preset) => self.activate_preset(preset.id())?,
             Command::ActivatePreset(name) => self.activate_preset(&name)?,
-            Command::Preview(p) => {
+            Command::Preview(p) | Command::AdjustTransformStep(p) => {
+                if adjusting {
+                    self.resume_editable_transform_step()?;
+                }
                 // #184: the transform tools' Duplicate Mode sticks for the
                 // session (transform_duplicate.rs).
                 if self
@@ -479,6 +484,9 @@ impl Editor {
                         live.preview_error = Some(error.clone());
                     }
                     return Err(error);
+                }
+                if adjusting {
+                    self.finish_transform_step(true, true)?;
                 }
             }
             Command::ToolItemChannel { item, edit } => self.tool_item_channel(item, &edit)?,
