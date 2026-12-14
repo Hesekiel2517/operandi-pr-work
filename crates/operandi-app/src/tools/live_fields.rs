@@ -94,6 +94,8 @@ impl ToolFields for LiveFields {
         f.push(live_title(app, tool));
         f.items
             .extend(app.live_body(live, &p.params).lift((params, params_mut)));
+        // Profile dropdowns show each profile's curve beside its name.
+        crate::profile_library::add_picker_thumbs(&mut f, &app.profile_library.user);
         // The falloff's own sections follow the tool's (FalloffFields,
         // FO-10), for every tool that takes falloff.
         if operandi_core::camera_light::tool_shows_item_channels(tool) {
