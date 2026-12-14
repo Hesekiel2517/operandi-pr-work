@@ -73,6 +73,9 @@ impl Kind {
             "mp_linear",
             "mp_array_",
             "mp_radial",
+            // Polygon Reduction's Number (Jason, 2026-12-14: scrubbing it
+            // in 0.01 steps did nothing).
+            "red_number",
         ];
         if count_keys.iter().any(|k| key.contains(k)) {
             Self::Count
