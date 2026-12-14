@@ -248,3 +248,38 @@ fn a_drag_on_a_fields_haul_icon_assigns_and_a_click_offers_clear() {
         vec!["bevel_segments"]
     );
 }
+
+/// Jason, 2026-12-13: the bevel family's own drag shows on its fields'
+/// haul icons (Polygon Bevel Shift and Inset had none).
+#[test]
+fn bevel_fields_show_their_own_drag() {
+    use crate::haul_view::Owner;
+    use crate::window_layout::tool_form_haul::own_drag_slots;
+    let left = |axis| {
+        vec![Slot {
+            button: Button::Left,
+            axis,
+        }]
+    };
+    assert_eq!(
+        own_drag_slots(Owner::Tool(Tool::Bevel), "shift"),
+        left(Axis::Up)
+    );
+    assert_eq!(
+        own_drag_slots(Owner::Tool(Tool::Bevel), "inset"),
+        left(Axis::Sideways)
+    );
+    assert_eq!(
+        own_drag_slots(Owner::Tool(Tool::EdgeBevel), "chamfer_offset"),
+        left(Axis::Sideways)
+    );
+    assert_eq!(
+        own_drag_slots(Owner::Tool(Tool::EdgeBevel), "ebc_mitering"),
+        left(Axis::Up)
+    );
+    assert_eq!(
+        own_drag_slots(Owner::Tool(Tool::SmoothShift), "sst_offset"),
+        left(Axis::Sideways)
+    );
+    assert!(own_drag_slots(Owner::Tool(Tool::Move), "shift").is_empty());
+}
