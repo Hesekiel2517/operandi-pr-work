@@ -40,6 +40,9 @@ pub const SNAP_ANGLE_RANGE: std::ops::RangeInclusive<f64> = 0.1..=180.0;
 pub const VERTICAL_GAIN_RANGE: std::ops::RangeInclusive<f32> = 1.0..=3.0;
 /// DF-02: how many pixels the drag's other direction ignores.
 pub const DRAG_SLIP_RANGE: std::ops::RangeInclusive<f32> = 0.0..=60.0;
+/// DF-02: the cone, in degrees off the drag's main direction, inside which
+/// the other direction is ignored.
+pub const DRAG_SLIP_DEG_RANGE: std::ops::RangeInclusive<f32> = 0.0..=45.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -88,6 +91,11 @@ pub struct HandlePreferences {
     /// direction, the other ignores its first this many pixels. Starting
     /// value 12, being tuned.
     pub drag_slip_px: f32,
+    /// Drag Slip Angle (DF-02, Jason 2026-12-14 round 2): the other
+    /// direction is also ignored while the pointer stays within this many
+    /// degrees of the main direction, so the allowance grows with a long
+    /// drag. Starting value 20, being tuned.
+    pub drag_slip_deg: f32,
 }
 impl Default for HandlePreferences {
     fn default() -> Self {
@@ -108,6 +116,7 @@ impl Default for HandlePreferences {
             rotation_snap: 15.,
             vertical_drag_gain: 1.5,
             drag_slip_px: 12.,
+            drag_slip_deg: 20.,
         }
     }
 }
@@ -164,6 +173,7 @@ impl crate::prefs_file::PrefsFile for HandlePreferences {
             && SNAP_ANGLE_RANGE.contains(&self.rotation_snap)
             && VERTICAL_GAIN_RANGE.contains(&self.vertical_drag_gain)
             && DRAG_SLIP_RANGE.contains(&self.drag_slip_px)
+            && DRAG_SLIP_DEG_RANGE.contains(&self.drag_slip_deg)
     }
 }
 
@@ -343,6 +353,16 @@ fn tool_drag_rows(ui: &mut egui::Ui, h: &mut HandlePreferences) {
             Unit::Suffix(" px"),
             DRAG_SLIP_RANGE,
             "Once a two-value tool drag heads one way, small moves the other way are ignored up to this many pixels",
+        );
+        rows::number_d(
+            ui,
+            "Drag Slip Angle",
+            &mut h.drag_slip_deg,
+            d.drag_slip_deg,
+            // A plain number of degrees, not a scripted angle value.
+            Unit::Suffix("°"),
+            DRAG_SLIP_DEG_RANGE,
+            "Moves the other way are also ignored while the drag stays within this angle of its main direction, so long drags don't drift into it",
         );
     });
 }

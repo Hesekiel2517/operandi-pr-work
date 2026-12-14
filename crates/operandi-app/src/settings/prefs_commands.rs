@@ -631,6 +631,7 @@ pub(crate) fn ranges() -> Vec<(&'static str, &'static str, f64, f64)> {
         r!("handles", "handle_xray", 0..=100),
         r!("handles", "rotation_snap", h::SNAP_ANGLE_RANGE),
         r!("handles", "vertical_drag_gain", h::VERTICAL_GAIN_RANGE),
+        r!("handles", "drag_slip_deg", h::DRAG_SLIP_DEG_RANGE),
         r!("handles", "drag_slip_px", h::DRAG_SLIP_RANGE),
         r!("application", "max_undo_level", u::MAX_UNDO_RANGE),
         r!("application", "max_sub_commands", u::SUB_COMMAND_RANGE),
