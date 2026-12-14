@@ -383,3 +383,17 @@ fn edge_slice_multi_slice_cuts_across_polygons() {
     click(&mut a, &ctx, size, far, Modifiers::NONE);
     assert_eq!(faces(&a), 7, "{}", a.status);
 }
+
+/// Loop Slice's Profile dropdown shows each profile's picture (the key
+/// `add_picker_thumbs` looks for is the field's real key).
+#[test]
+fn loop_slice_profile_dropdown_gets_profile_pictures() {
+    let ctx = Context::default();
+    let a = grid_app(&ctx);
+    let p = operandi_core::Parameters::default();
+    let mut f = crate::tool_form::ToolForm::new();
+    a.slice_form(Tool::LoopSlice, &p, &mut f);
+    crate::profile_library::add_picker_thumbs(&mut f, &a.profile_library.user);
+    let field = f.field_mut("loop-slice-profile").expect("Profile field");
+    assert!(field.option_thumbs.is_some());
+}

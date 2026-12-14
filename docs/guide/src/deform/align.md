@@ -22,8 +22,8 @@
 | **Radius** | The circle's radius; 0 fits it to the selection. | 0 m |
 | **Start Angle**, **Central Angle** | Where the shape starts, and how far an **Arc** goes round. | 0°, 360° |
 | **Weight** | How far points move toward the shape: 100% all the way. | 100% |
-| **Smoothing Iterations** | How much the points are evened out along the shape. | 50 |
-| **Flatten** | Flattens the points onto the shape's plane. | On |
+| **Smoothing Iterations** | How many smoothing passes run on the points inside a polygon selection. With **Flatten** off, low values keep more of the bulge and 0 leaves the inside points in place. | 50 |
+| **Flatten** | Projects the inside points onto the border's plane before smoothing. The border follows the chosen shape either way. | On |
 | **Exponent** | Bends the spacing of the points along the shape. | 0 |
 
 **Center** and **Radial Handle** (X, Y and Z) are kept with the tool but show in grey: they only say where its handles sit, and don't change the result yet.

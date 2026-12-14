@@ -242,7 +242,8 @@ fn spike_click_applies_and_strength_reshapes_it() {
     assert!(a.editor.spike_result_live());
     let first = tip(&a);
     let at = a.viewport_rect.center();
-    drag(&mut a, &ctx, at, vec2(0., -100.), Modifiers::NONE);
+    // Right lengthens (Jason, 2026-12-14; was up).
+    drag(&mut a, &ctx, at, vec2(100., 0.), Modifiers::NONE);
     assert_eq!(faces(&a), 4);
     assert!(tip(&a) > first + 0.1, "{} -> {}", first, tip(&a));
     assert_eq!(a.editor.history.undo.len(), 1);
@@ -267,7 +268,8 @@ fn reduction_click_after_a_drag_applies() {
     let ctx = Context::default();
     theme::install(&ctx);
     let mut a = crate::tests::box_app();
-    // Reduction doesn't remap UVs yet: the box without them.
+    // A one-segment box has only UV-seam points, which Reduction keeps
+    // still (they carry more than one UV): the box without UVs.
     let item = a.editor.scene.active_mut().unwrap();
     let mut mesh = operandi_core::Mesh::clone(&item.mesh);
     mesh.uv_maps.clear();

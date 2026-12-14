@@ -69,6 +69,56 @@ pub(crate) fn haulable<P>(field: &Field<P>) -> bool {
     )
 }
 
+/// The tool's own left drag in the view (off the handles), which the haul
+/// table doesn't list: `(tool, field key, axis)`. Their icons show that
+/// drag too (Jason, 2026-12-13: Bevel's Shift and Inset and Smooth
+/// Shift's Offset had none). Kept in step with `update_off_handle` in
+/// `viewport/handle_drag.rs`, whose comments give the sources (DT-02,
+/// DT-12, DT-17, DT-18 ...).
+const OWN_DRAGS: &[(Tool, &str, Axis)] = &[
+    (Tool::Bevel, "inset", Axis::Sideways),
+    (Tool::Bevel, "shift", Axis::Up),
+    (Tool::Chamfer, "chamfer_offset", Axis::Sideways),
+    (Tool::EdgeBevel, "chamfer_offset", Axis::Sideways),
+    (Tool::EdgeBevel, "ebc_mitering", Axis::Up),
+    (Tool::EdgeChamfer, "chamfer_offset", Axis::Sideways),
+    (Tool::EdgeCrease, "edge_weight", Axis::Sideways),
+    (Tool::EdgeExtrude, "inset", Axis::Sideways),
+    (Tool::EdgeExtrude, "shift", Axis::Up),
+    (Tool::EdgeRelax, "shift", Axis::Sideways),
+    (Tool::Inset, "inset", Axis::Sideways),
+    (Tool::Jitter, "jitter_range", Axis::Sideways),
+    (Tool::LinearAlign, "linear_weight", Axis::Sideways),
+    (Tool::Push, "shift", Axis::Up),
+    (Tool::Quantize, "quantize_step", Axis::Sideways),
+    (Tool::RadialAlign, "radial_weight", Axis::Sideways),
+    (Tool::Shift, "shift", Axis::Up),
+    (Tool::SmartInset, "smart_inset_offset", Axis::Sideways),
+    (Tool::Smooth, "smooth_strength", Axis::Sideways),
+    (Tool::SmoothShift, "sst_offset", Axis::Sideways),
+    (Tool::SymmetryTool, "symmetry_threshold", Axis::Sideways),
+    (Tool::Thicken, "sst_offset", Axis::Sideways),
+    (Tool::TwistBevel, "shift", Axis::Up),
+    (Tool::VertexExtrude, "inset", Axis::Sideways),
+    (Tool::VertexExtrude, "shift", Axis::Up),
+    (Tool::VertexMerge, "shift", Axis::Sideways),
+];
+
+/// The slots the tool's own left drag drives `key` with (`OWN_DRAGS`).
+pub(crate) fn own_drag_slots(owner: Owner, key: &str) -> Vec<Slot> {
+    let Owner::Tool(tool) = owner else {
+        return Vec::new();
+    };
+    OWN_DRAGS
+        .iter()
+        .filter(|(t, k, _)| *t == tool && *k == key)
+        .map(|&(_, _, axis)| Slot {
+            button: Button::Left,
+            axis,
+        })
+        .collect()
+}
+
 /// Draws `add` with the haul icons' column at its left when `on`.
 pub(crate) fn with_gutter<R>(ui: &mut Ui, on: bool, add: impl FnOnce(&mut Ui) -> R) -> R {
     if !on {
@@ -114,7 +164,12 @@ impl Operandi {
             .data_mut(|d| d.insert_temp(cell_rect_id(key), rect));
         let id = ui.id().with(("haul-cell", key));
         let (owner_id, factory) = (owner.id(), owner.row());
-        let slots = self.haul_overrides.slots_of(&owner_id, factory, key);
+        let mut slots = self.haul_overrides.slots_of(&owner_id, factory, key);
+        for own in own_drag_slots(owner, key) {
+            if !slots.contains(&own) {
+                slots.push(own);
+            }
+        }
         let any = operandi_core::haul::overrides::SLOTS.into_iter().any(|s| {
             !self
                 .haul_overrides
