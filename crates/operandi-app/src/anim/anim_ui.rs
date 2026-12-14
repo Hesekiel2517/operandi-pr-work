@@ -515,6 +515,7 @@ impl Operandi {
         }
         self.tick_playback(ctx);
         self.physics_tick(ctx);
+        self.prebuild_surfaces(ctx);
         let requests = std::mem::take(&mut self.editor.anim.requests);
         for r in requests {
             self.start_job(r);
@@ -992,7 +993,8 @@ impl Operandi {
             if let Some((image, view, ppp)) = picture {
                 let path = job.path(job.next, frame);
                 let rect = job.aspect.map_or(view, |aspect| {
-                    crate::camera_props_ui::frame_rect_for(view, aspect)
+                    let picture = self.camera_view_picture(view).unwrap_or(view);
+                    crate::camera_props_ui::frame_rect_for(picture, aspect)
                 });
                 let size = save_view(
                     &image,
@@ -1107,6 +1109,11 @@ impl Operandi {
                     .iter()
                     .any(|k| self.editor.anim.selected_channels.contains(k)),
                 channels: keys.iter().map(ChannelKey::text).collect(),
+                haul: self.row_haul(
+                    keys,
+                    keys.iter()
+                        .any(|k| self.editor.anim.selected_channels.contains(k)),
+                ),
             },
         })
     }
@@ -1153,6 +1160,12 @@ pub(crate) struct RowLight {
 }
 
 impl RowLight {
+    /// Its light: `None` for a static channel (the row's own None or
+    /// Constant by its default).
+    pub(crate) fn status(&self) -> Option<crate::form::status::ChannelStatus> {
+        self.status
+    }
+
     /// Gives the next row this light (None/Constant by `non_default` when
     /// the channel is static) and makes it keyable.
     pub(crate) fn apply(&self, non_default: bool) {

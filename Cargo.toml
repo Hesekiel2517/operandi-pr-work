@@ -1,6 +1,7 @@
 [workspace]
 members = ["crates/operandi-core", "crates/operandi-uv", "crates/operandi-remesh", "crates/operandi-alembic", "crates/operandi-app", "crates/operandi-mcp",
     "crates/operandi-kit-api",
+    "crates/operandi-kit-worker",
     "crates/operandi-layout", "crates/operandi-cycles", "crates/operandi-preset-convert", "crates/operandi-usd", "crates/operandi-paint", "crates/operandi-physics","crates/operandi-files", "crates/operandi-python", "crates/operandi-icon-studio"]
 resolver = "2"
 # Vendored third-party crates used as path dependencies, not ours to lint
@@ -10,7 +11,7 @@ exclude = ["vendor/craft-psd", "vendor/eframe", "vendor/vdb-rs"]
 [workspace.dependencies]
 glam = { version = "0.30", features = ["serde"] }
 serde = { version = "1", features = ["derive"] }
-serde_json = { version = "1", features = ["float_roundtrip"] }
+serde_json = { version = "1", features = ["float_roundtrip", "raw_value"] }
 
 # Our copy of egui-winit 0.33.3 with one patch: it reports whether a digit
 # came from the keypad or the main row (egui merges them). See

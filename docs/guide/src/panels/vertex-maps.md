@@ -17,6 +17,11 @@ Maps**, **Normal Maps** and **Other Maps**. Add it to a panel group with
 
 - **Select a weight map**: click it. Vertex Map falloffs and the weight
   tools use it.
+- **See painted weights on the surface**: select a weight map, then choose
+  **Vertex Map** from the 3D viewport’s **Display** menu. This shading
+  style colours the surface from the weights and updates as you paint or
+  select another map. You can also use **Show Weight Maps** as an overlay
+  with other shading styles.
 - **Pick the UV map to work on**: click it, as in the **UV Maps** panel.
   Double-click it to open the **UV Editor** on it.
 - **Pick several maps**: **Shift**-click or **Control**-click (**Cmd**-click

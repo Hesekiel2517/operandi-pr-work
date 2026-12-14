@@ -56,6 +56,11 @@ Contributor docs:
 Found a bug or have an idea? Use **Help > Report Bug or Idea…** in the app. Security problems go through
 [SECURITY.md](SECURITY.md).
 
+## Credits
+
+See [Operandi’s contributors](AUTHORS.md) for design guidance, implementation,
+and testing credits.
+
 ## Licence
 
 Operandi is free software under the GNU General Public License, version 3

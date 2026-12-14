@@ -34,6 +34,8 @@ pub enum GestureKind {
     Navigate(NavigationKind),
     Handle(usize, operandi_core::Parameters, operandi_core::Tool),
     PolyHaul(Box<crate::poly_haul_drag::HaulDrag>),
+    /// AAX-10/11: a drag on Automatic's axis handle; the frame at the press.
+    AxisHandle(crate::viewport::action_axis_handle::AxisSquare, glam::DMat3),
     /// The shared drag layer (drag controls): a drag away from the handles
     /// changing one of the live tool's values (haul_view.rs).
     Haul(Box<crate::haul_view::HaulDrag>),
@@ -163,10 +165,8 @@ pub enum GestureKind {
         start: f64,
     },
     /// A paint stroke (painting_brush.rs, PNT-48).
-    #[cfg(feature = "painting")]
     Paint,
     /// Paint: a right-drag sizing the tip from Size `start` (PNT-53).
-    #[cfg(feature = "painting")]
     PaintSize {
         start: f64,
     },
@@ -177,7 +177,7 @@ pub enum GestureKind {
 /// What a drag anywhere changes in a numeric (panel-driven) session.
 #[derive(Clone)]
 pub enum NumericDrag {
-    /// Spike: up lengthens the spikes (Strength).
+    /// Spike: right lengthens the spikes (Strength); a fresh drag applies.
     Spike(f64),
     /// Bridge: right adds Segments, left removes them.
     Bridge(operandi_core::BridgeParameters),
@@ -380,6 +380,9 @@ pub const ACTIONS: &[(&str, &str)] = &[
     ("Text", ""),
     ("Bridge", ""),
     ("Spike", ""),
+    // CHL-213: C over a 3D view turns Channel Haul on and off; the key is
+    // an extra key scoped to the views (keymap.rs), the row itself has none.
+    (crate::anim::channel_haul_ui::ACTION, ""),
     // Sculpt tab brushes: no default keys (SQ-08, SCT-05).
     ("Sculpt Smooth", ""),
     ("Sculpt Push", ""),
@@ -488,6 +491,11 @@ pub const ACTIONS: &[(&str, &str)] = &[
     // remappable (Jason, 2026-11-30), e.g. Space for Select Next Mode.
     (crate::mini_properties::ACTION, "Space"),
     ("Select Next Mode", "Alt+Shift+Space"),
+    // Items and back to the last component mode (space_mode_keys.rs).
+    (
+        crate::input_devices::space_mode_keys::TOGGLE_ACTION,
+        "Shift+Space",
+    ),
     // macOS standard chords, requested by Jason (undo is not in the
     // default-shortcuts spec). Text fields keep their own Cmd+Z.
     ("Undo", "Cmd+Z"),
@@ -799,6 +807,8 @@ pub const ACTIONS: &[(&str, &str)] = &[
     ("Key Rotation", "Shift+E"),
     ("Key Scale", ""),
     ("Key Transforms", ""),
+    // #1204: F7 toggles the Graph Editor, in every mode.
+    ("Graph Editor", "F7"),
 ];
 /// Defaults that differ off macOS (#430): Alt+Tab is the system's app
 /// switcher on Windows and most Linux desktops, so it never reaches
@@ -1368,6 +1378,8 @@ pub fn available(action: &str, mode: operandi_core::Mode, live: bool) -> bool {
         | "Select Item Channels"
         | "Select Animated Items" => mode == operandi_core::Mode::Item && !live,
         // TK-65 / UIC-201: the animation keys are Items-mode keys.
+        // #1204: the Graph Editor key works in every mode.
+        "Graph Editor" => crate::anim_switch::enabled(),
         a if crate::anim_keys::is_animation_action(a) => crate::anim_keys::available(a, mode, live),
         "Drop Selection" => !live,
         _ => true,

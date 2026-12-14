@@ -25,9 +25,14 @@ locators, groups) as a tree, with children under their parents. It is the
 - **Rename**: double-click the name and type. The current scene's row renames
   the same way, and so does its **Rename…** in the right-click menu; both
   work while a tool is on, as does an Instancer's **Freeze Instancer**.
+  After clicking in the list, **Enter** renames the selected item too.
 - **Parent an item**: drag it onto another item; drag it to the top level
   to unparent it. Hold the pointer near the top or bottom of the list
   while dragging and the list scrolls, faster the nearer the edge.
+- **Sort items**: drag an item between two rows to put it there, at that
+  row's level. This works while **Move**, **Rotate**, **Scale** or
+  **Transform** is on, as do parenting drags: the tool stays on, as it
+  does when you click another item.
 - **Parent or sort from the 3D view**: in **Items** mode, press on an
   item in the **3D view** and drag it onto a row of the list: onto a row
   parents it there, between two rows puts it there.
@@ -96,6 +101,10 @@ whole items.
 **Shift+A** (**View > Frame Selection**) then fits every selected item in
 the view, where it sits in the scene, children of a group included. A
 camera, light or locator is framed by its position.
+
+With the pointer over the **Items list** instead, **Shift+A** finds the
+selected item in the list: it opens the rows above it and scrolls to it,
+and the 3D view stays where it is.
 
 ## Related
 

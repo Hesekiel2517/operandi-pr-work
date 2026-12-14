@@ -741,6 +741,17 @@ fn op_principled(base: vec3<f32>, s: OpSurface, n: vec3<f32>, v: vec3<f32>, l: v
 // irradiance), `reflected` the metal, gloss and coat layers (the picture
 // seen along the reflection). With both equal it is op_principled.
 fn op_principled_lit(base: vec3<f32>, s: OpSurface, n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, lit: f32, ambient: vec3<f32>, reflected: vec3<f32>, key_strength: f32) -> vec3<f32> {
+  let lobes = op_prepare_lobes(base, s, n, v);
+  return op_principled_indirect(lobes, ambient, reflected)
+    + op_principled_direct(lobes, s, n, v, l, vec2<f32>(key_strength * lit));
+}
+struct OpLobes {
+  diffuse: vec3<f32>, refl: vec3<f32>, coat: vec3<f32>, emission: vec3<f32>,
+  ess: f32, coat_ess: f32, coat_n: vec3<f32>,
+};
+// Fresnel weights and the energy compensation lookup depend on the
+// material and view angle, so all emitter samples can share them.
+fn op_prepare_lobes(base: vec3<f32>, s: OpSurface, n: vec3<f32>, v: vec3<f32>) -> OpLobes {
   let nv = clamp(dot(n, v), 1e-4, 1.0);
   let spec = op_lut(s.roughness, nv);
   let ess = spec.x + spec.y;
@@ -791,18 +802,23 @@ fn op_principled_lit(base: vec3<f32>, s: OpSurface, n: vec3<f32>, v: vec3<f32>, 
     w *= max(1.0 - max(r.x, max(r.y, r.z)), 0.0);
   }
   diffuse += w * max(base, vec3<f32>(0.0));
+  var cn = n;
+  if (dot(s.coat_n, s.coat_n) > 0.25) { cn = s.coat_n; }
+  return OpLobes(diffuse, refl, coat, emission, ess, coat_ess, cn);
+}
+fn op_principled_indirect(lobes: OpLobes, ambient: vec3<f32>, reflected: vec3<f32>) -> vec3<f32> {
+  return lobes.diffuse * ambient + (lobes.refl + lobes.coat) * reflected + lobes.emission;
+}
+fn op_principled_direct(lobes: OpLobes, s: OpSurface, n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, weights: vec2<f32>) -> vec3<f32> {
   let nl_raw = dot(n, l);
   let nl = max(nl_raw, 0.0);
   // Subsurface: the diffuse light wraps past the terminator (VM-Q08).
   let k = {sss_wrap} * s.subsurface * s.radius;
   let wrapped = select(vec3<f32>(nl), max((vec3<f32>(nl_raw) + k) / (vec3<f32>(1.0) + k), vec3<f32>(0.0)), k > vec3<f32>(0.0));
-  let key = key_strength * lit;
-  let spec_lobe = op_lobe(n, v, l, s.roughness, ess) * key;
+  let spec_lobe = op_lobe(n, v, l, s.roughness, lobes.ess) * weights.y;
   var coat_lobe = 0.0;
-  var cn = n;
-  if (dot(s.coat_n, s.coat_n) > 0.25) { cn = s.coat_n; }
-  if (coat_w > 0.0) { coat_lobe = op_lobe(cn, v, l, s.coat_roughness, coat_ess) * key; }
-  return diffuse * (ambient + key * wrapped) + refl * (reflected + spec_lobe) + coat * (reflected + coat_lobe) + emission;
+  if (s.coat > 0.0) { coat_lobe = op_lobe(lobes.coat_n, v, l, s.coat_roughness, lobes.coat_ess) * weights.y; }
+  return lobes.diffuse * weights.x * wrapped + lobes.refl * spec_lobe + lobes.coat * coat_lobe;
 }
 "#;
 

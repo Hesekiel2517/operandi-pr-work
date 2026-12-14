@@ -1926,6 +1926,11 @@ impl Operandi {
     /// copy that found no place, a discarded window's views).
     pub(crate) fn forget_unlisted_views(&mut self) {
         let listed = self.views.views();
+        if let Some(cycles) = &self.storm_views.cycles
+            && !listed.contains(&cycles.view)
+        {
+            self.stop_cycles_view(cycles.view);
+        }
         let gone: Vec<u32> = self
             .cameras
             .keys()

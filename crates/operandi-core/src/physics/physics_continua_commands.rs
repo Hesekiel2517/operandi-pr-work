@@ -8,7 +8,10 @@ use glam::DVec3;
 use serde_json::{Map, Value, json};
 
 use crate::physics_commands::{PhysicsCommand, boolean, id_arg, number, text, vector};
-use crate::physics_continua::{ContinuumEdit, ContinuumKind, ContinuumSettings};
+use crate::physics_continua::{
+    CONTINUUM_PRESETS, ContinuumEdit, ContinuumKind, ContinuumPreset, ContinuumSettings,
+    continuum_preset,
+};
 use crate::physics_items::PhysicsData;
 use crate::{Command, Editor, Result};
 
@@ -195,7 +198,41 @@ fn continuum_edit(a: &Args) -> Result<ContinuumEdit> {
         "splash" => ContinuumEdit::FlipRatio(number(a)?),
         "noSlip" => ContinuumEdit::NoSlip(boolean(a)?),
         "openTop" => ContinuumEdit::OpenTop(boolean(a)?),
+        "apic" => ContinuumEdit::Apic(boolean(a)?),
+        "reseed" => ContinuumEdit::Reseed(boolean(a)?),
+        "surfaceTension" => ContinuumEdit::SurfaceTension(number(a)?),
+        "narrowBand" => ContinuumEdit::NarrowBand(whole(number(a)?)?),
+        "poissonRatio" => ContinuumEdit::PoissonRatio(own_or_number(a)?),
+        "criticalCompression" => ContinuumEdit::CriticalCompression(own_or_number(a)?),
+        "criticalStretch" => ContinuumEdit::CriticalStretch(own_or_number(a)?),
+        "hardening" => ContinuumEdit::Hardening(own_or_number(a)?),
+        "bulkModulus" => ContinuumEdit::BulkModulus(own_or_number(a)?),
+        "preset" => ContinuumEdit::Preset(preset_of(&text(a)?)?),
         other => return Err(format!("Unknown material setting {other}")),
+    })
+}
+
+/// A count given as a number: whole and not negative.
+fn whole(v: f64) -> Result<u32> {
+    if v.is_finite() && v >= 0.0 && v.fract() == 0.0 && v <= f64::from(u32::MAX) {
+        Ok(v as u32)
+    } else {
+        Err(format!("{v} is not a whole number of voxels"))
+    }
+}
+
+/// `value:own` (the type's own value) or a number.
+fn own_or_number(a: &Args) -> Result<Option<f64>> {
+    if text(a).is_ok_and(|t| t.eq_ignore_ascii_case("own")) {
+        return Ok(None);
+    }
+    number(a).map(Some)
+}
+
+fn preset_of(word: &str) -> Result<&'static ContinuumPreset> {
+    continuum_preset(word).ok_or_else(|| {
+        let words: Vec<&str> = CONTINUUM_PRESETS.iter().map(|p| p.word).collect();
+        format!("Unknown material preset {word}: {}", words.join(", "))
     })
 }
 
@@ -232,6 +269,8 @@ pub fn query(e: &Editor) -> Vec<Value> {
         .continua()
         .map(|item| {
             let c = item.continuum().expect("filtered");
+            // The values the solver uses, the type's own filled in.
+            let v = c.material_values();
             json!({
                 "item": item.id,
                 "name": item.name,
@@ -253,6 +292,19 @@ pub fn query(e: &Editor) -> Vec<Value> {
                 "splash": c.flip_ratio,
                 "noSlip": c.no_slip,
                 "openTop": c.open_top,
+                "apic": c.apic,
+                "reseed": c.reseed,
+                "surfaceTension": c.surface_tension,
+                "narrowBand": c.narrow_band,
+                "material": {
+                    "youngsModulus": v.youngs_modulus,
+                    "poissonRatio": v.poisson_ratio,
+                    "density": v.density,
+                    "criticalCompression": v.critical_compression,
+                    "criticalStretch": v.critical_stretch,
+                    "hardening": v.hardening,
+                    "bulkModulus": v.bulk_modulus,
+                },
                 "simulated": e.scene.particle_points.get(item.id).is_some(),
             })
         })

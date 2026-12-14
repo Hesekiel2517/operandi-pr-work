@@ -186,11 +186,13 @@ fn a_fresh_install_opens_model_and_writes_no_copy_until_it_changes() {
         ]
     );
     assert_eq!(a.upper_frame.front(), Some(PanelKind::Items));
-    // #147: Properties in front, then Vertex Maps and Statistics.
+    // #147: Properties in front, then Channels (CHL-02), Vertex Maps and
+    // Statistics.
     assert_eq!(
         a.lower_frame.tabs,
         [
             PanelKind::Properties,
+            PanelKind::Channels,
             PanelKind::VertexMaps,
             PanelKind::Statistics
         ]
@@ -222,8 +224,8 @@ fn a_fresh_install_opens_model_and_writes_no_copy_until_it_changes() {
     let default = a.capture_layout().unwrap();
     assert_eq!(
         default.frame.slots().len(),
-        10,
-        "all dock leaves and tabs (#147: Vertex Maps, Statistics), no timeline"
+        11,
+        "all dock leaves and tabs (#147: Vertex Maps, Statistics; CHL-02: Channels), no timeline"
     );
     // LAY-41: no user copy while it matches the shipped one.
     assert!(!root.join("Layouts/Model.json").exists());

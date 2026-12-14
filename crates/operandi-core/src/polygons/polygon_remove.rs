@@ -13,8 +13,9 @@
 //! cleanup or cascading deletion.
 //!
 //! Correspondence: output face `i` is source face `survivors[i]`. Every
-//! face/corner-indexed attribute is rebuilt from that one map, and stable
-//! identities use the same map through `MeshIdentity::remap_faces`. Payload
+//! face/corner-indexed attribute follows that one map through the shared
+//! mesh-data helper (`carried_faces`, `geometry/mesh_carry.rs`), and
+//! stable identities use the same map through `MeshIdentity::remap_faces`. Payload
 //! owned exclusively by deleted faces/corners/edges is dropped; nothing is
 //! merged, renumbered (UV record IDs included) or invented.
 use crate::{Editor, Mesh, Mode, Result};
@@ -51,67 +52,18 @@ pub fn remove_faces(source: &Mesh, removed: &[u32]) -> Result<FaceRemoval> {
     let survivors: Vec<usize> = (0..source.faces.len())
         .filter(|&f| !targets.contains(&(f as u32)))
         .collect();
-    // Source face index -> output face index, None for deleted slots.
-    let mut remap = vec![None; source.faces.len()];
-    for (out, &src) in survivors.iter().enumerate() {
-        remap[src] = Some(out as u32);
-    }
-    let remap_face = |f: &u32| remap[*f as usize];
-
-    let mut out = Mesh {
-        vertices: source.vertices.clone(),
-        faces: survivors.iter().map(|&f| source.faces[f].clone()).collect(),
-        uv_maps: source
-            .uv_maps
-            .iter()
-            .map(|(name, faces)| (name.clone(), keep(faces, &survivors)))
-            .collect(),
-        attributes: source.attributes.clone(),
-    };
-    let at = &mut out.attributes;
-    // Point-indexed payload (positions, point maps/UVs/weights/colors/morphs,
-    // vertex sets, typed point records) is unchanged: no vertex is removed.
-    for map in at.typed_maps.values_mut() {
-        if !map.corners.is_empty() {
-            map.corners = keep(&map.corners, &survivors);
-        }
-    }
-    for set in at.polygon_sets.values_mut() {
-        *set = set.iter().filter_map(remap_face).collect();
-    }
-    for map in at.corner_weights.values_mut() {
-        *map = keep(map, &survivors);
-    }
-    for map in at.corner_colors.values_mut() {
-        *map = keep(map, &survivors);
-    }
-    for map in at.corner_normals.values_mut() {
-        *map = keep(map, &survivors);
-    }
-    for records in at.uv_records.values_mut() {
-        *records = keep(records, &survivors);
-    }
-    if !at.smoothing_labels.is_empty() {
-        at.smoothing_labels = keep(&at.smoothing_labels, &survivors);
-    }
-    if !at.representations.is_empty() {
-        at.representations = keep(&at.representations, &survivors);
-    }
-    at.degenerate_faces = at.degenerate_faces.iter().filter_map(remap_face).collect();
-    // Exact exceptional-incidence ledger: drop deleted uses, renumber the
-    // survivors through the same map, and keep an entry only while its
-    // remaining uses are still exceptional under `Mesh::validate`'s rule.
-    at.extrude_edge_uses = std::mem::take(&mut at.extrude_edge_uses)
-        .into_iter()
-        .filter_map(|(edge, uses)| {
-            let uses: Vec<[u32; 3]> = uses
-                .iter()
-                .filter_map(|&[f, a, b]| remap[f as usize].map(|f| [f, a, b]))
-                .collect();
-            (uses.len() > 2 || (uses.len() == 2 && uses[0][1..] == uses[1][1..]))
-                .then_some((edge, uses))
-        })
-        .collect();
+    // The shared helper copies every kept per-polygon and per-corner record
+    // and renumbers polygon references; points and their data stay as they
+    // are, and UV record ids are kept (`KeepId`).
+    let gone: BTreeSet<usize> = targets.iter().map(|&f| f as usize).collect();
+    let map = crate::geometry::mesh_carry::FaceMap::removal(source.faces.len(), &gone)?;
+    let mut out = crate::geometry::mesh_carry::carried_faces(source, &map);
+    // Polygon Remove's own rule for the exceptional-edge ledger: an entry
+    // stays only while its remaining uses are still exceptional under
+    // `Mesh::validate`'s rule.
+    out.attributes
+        .extrude_edge_uses
+        .retain(|_, uses| still_exceptional(uses));
     // A crease belongs to an edge; keep it only while a surviving face still
     // bounds that edge. Surviving creases keep their order and weight.
     let edges: BTreeSet<(u32, u32)> = out.edges().into_iter().collect();
@@ -125,7 +77,11 @@ pub fn remove_faces(source: &Mesh, removed: &[u32]) -> Result<FaceRemoval> {
     })
 }
 
-/// Face-indexed values of the surviving faces, in output order.
+/// An edge used more than twice, or twice in the same direction.
+fn still_exceptional(uses: &[[u32; 3]]) -> bool {
+    uses.len() > 2 || (uses.len() == 2 && uses[0][1..] == uses[1][1..])
+}
+
 /// The Delete key on points or polygons (Jason, 2026-11-10): `faces` go,
 /// and so do the `points` and every point only those faces used, so no
 /// stray points stay behind. Deleting a point shared by four quads takes
@@ -149,9 +105,9 @@ pub fn delete_geometry(source: &Mesh, faces: &[u32], points: &[u32]) -> Result<M
     Ok(crate::mesh_cleanup::remove_unreferenced(&kept, Some(&orphans))?.mesh)
 }
 
-fn keep<T: Clone>(values: &[T], survivors: &[usize]) -> Vec<T> {
-    survivors.iter().map(|&f| values[f].clone()).collect()
-}
+/// The function before it moved onto the shared helper, against the new.
+#[cfg(test)]
+mod remove_old_vs_new_tests;
 
 impl Editor {
     /// Read-only Remove eligibility: the active item and its selected faces

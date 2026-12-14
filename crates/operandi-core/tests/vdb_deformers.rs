@@ -151,12 +151,12 @@ fn transform_moves_and_stretches_the_volume() {
 #[test]
 fn twist_turns_the_smoke_with_its_height() {
     let (mut e, id) = volume_item();
-    // 90° about Y at Length 1, from the origin: at y the angle is 90° y.
+    // 90° about Y per metre, from the origin: at y the angle is 90° y.
     add(
         &mut e,
         id,
         TWIST,
-        json!({ "angle": std::f64::consts::FRAC_PI_2 }),
+        json!({ "twistPerUnit": std::f64::consts::FRAC_PI_2 }),
     );
     let (f, statuses, m) = field(&e, id);
     assert_eq!(statuses, vec![OpStatus::Ok]);
@@ -283,7 +283,7 @@ fn a_volume_stack_saves_and_reopens_and_a_plain_volume_keeps_version_71() {
         !String::from_utf8_lossy(&plain).contains("\"proxy\""),
         "no proxy is written"
     );
-    add(&mut e, id, TWIST, json!({ "angle": 0.5 }));
+    add(&mut e, id, TWIST, json!({ "twistPerUnit": 0.5 }));
     let back = persistence::decode(&persistence::encode(&e.scene).unwrap()).unwrap();
     assert_eq!(
         back.item(id).unwrap().mesh_stack,

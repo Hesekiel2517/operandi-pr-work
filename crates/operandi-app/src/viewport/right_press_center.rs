@@ -88,7 +88,7 @@ impl Operandi {
 
     /// RB-02: the left press's placement for the Action Center in force,
     /// without the drag that follows it. False when nothing moved.
-    fn right_place_center(&mut self, tool: Tool, pos: Pos2, r: Rect) -> bool {
+    pub(crate) fn right_place_center(&mut self, tool: Tool, pos: Pos2, r: Rect) -> bool {
         match self.editor.action_context.press() {
             CenterPress::Pick if self.snap_preset.is_none() => {
                 self.pick_element_center(tool, pos, r)

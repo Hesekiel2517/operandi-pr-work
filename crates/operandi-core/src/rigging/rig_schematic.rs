@@ -4,7 +4,10 @@
 //! (a view, not data); `operandi.rig.schematic` returns it as JSON and the
 //! app's Schematic window draws it. Wiring, unwiring and deleting go
 //! through the `operandi.rig.*` commands (RG-71/72).
+pub mod driver_projection;
+
 use crate::Scene;
+use crate::eval_state::driver_records::Catalog;
 use crate::rig::{self, Piece};
 use serde::Serialize;
 use std::collections::BTreeMap;
@@ -21,7 +24,7 @@ pub struct Node {
     /// Pieces: the kind (`position`, `link`, `mod.expression`...).
     pub kind: Option<String>,
     /// A second header line saying what this node does when its kind
-    /// alone doesn't: an expression's formula.
+    /// alone doesn't: an expression's formula, a Math node's operation.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub detail: Option<String>,
     /// Input ports (channels for items; inputs for pieces).
@@ -104,6 +107,36 @@ fn piece_output(p: &Piece) -> Option<(u64, String)> {
 /// The rig as nodes and wires (RG-70): every piece, every item a piece
 /// reads or writes, and on items only the ports in use.
 pub fn build(scene: &Scene) -> Schematic {
+    build_with_drivers(scene, &Catalog::new())
+}
+
+pub fn build_with_drivers(scene: &Scene, catalog: &Catalog) -> Schematic {
+    let mut out = build_rig(scene);
+    if scene
+        .items
+        .iter()
+        .any(|item| !item.common.kit_drivers.is_empty())
+    {
+        driver_projection::extend(&mut out, scene, catalog);
+    }
+    out
+}
+
+/// A piece node's second header line (`Node::detail`).
+fn piece_detail(p: &Piece) -> Option<String> {
+    match p.kind.as_str() {
+        "mod.expression" => p
+            .names
+            .get("expr")
+            .map(|x| x.trim().to_owned())
+            .filter(|x| !x.is_empty()),
+        // #1193: which operation, so a Math node doesn't read as "+" only.
+        "mod.math" => Some(rig::math_formula(rig::math_op(p)).to_owned()),
+        _ => None,
+    }
+}
+
+fn build_rig(scene: &Scene) -> Schematic {
     let broken = crate::rig_eval::broken_pieces(scene);
     let mut item_ports: BTreeMap<u64, (Vec<String>, Vec<String>, bool, bool)> = BTreeMap::new();
     let mut out = Schematic::default();
@@ -120,25 +153,24 @@ pub fn build(scene: &Scene) -> Schematic {
             id: p.id,
             piece: true,
             kind: Some(p.kind.clone()),
-            detail: (p.kind == "mod.expression")
-                .then(|| p.names.get("expr").map(|x| x.trim().to_owned()))
-                .flatten()
-                .filter(|x| !x.is_empty()),
+            detail: piece_detail(p),
             inputs: Vec::new(),
             outputs: vec!["out".into()],
             broken: broken.contains(&p.id) || p.is_missing(),
             column: 1,
         };
         if p.kind.starts_with("mod.") {
-            // Unwired inputs a modifier names (A, B...) as ports too.
-            let named: &[&str] = match p.kind.as_str() {
-                "mod.blend" => &["A", "B", "Blend"],
-                "mod.math" => &["A", "B"],
-                "mod.clamp" => &["A", "Min", "Max"],
-                "mod.switch" => &["Index", "A", "B"],
-                _ => &[],
+            // Unwired inputs a modifier names (A, B...) as ports too; an
+            // expression's are its formula's variables (#1194).
+            let named: Vec<String> = match p.kind.as_str() {
+                "mod.blend" => vec!["A".into(), "B".into(), "Blend".into()],
+                "mod.math" => vec!["A".into(), "B".into()],
+                "mod.clamp" => vec!["A".into(), "Min".into(), "Max".into()],
+                "mod.switch" => vec!["Index".into(), "A".into(), "B".into()],
+                "mod.expression" => rig::expression_inputs(p),
+                _ => Vec::new(),
             };
-            for n in named {
+            for n in &named {
                 add_port(&mut node.inputs, n);
             }
         }
@@ -200,6 +232,9 @@ pub fn answer(
     name: &str,
     _: &serde_json::Map<String, serde_json::Value>,
 ) -> Option<Result<String, String>> {
-    (name == "operandi.rig.schematic")
-        .then(|| serde_json::to_string(&build(&e.scene)).map_err(|e| e.to_string()))
+    (name == "operandi.rig.schematic").then(|| {
+        let mut model = build_with_drivers(&e.scene, &e.eval.driver_catalog());
+        driver_projection::mark_problems(&mut model, &e.eval.driver_diagnostics().1);
+        serde_json::to_string(&model).map_err(|e| e.to_string())
+    })
 }

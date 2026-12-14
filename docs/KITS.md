@@ -23,10 +23,11 @@ The user guide's page for people installing kits is
 | 3 | add item kinds with their own values, edited in Properties and listed in the scene snapshot (`[[item]]`) | [Item kinds](guide/src/kits/items.md) |
 | 3 | add materials to the Shader Tree that their renderer draws, with a stand-in look in Cycles (`[[material]]`) | [Kit materials](guide/src/kits/materials.md) |
 
-The installed-kit loader supports API 1, 2 and 3 kits. API 4 is reserved
-for the worker contract. The SDK can check an API 4 manifest and negotiate
-capabilities in tests. The app continues to install and run API 1–3 kits.
-See the [API 4 contract guide](guide/src/kits/api4-contract.md).
+The installed-kit loader supports API 1–3 contributions and API 4 worker packages. See [API 4 workers](guide/src/kits/api4-contract.md) for installation, trust, the runnable echo example, and the callback surfaces available in this build.
+[Try a headless document edit](guide/src/kits/api4-contract.md#try-a-document-edit) to see how packages are saved.
+[Run a channel driver](guide/src/kits/api4-contract.md#run-channel-drivers-in-the-schematic) to wire two typed outputs in the Schematic.
+Run the first viewport proof from the [recorded viewport tool guide](guide/src/kits/api4-viewport.md).
+The [Loom widget proof](guide/src/kits/ui.md#loom-widget-proof) exercises host-drawn API 4 input through the panel and view renderers.
 
 A kit that needs something from a later Operandi release without a new
 kit API (a command, a panel feature) says so with `min_operandi = "0.2.0"`
@@ -57,6 +58,7 @@ when it has a command: kit commands and Python run any command line.
 | Hydra render-delegate plug-ins | Yes | `[hydra]` | `kits/kit_hydra.rs` |
 | Item kinds | Yes | `[[item]]` | `kits/kit_items.rs` |
 | Shader Tree materials | Yes | `[[material]]` | `kits/kit_materials.rs` |
+| Worker runtimes | Yes | `[runtime]` | `kits/kit_worker_package.rs` |
 | API 4 worker callbacks | Planned | - | `kits/kit_contract.rs` |
 | File exporters | Planned | - | `interchange/mod.rs` |
 | Entries in Operandi's own menus, pies and toolbars | Planned | - | app `window_layout/form/command_form.rs` |
@@ -264,7 +266,8 @@ t.stop()
 `post` runs `fn()` when no script runs, as its own undo step with that
 label, so the person's own steps in between stay theirs. `every` posts
 `fn` every so many seconds (at least 0.05), skipping a tick while the last
-one still waits. Inside the kit's own functions `kit=` can be left out.
+one still waits. A tick that waits 5 s (or ten intervals, if longer) is handed
+over again, so a job the app never ran doesn't stop the timer. Inside the kit's own functions `kit=` can be left out.
 What its threads print goes to the Script Console.
 
 **Item tags.** Kits find their items by tags, which save with the scene
@@ -332,7 +335,9 @@ sun direction and daylight settings as described in the [kit command guide](guid
 every light that renders (kind, world rows, intensity, colour, sizes and
 angles), the enabled Render Outputs (type, depth range,
 Cryptomatte kind, file), every shown Replicator's copies as scatters (one per source
-mesh: its id and a world matrix per copy) and every mesh with id, visible, world matrix and `revision`.
+mesh: its id, count, revision and a world matrix per copy) and every mesh with id, visible, world matrix and `revision`.
+Use `matrices:none` (Python `matrices="none"`) to poll scatter counts and
+revisions, then request rows by scatter ID when its revision changes.
 It reads the scene renders read: mesh stacks, deformers and animation
 at the current time. A Mesh Instance names its source (`instance_of`)
 and has the same `revision`, and each mesh carries its shader's render
@@ -340,7 +345,13 @@ flags (`render`: camera, shadows, reflection, refraction).
 Geometry (points, polygons, tag per polygon, UVs and normals per polygon
 corner, subdivision at its render level) comes only for the meshes named,
 so a bridge polling with `operandi.every` asks again only when a
-`revision` changed. `time:<seconds>` (Python `time=`) reads the scene
+`revision` changed. `transforms:true` (Python `transforms=True`) answers
+only where things are, without evaluating materials, geometry or the
+environment: the camera, the lights and each mesh's id, visible and world
+matrix, cheap enough for a bridge that sends moves on every tick. It always
+reads the current document and ignores the full-snapshot arguments `time`,
+`geometry`, `matrices` and `lxo`.
+`time:<seconds>` (Python `time=`) reads the scene
 at another moment, posed and evaluated, without moving the document's
 time; the answer's `time` gives current, fps, start and end. `lxo:true`
 (Python `lxo=True`) adds `lxo`: the records an LXO import kept because
@@ -363,8 +374,10 @@ kit asks for the records again only when that changes. The Octane Live Bridge ki
 `operandi.view_camera()`, answers the active 3D view's eye in the same
 shape as the snapshot's camera (world rows, horizontal field of view,
 projection, `ortho_width`), with the view's `aspect`, `size` in points,
-`view` name and `through` (true in Camera view, which looks through the
-render camera). Only the app answers it, since it needs the window. The
+`view` name and `through` (true in Camera view, which looks through a
+camera item; `camera` is that item's id). Navigating in Camera view
+moves the camera item only when the gesture ends, so a bridge takes the
+view's eye for that camera meanwhile. Only the app answers it, since it needs the window. The
 Octane bridge renders through it by default, at the render's width and
 the view's aspect, so Octane follows while you navigate. Code:
 `operandi-app/src/commands/view_camera.rs`.
@@ -393,6 +406,14 @@ kind = "text"
 default = "localhost:8980"
 section = "Connection"            # optional: fields with one section share a box
 
+[[panel.field]]                   # kind "file": a path, with a Browse… button
+key = "lut"
+label = "LUT File"
+kind = "file"
+extensions = ["cube", "csp"]      # optional: what Browse… offers (any file without)
+save = false                      # optional: Browse… asks where to save a new file
+folder = false                    # optional: Browse… asks for a folder
+
 [[panel.button]]
 label = "Connect"
 command = "plasticity_link.connect"
@@ -410,19 +431,37 @@ path = "{cache}/OctaneRender/qkLiveBridge/out/frame.png"   # inside [permissions
   Operandi's own menus: a path starting `File/`, `Render/` ... is refused
   (a kit's importers already join File > Import). At most three submenus
   deep; the same path twice is refused. An entry for one of the kit's own
-  commands is greyed, saying why, while the kit's Python isn't running.
+  commands is greyed, saying why, while the kit's Python isn't running. A `[[panel.button]]`
+with `auto = true` is not shown and runs whenever a value of the panel
+changes (once the pointer is let go), so the panel applies itself.
   `key` is checked and kept but not used yet (shortcuts come from the
   Input Map, and kits can't bind keys there yet).
 - **Panels.** Each panel is a palette listed under Layout >
   Windows/Palettes while its kit is on (it opens as its own window; it
-  can't be docked into a layout yet). It shows the status line (a status
+  can't be docked into a layout yet). `operandi.panel.popover
+  panel:kit.<kit>.<id>` opens it as a popover near the pointer instead,
+  as the Panels pie opens Operandi's own panels: it closes when the
+  pointer rolls off unless pinned, and a pinned popover stays when another
+  one opens. It shows the status line (a status
   of several lines shows a row per line: a list the kit keeps), the fields
   and the buttons, drawn by the shared form panel. A button runs its line,
   adding `key:value` for each panel value whose key is an argument of that
   command (the kit's `[[python.command]] args`, or an Operandi command's own
   arguments) and isn't on the line already. Angles are in degrees,
   percentages as shown, choices by index. A panel needs a field, a button
-  or a status; `status` can't be a field's key.
+  or a status; `status` can't be a field's key. A `file` value is text
+  with a Browse… button under it; the chosen path replaces the text. The
+  kit can give a choice other names while it runs (a renderer's passes, a
+  colour config's views): `operandi.panel_choices(panel, key, names)`, or
+  the key `<key>.choices` of `operandi.kit.panelSet` with a JSON list. The
+  chosen index stays when it still names something, else the first is
+  chosen; turning the kit on again brings back the declared names. The
+  kit can also show only the values that matter now (a renderer's
+  settings of the chosen kernel): `operandi.panel_hide(panel, keys)`, or
+  the key `.hidden` of `operandi.kit.panelSet` with a JSON list, hides
+  those values and shows the rest; a section whose values are all hidden
+  goes too. Hidden values keep their values and still fill a button's
+  command.
 - **Views.** A `[[view]]` is a kind of view-area panel, like the 3D
   and UV views: while its kit is on, every view area's content arrow
   lists it by its label, and the slot docks, tabs, tears off and saves
@@ -439,11 +478,47 @@ path = "{cache}/OctaneRender/qkLiveBridge/out/frame.png"   # inside [permissions
   row; one with an `icon` shows only the icon (its label is the tooltip),
   `on = "dotted.key"` draws it pressed while that key of `info` is true,
   and `pick = true` makes it a picking tool: while it is pressed a click
-  on the picture runs its line with `x y` (0..1). A `[[view.choice]]` is
+  on the picture runs its line with `x y` (0..1), and `with:shift`,
+  `with:command` or `with:shift+command` when those keys are held (a
+  command that reads them lists `with` in its args); Esc lets it go. A `[[view.choice]]` is
   a drop-down in the same row: `items` (`[label, value]`) or `file`, a
-  JSON list of such pairs the kit writes into its folders; choosing runs
-  `command value:<value>`, and `current` (a key of `info`) shows the one
-  in use.
+  JSON file the kit writes into its folders (`{"items": [{"label",
+  "value"}], "current": value}`, or a list of `[label, value]` pairs);
+  choosing runs `command value:<value>`, and `current` (a key of `info`)
+  shows the one in use. With `tabs = true` it is a row of buttons, one
+  per entry, the current one pressed (a renderer's passes, as Octane
+  Standalone lists them under its picture). With `settings_below = true` on the `[[view]]` the drop-downs,
+  Fit, 100%, To Render Window and Region move to a row under the picture,
+  and the top row keeps only the buttons. The key `click` of `info`, when
+  it holds one of the kit's own command lines (`<kit>.…`), makes the
+  picture a button: a click on it runs that line (a renderer's stopped
+  picture: click to start).
+- **Stack views.** A `[[view]]` with `stack` (a JSON file in the kit's
+  folders; `image` may then be left out) draws a layer stack in place of
+  the picture, like a compositor's: `tabs` (`id`, `label`, and a `menu`
+  for its right-click, run with the tab's id) with the
+  shown `tab`, `columns` (`key`, `label`, `kind` check, label, choice or
+  number, `width`, `choices`, `min`, `max`, `suffix`, `decimals`) and
+  `rows`, top first (`id`, `depth`, `cells` by column key, a choice cell
+  may be `{"value", "choices"}`, `open` when it has rows under it,
+  `selected`, `dim`, `note`, `fixed`). With `time` (`start`, `end`,
+  in frames) a timeline sits right of the columns. Its ruler sets
+  the scene's time, and each row shows its `bar` (first and last frame) and
+  `keys`. Operandi keeps nothing: every change runs the file's `command`
+  (only one of the kit's own) with `action:tab|select|open|set|move|range|key|animate|drop`,
+  `id:{row}` and the values (`key value`, `to place`, `start end`,
+  `from to`); the kit changes its data and writes the file again, and
+  the view reads it whenever it changes. The view's buttons stay in the
+  top row. A row's `menu` and the stack's `menu` (the right-click menu of
+  the space under the rows; its submenus also sit right of the tabs) are
+  lists of entries: a command (`label`, `action`, `value`, `checked`), a
+  submenu (`label`, `items`), a `separator`, or a setting (`field`: `key`,
+  `label`, `kind`, `value`, `choices`, `min`, `max`, `suffix`, `decimals`,
+  and `animated` for a stopwatch that runs `action:animate key
+  value:true|false`); a setting runs `action:set key value`. An entry of
+  a choice row in `tabs` style (a renderer's pass row) can be dragged onto
+  a stack of the same kit: it runs `action:drop value` with the row it
+  landed next to (`id`, `place above|below`), or none on the empty space; `no_drop` (`{value: reason}`) names values the stack refuses, and the reason shows while one is over it. U over the stack runs `action:reveal` (show or hide the values with keys). A number being dragged runs `action:preview key value` about ten times a second (show it, keep nothing) and `action:set` once on release, so a drag is one undo step. A choice column with `whip = true` gets an "@" pick whip: dragging it onto another top-level row runs `action:whip id key to:{row}`.
 
     ```toml
     [[view]]

@@ -1,4 +1,4 @@
-<!-- help-ids: Vertices, Edges, Polygons, Items, select.nextMode, select.drop ; template: concept ; since: 0.1.0 -->
+<!-- help-ids: Vertices, Edges, Polygons, Items, select.nextMode, Toggle Item Mode, select.drop ; template: concept ; since: 0.1.0 -->
 # Selection modes
 
 Most tools work on what is selected. The selection mode says what a click picks: points, edges, polygons, whole items, centers or pivots.
@@ -17,7 +17,23 @@ Most tools work on what is selected. The selection mode says what a click picks:
 | **Center** | | an item center |
 | **Pivot** | | an item pivot |
 
-The buttons are at the left of the **Mode bar**. **Alt+Shift+Space** steps to the next mode.
+The buttons are at the left of the **Mode bar**. **Alt+Shift+Space** (**Select Next Mode**) steps through **Vertices**, **Edges** and **Polygons**. **Shift+Space** (**Toggle Item Mode**) switches to **Items**, and from **Items** (or **Center** or **Pivot**) back to the last of **Vertices**, **Edges** or **Polygons** you used (**Polygons** if you haven't used any yet).
+
+**Vertices**, **Edges** and **Polygons** each remember their selection. The
+view highlights the current mode's selection. For example, select two vertices
+and switch to **Edges** to work on edges. Switch back to **Vertices** to see
+the two selected vertices again.
+
+### Space for the selection modes
+
+To switch modes with the space bar, put **Select Next Mode** on **Space** in **Edit > Input Map…** and give **Mini Properties** another key. Then **Space** steps through the component modes and **Shift+Space** goes to **Items** and back.
+
+The first time **Space** opens **Mini Properties**, a note at the bottom of the view offers this:
+
+- **Use Space for Modes** swaps the keys of **Select Next Mode** and **Mini Properties** (so **Mini Properties** moves to **Alt+Shift+Space**) and saves the Input Map.
+- **Keep Mini Properties** leaves the keys as they are.
+
+The note goes by itself after a few seconds and doesn't come back. Change the keys later in **Edit > Input Map…**.
 
 Before you click, what a click would pick lights up under the pointer. In
 **Items** mode the whole item lights up.

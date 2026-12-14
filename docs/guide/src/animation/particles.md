@@ -14,7 +14,7 @@ Particles are part of [rigid-body physics](rigid-body-physics.md): they belong t
 
    The scene gets a Dynamics Solver if it has none.
 2. Move and rotate the emitter. Animate it, and new particles leave from where it is at each frame.
-3. Play, or click **Simulate**. The particles show in the viewport as small lit balls the size of their Radius (grains of sand and snow as balls one cell across).
+3. Play, or click **Simulate**. The particles show in the viewport as small lit balls the size of their Radius (grains of sand and snow as balls one cell across). Far away they keep a fixed small size and stay lit balls.
 
 **Add Particle Emitter** adds another emitter that feeds the selected Particles item, and so does **Add Emitter** on the Particles tab.
 
@@ -74,7 +74,13 @@ With many particles, set **Compute** to **Graphics Card** on the Dynamics Solver
 2. Choose **Animate > Dynamics > Replicate on Particles**. An Instancer appears and shows a copy of a mesh on every particle, turning and scaling with it. With several meshes, each particle picks one.
 3. Hide the original meshes if they shouldn't show at their own place.
 
-The copies are ordinary Instancer copies: they render, export to USD and follow the Instancer's own settings (Density, random offsets).
+The copies render, export to USD and follow the Instancer's own settings, including **Density** and random offsets.
+
+The 3D view shows the particle count for each visible simulation with particles on the current frame. If the view draws more than 100,000 Instancer copies, it also shows a warning. To draw fewer copies while you work, select the Instancer and lower **Display Density** in **Properties**. **Density** controls the copies in renders and exports.
+
+## Turn particles into one surface
+
+To show the particles as one smooth, closed body (thick paint, slime, a blob of goo), select the Particles item and click **Add Particle Surface** on its tab. See [Particle Surface](particle-surface.md).
 
 ## Keep the result
 
@@ -82,6 +88,7 @@ Particles are cached with their solver, saved next to the scene in the `.opsim` 
 
 ## Related
 
+- [Particle Surface](particle-surface.md)
 - [Cloth](cloth.md)
 - [Rigid-body physics](rigid-body-physics.md)
 - [Duplicate tab and Instancers](../duplicate/index.md)

@@ -145,7 +145,6 @@ pub(crate) struct LiveStroke {
     pressure_size: bool,
     /// Painting builds: the Tablet Nozzle's seed and the dabs laid
     /// (PNT-241).
-    #[cfg(feature = "painting")]
     nozzle: (u32, u32),
 }
 
@@ -1069,7 +1068,6 @@ impl Operandi {
             return;
         }
         self.finish_sculpt_stroke();
-        #[cfg(feature = "painting")]
         self.drop_paint();
         self.drop_draw();
         self.utility = None;
@@ -1313,7 +1311,6 @@ impl Operandi {
         self.sculpt.settings.brush_mut(brush).tip.kind = kind;
         // Painting builds: Smooth or Hard is the sculpt brushes' tip again
         // (no Procedural, Texture… on top, PNT-151).
-        #[cfg(feature = "painting")]
         {
             self.painting.brush.sculpt_tips.choice = match kind {
                 TipKind::Hard => operandi_core::paint_tips::TipChoice::Hard,
@@ -1531,10 +1528,7 @@ impl Operandi {
         let settings = *self.sculpt.settings.brush(brush);
         // Painting builds: a mask brush paints the hidden mask map the
         // meshes borrow for the stroke (PNT-260).
-        #[cfg(feature = "painting")]
         let mask = self.mask_brush_active().is_some();
-        #[cfg(not(feature = "painting"))]
-        let mask = false;
         // VMT-18 (provisional): with no weight map selected, the first
         // stroke makes one named "Weight" and paints it.
         if !mask && brush.is_vertex_map() && self.editor.selected_weight_map.is_none() {
@@ -1571,7 +1565,6 @@ impl Operandi {
             radius,
             weight_map: self.editor.selected_weight_map.clone(),
         };
-        #[cfg(feature = "painting")]
         let setup = if mask {
             let targets = self.sculpt_targets();
             self.lend_mask_map(&targets);
@@ -1582,7 +1575,6 @@ impl Operandi {
         } else {
             setup
         };
-        #[cfg_attr(not(feature = "painting"), allow(unused_mut))]
         let mut stroke =
             match SculptStroke::begin(&self.editor.scene, &self.sculpt_targets(), setup) {
                 Ok(Some(s)) => s,
@@ -1597,7 +1589,6 @@ impl Operandi {
                 }
             };
         // Painting builds: tips, inks and the mask (PNT-243..260).
-        #[cfg(feature = "painting")]
         match self.sculpt_paint(hit.item, r) {
             Ok(p) => stroke.set_paint(std::sync::Arc::new(p)),
             Err(e) => {
@@ -1615,7 +1606,6 @@ impl Operandi {
             fixed_radius,
             pressure,
             pressure_size: self.input_preferences.pen_pressure_size,
-            #[cfg(feature = "painting")]
             nozzle: (self.painting.brush.stroke_seed(), 0),
         };
         let first = Dab {
@@ -1625,7 +1615,6 @@ impl Operandi {
             normal: hit.normal,
             pressure,
         };
-        #[cfg(feature = "painting")]
         let first = {
             live.nozzle.1 += 1;
             self.sculpt_nozzle(first, live.nozzle.0, 0, 0.)
@@ -1738,7 +1727,6 @@ impl Operandi {
                     normal: place.normal,
                     pressure: place.pressure,
                 };
-                #[cfg(feature = "painting")]
                 let dab = {
                     let n = live.nozzle.1;
                     live.nozzle.1 += 1;
@@ -1774,7 +1762,6 @@ impl Operandi {
                 normal,
                 pressure,
             };
-            #[cfg(feature = "painting")]
             let dab = {
                 let n = live.nozzle.1;
                 live.nozzle.1 += 1;
@@ -1796,7 +1783,6 @@ impl Operandi {
         };
         // Painting builds: a mask stroke becomes the mesh's mask and the
         // borrowed meshes go back (PNT-260).
-        #[cfg(feature = "painting")]
         if !self.painting.brush.mask_lent.is_empty() {
             let weights = live.stroke.weight_edit();
             live.stroke.restore(&mut self.editor.scene);

@@ -18,6 +18,9 @@ pub(super) const COMMANDS: &[Entry] = &[
     script("select.nextMode", Selection, "Switches to the next selection mode (Vertices, Edges, Polygons).")
         .args(&[opt("mode", INT, N, None)])
         .spelled("Select Next Mode").undo(),
+    // Shift+Space: Items and back to the last component mode.
+    action("Toggle Item Mode", Selection, "Switches between Items and the last Vertices, Edges or Polygons mode.")
+        .operandi().undo(),
     script("select.more", Selection, "Selects more.").aliases(&["More"]).spelled("Select More").undo(),
     script("select.less", Selection, "Selects less.").aliases(&["Less"]).spelled("Select Less").undo(),
     script("select.between", Selection, "Selects between two selected elements.").aliases(&["Between"]).spelled("Select Between").undo(),

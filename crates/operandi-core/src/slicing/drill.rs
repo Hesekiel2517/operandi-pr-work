@@ -464,12 +464,7 @@ fn inside_2d(poly: &[DVec2], q: DVec2) -> bool {
 }
 
 fn newell(points: &[DVec3]) -> DVec3 {
-    let mut n = DVec3::ZERO;
-    for i in 0..points.len() {
-        let (a, b) = (points[i], points[(i + 1) % points.len()]);
-        n += a.cross(b);
-    }
-    n * 0.5
+    crate::geometry::polygon_maths::cross_sum(points) * 0.5
 }
 
 // ── Triangle–triangle crossing ──────────────────────────────────────────

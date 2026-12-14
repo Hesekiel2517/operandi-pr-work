@@ -138,6 +138,7 @@ pub static TABLES: &[&[Channel]] = &[
     crate::volume_channels::ITEM,
     crate::splat_channels::ITEM,
     crate::muscle::CHANNELS,
+    crate::anim::falloff_channels::ITEM,
 ];
 
 // ------------------------------------------------------------ lookup
@@ -273,8 +274,22 @@ fn tag_type(name: &str) -> Option<&str> {
 
 fn item_tag_get(scene: &Scene, target: Target, name: &str) -> Option<Result<String>> {
     let kind = tag_type(name)?;
-    let Target::Item(id) = target else {
-        return Some(Err("Only items have tags".into()));
+    let id = match target {
+        Target::Item(id) => id,
+        // RS-T10: a Shader Tree layer's Tags tab.
+        Target::Layer(id) => {
+            return Some(match scene.shader_tree.get(id) {
+                Some(n) => Ok(n
+                    .extras
+                    .tags()
+                    .iter()
+                    .find(|t| t.kind == kind)
+                    .map(|t| t.value.clone())
+                    .unwrap_or_default()),
+                None => Err(format!("No layer {id}")),
+            });
+        }
+        Target::Scene => return Some(Err("Only items and layers have tags".into())),
     };
     let item = match scene.item(id) {
         Some(i) => i,
@@ -299,8 +314,10 @@ fn item_tag_command(
     use crate::item_common::ItemCommonEdit;
     use crate::item_extras::ExtraEdit;
     let kind = tag_type(name)?;
-    let Target::Item(id) = target else {
-        return Some(Err("Only items have tags".into()));
+    let id = match target {
+        Target::Item(id) => id,
+        Target::Layer(id) => return Some(layer_tag_command(scene, id, kind, value)),
+        Target::Scene => return Some(Err("Only items and layers have tags".into())),
     };
     let Some(item) = scene.item(id) else {
         return Some(Err(format!("No item {id}")));
@@ -320,6 +337,28 @@ fn item_tag_command(
     }))
 }
 
+/// RS-T10: sets (or, with an empty value, removes) a Shader Tree layer's
+/// `kind` tag, one undo step.
+fn layer_tag_command(scene: &Scene, id: NodeId, kind: &str, value: &str) -> Result<Command> {
+    use crate::item_extras::{remove_tag, set_tag};
+    let mut node = scene
+        .shader_tree
+        .get(id)
+        .ok_or_else(|| format!("No layer {id}"))?
+        .clone();
+    node.extras.edit_tags(|tags| {
+        if value.is_empty() {
+            remove_tag(tags, kind)
+        } else {
+            set_tag(tags, kind, value)
+        }
+    })?;
+    Ok(Command::ShaderTree(ShaderTreeEdit::Replace {
+        node,
+        continuing: false,
+    }))
+}
+
 /// A kit item's data (kit_item.rs), when `target` is one.
 fn kit(scene: &Scene, target: Target) -> Option<&crate::kit_item::KitItem> {
     match target {
@@ -332,7 +371,15 @@ fn kit(scene: &Scene, target: Target) -> Option<&crate::kit_item::KitItem> {
 
 /// The value of channel `name` (or a colour component) of `target`.
 pub fn get(scene: &Scene, target: Target, name: &str) -> Result<String> {
+    if let Target::Item(id) = target
+        && let Some(text) = super::kit_channels::saved_field_text(scene, id, name)
+    {
+        return text;
+    }
     if let Some(answer) = item_tag_get(scene, target, name) {
+        return answer;
+    }
+    if let Some(answer) = user_channel_get(scene, target, name) {
         return answer;
     }
     if let Some(answer) = layer_field_get(scene, target, name) {
@@ -358,6 +405,23 @@ pub fn get(scene: &Scene, target: Target, name: &str) -> Result<String> {
         (Some(i), ChannelValue::Colour(c)) => c[i].to_string(),
         (Some(_), _) => return Err(format!("{base} isn't a colour")),
         _ => text(channel.ty, &value),
+    })
+}
+
+/// An item's user channel (RG-53, `operandi.rig.userChannelAdd`): a
+/// String channel's text, else its value now (`name.X` for one component).
+/// `None` when the item has no user channel `name`.
+fn user_channel_get(scene: &Scene, target: Target, name: &str) -> Option<Result<String>> {
+    let Target::Item(id) = target else {
+        return None;
+    };
+    let channel = scene.animation.rig.user_channel(id, name)?;
+    Some(if channel.ty == crate::rig::UserType::String {
+        Ok(channel.text.clone())
+    } else {
+        crate::animation::read(scene, &crate::animation::ChannelKey::new(id, name))
+            .map(|v| v.to_string())
+            .ok_or_else(|| format!("{name} has no value here"))
     })
 }
 

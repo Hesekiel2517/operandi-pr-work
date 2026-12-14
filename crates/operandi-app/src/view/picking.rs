@@ -3,6 +3,8 @@
 //! and pointer are supplied to each query and are never stored in the cache.
 use crate::{Camera, DVec3, Pos2, Rect, Scene, camera};
 
+use operandi_core::kit_tool::{FaceFilter, FaceHit, WorldRay};
+
 type Hit = (u64, u32, f64);
 
 #[derive(Clone, Copy)]
@@ -139,6 +141,34 @@ type Rank = (usize, usize);
 /// A polygon hit, its stable rank and its triangle index in BVH order.
 type RankedHit = (Hit, Rank, usize);
 
+struct TriangleQuery<F> {
+    near: f64,
+    far: f64,
+    /// Built-in picking keeps its original scene-order ties.
+    stable_ids: bool,
+    allows: F,
+}
+
+impl<F> TriangleQuery<F> {
+    fn limit(&self, hit: Option<RankedHit>) -> f64 {
+        hit.map_or(self.far, |((_, _, t), _, _)| t)
+    }
+
+    fn wins(&self, hit: Option<RankedHit>, next: Hit, rank: Rank) -> bool {
+        next.2 >= self.near
+            && next.2 <= self.far
+            && hit.is_none_or(|(old, order, _)| {
+                next.2 < old.2
+                    || (next.2 == old.2
+                        && if self.stable_ids {
+                            (next.0, next.1, rank) < (old.0, old.1, order)
+                        } else {
+                            rank < order
+                        })
+            })
+    }
+}
+
 /// Where an item puts a part built in its mesh's own space
 /// (`own_space`): rays are taken into that space to be tested, with the
 /// same distances along them, so hits compare with the other parts'.
@@ -164,6 +194,7 @@ impl Place {
 struct Placed {
     item: u64,
     part: std::sync::Arc<Part>,
+    mesh_stamp: u64,
     /// `None`: the part is in world space.
     place: Option<Place>,
 }
@@ -1265,8 +1296,9 @@ impl Part {
         (o, d, least): (DVec3, DVec3, f64),
         hit: &mut Option<RankedHit>,
         tests: &mut usize,
+        query: &TriangleQuery<impl Fn(u64) -> bool>,
     ) {
-        let limit = hit.map_or(f64::INFINITY, |((_, _, t), _, _)| t);
+        let limit = query.limit(*hit);
         // The parent already intersected this bound to order its children.
         // Reuse that entry distance; only the nearest-hit limit can shrink
         // while visiting the first sibling. Equality still admits stable ties.
@@ -1281,9 +1313,7 @@ impl Part {
                     let [a, b, c] = self.triangle_points(triangle);
                     let at = (of.1, triangle.order as usize);
                     if let Some(t) = camera::triangle_hit_over(o, d, a, b, c, least)
-                        && hit.is_none_or(|((_, _, old), order, _)| {
-                            t < old || (t == old && at < order)
-                        })
+                        && query.wins(*hit, (of.0, triangle.face, t), at)
                     {
                         *hit = Some(((of.0, triangle.face, t), at, index));
                     }
@@ -1300,7 +1330,7 @@ impl Part {
                 };
                 for (child, entry) in children {
                     if let Some(entry) = entry {
-                        self.visit(of, child, entry, (o, d, least), hit, tests);
+                        self.visit(of, child, entry, (o, d, least), hit, tests, query);
                     }
                 }
             }
@@ -1362,6 +1392,7 @@ impl Surface {
             let placed = Placed {
                 item: item.id,
                 part,
+                mesh_stamp: item.mesh.stamp(),
                 place,
             };
             out.index.insert(item.id, out.parts.len());
@@ -1425,9 +1456,9 @@ impl Surface {
         d: DVec3,
         hit: &mut Option<RankedHit>,
         tests: &mut usize,
-        only: Option<&[u64]>,
+        query: &TriangleQuery<impl Fn(u64) -> bool>,
     ) {
-        let limit = hit.map_or(f64::INFINITY, |((_, _, t), _, _)| t);
+        let limit = query.limit(*hit);
         if entry > limit {
             return;
         }
@@ -1437,15 +1468,15 @@ impl Surface {
                     let placed = &self.parts[k];
                     // An item filter skips other items: the ray passes
                     // through them.
-                    if only.is_some_and(|only| !only.contains(&placed.item)) {
+                    if !(query.allows)(placed.item) {
                         continue;
                     }
-                    let limit = hit.map_or(f64::INFINITY, |((_, _, t), _, _)| t);
+                    let limit = query.limit(*hit);
                     let ray = placed.ray(o, d);
                     if let Some(entry) = placed.part.nodes[0].bounds.entry(ray.0, ray.1, limit) {
                         placed
                             .part
-                            .visit((placed.item, k), 0, entry, ray, hit, tests);
+                            .visit((placed.item, k), 0, entry, ray, hit, tests, query);
                     }
                 }
             }
@@ -1460,7 +1491,7 @@ impl Surface {
                 };
                 for (child, entry) in children {
                     if let Some(entry) = entry {
-                        self.visit(child, entry, o, d, hit, tests, only);
+                        self.visit(child, entry, o, d, hit, tests, query);
                     }
                 }
             }
@@ -1482,14 +1513,73 @@ impl Surface {
         d: DVec3,
         only: Option<&[u64]>,
     ) -> (Option<RankedHit>, usize) {
+        self.trace_triangles(
+            o,
+            d,
+            &TriangleQuery {
+                near: 0.,
+                far: f64::INFINITY,
+                stable_ids: false,
+                allows: |item| only.is_none_or(|only| only.contains(&item)),
+            },
+        )
+    }
+
+    fn trace_triangles(
+        &self,
+        o: DVec3,
+        d: DVec3,
+        query: &TriangleQuery<impl Fn(u64) -> bool>,
+    ) -> (Option<RankedHit>, usize) {
         let mut hit = None;
         let mut tests = 0;
         if let Some(root) = self.nodes.first()
-            && let Some(entry) = root.bounds.entry(o, d, f64::INFINITY)
+            && let Some(entry) = root.bounds.entry(o, d, query.far)
         {
-            self.visit(0, entry, o, d, &mut hit, &mut tests, only);
+            self.visit(0, entry, o, d, &mut hit, &mut tests, query);
         }
         (hit, tests)
+    }
+
+    /// API 4 front-face query on the same BVH as ordinary picks. The
+    /// mesh stamp belongs to the evaluated surface, even for generated faces.
+    #[allow(dead_code)] // Called by the API 4 viewport adapter.
+    pub(crate) fn kit_face(
+        &self,
+        scene: &Scene,
+        ray: WorldRay,
+        filter: FaceFilter<'_>,
+    ) -> Option<(FaceHit, u64)> {
+        let ((item, face, distance), (part, _), triangle) = self
+            .trace_triangles(
+                ray.origin(),
+                ray.direction(),
+                &TriangleQuery {
+                    near: ray.near(),
+                    far: ray.far(),
+                    stable_ids: true,
+                    allows: |id| {
+                        scene.item(id).is_some_and(|item| {
+                            filter.allows(item.id, item.is_viewport_selectable())
+                        })
+                    },
+                },
+            )
+            .0?;
+        let placed = &self.parts[part];
+        let [a, b, c] = placed
+            .part
+            .triangle_points(&placed.part.triangles[triangle])
+            .map(|point| placed.world(point));
+        Some((
+            FaceHit {
+                item,
+                face,
+                distance,
+                normal: (b - a).cross(c - a).normalize_or_zero(),
+            },
+            placed.mesh_stamp,
+        ))
     }
 
     /// The actual triangle point and normal under the pointer, including

@@ -105,6 +105,7 @@ impl Operandi {
             }
             None => return Err("attr.formPopover: name the form, like form:MiniProps".into()),
         }
+        // Only the Mini Properties key sets an anchor (the pointer).
         let anchor = self.mini_properties_anchor.take();
         let open = open.unwrap_or(self.mini_properties.is_none());
         self.mini_properties = open.then(|| MiniProperties {
@@ -112,6 +113,9 @@ impl Operandi {
             moved: Vec2::ZERO,
             top_left: None,
         });
+        if open && anchor.is_some() {
+            self.mini_properties_opened_by_key();
+        }
         Ok(())
     }
 
@@ -134,7 +138,7 @@ impl Operandi {
             T::Primitive => self.tool_has_mini::<primitive_panel::PrimitiveFields>(),
             T::Live => self.tool_has_mini::<live_fields::LiveFields>(),
             T::EdgeInsert => self.tool_has_mini::<edge_panel::EdgeInsertFields>(),
-            T::None => false,
+            T::ChannelHaul | T::None => false,
         }
     }
 
@@ -156,7 +160,7 @@ impl Operandi {
             T::Primitive => self.tool_panel_mini::<primitive_panel::PrimitiveFields>(ui),
             T::Live => self.tool_panel_mini::<live_fields::LiveFields>(ui),
             T::EdgeInsert => self.tool_panel_mini::<edge_panel::EdgeInsertFields>(ui),
-            T::None => {}
+            T::ChannelHaul | T::None => {}
         }
     }
 
@@ -176,7 +180,7 @@ impl Operandi {
         // picked) it stayed short. The rows ask for their own height, up
         // to MAX_HEIGHT (or the size dragged with the corner) and what
         // fits on screen, and scroll past that.
-        let size = self.mini_properties_size;
+        let size = self.until_quit.mini_properties_size;
         let width = size.map_or(WIDTH, |s| s.x).min(screen.width() - 16.);
         let rows_height = size.map_or(MAX_HEIGHT, |s| s.y).min(room);
         // Opened, it hangs above-left of the pointer (MP-04); once resized
@@ -262,7 +266,8 @@ impl Operandi {
             // The drag grows or shrinks the rows from what's drawn now.
             let rows = vec2(width, rows_drawn);
             let max = vec2(screen.width() - 16., room);
-            self.mini_properties_size = Some((rows + delta).clamp(MIN_SIZE, max.max(MIN_SIZE)));
+            self.until_quit.mini_properties_size =
+                Some((rows + delta).clamp(MIN_SIZE, max.max(MIN_SIZE)));
         }
         use crate::snapping::HeaderAction;
         match action {

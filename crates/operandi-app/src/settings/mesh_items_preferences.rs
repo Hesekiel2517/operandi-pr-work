@@ -45,6 +45,12 @@ pub struct MeshItemsPreferences {
     /// mesh, its subdivision surface waits for the mouse-up. Provisional:
     /// off.
     pub defer_smoothing: bool,
+    /// Defer Mesh Stacks During Interaction (GitHub #980): while a drag
+    /// changes a Mesh Stack's recipe (a falloff, an op's handle or
+    /// value), the stack keeps its last result until the mouse-up. Off by
+    /// default: stacks update live while dragging, as often as they can
+    /// run. Provisional name.
+    pub defer_mesh_stacks: bool,
     /// The Instancer tab shows the Replicators 2.0 options beyond the
     /// reference (Jason's OK 2026-12-06): Use Weighted Variants, Any Item
     /// Type and the ones that follow. Off by default, so the tab looks as
@@ -68,6 +74,7 @@ impl Default for MeshItemsPreferences {
             select_pasted: d.select_pasted,
             deselect_before_paste: d.deselect_before_paste,
             defer_smoothing: false,
+            defer_mesh_stacks: false,
             extended_instancer: false,
         }
     }
@@ -90,8 +97,8 @@ impl crate::prefs_file::PrefsFile for MeshItemsPreferences {
     const INVALID: &'static str = "Invalid mesh items preference";
     fn valid(&self) -> bool {
         self.version == 1
-            && self.subdivision_level <= operandi_core::subdivision::MAX_LEVEL
-            && self.catmull_clark_level <= operandi_core::subdivision::MAX_LEVEL
+            && self.subdivision_level <= operandi_core::subdivision::HARD_MAX_LEVEL
+            && self.catmull_clark_level <= operandi_core::subdivision::HARD_MAX_LEVEL
             && POLYGON_TYPES
                 .iter()
                 .any(|(p, _)| *p == self.primitive_polygon)
@@ -105,7 +112,7 @@ fn tabs() -> Vec<crate::form::panel::Tab> {
     use crate::form::panel::{Section, Tab};
     use crate::form::{Row, Unit, When};
     let d = MeshItemsPreferences::default();
-    let max = f64::from(operandi_core::subdivision::MAX_LEVEL);
+    let max = f64::from(operandi_core::subdivision::HARD_MAX_LEVEL);
     let polygon = POLYGON_TYPES
         .iter()
         .position(|(p, _)| *p == d.primitive_polygon)
@@ -181,6 +188,12 @@ fn tabs() -> Vec<crate::form::panel::Tab> {
                         d.defer_smoothing,
                     )
                     .tip("While a drag changes a smooth mesh, its smooth surface waits for the mouse-up"),
+                    Row::check(
+                        "defer_mesh_stacks",
+                        "Defer Mesh Stacks During Interaction",
+                        d.defer_mesh_stacks,
+                    )
+                    .tip("While a drag changes a Mesh Stack (a falloff, a handle or a value), its result waits for the mouse-up instead of updating live"),
                 ],
             ),
             Section::new(
@@ -213,6 +226,7 @@ impl MeshItemsPreferences {
             ("select_pasted", self.select_pasted),
             ("deselect_before_paste", self.deselect_before_paste),
             ("defer_smoothing", self.defer_smoothing),
+            ("defer_mesh_stacks", self.defer_mesh_stacks),
             ("extended_instancer", self.extended_instancer),
         ] {
             v.set(key, Value::Bool(on));
@@ -242,6 +256,7 @@ impl MeshItemsPreferences {
         self.select_pasted = v.bool("select_pasted");
         self.deselect_before_paste = v.bool("deselect_before_paste");
         self.defer_smoothing = v.bool("defer_smoothing");
+        self.defer_mesh_stacks = v.bool("defer_mesh_stacks");
         self.extended_instancer = v.bool("extended_instancer");
         self.subdivision_level = v.number("subdivision_level").round() as u8;
         self.catmull_clark_level = v.number("catmull_clark_level").round() as u8;

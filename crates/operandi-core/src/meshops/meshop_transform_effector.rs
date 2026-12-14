@@ -7,7 +7,7 @@
 //! step starts with no change.
 use crate::mesh_stack_builtin::distance;
 use crate::meshop_deformer_common::{FOLDER, deform, strength};
-use crate::meshop_types::{Field, FieldKind, OpContext, OpDef, SelElement, Typed, TypedOp};
+use crate::meshop_types::{Field, FieldKind, OpContext, OpDef, Typed, TypedOp};
 use crate::{Mesh, Result};
 use glam::{DQuat, DVec3, EulerRot};
 use serde::{Deserialize, Serialize};
@@ -82,8 +82,8 @@ impl TypedOp for TransformEffectorOp {
 pub(crate) fn entries() -> Vec<Arc<dyn OpDef>> {
     let angle = |k, l| Field::new(k, l, FieldKind::Angle);
     let percent = |k, l| Field::new(k, l, FieldKind::Percent);
-    crate::meshop_types::with_element(
-        vec![Arc::new(Typed::<TransformEffectorOp>::new(
+    crate::meshops::meshop_deformer_influence::deformers(vec![Arc::new(
+        Typed::<TransformEffectorOp>::new(
             TRANSFORM_EFFECTOR_ID,
             "Transform Effector",
             FOLDER,
@@ -103,7 +103,6 @@ pub(crate) fn entries() -> Vec<Arc<dyn OpDef>> {
                 percent("sclZ", "Scale Z"),
                 strength(),
             ],
-        ))],
-        SelElement::Point,
-    )
+        ),
+    )])
 }

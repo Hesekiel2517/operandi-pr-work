@@ -22,6 +22,8 @@ fn live_primitive(app: &Operandi) -> Option<&Live> {
 
 impl ToolFields for PrimitiveFields {
     type P = Parameters;
+    // UIC-326: its number fields carry haul icons.
+    const HAUL_PANEL: Option<crate::haul_view::Panel> = Some(crate::haul_view::Panel::Primitive);
     fn params(app: &Operandi) -> Option<Parameters> {
         live_primitive(app).map(|l| l.params.clone())
     }
@@ -293,7 +295,7 @@ fn rounding_rows(f: &mut ToolForm<Parameters>, p: &Parameters) {
             "radius_segments",
             "Radius Segments",
             (1., f64::from(max)),
-            "Radius Segments requires a whole number from 1 to 64",
+            "Radius Segments requires a whole number from 1 to 4096",
             |p: &Parameters| f64::from(p.cube_rounding.segments),
             |p, n| p.cube_rounding.segments = n,
         )

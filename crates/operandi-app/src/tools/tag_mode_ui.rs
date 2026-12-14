@@ -232,6 +232,9 @@ impl Operandi {
             })
             .collect();
         if !ids.is_empty() {
+            // #1230: open the folders above the groups so the rows show.
+            self.shading
+                .reveal_layers(&self.editor.scene.shader_tree, &ids);
             self.shading.selected = ids;
         }
         SYNCED.with(|s| *s.borrow_mut() = Some(regions));
@@ -290,6 +293,40 @@ mod tests {
         app.toggle_tag_mode(false);
         assert_eq!(app.editor.scene.selection.mode, Mode::Item);
         assert!(!app.tag_mode_active());
+    }
+
+    /// #1230: a material group inside a collapsed folder is shown when the
+    /// viewport picks its polygons.
+    #[test]
+    fn picking_a_material_opens_the_folder_it_is_in() {
+        use operandi_core::shader_tree::NewLayer;
+        let (mut app, item) = app();
+        let tree = &mut app.editor.scene.shader_tree;
+        let folder = tree.add(NewLayer::Folder, None).unwrap();
+        let group = tree
+            .nodes
+            .iter()
+            .find(
+                |n| matches!(&n.kind, NodeKind::Group(g) if g.tag == TagMask::Name("Glass".into())),
+            )
+            .map(|n| n.id)
+            .unwrap();
+        tree.nodes
+            .iter_mut()
+            .find(|n| n.id == group)
+            .unwrap()
+            .parent = Some(folder);
+        app.shading.collapsed_for_test(folder);
+        app.execute(ACTION);
+        app.run(Command::Select {
+            item,
+            hit: Component::Polygon(1),
+            replace: true,
+            remove: false,
+        });
+        app.sync_tag_shader_selection();
+        assert!(!app.shading.is_collapsed(folder), "the folder is open");
+        assert_eq!(app.shading.selected.first().copied(), Some(group));
     }
 
     #[test]

@@ -36,6 +36,7 @@ use std::time::{Duration, Instant};
 #[cfg(feature = "python")]
 mod embed;
 pub mod kit_jobs;
+pub mod kit_worker;
 #[cfg(feature = "python")]
 mod meshop;
 
@@ -102,6 +103,8 @@ pub enum Request {
         item: Option<u64>,
         points: Vec<[f64; 3]>,
         polygons: Option<Vec<Vec<u32>>>,
+        /// Per-polygon data (`operandi_core::script_mesh::POLYGON_DATA`).
+        data: serde_json::Map<String, serde_json::Value>,
     },
     /// `operandi.put_items`: many items as one undo step (item_put.rs).
     PutItems(String, operandi_core::item_put::PreparedPuts),
@@ -513,7 +516,11 @@ impl Script {
                 item,
                 points,
                 polygons,
-            } => match host.editor().set_mesh_data(item, points, polygons) {
+                data,
+            } => match host
+                .editor()
+                .set_mesh_data_with(item, points, polygons, &data)
+            {
                 Ok(()) => Reply::Text(None),
                 Err(e) => Reply::Failed(e),
             },

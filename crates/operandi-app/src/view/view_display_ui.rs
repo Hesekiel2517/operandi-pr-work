@@ -40,26 +40,19 @@ impl Operandi {
     /// overrides); `None` when the view hides it.
     #[cfg(test)]
     pub(crate) fn item_look(&self, id: u64) -> Option<Group> {
-        self.item_look_as(id, self.editor.scene.is_active_mesh(id))
+        let item = self.editor.scene.item(id)?;
+        let active = self.editor.scene.is_active_mesh(id);
+        self.projected_looks()[usize::from(active)].filter(|_| !self.show_meshes_hides(item))
     }
-    /// `item_look` with the item's activeness already known
-    /// (`Scene::active_item_set`), for loops over every item.
-    pub(crate) fn item_look_as(&self, id: u64, active: bool) -> Option<Group> {
-        let selection = &self.editor.scene.selection;
-        if self
-            .editor
-            .scene
-            .item(id)
-            .is_none_or(|i| self.show_meshes_hides(i))
-        {
-            return None;
-        }
-        self.display
-            // VP-04/05: every selected mesh item is active, whatever the
-            // selection mode; with no mesh selected, the last selected one
-            // stays active (last_mesh.rs).
-            .group(active)
-            .map(|g| self.display.effective(g, selection.mode))
+
+    /// The projected path's inactive and active groups after the view's
+    /// overrides (VP-04/05). Both paths read activeness from the document.
+    pub(crate) fn projected_looks(&self) -> [Option<Group>; 2] {
+        [false, true].map(|active| {
+            self.display
+                .group(active)
+                .map(|g| self.display.effective(g, self.editor.scene.selection.mode))
+        })
     }
 
     /// Show Meshes off: no mesh item draws (cameras, lights and backdrops
@@ -105,67 +98,33 @@ impl Operandi {
             })
             .fold(0., f32::max);
         let padding = ui.spacing().button_padding.x * 2.;
-        // Hydra H4: the Storm mode names the renderer on the button.
-        let storm = crate::storm_view::available();
-        let storm_on = self.storm_on(self.active_view);
-        let storm_label = storm.as_ref().map(crate::storm_view::short_label);
-        let shown = match (&storm_label, storm_on) {
-            (Some(name), true) => name.clone(),
-            _ => self.display.menu_label().to_owned(),
+        // UIC-24/25: the Display button names the selected style or renderer.
+        let storm_label = crate::storm_view::available()
+            .as_ref()
+            .map(crate::storm_view::short_label);
+        let storm_on = self.storm_on(self.drawing_view);
+        let cycles = self
+            .commands
+            .state(self, crate::render::cycles_view::COMMAND)
+            .filter(|state| state.unavailable.is_none())
+            .map(|_| self.cycles_on(self.drawing_view));
+        let renderer = if cycles == Some(true) {
+            Some("Cycles")
+        } else {
+            storm_label.as_deref().filter(|_| storm_on)
         };
+        let shown = renderer.unwrap_or_else(|| self.display.menu_label());
         let button = Button::new(shown).min_size(vec2(widest + padding, 0.));
-        let tip = match (&storm_label, storm_on) {
-            (Some(name), true) => {
-                format!("This view is drawn live by {name} (Hydra); pick a style to go back")
-            }
-            _ => format!(
+        let tip = renderer.map_or_else(
+            || format!(
                 "Shading style for this view's active meshes: {} (inactive meshes: Viewport Properties)",
                 self.display.settings.active.style.label()
             ),
-        };
+            |name| format!("This view renders live with {name}. Pick a shading style to return."),
+        );
         let response = egui::containers::menu::MenuButton::from_button(button).ui(ui, |ui| {
             ui.set_min_width(240.);
-            // VP-30..34: only the display styles, no active/inactive split;
-            // a pick sets Active Meshes > Shading Style for this view (the
-            // inactive look is set only in Viewport Properties).
-            let active = self.display.settings.active.style;
-            for style in Style::ALL {
-                let text = format!(
-                    "{} {}",
-                    if style == active && !storm_on { "✔" } else { "   " },
-                    style.label()
-                );
-                if ui
-                    .add(Button::new(text).frame(false))
-                    .on_hover_text("This view's active meshes")
-                    .clicked()
-                {
-                    // A style takes the view back from Storm.
-                    self.set_storm(false);
-                    self.display.set_style(style, false);
-                    self.status = format!("Shading style: {}", style.label());
-                    ui.close();
-                }
-            }
-            // Hydra H4: Storm draws the whole view, so it sits after the
-            // styles, one more choice of the same group (UIC-24: the
-            // ticked entry is the view's look). Left out where the Hydra
-            // kit is off or can't run (UIC-117's exception for what isn't
-            // built for this computer).
-            if let Some(name) = &storm_label {
-                ui.separator();
-                let text = format!("{} {name}", if storm_on { "✔" } else { "   " });
-                if ui
-                    .add(Button::new(text).frame(false))
-                    .on_hover_text(format!(
-                        "Draw this view live with {name}, the Hydra kit's renderer: real materials and the environment's light, Operandi's grid, selection and handles on top. Shadows and bounced light: use Cycles"
-                    ))
-                    .clicked()
-                {
-                    self.set_storm(true);
-                    ui.close();
-                }
-            }
+            self.display_shading_choices(ui, storm_label.as_deref(), storm_on, cycles);
             let d = &mut self.display.settings.drawing;
             ui.separator();
             ui.checkbox(&mut d.grid, "Show Grid");
@@ -222,6 +181,7 @@ impl Operandi {
                     .on_hover_text("Choose again to restore the settings from before it")
                     .clicked()
                 {
+                    self.stop_cycles_view(self.active_view);
                     self.display.choose(preset);
                     self.status = match self.display.applied_name() {
                         Some(name) => format!("Viewport preset: {name}"),
@@ -262,6 +222,74 @@ impl Operandi {
             self.menu_owned_input = true;
         }
         rect
+    }
+
+    fn display_shading_choices(
+        &mut self,
+        ui: &mut Ui,
+        storm_label: Option<&str>,
+        storm_on: bool,
+        cycles: Option<bool>,
+    ) {
+        // VP-30..34: only the display styles, no active/inactive split;
+        // a pick sets Active Meshes > Shading Style for this view (the
+        // inactive look is set only in Viewport Properties).
+        let active = self.display.settings.active.style;
+        for style in Style::ALL {
+            let text = format!(
+                "{} {}",
+                if style == active && !storm_on && cycles != Some(true) {
+                    "✔"
+                } else {
+                    "   "
+                },
+                style.label()
+            );
+            if ui
+                .add(Button::new(text).frame(false))
+                .on_hover_text("This view's active meshes")
+                .clicked()
+            {
+                self.set_storm(false);
+                self.stop_cycles_view(self.active_view);
+                self.display.set_style(style, false);
+                self.status = format!("Shading style: {}", style.label());
+                ui.close();
+            }
+        }
+        // Hydra H4: Storm draws the whole view, so it sits after the
+        // styles, one more choice of the same group (UIC-24: the
+        // ticked entry is the view's look). Left out where the Hydra
+        // kit is off or can't run (UIC-117's exception for what isn't
+        // built for this computer).
+        if storm_label.is_some() || cycles.is_some() {
+            ui.separator();
+        }
+        if let Some(name) = storm_label {
+            let text = format!("{} {name}", if storm_on { "✔" } else { "   " });
+            if ui
+                .add(Button::new(text).frame(false))
+                .on_hover_text(format!(
+                    "Draw this view live with {name}, the Hydra kit's renderer: real materials and the environment's light, Operandi's grid, selection and handles on top. Shadows and bounced light: use Cycles"
+                ))
+                .clicked()
+            {
+                self.set_storm(true);
+                ui.close();
+            }
+        }
+        // UIC-04/24/117: a tooltip, a checked choice, and hidden in non-Cycles builds.
+        if let Some(cycles_on) = cycles {
+            let text = format!("{} Cycles", if cycles_on { "✔" } else { "   " });
+            let response = ui.add(Button::new(text).frame(false)).on_hover_text(
+                "Ray-trace this Perspective view with Cycles. Modelling overlays stay visible.",
+            );
+            self.help_region(response.rect, crate::render::cycles_view::COMMAND);
+            if response.clicked() {
+                self.execute("operandi.view.cycles on:true");
+                ui.close();
+            }
+        }
     }
 
     pub(crate) fn preset_dialog_window(&mut self, ctx: &Context) {

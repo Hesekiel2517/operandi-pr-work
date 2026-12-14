@@ -10,13 +10,14 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 /// A position in an item's saved driver stack, scoped to the current setup.
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct BatchId {
     pub item: u64,
     pub slot: usize,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum ValueKind {
     Bool,
     Integer,
@@ -226,6 +227,20 @@ impl Evaluator {
         keyed: &BTreeMap<ChannelKey, Value>,
         host: &mut impl Host,
     ) -> Sample {
+        self.sample_with(document, time, schedule, keyed, host, |_, values| {
+            Ok(values)
+        })
+    }
+
+    pub(super) fn sample_with(
+        &mut self,
+        document: Document,
+        time: Tick,
+        schedule: &Schedule,
+        keyed: &BTreeMap<ChannelKey, Value>,
+        host: &mut impl Host,
+        mut apply: impl FnMut(&Batch, Vec<Value>) -> Result<Vec<Value>>,
+    ) -> Sample {
         if self.frame != Some((document, time)) {
             self.entries.clear();
             self.frame = Some((document, time));
@@ -245,7 +260,7 @@ impl Evaluator {
                     (Err(message), self.revision)
                 }
             };
-            match result {
+            match result.and_then(|values| apply(setup, values)) {
                 Ok(values) => {
                     for (output, value) in setup.outputs.iter().zip(values) {
                         sample.values.insert(output.target.clone(), value);

@@ -7,11 +7,17 @@
 //! `operandi-mcp --attach` forwards stdio to it.
 pub mod bridge;
 pub mod commands;
+pub mod environment;
 pub mod import;
+pub mod item_bounds;
+pub mod layout_check;
+pub mod layout_tags;
 pub mod primitives;
 pub mod properties;
 pub mod protocol;
 pub mod pymeshop;
+pub mod references;
+pub mod render_outputs;
 #[cfg(unix)]
 pub mod server;
 pub mod shading;

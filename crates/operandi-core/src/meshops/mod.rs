@@ -3,7 +3,10 @@
 //! `crate::<module>` paths still work.
 
 pub mod eval_build;
+pub(crate) mod eval_driver_commands;
 pub mod eval_driver_nodes;
+pub mod eval_driver_records;
+pub(crate) mod eval_driver_runtime;
 pub mod eval_drivers;
 pub mod eval_graph;
 pub mod eval_state;
@@ -30,6 +33,7 @@ pub mod meshop_cage;
 pub mod meshop_cage_commands;
 pub(crate) mod meshop_cdt;
 pub(crate) mod meshop_chamfer_edit;
+pub mod meshop_channels;
 pub mod meshop_conditional_loop;
 pub(crate) mod meshop_create_uv_map;
 pub(crate) mod meshop_create_vertex_map;
@@ -47,6 +51,7 @@ pub(crate) mod meshop_curve_sweep;
 pub(crate) mod meshop_curve_winding;
 pub(crate) mod meshop_cutter_common;
 pub(crate) mod meshop_deformer_common;
+pub mod meshop_deformer_influence;
 pub(crate) mod meshop_edge_slide;
 pub(crate) mod meshop_edges_to_curves;
 pub(crate) mod meshop_falloff_groups;
@@ -98,8 +103,6 @@ pub(crate) mod meshop_uv_to_mesh;
 pub mod meshop_uv_transform;
 pub(crate) mod meshop_uv_unwrap_relax;
 pub(crate) mod meshop_vertex_map_common;
-pub(crate) mod meshop_vortex;
-pub(crate) mod meshop_weight_influence;
 pub mod meshop_wrap;
 pub(crate) mod primitive_ops;
 pub mod procedural;

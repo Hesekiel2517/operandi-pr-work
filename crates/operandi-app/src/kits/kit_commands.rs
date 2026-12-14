@@ -29,6 +29,7 @@ use operandi_python::kit_jobs;
 #[derive(Default)]
 pub(crate) struct KitPythons {
     pub(crate) running: BTreeMap<String, RunningKit>,
+    pub(crate) workers: super::kit_worker::Workers,
 }
 
 pub(crate) struct RunningKit {
@@ -230,8 +231,15 @@ impl Operandi {
 
     /// `operandi.kit.list|install|enable|disable|reload|openFolder`.
     pub(crate) fn kit_command(&mut self, name: &str, rest: &str) {
-        match self.kit_command_result(name, rest) {
-            Ok(m) => self.status = m,
+        let worker_result = self.worker_kit_command(name, rest);
+        let result = worker_result.unwrap_or_else(|| self.kit_command_result(name, rest));
+        match result {
+            Ok(m) => {
+                if name == "operandi.kit.install" {
+                    self.reconcile_worker_kits();
+                }
+                self.status = m;
+            }
             Err(m) => {
                 self.status = m.clone();
                 self.last_failure = Some(m);
@@ -428,6 +436,9 @@ fn describe(kit: &FoundKit, state: &KitState, problems: &[(String, String)]) -> 
     let id = kit.id();
     match &kit.manifest {
         Err(e) => format!("{id} (can't load: {e})"),
+        Ok(m) if m.kit.api_version == operandi_kit_worker::api::MANIFEST_API => {
+            format!("{id} {} (API 4 worker, see Kit Manager)", m.kit.version)
+        }
         Ok(m) if kit.reference.as_ref().is_some_and(|r| !r.platform_ok) => {
             format!("{id} {} (not for this platform)", m.kit.version)
         }

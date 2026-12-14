@@ -176,9 +176,17 @@ impl Operandi {
     pub(crate) fn shading_tab(&self) -> bool {
         self.front_panel(panel_registry::PanelKind::ShaderTree)
     }
-    /// The Mesh Stack tab is in front with an op of the active mesh selected:
-    /// Properties shows that op (MO-10, MO-19).
+    /// The front Shader Tree supplies Properties, except lights use item rows.
+    pub(crate) fn shader_properties_active(&self) -> bool {
+        self.shading_tab() && !self.shading_light_selected()
+    }
+    /// Whether Properties shows the selected Mesh Stack operation (MO-10, MO-19).
     pub(crate) fn mesh_op_tab(&self) -> bool {
+        // UIC-101, #1287: both panels can be in front in different groups.
+        // The tabs must follow the same Shader Tree context as the rows.
+        if self.shader_properties_active() {
+            return false;
+        }
         let Some((item, op)) = self.selected_mesh_op() else {
             // MSS-95: a selection row picked on its own shows its tab.
             return self.picked_row_alone().is_some()
@@ -204,6 +212,12 @@ impl Operandi {
     pub(crate) fn focus_scene_list(&mut self, ui: &Ui, kind: panel_registry::PanelKind) {
         self.scene_focus_tab = Some(kind);
         ui.memory_mut(|m| m.request_focus(Id::new("scene-list-focus")));
+    }
+    /// Does scene list `kind` have the keyboard focus (its last click was
+    /// in it)?
+    pub(crate) fn scene_list_focused(&self, ui: &Ui, kind: panel_registry::PanelKind) -> bool {
+        self.scene_focus_tab == Some(kind)
+            && ui.memory(|m| m.has_focus(Id::new("scene-list-focus")))
     }
     /// The upper panel group (Items, Shader Tree, Groups by default).
     pub(crate) fn items_section(&mut self, ui: &mut Ui, upper: Rect) {
@@ -389,10 +403,18 @@ impl Operandi {
         // #140: a texture layer's Layer / Texture Locator choice is the
         // Shader Tree's (its locator row opens the Texture Locator tab), so
         // the strip shows and sets that.
-        let locator_tabs =
-            self.shading_tab() && tabs.len() == 2 && tabs[1] == crate::shading_panel::LOCATOR_TAB;
+        // Tabs after those two (User Channels, Tags; RS-T10) are ordinary.
+        let locator_tabs = self.shader_properties_active()
+            && tabs.get(1) == Some(&crate::shading_panel::LOCATOR_TAB);
+        let later = tabs
+            .iter()
+            .skip(2)
+            .position(|t| *t == self.properties_tab)
+            .map(|k| k + 2);
         let active = if locator_tabs {
-            usize::from(self.shading.layer_tab == crate::shading_panel::LayerTab::TextureLocator)
+            later.unwrap_or(usize::from(
+                self.shading.layer_tab == crate::shading_panel::LayerTab::TextureLocator,
+            ))
         } else {
             tabs.iter()
                 .position(|t| *t == self.properties_tab)
@@ -400,6 +422,7 @@ impl Operandi {
         };
         let tab = tabs.get(active).copied().unwrap_or("");
         let content = if tabs.is_empty() {
+            self.properties_tab_rects.clear();
             body
         } else {
             let strip = Rect::from_min_max(
@@ -463,7 +486,7 @@ impl Operandi {
     }
     /// One Properties tab's rows.
     pub(crate) fn properties_tab_rows(&mut self, ui: &mut Ui, tab: &str) {
-        if self.shading_tab() && !self.shading_light_selected() {
+        if self.shader_properties_active() {
             self.shading_properties(ui);
         } else if self.mesh_op_tab() {
             self.mesh_op_properties_panel(ui, tab);
@@ -478,12 +501,17 @@ impl Operandi {
             return vec![crate::mesh_stack_ui::MESH_OP_TAB];
         }
         // #279: a light picked in the Shader Tree shows its own tabs.
-        if self.shading_tab() && !self.shading_light_selected() {
+        if self.shader_properties_active() {
             use crate::environment_ui::{
                 ENVIRONMENT_MATERIAL_TAB, ENVIRONMENT_TAB, EnvironmentRow,
             };
             match self.shading.environment {
-                Some(EnvironmentRow::Item(_)) => return vec![ENVIRONMENT_TAB],
+                // RS-T10: it ends with User Channels and Tags like every
+                // item (the generic item tabs: it is a scene item).
+                Some(EnvironmentRow::Item(_)) => {
+                    use crate::item_extras_ui::{CHANNELS_TAB, TAGS_TAB};
+                    return vec![ENVIRONMENT_TAB, CHANNELS_TAB, TAGS_TAB];
+                }
                 Some(EnvironmentRow::Material(_)) => return vec![ENVIRONMENT_MATERIAL_TAB],
                 Some(EnvironmentRow::Layer(item, layer)) => {
                     // #140: a texture layer adds its Texture Locator tab.
@@ -512,11 +540,19 @@ impl Operandi {
             if matches!(node.kind, NodeKind::Material(_)) {
                 return crate::material_layout::TABS.to_vec();
             }
+            // Every layer ends with User Channels and Tags (RS-T10; a
+            // Material lists them in TABS).
+            use crate::material_layout::{TAGS_TAB, USER_CHANNELS_TAB};
             // #140: a texture layer's Texture Locator is its second tab.
             if matches!(node.kind, NodeKind::Texture(_)) {
-                return vec!["Texture", crate::shading_panel::LOCATOR_TAB];
+                return vec![
+                    "Texture",
+                    crate::shading_panel::LOCATOR_TAB,
+                    USER_CHANNELS_TAB,
+                    TAGS_TAB,
+                ];
             }
-            return vec![match node.kind {
+            let own = match node.kind {
                 NodeKind::RenderOutput(_) => "Render Output",
                 NodeKind::Material(_) => crate::material_layout::MATERIAL_REF_TAB,
                 NodeKind::Shader(_) => "Shader",
@@ -524,7 +560,8 @@ impl Operandi {
                 NodeKind::Folder => "Folder",
                 NodeKind::Texture(_) => "Texture",
                 NodeKind::NodeMaterial(_) => "Node Material",
-            }];
+            };
+            return vec![own, USER_CHANNELS_TAB, TAGS_TAB];
         }
         // Display and Assembly come with every item kind (shared tabs,
         // item_common_ui.rs); a light's own tab is named after its kind
@@ -564,11 +601,16 @@ impl Operandi {
             Some(i) if i.splats.is_some() => vec![crate::splat_ui::SPLATS_TAB],
             Some(i) if i.kit.is_some() => vec![crate::items::kit_item_ui::KIT_ITEM_TAB],
             Some(i) if i.is_falloff() => vec![crate::mesh_stack_falloff_ui::FALLOFF_TAB],
-            // ENVIRONMENT-PLACEMENT §2: only its own tab (Intensity, the
-            // Visible to … switches and the LPE label); no Transform and
-            // none of the shared item tabs.
+            // ENVIRONMENT-PLACEMENT §2: its own tab (Intensity, the
+            // Visible to … switches and the LPE label); no Transform, no
+            // Display or Assembly. RS-T10: User Channels and Tags last.
             Some(i) if i.environment.is_some() => {
-                return vec![crate::environment_ui::ENVIRONMENT_TAB];
+                use crate::item_extras_ui::{CHANNELS_TAB, TAGS_TAB};
+                return vec![
+                    crate::environment_ui::ENVIRONMENT_TAB,
+                    CHANNELS_TAB,
+                    TAGS_TAB,
+                ];
             }
             Some(i) => match &i.light {
                 Some(l) => vec![l.kind.tab_name()],
@@ -587,6 +629,14 @@ impl Operandi {
         }
         if self.editor.scene.active().is_some_and(|i| i.is_continuum()) {
             tabs.push(crate::physics_continua_ui::MATERIAL_TAB);
+        }
+        if self
+            .editor
+            .scene
+            .active()
+            .is_some_and(|i| i.is_particle_surface())
+        {
+            tabs.push(crate::items::physics_surface_ui::SURFACE_TAB);
         }
         if let Some(i) = self.editor.scene.active() {
             if i.smoke_domain().is_some() {
@@ -810,7 +860,6 @@ impl Operandi {
                 self.link_modes.insert(prefix.into(), mode.next());
             }
         }
-        self.item_transform_scrub(ui, selected, row, arrows, mode, current);
         let response = ui.put(
             text_rect,
             TextEdit::singleline(self.item_fields.entry(key.clone()).or_default())
@@ -820,6 +869,10 @@ impl Operandi {
                 .text_color(palette::field_text()),
         );
         self.note_item_field(&key, &response);
+        // Dragging the value itself scrubs too; a still click types.
+        let shown = self.item_fields.get(&key).cloned().unwrap_or_default();
+        let body = crate::scrub::body(ui, &response, &shown);
+        self.item_transform_scrub(ui, selected, row, (arrows, body.as_ref()), mode, current);
         crate::numeric_tab::register(
             ui,
             &response,
@@ -852,13 +905,14 @@ impl Operandi {
         ui: &mut Ui,
         selected: &[operandi_core::Item],
         row: TransformRow,
-        arrows: Rect,
+        (arrows, body): (Rect, Option<&Response>),
         mode: crate::link_mode::LinkMode,
         current: f64,
     ) {
         let TransformRow { prefix, axis, .. } = row;
         let key = row.key();
         let drag = crate::scrub::handle(ui, arrows, &format!("item-{key}"), false);
+        let drag = crate::scrub::driver(drag, body);
         self.field_rects
             .insert(format!("item-{key}-arrows"), arrows);
         let start_id = Id::new(("item-scrub-start", &key));
@@ -1113,6 +1167,10 @@ impl Operandi {
         }
         if tab == crate::physics_continua_ui::MATERIAL_TAB {
             self.physics_continuum_tab(ui);
+            return;
+        }
+        if tab == crate::items::physics_surface_ui::SURFACE_TAB {
+            self.particle_surface_tab(ui);
             return;
         }
         if tab == crate::physics_smoke_ui::DOMAIN_TAB {
@@ -1390,7 +1448,7 @@ impl Operandi {
     }
     /// SDV-03 per-mesh subdivision settings. Each change is one undo step.
     fn subdivision_properties(&mut self, ui: &mut Ui, item: &operandi_core::Item) {
-        use operandi_core::subdivision::{BoundaryRule, MAX_LEVEL};
+        use operandi_core::subdivision::{BoundaryRule, HARD_MAX_LEVEL};
         crate::form::rows::section(ui, "Subdivision", true, |ui| {
             let current = item.subdivision.clone().unwrap_or_default();
             let mut next = current.clone();
@@ -1422,7 +1480,7 @@ impl Operandi {
                             crate::option_row::fill(ui, |ui| {
                                 ui.add(
                                     crate::numeric_tab::DragValue::new(level)
-                                        .range(0..=MAX_LEVEL)
+                                        .range(0..=HARD_MAX_LEVEL)
                                         .speed(0.05),
                                 )
                                 .on_hover_text(hint);

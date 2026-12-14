@@ -186,6 +186,8 @@ impl crate::Editor {
             .filter(|live| live.action_frame.is_some())
             .ok_or("No active transform tool")?;
         live.main_axis = Some(axis);
+        // ACR-Q46 reading (a): the press sets the X / Y / Z choice (AAX).
+        self.auto_axis.main = axis;
         Ok(())
     }
 }

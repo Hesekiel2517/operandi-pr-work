@@ -111,6 +111,18 @@ pub struct ItemCommon {
     /// Tier 3 rows, User Channels and Tags (item_extras.rs).
     #[serde(skip_serializing_if = "is_default_extras")]
     pub extras: crate::item_extras::ItemExtras,
+    /// API 4 channel driver setup. Evaluated values are transient.
+    #[serde(
+        default,
+        skip_serializing_if = "crate::scene_items::kit_driver::DriverStack::is_empty"
+    )]
+    pub kit_drivers: crate::scene_items::kit_driver::DriverStack,
+    /// API 4 behavior settings on the underlying item. Native version 113.
+    #[serde(
+        default,
+        skip_serializing_if = "crate::scene_items::kit_package::Packages::is_empty"
+    )]
+    pub kit_packages: crate::scene_items::kit_package::Packages,
     /// Editor Color (note 10): a named colour tag for the lists; no effect
     /// on rendering. Native version 31.
     #[serde(

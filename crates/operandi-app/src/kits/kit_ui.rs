@@ -33,12 +33,21 @@ pub(crate) fn palette_hash(panel_id: &str) -> String {
 /// table's revision last drawn.
 #[derive(Default)]
 pub(crate) struct KitUi {
+    pub(crate) widgets: super::kit_widget::Host,
     pub(crate) menus: Vec<KitMenu>,
     pub(crate) panel_revision: u64,
     /// The kits whose panels this app put in the (process-wide) panel
     /// table, so it takes out only its own.
     panel_kits: std::collections::BTreeSet<String>,
+    /// The panel and file value a Browse… panel is open for.
+    pub(crate) browsing: Option<(String, String)>,
+    /// Panels with a changed value whose `auto` buttons run when the
+    /// pointer is let go.
+    auto_due: std::collections::BTreeSet<String>,
 }
+
+/// The key of the Browse… button beside file value `key`.
+const BROWSE: &str = "browse:";
 
 /// One `[[menu]]` entry of a kit that is on.
 #[derive(Clone, Debug, PartialEq)]
@@ -123,7 +132,7 @@ fn field_row(f: &PanelField) -> form::Row {
             Row::choice(&f.key, &f.label, &names, 0)
         }
         "check" => Row::check(&f.key, &f.label, false),
-        "text" => Row::text(&f.key, &f.label, ""),
+        "text" | "file" => Row::text(&f.key, &f.label, ""),
         _ => number(Unit::Scalar),
     };
     row.not_channel()
@@ -134,7 +143,7 @@ fn form_value(f: &PanelField, v: &Value) -> form::Value {
     match f.kind.as_str() {
         "check" => form::Value::Bool(v.as_bool().unwrap_or(false)),
         "choice" => form::Value::Choice(v.as_u64().unwrap_or(0) as usize),
-        "text" => form::Value::Text(v.as_str().unwrap_or("").to_owned()),
+        "text" | "file" => form::Value::Text(v.as_str().unwrap_or("").to_owned()),
         _ => form::Value::Number(v.as_f64().unwrap_or(0.)),
     }
 }
@@ -199,10 +208,19 @@ pub(crate) fn panel_sections(p: &KitPanel) -> (Vec<form::panel::Section>, form::
             None => named.push((name.clone(), vec![row])),
         },
     };
-    for f in &p.decl.fields {
+    for f in p.decl.fields.iter().filter(|f| !p.hidden.contains(&f.key)) {
         put(&f.section, field_row(f));
+        if f.kind == "file" {
+            put(
+                &f.section,
+                form::Row::button(&format!("{BROWSE}{}", f.key), "Browse…"),
+            );
+        }
     }
     for (i, b) in p.decl.buttons.iter().enumerate() {
+        if b.auto {
+            continue;
+        }
         put(
             &b.section,
             form::Row::button(&format!("button{i}"), &b.label)
@@ -283,6 +301,9 @@ impl Operandi {
         for kit in self.kit_ui.panel_kits.difference(&on) {
             kit_panel::forget_kit(kit);
             kit_panel::forget_kit_views(kit);
+            self.kit_ui
+                .auto_due
+                .retain(|panel| !panel.split_once('.').is_some_and(|(owner, _)| owner == kit));
         }
         self.kit_ui.panel_kits = on;
         self.kit_ui.menus = menus;
@@ -297,7 +318,10 @@ impl Operandi {
         // several apps at once).
         let panels: Vec<KitPanel> = kit_panel::panels()
             .into_iter()
-            .filter(|p| self.kit_ui.panel_kits.contains(&p.kit))
+            .filter(|p| {
+                self.kit_ui.panel_kits.contains(&p.kit)
+                    || self.kit_pythons.workers.has_widget(&p.kit)
+            })
             .collect();
         let wanted: Vec<crate::palettes::Palette> = panels
             .iter()
@@ -377,6 +401,7 @@ impl Operandi {
             self.kit_ui.panel_revision = kit_panel::revision();
             ui.ctx().request_repaint();
         }
+        self.kit_widget_ui(ui, super::kit_widget::Surface::Panel, panel_id);
         let (sections, mut values) = panel_sections(&p);
         let tabs = vec![form::panel::Tab::new(&p.decl.label, sections)];
         // Folded sections stay folded across restarts (UIC-106).
@@ -406,11 +431,29 @@ impl Operandi {
         for key in changes.keys {
             if let Some(i) = key.strip_prefix("button").and_then(|i| i.parse().ok()) {
                 self.press_kit_panel_button(panel_id, i);
+            } else if let Some(field) = key.strip_prefix(BROWSE) {
+                self.browse_kit_panel_file(&p, field);
             } else if let Some(f) = p.decl.fields.iter().find(|f| f.key == key)
                 && let Some(v) = values.get(&key)
-                && let Err(e) = kit_panel::set(panel_id, &key, &json_value(f, v))
             {
-                self.status = e;
+                match kit_panel::set(panel_id, &key, &json_value(f, v)) {
+                    Err(e) => self.status = e,
+                    Ok(()) if p.decl.buttons.iter().any(|button| button.auto) => {
+                        self.kit_ui.auto_due.insert(panel_id.to_owned());
+                    }
+                    Ok(()) => {}
+                }
+            }
+        }
+        if !ui.input(|i| i.pointer.any_down()) && self.kit_ui.auto_due.remove(panel_id) {
+            self.apply_kit_panel(&p, panel_id);
+        }
+    }
+
+    fn apply_kit_panel(&mut self, panel: &KitPanel, panel_id: &str) {
+        for (i, button) in panel.decl.buttons.iter().enumerate() {
+            if button.auto {
+                self.press_kit_panel_button(panel_id, i);
             }
         }
     }
@@ -454,6 +497,61 @@ impl Operandi {
         }
     }
 
+    /// Browse… beside file value `key` of panel `p`: a file panel that
+    /// starts where the value points.
+    pub(crate) fn browse_kit_panel_file(&mut self, p: &KitPanel, key: &str) {
+        let Some(f) = p.decl.fields.iter().find(|f| f.key == key) else {
+            return;
+        };
+        let current = p.values.get(key).and_then(Value::as_str).unwrap_or("");
+        // A kit's default may start at the home folder ("~/Documents/…").
+        let current = match (current.strip_prefix("~/"), crate::backdrop_ui::dirs_home()) {
+            (Some(rest), Some(home)) => home.join(rest).to_string_lossy().into_owned(),
+            _ => current.to_owned(),
+        };
+        let (folder, name) = crate::file_chooser::split(&current);
+        let folder = Some(folder)
+            .filter(|f| f.is_dir())
+            .or_else(crate::backdrop_ui::dirs_home)
+            .unwrap_or_default();
+        let request = crate::file_chooser::Choose::KitFile {
+            folder,
+            name,
+            title: f.label.clone(),
+            extensions: f.extensions.clone(),
+            save: f.save,
+            pick_folder: f.folder,
+        };
+        self.kit_ui.browsing = Some((p.id(), key.to_owned()));
+        if !self.choose(request, crate::file_chooser::Purpose::KitPanelFile) {
+            self.kit_ui.browsing = None;
+            self.status = format!("No file panel here: type the path into {}", f.label);
+        }
+    }
+
+    /// The path chosen with Browse… goes into its file value.
+    pub(crate) fn kit_panel_file_chosen(&mut self, path: &std::path::Path) {
+        let Some((panel, key)) = self.kit_ui.browsing.take() else {
+            return;
+        };
+        let text = Value::String(path.to_string_lossy().into_owned());
+        if kit_panel::get(&panel, &key)
+            .as_ref()
+            .is_ok_and(|value| *value == text)
+        {
+            return;
+        }
+        match kit_panel::set(&panel, &key, &text) {
+            Err(e) => self.status = e,
+            Ok(()) => {
+                if let Some(snapshot) = kit_panel::panel(&panel) {
+                    self.kit_ui.auto_due.remove(&panel);
+                    self.apply_kit_panel(&snapshot, &panel);
+                }
+            }
+        }
+    }
+
     /// `operandi.kit.panelSet panel: key: value:`.
     pub(crate) fn kit_panel_set(&mut self, panel: &str, key: &str, value: &str) -> Result<String> {
         kit_panel::set(panel, key, &Value::String(value.to_owned()))?;
@@ -465,8 +563,11 @@ impl Operandi {
     }
 }
 
-/// How often a shown panel picture looks at its file again.
-pub(crate) const IMAGE_CHECK: std::time::Duration = std::time::Duration::from_millis(300);
+/// How often a shown panel picture looks at its file again: a renderer's
+/// live picture changes several times a second while something is dragged
+/// (Leo, 2026-12-10: 300 ms made the Octane view jerky); a look is one
+/// file stat.
+pub(crate) const IMAGE_CHECK: std::time::Duration = std::time::Duration::from_millis(100);
 
 /// A panel picture as last loaded: the file's modification time and its
 /// texture (`None` while the file is missing or unreadable).

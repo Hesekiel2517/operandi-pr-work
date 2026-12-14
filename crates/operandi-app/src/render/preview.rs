@@ -356,7 +356,7 @@ impl Request {
         s.light_paths = self.light_paths;
         // The Render item's ray depths, clamp and caustics (RI-04); the
         // Preview keeps its own samples and noise threshold (RP spec).
-        s.rays = operandi_cycles::Rays::from_render(&scene.render);
+        s.rays = operandi_cycles::Rays::for_scene(scene);
         s.time_limit = self.time_limit;
         s.threads = self.threads;
         s.transparent = self.transparent;
@@ -404,17 +404,20 @@ pub fn filtered_scene(scene: &operandi_core::Scene, options: &Options) -> operan
     out
 }
 
-/// True when two scenes would render differently: everything but the
-/// selection, the work plane and the import record.
-pub fn renders_differently(a: &operandi_core::Scene, b: &operandi_core::Scene) -> bool {
-    if a.items.len() != b.items.len()
-        || a.smoothing != b.smoothing
+/// Render-wide data shared by Preview and the live viewport.
+pub(super) fn render_settings_differ(a: &operandi_core::Scene, b: &operandi_core::Scene) -> bool {
+    a.smoothing != b.smoothing
         || a.materials != b.materials
         || a.render_camera != b.render_camera
         || a.render != b.render
         || a.shader_tree != b.shader_tree
         || a.images != b.images
-    {
+}
+
+/// True when two scenes would render differently: everything but the
+/// selection, the work plane and the import record.
+pub fn renders_differently(a: &operandi_core::Scene, b: &operandi_core::Scene) -> bool {
+    if a.items.len() != b.items.len() || render_settings_differ(a, b) {
         return true;
     }
     a.items.iter().zip(&b.items).any(|(x, y)| {

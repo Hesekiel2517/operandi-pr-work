@@ -1,6 +1,7 @@
 # Handoff: one Schematic window for every node graph
 
-Status: steps 0a-0c done as PRs #722-#724 (2026-12-06); step 1 is next.
+Status: steps 0a-0c done as PRs #722-#724 (2026-12-06); steps 1-3 done; step 4
+(the rig Schematic on the canvas) in review; step 5 is next.
 Written 2026-12-06 against `main` 8840a04c. For: any build agent or
 contributor (new contributors: start with
 [ONE_SCHEMATIC_START_HERE.md](ONE_SCHEMATIC_START_HERE.md)). Owner: the maintainer.
@@ -20,14 +21,13 @@ material's nodes and back out again, like going into a folder. The old
 windows go away, but every menu item and shortcut that opened them still
 works and lands in the right place.
 
-Nothing about what the editors *do* changes in this job: same commands,
-same undo, same saved files. It is a rebuild of the window, not new
-features. Connecting anything to anything (a later stage of the node-graph
-roadmap) is **not** part of this job.
+The canvas port (steps 1-4) preserves editor behaviour. The unified
+window keeps the same commands, undo and saved files, and adds shared
+navigation and marquee selection. Connections between graph levels
+belong to a later stage of the node-graph roadmap.
 
-Size: roughly 2-3 agent-days, in about nine small pull requests. You need
-to answer the questions at the end before step 5 (the window itself); the
-first four steps can start now.
+Size: roughly 2-3 agent-days, in about nine small pull requests. Section 7
+records the decisions for step 5 (the window itself) and the open questions.
 
 This is post-freeze work that the maintainer chose to start early
 (2026-12-06). It doesn't wait for the freeze to lift.
@@ -36,13 +36,13 @@ This is post-freeze work that the maintainer chose to start early
 
 ## 1. Goal
 
-One dockable panel kind, working name **Schematic** (see Q1), that shows
+One dockable panel kind, **Schematic** (see Q1), that shows
 three *levels* of graph through one shared canvas:
 
 | Level | What it shows | Today's editor |
 | --- | --- | --- |
-| Scene | The rig: workspace pages, items and rig pieces as nodes, channel wires, stubs | Schematic (`rigging/schematic_ui.rs`) |
-| Material | One Material Group: layer boxes, locked mixing nodes, free nodes, Material Output | Node View board (`nodes/node_edit_ui.rs`) |
+| Scene | The rig: workspace pages, items and rig pieces as nodes, channel wires, stubs | Schematic (`rigging/schematic_ui.rs`; its page on the canvas since step 4, `rigging/schematic_canvas.rs`) |
+| Material | One Material Group: layer boxes, locked mixing nodes, free nodes, Material Output | Node View board (`nodes/node_board_canvas.rs`, on the canvas since step 3) |
 | Graph | One node-graph layer (MaterialX / imported Node Material), read only | Node View graph (`nodes/node_material_ui.rs` `graph_canvas`) |
 
 All three draw through one canvas module (pan, zoom, boxes, ports, wires,
@@ -182,7 +182,8 @@ Scene level (Schematic)
    (Shift = selected only), Arrange.
 7. Delete takes a node off the page, never out of the scene.
 8. Pan and zoom remembered per page for the session; navigation follows
-   the user's navigation preset (until Q2 says otherwise).
+   the user's navigation preset during the canvas port (steps 1-4). The
+   unified navigation comes later (see Q2).
 9. Still hidden when animation is switched off (`OPERANDI_ANIMATION=0`).
 
 Material level (Node View board)
@@ -224,8 +225,8 @@ It knows nothing about rigs or materials:
   delete pressed, right-click at a point, double-click a box, fit).
 - Owns: page-to-screen transform, fit, zoom about the pointer, box and
   port layout from the existing `Metrics` sizes, bezier wires, port and
-  wire hit tests, drag state machine, navigation (both of today's styles
-  behind a setting until Q2 is answered).
+  wire hit tests, drag state machine, and support for both existing
+  navigation styles during the canvas port (see Q2).
 - Unit tests on the plain parts: transform round trip, fit, hit tests,
   drag sequences turning into the right events. No UI changes yet; the
   module is unused at the end of this step apart from its tests.
@@ -241,7 +242,8 @@ module. Toolbar, page selector, popups and command sending stay in
 `rigging/`. Core layout code is unchanged; the canvas uses its `Metrics`
 so ports land where the layout put them.
 
-**5. One window.** (Needs Q1-Q4.) New `PanelKind` for the one window. A
+**5. One window.** (Q1-Q4 answered in section 7; key bindings to go up
+a level still pending.) New `PanelKind` for the one window. A
 bar at the top shows where you are (for example `Scene › Workspace` or
 `Scene › Materials › Wood group › Grain graph`); click a part to go back
 up. Double-click a graph layer box in a material to step into it. Each
@@ -278,25 +280,41 @@ text mentions the old windows, and the user guide page for the window
 
 ## 7. Questions for the maintainer (answer before step 5)
 
-Each has a recommendation; build the recommended one marked provisional if
-there is no answer yet.
+Q1-Q4 are answered (Jason, 2026-12-09); the answers are under each
+question. Q5 is still open: build its recommendation, marked provisional.
+
+Jason's overall answer: one window. The Node View, the Schematic and the
+material graph all become one Schematic editor. Leave room for future
+graph types (procedural modelling, for example) as new levels, but don't
+build them in this job.
 
 - **Q1. Window name.** "Schematic" (what the rig view is called today and
   what users will look for) or a new plain name such as "Graph"?
   *Recommend: Schematic.* The menus' "Node View" item stays and opens the
   Schematic at the material level.
+  **Answered (Jason, 2026-12-09): Schematic.**
 - **Q2. Navigation.** The Schematic follows your navigation preset (as you
   decided earlier: same as the flat 3D views); the Node View uses wheel to
   zoom and drag on empty space to pan. One window needs one way.
   *Recommend: the navigation preset everywhere, plus wheel zoom, which
   both already do.*
+  **Answered (Jason, 2026-12-09): the same pan, zoom, click and marquee
+  selection at every level, read-only graphs included. Marquee is
+  required.** Marquee isn't built yet (SC-Q12); it is a new behaviour, so
+  it doesn't go in steps 1-4, which change nothing a user sees.
 - **Q3. Moving between levels.** *Recommend:* the bar at the top to go
   up, double-click to go in. Should a key go up one level too (for
   example Backspace)? *Recommend: yes, as provisional.*
+  **Answered (Jason, 2026-12-09): double-click to go in, a breadcrumb bar,
+  and a key to go back up.** The exact key bindings are pending the
+  maintainer's confirmation before step 5; until then they are
+  provisional.
 - **Q4. More than one at once.** Should you be able to have two of these
   panels open (say rig on one screen, a material on another), each at its
   own level? *Recommend: yes, like 3D views; costs little once the panel
   is one kind.*
+  **Answered (Jason, 2026-12-09): yes**, for example a material graph in
+  one and a rig graph in another.
 - **Q5. Materials in the scene level.** Showing an item's material as a
   node at the scene level that you double-click into is the start of
   "connect anything". *Recommend: not in this job; next stage of the

@@ -5,13 +5,16 @@
 pub mod component_modes;
 pub mod fxhash;
 pub mod heat_geodesic;
+pub mod kit_raycast;
 pub mod mesh;
 pub mod mesh_attributes;
+pub mod mesh_carry;
 pub mod mesh_pack;
 pub mod mesh_slot;
 pub mod normal_rows;
 pub mod packed_mesh;
 pub mod polygon_kind;
+pub mod polygon_maths;
 pub mod shared;
 pub(crate) mod slice_cut;
 pub mod topology;

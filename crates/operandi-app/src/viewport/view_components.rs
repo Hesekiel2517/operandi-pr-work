@@ -35,7 +35,7 @@ pub(super) struct ComponentOverlay<'a> {
 impl Operandi {
     /// Every shown active mesh's points and edges (multi_active.rs).
     pub(super) fn draw_component_overlays(&self, frame: &ComponentOverlay) {
-        if self.advanced_widgets_hidden() {
+        if self.advanced_widgets_hidden() || self.cycles_hides_overlays() {
             return;
         }
         let ComponentOverlay {
@@ -136,11 +136,17 @@ impl Operandi {
                 around.as_ref().is_some_and(|a| !a.of(i as u32).is_empty())
             }
         };
+        // The point selection is remembered outside Vertex mode (SEL-017/018).
+        let selected = if s.mode == Mode::Vertex {
+            s.vertices_of(item.id)
+        } else {
+            &[]
+        };
         let selected_mask =
-            needs_masks.then(|| selected_vertex_mask(count, s.vertices_of(item.id)));
+            (needs_masks && !selected.is_empty()).then(|| selected_vertex_mask(count, selected));
         let is_selected = |i: usize| match &selected_mask {
             Some(mask) => mask[i],
-            None => s.vertices_of(item.id).contains(&(i as u32)),
+            None => selected.contains(&(i as u32)),
         };
         let shown = (!candidates.is_empty()).then(|| self.shown_points(item));
         for i in candidates {
@@ -171,7 +177,7 @@ impl Operandi {
                         } else if selected_i {
                             palette::selection()
                         } else {
-                            palette::wireframe()
+                            palette::vertex()
                         },
                     );
             }

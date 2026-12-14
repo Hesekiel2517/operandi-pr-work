@@ -594,6 +594,60 @@ fn the_render_items_camera_becomes_the_render_camera() {
     assert_eq!(c.scene.item(id).expect("camera").name, "Hero");
 }
 
+#[test]
+fn lxo_scene_materials_cap_out_of_range_refractive_indices() {
+    use operandi_core::shader_tree::NodeKind;
+
+    let mut f = File::new(&["Default"], &["useRefIdx", "refIndex", "specAmt"]);
+    f.layer("Quad", 10);
+    f.quad();
+    f.item("mesh", "Quad", 10, &[]);
+    f.item("polyRender", "Render", 20, &[]);
+    f.item(
+        "advancedMaterial",
+        "Explicit index",
+        30,
+        &[link("parent", 20, 0), int(0, 1), float(1, 14.)],
+    );
+    f.item(
+        "advancedMaterial",
+        "Derived index",
+        31,
+        &[link("parent", 20, 1), float(2, 0.9)],
+    );
+    f.item(
+        "advancedMaterial",
+        "Valid index",
+        32,
+        &[link("parent", 20, 2), int(0, 1), float(1, 1.5)],
+    );
+    let candidate = import(&f.bytes());
+    for (name, expected) in [
+        ("Explicit index", 10.),
+        ("Derived index", 10.),
+        ("Valid index", 1.5),
+    ] {
+        let node = candidate
+            .scene
+            .shader_tree
+            .nodes
+            .iter()
+            .find(|n| n.name == name)
+            .unwrap();
+        let NodeKind::Material(channels) = &node.kind else {
+            panic!("{name} should import as a material");
+        };
+        assert_eq!(channels.refractive_index, expected);
+    }
+    assert!(
+        candidate
+            .report
+            .notes
+            .iter()
+            .any(|note| { note.contains("Refractive Index") && note.contains("clamped") })
+    );
+}
+
 fn two_material_scene() -> Vec<u8> {
     let mut f = File::new(&["Ochre", "Indigo"], &["rough", "ptag"]);
     f.layer("Panels", 10);

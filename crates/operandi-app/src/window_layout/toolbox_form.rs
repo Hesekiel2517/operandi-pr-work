@@ -56,17 +56,13 @@ pub(crate) const CREATE_FORM: &str = "toolbox.create";
 pub(crate) const RIG_FORM: &str = "toolbox.rig";
 /// The Curve tab's form.
 pub(crate) const CURVE_FORM: &str = "toolbox.curve";
-/// The Paint tab's form (painting builds only, PNT-85).
-#[cfg(feature = "painting")]
+/// The Paint tab's form (PNT-85).
 pub(crate) const PAINT_FORM: &str = "toolbox.paint";
 /// The Sculpt/Paint set's Vertex Map Tools and Utilities tabs (PNT-211, 212).
-#[cfg(feature = "painting")]
 pub(crate) const VERTEX_MAPS_FORM: &str = "toolbox.vertexmaps";
-#[cfg(feature = "painting")]
 pub(crate) const PAINT_UTILITIES_FORM: &str = "toolbox.paintutil";
 /// Painting builds' own forms: not in the shipped folder, so default
 /// builds never list them.
-#[cfg(feature = "painting")]
 pub(crate) const PAINTING_FORMS: &[(&str, &str)] = &[
     (
         "toolbox.paint.json",
@@ -129,7 +125,6 @@ fn hold_seconds() -> f64 {
 /// Forms folder on top (LAY-87).
 pub(crate) fn shipped_store(layouts_folder: Option<&Path>) -> FormStore {
     let user = layouts_folder.map(|f| f.join(cf::USER_FOLDER));
-    #[cfg(feature = "painting")]
     {
         let all: Vec<(&str, &str)> = SHIPPED_FORMS
             .iter()
@@ -138,8 +133,6 @@ pub(crate) fn shipped_store(layouts_folder: Option<&Path>) -> FormStore {
             .collect();
         FormStore::read(&all, user.as_deref())
     }
-    #[cfg(not(feature = "painting"))]
-    FormStore::read(SHIPPED_FORMS, user.as_deref())
 }
 
 /// A flat row's look: an icon row with `icon`, or the tool's icon for a
@@ -737,6 +730,7 @@ impl Operandi {
     /// The escape hatch's custom widgets (`command_form::WIDGETS`).
     fn form_widget(&mut self, ui: &mut Ui, widget: &str) {
         match widget {
+            "acs.clayControls" => self.rig_clay_controls(ui),
             "acs.resolutionField" => self.acs_resolution_field(ui),
             "acs.spaceField" => self.acs_space_field(ui),
             "uv.mapField" => self.uv_map_field(ui),

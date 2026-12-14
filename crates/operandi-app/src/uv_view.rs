@@ -838,7 +838,6 @@ impl Operandi {
             }
         }
         // PNT-215: a paint tool paints the image in the UV view.
-        #[cfg(feature = "painting")]
         if (uv.drag.is_none() || self.uv_uses_native_navigation()) && self.uv_paint_input(ui, r, uv)
         {
             return;
@@ -1787,7 +1786,6 @@ impl Operandi {
             self.paint_uv_checker(painter, r, uv);
         }
         // PNT-215: the paint target's image, flat behind the UV map.
-        #[cfg(feature = "painting")]
         self.paint_uv_backdrop(painter, tile);
         // Grid every 0.1 over the tile (spec §4 Grid, extent 0-1).
         let grid = Stroke::new(1.0_f32, palette::grid().gamma_multiply(0.35));

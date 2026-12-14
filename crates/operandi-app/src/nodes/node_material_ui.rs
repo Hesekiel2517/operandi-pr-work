@@ -9,7 +9,7 @@
 //! edit live in `operandi_core::node_graph` / `node_material`; this file
 //! draws them and turns clicks into `Command::ShaderTree` edits.
 use crate::*;
-use operandi_core::node_graph::{Exposed, GraphNode, StoredGraph, ValueKind};
+use operandi_core::node_graph::{Exposed, StoredGraph, ValueKind};
 use operandi_core::shader_tree::{Node, NodeId, NodeKind, ShaderTree, ShaderTreeEdit};
 
 /// What the Node View panel shows (NM-15). Not part of the document.
@@ -35,6 +35,10 @@ pub(crate) struct GraphWindow {
     pub(crate) reveal: bool,
     /// Editing a Material Group's node view (node_edit_ui.rs).
     pub(crate) board: crate::node_edit_ui::BoardState,
+    /// The canvas's gesture between frames, for the graph
+    /// (node_graph_canvas.rs) or the board (node_board_canvas.rs),
+    /// whichever the window shows. Their view is `pan` and `zoom`.
+    pub(crate) canvas: crate::node_canvas::gesture::CanvasState,
 }
 
 impl Operandi {
@@ -835,221 +839,6 @@ pub(crate) fn layout(g: &StoredGraph) -> Vec<Pos2> {
         .collect()
 }
 
-const NODE_W: f32 = 160.;
-
-fn node_height(n: &GraphNode, g: &StoredGraph) -> f32 {
-    let inputs = sockets_in(n, g).len();
-    let outputs = sockets_out(n, g).len();
-    28. + 16. * inputs.max(outputs).max(1) as f32
-}
-
-/// The input sockets a node shows: linked ones and those with values.
-fn sockets_in(n: &GraphNode, g: &StoredGraph) -> Vec<String> {
-    let mut out: Vec<String> = Vec::new();
-    for l in g.material.links.iter().filter(|l| l.to.node() == n.name) {
-        if !out.iter().any(|s| s == l.to.key()) {
-            out.push(l.to.key().to_string());
-        }
-    }
-    for k in n.inputs.keys() {
-        if !out.contains(k) {
-            out.push(k.clone());
-        }
-    }
-    out
-}
-
-fn sockets_out(n: &GraphNode, g: &StoredGraph) -> Vec<String> {
-    let mut out: Vec<String> = Vec::new();
-    for l in g.material.links.iter().filter(|l| l.from.node() == n.name) {
-        if !out.iter().any(|s| s == l.from.key()) {
-            out.push(l.from.key().to_string());
-        }
-    }
-    out
-}
-
-/// The canvas: boxes, socket rows and links; pan, zoom and select.
-fn graph_canvas(ui: &mut Ui, g: &StoredGraph, w: &mut GraphWindow) {
-    let (rect, response) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
-    let painter = ui.painter_at(rect);
-    painter.rect_filled(rect, 0., theme::workspace::list());
-    let places = layout(g);
-    update_graph_view(ui, g, w, rect, &response, &places);
-    let boxes = graph_screen_boxes(g, w, &places);
-    draw_graph_wires(&painter, g, &boxes, w.zoom);
-    draw_graph_boxes(&painter, g, &boxes, w.zoom, w.selected);
-    if response.clicked() {
-        w.selected = response
-            .interact_pointer_pos()
-            .and_then(|p| graph_box_at(&boxes, p));
-    }
-}
-
-fn graph_box_at(boxes: &[Rect], pointer: Pos2) -> Option<usize> {
-    // The last box drawn wins when boxes overlap.
-    boxes.iter().rposition(|bounds| bounds.contains(pointer))
-}
-
-fn update_graph_view(
-    ui: &Ui,
-    g: &StoredGraph,
-    w: &mut GraphWindow,
-    rect: Rect,
-    response: &egui::Response,
-    places: &[Pos2],
-) {
-    // Fit the graph on first show.
-    if w.zoom <= 0. {
-        let (lo, hi) = places.iter().zip(&g.material.nodes).fold(
-            (pos2(f32::MAX, f32::MAX), pos2(f32::MIN, f32::MIN)),
-            |(lo, hi), (p, n)| (lo.min(*p), hi.max(*p + vec2(NODE_W, node_height(n, g)))),
-        );
-        let span = (hi - lo).max(vec2(1., 1.));
-        w.zoom = (rect.width() / (span.x + 80.))
-            .min(rect.height() / (span.y + 80.))
-            .clamp(0.2, 1.5);
-        w.pan = rect.center().to_vec2() - ((lo.to_vec2() + hi.to_vec2()) * 0.5) * w.zoom;
-    }
-    if response.dragged() {
-        w.pan += response.drag_delta();
-    }
-    if response.hovered() {
-        let (scroll, pinch, at) = ui.input(|i| {
-            (
-                i.smooth_scroll_delta.y,
-                i.zoom_delta(),
-                i.pointer.hover_pos(),
-            )
-        });
-        let factor = pinch * (scroll * 0.002).exp();
-        if factor != 1.
-            && let Some(at) = at
-        {
-            let z = (w.zoom * factor).clamp(0.1, 3.);
-            let k = z / w.zoom;
-            w.pan = at.to_vec2() + (w.pan - at.to_vec2()) * k;
-            w.zoom = z;
-        }
-    }
-}
-
-fn graph_screen_boxes(g: &StoredGraph, w: &GraphWindow, places: &[Pos2]) -> Vec<Rect> {
-    let to_screen = |p: Pos2| pos2(p.x * w.zoom + w.pan.x, p.y * w.zoom + w.pan.y);
-    places
-        .iter()
-        .zip(&g.material.nodes)
-        .map(|(p, n)| Rect::from_min_size(to_screen(*p), vec2(NODE_W, node_height(n, g)) * w.zoom))
-        .collect()
-}
-
-fn draw_graph_wires(painter: &egui::Painter, g: &StoredGraph, boxes: &[Rect], zoom: f32) {
-    let socket_at = |i: usize, key: &str, output: bool| -> Option<Pos2> {
-        let n = &g.material.nodes[i];
-        let list = if output {
-            sockets_out(n, g)
-        } else {
-            sockets_in(n, g)
-        };
-        let k = list.iter().position(|s| s == key)?;
-        let b = boxes[i];
-        let y = b.top() + (28. + 16. * k as f32 + 8.) * zoom;
-        Some(pos2(if output { b.right() } else { b.left() }, y))
-    };
-    // Links under the boxes.
-    for l in &g.material.links {
-        let (Some(a), Some(b)) = (
-            g.material
-                .nodes
-                .iter()
-                .position(|n| n.name == l.from.node()),
-            g.material.nodes.iter().position(|n| n.name == l.to.node()),
-        ) else {
-            continue;
-        };
-        let (Some(p), Some(q)) = (
-            socket_at(a, l.from.key(), true),
-            socket_at(b, l.to.key(), false),
-        ) else {
-            continue;
-        };
-        let dx = ((q.x - p.x).abs() * 0.5).max(30. * zoom);
-        let curve = egui::epaint::CubicBezierShape::from_points_stroke(
-            [p, p + vec2(dx, 0.), q - vec2(dx, 0.), q],
-            false,
-            Color32::TRANSPARENT,
-            Stroke::new(1.5_f32, theme::text().gamma_multiply(0.6)),
-        );
-        painter.add(curve);
-    }
-}
-
-fn draw_graph_boxes(
-    painter: &egui::Painter,
-    g: &StoredGraph,
-    boxes: &[Rect],
-    zoom: f32,
-    selected: Option<usize>,
-) {
-    let font = FontId::proportional((11. * zoom).clamp(6., 16.));
-    let small = FontId::proportional((10. * zoom).clamp(5., 14.));
-    for (i, (n, b)) in g.material.nodes.iter().zip(boxes).enumerate() {
-        // A MaterialX node renders through the MaterialX translation.
-        let supported = operandi_core::node_graph::is_supported(&n.idname)
-            || operandi_core::materialx::view::category(&n.idname).is_some();
-        let is_selected = selected == Some(i);
-        painter.rect_filled(*b, 4. * zoom, theme::panel());
-        let header = Rect::from_min_size(b.min, vec2(b.width(), 22. * zoom));
-        painter.rect_filled(
-            header,
-            4. * zoom,
-            if supported {
-                theme::orange().gamma_multiply(0.35)
-            } else {
-                theme::error().gamma_multiply(0.5)
-            },
-        );
-        painter.rect_stroke(
-            *b,
-            4. * zoom,
-            Stroke::new(
-                if is_selected { 2_f32 } else { 1_f32 },
-                if is_selected {
-                    theme::orange()
-                } else {
-                    theme::text().gamma_multiply(0.3)
-                },
-            ),
-            egui::StrokeKind::Inside,
-        );
-        painter.text(
-            header.left_center() + vec2(6. * zoom, 0.),
-            Align2::LEFT_CENTER,
-            &n.name,
-            font.clone(),
-            theme::text(),
-        );
-        for (k, s) in sockets_in(n, g).iter().enumerate() {
-            let y = b.top() + (28. + 16. * k as f32 + 8.) * zoom;
-            painter.circle_filled(pos2(b.left(), y), 3. * zoom, theme::text());
-            painter.text(
-                pos2(b.left() + 6. * zoom, y),
-                Align2::LEFT_CENTER,
-                s,
-                small.clone(),
-                theme::text().gamma_multiply(0.8),
-            );
-        }
-        for (k, s) in sockets_out(n, g).iter().enumerate() {
-            let y = b.top() + (28. + 16. * k as f32 + 8.) * zoom;
-            painter.circle_filled(pos2(b.right(), y), 3. * zoom, theme::text());
-            painter.text(
-                pos2(b.right() - 6. * zoom, y),
-                Align2::RIGHT_CENTER,
-                s,
-                small.clone(),
-                theme::text().gamma_multiply(0.8),
-            );
-        }
-    }
-}
+// The graph's canvas lives in node_graph_canvas.rs (One Schematic step 2:
+// the graph level on the shared node canvas).
+pub(crate) use crate::nodes::node_graph_canvas::graph_canvas;

@@ -1,0 +1,20 @@
+[kit]
+id = "toy_ops"
+name = "Toy Ops"
+version = "0.2.0"
+api_version = 4
+licence = "GPL-3.0-or-later"
+
+[[meshop]]
+name = "lift"
+label = "Lift"
+folder = "Deform"
+callback = "lift"
+effect = "positions"
+selection = true
+
+[[meshop.field]]
+key = "height"
+label = "Height"
+kind = "distance"
+default = 2.0

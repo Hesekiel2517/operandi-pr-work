@@ -12,6 +12,20 @@ pub enum View {
     Right,
     Left,
 }
+/// CL-17: the camera a Camera view looks through: the selected camera, or
+/// else the newest one.
+pub(crate) fn view_camera(scene: &operandi_core::Scene) -> Option<u64> {
+    if let Some(item) = scene.active().filter(|i| i.camera.is_some()) {
+        return Some(item.id);
+    }
+    scene
+        .items
+        .iter()
+        .filter(|i| i.camera.is_some())
+        .map(|i| i.id)
+        .max()
+}
+
 /// The viewport's default lens: the view's half height spans 1/1.8 at
 /// unit depth.
 pub const DEFAULT_LENS: f64 = 0.9;
@@ -159,6 +173,10 @@ pub struct Camera {
     /// Camera view through this camera item rather than the active or
     /// newest one (MCP `view_set` / `viewport_capture` camera).
     pub through_item: Option<u64>,
+    /// Camera view through the scene's render camera (the view menu's
+    /// "(Render Camera)"), following it when another camera becomes the
+    /// render camera. Takes precedence over `through_item`.
+    pub through_render: bool,
     /// Light view: this view looks through a light (`view` is then
     /// Perspective), and navigating moves the light, as Camera view moves
     /// its camera. `None` in every other view, Camera view included.
@@ -206,6 +224,7 @@ impl Default for Camera {
             synced: None,
             settling: None,
             through_item: None,
+            through_render: false,
             light: None,
             near_depth: f64::INFINITY,
             near_distance: f64::INFINITY,
@@ -316,6 +335,22 @@ impl Camera {
         } else {
             format!("{:?}", self.view)
         }
+    }
+    /// Resolve the view's camera choice against the editor's scene.
+    pub(crate) fn scene_item(&self, scene: &operandi_core::Scene) -> Option<u64> {
+        if self.through_render
+            && let Some(id) = scene.render_camera()
+        {
+            return Some(id);
+        }
+        self.through_item
+            .filter(|id| {
+                scene
+                    .items
+                    .iter()
+                    .any(|i| i.id == *id && i.camera.is_some())
+            })
+            .or_else(|| view_camera(scene))
     }
     pub fn basis(&self) -> (DVec3, DVec3, DVec3, DVec3) {
         let toward = match self.view {
@@ -729,43 +764,19 @@ impl Camera {
         if t < 0. { None } else { Some(o + d * t) }
     }
 }
-/// The least determinant (the ray's direction against the triangle's two
-/// sides, a volume) at which `triangle_hit_over` counts a world-space
-/// triangle as facing the ray rather than edge-on or facing away.
-pub const TRIANGLE_HIT_LEAST: f64 = 1e-10;
-/// Where ray `o`, `d` hits the front of triangle `a`, `b`, `c`, as a
-/// distance along `d`. `least` is the facing test: `TRIANGLE_HIT_LEAST`
-/// in world space; for a ray and triangle taken into another space
-/// (picking.rs `Place`), that scaled by the space's determinant, since
-/// the tested volume scales with it.
+pub use operandi_core::kit_tool::TRIANGLE_HIT_LEAST;
+
+/// Front-face distance in the coordinate space of the ray and triangle.
+#[inline]
 pub fn triangle_hit_over(
-    o: DVec3,
-    d: DVec3,
+    origin: DVec3,
+    direction: DVec3,
     a: DVec3,
     b: DVec3,
     c: DVec3,
     least: f64,
 ) -> Option<f64> {
-    let e = b - a;
-    let f = c - a;
-    let h = d.cross(f);
-    let det = e.dot(h);
-    if det <= least {
-        return None;
-    }
-    let inv = 1. / det;
-    let s = o - a;
-    let u = inv * s.dot(h);
-    if !(0. ..=1.).contains(&u) {
-        return None;
-    }
-    let q = s.cross(e);
-    let v = inv * d.dot(q);
-    if v < 0. || u + v > 1. {
-        return None;
-    }
-    let t = inv * f.dot(q);
-    (t > 0.).then_some(t)
+    operandi_core::kit_tool::triangle_distance(origin, direction, [a, b, c], least)
 }
 #[cfg(test)]
 mod tests {

@@ -247,13 +247,7 @@ fn key(p: DVec2) -> (i64, i64) {
     (q(p.x), q(p.y))
 }
 
-/// A polygon's signed UV area (positive counter-clockwise).
-fn signed_area(uv: &[DVec2]) -> f64 {
-    (0..uv.len())
-        .map(|i| uv[i].perp_dot(uv[(i + 1) % uv.len()]))
-        .sum::<f64>()
-        * 0.5
-}
+use crate::geometry::polygon_maths::signed_area;
 
 /// The UV state the commands read: usable polygons, UV positions and
 /// islands.

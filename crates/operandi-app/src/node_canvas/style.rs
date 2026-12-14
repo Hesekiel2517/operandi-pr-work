@@ -79,24 +79,96 @@ pub(crate) enum StubStyle {
     Tail { length: f32 },
 }
 
+/// How a stub's ring is drawn.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum StubRing {
+    /// A ring this many points across, whatever the zoom.
+    Fixed(f32),
+    /// A ring of `radius` page units with a filled dot of `dot` page
+    /// units in it (the board, NE-07).
+    Scaled { radius: f32, dot: f32 },
+    /// A ring `extra` points wider than its port's dot, drawn with the
+    /// port, just before the dot, so its box doesn't cover it (the rig
+    /// Schematic, SC-14; step 4, G6). Ring stubs only.
+    AroundPort { extra: f32 },
+}
+
+/// Which colour a stub is drawn in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum StubColour {
+    /// The style's `stub` colour.
+    Style,
+    /// The colour of the wire it stands for: the model's wire between its
+    /// port and the box it names (the board's stubs name the hidden box).
+    Wire,
+}
+
 /// When the Delete and Backspace keys reach the canvas.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum KeyFocus {
-    /// Only while the pointer is over it (the Node View).
+    /// Only while the pointer is over it.
     Hovered,
     /// While the pointer is over it or it has keyboard focus (the
     /// Schematic, which takes focus when clicked).
     HoveredOrFocused,
+    /// While the pointer is over it, or it has keyboard focus (from Tab)
+    /// and the pointer is over no floating window or menu (the Node View
+    /// board, MN-08.2). Clicking doesn't take focus.
+    HoveredOrFocusedOffAreas,
 }
 
 impl KeyFocus {
     /// Whether keys reach the canvas this frame.
-    pub(crate) fn applies(self, hovered: bool, focused: bool) -> bool {
+    pub(crate) fn applies(self, hovered: bool, focused: bool, over_area: bool) -> bool {
         match self {
             Self::Hovered => hovered,
             Self::HoveredOrFocused => hovered || focused,
+            Self::HoveredOrFocusedOffAreas => hovered || (focused && !over_area),
         }
     }
+}
+
+/// Which port a point hits when several are near it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PortPick {
+    /// The nearest, of either side.
+    Nearest,
+    /// The first output within its radius, in box and port order; else
+    /// the first input (the Node View board, D7).
+    OutputsFirst,
+    /// The last port within its radius, in box and port order, whatever
+    /// its distance (the rig Schematic; step 4, G7).
+    LastInReach,
+}
+
+/// How far a point is from a wire, for picking it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum WirePick {
+    /// To the nearest of the straight pieces along its curve.
+    Segments,
+    /// To the nearest of the sample points along its curve (the rig
+    /// Schematic; step 4, G8).
+    Samples,
+}
+
+/// Where a box's title sits.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum TitleAt {
+    /// Left, centred on the header band, the canvas's text pad in.
+    HeaderCentre,
+    /// Its top-left at the box's corner plus `inset` page units (the rig
+    /// Schematic; step 4, G5).
+    TopLeft { inset: [f32; 2] },
+}
+
+/// Where a drag is hit-tested, and where a moved box is grabbed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum DragHit {
+    /// Where the button went down.
+    Press,
+    /// Where the pointer is when the drag starts, past egui's click
+    /// distance (the Node View board, D8).
+    Started,
 }
 
 /// How wide a wire is drawn, in points.
@@ -108,6 +180,13 @@ pub(crate) enum WireWidth {
         base: f32,
         min: f32,
     },
+    /// `base * zoom`, kept between `min` and `max` (the rig Schematic;
+    /// step 4, G3).
+    Clamped {
+        base: f32,
+        min: f32,
+        max: f32,
+    },
 }
 
 impl WireWidth {
@@ -115,8 +194,52 @@ impl WireWidth {
         match self {
             Self::Fixed(w) => w,
             Self::Scaled { base, min } => (base * zoom).max(min),
+            Self::Clamped { base, min, max } => (base * zoom).clamp(min, max),
         }
     }
+}
+
+/// What text does when the zoom makes it smaller than `min` points.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SmallText {
+    /// Leave it out.
+    Hide,
+    /// Draw it at `min`.
+    Clamp,
+}
+
+/// A text size: `size` page units, so `size * zoom` points, kept at most
+/// `max` points; below `min` points it is hidden or held at `min`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct TextSize {
+    pub size: f32,
+    pub min: f32,
+    pub max: f32,
+    pub small: SmallText,
+}
+
+impl TextSize {
+    /// The size in points at `zoom`, or `None` when it isn't drawn.
+    pub(crate) fn at(self, zoom: f32) -> Option<f32> {
+        let points = self.size * zoom;
+        if points >= self.min {
+            Some(points.min(self.max))
+        } else {
+            match self.small {
+                SmallText::Hide => None,
+                SmallText::Clamp => Some(self.min),
+            }
+        }
+    }
+}
+
+/// Which corners of a box's header band are rounded.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum HeaderCorners {
+    /// The top two, so the band meets the body square.
+    Top,
+    /// All four (the Node Material graph's look).
+    All,
 }
 
 /// Colours and sizes the canvas draws with. Boxes, ports and wires bring
@@ -130,37 +253,63 @@ pub(crate) struct PaintStyle {
     pub accent: Color32,
     /// The wire being drawn while it is over a port that refuses it.
     pub refused: Color32,
-    /// Stub rings and tails.
+    /// Stub rings and tails (with `StubColour::Style`).
     pub stub: Color32,
+    pub stub_ring: StubRing,
+    pub stub_colour: StubColour,
     /// Port dots: `port_radius * zoom` points, at least `port_min`.
     pub port_radius: f32,
+    /// Output dots' `port_radius`, when it differs from the inputs'.
+    pub output_radius: Option<f32>,
     pub port_min: f32,
+    /// Space between a port and its label, in page units.
+    pub label_pad: f32,
     /// Port labels are left out below this zoom.
     pub label_min_zoom: f32,
-    /// Title and label text size in page units, and the smallest size in
-    /// points drawn at all.
-    pub text_size: f32,
-    pub text_min: f32,
+    /// Box titles' text size.
+    pub title: TextSize,
+    pub title_at: TitleAt,
+    /// Port labels' text size.
+    pub label: TextSize,
+    /// Port labels' colour; `None` uses the box's text colour.
+    pub label_colour: Option<Color32>,
     /// Box corner rounding in page units.
     pub corner: f32,
+    /// Which corners of a box's header band are rounded.
+    pub header_corners: HeaderCorners,
     /// The wire being drawn is a curve like a finished wire (true) or a
     /// straight line (false).
     pub drag_curve: bool,
+    /// The wire being drawn's width, when it differs from `wire_width`.
+    pub drag_width: Option<WireWidth>,
+    /// The wire being drawn goes under the wires and boxes instead of on
+    /// top (the board).
+    pub drag_under: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct CanvasStyle {
     /// Wheel, pinch and drag zoom stay inside these.
     pub zoom: ZoomLimits,
+    /// Apply wheel and pinch after the drag update so a simultaneous pan
+    /// keeps the grabbed page point under the cursor.
+    pub wheel_zoom_after_drag: bool,
     pub fit: FitStyle,
     pub anchor: PanAnchor,
     pub input_hit: HitRadius,
     pub output_hit: HitRadius,
+    pub port_pick: PortPick,
+    pub drag_hit: DragHit,
+    /// Drags with the middle and secondary buttons move boxes and draw
+    /// wires as the primary does, instead of always panning (the board,
+    /// D1).
+    pub edit_any_button: bool,
     /// A wire's curve leaves its port horizontally by half the distance
     /// between its ends, but at least this many page units.
     pub wire_spread: f32,
     /// Screen points from a wire's curve that still hit it.
     pub wire_hit: f32,
+    pub wire_pick: WirePick,
     pub stub: StubStyle,
     pub stub_hit: HitRadius,
     pub keys: KeyFocus,
@@ -189,6 +338,19 @@ const WIRE_SPREAD: f32 = 30.;
 const WIRE_HIT: f32 = 6.;
 /// The Node View's stub hover radius, in points.
 const STUB_HIT: f32 = 8.;
+/// Stub ring radius for tests and new canvases, in points.
+const STUB_RING: f32 = 5.;
+/// Space between a port and its label for tests and new canvases, in
+/// page units.
+const TEXT_PAD: f32 = 6.;
+/// Title and label text for tests and new canvases: 12 page units,
+/// left out below 6 points.
+const TEXT: TextSize = TextSize {
+    size: 12.,
+    min: 6.,
+    max: f32::INFINITY,
+    small: SmallText::Hide,
+};
 /// A neutral dark look for tests and new canvases.
 const PAINT: PaintStyle = PaintStyle {
     background: Some(Color32::from_gray(32)),
@@ -196,25 +358,39 @@ const PAINT: PaintStyle = PaintStyle {
     accent: Color32::from_rgb(240, 170, 40),
     refused: Color32::from_rgb(220, 70, 60),
     stub: Color32::from_gray(160),
+    stub_ring: StubRing::Fixed(STUB_RING),
+    stub_colour: StubColour::Style,
     port_radius: 4.,
+    output_radius: None,
     port_min: 2.,
+    label_pad: TEXT_PAD,
     label_min_zoom: 0.5,
-    text_size: 12.,
-    text_min: 6.,
+    title: TEXT,
+    title_at: TitleAt::HeaderCentre,
+    label: TEXT,
+    label_colour: None,
     corner: 4.,
+    header_corners: HeaderCorners::Top,
     drag_curve: true,
+    drag_width: None,
+    drag_under: false,
 };
 
 impl Default for CanvasStyle {
     fn default() -> Self {
         Self {
             zoom: ZOOM_LIMITS,
+            wheel_zoom_after_drag: false,
             fit: FIT,
             anchor: PanAnchor::Panel { inset: [0., 0.] },
             input_hit: HitRadius::Screen(PORT_HIT),
             output_hit: HitRadius::Screen(PORT_HIT),
+            port_pick: PortPick::Nearest,
+            drag_hit: DragHit::Press,
+            edit_any_button: false,
             wire_spread: WIRE_SPREAD,
             wire_hit: WIRE_HIT,
+            wire_pick: WirePick::Segments,
             stub: StubStyle::Ring,
             stub_hit: HitRadius::Screen(STUB_HIT),
             keys: KeyFocus::Hovered,

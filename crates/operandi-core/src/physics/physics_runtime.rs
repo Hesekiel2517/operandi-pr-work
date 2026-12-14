@@ -150,6 +150,25 @@ impl PhysicsRuntime {
     pub fn revision(&self) -> u64 {
         self.revision.load(Ordering::Relaxed)
     }
+    /// The simulated particles of `frame` from the caches, as
+    /// `Editor::physics_show_current` would show them (each with its
+    /// item's world matrix in `scene`); `None` while a worker holds the
+    /// solvers or nothing is simulated. Particle Surface workers build
+    /// frames ahead with it.
+    pub fn points_at_frame(&self, scene: &Scene, frame: i64) -> Option<ParticlePoints> {
+        let state = self.try_lock()?;
+        if state.runs.is_empty() {
+            return None;
+        }
+        let mut points = points_at(&state, frame);
+        continua_at(&state, frame, &mut points);
+        drop(state);
+        let points = points
+            .into_iter()
+            .filter_map(|(id, data)| Some((id, (data, scene.world_matrix(id).ok()?))))
+            .collect();
+        Some(ParticlePoints::new(points))
+    }
     /// Forgets every simulation (a new or opened scene).
     pub fn reset(&self) {
         *self.lock() = State::default();
@@ -402,10 +421,35 @@ fn continua_at(state: &State, frame: i64, out: &mut BTreeMap<u64, Arc<PointData>
             out.insert(m.mpm.0, Arc::new(data(ids, &m.positions, &m.velocities)));
         }
         for f in &view.state.flips {
-            let d = data(f.ids.clone(), &f.positions, &f.velocities);
-            out.insert(f.flip.0, Arc::new(d));
+            let (ids, positions, velocities) = with_interior(f);
+            out.insert(f.flip.0, Arc::new(data(ids, &positions, &velocities)));
         }
     }
+}
+
+/// Marks the stand-in points of a narrow band's deep liquid, whose ids
+/// can't meet a particle's (those count up from 0).
+const INTERIOR_ID: u64 = 1 << 63;
+
+/// A liquid's particles and, under a narrow band, eight points in each deep
+/// voxel (at the centres of its eighths, as a full voxel's particles sit
+/// on average), so the display and the meshers see the liquid whole and
+/// not hollow under the band. A deep voxel's points take the velocity
+/// stored on its lower faces.
+fn with_interior(f: &op::FlipFrame) -> (Vec<u64>, Vec<op::Vec3>, Vec<op::Vec3>) {
+    let (mut ids, mut positions, mut velocities) =
+        (f.ids.clone(), f.positions.clone(), f.velocities.clone());
+    let quarter = 0.25 * f.voxel_size;
+    for cell in &f.interior {
+        let c = f.interior_centre(cell);
+        for k in 0..8u64 {
+            let side = |a: u64| if k >> a & 1 == 1 { quarter } else { -quarter };
+            ids.push(INTERIOR_ID | u64::from(cell.cell) << 3 | k);
+            positions.push([c[0] + side(0), c[1] + side(1), c[2] + side(2)]);
+            velocities.push(cell.velocity);
+        }
+    }
+    (ids, positions, velocities)
 }
 
 /// Every simulated Smoke Domain's file at `frame`, by domain item: the
@@ -536,6 +580,13 @@ impl Editor {
         self.scene.cloth_points = crate::physics_cloth::ClothPoints::new(cloth);
         self.scene.smoke_files = crate::physics_smoke::SmokeFiles::new(smoke);
         self.revision = self.revision.wrapping_add(1);
+    }
+
+    /// The simulated particles of `frame` from the caches, as
+    /// `physics_show_current` would show them; see
+    /// [`PhysicsRuntime::points_at_frame`].
+    pub fn physics_points_at(&self, frame: i64) -> Option<ParticlePoints> {
+        self.physics.points_at_frame(&self.scene, frame)
     }
 
     /// The constraint items broken by the current frame, from the caches

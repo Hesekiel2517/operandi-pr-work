@@ -35,6 +35,7 @@ pub(crate) mod gpu_arena;
 pub(crate) mod gpu_backend;
 pub(crate) mod gpu_chunks;
 pub(crate) mod gpu_memory;
+pub(crate) mod gpu_requirements;
 pub(crate) mod gpu_scene;
 pub(crate) mod grid;
 #[cfg(test)]
@@ -78,6 +79,8 @@ pub(crate) mod storm_gpu;
 pub(crate) mod subd_gpu;
 #[cfg(test)]
 pub(crate) mod subd_gpu_tests;
+pub(crate) mod viewport_lighting;
+pub(crate) mod viewport_shadows;
 pub(crate) mod volume_cache;
 pub(crate) mod volume_deform_cache;
 #[cfg(test)]

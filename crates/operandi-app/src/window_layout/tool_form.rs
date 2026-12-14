@@ -38,6 +38,11 @@ pub(crate) type Put<P, T> = Rc<dyn Fn(&mut P, T)>;
 pub(crate) type Act = Rc<dyn Fn(&mut Operandi)>;
 /// A shared component's own drawing (`Item::Custom`).
 pub(crate) type DrawOwn = Rc<dyn Fn(&mut Operandi, &mut Ui)>;
+/// A small picture of one dropdown entry, painted into the given tile in
+/// the given colour (profile curves: `profile_browser::draw_profile`).
+pub(crate) type Thumb = Rc<dyn Fn(&Ui, Rect, Color32)>;
+/// A choice field's entry pictures, by entry index.
+pub(crate) type OptionThumbs = Rc<dyn Fn(&Ui, usize, Rect, Color32)>;
 /// An option's own command, given the parameters with the change made.
 pub(crate) type OwnCommand<P> = Rc<dyn Fn(&mut Operandi, &P)>;
 
@@ -88,6 +93,8 @@ pub(crate) struct Field<P> {
     pub(crate) popup_note: Option<String>,
     /// A choice's closed text when the value is none of its entries.
     pub(crate) otherwise: Option<String>,
+    /// Pictures beside a choice's dropdown entries (profile pickers).
+    pub(crate) option_thumbs: Option<OptionThumbs>,
     /// Runs this instead of publishing the parameters (an option with its
     /// own command). It gets the parameters with the change made.
     pub(crate) command: Option<OwnCommand<P>>,
@@ -118,6 +125,7 @@ impl<P> Field<P> {
             unbuilt_options: Vec::new(),
             popup_note: None,
             otherwise: None,
+            option_thumbs: None,
             command: None,
             mini: false,
             script_degrees: false,
@@ -347,6 +355,8 @@ pub(crate) struct MenuEntry {
     pub(crate) name: String,
     pub(crate) selected: bool,
     pub(crate) run: Act,
+    /// A picture beside the name (profile pickers).
+    pub(crate) thumb: Option<Thumb>,
 }
 
 impl MenuEntry {
@@ -359,7 +369,13 @@ impl MenuEntry {
             name: name.into(),
             selected,
             run: Rc::new(run),
+            thumb: None,
         }
+    }
+    /// Draws `thumb` beside the entry's name.
+    pub(crate) fn thumb(mut self, thumb: Thumb) -> Self {
+        self.thumb = Some(thumb);
+        self
     }
 }
 
@@ -377,6 +393,17 @@ impl<P> Default for ToolForm<P> {
 impl<P> ToolForm<P> {
     pub(crate) fn new() -> Self {
         Self::default()
+    }
+    /// The field keyed `key`, looking inside sections too.
+    pub(crate) fn field_mut(&mut self, key: &str) -> Option<&mut Field<P>> {
+        fn find<'a, P>(items: &'a mut [Item<P>], key: &str) -> Option<&'a mut Field<P>> {
+            items.iter_mut().find_map(|item| match item {
+                Item::Field(field) if field.row.key == key => Some(&mut **field),
+                Item::Section { items, .. } => find(items, key),
+                _ => None,
+            })
+        }
+        find(&mut self.items, key)
     }
     pub(crate) fn push(&mut self, item: Item<P>) -> &mut Self {
         self.items.push(item);
@@ -589,12 +616,31 @@ fn lift_field<P: 'static, Q: 'static>(f: Field<P>, (get, get_mut): Lens<Q, P>) -
         unbuilt_options: f.unbuilt_options,
         popup_note: f.popup_note,
         otherwise: f.otherwise,
+        option_thumbs: f.option_thumbs,
         mini: f.mini,
         script_degrees: f.script_degrees,
         link_axis: f.link_axis,
         command: f
             .command
             .map(|c| -> OwnCommand<Q> { Rc::new(move |app, q| c(app, get(q))) }),
+    }
+}
+
+/// One entry of a choice dropdown: a plain selectable name, or with its
+/// picture when the field has `option_thumbs`.
+fn choice_entry(
+    ui: &mut Ui,
+    thumbs: Option<&OptionThumbs>,
+    index: usize,
+    selected: bool,
+    name: &str,
+) -> Response {
+    match thumbs {
+        Some(thumbs) => {
+            let draw = |ui: &Ui, tile: Rect, colour: Color32| thumbs(ui, index, tile, colour);
+            option_row::thumb_entry(ui, selected, name, Some(&draw))
+        }
+        None => ui.selectable_label(selected, name),
     }
 }
 
@@ -855,6 +901,9 @@ pub(crate) trait ToolFields {
     fn form(app: &Operandi, p: &Self::P) -> ToolForm<Self::P>;
     /// Hands a candidate to the editor: Ok when it took it.
     fn publish(app: &mut Operandi, p: Self::P) -> std::result::Result<(), String>;
+    /// The panel the drag layer writes this tool's values through, so its
+    /// number fields carry haul icons (UIC-326); `None`: no icons.
+    const HAUL_PANEL: Option<crate::haul_view::Panel> = None;
     /// After a publish was accepted (status text and the like).
     fn published(_app: &mut Operandi) {}
     /// Nothing pending: may the tool be dropped or applied?
@@ -1238,10 +1287,12 @@ impl Operandi {
         let Some(p) = T::params(self) else {
             return;
         };
+        let form = T::form(self, &p);
+        let haul = self.haul_cell_owner::<T>(&form);
         let mut items = Vec::new();
-        keep(T::form(self, &p).items, &mut items);
+        keep(form.items, &mut items);
         let mut out = Outcome::default();
-        self.draw_items(ui, &items, &p, &mut out);
+        self.draw_with_haul_cells(ui, haul, &items, &p, &mut out);
         self.apply_form_outcome::<T>(ui.ctx(), out);
     }
 
@@ -1255,9 +1306,27 @@ impl Operandi {
             return;
         };
         let form = T::form(self, &p);
+        let haul = self.haul_cell_owner::<T>(&form);
         let mut out = Outcome::default();
-        self.draw_items(ui, &form.items, &p, &mut out);
+        self.draw_with_haul_cells(ui, haul, &form.items, &p, &mut out);
         self.apply_form_outcome::<T>(ui.ctx(), out);
+    }
+
+    /// `draw_items`, with the haul icons' column at the left when the
+    /// panel belongs to a haul owner (UIC-326).
+    fn draw_with_haul_cells<P: 'static>(
+        &mut self,
+        ui: &mut Ui,
+        haul: Option<crate::haul_view::Owner>,
+        items: &[Item<P>],
+        p: &P,
+        out: &mut Outcome<P>,
+    ) {
+        let before = std::mem::replace(&mut self.drawing_haul, haul);
+        crate::window_layout::tool_form_haul::with_gutter(ui, haul.is_some(), |ui| {
+            self.draw_items(ui, items, p, out)
+        });
+        self.drawing_haul = before;
     }
 
     fn apply_form_outcome<T: ToolFields>(&mut self, ctx: &Context, out: Outcome<T::P>) {
@@ -1360,7 +1429,17 @@ impl Operandi {
                         option_row::dropdown(ui, key, label, shown, |ui| {
                             let mut pick = None;
                             for e in entries {
-                                if ui.selectable_label(e.selected, &e.name).clicked() {
+                                let clicked = match &e.thumb {
+                                    Some(thumb) => option_row::thumb_entry(
+                                        ui,
+                                        e.selected,
+                                        &e.name,
+                                        Some(&**thumb),
+                                    ),
+                                    None => ui.selectable_label(e.selected, &e.name),
+                                }
+                                .clicked();
+                                if clicked {
                                     pick = Some(e.run.clone());
                                 }
                             }
@@ -1451,7 +1530,10 @@ impl Operandi {
                         }
                         if let Some((_, why)) = f.greyed_options.iter().find(|(g, _)| *g == i) {
                             ui.gated(Some(why), egui::Button::new(name));
-                        } else if ui.selectable_label(i == index, name).clicked() && i != index {
+                        } else if choice_entry(ui, f.option_thumbs.as_ref(), i, i == index, name)
+                            .clicked()
+                            && i != index
+                        {
                             pick = Some(i);
                         }
                     }
@@ -1483,6 +1565,12 @@ impl Operandi {
         // (LAY-82); the row lights green under the pointer.
         if self.workbench_pick_property(ui, key, label, drawn.response.rect) {
             return;
+        }
+        // UIC-326: the haul icon left of a haulable number field.
+        if let Some(owner) = self.drawing_haul
+            && crate::window_layout::tool_form_haul::haulable(f)
+        {
+            self.field_haul_cell(ui, owner, key, label, drawn.response.rect);
         }
         if let Some(change) = picked {
             out.options.push((change, f.command.clone()));

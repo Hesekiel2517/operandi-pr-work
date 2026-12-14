@@ -21,7 +21,7 @@
 //! (volumes, splats), whose data is their renderers' own.
 use crate::backdrop_gpu;
 use crate::environment_gpu::SkyDraw;
-use crate::gpu::{KeyLight, Look, Vertex, WorldDraw};
+use crate::gpu::{Look, Vertex, WorldDraw};
 use crate::gpu_scene::{EdgeVertex, ItemGeometry, WorldVertex};
 use crate::grid::PlaneGrid;
 use operandi_core::fxhash::FxHasher;
@@ -239,15 +239,18 @@ impl Key {
     fn world(&mut self, world: &WorldDraw) -> Option<()> {
         let WorldDraw {
             camera,
+            progressive,
+            raster_samples,
             looks,
             items,
             overlay,
+            polygon_hover,
             overlay_look,
             dots,
             replica_boxes,
             instances,
             seams,
-            key_light,
+            lights,
             shadows,
             display_override,
             xray_items,
@@ -267,6 +270,16 @@ impl Key {
             return None;
         }
         self.floats(camera);
+        self.flag(progressive.is_some());
+        if let Some(sampling) = progressive {
+            self.count(sampling.frames as usize);
+            self.flag(sampling.subpixel);
+            self.flag(sampling.aperture.is_some());
+            if let Some(aperture) = sampling.aperture {
+                self.floats(&aperture.key());
+            }
+        }
+        self.word(u64::from(raster_samples.unwrap_or_default()));
         for look in looks {
             let _: &Look = look;
             self.shown(look);
@@ -282,6 +295,10 @@ impl Key {
             self.matrix(matrix);
         }
         self.overlay(overlay);
+        self.flag(polygon_hover.is_some());
+        if let Some(face) = polygon_hover {
+            self.shown(face);
+        }
         self.0.write_u32(*overlay_look as u32);
         self.count(dots.len());
         for (id, generation, _dots, matrix, first_selected) in dots {
@@ -306,15 +323,11 @@ impl Key {
             self.word(*generation);
             self.matrix(matrix);
         }
-        match key_light {
-            KeyLight::None => self.word(2),
-            KeyLight::Toward(direction) => {
-                self.flag(false);
-                self.floats(direction);
-            }
-            KeyLight::At(position) => {
-                self.flag(true);
-                self.floats(position);
+        self.count(lights.len());
+        for light in lights {
+            self.flag(light.casts);
+            for row in light.rows {
+                self.floats(&row);
             }
         }
         self.flag(*shadows);
@@ -352,6 +365,8 @@ mod tests {
     fn world() -> WorldDraw {
         let look = Look::of(crate::view_display::Group::default());
         WorldDraw {
+            progressive: None,
+            raster_samples: None,
             camera: [0.5; 24],
             looks: [look, look],
             items: vec![(
@@ -364,11 +379,12 @@ mod tests {
             )],
             overlay: ItemGeometry::default(),
             overlay_look: crate::gpu::LookGroup::Active,
+            polygon_hover: None,
             dots: Vec::new(),
             replica_boxes: Vec::new(),
             instances: Vec::new(),
             seams: Vec::new(),
-            key_light: KeyLight::default(),
+            lights: Vec::new(),
             shadows: false,
             display_override: crate::view::advanced_view::DisplayOverride::None,
             xray_items: Vec::new(),
@@ -452,7 +468,14 @@ mod tests {
                 always: false,
             });
         });
-        changed("the light", &|w| w.key_light = KeyLight::At([1., 2., 3.]));
+        changed("the light", &|w| {
+            w.lights = crate::graphics::viewport_lighting::lights(
+                &operandi_core::Scene::default(),
+                None,
+                false,
+                glam::Vec3::Y,
+            )
+        });
         changed("shadows", &|w| w.shadows = true);
         changed("the selected item", &|w| {
             w.whole_selected.insert(7);

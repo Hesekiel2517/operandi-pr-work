@@ -437,7 +437,6 @@ impl Scene {
         item.transform.translation = position;
         if let Some(v) = item.volume.as_deref_mut() {
             v.bounds = Some([lo, hi]);
-            // Fire reads best with the flame channel as its heat.
             v.emission = 1.0;
         }
         item.common.physics = Some(Box::new(PhysicsData::SmokeDomain(domain)));
@@ -508,6 +507,11 @@ pub fn with_smoke(scene: &Scene) -> Option<Scene> {
         if let Some(v) = item.volume.as_deref_mut() {
             v.file = file.to_string_lossy().into_owned();
             v.sequence = false;
+            // Warm smoke also has temperature. Only burning fuel emits
+            // by default, unless the artist picks a different grid.
+            if v.temperature_grid.is_empty() {
+                v.temperature_grid = "flame".into();
+            }
             v.center = false;
             v.unit_scale = 1.0;
             v.axis_order = crate::volume::AxisOrder::Xyz;

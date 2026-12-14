@@ -500,7 +500,6 @@ impl crate::Operandi {
     /// Painting builds: whether element highlighting is hidden now (the
     /// rule is [`brush_hides_selection`]). The wire and the brush ring
     /// always draw.
-    #[cfg(feature = "painting")]
     pub(crate) fn brush_hides_selection(&self) -> bool {
         brush_hides_selection(BrushInUse {
             paint_tool: self.painting.brush.tool.is_some(),
@@ -508,20 +507,13 @@ impl crate::Operandi {
             other_task: self.editor.session.has_active_task(),
         })
     }
-    #[cfg(not(feature = "painting"))]
-    pub(crate) fn brush_hides_selection(&self) -> bool {
-        false
-    }
-    /// Painting builds: Texture Locators don't draw while a paint tool or
+    /// Texture Locators don't draw while a paint tool or
     /// sculpt brush is the tool in use, unless Show Texture Locators while
     /// Painting is on.
     pub(crate) fn brush_hides_locators(&self) -> bool {
-        #[cfg(feature = "painting")]
-        return (self.painting.brush.tool.is_some() || self.sculpt.brush.is_some())
+        (self.painting.brush.tool.is_some() || self.sculpt.brush.is_some())
             && !self.editor.session.has_active_task()
-            && !self.painting.prefs.show_locators;
-        #[cfg(not(feature = "painting"))]
-        false
+            && !self.painting.prefs.show_locators
     }
     /// What the pointer at `p` pre-highlights, if anything.
     #[cfg(test)]
@@ -550,7 +542,6 @@ impl crate::Operandi {
 }
 
 /// The brush tools on now, for [`brush_hides_selection`].
-#[cfg_attr(not(feature = "painting"), allow(dead_code))]
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct BrushInUse {
     /// A paint tool (Paintbrush, Airbrush, …) is on.
@@ -569,7 +560,6 @@ pub(crate) struct BrushInUse {
 /// (Jason, 2026-11-23); the pre-highlight stays off for it either way
 /// (`rollovers_on`). Any other tool running brings the highlight back.
 /// Display only: the selection itself never changes (UIC-243).
-#[cfg_attr(not(feature = "painting"), allow(dead_code))]
 pub(crate) fn brush_hides_selection(brush: BrushInUse) -> bool {
     brush.paint_tool && !brush.limited_by_selection && !brush.other_task
 }

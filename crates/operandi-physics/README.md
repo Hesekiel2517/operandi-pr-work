@@ -59,39 +59,71 @@ shape and kind enums are `#[non_exhaustive]`), and as new chunk kinds in
 left unset doesn't change `setup_hash()`.
 
 Stage 9, smoke and fire (`src/smoke_world.rs`, `smoke_advect.rs`,
-`smoke_pressure.rs`): a MAC grid stepped after the cloth, after Stam 1999
-and Fedkiw, Stam and Jensen 2001. MacCormack advection (Selle et al.
-2008, clamped), buoyancy, vorticity confinement, the setup's forces on
-each voxel's air, voxels inside bodies solid with the body's velocity,
-and a pressure projection by conjugate gradients with an MIC(0)
-preconditioner. One thread, fixed order: reruns and resumes are bit for
-bit the same. The `.opsim` file keeps the frames' voxels in a `SMOK`
-chunk; the dense state is appended to each solver checkpoint.
-Not there yet: a sparse or adaptive grid, the graphics card, multigrid,
-upres or turbulence detail, smoke pushing bodies or particles, a moving
-domain, and writing VDB (core's job).
+`smoke_pressure.rs`, `smoke_multigrid.rs`, `smoke_window.rs`): a MAC grid
+stepped after the cloth, after Stam 1999 and Fedkiw, Stam and Jensen
+2001. MacCormack advection (Selle et al. 2008, clamped), buoyancy,
+vorticity confinement, the setup's forces on each voxel's air, voxels
+inside bodies solid with the body's velocity, and a pressure projection
+by conjugate gradients preconditioned with a multigrid V-cycle (McAdams,
+Sifakis and Teran 2010; aggregation coarsening, red-black Gauss-Seidel,
+f32). With `SmokeDesc::advection` set to `Reflection`, a step is
+advection-reflection (Zehnder, Narain and Thomaszewski 2018): half a step
+of advection and forces, a projection, the velocity reflected about the
+projected one, the other half and a second projection. It costs a second
+pressure solve and keeps far more of the swirl (a closed-box swirl keeps
+0.99 of its energy over a second, against 0.85). Each step works only in a box around the busy voxels and the
+sources that are on, grown by a margin (`smoke_window.rs`); outside it the
+air is still and empty, and the box's inner walls are open. Only the box
+is stored, so memory too follows the plume (`OPSMOKE2` checkpoints). Advection,
+forces and the pressure solve run on every core in fixed blocks, so
+reruns, resumes and thread counts give the same bits. The `.opsim` file
+keeps the frames' voxels in a `SMOK` chunk; the dense state is appended
+to each solver checkpoint.
+Per frame on `smoke_tests::smoke_big_domain_probe` (a small fire in a
+2 × 3 × 2 m domain, 48 frames, 4-core cloud machine): 32 voxels a metre
+(393k voxels) 2.0 s before 2026-12-09, now 0.34 s. On
+`smoke_speed_probe` (smoke filling a 1 m box, 64³) 1.6 s, now 0.67 s.
+With the `gpu` feature and Compute = GPU, advection (`smoke_gpu.rs`) and
+the multigrid-preconditioned pressure solve (`smoke_gpu_pressure.rs`) run
+on the graphics card in f32; sources, burning, forces and the boundary
+setup stay on the CPU, and the fields go up and down each step.
+Not there yet: tiles only where smoke is inside the box (OpenVDB-style
+sparse grids), keeping the fields on the card between steps, upres or turbulence detail, smoke
+pushing bodies or particles, a moving domain, and writing VDB (core's
+job).
 
-Stage 10, FLIP liquid (`src/flip_world.rs`, `flip_grid.rs`,
-`flip_seed.rs`): incompressible liquid on particles and the smoke's MAC
-grid, stepped after the smoke, after Zhu and Bridson 2005 and Bridson's
-"Fluid Simulation for Computer Graphics". Per step: emit, mark voxels
-inside bodies solid (with their velocity), particles to grid (trilinear
-on the faces), liquid voxels are those holding a particle, gravity and
-the setup's forces, the smoke's MIC(0) pressure solve over the liquid
-voxels only with zero pressure in the air (the free surface), velocity
-extended into the air layer by layer, grid to particles (FLIP change
-blended with PIC), midpoint (RK2) advection, particles pushed out of
-bodies (no-slip optional), held by closed walls and dropped at open
-ones. Seeding and emitting hash the seed with where they are, so nothing
-random is carried. The `.opsim` file keeps every frame's particles in a
-`FLIP` chunk. Per frame on the dam-break probe (single run on a busy
+Stage 10 uses a MAC grid for incompressible liquid (`src/flip_world.rs`,
+`flip_grid.rs`, `flip_seed.rs`, `flip_apic.rs`). The solver transfers
+particle velocity to the grid, applies gravity and other forces, and
+projects the velocity to preserve volume. The projection uses a ghost-fluid
+free surface, cut-cell wall fractions and volume correction
+(`flip_pressure.rs`, `flip_level.rs`). The resulting grid velocity advances
+the particles. Optional surface tension, reseeding and thin-sheet support
+shape the free surface. A narrow band can store only the surface particles
+and carry the deeper liquid on the grid. The `.opsim` file keeps the particle
+state in the `FLIP` chunk, with deep cells added in format 4.
+Per frame on the dam-break probe (single run on a busy
 machine, `flip_tests::flip_speed_probe`): 24 voxels a metre (2.6k
 particles) 3-6 ms, 48 (21k) about 65 ms, 96 (166k) about 1.4 s.
-Not there yet: surfacing (a mesh or SDF from the particles; core's job
-or a later stage), ghost-fluid free surface and fractional (cut-cell)
-solid boundaries, density correction or reseeding, spray, foam and
-bubbles, viscosity, surface tension, liquid pushing bodies (two-way),
-a narrow band or sparse grid, the graphics card, and multigrid.
+`FlipDesc::transfer` picks how velocity moves between particles and grid:
+FLIP (the default, blended by `flip_ratio`) or APIC (`flip_apic.rs`, after
+Jiang et al. 2015), where each particle also carries its velocity's
+gradient. APIC keeps turning and shearing motion without FLIP's noise or
+PIC's damping (a spinning ball keeps about as much spin as 95% FLIP, PIC
+loses nearly all of it). The gradients ride in `FlipFrame::affine`, so a
+resume stays exact; `.opsim` writes them in format 2 of the `FLIP` chunk
+and still reads format 1.
+`FlipDesc::rest` gives each particle rest layers for textures that stay
+on the liquid (`rest.rs`, after Neyret 2003): each layer keeps a rest
+position and how much the liquid around the particle has been distorted
+since (strain rate times time). A layer that reaches `max_distortion` is
+anchored again where the particle is; the layers start spread over that
+limit, so a shader can blend them with `rest_weight` and never shows a
+layer jumping. Moving and turning are not distortion. They ride in
+`FlipFrame::rest` and `rest_distortion` (format 3 of the `FLIP` chunk).
+Operandi core can mesh the liquid points as a Particle Surface. The liquid
+solver still lacks spray, foam, bubbles, viscosity, two-way body coupling,
+sparse grids, graphics-card stepping and multigrid.
 
 ## Calls
 
@@ -175,7 +207,9 @@ Stage 8: material bodies are MLS-MPM with APIC transfers (Hu et al.
 2016's Drucker-Prager, soil the same with a cohesion, liquids weakly
 compressible with a viscosity. Bodies push the material, not the other
 way yet. A cached frame holds every point's whole state, in the `MPMS`
-chunk of `.opsim`. Per-frame cost (release, 3,456 points in 5 cm cells,
+chunk of `.opsim`. `MpmDesc::rest` gives every point rest layers for
+textures, as for FLIP (`rest.rs`), driven by the points' own velocity
+gradient (format 2 of the chunk; format 1 still reads). Per-frame cost (release, 3,456 points in 5 cm cells,
 on a busy machine): sand 80-140 ms, snow 130-190 ms (packed snow hardens,
 so it takes more substeps), liquid 11-13 ms: `cargo test --release -p
 operandi-physics mpm_speed_probe -- --ignored --nocapture`.

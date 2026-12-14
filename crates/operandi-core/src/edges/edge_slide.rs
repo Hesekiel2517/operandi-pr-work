@@ -21,9 +21,10 @@ use crate::{Mesh, Result};
 use glam::{DVec2, DVec3};
 use std::collections::{BTreeMap, BTreeSet};
 
-/// Most Duplicate rows one slide may add (keeps a typo from making
-/// millions of polygons).
-pub const MAX_SEGMENTS: u32 = 256;
+/// Largest Segments value a field accepts. The memory guard is
+/// [`edge_slide_extra`]'s size check (new polygons against the mesh size
+/// limit), so this only stops values that cannot be a count.
+pub const MAX_SEGMENTS: u32 = 1_000_000;
 
 /// Slide options added by the tool audit (defaults match the reference's
 /// recorded defaults, ES-D-01).
@@ -240,6 +241,11 @@ pub fn edge_slide_extra(
     let selected: BTreeSet<(u32, u32)> = edges.iter().map(|&(a, b)| edge_key(a, b)).collect();
     if selected.is_empty() {
         return Err("Select edges to Slide".into());
+    }
+    // Duplicate rows add about `segments` polygons per selected edge.
+    let added = selected.len().saturating_mul(extras.segments as usize);
+    if added.saturating_add(mesh.faces.len()) > crate::MAX_MESH_ELEMENTS {
+        return Err("Segments would make the mesh too large".into());
     }
     let existing: BTreeSet<(u32, u32)> = mesh.edges().into_iter().collect();
     if !selected.is_subset(&existing) {

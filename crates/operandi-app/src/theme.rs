@@ -394,6 +394,8 @@ pub mod viewport {
     /// near-black, clearly darker than the grey grid (Operandi's value).
     pub const ZERO_AXES: Color32 = Color32::from_rgb(22, 22, 24);
     pub const WIREFRAME: Color32 = Color32::from_gray(0xB8);
+    /// Unselected vertex dots; starts equal to the wire so nothing changes.
+    pub const VERTEX: Color32 = WIREFRAME;
     /// The plain wire of inactive meshes (visible, not the selected item):
     /// pure black so the active mesh's wire stands out (Operandi's own
     /// value, Jason 2026-11-08).
@@ -576,6 +578,11 @@ pub mod viewport {
             ViewScheme::Orthographic => ColorId::OrthoWireframe,
             ViewScheme::Uv => ColorId::UvWireframe,
         })
+    }
+    /// Unselected vertex dots (their own colour, so they stay visible on a
+    /// grey model without recolouring the wire).
+    pub fn vertex() -> Color32 {
+        color(ColorId::Vertex)
     }
     pub fn uv_discontinuity() -> Color32 {
         color(ColorId::UvDiscontinuity)
@@ -962,6 +969,7 @@ colors! {
         Wireframe "viewport.wireframe" "Wireframe" = viewport::WIREFRAME;
         InactiveWireframe "viewport.inactive_wireframe" "Inactive Wireframe" = viewport::INACTIVE_WIREFRAME;
         ShadedWireframe "viewport.shaded_wireframe" "Shaded Wireframe" = viewport::SHADED_WIREFRAME;
+        Vertex "viewport.vertex" "Vertex" = viewport::VERTEX;
         Solid "viewport.solid" "Solid" = viewport::SOLID;
         EdgeBacking "viewport.edge_backing" "Edge Backing" = viewport::EDGE_BACKING;
         ColoredWire "viewport.colored_wire" "Dark Lines Overlay" = viewport::COLORED_WIRE;

@@ -1,0 +1,15 @@
+[kit]
+id = "loom_worker"
+name = "Loom Worker Sample"
+version = "0.1.0"
+licence = "GPL-3.0-or-later"
+api_version = 4
+required_capabilities = ["tool.input@1", "ui.widget@1", "scene.events@1", "scene.channels.edit@1"]
+
+[runtime]
+python = "entry.py"
+
+[interaction]
+tool = "Pick Mesh for Loom"
+widget = "Loom Height"
+events = true

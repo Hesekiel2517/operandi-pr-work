@@ -6,7 +6,7 @@
 //! starts at 90° so a new step shows its effect.
 use crate::mesh_stack_builtin::{choice, distance};
 use crate::meshop_deformer_common::{FOLDER, axis_of, deform, strength};
-use crate::meshop_types::{Field, FieldKind, OpContext, OpDef, SelElement, Typed, TypedOp};
+use crate::meshop_types::{Field, FieldKind, OpContext, OpDef, Typed, TypedOp};
 use crate::{Mesh, Result};
 use glam::{DQuat, DVec3};
 use serde::{Deserialize, Serialize};
@@ -52,8 +52,8 @@ impl TypedOp for RotateEffectorOp {
 }
 
 pub(crate) fn entries() -> Vec<Arc<dyn OpDef>> {
-    crate::meshop_types::with_element(
-        vec![Arc::new(Typed::<RotateEffectorOp>::new(
+    crate::meshops::meshop_deformer_influence::deformers(vec![Arc::new(
+        Typed::<RotateEffectorOp>::new(
             ROTATE_EFFECTOR_ID,
             "Rotate Effector",
             FOLDER,
@@ -66,7 +66,6 @@ pub(crate) fn entries() -> Vec<Arc<dyn OpDef>> {
                 choice("axis", "Axis", &["X", "Y", "Z"]),
                 strength(),
             ],
-        ))],
-        SelElement::Point,
-    )
+        ),
+    )])
 }

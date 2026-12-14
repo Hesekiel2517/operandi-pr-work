@@ -9,6 +9,7 @@ links = "operandi_python"
 
 [dependencies]
 operandi-core = { path = "../operandi-core" }
+operandi-kit-api = { path = "../operandi-kit-api" }
 serde_json.workspace = true
 # CPython bindings (MIT OR Apache-2.0). Only with the `python` feature, so
 # builds without a Python to link against still compile.

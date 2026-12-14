@@ -16,10 +16,11 @@
 //!   lights, selected or not, until the view's Display menu turns Show
 //!   Cameras / Show Lights on.
 use crate::camera::View;
+pub(crate) use crate::camera::view_camera;
 use crate::*;
 use operandi_core::camera_light::{
-    AreaShape, Frame, LightEdit, LightFalloff, LightKind, LightRender, LightSettings, Projection,
-    ShadowType, item_frame, local_transform_for,
+    AreaShape, CameraSettings, Frame, LightEdit, LightFalloff, LightKind, LightRender,
+    LightSettings, Projection, ShadowType, item_frame, local_transform_for,
 };
 use operandi_core::camera_light_defaults as defaults;
 
@@ -1042,6 +1043,21 @@ pub(crate) fn render_frame_rect(r: Rect) -> Rect {
     crate::camera_props_ui::frame_rect_for(r, fw as f32 / fh.max(1) as f32)
 }
 
+/// Fit the entire picture in the view, keeping the optical axis at the
+/// viewport centre. The offset is measured in half picture widths/heights.
+fn camera_picture_rect(r: Rect, settings: &CameraSettings, aspect: f64) -> Rect {
+    let [x, y] = match settings.projection {
+        Projection::Perspective | Projection::Orthographic => settings.film_shift(aspect),
+        // Panoramic renders do not apply Film Offset.
+        _ => [0., 0.],
+    };
+    let height = (f64::from(r.width()) / (aspect * (1. + x.abs())))
+        .min(f64::from(r.height()) / (1. + y.abs()));
+    let size = vec2((height * aspect) as f32, height as f32);
+    let center = r.center() + vec2(x as f32 * size.x, -y as f32 * size.y) * 0.5;
+    Rect::from_center_size(center, size)
+}
+
 /// The picture size renders through camera `id` use (its Resolution
 /// Override, else the render frame), CP-V17.
 pub(crate) fn camera_render_size(scene: &operandi_core::Scene, id: u64) -> [u32; 2] {
@@ -1051,18 +1067,12 @@ pub(crate) fn camera_render_size(scene: &operandi_core::Scene, id: u64) -> [u32;
         .map_or(scene.render.frame, |c| c.render_size(scene.render.frame))
 }
 
-/// CL-17: the camera a Camera view looks through: the selected camera, or
-/// else the newest one.
-pub(crate) fn view_camera(scene: &operandi_core::Scene) -> Option<u64> {
-    if let Some(item) = scene.active().filter(|i| i.camera.is_some()) {
-        return Some(item.id);
-    }
+/// The selected camera, if the primary selected item is one.
+pub(crate) fn selected_camera(scene: &operandi_core::Scene) -> Option<u64> {
     scene
-        .items
-        .iter()
-        .filter(|i| i.camera.is_some())
-        .map(|i| i.id)
-        .max()
+        .selection
+        .item
+        .filter(|&id| scene.item(id).is_some_and(|i| i.camera.is_some()))
 }
 
 /// The selected light, if the primary selected item is one.
@@ -1101,20 +1111,12 @@ pub(crate) fn paint_render_marker(ui: &Ui, centre: Pos2, color: Color32) {
 }
 
 impl Operandi {
-    /// The camera this view looks through in Camera view: the one chosen
-    /// for it (Camera Item, or a script's `view_set`), else the selected or
-    /// newest camera.
+    /// The camera this view looks through in Camera view: the render
+    /// camera after the view menu's "(Render Camera)", else the one chosen
+    /// for it (Camera Item, the view menu, or a script's `view_set`), else
+    /// the selected or newest camera.
     pub(crate) fn through_camera(&self) -> Option<u64> {
-        let scene = &self.editor.scene;
-        self.camera
-            .through_item
-            .filter(|id| {
-                scene
-                    .items
-                    .iter()
-                    .any(|i| i.id == *id && i.camera.is_some())
-            })
-            .or_else(|| view_camera(scene))
+        self.camera.scene_item(&self.editor.scene)
     }
 
     /// What the view header and view menu call this view: the camera's
@@ -1147,14 +1149,9 @@ impl Operandi {
     /// Camera view: dim what lies outside the render picture and outline
     /// it, so what's inside the frame is what Render Viewport renders.
     pub(crate) fn draw_render_frame(&self, painter: &egui::Painter, r: Rect) {
-        if !self.camera.through {
-            return;
-        }
-        let Some(id) = self.through_camera() else {
+        let Some(f) = self.camera_view_picture(r) else {
             return;
         };
-        let [fw, fh] = camera_render_size(&self.editor.scene, id);
-        let f = crate::camera_props_ui::frame_rect_for(r, fw as f32 / fh.max(1) as f32);
         let shade = theme::viewport::camera_frame_shade();
         for band in [
             Rect::from_min_max(r.min, pos2(r.max.x, f.min.y)),
@@ -1609,21 +1606,14 @@ impl Operandi {
     }
 
     /// Put this view's camera where the camera item is, with its lens.
-    fn camera_from_item(
-        &mut self,
-        frame: &Frame,
-        settings: &operandi_core::camera_light::CameraSettings,
-        r: Rect,
-    ) {
+    fn camera_from_item(&mut self, frame: &Frame, settings: &CameraSettings, r: Rect) {
         let toward = -frame.forward;
-        // The view shows the render picture (the frame's shape) as large
-        // as fits, with the lens worked out for that picture; the rest of
-        // the view is extra seen around it, so the framing matches the
-        // render.
+        // Size the lens from the shifted picture so its contents match
+        // the render, including when the offset needs more room around it.
         let [fw, fh] = settings.render_size(self.editor.scene.render.frame);
         let aspect = f64::from(fw) / f64::from(fh.max(1));
-        let picture = crate::camera_props_ui::frame_rect_for(r, aspect as f32);
-        let grow = f64::from(r.height() / picture.height().max(1.));
+        let picture = camera_picture_rect(r, settings, aspect);
+        let grow = f64::from(r.height() / picture.height().max(f32::EPSILON));
         let c = &mut self.camera;
         c.distance = settings.target_distance;
         c.target = frame.position + frame.forward * settings.target_distance;
@@ -1765,15 +1755,17 @@ impl Operandi {
         c.settling = None;
     }
 
-    /// Where the render picture sits in this Camera view of `r`: the
-    /// picture's shape, as large as fits, centred. `None` outside Camera
-    /// view.
+    /// Where the render picture sits in this Camera view of `r`, with
+    /// Film Offset applied. `None` outside Camera view.
     pub(crate) fn camera_view_picture(&self, r: Rect) -> Option<Rect> {
         let id = self.through_camera().filter(|_| self.camera.through)?;
-        let [fw, fh] = camera_render_size(&self.editor.scene, id);
-        Some(crate::camera_props_ui::frame_rect_for(
+        let scene = &self.editor.scene;
+        let settings = scene.item(id)?.camera.as_ref()?;
+        let [fw, fh] = settings.render_size(scene.render.frame);
+        Some(camera_picture_rect(
             r,
-            fw as f32 / fh.max(1) as f32,
+            settings,
+            f64::from(fw) / f64::from(fh.max(1)),
         ))
     }
 
@@ -1833,6 +1825,7 @@ impl Operandi {
         self.camera.through = false;
         self.camera.synced = None;
         self.camera.through_item = None;
+        self.camera.through_render = false;
         self.camera.light = None;
         self.camera.own_view = None;
         if self.camera.view == View::Orthographic {
@@ -1878,6 +1871,7 @@ impl Operandi {
         self.camera.through = true;
         self.camera.synced = None;
         self.camera.through_item = None;
+        self.camera.through_render = false;
     }
 
     /// The light this view looks through in Light view: the one picked
@@ -1949,6 +1943,7 @@ impl Operandi {
         self.camera.through = true;
         self.camera.synced = None;
         self.camera.through_item = Some(id);
+        self.camera.through_render = false;
         Ok(())
     }
 
@@ -2578,6 +2573,49 @@ mod tests {
         }
     }
 
+    #[test]
+    fn camera_view_respects_both_film_offsets() {
+        use operandi_core::camera_light::CameraEdit;
+
+        for projection in [Projection::Perspective, Projection::Orthographic] {
+            let mut a = app();
+            let id = camera_item(&a).id;
+            for edit in [
+                CameraEdit::Projection(projection),
+                CameraEdit::FilmOffsetX(0.007),
+                CameraEdit::FilmOffsetY(-0.003),
+            ] {
+                a.run(Command::EditCamera { item: id, edit });
+            }
+            a.enter_camera_view();
+            for size in [vec2(900., 900.), vec2(2000., 600.)] {
+                let r = Rect::from_min_size(pos2(30., 40.), size);
+                a.sync_camera_view(r);
+                let [w, h] = camera_render_size(&a.editor.scene, id);
+                let aspect = f64::from(w) / f64::from(h);
+                let view = operandi_cycles::camera_view(&a.editor.scene, id, aspect).unwrap();
+                let picture = a.camera_view_picture(r).unwrap();
+                assert!(r.expand(0.01).contains_rect(picture));
+                let depth = 4.;
+                let half_h = view.orthographic.unwrap_or(depth * view.half_height_tan);
+                for (x, y, corner) in [
+                    (-1., 1., picture.left_top()),
+                    (1., -1., picture.right_bottom()),
+                ] {
+                    let world = view.position
+                        + view.forward * depth
+                        + view.right * ((x + view.shift[0]) * half_h * aspect)
+                        + view.up * ((y + view.shift[1]) * half_h);
+                    let (pixel, _) = a.camera.project(world, r).unwrap();
+                    assert!(
+                        (pixel - corner).length() < 0.01,
+                        "{projection:?}: {pixel:?} vs {corner:?}"
+                    );
+                }
+            }
+        }
+    }
+
     /// Ground truth (mirrored renders, 2026-11-05): the default camera at
     /// (0, 0.75, 4) looks down −Z, so a point at world +X shows on the
     /// right of Camera view, and the info line names the Camera view.
@@ -2679,6 +2717,12 @@ mod tests {
             a.sync_camera_view(r);
         }
         assert_eq!(camera_item(&a), before);
+        // operandi.view.camera names the camera the view looks through, so
+        // a bridge follows the navigation before the item moves.
+        let answer: serde_json::Value =
+            serde_json::from_str(&a.app_query("operandi.view.camera").unwrap()).unwrap();
+        assert_eq!(answer["through"], true);
+        assert_eq!(answer["camera"], before.id);
         let (eye, _, _, forward) = a.camera.basis();
         // Release: one undo step moves the camera item to the view.
         a.pointer_held = false;

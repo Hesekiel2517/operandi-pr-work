@@ -1,4 +1,4 @@
-<!-- help-ids: operandi.layout.zone, Preview, Render ; template: concept ; since: 0.1.1 -->
+<!-- help-ids: operandi.layout.zone, Preview, Render, Timeline ; template: concept ; since: 0.1.1 -->
 # Viewport zones and the Windows pie
 
 Around the views are three **viewport zones**: the **Left Viewport**, the **Right Viewport** and the **Lower Viewport**. Each one opens and closes on its own and shows what you choose for it, such as the live Preview, the Mesh Stack or the Schematic. When a zone closes, the views get back exactly the room they had.
@@ -9,7 +9,7 @@ Around the views are three **viewport zones**: the **Left Viewport**, the **Righ
 2. Hold **Alt+Space** (**Option+Space** on a Mac). The **Windows** pie opens around the pointer.
 3. Move left for the **Left Viewport**, right for the **Right Viewport**, or down for the **Lower Viewport**, and let go of the keys.
 
-A zone's button is lit while the zone is open. Pick it again to close the zone.
+A zone's button is lit while the zone is open. Pick it again to close the zone. You can also double-click the divider facing the views. Closing a side zone keeps the opposite zone at its current width. Drag the divider to resize the zone.
 
 You can also use the three small buttons at the right end of the top bar, one each for the **Left**, **Lower** and **Right Viewport**. Each shows a window with that side filled in. Click one to open its zone, and click it again to close it. A button is lit while its zone is open. The buttons stay in the top bar even when every zone is hidden, so one click brings a zone back.
 
@@ -26,6 +26,10 @@ Hover over a zone button to see its name and any shortcuts you mapped to it. Pre
 Each open zone has a row of icons along its top. Click an icon to show that in the zone; the one it shows is lit. Hover an icon to see its name:
 
 **3D View**, **UV View**, **Preview**, **Render**, **Mesh Stack**, **Schematic**, **Node View**, **Shader Tree** and **Items**.
+
+The **Lower Viewport** also offers **Timeline** with a clock icon. It shares
+playback and the current frame with the full-width Timeline, which you can
+still show or hide from the bottom bar.
 
 Each thing shows in one zone at a time: pick it for another zone and it moves there. A panel that was a tab in a side column leaves the column while a zone shows it, and goes back to its tab afterwards.
 

@@ -282,6 +282,8 @@ pub(super) const COMMANDS: &[Entry] = &[
         .operandi().ui(),
     action("Key Transforms", Items, "Keys the selected items' position, rotation and scale (TK-22; Shift+Y in the Animate layout).")
         .operandi().ui(),
+    action("Graph Editor", View, "Opens or closes the Graph Editor (F7; also the timeline's Graph Editor button).")
+        .operandi().ui(),
     // KD-03: Z and Shift+Z in Items mode.
     action("Select Item Channels", Items, "Selects every keyable channel of the selected items (Z).")
         .operandi().ui(),

@@ -213,9 +213,9 @@ impl OpKind {
             values: def.defaults(),
         })
     }
-    /// The op's table entry; `None` for a placeholder.
+    /// The op's table entry when its saved values can be read by the current type.
     pub fn def(&self) -> Option<Arc<dyn OpDef>> {
-        match self {
+        match self.revived().as_ref() {
             Self::Op { type_id, .. } => op_def(type_id),
             Self::Placeholder { .. } => None,
         }
@@ -234,6 +234,10 @@ impl OpKind {
     pub fn takes_selection(&self) -> bool {
         self.def().is_some_and(|d| d.takes_selection())
     }
+    /// Whether it is a deformer step with an Influence section (DI-02).
+    pub fn has_influence(&self) -> bool {
+        self.def().is_some_and(|d| d.has_influence())
+    }
     fn version(&self) -> u32 {
         match self {
             Self::Placeholder { version, .. } => *version,
@@ -246,19 +250,22 @@ impl OpKind {
             Self::Op { values, .. } | Self::Placeholder { values, .. } => values.clone(),
         }
     }
-    /// The items this op reads in `scene` (SAFE-07); none for a
-    /// placeholder.
+    /// The items this op reads in `scene` (SAFE-07).
     pub fn links(&self, scene: &crate::Scene) -> Vec<u64> {
-        match (self, self.def()) {
-            (Self::Op { values, .. }, Some(d)) => d.links(values, scene),
-            _ => Vec::new(),
+        match self.revived().as_ref() {
+            Self::Op { type_id, values } => {
+                op_def(type_id).map_or_else(Vec::new, |def| def.links(values, scene))
+            }
+            Self::Placeholder { .. } => Vec::new(),
         }
     }
     /// Whether the op's result depends on the scene time.
     pub fn uses_time(&self) -> bool {
-        match (self, self.def()) {
-            (Self::Op { values, .. }, Some(d)) => d.uses_time_with(values),
-            _ => false,
+        match self.revived().as_ref() {
+            Self::Op { type_id, values } => {
+                op_def(type_id).is_some_and(|def| def.uses_time_with(values))
+            }
+            Self::Placeholder { .. } => false,
         }
     }
     /// What the op measures in `scene` ([`OpDef::scene_reads`]).
@@ -293,7 +300,7 @@ impl OpKind {
     }
     /// A placeholder whose type a kit has registered since it loaded, read
     /// again (K7). Anything else comes back as it is.
-    fn revived(&self) -> Cow<'_, Self> {
+    pub fn revived(&self) -> Cow<'_, Self> {
         match self {
             Self::Placeholder {
                 type_id,
@@ -313,10 +320,12 @@ impl OpKind {
         &self,
         changes: &serde_json::Map<String, serde_json::Value>,
     ) -> Result<Self> {
-        if let Self::Placeholder { reason, .. } = self {
+        let revived = self.revived();
+        let kind = revived.as_ref();
+        if let Self::Placeholder { reason, .. } = kind {
             return Err(format!("This operation can't be edited here: {reason}"));
         }
-        let mut values = self.values();
+        let mut values = kind.values();
         let map = values
             .as_object_mut()
             .ok_or("This operation has no values")?;
@@ -325,7 +334,7 @@ impl OpKind {
                 let names: Vec<_> = map.keys().cloned().collect();
                 return Err(format!(
                     "{} has no value “{k}” (it has {})",
-                    self.label(),
+                    kind.label(),
                     if names.is_empty() {
                         "none".into()
                     } else {
@@ -335,7 +344,7 @@ impl OpKind {
             }
             map.insert(k.clone(), v.clone());
         }
-        match Self::from_raw(self.type_id(), self.version(), values) {
+        match Self::from_raw(kind.type_id(), kind.version(), values) {
             Self::Placeholder { reason, .. } => Err(reason),
             next => Ok(next),
         }
@@ -416,6 +425,13 @@ fn saved_form(kind: &OpKind) -> (String, serde_json::Value) {
 /// its generator; anything it can't read stays a placeholder that saves
 /// back unchanged (SAFE-12).
 fn read_saved(type_id: &str, version: u32, values: serde_json::Value) -> OpKind {
+    // DI-06, DI-08: retired deformer types load as the ones replacing them.
+    if version == 1
+        && let Some((new_type, new_version, new_values)) =
+            crate::meshops::meshop_deformer_influence::retired_type(type_id, &values)
+    {
+        return OpKind::from_raw(new_type, new_version, new_values);
+    }
     if type_id != CLONE_EFFECTOR {
         return OpKind::from_raw(type_id, version, values);
     }
@@ -1244,6 +1260,22 @@ struct State {
     background: bool,
     waker: Option<Arc<dyn Fn() + Send + Sync>>,
     limits: Limits,
+    /// What a pointer drag in the app does to evaluations (#980).
+    interaction: Interaction,
+}
+
+/// How background evaluations behave while the app's pointer is held down
+/// (GitHub #980). Every pointer move of a drag changes the recipe; if each
+/// change cancelled the running evaluation (SAFE-02), a stack slower than
+/// the pointer's move rate would never finish until the mouse-up.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Interaction {
+    /// A pointer button is held down (a drag may be changing recipes).
+    pub dragging: bool,
+    /// Defer Mesh Stacks During Interaction (an app preference, off by
+    /// default): while dragging, no new evaluation starts; the stack shows
+    /// its last result until the mouse-up.
+    pub defer: bool,
 }
 
 /// Which result a link reads: what the viewport shows (background, never
@@ -1302,6 +1334,17 @@ impl Runtime {
             s.background = true;
             s.waker = Some(waker());
         }
+    }
+    /// Tells the runtime whether a pointer drag is on and whether stacks
+    /// wait for its end (#980). The app calls it once a frame.
+    ///
+    /// While dragging, a running evaluation is never cancelled by a newer
+    /// recipe: it finishes and shows, and the newest recipe starts right
+    /// after it, so a slow stack still updates live, as often as it can
+    /// run. With `defer` on, nothing new starts until the drag ends. Out
+    /// of a drag a newer recipe cancels the older run as before (SAFE-02).
+    pub fn set_interaction(&self, interaction: Interaction) {
+        self.lock().interaction = interaction;
     }
     /// Output limits for every later evaluation (SAFE-10).
     pub fn set_limits(&self, limits: Limits) {
@@ -1500,6 +1543,13 @@ impl Runtime {
                 && j.inputs.len() == inputs.len()
                 && j.inputs.iter().zip(&inputs).all(|(a, b)| a.same(b))
         });
+        if !running && s.interaction.dragging {
+            // #980: during a drag the running evaluation finishes first
+            // (live mode); with Defer on, none starts until the mouse-up.
+            if s.interaction.defer || s.jobs.contains_key(&item.id) {
+                return last(&s);
+            }
+        }
         if !running {
             // A newer recipe cancels the older evaluation (SAFE-02).
             if let Some(old) = s.jobs.remove(&item.id) {
@@ -2035,6 +2085,79 @@ mod tests {
         assert!(e.current);
         let x = e.mesh.vertices.iter().map(|p| p.x).fold(0., f64::max);
         assert_eq!(x, 1., "the newer size won");
+    }
+
+    /// #980: during a drag a newer recipe doesn't cancel the running
+    /// evaluation; it lands and shows, and the newest starts after it.
+    #[test]
+    fn a_drag_lets_the_running_evaluation_land() {
+        let runtime = Runtime::default();
+        runtime.set_background(true, None);
+        runtime.set_interaction(Interaction {
+            dragging: true,
+            defer: false,
+        });
+        let mut scene = crate::Scene::default();
+        scene.new_mesh().unwrap();
+        let mut item = scene.items[0].clone();
+        item.mesh_stack = Some(stack(vec![OpKind::new("prim.cube.item").unwrap()]));
+        runtime.result(&scene, &item);
+        // Drag steps faster than the run: each one a newer recipe.
+        for size in [2., 3., 4.] {
+            for k in ["sizeX", "sizeY", "sizeZ"] {
+                set(&mut item.mesh_stack.as_mut().unwrap().ops[0].kind, k, size);
+            }
+            runtime.result(&scene, &item);
+        }
+        runtime.wait();
+        // The first run landed (it wasn't dropped as stale) and the
+        // newest recipe started from here.
+        let shown = runtime
+            .result(&scene, &item)
+            .expect("a result shows mid-drag");
+        let x = shown.mesh.vertices.iter().map(|p| p.x).fold(0., f64::max);
+        assert!(x > 0., "a drag step shows: {x}");
+        runtime.wait();
+        let e = runtime.result(&scene, &item).unwrap();
+        assert!(e.current);
+        let x = e.mesh.vertices.iter().map(|p| p.x).fold(0., f64::max);
+        assert_eq!(x, 2., "the newest drag step wins");
+    }
+
+    /// #980: with Defer on, nothing starts during the drag; the mouse-up
+    /// evaluates the newest recipe.
+    #[test]
+    fn defer_waits_for_the_mouse_up() {
+        let runtime = Runtime::default();
+        runtime.set_background(true, None);
+        let mut scene = crate::Scene::default();
+        scene.new_mesh().unwrap();
+        let mut item = scene.items[0].clone();
+        item.mesh_stack = Some(stack(vec![OpKind::new("prim.cube.item").unwrap()]));
+        runtime.result(&scene, &item);
+        runtime.wait();
+        assert!(runtime.result(&scene, &item).unwrap().current);
+        let runs = runtime.op_runs();
+        runtime.set_interaction(Interaction {
+            dragging: true,
+            defer: true,
+        });
+        set(
+            &mut item.mesh_stack.as_mut().unwrap().ops[0].kind,
+            "sizeX",
+            3.,
+        );
+        let held = runtime.result(&scene, &item).unwrap();
+        assert!(!held.current, "the last result stays while dragging");
+        assert!(!runtime.busy(), "no evaluation started");
+        assert_eq!(runtime.op_runs(), runs);
+        runtime.set_interaction(Interaction::default());
+        runtime.result(&scene, &item);
+        runtime.wait();
+        let e = runtime.result(&scene, &item).unwrap();
+        assert!(e.current);
+        let x = e.mesh.vertices.iter().map(|p| p.x).fold(0., f64::max);
+        assert_eq!(x, 1.5);
     }
 
     #[test]

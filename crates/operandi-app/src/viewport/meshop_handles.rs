@@ -110,7 +110,9 @@ fn moved_by(
 /// A Lattice step's values and its control points (mesh space).
 fn lattice_of(values: &serde_json::Value) -> Option<operandi_core::meshop_lattice::LatticeOp> {
     values.get("divX")?;
-    serde_json::from_value(values.clone()).ok()
+    // Without its Influence values (DI-02), which the step's own values
+    // don't hold.
+    serde_json::from_value(operandi_core::meshop_deformer_influence::own_values(values)).ok()
 }
 fn lattice_points(values: &serde_json::Value) -> Option<Vec<DVec3>> {
     lattice_of(values)?.control_points().ok()

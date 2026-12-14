@@ -220,9 +220,7 @@ impl Operandi {
         // SC-90: one stroke, one undo step.
         match g.kind {
             input::GestureKind::Sculpt => self.finish_sculpt_stroke(),
-            #[cfg(feature = "painting")]
             input::GestureKind::Paint => self.finish_paint_stroke(),
-            #[cfg(feature = "painting")]
             input::GestureKind::PaintSize { .. } => self.paint_size_release(),
             input::GestureKind::SculptSize { .. } => self.sculpt_adjust_release(true, g.start, pos),
             input::GestureKind::SculptStrength { .. } => {

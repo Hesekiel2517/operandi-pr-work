@@ -186,12 +186,17 @@ pub fn command_job(
     }
 }
 
-/// The job that runs the next function a kit posted.
-pub fn posted_job(kit: &str, label: &str) -> KitJob {
+/// Ordinary posts use the kit's queue. Timer retries own their exact tick.
+pub fn posted_job(kit: &str, label: &str, timer: Option<(u64, u64)>) -> KitJob {
+    let kit_arg = py_str(kit);
+    let call = match timer {
+        Some((id, sequence)) => format!("_kit_run_timer({kit_arg}, {id}, {sequence})"),
+        None => format!("_kit_run_next({kit_arg})"),
+    };
     KitJob {
         kit: kit.into(),
         label: label.into(),
-        code: format!("import operandi\noperandi._kit_run_next({})\n", py_str(kit)),
+        code: format!("import operandi\noperandi.{call}\n"),
     }
 }
 

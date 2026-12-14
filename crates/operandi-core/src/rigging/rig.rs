@@ -361,6 +361,13 @@ pub const KINDS: &[&str] = &[
     "orientSpace",
     // The Auto Rig's twist spreading (acs3_twist.rs); not in the menus.
     "twist",
+    // The Auto Rig's retarget skeleton drive (acs3_retarget_skeleton.rs); not in the menus.
+    "retargetDrive",
+    super::acs3_eyelids::CONSTRAINT,
+    super::acs3_root_motion::KIND,
+    super::acs3_muscle_joint::CONSTRAINT,
+    crate::rigging::acs3_car::KIND,
+    crate::rigging::acs3_car::BODY_PIVOT,
 ];
 
 /// Modifier kinds (RG-60..62), in menu order.
@@ -376,6 +383,25 @@ pub const MODIFIERS: &[&str] = &[
 pub const MATH_OPS: &[&str] = &[
     "add", "subtract", "multiply", "divide", "min", "max", "power",
 ];
+
+/// A Math modifier's operation: its `op` name, `add` when it has none.
+pub fn math_op(p: &Piece) -> &str {
+    p.names.get("op").map(String::as_str).unwrap_or("add")
+}
+
+/// What a Math operation computes, written with its inputs (#1193): the
+/// Schematic shows it under the node's name and in its menu.
+pub fn math_formula(op: &str) -> &'static str {
+    match op {
+        "subtract" => "A − B",
+        "multiply" => "A × B",
+        "divide" => "A ÷ B",
+        "min" => "min(A, B)",
+        "max" => "max(A, B)",
+        "power" => "A ^ B",
+        _ => "A + B",
+    }
+}
 
 /// Constraint kinds (RG-26..46), in menu order.
 pub const CONSTRAINTS: &[&str] = &[
@@ -412,6 +438,11 @@ pub fn label(kind: &str) -> String {
         "orientSpace" => "Orientation Space".into(),
         "aimStretch" => "Aim Stretch".into(),
         "twist" => "Twist Constraint".into(),
+        "retargetDrive" => "Retarget Drive".into(),
+        super::acs3_eyelids::CONSTRAINT => "Eyelid Pitch".into(),
+        super::acs3_muscle_joint::CONSTRAINT => "Muscle Span".into(),
+        crate::rigging::acs3_car::KIND => "Car Path".into(),
+        crate::rigging::acs3_car::BODY_PIVOT => "Car Body Pivot".into(),
         other => match crate::ik::label(other) {
             Some(l) => l.into(),
             None => format!("{other} (missing)"),
@@ -444,8 +475,17 @@ pub fn default_value(kind: &str, name: &str) -> Option<f64> {
     if kind == crate::rigging::acs3_aim::KIND {
         return crate::rigging::acs3_aim::default_value(name);
     }
+    if kind == super::acs3_eyelids::CONSTRAINT {
+        return super::acs3_eyelids::default_value(name);
+    }
+    if kind == super::acs3_muscle_joint::CONSTRAINT {
+        return super::acs3_muscle_joint::default_value(name);
+    }
     if kind == crate::rigging::acs3_twist::KIND {
         return crate::rigging::acs3_twist::default_value(name);
+    }
+    if kind == crate::rigging::acs3_retarget_skeleton::KIND {
+        return crate::rigging::acs3_retarget_skeleton::default_value(name);
     }
     if let Some(axis) = name.strip_prefix("affect.") {
         return XYZ.contains(&axis).then_some(1.);
@@ -524,8 +564,20 @@ pub fn channel_names(piece: &Piece) -> Vec<String> {
             out.extend(crate::rigging::acs3_aim::CHANNELS.map(String::from));
             return out;
         }
+        super::acs3_eyelids::CONSTRAINT => {
+            out.extend(super::acs3_eyelids::CHANNELS.map(|(name, _)| name.into()));
+            return out;
+        }
+        super::acs3_muscle_joint::CONSTRAINT => {
+            out.extend(super::acs3_muscle_joint::CHANNELS.map(|(name, _)| name.into()));
+            return out;
+        }
         "twist" => {
             out.extend(crate::rigging::acs3_twist::CHANNELS.map(String::from));
+            return out;
+        }
+        "retargetDrive" => {
+            out.extend(crate::rigging::acs3_retarget_skeleton::CHANNELS.map(String::from));
             return out;
         }
         k if crate::ik::is_ik(k) => {
@@ -693,6 +745,10 @@ pub fn clean(v: f64) -> f64 {
 /// Channel reads and writes for piece and pivot channels (animation.rs
 /// routes `ChannelKey`s here first). `None`: not a rig channel.
 pub fn read(scene: &crate::Scene, item: u64, name: &str) -> Option<Option<f64>> {
+    // Mesh Stack op values (`op<id>.<name>`, meshop_channels.rs).
+    if let Some(v) = crate::meshops::meshop_channels::read(scene, item, name) {
+        return Some(v);
+    }
     if let Some(piece) = scene.animation.rig.piece(item) {
         return Some(piece.get(name));
     }
@@ -725,6 +781,9 @@ pub fn write(
     name: &str,
     value: f64,
 ) -> Option<Result<(), String>> {
+    if let Some(r) = crate::meshops::meshop_channels::write(scene, item, name, value) {
+        return Some(r);
+    }
     if let Some(piece) = scene.animation.rig.piece_mut(item) {
         return Some(piece.set(name, value));
     }
@@ -747,6 +806,12 @@ pub fn write(
         pivots.remove(&item);
     }
     Some(Ok(()))
+}
+
+/// The Mesh Stack op channels of item `id` (meshop_channels.rs), so they
+/// list, key and link like the item's own.
+pub fn op_channel_names(scene: &crate::Scene, id: u64) -> Vec<String> {
+    crate::meshops::meshop_channels::names(scene, id)
 }
 
 /// `pivot.pos.X` → ("pos", 0).
@@ -892,7 +957,7 @@ pub fn modifier_value(
         }
         "mod.math" => {
             let (a, b) = (v("A"), v("B"));
-            match p.names.get("op").map(String::as_str).unwrap_or("add") {
+            match math_op(p) {
                 "subtract" => a - b,
                 "multiply" => a * b,
                 "divide" => a / b,
@@ -923,6 +988,24 @@ pub fn modifier_value(
         "mod.expression" => expression_value(p, value, scene),
         _ => return None,
     })
+}
+
+/// Names an expression reads without an input wire (RG-60).
+pub const EXPRESSION_BUILT_INS: &[&str] = &["time", "frame"];
+
+/// The inputs an Expression modifier's formula reads (#1194): its
+/// variables other than the built-ins, sorted; none while it doesn't parse.
+pub fn expression_inputs(p: &Piece) -> Vec<String> {
+    p.names
+        .get("expr")
+        .and_then(|source| crate::rig_expression::Expr::parse(source).ok())
+        .map(|expr| {
+            expr.variables()
+                .into_iter()
+                .filter(|v| !EXPRESSION_BUILT_INS.contains(&v.as_str()))
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 /// RG-60: the expression with its inputs, `time` (seconds) and `frame`

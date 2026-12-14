@@ -29,6 +29,12 @@ More on the **Instancer** tab:
   along its polygon's normal (its Y axis), so **Random Rotation Y** spins
   copies on the surface. One generator can feed several Instancers. Good
   for scattering stones or plants on a ground mesh.
+- **Max Points** (on both generators, 1,000 to start) is a safety limit:
+  when Spacing would make more points than that, the generator spreads
+  them wider so they still cover the whole Source, and the count under
+  the settings says how many Spacing alone would make. Raise it when you
+  need more; 0 means no limit. Scenes saved before Max Points existed
+  open with no limit.
 - A **Curve Generator** (**Add Item ▾ › Particles › Curve Generator**)
   places points along the curves of its **Source** mesh instead: one at
   each curve's start and then one every **Spacing** metres (a closed curve

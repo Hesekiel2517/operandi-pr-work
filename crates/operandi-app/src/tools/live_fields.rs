@@ -21,6 +21,11 @@ pub(crate) struct LiveP {
     pub(crate) params: Parameters,
     /// The selected camera or light's channels, in the units shown.
     pub(crate) channels: Vec<f64>,
+    /// The live action centre (world), for the Automatic centre rows
+    /// (`auto_action_center_ui.rs`, AAX-14); `None` without one.
+    pub(crate) centre: Option<DVec3>,
+    /// Automatic's Action Axis setting (AAX-05/06).
+    pub(crate) auto_axis: operandi_core::auto_axis::AutoAxis,
     uv_tear_off: bool,
     uv_symmetry: operandi_core::uv_symmetry::UvSymmetry,
 }
@@ -63,10 +68,14 @@ pub(crate) fn refusal(label: &str, error: impl std::fmt::Display) -> String {
 
 impl ToolFields for LiveFields {
     type P = LiveP;
+    // UIC-326: its number fields carry haul icons.
+    const HAUL_PANEL: Option<crate::haul_view::Panel> = Some(crate::haul_view::Panel::Live);
     fn params(app: &Operandi) -> Option<LiveP> {
         let live = live_tool(app)?;
         Some(LiveP {
             params: live.params.clone(),
+            centre: live.action_frame.map(|frame| frame.center),
+            auto_axis: app.editor.auto_axis,
             uv_tear_off: app.editor.uv_tear_off,
             uv_symmetry: app.editor.uv_symmetry,
             channels: app
@@ -85,6 +94,8 @@ impl ToolFields for LiveFields {
         f.push(live_title(app, tool));
         f.items
             .extend(app.live_body(live, &p.params).lift((params, params_mut)));
+        // Profile dropdowns show each profile's curve beside its name.
+        crate::profile_library::add_picker_thumbs(&mut f, &app.profile_library.user);
         // The falloff's own sections follow the tool's (FalloffFields,
         // FO-10), for every tool that takes falloff.
         if operandi_core::camera_light::tool_shows_item_channels(tool) {
@@ -116,6 +127,9 @@ impl ToolFields for LiveFields {
         }
         // Parity batch 4: switches, Slip UVs and the hands-on rows.
         app.transform_option_rows(tool, &p.params, &mut f);
+        // AAX-01/14: Automatic's centre rows.
+        app.auto_action_center_rows(live, &mut f);
+        app.action_axis_rows(live, &mut f);
         f.separator();
         if matches!(tool, Tool::Bevel | Tool::TwistBevel | Tool::Extrude) {
             f.note(app.center_axis_note())
@@ -1727,6 +1741,28 @@ pub(crate) fn interpolation(key: &str) -> tf::Field<Parameters> {
     )
 }
 
+/// Edge Bevel / Chamfer Segments row (split out of [`edge_bevel_form`]).
+fn chamfer_segments_field(f: &mut Form, round: bool, corner_shape: &str) {
+    // Segments (the tester, 2026-11-25, Round Level replaced by Segments;
+    // counting fixed by the maintainer, 2026-11-26): the rows of polygons
+    // across the strip, 1 to 1024, 1 being one flat strip. Edge Chamfer's
+    // Segments always counted this way (EBC-D-02), so the two tools and
+    // their scripts agree. Round Level L is 2·L rows (EBC-B3-02); scripts
+    // can still set `level`.
+    f.field(
+        whole(
+            "chamfer_segments",
+            "Segments",
+            (1., f64::from(operandi_core::edge_bevel::MAX_ROWS)),
+            "Segments requires an integer from 1 to 1024",
+            |p| p.chamfer.segments as f64,
+            |p, n| p.chamfer.segments = n,
+        )
+        .enabled_if(round, corner_shape)
+        .tip("Rows of polygons across the bevel. 1 is one flat strip; with a profile, 1 follows the profile's own points"),
+    );
+}
+
 /// Edge Bevel / Edge Chamfer properties (EBC-D-01/02). Options the specs
 /// haven't measured are shown greyed out at their Reset values.
 fn edge_bevel_form(
@@ -1785,24 +1821,7 @@ fn edge_bevel_form(
     let profiled = p.edge_bevel.profile.active();
     let round = profiled || p.edge_bevel.shape == EdgeBevelShape::Round;
     let corner_shape = "Square and Sharp ignore this; they always run through the original edge";
-    // Segments (the tester, 2026-11-25, Round Level replaced by Segments;
-    // counting fixed by the maintainer, 2026-11-26): the rows of polygons
-    // across the strip, 1 to 64, 1 being one flat strip. Edge Chamfer's
-    // Segments always counted this way (EBC-D-02), so the two tools and
-    // their scripts agree. Round Level L is 2·L rows (EBC-B3-02); scripts
-    // can still set `level`.
-    f.field(
-        whole(
-            "chamfer_segments",
-            "Segments",
-            (1., 64.),
-            "Segments requires an integer from 1 to 64",
-            |p| p.chamfer.segments as f64,
-            |p, n| p.chamfer.segments = n,
-        )
-        .enabled_if(round, corner_shape)
-        .tip("Rows of polygons across the bevel. 1 is one flat strip; with a profile, 1 follows the profile's own points"),
-    );
+    chamfer_segments_field(f, round, corner_shape);
     let shape = pick(
         "edge-bevel-shape",
         "Edge Shape",

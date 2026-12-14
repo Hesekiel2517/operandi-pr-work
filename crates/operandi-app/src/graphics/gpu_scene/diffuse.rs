@@ -24,7 +24,8 @@ impl MaterialLooks {
             let Some(surface) = default.as_ref().unwrap_or(self).surface(0, &tag, None, 0) else {
                 continue;
             };
-            if surface.node.is_some()
+            if surface.viewport_curvature
+                || surface.node.is_some()
                 || surface.shader_mask.is_some()
                 || surface.channels.iter().any(|e| e.constant().is_none())
                 || self.clear_of(&surface, true).is_some()
@@ -173,6 +174,7 @@ impl Programs {
                 list: None,
                 clear: None,
                 cut: 0.,
+                curvature: false,
             });
             self.diffuse_slots.insert(tag.to_owned(), instance.id);
             instance.id

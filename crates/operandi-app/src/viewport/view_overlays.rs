@@ -50,13 +50,14 @@ impl Operandi {
 
     /// The pointer shows what the navigation drag does (Leo, 2026-11-28),
     /// as the system pointer's shape: a drawn sign trailed the mouse
-    /// (2026-12-01).
-    pub(super) fn set_navigation_cursor(&self, ui: &Ui, response: &Response, r: Rect) {
+    /// (2026-12-01). During the drag the shape holds wherever the pointer
+    /// goes, other panels included (NC-25), and stays the one picked at
+    /// the press (NC-26: the gesture's kind is fixed then).
+    pub(super) fn set_navigation_cursor(&self, ui: &Ui, response: &Response, _r: Rect) {
         if let Some(g) = &self.navigation
             && let input::GestureKind::Navigate(kind) = g.kind
-            && r.contains(g.last)
         {
-            ui.ctx().set_cursor_icon(nav_cursor::icon(kind, true));
+            nav_cursor::show(ui.ctx(), kind, true);
         } else if response.hover_pos().is_some()
             && self.navigation.is_none()
             && let Some(kind) = nav_cursor::waiting(
@@ -68,8 +69,9 @@ impl Operandi {
             // #238: the shape shows as soon as the keys are held, before
             // the press, so the pointer says what a drag will do. A key
             // press or release is input, so the frames that change it
-            // come by themselves.
-            ui.ctx().set_cursor_icon(nav_cursor::icon(kind, false));
+            // come by themselves. Only over a view (NC-28), and over a
+            // tool's own pointer (NC-29).
+            nav_cursor::show(ui.ctx(), kind, false);
         }
     }
 
@@ -216,6 +218,8 @@ impl Operandi {
         if self.advanced_widgets_hidden() {
             return;
         }
+        // Particle counts and the many-copies warning (view_counts.rs).
+        self.draw_view_counts(painter, r, display_scene);
         // Show View Information (off by default) shows this text, and
         // Show Viewport Controls and Information off hides it too.
         if self.display.settings.drawing.controls && self.display.settings.drawing.info {
@@ -290,7 +294,7 @@ impl Operandi {
     /// The work plane widget in the view's corner: the plane's square, the
     /// three axes and which plane it is.
     pub(super) fn draw_plane_widget(&self, painter: &Painter, r: Rect, plane: u8) {
-        if self.advanced_widgets_hidden() {
+        if self.advanced_widgets_hidden() || self.cycles_hides_overlays() {
             return;
         }
         if self.plane_widget {
@@ -359,7 +363,7 @@ impl Operandi {
         response: &Response,
         r: Rect,
     ) {
-        if self.advanced_widgets_hidden() {
+        if self.advanced_widgets_hidden() || self.cycles_hides_overlays() {
             return;
         }
         // TWK-02: with Tweak live, what a press would grab.
@@ -407,7 +411,6 @@ impl Operandi {
         if self.sculpt.brush.is_some() {
             self.draw_sculpt_cursor(painter, response.hover_pos(), r);
         }
-        #[cfg(feature = "painting")]
         self.draw_paint_cursor(painter, response.hover_pos(), r);
         // Pen tablet debug readout (OPERANDI_PEN_DEBUG=1; off by
         // default): live pressure, tilt and pen end.
@@ -434,9 +437,28 @@ impl Operandi {
     /// (TL-71): locators, labels, item handles, the camera and render
     /// frames, and the frame time.
     pub(super) fn draw_view_hud(&self, ui: &mut Ui, ctx: &Context, painter: &Painter, r: Rect) {
-        if self.advanced_widgets_hidden() {
-            return;
+        if !self.advanced_widgets_hidden() && !self.cycles_hides_overlays() {
+            self.draw_scene_hud(ctx, painter, r);
         }
+        self.draw_storm_status(ui, self.drawing_view, r);
+        self.draw_cycles_view_status(ui, self.drawing_view, r);
+        // Window > Frame Time, or while an orbit benchmark runs.
+        if self.show_frame_time || self.orbit_bench.is_some() {
+            painter.text(
+                r.right_top() + vec2(-10., 10.),
+                Align2::RIGHT_TOP,
+                format!(
+                    "{}\n{}",
+                    self.frame_stats.label(),
+                    self.frame_stats.rebuilds_label()
+                ),
+                FontId::monospace(12.),
+                theme::text(),
+            );
+        }
+    }
+
+    fn draw_scene_hud(&self, ctx: &Context, painter: &Painter, r: Rect) {
         self.draw_backdrop_outline(painter, r);
         self.draw_particles(painter, r);
         self.draw_locators(painter, r);
@@ -468,24 +490,9 @@ impl Operandi {
             painter.galley(at, galley, theme::viewport::selection());
         }
         self.draw_item_handles(painter, r);
-        self.draw_storm_status(ui, self.drawing_view, r);
         self.draw_camera_overlay(painter, r);
         self.draw_render_frame(painter, r);
         self.draw_overlays(painter, r);
-        // Window > Frame Time, or while an orbit benchmark runs.
-        if self.show_frame_time || self.orbit_bench.is_some() {
-            painter.text(
-                r.right_top() + vec2(-10., 10.),
-                Align2::RIGHT_TOP,
-                format!(
-                    "{}\n{}",
-                    self.frame_stats.label(),
-                    self.frame_stats.rebuilds_label()
-                ),
-                FontId::monospace(12.),
-                theme::text(),
-            );
-        }
     }
 
     /// The active tool's own drawing over the view: falloffs, MeshOp and
@@ -498,7 +505,7 @@ impl Operandi {
         response: &Response,
         r: Rect,
     ) {
-        if self.advanced_widgets_hidden() {
+        if self.advanced_widgets_hidden() || self.cycles_hides_overlays() {
             return;
         }
         self.draw_stack_ghost(painter, r);
@@ -559,6 +566,12 @@ impl Operandi {
         // TP-19: the falloff's Size boxes sit on top of the tool's
         // handles, as they win the press where both are (FO-41).
         self.draw_falloff_size_boxes(painter, r);
+        // AAX-08: Automatic's axis handle, over the tool's handles.
+        self.draw_axis_handle(
+            painter,
+            r,
+            response.hover_pos().filter(|_| self.navigation.is_none()),
+        );
         if let Some(tip) = self.draw_precision_handles(
             painter,
             r,
@@ -583,7 +596,7 @@ impl Operandi {
 
     /// The flat base's height handle (session_draw): drag it up.
     pub(super) fn draw_height_handle(&self, painter: &Painter, r: Rect) {
-        if self.advanced_widgets_hidden() {
+        if self.advanced_widgets_hidden() || self.cycles_hides_overlays() {
             return;
         }
         // The flat base's height handle (session_draw): drag it up.

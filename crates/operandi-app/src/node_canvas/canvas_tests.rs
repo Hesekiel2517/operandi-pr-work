@@ -333,3 +333,217 @@ fn drawing_odd_models_and_every_overlay_does_not_panic() {
     level.drag(&ctx, pos2(50., 40.), pos2(90., 60.));
     assert!(level.events.is_empty(), "{:?}", level.events);
 }
+
+// One Schematic step 2: the painter options the Node Material graph needs
+// (text sizes, label colour, header corners) and fitting before a frame.
+
+use super::canvas::show_fitting;
+use super::model::{CanvasBox, Port};
+use super::style::{HeaderCorners, SmallText, TextSize};
+use eframe::egui::epaint::Shape;
+
+/// One box with a header and one labelled input port.
+fn labelled_box() -> CanvasModel {
+    let text = Color32::from_rgb(200, 200, 200);
+    CanvasModel {
+        interaction: Interaction::ReadOnly,
+        boxes: vec![CanvasBox {
+            id: BoxId::new("a"),
+            rect: [100., 100., 160., 60.],
+            ports: vec![Port {
+                name: "in".into(),
+                side: Side::Input,
+                y: 36.,
+                label: Some("Scale".into()),
+                colour: text,
+                ..Port::default()
+            }],
+            title: "Noise".into(),
+            header_h: 22.,
+            look: BoxLook {
+                fill: Color32::from_gray(40),
+                header: Some(Color32::from_rgb(90, 60, 20)),
+                outline: Color32::from_gray(90),
+                text,
+                locked: false,
+            },
+            ..CanvasBox::default()
+        }],
+        ..CanvasModel::default()
+    }
+}
+
+/// One frame of `model` at `zoom`; every shape it painted, flattened.
+fn paint_once(model: &CanvasModel, style: &CanvasStyle, zoom: f32) -> Vec<Shape> {
+    let ctx = Context::default();
+    let mut view = CanvasView {
+        zoom,
+        ..CanvasView::default()
+    };
+    let raw = egui::RawInput {
+        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, SIZE)),
+        ..Default::default()
+    };
+    let out = ctx.run(raw, |ctx| {
+        CentralPanel::default().frame(Frame::NONE).show(ctx, |ui| {
+            let input = CanvasInput {
+                model,
+                style,
+                nav: &SimpleNav,
+                accepts: &accepts,
+            };
+            show(ui, &mut CanvasState::default(), &mut view, &input);
+        });
+    });
+    let mut shapes = vec![];
+    let mut stack: Vec<Shape> = out.shapes.into_iter().map(|c| c.shape).collect();
+    while let Some(s) = stack.pop() {
+        match s {
+            Shape::Vec(v) => stack.extend(v),
+            s => shapes.push(s),
+        }
+    }
+    shapes.reverse();
+    shapes
+}
+
+/// The painted texts as (text, size, colour).
+fn texts(shapes: &[Shape]) -> Vec<(String, f32, Color32)> {
+    shapes
+        .iter()
+        .filter_map(|s| match s {
+            Shape::Text(t) => {
+                let f = &t.galley.job.sections[0].format;
+                Some((t.galley.text().to_string(), f.font_id.size, f.color))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn text_size_clamps_or_hides() {
+    let hide = TextSize {
+        size: 10.,
+        min: 5.,
+        max: 14.,
+        small: SmallText::Hide,
+    };
+    let clamp = TextSize {
+        small: SmallText::Clamp,
+        ..hide
+    };
+    assert_eq!(hide.at(1.), Some(10.));
+    assert_eq!(hide.at(2.), Some(14.), "held at max");
+    assert_eq!(hide.at(0.4), None, "4 points is below 5");
+    assert_eq!(clamp.at(0.4), Some(5.), "held at min");
+    assert_eq!(clamp.at(0.5), Some(5.));
+}
+
+#[test]
+fn titles_and_labels_take_their_own_sizes_and_label_colour() {
+    let model = labelled_box();
+    let default = CanvasStyle::default();
+    // Today's default: both 12 page units, the box's text colour, both
+    // left out once they would be under 6 points.
+    let shown = texts(&paint_once(&model, &default, 1.));
+    assert_eq!(shown.len(), 2, "{shown:?}");
+    assert!(
+        shown
+            .iter()
+            .all(|(_, size, colour)| *size == 12. && *colour == Color32::from_rgb(200, 200, 200))
+    );
+    assert!(texts(&paint_once(&model, &default, 0.4)).is_empty());
+    let mut style = default;
+    style.paint.title = TextSize {
+        size: 11.,
+        min: 6.,
+        max: 16.,
+        small: SmallText::Clamp,
+    };
+    style.paint.label = TextSize {
+        size: 10.,
+        min: 5.,
+        max: 14.,
+        small: SmallText::Clamp,
+    };
+    style.paint.label_min_zoom = 0.;
+    let dim = Color32::from_rgb(160, 160, 160);
+    style.paint.label_colour = Some(dim);
+    let small = texts(&paint_once(&model, &style, 0.2));
+    assert_eq!(small[0].0, "Noise");
+    assert_eq!((small[0].1, small[1].1), (6., 5.), "held at their minimums");
+    assert_eq!(small[1].2, dim, "the label's own colour");
+    assert_eq!(
+        small[0].2,
+        Color32::from_rgb(200, 200, 200),
+        "the title keeps the box's"
+    );
+    let big = texts(&paint_once(&model, &style, 3.));
+    assert_eq!((big[0].1, big[1].1), (16., 14.), "held at their maximums");
+}
+
+/// The header band's rounding, from the header fill's rect shape.
+fn header_round(style: &CanvasStyle) -> egui::CornerRadius {
+    let band = Color32::from_rgb(90, 60, 20);
+    paint_once(&labelled_box(), style, 1.)
+        .iter()
+        .find_map(|s| match s {
+            Shape::Rect(r) if r.fill == band => Some(r.corner_radius),
+            _ => None,
+        })
+        .expect("a header band")
+}
+
+#[test]
+fn header_corners_follow_the_style() {
+    let mut style = CanvasStyle::default();
+    let top = header_round(&style);
+    assert_eq!((top.nw, top.ne, top.sw, top.se), (4, 4, 0, 0), "default");
+    style.paint.header_corners = HeaderCorners::All;
+    let all = header_round(&style);
+    assert_eq!((all.nw, all.ne, all.sw, all.se), (4, 4, 4, 4));
+}
+
+#[test]
+fn show_fitting_frames_before_the_frame() {
+    let model = labelled_box();
+    let style = CanvasStyle::default();
+    let ctx = Context::default();
+    let mut view = CanvasView::default();
+    let bounds = model.page_bounds(|_| true);
+    let mut first = None;
+    let raw = egui::RawInput {
+        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, SIZE)),
+        ..Default::default()
+    };
+    let _ = ctx.run(raw, |ctx| {
+        CentralPanel::default().frame(Frame::NONE).show(ctx, |ui| {
+            let input = CanvasInput {
+                model: &model,
+                style: &style,
+                nav: &SimpleNav,
+                accepts: &accepts,
+            };
+            let out = show_fitting(
+                ui,
+                &mut CanvasState::default(),
+                &mut view,
+                &input,
+                Some(bounds),
+            );
+            first = Some(out.transform);
+        });
+    });
+    assert!(view.fitted, "fitted");
+    let mut want = CanvasView::default();
+    want.fit(
+        Rect::from_min_size(Pos2::ZERO, SIZE),
+        style.anchor,
+        bounds,
+        style.fit,
+    );
+    assert_eq!(view, want);
+    // The frame already drew with the fitted view.
+    assert_eq!(first.map(|t| t.zoom), Some(want.zoom));
+}

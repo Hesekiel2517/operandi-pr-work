@@ -84,7 +84,7 @@ Drag a point on an edge to slide it along the edge.
 | **Snap Value** | Rounds edge points to steps along the edge. | 0.5% |
 | **Inside Polygons** | Lets you click inside a polygon to add a point there. | On |
 | **Always Raycast** | Picks only what faces you, also in wireframe. | On |
-| **Multi Slice** | Draws a dashed line from the last point to the pointer. | Off |
+| **Multi Slice** | Lets you click an edge on a polygon further along. A straight line on the screen joins it to the last point (a dashed line shows it), and every edge the line crosses gets a point. Off, each click must be on a polygon next to the last point. | Off |
 
 ### Tips
 

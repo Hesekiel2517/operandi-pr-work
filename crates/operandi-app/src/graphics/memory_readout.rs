@@ -26,9 +26,8 @@ pub(crate) struct Readout {
     /// What the system says the process holds now
     /// (graphics/process_memory.rs `Reading::now`).
     pub process: u64,
-    /// The card's own count of what the viewport holds on it (gpu.rs
-    /// `held_bytes`); on a computer whose card shares its memory this is
-    /// also in `process`, elsewhere it isn't.
+    /// Viewport mesh lists and depth-peeling allocations. On a computer that
+    /// shares graphics memory, this is also included in `process`.
     pub card: u64,
 }
 
@@ -196,7 +195,10 @@ impl Operandi {
         // processor, a software renderer) keeps the viewport's buffers in
         // the process's memory: they count here. A card of its own
         // doesn't (gpu_memory.rs draws the same line).
-        let card = self.viewport_gpu.as_ref().map_or(0, |g| g.held_bytes());
+        let card = self
+            .viewport_gpu
+            .as_ref()
+            .map_or(0, |g| g.held_bytes() + g.peel_bytes());
         let shared = self.viewport_gpu.as_ref().is_some_and(|g| {
             g.state.adapter.get_info().device_type != egui_wgpu::wgpu::DeviceType::DiscreteGpu
         });

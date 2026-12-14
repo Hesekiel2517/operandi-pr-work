@@ -15,7 +15,8 @@
 //! Moving a node on an unsaved page saves the page first (the app sends
 //! one `operandi.rig.workspaceAdd` with every node's place), so a page
 //! is never re-arranged under the user once they touch it.
-use crate::rig_schematic::{self, Node, Schematic};
+use crate::eval_state::{driver_records::Catalog, drivers::BatchId};
+use crate::rig_schematic::{self, Node, Schematic, driver_projection};
 use crate::schematic_layout::{self, Metrics};
 use crate::{Command, Editor, Scene};
 use serde::{Deserialize, Serialize};
@@ -90,7 +91,11 @@ pub fn pages(scene: &Scene) -> Vec<(PageId, String)> {
         .iter()
         .map(|w| (PageId::Saved(w.id), w.name.clone()))
         .collect();
-    let rig = !scene.animation.rig.pieces.is_empty();
+    let rig = !scene.animation.rig.pieces.is_empty()
+        || scene
+            .items
+            .iter()
+            .any(|item| !item.common.kit_drivers.is_empty());
     if saved.is_empty() {
         if rig {
             out.push((PageId::All, "Workspace".into()));
@@ -116,6 +121,14 @@ fn unplaced_pieces(scene: &Scene) -> Vec<String> {
         .pieces
         .iter()
         .map(|p| format!("piece:{}", p.id))
+        .chain(scene.items.iter().flat_map(|item| {
+            (0..item.common.kit_drivers.records().len()).map(|slot| {
+                driver_projection::key(BatchId {
+                    item: item.id,
+                    slot,
+                })
+            })
+        }))
         .filter(|k| !placed.contains(k.as_str()))
         .collect()
 }
@@ -139,6 +152,11 @@ fn item_node(scene: &Scene, id: u64) -> Option<Node> {
 
 /// Whether `key` names an item or piece in the scene.
 fn exists(scene: &Scene, key: &str) -> bool {
+    if let Some(id) = driver_projection::parse(key) {
+        return scene
+            .item(id.item)
+            .is_some_and(|item| id.slot < item.common.kit_drivers.records().len());
+    }
     match key.split_once(':') {
         Some(("item", id)) => id.parse().ok().and_then(|i| scene.item(i)).is_some(),
         Some(("piece", id)) => id
@@ -204,7 +222,11 @@ fn with_their_items(full: &Schematic, pieces: &[String]) -> BTreeSet<String> {
 
 /// What page `id` shows (SC-01, SC-14, SC-16, SC-73, SC-74).
 pub fn page(scene: &Scene, id: PageId, m: &Metrics) -> PageView {
-    let full = rig_schematic::build(scene);
+    page_with_drivers(scene, id, m, &Catalog::new())
+}
+
+pub fn page_with_drivers(scene: &Scene, id: PageId, m: &Metrics, catalog: &Catalog) -> PageView {
+    let full = rig_schematic::build_with_drivers(scene, catalog);
     let mut view = PageView::default();
     match id {
         PageId::All | PageId::Unplaced => {

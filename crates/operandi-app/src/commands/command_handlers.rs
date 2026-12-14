@@ -204,6 +204,7 @@ fn answers(r: &mut Commands) {
     selection_answers(r);
     deform_answers(r);
     toggle_answers(r);
+    crate::rigging::acs3_rig_clay_ui::answers(r);
     r.answer("operandi.view3d.advancedDetail", |a, call| {
         use crate::view::advanced_view::Detail;
         let current = a.display.settings.drawing.advanced.detail;
@@ -840,6 +841,7 @@ fn build() -> Commands {
     crate::commands::default_key_commands::register(&mut r);
     crate::commands::work_plane_commands::register(&mut r);
     super::center_pivot_commands::register(&mut r);
+    crate::render::cycles_view::register(&mut r);
     crate::items::replicator_ui::register(&mut r);
     on_words(&mut r, &["operandi.item.gpuUnload"], |a, c| {
         a.gpu_unload_command(c.rest)
@@ -858,7 +860,6 @@ fn build() -> Commands {
     texture_tools(&mut r);
     answers(&mut r);
     kit_downloads_and_libraries(&mut r);
-    #[cfg(feature = "painting")]
     crate::painting::register(&mut r);
     r
 }
@@ -891,6 +892,9 @@ fn key_commands(r: &mut Commands) {
 /// library folders (`operandi.kit.libraryFolder`,
 /// kit_library_preferences.rs).
 fn kit_downloads_and_libraries(r: &mut Commands) {
+    on_words(r, &["operandi.kit.tool"], |a, c| {
+        a.kit_command(c.entry.name, c.rest)
+    });
     on_words(r, &["operandi.kit.get"], |a, c| a.kit_get_command(c.rest));
     on_words(r, &["operandi.kit.libraryFolder"], |a, c| {
         a.kit_library_folder_command(c.rest)
@@ -1000,13 +1004,13 @@ fn menu_answers(r: &mut Commands) {
                     .and_then(|b| b[0].map(str::to_owned))
             })
             .unwrap_or_default();
-        CommandState::lit(a.palette_open(&hash))
+        CommandState::lit(a.palette_shown(&hash))
     })
     .unwrap_or_else(|e| panic!("{e}"));
 }
 
 /// An `on:` argument (`true`, `false`; missing toggles).
-fn on_word(rest: &str) -> std::result::Result<Option<bool>, String> {
+pub(crate) fn on_word(rest: &str) -> std::result::Result<Option<bool>, String> {
     crate::workbench::on_arg(named_word(rest, "on", 0).as_deref())
 }
 
@@ -1615,9 +1619,7 @@ fn tool_phrases(r: &mut Commands) {
     });
     on(r, &["solid sketch"], |a, _| a.start_solid_sketch(true));
     on(r, &["bridge"], |a, _| a.run(Command::ArmBridge));
-    on(r, &["polygon reduction"], |a, _| {
-        a.run(Command::ArmReduction)
-    });
+    on(r, &["polygon reduction"], |a, _| a.start_reduction());
     on(r, &["bridge reset"], |a, _| a.run(Command::ResetBridge));
     on(r, &["tool properties"], |a, _| {
         a.tool_properties_open = true;
@@ -1643,6 +1645,7 @@ fn tool_phrases(r: &mut Commands) {
     on(r, &["add point"], |a, _| {
         a.toggle_edge_click(edge_panel::EdgeClick::AddPoint)
     });
+    crate::anim::channel_haul_ui::register(r);
     on(r, &["spike"], |a, _| a.run(Command::ArmSpike));
     on(r, &["spike reset"], |a, _| a.run(Command::ResetSpike));
     // MN-05.3: with no tool active the key does nothing (the menu entry is
@@ -1871,6 +1874,7 @@ fn history_and_view_phrases(r: &mut Commands) {
     on(r, &["items"], |a, _| a.run(Command::Mode(Mode::Item)));
     on(r, &["materials"], |a, _| a.toggle_tag_mode(false));
     on(r, &["select next mode"], |a, _| a.select_next_mode());
+    on(r, &["toggle item mode"], |a, _| a.toggle_item_mode());
     on(r, &["more", "select more"], |a, _| {
         a.run(Command::Selection(SelectionOperation::More))
     });

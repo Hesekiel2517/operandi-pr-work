@@ -5,6 +5,7 @@ use super::*;
 mod animation;
 mod app_history;
 mod center_pivot;
+mod cloud_set;
 mod curves;
 mod edges_vertices;
 mod falloff_curve;
@@ -14,6 +15,7 @@ mod graph_editor;
 mod instancer;
 mod item_transforms;
 mod items;
+mod kit_drivers;
 mod kits;
 mod libraries;
 mod material_rename;
@@ -27,15 +29,18 @@ mod remesh_bake;
 mod render_app;
 mod render_passes;
 mod rigs;
+mod scene_import;
 mod sculpt;
 mod selection;
 mod selection_sets;
 mod statistics;
 mod tool_starters;
 mod tool_tab_order;
+mod transform_stack;
 mod view;
 mod viewport_advanced;
 mod viewport_options;
+mod viewport_transparency;
 mod workplane_match;
 
 /// scene.saveAs export formats (Operandi's own values: the map names no
@@ -108,6 +113,7 @@ const SECTIONS: &[&[Entry]] = &[
     curves::COMMANDS,
     edges_vertices::COMMANDS,
     viewport_advanced::COMMANDS,
+    viewport_transparency::COMMANDS,
     viewport_options::COMMANDS,
     items::COMMANDS,
     instancer::COMMANDS,
@@ -117,11 +123,13 @@ const SECTIONS: &[&[Entry]] = &[
     graph_editor::COMMANDS,
     item_transforms::COMMANDS,
     center_pivot::COMMANDS,
+    transform_stack::COMMANDS,
     workplane_match::COMMANDS,
     nodes::COMMANDS,
     presets_layouts::COMMANDS,
     pies::COMMANDS,
     libraries::COMMANDS,
+    kit_drivers::COMMANDS,
     kits::COMMANDS,
     statistics::COMMANDS,
     selection_sets::COMMANDS,

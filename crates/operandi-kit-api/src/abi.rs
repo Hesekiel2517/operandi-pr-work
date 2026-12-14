@@ -127,3 +127,8 @@ pub struct KitV4 {
 }
 
 pub type OpenKit = unsafe extern "C" fn(*const HostV4, *mut KitV4) -> Status;
+
+/// Optional `op_mesh_positions_<callback>` symbol requested by the manifest.
+/// JSON arguments and input bytes live for the call. On success the kit fills
+/// the entire host-owned XYZ buffer. It must not retain any of the pointers.
+pub type EvaluatePositions = unsafe extern "C" fn(Text, Span<u8>, Buffer<u8>) -> Status;

@@ -87,7 +87,7 @@ What to expect:
   that takes about ten seconds, then Arnold renders with a watermark.
 - USD's simple shapes (a Cube prim in an imported file) don't draw in
   Arnold; Operandi's own meshes do.
-- The 3D view's live mode (**Display > Storm**) stays Storm only.
+- The Hydra option in the 3D view's **Display** menu is **Storm**.
   Arnold's first live picture works, but it doesn't follow the camera
   yet.
 
@@ -156,7 +156,7 @@ What to expect:
   under **Renderer Settings**.
 - A scene with no lights renders by its environment alone, as in
   Cycles (3Delight's own camera light is off).
-- The 3D view's live mode (**Display > Storm**) stays Storm only.
+- The Hydra option in the 3D view's **Display** menu is **Storm**.
 
 ## Storm's settings
 
@@ -230,6 +230,7 @@ Outputs:
 | **Depth** | Distance from the camera along its view axis; the background is far away. |
 | **Shading Normal**, **Geometric Normal** | The world-space normal of the surface Storm drew. |
 | **Segment ID** | Each item's segment colour. |
+| **Diffuse Color** | The surfaces' base colour, unlit (metals included): the scene drawn a second time with no lights. Cycles writes metals dark here, as they have no diffuse colour. |
 
 Other Render Outputs are left out, with a note naming them.
 
@@ -265,8 +266,8 @@ usual. Storm's picture is ready almost at once and the status reads
 
 A 3D view can be drawn live by Storm instead of Operandi's own shading:
 real materials and image maps, the Environment's light, and the scene's
-lights, while you model. Cycles stays the renderer for shadows, bounced
-light, reflections and glass.
+lights, while you model. For shadows, bounced light, reflections and glass,
+see [Cycles in the viewport](cycles-viewport.md).
 
 1. Open the view's **Display** menu (the button naming the shading
    style in the view's header).
@@ -277,6 +278,14 @@ items' wire, points, edges, the selection and every tool handle still
 draw on top, and they hide behind Storm's surfaces just as they hide
 behind Operandi's own. Selecting and picking work as always: they use
 Operandi's geometry, not Storm's picture.
+
+- **Selected polygons** show as a see-through tint of the selection
+  colour over Storm's surfaces, with their edges in the selection colour,
+  so Storm's own shading still shows through them.
+- **While something moves** (a drag, playback), Storm's picture can be a
+  moment behind the scene. The selection wire, points and selected
+  polygons then stay with the picture, so they don't slide off the mesh,
+  and catch up with it when it catches up.
 
 - **Tumbling** sends Storm only the camera, so it stays smooth.
   **Editing** sends only what changed: a moved item sends its place, an

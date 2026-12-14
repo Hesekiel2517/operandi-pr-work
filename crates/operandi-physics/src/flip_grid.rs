@@ -28,9 +28,21 @@ pub(crate) struct Transfer {
     pub known: [Vec<bool>; 3],
 }
 
+/// One of the eight faces around a point, as [`corners`] visits them.
+pub(crate) struct Corner {
+    /// The face's index in its axis's face grid.
+    pub face: usize,
+    /// Its trilinear weight.
+    pub weight: f32,
+    /// The face's position minus the point's, in voxels.
+    pub delta: [f32; 3],
+    /// How the weight changes as the point moves, per voxel.
+    pub gradient: [f32; 3],
+}
+
 /// The faces across `axis` around `g` (voxels from the grid's corner) with
 /// their trilinear weights; corners outside the grid are skipped.
-fn corners(d: &Dims, axis: usize, g: [f32; 3], mut visit: impl FnMut(usize, f32)) {
+pub(crate) fn corners(d: &Dims, axis: usize, g: [f32; 3], mut visit: impl FnMut(&Corner)) {
     let size = d.face_size(axis);
     let offset = Dims::node_offset(Some(axis));
     let mut base = [0i64; 3];
@@ -42,24 +54,36 @@ fn corners(d: &Dims, axis: usize, g: [f32; 3], mut visit: impl FnMut(usize, f32)
         frac[a] = x - f;
     }
     for corner in 0..8 {
+        let up = [0, 1, 2].map(|a| (corner >> a) & 1 == 1);
         let mut weight = 1.0;
-        let mut index = 0usize;
+        let mut face = 0usize;
         let mut stride = 1usize;
         let mut inside = true;
         for a in 0..3 {
-            let up = (corner >> a) & 1 == 1;
-            let at = base[a] + i64::from(up);
+            let at = base[a] + i64::from(up[a]);
             if at < 0 || at >= size[a] as i64 {
                 inside = false;
                 break;
             }
-            weight *= if up { frac[a] } else { 1.0 - frac[a] };
-            index += at as usize * stride;
+            weight *= if up[a] { frac[a] } else { 1.0 - frac[a] };
+            face += at as usize * stride;
             stride *= size[a];
         }
-        if inside && weight > 0.0 {
-            visit(index, weight);
+        if !inside {
+            continue;
         }
+        let factor = |b: usize| if up[b] { frac[b] } else { 1.0 - frac[b] };
+        let gradient = [0, 1, 2].map(|a| {
+            let sign = if up[a] { 1.0 } else { -1.0 };
+            (0..3).filter(|&b| b != a).fold(sign, |g, b| g * factor(b))
+        });
+        let delta = [0, 1, 2].map(|a| f32::from(u8::from(up[a])) - frac[a]);
+        visit(&Corner {
+            face,
+            weight,
+            delta,
+            gradient,
+        });
     }
 }
 
@@ -70,15 +94,28 @@ pub(crate) fn grid_point(d: &Dims, p: [f32; 3]) -> [f32; 3] {
 
 /// Particle to grid: each face's weighted mean velocity.
 pub(crate) fn to_grid(d: &Dims, positions: &[[f32; 3]], velocities: &[[f32; 3]]) -> Transfer {
+    spread(d, positions, |i, axis, _| velocities[i][axis])
+}
+
+/// Particle to grid with each particle's own value per face: `value(i,
+/// axis, corner)` is what particle `i` gives the face across `axis` at
+/// `corner`. A face's velocity is the weighted mean of what it got.
+pub(crate) fn spread(
+    d: &Dims,
+    positions: &[[f32; 3]],
+    value: impl Fn(usize, usize, &Corner) -> f32,
+) -> Transfer {
     let mut vel: Faces = [0, 1, 2].map(|a| vec![0.0f32; d.face_size(a).iter().product()]);
     let mut weight: Faces = vel.clone();
-    for (p, v) in positions.iter().zip(velocities) {
+    for (i, p) in positions.iter().enumerate() {
         let g = grid_point(d, *p);
         for axis in 0..3 {
             let (vel, weight) = (&mut vel[axis], &mut weight[axis]);
-            corners(d, axis, g, |face, w| {
-                vel[face] += w * v[axis];
-                weight[face] += w;
+            corners(d, axis, g, |c| {
+                if c.weight > 0.0 {
+                    vel[c.face] += c.weight * value(i, axis, c);
+                    weight[c.face] += c.weight;
+                }
             });
         }
     }

@@ -74,6 +74,22 @@ impl Default for SubdivisionSettings {
 /// is an Operandi budget (a quad becomes 4^L quads).
 pub const MAX_LEVEL: u8 = 6;
 
+/// Highest level a typed or scripted value may have. A level multiplies the
+/// quads by 4, so the real guard is [`check_level_size`] against the mesh
+/// size limit; `MAX_LEVEL` stays the slider range and the "no cap" default.
+pub const HARD_MAX_LEVEL: u8 = 12;
+
+/// Refuse levels whose result would pass the mesh size limit.
+fn check_level_size(polygons: usize, levels: u32) -> Result<()> {
+    let grown = 4usize
+        .checked_pow(levels)
+        .and_then(|g| g.checked_mul(polygons));
+    match grown {
+        Some(n) if n <= crate::MAX_MESH_ELEMENTS => Ok(()),
+        _ => Err("Subdivision would pass the mesh size limit; lower the level".into()),
+    }
+}
+
 /// Which key was pressed (SDV-01).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Toggle {
@@ -1184,9 +1200,13 @@ fn surface_with(
         settings.catmull_clark_level,
         settings.boundary_rule,
     );
-    if subdivision_level > MAX_LEVEL || catmull_clark_level > MAX_LEVEL {
-        return Err(format!("Subdivision levels go up to {MAX_LEVEL}"));
+    if subdivision_level > HARD_MAX_LEVEL || catmull_clark_level > HARD_MAX_LEVEL {
+        return Err(format!("Subdivision levels go up to {HARD_MAX_LEVEL}"));
     }
+    check_level_size(
+        mesh.faces.len(),
+        u32::from(subdivision_level.max(catmull_clark_level)),
+    )?;
     let mut out = Mesh {
         vertices: mesh.vertices.clone(),
         ..Default::default()
@@ -1624,8 +1644,8 @@ impl crate::Editor {
         Ok(())
     }
 
-    /// SDV-01/02: flip the selected polygons, or all visible meshes when
-    /// the current mode has no selection (#845). UIC-226: one undo step.
+    /// SDV-01/02: flip the selected polygons, or the active mesh’s polygons
+    /// when the current mode has no selection. UIC-226: one undo step.
     pub(crate) fn toggle_subdivision(&mut self, which: Toggle) -> Result<()> {
         let label = match which {
             Toggle::Subdivision => "Toggle Subdivision",
@@ -1634,7 +1654,7 @@ impl crate::Editor {
         self.subdivision_ready(label)?;
         let selection = &self.scene.selection;
         let component_count = selection.component_count();
-        let all_visible = match selection.mode {
+        let empty_selection = match selection.mode {
             crate::Mode::Item | crate::Mode::Center | crate::Mode::Pivot => {
                 selection.item.is_none() && selection.also.is_empty()
             }
@@ -1648,18 +1668,16 @@ impl crate::Editor {
                     })
             }
         };
-        let items = if all_visible {
-            self.scene
-                .items
-                .iter()
-                .filter(|item| {
-                    item.is_mesh()
-                        && self.scene.drawn_in_viewport(item.id, true)
-                        // SAFE-05: stack results are not editable cages.
-                        && (item.mesh_stack.is_none() || self.base_edit == Some(item.id))
-                })
-                .map(|item| item.id)
-                .collect()
+        let items = if empty_selection {
+            let Some(item) = self.scene.active().filter(|item| {
+                item.is_mesh()
+                    && self.scene.drawn_in_viewport(item.id, true)
+                    // SAFE-05: stack results are not editable cages.
+                    && (item.mesh_stack.is_none() || self.base_edit == Some(item.id))
+            }) else {
+                return Ok(());
+            };
+            vec![item.id]
         } else if selection.mode == crate::Mode::Polygon && component_count != 0 {
             self.scene
                 .active_meshes()
@@ -1681,8 +1699,8 @@ impl crate::Editor {
             let item = self.scene.item(id).ok_or("Missing mesh")?;
             let mesh = &item.mesh;
             let polygons;
-            let faces = if all_visible && (0..mesh.faces.len()).any(|f| mesh.is_polyline(f)) {
-                // A scene-wide toggle leaves line elements alone.
+            let faces = if empty_selection && (0..mesh.faces.len()).any(|f| mesh.is_polyline(f)) {
+                // A whole-mesh toggle skips line elements.
                 polygons = (0..mesh.faces.len())
                     .filter(|&f| !mesh.is_polyline(f))
                     .map(|f| f as u32)
@@ -1691,7 +1709,7 @@ impl crate::Editor {
                     continue;
                 }
                 &polygons[..]
-            } else if all_visible && mesh.faces.is_empty() {
+            } else if empty_selection && mesh.faces.is_empty() {
                 continue;
             } else if selection.mode == crate::Mode::Polygon {
                 selection.faces_of(id)
@@ -1721,12 +1739,12 @@ impl crate::Editor {
     /// SDV-03: levels and rules for the active mesh, one undo step.
     pub(crate) fn set_subdivision(&mut self, settings: SubdivisionSettings) -> Result<()> {
         self.subdivision_ready("changing subdivision")?;
-        if settings.subdivision_level > MAX_LEVEL
-            || settings.catmull_clark_level > MAX_LEVEL
-            || settings.subdivision_render_level > MAX_LEVEL
-            || settings.catmull_clark_render_level > MAX_LEVEL
+        if settings.subdivision_level > HARD_MAX_LEVEL
+            || settings.catmull_clark_level > HARD_MAX_LEVEL
+            || settings.subdivision_render_level > HARD_MAX_LEVEL
+            || settings.catmull_clark_render_level > HARD_MAX_LEVEL
         {
-            return Err(format!("Subdivision levels go up to {MAX_LEVEL}"));
+            return Err(format!("Subdivision levels go up to {HARD_MAX_LEVEL}"));
         }
         let item = self.scene.active().ok_or("Select a mesh")?;
         if item.subdivision.clone().unwrap_or_default() == settings {

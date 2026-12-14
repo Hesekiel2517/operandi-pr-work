@@ -104,9 +104,28 @@ pub fn evaluated_world(scene: &Scene, item: u64) -> DMat4 {
 }
 
 fn item_name(scene: &Scene, id: u64) -> String {
+    if id == crate::layer_channels::RENDER_ITEM_KEY {
+        return "Render".into();
+    }
+    if let Some(layer) = crate::layer_channels::layer_of(id) {
+        return format!("layer {layer}");
+    }
     scene
         .item(id)
         .map_or_else(|| format!("item {id}"), |i| i.name.clone())
+}
+
+/// A user channel's owner: an item, or a Shader Tree layer by its channel
+/// key (`layer_channels::key_item`; layers and the Render item hold user
+/// channels too).
+fn check_owner(scene: &Scene, id: u64) -> Result<(), String> {
+    match crate::layer_channels::layer_of(id) {
+        // The Render item (RS-T10): always there.
+        Some(0) => Ok(()),
+        Some(layer) if scene.shader_tree.get(layer).is_some() => Ok(()),
+        Some(layer) => Err(format!("No layer {layer}")),
+        None => check_item(scene, id),
+    }
 }
 
 fn check_item(scene: &Scene, id: u64) -> Result<(), String> {
@@ -815,7 +834,7 @@ fn rig_user_channel_add(e: &mut Editor, a: &Args) -> Out {
     let item = id(a, "item")?
         .or(e.scene.selection.item)
         .ok_or("Give item")?;
-    check_item(&e.scene, item)?;
+    check_owner(&e.scene, item)?;
     let name = text_arg(a, "name")?.ok_or("Give name")?.trim().to_owned();
     if name.is_empty() || name.contains(|c: char| c.is_whitespace() || c == ':' || c == ',') {
         return Err("A user channel name has no spaces, colons or commas".into());
@@ -828,6 +847,7 @@ fn rig_user_channel_add(e: &mut Editor, a: &Args) -> Out {
         .unwrap_or("scalar")
         .to_ascii_lowercase();
     rig::mode_components(&mode).ok_or_else(|| format!("Unknown mode {mode}"))?;
+    check_colour_mode(ty, &mode)?;
     let channel = rig::UserChannel {
         item,
         name: name.clone(),
@@ -871,6 +891,23 @@ fn rig_user_channel_add(e: &mut Editor, a: &Args) -> Out {
     Ok(None)
 }
 
+/// CHL-73: the colour modes hold colour values, so only Float has them.
+fn check_colour_mode(ty: rig::UserType, mode: &str) -> Result<(), String> {
+    if matches!(mode, "rgb" | "rgba") && ty != rig::UserType::Float {
+        return Err("The RGB and RGBA modes only work with the float type".into());
+    }
+    Ok(())
+}
+
+/// CHL-76: only a number channel can change to another number type, and
+/// a colour channel stays a float.
+fn check_retype(u: &rig::UserChannel, ty: rig::UserType) -> Result<(), String> {
+    if !u.ty.numeric() || !ty.numeric() {
+        return Err("Only a number channel can change to another number type".into());
+    }
+    check_colour_mode(ty, &u.mode)
+}
+
 /// `operandi.rig.userChannelEdit`.
 fn rig_user_channel_edit(e: &mut Editor, a: &Args) -> Out {
     let item = id(a, "item")?
@@ -888,11 +925,32 @@ fn rig_user_channel_edit(e: &mut Editor, a: &Args) -> Out {
     let rename = text_arg(a, "rename")?.map(str::to_owned);
     let display = text_arg(a, "display")?.map(str::to_owned);
     let (min, max, default) = (number(a, "min")?, number(a, "max")?, number(a, "default")?);
+    let (remove_min, remove_max) = (
+        flag(a, "removeMin")?.unwrap_or(false),
+        flag(a, "removeMax")?.unwrap_or(false),
+    );
+    let new_type = match text_arg(a, "type")? {
+        None => None,
+        Some(t) => Some(rig::UserType::parse(t).ok_or_else(|| format!("Unknown type {t}"))?),
+    };
+    if let Some(ty) = new_type {
+        check_retype(&e.scene.animation.rig.user[index], ty)?;
+    }
     e.anim_step("Edit User Channel", |e| {
         let old_names = e.scene.animation.rig.user[index].channel_names();
         let u = &mut e.scene.animation.rig.user[index];
         if let Some(d) = display {
             u.display = d;
+        }
+        // CHL-76: the channel keeps its name and its place in the list.
+        if let Some(ty) = new_type {
+            u.ty = ty;
+        }
+        if remove_min {
+            u.min = None;
+        }
+        if remove_max {
+            u.max = None;
         }
         if min.is_some() {
             u.min = min;
@@ -908,6 +966,7 @@ fn rig_user_channel_edit(e: &mut Editor, a: &Args) -> Out {
             // Keys and links follow the new name.
             let new_names = e.scene.animation.rig.user[index].channel_names();
             for (old, new) in old_names.iter().zip(&new_names) {
+                e.scene.rename_haul(item, old, new);
                 if let Some(c) = e
                     .scene
                     .animation
@@ -971,6 +1030,8 @@ fn rig_user_channel_remove(e: &mut Editor, a: &Args) -> Out {
             .retain(|x| !(x.item == item && x.name == name));
         for n in &names {
             e.scene.animation.channels.remove(&ChannelKey::new(item, n));
+            // CHL-183: a channel made later under this name starts clean.
+            e.scene.animation.hauls.remove(&ChannelKey::new(item, n));
         }
         remove_pieces(&mut e.scene, &links);
         Ok(true)

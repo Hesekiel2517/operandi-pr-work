@@ -459,6 +459,33 @@ pub(super) const COMMANDS: &[Entry] = &[
         .operandi()
         .args(&[opt("on", BOOL, N, None)])
         .ui(),
+    script("operandi.view.cycles", ViewportOptions, "Draws the active Perspective view live with Cycles; bare toggles.")
+        .operandi()
+        .args(&[opt("on", BOOL, N, None)])
+        .example("operandi.view.cycles on:true")
+        .ui(),
+    script("operandi.view.cyclesSettings", ViewportOptions, "Opens or edits the Operandi Cycles viewport quality settings.")
+        .operandi()
+        .args(&[
+            opt("preset", ArgType::Choice(&["fast", "full"]), N, None),
+            opt("samples", INT, N, None),
+            opt("noiseThreshold", FLOAT, N, None),
+            opt("denoise", BOOL, N, None),
+            opt("shadows", BOOL, N, None),
+            opt("reflections", BOOL, N, None),
+            opt("refraction", BOOL, N, None),
+            opt("totalBounces", INT, N, None),
+            opt("diffuseBounces", INT, N, None),
+            opt("glossyBounces", INT, N, None),
+            opt("transmissionBounces", INT, N, None),
+            opt("caustics", BOOL, N, None),
+            opt("navigationResolution", ArgType::Choice(&["auto", "1/2", "1/4", "1/8", "1/16"]), N, None),
+            opt("subdivisionCap", INT, N, None),
+            opt("textureCap", INT, N, None),
+            opt("query", BOOL, N, None),
+        ])
+        .example("operandi.view.cyclesSettings preset:fast shadows:false")
+        .ui(),
     script("operandi.view.hydra", ViewportOptions, "Draws the active view live with Storm, the Hydra kit's renderer (Hydra H4); bare toggles.")
         .operandi()
         .args(&[opt("on", BOOL, N, None)])

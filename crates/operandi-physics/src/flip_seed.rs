@@ -221,16 +221,13 @@ pub(crate) fn fill(desc: &FlipDesc, d: &Dims, seed: u64, bodies: &[PlacedCollide
         flip: desc.id,
         particle_volume: desc.particle_volume(),
         voxel_size: desc.voxel_size,
+        grid_origin: d.origin,
+        grid_size: d.n.map(|n| n as u32),
         ..FlipFrame::default()
     };
     let cap = desc.max_particles as usize;
     let blocked = |p: [f32; 3]| bodies.iter().any(|b| b.contains(p));
-    let push = |out: &mut FlipFrame, p: [f32; 3], v: [f32; 3]| {
-        out.ids.push(out.next_id);
-        out.positions.push(p);
-        out.velocities.push(v);
-        out.next_id += 1;
-    };
+    let push = |out: &mut FlipFrame, p: [f32; 3], v: [f32; 3]| out.push(p, v, desc.rest.as_ref());
     // Point fills first, as given.
     for fill in &desc.fills {
         if let FlipShape::Points { points } = &fill.shape {
@@ -373,10 +370,7 @@ pub(crate) fn emit(desc: &FlipDesc, seed: u64, time: &StepTime, out: &mut FlipFr
             }
             let keys = [seed, desc.id.0, n as u64, serial];
             let local = sample_shape(&e.shape, &keys);
-            out.ids.push(out.next_id);
-            out.positions.push(array(pose * vector(local)));
-            out.velocities.push(velocity);
-            out.next_id += 1;
+            out.push(array(pose * vector(local)), velocity, desc.rest.as_ref());
         }
     }
 }

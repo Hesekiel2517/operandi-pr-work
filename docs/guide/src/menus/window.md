@@ -16,6 +16,7 @@ The entries of the **Window** menu, in order. A **▸** opens a submenu. Keys in
   - **Mesh Stack** · `operandi.panel.show kind:{Mesh Stack}`
   - **UV Maps** · `operandi.panel.show kind:{UV Maps}`
   - **Vertex Maps** · `operandi.panel.show kind:{Vertex Maps}`
+  - **Channels** · `operandi.panel.show kind:{Channels}`
   - **Preset Browser** · `operandi.panel.show kind:{Preset Browser}`
   - **Command History** · `operandi.panel.show kind:{Command History}`
   - **Vertex Normal Tools** · `operandi.panel.show kind:{Vertex Normal Tools}`

@@ -53,6 +53,16 @@ pub(super) const COMMANDS: &[Entry] = &[
     .ui()
     .example("operandi.view3d.advancedAoRadius ?"),
     script(
+        "operandi.view3d.advancedAreaLightSamples",
+        ViewportOptions,
+        "Set the samples per area or cylinder light in Advanced shading.",
+    )
+    .args(&[arg("value", FLOAT, N)])
+    .query()
+    .operandi()
+    .ui()
+    .example("operandi.view3d.advancedAreaLightSamples 16"),
+    script(
         "operandi.view3d.advancedBumpMaps",
         ViewportOptions,
         "Show bump maps in the active Advanced view.",
@@ -62,6 +72,46 @@ pub(super) const COMMANDS: &[Entry] = &[
     .operandi()
     .ui()
     .example("operandi.view3d.advancedBumpMaps ?"),
+    script(
+        "operandi.view3d.advancedColorSpace",
+        ViewportOptions,
+        "Choose how the active Advanced view shows colour: OCIO, sRGB or Linear.",
+    )
+    .args(&[arg("value", TEXT, N)])
+    .query()
+    .operandi()
+    .ui()
+    .example("operandi.view3d.advancedColorSpace OCIO"),
+    script(
+        "operandi.view3d.advancedCurvatureDisplay",
+        ViewportOptions,
+        "Set curvature shading to Off, Material or Viewport.",
+    )
+    .args(&[arg("value", TEXT, N)])
+    .query()
+    .operandi()
+    .ui()
+    .example("operandi.view3d.advancedCurvatureDisplay ?"),
+    script(
+        "operandi.view3d.advancedCurvatureIntensity",
+        ViewportOptions,
+        "Set the Advanced viewport curvature strength from 0 to 100.",
+    )
+    .args(&[arg("value", FLOAT, N)])
+    .query()
+    .operandi()
+    .ui()
+    .example("operandi.view3d.advancedCurvatureIntensity ?"),
+    script(
+        "operandi.view3d.advancedCurvatureMode",
+        ViewportOptions,
+        "Set curvature to Fast, Screen-Space Geometric or Screen-Space Normals.",
+    )
+    .args(&[arg("value", TEXT, N)])
+    .query()
+    .operandi()
+    .ui()
+    .example("operandi.view3d.advancedCurvatureMode ?"),
     script(
         "operandi.view3d.advancedDetail",
         ViewportOptions,
@@ -113,6 +163,16 @@ pub(super) const COMMANDS: &[Entry] = &[
     .ui()
     .example("operandi.view3d.advancedLighting ?"),
     script(
+        "operandi.view3d.advancedMultisampleCount",
+        ViewportOptions,
+        "Set the sample count for surface MSAA in the active Advanced view.",
+    )
+    .args(&[arg("value", TEXT, N)])
+    .query()
+    .operandi()
+    .ui()
+    .example("operandi.view3d.advancedMultisampleCount 4x"),
+    script(
         "operandi.view3d.advancedNormalMaps",
         ViewportOptions,
         "Show normal maps in the active Advanced view.",
@@ -125,12 +185,52 @@ pub(super) const COMMANDS: &[Entry] = &[
     script(
         "operandi.view3d.advancedPreset",
         ViewportOptions,
-        "Apply Quality or Simplified Modelling to the active view.",
+        "Apply an Advanced viewport preset to the active view.",
     )
     .args(&[arg("name", TEXT, N)])
     .operandi()
     .ui()
     .example("operandi.view3d.advancedPreset Quality"),
+    script(
+        "operandi.view3d.advancedProgressiveAa",
+        ViewportOptions,
+        "Set the number of still frames used for progressive anti-aliasing. One disables it.",
+    )
+    .args(&[arg("value", FLOAT, N)])
+    .query()
+    .operandi()
+    .ui()
+    .example("operandi.view3d.advancedProgressiveAa 16"),
+    script(
+        "operandi.view3d.advancedProgressiveDof",
+        ViewportOptions,
+        "Refine depth of field while the active Advanced view is still.",
+    )
+    .args(&[arg("state", BOOL, N)])
+    .query()
+    .operandi()
+    .ui()
+    .example("operandi.view3d.advancedProgressiveDof true"),
+    script(
+        "operandi.view3d.advancedScreenSpaceReflections",
+        ViewportOptions,
+        "Set screen-space reflections to Off, Fast or Blurry in the active Advanced view.",
+    )
+    .args(&[arg("value", TEXT, N)])
+    .query()
+    .operandi()
+    .ui()
+    .example("operandi.view3d.advancedScreenSpaceReflections ?"),
+    script(
+        "operandi.view3d.advancedShadowCascades",
+        ViewportOptions,
+        "Set the directional shadow splits to Off, x2, x3 or x4.",
+    )
+    .args(&[arg("value", TEXT, N)])
+    .query()
+    .operandi()
+    .ui()
+    .example("operandi.view3d.advancedShadowCascades x2"),
     script(
         "operandi.view3d.advancedShadowFilter",
         ViewportOptions,
@@ -152,6 +252,16 @@ pub(super) const COMMANDS: &[Entry] = &[
     .ui()
     .example("operandi.view3d.advancedShadowResolution ?"),
     script(
+        "operandi.view3d.advancedSurfaceAa",
+        ViewportOptions,
+        "Choose the surface anti-aliasing mode for the active Advanced view.",
+    )
+    .args(&[arg("value", TEXT, N)])
+    .query()
+    .operandi()
+    .ui()
+    .example("operandi.view3d.advancedSurfaceAa MSAA"),
+    script(
         "operandi.view3d.advancedTextures",
         ViewportOptions,
         "Show textures in the active Advanced view.",
@@ -161,4 +271,14 @@ pub(super) const COMMANDS: &[Entry] = &[
     .operandi()
     .ui()
     .example("operandi.view3d.advancedTextures ?"),
+    script(
+        "operandi.view3d.advancedWireframeAa",
+        ViewportOptions,
+        "Choose the wireframe anti-aliasing mode for the active Advanced view.",
+    )
+    .args(&[arg("value", TEXT, N)])
+    .query()
+    .operandi()
+    .ui()
+    .example("operandi.view3d.advancedWireframeAa Full"),
 ];

@@ -144,7 +144,7 @@ impl Images {
     }
 }
 
-/// Read a PNG or JPEG file: the picture for display (scaled down past
+/// Read an image file: the picture for display (scaled down past
 /// `MAX_SIDE`) and the file's own pixel size.
 pub(crate) fn decode(path: &std::path::Path) -> std::result::Result<(Pixels, (u32, u32)), String> {
     let name = path.display();
@@ -154,7 +154,7 @@ pub(crate) fn decode(path: &std::path::Path) -> std::result::Result<(Pixels, (u3
     let image = crate::image_decode::reader(path)
         .map_err(|e| format!("Can't read {name}: {e}"))?
         .decode()
-        .map_err(|e| format!("Can't read {name} as a PNG or JPEG picture: {e}"))?;
+        .map_err(|e| format!("Can't read {name}: {e}"))?;
     let size = (image.width(), image.height());
     if size.0 == 0 || size.1 == 0 {
         return Err(format!("{name} has no pixels"));

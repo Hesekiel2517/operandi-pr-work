@@ -19,13 +19,24 @@ Export writes the minimal "LXE" profile Operandi reads back.
 - `anim_import.rs`, `envelope.rs`, `actions.rs`: keys, envelopes, action
   layers.
 - `channel_set_import.rs`: channel sets (spec lxo-channel-sets).
+- `render_pass_import.rs`: render pass groups into the Render Passes
+  (#1012, provisional RP-Q14). Planned before the scene conversion
+  consumes the items, added after; material values are found by
+  rebuilding the material with the pass's values.
+- `acs3_rig_read.rs` reads ACS3 rigs (modules, guide places, panels);
+  `acs3_import.rs` maps them module by module onto Auto Rig and drops
+  the rig's own items before the scene conversion (spec lxo-acs3-rigs).
+  Both scene readers call it. The legacy branch in `mod.rs` also takes
+  format 4.1 character presets (`LXPR`) and uses their saved mesh-to-rig
+  associations to rebuild skins and rigid attachments.
 - `rig_import.rs`, `user_channels.rs`, `cameras_lights.rs`,
   `schematic_import.rs`: the rest of the scene.
 - `export.rs` (+ `export/tests.rs`) and `lxe.rs`: export and its read-back
   profile.
 - `shading_import.rs`: static surface layers under Render, built from the
   scene's item links. It shares channel conversion with material presets.
-  Texture layers and render passes stay outside this step.
+  Texture layers stay outside this step; `build` also returns which
+  layer each Modo item became, for render passes.
 - `preset_items.rs`: `.lxp` presets for the material converter.
 - `metadata.rs`, `q001.rs`, `wire.rs`: small fixed byte profiles.
 

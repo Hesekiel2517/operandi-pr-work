@@ -3,9 +3,11 @@
 //! `crate::<module>` paths still work.
 
 pub mod active_task;
+pub mod channel_haul_session;
 pub mod click_start;
 pub mod drop_action;
 pub mod haul;
+pub mod kit_tool;
 pub(crate) mod live_apply;
 pub(crate) mod mid_tool_undo;
 pub mod numeric;

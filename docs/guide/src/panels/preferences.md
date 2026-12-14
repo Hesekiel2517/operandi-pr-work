@@ -205,6 +205,16 @@ card, then the card with the most processing units. On a Mac there is
 only one graphics card, so **Automatic** and **Graphics Card** both use
 it.
 
+**Use Every Graphics Card** (on by default) lets a computer with more
+than one graphics card split each render between them, which makes it
+faster. Cards join the best card only when they are the same kind:
+with two NVIDIA RTX cards both render, but an NVIDIA card and an AMD
+card don't mix, and the CPU never joins. Each card holds the whole
+scene, so the smallest card's memory is the limit. Turn it off to keep
+one card free, for example the one driving your screens. It is greyed
+out while **Render Device** is **CPU**. The Render window's **Device**
+statistics then read like "2 x NVIDIA GeForce RTX 4090 (OptiX)".
+
 If a graphics card fails partway (a driver too old, not enough memory),
 Cycles finishes on the CPU and stays there until you restart Operandi.
 The Render window's **Device** statistics show what rendered each
@@ -237,6 +247,14 @@ See [Rendering with Storm (Hydra)](../rendering/hydra.md#arnold).
 **3Delight Folder** row once it's installed. 3Delight itself is a free
 download from its maker. See [Rendering with Storm
 (Hydra)](../rendering/hydra.md#3delight).
+
+## Mesh Stack updates during drags
+
+Mesh Stacks update as results are ready while you drag a falloff, a handle,
+or a stack value. On a heavy stack, each completed result is shown and then
+Operandi evaluates the latest drag position. To wait until you release
+the pointer, enable **Preferences > Defaults > Mesh Items > Defer Mesh
+Stacks During Interaction**.
 
 ## Common tasks
 

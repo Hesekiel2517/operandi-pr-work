@@ -74,15 +74,12 @@ impl ToolSet {
                 Category::Curve,
             ],
             Self::Uv => vec![Category::Uv],
-            #[cfg(feature = "painting")]
             Self::Brush => vec![
                 Category::Sculpt,
                 Category::Paint,
                 Category::VertexMaps,
                 Category::PaintUtilities,
             ],
-            #[cfg(not(feature = "painting"))]
-            Self::Brush => vec![Category::Sculpt],
             // Deformers, Controls and Rename Properties are left out until
             // commands exist to fill them.
             Self::Setup => [
@@ -190,11 +187,8 @@ pub(crate) fn form_for(shown: Category) -> &'static str {
         Category::GameVertexMap => forms::GAME_VERTEX_MAP_FORM,
         Category::Baking => forms::BAKING_FORM,
         Category::Animation => forms::ANIMATION_FORM,
-        #[cfg(feature = "painting")]
         Category::Paint => forms::PAINT_FORM,
-        #[cfg(feature = "painting")]
         Category::VertexMaps => forms::VERTEX_MAPS_FORM,
-        #[cfg(feature = "painting")]
         Category::PaintUtilities => forms::PAINT_UTILITIES_FORM,
     }
 }
@@ -278,42 +272,14 @@ pub(crate) enum Category {
     Baking,
     /// The Animation set's one form (`toolbox.animation.json`).
     Animation,
-    /// Paint Tools (painting builds only, PNT-85).
-    #[cfg(feature = "painting")]
+    /// Paint Tools (PNT-85).
     Paint,
     /// The Sculpt/Paint set's Vertex Map Tools tab (PNT-211).
-    #[cfg(feature = "painting")]
     VertexMaps,
     /// The Sculpt/Paint set's Utilities tab (PNT-212).
-    #[cfg(feature = "painting")]
     PaintUtilities,
 }
 impl Category {
-    #[cfg(not(feature = "painting"))]
-    pub(crate) const ALL: [Self; 21] = [
-        Self::Create,
-        Self::Select,
-        Self::Deform,
-        Self::Duplicate,
-        Self::Polygon,
-        Self::Edge,
-        Self::Vertex,
-        Self::Edit,
-        Self::Topology,
-        Self::Curve,
-        Self::Sculpt,
-        Self::Uv,
-        Self::Rig,
-        Self::Workbench,
-        Self::Setup,
-        Self::Constraints,
-        Self::InverseKinematics,
-        Self::Weighting,
-        Self::GameVertexMap,
-        Self::Baking,
-        Self::Animation,
-    ];
-    #[cfg(feature = "painting")]
     pub(crate) const ALL: [Self; 24] = [
         Self::Create,
         Self::Select,
@@ -369,11 +335,8 @@ impl Category {
             Self::GameVertexMap => "Vertex Map",
             Self::Baking => "Baking",
             Self::Animation => "Animation",
-            #[cfg(feature = "painting")]
             Self::Paint => "Paint",
-            #[cfg(feature = "painting")]
             Self::VertexMaps => "Vertex Maps",
-            #[cfg(feature = "painting")]
             Self::PaintUtilities => "Utilities",
         }
     }
@@ -1559,7 +1522,6 @@ impl Operandi {
 impl Operandi {
     /// A tab's name in the strip: a toolbox set names its own (PNT-211).
     pub(crate) fn category_tab_label(&self, c: Category) -> &'static str {
-        #[cfg(feature = "painting")]
         if let Some(label) = self.paint_set_label(c) {
             return label;
         }

@@ -22,13 +22,13 @@ const SPACING: f32 = 0.05;
 const DOMAIN_MIN: Vec3 = [-1.0, -0.3, -0.25];
 const DOMAIN_MAX: Vec3 = [1.0, 1.5, 0.25];
 
-fn run(setup: SimSetup, to: i32) -> Simulation {
+pub(crate) fn run(setup: SimSetup, to: i32) -> Simulation {
     let mut sim = Simulation::new(setup).unwrap();
     sim.advance_to(to, &AtomicBool::new(false), |_| {}).unwrap();
     sim
 }
 
-fn points(sim: &Simulation, frame: i32) -> MpmFrame {
+pub(crate) fn points(sim: &Simulation, frame: i32) -> MpmFrame {
     sim.frame(frame).unwrap().state.mpms[0].clone()
 }
 
@@ -38,7 +38,7 @@ fn all_points(sim: &Simulation, frame: i32) -> Vec<MpmFrame> {
 
 /// Points `SPACING` apart filling the box from `lo` to `hi`, lattice
 /// centred in it.
-fn block(lo: Vec3, hi: Vec3) -> Vec<Vec3> {
+pub(crate) fn block(lo: Vec3, hi: Vec3) -> Vec<Vec3> {
     let n: [usize; 3] = std::array::from_fn(|a| ((hi[a] - lo[a]) / SPACING).round() as usize);
     let mut out = Vec::new();
     for k in 0..n[2] {
@@ -56,7 +56,7 @@ fn block(lo: Vec3, hi: Vec3) -> Vec<Vec3> {
 
 /// A slab material body of these points; liquids a quarter as stiff as
 /// the default, so they need half the substeps.
-fn slab(material: MpmMaterial, points: Vec<Vec3>) -> MpmDesc {
+pub(crate) fn slab(material: MpmMaterial, points: Vec<Vec3>) -> MpmDesc {
     let material = match material {
         MpmMaterial::Liquid {
             bulk_modulus,
@@ -78,7 +78,7 @@ fn slab(material: MpmMaterial, points: Vec<Vec3>) -> MpmDesc {
 }
 
 /// A ground and one material body.
-fn scene(desc: MpmDesc, frames: i32) -> SimSetup {
+pub(crate) fn scene(desc: MpmDesc, frames: i32) -> SimSetup {
     let (ground, ground_collider) = ground();
     SimSetup {
         settings: settings(frames),
@@ -98,7 +98,7 @@ fn scene(desc: MpmDesc, frames: i32) -> SimSetup {
 }
 
 /// A column 40 cm wide and 80 cm tall standing on the ground.
-fn column() -> Vec<Vec3> {
+pub(crate) fn column() -> Vec<Vec3> {
     block([-0.2, 0.0, -0.05], [0.2, 0.8, 0.05])
 }
 

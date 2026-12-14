@@ -108,24 +108,43 @@ replaces it. Turn a step's eye off and it sets nothing.
 
 Deformers live in their own **Deformers** folder when you add a step. They
 only move points: they never add or remove any, so the mesh's polygons stay
-the same. Each one moves the points its **Selection** picked (every point
-with no Selection) by its **Strength**: 100% moves them fully, 50% half
-way. Add a falloff to a deformer's **Falloffs** row to fade it out across
-the mesh as well (see [Falloffs in the Mesh Stack](mesh-stack-falloffs.md)). Put a **Falloff** step below a deformer to fade it out across the mesh.
+the same. A deformer has no **Selection**. Its **Influence** section says
+which points it moves:
+
+- **Type** picks them: **Entire Mesh** (every point, the default),
+  **Weight Map** (points with a weight above 0, each moved by its share of
+  its weight), **Vertex Selection Set**, **Material**, **Part** or
+  **Polygon Selection Set** (the points of the polygons with that tag or
+  in that set).
+- Under it, a row named for the Type (**Weight Map Name**, **Selection Set
+  Name**, **Material Name** or **Part Name**) lists the maps or tags the
+  mesh has; pick one. If the name is empty or the mesh doesn't have it,
+  the step moves nothing and says so on its row.
+
+Turn a deformer off with its eye in the stack. **Strength** scales the move:
+100% moves the points fully, 50% half way. Add a falloff to a deformer's
+**Falloffs** row to fade it out across the mesh as well (see
+[Falloffs in the Mesh Stack](mesh-stack-falloffs.md)); a falloff and a
+Weight Map multiply.
+
+Scenes from earlier versions open with their deformers' Selection turned
+into a vertex selection set named after the step (so the same points
+move), when only deformers are below it. Otherwise the step moves the
+entire mesh and its row says so until you set its Influence. Old **Vortex**
+steps open as **Twist** using its spiral, and old **Weight Influence**
+steps open as a **Transform Effector** with Weight Map influence.
 
 With no curve to follow, the curve deformers pass the mesh through.
 
 | Step | What it does |
 |---|---|
-| **Bend** | Curls the points into an arc. Points further along the **Spine** (from **Center**) turn further, up to the full **Angle** at the spine's end, around **Axis**. Points beyond the end turn with it; points behind the center stay, or mirror with **Both Sides**. |
-| **Twist** | Turns the points around a line through **Center** along **Axis**. Points at the center don't turn; points at **Length** along the axis, and beyond, turn by the full **Angle**. |
+| **Bend** | Curls the points into an arc along **Axis**, from **Center**. With **Use Length** on, the bend builds up over **Length** to the full **Angle**; with it off, **Radius** sets the arc's radius instead (it is greyed while Use Length is on). Points beyond carry on bent at the full amount; points behind the center stay. A new Bend (Angle 0°) changes nothing. |
+| **Twist** | Turns the points around a line through **Center** along **Axis**. **Twist Per Unit** turns them more for every metre along the axis; **Taper Per Unit** widens (or, below 0%, narrows) them for every metre along it; **Spiral Amount** turns them more the further they are from the axis, by the full amount at **Spiral Radius**. With **Spiral Decay** on, the spiral fades with distance along the axis. A new Twist changes nothing. |
 | **Transform Effector** | Moves, turns and scales the points about **Center**: scaled by **Scale X/Y/Z** first, then turned by **Rotation X**, then **Y**, then **Z**, then moved by **Position X/Y/Z**. A new step changes nothing. |
 | **Rotate Effector** | Turns the points by **Angle** around a line through **Center** along **Axis**. |
 | **Magnet** | Pulls the points near **Center** by **Offset X/Y/Z**: fully at the center, fading smoothly to nothing at **Radius**. |
-| **Weight Influence** | Moves each point by **Offset X/Y/Z** times its value in the weight map named in **Map Name**, so painting the map paints the move. Points the map doesn't cover stay. |
 | **Push Influence** | Pushes each point out along its normal by **Distance**. With a **Map Name**, each point is pushed by its share of that weight map. |
 | **Morph Influence** | Moves each point by its offset in the morph map named in **Map Name**, times **Strength**, so you can dial a morph in partway, or past 100%. |
-| **Vortex** | Swirls the points around a line through **Center** along **Axis**: points on the line turn by the full **Angle**, and the turn fades smoothly to nothing at **Radius** from it. |
 | **Lattice** | A box cage from **Min** to **Max** with **Divisions X/Y/Z** control points. Select the step and drag a control point in the view: the points inside the box bend smoothly with it. Points outside the box don't move. Changing **Divisions** starts the control points over. |
 | **Spline Deformer** | Bends the mesh along one of its own curves (**Curve Index** counts them from 0), or one of another item's curves picked in **Curve Item** (see [Curve Item](../rigging/curve-items.md)). The distance along **Axis**, from **Start** and times **Length Scale**, becomes the distance along the curve, so a straight column follows the curve. Past the curve's ends the mesh carries on straight. The curve itself doesn't move. |
 | **Bezier Deformer** | The same bend as **Spline Deformer**, along one of the mesh's Bezier curves (**Curve Index** counts only those), or the **Curve Item**'s. |

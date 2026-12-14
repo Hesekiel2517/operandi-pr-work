@@ -10,6 +10,7 @@
 //! Two equally specific keys can both match once the user keeps a clash
 //! (Jason 2026-12-04, "warn and keep both"): then the user's own key wins
 //! over the factory's, as the Input Map's warning says.
+use crate::input_devices::frame_panel::FramePanel;
 use crate::input_devices::input;
 use crate::input_devices::keymap::{Binding, Here, KeyMap, Panel};
 use crate::{Operandi, mini_properties, pie_menu, viewport_buttons};
@@ -19,6 +20,11 @@ use eframe::egui::{Context, Event, Id, Key, Modifiers, Rect};
 const ITEMS_LIST_RECTS: &str = "items-list-key-rects";
 /// Where the Mesh Stack panel was drawn, and in which pass.
 const MESH_STACK_RECTS: &str = "mesh-stack-key-rects";
+/// Where the Channels panel was drawn (its S, I and O keys, CHL-62/65).
+const CHANNELS_LIST_RECTS: &str = "channels-list-key-rects";
+/// Where the Shader Tree was drawn (Shift+A over it shows the selection
+/// there, #1285).
+const SHADER_TREE_RECTS: &str = "shader-tree-key-rects";
 /// Schematic framing follows the pointer, including in a floating window.
 const SCHEMATIC_RECTS: &str = "schematic-key-rects";
 /// UV clipboard shortcuts follow the pointer, including in a torn-off view.
@@ -34,6 +40,16 @@ pub(crate) fn note_items_list_rect(ctx: &Context, rect: Rect) {
 /// groups the picked rows, MSS-Q11).
 pub(crate) fn note_mesh_stack_rect(ctx: &Context, rect: Rect) {
     note_rect(ctx, MESH_STACK_RECTS, rect);
+}
+
+/// Notes that the Channels panel covers `rect` this pass.
+pub(crate) fn note_channels_list_rect(ctx: &Context, rect: Rect) {
+    note_rect(ctx, CHANNELS_LIST_RECTS, rect);
+}
+
+/// Notes that the Shader Tree covers `rect` this pass.
+pub(crate) fn note_shader_tree_rect(ctx: &Context, rect: Rect) {
+    note_rect(ctx, SHADER_TREE_RECTS, rect);
 }
 
 pub(crate) fn note_uv_view_rect(ctx: &Context, rect: Rect) {
@@ -100,6 +116,8 @@ pub(crate) struct KeyScope {
     pub(crate) items_list: bool,
     /// The pointer is over the Mesh Stack panel.
     pub(crate) mesh_stack: bool,
+    /// The pointer is over the Channels panel.
+    pub(crate) channels_list: bool,
     /// SS-U03: Escape's default Drop Cube fallback for Smooth Shift.
     pub(crate) smooth_shift_default_drop: Option<&'static (&'static str, &'static str)>,
     pub(crate) escape_drops_tool: bool,
@@ -180,6 +198,15 @@ impl Operandi {
         .flatten();
         let schematic = pointer_over(ctx, SCHEMATIC_RECTS, 0);
         self.schematic.frame_target = schematic;
+        self.frame_panel = if pointer_over_view {
+            FramePanel::Views
+        } else if pointer_over(ctx, ITEMS_LIST_RECTS, 1) {
+            FramePanel::ItemsList
+        } else if pointer_over(ctx, SHADER_TREE_RECTS, 1) {
+            FramePanel::ShaderTree
+        } else {
+            FramePanel::Views
+        };
         KeyScope {
             mode,
             scene_focused,
@@ -197,6 +224,8 @@ impl Operandi {
             hovered_view,
             uv_clipboard,
             mesh_stack: !pointer_over_view && pointer_over(ctx, MESH_STACK_RECTS, 1),
+            // Floats over the views as a palette, so no view test here.
+            channels_list: pointer_over(ctx, CHANNELS_LIST_RECTS, 1),
             items_list: pointer_over(ctx, ITEMS_LIST_RECTS, 1)
                 || (scene_focused
                     && !pointer_over_view
@@ -222,7 +251,9 @@ impl Operandi {
     /// tool counts as live depends on the command, UIC-306).
     fn key_here<'a>(&'a self, scope: &KeyScope, command: &str) -> Here<'a> {
         Here {
-            panel: if (scope.schematic && schematic_frame_line(command).is_some())
+            panel: if scope.channels_list {
+                Panel::ChannelsList
+            } else if (scope.schematic && schematic_frame_line(command).is_some())
                 || scope.pointer_over_view
                 || scope.pointer_over_uv
                 || (scope.uv_clipboard && uv_clipboard_line(command).is_some())

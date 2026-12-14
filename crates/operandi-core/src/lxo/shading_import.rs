@@ -9,11 +9,19 @@ use crate::shader_tree::{
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 
+/// The imported Render tree and which layer each Modo item became (render
+/// passes name material channels through it, #1012).
+pub(super) struct Shaders {
+    pub(super) tree: ShaderTree,
+    /// Modo reference ID → layer id.
+    pub(super) nodes: BTreeMap<u32, u64>,
+}
+
 pub(super) fn build(
     items: &BTreeMap<u32, RawItem>,
     report: &mut Report,
     c: &mut Control<'_>,
-) -> Result<Option<ShaderTree>> {
+) -> Result<Option<Shaders>> {
     let Some(render) = items
         .values()
         .filter(|item| item.kind == "polyRender")
@@ -46,6 +54,7 @@ pub(super) fn build(
         .collect();
     let mut converted_materials = 0;
     let mut notes = BTreeSet::new();
+    let mut nodes = BTreeMap::new();
     while let Some((parent, item)) = pending.pop() {
         c.check("scene materials")?;
         if item.id == render.id {
@@ -68,7 +77,13 @@ pub(super) fn build(
         }
         notes.extend(layer_notes.into_iter().map(|(_, note)| note));
         converted_materials += usize::from(matches!(node.kind, NodeKind::Material(_)));
+        if matches!(node.kind, NodeKind::RenderOutput(_))
+            && let Some(settings) = super::render_settings_import::output(item)
+        {
+            tree.outputs.insert(id, settings);
+        }
         tree.nodes.push(node);
+        nodes.insert(item.id, id);
         tree.next_id += 1;
     }
     if converted_materials == 0 {
@@ -95,10 +110,12 @@ pub(super) fn build(
         "{converted_materials} static material layers imported into the Shader Tree"
     ));
     report.notes.extend(notes);
-    Ok(Some(tree))
+    Ok(Some(Shaders { tree, nodes }))
 }
 
-fn convert(
+/// One Render-tree item as a layer (`None`: a kind Operandi doesn't
+/// import). Render passes rebuild a material with a pass's values.
+pub(super) fn convert(
     item: &RawItem,
     id: u64,
     parent: Option<u64>,
@@ -154,7 +171,9 @@ fn convert(
         kind if MATERIAL_TYPES.contains(&kind) => {
             NodeKind::Material(Box::new(material_channels(&source, notes)))
         }
-        "defaultShader" => NodeKind::Shader(Default::default()),
+        "defaultShader" => {
+            NodeKind::Shader(super::shader_settings_import::shader(item).unwrap_or_default())
+        }
         "renderOutput" => match text(item, "effect") {
             Some("shade.color") => NodeKind::RenderOutput(OutputEffect::FinalColor),
             Some("shade.alpha") => NodeKind::RenderOutput(OutputEffect::Alpha),

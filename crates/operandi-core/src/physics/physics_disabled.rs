@@ -18,6 +18,14 @@ impl PhysicsRuntime {
         0
     }
     pub fn reset(&self) {}
+    /// Nothing is simulated, so no frame has particles to show.
+    pub fn points_at_frame(
+        &self,
+        _scene: &crate::Scene,
+        _frame: i64,
+    ) -> Option<crate::physics_particles::ParticlePoints> {
+        None
+    }
 }
 
 /// A frame's state in one solver's cache.

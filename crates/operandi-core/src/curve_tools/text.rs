@@ -351,12 +351,7 @@ impl ttf_parser::OutlineBuilder for Outline {
     }
 }
 
-fn signed_area(c: &[DVec2]) -> f64 {
-    (0..c.len())
-        .map(|i| c[i].perp_dot(c[(i + 1) % c.len()]))
-        .sum::<f64>()
-        / 2.
-}
+use crate::geometry::polygon_maths::signed_area;
 fn inside(p: DVec2, c: &[DVec2]) -> bool {
     let mut odd = false;
     let mut j = c.len() - 1;

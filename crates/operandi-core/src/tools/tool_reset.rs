@@ -43,7 +43,7 @@ impl Editor {
             ActiveTask::Spike => Command::ResetSpike,
             ActiveTask::Bridge => Command::ResetBridge,
             ActiveTask::Reduction => Command::ConfigureReduction(Default::default()),
-            ActiveTask::Pen | ActiveTask::SolidSketch => {
+            ActiveTask::Pen | ActiveTask::SolidSketch | ActiveTask::ChannelHaul => {
                 return Err(format!(
                     "{} has no tool values to reset",
                     crate::history_policy::task_label(task)

@@ -30,7 +30,7 @@ impl Operandi {
             .options
             .trackball_in(self.display.settings.drawing.trackball)
         {
-            self.trackball_offer = Some(now);
+            self.until_quit.trackball_offer = Some(now);
         }
         self.save_input_preferences();
     }
@@ -38,18 +38,19 @@ impl Operandi {
     /// The offer is showing at `now`.
     pub(crate) fn trackball_offer_shown(&mut self, now: f64) -> bool {
         if self
+            .until_quit
             .trackball_offer
             .is_some_and(|since| now - since >= SHOWN_FOR)
         {
-            self.trackball_offer = None;
+            self.until_quit.trackball_offer = None;
         }
-        self.trackball_offer.is_some()
+        self.until_quit.trackball_offer.is_some()
     }
 
     /// Turn On turns the Trackball Rotation preference on; either answer
     /// closes the offer.
     pub(crate) fn answer_trackball_offer(&mut self, answer: Answer) {
-        self.trackball_offer = None;
+        self.until_quit.trackball_offer = None;
         if answer == Answer::TurnOn {
             self.input_preferences.options.trackball = true;
             self.save_input_preferences();
@@ -57,7 +58,7 @@ impl Operandi {
         }
     }
 
-    fn save_input_preferences(&mut self) {
+    pub(crate) fn save_input_preferences(&mut self) {
         if let Err(error) = self
             .input_preferences
             .save(&self.environment.paths().input_preferences())
@@ -73,7 +74,7 @@ impl Operandi {
         if !self.trackball_offer_shown(now) {
             return;
         }
-        let since = self.trackball_offer.unwrap_or(now);
+        let since = self.until_quit.trackball_offer.unwrap_or(now);
         ctx.request_repaint_after(std::time::Duration::from_secs_f64(
             (SHOWN_FOR - (now - since)).max(0.05),
         ));
@@ -149,7 +150,7 @@ mod tests {
         a.orbited(0.);
         a.answer_trackball_offer(Answer::TurnOn);
         assert!(a.input_preferences.options.trackball);
-        assert!(a.trackball_offer.is_none());
+        assert!(a.until_quit.trackball_offer.is_none());
     }
 
     #[test]

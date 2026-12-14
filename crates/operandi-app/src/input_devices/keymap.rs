@@ -40,6 +40,8 @@ pub enum Panel {
     RenderWindow,
     /// The Mesh Stack panel (its Ctrl+G groups the picked rows, MSS-Q11).
     MeshStack,
+    /// The Channels panel (CHL-62, CHL-65: its S, I and O keys).
+    ChannelsList,
 }
 
 /// The selection modes and tool states a binding works in: one bit per
@@ -285,6 +287,10 @@ impl KeyMap {
 /// The command Ctrl+G runs over the Mesh Stack panel.
 pub const GROUP_STACK_ROWS: &str = "Group Stack Rows";
 
+/// The actions the Channels panel's own keys run (CHL-62, CHL-65).
+pub const SELECT_INPUT_ITEMS: &str = "Select Input Items";
+pub const SELECT_OUTPUT_ITEMS: &str = "Select Output Items";
+
 /// The factory's extra keys: keys beyond each command's own row (IM-32),
 /// usually panel keys (IM-24).
 pub fn default_extra_keys() -> Vec<Binding> {
@@ -311,6 +317,43 @@ pub fn default_extra_keys() -> Vec<Binding> {
             command: GROUP_STACK_ROWS.into(),
             scope: Scope {
                 panel: Panel::MeshStack,
+                ..Scope::default()
+            },
+        },
+        // CHL-213: over a 3D view C toggles Channel Haul (C is unbound
+        // there; the Render window's C is its own scope).
+        Binding {
+            chord: crate::anim::channel_haul_ui::KEY.into(),
+            command: crate::anim::channel_haul_ui::ACTION.into(),
+            scope: Scope {
+                panel: Panel::View,
+                ..Scope::default()
+            },
+        },
+        // Over the Channels panel (CHL-62, CHL-65): S keys the selected
+        // channels in every selection mode (where S is Slide over the
+        // views), I and O select the items that drive / are driven by them.
+        Binding {
+            chord: "S".into(),
+            command: "Key Selected Channels".into(),
+            scope: Scope {
+                panel: Panel::ChannelsList,
+                ..Scope::default()
+            },
+        },
+        Binding {
+            chord: "I".into(),
+            command: SELECT_INPUT_ITEMS.into(),
+            scope: Scope {
+                panel: Panel::ChannelsList,
+                ..Scope::default()
+            },
+        },
+        Binding {
+            chord: "O".into(),
+            command: SELECT_OUTPUT_ITEMS.into(),
+            scope: Scope {
+                panel: Panel::ChannelsList,
                 ..Scope::default()
             },
         },

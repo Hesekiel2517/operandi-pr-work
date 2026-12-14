@@ -56,8 +56,18 @@ extern "C" {
  * OC_GEOMETRY_OBJECT_RANDOM, the object's random number (Variation
  * Texture, Particle). random_id 0 renders as in v31. */
 /* v33: notify the viewport before allocating on the chosen render device. */
-#define OC_ABI_VERSION 33
+/* v34 (viewport quality): OcSettings.texture_size_limit caps uploaded images. */
+/* v35 (Antialiasing Filter, RS-S05): OcSettings.pixel_filter and
+ * filter_width at its end. Before, Cycles' own 1 px Box was used. */
+#define OC_ABI_VERSION 38
 
+/* v36 (Cycles-only Render item rows, RS-C list): OcSettings
+ * max_volume_bounces through guiding_training_samples. */
+/* v37 (RS-C44/C45/C54): OcSettings volume_step_rate, volume_max_steps,
+ * use_tiling and tile_size. */
+/* v38 (several graphics cards): OcSettings.single_gpu at its end. 0 (as
+ * zeroed settings leave it) renders on every allowed card of the best
+ * card's kind together. */
 /* OcSettings.use_gpu: which device renders. */
 enum {
   /* The processor. */
@@ -623,6 +633,8 @@ typedef struct OcSettings {
   int32_t max_transmission_bounces;
   /* 1 = no light casts shadows (the Preview's Shadows option off). */
   uint32_t no_shadows;
+  /* Maximum texture dimension in pixels; 0 keeps source resolution. */
+  uint32_t texture_size_limit;
   /* Adaptive sampling noise threshold; 0 = adaptive sampling off. */
   float adaptive_threshold;
   /* CPU render threads; 0 = all cores. GPU devices ignore it. */
@@ -705,7 +717,47 @@ typedef struct OcSettings {
    * (light linking: they belong to no light set). Used with an empty world
    * by the Illumination (Unshadowed) helper render. */
   uint32_t lamps_only;
+  /* Pixel filter (the Render item's Antialiasing Filter, RS-S05):
+   * OC_FILTER_*, and its width in pixels (0 = 1.5). */
+  uint32_t pixel_filter;
+  float filter_width;
+  /* Cycles-only Render item rows (RS-C list). Volume bounce limit (-1 keeps
+   * Cycles' default); adaptive sampling's minimum samples (0 = Cycles
+   * picks); the noise seed; the direct light clamp (0 = off). */
+  int32_t max_volume_bounces;
+  uint32_t min_samples;
+  uint32_t seed;
+  float sample_clamp_direct;
+  /* 1 = light tree on; lights dimmer than light_threshold are skipped
+   * (0 = off); filter_glossy blurs sharp glossy bounces (0 = off). */
+  uint32_t light_tree;
+  float light_threshold;
+  float filter_glossy;
+  /* Path guiding (CPU devices only): on, surface, volume, and training
+   * samples (0 = Cycles' default). */
+  uint32_t path_guiding;
+  uint32_t surface_guiding;
+  uint32_t volume_guiding;
+  uint32_t guiding_training_samples;
+  /* Volume ray marching: step size multiplier (0 = 1) and the most steps
+   * through one volume (0 = Cycles' default). */
+  float volume_step_rate;
+  uint32_t volume_max_steps;
+  /* 1 = render in tiles of tile_size pixels a side (0 = Cycles' default
+   * size), saving memory on big pictures; 0 = the whole picture at once. */
+  uint32_t use_tiling;
+  uint32_t tile_size;
+  /* 1 = only the best graphics card renders; 0 = every allowed card of its
+   * kind (OptiX, CUDA, HIP...) shares each picture. CPU renders ignore it. */
+  uint32_t single_gpu;
 } OcSettings;
+
+/* OcSettings.pixel_filter, in Cycles' FilterType order. */
+enum {
+  OC_FILTER_BOX = 0,
+  OC_FILTER_GAUSSIAN = 1,
+  OC_FILTER_BLACKMAN_HARRIS = 2,
+};
 
 enum {
   OC_PASS_DEPTH = 0,

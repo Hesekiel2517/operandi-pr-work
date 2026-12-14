@@ -12,6 +12,8 @@ pub(crate) enum ToolPanel {
     Pen,
     SolidSketch,
     Reduction,
+    /// The channels Channel Haul would change (channel_haul_ui.rs).
+    ChannelHaul,
     Bridge,
     Spike,
     Ellipsoid,
@@ -103,6 +105,10 @@ impl Operandi {
         if let Some(text) = self.fields.get(key) {
             crate::numeric_tab::register(ui, &response, Some(text));
         }
+        // Dragging the value itself scrubs too; a still click types.
+        let shown = self.fields.get(key).cloned().unwrap_or_default();
+        let body = scrub::body(ui, &response, &shown);
+        let handle = scrub::driver(handle, body.as_ref());
         if response.has_focus() {
             self.field_focus = Some(response.id);
             self.field_focus_words = false;
@@ -407,7 +413,6 @@ impl Operandi {
         if let Some(brush) = self.sculpt.brush {
             return sculpt_ui::title(brush);
         }
-        #[cfg(feature = "painting")]
         if let Some(tool) = self.painting.brush.tool {
             return tool.label();
         }
@@ -423,6 +428,9 @@ impl Operandi {
         }
         if e.session.reduction.is_some() {
             return "Polygon Reduction";
+        }
+        if e.session.channel_haul.is_some() {
+            return "Channel Haul";
         }
         if e.session.bridge.is_some() {
             return "Bridge";
@@ -464,6 +472,8 @@ impl Operandi {
             ToolPanel::SolidSketch
         } else if e.session.reduction.is_some() {
             ToolPanel::Reduction
+        } else if e.session.channel_haul.is_some() {
+            ToolPanel::ChannelHaul
         } else if e.session.bridge.is_some() {
             ToolPanel::Bridge
         } else if e.session.spike.is_some() {
@@ -506,7 +516,6 @@ impl Operandi {
         }
     }
     pub(crate) fn tool_parameters(&mut self, ui: &mut Ui) {
-        #[cfg(feature = "painting")]
         if self.painting.brush.tool.is_some() || self.painting.brush.lasso_mode {
             self.paint_properties(ui);
             return;
@@ -516,13 +525,13 @@ impl Operandi {
             ToolPanel::Sculpt => {
                 self.tool_panel::<sculpt_ui::SculptFields>(ui);
                 // Painting builds: tips, nozzle, inks and the mask (PNT-151).
-                #[cfg(feature = "painting")]
                 self.sculpt_painting_properties(ui);
             }
             ToolPanel::Draw => self.tool_panel::<draw_tools::DrawFields>(ui),
             ToolPanel::Pen => self.tool_panel::<pen_interactive_ui::PenFields>(ui),
             ToolPanel::SolidSketch => self.tool_panel::<solid_sketch_ui::SolidSketchFields>(ui),
             ToolPanel::Reduction => self.tool_panel::<reduction_panel::ReductionFields>(ui),
+            ToolPanel::ChannelHaul => self.channel_haul_properties(ui),
             ToolPanel::Bridge => self.tool_panel::<bridge_panel::BridgeFields>(ui),
             ToolPanel::Spike => self.tool_panel::<spike_panel::SpikeFields>(ui),
             ToolPanel::Ellipsoid => self.tool_panel::<ellipsoid_panel::EllipsoidFields>(ui),
@@ -571,7 +580,7 @@ impl Operandi {
             ToolPanel::Primitive => self.confirm_form::<primitive_panel::PrimitiveFields>(),
             ToolPanel::Live => self.confirm_form::<live_fields::LiveFields>(),
             ToolPanel::EdgeInsert => self.confirm_form::<edge_panel::EdgeInsertFields>(),
-            ToolPanel::None => true,
+            ToolPanel::ChannelHaul | ToolPanel::None => true,
         }
     }
 
@@ -846,6 +855,11 @@ impl Operandi {
     }
     pub(crate) fn sidebars(&mut self, ctx: &Context) {
         if self.layouts.mixed_dock {
+            if self.layouts.bottom_collapsed
+                && !crate::views::bottom_row_tiles(&self.views.main).is_empty()
+            {
+                self.collapsed_bottom(ctx);
+            }
             if self.layouts.left_collapsed && !self.is_floating(floating::Panel::Toolbox) {
                 self.collapsed_side(ctx, collapse_line::Bar::Left);
             }
@@ -918,6 +932,21 @@ impl Operandi {
                 }
             });
     }
+    /// The collapsed bottom panel row (#1063): the side bars' line, along
+    /// the window's bottom edge. A double-click or a drag up reopens it at
+    /// its old height.
+    fn collapsed_bottom(&mut self, ctx: &Context) {
+        TopBottomPanel::bottom("bottom-row-collapsed")
+            .resizable(false)
+            .exact_height(collapse_line::SIDE_AREA)
+            .frame(Frame::NONE.fill(theme::chrome::background()))
+            .show(ctx, |ui| {
+                let (_, reopen) = collapse_line::show(ui, collapse_line::Bar::Bottom);
+                if reopen.is_some() {
+                    self.execute("operandi.bar.collapse bar:bottom on:false");
+                }
+            });
+    }
     /// The width a drag-out asked for, clamped to the bar's range; under
     /// its minimum, the old width stays.
     fn apply_side_reopen(&mut self, ctx: &Context) {
@@ -927,6 +956,8 @@ impl Operandi {
         let window = ctx.content_rect().width();
         let (id, min, max) = match bar {
             collapse_line::Bar::Left => ("tools", layout::LEFT_MIN, layout::left_max(window)),
+            // The bottom row keeps its height in the dock tree (#1063).
+            collapse_line::Bar::Top | collapse_line::Bar::Bottom => return,
             _ => (
                 "scene",
                 layout::RIGHT_MIN,
@@ -1154,7 +1185,7 @@ mod history_widget_tests {
     fn app() -> Operandi {
         let mut a = Operandi::empty();
         a.editor.scene = serde_json::from_str(include_str!(
-            "../../../../docs/i2/expectations/graphs/G0.json"
+            "../../../../fixtures/i2/expectations/graphs/G0.json"
         ))
         .unwrap();
         a.editor.synchronize_identities().unwrap();
@@ -1493,6 +1524,80 @@ mod history_widget_tests {
     }
 
     #[test]
+    fn in_window_menu_bar_scrolls_an_overflowing_menu_without_painting_a_scrollbar() {
+        let mut app = app();
+        let ctx = context();
+        let track_color = Color32::from_rgb(255, 0, 255);
+        ctx.style_mut(|style| {
+            style.spacing.scroll = egui::style::ScrollStyle::solid();
+            style.visuals.extreme_bg_color = track_color;
+        });
+        let mut time = 0.0;
+        let mut frame = |height, events| {
+            time += 0.1;
+            ctx.run(
+                RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1800., height))),
+                    focused: true,
+                    time: Some(time),
+                    events,
+                    ..Default::default()
+                },
+                |ctx| app.toolbar(ctx),
+            )
+        };
+        let file = texts(&frame(600., vec![]))
+            .into_iter()
+            .find(|(text, _)| text == "File")
+            .expect("File menu")
+            .1;
+        for pressed in [true, false] {
+            frame(
+                600.,
+                vec![Event::PointerButton {
+                    pos: file,
+                    button: PointerButton::Primary,
+                    pressed,
+                    modifiers: Modifiers::NONE,
+                }],
+            );
+        }
+        assert!(Popup::is_any_open(&ctx), "the File menu should be open");
+        frame(360., vec![]);
+        let open = frame(360., vec![]);
+        let open_texts = texts(&open);
+        let new = open_texts
+            .iter()
+            .find(|(text, _)| text == "New")
+            .unwrap_or_else(|| panic!("missing first menu entry: {open_texts:?}"))
+            .1;
+        assert!(
+            open.shapes.iter().all(
+                |shape| !matches!(&shape.shape, Shape::Rect(rect) if rect.fill == track_color)
+            ),
+            "the overflowing menu painted a scrollbar track"
+        );
+        frame(
+            360.,
+            vec![
+                Event::PointerMoved(new),
+                Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Point,
+                    delta: vec2(0., -120.),
+                    modifiers: Modifiers::NONE,
+                },
+            ],
+        );
+        let scrolled = texts(&frame(360., vec![]));
+        assert!(
+            scrolled
+                .iter()
+                .all(|(text, pos)| text != "New" || pos.y < new.y),
+            "the scroll wheel should move the menu entries"
+        );
+    }
+
+    #[test]
     fn in_window_menu_bar_paints_only_hovered_and_open_titles() {
         let mut app = app();
         let ctx = context();
@@ -1798,7 +1903,7 @@ mod mode_availability_tests {
         for tool in ["cone", "ellipsoid", "spike", "smooth shift", "thicken"] {
             let mut a = Operandi::empty();
             a.editor.scene = serde_json::from_str(include_str!(
-                "../../../../docs/i2/expectations/graphs/G0.json"
+                "../../../../fixtures/i2/expectations/graphs/G0.json"
             ))
             .unwrap();
             a.execute(tool);

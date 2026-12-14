@@ -11,6 +11,7 @@
 //! for them, so they are on until the user turns one off, and `kits.toml`
 //! keeps that choice in `disabled`. A kit the user installs with a bundled
 //! kit's id replaces the bundled one (a newer version, say).
+use super::kit_worker_package::{self, WorkerPackage};
 use crate::Result;
 use crate::kit_manifest::{self, KitManifest, MANIFEST_FILE};
 use serde::{Deserialize, Serialize};
@@ -83,7 +84,7 @@ pub fn discover(kits_dir: &Path) -> Vec<FoundKit> {
                     m
                 })
             } else {
-                KitManifest::read(&dir).and_then(|m| {
+                read_installed_manifest(&dir).and_then(|m| {
                     let folder = dir.file_name().map(|n| n.to_string_lossy().into_owned());
                     if folder.as_deref() != Some(m.kit.id.as_str()) {
                         return Err(format!(
@@ -91,7 +92,7 @@ pub fn discover(kits_dir: &Path) -> Vec<FoundKit> {
                             m.kit.id, m.kit.id
                         ));
                     }
-                    if has_index {
+                    if has_index && m.kit.api_version != operandi_kit_api::MANIFEST_API {
                         reference = Some(kit_reference::read_folder(&dir, Some(&m))?);
                     }
                     Ok(m)
@@ -111,6 +112,13 @@ pub fn discover(kits_dir: &Path) -> Vec<FoundKit> {
             }
         })
         .collect()
+}
+
+fn read_installed_manifest(dir: &Path) -> Result<KitManifest> {
+    if kit_worker_package::is_worker_folder(dir) {
+        return WorkerPackage::read(dir).map(|package| package.manifest);
+    }
+    KitManifest::read(dir)
 }
 
 /// The user's kits in `kits_dir`, then the app's bundled kits in
@@ -221,6 +229,9 @@ impl Package {
     /// Read and check the kit in `source` (a `.opkit`, a `.zip` or a kit
     /// folder). Nothing is written.
     pub fn read(source: &Path) -> Result<Self> {
+        if kit_worker_package::is_worker_folder(source) {
+            return Ok(Self::from_worker(WorkerPackage::read(source)?));
+        }
         let files = if source.is_dir() {
             read_folder(source)?
         } else {
@@ -230,6 +241,9 @@ impl Package {
                     "{} is neither a kit package (.opkit, .zip) nor a kit folder",
                     source.display()
                 ));
+            }
+            if let Some(package) = kit_worker_package::read_worker_zip(&bytes)? {
+                return Ok(Self::from_worker(package));
             }
             unwrap_top_folder(crate::interchange::zip::read_with_modes(&bytes)?)
         };
@@ -267,6 +281,11 @@ impl Package {
         Ok(Self { manifest, files })
     }
 
+    fn from_worker(package: WorkerPackage) -> Self {
+        let (manifest, files) = package.into_parts();
+        Self { manifest, files }
+    }
+
     /// The kit's id.
     pub fn id(&self) -> &str {
         &self.manifest.kit.id
@@ -281,6 +300,9 @@ impl Package {
             return Err(format!(
                 "Kit {id} is already installed; use replace:true to install over it"
             ));
+        }
+        if self.manifest.kit.api_version == operandi_kit_api::MANIFEST_API {
+            return kit_worker_package::install(kits_dir, &id, &self.files, replace);
         }
         // Write beside the destination, then swap it in, so a failed install
         // leaves the old kit as it was.
@@ -400,7 +422,7 @@ pub(crate) fn unwrap_top_folder(files: Vec<KitFile>) -> Vec<KitFile> {
 /// Names a folder install leaves out: version-control folders and
 /// Finder litter. Other dot names stay (#84): Python wheels keep their
 /// shared libraries in `.dylibs/`.
-fn is_junk(name: &str) -> bool {
+pub(super) fn is_junk(name: &str) -> bool {
     matches!(
         name,
         ".DS_Store" | ".git" | ".gitignore" | ".gitattributes" | ".hg" | ".svn" | "__MACOSX"

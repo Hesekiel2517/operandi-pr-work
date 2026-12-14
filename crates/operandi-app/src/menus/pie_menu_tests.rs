@@ -666,12 +666,17 @@ fn panels_pie_opens_panels_as_popovers() {
         assert_eq!(panel.name(), entry.label);
         assert_eq!(a.pie_status(&entry.command).mark, Mark::Toggle(false));
         a.execute(&entry.command);
-        assert!(a.panel_popover_open(panel), "{}: {}", entry.label, a.status);
+        assert!(
+            a.panel_popover_open(&panel),
+            "{}: {}",
+            entry.label,
+            a.status
+        );
         assert_eq!(a.pie_status(&entry.command).mark, Mark::Toggle(true));
         a.execute(&entry.command);
-        assert!(!a.panel_popover_open(panel));
+        assert!(!a.panel_popover_open(&panel));
     }
-    assert!(!a.panel_popover_open(PopPanel::Toolbox));
+    assert!(!a.panel_popover_open(&PopPanel::Toolbox));
 }
 
 /// Leonard (2026-11-27): with Ctrl still held, pressing another pie's number
@@ -723,12 +728,12 @@ fn another_pies_key_while_one_is_open_swaps_to_it() {
     let toolbox = crate::panel_popover::PopPanel::Toolbox;
     let left = a.pie.as_ref().unwrap().rect(6).center();
     frame(&mut a, &ctx, vec![Event::PointerMoved(left)]);
-    assert!(!a.panel_popover_open(toolbox));
+    assert!(!a.panel_popover_open(&toolbox));
     frame(
         &mut a,
         &ctx,
         vec![key_event(Key::Num3, false, Modifiers::CTRL)],
     );
     assert!(a.pie.is_none());
-    assert!(a.panel_popover_open(toolbox), "{}", a.status);
+    assert!(a.panel_popover_open(&toolbox), "{}", a.status);
 }

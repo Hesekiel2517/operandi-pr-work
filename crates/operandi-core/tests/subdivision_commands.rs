@@ -123,10 +123,10 @@ fn the_display_surface_keeps_the_uv_maps() {
 }
 
 #[test]
-fn empty_selection_toggles_visible_meshes_in_one_step() {
-    for (mode, keep_active, which) in [
-        (Mode::Polygon, true, Toggle::Subdivision),
-        (Mode::Item, false, Toggle::CatmullClark),
+fn empty_selection_toggles_only_the_active_mesh_in_one_step() {
+    for (mode, which) in [
+        (Mode::Polygon, Toggle::Subdivision),
+        (Mode::Vertex, Toggle::CatmullClark),
     ] {
         let mut e = cube_editor();
         let first = e.scene.selection.item.unwrap();
@@ -142,10 +142,6 @@ fn empty_selection_toggles_visible_meshes_in_one_step() {
         second.mesh = cube;
         let second_id = second.id;
         e.scene.selection.mode = mode;
-        if !keep_active {
-            e.dispatch(Command::ClearSelection).unwrap();
-            assert_eq!(e.scene.selection.item, None);
-        }
         let before = e.scene.clone();
         let undo = e.history.undo.len();
 
@@ -153,7 +149,7 @@ fn empty_selection_toggles_visible_meshes_in_one_step() {
 
         assert_eq!(e.scene.selection, before.selection);
         assert_eq!(e.history.undo.len(), undo + 1);
-        assert!(has_smooth(&e.scene.item(first).unwrap().mesh));
+        assert_eq!(e.scene.item(first), before.item(first));
         assert!(has_smooth(&e.scene.item(second_id).unwrap().mesh));
         assert!(!has_smooth(&e.scene.item(hidden_id).unwrap().mesh));
         let after = e.scene.clone();
@@ -171,7 +167,7 @@ fn empty_selection_toggles_visible_meshes_in_one_step() {
 }
 
 #[test]
-fn scene_wide_toggle_without_polygons_is_an_unchanged_scene() {
+fn empty_active_mesh_is_an_unchanged_scene() {
     let mut e = Editor::default();
     e.dispatch(Command::NewMesh).unwrap();
     e.scene.selection.mode = Mode::Polygon;
@@ -184,7 +180,7 @@ fn scene_wide_toggle_without_polygons_is_an_unchanged_scene() {
 }
 
 #[test]
-fn scene_wide_toggle_checks_combined_memory_before_changing_any_mesh() {
+fn empty_selection_checks_memory_only_for_the_active_mesh() {
     let mut e = cube_editor();
     let cube = e.scene.active().unwrap().mesh.clone();
     e.dispatch(Command::NewMesh).unwrap();
@@ -197,8 +193,26 @@ fn scene_wide_toggle_checks_combined_memory_before_changing_any_mesh() {
     }));
     let before = e.scene.clone();
     let undo = e.history.undo.len();
-    let result = e.dispatch(Command::ToggleSubdivision(Toggle::Subdivision));
-    assert!(result.unwrap_err().contains("memory"));
+    e.dispatch(Command::ToggleSubdivision(Toggle::Subdivision))
+        .unwrap();
+    assert!(has_smooth(&e.scene.active().unwrap().mesh));
+    assert_eq!(e.history.undo.len(), undo + 1);
+    e.dispatch(Command::Undo).unwrap();
+    assert_eq!(e.scene, before);
+}
+
+#[test]
+fn toggle_with_no_active_mesh_changes_nothing() {
+    let mut e = cube_editor();
+    e.scene.selection.mode = Mode::Item;
+    e.dispatch(Command::ClearSelection).unwrap();
+    assert!(e.scene.active().is_none());
+    let before = e.scene.clone();
+    let undo = e.history.undo.len();
+
+    e.dispatch(Command::ToggleSubdivision(Toggle::Subdivision))
+        .unwrap();
+
     assert_eq!(e.scene, before);
     assert_eq!(e.history.undo.len(), undo);
 }

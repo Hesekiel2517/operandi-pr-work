@@ -120,9 +120,11 @@ fn tool_result(result: Result<Value, String>) -> Value {
 /// Tools that leave the scene, selection and history unchanged.
 /// Kept in sorted order (case-insensitive), so parallel branches add
 /// lines in different places (AGENTS.md, "Code"); a test checks it.
-pub const NON_EDITING_TOOLS: [&str; 17] = [
+pub const NON_EDITING_TOOLS: [&str; 20] = [
     "command_help",
     "item_get",
+    "layout_check",
+    "layout_get",
     "material_get",
     "mesh_get",
     "panel_show",
@@ -132,6 +134,7 @@ pub const NON_EDITING_TOOLS: [&str; 17] = [
     "pymeshop_list",
     "pymeshop_presets",
     "pymeshop_validate",
+    "render_outputs_get",
     "render_settings_get",
     "render_status",
     "scene_info",

@@ -66,6 +66,24 @@ style unless a step says otherwise.
     lumpy like the render. Drag a point with Move: the lumps follow
     smoothly while dragging. Other styles show the plain sphere.
 
+14c. **Progressive Depth of Field.** Look through a perspective camera
+    aimed at meshes at three distances. Enable the camera’s Depth of Field,
+    focus on the middle mesh, and turn on Progressive Depth of Field under
+    Advanced Options. When the view is still, the middle mesh stays sharp
+    and the others soften. Lower F-Stop to strengthen the blur, then orbit
+    or play the timeline and confirm that blur clears until the view settles.
+
+14d. **Wireframe Anti-Aliasing.** Orbit a mesh with long diagonal edges
+    and show its Advanced wireframe overlay. Compare Off, System and Full
+    under Advanced Options. Full softens stepped edges, and switching
+    modes leaves the surface shading alone. Repeat with a subdivision cage.
+
+14e. **Surface Anti-Aliasing.** Split an Advanced view of a mesh with
+    diagonal silhouettes. Under Advanced Options set one view to Off and
+    the other to MSAA with Multisample Count at 4x. On supported hardware
+    the second view has smoother edges even when moving. Check that the
+    settings stay independent after resizing both views.
+
 ## Stage 3: Edit Gradient window (GR-Q03 v2)
 
 15. Add a Gradient layer (Diffuse Color). Under its colour strip, click

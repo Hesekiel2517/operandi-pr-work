@@ -283,6 +283,7 @@ pub(crate) fn place_items(
         g.mesh_stack = None;
         g.elements = Default::default();
         g.transform = Default::default();
+        g.transform_stack = None;
         g.parent = Some(id);
         made.push(g);
         Some(made[0].id)
@@ -302,7 +303,10 @@ pub(crate) fn place_items(
         };
         if slot == 0 && copies.replace_source {
             // Replace Source: the original takes slot 0's place.
-            let transform = local_transform(parent_world, copy_world)?;
+            let transform = local_transform(
+                parent_world,
+                scene.items[index].primaries_world(parent_world, copy_world)?,
+            )?;
             let source = &mut scene.items[index];
             source.transform = transform;
             if let Some(mesh) = mesh {
@@ -325,7 +329,7 @@ pub(crate) fn place_items(
             },
         };
         copy.parent = parent;
-        copy.transform = local_transform(under, copy_world)?;
+        copy.transform = local_transform(under, copy.primaries_world(under, copy_world)?)?;
         copy.name = copy_name(&base, &mut taken);
         previous = Some((new_id, copy_world));
         made.push(copy);

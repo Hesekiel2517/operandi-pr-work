@@ -75,6 +75,47 @@ fn move_retargets_to_the_clicked_item() {
     assert_eq!(item(&e, a).transform.translation, DVec3::ZERO);
 }
 
+/// #979: an Items-list drag (`MoveItems`) with Move live reorders and
+/// parents like a click re-targets: the open drag is its own step, the
+/// move is one more, and the tool stays on with a zero offset.
+#[test]
+fn items_list_drag_keeps_the_live_transform_tool() {
+    let (mut e, a, b) = fixture(Mode::Item);
+    e.dispatch(Command::Activate(Tool::Move)).unwrap();
+    preview(&mut e, |p| p.delta = DVec3::Y);
+
+    // Reorder: B before A.
+    e.dispatch(Command::MoveItems {
+        items: vec![b],
+        parent: None,
+        before: Some(a),
+    })
+    .unwrap();
+    assert_eq!(e.scene.tree_order(), [b, a]);
+    assert_eq!(tool(&e), Some(Tool::Move));
+    assert_eq!(e.session.live.as_ref().unwrap().params.delta, DVec3::ZERO);
+    assert_eq!(item(&e, a).transform.translation, DVec3::Y);
+    assert_eq!(e.history.undo.len(), 2, "the drag, then the reorder");
+    assert_eq!(e.history.undo.last().unwrap().label, "Reorder");
+
+    // Parent: B under A, still with the tool on.
+    e.dispatch(Command::MoveItems {
+        items: vec![b],
+        parent: Some(a),
+        before: None,
+    })
+    .unwrap();
+    assert_eq!(item(&e, b).parent, Some(a));
+    assert_eq!(tool(&e), Some(Tool::Move));
+
+    // Undo takes the parenting back, then the reorder.
+    e.dispatch(Command::Drop).unwrap();
+    e.dispatch(Command::Undo).unwrap();
+    assert_eq!(item(&e, b).parent, None);
+    e.dispatch(Command::Undo).unwrap();
+    assert_eq!(e.scene.tree_order(), [a, b]);
+}
+
 #[test]
 fn rotate_and_scale_retarget_with_fresh_values() {
     for t in [Tool::Rotate, Tool::Scale, Tool::Transform] {

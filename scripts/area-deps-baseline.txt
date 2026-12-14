@@ -170,6 +170,7 @@ app/presets -> app/view
 app/presets -> app/window_layout
 app/render -> app/(root)
 app/render -> app/anim
+app/render -> app/commands
 app/render -> app/files
 app/render -> app/graphics
 app/render -> app/input_devices
@@ -400,6 +401,7 @@ core/editor -> core/tools
 core/editor -> core/transforms
 core/editor -> core/uv
 core/geometry -> core/curve_tools
+core/interchange -> core/anim
 core/interchange -> core/command_registry
 core/interchange -> core/geometry
 core/interchange -> core/lxo

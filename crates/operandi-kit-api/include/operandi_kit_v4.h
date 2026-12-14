@@ -103,6 +103,21 @@ static inline int op_v4_supports(OpTableHeader header, uint16_t introduced_in, s
         end >= sizeof(OpTableHeader) && header.byte_size >= end;
 }
 
+typedef struct OpByteSpan {
+    const uint8_t *data;
+    uint64_t count;
+} OpByteSpan;
+
+typedef struct OpByteBuffer {
+    uint8_t *data;
+    uint64_t capacity;
+} OpByteBuffer;
+
+/* Export op_mesh_positions_<callback> for each manifest callback.
+   On success write the full output buffer of little-endian XYZ doubles.
+   Arguments are UTF-8 JSON bytes. No pointer survives the call. */
+typedef OpStatus (*OpEvaluatePositions)(OpText arguments, OpByteSpan input, OpByteBuffer output);
+
 /* The host supplies initialized size/version and zeroes callback slots.
    Write only fields covered by the supplied prefix. */
 OpStatus op_kit_open(const OpHostV4 *host, OpKitV4 *kit);

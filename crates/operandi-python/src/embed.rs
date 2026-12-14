@@ -127,8 +127,13 @@ pub(crate) fn bundled_home() -> Option<PathBuf> {
 /// Starts CPython isolated from the user's environment (no PYTHONPATH,
 /// no user site-packages, no signal handlers) with `home`'s library.
 fn initialize() -> Result<(), String> {
-    use pyo3::ffi;
     pyo3::append_to_inittab!(_operandi);
+    initialize_interpreter(true)
+}
+
+/// Called once in either the script thread or a dedicated kit subprocess.
+pub(super) fn initialize_interpreter(site_import: bool) -> Result<(), String> {
+    use pyo3::ffi;
     let home = home()
         .map(CString::new)
         .transpose()
@@ -142,6 +147,7 @@ fn initialize() -> Result<(), String> {
     unsafe {
         let mut config = std::mem::MaybeUninit::<ffi::PyConfig>::zeroed().assume_init();
         ffi::PyConfig_InitIsolatedConfig(&mut config);
+        config.site_import = i32::from(site_import);
         let status_text = |s: ffi::PyStatus| {
             if s.err_msg.is_null() {
                 "Python failed to start".to_owned()
@@ -409,11 +415,11 @@ fn write(text: &str, error: bool) {
     });
 }
 
-/// `kit_post(kit, label)`: a kit's function waits in the Python half;
-/// queue the job that runs it (any thread may call this).
+/// Queue a posted callback or a particular timer tick from any thread.
 #[pyfunction]
-fn kit_post(kit: &str, label: &str) {
-    crate::kit_jobs::push(crate::kit_jobs::posted_job(kit, label));
+#[pyo3(signature = (kit, label, timer=None))]
+fn kit_post(kit: &str, label: &str, timer: Option<(u64, u64)>) {
+    crate::kit_jobs::push(crate::kit_jobs::posted_job(kit, label, timer));
 }
 
 type MeshAnswer = (bool, Py<PyAny>, Py<PyAny>, Py<PyAny>);
@@ -482,25 +488,39 @@ fn points_of(py: Python<'_>, points: &Bound<'_, PyAny>) -> PyResult<Vec<[f64; 3]
         .collect()
 }
 
+/// `data`: the per-polygon data as a JSON object (operandi.py encodes it).
 #[pyfunction]
-#[pyo3(signature = (points, polygons=None, item=None))]
+#[pyo3(signature = (points, polygons=None, item=None, data=None))]
 fn mesh_set(
     py: Python<'_>,
     points: &Bound<'_, PyAny>,
     polygons: Option<&Bound<'_, PyAny>>,
     item: Option<u64>,
+    data: Option<&str>,
 ) -> PyResult<(bool, Option<String>)> {
     let points = points_of(py, points)?;
     let polygons = polygons
         .filter(|p| !p.is_none())
         .map(|p| p.extract::<Vec<Vec<u32>>>())
         .transpose()?;
+    let data = match data {
+        None => serde_json::Map::new(),
+        Some(text) => match serde_json::from_str(text) {
+            Ok(serde_json::Value::Object(map)) => map,
+            _ => {
+                return Err(pyo3::exceptions::PyValueError::new_err(
+                    "mesh data is a dict of materials, parts, kinds, uvs ...",
+                ));
+            }
+        },
+    };
     let reply = call_host(
         py,
         Request::MeshSet {
             item,
             points,
             polygons,
+            data,
         },
     )?;
     Ok(text_reply(reply))
