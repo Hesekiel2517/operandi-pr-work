@@ -360,6 +360,8 @@ mod env_texture_locator;
 mod environments;
 #[path = "eval_build.rs"]
 mod eval_build;
+#[path = "eval_driver_modifiers.rs"]
+mod eval_driver_modifiers;
 #[path = "eval_driver_records.rs"]
 mod eval_driver_records;
 #[path = "eval_drivers.rs"]
@@ -709,6 +711,8 @@ mod meshop_falloff_local_space;
 mod meshop_falloff_old_scenes;
 #[path = "meshop_falloff_stack.rs"]
 mod meshop_falloff_stack;
+#[path = "meshop_falloff_weight_map.rs"]
+mod meshop_falloff_weight_map;
 #[path = "meshop_ghost_view.rs"]
 mod meshop_ghost_view;
 #[path = "meshop_group_rows.rs"]

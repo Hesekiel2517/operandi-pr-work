@@ -133,6 +133,12 @@ If Operandi didn't close properly, the next launch asks **Recover Scene**:
 The copy of a very large scene shows its size in the question and is only
 read once you choose **OK**; a window says so while it reads.
 
+If your graphics card's driver stops and restarts while Operandi is open
+(on Windows the screen may flash black for a moment), Operandi can't draw
+its window any more. It writes the recovery copy at once, says so in a
+message, and starts again; the new window asks **Recover Scene** as above.
+Saved scenes with no unsaved changes open again by themselves.
+
 If Operandi stopped because the computer ran out of memory, the next
 launch says so: **Report Crash** reads "Operandi crashed last time:
 Operandi ran out of memory". **OK** opens a bug report in your browser

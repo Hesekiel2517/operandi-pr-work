@@ -193,6 +193,8 @@ With whole items selected (**Items** mode), **Move**, **Rotate**, **Scale** and 
 
 When the center is not the item's own pivot, the item goes round it. Choose **Origin** and drag a **Rotate** ring: every selected item swings around the world origin (or the fixed work plane's center) and turns by the same angle as it goes. Choose **Pivot** and the same drag turns each item where it stands.
 
+The center is placed when you start the tool. A **Move** or **Transform** drag carries the handle along with the items, so with **Origin** the handle leaves the origin with your first drag and the next drag carries on from where it is. Drop the tool and start it again to put the handle back on the Action Center.
+
 With several items selected, each one uses its own center and its own axes. Under **Parent**, two items with different parents each go round their own parent. Under **Local** or **Pivot**, each turns about itself along its own axes, however it has been rotated. The one handle sits on the item you selected last and shows that item's center and axes.
 
 A press in the view works as it does on a mesh. Under **(none)** and **Automatic** it places the center, and the placed center is one center for every selected item, so they all go round it together. Under **Automatic** a drag only moves the center, as on a mesh. Under **Element** it picks the polygon, edge or point under the pointer.
@@ -243,6 +245,12 @@ With **Snapping** on, the center snaps to what is under the pointer: a point, an
 Under **Automatic** in a **Perspective** view, the press also sets the handle's *main axis*: the one of its three axes that points most along your line of sight. Look down at the model and it is Y; look along the ground from the front and it is Z. The status bar names it, for example "Center placed; main axis Z". The handle's arrows keep their directions, and values you type mean what they did before. **(none)** has no main axis, and a press in a view without perspective leaves it as it was.
 
 Under **Automatic** a drag beside the handle moves only the handle: it follows the pointer in 5 mm steps and, with **Snapping** on, jumps onto the points, edges and polygons it passes over, so you can push it onto a corner and let go there. Your model stays where it is. Then drag the handle itself to move, turn or scale about that spot. Under **(none)** the same drag works the tool from the new center straight away.
+
+### Slide the handle along an axis
+
+Under **Automatic** and **(none)**, **Move**, **Rotate**, **Scale** and **Transform** draw a small cyan cross on the white square in the middle of the handle, one short arm along each of the handle's axes. Drag an arm to slide the handle itself along that axis: your model stays where it is, and the arm lights up while you drag. With **Snapping** on, the handle stops level with the point, edge or polygon under the pointer, so you can line it up with a corner without leaving the axis. Then drag the handle's arrows, rings or square to work the tool about the new spot.
+
+The white square in the middle still does what it always did, and so do the rest of each arrow and its tip. Like a center you place with a press, it lasts until you drop or switch the tool or change the selection.
 
 ### Turn the axes with the axis handle
 
