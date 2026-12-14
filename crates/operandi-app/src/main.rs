@@ -1424,6 +1424,9 @@ impl Operandi {
         native::install(cc.egui_ctx.clone());
         // #1144: Operandi's own orbit, pan and zoom pointers.
         crate::input_devices::nav_pointer::install();
+        // Pen pressure under X11 (pen_x11.rs).
+        #[cfg(target_os = "linux")]
+        crate::input_devices::pen_x11::start();
         open_documents::connect(cc.egui_ctx.clone());
         if let Some(s) = &cc.wgpu_render_state {
             graphics::gpu_reset::watch(&s.device, Some(cc.egui_ctx.clone()));
@@ -3834,6 +3837,9 @@ impl eframe::App for Operandi {
         self.native_numbers = native::take_numbers();
         // Input > Pen Tablet: the curve is applied where samples arrive.
         tablet::set_curve(self.input_preferences.pen_pressure_curve);
+        // Windows and Linux pens (macOS records them in native.rs).
+        #[cfg(not(target_os = "macos"))]
+        crate::input_devices::pen_feed::feed(&input.events);
         self.space_mouse_take_numbers();
         self.input_preferences.options.keypad_enter_to_tab(
             &mut input.events,
