@@ -268,9 +268,12 @@ Stacks During Interaction**.
 
 ## Tool drag feel
 
-**Display > Tool Handles > Tool Drags** sets how a tool's drag away from
-its handles feels (Bevel, Edge Bevel, Edge and Vertex Extrude, Shift,
-Push, Twist Bevel):
+**Display > Tool Handles > Tool Drags** sets how every drag that changes
+a number in the 3D view feels: a tool's drag away from its handles
+(Bevel, Edge Bevel, Extrude, Shift, Push ...), right and middle drags
+that haul a value, Channel Haul, and Spike, Bridge and Polygon
+Reduction drags. Nothing changes until the drag has moved a few pixels
+and picked its direction.
 
 - **Vertical Drag Boost** (1.5×): moving the mouse forward and back is
   harder than left and right, so up/down travel counts this many times.

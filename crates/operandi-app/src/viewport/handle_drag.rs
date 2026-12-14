@@ -733,9 +733,14 @@ impl Operandi {
     ) {
         // DT-Q19: a drag off the handles drives both of a tool's values at
         // once (no first-direction lock; DT-01 corrected 2026-12-07).
-        // DF-01/DF-02: the user's drag feel (up/down boost, slip
-        // tolerance) shapes the raw travel before Ctrl/Shift speeds.
-        let d = self.shaped_off_handle_travel(tool, p - start) * self.off_handle_speed(kind, tool);
+        // DF-01..03: the user's drag feel (up/down boost, slip
+        // tolerance, start hold) shapes the raw travel before Ctrl/Shift
+        // speeds.
+        // DF-03: nothing moves until the drag's direction is picked.
+        let d = self
+            .shaped_off_handle_travel(tool, p - start)
+            .unwrap_or(Vec2::ZERO)
+            * self.off_handle_speed(kind, tool);
         let scale = self.camera.distance / (r.height() as f64 * 0.9);
         let vertical = -d.y as f64 * scale;
         let horizontal = d.x as f64 * scale;

@@ -21,83 +21,99 @@ use crate::handle_preferences::HandlePreferences;
 use eframe::egui::{self, Context, Vec2};
 use glam::DVec3;
 use operandi_core::Tool;
+use operandi_core::haul::{Axis, Feel};
 
-/// Tools whose up/down drag off the handles drives a value (DF-01). Tools
-/// whose drag follows the pointer in the view (Edge Extend, Vertex Tear)
-/// keep 1:1.
-pub(crate) fn boosts_vertical(tool: Tool) -> bool {
-    matches!(
-        tool,
-        Tool::Bevel
-            | Tool::EdgeBevel
-            | Tool::EdgeExtrude
-            | Tool::VertexExtrude
-            | Tool::Shift
-            | Tool::TwistBevel
-            | Tool::Push
-    )
+/// How a tool's drag off the handles takes the user's drag feel.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum FeelUse {
+    /// Drives two values at once, one per direction (DT-Q19): boost,
+    /// slip tolerance and the start hold.
+    TwoValues,
+    /// Drives one value (or reads one direction): boost and start hold.
+    OneValue,
+    /// Moves something with the pointer in the view (Edge Extend, Vertex
+    /// Tear: DT-17 "both follow the pointer 1:1"): left as it is, since a
+    /// boost or a hold would pull the geometry off the pointer.
+    FollowsPointer,
 }
 
-/// Tools whose drag off the handles drives two values at once, one per
-/// direction (DT-Q19), and so get the slip tolerance (DF-02).
-pub(crate) fn has_slip_tolerance(tool: Tool) -> bool {
-    matches!(
-        tool,
-        Tool::Bevel | Tool::EdgeBevel | Tool::EdgeExtrude | Tool::VertexExtrude
-    )
+/// Which `FeelUse` a tool's drag off the handles has. Every tool not
+/// named here is `OneValue`, so a new tool gets the feel by default.
+pub(crate) fn feel_use(tool: Tool) -> FeelUse {
+    match tool {
+        Tool::Bevel | Tool::EdgeBevel | Tool::EdgeExtrude | Tool::VertexExtrude => {
+            FeelUse::TwoValues
+        }
+        Tool::EdgeExtend | Tool::VertexTear => FeelUse::FollowsPointer,
+        _ => FeelUse::OneValue,
+    }
 }
 
-/// `d` (screen travel from the press, y down) shaped for `tool` (DF-01,
-/// DF-02) with up/down counting `gain` times and a slip tolerance of
-/// `slip` px or `slip_deg` degrees off the main direction, whichever is
-/// larger.
-/// `main` is the press's main direction, `DVec3::X` sideways or
-/// `DVec3::Y` up/down: picked once the pointer has left the
-/// `AXIS_LOCK_PX` click zone and kept until the next press.
+/// `d` (screen travel from the press, y down) through `feel` for
+/// `tool`, or `None` while no direction is picked yet (nothing moves).
+/// `main` is the press's main direction as the per-press `haul_axis`
+/// stores it (`DVec3::X` sideways, `DVec3::Y` up/down).
 pub(crate) fn shape_with(
     tool: Tool,
     d: Vec2,
     main: &mut Option<DVec3>,
-    gain: f32,
-    slip: f32,
-    slip_deg: f32,
-) -> Vec2 {
-    let mut d = d;
-    if has_slip_tolerance(tool) {
-        if main.is_none() && d.x.abs().max(d.y.abs()) >= operandi_core::haul::feel::AXIS_LOCK_PX {
-            *main = Some(if d.x.abs() >= d.y.abs() {
-                DVec3::X
-            } else {
-                DVec3::Y
-            });
+    feel: &Feel,
+) -> Option<Vec2> {
+    shape_for(feel_use(tool), d, main, feel)
+}
+
+/// `shape_with` for a drag whose `FeelUse` is known (numeric drags).
+pub(crate) fn shape_for(
+    feel_use: FeelUse,
+    d: Vec2,
+    main: &mut Option<DVec3>,
+    feel: &Feel,
+) -> Option<Vec2> {
+    let two_values = match feel_use {
+        FeelUse::FollowsPointer => return Some(d),
+        FeelUse::TwoValues => true,
+        FeelUse::OneValue => false,
+    };
+    let mut axis = main.map(|m| {
+        if m == DVec3::X {
+            Axis::Sideways
+        } else {
+            Axis::Up
         }
-        let cone = slip_deg.clamp(0., 89.).to_radians().tan();
-        let ease = |minor: f32, major: f32| {
-            let allowance = slip.max(major.abs() * cone);
-            minor.signum() * (minor.abs() - allowance).max(0.)
-        };
-        match *main {
-            Some(m) if m == DVec3::X => d.y = ease(d.y, d.x),
-            Some(_) => d.x = ease(d.x, d.y),
-            // Still inside the click zone: nothing is decided, and the
-            // tool hasn't started changing anything visible yet.
-            None => {}
-        }
-    }
-    if boosts_vertical(tool) {
-        d.y *= gain;
-    }
-    d
+    });
+    let out = feel.travel([d.x, d.y], two_values, &mut axis);
+    *main = axis.map(|a| match a {
+        Axis::Sideways => DVec3::X,
+        Axis::Up => DVec3::Y,
+    });
+    out.map(|[x, y]| Vec2::new(x, y))
 }
 
 impl crate::Operandi {
-    /// The press's drag off the handles, shaped by the user's drag feel
-    /// (DF-01, DF-02). Reuses the per-press `haul_axis` for the main
-    /// direction: off-handle drags never take a Ctrl axis lock.
-    pub(super) fn shaped_off_handle_travel(&mut self, tool: Tool, d: Vec2) -> Vec2 {
+    /// The user's drag feel (Preferences > Tool Handles > Tool Drags).
+    pub(crate) fn drag_feel(&self) -> Feel {
         let h = &self.handle_preferences;
-        let (gain, slip, deg) = (h.vertical_drag_gain, h.drag_slip_px, h.drag_slip_deg);
-        shape_with(tool, d, &mut self.haul_axis, gain, slip, deg)
+        Feel {
+            vertical_gain: h.vertical_drag_gain,
+            slip_px: h.drag_slip_px,
+            slip_deg: h.drag_slip_deg,
+        }
+    }
+
+    /// The press's drag off the handles (or a numeric drag), through the
+    /// user's drag feel; `None` while no direction is picked yet. Reuses
+    /// the per-press `haul_axis` for the main direction: these drags
+    /// never take a Ctrl axis lock.
+    pub(super) fn shaped_off_handle_travel(&mut self, tool: Tool, d: Vec2) -> Option<Vec2> {
+        let feel = self.drag_feel();
+        shape_with(tool, d, &mut self.haul_axis, &feel)
+    }
+
+    /// A one-value numeric drag (Spike, Bridge segments, Polygon
+    /// Reduction) through the user's drag feel.
+    pub(super) fn shaped_numeric_travel(&mut self, d: Vec2) -> Option<Vec2> {
+        let feel = self.drag_feel();
+        shape_for(FeelUse::OneValue, d, &mut self.haul_axis, &feel)
     }
 
     /// TEMPORARY tuning window (DF-03, Jason 2026-12-14; tuning only, a
@@ -112,7 +128,7 @@ impl crate::Operandi {
         let Some(tool) = self.editor.session.live.as_ref().map(|l| l.tool) else {
             return;
         };
-        if !boosts_vertical(tool) && !has_slip_tolerance(tool) {
+        if feel_use(tool) == FeelUse::FollowsPointer {
             return;
         }
         let before = self.handle_preferences;
@@ -156,72 +172,93 @@ mod tests {
     use super::*;
     use eframe::egui::vec2;
 
+    const FEEL: Feel = Feel {
+        vertical_gain: 1.5,
+        slip_px: 12.,
+        slip_deg: 20.,
+    };
+
     #[test]
-    fn sideways_start_ignores_a_small_vertical_wobble() {
+    fn two_value_tools_take_the_slip_and_remember_the_direction() {
         let mut main = None;
-        let d = shape_with(Tool::Bevel, vec2(40., -8.), &mut main, 1.5, 12., 0.);
+        let d = shape_with(Tool::EdgeBevel, vec2(400., -100.), &mut main, &FEEL);
+        assert_eq!(d, Some(vec2(400., 0.)));
         assert_eq!(main, Some(DVec3::X));
-        assert_eq!(d, vec2(40., 0.));
     }
 
     #[test]
-    fn the_minor_direction_counts_past_the_tolerance_without_a_jump() {
-        let mut main = Some(DVec3::X);
-        let d = shape_with(Tool::Bevel, vec2(40., -20.), &mut main, 1., 12., 0.);
-        assert_eq!(d, vec2(40., -8.));
-        let d = shape_with(Tool::Bevel, vec2(40., -12.), &mut main, 1., 12., 0.);
-        assert_eq!(d, vec2(40., 0.));
-    }
-
-    #[test]
-    fn vertical_start_boosts_up_and_eases_sideways() {
+    fn one_value_tools_boost_without_slip() {
         let mut main = None;
-        let d = shape_with(Tool::EdgeBevel, vec2(5., -30.), &mut main, 1.5, 12., 0.);
-        assert_eq!(main, Some(DVec3::Y));
-        assert_eq!(d, vec2(0., -45.));
-        // The main direction stays even when sideways later wins.
-        let d = shape_with(Tool::EdgeBevel, vec2(50., -30.), &mut main, 1.5, 12., 0.);
-        assert_eq!(d, vec2(38., -45.));
-    }
-
-    #[test]
-    fn single_value_tools_boost_without_tolerance() {
-        let mut main = None;
-        let d = shape_with(Tool::Push, vec2(6., -10.), &mut main, 1.5, 12., 0.);
-        assert_eq!(main, None);
-        assert_eq!(d, vec2(6., -15.));
+        let d = shape_with(Tool::Push, vec2(6., -10.), &mut main, &FEEL);
+        assert_eq!(d, Some(vec2(6., -15.)));
     }
 
     #[test]
     fn pointer_following_tools_are_untouched() {
         let mut main = None;
-        let d = shape_with(Tool::EdgeExtend, vec2(6., -10.), &mut main, 1.5, 12., 0.);
-        assert_eq!(d, vec2(6., -10.));
+        let d = shape_with(Tool::EdgeExtend, vec2(2., -3.), &mut main, &FEEL);
+        assert_eq!(d, Some(vec2(2., -3.)));
     }
 
     #[test]
-    fn inside_the_click_zone_nothing_is_decided() {
+    fn nothing_moves_inside_the_click_zone() {
         let mut main = None;
-        let d = shape_with(Tool::Bevel, vec2(2., -3.), &mut main, 1., 12., 0.);
-        assert_eq!(main, None);
-        assert_eq!(d, vec2(2., -3.));
+        assert_eq!(
+            shape_with(Tool::Bevel, vec2(2., -3.), &mut main, &FEEL),
+            None
+        );
+        assert_eq!(
+            shape_for(FeelUse::OneValue, vec2(3., 0.), &mut main, &FEEL),
+            None
+        );
     }
 
+    /// The guard (Jason 2026-12-14: one feel for every haul, no
+    /// whack-a-mole): every viewport path that turns pointer travel into
+    /// numbers goes through `Feel`. Hauls and Channel Haul can't skip it
+    /// (`Tracker::update` takes a `Feel`); these source checks cover the
+    /// drags that read the raw pointer.
     #[test]
-    fn the_cone_ignores_the_drift_of_a_long_sweep() {
-        // 400 px sideways with 100 px of drift: inside a 20° cone
-        // (tan 20° x 400 = 146 px), so no miter, however far the 12 px
-        // allowance was passed.
-        let mut main = None;
-        let d = shape_with(Tool::EdgeBevel, vec2(400., -100.), &mut main, 1., 12., 20.);
-        assert_eq!(d, vec2(400., 0.));
-    }
-
-    #[test]
-    fn a_diagonal_past_the_cone_counts_from_its_edge() {
-        let mut main = Some(DVec3::X);
-        let d = shape_with(Tool::Bevel, vec2(100., -100.), &mut main, 1., 12., 20.);
-        let edge = 100. * 20f32.to_radians().tan();
-        assert!((d.y + (100. - edge)).abs() < 1e-3, "{d:?}");
+    fn every_numeric_drag_path_goes_through_the_drag_feel() {
+        let body = |source: &str, f: &str| -> String {
+            let start = source
+                .find(&format!("fn {f}("))
+                .unwrap_or_else(|| panic!("{f} not found"));
+            source[start..]
+                .split("\n    }\n")
+                .next()
+                .unwrap()
+                .to_string()
+        };
+        let handle_drag = include_str!("handle_drag.rs");
+        let numeric = include_str!("numeric_drag.rs");
+        let haul = include_str!("../view/haul_view.rs");
+        let channel = include_str!("../anim/channel_haul_view.rs");
+        for (name, text, f, needle) in [
+            (
+                "handle_drag.rs",
+                handle_drag,
+                "update_off_handle",
+                "shaped_off_handle_travel(",
+            ),
+            (
+                "numeric_drag.rs",
+                numeric,
+                "numeric_drag",
+                "shaped_numeric_travel(",
+            ),
+            ("haul_view.rs", haul, "haul_move", "drag_feel()"),
+            (
+                "channel_haul_view.rs",
+                channel,
+                "channel_haul_motion_view",
+                "drag_feel()",
+            ),
+        ] {
+            assert!(
+                body(text, f).contains(needle),
+                "{name} {f} must take its travel through the drag feel ({needle})"
+            );
+        }
     }
 }

@@ -152,13 +152,18 @@ impl Editor {
 
     /// The pointer moved to `at` during a held drag; `speed` scales the
     /// motion from here on (UIC-53: Shift 10 times faster, Ctrl 10 times
-    /// slower). Previews the new values with no undo step. Answers
-    /// whether the scene changed.
-    pub fn channel_haul_motion(&mut self, at: [f32; 2], speed: f64) -> bool {
+    /// slower) and `feel` is the user's drag feel (DF-01). Previews the
+    /// new values with no undo step. Answers whether the scene changed.
+    pub fn channel_haul_motion(
+        &mut self,
+        at: [f32; 2],
+        speed: f64,
+        feel: &crate::haul::Feel,
+    ) -> bool {
         let Some(drag) = self.anim.channel_haul_drag.as_mut() else {
             return false;
         };
-        let Some((_, distance)) = drag.tracker.update(at) else {
+        let Some((_, distance)) = drag.tracker.update(at, feel) else {
             return false;
         };
         drag.moved += f64::from(distance - drag.last) * speed;
