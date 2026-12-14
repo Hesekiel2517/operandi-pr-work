@@ -1622,6 +1622,10 @@ impl Operandi {
             self.editor.spatial_falloff.map_or("None", |f| f.label())
         );
         let response = ui.add(icons::button(ui, icons::Icon::Falloff, &label));
+        #[cfg(test)]
+        self.layouts
+            .mode_bar_rects
+            .insert("Falloff".into(), response.rect);
         Popup::menu(&response).show(|ui| self.falloff_menu(ui));
     }
 

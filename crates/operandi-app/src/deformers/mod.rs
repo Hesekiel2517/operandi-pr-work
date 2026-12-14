@@ -29,4 +29,6 @@ pub(crate) mod surface_tool_states_live_tests;
 #[cfg(test)]
 pub(crate) mod tweak_tests;
 #[cfg(test)]
+pub(crate) mod weight_map_menus_tests;
+#[cfg(test)]
 pub(crate) mod weights_distortion_tests;
