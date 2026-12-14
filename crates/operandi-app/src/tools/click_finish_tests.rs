@@ -267,7 +267,8 @@ fn reduction_click_after_a_drag_applies() {
     let ctx = Context::default();
     theme::install(&ctx);
     let mut a = crate::tests::box_app();
-    // Reduction doesn't remap UVs yet: the box without them.
+    // A one-segment box has only UV-seam points, which Reduction keeps
+    // still (they carry more than one UV): the box without UVs.
     let item = a.editor.scene.active_mut().unwrap();
     let mut mesh = operandi_core::Mesh::clone(&item.mesh);
     mesh.uv_maps.clear();
