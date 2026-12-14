@@ -121,7 +121,7 @@ pub(super) const COMMANDS: &[Entry] = &[
         .headless(
             "Subdivide the selected polygons (all when none), one undo step (BRQ-10). Options not given take the Subdivide dialog's Reset values (Catmull-Clark, fractal 0, max angle 89.5°, Smooth All), not the last used.",
             &[
-            jopt("type", "string", "Method: \"ccsds\" (Catmull-Clark, the default; the SDS Subdivide button), \"flat\" (Faceted), \"smooth\", \"sds\" (the dialog's SDS Subdivide) or \"loop\" (Loop, triangles only; beyond Modo)."),
+            jopt("type", "string", "Method: \"ccsds\" (Catmull-Clark, the default; the SDS Subdivide button), \"flat\" (Faceted), \"smooth\", \"sds\" (the dialog's SDS Subdivide) or \"loop\" (Loop, triangles only)."),
             jopt("fractal", "number", "Fractal, 0-1 (default 0)."),
             jopt("maxangle", "number", "Max Smoothing Angle, radians (default 89.5°)."),
             jopt("linear", "boolean", "Linear UVs (default false)."),

@@ -583,7 +583,7 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `workPlane` (boolean): Along the work plane's axis from its centre (default false).
   - `worldSpace` (boolean): A world coordinate (default false).
 - **`poly.subdivide`** — Subdivide the selected polygons (all when none), one undo step (BRQ-10). Options not given take the Subdivide dialog's Reset values (Catmull-Clark, fractal 0, max angle 89.5°, Smooth All), not the last used.
-  - `type` (string): Method: "ccsds" (Catmull-Clark, the default; the SDS Subdivide button), "flat" (Faceted), "smooth", "sds" (the dialog's SDS Subdivide) or "loop" (Loop, triangles only; beyond Modo).
+  - `type` (string): Method: "ccsds" (Catmull-Clark, the default; the SDS Subdivide button), "flat" (Faceted), "smooth", "sds" (the dialog's SDS Subdivide) or "loop" (Loop, triangles only).
   - `fractal` (number): Fractal, 0-1 (default 0).
   - `maxangle` (number): Max Smoothing Angle, radians (default 89.5°).
   - `linear` (boolean): Linear UVs (default false).
@@ -676,7 +676,7 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `pattern` (string): Name pattern with * and ? wildcards; default "*".
   - `limit_to_children` (boolean): Only descendants of the selected items; default false.
 - **`operandi.groups.borders`** — Select the edges between the polygon groups kept in an item tag (polygon_groups.rs).
-  - `tag` (string, required): The item tag holding the groups (PLFG for Plasticity Link).
+  - `tag` (string, required): The item tag holding the groups (for example PLFG).
   - `item` (integer): The mesh item (default the active item).
   - `angle` (number): Degrees: only borders where the groups meet at more than this, their edges' bends averaged by length (default 0: every border).
 - **`operandi.groups.parts`** — Set every polygon's Part tag to its group (prefix + group number), one undo step.

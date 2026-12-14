@@ -56,7 +56,7 @@ pub(super) const COMMANDS: &[Entry] = &[
         .on_editor(
             "Select the edges between the polygon groups kept in an item tag (polygon_groups.rs).",
             &[
-            jreq("tag", "string", "The item tag holding the groups (PLFG for Plasticity Link)."),
+            jreq("tag", "string", "The item tag holding the groups (for example PLFG)."),
             jopt("item", "integer", "The mesh item (default the active item)."),
             jopt("angle", "number", "Degrees: only borders where the groups meet at more than this, their edges' bends averaged by length (default 0: every border)."),
         ],
