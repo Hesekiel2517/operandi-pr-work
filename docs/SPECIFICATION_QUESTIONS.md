@@ -11785,3 +11785,7 @@ The original Base property detects the `rootMotion` piece. Import currently dete
 
 - **Q-RD-04a (provisional, Jason 2026-12-14).** Starting Polygon Reduction on an eligible selection initializes at once, so Number shows the current count instead of 0, and a left/right viewport drag or a Number-field scrub reduces from there (0.5 % of the count per pixel; up/down does nothing). Is the reference's Number really 0 until something is clicked, and what is its drag rate?
 - **Q-RD-04b (provisional).** UVs and corner maps on the reduced polygons: each output corner copies a source corner of the same point; points whose corners differ (UV seams, hard normal edges) never move, and a collapse across an edge whose far point differs on its two sides is skipped. Does the reference let seams slide or blend UVs instead?
+
+### Depth and normals for image generation (IG-Q01, 2026-12-14, provisional)
+
+- **IG-Q01.** Normal Space (World, Camera, Image Generation) on the normal outputs and Normalize on Depth are Operandi's own, asked for by Leo to feed image generators; no spec covers them. Starting state: a scene with a Depth output (Remap and Normalize on) and a Shading Normal output in Image Generation space. Action: F9. Unclear: are red left, green up, blue toward the camera the right Image Generation colours, and should Normalize's background be black?
