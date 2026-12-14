@@ -1,4 +1,4 @@
-<!-- help-ids: meshop.falloffAdd, meshop.falloffLink, meshop.falloffLinkSet, meshop.falloffMove, meshop.falloffUnlink, meshop.falloffSet, meshop.falloffGroup, meshop.falloffUngroup, Falloffs, Add Falloff, Falloff Row ; template: concept ; since: 0.1.2 -->
+<!-- help-ids: meshop.falloffAdd, meshop.falloffLink, meshop.falloffLinkSet, meshop.falloffMove, meshop.falloffUnlink, meshop.falloffSet, meshop.falloffGroup, meshop.falloffUngroup, Falloffs, Weight Map Falloff, Add Falloff, Falloff Row ; template: concept ; since: 0.1.2 -->
 # Falloffs in the Mesh Stack
 
 A falloff sets the strength of a Mesh Stack edit across the mesh or
@@ -19,6 +19,26 @@ an item of its own, named after its type (**Linear Falloff**). While only
 this mesh's steps use it, the **Items** list shows it under the mesh's
 **Stack Helpers** row; once steps on another mesh use it too, it is
 listed at the top level like any other item.
+
+## Shape a step with a weight map
+
+A **Weight Map Falloff** shapes a step with the values you painted into a
+[weight map](vertex-maps.md) instead of a position in space.
+
+1. Click **(Add Falloff)** under the step's **Falloffs** row and pick
+   **New → Weight Map Falloff**. Primitives don't offer it: they are shaped
+   by position.
+2. On its tab, choose the map in **Weight Map**. The falloff's name follows
+   it, for example **Weight Map Falloff (Weight)**.
+3. Set **Strength** to scale every value (100% uses them as painted).
+
+Each point takes its value from the map exactly: 0.5 moves it half as far,
+a negative value pushes the other way and a value over 1 goes further.
+Points with no value in the map don't move. With **Weight Map** set to
+**(none)** every point gets the full effect; a map the mesh doesn't have
+moves nothing. The row's **Invert** uses 1 minus the value, before
+**Strength**. A stack that holds a Weight Map Falloff isn't kept between
+0% and 100%, so those values come through.
 
 ## Use a custom curve
 

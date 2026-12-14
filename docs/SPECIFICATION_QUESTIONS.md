@@ -7387,6 +7387,8 @@ Builder's provisional readings; the spec's own questions are in
   stepping follow the order the slices were added. Uniform and Symmetry
   still place theirs left to right.
 
+- **FS-01/FS-02, falloff weights as surface shading (approved departure, Jason 2026-12-14).** Testers found the per-point dots ugly and hard to read. With Show Falloffs on, the active mesh's filled polygons are now shaded by the falloff weight in the weight-map colours (green no influence, red full; the HT-5 weight tint, lit). Dots stay where nothing is filled: every point in a view whose active meshes draw as Wireframe, and points on no polygon (curves, loose points). Weights are read from the drag's starting mesh, so the shading holds still (and costs no rebuild) through a tool drag; meshes over 20,000 points show none, as before. Show Vertex off hides both. Known edge: a view with Show Weight Maps off shows another item's weight map while a falloff is shown, if some other view has Show Weight Maps on.
+
 - **PF-06, Loop Slice current slice (provisional).** A middle click on the slider bar makes the nearest slice current without moving it (a middle drag elsewhere still hauls Current). In Symmetry, a slice dragged past the middle stays current after the slices re-sort. The current slice's loop is drawn on the model in the marker's orange (Jason 2026-12-14, from a tester video; other loops keep their usual colour). It is drawn over the surface, hidden sides included, and is cut on its own with the session's other options, so with Keep Quads its extra quad edges aren't tinted. Open: does a middle click on a loop in the view pick it?
 
 ## Bend v2 handles (bend-handles-2026-11-15, branch `bend-v2`, 2026-11-16)
@@ -10086,6 +10088,16 @@ node definitions (no behaviour spec; the plan is Jason's A31 approval).
   border's distance, so it still meets both faces tangentially. Research
   question: a 90° chamfer with insets 0.2 and 0.4, Segments 3, Depth 100 %,
   0 % and −100 %; wanted: the new points.
+- **Q-CE-07 Chamfer Edit, left drag and action centre (2026-12-14).**
+  Jason: Chamfer Edit "doesn't work at all"; it refused to start under any
+  action centre but (none). *Provisional:* it ignores the action centre
+  (it works from the strips it finds) and still refuses a falloff. A left
+  drag lowers Offset below 0 to narrow the chamfer (rule 2 is relative:
+  0.5 - 0.1 = 0.4); a narrowing that would close the chamfer or turn it
+  inside out is refused and the drag stays at the last good result (only
+  Absolute Size 0 closes a chamfer, rule 4). Research question: what the
+  reference does when a relative Offset narrows past the corner, and its
+  drag rate.
 - **Q-SS-03 Sharp with split smoothing groups.** Operandi: a face split off
   by the smoothing angle moves exactly Offset (SS11b moved 0.3; not copied).
 - **Q-SS-05 Both Sides on a closed corner.** Operandi moves original points
@@ -10675,7 +10687,7 @@ Built: Item transforms go through the pivot service (`item_pivots.rs`): one fram
 - ACR-Q33 **Pivot's axes with several items.** A-PIVOT reads "the active item's own axes". Built: each item's own axes in Item mode (so Pivot and Item Local agree there); with the active item's axes for all, an uneven Scale would skew every item turned differently. Confirm.
 - ACR-Q34 **Screen before a press in Item mode** ("each item's own pivot until pressed"): `CenterMode::Screen` holds one point (ACR-Q11), so choosing Screen in Item mode puts it on the primary item's pivot; several items go round that point until a press places it.
 - ACR-Q35 **Several items with (none) or Automatic now turn and scale each about its own pivot** (the sheet's C-AUTO in Item mode). This replaces MAM-Q08's shared middle; the handle sits on the primary item. A press beside the items places one centre for all of them, which gives the old behaviour. That press now counts for one item too: with Rotate or Scale on, a press beside an item under (none) or Automatic puts the centre there and the item goes round it (before, the handle jumped to the press but the item turned in place).
-- ACR-Q36 **Details the sheet leaves open, provisional.** (a) A placed centre (C-AUTO's press, a typed centre) is one centre for every item, and stays where it was put after a Move step (in component modes the frame rides along, ACR-Q23); between drags the Item-mode frame is the Action Center's own answer, so Origin stays the origin. (b) A-ELEM uses each item's own axes, so in Item mode an Element pick only moves the centre. (c) An item's own axes under an unevenly scaled parent: X as it is, Y made square to it, Z = X × Y. (d) An item's pivot is its position, or its rig pivot (RG-14); with rig pieces the handle shows the rigged place and the edit is written to the item's own channels. (e) After a turn about another frame the three rotation angles are the set nearest the old values. (f) A Texture Locator's projection drag (PD-Q06) works under (none) only. (g) Tool presets in Item mode are unchanged (Axis Rotate keeps the user's centre).
+- ACR-Q36 **Details the sheet leaves open, provisional.** (a) A placed centre (C-AUTO's press, a typed centre) is one centre for every item, and stays where it was put after a Move step (in component modes the frame rides along, ACR-Q23); between drags the Item-mode frame is the Action Center's own answer, so Origin stays the origin. *Changed 2026-12-14 (#697, tester report): Move and Transform carry the Item-mode handle along as in component modes; see AC-Q697.* (b) A-ELEM uses each item's own axes, so in Item mode an Element pick only moves the centre. (c) An item's own axes under an unevenly scaled parent: X as it is, Y made square to it, Z = X × Y. (d) An item's pivot is its position, or its rig pivot (RG-14); with rig pieces the handle shows the rigged place and the edit is written to the item's own channels. (e) After a turn about another frame the three rotation angles are the set nearest the old values. (f) A Texture Locator's projection drag (PD-Q06) works under (none) only. (g) Tool presets in Item mode are unchanged (Axis Rotate keeps the user's centre).
 
 ## Action Center rule sheet v6, step 5: the menu table (2026-11-30, branch ac-rewrite-5, provisional)
 
@@ -11886,3 +11898,74 @@ The original Base property detects the `rootMotion` piece. Import currently dete
 
 - **Q-RD-04a (provisional, Jason 2026-12-14).** Starting Polygon Reduction on an eligible selection initializes at once, so Number shows the current count instead of 0, and a left/right viewport drag or a Number-field scrub reduces from there (0.5 % of the count per pixel; up/down does nothing). Is the reference's Number really 0 until something is clicked, and what is its drag rate?
 - **Q-RD-04b (provisional).** UVs and corner maps on the reduced polygons: each output corner copies a source corner of the same point; points whose corners differ (UV seams, hard normal edges) never move, and a collapse across an edge whose far point differs on its two sides is skipped. Does the reference let seams slide or blend UVs instead?
+
+### Mini Properties for every tool (PF-03, video review 2026-12-14)
+
+- **PF-03-Q01 (provisional).** Press Space with any tool on. Which rows does the reference's short view list per tool? Provisionally: the fields the tool's factory hauls (and its own left drag) drive, plus its mode pick and main values, listed per tool in `tools/mini_fields.rs`. Tools with no haul table row (Push, the align tools, the UV tools ...) use a hand-picked list that needs a hands-on check.
+
+## Pie fill-out part A (PIE-xx, 2026-12-14, provisional)
+
+- **PIE-Q1** Shading pie NW reads "Reflection" (the reference label);
+  the style keeps its name Matcap everywhere else. Provisional.
+- **PIE-A1** Shading (second, unbound) pie, slot NE "Wireframe": the
+  spec doesn't say whether it is the Wireframe shading style or the
+  wireframe overlay toggle. Built as the shading style (its other six
+  slots are styles). Provisional.
+- **PIE-A2** Viewports pie, SW "UV Editor": the spec wants a popover;
+  Operandi has no UV editor popover yet, so the slot opens the UV Editor
+  palette (its own window). Provisional.
+- **PIE-A3** Layouts pie (PIE-10): Operandi keeps stars as a set, not an
+  order, so starred layouts show in switcher order. With none starred it
+  shows every layout. The current layout shows only when starred.
+- **PIE-A4** Not-built slots (PIE-T6) run `operandi.pie.notBuilt
+  what:{…}`: always greyed with "Not built yet: …"; swap the line for the
+  real command once it exists. Used here for Viewports NE (Color) and
+  Quick Launch E (Lists).
+- **PIE-A5** The Items slot of Selection & Transforms has no icon yet
+  (no Items-mode icon exists), so it shows its label only.
+
+## Pie fill-out part B (PIE-xx, 2026-12-14, provisional)
+
+- **PIE-B1** Ctrl+5 Mode (PIE-E1): built as the fallback the spec allows,
+  a sub-pie of the five modes (Move N, Duplicate NE, Remove E, Split SE,
+  Add Loop S), not an inline chooser. PIE-Q4 provisional: 5 modes.
+- **PIE-B2** Ctrl+5 Backface: Operandi's Topology Pen has the setting
+  stored but not built (its Tool Properties row is left out), so the
+  slot is greyed "Not built yet", as is Slip UVs (PIE-Q3).
+- **PIE-B3** Ctrl+5 Mode slot itself stays enabled with the pen off (a
+  sub-pie slot); the modes inside are greyed until the pen is on.
+- **PIE-B4** Ctrl+4 slots run the Topology tab's own lines, so they start
+  their tools exactly as the tab does (TB-11; the Topology Pen turns
+  snapping off while it is up, TP-04, unlike the spec's "snapping on").
+- **PIE-B5** Brushes (PIE-15): every tip has a command already
+  (`operandi.paint.tip` / `operandi.paint.sculptTip`); the pie runs
+  `operandi.paint.activeTip`, which picks the sculpt or paint one as the
+  toolbox does. Browse opens the Preset Browser (not filtered to brush
+  presets yet).
+- **PIE-B6** Animate pie (PIE-14): bound in the Animate layout only, not
+  limited to the 3D view (the spec's fallback). Camera View is greyed
+  "Not built yet". Key Animated Items runs Key Selected Items (keys every
+  animated channel of the selected items, TK-23).
+- **PIE-B7** Viewport Restore: UV and 3D Model switch the view under the
+  pointer in place (`operandi.panel.kind`); Split Vertical is View > Split
+  View; Split Horizontal, Preview, Preset Browser and Graph Editor in place
+  are greyed "Not built yet". "3D Ani" (second pie) is a plain 3D view
+  (PIE-Q7).
+- **PIE-B8** Palettes / Tool Palettes: Channel Links, Channels, 3D View,
+  Camera View, Sculpt & Paint Toolbar, Animate Toolbar, Display & Assembly
+  Properties and Curves are greyed "Not built yet"; Graph Editor, Tool
+  Properties and Snaps run their existing open/close commands.
+- **PIE-B9** Windows pie diagonals (PIE-13 / PIE-Q6) not changed: it is
+  Leo's run-time pie and the spec marks it low priority.
+
+### Item Move handle after a drag (#697, 2026-12-14, provisional)
+
+- **AC-Q697.** Item mode, Action Center Origin, Move tool: drag a cube, let go. Does the handle stay with the cube (tester report, #697) or go back to the origin? Built provisionally as the report says: a Move or Transform drag carries the handle, and the Action Center is placed again only when the tool starts. Rotate and Scale handles never moved, so they are unchanged.
+
+### Weight Map Falloff on Mesh Stack ops (WMF, #1376, 2026-12-14)
+
+- **WMF-Q1 (provisional, spec recommendation).** Invert on a Weight Map row is 1 − w, unclamped, applied before Strength.
+- **WMF-Q3 (provisional).** The item's name follows the chosen map only while it still has the name it was given; a renamed map doesn't rename the falloff, and a falloff naming a renamed map weighs 0 (WMF-07).
+- **WMF-Q6 (answered, Jason 2026-12-14).** Not offered on primitives, curve primitives or type ops, which weigh positions; adding one there by script is refused.
+- **WMF-Q7 (answered, Jason 2026-12-14).** A falloff list that holds a Weight Map row isn't clamped to 0..1 as it blends; lists without one clamp as before (F-3).
+- **Not built yet:** the Gradient curve (WMF-11), Polygon Bevel's Falloff Weight modes and zero-corner skip (WMF-20/21), Polygon Extrude (WMF-24) and Set Weight (WMF-25).
