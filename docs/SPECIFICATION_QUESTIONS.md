@@ -11777,3 +11777,18 @@ The original Base property detects the `rootMotion` piece. Import currently dete
 - **ACSF-3C-Q02.** On a rig mesh, rebuild from polygon selection sets. Which imported region naming schemes should be accepted? Provisionally match exact module IDs and controller roles and report overlaps.
 - **ACSF-3C-Q03.** Run mirrored Auto Setup where both sides already have source assignments. Which side wins a disagreement? Provisionally preserve each source assignment and fill only unclaimed counterparts across mesh-local X or topology.
 - **ACSF-3C-Q04.** Rename a rig module or replace its mesh topology after assigning a region. Which edits should transfer regions to new owners or faces? Provisionally retain known polygon survivors and resolve owners by role. Reassign regions whose role or polygon has been replaced.
+
+### AFS Action Center frame (2026-12-14)
+
+- **AFS-Q6 (provisional).** Local, Polygons or Edges, several separate
+  open patches selected. AFS-04 part 1 gives "one open patch" the
+  Selection frame; the recorded islands case (AC-move-Local-islands,
+  2026-11-18) moves a 1×2 strip among several islands along its short
+  side, which the Selection frame would not. Operandi gives the Selection
+  frame only when the whole selection is one patch; several clusters keep
+  the normal-vote rule. Is that the rule, or does it depend on something
+  else?
+- **AFS-Q7 (provisional).** Local with nothing selected on an open mesh (a
+  plane). AFS-04 part 2 measured closed pieces only. Operandi gives the
+  fixed item Z / X / Y frame to closed pieces only; an open piece keeps
+  the normal-vote rule.
