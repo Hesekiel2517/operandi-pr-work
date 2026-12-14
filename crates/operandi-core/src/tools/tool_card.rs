@@ -696,8 +696,19 @@ fn deform_card(tool: Tool) -> ToolCard {
     const FALLOFF: bool = true;
     let c = ToolCard::new;
     match tool {
+        // PF-11c (probed 2026-12-14): Push shows one blue arrow along the
+        // selection's average normal; dragging it changes Distance.
+        Tool::Push => c(tool, F::Deform, Modes::COMPONENTS)
+            .layers(Unused, FALLOFF, ViaSelection, Snap::None)
+            .handles(
+                HandleKind::Normal,
+                HandleAnchor::ActionCentre,
+                HandleAxes::SelectionNormal,
+            )
+            .drag_anywhere()
+            .multi_mesh(),
         // ---- Deform tab: painted or dragged anywhere, no handles.
-        Tool::Push | Tool::Smooth => c(tool, F::Deform, Modes::COMPONENTS)
+        Tool::Smooth => c(tool, F::Deform, Modes::COMPONENTS)
             .layers(Unused, FALLOFF, ViaSelection, Snap::None)
             .drag_anywhere()
             .multi_mesh(),

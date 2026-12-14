@@ -1092,6 +1092,22 @@ impl Operandi {
     /// average normal (the Bevels): the handle element's own normal when
     /// the normals cancel out (split from `handle_axis`).
     fn selection_normal_axis(&self, tool: Tool, axis: usize) -> DVec3 {
+        // PF-11c: Push's arrow follows the selection's own elements'
+        // normals, whatever the mode.
+        if tool == Tool::Push {
+            let of = match self
+                .editor
+                .session
+                .live
+                .as_ref()
+                .map(|l| l.base.selection.mode)
+            {
+                Some(Mode::Polygon) => operandi_core::NormalOf::Polygons,
+                Some(Mode::Edge) => operandi_core::NormalOf::Edges,
+                _ => operandi_core::NormalOf::Points,
+            };
+            return self.bevel_normal(of).unwrap_or(DVec3::Z);
+        }
         let points = tool.card().handles.anchor == HandleAnchor::Vertex;
         let of = if points {
             operandi_core::NormalOf::Points
@@ -1191,6 +1207,8 @@ fn axis_handle_label(tool: Tool, params: &Parameters, axis: usize) -> String {
         "Offset".into()
     } else if tool == Tool::Shift {
         "Shift".into()
+    } else if tool == Tool::Push {
+        "Distance".into()
     } else {
         ["X", "Y", "Z"][axis].into()
     }
