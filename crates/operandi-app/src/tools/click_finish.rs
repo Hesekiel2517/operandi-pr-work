@@ -66,6 +66,7 @@ impl Operandi {
             .and_then(|r| r.source.as_ref())
             .is_some_and(|source| source.scene != self.editor.scene);
         if changed && self.run_ok(Command::Apply) {
+            self.ready_reduction();
             self.status =
                 "Polygon Reduction applied · drag or type a Number to reduce again".into();
         }
