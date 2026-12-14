@@ -1426,7 +1426,7 @@ impl Operandi {
         crate::input_devices::nav_pointer::install();
         open_documents::connect(cc.egui_ctx.clone());
         if let Some(s) = &cc.wgpu_render_state {
-            gpu_backend::watch_device_lost(&s.device);
+            graphics::gpu_reset::watch(&s.device, Some(cc.egui_ctx.clone()));
         }
         let gpu = cc
             .wgpu_render_state
@@ -3858,6 +3858,8 @@ impl eframe::App for Operandi {
         }
     }
     fn update(&mut self, ctx: &Context, _frame: &mut eframe::Frame) {
+        // A graphics driver reset: keep the work and restart (gpu_reset.rs).
+        self.restart_after_gpu_reset();
         self.frame_stats.begin();
         self.frame_ctx = Some(ctx.clone());
         self.update_floating_level(ctx);

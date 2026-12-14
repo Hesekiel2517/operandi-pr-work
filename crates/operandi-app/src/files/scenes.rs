@@ -285,6 +285,23 @@ impl Operandi {
         )
     }
 
+    /// The files of open scenes with nothing unsaved, for a restart to
+    /// open again (graphics/gpu_reset.rs). Scenes with unsaved changes come
+    /// back through their recovery journals instead.
+    pub(crate) fn clean_scene_files(&self) -> Vec<PathBuf> {
+        let mut files = Vec::new();
+        for tab in &self.scenes.tabs {
+            let (dirty, path) = match &tab.parked {
+                Some(s) => (s.dirty(), &s.path),
+                None => (self.dirty(), &self.path),
+            };
+            if !dirty && let Some(path) = path {
+                files.push(path.clone());
+            }
+        }
+        files
+    }
+
     /// A never-saved, unchanged scene with no history: Open fills it
     /// instead of adding a tab.
     fn untouched(&self) -> bool {
